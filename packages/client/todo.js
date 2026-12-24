@@ -87,6 +87,9 @@ export function leftLine(c, f) {
   return { line: words.line, more: words.rest };
 }
 
+// #2109: a card that leaves the DM nothing to do (an assist spell's note whose every part the game played). It stays in the tray, folded, and the badge does not count it: a red number means something waits.
+export const nothingLeft = (c) => { const sp = standingSpell(c); return sp?.tier === 'assist' && !sp.again?.move; };
+
 // A player's request to be levelled up (#1944): the private note levelup.js sends, `askText`, read back out of the DM's record: the timeline when the state has one (a table's server keeps
 // it back from the DM: tables.js `stateFor`), and the notes the page has heard since it opened (`heard`, from `TD.events`). It is not an engine card (the engine hands the DM `manual` events;
 // a note is a `privateNote`), so it is made here and is gone by itself when the character has the level. A request names a
@@ -269,13 +272,14 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
   // Every card is still there, whole, one tap down. A fold keeps the number of the card it hangs from, so it stays as the DM left it while that card is open.
   function stack(cards) {
     const s = S(), cur = s?.encounter ? current(s) : null;
-    const { notes, runs } = groupCards(cards, { live: (c) => c.why === 'turn' && c.actor === cur });
+    const { notes, runs, idle } = groupCards(cards, { live: (c) => c.why === 'turn' && c.actor === cur, idle: nothingLeft });
     const fold = (k, label, inner) => `<details class="todo-fold todo-stack" data-fold="${k}"${opened.has(k) ? ' open' : ''}><summary>${label}</summary>${inner}</details>`;
     const out = notes.map(({ head, more }) => card(head) + (more.length ? fold(`${head.n}:more`, `${more.length} earlier of the same: ${esc(head.name || 'a note')}`, more.map(card).join('')) : ''));
     if (runs.length) {
       const first = runs[runs.length - 1];       // the oldest stays open while it is: the fold keeps its place
       out.push(fold(`${first.n}:runs`, `Creatures you run (${runs.length}): ${esc([...new Set(runs.map((c) => c.name))].slice(0, 3).join(', '))}${runs.length > 3 ? ', ...' : ''}`, runs.map(card).join('')));
     }
+    if (idle.length) out.push(fold(`${idle[idle.length - 1].n}:idle`, `Nothing to do (${idle.length}): ${esc([...new Set(idle.map((c) => c.name))].slice(0, 3).join(', '))}${idle.length > 3 ? ', ...' : ''}`, idle.map(card).join('')));       // #2109
     return out.join('');
   }
 
@@ -286,7 +290,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     const top = cards.reduce((m, c) => Math.max(m, c.up ?? c.n), 0);
     if (seen === null) seen = top;
     else if (top > seen) {
-      const fresh = cards.filter((c) => (c.up ?? c.n) > seen && c.kind !== 'run');      // a "You run" card is routine: the badge counts it, the tray holds it, nothing is said (#1756)
+      const fresh = cards.filter((c) => (c.up ?? c.n) > seen && c.kind !== 'run' && !nothingLeft(c));      // a "You run" card is routine: the badge counts it, the tray holds it, nothing is said (#1756)
       seen = top;
       if (fresh.length && document.body.classList.contains('drawer-open') === false) toast(fresh.length === 1 ? `To do: ${fresh[0].kind === 'run' ? `you run ${fresh[0].name}'s abilities` : fresh[0].name || 'a note'}` : `${fresh.length} new things to do`, true);
     }
@@ -307,7 +311,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     if (edit && !cards.some((c) => c.n === edit.n)) edit = null;
     if (face && !cards.some((c) => c.n === face.n)) face = null;
     for (const k of [...opened]) if (!cards.some((c) => c.n === Number(k.split(':')[0]))) opened.delete(k);
-    mount.innerHTML = cards.length || reqs.length || unseen.length ? `<h3>To do <span class="todo-n">${cards.length + reqs.length + unseen.length}</span></h3><p class="note">What the engine left for you: what to ask, and a tap to apply it. Dismiss takes a card away (Undo brings it back).</p>${unseen.map(unseenCard).join('')}${reqs.map(request).join('')}${stack(cards)}${cards.length > 1 ? '<div class="row"><button type="button" class="quiet" data-done="all">Dismiss all</button></div>' : ''}` : '';
+    mount.innerHTML = cards.length || reqs.length || unseen.length ? `<h3>To do${((n) => (n ? ` <span class="todo-n">${n}</span>` : ''))(cards.filter((c) => !nothingLeft(c)).length + reqs.length + unseen.length)}</h3><p class="note">What the engine left for you: what to ask, and a tap to apply it. Dismiss takes a card away (Undo brings it back).</p>${unseen.map(unseenCard).join('')}${reqs.map(request).join('')}${stack(cards)}${cards.length > 1 ? '<div class="row"><button type="button" class="quiet" data-done="all">Dismiss all</button></div>' : ''}` : '';
     // A tool just opened is brought into view: on a phone the dock covers the foot of the menu.
     if (edit || face) mount.querySelector('.todo-form')?.scrollIntoView({ block: 'nearest' });
   }
@@ -450,5 +454,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     sig = null;
   }
 
-  return { events, sync, count: () => (isDM() ? open().length + requests().length + notes().length : 0), cards: () => (isDM() ? [...notes().map((a) => ({ n: `unseen:${a.key}`, kind: 'unseen', name: `${a.spell} reached creatures the party has not seen` })), ...requests().map((r) => ({ n: `lv:${r.key}`, kind: 'levelup', name: `${r.by || 'a player'} asks to level up ${r.name}` })), ...open()] : []), waiting };
+  return { events, sync, count: () => (isDM() ? open().length + requests().length + notes().length : 0), cards: () => (isDM() ? [...notes().map((a) => ({ n: `unseen:${a.key}`, kind: 'unseen', name: `${a.spell} reached creatures the party has not seen` })), ...requests().map((r) => ({ n: `lv:${r.key}`, kind: 'levelup', name: `${r.by || 'a player'} asks to level up ${r.name}` })), ...open()] : []), waiting,
+    // What the badges count and name (#2109): the tray without the cards that leave the DM nothing to do.
+    due() { const n = isDM() ? open().filter(nothingLeft).length : 0; return this.count() - n; }, dueCards() { return this.cards().filter((c) => !nothingLeft(c)); } };
 }

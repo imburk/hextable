@@ -21,7 +21,7 @@ import { floatDelay } from './labels.js';       // #2084: numbers over one creat
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
-import { tagTap, tagHit, meleeInstead, memoFor } from './armedtap.js';       // #1897
+import { tagTap, tagHit, meleeInstead, memoFor, askStamp, askStands } from './armedtap.js';       // #1897
 import { aimableIn } from './objectuse.js';       // #1939
 import { newMemory as newLastSeen, see as lastSeen_ } from './lastseen.js';       // #1961
 import { sightHelp } from './sightwords.js';       // #1900
@@ -119,6 +119,7 @@ import { loadHostLast, keepHostLast, hostPrefers, hostLastLine, hostCoverLine, d
 import { stillAfter, stillLine, withdrawnWords, askAgain, seatGone, keepAsk, dropAsk, loadAsk } from './startflow.js';       // #1889: waiting to be let in, and a request the server withdrew
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
+import { createFirstSteps, stepWords, foeToMeet, wayWords, asksEnd, shouldAskEnd, endWords, END_AGAIN_MS, offerItems, inviteFrom, withoutInvite, inviteWords, inviteBack, INVITE_BAD } from './firststeps.js';       // #2109
 import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine, tapAsk as dropAskOf } from './conclusion.js';
 import { levelUpHtml, levelReady, levelNext, initLevelCard } from './levelup.js';
 import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList } from './heights.js';
@@ -500,6 +501,22 @@ function tapHint(e) {
   const words = tapWords({ ...best.plan, weapon: { id: a.id, name: a.name, bonus: w.bonus ?? 0, damage: w.damage } }, name(best.f.id));
   return over.walk ? words.replace(': ', `: walk ${Math.round(over.walk.cost)} ft, then `) : words;
 }
+// #2109: the first-steps lines of a solo game (firststeps.js), a line of the hint bar with its own Hide tips.
+const FS = createFirstSteps({ prefs });
+function stepNow(step) {
+  const me = S.entities[selId]?.side === 'party' ? S.entities[selId] : Object.values(S.entities).find((x) => x.side === 'party' && x.pos), valley = /^valley/.test(String(S.map?.id ?? ''));
+  const foe = step === 'meet' || step === 'after' ? foeToMeet(S, me, (a, b) => gap(S, a, b)) : null;
+  return stepWords(step, { way: foe ? wayWords(R.screenOf(me.pos), R.screenOf(foe.pos)) : '', ruins: foe?.tpl === 'skeleton', foes: valley ? !!foe : null });
+}
+function firstTip(words) {
+  let el = $('first-tip');
+  if (!el) {
+    if (!words) return;
+    el = Object.assign(document.createElement('span'), { id: 'first-tip' }); el.append(document.createElement('span'), Object.assign(document.createElement('button'), { type: 'button', id: 'tips-hide', textContent: 'Hide tips' }));
+    $('hint').append(el); $('tips-hide').onclick = () => { FS.hide(); $('set-tips').checked = false; refresh(); };
+  }
+  el.hidden = !words; if (words && el.firstChild.textContent !== words) el.firstChild.textContent = words;
+}
 // #1846: a spell armed from the sheet that folded it (nothing to choose) gives it back on Cancel, open at the group it came from. `sheetBeforeAim` is set by that fold and forgotten when the aim ends or the menu is shut again (the person put it away).
 let sheetBeforeAim = false;
 function cancelAim() { const back = sheetBeforeAim; setMode(MOVE); if (back && S && !D.isOpen) D.open('sheet'); }
@@ -717,6 +734,14 @@ const aimHelp = () => $('aim-help') ?? (() => { const el = Object.assign(documen
 let sheetAsk = null;      // #1820 (playtest ben2): a hero picked by a tap on its token offers its sheet to the next tap on the same token within MOVE_ASK_MS: { id, at }
 let moveAsk = null;       // #1724: a move that asked first (a drop, an open pit): { id, k, at, say }; the same tap on the same hex within MOVE_ASK_MS sends it
 // #1741: a question put away (another creature selected, Esc) is no longer on the screen: its toast goes with it, so nobody taps "again" on a question that is gone.
+// #2109: the attack question that stands (armedtap.js `askStands`): the hint bar keeps its words and the foe its ring after the toast has gone. One whose turn or creatures have changed is put away here, at the next drawing.
+function foeAsk() {
+  if (!moveAsk?.foe) return null;
+  if (moveAsk.id === selId && mode === MOVE && askStands(moveAsk, S)) return moveAsk;
+  liftAsk(); moveAsk = null; return null;
+}
+// A tap anywhere but the map puts it away too (the map's own taps do so in `onTap`); turning or zooming the camera to look at the foe does not.
+document.addEventListener('click', (ev) => { if (moveAsk?.foe && ev.target?.id !== 'gl' && !ev.target?.closest?.('#cam, #toast')) { liftAsk(); moveAsk = null; setTimeout(() => { if (S && T) refresh(); }); } }, true);       // drawn after the click has done its work: a redraw under it would lose it
 function liftAsk() { const t = $('toast'); if (moveAsk?.say && !t.hidden && t.textContent === moveAsk.say) t.hidden = true; }
 // Nobody is selected: said, and every question armed for the one before is put away (the DM tools' Creature list, "Nobody").
 function deselect() { liftAsk(); moveAsk = null; friendAsk = null; selId = null; mode = MOVE; toast('Nobody is selected.', true); }
@@ -1667,7 +1692,7 @@ function hintWords(offer, waits) {
   const go = $('hint-go'), cancel = $('hint-cancel'), big = owedUi || friendUi || exceptUi || bringUi || fissureUi || mode.kind === 'fly' ? '44px' : '';      // a thumb's size too while a flyer's column is open: Go sends a move
   go.style.minHeight = cancel.style.minHeight = big;
   const deskBar = owedUi === 'wait' && owedDesk.length > 0;       // #1990: a free move nobody is there to take: Move and Don't move
-  cancel.hidden = (owedUi === 'wait' && !deskBar) || tapUi;       // #1244: the tap hint is a line to read, there is nothing to cancel
+  cancel.hidden = (owedUi === 'wait' && !deskBar) || tapUi || !$('hint-text').textContent;       // #1244: the tap hint is a line to read, there is nothing to cancel
   cancel.textContent = owedUi === 'offer' || deskBar ? forgoLabel : 'Cancel';
   go.textContent = owedUi === 'offer' ? moveLabel(offer) : deskBar ? 'Move' : owedUi === 'wait' ? giveUpLabel(waits) : exceptUi || fissureUi ? 'Done' : bringUi ? bringLabel(mode.bring?.length ?? 0) : '';
   if (exceptUi || bringUi || fissureUi) go.hidden = false;
@@ -1829,10 +1854,17 @@ function hpNote() {
 }
 // Waiting for you: what the token's badge counts, in words, at the top of the first level, each with its way in. A player's: handouts not opened yet, a level their
 // character can take (the DM's to give). The DM's: players waiting to join, rewards not settled, and under them the cards of the to-do tray (todo.js draws those).
+const offersWait = () => (T.solo ? [] : offerItems(S.offers, (id) => T.lobby?.members?.find((m) => m.id === id)?.name, (sheet) => `level ${levelOf(sheet)} ${classNames(sheet)}`));       // #2109: the characters offered (the DM's alone), firststeps.js
+// The offer's own row in DM tools, with its sheet open to read.
+function openOffer(user) {
+  offerUi.set(user, { ...(offerUi.get(user) ?? {}), open: true }); D.open('dm'); refresh();
+  requestAnimationFrame(() => { const row = [...document.querySelectorAll('#dm-table .offer')].find((r) => r.dataset.user === user); row?.scrollIntoView({ block: 'start' }); row?.querySelector('summary')?.focus?.({ preventScroll: true }); });
+}
 function waitItems() {
   const items = [];
   if (isDM()) {
     for (const p of (T.lobby?.pending ?? [])) items.push({ text: `${p.name} is waiting to join`, short: `${p.name} asks to join`, label: 'Let in', act: `in:${p.id}` });
+    items.push(...offersWait());       // #2109
     if (S.conclusion && S.conclusion.published === false) items.push({ text: 'A fight is over and its rewards are not settled', short: 'rewards to settle', label: 'Settle', act: 'rewards' });
     for (const r of roomsNearParty(S)) items.push({ text: `The party is close to ${r.name}, which the players have not been shown`, short: `${r.name} is close and not shown`, label: 'Reveal', act: `reveal:${r.id}` });       // #2035: open floor between, no door: the engine shows nothing until one stands beside it
   } else {
@@ -1843,15 +1875,15 @@ function waitItems() {
 }
 // The words of what the badges count, from the same sources as the count (#844): the title and aria-label of both badges, and the DM tools' first row.
 function badgeWords(items = waitItems()) {
-  const w = waitingWords(items.map((i) => i.short), TD.cards());
+  const w = waitingWords(items.map((i) => i.short), TD.dueCards());
   for (const id of ['menu-badge', 'dm-badge']) { const b = $(id); if (b.title !== w.text) { b.title = w.text; b.setAttribute('aria-label', w.text); } }
   const row = $('dm-waiting-li'); if (row) { row.hidden = !w.n || !isDM(); $('dm-waiting-n').textContent = w.n; $('dm-waiting-says').textContent = w.text.replace(/^\d+ waiting: /, ''); }
   return w;
 }
 function renderWaiting() {
   const items = waitItems();
-  const n = items.length + TD.count(), box = $('menu-waiting');
-  box.dataset.count = String(n); box.hidden = !n; badgeWords(items);
+  const n = items.length + TD.due(), box = $('menu-waiting');
+  box.dataset.count = String(n); box.hidden = !n && $('todo-mount').hidden; $('waiting-title').textContent = n ? 'Waiting for you' : 'Nothing waits for you'; badgeWords(items);
   const html = items.map((i) => `<li><span>${esc(i.text)}</span><button type="button" data-wait="${esc(i.act)}">${esc(i.label)}</button></li>`).join('');
   if ($('waiting-list').dataset.sig !== html) { $('waiting-list').dataset.sig = html; $('waiting-list').innerHTML = html; }
   $('waiting-list').hidden = !items.length;
@@ -2318,9 +2350,12 @@ function refresh() {
   if (friendAsk?.doubt) { hint = doubtWords({ took: name(friendAsk.id), other: name(friendAsk.doubt.other), verb: doubtVerb(), touch: fingerNow() }); friendUi = true; waitFor = null; }       // #1884
   else if (friendAsk) { hint = `${name(friendAsk.id)} is not your enemy. Attack them anyway? (tap them again to confirm)`; friendUi = true; waitFor = null; }       // #1659
   tapLitIds = ED.on ? [] : tapLit ? [...new Set([...(hl.targets ?? []), ...(hl.allies ?? [])])].sort() : [...new Set([...spotLit, ...featLit, ...auxLit])].sort();       // #1839: before the hint, which names the marked one
+  const stands = ED.on ? null : foeAsk(); if (stands && tapUi) hint = stands.say;       // #2109: a cantrip offered beside the weapon stays offered
   keyMark = keepMark(keyMark, { lit: walkPool(), aim: aimKey(mode), turn: turnKeyNow(), sel: selId });       // #1856: with a melee attack armed the foes that need a walk are marked by V too
   if (keyMark && hint && e && !friendUi && !walkShow) hint = `${hint}. ${walkMarkLine(e, keyMark.id) ?? markWords({ ...markInfo(e, keyMark.id), taken: keyMark.taken, touch: fingerNow() })}`;
-  $('hint').hidden = !hint || questionUp(); $('hint-text').textContent = hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
+  const step = FS.see(S, { on: T.solo && !T.readOnly && !ED.on, mine: endsTurn() }), tip = step && (!hint || tapUi) && mode === MOVE && !owedUi && !llBlocked() && !(S.conclusion && S.conclusion.published !== true) ? stepNow(step) : '';       // #2109: a first-steps line, under the hint or alone; not while a fight's rewards wait (their button stands there)
+  firstTip(tip);
+  $('hint').hidden = !hint || questionUp(); if (tip && !questionUp()) $('hint').hidden = false; $('hint-text').textContent = hint; $('hint-text').hidden = !hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = liveStrike(S.entities[selId]);       // #1388: the strike beside an armed cantrip; #1910: as the hero holds now, not as it did when the cantrip was armed
     t.hidden = !tapNow && !sk; t.textContent = sk ? sk.name : tapNow ? tapNow.words : ''; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `Cast ${tapNow.words} instead` : ''); }
   flyBar(S.entities[selId]);
@@ -2337,7 +2372,7 @@ function refresh() {
   if (FM.isOpen()) hl.move = [...(hl.move ?? []), ...FM.ghosts()];     // the places being chosen, as faint cells on the map
   { const w = ED.on ? [] : [...WT.marks(), ...OS.marks()]; if (w.length) hl.area = [...(hl.area ?? []), ...w]; }      // the cells the DM chose for the water
   if (!ED.on && mode.kind !== 'fly') { if (WT.picking()) R.onDrag = WT.drag; else if (R.onDrag === WT.drag) R.onDrag = null; }
-  hl.marked = keyMark?.id ?? null;       // #1839: the creature the keys marked
+  hl.marked = keyMark?.id ?? stands?.foe ?? null;       // #1839: the creature the keys marked
   if (!ED.on) { hl.path = reachPath(); hlNow = hl; } else hlNow = null;
   R.setHighlights(ED.on ? ED.marks() : hl);
   reachLabel();
@@ -2551,7 +2586,7 @@ function renderDM() {
   QE.sync(S, selId); WT.sync(S); OS.sync(S);
   $('dm-solo').hidden = !T.solo;
   const lb = T.lobby || { members: [], pending: [] }, table = $('dm-table');
-  const owed = lb.pending.length + (S.conclusion && S.conclusion.published === false ? 1 : 0) + TD.count();       // players waiting to be let in, and rewards waiting to be settled
+  const owed = lb.pending.length + (S.conclusion && S.conclusion.published === false ? 1 : 0) + offersWait().length + TD.due();       // players waiting to be let in, characters offered, and rewards waiting to be settled
   $('dm-badge').hidden = !owed; $('dm-badge').textContent = owed; badgeWords();
   table.textContent = '';
   if (!T.solo) {
@@ -3226,9 +3261,9 @@ R.onTap = (raw0) => {
         if (over?.walk) { setMode({ kind: 'attack', id: over.id }); walkTap(e, tapped, null); return; }       // #2080: the melee attack armed, the walk lit: the tap again walks
         const touch = (hit.pointer === 'touch' || hit.pointer === 'pen') && !S.pending && !S.prompt, k = `foe:${tapped.id}`;       // while a question waits nothing is asked: the table answers that the question comes first
         if (touch) {
-          if (!(asked && asked.id === e.id && asked.k === k && Date.now() - asked.at < MOVE_ASK_MS)) {
+          if (!(asked && asked.id === e.id && asked.k === k && asked.a === a && askStands(asked, S))) {       // #2109: no clock: it stands until something it was about changes, or a tap elsewhere
             const say = `${e.attacks.find((x) => x.id === a)?.name ?? 'Attack'} at ${name(tapped.id)}: tap again to attack`;
-            moveAsk = { id: e.id, k, at: Date.now(), say }; return toast(say, true, 4500);
+            moveAsk = { id: e.id, k, a, foe: tapped.id, stamp: askStamp(S, e.id, tapped.id), at: Date.now(), say }; refresh(); return toast(say, true, 4500);
           }
           liftAsk();
         }
@@ -3349,7 +3384,30 @@ R.onHover = (hex, hit, how) => {
   if (((mode.kind === 'spell' && aimOf().area) || ((mode.kind === 'action' || mode.kind === 'feature') && mode.area)) && hex && !mode.pinned && cellKey(hex) !== (mode.aim && cellKey(mode.aim))) { mode.aim = hex; refresh(); } };
 
 // ---------- controls ----------
-const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return false; return !!act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first
+// #2109: a hero's turn with its Action left and a foe it can hit from where it stands is asked about once (firststeps.js `shouldAskEnd`). Returns whether the press only asked. A creature the DM runs by hand is not asked for.
+let endAsked = null;       // { turn, at, say }: the turn asked about last
+function hitNow(e) {       // the nearest foe a weapon in hand or an attack cantrip reaches now: its name, or ''
+  let best = null;
+  for (const f of Object.values(S.entities)) {
+    if (!f.pos || !tapsAt(e, f) || !ofThisFight(S, f.id)) continue;
+    const d = gap(S, e.pos, f.pos) * FT; if (best && best.d <= d) continue;
+    try {
+      const p = tapPlan(S, e, d, f), w = p.weapon && !reloadRefusal(S, e, e.attacks.find((a) => a.id === p.weapon.id)) && targetsFor(S, e, { attack: p.weapon.id }).includes(f.id);
+      if (w || (p.cantrip && spellTargets(e, SPELLS[p.cantrip.id]).includes(f.id))) best = { f, d };
+    } catch { /* it cannot be judged: not asked about */ }
+  }
+  return best ? name(best.f.id) : '';
+}
+function askUnused(id) {
+  const e = S.entities[id], enc = S.encounter, turn = enc ? `${enc.id ?? ''}/${enc.round}/${enc.turn}/${id}` : null;
+  if (endAsked?.turn === turn) { if (Date.now() - endAsked.at < END_AGAIN_MS) return true; if ($('toast').textContent === endAsked.say) $('toast').hidden = true; return false; }       // answered: the question goes with the turn
+  const on = !!e && !e.actions && plays(e) && up(e) && asksEnd(prefs) && !isOffline() && !askedWords() && !(TL.pace === 'wait' && TL.busy());
+  if (!on || !enc.budget?.action) return false;
+  const foe = hitNow(e); if (!shouldAskEnd({ on, turn, asked: endAsked?.turn, action: true, foe })) return false;
+  const say = endWords(shownName(S, e), foe); endAsked = { turn, at: Date.now(), say }; toast(say, true, 6000);
+  return true;
+}
+const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return false; if (askUnused(id)) return false; return !!act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first
 // End turn, or for the DM on another player's turn Skip (#1809), which asks once more: End turn beside the die (`#turn-end`, menu.md Decision 3), Skip turn on that hero's row of Turns, and key N.
 // #2040: a phone's sheet covers the map, so once End turn is sent it folds away (the die brings it back); a wide screen's column stays.
 function endOrSkip(id) {
@@ -3592,7 +3650,9 @@ $('pick-list').addEventListener('click', (ev) => {
   for (const o of $('pick-list').querySelectorAll('button.sure')) if (o !== b) disarm(o);       // #1741: one "tap again" at a time: asking about another character puts the first away
   if (!was) toast(`Tap again to play as ${shownName(S, x)}`, true, ARM_MS);       // #1389
   twoTap(b, `Tap again to play ${shownName(S, x)}`, '', () => { if (!x.owner) act({ type: 'claim', entity: x.id, user: T.you.userId, userName: T.you.name }); });
+  if (b.classList.contains('sure')) clearTimeout(armTimers.get(b));       // #2109: this question waits for a slow reader: its button says what the next tap does until a tap elsewhere (below)
 });
+document.addEventListener('click', (ev) => { for (const o of $('pick-list').querySelectorAll('button.sure')) if (!o.contains(ev.target)) disarm(o); }, true);
 $('pick-bring').addEventListener('click', (ev) => {
   if (!ev.target.closest('[data-bring]') || !S) return;
   if (D.isOpen) D.close(false);
@@ -3612,12 +3672,14 @@ $('waiting-list').addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-wait]'); if (!b || !S) return;
   const [kind, id] = [b.dataset.wait.split(':')[0], b.dataset.wait.split(':').slice(1).join(':')];
   if (kind === 'in') T.approve?.(id, true);
+  else if (kind === 'offer') openOffer(id);
   else if (kind === 'rewards') { foldMenu(); $('dm-rewards-open').click(); }
   else if (kind === 'reveal') { const a = revealAction(S, id); if (a) act(a); }       // #2035: the Rooms and foes list's own action
   else if (kind === 'ho') { foldMenu(); HO.open(id); }
   else if (kind === 'sheet') { select(id); D.open('sheet'); refresh(); }
 });
 $('set-follow').checked = followTurn();
+$('set-tips').checked = !FS.hidden; $('set-tips').onchange = (ev) => { if (ev.target.checked) FS.show(); else FS.hide(); if (S && T) refresh(); };       // #2109
 $('set-turnalert').checked = turnAlertOn();
 $('set-turnsound').checked = turnSoundOn();
 $('set-turnalert').onchange = (ev) => { prefs.set('hextable.turnAlert', ev.target.checked); turnAlert(); };
@@ -3796,7 +3858,7 @@ addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && skipping()) return;
   if (ev.key === 'Escape' && mode === MOVE && skipShown()) { skipRun(); return; }      // #1860, #1870, #1873: Esc does what the "…" button does whenever it is offered (a foe's dice, the beats at `flow`, a run of foe turns): nothing is armed to cancel. A hero's own dice are left to a tap
   if (ev.key === 'Escape' && !armed) {       // #1741: what Esc put away is said, and that the creature is still selected (it deselects nothing)
-    const put = mode !== MOVE || (moveAsk && Date.now() - moveAsk.at < MOVE_ASK_MS) || friendAsk, who = S?.entities[selId];
+    const put = mode !== MOVE || (moveAsk && (moveAsk.foe || Date.now() - moveAsk.at < MOVE_ASK_MS)) || friendAsk, who = S?.entities[selId];
     liftAsk(); moveAsk = null; cancelAim();
     if (put) toast(`Cancelled.${who ? ` ${shownName(S, who)} is still selected.` : ''}`, true);
   }
@@ -4508,6 +4570,13 @@ function askToJoin(code, name) { $('lobby-withdrawn').hidden = true; lobbyAt(['J
 $('lobby-ask-again').onclick = () => { const m = askAgain(asked); if (m && !$('lobby-join').disabled) askToJoin(m.code, m.name); };
 $('lobby-join').onclick = () => { const code = $('lobby-code').value.trim(); if (code) askToJoin(code, lobbyName()); else $('lobby-msg').textContent = 'Enter the table code your DM gave you.'; };
 $('lobby-solo').onclick = async () => { const key = await soloGuard(); if (!key) return; if (hasSoloGame(key)) { $('lobby').hidden = true; start(localTransport({ grid: TC.lobbyGrid(), saveKey: key }), TC.lobbyChoice()); } else newSolo(key); };
+// #2109: an invite link (hostcard.js) fills Join's box; the person still says who they are and presses Join, and the DM still lets them in. An address with no code we can read says so and fills nothing.
+function openInvite({ code }) {
+  const last = lastSession(), back = !!code && last?.code === code;
+  showLobby(!code ? INVITE_BAD : back ? inviteBack(code) : inviteWords(code)); SS.open('play');
+  if (code) { $('lobby-code').value = code; saveFront(); }
+  (back ? $('lobby-rejoin') : !code ? $('lobby-code') : $('lobby-name').value.trim() ? $('lobby-join') : $('lobby-name')).focus?.({ preventScroll: true });
+}
 $('lobby-card').onsubmit = (ev) => ev.preventDefault();
 
 // ---------- the start flow says where you are, has a Back, and keeps what was filled in (issue #556; startflow.js) ----------
@@ -4554,6 +4623,7 @@ $('lobby-startover').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to cl
   try { const r = await fetch('./api/ping', { cache: 'no-store' }); server = r.ok && (await r.json()).ok === true; } catch { /* no table server: solo */ }
   deskServer = server;
   if (!server) { const key = await soloGuard(); if (key) start(localTransport({ saveKey: key })); return; }
-  const own = savedSession();
-  if (own) rejoinAtLoad(own); else showLobby();
+  const own = savedSession(), invite = inviteFrom(location.search);
+  if (invite) history.replaceState(history.state, '', withoutInvite(location.href));       // #2109: an invite is asked once, not at every reload
+  if (invite && (!own || own.code !== invite.code)) openInvite(invite); else if (own) rejoinAtLoad(own); else showLobby();
 })();

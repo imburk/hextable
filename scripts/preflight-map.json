@@ -1683,7 +1683,12 @@
       "packages/client/index.html"
     ],
     "tests": [],
-    "smoke": ["armed", "items", "dieconfirm", "nextaims"],
+    "smoke": [
+      "armed",
+      "items",
+      "dieconfirm",
+      "nextaims"
+    ],
     "why": "#2063: the menu button, the turn chip, End turn and the die's name broke these four in CI only (PR #2070): a tap at the corner lands on the menu button, the sheet no longer says End turn, the die is called Your character, and a creature partly under the turn chip is still in view"
   },
   {
@@ -1828,5 +1833,25 @@
       "models"
     ],
     "why": "#2111: every monster of the pack must stand as a plan (a new one without a known type is a pawn), each shape has a budget and a box, and a shape is read only from what view-seen.js sends; both tests copy the client to a temp folder, so preflight's import scan misses them; the models pass runs figures.mjs"
+  },
+  {
+    "when": [
+      "packages/client/firststeps.js",
+      "packages/client/hostcard.js",
+      "packages/client/armedtap.js",
+      "packages/client/todo.js",
+      "packages/client/todogroups.js",
+      "scripts/smoke/lib.mjs"
+    ],
+    "tests": [
+      "packages/client/test/firststeps.test.js",
+      "packages/client/test/invite-link.test.js",
+      "packages/client/test/endturn-ask.test.js",
+      "packages/client/test/offer-badge.test.js"
+    ],
+    "smoke": [
+      "lobbywait"
+    ],
+    "why": "#2109: the first-steps lines, the invite link, End turn's one question, the offers on the badge and the attack question that waits are pinned in app.js by these; scripts/smoke/firststeps.mjs runs under lobbywait, and every other pass starts with the lines and the question off (lib.mjs `oldHand`)"
   }
 ]
