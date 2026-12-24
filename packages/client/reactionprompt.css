@@ -30,19 +30,21 @@ body.rp-open #gl { touch-action: none; }
 #rp.rp-low h2 { margin: 0 0 2px; font-size: 17px; }
 #rp.rp-low .rp-why { margin: 0 0 8px; font-size: 14px; font-weight: 500; }
 #rp.rp-low .note { margin: 0 0 6px; font-size: 12px; }
-#rp.rp-low .rp-opt { padding: 6px 8px; margin-bottom: 6px; display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name take" "cost take" "slots slots"; align-items: center; column-gap: 8px; }
+#rp.rp-low .rp-opt { padding: 6px 8px; margin-bottom: 6px; display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name take" "cost take" "diff diff" "slots slots"; align-items: center; column-gap: 8px; }
 #rp.rp-low .rp-name { grid-area: name; font-size: 16px; } #rp.rp-low .rp-cost { grid-area: cost; font-size: 12px; margin: 0; }
+/* #2103: the difference line (`.rp-diff`, which is a `.rp-cost` too) has a row of its own, never printed over the cost. */
+#rp.rp-low .rp-cost.rp-diff { grid-area: diff; }
 #rp.rp-low .rp-more { grid-area: slots; justify-self: start; margin: 0; min-height: 44px; }
 #rp.rp-low .rp-slots { grid-area: slots; margin: 6px 0 0; } #rp.rp-low .rp-slots button { min-height: 44px; }
 #rp.rp-low .rp-opt .rp-take { grid-area: take; width: auto; min-width: 7.5em; min-height: 44px; font-size: 15px; }
 #rp.rp-low .rp-body > .rp-take { min-height: 44px; font-size: 15px; margin-bottom: 6px; }
 #rp.rp-low .rp-foot .rp-no { flex: 1 1 0; min-height: 44px; font-size: 15px; }
 /* #1927: the question after a hit. One way to pick the slot level: each level is a button and answers (`.rp-levels`). The standing instruction is a choice in a row of its own ("From now on:" and a button with a solid edge, not a dashed one that reads as disabled). */
-#rp.rp-low .rp-lv { grid-template-areas: "name levels" "cost cost"; }
+#rp.rp-low .rp-lv { grid-template-areas: "name levels" "cost cost" "diff diff"; }
 #rp.rp-low .rp-lv .rp-cost { margin-top: 2px; }
 #rp.rp-low .rp-levels { grid-area: levels; display: flex; gap: 6px; justify-content: flex-end; }
 #rp.rp-low .rp-levels .rp-take { flex: 0 0 auto; width: auto; min-width: 5.2em; padding: 0 10px; }
-#rp.rp-low .rp-lv-many { grid-template-areas: "name" "levels" "cost"; }
+#rp.rp-low .rp-lv-many { grid-template-areas: "name" "levels" "cost" "diff"; }
 /* #1932: many levels (more than three) are a grid of at most four columns that wraps to more rows, so no button is wider than the card (six in a row were 378 px in a 350 px body and "Level 6" was cut off). Each stays 44 px tall. */
 #rp.rp-low .rp-lv-many .rp-levels { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); margin-top: 4px; }
 #rp.rp-low .rp-lv-many .rp-levels .rp-take { grid-area: auto; min-width: 0; width: 100%; padding: 0 4px; font-size: 15px; white-space: nowrap; }
@@ -64,7 +66,7 @@ body.rp-open.rp-compact #gl { touch-action: auto; }
 @media (max-width: 600px) {
   #rp.rp-low.rp-side .rp-card { padding: 8px 10px; } #rp.rp-low.rp-side h2 { font-size: 16px; } #rp.rp-low.rp-side .rp-why { margin-bottom: 4px; font-size: 13px; line-height: 1.3; }
   #rp.rp-low.rp-side p.note { margin-bottom: 4px; font-size: 11px; }
-  #rp.rp-low.rp-side .rp-opt { padding: 3px 8px; margin-bottom: 4px; grid-template-areas: "name take" "cost cost"; } #rp.rp-low.rp-side .rp-lv { grid-template-areas: "name levels" "cost cost"; }
+  #rp.rp-low.rp-side .rp-opt { padding: 3px 8px; margin-bottom: 4px; grid-template-areas: "name take" "cost cost" "diff diff"; } #rp.rp-low.rp-side .rp-lv { grid-template-areas: "name levels" "cost cost" "diff diff"; }
   #rp.rp-low.rp-side .rp-name { font-size: 15px; line-height: 1.2; } #rp.rp-low.rp-side .rp-cost { font-size: 11px; line-height: 1.25; margin-top: 0; }
   #rp.rp-low.rp-side .rp-row .rp-no { min-height: 44px; } #rp.rp-low.rp-side .rp-foot { padding-top: 0; } #rp.rp-low.rp-side .rp-instr { margin-top: 4px; }
 }

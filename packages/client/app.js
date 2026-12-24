@@ -84,7 +84,8 @@ import { waysIntoUnseen } from './objectstate.js';       // #2009
 import { roomsNearParty, unsentBeside, revealAction } from './objectstate.js';       // #2035
 import { marginTap, walkSpot } from './tilepick.js';       // #2090
 import { pastEdge } from './tilepick.js';       // #2035
-import { pastOpenWay, pastWays } from './tilepick.js';       // #2009
+import { foeFigure, pastWayWords, otherStorey } from './tilepick.js';       // #2009, #2103
+import { crosses, distToSegment, objectHexes, objectSegment } from './shared/walls.js';       // #2103
 import { initHandouts } from './handouts.js';
 import { initAdventurePanel } from './adventurepanel.js';
 import { initTodo, waitingWords } from './todo.js';
@@ -1113,6 +1114,13 @@ function turnFrame(id, refit = false) {
   if (!refit) turnFramed = id;
   return got;
 }
+// #2103: at a fight's start the DM's camera goes to the fight. A creature left selected on another storey would keep its ceiling over (or under) it: the creature up is selected then, as "Go to active" does.
+function lookAtFight() {
+  const up = S.entities[current(S)];
+  if (!up?.pos) return;
+  if (otherStorey(S.entities[selId], up) && !placingStays(mode, S, selId)) select(up.id);
+  placeLook = null; refresh(); R.focus(up.id, reducedMotion());
+}
 function beat(ev, ctx) {
   if (!S) return;
   played.push({ type: ev.type, t: performance.now(), hp: TL.shown()?.entities[ev.target ?? ev.id]?.hp }); played.splice(0, Math.max(0, played.length - 80));
@@ -1139,6 +1147,7 @@ function beat(ev, ctx) {
   if (ev.type === 'claimed' && S.entities[ev.id] && S.entities[ev.id].owner === T.you?.userId && !isDM()) { select(ev.id); R.focus(ev.id, true); }       // #1731: a player who takes a hero is shown it, never a bare dark map
   else if (ev.type === 'turn' && ev.id) { if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc' && !placingStays(mode, S, selId)) select(ev.id); if (!isDM()) { if (!turnFrame(ev.id)) R.focus(ev.id); } else if (followTurn() && !turnFrame(ev.id)) R.focus(ev.id, reducedMotion()); }      // #1802: the DM's view follows a turn change unless the setting is off (Go to active and G always work); a player's is as before
   else if (ev.type === 'moved' && ev.id === selId) R.focus(selId);
+  else if (ev.type === 'encounterStart' && isDM() && followTurn()) lookAtFight();
   else if (ev.type === 'map' || ev.type === 'begun') R.focus(partyFocus(S), true);     // a new place: look at the party
 }
 
@@ -1225,6 +1234,7 @@ function onUpdate(state, events, fresh) {
   TL.push(S, beats, { first, fresh: first, flush: tookBack || urgent, instant: tookBack || urgent || hurrying(hurry) });
   KB.update((id) => events.some((ev) => ev.id === id || ev.actor === id), urgent);      // the keys' step waits for this (keyboard.md)
   snapping = false;
+  if (D.isOpen && D.tab === 'sheet' && events.some((ev) => (ev.type === 'gear' || ev.type === 'item') && ev.id === selId)) refresh();      // #2103: a count on the open sheet (a potion drunk) follows its update, as the log does, not the end of the beats
   syncPlaying();
   turnAlert(true);
 }
@@ -2731,12 +2741,18 @@ function blockedWords(e, hex) {
   const b = blockerFor(onLevelShown(S, e, hex), e, hex);
   return b ? blockerWords(b, usesFor(S, e).some((u) => u.object === b.id)) : '';
 }
+// #2103: does the object `id` stand between the creature and the cell of its own floor under the finger? A door or gate across the straight line, or a thing whose cell the line passes through.
+function wayBetween(e, at, id) {
+  const G = gridOf(S.map), o = S.map.objects.find((x) => x.id === id), cell = o && R.planeHex(at[0], at[1], e.pos.z);
+  if (!cell) return false;
+  const a = G.center(e.pos), b = G.center(cell), seg = objectSegment(o, G);
+  return seg ? crosses(a, b, seg[0], seg[1]) : objectHexes(o, G).some((h) => distToSegment(G.center(h), [a, b]) <= G.cornerReach);
+}
 // #2009: a player's tap that met no tile, near an open way beside ground nobody was sent: the way is open and the room past it is not shown yet, which is the DM's to change. '' where it is no such tap.
 function pastWords(e, at) {
   if (isDM() || !e?.pos || !at) return '';
   const ways = waysIntoUnseen(onLevelShown(S, e, null)).map((w) => ({ id: w.id, name: w.name, spots: w.hexes.map((h) => R.screenOf({ q: h.q, r: h.r, z: e.pos.z })) }));
-  const w = pastOpenWay(ways, { at });
-  return w ? pastWays(w) : askTheDm(pastEdge(unsentBeside(onLevelShown(S, e, null), e).map((h) => R.screenOf({ q: h.q, r: h.r, z: e.pos.z })), { at }));       // #2035; #2041: and who to ask: no way between: the same words for a room, rock or nothing, said of what the player was sent alone
+  return pastWayWords(ways, { at, between: (w) => wayBetween(e, at, w.id) }) || askTheDm(pastEdge(unsentBeside(onLevelShown(S, e, null), e).map((h) => R.screenOf({ q: h.q, r: h.r, z: e.pos.z })), { at }));       // #2035; #2041: and who to ask: no way between: the same words for a room, rock or nothing, said of what the player was sent alone
 }
 // A tap while aiming an area: the first puts the area there (on touch there is no hover, so this is the preview); a second on the same spot casts, as the Cast button does.
 // #2058: unless the area harms and a friend is in it (`mode.tapCasts`, set with the hint): then only the die casts.
@@ -3014,6 +3030,12 @@ function namesWanted(raw0) {
   }
   return { may: (id) => known(id) && nameMay(id, { self: selId, ids }), margin: true, ...(mode.kind === 'feature' ? { aim: (id) => ids.includes(id) } : { marked: mode.picked ?? [], bodyWins: spellMost(e, SPELLS[mode.id]) <= 1 }) };       // #1884: a feature goes on the tap as an attack does; a spell marks first and the die casts; #1938: a spell that marks one creature lets the body under the finger beat a nearer name (`bodyWins`); #1929: and its second tap on the creature a name took is for the body under the finger (tilepick.js `markBehind`, asked by `takeName`)
 }
+// #2103: with nothing armed, a finger on a foe's drawn figure is the foe's, though a hero stands in front of it (tilepick.js `foeFigure`). A tap a name took, and a mouse (which has no margin), are as they were.
+function figureTap(hit, id, named) {
+  const picked = S.entities[id];
+  if (mode.kind !== 'move' || named || picked?.side !== 'party' || (hit.pointer !== 'touch' && hit.pointer !== 'pen')) return id;
+  return foeFigure(id, { along: hit.along, under: hit.under, at: hit.at, body: (x) => R.bodyOf(x), foe: (x) => { const f = S.entities[x]; return !!f && f.side !== 'party' && !f.dead && !f.melded && hostile(f, picked); } });
+}
 // #2049: an armed aim that takes a spot of the map (an area spell, a feature's or an action's area), as the shell's roof may be tapped for: not a walk, not a creature's aim.
 function spotAimed() {
   if (!S || !S.entities[selId]) return false;
@@ -3043,7 +3065,7 @@ R.onTap = (raw0) => {
     if (mode.kind === 'party' || mode.kind === 'move') toast(HIDDEN_FLOOR, true);       // #1820: a plain tap on it says so too
     return;
   }
-  const e = S.entities[selId], id = foeUnderTap(e, hit), seen = id ? S.entities[id] : null, tapped = seen?.melded && mode.kind !== 'move' ? null : seen;       // a creature merged with stone (Meld into Stone) is no target: a tap on its marker only selects it
+  const e = S.entities[selId], id = figureTap(hit, foeUnderTap(e, hit), !!doubt || !!raw.byName), seen = id ? S.entities[id] : null, tapped = seen?.melded && mode.kind !== 'move' ? null : seen;       // a creature merged with stone (Meld into Stone) is no target: a tap on its marker only selects it
   if (friendAsk && friendAsk.id !== id) { const was = friendAsk; friendAsk = null; if (was.doubt) queueMicrotask(refresh); }       // #1659: a tap elsewhere takes the question back; #1884: and the mark and the words of a doubt
   const inZone = [...new Set(R.zonesAt(hex))];
   if (inZone.length && mode.kind === 'move') toast(inZone.join(', '), true);      // a lasting zone's name, for a tap (hover shows it on a mouse)

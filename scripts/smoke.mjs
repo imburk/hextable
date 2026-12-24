@@ -104,7 +104,7 @@ const REGISTRY = {
   todo: ['todo', 'todocards', 'waitnote'],
   spawnfind: ['spawnfind'],
   levelup: ['levelup'],
-  followfight: ['followfight'],
+  followfight: ['followfight', 'joincard'],       // #2103: joincard
   fly: ['fly'],
   leap: ['leap'],
   wallpick: ['wallpick'],
