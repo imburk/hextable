@@ -1071,6 +1071,17 @@ Tests: `packages/client/test/shop.test.js` and the smoke pass `shop` (`scripts/s
 **Left out.** A swipe down to close (the close button and Escape do), and a tap on the shop's name to pan the map to it. What a shop pays (the markup a player is not
 sent, hidden lines, stacks, worn armour) is #2122. The shop area's outline on the map is P6a; opening, showing, importing and closing shops is P6.
 
+## Build notes: P6 (the DM's shop controls; #2123)
+
+Part 1: `packages/client/shops-dm.js` (a pure half and `initShopsDM`), styled in `shop.css`. Tests: `packages/client/test/shops-dm.test.js` and a step of the smoke pass `shop`.
+
+- **Where it is.** "Shops" is a section of DM tools' "Scenes and handouts" screen, not a screen of its own: DM tools' seven screens are pinned (`menusections.test.js`).
+- **Nothing is shown by accident.** A shop opens hidden. "Show to…" only opens the choice (everyone, or the players ticked) and says how many lines players will see and how many stay hidden;
+  a second tap shows it. A tap within half a second of the last does nothing. A newer version of a market is asked about first when a shop players have been shown reads it.
+- **Refusals.** An import is asked of `apply()` on a copy; when the linter refuses, all its sentences are listed.
+- **A store with no shop area** says so on its card: with a map in play, players shown it can look, not trade.
+- **Not built yet:** editing the shelf, choosing where a shop is, and "My markets".
+
 ## Build notes: P1, the SRD's prices as data (#563)
 
 What was built: `packages/rules/src/content/srd52/prices.js` (new), `content/index.js` (the file joins `PACKS[0]` as `prices` and `CONTENT.prices`, as `advancement` does), `content/schema.js` (`lintPrices`, called by `lintPack`) and `packages/rules/test/prices.test.js` (new; this spec's "tests/" is `packages/rules/test/`). Nothing else changed: no engine file, no state, no version.

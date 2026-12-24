@@ -1945,13 +1945,15 @@
   {
     "when": [
       "packages/client/shop.js",
+      "packages/client/shops-dm.js",
       "packages/client/shop.css",
       "packages/rules/src/engine/trade.js",
       "packages/rules/src/view-shops.js",
       "packages/rules/src/market.js"
     ],
     "tests": [
-      "packages/client/test/shop.test.js"
+      "packages/client/test/shop.test.js",
+      "packages/client/test/shops-dm.test.js"
     ],
     "smoke": [
       "shop"

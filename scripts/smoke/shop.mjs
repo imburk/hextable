@@ -118,6 +118,20 @@ async function shop(browser, url) {
         for (const w of ['buys Rope at the Outfitter for 1 GP', 'sells Rope to the Outfitter for 5 SP', 'pledges 6 GP towards Longsword', 'buys Longsword at the Outfitter for 15 GP', 'takes 30 GP from a strongbox']) if (!t.includes(w)) throw new Error(`the log does not say "${w}"`);
         if (/receives (Rope|Longsword|Chain Mail|Dagger)/.test(t)) throw new Error('the log says a trade twice');
       });
+
+      await run.do('the DM\'s own controls: a market from a file, a store opened from it hidden, shown by two taps, and closed after asking (#2123)', async () => {
+        const has = (n) => wait(phone, (k) => window.hextable.state.shops.length === k, n, 10000), before = await state(phone, (S) => S.shops.length);
+        const press = async (sel) => { await host.waitForTimeout(600); await click(sel); };       // a tap within half a second of the last is the second half of a double tap
+        await openMenu(host, ['dm', 'scenes']); await waitShown(host, '#dm-shops');
+        const file = (doc) => host.setInputFiles('#sd-file', { name: 'goods.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)) });
+        await file({ ...MARKET, id: 'desk-goods', stores: [{ id: 'smithy', name: 'Smithy', lists: ['nowhere'] }] }); await says(host, '.sd-said.bad', 'nowhere');
+        await file({ ...MARKET, id: 'desk-goods', name: 'Desk goods', stores: [{ id: 'smithy', name: 'Smithy', lists: ['standard'] }] }); await wait(host, () => window.hextable.state.markets.length === 2);
+        await press('[data-sd="open"]:text-is("Smithy")'); await wait(host, () => window.hextable.state.shops.length === 3);
+        const row = '[data-shop-row="s3"]'; await says(host, row, 'Hidden from players'); await press(`${row} [data-sd="show"]`); await waitShown(host, `${row} [data-sd="all"]`);
+        if (await state(phone, (S) => S.shops.length) !== before) throw new Error('a player was sent a shop before it was shown');
+        await press(`${row} [data-sd="all"]`); await has(before + 1); await press(`${row} [data-sd="hide"]`); await has(before);
+        await press(`${row} [data-sd="close"]`); await press(`${row} [data-sd="closeYes"]`); await wait(host, () => window.hextable.state.shops.length === 2);
+      });
     } finally { await phoneCtx.close(); await hostCtx.close(); }
   });
 }
