@@ -6,7 +6,7 @@
 import { escStrict as esc } from './esc.js';
 import { apply, ownerOf, placeProblem } from './shared/engine.js';
 import { viewShops } from './shared/view.js';
-import { COINS, formatCoins, formatCp, parsePrice, purseCp, settle } from './shared/market.js';
+import { COINS, formatCoins, formatCp, haggleDc, parsePrice, purseCp, settle } from './shared/market.js';
 import { col } from './shared/grid.js';
 import { under } from './shared/space.js';
 import { itemName } from './shared/derive.js';
@@ -129,6 +129,40 @@ export function buyButton(state, shop, lineId, who, qty, userId) {
   const why = who ? buyWhy(state, shop, line, who, n, userId) : 'You have no character to buy with.';
   return { qty: n, most, words: `Buy${n > 1 ? ` ${n}` : ''} for ${formatCp(row.price * n)}`, why, action: { type: 'buy', actor: who, shop: shop.id, line: line.id, qty: n } };
 }
+// ---------- haggling (Decision 6) ----------
+// A player asks; the DM calls for the check, adds the bonus for good roleplaying, sets a price, or takes the offer back. `ref` is what is haggled over: { line } the store sells,
+// or { item } the character sells. Every answer is the engine's; the roll itself is made at the table, never here (a copy's dice are not shown).
+export const HAGGLE_SKILLS = ['persuasion', 'deception', 'intimidation', 'performance'];
+export const skillWord = (k) => capital(String(k).replace(/-/g, ' '));
+export const askHaggle = (shop, lineId, who) => ({ type: 'askCheck', actor: who, skill: 'persuasion', about: { shop: shop.id, line: lineId } });
+// A price as it is written here, "12 GP 5 SP": the engine reads one coin at a time, so each part is read by it. Null when a part is no price.
+export function typedPrice(text) {
+  const parts = String(text ?? '').trim().match(/[\d.,]+\s*[a-z]*|\S+/gi) ?? [], cp = parts.map((x) => parsePrice(x.trim()));
+  return cp.length && !cp.includes(null) ? cp.reduce((a, b) => a + b, 0) : null;
+}
+export function haggleTools(state, shop, ref, who, { skill = HAGGLE_SKILLS[0], dc } = {}, userId) {
+  if (!shop.dm || shop.kind !== 'store' || !who) return null;
+  const real = shop.real, sell = ref.item !== undefined, base = { type: 'quote', shop: shop.id, for: who, ...ref, ...(sell ? { sell: true } : {}) }, keeper = real.keeper ? state.entities[real.keeper]?.abil?.int : undefined;
+  const q = (real.quotes ?? []).find((x) => x.for === who && !!x.sell === sell && (sell ? x.item === ref.item : x.line === ref.line));
+  const tool = (words, extra) => { const action = { ...base, ...extra }; return { words, action, why: whyOf(ask(state, shop, shop.lines, { ...action, actor: who }, userId)) }; };
+  const dcDefault = haggleDc(real, keeper), typed = dc !== undefined && String(dc).trim() !== '' ? Number(dc) : undefined;
+  return { dc: dcDefault, roll: tool(`Haggle: roll ${skillWord(skill)}`, { check: { skill, ...(typed !== undefined ? { dc: typed } : {}) } }), roleplay: tool('Good roleplaying', { roleplay: true }), give: sell ? null : tool('Give it away', { price: 0 }),
+    set: (text) => { const cp = typedPrice(text); return tool('Set price', { price: cp ?? String(text ?? '') }); },
+    ...(q ? { withdraw: tool('Take the offer back', { withdraw: true }), offer: `${formatCp(q.price)}, ${q.by === 'dm' ? 'set by you' : [q.steps ? `${q.steps === 1 ? 'one step' : `${q.steps} steps`} from the check` : '', q.roleplay ? 'good roleplaying' : ''].filter(Boolean).join(' and ')}` } : {}) };
+}
+// The log. A price set by hand is just the price; the DC, the steps and the bonus are only in the DM's own event, and are said to the DM alone.
+export function quotedWords(ev, n, shops = []) {
+  const name = shops.find((x) => x.id === ev.shop)?.name, shop = name ? theShop(name) : 'the shop', it = ev.name;
+  if (ev.withdrawn) return `${capital(shop)}'s offer to ${n(ev.for)} for ${it} is taken back.`;
+  const only = ev.check && (ev.dc !== undefined || ev.steps) || ev.roleplay ? ` (Hidden from players: ${[ev.dc !== undefined ? `DC ${ev.dc}` : '', ev.steps ? `${ev.steps} step${ev.steps === 1 ? '' : 's'}` : '', ev.roleplay ? 'good roleplaying' : ''].filter(Boolean).join(', ')}.)` : '';
+  if (ev.check) return `${n(ev.for)} haggles over ${it} (${skillWord(ev.check.skill)} ${ev.check.total}): ${ev.price === null ? 'no offer' : formatCp(ev.price)}.${only}`;
+  return `${capital(shop)} will ${ev.sell ? `buy ${it} from ${n(ev.for)}` : `sell ${n(ev.for)} ${it}`} for ${formatCp(ev.price)}.${only}`;
+}
+// "Brenna asks to haggle over Longsword at the Outfitter."
+export function askedToHaggle(ev, n, shops = []) {
+  const shop = shops.find((x) => x.id === ev.about?.shop), line = shop && (shop.lines ?? []).find((l) => l.id === ev.about.line);
+  return `${n(ev.actor)} asks to haggle${line?.name ? ` over ${line.name}` : ''}${shop ? ` at ${theShop(shop.name)}` : ''} (${skillWord(ev.skill)}).`;
+}
 // ---------- buying with help (Decision 5, Paying together) ----------
 // Opening a purchase several pay for: the same line and count as Buy, and no coin moves.
 export function helpButton(state, shop, lineId, who, qty, userId) {
@@ -229,9 +263,11 @@ const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" str
 const TOAST_MS = 12000, SENT_MS = 1200;        // SENT_MS: a second tap on Buy or Sell before the table has answered is the first one again, not a second purchase
 
 // `row`: the menu's row; `foldMenu` puts the menu away; `busy()` is true when a tap only skipped what is playing (app.js `skippedBy`).
-export function initShop({ act, state, me, isPlayer, isDM, selected, foldMenu, busy, assetUrl }) {
+export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, name = (id) => id, selected, foldMenu, busy, assetUrl }) {
   const $ = (id) => document.getElementById(id), wrap = $('shop'), note = $('shop-toast'), row = $('menu-shops');
-  let selling = false, sellMemo = null, open = null, who = null, line = null, qty = 1, want = {}, pledge = {}, apart = new Set(), from = null, told = null, timer = null, sent = 0;
+  let selling = false, sellMemo = null, open = null, who = null, line = null, qty = 1, want = {}, pledge = {}, apart = new Set(), hag = {}, from = null, told = null, timer = null, sent = 0;
+  const asks = new Map();                                   // "shop:line:creature" -> the skill asked for: who waits for the DM's word on a price
+  const askKey = (shop, l, e) => `${shop}:${l}:${e}`;
   const fresh = new Map();                                  // shop id -> Set of line ids revealed while this page was open
   const now = () => (isPlayer() || isDM() ? shopsOf(state()) : []);
   const shopNow = () => { const x = now().find((y) => y.id === open); return !x ? null : isDM() ? dmShop(state(), x) : x; };
@@ -249,6 +285,19 @@ export function initShop({ act, state, me, isPlayer, isDM, selected, foldMenu, b
     const sig = JSON.stringify([shop, e]);
     if (sellMemo?.sig !== sig) sellMemo = { sig, rows: e ? sellRows(state(), shop, e.id, me()) : [] };
     return sellMemo.rows;
+  }
+  const refOf = () => (selling ? { item: line } : { line });
+  // The DM's tools for a price, under the goods it is about.
+  function haggling(s, shop, e) {
+    const t = e ? haggleTools(s, shop, refOf(), who, hag, me()) : null; if (!t) return '';
+    const btn = (k, x) => (x ? `<button type="button" data-hag="${k}"${x.why ? ` disabled title="${esc(x.why)}"` : ''}>${esc(x.words)}</button>` : ''), asked = asks.get(askKey(shop.id, line, who));
+    const why = [...new Set([t.roll.why, t.roleplay.why].filter(Boolean))];
+    return `<div class="sh-only sh-hag"><b>${asked ? `${esc(e.name)} asks to haggle over this (${esc(skillWord(asked))})` : `A price for ${esc(e.name)}`}</b> <small>Only you see this box.</small>
+      ${t.offer ? `<p>The offer now: ${esc(t.offer)}.</p>` : ''}
+      <div class="sh-hrow"><label>Check <select id="sh-skill">${HAGGLE_SKILLS.map((k) => `<option value="${k}"${k === (hag.skill ?? HAGGLE_SKILLS[0]) ? ' selected' : ''}>${skillWord(k)}</option>`).join('')}</select></label><label>DC <input id="sh-dc" type="number" inputmode="numeric" min="1" max="40" placeholder="${t.dc}" value="${esc(hag.dc ?? '')}"></label></div>
+      <div class="sh-more">${btn('roll', t.roll)}${btn('roleplay', t.roleplay)}</div>${why.map((w) => `<p>${esc(w)}</p>`).join('')}
+      <div class="sh-hrow"><label>Price <input id="sh-price" placeholder="12 GP 5 SP" maxlength="40" autocomplete="off" value="${esc(hag.price ?? '')}"></label>${btn('set', { words: 'Set price', why: '' })}</div>
+      ${t.give || t.withdraw ? `<div class="sh-more">${btn('give', t.give)}${btn('withdraw', t.withdraw)}</div>` : ''}</div>`;
   }
   // The strip of purchases being paid together, above the cards.
   const strip = (s, shop) => jointRows(s, shop, who, me(), mayAct()).map((j) => { const p = j.may ? pledgeButton(s, shop, j.id, who, pledge[j.id], me()) : null; return `<section class="sh-joint" data-joint="${esc(j.id)}" aria-label="Buying ${esc(j.name)} together">
@@ -283,6 +332,8 @@ export function initShop({ act, state, me, isPlayer, isDM, selected, foldMenu, b
         <button type="button" class="sh-go" data-sh="go"${b.why ? ' disabled aria-describedby="sh-why"' : ''}>${esc(b.words)}</button></div>
         <p id="sh-why" class="sh-why"${b.why ? '' : ' hidden'}>${esc(b.why)}</p>
         ${share ? `<div class="sh-only"><b>Share out evenly</b><div class="sh-who">${mine.map((x) => `<label><input type="checkbox" id="sh-s-${esc(x.id)}" data-share="${esc(x.id)}"${apart.has(x.id) ? '' : ' checked'}> ${esc(x.name)}</label>`).join('')}</div><div class="sh-buy"><button type="button" class="sh-go" data-sh="share"${share.why ? ' disabled' : ''}>${share.words}</button></div><p>${esc(share.why || share.says)}</p></div>` : ''}
+        ${!loot && !shop.dm && !selling && who ? `<div class="sh-more"><button type="button" data-sh="ask"${asks.has(askKey(shop.id, line, who)) ? ' disabled' : ''}>${asks.has(askKey(shop.id, line, who)) ? 'The DM has been asked' : 'Ask to haggle'}</button></div>` : ''}
+        ${shop.dm && !at.hidden ? haggling(s, shop, e) : ''}
         ${flip ? `<div class="sh-more"><button type="button" data-sh="flip">${flip.words}</button></div>` : ''}
         ${h ? `<div class="sh-more"><button type="button" data-sh="help"${h.why ? ` disabled title="${esc(h.why)}"` : ''}>${h.words}</button></div>` : ''}</section>` : ''}</div>`;
     if (wrap.dataset.sig === html) return;
@@ -293,10 +344,10 @@ export function initShop({ act, state, me, isPlayer, isDM, selected, foldMenu, b
     if (f) { const back = sel && wrap.querySelector(sel); (back && !back.disabled ? back : $('sh-name')).focus({ preventScroll: true }); }
     pictures();
   }
-  function show(id) {
+  function show(id, at = null) {
     if (!now().some((x) => x.id === id) || state().encounter) return;
     from = document.activeElement; hush(); foldMenu();
-    open = id; selling = false; line = null; qty = 1; want = {}; pledge = {}; apart.clear(); who = null; wrap.hidden = false;
+    open = id; selling = false; line = null; qty = 1; want = {}; pledge = {}; apart.clear(); hag = {}; who = at?.who ?? null; line = at?.line ?? null; wrap.hidden = false;
     draw(); $('sh-name')?.focus({ preventScroll: true });
   }
   function close() {
@@ -311,12 +362,15 @@ export function initShop({ act, state, me, isPlayer, isDM, selected, foldMenu, b
   function send(make) {
     if (Date.now() - sent < SENT_MS || busy()) return;
     const go = make(state(), shopNow());
-    if (go && !go.why && act(go.action)) sent = Date.now();
+    if (!go || go.why || !act(go.action)) return false;
+    sent = Date.now(); return true;
   }
   wrap.addEventListener('click', (ev) => {
+    const h = ev.target.closest('[data-hag]')?.dataset.hag;
+    if (h) return send((s, shop) => { const t = haggleTools(s, shop, refOf(), who, hag, me()), go = h === 'set' ? t.set(hag.price) : t[h]; if (go.why) toast(go.why); return go; });
     if (ev.target === wrap) return close();
     const item = ev.target.closest('[data-line]'), b = ev.target.closest('[data-sh]');
-    if (item) { line = item.dataset.line; qty = 1; want = {}; draw(); wrap.querySelector(`[data-line="${CSS.escape(line)}"]`)?.scrollIntoView({ block: 'nearest' }); return; }
+    if (item) { line = item.dataset.line; qty = 1; want = {}; hag = {}; draw(); wrap.querySelector(`[data-line="${CSS.escape(line)}"]`)?.scrollIntoView({ block: 'nearest' }); return; }
     if (!b) return;
     if (b.dataset.sh === 'close') close();
     else if (b.dataset.sh === 'back') back();
@@ -328,6 +382,7 @@ export function initShop({ act, state, me, isPlayer, isDM, selected, foldMenu, b
         return shop.kind === 'loot' ? takeButton(s, shop, line, who, { qty, coins: want }, me()) : selling ? row && sellButton(s, shop, row, who, me()) : buyButton(s, shop, line, who, qty, me());
       });
     }
+    else if (b.dataset.sh === 'ask') { const key = askKey(open, line, who); if (send((s, shop) => ({ why: '', action: askHaggle(shop, line, who) }))) { asks.set(key, 'persuasion'); draw(); } }
     else if (b.dataset.sh === 'flip') send((s, shop) => hideButton(shop, line));
     else if (b.dataset.sh === 'share') send((s, shop) => shareButton(s, shop, shoppers(s, me(), true).filter((x) => !apart.has(x.id)).map((x) => x.id)));
     else if (b.dataset.sh === 'help') send((s, shop) => helpButton(s, shop, line, who, qty, me()));
@@ -336,9 +391,11 @@ export function initShop({ act, state, me, isPlayer, isDM, selected, foldMenu, b
       send((s, shop) => { const j = jointRows(s, shop, who, me(), mayAct()).find((x) => x.id === jid); return !j ? null : k === 'pay' ? j.pay : k === 'calloff' ? j.cancel : k === 'pledge' ? pledgeButton(s, shop, jid, who, pledge[jid], me()) : { why: '', action: { type: 'chipIn', actor: who, shop: shop.id, joint: jid, share: 0 } }; });
     }
   });
-  wrap.addEventListener('change', (ev) => { if (ev.target.id === 'sh-who') { who = ev.target.value; draw(); } const x = ev.target.dataset.share; if (x) { if (ev.target.checked) apart.delete(x); else apart.add(x); draw(); } });
+  wrap.addEventListener('change', (ev) => { if (ev.target.id === 'sh-skill') { hag.skill = ev.target.value; draw(); } if (ev.target.id === 'sh-who') { who = ev.target.value; draw(); } const x = ev.target.dataset.share; if (x) { if (ev.target.checked) apart.delete(x); else apart.add(x); draw(); } });
   // Typing how many coins changes the button's words and reason in place, so the field under the finger is not drawn again.
   wrap.addEventListener('input', (ev) => {
+    if (ev.target.id === 'sh-dc') { hag.dc = ev.target.value; delete wrap.dataset.sig; return; }
+    if (ev.target.id === 'sh-price') { hag.price = ev.target.value; delete wrap.dataset.sig; return; }
     const pk = ev.target.dataset.pledge;
     if (pk) {
       const box = ev.target.closest('[data-joint]'), id = box.dataset.joint; (pledge[id] ??= {})[pk] = ev.target.value;
@@ -358,17 +415,22 @@ export function initShop({ act, state, me, isPlayer, isDM, selected, foldMenu, b
     if (ev.shiftKey && (ev.target === first || ev.target.id === 'sh-name')) { ev.preventDefault(); last.focus(); } else if (!ev.shiftKey && ev.target === last) { ev.preventDefault(); first.focus(); }
   });
   row.addEventListener('click', (ev) => { const b = ev.target.closest('[data-shop]'); if (b) show(b.dataset.shop); });
-  $('shop-look').onclick = () => { if (told) show(told); };
+  $('shop-look').onclick = () => { if (told) show(told.shop, told.at); };
   $('shop-later').onclick = hush;
 
+  function tell(what, words) { told = what; $('shop-says').textContent = words; note.hidden = false; clearTimeout(timer); timer = setTimeout(hush, TOAST_MS); }
   // After every update, with its events.
   function events(evs) {
     if (!isPlayer() && !isDM()) return;
     for (const ev of evs ?? []) {
+      if (ev.type === 'checkAsked' && ev.about && isDM() && ev.by !== 'dm') {
+        asks.set(askKey(ev.about.shop, ev.about.line, ev.actor), ev.skill);
+        if (!state().encounter) tell({ shop: ev.about.shop, at: { who: ev.actor, line: ev.about.line } }, askedToHaggle(ev, name, now().map((x) => dmShop(state(), x))));
+      }
+      if (ev.type === 'quoted') { sent = 0; asks.delete(askKey(ev.shop, ev.line, ev.for)); if (ev.for === who) hag = {}; }
       if (ev.type === 'goodsRevealed') { if (!fresh.has(ev.shop)) fresh.set(ev.shop, new Set()); fresh.get(ev.shop).add(ev.line); }
       if (ev.type !== 'shopShown' || isDM() || open !== null || state().encounter || !now().some((x) => x.id === ev.shop)) continue;
-      told = ev.shop; $('shop-says').textContent = openWords(ev.name); note.hidden = false;
-      clearTimeout(timer); timer = setTimeout(hush, TOAST_MS);
+      tell({ shop: ev.shop }, openWords(ev.name));
     }
     if ((evs ?? []).some((ev) => ['bought', 'sold', 'took'].includes(ev.type) && (ev.id === who || ev.split))) { sent = 0; qty = 1; want = {}; }
     for (const ev of evs ?? []) {
@@ -381,9 +443,9 @@ export function initShop({ act, state, me, isPlayer, isDM, selected, foldMenu, b
     const html = list.map((x) => `<button type="button" class="menu-row" data-shop="${esc(x.id)}"><span class="mr-sym" aria-hidden="true">${icon(x.kind === 'loot' ? 'valuable' : 'gear')}</span><span class="mr-name">${esc(x.name)}</span><span class="mr-sum">${isDM() ? esc(shownRow(x)) : x.kind === 'loot' ? 'Things to take' : 'Shop'}</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button>`).join('');
     if (row.dataset.sig !== html) { row.dataset.sig = html; row.innerHTML = html; }
     row.hidden = !list.length;
-    if (told && !list.some((x) => x.id === told)) hush();
+    if (told && !list.some((x) => x.id === told.shop)) hush();
     if (open !== null) { if (fight) close(); else draw(); }       // a fight closes it (Decision 8); a shop taken back closes itself in `draw`
   }
-  function reset() { fresh.clear(); hush(); close(); }
+  function reset() { fresh.clear(); asks.clear(); hush(); close(); }
   return { events, refresh, reset, open: show, close };
 }

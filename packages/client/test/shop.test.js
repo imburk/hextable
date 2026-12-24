@@ -235,3 +235,22 @@ test('the DM\'s storefront: the players\' prices, every hidden thing marked, and
   assert.deepEqual([out.says, out.why], ['30 GP each; 1 GP stays.', '']); ok(apply(s, out.action, DM)); assert.equal(SH.purseText(s.entities.rogue), '42 GP');
   assert.deepEqual(SH.shoppers(s, 'dm', true).length, 4);
 });
+
+test('haggling: a player asks, the DM rolls, adds the bonus, sets a price and takes it back; players are told the price and never the DC', () => {
+  const { s, shop } = table(), n = (x) => s.entities[x].name, dmOf = () => SH.dmShop(s, s.shops[0]), tools = (opt) => SH.haggleTools(s, dmOf(), { line: 'longsword' }, 'fighter', opt, 'dm');
+  const ask = ok(apply(s, SH.askHaggle(seen(s).shop, 'longsword', 'fighter'), PAT)).events;
+  assert.equal(SH.askedToHaggle(ask.find((e) => e.type === 'checkAsked'), n, [dmOf()]), `${n('fighter')} asks to haggle over Longsword at the Outfitter (Persuasion).`);
+  assert.equal(SH.askedToHaggle(viewEvents(ask, s, PAT).find((e) => e.type === 'checkAsked'), n, seen(s).v.shops), `${n('fighter')} asks to haggle over Longsword at the Outfitter (Persuasion).`);
+  assert.equal(SH.haggleTools(s, seen(s).shop, { line: 'longsword' }, 'fighter', {}, 'pat'), null, 'a player has none of it');
+  const both = (a) => { const evs = ok(apply(s, a, DM)).events; return [SH.quotedWords(evs.find((e) => e.type === 'quoted'), n, s.shops), SH.quotedWords(viewEvents(evs, s, PAT).find((e) => e.type === 'quoted'), n, seen(s).v.shops)]; };
+  let t = tools(); assert.equal(t.dc, 15); assert.equal(t.withdraw, undefined); assert.match(tools({ dc: '99' }).roll.why, /DC is a whole number/);
+  let [dm, pl] = both(tools({ dc: '1', skill: 'deception' }).roll.action);
+  assert.match(pl, new RegExp(`^${n('fighter')} haggles over Longsword \\(Deception \\d+\\): 1[23] GP( 5 SP)?\\.$`)); assert.match(dm, /\(Hidden from players: DC 1, \d steps?\.\)$/);
+  [dm, pl] = both(tools().roleplay.action); assert.ok(!/roleplay|Hidden/i.test(pl)); assert.match(dm, /good roleplaying/);
+  t = tools(); assert.match(t.offer, /step.* and good roleplaying$/); assert.match(t.roleplay.why, /in this price already/);
+  [dm, pl] = both(t.set('9 GP').action); assert.equal(pl, `The Outfitter will sell ${n('fighter')} Longsword for 9 GP.`); assert.equal(dm, pl);
+  assert.ok(tools().set('cheap').why); assert.equal(tools().set('9 GP 5 SP').why, '');
+  assert.equal(SH.rowsOf(seen(s).shop, 'fighter').find((r) => r.id === 'longsword').priceText, '9 GP');
+  [, pl] = both(tools().withdraw.action); assert.match(pl, /is taken back\.$/); assert.equal(tools().withdraw, undefined);
+  both(tools({ dc: '40' }).roll.action); assert.match(tools().roll.why, /cannot haggle over Longsword again until a day has passed/);
+});

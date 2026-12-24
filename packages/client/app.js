@@ -87,7 +87,7 @@ import { pastEdge } from './tilepick.js';       // #2035
 import { foeFigure, pastWayWords, otherStorey, wayStep, STEP_CLOSER_WORDS, PAST_FAR_WORDS } from './tilepick.js';       // #2009, #2103, #2108
 import { crosses, distToSegment, objectHexes, objectSegment } from './shared/walls.js';       // #2103
 import { initHandouts } from './handouts.js';
-import { boughtWords, echoesOf, initShop, jointWords, soldWords, tookWords } from './shop.js';
+import { askedToHaggle, boughtWords, dmShop, echoesOf, initShop, jointWords, quotedWords, soldWords, tookWords } from './shop.js';
 import { initAdventurePanel } from './adventurepanel.js';
 import { hostMill, initMill, millAt, soloMill } from './millstart.js';       // #2112: The Flooded Mill in one tap, and its guide for one player
 import { initTodo, waitingWords } from './todo.js';
@@ -1070,6 +1070,8 @@ function words(ev) {
     case 'bought': return [boughtWords(ev, n, S.shops)];       // #2120
     case 'sold': return [soldWords(ev, n, S.shops)];
     case 'jointOpened': case 'pledged': case 'jointEnded': { const w = jointWords(ev, n, S.shops); return w && [w]; }
+    case 'quoted': return [quotedWords(ev, n, S.shops)];
+    case 'checkAsked': if (ev.about) return [askedToHaggle(ev, n, isDM() ? S.shops.map((x) => dmShop(S, x)) : S.shops), 'private']; return SC.describe(ev);       // to haggle over a line (docs/specs/shops.md, Decision 6)
     case 'took': return [tookWords(ev, n, S.shops)];
     case 'revealed': return [`${n(ev.id)} comes into view!`, 'head'];
     case 'concealed': return [`${n(ev.id)} is now hidden from the players.`];
@@ -3989,7 +3991,7 @@ const PK = initPacks({ transport: () => T, isDM, toast, changed: () => {
 } });
 const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); setMode({ kind: 'place' }); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
-const SHOP = initShop({ act, state: () => S, me: () => T?.you?.userId, isPlayer: () => !!T && !isDM(), isDM: () => !!T && isDM(), selected: () => selId, foldMenu: () => foldMenu(), busy: () => skippedBy(), assetUrl: (id) => Promise.resolve(T.assets.url(id)) });      // the storefront (#2120)
+const SHOP = initShop({ act, state: () => S, me: () => T?.you?.userId, isPlayer: () => !!T && !isDM(), isDM: () => !!T && isDM(), toast: (m) => toast(m), name: (id) => name(id), selected: () => selId, foldMenu: () => foldMenu(), busy: () => skippedBy(), assetUrl: (id) => Promise.resolve(T.assets.url(id)) });      // the storefront (#2120)
 // One tap to talk (#1816): a button beside the chips (or T on a keyboard) opens a one-line bar; Enter sends the line and closes it. It speaks as the speaker the Say box of
 // Log and chat has (that box builds the choices: here they are copied), and the choice either one makes is kept on this device (`hextable.sayAs`).
 const SAY_KEY = 'hextable.sayAs';
