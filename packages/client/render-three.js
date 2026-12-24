@@ -594,6 +594,7 @@ export class ThreeRenderer {
   // a stat block this page does not have, and any creature until the module is loaded. Read from the record the viewer holds and from nothing else (bodyplans.js `figureOf`).
   #figure(e) {
     if (typeof (e.form?.block ?? e.tpl) !== 'string') return null;
+    if (typeof e.rider === 'string' && this.state?.entities[e.rider]?.riding?.on === e.id) return null;       // a mount with its rider up is the pawn it was: the rider is drawn at a pawn's height (`#ride`), which is above a horse's back
     if (!FG) {
       this.figLoad ??= import('./figures.js').then((m) => { FG = m; this.#modelsReady(); }).catch(() => { this.figLoad = null; });       // it could not be fetched: a pawn, asked for again at the next update
       return null;

@@ -611,11 +611,8 @@ function pincers(k, c, x, y) { both((s) => { const e = V(s * (x + 0.12), y + 0.1
 // ---------- the figure ----------
 // How a figure lies when it is down (three-build.js `lay`): null is on its back, as a pawn; four legs go over on their side; wings, many legs and what has no legs sink where they are.
 const SIDE = { roll: 1, sink: 0 }, SLUMP = { roll: 0.3, sink: 0.42 }, FLAT = { roll: 0, sink: 0.62 };
-const FALLS = { dragon: SLUMP, winged: SLUMP, beast: SIDE, fish: SIDE, plant: SIDE, crawler: FLAT, ooze: FLAT, swarm: FLAT, serpent: FLAT };
+const FALLS = { dragon: SLUMP, winged: SLUMP, beast: SIDE, fish: SIDE, plant: SIDE, crawler: FLAT, ooze: FLAT, swarm: FLAT, serpent: FLAT, elemental: FLAT, spirit: FLAT };
 export const fallOf = (spec) => FALLS[spec?.plan] ?? null;
-// Where a rider sits on it, for a creature of girth 1: a four-legged beast's back, else the height it was given (null: as on a pawn).
-export const saddleOf = (spec) => (spec?.plan === 'beast' && QUAD[spec.kind] ? QUAD[spec.kind].h : null);
-
 // Is there a shape for this spec here?
 export const drawn = (spec) => !!spec && Object.hasOwn(plans, spec.plan);
 // What decides the geometry, for a renderer that shares one between creatures that look alike.

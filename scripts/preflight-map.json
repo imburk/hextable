@@ -1810,5 +1810,23 @@
     ],
     "smoke": [],
     "why": "#2108: groupmove.test.js pins app.js's line for a Party-walk tap past what has been shown"
+  },
+  {
+    "when": [
+      "packages/client/bodyplans.js",
+      "packages/client/figures.js",
+      "packages/client/render-three.js",
+      "packages/rules/src/view-seen.js",
+      "packages/rules/src/content/srd52/monsters-*.js",
+      "packages/rules/src/content/srd52/summons.js"
+    ],
+    "tests": [
+      "packages/client/test/bodyplans.test.js",
+      "packages/client/test/figures.test.js"
+    ],
+    "smoke": [
+      "models"
+    ],
+    "why": "#2111: every monster of the pack must stand as a plan (a new one without a known type is a pawn), each shape has a budget and a box, and a shape is read only from what view-seen.js sends; both tests copy the client to a temp folder, so preflight's import scan misses them; the models pass runs figures.mjs"
   }
 ]
