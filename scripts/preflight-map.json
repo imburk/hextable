@@ -394,6 +394,8 @@
     ],
     "tests": [
       "packages/rules/test/ai-casting.test.js",
+      "packages/rules/test/ai-lasting.test.js",
+      "packages/rules/test/target-types.test.js",
       "packages/rules/test/spell-retier-0-1.test.js",
       "packages/rules/test/spell-retier-2-3.test.js",
       "packages/rules/test/spell-retier-4-5.test.js",
@@ -1469,6 +1471,23 @@
   },
   {
     "when": [
+      "packages/client/handslots.js",
+      "packages/client/models.js",
+      "packages/rules/src/modelpack.js",
+      "packages/rules/src/weapons.js"
+    ],
+    "tests": [
+      "packages/client/test/handslots.test.js",
+      "packages/client/test/models.test.js",
+      "packages/server/test/twin-modelpack.test.js"
+    ],
+    "smoke": [
+      "models"
+    ],
+    "why": "#2128 (open and closed hands): the side a held thing is drawn on, the two hand shapes and the item on the handslot bone, the sheet's items (the party's alone) and the twin that holds them; the shipped figures must stay one draw each"
+  },
+  {
+    "when": [
       "packages/rules/src/modelpack.js",
       "packages/client/modulezip.js",
       "scripts/modelpack.mjs"
@@ -1945,17 +1964,35 @@
   {
     "when": [
       "packages/client/shop.js",
+      "packages/client/shops-dm.js",
       "packages/client/shop.css",
       "packages/rules/src/engine/trade.js",
       "packages/rules/src/view-shops.js",
       "packages/rules/src/market.js"
     ],
     "tests": [
-      "packages/client/test/shop.test.js"
+      "packages/client/test/shop.test.js",
+      "packages/client/test/shops-dm.test.js"
     ],
     "smoke": [
       "shop"
     ],
     "why": "#2120: the storefront lays what a player was sent out as a shop and asks the engine about it, so a change to the trade actions, the shop view or the money arithmetic shows there; the shop pass buys, sells, pays together, haggles and takes at a hosted table"
+  },
+  {
+    "when": [
+      "packages/client/shopareas.js",
+      "packages/client/editor.js",
+      "packages/rules/src/view-shops.js"
+    ],
+    "tests": [
+      "packages/client/test/shopareas.test.js",
+      "packages/client/test/editor-links.test.js"
+    ],
+    "smoke": [
+      "editorbar",
+      "shop"
+    ],
+    "why": "#2125: shopareas.js makes the lists the editor's Shop area brush sends and the outlines the map draws, from the map's `areas` (the DM) or the shops' `area` (a player); editorbar paints one on both grids, shop walks a player in and out of one at a hosted table; editor-links.test.js copies editor.js with the files it imports"
   }
 ]

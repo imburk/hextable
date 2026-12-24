@@ -277,6 +277,9 @@ Between R10a and R10d the engine keeps hands and does not yet hold attacks to th
 
 **A lit light and the Shield's words (#2015).** Built as Decision 12 says, in `weapons.js` (`HELD_LIGHTS`, `heldLight`, `lightName`, `shieldLoadsRefusal`; `handsUsed`, `heldRefusal`, `readyBy` and the grapple count read the light) and `packages/client` (`handsrow.js`: the light chip, `SHIELD_NOTE`, the Draw offer's note; `actionpanel.js`: the dim row's words). Not built: `attack.first`'s own count of a free hand (`engine/attacks.js`) does not read the light, so an attack that draws a weapon beside a Shield and a lit Torch is not refused for the hand (left: that file is outside #2015; a follow-up). Existing tests: none changed.
 
+**On a 3D figure (#2128).** Which side a held thing is drawn on is the renderer's own rule (`packages/client/handslots.js`; [model-packs.md](model-packs.md), Decision 6); `e.hands` stays a list. A player's screen
+draws only the party's: Decision 10 holds for the pictures, the `models` sheet and the files (`twin-modelpack.test.js`).
+
 ## Not in this spec
 
 Spell components and hands (Somatic, Material, a held focus: 23717-23741; DEBT C4): the engine knows no focus, so it goes on not

@@ -185,9 +185,10 @@ right separately: two shapes, no finger bones, no blend. A held item is fixed to
 "byItem": { "longsword": "sword-long", "shield": "shield-round", "torch": "torch" }
 ```
 
-- The keys of `byItem`: a weapon's id in the game (`longsword`, `hand-crossbow`, `hb-<pack>-<id>`), `shield`, `torch`, `lamp`, `hooded-lantern` (hood up or down). A magic item may have its own
-  line, `item-<id>`; without one it is drawn as the weapon it is made from. An item with no line: the hand closes and nothing is drawn in it.
-- **Where it sits.** The file's origin is the middle of the grip and goes on the `handslot` bone. Units are metres, the same as the hero's, for a figure 2.0 m tall; the item gets the
+- The keys of `byItem`: a weapon's id in the game (`longsword`, `hand-crossbow`, `hb-<pack>-<id>`), `shield`, `torch`, `lamp`, `hooded-lantern` (hood up or down). A magic weapon may have its own
+  line, `item-` and the magic item's id in the game (`item-sun-blade`); without one it is drawn as the weapon it is made from. (The key the engine gives a magic weapon in `e.hands`, `item-i1`, is only
+  its place in that character's list; no line uses it.) An item with no line: the hand closes and nothing is drawn in it.
+- **Where it sits.** The file's origin is the middle of the grip and goes on the `handslot` bone. Units are the figure file's own (a KayKit hero is 2.2 to 2.65 units tall); the item gets the
   hero's own size on the map and no other (`scale` trims one item). The grip is a cylinder of **1.8 cm radius** along Y; model `hand_closed` round that.
 
 | Axis of the item's file | Points |
@@ -216,6 +217,20 @@ A hand is closed when it holds one of these and open when it does not. A creatur
 Nothing new. The rule reads only the creature's record as this viewer has it, and only one that has `hands`, which players are sent for the party's creatures alone (`hands.md`, Decision 10). Any other
 figure stands with open, empty hands on a player's screen, whatever it holds, and so it does on a DM's screen that looks as the players do. The DM's own screen shows what a foe built from a sheet holds. The sheet a player is sent (Decision 4)
 gains `items: { key: index }`, made from that player's own view: what the party's creatures carry, so a weapon drawn is there at once, and never a file only a foe's weapon needs. A `twin()` test holds it.
+
+### Build notes (#2128)
+
+- **Measured on the four KayKit heroes, from the `handslot` bone, along its axes** (the figures are 2.2 to 2.65 units tall): the fist is 23 to 26 cm along Y (12 to 13 cm each way), 17 to 19 cm along X, and
+  reaches **16 cm (the Rogue 18 cm) along +Z** and 6 cm along -Z. So a **Shield's board must stand at least 19 cm out along +Z** from the grip, or the fist comes through its painted face; a grip shorter
+  than 26 cm is wholly inside the fist; and a guard or a blade that begins nearer than 13 cm is partly hidden. The 1.8 cm radius is as asked; a KayKit fist is solid, so any thin grip looks held.
+- **Clips.** A clip may turn a `handslot` bone, and may not move it: KayKit's Death_A slides both bones out of the hands (46 cm and 29 cm), as if what was held flew off. The loader leaves the
+  `handslot` bones' translation tracks out (`models.js`, `SLOT_MOVES`), so an item stays in the fist in every clip.
+- **Which way round.** Only a Shield is made for the left hand. A light in the left hand is turned half round, as a weapon is.
+- **Size.** An item's metre is the figure's own unit, also when the figure's bones are under a scale (`Puppet.slotScale`).
+- `handslots.js` is fetched when the first model is drawn. The table's items are held by the theme's figures too, so a pack of items alone works with the shipped heroes.
+- **The sheet.** `items` is there only when there is one, and `sheetOf(..., { foes })` is true for the DM's own screen alone; left out it is the players' answer, the party's side only. The DM's upload loop
+  (`app.js`) asks with it left out, so a file only a foe's weapon needs is not put on the server: a DM on a second device, without the pack, sees that foe's fist empty.
+- **Hosted tables.** The `models` frame (`tables.js`, `tellModels`) carries `items` when the sheet has it, and no key when it has none, so a pack with no items sends the frame it always did.
 
 ## Stages (three jobs; each file list is the job's `**Files:**`)
 

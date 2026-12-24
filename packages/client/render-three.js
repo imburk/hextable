@@ -24,7 +24,7 @@ let GD = null;
 let FG = null;
 const blockOf = (id) => (Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[id] : Object.hasOwn(CONTENT.summons, id) ? CONTENT.summons[id] : undefined);
 import { CONTENT } from './shared/content/index.js';
-import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
+import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetItem, sheetModel } from './models.js';
 import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, outsideStone, jitter } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
@@ -368,7 +368,8 @@ export class ThreeRenderer {
     this.overlayX = new Piece(this, o(13)); this.overlayX.mat.depthTest = false;       // the faint outlines of a flyer's plane and column, drawn through walls and floors (three-build.js, `through`)
     this.colEls = [];
     this.trace = new Piece(this, o(13, { offset: true })); this.traceEls = []; this.lastSeen = []; this.traceKey = '';       // last-seen markers (lastseen.js): rings on the ground, and their labels
-    try { document.fonts?.ready.then(() => { for (const a of this.actors.values()) a.box = null; this.dirty = true; }); } catch { /* no font set: the sizes stay as measured */ }       // #1845: label sizes are measured again when the fonts have come
+    try { document.fonts?.ready.then(() => { for (const a of [...this.actors.values(), ...this.areaEls]) a.box = null; this.dirty = true; }); } catch { /* no font set: the sizes stay as measured */ }       // #1845: label sizes are measured again when the fonts have come
+    this.areaLine = new Piece(this, o(13, { offset: true })); this.areas = []; this.areaEls = []; this.areaSig = '[]';       // #2125: the shop areas' outlines and their names (`setAreas`)
     this.edge = new Piece(this, o(14)); this.edgeId = null; this.edgeBase = 0; this.edgeFx = { phase: 'on', t0: 0 }; this.sinkFx = null; this.anim = 0;
     this.flash = new Piece(this, { flat: true, lit: 0, blend: true, order: 15 }); this.flashAt = null;       // a refused move lights the border cells nearest it (the page event `hextable-arena-flash`, from app.js)
     this.placeLight = new Piece(this, { flat: true, lit: 0, blend: true, order: 16 }); this.placeLight.mat.depthTest = false; this.placeAt = null; this.placeLit = null;       // #2055: the place `lookAt` shows: its light ({ map, t0 }) and, while the app's ceiling is its, { col, z }
@@ -498,6 +499,7 @@ export class ThreeRenderer {
         a.key = '';
       }
       if (a.pup && snap) { const want = this.#base(a, e, a.pup); if (want !== a.pup.base) a.pup.setBase(want, true); }       // at pace instant (and on a new map) a fall or a getting up is not played, as a pawn's tilt is not
+      this.#hands(a, e);
       a.size = e.size; a.prone = !!e.cond.prone && e.hp > 0 && !e.dead;
       const fig = a.pup ? null : this.#figure(e), key = `${e.dead}|${e.side}|${e.size}|${this.G.kind}|${a.pup ? 1 : 0}|${fig?.key ?? ''}`; a.k = girth(e, this.G); a.fig = fig;
       if (key !== a.key) {
@@ -571,6 +573,7 @@ export class ThreeRenderer {
     this.#buildOverlay();
     if (Array.isArray(opt.lastSeen)) this.lastSeen = opt.lastSeen;
     this.#syncTrace();
+    if (this.areas.length) this.#buildAreas();
   }
   // The last-seen markers (#1961): a faint ring where a creature that left the party's view was last seen, and its name with "(last seen)". No model, no health. lastseen.js decides what is
   // remembered and drops what the player can see is not there now; this only draws the list it is given (`opt.lastSeen` of setState; an update with none keeps the last list).
@@ -620,7 +623,8 @@ export class ThreeRenderer {
     if (this.modelMode === 'off') return null;
     const t = this.tbl;
     if (t) {
-      if (!t.fixed && t.state !== this.state) { t.state = this.state; t.sheet = this.sheetOf(t.manifest, this.state, (tpl) => CONTENT.monsters[tpl]?.type); addSheet(t.pack, t.sheet); }
+      const all = !this.#eyes();
+      if (!t.fixed && (t.state !== this.state || t.all !== all)) { t.state = this.state; t.all = all; t.sheet = this.sheetOf(t.manifest, this.state, (tpl) => CONTENT.monsters[tpl]?.type, { foes: all }); addSheet(t.pack, t.sheet); }
       const ref = sheetModel(t.pack, t.sheet, e.id);
       if (ref) return { table: true, id: ref };
     }
@@ -648,13 +652,37 @@ export class ThreeRenderer {
     const c = this.#choice(e);
     if (!c || !this.capSet.has(e.id)) return null;
     if (c.table) {
-      const t = this.tbl;
-      t.models ??= new Models(THREE, t.pack, this.u, { onReady: () => this.#modelsReady(), source: t.source, budget: modelBudget(this.phone) });
-      return t.models.want(c.id) ? TABLE + c.id : null;
+      return this.#tableModels().want(c.id) ? TABLE + c.id : null;
     }
     if (this.models?.pack !== c.pack) { this.#dropModels(); this.models = new Models(THREE, c.pack, this.u, { onReady: () => this.#modelsReady() }); }
     return this.models.want(c.id) ? c.id : null;
   }
+  // Does this screen look as the players do: a player's seat, or a DM who has asked to see what they see? A state that does not say whose it is counts as a player's.
+  #eyes() { return !!this.playersLook || this.state?.barRule?.dm !== true; }
+  // The hands of a creature drawn as a model (docs/specs/model-packs.md, Decision 6): what each holds, from the state and never from an event, at once. `a.hands` is kept while it is
+  // a pawn too, so a weapon is in the hand it was drawn in when the model comes. An item whose file has not come is an empty fist until it has (#modelsReady sets the state again).
+  // The rule (handslots.js) is fetched when the first model is drawn; until then every hand is as it was made, open and empty.
+  #hands(a, e) {
+    if (!this.HS) {
+      if (a.pup && !this.hsAsked) { this.hsAsked = true; import('./handslots.js').then((m) => { this.HS = m; this.#modelsReady(); }, () => { /* the page is offline: the hands stay open */ }); }
+      return;
+    }
+    a.hands = this.HS.sidesOf(e, a.hands, { eyes: this.#eyes() });
+    if (!a.pup) return;
+    for (const side of ['l', 'r']) {
+      const h = a.hands?.[side] ?? null;
+      a.pup.hold(side, !!h, h ? this.#item(e, h, side === 'l' && h.kind !== 'shield') : null);
+    }
+  }
+  // The loaded model of a held item, from the table's pack (a pack's items serve the theme's figures too), or null.
+  #item(e, h, half) {
+    const t = this.tbl;
+    if (!t || (t.fixed && !t.sheet?.items)) return null;
+    this.#choice(e);       // the sheet is that of this state
+    const ref = sheetItem(t.pack, t.sheet, this.HS.itemKeys(e, h));
+    return ref ? this.#tableModels().item(ref, half) : null;
+  }
+  #tableModels() { const t = this.tbl; return (t.models ??= new Models(THREE, t.pack, this.u, { onReady: () => this.#modelsReady(), source: t.source, budget: modelBudget(this.phone) })); }
   // ---------- real lights (S8b) ----------
   // The sources the view sends (`lightPoints`) and which of them are real lights now: the nearest to the camera's focus, at most `lightCap` (4, 2 on a phone, none at the governor's last step or when the
   // player has turned them off). The rest light the ground by the baked term only. A light that has a place is treated as nearer than it is, so none trades places at the edge of the cap.
@@ -1071,6 +1099,56 @@ export class ThreeRenderer {
     });
     this.dirty = true;
   }
+  // #2125 (docs/specs/shops.md, Decision 8): the outlines of the shop areas, as shopareas.js `outlines` gives them: [{ key, level, name, dashed, sides: [{ a, b, at }] }]. A line just inside each side that faces out,
+  // with a faint band of the same tint behind it (it shows where the line runs along a wall's foot), dashed when no store there is shown to players. On the ground and under the creatures; the name is
+  // words over the map that take no tap. The players' look draws no dashed one. A map with none builds nothing.
+  setAreas(areas = []) {
+    const sig = JSON.stringify(areas); if (sig === this.areaSig) return;
+    this.areaSig = sig; this.areas = this.playersLook ? areas.filter((a) => !a.dashed).map((a) => ({ ...a, name: a.shown ?? a.name })) : areas; this.dirty = true;
+    for (const k of this.areaEls) k.el.remove();
+    this.areaEls = this.areas.map((a) => { const el = document.createElement('div'); el.className = `area-name${a.dashed ? ' dashed' : ''}`; el.textContent = a.name; el.style.display = 'none'; this.labels.append(el); return { a, el, at: null, box: null, spots: [] }; });
+    if (this.state) this.#buildAreas();
+  }
+  #buildAreas() {
+    const b = new Builder(this.G), m = this.state.map, line = [0.36, 0.9, 0.82, 0.95], ink = [0.04, 0.1, 0.1, 0.55];
+    for (const k of this.areaEls) {
+      k.spots = [];
+      if (!(m.levels.find((l) => l.id === k.a.level)?.z <= this.ceiling)) continue;       // a level lifted away
+      for (const { a, b: e, at, by } of k.a.sides) {
+        const c = stand(m, at), rim = by ? stand(m, by).y - c.y : 0, y = c.y + (rim > 0 && rim < 0.4 ? rim : 0) + 0.03, ax = a[0] * UNIT, az = a[1] * UNIT, dx = e[0] * UNIT - ax, dz = e[1] * UNIT - az, len = Math.hypot(dx, dz) || 1, ux = dx / len, uz = dz / len;
+        const s = (c.x - ax) * -uz + (c.z - az) * ux > 0 ? 1 : -1, nx = -uz * s, nz = ux * s;       // n: from the side into the area
+        // A strip from `t0` to `t1` along the side, `d0` to `d1` inside it, face up whichever way the side runs.
+        const strip = (t0, t1, d0, d1, h, col) => {
+          const p = (t, d) => [ax + ux * t + nx * d, y + h, az + uz * t + nz * d], q = [p(t0, d0), p(t0, d1), p(t1, d1), p(t1, d0)];
+          if (s > 0) b.quad(q[0], q[1], q[2], q[3], col); else b.quad(q[3], q[2], q[1], q[0], col);
+        };
+        strip(0, len, 0, 0.3, 0, [line[0], line[1], line[2], 0.2]);
+        const runs = k.a.dashed ? [0, 1].map((i) => [len * (i * 0.5 + 0.1), len * (i * 0.5 + 0.4)]) : [[0, len]];
+        for (const [t0, t1] of runs) { strip(t0, t1, 0.02, 0.14, 0.004, ink); strip(t0, t1, 0.045, 0.115, 0.008, line); }
+        k.spots.push({ x: ax + dx / 2, y, z: az + dz / 2, at });
+      }
+    }
+    this.areaLine.set(b); this.dirty = true;
+  }
+  // Where each area's name goes this frame: under the side of the outline nearest the viewer that no creature's body is on, and not over a closed building; none free, no name.
+  #placeAreas(C, items) {
+    if (!this.areaEls.length) return;
+    const W = this.canvas.clientWidth, H = this.canvas.clientHeight, bodies = [];
+    for (const [id, a] of this.actors) { const p = a.above ? null : this.bodyOf(id, C); if (p) bodies.push({ x: p.x - p.r, y: p.head.y, w: 2 * p.r, h: p.y - p.head.y }); }
+    for (const k of this.areaEls) {
+      k.at = null;
+      const on = k.spots.map((s) => ({ s, p: this.#project(C, s.x, s.y, s.z) })).filter(({ p }) => p && p.x > 0 && p.x < W && p.y > 0 && p.y < H);
+      if (!on.length) continue;
+      if (!k.box) { const was = k.el.style.display; k.el.style.display = ''; const r = pageRect(k.el); k.el.style.display = was; k.box = { w: r.width, h: r.height }; }
+      const mid = on.reduce((n, o) => n + o.p.x, 0) / on.length, { w, h } = k.box;
+      on.sort((o, q) => (q.p.y - Math.abs(q.p.x - mid) * 0.3) - (o.p.y - Math.abs(o.p.x - mid) * 0.3));
+      for (const { s, p } of on.slice(0, 12)) {
+        const box = { x: p.x - w / 2, y: p.y + 3, w, h };
+        if (this.#shut({ pos: s.at }) || bodies.some((r) => box.x < r.x + r.w && r.x < box.x + w && box.y < r.y + r.h && r.y < box.y + h)) continue;
+        k.at = { x: p.x, y: box.y }; items.push({ id: `area:${k.a.key}`, mark: true, tier: TIER.mark, dist: 0, name: box }); break;
+      }
+    }
+  }
   setPins(points, levelZ = 0) { this.pins = points.map((p) => [...p]); this.pinZ = levelZ; if (this.state) this.#buildOverlay(); }
   setBars(bars, levelZ = 0) { this.bars = bars; this.barZ = levelZ; if (this.state) this.#buildOverlay(); }
   screenPoint(x, y, feet = 0) { return this.C ? this.#project(this.C, x * UNIT, surfY(feet), y * UNIT) : null; }
@@ -1103,14 +1181,14 @@ export class ThreeRenderer {
     if (this.dead) return;
     this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-models', this.onModels); window.removeEventListener('hextable-scenery', this.onScenery); this.#groundsFree(); window.removeEventListener('hextable-ui', this.onUi); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
     for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.xray.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
-    for (const m of this.markEls ?? []) m.el.remove();
+    for (const m of [...(this.markEls ?? []), ...this.areaEls]) m.el.remove();
     this.models?.dispose(); this.tbl?.models?.dispose(); this.models = null; this.tbl = null;
     for (const f of this.figs.values()) f.piece.free();
     for (const g of this.ghosts) this.#dropGhost(g);
     for (const v of this.veils.values()) v.piece.free();
     for (const f of this.floaters) f.el.remove();
     for (const el of this.traceEls) el.remove();
-    for (const p of [this.trace, this.terrain, this.wallMesh, this.grid, this.overlay, this.reachLine, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.shell, this.placeLight, this.sinkFx?.piece, ...this.desk.values()]) p?.free();
+    for (const p of [this.trace, this.terrain, this.wallMesh, this.grid, this.overlay, this.reachLine, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.shell, this.placeLight, this.areaLine, this.sinkFx?.piece, ...this.desk.values()]) p?.free();
     this.#clearPictures();
     for (const r of this.images.values()) r.tex?.dispose();
     this.actors.clear(); this.floaters = []; this.state = null;
@@ -1680,7 +1758,7 @@ export class ThreeRenderer {
       sk.piece.place(edgeM(Math.max(0.001, sink), sk.base)); sk.piece.tint(1, 1, 1, (1 - p * p) * pulse);
     }
     for (const v of this.veils.values()) v.piece.tint(1, 1, 1, v.alpha);
-    for (const p of [this.terrain, this.wallMesh, this.doorMesh, this.grid, this.shadows, this.overlay, this.reachLine, this.mist, this.trace, this.shell]) p.place(ident);
+    for (const p of [this.terrain, this.wallMesh, this.doorMesh, this.grid, this.shadows, this.overlay, this.reachLine, this.mist, this.trace, this.areaLine, this.shell]) p.place(ident);
     for (const v of this.veils.values()) v.piece.place(ident);
     this.#placeDesk();
   }
@@ -1739,11 +1817,17 @@ export class ThreeRenderer {
       const bw = k.box?.w ?? 30, bh = k.box?.h ?? 26;
       items.push({ id: `mark:${k.m.key}`, mark: true, tier: TIER.mark, dist: 0, name: { x: k.at.x - bw / 2, y: k.at.y - bh, w: bw, h: bh } });
     }
+    this.#placeAreas(C, items);
     const keep = keepNames(items), drawnBy = new Map(items.map((it) => [it.id, it]));
     for (const k of marks) {
       const on = !!k.at && keep.marks.has(`mark:${k.m.key}`);
       k.el.style.display = on ? '' : 'none';
       if (on) k.el.style.transform = `translate(${Math.round(k.at.x)}px, ${Math.round(k.at.y)}px) translate(-50%, -100%)`;
+    }
+    for (const k of this.areaEls) {
+      const on = !!k.at && keep.marks.has(`area:${k.a.key}`);
+      k.el.style.display = on ? '' : 'none';
+      if (on) k.el.style.transform = `translate(${Math.round(k.at.x)}px, ${Math.round(k.at.y)}px) translate(-50%, 0)`;
     }
     for (const [id, a] of this.actors) {
       if (!a.at) { a.boxes = null; continue; }

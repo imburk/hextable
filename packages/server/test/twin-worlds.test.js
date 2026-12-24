@@ -8129,3 +8129,128 @@ const undoneUnseen = (kind) => {
 };
 test("undo (twin): the DM's move of a creature the party does not know of, undone, is sent to the players the same as no creature there", () => { undoneUnseen("alive"); });
 test("undo (twin): the DM's damage to a creature the party does not know of, undone, is sent to the players the same as no creature there", () => { undoneUnseen("dead"); });
+
+// ---- shops (#2122, docs/specs/shops.md, Decision 3): a special the DM keeps hidden pays nobody, and putting one there tells nobody ----
+const stallTwin = (steps) => twin({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state, f = s.entities.fighter;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    s.map.areas = [{ id: "stall", name: "Stall", level: s.map.levels[0].id, hexes: [H.key(f.pos)] }];
+    Object.assign(f, { owner: w.ids.Pat, ownerName: "Pat", gear: ["Silver Idol"] });
+    w.must({ type: "openShop", kind: "store", name: "Stall", at: { area: "stall" } });
+    w.must({ type: "showShop", shop: w.state.shops[0].id, to: "all" });
+  },
+  steps,
+}, {
+  hide: (w) => w.must({ type: "shopEdit", shop: w.state.shops[0].id, add: [{ id: "idol", name: "Silver Idol", price: "200 GP", kind: "valuable", hidden: true }] }),
+  plain: (w) => w.must({ type: "shopEdit", shop: w.state.shops[0].id, set: { notes: "nothing there" } }),
+});
+
+test("shops (twin): a player selling a thing that only a hidden special names is sent the same as with no such special", () => {
+  const said = [];
+  stallTwin([(w) => { said.push(w.act("Pat", { type: "sell", actor: "fighter", shop: "sh1", item: "Silver Idol" })); }]);
+  assert.equal(said.length, 2);
+  for (const e of said) assert.match(String(e), /makes no offer/);
+});
+
+test("shops (twin): adding, changing and removing a hidden special sends a player what a change to the DM's notes does", () => {
+  stallTwin([
+    (w) => w.must(w.variant === "hidden" ? { type: "shopEdit", shop: w.state.shops[0].id, override: { idol: { price: "300 GP" } } } : { type: "shopEdit", shop: w.state.shops[0].id, set: { notes: "still nothing" } }),
+    (w) => w.must(w.variant === "hidden" ? { type: "shopEdit", shop: w.state.shops[0].id, remove: ["idol"] } : { type: "shopEdit", shop: w.state.shops[0].id, set: { notes: null } }),
+  ]);
+});
+
+// ---- AC3 (#2131): the casting AI's buffs and conditions (docs/specs/ai-casting.md, Decision 8 as amended) ----
+// A creature the party does not know of, in the fight and nearer than the foe the party sees, changes nothing of what a caster chooses: a hero the AI plays (it would hold the hidden Humanoid) and a
+// Cultist Fanatic the party sees (it would hold the hidden mage, worth more to it than any hero, or with a hidden knight at its side think a hold worth more). Players are sent the same bytes as at the table with nobody there.
+const lastingTwin = (who, kind) => {
+  const sent = [];
+  const caster = (w) => (who === "cleric" ? "cleric" : byName(w, "Fanatic").id);
+  // Put in by hand, in the fight and last in its order (neither a die nor an event tells of it), on a cell nobody has explored: the DM's `hidden` flag would keep it from the brain by itself.
+  const ghost = (w) => {
+    const tpl = { cleric: "bandit", fanatic: "archmage" }[who] ?? "knight", g = makeEntity(CONTENT.monsters[tpl], { id: "ghost", tpl, name: "Ghost", pos: { q: 2, r: 1, z: 0 } });
+    if (who === "fanatic") Object.assign(g, { side: "keep", feats: [] });      // its attacks alone: a Counterspell of its own would show it
+    if (kind === "dead") Object.assign(g, { hp: 0, dead: true });
+    w.state.entities.ghost = g;
+    w.state.encounter.order.push({ id: "ghost", init: -9, dex: 0 });
+    assert.ok(unknown(w.state, g), "the party does not know of it");
+  };
+  twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      s.map.walls = []; s.map.objects = [];
+      s.map.regions.push({ id: "nook", name: "Nook", level: s.map.levels[0].id, hexes: ["2,1"], revealed: false });
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["cleric", 0, 2], ["fighter", -1, 2], ["rogue", -1, 3], ["wizard", -2, 3]]) { w.must({ type: "place", actor: id, to: { q, r } }); s.entities[id].owner = w.ids.Pat; }
+      Object.assign(s.entities.cleric, { spells: ["sacred-flame", "hold-person"], slots: { 1: 2, 2: 2 } });
+      w.must({ type: "spawn", monster: who === "cleric" ? "bandit" : "cultist-fanatic", at: { q: 5, r: 2 }, name: who === "cleric" ? "Bandit" : "Fanatic" });
+      if (who !== "cleric") for (const id of ["cleric", "fighter", "rogue", "wizard"]) for (const x of s.entities[id].attacks) x.damage = who === "fanatic" ? "8d8+5" : "6d8+2";
+      w.must({ type: "startEncounter", center: { q: 1, r: 2 }, radius: 10 });
+      for (let i = 0; i < 12 && current(s) !== caster(w); i++) w.must({ type: "endTurn", actor: current(s) });
+    },
+    steps: [
+      (w) => {
+        const g = byName(w, "Ghost"), a = aiStep(w.state, caster(w));
+        sent.push(a);
+        // With the ally it alone knows of, holding a hero would be worth the use; without it, it is not.
+        if (who === "fanatic's ally") assert.notEqual(a.type, "cast", JSON.stringify(a));
+        else assert.equal(a.spell, "hold-person", JSON.stringify(a));
+        assert.ok(!g || a.target !== g.id);
+        w.must(a);
+      },
+    ],
+  }, { hide: ghost, plain: () => {} });
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0], sent[1], "the same choice in both worlds");
+};
+for (const who of ["cleric", "fanatic", "fanatic's ally"]) for (const kind of ["alive", "dead"]) {
+  test(`lasting spells (twin): a creature the party does not know of (${kind}) changes no choice of the caster the AI plays (${who}), and players are sent the same`, () => { lastingTwin(who, kind); });
+}
+
+// ---- spells on the sheet (#2126): the window a rest opens, a change in it, a swap at a level and the DM's correction, of a character the party does not know of ----
+// Both worlds have the hidden character (added and hidden before the players are compared on anything). In one its window opens and it is used, its spells are corrected and it gains a level with a
+// swap; in the other it has no window and nothing is done to it. The control, in both worlds: the cleric's own change of spells is told to both players.
+const unseenSpells = (kind) => {
+  let happened = 0;
+  const bard = (level, spells) => ({ name: "Ghost", class: "bard", level, abilities: { str: 8, dex: 14, con: 12, int: 10, wis: 12, cha: 16 }, skills: ["arcana", "history", "insight"], ...(level > 1 ? { expertise: ["arcana", "history"] } : {}), spells });
+  const cleric = (spells) => ({ ...structuredClone(PREGEN_SHEETS.cleric), name: "Ghost", spells });
+  const r = twin({
+    setup(w) {
+      w.state.entities.cleric.owner = w.ids.Sam;
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      w.must({ type: "setSheet", sheet: cleric(["light", "bless"]) });
+      Object.assign(byName(w, "Ghost"), { side: "foe", hidden: true });          // (`reveal` hides no party member: one built from a sheet that is the DM's own and unseen)
+    },
+    steps: [
+      { by: "dm", act: (w) => ({ type: "rest", ids: ["fighter", "rogue", "cleric", "wizard", byName(w, "Ghost").id] }) },
+      (w) => {
+        const g = () => byName(w, "Ghost");
+        assert.deepEqual(g().respell, { after: "long", used: {} });
+        if (w.variant !== "hidden") { delete g().respell; return; }
+        const was = w.raw.dm.length;
+        if (kind === "dead") w.must({ type: "harm", actor: g().id, amount: 500 });
+        else {
+          w.must({ type: "respell", actor: g().id, sheet: { ...g().sheet, spells: ["light", "bane"] } });
+          w.must({ type: "respell", actor: g().id, done: true });
+        }
+        w.must({ type: "setSheet", actor: g().id, sheet: bard(1, ["light", "mending", "bane"]) });
+        if (kind !== "dead") w.must({ type: "levelUp", actor: g().id, sheet: bard(2, ["light", "message", "bane"]) });
+        happened = w.raw.dm.slice(was).flatMap((m) => m.events ?? []).filter((e) => e.type === "respell" || e.type === "corrected").length;
+      },
+      { by: "Sam", act: (w) => ({ type: "respell", actor: "cleric", sheet: { ...w.state.entities.cleric.sheet, spells: ["sacred-flame", "bane", "healing-word", "shield-of-faith"] } }) },
+      { by: "Pat", act: (w) => ({ type: "respell", actor: byName(w, "Ghost").id, done: true }) },       // refused as an id that is nothing, window or none
+      { by: "dm", act: (w) => ({ type: "shortRest", ids: ["cleric", "wizard", byName(w, "Ghost").id] }) },
+    ],
+  }, {});
+  assert.equal(happened, kind === "dead" ? 1 : 4, "the DM was told of the hidden character's changes");
+  for (const who of ["Pat", "Sam"]) {
+    const told = r.hidden.raw[who].flatMap((m) => m.events ?? []).filter((e) => e.type === "respell" || e.type === "corrected");
+    assert.deepEqual([...new Set(told.map((e) => e.id))], ["cleric"], `${who} is told of the cleric's change and of no other`);
+  }
+};
+test("spells (twin): the window, changes and correction of a character the party does not know of are sent to the players the same as none", () => { unseenSpells("alive"); });
+test("spells (twin): the same of one that died after the rest", () => { unseenSpells("dead"); });

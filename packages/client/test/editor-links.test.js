@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'editorlinks-'));
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
-for (const f of ['editor.js', 'symbols.js', 'esc.js']) cpSync(join(here, '..', f), join(tmp, f));
+for (const f of ['editor.js', 'shopareas.js', 'symbols.js', 'esc.js']) cpSync(join(here, '..', f), join(tmp, f));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const { canFire, toolUses, linkLine, buildLink } = await import(pathToFileURL(join(tmp, 'editor.js')));
 const { CONTENT } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));

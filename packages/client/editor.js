@@ -10,9 +10,10 @@ import { newMap, lintMap, migrateMap, firings, straightenMap, COVER_REACH } from
 import { UvttError, importUvtt } from './shared/import-uvtt.js';
 import { STOCK_MAPS } from './shared/content/maps/index.js';
 import { escStrict as esc } from './esc.js';
+import { areaById, brushArea, makeArea, removeArea, renameArea, sentAreas } from './shopareas.js';       // #2125
 
 const $ = (id) => document.getElementById(id);
-const TOOLS = { paint: 'Paint', erase: 'Erase', wall: 'Walls', trace: 'Trace', object: 'Doors & things', region: 'Rooms', height: 'Height', props: 'Properties', start: 'Start', level: 'Levels', file: 'Map file' };
+const TOOLS = { paint: 'Paint', erase: 'Erase', wall: 'Walls', trace: 'Trace', object: 'Doors & things', region: 'Rooms', shop: 'Shop area', height: 'Height', props: 'Properties', start: 'Start', level: 'Levels', file: 'Map file' };
 const HINTS = {
   paint: 'Tap or drag across hexes to paint them, empty ones too.',
   erase: 'Tap or drag across tiles to remove them, with any door or thing on them.',
@@ -24,6 +25,7 @@ const HINTS = {
   thing: 'Tap a hex to put it there. Tap it again to remove it.',
   ladder: 'Tap where it stands, then where it leads (switch level between taps if it goes up or down).',
   region: 'Pick or name a room, then tap or drag across hexes to add them to it or take them out. Wall it in uses the kind chosen under Walls.',
+  shop: 'Pick or name a shop area, then tap or drag across hexes. A stroke that starts in the area rubs out. A store on it trades only with a pawn standing inside.',
   height: 'Tap a tile to raise or lower it by 2.5 ft. A rise of up to 2.5 ft per hex walks freely, up to 5 ft is Difficult Terrain, more is a climb.',
   stairs: 'Tap the hex at the bottom, then the hex at the top, in a straight line. The tiles between become even steps. They can be on different levels.',
   props: 'Tap a door or thing to set its state, name, key, DCs and links; tap overgrown ground to clear it; tap a stone panel to set its Hit Points.',
@@ -82,7 +84,7 @@ export class Editor {
     this.toast = (m, quiet) => tell(this.say(m), quiet);
     this.on = false;
     this.tool = 'paint'; this.terrain = 'stone'; this.wdepth = WATER_DEPTH.default; this.wtile = null; this.panel = null; this.brush = 0; this.kind = 'wall';
-    this.def = Object.keys(CONTENT.objects)[0]; this.region = ''; this.levelId = null; this.showAll = false;
+    this.def = Object.keys(CONTENT.objects)[0]; this.region = ''; this.area = ''; this.sentAreas = sentAreas(); this.levelId = null; this.showAll = false;
     this.pending = null;          // the first hex of a two-tap edit: { q, r, level }
     this.armed = null;            // a button that needs a second tap
     this.tmode = 'wall'; this.tdef = Object.values(CONTENT.objects).find((o) => o.kind === 'door')?.id; this.snap = 1;
@@ -128,6 +130,7 @@ export class Editor {
     const l = this.level(), at = (k) => { const h = Gr.parse(k); return Gr.key({ ...h, z: l.z + (l.tiles[k]?.h ?? 0) }); };
     const move = [], area = [];
     if (this.tool === 'region') { const r = this.S.map.regions.find((x) => x.id === this.region); if (r) move.push(...r.hexes.map(at)); }
+    if (this.tool === 'shop') { const a = areaById(this.areas(), this.area); if (a?.level === l.id) move.push(...a.hexes.filter((k) => l.tiles[k]).map(at)); }
     if (this.tool === 'start') for (const s of this.S.map.starts) area.push(Gr.key({ q: s.q, r: s.r, z: s.z ?? 0 }));
     if (this.pending) {
       const pl = this.S.map.levels.find((x) => x.id === this.pending.level) ?? l, k = Gr.col(this.pending);
@@ -154,6 +157,7 @@ export class Editor {
     if (room && document.activeElement !== $('ed-rname')) $('ed-rname').value = room.name;
     $('ed-wallin').disabled = $('ed-unregion').disabled = $('ed-rlight').disabled = !room;
     if (document.activeElement !== $('ed-rlight')) $('ed-rlight').value = room?.light ?? '';
+    this.#syncShopArea(l);
     if (document.activeElement !== $('ed-llight')) $('ed-llight').value = l.light ?? 'bright';
     $('ed-unlevel').disabled = map.levels.length < 2;
     for (const b of $('ed-tools').children) b.classList.toggle('sel', b.dataset.tool === this.tool);
@@ -241,6 +245,21 @@ export class Editor {
         const hexes = room.hexes.includes(k) ? room.hexes.filter((c) => !keys.includes(c)) : [...new Set([...room.hexes, ...keys])];
         return this.edit([hexes.length ? { op: 'region', region: { ...room, hexes } } : { op: 'unregion', id: room.id }]);
       }
+      case 'shop': {
+        const cells = area.map(Gr.col).filter((c) => l.tiles[c]), list = this.areas();
+        if (!cells.length) return this.toast('Shop areas are made of tiles. Paint the floor first.');
+        const had = areaById(list, this.area);
+        if (had && had.level === l.id) {
+          const next = brushArea(map, list, had.id, cells, k);
+          if (!areaById(next, had.id)) this.toast(`${had.name}: the last ${this.G.word.one} is rubbed out, and the area with it.`, true);
+          return this.#sendAreas(next);
+        }
+        const name = $('ed-saname').value.trim();
+        if (!name) return this.toast('Name the shop area first.');
+        const made = makeArea(map, list, { name, level: l.id, cells }, this.#storesAt().map((s) => s.at.area));
+        if (this.#sendAreas(made.areas)) { this.area = made.id; this.refresh(); }
+        return;
+      }
       case 'height': return this.hmode === 'stairs' ? this.#stairsTap(h) : this.#heightTap(h, l);
       case 'props': return this.#propsTap(h, l);
       case 'start':
@@ -264,6 +283,26 @@ export class Editor {
     const sent = this.act({ type: 'mapEdit', ops });
     this.refresh();
     return sent;
+  }
+
+  // ---------- shop areas (#2125, docs/specs/shops.md Decision 4) ----------
+  // The map's list as it will be once what was sent has come back: every change sends the whole list.
+  areas() { return this.sentAreas.now(this.S.map); }
+  #storesAt() { return (this.S.shops ?? []).filter((s) => s.kind === 'store' && typeof s.at?.area === 'string'); }
+  #sendAreas(areas) {
+    const was = this.S.map, sent = this.act({ type: 'mapEdit', ops: [{ op: 'areas', areas }] });
+    if (sent && this.S.map === was) this.sentAreas.sent(was, areas);       // a table that answers later; a solo game has answered already
+    this.refresh();
+    return sent;
+  }
+  #syncShopArea(l) {
+    const list = this.areas(), a = areaById(list, this.area);
+    if (!a || a.level !== l.id) { if (this.area) $('ed-saname').value = ''; this.area = ''; }
+    const cur = areaById(list, this.area), stores = cur ? this.#storesAt().filter((s) => s.at.area === cur.id).map((s) => s.name) : [];
+    this.#options($('ed-shoparea'), [['', '+ New shop area'], ...list.filter((x) => x.level === l.id).map((x) => [x.id, `${x.name} (${x.hexes.length})`])], this.area);
+    if (cur && document.activeElement !== $('ed-saname')) $('ed-saname').value = cur.name;
+    $('ed-unarea').disabled = !cur;
+    $('ed-sastores').textContent = !cur ? '' : stores.length ? `Here: ${stores.join(', ')}` : 'No store stands here yet.';
   }
 
   // Walls on every edge between a hex in `inside` and one not in it, where there is no wall or door yet.
@@ -303,7 +342,7 @@ export class Editor {
     return {
       down: (x, y, ev) => {
         if (this.on && this.tool === 'trace' && this.tmode === 'edit' && ev.button !== 2 && !ev.shiftKey) return this.#endDown(x, y);
-        if (!this.on || !['paint', 'erase', 'region'].includes(this.tool) || ev.button === 2 || ev.shiftKey) return false;
+        if (!this.on || !['paint', 'erase', 'region', 'shop'].includes(this.tool) || ev.button === 2 || ev.shiftKey) return false;
         this.stroke = { hexes: new Map(), from: [x, y], last: [x, y] };
         add(x, y); return true;
       },
@@ -1199,13 +1238,15 @@ export class Editor {
         <div class="ed-row" data-for="paint" id="ed-wdepth"><label>Depth <select id="ed-wdepthsel" aria-label="Depth of the water painted">${depthOptions(this.wdepth)}</select></label><span class="ed-note" id="ed-wdepthnote"></span></div>
         <div class="ed-row" data-for="props" id="ed-wtile" hidden></div>
         <div class="ed-row" data-for="props" id="ed-wpanel" hidden></div>
-        <div class="ed-row" data-for="paint erase region" id="ed-brush"><button type="button" data-b="0">1 hex</button><button type="button" data-b="1">7 hexes</button></div>
+        <div class="ed-row" data-for="paint erase region shop" id="ed-brush"><button type="button" data-b="0">1 hex</button><button type="button" data-b="1">7 hexes</button></div>
         <div class="ed-row" data-for="wall trace" data-tm="wall" id="ed-kinds">${Object.keys(WALL_KINDS).map((k) => `<button type="button" data-k="${k}">${k[0].toUpperCase()}${k.slice(1)}</button>`).join('')}</div>
         <div class="ed-row" data-for="wall"><button type="button" id="ed-outline">Wall around this level</button></div>
         <div class="ed-row" data-for="object"><select id="ed-def" aria-label="What to place">${objs}</select></div>
         <div class="ed-row" data-for="region"><select id="ed-region" aria-label="Room"></select><input id="ed-rname" maxlength="40" placeholder="Room name" autocomplete="off"></div>
         <div class="ed-row" data-for="region"><label class="check">Light <select id="ed-rlight" aria-label="Light in this room"><option value="">Same as the level</option><option value="bright">Bright</option><option value="dim">Dim</option><option value="dark">Dark</option></select></label></div>
         <div class="ed-row" data-for="region"><button type="button" id="ed-wallin">Wall it in</button><button type="button" id="ed-unregion">Delete room</button></div>
+        <div class="ed-row" data-for="shop"><select id="ed-shoparea" aria-label="Shop area"></select><input id="ed-saname" maxlength="40" placeholder="Shop area name" aria-label="Name of the shop area" autocomplete="off"></div>
+        <div class="ed-row" data-for="shop"><button type="button" id="ed-unarea">Delete shop area</button><span id="ed-sastores"></span></div>
         <form class="ed-row" data-for="level" id="ed-addlevel"><input id="ed-lname" maxlength="40" placeholder="New level name" autocomplete="off"><input id="ed-lfeet" type="number" step="5" value="10" aria-label="Height in feet" class="feet"><button type="submit">Add level</button></form>
         <div class="ed-row" data-for="level"><label class="check">Light <select id="ed-llight" aria-label="Light on this level"><option value="bright">Bright (daylight, a lit hall)</option><option value="dim">Dim (dusk, moonlight)</option><option value="dark">Dark (a cave at night)</option></select></label></div>
         <div class="ed-row" data-for="level"><button type="button" id="ed-unlevel">Delete this level</button><label class="check"><input type="checkbox" id="ed-all"> Show levels above</label></div>
@@ -1235,6 +1276,13 @@ export class Editor {
       const room = this.S.map.regions.find((r) => r.id === this.region), name = ev.target.value.trim();
       if (room && name && name !== room.name) this.edit([{ op: 'region', region: { ...room, name } }]);
     };
+    $('ed-shoparea').onchange = (ev) => { this.area = ev.target.value; if (!this.area) $('ed-saname').value = ''; again(); };
+    $('ed-saname').onchange = (ev) => {
+      const list = this.areas(), a = areaById(list, this.area), name = ev.target.value.trim();
+      if (a && !name) ev.target.value = a.name;
+      else if (a && name !== a.name) this.#sendAreas(renameArea(list, a.id, name));
+    };
+    $('ed-unarea').onclick = (ev) => this.#sure(ev.currentTarget, () => { if (this.area) this.#sendAreas(removeArea(this.areas(), this.area)); });
     // Ambient light: the same map edits as the DM panel's Sight and light (`light: null` on a level is bright again; a room that says nothing takes its level's).
     $('ed-llight').onchange = (ev) => this.edit([{ op: 'level', level: { id: this.level().id, light: ev.target.value === 'bright' ? null : ev.target.value } }]);
     $('ed-rlight').onchange = (ev) => {

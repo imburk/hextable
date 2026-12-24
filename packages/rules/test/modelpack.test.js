@@ -752,3 +752,33 @@ test("withHashes keeps only the hashes of files that are held, never one the aut
   assert.equal(sheetOf(h, view([{ id: "a", tpl: "wolf" }]), typeOf).by.a, undefined);
   assert.equal(m.models.wolf.sha256, H("f"), "the input is not changed");
 });
+
+// ---- held items (#2128; docs/specs/model-packs.md, Decision 6) ----
+const ITEMS = () => ({ ...hashed(), byItem: { longsword: "wolf", shield: "chest", torch: "gloom", "item-weapon-plus-1": "gloom" } });
+const armed = (more) => ({ id: "h", kind: "pc", side: "party", hands: ["longsword"], attacks: [{ id: "longsword", weapon: "longsword" }, { id: "longsword-two-handed", weapon: "longsword" }, { id: "bolt", weapon: "longbow", spell: true }], ...more });
+test("byItem: a line names a model of the pack; a model left out takes its lines", () => {
+  assert.deepEqual(problems({ ...MANIFEST(), byItem: { longsword: "wolf", "item-flame-tongue": "wolf", "hooded-lantern": "chest" } }), []);
+  assert.match(problems({ ...MANIFEST(), byItem: { longsword: "nothing" } }).join(), /"byItem": "longsword" names a model the pack does not have/);
+  assert.match(problems({ ...MANIFEST(), byItem: { "Long Sword": "wolf" } }).join(), /"byItem" has a key "Long Sword"/);
+  assert.match(problems({ ...MANIFEST(), byItem: [] }).join(), /"byItem" must be an object/);
+  const m = { ...MANIFEST(), byItem: { longsword: "wolf", shield: "chest" } };
+  assert.deepEqual(packReport(m, { "chest.glb": { ok: true, problems: [], heavy: [] } }).manifest.byItem, { shield: "chest" });
+});
+test("the sheet's items are what the party's creatures of the view carry, held or not; none, no key", () => {
+  const of = (e, opts) => { const s = sheetOf(ITEMS(), view([e]), typeOf, opts); return s.items && Object.fromEntries(Object.entries(s.items).map(([k, i]) => [k, s.models[i].ref])); };
+  assert.deepEqual(of(armed()), { longsword: H("a") });
+  assert.deepEqual(of(armed({ hands: [] })), { longsword: H("a") }, "carried and not drawn: there at once when it is");
+  assert.deepEqual(Object.keys(of(armed({ shieldStowed: true, light: { item: "torch" } }))), ["longsword", "shield", "torch"]);
+  assert.equal(of(armed({ light: { item: "torch" }, attacks: [] })).longsword, undefined);
+  assert.equal(of(armed({ hands: undefined })), undefined, "a creature that keeps no hands");
+  assert.equal(of({ id: "w", tpl: "wolf" }), undefined, "no key at all, so a pack with no items is told as before");
+  assert.deepEqual(Object.keys(of(armed({ attacks: [{ id: "item-i1", weapon: "longsword" }], sheet: { items: [{ id: "i1", item: "weapon-plus-1" }] } }))), ["item-weapon-plus-1"], "its own line, by the magic item's id");
+  assert.deepEqual(Object.keys(of(armed({ attacks: [{ id: "item-i1", weapon: "longsword" }], sheet: { items: [{ id: "i1", item: "other" }] } }))), ["longsword"], "with none, the weapon it is made from");
+});
+test("a foe's items are never in the players' answer, not even from a record sent whole; the DM's own screen asks for them", () => {
+  const foe = armed({ side: "foe" });
+  const s = sheetOf(ITEMS(), view([foe]), typeOf);
+  assert.equal(s.items, undefined); assert.ok(!s.models.some((m) => m.ref === H("a")));
+  assert.deepEqual(Object.keys(sheetOf(ITEMS(), view([foe]), typeOf, { foes: true }).items), ["longsword"]);
+  for (const evil of [{ hands: 5 }, { attacks: { length: 9 } }, { attacks: [null, { id: {}, weapon: "__proto__" }] }, { sheet: { items: [null, 3] } }, { light: { item: {} } }, { form: { kept: 3 } }]) assert.doesNotThrow(() => sheetOf(ITEMS(), view([armed(evil)]), typeOf));
+});

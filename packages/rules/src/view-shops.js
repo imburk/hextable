@@ -3,8 +3,8 @@
 import { inArea } from './space.js';
 import { shownTo } from './handouts.js';
 import { playerShop } from './shopids.js';
-import { lineName, marketEnv, marketOfShop } from './engine.js';
-import { buysOf, kindOf, listPrice } from './market.js';
+import { lineName, marketEnv, marketOfShop, ownerOf } from './engine.js';
+import { buysOf, kindOf, listPrice, offersTo } from './market.js';
 import { classify, isDM } from './view-seen.js';
 import { shownMap } from './view-map.js';
 
@@ -13,7 +13,7 @@ import { shownMap } from './view-map.js';
 // the lines on its shelf (lines of its lists not taken off, its own lines not hidden) with the price after markup and overrides and how
 // many are left of a limited one; a loot package's coins; what a store pays when the party sells; the standing offers and the purchases
 // being paid together that concern the party; the cells of its shop area that this player is sent (`viewShopArea`) and which of the party
-// stand in it now. Never a shop not shown to them, a hidden line (its id, name, price or how many there are), `haggle`, `notes`, `from`,
+// stand in it now; and what a store would pay for what the viewer's own characters carry (`offers`, from shown goods only). Never a shop not shown to them, a hidden line (its id, name, price or how many there are), `haggle`, `notes`, `from`,
 // `waits`, `keeper`, `at`, a quote's steps or roleplaying bonus, or anything of `state.markets`. The DM is sent the state itself.
 // A part of `view()`, and of the view the table server builds for each player itself (packages/server/src/tables.js, stateFor).
 export function viewShops(state, viewer) {
@@ -37,6 +37,9 @@ export function viewShops(state, viewer) {
     const rec = { id: alias, kind: shop.kind, name: shop.name, ...(shop.blurb !== undefined ? { blurb: shop.blurb } : {}), ...(shop.art !== undefined ? { art: shop.art } : {}), lines };
     if (!store) { rec.coins = { ...(shop.coins ?? {}) }; out.push(rec); continue; }
     rec.buys = buysOf(shop.buys);
+    // What the store would pay for what each of the viewer's own characters carries: the markup is not sent, so a player cannot work it out.
+    rec.offers = Object.fromEntries(Object.values(state.entities).filter((e) => e.side === 'party' && !e.object && !e.dead && viewer?.userId && ownerOf(state, e) === viewer.userId)
+      .map((e) => [e.id, offersTo(e, shop, market, env)]));
     rec.quotes = (shop.quotes ?? []).filter((q) => open(q.for) && (q.line === undefined || ids.has(q.line)))
       .map((q) => ({ id: q.id, ...(q.line !== undefined ? { line: q.line } : {}), ...(q.item !== undefined ? { item: q.item } : {}), for: q.for, price: q.price, ...(q.sell ? { sell: true } : {}) }));
     rec.joint = (shop.joint ?? []).filter((j) => open(j.buyer) && ids.has(j.line)).map((j) => ({ id: j.id, line: j.line, name: lineName(lines.find((l) => l.id === j.line)),

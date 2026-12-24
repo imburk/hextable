@@ -17,7 +17,7 @@ import { spellItems } from '../content/srd52/spell-items.js';
 import { itemName } from '../derive.js';
 import { shownTo } from '../handouts.js';
 import { inArea } from '../space.js';
-import { buysOf, change, cleanPurse, COINS, findLine, formatCoins, formatCp, haggle, haggleDc, haggleOf, lintMarket, listPrice,
+import { buysOf, change, cleanPurse, COINS, findLine, formatCoins, formatCp, gearThing, haggle, haggleDc, haggleOf, kindOf, lintMarket, listPrice,
   migrateMarket, parsePrice, pay, purseCp, sellOffer, settle } from '../market.js';
 import { able, control, ent, fail, ownerOf, up } from './shared.js';
 import { nearObject } from './world.js';
@@ -46,6 +46,10 @@ export const noSale = (id) => typeof id === 'string' && SPELL_MADE.has(id);
 export function marketEnv() {
   const P = CONTENT.prices;
   return {
+    named(name) {
+      const low = String(name).toLowerCase();
+      return [...Object.values(CONTENT.weapons), ...Object.values(CONTENT.armour), ...Object.values(CONTENT.items).filter((d) => !d.variant && !d.base)].find((d) => d.name.toLowerCase() === low)?.id ?? null;
+    },
     item(id) {
       if (typeof id !== 'string') return null;
       if (own(CONTENT.weapons, id)) return { name: CONTENT.weapons[id].name, kind: 'weapon', cost: CONTENT.weapons[id].cost };
@@ -108,6 +112,19 @@ const withQty = (name, qty) => (qty > 1 ? `${name} x${qty}` : name);
 function unitPrice(s, shop, line, who) {
   const q = (shop.quotes ?? []).find((x) => !x.sell && x.line === line.id && x.for === who);
   return q ? q.price : listPrice(line, shop, marketOfShop(s, shop), marketEnv());
+}
+// What a player's storefront is made of (what `viewShops` shows of the shelf), as one string: `shopChanged` is said only when it differs, so
+// that a change to a hidden line, or to one taken off, tells nobody that there is one.
+function onView(s, shop) {
+  const m = marketOfShop(s, shop), env = marketEnv(), store = shop.kind === 'store', ids = new Set(), lines = [];
+  for (const l of [...(shop.lines ?? []), ...(shop.lists ?? []).flatMap((lid) => (m?.lists ?? []).find((x) => x?.id === lid)?.lines ?? [])]) {
+    if (!l || ids.has(l.id) || !onShelf(shop, l)) continue;
+    ids.add(l.id);
+    const price = store ? listPrice(l, shop, m, env) : null, left = leftOf(shop, l);
+    if (store ? price === null : left <= 0) continue;
+    lines.push([l.id, lineName(l), l.item, l.base, l.spell, kindOf(l, env), l.art, l.note, price, left]);
+  }
+  return JSON.stringify([shop.name, shop.blurb, shop.art, shop.at, store ? buysOf(shop.buys) : shop.coins, lines]);
 }
 // The audience of a shop's events: who it is shown to now.
 const heard = (shop) => ({ to: shop.shown === 'all' ? 'all' : Array.isArray(shop.shown) ? [...shop.shown] : 'none' });
@@ -276,8 +293,23 @@ function pointsPrice(was, points, sell, cap) {
   const p = Math.ceil((was * (100 + points)) / 100);
   return Number.isSafeInteger(cap) ? Math.max(was, Math.min(p, cap)) : p;
 }
+// The suit and Shield of a creature's own sheet are only names in its gear. Selling the last of one that is worn or held is refused; one only carried (`armourCarried`,
+// `shieldStowed`) goes off the sheet with the sale, or it could be put on again. Returns the sheet to make the creature from, or null when the sheet stays.
+function sheetAfter(e, c, qty, shop, market) {
+  const id = c.x ? null : c.thing.item, sheet = e.sheet;
+  if (!id || !sheet) return null;
+  const shield = sheet.shield === true ? 'shield' : sheet.shield;
+  if (![sheet.armour, sheet.armourCarried, shield].includes(id)) return null;
+  const have = (e.gear ?? []).map((g) => gearThing(String(g), shop, market, marketEnv())).reduce((n, t) => n + (t.thing.item === id ? t.count : 0), 0);
+  if (have > qty) return null;
+  (sheet.armour !== id && !(shield === id && sheet.shieldStowed !== true)) || fail(`Take ${c.name} off first.`);
+  const next = structuredClone(sheet);
+  if (next.armourCarried === id) delete next.armourCarried;
+  if (shield === id) { delete next.shield; delete next.shieldStowed; }
+  return next;
+}
 // What a character carries that may be sold: a magic item on its sheet by key, else a name in `gear`.
-function carried(e, item) {
+function carried(e, item, shop, market) {
   (typeof item === 'string' && item.trim() && item.length <= 80) || fail('Name the item.');
   const x = e.sheet && Array.isArray(e.sheet.items) ? e.sheet.items.find((y) => y?.id === item) : null;
   if (x) return { key: x.id, x, name: itemName(CONTENT.items[x.item], x), thing: { item: x.item, base: x.base, spell: x.spell } };
@@ -285,8 +317,8 @@ function carried(e, item) {
   g !== undefined || fail(`${e.name} has no ${item.trim()}.`);
   // A name that is a pack item's own (a weapon, armour, or a magic item with no variant: "Potion of Healing" typed in or bought by a
   // character with no sheet) is sold as that item, so it fetches what the item fetches.
-  const pack = [...Object.values(CONTENT.weapons), ...Object.values(CONTENT.armour), ...Object.values(CONTENT.items).filter((d) => !d.variant && !d.base)].find((d) => d.name.toLowerCase() === String(g).toLowerCase());
-  return { key: String(g), name: String(g), thing: pack ? { item: pack.id } : { name: String(g) } };
+  const { thing, unit, count, rest } = gearThing(String(g), shop, market, marketEnv());
+  return { key: String(g), name: unit, thing, count, ...(rest && { rest }) };
 }
 
 export const handlers = {
@@ -361,15 +393,13 @@ export const handlers = {
   // { type: 'shopEdit', shop, set?, add?, remove?, override?, coins? }: every change the DM makes to one shop (Decision 4). All checked first.
   shopEdit(s, a, ctx, ev) {
     dmOnly(ctx, 'change a shop');
-    const shop = shopFor(s, a.shop, ctx), next = structuredClone(shop);
-    let seen = false;
+    const shop = shopFor(s, a.shop, ctx), next = structuredClone(shop), before = onView(s, shop);
     if (a.set !== undefined) {
       isRec(a.set) || fail('Say what to set.');
       for (const [k, v] of Object.entries(a.set)) {
         (shop.kind === 'store' ? STORE_SET : LOOT_SET).includes(k) || fail(`A ${shop.kind === 'store' ? 'store' : 'loot package'} has no "${k}" to set.`);
         const val = checkSet(s, shop, k, v);
         if (val === null) delete next[k]; else next[k] = val;
-        if (!['keeper', 'notes', 'haggle'].includes(k)) seen = true;
       }
     }
     if (a.remove !== undefined) {
@@ -378,7 +408,6 @@ export const handlers = {
       next.lines = next.lines.filter((l) => !a.remove.includes(l.id));
       for (const id of a.remove) delete next.overrides[id];
       next.quotes = next.quotes.filter((q) => !a.remove.includes(q.line));
-      seen = true;
     }
     if (a.set?.lists !== undefined) {                 // after `remove`: a line taken out in the same edit is no clash
       const m = marketOfShop(s, shop), listed = new Set(next.lists.flatMap((lid) => m?.lists?.find((l) => l.id === lid)?.lines?.map((l) => l.id) ?? []));
@@ -390,10 +419,10 @@ export const handlers = {
       const taken = lineIds(s, next);
       for (const l of a.add) (isRec(l) && typeof l.id === 'string' && !taken.has(l.id)) || fail(isRec(l) && typeof l.id === 'string' ? `${shop.name} has a line "${l.id.slice(0, 60)}" already.` : 'A line needs an id.');
       next.lines = [...next.lines, ...structuredClone(a.add)];
-      const bad = lintLines(next.lines, shop.kind);
+      // Only the new lines are checked: one already there may have sold out (`qty` 0) or be from an older build.
+      const bad = lintLines(structuredClone(a.add), shop.kind);
       bad.length === 0 || fail(`That line can't be added. ${bad[0]}`);
       next.lines.length <= (shop.kind === 'store' ? TRADE_LIMITS.lines : TRADE_LIMITS.lootLines) || fail(`A shop has at most ${shop.kind === 'store' ? TRADE_LIMITS.lines : TRADE_LIMITS.lootLines} lines of its own.`);
-      seen = true;
     }
     if (a.override !== undefined) {
       isRec(a.override) || fail('Say which lines to change.');
@@ -407,20 +436,18 @@ export const handlers = {
         (o.gone === undefined || o.gone === true) || fail('A line is gone, or the change says nothing of it.');
         next.overrides[id] = { ...o };
       }
-      seen = true;
     }
     if (a.coins !== undefined) {
       shop.kind === 'loot' || fail('Only a loot package holds coins.');
       const p = a.coins === null ? {} : cleanPurse(a.coins);
       (p && COINS.every((k) => (p[k] ?? 0) <= TRADE_LIMITS.coins)) || fail('Coins are whole numbers of cp, sp, ep, gp and pp.');
       next.coins = p;
-      seen = true;
     }
     (a.set ?? a.add ?? a.remove ?? a.override ?? a.coins) !== undefined || fail('Say what to change.');
     Object.assign(shop, next);
     for (const k of Object.keys(shop)) if (!own(next, k)) delete shop[k];
     ev.push({ type: 'shopEdited', shop: shop.id, name: shop.name });
-    if (seen) ev.push({ type: 'shopChanged', shop: shop.id, ...heard(shop) });
+    if (onView(s, shop) !== before) ev.push({ type: 'shopChanged', shop: shop.id, ...heard(shop) });
   },
   // { type: 'showShop', shop, to: 'none' | 'all' | [userIds] } (Decision 3): who sees it, as a handout is shown.
   showShop(s, a, ctx, ev) {
@@ -448,10 +475,12 @@ export const handlers = {
     const shop = shopFor(s, a.shop, ctx);
     const line = (shop.lines ?? []).find((l) => l.id === a.line) || fail('No such item.');
     if (a.hide === true) {
+      shop.kind === 'store' || fail("A package's line is not hidden: take it off the shelf instead.");
       line.hidden !== true || fail(`${lineName(line)} is hidden already.`);
+      const before = onView(s, shop);
       line.hidden = true;
       shop.quotes = (shop.quotes ?? []).filter((q) => q.line !== line.id);
-      ev.push({ type: 'shopChanged', shop: shop.id, ...heard(shop) });
+      if (onView(s, shop) !== before) ev.push({ type: 'shopChanged', shop: shop.id, ...heard(shop) });
       return;
     }
     line.hidden === true || fail(`${lineName(line)} is on the shelf already.`);
@@ -477,7 +506,7 @@ export const handlers = {
     const market = marketOfShop(s, shop), env = marketEnv();
     let key, name, base, cap = null;
     if (sell) {
-      const c = carried(e, a.item);
+      const c = carried(e, a.item, shop, market);
       !(c.x && noSale(c.x.item)) || fail(`${c.name} was made by a spell and has no price: it can't be sold.`);
       key = c.key; name = c.name;
       const offer = sellOffer(c.thing, shop, market, env);
@@ -598,10 +627,12 @@ export const handlers = {
     const shop = shopFor(s, a.shop, ctx, 'store'), e = ent(s, a.actor);
     shopper(s, e, ctx);
     where(s, shop, e, ctx);
-    const c = carried(e, a.item);
+    const c = carried(e, a.item, shop, marketOfShop(s, shop));
     !(c.x && noSale(c.x.item)) || fail(`${c.name} was made by a spell and has no price: it can't be sold.`);
-    const qty = c.x ? qtyArg(a.qty, 1) : qtyArg(a.qty, (e.gear ?? []).filter((n) => String(n).toLowerCase() === c.key.toLowerCase()).length);
+    const named = (g) => String(g).toLowerCase() === c.key?.toLowerCase();
+    const qty = c.x ? qtyArg(a.qty, 1) : qtyArg(a.qty, c.rest ? c.count : (e.gear ?? []).filter(named).length);   // a stack is sold out of one name
     if (c.x) (c.x.equipped !== true && c.x.attuned !== true) || fail(`Take ${c.name} off first.`);
+    const stripped = sheetAfter(e, c, qty, shop, marketOfShop(s, shop));
     const q = (shop.quotes ?? []).find((x) => x.sell && x.for === e.id && x.item === c.key);
     const unit = q ? q.price : sellOffer(c.thing, shop, marketOfShop(s, shop), marketEnv())?.cp ?? null;
     unit !== null || fail(`${The(shop.name)} makes no offer for ${c.name}. Ask the DM.`);
@@ -614,15 +645,19 @@ export const handlers = {
       if (!sheet.items.length) delete sheet.items;
       resheet(s, e, sheet, ev);
       me = s.entities[e.id];
+    } else if (c.rest) {
+      const i = me.gear.findIndex(named);
+      if (qty < c.count) me.gear[i] = c.rest(c.count - qty); else me.gear.splice(i, 1);
     } else {
-      for (let n = 0; n < qty; n++) me.gear.splice(me.gear.findIndex((g) => String(g).toLowerCase() === c.key.toLowerCase()), 1);
+      for (let n = 0; n < qty; n++) me.gear.splice(me.gear.findIndex(named), 1);
     }
+    if (stripped) { resheet(s, me, stripped, ev); me = s.entities[e.id]; }
     setPurse(me, after);
     quoteGone(shop, me.id, c.key, true);
     ev.push({ type: 'sold', shop: shop.id, id: me.id, item: c.key, name: c.name, qty, price: total, ...heard(shop) });
     ev.push({ type: 'coins', id: me.id, coins: { ...(me.coins ?? {}) }, why: 'sell' });
     // How many of it are still carried (`left`, as characters.js says it; none, no key), so "no longer has" is said only for the last one (#2105).
-    const kept = c.x ? null : (me.gear ?? []).filter((g) => String(g).toLowerCase() === c.key.toLowerCase()).length;
+    const kept = c.x ? null : c.rest ? c.count - qty : (me.gear ?? []).filter(named).length;
     ev.push({ type: 'gear', id: me.id, item: c.name, ...(c.x ? { key: c.key, pack: c.x.item } : {}), why: 'sell', taken: true, ...(c.x ? leftOnSheet(me, CONTENT.items[c.x.item], c.name) : kept ? { left: kept } : {}) });
   },
   // { type: 'take', actor, shop, line, qty? } or { type: 'take', actor, shop, coins }; the DM also { type: 'take', shop, split: [ids] } (Decision 7).

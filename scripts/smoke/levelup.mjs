@@ -229,6 +229,11 @@ const VEX = { name: 'Vex', classes: [{ class: 'fighter', level: 4, subclass: 'ch
 // A Fighter 3 / Rogue 2 (taken in that order) for the order controls, and a three-class sheet with two casting classes (Wizard and Cleric) for the spell blocks (#1365).
 const RHO = { name: 'Rho', classes: [{ class: 'fighter', level: 3, subclass: 'champion' }, { class: 'rogue', level: 2 }], abilities: { str: 16, dex: 14, con: 14, int: 14, wis: 14, cha: 8 }, skills: ['athletics', 'perception', 'stealth'],
   choices: { 'fighting-style': 'archery' }, armour: 'chain-mail', shield: true, weapons: ['longsword'], look: { color: '#5b6fb5' } };
+// A Cleric with a level kept for each spell (#2127), for the one list of spells at a level-up.
+const LYR = { name: 'Lyr', class: 'cleric', level: 1, abilities: { str: 14, dex: 12, con: 14, int: 10, wis: 16, cha: 8 }, skills: ['insight', 'religion'], choices: { 'divine-order': 'protector' }, look: { color: '#5b6fb5' },
+  spells: ['guidance', 'sacred-flame', 'thaumaturgy', 'bless', 'command', 'healing-word', 'guiding-bolt'], spellsAt: Object.fromEntries(['guidance', 'sacred-flame', 'thaumaturgy', 'bless', 'command', 'healing-word', 'guiding-bolt'].map((id) => [id, 1])) };
+// Brings an element to the middle of its list and lets the scroll land.
+const settle = async (page, sel) => { await page.$eval(sel, (e) => e.scrollIntoView({ block: 'center' })); await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); };
 const TRI = { name: 'Tri', classes: [{ class: 'wizard', level: 3, subclass: 'evoker', spells: ['fire-bolt', 'light', 'mage-hand', 'shield', 'magic-missile', 'sleep'] }, { class: 'cleric', level: 2, spells: ['guidance', 'sacred-flame', 'bless'] }, { class: 'fighter', level: 1 }],
   abilities: { str: 14, dex: 12, con: 14, int: 16, wis: 14, cha: 8 }, skills: ['arcana', 'history'], choices: { 'divine-order': 'protector', 'fighting-style': 'archery' }, look: { color: '#5b6fb5' } };
 const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
@@ -285,7 +290,7 @@ export async function multiclass(browser, url, label, opts, touch) {
         await wait(page, (i) => window.hextable.state.entities[i].level === 8, vex);
         await waitShown(page, '#qb', false);
         const sh = await sheetOf(vex);
-        const want = { ...VEX, classes: [VEX.classes[0], { ...VEX.classes[1], level: 4 }] };
+        const want = { ...VEX, classes: [VEX.classes[0], { ...VEX.classes[1], level: 4, book: ['shield', 'magic-missile', 'sleep'].map((id) => ({ id })) }] };       // a Wizard from before spellbooks
         if (JSON.stringify(sorted(sh)) !== JSON.stringify(sorted(want))) throw new Error(`the sheet is ${JSON.stringify(sorted(sh))}`);
       });
       await run.do('a single-class hero takes a second class at a level-up: the sheet turns into `classes`, and the skill the new class gives is asked for', async () => {
@@ -394,26 +399,46 @@ export async function multiclass(browser, url, label, opts, touch) {
         await wait(page, () => /in the order taken/.test(document.getElementById('toast')?.textContent ?? ''));
         if ((await sheetOf(rho)).classes[0].class !== 'rogue' || (await state(page, (S, i) => S.entities[i].level, rho)) !== 5) throw new Error('the refused sheet changed the character');
       });
+      await run.do('a level-up offers one list: an earlier spell holds its level, a new one the new level on gold, a tap moves nothing, a refusal is words, and the engine takes what was chosen (#2127)', async () => {
+        await page.evaluate((sh) => window.hextable.act({ type: 'setSheet', sheet: sh }), LYR);
+        await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Lyr'));
+        const lyr = await page.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.name === 'Lyr').id);
+        await dmOpen(lyr, '#qb-levelup');
+        await openSec(page, 'spells'); await waitShown(page, '#qb-spell-need');
+        const box = (id) => page.$eval(`#qb-spell-${id}`, (e) => [e.querySelector('.box').className, e.querySelector('.box').textContent].join(' '));
+        const layout = () => page.evaluate(() => { const b = document.querySelector('#qb .acc-body'); return JSON.stringify([b.scrollTop, b.scrollHeight, ...[...b.querySelectorAll('.sp-row, h3, .rule, .sp-bar')].map((x) => { const r = x.getBoundingClientRect(); return [r.top, r.height]; })]); });
+        const press = async (id) => { await settle(page, `#qb-spell-${id}`); const was = await layout(); await tap(`#qb-spell-${id}`); await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); if ((await layout()) !== was) throw new Error(`a tap on ${id} moved the list`); };
+        if (await box('guidance') !== 'box old 1') throw new Error(`Guidance's box: ${await box('guidance')}`);
+        await press('command'); if (await box('command') !== 'box old 1' || !/Prepared spells change after a Long Rest/.test(await page.textContent('#qb-spell-msg'))) throw new Error('a prepared spell of a Cleric was given up at a level-up');
+        await press('guidance'); if (await box('guidance') !== 'box gone ') throw new Error(`given up: ${await box('guidance')}`);
+        await press('sacred-flame'); if (!/That swap is used/.test(await page.textContent('#qb-spell-msg'))) throw new Error('a second swap was let through');
+        await press('light'); await press('sanctuary');
+        if (await box('light') !== 'box new 2' || await box('sanctuary') !== 'box new 2') throw new Error(`new: ${await box('light')}, ${await box('sanctuary')}`);
+        if (await page.textContent('#qb-spell-need') !== 'All chosen') throw new Error(`the bar says ${await page.textContent('#qb-spell-need')}`);
+        await shot(page, `levelup-${tag}-spell-list`);
+        await tap('#qb-save'); await waitShown(page, '#qb', false);
+        const sh = await sheetOf(lyr);
+        if (sh.level !== 2 || sh.spells.includes('guidance') || sh.spellsAt.light !== 2 || sh.spellsAt.sanctuary !== 2 || sh.spellsAt.command !== 1) throw new Error(`the sheet is ${JSON.stringify([sh.level, sh.spells, sh.spellsAt])}`);
+      });
       await run.do('a three-class sheet with two casting classes shows a spell block for each, one under the other, and none for the class that does not cast', async () => {
         await page.evaluate((sh) => window.hextable.act({ type: 'setSheet', sheet: sh }), TRI);
         await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Tri'));
         const tri = await page.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.name === 'Tri').id);
         await dmOpen(tri, '#qe-edit');
         await openSec(page, 'spells');
-        await waitShown(page, '#qb-spells-wizard'); await waitShown(page, '#qb-spells-cleric');
-        const blocks = await page.$$eval('#qb section.qb-spells', (b) => b.map((x) => x.id));
-        if (blocks.join() !== 'qb-spells-wizard,qb-spells-cleric') throw new Error(`the spell blocks are ${blocks}`);
-        if (await page.$('#qb-spell-tab')) throw new Error('the spells are still one class at a time');
-        const own = await page.evaluate(() => ({ w: !!document.getElementById('qb-spell-fire-bolt') && !document.getElementById('qb-spell-sacred-flame'), c: !!document.getElementById('qb-spell-cleric-sacred-flame') && !document.getElementById('qb-spell-cleric-fire-bolt') }));
-        if (!own.w || !own.c) throw new Error(`each block should hold its own class's list: ${JSON.stringify(own)}`);
-        const counts = await page.evaluate(() => ['qb-spell-counts-wizard', 'qb-spell-counts-cleric'].map((i) => document.getElementById(i).textContent));
-        if (!/^Wizard \(level 3\): Cantrips 3 of \d+ · Prepared spells 3 of \d+/.test(counts[0]) || !/^Cleric \(level 2\): Cantrips 2 of \d+ · Prepared spells 1 of \d+/.test(counts[1])) throw new Error(`the counts say ${counts}`);
-        if (!/Spell slots, shared by every class: level 1: \d/.test(await page.textContent('#qb-spell-slots'))) throw new Error('the shared slots are not said');
-        await page.locator('#qb-spells-cleric h3').scrollIntoViewIfNeeded();
+        await waitShown(page, '#sp-g-class-wizard'); await waitShown(page, '#sp-g-class-cleric');
+        const heads = await page.$$eval('#qb-spells .sp-grp > h3 .ttl', (h) => h.map((x) => x.textContent));
+        if (heads.slice(0, 3).join() !== 'Cantrips,Prepared spells · Cleric,Spellbook · Wizard' && heads.slice(0, 3).join() !== 'Cantrips,Spellbook · Wizard,Prepared spells · Cleric') throw new Error(`the groups are ${heads}`);
+        const own = await page.evaluate(() => ({ w: !!document.querySelector('#sp-g-class-wizard [data-sprow$="/burning-hands"]') && !document.querySelector('#sp-g-class-wizard [data-sprow$="/bless"]'), c: !!document.querySelector('#sp-g-class-cleric [data-sprow$="/bless"]') && !document.querySelector('#sp-g-class-cleric [data-sprow$="/burning-hands"]') }));
+        if (!own.w || !own.c) throw new Error(`each group should hold its own class's list: ${JSON.stringify(own)}`);
+        const count = (g) => page.textContent(`#sp-g-class-${g} > h3`);
+        if (!/3 of \d+$/.test(await count('wizard')) || !/1 of \d+$/.test(await count('cleric'))) throw new Error(`the counts say ${await count('wizard')} and ${await count('cleric')}`);
+        if (!/Spell slots.*Level 1/.test(await page.textContent('#qb-spell-slots'))) throw new Error('the shared slots are not said');
+        await settle(page, '#qb-spell-cleric-bless');
         await shot(page, `multiclass-${tag}-8-spells`);
-        await tap('.opt:has(#qb-spell-cleric-bless) > label');
-        await wait(page, () => /Prepared spells 0 of/.test(document.getElementById('qb-spell-counts-cleric')?.textContent ?? ''));
-        if (!/Prepared spells 3 of/.test(await page.textContent('#qb-spell-counts-wizard'))) throw new Error('the Wizard count moved with the Cleric tick');
+        await tap('#qb-spell-cleric-bless');
+        await wait(page, () => /0 of/.test(document.querySelector('#sp-g-class-cleric > h3').textContent));
+        if (!/3 of \d+$/.test(await count('wizard'))) throw new Error('the Wizard count moved with the Cleric spell');
         await tap('#qb-cancel'); await waitShown(page, '#qb', false);
       });
     } finally { await ctx.close(); }

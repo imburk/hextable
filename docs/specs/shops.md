@@ -823,7 +823,7 @@ together: `haggle`, `settle`. The document: `lintMarket`, `migrateMarket`, `MARK
   value is marked up by `markup` percent, rounded up to a whole copper piece. An override's `price` may be a string like a cost or a whole number
   of copper pieces. A Spell Scroll is double its scribing cost and is not halved as a consumable; a consumable is halved rounding up.
 - `sellOffer(thing, shop, market, env)` returns `{ cp, cap, basis }` or `null`. Magic: `buys.magic` percent of the SRD value, whatever the markup or
-  a line's own price; `null` or an Artifact gives no offer. Otherwise a matching line (same pack id, or same name for named goods, and not `gone`)
+  a line's own price; `null` or an Artifact gives no offer. Otherwise a matching line (same pack id, or same name for named goods, and neither `gone` nor hidden)
   at its price before markup times `buys` for its kind (`weapon`, `armour`, `gear` use `equipment`; `trade` and `valuable` use `trade`); otherwise
   a weapon or armour of the pack at its cost times `buys.equipment`. Rounded **down**; an offer under 1 CP is no offer. `cap` is what a haggle may not
   lift it above: the value, or for a line the store's own price for it.
@@ -1068,8 +1068,57 @@ Tests: `packages/client/test/shop.test.js` and the smoke pass `shop` (`scripts/s
 - A fight closes the storefront and takes its row out of the menu, for the DM as well, though the engine would let him trade.
 - The detail gives a weight for weapons and armour only: the pack holds none for other goods.
 
-**Left out.** A swipe down to close (the close button and Escape do), and a tap on the shop's name to pan the map to it. What a shop pays (the markup a player is not
-sent, hidden lines, stacks, worn armour) is #2122. The shop area's outline on the map is P6a; opening, showing, importing and closing shops is P6.
+**Left out.** A swipe down to close (the close button and Escape do). What a shop pays (the markup a player is not
+sent, hidden lines, stacks, worn armour) was settled by #2122, below. The shop area's outline on the map is P6a (below); opening, showing, importing and closing shops is P6 (below).
+
+## Build notes: what a store pays, and what the DM's panel ran into (#2122)
+
+- **The offer is sent.** Each store in a player's view has `offers: { [creature]: { [sheet key or gear name]: copper } }` for the viewer's own characters (`offersTo`, `market.js`): the DM's
+  offer where there is one, else `sellOffer`. The markup is still not sent.
+- **Only shown goods move an offer.** `sellOffer` reads `shownLines`: a hidden line pays nobody, the DM's sale included.
+- **A stack** is a name in `gear` that nothing is called in full (`gearThing`): "Rope x3" of a pack item or a named line of the shop, or "4 Javelins" of a pack item only (a shop's "Arrows"
+  may price a bundle). One, several or all are sold; the offer and a DM's quote are for one. "20 Arrows" matches no pack item and gets no offer.
+- **Worn from the start.** The last suit or Shield of the sheet's own is refused while worn or held ("Take Chain Mail off first."); sold while carried or stowed, it leaves the sheet too.
+  Weapons of the sheet are not looked at.
+- **A sold-out special** (`qty` 0) no longer stops `shopEdit { add }`: only the lines being added are linted.
+- **A package's line is not hidden:** `revealGoods { hide }` refuses it. One hidden by an older build stays hidden and can be revealed.
+- **`shopChanged`** is sent only when what a player sees of the shelf differs, so a hidden line added, changed or removed tells nobody.
+- **A line whose item needs a damage type** is refused without one (`lintMarket`). A market already imported is not linted again.
+
+## Build notes: P6 (the DM's shop controls; #2123)
+
+`packages/client/shops-dm.js` (a pure half and `initShopsDM`), styled in `shop.css`. Tests: `packages/client/test/shops-dm.test.js` and two steps of the smoke pass `shop`.
+
+- **Where the controls are.** "Shops" is a section of DM tools' "Scenes and handouts" screen, not a screen of its own: DM tools' seven screens are pinned (`menusections.test.js`).
+- **Nothing is shown by accident.** A shop opens hidden. "Show to…" only opens the choice (everyone, or the players ticked) and says how many lines players will see and how many stay hidden;
+  a second tap shows it. A tap within half a second of the last does nothing. A newer version of a market is asked about first when a shop players have been shown reads it.
+- **Refusals.** An import is asked of `apply()` on a copy; when the linter refuses, all its sentences are listed.
+- **A store with no shop area** says so on its card: with a map in play, players shown it can look, not trade.
+- **Edit** on a shop's card has three pages: Shelf (Contents for a package), Place, Details. Only what was typed is sent, laid over the shop as it is then, so a sale made while the DM
+  types a price still counts. An empty price or count gives the line back its own.
+- **Place.** A store is put in one of the map's shop areas, a package at one of its objects (chests, crates and piles first, doors left out), or nowhere. With no areas it says that one is
+  drawn in the map editor (P6a).
+- **Taking a line off** is `override { gone }`, so it is listed under "Taken off" and comes back with its price and count; only a line of the shop's own can then be removed for good.
+- **Hidden or shown** is for a store's own lines (`revealGoods`). A line from a market's list can only be taken off. A package's line kept from players is one off its shelf.
+- **Nothing is put before players by one tap.** In a shop they have been shown, showing a hidden line or bringing one back asks first, and a new line starts hidden unless the DM unticks it.
+- **A new line's id is random** (`own-` and eight letters): players are sent the ids of the lines they see, and one numbered after the name would tell of a hidden namesake.
+- **Not built:** choosing a store's lists or its keeper, a picture, and "My markets".
+- **Found in the engine here, fixed in #2122** (below). One workaround stays in the panel: a package's line is kept from players by `override { gone }`, the only way there is. The panel's
+  own refusal of a line without its damage type is gone (the linter says it).
+
+## Build notes: P6a (shop areas in the editor and on the map; #2125)
+
+`packages/client/shopareas.js` (pure: the lists the brush sends, the outline's sides, who sees which), the Shop area tool of `editor.js`, `setAreas` of the renderer, and the
+storefront's place line in `shop.js`. Tests: `packages/client/test/shopareas.test.js`, the smoke passes `editorbar` (painting, on both grids) and `shop` (a player walks out and in).
+
+- **The brush** works as Rooms does: a stroke that starts in the area rubs out, any other paints. The last cell rubbed out takes the area with it. Every change sends the whole `areas` list, so a
+  stroke made before the table has answered the last one builds on what was sent.
+- **A new area's id** is made from its name and is never one a store still points at: a store that lost its area, or whose area is on another map, does not move into a new one of the same name.
+- **On the map.** The DM sees every area: dashed while no store in it is shown to a player, under its own name when no store stands in it. With several stores the name lists them, and says
+  which are not shown. A player's outline is made only from the `area` of the shops they were sent; a DM who looks as the players do sees no dashed one.
+- **The name** stands below the outline on the viewer's side, moves to another side where a figure stands in the way, gives way to creatures' names, and takes no tap.
+- **The storefront** says "You are in the Outfitter" to a player with one character, and names the character where there are several to choose from and to the DM. It is a line under the purse; a tap
+  on it (not on the shop's name) closes the storefront, pans the map to the area and lights it.
 
 ## Build notes: P1, the SRD's prices as data (#563)
 

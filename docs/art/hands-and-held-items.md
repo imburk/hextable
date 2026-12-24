@@ -25,7 +25,7 @@ One GLB for each figure, with these parts:
 3. The rest of the figure has no hands: the arm ends at the wrist, and each hand shape meets it with no gap.
 4. Each hand is skinned to the figure's skeleton, wholly to `hand.l` or `hand.r` (a little to the wrist bone at the edge is fine), and uses the figure's own material and texture.
 5. The skeleton has the bones `hand.l`, `handslot.l`, `hand.r` and `handslot.r`; each `handslot` is a child of its `hand`. This is KayKit's "Rig Medium" of 23 bones. Do not rename or move its bones.
-6. `hand_closed` closes round a bar of **1.8 cm radius** on a figure 2.0 m tall. The bar runs through the `handslot` bone, along that bone's Y axis.
+6. `hand_closed` closes round a bar of **0.018 units radius** (1.8 cm where a unit is a metre). The bar runs through the `handslot` bone, along that bone's Y axis.
 7. All four hands stay in the file, on top of each other. That is right: the game hides two.
 8. Animations move bones only. None of them hides, shows or names a hand.
 
@@ -36,8 +36,10 @@ One GLB for each figure, with these parts:
 One GLB for each item, shared by every figure. No skeleton, no animation, one object if possible.
 
 - **Origin:** the middle of the grip, where the fist closes.
-- **Units:** metres, at the size that suits a figure 2.0 m tall. Apply all transforms before export.
-- **Grip:** a cylinder of 1.8 cm radius along the Y axis, at least 10 cm long, so that it fills the fist.
+- **Units:** the same as the figure's file, at the size that suits it. The measures on this page are for a KayKit hero, 2.2 to 2.65 units tall. Apply all transforms before export.
+- **Grip:** a cylinder of 1.8 cm radius along the Y axis, 26 cm long, centred on the origin. The fist hides all of it: a KayKit fist is 23 to 26 cm tall.
+- **Start the guard, blade or head at least 13 cm above the origin**, and end the pommel at least 13 cm below it. Anything nearer is partly inside the fist.
+- **A shield's board stands 19 cm out from the origin along +Z**, with its strap or bar at the origin. Any nearer and the fist comes through the painted face.
 - **Direction, in the exported GLB (glTF, +Y up):**
 
 | Axis | A weapon | A shield |
@@ -48,7 +50,8 @@ One GLB for each item, shared by every figure. No skeleton, no animation, one ob
 
 - **In Blender** (Z up; the glTF exporter's "+Y Up" stays ticked): the blade points along **+Z**, the edge faces **+X**, and a shield's painted face looks along **-Y**.
 - Make every weapon for the **right** hand and every shield for the **left**. The game turns a weapon round for the left hand by itself.
-- A bow is gripped at its middle: limbs along Y, the string on the archer's side. A crossbow is gripped at its stock.
+- **Bows** are gripped at the middle: the limbs run along Y, and the string is on the **-X** side, so an arrow flies towards **+X**.
+- **Crossbows, muskets and pistols** are gripped at the stock, behind the trigger: the bolt or barrel points along **+X** and the top of the weapon faces **+Y**.
 - A two-handed weapon is held in the right hand alone, so put its origin where the right hand goes.
 - **Aim for** under 1,500 triangles, one material and one texture of 512 by 512 or less, inside the file.
 
@@ -62,7 +65,7 @@ The name on the left goes in the pack's `byItem` table. Any that is missing is s
 | The other weapons | `club` `greatclub` `javelin` `light-hammer` `sickle` `dart` `sling` `battleaxe` `flail` `glaive` `halberd` `lance` `maul` `morningstar` `pike` `rapier` `scimitar` `trident` `war-pick` `whip` `blowgun` `hand-crossbow` `heavy-crossbow` `musket` `pistol` |
 | Lights | `torch` `lamp` `hooded-lantern` |
 
-A magic item is drawn as the weapon it is made from, unless it has a line of its own (`item-<id>`).
+A magic weapon is drawn as the weapon it is made from, unless it has a line of its own: `item-` and the magic item's id in the game, for example `item-sun-blade`.
 
 ## The pack
 
@@ -85,5 +88,5 @@ pictures of 2048 by 2048 at most and inside the file. No Draco, meshopt or KTX2 
 1. Each figure lists the four hand names, spelled exactly.
 2. With `hand_closed.r` shown and a longsword's origin on `handslot.r`, axes matched, the grip fills the fist and the blade points out past the thumb.
 3. The same with a shield on `handslot.l`: its painted face looks away from the body.
-4. In the idle, attack and fall animations the item stays in the fist.
-5. `node scripts/modelpack.mjs check <folder>` from the game's repository finds no problems.
+4. In the idle, attack and fall animations the item stays in the fist. (In the idle pose the arms hang and items point forward; that is right.)
+5. `node scripts/modelpack.mjs check <folder>` from the game's repository finds no problems, and says of each figure `left open and closed; right open and closed`.
