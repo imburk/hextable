@@ -108,3 +108,12 @@ test("a player's shape comes from the name alone, so a creature under another's 
   assert.deepEqual(player({ tpl: 'imp', side: 'foe', name: 'Raven' }), planOf('raven', look), 'an imp called Raven is drawn as a raven');
   for (const n of ['Hooded stranger', 'Monica', '', undefined]) assert.equal(player({ tpl: 'horned-devil', side: 'foe', name: n }), null);
 });
+test('#2116: the weak reads have shapes of their own: aboleth, spirit naga, lamia, allosaurus', () => {
+  const of = (id) => planOf(id, look);
+  assert.deepEqual([of('aboleth').plan, of('aboleth').kind], ['fish', 'aboleth'], 'a fish with three eyes and feelers, not an eel');
+  assert.deepEqual([of('lamia').plan, of('lamia').kind], ['beast', 'lamia'], 'a person on a great cat, not a person on a coil like a medusa');
+  assert.equal(of('spirit-naga').mane, 1); assert.equal(of('guardian-naga').mane, undefined, 'the guardian naga keeps its hood');
+  assert.equal(of('allosaurus').kind, 'rex'); assert.ok(of('allosaurus').crest && of('allosaurus').stripes && !of('tyrannosaurus-rex').crest, 'an allosaurus is not a green tyrannosaurus');
+  assert.notEqual(of('allosaurus').c, of('tyrannosaurus-rex').c);
+  for (const id of ['aboleth', 'lamia', 'spirit-naga', 'allosaurus', 'ape', 'giant-ape']) assert.ok(drawn(of(id)) && HAND_SET.includes(id), id);
+});

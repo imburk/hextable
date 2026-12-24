@@ -1,9 +1,9 @@
-import { scenario, wait, sleep, open, playSolo, calm, spawnNear, tapGuarded, settle } from './lib.mjs';
+import { scenario, wait, sleep, open, playSolo, calm, spawnNear, tapGuarded, settle, tapAt, onCanvas } from './lib.mjs';
 
 // ---------- the shapes creatures stand as (#2111) ----------
 // A creature with no model file is drawn as a figure built in code (packages/client/figures.js, chosen by bodyplans.js). Checked in a real page, at a desk and on a phone: the wolf of the
 // valley is a beast and has no model; creatures of eight plans stand as theirs, two that look alike share one geometry and each is one draw; none passes its budget of triangles; a tap on
-// the drawn body picks it; a dead one is grey and lies down, and one Prone tips and gets up; one under a name that does not say what it is is a shape on the DM's screen and a pawn on a player's; a new
+// the drawn body picks it, out on a wing too (#2116); a dead one is grey and lies down, and one Prone tips and gets up; one under a name that does not say what it is is a shape on the DM's screen and a pawn on a player's; a new
 // theme draws them again; a page that could not fetch the shapes plays on with pawns; no page error. SMOKE_SHOTS=<dir> saves pictures.
 const HELP = () => { window.__R = () => window.hextable.R.inner ?? window.hextable.R; };
 const CAST = [['adult-red-dragon', 'dragon'], ['ogre-zombie', 'undead'], ['guard', 'humanoid'], ['ochre-jelly', 'ooze'], ['fire-elemental', 'elemental'], ['giant-spider', 'crawler'], ['giant-eagle', 'winged'], ['imp', 'fiend']];
@@ -41,6 +41,25 @@ async function figures(browser, url, label, opts) {
       });
       await run.do('a tap on the drawn body picks the creature', async () => {
         for (const tpl of ['guard', 'giant-spider']) { await page.evaluate((i) => window.hextable.R.focus(i, true), ids[tpl]); await settle(page, ids[tpl]); await tapGuarded(page, touch, ids[tpl]); }
+      });
+      // #2116: each plan has its own size to a tap (figures.js PICK): a point beside a giant eagle's body, out on its wing, where a pawn of its size would not reach, is the eagle.
+      await run.do('a tap out on a wing, past where a pawn would be, picks the creature', async () => {
+        const id = ids['giant-eagle'], hits = [];
+        for (const turn of [0, Math.PI / 2, -Math.PI / 2, Math.PI]) {
+          await page.evaluate(([i, t]) => { const R = window.hextable.R; R.focus(i, true); R.face((window.__yawW ??= R.cameraAngles().yaw) + t, true); }, [id, turn]); await settle(page, id); await sleep(200);
+          const pt = await page.evaluate((i) => {
+            const R = window.__R(), a = R.actors.get(i), C = R.C, p = a.fig.pick, k = a.k, m = C.vp, d = Math.max(0.75 * p.r, 0.6 * k), r = Math.hypot(C.r[0], C.r[2]);
+            const x = a.x + (C.r[0] / r) * d, y = a.y + 0.55 * p.h, z = a.z + (C.r[2] / r) * d, w = m[3] * x + m[7] * y + m[11] * z + m[15];
+            window.__hits = []; window.__tapW ??= window.hextable.R.onTap; window.hextable.R.onTap = (h) => window.__hits.push(h.id ?? null);
+            return { x: ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5) * R.canvas.clientWidth, y: (1 - ((m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5 + 0.5)) * R.canvas.clientHeight, past: d > 0.5 * k, r: p.r, k };
+          }, id);
+          if (!pt.past || !(pt.r > 0.5 * pt.k)) throw new Error(`the eagle is ${pt.r} wide to a tap: no wider than a pawn (${0.5 * pt.k})`);
+          if (pt.x < 5 || pt.y < 5 || !(await onCanvas(page, pt.x, pt.y))) { hits.push('off'); continue; }
+          await tapAt(page, touch, pt.x, pt.y); await wait(page, () => window.__hits.length > 0, null, 3000).catch(() => {});
+          const got = await page.evaluate(() => window.__hits[0] ?? null); hits.push(got); if (got === id) break;
+        }
+        await page.evaluate(() => { if (window.__tapW) window.hextable.R.onTap = window.__tapW; });
+        if (!hits.includes(id)) throw new Error(`taps on the eagle's wing picked ${JSON.stringify(hits)}`);
       });
       await run.do('Prone tips it and standing lifts it; a dead one is grey and lies down', async () => {
         const tilt = (i) => page.evaluate((x) => window.__R().actors.get(x).tiltNow, i), g = ids.guard;

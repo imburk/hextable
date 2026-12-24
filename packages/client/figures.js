@@ -288,7 +288,7 @@ const QUAD = {
 };
 function quadruped(k, o) {
   const c = colourOf(o.c), c2 = colourOf(o.c2);
-  if (o.kind === 'frog') return frog(k, o, c, c2); if (o.kind === 'turtle') return turtle(k, o, c, c2);
+  if (o.kind === 'frog') return frog(k, o, c, c2); if (o.kind === 'lamia') return lamia(k, o, c, c2); if (o.kind === 'turtle') return turtle(k, o, c, c2);
   const q = QUAD[o.kind] ?? QUAD.wolf, [rx, ry] = q.r, L = q.len, y = q.h - ry, dark = dim(c, 0.72), bones = !!o.bones, under = o.stripes || o.kind === 'horse' || o.kind === 'elephant' ? dim(c, 0.86) : mix(c, c2, 0.6), slim = o.slim ? 0.72 : 1;
   // The body, hindquarters to chest, thicker at the shoulders.
   if (bones) { k.tube([V(0, q.h, -L), V(0, q.h + 0.02, L)], [0.05, 0.05], c, { n: 5 }); for (let i = 0; i < 5; i++) k.tube([V(0, y - 0.02, -L * 0.5 + i * 0.17), V(0, y - 0.02, -L * 0.5 + i * 0.17 + 0.07)], [[rx * 1.05, ry], [rx * 1.05, ry]], i % 2 ? dim(c, 0.85) : c, { n: 8 }); k.ball(V(0, y, -L * 0.95), [rx * 0.9, ry * 0.8, 0.12], c, { n: 7, m: 3 }); }
@@ -351,6 +351,19 @@ function quadruped(k, o) {
   else if (q.tail === 'hair') { if (o.flame) for (const [x, u] of [[-0.07, 0.1], [0.07, 0.02], [0, 0.2]]) k.spike(V(x * 0.5, ty, tz + 0.02), V(x * 2, ty + u, tz - 0.36), 0.09, u > 0.15 ? RGB.yellow : RGB.lava, { lit: true }); else if (!bones) k.tube([V(0, ty + 0.03, tz), V(0, ty - 0.02, tz - 0.14), V(0, ty - 0.42, tz - 0.2)], [0.045, 0.085, 0.02], c2, { n: 6 }); else k.tube([V(0, ty, tz), V(0, ty - 0.3, tz - 0.2)], [0.03, 0.01], c, { n: 4 }); }
   else if (q.tail === 'thick' || q.tail === 'club') { k.tube([V(0, y, tz + 0.1), V(0.03, y * 0.8, tz - 0.12), V(0.14, y * 0.55 + 0.05, tz - 0.32), V(0.3, 0.2, Math.max(-0.88, tz - 0.42))], [[rx * 0.6 * slim, ry * 0.7], 0.12, 0.075, q.tail === 'club' ? 0.05 : 0.01], c, { n: 6 }); if (q.tail === 'club') k.ball(V(0.32, 0.24, -0.78), [0.15, 0.11, 0.14], c2, { n: 6, m: 4 }); }
   else k.ball(V(0, ty, tz - 0.04), [0.06, 0.06, 0.07], c, { n: 5, m: 3 });
+}
+// #2116: a lamia: a person from the waist up on a great cat's body, gold on her brow, long dark hair, a dagger and the cat's claws.
+function lamia(k, o, c, c2) {
+  quadruped(k, { kind: 'cat', c: o.c, c2: o.c2, noHead: 1 });
+  const skin = RGB.skin, hd = V(0, 1.4, 0.42);
+  k.tube([V(0, 0.6, 0.34), V(0, 0.84, 0.38), V(0, 1.1, 0.4), V(0, 1.22, 0.41)], [[0.16, 0.15], [0.15, 0.12], [0.22, 0.15], 0.07], skin, { n: 8 });
+  k.tube([V(0, 0.98, 0.395), V(0, 1.1, 0.4)], [[0.2, 0.14], [0.225, 0.155]], RGB.gold, { n: 8 }); k.tube([V(0, 0.66, 0.35), V(0, 0.74, 0.36)], [0.19, 0.18], RGB.crimson, { n: 8 });
+  k.ball(hd, 0.18, skin, { n: 8, m: 5 }); k.eyes(V(0, 1.43, 0.57), 0.07, 0.032, eyeOf(o), !!o.glow);
+  k.ball(V(0, 1.45, 0.38), [0.2, 0.19, 0.19], RGB.black, { n: 8, m: 4, cut: 0.4 }); k.tube([V(0, 1.5, 0.3), V(0, 1.3, 0.2), V(0, 0.96, 0.22)], [[0.17, 0.08], [0.2, 0.08], [0.15, 0.02]], RGB.black, { n: 6 });
+  for (let i = 0; i < 5; i++) { const a = -0.9 + i * 0.45; k.spike(V(0.16 * Math.sin(a), 1.52, 0.42 + 0.15 * Math.cos(a)), V(0.2 * Math.sin(a), 1.7 - Math.abs(i - 2) * 0.05, 0.4 + 0.17 * Math.cos(a)), 0.04, RGB.gold, { n: 3, lit: true }); }
+  both((s) => { const h = V(s * 0.42, 1.0 + (s > 0 ? 0.1 : 0), 0.62); k.tube([V(s * 0.21, 1.16, 0.4), V(s * 0.38, 0.98, 0.46), h], [0.065, 0.055, 0.05], skin, { n: 5 }); k.ball(h, 0.055, skin, { n: 5, m: 3 });
+    for (const d of [-0.05, 0, 0.05]) k.spike(V(s * 0.12 + d, 0.17, 0.38), V(s * 0.12 + d * 1.6, 0.16, 0.5), 0.03, RGB.bone, { n: 3 }); });
+  weapon(k, 'daggers', V(0.42, 1.1, 0.62));
 }
 function frog(k, o, c, c2) {
   k.ball(V(0, 0.42, -0.02), [0.42, 0.28, 0.48], c, { n: 9, m: 5, under: c2 }); k.ball(V(0, 0.5, 0.34), [0.36, 0.22, 0.28], c, { n: 9, m: 5, under: c2 });
@@ -420,13 +433,26 @@ Object.assign(plans, {
       k.tube([V(0.34, 0.5, -0.9), V(0.2, 0.62, -0.66), V(0.05, 0.76, -0.4), V(0, 0.86, -0.1), V(0, 0.98, 0.18), V(0, 1.2, 0.34)], [0.01, 0.07, 0.15, 0.27, 0.25, 0.17], c, { n: 8, under: c2 }); k.ball(V(0, 1.34, 0.42), [0.2, 0.18, 0.22], c, { n: 8, m: 5 }); k.tube([V(0, 1.36, 0.5), V(0, 1.3, 0.92)], [[0.17, 0.12], [0.12, 0.08]], c, { n: 6 }); k.tube([V(0, 1.2, 0.46), V(0, 1.13, 0.84)], [[0.13, 0.05], [0.09, 0.04]], c2, { n: 5 });
       for (const z of [0.6, 0.72, 0.84]) both((s) => k.spike(V(s * 0.1, 1.25, z), V(s * 0.105, 1.15, z + 0.01), 0.03, WHITE, { n: 3 })); k.eyes(V(0, 1.45, 0.57), 0.12, 0.045, o.glow ? RGB[o.glow] : RGB.yellow);
       both((s) => { k.tube([V(s * 0.18, 0.82, -0.1), V(s * 0.27, 0.54, 0.1), V(s * 0.25, 0.34, -0.1), V(s * 0.25, 0.18, 0.02)], [0.2, 0.13, 0.075, 0.07], c, { n: 6 }); for (const d of [-0.08, 0, 0.08]) k.spike(V(s * 0.25 + d * 0.5, 0.18, 0.02), V(s * 0.25 + d, 0.16, 0.24), 0.05, dim(c, 0.7)); const b = o.arms ? 1.7 : 1; k.tube([V(s * 0.2, 1.0, 0.24), V(s * (0.2 + 0.08 * b), 0.88 , 0.3 + 0.04 * b), V(s * (0.18 + 0.1 * b), 0.82, 0.36 + 0.09 * b)], [0.06 * b, 0.045 * b, 0.02], c, { n: 4 }); if (o.horns) k.spike(V(s * 0.12, 1.48, 0.38), V(s * 0.34, 1.72, 0.56), 0.07, c2); });
-      if (o.spines) for (let i = 0; i < 6; i++) both((s) => k.spike(V(s * 0.1, 1.12 - i * 0.07, 0.1 - i * 0.13), V(s * 0.18, 1.4 - i * 0.1, -0.02 - i * 0.15), 0.07, c2)); else for (let i = 0; i < 5; i++) k.tube([V(0, 1.02 - i * 0.055, 0.12 - i * 0.14), V(0, 0.99 - i * 0.055, 0.07 - i * 0.14)], [[0.24 - i * 0.022, 0.23 - i * 0.02], [0.24 - i * 0.022, 0.23 - i * 0.02]], dim(c, 0.68), { n: 8, ends: false });
+      // #2116: an allosaurus: a horn over each eye, a ridge along its snout and dark bands over its back, where a tyrannosaurus has plain rings.
+      if (o.crest) { both((s) => k.spike(V(s * 0.1, 1.48, 0.52), V(s * 0.12, 1.66, 0.48), 0.06, c2, { n: 4 })); for (const z of [0.62, 0.74, 0.86]) k.spike(V(0, 1.47, z - 0.04), V(0, 1.55, z), 0.04, c2, { n: 3 }); }
+      if (o.stripes) for (let i = 0; i < 5; i++) { const z = 0.1 - i * 0.14, y = 1.02 - i * 0.055, r = 0.245 - i * 0.022; k.tube([V(0, y, z + 0.025), V(0, y - 0.01, z - 0.035)], [[r, r * 0.96], [r, r * 0.96]], c2, { n: 8, ends: false }); }
+      else if (o.spines) for (let i = 0; i < 6; i++) both((s) => k.spike(V(s * 0.1, 1.12 - i * 0.07, 0.1 - i * 0.13), V(s * 0.18, 1.4 - i * 0.1, -0.02 - i * 0.15), 0.07, c2)); else for (let i = 0; i < 5; i++) k.tube([V(0, 1.02 - i * 0.055, 0.12 - i * 0.14), V(0, 0.99 - i * 0.055, 0.07 - i * 0.14)], [[0.24 - i * 0.022, 0.23 - i * 0.02], [0.24 - i * 0.022, 0.23 - i * 0.02]], dim(c, 0.68), { n: 8, ends: false });
       return;
     }
     if (o.kind === 'limb') { k.tube([V(-0.2, 0.2, -0.45), V(-0.05, 0.42, -0.1), V(0.05, 0.24, 0.25)], [0.16, 0.13, 0.1], c, { n: 7 }); k.ball(V(0.07, 0.24, 0.32), [0.15, 0.1, 0.14], c, { n: 7, m: 4 }); k.ball(V(-0.2, 0.2, -0.5), [0.15, 0.14, 0.05], RGB.blood, { n: 7, m: 3 }); for (let i = -2; i <= 2; i++) { const x = 0.07 + i * 0.08; k.tube([V(x, 0.26, 0.4), V(x * 1.2, 0.34, 0.54), V(x * 1.3, 0.18, 0.66)], [0.045, 0.04, 0.03], c, { n: 4 }); k.spike(V(x * 1.3, 0.18, 0.66), V(x * 1.3, 0.14, 0.78), 0.03, RGB.bone, { n: 3 }); } return; }
-    if (o.kind === 'ape') {       // knuckles on the ground, shoulders higher than hips
-      k.tube([V(0, 0.5, -0.3), V(0, 0.68, -0.05), V(0, 0.9, 0.18)], [[0.22, 0.2], [0.28, 0.25], [0.33, 0.24]], c, { n: 8 }); k.ball(V(0, 1.1, 0.34), [0.2, 0.22, 0.2], c, { n: 8, m: 5 }); k.ball(V(0, 1.05, 0.48), [0.14, 0.13, 0.1], c2, { n: 7, m: 4 }); k.block(V(0, 1.17, 0.5), [0.15, 0.03, 0.05], dim(c, 0.75)); k.eyes(V(0, 1.12, 0.55), 0.06, 0.03, DARK);
-      both((s) => { k.tube([V(s * 0.3, 0.94, 0.18), V(s * 0.48, 0.6, 0.24), V(s * 0.42, 0.24, 0.4)], [0.15, 0.115, 0.1], c, { n: 6 }); k.ball(V(s * 0.42, 0.21, 0.43), [0.11, 0.08, 0.11], c2, { n: 6, m: 3 }); k.tube([V(s * 0.17, 0.52, -0.25), V(s * 0.3, 0.38, -0.05), V(s * 0.26, 0.19, -0.2)], [0.14, 0.11, 0.08], c, { n: 5 }); k.block(V(s * 0.27, 0.17, -0.13), [0.08, 0.04, 0.14], c2); k.ball(V(s * 0.2, 1.1, 0.33), [0.05, 0.07, 0.05], c2, { n: 5, m: 3 }); }); k.ball(V(0, 0.95, -0.02), [0.22, 0.14, 0.2], mix(c, c2, 0.6), { n: 7, m: 3 }); return;
+    if (o.kind === 'ape') {       // #2116: knuckles on the ground, a deep chest held high over short legs, a crest on its skull, a pale face under a heavy brow
+      const face = mix(c2, WHITE, 0.1);
+      k.tube([V(0, 0.48, -0.26), V(0, 0.76, -0.04), V(0, 1.0, 0.14)], [[0.24, 0.22], [0.32, 0.28], [0.38, 0.27]], c, { n: 8 }); k.ball(V(0, 1.1, 0.08), [0.33, 0.17, 0.24], c, { n: 8, m: 4 });
+      k.ball(V(0, 0.9, 0.3), [0.22, 0.2, 0.09], mix(c, c2, 0.55), { n: 7, m: 4 });
+      const hd = V(0, 1.14, 0.38); k.ball(hd, [0.19, 0.2, 0.19], c, { n: 8, m: 5 }); k.ball(V(0, 1.31, 0.3), [0.07, 0.12, 0.16], c, { n: 6, m: 3 });
+      k.ball(V(0, 1.09, 0.51), [0.15, 0.15, 0.08], face, { n: 7, m: 4 }); k.ball(V(0, 1.0, 0.55), [0.12, 0.08, 0.08], dim(face, 0.9), { n: 6, m: 3 }); k.block(V(0, 1.2, 0.53), [0.17, 0.04, 0.06], dim(c, 0.8));
+      k.eyes(V(0, 1.13, 0.58), 0.06, 0.03, DARK); k.eyes(V(0, 1.02, 0.62), 0.03, 0.018, DARK);
+      both((s) => {
+        k.tube([V(s * 0.34, 1.06, 0.14), V(s * 0.55, 0.66, 0.26), V(s * 0.48, 0.24, 0.44)], [0.16, 0.13, 0.11], c, { n: 6 }); k.ball(V(s * 0.48, 0.21, 0.47), [0.12, 0.08, 0.12], face, { n: 6, m: 3 });
+        k.tube([V(s * 0.17, 0.5, -0.24), V(s * 0.3, 0.36, -0.04), V(s * 0.26, 0.19, -0.18)], [0.15, 0.11, 0.08], c, { n: 5 }); k.block(V(s * 0.27, 0.17, -0.11), [0.08, 0.04, 0.14], face);
+        k.ball(V(s * 0.19, 1.14, 0.36), [0.045, 0.06, 0.04], face, { n: 5, m: 3 });
+      });
+      return;
     }
     if (o.kind === 'owlbear') {
       k.tube([V(0, 0.34, -0.08), V(0, 0.6, -0.04), V(0, 0.95, 0.02), V(0, 1.14, 0.08)], [0.28, 0.34, 0.32, 0.2], c, { n: 9 }); k.ball(V(0, 0.68, 0.16), [0.22, 0.3, 0.18], c2, { n: 8, m: 5 }); k.ball(V(0, 1.24, 0.14), [0.27, 0.24, 0.24], c, { n: 9, m: 5 }); both((s) => { k.ball(V(s * 0.115, 1.27, 0.33), [0.12, 0.12, 0.06], c2, { n: 8, m: 3 }); k.ball(V(s * 0.115, 1.29, 0.39), [0.06, 0.06, 0.03], RGB.orange, { n: 6, m: 3, lit: true }); k.spike(V(s * 0.15, 1.4, 0.12), V(s * 0.27, 1.66, 0.04), 0.09, c); k.tube([V(s * 0.3, 0.98, 0.04), V(s * 0.52, 0.8, 0.2), V(s * 0.5, 0.74, 0.48)], [0.15, 0.13, 0.11], c, { n: 6 }); for (const d of [-0.07, 0, 0.07]) k.spike(V(s * 0.5 + d, 0.74, 0.54), V(s * 0.5 + d, 0.6, 0.7), 0.035, RGB.bone, { n: 3 }); k.tube([V(s * 0.2, 0.42, -0.02), V(s * 0.25, 0.2, 0.04)], [0.16, 0.12], c, { n: 6 }); k.block(V(s * 0.25, 0.17, 0.12), [0.1, 0.045, 0.15], RGB.gold); for (let i = 0; i < 3; i++) k.sheet([V(s * (0.36 + i * 0.05), 0.92 - i * 0.04, 0.0), V(s * (0.48 + i * 0.05), 0.86 - i * 0.03, 0.1), V(s * (0.46 + i * 0.06), 0.62, -0.08)], i % 2 ? c2 : dim(c, 0.75)); });
@@ -469,6 +495,18 @@ Object.assign(plans, {
       if (wing) both((s) => (wing === 'feather' ? plumeWing(k, s, V(s * 0.07, 0.86, 0), 0.92, 0.46, c2, RGB.red, 5, 0.5) : skinWing(k, s, V(s * 0.07, 0.86, 0), 0.86, 0.4, c2, dim(c, 0.7), 0.5))); return;
     }
     coil.push(V(0, 0.6, -0.04), V(0, 0.86, 0)); cr.push(0.15, 0.16); k.tube(coil, cr.map((v) => v * 1.12), c, { n: 6, under: mix(c, c2, 0.5) });
+    // #2116: a spirit naga: no hood; a long neck rising out of the coil to a pale face, a mane of dark hair down its back, banded scales, eyes that burn.
+    if (o.kind === 'naga' && o.mane) {
+      k.tube([V(0, 0.84, 0), V(0, 1.1, 0.02), V(0, 1.34, 0.12), V(0, 1.46, 0.22)], [0.17, 0.15, 0.12, 0.11], c, { n: 7, under: c2 });
+      for (let i = 0; i < 5; i++) k.tube([V(0, 0.88 + i * 0.12, 0.005 + i * 0.03), V(0, 0.92 + i * 0.12, 0.01 + i * 0.03)], [0.175 - i * 0.012, 0.175 - i * 0.012], c2, { n: 7, ends: false });
+      for (let i = 3; i < 13; i += 3) k.tube([sub(coil[i], V(0, 0, 0.03)), add(coil[i], V(0, 0, 0.03))], [cr[i] * 1.2, cr[i] * 1.2], c2, { n: 6, ends: false });
+      const hd = V(0, 1.56, 0.3), skin = RGB.ash; k.ball(hd, [0.15, 0.18, 0.16], skin, { n: 8, m: 5 }); k.block(V(0, hd[1] - 0.13, hd[2] + 0.06), [0.08, 0.05, 0.08], dim(skin, 0.9));
+      k.eyes(V(0, hd[1] + 0.03, hd[2] + 0.14), 0.065, 0.04, eyeOf(o), true);
+      k.ball(V(0, hd[1] + 0.06, hd[2] - 0.04), [0.17, 0.16, 0.17], RGB.black, { n: 8, m: 4, cut: 0.42 });
+      for (let i = -2; i <= 2; i++) k.tube([V(i * 0.06, hd[1] + 0.1, hd[2] - 0.1), V(i * 0.11, hd[1] - 0.12, hd[2] - 0.3), V(i * 0.14, hd[1] - 0.52, hd[2] - 0.38)], [0.05, 0.045, 0.008], RGB.black, { n: 4 });
+      both((s) => k.spike(V(s * 0.1, hd[1] + 0.14, hd[2] + 0.02), V(s * 0.16, hd[1] + 0.34, hd[2] - 0.1), 0.035, RGB.gold, { n: 3 }));
+      return;
+    }
     if (o.kind === 'naga') { k.tube([V(0, 0.84, 0), V(0, 1.12, 0.02), V(0, 1.36, 0.1)], [0.17, 0.19, 0.13], c, { n: 7, under: c2 }); k.face([V(0, 1.62, 0.04), V(-0.3, 1.42, 0.0), V(-0.34, 1.16, 0), V(0, 0.96, 0), V(0.34, 1.16, 0), V(0.3, 1.42, 0)], V(0, 1.3, -1), c2); k.face([V(0, 1.62, 0.04), V(-0.3, 1.42, 0.0), V(-0.34, 1.16, 0), V(0, 0.96, 0), V(0.34, 1.16, 0), V(0.3, 1.42, 0)], V(0, 1.3, 1), dim(c2, 0.7)); const hd = V(0, 1.42, 0.18); k.ball(hd, [0.17, 0.19, 0.17], mix(c, RGB.cream, 0.55), { n: 8, m: 5 }); k.eyes(V(0, 1.47, 0.32), 0.075, 0.036, eyeOf(o), !!o.glow); k.tube([V(-0.17, 1.5, 0.14), V(0, 1.6, 0.18), V(0.17, 1.5, 0.14)], [0.03, 0.05, 0.03], RGB.gold, { n: 4 }); return; }
     // A person from the waist up.
     const skin = o.hair ? c2 : o.kind === 'torso' && (o.c === 'plum') ? c2 : mix(c, RGB.skin, o.weapon ? 0.15 : 0.5), hd = V(0, 1.5, 0.08); k.tube([V(0, 0.82, 0), V(0, 0.98, 0.01), V(0, 1.24, 0.02), V(0, 1.34, 0.04)], [[0.15, 0.13], [0.16, 0.13], [0.24, 0.16], 0.07], skin, { n: 8 }); k.tube([V(0, 1.08, 0.015), V(0, 1.2, 0.02)], [[0.215, 0.165], [0.245, 0.18]], o.hair ? RGB.gold : dim(c, 0.8), { n: 8 }); k.ball(hd, 0.19, skin, { n: 8, m: 5 }); k.eyes(V(0, 1.53, 0.24), 0.075, 0.036, eyeOf(o), !!o.glow);
@@ -500,6 +538,21 @@ Object.assign(plans, {
     if (o.kind === 'plesio') { k.tube([V(0, 0.36, -0.86), V(0, 0.42, -0.6), V(0, 0.48, -0.2), V(0, 0.52, 0.08), V(0, 0.78, 0.3), V(0, 1.14, 0.36), V(0, 1.38, 0.48)], [0.01, 0.12, 0.3, 0.27, 0.12, 0.08, 0.08], c, { n: 8, under: c2 }); k.ball(V(0, 1.42, 0.54), [0.1, 0.09, 0.12], c, { n: 7, m: 4 }); k.tube([V(0, 1.41, 0.6), V(0, 1.36, 0.8)], [0.075, 0.04], c, { n: 5 }); k.eyes(V(0, 1.47, 0.61), 0.065, 0.028, DARK); both((s) => { for (const [z, l] of [[0.02, 0.6], [-0.42, 0.45]]) k.tube([V(s * 0.2, 0.44, z), V(s * (0.2 + l * 0.6), 0.36, z - 0.02), V(s * (0.2 + l), 0.24, z - 0.26)], [[0.09, 0.05], [0.13, 0.04], 0.01], dim(c, 0.85), { n: 5 }); }); return wave(k, 0.3); }
     if (o.kind === 'seahorse') { k.tube([V(0.14, 0.24, 0.12), V(0.06, 0.2, 0.22), V(-0.02, 0.3, 0.12), V(0, 0.52, -0.06), V(0, 0.8, -0.02), V(0, 1.12, 0.08), V(0, 1.36, 0.06)], [0.03, 0.05, 0.075, 0.13, 0.22, 0.17, 0.12], c, { n: 7, under: c2 }); k.ball(V(0, 1.42, 0.14), 0.15, c, { n: 7, m: 4 }); k.tube([V(0, 1.4, 0.24), V(0, 1.32, 0.52)], [0.07, 0.05], c, { n: 5 }); k.eyes(V(0, 1.48, 0.25), 0.1, 0.035, DARK); for (let i = 0; i < 5; i++) k.spike(V(0, 1.52 - i * 0.17, 0.03 - i * 0.045), V(0, 1.68 - i * 0.18, -0.2 - i * 0.03), 0.06, c2); k.sheet([V(0, 0.94, -0.18), V(0, 0.98, -0.46), V(0, 0.72, -0.4), V(0, 0.68, -0.2)], c2); return wave(k, 0.3); }
     if (o.kind === 'octopus') { k.ball(V(0, 0.86, -0.12), [0.3, 0.4, 0.34], c, { n: 9, m: 6 }); k.ball(V(0, 0.52, 0.06), [0.28, 0.22, 0.26], c, { n: 8, m: 4 }); both((s) => { k.ball(V(s * 0.19, 0.64, 0.24), 0.085, o.glow ? RGB[o.glow] : WHITE, { n: 6, m: 4, lit: !!o.glow }); k.ball(V(s * 0.2, 0.66, 0.31), [0.05, 0.025, 0.03], DARK, { n: 5, m: 2 }); }); for (let i = 0; i < 8; i++) { const a = (i + 0.5) * (Math.PI / 4), x = Math.sin(a), z = Math.cos(a), t = i % 2 ? 0.5 : 0.24; k.tube([V(x * 0.18, 0.42, z * 0.18), V(x * 0.48, 0.24, z * 0.48), V(x * 0.74, 0.22, z * 0.74), V(x * 0.86 + z * 0.08, 0.2 + t, z * 0.86 - x * 0.08)], [0.115, 0.09, 0.065, 0.015], i % 2 ? c : dim(c, 1.15), { n: 5, under: c2 }); } return; }
+    // #2116: a great fish that lies on the floor, not in water: a heavy blunt head with three eyes one above another, a fin along its back, and four feelers, two reaching forward and two trailing.
+    if (o.kind === 'aboleth') {
+      const y = 0.46, B = [V(0.16, 0.3, -0.9), V(0.06, 0.34, -0.62), V(0, y, -0.26), V(0, y + 0.04, 0.12), V(0, y + 0.06, 0.44), V(0, y + 0.02, 0.66)], R = [[0.04, 0.03], [0.14, 0.11], [0.3, 0.26], [0.34, 0.3], [0.3, 0.27], [0.18, 0.15]];
+      k.tube(B, R, c, { n: 9, under: c2 }); k.ball(V(0, 0.18, 0), [0.6, 0.04, 0.66], mix(c, WHITE, 0.45), { n: 9, m: 2, lit: true });       // the slime it lies in
+      k.sheet([V(0, y + 0.3, 0.36), V(0, y + 0.66, 0.02), V(0, y + 0.5, -0.36), V(0, y + 0.28, -0.5), V(0, y + 0.28, 0.06)], dim(c2, 0.9), dim(c, 0.7));
+      k.sheet([V(0.16, 0.3, -0.88), V(0.34, 0.62, -0.92), V(0.24, 0.32, -0.76), V(0.36, 0.06 + 0.12, -0.9)], dim(c, 0.85));
+      for (const [i, yy] of [[0, 0.04], [1, 0.17], [2, 0.3]]) { const z = 0.66 - i * 0.045; k.ball(V(0, y + yy, z), 0.07 - i * 0.008, eyeOf(o), { n: 6, m: 3, lit: true }); k.ball(V(0, y + yy, z + 0.055), 0.025, DARK, { n: 4, m: 2 }); }
+      k.tube([V(-0.14, y - 0.12, 0.66), V(0, y - 0.14, 0.72), V(0.14, y - 0.12, 0.66)], [0.025, 0.03, 0.025], RGB.blood, { n: 4 });
+      both((s) => {
+        k.tube([V(s * 0.16, y - 0.06, 0.6), V(s * 0.42, 0.26, 0.74), V(s * 0.66, 0.2, 0.62), V(s * 0.84, 0.3, 0.4), V(s * 0.9, 0.22, 0.2)], [0.075, 0.06, 0.05, 0.035, 0.012], c2, { n: 5 });
+        k.tube([V(s * 0.24, y - 0.04, 0.28), V(s * 0.54, 0.24, 0.12), V(s * 0.74, 0.2, -0.24), V(s * 0.62, 0.2, -0.6), V(s * 0.46, 0.24, -0.84)], [0.07, 0.055, 0.045, 0.03, 0.01], c2, { n: 5 });
+        k.sheet([V(s * 0.3, y - 0.02, 0.24), V(s * 0.56, y - 0.12, 0.02), V(s * 0.3, y - 0.06, -0.06)], dim(c, 0.85), c2);
+      });
+      return;
+    }
     if (o.kind === 'eel') { const y = 0.5; k.tube([V(-0.3, y, -0.88), V(-0.12, y, -0.6), V(0.04, y + 0.02, -0.22), V(0, y + 0.04, 0.2), V(0, y + 0.06, 0.56)], [0.02, 0.12, 0.22, 0.29, 0.22], c, { n: 8, under: c2 }); k.ball(V(0, y + 0.06, 0.58), [0.24, 0.2, 0.22], c, { n: 8, m: 4, under: c2 }); k.eyes(V(0, y + 0.2, 0.68), 0.13, 0.05, RGB[o.glow], true); both((s) => { k.tube([V(s * 0.22, y + 0.04, 0.3), V(s * 0.6, y + 0.36, 0.3), V(s * 0.72, y + 0.2, 0.6), V(s * 0.5, y + 0.02, 0.76)], [0.06, 0.055, 0.045, 0.01], c2, { n: 5 }); k.tube([V(s * 0.22, y + 0.02, 0.05), V(s * 0.66, y + 0.22, -0.1), V(s * 0.86, y - 0.05, 0.1)], [0.06, 0.05, 0.01], c2, { n: 5 }); }); k.sheet([V(0, y + 0.28, 0.24), V(0, y + 0.5, -0.1), V(-0.06, y + 0.38, -0.5), V(-0.02, y + 0.2, -0.3)], dim(c, 0.75)); k.sheet([V(-0.12, y + 0.08, -0.6), V(-0.26, y + 0.34, -0.92), V(-0.34, y - 0.2, -0.92), V(-0.14, y - 0.08, -0.62)], dim(c, 0.75)); return wave(k, 0.3); }
     // Merfolk: a curl of a tail, a person above it.
     k.tube([V(0.36, 0.42, -0.46), V(0.24, 0.24, -0.34), V(0.02, 0.24, -0.12), V(0, 0.46, 0.02), V(0, 0.72, 0)], [0.05, 0.09, 0.15, 0.18, 0.16], c, { n: 7 }); both((s) => k.sheet([V(0.36, 0.4, -0.45), V(0.36 + s * 0.22, 0.7, -0.62), V(0.4, 0.52, -0.6)], dim(c, 1.25))); const hd = V(0, 1.38, 0.07); k.tube([V(0, 0.7, 0), V(0, 0.84, 0), V(0, 1.12, 0.02), V(0, 1.22, 0.04)], [[0.17, 0.14], [0.17, 0.14], [0.25, 0.17], 0.07], c2, { n: 8 }); k.ball(hd, 0.2, c2, { n: 8, m: 5 }); hairOf(k, { hd, head: 0.2 }, o.glow ? dim(c, 0.6) : RGB.orange); k.eyes(V(0, 1.41, 0.25), 0.08, 0.035, eyeOf(o), !!o.glow); both((s) => { const h = V(s * 0.5, 0.96, 0.26); k.tube([V(s * 0.24, 1.08, 0.02), V(s * 0.4, 0.86, 0.08), h], [0.07, 0.06, 0.055], c2, { n: 5 }); k.ball(h, 0.06, c2, { n: 5, m: 3 }); }); weapon(k, o.weapon, V(0.5, 0.96, 0.26)); wave(k, 0.16);
@@ -613,6 +666,17 @@ function pincers(k, c, x, y) { both((s) => { const e = V(s * (x + 0.12), y + 0.1
 const SIDE = { roll: 1, sink: 0 }, SLUMP = { roll: 0.3, sink: 0.42 }, FLAT = { roll: 0, sink: 0.62 };
 const FALLS = { dragon: SLUMP, winged: SLUMP, beast: SIDE, fish: SIDE, plant: SIDE, crawler: FLAT, ooze: FLAT, swarm: FLAT, serpent: FLAT, elemental: FLAT, spirit: FLAT };
 export const fallOf = (spec) => FALLS[spec?.plan] ?? null;
+// How wide a figure is to a tap (#2116), girth 1: the radius of the upright cylinder a ray or a finger finds it in. Its height is the figure's own top (`makeFigure`).
+// Wide where wings, legs or arms reach out (a tap on a dragon's wing is a tap on the dragon), a pawn's 0.5 where it stands as a person does.
+export const PICK = { dragon: 0.85, winged: 0.85, beast: 0.6, biped: 0.6, serpent: 0.62, crawler: 0.75, fish: 0.7, swarm: 0.7, ooze: 0.65, undead: 0.5, spirit: 0.55, humanoid: 0.5, giant: 0.6, fiend: 0.7, elemental: 0.6, construct: 0.55, plant: 0.6, aberration: 0.7, celestial: 0.8, fey: 0.6 };
+// Where a rider sits on it (#2116), before the fit and girth 1: a four-legged one's back, a dragon's between its wings, a flyer's over its body; anything else, its shoulders.
+export function seatOf(spec, top) {
+  const k = spec?.kind;
+  if (spec?.plan === 'beast') return k === 'frog' ? 0.7 : k === 'turtle' ? 0.8 : (QUAD[k] ?? QUAD.wolf).h + 0.02;
+  if (spec?.plan === 'winged') return k === 'steed' ? QUAD.horse.h + 0.02 : k === 'strider' ? 1.07 : ['griffon', 'chimera', 'manticore'].includes(k) ? QUAD.cat.h + 0.04 : 1.0;
+  if (spec?.plan === 'fey' && k === 'centaur') return QUAD.horse.h + 0.02;
+  return { dragon: 0.86, crawler: 0.76, fish: 0.86 }[spec?.plan] ?? 0.7 * top;
+}
 // Is there a shape for this spec here?
 export const drawn = (spec) => !!spec && Object.hasOwn(plans, spec.plan);
 // What decides the geometry, for a renderer that shares one between creatures that look alike.
@@ -629,6 +693,9 @@ export function makeFigure(spec, e, th, G = HEX) {
   let r = 0, h = 0; for (let i = from; i < b.d.length; i += 10) { r = Math.max(r, Math.abs(b.d[i]), Math.abs(b.d[i + 2])); h = Math.max(h, b.d[i + 1]); }
   const fit = Math.min(1, REACH / r, (TOP - 0.13) / (h - 0.13));
   for (let i = from; i < b.d.length; i += 10) { b.d[i] *= fit; b.d[i + 1] = Math.max(0.02, 0.13 + (b.d[i + 1] - 0.13) * fit); b.d[i + 2] *= fit; }
+  // What a tap finds it by and where a rider sits on it, in drawing units (the girth applied).
+  const up = (y) => Math.max(0.02, 0.13 + (y - 0.13) * fit) * g;
+  b.pick = { r: (PICK[spec.plan] ?? 0.5) * g, h: Math.max(0.6 * g, up(h)) }; b.seat = up(Math.min(h, seatOf(spec, h)));
   for (let i = 0; i < b.d.length; i += 10) {
     b.d[i] *= g; b.d[i + 1] *= g; b.d[i + 2] *= g;
     if (e.dead && i >= from) { const v = 0.3 * b.d[i + 6] + 0.59 * b.d[i + 7] + 0.11 * b.d[i + 8], q = 0.24 + 0.32 * v; b.d[i + 6] = q; b.d[i + 7] = q; b.d[i + 8] = q; }
