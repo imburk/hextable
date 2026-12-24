@@ -22,7 +22,7 @@ const MAX_ENTRIES = 2500;        // the oldest blocks go when the log is longer 
 
 // ---- what an event is, for the filters ----
 const COMBAT = new Set(['encounterStart', 'encounterEnd', 'turn', 'joined', 'attack', 'damage', 'heal', 'cast', 'act', 'recharge', 'save', 'down', 'died', 'deathSave', 'std', 'cond', 'condEnd', 'effectStart', 'effectEnd', 'concentration', 'stood', 'tempHp', 'fell', 'countered', 'vanished', 'strikeOption', 'hold', 'holdEnd']);
-const LOOT = new Set(['gear', 'conclusion', 'conclusionSkipped', 'levelReady']);
+const LOOT = new Set(['gear', 'conclusion', 'conclusionSkipped', 'levelReady', 'bought']);
 const TALK = new Set(['say', 'note', 'privateNote', 'checkAsked']);
 // The line for a `std` event (a standard action the engine names): "Brenna uses Dash." The engine also sends one that is not an action
 // but a thing that happened ("reached level 2"), which reads as "Brenna reached level 2."
