@@ -489,6 +489,13 @@ export const seeded = (ctx) => (process.env.SMOKE_SEED
   ? ctx.addInitScript((n) => { const real = Math.random; Math.random = () => (new Error().stack.includes('transport.js') ? n / 1e9 + 1e-10 : real()); }, Number(process.env.SMOKE_SEED))
   : null);
 
+// #2109: a device that knows the game: no first-steps lines in the hint bar, and End turn does not ask about an unused turn. Every context the runner makes starts so (scripts/smoke.mjs), or each pass
+// that ends a turn at once would only be asked, and the lines would stand over what a pass taps. A choice already made is kept; the pass about both (firststeps) takes them off with `newcomer`.
+const KNOWS = { 'hextable.firstSteps': { done: [], hidden: true }, 'hextable.askEndTurn': false };
+export const oldHand = (ctx) => ctx.addInitScript((o) => { try { if (sessionStorage.getItem('smoke.newcomer')) return; for (const [k, v] of Object.entries(o)) if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } }, KNOWS);
+// Called before the context's first page: a first visit, once (what the page keeps afterwards is kept over a reload).
+export const newcomer = (ctx) => ctx.addInitScript((ks) => { try { if (sessionStorage.getItem('smoke.newcomer')) return; sessionStorage.setItem('smoke.newcomer', '1'); for (const k of ks) localStorage.removeItem(k); } catch { /* storage unavailable */ } }, Object.keys(KNOWS));
+
 // The hexes near a place where the engine takes a spawn of `tpl` (a monster id), nearest first, asked of the page's own engine on this map. Never a
 // fixed offset: each game's map is random, and a tree, water or another creature on the hex refuses the spawn. Options:
 //   near: { q, r } or a creature id, the centre of the search (a creature's own hex is skipped); min/radius: distance from it in hexes (default 1..6);

@@ -1875,14 +1875,14 @@ function waitItems() {
 }
 // The words of what the badges count, from the same sources as the count (#844): the title and aria-label of both badges, and the DM tools' first row.
 function badgeWords(items = waitItems()) {
-  const w = waitingWords(items.map((i) => i.short), TD.cards());
+  const w = waitingWords(items.map((i) => i.short), TD.dueCards());
   for (const id of ['menu-badge', 'dm-badge']) { const b = $(id); if (b.title !== w.text) { b.title = w.text; b.setAttribute('aria-label', w.text); } }
   const row = $('dm-waiting-li'); if (row) { row.hidden = !w.n || !isDM(); $('dm-waiting-n').textContent = w.n; $('dm-waiting-says').textContent = w.text.replace(/^\d+ waiting: /, ''); }
   return w;
 }
 function renderWaiting() {
   const items = waitItems();
-  const n = items.length + TD.count(), box = $('menu-waiting');
+  const n = items.length + TD.due(), box = $('menu-waiting');
   box.dataset.count = String(n); box.hidden = !n && $('todo-mount').hidden; badgeWords(items);
   const html = items.map((i) => `<li><span>${esc(i.text)}</span><button type="button" data-wait="${esc(i.act)}">${esc(i.label)}</button></li>`).join('');
   if ($('waiting-list').dataset.sig !== html) { $('waiting-list').dataset.sig = html; $('waiting-list').innerHTML = html; }
@@ -2355,7 +2355,7 @@ function refresh() {
   if (keyMark && hint && e && !friendUi && !walkShow) hint = `${hint}. ${walkMarkLine(e, keyMark.id) ?? markWords({ ...markInfo(e, keyMark.id), taken: keyMark.taken, touch: fingerNow() })}`;
   const step = FS.see(S, { on: T.solo && !T.readOnly && !ED.on, mine: endsTurn() }), tip = step && (!hint || tapUi) && mode === MOVE && !owedUi && !llBlocked() ? stepNow(step) : '';       // #2109: a first-steps line, under the hint or alone
   firstTip(tip);
-  $('hint').hidden = (!hint && !tip) || questionUp(); $('hint-text').textContent = hint; $('hint-text').hidden = !hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
+  $('hint').hidden = !hint || questionUp(); if (tip && !questionUp()) $('hint').hidden = false; $('hint-text').textContent = hint; $('hint-text').hidden = !hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = liveStrike(S.entities[selId]);       // #1388: the strike beside an armed cantrip; #1910: as the hero holds now, not as it did when the cantrip was armed
     t.hidden = !tapNow && !sk; t.textContent = sk ? sk.name : tapNow ? tapNow.words : ''; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `Cast ${tapNow.words} instead` : ''); }
   flyBar(S.entities[selId]);
@@ -2586,7 +2586,7 @@ function renderDM() {
   QE.sync(S, selId); WT.sync(S); OS.sync(S);
   $('dm-solo').hidden = !T.solo;
   const lb = T.lobby || { members: [], pending: [] }, table = $('dm-table');
-  const owed = lb.pending.length + (S.conclusion && S.conclusion.published === false ? 1 : 0) + offersWait().length + TD.count();       // players waiting to be let in, characters offered, and rewards waiting to be settled
+  const owed = lb.pending.length + (S.conclusion && S.conclusion.published === false ? 1 : 0) + offersWait().length + TD.due();       // players waiting to be let in, characters offered, and rewards waiting to be settled
   $('dm-badge').hidden = !owed; $('dm-badge').textContent = owed; badgeWords();
   table.textContent = '';
   if (!T.solo) {
@@ -4625,5 +4625,5 @@ $('lobby-startover').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to cl
   if (!server) { const key = await soloGuard(); if (key) start(localTransport({ saveKey: key })); return; }
   const own = savedSession(), invite = inviteFrom(location.search);
   if (invite) history.replaceState(history.state, '', withoutInvite(location.href));       // #2109: an invite is asked once, not at every reload
-  if (invite && own?.code !== invite.code) openInvite(invite); else if (own) rejoinAtLoad(own); else showLobby();
+  if (invite && (!own || own.code !== invite.code)) openInvite(invite); else if (own) rejoinAtLoad(own); else showLobby();
 })();

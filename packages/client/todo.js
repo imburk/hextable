@@ -182,7 +182,6 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     const s = S();
     return (Array.isArray(s?.todo?.cards) ? s.todo.cards : []).filter((c) => (c.kind !== 'run' || (s.entities[c.actor] && !s.entities[c.actor].dead)) && !valleyLeftovers(c) && !fightWonStale(s, c));
   };
-  const waits = () => open().filter((c) => !nothingLeft(c));       // what the badges count (#2109)
   const requests = () => (isDM() && S() ? levelRequests(S(), heard).filter((r) => !hidden.has(r.key)) : []);
   // The notes still true: one is dropped once any creature it names has moved on from what the area left it (an Undo put it back, the DM changed it) or none of them is unknown to the party any more (their room was shown).
   const notes = () => {
@@ -455,5 +454,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     sig = null;
   }
 
-  return { events, sync, count: () => (isDM() ? waits().length + requests().length + notes().length : 0), cards: () => (isDM() ? [...notes().map((a) => ({ n: `unseen:${a.key}`, kind: 'unseen', name: `${a.spell} reached creatures the party has not seen` })), ...requests().map((r) => ({ n: `lv:${r.key}`, kind: 'levelup', name: `${r.by || 'a player'} asks to level up ${r.name}` })), ...waits()] : []), waiting };
+  return { events, sync, count: () => (isDM() ? open().length + requests().length + notes().length : 0), cards: () => (isDM() ? [...notes().map((a) => ({ n: `unseen:${a.key}`, kind: 'unseen', name: `${a.spell} reached creatures the party has not seen` })), ...requests().map((r) => ({ n: `lv:${r.key}`, kind: 'levelup', name: `${r.by || 'a player'} asks to level up ${r.name}` })), ...open()] : []), waiting,
+    // What the badges count and name (#2109): the tray without the cards that leave the DM nothing to do.
+    due() { const n = isDM() ? open().filter(nothingLeft).length : 0; return this.count() - n; }, dueCards() { return this.cards().filter((c) => !nothingLeft(c)); } };
 }
