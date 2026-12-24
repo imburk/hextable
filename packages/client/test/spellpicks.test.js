@@ -84,7 +84,7 @@ test('a level-up of a Cleric: one cantrip may be given up, not two; it is kept a
 
 test('no tap changes any row\'s place: every row of every group tapped, box and star, at each moment', () => {
   const sheets = [[{ before: null, moment: 'new' }, { ...up(wren), spells: [], spellsAt: undefined, book: undefined }], [{ before: wren, moment: 'level' }, up(wren)], [{ before: brenna, moment: 'level' }, up(brenna, { subclass: 'life' })],
-    [{ before: wren, moment: 'long' }, structuredClone(wren)], [{ before: wren, moment: 'short' }, structuredClone(wren)], [{ before: brenna, moment: 'long' }, structuredClone(brenna)], [{ before: wren, moment: 'other' }, structuredClone(wren)], [{ before: wren, moment: 'correct' }, structuredClone(wren)]];
+    [{ before: wren, moment: 'long' }, structuredClone(wren)], [{ before: { ...wren, level: 5 }, moment: 'short' }, { ...structuredClone(wren), level: 5 }], [{ before: brenna, moment: 'long' }, structuredClone(brenna)], [{ before: wren, moment: 'other' }, structuredClone(wren)], [{ before: wren, moment: 'correct' }, structuredClone(wren)]];
   for (const [ctx, s0] of sheets) {
     for (const k of Object.keys(s0)) if (s0[k] === undefined) delete s0[k];
     let s = s0, taken = 0; const was = places(spellModel(ctx, s));

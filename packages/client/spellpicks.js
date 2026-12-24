@@ -248,22 +248,28 @@ export function tapSpell(ctx, sheet, group, id, star = false) {
 }
 const take = (ctx, sheet, src, ids, book) => { const next = withIds(ctx, sheet, src, ids, book); return refused(ctx, sheet, next) ? { say: whenWords(src, false) } : { sheet: next, say: '' }; };
 
-// The suggested spells taken into every place that is open: `picks(src)` is { cantrips, spells } in the order to try. A class with a book writes them in it and prepares from it.
-export function takePicks(ctx, sheet, picks) {
-  let s = sheet;
-  const go = (group, id, star) => { const r = tapSpell(ctx, s, group, id, star); if (r.sheet) s = r.sheet; };
-  const row = (group, id) => spellModel(ctx, s).groups.find((g) => g.id === group)?.rows.find((r) => r.id === id);
-  for (const src of sourcesOf(sheet).filter((x) => x.kind === 'class')) {
-    const p = picks(src), M = () => spellModel(ctx, s), of = (id) => M().sources.find((x) => x.key === id);
-    for (const id of p.cantrips) { const c = of(src.key); if (partIds(c.ids, true).length < c.cap(0) && row('cantrips', id)?.box === 'empty') go('cantrips', id); }
-    for (const id of p.spells) {
-      const g = M().groups.find((x) => x.id === src.key), r = g?.rows.find((x) => x.id === id);
-      if (!r || r.dim) continue;
-      if (r.box === 'empty' && g.count < g.cap) go(src.key, id);
-      if (g.book && !r.star.on) go(src.key, id, true);
+// The next of the suggested spells that fits an open place: [group, id, star], or null. `picks(src)` is { cantrips, spells } in the order to try. A class with a book writes them in it and prepares from it.
+function nextPick(M, picks) {
+  for (const src of M.sources.filter((x) => x.kind === 'class')) {
+    const p = picks(src), can = M.groups.find((g) => g.id === 'cantrips'), g = M.groups.find((x) => x.id === src.key), free = (r) => r && !r.dim && (r.box === 'empty' || r.box === 'gone');
+    if (can && partIds(src.ids, true).length < src.cap(0)) for (const id of p.cantrips) if (free(can.rows.find((r) => r.id === id))) return ['cantrips', id, false];
+    if (g) for (const id of p.spells) {
+      const r = g.rows.find((x) => x.id === id); if (!r) continue;
+      if (g.book && r.star.can && !r.star.on && g.star.count < g.star.cap) return [g.id, id, true];
+      if (free(r) && (g.book ? bookFits(src, src.book, id) : g.count < g.cap)) return [g.id, id, false];
     }
   }
-  return s;
+  return null;
+}
+export const canTakePicks = (ctx, sheet, picks) => ctx.moment !== 'other' && !!nextPick(spellModel(ctx, sheet), picks);
+// The suggested spells taken into every place that is open; nothing chosen is taken away.
+export function takePicks(ctx, sheet, picks) {
+  for (let n = 0; n < 80 && ctx.moment !== 'other'; n++) {
+    const next = nextPick(spellModel(ctx, sheet), picks), r = next && tapSpell(ctx, sheet, ...next);
+    if (!r?.sheet) break;
+    sheet = r.sheet;
+  }
+  return sheet;
 }
 
 // ---------- drawing ----------

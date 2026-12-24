@@ -10,7 +10,7 @@ export const suggestedScores = (cls) => (Object.hasOwn(ARRAY_BY_CLASS, cls) ? { 
 
 // ---------- what is still to choose ----------
 // The lines shown beside Save. They warn and jump to their section; whether Save is on is `validate`'s word alone.
-// `s`: { weapons: [ids], armour: id|null, offerArmour, skills: how many are still to tick, casters: [{ name, cantrips: [have, most], prepared: [have, most] }] }.
+// `s`: { weapons: [ids], armour: id|null, offerArmour, skills: how many are still to tick, casters: [{ name, cantrips: [have, most], prepared: [have, most], book?: [have, most] }] }.
 export function missingLines(s) {
   const out = [], n = (k, one) => `${k} ${one}${k === 1 ? '' : 's'}`;
   if (!s.weapons?.length) out.push({ key: 'weapon', sec: 'gear', t: 'No weapon chosen', short: 'No weapon' });
@@ -18,7 +18,8 @@ export function missingLines(s) {
   if (s.skills > 0) out.push({ key: 'skills', sec: 'skills', t: `${n(s.skills, 'skill')} not chosen`, short: n(s.skills, 'skill') });
   const many = (s.casters?.length ?? 0) > 1;
   (s.casters ?? []).forEach((q, i) => {
-    for (const [key, word] of [['cantrips', 'cantrip'], ['prepared', 'spell']]) {
+    for (const [key, word] of [['cantrips', 'cantrip'], ['book', 'spellbook spell'], ['prepared', 'spell']]) {
+      if (!q[key]) continue;
       const left = q[key][1] - q[key][0];
       const short = `${many ? `${q.name}: ` : ''}${n(left, word)}`;
       if (left > 0) out.push({ key: `${key}-${i}`, sec: 'spells', t: `${short} not chosen`, short });
