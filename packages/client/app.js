@@ -18,7 +18,7 @@ import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView, nextTake } from './nexttarget.js';       // #1765, #1823; #2084
 import { floatDelay } from './labels.js';       // #2084: numbers over one creature spaced out
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows, goneWords, stillHeld, hearFalls, pitWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit, meleeInstead, memoFor } from './armedtap.js';       // #1897
@@ -108,7 +108,7 @@ import { dmArmourLine } from './buildparts.js';
 import { dmLine, tableRule } from './shared/scores.js';
 import { initTableControls, importLine, gridWords, aimedWords, settingChangeWords, regionAbove, WAITS_WORDS } from './tablecontrols.js';
 import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames } from './mycharacters.js';
-import { levelOf } from './shared/derive.js';
+import { itemName, levelOf } from './shared/derive.js';
 import { levelOfPos, onLevelShown } from './floors.js';
 import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
@@ -118,7 +118,7 @@ import { loadHostLast, keepHostLast, hostPrefers, hostLastLine, hostCoverLine, d
 import { stillAfter, stillLine, withdrawnWords, askAgain, seatGone, keepAsk, dropAsk, loadAsk } from './startflow.js';       // #1889: waiting to be let in, and a request the server withdrew
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
-import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine, tapAsk } from './conclusion.js';
+import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine, tapAsk as dropAskOf } from './conclusion.js';
 import { levelUpHtml, levelReady, levelNext, initLevelCard } from './levelup.js';
 import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList } from './heights.js';
 import { HEIGHT_ACTIONS, ACTIONS, actionOf, presetOf, leaveAlone, createWalker, yawFacing } from './keys.js';
@@ -1015,7 +1015,7 @@ function words(ev) {
       return [`${n(ev.id)} ${what}${how}: ${ev.total}${ev.dc !== undefined ? ` vs DC ${ev.dc}` : ''}${ev.search ? '' : '.'}${end}${floor}${mark}`];
     }
     case 'noticed': return [`${n(ev.id)} notices a ${ev.name.toLowerCase()}.`];
-    case 'triggered': return [`${n(ev.id)} sets off a ${ev.name.toLowerCase()}!`];
+    case 'triggered': return [ev.open ? `${n(ev.id)} jumps down into a ${ev.name.toLowerCase()}.` : `${n(ev.id)} sets off a ${ev.name.toLowerCase()}!`];       // #2095: an open pit sets nothing off
     case 'fell': return [fallLine(ev, n)];
     case 'size': return [`${n(ev.id)} is now ${ev.size[0].toUpperCase()}${ev.size.slice(1)}.`];
     case 'speed': return [ev.feet ? `${n(ev.id)} now has a ${ev.mode === 'walk' ? '' : `${ev.mode[0].toUpperCase()}${ev.mode.slice(1)} `}Speed of ${ev.feet} ft.` : `${n(ev.id)} no longer has a ${ev.mode} speed.`];
@@ -1030,7 +1030,8 @@ function words(ev) {
       if (ev.why === 'pass' && other) return [ev.taken ? `${n(ev.id)} gave ${other} ${ev.item}${off}.` : `${n(ev.id)} received ${ev.item} from ${other}.`];
       if (ev.why === 'drop') return [`${n(ev.id)} dropped ${ev.item}${off}.`];
       if (ev.why === 'pickup') return [`${n(ev.id)} picked up ${ev.item}.`];
-      return [ev.taken ? `${n(ev.id)} no longer has ${ev.item}${off}.` : `${n(ev.id)} receives ${ev.item}.`];
+      if (!ev.taken) return [`${n(ev.id)} receives ${ev.item}.`];
+      return [goneWords(n(ev.id), ev, off, T.solo || isDM() ? 0 : stillHeld(S, ev, (x) => CONTENT.items[x.item] && itemName(CONTENT.items[x.item], x)))];       // #2095
     }
     case 'coins': { if (ev.why !== 'dm') return null; const c = Object.entries(ev.taken ?? ev.given ?? {}).map(([k, v]) => `${v.toLocaleString('en')} ${k.toUpperCase()}`).join(', '); return [ev.taken ? `${n(ev.id)} loses ${c}.` : `${n(ev.id)} receives ${c}.`]; }
     case 'revealed': return [`${n(ev.id)} comes into view!`, 'head'];
@@ -1145,13 +1146,14 @@ function beat(ev, ctx) {
 let settingsSeen = null;
 function onUpdate(state, events, fresh) {
   const first = !S || fresh;
-  if (first) { known.clear(); stoodOut.clear(); }
+  if (first) { known.clear(); stoodOut.clear(); fellHeard.clear(); }
   const hadOffer = new Set(first ? [] : offers(S).map((o) => o.id));      // who held movement from an Opportunity Attack before this update
   for (const e of Object.values(S?.entities ?? {})) known.set(e.id, shownName(S, e));      // what a creature that vanishes in these events was called
   const hadAsk = !first && askUp(S, isDM());
   const setSay = first ? '' : settingChangeWords(settingsSeen, state.settings);       // #2012: a table rule that changed is told to every screen, in the words the desk shows for it (a solo table hands over the one state it changes in place, so the last settings seen are kept as a copy)
   settingsSeen = { ...state.settings };
   S = state; stamp++; dryCache.clear();
+  hearFalls(fellHeard, S.map?.id, events);
   NV.calm(calmNow()); if (T && !T.solo) NV.stateVersion(S.version, VERSION);      // #2031
   if (moduleWait && S.campaign?.modules?.[moduleWait.alias]?.begun != null) moduleWait.done({ ok: true });
   if (refreshAsk && Date.now() - refreshAsk.at > 8000) refreshAsk = null;
@@ -1969,7 +1971,7 @@ function refresh() {
   // #2040: the foes' card (adventurepanel.css `.ap-ask`) stands above this bar, not over it: where the bar's top is, measured once it is up.
   document.body.classList.toggle('join-up', !!out.length);
   if (!out.length) document.body.style.removeProperty('--join-top');
-  if (out.length) { const w = joinWords(out.map((x) => shownName(S, x))); if ($('join-text').textContent !== w.ask) $('join-text').textContent = w.ask; $('join-yes').textContent = w.yes; $('join-no').setAttribute('aria-label', `Not now: leave ${w.who} out of the fight`); joinTop(); }
+  if (out.length) { const w = joinWords(out.map((x) => shownName(S, x))); if ($('join-text').textContent !== w.ask) $('join-text').textContent = w.ask; $('join-yes').textContent = `Bring ${w.who} in`; $('join-no').setAttribute('aria-label', `Not now: leave ${w.who} out of the fight`); joinTop(); }
   showTurn(); turnStarts(); showOffline(); hpNote(); deadLine(e); WAIT.refresh();
   // Setup's last section: leaving this game for the starting screen (a solo game stays saved on this device; a new one starts from the lobby).
   $('btn-leave').hidden = false; $('set-sec-leave').hidden = !!T.readOnly;
@@ -2970,6 +2972,8 @@ function floorProbe(e, tapped) {
 }
 const HIDDEN_FLOOR = 'That floor is hidden: select someone on it, or raise the view.';
 const MOVE_ASK_MS = 6000;
+const fellHeard = new Map();       // #2095: the pit falls this screen was told of (hints.js), so an open pit's question gives its real depth
+const tapAsk = (st, e, to, ways) => pitWords(dropAskOf(st, e, to, ways), st, to, fellHeard, !T.solo && !isDM());
 const SHEET_AFTER_MS = 350;       // #1820: the sheet a second tap opens comes up after the click a touch screen sends once the finger lifts (the dimmed map shuts the menu on a click)
 const DRAWER_QUIET_MS = 500;       // #1812: no attack the tap guessed at goes out this soon after the menu opened or closed
 // #1741: a tap is the hex that was under the pointer when it went down. The view can move between the press and the lift (the camera follows a creature, a turn begins), and the renderer
@@ -4150,6 +4154,7 @@ function start(transport, map = null) {
     if (!S) return;
     if (msg.types?.includes('scoresRolled')) { QE.events(msg.entries); QE.scoresChecked(); return; }      // the build sheet's own question: nothing else is in it
     if (msg.recent) QE.events(msg.entries.filter((e) => SCORE_EVENTS.includes(e.type)));
+    if (msg.recent) hearFalls(fellHeard, S.map?.id, msg.entries);       // #2095: a fall seen before a reload still says how deep
     if (msg.recent) {             // what happened before we sat down, so the log has some context
       if (seeded) return;         // a reconnect sends it again; the log already has it
       seeded = true;

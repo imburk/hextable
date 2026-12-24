@@ -95,3 +95,39 @@ export function doubtWords({ took, other, verb = 'attack', touch = false }) {
 }
 // The hint bar's button for that question: what it sends, at a thumb's size.
 export const doubtGo = (verb, took) => `${verb[0].toUpperCase()}${verb.slice(1)} ${took}`;
+
+// ---------- #2095 (KT54) ----------
+// The falls through a map object this screen was told of (`fell` with `object`): how deep, and the level landed on when that is another one, by map and object.
+export function hearFalls(heard, mapId, events) {
+  for (const ev of events ?? []) if (ev?.type === 'fell' && ev.object !== undefined && Number.isInteger(ev.feet)) heard.set(`${mapId}|${ev.object}`, { feet: ev.feet, level: ev.level });
+  return heard;
+}
+// conclusion.js `tapAsk` reads the depth off the object's definition (10 ft). A deep pit's own `fall` is on the state of the DM and of a solo game only (view-map.js does not send it), so a table player's page
+// takes it from a fall it was told of (`heard`), and with none (`unsure`: that player) says "at least". `ask` is any of tapAsk's words: only the open pit's are changed.
+export function pitWords(ask, S, to, heard, unsure = false) {
+  const m = /^Open pit, (\d+) ft\. Tap again$/.exec(ask ?? '');
+  if (!m) return ask;
+  const topOf = (l, at) => l.z + (l.tiles[`${at.q},${at.r}`]?.h ?? 0);
+  const [pit] = S.map.objects.filter((o) => o.at.q === to.q && o.at.r === to.r).flatMap((o) => {
+    const l = S.map.levels.find((x) => x.id === o.level);
+    return l ? [{ o, top: topOf(l, o.at), told: heard.get(`${S.map.id}|${o.id}`) }] : [];
+  }).sort((a, b) => Math.abs(a.top - (to.z ?? 0)) - Math.abs(b.top - (to.z ?? 0)) || !!(b.o.fall ?? b.told) - !!(a.o.fall ?? a.told));
+  const feet = pit?.o.fall ?? pit?.told?.feet;
+  if (feet === undefined) return unsure ? `Open pit, at least ${m[1]} ft. Tap again` : ask;
+  // Where it lands: as the fall was told, or (DM, solo) the highest floor of another level within the depth.
+  const under = pit.o.fall > 10 ? S.map.levels.filter((l) => l.id !== pit.o.level && l.tiles[`${to.q},${to.r}`]).map((l) => ({ name: l.name, z: topOf(l, to) }))
+    .filter((f) => f.z <= pit.top - 10 && f.z >= pit.top - feet).sort((a, b) => b.z - a.z)[0]?.name : undefined;
+  const into = String(pit.told?.level ?? under ?? '').replace(/\s*\([^)]*\)$/, '');
+  return `Open pit, ${feet} ft${into ? ` into ${into}` : ''}. Tap again`;
+}
+// The log's words for a thing that went. "No longer has" is for the last one only: `left` is the engine's (DM, solo); table players are not sent it (view-events.js), so their page counts its own sheet (`held`).
+export function goneWords(who, ev, off = '', held = 0) {
+  const left = ev.left ?? held;
+  return left > 0 ? `${who} has ${left} ${ev.item} left.` : `${who} no longer has ${ev.item}${off}.`;
+}
+// How many of the gone thing the creature still carries, by the state this screen holds. `nameOf`: derive.js `itemName` for a sheet item, or null.
+export function stillHeld(S, ev, nameOf) {
+  const e = S?.entities?.[ev.id];
+  if (ev.key !== undefined) return (e?.sheet?.items ?? []).filter((x) => x.item === ev.pack && nameOf(x) === ev.item).length;
+  return (e?.gear ?? []).filter((g) => String(g).toLowerCase() === String(ev.item).toLowerCase()).length;
+}

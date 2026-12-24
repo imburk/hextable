@@ -48,6 +48,7 @@ export const PARTY_FIELDS = {
   hitChoices: 'withheld',      // standing instructions for choices after a hit: its controller's and the DM's, sent with the reactions (`viewReactions`)
   reactions: 'withheld',       // standing instructions are their controller's and the DM's (`viewReactions`)
   stealthNoted: 'withheld',    // the DM told once of armour that hinders Stealth: bookkeeping that no player reads
+  dmHid: 'withheld',           // the DM hid this creature himself with Hide (dm.js `reveal`, #2093): a staged foe he hid again stays his own when its room is shown. The DM's alone
   enc: 'withheld',             // the campaign id of the module's encounter a creature was staged from (docs/specs/adventure-module.md, Decision 3): the DM's alone, whatever side the creature comes to be on
   swapped: 'withheld',         // the turn a Wild Resurgence swap was last made on (once on each of its creature's turns): bookkeeping that no player reads
   diedAt: 'withheld',          // the game clock (minutes) when it died, kept for Revivify's "within the last minute": the engine judges it, no player is sent when anyone died

@@ -672,9 +672,10 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   // Both notes are for the DM alone (partial). Each opens with a short sentence that stands whole in the to-do card's first line (todo.js `splitWords` cuts a first sentence longer than 160
   // characters), and the names follow.
   if (opts?.dm) {
-    // A foe a module staged (`enc`) is hidden until its room is shown; it is a foe of the fight at hand, so it is named too (#2024) though it is not put in the order unseen (the DM's own hidden creature is not named).
+    // A foe a module staged (`enc`) is hidden until its room is shown; it is a foe of the fight at hand, so it is named too (#2024) though it is not put in the order unseen (the DM's own hidden creature is not named,
+    // nor a staged one he hid again himself, `dmHid`, #2093: showing its room does not bring it in).
     const out = Object.values(s.entities).filter((e) => !e.dead && !e.melded && e.side !== 'party' && !e.hidden && arena[col(e.pos)] && (!only || only(e)) && !who.includes(e));
-    const named = [...out, ...Object.values(s.entities).filter((e) => !e.dead && !e.melded && e.side === 'foe' && e.hidden && e.enc && arena[col(e.pos)] && (!only || only(e)) && !who.includes(e))];
+    const named = [...out, ...Object.values(s.entities).filter((e) => !e.dead && !e.melded && e.side === 'foe' && e.hidden && e.enc && !e.dmHid && arena[col(e.pos)] && (!only || only(e)) && !who.includes(e))];
     const words = (list) => { const rooms = placesOf(s, list), many = list.length > 1; return { many, names: list.map((e) => e.name).join(', '), where: rooms.length ? ` (${rooms.join(', ')})` : '', show: rooms.length > 1 ? 'those places' : rooms.length ? rooms[0] : 'the place' }; };
     if (!who.some((e) => e.side === 'foe') && out.some((e) => e.side === 'foe')) {
       const { many, names, where, show } = words(out);

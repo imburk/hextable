@@ -170,3 +170,102 @@ test("a refused start changes nothing: an encounter not staged or not of the cam
   assert.equal(apply(s, { type: "startEncounter", center: CENTER, radius: RADIUS, encounters: ["cliff/e2"] }, PAT).ok, false);
   assert.equal(JSON.stringify(s), before);
 });
+
+// KT54 (#2093): the party at the hall's doors in the yard, the hall not yet shown, the encounter's own creatures hidden inside it. The DM's Start the fight (past the card's "Starting shows the hidden ones") used to start a
+// fight of the heroes alone, telling the DM the foes would join when the hall was shown; showing it did not bring them in. The staged start now shows the rooms the encounter's own stand in and takes them in the same action.
+function atTheDoors() {
+  const s = table();
+  for (const [id, to] of [["wizard", { q: 3, r: 0 }], ["fighter", { q: 3, r: 1 }], ["rogue", { q: 3, r: -1 }], ["cleric", { q: 2, r: 1 }]]) must(s, { type: "place", actor: id, to });
+  for (const n of ["Armor 1", "Armor 2"]) must(s, { type: "place", actor: named(s, n).id, to: n === "Armor 1" ? { q: 4, r: 0 } : { q: 4, r: -1 } });
+  s.map.regions.find((x) => x.id === "hall").revealed = false;           // the hall's doors are shut: nothing of it is shown (this test map has no walls, and the party's look above showed it)
+  return s;
+}
+const hall = (s) => s.map.regions.find((x) => x.id === "hall");
+
+test("KT54: from the doors, a staged start shows the hall and takes the encounter's own hidden creatures in the same action; the yard's armors and the barracks stay out", () => {
+  const s = atTheDoors();
+  const r = start(s);
+  assert.equal(hall(s).revealed, true, "the room they stand in is shown");
+  for (const n of ["Gargoyle 1", "Gargoyle 2", "Gargoyle 3"]) { assert.ok(inOrder(s, n), `${n} rolls`); assert.ok(!named(s, n).hidden, `${n} is shown`); }
+  for (const n of ["Armor 1", "Armor 2", "Skeleton 1", "Skeleton 2"]) assert.ok(!inOrder(s, n), `${n} is not of this fight`);
+  assert.deepEqual([...s.encounter.apart].sort(), ["Armor 1", "Armor 2", "Skeleton 1", "Skeleton 2"].map((n) => named(s, n).id).sort(), "apart is only the creatures neither its own nor of its rooms");
+  for (const id of ["wizard", "fighter", "rogue", "cleric"]) assert.ok(s.encounter.order.some((o) => o.id === id));
+  assert.ok(!r.events.some((e) => e.type === "manual" && e.name === "Initiative"), "no 'they stay out' note: nobody stays out");
+  const at = (t) => r.events.findIndex((e) => e.type === t);
+  assert.ok(at("region") >= 0 && at("region") < at("encounterStart"), "the hall is shown before the fight starts");
+  assert.equal(s.map.regions.find((x) => x.id === "barracks").revealed, false);
+  const t = told(r, s);
+  assert.ok(t.includes("Gargoyle 1") && !t.includes("Skeleton") && !t.includes("Barracks"), "players are sent the gargoyles, nothing of the barracks");
+});
+
+test("KT54: one of its own on another level (a gallery over the hall, not shown) comes in too, and its room is shown; a room of the module's list with none of its own in it stays as it is", () => {
+  const s = atTheDoors();
+  const lv = s.map.levels[0];
+  s.map.levels.push({ id: "gallery", name: "Gallery", z: 20, tiles: { "-1,1": { t: "stone" }, "-2,1": { t: "stone" } } });
+  s.map.regions.push({ id: "gallery", name: "4a. Gallery", level: "gallery", hexes: ["-1,1", "-2,1"], revealed: false });
+  s.map.regions.push({ id: "pantry", name: "5. Pantry", level: lv.id, hexes: ["-4,0", "-4,1"], revealed: false });
+  named(s, "Gargoyle 3").pos = { q: -1, r: 1, z: 20 };
+  start(s, { rooms: ["hall", "pantry"] });
+  assert.ok(inOrder(s, "Gargoyle 3") && !named(s, "Gargoyle 3").hidden);
+  assert.equal(s.map.regions.find((x) => x.id === "gallery").revealed, true);
+  assert.equal(s.map.regions.find((x) => x.id === "pantry").revealed, false, "nothing of its own stands there");
+});
+
+test("KT54: a refused staged start shows nothing (no party creature in range: the hall stays as it was)", () => {
+  const s = atTheDoors();
+  for (const id of ["wizard", "fighter", "rogue", "cleric"]) s.entities[id].pos = { ...s.entities[id].pos, q: s.entities[id].pos.q + 40 };
+  const before = JSON.stringify(s);
+  const r = apply(s, { type: "startEncounter", center: CENTER, radius: RADIUS, encounters: ["cliff/e2"], rooms: ["hall"] }, DM);
+  assert.equal(r.ok, false);
+  assert.equal(JSON.stringify(s), before);
+  assert.equal(hall(s).revealed, false);
+});
+
+test("KT54: a plain call leaves the hidden staged foes of a room not shown out and says they join when it is shown; showing it brings them in. One the DM hid himself stays his own", () => {
+  const s = atTheDoors();
+  must(s, { type: "spawn", monster: "goblin-warrior", at: { q: -1, r: 0 }, name: "Lurker", hidden: true });
+  const r = must(s, { type: "startEncounter", center: CENTER, radius: RADIUS });
+  const note = r.events.find((e) => e.type === "manual" && e.name === "Initiative");
+  assert.ok(note && note.text.includes("Gargoyle 1") && /4\. Great hall.*join the fight at once\.$/.test(note.text), note?.text);
+  assert.ok(!inOrder(s, "Gargoyle 1"));
+  const shown = must(s, { type: "revealRegion", region: "hall", revealed: true });
+  for (const n of ["Gargoyle 1", "Gargoyle 2", "Gargoyle 3"]) { assert.ok(inOrder(s, n), `${n} joins as the note said`); assert.ok(!named(s, n).hidden); }
+  assert.equal(shown.events.filter((e) => e.type === "joined").length, 3);
+  assert.ok(!inOrder(s, "Lurker") && named(s, "Lurker").hidden, "the DM's own hidden creature is not brought in by the room");
+  assert.ok(!inOrder(s, "Skeleton 1"), "the barracks is still not shown");
+});
+
+test("#2093 (review): a staged foe the DM hid again himself stays his own when its room is shown, by hand or by the party walking in; Reveal takes the mark off", () => {
+  for (const how of ["by hand", "walking in"]) {
+    const s = atTheDoors();
+    const g1 = named(s, "Gargoyle 1");
+    must(s, { type: "reveal", actor: g1.id, hidden: false });
+    assert.ok(!g1.hidden && !g1.dmHid);
+    must(s, { type: "reveal", actor: g1.id, hidden: true });
+    assert.ok(g1.hidden && g1.dmHid, "hidden by the DM himself");
+    const call = must(s, { type: "startEncounter", center: CENTER, radius: RADIUS });
+    const note = call.events.find((e) => e.type === "manual" && e.name === "Initiative");
+    assert.ok(note && note.text.includes("Gargoyle 2") && !note.text.includes("Gargoyle 1"), `the note does not promise the DM's own will join: ${note?.text}`);
+    assert.ok(!standingOut(s).some((e) => e.id === g1.id), "the desk does not offer it as a foe left out");
+    if (how === "by hand") must(s, { type: "revealRegion", region: "hall", revealed: true });
+    else must(s, { type: "place", actor: "wizard", to: { q: 2, r: 0 } });
+    assert.equal(hall(s).revealed, true, how);
+    assert.ok(inOrder(s, "Gargoyle 2") && inOrder(s, "Gargoyle 3"), `the module's hidden ones join (${how})`);
+    assert.ok(!inOrder(s, "Gargoyle 1") && g1.hidden, `the one the DM hid again stays his (${how})`);
+    assert.ok(!JSON.stringify(view(s, PAT)).includes("dmHid"), "players are not sent the mark");
+    must(s, { type: "reveal", actor: g1.id, hidden: false });
+    assert.ok(!g1.dmHid, "Reveal takes the mark off");
+  }
+});
+
+test("#2093 (review): a staged start leaves a hidden creature of a newly shown room that is not the encounter's own hidden and out (the card counted only its own)", () => {
+  const s = atTheDoors();
+  must(s, { type: "spawn", monster: "goblin-warrior", at: { q: -1, r: 0 }, name: "Lurker", hidden: true });
+  must(s, { type: "spawn", monster: "goblin-warrior", at: { q: -1, r: 1 }, name: "Cook" });
+  const r = start(s);
+  assert.ok(inOrder(s, "Gargoyle 1") && inOrder(s, "Cook"), "its own and the room's seen creature fight");
+  const lurker = named(s, "Lurker");
+  assert.ok(!inOrder(s, "Lurker") && lurker.hidden, "the hidden one is left as it was");
+  assert.ok(!r.events.some((e) => e.type === "revealed" && e.id === lurker.id));
+  assert.ok(!told(r, s).includes("Lurker"));
+});

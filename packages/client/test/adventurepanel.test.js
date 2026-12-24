@@ -415,9 +415,9 @@ test('Show it: the hidden foes are shown, then the room, and the engine brings e
   const steps = P.showSteps(g);
   assert.equal(steps.length, gobs.length + 1);
   assert.deepEqual(steps.at(-1), { type: 'revealRegion', region: 'loft', revealed: true });
-  // the room alone is not enough: a creature the DM hid stays out of the fight when its room is shown (`revealRegion` leaves it where it is)
+  // the room alone brings them in too (KT54, #2093): a foe the module staged is hidden only until its room is shown, as the engine's note at the call says. (Before #2093 it stayed out, and only Show it's steps brought it.)
   const only = send(structuredClone(f), steps.at(-1));
-  assert.ok(gobs.every((id) => !only.encounter.order.some((o) => o.id === id)), 'revealing the room alone brings none of them in');
+  assert.ok(gobs.every((id) => only.encounter.order.some((o) => o.id === id) && !only.entities[id].hidden), 'revealing the room alone brings the staged goblins in');
   for (const a of steps) f = send(f, a);
   assert.ok(gobs.every((id) => f.encounter.order.some((o) => o.id === id)), 'with the steps of Show it every goblin rolls initiative');
   assert.ok(gobs.every((id) => !f.entities[id].hidden));
@@ -427,6 +427,9 @@ test('Show it: the hidden foes are shown, then the room, and the engine brings e
 test('waiting: not the dead, not those outside the arena, not those in a room shown or the fight\'s own; one line for several rooms; nothing without foes', () => {
   const { s, mods, rats, gobs } = fightWithout();
   const f = send(s, P.fightStep(P.fightPlan(s, [...rats, ...gobs])));
+  const rehid = structuredClone(f);
+  rehid.entities[gobs[0]].dmHid = true;
+  assert.ok(!P.waitingOut(rehid, mods)[0].ids.includes(gobs[0]), 'one the DM hid again himself does not wait to join (#2093): showing the room leaves it his');
   const dead = structuredClone(f);
   dead.entities[gobs[0]].dead = true;
   assert.equal(P.waitingOut(dead, mods)[0].ids.length, 3, 'a dead goblin does not wait');
@@ -443,6 +446,19 @@ test('waiting: not the dead, not those outside the arena, not those in a room sh
   assert.equal(P.waitLine([one]), '1 waits unseen in 2. Barracks. It joins when you show that room');
   assert.equal(P.waitLine([one, two]), '3 wait unseen in 2. Barracks, 2 in 3. Cellar. They join when you show those rooms');
   assert.deepEqual(P.showSteps(one), [{ type: 'revealRegion', region: 'a', revealed: true }], 'a creature not hidden needs only the room');
+});
+
+test('KT54 (#2093): the foes\' card and the heroes\' card under it do not share a button name: "Bring the 6 foes in" / "Bring Sanator and Jed in"', async () => {
+  const six = { key: 'out/hall', region: 'hall', place: '4. Great hall', shown: true, ids: ['a', 'b', 'c', 'd', 'e', 'f'], hidden: [] };
+  assert.equal(P.bringWords(six), 'Bring the 6 foes in');
+  assert.equal(P.bringWords({ ...six, ids: ['a'] }), 'Bring the foe in');
+  const { joinWords } = await import(pathToFileURL(join(tmp, 'spawnfind.js')));
+  const app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.ok(app.includes("$('join-yes').textContent = `Bring ${w.who} in`"), 'the heroes\' button names them, however many');
+  const heroes = `Bring ${joinWords(['Sanator', 'Jed']).who} in`;
+  assert.equal(heroes, 'Bring Sanator and Jed in');
+  assert.notEqual(heroes, P.bringWords(six));
+  assert.ok(!/Bring them in/.test(readFileSync(join(here, '../adventurepanel.js'), 'utf8').replace(/^\s*\/\/.*$/gm, '')), 'no button of the desk\'s card says only "Bring them in"');
 });
 
 // ---------- #2055: every row says where (docs/specs/adventure-places.md, Decision 4) ----------
@@ -660,7 +676,7 @@ test('two fights staged in one room: the card names both and starts one fight wi
   // #2078: the card says first that starting shows the hidden ones (the staged creatures are hidden); the step names both encounters and their room, so the engine takes their creatures and that room's, never the next room's.
   page.tap('ask-fight', {});
   assert.deepEqual(page.sent, [], 'nothing is sent before the DM answers');
-  assert.match(page.card(), /Starting shows the \d+ hidden ones to the players\./);
+  assert.match(page.card(), /Starting shows the \d+ hidden ones(, [^<]+)? to the players\./, 'and (#2093) the rooms not yet shown that it shows');
   assert.match(page.card(), /data-do="ask-go"[^>]*>Start the fight<[\s\S]*data-do="ask-back"[^>]*>Not yet</);
   page.tap('ask-back', {});
   assert.ok(page.card().includes(`${rats} and ${goblins} are staged here.`), 'Not yet brings the card back');
@@ -776,4 +792,24 @@ test('KT53 (#2078): a staged fight takes the party on its rooms\' levels: a hero
   assert.equal(P.askWords(1), 'Starting shows the hidden one to the players.');
   assert.equal(P.askWords(6), 'Starting shows the 6 hidden ones to the players.');
   assert.deepEqual(P.hiddenOf(s, rats), rats.filter((id) => s.entities[id].hidden));
+});
+
+test('#2093 (review): the card names the rooms a staged start will show, with or without hidden ones; nothing new to show, no question', () => {
+  const s = game();
+  const rats = P.encounterState(s, 'flooded-mill', 'cellar-rats').ids;
+  const e = P.itemsOf(mod, s.campaign.modules['flooded-mill'], 'encounters').find((x) => x.id === 'cellar-rats');
+  const rooms = P.encounterRooms(s, e);
+  withParty(s, rooms[0]);
+  const f = [{ key: 'flooded-mill/cellar-rats', rooms, ids: rats }];
+  const sf = s.entities[rats[0]].pos && s.map.regions.find((r) => r.id === rooms[0]), name = String(sf.name || sf.id);
+  sf.revealed = false;
+  rats.forEach((id) => { delete s.entities[id].hidden; });
+  assert.deepEqual(P.roomsShown(s, rats, P.stagedFight(s, f).plan), [name]);
+  assert.equal(P.startAsk(s, f), `Starting shows ${name} to the players.`, 'no hidden one, but a room is shown: the card says so');
+  s.entities[rats[0]].hidden = true;
+  assert.equal(P.startAsk(s, f), `Starting shows the hidden one and ${name} to the players.`);
+  assert.equal(P.askWords(6, ['4. Great hall', '4a. Gallery']), 'Starting shows the 6 hidden ones, 4. Great hall and 4a. Gallery to the players.');
+  sf.revealed = true;
+  delete s.entities[rats[0]].hidden;
+  assert.equal(P.startAsk(s, f), '', 'nothing new to show: no question');
 });

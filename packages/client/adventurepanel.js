@@ -342,7 +342,27 @@ export function stagedLevels(s, rooms, ids) {
   return [...out];
 }
 // What the card says before a staged fight with hidden creatures starts (#2078): starting shows them (every creature of a fight is shown: hidden-information.md section 5).
-export const askWords = (n) => `Starting shows the ${n === 1 ? 'hidden one' : `${n} hidden ones`} to the players.`;
+// With `rooms` (#2093): the names of the rooms the start will show as well (`roomsShown`), so a room is never shown without the card saying so.
+const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+export const askWords = (n, rooms = []) => `Starting shows ${andList([...(n ? [`the ${n === 1 ? 'hidden one' : `${n} hidden ones`}`] : []), ...rooms])} to the players.`;
+// The rooms a staged start shows before it begins (KT54, #2093; engine dm.js `showOwnRooms`): those the encounter's own living creatures stand in, in the arena, that the party has not been shown. -> names.
+export function roomsShown(s, ids, plan) {
+  const map = s?.map, out = [];
+  if (!map || !plan) return out;
+  const G = gridOf(map);
+  for (const id of list(ids)) {
+    const e = s.entities?.[id];
+    if (!e?.pos || e.dead || e.melded || G.dist(plan.center, e.pos) > plan.radius) continue;
+    const sf = under(map, e.pos), r = sf ? regionAt(map, sf.level.id, e.pos) : null;
+    if (r && !r.revealed && !out.includes(String(r.name || r.id))) out.push(String(r.name || r.id));
+  }
+  return out;
+}
+// What the card asks before a staged start, or '' when it shows nothing new (no hidden creature of its own, no room): the hidden ones and the rooms it shows (#2078, #2093).
+export function startAsk(s, fights) {
+  const ids = fights.flatMap((f) => f.ids), n = hiddenOf(s, ids).length, rooms = roomsShown(s, ids, stagedFight(s, fights).plan);
+  return n || rooms.length ? askWords(n, rooms) : '';
+}
 // The hidden ones among a staged fight's living creatures: the card says that starting shows them, and asks first (#2078).
 export const hiddenOf = (s, ids) => list(ids).filter((id) => s?.entities?.[id]?.hidden && !s.entities[id].dead);
 // The plan and step of a staged fight, for one or more encounters ([{ key, rooms, ids, who? }]). -> { plan, step } (step null when there is no plan).
@@ -367,7 +387,7 @@ export function waitingOut(s, mods) {
     for (const e of itemsOf(mod, rec, 'encounters')) {
       const key = `${alias}/${e.id}`, by = new Map();
       for (const c of Object.values(s.entities ?? {})) {
-        if (c?.enc !== key || c.dead || (Number.isFinite(c.hp) && c.hp <= 0) || !c.pos || order.has(c.id) || !s.encounter.arena?.[`${c.pos.q},${c.pos.r}`] || !unseenCreature(map, c, flies)) continue;
+        if (c?.enc !== key || c.dmHid || c.dead || (Number.isFinite(c.hp) && c.hp <= 0) || !c.pos || order.has(c.id) || !s.encounter.arena?.[`${c.pos.q},${c.pos.r}`] || !unseenCreature(map, c, flies)) continue;
         const sf = under(map, c.pos), r = sf ? regionAt(map, sf.level.id, c.pos) : null;
         if (!r) continue;
         if (!by.has(r.id)) by.set(r.id, { key, alias, id: e.id, name: String(e.name ?? e.id), region: r.id, place: String(r.name || r.id), ids: [], hidden: [] });
@@ -387,7 +407,7 @@ export function waitLine(groups) {
   const where = groups.map((g, i) => `${i ? `${g.ids.length} in ` : ''}${g.place}`).join(', ');
   return `${n} ${n === 1 ? 'waits' : 'wait'} unseen in ${where}. ${n === 1 ? 'It joins' : 'They join'} when you show ${groups.length > 1 ? 'those rooms' : 'that room'}`;
 }
-// What Show it sends for one group: the creatures the DM hid are shown first (a hidden one stays out of the fight when its room is shown), then the room, and the engine brings them in.
+// What Show it sends for one group: the creatures the DM hid are shown first (one the DM hid himself stays out of the fight when its room is shown; one a module staged comes in with its room, #2093), then the room, and the engine brings them in.
 export const showSteps = (g) => [...g.hidden.map((id) => ({ type: 'reveal', actor: id, hidden: false })), { type: 'revealRegion', region: g.region, revealed: true }];
 // ---------- every foe a fight is held open for (#2024) ----------
 // What the engine would hold a won fight open for (`standingOut`, engine/encounter.js: the foes of the arena that are up and outside the order, those the DM hid himself excepted), whether or not a module staged them, grouped by the
@@ -417,6 +437,8 @@ export function outLine(groups) {
   return `${n} ${n === 1 ? 'foe stands' : 'foes stand'} outside the fight: ${where}`;
 }
 export const bringSteps = (g) => [{ type: 'joinFight', foes: [...g.ids] }];
+// The button that brings a shown group in (KT54, #2093): it names what it brings, so it is never taken for the heroes' card under it (app.js, "Bring Sanator and Jed in").
+export const bringWords = (g) => (g.ids.length === 1 ? 'Bring the foe in' : `Bring the ${g.ids.length} foes in`);
 
 // ---------- a closed fight's note of unseen foes left out (#2024 follow-up) ----------
 // The DM's "Fight won" note (engine/encounter.js `checkEnd`) names the foes the party did not know of that were still standing when the fight closed, and nothing is held open. This reads the foes it names back out of
@@ -581,9 +603,9 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   // Start the fight on an encounter's row; with hidden creatures among its living ones, the row says first that starting shows them (#2078): Start the fight, or Not yet.
   const rowFight = (alias, e, st) => ({ key: `${alias}/${e.id}`, rooms: encounterRooms(S, e), ids: st.ids });
   const fightButtons = (alias, e, st) => {
-    const n = hiddenOf(S, st.ids).length;
-    if (!n || ui.asking !== stateKey(alias, `encounters/${e.id}`)) return btn('Start the fight', 'data-do="fight"', 'quiet');
-    return `<span class="note ap-askhidden">${askWords(n)}</span>${btn('Start the fight', 'data-do="fight-go"')}${btn('Not yet', 'data-do="fight-cancel"', 'quiet')}`;
+    const words = ui.asking === stateKey(alias, `encounters/${e.id}`) ? startAsk(S, [rowFight(alias, e, st)]) : '';
+    if (!words) return btn('Start the fight', 'data-do="fight"', 'quiet');
+    return `<span class="note ap-askhidden">${esc(words)}</span>${btn('Start the fight', 'data-do="fight-go"')}${btn('Not yet', 'data-do="fight-cancel"', 'quiet')}`;
   };
   const aloudBox = (t) => (t ? `<p class="ap-aloud"><small>Read aloud</small> ${esc(t)}</p>` : '');
   const dmNote = (t) => (t ? `<p class="note">${esc(t)}</p>` : '');
@@ -719,13 +741,13 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     if (!a && !w.length) { if (!card.hidden) { card.hidden = true; card.innerHTML = ''; delete card.dataset.key; } return; }
     // #2022 (P3): one card for a place: the fight staged there, and what else there is not used yet ("Found here: …" with Show to…, "A scene here: …" with Open).
     const group = a ? watch.asks.filter((x) => x.placeKey === a.placeKey) : [], fights = group.filter((x) => !x.found), found = group.flatMap((x) => (x.found ?? []).map((f) => ({ ...f, alias: x.alias })));
-    const asking = a && fights.length && watch.asking === a.placeKey ? hiddenOf(S, fights.flatMap((f) => encounterState(S, f.alias, f.id).ids)).length : 0;
+    const asking = a && fights.length && watch.asking === a.placeKey ? startAsk(S, fights.map((f) => ({ key: f.key, rooms: f.rooms ?? [], ids: encounterState(S, f.alias, f.id).ids, who: f.who }))) : '';
     const players = (T()?.lobby?.members ?? []).filter((x) => x.role === 'player' && x.approved !== false);
     const foundRow = (f) => `<div class="ap-found" data-k="${esc(`${f.section}/${f.id}`)}" data-alias="${esc(f.alias)}"><p>${f.section === 'handouts' ? 'Found here' : 'A scene here'}: ${esc(f.title)}</p><div class="row">${f.section === 'handouts' ? showTo(f, players) : btn('Open', 'data-do="ask-open"')}</div></div>`;
     const key = a ? `${a.placeKey}|${asking}|${group.map((x) => x.key).join(',')}|${found.map((f) => f.id).join(',')}|${players.map((p) => p.id).join(',')}` : `wait|${w.map((g) => `${g.key}:${g.ids.join(',')}:${g.shown}`).join('|')}`;
-    const html = a && asking ? `<p>${esc(askWords(asking))}</p><div class="row">${btn('Start the fight', 'data-do="ask-go"')}${btn('Not yet', 'data-do="ask-back"', 'quiet')}</div>`
+    const html = a && asking ? `<p>${esc(asking)}</p><div class="row">${btn('Start the fight', 'data-do="ask-go"')}${btn('Not yet', 'data-do="ask-back"', 'quiet')}</div>`
       : a ? `<p>The party is in ${esc(a.place)}.${fights.length ? ` ${esc(fights.map((x) => x.name).join(' and '))} ${fights.length === 1 ? 'is' : 'are'} staged here.` : ''}</p>${found.map(foundRow).join('')}<div class="row">${fights.length ? btn('Start the fight', 'data-do="ask-fight"') : ''}${btn('Not yet', 'data-do="ask-no"', 'quiet')}</div>`
-      : `<p class="ap-wait">${esc(outLine(w))}.</p><p class="note">Show it brings them into the fight now.</p><div class="row">${w.map((g, i) => btn(w.length > 1 ? `Show ${g.place}` : g.shown ? 'Bring them in' : 'Show it', `data-do="wait-show" data-i="${i}"`)).join('')}${btn('End the fight', 'data-do="wait-end"', 'quiet')}${btn('Not now', 'data-do="wait-no"', 'quiet')}</div>`;
+      : `<p class="ap-wait">${esc(outLine(w))}.</p><p class="note">Show it brings them into the fight now.</p><div class="row">${w.map((g, i) => btn(w.length > 1 ? `Show ${g.place}` : g.shown ? bringWords(g) : 'Show it', `data-do="wait-show" data-i="${i}"`)).join('')}${btn('End the fight', 'data-do="wait-end"', 'quiet')}${btn('Not now', 'data-do="wait-no"', 'quiet')}</div>`;
     if (card.dataset.key !== key || card.hidden) { card.innerHTML = html; card.dataset.key = key; }
     card.hidden = false;
   }
@@ -750,7 +772,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     const fights = watch.asks.filter((x) => x.placeKey === a.placeKey && !x.found);       // one fight of all that is staged in the place
     if (!['ask-fight', 'ask-go'].includes(b.dataset.do) || !fights.length) return;
     const staged = fights.map((f) => ({ key: f.key, rooms: f.rooms ?? [], ids: encounterState(S, f.alias, f.id).ids, who: f.who }));
-    if (b.dataset.do === 'ask-fight' && hiddenOf(S, staged.flatMap((f) => f.ids)).length) { watch.asking = a.placeKey; return drawAsk(); }       // #2078: say first that starting shows the hidden ones
+    if (b.dataset.do === 'ask-fight' && startAsk(S, staged)) { watch.asking = a.placeKey; return drawAsk(); }       // #2078: say first that starting shows the hidden ones
     const { step } = stagedFight(S, staged);
     if (!step) return void toast('The fight is too spread out to start from here. Use Call for initiative.', true);
     watch.asking = null;
@@ -833,7 +855,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
       case 'fight': case 'fight-go': {
         if (!it) return;
         const f = rowFight(alias, it, encounterState(S, alias, id));
-        if (b.dataset.do === 'fight' && hiddenOf(S, f.ids).length) { ui.asking = stateKey(alias, k); return render(true); }       // #2078: the row says first that starting shows the hidden ones
+        if (b.dataset.do === 'fight' && startAsk(S, [f])) { ui.asking = stateKey(alias, k); return render(true); }       // #2078: the row says first that starting shows the hidden ones
         ui.asking = null;
         const { step } = stagedFight(S, [f]);
         return step ? go([step]) : void toast('The fight is too spread out to start from here. Use Call for initiative.', true);
