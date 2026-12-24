@@ -302,7 +302,7 @@ export class Puppet {
     this.held[side] = null;
     h.grip.removeFromParent();
     h.entry.users = Math.max(0, (h.entry.users ?? 1) - 1);
-    for (const m of h.srcs) if (!other?.srcs.has(m)) { this.mats.get(m)?.dispose(); this.mats.delete(m); }       // two of one weapon share their materials
+    for (const m of h.srcs) if (!other?.srcs.has(m) && !this.meshes.some((o) => o.material === this.mats.get(m))) { this.mats.get(m)?.dispose(); this.mats.delete(m); }       // two of one weapon share their materials, and a pack may name the figure's own file
   }
   has(beat) { return !!clipFor(this.def.clips, beat); }
   #action(beat) {

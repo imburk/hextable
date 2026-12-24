@@ -186,9 +186,9 @@ right separately: two shapes, no finger bones, no blend. A held item is fixed to
 ```
 
 - The keys of `byItem`: a weapon's id in the game (`longsword`, `hand-crossbow`, `hb-<pack>-<id>`), `shield`, `torch`, `lamp`, `hooded-lantern` (hood up or down). A magic weapon may have its own
-  line, `item-` and the magic item's id in the game (`item-flame-tongue`); without one it is drawn as the weapon it is made from. (The key the engine gives a magic weapon in `e.hands`, `item-i1`, is only
+  line, `item-` and the magic item's id in the game (`item-sun-blade`); without one it is drawn as the weapon it is made from. (The key the engine gives a magic weapon in `e.hands`, `item-i1`, is only
   its place in that character's list; no line uses it.) An item with no line: the hand closes and nothing is drawn in it.
-- **Where it sits.** The file's origin is the middle of the grip and goes on the `handslot` bone. Units are metres, the same as the hero's, for a figure 2.0 m tall; the item gets the
+- **Where it sits.** The file's origin is the middle of the grip and goes on the `handslot` bone. Units are the figure file's own (a KayKit hero is 2.2 to 2.65 units tall); the item gets the
   hero's own size on the map and no other (`scale` trims one item). The grip is a cylinder of **1.8 cm radius** along Y; model `hand_closed` round that.
 
 | Axis of the item's file | Points |

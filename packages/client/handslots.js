@@ -37,7 +37,7 @@ export function sidesOf(e, was = null, { eyes = true } = {}) {
 }
 
 // The lines of a pack's `byItem` that may draw what a hand holds, the first that is there wins. A magic weapon's own line is `item-` and the magic item's id in the game
-// (`item-flame-tongue` for a Flame Tongue), and the weapon it is made from comes after it. Its key among the attacks (`item-i1`) is only a number of the sheet's list, so it is never a line.
+// (`item-sun-blade` for a Sun Blade), and the weapon it is made from comes after it. Its key among the attacks (`item-i1`) is only a number of the sheet's list, so it is never a line.
 // `carriedLines` of the rules' modelpack.js says the same of everything a creature carries (a test holds the two together).
 export function itemKeys(e, slot) {
   if (!slot) return [];

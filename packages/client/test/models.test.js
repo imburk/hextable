@@ -346,6 +346,9 @@ test('a side with one shape, or with the hand in the arm, uses it for both and h
   const k = m.spawn('plain'); assert.equal(show(k), ' ');
   k.hold('r', true, m.item('sword')); assert.ok(k.held.r);
   k.hands.r.slot = null; k.hold('r', true, null); k.hold('r', true, m.item('sword')); assert.equal(k.held.r, null);
+  // A pack that names the figure's own file as the item: letting go must not take the figure's material away.
+  const own = m.spawn('plain'), mats = own.mats.size; own.hold('r', true, m.item('plain')); own.hold('r', false);
+  assert.equal(own.mats.size, mats); own.dispose();
   k.dispose();
 });
 
