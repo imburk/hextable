@@ -818,6 +818,28 @@ Each line has a `by`, and the card starts the line with the label of that `by`, 
 DEBT lines are added by the build PRs (the spellbook copying until SS5; the Warlock's Book of
 Shadows stays manual).
 
+## Build notes (SS1 and SS2, #2126)
+
+What the build settled, where the design left it open or the code had moved on:
+
+- **Where the numbers are.** `spellsAt`, `book`, `bookRoom`, the rules table (`SPELL_RULES`), `spellChanges`, `spellDiff`, `keepSpellLevels` and `withSpells` are in `derive.js`; the
+  actions in `engine/characters.js`; the window in `engine/rests.js`; closing it at a fight in `engine.js` (`closeWindows`). State version 36.
+- **The game keeps the levels, not the client.** On a level-up and in a window `keepSpellLevels` writes `spellsAt` and what is new in the `book` itself; what a client sends for them is not taken
+  (the spells of a sent `book` are). Only the DM's correction may set a level. So a client that sends neither field loses nothing. A new character's sheet stands as sent: without
+  `spellsAt` its spells read "chosen before levels were kept"; the SS3 build sheet sends the level (question 1's default).
+- **A Wizard with no book** gets one at the next level-up (the prepared spells with no level, and what that level adds) or at the first change after a rest. A newly prepared
+  spell at a level-up that is not in the book goes into it, as one of the level's picks. The book's room is a total (6, and 2 per level after 1; Evocation Savant's in Evocation spells), so a book that was short may be filled up at any level-up.
+- **A correction with no `book` sent** (a client that knows none) adds newly prepared spells to a book there is; what goes past the book's room is marked `copied`. A lowered level takes back what it added.
+- **`spellsAt` of a feat or a species** may name a spell no longer in its list: today's build sheet carries the field along while it changes the spells beside it. `validate` checks its shape only, and the game
+  drops the leftover when it takes the sheet. In a class an entry for a spell not in the list is refused, as designed.
+- **A place that is open** (fewer spells than the number) may be filled at any level-up, or in a window at whose moment that list may change; it counts as no replacement.
+- **A domain spell chosen before the domain gave it** gives its place back at the level that brings it (question 13), and the log says so.
+- **`respell`** takes the whole sheet and refuses one that differs in anything but spells. `done: true` closes the window, with or without a change. The window counts replacements (`used`), so a Wizard's one cantrip is one for the window.
+- **Events:** `respell` (`after`: `long`, `short` or `level`; a level-up says it only when a spell was replaced or freed) and `corrected`, each with `changes` (`of`, `kind`, `in`, `out`, `freed`) and the log's `text`. Players are told them of the party's own characters.
+- **The High Elf's cantrip** is in the window (its species pick was built by `species.md`, S2), so SS5 is left with copying into the book.
+- **What a level-up from the build sheet of today is now refused**, each because the SRD gives it another moment: replacing any prepared spell of a Cleric, Druid, Paladin, Ranger or Wizard; replacing a Wizard's cantrip;
+  replacing more than one cantrip, or for a Bard, Sorcerer or Warlock more than one prepared spell; replacing a spell of a class that did not gain the level; more than one of Magic Initiate's spells or its list; the High Elf's cantrip. The DM's Edit does each.
+
 ## Risks
 
 - **A long list, now with a search** (a new character and a level-up only; after a rest and at other times the list is a
