@@ -391,7 +391,7 @@ asks for it). Tests: `packages/rules/test/ai-casting.test.js`, `ai-casting-repla
 if `awayTurn` has none. Files: `packages/rules/src/ai.js`, `packages/client/app.js`,
 `packages/rules/test/step-away.test.js`. Smoke: the stepping-away pass. Strikes the stand-in part of DEBT T20 (1).
 
-**AC3. Buffs and control.** Decision 8. Needs its own spec amendment first (the value model and
+**AC3. Buffs and control.** Decision 8. Built (#2131; "Build notes: buffs and conditions"). It needed its own spec amendment first (the value model and
 `target.creature.types`). Files, when it comes: `content/schema.js`, `engine/world.js` (`creatures`),
 `content/srd52/spells-*.js` (the type limits, checked against the SRD), `packages/rules/src/ai.js`.
 

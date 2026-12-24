@@ -126,10 +126,11 @@ export function aiStep(s, id, opts) {
 const foeReach = (s, f) => (incapacitatedBy(f) ? 0 : Math.max(0, ...opportunityAttacks(f, s).map((a) => (a.target?.creature?.reach ?? a.reach ?? FT) / FT)));
 // What one turn of a creature is worth: the most its actions do, by the casting AI's own scores (`worth`, HIT for an attack roll): the best entry of its Multiattack, each part at its best
 // alternative, or its best single action; a creature with flat attack records, its best attack. Not a number the players are not sent: it reads the stat block only (no Armor Class, no Hit Points).
-function turnWorth(e) {
+// `whole` (the lasting spells, #2131) counts the Multiattack: its profile has no `time`, so the filter below leaves it out, and the shake was built and is tested on that (DEBT T421).
+function turnWorth(e, whole = false) {
   const val = (def) => { const v = worth(def.effects, () => HIT, 0); return Number.isFinite(v) ? v : 0; };
   if (!e.actions) return Math.max(0, ...(e.attacks ?? []).map((a) => { const v = avgOf(a.damage); return Number.isFinite(v) ? v * HIT : 0; }));
-  const all = profiled(e.actions).filter((x) => x.p.harmful && x.p.time === 'action');
+  const all = profiled(e.actions).filter((x) => x.p.harmful && (x.p.time === 'action' || (whole && x.p.aim === 'multi')));
   const one = (id) => Math.max(0, ...all.filter((x) => x.def.id === id && !x.def.multiattack).map((x) => val(x.def)));
   const multi = all.filter((x) => x.p.aim === 'multi').map((x) => Math.max(0, ...x.p.lists.map((l) => l.reduce((n, en) => n + en.times * Math.max(0, ...(Array.isArray(en.action) ? en.action : [en.action]).map(one)), 0))));
   return Math.max(0, ...multi, ...all.filter((x) => x.p.aim !== 'multi').map((x) => val(x.def)));
@@ -934,7 +935,7 @@ function castStep(s, e, foes, lim) {
   };
   // A buff or a condition (Decision 8 as amended, #2131), at its best aim, and what that is worth in Hit Points of damage, or null.
   // What a foe's turn is worth: a monster reads the hero's attacks and spells; a party creature is not sent a monster's, and takes the foes that can act to be together a match for its own side.
-  const turnOf = (o) => turnWorth(o) * (o.actions ? 1 : 1 + (o.features?.extraAttack ?? 0));
+  const turnOf = (o) => turnWorth(o, true) * (o.actions ? 1 : 1 + (o.features?.extraAttack ?? 0));
   const ableFoes = foes.filter(able), ableMine = upMine.filter(able);
   let match = null;
   const foeTurn = (t) => (e.side === 'party' ? (match ??= ableMine.reduce((n, o) => n + turnOf(o), 0) / Math.max(1, ableFoes.length)) : Math.max(turnOf(t), spellWorth(t)));
