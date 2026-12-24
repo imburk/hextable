@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ROOT, sleep, freePort, scenario, wait, shown, waitShown, open, closeMenu, openTab, openMenu, lobbyPanel } from './lib.mjs';
+import { ROOT, sleep, freePort, scenario, wait, shown, waitShown, open, closeMenu, openTab, lobbyPanel, chipPick } from './lib.mjs';
 
 // ---------- the server restarts under a table (#2104; #2085 item 8) ----------
 // This pass has a server of its own, on its own port, so it can stop it: the runner has built dist already. A DM at 1280x800 and a player at 390x844 sit at a
@@ -79,7 +79,7 @@ async function restart(browser) {
         await waitShown(phone, '#lobby', false);
         await closeMenu(host);
         await wait(phone, () => window.hextable.state?.entities?.fighter);
-        await openMenu(phone, []); await phone.locator('#menu-root #party .pr:has-text("Play as")').first().click(); await closeMenu(phone);
+        await chipPick(phone, 'Play as', 'click');       // from the pick list, the one way to claim (#2097)
         await host.evaluate(() => { document.getElementById('dm-auto').checked = false; window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities.fighter.pos, radius: 14 }); });
         await back(host); await back(phone);
         hostSeat = await seatOf(host); phoneSeat = await seatOf(phone);
