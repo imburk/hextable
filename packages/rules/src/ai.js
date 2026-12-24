@@ -11,7 +11,7 @@ import { opportunityAttacks } from './reactions.js';
 import { CONTENT, SPELLS } from './content/index.js';
 import { escapeParts, shakeParts } from './durations.js';
 import { actionProfile, scaleSteps, stepKind, targetCount, walk } from './effects.js';
-import { breathOf, flyby, incapacitatedBy, speedOf, untrainedGear } from './modifiers.js';
+import { breathOf, flyby, immuneTo, incapacitatedBy, modifiers, speedOf, untrainedGear } from './modifiers.js';
 import { inWater, submerged, waterAt } from './space.js';
 import { apart, apartAt, ground } from './space.js';
 import { canSee, hiddenFrom } from './sight.js';
@@ -647,6 +647,7 @@ const FAIL = 0.5, FAIL_HALF = 0.75;                             // a save that d
 // What a buff on allies or a condition on a foe is worth against damage now (ai-casting.md, Decision 8 as amended by #2131, which gives the reason for each number and says which are guesses).
 const LASTING = Object.freeze({ rounds: 3, again: FAIL, fragile: 1, lost: 1, dulled: 1 - HIT, opened: 1 - HIT, pay: 2, nearly: 0.5 });
 const HELPLESS = new Set(['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious']), DULLED = new Set(['blinded', 'frightened', 'poisoned', 'restrained']);
+const SLEEPLESS = /(construct|ooze|undead)$/;      // the creature types a party caster takes not to sleep (Decision 8: it is not sent a monster's immunities); a swarm's type ends with its creatures'
 const OPEN = new Set(['blinded', 'paralyzed', 'petrified', 'restrained', 'stunned', 'unconscious']);      // attack rolls against it have Advantage
 const refusal = (err) => err?.constructor?.name === 'RuleError';  // what aimArea throws for an area it cannot lay out
 const idOrder = (x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
@@ -709,8 +710,8 @@ function castShape(sp) {
   SHAPE.set(sp, out);
   return out;
 }
-// What a buff or a control spell does that the casting AI has a number for (Decision 8, #2131), or null: for allies { atk, ac }, the average added to attack rolls and to Armor Class; for a foe that fails its save { turns, open, cond },
-// the turns it loses and the turns attacks against it have Advantage, counted over `LASTING.rounds`, and the conditions it is given. Read from the data, as `castShape` is. `choice`: what the cast names.
+// What a buff or a control spell does that the casting AI has a number for (Decision 8, #2131), or null: for allies { atk, ac }, the average added to attack rolls and to Armor Class; for a foe that fails its save { parts },
+// the turns each part takes from it and the turns attacks against it have Advantage, counted over `LASTING.rounds`, with the save asked. Read from the data, as `castShape` is. `choice`: what the cast names.
 const LASTS = new WeakMap();
 function lastingShape(sp) {
   if (!LASTS.has(sp)) LASTS.set(sp, readLasting(sp));
@@ -746,18 +747,15 @@ function readLasting(sp) {
     if (x.on === 'damaged' || x.orDamaged || x.shake) return LASTING.fragile;
     return x.on === 'save' ? long : ['turnEnd', 'turnStart'].includes(x.on) ? 1 : LASTING.rounds;
   };
-  let turns = 0, open = 0;
-  const cond = [];
-  for (const st of parts) {
-    const n = turnsOf(st);
-    if ('command' in st) turns = Math.max(turns, LASTING.lost);
-    else if ('condition' in st) {
-      cond.push(st.condition);
-      turns = Math.max(turns, n * (HELPLESS.has(st.condition) ? LASTING.lost : DULLED.has(st.condition) ? LASTING.dulled : 0));
-      if (OPEN.has(st.condition)) open = Math.max(open, n);
-    } else if (st.modifier.on === 'attack.roll' && whole(st.modifier)) turns = Math.max(turns, n * (st.modifier.op === 'disadvantage' ? LASTING.dulled : st.modifier.op === 'add' ? Math.max(0, -plus(st.modifier.value)) / 20 / HIT : 0));
-  }
-  return turns > 0 ? { kind: 'control', choice, turns, open, cond, never } : null;
+  // Each part: the turns it takes from its target, the turns attacks against it have Advantage, and the conditions a target must take for it to hold (its own, and the one it hangs on).
+  const out = parts.map((st) => {
+    const n = turnsOf(st), needs = [st.condition, st.whileCond].filter((c) => c !== undefined);
+    if ('command' in st) return { turns: LASTING.lost, open: 0, needs };
+    if ('condition' in st) return { turns: n * (HELPLESS.has(st.condition) ? LASTING.lost : DULLED.has(st.condition) ? LASTING.dulled : 0), open: OPEN.has(st.condition) ? n : 0, needs };
+    const m = st.modifier, share = m.on !== 'attack.roll' || !whole(m) ? 0 : m.op === 'disadvantage' ? LASTING.dulled : m.op === 'add' ? Math.max(0, -plus(m.value)) / 20 / HIT : 0;
+    return { turns: n * share, open: 0, needs };
+  }).filter((x) => x.turns > 0);
+  return out.length ? { kind: 'control', choice, parts: out, never, save: top[0].save, sleep: top[0].sleep ?? null } : null;
 }
 // The lines of a pack monster's Spellcasting (and Misty Step and the like) the casting AI may cast through (DEBT M6, stage 3; ai-casting.md, "Build notes: M6 stage 3"):
 // the features `makeEntity` makes of its stat block (engine/sheets.js `blockCasts`), at will or with a use left. Only for a creature made from a pack monster, as the engine's
@@ -935,7 +933,9 @@ function castStep(s, e, foes, lim) {
   };
   // A buff or a condition (Decision 8 as amended, #2131), at its best aim, and what that is worth in Hit Points of damage, or null.
   // What a foe's turn is worth: a monster reads the hero's attacks and spells; a party creature is not sent a monster's, and takes the foes that can act to be together a match for its own side.
-  const turnOf = (o) => turnWorth(o, true) * (o.actions ? 1 : 1 + (o.features?.extraAttack ?? 0));
+  // A mount its rider steers makes no attack of its own (SRD, Controlling a Mount: Dash, Disengage or Dodge), nor does a companion that can't attack.
+  const seen = asked(s), noStrike = (o) => !!o.bond?.noAttack || !!steering(seen, o);
+  const turnOf = (o) => (noStrike(o) ? 0 : turnWorth(o, true)) * (o.actions ? 1 : 1 + (o.features?.extraAttack ?? 0));
   const ableFoes = foes.filter(able), ableMine = upMine.filter(able);
   let match = null;
   const foeTurn = (t) => (e.side === 'party' ? (match ??= ableMine.reduce((n, o) => n + turnOf(o), 0) / Math.max(1, ableFoes.length)) : Math.max(turnOf(t), spellWorth(t)));
@@ -956,8 +956,17 @@ function castStep(s, e, foes, lim) {
       return list.length ? done(list, value, targeting(list.map((t) => t.id))) : null;
     }
     const allies = ableMine.filter((o) => o.id !== id).reduce((n, o) => n + turnOf(o), 0);
-    const value = (t) => (!able(t) || under(sp, t) || (sh.cond.length && sh.cond.every((c) => t.cond?.[c])) ? 0 : FAIL * (sh.turns * foeTurn(t) + LASTING.opened * sh.open * allies));
-    const fits = (t) => value(t) > 0 && (!sp.types || sp.types.includes(typeKnown(t))) && !sh.never.includes(typeKnown(t));
+    // Who the save cannot touch, and which conditions a creature cannot be given. A monster reads the true state, by the engine's own tests: an automatic success (the Elf's Trance, and Immunity to Exhaustion, against Sleep) and
+    // condition immunity (its own, an aura's, a spell's). A party creature is not sent a monster's immunities: it goes by the type it takes the creature for.
+    const reads = e.side !== 'party';
+    const safe = (t) => sh.never.includes(typeKnown(t)) || (reads ? ['save', `save.${sh.save}`].some((hook) => modifiers(seen, t, hook, { target: t, ability: sh.save, magic: true, ...(sh.sleep ? { sleep: sh.sleep } : {}) }, '').autoSucceed) : !!sh.sleep && SLEEPLESS.test(typeKnown(t) ?? ''));
+    const takes = (t) => (x) => !(x.needs.length && x.needs.every((c) => t.cond?.[c])) && !(reads && x.needs.some((c) => immuneTo(seen, t, c, e, true)));
+    const value = (t) => {
+      if (!able(t) || under(sp, t)) return 0;
+      const hold = sh.parts.filter(takes(t)), top = (k) => Math.max(0, ...hold.map((x) => x[k]));
+      return hold.length ? FAIL * (top('turns') * foeTurn(t) + LASTING.opened * top('open') * allies) : 0;
+    };
+    const fits = (t) => (!sp.types || sp.types.includes(typeKnown(t))) && value(t) > 0 && !safe(t);
     if (sp.aim === 'creature') {
       const list = order.filter((t) => fits(t) && reaches(sp, t)).sort((a, c) => value(c) - value(a) || near(a, c)).slice(0, most);
       return list.length ? done(list, value, targeting(list.map((t) => t.id))) : null;

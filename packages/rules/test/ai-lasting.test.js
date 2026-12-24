@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { aiCastable, aiStep } from "../src/ai.js";
-import { SPELLS } from "../src/content/index.js";
+import { CONTENT, SPELLS } from "../src/content/index.js";
 import { apply, current } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
 import { unknown } from "../src/vision.js";
@@ -152,5 +152,81 @@ for (const grid of GRIDS) {
         assert.deepEqual(aiStep(s, plain.id), want, `${monster} (${side})`);
       }
     }
+  });
+}
+
+// ---------- who a spell cannot touch (the review of #2131) ----------
+const trance = CONTENT.species.elf.features.find((f) => f.id === "trance");
+const elf = (e) => { e.feats = [...(e.feats ?? []), { id: trance.id, name: trance.name, modifiers: trance.grants.modifiers }]; };
+const mighty = (s) => { for (const id of PARTY) { const e = s.entities[id]; e.hp = e.maxHp = 90; for (const x of e.attacks) x.damage = "9d8+9"; } };
+// The Cultist Fanatic's Hold Person line made another spell's, so that one monster asks every question.
+const line = (s, id, spell) => { s.entities[id].feats.find((f) => f.freeCast?.spells.includes("hold-person")).freeCast.spells = [spell]; };
+
+for (const grid of GRIDS) {
+  test(`${grid}: a monster does not spend Sleep on heroes it cannot touch: the Elf's Trance, Immunity to Exhaustion; with one who sleeps among them, that one alone`, () => {
+    for (const monster of ["oni", "couatl"]) {
+      const at = (n, how) => field(grid, [[monster, 5, 2]], 0, (s) => { mighty(s); for (const id of PARTY.slice(0, n)) how(s.entities[id]); });
+      const immune = (e) => { e.conditionImmune = ["exhaustion"]; };
+      const open = at(0, elf), a = step(open.s, open.id);
+      assert.equal(a.spell, "sleep", `${monster}: ${JSON.stringify(a)}`);
+      for (const how of [elf, immune]) {
+        const all = at(4, how);
+        assert.notEqual(aiStep(all.s, all.id).spell, "sleep", monster);
+        const three = at(3, how), b = aiStep(three.s, three.id);
+        if (b.spell === "sleep") assert.deepEqual(b.targets, ["wizard"]);
+      }
+    }
+  });
+
+  test(`${grid}: a party caster takes a Construct, an Ooze or an Undead not to sleep, by the type players are sent; its immunities say nothing`, () => {
+    const pick = (monster, prepare) => { const f = field(grid, [[monster, 4, 2], [monster, 4, 3], [monster, 5, 2]].slice(0, monster === "ochre-jelly" ? 1 : 3), "cleric", (s, ids) => { knows(["sleep"])(s); s.entities.cleric.attacks = []; prepare?.(s, ids); }); return aiStep(f.s, f.id); };
+    for (const monster of ["skeleton", "animated-armor", "ochre-jelly"]) assert.notEqual(pick(monster).spell, "sleep", monster);
+    const bandits = pick("bandit");
+    assert.equal(bandits.spell, "sleep");
+    // An immunity players are not sent changes no choice.
+    assert.deepEqual(pick("bandit", (s, ids) => { for (const id of ids) s.entities[id].conditionImmune = ["exhaustion", "incapacitated"]; }), bandits);
+  });
+
+  test(`${grid}: a monster reads condition immunity: a creature's own, and an aura's`, () => {
+    const hold = (n) => field(grid, [["cultist-fanatic", 5, 2]], 0, (s) => { mighty(s); for (const id of PARTY.slice(0, n)) s.entities[id].conditionImmune = ["paralyzed"]; });
+    const none = hold(4);
+    assert.notEqual(aiStep(none.s, none.id).spell, "hold-person");
+    const one = hold(3), a = step(one.s, one.id);
+    assert.deepEqual([a.spell, a.target], ["hold-person", "wizard"]);
+    for (const [spell, cond] of [["fear", "frightened"], ["hypnotic-pattern", "charmed"]]) {
+      const under = (immune) => field(grid, [["cultist-fanatic", 3, 2]], 0, (s, ids) => {
+        mighty(s); line(s, ids[0], spell);
+        if (immune) s.entities.cleric.feats = [...(s.entities.cleric.feats ?? []), { id: "aura", name: "Aura", aura: { range: 30, immune: [cond] } }];
+      });
+      const bare = under(false), b = step(bare.s, bare.id);
+      assert.equal(b.spell, spell);
+      const kept = under(true);
+      assert.notEqual(aiStep(kept.s, kept.id).spell, spell, `${spell} under an aura`);
+    }
+  });
+
+  test(`${grid}: Bless passes over one who makes no attack: a mount its rider steers, a companion that can't attack`, () => {
+    const blessed = (make) => {
+      let beast = null;
+      const f = field(grid, [["bandit", 5, 2], ["bandit", 5, 3]], "cleric", (s) => {
+        knows(["sacred-flame", "bless"])(s);
+        beast = ok(apply(s, { type: "spawn", monster: "warhorse", at: { q: -1, r: 0 } }, DM)).events.find((x) => x.type === "spawned").id;
+        s.entities[beast].side = "party";
+        make(s, beast);
+      });
+      const a = step(f.s, f.id);
+      assert.equal(a.spell, "bless");
+      return { targets: a.targets, beast };
+    };
+    const alone = blessed(() => {});
+    assert.ok(alone.targets.includes(alone.beast), "a horse that fights for itself is worth it");
+    const ridden = blessed((s, h) => {
+      ok(apply(s, { type: "place", actor: "fighter", to: { q: -2, r: 0 } }, DM));
+      ok(apply(s, { type: "mount", actor: "fighter", mount: h }, DM));
+      assert.equal(s.entities.fighter.riding.controlled, true);
+    });
+    assert.ok(!ridden.targets.includes(ridden.beast), JSON.stringify(ridden));
+    const tame = blessed((s, h) => { ok(apply(s, { type: "bond", actor: h, to: "fighter", kind: "pet", noAttack: true }, DM)); });
+    assert.ok(!tame.targets.includes(tame.beast), JSON.stringify(tame));
   });
 }
