@@ -4207,6 +4207,7 @@ function showLobby(msg = '') {
   HC.reset();
   const own = savedSession(), last = own ? null : lastSession(), sess = own ?? last, solo = hasSoloGame(windowSoloKey());
   $('lobby-rejoining').hidden = true; lobbyWaiting(null);
+  wasOffline = false; document.body.classList.remove('offline'); $('offline-bar').hidden = true; $('offline-why').hidden = true;       // #2106: no table behind the lobby, so its lost-link bar goes too
   $('lobby-remember').hidden = !sess;
   $('lobby-else').hidden = !last;
   if (own) { $('lobby-table').textContent = `This window remembers table ${own.code}.`; $('lobby-rejoin').textContent = 'Rejoin'; }
