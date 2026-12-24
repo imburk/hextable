@@ -13,7 +13,7 @@ const codeOf = (page) => page.evaluate(() => document.querySelector('#dm-table c
 
 async function host(page, url, name) {
   await open(page, url); await page.fill('#lobby-name', name); await page.click('#lobby-host');
-  await wait(page, () => window.hextable?.state?.entities);
+  await wait(page, () => window.hextable?.state?.entities, null, 20000);       // a third window's first drawing takes 5 s in software WebGL, more under load
   await wait(page, () => document.querySelector('#dm-table code')?.textContent.length === 6);
   return codeOf(page);
 }

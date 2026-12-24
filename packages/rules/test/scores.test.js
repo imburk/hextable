@@ -288,3 +288,18 @@ test("a reroll shows in the DM's line: both rolls, which stands, and a table tha
   assert.doesNotMatch(dmLine(sheet, { reroll: "below", below: 9, result: "new" }), /More rerolls/, "8 is below 9");
   assert.match(dmLine(sheet, { reroll: "below", below: 8, result: "new" }), /More rerolls/, "8 is not below 8");
 });
+
+test("#2110: every class's row of the Standard Array by Class table, read from the SRD text", async () => {
+  const { readFileSync } = await import("node:fs");
+  const text = readFileSync(new URL("../../../reference/srd52/srd52-flow.txt", import.meta.url), "utf8");
+  const at = text.indexOf("\nStandard Array by Class\n");       // SRD line 2923
+  assert.ok(at > 0, "the table is in the text");
+  const words = text.slice(at).split(/\s+/);
+  const names = Object.keys(CONTENT.classes);
+  assert.equal(names.length, 12);
+  for (const c of names) {
+    const i = words.indexOf(CONTENT.classes[c].name);
+    assert.ok(i > 0, c);
+    assert.deepEqual(ABILITIES.map((a) => ARRAY_BY_CLASS[c][a]), words.slice(i + 1, i + 7).map(Number), c);
+  }
+});

@@ -370,6 +370,8 @@
         <label class="check"><input type="checkbox" id="set-turnsound"> Sound when it is my turn</label>
         <label class="check"><input type="checkbox" id="set-turnsheet"> Open my sheet when my turn starts</label>
         <label class="check"><input type="checkbox" id="set-turntimer" checked> Show the turn timer when a turn goes long</label>
+        <label class="check"><input type="checkbox" id="set-askend" checked> Ask before I end a turn I have not used</label>
+        <label class="check"><input type="checkbox" id="set-tips" checked> Show the first-steps tips in a solo game</label>
       </section>
       <section id="set-sec-chars" data-sec="chars" data-tip="Who plays whom, the table's packs" hidden><h3>Characters and packs</h3>
         <p class="note" id="set-chars-note"></p>
@@ -434,6 +436,10 @@
         <h2><button type="button" id="start-play" class="start-choice" data-choice="play" aria-expanded="false" aria-controls="start-play-panel"><span class="sc-name">Play</span><span class="sc-note">Join a game, or play on your own</span></button></h2>
         <div id="start-play-panel" class="start-panel" hidden>
           <div id="start-name"><label for="lobby-name">Your name</label><input id="lobby-name" maxlength="24" placeholder="Name"></div>
+          <section id="mill-play" class="mill-offer" aria-label="The Flooded Mill" hidden>
+            <button type="button" id="lobby-mill">Play The Flooded Mill (about 30 minutes)</button>
+            <p class="note" id="lobby-mill-note">A short adventure for one player and four ready-made heroes. Nothing to set up.</p>
+          </section>
           <h3 class="start-h">Join a game</h3>
           <label for="lobby-code">Table code</label>
           <div class="row"><input id="lobby-code" maxlength="6" placeholder="ABC123"><button type="button" id="lobby-join">Join</button></div>
@@ -464,6 +470,10 @@
         <div id="start-host-panel" class="start-panel" hidden>
           <h3 class="start-h" id="host-what-h">What are you running?</h3>
           <div id="host-what" role="group" aria-labelledby="host-what-h">
+            <section class="host-opt mill-offer" id="host-opt-mill" aria-label="The Flooded Mill" hidden>
+              <button type="button" id="host-mill">Host The Flooded Mill</button>
+              <p class="note" id="host-mill-note">Three to five level 1 heroes. No file to choose.</p>
+            </section>
             <section class="host-opt" id="host-opt-module" aria-labelledby="host-module-h">
               <h4 id="host-module-h">A module</h4>
               <p class="note" id="host-module-note">Choose the module&rsquo;s file. It is checked and reported here, and the table opens on its map and party.</p>

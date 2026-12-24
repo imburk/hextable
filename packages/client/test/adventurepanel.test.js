@@ -530,7 +530,7 @@ test('Places: the headings come in the route (the map\'s room order), numbered, 
   const [yard, cellar, loft] = rows;
   assert.equal(yard.stand, 'here', 'the party begins in the yard');
   assert.equal(cellar.line, 'Cellar \u00b7 ahead \u00b7 1 note, 1 fight, 1 handout', '#2073: the box numbers no room');
-  assert.equal(loft.line, 'Grain loft \u00b7 ahead \u00b7 1 note, 1 fight');
+  assert.equal(loft.line, 'Grain loft \u00b7 ahead \u00b7 1 note, 1 fight, 1 scene');
   assert.ok(cellar.next && !loft.next, 'the first place ahead is Next');
   assert.ok(yard.done, 'the gate scene was opened at Begin: the yard is ticked');
   // #2073: a number is the author's alone, so no unnumbered room can double one ("1. Outside the gate" beside "1. Gate passage"
@@ -572,7 +572,7 @@ test('Places of a module with no places at all: one heading, No place given, and
   for (const sc of bare.data.scenes) delete sc.at;
   bare.data.start = { ...bare.data.start, scene: undefined };
   const rows = placesOf(s, bare);
-  assert.deepEqual(rows.map((r) => [r.kind, r.name, r.n, r.stand, r.line]), [['none', 'No place given', null, null, 'No place given \u00b7 1 scene, 1 handout']]);
+  assert.deepEqual(rows.map((r) => [r.kind, r.name, r.n, r.stand, r.line]), [['none', 'No place given', null, null, 'No place given \u00b7 2 scenes, 1 handout']]);
   assert.ok(P.PART_ORDER.includes('handouts') && P.PART_ORDER.includes('scenes'), 'the parts by kind stay');
 });
 
@@ -731,6 +731,7 @@ test('#2073: a split party is here in every room a hero stands in, one that hold
   const bare = structuredClone(mod);
   bare.data.notes = bare.data.notes.filter((n) => n.at?.region !== 'loft');
   bare.data.encounters = bare.data.encounters.filter((e) => e.region !== 'loft');
+  bare.data.scenes = bare.data.scenes.filter((x) => x.at?.region !== 'loft');       // the ending (#2112)
   const page = panelPage(t, { module: bare });
   assert.equal(page.headed('loft'), null, 'nothing of the module is in the loft, and nobody: not listed');
   withParty(page.s, 'cellar');

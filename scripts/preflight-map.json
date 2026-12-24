@@ -517,6 +517,23 @@
   },
   {
     "when": [
+      "packages/client/buildsheet.js",
+      "packages/client/builddefaults.js"
+    ],
+    "tests": [
+      "packages/client/test/builddefaults.test.js",
+      "packages/client/test/buildsheet.test.js",
+      "packages/rules/test/scores.test.js"
+    ],
+    "smoke": [
+      "mychars",
+      "bringchar",
+      "levelup"
+    ],
+    "why": "#2110: what a new character opens with, the SRD starting kits and the spells offered; the smoke passes that build a character through this screen"
+  },
+  {
+    "when": [
       "packages/client/conclusion.js",
       "packages/rules/src/rewards.js"
     ],
@@ -630,6 +647,24 @@
       "adventure"
     ],
     "why": "the solo module store, Start from a module and Add a module (A4, #1328), the import dialog (A5) and the DM's module panel (A6, #1544) are driven only by the adventure smoke pass, which builds the A1 example into a zip"
+  },
+  {
+    "when": [
+      "packages/client/millstart.js",
+      "packages/client/startflow.js",
+      "packages/client/startscreen.js",
+      "examples/adventures/**",
+      "scripts/adventure.mjs",
+      "scripts/build.mjs",
+      "scripts/smoke/millstart.mjs"
+    ],
+    "tests": [
+      "packages/client/test/millstart.test.js"
+    ],
+    "smoke": [
+      "newgame"
+    ],
+    "why": "#2112: The Flooded Mill is built into dist/ and started in one tap; its guide (millstart.js) names cells, regions, encounters and the lever of the example's own map, so a change there can strand a solo player. The pass that plays it to the end runs with newgame"
   },
   {
     "when": [
@@ -1683,7 +1718,12 @@
       "packages/client/index.html"
     ],
     "tests": [],
-    "smoke": ["armed", "items", "dieconfirm", "nextaims"],
+    "smoke": [
+      "armed",
+      "items",
+      "dieconfirm",
+      "nextaims"
+    ],
     "why": "#2063: the menu button, the turn chip, End turn and the die's name broke these four in CI only (PR #2070): a tap at the corner lands on the menu button, the sheet no longer says End turn, the die is called Your character, and a creature partly under the turn chip is still in view"
   },
   {
@@ -1810,5 +1850,57 @@
     ],
     "smoke": [],
     "why": "#2108: groupmove.test.js pins app.js's line for a Party-walk tap past what has been shown"
+  },
+  {
+    "when": [
+      "packages/client/bodyplans.js",
+      "packages/client/figures.js",
+      "packages/client/render-three.js",
+      "packages/rules/src/view-seen.js",
+      "packages/rules/src/content/srd52/monsters-*.js",
+      "packages/rules/src/content/srd52/summons.js"
+    ],
+    "tests": [
+      "packages/client/test/bodyplans.test.js",
+      "packages/client/test/figures.test.js"
+    ],
+    "smoke": [
+      "models"
+    ],
+    "why": "#2111: every monster of the pack must stand as a plan (a new one without a known type is a pawn), each shape has a budget and a box, and a shape is read only from what view-seen.js sends; both tests copy the client to a temp folder, so preflight's import scan misses them; the models pass runs figures.mjs"
+  },
+  {
+    "when": [
+      "packages/client/firststeps.js",
+      "packages/client/hostcard.js",
+      "packages/client/armedtap.js",
+      "packages/client/todo.js",
+      "packages/client/todogroups.js",
+      "scripts/smoke/lib.mjs"
+    ],
+    "tests": [
+      "packages/client/test/firststeps.test.js",
+      "packages/client/test/invite-link.test.js",
+      "packages/client/test/endturn-ask.test.js",
+      "packages/client/test/offer-badge.test.js"
+    ],
+    "smoke": [
+      "lobbywait"
+    ],
+    "why": "#2109: the first-steps lines, the invite link, End turn's one question, the offers on the badge and the attack question that waits are pinned in app.js by these; scripts/smoke/firststeps.mjs runs under lobbywait, and every other pass starts with the lines and the question off (lib.mjs `oldHand`)"
+  },
+  {
+    "when": [
+      "README.md",
+      "docs/ROADMAP.md",
+      "docs/PATH-TO-0.2.md",
+      "packages/rules/src/content/srd52/**",
+      "packages/rules/src/content/maps/**"
+    ],
+    "tests": [
+      "packages/rules/test/readme-counts.test.js"
+    ],
+    "smoke": [],
+    "why": "#2113: the counts quoted in README, ROADMAP and PATH-TO-0.2 are checked against the content"
   }
 ]

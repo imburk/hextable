@@ -10,6 +10,7 @@ import { trimRolls } from './shared/hitpoints.js';
 import { STANDARD_ARRAY, POINT_COST, POINT_BUDGET, BACKGROUNDS, ARRAY_BY_CLASS, DEFAULT_RULE, BELOW, cleanRule, ruleText, pointsSpent, pointsLeft, rollScores, rollScore, mayReroll, rerollWhy, rerollOpen, topThree, tableRule,
   standing, applyBackground, checkScores, scoresLine, dmLine, setText, dayText } from './shared/scores.js';
 import { keyedRng } from './shared/rng.js';
+import { suggestedScores, missingLines, kitOf, kitGear, suggestSpells } from './builddefaults.js';
 import { hide as scrollOff } from './scrolltip.js';
 import { initSpellCards, openSpellCard, markSpell } from './spellcard.js';
 import { el, accordion, pickRow, chip, groupHead, disclosure } from './pickui.js';
@@ -337,9 +338,10 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   document.body.append(panel);
   window.matchMedia('(min-width: 900px)').addEventListener?.('change', () => { if (!panel.hidden) build(); });       // the live sheet is a strip or a panel by the width
 
+  const tens = () => Object.fromEntries(ABILITIES.map((a) => [a, 10]));
   function fresh(cls = classIds[0]) {
     const c = CONTENT.classes[cls];
-    return { name: '', class: cls, subclass: undefined, level: 1, abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, abilText: null, hand: null, sc: freshScores(keepRead(RULE_KEY)),
+    return { name: '', class: cls, subclass: undefined, level: 1, abilities: suggestedScores(cls), own: false, abilText: null, hand: null, sc: freshScores(keepRead(RULE_KEY)),
       skills: [], skillAt: {}, expertise: [], choices: {}, feats: [], armour: null, shield: false, weapons: [], spells: [], also: [], color: DEFAULT_COLOR, keep: {}, c };
   }
   // The sheet the engine takes: choices only, nothing empty.
@@ -364,7 +366,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   }
   function fromSheet(s) {
     const ks = Array.isArray(s.classes) ? s.classes : [s], first = ks[0] ?? s, x = fresh(first.class);
-    Object.assign(x, { name: s.name ?? '', subclass: first.subclass, level: first.level, abilities: { ...x.abilities, ...s.abilities }, skills: [...(s.skills ?? [])],
+    Object.assign(x, { name: s.name ?? '', subclass: first.subclass, level: first.level, abilities: { ...tens(), ...s.abilities }, own: true, skills: [...(s.skills ?? [])],
       expertise: [...(s.expertise ?? [])], choices: { ...(s.choices ?? {}) }, feats: structuredClone(s.feats ?? []), armour: s.armour ?? null, shield: shieldHeld(s.shield), weapons: [...(s.weapons ?? [])],
       spells: [...(first.spells ?? [])], also: ks.slice(1).map((k) => ({ class: k.class, level: k.level, subclass: k.subclass, spells: [...(k.spells ?? [])] })), color: s.look?.color ?? DEFAULT_COLOR });
     x.keep = keptOf(s); x.sc = scoresDraft(s, keepRead(RULE_KEY)); x.hand = { ...x.abilities };
@@ -388,7 +390,8 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     try {
       if (!classIds.includes(saved.class)) return null;
       const x = Object.assign(fresh(saved.class), saved, { c: CONTENT.classes[saved.class] });
-      x.abilities = { ...fresh().abilities, ...saved.abilities };
+      x.abilities = { ...tens(), ...saved.abilities };
+      if (saved.own === undefined) x.own = true;       // a draft kept before the scores were suggested: what it holds is the player's
       x.shield = shieldHeld(x.shield);       // a draft keeps a table's own Shield by its id, as a sheet does
       for (const a of ABILITIES) if (!Number.isInteger(x.abilities[a])) x.abilities[a] = NaN;       // an empty box was kept as null
       if (typeof x.name !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(x.color)) return null;
@@ -486,7 +489,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   }
 
   function build() {
-    const prevBody = refs.accBody, bodyScroll = prevBody?.scrollTop ?? 0, bodyOf = refs.accOpen, focus = document.activeElement?.id;
+    const prevBody = refs.accBody, bodyScroll = prevBody?.scrollTop ?? 0, listScroll = refs.accList?.scrollTop ?? 0, bodyOf = refs.accOpen, focus = document.activeElement?.id;
     panel.textContent = ''; scrollOff();
     for (const k of Object.keys(refs)) delete refs[k];
     if (b.sc.roll?.by === 'table' && !b.sc.saved && inGame()) b.sc.roll.rule = tableRollRule(getState().settings, b.sc.roll.rolls, b.sc.roll.result);       // the rule it is kept under is the table's, as it stands when saved
@@ -501,10 +504,11 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const nd = needs(L), secs = sectionList(L, c, locked, nd);
     if (acc !== null && !secs.some((x) => x.id === acc)) acc = 'who';
     const a = accordion({ sections: secs, open: acc, id: 'qb-acc', onOpen: (id) => { acc = id; build(); } });
-    refs.accBody = a.body; refs.accOpen = acc;
+    refs.accBody = a.body; refs.accOpen = acc; refs.accList = a.node;
     refs.derived = el('div', { id: 'qb-derived', class: 'qb-live', 'aria-label': 'The sheet so far' });
     refs.problems = el('ul', { class: 'qe-problems', id: 'qb-problems', 'aria-live': 'polite' });
     refs.why = el('p', { class: 'qb-why', id: 'qb-save-why', 'aria-live': 'polite' });
+    refs.missing = el('div', { class: 'qb-missing', id: 'qb-missing', role: 'group', 'aria-label': 'Still to choose' });
     const roll = rolledTable() && (mode === 'levelup' || (mode === 'add' && total() > 1));
     const label = mode === 'levelup' ? `${roll ? 'Roll hit points and level up' : 'Level up'} to ${total()}` : mode === 'edit' ? 'Save changes' : mode === 'mine' ? 'Save to My characters' : roll ? 'Roll hit points and add to the table' : 'Add to the table';
     refs.save = el('button', { type: 'button', id: 'qb-save', class: 'qe-save', text: label, onclick: save });
@@ -512,9 +516,9 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     refs.rollHp = rollsPending() ? el('button', { type: 'button', id: 'qb-roll-hp', class: 'qe-save', text: 'Roll hit points', onclick: () => { pending = 'hpRolled'; refs.rollHp.disabled = true; update(); act({ type: 'rollHp', actor: target.id }); setTimeout(() => { if (pending === 'hpRolled') { pending = null; if (!panel.hidden) update(); } }, 4000); } }) : null;
     refs.needs = nd;
     panel.append(head, el('div', { class: 'qb-main' }, refs.derived, el('div', { class: 'qb-left' }, a.node)),
-      el('div', { class: 'qb-foot' }, refs.why, refs.problems, el('div', { class: 'row' }, ...(refs.rollHp ? [refs.rollHp] : []), refs.save, el('button', { type: 'button', id: 'qb-cancel', text: mode === 'mine' ? '← Back' : 'Cancel', onclick: close }))));
+      el('div', { class: 'qb-foot' }, refs.why, refs.problems, refs.missing, el('div', { class: 'row' }, ...(refs.rollHp ? [refs.rollHp] : []), refs.save, el('button', { type: 'button', id: 'qb-cancel', text: mode === 'mine' ? '← Back' : 'Cancel', onclick: close }))));
     update();
-    if (refs.accBody && bodyOf === acc) refs.accBody.scrollTop = bodyScroll;
+    if (bodyOf === acc) { refs.accList.scrollTop = listScroll; if (refs.accBody) refs.accBody.scrollTop = bodyScroll; }
     if (focus && focus !== 'qb-name' && !/^qb-abil/.test(focus)) document.getElementById(focus)?.focus({ preventScroll: true });
   }
 
@@ -532,8 +536,10 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const fields = [
       selectField('Class', `class${sfx}`, classIds.filter((id) => !held.includes(id)).map((id) => [id, CONTENT.classes[id].name]), k.class, (v) => {
         if (i === 0) {
-          const keepB = { name: b.name, color: b.color, abilities: b.abilities, abilText: b.abilText, hand: b.hand, sc: b.sc, level: b.level, also: b.also, keep: b.keep };   // a new class starts with no feats
+          const keepB = { name: b.name, color: b.color, abilities: b.abilities, own: b.own, abilText: b.abilText, hand: b.hand, sc: b.sc, level: b.level, also: b.also, keep: b.keep };   // a new class starts with no feats
+          const wasKit = b.kitGear ?? [];
           b = Object.assign(fresh(v), keepB);
+          placeSuggested(); dropKitGear(wasKit);
         } else b.also[i - 1] = { class: v, level: k.level, subclass: undefined, spells: [] };
         if (b.also.length) prune();
         autoSubclass(); build();
@@ -543,6 +549,33 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const note = subclassNote(c, k.subclass);
     return { fields, note: note ? el('p', { class: 'note', id: `qb-subclass-note${sfx}`, text: note }) : null, c };
   }
+  // The starting kit's other items go on the sheet's gear; `b.kitGear` remembers which lines those are, so another class takes them away again.
+  function dropKitGear(lines) {
+    if (!lines.length || !b.keep.gear) return;
+    const rest = b.keep.gear.filter((t) => !lines.includes(t)), { gear, ...others } = b.keep;
+    void gear;
+    b.keep = rest.length ? { ...others, gear: rest } : others;
+  }
+  function takeKit() {
+    const k = kitOf(b.class);
+    if (!k) return;
+    b.armour = k.armour; b.shield = k.shield; b.weapons = [...k.weapons];
+    dropKitGear(b.kitGear ?? []);
+    const had = b.keep.gear ?? [], add = kitGear(b.class).filter((t) => !had.includes(t));
+    b.kitGear = add;
+    if (had.length + add.length) b.keep = { ...b.keep, gear: [...had, ...add] };
+  }
+  // Our suggestion for each class that casts: added to what is already chosen, up to what the class may take.
+  const suggestFor = (q) => suggestSpells(q.c.id, { spells: CONTENT.spells, chosen: spellsOf(q.i), skip: new Set(safeDerive(sheet())?.record?.spells ?? []), cantrips: q.cantrips, prepared: q.prepared, top: q.top });
+  function takeSpells(L) { for (const q of L.casters) spellsOf(q.i).push(...suggestFor(q)); }
+  const spellsToTake = (L) => L.casters.some((q) => suggestFor(q).length);       // whether a tap would still add anything
+  // A class change places the new class's suggested scores, only while the player has not touched them (b.own).
+  function placeSuggested() {
+    if (b.own) return;
+    const next = suggestedScores(b.class);
+    if (b.hand) b.hand = { ...next };
+    if (b.sc.method === 'hand') { b.abilities = next; b.abilText = null; }
+  }
   // Swap the class in place `i` with the one in place `to`. The sheet is sent in this order and the engine says whether it may be (a class's skills, hit point rolls and the
   // training of the first class are checked by `validate`; a level-up refuses any change of order). Each class keeps its level, subclass and spells; the skills ticked stay ticked.
   function moveClass(i, to) {
@@ -550,6 +583,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     [list[i], list[to]] = [list[to], list[i]];
     const first = list[0];
     Object.assign(b, { class: first.class, level: first.level, subclass: first.subclass, spells: first.spells, c: CONTENT.classes[first.class], also: list.slice(1), skillAt: {} });
+    placeSuggested();
     moved = `${cname(list[to].class)} is now ${to === 0 ? 'the first class' : `class ${to + 1}`}.`;
     prune(); build();
     const keep = document.getElementById(`qb-class-${to < i ? 'up' : 'down'}-${to + 1}`) ?? document.getElementById(`qb-class-${to < i ? 'down' : 'up'}-${to + 1}`);
@@ -811,6 +845,10 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const armour = Object.values(CONTENT.armour).filter((a) => a.category !== 'shield'), shield = CONTENT.armour.shield, wp = Object.values(CONTENT.weapons);
     const sec = el('section', { class: 'qb-gear' });
     sec.append(el('p', { class: 'pk-lead' }, el('b', { text: `${c.name} training. ` }), trainLine(c, trained, words)));
+    const k = kitOf(b.class);
+    if (k && mode !== 'levelup') sec.append(el('div', { class: 'qb-kit' }, el('button', { type: 'button', id: 'qb-kit', text: `Take the ${c.name} starting kit`, onclick: () => { takeKit(); build(); } }),
+      el('p', { class: 'note', id: 'qb-kit-list', text: `The SRD's starting equipment (choice A): ${k.items.map((t) => t.replace(/ chosen for the tool proficiency above$/, '')).join(', ')}. Weapons, armour and Shield are ticked for you; the rest is listed as gear.` })));
+    if (b.keep.gear?.length) sec.append(el('p', { class: 'note', id: 'qb-gear-list', text: `Also carried: ${b.keep.gear.join(', ')}.` }));
     if (bare.length) {
       const off = !!(b.armour || b.shield);
       sec.append(el('div', { class: `pk-note${off ? ' alert' : ''}`, id: 'qb-bare-note' }, el('div', {}, el('b', { text: off ? 'Right now these are OFF: ' : 'Armour or a Shield turns off ' }), `${bare.join(', ')}${off ? ', because of the armour or Shield.' : `. A ${c.name} keeps them by wearing nothing.`}`)));
@@ -863,7 +901,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
       const out = el('output', { class: 'qe-mod', id: `qb-mod-${a}`, text: signed(mod(b.abilities[a])) });
       const input = el('input', { id: `qb-abil-${a}`, type: 'text', inputMode: 'numeric', autocomplete: 'off', maxLength: 2, value: placeholder(a),
         oninput: (ev) => {
-          (b.abilText ??= {})[a] = ev.target.value;
+          (b.abilText ??= {})[a] = ev.target.value; b.own = true;
           const n = Number(ev.target.value.trim() === '' ? NaN : ev.target.value);
           b.abilities[a] = Number.isInteger(n) ? n : NaN; out.textContent = Number.isInteger(n) ? signed(mod(n)) : '–'; update();
         } });
@@ -902,6 +940,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
       el('button', { type: 'button', id: `qb-method-${m}`, class: 'sc-method', 'aria-pressed': String(sc.method === m), text: name, onclick: () => setMethod(m) }))));
     if (sc.method === 'hand') {
       sec.append(handBoxes(c),
+        ...(b.own || mode === 'levelup' ? [] : [el('p', { class: 'note', id: 'qb-sc-suggested', text: `These are the scores the SRD suggests for a ${c.name} (15, 14, 13, 12, 10 and 8). Change any of them.` })]),
         el('p', { class: 'note', id: 'qb-sc-line', text: 'Enter each score as it stands after background. A feat chosen below that raises a score adds its points, and so do features that raise one (Primal Champion). Or choose a way above to make them; what you type here is kept.' }), ...(bonusLine ? [bonusLine] : []));
       return sec;
     }
@@ -1098,10 +1137,13 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     }
     return sec;
   }
+  const suggestBox = (L) => el('div', { class: 'qb-kit' }, el('button', { type: 'button', id: 'qb-suggest-spells', text: 'Take the suggested spells', disabled: !spellsToTake(L), onclick: () => { takeSpells(L); build(); } }),
+    el('p', { class: 'note', id: 'qb-suggest-note', text: 'Our suggestion, not a rule: a short list of spells the game plays fully. It adds to what you have ticked; change any of them.' }));
   function spellsSection(L) {
     const multi = L.casters.length > 1, always = new Set(derive(sheet())?.record?.spells ?? []);
-    if (!multi) return spellBlock(L, L.casters[0], always, false);
+    if (!multi) { const one = spellBlock(L, L.casters[0], always, false); one.querySelector('h3').after(suggestBox(L)); return one; }
     const sec = el('section', { class: 'qb-spells-all' });
+    sec.append(suggestBox(L));
     sec.append(el('p', { class: 'pk-lead', id: 'qb-spell-slots', text: `Spell slots, shared by every class: ${slotsText() || 'none'}.` }));
     for (const q of L.casters) sec.append(spellBlock(L, q, always, multi));
     return sec;
@@ -1224,6 +1266,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const hard = nd.filter((x) => !x.soft);       // #1924 (7): a soft note is not a reason Save is greyed
     refs.why.textContent = problems.length ? (hard.length ? `Save is greyed. To choose: ${hard.map((x) => x.t).join(', ')}.` : 'Save is greyed. See below.') : '';
     refs.why.hidden = !problems.length; refs.why.classList.toggle('has-needs', hard.length > 0);
+    drawMissing();
     const D = refs.derived; D.textContent = '';
     D.classList.toggle('wide', wide());
     if (!d) return void D.append(el('p', { class: 'note', text: 'These cannot be worked out until the sheet is filled in.' }));
@@ -1258,6 +1301,30 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
       if (!liveFolded) list.scrollTop = 0;
     }
     if (flash.length) { const f = flash[0]; list.scrollTop = Math.max(0, f.offsetTop - list.offsetTop - 2); }
+  }
+
+  // #2110: what is not chosen yet, one button a line, each opening its section. A warning only: Save stays the engine's word.
+  function missingNow(L) {
+    return missingLines({ weapons: b.weapons, armour: b.armour, offerArmour: !!kitOf(b.class)?.armour, skills: L.skills - b.skills.length,
+      casters: L.casters.map((q) => { const n = counts(q); return { name: q.c.name, cantrips: [n.cantrips, q.cantrips], prepared: [n.prepared, q.prepared] }; }) });
+  }
+  function jump(sec) {
+    acc = sec; build();
+    const bar = document.getElementById(`qb-acc-bar-${sec}`);
+    bar?.scrollIntoView({ block: 'nearest' }); bar?.focus({ preventScroll: true });
+  }
+  function drawMissing() {
+    const lines = missingNow(limits());
+    refs.missing.textContent = '';
+    refs.missing.hidden = !lines.length;
+    for (const x of lines) refs.missing.append(el('button', { type: 'button', class: 'qb-miss', id: `qb-miss-${x.key}`, 'data-sec': x.sec, text: wide() ? x.t : x.short, 'aria-label': x.t, onclick: () => jump(x.sec) }));       // a phone has one short row of them
+    // One tap for the kit and the spells: only for what is still empty, so it never takes away a choice.
+    const L = limits(), gear = mode !== 'levelup' && !!kitOf(b.class) && !b.weapons.length && !b.armour && !b.shield, spells = spellsToTake(L);
+    if (gear || spells) {
+      refs.missing.hidden = false;
+      refs.missing.append(el('button', { type: 'button', class: 'qb-fill', id: 'qb-fill', text: gear && spells ? 'Starting kit and suggested spells' : gear ? 'Take the starting kit' : 'Take the suggested spells',
+        onclick: () => { if (gear) takeKit(); if (spells) takeSpells(limits()); build(); } }));
+    }
   }
 
   // What the table said of this page's own roll (the events a roller is sent whole): written to `heard`, and to the draft if its roll is a table's.

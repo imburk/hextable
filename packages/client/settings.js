@@ -8,6 +8,7 @@ import { THEMES, LOOK, lookLocked } from './themes.js';
 import { PRESETS, presetId, presetOf, keyList } from './keys.js';
 import { esc } from './esc.js';
 import { SIZES, MARGINS } from './uiscale.js';
+import { asksEnd, END_ASK_PREF } from './firststeps.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -151,6 +152,10 @@ export function initSettings(ctx) {
   // The turn timer (waiting.js, #1819): on by default; off hides it on this device only. Nothing is sent to the table.
   $('set-turntimer').checked = prefs.get('hextable.turnTimer') !== false;
   $('set-turntimer').onchange = (ev) => prefs.set('hextable.turnTimer', ev.target.checked);
+
+  // #2109: End turn asks once before a turn with an Action left and a foe in reach ends (firststeps.js). On unless this device turns it off.
+  $('set-askend').checked = asksEnd(prefs);
+  $('set-askend').onchange = (ev) => prefs.set(END_ASK_PREF, ev.target.checked);
 
   // #2020 (turn-from-sheet.md, Decision 3): my sheet opens by itself when a turn I run starts (app.js `turnStarts`). Off by default: on a phone it covers the map.
   $('set-turnsheet').checked = prefs.get('hextable.sheetOnTurn') === true;

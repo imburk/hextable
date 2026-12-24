@@ -13,6 +13,21 @@ project. It is SRD-only and CC-BY-4.0, and a test builds it, lints it and checks
 every monster id against the SRD pack. Copy it to start your own. Its one picture
 is a flat placeholder drawn for the project.
 
+It also ships with the game. `npm run build` builds it into
+`dist/adventures/flooded-mill.hextable-adventure.zip` (the same bytes each time; a
+problem in the folder fails the build), and the start screen offers it with no file
+to choose: **Play The Flooded Mill** starts it solo, **Host The Flooded Mill** opens a
+table on it. A build made without the example's folder does not offer it.
+
+Solo there is no DM, so `packages/client/millstart.js` guides the player: the goal in
+a line beside the menu button, and a card for each part of the story with a button for
+what a DM would do (the fights, the search, a rest, helping up a hero who is down, the
+lever, the ending). It reads the read-aloud text from the module, and it knows the
+example's map: if you move the ladder, the loft or the lever, or rename an encounter,
+change it too (`packages/client/test/millstart.test.js` plays the story through and
+fails if you forget). Solo the cellar has four of the six rats and the party is given
+the lantern. The same module started from a file has no guide and plays as any module.
+
 ## The folder
 
 A module is a folder, not a zip. Write the folder; the script builds the zip.

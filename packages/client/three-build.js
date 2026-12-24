@@ -103,6 +103,13 @@ export function model(x, y, z, yaw, tilt, sc = 1) {
   const c = Math.cos(yaw), s = Math.sin(yaw), ct = Math.cos(tilt), st = Math.sin(tilt);
   return [c * sc, 0, -s * sc, 0, s * st * sc, ct * sc, c * st * sc, 0, s * ct * sc, -st * sc, c * ct * sc, 0, x, y, z, 1];
 }
+// The same for a figure that does not fall as a pawn does (#2111, figures.js `fallOf`): tipped over on its side by `roll` of the tilt and sunk toward the floor by
+// `sink` (a share of its height at a full fall). `k` is its girth: a body on its side is raised by about half its
+// thickness and drawn back by its height, so it lies on the floor and over its own space.
+export function lay({ roll = 0, sink = 0 }, x, y, z, yaw, tilt, k = 1) {
+  const t = tilt * roll, c = Math.cos(yaw), s = Math.sin(yaw), ct = Math.cos(t), st = Math.sin(t), h = 1 - sink * Math.min(1, tilt / 1.45);
+  return [c * ct, st, -s * ct, 0, -c * st * h, ct * h, s * st * h, 0, s, 0, c, 0, x + 0.42 * k * st * c, y + 0.24 * k * st, z - 0.42 * k * st * s, 1];
+}
 
 // A fingerprint of what the sight rules say the party sees now, so the ground is rebuilt when it changes.
 export function sightSig(sight) {

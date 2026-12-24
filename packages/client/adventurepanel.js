@@ -510,7 +510,7 @@ export function askStep(asked, here, { silent = false, fight = false } = {}) {
 // The editor and section state is kept per module: two modules may share an item id.
 export const stateKey = (alias, k) => `${alias}/${k}`;
 
-export function initAdventurePanel({ mount, state, isDM, act, busy = () => false, toast = () => {}, transport = () => null, monsters = () => ({}), show = () => {}, prefs = null, onMarks = () => {} }) {
+export function initAdventurePanel({ mount, state, isDM, act, busy = () => false, toast = () => {}, transport = () => null, monsters = () => ({}), show = () => {}, prefs = null, onMarks = () => {}, quiet = () => false }) {
   const copies = new Map();            // alias -> { hash, manifest, data }
   const ui = { asking: null, picked: null, editing: new Set(), part: new Map(), armed: null, left: null, placeOpen: new Map(), finger: false, scroll: false, hereSig: null };       // placeOpen: alias/place -> the DM's own fold of a heading; finger: the DM's finger or button is on the list; scroll: the place the party is in is to be scrolled to       // part: alias -> the part of its page that is open; armed: the Go there first that waits for its second tap; left: the row Show on the map was tapped on
   let where = new Map();               // `rowPlaces` of the module shown, as last drawn
@@ -739,7 +739,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   // The marks of the map in play (P4), as `marksFor` gives them: worked out on each update and when the switch is turned.
   function marks() {
     const from = String(S?.map?.from ?? ''), alias = from.split('/')[0], m = copies.get(alias), r = rec(alias);
-    if (!S || !isDM() || !m || !r || r.missing || !marksOn()) return [];
+    if (!S || !isDM() || !m || !r || r.missing || !marksOn() || quiet()) return [];
     try { return marksFor(byPlace(m, r, placeOpts(S, alias, r)), S, { alias, mod: m, rec: r, solo: solo() }); } catch { return []; }
   }
 
@@ -748,7 +748,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   card.id = 'ap-ask'; card.className = 'ap-ask'; card.hidden = true; card.setAttribute('role', 'group'); card.setAttribute('aria-label', 'A staged fight');
   (mount.ownerDocument?.body ?? document.body).appendChild(card);
   function drawAsk() {
-    const a = isDM() ? watch.asks[0] : null, w = isDM() && !a ? watch.waits : [];
+    const a = isDM() && !quiet() ? watch.asks[0] : null, w = isDM() && !a ? watch.waits : [];
     if (!a && !w.length) { if (!card.hidden) { card.hidden = true; card.innerHTML = ''; delete card.dataset.key; } return; }
     // #2022 (P3): one card for a place: the fight staged there, and what else there is not used yet ("Found here: …" with Show to…, "A scene here: …" with Open).
     const group = a ? watch.asks.filter((x) => x.placeKey === a.placeKey) : [], fights = group.filter((x) => !x.found), found = group.flatMap((x) => (x.found ?? []).map((f) => ({ ...f, alias: x.alias })));
