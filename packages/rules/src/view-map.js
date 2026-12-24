@@ -280,8 +280,13 @@ function shownMap(state) {
   }
   const has = (levelId, h) => !!levels.find((l) => l.id === levelId)?.tiles[col(h)];
   const hiddenNow = (o) => { const st = stateOf(o) ?? o.state; return !!stateDef(o, st)?.hidden && ['move', 'sight'].every((w) => stateDef(o, st).blocks.includes(w)); };
+  const sentObject = (o) => { const st = stateOf(o); return st !== undefined && !stateDef(o, st)?.hidden && objectHexes(shownAs(o), G).some((h) => { const id = levelOfSide(map, shownAs(o), h); return !!id && has(id, h); }) && pileOpen(o); };
+  // An object sent whose own level has nothing else sent (#2102, 1: a ground-floor door seen from the head of a stair up from the cellar, the room behind it not shown) brings its level's name and height, with no
+  // tiles, so the player's map can put the door at its height (engine/world.js `nearObject`). Nothing of the level is told but that it is there, which the door says already.
+  const placedOn = new Set(map.objects.filter(sentObject).map((o) => o.level));
+  const docLevels = map.levels.filter((l) => placedOn.has(l.id) || levels.some((x) => x.id === l.id)).map((l) => levels.find((x) => x.id === l.id) ?? { id: l.id, name: l.name, z: l.z, tiles: {} });
   const doc = {
-    format: map.format, id: map.id, name: map.name, grid: map.grid, cellFeet: map.cellFeet, levels,
+    format: map.format, id: map.id, name: map.name, grid: map.grid, cellFeet: map.cellFeet, levels: docLevels,
     // What is drawn round the map (#2067): presentation only, sent whole as the name is (`lintMap` closes its keys).
     ...(map.backdrop && { backdrop: structuredClone(map.backdrop) }),
     // An undiscovered door is sent as the wall it passes for. Walls are sorted and renumbered so
@@ -301,7 +306,7 @@ function shownMap(state) {
     // never what an object is wired to, and where a ladder or stairs lead only once that place is.
     // A pile with nothing on it but what was dropped by a creature the party does not know of is not sent (E17,
     // review of #291): it would show where that creature is and what it carried.
-    objects: map.objects.filter((o) => { const st = stateOf(o); return st !== undefined && !stateDef(o, st)?.hidden && objectHexes(shownAs(o), G).some((h) => { const id = levelOfSide(map, shownAs(o), h); return !!id && has(id, h); }) && pileOpen(o); })
+    objects: map.objects.filter(sentObject)
       .map((o) => {
         const out = { id: o.id, def: o.def, level: o.level, at: structuredClone(shownAs(o).at), state: stateOf(o) };
         // The name it was given only once every cell it touches is shown (#1749, vision.js `nameSent`): a door between the room they stand in and one not revealed is sent, and told by its kind's name.
@@ -322,10 +327,6 @@ function shownMap(state) {
   // The outside of a building the party can be outside of (#2034): its roof and its outer walls, none of what is in it.
   const shell = shellOf(map, G, levels, new Set(doc.objects.map((o) => o.id)));
   if (shell) doc.shell = shell;
-  // An object sent whose own level has nothing else sent (#2102, 1: a ground-floor door seen from the head of a stair up from the cellar, the room behind it not shown) brings its level's name and height, with no
-  // tiles, so the player's map can put the door at its height (engine/world.js `nearObject`). Nothing of the level is told but that it is there, which the door says already.
-  const need = new Set(doc.objects.map((o) => o.level).filter((id) => !levels.some((l) => l.id === id)));
-  if (need.size) doc.levels = map.levels.filter((l) => need.has(l.id) || levels.some((x) => x.id === l.id)).map((l) => levels.find((x) => x.id === l.id) ?? { id: l.id, name: l.name, z: l.z, tiles: {} });
   // What the party sees now: under los the tiles in someone's line of sight, under light those made
   // out, with the light of each that is not bright. Only tiles that are sent.
   let sight;
