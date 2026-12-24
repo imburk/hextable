@@ -5,19 +5,19 @@
 // It is called again after each action until it ends the turn. It is simple and deterministic:
 // the same state always gives the same answer. Whoever calls it ends the turn if the engine
 // refuses what it returns, so a refusal can never loop.
-import { moveOptions as ways, aloft, holdsOf, current, up, hostile, inFight, unblocked, FT, fromPool, actionSpent, partRefusal, areaTargets, aimArea, castAbilOf, dying, mod, hideProblem, ownerOf, awayHow, commandedNow, steering, opportunityAttack, shelledReach, apply, blocked, bonusActsOf, teleportSpot } from './engine.js';
+import { moveOptions as ways, aloft, holdsOf, current, up, hostile, inFight, unblocked, FT, fromPool, actionSpent, partRefusal, areaTargets, aimArea, castAbilOf, dying, mod, hideProblem, ownerOf, awayHow, commandedNow, steering, opportunityAttack, shelledReach, apply, blocked, bonusActsOf, teleportSpot, homebrewBlock } from './engine.js';
 import { attackRefusal, spareStrike, steadiest } from './weapons.js';
 import { opportunityAttacks } from './reactions.js';
 import { CONTENT, SPELLS } from './content/index.js';
 import { escapeParts, shakeParts } from './durations.js';
 import { actionProfile, scaleSteps, stepKind, targetCount, walk } from './effects.js';
-import { breathOf, flyby, incapacitatedBy, speedOf, untrainedGear } from './modifiers.js';
+import { breathOf, flyby, immuneTo, incapacitatedBy, modifiers, speedOf, untrainedGear } from './modifiers.js';
 import { inWater, submerged, waterAt } from './space.js';
 import { apart, apartAt, ground } from './space.js';
 import { canSee, hiddenFrom } from './sight.js';
 import { makesRangedWeapon, rangedBarred, silentAt } from './terrain.js';
 import { gridOf, key } from './grid.js';
-import { flownWay, route } from './engine/world.js';          // Flyby asked of the way it means to take (not through engine.js, which this lane may not touch)
+import { creatureType, flownWay, route } from './engine/world.js';          // Flyby asked of the way it means to take (not through engine.js, which this lane may not touch)
 import { unknown, withPartyView } from './vision.js';
 
 // A foe's targets: the creatures in the fight, and a servant whose master is in it (not the Mage Hand, which is no creature; as `targetable` in engine/world.js).
@@ -126,10 +126,11 @@ export function aiStep(s, id, opts) {
 const foeReach = (s, f) => (incapacitatedBy(f) ? 0 : Math.max(0, ...opportunityAttacks(f, s).map((a) => (a.target?.creature?.reach ?? a.reach ?? FT) / FT)));
 // What one turn of a creature is worth: the most its actions do, by the casting AI's own scores (`worth`, HIT for an attack roll): the best entry of its Multiattack, each part at its best
 // alternative, or its best single action; a creature with flat attack records, its best attack. Not a number the players are not sent: it reads the stat block only (no Armor Class, no Hit Points).
-function turnWorth(e) {
+// `whole` (the lasting spells, #2131) counts the Multiattack: its profile has no `time`, so the filter below leaves it out, and the shake was built and is tested on that (DEBT T421).
+function turnWorth(e, whole = false) {
   const val = (def) => { const v = worth(def.effects, () => HIT, 0); return Number.isFinite(v) ? v : 0; };
   if (!e.actions) return Math.max(0, ...(e.attacks ?? []).map((a) => { const v = avgOf(a.damage); return Number.isFinite(v) ? v * HIT : 0; }));
-  const all = profiled(e.actions).filter((x) => x.p.harmful && x.p.time === 'action');
+  const all = profiled(e.actions).filter((x) => x.p.harmful && (x.p.time === 'action' || (whole && x.p.aim === 'multi')));
   const one = (id) => Math.max(0, ...all.filter((x) => x.def.id === id && !x.def.multiattack).map((x) => val(x.def)));
   const multi = all.filter((x) => x.p.aim === 'multi').map((x) => Math.max(0, ...x.p.lists.map((l) => l.reduce((n, en) => n + en.times * Math.max(0, ...(Array.isArray(en.action) ? en.action : [en.action]).map(one)), 0))));
   return Math.max(0, ...multi, ...all.filter((x) => x.p.aim !== 'multi').map((x) => val(x.def)));
@@ -643,6 +644,11 @@ function withAttacks(s, e, foes, lim = {}) {
 const SHAPE = new WeakMap();
 const HIT = 0.65, DISADV = HIT * HIT;                           // an attack roll lands; the same with Disadvantage (ai-casting.md, Decision 4)
 const FAIL = 0.5, FAIL_HALF = 0.75;                             // a save that does nothing on a success; one that still halves the damage
+// What a buff on allies or a condition on a foe is worth against damage now (ai-casting.md, Decision 8 as amended by #2131, which gives the reason for each number and says which are guesses).
+const LASTING = Object.freeze({ rounds: 3, again: FAIL, fragile: 1, lost: 1, dulled: 1 - HIT, opened: 1 - HIT, pay: 2, nearly: 0.5 });
+const HELPLESS = new Set(['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious']), DULLED = new Set(['blinded', 'frightened', 'poisoned', 'restrained']);
+const SLEEPLESS = /(construct|ooze|undead)$/;      // the creature types a party caster takes not to sleep (Decision 8: it is not sent a monster's immunities); a swarm's type ends with its creatures'
+const OPEN = new Set(['blinded', 'paralyzed', 'petrified', 'restrained', 'stunned', 'unconscious']);      // attack rolls against it have Advantage
 const refusal = (err) => err?.constructor?.name === 'RuleError';  // what aimArea throws for an area it cannot lay out
 const idOrder = (x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
 // The average of "NdM+k" (or "k"): NaN for anything else.
@@ -704,6 +710,53 @@ function castShape(sp) {
   SHAPE.set(sp, out);
   return out;
 }
+// What a buff or a control spell does that the casting AI has a number for (Decision 8, #2131), or null: for allies { atk, ac }, the average added to attack rolls and to Armor Class; for a foe that fails its save { parts },
+// the turns each part takes from it and the turns attacks against it have Advantage, counted over `LASTING.rounds`, with the save asked. Read from the data, as `castShape` is. `choice`: what the cast names.
+const LASTS = new WeakMap();
+function lastingShape(sp) {
+  if (!LASTS.has(sp)) LASTS.set(sp, readLasting(sp));
+  return LASTS.get(sp);
+}
+function readLasting(sp) {
+  const d = sp.def, of = d?.choice?.of;
+  if (!d || d.hit || d.again || !sp.turn || !(sp.aim === 'creature' || (sp.aim === 'area' && !(sp.area.count > 1))) || sp.repeat || sp.dead || sp.noArmour || sp.orObject || d.zone || d.terrain || sp.summon || sp.teleport) return null;
+  const choice = of === 'command' ? 'halt' : of === 'condition' && d.choice.from?.includes('blinded') ? 'blinded' : null;
+  if (d.choice && !choice) return null;
+  const top = d.effects.filter((st) => !(of === 'command' && stepKind(st) === 'manual'));       // Command's note to the DM goes with every cast of it
+  const plus = (v) => (typeof v === 'number' ? v : typeof v === 'string' ? (v.startsWith('-') ? -avgOf(v.slice(1)) : avgOf(v)) : NaN);
+  const whole = (m) => m.scope === undefined && m.when === undefined && m.against === undefined;
+  if (!sp.harmful) {
+    if (sp.aim !== 'creature' || sp.types || !top.every((st) => stepKind(st) === 'modifier' && st.to === undefined && st.when === undefined && whole(st.modifier))) return null;
+    const sum = (on) => top.reduce((n, st) => n + (st.modifier.on === on && st.modifier.op === 'add' ? plus(st.modifier.value) : 0), 0);
+    const out = { atk: sum('attack.roll'), ac: sum('ac') };
+    return out.atk >= 0 && out.ac >= 0 && out.atk + out.ac > 0 ? { kind: 'buff', choice, ...out } : null;
+  }
+  if (top.length !== 1 || stepKind(top[0]) !== 'save' || top[0].advantageIf || top[0].around !== undefined || !top[0].onFail?.length) return null;
+  const parts = top[0].onFail.filter((st) => st.ifChoice === undefined || st.ifChoice.includes(choice));
+  // One that damage ends as a `whole` (Modify Memory) is for talking to somebody, not for a fight.
+  if (!parts.every((st) => ['condition', 'modifier', 'command'].includes(stepKind(st)) && !st.ends?.whole)) return null;
+  const never = Object.entries(top[0].types ?? {}).filter(([, how]) => how === 'succeed').map(([k]) => k);      // Flesh to Stone: a Construct makes the save
+  const long = Array.from({ length: LASTING.rounds }, (_, i) => LASTING.again ** i).reduce((a, c) => a + c, 0);
+  // How many of its turns a part holds for: as long as the condition it hangs on (`whileCond`), else by how it ends.
+  const turnsOf = (st) => {
+    const hung = st.whileCond && parts.find((x) => x.condition === st.whileCond && x !== st);
+    if (hung) return turnsOf(hung);
+    const x = st.ends;
+    if (d.duration === 'instant' && !x) return 1;
+    if (!x) return LASTING.rounds;
+    if (x.on === 'damaged' || x.orDamaged || x.shake) return LASTING.fragile;
+    return x.on === 'save' ? long : ['turnEnd', 'turnStart'].includes(x.on) ? 1 : LASTING.rounds;
+  };
+  // Each part: the turns it takes from its target, the turns attacks against it have Advantage, and the conditions a target must take for it to hold (its own, and the one it hangs on).
+  const out = parts.map((st) => {
+    const n = turnsOf(st), needs = [st.condition, st.whileCond].filter((c) => c !== undefined);
+    if ('command' in st) return { turns: LASTING.lost, open: 0, needs };
+    if ('condition' in st) return { turns: n * (HELPLESS.has(st.condition) ? LASTING.lost : DULLED.has(st.condition) ? LASTING.dulled : 0), open: OPEN.has(st.condition) ? n : 0, needs };
+    const m = st.modifier, share = m.on !== 'attack.roll' || !whole(m) ? 0 : m.op === 'disadvantage' ? LASTING.dulled : m.op === 'add' ? Math.max(0, -plus(m.value)) / 20 / HIT : 0;
+    return { turns: n * share, open: 0, needs };
+  }).filter((x) => x.turns > 0);
+  return out.length ? { kind: 'control', choice, parts: out, never, save: top[0].save, sleep: top[0].sleep ?? null } : null;
+}
 // The lines of a pack monster's Spellcasting (and Misty Step and the like) the casting AI may cast through (DEBT M6, stage 3; ai-casting.md, "Build notes: M6 stage 3"):
 // the features `makeEntity` makes of its stat block (engine/sheets.js `blockCasts`), at will or with a use left. Only for a creature made from a pack monster, as the engine's
 // own `blockVia` (engine/casting.js); a line cast on itself only (`self`) is left to the DM, and a hero's kinds of line (a cost, a list, a casting time, darkness) are not a stat block's.
@@ -723,8 +776,8 @@ function teleportsOf(e, spent) {
   }
   return out;
 }
-// Does the casting AI cast this spell, and as damage or healing? ('damage', 'heal' or null; the tests print the list from the pack.)
-export const aiCastable = (sp) => castShape(sp)?.kind ?? null;
+// Does the casting AI cast this spell, and as damage or healing? ('damage', 'heal', 'buff', 'control' or null; the tests print the list from the pack.)
+export const aiCastable = (sp) => (castShape(sp) ?? lastingShape(sp))?.kind ?? null;
 
 // One action of a built spellcaster's turn, or null if it has none to cast (then `withAttacks` plays on: a weapon, a move, the end
 // of its turn). The order is Decision 5: (1) a creature of its side at 0 Hit Points; (2) one badly hurt, in a hard fight; (3) the best
@@ -740,11 +793,13 @@ function castStep(s, e, foes, lim) {
   const flags = enc.flags ?? {};
   const known = [];
   const hushed = silentAt(s, e.pos);        // standing in a Sphere of Silence (Silence): no spell with a Verbal component can be cast, so it is not tried
+  const holding = (s.effects ?? []).some((fx) => fx.conc && fx.source === id);
   const take = (sid, i, line) => {
-    const sp = Object.hasOwn(SPELLS, sid) ? SPELLS[sid] : null, sh = sp && castShape(sp);
+    const sp = Object.hasOwn(SPELLS, sid) ? SPELLS[sid] : null, sh = sp && (castShape(sp) ?? lastingShape(sp));
     if (sh && hushed && sp.def.components?.includes('v')) return;
     // A line's spell: cast through it (`via`), at the line's level (`freeCast.level`, else the spell's own); free when the line is at will.
     const by = line ? { via: line.id, at: line.freeCast.level ?? sp.level, atWill: !!line.freeCast.atWill } : {};
+    if (sh && sp.def.concentration && holding) return;       // never a second Concentration spell (Decision 6)
     if (sh && !(lim.noAttack && sh.attack)) known.push({ sp, i, kind: sh.kind, ...by });
   };
   if (hero) e.spells.forEach((sid, i) => take(sid, i, null));
@@ -876,6 +931,59 @@ function castStep(s, e, foes, lim) {
     }
     return top;
   };
+  // A buff or a condition (Decision 8 as amended, #2131), at its best aim, and what that is worth in Hit Points of damage, or null.
+  // What a foe's turn is worth: a monster reads the hero's attacks and spells; a party creature is not sent a monster's, and takes the foes that can act to be together a match for its own side.
+  // A mount its rider steers makes no attack of its own (SRD, Controlling a Mount: Dash, Disengage or Dodge), nor does a companion that can't attack.
+  const seen = asked(s), noStrike = (o) => !!o.bond?.noAttack || !!steering(seen, o);
+  // Each creature is weighed once for the decision, however many spells and sorts ask.
+  const once = (fn) => { const had = new Map(); return (o) => { if (!had.has(o.id)) had.set(o.id, fn(o)); return had.get(o.id); }; };
+  const turnOf = once((o) => (noStrike(o) ? 0 : turnWorth(o, true)) * (o.actions ? 1 : 1 + (o.features?.extraAttack ?? 0)));
+  const ableFoes = foes.filter(able), ableMine = upMine.filter(able);
+  let match = null;
+  const heroTurn = once((t) => Math.max(turnOf(t), spellWorth(t)));
+  const foeTurn = (t) => (e.side === 'party' ? (match ??= ableMine.reduce((n, o) => n + turnOf(o), 0) / Math.max(1, ableFoes.length)) : heroTurn(t));
+  // The type it takes a creature for: what players are sent of a foe (its stat block, or its form's; nothing of a homebrew one) for a party creature. Null: it does not know.
+  const typeKnown = (t) => (e.side !== 'party' || t.side === 'party' ? creatureType(t) : homebrewBlock(t) ? null : CONTENT.monsters[t.form ? t.form.block : t.tpl]?.type ?? null);
+  const under = (sp, t) => (s.effects ?? []).some((fx) => fx.spell === sp.id && fx.parts?.some((p) => !p.ended && p.target === t.id));
+  // One foe left that can act, and it is Bloodied: the one thing of its Hit Points players are told (unless the table hides it).
+  const nearlyOver = ableFoes.length <= 1 && !(e.side === 'party' && s.settings?.foeHealth === 'hidden') && ableFoes.every((t) => t.hp <= t.maxHp * LASTING.nearly);
+  // What the caster's action is worth on an ordinary turn, with a foe in reach: a slot on a buff or a condition is weighed against that too, so that a caster with nobody in reach yet, or with its action already spent, does not throw a slot at a small gain.
+  const usual = () => Math.max(lim.noAttack ? 0 : turnOf(e), ...known.filter((x) => x.kind === 'damage' && free(x, x.sp.level === 0 ? 0 : 1)).map((x) => perTarget(x.sp, x.at ?? 0)));
+  const lasting = (x, slot) => {
+    const sp = x.sp, sh = lastingShape(sp), most = targetCount(sp.def, e.level, Math.max(slot, sp.level));
+    const done = (list, value, fields) => { const score = list.reduce((n, t) => n + value(t), 0); return score > 0 ? { x, slot, score, hits: list.length, several: list.length > 1, lasting: true, first: rank.get(list[0].id) ?? 0, action: cast(x, slot, { ...fields, ...(sh.choice ? { choice: sh.choice } : {}) }) } : null; };
+    if (sh.kind === 'buff') {
+      const crowd = Math.min(1, ableFoes.length / Math.max(1, ableMine.length)), worst = Math.max(0, ...ableFoes.map(foeTurn));
+      const value = (t) => LASTING.rounds * (turnOf(t) * sh.atk + worst * crowd * sh.ac) / 20 / HIT;
+      const list = ableMine.filter((t) => !under(sp, t) && value(t) > 0 && reaches(sp, t, e, false)).sort((a, c) => value(c) - value(a) || near(a, c)).slice(0, most);
+      return list.length ? done(list, value, targeting(list.map((t) => t.id))) : null;
+    }
+    const allies = ableMine.filter((o) => o.id !== id).reduce((n, o) => n + turnOf(o), 0);
+    // Who the save cannot touch, and which conditions a creature cannot be given. A monster reads the true state, by the engine's own tests: an automatic success (the Elf's Trance, and Immunity to Exhaustion, against Sleep) and
+    // condition immunity (its own, an aura's, a spell's). A party creature is not sent a monster's immunities: it goes by the type it takes the creature for.
+    const reads = e.side !== 'party';
+    const safe = (t) => sh.never.includes(typeKnown(t)) || (reads ? ['save', `save.${sh.save}`].some((hook) => modifiers(seen, t, hook, { target: t, ability: sh.save, magic: true, ...(sh.sleep ? { sleep: sh.sleep } : {}) }, '').autoSucceed) : !!sh.sleep && SLEEPLESS.test(typeKnown(t) ?? ''));
+    const takes = (t) => (x) => !(x.needs.length && x.needs.every((c) => t.cond?.[c])) && !(reads && x.needs.some((c) => immuneTo(seen, t, c, e, true)));
+    const value = once((t) => {
+      if (!able(t) || under(sp, t)) return 0;
+      const hold = sh.parts.filter(takes(t)), top = (k) => Math.max(0, ...hold.map((x) => x[k]));
+      return hold.length ? FAIL * (top('turns') * foeTurn(t) + LASTING.opened * top('open') * allies) : 0;
+    });
+    const fits = (t) => (!sp.types || sp.types.includes(typeKnown(t))) && value(t) > 0 && !safe(t);
+    if (sp.aim === 'creature') {
+      const list = order.filter((t) => fits(t) && reaches(sp, t)).sort((a, c) => value(c) - value(a) || near(a, c)).slice(0, most);
+      return list.length ? done(list, value, targeting(list.map((t) => t.id))) : null;
+    }
+    let best = null;
+    for (const t0 of sp.area.shape === 'emanation' ? [null] : order) {
+      const at = t0 ? hex(t0) : undefined, got = caught(sp, at);
+      if (!got || (!sp.area.choose && got.some((t) => !hostile(t, e)))) continue;
+      const list = order.filter((t) => got.includes(t) && inFight(s, t.id) && fits(t)).slice(0, sp.area.choose ? most : undefined);
+      const o = list.length ? done(list, value, { ...(at ? { hex: at } : {}), ...(sp.area.choose ? { targets: list.map((t) => t.id) } : {}) }) : null;
+      if (o && (!best || o.score > best.score)) best = o;
+    }
+    return best;
+  };
   // The cheapest way: the lowest slot, then the spell's place in `spells`.
   const cheaper = (a, c) => a.slot - c.slot || a.x.i - c.x.i;
   const heal = (time, keep, anchor) => {
@@ -913,13 +1021,17 @@ function castStep(s, e, foes, lim) {
     if (chosen) return chosen;
     const frees = [], paid = [], unreached = [];
     for (const x of known) {
-      if (x.kind !== 'damage' || !usable(x)) continue;
+      if (x.kind === 'heal' || !usable(x)) continue;
       const slot = slotFor(x, true);
       if (slot === null) continue;
+      if (x.kind !== 'damage') { const o = free(x, slot) || !nearlyOver ? lasting(x, slot) : null; if (o) (free(x, slot) ? frees : paid).push(o); continue; }
       const o = damaging(x, slot);
       if (!o) { if (free(x, slot) && x.sp.aim === 'creature') unreached.push({ x, slot }); continue; }
       (free(x, slot) ? frees : paid).push(o);
     }
+    // Nothing it could choose whatever its weapon is worth (a lasting spell under its bar already): the weapon is not weighed, which on a crowded map means laying out every way it could step.
+    const bar = paid.some((o) => o.lasting) ? LASTING.pay * usual() : 0;
+    if (!frees.length && !unreached.length && paid.every((o) => o.lasting && o.score < bar) && !known.some((x) => x.kind === 'heal')) return (chosen = { pick: null, score: 0, unreached });
     const weapon = weaponScore();
     // A cantrip out of reach of every foe is cast from the nearest place it reaches from, not by walking up to them (amendment 2): the
     // place in reach this turn that keeps the most distance from the foes, then the cheapest. No such place, and it does not walk in.
@@ -939,8 +1051,8 @@ function castStep(s, e, foes, lim) {
     const bestFree = Math.max(weapon, ...frees.map((o) => o.score));
     const order3 = (a, c) => c.score - a.score || a.slot - c.slot || (a.x.sp.time === 'bonus' ? 0 : 1) - (c.x.sp.time === 'bonus' ? 0 : 1) || a.x.i - c.x.i || a.first - c.first;
     // A slot is spent only on what is worth twice the best free option, and in a fight that is not hard only on an area or several targets
-    // that catch two foes or more (Decision 5 as amended): of those, the lowest slot level whose score is within a quarter of the best.
-    const worthy = paid.filter((o) => o.score >= 2 * bestFree && (hard || (o.several && o.hits >= 2))).sort(order3);
+    // that catch two foes or more (Decision 5 as amended), or on a buff or a condition while the fight is not nearly over (Decision 8 as amended): of those, the lowest slot level whose score is within a quarter of the best.
+    const worthy = paid.filter((o) => o.score >= LASTING.pay * (o.lasting ? Math.max(bestFree, usual()) : bestFree) && (o.lasting || hard || (o.several && o.hits >= 2))).sort(order3);
     const top = worthy.length ? worthy.filter((o) => o.score >= 0.75 * worthy[0].score).sort((a, c) => a.slot - c.slot || order3(a, c))[0] : [...frees].sort(order3)[0];
     chosen = top && top.score > weapon ? { pick: top, score: top.score, unreached } : { pick: null, score: weapon, unreached };
     return chosen;
@@ -973,11 +1085,9 @@ function castStep(s, e, foes, lim) {
     if (multi) for (const l of actionProfile(multi).lists) w = Math.max(w, l.reduce((n, en) => n + (en.times ?? 1) * Math.max(0, ...(Array.isArray(en.action) ? en.action : [en.action]).map((a) => value.get(a) ?? 0)), 0));
     return w;
   }
-  const closeIn = () => {
-    if (moveLeft(s, e, b) < FT) return false;
-    for (const [, v] of moveOptions(s, e)) if (v.canStop && order.some((t) => apartAt(s, e, v.h, t, t.pos) <= 1)) return true;
-    return false;
-  };
+  // Asked for each melee part it has, and its ways are the dear thing to lay out on a crowded map: answered once for the decision.
+  let stepsIn = null;
+  const closeIn = () => (stepsIn ??= moveLeft(s, e, b) >= FT && [...moveOptions(s, e).values()].some((v) => v.canStop && order.some((t) => apartAt(s, e, v.h, t, t.pos) <= 1)));
 
   // 2. A creature of its side badly hurt, in a hard fight: a Bonus Action spell, else an action spell if it heals more than the best damage is worth.
   if (hard) {

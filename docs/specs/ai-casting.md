@@ -277,7 +277,37 @@ Bless, Shield of Faith, Hold Person, Command, Sleep and the like need two things
   spell to it, the SRD entries filled in): an engine and content change with its own amendment, as CLAUDE.md
   requires.
 
-Until then a buff or control spell is never cast by the AI.
+**Amended by stage AC3 (#2131).** The two things it needed are settled. The target limit is data on main (`target.creature.types`; a creature of another type is an *invalid target* by
+the SRD's own rule: the cast and the slot are spent, nothing happens to it, and the caster's player is told no more than a made save tells). The value model is this. It is one table, `LASTING` in `ai.js`, and nothing else in the brain holds a number for it.
+
+| Number | Value | Why |
+|---|---|---|
+| `rounds` | 3 | How many rounds a lasting effect is counted for. **A guess**: most fights are decided in three or four rounds. |
+| `again` | 0.5 | The share of a condition left after each repeated save: the flat chance to fail (Decision 4). Three rounds are then 1 + 0.5 + 0.25 = 1.75 turns. |
+| `fragile` | 1 | Rounds counted for a condition that damage or a shake ends (Sleep, Hypnotic Pattern). **A guess**: somebody hits the sleeper. |
+| `lost` | 1 | The share of a foe's turn lost while it is Incapacitated, Paralyzed, Petrified, Stunned or Unconscious, or obeys a Command (`halt`). SRD: it takes no action. |
+| `dulled` | 0.35 | The share lost with Disadvantage on its attacks (Blinded, Frightened, Poisoned, Restrained): 1 - 0.65, by the factors of Decision 4. Its spells that ask for a save are not dulled, which is ignored. |
+| `opened` | 0.35 | What each able ally's turn gains against a creature that gives Advantage (Blinded, Paralyzed, Petrified, Restrained, Stunned, Unconscious): 1 - (1 - 0.65)^2 is 1.35 times 0.65. The critical hits of a neighbour are not counted. **A guess** that every ally turns on it. |
+| `pay` | 2 | A slot, or a use of so many a day, must be worth this many times the best free option, as a damage spell must (Decision 5 as amended), and as many times what the caster's action does on an ordinary turn, with a foe in reach: so a caster with nobody in reach yet, or with its action spent, does not throw a slot at a small gain. |
+| `nearly` | 0.5 | A lone foe at this share of its Hit Points or less is a fight nearly over. It is the one number players are told (Bloodied). **A guess** as to when a slot is wasted. |
+
+- **A buff** (Bless, Shield of Faith): a creature's turn is what its best attack action does (`turnWorth`). A bonus to attack rolls is worth, for each ally there and up and able to act, its average over 20, over 0.65,
+  times that ally's turn, times `rounds`. A bonus to Armor Class is worth the same share of one foe's turn, times the foes for each creature of its side (at most one). A bonus to saves is not counted, so Bless is worth a little more than its score.
+- **A condition** (Hold Person, Hold Monster, Command, Fear, Sleep, Hypnotic Pattern, Hideous Laughter, Color Spray, Blindness, Bane by its die): the foe's turn, times the share lost, times the rounds, plus `opened` for the allies' turns, all times 0.5
+  (the flat chance to fail a save, for every caster: a true save bonus is a number the caster cannot know, Decision 2). An area adds up the foes it catches and is never laid on its own side.
+- **What a foe's turn is worth.** A monster reads the heroes' attacks and damage spells, as the monster AI reads the true state. A party creature is not sent a monster's attacks, so it takes the foes together to be a match for its side: the
+  turns of its side added up, over the number of foes it knows of that can act. **A guess**, and it says nothing a player could not have known.
+- **What a target is.** A party creature reads a foe's type only from what players are sent: its stat block, or the block of the form it is in, and nothing for a homebrew one. A creature whose type the caster does not know is not aimed at.
+- **Concentration.** A Concentration spell is a candidate only while the caster concentrates on nothing (Decision 6). It never replaces one.
+- **A fight nearly over** (`nearly`; one foe left that can act): no slot and no use is spent on a buff or a condition. Where the table hides foes' health from players, a party creature cannot tell and does not hold back.
+- **Who it cannot touch.** A creature the spell can do nothing to is worth nothing and is not aimed at. A monster reads the true state, by the engine's own tests: an automatic success on the save (the Elf's Trance, and Immunity to Exhaustion, against Sleep) and immunity to the
+  condition, its own, an aura's (Courage, Devotion) or a spell's. A party creature is not sent a monster's immunities, so it goes by the type it takes the foe for, and for Sleep alone: a Construct, an Ooze or an Undead is taken not to sleep. The SRD's words: "Creatures that don't sleep, such as
+  elves, or that have Immunity to the Exhaustion condition automatically succeed on saves against this spell" (Sleep); Constructs "are magically created creatures", Undead "are spirits and the reanimated dead", Oozes "are gelatinous creatures" (Creature Type). That such creatures do not sleep is
+  **our reading**, not a line of the SRD, which says a type has no rules of its own. It is right for all but three of the pack's (the Homunculus, the Vampire and its Spawn), which a party caster leaves awake; an Elemental or a Celestial it cannot tell, and tries.
+- **Who makes no attack.** A mount its rider steers (SRD, Controlling a Mount: only Dash, Disengage and Dodge) and a companion that can't attack are worth nothing to Bless, and their turns count as no attacks wherever a turn is weighed.
+- **Not twice.** A foe that cannot act, that has the condition, or that the same spell is on already is not counted, nor an ally the same spell is on.
+- **What still is not cast:** a spell that only charms (Charm Person, Dominate, Suggestion), Modify Memory, a cast on itself alone (Blur, Mirror Image), and buffs the table has no number for (Haste, Aid, Heroism, Invisibility, Stoneskin, Slow, Faerie Fire, Banishment, Barkskin). They stay the DM's.
+- **Turning it off.** There is no table setting for casting alone: a stand-in casts only while the table has the character set aside, and a monster only while the DM's screen plays the monsters. Both hold as they did, and a companion that can't attack (`noAttack`) casts no spell with an attack roll.
 
 ### Decision 9: a burst around the target (Ice Knife; #1167, DEBT T151)
 A spell aimed at a creature whose steps include a `save` with `around` (Ice Knife: a ranged spell attack on one target, then a Dexterity save for the
@@ -366,7 +396,7 @@ asks for it). Tests: `packages/rules/test/ai-casting.test.js`, `ai-casting-repla
 if `awayTurn` has none. Files: `packages/rules/src/ai.js`, `packages/client/app.js`,
 `packages/rules/test/step-away.test.js`. Smoke: the stepping-away pass. Strikes the stand-in part of DEBT T20 (1).
 
-**AC3. Buffs and control.** Decision 8. Needs its own spec amendment first (the value model and
+**AC3. Buffs and control.** Decision 8. Built (#2131; "Build notes: buffs and conditions"). It needed its own spec amendment first (the value model and
 `target.creature.types`). Files, when it comes: `content/schema.js`, `engine/world.js` (`creatures`),
 `content/srd52/spells-*.js` (the type limits, checked against the SRD), `packages/rules/src/ai.js`.
 
@@ -657,3 +687,15 @@ DEBT T354, left by #1612: `{ type: 'use', actor, shake }` wakes a creature from 
 - **A companion shakes** (#1661, DEBT T374 (2)). `companionPlan` asks `shakeStep` in `protect` (a Find Steed's master Incapacitated) and in `free`, before the foes are required, with the master and the foes its attack would go for (in `protect`: those beside its master; in `free`: all it knows of, none for `noAttack`). It shakes its master, or an ally on its master's side, only when none of those is within its reach plus its walk: its own attack keeps priority and there is no weighing. The master is shaken whatever her turn is worth; another ally only if worth something. The same dry run through `apply` and the same `there` rule as the monster's; the walk stays within the leash and is not made by a steed carrying a rider. `guard` and `hold` do not ask (the engine would refuse the `use`).
 - **Left** (DEBT T374, T375). Haste's extra action, Bonus Actions and Legendary Actions do not weigh or shake; the weights are flat; a companion in `guard` or `hold`; spells that are not damage.
 - **Tests.** `ai-shake.test.js` (both grids): a goblin beside a sleeping goblin with no foe in reach shakes it; one three cells away walks, then shakes; one that can drop a foe at 1 Hit Point attacks instead, and the same foe, healthy, is left; a sleeper the DM laid by hand, one with no attack, an Incapacitated shaker; a hidden pair. `ai-casting-replay.test.js` passes with its goldens unchanged. #1661 adds, in the same file: a sleeping Mage with no Arcane Burst is shaken, with every use spent it is not; a pet shakes its sleeping master, walks up to her, attacks instead with a foe in reach, shakes with one out of reach or with `noAttack`, and does not shake a master the party does not know of.
+
+## Build notes: buffs and conditions (AC3, #2131)
+
+- **Target limits.** `target.creature.types`, its linter, the engine's rule for an invalid target and most of the entries were on main. Every spell of the pack aimed at a creature was read against the SRD text for a type its target must be; Awaken (Beast or Plant), Planar
+  Binding (Celestial, Elemental, Fey or Fiend) and Animal Messenger (Beast) were the ones missing. The list is pinned in `target-types.test.js`, with the spells that name a type and set no limit. The limits on a corpse (Raise Dead, Resurrection, Reincarnate) stay text.
+- **What it casts** is worked out from the data by `lastingShape` (`ai.js`), as damage and healing are by `castShape`: Bless and Shield of Faith; Bane, Blindness/Deafness (Blinded), Color Spray, Command (Halt), Fear, Flesh to Stone, Hideous Laughter, Hold Monster, Hold Person,
+  Hypnotic Pattern, Irresistible Dance and Sleep. They are weighed in step 3 of the turn (Decision 5) with the damage spells, the cantrips and the attacks.
+- **A slot spell of this kind needs no hard fight**, only one that is not nearly over. Healing (steps 1 and 2) and the last slot kept back come first, as before.
+- **Which monsters it changes.** Hold Person by the Cultist Fanatic and Sleep by the Couatl and the Oni, against heroes whose turn is worth about twice theirs or more (in a trial, the Fanatic and the Couatl from about level 5, the Oni from about level 11). The Spirit Naga, the
+  Incubus and the dragons that have Hold Monster, Fear or Command may cast them by the same rule; in the same trial their attacks were always worth more. The pregenerated heroes of the recorded fights choose as they did: every recording is unchanged.
+- **Left.** `pay` holds a monster's use to twice its attack, by the ruling of V084 for damage: a Fanatic against low-level heroes attacks. Lower it for a stat block's uses if the DM wants them spent.
+- **Tests.** `ai-lasting.test.js` (both grids); `twin-worlds.test.js` ("lasting spells"): a creature on ground nobody has explored, a foe or an ally of the caster, alive or dead, changes no choice.

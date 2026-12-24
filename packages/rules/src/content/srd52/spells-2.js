@@ -45,7 +45,7 @@ export const spells2 = [
     level: 2, school: "enchantment", classes: ["bard", "druid", "ranger"],
     time: "action", range: 30, components: ["v", "s", "m"],
     duration: "24 hours", concentration: false, ritual: true,
-    target: {"creature": {"count": 1, "see": true}},
+    target: {"creature": {"count": 1, "types": ["beast"], "see": true}},
     effects: [{"manual": "Animal Messenger: a Tiny Beast the caster can see makes a Charisma save; a Beast of Challenge Rating above 0 succeeds automatically. On a failure it carries a message of up to 25 words to a recipient matching a description at a location the caster has visited, travelling about 25 miles in 24 hours (50 if it flies) for the duration of the spell. If it does not arrive before the spell ends the message is lost and it returns. The duration grows by 48 hours per slot level above 2. The DM runs the journey."}],
     kinds: ["utility"],
     roll: "save:cha",

@@ -224,3 +224,14 @@ test("homebrew: a creature target's types are a list of text with a ceiling (eve
   assert.match(strict([...CREATURE_TYPES, "undead"]).join("\n"), /a list of 15; the most is 14/);
   for (const bad of ["humanoid", 7, {}, [7], [], ["dragonborn"], ["undead", "undead"]]) assert.ok(strict(bad).length, `${JSON.stringify(bad)} is refused`);
 });
+
+// The SRD's own limits, pinned (#2131): every spell aimed at a creature was read against reference/srd52/srd52-flow.txt for a creature type its target must be.
+// Not here, because the text sets no limit on a living target: Polymorph and Animal Shapes (the form is a Beast), Banishment, Protection from Evil and Good, Flesh to Stone
+// (a Construct succeeds: a save by type). Raise Dead, Resurrection ("wasn't Undead when it died") and Reincarnate (a dead Humanoid) limit a corpse, which this key does not say.
+test("the SRD spells that may be aimed only at some creature types", () => {
+  const limits = Object.fromEntries(Object.values(CONTENT.spells).filter((sp) => sp.target?.creature?.types).map((sp) => [sp.id, sp.target.creature.types]));
+  assert.deepEqual(limits, {
+    "animal-friendship": ["beast"], "animal-messenger": ["beast"], "awaken": ["beast", "plant"], "charm-person": ["humanoid"], "dominate-beast": ["beast"], "dominate-person": ["humanoid"],
+    "hold-person": ["humanoid"], "planar-binding": ["celestial", "elemental", "fey", "fiend"],
+  });
+});
