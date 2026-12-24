@@ -745,7 +745,8 @@ async function drawn(browser, url, label, opts, grid) {
         try {
           const lift = (await pawns([rider]))[0].lift;
           const ups = [], lows = [];
-          for (const u of [0.4, 0.8, 1.2]) { ups.push(await hit(lift + u)); lows.push(await hit(u + 0.2)); }
+          // #2116: the mount is its shape, lower than the pawn it was, and from above the rider's boots and base are drawn over its back from about 1.0 up: these three points are on the horse as drawn (looked at on all four screens).
+          for (const [u, low] of [[0.4, 0.3], [0.8, 0.55], [1.2, 0.8]]) { ups.push(await hit(lift + u)); lows.push(await hit(low)); }
           if (ups.includes(horse) || lows.includes(rider)) throw new Error(`taps on the rider's pawn picked ${ups}, taps on the mount's pawn picked ${lows}`);
           if (!ups.includes(rider) || !lows.includes(horse)) throw new Error(`no tap picked both: on the rider ${ups}, on the mount ${lows}`);
         } finally { await page.evaluate(`(() => { if (window.__tap0) window.hextable.R.onTap = window.__tap0; })()`); }
