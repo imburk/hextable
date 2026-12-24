@@ -292,7 +292,7 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
     const t = e ? haggleTools(s, shop, refOf(), who, hag, me()) : null; if (!t) return '';
     const btn = (k, x) => (x ? `<button type="button" data-hag="${k}"${x.why ? ` disabled title="${esc(x.why)}"` : ''}>${esc(x.words)}</button>` : ''), asked = asks.get(askKey(shop.id, line, who));
     const why = [...new Set([t.roll.why, t.roleplay.why].filter(Boolean))];
-    return `<div class="sh-only sh-hag"><b>${asked ? `${esc(e.name)} asks to haggle over this (${esc(skillWord(asked))})` : `A price for ${esc(e.name)}`}</b> <small>Only you see this box.</small>
+    return `<div class="sh-only sh-hag"><b>${asked ? `${esc(e.name)} asks to haggle over this (${esc(skillWord(asked))})` : `A price for ${esc(e.name)}`}</b> <em class="sh-tag">Hidden from players</em>
       ${t.offer ? `<p>The offer now: ${esc(t.offer)}.</p>` : ''}
       <div class="sh-hrow"><label>Check <select id="sh-skill">${HAGGLE_SKILLS.map((k) => `<option value="${k}"${k === (hag.skill ?? HAGGLE_SKILLS[0]) ? ' selected' : ''}>${skillWord(k)}</option>`).join('')}</select></label><label>DC <input id="sh-dc" type="number" inputmode="numeric" min="1" max="40" placeholder="${t.dc}" value="${esc(hag.dc ?? '')}"></label></div>
       <div class="sh-more">${btn('roll', t.roll)}${btn('roleplay', t.roleplay)}</div>${why.map((w) => `<p>${esc(w)}</p>`).join('')}
@@ -317,7 +317,7 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
     const h = at && !loot && !selling ? helpButton(s, shop, line, who, qty, me()) : null, joint = loot ? '' : strip(s, shop), flip = at ? hideButton(shop, line) : null, sharers = mine.filter((x) => !apart.has(x.id)).map((x) => x.id), share = shop.dm && line === COIN_CARD ? shareButton(s, shop, sharers) : null;
     const html = `<div class="sh-card" role="dialog" aria-modal="true" aria-labelledby="sh-name">
       <header><h2 id="sh-name" tabindex="-1">${esc(shop.name)}</h2><button type="button" class="sh-x" data-sh="close" aria-label="Close">&times;</button></header>
-      ${shop.dm ? `<p class="sh-only${shop.shown === 'all' || shop.shown?.length && shop.shown !== 'none' ? '' : ' hid'}">${esc(shownWords(shop.shown))}${shop.real.notes ? ` <b>Your notes, hidden from players:</b> ${esc(shop.real.notes)}` : ''}</p>` : ''}
+      ${shop.dm ? `<p class="sh-only${shop.shown === 'all' || shop.shown?.length && shop.shown !== 'none' ? '' : ' hid'}">${esc(shownWords(shop.shown))}</p>${shop.real.notes ? `<p class="sh-only hid">Your notes, hidden from players: ${esc(shop.real.notes)}</p>` : ''}` : ''}
       ${shop.blurb ? `<p class="sh-blurb">${esc(shop.blurb)}</p>` : ''}
       <div class="sh-purse">${mine.length > 1 ? `<select id="sh-who" aria-label="${loot ? 'Who takes it' : 'Who is buying'}">${mine.map((x) => `<option value="${esc(x.id)}"${x.id === who ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : `<b>${esc(e?.name ?? 'No character')}</b>`}
         ${e ? `<span id="sh-coins">${esc(purseText(e))}</span>${loot ? '' : `<span class="sh-tabs" role="group" aria-label="Buy or sell"><button type="button" data-sh="buying" aria-pressed="${!selling}">Buy</button><button type="button" data-sh="selling" aria-pressed="${selling}">Sell</button></span>`}` : ''}</div>
