@@ -812,6 +812,8 @@ export async function subclassTable(browser, url, label, hostOpts, playerOpts, t
         await host.evaluate((sheet) => window.hextable.act({ type: 'setSheet', sheet }), TAVIN);
         await wait(host, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Orsolya'), null, 10000).catch(async () => { throw new Error(`no Orsolya: ${await host.evaluate(() => document.getElementById('toast')?.textContent)}`); });
         await wait(player, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Orsolya'), null, 10000);
+        await chipPick(player, 'Play as Orsolya');       // nobody plays her: the player takes her from the pick list (#2097)
+        await wait(host, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Orsolya' && e.owner), null, 10000);
         await pickOrsolya(host); await pickOrsolya(player);
         for (const [who, page] of [['DM', host], ['player', player]]) if (!/Level 5 Paladin \(subclass not loaded\)/.test(await sub(page))) throw new Error(`${who}'s header: ${await sub(page)}`);
         await openMenu(host, 'sheet'); await waitShown(host, '#sheet-body');
