@@ -2,7 +2,7 @@
 // The client imports the rules as ./shared, so the test lays the two side by side in a temporary folder, as buildsheet.test.js does. Not looked at in a browser.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,8 +12,8 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)));
-const { spellModel, tapSpell, settle, mayChange, takePicks, windowWords } = await load('spellpicks.js');
-const { validate, spellChanges } = await load('shared/derive.js');
+const { spellModel, tapSpell, settle, mayChange, takePicks, windowWords, spellDrafts } = await load('spellpicks.js');
+const { validate, spellChanges, spellDiff } = await load('shared/derive.js');
 const { CONTENT } = await load('shared/content/index.js');
 const { SPELL_PICKS } = await load('builddefaults.js');
 
@@ -193,4 +193,42 @@ test('the window\'s line says what may change, to the player and to the DM; no w
   assert.equal(windowWords(e({ ...wren, level: 5 }, 'short'), true), 'After your Short Rest you may replace one prepared spell.');
   assert.equal(windowWords(e({ ...brenna, class: 'paladin' }), true), 'After your Long Rest you may replace one prepared spell.');
   assert.equal(windowWords({ name: 'x', sheet: brenna }, true), '');
+});
+
+const elf = (id, level = 3) => ({ name: 'Fen', class: 'fighter', level, abilities: A, skills: [], species: { id: 'elf', lineage: 'high-elf', ability: 'int', ...(id ? { spells: { prestidigitation: id } } : {}) } });
+test('a High Elf swaps its cantrip after a Long Rest, the one it has by itself or one picked before, and takes back the one given up; the engine takes each', () => {
+  for (const [had, into] of [[null, 'acid-splash'], ['fire-bolt', 'prestidigitation'], ['fire-bolt', 'light']]) {
+    const was = elf(had), ctx = { before: was, moment: 'long' }, id = had ?? 'prestidigitation';
+    const given = tap(ctx, was, 'cantrips', id), M = spellModel(ctx, given);
+    assert.equal(R(M, 'cantrips', id).box, 'gone'); assert.equal(G(M, 'cantrips').count, 0); assert.equal(M.need, 1);
+    assert.equal(G(M, 'cantrips').rows.filter((r) => ['old', 'new'].includes(r.box)).length, 0, 'nothing comes back by itself');
+    const next = settle(ctx, tap(ctx, given, 'cantrips', into));
+    assert.equal(R(spellModel(ctx, next), 'cantrips', into).box, 'new'); assert.deepEqual(spellChanges(was, next, 'long'), []);
+    assert.equal(spellDiff(was, next)[0].in[0], into);
+    assert.deepEqual(spellDiff(was, settle(ctx, tap(ctx, given, 'cantrips', id))), [], 'taken back');
+  }
+  for (const moment of ['level', 'short']) { const was = elf(null), s = moment === 'level' ? elf(null, 4) : was; assert.match(tapSpell({ before: was, moment }, s, 'cantrips', 'prestidigitation').say, /after a Long Rest/); }
+});
+test('what was tapped in a window outlives a change of gear, is sent with the sheet as it is now, and goes, with a word, only when the spells themselves changed', () => {
+  const D = spellDrafts(), e = { id: 'b', name: 'Brenna', respell: { after: 'long', used: {} }, sheet: { ...structuredClone(brenna), shield: 'shield' } }, ctx = { before: e.sheet, moment: 'long' };
+  D.put(e, tap(ctx, tap(ctx, D.of(e), 'class:cleric', 'command'), 'class:cleric', 'bane'));
+  const now = { ...e, sheet: { ...structuredClone(brenna), weapons: ['mace'], items: [{ id: 'rope' }] } }, s = D.of(now);
+  assert.ok(s.spells.includes('bane') && !s.spells.includes('command')); assert.equal(s.shield, undefined); assert.deepEqual(s.weapons, ['mace']); assert.deepEqual(s.items, [{ id: 'rope' }]); assert.equal(D.lost(now), false);
+  const other = { ...now, sheet: { ...now.sheet, spells: now.sheet.spells.with(0, 'light') } };
+  assert.deepEqual(D.of(other), other.sheet); assert.equal(D.lost(other), true); assert.equal(D.lost(other), false);
+  D.put(e, s); D.sync({ entities: { b: { ...e, respell: undefined } } }); assert.deepEqual(D.of(e), e.sheet, 'a window that closed leaves nothing for the next');
+});
+test('the one-spell swaps after a Long Rest: Paladin 5 and 11, Ranger 5: one is given up and replaced, a second is refused in words', () => {
+  for (const [cls, level] of [['paladin', 5], ['paladin', 11], ['ranger', 5]]) {
+    const c = CONTENT.classes[cls], bare = { name: 'P', class: cls, level, subclass: c.subclass.id, abilities: A, skills: [], spells: [] }, all = (src) => ({ cantrips: [], spells: Object.values(CONTENT.spells).filter((s) => s.level > 0 && src.offers(s)).map((s) => s.id) });
+    const was = settle({ before: null, moment: 'new' }, takePicks({ before: null, moment: 'new' }, bare, all)), ctx = { before: was, moment: 'long' }, g = `class:${cls}`, M = spellModel(ctx, was);
+    assert.equal(M.need, 0);
+    const [one, two] = was.spells, into = G(M, g).rows.find((r) => r.box === 'empty').id, given = tap(ctx, was, g, one);
+    assert.match(tapSpell(ctx, given, g, two).say, /That swap is used/);
+    const next = settle(ctx, tap(ctx, given, g, into)); assert.deepEqual(spellChanges(was, next, 'long'), []); assert.equal(next.spellsAt[into], level);
+  }
+});
+test('every info button of the list is 44 px, wherever the list stands', () => {
+  const css = readFileSync(join(here, '../spellpicks.css'), 'utf8'), rule = css.match(/^\.sp-list \.ibtn \{([^}]*)\}/m)[1];
+  assert.match(rule, /[; ]width: 44px/); assert.match(rule, /[; ]height: 44px/);
 });

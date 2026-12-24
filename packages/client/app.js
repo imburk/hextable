@@ -2400,6 +2400,7 @@ function refresh() {
   FM.sync();
 
   if (!$('log').hidden) renderLog();
+  SPL.sync(S);
   if (!$('sheet').hidden) { if (S.entities[selId]?.abil) renderSheet(); else $('sheet-body').innerHTML = '<p class="note">Select one of the characters to see its sheet.</p>'; }
   tracker.render();
   TC.sync(S);
@@ -2525,7 +2526,7 @@ function renderSheet() {
     ${isDM() && e.side === 'party' ? `<section id="sheet-inspire-box"><h3>Heroic Inspiration</h3><div class="row"><button type="button" id="sheet-inspire" data-inspire="${e.inspired ? 'off' : 'on'}">${e.inspired ? 'Take Heroic Inspiration' : 'Give Heroic Inspiration'}</button></div></section>` : ''}
     ${isDM() && e.kind === 'pc' && e.side === 'party' ? `<section id="sheet-refresh-box"><h3>Sheet</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from sheet</button></div><p class="note" id="sheet-refresh-note">${esc(refreshNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}
     ${isDM() && e.kind === 'npc' ? `<section id="sheet-refresh-box"><h3>Stat block</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from stat block</button></div><p class="note" id="sheet-refresh-note">${esc(refreshBlockNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}`)}`;
-  SPL.mount($('sheet-spells'), e, { can: mine(e), yours: !T?.solo && e.owner === T?.you?.userId, line: spellLine(st), tag: (id) => (PK.isHomebrew(id) ? 'homebrew' : '') });
+  SPL.mount($('sheet-spells'), e, { can: mine(e), line: spellLine(st), tag: (id) => (PK.isHomebrew(id) ? 'homebrew' : '') });
   bindReactions($('sheet-body'), e, act); CLS.bindSheet($('sheet-body'), e);
   for (const b of $('sheet-body').querySelectorAll('[data-levelup]')) b.onclick = () => { QE.levelUp(b.dataset.levelup); };
   for (const b of $('sheet-body').querySelectorAll('[data-sigil]')) b.onclick = () => { const r = sigilRows[Number(b.dataset.sigil)]; if (r) act(r.send); };

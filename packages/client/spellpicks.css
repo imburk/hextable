@@ -27,7 +27,8 @@
 .sp-list .dim .nm { color: var(--muted); font-weight: 400; }
 .sp-list .star { width: 44px; height: 44px; min-height: 44px; flex: none; margin: 0; padding: 0; background: none; border: 0; font-size: 22px; line-height: 1; color: var(--accent); cursor: pointer; touch-action: manipulation; }
 .sp-list .star[aria-pressed="false"], .sp-list .star.off { color: var(--muted); } .sp-list .star[aria-disabled="true"] { opacity: .35; }
-.sp-list .ibtn { flex: none; }
+.sp-list .ibtn { flex: none; width: 44px; height: 44px; min-height: 44px; margin: 0; background: none; border: 0; padding: 0; display: grid; place-items: center; color: inherit; cursor: pointer; }
+.sp-list .ibtn i { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--muted); border-radius: 50%; color: var(--muted); font: 700 14px Georgia, serif; }
 /* On the build sheet the list has the height of the whole accordion: the other bars are scrolled above it (or a tap on the Spells bar closes it), so a phone reads eleven rows and not two. */
 aside.qb .qb-left > .acc:has(.sp-list) { overflow-y: auto; }
 aside.qb .acc:has(.sp-list) .acc-body { flex: none; height: calc(100% - 52px); min-height: 0; box-sizing: border-box; padding-top: 0; }
@@ -36,13 +37,13 @@ aside.qb .acc:has(.sp-list) .acc-body { flex: none; height: calc(100% - 52px); m
 }
 /* The character's sheet in play: read only, or live in the window a rest opens, with Done at the foot. */
 .sp-list.still { --bar-h: 0px; } .sp-list span.star { display: grid; place-items: center; cursor: default; }
-.sp-list .sp-window { margin: 8px 0; color: var(--accent); font-weight: 700; }
 .sp-list .sp-foot { position: sticky; bottom: 0; z-index: 3; padding: 8px 0; background: var(--panel-solid, var(--panel)); border-top: 1px solid var(--line); box-shadow: 0 10px 0 var(--panel-solid, var(--panel)); } .sp-list .sp-foot button { width: 100%; min-height: 48px; }
 .lu-spells { display: block; width: 100%; min-height: 44px; margin: 4px 0; padding: 6px 12px; text-align: left; white-space: normal; color: var(--accent); font-weight: 700; }
 /* A box that scrolls sideways would hold the sticky bar, headers and foot: around the list it does not, and the table beside it scrolls by itself. */
 .sh-in:has(.sp-list) { overflow: visible; } .sh-in:has(.sp-list) > section:not(.sp-list) { overflow-x: auto; }
 /* On a phone the character's screen keeps its head above the list, so there the bar is lower and the spell levels scroll away: more rows are read. */
 @media (max-width: 899px) {
+  .cs-spells:not(.still) .caster { display: none; }      /* the slots stand in the head above it */
   .cs-spells { --bar-h: 72px; } .cs-spells .sp-lvl { position: static; } .cs-spells .sp-foot { padding: 4px 0; }
   .cs-spells .sp-bar { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; padding: 6px 0 4px; } .cs-spells .sp-bar .parts { line-height: 24px; height: 24px; text-align: right; } .cs-spells .sp-bar .msg { grid-column: 1 / -1; }
 }

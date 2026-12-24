@@ -47,7 +47,7 @@ function sourcesOf(sheet) {
 // The part of a sheet that holds a source's spells.
 const holder = (sheet, src) => (src.kind === 'class' ? (Array.isArray(sheet.classes) ? sheet.classes.find((k) => `class:${k.class}` === src.key) : `class:${sheet.class}` === src.key ? sheet : null)
   : src.kind === 'feat' ? (sheet.feats ?? []).find((x) => `feat:${x.at}:${x.id}` === src.key) : sheet.species);
-// `loose`: a species pick not made yet is not read as the one it has until it is.
+// `loose`: a species pick not made yet is not read as the one it has until it is. An empty list is a pick given up in this sitting.
 const idsOf = (sheet, src, loose = false) => { const h = sheet && holder(sheet, src); return !h ? [] : src.kind !== 'species' ? list(h.spells) : h.spells?.[src.pick] !== undefined ? list(h.spells[src.pick]) : loose ? [] : src.fallback; };
 const isCantrip = (id) => spellOf(id)?.level === 0;
 const partIds = (ids, cantrip) => ids.filter((id) => isCantrip(id) === cantrip);
@@ -57,7 +57,8 @@ const bookOf = (sheet, src) => { const h = sheet && holder(sheet, src); return !
 // A copy of the sheet with a source's spells (and book) set. The spells it began with keep their order, so putting one back leaves the sheet as it was.
 function withIds(ctx, sheet, src, ids, book) {
   const out = structuredClone(sheet), h = holder(out, src), old = idsOf(ctx.before, src), sorted = [...old.filter((id) => ids.includes(id)), ...ids.filter((id) => !old.includes(id))];
-  if (src.kind === 'species') { const spells = { ...h.spells }; if (sorted.length) spells[src.pick] = src.cap(src.level) === 1 ? sorted[0] : sorted; else delete spells[src.pick]; if (Object.keys(spells).length) h.spells = spells; else delete h.spells; }
+  if (src.kind === 'species') { const spells = { ...h.spells }; if (sorted.length) spells[src.pick] = src.cap(src.level) === 1 ? sorted[0] : sorted; else delete spells[src.pick]; if (!sorted.length && !['new', 'correct'].includes(ctx.moment)) spells[src.pick] = [];       // with nothing written the one it has by itself would be read again, and its place would stay full
+    if (Object.keys(spells).length) h.spells = spells; else delete h.spells; }
   else if (sorted.length) h.spells = sorted; else delete h.spells;
   if (h.spellsAt) { const own = src.kind === 'species' ? null : new Set(sorted); if (own) h.spellsAt = Object.fromEntries(Object.entries(h.spellsAt).filter(([id]) => own.has(id))); if (!Object.keys(h.spellsAt).length) delete h.spellsAt; }
   if (book) { const was = bookOf(ctx.before, src).map((x) => x.id); h.book = [...was.map((id) => book.find((x) => x.id === id)).filter(Boolean), ...book.filter((x) => !was.includes(x.id))]; }
@@ -113,10 +114,12 @@ const speciesSwaps = (species) => !!spellWindow({ class: 'fighter', level: 1, sp
 // Whether a source's cantrips (or its other spells) may be chosen at all at this moment: only then are the others of its list offered, and only then is a free place one to fill.
 function opens(ctx, src, cantrip) {
   if (ctx.moment === 'other') return false;
-  if (!['long', 'short'].includes(ctx.moment)) return true;
+  if (!['long', 'short'].includes(ctx.moment)) return ctx.moment !== 'level' || src.kind !== 'species';
   if (src.kind === 'class') return mayChange(src.c.id, src.level, cantrip ? 'cantrip' : 'prepared', ctx.moment) > 0;
   return src.kind === 'species' && ctx.moment === 'long' && speciesSwaps(src.whole);
 }
+// A species' pick outside its moment: the engine reads one given up as the one the species has by itself, so it has nothing to refuse, and it is said here.
+const stays = (ctx, src) => src.kind === 'species' && !opens(ctx, src, true);
 const bookFits = (src, book, id) => {
   const own = book.filter((x) => !x.copied).map((x) => x.id).concat(id), other = own.filter((x) => spellOf(x)?.school !== src.room.school);
   return own.length <= src.room.own + src.room.free && other.length <= src.room.own;
@@ -137,7 +140,7 @@ export function spellModel(ctx, sheet) {
   // Whether an earlier choice may be given up now: the same for every one of a source's part, so it is asked once.
   const asked = new Map(), locked = (src, id, star) => {
     const part = star ? 'star' : src.room && !isCantrip(id) ? 'book' : src.kind === 'class' ? isCantrip(id) : 'all', key = `${src.key}:${part}`;
-    if (!asked.has(key)) asked.set(key, refused(ctx, sheet, drop(ctx, sheet, src, id, star)) ? lockWords(ctx, sheet, src, id, star) : '');
+    if (!asked.has(key)) asked.set(key, stays(ctx, src) || refused(ctx, sheet, drop(ctx, sheet, src, id, star)) ? lockWords(ctx, sheet, src, id, star) : '');
     return asked.get(key);
   };
   const groups = [], all = Object.values(CONTENT.spells);
@@ -145,7 +148,7 @@ export function spellModel(ctx, sheet) {
     const cantrip = g.id === 'cantrips', holdIds = (src) => (g.book ? src.book.map((x) => x.id) : src.ids), wasIds = (src) => (g.book ? src.bookWas : src.was);
     const ids = new Set();
     for (const src of members) {
-      if (choosing || (opens(ctx, src, cantrip) && (cantrip || !src.room))) for (const s of all) if (fits(s) && src.offers(s) && !src.always.has(s.id)) ids.add(s.id);
+      if (opens(ctx, src, cantrip) && (choosing || cantrip || !src.room)) for (const s of all) if (fits(s) && src.offers(s) && !src.always.has(s.id)) ids.add(s.id);
       const prepared = g.book && ctx.moment === 'other';
       for (const id of prepared ? src.ids : [...holdIds(src), ...wasIds(src)]) { const s = spellOf(id); if (s ? fits(s) && !(src.always.has(id) && !src.ids.includes(id)) : src.kind === 'class' && !cantrip) ids.add(id); }
     }
@@ -220,7 +223,7 @@ function drop(ctx, sheet, src, id, star) {
 // Why an earlier choice stays: its swap is used already, or this is not the moment.
 function lockWords(ctx, sheet, src, id, star) {
   if (src.room && !star && !isCantrip(id)) return `The spellbook only grows. ${whenWords(src, false)}`;
-  if (ctx.moment !== 'other') {
+  if (ctx.moment !== 'other' && !stays(ctx, src)) {
     const whole = withIds(ctx, sheet, src, idsOf(ctx.before, src));
     if (!refused(ctx, whole, drop(ctx, whole, src, id, star))) return 'That swap is used. Put the other one back to swap this one.';
   }
@@ -244,7 +247,7 @@ export function tapSpell(ctx, sheet, group, id, star = false) {
   if (cur) {
     const next = drop(ctx, sheet, cur, id, false);
     if (!had(cur)) return { sheet: next, say: '' };
-    return refused(ctx, sheet, next) ? { say: lockWords(ctx, sheet, cur, id, false) } : { sheet: next, say: ctx.moment === 'correct' ? '' : 'Given up. Choose another of the same kind to replace it, or tap it again to keep it.' };
+    return stays(ctx, cur) || refused(ctx, sheet, next) ? { say: lockWords(ctx, sheet, cur, id, false) } : { sheet: next, say: ctx.moment === 'correct' ? '' : 'Given up. Choose another of the same kind to replace it, or tap it again to keep it.' };
   }
   if (r.dim) return { say: r.why };
   const room = (s) => (g.book ? bookFits(s, s.book, id) : partIds(s.ids, cantrip).length < s.cap(spellOf(id)?.level ?? 1)), giver = g.members.find(had), offer = g.members.filter((s) => s === giver || s.offers(spellOf(id) ?? { level: 99, classes: [] }));
@@ -351,13 +354,32 @@ export function windowWords(e, yours = false) {
   const l = [...may], rest = `${w.after === 'long' ? 'Long' : 'Short'} Rest`;
   return l.length ? `After ${yours ? 'your' : 'a'} ${rest} ${yours ? 'you' : e.name} may ${l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]}.` : '';
 }
+// `onto` with the spells, their levels and the book of `from`, list by list (a class by its id, a feat by where it was taken, the species), and nothing else of it. A list `from` has not got stays.
+export function laySpells(onto, from) {
+  const out = structuredClone(onto), put = (to, was) => { if (to && was) for (const f of ['spells', 'spellsAt', 'book']) if (was[f] !== undefined) to[f] = structuredClone(was[f]); else delete to[f]; };
+  for (const k of classesOf(out)) if (k.c) { const src = { kind: 'class', key: `class:${k.c.id}` }; put(holder(out, src), holder(from, src)); }
+  for (const x of out.feats ?? []) put(x, (from.feats ?? []).find((y) => y.at === x.at && y.id === x.id));
+  if (out.species && out.species.id === from.species?.id) put(out.species, from.species);
+  return out;
+}
+// What was tapped in a window and not yet sent, by character. It is held against the window and what decides the spells (classes, levels, feats, species and the lists), and laid on the sheet as it is now, so a Shield put
+// away or an item bought meanwhile loses nothing. When one of those did change, `lost(e)` is true once: the taps are gone and the reader is told.
+export function spellDrafts() {
+  const kept = new Map(), gone = new Set();
+  const basis = ({ respell, sheet: { class: c, level, subclass, classes, spells, spellsAt, book, feats, species } }) => JSON.stringify([respell ?? null, c, level, subclass, classes, spells, spellsAt, book, feats, species]);
+  return {
+    of(e) { const d = kept.get(e.id); if (!d) return e.sheet; if (d.basis === basis(e)) return laySpells(e.sheet, d.sheet); kept.delete(e.id); gone.add(e.id); return e.sheet; },
+    put: (e, sheet) => { kept.set(e.id, { basis: basis(e), sheet }); },
+    lost: (e) => gone.delete(e.id),
+    sync(S) { for (const id of kept.keys()) if (!S?.entities?.[id]?.respell) kept.delete(id); },       // the window closed: a later one starts from the sheet
+  };
+}
 // The Spells section of the sheet: `mount(slot, e, o)` puts the list in it. The page draws its sheet again after every action, so the list is kept and moved into the new page while nothing of its own has changed, and
 // what was tapped in a window is kept beside it until Done, or until the game's sheet is another one.
-//   o   { can: this person may change the character's spells, yours, line: what it casts with, tag(id): a short mark after a name ('' for none) };  act(action) sends an action
+//   o   { can: this person may change the character's spells, line: what it casts with, tag(id): a short mark after a name ('' for none) };  act(action) sends an action
 export function sheetSpells({ act }) {
   let cur = null, focus = null;
-  const drafts = new Map(), basis = (e) => JSON.stringify([e.respell ?? null, e.sheet]);
-  const draftOf = (e) => { const d = drafts.get(e.id); return d && d.basis === basis(e) ? d.sheet : e.sheet; };
+  const drafts = spellDrafts(), draftOf = drafts.of;
   const slotRow = (e) => {
     const max = Object.entries(e.slotsMax ?? {}).filter(([, n]) => n > 0), kinds = new Set(castersOf(e.sheet).map((q) => (q.cast.kind === 'pact' ? 'Short' : 'Long')));
     return max.length ? el('div', { class: 'slots' }, el('b', { text: 'Spell slots' }), ...max.map(([l, n]) => { const have = Math.max(0, Math.min(n, e.slots?.[l] ?? 0)); return el('span', {}, ` Level ${l} `, el('span', { class: 'pips', role: 'img', 'aria-label': `${have} of ${n} left`, text: '●'.repeat(have) + '○'.repeat(n - have) })); }),
@@ -368,11 +390,11 @@ export function sheetSpells({ act }) {
     const ctx = { before: e.sheet, moment: live ? e.respell.after : 'other', used: e.respell?.used }, model = () => spellModel(ctx, live ? draftOf(e) : e.sheet), need0 = live ? spellModel(ctx, e.sheet).need : 0;
     const done = live ? el('button', { type: 'button', class: 'primary', id: 'cs-spell-done' }) : null;
     const foot = () => { if (!done) return; const n = model().need - need0; done.disabled = n > 0; done.textContent = n > 0 ? `Choose ${n} more first` : 'Done'; };
-    const list = spellList({ pre: 'cs', still: !live, model, idOf: (g, id) => `cs-spell-${g.replace(/[^a-z0-9]+/gi, '-')}-${id}`,
+    const list = spellList({ pre: 'cs', still: !live, model, say: live && drafts.lost(e) ? 'The sheet\'s spells changed meanwhile: choose again from here.' : '', idOf: (g, id) => `cs-spell-${g.replace(/[^a-z0-9]+/gi, '-')}-${id}`,
       kit: { chip: (s) => { const t = o.tag?.(s.id); return t ? el('small', { class: 'hb-tag', text: ` ${t}` }) : null; }, mark: markSpell,
         info: (row, s) => el('button', { type: 'button', class: 'ibtn', 'aria-label': `About ${s.name}`, title: `Read ${s.name}`, onclick: () => openSpellCard(row.querySelector('.pick'), s.id, 'key') }, el('i', { text: 'i' })) },
-      head: [live ? el('p', { class: 'sp-window', id: 'cs-spell-window', text: windowWords(e, o.yours) }) : null, el('div', { class: 'caster' }, o.line ? el('div', { text: o.line }) : null, slotRow(e))].filter(Boolean),
-      tap: (g, id, star) => { const out = tapSpell(ctx, draftOf(e), g, id, star); if (out.sheet) { drafts.set(e.id, { basis: basis(e), sheet: out.sheet }); foot(); } return out; } });
+      head: [el('div', { class: 'caster' }, o.line ? el('div', { text: o.line }) : null, slotRow(e))].filter(Boolean),
+      tap: (g, id, star) => { const out = tapSpell(ctx, draftOf(e), g, id, star); if (out.sheet) { drafts.put(e, out.sheet); foot(); } return out; } });
     if (done) {
       done.onclick = () => { const s = draftOf(e); act({ type: 'respell', actor: e.id, ...(spellDiff(e.sheet, s).length ? { sheet: settle(ctx, s) } : {}), done: true }); };
       foot(); list.node.append(el('div', { class: 'sp-foot' }, done));
@@ -380,18 +402,19 @@ export function sheetSpells({ act }) {
     return list.node;
   }
   return {
+    sync: drafts.sync,
     // The ids of the spells the list shows, or null for a creature with no build sheet or nothing to list. Read before the page is drawn again, so what has the keyboard is noted here.
     shown(e) {
-      const at = document.activeElement; focus = at && cur?.node.contains(at) ? at : null;
+      const at = document.activeElement; focus = at && cur?.node.contains(at) ? at : null;       // (its id finds it again in a list drawn anew)
       if (e.kind !== 'pc' || !e.sheet) return null;
       try { const ids = spellModel({ before: e.sheet, moment: 'other' }, e.sheet).groups.flatMap((g) => g.rows.map((r) => r.id)); return ids.length || e.respell ? new Set(ids) : null; } catch { return null; }
     },
     mount(slot, e, o) {
       if (!slot) return;
-      const live = !!(o.can && e.respell && !e.dead), key = JSON.stringify([e.id, live, basis(e), e.slots, e.slotsMax, o.line, o.yours, e.name, Object.keys(CONTENT.spells).length]);
+      const live = !!(o.can && e.respell && !e.dead), key = JSON.stringify([e.id, live, e.respell ?? null, e.sheet, e.slots, e.slotsMax, o.line, Object.keys(CONTENT.spells).length]);
       if (cur?.key !== key) cur = { key, node: draw(e, o, live) };
       slot.append(cur.node);
-      if (focus?.isConnected) focus.focus({ preventScroll: true });
+      const at = focus && (focus.isConnected ? focus : focus.id && document.getElementById(focus.id)); if (at) at.focus({ preventScroll: true });
       focus = null;
     },
   };
