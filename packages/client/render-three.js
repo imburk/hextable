@@ -20,9 +20,12 @@ import { buildings, insideOf, levelOfPos, markBuildings, riseOf, roomLook } from
 import { chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
 // B6: the land, cliff, sea and sky of a map's backdrop (grounds.js) are loaded the first time a map has one, so a page with no backdrop never fetches them.
 let GD = null;
+// #2111: the shapes of creatures with no model (figures.js, bodyplans.js) are loaded the first time a table has a creature with a stat block; until then it is a pawn.
+let FG = null;
+const blockOf = (id) => (Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[id] : Object.hasOwn(CONTENT.summons, id) ? CONTENT.summons[id] : undefined);
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
-import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, outsideStone, jitter } from './three-build.js';
+import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, outsideStone, jitter } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
@@ -370,6 +373,7 @@ export class ThreeRenderer {
     this.flash = new Piece(this, { flat: true, lit: 0, blend: true, order: 15 }); this.flashAt = null;       // a refused move lights the border cells nearest it (the page event `hextable-arena-flash`, from app.js)
     this.placeLight = new Piece(this, { flat: true, lit: 0, blend: true, order: 16 }); this.placeLight.mat.depthTest = false; this.placeAt = null; this.placeLit = null;       // #2055: the place `lookAt` shows: its light ({ map, t0 }) and, while the app's ceiling is its, { col, z }
     this.onFlash = (ev) => this.#flashEdge(ev.detail); window.addEventListener('hextable-arena-flash', this.onFlash);
+    this.figs = new Map();       // #2111: the shapes drawn now, one geometry for all creatures that look alike
     this.actors = new Map(); this.models = null; this.tbl = null; this.capSet = new Set(); this.capAt = 0; this.modelMode = modelsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.models')); } catch { return null; } })());
     this.floorData = []; this.cutSig = ''; this.cutYaw = null; this.wallsDirty = false; this.cutLookKey = null; this.cutLook = null; this.cutState = null;       // B4: the selected creature's room, and each run's cut state (hysteresis)
     this.doors = new Map(); this.doorInfo = new Map(); this.seenRegions = null; this.veils = new Map(); this.ghosts = []; this.fell = new Set(); this.now = clock();
@@ -434,7 +438,7 @@ export class ThreeRenderer {
     const k = Math.hypot(n.x - w.x, n.z - w.z) / (Math.hypot(nf[0] - cf[0], nf[1] - cf[1]) || 1);       // drawing units in a foot
     return { x: w.x + (m.x - cf[0]) * k, y: stand(map, { q: c.q, r: c.r, z: lv?.z ?? e.pos.z }).y - MELD_SINK, z: w.z + (m.y - cf[1]) * k };
   }
-  setTheme(theme) { this.dirty = true; this.theme = theme; this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; this.mistKey = ''; this.shellKey = ''; this.gr.sig = '\u0000'; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); }
+  setTheme(theme) { this.dirty = true; this.theme = theme; const old = this.figs; this.figs = new Map(); this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; this.mistKey = ''; this.shellKey = ''; this.gr.sig = '\u0000'; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); for (const f of old.values()) f.piece.free(); }
 
   setState(state, events = [], opt = {}) {
     this.dirty = true;
@@ -494,11 +498,12 @@ export class ThreeRenderer {
       }
       if (a.pup && snap) { const want = this.#base(a, e, a.pup); if (want !== a.pup.base) a.pup.setBase(want, true); }       // at pace instant (and on a new map) a fall or a getting up is not played, as a pawn's tilt is not
       a.size = e.size; a.prone = !!e.cond.prone && e.hp > 0 && !e.dead;
-      const key = `${e.dead}|${e.side}|${e.size}|${this.G.kind}|${a.pup ? 1 : 0}`; a.k = girth(e, this.G);
+      const fig = a.pup ? null : this.#figure(e), key = `${e.dead}|${e.side}|${e.size}|${this.G.kind}|${a.pup ? 1 : 0}|${fig?.key ?? ''}`; a.k = girth(e, this.G); a.fig = fig;
       if (key !== a.key) {
         const dies = !calm && a.key !== '' && e.dead && a.wasDead === false;
-        if (dies) { const gp = new Piece(this, { order: 5, cast: true, lights: true }).set(makePawn({ ...e, dead: false }, this.theme, this.G)); a.dying?.piece.free(); a.dying = { piece: gp, t0: now, dur: SECS.fall }; }
-        a.key = key; a.piece.set(a.pup ? makeBase(e, this.theme, this.G) : makePawn(e, this.theme, this.G)); a.xray.set(makePawn(e, this.theme, this.G));
+        if (dies) { const gp = new Piece(this, { order: 5, cast: true, lights: true }); if (fig) gp.share(this.#figure({ ...e, dead: false }).piece); else gp.set(makePawn({ ...e, dead: false }, this.theme, this.G)); a.dying?.piece.free(); a.dying = { piece: gp, t0: now, dur: SECS.fall }; }
+        a.key = key;
+        if (fig) { a.piece.share(fig.piece); a.xray.share(fig.piece); } else { a.piece.set(a.pup ? makeBase(e, this.theme, this.G) : makePawn(e, this.theme, this.G)); a.xray.set(makePawn(e, this.theme, this.G)); }
       }
       a.wasDead = !!e.dead;
       a.el.dataset.side = e.side; a.el.classList.toggle('dead', e.dead); a.el.classList.toggle('down', !e.dead && e.hp <= 0 && !(state.barRule?.foeHealth === 'hidden' && !state.barRule.dm && e.side !== 'party')); a.el.classList.toggle('unseen', !!e.hidden); a.el.classList.toggle('melded', !!e.melded);      // the "(down)" word is health: not for a player under Hidden
@@ -525,6 +530,7 @@ export class ThreeRenderer {
       const floor = e.dead || ground(state.map, e.pos) ? null : under(state.map, e.pos);
       a.air = floor ? Math.max(0, w.y - this.#stand({ q: e.pos.q, r: e.pos.r, z: floor.z }).y) : 0;
     }
+    this.#trimFigures();
     for (const ev of events) {
       const a = this.actors.get(ev.id);
       if (ev.type === 'moved' && a) for (const h of ev.path) a.way.push(spot(state.map, state.entities[ev.id], h));
@@ -582,6 +588,28 @@ export class ThreeRenderer {
     while (this.traceEls.length > spots.length) this.traceEls.pop().remove();
     while (this.traceEls.length < spots.length) { const el = document.createElement('div'); el.className = 'label lastseen'; el.style.cssText = 'opacity:0.65;font-style:italic;pointer-events:none;z-index:0'; el.setAttribute('role', 'note'); this.labels.append(el); this.traceEls.push(el); }
     spots.forEach((p, i) => { this.traceEls[i].textContent = p.text; });
+  }
+  // ---------- shapes (#2111) ----------
+  // The shape a creature with no model stands as: { key, spec, fall, piece } (the piece only holds the geometry, for the creatures that look alike to share), or null for a pawn: a character,
+  // a stat block this page does not have, and any creature until the module is loaded. Read from the record the viewer holds and from nothing else (bodyplans.js `figureOf`).
+  #figure(e) {
+    if (typeof (e.form?.block ?? e.tpl) !== 'string') return null;
+    if (!FG) {
+      this.figLoad ??= import('./figures.js').then((m) => { FG = m; this.#modelsReady(); }).catch(() => { this.figLoad = null; });       // it could not be fetched: a pawn, asked for again at the next update
+      return null;
+    }
+    const spec = FG.figureOf(e, blockOf);
+    if (!FG.drawn(spec)) return null;
+    const key = FG.figureKey(spec, e, this.G);
+    let f = this.figs.get(key);
+    if (!f) { const piece = new Piece(this); piece.show(false); f = { key, spec, fall: FG.fallOf(spec), piece: piece.set(FG.makeFigure(spec, e, this.theme, this.G)) }; this.figs.set(key, f); }
+    return f;
+  }
+  // A long evening shows many creatures: past 48 shapes, those nobody stands as now are freed (not while something is still fading out as one).
+  #trimFigures() {
+    if (this.figs.size <= 48 || this.ghosts.length) return;
+    const used = new Set(); for (const a of this.actors.values()) { if (a.dying) return; if (a.fig) used.add(a.fig.key); }
+    for (const [k, f] of this.figs) if (!used.has(k)) { f.piece.free(); this.figs.delete(k); }
   }
   // ---------- models (R12) ----------
   // The model a creature is drawn with now: the first time one is wanted the loader is made and the load started. The id when it is ready,
@@ -758,18 +786,19 @@ export class ThreeRenderer {
   // An attack or a spell: its maker turns to the target and plays the clip (a far target is shot at); a melee blow also steps in.
   #strike(ev, state, now) {
     const who = this.actors.get(ev.actor), p = who?.pup;
-    if (!p) return;
+    if (!p && !who?.fig) return;
     const tid = ev.type === 'attack' ? ev.target : ev.targets?.[0], t = this.actors.get(tid), te = state.entities[tid], me = state.entities[ev.actor];
     let dx = 0, dz = 0, d = 0;
     if (t && t !== who) { dx = t.x - who.x; dz = t.z - who.z; d = Math.hypot(dx, dz); if (d > 0.01 && !who.way.length) who.face = Math.atan2(dx, dz); }
     const far = ev.type === 'attack' && me && te && this.G.dist(me.pos, te.pos) > 1;
+    if (!p) { if (!far && ev.type === 'attack' && d > 0.01 && !this.reduced) who.lunge = { x: dx / d, z: dz / d, t0: now, dur: 0.35 }; return; }       // a shape has no clip: it turns and steps in
     const len = p.once(ev.type === 'cast' ? 'cast' : far ? 'shoot' : 'attack');
     if (len > 0 && ev.type === 'attack' && !far && d > 0.01) who.lunge = { x: dx / d, z: dz / d, t0: now, dur: len };
   }
   // A creature that stays on screen a moment after it is gone from where it was: it fades out as a copy of its pawn (its geometry is shared).
   #ghost(a, g) {
     const piece = new Piece(this, { order: 5, cast: true, lights: true }).share(a.piece);
-    this.ghosts.push({ piece, src: a, x: a.x, y: a.y, z: a.z, lift: a.lift ?? 0, yaw: a.yaw, tiltNow: a.tiltNow ?? 0, k: a.k ?? 1, ...g });
+    this.ghosts.push({ piece, src: a, x: a.x, y: a.y, z: a.z, lift: a.lift ?? 0, yaw: a.yaw, tiltNow: a.tiltNow ?? 0, k: a.k ?? 1, fig: a.fig, ...g });
   }
 
   #flashEdge(hex) {
@@ -1075,6 +1104,7 @@ export class ThreeRenderer {
     for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.xray.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
     for (const m of this.markEls ?? []) m.el.remove();
     this.models?.dispose(); this.tbl?.models?.dispose(); this.models = null; this.tbl = null;
+    for (const f of this.figs.values()) f.piece.free();
     for (const g of this.ghosts) this.#dropGhost(g);
     for (const v of this.veils.values()) v.piece.free();
     for (const f of this.floaters) f.el.remove();
@@ -1590,7 +1620,10 @@ export class ThreeRenderer {
     const ident = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     const pawn = (a, piece, alpha) => {
       const f = a.flash ? Math.min(1, a.flash / FLASH) : 0, sh = a.shake ? (a.shake / SHAKE) ** 2 * 0.16 * Math.sin(a.shake * 70) : 0, tl = a.tiltNow ?? 0;
-      piece.place(model(a.x + sh * Math.cos(this.cam.yaw), a.y + (a.lift ?? 0) + 0.15 * Math.min(1, tl / 0.5) + (a.hop ?? 0), a.z - sh * Math.sin(this.cam.yaw), a.yaw, tl));
+      let lx = 0, lz = 0;
+      if (a.lunge && !a.pup) { const k = (this.now - a.lunge.t0) / a.lunge.dur; if (k >= 1) a.lunge = null; else { lx = a.lunge.x * 0.4 * Math.sin(Math.PI * k); lz = a.lunge.z * 0.4 * Math.sin(Math.PI * k); } }
+      const at = [a.x + lx + sh * Math.cos(this.cam.yaw), a.y + (a.lift ?? 0) + 0.15 * Math.min(1, tl / 0.5) + (a.hop ?? 0), a.z + lz - sh * Math.sin(this.cam.yaw), a.yaw, tl];
+      piece.place(a.fig?.fall && tl ? lay(a.fig.fall, ...at, a.k ?? 1) : model(...at));
       if (f) piece.tint(1 + f * 1.4, 1 - f * 0.55, 1 - f * 0.55, alpha); else piece.tint(1, 1, 1, alpha);
       piece.mat.transparent = alpha < 1; piece.mat.depthWrite = true;
     };
@@ -1612,7 +1645,7 @@ export class ThreeRenderer {
       if (a.above) { a.pup?.show(false); a.piece.show(false); a.blob.show(false); a.xray.show(false); a.dying?.piece.show(false); continue; }       // on a floor the ceiling lifts away: nothing of it is drawn
       const seen = (a.party || id === this.hl.selected) && !a.unseen && !a.melded && a.fade >= 1;       // #1792: shown through a wall block or a floor that hides it, where it truly is
       a.xray.show(seen);
-      if (seen) { a.xray.place(model(a.x, a.y + (a.lift ?? 0) + 0.15 * Math.min(1, (a.tiltNow ?? 0) / 0.5) + (a.hop ?? 0), a.z, a.yaw, a.tiltNow ?? 0)); a.xray.tint(1.1, 1.15, 1.35, 1); }
+      if (seen) { const at = [a.x, a.y + (a.lift ?? 0) + 0.15 * Math.min(1, (a.tiltNow ?? 0) / 0.5) + (a.hop ?? 0), a.z, a.yaw, a.tiltNow ?? 0]; a.xray.place(a.fig?.fall && a.tiltNow ? lay(a.fig.fall, ...at, a.k ?? 1) : model(...at)); a.xray.tint(1.1, 1.15, 1.35, 1); }
       const fading = a.fade < 1, ghostly = a.melded ? MELD_ALPHA * a.fade : fading ? a.fade : 1;       // merged with stone: a faint marker on the wall point
       if (a.pup) { puppet(a, ghostly); a.dying?.piece.show(false); }
       else { a.piece.show(!(a.dying && fading)); pawn(a, a.piece, ghostly); }
