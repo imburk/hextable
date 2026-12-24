@@ -82,6 +82,20 @@ test('before it is shown the DM is told what players will see, and that a store 
   assert.equal(D.marketRows(s)[0].remove.why, ''); go(s, D.marketRows(s)[0].remove.action); assert.deepEqual(D.marketRows(s), []);
 });
 
+test('a store is put in one of the map\'s shop areas, a loot package at one of its objects, and either nowhere again', () => {
+  const s = newGame(5); go(s, read(s, market()).action); const m = D.marketRows(s)[0], store = go(s, m.stores[0].action)[0].shop, loot = go(s, m.loot[0].action)[0].shop;
+  const shop = (id) => s.shops.find((x) => x.id === id), tool = (id) => D.placeTool(s, shop(id)), put = (id, at) => { const a = D.placeAction(s, shop(id), at); assert.equal(a.why, ''); go(s, a.action); };
+  assert.deepEqual([tool(store).choices, tool(store).now], [[], '']); assert.match(tool(store).none, /drawn in the map editor/);
+  s.map.areas = [{ id: 'quay', name: 'The quay', level: 'ground', hexes: ['0,0'] }];
+  assert.deepEqual([tool(store).none, tool(store).choices.length], ['', 1]); assert.match(tool(store).choices[0].name, /^The quay/);
+  put(store, 'quay'); assert.deepEqual([tool(store).now, tool(store).lost, D.shopRows(s, PLAYERS)[0].place], ['quay', false, undefined]);
+  s.map.areas = []; assert.equal(tool(store).lost, true); assert.match(D.shopRows(s, PLAYERS)[0].place, /no place on this map/);
+  put(store, ''); assert.equal(shop(store).at, undefined);
+  s.map.objects = [{ id: 'o1', def: 'door-wooden', level: 'ground', at: { q: 0, r: 0 }, state: 'closed' }, ...['statue', 'chest'].map((def, i) => ({ id: `o${i + 2}`, def, level: 'ground', at: { q: i, r: 0 }, state: 'closed' }))];
+  assert.ok(tool(loot).choices[0].id === 'o3' && !tool(loot).choices.some((c) => c.id === 'o1'));
+  put(loot, 'o3'); assert.deepEqual(shop(loot).at, { object: 'o3' });
+});
+
 test('the page has the one place for it, on the DM\'s own screen', () => {
   const html = readFileSync(join(here, '../index.html'), 'utf8'), at = html.indexOf('id="dm-shops"');
   assert.ok(at > html.indexOf('id="dm-sec-scenes"') && at < html.indexOf('id="dm-sec-file"'));

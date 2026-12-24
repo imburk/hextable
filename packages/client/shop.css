@@ -63,3 +63,7 @@
 .sd-said ul { margin: 6px 0 0; padding-left: 18px; max-height: 180px; overflow-y: auto; } .sd-said li { overflow-wrap: anywhere; }
 .sd-who { display: flex; flex-wrap: wrap; gap: 0 16px; } .sd-who label { display: flex; align-items: center; gap: 8px; min-height: 44px; } .sd-who input { flex: none; width: 22px; min-height: 22px; }
 .sd-name { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; } .sd-name input { flex: 1; min-width: 0; min-height: 44px; }
+/* Its Edit panel: a label over each field, so a phone's width holds them. */
+.sd-edit { margin: 0 0 8px; padding: 8px 10px 2px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-solid); }
+.sd-f { display: grid; gap: 4px; margin: 0 0 8px; min-width: 0; } .sd-f span { color: var(--muted); font-size: 13px; } .sd-f input, .sd-f select { width: 100%; min-width: 0; min-height: 44px; } .sd-f select { padding: 4px 8px; background: var(--panel-2); color: inherit; border: 1px solid var(--line); border-radius: var(--radius); font: inherit; }
+.sd-bad { margin: 0 0 8px; padding: 6px 10px; border-left: 4px solid var(--bad); }
