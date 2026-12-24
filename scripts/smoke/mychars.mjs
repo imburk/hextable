@@ -67,17 +67,16 @@ async function pass(browser, url, label, opts, grid) {
         if (!(await shown(page, '#lobby'))) throw new Error('the game started with an empty place');
       });
 
-      await run.do('a new Druid or Cleric starts with no spell chosen: Prepared 0 of 4, only the always-prepared spell ticked and greyed, Save says what is missing (#637)', async () => {
+      await run.do('a new Druid or Cleric starts with no spell chosen: Prepared 0 of 4, the always-prepared spell in its own group with no box, Save says what is missing (#637)', async () => {
         await page.selectOption('#lobby-slot-4', '__new'); await waitShown(page, '#qb');
         for (const [cls, always] of [['druid', ['speak-with-animals']], ['cleric', []]]) {
           await openSec(page, 'who'); await page.selectOption('#qb-class', cls);
-          await openSec(page, 'spells'); await wait(page, () => document.querySelector('#qb-spell-counts'));
-          const got = await page.evaluate(() => ({ counts: document.querySelector('#qb-spell-counts').textContent,
-            ticked: [...document.querySelectorAll('#qb input[id^="qb-spell-"]:checked')].map((i) => ({ id: i.id.slice(9), off: i.disabled, label: i.closest('[data-row]').textContent })),
+          await openSec(page, 'spells'); await wait(page, () => document.querySelector('#qb-spell-need'));
+          const got = await page.evaluate(() => ({ counts: document.querySelector('#qb-spells [data-group^="class:"] > h3').textContent, chosen: document.querySelectorAll('#qb-spells [aria-checked="true"]').length,
+            always: [...document.querySelectorAll('#sp-g-always [data-row]')].map((r) => ({ id: r.dataset.row.slice(7), box: !!r.querySelector('[role="checkbox"]') })),
             problems: [...document.querySelectorAll('#qb-problems li')].map((l) => l.textContent), saveOff: document.querySelector('#qb-save').disabled, why: document.querySelector('#qb-save-why')?.textContent ?? '' }));
-          if (!/Prepared spells 0 of 4/.test(got.counts)) throw new Error(`${cls}: counts say "${got.counts}"`);
-          if (got.ticked.map((t) => t.id).join() !== always.join()) throw new Error(`${cls}: ticked ${got.ticked.map((t) => t.id)}, want ${always}`);
-          if (got.ticked.some((t) => !t.off || !/always prepared/i.test(t.label))) throw new Error(`${cls}: a ticked spell is not the greyed always-prepared one: ${JSON.stringify(got.ticked)}`);
+          if (!/^Prepared spells0 of 4/.test(got.counts) || got.chosen) throw new Error(`${cls}: counts say "${got.counts}"`);
+          if (got.always.map((t) => t.id).join() !== always.join() || got.always.some((t) => t.box)) throw new Error(`${cls}: always prepared ${JSON.stringify(got.always)}, want ${always} with no box`);
           if (!got.saveOff || !got.problems.some((x) => /chooses 2 skills/.test(x)) || !/Save is greyed/.test(got.why)) throw new Error(`${cls}: Save does not say what is missing: ${got.problems} / ${got.why}`);
         }
         await openSec(page, 'who'); await page.selectOption('#qb-class', await page.$eval('#qb-class option', (o) => o.value));       // back to the first class: the sheet is as it opened, so no draft is kept for the next step
@@ -524,7 +523,7 @@ async function scrollPass(browser, url, label, opts, grid) {
       // The spell card (#787) is what a spell row shows; the scroll card above is still what a feature, option or item shows.
       const scard = () => page.evaluate(() => { const c = document.querySelector('#spellcard'); if (!c) return null; const r = c.getBoundingClientRect(); return { text: c.querySelector('.sc-text')?.textContent, title: c.querySelector('.sc-name-h')?.textContent, sub: c.querySelector('.sc-meta')?.textContent, l: r.left, t: r.top, r: r.right, b: r.bottom, vw: document.documentElement.clientWidth, vh: innerHeight }; });
       const sgone = () => wait(page, () => !document.querySelector('#spellcard'));
-      const SP = 'fire-bolt', ROW = `.opt:has(#qb-spell-${SP}) > label`, want = CONTENT.spells[SP];
+      const SP = 'fire-bolt', ROW = `#qb-spell-${SP}`, want = CONTENT.spells[SP];
       const inside = (c) => c.l >= 0 && c.t >= 0 && c.r <= c.vw && c.b <= c.vh;
       await open(page, url, { grid });
       await tap('#lobby-party > summary').catch(() => {}); if (!(await shown(page, '#lobby-mychars'))) await tap('#lobby-party > summary');

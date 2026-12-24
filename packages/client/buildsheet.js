@@ -536,8 +536,12 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
       el('div', { class: 'qb-foot' }, refs.why, refs.problems, refs.missing, el('div', { class: 'row' }, ...(refs.rollHp ? [refs.rollHp] : []), refs.save, el('button', { type: 'button', id: 'qb-cancel', text: mode === 'mine' ? '← Back' : 'Cancel', onclick: close }))));
     update();
     if (bodyOf === acc) { refs.accList.scrollTop = listScroll; if (refs.accBody) refs.accBody.scrollTop = bodyScroll; }
+    else if (acc === 'spells') toSpells();
     if (focus && focus !== 'qb-name' && !/^qb-abil/.test(focus)) document.getElementById(focus)?.focus({ preventScroll: true });
   }
+
+  // The spell list is as high as the accordion (spellpicks.css): its bar is brought to the top, so the list is on the screen.
+  function toSpells() { const bar = document.getElementById('qb-acc-bar-spells'), l = refs.accList; if (bar && l) l.scrollTop += bar.getBoundingClientRect().top - l.getBoundingClientRect().top - 2; }
 
   // ---------- Who ----------
   const selectField = (label, id, options, value, onchange, disabled, wide2) => {
@@ -1303,7 +1307,8 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   function jump(sec) {
     acc = sec; build();
     const bar = document.getElementById(`qb-acc-bar-${sec}`);
-    bar?.scrollIntoView({ block: 'nearest' }); bar?.focus({ preventScroll: true });
+    if (sec === 'spells') toSpells(); else bar?.scrollIntoView({ block: 'nearest' });
+    bar?.focus({ preventScroll: true });
   }
   function drawMissing() {
     const lines = missingNow(limits());
