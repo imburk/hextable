@@ -290,7 +290,7 @@ export async function multiclass(browser, url, label, opts, touch) {
         await wait(page, (i) => window.hextable.state.entities[i].level === 8, vex);
         await waitShown(page, '#qb', false);
         const sh = await sheetOf(vex);
-        const want = { ...VEX, classes: [VEX.classes[0], { ...VEX.classes[1], level: 4 }] };
+        const want = { ...VEX, classes: [VEX.classes[0], { ...VEX.classes[1], level: 4, book: ['shield', 'magic-missile', 'sleep'].map((id) => ({ id })) }] };       // a Wizard from before spellbooks
         if (JSON.stringify(sorted(sh)) !== JSON.stringify(sorted(want))) throw new Error(`the sheet is ${JSON.stringify(sorted(sh))}`);
       });
       await run.do('a single-class hero takes a second class at a level-up: the sheet turns into `classes`, and the skill the new class gives is asked for', async () => {
