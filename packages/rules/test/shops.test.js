@@ -521,3 +521,64 @@ test("a berry a spell made can't be sold, and a hand-set sell quote for it is re
   no(apply(s, { type: "quote", shop, for: "cleric", item: key, sell: true, price: "1 GP" }, DM), "Goodberry was made by a spell and has no price: it can't be sold.");
   assert.equal(JSON.stringify(s), before, "a refusal changes nothing");
 });
+
+test("shop edit: a special that has sold out does not stop another line being added (#2122)", () => {
+  const s = table(), id = outfitter(s);
+  ok(apply(s, { type: "shopEdit", shop: id, add: [{ id: "lamp", name: "Lamp", price: "1 GP", qty: 1 }] }, DM));
+  ok(apply(s, { type: "buy", actor: "fighter", shop: id, line: "lamp" }, PAT));
+  assert.equal(s.shops[0].lines.find((l) => l.id === "lamp").qty, 0);
+  ok(apply(s, { type: "shopEdit", shop: id, add: [{ id: "oil", name: "Oil", price: "1 SP" }] }, DM));
+  no(apply(s, { type: "shopEdit", shop: id, add: [{ id: "none", name: "Nothing", price: "1 SP", qty: 0 }] }, DM));
+});
+
+test("reveal goods: a loot package's line is not hidden, and one an older game hid can still be added beside and shown (#2122)", () => {
+  const s = table(), id = ok(apply(s, { type: "openShop", kind: "loot", market: "port-goods", template: "strongbox" }, DM)).events[0].shop;
+  no(apply(s, { type: "revealGoods", shop: id, line: "dagger", hide: true }, DM), "A package's line is not hidden: take it off the shelf instead.");
+  s.shops[0].lines[0].hidden = true;                          // as an older build left it
+  ok(apply(s, { type: "shopEdit", shop: id, add: [{ id: "oil", name: "Oil", qty: 1 }] }, DM));
+  ok(apply(s, { type: "revealGoods", shop: id, line: "dagger" }, DM));
+});
+
+test("shop changed: said only when what players see of the shelf changes (#2122)", () => {
+  const s = table(), id = outfitter(s);
+  const changed = (a) => ok(apply(s, { shop: id, ...a }, DM)).events.some((e) => e.type === "shopChanged");
+  assert.equal(changed({ type: "shopEdit", add: [{ id: "idol", name: "Idol", price: "1 GP", qty: 1, hidden: true }] }), false);
+  assert.equal(changed({ type: "shopEdit", override: { idol: { price: "2 GP" } } }), false);
+  assert.equal(changed({ type: "shopEdit", remove: ["idol"] }), false);
+  assert.equal(changed({ type: "shopEdit", override: { "canary-orb": { gone: true } } }), false);
+  assert.equal(changed({ type: "shopEdit", override: { rope: { price: "2 GP" } } }), true);
+  assert.equal(changed({ type: "shopEdit", set: { markup: 150 } }), true);
+  assert.equal(changed({ type: "shopEdit", set: { buys: { equipment: 40 } } }), true);
+  assert.equal(changed({ type: "shopEdit", add: [{ id: "oil", name: "Oil", price: "1 SP" }] }), true);
+});
+
+test("a line whose item needs a damage type is refused without one (#2122)", () => {
+  const s = table(), id = outfitter(s);
+  no(apply(s, { type: "shopEdit", shop: id, add: [{ id: "resist", item: "potion-of-resistance" }] }, DM), "That line can't be added. resist: Potion of Resistance needs a damage type.");
+});
+
+test("sell: a stack is sold one or several at a time, as the engine or a starting kit writes it (#2122)", () => {
+  const s = table(), id = outfitter(s), f = () => s.entities.fighter;
+  f().gear = ["Rope x3", "4 Javelins", "20 Arrows"];
+  assert.equal(viewShops(s, PAT)[0].offers.fighter["Rope x3"], 50);
+  assert.equal(ok(apply(s, { type: "sell", actor: "fighter", shop: id, item: "Rope x3" }, PAT)).events.find((e) => e.type === "sold").name, "Rope");
+  assert.deepEqual(f().gear, ["Rope x2", "4 Javelins", "20 Arrows"]);
+  no(apply(s, { type: "sell", actor: "fighter", shop: id, item: "Rope x2", qty: 3 }, PAT), "Only 2 left.");
+  ok(apply(s, { type: "sell", actor: "fighter", shop: id, item: "Rope x2", qty: 2 }, PAT));
+  ok(apply(s, { type: "sell", actor: "fighter", shop: id, item: "4 Javelins", qty: 3 }, PAT));
+  assert.deepEqual(f().gear, ["Javelin", "20 Arrows"]);
+  no(apply(s, { type: "sell", actor: "fighter", shop: id, item: "20 Arrows" }, PAT));     // no pack item is one arrow: a bundle is not a stack
+});
+
+test("sell: armour and a Shield worn from the start are taken off first, and one sold while carried cannot be put on again (#2122)", () => {
+  const s = table(), id = outfitter(s);
+  s.entities.fighter = structuredClone(newGame(5).entities.fighter);
+  Object.assign(s.entities.fighter, { owner: "pat", ownerName: "pat" });
+  const sell = (item) => apply(s, { type: "sell", actor: "fighter", shop: id, item }, PAT), f = () => s.entities.fighter;
+  no(sell("Chain Mail"), "Take Chain Mail off first.");
+  no(sell("Shield"), "Take Shield off first.");
+  ok(apply(s, { type: "equip", actor: "fighter", item: "chain-mail", on: false }, PAT));
+  ok(sell("Chain Mail"));
+  assert.ok(!f().gear.includes("Chain Mail") && !f().sheet.armourCarried && !f().sheet.armour);
+  no(apply(s, { type: "equip", actor: "fighter", item: "chain-mail", on: true }, PAT));
+});
