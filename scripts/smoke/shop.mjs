@@ -1,5 +1,5 @@
 // The storefront (docs/specs/shops.md, P5; #2120): the DM on a desk and a player on a phone with touch, at a hosted table.
-import { scenario, wait, state, waitShown, open, closeMenu, openTab, openMenu, freeHero } from './lib.mjs';
+import { scenario, wait, state, waitShown, open, closeMenu, openTab, openMenu, freeHero, selectAndMove, settle, sleep, onCanvas } from './lib.mjs';
 
 const MARKET = {
   format: 'hextable-market', v: 1, id: 'smoke-goods', name: 'Smoke goods', version: 1,
@@ -24,6 +24,9 @@ async function shop(browser, url) {
       const purse = (id, want) => wait(phone, ([i, w]) => { const c = window.hextable.state.entities[i].coins ?? {}; return (c.cp ?? 0) + 10 * (c.sp ?? 0) + 50 * (c.ep ?? 0) + 100 * (c.gp ?? 0) + 1000 * (c.pp ?? 0) === w; }, [id, want], 10000);
       const secret = () => phone.evaluate(() => /Spyglass/i.test(document.documentElement.innerHTML) || /spyglass/i.test(JSON.stringify(window.hextable.state)));
       const small = (page) => page.evaluate(() => [...document.querySelectorAll('#shop button, #shop select, #shop input:not([type=checkbox])')].filter((b) => { const r = b.getBoundingClientRect(); return r.width && (r.width < 43.5 || r.height < 43.5); }).map((b) => b.textContent || b.id));
+      // #2125: the shop areas a page draws: how many corners their lines have, and each name with whether it is dashed.
+      const drawnAreas = (page) => page.evaluate(() => ({ line: window.hextable.R.areaLine.n, names: [...document.querySelectorAll('.area-name')].map((e) => `${e.textContent}${e.classList.contains('dashed') ? ' (dashed)' : ''}`) }));
+      const shot = async (page, n) => { if (process.env.SMOKE_SHOTS) { await sleep(900); await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/shop-${n}.png` }); } };
       let me, helper;
 
       await run.do('host a table, and the phone sits down with a character', async () => {
@@ -50,6 +53,12 @@ async function shop(browser, url) {
         await purse(me, 1000); await wait(phone, (i) => window.hextable.state.entities[i].coins?.gp === 10, helper);
         const s = await state(phone, (S) => S.shops ?? []);
         if (s.length || await phone.locator('[data-shop]').count()) throw new Error(`the phone was sent a shop nobody has shown it: ${JSON.stringify(s)}`);
+        // #2125: its area is outlined for the DM alone, dashed.
+        await wait(host, () => document.querySelector('.area-name')?.textContent === 'Outfitter');
+        const h = await drawnAreas(host), p = await drawnAreas(phone);
+        if (!h.line || h.names.join() !== 'Outfitter (dashed)') throw new Error(`the DM's outline: ${JSON.stringify(h)}`);
+        if (p.line || p.names.length || await phone.evaluate(() => /quay/i.test(JSON.stringify([window.hextable.state.map, window.hextable.state.shops])))) throw new Error(`the phone has the area of a store not shown: ${JSON.stringify(p)}`);
+        await shot(host, 'area-dashed-desk');
       });
 
       await run.do('the store is shown: a toast on the phone opens it, with a purse and prices, and no trace of the hidden special', async () => {
@@ -59,6 +68,27 @@ async function shop(browser, url) {
         if ((await phone.locator('#shop [data-line]').count()) !== 3) throw new Error('the shelf does not hold the three goods that were sent');
         if (await secret()) throw new Error("the hidden special is in the player's page or state");
         const s = await small(phone); if (s.length) throw new Error(`smaller than a finger: ${s.join(', ')}`);
+      });
+
+      await run.do('its area is on the phone\'s map under the store\'s name: out of it Buy is grey in the engine\'s words, in it Buy wakes, and hidden again it is gone (#2125)', async () => {
+        const hero = await state(phone, (S, i) => S.entities[i].name, me), look = async () => { await openMenu(phone); await tap('[data-shop]'); await waitShown(phone, '#shop'); await tap('[data-line="rope"]'); };
+        await says(phone, '.sh-place', 'You are in the Outfitter.');
+        await tap('[data-sh="pan"]'); await waitShown(phone, '#shop', false);
+        for (const page of [phone, host]) { await wait(page, () => { const e = document.querySelector('.area-name'); return e?.textContent === 'Outfitter' && !e.classList.contains('dashed'); }); if (!(await drawnAreas(page)).line) throw new Error('a name with no outline'); }
+        await shot(phone, 'area-phone'); await shot(host, 'area-desk');
+        await selectAndMove(phone, true, me, hero);
+        await wait(phone, (i) => !window.hextable.state.shops[0].here.includes(i), me); await shot(phone, 'area-outside-phone');
+        await look(); await says(phone, '.sh-place', "Walk into the Outfitter's area to trade."); await says(phone, '#sh-why', `${hero} is not at the Outfitter.`);
+        if (!await phone.locator('[data-sh="go"]').isDisabled()) throw new Error('Buy is open outside the area');
+        await shot(phone, 'walk-in-phone');
+        await tap('[data-sh="pan"]'); await waitShown(phone, '#shop', false); await settle(phone, me);
+        const to = await phone.evaluate((i) => { const S = window.hextable.state, taken = new Set(Object.values(S.entities).filter((e) => e.pos && e.id !== i).map((e) => `${e.pos.q},${e.pos.r}`)), k = S.shops[0].area.hexes.find((x) => !taken.has(x)); if (!k) return null; const [q, r] = k.split(',').map(Number); return window.hextable.R.screenOf({ q, r, z: S.entities[i].pos.z }); }, me);
+        if (!to || !await onCanvas(phone, to.x, to.y)) throw new Error(`no free place of the area to tap: ${JSON.stringify(to)}`);
+        await phone.touchscreen.tap(to.x, to.y); await wait(phone, (i) => window.hextable.state.shops[0].here.includes(i), me);
+        await look(); await says(phone, '.sh-place', 'You are in the Outfitter.'); await enabled(phone, '[data-sh="go"]');
+        await act({ type: 'showShop', shop: 's1', to: 'none' }); await waitShown(phone, '#shop', false); await wait(phone, () => !document.querySelector('.area-name') && window.hextable.R.areaLine.n === 0);
+        await wait(host, () => document.querySelector('.area-name')?.classList.contains('dashed'));
+        await act({ type: 'showShop', shop: 's1', to: 'all' }); await waitShown(phone, '#shop-toast', true, 10000); await tap('#shop-look'); await waitShown(phone, '#shop');
       });
 
       await run.do('the player buys, and is refused what is too dear in the engine\'s words', async () => {
