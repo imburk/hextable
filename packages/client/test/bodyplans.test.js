@@ -12,7 +12,7 @@ for (const f of ['bodyplans.js', 'figures.js', 'three-build.js', 'floors.js']) c
 writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
-const { PLANS, COLOURS, HAND_SET, planOf, fallback, figureOf, saysWhat } = await load('bodyplans.js');
+const { PLANS, COLOURS, HAND_SET, planOf, fallback, figureOf, saysWhat, namedBlock } = await load('bodyplans.js');
 const { drawn } = await load('figures.js');
 const { CONTENT } = await load('shared/content/index.js');
 const { apply } = await load('shared/engine.js');
@@ -99,4 +99,11 @@ test('one in a form is the form: neither its own shape nor that it is in a form'
   Object.assign(s.entities[ids['Druid 1']], { form: { block: 'brown-bear', name: 'Brown Bear' }, size: 'large' });
   const e = view(s, { role: 'player', userId: 'p1' }).entities[ids['Druid 1']];
   assert.equal(e.tpl, 'brown-bear'); assert.deepEqual(figureOf(e, look), planOf('brown-bear', look)); assert.ok(SIZES[e.size]);
+});
+
+test("a player's shape comes from the name alone, so a creature under another's name looks like that other", () => {
+  for (const real of ['doppelganger', 'commoner', 'oni', 'vampire']) assert.deepEqual(player({ tpl: real, side: 'foe', name: 'Commoner 3' }), planOf('commoner', look), real);
+  assert.equal(namedBlock('Old Minotaur Skeleton 2', look), 'minotaur-skeleton');
+  assert.deepEqual(player({ tpl: 'skeleton', side: 'foe', name: 'Minotaur Skeleton' }), player({ tpl: 'minotaur-skeleton', side: 'foe', name: 'Minotaur Skeleton' }));
+  for (const n of ['Hooded stranger', 'Monica', '', undefined]) assert.equal(player({ tpl: 'horned-devil', side: 'foe', name: n }), null);
 });

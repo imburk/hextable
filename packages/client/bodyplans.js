@@ -160,12 +160,25 @@ export function saysWhat(name, own) {
   const said = String(name ?? '').trim().replace(/\s+\d+$/, '').replace(/\s+/g, ' ').toLowerCase();
   return names.some((n) => said === n.toLowerCase() || said.endsWith(` ${n.toLowerCase()}`));
 }
+// The stat block a name says, by its last words, the longest that is one ("Old Minotaur Skeleton 2" is minotaur-skeleton, not skeleton); null when it says none.
+export function namedBlock(name, lookup) {
+  const words = String(name ?? '').trim().replace(/\s+\d+$/, '').toLowerCase().split(/\s+/).filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    const id = words.slice(i).join('-').replace(/[^a-z0-9-]/g, ''), m = id && lookup?.(id);
+    if (m && saysWhat(name, m.name)) return id;
+  }
+  return null;
+}
 // The spec a creature is drawn by, from the record the viewer holds; null is the pawn (a character, a stat block this page does not have, a type it does not know). A player's screen draws
 // a creature that is not the party's as its shape only when the name he is sent says what it is (`saysWhat`): a "Hooded stranger" is a pawn whatever it is. `dm`: the DM's own screen shows it always.
 export function figureOf(e, lookup, { dm = false } = {}) {
   const id = typeof e?.form?.block === 'string' ? e.form.block : e?.tpl;
   if (typeof id !== 'string') return null;
-  if (!dm && e.side !== 'party' && !saysWhat(e.name, lookup?.(id)?.name)) return null;
+  if (!dm && e.side !== 'party') {       // the name decides, not the block: a doppelganger called "Commoner 3" stands among commoners as one of them
+    const said = namedBlock(e.name, lookup);
+    if (said) return planOf(said, lookup);
+    if (!saysWhat(e.name, lookup?.(id)?.name)) return null;
+  }
   // A summoned Giant Insect is one of three, and its name says which.
   if (id === 'giant-insect') { const kind = /spider|wasp|centipede/i.exec(String(e.name ?? ''))?.[0].toLowerCase(); if (kind) return planOf(`giant-${kind}`, lookup); }
   return planOf(id, lookup);
