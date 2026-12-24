@@ -143,6 +143,21 @@ export function soldWords(ev, n, shops = []) {
   const shop = shops.find((x) => x.id === ev.shop);
   return `${n(ev.id)} sells ${ev.qty > 1 ? `${ev.name} x${ev.qty}` : ev.name}${shop ? ` to ${theShop(shop.name)}` : ''} for ${formatCp(ev.price)}.`;
 }
+// The `gear` events that only say again what a trade's own line said ("buys Rope", then "receives Rope"), of a run of events in order; the log leaves those out.
+// The engine writes a trade as `bought`, `sold` or `took`, then the coins (and the sheet made again), then what was carried (engine/trade.js): a `gear` belongs to the
+// trade before it when it is the same creature's, for the same reason, with only those and that trade's other things between, and no more things than were traded.
+// A player not shown the shop is sent no trade, only the `gear`, which stays.
+const TRADE_WHY = { bought: 'buy', sold: 'sell', took: 'take' };
+export function echoesOf(events) {
+  const out = [];
+  let on = null;
+  for (const ev of events ?? []) {
+    if (Object.hasOwn(TRADE_WHY, ev?.type)) on = ev.name !== undefined ? { id: ev.id, why: TRADE_WHY[ev.type], left: ev.qty ?? 1, qty: ev.qty ?? 1 } : null;
+    else if (ev?.type === 'gear' && on && ev.id === on.id && ev.why === on.why && on.left > 0) { out.push(ev); on.left -= ev.key !== undefined ? 1 : on.qty; }
+    else if (!['coins', 'jointEnded', 'edited', 'effectEnd', 'condEnd'].includes(ev?.type)) on = null;
+  }
+  return out;
+}
 export const openWords = (name) => `${capital(theShop(name))} is open.`;
 
 // ---------- the screen ----------

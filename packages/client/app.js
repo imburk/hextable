@@ -87,7 +87,7 @@ import { pastEdge } from './tilepick.js';       // #2035
 import { foeFigure, pastWayWords, otherStorey, wayStep, STEP_CLOSER_WORDS, PAST_FAR_WORDS } from './tilepick.js';       // #2009, #2103, #2108
 import { crosses, distToSegment, objectHexes, objectSegment } from './shared/walls.js';       // #2103
 import { initHandouts } from './handouts.js';
-import { boughtWords, initShop, soldWords, tookWords } from './shop.js';
+import { boughtWords, echoesOf, initShop, soldWords, tookWords } from './shop.js';
 import { initAdventurePanel } from './adventurepanel.js';
 import { hostMill, initMill, millAt, soloMill } from './millstart.js';       // #2112: The Flooded Mill in one tap, and its guide for one player
 import { initTodo, waitingWords } from './todo.js';
@@ -938,6 +938,9 @@ const tideSay = (ev) => {
 // #1945: the `follow` events of an update that put a new leader at the head of the party (tracker.js `leadChange`), found by the update that brought them; the log's line for one says so.
 const takesLead = new WeakSet();
 let leadsSeen = new Set();       // who led after the last update: a solo table's state is one object changed in place, so the update before cannot be looked back at
+// #2120: the `gear` events a trade's own line already told (shop.js `echoesOf`), marked as a run of events arrives; and a run of them with their words, for the log.
+const saidByTrade = new WeakSet(), markTrades = (events) => { for (const ev of echoesOf(events)) saidByTrade.add(ev); };
+const toLines = (events) => { markTrades(events); return events.map((e) => [e, describe(e)]); };
 function describe(ev) {
   const t = tideSay(ev);
   if (t) return withLuck([t.line, '', kindOf(ev)], ev);
@@ -1054,6 +1057,7 @@ function words(ev) {
       if (ev.verb === 'pickup') return [ev.gone ? 'The pile on the ground is gone.' : `${n(ev.actor)} takes something from the pile on the ground.`];
       return [objectLogWords(ev, n, S.map ? gridOf(S.map).dist : null)];
     case 'gear': {
+      if (saidByTrade.has(ev)) return null;       // #2120: the trade's own line said it
       const other = ev.with !== undefined && S.entities[ev.with] ? n(ev.with) : null;      // who it went to or came from, if the viewer was told
       const off = ev.unattuned ? ' (no longer attuned)' : '';
       if (ev.why === 'pass' && other) return [ev.taken ? `${n(ev.id)} gave ${other} ${ev.item}${off}.` : `${n(ev.id)} received ${ev.item} from ${other}.`];
@@ -1218,11 +1222,12 @@ function onUpdate(state, events, fresh) {
     if (!T.solo && isDM()) T.history({ types: ['chronicle'], limit: 200 });
     if (!T.solo) T.history({ types: SCORE_EVENTS, limit: 200 });      // this member's own rolled scores, for the build sheet (the answer is in T.on.history)
     if (T.solo) { QE.events(soloRecall(SCORE_EVENTS, Infinity)); QE.scoresChecked(); }
-    if (T.solo) { seeded = true; LV.seed(recall(S, { limit: Infinity }).map((e) => [e, describe(e)])); }      // the whole timeline is here: a reload rebuilds the groups
+    if (T.solo) { seeded = true; LV.seed(toLines(recall(S, { limit: Infinity }))); }      // the whole timeline is here: a reload rebuilds the groups
   }
   if (first && pendingModule && !T.solo && isDM()) runHostModule();
   if (first && pendingMap && isDM()) { act(pendingMap); pendingMap = null; }      // the lobby's chosen map, once the new table has its first state
   if (first) SHOP.reset();
+  markTrades(events);
   SHOP.events(events);
   QE.events(events);
   TD.events(events);      // a player's note asking to level up becomes a card (the DM's state has no timeline); TD.sync runs in the render below
@@ -4237,7 +4242,7 @@ function start(transport, map = null) {
   T.on.reconnected = () => { dmBackAt = Date.now(); NV.onReconnect(); tracker.render(); };       // a table that comes back may have been redeployed meanwhile; the seats' reports held here are about the old connections (#2031)
   T.on.older = (entries) => {      // T196: the solo timeline answered after the read's deadline
     olderTl = entries.slice();
-    LV.seed(olderTl.map((e) => [e, describe(e)]));
+    LV.seed(toLines(olderTl));
     QE.events(olderTl.filter((e) => SCORE_EVENTS.includes(e.type)));
   };
   T.on.note = (msg) => toast(msg, true, 4000);               // one quiet line (a claim of an old table that did not go through)
@@ -4290,13 +4295,13 @@ function start(transport, map = null) {
     if (msg.recent) {             // what happened before we sat down, so the log has some context
       if (seeded) return;         // a reconnect sends it again; the log already has it
       seeded = true;
-      LV.seed(msg.entries.map((e) => [e, describe(e)]), true);
+      LV.seed(toLines(msg.entries), true);
       T.history({ types: ['encounterStart', 'encounterEnd', 'conclusion'], limit: 200 });      // older fights, one collapsed entry each
     } else if (msg.fight !== undefined) {
-      LV.record(msg.fight, msg.entries.map((e) => [e, describe(e)]), msg.cut);      // one fight's blow-by-blow, asked for when it was opened
+      LV.record(msg.fight, toLines(msg.entries), msg.cut);      // one fight's blow-by-blow, asked for when it was opened
       return;
     } else if (msg.types?.includes('encounterEnd')) {
-      LV.merge(msg.entries.map((e) => [e, describe(e)]));
+      LV.merge(toLines(msg.entries));
       return;
     } else {
       // An answer says which types it was asked for (older servers do not: those are chronicle requests).

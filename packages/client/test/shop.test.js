@@ -167,3 +167,24 @@ test('a loot package: its lines and coins, Take as the engine takes it, and the 
   assert.match(SH.tookWords(heard({ type: 'take', shop: id, split: ['fighter', 'rogue'] }, DM), n, v.shops), /^The DM shares out a strongbox: 45 GP 20 SP each to .+, .+; 1 SP left\.$/);
   assert.equal(SH.lootRows(SH.shopsOf(seen(s).v)[0]).length, 1, 'only the odd coin is left');
 });
+
+test('one line for a trade: the gear of a purchase, a sale and a take is an echo of it, and no other gear is', () => {
+  const { s, shop } = table({ gp: 900 }), told = (a, ctx, who = PAT) => viewEvents(ok(apply(s, a, ctx)).events, s, who);
+  const gear = (evs) => evs.filter((e) => e.type === 'gear'), all = (evs) => { assert.ok(gear(evs).length); assert.deepEqual(SH.echoesOf(evs), gear(evs)); return evs; };
+  const buy = { type: 'buy', actor: 'fighter', shop: 'sh1', line: 'rope', qty: 1 };
+  const bought = all(told(buy, PAT));
+  all(told({ type: 'sell', actor: 'fighter', shop: 'sh1', item: 'Rope' }, PAT));
+  ok(apply(s, { type: 'shopEdit', shop, add: [{ id: 'potion', item: 'potion-of-healing' }] }, DM));
+  const three = all(told({ type: 'buy', actor: 'fighter', shop: 'sh1', line: 'potion', qty: 3 }, PAT)); assert.equal(gear(three).length, 3, 'one for each on a built sheet');
+  const box = ok(apply(s, { type: 'openShop', kind: 'loot', name: 'A strongbox' }, DM)).events[0].shop;
+  ok(apply(s, { type: 'shopEdit', shop: box, add: [{ id: 'dagger', item: 'dagger', qty: 2 }], coins: { gp: 5 } }, DM)); ok(apply(s, { type: 'showShop', shop: box, to: ['pat'] }, DM));
+  const take = { type: 'take', actor: 'fighter', shop: 'sh2', line: 'dagger', qty: 1 };
+  all(told(take, PAT));
+  // Kim is not shown the strongbox: she is told only that Brenna has a dagger now, and that line stays, straight after a purchase she was told of too.
+  const kim = told(take, PAT, KIM); assert.equal(kim.some((e) => e.type === 'took'), false); assert.equal(gear(kim).length, 1);
+  assert.deepEqual(SH.echoesOf([...bought, ...kim]), gear(bought));
+  // What the DM hands over, and coins taken followed by a gift, are nobody's echo.
+  const gift = told({ type: 'give', actor: 'fighter', item: 'Lute' }, DM); assert.equal(gear(gift).length, 1);
+  assert.deepEqual(SH.echoesOf([...bought, ...gift]), gear(bought));
+  assert.deepEqual(SH.echoesOf([...told({ type: 'take', actor: 'fighter', shop: 'sh2', coins: { gp: 1 } }, PAT), ...gift]), []);
+});
