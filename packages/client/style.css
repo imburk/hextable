@@ -728,6 +728,8 @@ body.menu-on.offline #hint { top: calc(max(8px, var(--safe-t)) + 44px + 6px + 54
 #lobby-hero img { display: block; width: 100%; height: auto; max-height: 30vh; object-fit: cover; border: 1px solid var(--line); border-radius: var(--radius); }
 #lobby-try { min-height: 52px; font-size: 18px; font-weight: 700; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 #lobby-card.start-open #lobby-hero, #lobby-card.invited #lobby-hero, #lobby-intro[hidden] ~ #lobby-hero, #lobby-card:has(#lobby-rejoining:not([hidden])) #lobby-hero, #lobby-card:has(#start-choices[hidden]) #lobby-hero { display: none; }
+/* an opened choice has the room to itself: the sentence goes too, so the module and the saved table stay on the first screen; an invited player keeps it */
+#lobby-card.start-open:not(.invited) #lobby-intro { display: none; }
 /* one gold button at a time: a table to rejoin comes first */
 #lobby-card:has(#lobby-remember:not([hidden])) #lobby-try { background: var(--panel-2); color: var(--ink); border-color: var(--line); }
 /* the seat code is a small link beside "Table code", with a thumb's height that takes no row of its own */

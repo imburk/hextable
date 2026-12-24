@@ -41,6 +41,7 @@ test('Join is gold only on an invite link, and nothing is put over it there', ()
   assert.match(css, /#lobby-host, #lobby-card\.invited #lobby-join \{ background: var\(--accent\)/);
   assert.doesNotMatch(css, /#lobby-host, #lobby-join \{/);
   assert.match(css, /#lobby-card\.invited #lobby-hero,[^{]*\{ display: none; \}/);
+  assert.match(css, /#lobby-card\.start-open:not\(\.invited\) #lobby-intro \{ display: none; \}/, 'an opened choice has the room to itself');
   assert.match(app, /classList\.add\('invited'\)/);
   assert.match(app, /classList\.remove\('invited'\)/);
 });
