@@ -4,7 +4,7 @@
 import { gridOf, col as cellCol, key as cellKey } from './shared/grid.js';
 import { FT, clear, objectName } from './shared/engine.js';
 import { objectDef, objectHexes } from './shared/walls.js';
-import { floorBetween, gap, measure } from './shared/space.js';
+import { floorBetween, gap, measure, STEP_MAX, under } from './shared/space.js';
 import { rangeAt } from './shared/effects.js';
 
 export const OBJECT_USE = 'unlock';
@@ -26,6 +26,10 @@ export function objectsWhere(S, e, range, keep) {
     if (!near) continue;
     const feet = gap(S, near, e.pos) * FT;
     if (!(feet <= range) || floorBetween(S.map, e.pos, near) || !clear(S, e.pos, near)) continue;
+    // The player's map holds only the tiles sent, so a floor overhead the party has not been shown is not in it, and `floorBetween` cannot see it (review of #2102, 4). An object on a level other than the one the
+    // caster stands on is offered only within a step of the caster's height (the door at a stair head); the engine's `aimObject` judges any other cast at it on the real map.
+    const mine = under(S.map, e.pos)?.level.id;
+    if (o.level !== mine && Math.abs(near.z - (e.pos.z ?? 0)) > STEP_MAX) continue;
     out.push({ id: o.id, name: objectName(o), state: objectDef(o).states[o.state]?.name ?? o.state, feet, near: { q: near.q, r: near.r }, hexes: cells.map((h) => cellKey({ q: h.q, r: h.r })) });
   }
   return out.sort((a, b) => a.feet - b.feet || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.id < b.id ? -1 : 1));

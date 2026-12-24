@@ -43,9 +43,13 @@ test('Knock\'s list leaves out a locked thing on the floor above, and gives the 
   // In the open air, no floor between: the thing above is offered, at its distance counting height.
   for (const k of Object.keys(s.map.levels[0].tiles)) delete s.map.levels[0].tiles[k];
   s.map.levels[0].tiles['5,0'] = { t: 'stone' }; s.map.levels[0].tiles['6,0'] = { t: 'stone' };
+  assert.equal(objectsFor(s, e, SPELLS.knock).find((o) => o.id === 'case'), undefined, 'with no floor sent between, a thing on another level 30 ft up is still left out: the player\'s map may lack the floor (review of #2102, 4)');
+  // A thing on another level within a step of the caster's height (a ground-floor door at a stair head, 2.5 ft up) is offered, at its distance counting height.
+  e.pos = { q: 4, r: 0, z: -2.5 };
+  s.map.levels[1].tiles['4,0'] = { t: 'stone', h: 27.5 };
   const got = objectsFor(s, e, SPELLS.knock).find((o) => o.id === 'case');
-  assert.ok(got, 'with nothing between, it is offered');
-  assert.equal(got.feet, 30, '25 ft across and 30 ft up is 30 ft by the table\'s rule (the greater)');
+  assert.ok(got, 'the door a step up is offered');
+  assert.equal(got.feet, 5);
 });
 
 test('the log keeps a proper map name as written and lowercases a common one', () => {
