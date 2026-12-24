@@ -840,6 +840,17 @@ What the build settled, where the design left it open or the code had moved on:
 - **What a level-up from the build sheet of today is now refused**, each because the SRD gives it another moment: replacing any prepared spell of a Cleric, Druid, Paladin, Ranger or Wizard; replacing a Wizard's cantrip;
   replacing more than one cantrip, or for a Bard, Sorcerer or Warlock more than one prepared spell; replacing a spell of a class that did not gain the level; more than one of Magic Initiate's spells or its list; the High Elf's cantrip. The DM's Edit does each.
 
+## Build notes (SS3, #2127)
+
+- **`packages/client/spellpicks.js`** holds the list: `spellModel` (groups, rows, boxes, counts, words), `tapSpell` (the sheet after a tap, or why not), `settle` (the sheet as it will be kept) and `spellList` (the drawing). The
+  sheet is the only state: a spell given up is one the sheet before has and the sheet now has not. Whether a tap is allowed is asked of `spellChanges` on the sheet it would make, and the class table's
+  words ("One cantrip can change when you gain a Bard level.") come from trying `spellChanges` too, so there is no second copy of the rules.
+- **The build sheet draws the list once** and a tap goes round its redraw. While the list is open it has the height of the whole accordion; on a phone the live strip and the "not chosen yet" buttons are put away until it is closed.
+- **Save stays the engine's word** (#2110): an open count warns and does not dim the button, as for every other choice on that screen. The spec's "Choose {n} more first." is not built.
+- **Another class taking the level** puts every class's spells back to those the character has: what may change is another class's too.
+- **My characters' edit** keeps spells locked with "Correct a mistake" (question 6); changing the class or level there opens them, since other spells are then needed.
+- **Built since the plan:** the caster lines and the slots row, sticky headers. **Not yet:** the count tiles, the search (Decision 12), the title "Correct {name}'s sheet", and SS4.
+
 ## Risks
 
 - **A long list, now with a search** (a new character and a level-up only; after a rest and at other times the list is a
