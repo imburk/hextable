@@ -595,7 +595,6 @@ export class ThreeRenderer {
   // a stat block this page does not have, and any creature until the module is loaded. Read from the record the viewer holds and from nothing else (bodyplans.js `figureOf`).
   #figure(e) {
     if (typeof (e.form?.block ?? e.tpl) !== 'string') return null;
-    if (typeof e.rider === 'string' && this.state?.entities[e.rider]?.riding?.on === e.id) return null;       // a mount with its rider up is the pawn it was: the rider is drawn at a pawn's height (`#ride`), which is above a horse's back
     if (!FG) {
       this.figLoad ??= import('./figures.js').then((m) => { FG = m; this.#modelsReady(); }).catch(() => { this.figLoad = null; });       // it could not be fetched: a pawn, asked for again at the next update
       return null;
@@ -604,7 +603,7 @@ export class ThreeRenderer {
     if (!FG.drawn(spec)) return null;
     const key = FG.figureKey(spec, e, this.G);
     let f = this.figs.get(key);
-    if (!f) { const piece = new Piece(this); piece.show(false); f = { key, spec, fall: FG.fallOf(spec), piece: piece.set(FG.makeFigure(spec, e, this.theme, this.G)) }; this.figs.set(key, f); }
+    if (!f) { const piece = new Piece(this), b = FG.makeFigure(spec, e, this.theme, this.G); piece.show(false); f = { key, spec, fall: FG.fallOf(spec), piece: piece.set(b), pick: b.pick, seat: b.seat }; this.figs.set(key, f); }       // #2116: `pick` its body to a tap, `seat` its saddle
     return f;
   }
   // A long evening shows many creatures: past 48 shapes, those nobody stands as now are freed (not while something is still fading out as one).
@@ -952,13 +951,13 @@ export class ThreeRenderer {
   // null where it has no figure (or none the viewer is shown). `at` is the camera's matrices (the current ones by default).
   bodyOf(id, C = this.C) {
     const a = this.actors.get(id); if (!a || !C || a.unseen) return null;
-    const end = restOf(a), y0 = end.y + (a.lift ?? 0), k = a.k ?? 1;
-    const foot = this.#project(C, end.x, y0, end.z), head = this.#project(C, end.x, y0 + 1.7 * k, end.z); if (!foot || !head) return null;
-    return { x: foot.x, y: foot.y, head, r: this.#fingerR(C, end.x, y0, end.z, k) };
+    const end = restOf(a), y0 = end.y + (a.lift ?? 0), b = this.#body(a);
+    const foot = this.#project(C, end.x, y0, end.z), head = this.#project(C, end.x, y0 + b.h, end.z); if (!foot || !head) return null;
+    return { x: foot.x, y: foot.y, head, r: this.#fingerR(C, end.x, y0, end.z, b.r) };
   }
-  #fingerR(C, x, y, z, k) {
+  #fingerR(C, x, y, z, r) {       // r: the body's radius in drawing units (`#body`)
     const pxUnit = this.canvas.clientHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), far = Math.hypot(x - C.eye[0], y - C.eye[1], z - C.eye[2]) || 1;
-    return Math.max(0.5 * k * pxUnit / far, this.phone ? 22 : 0);
+    return Math.max(r * pxUnit / far, this.phone ? 22 : 0);
   }
   // The camera that shows the creatures `ids` (the first, the hero, always) whole in `rect` (page pixels: the part of the map that shows, `visibleRect`), or false where it is not needed or cannot be done: the caller then looks at the first as before.
   // It slides the middle towards the group and pulls back as far as the zoom may go (#1823); `centre`: bring just the first to the middle of `rect`, the zoom as it is (Next target); `snap` at once.
@@ -973,7 +972,7 @@ export class ThreeRenderer {
     const keep = ids.filter((id, i) => { const a = this.actors.get(id); return i === 0 || (a && !a.unseen && !a.above && !a.melded && a.fade >= 1 && !this.state?.entities[id]?.dead); });
     const start = refit ? { x: c0.goal?.x ?? c0.x, y: he.y, z: c0.goal?.z ?? c0.z, dist: c0.distGoal ?? c0.dist, yaw: c0.yaw, pitch: c0.pitch }       // where the camera is going, or stands
       : { x: centre ? c0.x : he.x, y: he.y, z: centre ? c0.z : he.z, dist: c0.dist, yaw: c0.yaw, pitch: c0.pitch };
-    const bodies = keep.map((id) => { const a = this.actors.get(id), e = at(a), y0 = e.y + (a.lift ?? 0), k = a.k ?? 1; return { x: e.x, y: y0, z: e.z, up: 1.7 * k, pad: this.#fingerR(this.C, e.x, y0, e.z, k) }; });
+    const bodies = keep.map((id) => { const a = this.actors.get(id), e = at(a), y0 = e.y + (a.lift ?? 0), b = this.#body(a); return { x: e.x, y: y0, z: e.z, up: b.h, pad: this.#fingerR(this.C, e.x, y0, e.z, b.r) }; });
     let got = null;
     try { got = fitCamera({ project: (c, x, y, z) => this.#project(this.#camera(c), x, y, z), cam: start, bodies, rect, centre, zoom }); }
     finally { this.#camera(); }       // the picking reads the lens as the camera left it: put it back
@@ -1608,7 +1607,7 @@ export class ThreeRenderer {
       if (a.boarding && !a.way.length) a.boarding = false;
       let want = 0;
       if (ma && ma !== a) {
-        want = pawnHeight(this.theme, m, this.G) * Math.cos(Math.min(1.45, ma.tiltNow ?? 0));
+        want = (ma.fig?.seat ?? pawnHeight(this.theme, m, this.G)) * Math.cos(Math.min(1.45, ma.tiltNow ?? 0));       // #2116: on a mount drawn as its shape, the shape's back
         if (!a.boarding) { a.x = ma.x; a.y = ma.y; a.z = ma.z; a.way.length = 0; a.fall = null; a.land = null; a.yaw = ma.yaw; a.face = ma.face; a.hop = ma.hop; a.walk = ma.walk; }
         ma.carry = true;
       }
@@ -1817,6 +1816,9 @@ export class ThreeRenderer {
   // ---------- picking and input ----------
   // The hex-column march, as the old renderer had it (Decision 8); only the ray comes from Three.
   // A creature the ray meets as it is wins; only where it meets none, a finger's width is allowed (a widened cylinder in front must not steal a tap that is on another creature).
+  // #2116: the upright cylinder a creature is tapped in, { r, h } in drawing units: a pawn's (0.5 wide, 1.7 tall, by its girth), or its shape's own (figures.js `PICK` and its top).
+  // A mount that carries a rider is tapped only up to its saddle: the space above it is the rider's.
+  #body(a) { const k = a.k ?? 1, p = a.fig?.pick, h = p ? p.h : 1.7 * k; return { r: p ? p.r : 0.5 * k, h: a.carry && a.fig ? Math.min(h, a.fig.seat) : h }; }
   // #1823: the creatures whose drawn bodies (foot to head, a finger wide on a phone) are under a pixel, nearest the eye first, however the ray met them. A friend drawn over a foe is met first by the ray;
   // `under` tells the app the foe's body is under the same finger, so that an attack aimed at a foe is not given to the friend (tilepick.js `foeUnderFinger`).
   #bodiesUnder(px, py) {
@@ -1825,8 +1827,8 @@ export class ThreeRenderer {
     for (const [id, a] of this.actors) {
       const e = this.state.entities[id];
       if (!e || e.dead || e.melded || a.above || a.unseen || a.fade < 1) continue;
-      const y0 = a.y + (a.lift ?? 0), k = a.k ?? 1, foot = this.#project(C, a.x, y0, a.z), head = this.#project(C, a.x, y0 + 1.7 * k, a.z);
-      if (foot && head && bodyUnder([px, py], foot, head, this.#fingerR(C, a.x, y0, a.z, k))) near.push({ id, far: Math.hypot(a.x - C.eye[0], y0 - C.eye[1], a.z - C.eye[2]) });
+      const y0 = a.y + (a.lift ?? 0), b = this.#body(a), foot = this.#project(C, a.x, y0, a.z), head = this.#project(C, a.x, y0 + b.h, a.z);
+      if (foot && head && bodyUnder([px, py], foot, head, this.#fingerR(C, a.x, y0, a.z, b.r))) near.push({ id, far: Math.hypot(a.x - C.eye[0], y0 - C.eye[1], a.z - C.eye[2]) });
     }
     return near.sort((p, q) => p.far - q.far).map((n) => n.id);
   }
@@ -1896,9 +1898,9 @@ export class ThreeRenderer {
     for (const [id, a] of this.actors) {
       const e = this.state.entities[id];
       if (!e || id === this.hl.selected || e.dead || e.melded || a.above || a.unseen || a.fade < 1 || !restsBy(at, e, this.G)) continue;       // never the creature acting: a tap beside it is the ground's
-      const y0 = a.y + (a.lift ?? 0), k = a.k ?? 1, far = Math.hypot(a.x - C.eye[0], y0 - C.eye[1], a.z - C.eye[2]) || 1;
-      const foot = this.#project(C, a.x, y0, a.z), head = this.#project(C, a.x, y0 + 1.7 * k, a.z);
-      if (foot && head && bodyUnder([px, py], foot, head, Math.max(0.5 * k * pxUnit / far, this.phone ? 22 : 0)) && (!best || far < best.far)) best = { id, far };
+      const y0 = a.y + (a.lift ?? 0), b = this.#body(a), far = Math.hypot(a.x - C.eye[0], y0 - C.eye[1], a.z - C.eye[2]) || 1;
+      const foot = this.#project(C, a.x, y0, a.z), head = this.#project(C, a.x, y0 + b.h, a.z);
+      if (foot && head && bodyUnder([px, py], foot, head, Math.max(b.r * pxUnit / far, this.phone ? 22 : 0)) && (!best || far < best.far)) best = { id, far };
     }
     return best?.id ?? null;
   }
@@ -1913,7 +1915,8 @@ export class ThreeRenderer {
       let top = null;
       for (const [id, a] of acts) {
         const y0 = a.y + (a.lift ?? 0), minR = this.phone ? 22 * Math.hypot(a.x - C.eye[0], a.y - C.eye[1], a.z - C.eye[2]) / pxUnit : 0;
-        if (y > y0 && y < y0 + 1.7 * (a.k ?? 1) && Math.hypot(x - a.x, z - a.z) < Math.max(0.5 * (a.k ?? 1), minR) && (!top || y0 > top.y0)) top = { id, y0 };
+        const b = this.#body(a);
+        if (y > y0 && y < y0 + b.h && Math.hypot(x - a.x, z - a.z) < Math.max(b.r, minR) && (!top || y0 > top.y0)) top = { id, y0 };
       }
       if (top) return top.id;
       if (y < -60) break;
@@ -1951,7 +1954,8 @@ export class ThreeRenderer {
       let top = null;
       for (const [id, a] of acts) {
         const y0 = a.y + (a.lift ?? 0);
-        if (y > y0 && y < y0 + 1.7 * (a.k ?? 1) && Math.hypot(x - a.x, z - a.z) < Math.max(0.5 * (a.k ?? 1), minR(a)) && (!top || y0 > top.y0)) top = { id, y0 };
+        const b = this.#body(a);
+        if (y > y0 && y < y0 + b.h && Math.hypot(x - a.x, z - a.z) < Math.max(b.r, minR(a)) && (!top || y0 > top.y0)) top = { id, y0 };
       }
       if (top) { meet(top.id); first ??= top.id; continue; }
       const h = this.G.fromWorld(x, z), column = pickable(this.state.map, h, this.ceiling);

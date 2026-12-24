@@ -659,7 +659,7 @@ export async function screensTable(browser, url) {
 }
 
 // ---------- a rider drawn on its mount (C10, issue #375) ----------
-// The default renderer draws a rider on top of its mount, at the height of the mount's pawn, and the pair walks as one; getting down brings them apart.
+// The default renderer draws a rider on top of its mount, on the saddle of the mount's shape (#2116; a pawn's top where it has none), and the pair walks as one; getting down brings them apart.
 // The steps read the renderer's own pawns (`R.actors`: x, y, z and `lift`, the rider's raised height). A Large horse needs a spot where a Large creature
 // fits, found by asking the engine (as the dragon step does, #394). What a player is NOT sent is not drawn: the view is built with the engine's own
 // `playerView` and given to the renderer, with a hidden mount under a seen rider and a hidden rider on a seen mount.
@@ -716,11 +716,14 @@ async function drawn(browser, url, label, opts, grid) {
         await calm(page);
       });
       await run.do('the rider is drawn above its mount, on the same spot, and the mount is named at its foot', async () => {
-        await wait(page, (r) => { const R = (window.hextable.R.inner ?? window.hextable.R); const a = R.actors.get(r); return a.rides && a.lift > 0.5; }, rider);
+        await wait(page, ([r, h]) => { const R = (window.hextable.R.inner ?? window.hextable.R); const a = R.actors.get(r), f = R.actors.get(h)?.fig; return a.rides && a.lift > 0.5 && (!f || Math.abs(a.lift - f.seat) < 0.01); }, [rider, horse]);
         const [a, m] = await pawns([rider, horse]);
-        const top = await page.evaluate(`Math.max(...${RR}.theme.pawn.profile.map(([, y]) => y))`);
+        // #2116: the warhorse stands as its shape (figures.js), and the rider sits on its back: the shape's saddle, which is below the top of a pawn of its size.
+        const top = await page.evaluate(`Math.max(...${RR}.theme.pawn.profile.map(([, y]) => y))`), fig = await page.evaluate(`((m) => { const f = ${RR}.actors.get(m).fig; return f && { plan: f.spec.plan, kind: f.spec.kind, seat: f.seat }; })(${JSON.stringify(horse)})`);
         if (Math.abs(a.x - m.x) > 1e-6 || Math.abs(a.z - m.z) > 1e-6 || Math.abs(a.y - m.y) > 1e-6) throw new Error(`the rider is at ${JSON.stringify(a)} and the mount at ${JSON.stringify(m)}`);
-        if (Math.abs(a.lift - top * m.k) > 0.02) throw new Error(`the rider is raised ${a.lift}; the mount's pawn is ${top * m.k} tall`);
+        if (fig?.plan !== 'beast' || fig.kind !== 'horse') throw new Error(`the ridden warhorse is drawn as ${JSON.stringify(fig)}, not its shape`);
+        if (!(fig.seat > 0.4 * m.k && fig.seat < top * m.k)) throw new Error(`the warhorse's saddle is at ${fig.seat}; its pawn would be ${top * m.k} tall`);
+        if (Math.abs(a.lift - fig.seat) > 0.02) throw new Error(`the rider is raised ${a.lift}; the mount's saddle is at ${fig.seat}`);
         if (m.lift !== 0 || !m.carry || a.carry) throw new Error(`mount ${JSON.stringify(m)}`);
         // from the side, enough to see the rider over the mount
         await page.evaluate(`((r, d) => { const R = ${RR}; R.focus(r, true); R.cam.pitch = 0.5; R.cam.dist = d; R.cam.y = 2.6; R.cam.yawGoal = null; })(${JSON.stringify(rider)}, ${touch ? 30 : 24})`);
