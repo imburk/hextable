@@ -34,6 +34,14 @@ export function foeLine(foes) {
 // loot line one tap on it sends (a pack item as that item, else by name; no `from`, so nothing of the foe reaches the players).
 export const carryLeft = (l) => Math.max(0, l.qty - l.added);
 export const carryEdit = (l) => ({ loot: { add: [{ name: l.name, qty: carryLeft(l), ...(l.item ? { item: l.item } : {}) }] } });
+// #2110: what is typed into the new-bonus and new-loot boxes and not yet added, as one edit (null when both boxes are empty), so finishing the card never drops it.
+// One edit is all or nothing: a half-filled line is the engine's to refuse, and the card then stays with its words. `bonus` is the bonus lines already on the card.
+export function typedEdit(draft, bonus = []) {
+  const amt = String(draft.bonus.amount).trim(), reason = draft.bonus.reason.trim(), name = draft.loot.name.trim(), edit = {};
+  if (amt || reason) edit.bonus = [...bonus, { amount: cleaned(amt), reason }];
+  if (name) edit.loot = { add: [{ name, qty: cleaned(draft.loot.qty), ...(draft.loot.to ? { to: draft.loot.to } : {}) }] };
+  return edit.bonus || edit.loot ? edit : null;
+}
 export const lootText = (l) => (l.qty > 1 ? `${l.name} x${l.qty}` : l.name);
 // The shares: one figure for all, or one per character. `nameOf(id)` gives a character's name.
 // `diedOf(id)` (optional): whether a hero died, so its row can say why it got nothing (#1824). A hero who is only down gets a share, as the standing one is made (rewards.js `share`).
@@ -141,6 +149,7 @@ export function initConclusion(ctx) {
   const gear = [...names, ...Object.values(CONTENT.armour ?? {}).map((a) => a.name)];
 
   let arrived = false, upFight = null;      // #2074: the next state is the first of a table (sat down, rejoined, reconnected); the published card that was up then
+  let finishing = null, draftOf = null;       // #2110: the card is being finished (what was typed was sent, and publish follows it); which fight the typed boxes are for
   let offered = null, later = null, doneSolo = null, error = '', key = '', draft = { bonus: { amount: '', reason: '' }, loot: { name: '', qty: '1', to: '' } }, adding = null, last = '', focusNext = false, shownFight = null, shownForm = null;
   const S = () => ctx.state();
   const nameOf = (id) => S()?.entities[id]?.name ?? 'Someone';
@@ -149,6 +158,8 @@ export function initConclusion(ctx) {
   const isSeen = (c) => seenKeys().includes(tag(c));
   const markSeen = (c) => ctx.prefs.set(SEEN, [...seenKeys().filter((k) => k !== tag(c)), tag(c)].slice(-20));
   const send = (edit) => { error = ''; ctx.act({ type: 'conclusion', edit }); };
+  const emptyDraft = () => ({ bonus: { amount: '', reason: '' }, loot: { name: '', qty: '1', to: '' } });
+  const publishNow = (c) => { error = ''; if (ctx.solo()) doneSolo = c.fight; ctx.act({ type: 'conclusion', publish: true }); };
 
   // ---- the DM's form ----
   function form(c) {
@@ -224,6 +235,12 @@ export function initConclusion(ctx) {
     const pendingDM = !!c && dm && c.published === false;
     // A new fight's rewards wait as a line at the top, not over the map: the DM may still want to place, heal or look first.
     if (pendingDM && offered !== c.fight) { offered = c.fight; later = c.fight; }
+    if (pendingDM && draftOf !== tag(c)) { if (draftOf !== null) draft = emptyDraft(); draftOf = tag(c); }      // another fight's boxes open empty
+    // #2110: what was typed has landed: now publish, after this update is over.
+    if (finishing && c?.published === false && c.fight === finishing.fight && c.loot.length >= finishing.loot && c.xp.bonus.length >= finishing.bonus) {
+      const fight = finishing.fight; finishing = null; draft = emptyDraft(); adding = null;
+      setTimeout(() => { const cur = S()?.conclusion; if (cur?.fight === fight && cur.published === false) publishNow(cur); }, 0);
+    }
     paintWait(St, dm);
     const dmBox = $('dm-rewards');
     if (dmBox) { dmBox.hidden = !pendingDM; $('dm-rewards-open').hidden = !pendingDM; }
@@ -277,8 +294,15 @@ export function initConclusion(ctx) {
     if (d.inspire) { ctx.act({ type: 'inspire', actor: d.inspire, on: !S().entities[d.inspire]?.inspired }); return; }
     if (c.published !== false) return;
     if (d.cc === 'later') { later = c.fight; error = ''; redraw(); chip.focus({ preventScroll: true }); }
-    else if (d.cc === 'publish') { error = ''; if (ctx.solo()) doneSolo = c.fight; ctx.act({ type: 'conclusion', publish: true }); }
-    else if (d.cc === 'skip') { error = ''; ctx.act({ type: 'conclusion', skip: true }); }
+    else if (d.cc === 'publish') {
+      if (finishing) return;
+      const edit = typedEdit(draft, bonusList());
+      if (!edit) return publishNow(c);
+      error = '';
+      finishing = { fight: c.fight, loot: c.loot.length + (edit.loot ? 1 : 0), bonus: c.xp.bonus.length + (edit.bonus ? 1 : 0) };
+      if (!ctx.act({ type: 'conclusion', edit })) finishing = null;       // not sent (offline, or beats play): nothing is finished
+    }
+    else if (d.cc === 'skip') { error = ''; draft = emptyDraft(); ctx.act({ type: 'conclusion', skip: true }); }
     else if (d.brm !== undefined) send({ bonus: bonusList().filter((_, i) => i !== +d.brm) });
     else if (d.badd !== undefined) { adding = 'bonus'; send({ bonus: [...bonusList(), { amount: cleaned(draft.bonus.amount === '' ? 0 : draft.bonus.amount), reason: draft.bonus.reason }] }); }
     else if (d.reset) send({ per: { [d.reset]: null } });
@@ -297,8 +321,8 @@ export function initConclusion(ctx) {
   return {
     sync,
     // The engine refused an edit: show why, in its words, on the form.
-    refused(msg) { adding = null; if (wrap.hidden) return; error = msg; redraw(); $('cc-err')?.scrollIntoView({ block: 'nearest' }); },
-    fresh() { upFight = !wrap.hidden && shownForm === false ? shownFight : null; arrived = true; later = doneSolo = offered = null; error = ''; key = last = ''; adding = null; shownFight = null; wrap.hidden = wait.hidden = chip.hidden = true; wrap.textContent = ''; document.body.classList.remove('cc-open'); },
+    refused(msg) { adding = null; const was = finishing; finishing = null; if (wrap.hidden) return; error = was ? `Not finished: what you typed was not added. ${msg}` : msg; redraw(); $('cc-err')?.scrollIntoView({ block: 'nearest' }); },
+    fresh() { upFight = !wrap.hidden && shownForm === false ? shownFight : null; arrived = true; later = doneSolo = offered = finishing = null; error = ''; key = last = ''; adding = null; shownFight = null; wrap.hidden = wait.hidden = chip.hidden = true; wrap.textContent = ''; document.body.classList.remove('cc-open'); },
     // The Log tab's button to bring the last published card back.
     reopenable: (St) => !!St?.conclusion?.published,
   };

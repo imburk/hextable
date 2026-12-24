@@ -517,6 +517,23 @@
   },
   {
     "when": [
+      "packages/client/buildsheet.js",
+      "packages/client/builddefaults.js"
+    ],
+    "tests": [
+      "packages/client/test/builddefaults.test.js",
+      "packages/client/test/buildsheet.test.js",
+      "packages/rules/test/scores.test.js"
+    ],
+    "smoke": [
+      "mychars",
+      "bringchar",
+      "levelup"
+    ],
+    "why": "#2110: what a new character opens with, the SRD starting kits and the spells offered; the smoke passes that build a character through this screen"
+  },
+  {
+    "when": [
       "packages/client/conclusion.js",
       "packages/rules/src/rewards.js"
     ],

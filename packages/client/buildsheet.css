@@ -1,10 +1,11 @@
+@import url("scrolltip.css");      /* #2110: the text card is measured as it is placed, so its style is there before the first one opens */
 /* The create-character screen (#603): head, then the accordion with the live sheet pinned beside it, then Save. Shared pieces are in pickui.css. */
 .panel.qb { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
 .panel.qb > .qe-head, .panel.qb > .sf-bar { flex: none; }
 .panel.qb .sf-bar { position: static; margin: calc(-1 * max(14px, var(--safe-t))) -16px 6px; }
 .qb-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .qb-left { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.qb-left > .acc { flex: 1 1 auto; min-height: 0; }
+.qb-left > .acc { flex: 1 1 auto; min-height: 0; overflow-y: auto; }      /* a tall foot (#2110) never covers the last bars: the list scrolls */
 .qb .acc-body section { border-top: 0; margin-top: 0; padding-top: 0; }
 .qb .acc-body > section > h3:first-child { display: none; }
 .qb .acc-body h4 { margin: 10px 0 4px; }
@@ -13,6 +14,11 @@
 .qb-foot .qe-save { flex: 1; }
 .qb-why { margin: 0 0 4px; font-size: 14px; font-weight: 600; } .qb-why[hidden] { display: none; }
 .qb-foot .qe-problems { margin: 0 0 6px; max-height: 3.6em; overflow-y: auto; font-size: 13px; }
+/* what is not chosen yet (#2110): a warning, one button a line */
+.qb-missing { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 6px; max-height: 20vh; overflow-y: auto; } .qb-missing[hidden] { display: none; }
+.qb-missing .qb-miss { min-height: 44px; margin: 0; padding: 0 8px; font-size: 13px; border-left: 4px solid var(--bad); }
+.qb-missing .qb-fill { min-height: 44px; margin: 0; padding: 0 12px; font-size: 13px; font-weight: 700; border-color: var(--accent); }
+.qb-kit { margin: 4px 0 8px; } .qb-kit button { min-height: 44px; } .qb-kit .note { margin: 4px 0 0; }
 
 /* the live sheet: a strip on a phone */
 .qb-live { flex: none; background: var(--panel); border-bottom: 1px solid var(--line); padding: 4px 2px 6px; position: relative; z-index: 3; box-shadow: 0 3px 10px #0004; }

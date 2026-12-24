@@ -176,3 +176,54 @@ test('#2074: a published card is not replayed to a DM who arrives; a player and 
     assert.equal(d.card.hidden, false);
   } finally { delete globalThis.document; }
 });
+
+// #2110: a DM typed "35 gp" and pressed the gold button, and the rewards went out without it.
+test('#2110: loot and bonus XP typed but not added are added when the card is finished; a half-filled line stops it', async () => {
+  const { initConclusion, typedEdit } = await import(pathToFileURL(join(tmp, 'conclusion.js')));
+  const empty = { bonus: { amount: '', reason: '' }, loot: { name: '', qty: '1', to: '' } };
+  assert.equal(typedEdit(empty), null);
+  assert.deepEqual(typedEdit({ ...empty, loot: { name: ' 35 gp ', qty: '1', to: '' } }), { loot: { add: [{ name: '35 gp', qty: 1 }] } });
+  assert.deepEqual(typedEdit({ ...empty, bonus: { amount: '50', reason: 'Freed the prisoner' } }), { bonus: [{ amount: 50, reason: 'Freed the prisoner' }] });
+
+  const el = () => ({ hidden: true, textContent: '', innerHTML: '', classList: { toggle() {}, remove() {}, add() {}, contains: () => false }, dataset: {}, on: {}, setAttribute() {}, addEventListener(t, f) { this.on[t] = f; }, append() {}, focus() {}, querySelector: () => ({ scrollTop: 0, focus() {} }), querySelectorAll: () => [] });
+  let made = [];
+  globalThis.document = { createElement: () => { const x = el(); made.push(x); return x; }, body: el(), getElementById: (id) => (id === 'cc-title' ? el() : null), activeElement: null };
+  try {
+    for (const solo of [true, false]) {
+      const desk = () => {
+        made = [];
+        const s = won(), sent = [];
+        let cc = null;
+        cc = initConclusion({ act(a) { sent.push(a); const r = apply(s, a, DM); if (r.ok) cc.sync(view(s, DM)); else cc.refused(r.error); return true; },
+          state: () => view(s, DM), isDM: () => true, owns: () => false, solo: () => solo, code: () => 'x', prefs: { get: () => undefined, set() {} }, levelUp() {} });
+        cc.sync(view(s, DM));
+        const wrap = made[0];
+        made[2].on.click();       // the chip: the DM opens the form
+        assert.equal(wrap.hidden, false);
+        const type = (field, value) => wrap.on.input({ target: { matches: (q) => q === `[${field}]`, value } });
+        const press = (cc_) => wrap.on.click({ target: { closest: () => ({ dataset: { cc: cc_ }, disabled: false }) } });
+        return { s, sent, wrap, type, press };
+      };
+      const a = desk();
+      a.type('data-nl-name', '35 gp'); a.type('data-nb-amt', '50'); a.type('data-nb-reason', 'Freed the prisoner');
+      a.press('publish');
+      await new Promise((r) => setTimeout(r, 5));
+      assert.deepEqual(a.sent.map((x) => (x.publish ? 'publish' : 'edit')), ['edit', 'publish'], `solo ${solo}`);
+      assert.equal(a.s.conclusion.published, true);
+      assert.ok(a.s.conclusion.loot.some((l) => /gp/i.test(l.name)), JSON.stringify(a.s.conclusion.loot));
+      assert.deepEqual(a.s.conclusion.xp.bonus.map((x) => [x.amount, x.reason]), [[50, 'Freed the prisoner']]);
+
+      // An amount with no reason is refused in the engine's words, and nothing is published.
+      const b = desk();
+      b.type('data-nb-amt', '50');
+      b.press('publish');
+      await new Promise((r) => setTimeout(r, 5));
+      assert.deepEqual(b.sent.map((x) => (x.publish ? 'publish' : 'edit')), ['edit']);
+      assert.equal(b.s.conclusion.published, false);
+      assert.match(b.wrap.innerHTML, /Not finished: what you typed was not added/);
+      b.type('data-nb-reason', 'Clever'); b.press('publish');
+      await new Promise((r) => setTimeout(r, 5));
+      assert.equal(b.s.conclusion.published, true);
+    }
+  } finally { delete globalThis.document; }
+});
