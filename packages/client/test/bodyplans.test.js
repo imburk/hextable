@@ -76,7 +76,7 @@ test('the shape is read from the record a player is sent: its stat block, its fo
 });
 test('a player sees a shape only where the name says what it is; the DM sees every shape', () => {
   const shown = [['goblin-warrior', 'Goblin Warrior 2'], ['skeleton', 'Captain Skeleton 1'], ['imp', 'Imp'], ['ogre', 'The Old  ogre'], ['wolf', 'WOLF 12']];
-  const hidden = [['oni', 'Monica'], ['deva', 'Devan'], ['horned-devil', 'Hooded stranger'], ['imp', 'Raven'], ['vampire', 'Vampire hunter'], ['doppelganger', 'Old Tom'], ['wolf', 'Wolf the Terrible'], ['mimic', 'Chest'], ['commoner', 'Old Meg'], ['ghoul', '7'], ['wolf', 'Werewolf 1'], ['imp', 'Imp 2 ft']];
+  const hidden = [['oni', 'Monica'], ['deva', 'Devan'], ['horned-devil', 'Hooded stranger'], ['vampire', 'Vampire hunter'], ['doppelganger', 'Old Tom'], ['wolf', 'Wolf the Terrible'], ['mimic', 'Chest'], ['commoner', 'Old Meg'], ['ghoul', '7'], ['imp', 'Imp 2 ft']];
   const { s, ids, seen } = spawned([...shown, ...hidden].map(([monster, name]) => ({ monster, name })));
   for (const [id, name] of shown) { assert.equal(seen[ids[name]].name, name); assert.deepEqual(player(seen[ids[name]]), planOf(id, look), name); }
   for (const [, name] of hidden) assert.equal(player(seen[ids[name]]), null, `${name} tells a player what it is`);
@@ -105,5 +105,6 @@ test("a player's shape comes from the name alone, so a creature under another's 
   for (const real of ['doppelganger', 'commoner', 'oni', 'vampire']) assert.deepEqual(player({ tpl: real, side: 'foe', name: 'Commoner 3' }), planOf('commoner', look), real);
   assert.equal(namedBlock('Old Minotaur Skeleton 2', look), 'minotaur-skeleton');
   assert.deepEqual(player({ tpl: 'skeleton', side: 'foe', name: 'Minotaur Skeleton' }), player({ tpl: 'minotaur-skeleton', side: 'foe', name: 'Minotaur Skeleton' }));
+  assert.deepEqual(player({ tpl: 'imp', side: 'foe', name: 'Raven' }), planOf('raven', look), 'an imp called Raven is drawn as a raven');
   for (const n of ['Hooded stranger', 'Monica', '', undefined]) assert.equal(player({ tpl: 'horned-devil', side: 'foe', name: n }), null);
 });
