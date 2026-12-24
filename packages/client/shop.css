@@ -49,3 +49,7 @@
 .sh-who { display: flex; flex-wrap: wrap; gap: 0 16px; } .sh-who label { display: flex; align-items: center; gap: 8px; min-height: 44px; } .sh-who input { flex: none; width: 22px; min-height: 22px; }
 .sh-hag small { color: var(--muted); } .sh-hrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; } .sh-hrow label { display: flex; align-items: center; gap: 8px; }
 .sh-hrow select { min-height: 44px; padding: 4px 8px; background: var(--panel-2); color: inherit; border: 1px solid var(--line); border-radius: var(--radius); font: inherit; } .sh-hrow input { min-height: 44px; flex: none; width: 76px; } #sh-price { width: 130px; } .sh-hrow button { min-height: 48px; flex: 1 1 110px; }
+/* Past twelve cards: a search box and a chip for each kind. */
+.sh-find { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px 0; } .sh-find input { flex: 1 1 200px; min-height: 44px; } .sh-kinds { display: flex; gap: 6px; overflow-x: auto; max-width: 100%; } .sh-kinds button { flex: none; min-height: 44px; }
+.sh-kinds button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+#sh-none { grid-column: 1 / -1; }

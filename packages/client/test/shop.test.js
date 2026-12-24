@@ -267,3 +267,13 @@ test('the log says a shop opening, hidden, closing and new goods; making and cha
   assert.deepEqual(both({ type: 'openShop', kind: 'store', name: 'Bakery' }), [['You make the Bakery. Players are not shown it yet.'], []]);
   assert.deepEqual(['shopShown', 'shopOpened', 'shopEdited'].map((type) => kindOf({ type })), ['loot', 'dm', 'dm']);
 });
+
+test('a long shelf is searched by name and kind; the detail says what a weapon weighs', () => {
+  const { s, shop } = table();
+  assert.equal(SH.findable(SH.rowsOf(seen(s).shop, 'fighter')), false);
+  ok(apply(s, { type: 'shopEdit', shop, add: Array.from({ length: 10 }, (_, i) => ({ id: `lute-${i}`, name: `Lute ${i}`, price: '2 GP', kind: 'gear' })) }, DM));
+  const st = seen(s).shop, rows = SH.rowsOf(st, 'fighter'), names = (f) => rows.filter((r) => SH.wanted(r, f)).map((r) => r.name);
+  assert.equal(rows.length, 13); assert.ok(SH.findable(rows)); assert.deepEqual(SH.kindsOf(rows), ['gear', 'weapon']);
+  assert.deepEqual(names({ text: '3 lut' }), ['Lute 3']); assert.deepEqual(names({ text: 'WEAPON' }), ['Longsword']); assert.deepEqual(names({ text: 'lute', kind: 'weapon' }), []); assert.equal(names({}).length, 13);
+  assert.equal(SH.aboutLine(st.lines.find((l) => l.id === 'longsword')).sub, 'Weapon, 3 lb.');
+});
