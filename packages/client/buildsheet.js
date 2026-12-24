@@ -489,7 +489,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   }
 
   function build() {
-    const prevBody = refs.accBody, bodyScroll = prevBody?.scrollTop ?? 0, bodyOf = refs.accOpen, focus = document.activeElement?.id;
+    const prevBody = refs.accBody, bodyScroll = prevBody?.scrollTop ?? 0, listScroll = refs.accList?.scrollTop ?? 0, bodyOf = refs.accOpen, focus = document.activeElement?.id;
     panel.textContent = ''; scrollOff();
     for (const k of Object.keys(refs)) delete refs[k];
     if (b.sc.roll?.by === 'table' && !b.sc.saved && inGame()) b.sc.roll.rule = tableRollRule(getState().settings, b.sc.roll.rolls, b.sc.roll.result);       // the rule it is kept under is the table's, as it stands when saved
@@ -504,7 +504,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const nd = needs(L), secs = sectionList(L, c, locked, nd);
     if (acc !== null && !secs.some((x) => x.id === acc)) acc = 'who';
     const a = accordion({ sections: secs, open: acc, id: 'qb-acc', onOpen: (id) => { acc = id; build(); } });
-    refs.accBody = a.body; refs.accOpen = acc;
+    refs.accBody = a.body; refs.accOpen = acc; refs.accList = a.node;
     refs.derived = el('div', { id: 'qb-derived', class: 'qb-live', 'aria-label': 'The sheet so far' });
     refs.problems = el('ul', { class: 'qe-problems', id: 'qb-problems', 'aria-live': 'polite' });
     refs.why = el('p', { class: 'qb-why', id: 'qb-save-why', 'aria-live': 'polite' });
@@ -518,7 +518,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     panel.append(head, el('div', { class: 'qb-main' }, refs.derived, el('div', { class: 'qb-left' }, a.node)),
       el('div', { class: 'qb-foot' }, refs.why, refs.problems, refs.missing, el('div', { class: 'row' }, ...(refs.rollHp ? [refs.rollHp] : []), refs.save, el('button', { type: 'button', id: 'qb-cancel', text: mode === 'mine' ? '← Back' : 'Cancel', onclick: close }))));
     update();
-    if (refs.accBody && bodyOf === acc) refs.accBody.scrollTop = bodyScroll;
+    if (bodyOf === acc) { refs.accList.scrollTop = listScroll; if (refs.accBody) refs.accBody.scrollTop = bodyScroll; }
     if (focus && focus !== 'qb-name' && !/^qb-abil/.test(focus)) document.getElementById(focus)?.focus({ preventScroll: true });
   }
 
@@ -1317,12 +1317,12 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const lines = missingNow(limits());
     refs.missing.textContent = '';
     refs.missing.hidden = !lines.length;
-    for (const x of lines) refs.missing.append(el('button', { type: 'button', class: 'qb-miss', id: `qb-miss-${x.key}`, 'data-sec': x.sec, text: x.t, onclick: () => jump(x.sec) }));
+    for (const x of lines) refs.missing.append(el('button', { type: 'button', class: 'qb-miss', id: `qb-miss-${x.key}`, 'data-sec': x.sec, text: wide() ? x.t : x.short, 'aria-label': x.t, onclick: () => jump(x.sec) }));       // a phone has one short row of them
     // One tap for the kit and the spells: only for what is still empty, so it never takes away a choice.
     const L = limits(), gear = mode !== 'levelup' && !!kitOf(b.class) && !b.weapons.length && !b.armour && !b.shield, spells = spellsToTake(L);
     if (gear || spells) {
       refs.missing.hidden = false;
-      refs.missing.append(el('button', { type: 'button', class: 'qb-fill', id: 'qb-fill', text: gear && spells ? 'Take the starting kit and suggested spells' : gear ? 'Take the starting kit' : 'Take the suggested spells',
+      refs.missing.append(el('button', { type: 'button', class: 'qb-fill', id: 'qb-fill', text: gear && spells ? 'Starting kit and suggested spells' : gear ? 'Take the starting kit' : 'Take the suggested spells',
         onclick: () => { if (gear) takeKit(); if (spells) takeSpells(limits()); build(); } }));
     }
   }
