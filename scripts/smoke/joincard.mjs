@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { scenario, wait, open, playSolo, closeMenu, calm, sleep, placeBeside } from './lib.mjs';
 
-// ---------- the join bar beside the DM tools, and the Turns head (#2103) ----------
+// ---------- the join and hint bars beside the DM tools, and the Turns head (#2103, #2106) ----------
 // As the DM in solo: a fight starts with the rogue far off, so "Bring Pip into the fight?" is up. At 1280x800 the DM tools are opened: the bar stands whole in the part of the map they leave. In Turns the
 // head's turn and clock do not run into each other. At 390x844 with touch the menu covers the screen (by design), so only the head is looked at, and the bar with the menu shut.
 async function pass(browser, url, label, opts) {
@@ -37,6 +37,17 @@ async function pass(browser, url, label, opts) {
           if (bar.left < menu.right) throw new Error(`the bar (${Math.round(bar.left)}) is under the menu (${Math.round(menu.right)})`);
           if (bar.right > opts.viewport.width) throw new Error(`the bar runs off the screen (${Math.round(bar.right)})`);
           await shot('1-dm');
+        });
+        await run.do('the hint bar, with a long line, is clear of them too (#2106)', async () => {
+          const hint = await page.evaluate(() => {
+            const h = document.getElementById('hint'); h.hidden = false;
+            document.getElementById('hint-text').textContent = 'Tap a lit hex to move there, or tap a foe to attack it with your longsword. Tap your own figure to see what else you may do.';
+            return h.getBoundingClientRect().toJSON();
+          });
+          const menu = await box('drawer');
+          if (hint.left < menu.right) throw new Error(`the hint bar (${Math.round(hint.left)}) is under the menu (${Math.round(menu.right)})`);
+          if (hint.right > opts.viewport.width) throw new Error(`the hint bar runs off the screen (${Math.round(hint.right)})`);
+          await shot('1-hint');
         });
       }
       await run.do('the head of Turns keeps the turn and the clock apart', async () => {

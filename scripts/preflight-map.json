@@ -1120,6 +1120,17 @@
   },
   {
     "when": [
+      "packages/client/app.js",
+      "packages/client/style.css"
+    ],
+    "tests": [
+      "packages/client/test/kt55-client.test.js"
+    ],
+    "smoke": [],
+    "why": "#2106: kt55-client.test.js reads style.css and app.js as text (the bars beside a menu column, the lost-link bar taken down in the lobby), so preflight's import scan misses it"
+  },
+  {
+    "when": [
       "packages/client/nexttarget.js",
       "scripts/smoke/nexttarget.mjs"
     ],

@@ -57,11 +57,20 @@ test('the DM looks at the fight when it starts on another storey', () => {
 });
 
 test('the join bar stands clear of a menu column, and the Turns head does not run its words together', () => {
-  assert.match(src('style.css'), /body\.menu-out\[data-menu-shape="columns"\]\[data-menu-wide="yes"\]\[data-drawer="left"\] #join \{ left: calc\(50% \+ var\(--join-col\) \/ 2\);/);
+  assert.match(src('style.css'), /body\.menu-out\[data-menu-shape="columns"\]\[data-menu-wide="yes"\]\[data-drawer="left"\] :is\(#hint, #join\) \{ left: calc\(50% \+ var\(--join-col\) \/ 2\);/);
   assert.match(src('tracker.js'), /<span id="tr-turn"><\/span> <span id="tr-clock">/);
   assert.match(src('style.css'), /#tr-turn:not\(:empty\) \{ margin-right: 10px; \}/);
 });
 
 test('the open sheet is drawn again on the update that changes an item count', () => {
   assert.match(src('app.js'), /D\.isOpen && D\.tab === 'sheet' && events\.some\(\(ev\) => \(ev\.type === 'gear' \|\| ev\.type === 'item'\) && ev\.id === selId\)\) refresh\(\);/);
+});
+
+test('the hint bar stands clear of a menu column on either side', () => {
+  for (const [side, sign] of [['left', '+'], ['right', '-']]) assert.ok(src('style.css').includes(`[data-drawer="${side}"] :is(#hint, #join) { left: calc(50% ${sign} var(--join-col) / 2); max-width: calc(100% - var(--join-col) - 24px); }`), side);
+});
+
+test('the lobby takes the lost-link bar down', () => {
+  const body = src('app.js').match(/\nfunction showLobby\([\s\S]*?\n\}/)[0];
+  assert.match(body, /classList\.remove\('offline'\); \$\('offline-bar'\)\.hidden = true; \$\('offline-why'\)\.hidden = true;/);
 });
