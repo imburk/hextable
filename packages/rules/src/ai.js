@@ -935,10 +935,13 @@ function castStep(s, e, foes, lim) {
   // What a foe's turn is worth: a monster reads the hero's attacks and spells; a party creature is not sent a monster's, and takes the foes that can act to be together a match for its own side.
   // A mount its rider steers makes no attack of its own (SRD, Controlling a Mount: Dash, Disengage or Dodge), nor does a companion that can't attack.
   const seen = asked(s), noStrike = (o) => !!o.bond?.noAttack || !!steering(seen, o);
-  const turnOf = (o) => (noStrike(o) ? 0 : turnWorth(o, true)) * (o.actions ? 1 : 1 + (o.features?.extraAttack ?? 0));
+  // Each creature is weighed once for the decision, however many spells and sorts ask.
+  const once = (fn) => { const had = new Map(); return (o) => { if (!had.has(o.id)) had.set(o.id, fn(o)); return had.get(o.id); }; };
+  const turnOf = once((o) => (noStrike(o) ? 0 : turnWorth(o, true)) * (o.actions ? 1 : 1 + (o.features?.extraAttack ?? 0)));
   const ableFoes = foes.filter(able), ableMine = upMine.filter(able);
   let match = null;
-  const foeTurn = (t) => (e.side === 'party' ? (match ??= ableMine.reduce((n, o) => n + turnOf(o), 0) / Math.max(1, ableFoes.length)) : Math.max(turnOf(t), spellWorth(t)));
+  const heroTurn = once((t) => Math.max(turnOf(t), spellWorth(t)));
+  const foeTurn = (t) => (e.side === 'party' ? (match ??= ableMine.reduce((n, o) => n + turnOf(o), 0) / Math.max(1, ableFoes.length)) : heroTurn(t));
   // The type it takes a creature for: what players are sent of a foe (its stat block, or its form's; nothing of a homebrew one) for a party creature. Null: it does not know.
   const typeKnown = (t) => (e.side !== 'party' || t.side === 'party' ? creatureType(t) : homebrewBlock(t) ? null : CONTENT.monsters[t.form ? t.form.block : t.tpl]?.type ?? null);
   const under = (sp, t) => (s.effects ?? []).some((fx) => fx.spell === sp.id && fx.parts?.some((p) => !p.ended && p.target === t.id));
@@ -961,11 +964,11 @@ function castStep(s, e, foes, lim) {
     const reads = e.side !== 'party';
     const safe = (t) => sh.never.includes(typeKnown(t)) || (reads ? ['save', `save.${sh.save}`].some((hook) => modifiers(seen, t, hook, { target: t, ability: sh.save, magic: true, ...(sh.sleep ? { sleep: sh.sleep } : {}) }, '').autoSucceed) : !!sh.sleep && SLEEPLESS.test(typeKnown(t) ?? ''));
     const takes = (t) => (x) => !(x.needs.length && x.needs.every((c) => t.cond?.[c])) && !(reads && x.needs.some((c) => immuneTo(seen, t, c, e, true)));
-    const value = (t) => {
+    const value = once((t) => {
       if (!able(t) || under(sp, t)) return 0;
       const hold = sh.parts.filter(takes(t)), top = (k) => Math.max(0, ...hold.map((x) => x[k]));
       return hold.length ? FAIL * (top('turns') * foeTurn(t) + LASTING.opened * top('open') * allies) : 0;
-    };
+    });
     const fits = (t) => (!sp.types || sp.types.includes(typeKnown(t))) && value(t) > 0 && !safe(t);
     if (sp.aim === 'creature') {
       const list = order.filter((t) => fits(t) && reaches(sp, t)).sort((a, c) => value(c) - value(a) || near(a, c)).slice(0, most);
