@@ -120,7 +120,7 @@ for (const sf of ["off", "casts"]) for (const sc of scenarios(kit(M), sf)) {
     const made = sc.make;
     sc.make = () => { const s = made(); putBack = fix ?? null; return s; };
     putBack = null;
-    const got = run(M, sc).map((x) => sha(unlockstep(x).split(RITUAL_NOW).join(RITUAL_MAIN).replace(/^\{"version":35,/, '{"version":23,').replace(/,"depth":10/g, '').replace(/"format":3/g, '"format":2').replace(',"scoreRolls":{}', '').replace(/,"trail":\[[^\]]*\]/g, '').replace(/,"knew":\[[^\]]*\]/g, '').replace(',"packs":[]', '').replace(',"campaign":{"order":[],"current":null,"modules":{}}', '').replace(/"whit:[^"]*":true,?/g, '').replace(',"strikeFirst":"casts"', '').replace(/,"fightSeq":\d+/, '').replace(/,\{"t":\d+,[^{}]*was not cast: Initiative comes first[^{}]*\}/g, '').replace(/,\}/g, '}')));
+    const got = run(M, sc).map((x) => sha(unlockstep(x).split(RITUAL_NOW).join(RITUAL_MAIN).replace(/^\{"version":36,/, '{"version":23,').replace(/,"depth":10/g, '').replace(/"format":3/g, '"format":2').replace(',"scoreRolls":{}', '').replace(/,"trail":\[[^\]]*\]/g, '').replace(/,"knew":\[[^\]]*\]/g, '').replace(',"packs":[]', '').replace(',"campaign":{"order":[],"current":null,"modules":{}}', '').replace(/"whit:[^"]*":true,?/g, '').replace(',"strikeFirst":"casts"', '').replace(/,"fightSeq":\d+/, '').replace(/,\{"t":\d+,[^{}]*was not cast: Initiative comes first[^{}]*\}/g, '').replace(/,\}/g, '}')));
     assert.equal(got.length, REC[sc.name].length, "as many results");
     got.forEach((h, i) => assert.equal(h, REC[sc.name][i], `result ${i} of ${got.length} (the last is the state)`));
   });
