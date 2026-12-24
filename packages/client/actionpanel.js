@@ -36,7 +36,7 @@ import { noWallWhy } from './wallpick.js';
 import { featureRows as baseFeatureRows, CHIP } from './features.js';
 import { strikeChoices, slotAim, slotSub, skillBonus, isMonsterCast, monsterCast, castVia, usesLeft, leaveFeat } from './classes.js';
 import { slotChoices } from './upcast.js';
-import { shownName } from './tracker.js';
+import { shownName, blockName } from './tracker.js';
 import { levelUpChip } from './levelup.js';
 import { classTitle } from './buildsheet.js';
 import { initSpellCards, spellAttrs } from './spellcard.js';
@@ -1701,7 +1701,7 @@ export function initActionPanel(ctx) {
       if (sheetBody.parentElement !== panes.sheet) panes.sheet.append(sheetBody);
       curE = e;
       $('c-name').textContent = shownName(S, e);
-      $('c-sub').textContent = e.bond && ctx.comp?.subLine(e) ? `${e.bond.kind[0].toUpperCase()}${e.bond.kind.slice(1)} · ${ctx.comp.subLine(e)}` : e.bond ? `${e.bond.kind[0].toUpperCase()}${e.bond.kind.slice(1)}${MONSTERS[e.tpl] ? ` · ${MONSTERS[e.tpl].name}` : ''}` : e.kind === 'pc' ? `Level ${e.level} ${classTitle(e)}${e.ownerName ? ` · ${e.ownerName}` : ''}` : MONSTERS[e.tpl]?.name ?? 'Creature';
+      $('c-sub').textContent = e.bond && ctx.comp?.subLine(e) ? `${e.bond.kind[0].toUpperCase()}${e.bond.kind.slice(1)} · ${ctx.comp.subLine(e)}` : e.bond ? `${e.bond.kind[0].toUpperCase()}${e.bond.kind.slice(1)}${MONSTERS[e.tpl] ? ` · ${MONSTERS[e.tpl].name}` : ''}` : e.kind === 'pc' ? `Level ${e.level} ${classTitle(e)}${e.ownerName ? ` · ${e.ownerName}` : ''}` : blockName(e, ctx.isDM()) ?? 'Creature';
       $('c-hp').querySelector('i').style.width = `${ctx.hpFraction(e) * 100}%`;
       const showNumbers = full && (my || e.side === 'party');
       const noHealth = !showNumbers && !ctx.isDM() && S.settings?.foeHealth === 'hidden';      // Decision 7a: under Hidden a player's card for a foe says nothing of its health

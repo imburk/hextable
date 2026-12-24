@@ -74,6 +74,14 @@ export function shownName(S, e) {
   return `${m.name}'s ${MONSTERS[e.tpl]?.name === e.name ? e.name.toLowerCase() : e.name}`;
 }
 
+// The monster's name a creature's card may print under its own (#2115): the DM's always; a player's only where the name they were sent is that name itself, alone or with the
+// game's number ("Goblin Warrior 2"). Else null: a creature the DM renamed ("Hooded stranger") is not named for what it is. The view still sends `tpl`; this is what is written.
+export function blockName(e, dm = false) {
+  const base = MONSTERS[e?.tpl]?.name;
+  if (typeof base !== 'string') return null;
+  return dm || e.name === base || (e.name?.startsWith(`${base} `) && /^\d+$/.test(e.name.slice(base.length + 1))) ? base : null;
+}
+
 // What the header says about the turn: "Tor's turn", "Something moves unseen", or nothing (the table says nothing of an unseen turn).
 export function turnLine(S) {
   const enc = S?.encounter; if (!enc) return '';

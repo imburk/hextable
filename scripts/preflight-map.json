@@ -1902,5 +1902,16 @@
     ],
     "smoke": [],
     "why": "#2113: the counts quoted in README, ROADMAP and PATH-TO-0.2 are checked against the content"
+  },
+  {
+    "when": [
+      "packages/client/actionpanel.js",
+      "packages/client/tracker.js"
+    ],
+    "tests": [
+      "packages/client/test/renamed-foe.test.js"
+    ],
+    "smoke": [],
+    "why": "#2115: renamed-foe.test.js reads actionpanel.js as text (the card's line under a creature's name goes through `blockName`, so a renamed foe is not named for what it is); it copies the files to a temp folder, so preflight's import scan misses it"
   }
 ]
