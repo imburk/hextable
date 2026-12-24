@@ -227,3 +227,42 @@ test('#2110: loot and bonus XP typed but not added are added when the card is fi
     }
   } finally { delete globalThis.document; }
 });
+
+// #2109: a slow table: the answer to Add has not come back when Finish (or Add again) is pressed, and the box still shows the line.
+test('#2109: a line added and then finished before the table has answered is granted once; what is typed meanwhile is kept', async () => {
+  const { initConclusion } = await import(pathToFileURL(join(tmp, 'conclusion.js')));
+  const el = () => ({ hidden: true, textContent: '', innerHTML: '', classList: { toggle() {}, remove() {}, add() {}, contains: () => false }, dataset: {}, on: {}, setAttribute() {}, addEventListener(t, f) { this.on[t] = f; }, append() {}, focus() {}, querySelector: () => ({ scrollTop: 0, focus() {} }), querySelectorAll: () => [] });
+  let made = [];
+  globalThis.document = { createElement: () => { const x = el(); made.push(x); return x; }, body: el(), getElementById: (id) => (id === 'cc-title' ? el() : null), activeElement: null };
+  const later = () => new Promise((r) => setTimeout(r, 5));
+  try {
+    const desk = (up = () => true) => {
+      made = [];
+      const s = won(), sent = [], line = [];
+      const cc = initConclusion({ act(a) { if (!up()) return false; sent.push(a); line.push(a); return true; }, state: () => view(s, DM), isDM: () => true, owns: () => false, solo: () => false, code: () => 'x', prefs: { get: () => undefined, set() {} }, levelUp() {} });
+      cc.sync(view(s, DM));
+      const wrap = made[0]; made[2].on.click();
+      const type = (field, value) => wrap.on.input({ target: { matches: (q) => q === `[${field}]`, value } });
+      const press = (dataset) => wrap.on.click({ target: { closest: () => ({ dataset, disabled: false }) } });
+      const answer = async () => { while (line.length) { const r = apply(s, line.shift(), DM); if (r.ok) cc.sync(view(s, DM)); else cc.refused(r.error); await later(); } };
+      return { s, sent, type, press, answer };
+    };
+    const a = desk();
+    a.type('data-nl-name', 'Silver ring'); a.press({ ladd: '' }); a.press({ ladd: '' }); a.press({ cc: 'publish' }); a.press({ cc: 'publish' });
+    assert.equal(a.sent.length, 1, 'one Add goes out, and Finish waits for it');
+    await a.answer();
+    assert.deepEqual(a.sent.map((x) => (x.publish ? 'publish' : 'edit')), ['edit', 'publish']);
+    assert.equal(a.s.conclusion.loot.filter((l) => l.name === 'Silver ring').length, 1); assert.equal(a.s.conclusion.published, true);
+
+    const b = desk();
+    b.type('data-nl-name', 'Silver ring'); b.press({ ladd: '' }); b.type('data-nl-name', 'Brass key'); b.press({ cc: 'publish' });
+    await b.answer();
+    assert.deepEqual(b.s.conclusion.loot.map((l) => l.name).filter((n) => /ring|key/.test(n)), ['Silver ring', 'Brass key'], 'something else typed since goes too');
+    assert.equal(b.s.conclusion.published, true);
+
+    let up = false; const c = desk(() => up);
+    c.type('data-nl-name', 'Silver ring'); c.press({ ladd: '' }); up = true; c.press({ cc: 'publish' });
+    await c.answer();
+    assert.equal(c.s.conclusion.loot.filter((l) => l.name === 'Silver ring').length, 1, 'an Add that was never sent is not waited for'); assert.equal(c.s.conclusion.published, true);
+  } finally { delete globalThis.document; }
+});

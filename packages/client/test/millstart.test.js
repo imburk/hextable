@@ -161,3 +161,40 @@ test('hosted: the zip goes the way a chosen module goes, and the opening is said
   const app = readFileSync(join(here, '../app.js'), 'utf8');
   assert.match(app, /if \(out\.ok\) \{ for \(const a of pick\.opening \?\? \[\]\) T\.send\(a\);/);
 });
+
+// ---------- #2109: what the review of the train found ----------
+const gold = (s) => Object.values(s.entities).filter((e) => e.kind === 'pc').map((e) => e.coins?.gp ?? 0);
+test('Oswin pays once, whichever way the lever goes up: by the guide\'s button, or pulled by hand and then taken at the end', () => {
+  const s = game(); press(s, 'cellar'); press(s, 'rats'); win(s); press(s, 'search'); press(s, 'loft'); press(s, 'goblins'); win(s);
+  const t = structuredClone(s);
+  press(s, 'lever'); assert.deepEqual(gold(s), [10, 10, 10, 10]); assert.equal(M.paid(s), true); assert.deepEqual(offers(s), ['again', 'leave', 'close']);
+  press(s, 'pay'); assert.deepEqual(gold(s), [10, 10, 10, 10], 'not twice');
+  const walk = M.actionsOf(t, 'lever', read.data); assert.ok(walk.then); walk.actions.forEach((a) => must(t, a));
+  must(t, M.actionsOf(t, 'lever', read.data).actions[0]);       // the lever alone, as a tap on it sends it
+  assert.equal(M.stepOf(t), 'end'); assert.deepEqual(gold(t), [0, 0, 0, 0]); assert.deepEqual(offers(t), ['pay', 'again', 'leave', 'close']);
+  press(t, 'pay'); assert.deepEqual(gold(t), [10, 10, 10, 10]); assert.deepEqual(offers(t), ['again', 'leave', 'close']);
+});
+
+test('after a total defeat the goal line leads on: the fight again (while its start is kept), or the adventure over', () => {
+  const s = game(); press(s, 'cellar'); press(s, 'rats');
+  for (const e of Object.values(s.entities)) if (e.kind === 'pc') { e.hp = 0; e.dead = true; }
+  s.encounter = null;
+  assert.equal(M.stepOf(s), 'fallen'); assert.match(M.goalOf(s), /fallen.*try again/i);
+  assert.deepEqual(offers(s), ['retry', 'again', 'close']);
+  assert.deepEqual(M.cardOf(s, read.data, { retry: false }).buttons.map((b) => b.do), ['again', 'close']);
+  const src = readFileSync(join(here, '../millstart.js'), 'utf8'), app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.match(src, /if \(step === 'fallen' && last !== 'fallen'\) folded = step;/, 'folded at first: the card of the fallen is up');
+  assert.match(app, /again: \(btn, words\) => twoTap\(btn, words, '', playMill\)/, 'starting over asks with a second tap');
+  assert.match(app, /if \(text && \$\('lobby'\)\.hidden\) toast\(text\);/, 'and a failure is told in the game, not in the lobby behind it');
+});
+
+test('a table or a game chosen while the adventure is on its way wins: nothing is started, and nothing is left held for the next solo game', async () => {
+  let made = 0; const go = async (r, o) => { made++; try { o.then(startAdventure(r, 3, { hash: sha(canonical(r)), alias: A })); return { ok: true }; } catch (err) { return { ok: false, problems: [err.message] }; } };
+  assert.equal(await M.soloMill({ from: fetched, start: go }), true); assert.equal(made, 1);
+  assert.equal(await M.soloMill({ from: fetched, start: go, still: () => false }), false); assert.equal(made, 1, 'gone before it was made');
+  let wanted = true; const slow = async (r, o) => { wanted = false; const x = await go(r, o); assert.equal(x.ok, false, 'refused in the step that would hold it'); return x; };
+  assert.equal(await M.soloMill({ from: fetched, start: slow, still: () => wanted }), false, 'and no error is told');
+  const app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.match(app, /function start\(transport, map = null\) \{[^}]*soloGo\+\+;/s);
+  assert.match(app, /const pick = await hostMill\(\); if \(still\(\)\) hostWithModule\(pick\);/);
+});

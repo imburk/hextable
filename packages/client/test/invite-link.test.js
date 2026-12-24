@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { inviteUrl, inviteFrom, withoutInvite, inviteWords, INVITE_BAD } from '../firststeps.js';
+import { inviteUrl, inviteFrom, withoutInvite, inviteWords, INVITE_BAD, heldSeat, heldWords } from '../firststeps.js';
 
 const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8'), app = read('../app.js'), card = read('../hostcard.js');
 
@@ -36,6 +36,21 @@ test('the page fills Join\'s box and says so as plain text; this window\'s own s
   assert.match(app, /if \(code\) \{ \$\('lobby-code'\)\.value = code; saveFront\(\); \}/);
   assert.match(app, /\$\('lobby-msg'\)\.textContent = msg;/, 'the message is text, never markup');
   const fn = app.slice(app.indexOf('function openInvite('), app.indexOf("$('lobby-card').onsubmit")); assert.doesNotMatch(fn, /innerHTML|askToJoin|start\(/, 'it neither writes markup nor joins by itself');
+});
+
+test('a seat held elsewhere is said before Join replaces it, and a DM\'s is never dropped in silence', () => {
+  const own = { code: 'KLM234', token: 't' }, dm = { code: 'KLM234', token: 't', dm: true };
+  assert.equal(heldSeat(null, null, 'ABC234'), null); assert.equal(heldSeat(null, own, 'ABC234'), null, 'a player\'s old suggestion is no seat of this window');
+  assert.equal(heldSeat(own, own, 'klm234'), null, 'the same table'); assert.deepEqual(heldSeat(own, own, 'ABC234'), { code: 'KLM234', dm: false, here: true });
+  assert.equal(heldWords(heldSeat(own, own, 'ABC234')), 'You have a seat at table KLM234. Joining leaves it in this window.');
+  assert.match(heldWords(heldSeat(dm, dm, 'ABC234')), /as its DM\. Joining leaves it/); assert.match(heldWords(heldSeat(null, dm, 'ABC234')), /You are the DM of table KLM234/);
+  assert.doesNotMatch(JSON.stringify(heldSeat(dm, dm, 'ABC234')), /token/);
+  assert.match(app, /if \(!held\) \{[^}]*return askToJoin\(code, lobbyName\(\)\); \}\n  \$\('lobby-msg'\)\.textContent = heldWords\(held\); twoTap\(/);
+});
+
+test('someone who came by a link sees Join first, not the big button of the example adventure', () => {
+  const fn = app.slice(app.indexOf('function openInvite('), app.indexOf("$('lobby-card').onsubmit"));
+  assert.match(fn, /\$\('mill-play'\)\.hidden = true;/); assert.match(app, /\$\('mill-play'\)\.hidden = !millAt\(\);/);
 });
 
 test('the host card copies the link, and the code by itself as before', () => {

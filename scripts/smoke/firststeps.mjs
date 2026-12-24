@@ -128,6 +128,14 @@ async function table(browser, url) {
         await dm.click('[data-wait^="offer:"]');
         await wait(dm, () => { const r = document.querySelector('#dm-table .offer'), b = r?.getBoundingClientRect(); return !!b && b.height > 0 && b.top >= 0 && b.top < innerHeight && r.querySelector('details').open; }); await shot(dm, 'desk-offer-open');
       });
+      await run.do('a link to another table, opened in a window with a seat: the seat is said, Join asks once more, and the example adventure\'s button steps aside', async () => {
+        await pl.goto(`${url}?join=ZZZZZZ`); await waitShown(pl, '#lobby-code');
+        const seen = () => pl.evaluate(() => ({ msg: document.getElementById('lobby-msg').textContent, join: document.getElementById('lobby-join').textContent, mill: !document.getElementById('mill-play').hidden, seat: JSON.parse(sessionStorage.getItem('hextable.session') ?? 'null')?.code }));
+        let s = await seen(); if (!s.msg.includes(`You have a seat at table ${code}. Joining leaves it`) || s.mill || s.seat !== code) throw new Error(JSON.stringify(s));
+        await pl.locator('#lobby-join').tap(); s = await seen(); if (s.join !== 'Tap again to join' || s.seat !== code) throw new Error(`one tap: ${JSON.stringify(s)}`);
+        await shot(pl, 'phone-held-seat');
+        await pl.goto(url); await wait(pl, () => window.hextable?.state?.entities, null, 15000);
+      });
     } finally { await hostCtx.close(); await phoneCtx.close(); }
   });
 }
