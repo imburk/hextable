@@ -68,7 +68,7 @@ export function typeOfFor(table, member) {
 // the state that member was just sent (tables.js builds it for the update), so the table does not build a second one; it must be that member's own and nothing wider.
 export function sheetFor(tables, table, member, manifest, view = null) {
   if (!manifest) return { models: [], rigs: [], by: {}, objects: {} };
-  return sheetOf(manifest, view ?? tables.viewOf(table, member), typeOfFor(table, member));
+  return sheetOf(manifest, view ?? tables.viewOf(table, member), typeOfFor(table, member), { foes: member?.role === "dm" });       // held items: a player's sheet has the party's alone
 }
 
 // What index.js gives createTables (`modelHooks`): the sheet of a member from the stored list, and the record a saved table keeps. `getTables()` is the table server (made after this).

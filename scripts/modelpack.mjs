@@ -116,6 +116,17 @@ function table(rows) {
   return rows.map((r) => `  ${r.cells.map((c, i) => c.padEnd(w[i])).join('  ')}  ${r.verdict}`).join('\n') + '\n';
 }
 
+// What a figure's hands have (docs/specs/model-packs.md, Decision 6), in words, or null for a file with no hand bones and no hand shapes (a wolf, a sword).
+function handsLine(names) {
+  if (!names.length) return null;
+  const has = (n) => names.includes(n), side = (s) => {
+    const o = has(`hand_open.${s}`), c = has(`hand_closed.${s}`);
+    return `${o && c ? 'open and closed' : o || c ? `only hand_${o ? 'open' : 'closed'}.${s}, used for both` : 'one shape'}${has(`handslot.${s}`) ? '' : `, no bone handslot.${s} (it holds nothing)`}`;
+  };
+  const known = /^(hand_(open|closed)|handslot)\.[lr]$/, odd = [...new Set(names.filter((n) => !known.test(n)))], twice = [...new Set(names.filter((n, i) => known.test(n) && names.indexOf(n) !== i))];
+  return `left ${side('l')}; right ${side('r')}${odd.length ? `; not read: ${odd.slice(0, 4).join(', ')} (the names are hand_open.l, hand_closed.l, hand_open.r and hand_closed.r)` : ''}${twice.length ? `; more than once: ${twice.join(', ')}` : ''}`;
+}
+
 async function run(cmd, input, opts) {
   if (!existsSync(input)) { process.stderr.write(`${input}: no such file or folder.\n`); return 1; }
   const pack = await load(input);
@@ -124,7 +135,7 @@ async function run(cmd, input, opts) {
   if (pack.problems.length) { for (const p of pack.problems) say(`  PROBLEM: ${p}\n`); say('\nNothing could be read, so nothing more can be said.\n'); return 1; }
 
   // Every file through the game's own GLB check.
-  const reports = new Map(), bytesOf = new Map(), rows = [], detail = [];
+  const reports = new Map(), bytesOf = new Map(), rows = [], detail = [], hands = [];
   let total = 0, refusedCount = 0, heavyCount = 0, okCount = 0, okMemory = 0;
   for (const f of pack.files) {
     total += f.size;
@@ -136,11 +147,15 @@ async function run(cmd, input, opts) {
     rows.push({ cells: [f.shown, ...bits], verdict });
     for (const p of r.problems) detail.push(`  ${f.shown}: ${p}`);
     for (const h of r.heavy) detail.push(`  ${f.shown} (heavy, but it loads): ${h}`);
+    const h = handsLine(r.stats.hands ?? []);
+    if (r.ok && h) hands.push(`  ${f.shown}: ${h}`);
     if (r.ok) { okCount++; okMemory += r.stats.gpuBytes; if (r.heavy.length) heavyCount++; } else refusedCount++;
   }
   if (rows.length) say(table(rows));
   else say('  No .glb files were found.\n');
   if (detail.length) say(`\nWhat the game would say:\n${detail.join('\n')}\n`);
+
+  if (hands.length) say(`\nHands:\n${hands.join('\n')}\n`);
 
   // The manifest, and what it makes of the files.
   const m = pack.manifest;

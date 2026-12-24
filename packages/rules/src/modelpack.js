@@ -82,12 +82,12 @@ const INTERP = new Set(['LINEAR', 'STEP', 'CUBICSPLINE']);
 const FILTER = new Set([9728, 9729, 9984, 9985, 9986, 9987]), WRAP = new Set([33071, 33648, 10497]);
 const MAX32 = 0xffffffff;
 
-const emptyStats = () => ({ bytes: 0, triangles: 0, vertices: 0, joints: 0, nodes: 0, meshes: 0, materials: 0, images: 0, textures: [], clips: 0, clipNames: [], samples: 0, imageBytes: 0, gpuBytes: 0 });
+const emptyStats = () => ({ bytes: 0, triangles: 0, vertices: 0, joints: 0, nodes: 0, meshes: 0, materials: 0, images: 0, textures: [], clips: 0, clipNames: [], samples: 0, imageBytes: 0, gpuBytes: 0, hands: [] });
 
 /**
  * Checks the bytes of one GLB file against `limits` (MODEL_LIMITS by default). Returns
  *   { ok, problems: [sentence...], heavy: [sentence...], stats: { bytes, triangles, vertices, joints, nodes, meshes, materials, images,
- *     textures: [{ type, width, height }], clips, clipNames: [name...], samples, imageBytes, gpuBytes } }.
+ *     textures: [{ type, width, height }], clips, clipNames: [name...], samples, imageBytes, gpuBytes, hands: [node name...] } }.
  * Never throws, for any input. A sentence says what is wrong in words a DM can act on, with no file name (the caller knows it).
  * The decoded size of a picture is read from its header, never decoded; `gpuBytes` is the estimate of Decision 3 (decoded pictures with
  * mipmaps, plus 56 bytes a vertex).
@@ -372,6 +372,8 @@ function check(bytes, L, out, bad) {
     while (p !== -1 && d <= L.nodeDepth) { d++; p = parent[p]; }
     if (d > L.nodeDepth) { bad(`The model's nodes are nested more than ${L.nodeDepth} deep, or loop back on themselves.`); break; }
   }
+  // The hands of a figure (Decision 6), as the names in the file: the four shapes that have a mesh, and the bones an item is fixed to. Told, never refused.
+  for (const n of nodes) if (typeof n.name === 'string' && (/^handslot\.[lr]$/.test(n.name) || (/^hand_(open|closed)\./.test(n.name) && hasOwn(n, 'mesh')))) st.hands.push(n.name);
   // What is drawn: a mesh is drawn once for each node that uses it.
   let triangles = 0;
   for (const n of nodes) if (ref(n.mesh, meshes.length)) triangles += meshTri[n.mesh];
@@ -504,7 +506,7 @@ function pictureOf(b) {
 // ---------- the manifest ----------
 
 export const CLIP_BEATS = Object.freeze(['idle', 'walk', 'run', 'attack', 'cast', 'shoot', 'hit', 'die', 'fall', 'fly', 'dodge', 'stand', 'prone']);
-const MANIFEST_KEYS = new Set(['format', 'v', 'id', 'name', 'version', 'defaults', 'rigs', 'models', 'byId', 'byType', 'byName', 'byObject', 'byClass', 'rigHashes']);
+const MANIFEST_KEYS = new Set(['format', 'v', 'id', 'name', 'version', 'defaults', 'rigs', 'models', 'byId', 'byType', 'byName', 'byObject', 'byClass', 'byItem', 'rigHashes']);
 const MODEL_KEYS = new Set(['file', 'scale', 'turn', 'height', 'clips', 'speeds', 'rig', 'sha256']);
 const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const FILE = /^[a-z0-9][a-z0-9._-]{0,95}\.glb$/;
@@ -594,6 +596,7 @@ function checkManifest(m, L, bad) {
   const id = (k) => KEBAB.test(k) && k.length <= L.idChars;
   by('byId', id, 'an id');
   by('byObject', id, 'an id');
+  by('byItem', id, 'an id');
   by('byType', (k) => goodName(k, 40) && !BAD_KEYS.has(k), 'a short creature type');
   by('byClass', (k) => /^[a-z]{1,40}$/.test(k), 'a class word in lower case');
   by('byName', (k) => goodName(k, L.idChars) && !BAD_KEYS.has(k), 'a name of 1 to 80 characters', true);
@@ -625,7 +628,7 @@ export function packReport(manifest, reports, files = []) {
   const out = { ...manifest, models };
   const rigs = Object.fromEntries(Object.entries(manifest.rigs ?? {}).filter(([r]) => !rigWhy.get(r).length));
   if (hasOwn(manifest, 'rigs')) out.rigs = rigs;
-  for (const t of ['byId', 'byType', 'byName', 'byObject', 'byClass']) {
+  for (const t of ['byId', 'byType', 'byName', 'byObject', 'byClass', 'byItem']) {
     if (hasOwn(manifest, t)) out[t] = Object.fromEntries(Object.entries(manifest[t]).filter(([, to]) => hasOwn(models, to)));
   }
   return { manifest: out, kept, leftOut, heavy, unnamed: files.filter((f) => !used.has(f)) };
@@ -666,9 +669,12 @@ export function packHash(hashed) {
  * (hidden, out of sight, scrubbed) is not in the sheet, so a model only its hidden creature has is not in it either. A model with no hash, or
  * whose shared rig has none, is left out (the creature stays a pawn). The order of resolution is Decision 5's:
  * a character by name, then the id (`tpl`), the creature type of the id (`typeOf(tpl)`), `look.model`, then the class; a creature in a form by its form's monster only.
+ * `items: { line: index }` (only when there is one) is what the party's creatures of this view carry and `byItem` has a file for (Decision 6): all they carry, so a weapon
+ * drawn is there at once, and never a file only a foe's weapon needs, not even when this view should hold a foe's record whole. `foes` is for the DM's own screen: every
+ * creature's. Left out, it is the players' answer.
  * Deterministic: the same manifest and view give the same bytes (creatures are taken in id order).
  */
-export function sheetOf(manifest, view, typeOf = () => null) {
+export function sheetOf(manifest, view, typeOf = () => null, { foes = false } = {}) {
   const sheet = { models: [], rigs: [], by: {}, objects: {} };
   if (!isObj(manifest) || !isObj(view) || !isObj(manifest.models)) return sheet;
   const type = (id) => { try { const t = typeOf(id); return typeof t === 'string' ? t : null; } catch { return null; } };
@@ -726,5 +732,36 @@ export function sheetOf(manifest, view, typeOf = () => null) {
   }
   sheet.by = Object.fromEntries(by);
   sheet.objects = Object.fromEntries(objects);
+  const items = new Map();
+  for (const id of Object.keys(entities).sort()) {
+    const e = entities[id];
+    if (!isObj(e) || !(foes === true || e.side === 'party')) continue;
+    for (const lines of carriedLines(e)) {
+      const line = lines.find((k) => lookup('byItem', k) !== null);
+      if (line === undefined || items.has(line)) continue;
+      const at = place(lookup('byItem', line));
+      if (at !== null) items.set(line, at);
+    }
+  }
+  if (items.size) sheet.items = Object.fromEntries(items);
   return sheet;
+}
+
+/**
+ * What a creature that keeps its hands (`e.hands`, one made from a sheet) carries that a hand could show: a list for each thing, the `byItem` lines that may draw it, the first
+ * that a pack has being the one. A weapon: `item-<magic item>` for a magic one, then the weapon it is made from. A Shield, also while it is put away. A lit held light.
+ */
+export function carriedLines(e) {
+  if (!isObj(e) || !Array.isArray(e.hands)) return [];
+  const out = [], entries = Array.isArray(own(e.sheet, 'items')) ? e.sheet.items : [];
+  const attacks = Array.isArray(own(own(e.form, 'kept'), 'attacks')) ? e.form.kept.attacks : Array.isArray(e.attacks) ? e.attacks : [];       // in another form the hands are empty, but what comes back with it is there
+  for (const a of attacks) {
+    if (!isObj(a) || typeof a.weapon !== 'string' || a.spell) continue;
+    const key = String(a.id ?? '').replace(/-(two-handed|thrown)$/, ''), magic = own(entries.find((x) => isObj(x) && `item-${x.id}` === key), 'item');
+    out.push([...(typeof magic === 'string' ? [`item-${magic}`] : []), a.weapon]);
+  }
+  if (e.shield || e.shieldStowed) out.push(['shield']);
+  const lit = own(e.light, 'item');
+  if (typeof lit === 'string' && /^(torch|lamp|hooded-lantern(-lowered)?)$/.test(lit)) out.push([lit.replace(/-lowered$/, '')]);
+  return out;
 }
