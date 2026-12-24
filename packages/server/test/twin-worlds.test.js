@@ -8129,3 +8129,53 @@ const undoneUnseen = (kind) => {
 };
 test("undo (twin): the DM's move of a creature the party does not know of, undone, is sent to the players the same as no creature there", () => { undoneUnseen("alive"); });
 test("undo (twin): the DM's damage to a creature the party does not know of, undone, is sent to the players the same as no creature there", () => { undoneUnseen("dead"); });
+
+// ---- AC3 (#2131): the casting AI's buffs and conditions (docs/specs/ai-casting.md, Decision 8 as amended) ----
+// A creature the party does not know of, in the fight and nearer than the foe the party sees, changes nothing of what a caster chooses: a hero the AI plays (it would hold the hidden Humanoid) and a
+// Cultist Fanatic the party sees (it would hold the hidden mage, worth more to it than any hero, or with a hidden knight at its side think a hold worth more). Players are sent the same bytes as at the table with nobody there.
+const lastingTwin = (who, kind) => {
+  const sent = [];
+  const caster = (w) => (who === "cleric" ? "cleric" : byName(w, "Fanatic").id);
+  // Put in by hand, in the fight and last in its order (neither a die nor an event tells of it), on a cell nobody has explored: the DM's `hidden` flag would keep it from the brain by itself.
+  const ghost = (w) => {
+    const tpl = { cleric: "bandit", fanatic: "archmage" }[who] ?? "knight", g = makeEntity(CONTENT.monsters[tpl], { id: "ghost", tpl, name: "Ghost", pos: { q: 2, r: 1, z: 0 } });
+    if (who === "fanatic") Object.assign(g, { side: "keep", feats: [] });      // its attacks alone: a Counterspell of its own would show it
+    if (kind === "dead") Object.assign(g, { hp: 0, dead: true });
+    w.state.entities.ghost = g;
+    w.state.encounter.order.push({ id: "ghost", init: -9, dex: 0 });
+    assert.ok(unknown(w.state, g), "the party does not know of it");
+  };
+  twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      s.map.walls = []; s.map.objects = [];
+      s.map.regions.push({ id: "nook", name: "Nook", level: s.map.levels[0].id, hexes: ["2,1"], revealed: false });
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["cleric", 0, 2], ["fighter", -1, 2], ["rogue", -1, 3], ["wizard", -2, 3]]) { w.must({ type: "place", actor: id, to: { q, r } }); s.entities[id].owner = w.ids.Pat; }
+      Object.assign(s.entities.cleric, { spells: ["sacred-flame", "hold-person"], slots: { 1: 2, 2: 2 } });
+      w.must({ type: "spawn", monster: who === "cleric" ? "bandit" : "cultist-fanatic", at: { q: 5, r: 2 }, name: who === "cleric" ? "Bandit" : "Fanatic" });
+      if (who !== "cleric") for (const id of ["cleric", "fighter", "rogue", "wizard"]) for (const x of s.entities[id].attacks) x.damage = who === "fanatic" ? "8d8+5" : "6d8+2";
+      w.must({ type: "startEncounter", center: { q: 1, r: 2 }, radius: 10 });
+      for (let i = 0; i < 12 && current(s) !== caster(w); i++) w.must({ type: "endTurn", actor: current(s) });
+    },
+    steps: [
+      (w) => {
+        const g = byName(w, "Ghost"), a = aiStep(w.state, caster(w));
+        sent.push(a);
+        // With the ally it alone knows of, holding a hero would be worth the use; without it, it is not.
+        if (who === "fanatic's ally") assert.notEqual(a.type, "cast", JSON.stringify(a));
+        else assert.equal(a.spell, "hold-person", JSON.stringify(a));
+        assert.ok(!g || a.target !== g.id);
+        w.must(a);
+      },
+    ],
+  }, { hide: ghost, plain: () => {} });
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0], sent[1], "the same choice in both worlds");
+};
+for (const who of ["cleric", "fanatic", "fanatic's ally"]) for (const kind of ["alive", "dead"]) {
+  test(`lasting spells (twin): a creature the party does not know of (${kind}) changes no choice of the caster the AI plays (${who}), and players are sent the same`, () => { lastingTwin(who, kind); });
+}

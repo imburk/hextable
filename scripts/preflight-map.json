@@ -394,6 +394,8 @@
     ],
     "tests": [
       "packages/rules/test/ai-casting.test.js",
+      "packages/rules/test/ai-lasting.test.js",
+      "packages/rules/test/target-types.test.js",
       "packages/rules/test/spell-retier-0-1.test.js",
       "packages/rules/test/spell-retier-2-3.test.js",
       "packages/rules/test/spell-retier-4-5.test.js",
