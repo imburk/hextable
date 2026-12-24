@@ -104,6 +104,8 @@ Each hex is **bright**, **dim** or **dark**.
 
 - A map level has an ambient light: `bright` (daylight, a lit hall), `dim`
   (dusk, moonlight) or `dark` (a cave). A region may override its level.
+  Either may instead say `daylight: true` (outdoors): its light is then the hour's, from the world clock
+  ([travel.md](travel.md), Decision 14, built as W6b; `packages/rules/src/daylight.js`).
 - A **light source** is an object on the map or an item a creature carries,
   with a bright radius and a dim radius in feet (a torch: 20 and 20 more,
   confirmed in the SRD's Adventuring Gear). Carried lights are a field on the

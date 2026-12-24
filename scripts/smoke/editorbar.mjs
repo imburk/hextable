@@ -148,4 +148,44 @@ export default async function editorbar(browser, url) {
       } finally { await ctx.close(); }
     });
   }
+  // #2132 (docs/specs/travel.md, Decision 14): "Outdoors (follows the hour)" in the Level and Room tools' Light selectors. The map carries `daylight`, a room keeps its own light, the desk shows the same
+  // choice, and the log says "Night falls." when the clock passes 20:00.
+  for (const [name, opts] of SIZES.slice(0, 2)) {
+    await scenario(`light that follows the hour, from the editor, at ${name}`, async (run) => {
+      const ctx = await browser.newContext(opts);
+      await ctx.addInitScript(() => { try { if (localStorage.getItem('hextable.seen.ring') === null) localStorage.setItem('hextable.seen.ring', 'true'); } catch { /* storage unavailable */ } });
+      const page = await ctx.newPage();
+      run.watch(page);
+      try {
+        await run.do('open a small field with one room and the Level tool; Outdoors sets the flag on the level', async () => {
+          await open(page, url); await playSolo(page); await closePanels(page);
+          await page.evaluate(async () => {
+            const tiles = {}; for (let q = -5; q <= 5; q++) for (let r = Math.max(-5, -q - 5); r <= Math.min(5, -q + 5); r++) tiles[`${q},${r}`] = { t: 'grass' };
+            const { newMap } = await import('./shared/map.js');
+            await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'dl', name: 'Field', starts: [{ q: -3, r: 0 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles }], regions: [{ id: 'hall', name: 'Hall', level: 'ground', hexes: ['4,0', '3,0'], revealed: true }] }) });
+          });
+          await wait(page, () => window.hextable.state.map.id === 'dl');
+          await openTab(page, 'dm'); await waitShown(page, '#dm');
+          await page.click('#dm-edit'); await waitShown(page, '#editor');
+          await page.click('#ed-tools [data-tool="level"]'); await waitShown(page, '#ed-llight');
+          await page.selectOption('#ed-llight', 'daylight');
+          await wait(page, () => window.hextable.state.map.levels[0].daylight === true && window.hextable.state.map.levels[0].light === undefined);
+        });
+        await run.do('a room is given a light of its own, then Outdoors, then the same as the level', async () => {
+          await page.click('#ed-tools [data-tool="region"]'); await waitShown(page, '#ed-region');
+          await page.selectOption('#ed-region', 'hall');
+          const is = (light, daylight) => wait(page, ([l, d]) => { const r = window.hextable.state.map.regions[0]; return (r.light ?? null) === l && (r.daylight ?? null) === d; }, [light, daylight]);
+          await page.selectOption('#ed-rlight', 'bright'); await is('bright', null);
+          await page.selectOption('#ed-rlight', 'daylight'); await is(null, true);
+          await page.selectOption('#ed-rlight', ''); await is(null, null);
+        });
+        await run.do('the clock passes 20:00: the log says that night falls, once', async () => {
+          await page.evaluate(() => window.hextable.act({ type: 'advanceTime', minutes: 20 * 60 + 5 - window.hextable.state.clock }));
+          await wait(page, () => /Night falls\./.test(document.querySelector('#log-list')?.textContent ?? ''));
+          const n = await page.evaluate(() => window.hextable.state.timeline.filter((e) => e.type === 'lightBand').length);
+          if (n !== 1) throw new Error(`told ${n} times`);
+        });
+      } finally { await ctx.close(); }
+    });
+  }
 }

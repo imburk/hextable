@@ -73,6 +73,10 @@ const WATER_DEPTHS = Array.from({ length: (WATER_DEPTH.max - WATER_DEPTH.min) / 
 const depthOptions = (sel) => WATER_DEPTHS.map((n) => `<option value="${n}"${n === sel ? ' selected' : ''}>${n} ft</option>`).join('');
 const sameSeg = (w, [a, b]) => (same(w.a, a) && same(w.b, b)) || (same(w.a, b) && same(w.b, a));
 
+// A level's ambient light as its selector shows it, and the choice as the `level` map edit that sets it (docs/specs/travel.md, Decision 14: `daylight` follows the hour). The DM desk's selector uses both.
+export const lightShown = (level) => level?.light ?? (level?.daylight ? 'daylight' : 'bright');
+export const lightEdit = (v) => (v === 'daylight' ? { daylight: true } : { light: v === 'bright' ? null : v });
+
 export class Editor {
   get G() { return Gr.gridOf(this.S.map); }      // the grid of the map being edited
   // ctx: { R, act, toast, state(), isDM(), refresh() }
@@ -153,8 +157,8 @@ export class Editor {
     const room = map.regions.find((r) => r.id === this.region);
     if (room && document.activeElement !== $('ed-rname')) $('ed-rname').value = room.name;
     $('ed-wallin').disabled = $('ed-unregion').disabled = $('ed-rlight').disabled = !room;
-    if (document.activeElement !== $('ed-rlight')) $('ed-rlight').value = room?.light ?? '';
-    if (document.activeElement !== $('ed-llight')) $('ed-llight').value = l.light ?? 'bright';
+    if (document.activeElement !== $('ed-rlight')) $('ed-rlight').value = room?.light ?? (room?.daylight ? 'daylight' : '');
+    if (document.activeElement !== $('ed-llight')) $('ed-llight').value = lightShown(l);
     $('ed-unlevel').disabled = map.levels.length < 2;
     for (const b of $('ed-tools').children) b.classList.toggle('sel', b.dataset.tool === this.tool);
     for (const b of $('ed-terrain').children) b.classList.toggle('sel', b.dataset.t === this.terrain);
@@ -1204,10 +1208,10 @@ export class Editor {
         <div class="ed-row" data-for="wall"><button type="button" id="ed-outline">Wall around this level</button></div>
         <div class="ed-row" data-for="object"><select id="ed-def" aria-label="What to place">${objs}</select></div>
         <div class="ed-row" data-for="region"><select id="ed-region" aria-label="Room"></select><input id="ed-rname" maxlength="40" placeholder="Room name" autocomplete="off"></div>
-        <div class="ed-row" data-for="region"><label class="check">Light <select id="ed-rlight" aria-label="Light in this room"><option value="">Same as the level</option><option value="bright">Bright</option><option value="dim">Dim</option><option value="dark">Dark</option></select></label></div>
+        <div class="ed-row" data-for="region"><label class="check">Light <select id="ed-rlight" aria-label="Light in this room"><option value="">Same as the level</option><option value="bright">Bright</option><option value="dim">Dim</option><option value="dark">Dark</option><option value="daylight">Outdoors (follows the hour)</option></select></label></div>
         <div class="ed-row" data-for="region"><button type="button" id="ed-wallin">Wall it in</button><button type="button" id="ed-unregion">Delete room</button></div>
         <form class="ed-row" data-for="level" id="ed-addlevel"><input id="ed-lname" maxlength="40" placeholder="New level name" autocomplete="off"><input id="ed-lfeet" type="number" step="5" value="10" aria-label="Height in feet" class="feet"><button type="submit">Add level</button></form>
-        <div class="ed-row" data-for="level"><label class="check">Light <select id="ed-llight" aria-label="Light on this level"><option value="bright">Bright (daylight, a lit hall)</option><option value="dim">Dim (dusk, moonlight)</option><option value="dark">Dark (a cave at night)</option></select></label></div>
+        <div class="ed-row" data-for="level"><label class="check">Light <select id="ed-llight" aria-label="Light on this level"><option value="bright">Bright (daylight, a lit hall)</option><option value="dim">Dim (dusk, moonlight)</option><option value="dark">Dark (a cave at night)</option><option value="daylight">Outdoors (follows the hour)</option></select></label></div>
         <div class="ed-row" data-for="level"><button type="button" id="ed-unlevel">Delete this level</button><label class="check"><input type="checkbox" id="ed-all"> Show levels above</label></div>
         <div class="ed-row" data-for="file"><button type="button" id="ed-new-square">New square map</button><button type="button" id="ed-new-hex">New hex map</button><button type="button" id="ed-export">Export map</button><button type="button" id="ed-import">Import map</button><input type="file" id="ed-file" accept=".json,application/json" hidden>
           <button type="button" id="ed-uvtt">Import Universal VTT</button><input type="file" id="ed-uvttfile" accept=".dd2vtt,.df2vtt,.uvtt,.json" hidden></div>
@@ -1235,12 +1239,12 @@ export class Editor {
       const room = this.S.map.regions.find((r) => r.id === this.region), name = ev.target.value.trim();
       if (room && name && name !== room.name) this.edit([{ op: 'region', region: { ...room, name } }]);
     };
-    // Ambient light: the same map edits as the DM panel's Sight and light (`light: null` on a level is bright again; a room that says nothing takes its level's).
-    $('ed-llight').onchange = (ev) => this.edit([{ op: 'level', level: { id: this.level().id, light: ev.target.value === 'bright' ? null : ev.target.value } }]);
+    // Ambient light: the same map edits as the DM panel's Sight and light (`light: null` on a level is bright again; `daylight: true` is outdoors, lit by the hour; a room that says nothing takes its level's).
+    $('ed-llight').onchange = (ev) => this.edit([{ op: 'level', level: { id: this.level().id, ...lightEdit(ev.target.value) } }]);
     $('ed-rlight').onchange = (ev) => {
       const room = this.S.map.regions.find((r) => r.id === this.region); if (!room) return;
-      const { light, ...rest } = room;
-      this.edit([{ op: 'region', region: ev.target.value ? { ...rest, light: ev.target.value } : rest }]);
+      const { light, daylight, ...rest } = room, v = ev.target.value;
+      this.edit([{ op: 'region', region: v === 'daylight' ? { ...rest, daylight: true } : v ? { ...rest, light: v } : rest }]);
     };
     $('ed-wallin').onclick = () => { const room = this.S.map.regions.find((r) => r.id === this.region); if (room) this.#wallAround(new Set(room.hexes)); };
     $('ed-unregion').onclick = (ev) => this.#sure(ev.currentTarget, () => { this.edit([{ op: 'unregion', id: this.region }]); this.region = ''; });

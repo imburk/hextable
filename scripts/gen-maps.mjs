@@ -51,7 +51,7 @@ class Builder {
     this.starts = [];
   }
   level(id, name, z, light) { const l = new Level(this, id, name, z, light); this.levels.push(l); return l; }
-  region(id, name, level, light) { this.regions.set(id, { id, name, level, ...(light ? { light } : {}) }); }
+  region(id, name, level, light) { this.regions.set(id, { id, name, level, light }); }
   join(a, b) { this.joined.add(`${a}|${b}`); this.joined.add(`${b}|${a}`); }
   open(c, r, dir) { const h = this.grid.at(c, r); this.openEdges.add(pair(h, this.grid.nb(h, this.grid.DIR[dir]))); }
   start(...cr) { this.starts = cr.map(([c, r]) => this.grid.at(c, r)); }
@@ -182,6 +182,8 @@ function wallsOf(b, T) {
   return out.map(({ id, level, a, b: bb, kind }) => ({ id, level, a, b: bb, kind }));
 }
 
+// A level's or a room's light as the map says it: 'daylight' is outdoors, which follows the hour (docs/specs/travel.md, Decision 14).
+const lit = (light) => (light === 'daylight' ? { daylight: true } : light ? { light } : {});
 function finish(b) {
   // Hex maps are centred on the origin, square maps start at 0,0: shift every cell by the same amount.
   const all = b.levels.flatMap((L) => [...L.cells.keys()].map(H.parse));
@@ -192,14 +194,14 @@ function finish(b) {
     for (const [k, v] of [...L.cells].sort(([x], [y]) => { const p = H.parse(x), q = H.parse(y); return p.r - q.r || p.q - q.q; })) {
       tiles[H.col(T(H.parse(k)))] = { t: v.t, ...(v.h ? { h: v.h } : {}), ...(v.t === 'water' ? { depth: WATER_DEPTH.default } : {}) };      // water has a depth since map format 3
     }
-    return { id: L.id, name: L.name, z: L.z, ...(L.light ? { light: L.light } : {}), tiles };
+    return { id: L.id, name: L.name, z: L.z, ...lit(L.light), tiles };
   });
   const regions = [];
   for (const meta of b.regions.values()) {
     const L = b.levels.find((x) => x.id === meta.level);
     const hexes = L.regionHexes(meta.id).map(T).sort((x, y) => x.r - y.r || x.q - y.q).map(H.col);
     if (!hexes.length) throw new Error(`room ${meta.id} has no hexes`);
-    regions.push({ id: meta.id, name: meta.name, level: meta.level, ...(meta.light ? { light: meta.light } : {}), hexes });
+    regions.push({ id: meta.id, name: meta.name, level: meta.level, ...lit(meta.light), hexes });
   }
   for (const L of b.levels) for (const v of L.cells.values()) if (v.region && !b.regions.has(v.region)) throw new Error(`hex in unknown room ${v.region}`);
   const objects = [];
@@ -418,7 +420,7 @@ const emit = (b, note) => { const doc = finish(b); const bad = lintMap(doc); if 
 // =====================================================================================
 {
   const b = new Builder('forest-road', 'The Old Road (forest ambush)');
-  const g = b.level('ground', 'The road', 0, 'bright');
+  const g = b.level('ground', 'The road', 0, 'daylight');
   for (const [id, name] of [['road-w', 'Road, west'], ['road-m', 'The bend'], ['road-e', 'Road, east'], ['bridge', 'Stone bridge'], ['stream', 'Stream and banks'], ['glade-n', 'North glade'], ['glade-s', 'South glade'], ['woods-n', 'North woods'], ['woods-s', 'South woods'], ['woods-e', 'East woods']]) b.region(id, name, 'ground');
   const hash = (a, b2) => { let h = (a * 374761393 + b2 * 668265263 + 31) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
   g.rect(0, 0, 37, 23, { t: 'forest', region: 'woods-n' });
