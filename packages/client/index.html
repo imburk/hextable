@@ -405,7 +405,7 @@
       <div class="sf-head"><h1>Hextable</h1><p id="lobby-where" class="sf-where" aria-live="polite">Start a game</p></div>
       <button type="button" id="lobby-about" class="quiet sf-about">About</button>
     </div>
-    <p id="lobby-intro">Roam free. When a fight starts, the arena locks and turns begin. Play on hexes or on squares.</p>
+    <p id="lobby-intro">Play fifth-edition-compatible adventures with friends in your browser, in&nbsp;3D. The game knows the rules.</p>
     <div id="lobby-rejoining" hidden role="status">
       <p id="lobby-rejoining-text"></p>
       <div class="row"><button type="button" id="lobby-stop" class="quiet">Back to the lobby</button></div>
@@ -430,6 +430,11 @@
       <p id="lobby-withdrawn-note" class="note"></p>
       <button type="button" id="lobby-ask-again"></button>
     </div>
+    <!-- #2118: what it looks like, and one tap into The Flooded Mill (millstart.js; a build without it starts an ordinary solo game). Shown until a choice is opened; not while a table is being reached, nor on an invite link. -->
+    <div id="lobby-hero">
+      <img src="./frontpage.png" width="768" height="480" alt="A fight on a hex map: four heroes face three goblins and a wolf">
+      <button type="button" id="lobby-try">Try it now</button>
+    </div>
     <!-- #1235: three choices, one panel open at a time, nothing below them until one is picked (startscreen.js). Every id inside is the one it always had. -->
     <div id="start-choices">
       <section class="start-sec">
@@ -441,10 +446,9 @@
             <p class="note" id="lobby-mill-note">A short adventure for one player and four ready-made heroes. Nothing to set up.</p>
           </section>
           <h3 class="start-h">Join a game</h3>
-          <label for="lobby-code">Table code</label>
+          <div class="code-head"><label for="lobby-code">Table code</label><button type="button" id="seat-open" aria-expanded="false" aria-controls="seat-form">I have a seat code</button></div>
           <div class="row"><input id="lobby-code" maxlength="6" placeholder="ABC123"><button type="button" id="lobby-join">Join</button></div>
           <section id="lobby-seat" aria-label="I have a seat code">
-            <div class="row"><button type="button" id="seat-open" class="quiet" aria-expanded="false" aria-controls="seat-form">I have a seat code</button></div>
             <div id="seat-form" hidden>
               <p class="note">Lost your seat? Ask your DM for a new one. Type the table code above and the 10-character seat code here.</p>
               <label for="seat-code">Seat code</label>
