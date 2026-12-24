@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { sleep, spawnNear, spotsFor, scenario, wait, state, shown, waitShown, open, playSolo, tapAt, closeMenu, openMenu, openFold, openArc, menuStill, settle, viewStill, onCanvas, calm, panelTab } from './lib.mjs';
+import { sleep, spawnNear, spotsFor, scenario, wait, state, shown, waitShown, open, playSolo, tapAt, closeMenu, openMenu, openFold, openArc, menuStill, settle, viewStill, onCanvas, calm, panelTab, freeHero } from './lib.mjs';
 
 // ---------- the drawer (docs/specs/table-ui.md, Decisions 2 and 3) ----------
 // The drawer opens and closes every way the spec lists, at both sizes; the side is a preference; About holds the SRD attribution
@@ -418,6 +418,9 @@ async function drawerPass(browser, url, label, opts) {
           for (const sec of first) { await page.click(`#acc-bar-dm-${sec}`); await wait(page, (w) => document.getElementById('drawer').dataset.path === w, `dm/${sec}`); }
           let at = await dmState();
           if (at.open.join() !== first.join()) throw new Error(`dm: after three taps ${at.open} are open, not ${first}`);
+          // #2098: the section last opened is kept on this device, to be open when DM tools is next built (drawer.js); shutting it forgets it.
+          const lastUsed = () => page.evaluate(() => JSON.parse(localStorage.getItem('hextable.dmSection')));
+          if ((await lastUsed()) !== first[2]) throw new Error(`dm: the section kept is ${await lastUsed()}, not ${first[2]}`);
           if (at.pin || at.inner.length || !at.bodyScrolls || at.small) throw new Error(`dm: the page is pinned, has an inner scroll, or a bar is under 44 px: ${JSON.stringify(at)}`);
           const gap = await page.evaluate(() => { const body = document.getElementById('drawer-body').getBoundingClientRect(); return [...document.querySelectorAll('#dm > .acc-sec.open > .acc-body')].every((b) => { const r = b.getBoundingClientRect(); return r.height > 0 && r.left >= body.left - 1 && r.right <= body.right + 1; }); });
           if (!gap) throw new Error('dm: an open section does not sit inside the page');
@@ -432,6 +435,7 @@ async function drawerPass(browser, url, label, opts) {
           await page.click(`#acc-bar-dm-${first[1]}`); await page.waitForTimeout(150);
           at = await dmState();
           if (at.open.join() !== [first[0], first[2]].join()) throw new Error(`dm: a second tap on ${first[1]} left ${at.open} open`);
+          if ((await lastUsed()) !== '') throw new Error(`dm: ${first[1]} was shut and ${await lastUsed()} is still kept`);
           if (!(await page.evaluate((s0) => document.getElementById('acc-bar-dm-' + s0).getAttribute('aria-expanded') === 'true', first[0]))) throw new Error('dm: shutting one section shut another');
           // the page keeps its one scroll while a section opens or shuts, and a page remembers the scroll when another place is looked at
           await page.evaluate(() => { document.getElementById('drawer-body').scrollTop = 90; });
@@ -703,8 +707,8 @@ async function drawerTable(browser, url) {
         await openMenu(host, 'dm'); await host.click('#dm-table button:has-text("Let in")');
         await wait(phone, () => window.hextable.state?.entities?.fighter);
         await closeMenu(host);
-        await openMenu(phone, []); const b = phone.locator('#menu-root #party .pr:has-text("Play as")').first();
-        await b.click(); await closeMenu(phone);
+        const b = await freeHero(phone);
+        await b.claim(); await closeMenu(phone);
         await wait(phone, () => Object.values(window.hextable.state.entities).some((e) => e.owner));
       });
       let secret;

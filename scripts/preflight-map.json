@@ -1627,6 +1627,16 @@
   },
   {
     "when": [
+      "packages/client/drawer.js"
+    ],
+    "tests": [
+      "packages/client/test/dmtools-flat.test.js"
+    ],
+    "smoke": [],
+    "why": "#2098: dmtools-flat.test.js reads drawer.js as text (the flat DM page, #2039's one heavy section at a time); a line added inside the bar's tap broke it in CI only"
+  },
+  {
+    "when": [
       "packages/client/menuplan.js",
       "packages/client/drawer.js",
       "packages/client/drawer.css",
@@ -1692,5 +1702,15 @@
     ],
     "smoke": [],
     "why": "#2089: the house rule `loadBesideShield` gives one shot beside a Shield, then Reload as the Action (`e.unloaded`, weapons.js `reloadRefusal`, dropped at `endEncounter`)"
+  },
+  {
+    "when": [
+      "packages/client/app.js"
+    ],
+    "tests": [
+      "packages/client/test/pick-once.test.js"
+    ],
+    "smoke": [],
+    "why": "#2097: the menu's party rows are only the viewer's own; a hero nobody plays is claimed in the pick list alone (smoke passes use `chipPick(page, 'Play as <name>')` or `freeHero` of lib.mjs, never a party row)"
   }
 ]

@@ -19,7 +19,7 @@
 // Old names still open their screens (`open('character')` is `open('sheet')`; a leading 'table', the list that held Setup and DM tools, is
 // dropped; 'handouts', a place until M10, is that section of Log and chat; 'more', the old list of every place, is the list).
 //
-// Preferences it keeps (client only, through `prefs`): hextable.drawerSide ('left' | 'right': the side the menu comes from; the sheet's column is on the other one),
+// Preferences it keeps (client only, through `prefs`): hextable.dmSection (the DM tools section last used, open at the next start), hextable.drawerSide ('left' | 'right': the side the menu comes from; the sheet's column is on the other one),
 // hextable.menuMotion ('slide' | 'appear'), hextable.menuToken ('center' | 'left' | 'right': where the die sits; it sits there
 // whatever is open), hextable.seen.ring (the note about the health ring was read), hextable.dieFan (true: the fan of symbols round the die, menuarc.js), hextable.menuLabels ('3s' | 'always': the words under the fan's symbols),
 // hextable.menuOrder and hextable.menuHidden (M9, Arrange: the order of the rows and which are hidden; menuorder.js).
@@ -121,7 +121,18 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   const HEAVY = new Set(['creatures', 'map']);
   const oneHeavy = (set, sec) => { if (HEAVY.has(sec)) for (const h of HEAVY) if (h !== sec) set.delete(h); };
   let noReveal = false;               // a section opened by its own bar is under the finger already: the page does not move to it
+  // #2098: DM tools starts with every section folded but the one last used on this device (`hextable.dmSection`; `prefs` never throws).
+  const used = (leaf, sec) => { if (leaf === 'dm' && ACC.dm?.includes(sec)) prefs.set('hextable.dmSection', sec); };
+  const unused = (leaf, sec) => { if (leaf === 'dm' && prefs.get('hextable.dmSection') === sec) prefs.set('hextable.dmSection', ''); };
+  { const last = prefs.get('hextable.dmSection'); if (isFlat('dm') && ACC.dm.includes(last)) openSet('dm').add(last); }
   const allRow = (leaf) => panelOf(leaf).querySelector(':scope > .acc-all [data-sec="all"]');
+  // #2098: on a map of an adventure module with places, the section that holds the module's Places ("Scenes and handouts") is the first of DM tools; otherwise it stands where the page has it, before "Table file".
+  function placesFirst() {
+    const scenes = ACC.dm && secEl('dm', 'scenes'); if (!scenes) return;
+    const box = $('dm-adventure'), up = !!box && !box.hidden && String(state()?.map?.from ?? '').includes('/') && !!box.querySelector('.ap-tab[data-part="places"]');
+    const before = secEl('dm', up ? 'fight' : 'file');
+    if (before && scenes.nextElementSibling !== before) before.before(scenes);
+  }
   // A screen under a page (a real next step, Decision 4a): a `.sub-screen[data-sec]` of its panel with its own heading (Arrange, under Setup), or "all on one page".
   const subEl = (leaf, sec) => (leaf && sec ? panelOf(leaf).querySelector(`:scope > .sub-screen[data-sec="${CSS.escape(sec)}"]`) : null);
   const under = (leaf, sec) => !!sec && (sec === 'all' || !!subEl(leaf, sec));
@@ -394,6 +405,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
       document.body.classList.toggle('chips-up', chipsUp({ column: r === '0px' ? null : 'right', token: tokenAt, room, need: CHIPS_ROOM * k })); }
 
     // The list's rows: which can be reached. A page with sections has one open (its bars pinned above and below it), none (every bar with its tip), or all.
+    placesFirst();
     for (const [id, t] of Object.entries(TABS)) {
       $(t.button).hidden = !ok.includes(id) || !shows(hiddenPl, id, 'strip');      // a place hidden in Arrange is off the list (DM tools never is)
       if (id !== leaf || !ACC[id]) continue;
@@ -507,7 +519,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const want = which == null ? (wasOpen ? path : []) : land(pathOf(which));
     const changed = want.join('/') !== path.join('/');
     path = want; fanned = asFan;
-    if (which != null && isFlat(want[0]) && want[1] && !under(want[0], want[1])) { const s = secEl(want[0], want[1]); if (s) { openSet(want[0]).add(want[1]); revealAfter = [want[0], want[1]]; } }
+    if (which != null && isFlat(want[0]) && want[1] && !under(want[0], want[1])) { const s = secEl(want[0], want[1]); if (s) { openSet(want[0]).add(want[1]); used(want[0], want[1]); revealAfter = [want[0], want[1]]; } }
     if (!wasOpen) {
       opener = from ?? (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : token);
       isOpen = true; changedAt = performance.now();
@@ -595,8 +607,8 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const bar = ev.target.closest('.acc-bar');                // a section's bar opens it; the open one shuts by a second tap
     if (bar && body.contains(bar) && isFlat(leafOf(path))) {    // flat: each bar opens or shuts its own section in place and the page keeps its scroll
       const at0 = leafOf(path), sec = bar.dataset.sec, set = openSet(at0);
-      if (set.has(sec) && subOf(path) !== 'all') { set.delete(sec); go(subOf(path) === sec ? [at0] : path, { focus: null }); }
-      else { oneHeavy(set, sec); noReveal = true; try { go([at0, sec], { focus: null }); } finally { noReveal = false; } }
+      if (set.has(sec) && subOf(path) !== 'all') { set.delete(sec); unused(at0, sec); go(subOf(path) === sec ? [at0] : path, { focus: null }); }
+      else { oneHeavy(set, sec); noReveal = true; used(at0, sec); try { go([at0, sec], { focus: null }); } finally { noReveal = false; } }
       bar.focus({ preventScroll: true }); return;
     }
     if (bar && body.contains(bar) && leafOf(path) && ACC[leafOf(path)]) { const at0 = leafOf(path); if (subOf(path) !== bar.dataset.sec) scrolls.delete(`${at0}/${bar.dataset.sec}`); /* #1858: a section opened by its bar starts at its first row, not where it was left (a row half under the header) */ go(subOf(path) === bar.dataset.sec ? [at0] : [at0, bar.dataset.sec], { focus: null }); bar.focus({ preventScroll: true }); return; }

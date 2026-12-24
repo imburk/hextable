@@ -1,5 +1,5 @@
 
-import { sleep, scenario, wait, state, shown, waitShown, open, closeMenu, openTab, calm, chip, openMenu, panelTab } from './lib.mjs';
+import { sleep, scenario, wait, state, shown, waitShown, open, closeMenu, openTab, calm, chip, openMenu, panelTab, freeHero } from './lib.mjs';
 
 // ---------- rewards ----------
 // The rewards after a won fight (packages/client/conclusion.js): a DM and a phone player. The phone is told only that rewards are pending
@@ -26,10 +26,10 @@ async function rewards(browser, url) {
         await waitShown(phone, '#lobby', false);
         await wait(phone, () => window.hextable.state?.entities?.fighter);
         await closeMenu(host);
-        await openMenu(phone, []); const b = phone.locator('#menu-root #party .pr:has-text("Play as")').first();
-        name = (await b.locator('strong').textContent()).replace('Play as ', '').trim();
+        const b = await freeHero(phone);
+        name = b.name;
         id = await phone.evaluate((n) => Object.values(window.hextable.state.entities).find((e) => e.name === n).id, name);
-        await b.click(); await closeMenu(phone);
+        await b.claim(); await closeMenu(phone);
         await wait(host, (i) => !!window.hextable.state.entities[i].owner, id);
         xp0 = await phone.evaluate((i) => window.hextable.state.entities[i].xp, id);
         if (typeof xp0 !== 'number') throw new Error('a character has no XP');
