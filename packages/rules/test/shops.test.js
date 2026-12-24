@@ -556,3 +556,16 @@ test("a line whose item needs a damage type is refused without one (#2122)", () 
   const s = table(), id = outfitter(s);
   no(apply(s, { type: "shopEdit", shop: id, add: [{ id: "resist", item: "potion-of-resistance" }] }, DM), "That line can't be added. resist: Potion of Resistance needs a damage type.");
 });
+
+test("sell: a stack is sold one or several at a time, as the engine or a starting kit writes it (#2122)", () => {
+  const s = table(), id = outfitter(s), f = () => s.entities.fighter;
+  f().gear = ["Rope x3", "4 Javelins", "20 Arrows"];
+  assert.equal(viewShops(s, PAT)[0].offers.fighter["Rope x3"], 50);
+  assert.equal(ok(apply(s, { type: "sell", actor: "fighter", shop: id, item: "Rope x3" }, PAT)).events.find((e) => e.type === "sold").name, "Rope");
+  assert.deepEqual(f().gear, ["Rope x2", "4 Javelins", "20 Arrows"]);
+  no(apply(s, { type: "sell", actor: "fighter", shop: id, item: "Rope x2", qty: 3 }, PAT), "Only 2 left.");
+  ok(apply(s, { type: "sell", actor: "fighter", shop: id, item: "Rope x2", qty: 2 }, PAT));
+  ok(apply(s, { type: "sell", actor: "fighter", shop: id, item: "4 Javelins", qty: 3 }, PAT));
+  assert.deepEqual(f().gear, ["Javelin", "20 Arrows"]);
+  no(apply(s, { type: "sell", actor: "fighter", shop: id, item: "20 Arrows" }, PAT));     // no pack item is one arrow: a bundle is not a stack
+});

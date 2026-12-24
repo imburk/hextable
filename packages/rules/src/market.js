@@ -205,10 +205,20 @@ const sameGoods = (l, thing) => (l.item ? l.item === thing.item : !thing.item &&
 export const shownLines = (shop, market) => [...(shop?.lines ?? []), ...(shop?.lists ?? []).flatMap((lid) => (market?.lists ?? []).find((x) => x?.id === lid)?.lines ?? [])]
   .filter((l) => l && l.hidden !== true && !shop?.overrides?.[l.id]?.gone);
 
-// What a name in `gear` is to a store: { thing } as `sellOffer` takes it. `env.named(name)` is the id of the pack item of that name, or a falsy value.
+// What a name in `gear` is to a store: { thing, unit, count, rest? }: `thing` as `sellOffer` takes one of it, `unit` what one is called, `count` how many the name stands
+// for, `rest(k)` the name when `k` are left. `env.named(name)` is the id of the pack item of that name, or a falsy value. The whole name comes first: a pack item,
+// or goods of the shop's own that call themselves so. Failing that it may be a stack: "Rope x3" (as the engine writes what is bought) of a name either of those
+// knows, or "4 Javelins" (as a starting kit writes it) of a pack item only, since a shop's "Arrows" may be a price for a bundle.
 export function gearThing(name, shop, market, env) {
-  const id = env?.named?.(name);
-  return { thing: id ? { item: id } : { name } };
+  const low = name.toLowerCase(), lines = shownLines(shop, market);
+  const goods = (n) => !!env?.named?.(n) || lines.some((l) => !l.item && typeof l.name === 'string' && l.name.toLowerCase() === n.toLowerCase());
+  const as = (unit, count, rest) => { const id = env?.named?.(unit); return { thing: id ? { item: id } : { name: unit }, unit, count, ...(rest && { rest }) }; };
+  if (!goods(low)) {
+    const x = /^(.+) x(\d{1,4})$/.exec(name), n = /^(\d{1,4}) (.+)s$/.exec(name);
+    if (x && Number(x[2]) > 1 && goods(x[1])) return as(x[1], Number(x[2]), (k) => (k > 1 ? `${x[1]} x${k}` : x[1]));
+    if (n && Number(n[1]) > 1 && env?.named?.(n[2])) return as(n[2], Number(n[1]), (k) => (k > 1 ? `${k} ${n[2]}s` : n[2]));
+  }
+  return as(name, 1);
 }
 
 // What a store would pay this creature for one of each thing it carries, by the DM's offer where there is one: { [sheet key or gear name]: copper }; what gets no offer is left out.

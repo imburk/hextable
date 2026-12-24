@@ -302,7 +302,8 @@ function carried(e, item, shop, market) {
   g !== undefined || fail(`${e.name} has no ${item.trim()}.`);
   // A name that is a pack item's own (a weapon, armour, or a magic item with no variant: "Potion of Healing" typed in or bought by a
   // character with no sheet) is sold as that item, so it fetches what the item fetches.
-  return { key: String(g), name: String(g), thing: gearThing(String(g), shop, market, marketEnv()).thing };
+  const { thing, unit, count, rest } = gearThing(String(g), shop, market, marketEnv());
+  return { key: String(g), name: unit, thing, count, ...(rest && { rest }) };
 }
 
 export const handlers = {
@@ -613,7 +614,8 @@ export const handlers = {
     where(s, shop, e, ctx);
     const c = carried(e, a.item, shop, marketOfShop(s, shop));
     !(c.x && noSale(c.x.item)) || fail(`${c.name} was made by a spell and has no price: it can't be sold.`);
-    const qty = c.x ? qtyArg(a.qty, 1) : qtyArg(a.qty, (e.gear ?? []).filter((n) => String(n).toLowerCase() === c.key.toLowerCase()).length);
+    const named = (g) => String(g).toLowerCase() === c.key?.toLowerCase();
+    const qty = c.x ? qtyArg(a.qty, 1) : qtyArg(a.qty, c.rest ? c.count : (e.gear ?? []).filter(named).length);   // a stack is sold out of one name
     if (c.x) (c.x.equipped !== true && c.x.attuned !== true) || fail(`Take ${c.name} off first.`);
     const q = (shop.quotes ?? []).find((x) => x.sell && x.for === e.id && x.item === c.key);
     const unit = q ? q.price : sellOffer(c.thing, shop, marketOfShop(s, shop), marketEnv())?.cp ?? null;
@@ -627,15 +629,18 @@ export const handlers = {
       if (!sheet.items.length) delete sheet.items;
       resheet(s, e, sheet, ev);
       me = s.entities[e.id];
+    } else if (c.rest) {
+      const i = me.gear.findIndex(named);
+      if (qty < c.count) me.gear[i] = c.rest(c.count - qty); else me.gear.splice(i, 1);
     } else {
-      for (let n = 0; n < qty; n++) me.gear.splice(me.gear.findIndex((g) => String(g).toLowerCase() === c.key.toLowerCase()), 1);
+      for (let n = 0; n < qty; n++) me.gear.splice(me.gear.findIndex(named), 1);
     }
     setPurse(me, after);
     quoteGone(shop, me.id, c.key, true);
     ev.push({ type: 'sold', shop: shop.id, id: me.id, item: c.key, name: c.name, qty, price: total, ...heard(shop) });
     ev.push({ type: 'coins', id: me.id, coins: { ...(me.coins ?? {}) }, why: 'sell' });
     // How many of it are still carried (`left`, as characters.js says it; none, no key), so "no longer has" is said only for the last one (#2105).
-    const kept = c.x ? null : (me.gear ?? []).filter((g) => String(g).toLowerCase() === c.key.toLowerCase()).length;
+    const kept = c.x ? null : c.rest ? c.count - qty : (me.gear ?? []).filter(named).length;
     ev.push({ type: 'gear', id: me.id, item: c.name, ...(c.x ? { key: c.key, pack: c.x.item } : {}), why: 'sell', taken: true, ...(c.x ? leftOnSheet(me, CONTENT.items[c.x.item], c.name) : kept ? { left: kept } : {}) });
   },
   // { type: 'take', actor, shop, line, qty? } or { type: 'take', actor, shop, coins }; the DM also { type: 'take', shop, split: [ids] } (Decision 7).
