@@ -11,7 +11,7 @@
 // The party sees as one: the union of what its members see. Pure: no I/O, and the caches are kept
 // beside the state, never in it. Design: docs/specs/sight.md, decision 6.
 import { boxOf, gridOf, col, parse, squareAround } from './grid.js';
-import { FT, concealed, footprint, gap, regionAt, sentUnder, shown } from './space.js';
+import { FT, concealed, footprint, gap, regionAt, sentUnder, shown, sideLevel } from './space.js';
 import { barriers, objectDef, objectHexes, objectSegment } from './walls.js';
 import { canSee, coverOf, inView, inViewOf, lightAt, lightSources } from './sight.js';
 import { darkAt } from './terrain.js';
@@ -146,9 +146,9 @@ function partyViewOf(s) {
       if (p && !seen.has(k) && seesPlace(s, v, p, rule, sources)) seen.set(k, { level: l.id, ...p });
     }
   }
-  // A thing is in view when a tile it touches is made out (a door: a tile on either side).
+  // A thing is in view when a tile it touches is made out (a door: a tile on either side; a side over a stairwell is the stair head's cell, `levelOfSide`).
   const objects = new Set();
-  for (const o of map.objects) if (objectHexes(o, G).some((h) => seen.has(`${o.level}|${col(h)}`) && shown(map, o.level, h))) objects.add(o.id);
+  for (const o of map.objects) if (objectHexes(o, G).some((h) => { const id = levelOfSide(map, o, h); return !!id && seen.has(`${id}|${col(h)}`) && shown(map, id, h); })) objects.add(o.id);
   const pv = { rule, n: ++serial, creatures, objects, sight, seen };
   views.set(s, { sig, map, pv });
   return pv;
@@ -329,9 +329,20 @@ export const nameSent = (map, o) => !objectSegment(o, gridOf(map)) || objectHexe
 // The name players are told an object by: its own once `nameSent`, else its kind's.
 export const sentName = (map, o) => (o.name !== undefined && nameSent(map, o) ? o.name : objectDef(o).name);
 
+// The level a cell an object touches counts on (#2102, 1): its own level where that has a tile there; for a door (a thing on a cell's side), in a column its own level has no tile in, the level whose
+// floor there is within a step of the door's (space.js `sideLevel`: the head of a stair from the cellar, under a ground-floor door), and only where that cell is in a region the party has been shown, so
+// a cell of another level that no room holds never shows a door, nor the room past it. null: the cell does not count.
+export function levelOfSide(map, o, h) {
+  const own = map.levels.find((l) => l.id === o.level);
+  if (own?.tiles[col(h)]) return o.level;
+  if (!own || !objectSegment(o, gridOf(map))) return null;
+  const id = sideLevel(map, o.level, h, own.z + (own.tiles[col(o.at)]?.h ?? 0));
+  return id && id !== o.level && regionAt(map, id, h)?.revealed ? id : null;
+}
+
 // May players name this thing (to use it)? Under los and light: only if they are sent it, as it is
 // in view or as remembered, and not in a hidden state.
 export function objectKnown(s, o) {
   const pv = partyView(s), st = pv.objects.has(o.id) ? o.state : memoryOf(s.map).objects[o.id];
-  return st !== undefined && !objectDef(o)?.states[st]?.hidden && objectHexes(pv.objects.has(o.id) ? o : rememberedAs(s.map, o), gridOf(s.map)).some((h) => !!s.map.levels.find((l) => l.id === o.level)?.tiles[col(h)] && tileSent(s, o.level, h));
+  return st !== undefined && !objectDef(o)?.states[st]?.hidden && objectHexes(pv.objects.has(o.id) ? o : rememberedAs(s.map, o), gridOf(s.map)).some((h) => { const id = levelOfSide(s.map, o, h); return !!id && tileSent(s, id, h); });
 }

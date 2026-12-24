@@ -5,10 +5,10 @@ import { HEX, gridOf, col, key, parse, pathTo, reachable, boxMiddle, boxOf, squa
 import { d20Faces, DiceError, die } from '../rng.js';
 import { CONTENT, SPELLS, TILES } from '../content/index.js';
 import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, WORK } from '../effects.js';
-import { apart, apartAt, columnCache, concealed, floorBetween, footprint, FT, gap, ground, groundIn, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sideLevel, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
+import { apart, apartAt, columnCache, concealed, floorBetween, footprint, FT, gap, ground, groundIn, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
-import { knownAs, memoryOf, objectKnown, sentName, partyView, regionsInSight, rememberedAs, seenName, sightRule, tileSent, unknown, withPartyView, zoneSent } from '../vision.js';
+import { knownAs, memoryOf, objectKnown, sentName, levelOfSide, partyView, regionsInSight, rememberedAs, seenName, sightRule, tileSent, unknown, withPartyView, zoneSent } from '../vision.js';
 import { EDITS, firings, lintMap, OVERGROWN_COST } from '../map.js';
 import { canSee, hiddenFrom, lightSources } from '../sight.js';
 import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
@@ -992,12 +992,11 @@ export function showPlace(s, e, ev) {
 
 // ---------- objects ----------
 // May players know about this object? It must touch a hex they have been shown.
-// A side of a door in a column its own level has no tile in counts on the level whose floor there is within a step of the door's (space.js `sideLevel`, #2102: a stair head from the cellar under a
-// ground-floor door), so the door is shown once the stair head is.
+// A side of a door in a column its own level has no tile in counts on the level whose floor there is within a step of the door's, in a room the party has been shown (vision.js `levelOfSide`, #2102: a stair head
+// from the cellar under a ground-floor door), so the door is shown once the stair head is.
 export const objectShown = (map, o) => {
   if (objectDef(o).states[o.state].hidden) return false;
-  const G = gridOf(map), level = map.levels.find((l) => l.id === o.level), seg = objectSegment(o, G), floor = (level?.z ?? 0) + (level?.tiles[col(o.at)]?.h ?? 0);
-  return objectHexes(o, G).some((h) => { const id = seg ? sideLevel(map, o.level, h, floor) : (level?.tiles[col(h)] ? o.level : null); return !!id && shown(map, id, h); });
+  return objectHexes(o, gridOf(map)).some((h) => { const id = levelOfSide(map, o, h); return !!id && shown(map, id, h); });
 };
 export const objectOf = (s, id, ctx = null) => {
   const o = s.map.objects.find((x) => x.id === id);
@@ -1284,7 +1283,9 @@ export function objectStep(s, id, of, state, ev, from = undefined) {
 // a wall): the same test as for handing something to a creature (`walled`: not Total Cover), from any part of
 // the user to the thing's cell, unless the user stands on it. A door is on its wall, so that is not asked of one.
 export function nearObject(s, e, o) {
-  const level = s.map.levels.find((l) => l.id === o.level), z = level.z + (level.tiles[col(o.at)]?.h ?? 0);
+  const level = s.map.levels.find((l) => l.id === o.level);
+  if (!level) return false;      // a player's map with nothing of the object's level sent (view-map.js sends the level of every object it sends, #2102)
+  const z = level.z + (level.tiles[col(o.at)]?.h ?? 0);
   if (!ground(s.map, e.pos) || Math.abs(e.pos.z - z) > STEP_MAX) return false;
   const G = gridOf(s.map), seg = objectSegment(o, G);
   let near;
