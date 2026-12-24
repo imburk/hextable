@@ -28,13 +28,19 @@ const button = (state, words, action) => { const r = ask(state, action); return 
 export function readMarket(state, text) {
   let doc;
   try { doc = JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch { return { problems: ['That file is not a market: it is not JSON.'] }; }
-  const action = { type: 'market', add: doc }, r = ask(state, action);
+  const r = ask(state, { type: 'market', add: doc });
   if (!r.ok) {
     let all = []; try { all = lintMarket(migrateMarket(structuredClone(doc)), marketEnv()); } catch { /* the engine's own sentence is enough */ }
     return { problems: all.length ? all : [r.error] };
   }
-  const had = marketsOf(state).find((m) => m.id === doc.id), seen = had ? shopsOf(state).filter((x) => x.from?.market === had.id && isShown(x)) : [];
+  const action = { type: 'market', add: noPictures(doc) }, had = marketsOf(state).find((m) => m.id === doc.id), seen = had ? shopsOf(state).filter((x) => x.from?.market === had.id && isShown(x)) : [];
   return { action, ...(seen.length ? { sure: `${had.name} is in the game as version ${had.version}; this is version ${doc.version}. Players have been shown ${namesOf(seen.map((x) => theShop(x.name)))}, and would see what changes there at once.` } : {}) };
+}
+// A game keeps none of a market's pictures (engine/trade.js), and a hosted table takes at most 1 MB: they are left out of what is sent, and with them the lines' names for them.
+export function noPictures({ assets, ...doc }) {
+  const bare = (x) => { if (x.art === undefined || !Object.hasOwn(assets ?? {}, x.art)) return x; const { art: _a, ...rest } = x; return rest; };
+  const all = (list, lines) => (Array.isArray(list) ? list.map((x) => ({ ...bare(x), ...(x[lines] ? { [lines]: x[lines].map(bare) } : {}) })) : list);
+  return { ...doc, ...(doc.lists ? { lists: all(doc.lists, 'lines') } : {}), ...(doc.stores ? { stores: all(doc.stores, 'special') } : {}), ...(doc.loot ? { loot: all(doc.loot, 'lines') } : {}) };
 }
 export function marketRows(state) {
   return marketsOf(state).map((m) => ({ id: m.id, name: m.name, version: m.version, holds: [count(m.stores?.length ?? 0, 'store'), count(m.loot?.length ?? 0, 'loot package')].join(', '),

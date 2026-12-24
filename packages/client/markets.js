@@ -10,7 +10,7 @@ import { choicesFor, findGoods, lineFrom, newLineId, settingsOf, settingsSet } f
 import { cardOf, dmShop, findable, icon, kindWord, lootRows, rowsOf, sameTap, typedPrice, wanted } from './shop.js';
 import { startBar } from './startflow.js';
 
-export const KEY = 'hextable.markets';          // the list, in localStorage: [{ doc, out? }], `out`: this version has left the device (a file, or a game)
+export const KEY = 'hextable.markets';          // the list, in localStorage: [{ doc, out?, top? }], `out`: this version has left the device (a file, or a game); `top`: the highest number used, when it is not this one
 export const FILE_EXT = '.hextable-market.json';
 export const LIMITS = { saved: 20, fileBytes: 2 * 1024 * 1024 };       // a file: 128 KB of lines and 1 MB of pictures, which take a third more as text
 const isRec = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -54,41 +54,72 @@ export function putMarket(list, doc) {
   if (!e) return addMarket(list, doc);
   const next = { ...doc, version: e.doc.version };
   if (JSON.stringify(next) === JSON.stringify(e.doc)) return { ok: true, list };
-  return swap(list, e, { doc: e.out ? { ...next, version: e.doc.version + 1 } : next });
+  return swap(list, e, { doc: e.out ? { ...next, version: Math.max(e.doc.version, e.top ?? 0) + 1 } : next });
 }
-export const replaceMarket = (list, doc) => { const e = at(list, doc.id); return e ? swap(list, e, { doc, out: true }) : addMarket(list, doc, true); };
+// The editor's save: `base` is the document's text as it was opened or last saved. Nothing changed here writes nothing; a stored one that is not `base` was changed (or deleted) in
+// another window, and is never written over: { ok: false, clash }. `keepMine` is then the DM's choice to have both, or the deleted one back.
+export function saveEdit(list, doc, base) {
+  if (JSON.stringify(doc) === base) return { ok: true, list };
+  const e = at(list, doc.id); return !e ? { ok: false, clash: 'gone' } : JSON.stringify(e.doc) !== base ? { ok: false, clash: 'changed' } : putMarket(list, doc);
+}
+export function keepMine(list, doc) {
+  const r = at(list, doc.id) ? copyMarket(list, doc) : addMarket(list, { ...doc, version: doc.version + 1 }); return r.ok ? { ...r, id: r.list.at(-1).doc.id } : r;
+}
+// A file put in place of the one here. `top` keeps the highest number used, so an edit of an older file does not take a number that is out already.
+export const replaceMarket = (list, doc) => { const e = at(list, doc.id), top = e ? Math.max(e.doc.version, e.top ?? 0) : 0; return e ? swap(list, e, { doc, out: true, ...(top > doc.version ? { top } : {}) }) : addMarket(list, doc, true); };
 export function renameMarket(list, id, name) {
   const e = at(list, id), n = String(name ?? '').trim(); if (!e) return GONE;
   const doc = { ...e.doc, name: n }, bad = lintMarket(doc).find((x) => x.startsWith('name: '));
   return bad ? { ok: false, error: bad.slice(6) } : putMarket(list, doc);
 }
-export function copyMarket(list, doc, id = freshId('market')) {
-  const end = ' (copy)', name = `${doc.name.slice(0, MARKET_LIMITS.name - end.length)}${end}`;
-  return addMarket(list, { ...structuredClone(doc), id, name, version: 1 });
-}
+const copyOf = (doc, id = freshId('market')) => { const end = ' (copy)'; return { ...structuredClone(doc), id, name: `${doc.name.slice(0, MARKET_LIMITS.name - end.length)}${end}`, version: 1 }; };
+export const copyMarket = (list, doc, id) => addMarket(list, copyOf(doc, id));
 export const removeMarket = (list, id) => ({ ok: true, list: list.filter((e) => e.doc.id !== id) });
 export const leftDevice = (list, id) => { const e = at(list, id); return e ? swap(list, e, { ...e, out: true }) : GONE; };
 
 // ---------- storage: every access may be empty or throw ----------
-// { list, lost, error }: `lost` are the entries that could not be read; they are not shown, and are written back as they were, so a save loses nobody's work.
+const UNSAVED = 'This browser would not save your last changes: its storage is full or blocked. They are kept only until this page is closed or reloaded. Export the market to keep it as a file.';
+const SHUT = 'This browser does not let the page save anything. You can make, import and export markets here and bring them into a game, but they last only until this page is closed or reloaded. Export the ones you want to keep.';
+// { list, lost, error, shut? }: `shut` when the browser lets nothing be read; `lost` are the entries that could not be read; they are not shown, and are written back as they were, so a save loses nobody's work.
 export function loadMarkets(storage) {
   const none = (error) => ({ list: [], lost: [], error }); let raw, all;
-  try { raw = (storage ?? globalThis.localStorage).getItem(KEY); } catch { return none('This browser would not let the page read its saved markets. Export and Import still work.'); }
+  try { raw = (storage ?? globalThis.localStorage).getItem(KEY); } catch { return { ...none(SHUT), shut: true }; }
   if (raw === null || raw === undefined) return none('');
   try { all = JSON.parse(raw); } catch { all = null; }
   if (!Array.isArray(all)) return none('The saved markets could not be read, so the list is shown empty. It is left as it was until you save something.');
   const list = [], lost = [];
-  for (const e of all) { const doc = migrateMarket(e?.doc); if (openable(doc) && !at(list, doc.id)) list.push({ doc, ...(e.out === true ? { out: true } : {}) }); else lost.push(e); }
+  for (const e of all) { const doc = migrateMarket(e?.doc); if (openable(doc) && !at(list, doc.id)) list.push({ doc, ...(e.out === true ? { out: true } : {}), ...(Number.isSafeInteger(e.top) ? { top: e.top } : {}) }); else lost.push(e); }
   return { list, lost, error: lost.length ? `${count(lost.length, 'saved market')} could not be read and ${lost.length === 1 ? 'is' : 'are'} not shown.` : '' };
 }
 export function saveMarkets(list, lost = [], storage) {
   try { (storage ?? globalThis.localStorage).setItem(KEY, JSON.stringify([...list, ...lost])); return { ok: true }; }
-  catch { return { ok: false, error: 'This browser would not keep the change: its storage is full or blocked. Export the market to keep it as a file.' }; }
+  catch { return { ok: false, error: UNSAVED }; }
 }
-// One change to the list as it is stored now (another window may have saved since). Returns { ok, list } or { ok: false, error, list: the stored one }.
-export function change(op, storage) {
-  const { list, lost } = loadMarkets(storage), r = op(list); if (!r.ok) return { ...r, list };
-  const s = saveMarkets(r.list, lost, storage); return s.ok ? r : { ...s, list };
+// The list as this page has it. What the browser would not save is held here until the page goes (`held`: id -> { entry, or null when deleted; base: the stored entry it was made
+// from }) and laid over what is stored, so an export, a game and the next edit all see it; the next save that goes through writes it. An entry another window has saved since is
+// left as it is there, and what was held for it becomes a copy.
+export function marketStore(storage) {
+  const held = new Map(), sign = (e) => (e ? JSON.stringify(e) : ''); let last = [];
+  function read() {
+    const r = loadMarkets(storage), kept = r.shut ? last : r.list; let list = last = kept;
+    for (const [id, h] of [...held]) {
+      const now = at(kept, id);
+      if (sign(now) === h.base) { list = !h.entry ? list.filter((e) => e !== now) : now ? list.map((e) => (e === now ? h.entry : e)) : [...list, h.entry]; continue; }
+      held.delete(id); if (!h.entry) continue;
+      const mine = { doc: copyOf(h.entry.doc) }; held.set(mine.doc.id, { entry: mine, base: '' }); list = [...list, mine];
+    }
+    return { list, lost: r.lost, shut: !!r.shut, error: held.size && !r.shut ? UNSAVED : r.error };
+  }
+  // One change: { ok, list }, with `unsaved` (words) when it is only held here; or { ok: false, error, list }.
+  function change(op) {
+    const { list, lost, shut } = read(), r = op(list); if (!r.ok || (r.list === list && !held.size)) return { ...r, list };
+    if (!shut && saveMarkets(r.list, lost, storage).ok) { held.clear(); last = r.list; return r; }
+    held.clear();
+    for (const e of r.list) { const base = sign(at(last, e.doc.id)); if (base !== sign(e)) held.set(e.doc.id, { entry: e, base }); }
+    for (const e of last) if (!at(r.list, e.doc.id)) held.set(e.doc.id, { entry: null, base: sign(e) });
+    return { ...r, unsaved: UNSAVED };
+  }
+  return { read, change };
 }
 
 // ---------- the edits of a market ----------
@@ -180,8 +211,6 @@ export function previewOf(doc, kind, id) {
   const env = marketEnv(), unpriced = kind !== 'store' ? 0 : [...shop.lines, ...doc.lists.filter((l) => shop.lists.includes(l.id)).flatMap((l) => l.lines)].filter((l) => listPrice(l, shop, doc, env) === null).length;
   return { name: t.name, blurb: t.blurb ?? '', rows: kind === 'loot' ? lootRows(open) : rowsOf(open), hidden, unpriced };
 }
-// The picture a line's `art` names among the document's own, as an address for an image; null for none (then the icon of its kind).
-export const pictureOf = (doc, r) => { const a = r.art && Object.hasOwn(doc.assets ?? {}, r.art) ? doc.assets[r.art] : null; return a && /^image\/(png|jpeg|webp)$/.test(a.type) && /^[A-Za-z0-9+/=]+$/.test(a.data) ? `data:${a.type};base64,${a.data}` : null; };
 
 // ---------- the screen ----------
 const SAVE_MS = 400;
@@ -195,8 +224,9 @@ export function initMarkets({ twoTap }) {
   const body = make('div', { id: 'mk-body' }), file = make('input', { type: 'file', id: 'mk-file', accept: `${FILE_EXT},.json,application/json`, hidden: true });
   file.setAttribute('aria-label', 'Market file'); panel.append(bar.bar, body, file);
   const wide = window.matchMedia('(min-width: 900px)');
+  const store = marketStore();
   let list = [], error = '', msg = null, wait = null, renaming = null, sent = 0, timer = null;       // msg: { words, bad, list }; wait: a file whose market is here already
-  // The market being edited: { doc, tab, at: the part open on each page, line: the one open, add: the form's fields, find, sure: details open, undo: { doc, words }, unsaved, said }
+  // The market being edited: { doc, tab, at: the part open on each page, line: the one open, add: the form's fields, find, deep: details open, undo: the document before, said, base: its text as opened or last saved, unsaved: words, clash: 'changed' | 'gone' in another window }
   let ed = null;
 
   const btn = (k, words, { id = '', cls = '', off = false, more = '' } = {}) => `<button type="button" data-mk="${k}"${id !== '' ? ` data-id="${esc(id)}"` : ''}${cls ? ` class="${cls}"` : ''}${off ? ' disabled' : ''}${more}>${esc(words)}</button>`;
@@ -206,8 +236,8 @@ export function initMarkets({ twoTap }) {
   const bad = (path) => `<div class="mk-bad" data-bad="${esc(path)}" hidden></div>`;       // filled by `check`, without a redraw, while the DM types
 
   // ----- the list -----
-  function read() { const r = loadMarkets(); list = r.list; error = r.error; opener.textContent = `My markets (${list.length})`; }
-  function apply(op) { const r = change(op); if (r.ok) { list = r.list; error = ''; opener.textContent = `My markets (${list.length})`; } return r; }
+  function read() { const r = store.read(); list = r.list; error = r.error; opener.textContent = `My markets (${list.length})`; }
+  function apply(op) { const r = store.change(op); read(); return r; }
   const tell = (words, isBad = false, all = null) => { msg = { words, bad: isBad, list: all }; };
   function download(doc) {
     const url = URL.createObjectURL(new Blob([fileText(doc)], { type: 'application/json' })), a = make('a', { href: url, download: fileName(doc) });
@@ -215,7 +245,7 @@ export function initMarkets({ twoTap }) {
   }
   function listHTML() {
     const full = list.length >= LIMITS.saved;
-    return `<p class="note">Shops you make here, before a game or without one, and bring into any game from DM tools, Shops. They are kept in this browser on this device (${list.length} of ${LIMITS.saved}); clearing the browser's site data deletes them, so Export the ones you care about.</p>
+    return `<p class="note">Shops you make here, before a game or without one, and bring into any game from DM tools, Shops. ${error ? `There are ${list.length} of ${LIMITS.saved}.` : `They are kept in this browser on this device (${list.length} of ${LIMITS.saved}); clearing the browser's site data deletes them, so Export the ones you care about.`}</p>
       ${error ? `<p class="mk-bad" id="mk-store">${esc(error)}</p>` : ''}
       <div class="row">${btn('new', 'New market', { cls: 'sd-go', off: full })}${btn('import', 'Import a file', { off: full && !list.length })}</div>${full ? `<p class="note">${esc(fullWords)}</p>` : ''}
       <div id="mk-msg" role="status">${msg ? `<div class="sd-said${msg.bad ? ' bad' : ''}"><p><b>${esc(msg.words)}</b></p>${msg.list ? `<ul>${msg.list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>` : ''}</div>
@@ -277,7 +307,7 @@ export function initMarkets({ twoTap }) {
     const p = previewOf(ed.doc, kind, id), all = [...ed.doc.stores.map((s) => [`store:${s.id}`, named(s, 'store')]), ...ed.doc.loot.map((s) => [`loot:${s.id}`, named(s, 'loot package')])];
     const out = [p.hidden ? `${count(p.hidden, 'thing')} ${p.hidden === 1 ? 'stays' : 'stay'} hidden until you reveal ${p.hidden === 1 ? 'it' : 'them'}.` : '', p.unpriced ? `${count(p.unpriced, 'thing')} with no price ${p.unpriced === 1 ? 'is' : 'are'} not shown.` : ''].filter(Boolean).join(' ');
     return `<h3>As players will see it</h3>${all.length > 1 ? select('see', 'Showing', `${kind}:${id}`, all) : ''}<div class="mk-shop"><h2>${esc(p.name)}</h2>${p.blurb ? `<p class="sh-blurb">${esc(p.blurb)}</p>` : ''}
-      <ul class="sh-grid">${p.rows.map((r) => { const src = pictureOf(ed.doc, r); return cardOf(r, src ? `<img src="${esc(src)}" alt="">` : icon(r.kind)); }).join('') || `<li class="note">${kind === 'loot' ? 'Empty' : 'Nothing is on the shelf.'}</li>`}</ul></div>${out ? `<p class="note">${esc(out)}</p>` : ''}<p class="note">Tap a card to change it.</p>`;
+      <ul class="sh-grid">${p.rows.map((r) => cardOf(r, icon(r.kind))).join('') || `<li class="note">${kind === 'loot' ? 'Empty' : 'Nothing is on the shelf.'}</li>`}</ul></div>${out ? `<p class="note">${esc(out)}</p>` : ''}<p class="note">Tap a card to change it.${Object.keys(ed.doc.assets ?? {}).length ? ' The pictures in this market stay in its file: a game does not show them yet.' : ''}</p>`;
   }
   const TABS = [['goods', 'Goods'], ['stores', 'Stores'], ['loot', 'Loot'], ['see', 'Preview']];
   function editorHTML() {
@@ -294,7 +324,9 @@ export function initMarkets({ twoTap }) {
     const slots = [...body.querySelectorAll('[data-bad]')], byLength = [...slots].sort((a, b) => b.dataset.bad.length - a.dataset.bad.length), put = new Map(), far = [], all = problemsOf(ed.doc);
     for (const p of all) { const s = byLength.find((x) => p.at === x.dataset.bad || p.at.startsWith(`${x.dataset.bad}/`)); if (s && (s.dataset.bad.split('/').length > 2 || p.at.split('/').length < 4)) put.set(s, [...(put.get(s) ?? []), p.words]); else far.push(p); }
     for (const s of slots) { const w = put.get(s) ?? [], html = w.map((x) => `<p>${esc(x)}</p>`).join(''); s.hidden = !w.length; if (s.innerHTML !== html) s.innerHTML = html; }
-    const html = `${ed.unsaved ? `<p class="mk-bad" id="mk-unsaved">${esc(ed.unsaved)}</p>` : ''}${all.length ? `<p class="mk-sum">${count(all.length, 'thing')} to put right before a game takes it.</p>` : `<p class="note">${ed.unsaved ? '' : 'Saved on this device. '}Ready for a game.</p>`}
+    const asks = !ed.clash ? '' : `<div class="sd-ask" id="mk-clash" role="alertdialog" aria-label="Changed in another window"><p>${ed.clash === 'gone' ? 'This market was deleted in another window. What you have here is not saved.' : 'This market was changed in another window after you opened it. What you changed here is not saved.'}</p>
+      <div class="row">${btn('mine', ed.clash === 'gone' ? 'Keep this one' : 'Keep both', { cls: 'sd-go' })}${btn('theirs', ed.clash === 'gone' ? 'Let it go' : 'Use the other one')}</div></div>`;
+    const html = `${asks}${ed.unsaved ? `<p class="mk-bad" id="mk-unsaved">${esc(ed.unsaved)}</p>` : ''}${all.length ? `<p class="mk-sum">${count(all.length, 'thing')} to put right before a game takes it.</p>` : `<p class="note">${ed.unsaved || ed.clash ? '' : 'Saved on this device. '}Ready for a game.</p>`}
       ${far.map((p) => (p.at.includes('/') && !p.at.startsWith('assets') ? btn('go', `${p.where}: ${p.words}`, { id: p.at, cls: 'mk-far' }) : `<p class="mk-bad">${esc(p.words)}</p>`)).join('')}`;
     const top = body.querySelector('#mk-state'); if (top.innerHTML !== html) top.innerHTML = html;
   }
@@ -309,22 +341,30 @@ export function initMarkets({ twoTap }) {
     if (ed) { check(); filter(); const g = body.querySelector('.mk-side .sh-grid'); if (g) g.scrollTop = grid; }
     const to = sel && body.querySelector(sel); if (to && !to.disabled) { to.focus({ preventScroll: true }); if (caret !== null) to.setSelectionRange(caret, caret); }
   }
-  // Writes the edited market now. `ed.unsaved` keeps the words when the browser would not take it; the editor goes on holding it.
+  // Writes the edited market now, if anything was changed. False when another window changed it too: then the top of the page asks (`ed.clash`), and nothing is written.
   function save() {
     clearTimeout(timer); timer = null; if (!ed) return true;
-    const doc = ed.doc, r = apply((l) => putMarket(l, doc)), was = ed.unsaved; ed.unsaved = r.ok ? '' : `Not saved. ${r.error}`;
-    if (r.ok) ed.doc = { ...ed.doc, version: r.list.find((e) => e.doc.id === doc.id).doc.version };
-    if (was !== ed.unsaved && body.querySelector('#mk-state')) check();
+    if (JSON.stringify(ed.doc) === ed.base) { if (ed.clash) { ed.clash = null; check(); } return true; }
+    const { doc, base, unsaved, clash } = ed, r = apply((l) => saveEdit(l, doc, base)); ed.clash = r.clash ?? null; ed.unsaved = r.unsaved ?? '';
+    if (r.ok) hold(at(r.list, doc.id).doc);
+    if (unsaved !== ed.unsaved || clash !== ed.clash) check();
     return r.ok;
+  }
+  const hold = (doc) => { ed.doc = doc; ed.base = JSON.stringify(doc); };
+  const asked = () => { panel.scrollTop = 0; body.querySelector('#mk-clash button')?.focus({ preventScroll: true }); };
+  // Another window saved: the list is read again, and an open market nothing was changed in follows it.
+  function follow() {
+    if (!ed) { read(); if (!panel.hidden && !renaming && !wait) draw(); return; }
+    read(); const e = at(list, ed.doc.id); if (e && JSON.stringify(ed.doc) === ed.base && JSON.stringify(e.doc) !== ed.base) { hold(e.doc); ed.undo = null; draw(); }
   }
   // The market as edited: shown at once, written a moment later. `again`: the page is drawn anew (not while a field is typed in).
   function edit(doc, again = true) { ed.doc = doc; clearTimeout(timer); timer = setTimeout(save, SAVE_MS); if (again) draw(); else { check(); lookAgain(); } }
-  const openMarket = (id) => { const e = list.find((x) => x.doc.id === id); if (!e) return; ed = { doc: e.doc, tab: 'goods', at: {}, line: null, add: {}, find: '', see: null, deep: false, undo: null, said: '', unsaved: '', leave: false }; msg = null; renaming = null; wait = null; draw(); panel.scrollTop = 0; document.getElementById('mk-close').focus({ preventScroll: true }); };
+  const openMarket = (id) => { const e = list.find((x) => x.doc.id === id); if (!e) return; ed = { doc: e.doc, base: JSON.stringify(e.doc), clash: null, tab: 'goods', at: {}, line: null, add: {}, find: '', see: null, deep: false, undo: null, said: '', unsaved: '' }; msg = null; renaming = null; wait = null; draw(); panel.scrollTop = 0; document.getElementById('mk-close').focus({ preventScroll: true }); };
   const focus = (key) => { const f = body.querySelector(`[data-f="${key}"]`); f?.focus({ preventScroll: true }); f?.scrollIntoView({ block: 'nearest' }); };
   function back() {
     if (ed) {
       const id = ed.doc.id;
-      if (!save() && !ed.leave) { ed.leave = true; ed.unsaved = `${ed.unsaved} Go back again to leave without saving.`; check(); panel.scrollTop = 0; return; }
+      if (!save()) return asked();
       ed = null; clearTimeout(timer); draw(); panel.scrollTop = 0; body.querySelector(`[data-mk="open"][data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }); return;
     }
     panel.hidden = true; msg = null; wait = null; renaming = null; opener.focus({ preventScroll: true });
@@ -354,8 +394,8 @@ export function initMarkets({ twoTap }) {
     new: () => { const doc = newMarket(), r = apply((l) => addMarket(l, doc)); if (!r.ok) { tell(r.error, true); return draw(); } openMarket(doc.id); const n = body.querySelector('[data-f="name"]'); n.focus({ preventScroll: true }); n.select(); },
     import: () => file.click(), open: openMarket,
     rename: (id) => { renaming = id; draw(); body.querySelector('.mc-rename input').focus(); },
-    copy: (id) => { const e = list.find((x) => x.doc.id === id), r = apply((l) => copyMarket(l, e.doc)); tell(r.ok ? `A copy of ${e.doc.name} was made.` : r.error, !r.ok); draw(); },
-    export: (id) => { const e = list.find((x) => x.doc.id === id); if (e) download(e.doc); },
+    copy: (id) => { read(); const e = at(list, id), r = apply((l) => (e ? copyMarket(l, e.doc) : GONE)); tell(r.ok ? `A copy of ${e.doc.name} was made.` : r.error, !r.ok); draw(); },
+    export: (id) => { read(); const e = at(list, id); if (e) download(e.doc); draw(); },
     replace: () => { const { doc } = wait, r = apply((l) => replaceMarket(l, doc)); wait = null; tell(r.ok ? `${doc.name} was imported.` : r.error, !r.ok); draw(); },
     both: () => { const { doc } = wait, r = apply((l) => copyMarket(l, doc)); wait = null; tell(r.ok ? `${doc.name} was imported as a copy.` : r.error, !r.ok); draw(); },
     no: () => { wait = null; renaming = null; draw(); },
@@ -368,13 +408,16 @@ export function initMarkets({ twoTap }) {
     drop: (id) => { const w = placeNow(), l = linesAt(ed.doc, w).find((x) => x.id === id); removed(dropLine(ed.doc, w, id), `${lineRow(l, w).name} is taken out.`); },
     undo: () => { const doc = ed.undo; ed.undo = null; ed.said = ''; edit(doc); },
     srd: () => { const id = partId('goods'), r = srdLines(ed.doc, id); if (!r.added) { ed.undo = null; ed.said = 'Every SRD weapon and suit of armor is in this list already.'; return draw(); } removed(r.doc, `${r.added} things are added at the SRD's prices.`); },
-    go: goTo, 'export-this': () => { save(); download(ed.doc); },
+    go: goTo, 'export-this': () => { if (save()) download(ed.doc); else asked(); },
+    mine: () => { const doc = ed.doc, r = apply((l) => keepMine(l, doc)); if (!r.ok) { ed.unsaved = r.error; return check(); } ed.clash = null; ed.unsaved = r.unsaved ?? ''; hold(at(r.list, r.id).doc); draw(); },
+    theirs: () => { read(); const e = at(list, ed.doc.id); ed.clash = null; ed.unsaved = ''; if (e) { hold(e.doc); ed.undo = null; } else ed = null; draw(); },
   };
   panel.addEventListener('click', (ev) => {
     const card = ed && ev.target.closest('#mk-see [data-line]'); if (card) return toCard(card.dataset.line);
     const b = ev.target.closest('[data-mk]'); if (!b || b.disabled) return;
     const k = b.dataset.mk, id = b.dataset.id;
     if (sameTap(Date.now(), sent, true)) return;       // the page moved under the finger: the second half of a double tap does nothing
+    if (['delete', 'drop-part'].includes(k) && !b.classList.contains('sure')) sent = Date.now();       // nor is the tap that arms it and the one that deletes one double tap
     if (k === 'delete') return twoTap(b, 'Tap again to delete', '', () => { const name = list.find((e) => e.doc.id === id)?.doc.name, r = apply((l) => removeMarket(l, id)); tell(r.ok ? `${name} was deleted.` : r.error, !r.ok); sent = Date.now(); draw(); });
     if (k === 'drop-part') return twoTap(b, 'Tap again to delete', '', () => { const kind = WHERE[page()], part = partsOf(page()).find((x) => x.id === id); removed(dropPart(ed.doc, kind, id), `${named(part, 'part')} is deleted.`); });
     (ed ? ofEditor : ofList)[k]?.(id);
@@ -422,7 +465,9 @@ export function initMarkets({ twoTap }) {
     draw(); body.querySelector('.sd-ask, .sd-said')?.scrollIntoView({ block: 'nearest' });
   });
   wide.addEventListener('change', () => { if (ed) draw(); });
-  for (const [on, name] of [[window, 'pagehide'], [document, 'visibilitychange']]) on.addEventListener(name, () => { if (ed && timer) save(); });
+  document.addEventListener('visibilitychange', () => { if (ed && timer) save(); });
+  window.addEventListener('pagehide', () => { if (ed && !save()) ofEditor.mine(); });       // nobody is left to ask: both are kept
+  window.addEventListener('storage', (ev) => { if (ev.key === KEY || ev.key === null) follow(); });
   opener.addEventListener('click', () => { read(); msg = null; draw(); panel.hidden = false; panel.scrollTop = 0; document.getElementById('mk-close').focus({ preventScroll: true }); });
   read();
   return { docs: () => { read(); return list.map((e) => e.doc); }, brought: (id) => { apply((l) => leftDevice(l, id)); } };

@@ -1127,7 +1127,8 @@ Tests: `packages/client/test/markets.test.js` and the smoke pass `markets` (a de
 
 - **Quick to stock.** A new market has one list and one store that sells from it. A tap on one of the pack's goods adds it at its list price; what needs a choice (a Spell Scroll's spell) or
   has no pack item asks for it first. "Start from the SRD prices" fills the open list with every SRD weapon and suit of armour it has not.
-- **Kept as it is typed.** `hextable.markets` holds `[{ doc, out? }]`, written a moment after each change to the list as it is stored then. A field the linter refuses is kept as typed, its
+- **Kept as it is typed.** `hextable.markets` holds `[{ doc, out?, top? }]`, written a moment after each change to the list as it is stored then; nothing changed writes nothing. A market changed or deleted
+  in another window meanwhile is never written over: the editor says so and offers both. What a full or blocked storage would not take is held until the page goes, and the page says so. A field the linter refuses is kept as typed, its
   sentence beside it; what is not on the page is listed at the top and leads there. Entries that cannot be read are not shown, and are written back untouched.
 - **The version** rises at the first change after an export or after a market was sent to a game (`out`), not at every export: two different markets never carry one number, and the same one
   exported twice is the same file.
@@ -1135,7 +1136,7 @@ Tests: `packages/client/test/markets.test.js` and the smoke pass `markets` (a de
   A file of a market that is here already asks: replace mine, keep both, or leave it.
 - **Line ids** are random, as in the Edit panel: players are sent them.
 - **The preview** is made by `viewShops`, with hidden specials left out and counted under it. On a wide screen it stands beside the editor, else it is a page of its own; a tap on a card opens its line.
-- **Not built:** choosing pictures (those of an imported file are kept and shown), the market's notes, and saving a game's market back to the device.
+- **Not built:** choosing pictures (those of an imported file stay in the file: a game keeps none, so none are sent to it and the preview shows the icons), the market's notes, and saving a game's market back to the device.
 
 ## Build notes: P1, the SRD's prices as data (#563)
 

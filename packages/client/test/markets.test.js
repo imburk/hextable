@@ -14,6 +14,7 @@ const M = await load('markets.js'), D = await load('shops-dm.js'), { lintMarket 
 
 const DM = { role: 'dm', userId: 'dm' }, GOODS = { kind: 'list', id: 'goods' }, OWN = { kind: 'special', id: 'store' };
 const store = (start = {}) => { const kept = { ...start }; return { kept, getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } }; };
+const blocked = { getItem() { throw new Error('no'); }, setItem() { throw new Error('no'); } };
 const ok = (r) => { assert.equal(r.why, undefined); return r.doc; };
 const clean = (doc) => { assert.deepEqual(lintMarket(doc, marketEnv()), []); return doc; };
 const frozen = (x) => { if (x && typeof x === 'object') { Object.freeze(x); Object.values(x).forEach(frozen); } return x; };
@@ -46,16 +47,56 @@ test('a version that has left the device is never changed under its number', () 
 });
 
 test('storage that is full, blocked or spoilt is said in words, and no market is lost by a save', () => {
-  const blocked = { getItem() { throw new Error('no'); }, setItem() { throw new Error('no'); } };
-  assert.match(M.loadMarkets(blocked).error, /would not let the page read/); assert.match(M.saveMarkets([], [], blocked).error, /Export the market/);
+  assert.match(M.loadMarkets(blocked).error, /does not let the page save/); assert.match(M.saveMarkets([], [], blocked).error, /Export the market/);
   assert.deepEqual(M.loadMarkets(store()), { list: [], lost: [], error: '' });
   assert.match(M.loadMarkets(store({ [M.KEY]: '{oops' })).error, /could not be read/);
   const s = store({ [M.KEY]: JSON.stringify([{ doc: { format: 'hextable-market', v: 1, id: 'odd', lists: 3 } }]) });
   assert.match(M.loadMarkets(s).error, /1 saved market could not be read and is not shown/);
-  assert.ok(M.change((l) => M.addMarket(l, small()), s).ok);
+  assert.ok(M.marketStore(s).change((l) => M.addMarket(l, small())).ok);
   assert.deepEqual(JSON.parse(s.kept[M.KEY]).map((e) => e.doc.id), ['port-goods', 'odd']);
-  const full = { getItem: s.getItem, setItem: blocked.setItem }, r = M.change((l) => M.removeMarket(l, 'port-goods'), full);
-  assert.equal(r.ok, false); assert.deepEqual(r.list.map((e) => e.doc.id), ['port-goods']);
+});
+
+test('two windows: nothing changed here writes nothing, and a market changed or deleted in the other is never written over', () => {
+  const s = store(), one = M.marketStore(s), two = M.marketStore(s), doc = one.change((l) => M.addMarket(l, small())).list[0].doc, base = JSON.stringify(doc), mine = { ...doc, name: 'Mine' };
+  two.change((l) => M.renameMarket(l, doc.id, 'Theirs'));
+  assert.equal(one.change((l) => M.saveEdit(l, doc, base)).ok, true); assert.equal(two.read().list[0].doc.name, 'Theirs');
+  assert.equal(one.change((l) => M.saveEdit(l, mine, base)).clash, 'changed'); assert.equal(two.read().list[0].doc.name, 'Theirs');
+  const both = one.change((l) => M.keepMine(l, mine)); assert.deepEqual(two.read().list.map((e) => e.doc.name), ['Theirs', 'Mine (copy)']); assert.equal(both.id, both.list[1].doc.id);
+  two.change((l) => M.removeMarket(l, doc.id));
+  assert.equal(one.change((l) => M.saveEdit(l, doc, base)).ok, true); assert.equal(one.change((l) => M.saveEdit(l, mine, base)).clash, 'gone'); assert.equal(two.read().list.length, 1);
+  assert.deepEqual([one.change((l) => M.keepMine(l, mine)).id, two.read().list[1].doc.version], [doc.id, 2]);
+});
+
+test('storage that is full or blocked: the change is held for the visit, and a version that has left is still not used again', () => {
+  const s = store(), full = { getItem: s.getItem, setItem: blocked.setItem }; M.marketStore(s).change((l) => M.addMarket(l, small()));
+  for (const st of [M.marketStore(full), M.marketStore(blocked)]) {
+    if (!st.read().list.length) { assert.match(st.read().error, /last only until this page is closed/); assert.ok(st.change((l) => M.addMarket(l, small())).ok); }
+    const left = st.change((l) => M.leftDevice(l, 'port-goods')); assert.match(left.unsaved, /kept only until this page is closed/);
+    const doc = st.read().list[0].doc, r = st.change((l) => M.saveEdit(l, { ...doc, name: 'After' }, JSON.stringify(doc)));
+    assert.deepEqual(r.list.map((e) => [e.doc.name, e.doc.version]), [['After', 2]]); assert.deepEqual(st.read().list, r.list);
+    st.change((l) => M.removeMarket(l, 'port-goods')); assert.deepEqual(st.read().list, []);
+  }
+  assert.equal(JSON.parse(s.kept[M.KEY])[0].doc.version, 1);
+});
+
+test('what was held is written once there is room, and becomes a copy when another window saved that market meanwhile', () => {
+  const s = store(), st = M.marketStore({ getItem: s.getItem, setItem: (k, v) => { if (s.full) throw new Error('full'); s.setItem(k, v); } }), names = () => JSON.parse(s.kept[M.KEY]).map((e) => e.doc.name);
+  st.change((l) => M.addMarket(l, small())); s.full = true; st.change((l) => M.renameMarket(l, 'port-goods', 'Held'));
+  s.full = false; st.change((l) => M.addMarket(l, M.newMarket('More'))); assert.deepEqual(names(), ['Held', 'More']); assert.equal(st.read().error, '');
+  s.full = true; st.change((l) => M.renameMarket(l, 'port-goods', 'Held again')); M.marketStore(s).change((l) => M.renameMarket(l, 'port-goods', 'Theirs'));
+  s.full = false; st.change((l) => M.addMarket(l, M.newMarket('Last'))); assert.deepEqual(names(), ['Theirs', 'More', 'Held again (copy)', 'Last']);
+});
+
+test('an older file put in place of a newer market: the next edit takes a number never used', () => {
+  let list = M.addMarket([], { ...small(), version: 5 }, true).list; list = M.replaceMarket(list, small()).list;
+  assert.equal(M.loadMarkets(store({ [M.KEY]: JSON.stringify(list) })).list[0].top, 5);
+  list = M.putMarket(list, { ...small(), name: 'Edited' }).list; assert.deepEqual([list[0].doc.version, list[0].top], [6, undefined]);
+});
+
+test('the pictures of a market stay out of what a game is sent, which keeps none', () => {
+  const doc = structuredClone(small()); doc.assets = { abcdefgh: { type: 'image/png', data: 'AAAA' } }; doc.lists[0].lines[0].art = 'abcdefgh'; doc.lists[0].lines[1].art = 'icon:rope'; doc.stores[0].art = 'abcdefgh'; clean(doc);
+  const sent = D.readMarket(newGame(5), JSON.stringify(doc)).action.add; clean(sent);
+  assert.deepEqual([sent.assets, sent.lists[0].lines[0].art, sent.lists[0].lines[1].art, sent.stores[0].art], [undefined, undefined, 'icon:rope', undefined]);
 });
 
 test('a file: exported and read back the same; a bad one says every sentence of the linter; homebrew goods are let in', () => {
