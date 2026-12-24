@@ -849,7 +849,18 @@ What the build settled, where the design left it open or the code had moved on:
 - **Save stays the engine's word** (#2110): an open count warns and does not dim the button, as for every other choice on that screen. The spec's "Choose {n} more first." is not built.
 - **Another class taking the level** puts every class's spells back to those the character has: what may change is another class's too.
 - **My characters' edit** keeps spells locked with "Correct a mistake" (question 6); changing the class or level there opens them, since other spells are then needed.
-- **Built since the plan:** the caster lines and the slots row, sticky headers. **Not yet:** the count tiles, the search (Decision 12), the title "Correct {name}'s sheet", and SS4.
+- **Built since the plan:** the caster lines and the slots row, sticky headers. **Not yet:** the count tiles, the search (Decision 12) and the title "Correct {name}'s sheet".
+
+## Build notes (SS4, #2127)
+
+- **The sheet in play is the same list** (`sheetSpells` in `spellpicks.js`; `renderSheet` in `app.js` gives it a place). With no window it is only read: no bar, no buttons but the ⓘ, and only what the character has.
+  The page redraws its sheet after every action, so the list's node is kept and moved into the new page; what was tapped in a window is kept beside it until Done, or until the game's sheet is another one.
+- **The table stays** for a creature with no build sheet. Beside the list it holds only what the list does not (a spell lent by an item or a feature) and homebrew spells, whose Reading button is there.
+- **Nothing is sent until Done**, which sends one `respell` with the sheet and `done: true`, or `done: true` alone when nothing changed. Done is dimmed, with "Choose {n} more first", only while a spell given up here has no other in its place:
+  a character who came to the rest with a free place is not held up by it.
+- **A rest counts only what it can fill.** A Wizard's short spellbook, or a Cleric's free cantrip, is not "to choose" after a rest. A High Elf's cantrip has the Wizard's cantrips to choose from then.
+- **The line** is in the status block of the character's screen (`spellsLine` in `levelup.js`), for the player who has the character and for the DM; a tap goes to the list. Solo and the DM read the character's name in place of "you".
+- **The log** says `respell` and `corrected` in the engine's own `text`.
 
 ## Risks
 

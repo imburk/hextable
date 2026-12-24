@@ -2475,7 +2475,7 @@ function storyHtml(e) {
   return facts.length ? `<div class="facts">${facts.map((f) => `<span>${esc(f)}</span>`).join('')}</div>` : '';
 }
 const SPL = sheetSpells({ act: (a) => act(a) });
-const openSpells = () => { D.open('sheet'); AP.openGroup('sheet'); requestAnimationFrame(() => $('sheet-spells')?.scrollIntoView({ block: 'start' })); };
+const openSpells = () => { D.open('sheet'); AP.openGroup('sheet'); const l = $('ap-list'), at = $('sheet-spells'); if (l && at) l.scrollTop += at.getBoundingClientRect().top - l.getBoundingClientRect().top; };       // the list alone: scrollIntoView would move the drawer's own boxes too
 const spellLine = (st) => (st ? `Spell save DC ${st.dc} · Spell attack ${signed(st.attack)}` : '');
 // The table of a creature with no build sheet; beside the list of one that has it, the spells the list does not hold (lent by an item or a feature) and the homebrew ones, with their Reading.
 function spellTable(e, st, ids, rest) {

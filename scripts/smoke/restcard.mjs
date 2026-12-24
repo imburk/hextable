@@ -1,8 +1,10 @@
-import { sleep, scenario, wait, state, waitShown, shown, open, chip, chipPick, openMenu, panelTab, openChar, closeMenu, closePanels, menuStill } from './lib.mjs';
+import { sleep, scenario, wait, state, waitShown, shown, open, chip, chipPick, openMenu, panelTab, openChar, closeMenu, closePanels, menuStill, calm } from './lib.mjs';
 
 // ---------- the rest card (#1225, N8 of the playability review) ----------
 // The DM's Short Rest from the d20 menu's Rest group (and the DM tools' button) opens a card of its own over the map, at the form where each hero's Hit Point Dice are
 // spent, not the DM tools' monster list a thousand pixels above it. Solo as the DM at 1280x800 and at 390x844 with touch.
+// A level 1 Cleric, for the window a Long Rest opens (#2127).
+const LYR = { name: 'Lyr', class: 'cleric', level: 1, abilities: { str: 14, dex: 12, con: 14, int: 10, wis: 16, cha: 8 }, skills: ['insight', 'religion'], choices: { 'divine-order': 'protector' }, spells: ['guidance', 'sacred-flame', 'thaumaturgy', 'bless', 'command', 'healing-word', 'guiding-bolt'] };
 const label0 = (o) => (o.hasTouch ? 'phone' : 'desk');
 async function check(browser, url, label, opts) {
   await scenario(label, async (run) => {
@@ -170,6 +172,35 @@ async function table(browser, url) {
         await wait(phone, () => !window.hextable.state.restOpen, null, 25000);
         await waitShown(phone, '#rest-chip', false);
         await waitShown(phone, '#ap-rest [data-row="spendHitDie"]', false);
+      });
+      // #2127 (docs/specs/spells-on-the-sheet.md, Decision 3): a Long Rest opens a window to change spells, for the player who has the character.
+      await run.do('after a Long Rest the player\'s Cleric has a line that says so; the sheet\'s list is live; a spell given up needs another; Done changes it, the log says it, and the list is read only', async () => {
+        await closeMenu(phone); await closeMenu(host);
+        await host.evaluate((sheet) => window.hextable.act({ type: 'setSheet', sheet }), LYR);
+        const lyr = await (await wait(phone, () => Object.values(window.hextable.state.entities).find((e) => e.name === 'Lyr')?.id, null, 15000)).jsonValue();
+        await host.evaluate(([id, h]) => { const x = window.hextable.state.entities[h]; window.hextable.act({ type: 'claim', entity: id, user: x.owner, userName: x.ownerName }); }, [lyr, hero]);
+        await wait(phone, (id) => !!window.hextable.state.entities[id].owner, lyr, 15000);
+        await host.evaluate(() => window.hextable.act({ type: 'rest' }));
+        await wait(phone, (id) => window.hextable.state.entities[id].respell?.after === 'long', lyr, 25000);
+        await calm(phone);
+        await phone.evaluate((id) => window.hextable.select(id), lyr); await openChar(phone); await waitShown(phone, '#c-level .lu-spells');
+        const line = await phone.textContent('#c-level .lu-spells'), h = await phone.$eval('#c-level .lu-spells', (b) => b.getBoundingClientRect().height);
+        if (line !== 'After your Long Rest you may change your prepared spells.' || h < 44) throw new Error(`the line says "${line}" and is ${h} px high`);
+        await phone.tap('#c-level .lu-spells'); await waitShown(phone, '#cs-spell-done');
+        const tapIn = async (id) => { await phone.$eval(`#cs-spell-class-cleric-${id}`, (e) => { const l = document.getElementById('ap-list'), a = l.getBoundingClientRect(); l.scrollTop += e.getBoundingClientRect().top - a.top - a.height / 2; }); await phone.tap(`#cs-spell-class-cleric-${id}`); };
+        await tapIn('command');
+        await wait(phone, () => { const b = document.getElementById('cs-spell-done'); return b.disabled && b.textContent === 'Choose 1 more first'; });
+        await tapIn('sanctuary');
+        await wait(phone, () => !document.getElementById('cs-spell-done').disabled);
+        const g = await phone.evaluate(() => { const r = document.getElementById('cs-spell-done').getBoundingClientRect(), b = document.querySelector('#cs-spells .sp-bar').getBoundingClientRect(); return { h: r.height, top: r.top, bottom: r.bottom, vh: innerHeight, bar: b.top, over: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id }; });
+        if (g.h < 44 || g.bottom > g.vh || g.over !== 'cs-spell-done' || g.bar < 0) throw new Error(`Done or the bar is not on the screen: ${JSON.stringify(g)}`);
+        if (process.env.SMOKE_SHOTS) await phone.screenshot({ path: `${process.env.SMOKE_SHOTS}/restcard-spells-phone.png` });
+        await phone.tap('#cs-spell-done');
+        await wait(phone, (id) => { const e = window.hextable.state.entities[id]; return !e.respell && e.sheet.spells.includes('sanctuary') && !e.sheet.spells.includes('command'); }, lyr, 15000);
+        await waitShown(phone, '#cs-spell-done', false); await waitShown(phone, '#cs-spells.still');
+        if (await phone.$('#c-level .lu-spells')) throw new Error('the line stays after Done');
+        await host.evaluate(() => window.hextable.drawer.open('log/log'));
+        await wait(host, () => [...document.querySelectorAll('#log-list .lg-line')].some((l) => /^Lyr changes spells after a Long Rest: Sanctuary in place of Command\./.test(l.textContent)));
       });
     } finally { await hostCtx.close(); await phoneCtx.close(); }
   });
