@@ -30,6 +30,7 @@
 <link rel="stylesheet" href="./todo.css">
 <link rel="stylesheet" href="./waiting.css">
 <link rel="stylesheet" href="./legendary.css">
+<link rel="stylesheet" href="./shop.css">
 </head>
 <body>
 <canvas id="gl" aria-label="Game world"></canvas>
@@ -51,6 +52,9 @@
 <div id="order-live" class="sr-only" role="status" aria-live="polite"></div>
 <div id="hint" role="status" hidden><span id="hint-text"></span><span id="hint-step" role="group" aria-label="Height" hidden><button type="button" id="hint-up" aria-label="One block higher">▲</button><b id="hint-ft" aria-hidden="true"></b><button type="button" id="hint-down" aria-label="One block lower">▼</button></span><select id="hint-fly" aria-label="Fly to a place" hidden></select><button type="button" id="hint-tap" hidden></button><button type="button" id="hint-next" hidden></button><button type="button" id="hint-go" hidden>Cast</button><button type="button" id="hint-cancel">Cancel</button><span id="aim-note" hidden></span></div>
 <div id="fly-live" class="sr-only" aria-live="polite"></div><div id="fly-tip" aria-hidden="true" hidden></div>
+<!-- The storefront and the line that says a shop is open (shop.js) -->
+<div id="shop" hidden></div>
+<div id="shop-toast" hidden><span id="shop-says" role="status"></span><button type="button" id="shop-look">Look</button><button type="button" id="shop-later" aria-label="Not now">&times;</button></div>
 <div id="join" role="status" hidden><span id="join-text">Bring the others in?</span><button type="button" id="join-yes">Bring them in</button><button type="button" id="join-no">Not now</button></div>
 
 <!-- A flyer's way to the column of heights (docs/specs/fly-swim-control.md, "Getting in"): shown only for a creature of yours with a Fly Speed. -->
@@ -136,6 +140,8 @@
       <li><button type="button" class="menu-row" id="tab-dice" data-go="dice"><span class="mr-name">Dice</span><span class="mr-sum" id="sum-dice"></span></button></li>
       <!-- Handouts are a section of Log and chat (round 4; M10): its symbol carries their badge -->
       <li><button type="button" class="menu-row" id="tab-log" data-go="log"><span class="mr-name">Log and chat</span><span class="mr-sum"><b id="ho-badge" hidden></b></span></button></li>
+      <!-- Shops shown to this player, a row each (shop.js; docs/specs/shops.md, Decision 8) -->
+      <li id="menu-shops" hidden></li>
       <li><button type="button" class="menu-row" id="tab-settings" data-go="settings"><span class="mr-name">Setup</span><span class="mr-sum"></span></button></li>
       <li><button type="button" class="menu-row" id="tab-dm" data-go="dm" hidden><span class="mr-name">DM tools</span><span class="mr-sum"><b id="dm-badge" hidden></b></span></button></li>
       <li><button type="button" class="menu-row" id="tab-about" data-go="about" hidden><span class="mr-name">About</span><span class="mr-sum"></span></button></li>

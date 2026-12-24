@@ -1,0 +1,128 @@
+// The storefront (docs/specs/shops.md, P5; #2120): the DM on a desk and a player on a phone with touch, at a hosted table.
+import { scenario, wait, state, waitShown, open, closeMenu, openTab, openMenu, freeHero } from './lib.mjs';
+
+const MARKET = {
+  format: 'hextable-market', v: 1, id: 'smoke-goods', name: 'Smoke goods', version: 1,
+  lists: [{ id: 'standard', name: 'Standard goods', lines: [{ id: 'longsword', item: 'longsword' }, { id: 'chain-mail', item: 'chain-mail' }, { id: 'rope', name: 'Rope', price: '1 GP', kind: 'gear' }] }],
+  stores: [{ id: 'outfitter', name: 'Outfitter', blurb: 'Rope and steel, sold by the quay.', lists: ['standard'], special: [{ id: 'spyglass', name: 'Smoke Spyglass', price: '1,000 GP', kind: 'valuable', qty: 1, hidden: true }] }],
+  loot: [{ id: 'strongbox', name: 'A strongbox', lines: [{ id: 'dagger', item: 'dagger', qty: 2 }], coins: { gp: 40, sp: 5 } }],
+};
+
+async function shop(browser, url) {
+  await scenario('shop: the DM on a desk, a player on a phone', async (run) => {
+    const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const host = await hostCtx.newPage(), phone = await phoneCtx.newPage();
+      run.watch(host, ' (host)'); run.watch(phone, ' (phone)');
+      const tap = (sel) => phone.locator(sel).tap({ timeout: 10000 }), click = (sel) => host.locator(sel).click({ timeout: 10000 });
+      const says = (page, sel, want) => wait(page, ([s, w]) => (document.querySelector(s)?.textContent ?? '').includes(w), [sel, want], 10000);
+      const enabled = (page, sel) => wait(page, (s) => { const b = document.querySelector(s); return !!b && !b.disabled; }, sel, 10000);
+      const act = (a) => host.evaluate((x) => { window.hextable.act(x); }, a);
+      const cp = (page, id) => state(page, (S, i) => { const c = S.entities[i].coins ?? {}; return (c.cp ?? 0) + 10 * (c.sp ?? 0) + 50 * (c.ep ?? 0) + 100 * (c.gp ?? 0) + 1000 * (c.pp ?? 0); }, id);
+      // The purse is waited for in copper pieces, on the page that spends: which coins make it up is the engine's business.
+      const purse = (id, want) => wait(phone, ([i, w]) => { const c = window.hextable.state.entities[i].coins ?? {}; return (c.cp ?? 0) + 10 * (c.sp ?? 0) + 50 * (c.ep ?? 0) + 100 * (c.gp ?? 0) + 1000 * (c.pp ?? 0) === w; }, [id, want], 10000);
+      const secret = () => phone.evaluate(() => /Spyglass/i.test(document.documentElement.innerHTML) || /spyglass/i.test(JSON.stringify(window.hextable.state)));
+      const small = (page) => page.evaluate(() => [...document.querySelectorAll('#shop button, #shop select, #shop input:not([type=checkbox])')].filter((b) => { const r = b.getBoundingClientRect(); return r.width && (r.width < 43.5 || r.height < 43.5); }).map((b) => b.textContent || b.id));
+      let me, helper;
+
+      await run.do('host a table, and the phone sits down with a character', async () => {
+        await open(host, url); await host.fill('#lobby-name', 'Smoke DM'); await host.click('#lobby-host');
+        await wait(host, () => document.querySelector('#dm-table code')?.textContent.length === 6);
+        const code = await host.evaluate(() => document.querySelector('#dm-table code').textContent);
+        await open(phone, url); await phone.fill('#lobby-name', 'Smoke Player'); await phone.fill('#lobby-code', code); await phone.click('#lobby-join');
+        await openTab(host, 'dm'); await waitShown(host, '#dm'); await host.click('#dm-table button:has-text("Let in")');
+        await waitShown(phone, '#lobby', false); await wait(phone, () => window.hextable.state?.entities?.fighter);
+        await closeMenu(host);
+        const b = await freeHero(phone); me = b.id; await b.claim('tap'); await closeMenu(phone);
+        await wait(phone, (i) => !!window.hextable.state.entities[i].owner, me);
+        helper = await state(host, (S, i) => Object.values(S.entities).find((e) => e.kind === 'pc' && e.side === 'party' && e.id !== i && !e.owner).id, me);
+      });
+
+      await run.do('the DM imports a market, opens a store and a strongbox, and gives coins; the phone is told of neither', async () => {
+        const hexes = await state(host, (S) => Object.values(S.entities).filter((e) => e.side === 'party').map((e) => `${e.pos.q},${e.pos.r}`));
+        await act({ type: 'mapEdit', ops: [{ op: 'areas', areas: [{ id: 'quay', name: 'The quay', level: 'ground', hexes: [...new Set(hexes)] }] }] });
+        await wait(host, () => window.hextable.state.map.areas?.length === 1);
+        await act({ type: 'market', add: MARKET }); await wait(host, () => window.hextable.state.markets?.length === 1);
+        await act({ type: 'openShop', kind: 'store', market: 'smoke-goods', template: 'outfitter', at: { area: 'quay' } }); await wait(host, () => window.hextable.state.shops?.length === 1);
+        await act({ type: 'openShop', kind: 'loot', market: 'smoke-goods', template: 'strongbox' }); await wait(host, () => window.hextable.state.shops?.length === 2);
+        for (const id of [me, helper]) await act({ type: 'give', actor: id, coins: { gp: 10 } });
+        await purse(me, 1000); await wait(phone, (i) => window.hextable.state.entities[i].coins?.gp === 10, helper);
+        const s = await state(phone, (S) => S.shops ?? []);
+        if (s.length || await phone.locator('[data-shop]').count()) throw new Error(`the phone was sent a shop nobody has shown it: ${JSON.stringify(s)}`);
+      });
+
+      await run.do('the store is shown: a toast on the phone opens it, with a purse and prices, and no trace of the hidden special', async () => {
+        await act({ type: 'showShop', shop: 's1', to: 'all' });
+        await waitShown(phone, '#shop-toast', true, 10000); await tap('#shop-look'); await waitShown(phone, '#shop');
+        await says(phone, '#sh-coins', '10 GP'); await says(phone, '[data-line="rope"]', '1 GP');
+        if ((await phone.locator('#shop [data-line]').count()) !== 3) throw new Error('the shelf does not hold the three goods that were sent');
+        if (await secret()) throw new Error("the hidden special is in the player's page or state");
+        const s = await small(phone); if (s.length) throw new Error(`smaller than a finger: ${s.join(', ')}`);
+      });
+
+      await run.do('the player buys, and is refused what is too dear in the engine\'s words', async () => {
+        await tap('[data-line="rope"]'); await enabled(phone, '[data-sh="go"]'); await tap('[data-sh="go"]'); await purse(me, 900);
+        await wait(phone, (i) => window.hextable.state.entities[i].gear?.includes('Rope'), me);
+        await tap('[data-line="longsword"]'); await says(phone, '#sh-why', 'has 9 GP; Longsword costs 15 GP.');
+        if (!await phone.locator('[data-sh="go"]').isDisabled()) throw new Error('Buy is not grey for something too dear');
+      });
+
+      await run.do('and sells it back at the engine\'s price', async () => {
+        await tap('[data-sh="selling"]'); await says(phone, '[data-line="Rope"]', '5 SP'); await tap('[data-line="Rope"]'); await says(phone, '[data-sh="go"]', 'Sell for 5 SP');
+        await enabled(phone, '[data-sh="go"]'); await tap('[data-sh="go"]'); await purse(me, 950);
+        await wait(phone, (i) => !window.hextable.state.entities[i].gear?.includes('Rope'), me);
+        await tap('[data-sh="buying"]');
+      });
+
+      await run.do('it buys the longsword with help: a hero the DM plays pledges, and the buyer pays the rest', async () => {
+        await tap('[data-line="longsword"]'); await enabled(phone, '[data-sh="help"]'); await tap('[data-sh="help"]'); await waitShown(phone, '.sh-joint', true, 10000);
+        if (!await phone.locator('[data-sh="pay"]').isDisabled()) throw new Error('Pay is open while the buyer is short');
+        await openMenu(host); await click('[data-shop="s1"]'); await waitShown(host, '.sh-joint');
+        await host.selectOption('#sh-who', helper); await host.fill('[data-pledge="gp"]', '6'); await enabled(host, '[data-sh="pledge"]'); await click('[data-sh="pledge"]');
+        await says(phone, '.sh-joint', 'puts in 6 GP'); await enabled(phone, '[data-sh="pay"]'); await tap('[data-sh="pay"]');
+        await purse(me, 50); await wait(phone, () => !window.hextable.state.shops[0].joint.length);
+        if (await cp(host, helper) !== 400) throw new Error('the helper did not pay 6 GP');
+      });
+
+      await run.do('a request to haggle reaches the DM, who sets a price, and the phone sees it', async () => {
+        await click('[data-sh="close"]'); await waitShown(host, '#shop', false);
+        await tap('[data-line="chain-mail"]'); await tap('[data-sh="ask"]');
+        await waitShown(host, '#shop-toast', true, 10000); await says(host, '#shop-says', 'asks to haggle over Chain Mail'); await click('#shop-look'); await waitShown(host, '.sh-hag');
+        if (await host.locator('#sh-who').inputValue() !== me) throw new Error('the storefront did not open on the one who asked');
+        await host.fill('#sh-price', '2 SP'); await click('[data-hag="set"]');
+        await says(phone, '[data-line="chain-mail"] .sh-price', '2 SP'); await enabled(phone, '[data-sh="go"]'); await tap('[data-sh="go"]'); await purse(me, 30);
+      });
+
+      await run.do('the hidden special is marked for the DM, unknown to the phone, and on its shelf once revealed', async () => {
+        await click('[data-line="spyglass"]'); await says(host, '[data-line="spyglass"]', 'Hidden from players'); await says(host, '.sh-detail', 'Hidden from players');
+        if (await secret()) throw new Error("the hidden special is in the player's page or state");
+        await click('[data-sh="flip"]'); await says(phone, '[data-line="spyglass"]', '1,000 GP');
+        await wait(host, () => !/Hidden from players/.test(document.querySelector('[data-line="spyglass"]').textContent));
+      });
+
+      await run.do('a strongbox is shown and taken from: some of the coins, and a dagger', async () => {
+        await tap('.sh-detail [data-sh="back"]'); await tap('[data-sh="close"]'); await waitShown(phone, '#shop', false);
+        await act({ type: 'showShop', shop: 's2', to: 'all' }); await waitShown(phone, '#shop-toast', true, 10000); await tap('#shop-look');
+        await tap('[data-line="$coins"]'); await phone.fill('#sh-c-gp', '30'); await phone.fill('#sh-c-sp', '0'); await says(phone, '[data-sh="go"]', 'Take 30 GP');
+        await tap('[data-sh="go"]'); await purse(me, 3030);
+        await tap('[data-line="dagger"]'); await enabled(phone, '[data-sh="go"]'); await tap('[data-sh="go"]'); await wait(phone, (i) => window.hextable.state.entities[i].gear?.includes('Dagger'), me);
+        await says(phone, '[data-line="$coins"]', '10 GP 5 SP');
+        await tap('.sh-detail [data-sh="back"]'); await tap('[data-sh="close"]');
+      });
+
+      await run.do('the log has one line for each trade', async () => {
+        await openTab(phone, 'log');
+        await wait(phone, () => /takes Dagger from a strongbox\./.test(document.querySelector('#log-list').textContent));
+        const t = await phone.evaluate(() => document.querySelector('#log-list').textContent);
+        for (const w of ['buys Rope at the Outfitter for 1 GP', 'sells Rope to the Outfitter for 5 SP', 'pledges 6 GP towards Longsword', 'buys Longsword at the Outfitter for 15 GP', 'takes 30 GP from a strongbox']) if (!t.includes(w)) throw new Error(`the log does not say "${w}"`);
+        if (/receives (Rope|Longsword|Chain Mail|Dagger)/.test(t)) throw new Error('the log says a trade twice');
+      });
+    } finally { await phoneCtx.close(); await hostCtx.close(); }
+  });
+}
+
+// Registered in scripts/smoke.mjs as SMOKE_ONLY=shop.
+export default async function (browser, url) {
+  await shop(browser, url);
+}
