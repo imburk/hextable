@@ -288,7 +288,7 @@ the SRD's own rule: the cast and the slot are spent, nothing happens to it, and 
 | `lost` | 1 | The share of a foe's turn lost while it is Incapacitated, Paralyzed, Petrified, Stunned or Unconscious, or obeys a Command (`halt`). SRD: it takes no action. |
 | `dulled` | 0.35 | The share lost with Disadvantage on its attacks (Blinded, Frightened, Poisoned, Restrained): 1 - 0.65, by the factors of Decision 4. Its spells that ask for a save are not dulled, which is ignored. |
 | `opened` | 0.35 | What each able ally's turn gains against a creature that gives Advantage (Blinded, Paralyzed, Petrified, Restrained, Stunned, Unconscious): 1 - (1 - 0.65)^2 is 1.35 times 0.65. The critical hits of a neighbour are not counted. **A guess** that every ally turns on it. |
-| `pay` | 2 | A slot, or a use of so many a day, must be worth this many times the best free option, as a damage spell must (Decision 5 as amended). |
+| `pay` | 2 | A slot, or a use of so many a day, must be worth this many times the best free option, as a damage spell must (Decision 5 as amended), and as many times what the caster's action does on an ordinary turn, with a foe in reach: so a caster with nobody in reach yet, or with its action spent, does not throw a slot at a small gain. |
 | `nearly` | 0.5 | A lone foe at this share of its Hit Points or less is a fight nearly over. It is the one number players are told (Bloodied). **A guess** as to when a slot is wasted. |
 
 - **A buff** (Bless, Shield of Faith): a creature's turn is what its best attack action does (`turnWorth`). A bonus to attack rolls is worth, for each ally there and up and able to act, its average over 20, over 0.65,
@@ -301,7 +301,7 @@ the SRD's own rule: the cast and the slot are spent, nothing happens to it, and 
 - **Concentration.** A Concentration spell is a candidate only while the caster concentrates on nothing (Decision 6). It never replaces one.
 - **A fight nearly over** (`nearly`; one foe left that can act): no slot and no use is spent on a buff or a condition. Where the table hides foes' health from players, a party creature cannot tell and does not hold back.
 - **Not twice.** A foe that cannot act, that has the condition, or that the same spell is on already is not counted, nor an ally the same spell is on.
-- **What still is not cast:** a spell that only charms (Charm Person, Dominate, Suggestion), a cast on itself alone (Blur, Mirror Image), and buffs the table has no number for (Haste, Aid, Heroism, Invisibility, Stoneskin, Slow, Faerie Fire, Banishment, Barkskin). They stay the DM's.
+- **What still is not cast:** a spell that only charms (Charm Person, Dominate, Suggestion), Modify Memory, a cast on itself alone (Blur, Mirror Image), and buffs the table has no number for (Haste, Aid, Heroism, Invisibility, Stoneskin, Slow, Faerie Fire, Banishment, Barkskin). They stay the DM's.
 - **Turning it off.** There is no table setting for casting alone: a stand-in casts only while the table has the character set aside, and a monster only while the DM's screen plays the monsters. Both hold as they did, and a companion that can't attack (`noAttack`) casts no spell with an attack roll.
 
 ### Decision 9: a burst around the target (Ice Knife; #1167, DEBT T151)

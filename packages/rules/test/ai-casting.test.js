@@ -28,7 +28,8 @@ test("the spells the casting AI casts, worked out from the pack's data and pinne
   assert.deepEqual([...heal].sort(), ["cure-wounds", "healing-word", "mass-cure-wounds", "mass-healing-word"]);
   assert.equal(heal.length, 4);
   // What it leaves alone: a spell that needs Concentration, a choice, a zone, a summon, a teleport, a reaction, or has a step the AI does not score.
-  for (const id of ["befuddlement", "bless", "hold-person", "shield-of-faith", "chromatic-orb", "moonbeam", "spirit-guardians", "web", "misty-step", "shield", "counterspell", "spare-the-dying", "revivify", "lesser-restoration", "dispel-magic", "hex", "find-familiar", "sleep", "command"]) {
+  // (Buffs and conditions left this list with stage AC3, #2131: ai-lasting.test.js pins which are cast.)
+  for (const id of ["befuddlement", "chromatic-orb", "moonbeam", "spirit-guardians", "web", "misty-step", "shield", "counterspell", "spare-the-dying", "revivify", "lesser-restoration", "dispel-magic", "hex", "find-familiar"]) {
     if (SPELLS[id]) assert.equal(aiCastable(SPELLS[id]), null, id);
   }
 });
@@ -264,7 +265,7 @@ for (const grid of GRIDS) {
 const SQUARE_ROOM = 11;                                          // the room is 15 squares wide: a sphere with a radius of more than 9 squares does not fit
 for (const grid of GRIDS) {
   test(`${grid}: every spell the AI casts is accepted by the engine when it casts it`, () => {
-    const ids = Object.values(SPELLS).filter((sp) => aiCastable(sp)).map((sp) => sp.id);
+    const ids = Object.values(SPELLS).filter((sp) => ["damage", "heal"].includes(aiCastable(sp))).map((sp) => sp.id);      // buffs and conditions: ai-lasting.test.js
     const cast = [], skipped = [];
     for (const id of ids) {
       const sp = SPELLS[id], kind = aiCastable(sp);
