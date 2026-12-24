@@ -13,6 +13,7 @@ cpSync(join(here, '..'), tmp, { recursive: true });
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 const load = (f) => import(pathToFileURL(join(tmp, f)));
 const SH = await load('shop.js'), { kindOf } = await load('logview.js'), { apply } = await load('shared/engine.js'), { newGame } = await load('shared/scenario.js'), { view, viewEvents } = await load('shared/view.js');
+const { CONTENT } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
 
 const DM = { role: 'dm', userId: 'dm' }, PAT = { role: 'player', userId: 'pat' }, KIM = { role: 'player', userId: 'kim' };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -180,6 +181,8 @@ test('one line for a trade: the gear of a purchase, a sale and a take is an echo
   ok(apply(s, { type: 'shopEdit', shop: box, add: [{ id: 'dagger', item: 'dagger', qty: 2 }], coins: { gp: 5 } }, DM)); ok(apply(s, { type: 'showShop', shop: box, to: ['pat'] }, DM));
   const take = { type: 'take', actor: 'fighter', shop: 'sh2', line: 'dagger', qty: 1 };
   all(told(take, PAT));
+  // One rope was bought: a second thing in hand for the same reason, with no trade of its own, is not that trade's.
+  assert.deepEqual(SH.echoesOf([...bought, structuredClone(gear(bought)[0])]), gear(bought));
   // Kim is not shown the strongbox: she is told only that Brenna has a dagger now, and that line stays, straight after a purchase she was told of too.
   const kim = told(take, PAT, KIM); assert.equal(kim.some((e) => e.type === 'took'), false); assert.equal(gear(kim).length, 1);
   assert.deepEqual(SH.echoesOf([...bought, ...kim]), gear(bought));
@@ -276,4 +279,25 @@ test('a long shelf is searched by name and kind; the detail says what a weapon w
   assert.equal(rows.length, 13); assert.ok(SH.findable(rows)); assert.deepEqual(SH.kindsOf(rows), ['gear', 'weapon']);
   assert.deepEqual(names({ text: '3 lut' }), ['Lute 3']); assert.deepEqual(names({ text: 'WEAPON' }), ['Longsword']); assert.deepEqual(names({ text: 'lute', kind: 'weapon' }), []); assert.equal(names({}).length, 13);
   assert.equal(SH.aboutLine(st.lines.find((l) => l.id === 'longsword')).sub, 'Weapon, 3 lb.');
+});
+
+test('the second half of a double tap never trades again, however fast the table answers', () => {
+  for (const [after, answered, same] of [[50, true, true], [200, true, true], [499, true, true], [501, true, false], [501, false, true], [1201, false, false]]) assert.equal(SH.sameTap(10_000 + after, 10_000, answered), same, `${after} ms, ${answered ? 'answered' : 'no answer'}`);
+  assert.equal(SH.sameTap(Date.now(), 0, true), false, 'the first tap of all');
+});
+
+test('a name kept from one table\'s log is not said at the next', () => {
+  const n = () => 'Brenna', open = { type: 'jointOpened', shop: 'sh1', joint: 'j1', buyer: 'fighter', name: 'Silver Key', qty: 1, price: 100 }, off = { type: 'jointEnded', shop: 'sh1', joint: 'j1', why: 'cancelled' };
+  SH.jointWords(open, n); assert.match(SH.jointWords(off, n), /Silver Key/);
+  SH.shopWords({ type: 'shopShown', shop: 'sh1', name: 'Outfitter' }); assert.match(SH.shopWords({ type: 'shopClosed', shop: 'sh1' }), /Outfitter/);
+  SH.forgetNames();
+  assert.doesNotMatch(SH.jointWords(off, n), /Silver Key/); assert.doesNotMatch(SH.shopWords({ type: 'shopClosed', shop: 'sh1' }), /Outfitter/);
+});
+
+test('goods whose damage type a player is not sent are not greyed for that: the table answers', () => {
+  const { s, shop } = table({ gp: 90000 }), id = 'potion-of-resistance';
+  assert.equal(CONTENT.items[id].variant, 'damageType');
+  ok(apply(s, { type: 'shopEdit', shop, add: [{ id: 'typed', item: id, type: 'fire', price: '10 GP' }] }, DM));
+  const { v } = seen(s), x = SH.storesOf(v)[0]; assert.ok(x.lines.some((l) => l.id === 'typed'));
+  assert.equal(SH.buyButton(v, x, 'typed', 'fighter', 1, 'pat').why, '');
 });

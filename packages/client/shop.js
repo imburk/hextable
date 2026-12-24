@@ -198,7 +198,7 @@ export const PLEDGE_KINDS = ['gp', 'sp', 'cp'];
 // The log's words. Only the opening says what is bought, so its name is kept for the lines that follow it.
 const jointNames = new Map(), ENDED = { fight: 'a fight began', buyer: 'the buyer cannot trade', pledger: 'someone who pledged is gone', stock: 'it is no longer on the shelf', left: 'the buyer left the shop', closed: 'the shop closed', hidden: 'the buyer is no longer shown the shop' };
 export function jointWords(ev, n, shops = []) {
-  const key = `${ev.shop}:${ev.joint}`, name = jointNames.get(key) ?? shops.find((x) => x.id === ev.shop)?.joint?.find((j) => j.id === ev.joint)?.name, what = name ?? 'something';
+  const key = `${ev.shop}:${ev.joint}`, name = shops.find((x) => x.id === ev.shop)?.joint?.find((j) => j.id === ev.joint)?.name ?? jointNames.get(key), what = name ?? 'something';
   if (ev.type === 'jointOpened') { const goods = ev.qty > 1 ? `${ev.name} x${ev.qty}` : ev.name; jointNames.set(key, goods); return `${n(ev.buyer)} asks for help to buy ${goods}: ${formatCp(ev.price * ev.qty)}.`; }
   if (ev.type === 'pledged') return ev.share ? `${n(ev.who)} pledges ${formatCp(ev.share)} towards ${what}.` : `${n(ev.who)} takes back their pledge towards ${what}.`;
   if (ev.why === 'paid') return null;                       // its `bought` says it
@@ -263,6 +263,8 @@ export function echoesOf(events) {
 // The log's words for a shop itself. `shopHidden` names nothing and a closed shop is gone from the state, so each shop's name is kept from the lines that said it.
 // `dm`: whose log it is; the DM is also told who it was shown to, which no player is.
 const shopNames = new Map();
+// Another table, or another seat: what this one's log said is not its to name.
+export function forgetNames() { shopNames.clear(); jointNames.clear(); }
 export function shopWords(ev, dm = false, shops = []) {
   const name = ev.type !== 'goodsRevealed' && ev.name ? ev.name : shops.find((x) => x.id === ev.shop)?.name ?? shopNames.get(ev.shop), it = name ? theShop(name) : 'a shop';
   if (name) shopNames.set(ev.shop, name);
@@ -285,12 +287,16 @@ const ICON = {        // one drawing for each kind of goods, in the text colour
   gear: '<path d="M6 9h12l2 12H4zM9 9V6a3 3 0 016 0v3"/>', trade: '<path d="M3 8l9-5 9 5v9l-9 5-9-5zM3 8l9 5 9-5M12 13v9"/>', valuable: '<path d="M7 4h10l4 6-9 11L3 10zM3 10h18"/>',
 };
 const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">${ICON[k] ?? ICON.gear}</svg>`;
-const TOAST_MS = 12000, SENT_MS = 1200;        // SENT_MS: a second tap on Buy or Sell before the table has answered is the first one again, not a second purchase
+const TOAST_MS = 12000;
+// Whether a tap at `at` is the last one again, not a second purchase: until the table has answered (or SENT_MS has gone by with no answer), and for DOUBLE_MS after the tap whatever
+// the answer: a table answers in some 50 ms, and the second half of a double tap comes after that.
+const SENT_MS = 1200, DOUBLE_MS = 500;
+export const sameTap = (at, sent, answered) => at - sent < (answered ? DOUBLE_MS : SENT_MS);
 
 // `row`: the menu's row; `foldMenu` puts the menu away; `busy()` is true when a tap only skipped what is playing (app.js `skippedBy`).
 export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, name = (id) => id, selected, foldMenu, busy, assetUrl }) {
   const $ = (id) => document.getElementById(id), wrap = $('shop'), note = $('shop-toast'), row = $('menu-shops');
-  let selling = false, sellMemo = null, open = null, who = null, line = null, qty = 1, want = {}, pledge = {}, apart = new Set(), hag = {}, find = {}, drawn = [], from = null, told = null, timer = null, sent = 0;
+  let selling = false, sellMemo = null, open = null, who = null, line = null, qty = 1, want = {}, pledge = {}, apart = new Set(), hag = {}, find = {}, drawn = [], from = null, told = null, timer = null, sent = 0, answered = true;
   const asks = new Map();                                   // "shop:line:creature" -> the skill asked for: who waits for the DM's word on a price
   const askKey = (shop, l, e) => `${shop}:${l}:${e}`;
   const fresh = new Map();                                  // shop id -> Set of line ids revealed while this page was open
@@ -390,10 +396,10 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
 
   // A button that sends one action, once: `make` says it afresh from the state now.
   function send(make) {
-    if (Date.now() - sent < SENT_MS || busy()) return;
+    if (sameTap(Date.now(), sent, answered) || busy()) return;
     const go = make(state(), shopNow());
     if (!go || go.why || !act(go.action)) return false;
-    sent = Date.now(); return true;
+    sent = Date.now(); answered = false; return true;
   }
   wrap.addEventListener('click', (ev) => {
     const h = ev.target.closest('[data-hag]')?.dataset.hag;
@@ -414,7 +420,7 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
         return shop.kind === 'loot' ? takeButton(s, shop, line, who, { qty, coins: want }, me()) : selling ? row && sellButton(s, shop, row, who, me()) : buyButton(s, shop, line, who, qty, me());
       });
     }
-    else if (b.dataset.sh === 'ask') { const key = askKey(open, line, who); if (send((s, shop) => ({ why: '', action: askHaggle(shop, line, who) }))) { asks.set(key, 'persuasion'); draw(); } }
+    else if (b.dataset.sh === 'ask') { send((s, shop) => ({ why: '', action: askHaggle(shop, line, who) })); }       // marked as asked when the table says so (`events`), not before: it may refuse
     else if (b.dataset.sh === 'flip') send((s, shop) => hideButton(shop, line));
     else if (b.dataset.sh === 'share') send((s, shop) => shareButton(s, shop, shoppers(s, me(), true).filter((x) => !apart.has(x.id)).map((x) => x.id)));
     else if (b.dataset.sh === 'help') send((s, shop) => helpButton(s, shop, line, who, qty, me()));
@@ -460,19 +466,19 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
   function events(evs) {
     if (!isPlayer() && !isDM()) return;
     for (const ev of evs ?? []) {
-      if (ev.type === 'checkAsked' && ev.about && isDM() && ev.by !== 'dm') {
-        asks.set(askKey(ev.about.shop, ev.about.line, ev.actor), ev.skill);
-        if (!state().encounter) tell({ shop: ev.about.shop, at: { who: ev.actor, line: ev.about.line } }, askedToHaggle(ev, name, now().map((x) => dmShop(state(), x))));
+      if (ev.type === 'checkAsked' && ev.about && ev.by !== 'dm') {       // the player who asked is sent this too
+        asks.set(askKey(ev.about.shop, ev.about.line, ev.actor), ev.skill); if (!isDM()) answered = true;
+        if (isDM() && !state().encounter) tell({ shop: ev.about.shop, at: { who: ev.actor, line: ev.about.line } }, askedToHaggle(ev, name, now().map((x) => dmShop(state(), x))));
       }
-      if (ev.type === 'quoted') { sent = 0; asks.delete(askKey(ev.shop, ev.line, ev.for)); if (ev.for === who) hag = {}; }
+      if (ev.type === 'quoted') { answered = true; asks.delete(askKey(ev.shop, ev.line, ev.for)); if (ev.for === who) hag = {}; }
       if (ev.type === 'goodsRevealed') { if (!fresh.has(ev.shop)) fresh.set(ev.shop, new Set()); fresh.get(ev.shop).add(ev.line); }
       if (ev.type !== 'shopShown' || isDM() || open !== null || state().encounter || !now().some((x) => x.id === ev.shop)) continue;
       tell({ shop: ev.shop }, openWords(ev.name));
     }
-    if ((evs ?? []).some((ev) => ['bought', 'sold', 'took'].includes(ev.type) && (ev.id === who || ev.split))) { sent = 0; qty = 1; want = {}; }
+    if ((evs ?? []).some((ev) => ['bought', 'sold', 'took'].includes(ev.type) && (ev.id === who || ev.split))) { answered = true; qty = 1; want = {}; }
     for (const ev of evs ?? []) {
-      if (ev.type === 'jointOpened' && ev.buyer === who) { sent = 0; line = null; }       // the strip says the rest
-      if (ev.type === 'pledged' && ev.who === who) { sent = 0; delete pledge[ev.joint]; }
+      if (ev.type === 'jointOpened' && ev.buyer === who) { answered = true; line = null; }       // the strip says the rest
+      if (ev.type === 'pledged' && ev.who === who) { answered = true; delete pledge[ev.joint]; }
     }
   }
   function refresh() {
@@ -483,6 +489,6 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
     if (told && !list.some((x) => x.id === told.shop)) hush();
     if (open !== null) { if (fight) close(); else draw(); }       // a fight closes it (Decision 8); a shop taken back closes itself in `draw`
   }
-  function reset() { fresh.clear(); asks.clear(); hush(); close(); }
+  function reset() { fresh.clear(); asks.clear(); forgetNames(); hush(); close(); }
   return { events, refresh, reset, open: show, close };
 }
