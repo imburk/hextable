@@ -37,7 +37,7 @@ aside.qb .acc:has(.sp-list) .acc-body { flex: none; height: calc(100% - 52px); m
 /* The character's sheet in play: read only, or live in the window a rest opens, with Done at the foot. */
 .sp-list.still { --bar-h: 0px; } .sp-list span.star { display: grid; place-items: center; cursor: default; }
 .sp-list .sp-window { margin: 8px 0; color: var(--accent); font-weight: 700; }
-.sp-list .sp-foot { position: sticky; bottom: 0; z-index: 3; padding: 8px 0; background: var(--panel-solid, var(--panel)); border-top: 1px solid var(--line); } .sp-list .sp-foot button { width: 100%; min-height: 48px; }
+.sp-list .sp-foot { position: sticky; bottom: 0; z-index: 3; padding: 8px 0; background: var(--panel-solid, var(--panel)); border-top: 1px solid var(--line); box-shadow: 0 10px 0 var(--panel-solid, var(--panel)); } .sp-list .sp-foot button { width: 100%; min-height: 48px; }
 .lu-spells { display: block; width: 100%; min-height: 44px; margin: 4px 0; padding: 6px 12px; text-align: left; white-space: normal; color: var(--accent); font-weight: 700; }
 /* A box that scrolls sideways would hold the sticky bar, headers and foot: around the list it does not, and the table beside it scrolls by itself. */
 .sh-in:has(.sp-list) { overflow: visible; } .sh-in:has(.sp-list) > section:not(.sp-list) { overflow-x: auto; }
