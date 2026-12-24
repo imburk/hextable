@@ -24,10 +24,18 @@ export function sessionKeeper({ own = windowStorage(), shared = globalThis.local
     mine: () => json(mine, SESSION_KEY),
     // What the device used last, for a window that has no seat of its own. An older build kept it under SESSION_KEY in localStorage.
     suggestion: () => json(all, LAST_KEY) ?? json(all, SESSION_KEY),
-    remember(s) { const v = { code: s.code, token: s.token, ...(s.name && { name: s.name }) }; put(mine, SESSION_KEY, v); put(all, LAST_KEY, v); drop(all, SESSION_KEY); },
+    remember(s) { const v = { code: s.code, token: s.token, ...(s.name && { name: s.name }), ...(s.dm && { dm: true }) }; put(mine, SESSION_KEY, v); put(all, LAST_KEY, v); drop(all, SESSION_KEY); },
     // This window gives its seat up. The suggestion goes only if it is the same seat (another window's seat is not this one's to forget).
     forget() { const was = keeper.mine(); drop(mine, SESSION_KEY); if (same(was, keeper.suggestion())) { drop(all, LAST_KEY); drop(all, SESSION_KEY); } },
     forgetSuggestion() { drop(all, LAST_KEY); drop(all, SESSION_KEY); },
+    // The server answered "no longer available" to this seat (#2104): it stays, marked `refused` until the next welcome, as this window's own and, unless another
+    // seat is the device's suggestion, as that too.
+    keepRefused(s) {
+      const v = { ...([keeper.mine(), keeper.suggestion()].find((x) => same(x, s)) ?? { code: s.code, token: s.token }), refused: true };
+      put(mine, SESSION_KEY, v);
+      const last = keeper.suggestion();
+      if (!last || same(last, v)) put(all, LAST_KEY, v);
+    },
   };
   return keeper;
 }

@@ -736,6 +736,23 @@
   {
     "when": [
       "packages/client/transport.js",
+      "packages/client/windowseat.js",
+      "packages/client/startflow.js",
+      "packages/client/startscreen.js",
+      "scripts/smoke/restart.mjs"
+    ],
+    "tests": [
+      "packages/client/test/rejoin-refused.test.js",
+      "packages/client/test/windowseat.test.js"
+    ],
+    "smoke": [
+      "link"
+    ],
+    "why": "#2104: a seat the server answers \"no longer available\" to is kept and asked for once more; the restart pass (run with `link`) restarts a server of its own under a DM and a phone"
+  },
+  {
+    "when": [
+      "packages/client/transport.js",
       "packages/client/linkquality.js"
     ],
     "tests": [

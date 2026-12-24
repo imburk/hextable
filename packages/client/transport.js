@@ -25,7 +25,7 @@ import { cleanPacks, inUse, packsMatch, vetAdd, vetPacks, vetUpdate } from './sh
 import { fillStage, lintAdventure, moduleRecord, rebase, rebaseOnto, refusal, rewriteAssets, startAdventure } from './shared/adventure.js';
 import { localAssets, serverAssets } from './assets.js';
 import { assetBytesOf, exportFirst, fillMap, indexOf, loadWorld, needsMap, nodeMapOf, picturesShown, storedWorld, worldSummary } from './shared/worldpack.js';
-import { deskSays } from './startflow.js';
+import { deskSays, seatGone, loadAsk } from './startflow.js';
 import { sessionKeeper, deskKeeper } from './windowseat.js';
 import { LINK, LINK_FAST, start as linkStart, back as linkBack, step as linkStep, explain as linkExplain, average as linkAverage } from './linkquality.js';
 
@@ -82,7 +82,7 @@ export function openSavedTable(file, { name = '', onProgress = () => {}, make = 
       let body = null; try { body = JSON.parse(x.responseText); } catch { /* not JSON */ }
       if (!body || typeof body !== 'object') body = { error: `The server answered ${x.status} and nothing was opened.` };
       if (x.status === 201 && typeof body.code === 'string' && typeof body.token === 'string') {
-        keeper.remember({ code: body.code, token: body.token, name: String(body.name ?? name) });
+        keeper.remember({ code: body.code, token: body.token, name: String(body.name ?? name), dm: true });
         if (typeof body.deskKey === 'string') desk.set(body.deskKey);
         delete body.deskKey;                                   // kept, never shown or passed on
       }
@@ -732,6 +732,8 @@ export const openMessage = (code) => ({ t: 'open', code, key: desk.get() });
 // What a person is told when a first connection is given up on (#2085): the lobby shows it, with its buttons live again.
 export const UNREACHED = 'Could not connect to the table. Check your connection and try again.';
 export const UNANSWERED = 'The table did not answer. Check your connection and try again.';
+// How long after a "no longer available" answer the seat is asked for once more (#2104): a server that has just started may not have its tables yet.
+export const AGAIN_MS = 4000;
 // `?link=fast` in the address shortens the link thresholds (linkquality.js, LINK_FAST) for tests and smoke passes.
 const linkConfig = () => { try { return new URLSearchParams(location.search).get('link') === 'fast' ? LINK_FAST : LINK; } catch { return LINK; } };
 // Whether a table's error frame answers a pack message: the table's refusals of one carry the checker's `problems` or the `blockers`, or say so in words
@@ -796,7 +798,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   const t = { solo: false, you: null, on: {}, lobby: { members: [], pending: [] }, undoInfo: { undo: [], redo: [] } };
   let ws, retry = 0, hello = first;
   t.kind = first?.t;                   // what this connection first asked for: 'host', 'join', 'resume' or 'open'
-  let claimSent = false, claimWaiting = false;
+  let claimSent = false, claimWaiting = false, askedAgain = false;
   // Table files are fetched over HTTP with the session token in a header (never in a URL).
   const session = () => (hello?.t === 'resume' ? { code: hello.code, token: hello.token } : null);
   t.assets = serverAssets(session);
@@ -895,6 +897,27 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
     closed = true; stopLink();
     t.on.error?.(opened ? UNANSWERED : UNREACHED);
   };
+  // Ask for the seat once more, on a new socket, a few seconds after the server said it has none. Nothing is told to the page: a game in play shows the link as lost meanwhile.
+  const askAgainLater = () => {
+    const sock = ws; sock.onopen = sock.onmessage = sock.onclose = null; sock.close();
+    clearTimeout(answerTimer); clearTimeout(waitingPong?.timer); waitingPong = null;
+    if (pinger) down();
+    refused = false; since = 0; if (!welcomed) everOpen = false;
+    retryTimer = setTimeout(open, cfg.againMs ?? AGAIN_MS);
+  };
+  // A refusal that ends this connection's seat or request (#2104). "No longer available" to a resume is also what a server answers that has not loaded its tables, so the
+  // seat stays on the device and is asked for once more. Forgotten: a request still waiting to be let in (#1889: the server withdraws it), and a seat the server moved,
+  // declined or signed out. A refused join or host had no seat yet, so the one the device holds is not touched.
+  const seatRefused = (msg) => {
+    const seat = session();
+    const kept = !!seat && seatGone(msg.error) && !(t.you ? !t.you.approved : loadAsk(seat));
+    if (kept && !askedAgain) { askedAgain = true; askAgainLater(); return; }
+    hello = null;
+    if (!kept) { if (seat) keeper.forget(); t.on.error(msg.error, true); return; }
+    keeper.keepRefused(seat);
+    t.on.error(msg.error, true);
+    keeper.keepRefused(seat);        // the page drops the device's suggestion after a refused Rejoin (app.js): it is put back
+  };
   const open = () => {
     since ||= Date.now();
     let opened = false;
@@ -906,11 +929,11 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
       if (msg.t === 'welcome' || msg.t === 'error') clearTimeout(answerTimer);
       if (msg.t === 'error' && !welcomed) refused = true;
       if (msg.t === 'welcome') {
-        welcomed = true; retry = 0;
+        welcomed = true; retry = 0; askedAgain = false;
         t.you = { role: msg.role, userId: msg.userId, name: msg.name, code: msg.code, approved: msg.approved };
         const resumed = hello?.t === 'resume';
         hello = { t: 'resume', code: msg.code, token: msg.token };
-        keeper.remember({ code: msg.code, token: msg.token, name: msg.name });
+        keeper.remember({ code: msg.code, token: msg.token, name: msg.name, dm: msg.role === 'dm' });
         if (typeof msg.deskKey === 'string') desk.set(msg.deskKey);        // the host's own welcome, once: kept, never shown or passed on
         // A DM who resumes an old table by token and holds a desk key gives the table to the desk, once. Silent on success (`claimed`).
         const key = desk.get();
@@ -951,7 +974,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
       else if (msg.t === 'undoable') { t.undoInfo = { undo: msg.undo, redo: msg.redo, ...(msg.pins && { pins: msg.pins }) }; t.on.undoable?.(t.undoInfo); }
       else if (msg.t === 'lobby') { t.lobby = msg; t.on.lobby?.(msg); }
       else if (msg.t === 'error' && pendingPack && !msg.expired && answersPack(msg)) { clearTimeout(pendingPack.timer); const p = pendingPack; pendingPack = null; p.reject(msg); }
-      else if (msg.t === 'error') { if (msg.expired) { keeper.forget(); hello = null; } t.on.error(msg.error, msg.expired); }
+      else if (msg.t === 'error') { if (msg.expired) seatRefused(msg); else t.on.error(msg.error, msg.expired); }
     };
     const over = () => {
       clearTimeout(answerTimer); waitingPong = null;
