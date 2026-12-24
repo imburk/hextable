@@ -54,9 +54,11 @@ export const undoWords = (action) => (action?.type === 'move' ? 'Undo the move' 
 // A smite adds to it. Nothing is said where the question carries no damage (a creature the party does not know of).
 // The weapon's own damage is the number the strike deals; any other part of the hit (Divine Favor's die) is told by its dice and type, still to roll (#2102, 3).
 export const dealtText = (q) => {
-  if (!(q.total > 0)) return '';
   const more = (Array.isArray(q.more) ? q.more : []).filter((m) => m && typeof m.dice === 'string').map((m) => `${m.dice}${m.dtype ? ` ${m.dtype}` : ''}${m.from ? ` (${m.from})` : ''}`);
-  const rest = more.length ? ` with the weapon, and ${more.length === 1 ? more[0] : `${more.slice(0, -1).join(', ')} and ${more.at(-1)}`} more is still to roll` : '';
+  if (!(q.total > 0) && !more.length) return '';
+  const list = more.length === 1 ? more[0] : `${more.slice(0, -1).join(', ')} and ${more.at(-1)}`;
+  if (!(q.total > 0)) return ` So far the weapon deals no damage${q.dtype ? ` (no ${q.dtype} gets through)` : ''}, and ${list} more is still to roll; a smite adds to that.`;      // a foe immune to the weapon (#2102, review 3)
+  const rest = more.length ? ` with the weapon, and ${list} more is still to roll` : '';
   return ` So far it deals ${q.total}${q.dtype ? ` ${q.dtype}` : ''} damage${rest}; a smite adds to that.`;
 };
 

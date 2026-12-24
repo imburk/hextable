@@ -83,3 +83,9 @@ test('a staged fight on the ground level takes a hero at the stair head a step b
   hero.pos = { q: -4, r: 0, z: -12.5 };
   assert.ok(!(fightPlan(s, [foe.id], [], { levels: ['ground'] })?.party ?? []).includes(hero.id), 'a hero down the stair is not');
 });
+
+test('the smite card against a foe immune to the weapon says the weapon deals nothing (#2102, review 3)', async () => {
+  const { dealtText } = await imp('reactionprompt.js');
+  assert.equal(dealtText({ total: 0, dtype: 'slashing', more: [{ dice: '1d4', dtype: 'radiant' }] }), ' So far the weapon deals no damage (no slashing gets through), and 1d4 radiant more is still to roll; a smite adds to that.');
+  assert.equal(dealtText({ total: 0, dtype: 'slashing' }), '');
+});

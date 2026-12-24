@@ -1940,7 +1940,7 @@ function hitStage(s, e, t, atk, crit, ev, plan, moment, preview = null, offTurn 
     // The DM's question at a hit on a creature the party does not know of is the DM's alone (`hush`: view-events.js `viewPrompt` then tells no player that the table waits). The DM is the only one
     // asked, so a table that waits would tell every player that the hero hit something they are sent nothing of (#1527, its review). A claimed hero's question is left as it was.
     const hush = dm && t.side !== 'party' && (!!t.hidden || unknown(s, t));
-    const a = ask(s, e, { trigger: 'ownHit', moment, target: t.id, attack: atk.name, ...(crit ? { crit: true } : {}), ...(hush ? { hush: true } : {}), ...(pv && pv.total > 0 ? { total: pv.total, dtype: pv.dtype, ...(pv.more?.length ? { more: pv.more } : {}) } : {}) }, options, dm);
+    const a = ask(s, e, { trigger: 'ownHit', moment, target: t.id, attack: atk.name, ...(crit ? { crit: true } : {}), ...(hush ? { hush: true } : {}), ...(pv && (pv.total > 0 || pv.more?.length) ? { total: pv.total, dtype: pv.dtype, ...(pv.more?.length ? { more: pv.more } : {}) } : {}) }, options, dm);
     if (dm && a === null) told();
     if (!a?.take) break;
     const rider = asks.find((y) => !y.sp && y.c.id === a.take);
@@ -2051,7 +2051,7 @@ function previewStrike(s, e, t, atk, h) {
   try {
     const c = structuredClone({ ...s, timeline: null }), ev = [];
     strikeDamage(c, c.entities[e.id], c.entities[t.id], atk, h, [], ev);
-    return strikeAlone(ev, c.entities[t.id]);
+    return strikeAlone(ev, c.entities[t.id], atk.dtype ?? null);
   } catch { return null; }
 }
 

@@ -79,10 +79,12 @@ const diceText = (dice, bonus) => {
   const s = [...by].map(([sides, n]) => `${n}d${sides}`).join(' + ');
   return s ? `${s}${bonus > 0 ? `+${bonus}` : bonus < 0 ? `${bonus}` : ''}` : String(bonus ?? 0);
 };
-export function strikeAlone(events, t) {
-  const hits = events.filter((x) => x?.type === 'damage' && x.target === t.id && x.amount > 0);
-  const own = hits[0] ?? null;
-  return { total: own?.amount ?? 0, dtype: own?.dtype ?? null, more: hits.slice(1).map((x) => ({ dice: diceText(x.dice, x.bonus), dtype: x.dtype ?? null, ...(typeof x.from === 'string' ? { from: x.from } : {}) })), down: !!t.dead || !(t.hp > 0) };
+// `dtype` is the weapon's own type (the attack's, as dealt): its part is the first of that type that no spell or feature names (`from`), and where the foe took none of it (Immunity, or Resistance to 0), the weapon
+// dealt 0 of it and every part that landed is one of the others (#2102, review 3: "So far it deals 3 radiant" said of a foe immune to the weapon).
+export function strikeAlone(events, t, dtype = null) {
+  const all = events.filter((x) => x?.type === 'damage' && x.target === t.id && x.amount > 0);
+  const own = dtype ? all.find((x) => x.dtype === dtype && x.from === undefined) ?? null : all[0] ?? null, hits = all.filter((x) => x !== own);
+  return { total: own?.amount ?? 0, dtype: own?.dtype ?? dtype ?? null, more: hits.map((x) => ({ dice: diceText(x.dice, x.bonus), dtype: x.dtype ?? null, ...(typeof x.from === 'string' ? { from: x.from } : {}) })), down: !!t.dead || !(t.hp > 0) };
 }
 
 // Is this a creature whose hit may be previewed, and the question after it spared when the hit alone puts it down? Only a foe the party knows of: what the players are sent of a damage

@@ -51,3 +51,15 @@ for (const seed of [1, 2, 3, 5]) {
     assert.ok(dmg.some((e) => e.from === "Divine Smite" && e.dtype === "radiant"), "then the smite");
   });
 }
+
+// Review of #2102 (3): against a foe immune to the weapon's type, the weapon deals 0, and the extra die is not told as the weapon's.
+test("a foe immune to the weapon: the card says the weapon deals 0 of its type, and the extra die by its dice", () => {
+  const s = ready(2);
+  s.entities.m1.immune = ["slashing"];
+  ok(apply(s, { type: "attack", actor: "hero", target: "m1", attack: "longsword" }, PAT));
+  const ask = s.pending.ask;
+  assert.equal(ask.total, 0, "no slashing gets through");
+  assert.equal(ask.dtype, "slashing", "the weapon's own type");
+  assert.deepEqual(ask.more.map((m) => m.dtype), ["radiant"], "Divine Favor's die, by its dice and type");
+  assert.equal(viewPrompt(s, PAT).total, 0, "the player is sent the 0");
+});
