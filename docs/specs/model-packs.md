@@ -160,6 +160,62 @@ was not already sent:
 - **Not changed**: `assets.js` (pictures only; model files have a store of their own), `view.js`, `view-fields.js`, the state, `themes.js` data, `apply()`.
   The pack is in no `state`, no undo patch and no event.
 
+## Decision 6: open and closed hands, and what they hold (#2128)
+
+Isaac, 24 December 2026. **The format is settled; nothing is built yet** (the build waits for his first Cliff Keep session). Each hand of a figure is open or closed, left and
+right separately: two shapes, no finger bones, no blend. A held item is fixed to the hand and moves with it.
+
+### The hero's file
+
+- Four more mesh nodes in the figure's GLB, these exact names, lower case: **`hand_open.l`, `hand_closed.l`, `hand_open.r`, `hand_closed.r`**. `.l` is the figure's own left. The name
+  that counts is the **node's** (the object's name in Blender, not the mesh data's), once in the file: `hand_open.l.001` is not read.
+- Each is skinned to the figure's one skeleton, as its other parts are, and uses the figure's own material and picture. The arm ends at the wrist: no other mesh holds a hand.
+- Bones `handslot.l` and `handslot.r`, children of `hand.l` and `hand.r`, as in KayKit's Rig Medium. Clips move the bones and never name a hand mesh.
+- All four are drawn in the file; the game shows one a side. The hidden two still count in the triangle and memory limits.
+- A side with both shapes switches. **A side with neither, or only one, is drawn exactly as it is today, and nothing is put in that hand.** So every model there is now looks the same.
+
+### The held items' files
+
+- **Separate files**, one GLB for each item, in the same pack: one longsword serves every hero, and a hero's file does not grow with the weapon list. Any file name; no skeleton, no clips.
+- Listed in `models` like any model (`file`, `scale`; `turn`, `height`, `clips` and `rig` are not used for one), and named by a new table, `byItem`:
+
+```json
+"models": { "sword-long": { "file": "longsword.glb" }, "shield-round": { "file": "shield.glb" }, "torch": { "file": "torch.glb" } },
+"byItem": { "longsword": "sword-long", "shield": "shield-round", "torch": "torch" }
+```
+
+- The keys of `byItem`: a weapon's id in the game (`longsword`, `hand-crossbow`, `hb-<pack>-<id>`), `shield`, `torch`, `lamp`, `hooded-lantern` (hood up or down). A magic item may have its own
+  line, `item-<id>`; without one it is drawn as the weapon it is made from. An item with no line: the hand closes and nothing is drawn in it.
+- **Where it sits.** The file's origin is the middle of the grip and goes on the `handslot` bone. Units are metres, the same as the hero's, for a figure 2.0 m tall; the item gets the
+  hero's own size on the map and no other (`scale` trims one item). The grip is a cylinder of **1.8 cm radius** along Y; model `hand_closed` round that.
+
+| Axis of the item's file | Points |
+|---|---|
+| +Y | out past the thumb: the blade, the head of a mace, the flame |
+| +X | for a weapon, the way its edge faces (away from the palm's heel, towards the knuckles), as held in the right hand |
+| +Z | out from the back of the hand: a Shield's painted face |
+
+  Measured on the Knight with KayKit's rig: +Y and +Z point the same way for both hands, +X does not (in the left hand it points to the heel). So the game turns a weapon half round its Y axis in the left
+  hand, and never a Shield. Make every weapon as for the right hand and the Shield as for the left. In glTF +Y is up; Blender's exporter turns its own Z into it, so there the blade stands along Z.
+
+### Which hand holds what
+
+`e.hands` is a list of at most two weapons and says nothing of left and right; the rules do not need it and the state does not change. The renderer decides, by one pure rule:
+
+1. A Shield (`e.shield`) is in the left hand.
+2. A weapon stays in the hand it was drawn in for as long as it is held. A new one goes to the right hand if that is free of weapons, else the left. A creature seen for the first time: the first of the
+   list right, the second left. A weapon in the left hand moves to the right, if that is free, when a Shield is taken up.
+3. A lit Torch, Lamp or Lantern goes to the left hand if it is free, else the right; with both in use it is not drawn.
+4. A Two-Handed weapon is in the right hand alone and the left is open (`hands.md`, Decision 2: holding one costs one hand). A hand that grapples is open.
+
+A hand is closed when it holds one of these and open when it does not. A creature in another form holds nothing. Being the renderer's own, the side is not saved: after a reload rule 2 starts again.
+
+### What players learn
+
+Nothing new. The rule reads only the creature's record as this viewer has it, and only one that has `hands`, which players are sent for the party's creatures alone (`hands.md`, Decision 10). Any other
+figure stands with open, empty hands on a player's screen, whatever it holds, and so it does on a DM's screen that looks as the players do. The DM's own screen shows what a foe built from a sheet holds. The sheet a player is sent (Decision 4)
+gains `items: { key: index }`, made from that player's own view: what the party's creatures carry, so a weapon drawn is there at once, and never a file only a foe's weapon needs. A `twin()` test holds it.
+
 ## Stages (three jobs; each file list is the job's `**Files:**`)
 
 | Stage | What | Files | Done when |
@@ -168,6 +224,7 @@ was not already sent:
 | M2 | Solo: the store, the DM's panel and report, the Models setting, `source`, `byName`, `scale`/`turn`/`height`, the cap, the eviction, the governor step | `packages/client/modelstore.js`, `modelpanel.js`, `models.js`, `render-three.js`, `governor.js`, `settings.js`, `app.js`, `scripts/smoke/models.mjs`, client tests | a solo game draws the owner's models; the smoke pass at 1280 x 800 and 390 x 844 with touch; 40 creatures of 30 kinds stay under the budgets; a refused file is a pawn |
 | M3 | Hosted: the routes, the store, the limits, the DM's upload loop, the `models` frame, the fetch, the export key, backup skip, the twin tests | `packages/server/src/modelpack-http.js`, `modelfiles.js`, `limits.js`, `index.js`, `tables.js`, `table-import.js`, `backup.js`, `packages/client/transport.js`, `README.md` (protocol), tests, `twin-worlds.test.js` | two browsers, one DM with the pack and one player: the player is sent only what their view holds, and the twin passes. M3 may be cut in two (store and routes, then the frame) |
 | M4 | Optional: objects (`byObject`, a static mesh at an object's hex, hidden objects as today) and `needs.models` in modules | `three-build.js`, `render-three.js`, `models.js`, `adventure.js` | a chest is a chest |
+| M5 | Open and closed hands, and what they hold (Decision 6), after the first Cliff Keep session | the list in #2128 | a weapon drawn, stowed, thrown or dropped changes that hand alone, at once; a model with one hand shape looks as it did; the twin passes |
 
 ## Build notes, M2a (#1832: the store and the loader for a solo game)
 
