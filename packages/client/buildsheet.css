@@ -1,3 +1,4 @@
+@import url("scrolltip.css");      /* #2110: the text card is measured as it is placed, so its style is there before the first one opens */
 /* The create-character screen (#603): head, then the accordion with the live sheet pinned beside it, then Save. Shared pieces are in pickui.css. */
 .panel.qb { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
 .panel.qb > .qe-head, .panel.qb > .sf-bar { flex: none; }
