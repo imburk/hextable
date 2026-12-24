@@ -24,7 +24,7 @@ let GD = null;
 let FG = null;
 const blockOf = (id) => (Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[id] : Object.hasOwn(CONTENT.summons, id) ? CONTENT.summons[id] : undefined);
 import { CONTENT } from './shared/content/index.js';
-import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
+import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetItem, sheetModel } from './models.js';
 import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, outsideStone, jitter } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
@@ -499,6 +499,7 @@ export class ThreeRenderer {
         a.key = '';
       }
       if (a.pup && snap) { const want = this.#base(a, e, a.pup); if (want !== a.pup.base) a.pup.setBase(want, true); }       // at pace instant (and on a new map) a fall or a getting up is not played, as a pawn's tilt is not
+      this.#hands(a, e);
       a.size = e.size; a.prone = !!e.cond.prone && e.hp > 0 && !e.dead;
       const fig = a.pup ? null : this.#figure(e), key = `${e.dead}|${e.side}|${e.size}|${this.G.kind}|${a.pup ? 1 : 0}|${fig?.key ?? ''}`; a.k = girth(e, this.G); a.fig = fig;
       if (key !== a.key) {
@@ -622,7 +623,8 @@ export class ThreeRenderer {
     if (this.modelMode === 'off') return null;
     const t = this.tbl;
     if (t) {
-      if (!t.fixed && t.state !== this.state) { t.state = this.state; t.sheet = this.sheetOf(t.manifest, this.state, (tpl) => CONTENT.monsters[tpl]?.type); addSheet(t.pack, t.sheet); }
+      const all = !this.#eyes();
+      if (!t.fixed && (t.state !== this.state || t.all !== all)) { t.state = this.state; t.all = all; t.sheet = this.sheetOf(t.manifest, this.state, (tpl) => CONTENT.monsters[tpl]?.type, { foes: all }); addSheet(t.pack, t.sheet); }
       const ref = sheetModel(t.pack, t.sheet, e.id);
       if (ref) return { table: true, id: ref };
     }
@@ -650,13 +652,37 @@ export class ThreeRenderer {
     const c = this.#choice(e);
     if (!c || !this.capSet.has(e.id)) return null;
     if (c.table) {
-      const t = this.tbl;
-      t.models ??= new Models(THREE, t.pack, this.u, { onReady: () => this.#modelsReady(), source: t.source, budget: modelBudget(this.phone) });
-      return t.models.want(c.id) ? TABLE + c.id : null;
+      return this.#tableModels().want(c.id) ? TABLE + c.id : null;
     }
     if (this.models?.pack !== c.pack) { this.#dropModels(); this.models = new Models(THREE, c.pack, this.u, { onReady: () => this.#modelsReady() }); }
     return this.models.want(c.id) ? c.id : null;
   }
+  // Does this screen look as the players do: a player's seat, or a DM who has asked to see what they see? A state that does not say whose it is counts as a player's.
+  #eyes() { return !!this.playersLook || this.state?.barRule?.dm !== true; }
+  // The hands of a creature drawn as a model (docs/specs/model-packs.md, Decision 6): what each holds, from the state and never from an event, at once. `a.hands` is kept while it is
+  // a pawn too, so a weapon is in the hand it was drawn in when the model comes. An item whose file has not come is an empty fist until it has (#modelsReady sets the state again).
+  // The rule (handslots.js) is fetched when the first model is drawn; until then every hand is as it was made, open and empty.
+  #hands(a, e) {
+    if (!this.HS) {
+      if (a.pup && !this.hsAsked) { this.hsAsked = true; import('./handslots.js').then((m) => { this.HS = m; this.#modelsReady(); }, () => { /* the page is offline: the hands stay open */ }); }
+      return;
+    }
+    a.hands = this.HS.sidesOf(e, a.hands, { eyes: this.#eyes() });
+    if (!a.pup) return;
+    for (const side of ['l', 'r']) {
+      const h = a.hands?.[side] ?? null;
+      a.pup.hold(side, !!h, h ? this.#item(e, h, side === 'l' && h.kind !== 'shield') : null);
+    }
+  }
+  // The loaded model of a held item, from the table's pack (a pack's items serve the theme's figures too), or null.
+  #item(e, h, half) {
+    const t = this.tbl;
+    if (!t || (t.fixed && !t.sheet?.items)) return null;
+    this.#choice(e);       // the sheet is that of this state
+    const ref = sheetItem(t.pack, t.sheet, this.HS.itemKeys(e, h));
+    return ref ? this.#tableModels().item(ref, half) : null;
+  }
+  #tableModels() { const t = this.tbl; return (t.models ??= new Models(THREE, t.pack, this.u, { onReady: () => this.#modelsReady(), source: t.source, budget: modelBudget(this.phone) })); }
   // ---------- real lights (S8b) ----------
   // The sources the view sends (`lightPoints`) and which of them are real lights now: the nearest to the camera's focus, at most `lightCap` (4, 2 on a phone, none at the governor's last step or when the
   // player has turned them off). The rest light the ground by the baked term only. A light that has a place is treated as nearer than it is, so none trades places at the edge of the cap.

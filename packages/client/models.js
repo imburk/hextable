@@ -75,6 +75,15 @@ export function addSheet(pack, sheet) {
 // The model the sheet gives a creature: its ref, or null (the theme's pack, then the pawn, decide). Only a model the pack holds is answered.
 export const sheetModel = (pack, sheet, id) => { const m = sheet?.models?.[sheet.by?.[id]]; return m && Object.hasOwn(pack.models, m.ref) ? m.ref : null; };
 
+// The model a held item is drawn with: the first of its lines (`itemKeys`, handslots.js) the sheet's `items` has, as a ref; null draws nothing.
+export function sheetItem(pack, sheet, keys) {
+  for (const k of keys) {
+    const at = sheet?.items && Object.hasOwn(sheet.items, k) ? sheet.models?.[sheet.items[k]] : null;
+    if (at && Object.hasOwn(pack.models, at.ref)) return at.ref;
+  }
+  return null;
+}
+
 // How much a model may hold in memory before one nobody uses is freed (Decision 5): three quarters of renderer.md's 64 and 256 MB.
 export const modelBudget = (phone) => (phone ? 48 : 192) * 1024 * 1024;
 // Every texture a material holds (any property that is a texture: map, normal, emissive, roughness, occlusion, and what the KHR_materials_* extensions add), once each.
@@ -175,13 +184,30 @@ void main() {
 const FADE = 0.15;       // seconds to cross from one clip to the next
 const LOOPS = new Set(['idle', 'walk', 'run', 'fly']);
 
+// The hands of a figure (docs/specs/model-packs.md, Decision 6): two shapes a side, by the names in the file. The loader takes the dot out of `node.name`
+// ("handslotl") and keeps the file's own in `userData.name`, which is the one read here.
+const HAND = /^hand_(open|closed)\.([lr])$/;
+const fileName = (o) => (typeof o.userData?.name === 'string' ? o.userData.name : o.name);
+// { l: { open, closed, slot }, r: ... }: the nodes of a loaded figure, each null when the file has none. A name twice in a file: the first is the one.
+export function handsOf(scene) {
+  const out = { l: { open: null, closed: null, slot: null }, r: { open: null, closed: null, slot: null } };
+  scene.traverse((o) => {
+    const n = fileName(o), m = HAND.exec(n);
+    if (m) out[m[2]][m[1]] ??= o;
+    else if (n === 'handslot.l' || n === 'handslot.r') out[n.at(-1)].slot ??= o;
+  });
+  return out;
+}
+
 // One creature's model: a copy of the loaded model with its own skeleton, its own materials (the tint is its own) and its own mixer.
 // `root` is what is placed in the scene (render-three.js sets its matrix); `body` is the model inside it, lifted so its feet are on the floor.
 // One draw call for each material of a model instead of one for each part (a hero is seven to nine pieces of one material on one skeleton). Parts that share
 // a skeleton, a material and a bind matrix, and whose geometries have the same attributes, are joined; any other part is left as it is (nothing is lost).
 export function mergeSkinned(THREE, BGU, scene) {
   const parts = [];
-  scene.traverse((o) => { if (o.isSkinnedMesh && !Array.isArray(o.material) && !o.geometry.morphAttributes?.position) parts.push(o); });
+  const hands = new Set();      // the hand shapes stay parts of their own (one is shown a side), whatever hangs under them (a shape of two materials is a group)
+  scene.traverse((o) => { if (HAND.test(fileName(o))) o.traverse((x) => hands.add(x)); });
+  scene.traverse((o) => { if (o.isSkinnedMesh && !hands.has(o) && !Array.isArray(o.material) && !o.geometry.morphAttributes?.position) parts.push(o); });
   const groups = new Map();
   for (const m of parts) {
     const k = [...Object.keys(m.geometry.attributes), !!m.geometry.index, m.skeleton.uuid, m.material.uuid, m.parent.uuid, m.bindMatrix.elements.join(','), m.matrix.elements.join(',')].join('|');
@@ -209,29 +235,71 @@ export class Puppet {
     this.root = new THREE.Group(); this.root.matrixAutoUpdate = false; this.root.matrixWorldAutoUpdate = true;
     this.body = lib.SkeletonUtils.clone(entry.scene); this.body.position.y = -entry.foot;
     this.root.add(this.body);
-    this.mats = new Map(); this.tintV = new THREE.Vector4(1, 1, 1, 1); this.meshes = [];
-    this.body.traverse((o) => {
-      if (!o.isMesh) return;
-      const src = o.material;
-      if (!this.mats.has(src)) {
-        const emit = src.emissive && src.emissive.getHex() ? src.emissive : null;
-        this.mats.set(src, new THREE.ShaderMaterial({
-          uniforms: {
-            uLight: uniforms.light, uGrade: uniforms.grade, uFog: uniforms.fog, uSky: uniforms.sky, uTint: { value: this.tintV },
-            uTex: { value: src.map ?? null }, uHasTex: { value: src.map ? 1 : 0 },
-            uBase: { value: emit && !src.map ? new THREE.Vector3(0, 0, 0) : new THREE.Vector3(src.color?.r ?? 1, src.color?.g ?? 1, src.color?.b ?? 1) },
-            uEmit: { value: emit ? new THREE.Vector3(emit.r, emit.g, emit.b) : new THREE.Vector3(0, 0, 0) },
-          },
-          vertexShader: VS, fragmentShader: FS, side: src.side === THREE.DoubleSide ? THREE.DoubleSide : THREE.FrontSide,
-        }));
-      }
-      o.material = this.mats.get(src); o.frustumCulled = false; o.layers.enable(1);       // layer 1: it casts a shadow
-      this.meshes.push(o);
-    });
+    this.mats = new Map(); this.tintV = new THREE.Vector4(1, 1, 1, 1); this.meshes = []; this.u = uniforms; this.lib = lib;
+    this.body.traverse((o) => { if (o.isMesh) { this.#dress(o); this.meshes.push(o); } });
+    // The hands: open and empty until `hold` says otherwise. A side with one shape, or with the hand in the arm's mesh, keeps it.
+    this.hands = handsOf(this.body); this.held = { l: null, r: null }; this.handRev = 0;
+    for (const side of ['l', 'r']) this.#close(side, false);
     this.mixer = new THREE.AnimationMixer(this.body);
     this.actions = new Map(); this.cur = null; this.curKey = ''; this.base = 'idle'; this.shot = null; this.time = 0; this.heldDown = false;
     this.go('idle', {});
     this.mixer.update(0);
+    // What undoes the scale the bones are under (a figure exported in centimetres), standing: an item's metre is then the figure's own.
+    this.slotScale = {};
+    this.root.updateMatrixWorld(true);
+    for (const side of ['l', 'r']) { const n = this.hands[side].slot, v = n ? n.getWorldScale(new THREE.Vector3()) : null; this.slotScale[side] = new THREE.Vector3(1 / (v?.x || 1), 1 / (v?.y || 1), 1 / (v?.z || 1)); }
+  }
+  #dress(o) {
+    const THREE = this.THREE, uniforms = this.u, src = o.material;
+    if (!this.mats.has(src)) {
+      const emit = src.emissive && src.emissive.getHex() ? src.emissive : null;
+      this.mats.set(src, new THREE.ShaderMaterial({
+        uniforms: {
+          uLight: uniforms.light, uGrade: uniforms.grade, uFog: uniforms.fog, uSky: uniforms.sky, uTint: { value: this.tintV },
+          uTex: { value: src.map ?? null }, uHasTex: { value: src.map ? 1 : 0 },
+          uBase: { value: emit && !src.map ? new THREE.Vector3(0, 0, 0) : new THREE.Vector3(src.color?.r ?? 1, src.color?.g ?? 1, src.color?.b ?? 1) },
+          uEmit: { value: emit ? new THREE.Vector3(emit.r, emit.g, emit.b) : new THREE.Vector3(0, 0, 0) },
+        },
+        vertexShader: VS, fragmentShader: FS, side: src.side === THREE.DoubleSide ? THREE.DoubleSide : THREE.FrontSide, transparent: this.tintV.w < 1,
+      }));
+    }
+    o.material = this.mats.get(src); o.frustumCulled = false; o.layers.enable(1);       // layer 1: it casts a shadow
+    return src;
+  }
+  #close(side, closed) {
+    const h = this.hands[side];
+    if (!h.open || !h.closed || h.is === closed) return;
+    h.open.visible = !closed; h.closed.visible = closed;
+    if (h.is !== undefined) this.handRev++;
+    h.is = closed;
+  }
+  // What one hand does now, at once and in any clip: `closed`, and the held item's model (`id`, its loaded `entry`, its `scale`) or null for none (nothing held, no file for it, or
+  // its file has not come). The item is a child of the `handslot` bone, so every clip carries it; its file is in the units of the figure's, whatever scale the bones
+  // are under. `half`: turned half round its Y axis (a weapon in the left hand: that bone's X points the other way).
+  hold(side, closed, item = null) {
+    this.#close(side, closed);
+    const slot = this.hands[side].slot, was = this.held[side], want = slot ? item : null;
+    if ((was?.entry ?? null) === (want?.entry ?? null) && (!was || (was.half === !!want.half && was.scale === (want.scale ?? 1)))) return;
+    if (was) this.#drop(side);
+    if (want) {
+      const THREE = this.THREE, node = this.lib.SkeletonUtils.clone(want.entry.scene), grip = new THREE.Group(), srcs = new Set();
+      node.traverse((o) => { if (o.isMesh) { srcs.add(this.#dress(o)); o.renderOrder = this.meshes[0]?.renderOrder ?? 0; } });
+      const k = want.scale ?? 1;
+      grip.scale.copy(this.slotScale[side]).multiplyScalar(k);
+      if (want.half) grip.rotation.y = Math.PI;
+      grip.add(node); slot.add(grip); grip.updateMatrixWorld(true);
+      want.entry.users = (want.entry.users ?? 0) + 1;
+      this.held[side] = { id: want.id, entry: want.entry, half: !!want.half, scale: k, grip, srcs };
+    }
+    this.handRev++;
+  }
+  #drop(side) {
+    const h = this.held[side], other = this.held[side === 'l' ? 'r' : 'l'];
+    if (!h) return;
+    this.held[side] = null;
+    h.grip.removeFromParent();
+    h.entry.users = Math.max(0, (h.entry.users ?? 1) - 1);
+    for (const m of h.srcs) if (!other?.srcs.has(m)) { this.mats.get(m)?.dispose(); this.mats.delete(m); }       // two of one weapon share their materials
   }
   has(beat) { return !!clipFor(this.def.clips, beat); }
   #action(beat) {
@@ -295,11 +363,14 @@ export class Puppet {
   // (a table at rest costs nothing there, as for a pawn): a strike, a walk, a hit, a fall or a getting up does, and for a moment after it.
   sig() {
     if (!this.root.visible) return 0;
+    return this.#still() + this.handRev * 0.001;      // a hand that opens or closes, an item taken or put away: the shadow is drawn again
+  }
+  #still() {
     const a = this.cur, down = this.base === 'die' && a && a.time >= a.getClip().duration - 0.001 && a.timeScale > 0;
     if (this.shot || (this.base !== 'idle' && !down)) this.movedAt = this.time;
     return this.movedAt !== undefined && this.time - this.movedAt < 0.4 ? Math.floor(this.time * 20) + 2 : 1;
   }
-  dispose() { if (!this.gone) { this.gone = true; this.entry.users = Math.max(0, (this.entry.users ?? 1) - 1); } for (const m of this.mats.values()) m.dispose(); this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.body); this.root.removeFromParent(); }
+  dispose() { this.#drop('l'); this.#drop('r'); if (!this.gone) { this.gone = true; this.entry.users = Math.max(0, (this.entry.users ?? 1) - 1); } for (const m of this.mats.values()) m.dispose(); this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.body); this.root.removeFromParent(); }
 }
 
 // The models loaded for one theme's pack. `want(id)` starts a load the first time and says whether the model is ready; `onReady` is told
@@ -414,6 +485,8 @@ export class Models {
   }
   // What is held, in bytes, for the tests and the panel.
   held() { let n = 0; for (const e of this.entries.values()) if (e.state === 'ready') n += e.bytes; return n; }
+  // A held item's model for `Puppet.hold`, or null while it loads or when it cannot be had; asking starts the load.
+  item(id, half = false) { return this.want(id) ? { id, entry: this.entries.get(id), scale: this.pack.models[id].scale ?? 1, half } : null; }
   spawn(id) {
     const e = this.entries.get(id);
     if (!e || e.state !== 'ready') return null;

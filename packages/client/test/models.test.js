@@ -266,3 +266,116 @@ test('a file from a source is weighed by lintGlb\'s own estimate, not by a guess
   assert.equal(m.entries.get(hex('e')).bytes, lint.stats.gpuBytes);
   assert.equal(m.held(), lint.stats.gpuBytes);
 });
+
+// ---- open and closed hands, and what they hold (#2128; docs/specs/model-packs.md, Decision 6): the real loader on figures and items made by code from the shipped files ----
+const F = await import(pathToFileURL(join(root, 'packages/server/test/modelpack-fixtures.js')).href);
+const CLIP = { idle: 'Idle_A', walk: 'Walking_A', run: 'Running_A', hit: 'Hit_A', die: 'Death_A', attack: 'Throw', cast: 'Use_Item' };
+const uniforms = () => ({ light: { value: null }, grade: { value: null }, fog: { value: null }, sky: { value: null } });
+async function hall(files, { budget = Infinity } = {}) {
+  const real = await import(pathToFileURL(join(tmp, 'vendor/three/three.module.js')).href);
+  globalThis.self ??= globalThis;
+  const T = { ...real, TextureLoader: class { setCrossOrigin() {} setRequestHeader() {} load(url, ok) { const t = new real.Texture(); t.image = { width: 1024, height: 1024 }; ok(t); } } };
+  const pack = { base: '', rigs: { rig: 'rig' }, models: {} }, waits = new Map();
+  for (const id of Object.keys(files)) pack.models[id] = { file: id, ...(files[id] === F.SWORD || files[id] === F.SHIELD || files[id] === F.TORCH ? {} : { rig: 'rig', clips: CLIP }) };
+  const bytes = { ...files, rig: F.RIG };
+  const m = new M.Models(T, pack, uniforms(), { budget, source: async (f) => new Uint8Array(bytes[f]), onReady: (id) => waits.get(id)?.() });
+  const ready = async (id) => { if (!m.want(id)) await new Promise((r) => { waits.set(id, r); }); assert.equal(m.state(id), 'ready', m.entries.get(id)?.error); };
+  for (const id of Object.keys(files)) await ready(id);
+  const show = (p) => ['l', 'r'].map((s) => ['open', 'closed'].filter((k) => p.hands[s][k]?.visible).join('+')).join(' ');
+  return { T, m, ready, show };
+}
+
+test('a figure with both shapes shows one a side, switched at once and in every clip; the shapes are never joined into the body', async () => {
+  const { m, show, T } = await hall({ hero: F.withHands(F.KNIGHT), sword: F.SWORD, shield: F.SHIELD });
+  const p = m.spawn('hero');
+  assert.equal(show(p), 'open open', 'empty hands');
+  for (const beat of ['idle', 'attack', 'cast', 'hit', 'die']) {
+    if (beat === 'die') p.setBase('die'); else if (beat !== 'idle') p.once(beat);
+    p.update(0.2);
+    const at = p.cur.time, clip = p.cur, sig = p.sig();
+    p.hold('r', true, m.item('sword'));
+    assert.equal(show(p), 'open closed', `${beat}: the right hand alone, with no update between`);
+    assert.ok(p.cur === clip && p.cur.time === at, `${beat}: the clip goes on where it was`);
+    assert.notEqual(p.sig(), sig, `${beat}: the shadow is drawn again`);
+    // It is in the fist and goes with it: its place is the bone's, its Y the bone's Y.
+    p.place(new T.Matrix4().makeScale(0.7, 0.7, 0.7).elements); p.update(0.1); p.root.updateMatrixWorld(true);
+    const slot = p.hands.r.slot, grip = p.held.r.grip, a = new T.Vector3().setFromMatrixPosition(slot.matrixWorld), b = new T.Vector3().setFromMatrixPosition(grip.matrixWorld);
+    assert.ok(a.distanceTo(b) < 1e-6);
+    assert.ok(new T.Vector3().setFromMatrixColumn(slot.matrixWorld, 1).normalize().dot(new T.Vector3().setFromMatrixColumn(grip.matrixWorld, 1).normalize()) > 0.999);
+    p.hold('l', true, m.item('shield'));
+    assert.equal(show(p), 'closed closed');
+    p.hold('l', false); p.hold('r', false);
+    assert.equal(show(p), 'open open');
+    assert.ok(!p.held.l && !p.held.r && !slot.children.length, `${beat}: put away, nothing is left on the bone`);
+  }
+  let sig = p.sig(); p.hold('r', false); assert.equal(p.sig(), sig, 'nothing changed: nothing to draw again');
+  p.dispose();
+});
+
+test('a weapon is turned half round its Y in the left hand, a Shield is not; an item keeps its size whatever scale the bones are under', async () => {
+  const { m, T } = await hall({ hero: F.withHands(F.KNIGHT), sword: F.SWORD, shield: F.SHIELD });
+  const p = m.spawn('hero'), col = (o, i) => new T.Vector3().setFromMatrixColumn(o.matrixWorld, i);
+  p.hold('r', true, m.item('sword')); p.hold('l', true, m.item('sword', true)); p.root.updateMatrixWorld(true);
+  // The two edges (+X of the item) point the same way out of the two hands as mirrored: on this rig the two bones' X are opposite.
+  assert.ok(col(p.held.l.grip, 0).dot(col(p.hands.l.slot, 0)) < -0.99 && col(p.held.r.grip, 0).dot(col(p.hands.r.slot, 0)) > 0.99);
+  assert.ok(col(p.held.l.grip, 1).dot(col(p.hands.l.slot, 1)) > 0.99, 'the blade still points out past the thumb');
+  p.hold('l', true, m.item('shield')); p.root.updateMatrixWorld(true);
+  assert.ok(col(p.held.l.grip, 2).dot(col(p.hands.l.slot, 2)) > 0.99);
+  p.dispose();
+  // The same figure with its skeleton a hundredth the size: the sword is still as long as its file says.
+  const e = m.entries.get('hero'), rig = e.scene.getObjectByName('Rig_Medium'); rig.scale.setScalar(0.01);
+  const q = m.spawn('hero'), size = (o) => o.getWorldScale(new T.Vector3()).y;
+  q.hold('r', true, m.item('sword')); q.root.updateMatrixWorld(true);
+  assert.ok(size(q.hands.r.slot) < 0.011, 'the bones are a hundredth'); assert.ok(Math.abs(size(q.held.r.grip) - 1) < 1e-4, 'the sword is not');
+  q.dispose();
+});
+
+test('a side with one shape, or with the hand in the arm, uses it for both and holds its item; a figure with no handslot bone holds nothing', async () => {
+  const { m, show } = await hall({ one: F.withHands(F.KNIGHT, ['hand_open.r', 'hand_closed.r', 'hand_open.l']), plain: F.KNIGHT, sword: F.SWORD });
+  const p = m.spawn('one');
+  assert.equal(show(p), 'open open');
+  p.hold('l', true, m.item('sword')); p.hold('r', true, m.item('sword'));
+  assert.equal(show(p), 'open closed', 'the left has one shape and keeps it');
+  assert.ok(p.held.l && p.held.r, 'and both hold a sword');
+  const mat = p.held.l.grip.getObjectByProperty('isMesh', true).material;
+  p.hold('l', false); assert.ok([...p.mats.values()].includes(mat), 'the other hand still draws with the same material');
+  p.dispose();
+  const k = m.spawn('plain'); assert.equal(show(k), ' ');
+  k.hold('r', true, m.item('sword')); assert.ok(k.held.r);
+  k.hands.r.slot = null; k.hold('r', true, null); k.hold('r', true, m.item('sword')); assert.equal(k.held.r, null);
+  k.dispose();
+});
+
+test('a held item counts in what is held in memory and is never freed while a hand has it; put away, it is freed as any model is', async () => {
+  const { m } = await hall({ hero: F.KNIGHT, sword: F.SWORD });
+  assert.ok(m.held() >= m.entries.get('sword').bytes + m.entries.get('hero').bytes && m.entries.get('sword').bytes > 0);
+  const p = m.spawn('hero');
+  p.hold('r', true, m.item('sword')); p.hold('r', true, m.item('sword'));
+  assert.equal(m.entries.get('sword').users, 1, 'asked again, counted once');
+  m.budget = 1; m.trim(); assert.ok(m.entries.has('sword'), 'in a hand: kept');
+  p.hold('r', false); assert.equal(m.entries.get('sword').users, 0);
+  m.trim(); assert.ok(!m.entries.has('sword') && m.entries.has('hero'), 'freed; the figure is still drawn');
+  m.budget = Infinity;
+  p.dispose(); assert.equal(m.entries.get('hero').users, 0);
+});
+
+test('the shipped figures are as they were: one shape, the same parts joined into the same draws, and nothing in their hands', async () => {
+  const { m } = await hall({ knight: F.KNIGHT, barbarian: F.BARBARIAN, rogue: F.ROGUE, mage: F.MAGE });
+  for (const id of ['knight', 'barbarian', 'rogue', 'mage']) {
+    const p = m.spawn(id), meshes = () => { const l = []; p.root.traverse((o) => { if (o.isMesh && o.visible) l.push(o); }); return l; };
+    assert.equal(meshes().length, 1, `${id} is one draw`);
+    p.hold('l', true, null); p.hold('r', true, null);          // a sword in hand and no item file in the pack
+    assert.equal(meshes().length, 1); assert.equal(p.sig(), 1, 'and nothing to draw again');
+    assert.ok(p.hands.l.slot && p.hands.r.slot && !p.hands.l.open && !p.hands.l.closed);
+    p.dispose();
+  }
+  for (const t of Object.values(THEMES)) assert.equal(t.models?.byItem, undefined, 'the starter pack has no item files');
+});
+
+test('the sheet\'s items: the first line it has, and only a model the pack holds', () => {
+  const sheet = { models: [{ ref: 'a' }, { ref: 'b' }, { ref: 'gone' }], rigs: [], by: {}, objects: {}, items: { longsword: 0, 'item-x': 1, torch: 2 } }, p = { base: '', rigs: {}, models: { a: {}, b: {} } };
+  assert.equal(M.sheetItem(p, sheet, ['item-x', 'longsword']), 'b');
+  assert.equal(M.sheetItem(p, sheet, ['item-y', 'longsword']), 'a');
+  assert.equal(M.sheetItem(p, sheet, ['torch']), null); assert.equal(M.sheetItem(p, sheet, ['constructor']), null);
+  assert.equal(M.sheetItem(p, { models: [] }, ['longsword']), null); assert.equal(M.sheetItem(p, null, ['longsword']), null);
+});
