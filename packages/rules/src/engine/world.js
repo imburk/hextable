@@ -12,7 +12,7 @@ import { knownAs, memoryOf, objectKnown, sentName, partyView, regionsInSight, re
 import { EDITS, firings, lintMap, OVERGROWN_COST } from '../map.js';
 import { canSee, hiddenFrom, lightSources } from '../sight.js';
 import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
-import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
+import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, plainName, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
 import { inspireReroll, onceRolled } from './rolls.js';       // Heroic Inspiration on Initiative; a mover read as the party knows of it but for its hiding (rolls.js imports nothing of this module)
 import { confusedNow, effectsOf, endEffect, restamp } from '../durations.js';
@@ -1006,7 +1006,9 @@ export const objectOf = (s, id, ctx = null) => {
 export const objectName = (o) => o.name ?? objectDef(o).name;
 // The name of an object as the players are told it (#1749, vision.js `nameSent`): a door's own name only once the rooms on both sides of it are shown, else its kind's. `nameFor` is the name a refusal
 // uses: the DM (and the engine's own callers, which hand no `ctx`) are answered by the name it was given, a player by the one players are told.
-export const toldName = (s, o) => sentName(s.map, o);
+export const toldName = (s, o) => plainName(o, sentName(s.map, o));      // a bracketed note to the DM is not told (#2102, 5)
+// An event about an object whose own name players are not told now (#2102, 5): stamped, so its line keeps the name they were told when it happened (view-events.js `told`), not one learned later in the same action or after.
+export const unnamedNow = (s, o) => (o.name !== undefined && sentName(s.map, o) !== o.name ? { unnamed: true } : {});
 export const nameFor = (s, o, ctx) => (!ctx || ctx.role === 'dm' ? objectName(o) : toldName(s, o));
 // The pits dug in the map (`sunk`: resolve.js `intoPit`): `level|column` to the height of its bottom, or null if none is dug. Climbing gear the engine can name: a Climber's Kit in the creature's gear (the SRD's
 // kit of boot tips, gloves, pitons and a harness). A rope, or a creature at the top of the pit to lower one, is not read by anything: the DM moves the creature out (`place`).
@@ -1171,7 +1173,7 @@ export function setObject(s, o, state, ev, by = null, verb = null, off = null) {
     }
     const was = x.state;       // #1726: the state it leaves is told (the log says "unlocked", not the new state's name), but never a hidden one: a covered trap's key would say it was a trap
     x.state = st;
-    ev.push({ type: 'object', object: x.id, name: objectName(x), state: st, stateName: objectDef(x).states[st].name, ...(was !== st && objectDef(x).states[was] && !objectDef(x).states[was].hidden ? { was } : {}), ...(by && i === 0 ? { actor: by.id } : {}), ...(verb && i === 0 ? { verb } : {}) });
+    ev.push({ type: 'object', object: x.id, name: objectName(x), ...unnamedNow(s, x), state: st, stateName: objectDef(x).states[st].name, ...(was !== st && objectDef(x).states[was] && !objectDef(x).states[was].hidden ? { was } : {}), ...(by && i === 0 ? { actor: by.id } : {}), ...(verb && i === 0 ? { verb } : {}) });
   });
   // What was left is told to the DM alone: the links a step or a turn would have fired (`off`), and the links that name the way the creature opened the object (`use`, #1585), each with its own reason.
   for (const byUse of [false, true]) {
