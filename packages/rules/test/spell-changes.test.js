@@ -278,3 +278,19 @@ test("a second class: the first class's levels and book move with it into `class
   allowed(w, up, "level");
   assert.deepEqual(keepSpellLevels(w, up, "level").classes, [{ class: "wizard", level: 1, spells: ["light", "alarm"], spellsAt: { alarm: 1 }, book: w.book }, { class: "cleric", level: 1, spells: ["bless"], spellsAt: { bless: 2 } }]);
 });
+
+test("a correction that moves levels from the Wizard to another class takes back what those levels put in the book (#2126 review)", () => {
+  const book = [{ id: "alarm" }, { id: "sleep" }, { id: "misty-step", at: 3 }, { id: "fireball", at: 5 }];
+  const was = of("wizard", 5, ["light", "alarm", "sleep", "misty-step", "fireball"], { book });
+  const { class: _c, level: _l, spells: _s, ...rest } = was; delete rest.book;
+  const now = keepSpellLevels(was, { ...rest, classes: [{ class: "wizard", level: 1, spells: ["light", "alarm", "sleep"] }, { class: "fighter", level: 4 }] }, "correct");
+  assert.deepEqual(now.classes[0].book.map((x) => x.id), ["alarm", "sleep"], "the total level is the same; the Wizard's is not");
+  assert.deepEqual(validate(now).filter((x) => /spellbook/.test(x)), []);
+});
+
+test("a subclass that opens another spell list opens it for the spellbook too (#2126 review)", () => {
+  const f = CONTENT.classes.wizard.subclass.features[0], had = f.grants;
+  const sheet = of("wizard", 3, ["light", "alarm", "sleep", "bless"], { subclass: "evoker", book: [{ id: "alarm" }, { id: "sleep" }, { id: "bless" }] }), about = () => validate(sheet).filter((x) => /Bless/.test(x));
+  assert.ok(about().length > 0, "not without it");
+  try { f.grants = { ...had, spellLists: ["cleric"] }; assert.deepEqual(about(), []); } finally { if (had === undefined) delete f.grants; else f.grants = had; }
+});
