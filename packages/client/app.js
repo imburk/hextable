@@ -97,7 +97,7 @@ import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as ni
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays, hitRollSource } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
-import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent } from './logview.js';
+import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent, manualLine } from './logview.js';
 import { weaponName as heldName, attackRefusal, reloadRefusal, spareStrike } from './shared/weapons.js';
 import { sheetHandsHtml } from './handsrow.js';
 import * as LL from './lastline.js';
@@ -965,7 +965,7 @@ function words(ev) {
     case 'cond': return [ev.cond === 'prone' ? `${n(ev.id)} is knocked Prone.` : `${n(ev.id)} ${conditionPhrase(ev.cond)}${ev.level ? ` (level ${ev.level})` : ''}.`];
     case 'condEnd': return [ev.cond === 'grappled' ? heldEndText(ev, n) : `${n(ev.id)} no longer ${conditionPhrase(ev.cond)}.`];
     case 'inspired': return [ev.on ? `${n(ev.id)} has Heroic Inspiration${ev.why ? ` (${ev.why})` : ''}.` : `${n(ev.id)} no longer has Heroic Inspiration${ev.why ? ` (${ev.why})` : ''}.`];
-    case 'manual': return [`${ev.name}: ${ev.text}`, 'head'];
+    case 'manual': return [manualLine(ev), 'head'];       // #2102: "Knock: Knock:" no more
     case 'zoneMoved': return [`${n(ev.by)} moves ${ev.name}${ev.met ? ` into ${n(ev.met)}` : ''}.`];
     case 'effectStart': return [`${ev.name} takes hold${ev.conc ? ` (${n(ev.source)} is concentrating)` : ''}: ${ev.lasts}.`];
     case 'effectEnd': return [effectEndWords(ev)];      // #1907: spent or out of time reads as one plain sentence
