@@ -33,6 +33,14 @@ export function tagHit(e, pointer = 'touch', doubt = null) {
   return { id: e.id, hex: { ...e.pos }, along: [e.id], pointer, ...(doubt ? { tagDoubt: doubt } : {}) };
 }
 
+// #2109: "tap again to attack" waits for the player, however long they read: the second tap attacks while the question still stands. It stands while nothing it was about has changed: the same turn, the hero where it
+// stood with its action as it was, the foe where and as it was. (A tap elsewhere puts it away: the page's part.) `askStamp` is what that is, as one string.
+export function askStamp(S, id, foeId) {
+  const enc = S?.encounter, e = S?.entities?.[id], f = S?.entities?.[foeId], at = (x) => (x?.pos ? [x.pos.q, x.pos.r, x.pos.z ?? 0] : null);
+  return JSON.stringify([enc ? [enc.id ?? null, enc.round, enc.turn, enc.budget?.action ?? null] : null, at(e), at(f), f?.hp ?? null, f?.health ?? null, !!f?.dead, !!(S?.pending || S?.prompt)]);
+}
+export const askStands = (ask, S) => !!ask?.foe && ask.stamp === askStamp(S, ask.id, ask.foe);
+
 // #2080: what a tap on a foe suggests where the attack picked (`pick`, flurry.js `tapAttack`) is a ranged one rolled at Disadvantage: a melee attack instead, only where that one would not be
 // (`disadvantaged(a, from)`, the engine's `rollMode`, `from` the hex it is judged from, null where the hero stands). `melee`: those that may be made now, best first. One that reaches from here
 // (`inReach`); else the best one alone, walked to with the movement left (`walkTo(a)`: walkup.js's plan, on a walk that draws no Opportunity Attack and drops nobody: the page answers null for a
