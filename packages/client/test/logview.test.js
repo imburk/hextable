@@ -201,3 +201,14 @@ test('#2041: a room the DM showed and a skipped turn are notices (revealtoast.te
   assert.deepEqual(L.noticeToast({ type: 'skipped', id: 'a' }, ["The DM skipped Zaarth's turn."], {}), { text: "The DM skipped Zaarth's turn.", ms: 4500 });
   assert.equal(L.noticeToast({ type: 'attack' }, ['x'], { map }), null);
 });
+
+test('#2105: outside a fight a creature just stands up; in one the line keeps what it cost', () => {
+  const m = L.createLog(), stood = { type: 'stood', id: 'a' }, say = ['A stands up (half their Speed).', ''];
+  L.add(m, stood, say, m.cursor, { clock: 0 });
+  L.add(m, { type: 'encounterStart', fight: 'f1', order: [] }, ['Fight', '']);
+  L.add(m, stood, say);
+  L.add(m, { type: 'encounterEnd', fight: 'f1' }, ['Over', '']);
+  L.add(m, stood, say);
+  const texts = m.blocks.flatMap((b) => b.entries.map((e) => e.text)).filter((t) => t.startsWith('A '));
+  assert.deepEqual(texts, ['A stands up.', 'A stands up (half their Speed).', 'A stands up.']);
+});

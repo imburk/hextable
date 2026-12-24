@@ -1741,5 +1741,21 @@
     ],
     "smoke": [],
     "why": "#2097: the menu's party rows are only the viewer's own; a hero nobody plays is claimed in the pick list alone (smoke passes use `chipPick(page, 'Play as <name>')` or `freeHero` of lib.mjs, never a party row)"
+  },
+  {
+    "when": [
+      "packages/rules/src/view-map.js",
+      "packages/rules/src/view-events.js",
+      "packages/rules/src/engine/trade.js",
+      "packages/rules/src/engine/movement.js"
+    ],
+    "tests": [
+      "packages/rules/test/pit-depth-view.test.js",
+      "packages/rules/test/gear-left-view.test.js",
+      "packages/rules/test/stand-words.test.js",
+      "packages/client/test/logview.test.js"
+    ],
+    "smoke": [],
+    "why": "#2105: what a table player is sent of an open pit's depth and of `left` on a party `gear` event (a sale's too), and the `free` mark of a `stood` event out of a fight"
   }
 ]

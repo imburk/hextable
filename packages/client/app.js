@@ -970,7 +970,7 @@ function words(ev) {
     case 'effectStart': return [`${ev.name} takes hold${ev.conc ? ` (${n(ev.source)} is concentrating)` : ''}: ${ev.lasts}.`];
     case 'effectEnd': return [effectEndWords(ev)];      // #1907: spent or out of time reads as one plain sentence
     case 'concentration': return [`${n(ev.id)} rolls to keep Concentration on ${ev.name}: ${ev.total} vs DC ${ev.dc}. ${ev.success ? 'Held.' : 'Lost.'}`];
-    case 'stood': return [`${n(ev.id)} stands up (half their Speed).`];
+    case 'stood': return [`${n(ev.id)} stands up${ev.free ? '' : ' (half their Speed)'}.`];
     case 'chronicle': return [`Chronicle: ${ev.title}`, 'head'];
     case 'time': return [`Time passes. It is now ${clockText(ev.t ?? S.clock)}.`];
     case 'rest': case 'restClosed': return [restLine(ev), 'good'];                    // #1582: `open` says a Short Rest stays open for Hit Point Dice (it begins, and `restClosed` finishes it); any other is finished as it is told

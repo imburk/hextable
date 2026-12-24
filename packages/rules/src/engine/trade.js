@@ -23,6 +23,7 @@ import { able, control, ent, fail, ownerOf, up } from './shared.js';
 import { nearObject } from './world.js';
 import { landItem, resheet } from './sheets.js';
 import { handlers as featureHandlers } from './features.js';
+import { leftOnSheet } from './characters.js';
 
 export const TRADE_LIMITS = { shops: 100, markets: 20, joint: 3, qty: 99, coins: 10_000_000, quotes: 200, name: 60, text: 300, lines: 40, lootLines: 100 };
 const DAY = 24 * 60;                                                       // the Influence action's wait, in minutes of world time
@@ -620,7 +621,9 @@ export const handlers = {
     quoteGone(shop, me.id, c.key, true);
     ev.push({ type: 'sold', shop: shop.id, id: me.id, item: c.key, name: c.name, qty, price: total, ...heard(shop) });
     ev.push({ type: 'coins', id: me.id, coins: { ...(me.coins ?? {}) }, why: 'sell' });
-    ev.push({ type: 'gear', id: me.id, item: c.name, ...(c.x ? { key: c.key, pack: c.x.item } : {}), why: 'sell', taken: true });
+    // How many of it are still carried (`left`, as characters.js says it; none, no key), so "no longer has" is said only for the last one (#2105).
+    const kept = c.x ? null : (me.gear ?? []).filter((g) => String(g).toLowerCase() === c.key.toLowerCase()).length;
+    ev.push({ type: 'gear', id: me.id, item: c.name, ...(c.x ? { key: c.key, pack: c.x.item } : {}), why: 'sell', taken: true, ...(c.x ? leftOnSheet(me, CONTENT.items[c.x.item], c.name) : kept ? { left: kept } : {}) });
   },
   // { type: 'take', actor, shop, line, qty? } or { type: 'take', actor, shop, coins }; the DM also { type: 'take', shop, split: [ids] } (Decision 7).
   take(s, a, ctx, ev) {
