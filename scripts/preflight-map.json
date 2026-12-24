@@ -1741,5 +1741,36 @@
     ],
     "smoke": [],
     "why": "#2097: the menu's party rows are only the viewer's own; a hero nobody plays is claimed in the pick list alone (smoke passes use `chipPick(page, 'Play as <name>')` or `freeHero` of lib.mjs, never a party row)"
+  },
+  {
+    "when": [
+      "packages/rules/src/effects.js"
+    ],
+    "tests": [
+      "packages/rules/test/wave4p5-spells.test.js",
+      "packages/rules/test/wave4p4-spells.test.js",
+      "packages/rules/test/features.test.js",
+      "packages/rules/test/classes-barbarian.test.js",
+      "packages/rules/test/classes-rogue.test.js",
+      "packages/rules/test/homebrew-subclass-proficient.test.js"
+    ],
+    "smoke": [],
+    "why": "#2102: these pin a `manual` step's text and which notes are handed over (Feather Fall, Brutal Strike, Cunning Strike, Remove Curse, Water Walk); a change to how effects.js hands a note over is tested here (effects.js is imported by too many tests to be expanded)"
+  },
+  {
+    "when": [
+      "packages/client/objectaim.js",
+      "packages/rules/src/engine/world.js",
+      "packages/rules/src/vision.js",
+      "packages/rules/src/view-map.js"
+    ],
+    "tests": [
+      "packages/client/test/kt51-client.test.js",
+      "packages/client/test/objectaim.test.js",
+      "packages/client/test/objectuse.test.js",
+      "packages/rules/test/stair-door.test.js"
+    ],
+    "smoke": [],
+    "why": "#2102: what a hero is offered of an object on another level: the walk-and-use rows keep the straight look (kt51-client), Knock's list keeps to a step of the caster's height, and a door at a stair head is sent and usable (stair-door)"
   }
 ]

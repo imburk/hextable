@@ -81,6 +81,8 @@ const REWARD = new Set(['conclusionReady', 'conclusion', 'conclusionSkipped', 'l
 // `outlined` (Faerie Fire) is never sent as an event: the mark is on the object. Any other verb with a state reads as the state it is now; nothing at all is never the answer.
 // `dist` is the grid's distance between two cells, in cells (`gridOf(map).dist`); `n` names a creature.
 // A name that reads as a proper name ("Cell door 2": walls.js `properName`) is kept as written; any other reads "the wooden door" mid-line (#2102, 5).
+// A note the engine hands the DM (`manual`): "Name: text", and a text that opens with the name already ("Knock: the engine unlocked…", the spell's data) is not given it twice (#2102, 5). The event keeps its text.
+export const manualLine = (ev) => { const name = String(ev?.name ?? ''), text = String(ev?.text ?? ''); return name && !text.startsWith(`${name}: `) ? `${name}: ${text}` : text; };
 export function objectLogWords(ev, n, dist) {
   const name = String(ev.name ?? 'object'), own = properName(ev.name);
   const the = own ? name : `The ${name.toLowerCase()}`, mid = own ? name : the.toLowerCase();

@@ -843,9 +843,7 @@ function exec(s, ev, kit, f, step, at) {
     // `named`: a line about the one creature the step runs on, said for each of them with its name, to the DM alone (the creature may be one the party does not know of).
     if (step.named === true && t) return handOver(`${t.name}: ${step.manual}`, true);
     if (f.told) { if (f.told[at]) return; f.told[at] = true; }
-    // The line already carries the source's name (`name`, shown before the text): a text that opens with it ("Knock: the engine unlocked…") is told without it, so it is not said twice (#2102, 5).
-    const lead = `${f.src.name}: `;
-    return handOver(step.manual.startsWith(lead) ? step.manual.slice(lead.length) : step.manual);
+    return handOver(step.manual);
   }
   // The source is a creature, or a thing on the map (a trap), for which the engine lends a stand-in.
   const e = f.actor === null ? (f.src.gone !== undefined ? goneActor(f, t) : kit.objectActor(s, f.src.object)) : s.entities[f.actor];
