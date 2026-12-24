@@ -119,6 +119,9 @@ authoring route of the spec, Decision 10):
   creature the outline takes from a book that is not the SRD, use a stand-in id,
   name the creature as the outline names it, and write the substitution in the
   module's notes for the DM.
+- A level or a region that is outdoors may say `"daylight": true` in place of a `light`: its light
+  then follows the clock (bright from 06:00, dim from 18:00, dark from 20:00 to 04:30, dim again until
+  06:00). `start.light` for a level sets a fixed light in its place. A map that says neither is bright at every hour.
 - Maps are map documents. A small map can be written as JSON; a real one comes from
   the map editor, or from a Universal VTT file the owner supplies.
 - Every number comes from the pack or the SRD text, never from memory. An

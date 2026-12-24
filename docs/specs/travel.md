@@ -1223,9 +1223,8 @@ of them count. A journey that moves the clock through `apply()` needs nothing mo
 - **Who is told: a change from the spec.** The DM always; players only where they are sent some place lit by the hour, in view or
   remembered. Decision 14 said every player; but a line saying night fell, on a map whose only outdoor place is a yard they have not found, would tell them of the yard.
   The flag itself is never sent. Twins: `packages/server/test/twin-daylight.test.js`.
-- **The stock maps: not flagged yet.** The Old Road (`forest-road`) is the one map of the kinds Decision 14 names. `scripts/gen-maps.mjs`
-  writes the flag when a level's or a room's light is `'daylight'`, so tagging it is one word there; but every stock map must also pass as a module's
-  map, and `adventure.js` does not know the field (below). The two go together.
+- **The stock maps.** The Old Road (`forest-road`) is flagged, the one map of the kinds Decision 14 names; `scripts/gen-maps.mjs` writes the flag
+  where a level's or a room's light is `'daylight'`. The rest are indoors, underground or a keep. A game already on that map keeps the copy it has. The
+  stock maps of W7 are to be flagged as they are made.
+- **Modules.** A module's map may say `daylight` on a level or a region (`adventure.js`, `docs/adventures.md`). The Flooded Mill does not, and plays as before.
 - **The DM's screen** has the choice in the editor's Level and Room tools and in Sight and light, with "Night outdoors" beside it.
-- **Not here.** An adventure module's maps cannot carry `daylight` yet: `adventure.js` lists the fields a level and a region may have, was not
-  in this stage's files, and needs `daylight` in both lists.

@@ -4,6 +4,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HOURS, bandAt, bandChange, gradeAt, hasDaylight, hourLight } from "../src/daylight.js";
 import { SETTINGS, SETTING_TEXT, apply } from "../src/engine.js";
+import { readFileSync } from "node:fs";
+import { lintAdventure, readAdventureJson, startAdventure } from "../src/adventure.js";
+import { STOCK_MAPS } from "../src/content/maps/index.js";
 import * as H from "../src/hex.js";
 import { lintMap, newMap } from "../src/map.js";
 import { newGame } from "../src/scenario.js";
@@ -152,4 +155,24 @@ test("the table rule `night` has words and its first value is the default", () =
   assert.deepEqual(SETTINGS.night, ["dark", "moon"]);
   for (const v of SETTINGS.night) assert.ok(SETTING_TEXT.night[v]);
   assert.equal(newGame(1).settings.night, undefined);
+});
+
+test("the Old Road is outdoors, and it is the only stock map lit by the hour", () => {
+  assert.deepEqual(STOCK_MAPS.filter((m) => hasDaylight(m.map)).map((m) => m.id), ["forest-road"]);
+});
+
+test("a module's map may be outdoors, on a level or a region; the start's own light wins; the example module is not and never tells of the hour", () => {
+  const mill = () => { const r = readAdventureJson(readFileSync(new URL("./fixtures/adventure-flooded-mill.json", import.meta.url), "utf8")); return { ...r.unpacked, found: ["a-gate", "a-oswin"] }; };
+  const start = (u) => startAdventure(u, 3, { hash: `sha256:${"1".repeat(64)}` }), ground = (u) => u.data.maps.mill.levels.find((l) => l.id === "ground");
+  const u = mill(); ground(u).daylight = true; u.data.maps.mill.regions[0].daylight = true;
+  assert.deepEqual(lintAdventure(u).problems, []);
+  const s = start(u), from = s.clock;
+  assert.equal(s.map.levels.find((l) => l.id === "ground").daylight, true);
+  assert.deepEqual([bandAt(from), pass(s, 300).filter((e) => e.type === "lightBand").map((e) => e.band)], ["dusk", ["night"]]);
+  const lit = mill(); ground(lit).daylight = true; lit.data.start.light = { ...lit.data.start.light, ground: "dim" };
+  const at0 = start(lit).map.levels.find((l) => l.id === "ground"); assert.deepEqual([at0.light, "daylight" in at0], ["dim", false]);
+  const both = mill(); Object.assign(ground(both), { daylight: true, light: "dim" });
+  assert.match(lintAdventure(both).problems.join(), /either outdoors or lit as it is set/);
+  const plain = start(mill()); assert.equal(hasDaylight(plain.map), false);
+  assert.ok(!pass(plain, 300).some((e) => e.type === "lightBand"));
 });
