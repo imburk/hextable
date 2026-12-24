@@ -13,7 +13,7 @@ const fits = (o) => !!objectDef(o)?.use?.some((u) => u.id === OBJECT_USE);
 
 // The objects in `S.map.objects` that `keep` lets through, standing within `range` feet of `e` in a clear line: [{ id, name, state, feet, near, hexes }], nearest first. `hexes` are the object's cells (keys) on the map,
 // `near` the nearest of them. Knock's list (`objectsFor`) and Light's (lightaim.js) differ only in `keep` and the range.
-export function objectsWhere(S, e, range, keep) {
+export function objectsWhere(S, e, range, keep, { strict = false } = {}) {
   if (!S?.map || !e?.pos || e.cond?.blinded) return [];
   const G = gridOf(S.map), m = measure(S, G), out = [];
   for (const o of S.map.objects ?? []) {
@@ -27,16 +27,17 @@ export function objectsWhere(S, e, range, keep) {
     const feet = gap(S, near, e.pos) * FT;
     if (!(feet <= range) || floorBetween(S.map, e.pos, near) || !clear(S, e.pos, near)) continue;
     // The player's map holds only the tiles sent, so a floor overhead the party has not been shown is not in it, and `floorBetween` cannot see it (review of #2102, 4). An object on a level other than the one the
-    // caster stands on is offered only within a step of the caster's height (the door at a stair head); the engine's `aimObject` judges any other cast at it on the real map.
+    // caster stands on is offered only within a step of the caster's height (the door at a stair head); the engine's `aimObject` judges any other cast at it on the real map. `strict`: Knock's list; the walk-and-use
+    // rows (objectuse.js) keep the straight look, as the engine's `use` judges the walk.
     const mine = under(S.map, e.pos)?.level.id;
-    if (o.level !== mine && Math.abs(near.z - (e.pos.z ?? 0)) > STEP_MAX) continue;
+    if (strict && o.level !== mine && Math.abs(near.z - (e.pos.z ?? 0)) > STEP_MAX) continue;
     out.push({ id: o.id, name: objectName(o), state: objectDef(o).states[o.state]?.name ?? o.state, feet, near: { q: near.q, r: near.r }, hexes: cells.map((h) => cellKey({ q: h.q, r: h.r })) });
   }
   return out.sort((a, b) => a.feet - b.feet || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.id < b.id ? -1 : 1));
 }
 
 // The objects `e` could aim `sp` at (an object whose definition has an `unlock` use, for Knock).
-export const objectsFor = (S, e, sp) => (isObjectAim(sp) && e?.pos ? objectsWhere(S, e, rangeAt(sp.def, e.level), fits) : []);
+export const objectsFor = (S, e, sp) => (isObjectAim(sp) && e?.pos ? objectsWhere(S, e, rangeAt(sp.def, e.level), fits, { strict: true }) : []);
 
 // The offered object a tap on `hex` means: one that covers the hex; failing that the nearest whose cells are within one hex of the tap (a door is a thin thing, a thumb is not). null if none.
 export function objectAt(S, offers, hex) {

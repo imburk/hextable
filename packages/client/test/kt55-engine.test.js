@@ -93,3 +93,10 @@ test('the smite card against a foe immune to the weapon says the weapon deals no
   assert.equal(dealtText({ total: 0, dtype: 'slashing', more: [{ dice: '1d4', dtype: 'radiant' }] }), ' So far the weapon deals no damage (no slashing gets through), and 1d4 radiant more is still to roll; a smite adds to that.');
   assert.equal(dealtText({ total: 0, dtype: 'slashing' }), '');
 });
+
+test('a note for the DM whose text opens with its source\'s name says the name once (#2102, 5)', async () => {
+  const { manualLine } = await imp('logview.js');
+  assert.equal(manualLine({ name: 'Knock', text: 'Knock: the engine unlocked the object.' }), 'Knock: the engine unlocked the object.');
+  assert.equal(manualLine({ name: 'Feather Fall', text: 'the DM lands the creature.' }), 'Feather Fall: the DM lands the creature.');
+  assert.equal(manualLine({ name: 'Brutal Strike', text: 'Forceful Blow: the move is the DM\'s.' }), 'Brutal Strike: Forceful Blow: the move is the DM\'s.');
+});
