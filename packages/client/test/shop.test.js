@@ -188,3 +188,29 @@ test('one line for a trade: the gear of a purchase, a sale and a take is an echo
   assert.deepEqual(SH.echoesOf([...bought, ...gift]), gear(bought));
   assert.deepEqual(SH.echoesOf([...told({ type: 'take', actor: 'fighter', shop: 'sh2', coins: { gp: 1 } }, PAT), ...gift]), []);
 });
+
+test('buying with help: who puts in what, the engine\'s reasons, and the purchase paid', () => {
+  const { s } = table({ gp: 10 });
+  s.map.areas[0].hexes.push(`${s.entities.rogue.pos.q},${s.entities.rogue.pos.r}`);
+  const n = (x) => s.entities[x].name, heard = (a, ctx) => viewEvents(ok(apply(s, a, ctx)).events, s, PAT).filter((e) => ['jointOpened', 'pledged', 'jointEnded', 'bought'].includes(e.type));
+  const words = (evs) => evs.map((e) => (e.type === 'bought' ? SH.boughtWords(e, n, []) : SH.jointWords(e, n, []))).filter(Boolean);
+  let a = seen(s);
+  assert.match(SH.buyButton(a.v, a.shop, 'longsword', 'fighter', 1, 'pat').why, /has 10 GP/);
+  const open = SH.helpButton(a.v, a.shop, 'longsword', 'fighter', 1, 'pat'); assert.equal(open.why, '');
+  assert.deepEqual(words(heard(open.action, PAT)), [`${n('fighter')} asks for help to buy Longsword: 15 GP.`]);
+  a = seen(s); let j = SH.jointRows(a.v, a.shop, 'fighter', 'pat')[0];
+  assert.deepEqual([j.name, j.total, j.left, j.pledges, j.may], ['Longsword', '15 GP', '15 GP', [], undefined]);
+  assert.match(j.pay.why, /has 10 GP; .*share is 15 GP/); assert.equal(j.pay.why, engineSays(s, PAT, j.pay.action));
+  const k = seen(s, KIM), kj = SH.jointRows(k.v, k.shop, 'rogue', 'kim')[0];
+  assert.deepEqual([kj.pay, kj.may, kj.had], [undefined, 'rogue', false]);
+  for (const gp of ['12', '16']) { const b = SH.pledgeButton(k.v, k.shop, kj.id, 'rogue', { gp }, 'kim'); assert.ok(b.why); assert.equal(b.why, engineSays(s, KIM, b.action)); }
+  const p = SH.pledgeButton(k.v, k.shop, kj.id, 'rogue', { gp: '6', sp: '5' }, 'kim');
+  assert.deepEqual([p.words, p.why, p.action.share], ['Pledge 6 GP 5 SP', '', 650]);
+  assert.deepEqual(words(heard(p.action, KIM)), [`${n('rogue')} pledges 6 GP 5 SP towards Longsword.`]);
+  a = seen(s); j = SH.jointRows(a.v, a.shop, 'fighter', 'pat')[0];
+  assert.deepEqual([j.pledges, j.left, j.pay.why], [[{ id: 'rogue', name: n('rogue'), text: '6 GP 5 SP' }], '8 GP 5 SP', '']);
+  assert.deepEqual(words(heard(j.pay.action, PAT)), [`${n('fighter')} buys Longsword for 15 GP: ${n('rogue')} ${'6 GP 5 SP'}, ${n('fighter')} 8 GP 5 SP.`]);
+  assert.deepEqual(seen(s).shop.joint, []); assert.equal(SH.purseText(s.entities.fighter), '1 GP 5 SP');
+  words(heard({ type: 'buy', actor: 'fighter', shop: 'sh1', line: 'rope', split: true }, PAT));
+  a = seen(s); assert.deepEqual(words(heard(SH.jointRows(a.v, a.shop, 'fighter', 'pat')[0].cancel.action, PAT)), ['Buying Rope together was called off.']);
+});

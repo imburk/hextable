@@ -37,3 +37,7 @@
 .sh-tabs button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 .sh-purse > :first-child { margin-right: auto; }
 .sh-coinsin { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; } .sh-coinsin label { display: flex; align-items: center; gap: 8px; font-weight: 700; } .sh-coinsin input { width: 96px; min-height: 44px; flex: none; background: var(--panel-solid); }
+/* Purchases paid together: a strip above the cards, which scrolls by itself when there are several. */
+.sh-joints { max-height: 45%; overflow-y: auto; border-bottom: 1px solid var(--line); } .sh-joint { padding: 10px 16px 12px; border-left: 4px solid var(--accent); background: var(--panel-2); } .sh-joint + .sh-joint { border-top: 1px solid var(--line); }
+.sh-joint p { margin: 0; } .sh-joint ul { margin: 4px 0 0; padding: 0 0 0 18px; } .sh-joint .sh-why { margin-top: 8px; } .sh-joint .sh-coinsin input { width: 76px; }
+.sh-buy button, .sh-more button { min-height: 48px; } .sh-more { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } .sh-more button { flex: 1 1 140px; }
