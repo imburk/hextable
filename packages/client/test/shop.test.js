@@ -214,3 +214,24 @@ test('buying with help: who puts in what, the engine\'s reasons, and the purchas
   words(heard({ type: 'buy', actor: 'fighter', shop: 'sh1', line: 'rope', split: true }, PAT));
   a = seen(s); assert.deepEqual(words(heard(SH.jointRows(a.v, a.shop, 'fighter', 'pat')[0].cancel.action, PAT)), ['Buying Rope together was called off.']);
 });
+
+test('the DM\'s storefront: the players\' prices, every hidden thing marked, and coins shared out', () => {
+  const { s, shop } = table({ to: null }), before = JSON.stringify(s);
+  const d = SH.dmShop(s, s.shops.find((x) => x.id === shop)), row = (id, x = d) => SH.rowsOf(x, 'fighter').find((r) => r.id === id);
+  assert.equal(JSON.stringify(s), before);
+  assert.deepEqual([d.id, d.shown, row('canary-orb').hidden, row('canary-orb').priceText, row('rope').hidden], [shop, 'none', true, '999 GP', undefined]);
+  assert.match(SH.shownWords('none'), /^Hidden from players/); assert.match(SH.shownRow({ kind: 'store', shown: 'none' }), /hidden from players/);
+  assert.equal(SH.buyButton(s, d, 'canary-orb', 'fighter', 1, 'dm').why, 'CANARY ORB is hidden: reveal it first.');
+  assert.equal(SH.buyButton(s, d, 'rope', 'rogue', 1, 'dm').why, '', 'the DM is not stopped by the place');
+  assert.match(SH.placeWords(d, s.entities.rogue, s), /is not at the Outfitter\..*you still can/);
+  assert.equal(SH.hideButton(d, 'rope'), null, 'a line of the market is not a special');
+  const show = SH.hideButton(d, 'canary-orb'); assert.equal(show.words, 'Show it to players'); ok(apply(s, show.action, DM));
+  const d2 = SH.dmShop(s, s.shops[0]); assert.equal(row('canary-orb', d2).hidden, undefined); assert.equal(SH.hideButton(d2, 'canary-orb').action.hide, true);
+  // The price a player sees and the DM's are one, with a markup too.
+  ok(apply(s, { type: 'shopEdit', shop, set: { markup: 130 } }, DM)); ok(apply(s, { type: 'showShop', shop, to: 'all' }, DM));
+  assert.deepEqual(SH.rowsOf(SH.dmShop(s, s.shops[0]), 'fighter').map((r) => [r.id, r.price]), SH.rowsOf(seen(s).shop, 'fighter').map((r) => [r.id, r.price]));
+  const box = ok(apply(s, { type: 'openShop', kind: 'loot', name: 'A strongbox' }, DM)).events[0].shop; ok(apply(s, { type: 'shopEdit', shop: box, coins: { gp: 61 } }, DM));
+  const b = SH.dmShop(s, s.shops[1]), out = SH.shareButton(s, b, ['fighter', 'rogue']);
+  assert.deepEqual([out.says, out.why], ['30 GP each; 1 GP stays.', '']); ok(apply(s, out.action, DM)); assert.equal(SH.purseText(s.entities.rogue), '42 GP');
+  assert.deepEqual(SH.shoppers(s, 'dm', true).length, 4);
+});

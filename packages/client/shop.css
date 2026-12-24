@@ -41,3 +41,9 @@
 .sh-joints { max-height: 45%; overflow-y: auto; border-bottom: 1px solid var(--line); } .sh-joint { padding: 10px 16px 12px; border-left: 4px solid var(--accent); background: var(--panel-2); } .sh-joint + .sh-joint { border-top: 1px solid var(--line); }
 .sh-joint p { margin: 0; } .sh-joint ul { margin: 4px 0 0; padding: 0 0 0 18px; } .sh-joint .sh-why { margin-top: 8px; } .sh-joint .sh-coinsin input { width: 76px; }
 .sh-buy button, .sh-more button { min-height: 48px; } .sh-more { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } .sh-more button { flex: 1 1 140px; }
+/* The DM's side. What players have not been told wears the same warning everywhere: a striped edge, the colour of danger and the words "Hidden from players". */
+.sh-only { margin: 0; padding: 8px 16px; border-left: 4px solid var(--line); color: var(--ink); } .sh-detail .sh-only { margin-top: 10px; padding: 8px 12px; background: var(--panel-solid); } .sh-only p { margin: 6px 0 0; }
+.sh-only.hid { font-weight: 700; border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 22%, var(--panel-solid)); }
+.sh-item.hid { border: 2px dashed var(--bad); background: color-mix(in srgb, var(--bad) 14%, var(--panel-2)); } .sh-item.hid[aria-pressed="true"] { border-style: solid; }
+.sh-tag { font-style: normal; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--bad); color: #fff; }
+.sh-who { display: flex; flex-wrap: wrap; gap: 0 16px; } .sh-who label { display: flex; align-items: center; gap: 8px; min-height: 44px; } .sh-who input { flex: none; width: 22px; min-height: 22px; }
