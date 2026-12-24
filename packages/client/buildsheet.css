@@ -16,6 +16,8 @@
 /* what is not chosen yet (#2110): a warning, one button a line */
 .qb-missing { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 6px; max-height: 20vh; overflow-y: auto; } .qb-missing[hidden] { display: none; }
 .qb-missing .qb-miss { min-height: 44px; margin: 0; padding: 0 12px; font-size: 13px; border-left: 4px solid var(--bad); }
+.qb-missing .qb-fill { min-height: 44px; margin: 0; padding: 0 12px; font-size: 13px; font-weight: 700; border-color: var(--accent); }
+.qb-kit { margin: 4px 0 8px; } .qb-kit button { min-height: 44px; } .qb-kit .note { margin: 4px 0 0; }
 
 /* the live sheet: a strip on a phone */
 .qb-live { flex: none; background: var(--panel); border-bottom: 1px solid var(--line); padding: 4px 2px 6px; position: relative; z-index: 3; box-shadow: 0 3px 10px #0004; }

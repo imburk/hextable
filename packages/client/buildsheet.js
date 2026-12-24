@@ -10,7 +10,7 @@ import { trimRolls } from './shared/hitpoints.js';
 import { STANDARD_ARRAY, POINT_COST, POINT_BUDGET, BACKGROUNDS, ARRAY_BY_CLASS, DEFAULT_RULE, BELOW, cleanRule, ruleText, pointsSpent, pointsLeft, rollScores, rollScore, mayReroll, rerollWhy, rerollOpen, topThree, tableRule,
   standing, applyBackground, checkScores, scoresLine, dmLine, setText, dayText } from './shared/scores.js';
 import { keyedRng } from './shared/rng.js';
-import { suggestedScores, missingLines } from './builddefaults.js';
+import { suggestedScores, missingLines, kitOf, kitGear, suggestSpells } from './builddefaults.js';
 import { hide as scrollOff } from './scrolltip.js';
 import { initSpellCards, openSpellCard, markSpell } from './spellcard.js';
 import { el, accordion, pickRow, chip, groupHead, disclosure } from './pickui.js';
@@ -537,8 +537,9 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
       selectField('Class', `class${sfx}`, classIds.filter((id) => !held.includes(id)).map((id) => [id, CONTENT.classes[id].name]), k.class, (v) => {
         if (i === 0) {
           const keepB = { name: b.name, color: b.color, abilities: b.abilities, own: b.own, abilText: b.abilText, hand: b.hand, sc: b.sc, level: b.level, also: b.also, keep: b.keep };   // a new class starts with no feats
+          const wasKit = b.kitGear ?? [];
           b = Object.assign(fresh(v), keepB);
-          placeSuggested();
+          placeSuggested(); dropKitGear(wasKit);
         } else b.also[i - 1] = { class: v, level: k.level, subclass: undefined, spells: [] };
         if (b.also.length) prune();
         autoSubclass(); build();
@@ -548,6 +549,26 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const note = subclassNote(c, k.subclass);
     return { fields, note: note ? el('p', { class: 'note', id: `qb-subclass-note${sfx}`, text: note }) : null, c };
   }
+  // The starting kit's other items go on the sheet's gear; `b.kitGear` remembers which lines those are, so another class takes them away again.
+  function dropKitGear(lines) {
+    if (!lines.length || !b.keep.gear) return;
+    const rest = b.keep.gear.filter((t) => !lines.includes(t)), { gear, ...others } = b.keep;
+    void gear;
+    b.keep = rest.length ? { ...others, gear: rest } : others;
+  }
+  function takeKit() {
+    const k = kitOf(b.class);
+    if (!k) return;
+    b.armour = k.armour; b.shield = k.shield; b.weapons = [...k.weapons];
+    dropKitGear(b.kitGear ?? []);
+    const had = b.keep.gear ?? [], add = kitGear(b.class).filter((t) => !had.includes(t));
+    b.kitGear = add;
+    if (had.length + add.length) b.keep = { ...b.keep, gear: [...had, ...add] };
+  }
+  // Our suggestion for each class that casts: added to what is already chosen, up to what the class may take.
+  const suggestFor = (q) => suggestSpells(q.c.id, { spells: CONTENT.spells, chosen: spellsOf(q.i), skip: new Set(safeDerive(sheet())?.record?.spells ?? []), cantrips: q.cantrips, prepared: q.prepared, top: q.top });
+  function takeSpells(L) { for (const q of L.casters) spellsOf(q.i).push(...suggestFor(q)); }
+  const spellsToTake = (L) => L.casters.some((q) => suggestFor(q).length);       // whether a tap would still add anything
   // A class change places the new class's suggested scores, only while the player has not touched them (b.own).
   function placeSuggested() {
     if (b.own) return;
@@ -824,6 +845,10 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const armour = Object.values(CONTENT.armour).filter((a) => a.category !== 'shield'), shield = CONTENT.armour.shield, wp = Object.values(CONTENT.weapons);
     const sec = el('section', { class: 'qb-gear' });
     sec.append(el('p', { class: 'pk-lead' }, el('b', { text: `${c.name} training. ` }), trainLine(c, trained, words)));
+    const k = kitOf(b.class);
+    if (k && mode !== 'levelup') sec.append(el('div', { class: 'qb-kit' }, el('button', { type: 'button', id: 'qb-kit', text: `Take the ${c.name} starting kit`, onclick: () => { takeKit(); build(); } }),
+      el('p', { class: 'note', id: 'qb-kit-list', text: `The SRD's starting equipment (choice A): ${k.items.map((t) => t.replace(/ chosen for the tool proficiency above$/, '')).join(', ')}. Weapons, armour and Shield are ticked for you; the rest is listed as gear.` })));
+    if (b.keep.gear?.length) sec.append(el('p', { class: 'note', id: 'qb-gear-list', text: `Also carried: ${b.keep.gear.join(', ')}.` }));
     if (bare.length) {
       const off = !!(b.armour || b.shield);
       sec.append(el('div', { class: `pk-note${off ? ' alert' : ''}`, id: 'qb-bare-note' }, el('div', {}, el('b', { text: off ? 'Right now these are OFF: ' : 'Armour or a Shield turns off ' }), `${bare.join(', ')}${off ? ', because of the armour or Shield.' : `. A ${c.name} keeps them by wearing nothing.`}`)));
@@ -1112,10 +1137,13 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     }
     return sec;
   }
+  const suggestBox = (L) => el('div', { class: 'qb-kit' }, el('button', { type: 'button', id: 'qb-suggest-spells', text: 'Take the suggested spells', disabled: !spellsToTake(L), onclick: () => { takeSpells(L); build(); } }),
+    el('p', { class: 'note', id: 'qb-suggest-note', text: 'Our suggestion, not a rule: a short list of spells the game plays fully. It adds to what you have ticked; change any of them.' }));
   function spellsSection(L) {
     const multi = L.casters.length > 1, always = new Set(derive(sheet())?.record?.spells ?? []);
-    if (!multi) return spellBlock(L, L.casters[0], always, false);
+    if (!multi) { const one = spellBlock(L, L.casters[0], always, false); one.querySelector('h3').after(suggestBox(L)); return one; }
     const sec = el('section', { class: 'qb-spells-all' });
+    sec.append(suggestBox(L));
     sec.append(el('p', { class: 'pk-lead', id: 'qb-spell-slots', text: `Spell slots, shared by every class: ${slotsText() || 'none'}.` }));
     for (const q of L.casters) sec.append(spellBlock(L, q, always, multi));
     return sec;
@@ -1277,7 +1305,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
 
   // #2110: what is not chosen yet, one button a line, each opening its section. A warning only: Save stays the engine's word.
   function missingNow(L) {
-    return missingLines({ weapons: b.weapons, armour: b.armour, offerArmour: false, skills: L.skills - b.skills.length,
+    return missingLines({ weapons: b.weapons, armour: b.armour, offerArmour: !!kitOf(b.class)?.armour, skills: L.skills - b.skills.length,
       casters: L.casters.map((q) => { const n = counts(q); return { name: q.c.name, cantrips: [n.cantrips, q.cantrips], prepared: [n.prepared, q.prepared] }; }) });
   }
   function jump(sec) {
@@ -1290,6 +1318,13 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     refs.missing.textContent = '';
     refs.missing.hidden = !lines.length;
     for (const x of lines) refs.missing.append(el('button', { type: 'button', class: 'qb-miss', id: `qb-miss-${x.key}`, 'data-sec': x.sec, text: x.t, onclick: () => jump(x.sec) }));
+    // One tap for the kit and the spells: only for what is still empty, so it never takes away a choice.
+    const L = limits(), gear = mode !== 'levelup' && !!kitOf(b.class) && !b.weapons.length && !b.armour && !b.shield, spells = spellsToTake(L);
+    if (gear || spells) {
+      refs.missing.hidden = false;
+      refs.missing.append(el('button', { type: 'button', class: 'qb-fill', id: 'qb-fill', text: gear && spells ? 'Take the starting kit and suggested spells' : gear ? 'Take the starting kit' : 'Take the suggested spells',
+        onclick: () => { if (gear) takeKit(); if (spells) takeSpells(limits()); build(); } }));
+    }
   }
 
   // What the table said of this page's own roll (the events a roller is sent whole): written to `heard`, and to the draft if its roll is a table's.
