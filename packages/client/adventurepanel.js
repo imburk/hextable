@@ -17,7 +17,7 @@ import { standingOut } from './shared/engine/encounter.js';
 import { ARENA_RADIUS } from './shared/engine/shared.js';
 import { aloft } from './shared/engine/world.js';
 import { gridOf } from './shared/grid.js';
-import { under, regionAt, unseenCreature } from './shared/space.js';
+import { nearLevel, under, regionAt, unseenCreature } from './shared/space.js';
 import { esc } from './esc.js';
 
 export const SAY_MAX = 500;
@@ -321,7 +321,7 @@ export function fightPlan(s, ids, include = [], { levels = null, rooms = [] } = 
   if (!s?.map || s.map.holding || s.encounter) return null;
   const G = gridOf(s.map), foes = list(ids).map((id) => s.entities?.[id]).filter((e) => e && !e.dead && e.pos);
   if (!foes.length) return null;
-  const lv = (e) => under(s.map, e.pos)?.level.id ?? null, on = (e) => !levels?.length || levels.includes(lv(e));
+  const lv = (e) => under(s.map, e.pos)?.level.id ?? null, on = (e) => !levels?.length || levels.includes(lv(e)) || nearLevel(s.map, e.pos, new Set(levels));      // a step from the fight's level, as the engine takes it (#2102, 2)
   const inRoom = (e) => { const l = lv(e); return !!l && rooms.includes(regionAt(s.map, l, e.pos)?.id); };
   const party = partyOf(s).filter((e) => on(e) && (include.includes(e.id) || inRoom(e) || foes.some((f) => G.dist(e.pos, f.pos) <= NEAR)));
   if (!party.length) return null;

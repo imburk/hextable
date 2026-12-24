@@ -8,7 +8,7 @@ import { apply, usesFor } from "../src/engine.js";
 import { newMap } from "../src/map.js";
 import { newGame } from "../src/scenario.js";
 import { objectShown } from "../src/engine/world.js";
-import { sideLevel } from "../src/space.js";
+import { nearLevel, sideLevel } from "../src/space.js";
 import { view } from "../src/view.js";
 
 const DM = { role: "dm", userId: "dm" };
@@ -59,4 +59,14 @@ test("a stair head more than a step below the door's floor does not reach it, an
   const s = keep();
   must(s, { type: "place", actor: "fighter", to: { q: -1, r: 0 } });
   assert.deepEqual(usesFor(s, s.entities.fighter).filter((u) => u.object === "bd"), [], "a cell down the stair is out of reach");
+});
+
+// #2102, 2: a hero at the stair head beside the yard is at the yard's level. The staged fight's party filter (engine/dm.js `stagedFight`, the client's `fightPlan`) takes a party member a step from a floor of the
+// fight's levels, in its cell or one beside it (space.js `nearLevel`), as one on them; one on the cellar floor 30 ft under the yard is not.
+test("a hero at the stair head is a step from the ground level's floor; one down in the cellar is not", () => {
+  const s = keep(), levels = new Set(["ground"]);
+  assert.equal(nearLevel(s.map, s.entities.fighter.pos, levels), true, "at -2.5 ft beside the ground floor");
+  assert.equal(nearLevel(s.map, { q: -3, r: 0, z: -12.5 }, levels), false, "down the stair, 12.5 ft under it");
+  assert.equal(nearLevel(s.map, { q: 0, r: 0, z: -30 }, levels), false, "on the cellar floor");
+  assert.equal(nearLevel(s.map, s.entities.fighter.pos, new Set()), false, "no level named, nothing near");
 });

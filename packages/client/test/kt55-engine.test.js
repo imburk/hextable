@@ -62,3 +62,24 @@ test('the smite card gives the weapon\'s damage and each other part by its dice 
   assert.equal(dealtText({ total: 7, dtype: 'slashing', more: [{ dice: '1d4', dtype: 'radiant' }, { dice: '2d6', dtype: 'fire', from: 'Flame Blade' }] }), ' So far it deals 7 slashing damage with the weapon, and 1d4 radiant and 2d6 fire (Flame Blade) more is still to roll; a smite adds to that.');
   assert.equal(dealtText({}), '');
 });
+
+test('a staged fight on the ground level takes a hero at the stair head a step below it, and not one down in the cellar (#2102, 2)', async () => {
+  const { fightPlan } = await imp('adventurepanel.js');
+  const ground = {}, cellar = {};
+  for (let q = -4; q <= 4; q++) for (let r = -4; r <= 4; r++) {
+    const k = `${q},${r}`;
+    if (r === 0 && q <= 0) cellar[k] = { t: 'stone', h: 27.5 + q * 5 };      // a stair rising to -2.5 ft at 0,0
+    else ground[k] = { t: 'stone' };
+  }
+  const s = newGame(4);
+  assert.ok(apply(s, { type: 'loadMap', map: newMap({ id: 'k', name: 'Keep', starts: [{ q: 2, r: 2 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: ground }, { id: 'cellar', name: 'Cellar', z: -30, tiles: cellar }] }) }, DM).ok);
+  for (const e of Object.values(s.entities)) if (e.side !== 'party') delete s.entities[e.id];
+  const [hero, foe, ...rest] = Object.values(s.entities);
+  for (const e of rest) delete s.entities[e.id];
+  foe.side = 'foe';                     // a stand-in foe: the plan reads only where it stands
+  foe.pos = { q: 2, r: 0, z: 0 };
+  hero.pos = { q: 0, r: 0, z: -2.5 };
+  assert.ok(fightPlan(s, [foe.id], [], { levels: ['ground'] }).party.includes(hero.id), 'the hero at the stair head is taken');
+  hero.pos = { q: -4, r: 0, z: -12.5 };
+  assert.ok(!(fightPlan(s, [foe.id], [], { levels: ['ground'] })?.party ?? []).includes(hero.id), 'a hero down the stair is not');
+});

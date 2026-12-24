@@ -173,6 +173,13 @@ export function sideLevel(map, levelId, h, floorZ) {
   const near = surfaces(map, h).filter((sf) => Math.abs(sf.z - floorZ) <= STEP_MAX).sort((a, b) => Math.abs(a.z - floorZ) - Math.abs(b.z - floorZ))[0];
   return near ? near.level.id : null;
 }
+// Does this position stand within a step of a floor of one of these levels, in its own cell or one beside it (#2102, 2: the head of a stair from the cellar, at -2.5 ft beside the yard)? A creature there is
+// at that level's edge, a step from walking onto it: a staged fight on that level takes it as it takes one standing on the level. One on a floor over or under that level is not.
+export function nearLevel(map, pos, levels) {
+  if (!pos || !levels?.size) return false;
+  const G = gridOf(map), z = pos.z ?? 0;
+  return [{ q: pos.q, r: pos.r }, ...G.neighbors(pos)].some((h) => map.levels.some((l) => levels.has(l.id) && l.tiles[col(h)] && Math.abs(l.z + (l.tiles[col(h)].h ?? 0) - z) <= STEP_MAX));
+}
 // Is this position somewhere the players have not seen yet?
 export const unseenAt = (map, pos) => { const sf = under(map, pos); return !!sf && !shown(map, sf.level.id, pos); };
 // A creature the players are not told about: the DM hid it, it took the Hide action and nobody in

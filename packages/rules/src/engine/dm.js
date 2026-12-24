@@ -5,7 +5,7 @@ import { glyphFx, glyphsBroken, isGlyph } from './glyphs.js';
 import { gridOf, col, parse } from '../grid.js';
 import { CONTENT, HOMEBREW_LOOKUPS, MONSTERS, PREGEN_SHEETS, SPELLS, summonTemplate, TILES } from '../content/index.js';
 import { effectsOf, endEffect, LEAVING, release, useUp } from '../durations.js';
-import { FT, ground, landing, overlapAt, regionAt, SQUARE_RANGES, surfaces, under } from '../space.js';
+import { FT, ground, landing, nearLevel, overlapAt, regionAt, SQUARE_RANGES, surfaces, under } from '../space.js';
 import { AMBIENT, LIGHTS } from '../content/lights.js';
 import { copyPacks, packsProblem } from '../content/packs.js';
 import { lintMap, mapDeltaShape, migrateMap } from '../map.js';
@@ -783,7 +783,8 @@ function stagedFight(s, a) {
   for (const r of s.map?.regions ?? []) if (rooms.has(r?.id) && typeof r.level === 'string') levels.add(r.level);
   // KT53 (finding 4): the party members of the fight are those in the arena on a level of its rooms (or of its own creatures); one on another level (the cellar under the yard) is not pulled in: the desk offers
   // the party members outside a fight to the DM (`joinFight`, #671), and `joinFight` takes only those the fight can reach by the rules.
-  const partyIn = (e) => !levels.size || levels.has(surf(e)?.level.id);
+  // A party member a step from a floor of those levels (the head of a stair from the cellar beside the yard: space.js `nearLevel`, #2102, 2) is at the fight's level and is taken as one on it.
+  const partyIn = (e) => !levels.size || levels.has(surf(e)?.level.id) || nearLevel(s.map, e.pos, levels);
   // A hidden creature in its rooms that is not the encounter's own is the DM's (#2093, review): the card counts only the encounter's own hidden ones, so the start leaves it hidden and out (in `apart`, so it is
   // neither named nor counted; the DM's Reveal makes it a foe left out the desk offers, as for another room's).
   return { only: (e) => (e.side === 'party' ? partyIn(e) : keys.has(e.enc) || (rooms.has(roomOf(e)) && !e.hidden)), own: (e) => keys.has(e.enc) };
