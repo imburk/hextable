@@ -69,12 +69,20 @@ export function hitSpellsOf(e) {
 }
 
 // What the hit alone did, read from the events of a trial run of its damage on a copy of the game (engine/resolve.js `previewStrike`; docs/specs/on-hit.md, Decision 5): the
-// damage that landed on `t` (after Resistance, as the damage event says it) and its main type, and whether it left `t` down (dead, or at 0 Hit Points: a creature kept up by
-// Relentless Rage or the like is not). `t` is the copy's creature, after the damage.
+// weapon's own damage that landed on `t` (after Resistance, as the damage event says it) and its type, the other parts of the hit each by its dice and type (`more`: Divine Favor's 1d4
+// radiant), and whether it left `t` down (dead, or at 0 Hit Points: a creature kept up by Relentless Rage or the like is not). `t` is the copy's creature, after the damage.
+// The weapon's dice are rolled first, before any smite's, so its number is the one the strike deals. The other parts' dice may fall after a smite's in the strike (the dice a lasting effect
+// adds are rolled with the damage, after the smite's), so they are told by their dice, not by a number the strike may not roll (#2102, 3: "12 bludgeoning" said where 7 bludgeoning and 3 radiant landed).
+const diceText = (dice, bonus) => {
+  const by = new Map();
+  for (const d of Array.isArray(dice) ? dice : []) by.set(d.sides, (by.get(d.sides) ?? 0) + 1);
+  const s = [...by].map(([sides, n]) => `${n}d${sides}`).join(' + ');
+  return s ? `${s}${bonus > 0 ? `+${bonus}` : bonus < 0 ? `${bonus}` : ''}` : String(bonus ?? 0);
+};
 export function strikeAlone(events, t) {
   const hits = events.filter((x) => x?.type === 'damage' && x.target === t.id && x.amount > 0);
-  const best = hits.reduce((m, x) => (!m || x.amount > m.amount ? x : m), null);
-  return { total: hits.reduce((n, x) => n + x.amount, 0), dtype: best?.dtype ?? null, down: !!t.dead || !(t.hp > 0) };
+  const own = hits[0] ?? null;
+  return { total: own?.amount ?? 0, dtype: own?.dtype ?? null, more: hits.slice(1).map((x) => ({ dice: diceText(x.dice, x.bonus), dtype: x.dtype ?? null, ...(typeof x.from === 'string' ? { from: x.from } : {}) })), down: !!t.dead || !(t.hp > 0) };
 }
 
 // Is this a creature whose hit may be previewed, and the question after it spared when the hit alone puts it down? Only a foe the party knows of: what the players are sent of a damage

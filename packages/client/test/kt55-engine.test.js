@@ -54,3 +54,11 @@ test('the log keeps a proper map name as written and lowercases a common one', (
   assert.equal(objectLogWords({ name: 'Cell door 2', state: 'broken', stateName: 'broken open' }, n), 'Cell door 2 is now broken open.');
   assert.equal(objectLogWords({ name: 'Iron door', state: 'open', stateName: 'open', actor: 'jed' }, n), 'jed: the iron door is now open.');
 });
+
+test('the smite card gives the weapon\'s damage and each other part by its dice and type (#2102, 3)', async () => {
+  const { dealtText } = await imp('reactionprompt.js');
+  assert.equal(dealtText({ total: 7, dtype: 'bludgeoning' }), ' So far it deals 7 bludgeoning damage; a smite adds to that.');
+  assert.equal(dealtText({ total: 7, dtype: 'bludgeoning', more: [{ dice: '1d4', dtype: 'radiant' }] }), ' So far it deals 7 bludgeoning damage with the weapon, and 1d4 radiant more is still to roll; a smite adds to that.');
+  assert.equal(dealtText({ total: 7, dtype: 'slashing', more: [{ dice: '1d4', dtype: 'radiant' }, { dice: '2d6', dtype: 'fire', from: 'Flame Blade' }] }), ' So far it deals 7 slashing damage with the weapon, and 1d4 radiant and 2d6 fire (Flame Blade) more is still to roll; a smite adds to that.');
+  assert.equal(dealtText({}), '');
+});
