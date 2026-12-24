@@ -2350,10 +2350,10 @@ function refresh() {
   if (friendAsk?.doubt) { hint = doubtWords({ took: name(friendAsk.id), other: name(friendAsk.doubt.other), verb: doubtVerb(), touch: fingerNow() }); friendUi = true; waitFor = null; }       // #1884
   else if (friendAsk) { hint = `${name(friendAsk.id)} is not your enemy. Attack them anyway? (tap them again to confirm)`; friendUi = true; waitFor = null; }       // #1659
   tapLitIds = ED.on ? [] : tapLit ? [...new Set([...(hl.targets ?? []), ...(hl.allies ?? [])])].sort() : [...new Set([...spotLit, ...featLit, ...auxLit])].sort();       // #1839: before the hint, which names the marked one
-  const stands = ED.on ? null : foeAsk(); if (stands && tapUi) { hint = stands.say; tapNow = null; }       // #2109
+  const stands = ED.on ? null : foeAsk(); if (stands && tapUi) hint = stands.say;       // #2109: a cantrip offered beside the weapon stays offered
   keyMark = keepMark(keyMark, { lit: walkPool(), aim: aimKey(mode), turn: turnKeyNow(), sel: selId });       // #1856: with a melee attack armed the foes that need a walk are marked by V too
   if (keyMark && hint && e && !friendUi && !walkShow) hint = `${hint}. ${walkMarkLine(e, keyMark.id) ?? markWords({ ...markInfo(e, keyMark.id), taken: keyMark.taken, touch: fingerNow() })}`;
-  const step = FS.see(S, { on: T.solo && !T.readOnly && !ED.on, mine: endsTurn() }), tip = step && (!hint || tapUi) && mode === MOVE && !owedUi && !llBlocked() ? stepNow(step) : '';       // #2109: a first-steps line, under the hint or alone
+  const step = FS.see(S, { on: T.solo && !T.readOnly && !ED.on, mine: endsTurn() }), tip = step && (!hint || tapUi) && mode === MOVE && !owedUi && !llBlocked() && !(S.conclusion && S.conclusion.published !== true) ? stepNow(step) : '';       // #2109: a first-steps line, under the hint or alone; not while a fight's rewards wait (their button stands there)
   firstTip(tip);
   $('hint').hidden = !hint || questionUp(); if (tip && !questionUp()) $('hint').hidden = false; $('hint-text').textContent = hint; $('hint-text').hidden = !hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = liveStrike(S.entities[selId]);       // #1388: the strike beside an armed cantrip; #1910: as the hero holds now, not as it did when the cantrip was armed
@@ -3385,7 +3385,7 @@ R.onHover = (hex, hit, how) => {
 
 // ---------- controls ----------
 // #2109: a hero's turn with its Action left and a foe it can hit from where it stands is asked about once (firststeps.js `shouldAskEnd`). Returns whether the press only asked. A creature the DM runs by hand is not asked for.
-let endAsked = null;       // { turn, at }: the turn asked about last
+let endAsked = null;       // { turn, at, say }: the turn asked about last
 function hitNow(e) {       // the nearest foe a weapon in hand or an attack cantrip reaches now: its name, or ''
   let best = null;
   for (const f of Object.values(S.entities)) {
@@ -3400,11 +3400,11 @@ function hitNow(e) {       // the nearest foe a weapon in hand or an attack cant
 }
 function askUnused(id) {
   const e = S.entities[id], enc = S.encounter, turn = enc ? `${enc.id ?? ''}/${enc.round}/${enc.turn}/${id}` : null;
-  if (endAsked?.turn === turn) return Date.now() - endAsked.at < END_AGAIN_MS;
+  if (endAsked?.turn === turn) { if (Date.now() - endAsked.at < END_AGAIN_MS) return true; if ($('toast').textContent === endAsked.say) $('toast').hidden = true; return false; }       // answered: the question goes with the turn
   const on = !!e && !e.actions && plays(e) && up(e) && asksEnd(prefs) && !isOffline() && !askedWords() && !(TL.pace === 'wait' && TL.busy());
   if (!on || !enc.budget?.action) return false;
   const foe = hitNow(e); if (!shouldAskEnd({ on, turn, asked: endAsked?.turn, action: true, foe })) return false;
-  endAsked = { turn, at: Date.now() }; toast(endWords(shownName(S, e), foe), true, 6000);
+  const say = endWords(shownName(S, e), foe); endAsked = { turn, at: Date.now(), say }; toast(say, true, 6000);
   return true;
 }
 const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return false; if (askUnused(id)) return false; return !!act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first

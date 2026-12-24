@@ -61,14 +61,17 @@ async function solo(browser, url, label, opts) {
         await page.evaluate((i) => window.hextable.select(i), hero); await waitShown(page, '#turn-end');
         const was = await turnKey(page); await press(page, touch, '#turn-end'); await sleep(700);
         if (await turnKey(page) !== was) throw new Error('the turn ended without a word');
-        const said = await page.textContent('#toast'); if (!/has not acted, and can hit Ogre.*Tap End turn again/.test(said)) throw new Error(`it said "${said}"`);
+        const said = await page.textContent('#toast'); if (!/still has an Action, and can hit Ogre.*Tap End turn again/.test(said)) throw new Error(`it said "${said}"`);
         await shot(page, `${label}-5-end-asks`);
         await press(page, touch, '#turn-end'); await page.waitForFunction((k) => { const E = window.hextable.state.encounter; return !E || `${E.round}/${E.turn}` !== k; }, was, { timeout: 8000 });
         await tipIs(page, null);
+        if (/Tap End turn again/.test(await page.evaluate(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.textContent; }))) throw new Error('the question outlived its turn');
       });
       await run.do('after the fight the last line; Hide tips ends them, over a reload too', async () => {
         await calm(page); await page.evaluate(() => window.hextable.act({ type: 'endEncounter' })); await calm(page);
-        for (let i = 0; i < 5 && await page.evaluate(() => ['cc', 'df', 'rp'].some((x) => { const e = document.getElementById(x); return e && !e.hidden; })); i++) { await page.keyboard.press('Escape'); await page.evaluate(() => document.querySelector('#cc:not([hidden]) [data-cc="close"], #cc:not([hidden]) .cc-x')?.click()); await sleep(300); }
+        await waitShown(page, '#cc-chip'); if (await tip(page)) throw new Error('a line stands while the rewards wait, over their button');
+        await press(page, touch, '#cc-chip'); await waitShown(page, '#cc [data-cc="publish"]'); await press(page, touch, '#cc [data-cc="publish"]'); await calm(page);
+        if (await shown(page, '#cc [data-cc="continue"]')) await press(page, touch, '#cc [data-cc="continue"]');
         await tipIs(page, /^The fight is over\. Tap the die to see your hero/); await shot(page, `${label}-6-after`);
         await press(page, touch, '#tips-hide'); await tipIs(page, null);
         await page.reload(); await wait(page, () => window.hextable?.state?.entities || !document.getElementById('lobby').hidden, null, 15000);

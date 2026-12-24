@@ -1810,5 +1810,25 @@
     ],
     "smoke": [],
     "why": "#2108: groupmove.test.js pins app.js's line for a Party-walk tap past what has been shown"
+  },
+  {
+    "when": [
+      "packages/client/firststeps.js",
+      "packages/client/hostcard.js",
+      "packages/client/armedtap.js",
+      "packages/client/todo.js",
+      "packages/client/todogroups.js",
+      "scripts/smoke/lib.mjs"
+    ],
+    "tests": [
+      "packages/client/test/firststeps.test.js",
+      "packages/client/test/invite-link.test.js",
+      "packages/client/test/endturn-ask.test.js",
+      "packages/client/test/offer-badge.test.js"
+    ],
+    "smoke": [
+      "lobbywait"
+    ],
+    "why": "#2109: the first-steps lines, the invite link, End turn's one question, the offers on the badge and the attack question that waits are pinned in app.js by these; scripts/smoke/firststeps.mjs runs under lobbywait, and every other pass starts with the lines and the question off (lib.mjs `oldHand`)"
   }
 ]

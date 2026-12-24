@@ -79,7 +79,7 @@ export function createFirstSteps({ prefs }) {
 export const asksEnd = (prefs) => { try { return prefs.get(END_ASK_PREF) !== false; } catch { return true; } };
 // `turn`: a key of the turn that is up; `asked`: the key of the turn that was asked about last. Asked at most once in a turn, and only with an Action left and a foe that can be hit now (`foe`, its name).
 export const shouldAskEnd = ({ on = true, turn, asked = null, action = false, foe = '' }) => !!(on && turn && asked !== turn && action && foe);
-export const endWords = (who, foe) => `${who} has not acted, and can hit ${foe} now. Tap End turn again to end the turn.`;
+export const endWords = (who, foe) => `${who} still has an Action, and can hit ${foe} now. Tap End turn again to end the turn.`;
 export const END_AGAIN_MS = 500;       // the second tap of a double tap is the same press, not the answer
 
 // ---------- a character a player offers ----------

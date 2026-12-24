@@ -14,7 +14,7 @@ test('asked with an Action left and a foe that can be hit; not otherwise; never 
   assert.equal(shouldAskEnd({ ...turn, asked: turn.turn }), false, 'asked in this turn already');
   assert.equal(shouldAskEnd({ ...turn, asked: '1/1/3/pip' }), true, 'another turn is asked again');
   assert.equal(shouldAskEnd({ ...turn, on: false }), false); assert.equal(shouldAskEnd({ ...turn, turn: null }), false);
-  assert.equal(endWords('Pip', 'Skeleton 1'), 'Pip has not acted, and can hit Skeleton 1 now. Tap End turn again to end the turn.');
+  assert.equal(endWords('Pip', 'Skeleton 1'), 'Pip still has an Action, and can hit Skeleton 1 now. Tap End turn again to end the turn.');
 });
 
 test('on unless this device turned it off; storage that throws leaves it on', () => {
