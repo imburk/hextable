@@ -221,7 +221,7 @@ export function sellOffer(thing, shop, market, env) {
     return out(buys.magic, v, v, 'magic');
   }
   const lines = [...(shop?.lines ?? []), ...(shop?.lists ?? []).flatMap((lid) => (market?.lists ?? []).find((x) => x?.id === lid)?.lines ?? [])];
-  const line = lines.find((l) => l && !shop?.overrides?.[l.id]?.gone && sameGoods(l, thing));
+  const line = lines.find((l) => l && l.hidden !== true && !shop?.overrides?.[l.id]?.gone && sameGoods(l, thing));   // only goods a player is shown: a hidden line must not move the offer
   if (line) {
     const b = basePrice(line, shop, market, env);
     return b && out(buys[bucket(kindOf(line, env))], b.cp, listPrice(line, shop, market, env), 'line');

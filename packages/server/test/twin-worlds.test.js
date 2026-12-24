@@ -8147,6 +8147,13 @@ const stallTwin = (steps) => twin({
   plain: (w) => w.must({ type: "shopEdit", shop: w.state.shops[0].id, set: { notes: "nothing there" } }),
 });
 
+test("shops (twin): a player selling a thing that only a hidden special names is sent the same as with no such special", () => {
+  const said = [];
+  stallTwin([(w) => { said.push(w.act("Pat", { type: "sell", actor: "fighter", shop: "sh1", item: "Silver Idol" })); }]);
+  assert.equal(said.length, 2);
+  for (const e of said) assert.match(String(e), /makes no offer/);
+});
+
 test("shops (twin): adding, changing and removing a hidden special sends a player what a change to the DM's notes does", () => {
   stallTwin([
     (w) => w.must(w.variant === "hidden" ? { type: "shopEdit", shop: w.state.shops[0].id, override: { idol: { price: "300 GP" } } } : { type: "shopEdit", shop: w.state.shops[0].id, set: { notes: "still nothing" } }),
