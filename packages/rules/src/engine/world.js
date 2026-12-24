@@ -5,7 +5,7 @@ import { HEX, gridOf, col, key, parse, pathTo, reachable, boxMiddle, boxOf, squa
 import { d20Faces, DiceError, die } from '../rng.js';
 import { CONTENT, SPELLS, TILES } from '../content/index.js';
 import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, WORK } from '../effects.js';
-import { apart, apartAt, columnCache, concealed, footprint, FT, gap, ground, groundIn, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sideLevel, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
+import { apart, apartAt, columnCache, concealed, floorBetween, footprint, FT, gap, ground, groundIn, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sideLevel, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
 import { knownAs, memoryOf, objectKnown, sentName, partyView, regionsInSight, rememberedAs, seenName, sightRule, tileSent, unknown, withPartyView, zoneSent } from '../vision.js';
@@ -1774,11 +1774,13 @@ export function aimObject(s, e, name, range, id, ctx, what = 'lock') {
   const o = objectOf(s, id, ctx), its = nameFor(s, o, ctx).toLowerCase();      // a player is told a door by the name players are sent (#1749)
   !e.cond?.blinded || fail(`${e.name} is Blinded and can't see the ${its}.`);
   const level = s.map.levels.find((l) => l.id === o.level), G = gridOf(s.map), m = measure(s, G);
-  const near = level ? objectHexes(o, G).filter((h) => level.tiles[col(h)]).sort((x, y) => m(x, e.pos) - m(y, e.pos))[0] : null;
+  // Measured in three dimensions, by the table's rule for height (`gap`), and seen only with no floor between (#2102, 4: a locked case on the floor above, 30 ft over the caster behind stone, is out of sight).
+  const at = (h) => ({ q: h.q, r: h.r, z: level.z + (level.tiles[col(h)].h ?? 0) });
+  const near = level ? objectHexes(o, G).filter((h) => level.tiles[col(h)]).map(at).sort((x, y) => gap(s, x, e.pos) - gap(s, y, e.pos) || m(x, e.pos) - m(y, e.pos))[0] : null;
   near || fail('No such object.');
-  const d = m(near, e.pos) * FT;
+  const d = gap(s, near, e.pos) * FT;
   d <= range || fail(`The ${its} is ${d} ft away. ${name} reaches ${range} ft.`);
-  clear(s, e.pos, { q: near.q, r: near.r, z: level.z + (level.tiles[col(near)].h ?? 0) }) || fail(`${e.name} can't see the ${its} from here.`);
+  (!floorBetween(s.map, e.pos, near) && clear(s, e.pos, near)) || fail(`${e.name} can't see the ${its} from here.`);
   if (what === 'light') return o;             // what the spell can do to this object is `lightObject`'s (objectsteps.js): a held, huge or hidden one is the DM's, after the cast
   if (what === 'disintegrate') return o;      // what it can do to this object is `disintegrateObject`'s (resolve.js): a magical, held or huge one is the DM's, after the cast
   if (what === 'glyph') { o.glyph && o.state !== 'spent' || fail(`${name} ends a glyph, and the ${its} is none.`); return o; }
