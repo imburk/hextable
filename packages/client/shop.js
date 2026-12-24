@@ -107,8 +107,7 @@ export const buyWhy = (state, shop, line, who, qty, userId) => (line ? whyOf(ask
 
 // What this character carries, each with what the store pays for one: the engine's own answer to a sale, made on a copy as if they stood in the store
 // (`price`, `priceText`), or why there is none (`why`). A name carried twice is one row with how many.
-//   The view does not send a store's markup, and what a store pays for a weapon or armour on its shelf is reckoned before it. Where the price on the shelf is
-// not the pack's own, nobody here can tell which of the two it is reckoned from, so no number is shown and no sale is offered; an offer from the DM settles it.
+//   The view does not send a store's markup: what the store pays a player's own character comes with the shop (`offers`), and the copy supplies only why a sale would be refused.
 export function sellRows(state, shop, who, userId) {
   const e = state?.entities?.[who]; if (!e) return [];
   const goods = [];
@@ -116,12 +115,14 @@ export function sellRows(state, shop, who, userId) {
   for (const g of e.gear ?? []) {
     const name = String(g), had = goods.find((y) => y.gear && y.name.toLowerCase() === name.toLowerCase()); if (had) { had.count++; continue; }
     const pack = PACK().find(([d]) => d.name.toLowerCase() === name.toLowerCase()), line = shop.lines.find((l) => l.name.toLowerCase() === name.toLowerCase());
-    goods.push({ id: name, name, gear: true, kind: pack?.[1] ?? line?.kind ?? 'gear', count: 1, pack: pack?.[0] });
+    goods.push({ id: name, name, gear: true, kind: pack?.[1] ?? line?.kind ?? 'gear', count: 1 });
   }
-  return goods.map(({ gear, pack, ...g }) => {
-    const quote = (shop.quotes ?? []).some((q) => q.sell && q.for === who && q.item === g.id), shelf = pack?.cost ? shop.lines.find((l) => l.item === pack.id) : null;
-    if (!shop.dm && !quote && shelf && shelf.price !== parsePrice(pack.cost)) return { ...g, why: `What ${theShop(shop.name)} pays for ${g.name} is not known here. Ask the DM for an offer.` };
-    const r = ask(state, shop, shop.lines, { type: 'sell', actor: who, item: g.id }, userId, true), sold = r?.ok ? r.events.find((ev) => ev.type === 'sold') : null;
+  return goods.map(({ gear, ...g }) => {
+    // A player is sent what the store would pay (`shop.offers`); the copy the sale is tried on is given it as an offer, so its sentence is for everything else.
+    const known = shop.dm ? null : shop.offers?.[who], cp = known && Object.hasOwn(known, g.id) ? known[g.id] : undefined;
+    const told = cp === undefined ? shop : { ...shop, quotes: [{ sell: true, for: who, item: g.id, price: cp }, ...(shop.quotes ?? []).filter((q) => !(q.sell && q.for === who && q.item === g.id))] };
+    const r = ask(state, told, shop.lines, { type: 'sell', actor: who, item: g.id }, userId, true), sold = r?.ok ? r.events.find((ev) => ev.type === 'sold') : null;
+    if (sold && known && cp === undefined) return { ...g, why: `${theShop(shop.name).replace(/^t/, 'T')} makes no offer for ${g.name}. Ask the DM.` };
     return { ...g, ...(sold ? { price: sold.price, priceText: formatCp(sold.price), why: '' } : { why: whyOf(r) || 'Ask the DM for an offer.' }) };
   }).sort((a, b) => Number(b.price !== undefined) - Number(a.price !== undefined) || a.name.localeCompare(b.name));
 }

@@ -17,7 +17,7 @@ import { spellItems } from '../content/srd52/spell-items.js';
 import { itemName } from '../derive.js';
 import { shownTo } from '../handouts.js';
 import { inArea } from '../space.js';
-import { buysOf, change, cleanPurse, COINS, findLine, formatCoins, formatCp, haggle, haggleDc, haggleOf, kindOf, lintMarket, listPrice,
+import { buysOf, change, cleanPurse, COINS, findLine, formatCoins, formatCp, gearThing, haggle, haggleDc, haggleOf, kindOf, lintMarket, listPrice,
   migrateMarket, parsePrice, pay, purseCp, sellOffer, settle } from '../market.js';
 import { able, control, ent, fail, ownerOf, up } from './shared.js';
 import { nearObject } from './world.js';
@@ -46,6 +46,10 @@ export const noSale = (id) => typeof id === 'string' && SPELL_MADE.has(id);
 export function marketEnv() {
   const P = CONTENT.prices;
   return {
+    named(name) {
+      const low = String(name).toLowerCase();
+      return [...Object.values(CONTENT.weapons), ...Object.values(CONTENT.armour), ...Object.values(CONTENT.items).filter((d) => !d.variant && !d.base)].find((d) => d.name.toLowerCase() === low)?.id ?? null;
+    },
     item(id) {
       if (typeof id !== 'string') return null;
       if (own(CONTENT.weapons, id)) return { name: CONTENT.weapons[id].name, kind: 'weapon', cost: CONTENT.weapons[id].cost };
@@ -290,7 +294,7 @@ function pointsPrice(was, points, sell, cap) {
   return Number.isSafeInteger(cap) ? Math.max(was, Math.min(p, cap)) : p;
 }
 // What a character carries that may be sold: a magic item on its sheet by key, else a name in `gear`.
-function carried(e, item) {
+function carried(e, item, shop, market) {
   (typeof item === 'string' && item.trim() && item.length <= 80) || fail('Name the item.');
   const x = e.sheet && Array.isArray(e.sheet.items) ? e.sheet.items.find((y) => y?.id === item) : null;
   if (x) return { key: x.id, x, name: itemName(CONTENT.items[x.item], x), thing: { item: x.item, base: x.base, spell: x.spell } };
@@ -298,8 +302,7 @@ function carried(e, item) {
   g !== undefined || fail(`${e.name} has no ${item.trim()}.`);
   // A name that is a pack item's own (a weapon, armour, or a magic item with no variant: "Potion of Healing" typed in or bought by a
   // character with no sheet) is sold as that item, so it fetches what the item fetches.
-  const pack = [...Object.values(CONTENT.weapons), ...Object.values(CONTENT.armour), ...Object.values(CONTENT.items).filter((d) => !d.variant && !d.base)].find((d) => d.name.toLowerCase() === String(g).toLowerCase());
-  return { key: String(g), name: String(g), thing: pack ? { item: pack.id } : { name: String(g) } };
+  return { key: String(g), name: String(g), thing: gearThing(String(g), shop, market, marketEnv()).thing };
 }
 
 export const handlers = {
@@ -487,7 +490,7 @@ export const handlers = {
     const market = marketOfShop(s, shop), env = marketEnv();
     let key, name, base, cap = null;
     if (sell) {
-      const c = carried(e, a.item);
+      const c = carried(e, a.item, shop, market);
       !(c.x && noSale(c.x.item)) || fail(`${c.name} was made by a spell and has no price: it can't be sold.`);
       key = c.key; name = c.name;
       const offer = sellOffer(c.thing, shop, market, env);
@@ -608,7 +611,7 @@ export const handlers = {
     const shop = shopFor(s, a.shop, ctx, 'store'), e = ent(s, a.actor);
     shopper(s, e, ctx);
     where(s, shop, e, ctx);
-    const c = carried(e, a.item);
+    const c = carried(e, a.item, shop, marketOfShop(s, shop));
     !(c.x && noSale(c.x.item)) || fail(`${c.name} was made by a spell and has no price: it can't be sold.`);
     const qty = c.x ? qtyArg(a.qty, 1) : qtyArg(a.qty, (e.gear ?? []).filter((n) => String(n).toLowerCase() === c.key.toLowerCase()).length);
     if (c.x) (c.x.equipped !== true && c.x.attuned !== true) || fail(`Take ${c.name} off first.`);

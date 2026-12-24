@@ -201,6 +201,23 @@ export function listPrice(line, shop, market, env) {
 const bucket = (kind) => (kind === 'magic' ? 'magic' : kind === 'trade' || kind === 'valuable' ? 'trade' : 'equipment');
 const sameGoods = (l, thing) => (l.item ? l.item === thing.item : !thing.item && typeof thing.name === 'string' && typeof l.name === 'string' && l.name.toLowerCase() === thing.name.toLowerCase());
 
+// The goods of a shop that a player is shown: its own lines and its lists', without the hidden ones and those taken off.
+export const shownLines = (shop, market) => [...(shop?.lines ?? []), ...(shop?.lists ?? []).flatMap((lid) => (market?.lists ?? []).find((x) => x?.id === lid)?.lines ?? [])]
+  .filter((l) => l && l.hidden !== true && !shop?.overrides?.[l.id]?.gone);
+
+// What a name in `gear` is to a store: { thing } as `sellOffer` takes it. `env.named(name)` is the id of the pack item of that name, or a falsy value.
+export function gearThing(name, shop, market, env) {
+  const id = env?.named?.(name);
+  return { thing: id ? { item: id } : { name } };
+}
+
+// What a store would pay this creature for one of each thing it carries, by the DM's offer where there is one: { [sheet key or gear name]: copper }; what gets no offer is left out.
+export function offersTo(e, shop, market, env) {
+  const one = (key, thing) => { const q = (shop?.quotes ?? []).find((x) => x.sell && x.for === e.id && x.item === key), cp = q ? q.price : sellOffer(thing, shop, market, env)?.cp; return cp === undefined ? [] : [[key, cp]]; };
+  return Object.fromEntries([...(e.sheet?.items ?? []).flatMap((x) => one(x.id, { item: x.item, base: x.base, spell: x.spell })),
+    ...(e.gear ?? []).flatMap((g) => one(String(g), gearThing(String(g), shop, market, env).thing))]);
+}
+
 // What a store offers by itself for something the party carries: `thing` is { item?, name?, base?, spell?, kind? }.
 // Magic items: `buys.magic` percent of the SRD value (never the shop's markup or a line's own price; no offer when `buys.magic` is null or
 // the item has no value, as an Artifact). Otherwise a line of the shop for the same goods: its price before markup times `buys` for its kind;
@@ -220,8 +237,7 @@ export function sellOffer(thing, shop, market, env) {
     const v = unitValue({ item: thing.item, base: thing.base, spell: thing.spell }, env);
     return out(buys.magic, v, v, 'magic');
   }
-  const lines = [...(shop?.lines ?? []), ...(shop?.lists ?? []).flatMap((lid) => (market?.lists ?? []).find((x) => x?.id === lid)?.lines ?? [])];
-  const line = lines.find((l) => l && l.hidden !== true && !shop?.overrides?.[l.id]?.gone && sameGoods(l, thing));   // only goods a player is shown: a hidden line must not move the offer
+  const line = shownLines(shop, market).find((l) => sameGoods(l, thing));   // only goods a player is shown: a hidden line must not move the offer
   if (line) {
     const b = basePrice(line, shop, market, env);
     return b && out(buys[bucket(kindOf(line, env))], b.cp, listPrice(line, shop, market, env), 'line');

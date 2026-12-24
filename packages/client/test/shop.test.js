@@ -136,13 +136,14 @@ test('Sell: magic items on the sheet at the store\'s percent, and the DM\'s offe
   assert.equal(SH.sellRows(b.v, b.shop, 'fighter', 'pat').find((r) => r.id === row.id).priceText, '40 GP');
 });
 
-test('Sell: a weapon on a marked-up shelf has no number (the markup is not sent), until the DM makes an offer', () => {
+test('Sell: a weapon on a marked-up shelf has the coins the engine pays (sent with the shop, the markup is not), and the DM\'s offer wins', () => {
   const { s, shop: id } = table();
   s.entities.fighter.gear = ['Longsword', 'Rope'];
   ok(apply(s, { type: 'shopEdit', shop: id, set: { markup: 200 } }, DM));
-  const a = seen(s), rows = SH.sellRows(a.v, a.shop, 'fighter', 'pat'), sword = rows.find((r) => r.name === 'Longsword');
-  assert.equal(sword.price, undefined); assert.match(sword.why, /Ask the DM/);
-  assert.equal(rows.find((r) => r.name === 'Rope').priceText, '5 SP');
+  const a = seen(s), sword = SH.sellRows(a.v, a.shop, 'fighter', 'pat').find((r) => r.name === 'Longsword');
+  assert.deepEqual([sword.priceText, sword.why, a.shop.markup], ['7 GP 5 SP', '', undefined]);
+  assert.equal(viewEvents(ok(apply(structuredClone(s), SH.sellButton(a.v, a.shop, sword, 'fighter', 'pat').action, PAT)).events, s, PAT).find((e) => e.type === 'sold').price, sword.price);
+  assert.deepEqual(Object.keys(a.shop.offers), ['fighter']); assert.deepEqual(Object.keys(seen(s, KIM).shop.offers), ['rogue']);
   ok(apply(s, { type: 'quote', shop: id, for: 'fighter', item: 'Longsword', sell: true, price: '8 GP' }, DM));
   const b = seen(s);
   assert.equal(SH.sellRows(b.v, b.shop, 'fighter', 'pat').find((r) => r.name === 'Longsword').priceText, '8 GP');
