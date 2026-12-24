@@ -5,6 +5,9 @@
 // The top half is pure (no page, no storage), so a test can run it and so can the smoke helper (scripts/smoke/lib.mjs asks `panelFor` which panel a lobby id is in,
 // and opens it before it taps). The bottom half wires the page.
 
+import { sessionKeeper } from './windowseat.js';
+import { tryAgainFor } from './startflow.js';
+
 export const CHOICES = [
   { id: 'play', label: 'Play', note: 'Join a game, or play on your own' },
   { id: 'host', label: 'Host', note: 'Run a table as the DM' },
@@ -72,6 +75,20 @@ export function initStartScreen({ onChange = () => {}, doc = globalThis.document
   const btn = Object.fromEntries(IDS.map((id) => [id, get(`start-${id}`)]));
   const panel = Object.fromEntries(IDS.map((id) => [id, get(`start-${id}-panel`)]));
   let current = null;
+  // #2104: a DM whose table the server refused is offered it again where he hosts. The button does what Rejoin does, and shows only while Rejoin does.
+  const keeper = sessionKeeper(), box = doc.createElement('div'), note = doc.createElement('p'), row = doc.createElement('div'), again = doc.createElement('button');
+  box.id = 'host-tryagain-box'; box.hidden = true; note.id = 'host-tryagain-note'; note.className = 'note'; row.className = 'row'; again.id = 'host-tryagain'; again.type = 'button';
+  again.addEventListener('click', () => get('lobby-rejoin').click());
+  row.append(again); box.append(note, row); panel.host.prepend(box);
+  const offer = () => {
+    const o = get('lobby-remember').hidden ? null : tryAgainFor(keeper.mine() ?? keeper.suggestion());
+    box.hidden = !o; if (o) { note.textContent = o.note; again.textContent = o.button; }
+  };
+  const Watch = doc.defaultView?.MutationObserver;
+  if (Watch) {            // the page says Rejoin or not, then its message (app.js showLobby)
+    const w = new Watch(offer);
+    w.observe(get('lobby-remember'), { attributes: true, attributeFilter: ['hidden'] }); w.observe(get('lobby-msg'), { childList: true });
+  }
   function show(id) {
     current = IDS.includes(id) ? id : null;
     for (const c of IDS) {
@@ -83,6 +100,7 @@ export function initStartScreen({ onChange = () => {}, doc = globalThis.document
     const where = nameWhere(current);
     if (where && name.parentNode !== panel[where]) panel[where].prepend(name);
     card.classList.toggle('start-open', !!current);
+    offer();
     onChange(current);
     return current;
   }

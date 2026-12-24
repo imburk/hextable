@@ -310,3 +310,9 @@ export async function deliverHostModule(pick, io) {
   if (!r.ok) return { ok: false, added: true, alias: a.alias, text: `${a.title ?? pick.title} was added but the party was not taken to it${r.why ? `: ${r.why}` : ''}. Begin it from Scenes and handouts.` };
   return { ok: true, alias: a.alias, title: a.title ?? pick.title, notes: a.notes ?? [] };
 }
+
+// ---------- a seat the server refused, kept (#2104; windowseat.js `keepRefused`) ----------
+export const TRY_AGAIN = 'Try my table again';
+/** The Host panel's offer for the seat Rejoin would take: { button, note } for a DM's seat the server answered "no longer available" to, else null. */
+export const tryAgainFor = (seat) => (seat?.dm && seat.refused && seat.code
+  ? { button: TRY_AGAIN, note: `The server did not have table ${seat.code} when this device asked. It is still kept here.` } : null);

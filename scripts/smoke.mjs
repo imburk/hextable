@@ -79,7 +79,7 @@ const REGISTRY = {
   actionpanel: ['actionpanel', 'restcard'],
   paneltabs: ['paneltabs'],
   items: ['items'],
-  link: ['link'],
+  link: ['link', 'restart'],       // restart (#2104) has a server of its own
   square: ['square'],
   formation: ['formation', 'groupmove'],
   mychars: ['mychars'],
