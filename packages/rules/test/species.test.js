@@ -219,7 +219,7 @@ test("validate: the species' sentences", () => {
     assert.ok(v({ id: "stonefolk", lineage: "granite", choices: { "old-craft": "lore" } }, { size: "small" }).includes("A Stonefolk is Medium."));
     assert.ok(v({ id: "stonefolk", lineage: "granite", choices: { "old-craft": "lore" } }, { speed: 30 }).includes("Speed comes from the species: a Stonefolk has 25 ft. Take the sheet's own Speed out."));
     // The shape, an unknown id, and a homebrew id of the wrong shape.
-    assert.ok(v("stonefolk").includes("Its species is { id, lineage?, ability?, choices?, spells? }: the species, its lineage, the ability its spells use, its features' choices, and the spells a feature leaves to pick."));
+    assert.ok(v("stonefolk").includes("Its species is { id, lineage?, ability?, choices?, spells?, spellsAt? }: the species, its lineage, the ability its spells use, its features' choices, and the spells a feature leaves to pick."));
     assert.ok(v({ id: "stonefolk", lineage: "granite", spells: [] }).some((p) => p.startsWith("Its species' spells name the spells picked for a feature")), "since SP3 (S2) `spells` is a field of the sheet's species, and a list is not its shape");
     assert.ok(v({ id: "stonefolk", lineage: "granite", colour: "red" }).some((p) => p.startsWith("Its species is { id")));
     assert.ok(v({ id: "no-such-species" }).includes("There is no species \"no-such-species\" in the game: choose Dragonborn (dragonborn), Dwarf (dwarf), Elf (elf), Gnome (gnome), Goliath (goliath), Halfling (halfling), Human (human), Orc (orc), Tiefling (tiefling), Stonefolk (stonefolk), Glimmerkin (glimmerkin)."));
