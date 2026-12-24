@@ -276,3 +276,25 @@ export const PAST_EDGE_WORDS = 'The DM has not shown that yet.';
 export function pastEdge(spots, { at = null, near = PAST_NEAR_PX } = {}) {
   return pastOpenWay([{ id: 'edge', name: '', spots }], { at, near }) ? PAST_EDGE_WORDS : '';
 }
+
+// ---------- #2103 (KT55) ----------
+// With nothing armed a phone tap on a foe drawn behind a hero picked the hero: the ray meets the hero's finger-wide cylinder first. A point on the drawn figure itself (as `marginTap` draws it, without
+// the finger's margin) of a foe is the foe's, unless it is on the lower half of the picked friend's own figure (`SELF_CORE`: its feet and trunk stay its). `picked`: the creature the tap came to; `along`
+// and `under` as the renderer reports them; `body(id)`: its `bodyOf`; `foe(id)`: a living foe of the picked creature. Returns the creature the tap means. Pure.
+export const onFigure = (at, body) => alongBody(at, body) !== null && !marginTap(at, body, { pointer: 'touch' });
+export function foeFigure(picked, { along = [], under = [], at = null, body = () => null, foe = () => false } = {}) {
+  if (!picked || foe(picked)) return picked;
+  const mine = body(picked);
+  if (onFigure(at, mine) && alongBody(at, mine) <= SELF_CORE) return picked;
+  return [...along, ...under].find((id) => id !== picked && foe(id) && onFigure(at, body(id))) ?? picked;
+}
+// A tap past what the party has been shown names an open way only where that way is really between the hero and the tapped cell (`between(way)`); beside the line, the words name no door. '' where no
+// open way is near the finger (`pastOpenWay`): the caller's other words.
+export const PAST_FAR_WORDS = 'You have not seen that far. Step closer.';
+export function pastWayWords(ways, { at = null, between = () => false } = {}) {
+  const way = pastOpenWay((ways ?? []).filter(between), { at });
+  if (way) return pastWays(way);
+  return pastOpenWay(ways, { at }) ? PAST_FAR_WORDS : '';
+}
+// At a fight's start: is the creature up on another storey than the one selected, whose ceiling (app.js: its height and 9 ft) would leave the camera away from the fight? Pure.
+export const otherStorey = (sel, up) => !!up?.pos && (!sel?.pos || Math.abs((sel.pos.z ?? 0) - (up.pos.z ?? 0)) >= 9);

@@ -79,7 +79,7 @@ const REGISTRY = {
   actionpanel: ['actionpanel', 'restcard'],
   paneltabs: ['paneltabs'],
   items: ['items'],
-  link: ['link'],
+  link: ['link', 'restart'],       // restart (#2104) has a server of its own
   square: ['square'],
   formation: ['formation', 'groupmove'],
   mychars: ['mychars'],
@@ -104,7 +104,7 @@ const REGISTRY = {
   todo: ['todo', 'todocards', 'waitnote'],
   spawnfind: ['spawnfind'],
   levelup: ['levelup'],
-  followfight: ['followfight'],
+  followfight: ['followfight', 'joincard'],       // #2103: joincard
   fly: ['fly'],
   leap: ['leap'],
   wallpick: ['wallpick'],

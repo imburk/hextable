@@ -17,7 +17,7 @@ import { standingOut } from './shared/engine/encounter.js';
 import { ARENA_RADIUS } from './shared/engine/shared.js';
 import { aloft } from './shared/engine/world.js';
 import { gridOf } from './shared/grid.js';
-import { under, regionAt, unseenCreature } from './shared/space.js';
+import { nearLevel, under, regionAt, unseenCreature } from './shared/space.js';
 import { esc } from './esc.js';
 
 export const SAY_MAX = 500;
@@ -321,7 +321,7 @@ export function fightPlan(s, ids, include = [], { levels = null, rooms = [] } = 
   if (!s?.map || s.map.holding || s.encounter) return null;
   const G = gridOf(s.map), foes = list(ids).map((id) => s.entities?.[id]).filter((e) => e && !e.dead && e.pos);
   if (!foes.length) return null;
-  const lv = (e) => under(s.map, e.pos)?.level.id ?? null, on = (e) => !levels?.length || levels.includes(lv(e));
+  const lv = (e) => under(s.map, e.pos)?.level.id ?? null, on = (e) => !levels?.length || levels.includes(lv(e)) || nearLevel(s.map, e.pos, new Set(levels));      // a step from the fight's level, as the engine takes it (#2102, 2)
   const inRoom = (e) => { const l = lv(e); return !!l && rooms.includes(regionAt(s.map, l, e.pos)?.id); };
   const party = partyOf(s).filter((e) => on(e) && (include.includes(e.id) || inRoom(e) || foes.some((f) => G.dist(e.pos, f.pos) <= NEAR)));
   if (!party.length) return null;
@@ -359,9 +359,20 @@ export function roomsShown(s, ids, plan) {
   return out;
 }
 // What the card asks before a staged start, or '' when it shows nothing new (no hidden creature of its own, no room): the hidden ones and the rooms it shows (#2078, #2093).
+// The count is of every creature the start will show (#2102, 2: the card said 2 where 6 were shown): the hidden ones, and the others that stand, in the arena, where the party has not been shown (in a room the start shows).
 export function startAsk(s, fights) {
-  const ids = fights.flatMap((f) => f.ids), n = hiddenOf(s, ids).length, rooms = roomsShown(s, ids, stagedFight(s, fights).plan);
+  const ids = fights.flatMap((f) => f.ids), plan = stagedFight(s, fights).plan, n = shownOf(s, ids, plan).length, rooms = roomsShown(s, ids, plan);
   return n || rooms.length ? askWords(n, rooms) : '';
+}
+// Every living creature among `ids` that a staged start will show the players: one the DM hid, or one in the arena where the party has not been shown. -> ids.
+export function shownOf(s, ids, plan) {
+  const map = s?.map, G = map ? gridOf(map) : null;
+  return list(ids).filter((id) => {
+    const e = s?.entities?.[id];
+    if (!e || e.dead) return false;
+    if (e.hidden) return true;
+    return !!(plan && e.pos && !e.melded && G.dist(plan.center, e.pos) <= plan.radius && unseenCreature(map, e));
+  });
 }
 // The hidden ones among a staged fight's living creatures: the card says that starting shows them, and asks first (#2078).
 export const hiddenOf = (s, ids) => list(ids).filter((id) => s?.entities?.[id]?.hidden && !s.entities[id].dead);

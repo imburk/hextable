@@ -164,6 +164,22 @@ export function regionAt(map, levelId, h) {
 }
 // May players be sent this hex of this level?
 export const shown = (map, levelId, h) => { const r = regionAt(map, levelId, h); return !r || !!r.revealed; };
+// The level a side of a door is on (#2102, 1): a door drawn on one level may have one of its sides in a column that level has no tile in, where another level's floor comes up within a step of the
+// door's own floor (the head of a stair from a cellar, at -2.5 ft under a ground-floor door). That side is the cell of that level; with no tile on the door's level and none within a step, null.
+// `floorZ` is the height of the door's floor (its level's base and the tile it stands on).
+export function sideLevel(map, levelId, h, floorZ) {
+  const own = map.levels.find((l) => l.id === levelId);
+  if (own?.tiles[col(h)]) return levelId;
+  const near = surfaces(map, h).filter((sf) => Math.abs(sf.z - floorZ) <= STEP_MAX).sort((a, b) => Math.abs(a.z - floorZ) - Math.abs(b.z - floorZ))[0];
+  return near ? near.level.id : null;
+}
+// Does this position stand within a step of a floor of one of these levels, in its own cell or one beside it (#2102, 2: the head of a stair from the cellar, at -2.5 ft beside the yard)? A creature there is
+// at that level's edge, a step from walking onto it: a staged fight on that level takes it as it takes one standing on the level. One on a floor over or under that level is not.
+export function nearLevel(map, pos, levels) {
+  if (!pos || !levels?.size) return false;
+  const G = gridOf(map), z = pos.z ?? 0;
+  return [{ q: pos.q, r: pos.r }, ...G.neighbors(pos)].some((h) => map.levels.some((l) => levels.has(l.id) && l.tiles[col(h)] && Math.abs(l.z + (l.tiles[col(h)].h ?? 0) - z) <= STEP_MAX));
+}
 // Is this position somewhere the players have not seen yet?
 export const unseenAt = (map, pos) => { const sf = under(map, pos); return !!sf && !shown(map, sf.level.id, pos); };
 // A creature the players are not told about: the DM hid it, it took the Hide action and nobody in

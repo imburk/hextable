@@ -5,14 +5,14 @@ import { HEX, gridOf, col, key, parse, pathTo, reachable, boxMiddle, boxOf, squa
 import { d20Faces, DiceError, die } from '../rng.js';
 import { CONTENT, SPELLS, TILES } from '../content/index.js';
 import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, WORK } from '../effects.js';
-import { apart, apartAt, columnCache, concealed, footprint, FT, gap, ground, groundIn, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
+import { apart, apartAt, columnCache, concealed, floorBetween, footprint, FT, gap, ground, groundIn, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
-import { knownAs, memoryOf, objectKnown, sentName, partyView, regionsInSight, rememberedAs, seenName, sightRule, tileSent, unknown, withPartyView, zoneSent } from '../vision.js';
+import { knownAs, memoryOf, objectKnown, sentName, levelOfSide, partyView, regionsInSight, rememberedAs, seenName, sightRule, tileSent, unknown, withPartyView, zoneSent } from '../vision.js';
 import { EDITS, firings, lintMap, OVERGROWN_COST } from '../map.js';
 import { canSee, hiddenFrom, lightSources } from '../sight.js';
 import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
-import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
+import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, plainName, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
 import { inspireReroll, onceRolled } from './rolls.js';       // Heroic Inspiration on Initiative; a mover read as the party knows of it but for its hiding (rolls.js imports nothing of this module)
 import { confusedNow, effectsOf, endEffect, restamp } from '../durations.js';
@@ -992,7 +992,12 @@ export function showPlace(s, e, ev) {
 
 // ---------- objects ----------
 // May players know about this object? It must touch a hex they have been shown.
-export const objectShown = (map, o) => !objectDef(o).states[o.state].hidden && objectHexes(o, gridOf(map)).some((h) => !!map.levels.find((l) => l.id === o.level)?.tiles[col(h)] && shown(map, o.level, h));
+// A side of a door in a column its own level has no tile in counts on the level whose floor there is within a step of the door's, in a room the party has been shown (vision.js `levelOfSide`, #2102: a stair head
+// from the cellar under a ground-floor door), so the door is shown once the stair head is.
+export const objectShown = (map, o) => {
+  if (objectDef(o).states[o.state].hidden) return false;
+  return objectHexes(o, gridOf(map)).some((h) => { const id = levelOfSide(map, o, h); return !!id && shown(map, id, h); });
+};
 export const objectOf = (s, id, ctx = null) => {
   const o = s.map.objects.find((x) => x.id === id);
   return (o && (!ctx || ctx.role === 'dm' || ((sightRule(s) === 'rooms' ? objectShown(s.map, o) : objectKnown(s, o)) && pileOpen(o))) && o) || fail('No such object.');
@@ -1000,7 +1005,9 @@ export const objectOf = (s, id, ctx = null) => {
 export const objectName = (o) => o.name ?? objectDef(o).name;
 // The name of an object as the players are told it (#1749, vision.js `nameSent`): a door's own name only once the rooms on both sides of it are shown, else its kind's. `nameFor` is the name a refusal
 // uses: the DM (and the engine's own callers, which hand no `ctx`) are answered by the name it was given, a player by the one players are told.
-export const toldName = (s, o) => sentName(s.map, o);
+export const toldName = (s, o) => plainName(o, sentName(s.map, o));      // a bracketed note to the DM is not told (#2102, 5)
+// An event about an object whose own name players are not told now (#2102, 5): stamped, so its line keeps the name they were told when it happened (view-events.js `told`), not one learned later in the same action or after.
+export const unnamedNow = (s, o) => (o.name !== undefined && sentName(s.map, o) !== o.name ? { unnamed: true } : {});
 export const nameFor = (s, o, ctx) => (!ctx || ctx.role === 'dm' ? objectName(o) : toldName(s, o));
 // The pits dug in the map (`sunk`: resolve.js `intoPit`): `level|column` to the height of its bottom, or null if none is dug. Climbing gear the engine can name: a Climber's Kit in the creature's gear (the SRD's
 // kit of boot tips, gloves, pitons and a harness). A rope, or a creature at the top of the pit to lower one, is not read by anything: the DM moves the creature out (`place`).
@@ -1165,7 +1172,7 @@ export function setObject(s, o, state, ev, by = null, verb = null, off = null) {
     }
     const was = x.state;       // #1726: the state it leaves is told (the log says "unlocked", not the new state's name), but never a hidden one: a covered trap's key would say it was a trap
     x.state = st;
-    ev.push({ type: 'object', object: x.id, name: objectName(x), state: st, stateName: objectDef(x).states[st].name, ...(was !== st && objectDef(x).states[was] && !objectDef(x).states[was].hidden ? { was } : {}), ...(by && i === 0 ? { actor: by.id } : {}), ...(verb && i === 0 ? { verb } : {}) });
+    ev.push({ type: 'object', object: x.id, name: objectName(x), ...unnamedNow(s, x), state: st, stateName: objectDef(x).states[st].name, ...(was !== st && objectDef(x).states[was] && !objectDef(x).states[was].hidden ? { was } : {}), ...(by && i === 0 ? { actor: by.id } : {}), ...(verb && i === 0 ? { verb } : {}) });
   });
   // What was left is told to the DM alone: the links a step or a turn would have fired (`off`), and the links that name the way the creature opened the object (`use`, #1585), each with its own reason.
   for (const byUse of [false, true]) {
@@ -1276,7 +1283,9 @@ export function objectStep(s, id, of, state, ev, from = undefined) {
 // a wall): the same test as for handing something to a creature (`walled`: not Total Cover), from any part of
 // the user to the thing's cell, unless the user stands on it. A door is on its wall, so that is not asked of one.
 export function nearObject(s, e, o) {
-  const level = s.map.levels.find((l) => l.id === o.level), z = level.z + (level.tiles[col(o.at)]?.h ?? 0);
+  const level = s.map.levels.find((l) => l.id === o.level);
+  if (!level) return false;      // a player's map with nothing of the object's level sent (view-map.js sends the level of every object it sends, #2102)
+  const z = level.z + (level.tiles[col(o.at)]?.h ?? 0);
   if (!ground(s.map, e.pos) || Math.abs(e.pos.z - z) > STEP_MAX) return false;
   const G = gridOf(s.map), seg = objectSegment(o, G);
   let near;
@@ -1766,11 +1775,13 @@ export function aimObject(s, e, name, range, id, ctx, what = 'lock') {
   const o = objectOf(s, id, ctx), its = nameFor(s, o, ctx).toLowerCase();      // a player is told a door by the name players are sent (#1749)
   !e.cond?.blinded || fail(`${e.name} is Blinded and can't see the ${its}.`);
   const level = s.map.levels.find((l) => l.id === o.level), G = gridOf(s.map), m = measure(s, G);
-  const near = level ? objectHexes(o, G).filter((h) => level.tiles[col(h)]).sort((x, y) => m(x, e.pos) - m(y, e.pos))[0] : null;
+  // Measured in three dimensions, by the table's rule for height (`gap`), and seen only with no floor between (#2102, 4: a locked case on the floor above, 30 ft over the caster behind stone, is out of sight).
+  const at = (h) => ({ q: h.q, r: h.r, z: level.z + (level.tiles[col(h)].h ?? 0) });
+  const near = level ? objectHexes(o, G).filter((h) => level.tiles[col(h)]).map(at).sort((x, y) => gap(s, x, e.pos) - gap(s, y, e.pos) || m(x, e.pos) - m(y, e.pos))[0] : null;
   near || fail('No such object.');
-  const d = m(near, e.pos) * FT;
+  const d = gap(s, near, e.pos) * FT;
   d <= range || fail(`The ${its} is ${d} ft away. ${name} reaches ${range} ft.`);
-  clear(s, e.pos, { q: near.q, r: near.r, z: level.z + (level.tiles[col(near)].h ?? 0) }) || fail(`${e.name} can't see the ${its} from here.`);
+  (!floorBetween(s.map, e.pos, near) && clear(s, e.pos, near)) || fail(`${e.name} can't see the ${its} from here.`);
   if (what === 'light') return o;             // what the spell can do to this object is `lightObject`'s (objectsteps.js): a held, huge or hidden one is the DM's, after the cast
   if (what === 'disintegrate') return o;      // what it can do to this object is `disintegrateObject`'s (resolve.js): a magical, held or huge one is the DM's, after the cast
   if (what === 'glyph') { o.glyph && o.state !== 'spent' || fail(`${name} ends a glyph, and the ${its} is none.`); return o; }

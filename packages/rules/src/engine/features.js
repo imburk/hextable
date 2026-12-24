@@ -10,13 +10,13 @@ import { leaveForm, takeForm } from '../forms.js';
 import { breakConcentration, breakFree, effectsOf, escapeParts, endEffect, shakeParts, shaken, startEffect, tick, turnKey, useUp } from '../durations.js';
 import { apart, FT, ground, overlapAt } from '../space.js';
 import { canSee, coverOf, hiddenFrom, sees } from '../sight.js';
-import { barriers, objectDef } from '../walls.js';
+import { barriers, objectDef, theName } from '../walls.js';
 import { conditionName, conditionPhrase, countsFor, incapacitatedBy, modifiers, speedOf } from '../modifiers.js';
 import { able, actTime, castAbilOf, control, current, dying, ent, fail, featOf, fleetFree, hostile, inFight, living, magicBar, mod, need, ownerOf, payAction, extraLeft, rollDice, RuleError, spellStats, up, walled } from './shared.js';
 import { instruction, reactionsOf } from '../reactions.js';
 import { unknown } from '../vision.js';
 import { dawn } from './rests.js';
-import { aimFeature, featureAimAt, poolAim, detecting, finding, findDC, findsFor, magicCheck, magicSensed, fitsOn, nameFor, nearObject, objectName, objectOf, objectShown, seePiles, setObject, unhide } from './world.js';
+import { aimFeature, featureAimAt, poolAim, detecting, finding, findDC, findsFor, magicCheck, magicSensed, fitsOn, nameFor, nearObject, objectName, objectOf, objectShown, seePiles, setObject, unhide, unnamedNow } from './world.js';
 import { leftInGear, leftOnSheet, spendOne, stockOf } from './characters.js';
 import { abilityCheck, boundEffect, checkBonus, checkSit, GRANTS, grantOf, deathSavesOver, cure, heal, passive, settle, stabilise, tempHp } from './rolls.js';
 import { checkEnd, confusedOnly, endHold, objectEffects, resolve } from './resolve.js';
@@ -579,9 +579,9 @@ export const handlers = {
     up(e) || fail(`${e.name} is down.`);
     able(e);
     // A refusal names the object as its asker may be told it (#1749: a player, a door by the name players are sent); the events carry the name it was given, and view-events.js tells players theirs.
-    const o = objectOf(s, a.object, ctx), def = objectDef(o), name = objectName(o), said = nameFor(s, o, ctx), the = `The ${said.toLowerCase()}`;
+    const o = objectOf(s, a.object, ctx), def = objectDef(o), name = objectName(o), said = nameFor(s, o, ctx), inLine = theName(o, said), the = inLine[0].toUpperCase() + inLine.slice(1);      // an object's own name as written, a kind's lowercased (#2102, 5)
     const u = def.use.find((x) => x.id === a.verb) || fail(`${the} can't be used that way.`);
-    nearObject(s, e, o) || fail(`${e.name} is too far from the ${said.toLowerCase()}.`);
+    nearObject(s, e, o) || fail(`${e.name} is too far from ${inLine}.`);
     u.from.includes(o.state) || fail(`${the} is ${def.states[o.state].name}.`);
     if (u.key) {
       o.key || fail(`${the} has no lock.`);
@@ -604,7 +604,7 @@ export const handlers = {
     }
     if (u.check) {
       const c = u.check, dc = o.dc?.[u.id] ?? c.dc, r = abilityCheck(s, e, c, false, [], [], { ev, dc });
-      ev.push({ type: 'check', id: e.id, ability: c.ability, ...(c.skill ? { skill: c.skill } : {}), ...(c.tool ? { tool: c.tool } : {}), ...r, dc, success: r.total >= dc, what: `${u.name}: ${name}`, object: o.id });
+      ev.push({ type: 'check', id: e.id, ability: c.ability, ...(c.skill ? { skill: c.skill } : {}), ...(c.tool ? { tool: c.tool } : {}), ...r, dc, success: r.total >= dc, what: `${u.name}: ${name}`, object: o.id, ...unnamedNow(s, o) });
       if (r.total < dc) {
         // What a failed check does (`onFail`, #1577: the Poisoned Needle, "on a failed check, the creature triggers the trap"): the state it goes to and the steps it runs, as a use that worked does. The item it costs is kept.
         if (u.onFail?.to) setObject(s, o, u.onFail.to, ev, e, u.id);

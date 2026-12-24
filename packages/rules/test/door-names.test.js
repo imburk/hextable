@@ -114,8 +114,32 @@ test("the lines about the door are told to players by its kind's name, and to th
   assert.equal(patCheck.what, "Pick the lock: Wooden door");
   assert.equal(patCheck.object, undefined);
   assert.equal(patCheck.total, dmCheck.total, "the roll itself is told as before");
-  // Read again once the room is revealed (the record), the same lines give its name: the name is no secret then.
+  // Read again once the room is revealed, the same lines keep the name they were told by when they happened (#2102, 5: one name for a door in all the lines of a try); lines after the reveal give its name.
   must(s, { type: "revealRegion", region: "east" });
-  assert.equal(viewEvents(r.events, s, PAT).find((e) => e.type === "object").name, "Treasury door");
-  assert.equal(viewEvents(pick.events, s, PAT).find((e) => e.type === "check").what, "Pick the lock: Treasury door");
+  assert.equal(viewEvents(r.events, s, PAT).find((e) => e.type === "object").name, "Wooden door");
+  assert.equal(viewEvents(pick.events, s, PAT).find((e) => e.type === "check").what, "Pick the lock: Wooden door");
+  const after = must(s, { type: "use", actor: "rogue", object: "dx", verb: s.map.objects[0].state === "locked" ? "unlock" : "lock" }, PAT);
+  assert.equal(viewEvents(after.events, s, PAT).find((e) => e.type === "object").name, "Treasury door");
+});
+
+// #2102, 5 (dress rehearsal 2026-12-24, small things 1 and 2): the tries at a door and the line of the one that worked give it one name; a note to the DM in brackets in a map name is not told to players.
+test("the failed tries and the try that breaks a door open give players one name for it, and a bracketed note to the DM is never told", () => {
+  const s = scene({ state: "locked" });
+  s.map.objects[0].name = "Iron door (the keeper's key opens it)";
+  s.map.objects[0].dc = { force: 1 };          // the force succeeds at once
+  const r = must(s, { type: "use", actor: "rogue", object: "dx", verb: "force" }, PAT);
+  assert.equal(s.map.objects[0].state, "broken");
+  const pat = viewEvents(r.events, s, PAT);
+  assert.equal(pat.find((e) => e.type === "check").what, "Force open: Wooden door", "the check names it as players were told it then");
+  assert.equal(pat.find((e) => e.type === "object").name, "Wooden door", "and so does the line of the door broken open, though the open door showed the room");
+  assert.ok(pat.every((e) => e.unnamed === undefined), "the stamp is never sent");
+  assert.equal(s.map.regions[0].revealed, true, "breaking it open showed the room behind it");
+  const later = must(s, { type: "setObject", object: "dx", state: "closed" }, DM);
+  assert.equal(viewEvents(later.events, s, PAT).find((e) => e.type === "object").name, "Iron door", "once named, players are told the name without the DM's note");
+  assert.ok(!JSON.stringify(viewEvents(later.events, s, PAT)).includes("keeper"), "the note in brackets is not sent");
+  assert.equal(sentDoor(s).name, "Iron door", "nor in the map players are sent");
+  assert.equal(sentDoor(s, DM).name, "Iron door (the keeper's key opens it)", "the DM keeps it");
+  assert.equal(no(s, { type: "use", actor: "fighter", object: "dx", verb: "close" }), "Brenna is too far from the iron door.", "a refusal tells the same name");
+  s.map.objects[0].name = "Cell door 2";
+  assert.equal(no(s, { type: "use", actor: "fighter", object: "dx", verb: "close" }), "Brenna is too far from Cell door 2.", "a proper name (a number in it) is not lowercased");
 });

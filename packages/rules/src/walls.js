@@ -17,6 +17,13 @@ export const center = HEX.center;
 // The hex edge between `at` and its neighbour in direction `edge` (an index into G.DIRS), as a segment.
 export const edgeSegment = HEX.edgeSegment;
 export const objectDef = (o) => CONTENT.objects[o.def];
+// A map name as players are told it (#2102, 5): a part in brackets is the map maker's note to the DM ("Iron door (the keeper's key opens it)"), not the name, and is left out; a name that is nothing
+// but brackets is told by its kind's name. `properName` says whether a name reads as a proper name, kept as written in a line and never lowercased: one with a number or a capital after its first letter
+// ("Cell door 2", "Great Hall doors"). "Wooden door", "Barred door at the stair head" read as common nouns: "the barred door at the stair head".
+export const plainName = (o, name) => (typeof name === 'string' ? name.replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+/g, ' ').trim() : '') || objectDef(o)?.name || String(name ?? '');
+export const properName = (name) => typeof name === 'string' && /[0-9]|.[A-Z]/.test(name);
+// "the wooden door", "Cell door 2": a name in the middle of a line, with "the" before a kind's name and an object's own name as it was written.
+export const theName = (o, name) => (properName(name) ? name : `the ${String(name).toLowerCase()}`);
 // Where an object stands as a line, if it stands on one: a door on a cell's side, or a traced door.
 // `G` is the grid of the object's map, hexes if not given.
 export const objectSegment = (o, G = HEX) => (o.seg ? [o.seg.a, o.seg.b] : Number.isInteger(o.edge) ? G.edgeSegment(o.at, o.edge) : null);

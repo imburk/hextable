@@ -4,7 +4,7 @@ import { col } from './grid.js';
 import { conditionDef } from './modifiers.js';
 import { under, unseenCreature } from './space.js';
 import { aloftIn, nameSent, seenName, sightRule, withPartyView } from './vision.js';
-import { objectDef } from './walls.js';
+import { objectDef, plainName } from './walls.js';
 import { playerShop } from './shopids.js';
 import { playerConclusion } from './rewards.js';
 import { playerNode } from './known.js';
@@ -38,7 +38,7 @@ export function viewPrompt(state, viewer) {
   // How far a creature falls (#1910): said where the engine put it in the question (the faller itself or one that sees it fall, onto a floor players are sent), and not if the faller named is one the party does not know of.
   if (q.trigger === 'fall' && Number.isInteger(q.feet) && q.feet > 0 && !(typeof q.by === 'string' && out.by === undefined)) out.feet = q.feet;
   // `dtype`: the damage type its own creature is taking (Superior Hunter's Defense).
-  for (const k of ['attack', 'total', 'ac', 'crit', 'spell', 'dtype', 'left', ...(q.trigger === 'reroll' ? ['roll', 'rolled'] : []), ...(q.trigger === 'save' ? ['dc'] : [])]) if (q[k] !== undefined) out[k] = q[k];
+  for (const k of ['attack', 'total', 'ac', 'crit', 'spell', 'dtype', 'more', 'left', ...(q.trigger === 'reroll' ? ['roll', 'rolled'] : []), ...(q.trigger === 'save' ? ['dc'] : [])]) if (q[k] !== undefined) out[k] = q[k];
   return structuredClone(out);
 }
 
@@ -137,7 +137,9 @@ function viewEventsOf(events, state, viewer) {
   const afterOpen = (o) => { const { after, before, ...rest } = o; return { ...rest, ...tiedOpen({ after, before }, (id) => cls(id) === 'open') }; };
   const sm = shownMap(state), byRule = sightRule(state) !== 'rooms';
   // The name a line gives a thing on the map, as players are told it (#1749, vision.js `nameSent`): a door's own name only once the rooms on both sides of it are shown, else its kind's, as on the map they are sent.
-  const told = (o, name) => (o && name === o.name && !nameSent(state.map, o) ? objectDef(o).name : name);
+  // An event stamped `unnamed` (engine/world.js `unnamedNow`, #2102, 5) keeps the kind's name it was told by when it happened, so a door has one name in all the lines of a try, whatever the try revealed. A bracketed
+  // note to the DM in a name is never told (walls.js `plainName`).
+  const told = (o, name) => (o && name === o.name ? (out.ev?.unnamed || !nameSent(state.map, o) ? objectDef(o).name : plainName(o, name)) : name);
   // Cells named by an area, only where they are sent, under every rule (under `rooms` too, DEBT
   // P26: an area reaching into a region not yet revealed does not show its cells there).
   const hexesOf = (hs) => (!hs ? hs : hs.filter((h) => sm.cols.has(col(h))).map((h) => ({ q: h.q, r: h.r })));
@@ -145,7 +147,7 @@ function viewEventsOf(events, state, viewer) {
   const zonesNow = () => (zonesMemo ??= viewZones(state));
   const kept = [];
   // Timeline entries are events with the in-world time `t` added; the time survives redaction.
-  const out = { push(e) { delete e.unseen; delete e.hb; if (this.ev.t !== undefined) e.t = this.ev.t; kept.push(e); }, ev: null };
+  const out = { push(e) { delete e.unseen; delete e.hb; delete e.unnamed; if (this.ev.t !== undefined) e.t = this.ev.t; kept.push(e); }, ev: null };
   let lastTurnHidden = null;               // whether the last turn in this list was unseen (null: none yet)
   let casterOpen = false;                  // whether the one who cast the spell (or used the action) that the following saves answer is theirs
   for (const ev of events) {
@@ -507,8 +509,8 @@ function viewEventsOf(events, state, viewer) {
         break;
       }
       case 'gear':                                     // an item came or went, for a creature of theirs; who with, if they know of them
-        // (E17: `pass`, `drop`, `pickup`); the pile, if they are sent it; whether an Attunement ended with it.
-        if (cls(ev.id) === 'open') out.push({ ...pick(ev, ['type', 'id', 'item', 'taken', 'why', 'key', 'pack', 'nameOnly', 'unattuned']), ...(ev.with !== undefined && cls(ev.with) !== 'hidden' ? { with: ev.with } : {}),
+        // (E17: `pass`, `drop`, `pickup`); the pile, if they are sent it; whether an Attunement ended with it; how many it still carries (`left`, #2105: on the sheet they are sent).
+        if (cls(ev.id) === 'open') out.push({ ...pick(ev, ['type', 'id', 'item', 'taken', 'why', 'key', 'pack', 'nameOnly', 'unattuned', 'left']), ...(ev.with !== undefined && cls(ev.with) !== 'hidden' ? { with: ev.with } : {}),
           ...(ev.object !== undefined && (ev.seen || sm.doc.objects.some((o) => o.id === ev.object)) ? { object: ev.object } : {}) });
         break;
       case 'item':                                     // a magic item used (E18): all of it for one of theirs; for another they see, what it used, never its charges

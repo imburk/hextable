@@ -1,9 +1,9 @@
 // The map as players are sent it: the hexes, walls and objects of revealed regions, and what the party remembers under the los and
 // light rules. Part of view.js; it imports only view-seen.js among the view modules.
 import { gridOf, col, parse } from './grid.js';
-import { memoryOf, nameSent, partyView, rememberedAs, sightRule, tileSent } from './vision.js';
+import { memoryOf, nameSent, partyView, rememberedAs, levelOfSide, sightRule, tileSent } from './vision.js';
 import { lightAt, lightSources } from './sight.js';
-import { barriers, clipWall, crosses, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP, WALL_KINDS } from './walls.js';
+import { barriers, clipWall, crosses, objectDef, objectHexes, objectSegment, plainName, reachOf, SQUARE_CLIP, WALL_KINDS } from './walls.js';
 import { isPile, openContents, pileOpen } from './engine.js';
 import { pick } from './view-seen.js';
 
@@ -13,6 +13,8 @@ export { shownMap, shellOf };
 // those hexes, the objects that touch them, and the regions already revealed. Nothing else: an
 // unrevealed room is simply absent. Built once and kept until the map or what is revealed changes.
 const stateDef = (o, st) => objectDef(o)?.states[st];
+// The feet a pit that stands open drops (#2105), or undefined: a trigger that fires from the state it is in and leaves it there. A covered or spotted pit's opens it, so its depth is not told.
+const openFall = (o) => (objectDef(o)?.triggers ?? []).filter((t) => t.on === 'enter' && t.from.includes(o.state) && (!t.to || t.to === o.state)).flatMap((t) => t.effects ?? []).find((x) => typeof x.fall === 'number')?.fall;
 
 const mapCache = new WeakMap();
 
@@ -266,6 +268,7 @@ function shownMap(state) {
     (mem ? `|${[...mem.tiles.values()].reduce((a, x) => a + x.size, 0)}|${JSON.stringify(mem.objects)}|${JSON.stringify(mem.at)}` : '') +
     `|${map.objects.filter(isPile).map((o) => `${o.id}:${JSON.stringify(o.contents ?? null)}`).join()}` +      // what lies on a pile (E17)
     `|${map.objects.filter((o) => o.outlined).map((o) => `${o.id}:${outlineColour(state, o)}`).join()}` +      // an outline (Faerie Fire) comes and goes without the party's sight changing
+    `|${map.objects.filter((o) => o.fall).map((o) => `${o.id}:${o.fall}`).join()}` +      // a pit's own depth (#2105)
     (map.backdrop ? `|${JSON.stringify(map.backdrop)}` : '');
   const had = mapCache.get(map);
   if (had?.sig === sig) return had;
@@ -275,13 +278,18 @@ function shownMap(state) {
   for (const l of map.levels) {
     const tiles = {}, cs = [];
     for (const k in l.tiles) { const h = parse(k); if (tileSent(state, l.id, h, rule)) { { const { dry, ...shown } = l.tiles[k]; tiles[k] = shown; } cols.add(k); cs.push(G.center(h)); } }
-    // A level with nothing shown is not mentioned, and neither is its background picture.
+    // A level with nothing shown is not mentioned (but for the nameless stub below), and neither is its background picture.
     if (cs.length) { levels.push({ id: l.id, name: l.name, z: l.z, tiles, ...(l.image && { image: { asset: l.image.asset, feet: [...l.image.feet], origin: [...l.image.origin] } }) }); centres.set(l.id, cs); }
   }
   const has = (levelId, h) => !!levels.find((l) => l.id === levelId)?.tiles[col(h)];
   const hiddenNow = (o) => { const st = stateOf(o) ?? o.state; return !!stateDef(o, st)?.hidden && ['move', 'sight'].every((w) => stateDef(o, st).blocks.includes(w)); };
+  const sentObject = (o) => { const st = stateOf(o); return st !== undefined && !stateDef(o, st)?.hidden && objectHexes(shownAs(o), G).some((h) => { const id = levelOfSide(map, shownAs(o), h); return !!id && has(id, h); }) && pileOpen(o); };
+  // An object sent whose own level has nothing else sent (#2102, 1: a ground-floor door seen from the head of a stair up from the cellar, the room behind it not shown) brings its level's height (no name), with no
+  // tiles, so the player's map can put the door at its height (engine/world.js `nearObject`). Nothing of the level is told but that it is there, which the door says already.
+  const placedOn = new Set(map.objects.filter(sentObject).map((o) => o.level));
+  const docLevels = map.levels.filter((l) => placedOn.has(l.id) || levels.some((x) => x.id === l.id)).map((l) => levels.find((x) => x.id === l.id) ?? { id: l.id, name: '', z: l.z, tiles: {} });       // V136 (#2102 re-review): the stub carries no name: a DM's level name is not told by a door
   const doc = {
-    format: map.format, id: map.id, name: map.name, grid: map.grid, cellFeet: map.cellFeet, levels,
+    format: map.format, id: map.id, name: map.name, grid: map.grid, cellFeet: map.cellFeet, levels: docLevels,
     // What is drawn round the map (#2067): presentation only, sent whole as the name is (`lintMap` closes its keys).
     ...(map.backdrop && { backdrop: structuredClone(map.backdrop) }),
     // An undiscovered door is sent as the wall it passes for. Walls are sorted and renumbered so
@@ -301,14 +309,18 @@ function shownMap(state) {
     // never what an object is wired to, and where a ladder or stairs lead only once that place is.
     // A pile with nothing on it but what was dropped by a creature the party does not know of is not sent (E17,
     // review of #291): it would show where that creature is and what it carried.
-    objects: map.objects.filter((o) => { const st = stateOf(o); return st !== undefined && !stateDef(o, st)?.hidden && objectHexes(shownAs(o), G).some((h) => has(o.level, h)) && pileOpen(o); })
+    objects: map.objects.filter(sentObject)
       .map((o) => {
         const out = { id: o.id, def: o.def, level: o.level, at: structuredClone(shownAs(o).at), state: stateOf(o) };
         // The name it was given only once every cell it touches is shown (#1749, vision.js `nameSent`): a door between the room they stand in and one not revealed is sent, and told by its kind's name.
         for (const k of ['edge', 'seg', 'name', 'key']) if (o[k] !== undefined && (k !== 'name' || nameSent(map, o))) out[k] = structuredClone(o[k]);
+        if (out.name !== undefined) out.name = plainName(o, out.name);      // a bracketed note to the DM in the name is not sent (#2102, 5)
         if (o.to && levels.some((l) => l.tiles[col(o.to)] && (o.to.z === undefined || l.z === o.to.z))) out.to = structuredClone(o.to);
         // An outline (Faerie Fire) is light everyone can see, so its colour is sent, only while the party is sent this object in view now (a remembered one may have lost it unseen), never `dim` or the spell (#1285).
         if (o.outlined && (rule === 'rooms' || pv.objects.has(o.id))) out.outlined = { colour: outlineColour(state, o) };
+        // An open pit's depth (#2105): its own, or its definition's; only while it is in view, as the outline is, so an edit made unseen is not told.
+        const drop = rule === 'rooms' || pv.objects.has(o.id) ? openFall(o) : undefined;
+        if (drop !== undefined) out.fall = o.fall ?? drop;
         // What lies on a pile (E17), only while it is in view: what each thing is, never its charges, and never
         // what was dropped unseen. A pile remembered (under los and light) is sent without it, since what is
         // there may have changed unseen.

@@ -805,11 +805,17 @@ test('#2093 (review): the card names the rooms a staged start will show, with or
   sf.revealed = false;
   rats.forEach((id) => { delete s.entities[id].hidden; });
   assert.deepEqual(P.roomsShown(s, rats, P.stagedFight(s, f).plan), [name]);
-  assert.equal(P.startAsk(s, f), `Starting shows ${name} to the players.`, 'no hidden one, but a room is shown: the card says so');
+  const inRoom = P.shownOf(s, rats, P.stagedFight(s, f).plan).length;
+  assert.ok(inRoom > 0, 'the rats stand in the room not shown');
+  assert.equal(P.startAsk(s, f), `Starting shows the ${inRoom === 1 ? 'hidden one' : `${inRoom} hidden ones`} and ${name} to the players.`, 'no hidden one, but a room is shown with the rats in it: the card counts them (#2102, 2) and names the room');
   s.entities[rats[0]].hidden = true;
-  assert.equal(P.startAsk(s, f), `Starting shows the hidden one and ${name} to the players.`);
+  // Every creature the start shows is counted (#2102, 2): the hidden one and the others in the room not shown, all shown when the fight starts.
+  const shown = P.shownOf(s, rats, P.stagedFight(s, f).plan);
+  assert.deepEqual([...shown].sort(), [...rats].filter((id) => !s.entities[id].dead).sort(), 'every rat: one hidden, the rest in the room not shown');
+  assert.equal(P.startAsk(s, f), `Starting shows ${shown.length === 1 ? 'the hidden one' : `the ${shown.length} hidden ones`} and ${name} to the players.`);
   assert.equal(P.askWords(6, ['4. Great hall', '4a. Gallery']), 'Starting shows the 6 hidden ones, 4. Great hall and 4a. Gallery to the players.');
   sf.revealed = true;
+  assert.equal(P.startAsk(s, f), 'Starting shows the hidden one to the players.', 'the room shown, only the hidden one is new');
   delete s.entities[rats[0]].hidden;
   assert.equal(P.startAsk(s, f), '', 'nothing new to show: no question');
 });
