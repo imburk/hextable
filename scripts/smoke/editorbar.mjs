@@ -149,7 +149,7 @@ export default async function editorbar(browser, url) {
     });
   }
   // #2132 (docs/specs/travel.md, Decision 14): "Outdoors (follows the hour)" in the Level and Room tools' Light selectors. The map carries `daylight`, a room keeps its own light, the desk shows the same
-  // choice, and the log says "Night falls." when the clock passes 20:00.
+  // choice, and the table is told once when the clock passes 20:00.
   for (const [name, opts] of SIZES.slice(0, 2)) {
     await scenario(`light that follows the hour, from the editor, at ${name}`, async (run) => {
       const ctx = await browser.newContext(opts);
@@ -179,9 +179,9 @@ export default async function editorbar(browser, url) {
           await page.selectOption('#ed-rlight', 'daylight'); await is(null, true);
           await page.selectOption('#ed-rlight', ''); await is(null, null);
         });
-        await run.do('the clock passes 20:00: the log says that night falls, once', async () => {
+        await run.do('the clock passes 20:00: the table is told that night fell, once', async () => {
           await page.evaluate(() => window.hextable.act({ type: 'advanceTime', minutes: 20 * 60 + 5 - window.hextable.state.clock }));
-          await wait(page, () => /Night falls\./.test(document.querySelector('#log-list')?.textContent ?? ''));
+          await wait(page, () => window.hextable.state.timeline.some((e) => e.type === 'lightBand' && e.band === 'night'));
           const n = await page.evaluate(() => window.hextable.state.timeline.filter((e) => e.type === 'lightBand').length);
           if (n !== 1) throw new Error(`told ${n} times`);
         });
