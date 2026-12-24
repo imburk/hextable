@@ -26,3 +26,13 @@ test('a new character of each class opens with the SRD table\'s scores, not 10s'
   }
   assert.deepEqual(Object.values(D.suggestedScores('no-such-class')), [10, 10, 10, 10, 10, 10]);
 });
+
+test('what is still to choose is said by section, and nothing is said of a finished character', () => {
+  const casters = [{ name: 'Wizard', cantrips: [1, 3], prepared: [0, 4] }];
+  const l = D.missingLines({ weapons: [], armour: null, offerArmour: true, skills: 2, casters });
+  assert.deepEqual(l.map((x) => [x.sec, x.t]), [['gear', 'No weapon chosen'], ['gear', 'No armour chosen'], ['skills', '2 skills not chosen'], ['spells', '2 cantrips not chosen'], ['spells', '4 spells not chosen']]);
+  assert.equal(new Set(l.map((x) => x.key)).size, l.length);
+  assert.deepEqual(D.missingLines({ weapons: ['mace'], armour: 'chain-shirt', offerArmour: true, skills: 0, casters: [{ name: 'Cleric', cantrips: [3, 3], prepared: [4, 4] }] }), []);
+  assert.deepEqual(D.missingLines({ weapons: ['greataxe'], armour: null, offerArmour: false, skills: -1, casters: [] }), []);
+  assert.match(D.missingLines({ weapons: ['mace'], skills: 0, casters: [...casters, { name: 'Cleric', cantrips: [3, 3], prepared: [3, 4] }] }).at(-1).t, /^Cleric: 1 spell not chosen$/);
+});

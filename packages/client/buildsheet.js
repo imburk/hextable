@@ -10,7 +10,7 @@ import { trimRolls } from './shared/hitpoints.js';
 import { STANDARD_ARRAY, POINT_COST, POINT_BUDGET, BACKGROUNDS, ARRAY_BY_CLASS, DEFAULT_RULE, BELOW, cleanRule, ruleText, pointsSpent, pointsLeft, rollScores, rollScore, mayReroll, rerollWhy, rerollOpen, topThree, tableRule,
   standing, applyBackground, checkScores, scoresLine, dmLine, setText, dayText } from './shared/scores.js';
 import { keyedRng } from './shared/rng.js';
-import { suggestedScores } from './builddefaults.js';
+import { suggestedScores, missingLines } from './builddefaults.js';
 import { hide as scrollOff } from './scrolltip.js';
 import { initSpellCards, openSpellCard, markSpell } from './spellcard.js';
 import { el, accordion, pickRow, chip, groupHead, disclosure } from './pickui.js';
@@ -508,6 +508,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     refs.derived = el('div', { id: 'qb-derived', class: 'qb-live', 'aria-label': 'The sheet so far' });
     refs.problems = el('ul', { class: 'qe-problems', id: 'qb-problems', 'aria-live': 'polite' });
     refs.why = el('p', { class: 'qb-why', id: 'qb-save-why', 'aria-live': 'polite' });
+    refs.missing = el('div', { class: 'qb-missing', id: 'qb-missing', role: 'group', 'aria-label': 'Still to choose' });
     const roll = rolledTable() && (mode === 'levelup' || (mode === 'add' && total() > 1));
     const label = mode === 'levelup' ? `${roll ? 'Roll hit points and level up' : 'Level up'} to ${total()}` : mode === 'edit' ? 'Save changes' : mode === 'mine' ? 'Save to My characters' : roll ? 'Roll hit points and add to the table' : 'Add to the table';
     refs.save = el('button', { type: 'button', id: 'qb-save', class: 'qe-save', text: label, onclick: save });
@@ -515,7 +516,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     refs.rollHp = rollsPending() ? el('button', { type: 'button', id: 'qb-roll-hp', class: 'qe-save', text: 'Roll hit points', onclick: () => { pending = 'hpRolled'; refs.rollHp.disabled = true; update(); act({ type: 'rollHp', actor: target.id }); setTimeout(() => { if (pending === 'hpRolled') { pending = null; if (!panel.hidden) update(); } }, 4000); } }) : null;
     refs.needs = nd;
     panel.append(head, el('div', { class: 'qb-main' }, refs.derived, el('div', { class: 'qb-left' }, a.node)),
-      el('div', { class: 'qb-foot' }, refs.why, refs.problems, el('div', { class: 'row' }, ...(refs.rollHp ? [refs.rollHp] : []), refs.save, el('button', { type: 'button', id: 'qb-cancel', text: mode === 'mine' ? '← Back' : 'Cancel', onclick: close }))));
+      el('div', { class: 'qb-foot' }, refs.why, refs.problems, refs.missing, el('div', { class: 'row' }, ...(refs.rollHp ? [refs.rollHp] : []), refs.save, el('button', { type: 'button', id: 'qb-cancel', text: mode === 'mine' ? '← Back' : 'Cancel', onclick: close }))));
     update();
     if (refs.accBody && bodyOf === acc) refs.accBody.scrollTop = bodyScroll;
     if (focus && focus !== 'qb-name' && !/^qb-abil/.test(focus)) document.getElementById(focus)?.focus({ preventScroll: true });
@@ -1237,6 +1238,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const hard = nd.filter((x) => !x.soft);       // #1924 (7): a soft note is not a reason Save is greyed
     refs.why.textContent = problems.length ? (hard.length ? `Save is greyed. To choose: ${hard.map((x) => x.t).join(', ')}.` : 'Save is greyed. See below.') : '';
     refs.why.hidden = !problems.length; refs.why.classList.toggle('has-needs', hard.length > 0);
+    drawMissing();
     const D = refs.derived; D.textContent = '';
     D.classList.toggle('wide', wide());
     if (!d) return void D.append(el('p', { class: 'note', text: 'These cannot be worked out until the sheet is filled in.' }));
@@ -1271,6 +1273,23 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
       if (!liveFolded) list.scrollTop = 0;
     }
     if (flash.length) { const f = flash[0]; list.scrollTop = Math.max(0, f.offsetTop - list.offsetTop - 2); }
+  }
+
+  // #2110: what is not chosen yet, one button a line, each opening its section. A warning only: Save stays the engine's word.
+  function missingNow(L) {
+    return missingLines({ weapons: b.weapons, armour: b.armour, offerArmour: false, skills: L.skills - b.skills.length,
+      casters: L.casters.map((q) => { const n = counts(q); return { name: q.c.name, cantrips: [n.cantrips, q.cantrips], prepared: [n.prepared, q.prepared] }; }) });
+  }
+  function jump(sec) {
+    acc = sec; build();
+    const bar = document.getElementById(`qb-acc-bar-${sec}`);
+    bar?.scrollIntoView({ block: 'nearest' }); bar?.focus({ preventScroll: true });
+  }
+  function drawMissing() {
+    const lines = missingNow(limits());
+    refs.missing.textContent = '';
+    refs.missing.hidden = !lines.length;
+    for (const x of lines) refs.missing.append(el('button', { type: 'button', class: 'qb-miss', id: `qb-miss-${x.key}`, 'data-sec': x.sec, text: x.t, onclick: () => jump(x.sec) }));
   }
 
   // What the table said of this page's own roll (the events a roller is sent whole): written to `heard`, and to the draft if its roll is a table's.
