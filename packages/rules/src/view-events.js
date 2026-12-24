@@ -509,8 +509,8 @@ function viewEventsOf(events, state, viewer) {
         break;
       }
       case 'gear':                                     // an item came or went, for a creature of theirs; who with, if they know of them
-        // (E17: `pass`, `drop`, `pickup`); the pile, if they are sent it; whether an Attunement ended with it.
-        if (cls(ev.id) === 'open') out.push({ ...pick(ev, ['type', 'id', 'item', 'taken', 'why', 'key', 'pack', 'nameOnly', 'unattuned']), ...(ev.with !== undefined && cls(ev.with) !== 'hidden' ? { with: ev.with } : {}),
+        // (E17: `pass`, `drop`, `pickup`); the pile, if they are sent it; whether an Attunement ended with it; how many it still carries (`left`, #2105: on the sheet they are sent).
+        if (cls(ev.id) === 'open') out.push({ ...pick(ev, ['type', 'id', 'item', 'taken', 'why', 'key', 'pack', 'nameOnly', 'unattuned', 'left']), ...(ev.with !== undefined && cls(ev.with) !== 'hidden' ? { with: ev.with } : {}),
           ...(ev.object !== undefined && (ev.seen || sm.doc.objects.some((o) => o.id === ev.object)) ? { object: ev.object } : {}) });
         break;
       case 'item':                                     // a magic item used (E18): all of it for one of theirs; for another they see, what it used, never its charges

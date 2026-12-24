@@ -1772,5 +1772,21 @@
     ],
     "smoke": [],
     "why": "#2102: what a hero is offered of an object on another level: the walk-and-use rows keep the straight look (kt51-client), Knock's list keeps to a step of the caster's height, and a door at a stair head is sent and usable (stair-door)"
+  },
+  {
+    "when": [
+      "packages/rules/src/view-map.js",
+      "packages/rules/src/view-events.js",
+      "packages/rules/src/engine/trade.js",
+      "packages/rules/src/engine/movement.js"
+    ],
+    "tests": [
+      "packages/rules/test/pit-depth-view.test.js",
+      "packages/rules/test/gear-left-view.test.js",
+      "packages/rules/test/stand-words.test.js",
+      "packages/client/test/logview.test.js"
+    ],
+    "smoke": [],
+    "why": "#2105: what a table player is sent of an open pit's depth and of `left` on a party `gear` event (a sale's too), and the `free` mark of a `stood` event out of a fight"
   }
 ]

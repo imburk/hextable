@@ -221,7 +221,9 @@ export function add(m, ev, line, cursor = m.cursor, opts = {}) {
   else if (fight !== null && !spoils && round === null) round = cursor.cur === fight ? cursor.round : null;
   m.lastT = Math.max(m.lastT, t);
   if (!line) return null;
-  const e = { type: ev.type, kind: line[2] ?? kindOf(ev), text: line[0], cls: line[1] || '', dice: ev.dice?.length ? ev.dice : null, spell: (ev.type === 'cast' || ev.type === 'delivered') && typeof ev.spell === 'string' ? ev.spell : null, round, spoils, t };
+  // Outside a fight no movement is counted, so a creature just stands up (#2105), whatever the event says (a revived one's too).
+  const text = ev.type === 'stood' && fight === null ? line[0].replace(' (half their Speed)', '') : line[0];
+  const e = { type: ev.type, kind: line[2] ?? kindOf(ev), text, cls: line[1] || '', dice: ev.dice?.length ? ev.dice : null, spell: (ev.type === 'cast' || ev.type === 'delivered') && typeof ev.spell === 'string' ? ev.spell : null, round, spoils, t };
   const block = fight !== null ? fightBlock(m, fight, opts.loaded) : exploreBlock(m, t);
   block.entries.push(e);
   if (m.blocks.length > 1) trim(m);

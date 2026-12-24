@@ -13,6 +13,8 @@ export { shownMap, shellOf };
 // those hexes, the objects that touch them, and the regions already revealed. Nothing else: an
 // unrevealed room is simply absent. Built once and kept until the map or what is revealed changes.
 const stateDef = (o, st) => objectDef(o)?.states[st];
+// The feet a pit that stands open drops (#2105), or undefined: a trigger that fires from the state it is in and leaves it there. A covered or spotted pit's opens it, so its depth is not told.
+const openFall = (o) => (objectDef(o)?.triggers ?? []).filter((t) => t.on === 'enter' && t.from.includes(o.state) && (!t.to || t.to === o.state)).flatMap((t) => t.effects ?? []).find((x) => typeof x.fall === 'number')?.fall;
 
 const mapCache = new WeakMap();
 
@@ -266,6 +268,7 @@ function shownMap(state) {
     (mem ? `|${[...mem.tiles.values()].reduce((a, x) => a + x.size, 0)}|${JSON.stringify(mem.objects)}|${JSON.stringify(mem.at)}` : '') +
     `|${map.objects.filter(isPile).map((o) => `${o.id}:${JSON.stringify(o.contents ?? null)}`).join()}` +      // what lies on a pile (E17)
     `|${map.objects.filter((o) => o.outlined).map((o) => `${o.id}:${outlineColour(state, o)}`).join()}` +      // an outline (Faerie Fire) comes and goes without the party's sight changing
+    `|${map.objects.filter((o) => o.fall).map((o) => `${o.id}:${o.fall}`).join()}` +      // a pit's own depth (#2105)
     (map.backdrop ? `|${JSON.stringify(map.backdrop)}` : '');
   const had = mapCache.get(map);
   if (had?.sig === sig) return had;
@@ -315,6 +318,9 @@ function shownMap(state) {
         if (o.to && levels.some((l) => l.tiles[col(o.to)] && (o.to.z === undefined || l.z === o.to.z))) out.to = structuredClone(o.to);
         // An outline (Faerie Fire) is light everyone can see, so its colour is sent, only while the party is sent this object in view now (a remembered one may have lost it unseen), never `dim` or the spell (#1285).
         if (o.outlined && (rule === 'rooms' || pv.objects.has(o.id))) out.outlined = { colour: outlineColour(state, o) };
+        // An open pit's depth (#2105): its own, or its definition's; only while it is in view, as the outline is, so an edit made unseen is not told.
+        const drop = rule === 'rooms' || pv.objects.has(o.id) ? openFall(o) : undefined;
+        if (drop !== undefined) out.fall = o.fall ?? drop;
         // What lies on a pile (E17), only while it is in view: what each thing is, never its charges, and never
         // what was dropped unseen. A pile remembered (under los and light) is sent without it, since what is
         // there may have changed unseen.
