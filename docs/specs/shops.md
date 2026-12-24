@@ -1039,6 +1039,8 @@ keeps the 4 KB cap (listed in the server's README). Tests: `packages/server/test
   the linter accepts can still be too large to send, and is refused with `That action is too large.`
 - **Pictures of a market (`assets`) are still dropped on import**; `art` ids stay. Moving the bytes into the table's assets is not part of this
   issue.
+- **The table's journal keeps the action as it was sent**, pictures included, though the import drops them: a DM who imports a picture-heavy market
+  again and again pushes older journal history out sooner. It stays bounded (the journal rotates), and no player is sent any of it.
 
 ## Build notes: P1, the SRD's prices as data (#563)
 
