@@ -5,7 +5,7 @@ import { CONTENT, SPELLS } from '../content/index.js';
 import { lintRecord } from '../content/schema.js';
 import { fadeOnRest, tick } from '../durations.js';
 import { rewardActions } from '../rewards.js';
-import { attuneProblem, derive, itemName } from '../derive.js';
+import { attuneProblem, derive, itemName, spellWindow } from '../derive.js';
 import { control, endRest, ent, fail, featOf, hpOpts, mod } from './shared.js';
 import { unknown } from '../vision.js';
 import { deathSavesOver, heal } from './rolls.js';
@@ -107,6 +107,17 @@ function unrested(missed, ev) {
   }
 }
 
+// The window to change spells that a rest opens (docs/specs/spells-on-the-sheet.md, Decision 3): each character that finished the rest, and whose classes or species let a spell change
+// after it, may send `respell` (engine/characters.js) until it is done, a fight starts (engine.js, `closeWindows`) or its next rest, which closes the one before for everyone who rests.
+function openWindows(s, who, finished, after) {
+  for (const { id } of who) {
+    const e = Object.hasOwn(s.entities, id) ? s.entities[id] : null;
+    if (!e) continue;
+    delete e.respell;
+    if (finished.has(id) && e.kind === 'pc' && e.sheet && spellWindow(e.sheet, after)) e.respell = { after, used: {} };
+  }
+}
+
 export const handlers = {
   rest(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can call a rest.');
@@ -178,6 +189,7 @@ export const handlers = {
       }
       if (!Object.keys(m.pocket).length) delete m.pocket;
     }
+    openWindows(s, who, rested, 'long');
   },
   // SRD Short Rest: an hour. { type: 'shortRest', ids?, spend?: { id: n }, recover?: { id: [slot levels] } }
   // Each who rests (the party when `ids` is not given) can spend Hit Point Dice (`spend`): each rolls
@@ -294,6 +306,7 @@ export const handlers = {
     dawn(s, from, ev);
     tick(s, ev);
     if (a.open) s.restOpen = { ids: up };
+    openWindows(s, who, new Set(up), 'short');
   },
   // While a Short Rest is open a creature that rested spends its Hit Point Dice one at a time (SRD: it decides after each roll). { type: 'spendHitDie', id, size? }
   // `size` (8 for a d8) picks which die; left out, the largest left.

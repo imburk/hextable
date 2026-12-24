@@ -9,7 +9,7 @@ import { incapacitatedBy } from '../modifiers.js';
 import { partyView, sightRule, unknown } from '../vision.js';
 import { SIZES } from '../content/sizes.js';
 import { barriers } from '../walls.js';
-import { attuneMax, attuneProblem, classesOf, derive, heldItems, itemBase, itemName, levelOf, shieldEntry, validate } from '../derive.js';
+import { attuneMax, attuneProblem, classesOf, derive, heldItems, itemBase, itemName, keepSpellLevels, levelOf, shieldEntry, spellChanges, spellDiff, spellUse, spellWindow, validate, withSpells } from '../derive.js';
 import { able, control, current, ent, fail, hostile, hpOpts, inFight, living, need, ownerOf, payAction, extraLeft, RuleError, up, walled } from './shared.js';
 import { contentName, fitsOn, isPile, joinEncounter, lookAround, nearObject, objectName, objectOf, objectShown, openContents, pileAt, pileContents, pileId, PILE_MAX } from './world.js';
 import { cure, dropHeld } from './rolls.js';
@@ -85,6 +85,16 @@ function keepRolls(e, sheet) {
 // The sheet a client sent, with its rolls cut to the classes and levels it has (an edit that lowers a level or changes a class); values are never changed.
 const trimmed = (sheet) => { try { return sheet && typeof sheet === 'object' && !Array.isArray(sheet) && sheet.hpRolls !== undefined ? trimRolls(sheet, classesOf(sheet)) : sheet; } catch { return sheet; } };
 const hpEvent = (type, e, ctx, done, con, more = {}) => ({ type, id: e.id, name: e.name, by: ctx.userId ?? 'dm', con, levels: done, total: done.reduce((n, x) => n + x.hp, 0), ...more });
+
+// ---------- changing spells (docs/specs/spells-on-the-sheet.md, Decisions 3, 5 and 6) ----------
+// What a change did to the character's spells, for the log: { changes: [{ of, kind, in, out, freed? }], text }, or null when no spell changed. `kind` is 'class', 'feat' or 'species'.
+const spellNames = (ids) => ids.map((id) => CONTENT.spells[id]?.name ?? id).join(', ');
+function spellNews(before, after) {
+  const list = spellDiff(before, after);
+  if (!list.length) return null;
+  return { changes: list.map((l) => ({ of: l.name, kind: l.kind, in: l.in, out: l.out, ...(l.freed.length ? { freed: l.freed } : {}) })),
+    words: list.map((l) => [l.in.length ? `${spellNames(l.in)}${l.out.length ? ` in place of ${spellNames(l.out)}` : ''}` : l.out.length ? `without ${spellNames(l.out)}` : '', l.freed.length ? `${spellNames(l.freed)} now always prepared` : ''].filter(Boolean).join('; ')).join('; ') };
+}
 
 // ---------- offering a character to the table, and the DM's answer (docs/specs/portable-characters.md, A4, A5, Decision 5) ----------
 // A player at a table offers a character sheet; it waits in `state.offers` (a list of `{ user, sheet }`, one for each player, the DM's alone: view-fields.js,
@@ -286,8 +296,41 @@ export const handlers = {
       } catch (err) { s.rng = rng0; throw err; }
       return;
     }
-    const e = ent(s, a.actor), sheet = keepRolls(e, given);
+    // The DM's correction: bound by no moment, and the log says which spells it changed (`corrected`).
+    const e = ent(s, a.actor), was = e.sheet, sheet = keepSpellLevels(was, keepRolls(e, given), 'correct'), still = validate(sheet);
+    still.length === 0 || fail(`That sheet can't be played yet. ${still[0]}`);
     remake(s, e, derive(sheet, hpOpts(s)).record, sheet, ev);
+    const news = was ? spellNews(was, sheet) : null;
+    if (news) ev.push({ type: 'corrected', id: e.id, name: e.name, changes: news.changes, text: `The DM corrected ${e.name}'s spells: ${news.words}.` });
+  },
+  // Change spells in the window a rest opened (engine/rests.js; `e.respell`: { after: 'long' | 'short', used: { list: how many replaced } }).
+  // { type: 'respell', actor, sheet?, done? }: the character's sheet with other spells and nothing else changed, checked by `spellChanges` for the rest the window
+  // follows; `done: true` closes the window (alone, or with the change). A window with nothing left to give closes by itself. The player who has the character, or the DM.
+  respell(s, a, ctx, ev) {
+    const e = ent(s, a.actor);
+    e.kind === 'pc' || fail(`${e.name} is not a character.`);
+    control(s, e, ctx);
+    !e.dead || fail(`${e.name} is dead.`);
+    const w = isRec(e.respell) && ['long', 'short'].includes(e.respell.after) ? e.respell : null;
+    (w && !s.encounter && e.sheet) || fail(`${e.name} can't change spells now: that is done after a rest, by the rules of the class.`);
+    (a.done === undefined || typeof a.done === 'boolean') || fail('Say whether the change is done.');
+    (a.sheet !== undefined || a.done === true) || fail('Send the sheet with its new spells, or say it is done.');
+    const { after } = w;
+    let used = isRec(w.used) ? w.used : {}, news = null;
+    if (a.sheet !== undefined) {
+      const problems = validate(a.sheet);
+      problems.length === 0 || fail(`That sheet can't be played yet. ${problems[0]}`);
+      const was = e.sheet, sent = withSpells(was, a.sheet) ?? fail('After a rest only the spells change. The rest of the sheet stays as it is.');
+      const wrong = spellChanges(was, sent, after, used);
+      wrong.length === 0 || fail(wrong[0]);
+      const sheet = keepSpellLevels(was, sent, after), still = validate(sheet);
+      still.length === 0 || fail(`That sheet can't be played yet. ${still[0]}`);
+      news = spellNews(was, sheet) ?? (a.done === true ? null : fail('No spell is changed.'));
+      if (news) { used = spellUse(was, sheet, used); remake(s, e, derive(sheet, hpOpts(s)).record, sheet, ev); }
+    }
+    const now = s.entities[e.id], shut = a.done === true || !spellWindow(now.sheet, after, used);
+    if (shut) delete now.respell; else now.respell = { after, used };
+    ev.push({ type: 'respell', id: e.id, name: e.name, after, changes: news?.changes ?? [], ...(shut ? { done: true } : {}), ...(news ? { text: `${e.name} changes spells after a ${after === 'long' ? 'Long' : 'Short'} Rest: ${news.words}.` } : {}) });
   },
   // Make a character again from its own stored sheet, so one saved before a content change picks up what the content
   // gained (Wild Companion, Unarmed Strike, the pact forms...). Play state stays, as `setSheet` keeps it (`remake`).
@@ -338,13 +381,19 @@ export const handlers = {
     const given = trimmed(a.sheet), problems = validate(given);
     problems.length === 0 || fail(`That sheet can't be played yet. ${problems[0]}`);
     // The levels it has already keep their rolls; at a rolled table the game rolls the one it gains, with the table's seed.
-    const sheet = keepRolls(e, given), rng0 = structuredClone(s.rng);
+    // Its spells change as the rules let them on gaining this level, and no further (`spellChanges`); the game records the level each new one was chosen at.
+    const was0 = e.sheet, wrong = spellChanges(was0, given, 'level');
+    wrong.length === 0 || fail(wrong[0]);
+    const sheet = keepSpellLevels(was0, keepRolls(e, given), 'level'), still = validate(sheet), rng0 = structuredClone(s.rng);
+    still.length === 0 || fail(`That sheet can't be played yet. ${still[0]}`);
     try {
       const rolled = isRolled(s.settings) ? rollInto(s, sheet, (i, j) => (now ? (now[i].level - (was[i]?.level ?? 0)) === 1 && j === levelsOwed(now[i].level, i === 0) - 1 : j === levelsOwed(sheet.level, true) - 1)) : { done: [], con: 0 };
       remake(s, e, derive(sheet, hpOpts(s)).record, sheet, ev);
       if (rolled.done.length) ev.push(hpEvent('hpRolled', e, ctx, rolled.done, rolled.con, { why: 'levelUp' }));
     } catch (err) { s.rng = rng0; throw err; }
     ev.push({ type: 'std', id: e.id, action: `reached level ${levelOf(sheet)}` });
+    const news = spellNews(was0, sheet);              // told only when a spell gave way to another or got its place back; new picks are what a level brings
+    if (news?.changes.some((c) => c.out.length || c.freed)) ev.push({ type: 'respell', id: e.id, name: e.name, after: 'level', changes: news.changes, text: `${e.name} changes spells at level ${levelOf(sheet)}: ${news.words}.` });
   },
   // Change how big a creature is. { type: 'setSize', actor, size }
   setSize(s, a, ctx, ev) {

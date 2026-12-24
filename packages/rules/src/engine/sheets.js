@@ -276,6 +276,7 @@ export function carryPlay(e, fresh, record, sheet, taken) {
   // `riding` and `rider` (companions.md, Decision 8): a creature remade on its mount (or under its rider) rides on (DEBT W13). `coins`, the purse
   // (docs/specs/shops.md, Decision 5), is kept as `xp` is.
   for (const k of ['cond', 'death', 'dead', 'reactionUsed', 'inspired', 'reactions', 'hitChoices', 'tempHp', 'tempFx', 'follow', 'march', 'light', 'hiding', 'hidden', 'look', 'riding', 'rider', 'stealthNoted', 'away', 'vanished', 'coins', 'unloaded']) if (e[k] !== undefined && (k !== 'look' || !record.look)) fresh[k] = e[k];
+  if (sheet && e.respell !== undefined) fresh.respell = e.respell;        // the window to change spells after a rest (engine/rests.js); a record typed in has no sheet to change
   for (const [l, n] of Object.entries(fresh.slots)) fresh.slots[l] = Math.min(n, Math.max(0, n - ((e.slotsMax?.[l] ?? 0) - (e.slots?.[l] ?? 0))));      // slots spent stay spent
   for (const f of fresh.feats ?? []) {                                    // so do uses of features
     const was = featOf(e, f.id);
