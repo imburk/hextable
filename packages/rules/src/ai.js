@@ -1029,6 +1029,9 @@ function castStep(s, e, foes, lim) {
       if (!o) { if (free(x, slot) && x.sp.aim === 'creature') unreached.push({ x, slot }); continue; }
       (free(x, slot) ? frees : paid).push(o);
     }
+    // Nothing it could choose whatever its weapon is worth (a lasting spell under its bar already): the weapon is not weighed, which on a crowded map means laying out every way it could step.
+    const bar = paid.some((o) => o.lasting) ? LASTING.pay * usual() : 0;
+    if (!frees.length && !unreached.length && paid.every((o) => o.lasting && o.score < bar) && !known.some((x) => x.kind === 'heal')) return (chosen = { pick: null, score: 0, unreached });
     const weapon = weaponScore();
     // A cantrip out of reach of every foe is cast from the nearest place it reaches from, not by walking up to them (amendment 2): the
     // place in reach this turn that keeps the most distance from the foes, then the cheapest. No such place, and it does not walk in.
@@ -1082,11 +1085,9 @@ function castStep(s, e, foes, lim) {
     if (multi) for (const l of actionProfile(multi).lists) w = Math.max(w, l.reduce((n, en) => n + (en.times ?? 1) * Math.max(0, ...(Array.isArray(en.action) ? en.action : [en.action]).map((a) => value.get(a) ?? 0)), 0));
     return w;
   }
-  const closeIn = () => {
-    if (moveLeft(s, e, b) < FT) return false;
-    for (const [, v] of moveOptions(s, e)) if (v.canStop && order.some((t) => apartAt(s, e, v.h, t, t.pos) <= 1)) return true;
-    return false;
-  };
+  // Asked for each melee part it has, and its ways are the dear thing to lay out on a crowded map: answered once for the decision.
+  let stepsIn = null;
+  const closeIn = () => (stepsIn ??= moveLeft(s, e, b) >= FT && [...moveOptions(s, e).values()].some((v) => v.canStop && order.some((t) => apartAt(s, e, v.h, t, t.pos) <= 1)));
 
   // 2. A creature of its side badly hurt, in a hard fight: a Bonus Action spell, else an action spell if it heals more than the best damage is worth.
   if (hard) {
