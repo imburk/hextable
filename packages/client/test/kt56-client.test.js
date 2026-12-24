@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ofThisFight } from '../hints.js';
+import { ofThisFight, whoJoins, cannotWords } from '../hints.js';
 
 const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 
@@ -22,4 +22,32 @@ test('past an open way: the words, and the walk from the player\'s own state', a
   assert.ok(app.includes('way !== PAST_FAR_WORDS ? STEP_CLOSER_WORDS : way'));
   assert.ok(app.includes('else toast(past, true, 3200);'));
   assert.ok(app.includes('moveOptions(previewState(S, e), e).values()'), 'the cells are the preview of the player\'s own state');
+});
+
+// #2108 (KT56 minor 3): the join card offers whom the engine's own `joinFight` takes, and says why of the rest.
+test('who the Bring button brings is what apply() says of it, and the card names the rest', async () => {
+  const { apply } = await import('../../rules/src/engine.js');
+  const { newGame } = await import('../../rules/src/scenario.js');
+  const { gridOf } = await import('../../rules/src/grid.js');
+  const S = newGame(7), G = gridOf(S.map), foe = Object.values(S.entities).find((e) => e.side === 'foe');
+  const act = (a) => { const r = apply(S, a, { role: 'dm' }); assert.ok(r.ok, r.error); };
+  const party = Object.values(S.entities).filter((e) => e.side === 'party'), [far, ...near] = party;
+  const cells = Object.keys(S.map.levels[0].tiles).map((k) => { const [q, r] = k.split(',').map(Number); return { q, r }; });
+  const put = (e, list) => list.some((t) => apply(S, { type: 'place', actor: e.id, to: t }, { role: 'dm' }).ok && G.dist(foe.pos, e.pos) > 0);
+  for (const e of near) put(e, [...cells].sort((a, b) => G.dist(foe.pos, a) - G.dist(foe.pos, b)));
+  put(far, [...cells].sort((a, b) => G.dist(foe.pos, b) - G.dist(foe.pos, a)));
+  act({ type: 'startEncounter', center: foe.pos });
+  assert.ok(!S.encounter.order.some((o) => o.id === far.id), 'the far hero is outside');
+  const before = JSON.stringify(S), who = whoJoins(S, [far.id], apply);
+  assert.equal(JSON.stringify(S), before, 'asking changes nothing');
+  assert.deepEqual(who.can, []);
+  assert.match(who.cannot[0].why, new RegExp(`^${far.name} `));
+  assert.ok(app.includes("$('join-yes').hidden = !can.length;") && app.includes('if (who && !who.can.length) return refresh();'));
+});
+test('the reasons of those who stay out are said once for each reason', () => {
+  const why = (n) => `${n} is too far to be brought in: walk into the fight to join.`;
+  assert.equal(cannotWords([{ name: 'Jed', why: why('Jed') }, { name: 'Ventus', why: why('Ventus') }]), 'Jed and Ventus are too far to be brought in: walk into the fight to join.');
+  assert.equal(cannotWords([{ name: 'Jed', why: why('Jed') }]), why('Jed'));
+  assert.equal(cannotWords([{ name: 'Jed', why: '' }]), "Jed can't be brought in now.");
+  assert.equal(cannotWords([]), '');
 });

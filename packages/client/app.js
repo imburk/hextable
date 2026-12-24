@@ -18,7 +18,7 @@ import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView, nextTake } from './nexttarget.js';       // #1765, #1823; #2084
 import { floatDelay } from './labels.js';       // #2084: numbers over one creature spaced out
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit, meleeInstead, memoFor } from './armedtap.js';       // #1897
@@ -1957,7 +1957,14 @@ function breathLine(e) {
 function sizeDock() { const t = pageRect($('btn-menu')); R.inset = Math.max((t.height ? Math.max(0, innerHeight - t.top + 12) * 0.85 : 0), rpInset) - 2 * flyNudge; }      // a flyer's column slides the picture down (an inset of 2 px moves it 1 px) so its top is on the screen      // the dock is gone (M4): the map keeps clear of the token's strip, as it did of the empty dock
 let joinNo = null;               // the fight whose "Bring the others in?" was put off
 // The party members a running fight has left outside, who could be brought in: alive, able, on their own feet (a rider goes with its mount).
-const outsiders = (st) => Object.values(st.entities).filter((x) => x.side === 'party' && !x.dead && up(x) && !x.riding && !x.hidden && !st.encounter.order.some((o) => o.id === x.id));
+const outsiders = (st) => Object.values(st.entities).filter((x) => x.side === 'party' && !x.dead && up(x) && !x.riding && !x.hidden && x.bond?.turn !== 'none' && !st.encounter.order.some((o) => o.id === x.id));
+// #2108: of those, whom the engine would bring in now, asked once for each state of the table.
+let joinAsked = null;
+function joinable(out) {
+  const key = `${stamp}|${S.encounter.id}|${out.map((x) => x.id)}`;
+  if (joinAsked?.key !== key) joinAsked = { key, who: whoJoins(S, out.map((x) => x.id), apply) };
+  return joinAsked.who;
+}
 // The open Short Rest's chip (#1255): shown to whoever controls a creature the rest names with a die to spend, until it closes. The DM at a table has the card and the Rest group instead.
 function restChip() {
   const who = S && (!isDM() || T.solo) ? Object.values(S.entities).filter((x) => restOpenFor(S, x) && mine(x) && x.hp > 0 && (x.hd ?? 0) > 0) : [];
@@ -1982,7 +1989,13 @@ function refresh() {
   // #2040: the foes' card (adventurepanel.css `.ap-ask`) stands above this bar, not over it: where the bar's top is, measured once it is up.
   document.body.classList.toggle('join-up', !!out.length);
   if (!out.length) document.body.style.removeProperty('--join-top');
-  if (out.length) { const w = joinWords(out.map((x) => shownName(S, x))); if ($('join-text').textContent !== w.ask) $('join-text').textContent = w.ask; $('join-yes').textContent = `Bring ${w.who} in`; $('join-no').setAttribute('aria-label', `Not now: leave ${w.who} out of the fight`); joinTop(); }
+  if (out.length) {       // #2108: the button offers only those who can be brought in; the rest are named, with the engine's reason
+    const who = joinable(out), can = who ? out.filter((x) => who.can.includes(x.id)) : out, w = joinWords(can.map((x) => shownName(S, x))), all = joinWords(out.map((x) => shownName(S, x))).who;
+    const why = cannotWords((who?.cannot ?? []).map((c) => ({ name: S.entities[c.id].name, why: c.why })));
+    const ask = can.length ? `${w.ask}${why ? ` ${why}` : ''}` : `Nobody can be brought into the fight. ${why}`;
+    if ($('join-text').textContent !== ask) $('join-text').textContent = ask;
+    $('join-yes').hidden = !can.length; $('join-yes').textContent = `Bring ${w.who} in`; $('join-no').setAttribute('aria-label', `Not now: leave ${all} out of the fight`); joinTop();
+  }
   showTurn(); turnStarts(); showOffline(); hpNote(); deadLine(e); WAIT.refresh();
   // Setup's last section: leaving this game for the starting screen (a solo game stays saved on this device; a new one starts from the lobby).
   $('btn-leave').hidden = false; $('set-sec-leave').hidden = !!T.readOnly;
@@ -3351,7 +3364,14 @@ function endOrSkip(id) {
   if (!isOffline() && !askedWords()) toast(`Not skipped: the table was still playing. Tap again to skip ${shownName(S, e)}'s turn.`, true, 3200);       // the ask stays as it was (it ends by itself at SKIP_ASK_MS)
 }
 $('turn-end').onclick = () => { const now = endNow(); if (now && endsTurn()) endOrSkip(now.id); };       // End turn beside the die: the creature up, which this person runs (Self-Restoration with a choice asks first, in `endTurn`)
-$('join-yes').onclick = () => { const id = S?.encounter?.id; joinNo = id ?? null; act({ type: 'joinFight' }); refresh(); };
+// #2108: the card goes only when the click brings somebody in: a tap dropped while the table plays, or one with nobody to bring, keeps it up.
+$('join-yes').onclick = () => {
+  if (!S?.encounter) return;
+  const out = outsiders(S), who = joinable(out), id = S.encounter.id;
+  if (who && !who.can.length) return refresh();
+  if (act({ type: 'joinFight' })) { if (!S.pending) joinNo = id ?? null; } else if (!isOffline() && !askedWords()) toast('The table was still playing. Tap again to bring them in.', true, 3200);
+  refresh();
+};
 $('join-no').onclick = () => { joinNo = S?.encounter?.id ?? null; refresh(); };
 $('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : owedUi === 'wait' && owedDesk.length ? owedDesk.forEach((id) => act({ type: 'forgoMove', actor: id })) : cancelAim());
 $('hint-tap').onclick = () => {       // #1244: the foe the hint names, the attack cantrip beside the weapon: armed with the foe chosen, so the die casts

@@ -29,6 +29,12 @@ async function pass(browser, url, label, opts) {
         await calm(page, 30000);
         await wait(page, () => !document.getElementById('join').hidden, null, 20000);
       });
+      await run.do('with the rogue too far to be brought in, no button offers it, and the card says why (#2108)', async () => {
+        const card = await page.evaluate(() => ({ yes: document.getElementById('join-yes').hidden, text: document.getElementById('join-text').textContent }));
+        if (!card.yes) throw new Error(`a Bring button is offered: ${card.text}`);
+        if (!/^Nobody can be brought into the fight\. .*Pip/.test(card.text)) throw new Error(`the card says: ${card.text}`);
+        await shot('0-nobody');
+      });
       if (!opts.hasTouch) {
         await run.do('with the DM tools out the bar is clear of them and on the screen', async () => {
           await page.evaluate(() => window.hextable.drawer.open('dm'));

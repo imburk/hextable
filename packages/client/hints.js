@@ -135,3 +135,23 @@ export function stillHeld(S, ev, nameOf) {
 // ---------- #2108 (KT56) ----------
 // A foe the turn's hint may suggest: in a fight, only one in the order. A creature a staged fight left out as another room's (`encounter.apart`, which players are not sent) is not in it.
 export const ofThisFight = (S, id) => !S?.encounter || S.encounter.order.some((o) => o.id === id);
+
+// Who the DM's "Bring them in" would bring, asked of the engine itself: its own action, the one the button sends, run by `apply` on a copy of the game (engine/world.js `bringIn` holds the rule).
+// `ids`: the party members outside the fight. -> { can: [ids], cannot: [{ id, why }] }, `why` the engine's note or '' where it gave none; null where the copy cannot answer (a question waits).
+export function whoJoins(S, ids, apply) {
+  try {
+    const work = structuredClone({ ...S, timeline: [] }), r = apply(work, { type: 'joinFight' }, { role: 'dm' });
+    if (!r.ok) return null;
+    const can = ids.filter((id) => work.encounter?.order.some((o) => o.id === id));
+    return { can, cannot: ids.filter((id) => !can.includes(id)).map((id) => ({ id, why: r.events.find((e) => e.type === 'note' && e.why === 'joinFight' && e.id === id)?.text ?? '' })) };
+  } catch { return null; }
+}
+// Why the rest stay out, in one line each reason: "Jed and Ventus are too far to be brought in: walk into the fight to join." `list`: [{ name, why }].
+export function cannotWords(list) {
+  const by = new Map();
+  for (const { name, why } of list) {
+    const rest = why.startsWith(`${name} `) ? why.slice(name.length + 1) : "can't be brought in now.";
+    by.set(rest, [...(by.get(rest) ?? []), name]);
+  }
+  return [...by].map(([rest, n]) => `${n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)} ${rest.replace(/^is /, 'are ')}` : `${n[0]} ${rest}`}`).join(' ');
+}
