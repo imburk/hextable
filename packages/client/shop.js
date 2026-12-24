@@ -252,6 +252,23 @@ export function echoesOf(events) {
   }
   return out;
 }
+// The log's words for a shop itself. `shopHidden` names nothing and a closed shop is gone from the state, so each shop's name is kept from the lines that said it.
+// `dm`: whose log it is; the DM is also told who it was shown to, which no player is.
+const shopNames = new Map();
+export function shopWords(ev, dm = false, shops = []) {
+  const name = ev.type !== 'goodsRevealed' && ev.name ? ev.name : shops.find((x) => x.id === ev.shop)?.name ?? shopNames.get(ev.shop), it = name ? theShop(name) : 'a shop';
+  if (name) shopNames.set(ev.shop, name);
+  const few = dm && Array.isArray(ev.to) ? (ev.to.length === 1 ? ' for one player' : ` for ${ev.to.length} players`) : '';
+  switch (ev.type) {
+    case 'shopShown': return `${capital(it)} is open${few}.`;
+    case 'shopHidden': return dm ? `${capital(it)} is hidden again${few}.` : `${capital(it)} is no longer open to you.`;
+    case 'shopClosed': return `${capital(it)} has closed.`;
+    case 'goodsRevealed': return `Something new at ${it}: ${ev.name}${ev.price !== null && ev.price !== undefined ? `, ${formatCp(ev.price)}` : ''}.`;
+    case 'shopOpened': return `You make ${it}. Players are not shown it yet.`;
+    case 'shopEdited': return `You change ${it}.`;
+    default: return null;
+  }
+}
 export const openWords = (name) => `${capital(theShop(name))} is open.`;
 
 // ---------- the screen ----------

@@ -87,7 +87,7 @@ import { pastEdge } from './tilepick.js';       // #2035
 import { foeFigure, pastWayWords, otherStorey, wayStep, STEP_CLOSER_WORDS, PAST_FAR_WORDS } from './tilepick.js';       // #2009, #2103, #2108
 import { crosses, distToSegment, objectHexes, objectSegment } from './shared/walls.js';       // #2103
 import { initHandouts } from './handouts.js';
-import { askedToHaggle, boughtWords, dmShop, echoesOf, initShop, jointWords, quotedWords, soldWords, tookWords } from './shop.js';
+import { askedToHaggle, boughtWords, dmShop, echoesOf, initShop, jointWords, quotedWords, shopWords, soldWords, tookWords } from './shop.js';
 import { initAdventurePanel } from './adventurepanel.js';
 import { hostMill, initMill, millAt, soloMill } from './millstart.js';       // #2112: The Flooded Mill in one tap, and its guide for one player
 import { initTodo, waitingWords } from './todo.js';
@@ -1070,6 +1070,7 @@ function words(ev) {
     case 'bought': return [boughtWords(ev, n, S.shops)];       // #2120
     case 'sold': return [soldWords(ev, n, S.shops)];
     case 'jointOpened': case 'pledged': case 'jointEnded': { const w = jointWords(ev, n, S.shops); return w && [w]; }
+    case 'shopShown': case 'shopHidden': case 'shopClosed': case 'goodsRevealed': case 'shopOpened': case 'shopEdited': return [shopWords(ev, isDM(), S.shops)];
     case 'quoted': return [quotedWords(ev, n, S.shops)];
     case 'checkAsked': if (ev.about) return [askedToHaggle(ev, n, isDM() ? S.shops.map((x) => dmShop(S, x)) : S.shops), 'private']; return SC.describe(ev);       // to haggle over a line (docs/specs/shops.md, Decision 6)
     case 'took': return [tookWords(ev, n, S.shops)];

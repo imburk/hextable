@@ -254,3 +254,16 @@ test('haggling: a player asks, the DM rolls, adds the bonus, sets a price and ta
   [, pl] = both(tools().withdraw.action); assert.match(pl, /is taken back\.$/); assert.equal(tools().withdraw, undefined);
   both(tools({ dc: '40' }).roll.action); assert.match(tools().roll.why, /cannot haggle over Longsword again until a day has passed/);
 });
+
+test('the log says a shop opening, hidden, closing and new goods; making and changing one are the DM\'s alone', () => {
+  const { s, shop } = table({ to: null });
+  const both = (a) => { const evs = ok(apply(s, a, DM)).events, w = (list, dm, shops) => list.filter((e) => /^shop|^goods/.test(e.type) && e.type !== 'shopChanged').map((e) => SH.shopWords(e, dm, shops)); return [w(evs, true, s.shops), w(viewEvents(evs, s, PAT), false, seen(s).v.shops)]; };
+  assert.deepEqual(both({ type: 'shopEdit', shop, set: { notes: 'CANARY' } }), [['You change the Outfitter.'], []]);
+  assert.deepEqual(both({ type: 'showShop', shop, to: ['pat'] }), [['The Outfitter is open for one player.'], ['The Outfitter is open.']]);
+  assert.deepEqual(both({ type: 'revealGoods', shop, line: 'canary-orb' })[1], ['Something new at the Outfitter: CANARY ORB, 999 GP.']);
+  assert.deepEqual(both({ type: 'showShop', shop, to: 'none' }), [['The Outfitter is hidden again for one player.'], ['The Outfitter is no longer open to you.']]);
+  ok(apply(s, { type: 'showShop', shop, to: 'all' }, DM));
+  assert.deepEqual(both({ type: 'closeShop', shop }), [['The Outfitter has closed.'], ['The Outfitter has closed.']]);
+  assert.deepEqual(both({ type: 'openShop', kind: 'store', name: 'Bakery' }), [['You make the Bakery. Players are not shown it yet.'], []]);
+  assert.deepEqual(['shopShown', 'shopOpened', 'shopEdited'].map((type) => kindOf({ type })), ['loot', 'dm', 'dm']);
+});
