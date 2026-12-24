@@ -1,4 +1,4 @@
-import { scenario, wait, calm, state, shown, open, playSolo, closeMenu, openTab, waitShown, sleep, openMenu, spawnNear } from './lib.mjs';
+import { scenario, wait, calm, state, shown, open, playSolo, closeMenu, openTab, waitShown, sleep, openMenu, spawnNear, chipPick } from './lib.mjs';
 
 // ---------- the DM's to-do tray (#675) ----------
 // A manual note becomes a card on the DM's screen with the nearest tools and Dismiss; the menu button counts the open cards; the cards survive a
@@ -169,8 +169,7 @@ async function players(browser, url) {
         await wait(host, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Ria'));
         await closeMenu(host);
         await wait(phone, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Ria'));
-        await openMenu(phone, []); const b = phone.locator('#menu-root #party .pr:has-text("Play as Ria")');
-        await b.click(); await closeMenu(phone);
+        await chipPick(phone, 'Play as Ria');
         const id = await riaId(host);
         await wait(phone, (i) => !!window.hextable.state.entities[i].owner, id);
       });
