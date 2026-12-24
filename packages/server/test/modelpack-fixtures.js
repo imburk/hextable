@@ -13,7 +13,7 @@ export const RIG = shipped("kaykit-rig-medium/Rig_Medium.glb");
 export const BLOB = shipped("quaternius-monsters/Blob_Orc.glb");       // an external texture (`uri`): refused in a pack
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
-// A pack: `models` is { id: { bytes, ids: [creature ids it is for], rig?: "rig id" } }, `rigs` { id: bytes }, `types` { creature type: model id }.
+// A pack: `models` is { id: { bytes, ids: [creature ids it is for], items?: [`byItem` lines it is for], rig?: "rig id" } }, `rigs` { id: bytes }, `types` { creature type: model id }.
 // -> { manifest (the list with every file's SHA-256, as the DM's browser sends it), files: Map(sha -> bytes), shaOf: { model id | "rig:<id>": sha } }
 export function makePack({ models, rigs = {}, types = {}, id = "test-pack" }) {
   const files = new Map(), shaOf = {};
@@ -23,6 +23,7 @@ export function makePack({ models, rigs = {}, types = {}, id = "test-pack" }) {
     files.set(h, m.bytes); shaOf[mid] = h;
     manifest.models[mid] = { file: `${mid}.glb`, sha256: h, ...(m.rig && { rig: m.rig }) };
     for (const c of m.ids ?? []) manifest.byId[c] = mid;
+    for (const c of m.items ?? []) (manifest.byItem ??= {})[c] = mid;
   }
   if (Object.keys(rigs).length) {
     manifest.rigs = {}; manifest.rigHashes = {};

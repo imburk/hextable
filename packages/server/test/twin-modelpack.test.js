@@ -17,8 +17,10 @@ import { unknown } from "../../rules/src/vision.js";
 import { playerView } from "../../rules/src/view.js";
 import { createLimits } from "../src/limits.js";
 import { createModelFiles } from "../src/modelfiles.js";
-import { handleModelpack, modelpackRoute, sheetFor } from "../src/modelpack-http.js";
-import { ROGUE, KNIGHT, BARBARIAN, MAGE, makePack } from "./modelpack-fixtures.js";
+import { derive } from "../../rules/src/derive.js";
+import { makeEntity } from "../../rules/src/engine.js";
+import { handleModelpack, modelHooks, modelpackRoute, sheetFor } from "../src/modelpack-http.js";
+import { ROGUE, KNIGHT, BARBARIAN, MAGE, SHIELD, SWORD, TORCH, itemGlb, makePack } from "./modelpack-fixtures.js";
 import { twinRun } from "./twin.js";
 
 const temp = [];
@@ -214,4 +216,77 @@ test("a creature shown to the party gives its model, hidden again or removed tak
     assert.equal((await srv.call(`/modelpack/${srv.code}/${WOLF}`, "Pat")).status, 404, "a file the list no longer names is gone");
     assert.ok(views > before, "the view was worked out again for the new list");
   } finally { srv.close(); }
+});
+
+// ---- held items (#2128; Decision 6): what a foe holds, and that someone unknown draws and stows ----
+const bar = (n) => itemGlb([{ lo: [-0.02, -0.1, -0.02], hi: [0.02, n, 0.02], colour: [1, 1, 1] }]);
+const ARMS = makePack({ models: { "wolf-m": { bytes: KNIGHT, ids: ["wolf"] }, sword: { bytes: SWORD, items: ["longsword"] }, shield: { bytes: SHIELD, items: ["shield"] }, torch: { bytes: TORCH, items: ["torch"] }, maul: { bytes: bar(0.8), items: ["maul"] }, whip: { bytes: bar(0.5), items: ["whip"] }, trident: { bytes: bar(1.2), items: ["trident"] } } });
+// A foe built from a sheet, so it keeps its hands: put in the state as it is, under the same id in both worlds.
+function soldier(w, id, name, weapons, pos, more = {}) {
+  const sheet = { name, class: "fighter", level: 5, subclass: "champion", abilities: { str: 16, dex: 14, con: 14, int: 10, wis: 12, cha: 8 }, skills: ["athletics", "perception"], choices: { "fighting-style": "defense" }, weapons };
+  const e = makeEntity(derive(sheet).record, { id, kind: "npc", side: "foe", pos: { ...pos, z: 0 } });
+  w.state.entities[id] = Object.assign(e, { sheet, shield: false, hands: [weapons[0]] }, more);
+}
+// `leak`: the control, every member asked as the DM is (the party's-only guard and the view both out).
+async function twinArms({ leak = false } = {}) {
+  const tablesOf = new Map(), as = (m) => (leak ? { ...m, role: "dm" } : m);
+  const script = {
+    players: ["Pat", "Sam"],
+    tables: () => ({ modelHooks: { ...modelHooks(() => null, { manifest: () => ARMS.manifest }), sheet: (t, m, view) => { const tb = tablesOf.get(t.code); return tb ? sheetFor(tb, t, as(m), ARMS.manifest, leak ? null : view) : null; } } }),
+    setup(w) { tablesOf.set(w.code, w.tables); field(w); w.putIn(); },
+    steps: [{ by: "Pat", send: { t: "sync" } }, null, (w) => {      // the one nobody knows of, only in the world that has it
+      if (!w.state.entities.lurk) return;
+      for (const [how, left] of [["stow", []], ["draw", ["trident"]]]) { w.must({ type: "wield", actor: "lurk", [how]: "trident", free: true }); assert.deepEqual(w.state.entities.lurk.hands, left); }
+    }, { by: "Pat", act: { type: "check", actor: "cleric", skill: "athletics" } }],
+  };
+  // The seen foe puts away what it holds, in both worlds: its key differs, the players hear only that it stowed.
+  script.steps[1] = { by: "dm", act: (w) => ({ type: "wield", actor: "guard", stow: w.state.entities.guard.hands[0], free: true }) };
+  const res = twinRun(script, {
+    plain(w) { soldier(w, "guard", "Guard", ["maul"], { q: 6, r: 0 }); },
+    hide(w) {
+      soldier(w, "guard", "Guard", ["whip"], { q: 6, r: 0 });
+      soldier(w, "lurk", "Lurker", ["trident"], NEAR, { hidden: true });
+      assert.ok(unknown(w.state, w.state.entities.lurk), "the party does not know of it");
+    },
+  });
+  const got = {};
+  for (const [name, w] of [["plain", res.plain.w], ["hidden", res.hidden.w]]) {
+    const srv = await serve(w, { filter: !leak });
+    try {
+      assert.equal((await srv.put(`/modelpack/${srv.code}`, JSON.stringify(ARMS.manifest), "application/json")).status, 200);
+      for (const [h, b] of ARMS.files) assert.equal((await srv.put(`/modelpack/${srv.code}/${h}`, b)).status, 201);
+      got[name] = {};
+      for (const who of ["Pat", "Sam"]) {
+        for (const id of Object.keys(ARMS.shaOf)) got[name][`${who} ${id}`] = await srv.call(`/modelpack/${srv.code}/${ARMS.shaOf[id]}`, who);
+        got[name][`${who} nobody`] = await srv.call(`/modelpack/${srv.code}/${NOBODY}`, who);
+        const member = as({ role: "player", id: w.ids[who] });
+        got[name][`${who} sheet`] = sheetFor(w.tables, w.t, member, ARMS.manifest);
+      }
+      const rec = w.tables.viewOf(w.t, { role: "player", id: w.ids.Pat }).entities;
+      assert.ok(rec.guard && rec.guard.hands === undefined && rec.guard.attacks === undefined && !rec.lurk, `${name}: Pat sees the guard and not what it holds, and not the lurker`);
+      const dm = sheetFor(w.tables, w.t, { role: "dm", id: w.ids.dm }, ARMS.manifest).items;
+      assert.equal(dm[name === "plain" ? "maul" : "whip"] !== undefined, true, `${name}: the DM's own sheet has what the guard carries`);
+      assert.equal(dm.trident !== undefined, name === "hidden");
+    } finally { srv.close(); }
+  }
+  return { res, got };
+}
+test("what a foe holds, and an unknown creature that draws and stows: every player is sent the same bytes, the same models frames and the same 404s", async () => {
+  const { res, got } = await twinArms();
+  assert.deepEqual(res.diffs, []);
+  assert.deepEqual(got.hidden, got.plain);
+  const frames = res.hidden.w.raw.Pat.filter((m) => m.t === "models");
+  assert.ok(frames.length && frames.at(-1).models.some((m) => m.ref === ARMS.shaOf.sword), "a frame was sent, and it names the longsword the party's fighter carries");
+  for (const who of ["Pat", "Sam"]) {
+    assert.equal(got.plain[`${who} sword`].status, 200, "the party's own weapon may be fetched");
+    assert.ok(got.plain[`${who} sheet`].items.longsword !== undefined);
+    for (const id of ["maul", "whip", "trident"]) assert.deepEqual(got.plain[`${who} ${id}`], got.plain[`${who} nobody`], `${id}: the 404 of a file that is not there`);
+  }
+});
+test("control: with the guard out, the foe's weapon is told: the frames and the answers differ", async () => {
+  const { res, got } = await twinArms({ leak: true });
+  const told = (w) => w.raw.Pat.filter((m) => m.t === "models").at(-1).models.map((m) => m.ref);
+  assert.ok(told(res.plain.w).includes(ARMS.shaOf.maul) && !told(res.hidden.w).includes(ARMS.shaOf.maul) && told(res.hidden.w).includes(ARMS.shaOf.trident), "the models frames tell the two worlds apart");
+  assert.notDeepEqual(res.diffs, []);
+  assert.notDeepEqual(got.hidden, got.plain);
 });
