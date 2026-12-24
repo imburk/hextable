@@ -136,7 +136,7 @@ export const newLineId = (rnd = Math.random) => `own-${Array.from({ length: 8 },
 export function addLine(state, shop, f, id = newLineId()) {
   const has = (k) => f[k] !== undefined && String(f[k]).trim() !== '', store = shop.kind === 'store';
   const line = { id, ...(f.item ? { item: f.item } : { name: String(f.name ?? '').trim(), kind: f.kind || 'gear' }) };
-  for (const n of f.item ? choicesFor(f.item) : []) if (has(n.key)) line[n.key === 'damageType' ? 'type' : n.key] = f[n.key];
+  for (const n of f.item ? choicesFor(f.item) : []) if (has(n.key) && n.options.some(([o]) => o === f[n.key])) line[n.key === 'damageType' ? 'type' : n.key] = f[n.key];
   if (store && has('price')) { const p = priceOf(f.price); line.price = typeof p === 'number' ? `${p} CP` : p; }
   if (has('qty')) line.qty = number(f.qty); else if (!store) line.qty = 1;
   if (has('note')) line.note = String(f.note).trim();
@@ -274,7 +274,8 @@ export function initShopsDM({ mount, act, state, isDM, players, open }) {
     if (k === 'tab') ed.tab = id;
     else if (k === 'line') { ed.line = ed.line === id ? null : id; forget('line'); }
     else if (k === 'adding') { ed.adding = !ed.adding; ed.pick = null; ed.line = null; forget('add'); forget('line'); }
-    else { ed.pick = id ? { item: id } : { own: true }; if (id) ed.f['add:q'] = findGoods(ed.f['add:q']).find((g) => g.id === id)?.name ?? ed.f['add:q']; }
+    // What was chosen for the goods picked before is not this one's.
+    else { for (const f of ['base', 'spell', 'damageType', 'kind']) delete ed.f[`add:${f}`]; ed.pick = id ? { item: id } : { own: true };  if (id) ed.f['add:q'] = findGoods(ed.f['add:q']).find((g) => g.id === id)?.name ?? ed.f['add:q']; }
   }
   // Sends one change to the shop being edited, or says beside its button why the engine would not take it; what was typed for it is let go when it is sent.
   function change(k, id) {

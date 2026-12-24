@@ -1078,7 +1078,7 @@ export class ThreeRenderer {
   // words over the map that take no tap. The players' look draws no dashed one. A map with none builds nothing.
   setAreas(areas = []) {
     const sig = JSON.stringify(areas); if (sig === this.areaSig) return;
-    this.areaSig = sig; this.areas = this.playersLook ? areas.filter((a) => !a.dashed) : areas; this.dirty = true;
+    this.areaSig = sig; this.areas = this.playersLook ? areas.filter((a) => !a.dashed).map((a) => ({ ...a, name: a.shown ?? a.name })) : areas; this.dirty = true;
     for (const k of this.areaEls) k.el.remove();
     this.areaEls = this.areas.map((a) => { const el = document.createElement('div'); el.className = `area-name${a.dashed ? ' dashed' : ''}`; el.textContent = a.name; el.style.display = 'none'; this.labels.append(el); return { a, el, at: null, box: null, spots: [] }; });
     if (this.state) this.#buildAreas();

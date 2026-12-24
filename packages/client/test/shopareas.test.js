@@ -78,6 +78,7 @@ const shop = (o) => ({ kind: 'store', shown: [], ...o });
 test('the DM sees every area, dashed when no store in it is shown', () => {
   const s = { map: { ...mapOn('hex'), areas }, shops: [shop({ id: '1', name: 'The Outfitter', at: { area: 'x' }, shown: 'all' }), shop({ id: '2', name: 'Fence', at: { area: 'x' } }), shop({ id: '3', name: 'Smith', at: { area: 'y' } })] };
   assert.deepEqual(areasSeen(s, true).map((a) => [a.name, a.dashed]), [['The Outfitter, Fence (not shown)', false], ['Smith', true], ['Empty', true]]);
+  assert.deepEqual(areasSeen(s, true).map((a) => a.shown), ['The Outfitter', undefined, undefined], 'and the name without the hidden store, for a DM who looks as the players do');
   s.shops[2].shown = ['u1']; assert.equal(areasSeen(s, true)[1].dashed, false);
   assert.equal(outlines(s, true).length, 3);
 });

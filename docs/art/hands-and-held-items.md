@@ -37,7 +37,9 @@ One GLB for each item, shared by every figure. No skeleton, no animation, one ob
 
 - **Origin:** the middle of the grip, where the fist closes.
 - **Units:** metres, at the size that suits a figure 2.0 m tall. Apply all transforms before export.
-- **Grip:** a cylinder of 1.8 cm radius along the Y axis, at least 10 cm long, so that it fills the fist.
+- **Grip:** a cylinder of 1.8 cm radius along the Y axis, 26 cm long, centred on the origin. The fist hides all of it: a KayKit fist is 23 to 26 cm tall.
+- **Start the guard, blade or head at least 13 cm above the origin**, and end the pommel at least 13 cm below it. Anything nearer is partly inside the fist.
+- **A shield's board stands 19 cm out from the origin along +Z**, with its strap or bar at the origin. Any nearer and the fist comes through the painted face.
 - **Direction, in the exported GLB (glTF, +Y up):**
 
 | Axis | A weapon | A shield |
@@ -62,7 +64,7 @@ The name on the left goes in the pack's `byItem` table. Any that is missing is s
 | The other weapons | `club` `greatclub` `javelin` `light-hammer` `sickle` `dart` `sling` `battleaxe` `flail` `glaive` `halberd` `lance` `maul` `morningstar` `pike` `rapier` `scimitar` `trident` `war-pick` `whip` `blowgun` `hand-crossbow` `heavy-crossbow` `musket` `pistol` |
 | Lights | `torch` `lamp` `hooded-lantern` |
 
-A magic item is drawn as the weapon it is made from, unless it has a line of its own (`item-<id>`).
+A magic item is drawn as the weapon it is made from, unless it has a line of its own: `item-` and the magic item's id in the game, for example `item-flame-tongue`.
 
 ## The pack
 
@@ -85,5 +87,5 @@ pictures of 2048 by 2048 at most and inside the file. No Draco, meshopt or KTX2 
 1. Each figure lists the four hand names, spelled exactly.
 2. With `hand_closed.r` shown and a longsword's origin on `handslot.r`, axes matched, the grip fills the fist and the blade points out past the thumb.
 3. The same with a shield on `handslot.l`: its painted face looks away from the body.
-4. In the idle, attack and fall animations the item stays in the fist.
+4. In the idle, attack and fall animations the item stays in the fist. (In the idle pose the arms hang and items point forward; that is right.)
 5. `node scripts/modelpack.mjs check <folder>` from the game's repository finds no problems.
