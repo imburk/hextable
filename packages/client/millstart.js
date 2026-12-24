@@ -53,6 +53,7 @@ export function stepOf(s) {
   return lever(s)?.state === 'up' ? 'end' : 'lever';
 }
 
+const PAY = 10;                                     // what Oswin pays each hero (the gate's text)
 const NUMBERS = [null, null, 'Two', 'Three', 'Four'];
 const GOALS = {
   gate: 'Go in by the mill door and climb down the ladder to the cellar',
@@ -82,7 +83,8 @@ export function cardOf(s, data) {
   const card = (title, o) => ({ step, title, goal: GOALS[step], aloud: '', ...o, text: `${o.text ?? ''}${fell.length ? ` ${names(fell)} ${fell.length > 1 ? 'are' : 'is'} down: Oswin comes running with a flask of something strong.` : ''}`, buttons: [...help, ...(o.buttons ?? []).map((b) => (help.length ? { ...b, quiet: true } : b))] });
   const rest = hurt(s) && !down(s).length ? [{ do: 'rest', label: 'Rest for the night first', quiet: true }] : [];
   switch (step) {
-    case 'gate': return card(TITLE, { aloud: aloud('scenes', 'gate'), text: 'Tap a hex to walk; the others follow. This card comes back when you tap the goal at the top.', buttons: [{ do: 'cellar', label: 'Go down to the cellar' }, { do: 'close', label: 'Look around first', quiet: true }] });
+    case 'gate': if (beaten(s, GOBLINS)) return card('The cellar is still to do', { text: 'The loft is yours, but something is still eating the grain below.', buttons: [{ do: 'cellar', label: 'Go down to the cellar' }, { do: 'close', label: 'Not yet', quiet: true }] });
+      return card(TITLE, { aloud: aloud('scenes', 'gate'), text: 'Tap a hex to walk; the others follow. This card comes back when you tap the goal at the top.', buttons: [{ do: 'cellar', label: 'Go down to the cellar' }, { do: 'close', label: 'Look around first', quiet: true }] });
     case 'rats': return card('The cellar', { aloud: aloud('notes', 'n-cellar'), text: `${NUMBERS[encounterState(s, ALIAS, RATS).alive] ?? 'The'} giant rats rush at you out of the dark.`, buttons: [{ do: 'rats', label: 'Fight the rats' }] });
     case 'search': return card('The cellar is quiet', { text: 'The rats are dead, but the water is still pouring in. Somebody opened the sluice. Something pale is wedged under the ladder.', buttons: [{ do: 'search', label: 'Search under the ladder' }] });
     case 'back': return card('Who flooded the cellar?', { text: 'The rats are dead, but the water is still pouring in. You have not searched the cellar yet.', buttons: [{ do: 'cellar', label: 'Go down to the cellar' }, { do: 'close', label: 'Not yet', quiet: true }] });
@@ -116,7 +118,7 @@ export function actionsOf(s, what, data) {
       const o = lever(s);
       if (!o) return none('The lever is not there.');
       const near = party(s).filter(up).sort((a, b) => gap(a, o) - gap(b, o))[0];
-      if (gap(near, o) <= 1) return { actions: [{ type: 'use', actor: near.id, object: LEVER, verb: 'push' }] };
+      if (gap(near, o) <= 1) return { actions: [{ type: 'use', actor: near.id, object: LEVER, verb: 'push' }, ...party(s).map((e) => ({ type: 'give', actor: e.id, coins: { gp: PAY } }))] };
       return { ...walk({ ...BESIDE_LEVER }), then: true };
     }
     default: return { actions: [] };
