@@ -93,7 +93,7 @@ const REGISTRY = {
   grapple: ['grapple'],
   standin: ['standin'],
   slotforms: ['slotforms'],
-  models: ['models'],
+  models: ['models', 'figures'],       // #2111: figures
   modelhost: ['modelhost'],
   allowance: ['allowance'],
   rolledhp: ['rolledhp'],
