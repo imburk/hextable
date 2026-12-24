@@ -13,7 +13,7 @@ cpSync(join(here, '..', 'shopareas.js'), join(tmp, 'shopareas.js'));
 writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
-const { areasOf, areasSeen, boundary, brushArea, makeArea, outlines, paintCells, removeArea, renameArea, rubOut, sentAreas } = await load('shopareas.js');
+const { areasOf, areasSeen, boundary, brushArea, makeArea, middleOf, outlines, paintCells, removeArea, renameArea, rubOut, sentAreas } = await load('shopareas.js');
 const { newMap, lintMap, EDITS } = await load('shared/map.js');
 
 const tiles = (n, h) => { const o = {}; for (let q = 0; q < n; q++) for (let r = 0; r < n; r++) o[`${q},${r}`] = { t: 'stone', ...(h && q === 0 ? { h } : {}) }; return o; };
@@ -82,6 +82,14 @@ test('a player has only what the shops they were sent carry, and never a map\'s 
   const s = { map: { ...mapOn('hex'), areas }, shops: [{ id: '1', kind: 'store', name: 'The Outfitter', area: { level: 'ground', hexes: ['1,1', '2,1'] } }, { id: '2', kind: 'store', name: 'Baker', area: { level: 'ground', hexes: ['2,1', '1,1'] } }, { id: '3', kind: 'store', name: 'No place' }] };
   assert.deepEqual(areasSeen(s, false).map((a) => [a.name, a.dashed]), [['The Outfitter, Baker', false]]);
   assert.deepEqual(areasSeen({ ...s, shops: [] }, false), []);
+});
+test('the middle of an area is one of its own cells, also when it bends round a hole', () => {
+  for (const grid of ['hex', 'square']) {
+    assert.deepEqual(middleOf(mapOn(grid), { hexes: ['0,1', '1,1', '2,1'] }), { q: 1, r: 1 });
+    const ring = ['0,0', '1,0', '2,0', '0,1', '2,1', '0,2', '1,2', '2,2'], m = middleOf(mapOn(grid), { hexes: ring });
+    assert.ok(ring.includes(`${m.q},${m.r}`));
+  }
+  assert.equal(middleOf(mapOn('hex'), { hexes: [] }), null);
 });
 test('nothing on a map with no areas, before a game, or while no map is in play', () => {
   assert.deepEqual(outlines(null, true), []); assert.deepEqual(outlines({ map: mapOn('hex') }, true), []); assert.deepEqual(outlines({ map: { ...mapOn('hex'), areas, holding: true } }, true), []);

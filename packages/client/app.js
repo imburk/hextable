@@ -89,7 +89,7 @@ import { crosses, distToSegment, objectHexes, objectSegment } from './shared/wal
 import { initHandouts } from './handouts.js';
 import { askedToHaggle, boughtWords, dmShop, echoesOf, initShop, jointWords, quotedWords, shopWords, soldWords, tookWords } from './shop.js';
 import { initShopsDM } from './shops-dm.js';
-import { outlines } from './shopareas.js';
+import { middleOf, outlines } from './shopareas.js';
 import { initAdventurePanel } from './adventurepanel.js';
 import { hostMill, initMill, millAt, soloMill } from './millstart.js';       // #2112: The Flooded Mill in one tap, and its guide for one player
 import { initTodo, waitingWords } from './todo.js';
@@ -3995,7 +3995,7 @@ const PK = initPacks({ transport: () => T, isDM, toast, changed: () => {
 } });
 const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); setMode({ kind: 'place' }); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
-const SHOP = initShop({ act, state: () => S, me: () => T?.you?.userId, isPlayer: () => !!T && !isDM(), isDM: () => !!T && isDM(), toast: (m) => toast(m), name: (id) => name(id), selected: () => selId, foldMenu: () => foldMenu(), busy: () => skippedBy(), assetUrl: (id) => Promise.resolve(T.assets.url(id)) });      // the storefront (#2120)
+const SHOP = initShop({ act, state: () => S, me: () => T?.you?.userId, isPlayer: () => !!T && !isDM(), isDM: () => !!T && isDM(), toast: (m) => toast(m), name: (id) => name(id), selected: () => selId, foldMenu: () => foldMenu(), busy: () => skippedBy(), assetUrl: (id) => Promise.resolve(T.assets.url(id)), pan: (area) => showArea(area) });      // the storefront (#2120)
 const SHOPS = initShopsDM({ mount: $('dm-shops'), act, state: () => S, isDM: () => !!T && isDM(), players: () => (T?.lobby?.members ?? []).filter((m) => m.role === 'player').map((m) => ({ id: m.id, name: m.name })), open: (id) => SHOP.open(id) });      // the DM's shop controls (#2123)
 // One tap to talk (#1816): a button beside the chips (or T on a keyboard) opens a one-line bar; Enter sends the line and closes it. It speaks as the speaker the Say box of
 // Log and chat has (that box builds the choices: here they are copied), and the choice either one makes is kept on this device (`hextable.sayAs`).
@@ -4048,6 +4048,12 @@ const MILL = initMill({ state: () => S, solo: () => !!T?.solo && !T.readOnly, ac
   retry: () => (T?.undoInfo?.pinsError || T?.undoInfo?.pins?.fight === false ? null : () => T.rewind?.('fight')) });
 // #2125: the outlines of the shop areas this viewer has (shopareas.js).
 function shopAreas() { if (areasFor !== stamp) { areasFor = stamp; R.setAreas(S ? outlines(S, isDM()) : []); } }
+// The storefront's line about where the shop is, tapped: the map moves to the area and its cells are lit (as Show on the map does, with no way back to the Adventure box).
+function showArea(area) {
+  const lv = S?.map.levels.find((l) => l.id === area.level), at = lv && middleOf(S.map, area); if (!at) return;
+  placeLook = { z: lv.z + 9, sel: selId, from: S.map.from }; turnFramed = null; refresh();
+  R.lookAt({ level: area.level, ...at }, area.hexes, clearMap());
+}
 // #2022 (adventure-places.md, Decision 5): the marks of the module's places, for the DM alone (the renderer draws none in the players' look). Small and taking no taps in a fight, while an action is armed or the editor is open.
 function placeMarks() { R.setPlaceMarks(S && isDM() ? placeMarksOf() : [], { small: !!S?.encounter || mode !== MOVE || ED.on }); }
 // A tap on a mark opens the Adventure box at that place; a mouse over it, or a press, names what is there in the #2023 box.

@@ -105,6 +105,10 @@ test('who may shop, and where they stand', () => {
   assert.deepEqual(SH.shoppers(v, 'pat').map((e) => e.id), ['fighter']); assert.deepEqual(SH.shoppers(v, 'nobody'), []);
   assert.match(SH.placeWords(shop, v.entities.fighter), /is in the Outfitter\.$/);
   assert.match(SH.placeWords(shop, v.entities.rogue), /^Walk .* into the Outfitter's area to trade\.$/);
+  // #2125: a player with one character is spoken to; the DM is told who is in, too.
+  assert.equal(SH.placeWords(shop, v.entities.fighter, v, true), 'You are in the Outfitter.');
+  assert.equal(SH.placeWords(shop, v.entities.rogue, v, true), "Walk into the Outfitter's area to trade.");
+  assert.match(SH.placeWords(SH.dmShop(s, s.shops[0]), s.entities.fighter, s), /is in the Outfitter\.$/);
   assert.equal(SH.openWords('Outfitter'), 'The Outfitter is open.'); assert.equal(SH.theShop("Mira's Stall"), "Mira's Stall");
   assert.match(SH.aboutLine(shop.lines.find((l) => l.id === 'longsword')).sub, /^Weapon/);
 });

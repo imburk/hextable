@@ -57,6 +57,14 @@ export function boundary(map, { level, hexes }) {
   }
   return out;
 }
+// The cell of an area nearest its middle: where the map is panned to.
+export function middleOf(map, { hexes }) {
+  const G = Gr.gridOf(map), at = hexes.map((k) => { const h = Gr.parse(k); return { h, c: G.center(h) }; });
+  if (!at.length) return null;
+  const mx = at.reduce((n, a) => n + a.c[0], 0) / at.length, my = at.reduce((n, a) => n + a.c[1], 0) / at.length, far = (a) => Math.hypot(a.c[0] - mx, a.c[1] - my);
+  const { q, r } = at.reduce((b, a) => (far(a) < far(b) - 1e-9 ? a : b)).h;
+  return { q, r };
+}
 const isShown = (shop) => shop.shown === 'all' || (Array.isArray(shop.shown) && shop.shown.length > 0);
 // What this viewer has outlined on the map in play: [{ key, level, hexes, name, dashed }]. The DM (sent the state itself): every area, with the
 // names of the stores that stand in it, dashed while none of them is shown to a player; one with no store carries its own name. A player: only the

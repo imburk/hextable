@@ -8,6 +8,7 @@
 .sh-card h2 { flex: 1; min-width: 0; margin: 0; font-size: 22px; overflow-wrap: anywhere; } .sh-card h2:focus { outline: none; }
 .sh-x { min-width: 44px; min-height: 44px; padding: 0; font-size: 22px; line-height: 1; background: none; border-color: transparent; }
 .sh-blurb, .sh-place { margin: 0; padding: 0 16px 8px; color: var(--muted); } .sh-place { padding-top: 8px; color: var(--ink); }
+button.sh-place { width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; padding: 6px 16px; background: none; border: 0; border-radius: 0; font: inherit; text-align: left; } button.sh-place u { color: var(--accent); }
 .sh-purse { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 6px 16px; min-height: 44px; background: var(--panel-2); border-block: 1px solid var(--line); }
 .sh-purse select { min-height: 44px; max-width: 60%; padding: 4px 8px; background: var(--panel-solid); color: inherit; border: 1px solid var(--line); border-radius: var(--radius); font: inherit; font-weight: 700; }
 #sh-coins { color: var(--accent); font-weight: 700; }
