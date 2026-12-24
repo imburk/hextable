@@ -675,10 +675,14 @@ with no entries.
   CSP of its own.
 - **Sizes.** An action over 4 KB of JSON is refused with `That action is too large.` The one
   exception is the DM's `loadMap`, `mapEdit` and the travel actions that may carry a place's map
-  (`enter`, `leave`, `goTo`, `resetPlace`, `nodeAdd`), which may be up to 1 MiB. A player sending
-  those is held to 4 KB. WebSocket frames are capped to match: 16 KB until someone is seated as the
+  (`enter`, `leave`, `goTo`, `resetPlace`, `nodeAdd`) and `market` (a whole market document), which
+  may be up to 1 MiB. A player sending those is held to 4 KB. WebSocket frames are capped to match: 16 KB until someone is seated as the
   DM, and after that 4 MB and 64 KB, for a world pack (`{t:"world"}`, at most 4 MB of JSON); an action
   in such a frame is still held to 1 MiB. A larger frame closes the connection with code 1009.
+- **Shop actions.** `market` (the DM imports or removes a market pack): 1 MiB from the DM, 4 KB
+  from a player, whom the rules refuse anyway. The DM's `openShop`, `shopEdit`, `showShop`,
+  `revealGoods` and `closeShop`, and `quote`, `buy`, `chipIn`, `sell` and `take`: 4 KB, whoever
+  sends them. A market's pictures (`assets`) count towards the 1 MiB and are dropped on import.
 - **Idle tables.** A table nobody has sat down at, acted in or left for 30 days stops counting
   against the cap of 500 tables, so abandoned tables cannot lock out new ones. It is not
   deleted: its DM or players can still resume it, and it counts again from then. The stamp

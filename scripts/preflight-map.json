@@ -1810,5 +1810,16 @@
     ],
     "smoke": [],
     "why": "#2108: groupmove.test.js pins app.js's line for a Party-walk tap past what has been shown"
+  },
+  {
+    "when": [
+      "packages/server/src/tables.js",
+      "packages/rules/src/market.js"
+    ],
+    "tests": [
+      "packages/server/test/shops.test.js"
+    ],
+    "smoke": [],
+    "why": "#2119: shops at a networked table: the per-player view of them, and the DM's `market` under the large action cap"
   }
 ]
