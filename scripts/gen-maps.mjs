@@ -420,7 +420,7 @@ const emit = (b, note) => { const doc = finish(b); const bad = lintMap(doc); if 
 // =====================================================================================
 {
   const b = new Builder('forest-road', 'The Old Road (forest ambush)');
-  const g = b.level('ground', 'The road', 0, 'daylight');
+  const g = b.level('ground', 'The road', 0, 'bright');
   for (const [id, name] of [['road-w', 'Road, west'], ['road-m', 'The bend'], ['road-e', 'Road, east'], ['bridge', 'Stone bridge'], ['stream', 'Stream and banks'], ['glade-n', 'North glade'], ['glade-s', 'South glade'], ['woods-n', 'North woods'], ['woods-s', 'South woods'], ['woods-e', 'East woods']]) b.region(id, name, 'ground');
   const hash = (a, b2) => { let h = (a * 374761393 + b2 * 668265263 + 31) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
   g.rect(0, 0, 37, 23, { t: 'forest', region: 'woods-n' });
