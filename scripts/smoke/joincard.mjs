@@ -23,7 +23,14 @@ async function pass(browser, url, label, opts) {
           const foe = h.state.entities[id].pos;
           h.act({ type: 'follow', actor: 'rogue', leader: null });
           const cells = Object.keys(h.state.map.levels[0].tiles).map((k) => { const [q, r] = k.split(',').map(Number); return { q, r }; }).sort((a, b) => G.dist(foe, b) - G.dist(foe, a));
-          for (const t of cells.slice(0, 200)) { h.act({ type: 'place', actor: 'rogue', to: t }); if (G.dist(foe, h.state.entities.rogue.pos) >= 20) break; }
+          // a cell from which the engine's own `joinFight` refuses the rogue (#2108), asked on copies of the game
+          const { apply } = await import('./shared/engine.js'), DM = { role: 'dm' };
+          const to = cells.find((t) => {
+            const w = structuredClone({ ...h.state, timeline: [] });
+            return apply(w, { type: 'place', actor: 'rogue', to: t }, DM).ok && !w.encounter && apply(w, { type: 'startEncounter', center: foe }, DM).ok
+              && !w.encounter.order.some((o) => o.id === 'rogue') && apply(w, { type: 'joinFight' }, DM).events.some((e) => e.why === 'joinFight');
+          });
+          h.act({ type: 'place', actor: 'rogue', to });
           h.act({ type: 'startEncounter', center: foe });
         }, foeId);
         await calm(page, 30000);
