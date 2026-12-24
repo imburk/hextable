@@ -1,9 +1,11 @@
 // The one list of spells on a sheet (docs/specs/spells-on-the-sheet.md, SS3): which rows it has, what stands in each box, what a tap does, and the words. Pure but for `spellList`,
-// which draws it with the page pieces it is given. It decides no rule: whether a spell may be given up or taken is asked of the engine's `spellChanges` on the sheet as it would be
+// which draws it with the page pieces it is given, and `sheetSpells`, the character's sheet in play (SS4). It decides no rule: whether a spell may be given up or taken is asked of the engine's `spellChanges` on the sheet as it would be
 // after the tap, a book's room is `bookRoom`, and the level in a box is the one `keepSpellLevels` will record.
 //   ctx     { before, moment, used? }: the sheet the sitting began with (null for a new character) and the moment: 'new', 'level', 'long', 'short', 'correct' or 'other' (nothing changes)
 //   sheet   the sheet as it stands in the sitting. A spell given up is one that `before` has and `sheet` has not: nothing else is kept, so a tap is a new sheet and no more.
 import { CONTENT } from './shared/content/index.js';
+import { el } from './pickui.js';
+import { initSpellCards, markSpell, openSpellCard } from './spellcard.js';
 import { bookRoom, classesOf, featuresOf, keepSpellLevels, levelOf, speciesFeatures, spellChanges, spellDiff, spellWindow, subclassOf } from './shared/derive.js';
 
 const nice = (id) => String(id).split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
@@ -100,11 +102,20 @@ export function mayChange(cls, level, part, moment) {
 // When a source's spells may change, in the spec's words (Decision 2's table).
 export function whenWords(src, cantrip) {
   if (src.kind === 'feat') return `One of ${src.short}'s spells can change when you gain a level.`;
-  if (src.kind === 'species') return spellWindow({ class: 'fighter', level: 1, species: src.whole ?? {} }, 'long') ? 'This cantrip can change after a Long Rest.' : `The spell picked for ${src.name} stays.`;
+  if (src.kind === 'species') return speciesSwaps(src.whole) ? 'This cantrip can change after a Long Rest.' : `The spell picked for ${src.name} stays.`;
   const part = cantrip ? 'cantrip' : 'prepared', may = (m) => mayChange(src.c.id, src.level, part, m), one = cantrip ? `One ${src.name} cantrip` : 'One spell';
   if (may('level')) return `${one} can change when you gain a ${src.name} level.`;
   if (may('long') === Infinity) return `Prepared spells change after a Long Rest${src.room ? ', from your spellbook' : ''}${may('short') ? '; one after a Short Rest' : ''}.`;
   return `${one} can change after a Long Rest.`;
+}
+// Whether a species' picked cantrip may be replaced after a Long Rest, asked of the engine.
+const speciesSwaps = (species) => !!spellWindow({ class: 'fighter', level: 1, species: species ?? {} }, 'long');
+// Whether a source's cantrips (or its other spells) may be chosen at all at this moment: only then are the others of its list offered, and only then is a free place one to fill.
+function opens(ctx, src, cantrip) {
+  if (ctx.moment === 'other') return false;
+  if (!['long', 'short'].includes(ctx.moment)) return true;
+  if (src.kind === 'class') return mayChange(src.c.id, src.level, cantrip ? 'cantrip' : 'prepared', ctx.moment) > 0;
+  return src.kind === 'species' && ctx.moment === 'long' && speciesSwaps(src.whole);
 }
 const bookFits = (src, book, id) => {
   const own = book.filter((x) => !x.copied).map((x) => x.id).concat(id), other = own.filter((x) => spellOf(x)?.school !== src.room.school);
@@ -134,7 +145,7 @@ export function spellModel(ctx, sheet) {
     const cantrip = g.id === 'cantrips', holdIds = (src) => (g.book ? src.book.map((x) => x.id) : src.ids), wasIds = (src) => (g.book ? src.bookWas : src.was);
     const ids = new Set();
     for (const src of members) {
-      if (choosing || (ctx.moment === 'long' && src.kind === 'class' && (cantrip ? mayChange(src.c.id, src.level, 'cantrip', 'long') : !src.room))) for (const s of all) if (fits(s) && src.offers(s) && !src.always.has(s.id)) ids.add(s.id);
+      if (choosing || (opens(ctx, src, cantrip) && (cantrip || !src.room))) for (const s of all) if (fits(s) && src.offers(s) && !src.always.has(s.id)) ids.add(s.id);
       const prepared = g.book && ctx.moment === 'other';
       for (const id of prepared ? src.ids : [...holdIds(src), ...wasIds(src)]) { const s = spellOf(id); if (s ? fits(s) && !(src.always.has(id) && !src.ids.includes(id)) : src.kind === 'class' && !cantrip) ids.add(id); }
     }
@@ -169,9 +180,10 @@ export function spellModel(ctx, sheet) {
   const left = (g) => Math.max(0, g.cap - g.count), open = { cantrip: 0, feat: 0, book: 0, prepare: 0 };
   // Each source has its own count: a cantrip place of the feat is not one of the class's.
   for (const g of groups) if (!g.fixed) {
-    if (g.id === 'cantrips') open.cantrip += sum(g.members, (s) => Math.max(0, s.cap(0) - partIds(s.ids, true).length));
+    if (g.id === 'cantrips') open.cantrip += sum(g.members, (s) => !opens(ctx, s, true) ? 0 : Math.max(0, s.cap(0) - partIds(s.ids, true).length));
+    else if (!opens(ctx, g.members[0], false)) continue;
     else if (g.members[0].kind !== 'class') open.feat += left(g);
-    else if (g.book) { open.book += left(g); open.prepare += Math.max(0, g.star.cap - g.star.count); } else open.prepare += left(g);
+    else if (g.book) { if (choosing) open.book += left(g); open.prepare += Math.max(0, (choosing ? g.star.cap : Math.min(g.star.cap, g.count)) - g.star.count); } else open.prepare += left(g);       // a rest adds nothing to a book
   }
   const need = ctx.moment === 'other' ? 0 : open.cantrip + open.feat + open.book + open.prepare;
   const parts = [open.cantrip && `${open.cantrip} cantrip${open.cantrip === 1 ? '' : 's'}`, open.feat && `${open.feat} ${srcs.some((s) => s.kind === 'feat') ? 'Initiate' : 'species'}`, open.book && `${open.book} book`, open.prepare && `${open.prepare} to prepare`].filter(Boolean).join(' · ');
@@ -274,19 +286,20 @@ export function takePicks(ctx, sheet, picks) {
 
 // ---------- drawing ----------
 // Draws the list once; a tap then changes the box, the star, the counts and the words of the bar, and nothing else (Decision 7).
-//   kit   { el, chip(spell) -> Node | null, info(row, id), mark(node, id) }: the page's pieces;  idOf(group, id): the row's element id;  head: nodes above the list
+//   kit   { el, chip(spell) -> Node | null, info(row, id), mark(node, id) }: the page's pieces;  idOf(group, id): the row's element id;  head: nodes above the list;  pre: what its own ids begin with
+//   still   a list only read (the sheet in play with no window open): no bar, and rows that are no buttons
 //   model() -> the model now;  tap(group, id, star) -> { say } after it was done
-export function spellList({ kit, model, tap, idOf, head = [], say = '' }) {
-  const { el } = kit, M = model(), rows = [], heads = new Map(), refs = {};
-  const bar = el('div', { class: 'sp-bar' }, refs.need = el('div', { class: 'need', id: 'qb-spell-need', role: 'status' }), refs.parts = el('div', { class: 'parts', id: 'qb-spell-parts' }), refs.msg = el('div', { class: 'msg', id: 'qb-spell-msg', 'aria-live': 'polite', text: say || LEGEND }));
-  const node = el('section', { class: 'qb-spells sp-list', id: 'qb-spells' }, bar, ...head);
+export function spellList({ kit, model, tap, idOf, head = [], say = '', pre = 'qb', still = false }) {
+  const M = model(), rows = [], heads = new Map(), refs = {};
+  const bar = el('div', { class: 'sp-bar' }, refs.need = el('div', { class: 'need', id: `${pre}-spell-need`, role: 'status' }), refs.parts = el('div', { class: 'parts', id: `${pre}-spell-parts` }), refs.msg = el('div', { class: 'msg', id: `${pre}-spell-msg`, 'aria-live': 'polite', text: say || LEGEND }));
+  const node = el('section', { class: `${pre}-spells sp-list${still ? ' still' : ''}`, id: `${pre}-spells` }, still ? null : bar, ...head);
   let timer = null;
   const tell = (t) => { clearTimeout(timer); refs.msg.textContent = t || LEGEND; if (t) timer = setTimeout(() => { refs.msg.textContent = LEGEND; }, 6000); };
   const press = (r, star) => { const out = tap(r.group, r.id, star); refresh(); tell(out?.say); };
   for (const g of M.groups) {
     const cnt = el('span', { class: 'cnt' }), stars = g.star ? el('span', { class: 'cnt' }) : null;
     heads.set(g.id, { cnt, stars });
-    const sec = el('section', { class: 'sp-grp', id: `sp-g-${g.id.replace(/[^a-z0-9]+/gi, '-')}`, 'data-group': g.id }, el('h3', {}, el('span', { class: 'ttl', text: g.title }), cnt, stars));
+    const sec = el('section', { class: 'sp-grp', id: `${pre === 'qb' ? 'sp' : pre}-g-${g.id.replace(/[^a-z0-9]+/gi, '-')}`, 'data-group': g.id }, el('h3', {}, el('span', { class: 'ttl', text: g.title }), cnt, stars));
     if (g.hint) sec.append(el('p', { class: 'rule', text: g.hint }));
     let box = sec, last = null;
     for (const r of g.rows) {
@@ -294,8 +307,9 @@ export function spellList({ kit, model, tap, idOf, head = [], say = '' }) {
       const x = { r, num: el('span', { class: 'n' }), sub: el('span', { class: 'sub' }) }, spell = spellOf(r.id);
       const name = el('span', { class: 'nm' }, el('span', { class: 'nn', text: r.name }), el('span', { class: 'lt', text: r.tag ? ` ${r.tag}` : '' }), spell ? kit.chip(spell) : null);
       if (g.fixed) x.pick = el('div', { class: 'pick' }, el('span', { class: 'gift', 'aria-hidden': 'true' }), el('span', { class: 'txt' }, name, x.sub));
+      else if (still) x.pick = el('div', { class: 'pick', role: 'group' }, x.box = el('span', { class: 'box', 'aria-hidden': 'true' }, x.num), el('span', { class: 'txt' }, name, x.sub));
       else x.pick = el('button', { type: 'button', role: 'checkbox', class: 'pick', id: idOf(g.id, r.id), onclick: () => press(r, false) }, x.box = el('span', { class: 'box' }, x.num), el('span', { class: 'txt' }, name, x.sub));
-      if (r.star) x.star = el('button', { type: 'button', class: 'star', id: `${idOf(g.id, r.id)}-star`, 'aria-label': `Prepare ${r.name}`, onclick: () => press(r, true) });
+      if (r.star) x.star = still ? el('span', { class: 'star', role: 'img', 'aria-label': r.star.on ? 'Prepared' : 'Not prepared' }) : el('button', { type: 'button', class: 'star', id: `${idOf(g.id, r.id)}-star`, 'aria-label': `Prepare ${r.name}`, onclick: () => press(r, true) });
       const row = el('div', { class: 'sp-row', 'data-row': `${g.id}/${r.id}` }, x.pick, x.star);
       if (spell) { kit.mark(x.pick, r.id); row.append(kit.info(row, spell)); }
       box.append(row); rows.push(x);
@@ -307,9 +321,9 @@ export function spellList({ kit, model, tap, idOf, head = [], say = '' }) {
     const now = model(), by = new Map(now.groups.flatMap((g) => g.rows.map((r) => [`${g.id}/${r.id}`, r])));
     for (const x of rows) {
       const r = by.get(`${x.r.group}/${x.r.id}`) ?? { ...x.r, box: 'empty', at: '', sub: '' };
-      if (x.box) { x.box.className = `box ${r.box}`; text(x.num, r.at); attr(x.pick, 'aria-checked', String(r.box === 'old' || r.box === 'new')); attr(x.pick, 'aria-label', r.label); }
+      if (x.box) { x.box.className = `box ${r.box}`; text(x.num, r.at); if (!still) attr(x.pick, 'aria-checked', String(r.box === 'old' || r.box === 'new')); attr(x.pick, 'aria-label', r.label); }
       text(x.sub, r.sub); x.pick.classList.toggle('dim', r.dim);
-      if (x.star && r.star) { text(x.star, r.star.on ? '★' : '☆'); attr(x.star, 'aria-pressed', String(r.star.on)); attr(x.star, 'aria-disabled', String(!r.star.can)); }
+      if (x.star && r.star) { text(x.star, r.star.on ? '★' : '☆'); if (!still) { attr(x.star, 'aria-pressed', String(r.star.on)); attr(x.star, 'aria-disabled', String(!r.star.can)); } }
     }
     for (const g of now.groups) {
       const h = heads.get(g.id); if (!h) continue;
@@ -321,4 +335,64 @@ export function spellList({ kit, model, tap, idOf, head = [], say = '' }) {
   }
   refresh();
   return { node, refresh, tell };
+}
+
+// ---------- the character's sheet in play (SS4) ----------
+// What the window a rest opened lets this character do, in one sentence ('' with no window). `yours`: the reader plays the character.
+export function windowWords(e, yours = false) {
+  const w = e?.respell, may = new Set();
+  if (!w || !e.sheet) return '';
+  for (const src of sourcesOf(e.sheet)) {
+    if (src.kind === 'class') for (const part of ['prepared', 'cantrip']) {
+      const n = mayChange(src.c.id, src.level, part, w.after);
+      if (n) may.add(n === Infinity ? `change ${yours ? 'your' : 'the'} prepared spells` : `replace one ${part === 'cantrip' ? 'cantrip' : 'prepared spell'}`);
+    } else if (src.kind === 'species' && w.after === 'long' && speciesSwaps(e.sheet.species)) may.add(`replace the cantrip of ${src.name}`);
+  }
+  const l = [...may], rest = `${w.after === 'long' ? 'Long' : 'Short'} Rest`;
+  return l.length ? `After ${yours ? 'your' : 'a'} ${rest} ${yours ? 'you' : e.name} may ${l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]}.` : '';
+}
+// The Spells section of the sheet: `mount(slot, e, o)` puts the list in it. The page draws its sheet again after every action, so the list is kept and moved into the new page while nothing of its own has changed, and
+// what was tapped in a window is kept beside it until Done, or until the game's sheet is another one.
+//   o   { can: this person may change the character's spells, yours, line: what it casts with, tag(id): a short mark after a name ('' for none) };  act(action) sends an action
+export function sheetSpells({ act }) {
+  let cur = null, focus = null;
+  const drafts = new Map(), basis = (e) => JSON.stringify([e.respell ?? null, e.sheet]);
+  const draftOf = (e) => { const d = drafts.get(e.id); return d && d.basis === basis(e) ? d.sheet : e.sheet; };
+  const slotRow = (e) => {
+    const max = Object.entries(e.slotsMax ?? {}).filter(([, n]) => n > 0), kinds = new Set(castersOf(e.sheet).map((q) => (q.cast.kind === 'pact' ? 'Short' : 'Long')));
+    return max.length ? el('div', { class: 'slots' }, el('b', { text: 'Spell slots' }), ...max.map(([l, n]) => { const have = Math.max(0, Math.min(n, e.slots?.[l] ?? 0)); return el('span', {}, ` Level ${l} `, el('span', { class: 'pips', role: 'img', 'aria-label': `${have} of ${n} left`, text: '●'.repeat(have) + '○'.repeat(n - have) })); }),
+      kinds.size === 1 ? ` All back after a ${[...kinds][0]} Rest` : null) : null;
+  };
+  function draw(e, o, live) {
+    initSpellCards();
+    const ctx = { before: e.sheet, moment: live ? e.respell.after : 'other', used: e.respell?.used }, model = () => spellModel(ctx, live ? draftOf(e) : e.sheet), need0 = live ? spellModel(ctx, e.sheet).need : 0;
+    const done = live ? el('button', { type: 'button', class: 'primary', id: 'cs-spell-done' }) : null;
+    const foot = () => { if (!done) return; const n = model().need - need0; done.disabled = n > 0; done.textContent = n > 0 ? `Choose ${n} more first` : 'Done'; };
+    const list = spellList({ pre: 'cs', still: !live, model, idOf: (g, id) => `cs-spell-${g.replace(/[^a-z0-9]+/gi, '-')}-${id}`,
+      kit: { chip: (s) => { const t = o.tag?.(s.id); return t ? el('small', { class: 'hb-tag', text: ` ${t}` }) : null; }, mark: markSpell,
+        info: (row, s) => el('button', { type: 'button', class: 'ibtn', 'aria-label': `About ${s.name}`, title: `Read ${s.name}`, onclick: () => openSpellCard(row.querySelector('.pick'), s.id, 'key') }, el('i', { text: 'i' })) },
+      head: [live ? el('p', { class: 'sp-window', id: 'cs-spell-window', text: windowWords(e, o.yours) }) : null, el('div', { class: 'caster' }, o.line ? el('div', { text: o.line }) : null, slotRow(e))].filter(Boolean),
+      tap: (g, id, star) => { const out = tapSpell(ctx, draftOf(e), g, id, star); if (out.sheet) { drafts.set(e.id, { basis: basis(e), sheet: out.sheet }); foot(); } return out; } });
+    if (done) {
+      done.onclick = () => { const s = draftOf(e); act({ type: 'respell', actor: e.id, ...(spellDiff(e.sheet, s).length ? { sheet: settle(ctx, s) } : {}), done: true }); };
+      foot(); list.node.append(el('div', { class: 'sp-foot' }, done));
+    }
+    return list.node;
+  }
+  return {
+    // The ids of the spells the list shows, or null for a creature with no build sheet or nothing to list. Read before the page is drawn again, so what has the keyboard is noted here.
+    shown(e) {
+      const at = document.activeElement; focus = at && cur?.node.contains(at) ? at : null;
+      if (e.kind !== 'pc' || !e.sheet) return null;
+      try { const ids = spellModel({ before: e.sheet, moment: 'other' }, e.sheet).groups.flatMap((g) => g.rows.map((r) => r.id)); return ids.length || e.respell ? new Set(ids) : null; } catch { return null; }
+    },
+    mount(slot, e, o) {
+      if (!slot) return;
+      const live = !!(o.can && e.respell && !e.dead), key = JSON.stringify([e.id, live, basis(e), e.slots, e.slotsMax, o.line, o.yours, e.name, Object.keys(CONTENT.spells).length]);
+      if (cur?.key !== key) cur = { key, node: draw(e, o, live) };
+      slot.append(cur.node);
+      if (focus?.isConnected) focus.focus({ preventScroll: true });
+      focus = null;
+    },
+  };
 }

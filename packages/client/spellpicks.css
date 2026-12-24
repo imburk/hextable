@@ -5,9 +5,9 @@
 .sp-bar .parts { font-size: 14px; line-height: 18px; height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-bar .msg { font-size: 13px; line-height: 18px; height: 36px; color: var(--muted); overflow: hidden; }
 .sp-list .caster { color: var(--muted); font-size: 13px; margin: 8px 0 0; } .sp-list .caster b { color: var(--ink); }
-.qb .acc-body .sp-list .sp-grp { margin-top: 14px; }
+.sp-list .sp-grp, .qb .acc-body .sp-list .sp-grp { margin-top: 14px; }
 /* A header sticks under the bar and the next one pushes it up: each is inside its own group (or spell level). */
-.qb .acc-body .sp-list h3 { display: flex; position: sticky; top: var(--bar-h); z-index: 2; height: var(--grp-h); box-sizing: border-box; margin: 0; padding: 0; gap: 10px; align-items: center; background: var(--panel-solid, var(--panel)); border-bottom: 1px solid var(--line); font-size: 15px; }
+.sp-list h3, .qb .acc-body .sp-list h3 { display: flex; position: sticky; top: var(--bar-h); z-index: 2; height: var(--grp-h); box-sizing: border-box; margin: 0; padding: 0; gap: 10px; align-items: center; background: var(--panel-solid, var(--panel)); border-bottom: 1px solid var(--line); font-size: 15px; }
 .sp-list h3 .ttl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-list h3 .cnt { flex: none; font: 400 13px var(--body, inherit); letter-spacing: 0; text-transform: none; color: var(--muted); font-variant-numeric: tabular-nums; } .sp-list h3 .cnt.full { color: var(--good); } .sp-list h3 .cnt.over { color: var(--bad); }
 .sp-list .rule { color: var(--muted); font-size: 13px; margin: 6px 0 4px; }
@@ -26,7 +26,7 @@
 .sp-list .sub { font-size: 12px; line-height: 15px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sp-list .sub:empty { display: none; }
 .sp-list .dim .nm { color: var(--muted); font-weight: 400; }
 .sp-list .star { width: 44px; height: 44px; min-height: 44px; flex: none; margin: 0; padding: 0; background: none; border: 0; font-size: 22px; line-height: 1; color: var(--accent); cursor: pointer; touch-action: manipulation; }
-.sp-list .star[aria-pressed="false"] { color: var(--muted); } .sp-list .star[aria-disabled="true"] { opacity: .35; }
+.sp-list .star[aria-pressed="false"], .sp-list .star.off { color: var(--muted); } .sp-list .star[aria-disabled="true"] { opacity: .35; }
 .sp-list .ibtn { flex: none; }
 /* On the build sheet the list has the height of the whole accordion: the other bars are scrolled above it (or a tap on the Spells bar closes it), so a phone reads eleven rows and not two. */
 aside.qb .qb-left > .acc:has(.sp-list) { overflow-y: auto; }
@@ -34,3 +34,10 @@ aside.qb .acc:has(.sp-list) .acc-body { flex: none; height: calc(100% - 52px); m
 @media (max-width: 899px) {
   aside.qb:has(.sp-list) .qb-live, aside.qb:has(.sp-list) .qb-missing { display: none; }      /* the bar says what is open; both are back when the list is closed */
 }
+/* The character's sheet in play: read only, or live in the window a rest opens, with Done at the foot. */
+.sp-list.still { --bar-h: 0px; } .sp-list span.star { display: grid; place-items: center; cursor: default; }
+.sp-list .sp-window { margin: 8px 0; color: var(--accent); font-weight: 700; }
+.sp-list .sp-foot { position: sticky; bottom: 0; z-index: 3; padding: 8px 0; background: var(--panel-solid, var(--panel)); border-top: 1px solid var(--line); } .sp-list .sp-foot button { width: 100%; min-height: 48px; }
+.lu-spells { display: block; width: 100%; min-height: 44px; margin: 4px 0; padding: 6px 12px; text-align: left; white-space: normal; color: var(--accent); font-weight: 700; }
+/* A box that scrolls sideways would hold the sticky bar, headers and foot: around the list it does not, and the table beside it scrolls by itself. */
+.sh-in:has(.sp-list) { overflow: visible; } .sh-in:has(.sp-list) > section:not(.sp-list) { overflow-x: auto; }

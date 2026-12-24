@@ -60,6 +60,7 @@ import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
 import { menuPlan } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
 import { seenState } from './linkquality.js';
+import { sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { faceSum } from './shared/rng.js';
 import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords, blockedDoor, imbuedAttack } from './actionpanel.js';
@@ -945,6 +946,7 @@ function describe(ev) {
   const t = tideSay(ev);
   if (t) return withLuck([t.line, '', kindOf(ev)], ev);
   if (ev.type === 'follow' && ev.leader && takesLead.has(ev)) return withLuck([`${takesLeadWords(name(ev.leader))} ${name(ev.id)} follows ${name(ev.leader)}.`, '', kindOf(ev)], ev);       // the follow that put somebody behind a new leader (kept out of `words`: follow-line.test.js reads that case alone)
+  if (['respell', 'corrected'].includes(ev.type)) return ev.text ? [ev.text, 'good', kindOf(ev)] : null;       // spells changed after a rest or at a level, or put right by the DM (#2127), in the engine's words (kept out of `words`, as the hands are)
   const hl = handsLine(ev, name, (id, k) => (S.entities[id] ? heldName(S.entities[id], k) : null));       // handsrow.js: a weapon drawn or stowed (kept out of `words`, as the countered spell is: the feedback doc's kinds stay as they are)
   if (hl) return withLuck([hl, '', kindOf(ev)], ev);
   const c = counterWords(ev, name);       // #1750: a spell that was countered says so (hints.js; not in `words`, so LINE_KINDS and the feedback doc stay as they are: an unclassified line is kept out of a report)
@@ -2472,6 +2474,17 @@ function storyHtml(e) {
   if (e.ownerName) facts.push(`Played by ${e.ownerName}`);
   return facts.length ? `<div class="facts">${facts.map((f) => `<span>${esc(f)}</span>`).join('')}</div>` : '';
 }
+const SPL = sheetSpells({ act: (a) => act(a) });
+const openSpells = () => { D.open('sheet'); AP.openGroup('sheet'); requestAnimationFrame(() => $('sheet-spells')?.scrollIntoView({ block: 'start' })); };
+const spellLine = (st) => (st ? `Spell save DC ${st.dc} · Spell attack ${signed(st.attack)}` : '');
+// The table of a creature with no build sheet; beside the list of one that has it, the spells the list does not hold (lent by an item or a feature) and the homebrew ones, with their Reading.
+function spellTable(e, st, ids, rest) {
+  if (rest && !ids.length) return '';
+  const head = rest ? 'Other and homebrew spells' : `Spells · save DC ${st.dc} · attack ${signed(st.attack)} · ${Object.keys(e.slotsMax).map((l) => `level ${l} slots ${e.slots[l]}/${e.slotsMax[l]}`).join(', ')}`;
+  return `<section><h3>${head}</h3>
+      <table><tr><th>Spell</th><th>Level</th><th>Casting</th><th>Range</th><th>Effect</th></tr>
+      ${ids.map((id) => { const sp = SPELLS[id]; if (!sp) return `<tr class="hb-missing"><td colspan="5">${PK.isHomebrew(id) ? 'A homebrew spell this page does not have yet' : 'A spell this page does not know'}: <code>${esc(id)}</code>. It shows here when its pack arrives.</td></tr>`; return `<tr${spellAttrs(id)} tabindex="0"><td>${esc(sp.name)}${PK.isHomebrew(id) ? ` <small class="hb-tag">homebrew${PK.packOf(id) ? `: ${esc(PK.packOf(id).name)}` : ''}</small> <button type="button" class="hb-read" data-hb="${esc(id)}">Reading</button>` : ''}</td><td>${sp.level || 'Cantrip'}</td><td>${sp.time === 'bonus' ? 'Bonus Action' : sp.time === 'action' ? 'Action' : esc(sp.time)}</td><td>${sp.area ? `${sp.area.size} ft ${sp.area.shape}` : rangeAt(sp.def, e.level) === 5 ? 'Touch' : sp.range === 0 ? 'Self' : `${rangeAt(sp.def, e.level)} ft`}</td><td>${sp.heal ? `Heal ${sp.heal.dice}${sp.heal.addMod ? signed(mod(e.abil[e.castAbil])) : ''}` : esc(sp.long)}</td></tr>`; }).join('')}</table></section>`;
+}
 function renderSheet() {
   const e = S.entities[selId]; if (!e) return;
   const st = e.castAbil ? spellStats(e, S) : null;
@@ -2481,7 +2494,7 @@ function renderSheet() {
   // (actionpanel.js puts `#sheet-body` in it), so its parts no longer open and shut by themselves (R21: one accordion, no folds in place). What a notice says (a level
   // to take, a form, a missing pack) is above them. The name and the class are the status block's; the heading is kept for a screen reader.
   const sec = (id, title, body) => (body.trim() ? `<section class="sh-sec" data-sh="${id}" aria-label="${title}"><h3 class="sh-h">${title}</h3><div class="sh-in">${body}</div></section>` : '');
-  const story = storyHtml(e);
+  const story = storyHtml(e), listed = SPL.shown(e);
   $('sheet-body').innerHTML = `
     <h2 class="sr-only">${esc(e.name)}</h2>
     ${isDM() ? importLine(T.solo ? soloRecall(['chronicle']) : chron, e) : ''}
@@ -2505,15 +2518,14 @@ function renderSheet() {
     ${mine(e) ? pocketHtml(e) : ''}
     ${mine(e) ? reactionsHtml(S, e, { dm: isDM() }) : ''}`)}
     ${sec('spells', 'Spells known', `
-    ${st ? `<section><h3>Spells · save DC ${st.dc} · attack ${signed(st.attack)} · ${Object.keys(e.slotsMax).map((l) => `level ${l} slots ${e.slots[l]}/${e.slotsMax[l]}`).join(', ')}</h3>
-      <table><tr><th>Spell</th><th>Level</th><th>Casting</th><th>Range</th><th>Effect</th></tr>
-      ${e.spells.map((id) => { const sp = SPELLS[id]; if (!sp) return `<tr class="hb-missing"><td colspan="5">${PK.isHomebrew(id) ? 'A homebrew spell this page does not have yet' : 'A spell this page does not know'}: <code>${esc(id)}</code>. It shows here when its pack arrives.</td></tr>`; return `<tr${spellAttrs(id)} tabindex="0"><td>${esc(sp.name)}${PK.isHomebrew(id) ? ` <small class="hb-tag">homebrew${PK.packOf(id) ? `: ${esc(PK.packOf(id).name)}` : ''}</small> <button type="button" class="hb-read" data-hb="${esc(id)}">Reading</button>` : ''}</td><td>${sp.level || 'Cantrip'}</td><td>${sp.time === 'bonus' ? 'Bonus Action' : sp.time === 'action' ? 'Action' : esc(sp.time)}</td><td>${sp.area ? `${sp.area.size} ft ${sp.area.shape}` : rangeAt(sp.def, e.level) === 5 ? 'Touch' : sp.range === 0 ? 'Self' : `${rangeAt(sp.def, e.level)} ft`}</td><td>${sp.heal ? `Heal ${sp.heal.dice}${sp.heal.addMod ? signed(mod(e.abil[e.castAbil])) : ''}` : esc(sp.long)}</td></tr>`; }).join('')}</table></section>` : ''}`)}
+    ${listed ? `<div id="sheet-spells"></div>${spellTable(e, st, (e.spells ?? []).filter((id) => PK.isHomebrew(id) || !listed.has(id)), true)}` : st ? spellTable(e, st, e.spells, false) : ''}`)}
     ${sec('story', 'Story', `${story}
     ${e.gear.length ? `<section><h3>Gear</h3><div class="facts">${e.gear.map((g) => `<span>${esc(g)}</span>`).join('')}</div></section>` : ''}
     ${sigilsHtml(e)}
     ${isDM() && e.side === 'party' ? `<section id="sheet-inspire-box"><h3>Heroic Inspiration</h3><div class="row"><button type="button" id="sheet-inspire" data-inspire="${e.inspired ? 'off' : 'on'}">${e.inspired ? 'Take Heroic Inspiration' : 'Give Heroic Inspiration'}</button></div></section>` : ''}
     ${isDM() && e.kind === 'pc' && e.side === 'party' ? `<section id="sheet-refresh-box"><h3>Sheet</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from sheet</button></div><p class="note" id="sheet-refresh-note">${esc(refreshNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}
     ${isDM() && e.kind === 'npc' ? `<section id="sheet-refresh-box"><h3>Stat block</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from stat block</button></div><p class="note" id="sheet-refresh-note">${esc(refreshBlockNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}`)}`;
+  SPL.mount($('sheet-spells'), e, { can: mine(e), yours: !T?.solo && e.owner === T?.you?.userId, line: spellLine(st), tag: (id) => (PK.isHomebrew(id) ? 'homebrew' : '') });
   bindReactions($('sheet-body'), e, act); CLS.bindSheet($('sheet-body'), e);
   for (const b of $('sheet-body').querySelectorAll('[data-levelup]')) b.onclick = () => { QE.levelUp(b.dataset.levelup); };
   for (const b of $('sheet-body').querySelectorAll('[data-sigil]')) b.onclick = () => { const r = sigilRows[Number(b.dataset.sigil)]; if (r) act(r.send); };
@@ -4096,7 +4108,7 @@ const CLS = initClasses({ act, state: () => S, mine, isDM, toast,
   castSpell: (e, id) => { const sp = SPELLS[id]; if (isSummon(id)) { foldMenu(); CP.openChooser(e, id); } else if (castsUnaimed(sp)) selfCast(e, id); else setMode({ kind: 'spell', id, aim: null, keep: !!sp.area, picked: [] }); } });
 
 // The action panel (actionpanel.js): the card's head and status, the filters, and the one list with a row for everything a creature can do.
-$('c-level').addEventListener('click', (ev) => { const b = ev.target.closest('[data-levelup]'); if (b && !b.disabled) QE.levelUp(b.dataset.levelup); });
+$('c-level').addEventListener('click', (ev) => { if (ev.target.closest('[data-respell]')) return openSpells(); const b = ev.target.closest('[data-levelup]'); if (b && !b.disabled) QE.levelUp(b.dataset.levelup); });
 // The Items tab arms a spell from an item that is aimed (a Light with an object in reach is one: `needsAim` in actionpanel.js `itemRows`, #1562); the hint bar asks where it shines as it does for the spell itself.
 const armItem = (e, r, level, armed) => { const sp = SPELLS[r.spell]; setMode(armed ? MOVE : { kind: 'spell', id: r.spell, item: { key: r.send.item, which: r.send.which, base: r.level, ...(level ? { level } : {}) }, aim: null, keep: !!sp.area, picked: [] }); };
 // The characters this person plays, for the symbols at the top of the sheet (menu.md, Decision 2; M3): the rows the menu's list has (`#party .pr`, drawn just before the panel), so the two never differ.

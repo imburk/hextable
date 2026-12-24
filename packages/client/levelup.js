@@ -3,6 +3,7 @@
 // the sheet) and, when it cannot be tapped, says why in words on the page: a title shows nothing on a phone.
 import { levelForXp } from './shared/rewards.js';
 import { escStrict as esc } from './esc.js';
+import { windowWords } from './spellpicks.js';
 
 
 // The experience is there for a level more than the character has.
@@ -57,7 +58,13 @@ export function levelUpHtml(S, e, { dm = false, tag = 'lu', me = null } = {}) {
 
 // The same, smaller, for the character card at the bottom of the screen (actionpanel.js): one short line and a button of 44 px, or the
 // reason in words. Nothing in a fight (the card is crowded then, and the sheet says it waits).
-export function levelUpChip(S, e, { dm = false, me = null } = {}) {
+export const levelUpChip = (S, e, o = {}) => levelChip(S, e, o) + spellsLine(e, o);
+// The window to change spells that a rest opened (docs/specs/spells-on-the-sheet.md, Decision 3): one line for the DM and the player who has the character; a tap goes to the list.
+export function spellsLine(e, { dm = false, me = null } = {}) {
+  const yours = me !== null && e.owner === me, words = (dm || yours) && !e.dead ? windowWords(e, yours) : '';
+  return words ? `<button type="button" class="lu-spells" data-respell="${esc(e.id)}">${esc(words)}</button>` : '';
+}
+function levelChip(S, e, { dm = false, me = null } = {}) {
   if (!levelReady(e) || (S?.encounter?.order ?? []).some((o) => o.id === e.id)) return '';
   const why = levelUpWhy(S, e, { dm }), id = `chip-why-${e.id}`;
   return `<div class="lu lu-chip"><span class="lu-line">Level ${levelNext(e)} is ready</span>`

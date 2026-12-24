@@ -12,7 +12,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)));
-const { spellModel, tapSpell, settle, mayChange, takePicks } = await load('spellpicks.js');
+const { spellModel, tapSpell, settle, mayChange, takePicks, windowWords } = await load('spellpicks.js');
 const { validate, spellChanges } = await load('shared/derive.js');
 const { CONTENT } = await load('shared/content/index.js');
 const { SPELL_PICKS } = await load('builddefaults.js');
@@ -170,4 +170,27 @@ test('a correction that leaves the book alone sends none back changed; levels an
   assert.deepEqual([kept.spellsAt, kept.book], [wren.spellsAt, wren.book]);
   const s = settle(ctx, tap(ctx, tap(ctx, structuredClone(wren), 'cantrips', 'light'), 'cantrips', 'dancing-lights'));
   assert.equal(s.spellsAt['dancing-lights'], 4); assert.ok(!('light' in s.spellsAt));
+});
+
+// ---------- the sheet in play (SS4) ----------
+test('after a rest only what that rest lets change is offered and counted: a Wizard\'s book is never "to choose", a Paladin\'s cantrips are not listed', () => {
+  const short = { ...structuredClone(wren), book: wren.spells.slice(4).map((id) => ({ id })) }, M = spellModel({ before: short, moment: 'long' }, short);
+  assert.equal(M.need, 0); assert.equal(M.top, 'All chosen');
+  assert.ok(R(M, 'cantrips', 'acid-splash'), 'the one cantrip a Wizard may replace needs the list');
+  const elf = { ...structuredClone(brenna), species: { id: 'elf', lineage: 'high-elf', ability: 'int' } }, src = spellModel({ before: elf, moment: 'long' }, elf);
+  assert.ok(G(src, 'cantrips').rows.some((r) => r.box === 'empty'), 'the High Elf\'s cantrip has others to choose');
+  assert.match(windowWords({ name: 'x', sheet: elf, respell: { after: 'long' } }, true), /change your prepared spells and replace the cantrip of /);
+  const cleric = spellModel({ before: brenna, moment: 'long' }, brenna);
+  assert.deepEqual(G(cleric, 'cantrips').rows.map((r) => r.box), ['old', 'old', 'old']);
+  const given = tap({ before: brenna, moment: 'long' }, brenna, 'class:cleric', 'command');
+  assert.equal(spellModel({ before: brenna, moment: 'long' }, given).need, cleric.need + 1);
+});
+test('the window\'s line says what may change, to the player and to the DM; no window, no line', () => {
+  const e = (sheet, after = 'long') => ({ name: sheet.name, sheet, respell: { after, used: {} } });
+  assert.equal(windowWords(e(brenna), true), 'After your Long Rest you may change your prepared spells.');
+  assert.equal(windowWords(e(brenna)), 'After a Long Rest Brenna may change the prepared spells.');
+  assert.equal(windowWords(e(wren), true), 'After your Long Rest you may change your prepared spells and replace one cantrip.');
+  assert.equal(windowWords(e({ ...wren, level: 5 }, 'short'), true), 'After your Short Rest you may replace one prepared spell.');
+  assert.equal(windowWords(e({ ...brenna, class: 'paladin' }), true), 'After your Long Rest you may replace one prepared spell.');
+  assert.equal(windowWords({ name: 'x', sheet: brenna }, true), '');
 });
