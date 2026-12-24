@@ -10,6 +10,7 @@
 //     expertise?: [skills], choices?: { featureId: optionId | [optionIds] | [skills] (the skills a subclass feature gives from a short list)}, armour?: id, armourCarried?: id (a plain suit carried, not worn: no AC and no Stealth or Strength rule from it; `equip` dons it), shield?: true | armourId (a Shield entry), shieldStowed?: true (the Shield is carried, not held),
 //     trainedArmour?: ['light' | 'medium' | 'heavy'] (training in armour the DM grants, a house rule the DM chooses at import; it counts for `untrained` and for nothing else; only the DM sets it: setSheet, never a player's offer),
 //     weapons?: [ids, "unarmed-strike"], spells?: [cantrips and prepared spells],
+//     spellsAt?: { spellId: character level it was chosen at }, book?: [{ id, at?, copied? }] (a Wizard's spellbook)   (docs/specs/spells-on-the-sheet.md, Decision 6; both optional),
 //     size?, speed?, senses?, tools?, gear?, look?,
 //     species?: { id, lineage?, ability?, choices?: { featureId: optionId | [optionIds] } } }   (docs/specs/species.md, Decision 2)
 // Ability scores are entered as they stand after background and feats; class features that raise
@@ -17,7 +18,7 @@
 //
 // A character with more than one class (SRD "Multiclassing") lists them in the order taken, in
 // place of `class`, `level`, `subclass` and `spells`:
-//   { name, classes: [{ class, level, subclass?, spells? }, ...], abilities, skills, ... }
+//   { name, classes: [{ class, level, subclass?, spells?, spellsAt?, book? }, ...], abilities, skills, ... }
 // Its level is the sum; each class's features and resources go by that class's level; the
 // Proficiency Bonus, cantrips and Hit Dice by the total. A sheet with one class is unchanged.
 import { CONTENT } from './content/index.js';
@@ -41,11 +42,12 @@ const ABILITY_NAMES = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', 
 // The first class (the one a character started in).
 export const classOf = (sheet) => inTable(CONTENT.classes, Array.isArray(sheet?.classes) ? sheet.classes[0]?.class : sheet?.class) ?? null;
 export const multiclassed = (sheet) => Array.isArray(sheet?.classes);
-// Each class the sheet has, in the order taken: { c, level, subclass, spells, first, i }. A sheet with one
-// class gives one, from its `class`, `level`, `subclass` and `spells`.
+// Each class the sheet has, in the order taken: { c, level, subclass, spells, first, i }, with its `spellsAt` and `book` where the sheet has
+// them. A sheet with one class gives one, from its `class`, `level`, `subclass`, `spells`, `spellsAt` and `book`.
 export function classesOf(sheet) {
-  const list = multiclassed(sheet) ? sheet.classes : [{ class: sheet?.class, level: sheet?.level, subclass: sheet?.subclass, spells: sheet?.spells }];
-  return list.map((x, i) => ({ c: inTable(CONTENT.classes, x?.class) ?? null, level: x?.level | 0, subclass: x?.subclass, spells: x?.spells, first: i === 0, i }));
+  const list = multiclassed(sheet) ? sheet.classes : [{ class: sheet?.class, level: sheet?.level, subclass: sheet?.subclass, spells: sheet?.spells, spellsAt: sheet?.spellsAt, book: sheet?.book }];
+  return list.map((x, i) => ({ c: inTable(CONTENT.classes, x?.class) ?? null, level: x?.level | 0, subclass: x?.subclass, spells: x?.spells, first: i === 0, i,
+    ...(x?.spellsAt !== undefined ? { spellsAt: x.spellsAt } : {}), ...(x?.book !== undefined ? { book: x.book } : {}) }));
 }
 // The subclass a class of the sheet plays: the SRD one, a loaded homebrew one of that class, or none
 // (docs/specs/homebrew-subclasses.md, Decision 3). `k` is an entry of `classesOf`. A homebrew subclass is
@@ -569,8 +571,10 @@ export function derive(sheet, opts = {}) {
     const always = new Set(), ab = k.c.casting.ability;
     for (const x of feats) if (x.cls.i === k.i) for (const id of x.f.grants?.spells ?? []) always.add(id);
     for (const [l, list] of Object.entries(subclassOf(k)?.spells ?? {})) if (+l <= k.level) list.forEach((id) => always.add(id));
+    const book = bookIds(k);                   // a Wizard with a spellbook prepares from it: a level 1+ spell that is not in it is not prepared (validate says so)
     for (const id of [...(k.spells ?? []), ...always]) {
       if (!inTable(CONTENT.spells, id)) continue;
+      if (book && CONTENT.spells[id].level > 0 && !always.has(id) && !book.has(id)) continue;
       // A spell two classes prepare is cast with the better of their abilities.
       if (!spells.includes(id)) { spells.push(id); if (ab !== castAbil) spellAbil[id] = ab; }
       else if (mod(abil[ab]) > mod(abil[spellAbil[id] ?? castAbil])) { if (ab === castAbil) delete spellAbil[id]; else spellAbil[id] = ab; }
@@ -778,6 +782,7 @@ export function derive(sheet, opts = {}) {
   if (casters.length) why.spells = [`${nice(castAbil)} ${signed(mod(abil[castAbil]))}`, `Proficiency ${signed(pb)}`, `save DC ${8 + pb + mod(abil[castAbil])}`, `attack ${signed(pb + mod(abil[castAbil]))}`,
     ...casters.filter((k) => k.c.casting.ability !== castAbil).map((k) => `${k.c.name} spells: ${nice(k.c.casting.ability)}, save DC ${8 + pb + mod(abil[k.c.casting.ability])}, attack ${signed(pb + mod(abil[k.c.casting.ability]))}`)];
   if (featCast.length) why.spells = [...(why.spells ?? []), ...featCast];
+  for (const k of casters) { const n = bookIds(k)?.size; if (n !== undefined) why.spells.push(`Spellbook: ${n} spell${n === 1 ? '' : 's'}`); }
   // Ability scores: as typed, and what each feat added.
   why.abil = chosen.filter((y) => points(y).length).map((y) => `${y.def.name}: ${points(y).map(([a, n]) => `${nice(a)} +${n}`).join(', ')}`);
   const dm = ABILITIES.filter((a) => scoreBonusOf(sheet, a));
@@ -798,7 +803,7 @@ export function derive(sheet, opts = {}) {
 
 // What the DM's score bonus adds to one ability (0 where there is none); the sheet's field is checked by validate, this only reads it.
 const scoreBonusOf = (sheet, a) => (sheet.scoreBonus && Number.isInteger(sheet.scoreBonus[a]) && sheet.scoreBonus[a] > 0 ? Math.min(10, sheet.scoreBonus[a]) : 0);
-const SHEET_FIELDS = ['hpRolls', 'name', 'class', 'subclass', 'level', 'classes', 'abilities', 'skills', 'extraSkills', 'expertise', 'choices', 'armour', 'armourCarried', 'shield', 'shieldStowed', 'trainedArmour', 'weapons', 'spells',
+const SHEET_FIELDS = ['hpRolls', 'name', 'class', 'subclass', 'level', 'classes', 'abilities', 'skills', 'extraSkills', 'expertise', 'choices', 'armour', 'armourCarried', 'shield', 'shieldStowed', 'trainedArmour', 'weapons', 'spells', 'spellsAt', 'book',
   'size', 'speed', 'senses', 'tools', 'gear', 'look', 'feats', 'items', 'attuning', 'scoreBonus', 'scores', 'species'];
 export function validate(sheet) {
   const bad = [], say = (m) => bad.push(m);
@@ -808,10 +813,10 @@ export function validate(sheet) {
   const multi = multiclassed(sheet), choose = `Choose a class: ${Object.keys(CONTENT.classes).join(', ')}.`;
   if (multi) {
     // Several classes (Multiclassing): each with its own level, subclass and spells, in the order taken.
-    for (const k of ['class', 'level', 'subclass', 'spells']) if (sheet[k] !== undefined) say(`A sheet with several classes keeps "${k}" in each of its classes.`);
+    for (const k of ['class', 'level', 'subclass', 'spells', 'spellsAt', 'book']) if (sheet[k] !== undefined) say(`A sheet with several classes keeps "${k}" in each of its classes.`);
     const list = sheet.classes;
     if (!(list.length >= 2 && list.length <= 12)) return [...bad, 'A character with several classes lists 2 to 12 of them, the first class first.'];
-    if (!list.every((x) => x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).every((k) => ['class', 'level', 'subclass', 'spells'].includes(k)))) return [...bad, 'Each class is { class, level, subclass?, spells? }.'];
+    if (!list.every((x) => x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).every((k) => ['class', 'level', 'subclass', 'spells', 'spellsAt', 'book'].includes(k)))) return [...bad, 'Each class is { class, level, subclass?, spells?, spellsAt?, book? }.'];
     if (list.some((x) => !inTable(CONTENT.classes, x.class))) return [...bad, choose];
     if (new Set(list.map((x) => x.class)).size !== list.length) say('A class is listed twice: add its levels together.');
     if (!list.every((x) => Number.isInteger(x.level) && x.level >= 1)) return [...bad, 'Each class has a level of 1 or more.'];
@@ -961,6 +966,8 @@ export function validate(sheet) {
     const cc = k.c, cast = cc.casting, chosen = k.spells ?? [], at = k.level, mine = feats.filter((x) => x.cls.i === k.i).map((x) => x.f.grants).filter(Boolean);
     if (!Array.isArray(chosen)) { say('Its spells are a list.'); continue; }
     if (!cast && chosen.length) { say(`A ${cc.name} has no Spellcasting feature.`); continue; }
+    checkSpellsAt(k.spellsAt, chosen, level, `${cc.name} spells`, say);
+    if (k.book !== undefined && !BOOKS[cc.id]) say(`A ${cc.name} keeps no spellbook.`);
     if (!cast) continue;
     const lists = new Set([cc.id]);
     for (const g of mine) for (const l of g.spellLists ?? []) lists.add(l);
@@ -976,6 +983,7 @@ export function validate(sheet) {
     const maxC = cast.cantrips[at - 1] + mine.reduce((n, g) => n + (g.cantrips ?? 0), 0), maxP = cast.prepared[at - 1];
     if (cantrips > maxC) say(`A level ${at} ${cc.name} knows ${maxC} cantrip${maxC === 1 ? '' : 's'}; ${cantrips} chosen.`);
     if (prepared > maxP) say(`A level ${at} ${cc.name} prepares ${maxP} spells; ${prepared} chosen (spells the class always has prepared are added and do not count).`);
+    if (k.book !== undefined && BOOKS[cc.id]) checkBook(k, chosen, level, lists, say);
   }
   for (const k of ['tools', 'gear', 'weapons']) if (sheet[k] !== undefined && !(Array.isArray(sheet[k]) && sheet[k].length <= 60 && sheet[k].every((x) => typeof x === 'string' && x.length <= 60))) say(`Its ${k} are a list of short names.`);
   if (sheet.choices !== undefined && !(sheet.choices && typeof sheet.choices === 'object' && Object.values(sheet.choices).every((v) => typeof v === 'string' || (Array.isArray(v) && v.length <= 10 && v.every((x) => typeof x === 'string'))))) say('Its choices name options.');
@@ -990,14 +998,238 @@ export function validate(sheet) {
   return bad;
 }
 
+// ---------- when each spell was chosen, and the spellbook (docs/specs/spells-on-the-sheet.md, Decision 6) ----------
+// `spellsAt` beside a list of spells: { spellId: the character level it was chosen at }. A spell with no entry was chosen before levels were kept.
+// In a class it names only spells of the class's list, at a level the character has. In a feat or a species (`list` null) an entry left over from a
+// spell since taken off, or from a level since taken back, is allowed: a client that does not know the field carries it along unchanged while it
+// changes the spells beside it. `keepSpellLevels` drops the leftovers whenever the game takes the sheet.
+const isRec = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+function checkSpellsAt(at, list, level, what, say) {
+  if (at === undefined) return;
+  const most = list ? level : 20;
+  if (!isRec(at) || Object.keys(at).length > 200 || !Object.values(at).every((n) => Number.isInteger(n) && n >= 1 && n <= most)) return say(`The levels its ${what} were chosen at (spellsAt) are { spell: level }, each a whole number from 1 to ${most}.`);
+  if (list) for (const id of Object.keys(at)) if (!list.includes(id)) say(`spellsAt names "${id.slice(0, 60)}", which is not among its ${what}.`);
+}
+// The classes that keep a spellbook (SRD "Spellbook", the Wizard's): six level 1 spells to begin with and two for each class level after 1; and what a
+// feature adds for free: the Evoker's Evocation Savant (level 3), two Evocation spells and one more each time a new level of spell slots comes, which
+// comes to as many as the highest slot level.
+const BOOKS = { wizard: { start: 6, each: 2, savant: { feature: 'evocation-savant', school: 'evocation' } } };
+const bookIds = (k) => (k.c && BOOKS[k.c.id] && Array.isArray(k.book) ? new Set(k.book.map((x) => x?.id)) : null);
+const topSlot = (c, level) => (c.casting.kind === 'pact' ? c.casting.slotLevel[level - 1] : c.casting.slots[level - 1].length);
+// How many spells a class's book may hold by its level, those copied into it aside: { own, free, school }, or null for a class that keeps none.
+export function bookRoom(k) {
+  const b = k.c ? BOOKS[k.c.id] : null;
+  if (!b || !(k.level >= 1 && k.level <= 20)) return null;
+  const savant = subclassOf(k)?.features?.find((f) => f.id === b.savant.feature && f.level <= k.level);
+  return { own: b.start + b.each * (k.level - 1), free: savant ? topSlot(k.c, k.level) : 0, school: b.savant.school };
+}
+// `lists`: the spell lists the class may choose from (its own, and any a subclass opens), as the prepared spells are held to.
+function checkBook(k, chosen, level, lists, say) {
+  const book = k.book, cc = k.c;
+  if (!Array.isArray(book) || book.length > 400 || !book.every((x) => isRec(x) && typeof x.id === 'string' && Object.keys(x).every((f) => ['id', 'at', 'copied'].includes(f))
+    && (x.at === undefined || (Number.isInteger(x.at) && x.at >= 1 && x.at <= level)) && (x.copied === undefined || x.copied === true))) return say(`Its spellbook is a list of { id, at?, copied? }: a spell, the character level it was added at (1 to ${level}), and copied: true for one copied into it.`);
+  const ids = new Set(book.map((x) => x.id));
+  if (ids.size !== book.length) say('A spell is in the spellbook twice.');
+  for (const x of book) {
+    const sp = inTable(CONTENT.spells, x.id);
+    if (!sp) { say(`"${x.id.slice(0, 60)}" is not a spell in the game.`); continue; }
+    if (sp.level === 0) { say(`${sp.name} is a cantrip; a spellbook holds spells of level 1 and up.`); continue; }
+    if (!sp.classes.some((x) => lists.has(x))) say(`${sp.name} is not on the ${[...lists].map(nice).join(', ')} spell list${lists.size > 1 ? 's' : ''}, so it is not in the spellbook.`);
+    // "Each of these spells must be of a level for which you have spell slots": by the level it was added at where that is known (with several classes, that class's level then was at most this).
+    const then = Math.min(x.at ?? k.level, k.level);
+    if (sp.level > topSlot(cc, then)) say(`${sp.name} is level ${sp.level}; a level ${then} ${cc.name} adds spells up to level ${topSlot(cc, then)} to the spellbook.`);
+  }
+  const room = bookRoom(k), own = book.filter((x) => !x.copied), other = own.filter((x) => inTable(CONTENT.spells, x.id)?.school !== room.school);
+  if (own.length > room.own + room.free || other.length > room.own) say(`A level ${k.level} ${cc.name}'s spellbook holds ${room.own} spells${room.free ? ` and ${room.free} more of the ${nice(room.school)} school` : ''}, besides those copied into it; ${own.length} are in it.`);
+  for (const id of chosen) if (inTable(CONTENT.spells, id)?.level > 0 && !ids.has(id)) say(`${CONTENT.spells[id].name} is prepared but is not in the spellbook.`);
+}
+
+// ---------- changing spells by the rules (docs/specs/spells-on-the-sheet.md, "What the rules allow", Decisions 3 and 6) ----------
+// How many of a class's cantrips and prepared spells may be replaced, and when, from reference/srd52/srd52-flow.txt (each class's "Cantrips" and "Changing Your
+// Prepared Spells"): `level`, on gaining a level of that class; `long`, on finishing a Long Rest; `short`, a Short Rest (the Wizard's Memorize Spell, from level 5).
+const ANY = Infinity;
+const ON_LEVEL = { cantrip: { level: 1 }, prepared: { level: 1 } }, ANY_ON_REST = { cantrip: { level: 1 }, prepared: { long: ANY } }, ONE_ON_REST = { cantrip: { level: 1 }, prepared: { long: 1 } };
+const SPELL_RULES = {
+  bard: ON_LEVEL, sorcerer: ON_LEVEL, warlock: ON_LEVEL,
+  cleric: ANY_ON_REST, druid: ANY_ON_REST,
+  paladin: ONE_ON_REST, ranger: ONE_ON_REST,                   // (their cantrips are Blessed Warrior's and Druidic Warrior's)
+  wizard: { cantrip: { long: 1 }, prepared: { long: ANY, short: 1, shortFrom: 5 } },
+};
+// The species' pick that a Long Rest may change: the High Elf's cantrip (species.md, S2).
+const restPick = (sheet, key) => sheet.species?.id === 'elf' && sheet.species.lineage === 'high-elf' && key === 'prestidigitation';
+const spellName = (id) => inTable(CONTENT.spells, id)?.name ?? String(id);
+const partOf = (id) => (inTable(CONTENT.spells, id)?.level === 0 ? 'cantrip' : 'prepared');
+// The spells a class always has prepared at this level (its subclass's, its features'), as derive adds them.
+function alwaysOf(sheet, k) {
+  const out = new Set(classFeatures(sheet).filter((x) => x.cls.i === k.i).flatMap((x) => x.f.grants?.spells ?? []));
+  for (const [l, list] of Object.entries(subclassOf(k)?.spells ?? {})) if (+l <= k.level) list.forEach((id) => out.add(id));
+  return out;
+}
+// Every list of chosen spells on a sheet, each with a key that is the same on the sheet after a change: { key, kind, name, ids, at, k?, x?, pick? }.
+function spellLists(sheet) {
+  const out = [];
+  for (const k of classesOf(sheet)) if (k.c) out.push({ key: `class:${k.c.id}`, kind: 'class', name: k.c.name, ids: listOf(k.spells), at: k.spellsAt, k });
+  for (const x of Array.isArray(sheet.feats) ? sheet.feats : []) {
+    const def = isRec(x) ? inTable(CONTENT.feats, x.id) : null;
+    if (def?.spellPick) out.push({ key: `feat:${x.at}:${x.id}`, kind: 'feat', name: def.name, ids: listOf(x.spells), at: x.spellsAt, x });
+  }
+  for (const y of innateOf(sheet, speciesFeatures(sheet))) if (y.inn.pick) out.push({ key: `species:${y.x.key}`, kind: 'species', name: y.x.f.name, ids: y.ids, at: sheet.species.spellsAt, pick: y.x.key, swaps: restPick(sheet, y.x.key) });
+  return out;
+}
+// What a change of sheet does to its spells, list by list: [{ key, kind, name, out, in, freed, fresh, ... }], those with nothing changed left out. `freed`: taken off
+// because the class now always has it prepared, which takes nothing's place. `fresh`: a list the sheet did not have before (a new class, a new feat).
+export function spellDiff(before, after) {
+  const had = new Map(spellLists(before).map((l) => [l.key, l])), res = [];
+  for (const l of spellLists(after)) {
+    const was = had.get(l.key), old = was?.ids ?? [], gone = old.filter((id) => !l.ids.includes(id));
+    const always = l.kind === 'class' && gone.length ? alwaysOf(after, l.k) : new Set();
+    const d = { ...l, was, fresh: !was, out: gone.filter((id) => !always.has(id)), freed: gone.filter((id) => always.has(id)), in: l.ids.filter((id) => !old.includes(id)) };
+    if (d.out.length || d.freed.length || d.in.length) res.push(d);
+  }
+  return res;
+}
+// How many of a list's spells of one part may be replaced at a moment. A class with no row above is not judged.
+function mayReplace(l, part, moment, gained) {
+  if (l.kind === 'feat') return moment === 'level' ? 1 : 0;       // Magic Initiate: one of its spells, whichever, on gaining any level
+  if (l.kind === 'species') return l.swaps && moment === 'long' ? 1 : 0;
+  const all = Object.hasOwn(SPELL_RULES, l.k.c.id) ? SPELL_RULES[l.k.c.id] : null;
+  if (!all) return ANY;
+  const r = all[part];
+  if (moment === 'level') return gained.has(l.k.c.id) ? r.level ?? 0 : 0;
+  if (moment === 'short') return l.k.level >= (r.shortFrom ?? 1) ? r.short ?? 0 : 0;
+  return r[moment] ?? 0;
+}
+const useKey = (l, part) => (l.kind === 'class' ? `${l.key}:${part}` : l.key);
+// When a list may change, in words.
+function whenWords(l, part) {
+  if (l.kind === 'feat') return `${l.name} replaces one of its spells when the character gains a level`;
+  if (l.kind === 'species') return l.swaps ? `${l.name} is replaced after a Long Rest, one cantrip for one` : `The spell picked for ${l.name} stays`;
+  const r = SPELL_RULES[l.k.c.id][part], c = l.k.c.name, one = part === 'cantrip' ? 'one cantrip' : 'one prepared spell';
+  if (r.level) return `A ${c} replaces ${one} on gaining a ${c} level`;
+  return `${r.long === ANY ? `A ${c} changes prepared spells after a Long Rest` : `A ${c} replaces ${one} after a Long Rest`}${r.short && l.k.level >= r.shortFrom ? ', and one after a Short Rest' : ''}`;
+}
+// What is wrong with a change of spells at a moment, in words; empty when the rules allow it. Pure: it compares two sheets that `validate` accepts, and it does not say
+// again what `validate` says (how many, which list, of what level). `moment`: 'level' (a level gained: the class is the one whose level rose), 'long', 'short', 'new', or
+// 'correct' (the DM's Edit); the last two are bound by nothing here. `used`: what a window after a rest has used already ({ key: n }; engine/characters.js, respell).
+// A place that is open (a list shorter than its number) may be filled whenever a level is gained, or at a moment its list may change.
+export function spellChanges(before, after, moment, used = {}) {
+  if (moment === 'new' || moment === 'correct') return [];
+  const bad = [], had = new Map(classesOf(before).map((k) => [k.c?.id, k])), rest = moment !== 'level';
+  const gained = new Set(classesOf(after).filter((k) => k.c && k.level > (had.get(k.c.id)?.level ?? 0)).map((k) => k.c.id));
+  const fix = rest ? 'a mistake on the sheet is the DM\'s to correct' : 'to correct the sheet, use Edit';
+  for (const l of spellDiff(before, after)) {
+    if (l.fresh) { if (rest) bad.push(`A rest changes spells and nothing else; ${fix}.`); continue; }
+    if (l.kind === 'feat' && l.was.x.list !== undefined && l.x.list !== l.was.x.list) bad.push(`${l.name} keeps the spell list it was taken with (${nice(String(l.was.x.list))}); ${fix}.`);
+    const parts = l.kind === 'class' ? ['cantrip', 'prepared'] : [null];
+    for (const part of parts) {
+      const mine = (ids) => (part ? ids.filter((id) => partOf(id) === part) : ids), out = mine(l.out), into = mine(l.in);
+      if (!out.length && !into.length) continue;
+      const most = mayReplace(l, part, moment, gained), left = most - (Number.isInteger(used?.[useKey(l, part)]) ? used[useKey(l, part)] : 0);
+      if (out.length > left || (rest && most === 0)) bad.push(`${whenWords(l, part)}; ${most > 0 && most < ANY ? `${out.length + (most - left)} would be replaced` : `${(out.length ? out : into).map(spellName).join(', ')} cannot change now`}: ${fix}.`);
+    }
+  }
+  for (const k of classesOf(after)) {
+    const was = had.get(k.c?.id);
+    if (!k.c || !BOOKS[k.c.id] || !was) continue;
+    const old = new Set(bookOf(was).map((x) => x.id)), now = Array.isArray(k.book) ? k.book : null;
+    const lost = now ? [...old].filter((id) => !now.some((x) => x.id === id)) : [], more = now ? now.filter((x) => !old.has(x.id)) : [];
+    if (lost.length) bad.push(`A spellbook only grows: ${lost.map(spellName).join(', ')} stay${lost.length === 1 ? 's' : ''} in it; ${fix}.`);
+    const copied = more.filter((x) => x.copied || rest);
+    if (copied.length) bad.push(`A ${k.c.name} adds spells to the spellbook on gaining a ${k.c.name} level; copying ${copied.map((x) => spellName(x.id)).join(', ')} into it is the DM's to allow, with Edit.`);
+    if (rest) for (const id of listOf(k.spells)) if (partOf(id) === 'prepared' && !old.has(id)) bad.push(`${spellName(id)} is not in the spellbook.${was.book === undefined ? ' It holds only the prepared spells: add the others at the next level, or ask the DM.' : ''}`);
+  }
+  return bad;
+}
+// The book of a class that keeps one; a sheet from before books were kept is read as one that holds its prepared spells, added before levels were kept.
+const bookOf = (k) => (Array.isArray(k.book) ? k.book : listOf(k.spells).filter((id) => partOf(id) === 'prepared').map((id) => ({ id })));
+// What a change uses of a window's allowance: `used` with this change added ({ key: how many replaced }), and whether the window has anything left to give.
+export function spellUse(before, after, used = {}) {
+  const out = { ...used };
+  for (const l of spellDiff(before, after)) for (const id of l.out) { const k = useKey(l, partOf(id)); out[k] = (Number.isInteger(out[k]) ? out[k] : 0) + 1; }
+  return out;
+}
+export const spellWindow = (sheet, moment, used = {}) => spellLists(sheet).some((l) => (l.kind !== 'class' ? [null] : l.k.c.casting && Object.hasOwn(SPELL_RULES, l.k.c.id) ? ['cantrip', 'prepared'] : [])
+  .some((part) => mayReplace(l, part, moment, new Set()) - (used?.[useKey(l, part)] ?? 0) > 0));
+// The new sheet with the level each spell was chosen at, and the spellbook, kept by the game. Every place that changes a character's sheet goes through it, so a client that
+// does not know the fields (it sends a sheet without them) loses nothing: a spell the character had keeps what was recorded of it (nothing, where nothing was: chosen before levels
+// were kept), and a new one is recorded at the character's level now. Only the DM's correction ('correct') may say otherwise. With no sheet before, the sheet stands as it was sent.
+export function keepSpellLevels(before, after, moment) {
+  const out = structuredClone(after);
+  if (!before) return out;
+  const now = levelOf(out), had = new Map(spellLists(before).map((l) => [l.key, l])), own = (o, id) => (isRec(o) && Object.hasOwn(o, id) && Number.isInteger(o[id]) ? o[id] : undefined);
+  const stamp = (to, key, ids, sent) => {
+    const was = had.get(key), at = {};
+    for (const id of ids) {
+      const n = (moment === 'correct' ? own(sent, id) : undefined) ?? (was?.ids.includes(id) ? own(was.at, id) : now);
+      if (n !== undefined && inTable(CONTENT.spells, id)) at[id] = Math.min(n, now);
+    }
+    if (Object.keys(at).length) to.spellsAt = at; else delete to.spellsAt;
+  };
+  const lists = spellLists(out);
+  for (const l of lists) {
+    if (l.kind === 'feat') { stamp(l.x, l.key, l.ids, l.at); continue; }        // `l.x` is the feat's own entry on the copy
+    if (l.kind !== 'class') continue;
+    const to = multiclassed(out) ? out.classes[l.k.i] : out, was = had.get(l.key);
+    // A spell the class now always has prepared (a domain's, at the level that brings it) gives its place back.
+    if (moment === 'level' && was && to.spells) { const a = alwaysOf(before, was.k), b = alwaysOf(out, l.k); to.spells = to.spells.filter((id) => !b.has(id) || a.has(id)); }
+    stamp(to, l.key, listOf(to.spells), l.at);
+    if (BOOKS[l.k.c.id]) {
+      const book = keepBook(was?.k, { ...l.k, spells: to.spells }, moment, now, !!was && l.k.level < was.k.level);
+      if (book) to.book = book; else delete to.book;
+    }
+  }
+  if (isRec(out.species) && speciesOf(out)) {
+    const at = {};
+    for (const l of lists) if (l.kind === 'species' && isRec(out.species.spells) && Object.hasOwn(out.species.spells, l.pick)) { const o = {}; stamp(o, l.key, l.ids, l.at); Object.assign(at, o.spellsAt); }
+    if (Object.keys(at).length) out.species.spellsAt = at; else delete out.species.spellsAt;
+  }
+  return out;
+}
+// The spellbook after a change. At a level or a rest: the one there was, with what the level adds (the spells sent in the book, and any newly prepared one: a client with no spellbook
+// screen picks prepared spells, and a prepared spell is one that is in the book). At the DM's correction: the book sent, else the one there was with what is newly prepared; what that puts
+// past the book's room is marked as copied into it. A sheet with no book, corrected, still has none.
+function keepBook(was, k, moment, now, lowered) {
+  const old = was ? bookOf(was) : [], known = new Map(old.map((x) => [x.id, x])), prepared = listOf(k.spells).filter((id) => partOf(id) === 'prepared');
+  const sent = Array.isArray(k.book) ? k.book : null;
+  if (moment !== 'correct') {
+    const more = moment === 'level' ? [...new Set([...(sent ?? []).map((x) => x.id), ...prepared])].filter((id) => !known.has(id)) : [];
+    return [...structuredClone(old), ...more.map((id) => ({ id, at: now }))];
+  }
+  if (sent) return sent.map((x) => ({ ...x, ...(x.at === undefined && was && !known.has(x.id) ? { at: now } : x.at === undefined && known.get(x.id)?.at ? { at: Math.min(now, known.get(x.id).at) } : {}) }));
+  if (!was || was.book === undefined) return null;
+  let book = [...structuredClone(old), ...prepared.filter((id) => !known.has(id)).map((id) => ({ id, at: now }))];
+  const room = bookRoom(k), over = () => { const mine = book.filter((x) => !x.copied); return mine.length > room.own + room.free || mine.filter((x) => inTable(CONTENT.spells, x.id)?.school !== room.school).length > room.own; };
+  if (lowered) {        // a level taken back takes back what it added
+    book = book.filter((x) => prepared.includes(x.id) || (!(x.at > now) && inTable(CONTENT.spells, x.id)?.level <= topSlot(k.c, k.level))).map((x) => (x.at > now ? { ...x, at: now } : x));
+    for (let i = book.length - 1; i >= 0 && over(); i--) if (!book[i].copied && !prepared.includes(book[i].id)) book.splice(i, 1);
+  }
+  for (let i = book.length - 1; i >= 0 && over(); i--) if (!book[i].copied) book[i] = { ...book[i], copied: true };
+  return book;
+}
+// `base` with the spells of `sent` and nothing else of it (engine/characters.js, respell), or null when the two differ in anything but their spells. (A player is not sent an item's `from`.)
+export function withSpells(base, sent) {
+  const LISTS = ['spells', 'spellsAt', 'book'], holders = (x) => [x, ...(Array.isArray(x.classes) ? x.classes : []), ...(Array.isArray(x.feats) ? x.feats : []), x.species].filter(isRec);
+  const bare = (x) => {
+    const y = structuredClone(x);
+    for (const h of holders(y)) for (const f of LISTS) delete h[f];
+    for (const it of Array.isArray(y.items) ? y.items : []) if (isRec(it)) delete it.from;
+    return JSON.stringify(y, (_, v) => (isRec(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+  };
+  if (bare(base) !== bare(sent)) return null;
+  const out = structuredClone(base), from = holders(sent);
+  holders(out).forEach((h, i) => { for (const f of LISTS) if (from[i][f] !== undefined) h[f] = structuredClone(from[i][f]); else delete h[f]; });
+  return out;
+}
+
 // ---------- a species on a sheet ----------
-const SPECIES_ENTRY = ['id', 'lineage', 'ability', 'choices', 'spells'];
+const SPECIES_ENTRY = ['id', 'lineage', 'ability', 'choices', 'spells', 'spellsAt'];
 const article = (name) => (/^[AEIOU]/.test(name) ? 'An' : 'A');
 // The sheet's `species` (Decision 2): its shape, then, for a loaded species, its lineage, its ability and its choices. A homebrew id whose pack is
 // not loaded here is kept (Decision 5: the character must still load) and nothing in it is checked against a species it cannot see.
 function checkSpecies(sheet, sp, say) {
   const s = sheet.species;
-  if (!s || typeof s !== 'object' || Array.isArray(s) || typeof s.id !== 'string' || Object.keys(s).some((k) => !SPECIES_ENTRY.includes(k))) return say('Its species is { id, lineage?, ability?, choices?, spells? }: the species, its lineage, the ability its spells use, its features\' choices, and the spells a feature leaves to pick.');
+  if (!s || typeof s !== 'object' || Array.isArray(s) || typeof s.id !== 'string' || Object.keys(s).some((k) => !SPECIES_ENTRY.includes(k))) return say('Its species is { id, lineage?, ability?, choices?, spells?, spellsAt? }: the species, its lineage, the ability its spells use, its features\' choices, and the spells a feature leaves to pick.');
+  checkSpellsAt(s.spellsAt, null, levelOf(sheet), 'species spells', say);
   if (!sp) {
     if (HB_ID.test(s.id)) return;
     const known = Object.values(CONTENT.species).map((x) => `${x.name} (${x.id})`);
@@ -1044,7 +1276,7 @@ function checkSpecies(sheet, sp, say) {
 }
 
 // ---------- feats on a sheet ----------
-const FEAT_ENTRY = ['id', 'at', 'abilities', 'skills', 'tools', 'list', 'ability', 'spells'];
+const FEAT_ENTRY = ['id', 'at', 'abilities', 'skills', 'tools', 'list', 'ability', 'spells', 'spellsAt'];
 const CATEGORY_NAMES = { origin: 'an Origin', general: 'a General', 'fighting-style': 'a Fighting Style', 'epic-boon': 'an Epic Boon' };
 // Does the character have a feature of this kind (a feat's prerequisite): its own id, or a later class's ("paladin-fighting-style").
 const hasFeature = (cf, id) => cf.some((x) => !x.option && (x.f.id === id || x.f.id.endsWith(`-${id}`)));
@@ -1055,7 +1287,7 @@ function checkFeats(sheet, { cf, chosen, before, skills }, say) {
   if (!Array.isArray(sheet.feats) || sheet.feats.length > 30) return say('Its feats are a list of { id, at } and the feat\'s choices.');
   const slots = featSlots(sheet, cf), used = new Set();
   for (const x of sheet.feats) {
-    if (!x || typeof x !== 'object' || Array.isArray(x) || Object.keys(x).some((k) => !FEAT_ENTRY.includes(k))) { say('A feat is { id, at } and the feat\'s choices: abilities, skills, tools, list, ability, spells.'); continue; }
+    if (!x || typeof x !== 'object' || Array.isArray(x) || Object.keys(x).some((k) => !FEAT_ENTRY.includes(k))) { say('A feat is { id, at } and the feat\'s choices: abilities, skills, tools, list, ability, spells, spellsAt.'); continue; }
     const def = inTable(CONTENT.feats, x.id);
     if (!def) { say(`There is no feat "${String(x.id)}" in the game.`); continue; }
     const slot = slots.find((sl) => sl.at === x.at);
@@ -1107,6 +1339,7 @@ function checkFeats(sheet, { cf, chosen, before, skills }, say) {
     }
     // Spells (Magic Initiate): a list, an ability, and so many cantrips and level 1 spells from that list.
     const sp = def.spellPick;
+    checkSpellsAt(x.spellsAt, null, levelOf(sheet), `${def.name} spells`, say);
     if (x.list !== undefined || x.ability !== undefined || x.spells !== undefined) {
       if (!sp) say(`${def.name} gives no spells.`);
       else {

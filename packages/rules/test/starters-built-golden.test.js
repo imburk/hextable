@@ -14,7 +14,7 @@ import { view, viewEvents } from "../src/view.js";
 const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" }, SAM = { role: "player", userId: "sam" };
 const FIXTURE = new URL("./fixtures/starters-built-golden.json", import.meta.url);
 // #836 (swimming): a view carries the map as format 3 with `depth: 10` on each water tile; read back as it was (format 2, no depth) so the recorded hashes stand.
-// Legendary actions (L1a, docs/specs/legendary.md): the state version is 34 (34: the campaign, #1325) and a view carries it; read back as 31, as it was when this was recorded. A creature with a legendary block would
+// Legendary actions (L1a, docs/specs/legendary.md): the state version is 36 (34: the campaign, #1325; 36: when a spell was chosen, #2126) and a view carries it; read back as 31, as it was when this was recorded. A creature with a legendary block would
 // also carry `legendary` and `legend`; none of the creatures here does, and they are left out of the hash all the same, so a later monster in the starter valley cannot move it.
 // #1297 (W82 6): Ritual Adept's text is reworded (it now says what #980 built); read back as main had it, so the recorded hashes stand.
 const RITUAL_NOW = "Cast a Ritual spell from your spellbook as a Ritual without preparing it. The engine builds Ritual casts (10 minutes longer, no slot) but holds no spellbook, so it casts only the spells the Wizard has prepared; the DM checks the spellbook and makes the cast.", RITUAL_MAIN = "Cast any Ritual spell in your spellbook as a Ritual without preparing it. Ritual casting is not built.";
@@ -23,7 +23,7 @@ const RITUAL_NOW = "Cast a Ritual spell from your spellbook as a Ritual without 
 // sent on the party's turn: read back as it was, without it. Nothing else here is named `swap`.
 // `loose` and the `hands` event of a fall (R10e, #2006): a hero who falls in this fight drops what it holds (`e.loose`, sent for a party creature; an event `{ type: 'hands', cause: 'fell' }`), which the old golden never had:
 // read back as it was, without them (the golden is not re-recorded).
-const old = (x) => { const o = JSON.stringify(x, (k, v) => (k === "depth" && v === 10 ? undefined : k === "format" && v === 3 ? 2 : k === "version" && v === 35 ? 31 : k === "legendary" || k === "legend" || k === "hands" || k === "loose" || (k === "swap" && v === true) ? undefined : k === "text" && v === RITUAL_NOW ? RITUAL_MAIN : v)); return o; };
+const old = (x) => { const o = JSON.stringify(x, (k, v) => (k === "depth" && v === 10 ? undefined : k === "format" && v === 3 ? 2 : k === "version" && v === 36 ? 31 : k === "legendary" || k === "legend" || k === "hands" || k === "loose" || (k === "swap" && v === true) ? undefined : k === "text" && v === RITUAL_NOW ? RITUAL_MAIN : v)); return o; };
 const sha = (x) => createHash("sha256").update(old(Array.isArray(x) ? x.filter((e) => !(e?.type === "hands" && e.cause === "fell")) : x)).digest("hex").slice(0, 16);
 
 function run() {

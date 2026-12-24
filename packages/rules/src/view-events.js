@@ -208,6 +208,11 @@ function viewEventsOf(events, state, viewer) {
         }
         break;
       }
+      // A character's spells changed after a rest or at a level, or put right by the DM (engine/characters.js): the party's own only, whose sheet every player is sent.
+      case 'respell':
+      case 'corrected':
+        if (cls(ev.id) === 'open') out.push(pick(ev, ['type', 'id', 'name', 'after', 'changes', 'done', 'text']));
+        break;
       case 'strikeOption':                             // a Grapple or Shove option of an Unarmed Strike: seen as the attack between the same two would be
         out.push(pick(ev, ['type', 'actor', 'target', 'option', 'shove']));
         break;

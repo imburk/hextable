@@ -1027,7 +1027,7 @@ test("a valley game saved before version 34 migrates with an empty campaign and 
   const s = newGame(5), old = structuredClone(s);
   delete old.campaign; old.version = 33;
   const m = migrate(old);
-  assert.equal(m.version, 35);
+  assert.equal(m.version, 36);
   assert.deepEqual(m, s);
   // One not whole is put right: a record that is not one is dropped, the order keeps the modules there are, `current` one of them or null.
   const bad = structuredClone(start().s);

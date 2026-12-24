@@ -159,6 +159,11 @@ function gravity(s, ev, before) {
   if (any) checkEnd(s, ev);
 }
 
+// A fight, however it began, closes the window to change spells that a rest opened (docs/specs/spells-on-the-sheet.md, Decision 3).
+function closeWindows(s) {
+  if (s.encounter) for (const e of Object.values(s.entities)) if (e.respell !== undefined) delete e.respell;
+}
+
 // After every action under the los and light rules: whatever region the party now has in sight is
 // revealed, and what it makes out is remembered (vision.js).
 function look(s, ev) {
@@ -371,7 +376,7 @@ function applyInner(s, action, ctx) {
   // A companion that has dropped to 0, lost its master or strayed past its leash leaves the map (resolve.js, settleBonds);
   // a grapple whose grappler is gone, Incapacitated or out of range ends (settleHolds).
   // A joint purchase that can no longer be paid ends (engine/trade.js, settleShops: a fight, a buyer out of the shop area, stock gone).
-  try { crossOver(s, ev, action, ctx); gravity(s, ev, net); settleBonds(s, ev); settleHolds(s, ev); watch(s, ev); look(s, ev); staleCheck(s, ev); settleShops(s, ev); learn(s); learnShops(s); checkEvents(ev); } catch (err) {
+  try { crossOver(s, ev, action, ctx); gravity(s, ev, net); settleBonds(s, ev); settleHolds(s, ev); watch(s, ev); look(s, ev); staleCheck(s, ev); settleShops(s, ev); learn(s); learnShops(s); closeWindows(s); checkEvents(ev); } catch (err) {
     if (err instanceof NotBattleMap) { stopWork(); delete s.stack; if (net) thaw(s, net); return { ok: false, error: err.message, events: [] }; }
     if (err instanceof WorkLimit) { stopWork(); delete s.stack; return safe(() => overWork(s, snap, err, ev, action, was)); }
     // A refusal here is not a refusal of the action: the handler is done and has changed the game. Letting it pass would leave that half-applied

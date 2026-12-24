@@ -818,6 +818,53 @@ Each line has a `by`, and the card starts the line with the label of that `by`, 
 DEBT lines are added by the build PRs (the spellbook copying until SS5; the Warlock's Book of
 Shadows stays manual).
 
+## Build notes (SS1 and SS2, #2126)
+
+What the build settled, where the design left it open or the code had moved on:
+
+- **Where the numbers are.** `spellsAt`, `book`, `bookRoom`, the rules table (`SPELL_RULES`), `spellChanges`, `spellDiff`, `keepSpellLevels` and `withSpells` are in `derive.js`; the
+  actions in `engine/characters.js`; the window in `engine/rests.js`; closing it at a fight in `engine.js` (`closeWindows`). State version 36.
+- **The game keeps the levels, not the client.** On a level-up and in a window `keepSpellLevels` writes `spellsAt` and what is new in the `book` itself; what a client sends for them is not taken
+  (the spells of a sent `book` are). Only the DM's correction may set a level. So a client that sends neither field loses nothing. A new character's sheet stands as sent: without
+  `spellsAt` its spells read "chosen before levels were kept"; the SS3 build sheet sends the level (question 1's default).
+- **A Wizard with no book** gets one at the next level-up (the prepared spells with no level, and what that level adds) or at the first change after a rest. A newly prepared
+  spell at a level-up that is not in the book goes into it, as one of the level's picks. The book's room is a total (6, and 2 per level after 1; Evocation Savant's in Evocation spells), so a book that was short may be filled up at any level-up.
+- **A correction with no `book` sent** (a client that knows none) adds newly prepared spells to a book there is; what goes past the book's room is marked `copied`. A lowered level takes back what it added.
+- **`spellsAt` of a feat or a species** may name a spell no longer in its list: today's build sheet carries the field along while it changes the spells beside it. `validate` checks its shape only, and the game
+  drops the leftover when it takes the sheet. In a class an entry for a spell not in the list is refused, as designed.
+- **A place that is open** (fewer spells than the number) may be filled at any level-up, or in a window at whose moment that list may change; it counts as no replacement.
+- **A domain spell chosen before the domain gave it** gives its place back at the level that brings it (question 13), and the log says so.
+- **`respell`** takes the whole sheet and refuses one that differs in anything but spells. `done: true` closes the window, with or without a change. The window counts replacements (`used`), so a Wizard's one cantrip is one for the window.
+- **Events:** `respell` (`after`: `long`, `short` or `level`; a level-up says it only when a spell was replaced or freed) and `corrected`, each with `changes` (`of`, `kind`, `in`, `out`, `freed`) and the log's `text`. Players are told them of the party's own characters.
+- **The High Elf's cantrip** is in the window (its species pick was built by `species.md`, S2), so SS5 is left with copying into the book.
+- **What a level-up from the build sheet of today is now refused**, each because the SRD gives it another moment: replacing any prepared spell of a Cleric, Druid, Paladin, Ranger or Wizard; replacing a Wizard's cantrip;
+  replacing more than one cantrip, or for a Bard, Sorcerer or Warlock more than one prepared spell; replacing a spell of a class that did not gain the level; more than one of Magic Initiate's spells or its list; the High Elf's cantrip. The DM's Edit does each.
+
+## Build notes (SS3, #2127)
+
+- **`packages/client/spellpicks.js`** holds the list: `spellModel` (groups, rows, boxes, counts, words), `tapSpell` (the sheet after a tap, or why not), `settle` (the sheet as it will be kept) and `spellList` (the drawing). The
+  sheet is the only state: a spell given up is one the sheet before has and the sheet now has not. Whether a tap is allowed is asked of `spellChanges` on the sheet it would make, and the class table's
+  words ("One cantrip can change when you gain a Bard level.") come from trying `spellChanges` too, so there is no second copy of the rules.
+- **The build sheet draws the list once** and a tap goes round its redraw. While the list is open it has the height of the whole accordion; on a phone the live strip and the "not chosen yet" buttons are put away until it is closed.
+- **Save stays the engine's word** (#2110): an open count warns and does not dim the button, as for every other choice on that screen. The spec's "Choose {n} more first." is not built.
+- **Another class taking the level** puts every class's spells back to those the character has: what may change is another class's too.
+- **My characters' edit** keeps spells locked with "Correct a mistake" (question 6); changing the class or level there opens them, since other spells are then needed.
+- **Built since the plan:** the caster lines and the slots row, sticky headers. **Not yet:** the count tiles, the search (Decision 12) and the title "Correct {name}'s sheet".
+
+## Build notes (SS4, #2127)
+
+- **The sheet in play is the same list** (`sheetSpells` in `spellpicks.js`; `renderSheet` in `app.js` gives it a place). With no window it is only read: no bar, no buttons but the ⓘ, and only what the character has.
+  The page redraws its sheet after every action, so the list's node is kept and moved into the new page; what was tapped in a window is kept beside it until Done (`spellDrafts`). A change of gear loses nothing: the taps are laid
+  on the sheet as it is now. When the character's spells, level, feats or species changed meanwhile, the list starts again and says so.
+- **A species' cantrip given up** is written as an empty pick while the window is open, since a sheet with no pick reads as the cantrip the species has by itself. It is offered after a Long Rest only, not at a level-up.
+- **A level-up or an Edit open on the DM's screen when the player presses Done** takes the character's new spells, keeps everything else chosen there, and says so (`spellsMoved` in `buildsheet.js`).
+- **The table stays** for a creature with no build sheet. Beside the list it holds only what the list does not (a spell lent by an item or a feature) and homebrew spells, whose Reading button is there.
+- **Nothing is sent until Done**, which sends one `respell` with the sheet and `done: true`, or `done: true` alone when nothing changed. Done is dimmed, with "Choose {n} more first", only while a spell given up here has no other in its place:
+  a character who came to the rest with a free place is not held up by it.
+- **A rest counts only what it can fill.** A Wizard's short spellbook, or a Cleric's free cantrip, is not "to choose" after a rest. A High Elf's cantrip has the Wizard's cantrips to choose from then.
+- **The line** is in the status block of the character's screen (`spellsLine` in `levelup.js`), for the player who has the character and for the DM; a tap goes to the list. Solo and the DM read the character's name in place of "you".
+- **The log** says `respell` and `corrected` in the engine's own `text`.
+
 ## Risks
 
 - **A long list, now with a search** (a new character and a level-up only; after a rest and at other times the list is a

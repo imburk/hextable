@@ -63,7 +63,7 @@ const SENSE = [
   { type: "check", actor: "fighter", skill: "perception" }, { type: "save", who: ["fighter", "rogue"], ability: "dex", dc: 12, damage: { dice: "2d6", type: "fire", half: true } }, { type: "search", actor: "rogue" }, { type: "hide", actor: "rogue" },
   { type: "setSpeed", actor: "fighter", mode: "fly", feet: 30 }, { type: "setSize", actor: "fighter", size: "large" }, { type: "give", actor: "fighter", item: "Rope" }, { type: "drop", actor: "fighter", item: "Rope" },
   { type: "pass", actor: "fighter", item: "Rope", to: "rogue" }, { type: "levelUp", actor: "fighter" },
-  { type: "rest" }, { type: "shortRest" }, { type: "advanceTime", minutes: 60 }, { type: "chronicle", title: "t" }, { type: "conclusion", edit: {} },
+  { type: "rest" }, { type: "respell", actor: "wizard", done: true }, { type: "shortRest" }, { type: "advanceTime", minutes: 60 }, { type: "chronicle", title: "t" }, { type: "conclusion", edit: {} },
   { type: "claim", entity: "fighter", user: "pat", userName: "Pat" }, { type: "release", entity: "fighter" }, { type: "stepAway", actor: "rogue" }, { type: "stepBack", actor: "rogue" },
   { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 }, { type: "endEncounter" }, { type: "spawn", monster: "wolf", at: { q: 2, r: 2 } }, { type: "place", actor: "fighter", to: { q: 1, r: 0 } },
   { type: "place", actor: "fighter", to: { q: 2, r: 0 } }, { type: "revealRegion", region: "r1", revealed: true }, { type: "setObject", object: "door", state: "open" }, { type: "setObject", object: "pit", state: "open" },
@@ -247,7 +247,7 @@ test("no action type outside TERRAIN_ACTIONS changes the terrain: every type pla
   // The types the scripted payloads never got accepted (they need a built sheet, a waiting question, a reward, a scene, a spell's lasting effect or a
   // companion of a spell): only their refusals were played with the terrain frozen; the static scan below covers what they could do.
   const never = ACTION_TYPES.filter((x) => !accepted.has(x) && !TERRAIN_ACTIONS.has(x));
-  const KNOWN = ["rollHp", "rerollHp", "rerollAbilityScore", "attack", "reactions", "hitChoices", "endEffect", "effectTime", "moveZone","feature", "hide", "addCharacter", "editCharacter", "setSheet", "refresh", "levelUp", "equip", "shield", "attune", "conclusion", "scene", "sceneNpc", "sceneChronicle", "companionOrder", "command", "dismiss", "recall", "react", "offer", "admit", "decline", "stabilize", "wield", "spendHitDie", "closeRest", "campaign"];      // `campaign` is the table's own (ctx.server); a payload here is refused, and a `pre` above plays it
+  const KNOWN = ["rollHp", "rerollHp", "rerollAbilityScore", "attack", "reactions", "hitChoices", "endEffect", "effectTime", "moveZone","feature", "hide", "addCharacter", "editCharacter", "setSheet", "refresh", "levelUp", "respell", "equip", "shield", "attune", "conclusion", "scene", "sceneNpc", "sceneChronicle", "companionOrder", "command", "dismiss", "recall", "react", "offer", "admit", "decline", "stabilize", "wield", "spendHitDie", "closeRest", "campaign"];      // `campaign` is the table's own (ctx.server); a payload here is refused, and a `pre` above plays it
   assert.deepEqual(never.filter((x) => !KNOWN.includes(x)), [], "an action type that used to be reached is no longer: extend the payloads");
   assert.ok(accepted.size >= 25, `the payloads were accepted for ${accepted.size} action types`);
 });

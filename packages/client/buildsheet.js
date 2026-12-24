@@ -5,14 +5,15 @@
 import { ABILITIES, SKILLS } from './shared/content/schema.js';
 import { CONTENT } from './shared/content/index.js';
 import { startBar, loadDraft, saveDraft, keepBuild, dropBuild, whenLine } from './startflow.js';
-import { derive, validate, classesOf, featuresOf, classOf, mod, proficiencyFor, pickFor, featChoices, featSlots, missingOf, fixedSkills } from './shared/derive.js';
+import { derive, validate, classesOf, featuresOf, classOf, mod, proficiencyFor, pickFor, featChoices, featSlots, missingOf, fixedSkills, spellChanges, spellDiff } from './shared/derive.js';
 import { trimRolls } from './shared/hitpoints.js';
 import { STANDARD_ARRAY, POINT_COST, POINT_BUDGET, BACKGROUNDS, ARRAY_BY_CLASS, DEFAULT_RULE, BELOW, cleanRule, ruleText, pointsSpent, pointsLeft, rollScores, rollScore, mayReroll, rerollWhy, rerollOpen, topThree, tableRule,
   standing, applyBackground, checkScores, scoresLine, dmLine, setText, dayText } from './shared/scores.js';
 import { keyedRng } from './shared/rng.js';
-import { suggestedScores, missingLines, kitOf, kitGear, suggestSpells } from './builddefaults.js';
+import { suggestedScores, missingLines, kitOf, kitGear, SPELL_PICKS } from './builddefaults.js';
 import { hide as scrollOff } from './scrolltip.js';
 import { initSpellCards, openSpellCard, markSpell } from './spellcard.js';
+import { castersOf, laySpells, spellModel, tapSpell, settle, takePicks, canTakePicks, spellList } from './spellpicks.js';
 import { el, accordion, pickRow, chip, groupHead, disclosure } from './pickui.js';
 import { SETTING_TEXT } from './shared/engine.js';
 import { signed, nice, usesText, weaponLines, weaponSummary, armourLines, armourSummary, armourCost, armourAlso, weaponCost, weaponNoTrainLines, armourNoTrainLines, weaponWords, weaponTrained, trainLine, bareFeatures, featureWhen, firstSentence,
@@ -313,7 +314,7 @@ export function openBuild(o) {
 
 export function initBuild({ act, toast, getState, getSelected, importButton, me = () => undefined }) {
   const classIds = Object.keys(CONTENT.classes);
-  let b = fresh(), mode = 'add', target = null, base = null, base0 = null, pending = null, keep = null;       // `keep`: where a sheet goes in 'mine' mode
+  let b = fresh(), mode = 'add', target = null, base = null, base0 = null, pending = null, keep = null, wasSheet = null, fixing = false;       // `keep`: where a sheet goes in 'mine' mode
   // In 'mine' mode (the start flow, issue #556): the trail the title shows, the key of this character's draft ('new' or its id), what the sheet
   // held when it was opened (a draft is kept only once it differs), and whether a draft was picked up.
   let trail = [], draftKey = null, baseline = '', pickedUp = null, opening = false, moreOpen = false;
@@ -327,12 +328,12 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   // The classes of the draft in the order taken: the first class is `b.class` and the rest are `b.also` (a character with one class has none), each { class, level, subclass?, spells }.
   // `lvl` (level-up only): the level each class had, and which class takes the new one (an index into them, or the id of a class the character does not have yet).
   let lvl = null;
-  const entries = () => [{ class: b.class, level: b.level, subclass: b.subclass, spells: b.spells }, ...b.also];
-  const classEntry = (k) => ({ class: k.class, level: k.level, ...(k.subclass ? { subclass: k.subclass } : {}), ...(k.spells?.length ? { spells: [...k.spells] } : {}) });
+  const entries = () => [{ class: b.class, level: b.level, subclass: b.subclass, spells: b.spells, spellsAt: b.spellsAt, book: b.book }, ...b.also];
+  const picked = (k) => ({ ...(k.spellsAt ? { spellsAt: { ...k.spellsAt } } : {}), ...(k.book ? { book: structuredClone(k.book) } : {}) });       // the levels its spells were chosen at, and a Wizard's book (spellpicks.js)
+  const classEntry = (k) => ({ class: k.class, level: k.level, ...(k.subclass ? { subclass: k.subclass } : {}), ...(k.spells?.length ? { spells: [...k.spells] } : {}), ...picked(k) });
   const total = () => entries().reduce((n, k) => n + (Number.isInteger(k.level) ? k.level : 0), 0);
   const cname = (id) => CONTENT.classes[id]?.name ?? String(id);
   const classLine = () => entries().map((k) => `${cname(k.class)} ${k.level}`).join(' / ');
-  const spellsOf = (i) => (i === 0 ? b.spells : b.also[i - 1]?.spells ?? []);
 
   const panel = el('aside', { id: 'qb', class: 'panel qe qb pk', hidden: true, 'aria-label': 'Build a character from class and level' });
   document.body.append(panel);
@@ -359,7 +360,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     if (b.armour) s.armour = b.armour;
     shieldOnto(s, b.shield);
     if (b.weapons.length) s.weapons = [...b.weapons];
-    if (!b.also.length && b.spells.length) s.spells = [...b.spells];
+    if (!b.also.length) Object.assign(s, b.spells.length ? { spells: [...b.spells] } : {}, picked(b));
     for (const k of KEEP) if (b.keep[k] !== undefined) s[k] = structuredClone(b.keep[k]);
     s.look = { color: b.color };
     return s.hpRolls ? trimRolls(s, classesOf(s)) : s;      // the rolls kept from an earlier sheet are cut to the classes and levels this one has (hitpoints.js)
@@ -368,9 +369,34 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const ks = Array.isArray(s.classes) ? s.classes : [s], first = ks[0] ?? s, x = fresh(first.class);
     Object.assign(x, { name: s.name ?? '', subclass: first.subclass, level: first.level, abilities: { ...tens(), ...s.abilities }, own: true, skills: [...(s.skills ?? [])],
       expertise: [...(s.expertise ?? [])], choices: { ...(s.choices ?? {}) }, feats: structuredClone(s.feats ?? []), armour: s.armour ?? null, shield: shieldHeld(s.shield), weapons: [...(s.weapons ?? [])],
-      spells: [...(first.spells ?? [])], also: ks.slice(1).map((k) => ({ class: k.class, level: k.level, subclass: k.subclass, spells: [...(k.spells ?? [])] })), color: s.look?.color ?? DEFAULT_COLOR });
+      spells: [...(first.spells ?? [])], ...picked(first), also: ks.slice(1).map((k) => ({ class: k.class, level: k.level, subclass: k.subclass, spells: [...(k.spells ?? [])], ...picked(k) })), color: s.look?.color ?? DEFAULT_COLOR });
     x.keep = keptOf(s); x.sc = scoresDraft(s, keepRead(RULE_KEY)); x.hand = { ...x.abilities };
     return x;
+  }
+  // ---------- the moment of the spells (docs/specs/spells-on-the-sheet.md, Decision 3; spellpicks.js) ----------
+  // A new character: every pick is open. A level-up: what the rules let that level change. The DM's Edit: a correction, bound by nothing. My characters, between games: locked, until
+  // "Correct a mistake" is tapped or the classes or levels are changed, which needs other spells.
+  const before = () => (mode === 'levelup' || mode === 'edit' ? wasSheet : mode === 'mine' ? base0 : null);
+  const classSig = (s) => JSON.stringify(classesOf(s).map((k) => [k.c?.id, k.level, k.subclass ?? null]));
+  const spellCtx = (s = sheet()) => { const was = before(); return { before: was, moment: !was ? 'new' : mode === 'levelup' ? 'level' : mode === 'edit' || fixing || classSig(was) !== classSig(s) ? 'correct' : 'other' }; };
+  // The sheet as it will be kept: `sheet()` with the level each spell was chosen at and the spellbook, written as the engine writes them.
+  function keptSheet() { const s = sheet(); try { return settle(spellCtx(s), s); } catch { return s; } }
+  // What the engine would say of a level-up's spells: the list offers nothing it refuses, so this is '' unless something else on the screen changed them.
+  const spellWrongs = (s) => { try { return mode === 'levelup' && wasSheet ? spellChanges(wasSheet, s, 'level') : []; } catch { return []; } };
+  function putSpells(s) {
+    const ks = Array.isArray(s.classes) ? s.classes : [s];
+    ks.forEach((k, i) => Object.assign(i === 0 ? b : b.also[i - 1], { spells: [...(k.spells ?? [])], spellsAt: k.spellsAt, book: k.book }));
+    b.feats = structuredClone(s.feats ?? []);
+    if (s.species) b.keep.species = structuredClone(s.species);
+  }
+  // The player pressed Done in the window after a rest while the DM had this character open: what was read here is older than the sheet in the game, which would refuse it at a level-up (and a
+  // correction would put the old spells back). The spells start again from the character's own; everything else chosen here stays.
+  function spellsMoved() {
+    const now = (mode === 'levelup' || mode === 'edit') && !pending && wasSheet ? getState()?.entities[target?.id]?.sheet : null;
+    if (!now || !spellDiff(wasSheet, now).length) return false;
+    wasSheet = structuredClone(now); putSpells(laySpells(sheet(), now)); build();
+    toast(`${target.name}'s spells were changed meanwhile. The spells here start again from the new ones.`, true, 6000);
+    return true;
   }
   // A table that rolls its Hit Points (docs: settings hpMethod, #638): the numbers count the rolls the character has; the levels still to roll are the game's to roll when the sheet is saved.
   const rolledTable = () => inGame() && getState()?.settings?.hpMethod === 'rolled';
@@ -412,12 +438,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     // Armour and weapons: the first class's training, and what each later class gives as a multiclass (derive.js, `gather`).
     const armour = armourTrained(c, G), words = weaponWords(c, G);
     for (const k of ks.slice(1)) { for (const a of k.c?.multiclass?.armour ?? []) armour.add(a); for (const w of k.c?.multiclass?.weapons ?? []) words.add(w); }
-    const casters = ks.filter((k) => k.c?.casting).map((k) => {
-      const cast = k.c.casting, own = feats.filter((x) => x.cls.i === k.i).map((x) => x.f.grants).filter(Boolean), lists = new Set([k.c.id]);
-      for (const g of own) for (const l of g.spellLists ?? []) lists.add(l);
-      return { i: k.i, c: k.c, cast, level: k.level, lists, top: cast.kind === 'pact' ? cast.slotLevel[k.level - 1] : cast.slots[k.level - 1].length,
-        cantrips: cast.cantrips[k.level - 1] + own.reduce((n, g) => n + (g.cantrips ?? 0), 0), prepared: cast.prepared[k.level - 1] };
-    });
+    const casters = castersOf(s);
     // Where each skill may come from (SRD, Multiclassing: the table of what a class gives when taken later): the first class's list, a later Bard's any skill or a later Ranger's or Rogue's own list
     // (each class's `multiclass.skills`, read from the pack: `from: 'class'` is that class's `skills.from`), and what features allow of any skill.
     const everySkill = Object.keys(SKILLS), listOf = (cl) => (cl.skills.from === 'any' ? everySkill : cl.skills.from);
@@ -445,8 +466,12 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const n = L.skills - b.skills.length;
     if (n > 0) out.push({ sec: 'skills', t: `${n} skill${n === 1 ? '' : 's'}` });
     for (const x of L.feats.filter((y) => y.f.options && !y.option && !y.f.pick && !b.choices[y.f.id])) out.push({ sec: 'choices', t: x.f.name });
-    if (b.keep.species) for (const t of speciesNeeds(b.keep.species, total())) out.push({ sec: 'species', t });
-    for (const sl of featChoices(s)) if (sl.taken && sl.open.length) out.push({ sec: 'feats', t: `${CONTENT.feats[sl.taken.id]?.name ?? sl.taken.id}: ${sl.open.join(', ')}` });
+    if (b.keep.species) for (const t of speciesNeeds(b.keep.species, total())) out.push({ sec: / \(a spell\)$/.test(t) ? 'spells' : 'species', t });
+    for (const sl of featChoices(s)) if (sl.taken) {
+      const name = CONTENT.feats[sl.taken.id]?.name ?? sl.taken.id, rest = sl.open.filter((x) => x !== 'spells');
+      if (rest.length) out.push({ sec: 'feats', t: `${name}: ${rest.join(', ')}` });
+      if (rest.length < sl.open.length) out.push({ sec: 'spells', t: `${name}: spells` });      // chosen in the one list
+    }
     if (mode === 'levelup') for (const t of newFeatNotes(getState()?.entities[target?.id]?.sheet, featChoices(s))) out.push({ sec: 'feats', t, soft: true });       // #1924 (7): a note, not a blocker
     return out;
   }
@@ -484,7 +509,8 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const fs = featChoices(s);
     if (fs.length) list.push({ id: 'feats', title: 'Feats', tip: fs.map((sl) => `${/\(level (\d+)\)/.test(sl.name) ? `Level ${/\(level (\d+)\)/.exec(sl.name)[1]}` : sl.name.replace(/:.*$/, '')}: ${sl.taken ? CONTENT.feats[sl.taken.id]?.name : 'none'}`).join(' · '), need: needOf(nd, 'feats'), render: () => featsSection(fs) });
     list.push({ id: 'gear', title: 'Armour and weapons', tip: gearTip(L, c), render: () => gearSection(L, c, d) });
-    if (L.casters.length) list.push({ id: 'spells', title: 'Spells', tip: spellTip(L), render: () => spellsSection(L) });
+    const M = safeModel();
+    if (M?.groups.length) list.push({ id: 'spells', title: 'Spells', tip: spellTip(M), need: needOf(nd, 'spells'), render: () => spellsSection(L) });
     return list;
   }
 
@@ -519,8 +545,12 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
       el('div', { class: 'qb-foot' }, refs.why, refs.problems, refs.missing, el('div', { class: 'row' }, ...(refs.rollHp ? [refs.rollHp] : []), refs.save, el('button', { type: 'button', id: 'qb-cancel', text: mode === 'mine' ? '← Back' : 'Cancel', onclick: close }))));
     update();
     if (bodyOf === acc) { refs.accList.scrollTop = listScroll; if (refs.accBody) refs.accBody.scrollTop = bodyScroll; }
+    else if (acc === 'spells') toSpells();
     if (focus && focus !== 'qb-name' && !/^qb-abil/.test(focus)) document.getElementById(focus)?.focus({ preventScroll: true });
   }
+
+  // The spell list is as high as the accordion (spellpicks.css): its bar is brought to the top, so the list is on the screen.
+  function toSpells() { const bar = document.getElementById('qb-acc-bar-spells'), l = refs.accList; if (bar && l) l.scrollTop += bar.getBoundingClientRect().top - l.getBoundingClientRect().top - 2; }
 
   // ---------- Who ----------
   const selectField = (label, id, options, value, onchange, disabled, wide2) => {
@@ -566,9 +596,9 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     if (had.length + add.length) b.keep = { ...b.keep, gear: [...had, ...add] };
   }
   // Our suggestion for each class that casts: added to what is already chosen, up to what the class may take.
-  const suggestFor = (q) => suggestSpells(q.c.id, { spells: CONTENT.spells, chosen: spellsOf(q.i), skip: new Set(safeDerive(sheet())?.record?.spells ?? []), cantrips: q.cantrips, prepared: q.prepared, top: q.top });
-  function takeSpells(L) { for (const q of L.casters) spellsOf(q.i).push(...suggestFor(q)); }
-  const spellsToTake = (L) => L.casters.some((q) => suggestFor(q).length);       // whether a tap would still add anything
+  const picksFor = (src) => { const p = Object.hasOwn(SPELL_PICKS, src.c.id) ? SPELL_PICKS[src.c.id] : { cantrips: [], spells: [] }, auto = (id) => CONTENT.spells[id]?.tier === 'auto'; return { cantrips: p.cantrips.filter(auto), spells: p.spells.filter(auto) }; };
+  function takeSpells() { const s = sheet(); putSpells(takePicks(spellCtx(s), s, picksFor)); }
+  const spellsToTake = () => { try { const s = sheet(); return canTakePicks(spellCtx(s), s, picksFor); } catch { return false; } };       // whether a tap would still add anything
   // A class change places the new class's suggested scores, only while the player has not touched them (b.own).
   function placeSuggested() {
     if (b.own) return;
@@ -582,7 +612,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const list = entries().map((k) => ({ ...k, spells: [...(k.spells ?? [])] }));
     [list[i], list[to]] = [list[to], list[i]];
     const first = list[0];
-    Object.assign(b, { class: first.class, level: first.level, subclass: first.subclass, spells: first.spells, c: CONTENT.classes[first.class], also: list.slice(1), skillAt: {} });
+    Object.assign(b, { class: first.class, level: first.level, subclass: first.subclass, spells: first.spells, spellsAt: first.spellsAt, book: first.book, c: CONTENT.classes[first.class], also: list.slice(1), skillAt: {} });
     placeSuggested();
     moved = `${cname(list[to].class)} is now ${to === 0 ? 'the first class' : `class ${to + 1}`}.`;
     prune(); build();
@@ -688,14 +718,9 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
         box.append(groupHead(f.name, `choose ${g.n}`), el('div', { class: 'chipset', role: 'group', 'aria-label': f.name }, ...g.from.map((k) => el('label', {}, el('input', { type: 'checkbox', id: `qb-sp-skill-${f.id}--${k}`, checked: mine.includes(k), disabled: !mine.includes(k) && mine.length >= g.n,
           onchange: (ev) => { const next = ev.target.checked ? [...mine, k] : mine.filter((i) => i !== k); change({ choices: { ...spec.choices, [f.id]: next } }); } }), el('span', { text: `${nice(k)} (${SKILLS[k]?.toUpperCase?.() ?? ''})` })))));
       } else {
-        const p = f.grants.innate.pick, mine = asList(spec.spells?.[f.id]), list = speciesSpellList(p);
+        const p = f.grants.innate.pick, mine = asList(spec.spells?.[f.id]);
         box.append(groupHead(f.name, `choose ${p.n} ${p.level === 0 ? 'cantrip' : 'spell'}${p.n === 1 ? '' : 's'} of the ${CONTENT.classes[p.list]?.name ?? nice(p.list)} list`));
-        for (let i = 0; i < p.n; i++) {
-          const s2 = el('select', { id: `qb-sp-spell-${f.id}-${i}`, 'aria-label': `${f.name}: spell ${i + 1}` }, el('option', { value: '', text: 'Choose a spell' }), ...list.map((d) => el('option', { value: d.id, text: d.name, disabled: mine.includes(d.id) && mine[i] !== d.id })));
-          s2.value = mine[i] ?? '';
-          s2.onchange = () => { const next = mine.slice(); next[i] = s2.value; const kept = next.filter(Boolean), val = p.n === 1 ? kept[0] : kept; const spells = { ...spec.spells }; if (kept.length) spells[f.id] = val; else delete spells[f.id]; change({ spells }); };
-          box.append(el('label', { class: 'qe-f' }, s2));
-        }
+        box.append(el('p', { class: 'pk-lead', text: mine.length ? `${mine.map((id) => CONTENT.spells[id]?.name ?? id).join(', ')}. It is chosen under Spells, below.` : 'It is chosen under Spells, below.' }));
       }
       sec.append(box);
     }
@@ -1041,18 +1066,6 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   // ---------- feats (C13): `sheet.feats` is [{ id, at, abilities?, skills?, list?, ability?, spells? }]; the places and what each offers are `featChoices` ----------
   // Every feat of the place's kinds is a row: its category, a one-line summary and the i button before anything is chosen; one the place does not offer is greyed
   // with the engine's own sentence (why it cannot be taken). Radio rows: one feat a place.
-  const TIME = { action: 'Action', bonus: 'Bonus Action', reaction: 'Reaction', minute: '1 minute', hour: '1 hour' };
-  const spellMeta = (s) => [TIME[s.time] ?? s.time, s.range === 'self' ? 'Self' : s.range === 'touch' ? 'Touch' : typeof s.range === 'number' ? `${s.range} ft` : s.range, s.concentration ? 'Concentration' : '', s.ritual ? 'Ritual' : ''].filter(Boolean).join(' · ');
-  // A spell row opens the spell card (#787): hover, long press or the I key on the row, or its i button. The scroll card's own reveal is not hooked to it, so one card answers.
-  const spellRow = (s, o) => {
-    initSpellCards();
-    const row = pickRow({ id: o.id, kind: 'check', checked: o.on, disabled: o.off, title: s.name, lead: s.level ? `(lvl ${s.level})` : '(cantrip)', chips: [spellTag(s)].filter(Boolean), summary: firstSentence(s.text), also: spellMeta(s), why: o.why, onchange: o.onchange });
-    markSpell(row, s.id);
-    const b = el('button', { type: 'button', class: 'ibtn', 'aria-label': `About ${s.name}` }, el('i', { text: 'i' }));
-    b.onclick = () => openSpellCard(row, s.id, 'key');
-    row.append(b);
-    return row;
-  };
   const chipRadios = (id, label, options, value, onchange) => el('div', { class: 'abpick', id }, el('span', { class: 'pk-lead', text: label }),
     el('div', { class: 'chipset', role: 'radiogroup', 'aria-label': label }, ...options.map(([v, t]) => el('label', {}, el('input', { type: 'radio', name: id, id: `${id}-${v ? `o-${v}` : 'none'}`, checked: (value ?? '') === v, onchange: () => onchange(v) }), el('span', { text: t })))));
   function featsSection(slots) {
@@ -1097,62 +1110,53 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     }
     const sp = def.spellPick;
     if (sp) {
-      const spells = t.spells ?? [], list = t.list, pool = list ? Object.values(CONTENT.spells).filter((x) => x.classes.includes(list)) : [];
-      out.push(chipRadios(`feat-${key}-list`, 'Spell list', [['', 'Choose…'], ...sp.lists.map((l) => [l, nice(l)])], list, (v) => { put({ list: v || undefined, spells: undefined }); build(); }),
-        chipRadios(`feat-${key}-ability`, 'Spellcasting ability', [['', 'Choose…'], ...sp.abilities.map((a) => [a, ABIL_NAME[a]])], t.ability, (v) => { put({ ability: v || undefined }); build(); }));
-      for (const [lv, most, name] of [[0, sp.cantrips, 'Cantrips'], [1, sp.level1, 'Level 1 spells']]) {
-        if (!most) continue;
-        const here = spells.filter((id) => CONTENT.spells[id]?.level === lv);
-        out.push(groupHead(name, `${here.length} of ${most}`), ...(!list ? [el('p', { class: 'pk-lead', text: 'Choose a spell list first.' })] : pool.filter((x) => x.level === lv).sort((a, z) => a.name.localeCompare(z.name)).map((x) => {
-          const on = spells.includes(x.id);
-          return spellRow(x, { id: `feat-${key}-spell-${x.id}`, on, off: !on && here.length >= most, onchange: (c2) => { const next = c2 ? [...spells, x.id] : spells.filter((i) => i !== x.id); put({ spells: next.length ? next : undefined }); build(); } });
-        })));
-      }
+      // At a level-up a feat it had keeps its list (the engine refuses another); one just taken is free.
+      const list = t.list, held = mode === 'levelup' && (wasSheet?.feats ?? []).some((x) => x.at === sl.at && x.id === def.id && x.list !== undefined);
+      const box = chipRadios(`feat-${key}-list`, 'Spell list', [['', 'Choose…'], ...sp.lists.map((l) => [l, nice(l)])], list, (v) => { put({ list: v || undefined, spells: undefined, spellsAt: undefined }); build(); });
+      if (held) for (const i of box.querySelectorAll('input')) i.disabled = true;
+      out.push(box, chipRadios(`feat-${key}-ability`, 'Spellcasting ability', [['', 'Choose…'], ...sp.abilities.map((a) => [a, ABIL_NAME[a]])], t.ability, (v) => { put({ ability: v || undefined }); build(); }),
+        el('p', { class: 'pk-lead', id: `feat-${key}-spells`, text: `Its ${sp.cantrips} cantrips and its level 1 spell are chosen under Spells, below.` }));
     }
     return out;
   }
 
   // ---------- spells ----------
-  // Each class that casts has its own block: its own spells, its own limits (by its own level) and its own list. With more than one, every block is on the screen, one under the other.
-  // The slots are the character's one set, which derive works out from the combined levels.
-  const counts = (q) => { const have = spellsOf(q.i).map((id) => CONTENT.spells[id]).filter(Boolean), cantrips = have.filter((x) => x.level === 0).length; return { cantrips, prepared: have.length - cantrips }; };
-  const spellTip = (L) => L.casters.map((q) => { const n = counts(q); return `${L.casters.length > 1 ? `${q.c.name}: ` : ''}${n.cantrips} of ${q.cantrips} cantrips · ${n.prepared} of ${q.prepared} prepared`; }).join(' | ');
-  const slotsText = () => Object.entries(derive(sheet())?.record?.slots ?? {}).map(([l, n]) => `level ${l}: ${n}`).join(' · ');
-  function spellBlock(L, q, always, multi) {
-    const mineList = spellsOf(q.i), { cantrips, prepared } = counts(q), slotText = slotsText();
-    const idOf = (sid) => (q.i === 0 ? `qb-spell-${sid}` : `qb-spell-${q.c.id}-${sid}`);
-    const sec = el('section', { class: 'qb-spells', id: multi ? `qb-spells-${q.c.id}` : 'qb-spells' }, el('h3', { text: multi ? `Spells: ${q.c.name}` : 'Spells' }));
-    sec.append(el('p', { class: 'pk-lead', id: multi ? `qb-spell-counts-${q.c.id}` : 'qb-spell-counts', text: multi
-      ? `${q.c.name} (level ${q.level}): Cantrips ${cantrips} of ${q.cantrips} · Prepared spells ${prepared} of ${q.prepared}${q.cast.kind === 'pact' ? ' · Pact Magic: back on a Short Rest' : ''}`
-      : `Cantrips ${cantrips} of ${q.cantrips} · Prepared spells ${prepared} of ${q.prepared} · Spell slots ${slotText || 'none'}${q.cast.kind === 'pact' ? ' (Pact Magic: back on a Short Rest)' : ''}` }));
-    const all = Object.values(CONTENT.spells).filter((x) => x.classes.some((k) => q.lists.has(k)) && x.level <= q.top);
-    for (let lv = 0; lv <= q.top; lv++) {
-      const list = all.filter((x) => x.level === lv).sort((a, z) => a.name.localeCompare(z.name));
-      if (!list.length) continue;
-      const mine = list.filter((x) => mineList.includes(x.id)).length, full = lv === 0 ? cantrips >= q.cantrips : prepared >= q.prepared;
-      sec.append(groupHead(lv === 0 ? 'Cantrips' : `Level ${lv}`, mine ? `${mine} chosen` : ''), ...list.map((x) => {
-        const on = mineList.includes(x.id), auto = !on && always.has(x.id);
-        return spellRow(x, { id: idOf(x.id), on: on || auto, off: auto || (!on && full), why: auto ? 'Always prepared' : '', onchange: (c2) => { toggle(spellsOf(q.i), x.id, c2); build(); } });
-      }));
-    }
-    return sec;
+  // One list for every class, feat and species that gives a choice of spells (spellpicks.js draws it and says what a tap does). It is drawn once: a tap changes a box, the counts and
+  // the bar's words, never the place of a row, so it does not go through `build`.
+  const safeModel = () => { try { const s = sheet(); return spellModel(spellCtx(s), s); } catch { return null; } };
+  const spellTip = (M) => M.groups.filter((g) => !g.fixed).map((g) => `${g.title} ${g.count} of ${g.cap}${g.star ? `, prepared ${g.star.count} of ${g.star.cap}` : ''}`).join(' · ');
+  const rowId = (group, id) => (group === 'cantrips' || group === `class:${b.class}` ? `qb-spell-${id}` : group.startsWith('class:') ? `qb-spell-${group.slice(6)}-${id}` : `qb-spell-${group.replace(/[^a-z0-9]+/gi, '-')}-${id}`);
+  const spellInfo = (row, s) => { const i = el('button', { type: 'button', class: 'ibtn', 'aria-label': `About ${s.name}`, title: `Read ${s.name}` }, el('i', { text: 'i' })); i.onclick = () => openSpellCard(row.querySelector('.pick'), s.id, 'key'); return i; };
+  // What each source casts with (Decision 11): its ability, save DC and attack bonus, and the slots.
+  function casterLines(L) {
+    const r = safeDerive(sheet())?.record, line = (name, a, how) => (a && r ? el('div', {}, el('b', { text: `${name} spells: ${ABIL_NAME[a]}` }), `${how} · Spell save DC ${8 + r.prof + mod(r.abil[a])} (targets save against this) · Spell attack ${signed(r.prof + mod(r.abil[a]))}`) : null);
+    const slots = slotList(r?.slots);
+    return el('div', { class: 'caster', id: 'qb-spell-casters' }, ...L.casters.map((q) => line(q.c.name, q.cast.ability, '')), ...b.feats.filter((x) => CONTENT.feats[x.id]?.spellPick && x.list).map((x) => line(`${CONTENT.feats[x.id].name} (${cname(x.list)})`, x.ability, ', chosen with the feat')),
+      slots.length ? el('div', { class: 'slots', id: 'qb-spell-slots' }, el('b', { text: 'Spell slots' }), ...slots.map(([l, n]) => el('span', {}, ` Level ${l} `, el('span', { class: 'pips', 'aria-label': `${n} slots`, text: '●'.repeat(n) }))), ` All back after a ${L.cast?.kind === 'pact' ? 'Short' : 'Long'} Rest`) : null);
   }
-  const suggestBox = (L) => el('div', { class: 'qb-kit' }, el('button', { type: 'button', id: 'qb-suggest-spells', text: 'Take the suggested spells', disabled: !spellsToTake(L), onclick: () => { takeSpells(L); build(); } }),
-    el('p', { class: 'note', id: 'qb-suggest-note', text: 'Our suggestion, not a rule: a short list of spells the game plays fully. It adds to what you have ticked; change any of them.' }));
   function spellsSection(L) {
-    const multi = L.casters.length > 1, always = new Set(derive(sheet())?.record?.spells ?? []);
-    if (!multi) { const one = spellBlock(L, L.casters[0], always, false); one.querySelector('h3').after(suggestBox(L)); return one; }
-    const sec = el('section', { class: 'qb-spells-all' });
-    sec.append(suggestBox(L));
-    sec.append(el('p', { class: 'pk-lead', id: 'qb-spell-slots', text: `Spell slots, shared by every class: ${slotsText() || 'none'}.` }));
-    for (const q of L.casters) sec.append(spellBlock(L, q, always, multi));
-    return sec;
+    initSpellCards();
+    const { moment } = spellCtx(), head = [];
+    if (moment === 'other') head.push(el('div', { class: 'qb-kit' }, el('button', { type: 'button', id: 'qb-spell-fix', text: 'Correct a mistake', onclick: () => { fixing = true; build(); } }),
+      el('p', { class: 'note', text: 'Between games the spells stay as they are: they change at a level-up or after a rest. Correcting a mistake is noted in the character\'s file.' })));
+    else if (moment === 'correct') head.push(el('p', { class: 'note', id: 'qb-spell-correct', text: `Changes here are corrections, outside the rules for changing spells; ${mode === 'mine' ? 'the character\'s file notes them' : 'the log says what changed'}.` }));
+    if (moment !== 'other') head.push(el('div', { class: 'qb-kit' }, el('button', { type: 'button', id: 'qb-suggest-spells', text: 'Take the suggested spells', disabled: !spellsToTake(), onclick: () => { takeSpells(); build(); } }),
+      el('p', { class: 'note', id: 'qb-suggest-note', text: 'Our suggestion, not a rule: a short list of spells the game plays fully. It adds to what you have chosen; change any of them.' })));
+    const list = spellList({ kit: { el, chip: spellTag, info: spellInfo, mark: markSpell }, idOf: rowId, head: [casterLines(L), ...head], model: () => { const s = sheet(); return spellModel(spellCtx(s), s); },
+      tap: (group, id, star) => {
+        const s = sheet(), out = tapSpell(spellCtx(s), s, group, id, star);
+        if (out.sheet) { putSpells(out.sheet); update(); const go = document.getElementById('qb-suggest-spells'); if (go) go.disabled = !spellsToTake(); }
+        return out;
+      } });
+    return list.node;
   }
 
   // ---------- the level-up: which class takes the level ----------
   // Sets the levels for the pick: each class has the level it had, and the picked class one more; a pick of a class the character does not have adds it at level 1.
   function setLevels(pick) {
     const touched = typeof lvl.pick === 'string' || typeof pick === 'string';
+    // Another class takes the level: what may change is another class's too, so the spells go back to those the character has.
+    if (pick !== lvl.pick && wasSheet) classesOf(wasSheet).forEach((k, i) => Object.assign(i === 0 ? b : b.also[i - 1], { spells: [...(k.spells ?? [])], spellsAt: undefined, book: undefined, ...picked(k) }));
     b.also.length = lvl.was.length - 1;                  // a new class picked before is dropped
     lvl.was.forEach((w, i) => { (i === 0 ? b : b.also[i - 1]).level = w + (pick === i ? 1 : 0); });
     if (typeof pick === 'string') b.also.push({ class: pick, level: 1, subclass: undefined, spells: [] });
@@ -1256,7 +1260,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   function update() {
     if (!refs.derived) return;
     keepDraft();
-    const s = sheet(), problems = [...(b.sc.method === 'hand' ? [] : scoreParts(b.sc, dayNow()).problems), ...validate(s)], d = safeDerive({ ...s, abilities: Object.fromEntries(ABILITIES.map((a) => [a, Number.isInteger(s.abilities[a]) ? s.abilities[a] : 10])) });
+    const s = keptSheet(), spells = spellWrongs(s), problems = [...(b.sc.method === 'hand' ? [] : scoreParts(b.sc, dayNow()).problems), ...(spells.length ? spells : validate(s))], d = safeDerive({ ...s, abilities: Object.fromEntries(ABILITIES.map((a) => [a, Number.isInteger(s.abilities[a]) ? s.abilities[a] : 10])) });
     refs.problems.textContent = '';
     for (const p of problems) refs.problems.append(el('li', { text: p }));
     refs.problems.hidden = problems.length === 0;
@@ -1306,12 +1310,14 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   // #2110: what is not chosen yet, one button a line, each opening its section. A warning only: Save stays the engine's word.
   function missingNow(L) {
     return missingLines({ weapons: b.weapons, armour: b.armour, offerArmour: !!kitOf(b.class)?.armour, skills: L.skills - b.skills.length,
-      casters: L.casters.map((q) => { const n = counts(q); return { name: q.c.name, cantrips: [n.cantrips, q.cantrips], prepared: [n.prepared, q.prepared] }; }) });
+      casters: (safeModel()?.sources ?? []).filter((q) => q.kind === 'class').map((q) => { const n = q.ids.filter((id) => CONTENT.spells[id]?.level === 0).length; return { name: q.name, cantrips: [n, q.cantrips], prepared: [q.ids.length - n, q.prepared],
+        ...(q.room ? { book: [q.book.filter((x) => !x.copied).length, q.room.own + q.room.free] } : {}) }; }) });
   }
   function jump(sec) {
     acc = sec; build();
     const bar = document.getElementById(`qb-acc-bar-${sec}`);
-    bar?.scrollIntoView({ block: 'nearest' }); bar?.focus({ preventScroll: true });
+    if (sec === 'spells') toSpells(); else bar?.scrollIntoView({ block: 'nearest' });
+    bar?.focus({ preventScroll: true });
   }
   function drawMissing() {
     const lines = missingNow(limits());
@@ -1319,11 +1325,11 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     refs.missing.hidden = !lines.length;
     for (const x of lines) refs.missing.append(el('button', { type: 'button', class: 'qb-miss', id: `qb-miss-${x.key}`, 'data-sec': x.sec, text: wide() ? x.t : x.short, 'aria-label': x.t, onclick: () => jump(x.sec) }));       // a phone has one short row of them
     // One tap for the kit and the spells: only for what is still empty, so it never takes away a choice.
-    const L = limits(), gear = mode !== 'levelup' && !!kitOf(b.class) && !b.weapons.length && !b.armour && !b.shield, spells = spellsToTake(L);
+    const L = limits(), gear = mode !== 'levelup' && !!kitOf(b.class) && !b.weapons.length && !b.armour && !b.shield, spells = spellsToTake();
     if (gear || spells) {
       refs.missing.hidden = false;
       refs.missing.append(el('button', { type: 'button', class: 'qb-fill', id: 'qb-fill', text: gear && spells ? 'Starting kit and suggested spells' : gear ? 'Take the starting kit' : 'Take the suggested spells',
-        onclick: () => { if (gear) takeKit(); if (spells) takeSpells(limits()); build(); } }));
+        onclick: () => { if (gear) takeKit(); if (spells) takeSpells(); build(); } }));
     }
   }
 
@@ -1354,8 +1360,9 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   }
   function close() { panel.hidden = true; pending = null; keep = null; panel.classList.remove('over-lobby'); }
   function save() {
-    const s = sheet();
-    if (validate(s).length || (b.sc.method !== 'hand' && scoreParts(b.sc, dayNow()).problems.length)) return;
+    const s = keptSheet();
+    if (spellsMoved()) return;
+    if (validate(s).length || spellWrongs(s).length || (b.sc.method !== 'hand' && scoreParts(b.sc, dayNow()).problems.length)) return;
     // A roll that was kept on this device is used up once a sheet is saved with it (a new character rolls anew).
     const used = () => { if (s.scores?.method === 'roll' && s.scores.by === 'device') keepWrite(ROLL_KEY, null); };
     if (mode === 'mine') {
@@ -1378,7 +1385,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
       if (!getState()) { heard = null; checked = false; rolledOut = false; }                // no game: whatever an earlier table said is no one's now
       unwait(); mode = o.mode; pending = null; lvl = null; moved = ''; acc = o.mode === 'levelup' ? 'gain' : 'who'; gearOpen.armour = gearOpen.weapons = false; lastSig = {}; liveFolded = false; target = o.entity ? { id: o.entity.id, name: o.entity.name } : null;
       keep = mode === 'mine' ? o.onSave : null;
-      trail = o.trail ?? ['New character']; draftKey = mode === 'mine' ? (o.cid ?? 'new') : null; base0 = mode === 'mine' ? (o.sheet ?? null) : null; pickedUp = null; moreOpen = false;
+      trail = o.trail ?? ['New character']; draftKey = mode === 'mine' ? (o.cid ?? 'new') : null; base0 = mode === 'mine' ? (o.sheet ?? null) : null; pickedUp = null; moreOpen = false; fixing = false; wasSheet = o.entity?.sheet ? structuredClone(o.entity.sheet) : null;
       panel.classList.toggle('over-lobby', mode === 'mine');             // it opens over the lobby, which is above the usual panels
       if (mode === 'mine') { b = o.sheet ? fromSheet(o.sheet) : fresh(); target = o.sheet ? { name: o.sheet.name } : null; autoSubclass(); }
       else if (mode === 'add') b = fresh(); else {
@@ -1405,14 +1412,14 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     refused(msg) { if (/already rolled your ability scores/.test(String(msg))) { rolledOut = true; unwait(); if (!panel.hidden) build(); } },
     events(events) {
       for (const ev of events) tableEvent(ev);
-      if (!pending) return;
+      if (!pending) return void (panel.hidden || spellsMoved());
       const done = events.find((ev) => ev.type === pending);
       if (!done) return;
       const name = getState()?.entities[done.id]?.name ?? 'The character';
       const was = mode, rollOnly = pending === 'hpRolled', hp = events.find((ev) => ev.type === 'hpRolled'), dice = hp ? ` Hit points rolled: ${hp.levels.map((l) => l.dice.map((d) => d.value).join('>')).join(', ')} (+${hp.total}).` : '';
       close(); toast(rollOnly ? `${name}'s hit points rolled.${dice}` : (was === 'levelup' ? `${name} is now level ${getState()?.entities[done.id]?.level}.` : was === 'edit' ? `${name} corrected.` : `${name} joins the party.`) + dice, true);
     },
-    sheetOf: sheet, proficiencyFor,
+    sheetOf: keptSheet, proficiencyFor,
   };
   current = api;
   return api;

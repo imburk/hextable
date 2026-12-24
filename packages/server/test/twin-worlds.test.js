@@ -8210,3 +8210,47 @@ const lastingTwin = (who, kind) => {
 for (const who of ["cleric", "fanatic", "fanatic's ally"]) for (const kind of ["alive", "dead"]) {
   test(`lasting spells (twin): a creature the party does not know of (${kind}) changes no choice of the caster the AI plays (${who}), and players are sent the same`, () => { lastingTwin(who, kind); });
 }
+
+// ---- spells on the sheet (#2126): the window a rest opens, a change in it, a swap at a level and the DM's correction, of a character the party does not know of ----
+// Both worlds have the hidden character (added and hidden before the players are compared on anything). In one its window opens and it is used, its spells are corrected and it gains a level with a
+// swap; in the other it has no window and nothing is done to it. The control, in both worlds: the cleric's own change of spells is told to both players.
+const unseenSpells = (kind) => {
+  let happened = 0;
+  const bard = (level, spells) => ({ name: "Ghost", class: "bard", level, abilities: { str: 8, dex: 14, con: 12, int: 10, wis: 12, cha: 16 }, skills: ["arcana", "history", "insight"], ...(level > 1 ? { expertise: ["arcana", "history"] } : {}), spells });
+  const cleric = (spells) => ({ ...structuredClone(PREGEN_SHEETS.cleric), name: "Ghost", spells });
+  const r = twin({
+    setup(w) {
+      w.state.entities.cleric.owner = w.ids.Sam;
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      w.must({ type: "setSheet", sheet: cleric(["light", "bless"]) });
+      Object.assign(byName(w, "Ghost"), { side: "foe", hidden: true });          // (`reveal` hides no party member: one built from a sheet that is the DM's own and unseen)
+    },
+    steps: [
+      { by: "dm", act: (w) => ({ type: "rest", ids: ["fighter", "rogue", "cleric", "wizard", byName(w, "Ghost").id] }) },
+      (w) => {
+        const g = () => byName(w, "Ghost");
+        assert.deepEqual(g().respell, { after: "long", used: {} });
+        if (w.variant !== "hidden") { delete g().respell; return; }
+        const was = w.raw.dm.length;
+        if (kind === "dead") w.must({ type: "harm", actor: g().id, amount: 500 });
+        else {
+          w.must({ type: "respell", actor: g().id, sheet: { ...g().sheet, spells: ["light", "bane"] } });
+          w.must({ type: "respell", actor: g().id, done: true });
+        }
+        w.must({ type: "setSheet", actor: g().id, sheet: bard(1, ["light", "mending", "bane"]) });
+        if (kind !== "dead") w.must({ type: "levelUp", actor: g().id, sheet: bard(2, ["light", "message", "bane"]) });
+        happened = w.raw.dm.slice(was).flatMap((m) => m.events ?? []).filter((e) => e.type === "respell" || e.type === "corrected").length;
+      },
+      { by: "Sam", act: (w) => ({ type: "respell", actor: "cleric", sheet: { ...w.state.entities.cleric.sheet, spells: ["sacred-flame", "bane", "healing-word", "shield-of-faith"] } }) },
+      { by: "Pat", act: (w) => ({ type: "respell", actor: byName(w, "Ghost").id, done: true }) },       // refused as an id that is nothing, window or none
+      { by: "dm", act: (w) => ({ type: "shortRest", ids: ["cleric", "wizard", byName(w, "Ghost").id] }) },
+    ],
+  }, {});
+  assert.equal(happened, kind === "dead" ? 1 : 4, "the DM was told of the hidden character's changes");
+  for (const who of ["Pat", "Sam"]) {
+    const told = r.hidden.raw[who].flatMap((m) => m.events ?? []).filter((e) => e.type === "respell" || e.type === "corrected");
+    assert.deepEqual([...new Set(told.map((e) => e.id))], ["cleric"], `${who} is told of the cleric's change and of no other`);
+  }
+};
+test("spells (twin): the window, changes and correction of a character the party does not know of are sent to the players the same as none", () => { unseenSpells("alive"); });
+test("spells (twin): the same of one that died after the rest", () => { unseenSpells("dead"); });

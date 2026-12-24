@@ -24,6 +24,7 @@ export const PARTY_FIELDS = {
   // Its numbers: defences, speeds, senses, abilities, proficiencies.
   ac: 'sent', acBase: 'sent', acNow: 'sent', acWhy: 'sent', hp: 'sent', maxHp: 'sent', maxLost: 'sent', maxLostHits: 'sent', abilLost: 'sent', tempHp: 'sent', tempFx: 'sent', speed: 'sent', speeds: 'sent', hover: 'sent', senses: 'sent', prof: 'sent', abil: 'sent', initBonus: 'sent',
   saveProf: 'sent', saveBonus: 'sent', skills: 'sent', expertise: 'sent', skillBonus: 'sent', tools: 'sent', resist: 'sent', vuln: 'sent', immune: 'sent', conditionImmune: 'sent',
+  respell: 'sent',             // the window to change spells after a rest (engine/rests.js): after which rest, and how many of its own lists' spells were replaced; it names no creature
   hands: 'sent',               // the weapons it holds, as keys of its own attack records (docs/specs/hands.md, Decision 10)
   loose: 'sent',               // the weapons it dropped and where they lie: keys of its own attack records and cells (docs/specs/hands.md, Decision 5); a party creature's, which the party knows of. (A map object's `loose` is another field, OBJECT_FIELDS.)
   armour: 'sent', shield: 'sent', untrained: 'sent', critOn: 'sent', bonusActs: 'sent',

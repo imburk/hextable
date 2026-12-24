@@ -20,7 +20,7 @@ import { derive } from './derive.js';
 import { defaultHands } from './weapons.js';
 import { blockCasts, freshLegend } from './engine/sheets.js';
 
-export const VERSION = 35;
+export const VERSION = 36;
 
 export function migrate(state) {
   if (!state || typeof state !== 'object' || !state.entities) return state;
@@ -292,6 +292,9 @@ export function migrate(state) {
   // Map format 3 (docs/specs/fly-swim-control.md, stage E1, #836) needs no new state version: a water tile's `depth` is added by `migrateMap`, which runs on
   // every load (above) on the table's map and on each parked place's, whatever version the save was. Every water tile of an older map gets 10 feet and nothing
   // else changes; a creature on a water tile (placed there by the DM) is at its surface, which is in the water.
+  // Version 36: a sheet may say when each spell was chosen (`spellsAt`) and hold a Wizard's spellbook (`book`; docs/specs/spells-on-the-sheet.md, Decision 6), and a
+  // character may have a window open to change spells after a rest (`respell`). Nothing is rewritten: a spell with no level was chosen before levels were kept, and a Wizard
+  // with no book is read as one whose book holds the prepared spells. The version goes up so that an older server refuses a table whose sheets carry the fields.
   if (!(state.version >= VERSION)) state.version = VERSION;
   for (const e of Object.values(state.entities)) {
     if (Array.isArray(e.spells)) e.spells = e.spells.map((id) => SPELL_IDS[id] ?? id);
