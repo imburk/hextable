@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'editorlight-'));
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
-for (const f of ['editor.js', 'symbols.js', 'esc.js']) cpSync(join(here, '..', f), join(tmp, f));
+for (const f of ['editor.js', 'shopareas.js', 'symbols.js', 'esc.js']) cpSync(join(here, '..', f), join(tmp, f));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const { lightEdit, lightShown } = await import(pathToFileURL(join(tmp, 'editor.js')));
 const { apply } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
