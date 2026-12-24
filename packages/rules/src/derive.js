@@ -983,7 +983,7 @@ export function validate(sheet) {
     const maxC = cast.cantrips[at - 1] + mine.reduce((n, g) => n + (g.cantrips ?? 0), 0), maxP = cast.prepared[at - 1];
     if (cantrips > maxC) say(`A level ${at} ${cc.name} knows ${maxC} cantrip${maxC === 1 ? '' : 's'}; ${cantrips} chosen.`);
     if (prepared > maxP) say(`A level ${at} ${cc.name} prepares ${maxP} spells; ${prepared} chosen (spells the class always has prepared are added and do not count).`);
-    if (k.book !== undefined && BOOKS[cc.id]) checkBook(k, chosen, level, say);
+    if (k.book !== undefined && BOOKS[cc.id]) checkBook(k, chosen, level, lists, say);
   }
   for (const k of ['tools', 'gear', 'weapons']) if (sheet[k] !== undefined && !(Array.isArray(sheet[k]) && sheet[k].length <= 60 && sheet[k].every((x) => typeof x === 'string' && x.length <= 60))) say(`Its ${k} are a list of short names.`);
   if (sheet.choices !== undefined && !(sheet.choices && typeof sheet.choices === 'object' && Object.values(sheet.choices).every((v) => typeof v === 'string' || (Array.isArray(v) && v.length <= 10 && v.every((x) => typeof x === 'string'))))) say('Its choices name options.');
@@ -1023,7 +1023,8 @@ export function bookRoom(k) {
   const savant = subclassOf(k)?.features?.find((f) => f.id === b.savant.feature && f.level <= k.level);
   return { own: b.start + b.each * (k.level - 1), free: savant ? topSlot(k.c, k.level) : 0, school: b.savant.school };
 }
-function checkBook(k, chosen, level, say) {
+// `lists`: the spell lists the class may choose from (its own, and any a subclass opens), as the prepared spells are held to.
+function checkBook(k, chosen, level, lists, say) {
   const book = k.book, cc = k.c;
   if (!Array.isArray(book) || book.length > 400 || !book.every((x) => isRec(x) && typeof x.id === 'string' && Object.keys(x).every((f) => ['id', 'at', 'copied'].includes(f))
     && (x.at === undefined || (Number.isInteger(x.at) && x.at >= 1 && x.at <= level)) && (x.copied === undefined || x.copied === true))) return say(`Its spellbook is a list of { id, at?, copied? }: a spell, the character level it was added at (1 to ${level}), and copied: true for one copied into it.`);
@@ -1033,7 +1034,7 @@ function checkBook(k, chosen, level, say) {
     const sp = inTable(CONTENT.spells, x.id);
     if (!sp) { say(`"${x.id.slice(0, 60)}" is not a spell in the game.`); continue; }
     if (sp.level === 0) { say(`${sp.name} is a cantrip; a spellbook holds spells of level 1 and up.`); continue; }
-    if (!sp.classes.includes(cc.id)) say(`${sp.name} is not on the ${cc.name} spell list, so it is not in the spellbook.`);
+    if (!sp.classes.some((x) => lists.has(x))) say(`${sp.name} is not on the ${[...lists].map(nice).join(', ')} spell list${lists.size > 1 ? 's' : ''}, so it is not in the spellbook.`);
     // "Each of these spells must be of a level for which you have spell slots": by the level it was added at where that is known (with several classes, that class's level then was at most this).
     const then = Math.min(x.at ?? k.level, k.level);
     if (sp.level > topSlot(cc, then)) say(`${sp.name} is level ${sp.level}; a level ${then} ${cc.name} adds spells up to level ${topSlot(cc, then)} to the spellbook.`);
@@ -1173,7 +1174,7 @@ export function keepSpellLevels(before, after, moment) {
     if (moment === 'level' && was && to.spells) { const a = alwaysOf(before, was.k), b = alwaysOf(out, l.k); to.spells = to.spells.filter((id) => !b.has(id) || a.has(id)); }
     stamp(to, l.key, listOf(to.spells), l.at);
     if (BOOKS[l.k.c.id]) {
-      const book = keepBook(was?.k, { ...l.k, spells: to.spells }, moment, now, now < levelOf(before));
+      const book = keepBook(was?.k, { ...l.k, spells: to.spells }, moment, now, !!was && l.k.level < was.k.level);
       if (book) to.book = book; else delete to.book;
     }
   }
