@@ -301,6 +301,9 @@ test('a figure with both shapes shows one a side, switched at once and in every 
     p.place(new T.Matrix4().makeScale(0.7, 0.7, 0.7).elements); p.update(0.1); p.root.updateMatrixWorld(true);
     const slot = p.hands.r.slot, grip = p.held.r.grip, a = new T.Vector3().setFromMatrixPosition(slot.matrixWorld), b = new T.Vector3().setFromMatrixPosition(grip.matrixWorld);
     assert.ok(a.distanceTo(b) < 1e-6);
+    // and the bone stays in the hand, to the end of the clip (Death_A of the shipped rig slides it out: that track is not played)
+    p.update(p.cur.getClip().duration); p.root.updateMatrixWorld(true);
+    assert.ok(Math.abs(slot.position.length() - 0.112) < 0.003, `${beat}: the grip is ${slot.position.length().toFixed(3)} from the hand bone`);
     assert.ok(new T.Vector3().setFromMatrixColumn(slot.matrixWorld, 1).normalize().dot(new T.Vector3().setFromMatrixColumn(grip.matrixWorld, 1).normalize()) > 0.999);
     p.hold('l', true, m.item('shield'));
     assert.equal(show(p), 'closed closed');

@@ -188,6 +188,9 @@ const LOOPS = new Set(['idle', 'walk', 'run', 'fly']);
 // ("handslotl") and keeps the file's own in `userData.name`, which is the one read here.
 const HAND = /^hand_(open|closed)\.([lr])$/;
 const fileName = (o) => (typeof o.userData?.name === 'string' ? o.userData.name : o.name);
+// A clip may turn a `handslot` bone (a weapon swung in the fist) but not move it out of the hand: KayKit's Death_A slides both half a metre away, as if what was held flew off, and the
+// game says when a thing is dropped. Those tracks are left out as a model loads; no part of a figure hangs on the bone, so nothing else is changed.
+const SLOT_MOVES = /^handslot\.?[lr]\.position$/;
 // { l: { open, closed, slot }, r: ... }: the nodes of a loaded figure, each null when the file has none. A name twice in a file: the first is the one.
 export function handsOf(scene) {
   const out = { l: { open: null, closed: null, slot: null }, r: { open: null, closed: null, slot: null } };
@@ -421,7 +424,7 @@ export class Models {
     const [g, rig] = await Promise.all([this.#gltf(this.#file(def.file)), def.rig ? this.#rig(def.rig) : []]);
     if (this.gone) { freeScene(g.scene); return; }       // the table's models were put away while this loaded: what it made goes with them
     const clips = new Map();
-    for (const c of [...rig, ...g.animations]) clips.set(c.name, c);
+    for (const c of [...rig, ...g.animations]) { c.tracks = c.tracks.filter((t) => !SLOT_MOVES.test(t.name)); clips.set(c.name, c); }
     g.scene.traverse((o) => { if (o.isMesh && o.material?.map) o.material.map.colorSpace = THREE.NoColorSpace; });      // read as they are
     mergeSkinned(THREE, lib.BufferGeometryUtils, g.scene);
     // Its size, standing: the box of the idle pose (the file's own pose may be a T).

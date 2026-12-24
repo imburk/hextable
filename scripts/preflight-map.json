@@ -1469,6 +1469,23 @@
   },
   {
     "when": [
+      "packages/client/handslots.js",
+      "packages/client/models.js",
+      "packages/rules/src/modelpack.js",
+      "packages/rules/src/weapons.js"
+    ],
+    "tests": [
+      "packages/client/test/handslots.test.js",
+      "packages/client/test/models.test.js",
+      "packages/server/test/twin-modelpack.test.js"
+    ],
+    "smoke": [
+      "models"
+    ],
+    "why": "#2128 (open and closed hands): the side a held thing is drawn on, the two hand shapes and the item on the handslot bone, the sheet's items (the party's alone) and the twin that holds them; the shipped figures must stay one draw each"
+  },
+  {
+    "when": [
       "packages/rules/src/modelpack.js",
       "packages/client/modulezip.js",
       "scripts/modelpack.mjs"

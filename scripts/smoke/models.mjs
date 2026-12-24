@@ -413,7 +413,6 @@ async function hands(browser, url, label, opts) {
         await becomes('closed shield, closed sword', 'at first');
         await closePanels(page); await calm(page, 30000);
         await near(0.5); await shot('1-idle');
-        await near(-0.9); await shot('1b-idle-left');
       });
       await run.do('stowed, the right hand opens and is empty; drawn, it closes on the sword; the left does not change', async () => {
         await act({ type: 'wield', actor: 'fighter', stow: 'longsword', free: true });
@@ -466,7 +465,10 @@ async function hands(browser, url, label, opts) {
         await becomes('closed shield, closed sword', 'drawn before the fall');
         // The fall's clip with the sword still held, for the picture: the clip alone, no rule.
         await page.evaluate(() => { window.__R().actors.get('fighter').pup.go('die', { hold: true }); });
-        await sleep(1500); await near(0.5); await page.evaluate(() => { window.__R().cam.pitch = 0.8; window.__R().dirty = true; }); await sleep(300); await shot('5-fall');
+        await sleep(1500);
+        const off = await page.evaluate(() => { const p = window.__R().actors.get('fighter').pup; return { key: p.curKey, r: p.hands.r.slot.position.length(), l: p.hands.l.slot.position.length() }; });
+        if (off.key !== 'die' || Math.abs(off.r - 0.112) > 0.01 || Math.abs(off.l - 0.112) > 0.01) throw new Error(`what it holds left the hand in the fall: ${JSON.stringify(off)}`);
+        await near(0.5); await page.evaluate(() => { window.__R().cam.pitch = 0.8; window.__R().dirty = true; }); await sleep(300); await shot('5-fall');
         await act({ type: 'harm', actor: 'fighter', amount: await page.evaluate(() => window.hextable.state.entities.fighter.hp + (window.hextable.state.entities.fighter.tempHp ?? 0)) });
         await becomes('closed shield, open nothing', 'dropped');
         await shot('6-dropped');
