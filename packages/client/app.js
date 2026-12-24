@@ -1883,7 +1883,7 @@ function badgeWords(items = waitItems()) {
 function renderWaiting() {
   const items = waitItems();
   const n = items.length + TD.due(), box = $('menu-waiting');
-  box.dataset.count = String(n); box.hidden = !n && $('todo-mount').hidden; badgeWords(items);
+  box.dataset.count = String(n); box.hidden = !n && $('todo-mount').hidden; $('waiting-title').textContent = n ? 'Waiting for you' : 'Nothing waits for you'; badgeWords(items);
   const html = items.map((i) => `<li><span>${esc(i.text)}</span><button type="button" data-wait="${esc(i.act)}">${esc(i.label)}</button></li>`).join('');
   if ($('waiting-list').dataset.sig !== html) { $('waiting-list').dataset.sig = html; $('waiting-list').innerHTML = html; }
   $('waiting-list').hidden = !items.length;

@@ -311,7 +311,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     if (edit && !cards.some((c) => c.n === edit.n)) edit = null;
     if (face && !cards.some((c) => c.n === face.n)) face = null;
     for (const k of [...opened]) if (!cards.some((c) => c.n === Number(k.split(':')[0]))) opened.delete(k);
-    mount.innerHTML = cards.length || reqs.length || unseen.length ? `<h3>To do <span class="todo-n">${cards.filter((c) => !nothingLeft(c)).length + reqs.length + unseen.length}</span></h3><p class="note">What the engine left for you: what to ask, and a tap to apply it. Dismiss takes a card away (Undo brings it back).</p>${unseen.map(unseenCard).join('')}${reqs.map(request).join('')}${stack(cards)}${cards.length > 1 ? '<div class="row"><button type="button" class="quiet" data-done="all">Dismiss all</button></div>' : ''}` : '';
+    mount.innerHTML = cards.length || reqs.length || unseen.length ? `<h3>To do${((n) => (n ? ` <span class="todo-n">${n}</span>` : ''))(cards.filter((c) => !nothingLeft(c)).length + reqs.length + unseen.length)}</h3><p class="note">What the engine left for you: what to ask, and a tap to apply it. Dismiss takes a card away (Undo brings it back).</p>${unseen.map(unseenCard).join('')}${reqs.map(request).join('')}${stack(cards)}${cards.length > 1 ? '<div class="row"><button type="button" class="quiet" data-done="all">Dismiss all</button></div>' : ''}` : '';
     // A tool just opened is brought into view: on a phone the dock covers the foot of the menu.
     if (edit || face) mount.querySelector('.todo-form')?.scrollIntoView({ block: 'nearest' });
   }
