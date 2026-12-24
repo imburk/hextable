@@ -27,9 +27,10 @@ export function foeToMeet(S, from, dist) {
   return pool.reduce((best, e) => (!best || dist(from.pos, e.pos) < dist(from.pos, best.pos) ? e : best), null);
 }
 // `way`: wayWords to the foe; `ruins`: it is one of the skeletons; `foes`: some are still up (null when that is not known: not the valley).
-export function stepWords(id, { way = '', ruins = false, foes = null } = {}) {
+// `auto`: a fight starts by itself when a foe is met (the table's `autoEngage`); an adventure may keep its fights for a button.
+export function stepWords(id, { way = '', ruins = false, foes = null, auto = true } = {}) {
   if (id === 'walk') return 'Tap the ground to walk. Drag to look round.';
-  if (id === 'meet') return way ? `Something moves ${ruins ? 'in the ruins' : 'out there'}, ${way}. Walk that way.` : 'Walk on until you meet someone. A fight starts by itself.';
+  if (id === 'meet') return way ? `Something moves ${ruins ? 'in the ruins' : 'out there'}, ${way}. Walk that way.` : `Walk on until you meet someone.${auto ? ' A fight starts by itself.' : ''}`;
   if (id === 'turn') return 'Your turn: move, then act, then End turn.';
   if (id === 'after') return `The fight is over. Tap the die to see your hero${way ? `, or walk on: more foes are ${way}.` : foes === false ? '. The valley is quiet now.' : ', or walk on.'}`;
   return '';
@@ -68,6 +69,8 @@ export function createFirstSteps({ prefs }) {
       if (!now.at) return null;       // nobody of the party is on the map
       return !has('walk') ? 'walk' : !has('meet') ? 'meet' : !has('after') ? 'after' : null;
     },
+    /** Another game: what was seen of the last one says nothing of it (its heroes standing elsewhere are not a walk). What is done stays done. */
+    fresh() { was = null; },
     get hidden() { return mem.hidden; },
     hide() { mem.hidden = true; keep(); },
     /** Setup's switch: on again starts the four from the first. */
@@ -97,6 +100,12 @@ const CODE = /^[A-HJKMNP-Z2-9]{6}$/;
 export const INVITE_BAD = 'That invite link has no table code we can read. Ask your DM for a new link, or type the six-character code.';
 export const inviteWords = (code) => `You are invited to table ${code}. Enter your name and press Join.`;
 export const inviteBack = (code) => `This device already sat at table ${code}. Rejoin takes the same seat; Join asks for a new one.`;
+// The seat that joining table `code` would replace: this window's own at another table, or, for a window with none, the one this device runs a table from (the seat a DM comes back by). null: none.
+export function heldSeat(own, last, code) {
+  const h = own ?? (last?.dm ? last : null);
+  return h?.code && h.code !== String(code ?? '').toUpperCase() ? { code: h.code, dm: !!h.dm, here: !!own } : null;
+}
+export const heldWords = (h) => (h.here ? `You have a seat at table ${h.code}${h.dm ? ' as its DM' : ''}. Joining leaves it in this window.` : `You are the DM of table ${h.code} on this device. If you join, Rejoin will no longer take you back to it.`);
 // The page's own address with the code and nothing else: whatever else the DM's address held (a token, a setting, a hash) is left out. '' without a code.
 export function inviteUrl(href, code) {
   if (!CODE.test(String(code ?? ''))) return '';

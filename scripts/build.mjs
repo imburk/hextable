@@ -22,8 +22,8 @@ for (const f of ["kaykit-adventurers/Knight.glb", "kaykit-rig-medium/Rig_Medium.
 console.log("Built dist/");
 
 // The example adventure, The Flooded Mill (#2112): its folder built by the module script into dist/adventures/, so Play and Host start it in one tap (millstart.js). The script lints it (a problem fails the
-// build) and writes the same bytes for the same folder. The page is told by <meta name="hextable-mill" content="<path>">: with no such line (a build without the folder or the script: the
-// Docker image copies neither yet) the two buttons stay hidden, and the build says so.
+// build) and writes the same bytes for the same folder. The page is told by <meta name="hextable-mill" content="<path>">: with no such line (a build without the folder or the
+// script; the Docker image copies both) the two buttons stay hidden, and the build says so.
 const MILL = "adventures/flooded-mill.hextable-adventure.zip";
 if (existsSync("scripts/adventure.mjs") && existsSync("examples/adventures/flooded-mill/adventure.json")) {
   const { run } = await import("./adventure.mjs");

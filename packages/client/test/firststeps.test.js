@@ -47,6 +47,12 @@ test('nothing is said, and nothing counts as done, where the lines do not belong
   assert.equal(F.see({ map: {}, encounter: null, entities: {} }), null);
 });
 
+test('another game starts afresh: its heroes standing elsewhere are not a walk', () => {
+  const F = createFirstSteps({ prefs: store() }); F.see(table(0)); F.fresh();
+  assert.equal(F.see(table(5)), 'walk'); assert.equal(F.see(table(6)), 'meet');
+  assert.equal((app.match(/endAsked = null; FS\.fresh\(\);/g) ?? []).length, 2, 'a start and a new world in place both clear it, and the End turn question');
+});
+
 test('Hide tips ends them all on this device; Setup brings them back from the first', () => {
   const prefs = store(), F = createFirstSteps({ prefs });
   F.see(table(0)); F.see(table(1)); F.hide();
@@ -76,6 +82,8 @@ test('the way is said as the screen shows it, and only the valley\'s foes are po
   assert.equal(foeToMeet(S, S.entities.pip, dist), null, 'an adventure\'s foes are its own to tell');
   assert.match(stepWords('meet', { way: 'up the screen', ruins: true }), /in the ruins, up the screen/);
   assert.match(stepWords('meet'), /Walk on until you meet someone/);
+  assert.doesNotMatch(stepWords('meet', { auto: false }), /starts by itself/, 'not where a fight waits for its button');
+  assert.match(app, /auto: S\.settings\?\.autoEngage !== false/); assert.match(app, /!\(MILL\.on\(\) && step !== 'turn'\)/, 'the guided mill says its own goal');
   assert.match(stepWords('after', { foes: false }), /valley is quiet/);
   assert.match(stepWords('after', { way: 'to the left', foes: true }), /more foes are to the left/);
 });

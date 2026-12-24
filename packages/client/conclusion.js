@@ -150,14 +150,36 @@ export function initConclusion(ctx) {
 
   let arrived = false, upFight = null;      // #2074: the next state is the first of a table (sat down, rejoined, reconnected); the published card that was up then
   let finishing = null, draftOf = null;       // #2110: the card is being finished (what was typed was sent, and publish follows it); which fight the typed boxes are for
-  let offered = null, later = null, doneSolo = null, error = '', key = '', draft = { bonus: { amount: '', reason: '' }, loot: { name: '', qty: '1', to: '' } }, adding = null, last = '', focusNext = false, shownFight = null, shownForm = null;
+  let offered = null, later = null, doneSolo = null, error = '', key = '', draft = { bonus: { amount: '', reason: '' }, loot: { name: '', qty: '1', to: '' } }, focusNext = false, shownFight = null, shownForm = null;
   const S = () => ctx.state();
   const nameOf = (id) => S()?.entities[id]?.name ?? 'Someone';
   const seenKeys = () => ctx.prefs.get(SEEN) ?? [];
   const tag = (c) => `${ctx.code()}:${c.fight}`;
   const isSeen = (c) => seenKeys().includes(tag(c));
   const markSeen = (c) => ctx.prefs.set(SEEN, [...seenKeys().filter((k) => k !== tag(c)), tag(c)].slice(-20));
-  const send = (edit) => { error = ''; ctx.act({ type: 'conclusion', edit }); };
+  const send = (edit) => { error = ''; return ctx.act({ type: 'conclusion', edit }); };
+  // #2109: a line sent and not yet back from the table (a slow one). Until it is, its box still shows what was typed: a second Add, or Finish, must not send it again. `had`: what the card held when it was sent.
+  const flying = { loot: null, bonus: null }, SLOW_MS = 10000;       // after that the answer is taken for lost, and the buttons work again
+  const lootIds = (c) => c.loot.map((l) => l.id), alike = (c, was) => c.xp.bonus.filter((b) => b.amount === cleaned(was.amount) && b.reason === was.reason.trim()).length;
+  const mark = (k, c) => { flying[k] = { at: Date.now(), was: { ...draft[k] }, had: k === 'loot' ? lootIds(c) : alike(c, draft.bonus), n: c.xp.bonus.length }; };
+  const onWay = (k) => !!flying[k] && Date.now() - flying[k].at < SLOW_MS;
+  function land(c) {       // the lines that have come back leave their boxes, unless something else has been typed there since
+    for (const k of ['loot', 'bonus']) {
+      const f = flying[k]; if (!f || !(k === 'loot' ? lootIds(c).some((id) => !f.had.includes(id)) : alike(c, f.was) > f.had || c.xp.bonus.length > f.n)) continue;
+      if (JSON.stringify(draft[k]) === JSON.stringify(f.was)) draft[k] = emptyDraft()[k];
+      flying[k] = null;
+    }
+  }
+  // Finish: what is on its way first, then what is typed and not added, then publish; `sync` comes back here as each lands.
+  function finish(c) {
+    error = '';
+    finishing = { fight: c.fight, at: Date.now() };
+    if (onWay('loot') || onWay('bonus')) return;
+    const edit = typedEdit(draft, bonusList());
+    if (!edit) { finishing = null; draft = emptyDraft(); return publishNow(c); }
+    for (const k of ['loot', 'bonus']) if (edit[k]) mark(k, c);
+    if (!ctx.act({ type: 'conclusion', edit })) finishing = flying.loot = flying.bonus = null;       // not sent (offline, or beats play): nothing is finished
+  }
   const emptyDraft = () => ({ bonus: { amount: '', reason: '' }, loot: { name: '', qty: '1', to: '' } });
   const publishNow = (c) => { error = ''; if (ctx.solo()) doneSolo = c.fight; ctx.act({ type: 'conclusion', publish: true }); };
 
@@ -236,10 +258,11 @@ export function initConclusion(ctx) {
     // A new fight's rewards wait as a line at the top, not over the map: the DM may still want to place, heal or look first.
     if (pendingDM && offered !== c.fight) { offered = c.fight; later = c.fight; }
     if (pendingDM && draftOf !== tag(c)) { if (draftOf !== null) draft = emptyDraft(); draftOf = tag(c); }      // another fight's boxes open empty
-    // #2110: what was typed has landed: now publish, after this update is over.
-    if (finishing && c?.published === false && c.fight === finishing.fight && c.loot.length >= finishing.loot && c.xp.bonus.length >= finishing.bonus) {
-      const fight = finishing.fight; finishing = null; draft = emptyDraft(); adding = null;
-      setTimeout(() => { const cur = S()?.conclusion; if (cur?.fight === fight && cur.published === false) publishNow(cur); }, 0);
+    if (c) land(c);
+    // #2110: what was typed has landed: now finish, after this update is over.
+    if (finishing && c?.published === false && c.fight === finishing.fight && !onWay('loot') && !onWay('bonus')) {
+      const fight = finishing.fight; finishing = null;
+      setTimeout(() => { const cur = S()?.conclusion; if (cur?.fight === fight && cur.published === false) finish(cur); }, 0);
     }
     paintWait(St, dm);
     const dmBox = $('dm-rewards');
@@ -253,9 +276,6 @@ export function initConclusion(ctx) {
     if (!show) { wrap.textContent = ''; key = ''; return; }
     const k = JSON.stringify([c, error, pendingDM ? foeCarry(St, c) : 0, S().settings.xpShare, dyingHeroes(S()).map((e) => [e.id, e.death?.s, e.death?.f]), pendingDM ? Object.values(S().entities).map((e) => !!e.inspired) : Object.values(S().entities).map((e) => [e.xp, e.level, !!e.inspired])]);
     if (k === key) return;
-    if (adding && JSON.stringify(c) !== last) { draft[adding] = adding === 'bonus' ? { amount: '', reason: '' } : { name: '', qty: '1', to: '' }; }
-    if (JSON.stringify(c) !== last) adding = null;
-    last = JSON.stringify(c);
     key = k;
     const f = document.activeElement?.closest?.('#cc') ? document.activeElement : null;
     const keep = f ? ['data-foe', 'data-per', 'data-assign', 'data-bamt', 'data-breason', 'data-nb-amt', 'data-nb-reason', 'data-nl-name', 'data-nl-qty', 'data-nl-to', 'data-cc'].map((a) => (f.hasAttribute(a) ? `[${a}="${CSS.escape(f.getAttribute(a))}"]` : null)).find(Boolean) : null;
@@ -295,20 +315,16 @@ export function initConclusion(ctx) {
     if (c.published !== false) return;
     if (d.cc === 'later') { later = c.fight; error = ''; redraw(); chip.focus({ preventScroll: true }); }
     else if (d.cc === 'publish') {
-      if (finishing) return;
-      const edit = typedEdit(draft, bonusList());
-      if (!edit) return publishNow(c);
-      error = '';
-      finishing = { fight: c.fight, loot: c.loot.length + (edit.loot ? 1 : 0), bonus: c.xp.bonus.length + (edit.bonus ? 1 : 0) };
-      if (!ctx.act({ type: 'conclusion', edit })) finishing = null;       // not sent (offline, or beats play): nothing is finished
+      if (finishing && Date.now() - finishing.at < SLOW_MS) return;
+      finish(c);
     }
     else if (d.cc === 'skip') { error = ''; draft = emptyDraft(); ctx.act({ type: 'conclusion', skip: true }); }
     else if (d.brm !== undefined) send({ bonus: bonusList().filter((_, i) => i !== +d.brm) });
-    else if (d.badd !== undefined) { adding = 'bonus'; send({ bonus: [...bonusList(), { amount: cleaned(draft.bonus.amount === '' ? 0 : draft.bonus.amount), reason: draft.bonus.reason }] }); }
+    else if (d.badd !== undefined) { if (onWay('bonus')) return; mark('bonus', c); if (!send({ bonus: [...bonusList(), { amount: cleaned(draft.bonus.amount === '' ? 0 : draft.bonus.amount), reason: draft.bonus.reason }] })) flying.bonus = null; }
     else if (d.reset) send({ per: { [d.reset]: null } });
     else if (d.carry !== undefined) { const [fi, li] = d.carry.split(':').map(Number), l = foeCarry(S(), c)[fi]?.lines[li]; if (l && carryLeft(l)) send(carryEdit(l)); }
     else if (d.lrm) send({ loot: { remove: [d.lrm] } });
-    else if (d.ladd !== undefined) { adding = 'loot'; send({ loot: { add: [{ name: draft.loot.name, qty: cleaned(draft.loot.qty), ...(draft.loot.to ? { to: draft.loot.to } : {}) }] } }); }
+    else if (d.ladd !== undefined) { if (onWay('loot')) return; mark('loot', c); if (!send({ loot: { add: [{ name: draft.loot.name, qty: cleaned(draft.loot.qty), ...(draft.loot.to ? { to: draft.loot.to } : {}) }] } })) flying.loot = null; }
   });
   wrap.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); const c = S()?.conclusion; if (c?.published === false) later = c.fight; else if (c) markSeen(c); redraw(); } });
   chip.addEventListener('click', () => { later = null; focusNext = true; redraw(); });
@@ -321,8 +337,8 @@ export function initConclusion(ctx) {
   return {
     sync,
     // The engine refused an edit: show why, in its words, on the form.
-    refused(msg) { adding = null; const was = finishing; finishing = null; if (wrap.hidden) return; error = was ? `Not finished: what you typed was not added. ${msg}` : msg; redraw(); $('cc-err')?.scrollIntoView({ block: 'nearest' }); },
-    fresh() { upFight = !wrap.hidden && shownForm === false ? shownFight : null; arrived = true; later = doneSolo = offered = finishing = null; error = ''; key = last = ''; adding = null; shownFight = null; wrap.hidden = wait.hidden = chip.hidden = true; wrap.textContent = ''; document.body.classList.remove('cc-open'); },
+    refused(msg) { flying.loot = flying.bonus = null; const was = finishing; finishing = null; if (wrap.hidden) return; error = was ? `Not finished: what you typed was not added. ${msg}` : msg; redraw(); $('cc-err')?.scrollIntoView({ block: 'nearest' }); },
+    fresh() { upFight = !wrap.hidden && shownForm === false ? shownFight : null; arrived = true; later = doneSolo = offered = finishing = null; error = ''; key = ''; flying.loot = flying.bonus = null; shownFight = null; wrap.hidden = wait.hidden = chip.hidden = true; wrap.textContent = ''; document.body.classList.remove('cc-open'); },
     // The Log tab's button to bring the last published card back.
     reopenable: (St) => !!St?.conclusion?.published,
   };

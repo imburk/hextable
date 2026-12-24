@@ -120,7 +120,7 @@ import { loadHostLast, keepHostLast, hostPrefers, hostLastLine, hostCoverLine, d
 import { stillAfter, stillLine, withdrawnWords, askAgain, seatGone, keepAsk, dropAsk, loadAsk } from './startflow.js';       // #1889: waiting to be let in, and a request the server withdrew
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
-import { createFirstSteps, stepWords, foeToMeet, wayWords, asksEnd, shouldAskEnd, endWords, END_AGAIN_MS, offerItems, inviteFrom, withoutInvite, inviteWords, inviteBack, INVITE_BAD } from './firststeps.js';       // #2109
+import { createFirstSteps, stepWords, foeToMeet, wayWords, asksEnd, shouldAskEnd, endWords, END_AGAIN_MS, offerItems, inviteFrom, withoutInvite, inviteWords, inviteBack, INVITE_BAD, heldSeat, heldWords } from './firststeps.js';       // #2109
 import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine, tapAsk as dropAskOf } from './conclusion.js';
 import { levelUpHtml, levelReady, levelNext, initLevelCard } from './levelup.js';
 import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList } from './heights.js';
@@ -507,7 +507,7 @@ const FS = createFirstSteps({ prefs });
 function stepNow(step) {
   const me = S.entities[selId]?.side === 'party' ? S.entities[selId] : Object.values(S.entities).find((x) => x.side === 'party' && x.pos), valley = /^valley/.test(String(S.map?.id ?? ''));
   const foe = step === 'meet' || step === 'after' ? foeToMeet(S, me, (a, b) => gap(S, a, b)) : null;
-  return stepWords(step, { way: foe ? wayWords(R.screenOf(me.pos), R.screenOf(foe.pos)) : '', ruins: foe?.tpl === 'skeleton', foes: valley ? !!foe : null });
+  return stepWords(step, { way: foe ? wayWords(R.screenOf(me.pos), R.screenOf(foe.pos)) : '', ruins: foe?.tpl === 'skeleton', foes: valley ? !!foe : null, auto: S.settings?.autoEngage !== false });
 }
 function firstTip(words) {
   let el = $('first-tip');
@@ -2354,7 +2354,7 @@ function refresh() {
   const stands = ED.on ? null : foeAsk(); if (stands && tapUi) hint = stands.say;       // #2109: a cantrip offered beside the weapon stays offered
   keyMark = keepMark(keyMark, { lit: walkPool(), aim: aimKey(mode), turn: turnKeyNow(), sel: selId });       // #1856: with a melee attack armed the foes that need a walk are marked by V too
   if (keyMark && hint && e && !friendUi && !walkShow) hint = `${hint}. ${walkMarkLine(e, keyMark.id) ?? markWords({ ...markInfo(e, keyMark.id), taken: keyMark.taken, touch: fingerNow() })}`;
-  const step = FS.see(S, { on: T.solo && !T.readOnly && !ED.on, mine: endsTurn() }), tip = step && (!hint || tapUi) && mode === MOVE && !owedUi && !llBlocked() && !(S.conclusion && S.conclusion.published !== true) ? stepNow(step) : '';       // #2109: a first-steps line, under the hint or alone; not while a fight's rewards wait (their button stands there)
+  const step = FS.see(S, { on: T.solo && !T.readOnly && !ED.on, mine: endsTurn() }), tip = step && (!hint || tapUi) && mode === MOVE && !owedUi && !llBlocked() && !(S.conclusion && S.conclusion.published !== true) && !(MILL.on() && step !== 'turn') ? stepNow(step) : '';       // #2109: a first-steps line, under the hint or alone; not while a fight's rewards wait (their button stands there), and in the guided mill the goal says where to go: only the turn's line is said
   firstTip(tip);
   $('hint').hidden = !hint || questionUp(); if (tip && !questionUp()) $('hint').hidden = false; $('hint-text').textContent = hint; $('hint-text').hidden = !hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = liveStrike(S.entities[selId]);       // #1388: the strike beside an armed cantrip; #1910: as the hero holds now, not as it did when the cantrip was armed
@@ -3386,7 +3386,7 @@ R.onHover = (hex, hit, how) => {
 
 // ---------- controls ----------
 // #2109: a hero's turn with its Action left and a foe it can hit from where it stands is asked about once (firststeps.js `shouldAskEnd`). Returns whether the press only asked. A creature the DM runs by hand is not asked for.
-let endAsked = null;       // { turn, at, say }: the turn asked about last
+let endAsked = null, soloGo = 0;       // { turn, at, say }: the turn asked about last
 function hitNow(e) {       // the nearest foe a weapon in hand or an attack cantrip reaches now: its name, or ''
   let best = null;
   for (const f of Object.values(S.entities)) {
@@ -3822,7 +3822,7 @@ function reallyLeave() {
 }
 $('btn-leave').onclick = (ev) => leaveTable(ev.currentTarget);
 $('dm-leave').onclick = (ev) => leaveTable(ev.currentTarget);
-const newWorld = (ev) => twoTap(ev.currentTarget, 'Tap again to start over', 'This replaces the game saved on this device with a new one.', () => { D.close(); T.reset?.({ grid: TC.valleyGrid(), party: MC.party().party ?? undefined }); });
+const newWorld = (ev) => twoTap(ev.currentTarget, 'Tap again to start over', 'This replaces the game saved on this device with a new one.', () => { D.close(); endAsked = null; FS.fresh(); T.reset?.({ grid: TC.valleyGrid(), party: MC.party().party ?? undefined }); });
 $('dm-new').onclick = newWorld;
 // The DM's "Add a monster" buttons: the monsters the page knows now. Built again when the table's packs change (DEBT T34), so a homebrew monster can be added.
 // A player's page is never given one, and the DM's drawer is not theirs.
@@ -4024,7 +4024,8 @@ function chatSend() {
 const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, show: (spot, id) => showPlace(spot, id), prefs, onMarks: () => { placeMarks(); MILL.sync(); }, quiet: () => MILL.on() });      // the DM's module panel (adventurepanel.js, A6)
 placeMarksOf = () => ADV.marks();
 // #2112: the guide of the Flooded Mill played solo from Play (millstart.js): the goal beside the menu button and a card for each part of the story. In any other game it draws nothing. `busy` only asks (`skipping()` would skip the beats, and it is asked in the middle of one).
-const MILL = initMill({ state: () => S, solo: () => !!T?.solo && !T.readOnly, act, busy: () => TL.busy(), toast, module: (alias) => ADV.copies.get(alias) ?? null, again: () => playMill(), leave: () => reallyLeave() });
+const MILL = initMill({ state: () => S, solo: () => !!T?.solo && !T.readOnly, act, busy: () => TL.busy(), toast, module: (alias) => ADV.copies.get(alias) ?? null, again: (btn, words) => twoTap(btn, words, '', playMill), leave: () => reallyLeave(),       // it replaces the game played: asked with a second tap, as the start screen's button is
+  retry: () => (T?.undoInfo?.pinsError || T?.undoInfo?.pins?.fight === false ? null : () => T.rewind?.('fight')) });
 // #2022 (adventure-places.md, Decision 5): the marks of the module's places, for the DM alone (the renderer draws none in the players' look). Small and taking no taps in a fight, while an action is armed or the editor is open.
 function placeMarks() { R.setPlaceMarks(S && isDM() ? placeMarksOf() : [], { small: !!S?.encounter || mode !== MOVE || ED.on }); }
 // A tap on a mark opens the Adventure box at that place; a mouse over it, or a press, names what is there in the #2023 box.
@@ -4213,6 +4214,7 @@ function lobbyWithdrawn() {
 let pendingMap = null, pendingModule = null, moduleWait = null, coverTimer = 0;
 function start(transport, map = null) {
   pendingModule = null; pendingMap = map; asked = null;       // #1889: a request is one this start was made for (askToJoin, rejoinAtLoad and lobby-rejoin say so after it)
+  soloGo++; endAsked = null; FS.fresh();       // #2112: whatever is started wins over an adventure still being fetched; #2109: a new game has had no question and no walk
   bannerKey = undefined; hpSeen = null; $('turn-banner').hidden = true; $('hp-note').hidden = true;      // a new table: its first turn seen is not news
   TL.skip();                    // what is still playing belongs to the old table
   T?.close?.();                 // only ever one connection to a table
@@ -4310,6 +4312,7 @@ function start(transport, map = null) {
 function showLobby(msg = '') {
   HC.reset();
   const own = savedSession(), last = own ? null : lastSession(), sess = own ?? last, solo = hasSoloGame(windowSoloKey());
+  $('mill-play').hidden = !millAt();
   $('lobby-rejoining').hidden = true; lobbyWaiting(null);
   wasOffline = false; document.body.classList.remove('offline'); $('offline-bar').hidden = true; $('offline-why').hidden = true;       // #2106: no table behind the lobby, so its lost-link bar goes too
   $('lobby-remember').hidden = !sess;
@@ -4570,25 +4573,34 @@ $('open-file').onchange = async () => {
   const was = T.on.welcome; T.on.welcome = (you) => { was?.(you); toast(savedNotes(res.body).join(' '), true, 15000); };
 };
 // #2112: the example adventure, in one tap. Solo it replaces the saved game (asked with a second tap, as New game is); hosted it goes the way a chosen module's file goes. The buttons show only in a build that has it.
+// `soloGo` counts the games and tables started (`start`): a Join, a Host or another solo game chosen while the adventure is still on its way wins, and what was on its way is dropped (`still` says whether it is wanted).
 let millBusy = false;
 async function millGo(go) {
   if (millBusy) return;
-  millBusy = true; $('lobby-mill').disabled = $('host-mill').disabled = true; $('lobby-msg').textContent = 'Opening The Flooded Mill\u2026';
-  try { await go(); $('lobby-msg').textContent = ''; } catch (err) { $('lobby-msg').textContent = String(err?.message ?? err); }
+  const turn = soloGo, still = () => turn === soloGo, say = (text) => { if (still()) { $('lobby-msg').textContent = text; if (text && $('lobby').hidden) toast(text); } };       // asked for from inside a game ("Play it again"), it is told there
+  millBusy = true; $('lobby-mill').disabled = $('host-mill').disabled = true; say('Opening The Flooded Mill\u2026');
+  try { await go(still); say(''); } catch (err) { say(String(err?.message ?? err)); }
   millBusy = false; $('lobby-mill').disabled = $('host-mill').disabled = false;
 }
-const playMill = () => millGo(async () => { const key = await soloGuard(); if (!key) return; await soloMill(); $('lobby').hidden = true; start(localTransport({ saveKey: key })); });
+const playMill = () => millGo(async (still) => { const key = await soloGuard(); if (!key || !still()) return; if (!(await soloMill({ still })) || !still()) return; $('lobby').hidden = true; start(localTransport({ saveKey: key })); });
 $('lobby-mill').onclick = (ev) => (hasSoloGame(windowSoloKey()) ? twoTap(ev.currentTarget, 'Tap again to replace the saved game', '', playMill) : playMill());
-$('host-mill').onclick = () => millGo(async () => hostWithModule(await hostMill()));
-for (const id of ['mill-play', 'host-opt-mill']) $(id).hidden = !millAt();
+$('host-mill').onclick = () => millGo(async (still) => { const pick = await hostMill(); if (still()) hostWithModule(pick); });
+$('host-opt-mill').hidden = !millAt();       // Play's own is shown by showLobby
 function askToJoin(code, name) { $('lobby-withdrawn').hidden = true; lobbyAt(['Join a table', `Table ${code.toUpperCase()}`, 'Connecting'], leaveWaiting); start(serverTransport({ t: 'join', code, name })); asked = { code: code.toUpperCase(), name }; }
 $('lobby-ask-again').onclick = () => { const m = askAgain(asked); if (m && !$('lobby-join').disabled) askToJoin(m.code, m.name); };
-$('lobby-join').onclick = () => { const code = $('lobby-code').value.trim(); if (code) askToJoin(code, lobbyName()); else $('lobby-msg').textContent = 'Enter the table code your DM gave you.'; };
+$('lobby-join').onclick = (ev) => {
+  const code = $('lobby-code').value.trim(); if (!code) return void ($('lobby-msg').textContent = 'Enter the table code your DM gave you.');
+  const held = heldSeat(savedSession(), lastSession(), code);       // #2109: joining replaces a seat this window holds at another table, or the one this device's DM comes back by: said, and asked with a second tap
+  if (!held) { disarm(ev.currentTarget); return askToJoin(code, lobbyName()); }
+  $('lobby-msg').textContent = heldWords(held); twoTap(ev.currentTarget, 'Tap again to join', '', () => askToJoin($('lobby-code').value.trim(), lobbyName()));
+};
+$('lobby-code').addEventListener('input', () => disarm($('lobby-join')));       // another code is another question
 $('lobby-solo').onclick = async () => { const key = await soloGuard(); if (!key) return; if (hasSoloGame(key)) { $('lobby').hidden = true; start(localTransport({ grid: TC.lobbyGrid(), saveKey: key }), TC.lobbyChoice()); } else newSolo(key); };
 // #2109: an invite link (hostcard.js) fills Join's box; the person still says who they are and presses Join, and the DM still lets them in. An address with no code we can read says so and fills nothing.
 function openInvite({ code }) {
-  const last = lastSession(), back = !!code && last?.code === code;
-  showLobby(!code ? INVITE_BAD : back ? inviteBack(code) : inviteWords(code)); SS.open('play');
+  const own = savedSession(), last = own ?? lastSession(), back = !!code && last?.code === code, held = code ? heldSeat(own, last, code) : null;
+  showLobby(!code ? INVITE_BAD : back ? inviteBack(code) : `${inviteWords(code)}${held ? ` ${heldWords(held)}` : ''}`); SS.open('play');
+  $('mill-play').hidden = true;       // they came to join: that is the first thing here (showLobby offers it again)
   if (code) { $('lobby-code').value = code; saveFront(); }
   (back ? $('lobby-rejoin') : !code ? $('lobby-code') : $('lobby-name').value.trim() ? $('lobby-join') : $('lobby-name')).focus?.({ preventScroll: true });
 }
