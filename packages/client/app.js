@@ -97,7 +97,7 @@ import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as ni
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays, hitRollSource } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
-import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent, manualLine } from './logview.js';
+import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent, manualLine, setOffWords } from './logview.js';
 import { weaponName as heldName, attackRefusal, reloadRefusal, spareStrike } from './shared/weapons.js';
 import { sheetHandsHtml } from './handsrow.js';
 import * as LL from './lastline.js';
@@ -1017,7 +1017,7 @@ function words(ev) {
       return [`${n(ev.id)} ${what}${how}: ${ev.total}${ev.dc !== undefined ? ` vs DC ${ev.dc}` : ''}${ev.search ? '' : '.'}${end}${floor}${mark}`];
     }
     case 'noticed': return [`${n(ev.id)} notices a ${ev.name.toLowerCase()}.`];
-    case 'triggered': return [ev.open ? `${n(ev.id)} jumps down into a ${ev.name.toLowerCase()}.` : `${n(ev.id)} sets off a ${ev.name.toLowerCase()}!`];       // #2095: an open pit sets nothing off
+    case 'triggered': return [setOffWords(n(ev.id), ev)];       // #2108       // #2095: an open pit sets nothing off
     case 'fell': return [fallLine(ev, n)];
     case 'size': return [`${n(ev.id)} is now ${ev.size[0].toUpperCase()}${ev.size.slice(1)}.`];
     case 'speed': return [ev.feet ? `${n(ev.id)} now has a ${ev.mode === 'walk' ? '' : `${ev.mode[0].toUpperCase()}${ev.mode.slice(1)} `}Speed of ${ev.feet} ft.` : `${n(ev.id)} no longer has a ${ev.mode} speed.`];
@@ -3062,10 +3062,10 @@ function namesWanted(raw0) {
   }
   return { may: (id) => known(id) && nameMay(id, { self: selId, ids }), margin: true, ...(mode.kind === 'feature' ? { aim: (id) => ids.includes(id) } : { marked: mode.picked ?? [], bodyWins: spellMost(e, SPELLS[mode.id]) <= 1 }) };       // #1884: a feature goes on the tap as an attack does; a spell marks first and the die casts; #1938: a spell that marks one creature lets the body under the finger beat a nearer name (`bodyWins`); #1929: and its second tap on the creature a name took is for the body under the finger (tilepick.js `markBehind`, asked by `takeName`)
 }
-// #2103: with nothing armed, a finger on a foe's drawn figure is the foe's, though a hero stands in front of it (tilepick.js `foeFigure`). A tap a name took, and a mouse (which has no margin), are as they were.
+// #2103: with nothing armed, a finger or a pointer on a foe's drawn figure is the foe's, though a hero stands in front of it (tilepick.js `foeFigure`). A tap a name took is as it was.
 function figureTap(hit, id, named) {
   const picked = S.entities[id];
-  if (mode.kind !== 'move' || named || picked?.side !== 'party' || (hit.pointer !== 'touch' && hit.pointer !== 'pen')) return id;
+  if (mode.kind !== 'move' || named || picked?.side !== 'party' || !['touch', 'pen', 'mouse'].includes(hit.pointer)) return id;       // #2108: a desk's click too
   return foeFigure(id, { along: hit.along, under: hit.under, at: hit.at, body: (x) => R.bodyOf(x), foe: (x) => { const f = S.entities[x]; return !!f && f.side !== 'party' && !f.dead && !f.melded && hostile(f, picked); } });
 }
 // #2049: an armed aim that takes a spot of the map (an area spell, a feature's or an action's area), as the shell's roof may be tapped for: not a walk, not a creature's aim.

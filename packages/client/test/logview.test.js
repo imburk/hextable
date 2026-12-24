@@ -212,3 +212,15 @@ test('#2105: outside a fight a creature just stands up; in one the line keeps wh
   const texts = m.blocks.flatMap((b) => b.entries.map((e) => e.text)).filter((t) => t.startsWith('A '));
   assert.deepEqual(texts, ['A stands up.', 'A stands up (half their Speed).', 'A stands up.']);
 });
+
+// #2108 (KT56 small thing 2): a plural name takes "are"; a named object takes no article.
+test('plural doors and a named pit read as English', async () => {
+  const { objectLogWords, setOffWords } = L;
+  const n = () => 'Zaarth';
+  assert.equal(objectLogWords({ name: 'Great hall doors', stateName: 'open', state: 'open', actor: 'z' }, n), 'Zaarth: the great hall doors are now open.');
+  assert.equal(objectLogWords({ name: 'Iron door', stateName: 'open', state: 'open' }, n), 'The iron door is now open.');
+  assert.equal(objectLogWords({ name: 'Dais', stateName: 'open', state: 'open' }, n), 'The dais is now open.');
+  assert.equal(setOffWords('Jed', { name: 'Gate pit 1' }), 'Jed sets off Gate pit 1!');
+  assert.equal(setOffWords('Jed', { name: 'Pressure plate' }), 'Jed sets off a pressure plate!');
+  assert.equal(setOffWords('Jed', { name: 'Spikes', open: true }), 'Jed jumps down into spikes.');
+});

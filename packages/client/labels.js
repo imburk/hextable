@@ -120,3 +120,6 @@ export function floatDelay(free, id, now, base = 0, gap = FLOAT_GAP) {
 // (`top`: the label's upper edge, null for none), it stands just above the label instead, rising `FLOAT_RISE` pixels over its life (`k`, 0 to 1); never pushed higher than `FLOAT_MIN`, so it stays on the screen.
 export const FLOAT_RISE = 28, FLOAT_MIN = 32;
 export const floatY = (y, top, k) => (top === null || top === undefined ? y : Math.min(y, Math.max(FLOAT_MIN, top - 2 - k * FLOAT_RISE)));
+
+// #2108 (KT56 small thing 4): foes spotted together and drawn on one spot wrote the word over itself. `shown`: where the same word is already up ([{ x, y }], screen pixels); is this one on that spot?
+export const onSpot = (shown, p, dx = 70, dy = 40) => shown.some((o) => Math.abs(o.x - p.x) < dx && Math.abs(o.y - p.y) < dy);

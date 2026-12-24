@@ -51,3 +51,12 @@ test('the reasons of those who stay out are said once for each reason', () => {
   assert.equal(cannotWords([{ name: 'Jed', why: '' }]), "Jed can't be brought in now.");
   assert.equal(cannotWords([]), '');
 });
+
+// #2108 (KT56 small things 4 and 6).
+test('one "Spotted!" to a spot, and a mouse click on a figure behind a hero is the figure\'s', async () => {
+  const { onSpot } = await import('../labels.js');
+  assert.equal(onSpot([], { x: 0, y: 0 }), false);
+  assert.equal(onSpot([{ x: 100, y: 100 }], { x: 140, y: 120 }), true);
+  assert.equal(onSpot([{ x: 100, y: 100 }], { x: 300, y: 100 }), false);
+  assert.ok(app.includes("!['touch', 'pen', 'mouse'].includes(hit.pointer)"));
+});

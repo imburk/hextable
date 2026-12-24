@@ -83,17 +83,25 @@ const REWARD = new Set(['conclusionReady', 'conclusion', 'conclusionSkipped', 'l
 // A name that reads as a proper name ("Cell door 2": walls.js `properName`) is kept as written; any other reads "the wooden door" mid-line (#2102, 5).
 // A note the engine hands the DM (`manual`): "Name: text", and a text that opens with the name already ("Knock: the engine unlocked…", the spell's data) is not given it twice (#2102, 5). The event keeps its text.
 export const manualLine = (ev) => { const name = String(ev?.name ?? ''), text = String(ev?.text ?? ''); return name && !text.startsWith(`${name}: `) ? `${name}: ${text}` : text; };
+// #2108: "the great hall doors are now open": a name whose last word is a plural takes a plural verb ("the dais", "the glass" do not).
+const manyOf = (name) => /[a-z]s$/i.test(name) && !/(ss|us|is)$/i.test(name);
+// #2108: a trap or a pit set off. An object's own name ("Gate pit 1") takes no article, nor does a plural.
+export function setOffWords(who, ev) {
+  const name = String(ev.name ?? 'trap'), own = properName(ev.name), thing = own ? name : `${manyOf(name) ? '' : 'a '}${name.toLowerCase()}`;
+  return ev.open ? `${who} jumps down into ${thing}.` : `${who} sets off ${thing}!`;
+}
 export function objectLogWords(ev, n, dist) {
   const name = String(ev.name ?? 'object'), own = properName(ev.name);
   const the = own ? name : `The ${name.toLowerCase()}`, mid = own ? name : the.toLowerCase();
-  if (ev.verb === 'disintegrated') return `${the} is disintegrated.`;
+  const be = manyOf(name) ? 'are' : 'is';
+  if (ev.verb === 'disintegrated') return `${the} ${be} disintegrated.`;
   if (ev.verb === 'moved') {
-    if (ev.from && ev.to) { const ft = (dist ? dist(ev.from, ev.to) : 0) * 5; return ft > 0 ? `${the} is pushed ${ft} ft.` : `${the} is pushed.`; }
-    return ev.from ? `${the} is pushed out of sight.` : `${the} is pushed into view.`;
+    if (ev.from && ev.to) { const ft = (dist ? dist(ev.from, ev.to) : 0) * 5; return ft > 0 ? `${the} ${be} pushed ${ft} ft.` : `${the} ${be} pushed.`; }
+    return ev.from ? `${the} ${be} pushed out of sight.` : `${the} ${be} pushed into view.`;
   }
-  if (ev.stateName === undefined) return `${the} is changed.`;
+  if (ev.stateName === undefined) return `${the} ${be} changed.`;
   // #1726: out of `locked` into `closed` is an unlock, and into `locked` a lock: "closed" alone reads as a chest being shut. `was` is the state it left (never a hidden one: the engine leaves it out).
-  const is = ev.was === 'locked' && ev.state === 'closed' ? 'is unlocked' : ev.state === 'locked' && ev.was !== undefined ? 'is locked' : `is now ${ev.stateName}`;
+  const is = ev.was === 'locked' && ev.state === 'closed' ? `${be} unlocked` : ev.state === 'locked' && ev.was !== undefined ? `${be} locked` : `${be} now ${ev.stateName}`;
   return ev.actor ? `${n(ev.actor)}: ${mid} ${is}.` : `${the} ${is}.`;
 }
 // A fall (#2010). Through a map object the event names the object (`name`, only where the viewer was sent it) and the level landed on (`level`, its name, only where the viewer is sent that level): "Gate pit 1 opens under
