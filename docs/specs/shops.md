@@ -1068,7 +1068,7 @@ Tests: `packages/client/test/shop.test.js` and the smoke pass `shop` (`scripts/s
 - A fight closes the storefront and takes its row out of the menu, for the DM as well, though the engine would let him trade.
 - The detail gives a weight for weapons and armour only: the pack holds none for other goods.
 
-**Left out.** A swipe down to close (the close button and Escape do), and a tap on the shop's name to pan the map to it. What a shop pays (the markup a player is not
+**Left out.** A swipe down to close (the close button and Escape do). What a shop pays (the markup a player is not
 sent, hidden lines, stacks, worn armour) is #2122. The shop area's outline on the map is P6a; opening, showing, importing and closing shops is P6.
 
 ## Build notes: P6 (the DM's shop controls; #2123)
@@ -1092,6 +1092,20 @@ sent, hidden lines, stacks, worn armour) is #2122. The shop area's outline on th
 - **Found in the engine, not changed here.** (1) Once a special of a store has sold out its own `qty` is 0, and every later `shopEdit { add }` there is refused ("qty must be a whole number
   from 1 to 9999") until that line is removed. (2) `revealGoods { hide }` takes a package's line, after which `shopEdit { add }` is refused ("only a special can be hidden"). (3) Adding or changing a
   hidden line sends players `shopChanged`, though nothing they see changed. (4) The linter lets a line by whose item needs a damage type and has none; the panel refuses it.
+
+## Build notes: P6a (shop areas in the editor and on the map; #2125)
+
+`packages/client/shopareas.js` (pure: the lists the brush sends, the outline's sides, who sees which), the Shop area tool of `editor.js`, `setAreas` of the renderer, and the
+storefront's place line in `shop.js`. Tests: `packages/client/test/shopareas.test.js`, the smoke passes `editorbar` (painting, on both grids) and `shop` (a player walks out and in).
+
+- **The brush** works as Rooms does: a stroke that starts in the area rubs out, any other paints. The last cell rubbed out takes the area with it. Every change sends the whole `areas` list, so a
+  stroke made before the table has answered the last one builds on what was sent.
+- **A new area's id** is made from its name and is never one a store still points at: a store that lost its area, or whose area is on another map, does not move into a new one of the same name.
+- **On the map.** The DM sees every area: dashed while no store in it is shown to a player, under its own name when no store stands in it. With several stores the name lists them, and says
+  which are not shown. A player's outline is made only from the `area` of the shops they were sent; a DM who looks as the players do sees no dashed one.
+- **The name** stands below the outline on the viewer's side, moves to another side where a figure stands in the way, gives way to creatures' names, and takes no tap.
+- **The storefront** says "You are in the Outfitter" to a player with one character, and names the character where there are several to choose from and to the DM. It is a line under the purse; a tap
+  on it (not on the shop's name) closes the storefront, pans the map to the area and lights it.
 
 ## Build notes: P1, the SRD's prices as data (#563)
 

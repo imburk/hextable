@@ -43,16 +43,17 @@ export function sentAreas({ wait = 4000, clock = () => Date.now() } = {}) {
 
 // ---------- the outline ----------
 // The sides of the area that face out of it, each once: { a, b, at } with the two ends in map feet and the cell it belongs to, on hexes and
-// squares alike. `z` is the height the cell's floor stands at.
+// squares alike. `z` is the height the cell's floor stands at. `by`: the tile of the same level across the side, if there is one (a floor drawn a little higher would hide the line).
 export function boundary(map, { level, hexes }) {
   const G = Gr.gridOf(map), l = map.levels.find((x) => x.id === level), mine = new Set(hexes), out = [];
   if (!l) return out;
   for (const k of mine) {
     const h = Gr.parse(k), at = { q: h.q, r: h.r, z: l.z + (l.tiles[k]?.h ?? 0) };
     G.DIRS.slice(0, G.EDGES).forEach(([dq, dr], e) => {
-      if (mine.has(Gr.col({ q: h.q + dq, r: h.r + dr }))) return;
+      const n = { q: h.q + dq, r: h.r + dr }, t = l.tiles[Gr.col(n)];
+      if (mine.has(Gr.col(n))) return;
       const [a, b] = G.edgeSegment(h, e);
-      out.push({ a, b, at });
+      out.push({ a, b, at, ...(t ? { by: { ...n, z: l.z + (t.h ?? 0) } } : {}) });
     });
   }
   return out;

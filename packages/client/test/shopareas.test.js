@@ -44,6 +44,9 @@ for (const grid of ['hex', 'square']) {
     const sides = boundary(map, { level: 'ground', hexes: ['1,1', '2,1', '1,2', '2,2'] }), ends = new Map();
     for (const s of sides) for (const p of [s.a, s.b]) { const k = p.map((v) => (Math.round(v * 1000) / 1000 || 0).toFixed(3)).join(); ends.set(k, (ends.get(k) ?? 0) + 1); }
     assert.ok([...ends.values()].every((c) => c === 2), 'the sides close into a ring');
+    // A side at the map's edge has no tile across it; one inside it names that tile and its height.
+    const corner = boundary(mapOn(grid, { h: 5 }), { level: 'ground', hexes: ['1,0'] });
+    assert.ok(corner.some((s) => !s.by)); assert.deepEqual(corner.find((s) => s.by?.q === 0 && s.by.r === 0).by, { q: 0, r: 0, z: 5 });
     assert.deepEqual(boundary(map, { level: 'nowhere', hexes: ['1,1'] }), []);
   });
 }

@@ -1088,8 +1088,8 @@ export class ThreeRenderer {
     for (const k of this.areaEls) {
       k.spots = [];
       if (!(m.levels.find((l) => l.id === k.a.level)?.z <= this.ceiling)) continue;       // a level lifted away
-      for (const { a, b: e, at } of k.a.sides) {
-        const c = stand(m, at), y = c.y + 0.03, ax = a[0] * UNIT, az = a[1] * UNIT, dx = e[0] * UNIT - ax, dz = e[1] * UNIT - az, len = Math.hypot(dx, dz) || 1, ux = dx / len, uz = dz / len;
+      for (const { a, b: e, at, by } of k.a.sides) {
+        const c = stand(m, at), rim = by ? stand(m, by).y - c.y : 0, y = c.y + (rim > 0 && rim < 0.4 ? rim : 0) + 0.03, ax = a[0] * UNIT, az = a[1] * UNIT, dx = e[0] * UNIT - ax, dz = e[1] * UNIT - az, len = Math.hypot(dx, dz) || 1, ux = dx / len, uz = dz / len;
         const s = (c.x - ax) * -uz + (c.z - az) * ux > 0 ? 1 : -1, nx = -uz * s, nz = ux * s;       // n: from the side into the area
         // A strip from `t0` to `t1` along the side, `d0` to `d1` inside it, face up whichever way the side runs.
         const strip = (t0, t1, d0, d1, h, col) => {
