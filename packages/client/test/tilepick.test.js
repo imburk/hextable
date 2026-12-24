@@ -239,3 +239,13 @@ test('walkSpot: the Party walk goes to the floor under a finger beside a figure 
   assert.deepEqual(walkSpot(tap([220, 385]), { ...opts, party: false }), { q: 0, r: 0, z: 0 }, 'a creature not of the party: as it was');
   assert.deepEqual(walkSpot({ id: null, hex: { q: 5, r: 5 } }, opts), { q: 5, r: 5 }, 'a floor tap');
 });
+
+// #2108 (KT56 minor 1): a tap past an open way walks to the seen cell nearest the tapped spot on the straight way, and only nearer than where the creature stands.
+test('wayStep: the furthest seen cell towards the tapped spot, else none', async () => {
+  const { wayStep } = await import(pathToFileURL(join(tmp, 'tilepick.js')));
+  const G = { center: (h) => [h.q, h.r], cornerReach: 0.6 }, at = (q, r = 0, z = 0) => ({ q, r, z });
+  assert.deepEqual(wayStep(G, at(0), at(9), [at(1), at(3), at(2), at(4, 3)]), at(3), 'the nearest to the spot, on the way');
+  assert.equal(wayStep(G, at(3), at(9), [at(1), at(2), at(4, 3)]), null, 'nothing nearer on the way');
+  assert.equal(wayStep(G, at(0), at(9), [at(5, 0, 20)]), null, 'another floor');
+  assert.equal(wayStep(G, at(0), null, [at(1)]), null);
+});

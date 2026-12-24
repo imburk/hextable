@@ -298,3 +298,21 @@ export function pastWayWords(ways, { at = null, between = () => false } = {}) {
 }
 // At a fight's start: is the creature up on another storey than the one selected, whose ceiling (app.js: its height and 9 ft) would leave the camera away from the fight? Pure.
 export const otherStorey = (sel, up) => !!up?.pos && (!sel?.pos || Math.abs((sel.pos.z ?? 0) - (up.pos.z ?? 0)) >= 9);
+
+// ---------- #2108 (KT56) ----------
+// A tap on floor not yet seen past an open way walks as far that way as has been shown: of `cells` (where the creature may end a move, by its owner's own state), those on the straight way from `from` to the tapped
+// spot `to`, on its own floor, the nearest to `to`. Only a cell nearer than where it stands; null when there is none (`STEP_CLOSER_WORDS`). `G`: the map's grid. Nothing but the viewer's own state goes in. Pure.
+export const STEP_CLOSER_WORDS = 'Step closer to see past it.';
+export function wayStep(G, from, to, cells) {
+  if (!from || !to) return null;
+  const a = G.center(from), b = G.center(to), dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy;
+  let best = null, near = Math.sqrt(len) - 1e-6, side = Infinity;
+  for (const h of cells ?? []) {
+    if (Math.abs((h.z ?? 0) - (from.z ?? 0)) > 5) continue;
+    const c = G.center(h), t = len ? Math.max(0, Math.min(1, ((c[0] - a[0]) * dx + (c[1] - a[1]) * dy) / len)) : 0;
+    const off = Math.hypot(c[0] - a[0] - t * dx, c[1] - a[1] - t * dy), d = Math.hypot(c[0] - b[0], c[1] - b[1]);
+    if (off > G.cornerReach || d > near + 1e-6 || (d > near - 1e-6 && off >= side)) continue;
+    best = h; near = d; side = off;
+  }
+  return best;
+}
