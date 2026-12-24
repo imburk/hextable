@@ -9,6 +9,7 @@
 import { noteManual, tidy } from './todo.js';
 import { FT } from './space.js';
 import { fightEndsScene } from './scenes.js';
+import { bandChange } from './daylight.js';
 import { remember, sightRule, unknown } from './vision.js';
 import { BETWEEN_OK, mayAsk, opportunityAttack, WHILE_WAITING } from './reactions.js';
 import { DiceError } from './rng.js';
@@ -159,6 +160,12 @@ function gravity(s, ev, before) {
   if (any) checkEnd(s, ev);
 }
 
+// The clock moved into another band of the day while a place lit by the hour is in play: the table is told (daylight.js; docs/specs/travel.md, Decision 14).
+function nightfall(s, ev, from) {
+  const told = bandChange(s, from);
+  if (told) ev.push(told);
+}
+
 // After every action under the los and light rules: whatever region the party now has in sight is
 // revealed, and what it makes out is remembered (vision.js).
 function look(s, ev) {
@@ -307,7 +314,7 @@ export function apply(s, action, ctx = { role: 'dm' }) {
 }
 function applyInner(s, action, ctx) {
   let ev = [];
-  const was = current(s);
+  const was = current(s), hour = s.clock;
   // A copy is taken only when the action could stop to ask a player (reactions.js, mayAsk), or
   // when it answers one: the rest of the time nothing can pause and this costs nothing.
   // It is also taken for one that could meet the work ceiling (effects.js, WORK), so that it can be refused cleanly.
@@ -371,7 +378,7 @@ function applyInner(s, action, ctx) {
   // A companion that has dropped to 0, lost its master or strayed past its leash leaves the map (resolve.js, settleBonds);
   // a grapple whose grappler is gone, Incapacitated or out of range ends (settleHolds).
   // A joint purchase that can no longer be paid ends (engine/trade.js, settleShops: a fight, a buyer out of the shop area, stock gone).
-  try { crossOver(s, ev, action, ctx); gravity(s, ev, net); settleBonds(s, ev); settleHolds(s, ev); watch(s, ev); look(s, ev); staleCheck(s, ev); settleShops(s, ev); learn(s); learnShops(s); checkEvents(ev); } catch (err) {
+  try { crossOver(s, ev, action, ctx); gravity(s, ev, net); settleBonds(s, ev); settleHolds(s, ev); watch(s, ev); nightfall(s, ev, hour); look(s, ev); staleCheck(s, ev); settleShops(s, ev); learn(s); learnShops(s); checkEvents(ev); } catch (err) {
     if (err instanceof NotBattleMap) { stopWork(); delete s.stack; if (net) thaw(s, net); return { ok: false, error: err.message, events: [] }; }
     if (err instanceof WorkLimit) { stopWork(); delete s.stack; return safe(() => overWork(s, snap, err, ev, action, was)); }
     // A refusal here is not a refusal of the action: the handler is done and has changed the game. Letting it pass would leave that half-applied

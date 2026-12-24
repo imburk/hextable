@@ -7,6 +7,7 @@ import { CONTENT, HOMEBREW_LOOKUPS, MONSTERS, PREGEN_SHEETS, SPELLS, summonTempl
 import { effectsOf, endEffect, LEAVING, release, useUp } from '../durations.js';
 import { FT, ground, landing, nearLevel, overlapAt, regionAt, SQUARE_RANGES, surfaces, under } from '../space.js';
 import { AMBIENT, LIGHTS } from '../content/lights.js';
+import { NIGHTS } from '../daylight.js';
 import { copyPacks, packsProblem } from '../content/packs.js';
 import { lintMap, mapDeltaShape, migrateMap } from '../map.js';
 import { waterChange } from '../tides.js';
@@ -590,6 +591,8 @@ export const handlers = {
 
 // Table rules the DM can switch, and what each may be set to.
 export const SETTINGS = { sight: SIGHT_RULES,
+  // Outdoors (docs/specs/travel.md, Decision 14; daylight.js): how light the night is on a level or room with `daylight`. Absent means the first. Words in SETTING_TEXT.
+  night: NIGHTS,
   // Square maps only (docs/specs/square-grid.md): how a diagonal step is counted, how reach and
   // range are measured, and which squares a Sphere, Cylinder or Emanation covers. Absent means the
   // first value. What each means is SETTING_TEXT, below.
@@ -631,6 +634,10 @@ export const SETTINGS = { sight: SIGHT_RULES,
   loadBesideShield: ['off', 'on'] };
 // What the square-map settings and the stepping-away rules mean, in words a DM reads beside the choice.
 export const SETTING_TEXT = {
+  night: {
+    dark: 'Outdoors, on a map marked as following the hour, the night from 20:00 to 04:30 is Darkness: a party with no torch and no Darkvision sees nothing (the default). The SRD gives no hours of light; the hours are the table\'s.',
+    moon: 'Outdoors, on a map marked as following the hour, the night from 20:00 to 04:30 is Dim Light, by the moon. A table rule.',
+  },
   weaponsInHand: {
     off: 'A character may attack with any weapon it carries, whatever it holds (the default). What is in each hand is still kept: drawing, stowing and throwing change it, and it refuses nothing.',
     on: 'A character made from a sheet needs a weapon in hand to attack with it: both hands for a Two-Handed weapon, a hand free to throw one not in hand or to load a Sling or Hand Crossbow, and a hand that holds no weapon to grapple or take up a Shield. Drawing or stowing is free with each attack of the Attack action, then once a turn, then the Utilize action. Monsters are not held to it. The SRD\'s rule.',
@@ -1019,6 +1026,7 @@ function begin(s, a, ctx, ev) {
     const level = Array.isArray(doc.levels) ? doc.levels.find((x) => isRec(x) && x.id === lv) : null;
     level || fail(`The map has no level "${lv.slice(0, 40)}" to light.`);
     level.light = v;
+    delete level.daylight;                 // the module's own light for the scene, in place of the hour's
   }
   doc.from = target;
   // Creatures that are not the party stay on the map left, and the engine keeps no map of creatures (until travel's parking): the DM is told

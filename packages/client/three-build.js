@@ -55,16 +55,8 @@ export function arenaFlashCells(map, enc, hex, ceiling = Infinity) {
   const best = Math.min(...seen.values());
   return [...seen].filter(([, d]) => d <= best + 1).sort((a, b) => a[1] - b[1]).slice(0, 8).map(([k]) => k);
 }
-// Light through the day, by hour: [hour, light colour that multiplies the scene, how much of the sky colour is left].
-// Daytime is left exactly as it always looked; dusk is warm, night is blue and dimmer but never dark enough to hide a hex.
-const DAY = [[0, [0.56, 0.63, 0.86], 0.34], [4.5, [0.58, 0.64, 0.86], 0.36], [6, [1.1, 0.84, 0.74], 0.78], [8, [1, 1, 1], 1], [17, [1, 1, 1], 1],
-  [18.5, [1.12, 0.82, 0.66], 0.8], [20, [0.74, 0.64, 0.8], 0.5], [21.5, [0.56, 0.63, 0.86], 0.34], [24, [0.56, 0.63, 0.86], 0.34]];
-export function lightAt(clock) {
-  const h = (((clock % 1440) + 1440) % 1440) / 60;
-  let i = 1; while (i < DAY.length - 1 && DAY[i][0] < h) i++;
-  const [h0, c0, s0] = DAY[i - 1], [h1, c1, s1] = DAY[i], k = (h - h0) / (h1 - h0 || 1);
-  return { light: c0.map((v, j) => v + (c1[j] - v) * k), sky: s0 + (s1 - s0) * k };
-}
+// Light through the day: the colour that multiplies the scene and how much of the sky colour is left, from the same table as the rules' hours (daylight.js).
+export { gradeAt as lightAt } from './shared/daylight.js';
 // How full to draw a health bar. Players are not sent a monster's numbers, only a
 // word for how it looks, so a record without maxHp is drawn from that word. Bloodied is half, drawn
 // with a notch by barFor so it does not read as a number (docs/specs/one-token-menu.md, Decision 7a).
@@ -429,7 +421,8 @@ export function litLook({ map, sight, entities, torch = WARM }) {
   };
   const ambientRank = (levelId, lv, t, k) => {
     const h = { ...cellParse(k), z: lv.z + (t.h ?? 0) };
-    return regionAt(map, levelId, h)?.light !== undefined || lv.light !== undefined ? RANK[ambientAt(map, h)] ?? 2 : ambientGuess(levelId);
+    const own = [regionAt(map, levelId, h), lv].find((p) => p?.light !== undefined || p?.daylight);       // a place lit by the hour (`daylight`) names no light: read from what is sent, as where nothing is named
+    return own?.light !== undefined ? RANK[ambientAt(map, h)] ?? 2 : ambientGuess(levelId);
   };
   const look = (levelId, k) => {
     const mk = `${levelId}|${k}`;
