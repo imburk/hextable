@@ -41,3 +41,8 @@ aside.qb .acc:has(.sp-list) .acc-body { flex: none; height: calc(100% - 52px); m
 .lu-spells { display: block; width: 100%; min-height: 44px; margin: 4px 0; padding: 6px 12px; text-align: left; white-space: normal; color: var(--accent); font-weight: 700; }
 /* A box that scrolls sideways would hold the sticky bar, headers and foot: around the list it does not, and the table beside it scrolls by itself. */
 .sh-in:has(.sp-list) { overflow: visible; } .sh-in:has(.sp-list) > section:not(.sp-list) { overflow-x: auto; }
+/* On a phone the character's screen keeps its head above the list, so there the bar is lower and the spell levels scroll away: more rows are read. */
+@media (max-width: 899px) {
+  .cs-spells { --bar-h: 72px; } .cs-spells .sp-lvl { position: static; } .cs-spells .sp-foot { padding: 4px 0; }
+  .cs-spells .sp-bar { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; padding: 6px 0 4px; } .cs-spells .sp-bar .parts { line-height: 24px; height: 24px; text-align: right; } .cs-spells .sp-bar .msg { grid-column: 1 / -1; }
+}
