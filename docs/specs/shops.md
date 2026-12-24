@@ -1042,6 +1042,35 @@ keeps the 4 KB cap (listed in the server's README). Tests: `packages/server/test
 - **The table's journal keeps the action as it was sent**, pictures included, though the import drops them: a DM who imports a picture-heavy market
   again and again pushes older journal history out sooner. It stays bounded (the journal rotates), and no player is sent any of it.
 
+## Build notes: P5 (the storefront; #2120)
+
+Built in `packages/client/shop.js` (a pure half, tested in Node on what `apply()` and `view()` make, and `initShop`, which draws it) and `shop.css`.
+Tests: `packages/client/test/shop.test.js` and the smoke pass `shop` (`scripts/smoke/shop.mjs`: a DM's desk and a player's phone).
+
+**Settled here.**
+
+- **The client works out no price and no refusal.** Prices come with the view; sums are written by the engine's own `formatCp` and `formatCoins`. Whether a button
+  is grey, and why, is asked of `apply()` on a copy (`ask`). A player's view is no state the engine can trade in, so what was sent of the shop is laid out as a shop
+  of its own on that copy; the DM's copy is the state itself. Nothing is said of a roll made on a copy.
+- **What a player is not sent is left to the table**, and its refusal comes as a toast after the tap: a store with no area the player was sent (it may have none, or
+  one not yet seen), the object a loot package lies at, and the damage type of an item that has one.
+- **The DM's storefront** is made by `viewShops` too, as if the shop were shown and its specials revealed, so he and the players read the same prices. What they are
+  not told (a hidden special, a shop shown to nobody, his notes, the haggling tools) says "Hidden from players" in the same colour everywhere, and in his log too.
+- **One log line for a trade.** The `gear` event that repeats a purchase, a sale or a take is left out of the log (`echoesOf`); a player who was not shown the shop
+  is sent only the `gear`, and keeps it.
+- **A player's haggle request** is always Persuasion; the DM picks the skill that is rolled.
+- **The menu has a row for each shop**, not one "Shops" row with a list behind it. The search box and the kind chips come past twelve cards.
+
+**Known limits.**
+
+- A request to haggle lives in the DM's page: a reload loses the mark on the card. The line in the log stays.
+- Lines the DM has taken off the shelf (`gone`) are not listed on his storefront.
+- A fight closes the storefront and takes its row out of the menu, for the DM as well, though the engine would let him trade.
+- The detail gives a weight for weapons and armour only: the pack holds none for other goods.
+
+**Left out.** A swipe down to close (the close button and Escape do), and a tap on the shop's name to pan the map to it. What a shop pays (the markup a player is not
+sent, hidden lines, stacks, worn armour) is #2122. The shop area's outline on the map is P6a; opening, showing, importing and closing shops is P6.
+
 ## Build notes: P1, the SRD's prices as data (#563)
 
 What was built: `packages/rules/src/content/srd52/prices.js` (new), `content/index.js` (the file joins `PACKS[0]` as `prices` and `CONTENT.prices`, as `advancement` does), `content/schema.js` (`lintPrices`, called by `lintPack`) and `packages/rules/test/prices.test.js` (new; this spec's "tests/" is `packages/rules/test/`). Nothing else changed: no engine file, no state, no version.
