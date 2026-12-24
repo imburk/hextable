@@ -63,3 +63,12 @@
 .sd-said ul { margin: 6px 0 0; padding-left: 18px; max-height: 180px; overflow-y: auto; } .sd-said li { overflow-wrap: anywhere; }
 .sd-who { display: flex; flex-wrap: wrap; gap: 0 16px; } .sd-who label { display: flex; align-items: center; gap: 8px; min-height: 44px; } .sd-who input { flex: none; width: 22px; min-height: 22px; }
 .sd-name { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; } .sd-name input { flex: 1; min-width: 0; min-height: 44px; }
+/* Its Edit panel: a label over each field, so a phone's width holds them. */
+.sd-edit { margin: 0 0 8px; padding: 8px 10px 2px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-solid); }
+.sd-f { display: grid; gap: 4px; margin: 0 0 8px; min-width: 0; } .sd-f span { color: var(--muted); font-size: 13px; } .sd-f em { display: inline-block; white-space: nowrap; } .sd-f input, .sd-f select { width: 100%; min-width: 0; min-height: 44px; } .sd-f select { padding: 4px 8px; background: var(--panel-2); color: inherit; border: 1px solid var(--line); border-radius: var(--radius); font: inherit; }
+.sd-bad { margin: 0 0 8px; padding: 6px 10px; border-left: 4px solid var(--bad); }
+.sd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 0 10px; align-items: end; } .sd-grid .wide { grid-column: 1 / -1; } .sd-coins { grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); } .sd-tabs button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.sd-lines { list-style: none; margin: 0 0 8px; padding: 0; } .sd-line { border-top: 1px solid var(--line); } .sd-line[hidden] { display: none; } .sd-line [data-form] { padding: 4px 0 2px; } .sd-line > .sd-head { padding-top: 8px; }
+#dm-shops .sd-what { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; width: 100%; min-height: 44px; padding: 6px 4px; text-align: left; background: none; border: 0; } .sd-what b { overflow-wrap: anywhere; } .sd-what small { color: var(--muted); font-size: 13px; }
+.sd-add { margin: 0 0 8px; padding: 8px 10px 2px; border: 1px solid var(--accent); border-radius: var(--radius); } .sd-goods { display: grid; gap: 6px; margin: 0 0 8px; } #dm-shops .sd-goods button { min-height: 44px; text-align: left; overflow-wrap: anywhere; }
+.sd-tick { display: flex; align-items: center; gap: 8px; min-height: 44px; } .sd-tick input { flex: none; width: 22px; min-height: 22px; }

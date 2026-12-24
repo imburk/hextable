@@ -82,6 +82,79 @@ test('before it is shown the DM is told what players will see, and that a store 
   assert.equal(D.marketRows(s)[0].remove.why, ''); go(s, D.marketRows(s)[0].remove.action); assert.deepEqual(D.marketRows(s), []);
 });
 
+test('a store is put in one of the map\'s shop areas, a loot package at one of its objects, and either nowhere again', () => {
+  const s = newGame(5); go(s, read(s, market()).action); const m = D.marketRows(s)[0], store = go(s, m.stores[0].action)[0].shop, loot = go(s, m.loot[0].action)[0].shop;
+  const shop = (id) => s.shops.find((x) => x.id === id), tool = (id) => D.placeTool(s, shop(id)), put = (id, at) => { const a = D.placeAction(s, shop(id), at); assert.equal(a.why, ''); go(s, a.action); };
+  assert.deepEqual([tool(store).choices, tool(store).now], [[], '']); assert.match(tool(store).none, /drawn in the map editor/);
+  s.map.areas = [{ id: 'quay', name: 'The quay', level: 'ground', hexes: ['0,0'] }];
+  assert.deepEqual([tool(store).none, tool(store).choices.length], ['', 1]); assert.match(tool(store).choices[0].name, /^The quay/);
+  put(store, 'quay'); assert.deepEqual([tool(store).now, tool(store).lost, D.shopRows(s, PLAYERS)[0].place], ['quay', false, undefined]);
+  s.map.areas = []; assert.equal(tool(store).lost, true); assert.match(D.shopRows(s, PLAYERS)[0].place, /no place on this map/);
+  put(store, ''); assert.equal(shop(store).at, undefined);
+  s.map.objects = [{ id: 'o1', def: 'door-wooden', level: 'ground', at: { q: 0, r: 0 }, state: 'closed' }, ...['statue', 'chest'].map((def, i) => ({ id: `o${i + 2}`, def, level: 'ground', at: { q: i, r: 0 }, state: 'closed' }))];
+  assert.ok(tool(loot).choices[0].id === 'o3' && !tool(loot).choices.some((c) => c.id === 'o1'));
+  put(loot, 'o3'); assert.deepEqual(shop(loot).at, { object: 'o3' });
+});
+
+// A game with the Outfitter and the strongbox open; `shop(i)` reads one fresh, `sent()` is what Pat is sent of it, `does` sends a button's action and wants no refusal.
+function stocked() {
+  const s = newGame(5); go(s, read(s, market()).action); const m = D.marketRows(s)[0]; go(s, m.stores[0].action); go(s, m.loot[0].action);
+  const shop = (i = 0) => s.shops[i], does = (b) => { assert.equal(b.why, ''); return go(s, b.action); };
+  return { s, shop, does, row: (id, i = 0) => D.shelfLines(s, shop(i)).find((l) => l.id === id), sent: (i = 0) => (view(s, PAT).shops ?? []).find((x) => x.name === shop(i).name)?.lines.map((l) => [l.name, l.price, l.qty]) };
+}
+
+test('a line\'s price and count are changed for this shop, only what was typed, and given back when emptied', () => {
+  const { s, shop, does, row } = stocked(), save = (id, t, i = 0) => D.saveLine(s, shop(i), id, t);
+  assert.deepEqual(D.shelfLines(s, shop()).map((l) => [l.name, l.says, l.own, l.hidden]), [['Spyglass', '1,000 GP, 1 left', true, true], ['Longsword', '15 GP, no limit', false, false], ['Rope', '1 GP, no limit', false, false]]);
+  does(save('longsword', { price: '12 GP 5 SP', qty: '3' })); assert.equal(row('longsword').says, '12 GP 5 SP, 3 left');
+  shop().overrides.longsword.qty = 2;                        // one is sold while the DM types a price
+  does(save('longsword', { price: '14 GP' })); assert.equal(row('longsword').says, '14 GP, 2 left');
+  assert.ok(save('longsword', { price: '14 GP' }).why); assert.ok(save('longsword', {}).why);
+  assert.equal(save('longsword', { price: 'cheap' }).why, 'A price reads like "15 GP", or is a whole number of copper pieces.');
+  for (const q of ['many', '-1', '1.5']) assert.equal(save('longsword', { qty: q }).why, 'How many: a whole number from 0 to 9999.');
+  does(save('longsword', { price: '', qty: ' ' })); assert.equal(row('longsword').says, '15 GP, no limit'); assert.deepEqual(shop().overrides, {});
+  does(save('dagger', { qty: '0' }, 1)); assert.match(row('dagger', 1).unseen, /not told/);
+});
+
+test('a line is taken off, brought back as it was, shown and hidden; what players would see at once is asked first', () => {
+  const { s, shop, does, row, sent } = stocked(), b = (k, id) => D.shelfButton(s, shop(), k, id), asks = (k, id) => D.seenAtOnce(s, shop(), k, id), names = () => sent().map((l) => l[0]);
+  assert.equal(asks('flip', 'spyglass'), '');                // nobody sees the shop yet
+  go(s, D.showAll(shop().id)); assert.deepEqual(names(), ['Longsword', 'Rope']);
+  assert.match(asks('flip', 'spyglass'), /see Spyglass at once/); does(b('flip', 'spyglass')); assert.ok(names().includes('Spyglass'));
+  assert.equal(asks('flip', 'spyglass'), ''); assert.equal(b('flip', 'spyglass').words, 'Hide it from players'); does(b('flip', 'spyglass')); assert.ok(!names().includes('Spyglass'));
+  does(D.saveLine(s, shop(), 'rope', { price: '2 GP' })); does(b('off', 'rope')); assert.deepEqual([names(), row('rope').off], [['Longsword'], true]);
+  assert.match(asks('back', 'rope'), /see Rope at once/); does(b('back', 'rope')); assert.equal(row('rope').says, '2 GP, no limit');
+  does(b('off', 'spyglass')); assert.equal(asks('back', 'spyglass'), ''); does(b('back', 'spyglass')); assert.ok(!names().includes('Spyglass'), 'a hidden special comes back hidden');
+  assert.ok(b('drop', 'rope').why); does(b('drop', 'spyglass')); assert.equal(row('spyglass'), undefined);
+});
+
+test('goods are found by name and added, hidden or not; refusals are the engine\'s', () => {
+  const { s, shop, does, row, sent } = stocked(), add = (f, i = 0) => D.addLine(s, shop(i), f, 'own-test');
+  assert.equal(D.findGoods('longsw')[0].id, 'longsword'); assert.match(D.findGoods('longsw')[0].says, /15 GP/); assert.deepEqual(D.findGoods('  '), []);
+  go(s, D.showAll(shop().id)); const before = sent();
+  does(add({ name: 'Old map', price: '3 GP', qty: '1', note: 'Torn in half', hide: true })); assert.deepEqual([row('own-test').hidden, sent()], [true, before]);
+  assert.deepEqual(D.shelfLines(s, shop())[0].name, 'Old map'); does(D.shelfButton(s, shop(), 'drop', 'own-test'));
+  assert.match(add({ name: 'Old map' }).why, /needs a price/); assert.match(add({ name: ' ', price: '1 GP' }).why, /name/); assert.match(add({ name: 'Old map', price: '1 GP', qty: 'x' }).why, /qty/);
+  assert.equal(add({ item: 'weapon-plus-1' }).why, "That line can't be added. Weapon, +1 needs a base."); assert.deepEqual(D.choicesFor('weapon-plus-1').map((c) => c.key), ['base']);
+  assert.match(add({ item: 'potion-of-resistance' }).why, /damage type/);
+  does(add({ item: 'weapon-plus-1', base: 'longsword' })); assert.deepEqual(sent().find((l) => /Longsword/.test(l[0]) && l[1] > 1500)?.slice(1), [41500, undefined]);
+  go(s, D.showAll(shop(1).id)); const box = sent(1);         // a package's line kept from players is off its shelf
+  does(add({ name: 'Letter', hide: true }, 1)); assert.deepEqual([row('own-test', 1).off, sent(1)], [true, box]);
+  does(D.shelfButton(s, shop(1), 'back', 'own-test')); assert.ok(sent(1).some((l) => l[0] === 'Letter'));
+  assert.match(D.newLineId(), /^own-[a-z]{8}$/);
+});
+
+test('a package\'s coins and a shop\'s settings: only what was typed is changed', () => {
+  const { s, shop, does } = stocked(), set = (t, i = 0) => D.saveSettings(s, shop(i), t);
+  does(D.saveCoins(s, shop(1), { sp: '5' })); assert.deepEqual(shop(1).coins, { gp: 40, sp: 5 }); does(D.saveCoins(s, shop(1), { gp: '' })); assert.deepEqual(shop(1).coins, { sp: 5 });
+  assert.match(D.saveCoins(s, shop(1), { gp: 'lots' }).why, /^Coins are whole numbers/); assert.ok(D.saveCoins(s, shop(1), {}).why);
+  does(set({ name: 'Quayside', blurb: 'Rope and steel', notes: 'The keeper lies', markup: '120', 'buys.magic': '', 'haggle.dc': '18' }));
+  assert.deepEqual([shop().name, shop().markup, shop().buys, shop().haggle], ['Quayside', 120, { equipment: 50, trade: 100, magic: null }, { step: 10, dc: 18, bonus: 5 }]);
+  go(s, D.showAll(shop().id)); assert.ok(!JSON.stringify(view(s, PAT).shops).includes('keeper lies'));
+  assert.equal(set({ markup: '5' }).why, 'A markup is a whole percent from 10 to 1000.'); assert.match(set({ name: '' }).why, /A name is 1 to 60/); assert.ok(set({ name: 'Quayside' }).why);
+  does(set({ blurb: '' })); assert.equal(shop().blurb, undefined); assert.deepEqual(D.settingsOf(shop(1)).map((f) => f.key), ['name', 'blurb', 'notes']);
+});
+
 test('the page has the one place for it, on the DM\'s own screen', () => {
   const html = readFileSync(join(here, '../index.html'), 'utf8'), at = html.indexOf('id="dm-shops"');
   assert.ok(at > html.indexOf('id="dm-sec-scenes"') && at < html.indexOf('id="dm-sec-file"'));
