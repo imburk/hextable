@@ -89,6 +89,7 @@ import { crosses, distToSegment, objectHexes, objectSegment } from './shared/wal
 import { initHandouts } from './handouts.js';
 import { askedToHaggle, boughtWords, dmShop, echoesOf, initShop, jointWords, quotedWords, shopWords, soldWords, tookWords } from './shop.js';
 import { initShopsDM } from './shops-dm.js';
+import { outlines } from './shopareas.js';
 import { initAdventurePanel } from './adventurepanel.js';
 import { hostMill, initMill, millAt, soloMill } from './millstart.js';       // #2112: The Flooded Mill in one tap, and its guide for one player
 import { initTodo, waitingWords } from './todo.js';
@@ -141,6 +142,7 @@ import { escStrict as esc } from './esc.js';
 const $ = (id) => document.getElementById(id);
 const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
 const MOVE = { kind: 'move' };
+let areasFor = null;       // #2125: the state the shop areas were last drawn from
 let placeMarksOf = () => [];       // #2022 (adventure-places.md, P4): the marks of the module's places on the map in play, the Adventure box's (set once it is made)
 // #750: the d20 confirms. `waitFor` is what waits for a confirm right now ({ name, most, n }: most and n only when targets are being chosen), set by refresh() and read by the die
 // (tokenState), the note at the top and the Enter key. `confirming` is when a confirm was sent (its answer is the next update, or an error); `aimRefusal` is the engine's reason for a refusal.
@@ -2381,7 +2383,7 @@ function refresh() {
   { const fe = S.entities[selId], st = fe && mine(fe) && !ED.on ? flyState(S, fe) : null, b = $('cam-fly'); b.hidden = !st?.has; b.setAttribute('aria-pressed', String(mode.kind === 'fly')); b.classList.toggle('off', !!st && !st.can); }
   openChoices();
   R.setCeiling(ED.on ? ED.ceiling() : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity));     // floors above whoever is selected (or the place Show on the map looks at) are lifted out of the way
-  placeMarks();
+  placeMarks(); shopAreas();
   { const b = $('cam-party'), lead = GM.leaderFor(S, selId, mine), why = GM.groupWhy(S, lead);       // #1761: the control for walking the party together
     if (mode.kind === 'party' && (why || !S.entities[mode.id])) { mode = MOVE; refresh(); return; }
     b.hidden = ED.on || !!S.encounter || !lead; b.classList.toggle('off', !!why); b.setAttribute('aria-pressed', String(mode.kind === 'party'));
@@ -4044,6 +4046,8 @@ placeMarksOf = () => ADV.marks();
 // #2112: the guide of the Flooded Mill played solo from Play (millstart.js): the goal beside the menu button and a card for each part of the story. In any other game it draws nothing. `busy` only asks (`skipping()` would skip the beats, and it is asked in the middle of one).
 const MILL = initMill({ state: () => S, solo: () => !!T?.solo && !T.readOnly, act, busy: () => TL.busy(), toast, module: (alias) => ADV.copies.get(alias) ?? null, again: (btn, words) => twoTap(btn, words, '', playMill), leave: () => reallyLeave(),       // it replaces the game played: asked with a second tap, as the start screen's button is
   retry: () => (T?.undoInfo?.pinsError || T?.undoInfo?.pins?.fight === false ? null : () => T.rewind?.('fight')) });
+// #2125: the outlines of the shop areas this viewer has (shopareas.js).
+function shopAreas() { if (areasFor !== S) { areasFor = S; R.setAreas(S ? outlines(S, isDM()) : []); } }
 // #2022 (adventure-places.md, Decision 5): the marks of the module's places, for the DM alone (the renderer draws none in the players' look). Small and taking no taps in a fight, while an action is armed or the editor is open.
 function placeMarks() { R.setPlaceMarks(S && isDM() ? placeMarksOf() : [], { small: !!S?.encounter || mode !== MOVE || ED.on }); }
 // A tap on a mark opens the Adventure box at that place; a mouse over it, or a press, names what is there in the #2023 box.

@@ -249,7 +249,7 @@ body.editing #hint { display: none !important; }
 #ed-bgstate, #ed-scalehint { color: var(--muted); font-size: 13px; flex: 1 1 10em; }
 #ed-bg select { flex: 1 1 9em; min-width: 0; } #ed-nudgestep { flex: 0 0 5.5em !important; }
 #ed-scaleask { display: inline-flex; gap: 6px; align-items: center; } #ed-scaleask[hidden] { display: none; }
-#ed-rstate, #ed-hread { color: var(--muted); font-size: 13px; flex: 1 1 10em; }
+#ed-rstate, #ed-sastores, #ed-hread { color: var(--muted); font-size: 13px; flex: 1 1 10em; }
 .sw { width: 14px; height: 14px; border-radius: 3px; display: inline-block; border: 1px solid #0006; }
 .sw-grass { background: #6f8f55; } .sw-forest { background: #4f7446; } .sw-stone { background: #9a978c; } .sw-water { background: #3f6f8c; } .sw-rock { background: #77736a; }
 /* the combat tracker lives in the drawer: see drawer.css and the tracker block at the end of this file */
@@ -707,6 +707,9 @@ body.menu-on.offline #hint { top: calc(max(8px, var(--safe-t)) + 44px + 6px + 54
 .place-mark.faint { opacity: .45; }
 .place-mark.small { pointer-events: none; min-width: 0; min-height: 0; }
 .place-mark.small .pm-in { padding: 1px 3px; transform-origin: bottom center; transform: scale(.7); }
+/* #2125: the name of a shop area, under its outline on the map: words only, it takes no tap. */
+.area-name { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 0; white-space: nowrap; max-width: 60vw; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 700; line-height: 1.2; color: #d8fffa; background: #0d2a2acc; border-radius: 6px; padding: 1px 6px; will-change: transform; }
+.area-name.dashed { opacity: .8; outline: 1px dashed #5ce6d1; outline-offset: -1px; }
 .place-mark:focus-visible .pm-in { outline: 2px solid var(--accent, #e9c46a); outline-offset: 2px; }
 /* The Flooded Mill (#2112, millstart.js): the start screen's one tap, and the guide of a solo game: the goal beside the menu button, and a card above the dock for each part of the story. */
 .mill-offer > button { width: 100%; min-height: 48px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
