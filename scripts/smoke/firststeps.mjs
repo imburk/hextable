@@ -109,7 +109,7 @@ async function table(browser, url) {
       await run.do('a bad code in an address is refused in words and never put in the page', async () => {
         await open(pl, `${url}?join=%3Cimg%20src%3Dx%3E`);
         await wait(pl, () => /no table code we can read/.test(document.getElementById('lobby-msg').textContent));
-        const s = await pl.evaluate(() => ({ code: document.getElementById('lobby-code').value, img: document.querySelectorAll('#lobby img').length, at: location.search })); if (s.code || s.img || s.at) throw new Error(JSON.stringify(s));
+        const s = await pl.evaluate(() => ({ code: document.getElementById('lobby-code').value, img: document.querySelectorAll('#lobby img:not([src="./frontpage.png"])').length, at: location.search })); if (s.code || s.img || s.at) throw new Error(JSON.stringify(s));
         await shot(pl, 'phone-bad-link');
       });
       await run.do('the link opens Join with the code filled in; the player asks and is let in', async () => {
