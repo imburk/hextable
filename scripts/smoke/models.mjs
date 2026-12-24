@@ -464,7 +464,7 @@ async function hands(browser, url, label, opts) {
         await act({ type: 'wield', actor: 'fighter', draw: 'longsword', free: true });
         await becomes('closed shield, closed sword', 'drawn before the fall');
         // The fall's clip with the sword still held, for the picture: the clip alone, no rule.
-        await page.evaluate(() => { window.__R().actors.get('fighter').pup.go('die', { hold: true }); });
+        await page.evaluate(() => { const p = window.__R().actors.get('fighter').pup; p.shot = null; p.go('die', { hold: true }); });
         await sleep(1500);
         const off = await page.evaluate(() => { const p = window.__R().actors.get('fighter').pup; return { key: p.curKey, r: p.hands.r.slot.position.length(), l: p.hands.l.slot.position.length() }; });
         if (off.key !== 'die' || Math.abs(off.r - 0.112) > 0.01 || Math.abs(off.l - 0.112) > 0.01) throw new Error(`what it holds left the hand in the fall: ${JSON.stringify(off)}`);
