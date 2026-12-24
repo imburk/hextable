@@ -40,6 +40,11 @@ export function marketRows(state) {
   return marketsOf(state).map((m) => ({ id: m.id, name: m.name, version: m.version, holds: [count(m.stores?.length ?? 0, 'store'), count(m.loot?.length ?? 0, 'loot package')].join(', '),
     stores: (m.stores ?? []).map((t) => opener('store', m, t)), loot: (m.loot ?? []).map((t) => opener('loot', m, t)), remove: button(state, 'Remove', { type: 'market', remove: m.id }) }));
 }
+// The markets kept on this device (markets.js; `mine`: their documents) as rows to bring in; one that is here already, as new or newer, says so.
+export function mineRows(state, mine) {
+  return mine.map((d) => { const had = marketsOf(state).find((m) => m.id === d.id);
+    return { id: d.id, name: d.name, words: had && had.version < d.version ? `Bring in ${d.name}, version ${d.version}` : `Bring in ${d.name}`, why: had && had.version >= d.version ? `${d.name} is in the game already.` : '' }; });
+}
 // ---------- opening ----------
 const opener = (kind, m, t) => ({ name: t.name, action: { type: 'openShop', kind, market: m.id, template: t.id } });
 // The action of an opener with the name typed, if any: a template keeps its own name when none is; a shop from nothing needs one, which the engine says.
@@ -131,16 +136,21 @@ export function findGoods(text, most = 8) {
 export const choicesFor = (item) => (item && Object.hasOwn(CONTENT.items, item) ? needs(CONTENT.items[item]) : []);
 // A line's id is sent to whoever sees the line, so it says nothing: one made from the name, and numbered when taken, would tell of a hidden one.
 export const newLineId = (rnd = Math.random) => `own-${Array.from({ length: 8 }, () => 'abcdefghijkmnpqrstuvwxyz'[Math.floor(rnd() * 24)]).join('')}`;
-// Adding a line: `f` is { item } of the pack or { name, kind } for a thing of its own, with the choices the item needs, price, qty, note, and `hide`: hidden in a store,
-// off the shelf in a package (whose lines the engine hides in no other way).
-export function addLine(state, shop, f, id = newLineId()) {
-  const has = (k) => f[k] !== undefined && String(f[k]).trim() !== '', store = shop.kind === 'store';
+// The line of a market document or of a shop that a filled-in form means (`store`: it may have a price and be hidden; a package's line has a count).
+export function lineFrom(f, store, id = newLineId()) {
+  const has = (k) => f[k] !== undefined && String(f[k]).trim() !== '';
   const line = { id, ...(f.item ? { item: f.item } : { name: String(f.name ?? '').trim(), kind: f.kind || 'gear' }) };
   for (const n of f.item ? choicesFor(f.item) : []) if (has(n.key) && n.options.some(([o]) => o === f[n.key])) line[n.key === 'damageType' ? 'type' : n.key] = f[n.key];
   if (store && has('price')) { const p = priceOf(f.price); line.price = typeof p === 'number' ? `${p} CP` : p; }
   if (has('qty')) line.qty = number(f.qty); else if (!store) line.qty = 1;
   if (has('note')) line.note = String(f.note).trim();
   if (f.hide && store) line.hidden = true;
+  return line;
+}
+// Adding a line: `f` is { item } of the pack or { name, kind } for a thing of its own, with the choices the item needs, price, qty, note, and `hide`: hidden in a store,
+// off the shelf in a package (whose lines the engine hides in no other way).
+export function addLine(state, shop, f, id = newLineId()) {
+  const store = shop.kind === 'store', line = lineFrom(f, store, id);
   const words = f.hide ? 'Add it, hidden from players' : isShown(shop) ? 'Add it: players see it at once' : 'Add it', go = button(state, words, { type: 'shopEdit', shop: shop.id, add: [line], ...(f.hide && !store ? { override: { [id]: { gone: true } } } : {}) });
   go.why = go.why.replace(`${id}: `, '');       // the engine names the line by its id, which says nothing here
   return go;
@@ -159,7 +169,8 @@ export function settingsOf(shop) {
       f('buys.equipment', 'Pays for equipment, percent', buys.equipment, { num: true, ph: 'No offer' }), f('buys.trade', 'Pays for trade goods and valuables, percent', buys.trade, { num: true, ph: 'No offer' }), f('buys.magic', 'Pays for magic items, percent', buys.magic, { num: true, ph: 'No offer' }),
       f('haggle.dc', 'Haggling: DC', hag.dc, { num: true, hidden: true }), f('haggle.step', 'Haggling: percent off a step', hag.step, { num: true, hidden: true }), f('haggle.bonus', 'Haggling: percent off for good roleplaying', hag.bonus, { num: true, hidden: true })] : [])];
 }
-export function saveSettings(state, shop, typed) {
+// What was typed of a shop's settings (or a store template's, markets.js) as the fields to set: only what differs.
+export function settingsSet(shop, typed) {
   const set = {}, whole = { buys: buysOf(shop.buys), haggle: haggleOf(shop.haggle) };
   for (const f of settingsOf(shop)) {
     const v = typed[f.key]; if (v === undefined || String(v).trim() === f.value) continue;
@@ -167,6 +178,10 @@ export function saveSettings(state, shop, typed) {
     if (part) set[k] = { ...(set[k] ?? whole[k]), [part]: empty && k === 'buys' ? null : number(v) };
     else set[k] = k === 'markup' ? number(v) : empty && k !== 'name' ? null : v;
   }
+  return set;
+}
+export function saveSettings(state, shop, typed) {
+  const set = settingsSet(shop, typed);
   return Object.keys(set).length ? button(state, 'Save', { type: 'shopEdit', shop: shop.id, set }) : NOTHING;
 }
 export const closeAsks = (row) => `Close ${theShop(row.name)}? ${row.shown ? 'Players lose sight of it, and its' : 'Its'} shelf, prices and offers go. Undo brings it back.`;
@@ -174,9 +189,10 @@ export const closeAsks = (row) => `Close ${theShop(row.name)}? ${row.shown ? 'Pl
 // ---------- the screen ----------
 const FILE_MOST = 4 * 1024 * 1024;       // a file no market comes near is not read into the page; the engine and the table have their own, smaller limits
 // `players()`: those at the table; `open(id)`: the storefront of a shop.
-export function initShopsDM({ mount, act, state, isDM, players, open }) {
+// `mine`: the markets of this device, { docs() , brought(id) }: read afresh when they are asked for, and told when one is sent to the game.
+export function initShopsDM({ mount, act, state, isDM, players, open, mine = null }) {
   let ed = null;       // the shop being edited: { id, tab, line: the one open, adding, pick: { item } or { own }, sure: { k, id }, f: what is typed and not sent yet, by field, bad: { at, words } }
-  let ask = null, picks = new Set(), typed = '', said = null, wait = null, sent = 0, answered = true, turn = 0, look = null;       // ask: { kind: 'show' | 'close' | 'remove', id }
+  let ask = null, picks = new Set(), typed = '', said = null, wait = null, sent = 0, answered = true, turn = 0, look = null, kept = null;       // ask: { kind: 'show' | 'close' | 'remove', id }
   mount.innerHTML = `<h3>Shops</h3><div id="sd-body"></div><input type="file" id="sd-file" accept=".json,application/json" aria-label="Market file" hidden>`;
   const body = mount.querySelector('#sd-body'), file = mount.querySelector('#sd-file');
   const btn = (k, words, { id = '', cls = '', off = false, more = '' } = {}) => `<button type="button" data-sd="${k}"${id !== '' ? ` data-id="${esc(id)}"` : ''}${cls ? ` class="${cls}"` : ''}${off ? ' disabled' : ''}${more}>${esc(words)}</button>`;
@@ -254,7 +270,8 @@ export function initShopsDM({ mount, act, state, isDM, players, open }) {
       <h4>Open a shop</h4>
       <label class="sd-name">Name <input id="sd-name" maxlength="60" autocomplete="off" placeholder="${ms.length ? 'Leave empty for the market\'s own name' : 'The Outfitter'}" value="${esc(typed)}"></label>
       <ul class="sd-list">${ms.map(market).join('')}<li class="sd-market"><p class="sd-head"><b>From nothing</b> <small>needs a name</small></p><div class="row">${btn('open', 'Empty store', { more: ` data-act="${esc('{"type":"openShop","kind":"store"}')}"` })}${btn('open', 'Empty loot package', { more: ` data-act="${esc('{"type":"openShop","kind":"loot"}')}"` })}</div></li></ul>
-      <div class="row">${btn('import', 'Import a market from a file…', { cls: ms.length ? '' : 'sd-go' })}</div>`;
+      <div class="row">${mine ? btn('mine', 'From My markets…', { cls: ms.length ? '' : 'sd-go', more: ` aria-expanded="${!!kept}"` }) : ''}${btn('import', 'Import a market from a file…', { cls: ms.length || mine ? '' : 'sd-go' })}</div>
+      ${kept ? `<div class="sd-ask" id="sd-mine" role="group" aria-label="My markets">${kept.length ? mineRows(s, kept).map((r) => `<div class="row">${btn('bring', r.words, { id: r.id, off: !!r.why })}</div>${r.why ? `<p class="note">${esc(r.why)}</p>` : ''}`).join('') : '<p>No market is kept on this device. Make one from the start page: Prep, then My markets.</p>'}</div>` : ''}`;
     const f = body.contains(document.activeElement) ? document.activeElement : null, caret = f?.matches('input:not([type=checkbox])') ? f.selectionStart : null;
     const sel = f?.id ? `#${f.id}` : f?.dataset.f ? `[data-f="${CSS.escape(f.dataset.f)}"]` : f?.dataset.pick ? `[data-pick="${CSS.escape(f.dataset.pick)}"]` : f?.dataset.act ? `[data-act="${CSS.escape(f.dataset.act)}"]` : f?.dataset.sd ? `[data-sd="${f.dataset.sd}"]${f.dataset.id ? `[data-id="${CSS.escape(f.dataset.id)}"]` : ''}` : null;
     body.innerHTML = html; filter();
@@ -298,6 +315,8 @@ export function initShopsDM({ mount, act, state, isDM, players, open }) {
     const k = b.dataset.sd, id = b.dataset.id;
     if (k === 'look') return open(id);
     if (k === 'import') { file.click(); return; }
+    if (k === 'mine') { kept = kept ? null : mine.docs(); sent = Date.now(); answered = true; draw(true); if (kept) body.querySelector('#sd-mine').scrollIntoView({ block: 'nearest' }); return; }
+    if (k === 'bring') { const d = kept?.find((x) => x.id === id); if (d) take(readMarket(state(), JSON.stringify(d)), d.name, d.id); return; }
     if (k === 'open') {
       const go = openAction(state(), JSON.parse(b.dataset.act), typed);
       if (go.why) say(go.why, true); else if (send(go.action)) { typed = ''; said = null; } else return;
@@ -312,6 +331,7 @@ export function initShopsDM({ mount, act, state, isDM, players, open }) {
     else {
       const action = k === 'all' ? showAll(id) : k === 'hide' ? hideAll(id) : k === 'picked' ? showPicked(id, picks, players()).action : k === 'closeYes' ? { type: 'closeShop', shop: id } : k === 'removeYes' ? { type: 'market', remove: id } : k === 'replace' ? wait?.action : null;
       if (!action || !send(action)) return;
+      if (k === 'replace' && wait.id) { mine.brought(wait.id); kept = null; }
       ask = null; wait = null; said = null;
     }
     draw(true);
@@ -330,12 +350,17 @@ export function initShopsDM({ mount, act, state, isDM, players, open }) {
     let r; try { r = f.size > FILE_MOST ? { problems: ['That file is too large to be a market.'] } : await f.text(); } catch { r = { problems: ['The file could not be read.'] }; }
     if (mine !== turn || !isDM() || !state()) return;       // another file, or another table, since
     if (typeof r === 'string') r = readMarket(state(), r);
-    said = null; wait = null; ask = null;
-    if (r.problems) say(`${f.name} was not imported.`, true, r.problems);
-    else if (r.sure) wait = r;
-    else if (!send(r.action)) say(`${f.name} was not sent. Choose it again.`, true);
-    draw(true); top();
+    take(r, f.name);
   });
+  // A market read, from a file or from My markets: sent, or asked about first, or its problems listed.
+  function take(r, name, id = null) {
+    said = null; wait = null; ask = null;
+    if (r.problems) say(`${name} was not imported.`, true, r.problems);
+    else if (r.sure) wait = { ...r, id };
+    else if (!send(r.action)) say(`${name} was not sent. Choose it again.`, true);
+    else if (id) { mine.brought(id); kept = null; }
+    draw(true); top();
+  }
   // After every update, with its events, before `sync`.
   function events(evs) {
     if (!isDM()) return;
@@ -345,6 +370,6 @@ export function initShopsDM({ mount, act, state, isDM, players, open }) {
       if (ev.type === 'market') { say(ev.removed ? `${ev.name} is taken out of the game.` : `${ev.name} is in the game${ev.replaced ? `, version ${ev.version} in place of ${ev.replaced}` : ''}. Players are told nothing of it.`); last = ''; }
     }
   }
-  function reset() { turn++; ask = null; ed = null; wait = null; said = null; typed = ''; look = null; picks = new Set(); answered = true; last = ''; body.innerHTML = ''; }
+  function reset() { turn++; ask = null; ed = null; wait = null; said = null; typed = ''; look = null; kept = null; picks = new Set(); answered = true; last = ''; body.innerHTML = ''; }
   return { events, sync: () => draw(), reset };
 }
