@@ -4323,6 +4323,7 @@ function showLobby(msg = '') {
   $('lobby-new').hidden = !solo;
   $('start-play').querySelector('.sc-note').textContent = solo ? 'Join a game, or continue your solo game' : 'Join a game, or play on your own';
   $('lobby-msg').textContent = msg;
+  $('lobby-card').classList.remove('invited');       // #2118: openInvite says so again
   syncWhere(); syncStartOver(); syncHost();
   $('lobby').hidden = false;
   showDesk(); { const bad = /seat code/i.test(msg); $('seat-msg').textContent = bad ? seatSays(msg) : ''; if (bad) { SS.open('play'); $('seat-form').hidden = false; $('seat-open').setAttribute('aria-expanded', 'true'); } }
@@ -4578,12 +4579,14 @@ let millBusy = false;
 async function millGo(go) {
   if (millBusy) return;
   const turn = soloGo, still = () => turn === soloGo, say = (text) => { if (still()) { $('lobby-msg').textContent = text; if (text && $('lobby').hidden) toast(text); } };       // asked for from inside a game ("Play it again"), it is told there
-  millBusy = true; $('lobby-mill').disabled = $('host-mill').disabled = true; say('Opening The Flooded Mill\u2026');
+  millBusy = true; $('lobby-mill').disabled = $('lobby-try').disabled = $('host-mill').disabled = true; say('Opening The Flooded Mill\u2026');
   try { await go(still); say(''); } catch (err) { say(String(err?.message ?? err)); }
-  millBusy = false; $('lobby-mill').disabled = $('host-mill').disabled = false;
+  millBusy = false; $('lobby-mill').disabled = $('lobby-try').disabled = $('host-mill').disabled = false;
 }
 const playMill = () => millGo(async (still) => { const key = await soloGuard(); if (!key || !still()) return; if (!(await soloMill({ still })) || !still()) return; $('lobby').hidden = true; start(localTransport({ saveKey: key })); });
-$('lobby-mill').onclick = (ev) => (hasSoloGame(windowSoloKey()) ? twoTap(ev.currentTarget, 'Tap again to replace the saved game', '', playMill) : playMill());
+const tapMill = (ev) => (hasSoloGame(windowSoloKey()) ? twoTap(ev.currentTarget, 'Tap again to replace the saved game', '', playMill) : playMill());
+$('lobby-mill').onclick = tapMill;
+$('lobby-try').onclick = (ev) => (millAt() ? tapMill(ev) : $('lobby-solo').click());       // #2118: the front page's one tap; a build without the mill starts (or goes on with) an ordinary solo game
 $('host-mill').onclick = () => millGo(async (still) => { const pick = await hostMill(); if (still()) hostWithModule(pick); });
 $('host-opt-mill').hidden = !millAt();       // Play's own is shown by showLobby
 function askToJoin(code, name) { $('lobby-withdrawn').hidden = true; lobbyAt(['Join a table', `Table ${code.toUpperCase()}`, 'Connecting'], leaveWaiting); start(serverTransport({ t: 'join', code, name })); asked = { code: code.toUpperCase(), name }; }
@@ -4601,6 +4604,7 @@ function openInvite({ code }) {
   const own = savedSession(), last = own ?? lastSession(), back = !!code && last?.code === code, held = code ? heldSeat(own, last, code) : null;
   showLobby(!code ? INVITE_BAD : back ? inviteBack(code) : `${inviteWords(code)}${held ? ` ${heldWords(held)}` : ''}`); SS.open('play');
   $('mill-play').hidden = true;       // they came to join: that is the first thing here (showLobby offers it again)
+  $('lobby-card').classList.add('invited');       // #2118: no Try it now over Join, and Join is the gold button
   if (code) { $('lobby-code').value = code; saveFront(); }
   (back ? $('lobby-rejoin') : !code ? $('lobby-code') : $('lobby-name').value.trim() ? $('lobby-join') : $('lobby-name')).focus?.({ preventScroll: true });
 }

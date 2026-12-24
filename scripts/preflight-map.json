@@ -1902,5 +1902,20 @@
     ],
     "smoke": [],
     "why": "#2113: the counts quoted in README, ROADMAP and PATH-TO-0.2 are checked against the content"
+  },
+  {
+    "when": [
+      "packages/client/index.html",
+      "packages/client/style.css",
+      "packages/client/app.js",
+      "packages/client/frontpage.png"
+    ],
+    "tests": [
+      "packages/client/test/frontpage.test.js",
+      "packages/client/test/startscreen.test.js",
+      "packages/client/test/millstart.test.js"
+    ],
+    "smoke": [],
+    "why": "#2118: the front page's sentence, picture, Try it now, secondary Join and the seat-code link are pinned by reading index.html, style.css and app.js"
   }
 ]
