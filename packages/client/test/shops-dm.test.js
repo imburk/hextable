@@ -135,7 +135,7 @@ test('goods are found by name and added, hidden or not; refusals are the engine\
   does(add({ name: 'Old map', price: '3 GP', qty: '1', note: 'Torn in half', hide: true })); assert.deepEqual([row('own-test').hidden, sent()], [true, before]);
   assert.deepEqual(D.shelfLines(s, shop())[0].name, 'Old map'); does(D.shelfButton(s, shop(), 'drop', 'own-test'));
   assert.match(add({ name: 'Old map' }).why, /needs a price/); assert.match(add({ name: ' ', price: '1 GP' }).why, /name/); assert.match(add({ name: 'Old map', price: '1 GP', qty: 'x' }).why, /qty/);
-  assert.match(add({ item: 'weapon-plus-1' }).why, /needs a base/); assert.deepEqual(D.choicesFor('weapon-plus-1').map((c) => c.key), ['base']);
+  assert.equal(add({ item: 'weapon-plus-1' }).why, "That line can't be added. Weapon, +1 needs a base."); assert.deepEqual(D.choicesFor('weapon-plus-1').map((c) => c.key), ['base']);
   assert.match(add({ item: 'potion-of-resistance' }).why, /damage type/);
   does(add({ item: 'weapon-plus-1', base: 'longsword' })); assert.deepEqual(sent().find((l) => /Longsword/.test(l[0]) && l[1] > 1500)?.slice(1), [41500, undefined]);
   go(s, D.showAll(shop(1).id)); const box = sent(1);         // a package's line kept from players is off its shelf

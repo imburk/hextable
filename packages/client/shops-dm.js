@@ -1,5 +1,5 @@
 // The DM's shop controls (docs/specs/shops.md, Decision 8, stage P6; #2123): the "Shops" part of DM tools' "Scenes and handouts" screen. The shops in the game and who has been
-// shown each, the markets, opening a shop, showing it and closing it. The first half is pure and tested in Node on what `apply()` makes; `initShopsDM` at the foot draws it.
+// shown each, the markets, opening a shop, showing it, closing it, and its Edit panel: the shelf, the place, the details. The first half is pure and tested in Node on what `apply()` makes; `initShopsDM` at the foot draws it.
 // It sends only the engine's own actions (`market`, `openShop`, `showShop`, `shopEdit`, `revealGoods`, `closeShop`), and every refusal is the engine's or its linter's sentence, asked of `apply()` on a copy.
 // A shop opens shown to nobody, and showing it is always two taps: "Show to…", then to whom.
 import { escStrict as esc } from './esc.js';
@@ -142,6 +142,7 @@ export function addLine(state, shop, f, id = newLineId()) {
   if (has('note')) line.note = String(f.note).trim();
   if (f.hide && store) line.hidden = true;
   const words = f.hide ? 'Add it, hidden from players' : isShown(shop) ? 'Add it: players see it at once' : 'Add it', go = button(state, words, { type: 'shopEdit', shop: shop.id, add: [line], ...(f.hide && !store ? { override: { [id]: { gone: true } } } : {}) });
+  go.why = go.why.replace(`${id}: `, '');       // the engine names the line by its id, which says nothing here
   // The one thing the engine's linter lets by: an item with a damage type to choose and none chosen, which nobody could then buy.
   return !go.why && choicesFor(f.item).some((n) => n.key === 'damageType') && line.type === undefined ? { ...go, why: `${CONTENT.items[f.item].name} needs a damage type.` } : go;
 }
@@ -219,7 +220,7 @@ export function initShopsDM({ mount, act, state, isDM, players, open }) {
   const goods = () => { const t = (ed.f['add:q'] ?? '').trim(); return t ? `${findGoods(t).map((g) => btn('pick', `${g.name}: ${g.says}`, { id: g.id })).join('')}${btn('pick', `"${t}", a thing of its own`)}` : ''; };
   const addTyped = (shop) => ({ ...Object.fromEntries(Object.entries(ed.f).filter(([k]) => k.startsWith('add:')).map(([k, v]) => [k.slice(4), v])), hide: ed.f['add:hide'] ?? isShown(shop), ...(ed.pick?.item ? { item: ed.pick.item } : { name: ed.f['add:q'] }) });
   function addForm(s, shop) {
-    const store = shop.kind === 'store', f = addTyped(shop), item = ed.pick?.item, v = item ? unitValue({ item }, marketEnv()) : null;
+    const store = shop.kind === 'store', f = addTyped(shop), item = ed.pick?.item, open = item ? choicesFor(item).some((n) => n.key !== 'damageType' && !f[n.key]) : false, v = item && !open ? unitValue({ item, ...(f.base ? { base: f.base } : {}), ...(f.spell ? { spell: f.spell } : {}) }, marketEnv()) : null;
     return `<div class="sd-add" data-form>${field('add:q', 'What is it?', { most: 60, ph: 'Longsword, Potion, Old map' })}
       ${!ed.pick ? `<div class="sd-goods" id="sd-goods">${goods()}</div>` : `<div class="sd-grid">${item ? choicesFor(item).map((n) => select(`add:${n.key}`, n.label, [['', 'Choose…'], ...n.options])).join('') : select('add:kind', 'Kind', LINE_KINDS.map((k) => [k, kindWord(k)]))}
         ${store ? field('add:price', 'Price', { ph: item ? (v === null ? 'By what it is' : formatCp(Math.max(1, Math.ceil((v * (shop.markup ?? 100)) / 100)))) : '5 GP' }) : ''}${field('add:qty', 'How many', { ph: store ? 'No limit' : '1', num: true })}${field('add:note', 'A line about it', { most: 120 })}</div>
@@ -273,7 +274,7 @@ export function initShopsDM({ mount, act, state, isDM, players, open }) {
     ed.bad = null; ed.sure = null; sent = Date.now(); answered = true;
     if (k === 'tab') ed.tab = id;
     else if (k === 'line') { ed.line = ed.line === id ? null : id; forget('line'); }
-    else if (k === 'adding') { ed.adding = !ed.adding; ed.pick = null; forget('add'); }
+    else if (k === 'adding') { ed.adding = !ed.adding; ed.pick = null; ed.line = null; forget('add'); forget('line'); }
     else { ed.pick = id ? { item: id } : { own: true }; if (id) ed.f['add:q'] = findGoods(ed.f['add:q']).find((g) => g.id === id)?.name ?? ed.f['add:q']; }
   }
   // Sends one change to the shop being edited, or says beside its button why the engine would not take it; what was typed for it is let go when it is sent.

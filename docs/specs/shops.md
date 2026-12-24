@@ -1073,14 +1073,25 @@ sent, hidden lines, stacks, worn armour) is #2122. The shop area's outline on th
 
 ## Build notes: P6 (the DM's shop controls; #2123)
 
-Part 1: `packages/client/shops-dm.js` (a pure half and `initShopsDM`), styled in `shop.css`. Tests: `packages/client/test/shops-dm.test.js` and a step of the smoke pass `shop`.
+`packages/client/shops-dm.js` (a pure half and `initShopsDM`), styled in `shop.css`. Tests: `packages/client/test/shops-dm.test.js` and two steps of the smoke pass `shop`.
 
-- **Where it is.** "Shops" is a section of DM tools' "Scenes and handouts" screen, not a screen of its own: DM tools' seven screens are pinned (`menusections.test.js`).
+- **Where the controls are.** "Shops" is a section of DM tools' "Scenes and handouts" screen, not a screen of its own: DM tools' seven screens are pinned (`menusections.test.js`).
 - **Nothing is shown by accident.** A shop opens hidden. "Show to…" only opens the choice (everyone, or the players ticked) and says how many lines players will see and how many stay hidden;
   a second tap shows it. A tap within half a second of the last does nothing. A newer version of a market is asked about first when a shop players have been shown reads it.
 - **Refusals.** An import is asked of `apply()` on a copy; when the linter refuses, all its sentences are listed.
 - **A store with no shop area** says so on its card: with a map in play, players shown it can look, not trade.
-- **Not built yet:** editing the shelf, choosing where a shop is, and "My markets".
+- **Edit** on a shop's card has three pages: Shelf (Contents for a package), Place, Details. Only what was typed is sent, laid over the shop as it is then, so a sale made while the DM
+  types a price still counts. An empty price or count gives the line back its own.
+- **Place.** A store is put in one of the map's shop areas, a package at one of its objects (chests, crates and piles first, doors left out), or nowhere. With no areas it says that one is
+  drawn in the map editor (P6a).
+- **Taking a line off** is `override { gone }`, so it is listed under "Taken off" and comes back with its price and count; only a line of the shop's own can then be removed for good.
+- **Hidden or shown** is for a store's own lines (`revealGoods`). A line from a market's list can only be taken off. A package's line kept from players is one off its shelf.
+- **Nothing is put before players by one tap.** In a shop they have been shown, showing a hidden line or bringing one back asks first, and a new line starts hidden unless the DM unticks it.
+- **A new line's id is random** (`own-` and eight letters): players are sent the ids of the lines they see, and one numbered after the name would tell of a hidden namesake.
+- **Not built:** choosing a store's lists or its keeper, a picture, and "My markets".
+- **Found in the engine, not changed here.** (1) Once a special of a store has sold out its own `qty` is 0, and every later `shopEdit { add }` there is refused ("qty must be a whole number
+  from 1 to 9999") until that line is removed. (2) `revealGoods { hide }` takes a package's line, after which `shopEdit { add }` is refused ("only a special can be hidden"). (3) Adding or changing a
+  hidden line sends players `shopChanged`, though nothing they see changed. (4) The linter lets a line by whose item needs a damage type and has none; the panel refuses it.
 
 ## Build notes: P1, the SRD's prices as data (#563)
 
