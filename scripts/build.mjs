@@ -1,6 +1,6 @@
 // Assembles the static site in dist/: the client files, with the rules engine
 // copied in as ./shared so the browser can import it with relative paths.
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
 rmSync("dist", { recursive: true, force: true });
@@ -20,6 +20,21 @@ if (!existsSync("dist/modulezip.js")) throw new Error("dist/modulezip.js is miss
 for (const f of ["kaykit-adventurers/Knight.glb", "kaykit-rig-medium/Rig_Medium.glb", "quaternius-monsters/Big_Orc.glb", "CREDITS.md"])
   if (!existsSync(`dist/models/${f}`)) throw new Error(`dist/models/${f} is missing: the creature models did not build in`);
 console.log("Built dist/");
+
+// The example adventure, The Flooded Mill (#2112): its folder built by the module script into dist/adventures/, so Play and Host start it in one tap (millstart.js). The script lints it (a problem fails the
+// build) and writes the same bytes for the same folder. The page is told by <meta name="hextable-mill" content="<path>">: with no such line (a build without the folder or the script: the
+// Docker image copies neither yet) the two buttons stay hidden, and the build says so.
+const MILL = "adventures/flooded-mill.hextable-adventure.zip";
+if (existsSync("scripts/adventure.mjs") && existsSync("examples/adventures/flooded-mill/adventure.json")) {
+  const { run } = await import("./adventure.mjs");
+  mkdirSync("dist/adventures", { recursive: true });
+  const r = await run(["build", "examples/adventures/flooded-mill", "-o", `dist/${MILL}`]);
+  if (r.code) throw new Error(`The Flooded Mill did not build: ${r.stderr.join(" ")}`);
+  const html = readFileSync("dist/index.html", "utf8");
+  if (!html.includes('<meta charset="utf-8">')) throw new Error("dist/index.html has no meta charset to put the adventure's address after");
+  writeFileSync("dist/index.html", html.replace('<meta charset="utf-8">', () => `<meta charset="utf-8">\n<meta name="hextable-mill" content="${MILL}">`));
+  console.log(`Built dist/${MILL}`);
+} else console.warn("The Flooded Mill was not built (scripts/adventure.mjs or examples/adventures/flooded-mill is missing): Play and Host will not offer it.");
 
 // dist/build.json says which change this build is: { commit, when, pr?, subject?, source }. The game reads it for About and the feedback
 // report; the table server answers /build.json itself from its own environment when it can (packages/server/src/build-info.js).

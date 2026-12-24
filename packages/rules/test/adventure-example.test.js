@@ -87,7 +87,7 @@ test("the example places its gate scene and its ledger page, and lists by place 
   assert.deepEqual(list.map((p) => [p.name, p.items.map((i) => i.id)]), [
     ["Mill yard", ["gate"]],
     ["Cellar", ["n-cellar", "cellar-rats", "ledger"]],
-    ["Grain loft", ["n-loft", "loft-goblins"]],
+    ["Grain loft", ["n-loft", "loft-goblins", "ending"]],
   ]);
   assert.match(data.handouts[0].found, /Search/);
   assert.doesNotMatch(adventure("lint", FOLDER).out, /no place given/);

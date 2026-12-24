@@ -109,7 +109,8 @@
       "monster": "commoner",
       "roleplay": "Frightened, and ashamed he let the goblins in for a sack of coin.",
       "scenes": [
-        "gate"
+        "gate",
+        "ending"
       ]
     }
   ],
@@ -126,6 +127,19 @@
       ],
       "notes": "Oswin pays 10 GP each if the cellar is cleared. He will not mention the loft unless pressed (Insight).",
       "readAloud": "@text/gate.txt"
+    },
+    {
+      "id": "ending",
+      "title": "The water goes down",
+      "at": {
+        "map": "mill",
+        "region": "loft"
+      },
+      "present": [
+        "miller"
+      ],
+      "notes": "Open it when the sluice lever in the loft is pushed back up. Oswin pays the 10 GP each he promised, and says what he did if the party shows him the ledger page.",
+      "readAloud": "The lever groans and the sluice gate drops. Below you the roar of the water fades to a trickle, and the flood starts to drain out of the cellar. Oswin stands in the wet yard with his cap in his hands. \"I took their coin and let them in,\" he says. \"I am sorry. You have saved the mill.\" He counts ten gold pieces into each of your palms, and by nightfall the great wheel is turning again."
     }
   ],
   "handouts": [
@@ -150,7 +164,7 @@
       },
       "title": "The cellar",
       "readAloud": "Knee-deep black water. Something swims.",
-      "dm": "The water is difficult terrain in the editor's paint."
+      "dm": "The ladder just inside the mill door comes down here. The water at the south end is 5 feet deep; the rest is wet stone."
     },
     {
       "id": "n-loft",
