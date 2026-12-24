@@ -181,6 +181,17 @@ test("the DM puts a pack, replaces it, removes it: each member is told only when
   assert.deepEqual(sizes(), n, "and nothing after");
 });
 
+test("the frame carries what the party's creatures carry (`items`) when the sheet has it, is sent again when only that changed, and has no such key when there is none (#2128)", () => {
+  const { r, w } = seat(), sword = structuredClone(PACK.manifest); sword.byItem = { longsword: "wolf-m" };
+  r.pack.list = PACK.manifest; w.tables.modelsChanged(w.code);
+  assert.ok(!("items" in frames(w, "Pat").at(-1)));
+  const n = frames(w, "Pat").length, carried = Object.values(w.state.entities).some((e) => e.side === "party" && Array.isArray(e.hands) && (e.attacks ?? []).some((a) => a.weapon === "longsword"));
+  assert.ok(carried, "somebody in the party carries a longsword");
+  r.pack.list = sword; w.tables.modelsChanged(w.code);
+  assert.equal(frames(w, "Pat").length, n + 1, "only the items changed");
+  const f = frames(w, "Pat").at(-1); assert.equal(f.models[f.items.longsword].ref, WOLF);
+});
+
 test("a failure in the model code never stops an update being sent", () => {
   const boom = { calls: 0 };
   const res = twinRun({ players: ["Pat"], tables: () => ({ modelHooks: { sheet: () => { boom.calls++; throw new Error("the sheet is broken"); }, saved: () => { throw new Error("no"); } } }),

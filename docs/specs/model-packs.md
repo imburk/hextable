@@ -230,8 +230,7 @@ gains `items: { key: index }`, made from that player's own view: what the party'
 - `handslots.js` is fetched when the first model is drawn. The table's items are held by the theme's figures too, so a pack of items alone works with the shipped heroes.
 - **The sheet.** `items` is there only when there is one, and `sheetOf(..., { foes })` is true for the DM's own screen alone; left out it is the players' answer, the party's side only. The DM's upload loop
   (`app.js`) asks with it left out, so a file only a foe's weapon needs is not put on the server: a DM on a second device, without the pack, sees that foe's fist empty.
-- **Not done: hosted tables.** `tables.js` copies `models`, `rigs`, `by` and `objects` into the `models` frame and drops `items`, and it is not in #2128's list. Until it passes `items` on, a player at a
-  hosted table sees the hands open and close and no item in them. A solo game and a DM with the pack on the device are not affected.
+- **Hosted tables.** The `models` frame (`tables.js`, `tellModels`) carries `items` when the sheet has it, and no key when it has none, so a pack with no items sends the frame it always did.
 
 ## Stages (three jobs; each file list is the job's `**Files:**`)
 

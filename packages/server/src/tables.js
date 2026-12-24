@@ -561,11 +561,11 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       if (!list.length) return;
       const sheet = modelHooks.sheet(t, m, state);       // `state`: what this member was just sent, so the view is not built a second time
       const has = !!sheet && Array.isArray(sheet.models) && sheet.models.length > 0;
-      const next = has ? JSON.stringify({ models: sheet.models, rigs: sheet.rigs, by: sheet.by, objects: sheet.objects }) : null;
+      const next = has ? JSON.stringify({ models: sheet.models, rigs: sheet.rigs, by: sheet.by, objects: sheet.objects, items: sheet.items }) : null;       // `items`: what the party's creatures carry (#2128); none, no key
       for (const c of list) {
         const prev = modelsSent.get(c) ?? null;
         if (next === prev && !(force && has)) continue;
-        c.send({ t: "models", ...(has ? { models: sheet.models, rigs: sheet.rigs, by: sheet.by, objects: sheet.objects } : NO_MODELS) });
+        c.send({ t: "models", ...(has ? { models: sheet.models, rigs: sheet.rigs, by: sheet.by, objects: sheet.objects, ...(sheet.items ? { items: sheet.items } : {}) } : NO_MODELS) });
         modelsSent.set(c, next);
       }
     } catch (err) { console.error(`Table ${t.code}: the models frame was not sent: ${String(err?.message ?? err).slice(0, 200)}`); }
