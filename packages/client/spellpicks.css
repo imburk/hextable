@@ -1,0 +1,30 @@
+/* The one list of spells (spellpicks.js; docs/specs/spells-on-the-sheet.md): every row, header and the bar has a fixed height, so a tap can change words and boxes and move nothing. */
+.sp-list { --bar-h: 93px; --grp-h: 34px; --lvl-h: 26px; }
+.sp-list .sp-bar { position: sticky; top: 0; z-index: 3; height: var(--bar-h); overflow: hidden; background: var(--panel); border-bottom: 1px solid var(--line); padding: 8px 0 6px; box-sizing: border-box; }
+.sp-bar .need { font: 600 19px/24px var(--display, inherit); height: 24px; } .sp-bar .need.done { color: var(--good); }
+.sp-bar .parts { font-size: 14px; line-height: 18px; height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-bar .msg { font-size: 13px; line-height: 18px; height: 36px; color: var(--muted); overflow: hidden; }
+.sp-list .caster { color: var(--muted); font-size: 13px; margin: 8px 0 0; } .sp-list .caster b { color: var(--ink); }
+.qb .acc-body .sp-list .sp-grp { margin-top: 14px; }
+/* A header sticks under the bar and the next one pushes it up: each is inside its own group (or spell level). */
+.qb .acc-body .sp-list h3 { display: flex; position: sticky; top: var(--bar-h); z-index: 2; height: var(--grp-h); box-sizing: border-box; margin: 0; padding: 0; gap: 10px; align-items: center; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 15px; }
+.sp-list h3 .ttl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-list h3 .cnt { flex: none; font: 400 13px var(--body, inherit); letter-spacing: 0; text-transform: none; color: var(--muted); font-variant-numeric: tabular-nums; } .sp-list h3 .cnt.full { color: var(--good); } .sp-list h3 .cnt.over { color: var(--bad); }
+.sp-list .rule { color: var(--muted); font-size: 13px; margin: 6px 0 4px; }
+.sp-list .sp-lv { margin-top: 6px; }
+.sp-list .sp-lvl { position: sticky; top: calc(var(--bar-h) + var(--grp-h)); z-index: 1; height: var(--lvl-h); line-height: var(--lvl-h); margin: 0; padding: 0 6px; background: var(--panel-2); font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.sp-list .sp-row { display: flex; align-items: center; height: 52px; box-sizing: border-box; border-bottom: 1px solid var(--line); }
+.sp-list .pick { flex: 1; min-width: 0; height: 51px; min-height: 0; margin: 0; padding: 0; display: flex; align-items: center; gap: 12px; background: none; border: 0; color: var(--ink); font: inherit; text-align: left; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.sp-list button.pick { cursor: pointer; }
+.sp-list .pick:focus-visible, .sp-list .star:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius); }
+.sp-list .box, .sp-list .gift { width: 30px; height: 30px; flex: none; box-sizing: border-box; }
+.sp-list .box { border: 2px solid var(--muted); border-radius: 7px; display: grid; place-items: center; font: 700 16px/1 var(--body, inherit); font-variant-numeric: tabular-nums; }
+.sp-list .box.old { border-color: var(--ink); color: var(--ink); } .sp-list .box.new { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); } .sp-list .box.gone { border-style: dashed; }
+.sp-list .txt { min-width: 0; flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.sp-list .nm { display: flex; min-width: 0; font-weight: 600; white-space: nowrap; align-items: center; } .sp-list .nm .nn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sp-list .nm .lt { flex: none; white-space: pre; font-weight: 400; color: var(--muted); } .sp-list .nm .chip { flex: none; margin-left: 6px; }
+.sp-list .sub { font-size: 12px; line-height: 15px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sp-list .sub:empty { display: none; }
+.sp-list .dim .nm { color: var(--muted); font-weight: 400; }
+.sp-list .star { width: 44px; height: 44px; min-height: 44px; flex: none; margin: 0; padding: 0; background: none; border: 0; font-size: 22px; line-height: 1; color: var(--accent); cursor: pointer; touch-action: manipulation; }
+.sp-list .star[aria-pressed="false"] { color: var(--muted); } .sp-list .star[aria-disabled="true"] { opacity: .35; }
+.sp-list .ibtn { flex: none; }

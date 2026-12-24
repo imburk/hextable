@@ -1,0 +1,173 @@
+// The one list of spells (spellpicks.js; docs/specs/spells-on-the-sheet.md, SS3): its rows, its boxes by the moment, its counts and words, and that no tap moves a row.
+// The client imports the rules as ./shared, so the test lays the two side by side in a temporary folder, as buildsheet.test.js does. Not looked at in a browser.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'spellpicks-'));
+cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
+cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
+after(() => rmSync(tmp, { recursive: true, force: true }));
+const load = (f) => import(pathToFileURL(join(tmp, f)));
+const { spellModel, tapSpell, settle, mayChange, takePicks } = await load('spellpicks.js');
+const { validate, spellChanges } = await load('shared/derive.js');
+const { CONTENT } = await load('shared/content/index.js');
+const { SPELL_PICKS } = await load('builddefaults.js');
+
+const A = { str: 10, dex: 14, con: 14, int: 16, wis: 16, cha: 16 };
+const MI = (list, spells, at) => ({ id: 'magic-initiate', at: 'background', list, ability: 'wis', spells, ...(at ? { spellsAt: at } : {}) });
+const wren = { name: 'Wren', class: 'wizard', level: 4, subclass: 'evoker', abilities: A, skills: ['arcana', 'history'],
+  spells: ['fire-bolt', 'light', 'mage-hand', 'ray-of-frost', 'magic-missile', 'shield', 'mage-armor', 'sleep', 'detect-magic', 'web', 'misty-step'],
+  spellsAt: { 'fire-bolt': 1, light: 1, 'mage-hand': 1, 'ray-of-frost': 4, 'magic-missile': 1 },
+  book: ['magic-missile', 'shield', 'mage-armor', 'detect-magic', 'sleep', 'feather-fall', 'thunderwave', 'burning-hands', 'misty-step', 'web', 'scorching-ray', 'invisibility'].map((id, i) => ({ id, at: i < 6 ? 1 : i < 8 ? 2 : i < 10 ? 3 : 4 })) };
+const brenna = { name: 'Brenna', class: 'cleric', level: 2, abilities: A, skills: ['insight', 'religion'], spells: ['guidance', 'sacred-flame', 'thaumaturgy', 'bless', 'healing-word', 'guiding-bolt', 'command', 'sanctuary'] };
+const up = (s, patch = {}) => ({ ...structuredClone(s), level: s.level + 1, ...patch });
+const G = (M, id) => M.groups.find((g) => g.id === id), R = (M, g, id) => G(M, g)?.rows.find((r) => r.id === id);
+const places = (M) => M.groups.map((g) => `${g.id}:${g.title}:${g.hint}:${g.rows.map((r) => `${r.id}${r.name}${r.tag}`).join()}`).join('\n');
+const tap = (ctx, s, g, id, star) => { const r = tapSpell(ctx, s, g, id, star); assert.ok(r.sheet, `${id}: ${r.say}`); return r.sheet; };
+
+test('the list: one Cantrips group, every spell once, by level and then name; a level tag on each', () => {
+  const ctx = { before: wren, moment: 'level' }, M = spellModel(ctx, up(wren));
+  assert.deepEqual(M.groups.map((g) => g.title), ['Cantrips', 'Spellbook', 'Always prepared'].slice(0, M.groups.length));
+  for (const g of M.groups) {
+    assert.equal(new Set(g.rows.map((r) => r.id)).size, g.rows.length);
+    assert.deepEqual(g.rows.map((r) => r.id), [...g.rows].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)).map((r) => r.id));
+  }
+  assert.ok(G(M, 'cantrips').rows.every((r) => r.level === 0 && r.tag === '(cantrip)'));
+  assert.equal(R(M, 'class:wizard', 'fireball').tag, '(lvl 3)');
+  assert.equal(G(M, 'class:wizard').rows.length, Object.values(CONTENT.spells).filter((s) => s.classes.includes('wizard') && s.level >= 1 && s.level <= 3).length);
+});
+
+test('a box: the level it was chosen at, a dash where none was kept, the new level on a new choice, empty otherwise; an earlier one says when it can change', () => {
+  const ctx = { before: wren, moment: 'level' }; let s = up(wren), M = spellModel(ctx, s);
+  assert.deepEqual([R(M, 'cantrips', 'ray-of-frost').box, R(M, 'cantrips', 'ray-of-frost').at], ['old', '4']);
+  assert.equal(R(M, 'cantrips', 'ray-of-frost').why, 'One Wizard cantrip can change after a Long Rest.');
+  assert.match(R(M, 'class:wizard', 'sleep').why, /^The spellbook only grows\./);
+  assert.equal(R(M, 'class:wizard', 'fireball').box, 'empty');
+  s = tap(ctx, s, 'class:wizard', 'fireball'); M = spellModel(ctx, s);
+  assert.deepEqual([R(M, 'class:wizard', 'fireball').box, R(M, 'class:wizard', 'fireball').at], ['new', '5']);
+  assert.equal(R(M, 'class:wizard', 'fireball').label, 'Fireball, level 3 spell, chosen now at level 5');
+  const C = spellModel({ before: brenna, moment: 'level' }, up(brenna, { subclass: 'life' }));
+  assert.equal(R(C, 'cantrips', 'guidance').at, '–');
+  assert.match(R(C, 'cantrips', 'guidance').label, /chosen before levels were kept/);
+});
+
+test('the star: only from the book, up to the number; at a level-up an earlier one stays', () => {
+  const ctx = { before: wren, moment: 'level' }; let s = up(wren);
+  assert.equal(tapSpell(ctx, s, 'class:wizard', 'fireball', true).say, 'Prepare spells from your spellbook only.');
+  assert.equal(tapSpell(ctx, s, 'class:wizard', 'sleep', true).say, 'Prepared spells change after a Long Rest, from your spellbook; one after a Short Rest.');
+  assert.match(spellModel(ctx, s).top, /^Choose \d+ more$/);
+  s = tap(ctx, s, 'class:wizard', 'fireball'); s = tap(ctx, s, 'class:wizard', 'fireball', true);
+  assert.ok(R(spellModel(ctx, s), 'class:wizard', 'fireball').star.on);
+  s = tap(ctx, s, 'class:wizard', 'fireball');         // taken out of the book again: it is not prepared either
+  assert.ok(!s.spells.includes('fireball') && !s.book.some((x) => x.id === 'fireball'));
+  assert.deepEqual(s, up(wren), 'taking back leaves the sheet as it was');
+});
+
+test('a level-up of a Cleric: one cantrip may be given up, not two; it is kept again by a tap; a domain spell gives its place back and is a row without a box', () => {
+  const ctx = { before: brenna, moment: 'level' }; let s = up(brenna, { subclass: 'life' }), M = spellModel(ctx, s);
+  assert.ok(!R(M, 'class:cleric', 'bless') && R(M, 'always', 'bless').box === 'always');
+  assert.match(R(M, 'always', 'bless').sub, /Life Domain · from level 3/);
+  s = tap(ctx, s, 'cantrips', 'guidance'); M = spellModel(ctx, s);
+  assert.equal(R(M, 'cantrips', 'guidance').box, 'gone');
+  assert.match(M.parts, /1 cantrip/);
+  assert.match(tapSpell(ctx, s, 'cantrips', 'sacred-flame').say, /^That swap is used/);
+  s = tap(ctx, s, 'cantrips', 'light');
+  assert.match(tapSpell(ctx, s, 'cantrips', 'guidance').say, /full/);
+  s = tap(ctx, s, 'cantrips', 'light'); s = tap(ctx, s, 'cantrips', 'guidance');
+  assert.equal(R(spellModel(ctx, s), 'cantrips', 'guidance').box, 'old');
+  assert.equal(tapSpell(ctx, s, 'class:cleric', 'command').say, 'Prepared spells change after a Long Rest.');
+});
+
+test('no tap changes any row\'s place: every row of every group tapped, box and star, at each moment', () => {
+  const sheets = [[{ before: null, moment: 'new' }, { ...up(wren), spells: [], spellsAt: undefined, book: undefined }], [{ before: wren, moment: 'level' }, up(wren)], [{ before: brenna, moment: 'level' }, up(brenna, { subclass: 'life' })],
+    [{ before: wren, moment: 'long' }, structuredClone(wren)], [{ before: wren, moment: 'short' }, structuredClone(wren)], [{ before: brenna, moment: 'long' }, structuredClone(brenna)], [{ before: wren, moment: 'other' }, structuredClone(wren)], [{ before: wren, moment: 'correct' }, structuredClone(wren)]];
+  for (const [ctx, s0] of sheets) {
+    for (const k of Object.keys(s0)) if (s0[k] === undefined) delete s0[k];
+    let s = s0, taken = 0; const was = places(spellModel(ctx, s));
+    const rows = spellModel(ctx, s).groups.flatMap((g) => g.rows.filter((_, i) => i % 7 === 0 || i < 3).map((r) => [g.id, r.id, !!r.star]));
+    for (const [g, id, star] of rows) for (const st of star ? [false, true] : [false]) {
+      const r = tapSpell(ctx, s, g, id, st); if (r.sheet) { s = r.sheet; taken++; }
+      assert.equal(places(spellModel(ctx, s)), was, `${ctx.moment}: a tap on ${id} moved a row`);
+      if (ctx.before && ctx.moment !== 'other') assert.deepEqual(spellChanges(ctx.before, settle(ctx, s), ctx.moment), [], `${ctx.moment}: ${id}`);
+    }
+    assert.equal(taken > 0, ctx.moment !== 'other', ctx.moment);
+  }
+});
+
+test('whatever is tapped at a level-up, the engine takes the sheet: every casting class, 1 to 20', () => {
+  for (const c of Object.values(CONTENT.classes).filter((x) => x.casting)) {
+    let s = { name: 'T', class: c.id, level: 1, abilities: A, skills: [] }, seed = 7;
+    const rnd = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    s = settle({ before: null, moment: 'new' }, takePicks({ before: null, moment: 'new' }, s, () => SPELL_PICKS[c.id]));
+    for (let l = 2; l <= 20; l++) {
+      const ctx = { before: s, moment: 'level' }; let d = up(s, l >= 3 ? { subclass: c.subclass.id } : {});
+      const spell = (list) => list.filter((p) => /prepares|knows|spell list|spellbook|casts spells|spellsAt/.test(p));
+      for (let i = 0; i < 14; i++) { const M = spellModel(ctx, d), g = M.groups[rnd(M.groups.length)]; if (!g?.rows.length) continue; const r = g.rows[rnd(g.rows.length)], t = tapSpell(ctx, d, g.id, r.id, !!r.star && rnd(2) === 1); if (t.sheet) d = t.sheet; }
+      const kept = settle(ctx, d);
+      assert.deepEqual(spellChanges(s, kept, 'level'), [], `${c.id} ${l}`);
+      assert.deepEqual(spell(validate(kept)), [], `${c.id} ${l}`);
+      s = kept;
+    }
+  }
+});
+
+test('a new character: every pick is at the level built, the book too; the count bar says what is open and then All chosen', () => {
+  const ctx = { before: null, moment: 'new' }; let s = { name: 'N', class: 'wizard', level: 5, abilities: A, skills: ['arcana', 'history'], subclass: 'evoker' };
+  let M = spellModel(ctx, s);
+  assert.equal(M.top, `Choose ${M.need} more`);
+  assert.match(M.parts, /^4 cantrips · 17 book · 9 to prepare$/);
+  s = tap(ctx, s, 'cantrips', 'fire-bolt'); s = tap(ctx, s, 'class:wizard', 'fireball'); s = tap(ctx, s, 'class:wizard', 'fireball', true);
+  const kept = settle(ctx, s);
+  assert.deepEqual(kept.spellsAt, { 'fire-bolt': 5, fireball: 5 }); assert.deepEqual(kept.book, [{ id: 'fireball', at: 5 }]);
+  for (const g of ['cantrips', 'class:wizard']) for (const r of G(spellModel(ctx, s), g).rows) { if (r.box === 'empty') s = tapSpell(ctx, s, g, r.id).sheet ?? s; if (r.star && !r.star.on) s = tapSpell(ctx, s, g, r.id, true).sheet ?? s; }
+  M = spellModel(ctx, s);
+  assert.deepEqual([M.top, M.need, M.parts], ['All chosen', 0, '']);
+  assert.deepEqual(validate(settle(ctx, s)).filter((p) => /spell|cantrip/i.test(p)), []);
+  assert.match(tapSpell(ctx, s, 'cantrips', G(M, 'cantrips').rows.find((r) => r.box === 'empty').id).say, /^Full: 4 of 4\./);
+});
+
+test('Magic Initiate shares the Cantrips group, has a group for its level 1 spell, and swaps one of its spells at any level', () => {
+  const s0 = { ...structuredClone(wren), feats: [MI('cleric', ['guidance', 'sacred-flame', 'bless'], { guidance: 1, 'sacred-flame': 1, bless: 1 })] };
+  const ctx = { before: s0, moment: 'level' }; let s = up(s0), M = spellModel(ctx, s);
+  const mi = M.groups.find((g) => g.id.startsWith('feat:'));
+  assert.equal(G(M, 'cantrips').cap, 6); assert.match(R(M, 'cantrips', 'guidance').sub, /Magic Initiate · Cleric · WIS/);
+  assert.equal(mi.title, 'Level 1 spell · Magic Initiate (Cleric)'); assert.equal(R(M, mi.id, 'bless').at, '1');
+  assert.equal(R(M, 'cantrips', 'resistance').sub, 'Cleric list · Magic Initiate');
+  s = tap(ctx, s, 'cantrips', 'guidance');
+  assert.match(tapSpell(ctx, s, mi.id, 'bless').say, /^That swap is used/);
+  s = tap(ctx, s, 'cantrips', 'resistance');
+  assert.deepEqual(s.feats[0].spells.sort(), ['bless', 'resistance', 'sacred-flame']);
+  assert.deepEqual(spellChanges(s0, settle(ctx, s), 'level'), []);
+});
+
+test('the High Elf\'s cantrip is a pick of the same group, and stays at a level-up', () => {
+  const base = { name: 'E', class: 'fighter', level: 1, abilities: A, skills: ['athletics', 'perception'], species: { id: 'elf', lineage: 'high-elf', ability: 'int' } }, ctx = { before: null, moment: 'new' };
+  let M = spellModel(ctx, base);
+  assert.equal(M.parts, '1 cantrip');
+  const s = tap(ctx, base, 'cantrips', 'light');
+  assert.equal(s.species.spells.prestidigitation, 'light');
+  const kept = settle(ctx, s); assert.deepEqual(kept.species.spellsAt, { light: 1 });
+  M = spellModel({ before: kept, moment: 'level' }, up(kept));
+  assert.equal(M.need, 0); assert.equal(R(M, 'cantrips', 'light').why, 'This cantrip can change after a Long Rest.');
+});
+
+test('each moment lists only what it can use: after a Long Rest the book and the Wizard cantrips; at any other time what the character has', () => {
+  const long = spellModel({ before: wren, moment: 'long' }, wren), other = spellModel({ before: wren, moment: 'other' }, wren);
+  assert.equal(G(long, 'class:wizard').rows.length, 12);
+  assert.ok(G(long, 'cantrips').rows.length > 10);
+  assert.equal(G(other, 'class:wizard').title, 'Prepared spells'); assert.equal(G(other, 'class:wizard').rows.length, 7); assert.equal(G(other, 'cantrips').rows.length, 4);
+  assert.match(tapSpell({ before: wren, moment: 'other' }, wren, 'cantrips', 'light').say, /^Nothing can change now\./);
+  assert.equal(mayChange('paladin', 5, 'prepared', 'long'), 1); assert.equal(mayChange('cleric', 5, 'prepared', 'long'), Infinity); assert.equal(mayChange('wizard', 4, 'prepared', 'short'), 0); assert.equal(mayChange('bard', 5, 'prepared', 'level'), 1);
+});
+
+test('a correction that leaves the book alone sends none back changed; levels and book stay', () => {
+  const ctx = { before: wren, moment: 'correct' };
+  const kept = settle(ctx, structuredClone(wren));
+  assert.deepEqual([kept.spellsAt, kept.book], [wren.spellsAt, wren.book]);
+  const s = settle(ctx, tap(ctx, tap(ctx, structuredClone(wren), 'cantrips', 'light'), 'cantrips', 'dancing-lights'));
+  assert.equal(s.spellsAt['dancing-lights'], 4); assert.ok(!('light' in s.spellsAt));
+});

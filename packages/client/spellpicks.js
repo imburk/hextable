@@ -1,0 +1,318 @@
+// The one list of spells on a sheet (docs/specs/spells-on-the-sheet.md, SS3): which rows it has, what stands in each box, what a tap does, and the words. Pure but for `spellList`,
+// which draws it with the page pieces it is given. It decides no rule: whether a spell may be given up or taken is asked of the engine's `spellChanges` on the sheet as it would be
+// after the tap, a book's room is `bookRoom`, and the level in a box is the one `keepSpellLevels` will record.
+//   ctx     { before, moment, used? }: the sheet the sitting began with (null for a new character) and the moment: 'new', 'level', 'long', 'short', 'correct' or 'other' (nothing changes)
+//   sheet   the sheet as it stands in the sitting. A spell given up is one that `before` has and `sheet` has not: nothing else is kept, so a tap is a new sheet and no more.
+import { CONTENT } from './shared/content/index.js';
+import { bookRoom, classesOf, featuresOf, keepSpellLevels, levelOf, speciesFeatures, spellChanges, spellDiff, spellWindow, subclassOf } from './shared/derive.js';
+
+const nice = (id) => String(id).split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+const spellOf = (id) => (Object.hasOwn(CONTENT.spells, id) ? CONTENT.spells[id] : null);
+const cname = (id) => CONTENT.classes[id]?.name ?? nice(id);
+const list = (v) => (v === undefined || v === null ? [] : [v].flat());
+const byName = (a, b) => a.level - b.level || a.name.localeCompare(b.name);
+export const LEGEND = 'The number in a box is the level you chose the spell at. Tap ⓘ to read a spell.';
+
+// ---------- where a sheet's chosen spells come from ----------
+// Each class that casts, as the build sheet and `validate` count it: { i, c, cast, level, lists, top, cantrips, prepared }.
+export function castersOf(sheet) {
+  const feats = featuresOf(sheet);
+  return classesOf(sheet).filter((k) => k.c?.casting).map((k) => {
+    const cast = k.c.casting, own = feats.filter((x) => x.cls.i === k.i).map((x) => x.f.grants).filter(Boolean);
+    return { i: k.i, k, c: k.c, cast, level: k.level, lists: new Set([k.c.id, ...own.flatMap((g) => g.spellLists ?? [])]), top: cast.kind === 'pact' ? cast.slotLevel[k.level - 1] : cast.slots[k.level - 1].length,
+      cantrips: cast.cantrips[k.level - 1] + own.reduce((n, g) => n + (g.cantrips ?? 0), 0), prepared: cast.prepared[k.level - 1] };
+  });
+}
+// Every source: { key, kind, name, tag, cap(level of the spell) , offers(spell), ... }. `key` is the one `spellDiff` gives the list.
+function sourcesOf(sheet) {
+  const out = castersOf(sheet).map((q) => ({ ...q, key: `class:${q.c.id}`, kind: 'class', name: q.c.name, tag: q.c.name, room: bookRoom(q.k),
+    offers: (s) => s.level <= q.top && s.classes.some((c) => q.lists.has(c)), cap: (lv) => (lv === 0 ? q.cantrips : q.prepared) }));
+  for (const x of Array.isArray(sheet.feats) ? sheet.feats : []) {
+    const def = CONTENT.feats[x?.id], p = def?.spellPick;
+    if (!p) continue;
+    const from = x.list ? ` (${cname(x.list)})` : '';
+    out.push({ key: `feat:${x.at}:${x.id}`, kind: 'feat', at: x.at, name: `${def.name}${from}`, short: def.name, tag: [def.name, x.list && cname(x.list), x.ability?.toUpperCase()].filter(Boolean).join(' · '), list: x.list,
+      offers: (s) => !!x.list && s.level <= 1 && s.classes.includes(x.list), cap: (lv) => (lv === 0 ? p.cantrips : p.level1) });
+  }
+  for (const y of speciesFeatures(sheet)) {
+    const p = y.f.grants?.innate?.pick;
+    if (!p || y.f.options) continue;
+    out.push({ key: `species:${y.key}`, kind: 'species', pick: y.key, level: p.level, name: y.f.name, tag: [y.f.name, sheet.species.ability?.toUpperCase()].filter(Boolean).join(' · '), list: p.list, fallback: y.f.grants.innate.spells ?? [],
+      offers: (s) => s.level === p.level && s.classes.includes(p.list), cap: (lv) => (lv === p.level ? p.n : 0) });
+  }
+  return out;
+}
+// The part of a sheet that holds a source's spells.
+const holder = (sheet, src) => (src.kind === 'class' ? (Array.isArray(sheet.classes) ? sheet.classes.find((k) => `class:${k.class}` === src.key) : `class:${sheet.class}` === src.key ? sheet : null)
+  : src.kind === 'feat' ? (sheet.feats ?? []).find((x) => `feat:${x.at}:${x.id}` === src.key) : sheet.species);
+// `loose`: a species pick not made yet is not read as the one it has until it is.
+const idsOf = (sheet, src, loose = false) => { const h = sheet && holder(sheet, src); return !h ? [] : src.kind !== 'species' ? list(h.spells) : h.spells?.[src.pick] !== undefined ? list(h.spells[src.pick]) : loose ? [] : src.fallback; };
+const isCantrip = (id) => spellOf(id)?.level === 0;
+const partIds = (ids, cantrip) => ids.filter((id) => isCantrip(id) === cantrip);
+// A Wizard's book; one from before books were kept is read as holding the prepared spells (as the engine reads it).
+const bookOf = (sheet, src) => { const h = sheet && holder(sheet, src); return !h ? [] : Array.isArray(h.book) ? h.book : partIds(list(h.spells), false).map((id) => ({ id })); };
+
+// A copy of the sheet with a source's spells (and book) set. The spells it began with keep their order, so putting one back leaves the sheet as it was.
+function withIds(ctx, sheet, src, ids, book) {
+  const out = structuredClone(sheet), h = holder(out, src), old = idsOf(ctx.before, src), sorted = [...old.filter((id) => ids.includes(id)), ...ids.filter((id) => !old.includes(id))];
+  if (src.kind === 'species') { const spells = { ...h.spells }; if (sorted.length) spells[src.pick] = src.cap(src.level) === 1 ? sorted[0] : sorted; else delete spells[src.pick]; if (Object.keys(spells).length) h.spells = spells; else delete h.spells; }
+  else if (sorted.length) h.spells = sorted; else delete h.spells;
+  if (h.spellsAt) { const own = src.kind === 'species' ? null : new Set(sorted); if (own) h.spellsAt = Object.fromEntries(Object.entries(h.spellsAt).filter(([id]) => own.has(id))); if (!Object.keys(h.spellsAt).length) delete h.spellsAt; }
+  if (book) { const was = bookOf(ctx.before, src).map((x) => x.id); h.book = [...was.map((id) => book.find((x) => x.id === id)).filter(Boolean), ...book.filter((x) => !was.includes(x.id))]; }
+  return out;
+}
+// The spells a class always has prepared, by the engine's own reading: what it would free from a list that held every spell.
+function alwaysOf(sheet, src) {
+  const none = structuredClone(sheet), all = structuredClone(sheet);
+  delete holder(none, src).spells; holder(all, src).spells = Object.keys(CONTENT.spells);
+  return new Set(spellDiff(all, none).find((d) => d.key === src.key)?.freed ?? []);
+}
+
+// ---------- the sheet as it will be kept ----------
+const bare = (sheet) => { const x = structuredClone(sheet); for (const h of [x, ...(x.classes ?? []), ...(x.feats ?? [])]) { delete h.spells; delete h.spellsAt; delete h.book; } delete x.species; return x; };
+// What Save sends: the levels each spell was chosen at and the book, as the engine writes them, and no place spent on a spell the class always has prepared.
+export function settle(ctx, sheet) {
+  if (ctx.moment === 'new') {
+    let s = sheet;
+    for (const src of sourcesOf(sheet)) if (src.kind === 'class') { const a = alwaysOf(sheet, src), ids = idsOf(s, src); if (ids.some((id) => a.has(id))) s = withIds(ctx, s, src, ids.filter((id) => !a.has(id))); }
+    return keepSpellLevels(bare(s), s, 'level');
+  }
+  if (ctx.moment !== 'correct' && ctx.moment !== 'other') return keepSpellLevels(ctx.before, sheet, ctx.moment);
+  // A correction that did not touch the book sends none: the engine then keeps the one there was, and cuts it to a lowered level.
+  const out = structuredClone(sheet);
+  for (const src of sourcesOf(sheet)) if (src.room) { const h = holder(out, src), was = holder(ctx.before, src); if (was && JSON.stringify(h.book) === JSON.stringify(was.book)) delete h.book; }
+  return keepSpellLevels(ctx.before, out, 'correct');
+}
+
+// ---------- what may change now, asked of the engine ----------
+const wrongs = (ctx, sheet) => (ctx.moment === 'other' ? 1 : !ctx.before ? 0 : spellChanges(ctx.before, sheet, ctx.moment, ctx.used).length);
+const refused = (ctx, now, next) => { if (ctx.moment === 'other') return true; const n = wrongs(ctx, next); return n > 0 && n >= wrongs(ctx, now); };
+// How many of a class's cantrips or prepared spells it may replace at a moment (0, 1 or Infinity), tried on a sheet of that class alone.
+const tried = new Map();
+export function mayChange(cls, level, part, moment) {
+  const key = `${cls}:${level >= 5}:${part}:${moment}`;
+  if (tried.has(key)) return tried.get(key);
+  const to = Math.max(2, level), ids = Object.values(CONTENT.spells).filter((s) => (s.level === 0) === (part === 'cantrip')).slice(0, 3).map((s) => s.id);
+  const was = { class: cls, level: moment === 'level' ? to - 1 : to, spells: ids }, ok = (n) => spellChanges(was, { class: cls, level: to, spells: ids.slice(n) }, moment).length === 0;
+  const n = ok(2) ? Infinity : ok(1) ? 1 : 0;
+  tried.set(key, n); return n;
+}
+// When a source's spells may change, in the spec's words (Decision 2's table).
+export function whenWords(src, cantrip) {
+  if (src.kind === 'feat') return `One of ${src.short}'s spells can change when you gain a level.`;
+  if (src.kind === 'species') return spellWindow({ class: 'fighter', level: 1, species: src.whole ?? {} }, 'long') ? 'This cantrip can change after a Long Rest.' : `The spell picked for ${src.name} stays.`;
+  const part = cantrip ? 'cantrip' : 'prepared', may = (m) => mayChange(src.c.id, src.level, part, m), one = cantrip ? `One ${src.name} cantrip` : 'One spell';
+  if (may('level')) return `${one} can change when you gain a ${src.name} level.`;
+  if (may('long') === Infinity) return `Prepared spells change after a Long Rest${src.room ? ', from your spellbook' : ''}${may('short') ? '; one after a Short Rest' : ''}.`;
+  return `${one} can change after a Long Rest.`;
+}
+const bookFits = (src, book, id) => {
+  const own = book.filter((x) => !x.copied).map((x) => x.id).concat(id), other = own.filter((x) => spellOf(x)?.school !== src.room.school);
+  return own.length <= src.room.own + src.room.free && other.length <= src.room.own;
+};
+
+// ---------- the list ----------
+// { level, moment, groups, open, need, parts }. A group: { id, title, count, cap, star?, hint, levels, rows }; a row: { id, name, tag, level, box, at, why, sub, star?, dim, label }.
+//   box  'empty' | 'old' (chosen before this sitting) | 'new' (in it) | 'gone' (given up in it) | 'always' (no box: a feature gives it);  at  what stands in the box ('–': before levels were kept)
+//   why  '' when a tap may change the row, else why it may not;  star  a book row's second mark: { on, can }
+// Rows are every spell the sources offer and every one the sitting began with, by spell level, then name: nothing in the order reads what is chosen, so no tap moves a row.
+export function spellModel(ctx, sheet) {
+  const kept = settle(ctx, sheet), level = levelOf(sheet), srcs = sourcesOf(kept), choosing = ['new', 'level', 'correct'].includes(ctx.moment);
+  const loose = ctx.moment === 'new' || ctx.moment === 'correct';
+  for (const src of srcs) {
+    Object.assign(src, { whole: kept.species, ids: idsOf(kept, src, loose), was: ctx.moment === 'new' ? [] : idsOf(ctx.before, src, loose), at: holder(kept, src)?.spellsAt ?? {}, always: src.kind === 'class' ? alwaysOf(kept, src) : new Set() });
+    if (src.room) { src.book = bookOf(kept, src); src.bookWas = ctx.moment === 'new' ? [] : bookOf(ctx.before, src).map((x) => x.id); }
+  }
+  // Whether an earlier choice may be given up now: the same for every one of a source's part, so it is asked once.
+  const asked = new Map(), locked = (src, id, star) => {
+    const part = star ? 'star' : src.room && !isCantrip(id) ? 'book' : src.kind === 'class' ? isCantrip(id) : 'all', key = `${src.key}:${part}`;
+    if (!asked.has(key)) asked.set(key, refused(ctx, sheet, drop(ctx, sheet, src, id, star)) ? lockWords(ctx, sheet, src, id, star) : '');
+    return asked.get(key);
+  };
+  const groups = [], all = Object.values(CONTENT.spells);
+  const group = (g, members, fits) => {
+    const cantrip = g.id === 'cantrips', holdIds = (src) => (g.book ? src.book.map((x) => x.id) : src.ids), wasIds = (src) => (g.book ? src.bookWas : src.was);
+    const ids = new Set();
+    for (const src of members) {
+      if (choosing || (ctx.moment === 'long' && src.kind === 'class' && (cantrip ? mayChange(src.c.id, src.level, 'cantrip', 'long') : !src.room))) for (const s of all) if (fits(s) && src.offers(s) && !src.always.has(s.id)) ids.add(s.id);
+      const prepared = g.book && ctx.moment === 'other';
+      for (const id of prepared ? src.ids : [...holdIds(src), ...wasIds(src)]) { const s = spellOf(id); if (s ? fits(s) && !(src.always.has(id) && !src.ids.includes(id)) : src.kind === 'class' && !cantrip) ids.add(id); }
+    }
+    g.rows = [...ids].map((id) => spellOf(id) ?? { id, name: `${id}: not loaded at this table`, level: 99, classes: [] }).sort(byName).map((s) => {
+      const by = members.filter((src) => src.offers(s) || holdIds(src).includes(s.id) || wasIds(src).includes(s.id)), src = by.find((x) => holdIds(x).includes(s.id)), left = src ? null : by.find((x) => wasIds(x).includes(s.id));
+      const old = !!src && wasIds(src).includes(s.id), at = !src ? '' : g.book ? src.book.find((x) => x.id === s.id)?.at : src.at[s.id], other = src || left ? null : srcs.find((x) => !members.includes(x) && (x.ids.includes(s.id) || x.book?.some((y) => y.id === s.id)));
+      const box = src ? (old ? 'old' : 'new') : left ? 'gone' : 'empty', tags = by.filter((x) => holdIds(x).includes(s.id)).map((x) => x.tag).join(', ');
+      const feat = by.length === 1 && by[0].kind !== 'class' ? by[0] : null;
+      const row = { id: s.id, group: g.id, name: s.name, level: s.level, tag: s.level === 99 ? '' : s.level ? `(lvl ${s.level})` : '(cantrip)', box, at: src ? String(at ?? '–') : '', dim: !!other,
+        why: ctx.moment === 'other' ? 'Nothing can change now.' : old ? locked(src, s.id, false) : other ? `Already chosen under ${other.name}.` : '',
+        sub: left ? 'giving this up · tap to keep' : other ? `already chosen under ${other.name}` : cantrip ? (src ? tags : feat ? `${cname(feat.list)} list · ${feat.short ?? feat.name}` : '') : src?.book?.find((x) => x.id === s.id)?.copied ? 'copied into the book' : '' };
+      if (g.book) { const on = members[0].ids.includes(s.id); row.star = { on, isNew: on && !members[0].was.includes(s.id), can: !!src, gone: !on && !!src && members[0].was.includes(s.id) }; }
+      row.label = `${s.name}, ${s.level ? `level ${s.level} spell` : 'cantrip'}${src && cantrip ? `, ${tags}` : ''}, ${!src ? (left ? 'being given up' : 'not chosen') : at === undefined ? 'chosen before levels were kept' : old ? `chosen at level ${at}` : `chosen now at level ${at}`}`;
+      return row;
+    });
+    if (g.rows.length || (choosing && g.cap)) groups.push(g);
+  };
+  const casting = srcs.filter((s) => s.cap(0) > 0 || partIds(s.ids, true).length), sum = (l, f) => l.reduce((n, x) => n + f(x), 0), many = srcs.filter((s) => s.kind === 'class').length > 1;
+  if (casting.length) group({ id: 'cantrips', title: 'Cantrips', members: casting, count: sum(casting, (s) => partIds(s.ids, true).length), cap: sum(casting, (s) => s.cap(0)), hint: hintOf(ctx, casting, true), levels: false }, casting, (s) => s.level === 0);
+  for (const src of srcs.filter((s) => s.kind !== 'class' && (s.kind === 'feat' ? s.cap(1) > 0 : s.level > 0))) {
+    const lv = src.kind === 'feat' ? 1 : src.level;
+    group({ id: src.key, title: `Level ${lv} spell · ${src.name}`, members: [src], count: partIds(src.ids, false).length, cap: src.cap(lv), hint: hintOf(ctx, [src], false), levels: false }, [src], (s) => s.level === lv);
+  }
+  for (const src of srcs.filter((s) => s.kind === 'class')) {
+    const have = partIds(src.ids, false).length, book = !!src.room, only = book && ctx.moment === 'other';
+    if (!src.prepared && !have) continue;
+    group({ id: src.key, title: `${book && !only ? 'Spellbook' : 'Prepared spells'}${many ? ` · ${src.name}` : ''}`, members: [src], book, count: book ? src.book.length : have, cap: book ? Math.max(src.room.own + src.room.free + src.book.filter((x) => x.copied).length, 0) : src.prepared,
+      star: book ? { count: have, cap: src.prepared } : null, hint: hintOf(ctx, [src], false), levels: true }, [src], (s) => s.level > 0);
+  }
+  const gifts = giftsOf(kept, srcs);
+  if (gifts.length) groups.push({ id: 'always', title: 'Always prepared', members: [], count: gifts.length, cap: 0, hint: '', levels: false, fixed: true, rows: gifts });
+  const left = (g) => Math.max(0, g.cap - g.count), open = { cantrip: 0, feat: 0, book: 0, prepare: 0 };
+  // Each source has its own count: a cantrip place of the feat is not one of the class's.
+  for (const g of groups) if (!g.fixed) {
+    if (g.id === 'cantrips') open.cantrip += sum(g.members, (s) => Math.max(0, s.cap(0) - partIds(s.ids, true).length));
+    else if (g.members[0].kind !== 'class') open.feat += left(g);
+    else if (g.book) { open.book += left(g); open.prepare += Math.max(0, g.star.cap - g.star.count); } else open.prepare += left(g);
+  }
+  const need = ctx.moment === 'other' ? 0 : open.cantrip + open.feat + open.book + open.prepare;
+  const parts = [open.cantrip && `${open.cantrip} cantrip${open.cantrip === 1 ? '' : 's'}`, open.feat && `${open.feat} ${srcs.some((s) => s.kind === 'feat') ? 'Initiate' : 'species'}`, open.book && `${open.book} book`, open.prepare && `${open.prepare} to prepare`].filter(Boolean).join(' · ');
+  return { moment: ctx.moment, level, groups, open, need, sources: srcs, top: ctx.moment === 'other' ? 'Nothing to choose now' : need ? `Choose ${need} more` : 'All chosen', parts: ctx.moment === 'other' ? '' : parts };
+}
+// The rows of what features give: a domain's spells, a species' own. No box: there is nothing to choose.
+function giftsOf(sheet, srcs) {
+  const out = new Map(), add = (id, from) => { const s = spellOf(id); if (s && !out.has(id)) out.set(id, { id, group: 'always', name: s.name, level: s.level, tag: s.level ? `(lvl ${s.level})` : '(cantrip)', box: 'always', at: '', why: '', sub: from, dim: false, label: `${s.name}, always prepared, ${from}` }); };
+  for (const src of srcs) if (src.kind === 'class') {
+    const sub = subclassOf(src.k), levels = Object.entries(sub?.spells ?? {}).filter(([l]) => +l <= src.level), feats = featuresOf(sheet).filter((x) => x.cls.i === src.i);
+    for (const id of src.always) { const at = levels.find(([, ids]) => ids.includes(id)), f = feats.find((x) => x.f.grants?.spells?.includes(id)); add(id, at ? `${sub.name} · from level ${at[0]}` : f ? `${f.f.name} · from level ${f.f.level}` : src.name); }
+  }
+  for (const y of speciesFeatures(sheet)) if (y.f.grants?.innate && !y.f.grants.innate.pick) for (const id of y.f.grants.innate.spells ?? []) add(id, `${y.f.name}${sheet.species.ability ? ` · ${sheet.species.ability.toUpperCase()}` : ''}`);
+  return [...out.values()].sort(byName);
+}
+function hintOf(ctx, members, cantrip) {
+  const words = members.map((s) => whenWords(s, cantrip)).join(' ');
+  if (cantrip) {
+    const who = members.map((s) => `${s.name} ${s.cap(0)}`), from = members.length > 1 ? `${who.slice(0, -1).join(', ')} and ${who.at(-1)}; the source is under each name. ` : '';
+    return ctx.moment === 'new' ? from.trim() : `${from}${words}`;
+  }
+  const s = members[0];
+  if (s.kind === 'feat') return `${s.list ? 'Always prepared, with one free casting per Long Rest.' : 'Choose its spell list under Feats first.'}${ctx.moment === 'new' ? '' : ` ${words}`}`;
+  if (s.room && (ctx.moment === 'new' || ctx.moment === 'correct')) return 'The box puts a spell in your book; tap ★ to prepare a spell from it.';
+  if (s.room && ctx.moment === 'level') return `New spells join the book at each ${s.name} level; tap ★ to prepare one from it. ${words}`;
+  return ctx.moment === 'new' ? '' : words;
+}
+
+// ---------- a tap ----------
+function drop(ctx, sheet, src, id, star) {
+  const ids = idsOf(sheet, src), rest = ids.filter((x) => x !== id);
+  return withIds(ctx, sheet, src, rest, src.room && !isCantrip(id) && !star ? bookOf(sheet, src).filter((x) => x.id !== id) : undefined);
+}
+// Why an earlier choice stays: its swap is used already, or this is not the moment.
+function lockWords(ctx, sheet, src, id, star) {
+  if (src.room && !star && !isCantrip(id)) return `The spellbook only grows. ${whenWords(src, false)}`;
+  if (ctx.moment !== 'other') {
+    const whole = withIds(ctx, sheet, src, idsOf(ctx.before, src));
+    if (!refused(ctx, whole, drop(ctx, whole, src, id, star))) return 'That swap is used. Put the other one back to swap this one.';
+  }
+  return whenWords(src, isCantrip(id));
+}
+// A tap on a row's box (or its star): { sheet } as it is after it, with `say` for the status line; or only `say`, and nothing changed.
+export function tapSpell(ctx, sheet, group, id, star = false) {
+  const M = spellModel(ctx, sheet), g = M.groups.find((x) => x.id === group), r = g?.rows.find((x) => x.id === id);
+  if (!r || g.fixed) return { say: 'A feature gives this spell: it is always prepared and does not count.' };
+  const cantrip = isCantrip(id);
+  if (ctx.moment === 'other') return { say: `Nothing can change now. ${g.members.map((s) => whenWords(s, cantrip)).join(' ')}` };
+  if (star) {
+    const src = g.members[0], on = r.star.on;
+    if (!r.star.can) return { say: 'Prepare spells from your spellbook only.' };
+    if (on) { const next = drop(ctx, sheet, src, id, true); return !r.star.isNew && refused(ctx, sheet, next) ? { say: lockWords(ctx, sheet, src, id, true) } : { sheet: next, say: '' }; }
+    if (g.star.count >= g.star.cap) return { say: `Prepared: ${g.star.cap} of ${g.star.cap}. ${ctx.moment === 'level' ? whenWords(src, false) : 'Unprepare another first.'}` };
+    return take(ctx, sheet, src, [...src.ids, id], src.book);
+  }
+  const holds = (s) => (g.book ? s.book.some((x) => x.id === id) : s.ids.includes(id)), had = (s) => (g.book ? s.bookWas : s.was).includes(id);
+  const cur = g.members.find((s) => holds(s) && !had(s)) ?? g.members.find(holds);
+  if (cur) {
+    const next = drop(ctx, sheet, cur, id, false);
+    if (!had(cur)) return { sheet: next, say: '' };
+    return refused(ctx, sheet, next) ? { say: lockWords(ctx, sheet, cur, id, false) } : { sheet: next, say: ctx.moment === 'correct' ? '' : 'Given up. Choose another of the same kind to replace it, or tap it again to keep it.' };
+  }
+  if (r.dim) return { say: r.why };
+  const room = (s) => (g.book ? bookFits(s, s.book, id) : partIds(s.ids, cantrip).length < s.cap(spellOf(id)?.level ?? 1)), giver = g.members.find(had), offer = g.members.filter((s) => s === giver || s.offers(spellOf(id) ?? { level: 99, classes: [] }));
+  const src = giver ? (room(giver) ? giver : null) : offer.find(room);
+  if (!src) {
+    if (giver) return { say: `${giver.name} is full. Take the new one back first.` };
+    const s = offer[0] ?? g.members[0], n = g.book ? g.cap : s.cap(cantrip ? 0 : spellOf(id)?.level ?? 1);
+    if (g.book && s.book.filter((x) => !x.copied).length < s.room.own + s.room.free) return { say: `The places left in the book are for ${nice(s.room.school)} spells.` };
+    const swap = s.was.some((x) => isCantrip(x) === cantrip && s.ids.includes(x)) && !g.book && !refused(ctx, sheet, drop(ctx, sheet, s, s.was.find((x) => isCantrip(x) === cantrip && s.ids.includes(x)), false));
+    return { say: `Full: ${n} of ${n}. ${ctx.moment === 'new' || ctx.moment === 'correct' ? 'Take one back to choose another.' : swap ? 'Tap one you chose earlier to give it up.' : whenWords(s, cantrip)}` };
+  }
+  return g.book ? take(ctx, sheet, src, idsOf(sheet, src), [...bookOf(sheet, src), (bookOf(ctx.before, src).find((x) => x.id === id) ?? { id })]) : take(ctx, sheet, src, [...src.ids, id]);
+}
+const take = (ctx, sheet, src, ids, book) => { const next = withIds(ctx, sheet, src, ids, book); return refused(ctx, sheet, next) ? { say: whenWords(src, false) } : { sheet: next, say: '' }; };
+
+// The suggested spells taken into every place that is open: `picks(src)` is { cantrips, spells } in the order to try. A class with a book writes them in it and prepares from it.
+export function takePicks(ctx, sheet, picks) {
+  let s = sheet;
+  const go = (group, id, star) => { const r = tapSpell(ctx, s, group, id, star); if (r.sheet) s = r.sheet; };
+  const row = (group, id) => spellModel(ctx, s).groups.find((g) => g.id === group)?.rows.find((r) => r.id === id);
+  for (const src of sourcesOf(sheet).filter((x) => x.kind === 'class')) {
+    const p = picks(src), M = () => spellModel(ctx, s), of = (id) => M().sources.find((x) => x.key === id);
+    for (const id of p.cantrips) { const c = of(src.key); if (partIds(c.ids, true).length < c.cap(0) && row('cantrips', id)?.box === 'empty') go('cantrips', id); }
+    for (const id of p.spells) {
+      const g = M().groups.find((x) => x.id === src.key), r = g?.rows.find((x) => x.id === id);
+      if (!r || r.dim) continue;
+      if (r.box === 'empty' && g.count < g.cap) go(src.key, id);
+      if (g.book && !r.star.on) go(src.key, id, true);
+    }
+  }
+  return s;
+}
+
+// ---------- drawing ----------
+// Draws the list once; a tap then changes the box, the star, the counts and the words of the bar, and nothing else (Decision 7).
+//   kit   { el, chip(spell) -> Node | null, info(row, id), mark(node, id) }: the page's pieces;  idOf(group, id): the row's element id;  head: nodes above the list
+//   model() -> the model now;  tap(group, id, star) -> { say } after it was done
+export function spellList({ kit, model, tap, idOf, head = [], say = '' }) {
+  const { el } = kit, M = model(), rows = [], heads = new Map(), refs = {};
+  const bar = el('div', { class: 'sp-bar' }, refs.need = el('div', { class: 'need', id: 'qb-spell-need', role: 'status' }), refs.parts = el('div', { class: 'parts', id: 'qb-spell-parts' }), refs.msg = el('div', { class: 'msg', id: 'qb-spell-msg', 'aria-live': 'polite', text: say || LEGEND }));
+  const node = el('section', { class: 'qb-spells sp-list', id: 'qb-spells' }, bar, ...head);
+  let timer = null;
+  const tell = (t) => { clearTimeout(timer); refs.msg.textContent = t || LEGEND; if (t) timer = setTimeout(() => { refs.msg.textContent = LEGEND; }, 6000); };
+  const press = (r, star) => { const out = tap(r.group, r.id, star); refresh(); tell(out?.say); };
+  for (const g of M.groups) {
+    const cnt = el('span', { class: 'cnt' }), stars = g.star ? el('span', { class: 'cnt' }) : null;
+    heads.set(g.id, { cnt, stars });
+    const sec = el('section', { class: 'sp-grp', id: `sp-g-${g.id.replace(/[^a-z0-9]+/gi, '-')}`, 'data-group': g.id }, el('h3', {}, el('span', { class: 'ttl', text: g.title }), cnt, stars));
+    if (g.hint) sec.append(el('p', { class: 'rule', text: g.hint }));
+    let box = sec, last = null;
+    for (const r of g.rows) {
+      if (g.levels && r.level !== last) { box = el('div', { class: 'sp-lv' }, el('p', { class: 'sp-lvl', text: r.level === 99 ? 'Not loaded' : `Level ${r.level}` })); sec.append(box); last = r.level; }
+      const x = { r, num: el('span', { class: 'n' }), sub: el('span', { class: 'sub' }) }, spell = spellOf(r.id);
+      const name = el('span', { class: 'nm' }, el('span', { class: 'nn', text: r.name }), el('span', { class: 'lt', text: r.tag ? ` ${r.tag}` : '' }), spell ? kit.chip(spell) : null);
+      if (g.fixed) x.pick = el('div', { class: 'pick' }, el('span', { class: 'gift', 'aria-hidden': 'true' }), el('span', { class: 'txt' }, name, x.sub));
+      else x.pick = el('button', { type: 'button', role: 'checkbox', class: 'pick', id: idOf(g.id, r.id), onclick: () => press(r, false) }, x.box = el('span', { class: 'box' }, x.num), el('span', { class: 'txt' }, name, x.sub));
+      if (r.star) x.star = el('button', { type: 'button', class: 'star', id: `${idOf(g.id, r.id)}-star`, 'aria-label': `Prepare ${r.name}`, onclick: () => press(r, true) });
+      const row = el('div', { class: 'sp-row', 'data-row': `${g.id}/${r.id}` }, x.pick, x.star);
+      if (spell) { kit.mark(x.pick, r.id); row.append(kit.info(row, spell)); }
+      box.append(row); rows.push(x);
+    }
+    node.append(sec);
+  }
+  const text = (n, t) => { if (n.textContent !== t) n.textContent = t; }, attr = (n, k, v) => { if (n.getAttribute(k) !== v) n.setAttribute(k, v); };
+  function refresh() {
+    const now = model(), by = new Map(now.groups.flatMap((g) => g.rows.map((r) => [`${g.id}/${r.id}`, r])));
+    for (const x of rows) {
+      const r = by.get(`${x.r.group}/${x.r.id}`) ?? { ...x.r, box: 'empty', at: '', sub: '' };
+      if (x.box) { x.box.className = `box ${r.box}`; text(x.num, r.at); attr(x.pick, 'aria-checked', String(r.box === 'old' || r.box === 'new')); attr(x.pick, 'aria-label', r.label); }
+      text(x.sub, r.sub); x.pick.classList.toggle('dim', r.dim);
+      if (x.star && r.star) { text(x.star, r.star.on ? '★' : '☆'); attr(x.star, 'aria-pressed', String(r.star.on)); attr(x.star, 'aria-disabled', String(!r.star.can)); }
+    }
+    for (const g of now.groups) {
+      const h = heads.get(g.id); if (!h) continue;
+      const put = (n, have, cap, pre = '') => { text(n, `${pre}${have} of ${cap}`); n.classList.toggle('full', have === cap); n.classList.toggle('over', have > cap); };
+      if (g.fixed) text(h.cnt, 'do not count'); else if (g.book && now.moment === 'other') text(h.cnt, ''); else put(h.cnt, g.count, g.cap);
+      if (h.stars) put(h.stars, g.star.count, g.star.cap, '★ ');
+    }
+    text(refs.need, now.top); refs.need.classList.toggle('done', !now.need); text(refs.parts, now.parts);
+  }
+  refresh();
+  return { node, refresh, tell };
+}
