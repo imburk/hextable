@@ -310,7 +310,7 @@ body.playing #turn-end { opacity: 0.5; }      /* the beats play: End turn waits 
 
 /* The tracker, a tab of the drawer (tracker.js). Rows run top to bottom in initiative order. */
 .tr-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
-.tr-head strong { font-size: 17px; margin-right: 10px; } #tr-turn { color: var(--muted); } #tr-turn:not(:empty) { margin-right: 10px; }      /* #2103: the clock does not run into the turn */
+.tr-head strong { font-size: 17px; margin-right: 10px; } #tr-turn { color: var(--muted); } #tr-clock { white-space: nowrap; } #tr-turn:not(:empty) { margin-right: 10px; }      /* #2103: the clock does not run into the turn */
 .tr-head button { min-height: 44px; padding: 4px 14px; } #tr-edit { display: none; } #tr-edit[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .tr-dm { display: flex; gap: 6px; margin-bottom: 8px; } .tr-dm input { width: 6.5em; flex: none; min-height: 44px; } .tr-dm button { flex: 1; min-height: 44px; padding: 4px 6px; }
 #tr-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; align-content: start; }

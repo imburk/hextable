@@ -105,6 +105,7 @@ const REGISTRY = {
   spawnfind: ['spawnfind'],
   levelup: ['levelup'],
   followfight: ['followfight'],
+  joincard: ['joincard'],       // #2103
   fly: ['fly'],
   leap: ['leap'],
   wallpick: ['wallpick'],

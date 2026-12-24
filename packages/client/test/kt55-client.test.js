@@ -61,3 +61,7 @@ test('the join bar stands clear of a menu column, and the Turns head does not ru
   assert.match(src('tracker.js'), /<span id="tr-turn"><\/span> <span id="tr-clock">/);
   assert.match(src('style.css'), /#tr-turn:not\(:empty\) \{ margin-right: 10px; \}/);
 });
+
+test('the open sheet is drawn again on the update that changes an item count', () => {
+  assert.match(src('app.js'), /D\.isOpen && D\.tab === 'sheet' && events\.some\(\(ev\) => \(ev\.type === 'gear' \|\| ev\.type === 'item'\) && ev\.id === selId\)\) refresh\(\);/);
+});

@@ -1234,6 +1234,7 @@ function onUpdate(state, events, fresh) {
   TL.push(S, beats, { first, fresh: first, flush: tookBack || urgent, instant: tookBack || urgent || hurrying(hurry) });
   KB.update((id) => events.some((ev) => ev.id === id || ev.actor === id), urgent);      // the keys' step waits for this (keyboard.md)
   snapping = false;
+  if (D.isOpen && D.tab === 'sheet' && events.some((ev) => (ev.type === 'gear' || ev.type === 'item') && ev.id === selId)) refresh();      // #2103: a count on the open sheet (a potion drunk) follows its update, as the log does, not the end of the beats
   syncPlaying();
   turnAlert(true);
 }
@@ -3031,6 +3032,12 @@ function namesWanted(raw0) {
   }
   return { may: (id) => known(id) && nameMay(id, { self: selId, ids }), margin: true, ...(mode.kind === 'feature' ? { aim: (id) => ids.includes(id) } : { marked: mode.picked ?? [], bodyWins: spellMost(e, SPELLS[mode.id]) <= 1 }) };       // #1884: a feature goes on the tap as an attack does; a spell marks first and the die casts; #1938: a spell that marks one creature lets the body under the finger beat a nearer name (`bodyWins`); #1929: and its second tap on the creature a name took is for the body under the finger (tilepick.js `markBehind`, asked by `takeName`)
 }
+// #2103: with nothing armed, a finger on a foe's drawn figure is the foe's, though a hero stands in front of it (tilepick.js `foeFigure`). A tap a name took, and a mouse (which has no margin), are as they were.
+function figureTap(hit, id, named) {
+  const picked = S.entities[id];
+  if (mode.kind !== 'move' || named || picked?.side !== 'party' || (hit.pointer !== 'touch' && hit.pointer !== 'pen')) return id;
+  return foeFigure(id, { along: hit.along, under: hit.under, at: hit.at, body: (x) => R.bodyOf(x), foe: (x) => { const f = S.entities[x]; return !!f && f.side !== 'party' && !f.dead && !f.melded && hostile(f, picked); } });
+}
 // #2049: an armed aim that takes a spot of the map (an area spell, a feature's or an action's area), as the shell's roof may be tapped for: not a walk, not a creature's aim.
 function spotAimed() {
   if (!S || !S.entities[selId]) return false;
@@ -3038,12 +3045,6 @@ function spotAimed() {
   if (mode.kind !== 'spell' || !SPELLS[mode.id]) return false;
   const sp = aimOf();
   return !!sp.area && !unaimed(sp);
-}
-// #2103: with nothing armed, a finger on a foe's drawn figure is the foe's, though a hero stands in front of it (tilepick.js `foeFigure`). A tap a name took, and a mouse (which has no margin), are as they were.
-function figureTap(hit, id, named) {
-  const picked = S.entities[id];
-  if (mode.kind !== 'move' || named || picked?.side !== 'party' || (hit.pointer !== 'touch' && hit.pointer !== 'pen')) return id;
-  return foeFigure(id, { along: hit.along, under: hit.under, at: hit.at, body: (x) => R.bodyOf(x), foe: (x) => { const f = S.entities[x]; return !!f && f.side !== 'party' && !f.dead && !f.melded && hostile(f, picked); } });
 }
 R.onTap = (raw0) => {
   if (!S || !T) return;
