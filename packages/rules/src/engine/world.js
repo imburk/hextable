@@ -5,7 +5,7 @@ import { HEX, gridOf, col, key, parse, pathTo, reachable, boxMiddle, boxOf, squa
 import { d20Faces, DiceError, die } from '../rng.js';
 import { CONTENT, SPELLS, TILES } from '../content/index.js';
 import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, WORK } from '../effects.js';
-import { apart, apartAt, columnCache, concealed, footprint, FT, gap, ground, groundIn, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
+import { apart, apartAt, columnCache, concealed, footprint, FT, gap, ground, groundIn, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sideLevel, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
 import { knownAs, memoryOf, objectKnown, sentName, partyView, regionsInSight, rememberedAs, seenName, sightRule, tileSent, unknown, withPartyView, zoneSent } from '../vision.js';
@@ -992,7 +992,13 @@ export function showPlace(s, e, ev) {
 
 // ---------- objects ----------
 // May players know about this object? It must touch a hex they have been shown.
-export const objectShown = (map, o) => !objectDef(o).states[o.state].hidden && objectHexes(o, gridOf(map)).some((h) => !!map.levels.find((l) => l.id === o.level)?.tiles[col(h)] && shown(map, o.level, h));
+// A side of a door in a column its own level has no tile in counts on the level whose floor there is within a step of the door's (space.js `sideLevel`, #2102: a stair head from the cellar under a
+// ground-floor door), so the door is shown once the stair head is.
+export const objectShown = (map, o) => {
+  if (objectDef(o).states[o.state].hidden) return false;
+  const G = gridOf(map), level = map.levels.find((l) => l.id === o.level), seg = objectSegment(o, G), floor = (level?.z ?? 0) + (level?.tiles[col(o.at)]?.h ?? 0);
+  return objectHexes(o, G).some((h) => { const id = seg ? sideLevel(map, o.level, h, floor) : (level?.tiles[col(h)] ? o.level : null); return !!id && shown(map, id, h); });
+};
 export const objectOf = (s, id, ctx = null) => {
   const o = s.map.objects.find((x) => x.id === id);
   return (o && (!ctx || ctx.role === 'dm' || ((sightRule(s) === 'rooms' ? objectShown(s.map, o) : objectKnown(s, o)) && pileOpen(o))) && o) || fail('No such object.');
