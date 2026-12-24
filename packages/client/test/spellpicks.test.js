@@ -12,7 +12,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)));
-const { spellModel, tapSpell, settle, mayChange, takePicks, windowWords, spellDrafts } = await load('spellpicks.js');
+const { spellModel, tapSpell, settle, mayChange, takePicks, windowWords, spellDrafts, laySpells } = await load('spellpicks.js');
 const { validate, spellChanges, spellDiff } = await load('shared/derive.js');
 const { CONTENT } = await load('shared/content/index.js');
 const { SPELL_PICKS } = await load('builddefaults.js');
@@ -231,4 +231,13 @@ test('the one-spell swaps after a Long Rest: Paladin 5 and 11, Ranger 5: one is 
 test('every info button of the list is 44 px, wherever the list stands', () => {
   const css = readFileSync(join(here, '../spellpicks.css'), 'utf8'), rule = css.match(/^\.sp-list \.ibtn \{([^}]*)\}/m)[1];
   assert.match(rule, /[; ]width: 44px/); assert.match(rule, /[; ]height: 44px/);
+});
+test('a level-up opened before the player pressed Done: the sheet in hand takes the character\'s new spells and keeps the rest, and the engine takes it', () => {
+  const ctx = { before: brenna, moment: 'long' }, now = settle(ctx, tap(ctx, tap(ctx, brenna, 'class:cleric', 'command'), 'class:cleric', 'bane'));
+  const hand = up(brenna, { subclass: 'life', feats: [MI('wizard', ['light', 'mage-hand', 'shield'])] });
+  assert.ok(spellChanges(now, hand, 'level').some((m) => /Cleric changes prepared spells after a Long Rest/.test(m)), 'as it was: refused');
+  const next = laySpells(hand, now);
+  assert.deepEqual(spellChanges(now, next, 'level'), []); assert.deepEqual([next.level, next.subclass, next.feats], [3, 'life', hand.feats]);
+  const two = laySpells({ name: 'B', abilities: A, skills: [], classes: [{ class: 'cleric', level: 2, spells: brenna.spells }, { class: 'wizard', level: 1, spells: ['light'] }] }, now);
+  assert.ok(two.classes[0].spells.includes('bane')); assert.deepEqual(two.classes[1].spells, ['light']);
 });

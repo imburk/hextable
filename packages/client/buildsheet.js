@@ -5,7 +5,7 @@
 import { ABILITIES, SKILLS } from './shared/content/schema.js';
 import { CONTENT } from './shared/content/index.js';
 import { startBar, loadDraft, saveDraft, keepBuild, dropBuild, whenLine } from './startflow.js';
-import { derive, validate, classesOf, featuresOf, classOf, mod, proficiencyFor, pickFor, featChoices, featSlots, missingOf, fixedSkills, spellChanges } from './shared/derive.js';
+import { derive, validate, classesOf, featuresOf, classOf, mod, proficiencyFor, pickFor, featChoices, featSlots, missingOf, fixedSkills, spellChanges, spellDiff } from './shared/derive.js';
 import { trimRolls } from './shared/hitpoints.js';
 import { STANDARD_ARRAY, POINT_COST, POINT_BUDGET, BACKGROUNDS, ARRAY_BY_CLASS, DEFAULT_RULE, BELOW, cleanRule, ruleText, pointsSpent, pointsLeft, rollScores, rollScore, mayReroll, rerollWhy, rerollOpen, topThree, tableRule,
   standing, applyBackground, checkScores, scoresLine, dmLine, setText, dayText } from './shared/scores.js';
@@ -13,7 +13,7 @@ import { keyedRng } from './shared/rng.js';
 import { suggestedScores, missingLines, kitOf, kitGear, SPELL_PICKS } from './builddefaults.js';
 import { hide as scrollOff } from './scrolltip.js';
 import { initSpellCards, openSpellCard, markSpell } from './spellcard.js';
-import { castersOf, spellModel, tapSpell, settle, takePicks, canTakePicks, spellList } from './spellpicks.js';
+import { castersOf, laySpells, spellModel, tapSpell, settle, takePicks, canTakePicks, spellList } from './spellpicks.js';
 import { el, accordion, pickRow, chip, groupHead, disclosure } from './pickui.js';
 import { SETTING_TEXT } from './shared/engine.js';
 import { signed, nice, usesText, weaponLines, weaponSummary, armourLines, armourSummary, armourCost, armourAlso, weaponCost, weaponNoTrainLines, armourNoTrainLines, weaponWords, weaponTrained, trainLine, bareFeatures, featureWhen, firstSentence,
@@ -388,6 +388,15 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     ks.forEach((k, i) => Object.assign(i === 0 ? b : b.also[i - 1], { spells: [...(k.spells ?? [])], spellsAt: k.spellsAt, book: k.book }));
     b.feats = structuredClone(s.feats ?? []);
     if (s.species) b.keep.species = structuredClone(s.species);
+  }
+  // The player pressed Done in the window after a rest while the DM had this character open: what was read here is older than the sheet in the game, which would refuse it at a level-up (and a
+  // correction would put the old spells back). The spells start again from the character's own; everything else chosen here stays.
+  function spellsMoved() {
+    const now = (mode === 'levelup' || mode === 'edit') && !pending && wasSheet ? getState()?.entities[target?.id]?.sheet : null;
+    if (!now || !spellDiff(wasSheet, now).length) return false;
+    wasSheet = structuredClone(now); putSpells(laySpells(sheet(), now)); build();
+    toast(`${target.name}'s spells were changed meanwhile. The spells here start again from the new ones.`, true, 6000);
+    return true;
   }
   // A table that rolls its Hit Points (docs: settings hpMethod, #638): the numbers count the rolls the character has; the levels still to roll are the game's to roll when the sheet is saved.
   const rolledTable = () => inGame() && getState()?.settings?.hpMethod === 'rolled';
@@ -1352,6 +1361,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   function close() { panel.hidden = true; pending = null; keep = null; panel.classList.remove('over-lobby'); }
   function save() {
     const s = keptSheet();
+    if (spellsMoved()) return;
     if (validate(s).length || spellWrongs(s).length || (b.sc.method !== 'hand' && scoreParts(b.sc, dayNow()).problems.length)) return;
     // A roll that was kept on this device is used up once a sheet is saved with it (a new character rolls anew).
     const used = () => { if (s.scores?.method === 'roll' && s.scores.by === 'device') keepWrite(ROLL_KEY, null); };
@@ -1402,7 +1412,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     refused(msg) { if (/already rolled your ability scores/.test(String(msg))) { rolledOut = true; unwait(); if (!panel.hidden) build(); } },
     events(events) {
       for (const ev of events) tableEvent(ev);
-      if (!pending) return;
+      if (!pending) return void (panel.hidden || spellsMoved());
       const done = events.find((ev) => ev.type === pending);
       if (!done) return;
       const name = getState()?.entities[done.id]?.name ?? 'The character';

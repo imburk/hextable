@@ -44,6 +44,7 @@ aside.qb .acc:has(.sp-list) .acc-body { flex: none; height: calc(100% - 52px); m
 /* On a phone the character's screen keeps its head above the list, so there the bar is lower and the spell levels scroll away: more rows are read. */
 @media (max-width: 899px) {
   .cs-spells:not(.still) .caster { display: none; }      /* the slots stand in the head above it */
+  .cs-spells:not(.still) .sp-grp { margin-top: 4px; } .cs-spells:not(.still) .rule { margin: 3px 0 0; line-height: 17px; } .sp-list .sp-foot button { min-height: 44px; }
   .cs-spells { --bar-h: 72px; } .cs-spells .sp-lvl { position: static; } .cs-spells .sp-foot { padding: 4px 0; }
   .cs-spells .sp-bar { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; padding: 6px 0 4px; } .cs-spells .sp-bar .parts { line-height: 24px; height: 24px; text-align: right; } .cs-spells .sp-bar .msg { grid-column: 1 / -1; }
 }

@@ -854,7 +854,10 @@ What the build settled, where the design left it open or the code had moved on:
 ## Build notes (SS4, #2127)
 
 - **The sheet in play is the same list** (`sheetSpells` in `spellpicks.js`; `renderSheet` in `app.js` gives it a place). With no window it is only read: no bar, no buttons but the ⓘ, and only what the character has.
-  The page redraws its sheet after every action, so the list's node is kept and moved into the new page; what was tapped in a window is kept beside it until Done, or until the game's sheet is another one.
+  The page redraws its sheet after every action, so the list's node is kept and moved into the new page; what was tapped in a window is kept beside it until Done (`spellDrafts`). A change of gear loses nothing: the taps are laid
+  on the sheet as it is now. When the character's spells, level, feats or species changed meanwhile, the list starts again and says so.
+- **A species' cantrip given up** is written as an empty pick while the window is open, since a sheet with no pick reads as the cantrip the species has by itself. It is offered after a Long Rest only, not at a level-up.
+- **A level-up or an Edit open on the DM's screen when the player presses Done** takes the character's new spells, keeps everything else chosen there, and says so (`spellsMoved` in `buildsheet.js`).
 - **The table stays** for a creature with no build sheet. Beside the list it holds only what the list does not (a spell lent by an item or a feature) and homebrew spells, whose Reading button is there.
 - **Nothing is sent until Done**, which sends one `respell` with the sheet and `done: true`, or `done: true` alone when nothing changed. Done is dimmed, with "Choose {n} more first", only while a spell given up here has no other in its place:
   a character who came to the rest with a free place is not held up by it.

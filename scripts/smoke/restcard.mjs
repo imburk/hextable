@@ -187,11 +187,20 @@ async function table(browser, url) {
         const line = await phone.textContent('#c-level .lu-spells'), h = await phone.$eval('#c-level .lu-spells', (b) => b.getBoundingClientRect().height);
         if (line !== 'After your Long Rest you may change your prepared spells.' || h < 44) throw new Error(`the line says "${line}" and is ${h} px high`);
         await phone.tap('#c-level .lu-spells'); await waitShown(phone, '#cs-spell-done');
+        const seen = await phone.evaluate(() => { const top = document.querySelector('#cs-spells .sp-bar').getBoundingClientRect().bottom + 34, end = document.getElementById('cs-spell-done').getBoundingClientRect().top - 4, i = document.querySelector('#cs-spells .ibtn').getBoundingClientRect(); return { rows: [...document.querySelectorAll('#cs-spells .sp-row')].filter((x) => { const r = x.getBoundingClientRect(); return r.top >= top && r.bottom <= end; }).length, ends: [...document.querySelectorAll('#cs-spells .sp-row')].slice(0, 3).map((x) => Math.round(end - x.getBoundingClientRect().bottom)), w: i.width, h: i.height }; });
+        if (seen.rows < 2 || seen.w < 43.5 || seen.h < 43.5) throw new Error(`the opened list: ${JSON.stringify(seen)}`);
+        if (process.env.SMOKE_SHOTS) await phone.screenshot({ path: `${process.env.SMOKE_SHOTS}/restcard-spells-open-phone.png` });
+        await host.evaluate((id) => { window.hextable.select(id); window.hextable.act({ type: 'setHp', actor: id, hp: 9 }); }, lyr);
         const tapIn = async (id) => { await phone.$eval(`#cs-spell-class-cleric-${id}`, (e) => { const l = document.getElementById('ap-list'), a = l.getBoundingClientRect(); l.scrollTop += e.getBoundingClientRect().top - a.top - a.height / 2; }); await phone.tap(`#cs-spell-class-cleric-${id}`); };
         await tapIn('command');
         await wait(phone, () => { const b = document.getElementById('cs-spell-done'); return b.disabled && b.textContent === 'Choose 1 more first'; });
         await tapIn('sanctuary');
         await wait(phone, () => !document.getElementById('cs-spell-done').disabled);
+        // The DM gives her a ring and opens her Level up meanwhile: her taps stay, and the level-up takes the spells she then chooses.
+        await host.evaluate((id) => window.hextable.act({ type: 'give', actor: id, item: 'ring-of-protection' }), lyr);
+        await wait(phone, (id) => JSON.stringify(window.hextable.state.entities[id].sheet).includes('ring-of-protection'), lyr, 15000);
+        if (!(await phone.evaluate(() => document.querySelector('#cs-spell-class-cleric-sanctuary').getAttribute('aria-checked') === 'true' && document.querySelector('#cs-spell-class-cleric-command .box').classList.contains('gone')))) throw new Error('what was tapped is gone after the DM gave an item');
+        await host.evaluate(() => window.hextable.drawer.open('dm')); await wait(host, () => !document.getElementById('qb-levelup').disabled); await host.evaluate(() => document.getElementById('qb-levelup').click()); await waitShown(host, '#qb');
         const g = await phone.evaluate(() => { const r = document.getElementById('cs-spell-done').getBoundingClientRect(), b = document.querySelector('#cs-spells .sp-bar').getBoundingClientRect(); return { h: r.height, top: r.top, bottom: r.bottom, vh: innerHeight, bar: b.top, over: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id }; });
         if (g.h < 44 || g.bottom > g.vh || g.over !== 'cs-spell-done' || g.bar < 0) throw new Error(`Done or the bar is not on the screen: ${JSON.stringify(g)}`);
         if (process.env.SMOKE_SHOTS) await phone.screenshot({ path: `${process.env.SMOKE_SHOTS}/restcard-spells-phone.png` });
@@ -199,6 +208,9 @@ async function table(browser, url) {
         await wait(phone, (id) => { const e = window.hextable.state.entities[id]; return !e.respell && e.sheet.spells.includes('sanctuary') && !e.sheet.spells.includes('command'); }, lyr, 15000);
         await waitShown(phone, '#cs-spell-done', false); await waitShown(phone, '#cs-spells.still');
         if (await phone.$('#c-level .lu-spells')) throw new Error('the line stays after Done');
+        await wait(host, () => /spells were changed meanwhile/.test(document.getElementById('toast').textContent), null, 15000);
+        await host.click('#qb-save'); await wait(host, (id) => { const e = window.hextable.state.entities[id]; return e.level === 2 && e.sheet.spells.includes('sanctuary'); }, lyr, 15000);
+        await waitShown(host, '#qb', false);
         await host.evaluate(() => window.hextable.drawer.open('log/log'));
         await wait(host, () => [...document.querySelectorAll('#log-list .lg-line')].some((l) => /^Lyr changes spells after a Long Rest: Sanctuary in place of Command\./.test(l.textContent)));
       });
