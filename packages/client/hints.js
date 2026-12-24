@@ -131,3 +131,7 @@ export function stillHeld(S, ev, nameOf) {
   if (ev.key !== undefined) return (e?.sheet?.items ?? []).filter((x) => x.item === ev.pack && nameOf(x) === ev.item).length;
   return (e?.gear ?? []).filter((g) => String(g).toLowerCase() === String(ev.item).toLowerCase()).length;
 }
+
+// ---------- #2108 (KT56) ----------
+// A foe the turn's hint may suggest: in a fight, only one in the order. A creature a staged fight left out as another room's (`encounter.apart`, which players are not sent) is not in it.
+export const ofThisFight = (S, id) => !S?.encounter || S.encounter.order.some((o) => o.id === id);

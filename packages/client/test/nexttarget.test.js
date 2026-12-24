@@ -229,3 +229,17 @@ test('behind the eye is no framing', () => {
   assert.equal(fitCamera({ project: () => null, cam: start, bodies: [hero, fig(9, 1)], rect }), null);
   assert.equal(fitCamera({ project, cam: start, bodies: [], rect }), null);
 });
+
+// #2108 (KT56 minor 2): with a camera, a creature with no screen point is behind the eye, so every lit one being so still offers the button.
+test('Next target is offered when every lit creature is behind the eye, and not while there is no camera', () => {
+  const button = { hidden: true, textContent: '', setAttribute() {} }, brought = [];
+  let camera = false;
+  const nt = initNextTarget({ button, lit: () => ['a', 'b'], screenOf: () => null, drawn: () => camera, size: () => ({ vw: 390, vh: 844 }), covers: () => [], focus: (id) => brought.push(id), setTimer: () => 1, clearTimer: () => {} });
+  nt.sync();
+  assert.equal(button.hidden, true, 'no camera yet');
+  camera = true; nt.sync();
+  assert.equal(button.hidden, false);
+  assert.equal(button.textContent, 'Next target (2 off the map)');
+  button.onclick();
+  assert.deepEqual(brought, ['a']);
+});
