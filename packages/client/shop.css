@@ -53,3 +53,13 @@
 .sh-find { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px 0; } .sh-find input { flex: 1 1 200px; min-height: 44px; } .sh-kinds { display: flex; gap: 6px; overflow-x: auto; max-width: 100%; } .sh-kinds button { flex: none; min-height: 44px; }
 .sh-kinds button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 #sh-none { grid-column: 1 / -1; }
+/* The DM's shop controls (shops-dm.js): the "Shops" part of DM tools. What is hidden from players wears the storefront's own mark. */
+.sd-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; } #dm-shops h4 { margin: 14px 0 6px; font-size: 15px; }
+.sd-shop, .sd-market { padding: 8px 10px 2px; border: 1px solid var(--line); border-left: 4px solid var(--good); border-radius: var(--radius); background: var(--panel-2); } .sd-market { border-left-color: var(--line); } .sd-shop.hid { border-left-color: var(--bad); }
+.sd-head { margin: 0 0 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; } .sd-head b { overflow-wrap: anywhere; } .sd-head b:focus { outline: none; } .sd-head small { color: var(--muted); font-size: 13px; }
+.sd-on { font-style: normal; font-size: 13px; font-weight: 700; } .sd-of { margin: 0 0 4px; color: var(--muted); font-size: 13px; }
+#dm-shops .row button { min-height: 44px; min-width: 44px; flex: 1 1 auto; } #dm-shops .sd-go { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.sd-ask, .sd-said { margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel-solid); } .sd-ask p, .sd-said p { margin: 0 0 8px; } .sd-said p { margin: 0; } .sd-said.bad { border-color: var(--bad); }
+.sd-said ul { margin: 6px 0 0; padding-left: 18px; max-height: 180px; overflow-y: auto; } .sd-said li { overflow-wrap: anywhere; }
+.sd-who { display: flex; flex-wrap: wrap; gap: 0 16px; } .sd-who label { display: flex; align-items: center; gap: 8px; min-height: 44px; } .sd-who input { flex: none; width: 22px; min-height: 22px; }
+.sd-name { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; } .sd-name input { flex: 1; min-width: 0; min-height: 44px; }

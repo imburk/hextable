@@ -88,6 +88,7 @@ import { foeFigure, pastWayWords, otherStorey, wayStep, STEP_CLOSER_WORDS, PAST_
 import { crosses, distToSegment, objectHexes, objectSegment } from './shared/walls.js';       // #2103
 import { initHandouts } from './handouts.js';
 import { askedToHaggle, boughtWords, dmShop, echoesOf, initShop, jointWords, quotedWords, shopWords, soldWords, tookWords } from './shop.js';
+import { initShopsDM } from './shops-dm.js';
 import { initAdventurePanel } from './adventurepanel.js';
 import { hostMill, initMill, millAt, soloMill } from './millstart.js';       // #2112: The Flooded Mill in one tap, and its guide for one player
 import { initTodo, waitingWords } from './todo.js';
@@ -1230,9 +1231,9 @@ function onUpdate(state, events, fresh) {
   }
   if (first && pendingModule && !T.solo && isDM()) runHostModule();
   if (first && pendingMap && isDM()) { act(pendingMap); pendingMap = null; }      // the lobby's chosen map, once the new table has its first state
-  if (first) SHOP.reset();
+  if (first) { SHOP.reset(); SHOPS.reset(); }
   markTrades(events);
-  SHOP.events(events);
+  SHOP.events(events); SHOPS.events(events);
   QE.events(events);
   TD.events(events);      // a player's note asking to level up becomes a card (the DM's state has no timeline); TD.sync runs in the render below
   ASKS.feed(events, fresh); ASKS.sync();
@@ -2403,7 +2404,7 @@ function refresh() {
   TC.sync(S);
   if (isDM()) renderDM();
   TD.sync(); TD.waiting(); LG.sync();
-  HO.refresh(); SHOP.refresh(); syncSay();
+  HO.refresh(); SHOP.refresh(); SHOPS.sync(); syncSay();
   ADV.sync(S); MILL.sync(); MP?.sync(); MODELS.sync(S);
   renderWaiting(); renderPick();
   SC.refresh();
@@ -3993,6 +3994,7 @@ const PK = initPacks({ transport: () => T, isDM, toast, changed: () => {
 const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); setMode({ kind: 'place' }); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
 const SHOP = initShop({ act, state: () => S, me: () => T?.you?.userId, isPlayer: () => !!T && !isDM(), isDM: () => !!T && isDM(), toast: (m) => toast(m), name: (id) => name(id), selected: () => selId, foldMenu: () => foldMenu(), busy: () => skippedBy(), assetUrl: (id) => Promise.resolve(T.assets.url(id)) });      // the storefront (#2120)
+const SHOPS = initShopsDM({ mount: $('dm-shops'), act, state: () => S, isDM: () => !!T && isDM(), players: () => (T?.lobby?.members ?? []).filter((m) => m.role === 'player').map((m) => ({ id: m.id, name: m.name })), open: (id) => SHOP.open(id) });      // the DM's shop controls (#2123)
 // One tap to talk (#1816): a button beside the chips (or T on a keyboard) opens a one-line bar; Enter sends the line and closes it. It speaks as the speaker the Say box of
 // Log and chat has (that box builds the choices: here they are copied), and the choice either one makes is kept on this device (`hextable.sayAs`).
 const SAY_KEY = 'hextable.sayAs';
