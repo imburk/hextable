@@ -3,7 +3,7 @@ import { scenario, wait, sleep, open, playSolo, calm, spawnNear, tapGuarded, set
 // ---------- the shapes creatures stand as (#2111) ----------
 // A creature with no model file is drawn as a figure built in code (packages/client/figures.js, chosen by bodyplans.js). Checked in a real page, at a desk and on a phone: the wolf of the
 // valley is a beast and has no model; creatures of eight plans stand as theirs, two that look alike share one geometry and each is one draw; none passes its budget of triangles; a tap on
-// the drawn body picks it; a dead one is grey and lies down, and one Prone tips and gets up; a creature that passes for a person, under another name, is the very shape of a commoner; a new
+// the drawn body picks it; a dead one is grey and lies down, and one Prone tips and gets up; one under a name that does not say what it is is a shape on the DM's screen and a pawn on a player's; a new
 // theme draws them again; a page that could not fetch the shapes plays on with pawns; no page error. SMOKE_SHOTS=<dir> saves pictures.
 const HELP = () => { window.__R = () => window.hextable.R.inner ?? window.hextable.R; };
 const CAST = [['adult-red-dragon', 'dragon'], ['ogre-zombie', 'undead'], ['guard', 'humanoid'], ['ochre-jelly', 'ooze'], ['fire-elemental', 'elemental'], ['giant-spider', 'crawler'], ['giant-eagle', 'winged'], ['imp', 'fiend']];
@@ -51,11 +51,13 @@ async function figures(browser, url, label, opts) {
         if (!grey) throw new Error(`the dead wolf is not grey (tilt ${await tilt('m4')})`);
         await page.evaluate(() => window.hextable.R.focus('m4', true)); await sleep(500); await shot('2-dead');
       });
-      await run.do('a doppelganger called Old Tom is the very shape of a commoner called Old Meg', async () => {
-        const tom = await spawnNear(page, 'doppelganger', { near: 'fighter', radius: 14, min: 2, name: 'Old Tom' }), meg = await spawnNear(page, 'commoner', { near: 'fighter', radius: 14, min: 2, name: 'Old Meg' });
-        await calm(page);
-        const keys = await page.evaluate((l) => l.map((i) => window.__R().actors.get(i).fig?.key), [tom, meg]);
-        if (!keys[0] || keys[0] !== keys[1]) throw new Error(`they differ: ${keys.join(' and ')}`);
+      await run.do('a devil called Hooded stranger is a shape to the DM and a plain pawn to a player; a zombie by its own name is a shape to both', async () => {
+        const who = await spawnNear(page, 'horned-devil', { near: 'fighter', radius: 14, min: 2, name: 'Hooded stranger' }); await calm(page);
+        // The same renderer given the state as a player's screen gives it (app.js: `barRule.dm`), then as the DM's again.
+        const as = (dm) => page.evaluate(([l, d]) => { const R = window.__R(), S = R.state; R.setState({ ...S, barRule: { ...S.barRule, dm: d } }, [], { instant: true }); return l.map((i) => { const a = R.actors.get(i); return { plan: a.fig?.spec.plan ?? null, n: a.piece.n }; }); }, [[who, ids['ogre-zombie']], dm]);
+        const player = await as(false), dm = await as(true);
+        if (player[0].plan !== null || !(player[0].n > 0) || player[1].plan !== 'undead') throw new Error(`a player's: ${JSON.stringify(player)}`);
+        if (dm[0].plan !== 'fiend' || dm[1].plan !== 'undead') throw new Error(`the DM's: ${JSON.stringify(dm)}`);
       });
       await run.do('another theme draws them again', async () => {
         const was = await page.evaluate((i) => window.__R().actors.get(i).piece.geom.uuid, ids.guard);

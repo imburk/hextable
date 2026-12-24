@@ -12,7 +12,7 @@ for (const f of ['bodyplans.js', 'figures.js', 'three-build.js', 'floors.js']) c
 writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
-const { PLANS, COLOURS, HAND_SET, PASSES, planOf, fallback, figureOf } = await load('bodyplans.js');
+const { PLANS, COLOURS, HAND_SET, planOf, fallback, figureOf, saysWhat } = await load('bodyplans.js');
 const { drawn } = await load('figures.js');
 const { CONTENT } = await load('shared/content/index.js');
 const { apply } = await load('shared/engine.js');
@@ -51,8 +51,8 @@ test('a stat block the table does not name is told by its type, its speeds and i
 });
 test('a character is a pawn, a stat block the page does not have is a pawn, a form is the form', () => {
   assert.equal(figureOf({ kind: 'pc', name: 'Wren' }, look), null); assert.equal(figureOf({ tpl: 'somebody-elses-homebrew', name: 'Grumm' }, look), null); assert.equal(figureOf({ tpl: 'constructor', name: 'x' }, (id) => (Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[id] : undefined)), null);
-  assert.equal(figureOf({ kind: 'pc', name: 'Wren', form: { block: 'brown-bear', name: 'Brown Bear' } }, look).kind, 'bear');
-  assert.equal(figureOf({ tpl: 'giant-insect', name: "Wren's Giant Spider" }, look).kind, 'spider'); assert.equal(figureOf({ tpl: 'giant-insect', name: 'Giant Wasp 1' }, look).kind, 'wasp');
+  assert.equal(figureOf({ kind: 'pc', side: 'party', name: 'Wren', form: { block: 'brown-bear', name: 'Brown Bear' } }, look).kind, 'bear');
+  assert.equal(figureOf({ tpl: 'giant-insect', side: 'party', name: "Wren's Giant Spider" }, look).kind, 'spider'); assert.equal(figureOf({ tpl: 'giant-insect', name: 'Giant Wasp 1' }, look).kind, 'wasp');
 });
 
 // What a player is sent of a foe he sees: the record of view-seen.js.
@@ -67,19 +67,32 @@ const spawned = (list) => {
   }
   return { s, ids, seen: view(s, { role: 'player', userId: 'p1' }).entities };
 };
-test('the shape is read from the record a player is sent, and from its stat block, its form and its name only', () => {
-  const { ids, seen, s } = spawned([{ monster: 'wolf', name: 'Grey One' }, { monster: 'zombie', name: 'Zombie 9' }]);
-  const e = seen[ids['Grey One']], read = new Set();
+const player = (e) => figureOf(e, look), desk = (e) => figureOf(e, look, { dm: true });
+test('the shape is read from the record a player is sent: its stat block, its form, its side and its name only', () => {
+  const { ids, seen } = spawned([{ monster: 'wolf', name: 'Wolf 9' }]);
+  const e = seen[ids['Wolf 9']], read = new Set();
   assert.ok(e && !('abilities' in e) && !('maxHp' in e), 'this is the record of a creature only seen');
-  const spec = figureOf(new Proxy(e, { get: (o, k) => { read.add(k); return o[k]; } }), look);
-  assert.equal(spec.kind, 'wolf'); assert.deepEqual([...read].filter((k) => !['tpl', 'form', 'name'].includes(k)), []);
-  for (const id of Object.values(ids)) assert.deepEqual(figureOf(seen[id], look), figureOf(s.entities[id], look), 'the DM and the player see one shape');
+  assert.equal(player(new Proxy(e, { get: (o, k) => { read.add(k); return o[k]; } })).kind, 'wolf'); assert.deepEqual([...read].filter((k) => !['tpl', 'form', 'name', 'side'].includes(k)), []);
 });
-test('a creature that passes for another, under another name, is the very shape of what it passes for', () => {
-  const { ids, seen } = spawned([{ monster: 'doppelganger', name: 'Old Tom' }, { monster: 'commoner', name: 'Old Meg' }, { monster: 'werewolf', name: 'The miller' }, { monster: 'doppelganger', name: 'Doppelganger 2' }]);
-  const f = (n) => figureOf(seen[ids[n]], look);
-  assert.deepEqual(f('Old Tom'), f('Old Meg')); assert.deepEqual(f('The miller'), f('Old Meg')); assert.notDeepEqual(f('Doppelganger 2'), f('Old Meg'), 'named for what it is, it is drawn as what it is');
-  for (const [id, spec] of Object.entries(PASSES)) { assert.ok(look(id), id); assert.ok(drawn(spec), id); assert.deepEqual(figureOf({ tpl: id, name: 'Nobody' }, look), spec); assert.deepEqual(figureOf({ tpl: id, name: `${look(id).name} 1` }, look), planOf(id, look)); }
+test('a player sees a shape only where the name says what it is; the DM sees every shape', () => {
+  const shown = [['goblin-warrior', 'Goblin Warrior 2'], ['skeleton', 'Captain Skeleton 1'], ['imp', 'Imp'], ['ogre', 'The Old  ogre'], ['wolf', 'WOLF 12']];
+  const hidden = [['oni', 'Monica'], ['deva', 'Devan'], ['horned-devil', 'Hooded stranger'], ['imp', 'Raven'], ['vampire', 'Vampire hunter'], ['doppelganger', 'Old Tom'], ['wolf', 'Wolf the Terrible'], ['mimic', 'Chest'], ['commoner', 'Old Meg'], ['ghoul', '7'], ['wolf', 'Werewolf 1'], ['imp', 'Imp 2 ft']];
+  const { s, ids, seen } = spawned([...shown, ...hidden].map(([monster, name]) => ({ monster, name })));
+  for (const [id, name] of shown) { assert.equal(seen[ids[name]].name, name); assert.deepEqual(player(seen[ids[name]]), planOf(id, look), name); }
+  for (const [, name] of hidden) assert.equal(player(seen[ids[name]]), null, `${name} tells a player what it is`);
+  for (const [id, name] of [...shown, ...hidden]) assert.deepEqual(desk(s.entities[ids[name]]), planOf(id, look), `the DM's ${name}`);
+  assert.ok(player({ tpl: 'wolf', side: 'party', name: 'Fang' }), 'the party\'s own keeps its shape under any name');
+});
+test('"Goblin 2": the block\'s whole name with a number, and never a part of a word', () => {
+  for (const n of ['Goblin', 'Goblin 2', 'goblin 14', 'Old Goblin 2']) assert.ok(saysWhat(n, 'Goblin'), n);
+  for (const n of ['Hobgoblin 2', 'Goblins', 'Goblin2', 'Goblin King', 'Goblin 2 b', '', '2', undefined]) assert.ok(!saysWhat(n, 'Goblin'), String(n));
+  assert.ok(!saysWhat('Goblin', undefined)); assert.ok(!saysWhat('variant', look('giant-insect').name), 'the key a summon block is read by is no name');
+});
+test('the names the game itself gives say what a creature is', () => {
+  for (const [id, m] of Object.entries(CONTENT.monsters)) for (const n of [m.name, `${m.name} 3`, `Ria's ${m.name}`]) assert.deepEqual(player({ tpl: id, side: 'foe', name: n }), planOf(id, look), n);
+  for (const [id, m] of Object.entries(CONTENT.summons)) for (const n of typeof m.name === 'string' ? [m.name] : m.variants.map((v) => m.name[v])) assert.ok(player({ tpl: id, side: 'foe', name: `${n} 1` }), n);
+  const s = newGame(3); let n = 0; for (const e of Object.values(s.entities)) if (e.kind !== 'pc') { assert.ok(player(e), e.name); n++; }
+  assert.ok(n >= 6, 'the starter valley has its creatures');
 });
 test('one in a form is the form: neither its own shape nor that it is in a form', () => {
   const { s, ids } = spawned([{ monster: 'druid', name: 'Druid 1' }]);

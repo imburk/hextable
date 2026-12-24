@@ -438,7 +438,8 @@ export class ThreeRenderer {
     const k = Math.hypot(n.x - w.x, n.z - w.z) / (Math.hypot(nf[0] - cf[0], nf[1] - cf[1]) || 1);       // drawing units in a foot
     return { x: w.x + (m.x - cf[0]) * k, y: stand(map, { q: c.q, r: c.r, z: lv?.z ?? e.pos.z }).y - MELD_SINK, z: w.z + (m.y - cf[1]) * k };
   }
-  setTheme(theme) { this.dirty = true; this.theme = theme; const old = this.figs; this.figs = new Map(); this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; this.mistKey = ''; this.shellKey = ''; this.gr.sig = '\u0000'; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); for (const f of old.values()) f.piece.free(); }
+  // What is fading or falling is ended first: it is drawn with the old theme's geometry, which is freed below.
+  setTheme(theme) { this.dirty = true; this.theme = theme; this.#finish(false); const old = this.figs; this.figs = new Map(); this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; this.mistKey = ''; this.shellKey = ''; this.gr.sig = '\u0000'; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); for (const f of old.values()) f.piece.free(); }
 
   setState(state, events = [], opt = {}) {
     this.dirty = true;
@@ -599,7 +600,7 @@ export class ThreeRenderer {
       this.figLoad ??= import('./figures.js').then((m) => { FG = m; this.#modelsReady(); }).catch(() => { this.figLoad = null; });       // it could not be fetched: a pawn, asked for again at the next update
       return null;
     }
-    const spec = FG.figureOf(e, blockOf);
+    const spec = FG.figureOf(e, blockOf, { dm: this.state?.barRule?.dm === true && !this.playersLook });       // the app says whose screen this is; a DM who looks as the players do sees what they see
     if (!FG.drawn(spec)) return null;
     const key = FG.figureKey(spec, e, this.G);
     let f = this.figs.get(key);

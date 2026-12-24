@@ -3,8 +3,8 @@
 //
 // Only what the viewer was sent of the creature is read: `tpl` (or the form it has taken, `form.block`), `name`, and nothing else; the stat block's type, speeds and
 // immunities come from the SRD pack every page has. view-seen.js sends `tpl` for every creature a player sees (the shape taken, for one in a form), so the shape says
-// no more than the record does. One thing is held back all the same: a creature that passes for something else (PASSES) and that the DM has given another name is
-// drawn as what it passes for, for the name on the table does not say what it is and the shape must not either.
+// no more than the record does. It is held back all the same where a player reads another name: a creature that is not the party's has a shape on a player's screen only when
+// the name he is sent says what it is (figureOf); else it is the plain pawn. The DM's own screen shows every shape.
 //
 // A spec is { plan, kind, c, c2, ... }: the plan (PLANS), its variant, the main colour and the second, both names of COLOURS, and the options the plan reads.
 
@@ -146,11 +146,6 @@ export function fallback(m) {
   return { plan, kind, c, c2 };
 }
 
-// What passes for something else, and as what: a shape that is not its own until its name says so.
-// It must be the very shape of what it passes for: a commoner, or a chest that is only a chest (a pawn among shapes would tell on it).
-const FOLK = BY_ID.get('commoner');
-export const PASSES = { doppelganger: FOLK, vampire: FOLK, 'vampire-spawn': FOLK, werebear: FOLK, wereboar: FOLK, wererat: FOLK, weretiger: FOLK, werewolf: FOLK, succubus: FOLK, incubus: FOLK, rakshasa: FOLK, oni: FOLK, 'night-hag': FOLK, 'green-hag': FOLK, 'sea-hag': FOLK, deva: FOLK, lamia: FOLK, medusa: FOLK, couatl: FOLK, mimic: Object.freeze({ plan: 'construct', kind: 'chest', c: 'brown', c2: 'gold', shut: 1 }) };
-
 // The spec of a stat block: the table, then the fallback. `lookup(id)` gives the block ({ id, type, speed, immune, name }) or undefined.
 export function planOf(id, lookup) {
   const own = BY_ID.get(id);
@@ -158,14 +153,19 @@ export function planOf(id, lookup) {
   const m = lookup?.(id);
   return m ? fallback({ id, ...m }) : null;
 }
-// The spec a creature is drawn by, from the record the viewer holds; null is the pawn (a character, a stat block this page does not have, a type it does not know).
-export function figureOf(e, lookup) {
+// Does a name say what the creature is: the block's own name, or one that ends with it as whole words, with or without a number after it ("Goblin Warrior 2", "Captain Skeleton 1", "Ria's owl")?
+// Not a part of a word ("Monica" is no oni), nor a name that only holds it ("Vampire hunter"). A summon block may have a name for each of its variants: any of them will do.
+export function saysWhat(name, own) {
+  const names = typeof own === 'string' ? [own] : own && typeof own === 'object' ? Object.entries(own).filter(([k, v]) => k !== 'by' && typeof v === 'string').map(([, v]) => v) : [];
+  const said = String(name ?? '').trim().replace(/\s+\d+$/, '').replace(/\s+/g, ' ').toLowerCase();
+  return names.some((n) => said === n.toLowerCase() || said.endsWith(` ${n.toLowerCase()}`));
+}
+// The spec a creature is drawn by, from the record the viewer holds; null is the pawn (a character, a stat block this page does not have, a type it does not know). A player's screen draws
+// a creature that is not the party's as its shape only when the name he is sent says what it is (`saysWhat`): a "Hooded stranger" is a pawn whatever it is. `dm`: the DM's own screen shows it always.
+export function figureOf(e, lookup, { dm = false } = {}) {
   const id = typeof e?.form?.block === 'string' ? e.form.block : e?.tpl;
   if (typeof id !== 'string') return null;
-  if (Object.hasOwn(PASSES, id) && !e.form) {
-    const own = lookup?.(id)?.name;
-    if (!own || !String(e.name ?? '').toLowerCase().includes(own.toLowerCase())) return PASSES[id];
-  }
+  if (!dm && e.side !== 'party' && !saysWhat(e.name, lookup?.(id)?.name)) return null;
   // A summoned Giant Insect is one of three, and its name says which.
   if (id === 'giant-insect') { const kind = /spider|wasp|centipede/i.exec(String(e.name ?? ''))?.[0].toLowerCase(); if (kind) return planOf(`giant-${kind}`, lookup); }
   return planOf(id, lookup);
