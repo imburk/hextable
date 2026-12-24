@@ -107,3 +107,42 @@ test('who may shop, and where they stand', () => {
   assert.equal(SH.openWords('Outfitter'), 'The Outfitter is open.'); assert.equal(SH.theShop("Mira's Stall"), "Mira's Stall");
   assert.match(SH.aboutLine(shop.lines.find((l) => l.id === 'longsword')).sub, /^Weapon/);
 });
+
+test('Sell: what the character carries, at the coins the engine then pays, or its own reason', () => {
+  const { s } = table(), f = s.entities.fighter;
+  f.gear = ['Longsword', 'Rope', 'Rope', 'Old boot'];
+  const { v, shop } = seen(s), rows = SH.sellRows(v, shop, 'fighter', 'pat');
+  assert.deepEqual(rows.map((r) => [r.name, r.priceText ?? null, r.count]), [['Longsword', '7 GP 5 SP', 1], ['Rope', '5 SP', 2], ['Old boot', null, 1]]);
+  assert.equal(rows[2].why, engineSays(s, PAT, { type: 'sell', actor: 'fighter', shop: 'sh1', item: 'Old boot' })); assert.match(rows[2].why, /makes no offer for Old boot/);
+  const b = SH.sellButton(v, shop, rows[1], 'fighter', 'pat');
+  assert.deepEqual([b.words, b.why], ['Sell one for 5 SP', '']);
+  const sold = viewEvents(ok(apply(s, b.action, PAT)).events, s, PAT).find((e) => e.type === 'sold');
+  assert.equal(sold.price, rows[1].price); assert.deepEqual(f.gear ?? s.entities.fighter.gear, ['Longsword', 'Rope', 'Old boot']);
+  assert.equal(SH.soldWords(sold, () => 'Brenna', v.shops), 'Brenna sells Rope to the Outfitter for 5 SP.'); assert.equal(kindOf(sold), 'loot');
+  // Somebody outside the area sees the offer, and why they may not take it up.
+  s.entities.rogue.gear = ['Rope'];
+  const k = seen(s, KIM), row = SH.sellRows(k.v, k.shop, 'rogue', 'kim')[0], out = SH.sellButton(k.v, k.shop, row, 'rogue', 'kim');
+  assert.equal(row.priceText, '5 SP'); assert.match(out.why, /is not at the Outfitter\./); assert.equal(out.why, engineSays(s, KIM, out.action));
+});
+
+test('Sell: magic items on the sheet at the store\'s percent, and the DM\'s offer wins', () => {
+  const { s, shop: id } = table();
+  ok(apply(s, { type: 'give', actor: 'fighter', item: 'potion-of-healing' }, DM));
+  const a = seen(s), row = SH.sellRows(a.v, a.shop, 'fighter', 'pat').find((r) => /Potion of Healing/.test(r.name));
+  assert.equal(row.priceText, '35 GP');
+  ok(apply(s, { type: 'quote', shop: id, for: 'fighter', item: row.id, sell: true, price: '40 GP' }, DM));
+  const b = seen(s);
+  assert.equal(SH.sellRows(b.v, b.shop, 'fighter', 'pat').find((r) => r.id === row.id).priceText, '40 GP');
+});
+
+test('Sell: a weapon on a marked-up shelf has no number (the markup is not sent), until the DM makes an offer', () => {
+  const { s, shop: id } = table();
+  s.entities.fighter.gear = ['Longsword', 'Rope'];
+  ok(apply(s, { type: 'shopEdit', shop: id, set: { markup: 200 } }, DM));
+  const a = seen(s), rows = SH.sellRows(a.v, a.shop, 'fighter', 'pat'), sword = rows.find((r) => r.name === 'Longsword');
+  assert.equal(sword.price, undefined); assert.match(sword.why, /Ask the DM/);
+  assert.equal(rows.find((r) => r.name === 'Rope').priceText, '5 SP');
+  ok(apply(s, { type: 'quote', shop: id, for: 'fighter', item: 'Longsword', sell: true, price: '8 GP' }, DM));
+  const b = seen(s);
+  assert.equal(SH.sellRows(b.v, b.shop, 'fighter', 'pat').find((r) => r.name === 'Longsword').priceText, '8 GP');
+});
