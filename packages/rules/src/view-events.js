@@ -8,7 +8,7 @@ import { aloftIn, nameSent, seenName, sightRule, withPartyView } from './vision.
 import { objectDef, plainName } from './walls.js';
 import { playerShop } from './shopids.js';
 import { playerConclusion } from './rewards.js';
-import { playerNode } from './known.js';
+import { playerNode, playerPin } from './known.js';
 import { ownerOf, pileOpen } from './engine.js';
 import { classify, foeName, healthOf, isDM, pick, sorted, tiedOpen, turnBeforeUnseen, unseenTurns } from './view-seen.js';
 import { shownMap } from './view-map.js';
@@ -586,6 +586,15 @@ function viewEventsOf(events, state, viewer) {
         const at = typeof ev.node === 'string' ? playerNode(state, ev.node) : null;
         const ids = (Array.isArray(ev.ids) ? ev.ids : []).filter((id) => typeof id === 'string' && (cls(id) === 'open' || (!was?.includes(id) && partyParked(state, id))));
         if (at && ids.length) out.push({ type: 'arrived', node: at, name: typeof nodeIn(state, ev.node)?.name === 'string' ? nodeIn(state, ev.node).name : 'A place', ids });
+        break;
+      }
+      // A group went from pin to pin of a navigation map (W5): who of the party, to which pin, by the ids and name they were given, and the minutes, which the clock tells them anyway.
+      // How the time was counted, the route and the pin it set out from are never sent.
+      case 'jumped': {
+        const node = typeof ev.node === 'string' ? playerNode(state, ev.node) : null, pin = node && typeof ev.pin === 'string' ? playerPin(state, ev.node, ev.pin) : null;
+        const ids = (Array.isArray(ev.ids) ? ev.ids : []).filter((id) => typeof id === 'string' && (cls(id) === 'open' || (!was?.includes(id) && partyParked(state, id))));
+        const its = pin ? (nodeIn(state, ev.node)?.pins ?? []).find((p) => p?.id === ev.pin)?.name : null;
+        if (pin && ids.length) out.push({ type: 'jumped', node, pin, name: typeof its === 'string' ? its : 'A place', ids, minutes: ev.minutes });
         break;
       }
       case 'ping':                                     // a spot pointed out: a cell the sender chose and their name, nothing of the game

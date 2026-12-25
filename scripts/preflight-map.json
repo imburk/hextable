@@ -2022,5 +2022,22 @@
     ],
     "smoke": [],
     "why": "#2138: the DM's names for foes: `spawn` with a name and `rename`; the `renamed` event holds the old name, which may be the creature's kind, and must reach no player"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/travel.js",
+      "packages/rules/src/travelrules.js",
+      "packages/rules/src/known.js",
+      "packages/rules/src/places.js",
+      "packages/rules/src/worldpack.js"
+    ],
+    "tests": [
+      "packages/rules/test/travel-jump.test.js",
+      "packages/rules/test/travel-places.test.js",
+      "packages/rules/test/travel-view.test.js",
+      "packages/server/test/twin-jump.test.js"
+    ],
+    "smoke": [],
+    "why": "#2147: moving between places and pins, whose times and refusals must not tell players of a route they were not shown (twin-jump)"
   }
 ]

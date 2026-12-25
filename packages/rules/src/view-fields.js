@@ -97,6 +97,7 @@ export const SETTING_FIELDS = {
   night: 'sent',               // how light a night outdoors is (docs/specs/travel.md, Decision 14): a rule the players play by
   sight: 'sent', diagonals: 'sent', squareRange: 'sent', areaFill: 'sent', squareCover: 'sent', autoEngage: 'sent', passiveFind: 'sent', vertical: 'sent', climbing: 'sent',
   cover: 'sent', creatureCover: 'sent', engageRange: 'sent', unseenTurns: 'sent', foeHealth: 'sent', diceThrow: 'sent', pace: 'sent', conclusion: 'sent', xpShare: 'sent', watching: 'sent',
+  atlasMoves: 'sent',          // who moves on a navigation map (docs/specs/travel.md, Decision 4): a rule the players play by
   strikeFirst: 'sent', away: 'sent', breaks: 'sent', scoreReroll: 'sent', scoreRerollBelow: 'sent', scoreRerollResult: 'sent', hpMethod: 'sent', hpRollLow: 'sent',
   loadBesideShield: 'sent',    // the house rule that a Sling or Hand Crossbow may be loaded beside a Shield (docs/specs/hands.md): a rule the players play by
   weaponsInHand: 'sent',       // whether attacks are held to the weapons in hand (docs/specs/hands.md): a rule the players play by

@@ -516,6 +516,7 @@ function describeStepOf(action, events, before, after) {
     // Places of a world (docs/specs/travel.md, W2). A place is named for the DM only: players are told who went, never where.
     case 'enter': label = { label: `${names(ev('arrived')?.ids, name)} went into ${place(ev('arrived'))}`, shown: told(names(ev('arrived')?.ids, name, true), 'went in') }; break;
     case 'leave': label = { label: `${names(ev('arrived')?.ids, name)} went out to ${place(ev('arrived'))}`, shown: told(names(ev('arrived')?.ids, name, true), 'went out') }; break;
+    case 'jump': label = { label: `${names(ev('jumped')?.ids, name)} went to ${ev('jumped')?.name ?? 'another pin'}`, shown: told(names(ev('jumped')?.ids, name, true), 'moved on') }; break;
     case 'goTo': label = { label: `The table cut to ${place(ev('cut'))}`, shown: 'The table cut to another place' }; break;
     case 'forgetPlace': label = { label: `${place(ev('placeForgotten'))} was let go`, shown: null }; break;
     case 'keepPlace': label = { label: `${place(ev('placeKept'))} was kept as it was left`, shown: null }; break;

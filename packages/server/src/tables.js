@@ -1083,7 +1083,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // dropped first: the server never plays a client's map where the pack has one. The size above was checked on what
         // the client sent; what is applied and recorded is the action as filled.
         let filled;
-        try { filled = fillMap(table.state, action, table.world?.data ?? null); } catch (err) { crashed(table.code, action?.type, me.role, err, { table, me, action }); return error("The table couldn't make sense of that action."); }
+        try { filled = fillMap(table.state, action, table.world?.data ?? null, me.role); } catch (err) { crashed(table.code, action?.type, me.role, err, { table, me, action }); return error("The table couldn't make sense of that action."); }
         // A module's maps, encounters and start scene are the table's to put in a `stage`, from its own copies (adventure.js, `fillStage`): what
         // the client put in the fields the table fills is replaced. A module the table has no file of is the filler's sentence.
         // A table server that keeps no module files (a test's createTables) does not fill: the DM's own `stage` goes to the engine as sent.
