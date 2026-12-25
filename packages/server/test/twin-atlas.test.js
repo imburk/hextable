@@ -35,16 +35,17 @@ const edit = (more) => ({ type: "atlasEdit", ...more }), same = edit({ op: "scal
 const drawn = (image) => [
   edit({ op: "node", do: "add", name: "CANARY vale", image, size: [900, 900], scale: "region", parent: "port", miles: 3 }),
   edit({ op: "pin", do: "add", node: "port", at: [600, 900], name: "CANARY door", to: "canary-vale" }),
+  edit({ op: "pin", do: "add", node: "port", at: [700, 900], name: "CANARY pass", to: "continent" }),      // to a place they know
   edit({ op: "pin", do: "add", node: "canary-vale", at: [6, 9], name: "CANARY ford" }),
   edit({ op: "route", do: "add", name: "CANARY tunnel", from: { node: "port", pin: "p-gate" }, to: { node: "port", pin: "p-tavern" }, mode: "foot", minutes: 1 }),
   edit({ op: "route", do: "add", name: "CANARY road", from: { node: "port", pin: "p-gate" }, to: { node: "canary-vale", pin: "canary-ford" }, back: "port", mode: "foot", miles: 5 }),
 ];
-const removed = [edit({ op: "route", do: "remove", route: "canary-tunnel" }), edit({ op: "pin", do: "remove", node: "port", pin: "canary-door" }), edit({ op: "node", do: "remove", node: "canary-vale" })];
+const removed = [edit({ op: "route", do: "remove", route: "canary-tunnel" }), edit({ op: "pin", do: "remove", node: "port", pin: "canary-door" }), edit({ op: "pin", do: "remove", node: "port", pin: "canary-pass" }), edit({ op: "node", do: "remove", node: "canary-vale" })];
 const steps = [
   jump("Pat", "p-tavern"), { by: "Pat", act: edit({ op: "pin", do: "add", node: "port", at: [1, 1], name: "Mine" }), allowError: true }, { by: "Pat", act: edit({ op: "pin", do: "remove", node: "port", pin: "canary-door" }), allowError: true },
   { by: "Sam", act: { type: "jump", pin: "canary-door" }, allowError: true }, { by: "Sam", act: { type: "jump", pin: "pin4" }, allowError: true },
   // A pin made later, and shown: its number says nothing of those drawn before it.
-  { by: "dm", act: edit({ op: "pin", do: "add", node: "port", at: [50, 50], name: "The well" }) }, (w) => { assert.equal(showPlace(w.state, { node: "port", pin: "the-well" }), null); },
+  { by: "dm", act: edit({ op: "pin", do: "add", node: "port", at: [50, 50], name: "The well" }) }, { by: "dm", act: edit({ op: "pin", do: "show", node: "port", pin: "the-well" }) },
   jump("Sam", "the-well"), { by: "dm", act: same }, { by: "dm", send: { t: "undo" } }, { by: "dm", send: { t: "redo" } },
   { by: "Sam", send: { t: "history", types: ["jumped", "atlasEdited", "time"] } },
 ];
@@ -57,7 +58,7 @@ for (const state of ["there", "taken away again"]) {
     assert.equal(left.includes("CANARY"), state === "there", "the hidden case happened");
     for (const r of [res.plain, res.hidden]) for (const who of ["Pat", "Sam"]) {
       const said = JSON.stringify(r.raw[who]);
-      assert.ok(!/CANARY|canary-(?!door)|"scaled":|"edited":|"added":/.test(said)); assert.equal(events(r, who, "atlasEdited").length, 0); assert.ok(events(r, who, "jumped").length >= 2);
+      assert.ok(!/CANARY|canary-(?!door)|"scaled":|"edited":|"held":|"added":/.test(said)); assert.equal(events(r, who, "atlasEdited").length, 0); assert.ok(events(r, who, "jumped").length >= 2);
     }
     assert.ok(JSON.stringify(res.hidden.raw.Sam).includes("The well"), "what the DM shows is sent");
     assert.ok(events(res.hidden, "dm", "atlasEdited").some((e) => /CANARY/.test(e.text)));

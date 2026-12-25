@@ -24,7 +24,7 @@ import { aloft, lookAround, nearObject, objectOf, unfollow } from './world.js';
 import { dawn } from './rests.js';
 import { deathSavesOver } from './rolls.js';
 import { endHold } from './resolve.js';
-import { carryEdits } from './atlasedit.js';
+import { carryEdits, sameMap } from './atlasedit.js';
 
 const dmOnly = (ctx, what) => ctx.role === 'dm' || fail(`Only the DM can ${what}.`);
 const noFight = (s) => !s.encounter || fail('Nobody can go anywhere in the middle of a fight.');
@@ -433,8 +433,8 @@ function worldIndex(s, a, ctx, ev) {
   const gone = [];
   for (const [id, was] of Object.entries(oldNodes)) {
     if (was.added) {
-      // A navigation map drawn here that the pack has too (a world file written from this table) is the pack's from now on.
-      if (was.kind === 'nav' && own(next.nodes, id) && next.nodes[id].kind === 'nav') continue;
+      // A navigation map drawn here that the pack has too (a world file written from this table) is the pack's from now on; one that only shares its id is not, and is refused below.
+      if (own(next.nodes, id) && sameMap(was, next.nodes[id])) continue;
       !own(next.nodes, id) || fail(`The pack has a place "${id}", and a place of that id was made at this table (${was.name ?? id}). Give the pack's place another id.`);
       next.nodes[id] = structuredClone(was);
     } else if (held.has(id)) {
@@ -444,7 +444,7 @@ function worldIndex(s, a, ctx, ev) {
   }
   // A place carried over whose parent the new pack lacks is put at the top.
   for (const x of Object.values(next.nodes)) if (x.parent !== undefined && !own(next.nodes, x.parent)) delete x.parent;
-  const edits = old ? carryEdits(old, next) : '';            // the pins and routes the DM drew (engine/atlasedit.js)
+  const edits = old ? carryEdits(old, next, s.known) : '';            // the pins and routes the DM drew (engine/atlasedit.js)
   const count = Object.keys(next.nodes).length;
   count <= TRAVEL_LIMITS.nodes || fail(`With the places made or kept at this table, the world would have ${count} places; a world has at most ${TRAVEL_LIMITS.nodes}.`);
   if (old?.at) next.at = structuredClone(old.at);
@@ -582,7 +582,7 @@ export const handlers = {
     noFight(s);
     const here = nodeOf(s, s.place) || fail('The table is not at a place of the world.');
     const up = (typeof here.parent === 'string' && nodeOf(s, here.parent)) || fail(`${placeName(s, s.place)} has no place above it.`);
-    const back = up.kind === 'nav' ? (up.pins ?? []).find((x) => x.to === s.place)?.id ?? null : null;
+    const back = up.kind === 'nav' ? ((up.pins ?? []).find((x) => x.to === s.place && !x.held) ?? (up.pins ?? []).find((x) => x.to === s.place))?.id ?? null : null;      // by a pin the DM holds back only if there is no other
     const ids = ctx.role === 'dm' ? named(s.entities, a.who, partyIn(s.entities)) : ownMovers(s, ctx, a.who);
     arriveAs(s, a, ctx, ev, { to: here.parent, ids, pin: back });
   },

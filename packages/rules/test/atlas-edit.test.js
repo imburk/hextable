@@ -44,11 +44,13 @@ const SQUARE = { op: "pin", do: "add", node: "port", at: [1400, 1300], name: "Th
 test("a pin dropped on the city plan is sent to no player until the DM shows it", () => {
   const { s } = table(), before = json(playerView(s, PAT));
   const e = did(s, { op: "pin", do: "add", node: "port", at: [350, 900], name: " The old mill " });
-  assert.deepEqual(pins(s).at(-1), { id: "the-old-mill", at: [350, 900], name: "The old mill", added: true, edited: true });
+  assert.deepEqual(pins(s).at(-1), { id: "the-old-mill", at: [350, 900], name: "The old mill", added: true, edited: true, held: true });
   assert.deepEqual([e.op, e.do, e.node, e.pin, e.text], ["pin", "add", "port", "the-old-mill", "A pin was put on The port city: The old mill"]);
   assert.equal(json(playerView(s, PAT)), before, "a player's view is what it was");
   assert.deepEqual(viewEvents([e], s, PAT), []);
-  assert.equal(showPlace(s, { node: "port", pin: "the-old-mill" }), null);
+  refused(s, { op: "pin", do: "show", node: "port", pin: "the-old-mill" }, /^Only the DM/, PAT);
+  assert.equal(did(s, { op: "pin", do: "show", node: "port", pin: "the-old-mill" }).text, "A pin of The port city was shown to the players: The old mill");
+  refused(s, { op: "pin", do: "show", node: "port", pin: "the-old-mill" }, /The players know of The old mill already\./);
   const at = playerPin(s, "port", "the-old-mill"), sent = Object.values(playerView(s, PAT).atlas.nodes).flatMap((n) => n.pins ?? []).find((p) => p.id === at && p.name === "The old mill");
   assert.deepEqual(sent, { id: at, name: "The old mill", at: [350, 900] }, "shown: its name and where, and none of its marks");
 });
@@ -96,7 +98,7 @@ test("what a pack could not hold cannot be drawn, and only the DM draws", () => 
   const { s } = table(), way = { op: "route", do: "add", from: { node: "port", pin: "p-tavern" }, to: "keep", mode: "foot", miles: 3 };
   const map = { op: "node", do: "add", name: "The valley", image: NEW, size: [800, 600], scale: "region", parent: "continent" };
   for (const [a, words] of [
-    [{ op: "pins" }, /changes a pin, a route, a node or a scale/], [{ op: "constructor", do: "add" }, /changes a pin/], [{ op: "pin", do: "toString" }, /"do" can be: add, change, remove\./], [{ op: "pin" }, /"do" can be/],
+    [{ op: "pins" }, /changes a pin, a route, a node or a scale/], [{ op: "constructor", do: "add" }, /changes a pin/], [{ op: "pin", do: "toString" }, /"do" can be: add, change, show, remove\./], [{ op: "pin" }, /"do" can be/],
     [{ ...SQUARE, node: "keep" }, /is not a navigation map/], [{ ...SQUARE, node: "@road" }, /no place "@road"/], [{ ...SQUARE, node: "__proto__" }, /no place/], [{ ...SQUARE, at: [2401, 0] }, /is not on its picture/], [{ ...SQUARE, at: undefined }, /is not on its picture/],
     [{ ...SQUARE, name: "x".repeat(61) }, /1 to 60 letters/], [{ ...SQUARE, name: "A\u202emill" }, /cannot be shown/], [{ ...SQUARE, to: "nowhere" }, /not in this world: "nowhere"/], [{ ...SQUARE, to: "port" }, /its own place/],
     [{ ...SQUARE, entry: "door" }, /leads nowhere/], [{ ...SQUARE, to: "tavern", entry: "attic" }, /map does not have: "attic"/], [{ ...SQUARE, battle: ["tavern-map"] }, /does not set "battle"/], [{ ...SQUARE, added: false }, /does not set "added"/],
@@ -155,10 +157,10 @@ test("the world file written from the pack and the index gives a fresh table the
   did(s, { op: "pin", do: "add", node: "continent", at: [10, 10], name: "The valley", to: id }); did(s, { op: "pin", do: "change", node: "continent", pin: "p-keep", at: [1, 2], name: "Greywatch" }); did(s, SQUARE);
   did(s, { op: "route", do: "add", from: { node: "port", pin: "p-tavern" }, to: { node: "port", pin: "the-square" }, mode: "foot", minutes: 3 }); did(s, { op: "scale", node: "port", feet: 200 });
   const file = worldFile(s, w.record, FILES); ok(file); assert.deepEqual(file.left, []); assert.equal(json(w.record), kept);
-  assert.ok(!/"(added|edited|scaled)"/.test(json(file.pack))); assert.deepEqual(Object.keys(file.pack.assets), ["a1", "a2", "picture-1"]); assert.equal(file.pack.assets["picture-1"].name, "The  valley.png");
+  assert.ok(!/"(added|edited|scaled|held)"/.test(json(file.pack))); assert.deepEqual(Object.keys(file.pack.assets), ["a1", "a2", "picture-1"]); assert.equal(file.pack.assets["picture-1"].name, "The  valley.png");
   const again = ok(loadWorld(json(file.pack))), index = indexOf(storedWorld(again.pack, { ...IDS, "picture-1": NEW }), again.hash), s2 = newGame(6);
   assert.equal(indexProblem(index), null); ok(apply(s2, { type: "worldIndex", index }, DM));
-  const bare = (x) => JSON.parse(json(x, null), (k, v) => (["added", "edited", "scaled", "hash", "at", "came"].includes(k) && (v === true || k !== "at" || !Array.isArray(v)) ? undefined : v));
+  const bare = (x) => JSON.parse(json(x, null), (k, v) => (["added", "edited", "scaled", "held", "hash", "at", "came"].includes(k) && (v === true || k !== "at" || !Array.isArray(v)) ? undefined : v));
   assert.deepEqual(bare(s2.world), bare(s.world));
   // And into the table it came from: what was drawn is the pack's from now on, once.
   ok(apply(s, { type: "worldIndex", index }, DM)); assert.deepEqual(bare(s.world), bare(s2.world)); assert.ok(!/"(added|edited)"/.test(json(s.world)));
@@ -198,4 +200,38 @@ test("a pin led to another place takes the table there, its map put in as for an
   did(s, { op: "pin", do: "add", node: "port", at: [3, 3], name: "The hatch", to: "keep", entry: "gate" }); ok(apply(s, { type: "jump", pin: "the-hatch" }, DM));
   ok(apply(s, fillMap(s, { type: "enter", pin: "the-hatch" }, w.record.data), DM)); assert.deepEqual([s.place, s.world.came.keep], ["keep", "gate"]);
   did(s, { op: "pin", do: "change", node: "port", pin: "the-hatch", to: "tavern" }); assert.equal(pin(s, "the-hatch").entry, undefined, "the entry was the keep's");
+});
+
+test("a pin that leads to a place the players know is held back too, until the DM shows it or they stand at it", () => {
+  const { s } = table(), seen = () => Object.values(playerView(s, PAT).atlas.nodes).flatMap((n) => n.pins ?? []).map((p) => p.name).sort();
+  assert.ok(knownOf(s).nodes.includes("continent")); const before = json(playerView(s, PAT)), names = seen();
+  const up = did(s, { op: "pin", do: "add", node: "port", at: [1, 1], name: "The pass", to: "continent" }).pin; assert.equal(json(playerView(s, PAT)), before);
+  // One led there afterwards, the pack's own included.
+  const later = did(s, { op: "pin", do: "add", node: "port", at: [2, 2], name: "The hatch" }).pin; did(s, { op: "pin", do: "change", node: "port", pin: later, to: "continent" }); did(s, { op: "pin", do: "change", node: "continent", pin: "p-keep", to: "port" });
+  ok(apply(s, { type: "advanceTime", minutes: 1 }, DM)); assert.deepEqual(seen(), names, "nor after the next action");
+  did(s, { op: "pin", do: "show", node: "port", pin: up }); assert.deepEqual(seen(), [...names, "The pass"].sort());
+  ok(apply(s, { type: "jump", pin: later }, DM)); assert.deepEqual(seen(), [...names, "The hatch", "The pass"].sort());
+  // Going out of a place, the party comes to the pin they know of that leads back, not to the one held back.
+  ok(apply(s, { type: "leave" }, DM)); assert.equal(pinOf(s, "fighter"), "p-port"); assert.deepEqual(seen(), [...names, "The hatch", "The pass"].sort());
+});
+
+test("a held pin stays held when a world is loaded again, and one the players were told of does not", () => {
+  const { s, w } = table(), add = (name) => did(s, { op: "pin", do: "add", node: "port", at: [1, 1], name, to: "continent" }).pin;
+  const a = add("The pass"), b = add("The hatch"); did(s, { op: "pin", do: "show", node: "port", pin: b });
+  const own = ok(worldFile(s, w.record, FILES)), v2 = riverPack(); v2.world.version = 2;
+  for (const pack of [v2, { ...own.pack, world: { ...own.pack.world, version: 3 } }]) {
+    ok(apply(s, { type: "worldIndex", index: loaded(pack).index }, DM));
+    assert.deepEqual([pin(s, a).held, pin(s, b).held], [true, undefined]);
+    assert.ok(playerPin(s, "port", b)); assert.equal(playerPin(s, "port", a), null);
+  }
+});
+
+test("a map made at the table is not replaced by a pack's of the same id: refused, unless it is that map come back", () => {
+  const { s } = table(), id = did(s, { op: "node", do: "add", name: "Mill", image: NEW, size: [800, 600], scale: "site", parent: "port" }).node;
+  const withMill = (name, size) => { const p = riverPack(); p.world.version = 2; p.nodes.push({ id, kind: "nav", scale: "site", parent: "continent", name, image: "a1", size }); return { type: "worldIndex", index: loaded(p).index }; };
+  for (const [name, size] of [["The windmill", [800, 600]], ["Mill", [801, 600]]]) {
+    const was = json(s), r = apply(s, withMill(name, size), DM);
+    assert.match(r.error ?? "", /The pack has a place "mill", and a place of that id was made at this table \(Mill\)\./); assert.equal(json(s), was);
+  }
+  ok(apply(s, withMill("Mill", [800, 600]), DM)); assert.deepEqual([s.world.nodes[id].added, s.world.nodes[id].parent], [undefined, "continent"]);
 });

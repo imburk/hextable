@@ -588,7 +588,7 @@ export function worldFile(state, world, files = {}, opts = {}) {
 // The sentence an index sent with `worldIndex` is refused with, or null. The server and the solo transport build it from
 // a pack that passed the linter, so this is a second look at its shape, within the same limits: the engine never trusts
 // what an action carries.
-const marked = (x) => ['added', 'edited', 'scaled'].some((k) => x[k] !== undefined);
+const marked = (x) => ['added', 'edited', 'scaled', 'held'].some((k) => x[k] !== undefined);
 export function indexProblem(ix) {
   if (!isRec(ix)) return 'The index of a world is a record.';
   if (typeof ix.id !== 'string' || !ID.test(ix.id)) return 'The index of a world has no id.';
