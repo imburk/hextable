@@ -18,7 +18,7 @@ import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView, nextTake } from './nexttarget.js';       // #1765, #1823; #2084
 import { floatDelay } from './labels.js';       // #2084: numbers over one creature spaced out
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit, meleeInstead, memoFor, askStamp, askStands } from './armedtap.js';       // #1897
@@ -2290,7 +2290,10 @@ function refresh() {
           const most = spellMost(e, sp), picked = mode.picked ?? [];
           if (picked.length || (hl.allies || hl.targets).length) multi = { most, n: picked.length };
           if (imbueOf(sp) && mode.holder) { hint = `${sp.name} on ${name(mode.holder)}: choose the weapon, then tap the die`; go = true; }
-          else if (picked.length) hint = `${sp.name}: ${picked.map((x) => name(x) + (sp.harmful && S.entities[x] && !hostile(S.entities[x], e) ? ' (a friend)' : '')).join(', ')}. ${sp.repeat ? 'Tap a target again for another dart' : most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;
+          else if (picked.length) {
+            const who = (x) => name(x) + (sp.harmful && S.entities[x] && !hostile(S.entities[x], e) ? ' (a friend)' : '');
+            hint = sp.repeat && most > 1 ? `${sp.name}: ${dartWords(picked, most, who)}, then tap the die` : `${sp.name}: ${picked.map(who).join(', ')}. ${most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;       // #2139: the darts not tapped are said before the die
+          }
           else hint = (hl.allies || hl.targets).length ? `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${coverHint(e, hl.targets ?? [], sp.id)}` : spellNobody(e, sp);
         }
         // #1097 (placeaim.js): Dispel Magic aimed at a place: the place is marked, the lasting spells that cover it are lit, and the die waits.
@@ -3513,7 +3516,7 @@ function castAimed() {
     act(castAct({ hex: mode.aim ?? undefined, ...(hasExcept(sp) ? exceptArg(mode.except ?? [], areaHexes(S, me, sp, mode.aim).map(cellKey)) : {}), ...(isWall(sp) && !isRing(sp, mode) && !isPathWall(sp) ? towardArg(mode) : {}), ...shape, ...(sp.area.choose ? { targets: mode.picked ?? [] } : {}), ...(isFissureSpell(sp) && !mode.again ? fissureArgs(mode.fiss) : {}), ...(spare ? { spare } : {}), ...chosen(sp) }));
   }
   else if (isPlaceSpell(aimOf()) && mode.place) act(castAct({ hex: { q: mode.place.q, r: mode.place.r }, ...chosen(aimOf()) }));       // #1097
-  else { const sp = aimOf(), one = spellMost(S.entities[selId], sp) <= 1 && !imbueOf(sp); act(castAct({ ...(one ? { target: mode.picked?.[0] } : { targets: mode.picked ?? [] }), ...chosen(sp, mode.picked?.[0] ?? null), ...destArg() })); }
+  else { const sp = aimOf(), most = spellMost(S.entities[selId], sp), one = most <= 1 && !imbueOf(sp); act(castAct({ ...(one ? { target: mode.picked?.[0] } : { targets: sp.repeat ? allDarts(mode.picked ?? [], most) : mode.picked ?? [] }), ...chosen(sp, mode.picked?.[0] ?? null), ...destArg() })); }
 }
 // The die (or Enter, or the second tap on an aimed spot) confirms what waits (#750). Nothing is sent before this. The action is the one the Cast button sent. The aim stays up until
 // the table has answered: a refusal leaves the choices where they were, with the reason in the note (T.on.error); an update ends it. Returns whether the tap was the confirm's.

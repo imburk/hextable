@@ -155,3 +155,14 @@ export function cannotWords(list) {
   }
   return [...by].map(([rest, n]) => `${n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)} ${rest.replace(/^is /, 'are ')}` : `${n[0]} ${rest}`}`).join(' ');
 }
+
+// ---------- #2139 (KT57) ----------
+// A spell that may name one target again (Magic Missile's darts, Scorching Ray's rays): the ones not tapped go where the last tap went. `picked`: the taps in order; the answer is what is cast.
+export const allDarts = (picked, most) => (picked.length ? [...picked, ...Array(Math.max(0, most - picked.length)).fill(picked.at(-1))] : []);
+// Said before the die: "all 3 at Rat 1; tap another to split", or "1 at Rat 1, 2 at Rat 2; tap another to split". `name(id)` names a target.
+export function dartWords(picked, most, name) {
+  const darts = allDarts(picked, most), by = new Map();
+  for (const id of darts) by.set(id, (by.get(id) ?? 0) + 1);
+  const where = by.size === 1 ? `all ${darts.length} at ${name(darts[0])}` : [...by].map(([id, n]) => `${n} at ${name(id)}`).join(', ');
+  return `${where}${picked.length < most ? '; tap another to split' : ''}`;
+}
