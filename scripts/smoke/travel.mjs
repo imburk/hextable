@@ -527,6 +527,7 @@ export async function table(browser, url) {
         await tap('#away-close'); await closeMenu(phone);
         await openArc(host);
         await wait(host, (i) => /At the port city\s*Smoke Player is watching/.test(document.querySelector(`#menu-root #party .pr.away[data-away="${i}"]`)?.textContent ?? ''), me, 10000);
+        await host.locator(`#menu-root #party .pr.away[data-away="${me}"]`).scrollIntoViewIfNeeded();
         if (dir) await host.screenshot({ path: `${dir}/travel-7b-watching-dm.png` });
         await closeMenu(host);
       });
