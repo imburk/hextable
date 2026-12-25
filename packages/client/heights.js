@@ -4,7 +4,7 @@
 // (`waysLeft`), and a test pins that every stop the engine reports is within it.
 import { aloft, current, EXPLORE_BUDGET, FLY_CEILING, FT, inFight, moveOptions, steering, up } from './shared/engine.js';
 import { incapacitatedBy, speedOf, walksOn } from './shared/modifiers.js';
-import { ground, STEP_MAX, surfaces, under, waterAt } from './shared/space.js';
+import { ground, overlapAt, STEP_MAX, surfaces, under, waterAt } from './shared/space.js';
 import { gridOf, key as cellKey } from './shared/grid.js';
 import { THUMB, GROW, growFor } from './three-build.js';
 
@@ -96,7 +96,7 @@ export function heightsOf(S, e, { reach = null } = {}) {
   for (const [key, v] of all) {
     const z = v.h.z ?? 0, own = v.h.q === who.pos.q && v.h.r === who.pos.r;
     const w = waterOf(v.h, z);
-    if (own && z !== zNow && (z === z0 || ((z > z0 || w) && onLattice(z)))) rowAt(z).up = v.cost;
+    if (own && z !== zNow && (z === z0 || ((z > z0 || w) && onLattice(z)))) { rowAt(z).up = v.cost; if (v.canStop) rowAt(z).own = key; }
     if (!v.canStop) continue;
     // Water holds a creature up without being a floor: a place in it is marked `wet` (with its bed), and its surface goes with the floors.
     const floor = !w && !!ground(S.map, { q: v.h.q, r: v.h.r, z }), cell = { key, h: v.h, cost: v.cost, floor };
@@ -120,6 +120,14 @@ export function heightsOf(S, e, { reach = null } = {}) {
     if (!wet) { if (wetFloor && r.z === z0) r.surface = true; continue; }
     const depth = own ? own.z - r.z : wet.depth, bed = own ? own.bed : wet.bed;
     if (!r.ground) { r.water = true; if (depth === 0) r.surface = true; if (r.z === bed) r.bed = true; }
+  }
+  // #2180: a height where the place straight above or below holds somebody says who (`taken`, an id). Only what the viewer's state holds is asked, so nothing hidden from them is told: the engine's own search,
+  // run on that state, then offers the place, and the words stay the plain ones. A creature that shares the space with the mover (its rider or mount) takes nothing from it.
+  const others = Object.values(S.entities).filter((o) => o !== who && o.pos && !o.dead && !o.melded && !o.bond?.thing && o.riding?.on !== who.id && who.riding?.on !== o.id);
+  for (const r of list) {
+    if (r.z === zNow || r.own) continue;
+    const at = { q: who.pos.q, r: who.pos.r, z: r.z }, G = gridOf(S.map), o = others.find((x) => overlapAt(x, x.pos, who, at, G));
+    if (o) r.taken = o.id;
   }
   for (const r of list) r.cells.sort((a, b) => a.cost - b.cost || (a.key < b.key ? -1 : 1));
   out.heights = list; out.can = list.some((r) => r.cells.length);
@@ -207,14 +215,17 @@ export function leftWords(H) {
 }
 // The feet left after `cost` straight to `row`, named.
 const afterWords = (H, row, cost) => (row.water && H.swim ? `${feet(H.swim.left - cost)} ft of swimming left` : `${feet(H.left.fly - cost)} ft of flying left`);
+// #2180: "Pip is above you", for a height whose place straight up or down somebody holds; `name(id)` names a creature.
+export const takenWords = (H, row, name = () => 'Someone') => `${name(row.taken)} is ${row.z > H.z0 + H.here ? 'above' : 'below'} you`;
 // The one line under the column: where it is, what is picked and what that costs.
-export function stateLine(H, row) {
+export function stateLine(H, row, name) {
   if (!row) return '';
   const top = H.capped && row === H.heights.at(-1) ? ` ${row.ft} ft is as high as the table's search goes here.` : '';
   if (row.here) {
     const at = row.ground ? 'On the ground' : row.surface && H.inWater ? 'Swimming at the surface' : row.surface ? 'Over the surface' : row.water ? `Swimming ${rowName(H, row)}` : `Flying at ${row.ft} ft`;
     return `${at}. ${leftWords(H)}${row.ground || row.surface ? ' Pick a height.' : ''}${top}`;
   }
+  if (row.taken) return `${rowName(H, row)}. ${takenWords(H, row, name)}.${top}`;
   const way = row.z > H.z0 + H.here ? 'up' : 'down';
   const cost = row.up === null ? `No way straight ${way}.` : `Straight ${way} costs ${row.up} ft.`;
   const after = row.up !== null && H.left.fighting ? ` ${afterWords(H, row, row.up)}.` : '';
@@ -292,9 +303,10 @@ export function fallWarning(S, e, drop) {
 }
 
 // What is said aloud when the pick changes: "Picked 30 ft, 20 ft of flying left".
-export function pickedWords(H, row) {
+export function pickedWords(H, row, name) {
   if (!row) return '';
   const what = row.ground ? 'the ground' : row.surface ? 'the surface' : row.water ? rowName(H, row) : `${row.ft} ft`;
+  if (row.taken && !row.here) return `Picked ${what}. ${takenWords(H, row, name)}`;
   const cost = row.here ? 0 : row.up, after = H.left.fighting && cost !== null ? `, ${afterWords(H, row, cost)}` : '';
   return `Picked ${what}${after}`;
 }
@@ -302,14 +314,15 @@ export function pickedWords(H, row) {
 const WINDS = ['East', 'South-east', 'South', 'South-west', 'West', 'North-west', 'North', 'North-east'];
 export function windOf(dx, dz) { return !dx && !dz ? '' : WINDS[((Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) % 8) + 8) % 8]; }
 // The places of a block as a list for those who do not use the picture: nearest first, each in words
-// ("North-east, 25 ft, at 20 ft up, costs 30 ft"). `G` is the map's grid. [{ key, text }].
-export function placeList(G, e, H, row) {
+// ("North-east, 25 ft, at 20 ft up, costs 30 ft"). `G` is the map's grid. [{ key, text }]; where somebody holds the place straight up or down, a first entry that cannot be chosen says who (`disabled`, #2180).
+export function placeList(G, e, H, row, name) {
   if (!row) return [];
   const o = G.toWorld(e.pos);
-  return row.cells.map((c) => {
+  const held = row.taken ? [{ key: '', disabled: true, text: `Straight ${row.z > H.z0 + H.here ? 'up' : 'down'}: ${takenWords(H, row, name)}` }] : [];
+  return [...held, ...row.cells.map((c) => {
     const w = G.toWorld(c.h), far = G.dist(e.pos, c.h) * FT, wind = windOf(w.x - o.x, w.z - o.z), up = (c.h.z ?? 0) - H.z0;
     const where = far ? `${wind}, ${far} ft` : (c.h.z ?? 0) > (e.pos.z ?? 0) ? 'Straight up' : 'Straight down';
     const at = c.wet ? (c.depth ? `${c.depth} ft under the surface` : 'at the surface') : up > 0 ? `at ${up} ft up` : 'on the ground';
     return { key: c.key, far, cost: c.cost, text: `${where}, ${at}${c.floor && up > 0 ? ' (a floor)' : ''}, costs ${cellWords(H, c)}` };
-  }).sort((a, b) => a.far - b.far || a.cost - b.cost || (a.key < b.key ? -1 : 1));
+  }).sort((a, b) => a.far - b.far || a.cost - b.cost || (a.key < b.key ? -1 : 1))];
 }

@@ -1720,7 +1720,9 @@ export function ownCount(s, e, order, ev) {
 // Where a fight is, in words everyone may read: the revealed region in which most of the fight's party members stand (#1819: a fight in the yard was filed under the barracks beside it, where
 // its centre fell), the region holding its centre only on a tie or when no party member stands in one, else the map's name. `members` are the creatures of the fight; only the party's are
 // counted, and where a party member stands is known to every player, so the name tells nothing that is hidden. A region not revealed, or with no name, is not counted.
-export function fightPlace(s, center, members = []) {
+export function fightPlace(s, center, members = [], places = []) {
+  // A fight started from a staged encounter goes by that encounter's room (`places`, dm.js `stagedFight`, #2180), the first of them the party has been shown.
+  for (const id of places) { const r = (s.map.regions ?? []).find((x) => x.id === id); if (r?.revealed && r.name) return r.name; }
   const named = (pos) => { const sf = pos && under(s.map, pos), r = sf && regionAt(s.map, sf.level.id, pos); return r?.revealed && r.name ? r.name : null; };
   const count = new Map();
   for (const m of members) if (m.side === 'party' && !m.dead) { const n = named(m.pos); if (n) count.set(n, (count.get(n) ?? 0) + 1); }
@@ -2795,6 +2797,12 @@ export function areaTargets(s, e, def, hex) {
 export const KEEP_UP = 2;                   // cells: a follower stays this close to the one in front where the ground allows
 export const CATCH_UP = 60;          // feet: the furthest from its leader a follower is brought up to when a fight starts
 export const byMarch = (a, b) => (a.march ?? Infinity) - (b.march ?? Infinity);
+// Whether `f` at `h` would be straight above or below `o`: a cell of each in common, at another height (#2180). A follower leaves that space to the one it follows, to surface or dive (or fly) into, when it can stand elsewhere.
+export const overUnder = (s, f, h, o) => {
+  if (!o?.pos || o.id === f.id || (h.z ?? 0) === (o.pos.z ?? 0)) return false;
+  const G = gridOf(s.map), theirs = footprint(o, o.pos, G);
+  return footprint(f, h, G).some((a) => theirs.some((b) => a.q === b.q && a.r === b.r));
+};
 
 // Is a place on `e`'s footing (#728)? For those who walk with it (a formation's places, keeping up in the column). It is when `e` could get
 // there on foot with no climb (no face climbed up or down, no ladder or rope), not much further than it is, and it lies no steeper
@@ -3032,7 +3040,7 @@ function formationPlace(s, f, leader, mine, theirs, arena) {
     if (lc > 2 * FT * (G.dist(leader.pos, v.h) + KEEP_UP) || peril(s, f, v.h)) continue;   // joined to the leader (no thin wall between) and no known trap or zone, as the walking layout asks
     const w = G.toWorld(v.h), d = Math.hypot(w.x - T.x, w.z - T.z) / cell, fwd = ((w.x - F.x) * F.u.x + (w.z - F.z) * F.u.z) / uu;
     if (d > 0.75 + 1e-9 || fwd > 0.5 + 1e-9) continue;
-    const rank = [d, fwd, Math.abs(v.h.z - f.pos.z), v.cost];
+    const rank = [overUnder(s, f, v.h, leader) ? 1 : 0, d, fwd, Math.abs(v.h.z - f.pos.z), v.cost];
     if (!best || less(rank, bestKey)) { best = { k, v }; bestKey = rank; }
   }
   return best;
@@ -3062,7 +3070,7 @@ function placeBehind(s, f, leader, arena, walked, foes, G, afoot = false, cap = 
     if (lc === undefined || lc > CATCH_UP) continue;
     const pr = perilOf(s, f, v.h);                                          // no known trap or lasting zone (Web, Moonbeam), as the formation's places; asked last (it reads every object), and the first one barred is what #1766 tells of
     if (pr) { perilous ??= pr; continue; }
-    const at = along(trail, v.h, G, s), rank = [at.d, at.i, lc, v.cost];
+    const at = along(trail, v.h, G, s), rank = [overUnder(s, f, v.h, leader) ? 1 : 0, at.d, at.i, lc, v.cost];
     if (!best || less(rank, bestKey)) { best = { k, v }; bestKey = rank; }
   }
   return { best, mine, perilous };

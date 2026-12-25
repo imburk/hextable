@@ -79,8 +79,18 @@ body.editing #cam-fly, body.in-scene #cam-fly { display: none; }
 #cam-party { position: fixed; right: calc(12px + var(--inset-r, 0px) + var(--edge-r)); top: calc(50% - 204px); min-height: 44px; min-width: 44px; padding: 0 10px; background: var(--panel); border-color: var(--accent); font-weight: 700; }
 #cam-party[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); } #cam-party.off { opacity: .55; }
 body.editing #cam-party, body.in-scene #cam-party { display: none; }
-@media (max-width: 480px) { #cam-party { top: calc(38% - 204px); } }
-@media (max-width: 480px) { #cam-fly { top: calc(38% - 152px); } } #cam-fly[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); } #cam-fly.off { opacity: .55; }
+/* #2181: on a phone the hint bar (the column's banner) is nearly as wide as the screen: Party and Fly or Swim stand under it (--hint-bottom, app.js), not behind it. */
+@media (max-width: 480px) { #cam-party { top: max(calc(38% - 204px), calc(var(--hint-bottom, 0px) + 8px)); } }
+@media (max-width: 480px) { #cam-fly { top: max(calc(38% - 152px), calc(var(--hint-bottom, 0px) + 60px)); } } #cam-fly[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); } #cam-fly.off { opacity: .55; }
+/* Looking from above (#2179): below Party and Fly, in the middle of the camera buttons' place when those are off (lower on a short screen, clear of the aim bar); under them when a device has them on. */
+#cam-top { position: fixed; right: calc(12px + var(--inset-r, 0px) + var(--edge-r)); top: calc(50% - 36px); min-height: 44px; min-width: 44px; padding: 0 10px; background: var(--panel); border-color: var(--accent); font-weight: 700; }
+#cam-top[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+body.editing #cam-top, body.in-scene #cam-top { display: none; }
+@media (max-width: 480px) { #cam-top { top: max(calc(38% - 36px), calc(var(--hint-bottom, 0px) + 112px)); } }       /* below Party and Swim, which stand under the hint bar (#2181) */
+@media (max-height: 700px) { #cam-top { top: 50%; } }
+@media (max-width: 480px) and (max-height: 700px) { #cam-top { top: max(50%, calc(var(--hint-bottom, 0px) + 112px)); } }
+body[data-cam="on"] #cam-top { top: calc(50% + 100px); }
+@media (max-width: 480px) { body[data-cam="on"] #cam-top { top: calc(38% + 100px); } }
 /* The stepper of a flyer's height in the aim bar (fly-swim-control.md, "Picking a block"): 48 px, the sure way on a phone; and the list of places for those who do not use the picture. */
 #hint-step { display: inline-flex; align-items: center; gap: 4px; } #hint-step[hidden] { display: none; }
 #hint-ft { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }       /* #2084: a long floor name while placing is cut, never pushes the arrows off a phone (its whole name is the title) */
@@ -578,7 +588,7 @@ body.in-scene #chat-open, body.in-scene #qchat { display: none; }
    `transform` in page pixels, so each label's parts are scaled instead, below), the dice's canvas or the pings. Large and TV only: Normal has no `data-ui` and no zoom rule applies.
    A root is never inside another (test/uiscale.test.js and the smoke pass `tvsize` check it). A length in a zoomed root's own style is multiplied, vh and vw too (drawer.css divides them by --ui). */
 body[data-ui="large"] { --ui: 1.25; } body[data-ui="tv"] { --ui: 1.5; }
-body:is([data-ui="large"], [data-ui="tv"]) :is(#hint, #join, #cam, #cam-fly, #cam-party, #turn-banner, #hp-note, #offline-bar, #chips, #btn-menu, #drawer, #topbar, #turn-end, #arc .arc-b,
+body:is([data-ui="large"], [data-ui="tv"]) :is(#hint, #join, #cam, #cam-fly, #cam-party, #cam-top, #turn-banner, #hp-note, #offline-bar, #chips, #btn-menu, #drawer, #topbar, #turn-end, #arc .arc-b,
   #toast, #editor, #dice-tray, #qchat, #wait-note, #wait-why, #lg, #rp, #rp-wait, #cc, #cc-wait, #cc-chip, #df, #df-chip, .level-card, .rest-card, .host-card, .ap-ask, #cp, #cc-chooser,
   #fb-panel, #fm, #lead-asks, #new-version, .pm, #scene, #lobby, .panel, #strike-first-ask, #solo-busy, #readonly-bar, #gl-status, #splash-card,
   .spellcard, .scrolltip) { zoom: var(--ui); }

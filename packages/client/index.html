@@ -66,6 +66,8 @@
 <button type="button" id="cam-fly" aria-label="Fly: choose a height" title="Fly: choose a height (Page Up)" aria-pressed="false" hidden><span aria-hidden="true">⇅</span> Fly</button>
 <!-- #1761: walk the whole party to a tapped hex: the engine's partyFollow, then the leader's move. -->
 <button type="button" id="cam-party" aria-label="Move the party: tap a hex to walk everyone there" title="Walk the whole party to a hex" aria-pressed="false" hidden><span aria-hidden="true">&#9822;</span> Party</button>
+<!-- #2179: one tap looks nearly straight down on whoever is looked at, a second goes back to the tilt before (fromabove.js). -->
+<button type="button" id="cam-top" aria-label="From above" title="Look from above; again to tilt back" aria-pressed="false" hidden><span aria-hidden="true">&#10515;</span> From above</button>
 <div id="cam" aria-label="Camera">
   <button type="button" id="cam-l" aria-label="Rotate left">⟲</button>
   <button type="button" id="cam-r" aria-label="Rotate right">⟳</button>
@@ -352,9 +354,9 @@
     <div class="row"><button type="button" id="dm-leave" class="leave">Leave table</button></div>
     <h3>Adventure module</h3>
     <p class="note">Add an adventure module from a zip on this device. You see what it is and what this game makes of it before anything is sent.</p>
-    <div class="row"><button type="button" id="dm-table-module">Add a module&hellip;</button></div>
+    <div class="row"><button type="button" id="dm-table-module">Add a module&hellip;</button><button type="button" id="dm-table-savemodule">Save as module</button></div>
   </section>
-  <section id="dm-solo" hidden><h3>Solo game</h3><div class="row"><button type="button" id="dm-new">Start a new world</button><button type="button" id="dm-add-module">Add a module&hellip;</button></div></section>
+  <section id="dm-solo" hidden><h3>Solo game</h3><div class="row"><button type="button" id="dm-new">Start a new world</button><button type="button" id="dm-add-module">Add a module&hellip;</button><button type="button" id="dm-save-module">Save as module</button></div></section>
   </div>
   <!-- Advanced (#2143): the rare tools. app.js moves water and tides, legendary creatures and model packs from their screens above into this body. -->
   <div id="dm-adv"><button type="button" id="dm-adv-bar" aria-expanded="false" aria-controls="dm-adv-body"><span class="acc-t">Advanced</span><span class="acc-tip">Water and tides, legendary creatures, model packs</span></button><div id="dm-adv-body" hidden></div></div>

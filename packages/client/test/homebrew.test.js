@@ -12,7 +12,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)));
-const { blankSpell, blankStep, FORM_STEPS, kindOf, slugOf, tierOf, problemsOf, packTaken, isBehind, finish, packWith, placeProblems, endsOf } = await load('homebrew.js');
+const { blankSpell, blankStep, FORM_STEPS, kindOf, slugOf, tierOf, problemsOf, packTaken, isBehind, finish, packWith, placeProblems, endsOf, rangeAsk } = await load('homebrew.js');
 const { lintEntry, CONDITIONS } = await load('shared/content/schema.js');
 const { readEntry } = await load('shared/content/reader.js');
 const { loadPack } = await load('shared/content/registry.js');
@@ -115,4 +115,15 @@ test('a draft is behind when it has changes and its spell has changed in the pac
   assert.equal(isBehind({ entry: base, base }, theirs), false, 'nothing of the DM\'s to lose: the draft follows the pack');
   assert.equal(isBehind({ entry: theirs, base }, theirs), false, 'both made the same change');
   assert.equal(isBehind({ entry: mine, base }, null), false);
+});
+
+test('#2181: a range beyond a mile is asked about, not refused; a work limit is said in plain words', () => {
+  assert.equal(rangeAsk(5280), '');
+  assert.equal(rangeAsk('touch'), '');
+  assert.match(rangeAsk(99999), /more than a mile.*still save/);
+  assert.deepEqual(lintEntry('spells', finish({ ...ember(), range: 99999 }, 'mine'), { pack: 'mine' }), []);
+  const big = finish({ ...ember(), target: { creature: { count: 20 } }, effects: Array.from({ length: 20 }, () => ({ damage: '50d12', type: 'fire' })), higher: {} }, 'mine');
+  delete big.higher;
+  const says = problemsOf(big, 'mine').map((p) => p.say).join(' | ');
+  assert.match(says, /^This spell can roll [\d,]+ dice in one casting\. The most is 900\. Use fewer dice or fewer targets\.$/);
 });

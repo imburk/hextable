@@ -469,6 +469,22 @@
   },
   {
     "when": [
+      "packages/client/fromabove.js",
+      "packages/client/render-three.js",
+      "scripts/smoke/camera.mjs"
+    ],
+    "tests": [
+      "packages/client/test/fromabove.test.js",
+      "packages/client/test/render-three.test.js"
+    ],
+    "smoke": [
+      "camera",
+      "pinch"
+    ],
+    "why": "two fingers on the map tilt, or pinch and turn (#2179): the From above button and a diver's depth"
+  },
+  {
+    "when": [
       "packages/client/*.js"
     ],
     "tests": [],

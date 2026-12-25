@@ -85,12 +85,18 @@ export function placeProblems(entry, problems) {
     if (/^needs text describing/.test(say)) return { at: 'text', say: 'needs text saying what the spell does, in your own words' };
     if (/^the name at name /.test(say)) return { at: 'name', say: String(entry.name).trim() ? say.replace(/^the name at name /, '') : 'is empty: give the spell a name' };
     if (/^the name "/.test(say)) return { at: 'name', say: `cannot be used: ${say}` };
+    // The work limits, in plain words (#2181): the linter's sentence says how it counts.
+    if ((m = /^one use .* can roll ([\d,]+) dice.*the most is ([\d,]+)$/.exec(say))) return { at: '', say: `This spell can roll ${m[1]} dice in one casting. The most is ${m[2]}. Use fewer dice or fewer targets.` };
+    if (/^one use .* can run [\d,]+ steps/.test(say)) return { at: '', say: 'This spell does too much in one casting. Use fewer effects or fewer targets.' };
     if ((m = /^dice "([^"]*)"/.exec(say))) return { at: find((at, v) => v === m[1])[0] ?? '', say: `cannot be used: ${say}` };
     if ((m = /^([a-z]\w*(?:\.\w+|\[\d+\])*)(?::| (?=must))/.exec(say)) && Object.hasOwn(entry, /^\w+/.exec(m[1])[0])) return { at: m[1], say: say.slice(m[0].length).trim() };
     if ((m = /`(higher(?:\.\w+)*)`/.exec(say))) return { at: m[1], say: `cannot be used: ${say}` };
     return { at: '', say };
   });
 }
+
+// A range that is allowed and is likely a slip (#2181): the DM is asked, and may still save.
+export const rangeAsk = (range) => (typeof range === 'number' && range > 5280 ? 'That is more than a mile. Is that right? You can still save it.' : '');
 
 // Everything wrong with the entry at once. The linter stops at its first kind of problem (a name, then a field's shape, then the rest), so a person would be told
 // of one thing, mend it, and be told of the next: here a copy has each field already named filled with something plain, and is asked again.
@@ -189,6 +195,12 @@ export function initHomebrew({ transport, isDM, packs }) {
       // A field still empty is not scolded before Save is tried; one with something in it that is wrong says so at once.
       if (!showAll && (!f.input || !String(f.input.value).trim())) continue;
       f.err.append(el('span', '', `${f.label} ${p.say}`)); f.err.hidden = false; f.input?.setAttribute('aria-invalid', 'true');
+    }
+    const far = fields.get('range');
+    if (far) {
+      const box = far.err.parentElement, had = box.querySelector('.sb-ask'), words = rangeAsk(j.entry.range);
+      if (!words) had?.remove();
+      else if (!had) { const q = el('p', 'note sb-ask', words); q.setAttribute('role', 'status'); box.append(q); }
     }
     general.replaceChildren(...rest.flatMap((p) => {
       const say = el('p', 'pm-line bad', p.say); if (!p.behind) return [say];
@@ -423,7 +435,7 @@ export function initHomebrew({ transport, isDM, packs }) {
       const now = `${pack}/${j.entry.id}`; drafts.set(now, { entry: same(d.entry, sent) ? structuredClone(j.entry) : d.entry, base: structuredClone(j.entry) });      // what was typed while it was on its way is kept, as not saved
       if (key === mine) key = now;
       packSel = pack; showAll = false;
-      message = { ok: `Saved \u201c${j.entry.name}\u201d in \u201c${next.pack.name}\u201d. To cast it once as a test, open Manage packs and press Try it.` };
+      message = { ok: `Saved \u201c${j.entry.name}\u201d in \u201c${next.pack.name}\u201d. To cast it once as a test, open Manage packs and press Try it. To give it to a hero, select the hero. Then open DM tools, Creatures, Characters, Edit sheet, Spells.` };
     } catch (err) { message = plain(err) && err.error ? err : { error: String(err?.message ?? err) }; }
     busy = false; draw();
   }

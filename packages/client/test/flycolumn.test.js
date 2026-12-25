@@ -19,6 +19,7 @@ const { apply, current } = await imp('shared/engine.js');
 const { newGame } = await imp('shared/scenario.js');
 const { newMap } = await imp('shared/map.js');
 const H = await imp('shared/hex.js');
+const { gridOf } = await imp('shared/grid.js');
 
 const DM = { role: 'dm', userId: 'dm' };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -110,4 +111,23 @@ test('every theme draws the column and the plane: more shapes with them, an outl
   assert.ok(Math.abs((bx.y0 - g.y0) - 15 * B.UNIT) < 1e-9);
   assert.ok(bx.y1 - bx.y0 > 4.5 * B.UNIT && bx.y1 - bx.y0 < 5 * B.UNIT);
   assert.ok(B.planeY(15) > bx.y0 && B.planeY(15) < bx.y0 + 0.1);
+});
+
+// #2180: where somebody holds the place straight above or below, the line and the list say who; a viewer whose state does not hold them is told nothing of them.
+test('the place straight up is held: the line, the spoken words and the list say by whom; a creature the viewer does not hold changes no word', () => {
+  const s = world(), e = s.entities.wizard;
+  const free = HT.heightsOf(s, e), was = free.heights.find((r) => r.ft === 15);
+  assert.ok(was.own, 'free: its own column has a place');
+  const other = Object.values(s.entities).find((x) => x.side === 'party' && x.id !== 'wizard');
+  other.pos = { q: e.pos.q, r: e.pos.r, z: 15 };
+  const H = HT.heightsOf(s, e), row = H.heights.find((r) => r.ft === 15), name = () => 'Pip';
+  assert.equal(row.taken, other.id);
+  assert.equal(row.own, undefined);
+  assert.equal(HT.stateLine(H, row, name), '15 ft up. Pip is above you.');
+  assert.equal(HT.pickedWords(H, row, name), 'Picked 15 ft. Pip is above you');
+  const list = HT.placeList(gridOf(s.map), e, H, row, name);
+  assert.deepEqual(list[0], { key: '', disabled: true, text: 'Straight up: Pip is above you' });
+  delete s.entities[other.id];                       // what a player who does not know of it holds
+  const G = HT.heightsOf(s, e), plain = G.heights.find((r) => r.ft === 15);
+  assert.equal(HT.stateLine(G, plain, name), HT.stateLine(free, was, name));
 });

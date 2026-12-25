@@ -24,6 +24,8 @@ const MAX_ZOOM = 8;
 const SCALE_WORDS = { world: 'A world or a continent', region: 'A region', city: 'A city', district: 'A district', site: 'A site: a ruin, a large building' };
 const cap = (x) => x[0].toUpperCase() + x.slice(1);
 const round = (n) => Number(n.toPrecision(3));
+// A distance as a person says it (#2181): one the DM typed to a tenth stays; 19.1644 is 19, 1.9164 is 1.9. The number kept is not changed.
+const about = (n) => (Number.isInteger(n * 10) ? n : n >= 10 ? Math.round(n) : Number(n.toPrecision(2)));
 
 // A picture the DM picked, as a file the table takes, with its size in pixels: one too big, or of a kind the table does not keep, is drawn again as a JPEG.
 async function fitPicture(file, limit) {
@@ -228,7 +230,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const r = way.route, ids = leaving(way), p = paced(way) ? paceNow(way) : null, asks = tryOut(startOf(way, p));
     const total = Number(hours) > 0 ? Number(hours) * 60 : asks.ok ? asks.state?.journey?.total ?? wayMinutes(at, way, { pace: p ?? 'normal', against }) : wayMinutes(at, way, { pace: p ?? 'normal', against });
     const need = !asks.ok && HOURS_ASKED.test(asks.error), slow = r.raw.hours || r.raw.minutes;
-    const facts = [r.miles && `${r.miles} miles`, MODE_WORDS[r.mode], r.raw.aboard && `aboard ${nodeName(r.raw.aboard)}`].filter(Boolean).join(', ');
+    const facts = [r.miles && `${about(r.miles)} miles`, MODE_WORDS[r.mode], r.raw.aboard && `aboard ${nodeName(r.raw.aboard)}`].filter(Boolean).join(', ');
     return `<h3>${r.name ? `${esc(r.name)}, to ${esc(way.name)}` : `Journey to ${esc(way.name)}`}</h3><p class="at-facts">${esc(facts)}</p>
       ${p ? `<div class="at-pace" role="group" aria-label="Pace">${PACES.map((x) => { const t = tryOut(startOf(way, x)), no = !t.ok && /pace at most/.test(t.error); const m = no ? null : t.state?.journey?.total ?? null; return `<button type="button" data-at="pace" data-pace="${x}" aria-pressed="${x === p}"${no ? ` disabled title="${esc(t.error)}"` : ''}><span>${PACE_WORDS[x]}</span>${m && !slow ? `<small>${esc(timeText(m))}</small>` : no ? '<small>too fast here</small>' : ''}</button>`; }).join('')}</div><p class="note">${esc(PACE_NOTES[p])}</p>` : ''}
       ${r.raw.aboard ? `<label class="check"><input type="checkbox" data-in="against"${against ? ' checked' : ''}> Against a strong wind (half speed)</label>` : ''}
@@ -269,7 +271,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       if (stopped && !kid && view !== at.here) acts += cutButton(view, `Take the party to ${nodeName(view)}`);
     }
     if (dm && on && there.length && !at.journey && here?.kind === 'nav') acts += btn('fight', 'Fight here', { note: 'choose the ground', data: { pin: pin.id } });
-    if (dm) acts = waysTo(at, view, pin).map((w) => btn('way', `Journey: ${w.route.name ?? w.name}`, { main: !on, note: [w.route.miles && `${w.route.miles} miles`, MODE_WORDS[w.route.mode]].filter(Boolean).join(', '), data: { route: w.route.id, dir: w.dir } })).join('') + acts;
+    if (dm) acts = waysTo(at, view, pin).map((w) => btn('way', `Journey: ${w.route.name ?? w.name}`, { main: !on, note: [w.route.miles && `${about(w.route.miles)} miles`, MODE_WORDS[w.route.mode]].filter(Boolean).join(', '), data: { route: w.route.id, dir: w.dir } })).join('') + acts;
     return done(acts);
   }
   // The table is at a place made for a fight (the DM's alone to know and to keep).
@@ -281,7 +283,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   function playerTime(pin, ids) {
     const from = pinAt(ids[0]), r = at.routes.find((x) => x.ends.to?.[0]?.node === view && [x.ends.to[0].pin, x.ends.to[1]?.pin].includes(from) && [x.ends.to[0].pin, x.ends.to[1]?.pin].includes(pin.id));
     if (!r) return null;
-    return r.raw.minutes ? timeText(r.raw.minutes) : r.raw.hours ? timeText(r.raw.hours * 60) : r.miles ? `${r.miles} miles` : null;
+    return r.raw.minutes ? timeText(r.raw.minutes) : r.raw.hours ? timeText(r.raw.hours * 60) : r.miles ? `${about(r.miles)} miles` : null;
   }
   function homeCard() {
     const here = hereNode(), dm = isDM(), party = present();
@@ -295,7 +297,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const tip = here.kind === 'nav' && view === at.here ? (mayMove() ? 'Tap a pin to go there.' : 'The DM leads the way.') : dm ? '' : 'The DM leads the way.';
     const fightHere = dm && !fight() && here.kind === 'nav' && party.length ? btn('fight', 'Fight here', { note: 'choose the ground' }) : '';
     return `<h3>${esc(here.name)}</h3><p class="at-facts">${party.length ? `${esc(standText(party, pinAt, here.pins, nameOf))}.` : 'Nobody of the party is here.'}${tip ? ` ${tip}` : ''}</p>
-      ${up && site() ? `<p class="note">Made for this fight: it is thrown away when they go out, unless you keep it.</p>${keepTick()}` : ''}<div class="at-acts">${fightHere}${ways.map((w) => btn('way', `Journey to ${w.name}`, { note: [w.route.name, w.route.miles && `${w.route.miles} miles`].filter(Boolean).join(', '), data: { route: w.route.id, dir: w.dir } })).join('')}${up ? goButtons('leave', up, `Go out to ${nodeName(up)}`, { main: false }) : ''}</div>`;
+      ${up && site() ? `<p class="note">Made for this fight: it is thrown away when they go out, unless you keep it.</p>${keepTick()}` : ''}<div class="at-acts">${fightHere}${ways.map((w) => btn('way', `Journey to ${w.name}`, { note: [w.route.name, w.route.miles && `${about(w.route.miles)} miles`].filter(Boolean).join(', '), data: { route: w.route.id, dir: w.dir } })).join('')}${up ? goButtons('leave', up, `Go out to ${nodeName(up)}`, { main: false }) : ''}</div>`;
   }
   function placesCard() {
     const dm = isDM(), row = (n, depth) => {
@@ -370,7 +372,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const unit = r.scaled ? null : ['miles', 'hours', 'minutes'].find((k) => r[k] !== undefined);
     tool('route', { route: id, from: l.a.id, to: l.b.id, form: { name: r.name ?? '', mode: r.mode, far: unit ? String(r[unit]) : '', unit: unit ?? 'miles', terrain: r.terrain ?? '' } });
   }
-  const scaleText = () => { const n = raw(), u = n.miles ? 'miles' : n.feet ? 'feet' : null; return u ? `This map is ${round((n[u] * size[0]) / 100).toLocaleString('en-US')} ${u} across.` : 'This map has no scale yet.'; };
+  const scaleText = () => { const n = raw(), u = n.miles ? 'miles' : n.feet ? 'feet' : null; return u ? `This map is ${about((n[u] * size[0]) / 100).toLocaleString('en-US')} ${u} across.` : 'This map has no scale yet.'; };
   function editCard() {
     const n = at.nodes[view], f = ed.form, says = (ed.wrong ? `<p class="at-wrong" role="alert">${esc(ed.wrong)}</p>` : '') + (ed.note ? `<p class="note">${esc(ed.note)}</p>` : '');
     const card1 = (title, inside, acts) => `<h3>${esc(title)}</h3>${says}${inside}<div class="at-acts">${acts}${btn('ed-home', 'Back')}</div>`;
@@ -388,7 +390,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       if (!f) return card1('Draw a route', `<p class="at-says">${a ? `From ${esc(a.name)}: now tap the pin it goes to.` : 'Tap the pin it starts at.'}</p>`, '');
       const m = !old || old.raw.node === view ? routeMiles({}, n, a, b) : null;
       return card1(`${a.name} to ${b.name}`, `<div class="at-two at-even">${choose('mode', 'They go', ROUTE_MODES.map((x) => [x, cap(MODE_WORDS[x] || 'some other way')]))}${choose('terrain', 'Terrain', [['', 'As the map has it'], ...TRAVEL_TERRAIN.map((x) => [x, cap(x)])])}</div>
-        ${amount('How far or how long', [['miles', 'miles'], ['hours', 'hours'], ['minutes', 'minutes']], m ? String(round(m)) : '')}${m ? `<p class="note">Left empty, it is ${round(m)} miles by the map's scale.</p>` : ''}
+        ${amount('How far or how long', [['miles', 'miles'], ['hours', 'hours'], ['minutes', 'minutes']], m ? String(round(m)) : '')}${m ? `<p class="note">Left empty, it is ${about(m)} miles by the map's scale.</p>` : ''}
         ${nameField('Name, if it has one')}`,
         btn('ed-route', old ? 'Save' : 'Draw the route', { main: true }) + (old ? btn('ed-unroute', 'Remove the route') : ''));
     }
@@ -400,7 +402,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const lines = linesOn(at, view);
     return `<h3>Editing ${esc(n.name)}</h3>${says}<p class="at-facts">Tap the map to put a pin on it. Tap a pin to change it, or drag it to move it. ${esc(scaleText())}</p>
       <div class="at-acts">${btn('ed-draw', 'Draw a route', { off: n.pins.length < 2, note: n.pins.length < 2 ? 'needs two pins' : 'pin to pin' })}${btn('ed-measure', 'Set the scale')}${btn('ed-file', 'Add a map', { note: 'from a picture' })}${btn('ed-this', 'This map', { note: 'its name' })}${btn('ed-save', 'Save the atlas', { note: 'as a world file' })}</div>
-      ${lines.length ? `<details class="at-more"><summary>${lines.length === 1 ? 'The route' : `The ${lines.length} routes`} on this map</summary><div class="at-acts">${lines.map((l) => btn('ed-line', l.route.name ?? `${l.a.name} to ${l.b.name}`, { note: [l.route.miles && `${round(l.route.miles)} miles`, MODE_WORDS[l.route.mode]].filter(Boolean).join(', '), data: { route: l.route.id } })).join('')}</div></details>` : ''}`;
+      ${lines.length ? `<details class="at-more"><summary>${lines.length === 1 ? 'The route' : `The ${lines.length} routes`} on this map</summary><div class="at-acts">${lines.map((l) => btn('ed-line', l.route.name ?? `${l.a.name} to ${l.b.name}`, { note: [l.route.miles && `${about(l.route.miles)} miles`, MODE_WORDS[l.route.mode]].filter(Boolean).join(', '), data: { route: l.route.id } })).join('')}</div></details>` : ''}`;
   }
   // A distance or time as the form has it: { miles: 12 }, {} when the box is empty, null when it is no number.
   const measure = () => { const v = ed.form.far; if (v === '') return {}; const n = Number(v); return n > 0 ? { [ed.form.unit]: n } : null; };

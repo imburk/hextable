@@ -220,6 +220,12 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
   // Add a module, at a table (docs/specs/adventure-module.md, Decision 6; adventureimport.js): the DM's zip is read here, shown with its report, and sent to the table only when the DM says so.
   $('dm-table-module')?.addEventListener('click', () => chooseZip(async (f) => { const m = await import('./adventureimport.js'); m.importer().open({ how: 'table', getState, back: () => $('dm-table-module')?.focus?.({ preventScroll: true }) }, f); }));
 
+  // Save as module (#2181): beside Add a module, in a hosted table and in a solo game. The same form as in the map editor's Map file row.
+  for (const [id, seat] of [['dm-table-savemodule', 'currentTable'], ['dm-save-module', 'currentSolo']]) $(id)?.addEventListener('click', async () => {
+    const [m, t] = await Promise.all([import('./adventureexport.js'), import('./transport.js')]);
+    m.openSaveModule({ state: getState, isDM, assets: t[seat]()?.assets, back: () => $(id)?.focus?.({ preventScroll: true }) });
+  });
+
   // Strike first (#585): after the engage checkbox (app.js keeps that one). The select is at least 44 px high, for touch.
   $('dm-engage').closest('label').insertAdjacentHTML('afterend', `<label class="assign">${esc(STRIKE_FIRST_ASK)} <select id="dm-strike-first" style="min-height:44px">${SETTINGS.strikeFirst.map((v) => `<option value="${esc(v)}">${esc(STRIKE_FIRST_NAMES[v] ?? v)}</option>`).join('')}</select></label>
     <p class="note" id="dm-strike-first-text"></p>`);

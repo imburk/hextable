@@ -132,7 +132,8 @@ import { initHostCard } from './hostcard.js';
 import { createFirstSteps, stepWords, foeToMeet, wayWords, asksEnd, shouldAskEnd, endWords, END_AGAIN_MS, offerItems, inviteFrom, withoutInvite, inviteWords, inviteBack, INVITE_BAD, heldSeat, heldWords } from './firststeps.js';       // #2109
 import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine, tapAsk as dropAskOf } from './conclusion.js';
 import { levelUpHtml, levelReady, levelNext, initLevelCard } from './levelup.js';
-import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList, columned, mostOf, rowName } from './heights.js';
+import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList, columned, mostOf, rowName, takenWords } from './heights.js';
+import { aboveTap, isAbove } from './fromabove.js';
 import { HEIGHT_ACTIONS, ACTIONS, actionOf, presetOf, leaveAlone, createWalker, yawFacing } from './keys.js';
 import { orderTargets, stepMark, keepMark, markWords, aimKey } from './targetkeys.js';       // #1839: a turn by keys
 import { initFeedback } from './feedback.js';
@@ -183,6 +184,14 @@ function flyStep(e, how) {
   const next = how === 'ground' ? live[0] : how === 'top' ? live.at(-1) : row ? stepRow(H, row, how) : null;
   if (next) flyPickZ(e, next.z);
 }
+// #2180: a tap on the block already picked, on the creature's own column, goes straight up or down to it, as the line under the column says; where that place is held, it says by whom.
+function flyStraight(e) {
+  const row = flyRow(e);
+  if (!row || row.here || skipping()) return;
+  const cell = row.cells.find((c) => c.key === row.own);
+  if (cell) return flySend(e, cell);
+  toast(row.taken ? `${takenWords(flyH(e), row, name)}.` : `${shownName(S, e)} can't go straight ${row.z > e.pos.z ? 'up' : 'down'} there.`, true, 3200);
+}
 function flyGo() { const e = S.entities[selId], c = e && mode.point ? flyRow(e)?.cells.find((x) => x.key === mode.point) : null; if (c && !skipping()) flySend(e, c); }
 function flySend(e, cell) { lastMove = { hex: cell.h, at: Date.now() }; act({ type: 'move', actor: e.id, to: cell.h }); }
 function flyTap(e, hit) {
@@ -211,25 +220,41 @@ function flyBlocksPx(e) {
 // A press on a block picks it, and a drag along the column moves the pick one block at a time under the finger, with the height lifted clear of the finger and a short
 // tick at each block where the device has one. A press anywhere else is not the column's: the map pans and taps as it always does.
 const FLY_DRAG = (() => {
-  let on = false, last = null;
+  let on = false, last = null, again = null;       // `again`: a press on the block already picked, a tap unless the finger moves (#2180)
+  const PICKED_MS = 350;                           // a double tap picks and does not send
+  let pickedAt = 0;
   const tip = (x, y, z) => { const el = $('fly-tip'), e = S?.entities[selId], row = e && flyH(e).heights.find((r) => r.z === z); el.hidden = !row; if (row) { el.textContent = rowName(flyH(e), row, true); el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y - 56)}px) translate(-50%, -100%)`; } };
-  const pick = (z, x, y) => { if (z === null || z === last) return; last = z; const e = S.entities[selId]; flyPickZ(e, z); tip(x, y, z); try { navigator.vibrate?.(8); } catch { /* no haptics */ } };
+  const pick = (z, x, y) => { if (z === null || z === last) return; last = z; const e = S.entities[selId], was = flyRow(e)?.z; flyPickZ(e, z); if (was !== z) pickedAt = Date.now(); tip(x, y, z); try { navigator.vibrate?.(8); } catch { /* no haptics */ } };
   return {
-    down(x, y) { const e = S?.entities[selId]; if (mode.kind !== 'fly' || !e || skipping()) return false; const z = blockAtPoint(flyBlocksPx(e), y, x); if (z === null) return false; on = true; last = null; pick(z, x, y); tip(x, y, z); return true; },
-    move(x, y) { const e = S?.entities[selId]; if (!on || mode.kind !== 'fly' || !e) return; pick(blockNearest(flyBlocksPx(e).filter((b) => b.live), y), x, y); if (last !== null) tip(x, y, last); },
-    end() { on = false; $('fly-tip').hidden = true; }, cancel() { on = false; $('fly-tip').hidden = true; },
+    down(x, y) { const e = S?.entities[selId]; if (mode.kind !== 'fly' || !e || skipping()) return false; const z = blockAtPoint(flyBlocksPx(e), y, x); if (z === null) return false; on = true; last = null; again = flyRow(e)?.z === z && Date.now() - pickedAt > PICKED_MS ? { x, y } : null; pick(z, x, y); tip(x, y, z); return true; },
+    move(x, y) { const e = S?.entities[selId]; if (!on || mode.kind !== 'fly' || !e) return; if (again && Math.hypot(x - again.x, y - again.y) > 8) again = null; pick(blockNearest(flyBlocksPx(e).filter((b) => b.live), y), x, y); if (last !== null) tip(x, y, last); },
+    end() { on = false; $('fly-tip').hidden = true; const e = S?.entities[selId], go = !!again; again = null; if (go && mode.kind === 'fly' && e) flyStraight(e); }, cancel() { on = false; again = null; $('fly-tip').hidden = true; },
   };
 })();
 // The camera when the column opens and closes (fly-swim-control.md, "Camera"): a view steeper than 1.05 rad eases to 0.9 over 0.5 s (at once with reduced motion) and goes
 // back when the column closes, unless the player turned or tilted the view meanwhile; and the picture is slid down so the top block is under the aim bar, not off the screen.
 let flyWas = false, flyTilt = null, flyNudge = 0;
+let easing = 0;       // #2179: a new ease stops the one under way
 function easeTilt(d, done) {
   if (!d) return done?.();
+  const my = ++easing;
   if (reducedMotion() || TL.pace === 'instant') { R.tilt(d); return done?.(); }
   const t0 = performance.now(); let gone = 0;
-  const step = (t) => { const k = Math.min(1, (t - t0) / 500), want = d * k * k * (3 - 2 * k); R.tilt(want - gone); gone = want; if (k < 1) requestAnimationFrame(step); else done?.(); };
+  const step = (t) => { if (my !== easing) return; const k = Math.min(1, (t - t0) / 500), want = d * k * k * (3 - 2 * k); R.tilt(want - gone); gone = want; if (k < 1) requestAnimationFrame(step); else done?.(); };
   requestAnimationFrame(step);
 }
+// #2179: From above. One tap eases to nearly straight down over whoever is looked at, a second goes back to the tilt before (fromabove.js).
+let topBack = null, topGoing = null;       // `topGoing`: where an ease of this button is heading, so a second tap on the way is read as from there
+function topTap() {
+  if (skipping()) return;
+  const at = R.cameraAngles().pitch, t = aboveTap(topGoing?.ease === easing ? topGoing.to : at, topBack);
+  topBack = t.back; topPressed(t.to);
+  if (t.up && selId) R.focus(selId, reducedMotion());
+  topGoing = { to: t.to, ease: easing + 1 };
+  easeTilt(t.to - at, () => { topGoing = null; });
+}
+const topPressed = (pitch) => $('cam-top').setAttribute('aria-pressed', String(isAbove(pitch)));
+addEventListener('hextable-tilt', (ev) => { if (topGoing?.ease !== easing) topPressed(ev.detail); });
 function flyFrame() {
   flyNudge = 0; sizeDock();
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -272,13 +297,13 @@ function flyBar(e) {
   const verb = flyState(S, e).verb ?? 'Fly';
   list.setAttribute('aria-label', `${verb} to a place`);
   $('hint-up').disabled = !stepRow(H, row, 1); $('hint-down').disabled = !stepRow(H, row, -1);
-  const places = placeList(gridOf(S.map), e, H, row), sig = `${verb}|${e.id}|${row.z}|${places.length}|${places[0]?.text ?? ''}|${places.at(-1)?.text ?? ''}`;
+  const places = placeList(gridOf(S.map), e, H, row, name), count = places.filter((pl) => !pl.disabled).length, sig = `${verb}|${e.id}|${row.z}|${places.length}|${places[0]?.text ?? ''}|${places.at(-1)?.text ?? ''}`;
   if (sig !== flyListSig) {
     flyListSig = sig;
-    list.replaceChildren(Object.assign(document.createElement('option'), { value: '', textContent: `${verb} to\u2026 (${places.length})` }), ...places.map((pl) => Object.assign(document.createElement('option'), { value: pl.key, textContent: pl.text })));
+    list.replaceChildren(Object.assign(document.createElement('option'), { value: '', textContent: `${verb} to\u2026 (${count})` }), ...places.map((pl) => Object.assign(document.createElement('option'), { value: pl.key, textContent: pl.text, disabled: !!pl.disabled })));
   }
   list.value = mode.marked && mode.point ? mode.point : '';
-  flySay(mode.marked && mode.point ? `Marked: ${places.find((pl) => pl.key === mode.point)?.text ?? ''}` : pickedWords(H, row));
+  flySay(mode.marked && mode.point ? `Marked: ${places.find((pl) => pl.key === mode.point)?.text ?? ''}` : pickedWords(H, row, name));
 }
 const flyRow = (e) => { if (!columned(S, e)) return null; const H = flyH(e), live = livePick(flyPick, S, e, H); if (flyPick?.id === e.id && !live) flyPick = null; return rowOf(H, live); };
 
@@ -764,7 +789,7 @@ function foeAsk() {
   liftAsk(); moveAsk = null; return null;
 }
 // A tap anywhere but the map puts it away too (the map's own taps do so in `onTap`); turning or zooming the camera to look at the foe does not.
-document.addEventListener('click', (ev) => { if (moveAsk?.foe && ev.target?.id !== 'gl' && !ev.target?.closest?.('#cam, #toast')) { liftAsk(); moveAsk = null; setTimeout(() => { if (S && T) refresh(); }); } }, true);       // drawn after the click has done its work: a redraw under it would lose it
+document.addEventListener('click', (ev) => { if (moveAsk?.foe && ev.target?.id !== 'gl' && !ev.target?.closest?.('#cam, #cam-top, #toast')) { liftAsk(); moveAsk = null; setTimeout(() => { if (S && T) refresh(); }); } }, true);       // drawn after the click has done its work: a redraw under it would lose it
 function liftAsk() { const t = $('toast'); if (moveAsk?.say && !t.hidden && t.textContent === moveAsk.say) t.hidden = true; }
 // Nobody is selected: said, and every question armed for the one before is put away (the DM tools' Creature list, "Nobody").
 function deselect() { liftAsk(); moveAsk = null; friendAsk = null; selId = null; mode = MOVE; toast('Nobody is selected.', true); }
@@ -1256,6 +1281,9 @@ function onUpdate(state, events, fresh) {
   { const say = GM.stoppedWords(events, (id) => (T.solo || !isDM()) && mine(S.entities[id])); if (say) toast(say, true); }      // #1908: followers left behind by a leader who fell or walked on: said once, to the player who leads (the DM's own desk has the log)
   { const lost = (events ?? []).filter((ev) => ev?.type === 'follow' && !ev.leader && ev.why && ev.was !== undefined && S.entities[ev.id] && (T.solo || !isDM()) && mine(S.entities[ev.id]) && !(S.entities[ev.was] && mine(S.entities[ev.was])));       // #2010: a follower's "stops following" is told to the player of the follower (the leader's player has the line above)
     if (lost.length) toast(lost.map((ev) => describe(ev)?.[0]).filter(Boolean).join(' '), true, 4500); }
+  { const solo = T.solo || !isDM(), walked = solo || (lastMove && Date.now() - lastMove.at < 8000);       // #2180: whoever leads (the DM too, for a walk just sent from here) is told who dropped off and why
+    const gone = walked ? GM.toldStops(events, (id) => !!S.entities[id] && mine(S.entities[id]), solo) : [];
+    if (gone.length) sayWalk(gone.map((ev) => describe(ev)?.[0]).filter(Boolean).join(' ')); }
   if (setSay) toast(setSay, true, 4500);
   TL.setPace(pace());
   if (first) {
@@ -1750,7 +1778,7 @@ function flyAim(e, hl) {
   hl.move = [];                                   // the ground reach is not drawn under a plane: two layers would fight
   const cell = mode.point ? row.cells.find((c) => c.key === mode.point) : null, pt = hl.plane.point;
   if (cell) return `${cellWords(H, cell)}${row.ground ? '' : ` \u00b7 ${rowName(H, row)}`}${pt && pt.drop ? ` \u00b7 ${pt.drop} ft above the ${pt.wet ? 'bed' : 'floor'}` : ''}${pt?.bad ? ` \u00b7 ${pt.bad}` : ''}${pt?.drop && !pt.wet ? ((w) => (w ? `. ${w}` : ''))(fallWarning(S, e, pt.drop)) : ''}${mode.marked ? '. Tap again or tap the die' : ''}`;
-  return stateLine(H, shown);
+  return `${stateLine(H, shown, name)}${shown === row && !row.here && row.own ? ' Tap that block again to go.' : ''}`;
 }
 // The hint bar's two buttons, put to the words of the movement an Opportunity Attack gave (and back to the aiming ones, 'Cast' and 'Cancel', when it is not that).
 // 44 px high, the size of a thumb: the bar's own are smaller.
@@ -2431,6 +2459,7 @@ function refresh() {
   flyBar(S.entities[selId]);
   if ((mode.kind === 'fly') !== flyWas) { flyWas = mode.kind === 'fly'; flyCamera(flyWas); }
   hintWords(offer, waits);
+  $('cam-top').hidden = ED.on || !S.map;       // #2179
   { const fe = S.entities[selId], st = fe && mine(fe) && !ED.on ? flyState(S, fe) : null, b = $('cam-fly'), verb = st?.verb ?? 'Fly'; b.hidden = !st?.has;
     if (b.lastChild.textContent !== ` ${verb}`) { b.lastChild.textContent = ` ${verb}`; b.setAttribute('aria-label', `${verb}: choose a height`); b.title = `${verb}: choose a height (Page Up)`; } b.setAttribute('aria-pressed', String(mode.kind === 'fly')); b.classList.toggle('off', !!st && !st.can); }
   openChoices();
@@ -3596,6 +3625,7 @@ $('hint-fly').onchange = (ev) => { if (mode.kind !== 'fly') return; mode.point =
 // #1897: with an aim armed (armedtap.js) the tag of another creature is a tap on that creature, as its body is: the tag is drawn over its name and its bar and takes their taps, and a selection put the armed attack away without a word.
 addEventListener('hextable-height-tag', (ev) => {
   const e = S?.entities[ev.detail?.id]; if (!e || skipping()) return;
+  if (mode.kind === 'party' && e.id !== selId && e.pos) return R.onTap(tagHit(e, ev.detail?.pointer));       // #2180: with Party armed the tag over another creature is a tap on where it stands, and the walk says why it cannot go there
   if (tagTap({ kind: mode.kind, own: e.id === selId }) === 'aim' && e.pos) {
     // the tag lies over a name, a bar, often another creature's body: where the point is also on one the action may be aimed at, the tap is in doubt and asked first, as a name over a body is (#1884); a spell marks first and the die casts, so it is not asked
     const at = ev.detail?.at, nm = at && R.hitAt ? namesWanted({}) : null, raw = nm?.aim ? R.hitAt(at[0], at[1], ev.detail?.pointer) : null;
@@ -3635,10 +3665,24 @@ function partyTap(asked, hex, at) {
   }
   lastMove = { hex: to, at: Date.now() };
   setMode(MOVE);
+  walkSaid = { at: Date.now(), words: '' };
   for (const a of p.actions) act(a);
-  if (p.stays.length) toast(GM.stayWords(p.stays, (id) => shownName(S, S.entities[id]), shownName(S, lead)), true, 5000);       // #2090: who the walk left where they are
+  if (p.stays.length) sayWalk(GM.stayWords(p.stays, (id) => shownName(S, S.entities[id]), shownName(S, lead)));       // #2090: who the walk left where they are
+}
+// #2180: what a walk says of those who did not come (who stays put, who dropped off and why) is one toast, whichever of the two is told first.
+let walkSaid = null;
+function sayWalk(words) {
+  if (walkSaid && Date.now() - walkSaid.at < 2500) words = walkSaid.words = `${walkSaid.words} ${words}`.trim();
+  toast(words, true, 5000);
 }
 $('cam-fly').onclick = () => { const e = S?.entities[selId]; if (e && !skipping()) flyOpen(e); };
+let topDown = null;       // as the Party button's (#1919): a tap beside the button that the touch adjustment moved onto it was a tap on the map
+$('cam-top').addEventListener('pointerdown', (ev) => { topDown = { x: ev.clientX, y: ev.clientY }; });
+$('cam-top').onclick = () => {
+  const stray = GM.strayPress(topDown, $('cam-top').getBoundingClientRect()); topDown = null;
+  if (stray) return void (document.elementFromPoint(stray.x, stray.y)?.id === 'gl' && R.tapAt(stray.x, stray.y));
+  topTap();
+};
 $('cam-l').onclick = () => R.rotate(-Math.PI / 6); $('cam-r').onclick = () => R.rotate(Math.PI / 6);
 $('cam-in').onclick = () => R.zoom(0.8); $('cam-out').onclick = () => R.zoom(1.25);
 // The connection (linkdot.js, issue #246; menu.md, Decision 5): a line at the foot of the menu at a table, a mark on the menu button when it is not good, and the DM's view of each player's in the tracker.
@@ -3913,7 +3957,7 @@ const LEAVE_NOTE = 'Leaving forgets this table on this device.';
 const leaveNote = () => (T?.solo ? SOLO_LEAVE_NOTE : isDM() ? `${LEAVE_NOTE} Your players stay, but nobody can let new players in.` : LEAVE_NOTE);
 function leaveTable(btn) { twoTap(btn, 'Tap again to leave', leaveNote(), reallyLeave); }
 function reallyLeave() {
-  TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); selId = null; clearTimeout(aiTimer);
+  TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
   $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turn-chip').hidden = $('turn-end').hidden = true; document.body.classList.remove('menu-on', 'end-on'); turnChipSig = '';

@@ -74,9 +74,19 @@ export function initHandouts({ act, toast, transport, state, isDM, openPanel }) 
         <button type="button" data-open>Open</button>
         ${T().solo ? '' : `<button type="button" data-hide ${h.shown !== 'all' && !h.shown.length ? 'disabled' : ''}>Hide</button>`}
         <button type="button" data-remove class="leave">Remove</button>
-      </div></li>`).join('') || '<li class="note">No handouts yet.</li>';
+      </div></li>`).join('') || '<li class="note" id="ho-none"></li>';
+    sayNone();
     pictures($('ho-list'));
   }
+  // An empty list, while the Adventure box above it lists a module's handouts (adventurepanel.js), says where those are (#2181).
+  const adventure = $('dm-adventure');
+  function sayNone() {
+    const none = $('ho-none'); if (!none) return;
+    const theirs = adventure && !adventure.hidden && Number(adventure.querySelector('[data-part="handouts"] small')?.textContent) > 0;
+    const words = theirs ? 'No handouts yet. The module\u2019s handouts are above: Adventure, Handouts.' : 'No handouts yet.';
+    if (none.textContent !== words) none.textContent = words;
+  }
+  if (adventure) new MutationObserver(sayNone).observe(adventure, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });      // the module is read after the list is drawn
   $('ho-list').onchange = (ev) => {
     const sel = ev.target.closest('[data-show]'); if (!sel || !sel.value) return;
     const id = sel.closest('li').dataset.id;
