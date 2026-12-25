@@ -15,7 +15,6 @@ import { CONTENT } from './shared/content/index.js';
 import { SETTINGS } from './shared/engine.js';
 import { col } from './shared/grid.js';
 import { under } from './shared/space.js';
-import { writeModuleZip } from './modulezip.js';
 
 // The fields a module's map may have, level by level: adventure.js `mapShape` refuses any other (a test builds a module from a
 // played map and lints it). Play records (`seen`, `by`, `left`, `fired`, `hp`, `outlined`, `from`, `holding`) are not among them.
@@ -210,6 +209,7 @@ export async function buildModule(state, meta, opts = {}) {
     // And begun once, in a game thrown away: a creature standing where the party starts is found here, not at the next table.
     try { startAdventure(unpacked, 1, { hash: await sha256(raw) }); } catch (err) { return fail(`The module could not be begun: ${err.message}`); }
 
+    const { writeModuleZip } = await import('./modulezip.js');
     const bytes = await writeModuleZip({ manifest, data, pictures });
     const creatures = (data.encounters ?? []).reduce((n, e) => n + e.creatures.length, 0);
     const holds = `1 map, ${many(creatures, 'hidden creature')}, ${many((data.handouts ?? []).length, 'handout')}${data.scenes ? ', 1 scene' : ''}.`;
