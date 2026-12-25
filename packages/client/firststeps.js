@@ -29,7 +29,7 @@ export function foeToMeet(S, from, dist) {
 // `way`: wayWords to the foe; `ruins`: it is one of the skeletons; `foes`: some are still up (null when that is not known: not the valley).
 // `auto`: a fight starts by itself when a foe is met (the table's `autoEngage`); an adventure may keep its fights for a button.
 export function stepWords(id, { way = '', ruins = false, foes = null, auto = true } = {}) {
-  if (id === 'walk') return 'Tap the ground to walk. Drag to look round.';
+  if (id === 'walk') return 'Tap the ground to walk. Drag to look round. Tilt: two fingers up or down, or From above.';
   if (id === 'meet') return way ? `Something moves ${ruins ? 'in the ruins' : 'out there'}, ${way}. Walk that way.` : `Walk on until you meet someone.${auto ? ' A fight starts by itself.' : ''}`;
   if (id === 'turn') return 'Your turn: move, then act, then End turn.';
   if (id === 'after') return `The fight is over. Tap the die to see your hero${way ? `, or walk on: more foes are ${way}.` : foes === false ? '. The valley is quiet now.' : ', or walk on.'}`;

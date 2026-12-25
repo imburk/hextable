@@ -133,6 +133,7 @@ import { createFirstSteps, stepWords, foeToMeet, wayWords, asksEnd, shouldAskEnd
 import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine, tapAsk as dropAskOf } from './conclusion.js';
 import { levelUpHtml, levelReady, levelNext, initLevelCard } from './levelup.js';
 import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList, columned, mostOf, rowName } from './heights.js';
+import { aboveTap, isAbove } from './fromabove.js';
 import { HEIGHT_ACTIONS, ACTIONS, actionOf, presetOf, leaveAlone, createWalker, yawFacing } from './keys.js';
 import { orderTargets, stepMark, keepMark, markWords, aimKey } from './targetkeys.js';       // #1839: a turn by keys
 import { initFeedback } from './feedback.js';
@@ -223,13 +224,27 @@ const FLY_DRAG = (() => {
 // The camera when the column opens and closes (fly-swim-control.md, "Camera"): a view steeper than 1.05 rad eases to 0.9 over 0.5 s (at once with reduced motion) and goes
 // back when the column closes, unless the player turned or tilted the view meanwhile; and the picture is slid down so the top block is under the aim bar, not off the screen.
 let flyWas = false, flyTilt = null, flyNudge = 0;
+let easing = 0;       // #2179: a new ease stops the one under way
 function easeTilt(d, done) {
   if (!d) return done?.();
+  const my = ++easing;
   if (reducedMotion() || TL.pace === 'instant') { R.tilt(d); return done?.(); }
   const t0 = performance.now(); let gone = 0;
-  const step = (t) => { const k = Math.min(1, (t - t0) / 500), want = d * k * k * (3 - 2 * k); R.tilt(want - gone); gone = want; if (k < 1) requestAnimationFrame(step); else done?.(); };
+  const step = (t) => { if (my !== easing) return; const k = Math.min(1, (t - t0) / 500), want = d * k * k * (3 - 2 * k); R.tilt(want - gone); gone = want; if (k < 1) requestAnimationFrame(step); else done?.(); };
   requestAnimationFrame(step);
 }
+// #2179: From above. One tap eases to nearly straight down over whoever is looked at, a second goes back to the tilt before (fromabove.js).
+let topBack = null, topGoing = null;       // `topGoing`: where an ease of this button is heading, so a second tap on the way is read as from there
+function topTap() {
+  if (skipping()) return;
+  const at = R.cameraAngles().pitch, t = aboveTap(topGoing?.ease === easing ? topGoing.to : at, topBack);
+  topBack = t.back; topPressed(t.to);
+  if (t.up && selId) R.focus(selId, reducedMotion());
+  topGoing = { to: t.to, ease: easing + 1 };
+  easeTilt(t.to - at, () => { topGoing = null; });
+}
+const topPressed = (pitch) => $('cam-top').setAttribute('aria-pressed', String(isAbove(pitch)));
+addEventListener('hextable-tilt', (ev) => { if (topGoing?.ease !== easing) topPressed(ev.detail); });
 function flyFrame() {
   flyNudge = 0; sizeDock();
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -764,7 +779,7 @@ function foeAsk() {
   liftAsk(); moveAsk = null; return null;
 }
 // A tap anywhere but the map puts it away too (the map's own taps do so in `onTap`); turning or zooming the camera to look at the foe does not.
-document.addEventListener('click', (ev) => { if (moveAsk?.foe && ev.target?.id !== 'gl' && !ev.target?.closest?.('#cam, #toast')) { liftAsk(); moveAsk = null; setTimeout(() => { if (S && T) refresh(); }); } }, true);       // drawn after the click has done its work: a redraw under it would lose it
+document.addEventListener('click', (ev) => { if (moveAsk?.foe && ev.target?.id !== 'gl' && !ev.target?.closest?.('#cam, #cam-top, #toast')) { liftAsk(); moveAsk = null; setTimeout(() => { if (S && T) refresh(); }); } }, true);       // drawn after the click has done its work: a redraw under it would lose it
 function liftAsk() { const t = $('toast'); if (moveAsk?.say && !t.hidden && t.textContent === moveAsk.say) t.hidden = true; }
 // Nobody is selected: said, and every question armed for the one before is put away (the DM tools' Creature list, "Nobody").
 function deselect() { liftAsk(); moveAsk = null; friendAsk = null; selId = null; mode = MOVE; toast('Nobody is selected.', true); }
@@ -2431,6 +2446,7 @@ function refresh() {
   flyBar(S.entities[selId]);
   if ((mode.kind === 'fly') !== flyWas) { flyWas = mode.kind === 'fly'; flyCamera(flyWas); }
   hintWords(offer, waits);
+  $('cam-top').hidden = ED.on || !S.map;       // #2179
   { const fe = S.entities[selId], st = fe && mine(fe) && !ED.on ? flyState(S, fe) : null, b = $('cam-fly'), verb = st?.verb ?? 'Fly'; b.hidden = !st?.has;
     if (b.lastChild.textContent !== ` ${verb}`) { b.lastChild.textContent = ` ${verb}`; b.setAttribute('aria-label', `${verb}: choose a height`); b.title = `${verb}: choose a height (Page Up)`; } b.setAttribute('aria-pressed', String(mode.kind === 'fly')); b.classList.toggle('off', !!st && !st.can); }
   openChoices();
@@ -3639,6 +3655,13 @@ function partyTap(asked, hex, at) {
   if (p.stays.length) toast(GM.stayWords(p.stays, (id) => shownName(S, S.entities[id]), shownName(S, lead)), true, 5000);       // #2090: who the walk left where they are
 }
 $('cam-fly').onclick = () => { const e = S?.entities[selId]; if (e && !skipping()) flyOpen(e); };
+let topDown = null;       // as the Party button's (#1919): a tap beside the button that the touch adjustment moved onto it was a tap on the map
+$('cam-top').addEventListener('pointerdown', (ev) => { topDown = { x: ev.clientX, y: ev.clientY }; });
+$('cam-top').onclick = () => {
+  const stray = GM.strayPress(topDown, $('cam-top').getBoundingClientRect()); topDown = null;
+  if (stray) return void (document.elementFromPoint(stray.x, stray.y)?.id === 'gl' && R.tapAt(stray.x, stray.y));
+  topTap();
+};
 $('cam-l').onclick = () => R.rotate(-Math.PI / 6); $('cam-r').onclick = () => R.rotate(Math.PI / 6);
 $('cam-in').onclick = () => R.zoom(0.8); $('cam-out').onclick = () => R.zoom(1.25);
 // The connection (linkdot.js, issue #246; menu.md, Decision 5): a line at the foot of the menu at a table, a mark on the menu button when it is not good, and the DM's view of each player's in the tracker.
@@ -3913,7 +3936,7 @@ const LEAVE_NOTE = 'Leaving forgets this table on this device.';
 const leaveNote = () => (T?.solo ? SOLO_LEAVE_NOTE : isDM() ? `${LEAVE_NOTE} Your players stay, but nobody can let new players in.` : LEAVE_NOTE);
 function leaveTable(btn) { twoTap(btn, 'Tap again to leave', leaveNote(), reallyLeave); }
 function reallyLeave() {
-  TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); selId = null; clearTimeout(aiTimer);
+  TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
   $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turn-chip').hidden = $('turn-end').hidden = true; document.body.classList.remove('menu-on', 'end-on'); turnChipSig = '';
