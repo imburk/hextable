@@ -215,7 +215,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     return `<h3>Fight here</h3><p class="at-facts">${esc([where, choices.terrain ? terrainWords(choices.terrain) : ''].filter(Boolean).join(' \u00b7 '))}</p>
       ${go ? whoRow(present()) : ''}${split ? '<p class="note">They stand at different pins: choose one group.</p>' : ''}${sel.wrong ? `<p class="at-wrong" role="alert">${esc(sel.wrong)}</p>` : ''}
       ${foeBox(foes)}<p class="note">${foes.length ? 'Tap a map to go there.' : 'Tap a map to go there. Add foes on it, then start the fight.'}</p>
-      ${block('Maps for this spot', g.bound, true)}${block(`Ready maps for ${terrainWords(choices.terrain)}`, g.fitting, !g.bound.length)}${none ? `<p class="note">No ready map is made for ${esc(terrainWords(choices.terrain))}. Any will do.</p>` : ''}${block(g.bound.length || g.fitting.length ? 'Other ready maps' : 'Ready maps', g.others, false)}
+      ${block('Maps for this spot', g.bound, true)}${block(`Ready maps for ${terrainWords(choices.terrain)}`, g.fitting, false)}${none ? `<p class="note">No ready map is made for ${esc(terrainWords(choices.terrain))}. Any will do.</p>` : ''}${block(g.bound.length || g.fitting.length ? 'Other ready maps' : 'Ready maps', g.others, false)}
       <div class="at-acts">${btn('back', 'Back')}</div>`;
   }
   const paceNow = (way) => pace ?? (tryOut(startOf(way, 'normal')).ok || !/pace at most/.test(tryOut(startOf(way, 'normal')).error ?? '') ? 'normal' : 'slow');
