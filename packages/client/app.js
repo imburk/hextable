@@ -18,7 +18,7 @@ import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView, nextTake } from './nexttarget.js';       // #1765, #1823; #2084
 import { floatDelay } from './labels.js';       // #2084: numbers over one creature spaced out
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit, meleeInstead, memoFor, askStamp, askStands } from './armedtap.js';       // #1897
@@ -2305,7 +2305,10 @@ function refresh() {
           const most = spellMost(e, sp), picked = mode.picked ?? [];
           if (picked.length || (hl.allies || hl.targets).length) multi = { most, n: picked.length };
           if (imbueOf(sp) && mode.holder) { hint = `${sp.name} on ${name(mode.holder)}: choose the weapon, then tap the die`; go = true; }
-          else if (picked.length) hint = `${sp.name}: ${picked.map((x) => name(x) + (sp.harmful && S.entities[x] && !hostile(S.entities[x], e) ? ' (a friend)' : '')).join(', ')}. ${sp.repeat ? 'Tap a target again for another dart' : most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;
+          else if (picked.length) {
+            const who = (x) => name(x) + (sp.harmful && S.entities[x] && !hostile(S.entities[x], e) ? ' (a friend)' : '');
+            hint = sp.repeat && most > 1 ? `${sp.name}: ${dartWords(picked, most, who)}, then tap the die` : `${sp.name}: ${picked.map(who).join(', ')}. ${most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;       // #2139: the darts not tapped are said before the die
+          }
           else hint = (hl.allies || hl.targets).length ? `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${coverHint(e, hl.targets ?? [], sp.id)}` : spellNobody(e, sp);
         }
         // #1097 (placeaim.js): Dispel Magic aimed at a place: the place is marked, the lasting spells that cover it are lit, and the die waits.
@@ -2401,7 +2404,9 @@ function refresh() {
   hintWords(offer, waits);
   { const fe = S.entities[selId], st = fe && mine(fe) && !ED.on ? flyState(S, fe) : null, b = $('cam-fly'); b.hidden = !st?.has; b.setAttribute('aria-pressed', String(mode.kind === 'fly')); b.classList.toggle('off', !!st && !st.can); }
   openChoices();
-  R.setCeiling(ED.on ? ED.ceiling() : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity));     // floors above whoever is selected (or the place Show on the map looks at) are lifted out of the way
+  const top = ED.on ? ED.ceiling() : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity);
+  R.setCeiling(top);     // floors above whoever is selected (or the place Show on the map looks at) are lifted out of the way
+  if (!ED.on && hl.move) hl.move = tappable(hl.move, (k) => under(S.map, parseKey(k))?.level.z, top);       // #2139: nothing is lit that a tap refuses
   placeMarks(); shopAreas();
   { const b = $('cam-party'), lead = GM.leaderFor(S, selId, mine), why = GM.groupWhy(S, lead);       // #1761: the control for walking the party together
     if (mode.kind === 'party' && (why || !S.entities[mode.id])) { mode = MOVE; refresh(); return; }
@@ -3528,7 +3533,7 @@ function castAimed() {
     act(castAct({ hex: mode.aim ?? undefined, ...(hasExcept(sp) ? exceptArg(mode.except ?? [], areaHexes(S, me, sp, mode.aim).map(cellKey)) : {}), ...(isWall(sp) && !isRing(sp, mode) && !isPathWall(sp) ? towardArg(mode) : {}), ...shape, ...(sp.area.choose ? { targets: mode.picked ?? [] } : {}), ...(isFissureSpell(sp) && !mode.again ? fissureArgs(mode.fiss) : {}), ...(spare ? { spare } : {}), ...chosen(sp) }));
   }
   else if (isPlaceSpell(aimOf()) && mode.place) act(castAct({ hex: { q: mode.place.q, r: mode.place.r }, ...chosen(aimOf()) }));       // #1097
-  else { const sp = aimOf(), one = spellMost(S.entities[selId], sp) <= 1 && !imbueOf(sp); act(castAct({ ...(one ? { target: mode.picked?.[0] } : { targets: mode.picked ?? [] }), ...chosen(sp, mode.picked?.[0] ?? null), ...destArg() })); }
+  else { const sp = aimOf(), most = spellMost(S.entities[selId], sp), one = most <= 1 && !imbueOf(sp); act(castAct({ ...(one ? { target: mode.picked?.[0] } : { targets: sp.repeat ? allDarts(mode.picked ?? [], most) : mode.picked ?? [] }), ...chosen(sp, mode.picked?.[0] ?? null), ...destArg() })); }
 }
 // The die (or Enter, or the second tap on an aimed spot) confirms what waits (#750). Nothing is sent before this. The action is the one the Cast button sent. The aim stays up until
 // the table has answered: a refusal leaves the choices where they were, with the reason in the note (T.on.error); an update ends it. Returns whether the tap was the confirm's.
@@ -4088,7 +4093,7 @@ function chatSend() {
 const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, show: (spot, id) => showPlace(spot, id), prefs, onMarks: () => { placeMarks(); MILL.sync(); }, quiet: () => MILL.on() });      // the DM's module panel (adventurepanel.js, A6)
 placeMarksOf = () => ADV.marks();
 // #2112: the guide of the Flooded Mill played solo from Play (millstart.js): the goal beside the menu button and a card for each part of the story. In any other game it draws nothing. `busy` only asks (`skipping()` would skip the beats, and it is asked in the middle of one).
-const MILL = initMill({ state: () => S, solo: () => !!T?.solo && !T.readOnly, act, busy: () => TL.busy(), toast, module: (alias) => ADV.copies.get(alias) ?? null, again: (btn, words) => twoTap(btn, words, '', playMill), leave: () => reallyLeave(),       // it replaces the game played: asked with a second tap, as the start screen's button is
+const MILL = initMill({ state: () => S, solo: () => !!T?.solo && !T.readOnly, act, busy: () => TL.busy(), toast, module: (alias) => ADV.copies.get(alias) ?? null, look: (to) => R.lookAt(to.at, to.hexes, clearMap()), again: (btn, words) => twoTap(btn, words, '', playMill), leave: () => reallyLeave(),       // it replaces the game played: asked with a second tap, as the start screen's button is
   retry: () => (T?.undoInfo?.pinsError || T?.undoInfo?.pins?.fight === false ? null : () => T.rewind?.('fight')) });
 // #2125: the outlines of the shop areas this viewer has (shopareas.js).
 function shopAreas() { if (areasFor !== stamp) { areasFor = stamp; R.setAreas(S ? outlines(S, isDM()) : []); } }

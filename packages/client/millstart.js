@@ -135,6 +135,13 @@ export function actionsOf(s, what, data) {
     default: return { actions: [] };
   }
 }
+/** #2139: where "Look around first" turns the view: the mill door the goal names, lit, with the middle of the view halfway to the party so that both stand on a phone's screen. null with no door. */
+export function doorLook(s) {
+  const door = list(s?.map?.objects).find((o) => o.id === 'door'), who = party(s).find((e) => e.pos.z === 0);
+  if (!door) return null;
+  const mid = (a, b) => Math.round((a + (b ?? a)) / 2);
+  return { at: { level: door.level, q: mid(door.at.q, who?.pos.q), r: mid(door.at.r, who?.pos.r) }, hexes: [{ q: door.at.q, r: door.at.r }] };
+}
 const BESIDE_LEVER = { q: 7, r: 2, z: 0 };
 const gap = (e, o) => (e.pos.z !== 0 ? 99 : Math.max(Math.abs(e.pos.q - o.at.q), Math.abs(e.pos.r - o.at.r), Math.abs(e.pos.q + e.pos.r - o.at.q - o.at.r)));
 
@@ -167,7 +174,7 @@ export async function hostMill({ from = fetchMill } = {}) {
 }
 
 // ---------- the guide on the page ----------
-/** ctx: { state(), solo(), act(action), busy(), toast(text, quiet), module(alias) -> the module's copy or null, again(button, words) (asks with a second tap, then starts it over), retry() -> what goes back to the start of the fight, or null, leave() } */
+/** ctx: { state(), solo(), act(action), busy(), toast(text, quiet), module(alias) -> the module's copy or null, again(button, words) (asks with a second tap, then starts it over), retry() -> what goes back to the start of the fight, or null, leave(), look(doorLook's answer) turns the view there } */
 export function initMill(ctx) {
   const $ = (id) => document.getElementById(id);
   const goal = document.createElement('button'), box = document.createElement('section');
@@ -221,7 +228,11 @@ export function initMill(ctx) {
     if (what === 'leave') return void ctx.leave();
     if (what === 'again') return void ctx.again(ev.target.closest('button'), 'Tap again to start over');
     if (what === 'retry') return void ctx.retry?.()?.();
-    if (what === 'close') { folded = stepOf(ctx.state()); sync(); return void goal.focus({ preventScroll: true }); }
+    if (what === 'close') {
+      folded = stepOf(ctx.state()); sync();
+      const see = folded === 'gate' ? doorLook(ctx.state()) : null; if (see) ctx.look?.(see);       // #2139
+      return void goal.focus({ preventScroll: true });
+    }
     press(what);
   };
   box.onkeydown = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); folded = stepOf(ctx.state()); sync(); goal.focus({ preventScroll: true }); } };

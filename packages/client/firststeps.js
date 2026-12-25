@@ -47,34 +47,36 @@ const partyAt = (S) => Object.values(S.entities ?? {}).filter((e) => e.side === 
 
 /**
  * `see(S, { on, mine })` is told of every state the page draws and answers the step to show now, or null. `on`: a solo game this person plays (not a copy to look at, not the map editor); `mine`: the turn that is
- * up is one they run. A step is done by what happens in the game, whatever was shown: a walk, a fight begun, a turn of mine passed, a walk (or a new fight) after a fight.
+ * up is one they run. A step is done by what happens in the game, whatever was shown: a walk, a fight begun, a fight I had a turn in ended, a walk (or a new fight) after a fight.
  */
 export function createFirstSteps({ prefs }) {
-  let mem = readSteps(prefs), was = null;       // `was`: the last state seen: { at, fight, turn }
+  let mem = readSteps(prefs), was = null;       // `was`: the last state seen: { at, fight }
+  let played = false;       // #2139: a turn of mine was seen in the fight that is on: the turn's line is said on every one of them, every hero's, and is done when that fight ends
   const keep = () => { try { prefs.set(TIPS_PREF, { done: mem.done, ...(mem.hidden ? { hidden: true } : {}) }); } catch { /* storage unavailable: said again next time */ } };
   const done = (...ids) => { const next = STEPS.filter((s) => mem.done.includes(s) || ids.includes(s)); if (next.length !== mem.done.length) { mem.done = next; keep(); } };
   const has = (id) => mem.done.includes(id);
   return {
     see(S, { on = true, mine = false } = {}) {
-      if (!S || !on) { was = null; return null; }
-      const enc = S.encounter ?? null, now = { at: partyAt(S), fight: enc ? enc.id ?? 'fight' : null, turn: enc && mine ? `${enc.id ?? ''}/${enc.round}/${enc.turn}` : null };
+      if (!S || !on) { was = null; played = false; return null; }
+      const enc = S.encounter ?? null, now = { at: partyAt(S), fight: enc ? enc.id ?? 'fight' : null };
       if (now.fight !== null) { if (has('turn') && was && was.fight === null) done('after'); done('walk', 'meet'); }
       if (was) {
-        if (was.turn !== null && was.turn !== now.turn) done('turn');
+        if (was.fight !== null && now.fight === null && played) done('turn');
         if (was.fight === null && now.fight === null && was.at !== now.at) done(...(has('meet') ? ['walk', 'after'] : ['walk']));
       }
       was = now;
+      played = now.fight !== null && (played || mine);
       if (mem.hidden) return null;
       if (now.fight !== null) return mine && !has('turn') ? 'turn' : null;
       if (!now.at) return null;       // nobody of the party is on the map
       return !has('walk') ? 'walk' : !has('meet') ? 'meet' : !has('after') ? 'after' : null;
     },
     /** Another game: what was seen of the last one says nothing of it (its heroes standing elsewhere are not a walk). What is done stays done. */
-    fresh() { was = null; },
+    fresh() { was = null; played = false; },
     get hidden() { return mem.hidden; },
     hide() { mem.hidden = true; keep(); },
     /** Setup's switch: on again starts the four from the first. */
-    show() { mem = { done: [], hidden: false }; was = null; keep(); },
+    show() { mem = { done: [], hidden: false }; was = null; played = false; keep(); },
   };
 }
 
