@@ -1,6 +1,6 @@
 # Spec: flying and swimming control (a column of cubes, a plane of cells)
 
-Status: C1 to C4 are built (#716, flying), E1 (the swimming engine, #836) and E2 (breath, underwater combat, Water Breathing, #840); C5 (the swimming control) is not. The owner answered questions 1 to 8 with the defaults (board, 23 November 2026). What was
+Status: C1 to C4 are built (#716, flying), E1 (the swimming engine, #836) and E2 (breath, underwater combat, Water Breathing, #840); C5 (the swimming control, #2171) is built. The owner answered questions 1 to 8 with the defaults (board, 23 November 2026). What was
 settled while building is in "Build notes" at the end.
 
 Written 22 November 2026, after the owner's game night. It sits beside `maps-and-objects.md` (the rules for height, M6),
@@ -594,3 +594,13 @@ What was settled while building Control Water's Flood and Part Water on the wate
 - **Only on its own turn.** A pass is spent from the creature's own turn's Bonus Action, so a move from another budget (a legendary action's move, a steed's move on its rider's turn, feet owed out of turn) cannot pass between surface and liquid: `move` refuses it before anything moves, and `walk` stops at such a step. A move owed for free (`bud.free`) is not counted.
 - **Falling in.** `plunge(s, t, ev)` (`engine/world.js`) puts a Water Walker that has landed at the surface one step (5 ft, no deeper than the bed) below it, with a forced `moved` and a note. `fall` (`engine/resolve.js`) calls it after a landing, Feather Fall's too; it does nothing if the place below is taken.
 - **The spell ending** needs nothing new: on the surface the creature is in the water and swims (E1); under it, it stays where it is and swims on, and its swim up to the surface then costs no Bonus Action (the spell is over).
+
+## Build notes (C5, #2171)
+
+The swimming control is the flyer's column and plane, asked about water (`packages/client/heights.js`; the engine is as it was).
+
+- **Who has it.** A creature in the water (below the surface, or at it unless it walks on water), with or without a Swim Speed, since anyone swims at 10 ft a step; and one with a Swim Speed standing beside water it can step into (a rise or drop up to 5 ft). The row, the button at the map's edge and the list say "Swim", or "Fly or swim" for a creature that can also fly. A walker without a Swim Speed on the shore has no column, and its walking reach is as before.
+- **Heights.** Over water the column counts from the surface: the block there is the surface (no "Ground" block), with the walking reach out of the water in its plane; blocks below are negative numbers down to the bed, above are a flyer's. From a shore the column counts from the shore's floor, and the water's depths hang below it.
+- **The picture.** Water blocks take the theme's water colour and a zigzag on the lid; the surface block has a wider rim of water. Water places are tinted by cost and carry two zigzags. Both are drawn through the geometry too, since below the surface they are under the water that is drawn. The line down from a place in the water runs to the bed, ring and all.
+- **Words.** The stepper, the drag's label and the state line say "Surface" and how far under it; a place says "swimming 5 ft a step" or "10 ft a step", and the feet above the bed. A tap on the surface plane sends at once (as the ground does); a place under water takes two taps on touch.
+- **Not done.** The number beside the column is drawn by `render-three.js`, which this stage did not touch: the surface block reads "0 ft" there, not "Surface". The pure parts have no new Node test (`heights.test.js` was not among the issue's files); the smoke pass `fly` plays both sizes. A Water Walker's way down stays its "Go under" row.

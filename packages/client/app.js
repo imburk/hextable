@@ -131,7 +131,7 @@ import { initHostCard } from './hostcard.js';
 import { createFirstSteps, stepWords, foeToMeet, wayWords, asksEnd, shouldAskEnd, endWords, END_AGAIN_MS, offerItems, inviteFrom, withoutInvite, inviteWords, inviteBack, INVITE_BAD, heldSeat, heldWords } from './firststeps.js';       // #2109
 import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine, tapAsk as dropAskOf } from './conclusion.js';
 import { levelUpHtml, levelReady, levelNext, initLevelCard } from './levelup.js';
-import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList } from './heights.js';
+import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList, columned, mostOf, rowName } from './heights.js';
 import { HEIGHT_ACTIONS, ACTIONS, actionOf, presetOf, leaveAlone, createWalker, yawFacing } from './keys.js';
 import { orderTargets, stepMark, keepMark, markWords, aimKey } from './targetkeys.js';       // #1839: a turn by keys
 import { initFeedback } from './feedback.js';
@@ -191,13 +191,14 @@ function flyTap(e, hit) {
   if (cell) {
     // On touch a place in the air takes two taps (the plane hangs above the ground, so the first tap marks: the line down, the cost, Go); a mouse click, and a tap on the ground, send at once.
     const touch = hit.pointer === 'touch' || hit.pointer === 'pen';
-    if (!touch || row.ground || (mode.marked && mode.point === cell.key)) return flySend(e, cell);
+    if (!touch || row.ground || row.surface || (mode.marked && mode.point === cell.key)) return flySend(e, cell);
     mode.point = cell.key; mode.marked = true; flySay(cellWords(flyH(e), cell));
     return refresh();
   }
   if (hit.id && hit.id !== e.id) { select(hit.id); return refresh(); }
-  toast(row && !row.ground ? `${shownName(S, e)} can't reach that at ${row.ft} ft up.` : `${shownName(S, e)} can't get there.`);
+  toast(row && !row.ground ? `${shownName(S, e)} can't reach that ${atRow(e, row)}.` : `${shownName(S, e)} can't get there.`);
 }
+const atRow = (e, row) => (row.surface ? 'at the surface' : row.water ? rowName(flyH(e), row) : `at ${row.ft} ft up`);
 // What a screen reader is told when the pick or the marked place changes (the aria-live line).
 function flySay(text) { const el = $('fly-live'); if (el.textContent !== text) el.textContent = text; }
 // Where the blocks of the column are on the screen now: [{ z, x, top, bottom }] in pixels (heights.js picks among them).
@@ -210,7 +211,7 @@ function flyBlocksPx(e) {
 // tick at each block where the device has one. A press anywhere else is not the column's: the map pans and taps as it always does.
 const FLY_DRAG = (() => {
   let on = false, last = null;
-  const tip = (x, y, z) => { const el = $('fly-tip'), e = S?.entities[selId], row = e && flyH(e).heights.find((r) => r.z === z); el.hidden = !row; if (row) { el.textContent = row.ground ? 'Ground' : `${row.ft} ft`; el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y - 56)}px) translate(-50%, -100%)`; } };
+  const tip = (x, y, z) => { const el = $('fly-tip'), e = S?.entities[selId], row = e && flyH(e).heights.find((r) => r.z === z); el.hidden = !row; if (row) { el.textContent = rowName(flyH(e), row, true); el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y - 56)}px) translate(-50%, -100%)`; } };
   const pick = (z, x, y) => { if (z === null || z === last) return; last = z; const e = S.entities[selId]; flyPickZ(e, z); tip(x, y, z); try { navigator.vibrate?.(8); } catch { /* no haptics */ } };
   return {
     down(x, y) { const e = S?.entities[selId]; if (mode.kind !== 'fly' || !e || skipping()) return false; const z = blockAtPoint(flyBlocksPx(e), y, x); if (z === null) return false; on = true; last = null; pick(z, x, y); tip(x, y, z); return true; },
@@ -266,17 +267,19 @@ function flyBar(e) {
   } else { $('hint-ft').removeAttribute('title'); $('hint-up').setAttribute('aria-label', 'One block higher'); $('hint-down').setAttribute('aria-label', 'One block lower'); }
   if (!open) { flyListSig = ''; return; }
   const H = flyH(e), row = flyRow(e);
-  $('hint-ft').textContent = row.ground ? 'Ground' : `${row.ft} ft`;
+  $('hint-ft').textContent = rowName(H, row, true);
+  const verb = flyState(S, e).verb ?? 'Fly';
+  list.setAttribute('aria-label', `${verb} to a place`);
   $('hint-up').disabled = !stepRow(H, row, 1); $('hint-down').disabled = !stepRow(H, row, -1);
-  const places = placeList(gridOf(S.map), e, H, row), sig = `${e.id}|${row.z}|${places.length}|${places[0]?.text ?? ''}|${places.at(-1)?.text ?? ''}`;
+  const places = placeList(gridOf(S.map), e, H, row), sig = `${verb}|${e.id}|${row.z}|${places.length}|${places[0]?.text ?? ''}|${places.at(-1)?.text ?? ''}`;
   if (sig !== flyListSig) {
     flyListSig = sig;
-    list.replaceChildren(Object.assign(document.createElement('option'), { value: '', textContent: `Fly to\u2026 (${places.length})` }), ...places.map((pl) => Object.assign(document.createElement('option'), { value: pl.key, textContent: pl.text })));
+    list.replaceChildren(Object.assign(document.createElement('option'), { value: '', textContent: `${verb} to\u2026 (${places.length})` }), ...places.map((pl) => Object.assign(document.createElement('option'), { value: pl.key, textContent: pl.text })));
   }
   list.value = mode.marked && mode.point ? mode.point : '';
   flySay(mode.marked && mode.point ? `Marked: ${places.find((pl) => pl.key === mode.point)?.text ?? ''}` : pickedWords(H, row));
 }
-const flyRow = (e) => { if (!aloft(S, e)) return null; const H = flyH(e), live = livePick(flyPick, S, e, H); if (flyPick?.id === e.id && !live) flyPick = null; return rowOf(H, live); };
+const flyRow = (e) => { if (!columned(S, e)) return null; const H = flyH(e), live = livePick(flyPick, S, e, H); if (flyPick?.id === e.id && !live) flyPick = null; return rowOf(H, live); };
 
 const SCORE_EVENTS = ['scoresRolled', 'scoreRerolled'];
 const soloRecall = (types, limit = 200) => [...olderTl.filter((e) => types.includes(e.type)), ...recall(S, { types, limit })].slice(-limit);       // the whole solo timeline, the late-read part first
@@ -1745,7 +1748,7 @@ function flyAim(e, hl) {
   hl.plane = planeHl(S.map, H, shown, { faint: shown !== row, point: shown === row ? mode.point : null });
   hl.move = [];                                   // the ground reach is not drawn under a plane: two layers would fight
   const cell = mode.point ? row.cells.find((c) => c.key === mode.point) : null, pt = hl.plane.point;
-  if (cell) return `${cellWords(H, cell)}${row.ground ? '' : ` \u00b7 ${row.ft} ft up`}${pt && pt.drop ? ` \u00b7 ${pt.drop} ft above the floor` : ''}${pt?.bad ? ` \u00b7 ${pt.bad}` : ''}${pt?.drop ? ((w) => (w ? `. ${w}` : ''))(fallWarning(S, e, pt.drop)) : ''}${mode.marked ? '. Tap again or tap the die' : ''}`;
+  if (cell) return `${cellWords(H, cell)}${row.ground ? '' : ` \u00b7 ${rowName(H, row)}`}${pt && pt.drop ? ` \u00b7 ${pt.drop} ft above the ${pt.wet ? 'bed' : 'floor'}` : ''}${pt?.bad ? ` \u00b7 ${pt.bad}` : ''}${pt?.drop && !pt.wet ? ((w) => (w ? `. ${w}` : ''))(fallWarning(S, e, pt.drop)) : ''}${mode.marked ? '. Tap again or tap the die' : ''}`;
   return stateLine(H, shown);
 }
 // The hint bar's two buttons, put to the words of the movement an Opportunity Attack gave (and back to the aiming ones, 'Cast' and 'Cancel', when it is not that).
@@ -2146,7 +2149,7 @@ function refresh() {
         // The reach is shaded by cost (C3): the nearest third of what the creature has left, the middle third, the farthest. A flyer's is the places of its height.
         const row = flyRow(e), left = waysLeft(S, e), most = Math.max(left.walk, left.climb, left.fly);
         const opts = row ? null : moveOptions(previewState(S, e), e);
-        const stops = row ? row.cells.map((c) => [c.key, c.cost, c.floor ? most : left.fly]) : [...opts].filter(([, v]) => v.canStop).map(([k, v]) => [k, v.cost, most]);
+        const stops = row ? row.cells.map((c) => [c.key, c.cost, mostOf(flyH(e), c)]) : [...opts].filter(([, v]) => v.canStop).map(([k, v]) => [k, v.cost, most]);
         hl.move = stops.map(([k]) => k); hl.moveBand = Object.fromEntries(stops.map(([k, cost, of]) => [k, band(cost, of)]));
         reachMemo = { id: e.id, opts, most: row ? Math.max(...stops.map(([, , of]) => of), 0) : most, costs: new Map(stops.map(([k, cost]) => [k, cost])), from: cellKey(e.pos) };       // the cost of a space and the path to it, for the pointer's label (reachLabel)
       }
@@ -2427,7 +2430,8 @@ function refresh() {
   flyBar(S.entities[selId]);
   if ((mode.kind === 'fly') !== flyWas) { flyWas = mode.kind === 'fly'; flyCamera(flyWas); }
   hintWords(offer, waits);
-  { const fe = S.entities[selId], st = fe && mine(fe) && !ED.on ? flyState(S, fe) : null, b = $('cam-fly'); b.hidden = !st?.has; b.setAttribute('aria-pressed', String(mode.kind === 'fly')); b.classList.toggle('off', !!st && !st.can); }
+  { const fe = S.entities[selId], st = fe && mine(fe) && !ED.on ? flyState(S, fe) : null, b = $('cam-fly'), verb = st?.verb ?? 'Fly'; b.hidden = !st?.has;
+    if (b.lastChild.textContent !== ` ${verb}`) { b.lastChild.textContent = ` ${verb}`; b.setAttribute('aria-label', `${verb}: choose a height`); b.title = `${verb}: choose a height (Page Up)`; } b.setAttribute('aria-pressed', String(mode.kind === 'fly')); b.classList.toggle('off', !!st && !st.can); }
   openChoices();
   const top = ED.on ? ED.ceiling() : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity);
   R.setCeiling(top);     // floors above whoever is selected (or the place Show on the map looks at) are lifted out of the way
@@ -3371,7 +3375,7 @@ R.onTap = (raw0) => {
     { const row = flyRow(e);
       if (row && !row.ground) {
         const spot = cellAt(row, to);
-        return spot ? act({ type: 'move', actor: e.id, to: spot.h }) : toast(`${e.name} can't reach that at ${row.ft} ft up.`);
+        return spot ? act({ type: 'move', actor: e.id, to: spot.h }) : toast(`${e.name} can't reach that ${atRow(e, row)}.`);
       } }
     // #1741: a tap on the space the creature already stands in is no move ("Can't get there"): it says so.
     if (!aloft(S, e) && (to.z ?? e.pos.z ?? 0) === (e.pos.z ?? 0) && to.q === e.pos.q && to.r === e.pos.r) return toast(`${shownName(S, e)} is already there. Tap a hex to move.`, true);
@@ -4206,7 +4210,7 @@ const sheetChars = () => [...$('party').querySelectorAll('.pr[data-id]')].filter
 const AP = initActionPanel({ userId: () => T?.you?.userId ?? null, chars: sheetChars, pickChar: (id) => pickChar(id), comp: CP, dry, canDry: () => isDM() || T.solo, prefs, choices: () => choicesNow, choose: chooseOption, state: () => S, isDM, mine, act, toast, skipping, setMode, move: MOVE, render: () => refresh(), selected: () => selId,
   castSpell: startSpell, again: startAgain, openSheet: () => { D.open('sheet'); AP.openGroup('sheet'); showSkills(null, $('sheet-body')); }, lead: (e) => lead(e), formation: (e) => formationFor(e), walkUse: (e, w) => UC.go(e, w.object, w.verb), shortRest: () => $('dm-short-rest').click(), hpFraction, formLabel: (e) => (formOf(e) ? formName(e) : ''),
   budget: (e) => ({ ...S.encounter.budget, attacksLeft: attacksLeft(S.encounter.budget) }),
-  openFeature: (e, id, o) => { foldMenu(); CLS.openFeature(e, id, o); }, openAttack: (e, id) => { foldMenu(); CLS.openAttack(e, id); }, metamagic: (e) => CLS.buttons(e).find((b) => b.feature === 'metamagic') ?? null, flyInfo: (e) => { const st = flyState(S, e, shownName(S, e)); if (!st.has) return null; const row = flyRow(e); if (!aloft(S, e)) return { has: true, why: st.why, aloft: false }; const H = flyH(e); return { has: true, why: st.why || (H.can ? '' : 'No movement left.'), words: row ? stateLine(H, H.heights.find((r) => r.here) ?? row) : '', aloft: true, alt: row?.ft ?? H.here, up: row ? stepRow(H, row, 1)?.ft ?? null : null, down: row ? stepRow(H, row, -1)?.ft ?? null : null }; },
+  openFeature: (e, id, o) => { foldMenu(); CLS.openFeature(e, id, o); }, openAttack: (e, id) => { foldMenu(); CLS.openAttack(e, id); }, metamagic: (e) => CLS.buttons(e).find((b) => b.feature === 'metamagic') ?? null, flyInfo: (e) => { const st = flyState(S, e, shownName(S, e)); if (!st.has) return null; const row = flyRow(e); if (!columned(S, e)) return { has: true, why: st.why, aloft: false }; const H = flyH(e); return { has: true, verb: st.verb, names: Object.fromEntries(H.heights.filter((r) => r.water || r.surface).map((r) => [r.ft, rowName(H, r)])), why: st.why || (H.can ? '' : 'No movement left.'), words: row ? stateLine(H, H.heights.find((r) => r.here) ?? row) : '', aloft: true, alt: row?.ft ?? H.here, up: row ? stepRow(H, row, 1)?.ft ?? null : null, down: row ? stepRow(H, row, -1)?.ft ?? null : null }; },
   armItem,
   fly: (e, delta) => { const row = flyRow(e), next = row ? stepRow(flyH(e), row, Math.sign(delta)) : null; if (next) flyPick = makePick(S, e, next.z); refresh(); },
   flyOpen: (e, armed, list) => flyOpen(e, armed, list) });
