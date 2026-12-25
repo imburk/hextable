@@ -422,6 +422,7 @@ function toast(msg, info = false, ms = info ? 1600 : 3200) {
 function toastClear() {
   const el = $('toast'), box = $('menu-pick');
   if (!el || el.hidden) return;
+  toastStrip(el);
   if (el.classList.contains('clear-pick') || el.classList.contains('clear-pick-below')) el.classList.remove('clear-pick', 'clear-pick-below');       // #1915: no write when there is nothing to take off (it rewrote the class attribute: one toast looked like two)
   if (!document.body.classList.contains('drawer-open') || box.hidden || !box.getClientRects().length) return;
   const t = pageRect(el), b = pageRect(box);
@@ -429,6 +430,12 @@ function toastClear() {
   const k = currentK(), room = b.top - 8 - Math.max(8, edgeNow().t) >= t.height;
   el.style.setProperty('--pick-gap', `${inRoot(room ? innerHeight - b.top + 8 : b.bottom + 8, k)}px`);
   el.classList.add(room ? 'clear-pick' : 'clear-pick-below');
+}
+// #2142: the foot of the toast is 6 px over the highest thing that stands at the foot of the screen: the die, the lines over it, the join bar, a reaction card.
+function toastStrip(el) {
+  const tops = ['btn-menu', 'turn-end', 'chips', 'hp-note', 'wait-note', 'wait-why', 'lastline', 'join', 'rp'].map((id) => $(id)).filter((x) => x && !x.hidden && x.getClientRects().length)
+    .map((x) => pageRect(x)).filter((r) => r.height && r.top > innerHeight / 2).map((r) => r.top);       // one in the top half (a phone on its side) is no part of the foot
+  if (tops.length) el.style.setProperty('--toast-bottom', `${Math.round(inRoot(innerHeight - Math.min(...tops) + 6, currentK()))}px`); else el.style.removeProperty('--toast-bottom');
 }
 let foldSheet = () => {};      // as `foldMenu`, but the menu remembers where it was: the die returns to it
 let columnsNow = () => true;      // set once the menu exists: whether the menu stands beside the map (a wide screen, a phone on its side) and not over it
