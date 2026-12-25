@@ -1115,6 +1115,25 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
   atlas they are sent has the route. The road scene is "On the road", with where to only if they know the place already; the route is then known from the start, else once they arrive.
 - **A vessel** is parked with `at`, the place it brought them to; the engine does not refuse a route aboard one that lies elsewhere.
 
+**Build notes, W5b (#2152).** `atlasEdit` is in `engine/atlasedit.js` (its fields are listed at the head of the file), the world file in `worldpack.js` (`worldFile`). No state version changed: the marks are absent in a saved table.
+
+- **`atlasEdit { op, do, ... }`**: `op` is `pin`, `route` or `node` with `do: 'add' | 'change' | 'remove'`, or `scale`. A field the editor does not set (`encounters`, `wayside`, `battle`) is refused, not passed over. In a change, `null` takes a
+  field away. A route's ends are not changed: it is removed and drawn again.
+- **The checks** are the pack linter's own, shared (`lintPin`, `lintRoute`, `lintNav`), so nothing can be drawn that a pack could not hold. The table server refuses a map whose `image` is no file of the table (the engine cannot look; solo does not check), and the DM's deletion of the picture of a map drawn here.
+- **Held back.** A pin put or led somewhere at the table is `held`: it is sent to no player, though it leads to a place they know, until the DM shows it with `atlasEdit { op: 'pin', do: 'show', node, pin }` or a creature of the party stands at it. (A pack's own
+  pins stay as Decision 12 has them: known with the place they lead to.) A pin the players already know, led elsewhere, is sent as it is. Holding lasts through a new world, but is not in a world file: another table reads such a pin as any pack's.
+- **Marks.** `added` and `edited` on places, pins and routes, and `scaled` on a route whose `miles` the scale gave: those follow the scale and the two pins when either is changed, until the route is given a distance or a time of its own.
+- **Removing.** A pin someone stands at stays; the routes that end at a pin go with it, and the DM is told. Only a navigation map made at the table can be removed, when nobody is there, nothing is kept of it and no place is under it; pins that
+  led there lead nowhere. A route being travelled, or a pin at its end, cannot be taken away **(design choices)**.
+- **Ids** are never used again once players were given a number for one: a pin made with the name of one that was removed is not known to them because that was.
+- **A table with no world** may begin one: the first map added needs no `parent`. In a world with a top, `parent` is required.
+- **A world loaded again** keeps the places, pins and routes that were added, unless the pack has them already (a file written from this table does; then they are the pack's). What was changed of the pack's own is as the new pack has it, and a pin
+  or route of the pack that was removed comes back if the pack still has it **(design choice)**. The DM is told, by name, what changed back, what leads nowhere now and what was drawn on something the pack lacks. A pin id that is another pin's in the pack is refused, as a place's is; a map drawn here is
+  taken for the pack's of the same id only when the name and the picture's size are the same.
+- **`worldFile(state, world, files)`** gives `{ ok, pack, hash, left }`, a pack that has passed `loadWorld`, from what a table export holds. Left out, and said in `left`: a battle map made at the table (`nodeAdd`: it is kept as played, not as prepared), a
+  place the pack no longer has, and routes to either. Battle maps and pictures nothing names any more are not written.
+- Not built: the screen and its "Save the atlas" button (W9b); the DM's `showPlace` and `showRoute` actions, still nobody's row (see W4's notes): `do: 'show'` shows a pin (and the map it is on), but nothing yet shows a route or a place by itself; binding a battle map to a pin (W7's).
+
 ## What stays manual
 
 - Getting lost, foraging and what a Search finds on the road: the DM, with the terrain's DC offered.

@@ -32,6 +32,7 @@ import { handlers as dm } from './engine/dm.js';
 import { handlers as companions } from './engine/companions.js';
 import { handlers as travel } from './engine/travel.js';
 import { handlers as journeys } from './engine/journeys.js';
+import { handlers as atlasedit } from './engine/atlasedit.js';
 import { handlers as trade, settleShops } from './engine/trade.js';
 import { handlers as legendary, BETWEEN_REFUSAL, settleWindow } from './engine/legendary.js';
 // What the engine exports lives in engine/ by domain (see CLAUDE.md, Engine layout); importers
@@ -59,7 +60,7 @@ export { opportunityAttack };
 
 // Every action's handler, from the domain modules in engine/ (CLAUDE.md, Engine layout). An action
 // type is defined in one module only: if two defined it, the later spread would win silently.
-const handlers = buildHandlers([movement, attacks, casting, features, characters, rests, dm, companions, travel, journeys, trade, legendary, {
+const handlers = buildHandlers([movement, attacks, casting, features, characters, rests, dm, companions, travel, journeys, atlasedit, trade, legendary, {
   // { type: 'react', prompt, take: reactionId | null, slot?, n?, mode? }: the answer to the reaction an action
   // is waiting on (`pending`; reactions.js). Given by the reacting creature's controller or the DM
   // (the DM's answer overrides). `prompt` is the number it was asked under, so an answer to an

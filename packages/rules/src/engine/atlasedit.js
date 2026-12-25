@@ -1,0 +1,313 @@
+// The atlas editor's engine side (engine.js; docs/specs/travel.md, Decision 13; build row W5b): the DM's one action `atlasEdit { op, do?, ... }`, which draws in the index of the world the state keeps
+// (`s.world`, places.js) and nowhere else: the pack in the table's record is never rewritten, so an edit is undone, saved and exported like anything else in the state. `worldFile` (worldpack.js) writes a new
+// world file from the two together. Everything is checked before anything changes, with the pack linter's own rules for a pin, a route and a navigation map, inside WORLD_LIMITS.
+//
+//   { op: 'pin', do: 'add', node, at: [x, y], name, to?, entry? }                       a pin on a navigation map
+//   { op: 'pin', do: 'change', node, pin, at?, name?, to?, entry? }                     moved, renamed, led elsewhere (`to: null`: nowhere)
+//   { op: 'pin', do: 'show', node, pin }                                               told to the players, who are not sent it before (or until they stand at it)
+//   { op: 'pin', do: 'remove', node, pin }                                             and the routes that end at it
+//   { op: 'route', do: 'add', from, to, mode, node?, back?, name?, miles? | hours? | minutes?, mph?, terrain?, road?, aboard?, current?, hoursPerDay? }
+//   { op: 'route', do: 'change', route, ...the same but its ends }                      (null takes a field away)
+//   { op: 'route', do: 'remove', route }
+//   { op: 'node', do: 'add', name, image, size: [w, h], scale, parent?, miles? | feet?, terrain? }     a navigation map from a picture the DM uploaded (`image`: the file's id)
+//   { op: 'node', do: 'change', node, name?, scale?, terrain? }                         a navigation map's name, kind of scale and terrain
+//   { op: 'node', do: 'remove', node }                                                  one made here, that nobody is at and nothing is kept of
+//   { op: 'scale', node, miles | feet, points?: [[x, y], [x, y]] }                      the distance for each 100 pixels, or between two points of the picture
+//
+// Marks, for the DM's screens and for a world that is loaded again (`carryEdits`): `added: true` on a place, pin or route made at the table, `edited: true` on one that was changed there, and `scaled: true` on a
+// route whose miles are the scale's, which follow the scale and its pins. `held: true` on a pin put or led somewhere at the table: it is not known to the players for leading to a place they know, as a pack's is
+// (known.js, `learn`), but only once the DM shows it or they stand at it. Players are sent none of them (view-places.js sends by allow list), and nothing of an edit but through the places, pins and routes they
+// know (known.js): that is why an id that players may have been given a number for is never used again for another thing (`idFor`).
+import { knownOf, showPlace } from '../known.js';
+import { ASSET_ID } from '../map.js';
+import { depthOf, emptyWorld, idFrom, nodeIdFor, parkedOf, placeName, TRAVEL_LIMITS } from '../places.js';
+import { routeMiles } from '../travelrules.js';
+import { lintNav, lintPin, lintRoute, nameProblem, WORLD_LIMITS } from '../worldpack.js';
+import { fail } from './shared.js';
+
+const own = (o, k) => !!o && typeof o === 'object' && typeof k === 'string' && Object.hasOwn(o, k);
+const isRec = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+const several = (k, one) => `${k} ${one}${k === 1 ? '' : 's'}`;
+const ROUTE_FIELDS = ['name', 'back', 'mode', 'miles', 'hours', 'minutes', 'mph', 'terrain', 'road', 'aboard', 'current', 'hoursPerDay'];
+const FIELDS = {
+  pin: { add: ['node', 'at', 'name', 'to', 'entry'], change: ['node', 'pin', 'at', 'name', 'to', 'entry'], show: ['node', 'pin'], remove: ['node', 'pin'] },
+  route: { add: ['node', 'from', 'to', ...ROUTE_FIELDS], change: ['route', ...ROUTE_FIELDS], remove: ['route'] },
+  node: { add: ['name', 'image', 'size', 'scale', 'parent', 'miles', 'feet', 'terrain'], change: ['node', 'name', 'scale', 'terrain'], remove: ['node'] },
+  scale: { set: ['node', 'miles', 'feet', 'points'] },
+};
+
+// ---------- reading the index ----------
+const nodesOf = (w) => (isRec(w?.nodes) ? w.nodes : {});
+const routesOf = (w) => (Array.isArray(w?.routes) ? w.routes : []);
+const pinsOf = (n) => (Array.isArray(n?.pins) ? n.pins : []);
+// Where the linter's rules look things up: an index (worldpack.js, `lintPin`).
+const lookup = (w) => ({ of: 'this world', node: (id) => (own(nodesOf(w), id) ? w.nodes[id] : null), hasPin: (n, pin) => pinsOf(n).some((p) => p?.id === pin), hasEntry: (n, en) => (n.entries ?? []).some((x) => x?.id === en) });
+// Whether players were told of a pin (`known`: s.known).
+const toldOf = (known, node, pin) => own(known?.pins, node) && known.pins[node].includes(pin);
+// The first thing `lint(say)` says is the refusal.
+function lint(check) { const bad = []; check((m) => bad.push(m)); bad.length === 0 || fail(bad[0]); }
+function navOf(s, id) {
+  typeof id === 'string' || fail('Name a place by its id.');
+  const n = (own(nodesOf(s.world), id) && s.world.nodes[id]) || fail(`There is no place "${id.slice(0, 60)}" in this world.`);
+  return n.kind === 'nav' ? n : fail(`${placeName(s, id)} is not a navigation map: it has no picture to draw on.`);
+}
+function pinNamed(s, n, id) {
+  typeof id === 'string' || fail('Name a pin by its id.');
+  return pinsOf(n).find((p) => p?.id === id) ?? fail(`${placeName(s, n.id)} has no pin "${id.slice(0, 60)}".`);
+}
+function routeNamed(s, id) {
+  typeof id === 'string' || fail('Name a route by its id.');
+  return routesOf(s.world).find((r) => r?.id === id) ?? fail(`There is no route "${id.slice(0, 60)}" in this world.`);
+}
+// An id made from a name that nothing has and that players were never given a number for: a pin removed and another made with its name must not be known to them because the first was.
+function idFor(s, name, what) {
+  const k = isRec(s.known) ? s.known : {}, used = new Set(['constructor', 'prototype']);
+  if (what === 'pin') {
+    for (const n of Object.values(nodesOf(s.world))) for (const p of pinsOf(n)) used.add(p?.id);
+    for (const list of Object.values(isRec(k.pins) ? k.pins : {})) for (const id of Array.isArray(list) ? list : []) used.add(id);
+    for (const id of Object.values(isRec(s.world?.at) ? s.world.at : {})) used.add(id);
+  } else for (const id of [...routesOf(s.world).map((r) => r?.id), ...(Array.isArray(k.routes) ? k.routes : [])]) used.add(id);
+  return idFrom(name, (id) => used.has(id), what);
+}
+
+// ---------- routes and their ends ----------
+const ends = (r) => (typeof r.node === 'string' ? [{ node: r.node, pin: r.from }, { node: r.node, pin: r.to }] : [r.from, r.to, r.back].filter((e) => e !== undefined).map((e) => (typeof e === 'string' ? { node: e } : e)));
+const routesAt = (w, node, pin) => routesOf(w).filter((r) => isRec(r) && ends(r).some((e) => e?.node === node && (pin === undefined || e.pin === pin)));
+function notTravelled(s, routes) {
+  !s.journey || !routes.some((r) => r.id === s.journey.route) || fail('The party is on a journey by that route: end it first.');
+}
+// The miles of a route between two pins of one map, as its scale has them; null with no scale. A tenth of a thousandth of a mile (half a foot) is the least.
+function scaled(w, r) {
+  const n = own(nodesOf(w), r.node) ? w.nodes[r.node] : null, pin = (id) => pinsOf(n).find((p) => p?.id === id);
+  const m = n ? routeMiles({}, n, pin(r.from), pin(r.to)) : null;
+  return m === null ? null : Math.max(0.0001, Math.round(m * 10000) / 10000);
+}
+// The routes of a map whose miles are the scale's, after the scale or a pin was changed.
+function rescale(w, node) {
+  for (const r of routesOf(w)) if (r?.scaled && r.node === node) { const m = scaled(w, r); if (m !== null) r.miles = m; }
+}
+// A route as it will be, given no distance or time of its own: the scale's miles, if it is between two pins of a map with a scale.
+function measured(s, r) {
+  delete r.scaled;
+  if (['miles', 'hours', 'minutes'].some((k) => r[k] !== undefined)) return r;
+  const m = scaled(s.world, r);
+  if (m !== null) { r.miles = m; r.scaled = true; }
+  return r;
+}
+// `o` with the fields the action gives: null takes one away.
+function merged(o, a, keys) {
+  const out = { ...o };
+  for (const k of keys) if (a[k] === null) delete out[k]; else if (a[k] !== undefined) out[k] = k === 'name' && typeof a[k] === 'string' ? a[k].trim() : structuredClone(a[k]);
+  return out;
+}
+const nameOk = (v, what) => { const p = nameProblem(v, what); p === null || fail(p); };
+const nameOfRoute = (r) => r.name ?? `the route "${r.id}"`;
+const something = (a, keys) => keys.some((k) => a[k] !== undefined) || fail('Say what to change.');
+
+// ---------- the operations: each checks everything, changes the index and returns what the DM is told ----------
+const OPS = {
+  pin: {
+    add(s, a) {
+      const n = navOf(s, a.node);
+      pinsOf(n).length < WORLD_LIMITS.pins || fail(`${placeName(s, n.id)} has ${WORLD_LIMITS.pins} pins; a place has at most ${WORLD_LIMITS.pins}.`);
+      nameOk(a.name, 'A pin');
+      const p = { ...merged({ id: idFor(s, a.name.trim(), 'pin') }, a, ['at', 'name', 'to', 'entry']), added: true, edited: true, held: true };
+      lint((say) => lintPin(p, n, lookup(s.world), say));
+      n.pins = [...pinsOf(n), p];
+      return { node: n.id, pin: p.id, text: `A pin was put on ${placeName(s, n.id)}: ${p.name}` };
+    },
+    change(s, a) {
+      const n = navOf(s, a.node), was = pinNamed(s, n, a.pin);
+      something(a, ['at', 'name', 'to', 'entry']);
+      if (a.name !== undefined) nameOk(a.name, 'A pin');
+      const p = merged(was, a, ['at', 'name', 'to', 'entry']);
+      if (a.to !== undefined && p.to !== was.to && a.entry === undefined) delete p.entry;      // the entry was the other place's
+      p.edited = true;
+      if (p.to !== was.to && !toldOf(s.known, n.id, p.id)) p.held = true;      // led elsewhere, a pin nobody was told of is still nobody's; one they know is sent as it is
+      lint((say) => lintPin(p, n, lookup(s.world), say));
+      n.pins = pinsOf(n).map((x) => (x === was ? p : x));
+      if (a.at !== undefined) rescale(s.world, n.id);
+      return { node: n.id, pin: p.id, text: a.name !== undefined && p.name !== was.name ? `A pin of ${placeName(s, n.id)} was renamed from ${was.name} to ${p.name}` : `A pin of ${placeName(s, n.id)} was ${a.to === undefined && a.entry === undefined ? 'moved' : 'changed'}: ${p.name}` };
+    },
+    show(s, a) {
+      const n = navOf(s, a.node), p = pinNamed(s, n, a.pin);
+      !toldOf(knownOf(s), n.id, p.id) || fail(`The players know of ${p.name} already.`);
+      delete p.held;
+      const no = showPlace(s, { node: n.id, pin: p.id });      // and the map it is on, with those above it
+      no === null || fail(no);
+      return { node: n.id, pin: p.id, text: `A pin of ${placeName(s, n.id)} was shown to the players: ${p.name}` };
+    },
+    remove(s, a) {
+      const n = navOf(s, a.node), p = pinNamed(s, n, a.pin), here = s.place === n.id ? s.entities : parkedOf(s, n.id)?.entities ?? {};
+      const there = Object.values(here).filter((e) => own(s.world.at, e.id) && s.world.at[e.id] === p.id).map((e) => e.name);
+      there.length === 0 || fail(`${there.join(', ')} ${there.length === 1 ? 'stands' : 'stand'} at ${p.name}. Move ${there.length === 1 ? 'them' : 'them all'} first.`);
+      const gone = routesAt(s.world, n.id, p.id);
+      notTravelled(s, gone);
+      n.pins = pinsOf(n).filter((x) => x !== p);
+      if (!p.added) n.edited = true;
+      if (gone.length) s.world.routes = routesOf(s.world).filter((r) => !gone.includes(r));
+      return { node: n.id, pin: p.id, text: `A pin of ${placeName(s, n.id)} was removed: ${p.name}${gone.length ? ` (and ${several(gone.length, 'route')} that ended there)` : ''}` };
+    },
+  },
+  route: {
+    add(s, a) {
+      routesOf(s.world).length < WORLD_LIMITS.routes || fail(`This world has ${WORLD_LIMITS.routes} routes; a world has at most ${WORLD_LIMITS.routes}.`);
+      if (a.name !== undefined && a.name !== null) nameOk(a.name, 'A route');
+      const C = lookup(s.world);
+      let r = merged({}, a, ['node', 'from', 'to', ...ROUTE_FIELDS]);
+      // Two pins of one map, tapped one after the other: the pack writes such a route on the map, and it goes both ways.
+      if (r.node === undefined && isRec(r.from) && isRec(r.to) && typeof r.from.pin === 'string' && typeof r.to.pin === 'string' && r.from.node === r.to.node && [r.from, r.to].every((e) => Object.keys(e).length === 2) && r.back === undefined) r = { ...r, node: r.from.node, from: r.from.pin, to: r.to.pin };
+      // Its id is made from its name, or from what its ends are called.
+      const called = (e) => { const n = C.node(typeof e === 'string' ? e : e?.node); return (typeof e?.pin === 'string' ? pinsOf(n).find((p) => p?.id === e.pin)?.name : null) ?? n?.name ?? 'route'; };
+      const [x, y] = ends(r), id = idFor(s, r.name ?? `${called(x).slice(0, 18)} ${called(y).slice(0, 18)}`, 'route');
+      const { node, from, to, back, ...rest } = r;
+      r = { id, ...(node !== undefined ? { node } : {}), from, to, ...(back !== undefined ? { back } : {}), ...rest };
+      if (isRec(x) && isRec(y)) x.node !== y.node || x.pin !== y.pin || x.entry !== y.entry || typeof x.node !== 'string' || fail('A route joins two different places or pins.');
+      if (typeof r.node === 'string') measured(s, r);
+      lint((say) => lintRoute(r, C, say));
+      Object.assign(r, { added: true, edited: true });
+      s.world.routes = [...routesOf(s.world), r];
+      return { route: r.id, text: `A route was drawn: ${r.name ?? `from ${called(x)} to ${called(y)}`}` };
+    },
+    change(s, a) {
+      const was = routeNamed(s, a.route);
+      something(a, ROUTE_FIELDS);
+      notTravelled(s, [was]);
+      if (a.name !== undefined && a.name !== null) nameOk(a.name, 'A route');
+      const base = { ...was }, given = ['miles', 'hours', 'minutes'].filter((k) => a[k] !== undefined);
+      if (given.some((k) => a[k] !== null)) for (const k of ['miles', 'hours', 'minutes']) delete base[k];         // one of the three takes the place of another
+      const r = merged(base, a, ROUTE_FIELDS);
+      if (given.length) measured(s, r);
+      r.edited = true;
+      lint((say) => lintRoute(r, lookup(s.world), say));
+      s.world.routes = routesOf(s.world).map((x) => (x === was ? r : x));
+      return { route: r.id, text: `A route was changed: ${nameOfRoute(r)}` };
+    },
+    remove(s, a) {
+      const r = routeNamed(s, a.route);
+      notTravelled(s, [r]);
+      s.world.routes = routesOf(s.world).filter((x) => x !== r);
+      return { route: r.id, text: `A route was removed: ${nameOfRoute(r)}` };
+    },
+  },
+  node: {
+    add(s, a) {
+      nameOk(a.name, 'A navigation map');
+      typeof a.image === 'string' && ASSET_ID.test(a.image) || fail("That picture isn't a file of this table.");
+      Object.keys(nodesOf(s.world)).length < WORLD_LIMITS.nodes || fail(`A world has at most ${WORLD_LIMITS.nodes} places.`);
+      const C = lookup(s.world), parent = a.parent ?? null, top = own(nodesOf(s.world), s.world?.root) ? s.world.root : null;
+      parent === null || C.node(parent) || fail(`There is no place "${String(parent).slice(0, 60)}" to put it under.`);
+      parent !== null || top === null || fail(`Say which place it is under: ${placeName(s, top)} is the top of this world.`);
+      (parent === null ? 1 : depthOf(s, parent) + 1) <= TRAVEL_LIMITS.depth || fail(`Places nest ${TRAVEL_LIMITS.depth} deep at most.`);
+      const n = { ...merged({ id: nodeIdFor(s, a.name.trim()), kind: 'nav' }, a, ['name', 'scale', 'parent', 'image', 'size', 'miles', 'feet', 'terrain']), pins: [], added: true, edited: true };
+      lint((say) => lintNav(n, n.name, say));
+      ((s.world ??= emptyWorld()).nodes ??= {})[n.id] = n;
+      return { node: n.id, text: `A navigation map was added: ${n.name}` };
+    },
+    change(s, a) {
+      const n = navOf(s, a.node), was = placeName(s, n.id);
+      something(a, ['name', 'scale', 'terrain']);
+      if (a.name !== undefined) nameOk(a.name, 'A navigation map');
+      const next = { ...merged(n, a, ['name', 'scale', 'terrain']), edited: true };
+      lint((say) => lintNav(next, next.name, say));
+      s.world.nodes[n.id] = next;
+      return { node: n.id, text: next.name !== was ? `${was} was renamed ${next.name}` : `${was} was changed in the atlas` };
+    },
+    remove(s, a) {
+      const n = navOf(s, a.node), name = placeName(s, n.id), kids = Object.values(s.world.nodes).filter((x) => x.parent === n.id), gone = routesAt(s.world, n.id);
+      n.added || fail(`${name} is the world pack's: only a navigation map made at this table can be removed.`);
+      s.place !== n.id || fail(`The table is at ${name}. Go somewhere else first.`);
+      !parkedOf(s, n.id) || fail(`Someone or something is kept at ${name}. Bring them away, or let the place go first.`);
+      kids.length === 0 || fail(`${kids.map((x) => placeName(s, x.id)).join(', ')} ${kids.length === 1 ? 'is' : 'are'} under ${name}: it can't be removed.`);
+      notTravelled(s, gone);
+      // The pins that led to it lead nowhere now, and the routes that ended there go with it.
+      let pins = 0;
+      for (const x of Object.values(s.world.nodes)) for (const p of pinsOf(x)) if (p.to === n.id) { delete p.to; delete p.entry; p.edited = true; pins++; }
+      if (gone.length) s.world.routes = routesOf(s.world).filter((r) => !gone.includes(r));
+      delete s.world.nodes[n.id];
+      const and = [pins ? `${several(pins, 'pin')} that led there ${pins === 1 ? 'leads' : 'lead'} nowhere now` : '', gone.length ? `${several(gone.length, 'route')} went with it` : ''].filter(Boolean).join(', ');
+      return { node: n.id, text: `A navigation map was removed: ${name}${and ? ` (${and})` : ''}` };
+    },
+  },
+  scale: {
+    set(s, a) {
+      const n = navOf(s, a.node), unit = a.miles !== undefined ? 'miles' : 'feet';
+      (a.miles !== undefined) !== (a.feet !== undefined) || fail('Give the distance in miles or in feet, one of the two.');
+      (typeof a[unit] === 'number' && Number.isFinite(a[unit]) && a[unit] > 0) || fail(`Give the ${unit} as a number above 0.`);
+      let per = a[unit];
+      if (a.points !== undefined) {
+        const on = (p) => Array.isArray(p) && p.length === 2 && p.every((x, i) => typeof x === 'number' && x >= 0 && x <= (n.size?.[i] ?? 50000));
+        (Array.isArray(a.points) && a.points.length === 2 && a.points.every(on)) || fail('Give two points on the picture.');
+        const [p, q] = a.points, pixels = Math.hypot(p[0] - q[0], p[1] - q[1]);
+        pixels >= 1 || fail('Those two points are the same: tap two that are apart.');
+        per = Number(((a[unit] * 100) / pixels).toPrecision(6));
+      }
+      const { miles, feet, ...bare } = n, next = { ...bare, [unit]: per, edited: true };
+      lint((say) => lintNav(next, placeName(s, n.id), say));
+      s.world.nodes[n.id] = next;
+      rescale(s.world, n.id);
+      return { node: n.id, text: `The scale of ${placeName(s, n.id)} was set: 100 pixels are ${per} ${unit}` };
+    },
+  },
+};
+
+export const handlers = {
+  atlasEdit(s, a, ctx, ev) {
+    ctx.role === 'dm' || fail('Only the DM can change the atlas.');
+    own(OPS, a.op) || fail(`The atlas editor changes a pin, a route, a node or a scale ("op": ${Object.keys(OPS).join(', ')}).`);
+    const what = a.op === 'scale' && a.do === undefined ? 'set' : a.do;
+    own(OPS[a.op], what) || fail(`"do" can be: ${Object.keys(OPS[a.op]).join(', ')}.`);
+    // Nothing is passed over in silence: what the editor does not change (an encounter table, a wayside map) is the pack's.
+    for (const k of Object.keys(a)) ['type', 'op', 'do', ...FIELDS[a.op][what]].includes(k) || a[k] === undefined || fail(`The atlas editor does not set "${k.slice(0, 60)}" there.`);
+    if (a.op !== 'node' || what !== 'add') Object.keys(nodesOf(s.world)).length > 0 || fail('This table has no world.');
+    ev.push({ type: 'atlasEdited', op: a.op, do: what, ...OPS[a.op][what](s, a) });
+  },
+};
+
+// ---------- a world loaded again (Decisions 11 and 13) ----------
+// What the DM drew, put into the index `next` of the pack that takes the old world's place: pins added to the pack's own maps and added routes are kept, unless the new pack has them already (a file written
+// from this table does). What the DM changed of the pack's own is as the new pack has it. The places kept by `worldIndex` itself (made at the table, or gone from the pack) are in `next` already, and what
+// they point to that is not is taken off. Everything lost is in the sentence the DM is told; what cannot be told apart is refused. Nothing but `next` is changed.
+// A pin the players had not been told of (`known`: s.known as it was) stays held back, a pack's that is the DM's own come back included.
+export const sameMap = (was, now) => was.kind === 'nav' && now?.kind === 'nav' && was.name === now.name && [0, 1].every((i) => was.size?.[i] === now.size?.[i]);
+export function carryEdits(old, next, known) {
+  const C = lookup(next), lost = [], loose = [], theirs = [], ids = new Map();
+  const twice = (p) => fail(`The pack has a pin "${p.id}", and a pin of that id was made at this table (${p.name}). Give the pack's pin another id.`);
+  for (const n of Object.values(next.nodes)) if (!n.added && !n.gone) for (const p of pinsOf(n)) ids.set(p.id, n.id);
+  for (const n of Object.values(next.nodes)) if (n.added || n.gone) for (const p of pinsOf(n)) if (!ids.has(p.id)) ids.set(p.id, n.id); else if (p.added) twice(p);
+  for (const [id, was] of Object.entries(nodesOf(old))) {
+    const now = C.node(id), packs = now && !now.added && !now.gone;
+    if (packs && was.edited && !was.added) theirs.push(was.name ?? id);
+    if (now && !packs) continue;                                     // kept whole
+    for (const p of pinsOf(was)) {
+      const same = packs && p?.held && !toldOf(known, id, p.id) ? pinsOf(now).find((x) => x?.id === p.id && x.to === p.to) : null;
+      if (same) same.held = true;
+      if (!p?.added) { if (packs && p?.edited) theirs.push(p.name ?? p.id); continue; }
+      if (packs && ids.get(p.id) === id) continue;                   // the new pack has it
+      if (now?.kind !== 'nav') { lost.push(p.name); continue; }
+      !ids.has(p.id) || twice(p);
+      ids.set(p.id, id);
+      const at = p.at.map((x, i) => Math.min(x, now.size?.[i] ?? x));      // a smaller picture: on its edge
+      now.pins = [...pinsOf(now), { ...structuredClone(p), at }];
+    }
+    pinsOf(now).length <= WORLD_LIMITS.pins || fail(`With the pins made at this table, ${now.name ?? id} would have ${pinsOf(now).length} pins; a place has at most ${WORLD_LIMITS.pins}.`);
+  }
+  for (const n of Object.values(next.nodes)) for (const p of pinsOf(n)) {
+    if (p.held && toldOf(known, n.id, p.id)) delete p.held;      // told once: the new record of what they know learns it as any other
+    if (p.to !== undefined && !C.node(p.to)) { delete p.to; delete p.entry; loose.push(p.name ?? p.id); }
+    else if (p.entry !== undefined && !C.hasEntry(C.node(p.to), p.entry)) delete p.entry;      // they arrive at the map's default
+  }
+  for (const r of routesOf(old)) {
+    if (!isRec(r)) continue;
+    const packs = next.routes.some((x) => x?.id === r.id);
+    if (!r.added) { if (packs && r.edited) theirs.push(r.name ?? r.id); continue; }
+    if (packs) continue;
+    const bad = [], keep = structuredClone(r);
+    if (keep.scaled) { const m = scaled(next, keep); if (m !== null) keep.miles = m; }
+    lintRoute(keep, C, (m) => bad.push(m));
+    if (bad.length) lost.push(r.name ?? r.id); else next.routes.push(keep);
+  }
+  next.routes.length <= WORLD_LIMITS.routes || fail(`With the routes made at this table, the world would have ${next.routes.length} routes; a world has at most ${WORLD_LIMITS.routes}.`);
+  const said = (list, one, many) => (list.length ? ` ${list.join(', ')} ${list.length === 1 ? one : many}` : '');
+  return `${said(loose, 'led to a place the new pack lacks, and leads nowhere now.', 'led to places the new pack lacks, and lead nowhere now.')}${said(lost, 'was drawn at this table on what the new pack lacks, and is gone.', 'were drawn at this table on what the new pack lacks, and are gone.')}${said(theirs, 'was changed at this table, and is as the new pack has it.', 'were changed at this table, and are as the new pack has them.')}`;
+}
