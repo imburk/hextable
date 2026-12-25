@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { allDarts, dartWords, tappable } from '../hints.js';
+import { createFirstSteps } from '../firststeps.js';
 
 const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 const name = (id) => ({ a: 'Rat 1', b: 'Rat 2' })[id];
@@ -25,4 +26,15 @@ test('the lit reach holds no space of a floor the ceiling lifts away', () => {
   assert.deepEqual(tappable(['a', 'b'], (k) => z[k]), ['a', 'b'], 'no ceiling: all of it');
   assert.deepEqual(tappable(['x'], () => undefined, 0), ['x'], 'a space over no floor is kept');
   assert.match(app, /hl\.move = tappable\(hl\.move, \(k\) => under\(S\.map, parseKey\(k\)\)\?\.level\.z, top\)/);
+});
+
+test('every hero\'s turn of the first fight has a hint, until the fight is over or tips are hidden', () => {
+  const m = {}, F = createFirstSteps({ prefs: { get: (k) => m[k] ?? null, set: (k, v) => { m[k] = v; } } });
+  const S = (encounter) => ({ entities: { p: { id: 'p', side: 'party', pos: { q: 0, r: 0, z: 0 } } }, encounter });
+  assert.equal(F.see(S({ id: 1, round: 1, turn: 0 }), { mine: true }), 'turn');       // Brenna
+  assert.equal(F.see(S({ id: 1, round: 1, turn: 1 }), { mine: true }), 'turn');       // Odessa
+  assert.equal(F.see(S({ id: 1, round: 1, turn: 2 }), { mine: false }), null);
+  assert.equal(F.see(S({ id: 1, round: 2, turn: 0 }), { mine: true }), 'turn');
+  assert.equal(F.see(S(null)), 'after');
+  assert.equal(F.see(S({ id: 2, round: 1, turn: 0 }), { mine: true }), null, 'the next fight is not told again');
 });
