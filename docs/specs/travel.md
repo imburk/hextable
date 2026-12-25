@@ -1147,7 +1147,7 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
 - **A pace chosen on the way** goes with the next stretch, so that choosing one passes no time.
 - **The world file** is loaded from DM tools, Map, with the linter's sentences under the button; the Packs screen does not list worlds yet.
 - **The watching band** is built (`#watch-band`), and a player whose characters are all elsewhere is no longer asked to pick a character.
-- **Not built** (DEBT T423): the fight on the way (W7), away characters in the party bar with their sheets, the DM's mark of who watches, checks by terrain on the card, `showPlace` and `showRoute` (no such actions yet).
+- **Not built** (DEBT T423): away characters in the party bar with their sheets, the DM's mark of who watches, checks by terrain on the card, `showPlace` and `showRoute` (no such actions yet).
 
 **Build notes, W7 (#2173).** Sites, the chooser and foes are in `engine/travel.js`, encounter checks and the fight on the way in `engine/journeys.js`. No state version changed: a journey saved before W7 has no `next`, and its next check is worked out from `done`.
 
@@ -1164,7 +1164,17 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
 - **`journeyFight { bound? | stock? | map?, row?, foes?, name?, entry?, hidden?, start? }`**. Foes stand round the cell at the rolled distance on the line to the far end, so each may be a cell or two nearer or farther. At most 40 are set down, and no more than the map has room for; a row that asks for more is placed as far as that goes and the DM is told who was left out. A route with no terrain has no distance: they stand at the far end. Their rooms are shown and the fight starts,
   unless `hidden` or `start: false`. The road scene is set aside meanwhile and comes back with `journeyResume { keep? }`; a site kept from the road has no pin.
 - Someone met on the road who does not travel with the party is left there when they go to the wayside, with the DM told.
-- Not built: the chooser's screen and the buttons for these actions.
+- The chooser's screen and the buttons for these actions are #2177 (below).
+
+**Build notes, W9 (#2177), fight here.** The chooser is a card of the atlas (`atlas.js`); its lists, words and actions are the pure `packages/client/fighthere.js`. All of it is the DM's; no rules file changed.
+
+- **Where it is offered**: on the card of a navigation map and of the pin where the party stands; on a journey, on the journey card when a check stops them, and under More at any other time.
+- **The card**: who goes (a split party starts with one group), the foes (folded; by name, with a count, then "Start the fight", "Let them talk" or "Keep them hidden"), the maps of the spot, the ready maps that suit the ground, the rest. A tap on a map sends the action.
+- **The pin's own battle map** is gone into with `enter`, which takes no foes: the card says to add them there.
+- **A check** shows the row's words and foes with Fight here and "Skip it: travel on" (`journeyStep`); under `roll: 'dm'` the table's rows with foes are offered to pick from, and "Nothing: travel on". The road scene's header says what kind of stop it is, to the DM alone.
+- **After a fight on the way** the atlas button reads "Travel on"; the card has it and the tick "Keep this place for later". Leaving a site has the same tick.
+- **"Skip to the arrival"** takes two taps.
+- Not built (DEBT T424): drawing a map from the chooser.
 
 **Build notes, W9b (#2163).** The editor is the Edit mode of `packages/client/atlas.js` (`ed` there), for the DM on a navigation map; its changes are `atlasEdit` and nothing else.
 

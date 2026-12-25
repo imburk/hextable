@@ -15,6 +15,7 @@ for (const f of readdirSync(join(here, '..')).filter((n) => n.endsWith('.js'))) 
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (p) => import(pathToFileURL(join(tmp, p)));
 const FH = await load('fighthere.js');
+const TR = await load('travel.js');
 const { apply, fightChoices } = await load('shared/engine.js');
 const { newGame } = await load('shared/scenario.js');
 const { indexOf, nodeMapOf, fillMap } = await load('shared/worldpack.js');
@@ -127,4 +128,12 @@ test('the DM\'s own roll: the rows with foes are offered, and the row picked is 
   const a = FH.fightAction(rows(s).fitting[0].entry, { journey: true, row: 0, shown: 1 });
   assert.equal(a.row, 0);
   ok(a); assert.equal(foes(s).length, 2);
+});
+
+test('on a place made for a fight the party is still shown at the pin it stood at', () => {
+  const { s, ok } = game();
+  ok({ type: 'jump', pin: 'p-tavern' });
+  ok(FH.fightAction(rows(s).fitting[0].entry, {}));
+  const [mark] = TR.markersOn(TR.atlasOf(s, true), 'port');
+  assert.equal(mark.pin?.id, 'p-tavern'); assert.deepEqual(mark.nodes, [s.place]);
 });
