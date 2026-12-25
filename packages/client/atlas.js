@@ -20,7 +20,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   const S = () => state(), T = () => transport();
   let shown = false, at = null, view = null;                 // the screen is up; the atlas as last read; the navigation map looked at
   let sel = null;                                            // what the card is about: { kind: 'pin' | 'way' | 'places', ... } or null
-  let lastPlace, lastSeen = null;                            // the place in play at the last update; where the party was last seen on the atlas ({ node, pin })
+  let lastPlace, lastMap = null, lastSeen = null;                            // the place in play at the last update; where the party was last seen on the atlas ({ node, pin })
   let who = null;                                            // the DM's choice of who goes (a Set of ids), or null for everyone it applies to
   let pace = null, against = false, hours = '', minutes = '';      // the DM's choices for the way on the card
   let pan = { x: 0, y: 0, k: 1 }, fitted = '', size = [1000, 750];      // the picture's place on the stage
@@ -53,7 +53,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const j = at?.journey ?? null;
     strip.hidden = !at; if (!at) return;
     const f = j ? Math.round((j.total ? j.done / j.total : 0) * 100) : 0;
-    const says = j ? [farText(j.done, j.total), j.pace ? `${PACE_WORDS[j.pace]} pace` : '', j.stopped ? 'stopped' : ''].filter(Boolean).join(' \u00b7 ') : hereNode()?.name ?? '';
+    const says = j ? [farText(j.done, j.total), j.pace ? `${PACE_WORDS[j.pace]} pace` : '', j.stopped ? 'stopped' : ''].filter(Boolean).join(' \u00b7 ') : hereNode()?.name ?? 'On the road';
     const html = `<div><span>${esc(says)}</span>${j ? `<div class="at-bar" aria-hidden="true"><i style="width:${f}%"></i></div>` : ''}</div><button type="button">${j && isDM() ? 'Travel on' : 'Atlas'}</button>`;
     if (strip.innerHTML !== html) strip.innerHTML = html;
   }
@@ -176,7 +176,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   }
   // Straight to a place, with no time passing. From a map that is no place of the atlas, that map is lost: said, and asked twice.
   const loose = () => !at.here && !at.journey && S().map && !S().map.holding;
-  const cutButton = (node) => goButtons('cut', node, 'Take the party there', { main: loose(), note: loose() ? `the map ${S().map.name} is left behind for good` : 'no time passes' });
+  const cutButton = (node, label = 'Take the party there') => goButtons('cut', node, label, { main: loose(), note: loose() ? `the map ${S().map.name} is left behind for good` : 'no time passes' });
   // What a player may know of how long it takes: a route they were shown.
   function playerTime(pin, ids) {
     const from = pinAt(ids[0]), r = at.routes.find((x) => x.ends.to?.[0]?.node === view && [x.ends.to[0].pin, x.ends.to[1]?.pin].includes(from) && [x.ends.to[0].pin, x.ends.to[1]?.pin].includes(pin.id));
@@ -189,7 +189,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       if (!dm) return '<h3>The atlas</h3><p class="note">The party is somewhere that is not on this map.</p>';
       const m = S().map;
       return `<h3>${esc(at.name)}</h3><p class="at-facts">The map on the table${m?.name && !m.holding ? `, ${esc(m.name)},` : ''} is not a place of this atlas yet. Tap a pin to take the party there${loose() ? ', or keep this map as a place first' : ''}.</p>
-        <div class="at-acts">${loose() ? btn('keep', 'Keep this map as a place', { note: `under ${nodeName(view)}` }) : ''}${view ? cutButton(view) : ''}</div>`;
+        <div class="at-acts">${loose() ? btn('keep', 'Keep this map as a place', { note: `under ${nodeName(view)}` }) : ''}${view ? cutButton(view, `Go to ${nodeName(view)}`) : ''}</div>`;
     }
     const ways = dm && !fight() ? journeysOut(at) : [], up = here.parent && at.nodes[here.parent] && mayMove() && alone() && !fight() ? here.parent : null, pin = here.kind === 'nav' ? pinAt(party[0]) : null, spot = pin && here.pins.find((p) => p.id === pin);
     const tip = here.kind === 'nav' && view === at.here ? (mayMove() ? 'Tap a pin to go there.' : 'The DM leads the way.') : dm ? '' : 'The DM leads the way.';
@@ -225,7 +225,8 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const more = !!card.querySelector('.at-more')?.open, top = card.scrollTop;
     drawn = html; card.innerHTML = html; card.scrollTop = top;
     if (more && card.querySelector('.at-more')) card.querySelector('.at-more').open = true;
-    if (key) card.querySelector(key)?.focus({ preventScroll: true });
+    const back = key ? card.querySelector(key) : null;
+    if (back) { back.focus({ preventScroll: true }); if (back.dataset.in && back.type === 'number') { const v = back.value; back.value = ''; back.value = v; } }      // the caret at the end
   }
   const pick = (s) => { sel = s; who = null; pace = null; against = false; hours = minutes = ''; card.scrollTop = 0; draw(); };
 
@@ -267,13 +268,16 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const b = ev.target.closest('[data-at]'); if (!b || b.disabled) return;
     DO[b.dataset.at]?.(b.dataset, b);
   });
-  card.addEventListener('change', (ev) => {
-    const k = ev.target.dataset?.in; if (!k) return;
-    if (k === 'against') against = ev.target.checked; else if (k === 'hours') hours = ev.target.value; else minutes = ev.target.value;
-    draw();
+  card.addEventListener('change', (ev) => { if (ev.target.dataset?.in === 'against') { against = ev.target.checked; draw(); } });
+  // A number counts as it is typed, and the card is not drawn again for it: a card made anew as the box is left would take the button away from under the finger.
+  card.addEventListener('input', (ev) => {
+    const k = ev.target.dataset?.in, v = ev.target.value; if (k !== 'hours' && k !== 'minutes') return;
+    if (k === 'hours') hours = v; else minutes = v;
+    const b = card.querySelector('[data-at="setout"], [data-at="jump"]'), n = Number(v), ok = v !== '' && (k === 'hours' ? n > 0 : n >= 0); if (!b) return;
+    b.disabled = !ok;
+    if (!b.querySelector('small')) b.append(document.createElement('small'));
+    b.querySelector('small').textContent = ok ? timeText(k === 'hours' ? n * 60 : n) : '';
   });
-  // The keyboard's own Go sends no change while the box keeps the focus: each figure typed counts.
-  card.addEventListener('input', (ev) => { const k = ev.target.dataset?.in; if (k === 'hours') hours = ev.target.value; else if (k === 'minutes') minutes = ev.target.value; else return; const b = card.querySelector('[data-at="setout"], [data-at="jump"]'); if (b) b.disabled = !(Number(ev.target.value) > 0 || (k === 'minutes' && ev.target.value === '0')); });
 
   // ---------- the map ----------
   const place = (x, y) => [x * pan.k + pan.x, y * pan.k + pan.y];
@@ -411,8 +415,8 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const watch = isDM() ? '' : watchingText(s);
     if (band.textContent !== watch) band.textContent = watch;
     band.hidden = !watch;
-    const now = isDM() ? s.place ?? null : at?.here ?? (s.journey ? '@road' : null), first = lastPlace === undefined, went = now !== lastPlace;
-    lastPlace = now;
+    const now = isDM() ? s.place ?? null : at?.here ?? (s.journey ? '@road' : null), first = lastPlace === undefined, went = now !== lastPlace && !(lastPlace === null && s.map?.id === lastMap);      // the map in play made a place of the atlas (`keep`) is no move
+    lastPlace = now; lastMap = s.map?.id ?? null;
     if (at?.here && !at.journey) { const g = at.groups.find((x) => x.node === at.here); lastSeen = { node: at.here, ...(g?.pin ? { pin: g.pin } : {}) }; }
     if (!at) { if (shown) show(false); return chipNow(); }
     // A navigation map has no floor to look at: the table is on the atlas whenever it comes to one. A battle map, a scene on the road and a fight are looked at themselves.
@@ -455,7 +459,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       try { pack = JSON.parse(await f.text()); } catch { throw { error: `${f.name} is not a world file: it is not JSON.` }; }
       await T().worldOp(pack);
       open();
-    } catch (err) { say([err?.error ?? err?.message ?? 'The world could not be loaded.', ...(err?.problems ?? []).slice(0, 12)].filter((x, i, all) => all.indexOf(x) === i)); }
+    } catch (err) { const why = err?.problems ?? []; say(why.length ? ['This world file can\'t be used as it is.', ...why.slice(0, 12)] : [err?.error ?? err?.message ?? 'The world could not be loaded.']); }
     finally { b.disabled = false; }
   };
   return { sync, open, close, isOpen: () => shown, fresh };

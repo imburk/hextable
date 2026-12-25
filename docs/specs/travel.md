@@ -1115,6 +1115,20 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
   atlas they are sent has the route. The road scene is "On the road", with where to only if they know the place already; the route is then known from the start, else once they arrive.
 - **A vessel** is parked with `at`, the place it brought them to; the engine does not refuse a route aboard one that lies elsewhere.
 
+**Build notes, W9 (#2153), moving and journeys.** The atlas screen is `packages/client/atlas.js` and `atlas.css`; what it reads and says is the pure `packages/client/travel.js` (`atlasOf` makes one shape of the DM's `world` and a player's `atlas`).
+
+- **It opens itself** when the table comes to a navigation map (there is no floor to look at there) and puts itself away at a battle map; the Atlas button beside the die and "Open the atlas" in DM tools, Map, open it at any time.
+- **One card** carries everything: a sheet at the bottom of a phone, a column from 900 px. With nothing tapped it says where the party is, the journeys that start there and the way out. **The DM's Travel section of the drawer is this card and its Places list**, not a second list in DM
+  tools **(design choice)**; DM tools has the world file, the button and `atlasMoves`.
+- **Times and refusals are the engine's**: the DM's card tries the action on a copy and shows the minutes it takes or asks for the ones it needs. A player's view holds no scale, so a player is told a time only for a route they were shown.
+- **Take the party there** (`loadMap { node }`, no time passing) is on every pin and place for the DM. From a map that is no place of the atlas it asks twice, since that map is lost, and offers "Keep this map as a place" (`nodeAdd { here }`).
+- **A stale place** is asked about where its button would be: as they left it, or put back as prepared. "Edit" is not offered (the DM keeps it and edits it there).
+- **A player's Go in and Go out** are offered only when nobody of the party would be left behind, as the engine rules (W5).
+- **A pace chosen on the way** goes with the next stretch, so that choosing one passes no time.
+- **The world file** is loaded from DM tools, Map, with the linter's sentences under the button; the Packs screen does not list worlds yet.
+- **The watching band** is built (`#watch-band`), and a player whose characters are all elsewhere is no longer asked to pick a character.
+- **Not built** (DEBT T423): the fight on the way (W7), away characters in the party bar with their sheets, the DM's mark of who watches, checks by terrain on the card, `showPlace` and `showRoute` (no such actions yet).
+
 ## What stays manual
 
 - Getting lost, foraging and what a Search finds on the road: the DM, with the terrain's DC offered.
