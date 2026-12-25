@@ -323,7 +323,81 @@ async function phone(browser, url) {
   });
 }
 
+// ---------- swimming (C5): the same column and plane in water ----------
+// A pool 10 ft deep beside stone, its surface level with the stone. The wizard stands on the shore with a Swim Speed.
+const pool = Object.fromEntries(H.range({ q: 0, r: 0 }, 7).map((h) => [H.col(h), h.q >= 0 ? { t: 'water', depth: 10 } : { t: 'stone' }]));
+const POOL = newMap({ id: 'swim-smoke', name: 'The pool', starts: [{ q: -1, r: 0 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: pool }] });
+
+async function swim(browser, url, phoneSized) {
+  const size = phoneSized ? '390x844 with touch' : '1280x800';
+  await scenario(`swimming: the column in water (${size})`, async (run) => {
+    const ctx = await browser.newContext(phoneSized ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 800 } });
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const shot = (n) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/swim-${n}-${phoneSized ? 'phone' : 'desktop'}.png` }).catch(() => {}) : null);
+      const opened = async () => { await wait(page, () => window.hextable.mode.kind === 'fly' && window.hextable.R.hl?.column); await viewStill(page); };
+      const col = () => page.evaluate(() => window.hextable.R.hl.column.blocks.map((b) => ({ ft: b.ft, water: !!b.water, surface: !!b.surface, picked: !!b.picked })));
+      const lower = async (want) => { if (phoneSized) await page.tap('#hint-down'); else await page.keyboard.press('PageDown'); await wait(page, (w) => window.hextable.R.hl.column?.blocks.find((b) => b.picked)?.ft === w, want); };
+      // A place of the plane in the water, clear of the column and the menus.
+      const place = async () => {
+        const cells = await page.evaluate(() => window.hextable.R.hl.plane.cells.filter((c) => c.wet && c.cost >= 10).map((c) => ({ key: c.key, h: c.h })));
+        const colX = (await blockPx(page, -5)).x, vw = page.viewportSize();
+        for (const c of cells) { const p = await cellPx(page, c.h); if (p && p.y > 230 && p.y < vw.height - 200 && p.x > 30 && p.x < vw.width - 30 && Math.abs(p.x - colX) > 70 && (await onCanvas(page, p.x, p.y))) return { ...c, p }; }
+        throw new Error(`no place in the water is on the screen (${cells.length} cells)`);
+      };
+
+      await run.do('beside water with a Swim Speed the button and the row say Swim; the column goes down to the bed, its top the surface', async () => {
+        await open(page, url); await playSolo(page);
+        await page.evaluate(() => { document.getElementById('dm-auto').checked = false; });
+        await act(page, { type: 'setting', key: 'autoEngage', value: false });
+        await act(page, { type: 'loadMap', map: POOL });
+        await act(page, { type: 'place', actor: ID, to: { q: -1, r: 0 } });
+        await page.evaluate((i) => window.hextable.select(i), ID);
+        await calm(page);
+        if (!(await page.$eval('#cam-fly', (b) => b.hidden))) throw new Error('the button is shown with no Swim Speed on the shore');
+        await act(page, { type: 'setSpeed', actor: ID, mode: 'swim', feet: 30 });
+        await wait(page, () => !document.getElementById('cam-fly').hidden && /Swim/.test(document.getElementById('cam-fly').textContent));
+        await closePanels(page);
+        if (phoneSized) await page.tap('#cam-fly'); else await page.click('#cam-fly');
+        await opened();
+        const blocks = await col();
+        if (!blocks.some((b) => b.ft === -10 && b.water) || !blocks.some((b) => b.ft === -5 && b.water)) throw new Error(`the column: ${JSON.stringify(blocks)}`);
+        await shot('1-shore');
+      });
+
+      await run.do('a lower block is a dive: the plane is in the water, the words say what a step costs, and a line runs to the bed; the move goes under', async () => {
+        await lower(-5);
+        const c = await place();
+        if (phoneSized) await page.touchscreen.tap(c.p.x, c.p.y); else await page.mouse.move(c.p.x, c.p.y);
+        await wait(page, () => !!window.hextable.R.hl.plane?.point);
+        const f = await page.evaluate(() => ({ hint: document.getElementById('hint-text').textContent, point: window.hextable.R.hl.plane.point, key: window.hextable.mode.point }));
+        if (!/swimming 5 ft a step/.test(f.hint) || !/5 ft above the bed/.test(f.hint) || f.point.z !== -10 || !f.point.wet) throw new Error(`the place: ${JSON.stringify(f)}`);
+        await shot('2-plane');
+        if (phoneSized) { await sleep(450); await page.touchscreen.tap(c.p.x, c.p.y); } else await page.mouse.click(c.p.x, c.p.y);
+        await wait(page, (i) => window.hextable.state.entities[i].pos.z === -5, ID);
+        await calm(page);
+        await wait(page, () => window.hextable.mode.kind === 'move' && !window.hextable.R.hl.column);
+      });
+
+      await run.do('under water the column opens at its depth, with the Surface block above and the bed below', async () => {
+        if (phoneSized) await page.tap('#cam-fly'); else await page.click('#cam-fly');
+        await opened();
+        const blocks = await col(), at = blocks.find((b) => b.picked), top = blocks.find((b) => b.surface);
+        if (at?.ft !== -5 || top?.ft !== 0 || !blocks.some((b) => b.ft === -10)) throw new Error(`the column: ${JSON.stringify(blocks)}`);
+        const hint = await page.$eval('#hint-text', (e) => e.textContent);
+        if (!/^Swimming 5 ft under the surface/.test(hint)) throw new Error(`the words: "${hint}"`);
+        if (phoneSized) await page.tap('#hint-up'); else await page.keyboard.press('PageUp');
+        await wait(page, () => /^Surface\./.test(document.getElementById('hint-text').textContent) && document.getElementById('hint-ft').textContent === 'Surface');
+        await shot('3-surface');
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 export default async function (browser, url) {
   await desktop(browser, url);
   await phone(browser, url);
+  await swim(browser, url, false);
+  await swim(browser, url, true);
 }
