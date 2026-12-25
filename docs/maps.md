@@ -38,7 +38,9 @@ once the doors are open (locked, secret and portcullis included), and that the e
 `packages/rules/src/content/maps/`: one `.js` file per map holding `export default { ...map document }`
 (data only, no functions), and `index.js`, which lists them as `STOCK_MAPS` (all six: the five hex maps and the one on
 squares, which the lobby, the DM panel and the editor offer; `{ id, name, text, map }`; each name says its grid) and
-`SQUARE_STOCK_MAPS` (the ones on squares). They sit beside the other content so the build copies them to
+`SQUARE_STOCK_MAPS` (the ones on squares). Each entry also has `terrain`, the
+keys of the Travel Terrain table it suits, and `ends`, its near and far ends: where the party and its foes are set down when a
+fight on the way is fought on it ([travel](specs/travel.md), Decision 7). `fightMap(id)` gives the map with those ends as entries. They sit beside the other content so the build copies them to
 `dist/shared/content/maps/` with the rules, and the editor imports them from `./shared/...`.
 They are `.js` rather than `.json` because the browser cannot import JSON without import attributes.
 
@@ -49,10 +51,11 @@ They are `.js` rather than `.json` because the browser cannot import JSON withou
    (columns and rows; odd rows sit half a hex right). Walls are worked out where a `walled` hex
    meets nothing or another room. Use `door(roomA, roomB)` for a door where two rooms meet,
    `arch` for an opening, `edges(a, b, 'rail' | 'window')` for other wall kinds, `stairs` for a
-   run of 2.5 ft steps, `thing` for objects and `start` for the party.
+   run of 2.5 ft steps, `thing` for objects and `start` for the party. `ends(near, far)` gives the five cells
+   of each end for a fight on the way.
 2. `node scripts/gen-maps.mjs --ascii` writes the files and prints each level, one letter per room.
    The script lints every map and stops on a problem.
-3. Add the import and an entry to `packages/rules/src/content/maps/index.js` and the id to
+3. Add the import and an entry (with its `terrain`) to `packages/rules/src/content/maps/index.js` and the id to
    `KINDS` in the test.
 4. `npm test`, then look at it in the browser (the editor shows walls and doors) at both sizes.
 

@@ -1149,6 +1149,23 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
 - **The watching band** is built (`#watch-band`), and a player whose characters are all elsewhere is no longer asked to pick a character.
 - **Not built** (DEBT T423): the fight on the way (W7), away characters in the party bar with their sheets, the DM's mark of who watches, checks by terrain on the card, `showPlace` and `showRoute` (no such actions yet).
 
+**Build notes, W7 (#2173).** Sites, the chooser and foes are in `engine/travel.js`, encounter checks and the fight on the way in `engine/journeys.js`. No state version changed: a journey saved before W7 has no `next`, and its next check is worked out from `done`.
+
+- **The chooser's data** is `fightChoices(state, who?)` (`engine.js`): `{ pin, terrain, bound, stock }`. `bound` is, in order, the pin's own battle place (`enter` it), the vessel they are aboard, then the maps bound to the pin, the place or the route. `stock` is every
+  stock map, those of the terrain first (`fits`). The terrain is the pin's place's, else the nearest above that has one, or the route's.
+- **"Fight here"** is one action, `nodeAdd { node: { site: true, name? }, bound? | stock? | map?, who?, entry?, foes?, hidden?, start? }` **(design choice)**: it makes the site and takes the group in, so one undo takes both back. The transport puts the pack's map in for `bound` (`fillMap`).
+- **A site** carries `site: true` and `pin`. `leave` returns the group to that pin and throws the site away once nobody of the party is in it; `leave { keep: true }` keeps it as a place made at the table, with a pin of its own beside theirs. `forgetPlace` on a site takes the place away too.
+  The site's map goes by the site's name (the pin's, or "The wayside" on a journey), since a stock map's own name ("forest ambush") would tell of the foes.
+- **`near` and `far`** are beside each stock map and not in it (`ends`, `content/maps/`), joined by `fightMap(id)` **(design choice)**: with entries in the map itself the editor's Start tool, which replaces every start, would be refused on each stock map. No stock map was flagged
+  `daylight` beyond the forest road, which had it; none is a shore, a swamp or an open field, so those terrains list the whole set with nothing marked as fitting.
+- **Checks** fall at each multiple of `every` minutes of `done`; one that would fall at the arrival is not made, nor is any in `journeyEnd`. `stopped` is `'fight'`, `'scene'` or `'check'` (`roll: 'dm'`), and `found` is what `journeyFight` takes when it names no foes. Travelling on passes it by. A scene row's
+  words go to the DM as a `manual` note, since a scene has no notes of its own.
+- **What players are sent**: under `open`, the roll and the row's words. A stop by a check is not sent at all, under any `roll` (stricter than Decision 12's "a stop is sent as stopped"): in secret, "stopped" would say that something was found.
+- **`journeyFight { bound? | stock? | map?, row?, foes?, name?, entry?, hidden?, start? }`**. Foes stand round the cell at the rolled distance on the line to the far end, so each may be a cell or two nearer or farther. A route with no terrain has no distance: they stand at the far end. Their rooms are shown and the fight starts,
+  unless `hidden` or `start: false`. The road scene is set aside meanwhile and comes back with `journeyResume { keep? }`; a site kept from the road has no pin.
+- Someone met on the road who does not travel with the party is left there when they go to the wayside, with the DM told.
+- Not built: the chooser's screen and the buttons for these actions. A map drawn now and sent with `journeyFight` to a table server is held to the 64 KB of an ordinary action, as `tables.js`'s `MAP_ACTIONS` does not list it.
+
 ## What stays manual
 
 - Getting lost, foraging and what a Search finds on the road: the DM, with the terrain's DC offered.

@@ -95,3 +95,83 @@ test("the party at two pins: the DM names who fights, and the rest stay where th
   ok({ ...SITE, stock: "tavern", who: ["fighter", "rogue", "cleric"] });
   assert.ok(s.parked.port.entities.wizard); ok({ type: "leave" }); assert.equal(pinOf(s, "wizard"), "p-square"); assert.equal(pinOf(s, "cleric"), "p-tavern");
 });
+
+// ---------- on the road ----------
+const road = (roll, rows = null, over = {}) => (p) => { Object.assign(p.routes[0], { terrain: "forest", road: true }, over); p.routes[0].encounters.roll = roll; if (rows) p.tables[0].rows = rows; };
+const WOLVES = [{ range: [1, 20], text: "Wolves on the road.", foes: [{ monster: "wolf", count: "1d4+1" }] }];
+const setOut = (g) => { g.ok({ type: "loadMap", node: "keep" }); g.ok({ type: "journey", route: "road" }); return g; };
+const wolves = (s) => Object.values(s.entities).filter((e) => e.tpl === "wolf");
+
+test("a seeded check finds wolves by the pack's own table: 1d4+1 of them 2d8 x 10 feet away on the forest road; nothing of it reaches a player before the fight, and the journey goes on after it", () => {
+  const counts = new Set();
+  let nothing = 0, met = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const g = setOut(table(road("engine"), seed)), { s, ok, no } = g, t0 = s.clock;
+    const ev = ok({ type: "journeyStep", hours: 4 }), c = of(ev, "encounterCheck");
+    assert.equal(c.length, 1); assert.equal(s.journey.done, 240);
+    const seen = json([viewEvents(ev, s, PAT), view(s, PAT)]);
+    assert.ok(!/encounterCheck|wolf|Wolves|merchant|axle|road-table/i.test(seen)); assert.equal(view(s, PAT).journey?.stopped ?? false, false);
+    if (c[0].stop !== "fight") { nothing++; assert.equal(s.journey.stopped, c[0].stop); continue; }
+    met++;
+    assert.ok(c[0].roll >= 15 && c[0].roll <= 18); assert.equal(s.journey.stopped, "fight");
+    no({ type: "journeyFight" }, /Choose a map/); no({ type: "journeyFight", stock: "forest-road" }, /DM/, PAT); no({ type: "journeyFight", bound: "tavern-map" }, /bound/);
+    const choices = fightChoices(s); assert.deepEqual(choices.bound.map((x) => x.bound), ["forest-road"]); assert.equal(choices.stock[0].stock, "forest-road");
+    const scene = s.scene.id, on = ok({ type: "journeyFight", bound: "forest-road" }), put = of(on, "foesPlaced")[0];
+    assert.equal(wolves(s).length, put.ids.length); assert.ok(put.ids.length >= 2 && put.ids.length <= 5); counts.add(put.ids.length);
+    assert.ok(put.feet >= 20 && put.feet <= 160 && put.feet % 10 === 0); assert.equal(put.far, false);
+    const from = arrivalSpots(s.map, 1, "near").spots[0], G = gridOf(s.map);
+    for (const w of wolves(s)) assert.ok(Math.abs(G.dist(from, w.pos) * 5 - put.feet) <= 15, `${G.dist(from, w.pos) * 5} for ${put.feet}`);
+    assert.ok(s.encounter); assert.equal(s.encounter.order.length, 4 + put.ids.length); assert.ok(json(view(s, PAT)).includes("wolf"));
+    no({ type: "journeyStep" }, /fight/); ok({ type: "endEncounter" }); no({ type: "journeyStep" }, /journeyResume/); no({ type: "journeyEnd", arrive: "now" }, /journeyResume/); no({ type: "leave" }, /journeyResume/);
+    const site = s.place; ok({ type: "journeyResume" });
+    assert.equal(s.scene.id, scene); assert.equal(s.scene.open, true); assert.equal(s.world.nodes[site], undefined); assert.equal(wolves(s).length, 0); assert.ok(!Object.hasOwn(s.parked, site));
+    assert.deepEqual([s.journey.done, s.journey.stopped, s.journey.wayside], [240, null, null]); assert.ok(s.clock >= t0 + 240 && s.clock < t0 + 241);
+    ok({ type: "journeyEnd", arrive: "now" }); assert.equal(s.place, "port");
+  }
+  assert.ok(met >= 3 && nothing >= 3 && counts.size >= 2, `${met} met, ${nothing} not`);
+});
+
+test("checks fall every so many minutes of travel, not at the arrival; travelling on passes by what was found; a scene row stops them with its words for the DM", () => {
+  const { s, ok } = setOut(table(road("engine", [{ range: [1, 20], text: "A merchant with a broken axle.", scene: true }])));
+  for (const at of [240, 480]) {
+    const ev = ok({ type: "journeyStep" }); assert.deepEqual([s.journey.done, s.journey.stopped], [at, "scene"]);
+    assert.ok(of(ev, "manual").some((e) => e.partial && /broken axle/.test(e.text))); assert.ok(!json(viewEvents(ev, s, PAT)).includes("axle"));
+  }
+  ok({ type: "rest" }); ok({ type: "journeyStep" }); assert.equal(s.journey.done, 720);
+  const ev = ok({ type: "journeyStep" }); assert.equal(s.place, "port"); assert.equal(of(ev, "encounterCheck").length, 0, "none at the arrival, 960");
+});
+
+test("roll open: players are sent the roll and the row's words, not its foes; roll dm: the engine stops and reminds, and rolls nothing; no roll: no checks", () => {
+  let g = setOut(table(road("open", WOLVES))), ev = g.ok({ type: "journeyStep" });
+  const got = of(viewEvents(ev, g.s, PAT), "encounterCheck"); assert.equal(got.length, 1); assert.deepEqual(Object.keys(got[0]).sort(), ["dice", "roll", "text", "type"]);
+  g = setOut(table(road("dm", WOLVES))); ev = g.ok({ type: "journeyStep" });
+  assert.deepEqual([g.s.journey.done, g.s.journey.stopped], [240, "check"]); assert.equal(of(ev, "encounterCheck").length, 0); assert.ok(of(ev, "manual").some((e) => e.partial && /roll 1d20/.test(e.text)));
+  g.ok({ type: "journeyFight", stock: "forest-road", row: 0, start: false }); assert.ok(wolves(g.s).length >= 2); assert.equal(g.s.encounter, null);
+  g.ok({ type: "journeyResume", keep: true }); assert.equal(Object.values(g.s.parked).filter((x) => Object.values(x.entities).some((e) => e.tpl === "wolf")).length, 1);
+  g = setOut(table(road(undefined, WOLVES))); g.ok({ type: "journeyStep" }); assert.equal(g.s.journey.done, 480);
+});
+
+test("the encounter distance on squares: the undercroft, underground; a map too small for it puts them at its far end and says so", () => {
+  let exact = 0, small = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const { s, ok } = setOut(table(road("engine", WOLVES, { terrain: "underdark" }), seed)); ok({ type: "journeyStep" });
+    const ev = ok({ type: "journeyFight", stock: "undercroft", start: false }), put = of(ev, "foesPlaced")[0], G = gridOf(s.map), from = arrivalSpots(s.map, 1, "near").spots[0];
+    const d = G.dist(from, wolves(s)[0].pos) * 5;
+    if (put.far) { small++; assert.ok(put.feet > 100 && d === 100); assert.ok(of(ev, "manual").some((e) => e.partial && /not that long/.test(e.text))); } else { exact++; assert.ok(Math.abs(d - put.feet) <= 20, `${d} for ${put.feet}`); }
+  }
+  assert.ok(exact >= 4); 
+  const g = setOut(table(road("engine", WOLVES, { terrain: "grassland" }), 3)); g.ok({ type: "journeyStep" });
+  const ev = g.ok({ type: "journeyFight", stock: "undercroft", start: false }); assert.ok(small || of(ev, "foesPlaced")[0].far);
+});
+
+test("aboard a vessel the fight is on its own deck, and another map may still be chosen", () => {
+  const { s, ok, no } = table((p) => { p.nodes.push({ id: "barge", kind: "vessel", scale: "tactical", parent: "continent", map: "tavern-map", vessel: "keelboat", name: "The barge" }); p.tables[0].rows = WOLVES;
+    p.routes.push({ id: "stream", from: "keep", to: { node: "port", pin: "p-tavern" }, mode: "boat", aboard: "barge", miles: 40, current: 3, hoursPerDay: 24, encounters: { table: "road-table", every: 60, roll: "engine" } }); });
+  ok({ type: "loadMap", node: "keep" }); ok({ type: "journey", route: "stream" }); no({ type: "journeyResume" }, /on the way already/);
+  ok({ type: "journeyStep" }); assert.equal(fightChoices(s).bound[0].kind, "aboard");
+  ok({ type: "journeyFight" }); assert.equal(s.place, "barge"); assert.ok(s.encounter && wolves(s).length >= 2);
+  ok({ type: "endEncounter" }); ok({ type: "journeyResume" }); for (const w of wolves(s)) ok({ type: "remove", actor: w.id });
+  ok({ type: "journeyStep" }); assert.equal(s.journey.done, 120);
+  ok({ type: "journeyFight", stock: "cave", foes: [] }); assert.notEqual(s.place, "barge"); assert.ok(s.parked.barge);
+  ok({ type: "journeyResume" }); assert.equal(s.place, "barge"); ok({ type: "journeyEnd", arrive: "now" }); assert.equal(s.place, "port");
+});

@@ -96,13 +96,13 @@ export function atlasView(state) {
 const atlasField = (state) => { const a = hasWorld(state) ? atlasView(state) : null; return a ? { atlas: a, ...journeyField(state, a) } : {}; };
 
 // The journey under way (Decision 12; engine/journeys.js): only on a route the atlas they are sent has (`atlas`: one they know, between ends they know), by the id they were given, and only who of the party is on it, how, and how far, in hours. Never where the next check
-// falls, the encounter table, why they stopped, nor (the route being unknown) that there is a route at all: then the road scene and the clock are all that is told.
+// falls, the encounter table, why they stopped (and that an encounter check stopped them, W7, not at all: what it found is the DM's until the fight), nor (the route being unknown) that there is a route at all: then the road scene and the clock are all that is told.
 const inHours = (m) => Math.round((m / 60) * 100) / 100;
 function journeyField(state, atlas) {
   const j = state.journey, route = j ? playerRoute(state, j.route) : null;
   if (!route || !atlas.routes.some((r) => r.id === route)) return {};
   const mode = (state.world.routes ?? []).find((x) => x?.id === j.route)?.mode;
-  return { journey: { route, ...(mode !== undefined ? { mode } : {}), pace: j.pace, travellers: j.travellers.filter((id) => Object.hasOwn(state.entities, id) && state.entities[id].side === 'party'), done: inHours(j.done), total: inHours(j.total), stopped: j.stopped !== null } };
+  return { journey: { route, ...(mode !== undefined ? { mode } : {}), pace: j.pace, travellers: j.travellers.filter((id) => Object.hasOwn(state.entities, id) && state.entities[id].side === 'party'), done: inHours(j.done), total: inHours(j.total), stopped: ['day', 'dm'].includes(j.stopped) } };
 }
 
 // Where this player's characters are: in the place in play, and in which parked places (the real ids). A creature is theirs by

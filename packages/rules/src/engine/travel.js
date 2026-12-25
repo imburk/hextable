@@ -587,7 +587,7 @@ export function fightChoices(s, who = null) {
     const at = new Set((Array.isArray(who) ? who : partyIn(s.entities)).map((id) => pinOf(s, id)));
     const p = at.size === 1 ? (here.pins ?? []).find((x) => at.has(x.id)) ?? null : null, kid = typeof p?.to === 'string' ? nodeOf(s, p.to) : null;
     pin = p?.id ?? null;
-    if (isBattle(kid) && !kid.gone) { bound.push({ kind: 'place', pin: p.id, node: kid.id, name: placeName(s, kid.id) }); if (kid.map) seen.add(kid.map); }
+    if (isBattle(kid) && !kid.gone) { bound.push({ kind: 'place', pin: p.id, node: kid.id, name: placeName(s, kid.id) }); }
     maps(p?.battle); maps(here.battle);
     terrain = kid?.terrain ?? terrainOf(s, s.place);
   }

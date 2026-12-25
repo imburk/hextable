@@ -75,8 +75,8 @@ by the engine. Must work on PC, phone and tablet.
   - `dm.js` (DM tools, the map, light, settings, handouts, scenes).
   - `companions.js` (the DM's `bond`, a master's `command`, and a familiar's `dismiss` and `recall`; design `docs/specs/companions.md`).
   - `trade.js` (purses and shops: `market`, `openShop`, `shopEdit`, `showShop`, `revealGoods`, `closeShop`, `quote`, `buy`, `chipIn`, `sell`, `take`, the place rule; design `docs/specs/shops.md`, its money arithmetic in the pure `market.js` beside `engine.js`).
-  - `travel.js` (the atlas's places: `enter`, `leave`, `jump` from pin to pin, `goTo`, parking; design `docs/specs/travel.md`).
-  - `journeys.js` (a long route played as a stretch of time: `journey`, `journeyStep`, `journeyEnd`; pace, the travel day and its saves, vessels; design `docs/specs/travel.md`, Decision 6; it sits on `travel.js` and `rests.js`).
+  - `travel.js` (the atlas's places: `enter`, `leave`, `jump` from pin to pin, `goTo`, parking; the sites a fight is fought on, `fightChoices` and placing foes, Decision 7; design `docs/specs/travel.md`).
+  - `journeys.js` (a long route played as a stretch of time: `journey`, `journeyStep`, `journeyEnd`, `journeyFight`, `journeyResume`; pace, the travel day and its saves, vessels, encounter checks; design `docs/specs/travel.md`, Decisions 6 and 7; it sits on `travel.js` and `rests.js`).
   - `atlasedit.js` (the atlas editor's one action, `atlasEdit`: pins, routes, navigation maps and their scale drawn in the world's index, and what of it is kept when a world is loaded again; design `docs/specs/travel.md`, Decision 13; `travel.js` imports it, and the world file is written by `worldFile` in `worldpack.js`).
   - `legendary.js` (legendary actions: the window that opens between turns when a legendary creature could act, `legendary` with `skip` and `done`, `legendarySet`; design `docs/specs/legendary.md`).
   - `glyphs.js` (Glyph of Warding: inscribing a glyph, what sets it off, the Explosive Rune, breaking it; design `docs/specs/rules-expansion.md`, C3; it sits above `resolve.js` and below the handlers).
