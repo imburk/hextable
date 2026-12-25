@@ -34,6 +34,7 @@ test('the words name the roll and the torch: only one carried is offered, none w
 test('night falling: the heroes who cannot see are named; not at dusk, under moonlight, under sight light, or when all can see', () => {
   const night = { type: 'lightBand', band: 'night' }, ana = { ...jed, name: 'Ana', torch: null };
   assert.equal(nightWords(night, {}, [jed, ana, { ...jed, name: 'Elf', darkvision: 60 }]), 'It is dark outdoors. Jed and Ana have no light or Darkvision. Light a torch (Items).');
+  assert.match(nightWords(night, {}, [jed, { ...jed, name: 'Tavin', torch: 'Light a lamp' }]), / Light a torch or lamp \(Items\)\.$/);
   assert.equal(nightWords(night, { sight: 'los' }, [ana]), 'It is dark outdoors. Ana has no light or Darkvision. A torch or lamp would help.');
   assert.equal(nightWords({ type: 'lightBand', band: 'dusk' }, {}, [jed]), '');
   assert.equal(nightWords(night, { night: 'moon' }, [jed]), '');

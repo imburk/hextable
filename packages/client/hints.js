@@ -161,7 +161,7 @@ export function cannotWords(list) {
 // was already sent, the `why` of an attack (the engine's "target in darkness", "attacker in darkness") and the `lightBand` event of a place lit by the hour. Under `light` the aim line and the Explore row say it.
 // `heroes` are `{ name, lit, darkvision, torch }`: `torch` is the label of the light they could light ("Light a torch"), or null when they carry none. `magic`: a magical Darkness is up, which no torch lights.
 const bothNames = (n) => (n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`);
-const torchTip = (heroes) => { const h = heroes.find((x) => x.torch); return h ? ` ${h.torch} (Items).` : ' A torch or lamp would help.'; };
+const torchTip = (heroes) => { const l = [...new Set(heroes.map((x) => x.torch).filter(Boolean))]; return l.length ? ` ${l.length > 1 ? 'Light a torch or lamp' : l[0]} (Items).` : ' A torch or lamp would help.'; };
 export const saysDark = (settings) => (settings?.sight ?? 'rooms') !== 'light';
 // The attack that darkness made worse for a hero of this screen: { hero, foe, kind: 'dis' | 'adv' } or null. `isHero(id)`: one of this screen's own.
 export function darkAttack(ev, isHero) {
