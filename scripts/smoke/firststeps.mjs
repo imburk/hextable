@@ -64,7 +64,7 @@ async function solo(browser, url, label, opts) {
         const said = await page.textContent('#toast'); if (!/still has an Action, and can hit Ogre.*Tap End turn again/.test(said)) throw new Error(`it said "${said}"`);
         await shot(page, `${label}-5-end-asks`);
         await press(page, touch, '#turn-end'); await page.waitForFunction((k) => { const E = window.hextable.state.encounter; return !E || `${E.round}/${E.turn}` !== k; }, was, { timeout: 8000 });
-        await tipIs(page, null);
+        // #2139: the next hero's turn of the first fight has its own line, so none is expected gone here
         if (/Tap End turn again/.test(await page.evaluate(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.textContent; }))) throw new Error('the question outlived its turn');
       });
       await run.do('after the fight the last line; Hide tips ends them, over a reload too', async () => {
