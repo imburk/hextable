@@ -445,9 +445,9 @@ export function attackRows(S, e, { mode = null } = {}) {
 export function moveRows(S, e, { fly = null, mode = null, dry = null } = {}) {
   const enc = S.encounter, nimble = !!e.features?.nimbleEscape, rows = [], row = (r) => ({ sub: '', why: '', armed: false, std: true, ...r });
   // "Fly…" (docs/specs/fly-swim-control.md, "Getting in"): the main road to the column of heights, for a creature with a Fly Speed; greyed with the reason when it cannot fly now.
-  if (fly?.has) rows.push(row({ id: 'fly', kind: 'flyOpen', label: 'Fly\u2026', sub: fly.words ?? 'Pick a height, then a place', armed: mode?.kind === 'fly', time: null, std: false, why: fly.why ?? '' }));
+  if (fly?.has) rows.push(row({ id: 'fly', kind: 'flyOpen', label: `${fly.verb ?? 'Fly'}\u2026`, sub: fly.words ?? 'Pick a height, then a place', armed: mode?.kind === 'fly', time: null, std: false, why: fly.why ?? '' }));
   // The same move without the picture: a list of the places in reach, nearest first, in words (Accessibility).
-  if (fly?.has && !fly.why) rows.push(row({ id: 'fly-to', kind: 'flyOpen', list: true, label: 'Fly to\u2026', sub: 'A list of the places in reach, nearest first', time: null, std: false }));
+  if (fly?.has && !fly.why) rows.push(row({ id: 'fly-to', kind: 'flyOpen', list: true, label: `${fly.verb ?? 'Fly'} to\u2026`, sub: 'A list of the places in reach, nearest first', time: null, std: false }));
   rows.push(row({ id: 'dash', kind: 'send', label: 'Dash', sub: 'Double your move', chip: CHIP.action, time: 'action', why: blocked(S, e, 'action', 'dash'), send: { type: 'dash', actor: e.id } }));
   const dt = nimble ? 'bonus' : 'action';
   rows.push(row({ id: 'disengage', kind: 'send', label: 'Disengage', sub: 'No Opportunity Attacks', chip: CHIP[dt], time: dt, why: blocked(S, e, dt, 'disengage'), send: { type: 'disengage', actor: e.id } }));
@@ -472,8 +472,10 @@ export function moveRows(S, e, { fly = null, mode = null, dry = null } = {}) {
   if (fly?.aloft) {
     // One press, one block (docs/specs/fly-swim-control.md): the next height the engine has a place at, up or down. Without `up` and `down` (an older caller) it is 5 ft a press.
     const alt = fly.alt, up = 'up' in fly ? fly.up : alt + FT, down = 'down' in fly ? fly.down : alt ? alt - FT : null;
-    rows.push(row({ id: 'fly-up', kind: 'fly', label: 'Higher', sub: up === null ? `At ${alt} ft` : `Fly at ${up} ft`, delta: FT, time: null, std: false, why: up === null ? 'Nowhere higher in reach.' : '' }));
-    rows.push(row({ id: 'fly-down', kind: 'fly', label: alt ? 'Lower' : 'On the ground', sub: down !== null ? `Fly at ${down} ft${down === 0 ? ' (land)' : ''}` : alt ? `At ${alt} ft` : 'Tap Higher to take off', delta: -FT, time: null, std: false, why: down !== null ? '' : alt ? 'Nowhere lower in reach.' : 'Already as low as it goes.' }));
+    // A height in the water is named (the surface, so far under it), and is swum to.
+    const named = (ft) => fly.names?.[ft] ?? `${ft} ft`, go = (ft) => (fly.names?.[ft] ? `Swim: ${named(ft)}` : `Fly at ${ft} ft`);
+    rows.push(row({ id: 'fly-up', kind: 'fly', label: 'Higher', sub: up === null ? `At ${named(alt)}` : go(up), delta: FT, time: null, std: false, why: up === null ? 'Nowhere higher in reach.' : '' }));
+    rows.push(row({ id: 'fly-down', kind: 'fly', label: alt || down !== null ? 'Lower' : 'On the ground', sub: down !== null ? `${go(down)}${down === 0 && !fly.names?.[0] ? ' (land)' : ''}` : alt ? `At ${named(alt)}` : 'Tap Higher to take off', delta: -FT, time: null, std: false, why: down !== null ? '' : alt ? 'Nowhere lower in reach.' : 'Already as low as it goes.' }));
   }
   return rows;
 }

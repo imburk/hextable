@@ -1068,6 +1068,16 @@ function dashes(b, cx, cz, y, r0, r1, col) {
   const o = b.cellRing(cx, cz, r1, y), i = b.cellRing(cx, cz, r0, y), n = o.length, at = (a, c2, t) => [a[0] + (c2[0] - a[0]) * t, y, a[2] + (c2[2] - a[2]) * t];
   for (let k = 0; k < n; k++) { const j = (k + 1) % n; for (const [t0, t1] of [[0.12, 0.42], [0.58, 0.88]]) b.quad(at(o[k], o[j], t1), at(o[k], o[j], t0), at(i[k], i[j], t0), at(i[k], i[j], t1), col); }
 }
+// Water in the column and the plane (C5): the theme's water colour, lifted so it reads on the water itself, and two zigzag lines across a cell
+// (never colour alone). Both are drawn through the geometry too: below the surface a place is under the water that is drawn.
+const waterTint = (th) => { const c = th.tiles?.water?.slice(0, 3) ?? [0.2, 0.45, 0.75]; return c.map((v) => v + (1 - v) * 0.35); };
+function waves(b, cx, cz, y, col) {
+  const n = 4, w = 0.9, a = 0.09, t = 0.035;
+  for (const off of [-0.2, 0.2]) for (let i = 0; i < n; i++) {
+    const x0 = cx - w / 2 + (w * i) / n, x1 = x0 + w / n, z0 = cz + off + (i % 2 ? a : -a), z1 = cz + off + (i % 2 ? -a : a);
+    b.quad([x0, y, z0 + t], [x1, y, z1 + t], [x1, y, z1 - t], [x0, y, z0 - t], col);
+  }
+}
 // The sides of a set of cells that face out of it (player-screen.md, Decision 3: the reach edge). A cell's side `i` runs from corner i to corner i + 1 of
 // `G.corners`; the neighbour it faces is the one whose centre lies most in the direction of the side's middle. Pure, so a test can count them on hexes and squares.
 const NEAR = new WeakMap();
@@ -1098,16 +1108,20 @@ function drawFly(b, x, s, G, hl, th) {
     const k = pl.faint ? 0.45 : 1;
     for (const cell of pl.cells) {
       const w = G.toWorld(cell.h), tint = moveTint(th, cell.band);
-      if (cell.floor) { const y = stand(s.map, cell.h).y + 0.03; b.flatHex(w.x, w.z, y, 0, 0.78, withA(tint, tint[3] * k)); b.flatHex(w.x, w.z, y + 0.004, 0.78, 0.86, withA(tint, Math.min(1, tint[3] * 1.6) * k)); x.flatHex(w.x, w.z, y, 0.78, 0.84, withA(tint, 0.16 * k)); }
+      if (cell.wet) {
+        const y = planeY(cell.h.z ?? 0), sea = waterTint(th), rgb = sea.map((v, i) => v + (tint[i] - v) * 0.35), a = [0.22, 0.34, 0.48][cell.band ?? 0] * k;
+        x.flatHex(w.x, w.z, y, 0, 0.78, [...rgb, a]); waves(x, w.x, w.z, y + 0.004, [1, 1, 1, 0.6 * k]); x.flatHex(w.x, w.z, y + 0.002, 0.78, 0.86, [...rgb, Math.min(1, a * 2)]);
+      } else if (cell.floor) { const y = stand(s.map, cell.h).y + 0.03; b.flatHex(w.x, w.z, y, 0, 0.78, withA(tint, tint[3] * k)); b.flatHex(w.x, w.z, y + 0.004, 0.78, 0.86, withA(tint, Math.min(1, tint[3] * 1.6) * k)); x.flatHex(w.x, w.z, y, 0.78, 0.84, withA(tint, 0.16 * k)); }
       else { const y = planeY(cell.h.z ?? 0); b.flatHex(w.x, w.z, y, 0, 0.78, withA(tint, tint[3] * 0.55 * k)); dashes(b, w.x, w.z, y + 0.004, 0.78, 0.88, withA(tint, Math.min(1, tint[3] * 2) * k)); dashes(x, w.x, w.z, y, 0.8, 0.86, withA(tint, 0.2 * k)); }
     }
     if (pl.point) {
       // A line straight down from the place pointed at to the floor under it, and a ring there: what is below if the flight ends.
-      const h = pl.point.h, w = G.toWorld(h), y1 = planeY(h.z ?? 0), y0 = pl.point.z === null ? surfY(Math.min(...s.map.levels.map((l) => l.z))) : stand(s.map, { q: h.q, r: h.r, z: pl.point.z }).y + 0.04;
+      const h = pl.point.h, w = G.toWorld(h), y1 = planeY(h.z ?? 0), y0 = pl.point.wet ? surfY(pl.point.z) + 0.04 : pl.point.z === null ? surfY(Math.min(...s.map.levels.map((l) => l.z))) : stand(s.map, { q: h.q, r: h.r, z: pl.point.z }).y + 0.04;
       const line = pl.point.bad ? c.bad ? withA(c.bad, 0.95) : [0.8, 0.15, 0.15, 0.95] : c.select, t = 0.035;
       b.flatHex(w.x, w.z, y1 + 0.008, 0.6, 0.9, line);
       if (y1 - y0 > 0.1) {
         for (const [dx, dz] of [[t, 0], [0, t]]) { b.quad([w.x - dx, y1, w.z - dz], [w.x + dx, y1, w.z + dz], [w.x + dx, y0, w.z + dz], [w.x - dx, y0, w.z - dz], line); b.quad([w.x - dx, y0, w.z - dz], [w.x + dx, y0, w.z + dz], [w.x + dx, y1, w.z + dz], [w.x - dx, y1, w.z - dz], line); }
+        if (pl.point.wet) { x.flatHex(w.x, w.z, y0, 0.3, 0.46, withA(line, 0.85)); for (const [dx, dz] of [[t / 2, 0], [0, t / 2]]) x.quad([w.x - dx, y1, w.z - dz], [w.x + dx, y1, w.z + dz], [w.x + dx, y0, w.z + dz], [w.x - dx, y0, w.z - dz], withA(line, 0.6)); }       // to the bed, seen through the water
         if (pl.point.z !== null) { b.flatHex(w.x, w.z, y0, 0.3, 0.46, line); x.flatHex(w.x, w.z, y0, 0.3, 0.46, withA(line, 0.3)); }
       }
     }
@@ -1117,12 +1131,15 @@ function drawFly(b, x, s, G, hl, th) {
     const ring = (y, r0, r1, colr, into = b) => into.flatHex(w.x, w.z, y, r0, r1, colr);
     for (const g of col.gaps) { const bx = blockBox(s.map, col.at, g.z); ring(bx.y0, R - 0.05, R, withA(c.select, 0.22)); ring(bx.y1, R - 0.05, R, withA(c.select, 0.22)); }
     for (const k of col.blocks) {
-      const bx = blockBox(s.map, col.at, k.z), lit = k.picked ? 0.34 : k.hover ? 0.24 : 0.11, base = withA(c.move, lit * (k.empty ? 0.5 : 1));
+      const bx = blockBox(s.map, col.at, k.z), lit = k.picked ? 0.34 : k.hover ? 0.24 : 0.11, hue = k.water ? waterTint(th) : c.move, base = withA(hue, lit * (k.empty ? 0.5 : 1) * (k.water ? 1.6 : 1));
       prismSides(b, b.cellRing(w.x, w.z, R, bx.y0), b.cellRing(w.x, w.z, R, bx.y1), base);
       const edge = k.picked ? withA(c.select, 0.95) : withA(c.move, k.hover ? 0.8 : 0.5), wide = k.picked ? 0.14 : 0.05;
       ring(bx.y0, R - wide, R + (k.picked ? 0.06 : 0), edge); ring(bx.y1, R - wide, R + (k.picked ? 0.06 : 0), edge);
       if (k.picked) { ring(bx.y1, 0, R - wide, withA(c.move, 0.3)); ring(bx.y1, R - 0.05, R + 0.06, withA(c.select, 0.35), x); }
       else ring(bx.y1, R - 0.04, R, withA(c.move, 0.16), x);
+      // Water (C5): the block's sides seen through the surface and a wave on its lid; the block at the surface has a second, wider lid of water.
+      if (k.water) { prismSides(x, x.cellRing(w.x, w.z, R, bx.y0), x.cellRing(w.x, w.z, R, bx.y1), withA(hue, lit * 0.8)); waves(x, w.x, w.z, bx.y1 + 0.004, [1, 1, 1, 0.55]); }
+      if (k.surface) { ring(bx.y0 + 0.004, R, R + 0.42, withA(waterTint(th), 0.55), x); waves(b, w.x, w.z, bx.y0 + 0.02, [1, 1, 1, 0.8]); }
       // "You are here": a band in the creature's own colour round the foot of the block it is at.
       if (k.here) { ring(bx.y0 + 0.01, R + 0.08, R + 0.2, withA(own, 0.95)); ring(bx.y0 + 0.01, R + 0.08, R + 0.2, withA(own, 0.3), x); }
       // A floor at this height (a roof, a ledge): a small shelf on the block's side, so it reads as a place to stand.
