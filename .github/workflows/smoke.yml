@@ -24,7 +24,7 @@ name: Smoke
 # nametap 6.5 (#1881, estimated: two runs of nine steps with a meadow, a fight and a few taps; measured in CI: it takes over 6, about 6.5 minutes, not 1.5; moved from g21 to the walkup job, which had the room)
 # nametap 10.5 (#1897: three runs, phone, desk and phone at Large text, with three new steps for the height tag of a flier; measured locally on a shared two-core machine: 8.9 minutes before the doubt step and 12.1 after it, with the build; a job of its own, so that walkup and lobbywait are not over 12)
 # g19 12.0 (fissures, adventure, pad, labelheap: the job took 12 minutes and its retry was cut off at the 20-minute timeout; timeout 26)
-# g19 (V140, 25 Dec 2026): adventure took 19 CI minutes; the job passed at 24 and was cut off at 26 with every step green. minutes 22, timeout 38 until adventure is split.
+# adventure (V140, 25 Dec 2026): it took 19 CI minutes in g19, which passed at 24 and was cut off at 26 with every step green; its own bin, timeout 34.
 # g13 (#2070): with the new menu it ran 24 minutes twice and was cut off in reactions with every step green (squares to reactions 14 minutes against 7.5 on a green run); timeout 32 until it is split
 # g05 (V134): cut off at 24 minutes with every step green on #2076 and #2081 (all steps passed at the cut); timeout 32 until it is split
 # turnsheet 4.0 (#2020 T1a, estimated: two solo runs and two hosted tables, about 8 steps each; added to the walkup job, which had the room: 6.0 + 4.0 = 10.0)
@@ -179,7 +179,8 @@ jobs:
           - {group: aimrange, minutes: 6.3, timeout: 14, passes: 'aimrange'}
           - {group: nextaims, minutes: 8.5, timeout: 17, passes: 'nextaims hands'}
           - {group: g18, minutes: 11.6, timeout: 23, passes: 'dmscreens editorbar glyph followfight'}
-          - {group: g19, minutes: 22.0, timeout: 38, passes: 'fissures adventure pad labelheap'}
+          - {group: g19, minutes: 7.5, timeout: 17, passes: 'fissures pad labelheap'}
+          - {group: adventure, minutes: 16.0, timeout: 34, passes: 'adventure'}
           - {group: g21, minutes: 12, timeout: 18, passes: 'modelhost cancelaim tvsize classfeatures grounds'}
           - {group: walkup, minutes: 10.0, timeout: 28, passes: 'walkup lobbywait turnsheet'}
           - {group: nametap, minutes: 10.5, timeout: 22, passes: 'nametap'}
