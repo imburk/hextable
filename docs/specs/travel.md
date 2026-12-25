@@ -1091,6 +1091,30 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
 - **The fill** (`fillMap`) reads a player's pin by the id they were given, and never keeps a `map` a player sent.
 - Not built: a line for `jumped` in the client's log, which needs `feedback.js`'s list of lines (the clock's own line is shown); it goes with W9, with the control for `atlasMoves`.
 
+**Build notes, W6 (#2150).** `journey`, `journeyStep` and `journeyEnd` are in `engine/journeys.js`, their numbers in `travelrules.js`, what a rest does on the way in `engine/rests.js`. No state version changed: `s.journey` was
+`null` in every saved table, and every other new field is read as empty when absent.
+
+- **The road** is a place of the engine's own, `@road` (`ROAD`, `places.js`), not a node of the index **(design choice)**: nothing numbers it for the players, it takes none of the world's 300 places, and it is never parked. Everyone of
+  the party on it goes on together; a creature that is not a traveller (someone met there) is left behind at the arrival, with the DM told. The atlas a player is sent has no `here` meanwhile.
+- **The state** is as Decision 6 has it, with `to` (the arrival), `mph`, `limit` (the travel day in minutes), `told` (food and water) and `stopped: null | 'day' | 'dm'` (`'fight'` and `'between'` come with W7 and W8). `next` and `wayside` are
+  W7's: until then the engine rolls no encounter table on the way, and tells the DM so at the start of a route that has one.
+- **`journey { route, dir?, who?, pace?, hours?, wind? }`**. `dir` left out is the way that starts here. `hours` is the DM's own time, required where nothing gives one (as for W5: a vessel against its current, one of no known kind, a flight by
+  someone with no flying Speed). `wind: 'against'` is given here, since wind is of the day and not of the route. `depart` is not built: the spec gave it no meaning. On a navigation map the group is those at the route's pin or at none.
+- **Pace** left out is Normal, or the most the terrain and the slowest allow. `journeyStep { pace }` chooses another on the way **(design choice)**. Someone slowed to half Speed on the way brings the group to Slow at the next step, and what is
+  left of the way takes longer, unless the time was given. A rider counts at the mount's Speed.
+- **The day.** Hours travelled carry over to a journey begun within 24 hours of the last one's end with no Long Rest between (`s.world.walked`). The hour a mount has galloped is
+  kept with the mount (`s.world.galloped`), through the end of the journey too, until a Short or Long Rest of the group or of its rider; a Long Rest of the group starts the count of hours afresh. A push
+  is an hour at a time, or `hours`. Everyone of the party on the way saves; a mount that is not of the party does not. A vessel of 24 hours a day begins its next day by itself and sails on through its passengers' rests; one of more than 8 and
+  less than 24 stops at its hours, and may be pushed with no saves; one of fewer hours a day may be pushed too, with saves from the ninth hour. A pace is the DM's: a player cannot end its effect.
+  Riders are set down apart from their mounts as on any arrival, so they mount again on the road before they gallop (DEBT T422).
+- **`journeyEnd { arrive: 'time' }`** passes what is left in one stretch, with no camps, saves or food notes; `'now'` passes nothing. After `false`, `loadMap { node }` (which ends the journey) or a `journeyStep`. Other moves of the table, `place` on or off the
+  road, a plain `loadMap` and a new world are refused while a journey is under way.
+- **The map** of a vessel or a place nobody has been to is lent by the transport (`ctx.nodeMap`, as for a portal), not put in the action (Decision 2 had `journey` in `FILLED`): which action arrives is known only once the time is counted.
+- **A stale place** they come to is asked about in the step that would arrive, and nothing of that step happens until it is answered with `stale: 'keep'` or `'edit'`. To reset it, `resetPlace` first.
+- **Players** may send none of the three, and are told nothing but that. They are sent `journeyBegan { ids, pace }`, `journeyPace { pace }`, `journeyed { minutes }`, `journeyEnded { how: 'stopped' }` and the arrival, and the view's `journey` where the
+  atlas they are sent has the route. The road scene is "On the road", with where to only if they know the place already; the route is then known from the start, else once they arrive.
+- **A vessel** is parked with `at`, the place it brought them to; the engine does not refuse a route aboard one that lies elsewhere.
+
 ## What stays manual
 
 - Getting lost, foraging and what a Search finds on the road: the DM, with the terrain's DC offered.

@@ -597,6 +597,22 @@ function viewEventsOf(events, state, viewer) {
         if (pin && ids.length) out.push({ type: 'jumped', node, pin, name: typeof its === 'string' ? its : 'A place', ids, minutes: ev.minutes });
         break;
       }
+      // On a journey (W6): that the party set out, that time went by on the way and that the DM stopped them. The route, where it goes, how far, the pace's reasons and the DM's own notes are never in an event: a player reads
+      // how far they are in the view's `journey`, where they know the route (view-places.js). An arrival is `arrived`.
+      case 'journeyBegan': {
+        const ids = (Array.isArray(ev.ids) ? ev.ids : []).filter((id) => typeof id === 'string' && (cls(id) === 'open' || (!was?.includes(id) && partyParked(state, id))));
+        if (ids.length) out.push({ type: 'journeyBegan', ids, pace: ev.pace });
+        break;
+      }
+      case 'journeyPace':
+        out.push({ type: 'journeyPace', pace: ev.pace });
+        break;
+      case 'journeyed':
+        out.push({ type: 'journeyed', minutes: ev.minutes });
+        break;
+      case 'journeyEnded':
+        if (ev.how === 'stopped') out.push({ type: 'journeyEnded', how: 'stopped' });
+        break;
       case 'ping':                                     // a spot pointed out: a cell the sender chose and their name, nothing of the game
         out.push(pick(ev, ['type', 'from', 'name', 'at']));
         break;

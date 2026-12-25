@@ -246,7 +246,9 @@ export function weigh(state, caps = {}) {
     if (n > c.nodes) return heavy("places in its world", n, c.nodes);
     for (const [id, node] of Object.entries(state.world.nodes)) if (!isRec(node) || (node.id !== undefined && node.id !== id)) return `A place of its world (${cleanLabel(id, 40, "?")}) is not shaped as the game saves it.`;
   }
-  if (state.place !== undefined && state.place !== null && !(typeof state.place === "string" && isRec(state.world?.nodes) && Object.hasOwn(state.world.nodes, state.place))) return "The game in this file is in a place its world does not have.";
+  // On a journey the party may be on the road, a place of the engine's own that is in no world (`road`, its id, which tables.js passes: rules places.js, ROAD); without a journey nobody is.
+  if (state.journey !== undefined && state.journey !== null && !(isRec(state.journey) && isRec(state.world) && typeof state.journey.route === "string" && isRec(state.journey.to) && Array.isArray(state.journey.travellers) && ["total", "done", "today", "limit"].every((k) => Number.isFinite(state.journey[k])))) return "The journey in this file is not shaped as the game saves it.";
+  if (typeof c.road === "string" && state.place === c.road ? !isRec(state.journey) : state.place !== undefined && state.place !== null && !(typeof state.place === "string" && isRec(state.world?.nodes) && Object.hasOwn(state.world.nodes, state.place))) return "The game in this file is in a place its world does not have.";
   if (state.parked !== undefined) {
     if (!isRec(state.parked)) return "The game in this file has parked places that are not a record.";
     const ids = Object.keys(state.parked);

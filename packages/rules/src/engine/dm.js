@@ -383,6 +383,7 @@ export const handlers = {
     ctx.role === 'dm' || fail('Only the DM can change the map.');
     !s.encounter || fail("The map can't change in the middle of a fight.");
     if (a.node !== undefined) return loadNode(s, a, ctx, ev);
+    !s.journey || fail('The party is on a journey: end it first.');
     delete s.tides;                                     // a tide belongs to the map it was set on (tides.js)
     let map;
     try { map = migrateMap(structuredClone(a.map)); } catch { fail("That map can't be used. It is not a map document."); }

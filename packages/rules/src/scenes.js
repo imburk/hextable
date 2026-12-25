@@ -71,6 +71,20 @@ function firstOpen(s, sc) {
   sc.opened = true;
 }
 
+// The road scene of a journey (docs/specs/travel.md, Decision 6; engine/journeys.js): open from the start, played as any scene. And the end of whatever scene there is there, when the journey is over.
+export function roadScene(s, { title, image }, ev) {
+  s.sceneCount = (s.sceneCount ?? 0) + 1;
+  s.scene = { id: `prep${s.sceneCount}`, title: title.slice(0, SCENE_LIMITS.title), ...(image && { image }), present: [], said: 0, open: true, opened: false };
+  firstOpen(s, s.scene);
+  ev.push({ type: 'sceneStart', scene: s.scene.id, title: s.scene.title });
+}
+export function endRoadScene(s, ev) {
+  const sc = s.scene;
+  if (!sc) return;
+  s.scene = null;
+  ev.push({ type: 'sceneEnd', scene: sc.id, title: sc.title, why: 'the journey is over', ...(!sc.open && { prep: true }) });
+}
+
 // The action handlers, given the engine's way of refusing. Each checks everything before it
 // changes anything, so a refused action leaves the state as it was.
 export function sceneActions(fail) {

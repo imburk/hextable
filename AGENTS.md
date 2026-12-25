@@ -44,7 +44,7 @@ by the engine. Must work on PC, phone and tablet.
   (XP and loot), `rng.js` (seeded dice), `scenario.js` (the starter valley),
   `scenes.js` (scenes with no map), `scores.js` (making ability scores),
   `summons.js` (summon blocks), `terrain.js` (what lasting spells do to the
-  ground and air), `daylight.js` (the hour of the day: the one table of its bands, read by the light of an outdoor place and by the renderer's colour), `tides.js` (water that rises and falls: a water level as a reversible change of tiles, and the tides a fight's rounds move), `timeline.js` (trimming the timeline), `travelrules.js` (the SRD's travel numbers: pace, terrain, vessels, and how long the way between two pins takes), `todo.js` (the DM's to-do tray: a card for each note the engine hands over), `view.js` (what each
+  ground and air), `daylight.js` (the hour of the day: the one table of its bands, read by the light of an outdoor place and by the renderer's colour), `tides.js` (water that rises and falls: a water level as a reversible change of tiles, and the tides a fight's rounds move), `timeline.js` (trimming the timeline), `travelrules.js` (the SRD's travel numbers: pace, terrain, vessels, how long the way between two pins or a journey takes, and a day's food and water), `todo.js` (the DM's to-do tray: a card for each note the engine hands over), `view.js` (what each
   person at the table may know), `vision.js` (what the party sees and
   remembers), `weapons.js` (what a weapon attack may do) and `worldpack.js`
   (the DM's world pack: atlas, pins, routes), `known.js` (which places of a world players know, and their player ids),
@@ -76,6 +76,7 @@ by the engine. Must work on PC, phone and tablet.
   - `companions.js` (the DM's `bond`, a master's `command`, and a familiar's `dismiss` and `recall`; design `docs/specs/companions.md`).
   - `trade.js` (purses and shops: `market`, `openShop`, `shopEdit`, `showShop`, `revealGoods`, `closeShop`, `quote`, `buy`, `chipIn`, `sell`, `take`, the place rule; design `docs/specs/shops.md`, its money arithmetic in the pure `market.js` beside `engine.js`).
   - `travel.js` (the atlas's places: `enter`, `leave`, `jump` from pin to pin, `goTo`, parking; design `docs/specs/travel.md`).
+  - `journeys.js` (a long route played as a stretch of time: `journey`, `journeyStep`, `journeyEnd`; pace, the travel day and its saves, vessels; design `docs/specs/travel.md`, Decision 6; it sits on `travel.js` and `rests.js`).
   - `legendary.js` (legendary actions: the window that opens between turns when a legendary creature could act, `legendary` with `skip` and `done`, `legendarySet`; design `docs/specs/legendary.md`).
   - `glyphs.js` (Glyph of Warding: inscribing a glyph, what sets it off, the Explosive Rune, breaking it; design `docs/specs/rules-expansion.md`, C3; it sits above `resolve.js` and below the handlers).
   - `crossing.js` (Teleportation Circle: the cast's portal, the crossing queued by a step into it and taken through after the action, closing it; design `docs/specs/rules-expansion.md`, C4).

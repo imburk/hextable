@@ -30,6 +30,7 @@ import { sessionKeeper, deskKeeper } from './windowseat.js';
 import { LINK, LINK_FAST, start as linkStart, back as linkBack, step as linkStep, explain as linkExplain, average as linkAverage } from './linkquality.js';
 
 export const SOLO_KEY = 'hextable.solo';              // the browser's solo save; a window that plays a copy has its own key (#625)
+export const WORKSHOP_KEY = 'hextable.workshop';      // the map made from the start page with no game (start-page.md S3): the solo engine under another key
 // Reconnect delay (#1399): equal jitter on the same cap, so seats do not all resume together after a server restart. `rand` is a number in [0, 1).
 export function reconnectDelay(retry, rand = Math.random(), base = 500, cap = 8000) {
   const top = Math.min(cap, base * 2 ** Math.min(retry, 30));

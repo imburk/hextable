@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 writeFileSync(join(tmp, 'importfg.js'), `export const seen = [];
-export function initImport(o) { return { button(text, opts) { const b = document.createElement('button'); b.textContent = text; b.fgUse = opts?.use; seen.push(b); return b; } }; }`);
+export function initImport(o) { return { button(text, opts) { const b = document.createElement('button'); b.textContent = text; b.fgUse = opts?.use; b.fgOffer = opts?.offer; seen.push(b); return b; } }; }`);
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 const byId = new Map();
@@ -45,6 +45,7 @@ test('the Fantasy Grounds button is in My characters with no table, as well as w
   assert.equal(b.textContent, 'Import a Fantasy Grounds file');
   assert.equal(b.disabled, false);
   assert.equal(typeof b.fgUse, 'function');
+  assert.equal(b.fgOffer, false, 'the panel does not speak of offering it');
 });
 
 test('the imported sheet is kept in the list as one made there is, and nothing is offered', () => {
@@ -75,6 +76,7 @@ test('bringing a character still keeps the sheet and offers it', () => {
   let offered = null;
   mc.bring((x) => { offered = x; });
   const n = mc.list().length;   // full from the test above: the sheet is offered and not kept
+  assert.equal(fgButton().fgOffer, true);
   assert.equal(fgButton().fgUse(structuredClone(sheet)), '');
   assert.equal(offered.name, sheet.name); assert.equal(mc.list().length, n);
 });

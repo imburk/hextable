@@ -75,9 +75,9 @@ import { initUiScale, pageRect, currentK, inRoot, edgeNow } from './uiscale.js';
 import { aboutHTML } from './about.js';
 import { VERSION } from './shared/migrate.js';
 import { THEMES, setLook } from './themes.js';
-import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, prefs, downloadTable, askDesk, askPair, usePair, askDevices, signOutOthers, removeDevice, rescueOpen, rescueDesks, rescueSignIn, openMessage, deskKey, openSavedTable } from './transport.js';
+import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, WORKSHOP_KEY, prefs, downloadTable, askDesk, askPair, usePair, askDevices, signOutOthers, removeDevice, rescueOpen, rescueDesks, rescueSignIn, openMessage, deskKey, openSavedTable } from './transport.js';
 import { claimWriter } from './solowriter.js';
-import { Editor, lightEdit, lightShown } from './editor.js';
+import { Editor, lightEdit, lightShown, blankMap, readMapFile } from './editor.js';
 import { initQuickEntry } from './quickentry.js';
 import { initWater, tideWords } from './water.js';
 import { initObjectState, blockerFor, blockerWords, useChecks } from './objectstate.js';
@@ -113,7 +113,7 @@ import { refreshReport, refreshNote, refreshBlockNote } from './refresh.js';
 import { classTitle, missingText } from './buildsheet.js';
 import { dmArmourLine } from './buildparts.js';
 import { dmLine, tableRule } from './shared/scores.js';
-import { initTableControls, importLine, gridWords, aimedWords, settingChangeWords, regionAbove, WAITS_WORDS } from './tablecontrols.js';
+import { initTableControls, loadStock, importLine, gridWords, aimedWords, settingChangeWords, regionAbove, WAITS_WORDS } from './tablecontrols.js';
 import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames } from './mycharacters.js';
 import { itemName, levelOf } from './shared/derive.js';
 import { levelOfPos, onLevelShown } from './floors.js';
@@ -1260,6 +1260,7 @@ function onUpdate(state, events, fresh) {
   }
   if (first && pendingModule && !T.solo && isDM()) runHostModule();
   if (first && pendingMap && isDM()) { act(pendingMap); pendingMap = null; }      // the lobby's chosen map, once the new table has its first state
+  if (first && T.saveKey === WORKSHOP_KEY) queueMicrotask(() => ED.start());       // Make a map: the editor is what was asked for (start-page.md S3)
   if (first) { SHOP.reset(); SHOPS.reset(); }
   markTrades(events);
   SHOP.events(events); SHOPS.events(events);
@@ -3655,6 +3656,8 @@ function pickChar(id) {
   R.focus(x.id);
   D.open('sheet'); refresh();
 }
+// The workshop (Make a map, start-page.md S3) has no menu: M does not open it. Added before the drawer's own listener, so that it comes first.
+addEventListener('keydown', (ev) => { if (ev.key.toLowerCase() === 'm' && document.body.classList.contains('workshop') && !/^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName)) ev.stopImmediatePropagation(); }, true);
 const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, dieSheet: () => dieSheet(), hasChar: () => turnHomeNow() === 'sheet' || !!dieChar(), myTurn: () => turnHomeNow() === 'sheet', plan: () => planNow(),
   passTap: () => !!choicesNow && D.tab === 'sheet', tapMap: (x, y, type) => R.tapAt(x, y, type),
   change: (why) => { if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); } });
@@ -4316,6 +4319,7 @@ function start(transport, map = null) {
   TL.skip();                    // what is still playing belongs to the old table
   T?.close?.();                 // only ever one connection to a table
   ED.stop();
+  workshopUi(transport.saveKey === WORKSHOP_KEY);
   MODELS.away();       // models of the table left (a pack stays on this device)
   T = transport; S = null; seatCodes.clear(); seatNote.clear();
   seatBackAt.clear(); seatWas.clear(); dmBackAt = 0;       // #2031: a new table has no returns yet
@@ -4420,6 +4424,7 @@ function showLobby(msg = '') {
   $('lobby-msg').textContent = msg;
   $('lobby-card').classList.remove('invited');       // #2118: openInvite says so again
   syncWhere(); syncStartOver(); syncHost(); SP.refresh(solo, msg);
+  workshopUi(false); mapStep(false);
   $('lobby').hidden = false;
   showDesk(); { const bad = /seat code/i.test(msg); $('seat-msg').textContent = bad ? seatSays(msg) : ''; if (bad) { $('seat-form').hidden = false; $('seat-open').setAttribute('aria-expanded', 'true'); } }
   if (sess) $('lobby-rejoin').focus?.({ preventScroll: true }); else SP.focus();
@@ -4606,6 +4611,46 @@ function soloBusy(key) {
   $('solo-busy-read').focus?.({ preventScroll: true });
 }
 $('readonly-copy').onclick = () => soloBusy(windowSoloKey());
+// ---------- Make a map with no game (start-page.md S3, Decision 3) ----------
+// The workshop: the solo engine with a save of its own, so the saved solo game is never read or written. The choice is the editor's own `loadMap`, and the
+// editor is started on it. One map at a time: a new one replaces it, asked with a second tap.
+function workshopUi(on) { document.body.classList.toggle('workshop', on); $('workshop-bar').hidden = !on; }
+function mapStep(open) {
+  $('start-map-step').hidden = !open; $('start-map').setAttribute('aria-expanded', String(open)); $('map-msg').textContent = '';
+  if (!open) return;
+  $('map-continue').hidden = !hasSoloGame(WORKSHOP_KEY);
+  $('map-stock').replaceChildren(...[...$('lobby-map').options].filter((o) => o.value).map((o) => o.cloneNode(true)));
+  $('start-map-h').focus();
+}
+async function workshop(map = null) {
+  if (soloClaim?.key !== WORKSHOP_KEY) {
+    soloClaim?.release(); soloClaim = null;
+    const got = await claimWriter(WORKSHOP_KEY.slice('hextable.'.length));
+    if (!got.ok) { $('map-msg').textContent = 'The map you are making is open in another window.'; return; }
+    soloClaim = { ...got, key: WORKSHOP_KEY };
+  }
+  if (map) forgetSolo(WORKSHOP_KEY);
+  $('lobby').hidden = true; start(localTransport({ saveKey: WORKSHOP_KEY, grid: map?.grid }), map && { type: 'loadMap', map });
+}
+function leaveWorkshop() { T?.flushSaves?.(); reallyLeave(); $('lobby-msg').textContent = ''; $('start-map').focus({ preventScroll: true }); }
+// A new, opened or stock map takes the place of the one being made.
+const newMapFrom = (btn, map) => (hasSoloGame(WORKSHOP_KEY) ? twoTap(btn, 'Tap again to replace your map', '', () => workshop(map)) : workshop(map));
+ED.onDone = () => (T?.saveKey === WORKSHOP_KEY ? leaveWorkshop() : ED.stop());
+$('workshop-back').onclick = leaveWorkshop;
+$('start-map').onclick = () => mapStep($('start-map-step').hidden);
+$('map-back').onclick = () => { mapStep(false); $('start-map').focus(); };
+$('start-map-step').onkeydown = (ev) => { if (ev.key === 'Escape') $('map-back').click(); };
+$('map-continue').onclick = () => workshop();
+for (const g of ['square', 'hex']) $(`map-new-${g}`).onclick = (ev) => newMapFrom(ev.currentTarget, blankMap(g));
+$('map-stock-go').onclick = (ev) => newMapFrom(ev.currentTarget, loadStock($('map-stock').value)?.map);
+$('map-open').onclick = () => $('map-file').click();
+$('map-file').onchange = async () => {
+  const file = $('map-file').files?.[0]; $('map-file').value = '';
+  if (!file) return;
+  const { map, error } = await readMapFile(file);
+  if (error) { $('map-msg').textContent = error; return; }
+  newMapFrom($('map-open'), map);
+};
 $('lobby-new').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to erase the saved game', '', async () => { const key = await soloGuard(); if (!key) return; if (!MC.party().party) return newSolo(key); forgetSolo(key); newSolo(key); });
 const lobbyName = () => $('lobby-name').value.trim() || 'Adventurer';
 $('lobby-host').onclick = () => { if (!SP.needName()) return; hostFresh = true; lobbyAt(['Host a table', 'Connecting'], leaveWaiting); start(serverTransport({ t: 'host', name: lobbyName(), grid: TC.lobbyGrid() }), TC.lobbyChoice()); };

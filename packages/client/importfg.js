@@ -175,13 +175,14 @@ export function untouchedStarters(state) {
 // `id` names this copy's page elements (a page may hold two: the DM's table tools, and the Bring a character screen). A button made with
 // `button(text, { use })` is the bring route (#783): the same reading and review, then the sheet goes to `use(sheet)` (which keeps it and offers it
 // to the DM, and returns '' or a sentence saying why not) and not to the table as a `setSheet`; there is no table to ask, so `act` is never called.
+// With `offer: false` (My characters with no table; start-page.md S4) the sheet is only kept, nobody is offered it, and the panel says so: the report is shown once.
 export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
   const file = Object.assign(document.createElement('input'), { type: 'file', id: `${id}-file`, accept: '.xml,text/xml,application/xml', hidden: true });
   const panel = Object.assign(document.createElement('aside'), { className: 'panel qe fgi', hidden: true });
   panel.id = id;
   panel.setAttribute('aria-label', 'Import a Fantasy Grounds character');
   document.body.append(file, panel);
-  let cur = null, pending = null, busy = false, mode = null, dropIds = [], dropWanted = true, queue = [], sentAt = 0;      // `mode`: { use } for the bring route
+  let cur = null, pending = null, busy = false, mode = null, dropIds = [], dropWanted = true, queue = [], sentAt = 0;      // `mode`: { use, offer } for the bring and keep routes
 
   function pick() { file.value = ''; file.click(); }
   file.onchange = async () => {
@@ -218,7 +219,7 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
     cur.trim = fit.dropped;
     const body = [
       `<p class="note">${esc(cur.name)} · ${Math.max(1, Math.round(cur.size / 1024))} KB. Nothing has been changed yet: read this, then choose.</p>
-      ${mode ? '<p class="note" id="fgi-bring-note">This keeps the character in My characters on this device and offers it to the DM, who reads the sheet and lets it in or not. The file stays on this device.</p>' : '<p class="note" id="fgi-dm-only">Only the DM can import a character: the table refuses a sheet from anyone else.</p>'}`,
+      ${mode ? `<p class="note" id="fgi-bring-note">${mode.offer ? 'This keeps the character in My characters on this device and offers it to the DM, who reads the sheet and lets it in or not. The file stays on this device.' : 'This keeps the character in My characters on this device. The file stays on this device.'}</p>` : '<p class="note" id="fgi-dm-only">Only the DM can import a character: the table refuses a sheet from anyone else.</p>'}`,
       `<section class="fgi-sum" id="fgi-summary"><h3>What will be set up</h3>
         <p><b>${esc(sh.name)}</b>, ${esc(builtAs(sh))}${sh.subclass ? ` (${esc(subclassShown(rep, sh.subclass))})` : ''}</p>
         ${speciesShown(rep) ? `<p id="fgi-species">Species: <b>${esc(speciesShown(rep))}</b></p>` : ''}
@@ -233,13 +234,13 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
       `<section><h3>Not on the sheet</h3>${lists.length ? '' : '<p class="note">Nothing was left out.</p>'}${lists.map(([k, h, sub]) => section(k, h, sub, rep[k].length, `<ul class="fgi-list">${rep[k].map(li).join('')}</ul>`, rep[k].length <= 12)).join('')}
         ${rep.numbers?.length ? section('numbers', 'Numbers that differ from the file', 'What the file says against what the engine works out from the sheet.', rep.numbers.length, `<ul class="fgi-list">${rep.numbers.map((n) => `<li><b>${esc(n.what)}</b> file ${esc(n.sheet)}, engine ${esc(n.engine)}${n.why ? `<br><small>${esc(n.why)}</small>` : ''}</li>`).join('')}</ul>`, false) : ''}
         ${Object.keys(st).length ? `<details class="fgi-sec" id="fgi-state"><summary>Not applied: damage, spent slots, languages</summary><p class="note">A sheet has no field for these. Hit Points in the file: ${esc(st.hpCurrent ?? '?')} of ${esc(st.hp ?? '?')}${st.tempHp ? ` (+${esc(st.tempHp)} temporary)` : ''}.${Object.keys(st.slotsUsed ?? {}).length ? ` Spent slots: ${esc(Object.entries(st.slotsUsed).map(([l, n]) => `level ${l}: ${n}`).join(', '))}.` : ''}${rep.languages?.length ? ` Languages: ${esc(rep.languages.join(', '))}.` : ''} A new character starts rested; a replaced one keeps what it had.</p></details>` : ''}</section>`,
-      `<section class="fgi-keep"><h3>Keeping this report</h3>${mode ? '<p class="note" id="fgi-keep-note">The character sheet has no place for notes, and the DM is not sent this report. Save it as a text file if you want to keep what was left out.</p>' : `<p class="note" id="fgi-keep-note">The character sheet has no place for notes, so when you add or replace the character this report is written to your chronicle (DM panel) under &ldquo;${esc(sh.name)}&rdquo;. Only you can see it; players are never sent it. The sheet will tell you where it is.</p>`}
+      `<section class="fgi-keep"><h3>Keeping this report</h3>${mode ? `<p class="note" id="fgi-keep-note">The character sheet has no place for notes, ${mode.offer ? 'and the DM is not sent this report' : 'so this report is shown only now and is not kept'}. Save it as a text file if you want to keep what was left out.</p>` : `<p class="note" id="fgi-keep-note">The character sheet has no place for notes, so when you add or replace the character this report is written to your chronicle (DM panel) under &ldquo;${esc(sh.name)}&rdquo;. Only you can see it; players are never sent it. The sheet will tell you where it is.</p>`}
         <div class="row"><button type="button" id="fgi-save">Save the report as a text file</button></div></section>`,
     ].join('');
     const starters = mode ? [] : untouchedStarters(getState());
     const foot = `<div class="qe-foot"><p class="fgi-error" id="fgi-refused" role="alert" hidden></p><div class="row">
       ${starters.length ? `<label class="fgi-drop"><input type="checkbox" id="fgi-drop"${dropWanted ? ' checked' : ''}> Remove the ${starters.length === 4 ? 'four' : starters.length} ready-made hero${starters.length === 1 ? '' : 'es'} (${esc(starters.map((i) => getState().entities[i].name).join(', '))})</label>` : ''}
-      <button type="button" id="fgi-add" class="qe-save"${rep.loadable && !busy && pickable && fit.action ? '' : ' disabled'}>${mode ? `Save ${esc(sh.name)} and offer to the DM` : `Add ${esc(sh.name)} to the table`}</button>
+      <button type="button" id="fgi-add" class="qe-save"${rep.loadable && !busy && pickable && fit.action ? '' : ' disabled'}>${mode ? (mode.offer ? `Save ${esc(sh.name)} and offer to the DM` : `Save ${esc(sh.name)} to My characters`) : `Add ${esc(sh.name)} to the table`}</button>
       ${canReplace ? `<button type="button" id="fgi-replace"${rep.loadable && !busy && pickable && fit.action ? '' : ' disabled'}>Replace ${esc(sel.name)}</button>` : ''}
       <button type="button" id="fgi-cancel">Cancel</button></div></div>`;
     panel.innerHTML = head + body + foot;
@@ -294,7 +295,7 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
     // A button that opens the file picker. Each place that offers the import makes its own.
     button(text = 'Import from Fantasy Grounds (.xml)', opts = {}) {
       const b = Object.assign(document.createElement('button'), { type: 'button', className: 'fgi-open', textContent: text });
-      b.onclick = () => { mode = typeof opts.use === 'function' ? { use: opts.use } : null; pick(); };
+      b.onclick = () => { mode = typeof opts.use === 'function' ? { use: opts.use, offer: opts.offer !== false } : null; pick(); };
       return b;
     },
     // The table refused the sheet: say so in the panel, in the engine's words, and let the DM choose again.
