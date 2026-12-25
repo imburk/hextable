@@ -1441,7 +1441,9 @@ const slotOf = (e, sp) => slotFor(e, sp, mode.kind === 'spell' && mode.id === sp
 const ritualFor = (e, sp) => !!e && !!sp && sp.level > 0 && sp.def.ritual === true && !S?.encounter && !!e.spells?.includes(sp.id);
 const ritualArg = (e, sp) => (ritualFor(e, sp) && !mode.item && !mode.again && mode.ritual !== false ? { ritual: true } : {});
 const slotArg = (e, sp) => { if (ritualArg(e, sp).ritual) return {}; const l = e && sp.level > 0 ? slotOf(e, sp) : null; return l && l > sp.level ? { slot: l } : {}; };
-const spellMost = (e, sp) => (mode.item ? targetCount(sp.def, 1, mode.item.level ?? mode.item.base) : CLS.most(e, sp, targetCount(sp.def, e.level, slotOf(e, sp) ?? sp.level), slotOf(e, sp)));
+// A monster's free cast at a level (a Night Hag's level 4 Magic Missile) aims as from a slot of that level (#2139 review).
+const freeSlot = (e, sp) => (e.kind === 'pc' ? undefined : (e.feats ?? []).find((f) => f.freeCast?.level && f.freeCast.spells?.includes(sp.id))?.freeCast.level);
+const spellMost = (e, sp) => (mode.item ? targetCount(sp.def, 1, mode.item.level ?? mode.item.base) : CLS.most(e, sp, targetCount(sp.def, e.level, freeSlot(e, sp) ?? slotOf(e, sp) ?? sp.level), slotOf(e, sp)));
 // A spell with nothing to aim is cast on the spot, unless there is a slot to choose first: then it is armed, and the hint bar asks (Cast / Cancel).
 const selfCast = (e, id) => {
   const sp = SPELLS[id];
