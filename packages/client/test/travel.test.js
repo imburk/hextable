@@ -119,3 +119,13 @@ test('each terrain offers its Navigation, Foraging and Search DCs as the SRD 5.2
   }
   assert.deepEqual(TR.travelChecks(undefined), []);
 });
+
+// #2183: a player who joins on the way has not seen the party set out; the marker stands where the DM's does, either way the road is gone.
+test("on the way, a player's marker stands where the DM's does with nothing seen before", () => {
+  const out = play({ type: 'loadMap', node: 'keep' }, { type: 'journey', route: 'road' }, { type: 'journeyStep', hours: 2 }, { type: 'journeyEnd', arrive: 'time' }, { type: 'rest' }, { type: 'journey', route: 'road' }, { type: 'journeyStep', hours: 3 });
+  assert.equal(out.journey.dir, 'back', 'the road is gone the other way');
+  const dm = TR.atlasOf(out, true), pl = TR.atlasOf(player(out), false);
+  const a = TR.travellerSpot(dm, 'continent', null), b = TR.travellerSpot(pl, Object.values(pl.nodes).find((n) => n.name === dm.nodes.continent.name).id, null);
+  assert.equal(b.sure, true);
+  assert.deepEqual([b.x, b.y, b.from.name, b.to.name], [a.x, a.y, a.from.name, a.to.name]);
+});

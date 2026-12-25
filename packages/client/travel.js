@@ -88,11 +88,11 @@ export function atlasOf(S, dm) {
   const here = dm ? (own(nodes, S.place) ? S.place : null) : w.here ?? null;
   return { name: w.name ?? 'The atlas', root: own(nodes, w.root) ? w.root : Object.values(nodes).find((n) => !n.parent)?.id ?? null, here, nodes, routes, groups, journey: journeyOf(S, dm, here) };
 }
-// The journey in minutes for either seat. A player is sent hours, and not the way it is gone (`dir` is null then).
+// The journey in minutes for either seat. A player is sent hours, and which way the route is gone (`dir`; an older server sends none, and it is null then).
 function journeyOf(S, dm, here) {
   const j = S.journey; if (!j) return null;
   if (dm) return { route: j.route, dir: j.dir, to: j.to, ids: j.travellers, pace: j.pace, done: j.done, total: j.total, today: j.today, limit: j.limit, stopped: j.stopped, aboard: here };
-  return { route: j.route, dir: null, to: null, ids: j.travellers, pace: j.pace, done: j.done * 60, total: j.total * 60, today: null, limit: null, stopped: j.stopped ? 'yes' : null, aboard: here };
+  return { route: j.route, dir: j.dir ?? null, to: null, ids: j.travellers, pace: j.pace, done: j.done * 60, total: j.total * 60, today: null, limit: null, stopped: j.stopped ? 'yes' : null, aboard: here };
 }
 
 // The DM may send travellers elsewhere only after stopping the journey: the engine then ends it at a `loadMap { node }` (engine/travel.js `loadNode`), and refuses `jump`, `enter`, `leave` and `goTo` still.
