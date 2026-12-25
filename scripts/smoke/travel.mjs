@@ -1,10 +1,11 @@
 // The atlas and journeys (docs/specs/travel.md, stage W9; #2153; packages/client/atlas.js). Solo at 1280x800 and at 390x844 with touch, by the screen's own buttons: the DM loads a world file, takes the party to
 // the keep, sets out by the road, camps, arrives at the port city, goes from pin to pin, into the tavern and out again. Then a hosted table, the DM on a desk and a player on a phone: the player is sent only the places
 // they have been, moves their own character by a pin, and follows the journey; a place the DM alone knows never reaches them, in any frame or on the page.
+// #2183: checks by the terrain's DC, the characters elsewhere in the party bar with a sheet to read, the Packs screen's world, the DM's mark of who watches, and a player who joins on the way.
 // "Fight here" (#2177), at both sizes: a fight on the city plan from its bound map and from a ready map, back out to the pin, a journey stopped by a check, fought and travelled on; the player is offered none of it.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
-import { scenario, wait, waitShown, shown, open, playSolo, calm, openTab, freeHero, closeMenu } from './lib.mjs';
+import { scenario, wait, waitShown, shown, open, playSolo, calm, openTab, openArc, freeHero, closeMenu } from './lib.mjs';
 import keep from '../../packages/rules/src/content/maps/keep.js';
 import tavern from '../../packages/rules/src/content/maps/tavern.js';
 
@@ -59,6 +60,23 @@ export function fightPack() {
 const FILE = (of = pack) => ({ name: 'river.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(of())) });
 const cardSays = (page, want) => wait(page, (w) => document.getElementById('at-card')?.textContent.includes(w), want, 15000);
 const at = (page, id) => wait(page, (w) => window.hextable.state.place === w && !window.hextable.timeline.busy(), id, 20000);
+// Where the travellers are drawn, as parts of the picture's width and height.
+const traveller = () => { const q = document.getElementById('at-pic').getBoundingClientRect(), p = document.querySelector('#at-pins [data-trav]').getBoundingClientRect(); return [(p.left + p.width / 2 - q.left) / q.width, (p.top + p.height / 2 - q.top) / q.height]; };
+// The sheet of a character elsewhere: on the screen, nothing on it to press but Close.
+async function awaySheet(page, where) {
+  await waitShown(page, '#away-sheet');
+  const bad = await page.evaluate(() => {
+    const d = document.getElementById('away-sheet'), r = d.getBoundingClientRect(), b = document.getElementById('away-body'), c = document.getElementById('away-close').getBoundingClientRect(), out = [];
+    if (!d.open) out.push('not open');
+    if (r.left < 0 || r.right > innerWidth + 1 || r.top < 0 || r.bottom > innerHeight + 1) out.push('off the screen');
+    if (b.scrollWidth > b.clientWidth + 1) out.push('it scrolls sideways');
+    if (c.height < 43 || c.width < 43) out.push('Close is too small');
+    if (d.querySelectorAll('button, input, select').length !== 1) out.push('there is something to press besides Close');
+    if (!/can be read, not changed/.test(d.textContent) || !/HP \d+ \/ \d+/.test(d.textContent)) out.push(`it reads: ${d.textContent.slice(0, 200)}`);
+    return out;
+  });
+  if (bad.length) throw new Error(`${where}: ${bad.join('; ')}`);
+}
 
 // Everything on the card and every pin whole on the screen, big enough for a thumb, nothing wider than its box.
 async function sound(page, where) {
@@ -86,7 +104,7 @@ async function load(page, press, of = pack) {
   await at(page, 'keep');
 }
 
-async function solo(browser, url, label, opts) {
+export async function solo(browser, url, label, opts) {
   await scenario(label, async (run) => {
     const touch = !!opts.hasTouch, tag = touch ? 'phone' : 'wide', dir = process.env.SMOKE_SHOTS;
     if (dir) mkdirSync(dir, { recursive: true });
@@ -118,6 +136,9 @@ async function solo(browser, url, label, opts) {
       await run.do('on the road: the scene has its header, the journey runs to the day\'s end, camp, and on to the port city', async () => {
         await waitShown(page, '#sc-journey', true, 10000); await shot('3-road');
         await press('#sc-journey button'); await waitShown(page, '#atlas');
+        await press('#at-card .at-checks summary'); await cardSays(page, 'Survival, DC 10'); await cardSays(page, 'Survival, DC 15'); await cardSays(page, 'Perception, DC 15');
+        await press('#at-card [data-at="check"][data-key="navigate"]'); await cardSays(page, 'against 10,');
+        await shot('3b-checks'); await sound(page, 'the checks');
         await press('#at-card [data-at="step"]'); await cardSays(page, 'Make camp'); await cardSays(page, 'Push on an hour');
         await shot('4-evening'); await sound(page, 'the evening');
         await press('#at-card [data-at="camp"]'); await cardSays(page, 'Travel on and arrive');
@@ -158,6 +179,36 @@ async function solo(browser, url, label, opts) {
         await press('#at-card [data-at="back"]'); await press('[data-pin="p-port"]'); await shot('8-halted'); await sound(page, 'stopped on the way');
         await press('#at-card [data-at="cut"]'); await at(page, 'port');
         if (await page.evaluate(() => !!window.hextable.state.journey)) throw new Error('the journey goes on');
+      });
+      await run.do('a split party: those elsewhere are in the party bar, by their place, with a sheet that is read and not changed', async () => {
+        const two = await page.evaluate(() => Object.values(window.hextable.state.entities).filter((e) => e.side === 'party').map((e) => e.id).slice(0, 2));
+        await page.evaluate((who) => window.hextable.act({ type: 'loadMap', node: 'tavern', who, stale: 'keep' }), two); await at(page, 'tavern');
+        await openArc(page);
+        const rows = page.locator('#menu-root #party .pr.away');
+        await rows.first().waitFor({ timeout: 10000 });
+        if (await rows.count() !== 2 || !/At the port city/.test(await rows.first().textContent())) throw new Error(`the party bar: ${await page.locator('#party').textContent()}`);
+        await rows.first().scrollIntoViewIfNeeded(); await shot('9-party-bar');
+        await press('#menu-root #party .pr.away'); await awaySheet(page, 'the away sheet'); await shot('10-away-sheet');
+        await press('#away-close'); await waitShown(page, '#away-sheet', false); await closeMenu(page);
+      });
+      await run.do('the Packs screen lists the world that is loaded, and says what is wrong with a file that is none', async () => {
+        await openTab(page, 'dm/file'); await press('#pm-open');
+        await wait(page, () => /The river country, version 1/.test(document.getElementById('pm-world')?.textContent ?? ''));
+        await page.setInputFiles('#pm-world-file', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{ no') });
+        await wait(page, () => /not a world file/.test(document.getElementById('pm-world-wrong')?.textContent ?? ''));
+        await page.locator('#pm-world').scrollIntoViewIfNeeded(); await shot('11-packs');
+      });
+      await run.do('and a fresh table loads a world from the Packs screen', async () => {
+        const ctx2 = await browser.newContext(opts);
+        try {
+          const two = await ctx2.newPage(); run.watch(two, ' (fresh table)');
+          await open(two, url); await playSolo(two); await calm(two); await openTab(two, 'dm/file');
+          await two.locator('#pm-open').click();
+          await wait(two, () => /No world is loaded/.test(document.getElementById('pm-world')?.textContent ?? ''));
+          await two.setInputFiles('#pm-world-file', FILE());
+          await wait(two, () => /The river country, version 1.*5 places, 2 battle maps, 2 routes/.test(document.getElementById('pm-world')?.textContent ?? ''), null, 20000);
+          if (dir) await two.screenshot({ path: `${dir}/travel-12-packs-loaded-${tag}.png` });
+        } finally { await ctx2.close(); }
       });
     } finally { await ctx.close(); }
   });
@@ -465,6 +516,45 @@ export async function table(browser, url) {
         await waitShown(phone, '#watch-band', true, 15000);
         await wait(phone, () => /^Watching .* at The harbour tavern\. Your characters are at The port city\./.test(document.getElementById('watch-band').textContent));
         await shot('5-watching');
+      });
+      await run.do('the player\'s hero is in their party bar at the port city, to read; the DM\'s bar says who is watching', async () => {
+        await openArc(phone);
+        const mine = phone.locator(`#menu-root #party .pr.away[data-away="${me}"]`);
+        await mine.waitFor({ timeout: 10000 });
+        if (!/At the port city/.test(await mine.textContent()) || await phone.locator('#menu-root #party .pr-watch').count()) throw new Error(`the player's bar: ${await phone.locator('#party').textContent()}`);
+        await shot('6-party-bar');
+        await mine.tap(); await awaySheet(phone, 'the player\'s away sheet'); await shot('7-away-sheet');
+        await tap('#away-close'); await closeMenu(phone);
+        await openArc(host);
+        await wait(host, (i) => /At the port city\s*Smoke Player is watching/.test(document.querySelector(`#menu-root #party .pr.away[data-away="${i}"]`)?.textContent ?? ''), me, 10000);
+        if (dir) await host.screenshot({ path: `${dir}/travel-7b-watching-dm.png` });
+        await closeMenu(host);
+      });
+      await run.do('back by the road they know: a player who joins on the way sees the marker where the DM does', async () => {
+        const send = (a) => host.evaluate((x) => window.hextable.act(x), a), away = async () => { if (await shown(host, '#atlas')) await click('#at-close'); };
+        await send({ type: 'leave' }); await at(host, 'port');
+        await send({ type: 'jump', pin: 'p-gate' }); await wait(host, () => Object.values(window.hextable.state.world.at).every((p) => p === 'p-gate'), null, 15000);
+        await send({ type: 'journey', route: 'road' }); await wait(host, () => window.hextable.state.journey?.dir === 'back' && !window.hextable.timeline.busy(), null, 15000);
+        await send({ type: 'journeyStep', hours: 3 }); await wait(host, () => window.hextable.state.journey?.done === 180 && !window.hextable.timeline.busy(), null, 15000);
+        const lateCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+        try {
+          const late = await lateCtx.newPage(); run.watch(late, ' (joins on the way)');
+          const code = await host.evaluate(() => document.querySelector('#dm-table code').textContent);
+          await open(late, url); await late.fill('#lobby-name', 'Late Player'); await late.fill('#lobby-code', code); await late.click('#lobby-join');
+          await away(); await openTab(host, 'dm'); await click('#dm-table button:has-text("Let in")'); await closeMenu(host);
+          await waitShown(late, '#lobby', false); await wait(late, () => !!window.hextable.state?.journey);
+          await late.waitForTimeout(500); await closeMenu(late);
+          await late.locator('#sc-journey button').tap(); await waitShown(late, '#atlas');
+          await wait(late, () => !document.getElementById('at-pic').hidden && !!document.querySelector('#at-pins [data-trav]'), null, 15000);
+          await away(); await click('#sc-journey button'); await wait(host, () => !!document.querySelector('#at-pins [data-trav]'), null, 15000);
+          await late.waitForTimeout(500);
+          const [a, b] = [await host.evaluate(traveller), await late.evaluate(traveller)];
+          if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.02) throw new Error(`the marker: the DM's ${a}, the late player's ${b}`);
+          // A quarter of the way from the port's pin (690, 420) to the keep's (210, 160).
+          if (Math.hypot(b[0] - 570 / 900, b[1] - 355 / 640) > 0.04) throw new Error(`the marker is at ${b}`);
+          if (dir) await late.screenshot({ path: `${dir}/travel-8-joined-on-the-way-player.png` });
+          await click('#at-close');
+        } finally { await lateCtx.close(); }
       });
       await run.do('the place the DM alone knows reached the player in no frame, state or page', async () => {
         if (await leaked()) throw new Error('the canary is on the player\'s page');
