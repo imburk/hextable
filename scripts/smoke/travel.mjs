@@ -1,7 +1,7 @@
 // The atlas and journeys (docs/specs/travel.md, stage W9; #2153; packages/client/atlas.js). Solo at 1280x800 and at 390x844 with touch, by the screen's own buttons: the DM loads a world file, takes the party to
 // the keep, sets out by the road, camps, arrives at the port city, goes from pin to pin, into the tavern and out again. Then a hosted table, the DM on a desk and a player on a phone: the player is sent only the places
 // they have been, moves their own character by a pin, and follows the journey; a place the DM alone knows never reaches them, in any frame or on the page.
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { scenario, wait, waitShown, shown, open, playSolo, calm, openTab, freeHero, closeMenu } from './lib.mjs';
 import keep from '../../packages/rules/src/content/maps/keep.js';
@@ -153,6 +153,110 @@ async function solo(browser, url, label, opts) {
   });
 }
 
+// The atlas editor (W9b, #2163): the DM's Edit mode, by the screen's own taps and a real drag. `spot` is the place on the page of a point of the picture.
+const spot = (page, x, y) => page.evaluate(([a, b]) => { const q = document.getElementById('at-pic').getBoundingClientRect(), n = window.hextable.state.world.nodes, name = document.querySelector('#at-crumbs [aria-current]').textContent, size = Object.values(n).find((z) => z.name === name).size; return { x: q.left + (a * q.width) / size[0], y: q.top + (b * q.height) / size[1] }; }, [x, y]);
+const PNG = (name, w, h) => ({ name, mimeType: 'image/png', buffer: Buffer.from(picture(w, h, [150, 140, 110], [70, 112, 140]), 'base64') });
+const nodeNamed = (page, name) => page.evaluate((w) => Object.values(window.hextable.state.world.nodes).find((n) => n.name === w) ?? null, name);
+async function solidEdit(page, where) {
+  await sound(page, where);
+  const bad = await page.evaluate(() => [...document.querySelectorAll('#at-card :is(input, select)')].filter((e) => { const q = e.getBoundingClientRect(); return q.height < 43 || q.right > innerWidth; }).map((e) => e.dataset.ed));
+  if (bad.length) throw new Error(`${where}: too small or off the screen: ${bad.join(', ')}`);
+}
+
+async function editor(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, tag = touch ? 'phone' : 'wide', dir = process.env.SMOKE_SHOTS;
+    if (dir) mkdirSync(dir, { recursive: true });
+    const ctx = await browser.newContext({ ...opts, acceptDownloads: true });
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const shot = (n) => (dir ? page.screenshot({ path: `${dir}/atlas-edit-${n}-${tag}.png` }) : null);
+      const press = async (sel) => { const l = page.locator(sel).first(); await (touch ? l.tap({ timeout: 10000 }) : l.click({ timeout: 10000 })); };
+      const tapAt = async (x, y) => { const q = await spot(page, x, y); await (touch ? page.touchscreen.tap(q.x, q.y) : page.mouse.click(q.x, q.y)); };
+      const drop = async (x, y, name, to) => { await tapAt(x, y); await page.fill('#at-card [data-ed="name"]', name); if (to) await page.selectOption('#at-card [data-ed="to"]', { label: to }); };
+      let file;
+      await run.do('Edit, and a map added from a picture under the continent, looked at as soon as it is there', async () => {
+        await open(page, url); await playSolo(page); await calm(page); await load(page, press);
+        await press('#btn-atlas'); await waitShown(page, '#atlas'); await press('#at-edit'); await cardSays(page, 'Editing The river country');
+        await shot('1-edit'); await solidEdit(page, 'the editor');
+        await page.setInputFiles('#at-file', PNG('salt-marsh.png', 500, 400));
+        await wait(page, () => document.querySelector('#at-card [data-ed="name"]')?.value === 'Salt marsh'); await shot('2-add'); await solidEdit(page, 'adding a map');
+        await page.selectOption('#at-card [data-ed="scale"]', 'region'); await press('#at-card [data-at="ed-add"]');
+        await wait(page, () => /Salt marsh/.test(document.querySelector('#at-crumbs [aria-current]').textContent) && document.getElementById('at-pic').naturalWidth === 500 && !document.getElementById('at-pic').hidden, null, 15000);
+        const n = await nodeNamed(page, 'Salt marsh'); if (n.parent !== 'continent' || n.scale !== 'region' || n.size.join() !== '500,400') throw new Error(JSON.stringify(n));
+      });
+      await run.do('three pins dropped by a tap, one led to a battle map by its front door; a pin with no name is refused on the card', async () => {
+        await tapAt(120, 100); await press('#at-card [data-at="ed-pin"]'); await cardSays(page, 'needs a name'); await press('#at-card [data-at="ed-home"]');
+        await drop(120, 100, 'The causeway'); await shot('3-pin'); await solidEdit(page, 'a new pin'); await press('#at-card [data-at="ed-pin"]');
+        await wait(page, () => document.querySelectorAll('#at-pins [data-pin]').length === 1);
+        await drop(380, 120, 'The heron inn', 'The harbour tavern (The port city)'); await page.selectOption('#at-card [data-ed="entry"]', 'door'); await shot('4-lead'); await press('#at-card [data-at="ed-pin"]');
+        await wait(page, () => document.querySelectorAll('#at-pins [data-pin]').length === 2);
+        await drop(250, 300, 'The old mere'); await press('#at-card [data-at="ed-pin"]');
+        await wait(page, () => document.querySelectorAll('#at-pins [data-pin]').length === 3);
+        const p = (await nodeNamed(page, 'Salt marsh')).pins; if (p[1].to !== 'tavern' || p[1].entry !== 'door' || Math.hypot(p[0].at[0] - 120, p[0].at[1] - 100) > 2) throw new Error(JSON.stringify(p));
+      });
+      await run.do('a pin dragged goes where it is let go, the map does not move under it, and one Undo puts it back', async () => {
+        const a = await spot(page, 250, 300), b = await spot(page, 200, 330), before = await spot(page, 0, 0);
+        if (touch) {
+          const cdp = await ctx.newCDPSession(page), send = (type, q) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: q ? [{ x: q.x, y: q.y }] : [] });
+          await send('touchStart', a); for (let i = 1; i <= 6; i++) await send('touchMove', { x: a.x + ((b.x - a.x) * i) / 6, y: a.y + ((b.y - a.y) * i) / 6 }); await send('touchEnd');
+        } else { await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 }); await page.mouse.move(b.x, b.y, { steps: 4 }); await page.mouse.up(); }
+        const mere = (x, y) => wait(page, ([u, v]) => { const p = Object.values(window.hextable.state.world.nodes).find((n) => n.name === 'Salt marsh').pins.find((q) => q.name === 'The old mere').at; return Math.hypot(p[0] - u, p[1] - v) < 3; }, [x, y], 10000);
+        await mere(200, 330);
+        const after = await spot(page, 0, 0); if (Math.hypot(after.x - before.x, after.y - before.y) > 1) throw new Error('the map moved with the pin');
+        await page.evaluate(() => document.getElementById('dm-undo').click()); await mere(250, 300);
+      });
+      await run.do('the scale by two taps and a distance; a route by two taps takes its miles from it', async () => {
+        await press('#at-card [data-at="ed-measure"]'); await tapAt(50, 200); await cardSays(page, 'the second one'); await tapAt(450, 200);
+        await page.fill('#at-card [data-ed="far"]', '40'); await shot('5-scale'); await solidEdit(page, 'the scale'); await press('#at-card [data-at="ed-scale"]');
+        await cardSays(page, '50 miles across');
+        await press('#at-card [data-at="ed-draw"]'); await cardSays(page, 'starts at'); await tapAt(120, 100); await cardSays(page, 'From The causeway'); await tapAt(380, 120);
+        await cardSays(page, 'miles by the map'); await page.fill('#at-card [data-ed="name"]', 'The plank road'); await shot('6-route'); await solidEdit(page, 'a route'); await press('#at-card [data-at="ed-route"]');
+        await wait(page, () => window.hextable.state.world.routes.some((r) => r.name === 'The plank road' && r.scaled && Math.abs(r.miles - 26.1) < 0.4), null, 10000);
+        await press('#at-card .at-more summary'); await press('#at-card [data-at="ed-line"]');
+        await page.fill('#at-card [data-ed="far"]', '3'); await page.selectOption('#at-card [data-ed="unit"]', 'hours'); await press('#at-card [data-at="ed-route"]');
+        await wait(page, () => window.hextable.state.world.routes.some((r) => r.name === 'The plank road' && r.hours === 3 && r.miles === undefined), null, 10000);
+      });
+      await run.do('what is typed is not lost by a tap elsewhere; a pin is removed with its route by two taps, and put back by Undo', async () => {
+        await tapAt(250, 300); await page.fill('#at-card [data-ed="name"]', 'The black mere'); await tapAt(60, 350); await cardSays(page, 'Save this pin first');
+        if (await page.inputValue('#at-card [data-ed="name"]') !== 'The black mere') throw new Error('the name typed is gone');
+        await press('#at-card [data-at="ed-pin"]'); await wait(page, () => /The black mere/.test(document.getElementById('at-pins').innerHTML));
+        await tapAt(120, 100); await press('#at-card [data-at="ed-unpin"]'); await cardSays(page, 'its route goes too'); await press('#at-card [data-at="ed-unpin"]');
+        await wait(page, () => !window.hextable.state.world.routes.some((r) => r.name === 'The plank road'), null, 10000);
+        await page.evaluate(() => document.getElementById('dm-undo').click());
+        await wait(page, () => window.hextable.state.world.routes.some((r) => r.name === 'The plank road'), null, 10000);
+      });
+      await run.do('Save the atlas writes a world file', async () => {
+        const got = page.waitForEvent('download', { timeout: 20000 }); await press('#at-card [data-at="ed-save"]');
+        const d = await got; if (d.suggestedFilename() !== 'smoke-country.hextable-world.json') throw new Error(d.suggestedFilename());
+        file = readFileSync(await d.path()); await cardSays(page, 'Saved as'); await shot('7-saved');
+        await press('#at-edit'); if (await shown(page, '#at-card [data-at^="ed-"]')) throw new Error('Done did not end Edit');
+      });
+      await run.do('and a fresh table takes the file, with the map, its pins and its route', async () => {
+        const ctx2 = await browser.newContext(opts);
+        try {
+          const two = await ctx2.newPage(); run.watch(two, ' (fresh table)');
+          await open(two, url); await playSolo(two); await calm(two); await openTab(two, 'dm/map');
+          await two.setInputFiles('#dm-atlas-file', { name: 'saved.json', mimeType: 'application/json', buffer: file }); await waitShown(two, '#atlas', true, 20000);
+          const n = await nodeNamed(two, 'Salt marsh'), r = await two.evaluate(() => window.hextable.state.world.routes.find((x) => x.name === 'The plank road'));
+          if (n?.pins.map((p) => p.name).join() !== 'The causeway,The heron inn,The black mere' || n.pins[1].to !== 'tavern' || n.miles !== 10 || r?.hours !== 3) throw new Error(JSON.stringify([n, r]));
+        } finally { await ctx2.close(); }
+      });
+      await run.do('a table with no world begins one from a picture', async () => {
+        const ctx3 = await browser.newContext(opts);
+        try {
+          const three = await ctx3.newPage(); run.watch(three, ' (no world)');
+          await open(three, url); await playSolo(three); await calm(three); await openTab(three, 'dm/map');
+          await three.setInputFiles('#dm-atlas-picture', PNG('my-land.png', 300, 200)); await waitShown(three, '#atlas', true, 20000);
+          await cardSays(three, 'The first map of your atlas'); if (dir) await three.screenshot({ path: `${dir}/atlas-edit-8-begin-${tag}.png` });
+          if ((await nodeNamed(three, 'My land'))?.parent !== undefined) throw new Error('it has a place above it');
+        } finally { await ctx3.close(); }
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 async function table(browser, url) {
   await scenario('travel: a hosted table, a player on a phone', async (run) => {
     const dir = process.env.SMOKE_SHOTS;
@@ -190,6 +294,20 @@ async function table(browser, url) {
         if (Math.hypot(a[0] - 210 / 900, a[1] - 160 / 640) > 0.01 || Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.01) throw new Error(`the keep's pin on the picture: the DM's ${a}, the player's ${b}`);
         await click('#at-close');
         await shot('1-atlas'); await sound(phone, 'the player\'s atlas');
+      });
+      await run.do('a pin the DM draws, though it leads to the keep they know, is not the player\'s until it is shown (W9b)', async () => {
+        const pins = () => phone.$$eval('#at-pins [data-pin]', (l) => l.map((p) => p.getAttribute('aria-label')).join('|'));
+        if (await shown(phone, '#at-edit')) throw new Error('the player is offered Edit');
+        await click('#btn-atlas'); await waitShown(host, '#atlas'); await click('#at-edit');
+        const q = await spot(host, 500, 300); await host.mouse.click(q.x, q.y);
+        await host.fill('#at-card [data-ed="name"]', 'The back stair'); await host.selectOption('#at-card [data-ed="to"]', 'keep'); await click('#at-card [data-at="ed-pin"]');
+        await wait(host, () => /The back stair/.test(document.getElementById('at-pins').innerHTML), null, 10000); await phone.waitForTimeout(800);
+        if (/back stair/.test(await pins()) || frames.some((f) => f.includes('back stair'))) throw new Error('the player was sent a pin not shown');
+        await host.locator('#at-pins [data-pin]', { hasText: 'The back stair' }).first().click(); await click('#at-card [data-at="ed-show"]');
+        await wait(phone, () => /The back stair/.test(document.getElementById('at-pins').innerHTML), null, 10000);
+        await host.locator('#at-pins [data-pin]', { hasText: 'The back stair' }).first().click(); await click('#at-card [data-at="ed-unpin"]'); await click('#at-card [data-at="ed-unpin"]');
+        await wait(phone, () => !/The back stair/.test(document.getElementById('at-pins').innerHTML), null, 10000);
+        await click('#at-close');
       });
       await run.do('a journey: the player follows it, with none of the DM\'s buttons; at the port their atlas opens itself', async () => {
         await click('#btn-atlas'); await click('[data-pin="p-port"]'); await click('#at-card [data-at="way"]'); await click('#at-card [data-at="setout"]');
@@ -239,5 +357,7 @@ async function table(browser, url) {
 export default async function travel(browser, url) {
   await solo(browser, url, 'travel at 1280x800', { viewport: { width: 1280, height: 800 } });
   await solo(browser, url, 'travel at 390x844, touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await editor(browser, url, 'the atlas editor at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await editor(browser, url, 'the atlas editor at 390x844, touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await table(browser, url);
 }
