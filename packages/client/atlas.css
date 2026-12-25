@@ -45,6 +45,7 @@
 .at-num { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .at-num input { width: 6em; min-height: 44px; box-sizing: border-box; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; font: inherit; }
 .at-bar { height: 10px; border-radius: 99px; background: var(--panel-2); border: 1px solid var(--line); overflow: hidden; } .at-bar i { display: block; height: 100%; background: var(--accent); }
 .at-more summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--muted); }
+.at-more summary::before { content: '\25B8'; flex: none; width: 1.2em; } .at-more[open] summary::before { content: '\25BE'; }
 .at-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; } .at-list li { padding-left: calc(var(--deep) * 14px); display: grid; gap: 6px; }
 .at-list li > button { display: grid; justify-items: start; text-align: left; padding: 4px 10px; align-content: center; } .at-list small { font-weight: 400; font-size: 12px; color: var(--muted); }
 .at-problems { margin: 8px 0; padding-left: 18px; color: var(--bad); font-size: 14px; } .at-problems[hidden] { display: none; }

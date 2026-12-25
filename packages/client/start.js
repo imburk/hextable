@@ -5,7 +5,7 @@
 // Decision 4: the tools that have no button of their own yet, as data. `game`: it works, but only inside a game. `coming`: not built. A tool's own change turns its row ready.
 export const TOOLS = [
   { id: 'homebrew', title: 'Homebrew', kind: 'game', more: 'Homebrew packs belong to a game: open one, then choose Homebrew packs in DM tools.' },
-  { id: 'atlas', title: 'World atlas', kind: 'coming', more: 'A map of a region with places and routes, made here, so the party can travel between battle maps.' },
+  { id: 'atlas', title: 'World atlas', kind: 'game', more: 'The atlas belongs to a game: open one, then open DM tools, Map, sight and light. It is under World atlas.' },
 ];
 export const KIND_WORDS = { game: 'In a game', coming: 'Coming' };
 

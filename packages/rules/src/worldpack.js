@@ -209,9 +209,17 @@ function lintEnd(e, where, word, C, say) {
   if (e.pin !== undefined && !(n.kind === 'nav' && C.hasPin(n, e.pin))) say(`${where} ${word} a pin that ${quote(n.id)} does not have: ${quote(e.pin)}.`);
   if (e.entry !== undefined && (!battlePlace(n) || C.hasEntry(n, e.entry) === false)) say(`${where} ${word} an entry that ${quote(n.id)} does not have: ${quote(e.entry)}.`);
 }
+// A route as a person knows it (#2181): its name, or the two ends it joins; its id only when neither can be read.
+function routeWords(r, C, on) {
+  if (typeof r.name === 'string' && r.name.trim()) return `Route ${quote(r.name)}`;
+  const called = (e) => (r.node !== undefined ? (Array.isArray(on?.pins) ? on.pins.find((p) => p?.id === e)?.name : undefined)
+    : C.node(typeof e === 'string' ? e : e?.node)?.name);
+  const a = called(r.from), b = called(r.to);
+  return typeof a === 'string' && typeof b === 'string' ? `The route from ${a} to ${b}` : `Route ${quote(r.id)}`;
+}
 // All of a route but its id, its encounter table and its wayside maps, which are the pack's alone.
 export function lintRoute(r, C, say) {
-  const where = `Route ${quote(r.id)}`, on = C.node(r.node);
+  const on = C.node(r.node), where = routeWords(r, C, on);
   if (r.name !== undefined && !named(r.name, WORLD_LIMITS.name)) say(`${where} has a name that is not 1 to ${WORLD_LIMITS.name} letters.`);
   if (!ROUTE_MODES.includes(r.mode)) say(`${where} has mode ${quote(r.mode)}; it can be ${ROUTE_MODES.join(', ')}.`);
   if (r.node !== undefined) {
