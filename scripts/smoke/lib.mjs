@@ -300,6 +300,11 @@ export const openFold = async (page, key) => {
   if ((await page.getAttribute(bar, 'aria-expanded')) !== 'true') await page.click(bar);
   await page.waitForFunction((k) => document.getElementById(`dm-fold-${k}`).getAttribute('aria-expanded') === 'true' && document.getElementById(document.getElementById(`dm-fold-${k}`).getAttribute('aria-controls')).getClientRects().length > 0, key, { timeout: 5000 });
 };
+// DM tools' "Advanced" row (#2143): water and tides, legendary creatures and model packs are under it.
+export const openAdvanced = async (page) => {
+  if ((await page.getAttribute('#dm-adv-bar', 'aria-expanded')) !== 'true') await page.click('#dm-adv-bar');
+  await page.waitForFunction(() => !document.getElementById('dm-adv-body').hidden, null, { timeout: 5000 });
+};
 // #1885: a tap that closes the menu's first level (the arc, now the list) can race it. The arc can fold by itself between the look and the tap (a character claimed on a slow machine closes the menu the pick opened,
 // app.js renderPick), and then the tap opens it again and waiting for "gone" never ends. So: look, tap, wait a short while for it to be gone, and if it is not,
 // look again and tap again, a few times; the failure says what each look saw. `look` gives `{ arc }`, `tap` taps the die, `gone` waits for the arc to be hidden.

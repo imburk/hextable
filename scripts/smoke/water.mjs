@@ -1,4 +1,4 @@
-import { scenario, wait, calm, state, open, playSolo, closeMenu, openMenu, tapAt, sleep, spawnNear, panelTab, waitShown } from './lib.mjs';
+import { scenario, wait, calm, state, open, playSolo, closeMenu, openMenu, tapAt, sleep, spawnNear, panelTab, waitShown, openAdvanced } from './lib.mjs';
 
 // ---------- the DM's water and tide controls (#854, docs/specs/fly-swim-control.md E3) ----------
 // As the DM, in solo: choose cells on the map by tapping, start a tide on them, see it in the list, end turns of a fight until it rises, stop it, and be told why a change is refused.
@@ -107,7 +107,7 @@ async function caveSmoke(browser, url) {
           await calm(page);
         });
         await run.do('with the room chosen the section says where its floor is, and that "to 5" is 145 ft of water; nothing runs off the side of the screen', async () => {
-          await openMenu(page, 'dm/map');
+          await openMenu(page, 'dm/map'); await openAdvanced(page);
           await wait(page, () => !!document.querySelector('#dm-water:not([hidden]) #water-region'));
           if ((await line('water-level')) || (await line('water-plan'))) throw new Error('a level or a plan with no cells chosen');
           await page.selectOption('#water-region', 'causeway');
@@ -159,7 +159,7 @@ export default async function water(browser, url) {
         let cells = [];
         await run.do('the Water section is on Map, sight and light, with no tide running', async () => {
           await open(page, url); await playSolo(page); await closeMenu(page); await calm(page);
-          await openMenu(page, 'dm/map');
+          await openMenu(page, 'dm/map'); await openAdvanced(page);
           await wait(page, () => !!document.querySelector('#dm-water:not([hidden]) #water-up'));
           if ((await tides(page)).length) throw new Error('a tide before anything was set');
           await shot(page, `water-${tag}-section`);
@@ -194,7 +194,7 @@ export default async function water(browser, url) {
             await tapAt(page, touch, p.x, p.y); await sleep(250);
           }
           await shot(page, `water-${tag}-picked`);
-          await openMenu(page, 'dm/map');
+          await openMenu(page, 'dm/map'); await openAdvanced(page);
           await wait(page, () => /3 cells chosen/.test(document.getElementById('water-count').textContent));
         });
         await run.do('Start a tide (up 5 ft to 5 ft): one tide of 3 cells, listed with Stop; nothing moves outside a fight', async () => {
@@ -229,7 +229,7 @@ export default async function water(browser, url) {
           await shot(page, `water-${tag}-risen`);
         });
         await run.do('Stop ends a tide that is still running (a new one on the same cells if it has ended)', async () => {
-          await openMenu(page, 'dm/map');
+          await openMenu(page, 'dm/map'); await openAdvanced(page);
           if (!(await tides(page)).length) {
             await page.fill('#water-to', '15'); await page.fill('#water-from', '5');
             await page.click('#water-tide');

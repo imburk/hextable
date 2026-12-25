@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { writeModelZip } from '../../packages/client/modulezip.js';
-import { scenario, wait, sleep, open, calm, spawnNear, openMenu, closeMenu, openTab, waitShown } from './lib.mjs';
+import { scenario, wait, sleep, open, calm, spawnNear, openMenu, closeMenu, openTab, waitShown, openAdvanced } from './lib.mjs';
 
 // ---------- a DM's model pack at a hosted table (docs/specs/model-packs.md, Decisions 2 and 4; #1844) ----------
 // A DM on a desktop and a player (at 1280x800, then at 390x844 with touch) at one table. The DM loads a small pack made here from the shipped CC0 files, through the panel under DM
@@ -60,7 +60,7 @@ async function host(browser, url, label, playerOpts) {
       });
 
       await run.do('the DM loads the pack in its panel: the table is sent the list, and the files for the creatures in play', async () => {
-        await openMenu(dm, 'dm/file');
+        await openMenu(dm, 'dm/file'); await openAdvanced(dm);
         await wait(dm, () => !document.getElementById('dm-models').hidden && document.getElementById('mp-status')?.textContent, null, 10000);
         await dm.setInputFiles('#mp-file', { name: 'smoke-host.zip', mimeType: 'application/zip', buffer: Buffer.from(zip, 'base64') });
         await wait(dm, () => /will load/.test(document.getElementById('mp-status').textContent), null, 30000);
@@ -122,7 +122,7 @@ async function host(browser, url, label, playerOpts) {
       });
 
       await run.do('the DM takes the pack off the table: the player\'s models go back to the theme\'s and pawns', async () => {
-        await openMenu(dm, 'dm/file');
+        await openMenu(dm, 'dm/file'); await openAdvanced(dm);
         await dm.evaluate(() => document.getElementById('mp-remove').scrollIntoView({ block: 'center' }));
         await dm.click('#mp-remove'); await dm.click('#mp-remove');
         await wait(dm, () => /No model pack is loaded/.test(document.getElementById('mp-status').textContent), null, 15000);
@@ -137,7 +137,7 @@ async function host(browser, url, label, playerOpts) {
         await (touch ? o.locator('#lobby-open').tap() : o.click('#lobby-open'));
         await (await chooser).setFiles({ name: `hextable-${code}-2026-12-15.json`, mimeType: 'application/json', buffer: Buffer.from(saved) });
         await wait(o, () => window.hextable?.state?.entities, null, 20000);
-        await openMenu(o, 'dm/file');
+        await openMenu(o, 'dm/file'); await openAdvanced(o);
         await wait(o, () => !document.getElementById('dm-models').hidden && /Saved with Smoke host pack \(version 1\)\. Load it to see its models\./.test(document.getElementById('mp-saved')?.textContent ?? ''), null, 15000);
         const shown = await o.evaluate(() => { const e = document.getElementById('mp-saved'), r = e.getBoundingClientRect(); return { vis: !e.hidden && r.width > 0, over: document.documentElement.scrollWidth > innerWidth }; });
         if (!shown.vis || shown.over) throw new Error(`the note is not shown, or the page scrolls sideways: ${JSON.stringify(shown)}`);

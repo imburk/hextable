@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { writeModelZip } from '../../packages/client/modulezip.js';
 import { KNIGHT, SHIELD, SWORD, TORCH, withHands } from '../../packages/server/test/modelpack-fixtures.js';
-import { scenario, wait, sleep, open, playSolo, calm, placeBeside, spawnNear, tapAt, closePanels, openMenu, openFold } from './lib.mjs';
+import { scenario, wait, sleep, open, playSolo, calm, placeBeside, spawnNear, tapAt, closePanels, openMenu, openFold, openAdvanced } from './lib.mjs';
 
 // ---------- creature models (docs/specs/renderer.md, Decision 4 and R12) ----------
 // The starter pack (packages/client/themes.js) draws the four heroes, goblins, skeletons and an ogre with glTF models from /models/, and the wolf as a
@@ -293,7 +293,7 @@ async function panel(browser, url, label, opts) {
         await wait(page, () => window.__R().actors.get('m1')?.pup?.id === 'goblin', null, 30000);
         const early = await page.evaluate(() => performance.getEntriesByType('resource').some((r) => /modelpanel\.js/.test(r.name)));
         if (early) throw new Error('modelpanel.js was fetched before the screen was opened');
-        await openMenu(page, 'dm/file');
+        await openMenu(page, 'dm/file'); await openAdvanced(page);
         await wait(page, () => !document.getElementById('dm-models').hidden && document.getElementById('mp-status')?.textContent, null, 10000);
         if (!/No model pack is loaded/.test(await text('#mp-status'))) throw new Error(`the status says "${await text('#mp-status')}"`);
         if ((await page.locator('#mp-remove:visible').count()) !== 0) throw new Error('Remove is shown with no pack');
