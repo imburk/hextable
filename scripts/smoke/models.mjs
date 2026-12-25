@@ -287,7 +287,7 @@ async function panel(browser, url, label, opts) {
       const text = (sel) => page.evaluate((q) => document.querySelector(q)?.textContent ?? '', sel);
       const lines = (sel) => page.evaluate((q) => [...document.querySelectorAll(`${q} li`)].map((l) => l.textContent), sel);
       const box = (sel) => page.evaluate((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { w: r.width, h: r.height, right: r.right, left: r.left }; }, sel);
-      await run.do('the panel is not loaded until DM tools\' Table file screen is opened', async () => {
+      await run.do('the panel is not loaded until DM tools\' Advanced row is opened', async () => {
         await open(page, url); await playSolo(page); await pin(page);
         await page.evaluate(() => { const h = window.hextable; h.dice.show = 'off'; h.act({ type: 'setting', key: 'autoEngage', value: false }); });
         await wait(page, () => window.__R().actors.get('m1')?.pup?.id === 'goblin', null, 30000);
