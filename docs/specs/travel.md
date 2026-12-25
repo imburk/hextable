@@ -1102,15 +1102,17 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
   someone with no flying Speed). `wind: 'against'` is given here, since wind is of the day and not of the route. `depart` is not built: the spec gave it no meaning. On a navigation map the group is those at the route's pin or at none.
 - **Pace** left out is Normal, or the most the terrain and the slowest allow. `journeyStep { pace }` chooses another on the way **(design choice)**. Someone slowed to half Speed on the way brings the group to Slow at the next step, and what is
   left of the way takes longer, unless the time was given. A rider counts at the mount's Speed.
-- **The day.** Hours travelled carry over to a journey begun within 24 hours of the last one's end with no Long Rest between (`s.world.walked`). A Short Rest lets the mounts gallop again; a Long Rest does too, and starts the count afresh. A push
+- **The day.** Hours travelled carry over to a journey begun within 24 hours of the last one's end with no Long Rest between (`s.world.walked`). The hour a mount has galloped is
+  kept with the mount (`s.world.galloped`), through the end of the journey too, until a Short or Long Rest of the group or of its rider; a Long Rest of the group starts the count of hours afresh. A push
   is an hour at a time, or `hours`. Everyone of the party on the way saves; a mount that is not of the party does not. A vessel of 24 hours a day begins its next day by itself and sails on through its passengers' rests; one of more than 8 and
-  less than 24 stops at its hours, and may be pushed with no saves.
+  less than 24 stops at its hours, and may be pushed with no saves; one of fewer hours a day may be pushed too, with saves from the ninth hour. A pace is the DM's: a player cannot end its effect.
+  Riders are set down apart from their mounts as on any arrival, so they mount again on the road before they gallop (DEBT T422).
 - **`journeyEnd { arrive: 'time' }`** passes what is left in one stretch, with no camps, saves or food notes; `'now'` passes nothing. After `false`, `loadMap { node }` (which ends the journey) or a `journeyStep`. Other moves of the table, `place` on or off the
   road, a plain `loadMap` and a new world are refused while a journey is under way.
 - **The map** of a vessel or a place nobody has been to is lent by the transport (`ctx.nodeMap`, as for a portal), not put in the action (Decision 2 had `journey` in `FILLED`): which action arrives is known only once the time is counted.
 - **A stale place** they come to is asked about in the step that would arrive, and nothing of that step happens until it is answered with `stale: 'keep'` or `'edit'`. To reset it, `resetPlace` first.
-- **Players** may send none of the three, and are told nothing but that. They are sent `journeyBegan { ids, pace }`, `journeyPace { pace }`, `journeyed { minutes }`, `journeyEnded { how: 'stopped' }` and the arrival, and the view's `journey` where they
-  know the route. The road scene is "On the road", with where to only if they know the place already; the route is then known from the start, else once they arrive.
+- **Players** may send none of the three, and are told nothing but that. They are sent `journeyBegan { ids, pace }`, `journeyPace { pace }`, `journeyed { minutes }`, `journeyEnded { how: 'stopped' }` and the arrival, and the view's `journey` where the
+  atlas they are sent has the route. The road scene is "On the road", with where to only if they know the place already; the route is then known from the start, else once they arrive.
 - **A vessel** is parked with `at`, the place it brought them to; the engine does not refuse a route aboard one that lies elsewhere.
 
 ## What stays manual

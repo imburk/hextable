@@ -15,6 +15,7 @@
 //   s.journey: null | a journey under way (W6; engine/journeys.js says its fields). While one is, the place in play is the vessel it is aboard, or the road: `ROAD`, a scene node of the
 //             engine's own that is in no world's index, so that nothing numbers it, names it to a player or saves it with the world.
 //   s.world.walked: { [creature id]: { minutes, at } }: how long a creature had travelled that day when its last journey ended, and the clock then; a Long Rest takes it away.
+//   s.world.galloped: { [mount id]: true }: mounts that have galloped since their last Short or Long Rest.
 //
 // A table that has never used a world has `world: null, place: null, parked: {}, journey: null` (or, made by
 // `newGame`, none of the four): everything here reads an absent field as empty.

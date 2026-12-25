@@ -1211,7 +1211,8 @@ export const handlers = {
     if (ctx.role !== 'dm' && !own && (!src || unknown(s, src)) && !fx.parts.some((p) => s.entities[p.target] && !unknown(s, s.entities[p.target]))) fail('No such effect.');
     // A glyph the party does not know of is no effect to them: the answer is the one for an id that names nothing.
     if (ctx.role !== 'dm' && fx.glyph && !glyphKnown(s, fx)) fail('No such effect.');
-    ctx.role === 'dm' || own || fail(`${fx.name} isn't yours to end.`);
+    // The pace of a journey (engine/journeys.js) is laid on its travellers and is no choice of theirs: the DM's to change, though each one's effect names the traveller itself as its source.
+    ctx.role === 'dm' || (own && !fx.journey) || fail(`${fx.name} isn't yours to end.`);
     // `target` (#1367): the DM ends only what the effect changes about one creature's rolls (its modifier parts), and the spell goes on (Heat Metal: a creature that failed its save and could drop the object has no
     // Disadvantage). The DM's alone: a caster ends the whole spell. An effect with nothing left on anyone afterwards ends, as one whose parts all ran out does (unless its parts say the spell outlives them: `ends.keeps`).
     if (a.target !== undefined) {

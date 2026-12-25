@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { apply } from "../src/engine.js";
 import { startEffect } from "../src/durations.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
-import { knownOf, showPlace } from "../src/known.js";
+import { knownOf, showPlace, showRoute } from "../src/known.js";
 import { modifiers } from "../src/modifiers.js";
 import { pinOf, ROAD } from "../src/places.js";
 import { newGame } from "../src/scenario.js";
@@ -132,7 +132,15 @@ test("mounts gallop for one hour at twice the distance, only when everyone rides
     ok({ type: "mount", actor: id, mount: Object.values(s.entities).at(-1).id });
   }
   const t0 = s.clock; ok({ type: "journeyStep", gallop: true }); assert.deepEqual([s.clock - t0, s.journey.done, s.journey.today], [60, 120, 60]);
-  no({ type: "journeyStep", gallop: true }, /need a Short or Long Rest/); ok({ type: "shortRest" }); ok({ type: "journeyStep", gallop: true }); assert.equal(s.journey.done, 240);
+  no({ type: "journeyStep", gallop: true }, /need a Short or Long Rest/); ok({ type: "journeyEnd", arrive: false });
+  // The journey ended and another begun: the mounts are no fresher; a new horse is, and a rest of the group makes them all so.
+  // (An arrival sets riders and mounts down apart, DEBT T422, so they mount again.)
+  const mounts = Object.values(s.entities).filter((e) => /^Horse/.test(e.name)).map((e) => e.id);
+  const ride = () => PARTY.forEach((id, i) => { s.entities[id].pos = { q: 4 * i - 8, r: 0, z: 0 }; s.entities[mounts[i]].pos = { q: 4 * i - 7, r: 0, z: 0 }; ok({ type: "mount", actor: id, mount: mounts[i] }); });
+  ok({ type: "loadMap", node: "keep" }); ok({ type: "journey", route: "ride", who: [...PARTY, ...mounts] }); ride(); no({ type: "journeyStep", gallop: true }, /need a Short or Long Rest/);
+  assert.deepEqual(Object.keys(s.world.galloped).sort(), [...mounts].sort());
+  ok({ type: "shortRest", ids: ["fighter"] }); assert.equal(Object.keys(s.world.galloped).length, 3, "the fighter's horse rested with its rider"); no({ type: "journeyStep", gallop: true }, /need a Short or Long Rest/);
+  ok({ type: "shortRest" }); assert.equal(s.world.galloped, undefined); ok({ type: "journeyStep", gallop: true }); assert.equal(s.journey.done, 120);
 });
 
 test("a vessel: its own speed and the current, no pace, on its own map, 24 hours a day with no saves; it lies where it brought them", () => {
@@ -182,4 +190,33 @@ test("players are sent the journey only where they know the route, a road with n
 
 test("the day's food and water go by size", () => {
   assert.match(needsText([{ name: "A", size: "small" }, { name: "B", size: "medium" }, { name: "H", size: "large" }, { name: "T", size: "tiny" }]), /A, B: 1 pound of food and 1 gallon of water each\. H: 4 pounds of food and 4 gallons of water\. T: 1\/4 pound/);
+});
+
+test("a player cannot end the pace they travel at: only the DM may", () => {
+  const { s, ok, no } = river(); ok({ type: "journey", route: "road" });
+  const fx = s.effects.find((x) => x.journey && x.source === "rogue"); assert.equal(s.entities.rogue.owner, "pat");
+  no({ type: "endEffect", effect: fx.id }, /isn't yours to end/, PAT); assert.equal(how(s, "rogue", "stealth"), "dis");
+  ok({ type: "endEffect", effect: fx.id }); assert.equal(how(s, "rogue", "stealth"), "normal");
+});
+
+test("a vessel of four hours a day may be pushed with no saves until past the eighth hour", () => {
+  const { s, ok, no } = river({}, (p) => { Object.assign(p.routes.find((r) => r.id === "stream"), { hoursPerDay: 4.5 }); });
+  ok({ type: "journey", route: "stream" }); ok({ type: "journeyStep" }); assert.equal(s.journey.today, 270); no({ type: "journeyStep" }, /push on/);
+  assert.equal(of(ok({ type: "journeyStep", push: true }), "save").length, 0); assert.equal(s.journey.today, 330);
+  assert.equal(of(ok({ type: "journeyStep", push: true, hours: 2.5 }), "save").length, 0, "the eighth hour itself asks for none"); assert.equal(s.journey.today, 480);
+  assert.deepEqual([...new Set(of(ok({ type: "journeyStep", push: true }), "save").map((e) => e.dc))], [11]);
+});
+
+test("a world loaded again keeps the hours travelled and the mounts that galloped", () => {
+  const { s, ok, pack } = river(); ok({ type: "journey", route: "road" }); ok({ type: "journeyStep", hours: 5 }); ok({ type: "journeyEnd", arrive: "now" });
+  s.world.galloped = { horse: true }; const walked = structuredClone(s.world.walked); assert.equal(walked.rogue.minutes, 300);
+  ok({ type: "worldIndex", index: { ...indexOf(pack), hash: "a".repeat(64) } }); assert.deepEqual(s.world.walked, walked); assert.deepEqual(s.world.galloped, { horse: true });
+  ok({ type: "journey", route: "road" }); assert.equal(s.journey.today, 300);
+});
+
+test("a journey on a route the atlas leaves out, its far pin not known, is not in the view either", () => {
+  const { s, ok } = river({}, (p) => { p.nodes[0].pins.push({ id: "p-far", at: [100, 100], name: "CANARY pin" }); p.routes.push({ id: "trek", node: "continent", from: "p-keep", to: "p-far", mode: "foot", miles: 60 }); });
+  ok({ type: "leave" }); assert.equal(showRoute(s, { route: "trek" }), null); ok({ type: "journey", route: "trek" });
+  let v = view(s, PAT); assert.deepEqual([v.journey, v.atlas.routes, v.scene.title], [undefined, [], "On the road"]); assert.ok(!json(v).includes("CANARY"));
+  assert.equal(showPlace(s, { node: "continent", pin: "p-far" }), null); v = view(s, PAT); assert.equal(v.journey.route, v.atlas.routes[0].id);
 });

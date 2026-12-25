@@ -7,8 +7,8 @@
 //                       total, done, today,      // minutes: of the whole way, behind them, and travelled since the last Long Rest
 //                       limit,                   // minutes in a travel day: 8 hours, or a vessel's own
 //                       told,                    // the DM has been told of this day's food and water
-//                       gallop,                  // the mounts' hour at twice the distance is spent until a rest
 //                       stopped: null | 'day' | 'dm' }
+//   s.world.galloped: { [mount id]: true }: mounts whose hour at twice the distance is spent, on this journey or one before it, until they have had a Short or Long Rest (rests.js).
 import { effectsOf, startEffect, useUp } from '../durations.js';
 import { derive } from '../derive.js';
 import { immuneTo, speedOf } from '../modifiers.js';
@@ -188,7 +188,8 @@ export const handlers = {
     const limit = paced ? DAY_MINUTES : Math.min(DAY, Math.max(1, Math.round((r.hoursPerDay ?? 8) * 60)));
 
     // They set out: the place they leave is parked with whoever stays, and they are aboard, or on the road.
-    const scene = { title: titleOf(s, end), image: pictureOf(s, s.place) }, known = !!knownOf(s)?.nodes.includes(end.node);
+    const scene = { title: titleOf(s, end), image: pictureOf(s, s.place) }, k = knownOf(s);
+    const known = !!k?.nodes.includes(end.node) && (end.node !== start.node || (k.pins[end.node] ?? []).includes(end.pin));
     const today = Math.max(0, ...party(s, going).map((e) => { const w = s.world.walked?.[e.id]; return w && s.clock - w.at < DAY ? w.minutes : 0; }));
     if (vessel) {
       isBattle(vessel) || fail(`${placeName(s, r.aboard)} is not a vessel with a map.`);
@@ -196,7 +197,7 @@ export const handlers = {
       arrive(s, { stale: a.stale, map: lent(s, r.aboard, ctx) }, ev, { to: r.aboard, ids: [...going] });
     } else arrive(s, {}, ev, { to: ROAD, ids: [...going], road: true });
     if (s.world.walked) { for (const id of going) delete s.world.walked[id]; if (!Object.keys(s.world.walked).length) delete s.world.walked; }
-    s.journey = { dir, route: r.id, to: end, travellers: [...going], pace, mph, total, done: 0, today, limit, told: false, gallop: false, stopped: null };
+    s.journey = { dir, route: r.id, to: end, travellers: [...going], pace, mph, total, done: 0, today, limit, told: false, stopped: null };
     s.journey.travellers = [...onTheWay(s)];              // and any of the party who were aboard already
     putPace(s);
     if (!vessel) roadScene(s, scene, ev);
@@ -234,21 +235,23 @@ export const handlers = {
     if (a.gallop) {
       r.mode === 'mount' || fail('Only a party on mounts can gallop.');
       party(s, j.travellers).every((e) => e.riding?.on || e.rider) || fail('Not everyone is riding: mounts gallop only when the whole group rides.');
-      !j.gallop || fail('The mounts have galloped: they need a Short or Long Rest first.');
+      const mounts = party(s, j.travellers).map((e) => e.riding?.on).filter((id) => typeof id === 'string');
+      !mounts.some((id) => s.world.galloped?.[id]) || fail('The mounts have galloped: they need a Short or Long Rest first.');
       a.hours === undefined || fail('Mounts gallop for one hour: give no hours.');
       const minutes = Math.min(60, j.limit - j.today, Math.ceil((j.total - j.done) / 2));
-      j.gallop = true;
+      for (const id of mounts) (s.world.galloped ??= {})[id] = true;
       if (minutes > 0) go(minutes, minutes * 2);
       left = 0;
     }
     while (left > 0 && j.done < j.total && party(s, j.travellers).length) {
       if (j.today >= j.limit && !a.push) { if (!around || left === Infinity) break; j.today = 0; j.told = false; }
-      const past = j.today >= j.limit, room = past ? 60 - ((j.today - j.limit) % 60) : j.limit - j.today;
+      const past = j.today >= j.limit, room = !past ? j.limit - j.today : j.today < DAY_MINUTES ? DAY_MINUTES - j.today : 60 - ((j.today - DAY_MINUTES) % 60);
       const minutes = Math.min(left, room, j.total - j.done);
       go(minutes, minutes);
       if (j.today >= j.limit) dayOver(s, ev);
       // The saves are the walkers': passengers of a vessel that sails longer than 8 hours a day do not push themselves (a design choice of the spec).
-      if (past && j.limit <= DAY_MINUTES && (j.today - DAY_MINUTES) % 60 === 0) tire(s, ev);
+      // A vessel's own day may be shorter than 8 hours: pushed past it, nobody saves before the ninth hour.
+      if (past && j.limit <= DAY_MINUTES && j.today > DAY_MINUTES && (j.today - DAY_MINUTES) % 60 === 0) tire(s, ev);
     }
     if (j.done >= j.total && party(s, j.travellers).length) {
       ev.push({ type: 'journeyed', minutes: passed, done: j.done, total: j.total, today: j.today, stop: null });

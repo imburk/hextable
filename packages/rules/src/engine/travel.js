@@ -445,6 +445,7 @@ function worldIndex(s, a, ctx, ev) {
   count <= TRAVEL_LIMITS.nodes || fail(`With the places made or kept at this table, the world would have ${count} places; a world has at most ${TRAVEL_LIMITS.nodes}.`);
   if (old?.at) next.at = structuredClone(old.at);
   if (old?.came) next.came = structuredClone(old.came);
+  for (const k of ['walked', 'galloped']) if (old?.[k]) next[k] = structuredClone(old[k]);      // what the day's travel has cost the creatures of the table (engine/journeys.js)
   // The sigils creatures know are the table's: kept through a new pack, but only those circles the new pack still has (with a sigil).
   const lost = [];
   if (isRec(old?.sigils)) {

@@ -26,7 +26,7 @@ import { viewPrompt } from './view-events.js';
 import { viewShops } from './view-shops.js';
 import { shownMap } from './view-map.js';
 import { viewEffects, zoneAliases } from './view-zones.js';
-import { atlasField, journeyField, offWatcher, placesView } from './view-places.js';
+import { atlasField, offWatcher, placesView } from './view-places.js';
 export { classify, healthOf, controlledBy, unseenTurns } from './view-seen.js';
 export { viewPrompt, viewEvents } from './view-events.js';
 export { viewShops, viewShopArea } from './view-shops.js';
@@ -293,7 +293,6 @@ function playerViewOf(state) {
     scene: viewScene(state),
     ...(sightRule(state) !== 'rooms' ? { sight: structuredClone(shown.sight) } : {}),
     ...atlasField(state),
-    ...journeyField(state),
     ...creditsField(state),
   };
 }

@@ -125,10 +125,13 @@ function openWindows(s, who, finished, after) {
 function restOnTheWay(s, minutes, who, rested, ev) {
   const j = s.journey;
   if (rested && s.world?.walked) { for (const id of rested) delete s.world.walked[id]; if (!Object.keys(s.world.walked).length) delete s.world.walked; }
-  if (!j) return;
-  const slept = new Set(who.map((e) => e.id));
-  if (Object.values(s.entities).some((e) => e.side === 'party' && !e.dead && !slept.has(e.id))) return;
-  j.gallop = false;
+  const slept = new Set(who.map((e) => e.id)), all = !Object.values(s.entities).some((e) => e.side === 'party' && !e.dead && !slept.has(e.id));
+  // The mounts that galloped (`s.world.galloped`, engine/journeys.js) rest with the group, or with their own riders when only some of it rests.
+  if (s.world?.galloped) {
+    for (const id of Object.keys(s.world.galloped)) if (slept.has(id) || (Object.hasOwn(s.entities, id) && (all || slept.has(s.entities[id].rider)))) delete s.world.galloped[id];
+    if (!Object.keys(s.world.galloped).length) delete s.world.galloped;
+  }
+  if (!j || !all) return;
   if (j.limit >= 1440) j.done = Math.min(j.total, j.done + minutes);
   if (!rested?.size) return;
   if (j.today > 0) dayOver(s, ev);
