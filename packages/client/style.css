@@ -79,8 +79,9 @@ body.editing #cam-fly, body.in-scene #cam-fly { display: none; }
 #cam-party { position: fixed; right: calc(12px + var(--inset-r, 0px) + var(--edge-r)); top: calc(50% - 204px); min-height: 44px; min-width: 44px; padding: 0 10px; background: var(--panel); border-color: var(--accent); font-weight: 700; }
 #cam-party[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); } #cam-party.off { opacity: .55; }
 body.editing #cam-party, body.in-scene #cam-party { display: none; }
-@media (max-width: 480px) { #cam-party { top: calc(38% - 204px); } }
-@media (max-width: 480px) { #cam-fly { top: calc(38% - 152px); } } #cam-fly[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); } #cam-fly.off { opacity: .55; }
+/* #2181: on a phone the hint bar (the column's banner) is nearly as wide as the screen: Party and Fly or Swim stand under it (--hint-bottom, app.js), not behind it. */
+@media (max-width: 480px) { #cam-party { top: max(calc(38% - 204px), calc(var(--hint-bottom, 0px) + 8px)); } }
+@media (max-width: 480px) { #cam-fly { top: max(calc(38% - 152px), calc(var(--hint-bottom, 0px) + 60px)); } } #cam-fly[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); } #cam-fly.off { opacity: .55; }
 /* The stepper of a flyer's height in the aim bar (fly-swim-control.md, "Picking a block"): 48 px, the sure way on a phone; and the list of places for those who do not use the picture. */
 #hint-step { display: inline-flex; align-items: center; gap: 4px; } #hint-step[hidden] { display: none; }
 #hint-ft { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }       /* #2084: a long floor name while placing is cut, never pushes the arrows off a phone (its whole name is the title) */
