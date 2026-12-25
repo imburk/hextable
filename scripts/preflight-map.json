@@ -2110,5 +2110,22 @@
     ],
     "smoke": [],
     "why": "uiscale.test.js reads every style sheet: the phone's safe area is read through --safe-* or --psafe-*, never env() (#2146: start.css; branch CI caught it, not preflight)"
+  },
+  {
+    "when": [
+      "packages/client/atlas.js",
+      "packages/client/atlas.css",
+      "packages/client/travel.js",
+      "packages/rules/src/view-places.js",
+      "packages/rules/src/engine/travel.js",
+      "packages/rules/src/engine/journeys.js"
+    ],
+    "tests": [
+      "packages/client/test/travel.test.js"
+    ],
+    "smoke": [
+      "travel"
+    ],
+    "why": "the atlas screen reads the DM's world and a player's atlas, and its buttons are the engine's travel actions (#2153)"
   }
 ]

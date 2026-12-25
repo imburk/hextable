@@ -1,0 +1,106 @@
+// The atlas as each seat reads it, and the words of travel (packages/client/travel.js; docs/specs/travel.md, W9). The client imports the rules as ./shared, so the test lays the two side by side in a temporary folder.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, cpSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'travel-'));
+mkdirSync(join(tmp, 'shared'));
+cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
+cpSync(join(here, '../travel.js'), join(tmp, 'travel.js'));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+const load = (p) => import(pathToFileURL(join(tmp, p)));
+const TR = await load('travel.js');
+const { apply } = await load('shared/engine.js');
+const { newGame } = await load('shared/scenario.js');
+const { view } = await load('shared/view.js');
+const { indexOf, nodeMapOf, fillMap } = await load('shared/worldpack.js');
+const { riverPack } = await import(pathToFileURL(join(here, '../../rules/test/fixtures/world-pack.js')));
+
+const pack = riverPack();
+pack.nodes[2].pins.push({ id: 'p-quay', at: [600, 1500], name: 'The quay' });
+pack.routes.push({ id: 'ferry', node: 'port', from: 'p-tavern', to: 'p-quay', mode: 'boat', minutes: 20 });
+const DM = { role: 'dm', userId: 'dm' };
+function play(...actions) {
+  const s = newGame({});
+  for (const a of [{ type: 'worldIndex', index: indexOf(pack, 'a'.repeat(64)) }, ...actions]) {
+    const r = apply(s, a.type === 'worldIndex' ? a : fillMap(s, a, pack), { ...DM, nodeMap: (id) => nodeMapOf(s, id, pack) });
+    assert.ok(r.ok, `${a.type}: ${r.error}`);
+  }
+  return s;
+}
+const player = (s) => view(s, { role: 'player', userId: 'u1' });
+
+test('no world, or none a player knows of: no atlas', () => {
+  assert.equal(TR.atlasOf(newGame({}), true), null);
+  assert.equal(TR.atlasOf(player(play()), false), null);
+});
+
+test('at the keep: the DM has every pin and the way out; a player has the keep alone, and no way out', () => {
+  const s = play({ type: 'loadMap', node: 'keep' }), dm = TR.atlasOf(s, true), pl = TR.atlasOf(player(s), false);
+  assert.deepEqual(dm.nodes.continent.pins.map((p) => [p.id, p.known]), [['p-keep', true], ['p-port', false]]);
+  assert.deepEqual(TR.waysOut(dm).map((w) => [w.route.id, w.dir, w.name]), [['road', 'to', 'The port city']]);
+  const port = dm.nodes.continent.pins[1];
+  assert.equal(TR.waysTo(dm, 'continent', port).length, 1, 'the road ends in the city below this pin');
+  assert.equal(TR.wayMinutes(dm, TR.waysOut(dm)[0]), 960);
+  assert.equal(TR.markersOn(dm, 'continent')[0].pin.id, 'p-keep');
+  const map = TR.mapFor(pl, pl.here);
+  assert.deepEqual(pl.nodes[map].pins.map((p) => p.name), ['The keep']);
+  assert.deepEqual(TR.waysOut(pl), []);
+  assert.ok(!JSON.stringify(pl).includes('port'));
+});
+
+test('a way of a day or less between two pins of one map is a step, not a journey', () => {
+  const at = TR.atlasOf(play({ type: 'loadMap', node: 'port' }), true);
+  assert.equal(TR.waysOut(at).filter((w) => w.route.id === 'ferry').length, 2);
+  assert.deepEqual(TR.journeysOut(at).map((w) => w.route.id), ['road'], 'the ferry is left out, the road back is not');
+});
+
+test('the travellers are drawn along the way, both ways; a view that does not say the way puts them in the middle and says it is not sure', () => {
+  const on = (s) => TR.travellerSpot(TR.atlasOf(s, true), 'continent');
+  const out = on(play({ type: 'loadMap', node: 'keep' }, { type: 'journey', route: 'road' }, { type: 'journeyStep', hours: 4 }));
+  assert.deepEqual([out.from.id, out.x, out.y], ['p-keep', 1210 + 1720 / 4, 840 + 870 / 4]);
+  const s = play({ type: 'loadMap', node: 'port' }, { type: 'journey', route: 'road', dir: 'back' }, { type: 'journeyStep', hours: 4 }), back = on(s);
+  assert.deepEqual([back.from.id, back.x], ['p-port', 2930 - 1720 / 4]);
+  const at = TR.atlasOf(s, true); at.journey.dir = null;
+  assert.equal(TR.travellerSpot(at, 'continent').sure, false);
+  assert.equal(TR.travellerSpot(at, 'continent').x, (1210 + 2930) / 2);
+  assert.deepEqual([TR.travellerSpot(at, 'continent', { node: 'port' }).from.id, TR.travellerSpot(at, 'continent', { node: 'port' }).x], ['p-port', back.x]);
+});
+
+test('the words: times, how far, the log, the watching band', () => {
+  assert.deepEqual([0, 20, 60, 150, 960].map(TR.timeText), ['no time', '20 min', '1 hour', '2 hours 30 min', '16 hours']);
+  assert.equal(TR.daysText(960), '2 days on the road'); assert.equal(TR.daysText(480), '');
+  assert.equal(TR.farText(0, 960), '16 hours to go'); assert.equal(TR.farText(480, 960), '8 hours of 16 hours');
+  const n = (id) => ({ a: 'Ada', b: 'Brenna' })[id];
+  assert.deepEqual(TR.travelWords({ type: 'jumped', name: 'The quay', ids: ['a', 'b'], minutes: 20 }, n), ['Ada and Brenna go to The quay (20 min).']);
+  assert.equal(TR.travelWords({ type: 'journeyBegan', ids: ['a'], pace: 'slow' }, n)[0], 'Ada sets out at a Slow pace.');
+  assert.equal(TR.travelWords({ type: 'journeyEnded', how: 'arrived' }, n), null, 'an arrival has its own line');
+  assert.equal(TR.travelWords({ type: 'placeStale', name: 'The keep' }, n), null, 'the DM alone is told of a stale place');
+  assert.equal(TR.watchingText({ entities: {} }), '');
+  const S = { watching: { mode: 'live', at: ['pl2'] }, atlas: { here: 'pl1', nodes: { pl1: { name: 'the keep' }, pl2: { name: 'the port city' } } }, entities: { a: { side: 'party', name: 'Ada' }, b: { side: 'party', name: 'Brenna' }, g: { side: 'foe', name: 'Goblin' } } };
+  assert.equal(TR.watchingText(S), 'Watching Ada and Brenna at the keep. Your characters are at the port city. What you watch is not what they know.');
+});
+
+test('a place that is stale, or goes stale on the way, is asked about however they arrive, and never answered for the DM', () => {
+  const far = play({ type: 'loadMap', node: 'keep' }, { type: 'loadMap', node: 'port' }, { type: 'advanceTime', minutes: 1440 * 9 }, { type: 'journey', route: 'road', dir: 'back' });
+  const end = (s, arrive, more) => { const c = structuredClone(s); return { ...apply(c, { type: 'journeyEnd', arrive, ...more }, DM), state: c }; };
+  assert.equal(TR.staleDays(end(far, 'now')), null, 'nine days: nothing to ask');
+  apply(far, { type: 'advanceTime', minutes: 1440 }, DM); apply(far, { type: 'advanceTime', minutes: 1440 }, DM);
+  assert.equal(far.parked.keep.stale !== null, true);
+  for (const how of ['now', 'time']) { assert.equal(TR.staleDays(end(far, how)), 11, how); assert.equal(end(far, how, { stale: 'keep' }).ok, true); }
+  assert.equal(TR.staleDays({ ok: false, error: 'Nobody is on a journey.' }), null);
+});
+
+test('a player is sent the size a map\'s pins are counted in, so both seats put a pin on the same spot', () => {
+  const s = play({ type: 'loadMap', node: 'keep' }), dm = TR.atlasOf(s, true).nodes.continent, pl = Object.values(TR.atlasOf(player(s), false).nodes).find((n) => n.kind === 'nav');
+  assert.deepEqual(pl.size, [4000, 3000]); assert.deepEqual(pl.size, dm.size); assert.deepEqual(pl.pins[0].at, dm.pins[0].at);
+});
+
+test('a split party is told pin by pin', () => {
+  const pins = [{ id: 'g', name: 'the gate' }, { id: 'q', name: 'the quay' }], at = { a: 'g', b: 'q', c: 'q', d: null }, say = (ids) => TR.standText(ids, (id) => at[id], pins, (id) => id.toUpperCase());
+  assert.equal(say(['a', 'b', 'c']), 'A is at the gate; B and C are at the quay');
+  assert.equal(say(['b', 'c']), 'B and C are at the quay'); assert.equal(say(['d']), 'D is here'); assert.equal(say(['a', 'd']), 'A is at the gate; D is at no pin');
+});

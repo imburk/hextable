@@ -28,6 +28,7 @@ export function atlasView(state) {
     if (up) o.parent = up;
     if (n.kind === 'nav') {
       if (typeof n.image === 'string') o.image = n.image;                    // the picture's file, which the server lets them fetch with the node
+      if (Array.isArray(n.size)) o.size = [...n.size];                      // the pixels its pins are counted in, which need not be the picture's own (#2153)
       o.pins = (k.pins[id] ?? []).flatMap((pid) => {
         const p = (Array.isArray(n.pins) ? n.pins : []).find((x) => x?.id === pid);
         if (!p) return [];
