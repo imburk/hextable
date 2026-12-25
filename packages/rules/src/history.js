@@ -517,6 +517,10 @@ function describeStepOf(action, events, before, after) {
     case 'enter': label = { label: `${names(ev('arrived')?.ids, name)} went into ${place(ev('arrived'))}`, shown: told(names(ev('arrived')?.ids, name, true), 'went in') }; break;
     case 'leave': label = { label: `${names(ev('arrived')?.ids, name)} went out to ${place(ev('arrived'))}`, shown: told(names(ev('arrived')?.ids, name, true), 'went out') }; break;
     case 'jump': label = { label: `${names(ev('jumped')?.ids, name)} went to ${ev('jumped')?.name ?? 'another pin'}`, shown: told(names(ev('jumped')?.ids, name, true), 'moved on') }; break;
+    // Journeys (W6). Where the road goes is named for the DM only.
+    case 'journey': label = { label: `The party set out for ${ev('journeyBegan')?.place ?? 'another place'}`, shown: 'The party set out' }; break;
+    case 'journeyStep': label = ev('arrived') ? { label: `The party arrived at ${place(ev('arrived'))}`, shown: 'The party arrived' } : 'The party travelled on'; break;
+    case 'journeyEnd': label = ev('arrived') ? { label: `The party arrived at ${place(ev('arrived'))}`, shown: 'The party arrived' } : 'The party stopped on the way'; break;
     case 'goTo': label = { label: `The table cut to ${place(ev('cut'))}`, shown: 'The table cut to another place' }; break;
     case 'forgetPlace': label = { label: `${place(ev('placeForgotten'))} was let go`, shown: null }; break;
     case 'keepPlace': label = { label: `${place(ev('placeKept'))} was kept as it was left`, shown: null }; break;

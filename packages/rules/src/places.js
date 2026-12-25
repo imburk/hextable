@@ -12,7 +12,9 @@
 //   s.place:  null | the id of the node in play (null: the map in play is not a place of a world)
 //   s.parked: { [id]: { map, entities, effects, scene, encounter: null, pending: null, since, kept, stale } }
 //             (and `sinceOf: { [creature id]: clock }` for a creature there that was parked from another time than `since`)
-//   s.journey: null (journeys are W6)
+//   s.journey: null | a journey under way (W6; engine/journeys.js says its fields). While one is, the place in play is the vessel it is aboard, or the road: `ROAD`, a scene node of the
+//             engine's own that is in no world's index, so that nothing numbers it, names it to a player or saves it with the world.
+//   s.world.walked: { [creature id]: { minutes, at } }: how long a creature had travelled that day when its last journey ended, and the clock then; a Long Rest takes it away.
 //
 // A table that has never used a world has `world: null, place: null, parked: {}, journey: null` (or, made by
 // `newGame`, none of the four): everything here reads an absent field as empty.
@@ -34,7 +36,9 @@ const EPS = 1e-6;                                         // the clock counts ro
 
 export const isBattle = (node) => node?.kind === 'map' || node?.kind === 'vessel';
 const own = (o, k) => !!o && typeof o === 'object' && typeof k === 'string' && Object.hasOwn(o, k);
-export const nodeOf = (s, id) => (own(s.world?.nodes, id) ? s.world.nodes[id] : null);
+export const ROAD = '@road';                              // no id of a pack or of the table can be this (lower-case kebab)
+const ROAD_NODE = Object.freeze({ id: ROAD, kind: 'scene', name: 'the road' });
+export const nodeOf = (s, id) => (own(s.world?.nodes, id) ? s.world.nodes[id] : id === ROAD ? ROAD_NODE : null);
 export const parkedOf = (s, id) => (own(s.parked, id) ? s.parked[id] : null);
 // A parked record that holds a battle map (a holding map never goes stale, and is not counted toward the cap).
 export const battleRecord = (rec) => !!rec?.map && !rec.map.holding;

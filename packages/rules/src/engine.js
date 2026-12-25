@@ -31,6 +31,7 @@ import { handlers as rests } from './engine/rests.js';
 import { handlers as dm } from './engine/dm.js';
 import { handlers as companions } from './engine/companions.js';
 import { handlers as travel } from './engine/travel.js';
+import { handlers as journeys } from './engine/journeys.js';
 import { handlers as trade, settleShops } from './engine/trade.js';
 import { handlers as legendary, BETWEEN_REFUSAL, settleWindow } from './engine/legendary.js';
 // What the engine exports lives in engine/ by domain (see CLAUDE.md, Engine layout); importers
@@ -58,7 +59,7 @@ export { opportunityAttack };
 
 // Every action's handler, from the domain modules in engine/ (CLAUDE.md, Engine layout). An action
 // type is defined in one module only: if two defined it, the later spread would win silently.
-const handlers = buildHandlers([movement, attacks, casting, features, characters, rests, dm, companions, travel, trade, legendary, {
+const handlers = buildHandlers([movement, attacks, casting, features, characters, rests, dm, companions, travel, journeys, trade, legendary, {
   // { type: 'react', prompt, take: reactionId | null, slot?, n?, mode? }: the answer to the reaction an action
   // is waiting on (`pending`; reactions.js). Given by the reacting creature's controller or the DM
   // (the DM's answer overrides). `prompt` is the number it was asked under, so an answer to an
@@ -242,7 +243,7 @@ function dispatch(s, action, ctx, ev) {
 // (it plays every type with the terrain frozen). A new action that edits tiles or walls in place MUST be added here.
 // The maps of parked places (docs/specs/travel.md, Decision 5) are never changed in place by any action (a reset puts a
 // new map in whole), so their terrain is held by reference for every action, as the map in play's is.
-export const TERRAIN_ACTIONS = new Set(['mapEdit', 'loadMap', 'enter', 'leave', 'goTo']);      // the last three put another place's map in play (engine/travel.js)
+export const TERRAIN_ACTIONS = new Set(['mapEdit', 'loadMap', 'enter', 'leave', 'goTo', 'journey', 'journeyStep', 'journeyEnd']);      // from `enter` on they put another place's map in play (engine/travel.js, engine/journeys.js)
 const BY_REFERENCE = ['levels', 'walls'];
 const isMap = (m) => !!m && typeof m === 'object' && !Array.isArray(m);
 const lighten = (m) => { const rest = {}; for (const k of Object.keys(m)) if (!BY_REFERENCE.includes(k)) rest[k] = m[k]; return rest; };

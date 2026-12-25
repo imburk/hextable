@@ -5,7 +5,7 @@ import { controllerOf, homebrewBlock } from './engine.js';
 import { partyFields } from './view-fields.js';
 import { acShown, controlledBy, isDM, scrub, seenRecord } from './view-seen.js';
 
-export { atlasField, nodeIn, partyParked, placesView };
+export { atlasField, journeyField, nodeIn, partyParked, placesView };
 // ---------- the places of a world (docs/specs/travel.md, Decisions 4, 5 and 12; build row W4) ----------
 // What players are sent of an atlas, by allow list. With no world none of this adds a key: the view is the view it always was.
 // Whether `id` is a creature of the party that is kept in a place that is not in play (so not in `state.entities`).
@@ -93,6 +93,16 @@ export function atlasView(state) {
 }
 
 const atlasField = (state) => { const a = hasWorld(state) ? atlasView(state) : null; return a ? { atlas: a } : {}; };
+
+// The journey under way (Decision 12; engine/journeys.js): only on a route the players know, by the id they were given, and only who of the party is on it, how, and how far, in hours. Never where the next check
+// falls, the encounter table, why they stopped, nor (the route being unknown) that there is a route at all: then the road scene and the clock are all that is told.
+const inHours = (m) => Math.round((m / 60) * 100) / 100;
+function journeyField(state) {
+  const j = state.journey, route = j && hasWorld(state) ? playerRoute(state, j.route) : null;
+  if (!route) return {};
+  const mode = (state.world.routes ?? []).find((x) => x?.id === j.route)?.mode;
+  return { journey: { route, ...(mode !== undefined ? { mode } : {}), pace: j.pace, travellers: j.travellers.filter((id) => Object.hasOwn(state.entities, id) && state.entities[id].side === 'party'), done: inHours(j.done), total: inHours(j.total), stopped: j.stopped !== null } };
+}
 
 // Where this player's characters are: in the place in play, and in which parked places (the real ids). A creature is theirs by
 // `controllerOf`, as the homebrew rules read it, in the place it is kept in.

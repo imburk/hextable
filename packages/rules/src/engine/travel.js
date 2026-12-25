@@ -11,11 +11,12 @@ import { key } from '../grid.js';
 import { concealed } from '../space.js';
 import {
   arrivalSpots, battleRecord, CAP_TEXT, crossedBattles, crossedRecord, depthOf, effectFate, emptyWorld, goingWith, isBattle, marchOrder, NODE_KINDS, nodeIdFor,
-  nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS,
+  nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, ROAD, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS,
 } from '../places.js';
 import { indexProblem } from '../worldpack.js';
 import { knownOf, NO_SUCH_PLACE, showPlace as makeKnown, showRoute as routeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
 import { DAY_MINUTES, routeMinutes, routesBetween, scaleMinutes } from '../travelrules.js';
+import { endRoadScene } from '../scenes.js';
 import { RuleError } from '../rng.js';
 import { sightRule, unknown } from '../vision.js';
 import { able, control, controllerOf, endRest, ent, fail, up } from './shared.js';
@@ -40,7 +41,7 @@ function readMap(doc) {
 }
 function nodeNamed(s, id) {
   typeof id === 'string' || fail('Name a place by its id.');
-  return nodeOf(s, id) || fail(`There is no place "${id}" in this world.`);
+  return (id !== ROAD && nodeOf(s, id)) || fail(`There is no place "${id}" in this world.`);
 }
 
 // The `stale` answer an action carries into a stale place (Decision 5): refused with the question until it has one.
@@ -259,14 +260,17 @@ function answerStale(s, id, rec, answer, plan, ev) {
 // node) or `pin` (a navigation node). The place they leave is parked with whoever stays (or, if it is not a place of the
 // world, thrown away as `loadMap` throws a map away: then the whole party must go). Every check is made before anything
 // changes. `a` is the action, for its `map` and `stale`. `portal`: an arrival by a portal or spell (W8), see below.
-export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = false }) {
+// `road`: onto the road of a journey (engine/journeys.js); nobody "arrives" there, so no such event is told. The road itself is never parked: everyone of the party goes on from it together, and who else is there is
+// left behind, with the DM told.
+export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = false, road = false }) {
   noFight(s);
   !s.journey || fail('The party is on a journey: end it first.');
-  const node = nodeNamed(s, to), name = placeName(s, to), from = s.place ?? null;
+  const node = road ? nodeOf(s, to) : nodeNamed(s, to), name = placeName(s, to), from = s.place ?? null;
   to !== from || fail(`The table is already at ${name}.`);
   const going = movers(s.entities, ids);
   if (from === null) partyIn(s.entities).every((x) => going.has(x)) || fail('The map in play is not a place of the world: the whole party goes together. Add it as a place first (nodeAdd with here) to leave someone there.');
-  const t = targetOf(s, to, node, a);
+  const t = targetOf(s, to, node, a), lone = from === ROAD ? Object.values(s.entities).filter((e) => !going.has(e.id) && !e.dead).map((e) => e.name) : [];
+  from !== ROAD || partyIn(s.entities).every((x) => going.has(x)) || fail('The party is on the road: everyone goes on together.');
   // A creature that arrives by a portal or a spell the DM was not at the table for (the `travel` step, W8) goes in with the
   // place kept as left, the mark cleared and the DM told: the engine may not choose to reset for them.
   const answer = portal && t.rec?.stale !== null && t.rec?.stale !== undefined ? 'portal' : staleGate(s, to, t.rec, a);
@@ -284,7 +288,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   const spots = spotsFor(plan ? plan.map : t.map, order, entry, there.filter((e) => !hid.includes(e)));
   const shared = hid.filter((e) => spots.some((p) => key(p) === key(e.pos))).map((e) => e.name);
   const stays = new Set(Object.keys(s.entities).filter((x) => !going.has(x)));
-  const parking = from !== null && (!s.map.holding || stays.size > 0 || !!s.scene);
+  const parking = from !== null && from !== ROAD && (!s.map.holding || stays.size > 0 || !!s.scene);
   capCheck(s, { parkingFrom: parking && !s.map.holding, unparking: battleRecord(t.rec) && !crossedRecord(t.rec), adding: false });   // the place arrived at is in play, not parked
   // Nothing has changed so far. Now: out of the place in play,
   // A map that is not a place of the world is thrown away with whoever stays on it: no `afterEnd` runs on them as their effects end here.
@@ -316,15 +320,32 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   // and the movers set down.
   join(s, s, { creatures: order, effects: out.effects }, spots, battle ? null : pin);
   if (battle) ((s.world ??= emptyWorld()).came ??= {})[to] = entry;
+  if (from === ROAD) pruneSigils(s);
   ev.push({ type: 'map', map: s.map.id, name: s.map.name });
-  ev.push({ type: 'arrived', node: to, name, from, ids: [...going], ...(entry !== null ? { entry } : {}), ...(pin !== null ? { pin } : {}) });
+  if (!road) ev.push({ type: 'arrived', node: to, name, from, ids: [...going], ...(entry !== null ? { entry } : {}), ...(pin !== null ? { pin } : {}) });
   if (shared.length) ev.push({ type: 'manual', actor: order[0].id, name: 'Arrival', partial: true, text: `${shared.join(', ')} stands where the party was set down at ${name}: the party did not know of ${shared.length === 1 ? 'it' : 'them'}, so they share a cell. Move ${shared.length === 1 ? 'it' : 'them'} or the party as you judge.` });
+  if (lone.length) ev.push({ type: 'manual', actor: null, name: 'Left on the road', partial: true, text: `${lone.join(', ')} did not set out with the travellers, and stayed on the road: the engine keeps nobody there. Add ${lone.length === 1 ? 'it' : 'them'} again at ${name} if you want ${lone.length === 1 ? 'it' : 'them'}.` });
   lookAround(s, ev);
+}
+
+// ---------- the end of a journey (Decision 6, W6) ----------
+// The lasting effects of the travellers' pace (engine/journeys.js puts them on) are the journey's and go with it, told by its events: they hold nothing but modifiers, so nothing is left to undo.
+export const endPace = (s) => { if (effectsOf(s).some((fx) => fx.journey)) s.effects = s.effects.filter((fx) => !fx.journey); };
+// The journey is over: its effects and its road scene end, and how long each of the party has travelled today is kept for the next one (`s.world.walked`). The travellers are still where the journey was played.
+export function closeJourney(s, ev) {
+  const j = s.journey;
+  endPace(s);
+  if (j.today > 0) for (const id of partyIn(s.entities)) (s.world.walked ??= {})[id] = { minutes: j.today, at: s.clock };
+  s.journey = null;
+  if (s.place === ROAD) endRoadScene(s, ev);
+  return j;
 }
 
 // `loadMap { node, entry?, who?, stale?, map? }` (engine/dm.js sends it here): the party, or `who`, goes to `node`.
 export function loadNode(s, a, ctx, ev) {
   const ids = named(s.entities, a.who, partyIn(s.entities));
+  // Travellers the DM has stopped on the way (`journeyEnd { arrive: false }`) may be set down anywhere: their journey is over.
+  if (s.journey?.stopped === 'dm') { const j = closeJourney(s, ev); ev.push({ type: 'journeyEnded', route: j.route, how: 'left' }); }
   arrive(s, a, ev, { to: a.node, ids, entry: a.entry ?? null });
 }
 
@@ -354,6 +375,7 @@ export function placeIn(s, a, ctx, ev, opts = {}) {
   !(pin !== null && node.kind !== 'nav') || fail(`${name} is not a navigation map: it has no pins.`);
   pin === null || (node.pins ?? []).some((p) => p.id === pin) || fail(`${name} has no pin "${pin}".`);
   const inPlay = to === s.place;
+  !s.journey || (fromKey === null) === inPlay || fail('The party is on a journey: end it first.');
   const rec = inPlay ? null : parkedOf(s, to);
   // `opts.map`: the pack's map of a place nobody has visited, lent by a portal's crossing (engine/crossing.js, from `ctx.nodeMap`); a `place` action never carries one.
   const fresh = battle && !inPlay && !rec && opts.map !== undefined ? readMap(opts.map) : null;
