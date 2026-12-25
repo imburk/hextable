@@ -356,7 +356,7 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
       if (chooser) offer(sheet); else drawManager();
       return ''; } }) });
     const imp = el('button', { type: 'button', id: 'mc-import', text: 'Import a file', disabled: list.length >= LIMITS.saved, onclick: () => fileInput.click() });
-    const fg = FG.button('Import a Fantasy Grounds file', { use: chooser ? keepAndOffer : keepOnly });
+    const fg = FG.button('Import a Fantasy Grounds file', { use: chooser ? keepAndOffer : keepOnly, offer: !!chooser });
     fg.id = 'mc-fg'; fg.disabled = list.length >= LIMITS.saved && !chooser;
     panel.replaceChildren(...[head,
       el('p', { class: 'note', text: `These characters are kept in this browser on this device (${list.length} of ${LIMITS.saved}). Clearing the browser's site data deletes them, so use Export to keep a file of each one you care about.` }),

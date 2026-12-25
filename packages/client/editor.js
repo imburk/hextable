@@ -13,6 +13,20 @@ import { escStrict as esc } from './esc.js';
 import { areaById, brushArea, makeArea, removeArea, renameArea, sentAreas } from './shopareas.js';       // #2125
 
 const $ = (id) => document.getElementById(id);
+// A blank map on a grid: 7 hexes across, or a block of 7 by 7 squares. Used by the editor's New map and by the start page's Make a map (start-page.md S3).
+export function blankMap(grid = 'hex') {
+  const tiles = {}, G = Gr.gridOf({ grid });
+  for (const h of grid === 'square' ? G.cellsIn(-15, -15, 15, 15) : G.range({ q: 0, r: 0 }, 3)) tiles[Gr.col(h)] = { t: 'stone' };
+  return newMap({ id: 'new-map', name: 'New map', grid, levels: [{ id: 'ground', name: 'Ground', z: 0, tiles }], starts: [{ q: 0, r: 0, z: 0 }] });
+}
+// A map file as chosen by a person: { map } it can be used, or { error } in words. Never throws.
+export async function readMapFile(file) {
+  if (file.size > 8e6) return { error: 'That file is too big to be a map.' };
+  let doc;
+  try { doc = migrateMap(JSON.parse(await file.text())); } catch { return { error: 'That file is not a map: it is not JSON.' }; }
+  const bad = lintMap(doc);
+  return bad.length ? { error: `That map can't be used. ${bad[0]}` } : { map: doc };
+}
 const TOOLS = { paint: 'Paint', erase: 'Erase', wall: 'Walls', trace: 'Trace', object: 'Doors & things', region: 'Rooms', shop: 'Shop area', height: 'Height', props: 'Properties', start: 'Start', level: 'Levels', file: 'Map file' };
 const HINTS = {
   paint: 'Tap or drag across hexes to paint them, empty ones too.',
@@ -1101,12 +1115,10 @@ export class Editor {
   }
 
   // ---------- map files ----------
-  // A blank map on the grid the DM picked: 7 hexes across, or a block of 7 by 7 squares.
+  // A blank map on the grid the DM picked.
   blank(grid = 'hex') {
-    const tiles = {}, G = Gr.gridOf({ grid });
-    for (const h of grid === 'square' ? G.cellsIn(-15, -15, 15, 15) : G.range({ q: 0, r: 0 }, 3)) tiles[Gr.col(h)] = { t: 'stone' };
     this.levelId = 'ground'; this.region = ''; this.pending = null; this.sel = null; this.traceLine = [];
-    this.act({ type: 'loadMap', map: newMap({ id: 'new-map', name: 'New map', grid, levels: [{ id: 'ground', name: 'Ground', z: 0, tiles }], starts: [{ q: 0, r: 0, z: 0 }] }) });
+    this.act({ type: 'loadMap', map: blankMap(grid) });
     this.refresh();
   }
   // Play on one of the stock maps (content/maps): the same `loadMap` action as any other map.
@@ -1126,13 +1138,10 @@ export class Editor {
   }
   async import(file) {
     if (!file) return;
-    if (file.size > 8e6) return this.toast('That file is too big to be a map.');
-    let doc;
-    try { doc = migrateMap(JSON.parse(await file.text())); } catch { return this.toast('That file is not a map: it is not JSON.'); }
-    const bad = lintMap(doc);
-    if (bad.length) return this.toast(`That map can't be used. ${bad[0]}`);
+    const { map, error } = await readMapFile(file);
+    if (error) return this.toast(error);
     this.levelId = null; this.region = ''; this.pending = null;
-    this.act({ type: 'loadMap', map: doc });
+    this.act({ type: 'loadMap', map });
     this.refresh();
   }
 
@@ -1266,7 +1275,7 @@ export class Editor {
     this.#buildBackground();
     this.#buildTrace();
     const again = () => this.refresh();
-    $('ed-done').onclick = () => this.stop();
+    $('ed-done').onclick = () => (this.onDone ? this.onDone() : this.stop());       // `onDone`: the start page's workshop goes back to the start (start-page.md S3)
     $('ed-level').onchange = (ev) => { this.levelId = ev.target.value; this.scaling = null; this.traceLine = []; this.sel = null; again(); };     // a ladder's second tap may be on another level
     $('ed-tools').onclick = (ev) => { const b = ev.target.closest('[data-tool]'); if (b) { this.tool = b.dataset.tool; this.pending = null; this.scaling = null; this.traceLine = []; this.sel = null; if (this.tool === 'level') this.#listPictures(); again(); } };
     $('ed-terrain').onclick = (ev) => { const b = ev.target.closest('[data-t]'); if (b) { this.terrain = b.dataset.t; again(); } };

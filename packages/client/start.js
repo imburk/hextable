@@ -4,7 +4,6 @@
 
 // Decision 4: the tools that have no button of their own yet, as data. `game`: it works, but only inside a game. `coming`: not built. A tool's own change turns its row ready.
 export const TOOLS = [
-  { id: 'map', title: 'Make a map', kind: 'game', more: 'For now the map editor opens inside a game: Play alone, then Menu, DM tools, Edit map.' },
   { id: 'homebrew', title: 'Homebrew', kind: 'game', more: 'Homebrew packs belong to a game: open one, then choose Homebrew packs in DM tools.' },
   { id: 'atlas', title: 'World atlas', kind: 'coming', more: 'A map of a region with places and routes, made here, so the party can travel between battle maps.' },
 ];
