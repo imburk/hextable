@@ -976,13 +976,14 @@ export async function builder(browser, url, label, opts, tag) {
         if (!JSON.stringify(await saved()).includes('hb-my-homebrew-ember-burst')) throw new Error('the browser did not keep the pack');
         await shot(page, `builder-saved-${tag}`);
       });
-      await run.do('a change and a by-hand effect: the banner says so, and saving makes version 2 with one spell', async () => {
+      await run.do('a change and a by-hand effect: the banner says so, saving makes version 2 with one spell, and the form closes (Close, or Escape)', async () => {
         await page.selectOption('#sb [data-add="effects"]', 'manual'); await page.fill(at('effects[1].manual'), 'Dry grass in the area catches fire.');
         if (!/plays part of this, the DM does the rest/.test(await banner())) throw new Error(await banner());
         await fits('the by-hand card');
         await page.click('#sb-save');
         await wait(page, () => window.hextable.state.packs?.some((p) => p.id === 'my-homebrew' && p.version === 2), null, 10000).catch(async () => { throw new Error(await page.textContent('.sb-dock')); });
-        await page.click('#sb .pm-close'); await waitShown(page, '#sb', false);
+        if (tag === 'phone') await page.click('#sb .pm-close'); else await page.keyboard.press('Escape');
+        await waitShown(page, '#sb', false);
         await openTab(page, 'dm'); await page.click('#pm-open'); await waitShown(page, '.pm-pack[data-pack="my-homebrew"]');
         const t = await page.textContent('.pm-pack[data-pack="my-homebrew"]');
         if (!/version 2/.test(t) || !/1 spell\./.test(t) || !/0 auto, 1 assist, 0 manual/.test(t)) throw new Error(t.slice(0, 300));

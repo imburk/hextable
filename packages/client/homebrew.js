@@ -422,7 +422,8 @@ export function initHomebrew({ transport, isDM, packs }) {
     dock.append(banner, reading, general, note, saveBtn);
     const main = el('div', 'sb-main'); main.append(form, dock);
     root.append(head, main); document.body.append(root);
-    addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !root.hidden) hide(); });
+    // While the form is open the keys are its own: the menu and the game under it hear none (Escape would close the menu instead, a letter would act in the game).
+    addEventListener('keydown', (ev) => { if (root.hidden) return; ev.stopImmediatePropagation(); if (ev.key === 'Escape') hide(); }, true);
   }
   function show() {
     if (!isDM()) return;
