@@ -2039,5 +2039,23 @@
     ],
     "smoke": [],
     "why": "#2147: moving between places and pins, whose times and refusals must not tell players of a route they were not shown (twin-jump)"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/journeys.js",
+      "packages/rules/src/engine/travel.js",
+      "packages/rules/src/engine/rests.js",
+      "packages/rules/src/travelrules.js",
+      "packages/rules/src/places.js",
+      "packages/rules/src/scenes.js",
+      "packages/rules/src/view-places.js",
+      "packages/server/src/table-import.js"
+    ],
+    "tests": [
+      "packages/rules/test/journeys.test.js",
+      "packages/server/test/twin-journey.test.js"
+    ],
+    "smoke": [],
+    "why": "#2150: a journey is played on a place that is in no world's index (`ROAD`), a rest on the way ends its travel day, and nothing of its route, table or destination may reach a player who does not know them (twin-journey)"
   }
 ]

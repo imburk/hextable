@@ -1,6 +1,6 @@
 // Travel's numbers (docs/specs/travel.md, "What the SRD says", Decisions 1 and 6; build row W5): how far a group goes in a
 // time, how fast a terrain and a vessel let it, and how long the way between two pins of a navigation map takes. Pure: it
-// reads what it is handed and changes nothing; `jump` (engine/travel.js) uses it, and journeys (W6) are to.
+// reads what it is handed and changes nothing; `jump` (engine/travel.js) and journeys (W6, engine/journeys.js) use it.
 //
 // Travel Pace: feet a minute, miles an hour and miles a day.
 export const PACES = {
@@ -72,4 +72,36 @@ export function routesBetween(routes, id, a, b) {
     else if (from === b && to === a && (r.node === id || r.back !== undefined)) out.push({ route: r, back: true });
   }
   return out;
+}
+
+// ---------- journeys (Decision 6; build row W6) ----------
+export const PACE_NAMES = STEPS;
+export const fasterThan = (a, b) => STEPS.indexOf(a) > STEPS.indexOf(b);
+// Feet, mounts and wagons choose a pace, and so does a party with a flying Speed; a vessel and a `custom` route go at their own speed.
+export const hasPace = (route) => ['foot', 'mount', 'wagon', 'fly'].includes(route?.mode) && typeof route.aboard !== 'string';
+// "Special Movement": miles an hour are Speed / 10; a day of 8 hours at Fast is 1 1/3 of that and at Slow 2/3, rounded down.
+export function specialMph(speed, pace) {
+  const day = (speed / 10) * 8;
+  return (pace === 'fast' ? Math.floor((day * 4) / 3 + 1e-9) : pace === 'slow' ? Math.floor((day * 2) / 3 + 1e-9) : day) / 8;
+}
+// The miles an hour of a journey on `route`, or null where the numbers do not say (as in `routeMinutes`): `vessel` its kind, `back` against its current, `wind: 'against'` half the vessel's
+// speed ("against a strong wind"), `speed` the slowest traveller's Speed on a route flown.
+export function journeyMph(route, { pace = 'normal', vessel = null, back = false, wind = null, speed = null } = {}) {
+  if (hasPace(route)) return route.mode === 'fly' ? (isNum(speed) ? specialMph(speed, pace) || null : null) : PACES[pace].mph;
+  if (route.mode === 'custom' || !has(VESSEL_MPH, vessel)) return isNum(route.mph) ? route.mph : null;
+  if (back && isNum(route.current)) return null;
+  return VESSEL_MPH[vessel] / (wind === 'against' ? 2 : 1) + (isNum(route.current) ? route.current : 0);
+}
+// The miles of a route: its own, or the straight way between two pins by the scale of the node they are on; null when nothing says.
+export const routeMiles = (route, node, a, b) => (isNum(route.miles) ? route.miles : asMiles(straight(node, a, b)));
+export const milesMinutes = (miles, mph) => whole((miles / mph) * 60);
+
+// Malnutrition and Dehydration, "Food Needs per Day" and "Water Needs per Day": pounds of food and gallons of water, the same number for each size.
+export const NEEDS = { tiny: 0.25, small: 1, medium: 1, large: 4, huge: 16, gargantuan: 64 };
+// A day's food and water for `list` (creatures), as a sentence to the DM.
+export function needsText(list) {
+  const by = new Map();
+  for (const e of list) { const n = NEEDS[e.size] ?? 1; by.set(n, [...(by.get(n) ?? []), e.name]); }
+  const each = [...by].map(([n, names]) => `${names.join(', ')}: ${n === 0.25 ? '1/4' : n} pound${n > 1 ? 's' : ''} of food and ${n === 0.25 ? '1/4' : n} gallon${n > 1 ? 's' : ''} of water${names.length > 1 ? ' each' : ''}`);
+  return `A day's food and water. ${each.join('. ')}. Less than half the water is 1 Exhaustion level at the day's end; less than half the food is a DC 10 Constitution save or 1 Exhaustion level (no food at all: 1 level at the end of the fifth day and of each day after). The engine does not count rations.`;
 }
