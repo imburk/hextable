@@ -390,7 +390,8 @@ export const handlers = {
     s.shops = [...shopsOf(s), shop];
     ev.push({ type: 'shopOpened', shop: shop.id, name: shop.name, kind: shop.kind });
   },
-  // { type: 'shopEdit', shop, set?, add?, remove?, override?, coins? }: every change the DM makes to one shop (Decision 4). All checked first.
+  // { type: 'shopEdit', shop, set?, add?, remove?, override?, coins?, reveal? }: every change the DM makes to one shop (Decision 4). All checked first.
+  // `reveal: 'all'` shows every hidden line still on the shelf at once (#2140), each told as `revealGoods` tells one.
   shopEdit(s, a, ctx, ev) {
     dmOnly(ctx, 'change a shop');
     const shop = shopFor(s, a.shop, ctx), next = structuredClone(shop), before = onView(s, shop);
@@ -443,10 +444,21 @@ export const handlers = {
       (p && COINS.every((k) => (p[k] ?? 0) <= TRADE_LIMITS.coins)) || fail('Coins are whole numbers of cp, sp, ep, gp and pp.');
       next.coins = p;
     }
-    (a.set ?? a.add ?? a.remove ?? a.override ?? a.coins) !== undefined || fail('Say what to change.');
+    let revealed = [];
+    if (a.reveal !== undefined) {
+      a.reveal === 'all' || fail('To show every hidden line, say "all".');
+      revealed = next.lines.filter((l) => l.hidden === true && !next.overrides[l.id]?.gone);
+      revealed.length || fail('Nothing on the shelf is hidden.');
+      for (const l of revealed) delete l.hidden;
+    }
+    (a.set ?? a.add ?? a.remove ?? a.override ?? a.coins ?? a.reveal) !== undefined || fail('Say what to change.');
     Object.assign(shop, next);
     for (const k of Object.keys(shop)) if (!own(next, k)) delete shop[k];
     ev.push({ type: 'shopEdited', shop: shop.id, name: shop.name });
+    for (const line of revealed) {      // only those a player is now sent: a store's line with no price, or a package's used up, is told to nobody
+      const price = listPrice(line, shop, marketOfShop(s, shop), marketEnv()), left = leftOf(shop, line);
+      if (shop.kind === 'store' ? price !== null : left > 0) ev.push({ type: 'goodsRevealed', shop: shop.id, line: line.id, name: lineName(line), price, ...(left !== undefined ? { qty: left } : {}), ...heard(shop) });
+    }
     if (onView(s, shop) !== before) ev.push({ type: 'shopChanged', shop: shop.id, ...heard(shop) });
   },
   // { type: 'showShop', shop, to: 'none' | 'all' | [userIds] } (Decision 3): who sees it, as a handout is shown.
