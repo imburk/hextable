@@ -368,6 +368,20 @@ body[data-menu-shape="columns"] .menu-level { padding-bottom: 12px; }
 #dm-waiting { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 56px; width: 100%; text-align: left; }
 #dm-waiting .mr-name { white-space: normal; }
 #dm-waiting .mr-chev { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+/* The four everyday tools and the Advanced row of DM tools (#2143) */
+.dmq { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 10px; }
+.dmq button { min-height: 56px; font-weight: 700; white-space: normal; }
+#dm-adv-bar { width: 100%; min-height: 52px; display: grid; align-content: center; text-align: left; padding: 6px 12px; margin: 4px 0; }
+#dm-adv-bar .acc-t { font-weight: 700; font-size: 16px; }
+#dm-adv-bar .acc-tip { color: var(--muted); font-size: 13px; }
+#dm-adv-bar[aria-expanded="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+#dm-adv-bar[aria-expanded="true"] .acc-tip { color: inherit; }
+#dm-adv-body { border-left: 4px solid var(--accent); margin: 0 0 8px 4px; padding-left: 8px; }
+/* KT57-b: with many heroes the DM's row stays at the foot of the list, in sight. The fade would dim it, so the DM's list has none. */
+#menu-root { scroll-padding-bottom: 72px; }
+#menu-root #tab-dm { position: sticky; bottom: 0; box-shadow: 0 -8px 10px -4px var(--panel-solid, var(--panel)), 0 14px 0 var(--panel-solid, var(--panel)); }
+#menu-root.more:has(#tab-dm:not([hidden])) { -webkit-mask-image: none; mask-image: none; }
+
 /* DM override (#1733): the unsticking tools on the first screen of DM tools. Every control is 44 px; the creature's name takes the row's room, the amount stays narrow. */
 #dm-override { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; margin: 0 0 10px; }
 #dm-override[hidden] { display: none; }

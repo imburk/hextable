@@ -120,6 +120,7 @@ import { levelOfPos, onLevelShown } from './floors.js';
 import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
 import { initStartScreen } from './startscreen.js';
+import { initStartPage, pingServer, rememberedName, keepName } from './start.js';
 import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows, devicesNote, REMOVED_NOTE, rescueRows, cleanSeatCode, seatCodeText, seatLeft, seatSays, savedFileProblem, savedProgress, savedRefusal, savedNotes } from './startflow.js';
 import { loadHostLast, keepHostLast, hostPrefers, hostLastLine, hostCoverLine, deliverHostModule, HOST_MS } from './startflow.js';       // #2019: Host asks what you are running first
 import { stillAfter, stillLine, withdrawnWords, askAgain, seatGone, keepAsk, dropAsk, loadAsk } from './startflow.js';       // #1889: waiting to be let in, and a request the server withdrew
@@ -422,6 +423,7 @@ function toast(msg, info = false, ms = info ? 1600 : 3200) {
 function toastClear() {
   const el = $('toast'), box = $('menu-pick');
   if (!el || el.hidden) return;
+  toastStrip(el);
   if (el.classList.contains('clear-pick') || el.classList.contains('clear-pick-below')) el.classList.remove('clear-pick', 'clear-pick-below');       // #1915: no write when there is nothing to take off (it rewrote the class attribute: one toast looked like two)
   if (!document.body.classList.contains('drawer-open') || box.hidden || !box.getClientRects().length) return;
   const t = pageRect(el), b = pageRect(box);
@@ -429,6 +431,12 @@ function toastClear() {
   const k = currentK(), room = b.top - 8 - Math.max(8, edgeNow().t) >= t.height;
   el.style.setProperty('--pick-gap', `${inRoot(room ? innerHeight - b.top + 8 : b.bottom + 8, k)}px`);
   el.classList.add(room ? 'clear-pick' : 'clear-pick-below');
+}
+// #2142: the foot of the toast is 6 px over the highest thing that stands at the foot of the screen: the die, the lines over it, the join bar, a reaction card.
+function toastStrip(el) {
+  const tops = ['btn-menu', 'turn-end', 'chips', 'hp-note', 'wait-note', 'wait-why', 'lastline', 'join', 'rp'].map((id) => $(id)).filter((x) => x && !x.hidden && x.getClientRects().length)
+    .map((x) => pageRect(x)).filter((r) => r.height && r.top > innerHeight / 2).map((r) => r.top);       // one in the top half (a phone on its side) is no part of the foot
+  if (tops.length) el.style.setProperty('--toast-bottom', `${Math.round(inRoot(innerHeight - Math.min(...tops) + 6, currentK()))}px`); else el.style.removeProperty('--toast-bottom');
 }
 let foldSheet = () => {};      // as `foldMenu`, but the menu remembers where it was: the die returns to it
 let columnsNow = () => true;      // set once the menu exists: whether the menu stands beside the map (a wide screen, a phone on its side) and not over it
@@ -2686,6 +2694,7 @@ function renderDM() {
   // Places: the map's regions, whether the players have been shown each, and the foes standing in each (#1738, read from the state; the foes in no region come last).
   const places = $('dm-places'); places.textContent = '';
   $('dm-places-box').hidden = !S.map.regions.length;
+  $('dmq-room').disabled = !S.map.regions.length; $('dmq-room').title = S.map.regions.length ? '' : 'This map has no rooms to show';
   const RF = roomsAndFoes(S, { under, regionAt });
   for (const r of RF.rooms) {
     const row = document.createElement('div'); row.className = 'req rf-room';
@@ -3900,6 +3909,9 @@ function buildSpawn() { FIND.set(Object.entries(MONSTERS), CONTENT.monsters); }
 buildSpawn();
 // DM tools > Creatures is seven bars (#1735). DM tools is one page with one scroll (#2021): a bar opens or shuts its own section in place, any number at once (the
 // colour band and indent of what sits under a section are in style.css). The ways in that name a section open it and bring it to the top: "Give a character" (Who plays whom) and Setup's row of the same name.
+// Advanced (#2143): the rare tools leave their screens for one row, before the folds are made (so legendary creatures gets no fold of its own).
+$('dm-adv-body').append($('dm-water'), $('dm-legendary-box'), $('dm-models'));
+$('dm-adv-bar').onclick = () => { const body = $('dm-adv-body'); body.hidden = !body.hidden; $('dm-adv-bar').setAttribute('aria-expanded', String(!body.hidden)); };
 const FOLDS = (() => {
   const screen = $('dm-sec-creatures'), keys = mountFolds(screen).keys, def = (k) => FOLD_DEFS.find((d) => d.key === k);
   const set = (k, on) => { const bar = $(`dm-fold-${k}`); if (!bar) return; bar.setAttribute('aria-expanded', String(on)); $(def(k).id).classList.toggle('open', on); };
@@ -3918,6 +3930,12 @@ const FOLDS = (() => {
   };
 })();
 document.addEventListener('click', (ev) => { if (ev.target.closest?.('#set-chars-dm [data-menu-open="dm/creatures"]')) FOLDS.open('chars'); });
+// The four everyday tools at the top of DM tools (#2143). A finger gets no keyboard it did not ask for: a box is focused for a mouse only.
+const mouse = () => matchMedia('(pointer: fine)').matches;
+$('dmq-add').onclick = () => { D.open('dm/creatures'); FOLDS.open('creatures'); if (mouse()) $('dm-monster-search')?.focus({ preventScroll: true }); };
+$('dmq-roll').onclick = () => { D.open('dm/creatures'); FOLDS.open('askroll'); };
+$('dmq-room').onclick = () => { D.open('dm/map'); requestAnimationFrame(() => requestAnimationFrame(() => $('dm-places-box').scrollIntoView({ block: 'start' }))); };
+$('dmq-hurt').onclick = () => { $('dm-override').scrollIntoView({ block: 'start' }); $(S?.entities[selId] && mouse() ? 'dmo-amt' : 'dmo-who').focus({ preventScroll: true }); };
 for (const b of document.querySelectorAll('[data-time]')) b.onclick = () => act({ type: 'advanceTime', minutes: +b.dataset.time });
 $('dm-chron').onsubmit = (ev) => { ev.preventDefault(); const t = $('chron-title').value.trim(); if (t) { act({ type: 'chronicle', title: t }); $('chron-title').value = ''; } };
 addEventListener('keydown', (ev) => {
@@ -4248,10 +4266,10 @@ const MODELS = (() => {
   };
 })();
 
-// The DM's model panel (modelpanel.js, stage M2b): among the DM tools' Table file screen, fetched when that screen is first opened.
+// The DM's model panel (modelpanel.js, stage M2b): under DM tools' Advanced row, fetched when that row is first opened.
 let MP = null;
-{ const sec = $('dm-sec-file'), host = sec.closest('.acc-body') ?? sec;       // DM tools' screens are the bodies of an accordion (accordion.js): opened when the body is no longer hidden
-  const open = async () => { if (MP || host.hidden || sec.hidden) return; MP = (await import('./modelpanel.js')).initModelPanel({ mount: $('dm-models'), models: MODELS, solo: () => !!T?.solo, isDM }); };
+{ const host = $('dm-adv-body');       // the panel is under DM tools' Advanced row (#2143): fetched when that is first opened
+  const open = async () => { if (MP || host.hidden) return; MP = (await import('./modelpanel.js')).initModelPanel({ mount: $('dm-models'), models: MODELS, solo: () => !!T?.solo, isDM }); };
   new MutationObserver(open).observe(host, { attributes: true, attributeFilter: ['hidden'] }); open(); }
 
 // For the browser console, tests and future automation.
@@ -4267,7 +4285,7 @@ setTimeout(splashDone, 10000);
 // ---------- joining a table ----------
 // While a host or join request is in flight, the buttons are off so a second tap can't send a second request.
 const seatCodes = new Map(), seatNote = new Map();      // the DM's seat codes by player id, shown on this screen only (never saved, never sent on); cleared with the table
-const lobbyBusy = (on) => { $('lobby-host').disabled = $('lobby-join').disabled = on; };
+const lobbyBusy = (on) => { $('lobby-host').disabled = $('lobby-join').disabled = on || SP.server() === 'down'; };
 // Waiting to be let in: a card says so in place of the choices (and the join form among them); `lobbyWaiting(null)` gives them back. Its text sits beside #lobby-msg, which keeps saying it too.
 const lobbyWaiting = (code) => { $('lobby-waiting').hidden = !code; $('start-choices').hidden = !!code; $('lobby-withdrawn').hidden = true; if (code) $('lobby-waiting-code').textContent = `Table ${code}`; stillWatch(code); };
 // #1889: a request to join, as asked (`waiting` once the server has answered that the DM must let this device in). The server withdraws it when the socket closes; showLobby then offers to ask again.
@@ -4288,7 +4306,7 @@ function lobbyWithdrawn() {
   const words = withdrawnWords(w);
   $('lobby-withdrawn-title').textContent = words.title; $('lobby-withdrawn-who').textContent = words.who; $('lobby-withdrawn-note').textContent = words.note; $('lobby-ask-again').textContent = words.button;
   $('lobby-msg').textContent = ''; $('lobby-code').value = w.code; if (!$('lobby-name').value.trim()) $('lobby-name').value = w.name; saveFront();
-  $('lobby-withdrawn').hidden = false; SS.open('play'); $('lobby-ask-again').focus?.({ preventScroll: true });
+  $('lobby-withdrawn').hidden = false; $('lobby-ask-again').focus?.({ preventScroll: true });
 }
 let pendingMap = null, pendingModule = null, moduleWait = null, coverTimer = 0;
 function start(transport, map = null) {
@@ -4332,7 +4350,7 @@ function start(transport, map = null) {
     WT.refused(msg); OS.refused(msg); KB.refused(); CLS.refused(msg); DF.refused(msg); CC.refused(msg); SC.refused(); RP.refused(msg); QE.refused(msg); UC.refused();
     if (!T.solo && !T.you && !expired) {                // refused before a seat: nothing is open, so the lobby is as it was (a desk's refusals come this way)
       T.close(); lobbyBusy(false); if (deskRefusal(msg) === 'forget') deskKey.clear();
-      showLobby(msg); return;
+      showLobby(msg); checkServer(); return;       // #2146: a server that has stopped since the page loaded is said, with Try again
     }
     if (expired) { if (rejoinedLast) forgetLastSession(); rejoinedLast = false; TL.skip(); S = null; PK.clear(); lobbyBusy(false); showLobby(msg); if (seatGone(msg)) lobbyWithdrawn(); else { asked = null; dropAsk(); } }
     else if (/arena is locked/i.test(msg)) {       // the fight's rule, said in words, and the edge nearest the tap lights up (three-build.js, arenaFlashCells)
@@ -4398,15 +4416,13 @@ function showLobby(msg = '') {
   $('lobby-else').hidden = !last;
   if (own) { $('lobby-table').textContent = `This window remembers table ${own.code}.`; $('lobby-rejoin').textContent = 'Rejoin'; }
   else if (last) { $('lobby-table').textContent = `This window has no seat yet. This device last sat at table ${last.code}${last.name ? ` as ${last.name}` : ''}.`; $('lobby-rejoin').textContent = `Rejoin ${last.code}${last.name ? ` as ${last.name}` : ''}`; }
-  $('lobby-solo').textContent = solo ? 'Continue solo game' : 'Play solo on this device';
   $('lobby-new').hidden = !solo;
-  $('start-play').querySelector('.sc-note').textContent = solo ? 'Join a game, or continue your solo game' : 'Join a game, or play on your own';
   $('lobby-msg').textContent = msg;
   $('lobby-card').classList.remove('invited');       // #2118: openInvite says so again
-  syncWhere(); syncStartOver(); syncHost();
+  syncWhere(); syncStartOver(); syncHost(); SP.refresh(solo, msg);
   $('lobby').hidden = false;
-  showDesk(); { const bad = /seat code/i.test(msg); $('seat-msg').textContent = bad ? seatSays(msg) : ''; if (bad) { SS.open('play'); $('seat-form').hidden = false; $('seat-open').setAttribute('aria-expanded', 'true'); } }
-  if (sess) $('lobby-rejoin').focus?.({ preventScroll: true }); else SS.focus();
+  showDesk(); { const bad = /seat code/i.test(msg); $('seat-msg').textContent = bad ? seatSays(msg) : ''; if (bad) { $('seat-form').hidden = false; $('seat-open').setAttribute('aria-expanded', 'true'); } }
+  if (sess) $('lobby-rejoin').focus?.({ preventScroll: true }); else SP.focus();
 }
 // ---------- My tables (docs/specs/dm-desks.md, step 3) ----------
 // A browser that holds a desk key lists the desk's tables on the start screen; a row opens that table in THIS window (per-window seats stay).
@@ -4562,7 +4578,7 @@ $('lobby-forget').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to forge
 const MC = initMyCharacters({ twoTap, toast, hostModule: (pick) => hostWithModule(pick) });
 function newSolo(key = windowSoloKey()) {
   const { party, problems } = MC.party();
-  if (!party) { SS.open('play'); $('lobby-party').open = true; $('lobby-msg').textContent = `The party is not ready. ${problems[0]}`; return false; }
+  if (!party) { SS.open('setup'); $('lobby-party').open = true; $('lobby-msg').textContent = `The party is not ready. ${problems[0]}`; return false; }
   $('lobby').hidden = true; start(localTransport({ grid: TC.lobbyGrid(), party, saveKey: key }), TC.lobbyChoice());
   return true;
 }
@@ -4592,7 +4608,7 @@ function soloBusy(key) {
 $('readonly-copy').onclick = () => soloBusy(windowSoloKey());
 $('lobby-new').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to erase the saved game', '', async () => { const key = await soloGuard(); if (!key) return; if (!MC.party().party) return newSolo(key); forgetSolo(key); newSolo(key); });
 const lobbyName = () => $('lobby-name').value.trim() || 'Adventurer';
-$('lobby-host').onclick = () => { hostFresh = true; lobbyAt(['Host a table', 'Connecting'], leaveWaiting); start(serverTransport({ t: 'host', name: lobbyName(), grid: TC.lobbyGrid() }), TC.lobbyChoice()); };
+$('lobby-host').onclick = () => { if (!SP.needName()) return; hostFresh = true; lobbyAt(['Host a table', 'Connecting'], leaveWaiting); start(serverTransport({ t: 'host', name: lobbyName(), grid: TC.lobbyGrid() }), TC.lobbyChoice()); };
 // Host: what are you running? (#2019; startflow.js). The module's file was checked and reported by the same dialog Add a module uses (adventureimport.js, how: 'host') and is held as `pick`.
 // The table is hosted as usual; when its first state arrives (and before the DM is shown it) the zip is sent by the route Add a module uses, the module's settings and Begin follow, and the
 // splash is kept over the table until the party is on the module's map. The server stays the authority: a refusal leaves the table on the starter valley, with the reason said.
@@ -4671,7 +4687,8 @@ $('host-opt-mill').hidden = !millAt();       // Play's own is shown by showLobby
 function askToJoin(code, name) { $('lobby-withdrawn').hidden = true; lobbyAt(['Join a table', `Table ${code.toUpperCase()}`, 'Connecting'], leaveWaiting); start(serverTransport({ t: 'join', code, name })); asked = { code: code.toUpperCase(), name }; }
 $('lobby-ask-again').onclick = () => { const m = askAgain(asked); if (m && !$('lobby-join').disabled) askToJoin(m.code, m.name); };
 $('lobby-join').onclick = (ev) => {
-  const code = $('lobby-code').value.trim(); if (!code) return void ($('lobby-msg').textContent = 'Enter the table code your DM gave you.');
+  const code = $('lobby-code').value.trim(); if (!code) return void (SP.placeMsg(true), $('lobby-msg').textContent = 'Enter the table code your DM gave you.');
+  if (!SP.needName()) return;
   const held = heldSeat(savedSession(), lastSession(), code);       // #2109: joining replaces a seat this window holds at another table, or the one this device's DM comes back by: said, and asked with a second tap
   if (!held) { disarm(ev.currentTarget); return askToJoin(code, lobbyName()); }
   $('lobby-msg').textContent = heldWords(held); twoTap(ev.currentTarget, 'Tap again to join', '', () => askToJoin($('lobby-code').value.trim(), lobbyName()));
@@ -4681,7 +4698,7 @@ $('lobby-solo').onclick = async () => { const key = await soloGuard(); if (!key)
 // #2109: an invite link (hostcard.js) fills Join's box; the person still says who they are and presses Join, and the DM still lets them in. An address with no code we can read says so and fills nothing.
 function openInvite({ code }) {
   const own = savedSession(), last = own ?? lastSession(), back = !!code && last?.code === code, held = code ? heldSeat(own, last, code) : null;
-  showLobby(!code ? INVITE_BAD : back ? inviteBack(code) : `${inviteWords(code)}${held ? ` ${heldWords(held)}` : ''}`); SS.open('play');
+  showLobby(!code ? INVITE_BAD : back ? inviteBack(code) : `${inviteWords(code)}${held ? ` ${heldWords(held)}` : ''}`); SP.placeMsg(false);
   $('mill-play').hidden = true;       // they came to join: that is the first thing here (showLobby offers it again)
   $('lobby-card').classList.add('invited');       // #2118: no Try it now over Join, and Join is the gold button
   if (code) { $('lobby-code').value = code; saveFront(); }
@@ -4700,10 +4717,12 @@ function lobbyAt(trail, back = null) {
 }
 const syncWhere = () => { const p = $('lobby-party'); if (p.open) lobbyAt([SOLO_ROOT, 'Party'], () => { p.open = false; $('lobby-party-sum').focus?.({ preventScroll: true }); }); else lobbyAt(['Start a game']); };
 $('lobby-party').addEventListener('toggle', syncWhere);
-// #1235: Play, Host and Prep, one panel open at a time (startscreen.js); the Solo party's "Manage my characters" is the Prep panel's My characters.
+// #2146: the start page (start.js; Host's options and the Map and party sheet in startscreen.js); the Solo party's "Manage my characters" is the Tools row.
 const SS = initStartScreen();
-$('lobby-party-chars').onclick = () => { SS.open('prep'); $('lobby-mychars').click(); };
+const SP = initStartPage({ openDrawer: (tab, from) => D.open(tab, from), onRetry: () => checkServer() });
+$('lobby-party-chars').onclick = () => $('lobby-mychars').click();
 $('lobby-back').onclick = () => lobbyBack?.();
+$('lobby-cancel').onclick = () => leaveWaiting();
 // Backing out of a host or join that has not got in: the connection is closed, the lobby is back as it was, what was typed is still there.
 function leaveWaiting() { asked = null; dropAsk(); pendingModule = null; T?.close?.(); S = null; lobbyBusy(false); showLobby('You went back. Nothing was started.'); }
 // The draft: the name, code and map are saved as they are typed; the grid and the party already keep themselves (tablecontrols.js, mycharacters.js), so they are not copied here.
@@ -4715,24 +4734,28 @@ function syncStartOver() {
 }
 {
   const d = loadDraft().front;
-  if (d.name) $('lobby-name').value = d.name;
+  $('lobby-name').value = d.name ?? rememberedName();
   if (d.code) $('lobby-code').value = d.code;
   if (d.map && [...$('lobby-map').options].some((o) => o.value === d.map)) { $('lobby-map').value = d.map; $('lobby-map').dispatchEvent(new Event('change')); }
 }
 $('lobby-card').addEventListener('input', saveFront);
 $('lobby-card').addEventListener('change', saveFront);
 $('lobby-startover').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to clear what you typed', '', () => {
-  $('lobby-name').value = ''; $('lobby-code').value = ''; $('lobby-map').value = ''; $('lobby-map').dispatchEvent(new Event('change'));
+  $('lobby-name').value = ''; keepName(''); $('lobby-code').value = ''; $('lobby-map').value = ''; $('lobby-map').dispatchEvent(new Event('change'));
   const sq = [...document.getElementsByName('lobby-grid')].find((x) => x.value === 'square'); if (sq) { sq.checked = true; sq.dispatchEvent(new Event('change')); }
   MC.resetParty(); saveDraft({ v: 1, front: {}, build: {} });
   $('lobby-msg').textContent = 'Cleared. Your saved characters are still in My characters.'; syncStartOver();
 });
 
+// #2146: with no table server (the GitHub Pages build) the page is still shown, and Play alone and the tools work; one that cannot be reached greys Join and Host, with Try again.
+async function checkServer() {
+  const state = await pingServer();
+  deskServer = state === 'ok'; SP.setServer(state);
+  return state;
+}
 (async () => {
-  let server = false;
-  try { const r = await fetch('./api/ping', { cache: 'no-store' }); server = r.ok && (await r.json()).ok === true; } catch { /* no table server: solo */ }
-  deskServer = server;
-  if (!server) { const key = await soloGuard(); if (key) start(localTransport({ saveKey: key })); return; }
+  const state = await checkServer();
+  if (state !== 'ok') return showLobby();
   const own = savedSession(), invite = inviteFrom(location.search);
   if (invite) history.replaceState(history.state, '', withoutInvite(location.href));       // #2109: an invite is asked once, not at every reload
   if (invite && (!own || own.code !== invite.code)) openInvite(invite); else if (own) rejoinAtLoad(own); else showLobby();

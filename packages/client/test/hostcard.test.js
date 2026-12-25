@@ -22,7 +22,7 @@ test('with nobody waiting it says to give out the code, and a missing lobby is n
 
 test('the page opens it once when a table is hosted, and the DM tools bring it back', () => {
   const app = read('app.js');
-  assert.match(app, /\$\('lobby-host'\)\.onclick = \(\) => \{ hostFresh = true;/, 'hosting sets the flag');
+  assert.match(app, /\$\('lobby-host'\)\.onclick = \(\) => \{ if \(!SP\.needName\(\)\) return; hostFresh = true;/, 'hosting sets the flag');
   assert.match(app, /if \(hostFresh && !T\.solo && isDM\(\)\) HC\.open\(\);\s*hostFresh = false;/, 'the first state of a hosted table opens it, once');
   assert.match(app, /again\.id = 'dm-host-card'/, 'the table box has the way back');
   assert.match(app, /approve: \(id, yes\) => T\.approve\(id, yes\)/, 'Let in sends what the old rows sent');

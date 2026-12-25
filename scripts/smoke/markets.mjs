@@ -21,7 +21,7 @@ async function one(browser, url, label, size, touch) {
       const see = async () => { if (size.width < 900) await tap(mk('tab', 'see')); };
 
       await run.do('a new market opens with one list and one store', async () => {
-        await open(page, url); await tap('#start-prep'); await tap('#markets-open'); await waitShown(page, '#mymarkets'); await sizes('the empty list');
+        await open(page, url); await tap('#markets-open'); await waitShown(page, '#mymarkets'); await sizes('the empty list');
         await tap(mk('new')); await page.fill(f('name'), 'Quay goods'); await sizes('a new market');
       });
       await run.do('goods: one of the pack, one typed, one with a choice; the linter speaks beside a bad price', async () => {
@@ -43,7 +43,7 @@ async function one(browser, url, label, size, touch) {
       await run.do('taken out and put back; a loot package; kept through a reload', async () => {
         await tap(mk('tab', 'goods')); await tap('#mk-lines [data-name="Rope"] .sd-what'); await tap(mk('drop')); await text('#mk-said', 'Rope is taken out'); await tap(mk('undo')); await text('#mk-lines', 'Rope');
         await tap(mk('tab', 'loot')); await tap(mk('new-part')); await page.fill(f('part:name'), 'A strongbox'); await page.fill(f('coin:gp'), '40'); await sizes('a loot package'); await sleep(700);
-        await page.reload(); await waitShown(page, '#lobby', true, 15000); await tap('#start-prep'); await text('#markets-open', 'My markets (1)'); await tap('#markets-open'); await text('#mymarkets .mc-row', 'Quay goods'); await sizes('the list'); await shot('list');
+        await page.reload(); await waitShown(page, '#lobby', true, 15000); await text('#markets-open', 'My markets (1)'); await tap('#markets-open'); await text('#mymarkets .mc-row', 'Quay goods'); await sizes('the list'); await shot('list');
       });
       await run.do('exported, deleted with a second tap, and imported again from the file', async () => {
         const [d] = await Promise.all([page.waitForEvent('download'), tap(mk('export'))]); file = readFileSync(await d.path(), 'utf8');
@@ -53,7 +53,7 @@ async function one(browser, url, label, size, touch) {
         await page.setInputFiles('#mk-file', { name: 'quay.json', mimeType: 'application/json', buffer: Buffer.from(file) }); await text('#mk-msg', 'Quay goods was imported'); await tap('#mk-close');
       });
       await run.do('brought into a game from My markets, opened, and looked at', async () => {
-        await tap('#start-play'); await tap('#lobby-solo'); await wait(page, () => window.hextable.state?.entities?.fighter, null, 20000);
+        await tap('#lobby-solo'); await wait(page, () => window.hextable.state?.entities?.fighter, null, 20000);
         await openMenu(page, ['dm', 'scenes']); await waitShown(page, '#dm-shops'); await tap('#dm-shops [data-sd="mine"]'); await page.locator('#sd-mine').scrollIntoViewIfNeeded(); await shot('dmtools');
         await tap('#sd-mine [data-sd="bring"]'); await text('#dm-shops .sd-said', 'Quay goods is in the game');
         await tap('#dm-shops [data-sd="open"]:has-text("The Outfitter")'); await wait(page, () => window.hextable.state.shops?.length === 1);
@@ -76,7 +76,7 @@ async function odd(browser, url) {
       const mk = (k) => `#mymarkets [data-mk="${k}"]`, f = (k) => `#mymarkets [data-f="${k}"]`, click = async (p, sel) => { await sleep(520); await p.locator(sel).first().click({ timeout: 10000 }); };
       const kept = () => a.evaluate(() => JSON.parse(localStorage.getItem('hextable.markets') ?? '[]').map((e) => e.doc.name)), text = (p, sel, want) => wait(p, ([s, w]) => [...document.querySelectorAll(s)].some((e) => e.textContent.includes(w)), [sel, want], 8000);
       const same = async (want) => { const got = await kept(); if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`kept: ${got.join(', ')}; not ${want.join(', ')}`); };
-      const list = async (p) => { await open(p, url); await click(p, '#start-prep'); await click(p, '#markets-open'); await waitShown(p, '#mymarkets'); };
+      const list = async (p) => { await open(p, url); await click(p, '#markets-open'); await waitShown(p, '#mymarkets'); };
       const saved = async (p, sel) => { await sleep(520); const [d] = await Promise.all([p.waitForEvent('download'), p.locator(sel).first().click()]); return JSON.parse(readFileSync(await d.path(), 'utf8')); };
       const rename = async (p, name) => { await click(p, mk('rename')); await p.fill('#mymarkets .mc-rename input', name); await p.press('#mymarkets .mc-rename input', 'Enter'); };
       await run.do('what another window did stands: a rename, a deletion', async () => {
