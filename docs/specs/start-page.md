@@ -575,7 +575,14 @@ Built in `index.html`, `start.js`, `startscreen.js` and `start.css`. Where main 
 - **Hosting** keeps "What are you running?" (#2019): Play with others has **Host a game**, which opens the module, saved table, starter valley (with **Host a table**), mill and pairing choices. Hosting the valley is two taps, not one.
 - **Map and party** opens under Play alone, or in the starter valley's option from **Change map**.
 - **My tables** stays in Play with others, below Host.
-- **Tools**: My characters, Start from a module and My markets are built, so they are ready rows with their own ids; Make a map and Homebrew are "In a game"; World atlas is the one Coming row. The list of the last three is `TOOLS` in `start.js`.
+- **Tools**: My characters, Start from a module and My markets are built, so they are ready rows with their own ids; Make a map and Homebrew are "In a game"; World atlas is the one Coming row. The list of the last three is `TOOLS` in `start.js`. (Make a map turned ready with S3, below.)
 - The front page's picture and **Try it now** (#2118) show on a first visit only, not beside a Carry on band. The Flooded Mill leads Play alone.
 - A name is asked for by **Join** and **Host a table**. Hosting a module, the mill or a saved table still falls back to "Adventurer".
 - No build stamp exists yet, so the footer is Settings and About.
+
+## Build notes, #2149 (S3 and S4)
+
+- **Make a map** (S3) is a ready row that opens its step on the page. The workshop is the solo engine under `hextable.workshop` (`WORKSHOP_KEY`, `transport.js`, through the `saveKey` option that was there), claimed for one window like a solo save. A new, opened or stock map is the editor's own `loadMap`; a second tap replaces the map being made. A file that is no map is refused on the page, before anything starts.
+- While it is open the table's controls and the menu (the M key too) are away, and a bar says "Making a map" with **Back to the start**; the editor's **Done** goes there too.
+- The starter party stands at the map's start, as it does under any loaded map. It is not part of the exported file.
+- **Fantasy Grounds in My characters** (S4): the button and the import came with #1943. What was left was the review's words, which spoke of offering the character to a DM with no table there; with none it now says the character is kept, and that the report is shown once and not kept.
