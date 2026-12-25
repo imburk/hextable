@@ -4,9 +4,13 @@
 //   const AT = initAtlas({ state, isDM, act, busy, toast, transport, mine, setting, closeMenu });
 //   AT.sync()      after every update: opens itself when the table comes to a navigation map, puts itself away when it comes to a battle map
 //   AT.open()      the button beside the die, and "Open the atlas" in DM tools;   AT.close();   AT.isOpen();   AT.fresh() at a new table
+// The DM's Edit mode (Decision 13; stage W9b) is `ed` below: a tap drops a pin, a drag moves one, and the card is a form. It sends `atlasEdit`, and `worldFile` writes the atlas out.
 // One screen, one card: the map, and a card (a sheet at the bottom of a phone, a column on a wide screen) for the pin, the group or the way tapped. With nothing tapped the card says where the party is and what can be done from there.
 import { apply } from './shared/engine.js';
+import { overlayOf, using } from './shared/content/registry.js';
 import { leftFor, parkedOf } from './shared/places.js';
+import { routeMiles } from './shared/travelrules.js';
+import { NAV_SCALES, ROUTE_MODES, TRAVEL_TERRAIN, worldFile, WORLD_LIMITS } from './shared/worldpack.js';
 import { escStrict as esc } from './esc.js';
 import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, staleDays, standText, timeText, travellerSpot, watchingText, waysOut, waysTo, wayMinutes } from './travel.js';
 
@@ -15,6 +19,24 @@ const PACES = ['slow', 'normal', 'fast'];
 const HOURS_ASKED = /give the (hours|minutes)/i;
 const initials = (name) => String(name).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
 const MAX_ZOOM = 8;
+const SCALE_WORDS = { world: 'A world or a continent', region: 'A region', city: 'A city', district: 'A district', site: 'A site: a ruin, a large building' };
+const cap = (x) => x[0].toUpperCase() + x.slice(1);
+const round = (n) => Number(n.toPrecision(3));
+
+// A picture the DM picked, as a file the table takes, with its size in pixels: one too big, or of a kind the table does not keep, is drawn again as a JPEG.
+async function fitPicture(file, limit) {
+  const bmp = await createImageBitmap(file).catch(() => { throw new Error('That file is not a picture this browser can read.'); });
+  if (file.size <= limit && ['image/png', 'image/jpeg', 'image/webp'].includes(file.type) && Math.max(bmp.width, bmp.height) <= 8192) return { file, size: [bmp.width, bmp.height] };
+  const top = Math.min(1, 4096 / Math.max(bmp.width, bmp.height));
+  for (let k = top; k > top * 0.1; k *= 0.75) {
+    const cv = document.createElement('canvas'), g = cv.getContext('2d');
+    cv.width = Math.max(1, Math.round(bmp.width * k)); cv.height = Math.max(1, Math.round(bmp.height * k));
+    g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bmp, 0, 0, cv.width, cv.height);
+    const blob = await new Promise((done) => cv.toBlob(done, 'image/jpeg', 0.86));
+    if (blob && blob.size <= limit * 0.95) return { file: new File([blob], `${file.name.replace(/\.[^.]*$/, '')}.jpg`, { type: 'image/jpeg' }), size: [cv.width, cv.height] };
+  }
+  throw new Error('That picture is too big to keep, even shrunk.');
+}
 
 export function initAtlas({ state, isDM, act, busy = () => false, toast, transport, mine, setting, closeMenu = () => {} }) {
   const S = () => state(), T = () => transport();
@@ -26,11 +48,13 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   let pan = { x: 0, y: 0, k: 1 }, fitted = '', size = [1000, 750];      // the picture's place on the stage
   let ending = null;                                         // 'now' or 'time': an arrival the DM chose at a place gone stale, waiting for their answer
   let trial = { s: null, m: new Map() };
+  let ed = null;                                             // the DM's Edit mode: { tool: 'pins' | 'route' | 'scale' | 'map' | 'add', form, was, wrong, note, ... } or null
+  let ahead = null, grab = null;                             // a map just added, looked at when it comes; the pin under the finger in Edit mode: { id, off, at }
 
   const box = document.createElement('section');
   box.id = 'atlas'; box.hidden = true; box.setAttribute('aria-label', 'Atlas');
   box.innerHTML = `
-    <header class="at-head"><nav id="at-crumbs" aria-label="Where this map is"></nav><button type="button" id="at-places" aria-expanded="false">Places</button><button type="button" id="at-close">Close</button></header>
+    <header class="at-head"><nav id="at-crumbs" aria-label="Where this map is"></nav><button type="button" id="at-edit" hidden>Edit</button><button type="button" id="at-places" aria-expanded="false">Places</button><button type="button" id="at-close">Close</button></header>
     <div class="at-main">
       <div id="at-stage" class="at-stage"><img id="at-pic" alt="" draggable="false" hidden><svg id="at-lines" aria-hidden="true"></svg><div id="at-pins"></div>
         <p id="at-blank" class="note" hidden></p>
@@ -233,19 +257,176 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   let drawn = '';
   function drawCard() {
     let html;
-    if (sel?.kind === 'places') html = placesCard();
+    if (ed) html = editCard();
+    else if (sel?.kind === 'places') html = placesCard();
     else if (sel?.kind === 'way') { const w = waysOut(at).find((x) => x.route.id === sel.route && x.dir === sel.dir); if (!w || fight()) { sel = null; return drawCard(); } html = wayCard(w); }
     else if (sel?.kind === 'pin') { const p = at.nodes[view]?.pins.find((x) => x.id === sel.id); if (!p) { sel = null; return drawCard(); } html = pinCard(p); }
     else html = at.journey ? journeyCard() : homeCard();
-    if (html === drawn) return;
-    const f = card.contains(document.activeElement) ? document.activeElement : null, key = f && (f.dataset.in ? `[data-in="${f.dataset.in}"]` : f.dataset.at ? `[data-at="${f.dataset.at}"]${['id', 'pace', 'node', 'route'].filter((k) => f.dataset[k]).map((k) => `[data-${k}="${CSS.escape(f.dataset[k])}"]`).join('')}` : null);
+    if (html === drawn) return fill();
+    const f = card.contains(document.activeElement) ? document.activeElement : null, key = f && (f.dataset.in ? `[data-in="${f.dataset.in}"]` : f.dataset.ed ? `[data-ed="${f.dataset.ed}"]` : f.dataset.at ? `[data-at="${f.dataset.at}"]${['id', 'pace', 'node', 'route'].filter((k) => f.dataset[k]).map((k) => `[data-${k}="${CSS.escape(f.dataset[k])}"]`).join('')}` : null);
     const more = !!card.querySelector('.at-more')?.open, top = card.scrollTop;
-    drawn = html; card.innerHTML = html; card.scrollTop = top;
+    drawn = html; card.innerHTML = html; card.scrollTop = top; fill();
     if (more && card.querySelector('.at-more')) card.querySelector('.at-more').open = true;
     const back = key ? card.querySelector(key) : null;
     if (back) { back.focus({ preventScroll: true }); if (back.dataset.in && back.type === 'number') { const v = back.value; back.value = ''; back.value = v; } }      // the caret at the end
   }
-  const pick = (s) => { sel = s; who = null; ending = null; pace = null; against = false; hours = minutes = ''; card.scrollTop = 0; draw(); };
+  const pick = (s) => { ed = grab = null; sel = s; who = null; ending = null; pace = null; against = false; hours = minutes = ''; card.scrollTop = 0; draw(); };
+
+  // ---------- the DM's editor (Decision 13; W9b) ----------
+  // The card is a form: what is typed is kept in `ed.form`, not in the card's text, so that an update from the table does not draw the box anew under the finger. Every change is one `atlasEdit`, asked of the
+  // engine on a copy first, so that a refusal is said on the card and nothing typed is lost.
+  const raw = (id = view) => S().world?.nodes?.[id] ?? {};
+  const pinOf = (id) => at.nodes[view]?.pins.find((p) => p.id === id) ?? null;
+  const tool = (t, more = {}) => { ed = { tool: t, form: null, was: '', wrong: '', note: '', ...more }; if (ed.form) ed.was = JSON.stringify(ed.form); drawn = ''; card.scrollTop = 0; draw(); };
+  const unsaved = () => !!ed?.form && ed.was !== JSON.stringify(ed.form);
+  const changing = (id) => (ed ? [ed.pin, ed.from, ed.to].includes(id) : sel?.kind === 'pin' && sel.id === id);
+  function change(a, then) {
+    const wrong = (why) => { if (ed) { ed.wrong = why; draw(); } else toast(why); return false; };
+    if (T()?.readOnly) return wrong('This table is only being watched.');
+    if (busy()) return wrong('The table was still playing a turn. Tap again.');
+    const act1 = { type: 'atlasEdit', ...a }, r = tryOut(act1), ev = r.events?.find((e) => e.type === 'atlasEdited');
+    if (!r.ok) return wrong(r.error);
+    if (a.op === 'node' && a.do === 'add') ahead = ev?.node ?? null;
+    if (!act(act1)) { ahead = null; return wrong('It was not sent. Try again.'); }
+    then?.(ev);
+    return true;
+  }
+  const field = (k, label, html) => `<label class="at-field"><span>${esc(label)}</span>${html.replace(/^<(\w+)/, `<$1 data-ed="${k}"`)}</label>`;
+  const nameField = (label = 'Name') => field('name', label, `<input type="text" maxlength="${WORLD_LIMITS.name}" autocomplete="off">`);
+  const choose = (k, label, list) => field(k, label, `<select>${list.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select>`);
+  const amount = (label, units, hint = '') => `<div class="at-two">${field('far', label, `<input type="number" inputmode="decimal" min="0" step="any" placeholder="${esc(hint)}">`)}${choose('unit', 'In', units)}</div>`;
+  function fill() {
+    if (!ed?.form) return;
+    for (const el of card.querySelectorAll('[data-ed]')) { const v = String(ed.form[el.dataset.ed] ?? ''); if (el.value !== v) el.value = v; }
+  }
+  const editPin = (id) => { const p = pinOf(id); if (p) tool('pins', { pin: id, form: { name: p.name, to: p.to ?? '', entry: p.entry ?? '' } }); };
+  const newRoute = (from, to) => tool('route', { from, to, form: { name: '', mode: 'foot', far: '', unit: 'miles', terrain: '' } });
+  function editRoute(id) {
+    const r = at.routes.find((x) => x.id === id)?.raw, l = linesOn(at, view).find((x) => x.route.id === id); if (!r || !l) return;
+    const unit = r.scaled ? null : ['miles', 'hours', 'minutes'].find((k) => r[k] !== undefined);
+    tool('route', { route: id, from: l.a.id, to: l.b.id, form: { name: r.name ?? '', mode: r.mode, far: unit ? String(r[unit]) : '', unit: unit ?? 'miles', terrain: r.terrain ?? '' } });
+  }
+  const scaleText = () => { const n = raw(), u = n.miles ? 'miles' : n.feet ? 'feet' : null; return u ? `This map is ${round((n[u] * size[0]) / 100).toLocaleString('en-US')} ${u} across.` : 'This map has no scale yet.'; };
+  function editCard() {
+    const n = at.nodes[view], f = ed.form, says = (ed.wrong ? `<p class="at-wrong" role="alert">${esc(ed.wrong)}</p>` : '') + (ed.note ? `<p class="note">${esc(ed.note)}</p>` : '');
+    const card1 = (title, inside, acts) => `<h3>${esc(title)}</h3>${says}${inside}<div class="at-acts">${acts}${btn('ed-home', 'Back')}</div>`;
+    if (ed.tool === 'pins' && f) {
+      const p = ed.pin ? pinOf(ed.pin) : null;
+      if (ed.pin && !p) { ed.pin = ed.form = null; return editCard(); }      // someone took it away
+      const under = (x) => (at.nodes[x.parent] && x.parent !== at.root ? `${x.name} (${nodeName(x.parent)})` : x.name), kid = f.to ? at.nodes[f.to] : null, doors = raw(f.to).entries ?? [];
+      const to = choose('to', 'Leads to', [['', 'Nowhere: a spot on this map'], ...Object.values(at.nodes).filter((x) => x.id !== view && (!x.gone || x.id === p?.to)).map((x) => [x.id, under(x)])]);
+      return card1(p ? 'Change a pin' : 'A new pin', nameField() + to + (doors.length ? choose('entry', 'They arrive at', [['', 'The usual start'], ...doors.map((e) => [e.id, e.name ?? e.id])]) : ''),
+        btn('ed-pin', p ? 'Save' : 'Put it here', { main: true }) + (p ? (p.known ? '' : btn('ed-show', 'Show it to the players', { note: 'they do not see it yet' })) + (kid?.kind === 'nav' && p.to === kid.id ? btn('ed-look', `Edit the map of ${kid.name}`, { data: { node: kid.id } }) : '') + btn('ed-unpin', 'Remove the pin') : ''));
+    }
+    if (ed.tool === 'route') {
+      const a = pinOf(ed.from), b = pinOf(ed.to), old = ed.route ? at.routes.find((r) => r.id === ed.route) : null;
+      if (f && (!a || !b || (ed.route && !old))) { ed.from = ed.to = ed.route = ed.form = null; return editCard(); }
+      if (!f) return card1('Draw a route', `<p class="at-says">${a ? `From ${esc(a.name)}: now tap the pin it goes to.` : 'Tap the pin it starts at.'}</p>`, '');
+      const m = !old || old.raw.node === view ? routeMiles({}, n, a, b) : null;
+      return card1(`${a.name} to ${b.name}`, `<div class="at-two at-even">${choose('mode', 'They go', ROUTE_MODES.map((x) => [x, cap(MODE_WORDS[x] || 'some other way')]))}${choose('terrain', 'Terrain', [['', 'As the map has it'], ...TRAVEL_TERRAIN.map((x) => [x, cap(x)])])}</div>
+        ${amount('How far or how long', [['miles', 'miles'], ['hours', 'hours'], ['minutes', 'minutes']], m ? String(round(m)) : '')}${m ? `<p class="note">Left empty, it is ${round(m)} miles by the map's scale.</p>` : ''}
+        ${nameField('Name, if it has one')}`,
+        btn('ed-route', old ? 'Save' : 'Draw the route', { main: true }) + (old ? btn('ed-unroute', 'Remove the route') : ''));
+    }
+    if (ed.tool === 'scale') return ed.pts.length < 2 ? card1('Set the scale', `<p class="at-says">${ed.pts.length ? 'Now tap the second one.' : 'Tap two places whose distance you know.'}</p><p class="at-facts">${esc(scaleText())}</p>`, '')
+      : card1('Set the scale', amount('How far apart are they?', [['miles', 'miles'], ['feet', 'feet']]), btn('ed-scale', 'Set the scale', { main: true }));
+    const kind = choose('scale', 'What it shows', NAV_SCALES.map((x) => [x, SCALE_WORDS[x]]));
+    if (ed.tool === 'map') return card1('This map', nameField() + kind, btn('ed-map', 'Save', { main: true }) + (raw().added ? btn('ed-unmap', 'Remove this map') : ''));
+    if (ed.tool === 'add') return card1('Add a map', `<p class="at-facts">${esc(ed.file.name)}</p>${nameField()}${kind}${choose('parent', 'It is part of', Object.values(at.nodes).filter((x) => !x.gone).map((x) => [x.id, x.name]))}`, btn('ed-add', ed.busy ? 'Adding it...' : 'Add the map', { main: true, off: !!ed.busy }));
+    const lines = linesOn(at, view);
+    return `<h3>Editing ${esc(n.name)}</h3>${says}<p class="at-facts">Tap the map to put a pin on it. Tap a pin to change it, or drag it to move it. ${esc(scaleText())}</p>
+      <div class="at-acts">${btn('ed-draw', 'Draw a route', { off: n.pins.length < 2, note: n.pins.length < 2 ? 'needs two pins' : 'pin to pin' })}${btn('ed-measure', 'Set the scale')}${btn('ed-file', 'Add a map', { note: 'from a picture' })}${btn('ed-this', 'This map', { note: 'its name' })}${btn('ed-save', 'Save the atlas', { note: 'as a world file' })}</div>
+      ${lines.length ? `<details class="at-more"><summary>${lines.length === 1 ? 'The route' : `The ${lines.length} routes`} on this map</summary><div class="at-acts">${lines.map((l) => btn('ed-line', l.route.name ?? `${l.a.name} to ${l.b.name}`, { note: [l.route.miles && `${round(l.route.miles)} miles`, MODE_WORDS[l.route.mode]].filter(Boolean).join(', '), data: { route: l.route.id } })).join('')}</div></details>` : ''}`;
+  }
+  // A distance or time as the form has it: { miles: 12 }, {} when the box is empty, null when it is no number.
+  const measure = () => { const v = ed.form.far; if (v === '') return {}; const n = Number(v); return n > 0 ? { [ed.form.unit]: n } : null; };
+  const EDIT = {
+    'ed-home': () => tool('pins'),
+    'ed-draw': () => tool('route'), 'ed-measure': () => tool('scale', { pts: [] }), 'ed-file': () => mapFile.click(),
+    'ed-this': () => tool('map', { form: { name: at.nodes[view].name, scale: raw().scale } }),
+    'ed-line': (d) => editRoute(d.route),
+    'ed-look': (d) => { if (unsaved()) { ed.wrong = 'Save this pin first, or tap Back.'; return draw(); } view = d.node; tool('pins'); },
+    'ed-pin': () => {
+      const f = ed.form, p = ed.pin ? pinOf(ed.pin) : null, name = f.name.trim(), a = { op: 'pin', node: view };
+      if (!p) return change({ ...a, do: 'add', at: ed.at, name, ...(f.to ? { to: f.to } : {}), ...(f.to && f.entry ? { entry: f.entry } : {}) }, () => tool('pins'));
+      const led = f.to !== (p.to ?? ''), more = { ...(name !== p.name ? { name } : {}), ...(led ? { to: f.to || null } : {}), ...(led || f.entry !== (p.entry ?? '') ? { entry: f.entry || null } : {}) };
+      if (!Object.keys(more).length) return tool('pins');
+      change({ ...a, do: 'change', pin: p.id, ...more }, () => tool('pins'));
+    },
+    'ed-show': () => { if (unsaved()) { ed.wrong = 'Save this pin first, or tap Back.'; return draw(); } change({ op: 'pin', do: 'show', node: view, pin: ed.pin }, () => tool('pins', { note: 'The players see that pin now.' })); },
+    'ed-unpin': (d, b) => { const n = linesOn(at, view).filter((l) => [l.a.id, l.b.id].includes(ed.pin) && l.route.raw.node === view).length; sure(b, n ? `Tap again: ${n === 1 ? 'its route goes' : 'its routes go'} too` : 'Tap again to remove it', () => change({ op: 'pin', do: 'remove', node: view, pin: ed.pin }, () => tool('pins'))); },
+    'ed-route': () => {
+      const f = ed.form, far = measure(), old = ed.route ? at.routes.find((r) => r.id === ed.route).raw : null, name = f.name.trim();
+      if (!far) { ed.wrong = 'Give the distance or the time as a number above 0.'; return draw(); }
+      if (!old) return change({ op: 'route', do: 'add', node: view, from: ed.from, to: ed.to, mode: f.mode, ...far, ...(name ? { name } : {}), ...(f.terrain ? { terrain: f.terrain } : {}) }, () => tool('pins'));
+      const was = JSON.parse(ed.was), more = {};
+      if (f.mode !== was.mode) more.mode = f.mode;
+      if (f.name.trim() !== was.name) more.name = name || null;
+      if (f.terrain !== was.terrain) more.terrain = f.terrain || null;
+      if (f.far !== was.far || (f.far && f.unit !== was.unit)) Object.assign(more, f.far ? far : { [was.unit]: null });
+      if (!Object.keys(more).length) return tool('pins');
+      change({ op: 'route', do: 'change', route: ed.route, ...more }, () => tool('pins'));
+    },
+    'ed-unroute': (d, b) => sure(b, 'Tap again to remove it', () => change({ op: 'route', do: 'remove', route: ed.route }, () => tool('pins'))),
+    'ed-scale': () => { const far = measure(); if (!far || ed.form.far === '') { ed.wrong = 'Give the distance as a number above 0.'; return draw(); } change({ op: 'scale', node: view, ...far, points: ed.pts }, () => tool('pins')); },
+    'ed-map': () => { const f = ed.form, more = { ...(f.name.trim() !== at.nodes[view].name ? { name: f.name.trim() } : {}), ...(f.scale !== raw().scale ? { scale: f.scale } : {}) }; if (!Object.keys(more).length) return tool('pins'); change({ op: 'node', do: 'change', node: view, ...more }, () => tool('pins')); },
+    'ed-unmap': (d, b) => sure(b, 'Tap again to remove it', () => { const up = at.nodes[view].parent; change({ op: 'node', do: 'remove', node: view }, () => { if (up && at.nodes[up]?.kind === 'nav') view = up; tool('pins'); }); }),
+    'ed-add': async () => {
+      const mine1 = ed, f = ed.form; if (ed.busy) return;
+      ed.busy = true; ed.wrong = ''; draw();
+      try { await addMap(ed.file, f.name.trim(), f.scale, f.parent); }
+      catch (err) { if (ed === mine1) { ed.busy = false; ed.wrong = err.message; draw(); } else toast(err.message); }
+    },
+    'ed-save': async (d, b) => {
+      const mine1 = ed; b.disabled = true;
+      const r = await saveAtlas().catch((err) => ({ wrong: err.message }));
+      b.disabled = false;
+      if (ed === mine1) { ed.wrong = r.wrong ?? ''; ed.note = r.note ?? ''; draw(); } else toast(r.wrong ?? r.note);
+    },
+  };
+  // The picture is kept as the table's file first, and taken back if the map is then refused.
+  async function addMap(file, name, scale, parent) {
+    const t = T(), { file: kept, size: px } = await fitPicture(file, (await t.assets.list()).limits?.file ?? 2 * 1024 * 1024), rec = await t.assets.upload(kept);
+    const a = { op: 'node', do: 'add', name, image: rec.id, size: px, scale, ...(parent ? { parent } : {}) }, r = T() === t ? tryOut({ type: 'atlasEdit', ...a }) : { ok: false, error: 'This is another table now.' };
+    if (!r.ok || busy() || !change(a, () => { if (ed?.tool === 'add') tool('pins', { note: parent ? `To go there from ${nodeName(parent)}, put a pin on that map that leads to it.` : '' }); })) { t.assets.remove(rec.id).catch(() => {}); throw new Error(r.error ?? 'The table was still playing a turn. Try again.'); }
+  }
+  // The pack and what was drawn, together as a new world file, from what the table exports.
+  async function saveAtlas() {
+    const t = await T().export(), files = Object.fromEntries((t.assets ?? []).map((a) => [a.record.id, { data: a.data, name: a.record.name }]));
+    const r = using(overlayOf((t.packs ?? []).map((p) => p.data)), () => worldFile(t.state, t.world, files));      // its encounter tables may name the table's own monsters
+    if (!r.ok) return { wrong: `The atlas could not be saved. ${r.problems.slice(0, 4).join(' ')}` };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(r.pack)], { type: 'application/json' })), a = Object.assign(document.createElement('a'), { href: url, download: `${r.pack.world.id}.hextable-world.json` });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return { note: [`Saved as ${a.download}.`, ...r.left].join(' ') };
+  }
+  const mapFile = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', hidden: true, id: 'at-file' });
+  mapFile.setAttribute('aria-label', 'Picture of a map'); box.append(mapFile);
+  const mapName = (file) => file.name.replace(/\.[^.]*$/, '').replace(/[-_]+/g, ' ').trim().slice(0, WORLD_LIMITS.name) || 'A map';
+  mapFile.onchange = () => { const f = mapFile.files[0]; mapFile.value = ''; if (f && ed) tool('add', { file: f, form: { name: cap(mapName(f)), scale: 'city', parent: view } }); };
+  // A tap on the map in Edit mode: `id` the pin under it, `xy` the spot on the picture (null beside it).
+  function editTap(id, xy) {
+    ed.wrong = ed.note = '';
+    const p = id ? pinOf(id) : null;
+    if (ed.tool === 'scale') { const s = p ? [...p.at] : xy; if (s && !ed.form) { ed.pts.push(s); if (ed.pts.length === 2) { ed.form = { far: '', unit: raw().feet ? 'feet' : 'miles' }; ed.was = JSON.stringify(ed.form); } } return draw(); }
+    if (ed.tool === 'route' && !ed.form) {
+      if (!p) ed.wrong = 'A route goes from pin to pin: tap a pin.';
+      else if (!ed.from) ed.from = id; else if (ed.from === id) ed.from = null; else return newRoute(ed.from, id);
+      return draw();
+    }
+    if (ed.tool !== 'pins') return draw();
+    if (ed.form && !ed.pin && !p) { if (xy) ed.at = xy; return draw(); }      // the new pin, put somewhere else
+    if (unsaved()) { ed.wrong = 'Save this pin first, or tap Back.'; return draw(); }
+    if (p) return ed.pin === id ? tool('pins') : editPin(id);
+    if (ed.pin || !xy) return tool('pins');
+    tool('pins', { at: xy, form: { name: '', to: '', entry: '' } });
+    if (matchMedia('(pointer: fine)').matches) card.querySelector('[data-ed="name"]')?.focus({ preventScroll: true });
+  }
+  card.addEventListener('input', (ev) => {
+    const k = ev.target.dataset?.ed; if (!k || !ed?.form) return;
+    ed.form[k] = ev.target.value;
+    if (k === 'to') { ed.form.entry = ''; draw(); }
+  });
+  card.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('input[data-ed]')) { ev.preventDefault(); card.querySelector('.at-main-btn')?.click(); } });
 
   // ---------- what the card's buttons do ----------
   const DO = {
@@ -287,7 +468,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   }
   card.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-at]'); if (!b || b.disabled) return;
-    DO[b.dataset.at]?.(b.dataset, b);
+    (DO[b.dataset.at] ?? EDIT[b.dataset.at])?.(b.dataset, b);
   });
   card.addEventListener('change', (ev) => { if (ev.target.dataset?.in === 'against') { against = ev.target.checked; draw(); } });
   // A number counts as it is typed, and the card is not drawn again for it: a card made anew as the box is left would take the button away from under the finger.
@@ -302,6 +483,8 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
 
   // ---------- the map ----------
   const place = (x, y) => [x * pan.k + pan.x, y * pan.k + pan.y];
+  const spotAt = ([x, y]) => [(x - pan.x) / pan.k, (y - pan.y) / pan.k];
+  const onPicture = (p) => p.map((v, i) => Math.round(Math.min(size[i], Math.max(0, v)) * 10) / 10);
   const least = () => Math.min(stage.clientWidth / size[0], stage.clientHeight / size[1]);
   function hold() {
     const f = least(), W = stage.clientWidth, H = stage.clientHeight;
@@ -330,10 +513,13 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     pic.style.width = `${size[0] * pan.k}px`; pic.style.height = `${size[1] * pan.k}px`; pic.style.transform = `translate(${pan.x}px, ${pan.y}px)`;
     const spot = at.journey ? travellerSpot(at, view, lastSeen) : null;
     $('at-lines').innerHTML = linesOn(at, view).map((l) => { const [x1, y1] = place(...l.a.at), [x2, y2] = place(...l.b.at); return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="${l.route.known ? '' : 'secret'}${at.journey?.route === l.route.id || (sel?.kind === 'way' && sel.route === l.route.id) ? ' on' : ''}"/>`; }).join('');
+    // What is being drawn in Edit mode: the new pin, the two spots of the scale.
+    const spots = ed?.tool === 'scale' ? ed.pts : ed?.form && ed.at ? [ed.at] : [], rule = ed?.tool === 'scale' && spots.length === 2 ? spots.map((q) => place(...q)) : null, half = ed?.tool === 'route' && ed.form && !ed.route ? [pinOf(ed.from), pinOf(ed.to)].map((p) => p && place(...p.at)) : null;
+    for (const l of [rule, half]) if (l?.[0] && l[1]) $('at-lines').innerHTML += `<line x1="${l[0][0]}" y1="${l[0][1]}" x2="${l[1][0]}" y2="${l[1][1]}" class="on"/>`;
     const marks = markersOn(at, view), taken = [], W = stage.clientWidth;
     // A label is drawn where it covers no other: first the pin tapped, then where the party is, then the rest.
     const order = [...n.pins].sort((a, b) => rank(b) - rank(a)), labels = new Set();
-    function rank(p) { return (sel?.kind === 'pin' && sel.id === p.id ? 2 : 0) + (marks.some((m) => m.pin?.id === p.id) ? 1 : 0); }
+    function rank(p) { return (changing(p.id) ? 2 : 0) + (marks.some((m) => m.pin?.id === p.id) ? 1 : 0); }
     const pinBox = n.pins.map((p) => { const [x, y] = place(...p.at); return [x - 11, y - 11, x + 11, y + 11, p.id]; });
     for (const p of order) {
       const [x, y] = place(...p.at), w = Math.min(170, p.name.length * 7.4 + 14), r = [x - w / 2, y + 13, x + w / 2, y + 35];
@@ -344,8 +530,9 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const face = (ids) => ids.slice(0, 4).map((id) => `<i style="--who:${esc(creature(id)?.look?.color ?? 'var(--good)')}">${esc(initials(nameOf(id)))}</i>`).join('') + (ids.length > 4 ? `<i>+${ids.length - 4}</i>` : '');
     const html = n.pins.map((p) => {
       const [x, y] = place(...p.at), m = marks.find((q) => q.pin?.id === p.id), edge = x < 85 ? ' left' : x > W - 85 ? ' right' : '';
-      return `<button type="button" class="at-pin${sel?.kind === 'pin' && sel.id === p.id ? ' on' : ''}${p.known ? '' : ' secret'}${p.to ? '' : ' plain'}${edge}" data-pin="${esc(p.id)}" style="left:${x}px;top:${y}px" aria-label="${esc(p.name)}${m ? `: ${esc(names(m.ids))} here` : ''}"${sel?.kind === 'pin' && sel.id === p.id ? ' aria-current="true"' : ''}>${m ? `<span class="at-mark" aria-hidden="true">${face(m.ids)}</span>` : ''}<b aria-hidden="true"></b>${labels.has(p.id) ? `<span class="at-label" aria-hidden="true">${esc(p.name)}</span>` : ''}</button>`;
+      return `<button type="button" class="at-pin${changing(p.id) ? ' on' : ''}${p.known ? '' : ' secret'}${p.to ? '' : ' plain'}${edge}" data-pin="${esc(p.id)}" style="left:${x}px;top:${y}px" aria-label="${esc(p.name)}${m ? `: ${esc(names(m.ids))} here` : ''}"${changing(p.id) ? ' aria-current="true"' : ''}>${m ? `<span class="at-mark" aria-hidden="true">${face(m.ids)}</span>` : ''}<b aria-hidden="true"></b>${labels.has(p.id) ? `<span class="at-label" aria-hidden="true">${esc(p.name)}</span>` : ''}</button>`;
     }).join('') + (spot ? (([x, y]) => `<button type="button" class="at-pin at-trav" data-trav style="left:${x}px;top:${y}px" aria-label="${esc(names(at.journey.ids))}, on the way"><span class="at-mark" aria-hidden="true">${face(at.journey.ids)}</span></button>`)(place(spot.x, spot.y)) : '')
+      + spots.map((q) => place(...q)).map(([x, y]) => `<span class="at-pin at-draft on" style="left:${x}px;top:${y}px" aria-hidden="true"><b></b></span>`).join('')
       + marks.filter((m) => !m.pin).map((m) => `<span class="at-mark at-loose" title="${esc(names(m.ids))}">${face(m.ids)}</span>`).join('');
     const pins = $('at-pins');
     if (pins.innerHTML !== html) {
@@ -372,14 +559,22 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   // One finger or the mouse drags, two fingers pinch, the wheel zooms. A press that does not move is a tap on what is under it.
   const downs = new Map(); let moved = false, grip = null;
   const here2 = (ev) => { const r = stage.getBoundingClientRect(), k = r.width / (stage.offsetWidth || 1) || 1; return [(ev.clientX - r.left) / k, (ev.clientY - r.top) / k]; };
-  stage.addEventListener('pointerdown', (ev) => { if (ev.target.closest('.at-zoom') || ev.button > 0) return; if (!downs.size) moved = false; downs.set(ev.pointerId, here2(ev)); grip = null; });
+  stage.addEventListener('pointerdown', (ev) => { if (ev.target.closest('.at-zoom') || ev.button > 0) return; if (!downs.size) moved = false; downs.set(ev.pointerId, here2(ev)); grip = null;
+    // In Edit mode a drag that begins on a pin moves the pin, by as much as the finger moves; a second finger puts it back.
+    const p = ed?.tool === 'pins' && downs.size === 1 ? pinOf(ev.target.closest('[data-pin]')?.dataset.pin) : null, [x, y] = here2(ev);
+    if (p) { const q = place(...p.at); grab = { id: p.id, off: [q[0] - x, q[1] - y], at: p.at }; } else letGo();
+  });
+  function letGo() { if (!grab) return; const p = pinOf(grab.id); if (p && moved) p.at = grab.at; grab = null; }
   stage.addEventListener('pointermove', (ev) => {
     if (!downs.has(ev.pointerId)) return;
     const was = downs.get(ev.pointerId), now = here2(ev);
     if (downs.size === 1) {
       if (!moved && Math.hypot(now[0] - was[0], now[1] - was[1]) < 7) return;
       if (!moved) { moved = true; stage.setPointerCapture?.(ev.pointerId); }
-      pan.x += now[0] - was[0]; pan.y += now[1] - was[1]; downs.set(ev.pointerId, now); drawMap();
+      downs.set(ev.pointerId, now);
+      const p = grab ? pinOf(grab.id) : null;
+      if (p) p.at = onPicture(spotAt([now[0] + grab.off[0], now[1] + grab.off[1]])); else { pan.x += now[0] - was[0]; pan.y += now[1] - was[1]; }
+      drawMap();
     } else {
       downs.set(ev.pointerId, now); moved = true;
       const [a, b] = [...downs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -387,27 +582,42 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       grip = { d, mid };
     }
   });
-  for (const t of ['pointerup', 'pointercancel']) stage.addEventListener(t, (ev) => { downs.delete(ev.pointerId); grip = null; });
+  for (const t of ['pointerup', 'pointercancel']) stage.addEventListener(t, (ev) => {
+    downs.delete(ev.pointerId); grip = null;
+    if (!grab) return;
+    const p = pinOf(grab.id), { at: from } = grab;
+    if (!p || !moved || t === 'pointercancel') { letGo(); return void (moved && drawMap()); }
+    grab = null;
+    if (!change({ op: 'pin', do: 'change', node: view, pin: p.id, at: [...p.at] })) { const q = pinOf(p.id); if (q) q.at = from; drawMap(); }
+  });
   stage.addEventListener('wheel', (ev) => { ev.preventDefault(); zoom(Math.exp(-ev.deltaY * (ev.deltaMode ? 0.05 : 0.0016)), ...here2(ev)); }, { passive: false });
   stage.addEventListener('click', (ev) => {
     const z = ev.target.closest('[data-zoom]')?.dataset.zoom;
     if (z) return z === 'fit' ? fit(true) : zoom(z === 'in' ? 1.5 : 1 / 1.5);
     if (moved) { moved = false; return; }
     const p = ev.target.closest('[data-pin]')?.dataset.pin;
+    if (ed) { const s = spotAt(here2(ev)), q = onPicture(s); return editTap(p ?? null, s.every((v, i) => Math.abs(v - q[i]) < 1) ? q : null); }
     pick(p && !(sel?.kind === 'pin' && sel.id === p) ? { kind: 'pin', id: p } : null);
     if (p) { const pin = at.nodes[view].pins.find((x) => x.id === p), [x, y] = place(...pin.at); if (x < 30 || y < 30 || x > stage.clientWidth - 30 || y > stage.clientHeight - 50) centre(pin.at); }
   });
-  new ResizeObserver(() => { if (shown && at) { fitted = ''; draw(); } }).observe(stage);
+  new ResizeObserver(() => { if (!shown || !at) return;
+    if (!ed || fitted !== view) { fitted = ''; return draw(); }
+    // In Edit mode the map stays where it is when the card grows, but the spot worked on is kept in sight.
+    drawMap(); const s = ed.at ?? pinOf(ed.pin)?.at; if (s) { const [x, y] = place(...s); if (x < 25 || y < 25 || x > stage.clientWidth - 25 || y > stage.clientHeight - 40) centre(s); }
+  }).observe(stage);
 
   // ---------- the screen ----------
-  $('at-crumbs').addEventListener('click', (ev) => { const id = ev.target.closest('[data-node]')?.dataset.node; if (id) { view = id; pick(null); } });
+  $('at-crumbs').addEventListener('click', (ev) => { const id = ev.target.closest('[data-node]')?.dataset.node; if (!id) return; if (ed && at.nodes[id]?.kind === 'nav') { view = id; tool('pins'); } else { view = id; pick(null); } });
+  $('at-edit').onclick = () => { if (ed) return pick(null); sel = null; tool('pins'); };
   $('at-places').onclick = () => pick(sel?.kind === 'places' ? null : { kind: 'places', node: null });
   $('at-close').onclick = () => close();
   chip.onclick = () => open();
-  box.addEventListener('keydown', (ev) => { if (ev.key !== 'Escape') return; ev.preventDefault(); ev.stopPropagation(); if (sel) pick(null); else close(); });
+  box.addEventListener('keydown', (ev) => { if (ev.key !== 'Escape') return; ev.preventDefault(); ev.stopPropagation(); if (ed && (ed.form || ed.tool !== 'pins')) tool('pins'); else if (sel || ed) pick(null); else close(); });
   function draw() {
     if (!at || !shown) return;
-    if (!at.nodes[view]) view = mapFor(at, at.here ?? at.root);
+    if (!at.nodes[view]) { view = mapFor(at, at.here ?? at.root); if (ed) ed = { tool: 'pins', form: null, was: '', wrong: '', note: '' }; }
+    const may = isDM() && at.nodes[view]?.kind === 'nav' && !T()?.readOnly; if (!may) ed = grab = null;
+    $('at-edit').hidden = !may; $('at-edit').textContent = ed ? 'Done' : 'Edit'; box.classList.toggle('at-editing', !!ed);
     drawPicture();
     // The breadcrumb: the maps above this one, this one, and the place in play when it is below it.
     const path = pathTo(at, view), under = at.here && at.here !== view && pathTo(at, at.here).some((n) => n.id === view) ? at.nodes[at.here] : null;
@@ -423,15 +633,17 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   }
   function open() {
     if (!at) return toast('This table has no atlas yet.');
-    closeMenu(); view = at.journey ? journeyMap() : mapFor(at, at.here ?? at.root); sel = null; who = null; show(true); $('at-close').focus({ preventScroll: true });
+    closeMenu(); view = at.journey ? journeyMap() : mapFor(at, at.here ?? at.root); sel = null; who = null; ed = grab = null; show(true); $('at-close').focus({ preventScroll: true });
   }
-  function close() { if (shown) show(false); }
+  function close() { ed = grab = null; if (shown) show(false); }
   const journeyMap = () => { const r = at.routes.find((x) => x.id === at.journey?.route); return Object.values(at.nodes).find((n) => n.kind === 'nav' && r && linesOn(at, n.id).some((l) => l.route.id === r.id))?.id ?? mapFor(at, r?.ends.to?.[0]?.node ?? at.root); };
   const chipNow = () => { drawStrip(); chip.hidden = !at || shown; chip.textContent = at?.journey ? 'Journey' : 'Atlas'; };
 
   function sync() {
     const s = S(); if (!s || !T()?.you) return;
+    const held = grab && moved ? pinOf(grab.id)?.at : null;      // a pin being dragged stays under the finger
     at = atlasOf(s, isDM());
+    if (held && pinOf(grab.id)) pinOf(grab.id).at = held;
     settings();
     const watch = isDM() ? '' : watchingText(s);
     if (band.textContent !== watch) band.textContent = watch;
@@ -441,8 +653,9 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     if (at?.here && !at.journey) { const g = at.groups.find((x) => x.node === at.here); lastSeen = { node: at.here, ...(g?.pin ? { pin: g.pin } : {}) }; }
     if (!at) { if (shown) show(false); return chipNow(); }
     // A navigation map has no floor to look at: the table is on the atlas whenever it comes to one. A battle map, a scene on the road and a fight are looked at themselves.
+    if (ahead && isDM() && at.nodes[ahead]) { view = ahead; ahead = null; fitted = ''; if (begin) { begin = false; lastPlace = s.place ?? null; closeMenu(); show(true); return tool('map', { form: { name: at.nodes[view].name, scale: raw().scale }, note: 'The first map of your atlas. Name it, then tap it to put pins on it.' }); } }
     if (went) {
-      sel = null; who = null; ending = null; minutes = hours = '';
+      sel = null; ed = grab = null; who = null; ending = null; minutes = hours = '';
       const kind = at.nodes[now]?.kind;
       if (kind === 'nav' || (kind === 'scene' && !s.scene?.open)) { view = mapFor(at, now); fitted = ''; if (!shown) show(true); }
       else if (!first && shown) show(false);
@@ -451,24 +664,33 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     chipNow();
     if (shown) { trial = { s: null, m: new Map() }; draw(); }
   }
-  let fought = false;
-  function fresh() { at = null; view = sel = who = ending = null; lastPlace = undefined; lastSeen = null; fitted = drawn = ''; asset = natural = null; pic.removeAttribute('src'); pic.hidden = true; fought = false; if (shown) show(false); chip.hidden = band.hidden = strip.hidden = true; }
+  let fought = false, begin = false;
+  function fresh() { at = null; ahead = grab = ed = null; view = sel = who = ending = null; lastPlace = undefined; lastSeen = null; fitted = drawn = ''; asset = natural = null; pic.removeAttribute('src'); pic.hidden = true; fought = false; if (shown) show(false); chip.hidden = band.hidden = strip.hidden = true; }
 
   // ---------- DM tools: the world file and who may move ----------
   const dmBox = $('dm-atlas');
   dmBox.innerHTML = `<h3>World atlas</h3><p class="note" id="dm-atlas-says"></p>
-    <div class="row"><button type="button" id="dm-atlas-open" hidden>Open the atlas</button><button type="button" id="dm-atlas-load">Load a world file</button><input type="file" id="dm-atlas-file" accept="application/json,.json" hidden aria-label="World file"></div>
+    <div class="row"><button type="button" id="dm-atlas-open" hidden>Open the atlas</button><button type="button" id="dm-atlas-save" hidden>Save the atlas</button><button type="button" id="dm-atlas-begin">Begin one from a picture</button><button type="button" id="dm-atlas-load">Load a world file</button><input type="file" id="dm-atlas-picture" accept="image/*" hidden aria-label="Picture of a map"><input type="file" id="dm-atlas-file" accept="application/json,.json" hidden aria-label="World file"></div>
     <ul id="dm-atlas-problems" class="at-problems" hidden></ul>
     <label class="assign" id="dm-atlas-moves-row" hidden>On its maps, the party is moved by <select id="dm-atlas-moves"><option value="players">You and the players, each their own character</option><option value="dm">You alone</option></select></label>`;
   function settings() {
     const w = S().world, has = !!at && isDM();
-    $('dm-atlas-open').hidden = $('dm-atlas-moves-row').hidden = !has;
-    $('dm-atlas-says').textContent = has && w?.name ? `${w.name}: ${Object.keys(w.nodes).length} places and ${w.routes?.length ?? 0} routes.` : 'Maps with pins and roads, so the party can go from place to place and on journeys. Load a world file to begin.';
+    $('dm-atlas-open').hidden = $('dm-atlas-moves-row').hidden = $('dm-atlas-save').hidden = !has; $('dm-atlas-begin').hidden = has;
+    $('dm-atlas-says').textContent = has && w?.name ? `${w.name}: ${Object.keys(w.nodes).length} places and ${w.routes?.length ?? 0} routes.` : 'Maps with pins and roads, so the party can go from place to place and on journeys. Load a world file, or begin with a picture of a map.';
     $('dm-atlas-load').textContent = w?.id ? 'Load a newer world file' : 'Load a world file';
     $('dm-atlas-moves').value = S().settings?.atlasMoves ?? 'players';
   }
   $('dm-atlas-open').onclick = () => open();
   $('dm-atlas-moves').onchange = (ev) => setting('atlasMoves', ev.target.value);
+  const tell = (list) => { const ul = $('dm-atlas-problems'); ul.hidden = !list.length; ul.innerHTML = list.map((x) => `<li>${esc(x)}</li>`).join(''); };
+  $('dm-atlas-save').onclick = async (ev) => { const b = ev.currentTarget; b.disabled = true; tell([]); const r = await saveAtlas().catch((err) => ({ wrong: err.message })); b.disabled = false; if (r.wrong) tell([r.wrong]); else toast(r.note, true); };
+  // The first map of a table with no world: it is the top of its atlas, and the atlas opens at it to be drawn on.
+  $('dm-atlas-begin').onclick = () => $('dm-atlas-picture').click();
+  $('dm-atlas-picture').onchange = async (ev) => {
+    const f = ev.target.files[0], b = $('dm-atlas-begin'); ev.target.value = ''; if (!f) return;
+    tell([]); b.disabled = true;
+    try { begin = true; await addMap(f, cap(mapName(f)), 'world', null); } catch (err) { begin = false; tell([err.message]); } finally { b.disabled = false; }
+  };
   $('dm-atlas-load').onclick = () => $('dm-atlas-file').click();
   $('dm-atlas-file').onchange = async (ev) => {
     const f = ev.target.files[0], b = $('dm-atlas-load'), ul = $('dm-atlas-problems');
