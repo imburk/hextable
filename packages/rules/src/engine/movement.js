@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, ownerOf, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, sentLanding, barredWay, keepUpWhy, perilAlong, lookAround, flownWay, moveOptions, SHORTCUTS, columnCache, footingCeiling, standing, STRANDED, knownTo, roomAt, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
+import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, sentLanding, barredWay, keepUpWhy, perilAlong, lookAround, flownWay, moveOptions, SHORTCUTS, columnCache, footingCeiling, standing, STRANDED, knownTo, roomAt, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes, overUnder } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { effectsOf, endEffect, movedSave } from '../durations.js';
@@ -459,6 +459,10 @@ const lockstep = (s, e, ev, fighting) => (fighting || e.side !== 'party' ? {} : 
     return stop || (s.encounter && !had) ? 'stop' : undefined;
   },
 });
+// Why a follower stops where nothing went wrong (#2180): every `follow` stop says why, and players are sent the words as they stand (view-events.js), so they name nobody and nothing.
+const OWN_WAY = 'moved on its own';
+// What a `follow { leader: null, why }` may give: the Party walk's reasons for leaving someone where they are (client groupmove.js `stayPut`) and for the one who takes the lead. Without a `why` it was asked for.
+const STOP_WHY = { there: 'already there', level: 'on another level', way: 'no way through', lead: 'takes the lead' };
 const TRAIL_KEEP = 16;                           // cells of the leader's walks kept on it (`trail`)
 const nextMarch = (s) => Math.max(-1, ...Object.values(s.entities).map((x) => x.march ?? -1)) + 1;
 
@@ -548,7 +552,9 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
         for (const sp of list) {
           if (barred.has(sp.k)) continue;
           const near = apartAt(s, front, front.pos, f, sp.h), at = along(trail, sp.h, G, s);
-          const rank = [near <= KEEP_UP && withFront(sp.h) ? 0 : 1, at.i > frontI ? 0 : 1, at.d, at.i, near, sp.cost];
+          // Not straight above or below the one it follows (or the head of the column) when another place keeps it up: a diver must be able to surface (#2180).
+          const stacked = overUnder(s, f, sp.h, s.entities[f.follow]) || overUnder(s, f, sp.h, leader);
+          const rank = [near <= KEEP_UP && withFront(sp.h) ? 0 : 1, stacked ? 1 : 0, at.i > frontI ? 0 : 1, at.d, at.i, near, sp.cost];
           if (!best || less(rank, bestKey)) { best = sp; bestKey = rank; }
         }
         if (!best || best.k === key(f.pos) || !peril(s, f, best.h)) break;
@@ -658,7 +664,7 @@ function formation(s, leader, walked, pending, ev) {
     for (const sp of spots) {
       const w = G.toWorld(sp.h), d = Math.hypot(w.x - T.x, w.z - T.z) / cell, fwd = ahead(sp.h);
       if (fwd > 0.5 + 1e-9 || !joined(sp.h) || (!sp.here && peril(s, f, sp.h)) || !test(sp, d)) continue;
-      const rank = [d, fwd, Math.abs(sp.h.z - f.pos.z), sp.cost];
+      const rank = [overUnder(s, f, sp.h, leader) ? 1 : 0, d, fwd, Math.abs(sp.h.z - f.pos.z), sp.cost];
       if (!best || less(rank, bestKey)) { best = sp; bestKey = rank; }
     }
     return best;
@@ -759,7 +765,7 @@ function walkKnown(s, e, tk, ev, fighting, bud, unseen, known, lurkers, follower
   let halted = false;
   let left = follower;
   const go = (k) => {
-    if (!left && !fighting && e.follow) unfollow(s, e, ev);
+    if (!left && !fighting && e.follow) unfollow(s, e, ev, OWN_WAY);
     left = true;
     const w = walk(s, e, known, k, ev, fighting, bud ?? undefined, unseen, opts);
     if (w) path.push(...w.slice(1));
@@ -959,7 +965,7 @@ function moveOn(s, a, ctx, ev, own) {
     }
     if (dragFirst(s, e, route(reach, tk), e.side === 'party' ? unseen : null, ev)) return;
     // Moved on its own, it walks on its own: it no longer follows anyone.
-    if (!fighting && e.follow) unfollow(s, e, ev);
+    if (!fighting && e.follow) unfollow(s, e, ev, OWN_WAY);
     // Outside a fight a command's distance is a cap, as the budget is in one.
     if (given !== null && (node.cost > given)) fail(`Too far. ${e.name} has ${given} ft of movement left from its command.`);
     const had = !!s.encounter, walked = walk(s, e, reach, tk, ev, fighting, bud ?? undefined, e.side === 'party' ? unseen : null, lockstep(s, e, ev, fighting));
@@ -1058,7 +1064,7 @@ function leapOn(s, a, ctx, ev) {
     cost = leapWay(short, ord, spellFree ? lent : 0, a.spell === true) ?? way;
     spent = cost.cost;
   }
-  if (!fighting && e.follow) unfollow(s, e, ev);
+  if (!fighting && e.follow) unfollow(s, e, ev, OWN_WAY);
   // The leap is one step of a walk to the landing: Opportunity Attacks for leaving a reach, what is on the landing hex, noticing, the fight beginning;
   // the hexes between are not entered. Its cost is what the leap costs.
   const reach = new Map([[key(e.pos), { cost: 0, prev: null, h: e.pos, canStop: false }], [key(stop), { cost: spent, prev: key(e.pos), h: stop, canStop: true }]]);
@@ -1352,8 +1358,8 @@ export const handlers = {
     const controlled = m.side === e.side && (trained || steed) && m.bond?.orders !== 'command';
     if (fighting) { s.encounter.budget.move -= cost; s.encounter.flags[`mounted:${e.id}`] = true; }
     // A rider and its mount walk as one: neither follows the other, and the rider follows no one (its mount may).
-    if (e.follow) unfollow(s, e, ev);
-    if (m.follow === e.id) unfollow(s, m, ev);
+    if (e.follow) unfollow(s, e, ev, 'mounted');
+    if (m.follow === e.id) unfollow(s, m, ev, 'now carries the one it followed');
     const prev = e.pos, zonesBefore = snapshot(s);
     e.pos = { q: m.pos.q, r: m.pos.r, z: m.pos.z ?? 0 };
     e.riding = { on: m.id, controlled, size: SIZES[m.size] ? m.size : 'medium' };
@@ -1414,12 +1420,13 @@ export const handlers = {
     checkEnd(s, ev);
   },
 
-  // Walk behind another party member, or stop. { type: 'follow', actor, leader: id | null }
+  // Walk behind another party member, or stop. { type: 'follow', actor, leader: id | null, why? } (`why` with a stop only: STOP_WHY)
   follow(s, a, ctx, ev) {
     const e = ent(s, a.actor); control(s, e, ctx);
     if (a.leader === null || a.leader === undefined) {
       e.follow || fail(`${e.name} isn't following anyone.`);
-      return unfollow(s, e, ev);
+      a.why === undefined || Object.hasOwn(STOP_WHY, a.why) || fail('No such reason to stop following.');
+      return unfollow(s, e, ev, a.why === undefined ? null : STOP_WHY[a.why]);
     }
     // One message for a creature that is not there and one that is not in the party, so nothing is given away.
     const l = typeof a.leader === 'string' && Object.hasOwn(s.entities, a.leader) ? s.entities[a.leader] : null;      // an own entry only: `__proto__` is no creature (#1378)
@@ -1470,7 +1477,7 @@ export const handlers = {
     const carries = (x) => { const r = riderOf(s, x); return !!r && ownerOf(s, r) !== ctx.userId; };
     const falls = asking ? rest.filter((x) => x.follow === l.id || (!!ownerOf(s, x) && ownerOf(s, x) === ctx.userId && !carries(x))) : rest;
     const asked = asking ? rest.filter((x) => !falls.includes(x)) : [];
-    if (l.follow) unfollow(s, l, ev);
+    if (l.follow) unfollow(s, l, ev, STOP_WHY.lead);
     let n = nextMarch(s);
     for (const x of falls) {
       x.march = n++;

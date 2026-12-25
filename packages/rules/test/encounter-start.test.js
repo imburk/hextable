@@ -269,3 +269,27 @@ test("#2093 (review): a staged start leaves a hidden creature of a newly shown r
   assert.ok(!r.events.some((e) => e.type === "revealed" && e.id === lurker.id));
   assert.ok(!told(r, s).includes("Lurker"));
 });
+
+// #2180 (dress rehearsal 25 Dec, m3): the rewards card and the log named the room one hero stood in ("1. Gate passage") for a fight the yard's encounter began.
+test("a fight begun from a staged encounter goes by that encounter's room, not the room most of the party stands in", () => {
+  const s = table();
+  s.map.regions.push({ id: "passage", name: "1. Gate passage", level: s.map.levels[0].id, hexes: ["-3,0", "-3,1", "-2,0", "-2,1"], revealed: true });
+  s.map.regions[0].hexes = HALL.filter((h) => !["-3,0", "-3,1", "-2,0", "-2,1"].includes(h));
+  const r = start(s);
+  assert.equal(s.encounter.where, "4. Great hall");
+  assert.equal(viewEvents(r.events, s, PAT).find((e) => e.type === "encounterStart").where, "4. Great hall");
+  const plain = table();
+  plain.map.regions.push({ id: "passage", name: "1. Gate passage", level: plain.map.levels[0].id, hexes: ["-3,0", "-3,1", "-2,0", "-2,1"], revealed: true });
+  plain.map.regions[0].hexes = HALL.filter((h) => !["-3,0", "-3,1", "-2,0", "-2,1"].includes(h));
+  must(plain, { type: "startEncounter", center: CENTER, radius: RADIUS });
+  assert.equal(plain.encounter.where, "1. Gate passage", "a plain call is filed as before");
+});
+
+test("a staged encounter's room the party has not been shown never names the fight", () => {
+  const s = table();
+  s.map.regions[0].revealed = false;
+  s.map.holding = false;
+  for (const n of ["Gargoyle 1", "Gargoyle 2", "Gargoyle 3"]) named(s, n).hidden = true;
+  must(s, { type: "startEncounter", center: CENTER, radius: RADIUS, encounters: ["cliff/e2"], rooms: ["barracks"] });
+  assert.notEqual(s.encounter.where, "2. Barracks");
+});

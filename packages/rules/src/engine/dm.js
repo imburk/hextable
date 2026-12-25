@@ -816,7 +816,9 @@ function stagedFight(s, a) {
   a.rooms === undefined || (Array.isArray(a.rooms) && a.rooms.length <= 40 && a.rooms.every((id) => typeof id === 'string' && (s.map?.regions ?? []).some((r) => r?.id === id))) || fail('`rooms` names regions of the map in play, at most 40.');
   const keys = new Set(a.encounters), surf = (e) => (e.pos ? under(s.map, e.pos) : null), roomOf = (e) => { const sf = surf(e); return sf ? regionAt(s.map, sf.level.id, e.pos)?.id ?? null : null; };
   const rooms = new Set(a.rooms ?? []), levels = new Set();
-  for (const e of Object.values(s.entities)) if (keys.has(e.enc) && !e.dead && e.pos) { const sf = surf(e), r = roomOf(e); if (r) rooms.add(r); if (sf) levels.add(sf.level.id); }
+  // What the fight is called by (world.js `fightPlace`): the encounter's own room as the module says it (the client lists it first: adventurepanel.js `encounterRooms`), else where its creatures stand.
+  const place = [...rooms];
+  for (const e of Object.values(s.entities)) if (keys.has(e.enc) && !e.dead && e.pos) { const sf = surf(e), r = roomOf(e); if (r) { rooms.add(r); place.push(r); } if (sf) levels.add(sf.level.id); }
   for (const r of s.map?.regions ?? []) if (rooms.has(r?.id) && typeof r.level === 'string') levels.add(r.level);
   // KT53 (finding 4): the party members of the fight are those in the arena on a level of its rooms (or of its own creatures); one on another level (the cellar under the yard) is not pulled in: the desk offers
   // the party members outside a fight to the DM (`joinFight`, #671), and `joinFight` takes only those the fight can reach by the rules.
@@ -824,7 +826,7 @@ function stagedFight(s, a) {
   const partyIn = (e) => !levels.size || levels.has(surf(e)?.level.id) || nearLevel(s.map, e.pos, levels);
   // A hidden creature in its rooms that is not the encounter's own is the DM's (#2093, review): the card counts only the encounter's own hidden ones, so the start leaves it hidden and out (in `apart`, so it is
   // neither named nor counted; the DM's Reveal makes it a foe left out the desk offers, as for another room's).
-  return { only: (e) => (e.side === 'party' ? partyIn(e) : keys.has(e.enc) || (rooms.has(roomOf(e)) && !e.hidden)), own: (e) => keys.has(e.enc) };
+  return { only: (e) => (e.side === 'party' ? partyIn(e) : keys.has(e.enc) || (rooms.has(roomOf(e)) && !e.hidden)), own: (e) => keys.has(e.enc), place };
 }
 // KT54 (#2093): a staged start is the DM saying, past the card's "Starting shows the hidden ones", that the encounter's own creatures fight now. So the rooms they stand in that the party has not been shown are shown
 // first (in the arena, on whatever level they are), and the start then takes them as it takes any creature standing where the party has been shown, revealing the hidden ones ("nobody fights unseen"). Without this a

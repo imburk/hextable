@@ -444,7 +444,7 @@ function teleport(s, t, step, to0, ev, own = true) {
   if (step.afresh === true && zonesBefore?.[t.id]) zonesBefore[t.id] = new Set();      // one that comes back from a place with no zones (the demiplane, `melded` was already taken off it) was in none: each zone it arrives in goes off on it
   t.pos = { ...at };
   if (at !== to) lowFloorNote(s, t, at, ev, 'Teleport');               // the nearest space for a party creature is judged on what players are sent (world.js `overFor`, DEBT W111)
-  if (t.follow && !inFight(s, t.id)) unfollow(s, t, ev);
+  if (t.follow && !inFight(s, t.id)) unfollow(s, t, ev, 'teleported away');
   ev.push({ type: 'moved', id: t.id, path: [{ ...at }], teleport: true, ...(step.forced ? { forced: true } : {}) });
   entered(s, ev, KIT, zonesBefore);                                     // a zone it lands in works on it once this effect is done
   // A thing on the floor that goes off when stepped on (a pressure plate): the engine does not run
@@ -700,7 +700,7 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   s.encounter = {
     id: nextFight(s), center, radius, arena, round: 1, turn: -1, budget: null, flags: {},
     knew: Object.values(s.entities).filter((e) => e.side === 'foe' && !e.hidden && holds(e) && !unseenCreature(s.map, e, (c) => aloft(s, c))).map((e) => e.id),      // the foes the party knew of at the call (#2024): the only ones a won fight is held open for
-    order: null, where: fightPlace(s, center, who), ...(opts?.owed ? { owed: structuredClone(opts.owed) } : {}),
+    order: null, where: fightPlace(s, center, who, opts?.place), ...(opts?.owed ? { owed: structuredClone(opts.owed) } : {}),
   };
   if (only) { const apart = Object.values(s.entities).filter((e) => !e.dead && e.side !== 'party' && reaches(e) && !only(e)).map((e) => e.id); if (apart.length) s.encounter.apart = apart; }
   // Each rolls, in the order the creatures are kept, but a companion whose turn is its master's and whose master
