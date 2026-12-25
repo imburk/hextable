@@ -3649,15 +3649,15 @@ function partyTap(asked, hex, at) {
   }
   lastMove = { hex: to, at: Date.now() };
   setMode(MOVE);
-  walkSaid = null;
+  walkSaid = { at: Date.now(), words: '' };
   for (const a of p.actions) act(a);
   if (p.stays.length) sayWalk(GM.stayWords(p.stays, (id) => shownName(S, S.entities[id]), shownName(S, lead)));       // #2090: who the walk left where they are
 }
 // #2180: what a walk says of those who did not come (who stays put, who dropped off and why) is one toast, whichever of the two is told first.
 let walkSaid = null;
 function sayWalk(words) {
-  walkSaid = walkSaid && Date.now() - walkSaid.at < 4000 ? { at: walkSaid.at, words: `${walkSaid.words} ${words}` } : { at: Date.now(), words };
-  toast(walkSaid.words, true, 5000);
+  if (walkSaid && Date.now() - walkSaid.at < 2500) words = walkSaid.words = `${walkSaid.words} ${words}`.trim();
+  toast(words, true, 5000);
 }
 $('cam-fly').onclick = () => { const e = S?.entities[selId]; if (e && !skipping()) flyOpen(e); };
 $('cam-l').onclick = () => R.rotate(-Math.PI / 6); $('cam-r').onclick = () => R.rotate(Math.PI / 6);

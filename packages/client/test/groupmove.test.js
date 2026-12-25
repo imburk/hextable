@@ -131,6 +131,15 @@ test('followers left behind by a leader: one line, to the one who leads, for "to
   assert.equal(G.stoppedWords([{ type: 'follow', id: 'jed', leader: 'zaarth' }, { type: 'moved', id: 'zaarth' }], mineZ), '', 'a follower who starts to follow');
   assert.equal(G.stoppedWords([], mineZ) + G.stoppedWords(undefined, mineZ), '');
 });
+test('#2180: whoever leads is told who dropped off and why; not what the walk or the new leader\'s line said, and too far alone is the one line above', () => {
+  const stop = (id, why, was = 'zaarth') => ({ type: 'follow', id, leader: null, was, ...(why ? { why } : {}) }), mineZ = (id) => id === 'zaarth';
+  const ids = (evs) => evs.map((e) => e.id);
+  assert.deepEqual(ids(G.toldStops([stop('jed', 'not able to move'), stop('wren', 'moved on its own'), stop('mor', 'too far to keep up'), stop('bel')], mineZ, true)), ['jed', 'wren', 'mor']);
+  assert.deepEqual(G.toldStops([stop('mor', 'too far to keep up')], mineZ, true), []);
+  assert.deepEqual(ids(G.toldStops([stop('mor', 'too far to keep up')], mineZ, false)), ['mor'], 'a hosted DM has no other line');
+  assert.deepEqual(G.toldStops(['already there', 'on another level', 'no way through', 'takes the lead'].map((w) => stop('jed', w)), mineZ), []);
+  assert.deepEqual(G.toldStops([stop('jed', 'not able to move', 'other')], mineZ), [], 'not the viewer\'s party');
+});
 test('app.js says it once per update, to a player who leads (the DM only at a solo table)', async () => {
   const { readFileSync } = await import('node:fs');
   assert.match(readFileSync(new URL('../app.js', import.meta.url), 'utf8'), /const say = GM\.stoppedWords\(events, \(id\) => \(T\.solo \|\| !isDM\(\)\) && mine\(S\.entities\[id\]\)\); if \(say\) toast\(say, true\);/);
