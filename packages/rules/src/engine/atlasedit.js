@@ -76,6 +76,8 @@ const routesAt = (w, node, pin) => routesOf(w).filter((r) => isRec(r) && ends(r)
 function notTravelled(s, routes) {
   !s.journey || !routes.some((r) => r.id === s.journey.route) || fail('The party is on a journey by that route: end it first.');
 }
+// A scale's distance as the atlas says it (client/atlas.js `about`, #2181): one typed to a tenth stays; 19.1644 is 19, 1.9164 is 1.9. The number kept is not changed.
+const about = (n) => (Number.isInteger(n * 10) ? n : n >= 10 ? Math.round(n) : Number(n.toPrecision(2)));
 // The miles of a route between two pins of one map, as its scale has them; null with no scale. A tenth of a thousandth of a mile (half a foot) is the least.
 function scaled(w, r) {
   const n = own(nodesOf(w), r.node) ? w.nodes[r.node] : null, pin = (id) => pinsOf(n).find((p) => p?.id === id);
@@ -246,7 +248,7 @@ const OPS = {
       lint((say) => lintNav(next, placeName(s, n.id), say));
       s.world.nodes[n.id] = next;
       rescale(s.world, n.id);
-      return { node: n.id, text: `The scale of ${placeName(s, n.id)} was set: 100 pixels are ${per} ${unit}` };
+      return { node: n.id, text: `The scale of ${placeName(s, n.id)} was set: 100 pixels are ${about(per)} ${unit}` };
     },
   },
 };

@@ -1,0 +1,127 @@
+// A module whose heroes need a homebrew pack it carries begins with those heroes in a solo game as at a hosted table (#2182): the solo transport takes the
+// module's packs into this browser and its game, as the table server takes them (tables.js, `addModule`). The page's own pack store lends them, as in the app.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createModuleFiles, moduleAssets } from '../../server/src/adventure-http.js';
+import { createAssets } from '../../server/src/assets.js';
+import { createTables } from '../../server/src/tables.js';
+
+const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'solomodulepacks-'));
+cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
+cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+const mem = new Map(), rows = new Map();
+globalThis.requestIdleCallback = (fn) => { fn(); return 0; };
+globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+// IndexedDB: a map per database, each transaction answered on the next turn.
+globalThis.indexedDB = {
+  open(name) {
+    const req = {};
+    setTimeout(() => {
+      if (!rows.has(name)) rows.set(name, new Map());
+      const m = rows.get(name);
+      req.result = { createObjectStore() {}, transaction() {
+        const tx = {};
+        tx.objectStore = () => ({ get: (k) => ({ result: structuredClone(m.get(String(k))) }), getAll: () => ({ result: [...m.values()] }), put: (v, k) => { m.set(String(k ?? v.id), structuredClone(v)); return {}; }, delete: (k) => { m.delete(String(k)); return {}; } });
+        setTimeout(() => tx.oncomplete?.(), 0);
+        return tx;
+      } };
+      req.onupgradeneeded?.();
+      req.onsuccess?.();
+    }, 0);
+    return req;
+  },
+};
+const load = (f) => import(pathToFileURL(join(tmp, f)));
+const T = await load('transport.js'), { createPackStore } = await load('packmanager.js');
+const { lintAdventure, readAdventureJson } = await load('shared/adventure.js');
+const { hashOf } = await load('shared/content/packs.js');
+const { PREGEN_SHEETS } = await load('shared/content/index.js');
+
+const SPELL = 'hb-gatehouse-cinder-lash';
+const pack = (extra = {}) => ({ format: 'hextable-pack', v: 1, pack: { id: 'gatehouse', name: 'The gatehouse pack', version: 1, license: 'CC0, by the author', attribution: 'Written for a test.' },
+  spells: [{ id: SPELL, name: 'Cinder Lash', source: 'homebrew:gatehouse', level: 1, school: 'evocation', classes: ['wizard'], time: 'action', range: 60, components: ['v', 's'], duration: 'instant',
+    concentration: false, ritual: false, target: { creature: { count: 1 } }, effects: [{ save: 'dex', half: true, onFail: [{ damage: '3d6', type: 'fire' }] }], tier: 'auto', checked: false, text: 'A lash of embers.' }], ...extra });
+// The example's mill made our own, carrying the pack, with one hero who knows its spell.
+function made(id = 'gate-mill') {
+  const r = readAdventureJson(readFileSync(join(here, '../../rules/test/fixtures/adventure-flooded-mill.json'), 'utf8'));
+  const { manifest, data } = r.unpacked, p = pack();
+  Object.assign(manifest.module, { id, title: 'Gate Mill', content: 'private', licence: { name: 'CC0-1.0', attribution: 'Written for a test.' } });
+  manifest.needs.homebrew = [{ id: 'gatehouse', version: 1, hash: hashOf(p) }];
+  data.homebrew = [p];
+  data.pregens = [{ id: 'isolt', sheet: { ...structuredClone(PREGEN_SHEETS.wizard), name: 'Isolt', spells: [...PREGEN_SHEETS.wizard.spells, SPELL] } }];
+  return { manifest, data, found: ['a-gate', 'a-oswin'], pictures: {} };
+}
+const heroes = (s) => Object.values(s.entities).filter((e) => e.side === 'party').map((e) => e.name);
+// The solo page: its transport and its pack store, wired as packmanager.js `attach` wires them.
+function page() {
+  const t = T.localTransport(), seen = { errors: [], state: null };
+  const store = createPackStore({ ask: (id) => t.packData(id), isDM: () => true });
+  t.on.packs = (m) => store.packs(m); t.on.packData = (m) => store.packData(m);
+  t.on.error = (e) => seen.errors.push(e); t.on.update = (s) => { seen.state = s; };
+  t.start();
+  return { t, store, seen };
+}
+const forget = () => { mem.clear(); rows.clear(); };
+
+test('solo: a module added to the game brings its pack, and Begin makes its hero; a reload keeps both', async () => {
+  forget();
+  const a = page();
+  const r = await a.t.addModule(made());
+  assert.equal(r.ok, true, JSON.stringify(r.problems));
+  assert.deepEqual(a.seen.state.packs.map((p) => p.id), ['gatehouse']);
+  a.t.send({ type: 'stage', begin: r.alias, party: 'pregens' });
+  assert.deepEqual(a.seen.errors, []);
+  assert.deepEqual(heroes(a.seen.state), ['Isolt']);
+  T.flushSaves(); a.store.clear();
+  const b = page();
+  assert.deepEqual(b.seen.state.packs.map((p) => p.id), ['gatehouse']);
+  assert.deepEqual(heroes(b.seen.state), ['Isolt']);
+  b.store.clear();
+});
+
+test('solo: another pack by that id in the browser refuses the module whole, as at a table', async () => {
+  forget();
+  const data = pack({ items: [] });
+  mem.set(T.SOLO_PACKS_KEY, JSON.stringify([{ id: 'gatehouse', version: 1, hash: hashOf(data), data }]));
+  const a = page(), before = mem.get(T.SOLO_PACKS_KEY);
+  const r = await a.t.addModule(made());
+  assert.equal(r.ok, false);
+  assert.match(r.problems[0], /a pack of that id with other contents/);
+  assert.equal(mem.get(T.SOLO_PACKS_KEY), before);
+  assert.deepEqual(Object.keys(a.seen.state.campaign?.modules ?? {}), []);
+  a.store.clear();
+});
+
+test('solo: a new game from the module with its heroes keeps the pack they need', async () => {
+  forget();
+  const read = made(), party = read.data.pregens.map((p) => ({ sheet: structuredClone(p.sheet) }));
+  const r = await T.startFromModule(read, { party });
+  assert.equal(r.ok, true, JSON.stringify(r.problems));
+  const a = page();
+  assert.deepEqual(a.seen.state.packs.map((p) => p.id), ['gatehouse']);
+  assert.deepEqual(heroes(a.seen.state), ['Isolt']);
+  assert.ok(Object.values(a.seen.state.entities).some((e) => e.name === 'Isolt' && e.spells.includes(SPELL)));
+  a.store.clear();
+});
+
+test('hosted: the same module begins with its hero', () => {
+  const dir = mkdtempSync(join(tmp, 'table-'));
+  const assets = createAssets({ dir: join(dir, 'assets') });
+  const tables = createTables({ seed: () => 5, moduleFiles: createModuleFiles({ dir }), moduleAssets: moduleAssets(() => assets) });
+  const got = [], dm = tables.connect({ send: (m) => got.push(JSON.parse(JSON.stringify(m))) });
+  dm.receive({ t: 'host', name: 'Dana' });
+  const { code, token } = got.findLast((m) => m.t === 'welcome');
+  const read = made(), unpacked = { manifest: read.manifest, data: read.data, found: read.found }, lint = lintAdventure(unpacked, { found: read.found });
+  assert.deepEqual(lint.problems, []);
+  const r = tables.addModule(code, token, { unpacked, read: { found: [], pictures: {} }, lint, hash: `sha256:${hashOf(unpacked)}` }, {});
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  dm.receive({ t: 'act', action: { type: 'stage', begin: 'gate-mill', party: 'pregens' } });
+  assert.equal(got.find((m) => m.t === 'error'), undefined);
+  assert.deepEqual(heroes(tables.get(code).state), ['Isolt']);
+});
