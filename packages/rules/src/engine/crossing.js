@@ -103,7 +103,7 @@ export function crossOver(s, ev, action, ctx) {
 export const NOT_ACTING = new Set([
   'place', 'remove', 'reveal', 'setLight', 'condition', 'setHp', 'harm', 'mend', 'setAc', 'inspire',
   'rollHp', 'rerollHp', 'setSpeed', 'editCharacter', 'setSheet', 'refresh', 'levelUp', 'setSize', 'give',
-  'bond', 'legendarySet', 'companion',
+  'bond', 'legendarySet', 'companion', 'rename',
 ]);
 const acts = (action, who) => typeof action?.actor === 'string' && action.actor === who && !NOT_ACTING.has(action.type);
 

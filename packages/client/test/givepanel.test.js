@@ -113,6 +113,7 @@ test('a gift to a hidden creature sends a player nothing; a gift to the party is
 });
 
 // ---- Give to: the selected creature, each hero, or the heroes sharing it out (#1725) ----
+const G2138 = await imp('givepanel.js');
 const { heroes, GIVE_TO, spawnHint, removeAsk } = await imp('givepanel.js');
 const four = () => {      // a table of four heroes in a marching order that is not the order they were made in, a summoned companion and a dead hero who are not heroes for this
   const s = structuredClone(S), pcs = Object.values(s.entities).filter((e) => e.side === 'party' && e.kind === 'pc');
@@ -180,4 +181,14 @@ test('items: each hero gets the count; split deals the copies round the table; a
 test('the Creatures page words: the spawn hint says it stays on and how to stop; the removal asks by name', () => {
   assert.equal(spawnHint('Skeleton'), 'Tap hexes to add Skeleton. Cancel when done');
   assert.equal(removeAsk({ name: 'Skeleton 2' }), 'Remove Skeleton 2 from the game?');
+  assert.equal(spawnHint('Wight', 'The Ferryman'), 'Tap hexes to add The Ferryman (Wight). Cancel when done');
+  assert.equal(spawnHint('Wight', ''), spawnHint('Wight'));
+});
+
+test('the rename (#2138): offered for any creature but a player\'s character, and sent only when the box holds a new name', () => {
+  const { canRename, renameAction } = G2138, foe = { id: 'm1', name: 'Wight 1', kind: 'npc' };
+  assert.deepEqual([canRename(foe), canRename({ kind: 'pc' }), canRename(undefined)], [true, false, false]);
+  assert.deepEqual(renameAction(foe, '  The Ferryman '), { type: 'rename', actor: 'm1', name: 'The Ferryman' });
+  for (const t of ['', '  ', 'Wight 1', ' Wight 1 ', undefined]) assert.equal(renameAction(foe, t), null);
+  assert.equal(renameAction({ ...foe, kind: 'pc' }, 'Bob'), null);
 });

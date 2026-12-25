@@ -18,7 +18,7 @@ import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView, nextTake } from './nexttarget.js';       // #1765, #1823; #2084
 import { floatDelay } from './labels.js';       // #2084: numbers over one creature spaced out
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit, meleeInstead, memoFor, askStamp, askStands } from './armedtap.js';       // #1897
@@ -65,7 +65,7 @@ import { spellAttrs } from './spellcard.js';          // the sheet's spell table
 import { faceSum } from './shared/rng.js';
 import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords, blockedDoor, imbuedAttack, lightRow } from './actionpanel.js';
 import { initAskRoll } from './askroll.js';
-import { initGivePanel, spawnHint, removeAsk } from './givepanel.js';
+import { initGivePanel, spawnHint, removeAsk, canRename, renameAction } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
 import { initFormation, initLeadAsks, formationWhy, leads, whyNoFormation, followersOf, leadAction, lastShape, rememberShape } from './formation.js';
 import * as GM from './groupmove.js';       // #1761: the party walks to a tapped hex together
@@ -1441,7 +1441,9 @@ const slotOf = (e, sp) => slotFor(e, sp, mode.kind === 'spell' && mode.id === sp
 const ritualFor = (e, sp) => !!e && !!sp && sp.level > 0 && sp.def.ritual === true && !S?.encounter && !!e.spells?.includes(sp.id);
 const ritualArg = (e, sp) => (ritualFor(e, sp) && !mode.item && !mode.again && mode.ritual !== false ? { ritual: true } : {});
 const slotArg = (e, sp) => { if (ritualArg(e, sp).ritual) return {}; const l = e && sp.level > 0 ? slotOf(e, sp) : null; return l && l > sp.level ? { slot: l } : {}; };
-const spellMost = (e, sp) => (mode.item ? targetCount(sp.def, 1, mode.item.level ?? mode.item.base) : CLS.most(e, sp, targetCount(sp.def, e.level, slotOf(e, sp) ?? sp.level), slotOf(e, sp)));
+// A monster's free cast at a level (a Night Hag's level 4 Magic Missile) aims as from a slot of that level (#2139 review).
+const freeSlot = (e, sp) => (e.kind === 'pc' ? undefined : (e.feats ?? []).find((f) => f.freeCast?.level && f.freeCast.spells?.includes(sp.id))?.freeCast.level);
+const spellMost = (e, sp) => (mode.item ? targetCount(sp.def, 1, mode.item.level ?? mode.item.base) : CLS.most(e, sp, targetCount(sp.def, e.level, freeSlot(e, sp) ?? slotOf(e, sp) ?? sp.level), slotOf(e, sp)));
 // A spell with nothing to aim is cast on the spot, unless there is a slot to choose first: then it is armed, and the hint bar asks (Cast / Cancel).
 const selfCast = (e, id) => {
   const sp = SPELLS[id];
@@ -2305,7 +2307,10 @@ function refresh() {
           const most = spellMost(e, sp), picked = mode.picked ?? [];
           if (picked.length || (hl.allies || hl.targets).length) multi = { most, n: picked.length };
           if (imbueOf(sp) && mode.holder) { hint = `${sp.name} on ${name(mode.holder)}: choose the weapon, then tap the die`; go = true; }
-          else if (picked.length) hint = `${sp.name}: ${picked.map((x) => name(x) + (sp.harmful && S.entities[x] && !hostile(S.entities[x], e) ? ' (a friend)' : '')).join(', ')}. ${sp.repeat ? 'Tap a target again for another dart' : most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;
+          else if (picked.length) {
+            const who = (x) => name(x) + (sp.harmful && S.entities[x] && !hostile(S.entities[x], e) ? ' (a friend)' : '');
+            hint = sp.repeat && most > 1 ? `${sp.name}: ${dartWords(picked, most, who)}, then tap the die` : `${sp.name}: ${picked.map(who).join(', ')}. ${most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;       // #2139: the darts not tapped are said before the die
+          }
           else hint = (hl.allies || hl.targets).length ? `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${coverHint(e, hl.targets ?? [], sp.id)}` : spellNobody(e, sp);
         }
         // #1097 (placeaim.js): Dispel Magic aimed at a place: the place is marked, the lasting spells that cover it are lit, and the die waits.
@@ -2360,7 +2365,7 @@ function refresh() {
   if (hint && mode.kind === 'spell' && mode.again && againChoiceWhy(SPELLS[mode.id], mode.choice)) hint += ` (choose an option on the sheet first)`;       // #1052
   if (WT.picking() && isDM()) hint = WT.hint();
   if (OS.picking() && isDM()) hint = OS.hint();
-  if (mode.kind === 'spawn') hint = gridWords(spawnHint(MONSTERS[mode.monster].name), gridOf(S.map));       // #1725: the mode stays on after a tap
+  if (mode.kind === 'spawn') hint = gridWords(spawnHint(MONSTERS[mode.monster].name, mode.name), gridOf(S.map));       // #1725: the mode stays on after a tap
   if (mode.kind === 'place') hint = gridWords(placeFloorWords(name(selId), placeFloorNow()), gridOf(S.map));       // #2084 (#2029 item 3): the floor the tap puts them on, and the arrows that change it
   if (mode.kind === 'encounter') hint = gridWords('Tap the hex where the fight breaks out', gridOf(S.map));
   if (mode.kind === 'follow') hint = `Tap the party member ${name(selId)} should follow`;
@@ -2401,7 +2406,9 @@ function refresh() {
   hintWords(offer, waits);
   { const fe = S.entities[selId], st = fe && mine(fe) && !ED.on ? flyState(S, fe) : null, b = $('cam-fly'); b.hidden = !st?.has; b.setAttribute('aria-pressed', String(mode.kind === 'fly')); b.classList.toggle('off', !!st && !st.can); }
   openChoices();
-  R.setCeiling(ED.on ? ED.ceiling() : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity));     // floors above whoever is selected (or the place Show on the map looks at) are lifted out of the way
+  const top = ED.on ? ED.ceiling() : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity);
+  R.setCeiling(top);     // floors above whoever is selected (or the place Show on the map looks at) are lifted out of the way
+  if (!ED.on && hl.move) hl.move = tappable(hl.move, (k) => under(S.map, parseKey(k))?.level.z, top);       // #2139: nothing is lit that a tap refuses
   placeMarks(); shopAreas();
   { const b = $('cam-party'), lead = GM.leaderFor(S, selId, mine), why = GM.groupWhy(S, lead);       // #1761: the control for walking the party together
     if (mode.kind === 'party' && (why || !S.entities[mode.id])) { mode = MOVE; refresh(); return; }
@@ -2630,7 +2637,7 @@ function renderDM() {
   $('dm-remove').disabled = !picked; if (!picked || $('dm-remove-sure').dataset.id !== picked.id) $('dm-remove-sure').hidden = true;
   $('dm-size').disabled = !picked; if (picked) $('dm-size').value = picked.size ?? 'medium';
   $('dm-fly').disabled = !picked; $('dm-fly').textContent = picked?.speeds?.fly ? 'Take flight from selected' : 'Give selected flight';
-  syncBond(picked);
+  syncRename(picked); syncBond(picked);
   renderOverride();
   QE.sync(S, selId); WT.sync(S); OS.sync(S);
   $('dm-solo').hidden = !T.solo;
@@ -3190,7 +3197,7 @@ R.onTap = (raw0) => {
   if (CP.tap(mode, hex, id)) return;
   if (LG.tap(mode, hex, id)) return;
   if (mode.kind === 'party') return partyTap(asked, hit === ghosted ? partySpot(hit, raw0) : hit.hex, raw0.at);       // #2090: a hit the press moved (`steady`) is the floor's own
-  if (mode.kind === 'spawn') { FIND.note(mode.monster); return act({ type: 'spawn', monster: mode.monster, at: hex, hidden: $('dm-hidden').checked }); }
+  if (mode.kind === 'spawn') { FIND.note(mode.monster); return act({ type: 'spawn', monster: mode.monster, at: hex, hidden: $('dm-hidden').checked, ...(mode.name ? { name: mode.name, unique: true } : {}) }); }
   if (mode.kind === 'place') { act({ type: 'place', actor: selId, to: hex }); return setMode(MOVE); }
   if (mode.kind === 'encounter') { act({ type: 'startEncounter', center: hex }); return setMode(MOVE); }
   if (mode.kind === 'follow') {
@@ -3528,7 +3535,7 @@ function castAimed() {
     act(castAct({ hex: mode.aim ?? undefined, ...(hasExcept(sp) ? exceptArg(mode.except ?? [], areaHexes(S, me, sp, mode.aim).map(cellKey)) : {}), ...(isWall(sp) && !isRing(sp, mode) && !isPathWall(sp) ? towardArg(mode) : {}), ...shape, ...(sp.area.choose ? { targets: mode.picked ?? [] } : {}), ...(isFissureSpell(sp) && !mode.again ? fissureArgs(mode.fiss) : {}), ...(spare ? { spare } : {}), ...chosen(sp) }));
   }
   else if (isPlaceSpell(aimOf()) && mode.place) act(castAct({ hex: { q: mode.place.q, r: mode.place.r }, ...chosen(aimOf()) }));       // #1097
-  else { const sp = aimOf(), one = spellMost(S.entities[selId], sp) <= 1 && !imbueOf(sp); act(castAct({ ...(one ? { target: mode.picked?.[0] } : { targets: mode.picked ?? [] }), ...chosen(sp, mode.picked?.[0] ?? null), ...destArg() })); }
+  else { const sp = aimOf(), most = spellMost(S.entities[selId], sp), one = most <= 1 && !imbueOf(sp); act(castAct({ ...(one ? { target: mode.picked?.[0] } : { targets: sp.repeat ? allDarts(mode.picked ?? [], most) : mode.picked ?? [] }), ...chosen(sp, mode.picked?.[0] ?? null), ...destArg() })); }
 }
 // The die (or Enter, or the second tap on an aimed spot) confirms what waits (#750). Nothing is sent before this. The action is the one the Cast button sent. The aim stays up until
 // the table has answered: a refusal leaves the choices where they were, with the reason in the note (T.on.error); an update ends it. Returns whether the tap was the confirm's.
@@ -3780,6 +3787,18 @@ const removeSure = $('dm-remove-sure');
 $('dm-remove').onclick = () => { const e = S.entities[selId]; if (!e) return toast('Select a creature first.'); removeSure.dataset.id = e.id; $('dm-remove-ask').textContent = removeAsk(e); removeSure.hidden = false; removeSure.scrollIntoView({ block: 'nearest' }); clearTimeout(removeTimer); removeTimer = setTimeout(() => { removeSure.hidden = true; }, 8000); };
 $('dm-remove-yes').onclick = () => { removeSure.hidden = true; if (S.entities[removeSure.dataset.id]) act({ type: 'remove', actor: removeSure.dataset.id }); };
 $('dm-remove-no').onclick = () => { removeSure.hidden = true; };
+// Rename selected (#2138): the box holds the name now; what the DM is typing is left alone while the same creature is selected, and is kept if the tap falls while the beats play.
+$('dm-rename-row').onsubmit = (ev) => {
+  ev.preventDefault();
+  const e = S.entities[$('dm-rename').dataset.id], a = renameAction(e, $('dm-rename').value);
+  if (!a) return toast(e ? 'Type a new name first.' : 'Select a creature first.');
+  if (act(a)) $('dm-rename').blur();
+};
+function syncRename(e) {
+  const box = $('dm-rename'), on = canRename(e); $('dm-rename-row').hidden = !on;
+  if (!on) { box.dataset.id = ''; return; }
+  if (box.dataset.id !== e.id || box.dataset.was !== e.name) { box.dataset.id = e.id; box.dataset.was = e.name; box.value = e.name; }
+}
 $('dm-hide').onclick = () => { const e = S.entities[selId]; if (e) act({ type: 'reveal', actor: e.id, hidden: !e.hidden }); };
 // #2016: the desk's other table rules go through the same held sender as the Table rules (tablecontrols.js): a choice made while the monsters' beats play is kept on its control and sent when the table is still.
 const held = (key, value) => { TC.setting(key, value); };
@@ -3876,7 +3895,7 @@ $('dm-new').onclick = newWorld;
 // The DM's "Add a monster" buttons: the monsters the page knows now. Built again when the table's packs change (DEBT T34), so a homebrew monster can be added.
 // A player's page is never given one, and the DM's drawer is not theirs.
 // A search box, a CR filter and a "recent" row sit above the buttons (spawnfind.js, #673); the recent list is kept per table on this device.
-const FIND = initSpawnFind({ list: $('dm-spawn'), store: prefs, key: () => `hextable.recent.monsters.${T?.you?.code ?? 'solo'}`, pick: (id) => { closeDM(); setMode({ kind: 'spawn', monster: id }); } });
+const FIND = initSpawnFind({ list: $('dm-spawn'), store: prefs, key: () => `hextable.recent.monsters.${T?.you?.code ?? 'solo'}`, pick: (id, name) => { closeDM(); setMode({ kind: 'spawn', monster: id, name }); } });
 function buildSpawn() { FIND.set(Object.entries(MONSTERS), CONTENT.monsters); }
 buildSpawn();
 // DM tools > Creatures is seven bars (#1735). DM tools is one page with one scroll (#2021): a bar opens or shuts its own section in place, any number at once (the
@@ -4076,7 +4095,7 @@ function chatSend() {
 const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, show: (spot, id) => showPlace(spot, id), prefs, onMarks: () => { placeMarks(); MILL.sync(); }, quiet: () => MILL.on() });      // the DM's module panel (adventurepanel.js, A6)
 placeMarksOf = () => ADV.marks();
 // #2112: the guide of the Flooded Mill played solo from Play (millstart.js): the goal beside the menu button and a card for each part of the story. In any other game it draws nothing. `busy` only asks (`skipping()` would skip the beats, and it is asked in the middle of one).
-const MILL = initMill({ state: () => S, solo: () => !!T?.solo && !T.readOnly, act, busy: () => TL.busy(), toast, module: (alias) => ADV.copies.get(alias) ?? null, again: (btn, words) => twoTap(btn, words, '', playMill), leave: () => reallyLeave(),       // it replaces the game played: asked with a second tap, as the start screen's button is
+const MILL = initMill({ state: () => S, solo: () => !!T?.solo && !T.readOnly, act, busy: () => TL.busy(), toast, module: (alias) => ADV.copies.get(alias) ?? null, look: (to) => R.lookAt(to.at, to.hexes, clearMap()), again: (btn, words) => twoTap(btn, words, '', playMill), leave: () => reallyLeave(),       // it replaces the game played: asked with a second tap, as the start screen's button is
   retry: () => (T?.undoInfo?.pinsError || T?.undoInfo?.pins?.fight === false ? null : () => T.rewind?.('fight')) });
 // #2125: the outlines of the shop areas this viewer has (shopareas.js).
 function shopAreas() { if (areasFor !== stamp) { areasFor = stamp; R.setAreas(S ? outlines(S, isDM()) : []); } }

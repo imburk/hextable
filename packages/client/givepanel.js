@@ -137,7 +137,11 @@ export function words(f, S) {
 }
 
 // The words of the Creatures page: the hint while the DM taps hexes to add a creature (the mode stays on until Cancel), and the question before a removal.
-export const spawnHint = (name) => `Tap hexes to add ${name}. Cancel when done`;
+// `as` is the DM's own name for it (#2138): the kind stays in brackets, for the DM alone.
+export const spawnHint = (name, as = '') => `Tap hexes to add ${as ? `${as} (${name})` : name}. Cancel when done`;
+// The rename on the Creatures page (#2138): offered for a creature picked on the map that is not a player's character; the action, or null when the box says nothing new.
+export const canRename = (e) => !!e && e.kind !== 'pc';
+export const renameAction = (e, typed) => { const name = String(typed ?? '').trim(); return canRename(e) && name && name !== e.name ? { type: 'rename', actor: e.id, name } : null; };
 export const removeAsk = (e) => `Remove ${e.name} from the game?`;
 
 // ---------- the form ----------

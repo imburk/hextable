@@ -2010,5 +2010,17 @@
       "shop"
     ],
     "why": "#2125: shopareas.js makes the lists the editor's Shop area brush sends and the outlines the map draws, from the map's `areas` (the DM) or the shops' `area` (a player); editorbar paints one on both grids, shop walks a player in and out of one at a hosted table; editor-links.test.js copies editor.js with the files it imports"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/dm.js",
+      "packages/rules/src/view-events.js"
+    ],
+    "tests": [
+      "packages/rules/test/rename.test.js",
+      "packages/server/test/rename-twin.test.js"
+    ],
+    "smoke": [],
+    "why": "#2138: the DM's names for foes: `spawn` with a name and `rename`; the `renamed` event holds the old name, which may be the creature's kind, and must reach no player"
   }
 ]

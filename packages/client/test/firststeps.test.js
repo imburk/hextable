@@ -23,7 +23,8 @@ test('each line shows once and leaves when it is done: walk, meet, your turn, af
   assert.equal(F.see(table(2, fight(0)), { mine: false }), null, 'a foe\'s turn says nothing');
   assert.equal(F.see(table(2, fight(1)), { mine: true }), 'turn');
   assert.equal(F.see(table(3, fight(1)), { mine: true }), 'turn', 'moving in my turn does not end the line');
-  assert.equal(F.see(table(3, fight(2)), { mine: true }), null, 'my turn passed: done, for the next hero too');
+  assert.equal(F.see(table(3, fight(2)), { mine: true }), 'turn', '#2139: the next hero of the first fight is told too');
+  assert.equal(F.see(table(3, fight(2)), { mine: false }), null);
   assert.equal(F.see(table(3)), 'after');
   assert.equal(F.see(table(3)), 'after');
   assert.equal(F.see(table(4)), null, 'walked on: all four are done');

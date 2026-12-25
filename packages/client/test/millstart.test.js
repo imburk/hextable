@@ -198,3 +198,12 @@ test('a table or a game chosen while the adventure is on its way wins: nothing i
   assert.match(app, /function start\(transport, map = null\) \{[^}]*soloGo\+\+;/s);
   assert.match(app, /const pick = await hostMill\(\); if \(still\(\)\) hostWithModule\(pick\);/);
 });
+
+test('#2139: "Look around first" turns the view to the mill door, halfway from the party to it', () => {
+  const map = JSON.parse(readFileSync(join(ROOT, 'examples/adventures/flooded-mill/maps/mill.json'), 'utf8'));
+  const door = map.objects.find((o) => o.id === 'door');
+  const s = { map, entities: { p: { id: 'p', side: 'party', kind: 'pc', pos: { q: 0, r: 1, z: 0 } } } };
+  assert.deepEqual(M.doorLook(s), { at: { level: 'ground', q: Math.round(door.at.q / 2), r: 1 }, hexes: [`${door.at.q},${door.at.r}`] });
+  assert.equal(M.doorLook({ map: { objects: [] }, entities: {} }), null);
+  assert.match(readFileSync(join(ROOT, 'packages/client/app.js'), 'utf8'), /look: \(to\) => R\.lookAt\(to\.at, to\.hexes, clearMap\(\)\)/);
+});

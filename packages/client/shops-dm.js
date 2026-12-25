@@ -71,8 +71,10 @@ export function shopRows(state, players = []) {
   return shopsOf(state).map((x) => {
     const shelf = dmShop(state, x).lines, hidden = shelf.filter((l) => l.hidden).length, open = shelf.length - hidden, coins = x.kind === 'loot' && hasCoins(x);
     const placed = (state.map?.areas ?? []).some((a) => a.id === x.at?.area), why = x.kind === 'store' && !placed ? placeProblem(state, x, null) : null;
-    return { id: x.id, name: x.name, kind: x.kind === 'loot' ? 'Loot package' : 'Store', shown: isShown(x), who: shownTo(x, players), ...(why ? { place: `${why} Players shown it can look, but not buy or sell.` } : {}),
-      sees: `Players shown it see ${open || !coins ? count(open, x.kind === 'loot' ? 'thing' : 'line of goods', x.kind === 'loot' ? 'things' : 'lines of goods') : ''}${coins ? `${open ? ' and ' : ''}the coins` : ''}.${hidden ? ` ${hidden} more ${hidden === 1 ? 'stays' : 'stay'} hidden.` : ''}` };
+    const empty = !open && !coins;
+    return { id: x.id, name: x.name, kind: x.kind === 'loot' ? 'Loot package' : 'Store', shown: isShown(x), who: shownTo(x, players), empty, ...(why ? { place: `${why} Players shown it can look, but not buy or sell.` } : {}),
+      sees: empty ? `Nothing on the shelf is visible: players shown it see an empty shelf.${hidden ? ` ${count(hidden, 'line')} ${hidden === 1 ? 'stays' : 'stay'} hidden.` : ''}`
+        : `Players shown it see ${open || !coins ? count(open, x.kind === 'loot' ? 'thing' : 'line of goods', x.kind === 'loot' ? 'things' : 'lines of goods') : ''}${coins ? `${open ? ' and ' : ''}the coins` : ''}.${hidden ? ` ${hidden} more ${hidden === 1 ? 'stays' : 'stay'} hidden.` : ''}` };
   });
 }
 // Showing it: to everyone, or to those ticked. `picks`: a Set of player ids.
@@ -81,6 +83,15 @@ export const hideAll = (id) => ({ type: 'showShop', shop: id, to: 'none' });
 export function showPicked(id, picks, players) {
   const to = [...picks];
   return { words: to.length ? `Show to ${namesOf(to.map((u) => players.find((p) => p.id === u)?.name ?? 'someone not here'))} only` : 'Tick who sees it', why: to.length ? '' : 'Nobody is ticked.', action: { type: 'showShop', shop: id, to } };
+}
+// Every hidden line still on the shelf, shown in one change (#2140): the button's words, what is asked first, and the action. Null when there is none. A line taken off the shelf stays off.
+export function revealAll(state, shop) {
+  const hid = shelfLines(state, shop).filter((l) => l.hidden && !l.off), n = hid.length; if (!n) return null;
+  const bare = hid.filter((l) => l.unseen).length, lines = n === 1 ? 'the 1 hidden line' : `all ${n} hidden lines`;
+  return { n, words: `Show ${lines}…`, yes: n === 1 ? 'Yes, show it' : `Yes, show all ${n}`,
+    asks: isShown(shop) ? `Show ${lines} of ${theShop(shop.name)}? Players who have been shown it see ${n === 1 ? 'it' : 'them'} at once.` : `Show ${lines} of ${theShop(shop.name)}? Nobody has been shown the shop yet: players see ${n === 1 ? 'it' : 'them'} when you show it.`,
+    ...(bare ? { note: shop.kind === 'store' ? `${bare} of them ${bare === 1 ? 'has' : 'have'} no price: players are not told of ${bare === 1 ? 'it' : 'them'} until there is one.` : `${bare} of them ${bare === 1 ? 'has' : 'have'} none left: players are not told of ${bare === 1 ? 'it' : 'them'}.` } : {}),
+    action: { type: 'shopEdit', shop: shop.id, reveal: 'all' } };
 }
 // ---------- where a shop is (Decision 4) ----------
 // A store stands in one of the map's shop areas, a loot package lies at one of its objects (chests and the like first), and either may be nowhere. `now` is the id it has ('' for none);
@@ -198,18 +209,26 @@ const FILE_MOST = 4 * 1024 * 1024;       // a file no market comes near is not r
 // `mine`: the markets of this device, { docs() , brought(id) }: read afresh when they are asked for, and told when one is sent to the game.
 export function initShopsDM({ mount, act, state, isDM, players, open, mine = null }) {
   let ed = null;       // the shop being edited: { id, tab, line: the one open, adding, pick: { item } or { own }, sure: { k, id }, f: what is typed and not sent yet, by field, bad: { at, words } }
+  let sureAll = null;       // { id, at }: "show all the hidden lines" asked about, and where on the card: 'show', 'card' or 'shelf'
   let ask = null, picks = new Set(), typed = '', said = null, wait = null, sent = 0, answered = true, turn = 0, look = null, kept = null;       // ask: { kind: 'show' | 'close' | 'remove', id }
   mount.innerHTML = `<h3>Shops</h3><div id="sd-body"></div><input type="file" id="sd-file" accept=".json,application/json" aria-label="Market file" hidden>`;
   const body = mount.querySelector('#sd-body'), file = mount.querySelector('#sd-file');
   const btn = (k, words, { id = '', cls = '', off = false, more = '' } = {}) => `<button type="button" data-sd="${k}"${id !== '' ? ` data-id="${esc(id)}"` : ''}${cls ? ` class="${cls}"` : ''}${off ? ' disabled' : ''}${more}>${esc(words)}</button>`;
 
+  // The one control that shows everything hidden (`revealAll`), or the question it asks first, where it was tapped.
+  function offer(r, at) {
+    const all = revealAll(state(), shopsOf(state()).find((x) => x.id === r.id)); if (!all) return '';
+    if (sureAll?.id !== r.id || sureAll.at !== at) return `<div class="row">${btn('reveal', all.words, { id: r.id, cls: r.empty ? 'sd-go' : '', more: ` data-at="${at}"` })}</div>`;
+    return `<div class="sd-ask sd-all" role="alertdialog" aria-label="Show every hidden line?"><p>${esc(all.asks)}</p>${all.note ? `<p class="note">${esc(all.note)}</p>` : ''}<div class="row">${btn('revealYes', all.yes, { id: r.id, cls: 'sd-go' })}${btn('revealNo', 'Not yet')}</div></div>`;
+  }
   function shopCard(r, ps, fight) {
     const on = (k) => (k === 'edit' ? ed?.id === r.id : ask?.kind === k && ask.id === r.id), there = [...ps, ...[...picks].filter((u) => !ps.some((p) => p.id === u)).map((id) => ({ id, name: 'Someone not at the table' }))], go = on('show') ? showPicked(r.id, picks, ps) : null;
     return `<li class="sd-shop${r.shown ? '' : ' hid'}" data-shop-row="${esc(r.id)}"><p class="sd-head"><b tabindex="-1">${esc(r.name)}</b> <small>${r.kind}</small> <em class="${r.shown ? 'sd-on' : 'sh-tag'}">${esc(r.who)}</em></p>
       ${r.place ? `<p class="note">${esc(r.place)}</p>` : ''}
       <div class="row">${btn('look', 'Look', { id: r.id, off: fight })}${btn('show', 'Show to…', { id: r.id, more: ` aria-expanded="${on('show')}"` })}${r.shown ? btn('hide', 'Hide', { id: r.id }) : ''}${btn('edit', on('edit') ? 'Done' : 'Edit', { id: r.id, more: ` aria-expanded="${on('edit')}"` })}${btn('close', 'Close…', { id: r.id, more: ` aria-expanded="${on('close')}"` })}</div>
-      ${go ? `<div class="sd-ask" role="group" aria-label="Who sees ${esc(theShop(r.name))}"><p>${esc(r.sees)}</p>
-        <div class="row">${btn('all', 'Show to everyone', { id: r.id, cls: 'sd-go' })}</div>
+      ${!go && r.shown && r.empty && !on('edit') ? `<p class="sd-bad">Players see an empty shelf.</p>${offer(r, 'card')}` : ''}
+      ${go ? `<div class="sd-ask" role="group" aria-label="Who sees ${esc(theShop(r.name))}"><p${r.empty ? ' class="sd-bad"' : ''}>${esc(r.sees)}</p>${offer(r, 'show')}
+        <div class="row">${btn('all', 'Show to everyone', { id: r.id, cls: r.empty ? '' : 'sd-go' })}</div>
         ${there.length ? `<div class="sd-who">${there.map((p) => `<label><input type="checkbox" data-pick="${esc(p.id)}"${picks.has(p.id) ? ' checked' : ''}> ${esc(p.name)}</label>`).join('')}</div><div class="row">${btn('picked', go.words, { id: r.id, off: !!go.why })}</div>` : '<p class="note">No players are at the table yet. Shown to everyone, it is there for each who sits down.</p>'}</div>` : ''}
       ${on('close') ? `<div class="sd-ask" role="alertdialog" aria-label="Close it?"><p>${esc(closeAsks(r))}</p><div class="row">${btn('closeYes', 'Yes, close it', { id: r.id, cls: 'leave' })}${btn('no', 'Keep it')}</div></div>` : ''}${on('edit') ? editor(r) : ''}</li>`;
   }
@@ -233,7 +252,7 @@ export function initShopsDM({ mount, act, state, isDM, players, open, mine = nul
         <div class="row">${btn('save', 'Save', { cls: 'sd-go' })}${store && l.own ? btn('flip', l.hidden ? 'Show it to players' : 'Hide it from players', { id: l.id }) : ''}${btn('off', 'Take it off the shelf', { id: l.id })}</div>${sure(s, shop, l.id)}</div>` : ''}</li>`;
     };
     return `${store ? '' : `<div data-form><div class="sd-grid sd-coins">${[...COINS].reverse().map((k) => field(`coin:${k}`, k.toUpperCase(), { value: text(shop.coins?.[k]), ph: '0', num: true })).join('')}</div>${bad('coins')}<div class="row">${btn('coins', 'Save the coins', { cls: 'sd-go' })}</div></div>`}
-      <div class="row">${btn('adding', ed.adding ? 'Stop adding' : 'Add something…', { more: ` aria-expanded="${!!ed.adding}"` })}</div>${ed.adding ? addForm(s, shop) : ''}
+      <div class="row">${btn('adding', ed.adding ? 'Stop adding' : 'Add something…', { more: ` aria-expanded="${!!ed.adding}"` })}</div>${offer({ id: shop.id }, 'shelf')}${ed.adding ? addForm(s, shop) : ''}
       ${findable(on) ? field('find', `Find among ${on.length}`) : ''}<ul class="sd-lines">${on.map(line).join('') || '<li class="note">Nothing here yet.</li>'}</ul>
       ${off.length ? `<p class="sd-of">Taken off <em class="sh-tag">Hidden from players</em></p><ul class="sd-lines">${off.map((l) => `<li class="sd-line hid" data-off="${esc(l.id)}"><p class="sd-head"><b>${esc(l.name)}</b> <small>${esc(l.says)}</small></p><div class="row">${btn('back', 'Bring it back', { id: l.id })}${l.own ? btn('drop', 'Remove it for good', { id: l.id }) : ''}</div>${sure(s, shop, l.id)}${ed.bad?.id === l.id ? bad('off') : ''}</li>`).join('')}</ul>` : ''}`;
   }
@@ -319,6 +338,7 @@ export function initShopsDM({ mount, act, state, isDM, players, open, mine = nul
     // Every tap here may move what is under the finger, so the second half of a double tap does nothing, whatever it lands on.
     if (sameTap(Date.now(), sent, answered)) return;
     const k = b.dataset.sd, id = b.dataset.id;
+    if (!k.startsWith('reveal')) sureAll = null;       // a tap on anything else drops the question
     if (k === 'look') return open(id);
     if (k === 'import') { file.click(); return; }
     if (k === 'mine') { kept = kept ? null : mine.docs(); sent = Date.now(); answered = true; draw(true); if (kept) body.querySelector('#sd-mine').scrollIntoView({ block: 'nearest' }); return; }
@@ -330,6 +350,11 @@ export function initShopsDM({ mount, act, state, isDM, players, open, mine = nul
       const same = ask?.kind === k && ask.id === id, shop = shopsOf(state()).find((x) => x.id === id);
       ask = same ? null : { kind: k, id }; sent = Date.now(); answered = true;
       if (k === 'show') picks = new Set(Array.isArray(shop?.shown) ? shop.shown : []);
+    } else if (k === 'reveal' || k === 'revealNo') { sureAll = k === 'reveal' ? { id, at: b.dataset.at } : null; sent = Date.now(); answered = true; }
+    else if (k === 'revealYes') {
+      const shop = shopsOf(state()).find((x) => x.id === id), all = shop && revealAll(state(), shop);
+      if (!all || !send(all.action)) return;
+      sureAll = null; said = null;
     } else if (k === 'edit') { ed = ed?.id === id ? null : { id, tab: 'shelf', f: {} }; ask = null; sent = Date.now(); answered = true; }
     else if (ed && ['tab', 'line', 'adding', 'pick'].includes(k)) turnTo(k, id);
     else if (ed && change(k, id)) { /* a change to the shop being edited */ }
@@ -342,7 +367,7 @@ export function initShopsDM({ mount, act, state, isDM, players, open, mine = nul
     }
     draw(true);
     if (said?.bad) top();
-    else body.querySelector('.sd-ask')?.scrollIntoView({ block: 'nearest' });
+    else (body.querySelector('.sd-all') ?? body.querySelector('.sd-ask'))?.scrollIntoView({ block: 'nearest' });
   });
   body.addEventListener('change', (ev) => { const p = ev.target.dataset.pick; const key = ed && ev.target.dataset.f; if (key && ev.target.matches('select, [type=checkbox]')) { ed.f[key] = ev.target.matches('select') ? ev.target.value : ev.target.checked; ed.bad = null; draw(true); } if (!p) return; if (ev.target.checked) picks.add(p); else picks.delete(p); draw(true); });
   body.addEventListener('input', (ev) => { if (ev.target.id === 'sd-name') typed = ev.target.value;
@@ -376,6 +401,6 @@ export function initShopsDM({ mount, act, state, isDM, players, open, mine = nul
       if (ev.type === 'market') { say(ev.removed ? `${ev.name} is taken out of the game.` : `${ev.name} is in the game${ev.replaced ? `, version ${ev.version} in place of ${ev.replaced}` : ''}. Players are told nothing of it.`); last = ''; }
     }
   }
-  function reset() { turn++; ask = null; ed = null; wait = null; said = null; typed = ''; look = null; kept = null; picks = new Set(); answered = true; last = ''; body.innerHTML = ''; }
+  function reset() { turn++; sureAll = null; ask = null; ed = null; wait = null; said = null; typed = ''; look = null; kept = null; picks = new Set(); answered = true; last = ''; body.innerHTML = ''; }
   return { events, sync: () => draw(), reset };
 }

@@ -208,6 +208,8 @@ function viewEventsOf(events, state, viewer) {
     if ([ev.id, ev.actor, ev.target].some((id) => id !== undefined && id !== null && cls(id) === 'hidden')) continue;      // a null actor is a thing on the map, not a creature
 
     switch (ev.type) {
+      case 'renamed':                                  // the DM's alone (#2138): it holds the creature's old name, which may be its kind. Players are sent the new name with the creature, and nothing says it changed
+        break;
       case 'attack': {
         const targetOpen = cls(ev.target) === 'open';
         if (cls(ev.actor) === 'open') {
