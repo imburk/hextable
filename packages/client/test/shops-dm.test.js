@@ -167,3 +167,25 @@ test('a choice made for the goods picked before is never sent with others: a lon
   const wrong = add({ item: armour, base: 'longsword' });
   assert.equal(wrong.action.add[0].base, undefined); assert.match(wrong.why, /needs a base/);
 });
+
+test('one change shows every hidden line, after asking how many; an empty shelf is said before the shop is shown (#2140)', () => {
+  const s = newGame(5); go(s, read(s, market()).action);
+  const shop = () => s.shops[0], row = () => D.shopRows(s, PLAYERS)[0];
+  go(s, { type: 'openShop', kind: 'store', name: 'Pedlar' });
+  assert.deepEqual([row().empty, row().sees, D.revealAll(s, shop())], [true, 'Nothing on the shelf is visible: players shown it see an empty shelf.', null]);
+  for (const [id, name] of [['own-a', 'Lamp'], ['own-b', 'Chalk'], ['own-c', 'Twine']]) go(s, D.addLine(s, shop(), { name, price: '1 GP', hide: true }, id).action);
+  assert.deepEqual([row().empty, row().sees], [true, 'Nothing on the shelf is visible: players shown it see an empty shelf. 3 lines stay hidden.']);
+  go(s, { type: 'shopEdit', shop: shop().id, override: { 'own-c': { gone: true } } });       // taken off: it is not counted, and stays off
+  let all = D.revealAll(s, shop());
+  assert.deepEqual([all.n, all.words, all.yes, all.note], [2, 'Show all 2 hidden lines…', 'Yes, show all 2', undefined]);
+  assert.match(all.asks, /^Show all 2 hidden lines of the Pedlar\? Nobody has been shown the shop yet/);
+  go(s, D.showAll(shop().id));
+  assert.match(D.revealAll(s, shop()).asks, /Players who have been shown it see them at once\.$/);
+  assert.deepEqual(view(s, PAT).shops[0].lines, []);
+  all = D.revealAll(s, shop());
+  const told = go(s, all.action).filter((e) => e.type === 'goodsRevealed').map((e) => e.name);
+  assert.deepEqual(told.sort(), ['Chalk', 'Lamp']);
+  assert.deepEqual(view(s, PAT).shops[0].lines.map((l) => l.name).sort(), ['Chalk', 'Lamp']);
+  assert.deepEqual([row().empty, D.revealAll(s, shop())], [false, null]);
+  assert.equal(apply(s, all.action, DM).error, 'Nothing on the shelf is hidden.');
+});

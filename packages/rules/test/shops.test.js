@@ -582,3 +582,19 @@ test("sell: armour and a Shield worn from the start are taken off first, and one
   assert.ok(!f().gear.includes("Chain Mail") && !f().sheet.armourCarried && !f().sheet.armour);
   no(apply(s, { type: "equip", actor: "fighter", item: "chain-mail", on: true }, PAT));
 });
+
+test("shop edit: reveal all shows every hidden line still on the shelf in one step, for the DM alone (#2140)", () => {
+  const s = table(), shop = outfitter(s), st = () => s.shops.find((x) => x.id === shop);
+  const line = (id) => st().lines.find((l) => l.id === id);
+  ok(apply(s, { type: "shopEdit", shop, add: [{ id: "own-a", name: "Lamp", price: "1 GP", kind: "gear", hidden: true }, { id: "own-b", name: "Chalk", price: "1 CP", kind: "gear", hidden: true }] }, DM));
+  ok(apply(s, { type: "shopEdit", shop, override: { "own-b": { gone: true } } }, DM));
+  ok(apply(s, { type: "showShop", shop, to: ["pat"] }, DM));
+  const before = JSON.stringify(s);
+  no(apply(s, { type: "shopEdit", shop, reveal: "all" }, PAT), "Only the DM can change a shop.");
+  no(apply(s, { type: "shopEdit", shop, reveal: ["own-b"] }, DM), 'To show every hidden line, say "all".');
+  assert.equal(JSON.stringify(s), before);
+  const r = ok(apply(s, { type: "shopEdit", shop, reveal: "all" }, DM));
+  assert.deepEqual(r.events.filter((e) => e.type === "goodsRevealed").map((e) => [e.line, e.to]), [["wand-of-magic-missiles", ["pat"]], ["canary-orb", ["pat"]], ["own-a", ["pat"]]]);
+  assert.deepEqual([line("canary-orb").hidden, line("own-a").hidden, line("own-b").hidden], [undefined, undefined, true]);
+  no(apply(s, { type: "shopEdit", shop, reveal: "all" }, DM), "Nothing on the shelf is hidden.");
+});

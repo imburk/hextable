@@ -6,6 +6,7 @@ import { createReceiver } from "../../rules/src/patch.js";
 import { lintMarket } from "../../rules/src/market.js";
 import { view } from "../../rules/src/view.js";
 import { createTables } from "../src/tables.js";
+import { twin } from "./twin.js";
 
 function client(tables) {
   const got = [], raw = [];
@@ -154,4 +155,44 @@ test("a player buys in a shown shop with his own role and no word from the DM; h
   assert.equal(cp(), before - 200);
   assert.equal(lantern().qty, 2);
   assert.ok(fighter().gear.includes("Lantern"));
+});
+
+// #2140: all the hidden lines shown at once. The hidden thing is what is on the shelf of a store nobody has been shown: showing all its lines there tells no player anything, however many there are.
+test("twin: showing every hidden line of a store not shown tells no player of its lines or their number (#2140)", () => {
+  const line = (id, name) => ({ id, name, price: "1 GP", kind: "gear", hidden: true });
+  const stock = (lines) => (w) => w.must({ type: "shopEdit", shop: "s2", add: lines });
+  const { hidden } = twin({
+    players: ["Pat", "Sam"],
+    setup(w) {
+      w.must({ type: "market", add: MARKET });
+      w.must({ type: "openShop", kind: "store", market: "port-goods", template: "outfitter" });
+      w.must({ type: "openShop", kind: "store", name: "Back room" });
+      w.putIn();
+    },
+    steps: [
+      { act: (w) => ({ type: "showShop", shop: "s1", to: [w.ids.Pat] }) },
+      { act: (w) => ({ type: "showShop", shop: "s2", to: [w.ids.Pat] }) },       // once shown and taken away: Pat has its number, and must still hear nothing
+      { act: { type: "showShop", shop: "s2", to: "none" } },
+      { act: { type: "shopEdit", shop: "s2", reveal: "all" } },
+      (w) => { assert.ok(w.state.shops[1].lines.length && w.state.shops[1].lines.every((l) => !l.hidden), "the back room's lines are shown"); },
+      { act: { type: "shopEdit", shop: "s1", reveal: "all" } },
+      { by: "Pat", send: { type: "sync" } },
+    ],
+  }, { plain: stock([line("own-a", "Lamp")]), hide: stock([line("own-b", "SECRET LAMP"), line("own-c", "SECRET TWINE")]) });
+  assert.ok(!JSON.stringify([hidden.raw.Pat, hidden.raw.Sam]).includes("SECRET"));
+  assert.ok(JSON.stringify(hidden.raw.Pat).includes("goodsRevealed"), "Pat heard of the store shown to them");
+});
+
+test("all of a shown store's hidden lines shown at once reach the player shown it, and nobody else (#2140)", () => {
+  const { dm, pat, state, say } = seated();
+  const sam = () => JSON.stringify(state().shops);
+  assert.equal(say(dm, { type: "market", add: MARKET }), null);
+  assert.equal(say(dm, { type: "openShop", kind: "store", market: "port-goods", template: "outfitter" }), null);
+  assert.equal(say(dm, { type: "showShop", shop: "s1", to: [pat.last("welcome").userId] }), null);
+  assert.ok(!JSON.stringify(pat.raw).includes("CANARY"));
+  const was = sam();
+  assert.match(say(pat, { type: "shopEdit", shop: "sh1", reveal: "all" }) ?? "", /Only the DM/);
+  assert.equal(sam(), was);
+  assert.equal(say(dm, { type: "shopEdit", shop: "s1", reveal: "all" }), null);
+  assert.ok(pat.receiver.state.shops[0].lines.some((l) => l.id === "canary-orb"));
 });
