@@ -9,7 +9,7 @@
 //                       told,                    // the DM has been told of this day's food and water
 //                       gallop,                  // the mounts' hour at twice the distance is spent until a rest
 //                       stopped: null | 'day' | 'dm' }
-import { startEffect, useUp } from '../durations.js';
+import { effectsOf, startEffect, useUp } from '../durations.js';
 import { derive } from '../derive.js';
 import { immuneTo, speedOf } from '../modifiers.js';
 import { goingWith, isBattle, nodeOf, parkedOf, pinOf, placeName, ROAD, staleCheck } from '../places.js';
@@ -63,11 +63,12 @@ const PACE_CHECKS = {
   slow: [['advantage', 'perception'], ['advantage', 'survival']],
 };
 function putPace(s) {
-  const j = s.journey;
+  const j = s.journey, on = j.pace ? party(s, j.travellers) : [], name = j.pace ? `Travelling at a ${j.pace[0].toUpperCase()}${j.pace.slice(1)} pace` : null;
+  const have = effectsOf(s).filter((fx) => fx.journey);
+  if (have.length === on.length && on.every((e) => have.some((fx) => fx.source === e.id && fx.name === name))) return;      // as they were
   endPace(s);
-  if (!j.pace) return;
-  for (const e of party(s, j.travellers)) {
-    const fx = startEffect(s, { name: `Travelling at a ${j.pace[0].toUpperCase()}${j.pace.slice(1)} pace`, source: e.id, conc: false, duration: 'until the journey ends' });
+  for (const e of on) {
+    const fx = startEffect(s, { name, source: e.id, conc: false, duration: 'until the journey ends' });
     fx.journey = true;
     for (const [op, skill] of PACE_CHECKS[j.pace]) fx.parts.push({ target: e.id, modifier: { on: 'check', op, scope: { skill } } });
   }

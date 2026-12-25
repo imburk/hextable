@@ -95,6 +95,7 @@ function places(s) {
   s.world.nodes.top = { id: "top", kind: "nav", name: "Top", pins: [{ id: "p", name: "Here", to: "here" }, { id: "p2", name: "Elsewhere" }] };
   if (s.world.nodes.here) s.world.nodes.here.parent = "top";
 }
+function road(s) { places(s); s.world.routes = [{ id: "way", from: "here", to: { node: "top", pin: "p" }, mode: "foot", miles: 30 }]; }
 const SENSE2 = [
   // A ping on the fighter's own cell, so it is reached by a script and not only by a lucky fuzz payload.
   { a: (s) => ({ type: "ping", at: { q: s.entities.fighter.pos.q, r: s.entities.fighter.pos.r } }) },
@@ -157,6 +158,10 @@ const SENSE2 = [
   { pre: places, a: { type: "leave" } },
   { pre: (s) => { places(s); apply(s, { type: "leave" }, DM); }, a: { type: "enter", pin: "p" } },
   { pre: (s) => { places(s); apply(s, { type: "leave" }, DM); }, a: { type: "jump", pin: "p2", minutes: 5 } },
+  // A journey (W6): begun, moved on, and ended, on a route from the map in play to the navigation node above.
+  { pre: road, a: { type: "journey", route: "way" } },
+  { pre: (s) => { road(s); apply(s, { type: "journey", route: "way" }, DM); }, a: { type: "journeyStep", hours: 1 } },
+  { pre: (s) => { road(s); apply(s, { type: "journey", route: "way" }, DM); }, a: { type: "journeyEnd", arrive: "now" } },
   { pre: places, a: { type: "keepPlace", node: "there" } },
   { pre: places, a: { type: "forgetPlace", node: "there" } },
   { pre: places, a: { type: "place", who: ["rogue"], node: "there" } },
@@ -269,7 +274,7 @@ test("no action type outside the list changes the terrain in ordinary AI-played 
 });
 
 test("the list is not empty words: mapEdit and loadMap do change the terrain, and still restore it if they throw", () => {
-  assert.deepEqual([...TERRAIN_ACTIONS].sort(), ["enter", "goTo", "leave", "loadMap", "mapEdit"]);      // the last three put another place's map in play (docs/specs/travel.md, W2)
+  assert.deepEqual([...TERRAIN_ACTIONS].sort(), ["enter", "goTo", "journey", "journeyEnd", "journeyStep", "leave", "loadMap", "mapEdit"]);      // all but the last two put another place's map in play (docs/specs/travel.md, W2)
   const s = world(), before = json(s), t0 = terrain(s);
   const real = Array.prototype.push, boom = new Error("boom");
   let changed = null;

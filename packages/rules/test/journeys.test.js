@@ -123,9 +123,12 @@ test("journeyEnd: now leaves the clock alone, time passes the rest, false stops 
 test("mounts gallop for one hour at twice the distance, only when everyone rides, and again only after a rest", () => {
   const { s, ok, no } = river(); ok({ type: "journey", route: "ride" });
   no({ type: "journeyStep", gallop: true }, /Not everyone is riding/);
-  for (const [i, id] of PARTY.entries()) { ok({ type: "spawn", monster: "riding-horse", at: { q: 2 * i - 4, r: 6 } }); const h = Object.values(s.entities).at(-1); s.entities[id].riding = { on: h.id, control: true }; h.rider = id; h.side = "party"; }
-  const others = Object.values(s.entities).filter((e) => e.side === "party" && !e.riding && !e.rider).map((e) => e.id);
-  for (const id of others) delete s.entities[id];
+  for (const id of Object.keys(s.entities)) if (!PARTY.includes(id)) delete s.entities[id];
+  for (const [i, id] of PARTY.entries()) {
+    s.entities[id].pos = { q: 4 * i - 8, r: 0, z: 0 };
+    ok({ type: "spawn", monster: "riding-horse", at: { q: 4 * i - 7, r: 0 }, name: `Horse ${i}` });
+    ok({ type: "mount", actor: id, mount: Object.values(s.entities).at(-1).id });
+  }
   const t0 = s.clock; ok({ type: "journeyStep", gallop: true }); assert.deepEqual([s.clock - t0, s.journey.done, s.journey.today], [60, 120, 60]);
   no({ type: "journeyStep", gallop: true }, /need a Short or Long Rest/); ok({ type: "shortRest" }); ok({ type: "journeyStep", gallop: true }); assert.equal(s.journey.done, 240);
 });
@@ -159,7 +162,7 @@ test("a place gone stale on the way is asked about at the arrival, and undo take
   no({ type: "journeyEnd", arrive: "now" }, /left for 10 days/); no({ type: "journeyEnd", arrive: "now", stale: "reset" }, /resetPlace/);
   const h = createHistory(), before = json({ ...s, timeline: null }), m = mark(s), act = { type: "journeyEnd", arrive: "time", stale: "keep" }, r = apply(s, act, dm);
   assert.ok(r.ok, r.error); assert.equal(s.place, "keep"); assert.match(describeStep(act, r.events, m, s).label, /arrived at/); assert.equal(describeStep(act, r.events, m, s).shown, "The party arrived");
-  h.push(s, m, { action: act, events: r.events }); assert.equal(json({ ...h.undo(s).state, timeline: null }), before, "undone, they are on the road again");
+  h.record(m, s, describeStep(act, r.events, m, s)); assert.equal(json({ ...h.undo(s).state, timeline: null }), before, "undone, they are on the road again");
 });
 
 test("players are sent the journey only where they know the route, a road with no name where they do not know the place, and lead nobody", () => {
