@@ -49,3 +49,11 @@ export const floorName = (lv) => (lv ? `${lv.name}${lv.z && !/\d\s*ft\b/.test(lv
 // The aim bar while placing: who, and the floor the tap puts them on (a hex with no ground on that floor takes the floor under it); with more than one floor, that the arrows change it.
 export const placeFloorWords = (who, f) => (f ? `Tap a hex to place ${who} on ${floorName(f.level)}${f.many && f.down ? ' (where it has no ground: the floor under it)' : ''}${f.many ? '. \u25B2 \u25BC change the floor' : ''}` : `Tap a hex to place ${who}`);
 
+// #2157: what the DM is told after adding or placing a creature: the tap lands on whatever is drawn on top (a roof), so off the ground it says the level and height.
+// `level` is the map's level it stands on ({ name }), if any; `z` its height in feet; `verb` 'added' or 'placed'.
+export function placedWords(who, level, z, verb) {
+  const ft = z ? `${z > 0 ? '+' : ''}${z} ft` : '';
+  if (!ft && !level?.z) return `${who} ${verb}.`;
+  const name = level?.name ?? '';
+  return `${who} ${verb}${name ? ` on ${name}` : ' at'}${!ft || /\d\s*ft\b/.test(name) ? '' : name ? ` (${ft})` : ` ${ft}`}.`;
+}
