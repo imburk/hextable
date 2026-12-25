@@ -38,7 +38,7 @@ import { actionProfile, featureProfile, rangeAt, targetCount } from './shared/ef
 import { armed as imbued, baked, fitting, isWeapon, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
 import { gap, under, hasColumn, footprint, regionAt } from './shared/space.js';
-import { tapAttack, attackScore, granted, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, cantripWords } from './flurry.js';
+import { tapAttack, attackScore, granted, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, cantripWords, leftWords, stillArmed } from './flurry.js';
 import { coverOf } from './shared/sight.js';
 import { aimLight } from './aimlight.js';      // #1966: light and "unseen" beside the cover words, from the engine's own `sees`
 import { SAVES_PAST_COVER } from './shared/effects.js';      // #1763: the saves the engine judges with no cover (Sacred Flame), so the aim hint names none
@@ -48,7 +48,7 @@ import { conditionName, conditionPhrase } from './shared/modifiers.js';
 import { holdWords, heldEndText, noteText, previewState, targetRefusals } from './grapple.js';
 import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords, inTheWay, coverWhy } from './aimrange.js';
-import { warnsFriends, friendsIn, tapAgainCasts, wallFriendWords, clearAim, aimReach, whereWords, friendWords, aimClearWords, aimClearFull, CAST_HERE, chooseAimWalk, spanOf, newAimWalkMemo } from './castaims.js';       // #1869: chooseAimWalk, spanOf
+import { warnsFriends, friendsIn, tapAgainCasts, wallFriendWords, clearAim, aimReach, whereWords, friendWords, aimClearWords, aimClearFull, CAST_HERE, chooseAimWalk, spanOf, newAimWalkMemo, spareList, unspared } from './castaims.js';       // #1869: chooseAimWalk, spanOf
 import { offerOf, offers, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel, unclaimed, deskWaits, turnLineWhy, lapseStep, deskWaitWords, LAPSE_MS } from './allowance.js';
 import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
@@ -511,12 +511,13 @@ function tapHint(e) {
     if (!best || (f.id === tapOver && best.f.id !== tapOver) || (best.f.id !== tapOver && f.id !== tapOver && d < best.d)) best = { f, d, plan };
   }
   if (!best) return '';
+  const left = best.plan.weapon ? leftWords(S, e, best.plan.weapon.id) : '', more = left ? `${left}. ` : '';       // #2161
   if (best.plan.weapon && best.plan.cantrip) tapNow = { foe: best.f.id, spell: best.plan.cantrip.id, words: cantripWords(best.plan.cantrip) };
   const over = best.plan.weapon && meleeOver(e, best.f, best.d, best.plan.weapon.id);       // #2080
-  if (!over) return tapWords(best.plan, name(best.f.id));
+  if (!over) return more + tapWords(best.plan, name(best.f.id));
   const a = e.attacks.find((x) => x.id === over.id), w = imbuedAttack(S, e, a);
   const words = tapWords({ ...best.plan, weapon: { id: a.id, name: a.name, bonus: w.bonus ?? 0, damage: w.damage } }, name(best.f.id));
-  return over.walk ? words.replace(': ', `: walk ${Math.round(over.walk.cost)} ft, then `) : words;
+  return more + (over.walk ? words.replace(': ', `: walk ${Math.round(over.walk.cost)} ft, then `) : words);
 }
 // #2109: the first-steps lines of a solo game (firststeps.js), a line of the hint bar with its own Hide tips.
 const FS = createFirstSteps({ prefs });
@@ -1223,7 +1224,7 @@ function beat(ev, ctx) {
 }
 
 // ---------- state updates ----------
-let settingsSeen = null;
+let settingsSeen = null, heldAim = null;       // #2161: the weapon that was armed when an update put it down (flurry.js `stillArmed`)
 function onUpdate(state, events, fresh) {
   const first = !S || fresh;
   if (first) { known.clear(); stoodOut.clear(); fellHeard.clear(); }
@@ -1290,11 +1291,15 @@ function onUpdate(state, events, fresh) {
   if (mode.kind === 'leap' && (!S.entities[selId] || leapState(S, S.entities[selId]).why || (mode.spell && !leapState(S, S.entities[selId]).spellFree))) mode = MOVE;      // #818: the leap is put down when it can't be made now
   // A player is shown the movement an Opportunity Attack gave as soon as it comes: their creature is selected and looked at (the DM keeps their own choice; solo is both).
   if (!isDM() || T.solo) { const o = offers(S).find((x) => !hadOffer.has(x.id) && mine(S.entities[x.id])); if (o) { select(o.id); R.focus(o.id); } }
+  if (mode.kind === 'attack') heldAim = { mode, sel: selId, turn: turnKeyNow(), modeSeq };
   if (mode.kind === 'attack' || mode.kind === 'famAttack' || (mode.kind === 'feature' && !mode.area) || (mode.kind === 'action' && !mode.area) || (mode.kind === 'spell' && !mode.keep)) mode = MOVE;
   UC.updated(S, events);       // #1918: the walk for a use is followed by the use; an open card is drawn again
   { const back = rearmWalk(); if (back && (mode === MOVE || mode === back)) mode = back; }       // #1856: the attack the walk was for is armed again
   // Attacks a feature granted (Flurry of Blows) are armed for the player at once, and again after each strike, so a tap on a foe makes them (flurry.js).
   { const me = S.entities[selId], fl = me && mine(me) && up(me) ? rearm(S, me, events) : null; if (fl && mode === MOVE) mode = fl; }
+  // #2161: Extra Attack. The weapon stays armed while the Attack action has an attack left; a question in between (Divine Smite, Shield) is waited for, and a choice made meanwhile wins.
+  if (heldAim && (heldAim.sel !== selId || heldAim.turn !== turnKeyNow() || heldAim.modeSeq !== modeSeq)) heldAim = null;
+  if (heldAim && !S.prompt && !S.pending) { const me = S.entities[selId], back = me && mine(me) && up(me) ? stillArmed(S, me, heldAim.mode) : null; if (back && mode === MOVE) mode = back; heldAim = null; }
   if (hadAsk && !askUp(S, isDM())) RP.refresh();      // #2001: a question answered (by the desk, for the player) closes its card at once, not after the beats queued behind it
   clearTimeout(aiTimer); aiDue = false;
   aiSent = null;
@@ -2172,6 +2177,7 @@ function refresh() {
         }
       }
       if (mode.kind === 'attack' && mode.flurry && hl.targets.length) hint = flurryHint(S, e, mode) || hint;
+      else if (mode.kind === 'attack' && leftWords(S, e, mode.id)) hint = `${leftWords(S, e, mode.id)}. ${hint}`;       // #2161
       if (mode.kind === 'feature' && mode.area) ({ hint, go } = featureAim(e, hl));
       else if (mode.kind === 'feature') {       // #1750: how far it reaches is drawn and said before a target is chosen (Divine Spark: "40 ft away" came after the tap)
         const far = featureReading(e)?.far ?? 0;
@@ -2280,7 +2286,7 @@ function refresh() {
           const hexes = cubes ? cubeSt.hexes : path ? (mode.path ?? []) : ring ? (shown?.hexes ?? (mode.aim ? ringCells(mode.aim, sp.area.ring.size, gridOf(S.map)) : [])) : aimed ? areaHexes(S, e, sp, mode.aim, wall ? wallToward(mode) : undefined) : [];
           hl.area = hexes.map(cellKey);
           if (hasExcept(sp)) { if (!aimed || !mode.pinned) mode.except = []; else { const out = (mode.except ??= []).filter((k) => hl.area.includes(k)); mode.except = out; hl.area = shaded(hl.area, out); } }       // #934: Plant Growth's cells left out are shown unshaded
-          const caught = cubeSt?.all ? cubeSt.all.targets : shown ? shown.targets : areaCaught(aimArea, S, e, sp, mode.aim ?? undefined, wall ? wallToward(mode) : undefined);
+          const caught = unspared(sp, cubeSt?.all ? cubeSt.all.targets : shown ? shown.targets : areaCaught(aimArea, S, e, sp, mode.aim ?? undefined, wall ? wallToward(mode) : undefined), e, hostile);       // #2161: not those the cast will spare
           const how = aimHow(sp.area, sp.range);
           mode.tapCasts = !!sp.area.choose || tapAgainCasts(sp.harmful, caught, e, hostile);       // #2058: a pick among those caught leaves the friends out
           // An area whose caster picks among those caught (Slow, Mass Cure Wounds): foes for a harmful one, friends for a kind one.
@@ -3541,7 +3547,7 @@ function castAimed() {
   else if (aimOf().area) {
     const sp = aimOf(), me = S.entities[selId];
     // A zone that spares whom the caster names (Spirit Guardians) spares the caster's side.
-    const spare = sp.def.zone?.spare ? Object.values(S.entities).filter((x) => !x.dead && x.id !== selId && !hostile(x, me)).map((x) => x.id) : null;
+    const spare = sp.def.zone?.spare ? spareList(S.entities, me, hostile) : null;
     if (isCubes(sp)) { const a = cubeArgs(mode); if (!a) return void (confirming = 0); return act(castAct({ ...a, ...chosen(sp) })); }       // #1111: Fire Storm's cubes
     const shape = shapeArgs(sp, mode);       // #1107: Wind Wall's path, a ring's `ring: true`
     if (!shape) return void (confirming = 0);

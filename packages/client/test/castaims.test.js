@@ -12,7 +12,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { warnsFriends, friendsIn, candidates, spotSearch, clearAim, aimReach, aimClearWords, aimClearFull, AIM_CAP, safeAim, whereWords, friendWords, windOf } = await imp('castaims.js');
+const { warnsFriends, friendsIn, candidates, spotSearch, clearAim, aimReach, aimClearWords, aimClearFull, AIM_CAP, safeAim, whereWords, friendWords, windOf, spareList, unspared } = await imp('castaims.js');
 const { view } = await imp('shared/view.js');
 const { newMap } = await imp('shared/map.js');
 const { newGame } = await imp('shared/scenario.js');
@@ -350,4 +350,12 @@ test('aimWalkFor goes on with the search by itself, a few times, and keeps the p
   assert.match(body, /memo/);
   assert.match(body, /plan\.more && memo\.steps <= WALK_TRIES\) setTimeout\(/);
   assert.match(body, /else m\.plans\.set\(id, plan\)/);
+});
+
+test('a zone that spares the caster\'s side does not say it catches them (#2161)', () => {
+  const e = { id: 'c', side: 'party' }, ally = { id: 'a', side: 'party' }, foe = { id: 'f', side: 'foe' }, gone = { id: 'd', side: 'party', dead: true };
+  const hostile = (x, me) => x.side !== me.side, sg = { def: { zone: { spare: true } } };
+  assert.deepEqual(spareList({ c: e, a: ally, f: foe, d: gone }, e, hostile), ['a']);
+  assert.deepEqual(unspared(sg, [ally, foe], e, hostile), [foe]);
+  assert.deepEqual(unspared({ def: {} }, [ally, foe], e, hostile), [ally, foe]);
 });

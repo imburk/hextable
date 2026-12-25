@@ -12,7 +12,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { tapAttack, rearm, hintOf, spentWords, granted, tapPlan, tapWords, cantripWords, attackCantrips } = await imp('flurry.js');
+const { tapAttack, rearm, hintOf, spentWords, granted, tapPlan, tapWords, cantripWords, attackCantrips, leftWords, stillArmed } = await imp('flurry.js');
 const { apply, current } = await imp('shared/engine.js');
 const { newGame } = await imp('shared/scenario.js');
 const { derive } = await imp('shared/derive.js');
@@ -216,4 +216,28 @@ test('#1389: a two-tap button stays armed at least 6 s, and "Play as" says so in
   assert.ok(+/const ARM_MS = (\d+)/.exec(src)[1] >= 6000);
   assert.match(src, /setTimeout\(\(\) => disarm\(btn\), ARM_MS\)/);
   assert.match(src, /toast\(`Tap again to play as /);
+});
+
+// #2161: Extra Attack. The client puts an armed weapon down on every update; `stillArmed` says which to take up again.
+test('Extra Attack: the armed weapon stays armed while an attack is left, and says so (#2161)', () => {
+  const s = newGame(11);
+  const rec = derive({ name: 'Ka', class: 'fighter', level: 5, subclass: 'champion', abilities: { str: 16, dex: 14, con: 14, int: 10, wis: 12, cha: 10 }, skills: ['athletics', 'perception'], weapons: ['javelin'] }).record;
+  ok(apply(s, { type: 'addCharacter', record: rec, at: { q: 0, r: 0, z: 0 } }, DM));
+  const ka = Object.values(s.entities).find((e) => e.name === 'Ka');
+  const foe = Object.values(s.entities).find((e) => e.side === 'foe');
+  Object.assign(foe.pos, { q: 3, r: 0 }); foe.hp = foe.maxHp = 500;
+  ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }, DM));
+  for (let i = 0; i < 40 && current(s) !== ka.id; i++) apply(s, { type: 'endTurn', actor: current(s) }, DM);
+  const me = () => s.entities[ka.id], a = me().attacks.find((x) => x.type === 'ranged' && /javelin/i.test(x.name));
+  const mode = { kind: 'attack', id: a.id };
+  assert.equal(leftWords(s, me(), a.id), '', 'nothing to say before the first attack');
+  assert.equal(stillArmed(s, me(), mode), null);
+  ok(apply(s, { type: 'attack', actor: ka.id, target: foe.id, attack: a.id }, DM));
+  assert.equal(leftWords(s, me(), a.id), '1 attack left');
+  assert.equal(stillArmed(s, me(), mode)?.id, a.id);
+  // A choice made for one strike is not carried to the next.
+  assert.equal(stillArmed(s, me(), { ...mode, label: 'Brutal', extra: { brutal: 'x' } }).extra?.brutal, undefined);
+  ok(apply(s, { type: 'attack', actor: ka.id, target: foe.id, attack: a.id }, DM));
+  assert.equal(leftWords(s, me(), a.id), '');
+  assert.equal(stillArmed(s, me(), mode), null, 'the action is spent');
 });

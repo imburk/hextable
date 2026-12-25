@@ -1,11 +1,12 @@
 // Attacks a feature grants (Flurry of Blows) and what a tap on a foe does with them (issue #614). Pure: the engine decides what
 // is allowed (`budget.bonusAttacks = { with, left }`, `budget.attacks`); this file only chooses what the client sends and says.
-import { fromPool, blocked, spellStats, targetsFor } from './shared/engine.js';
+import { fromPool, blocked, spellStats, targetsFor, attacksLeft, current } from './shared/engine.js';
 import { SPELLS } from './shared/content/index.js';
 import { scaleSteps } from './shared/effects.js';
 import { spellWhy, imbuedAttack } from './actionpanel.js';
 import { armed } from './shared/imbue.js';
 import { attackRefusal, heavyWeak, spareStrike } from './shared/weapons.js';
+import { drawFirst } from './handsrow.js';
 
 // The feature that grants attacks, by its name in a `std` event.
 const grantOf = (e, name) => (e?.feats ?? []).find((f) => f.name === name && f.action?.gain?.attacks);
@@ -105,6 +106,25 @@ export function rearm(S, e, events) {
   if (!used) return null;
   const f = (e.feats ?? []).find((x) => x.action?.gain?.attacks?.with === g.with);
   return { kind: 'attack', id: g.with, flurry: true, name: f?.name ?? 'Bonus attacks' };
+}
+
+// #2161: Extra Attack. Every table update puts an armed aim down; a weapon armed by hand is taken up again while the Attack action, once begun, has an attack it allows.
+// "1 attack left": '' before the first attack, off the creature's turn, or for a weapon the action has none left for.
+export function leftWords(S, e, id) {
+  const b = S.encounter?.budget, a = e?.attacks?.find((x) => x.id === id);
+  if (!a || a.time === 'bonus' || !b?.attacks || current(S) !== e.id || !fromPool(b, id)) return '';
+  const n = attacksLeft(b);
+  return `${n} attack${n === 1 ? '' : 's'} left`;
+}
+// The mode to arm again, or null. A Grapple or Shove stays what it was; a choice made for one strike (Brutal, Cunning, a second target) is not carried to the next, which is the plain weapon.
+// The change of weapon that readies it (`first`: a thrown javelin's successor has to be drawn) is read afresh.
+export function stillArmed(S, e, mode) {
+  if (mode?.kind !== 'attack' || mode.flurry || !leftWords(S, e, mode.id)) return null;
+  const a = e.attacks.find((x) => x.id === mode.id), hf = drawFirst(S, e, a);
+  if (attackRefusal(S, e, a, true) || (hf && !hf.first)) return null;
+  const grip = mode.extra?.option !== undefined, { first, ...rest } = grip ? mode.extra : {};
+  const extra = { ...rest, ...(hf ? { first: hf.first } : {}) };
+  return { kind: 'attack', id: a.id, ...(grip && mode.label ? { label: mode.label } : {}), ...(Object.keys(extra).length ? { extra } : {}) };
 }
 
 // "Flurry of Blows: 2 Unarmed Strikes. Tap a foe."
