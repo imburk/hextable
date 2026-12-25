@@ -1132,7 +1132,7 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
   taken for the pack's of the same id only when the name and the picture's size are the same.
 - **`worldFile(state, world, files)`** gives `{ ok, pack, hash, left }`, a pack that has passed `loadWorld`, from what a table export holds. Left out, and said in `left`: a battle map made at the table (`nodeAdd`: it is kept as played, not as prepared), a
   place the pack no longer has, and routes to either. Battle maps and pictures nothing names any more are not written.
-- Not built: the screen and its "Save the atlas" button (W9b); the DM's `showPlace` and `showRoute` actions, still nobody's row (see W4's notes): `do: 'show'` shows a pin (and the map it is on), but nothing yet shows a route or a place by itself; binding a battle map to a pin (W7's).
+- Not built here: the screen and its "Save the atlas" button (W9b, below); the DM's `showPlace` and `showRoute` actions, still nobody's row (see W4's notes): `do: 'show'` shows a pin (and the map it is on), but nothing yet shows a route or a place by itself; binding a battle map to a pin (W7's).
 
 **Build notes, W9 (#2153), moving and journeys.** The atlas screen is `packages/client/atlas.js` and `atlas.css`; what it reads and says is the pure `packages/client/travel.js` (`atlasOf` makes one shape of the DM's `world` and a player's `atlas`).
 
@@ -1148,6 +1148,16 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
 - **The world file** is loaded from DM tools, Map, with the linter's sentences under the button; the Packs screen does not list worlds yet.
 - **The watching band** is built (`#watch-band`), and a player whose characters are all elsewhere is no longer asked to pick a character.
 - **Not built** (DEBT T423): the fight on the way (W7), away characters in the party bar with their sheets, the DM's mark of who watches, checks by terrain on the card, `showPlace` and `showRoute` (no such actions yet).
+
+**Build notes, W9b (#2163).** The editor is the Edit mode of `packages/client/atlas.js` (`ed` there), for the DM on a navigation map; its changes are `atlasEdit` and nothing else.
+
+- **One card again.** In Edit the card is the form: a tap on the map drops a pin that is sent only when it has its name ("Put it here"), so one pin is one Undo; a tap on a pin changes it, a drag moves it. The map stays still when the card grows. What is typed is not lost by a tap elsewhere.
+- **Refusals are the engine's**, tried on a copy before the action is sent, and said on the card.
+- **Route**: two taps, then the way, a distance or a time (empty: the scale's miles), terrain and a name. The routes of a map are listed under its card, to be changed or removed. `road`, `mph`, `aboard`, `current` and `hoursPerDay` are not on the form; a pack or the action sets them.
+- **Add a map**: a picture over the table's file limit, or of a kind the table does not keep, is drawn again as a JPEG. The picture is taken back if the map is refused; one whose map is undone stays among the table's files.
+- **A table with no world** begins one from a picture in DM tools, Map; the picture's map is the top of the atlas.
+- **Save the atlas** is on the card and in DM tools, Map (the Packs screen does not list worlds yet): `worldFile` over the table's export, with what was left out said.
+- **Not built**: binding a battle map to a pin (W7's chooser), dropping or moving a pin by keyboard, and a map's `terrain`.
 
 ## What stays manual
 

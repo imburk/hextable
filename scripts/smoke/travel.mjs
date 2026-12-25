@@ -163,7 +163,7 @@ async function solidEdit(page, where) {
   if (bad.length) throw new Error(`${where}: too small or off the screen: ${bad.join(', ')}`);
 }
 
-async function editor(browser, url, label, opts) {
+export async function editor(browser, url, label, opts) {
   await scenario(label, async (run) => {
     const touch = !!opts.hasTouch, tag = touch ? 'phone' : 'wide', dir = process.env.SMOKE_SHOTS;
     if (dir) mkdirSync(dir, { recursive: true });
@@ -188,9 +188,9 @@ async function editor(browser, url, label, opts) {
       });
       await run.do('three pins dropped by a tap, one led to a battle map by its front door; a pin with no name is refused on the card', async () => {
         await tapAt(120, 100); await press('#at-card [data-at="ed-pin"]'); await cardSays(page, 'needs a name'); await press('#at-card [data-at="ed-home"]');
-        await drop(120, 100, 'The causeway'); await shot('3-pin'); await solidEdit(page, 'a new pin'); await press('#at-card [data-at="ed-pin"]');
+        await drop(120, 100, 'The causeway'); await shot('3-pin'); await press('#at-card [data-at="ed-pin"]');
         await wait(page, () => document.querySelectorAll('#at-pins [data-pin]').length === 1);
-        await drop(380, 120, 'The heron inn', 'The harbour tavern (The port city)'); await page.selectOption('#at-card [data-ed="entry"]', 'door'); await shot('4-lead'); await press('#at-card [data-at="ed-pin"]');
+        await drop(380, 120, 'The heron inn', 'The harbour tavern (The port city)'); await page.selectOption('#at-card [data-ed="entry"]', 'door'); await shot('4-lead'); await solidEdit(page, 'a new pin'); await press('#at-card [data-at="ed-pin"]');
         await wait(page, () => document.querySelectorAll('#at-pins [data-pin]').length === 2);
         await drop(250, 300, 'The old mere'); await press('#at-card [data-at="ed-pin"]');
         await wait(page, () => document.querySelectorAll('#at-pins [data-pin]').length === 3);
