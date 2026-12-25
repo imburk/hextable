@@ -739,3 +739,8 @@ body.menu-on.offline #hint { top: calc(max(8px, var(--safe-t)) + 44px + 6px + 54
 .code-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 #seat-open { margin: -12px 0; padding: 0 4px; background: none; border: 0; color: var(--muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 #lobby-seat:has(> #seat-form[hidden]) { display: none; }
+/* A foe's name (#2138): the rename of the selected creature, and the name box above the monster search. 16px: a phone does not zoom the page when the box is focused. */
+#dm-rename-row { flex-wrap: nowrap; } #dm-rename-row[hidden] { display: none; }
+#dm-rename-row input { flex: 1 1 auto; min-width: 0; } #dm-rename-row button { flex: 0 0 auto; }
+#dm-rename-row input, .spawn-find .sf-name { min-height: 44px; font-size: 16px; box-sizing: border-box; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; }
+#dm-rename-row button { min-height: 44px; } .spawn-find .sf-name { width: 100%; }

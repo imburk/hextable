@@ -153,7 +153,8 @@ export function keepAboveKeyboard(finders, win = window) {
 }
 
 // Draws the controls just above `list` (the element that holds the "Add ..." buttons) and fills `list`. `store` is prefs (get/set that never
-// throw); `key()` is the saved list's key, which names the table. `pick(id)` is what a button does.
+// throw); `key()` is the saved list's key, which names the table. `pick(id, name)` is what a button does: `name` is what the DM typed in the name box ('' for
+// none, #2138). The box is emptied as it is read, so the name goes with these placements and never with the next monster picked.
 export function initSpawnFind({ list, store, key, pick }) {
   let entries = [], query = '', band = 'all';
   const input = el('input', { type: 'search', id: 'dm-monster-search', class: 'sf-q', placeholder: 'Search by name or type, e.g. undead', 'aria-label': 'Search monsters to add', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, enterKeyHint: 'search' });
@@ -163,17 +164,21 @@ export function initSpawnFind({ list, store, key, pick }) {
   // A label of its own (#1738): the DM's tools hold two boxes that say "Search" (this one and the Give panel's item search), and a screen reader or a script
   // must not mix them up. The label is for this box by its id, whatever the placeholder says.
   const label = el('label', { class: 'sf-label-q', for: 'dm-monster-search', text: 'Monster to add' });
-  const box = el('div', { class: 'spawn-find' }, label, input, bands, recentRow, count);
+  const called = el('input', { type: 'text', id: 'dm-monster-name', class: 'sf-name', placeholder: 'e.g. The Ferryman', maxLength: 40, autocomplete: 'off', spellcheck: false, enterKeyHint: 'done' });
+  called.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); called.blur(); } };
+  const calledLabel = el('label', { class: 'sf-label-q', for: 'dm-monster-name', text: 'Name players see (optional)' });
+  const choose = (id) => { const name = called.value.trim(); called.value = ''; pick(id, name); };
+  const box = el('div', { class: 'spawn-find' }, calledLabel, called, label, input, bands, recentRow, count);
   list.before(box);
   list.classList.add('spawn-list');
   const byId = () => new Map(entries.map((m) => [m.id, m]));
-  const button = (m) => el('button', { type: 'button', 'data-monster': m.id, text: `Add ${m.name}`, onclick: () => { typing(false); pick(m.id); } });
+  const button = (m) => el('button', { type: 'button', 'data-monster': m.id, text: `Add ${m.name}`, onclick: () => { typing(false); choose(m.id); } });
   const recent = () => keepKnown(store.get(key()), (id) => byId().has(id));
   function draw() {
     const shown = findMonsters(entries, { query, band }), map = byId(), rec = recent();
     list.replaceChildren(...shown.map(button));
     for (const b of bands.children) b.setAttribute('aria-pressed', String(b.dataset.band === band));
-    recentRow.replaceChildren(el('span', { class: 'sf-label', text: 'Recent' }), ...rec.map((id) => el('button', { type: 'button', class: 'sf-recent-btn', 'data-recent': id, text: map.get(id).name, title: `Add ${map.get(id).name}`, onclick: () => { typing(false); pick(id); } })));
+    recentRow.replaceChildren(el('span', { class: 'sf-label', text: 'Recent' }), ...rec.map((id) => el('button', { type: 'button', class: 'sf-recent-btn', 'data-recent': id, text: map.get(id).name, title: `Add ${map.get(id).name}`, onclick: () => { typing(false); choose(id); } })));
     recentRow.hidden = !rec.length;
     const filtered = query.trim() || band !== 'all';
     count.textContent = !shown.length ? 'No monster matches. Try fewer letters or All CRs.' : filtered ? `${shown.length} of ${entries.length} monsters` : `${entries.length} monsters`;

@@ -243,6 +243,7 @@
   <div class="sec-screen" id="dm-sec-creatures" data-sec="creatures" data-title="Creatures" hidden>
   <section id="dm-selected"><h3>Selected creature</h3>
     <div class="row"><button type="button" id="dm-place">Place selected…</button><button type="button" id="dm-hide" disabled>Hide selected</button><button type="button" id="dm-remove" disabled>Remove selected</button></div>
+    <form class="row" id="dm-rename-row" hidden><input type="text" id="dm-rename" maxlength="40" aria-label="Name of the selected creature" autocomplete="off" spellcheck="false" enterkeyhint="done"><button type="submit" id="dm-rename-go">Rename</button></form>
     <div class="row qe-sure" id="dm-remove-sure" role="alertdialog" aria-labelledby="dm-remove-ask" hidden><span id="dm-remove-ask"></span><button type="button" id="dm-remove-yes" class="leave">Yes, remove</button><button type="button" id="dm-remove-no">Keep</button></div>
   </section>
   <section id="dm-give"></section>
