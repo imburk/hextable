@@ -26,6 +26,42 @@ export const PACE_WORDS = { slow: 'Slow', normal: 'Normal', fast: 'Fast' };
 // What a pace does to the travellers' checks (Travel Pace): the engine applies it.
 export const PACE_NOTES = { slow: 'Better at spotting and tracking.', normal: 'Harder to go unseen.', fast: 'Harder to spot, track or go unseen.' };
 
+// ---------- checks on the way (Decision 6) ----------
+// Travel Terrain (SRD 5.2.1): each terrain's Foraging, Navigation and Search DC. The SRD gives no rule for a failure: what comes of a check is the DM's.
+export const TERRAIN_DCS = {
+  arctic: [20, 10, 10], coastal: [10, 5, 15], desert: [20, 10, 10], forest: [10, 15, 15], grassland: [15, 5, 15], hill: [15, 10, 15],
+  mountain: [20, 15, 20], swamp: [10, 15, 20], underdark: [20, 10, 20], urban: [20, 15, 15], waterborne: [15, 10, 15],
+};
+// The checks the journey card offers: finding the way and foraging are Wisdom (Survival), searching is Wisdom (Perception).
+export function travelChecks(terrain) {
+  if (!own(TERRAIN_DCS, terrain)) return [];
+  const [forage, navigate, search] = TERRAIN_DCS[terrain];
+  return [{ key: 'navigate', label: 'Find the way', skill: 'survival', dc: navigate }, { key: 'forage', label: 'Forage', skill: 'survival', dc: forage }, { key: 'search', label: 'Search', skill: 'perception', dc: search }];
+}
+
+// ---------- the world file ----------
+// Loaded from DM tools or the Packs screen: [] when the table took it, else what is wrong with it in plain sentences. `transport.worldOp` runs the linter.
+export async function loadWorldFile(transport, file) {
+  try {
+    let pack;
+    try { pack = JSON.parse(await file.text()); } catch { throw { error: `${file.name} is not a world file: it is not JSON.` }; }
+    await transport.worldOp(pack);
+    return [];
+  } catch (err) {
+    const why = err?.problems ?? [];
+    return why.length ? ['This world file can\'t be used as it is.', ...why.slice(0, 12)] : [err?.error ?? err?.message ?? 'The world could not be loaded.'];
+  }
+}
+// What the loaded world holds, for the Packs screen: null with none. `world` is the DM's `S.world`.
+export function worldHolds(world) {
+  const nodes = Object.values(world?.nodes ?? {});
+  if (!nodes.length) return null;
+  const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+  const maps = nodes.filter((n) => n.kind === 'map' || n.kind === 'vessel').length;
+  return { name: world.name ?? 'The atlas', version: world.version ?? null, holds: [many(nodes.length, 'place'), many(maps, 'battle map'), many(list(world.routes).length, 'route'), many(list(world.tables).length, 'encounter table')].join(', '),
+    places: nodes.map((n) => n.name ?? 'A place') };
+}
+
 // ---------- the atlas ----------
 const endOf = (e) => (typeof e === 'string' ? { node: e } : e && typeof e.node === 'string' ? { node: e.node, ...(e.pin ? { pin: e.pin } : {}), ...(e.entry ? { entry: e.entry } : {}) } : null);
 const pinId = (e) => (typeof e === 'string' ? e : e?.pin);
@@ -52,11 +88,11 @@ export function atlasOf(S, dm) {
   const here = dm ? (own(nodes, S.place) ? S.place : null) : w.here ?? null;
   return { name: w.name ?? 'The atlas', root: own(nodes, w.root) ? w.root : Object.values(nodes).find((n) => !n.parent)?.id ?? null, here, nodes, routes, groups, journey: journeyOf(S, dm, here) };
 }
-// The journey in minutes for either seat. A player is sent hours, and not the way it is gone (`dir` is null then).
+// The journey in minutes for either seat. A player is sent hours, and which way the route is gone (`dir`; an older server sends none, and it is null then).
 function journeyOf(S, dm, here) {
   const j = S.journey; if (!j) return null;
   if (dm) return { route: j.route, dir: j.dir, to: j.to, ids: j.travellers, pace: j.pace, done: j.done, total: j.total, today: j.today, limit: j.limit, stopped: j.stopped, aboard: here };
-  return { route: j.route, dir: null, to: null, ids: j.travellers, pace: j.pace, done: j.done * 60, total: j.total * 60, today: null, limit: null, stopped: j.stopped ? 'yes' : null, aboard: here };
+  return { route: j.route, dir: j.dir ?? null, to: null, ids: j.travellers, pace: j.pace, done: j.done * 60, total: j.total * 60, today: null, limit: null, stopped: j.stopped ? 'yes' : null, aboard: here };
 }
 
 // The DM may send travellers elsewhere only after stopping the journey: the engine then ends it at a `loadMap { node }` (engine/travel.js `loadNode`), and refuses `jump`, `enter`, `leave` and `goTo` still.

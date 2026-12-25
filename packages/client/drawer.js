@@ -209,7 +209,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     return out.map((p, i) => ({ p, i, r: rank(order, p.key) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.p);
   }
   // The rows of the list as they stand on the screen, top to bottom (they are set in order by CSS `order`, not by moving them).
-  const listRows = () => [...rootList.querySelectorAll('.menu-row, .pr')].map((b, i) => ({ b, i, r: b.dataset.id ? rank(order, `c:${b.dataset.id}`) : b.dataset.go ? rank(order, b.dataset.go) : 99 })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.b);
+  const listRows = () => [...rootList.querySelectorAll('.menu-row, .pr')].map((b, i) => ({ b, i, r: b.dataset.id || b.dataset.away ? rank(order, `c:${b.dataset.id ?? b.dataset.away}`) : b.dataset.go ? rank(order, b.dataset.go) : 99 })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.b);
   // The list: each row in the person's own order (Arrange), the characters as one block where 'chars' stands.
   function paintList() {
     for (const b of rootList.querySelectorAll('.menu-row[data-go]')) { const o = String(rank(order, b.dataset.go)); if (b.style.order !== o) b.style.order = o; }
@@ -423,7 +423,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
       }
       const rest = panel.querySelector(':scope > .acc-all'); if (rest) rest.hidden = flat ? all : !!at;
     }
-    if ($('party').childElementCount) $('tab-sheet').hidden = true;      // the characters are places of their own (Decision 4b); the one Character place is for a table with none
+    if ($('party').querySelector('.pr[data-id]')) $('tab-sheet').hidden = true;      // the characters are places of their own (Decision 4b); the one Character place is for a table with none
     $('tab-help').hidden = !ok.includes('settings');                     // Help and feedback: a section of Setup, and a row of the list (menu.md, Decision 5)
     summaries(S);
     // The badge: the menu button carries one (what waits is in the menu: menu.md, Decision 2), the sum of what waits. The app counts it (the lines of "Waiting for you" and the cards of the DM's to-do tray)

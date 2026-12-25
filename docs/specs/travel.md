@@ -1176,6 +1176,13 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
 - **"Skip to the arrival"** takes two taps.
 - Not built (DEBT T424): drawing a map from the chooser.
 
+**Build notes, W9 (#2183), a split party and what was left.** No new actions; the one rules line is `dir` in a player's `journey`.
+
+- **Away** characters are the last rows of the party bar, by place ("At the keep"), with a sheet to read and nothing to press (`awayparty.js`). The DM lists all of `parked`; a player lists `away` as they are sent it. On the DM's bar a row says which player is only watching.
+- **Which way** a route is gone is sent (`view-places.js` `journeyField`, `dir`) only with a route the player is sent, which is one they know between places they know, so both ends it could be are theirs.
+- **Checks** on the journey card take the Navigation, Foraging and Search DCs of the route's terrain (`travel.js` `TERRAIN_DCS`; a test reads them from the SRD text). One traveller at a time: the game's `check` with a private DC, Survival to find the way or forage, Perception to search. A route with no terrain offers none.
+- **The Packs screen** has a World atlas part for the DM: what is loaded, its places, and a file input with the linter's sentences (`travel.js` `loadWorldFile`, which DM tools, Map, uses too).
+
 **Build notes, W9b (#2163).** The editor is the Edit mode of `packages/client/atlas.js` (`ed` there), for the DM on a navigation map; its changes are `atlasEdit` and nothing else.
 
 - **One card again.** In Edit the card is the form: a tap on the map drops a pin that is sent only when it has its name ("Put it here"), so one pin is one Undo; a tap on a pin changes it, a drag moves it. The map stays still when the card grows. What is typed is not lost by a tap elsewhere.

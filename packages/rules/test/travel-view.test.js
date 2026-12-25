@@ -351,3 +351,19 @@ test("the record stamps the creatures of an arrival the party did not know of, a
   const old = viewEvents(rec, t, PAT).filter((x) => x.type === "arrived");
   assert.deepEqual(old.map((x) => [x.node, x.name, x.ids.sort()]), [["pl2", "The keep", ["cleric", "fighter", "rogue", "wizard"]]]);
 });
+
+// #2183: a player who joins on the way is told which way the route is gone, so that the marker is drawn at the right place: with a route they know, and with no other.
+test("a journey's `dir` is sent with a route the player knows, and nothing of the way with one they do not", () => {
+  const s = world(newGame(5));
+  ok(apply(s, { type: "loadMap", node: "keep", map: keepMap(), entry: "gate" }, DM));
+  ok(apply(s, { type: "journey", route: "road" }, DM));
+  assert.equal(s.journey.dir, "to");
+  assert.equal(view(s, PAT).journey, undefined, "the cave is unknown: no route, no journey, no way");
+  assert.ok(!json(view(s, PAT)).includes('"dir":'));
+  showRoute(s, { route: "road" });
+  assert.equal(view(s, PAT).journey, undefined, "the route alone is not enough: its other end is unknown");
+  showPlace(s, { node: "cave" });
+  assert.equal(view(s, PAT).journey.dir, "to");
+  s.journey.dir = "back";
+  assert.equal(view(s, PAT).journey.dir, "back");
+});

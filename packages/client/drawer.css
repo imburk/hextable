@@ -425,3 +425,16 @@ body[data-menu-motion="appear"] .fold-chev { transition: none; }
 #dm-places .rf-foes { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 #dm-places .rf-room { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
 #dm-places .rf-room button { min-height: 44px; }
+
+/* #2183: the party's characters who are elsewhere, after those in play, and their sheet, which is read and not changed (awayparty.js) */
+#menu-root .pr.away { border-style: dashed; }
+#menu-root .pr.away .pr-sig { opacity: .75; }
+#menu-root .pr .pr-txt small.pr-watch { color: var(--accent); }
+#away-sheet { box-sizing: border-box; width: min(560px, calc(100vw - 16px)); max-height: min(86vh, 86dvh); margin: auto; padding: 0; color: var(--ink); background: var(--panel-solid, var(--panel)); border: 1px solid var(--line); border-radius: var(--radius, 10px); }
+#away-sheet[open] { display: flex; flex-direction: column; }
+#away-sheet::backdrop { background: #0008; }
+#away-sheet header { display: flex; align-items: start; justify-content: space-between; gap: 10px; padding: 12px 14px 4px; }
+#away-sheet h2 { margin: 0; font-size: 18px; } #away-sheet header .note { margin: 2px 0 0; }
+#away-close { flex: none; min-height: 44px; min-width: 72px; }
+#away-body { overflow: auto; overscroll-behavior: contain; padding: 0 14px 14px; }
+#away-body table { width: 100%; border-collapse: collapse; text-align: left; }
