@@ -746,3 +746,29 @@ body.menu-on.offline #hint { top: calc(max(8px, var(--safe-t)) + 44px + 6px + 54
 #drawer #dm-rename-row input { flex: 1 1 0; width: 0; min-width: 0; } #drawer #dm-rename-row button { flex: 0 0 auto; }
 #dm-rename-row input, .spawn-find .sf-name { min-height: 44px; font-size: 16px; box-sizing: border-box; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; }
 #dm-rename-row button { min-height: 44px; } .spawn-find .sf-name { width: 100%; }
+/* The spell builder (homebrew.js, docs/specs/homebrew.md B9): the pack manager's screen (.pm) with a form, and a dock under it (beside it on a wide screen) that holds the banner, the reading and Save. */
+.sb-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sb-form h3, .sb-form h4 { margin: 0; } .sb-form .note { margin: 0; }
+.sb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 8px 10px; align-items: start; }
+.sb-field { display: grid; gap: 3px; min-width: 0; } .sb-field > label { font-size: 13px; color: var(--muted); }
+.sb-field input, .sb-field select, .sb-field textarea, .sb-add { width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; font: inherit; font-size: 16px; padding: 8px 10px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel-2); color: inherit; }
+.sb-field textarea { resize: vertical; } .sb-field [aria-invalid] { border-color: var(--bad); }
+.sb-err { margin: 0; color: var(--bad); font-size: 14px; overflow-wrap: anywhere; }
+.sb-group { border: 1px solid var(--line); border-radius: var(--radius); margin: 0; padding: 4px 10px 8px; min-width: 0; } .sb-group legend { font-size: 13px; color: var(--muted); padding: 0 4px; }
+.sb-checks { display: flex; flex-wrap: wrap; gap: 0 16px; } .sb-check { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; } .sb-check input { flex: none; width: 20px; height: 20px; min-height: 0; accent-color: var(--accent); }
+.sb-steps { display: grid; gap: 8px; } .sb-add { border-style: dashed; color: var(--accent); cursor: pointer; }
+.sb-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 0 10px; } .sb-card > summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 700; list-style: none; }
+.sb-card > summary::before { content: '\25B8'; color: var(--muted); } .sb-card[open] > summary::before { content: '\25BE'; }
+.sb-card-body { display: grid; gap: 8px; padding-bottom: 10px; } .sb-card-acts { margin: 0; justify-content: flex-end; }
+.sb-branch { border-left: 3px solid var(--line); padding-left: 10px; display: grid; gap: 6px; } .sb-branch h4 { font-size: 14px; }
+.sb-dock { flex: none; display: grid; gap: 6px; padding: 8px 12px max(8px, var(--safe-b)); border-top: 1px solid var(--line); background: var(--panel-solid); }
+.sb-dock button { min-height: 44px; } .sb-dock .pm-line { font-size: 14px; } .sb-general:empty, .sb-note:empty { display: none; } .sb-note, .sb-general { max-height: 24dvh; overflow-y: auto; }
+.sb-banner { text-align: left; font-weight: 700; background: none; } .sb-banner::after { content: ' \25B4  See what it does'; font-weight: 400; font-size: 13px; } .sb-dock.open .sb-banner::after { content: ' \25BE  Hide'; }
+.sb-banner.sb-auto { border-color: var(--good); color: var(--good); } .sb-banner.sb-assist, .sb-banner.sb-wait { border-color: var(--accent); color: var(--accent); } .sb-banner.sb-manual { border-color: var(--bad); color: var(--bad); }
+.sb-reading { display: none; max-height: 45dvh; overflow-y: auto; } .sb-dock.open .sb-reading { display: block; }
+.sb-save { background: var(--accent); color: var(--accent-ink); font-weight: 700; } .sb-save[aria-disabled="true"] { opacity: .6; } .sb-again.sure { border-color: var(--bad); color: var(--bad); }
+@media (min-width: 900px) {
+  .sb-main { flex-direction: row; } .sb-form { max-width: none; margin: 0; padding-inline: 20px; }
+  .sb-dock { width: min(400px, 40%); border-top: 0; border-left: 1px solid var(--line); grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
+  .sb-reading { display: block; max-height: none; } .sb-banner { pointer-events: none; } .sb-dock .sb-banner::after { content: none !important; }
+}
