@@ -124,7 +124,7 @@ export default async function (browser, url) {
           await waitShown(page, '#labels .label .alt:not([hidden])');
           const says = await page.$eval('#labels .label .alt:not([hidden])', (e) => e.textContent);
           if (says !== '5 ft under') throw new Error(`the label says "${says}"`);
-          await calm(page); await sleep(400);
+          await calm(page); await page.evaluate(() => window.hextable.R.focus('fighter', true)); await sleep(400);
           await shot(page, `camera-3-diver-${tag}`);
           await page.evaluate(() => window.hextable.act({ type: 'move', actor: 'fighter', to: { q: 2, r: 0, z: 0 } }));
           await wait(page, () => window.hextable.state.entities.fighter.pos.z === 0 && !document.querySelector('#labels .label .alt:not([hidden])'));
