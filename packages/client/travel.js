@@ -18,6 +18,8 @@ export function timeText(minutes) {
 }
 // Hours on the way as days of travel, when it is more than one.
 export const daysText = (minutes, limit = DAY_MINUTES) => { const d = Math.ceil(minutes / limit); return d > 1 ? `${d} days on the road` : ''; };
+// How far they are: "8 of 12 hours".
+export const farText = (done, total) => (done > 0 ? `${timeText(done)} of ${timeText(total)}` : `${timeText(total)} to go`);
 export const andList = (names) => (names.length < 2 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 export const MODE_WORDS = { foot: 'on foot', mount: 'mounted', wagon: 'by wagon', boat: 'by boat', fly: 'flying', custom: '' };
 export const PACE_WORDS = { slow: 'Slow', normal: 'Normal', fast: 'Fast' };
@@ -124,8 +126,11 @@ export function waysOut(at) {
   }
   return out;
 }
+// A way between two pins of one map that takes a day of travel or less is no journey but a step from pin to pin (`jump`, Decision 6).
+const short = (at, w) => w.start.node === w.end.node && (wayMinutes(at, w) ?? Infinity) <= DAY_MINUTES;
 // Those that lead to (or below) pin `pin` of map `mapId`.
-export const waysTo = (at, mapId, pin) => waysOut(at).filter((w) => endPin(at, mapId, w.end)?.id === pin.id && (w.end.node !== at.here || w.end.pin === pin.id));
+export const waysTo = (at, mapId, pin) => journeysOut(at).filter((w) => endPin(at, mapId, w.end)?.id === pin.id && (w.end.node !== at.here || w.end.pin === pin.id));
+export const journeysOut = (at) => waysOut(at).filter((w) => !short(at, w));
 // The minutes of a way at a pace, or null when the DM must give the hours. `speed` is the slowest flyer's.
 export function wayMinutes(at, way, { pace = 'normal', against = false } = {}) {
   const r = way.route.raw, nav = own(at.nodes, r.node) ? at.nodes[r.node] : null, pin = (e) => nav?.pins.find((p) => p.id === pinId(e));
@@ -135,6 +140,16 @@ export function wayMinutes(at, way, { pace = 'normal', against = false } = {}) {
   return miles && mph ? milesMinutes(miles, mph) : null;
 }
 export const paced = (way) => hasPace(way.route.raw);
+
+// The band over the table for a player whose characters are all somewhere else (Decision 5), or '' for anyone else.
+export function watchingText(S) {
+  const w = S?.watching; if (!w) return '';
+  const at = S.atlas?.nodes ?? {}, name = (id) => at[id]?.name, mine = andList(list(w.at).map(name).filter(Boolean)), here = name(S.atlas?.here);
+  const yours = `Your characters are ${mine ? `at ${mine}` : 'somewhere else'}.`;
+  if (w.mode === 'off') return `${yours} The table is ${here ? `at ${here}` : 'elsewhere'} for now.`;
+  const party = Object.values(S.entities ?? {}).filter((e) => e.side === 'party' && !e.dead).map((e) => e.name);
+  return `Watching ${party.length ? andList(party) : 'the others'}${here ? ` at ${here}` : ''}. ${yours} What you watch is not what they know.`;
+}
 
 // ---------- the log ----------
 // A line for the events of travel, for whoever is sent them; null for any other. `n` names a creature.

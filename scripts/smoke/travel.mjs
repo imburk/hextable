@@ -99,7 +99,7 @@ async function solo(browser, url, label, opts) {
         await press('#btn-atlas'); await waitShown(page, '#atlas');
         await shot('1-continent'); await sound(page, 'the continent');
         await press('[data-pin="p-port"]'); await press('#at-card [data-at="way"]');
-        await cardSays(page, '12 hours'); await shot('2-setout'); await sound(page, 'setting out');
+        await cardSays(page, '12 hours'); await cardSays(page, '18 hours'); await shot('2-setout'); await sound(page, 'setting out');
         const fast = await page.locator('#at-card [data-pace="fast"]').isDisabled(); if (!fast) throw new Error('Fast is offered on a hill road');
         await press('#at-card [data-at="setout"]');
         await wait(page, () => window.hextable.state.journey?.total === 720, null, 15000);
@@ -140,15 +140,65 @@ async function table(browser, url) {
       run.watch(host, ' (host)'); run.watch(phone, ' (phone)');
       phone.on('websocket', (ws) => ws.on('framereceived', (f) => frames.push(String(f.payload))));
       const click = (sel) => host.locator(sel).first().click({ timeout: 10000 }), tap = (sel) => phone.locator(sel).first().tap({ timeout: 10000 });
+      const shot = (n) => (dir ? phone.screenshot({ path: `${dir}/travel-${n}-player.png` }) : null);
+      const leaked = () => phone.evaluate((c) => document.documentElement.innerHTML.includes(c) || JSON.stringify(window.hextable.state).includes(c), CANARY);
       let me;
-      await run.do('the DM loads the world; the player plays a hero and has an atlas of the keep alone', async () => {
+      await run.do('a table is hosted, and the phone sits down with a hero', async () => {
         await open(host, url); await host.fill('#lobby-name', 'Smoke DM'); await host.click('#lobby-host');
-        await wait(host, () => window.hextable?.state?.entities && window.hextable.transport?.you?.role === 'dm', null, 15000);
-        const code = await host.evaluate(() => window.hextable.transport.code);
+        await wait(host, () => document.querySelector('#dm-table code')?.textContent.length === 6);
+        const code = await host.evaluate(() => document.querySelector('#dm-table code').textContent);
         await open(phone, url); await phone.fill('#lobby-name', 'Smoke Player'); await phone.fill('#lobby-code', code); await phone.click('#lobby-join');
-        await wait(host, () => window.hextable.transport.lobby?.pending?.length > 0 || document.querySelector('#join button'), null, 15000);
+        await openTab(host, 'dm'); await waitShown(host, '#dm'); await host.click('#dm-table button:has-text("Let in")');
+        await waitShown(phone, '#lobby', false); await wait(phone, () => window.hextable.state?.entities?.fighter);
+        await closeMenu(host);
+        const b = await freeHero(phone); me = b.id; await b.claim('tap'); await closeMenu(phone);
+        await wait(phone, (i) => !!window.hextable.state.entities[i].owner, me);
+        if (await shown(phone, '#btn-atlas')) throw new Error('an atlas button with no atlas');
       });
-      void me; void click; void tap; void freeHero; void closeMenu; void dir;
+      await run.do('the DM loads the world and goes to the keep: the player has the keep\'s pin, and no other', async () => {
+        await load(host, click); await at(host, 'keep');
+        await waitShown(phone, '#btn-atlas', true, 15000); await tap('#btn-atlas'); await waitShown(phone, '#atlas');
+        const pins = await phone.$$eval('#at-pins [data-pin]', (l) => l.map((p) => p.getAttribute('aria-label')));
+        if (pins.length !== 1 || !pins[0].startsWith('The keep')) throw new Error(`the player's pins: ${pins.join(' | ')}`);
+        if (await phone.locator('#at-card [data-at="way"], #at-card [data-at="leave"], #at-card [data-at="cut"]').count()) throw new Error('the player is offered what is the DM\'s');
+        await wait(phone, () => document.getElementById('at-pic').naturalWidth === 900, null, 15000);
+        await shot('1-atlas'); await sound(phone, 'the player\'s atlas');
+      });
+      await run.do('a journey: the player follows it, with none of the DM\'s buttons; at the port their atlas opens itself', async () => {
+        await click('#btn-atlas'); await click('[data-pin="p-port"]'); await click('#at-card [data-at="way"]'); await click('#at-card [data-at="setout"]');
+        await wait(phone, () => window.hextable.state.scene?.open, null, 15000);
+        await wait(host, () => !!window.hextable.state.journey); await waitShown(host, '#sc-journey');
+        await shot('2-road');
+        await host.locator('#sc-journey button').click(); await host.locator('#at-card .at-more summary').click(); await click('#at-card [data-at="now"]');
+        await at(host, 'port');
+        await waitShown(phone, '#atlas', true, 15000); await wait(phone, () => document.getElementById('at-pic').naturalWidth === 800, null, 15000);
+        await shot('3-city');
+      });
+      await run.do('the DM takes the party to the tavern\'s pin; the player walks their own hero back to the gate, and no more once the rule says the DM alone moves them', async () => {
+        await click('[data-pin="p-tavern"]'); await click('#at-card [data-at="jump"]');
+        const gate = () => phone.locator('#at-pins [data-pin]', { hasText: 'The town gate' }).first();
+        await wait(phone, () => [...document.querySelectorAll('#at-pins [data-pin]')].some((p) => /harbour tavern: /.test(p.getAttribute('aria-label'))), null, 15000);
+        await gate().tap(); await tap('#at-card [data-at="jump"]');
+        await wait(host, (i) => window.hextable.state.world.at[i] === 'p-gate' && window.hextable.state.world.at.fighter !== undefined, me, 15000);
+        await wait(phone, () => [...document.querySelectorAll('#at-pins [data-pin]')].filter((p) => / here$/.test(p.getAttribute('aria-label'))).length === 2, null, 15000);
+        await shot('4-split'); await sound(phone, 'the split party');
+        if (await shown(phone, '#at-card [data-at="leave"]')) throw new Error('one player is offered to take the table out of the city');
+        const rule = (v) => host.evaluate((x) => { const e = document.getElementById('dm-atlas-moves'); e.value = x; e.dispatchEvent(new Event('change')); }, v);
+        await rule('dm'); await wait(phone, () => window.hextable.state.settings.atlasMoves === 'dm');
+        await phone.locator('#at-pins [data-pin]', { hasText: 'The harbour tavern' }).first().tap(); await cardSays(phone, 'The DM moves the party on this map');
+        if (await shown(phone, '#at-card [data-at="jump"]')) throw new Error('Go there is offered to a player under the rule "you alone"');
+      });
+      await run.do('the others go into the tavern: the player watches under a band that says where their own hero is', async () => {
+        await click('[data-pin="p-gate"]'); await click('[data-pin="p-tavern"]'); await click('#at-card [data-at="enter"]'); await at(host, 'tavern');
+        await waitShown(phone, '#watch-band', true, 15000);
+        await wait(phone, () => /^Watching .* at The harbour tavern\. Your characters are at The port city\./.test(document.getElementById('watch-band').textContent));
+        await shot('5-watching');
+      });
+      await run.do('the place the DM alone knows reached the player in no frame, state or page', async () => {
+        if (await leaked()) throw new Error('the canary is on the player\'s page');
+        if (!frames.length) throw new Error('no frames were read');
+        const f = frames.find((x) => x.includes(CANARY) || x.includes('p-cult')); if (f) throw new Error(`a frame holds the canary: ${f.slice(0, 200)}`);
+      });
     } finally { await hostCtx.close(); await phoneCtx.close(); }
   });
 }
@@ -156,5 +206,5 @@ async function table(browser, url) {
 export default async function travel(browser, url) {
   await solo(browser, url, 'travel at 1280x800', { viewport: { width: 1280, height: 800 } });
   await solo(browser, url, 'travel at 390x844, touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  if (process.env.TRAVEL_TABLE) await table(browser, url);
+  await table(browser, url);
 }

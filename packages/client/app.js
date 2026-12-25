@@ -1978,7 +1978,7 @@ function pickList(free, eligible) {
 function pickToastGone() { const t = $('toast'); if (!t.hidden && /^Tap again to play as /.test(t.textContent)) { clearTimeout(toastTimer); t.hidden = true; } }
 function renderPick() {
   const box = $('menu-pick'), me = T?.you?.userId;
-  const hasChar = !!S && Object.values(S.entities).some((x) => x.owner === me);
+  const hasChar = !!S && (Object.values(S.entities).some((x) => x.owner === me) || !!S.watching);      // `watching`: theirs are all in another place of the world (travel.md, Decision 5)
   if (hasChar && pickMenu >= 0) { const was = pickMenu; pickMenu = -1; if (was === menuCloses && D.arc) D.close(false); }
   const free = !S || T.solo || isDM() || hasChar ? [] : Object.values(S.entities).filter((x) => x.kind === 'pc' && !x.owner && !x.dead);
   const bring = !!S && !T.solo && !isDM() && !hasChar && (S.settings.characters ?? 'own-trusted') !== 'new';      // #757: a table that takes characters people bring

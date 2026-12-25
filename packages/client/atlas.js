@@ -8,7 +8,7 @@
 import { apply } from './shared/engine.js';
 import { leftFor, parkedOf } from './shared/places.js';
 import { escStrict as esc } from './esc.js';
-import { andList, atlasOf, daysText, linesOn, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, timeText, travellerSpot, waysOut, waysTo, wayMinutes } from './travel.js';
+import { andList, atlasOf, daysText, farText, journeysOut, linesOn, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, timeText, travellerSpot, watchingText, waysOut, waysTo, wayMinutes } from './travel.js';
 
 const $ = (id) => document.getElementById(id);
 const PACES = ['slow', 'normal', 'fast'];
@@ -43,15 +43,18 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   $('chips').prepend(chip);
 
   // The road scene's header (scenes.js draws the scene): the way, how far, and the atlas one tap away.
+  const band = document.createElement('p');
+  band.id = 'watch-band'; band.hidden = true; band.setAttribute('role', 'status'); document.body.append(band);
   const strip = document.createElement('div');
   strip.id = 'sc-journey'; strip.hidden = true;
   $('scene').querySelector('.sc-head').after(strip);
   strip.addEventListener('click', (ev) => { if (ev.target.closest('button')) open(); });
   function drawStrip() {
     const j = at?.journey ?? null;
-    strip.hidden = !j; if (!j) return;
-    const f = Math.round((j.total ? j.done / j.total : 0) * 100);
-    const html = `<div><span>${esc([`${timeText(j.done)} of ${timeText(j.total)}`, j.pace ? `${PACE_WORDS[j.pace]} pace` : '', j.stopped ? 'stopped' : ''].filter(Boolean).join(' · '))}</span><div class="at-bar" aria-hidden="true"><i style="width:${f}%"></i></div></div><button type="button">${isDM() ? 'Travel on' : 'Atlas'}</button>`;
+    strip.hidden = !at; if (!at) return;
+    const f = j ? Math.round((j.total ? j.done / j.total : 0) * 100) : 0;
+    const says = j ? [farText(j.done, j.total), j.pace ? `${PACE_WORDS[j.pace]} pace` : '', j.stopped ? 'stopped' : ''].filter(Boolean).join(' \u00b7 ') : hereNode()?.name ?? '';
+    const html = `<div><span>${esc(says)}</span>${j ? `<div class="at-bar" aria-hidden="true"><i style="width:${f}%"></i></div>` : ''}</div><button type="button">${j && isDM() ? 'Travel on' : 'Atlas'}</button>`;
     if (strip.innerHTML !== html) strip.innerHTML = html;
   }
 
@@ -67,6 +70,8 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   const goers = (ids) => (who ? ids.filter((id) => who.has(id)) : ids);
   // A player moves their own characters on a navigation map, unless the table's rule leaves it to the DM.
   const mayMove = () => isDM() || (S().settings?.atlasMoves !== 'dm' && hereNode()?.kind === 'nav' && !at.journey && present().some((id) => mine(S().entities[id])));
+  // The table follows whoever goes in or out, so a player may do that only when nobody of the party is left behind (the engine refuses it otherwise).
+  const alone = () => isDM() || present().every((id) => mine(S().entities[id]));
   const send = (a) => { if (busy() || T()?.readOnly) return false; act(a); return true; };
   // What the engine would say to an action, on a copy: { ok, error, state, events }. Only for a state that holds the world.
   function tryOut(a) {
@@ -74,7 +79,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const key = JSON.stringify(a);
     if (!trial.m.has(key)) {
       let r;
-      try { r = apply(structuredClone({ ...S(), timeline: [] }), a, { role: T().you.role, userId: T().you.userId }); } catch { r = { ok: true, events: [] }; }
+      try { const copy = structuredClone({ ...S(), timeline: [] }); r = { ...apply(copy, a, { role: T().you.role, userId: T().you.userId }), state: copy }; } catch { r = { ok: true, events: [] }; }
       trial.m.set(key, r);
     }
     return trial.m.get(key);
@@ -105,7 +110,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const to = j.to ? nodeName(j.to.node) : spot?.sure ? spot.to.name : null, f = Math.round((j.total ? j.done / j.total : 0) * 100), left = Math.max(0, j.total - j.done);
     const head = `<h3>${to ? `On the way to ${esc(to)}` : 'On the way'}</h3>
       <div class="at-bar" role="progressbar" aria-label="How far they are" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${f}"><i style="width:${f}%"></i></div>
-      <p class="at-facts">${esc([r?.name, `${timeText(j.done)} of ${timeText(j.total)}`, j.pace ? `${PACE_WORDS[j.pace]} pace` : MODE_WORDS[r?.mode]].filter(Boolean).join(' · '))}</p>`;
+      <p class="at-facts">${esc([r?.name, farText(j.done, j.total), j.pace ? `${PACE_WORDS[j.pace]} pace` : MODE_WORDS[r?.mode]].filter(Boolean).join(' · '))}</p>`;
     if (!dm) return `${head}<p class="note">${j.stopped ? 'They have stopped on the way.' : 'The DM leads the journey.'}</p>`;
     if (fight()) return `${head}<p class="note">The journey waits while there is a fight.</p>`;
     const tired = j.today >= j.limit && j.limit < 1440, day = Math.max(0, j.limit - j.today), arrives = left <= day, ask = j.to && arrives && stale(j.to.node);
@@ -160,7 +165,8 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
         if (need || minutes !== '') out.push(`<label class="at-num">How many minutes does it take? <input type="number" inputmode="numeric" min="0" step="1" data-in="minutes" value="${esc(minutes)}"></label>`);
         acts += btn('jump', 'Go there', { main: !there.length && !acts, off: split || need || !go.length, note: took !== null && took !== undefined ? (took ? timeText(took) : 'no time passes') : known ?? '' });
       } else if (!there.length) out.push('<p class="note">Your character is not on this map.</p>');
-      if (kid && (dm || (there.length && there.some((id) => mine(S().entities[id]))))) acts += goButtons('enter', kid.id, 'Go in', { main: !!there.length || !ids.length, note: !dm && there.length < party.length ? 'the whole party goes together' : '' });
+      if (kid && (dm || (there.length && alone()))) acts += goButtons('enter', kid.id, 'Go in', { main: !!there.length || !ids.length });
+      else if (kid && there.some((id) => mine(S().entities[id]))) out.push('<p class="note">Going in takes the whole party along: the DM leads that.</p>');
     } else if (dm) {
       if (at.here && here?.parent === view && !pathTo(at, at.here).some((n) => n.id === pin.to)) acts += btn('leave', `Go out to ${nodeName(view)} first`, { note: 'then choose where to go' });
       if (kid && !group?.nodes.includes(at.here) && !kept) acts += cutButton(kid.id);
@@ -185,7 +191,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       return `<h3>${esc(at.name)}</h3><p class="at-facts">The map on the table${m?.name && !m.holding ? `, ${esc(m.name)},` : ''} is not a place of this atlas yet. Tap a pin to take the party there${loose() ? ', or keep this map as a place first' : ''}.</p>
         <div class="at-acts">${loose() ? btn('keep', 'Keep this map as a place', { note: `under ${nodeName(view)}` }) : ''}${view ? cutButton(view) : ''}</div>`;
     }
-    const ways = dm && !fight() ? waysOut(at) : [], up = here.parent && at.nodes[here.parent] && mayMove() && !fight() ? here.parent : null, pin = here.kind === 'nav' ? pinAt(party[0]) : null, spot = pin && here.pins.find((p) => p.id === pin);
+    const ways = dm && !fight() ? journeysOut(at) : [], up = here.parent && at.nodes[here.parent] && mayMove() && alone() && !fight() ? here.parent : null, pin = here.kind === 'nav' ? pinAt(party[0]) : null, spot = pin && here.pins.find((p) => p.id === pin);
     const tip = here.kind === 'nav' && view === at.here ? (mayMove() ? 'Tap a pin to go there.' : 'The DM leads the way.') : dm ? '' : 'The DM leads the way.';
     return `<h3>${esc(here.name)}</h3><p class="at-facts">${party.length ? `${esc(names(party))} ${party.length === 1 ? 'is' : 'are'} ${spot ? `at ${esc(spot.name)}` : 'here'}.` : 'Nobody of the party is here.'}${tip ? ` ${tip}` : ''}</p>
       <div class="at-acts">${ways.map((w) => btn('way', `Journey to ${w.name}`, { note: [w.route.name, w.route.miles && `${w.route.miles} miles`].filter(Boolean).join(', '), data: { route: w.route.id, dir: w.dir } })).join('')}${up ? goButtons('leave', up, `Go out to ${nodeName(up)}`, { main: false }) : ''}</div>`;
@@ -284,12 +290,14 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     drawMap();
   }
   function centre([x, y]) { pan.x = stage.clientWidth / 2 - x * pan.k; pan.y = stage.clientHeight / 2 - y * pan.k; drawMap(); }
-  // The whole picture, except where that leaves a thin strip (a wide picture on a phone): then it fills the stage and the party is in the middle.
+  // As near as shows every pin and the travellers (the whole picture when `whole`).
   function fit(whole = false) {
-    const f = least(), fill = Math.max(stage.clientWidth / size[0], stage.clientHeight / size[1]);
-    pan.k = whole ? f : Math.min(fill, f * 1.8);
-    const m = markersOn(at, view).find((x) => x.pin && x.nodes.includes(at.here)) ?? markersOn(at, view).find((x) => x.pin), t = at.journey ? travellerSpot(at, view, lastSeen) : null;
-    centre(t ? [t.x, t.y] : m?.pin.at ?? [size[0] / 2, size[1] / 2]);
+    const f = least(), pins = at.nodes[view]?.pins.map((p) => p.at) ?? [], W = stage.clientWidth, H = stage.clientHeight;
+    if (whole || !pins.length) { pan.k = f; return centre([size[0] / 2, size[1] / 2]); }
+    const [x0, x1] = [Math.min(...pins.map((p) => p[0])), Math.max(...pins.map((p) => p[0]))], [y0, y1] = [Math.min(...pins.map((p) => p[1])), Math.max(...pins.map((p) => p[1]))];
+    const fill = Math.max(W / size[0], H / size[1]), room = Math.min((W - 150) / Math.max(1, x1 - x0), (H - 130) / Math.max(1, y1 - y0));
+    pan.k = Math.max(f, Math.min(fill, room));
+    centre([(x0 + x1) / 2, (y0 + y1) / 2]);
   }
   function drawMap() {
     const n = at.nodes[view]; if (!n || !stage.clientWidth) return;
@@ -400,6 +408,9 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const s = S(); if (!s || !T()?.you) return;
     at = atlasOf(s, isDM());
     settings();
+    const watch = isDM() ? '' : watchingText(s);
+    if (band.textContent !== watch) band.textContent = watch;
+    band.hidden = !watch;
     const now = isDM() ? s.place ?? null : at?.here ?? (s.journey ? '@road' : null), first = lastPlace === undefined, went = now !== lastPlace;
     lastPlace = now;
     if (at?.here && !at.journey) { const g = at.groups.find((x) => x.node === at.here); lastSeen = { node: at.here, ...(g?.pin ? { pin: g.pin } : {}) }; }
@@ -416,7 +427,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     if (shown) { trial = { s: null, m: new Map() }; draw(); }
   }
   let fought = false;
-  function fresh() { at = null; view = sel = who = null; lastPlace = undefined; lastSeen = null; fitted = drawn = ''; asset = natural = null; pic.removeAttribute('src'); pic.hidden = true; fought = false; if (shown) show(false); chip.hidden = true; }
+  function fresh() { at = null; view = sel = who = null; lastPlace = undefined; lastSeen = null; fitted = drawn = ''; asset = natural = null; pic.removeAttribute('src'); pic.hidden = true; fought = false; if (shown) show(false); chip.hidden = band.hidden = strip.hidden = true; }
 
   // ---------- DM tools: the world file and who may move ----------
   const dmBox = $('dm-atlas');
