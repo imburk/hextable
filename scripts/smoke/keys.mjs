@@ -348,7 +348,7 @@ async function turnByKeys(browser, url) {
         await page.evaluate(() => window.hextable.act({ type: 'setting', key: 'autoEngage', value: false }));
         foe = await spawnNear(page, 'goblin-minion', { near: fighter, min: 2, radius: 8 });
         await placeBeside(page, foe, fighter);
-        const foe2 = await spawnNear(page, 'goblin-minion', { near: fighter, min: 3, radius: 8 });       // a second foe: the attack may kill the first, and the fight must go on
+        const foe2 = await spawnNear(page, 'bugbear-warrior', { near: fighter, min: 3, radius: 8 });       // a second foe: the attack may kill the first, and the fight must go on, and a full Magic Missile (#2139) too
         await page.evaluate(async () => {
           const D = await import('./shared/derive.js');
           const rec = D.derive({ name: 'Ria', class: 'wizard', level: 5, abilities: { str: 8, dex: 14, con: 14, int: 17, wis: 12, cha: 10 }, skills: ['arcana', 'history'], spells: ['magic-missile', 'fireball'] }).record;
