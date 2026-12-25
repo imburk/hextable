@@ -1,0 +1,306 @@
+// Save as module (docs/specs/adventure-module.md, Decision 10 route 1; build row A9): the DM's own game written as a module zip.
+//
+//   moduleFromTable(state, meta, opts)  the module of a table: { manifest, data, assets: [{ id, asset }], left: [sentence...] }.
+//                                       Pure: no page, no files. The pictures' lines are filled in by `buildModule`.
+//   buildModule(state, meta, opts)      the whole file: the pictures read, the hashes written, the module checked as any module is
+//                                       and begun once in a game that is thrown away: { ok, bytes, filename, ... } | { ok: false, problems }
+//   openSaveModule(ctx)                 the short form on the DM's screen, and the download. A player is never offered it.
+//
+// What goes in: the map in play (its edits, without `seen` or any other record of play), every handout (not shown to anybody), the
+// scene there is with its people, the hidden creatures as encounters by the region they stand in, the table's settings, the clock
+// (the light is the map's own) and the DM's read-aloud and notes. Nothing else: no characters, no parked places, no history.
+// What the module cannot hold is said in `left`, never dropped quietly.
+import { ADVENTURE_FORMAT, ADVENTURE_V, lintAdventure, pictureType, refusal, startAdventure } from './shared/adventure.js';
+import { CONTENT } from './shared/content/index.js';
+import { SETTINGS } from './shared/engine.js';
+import { col } from './shared/grid.js';
+import { under } from './shared/space.js';
+
+// The fields a module's map may have, level by level: adventure.js `mapShape` refuses any other (a test builds a module from a
+// played map and lints it). Play records (`seen`, `by`, `left`, `fired`, `hp`, `outlined`, `from`, `holding`) are not among them.
+const KEEP = {
+  map: ['format', 'id', 'name', 'grid', 'cellFeet', 'levels', 'walls', 'objects', 'regions', 'starts', 'entries', 'areas', 'backdrop'],
+  level: ['id', 'name', 'z', 'tiles', 'image', 'light', 'daylight'], tile: ['t', 'h', 'lift', 'depth'],
+  wall: ['id', 'level', 'a', 'b', 'kind'],
+  object: ['id', 'def', 'level', 'at', 'state', 'edge', 'seg', 'key', 'name', 'links', 'to', 'dc', 'contents', 'aim', 'fall', 'size'], link: ['object', 'when', 'sets', 'fires', 'uses'],
+  region: ['id', 'name', 'level', 'hexes', 'revealed', 'light', 'daylight'], start: ['level', 'q', 'r', 'z', 'entry'],
+  entry: ['id', 'name', 'kind', 'object'], area: ['id', 'name', 'level', 'hexes'],
+  pile: ['id', 'name', 'item', 'base', 'type', 'spell', 'charges'],
+};
+const CREATURES_PER_ENCOUNTER = 40;
+const EXTENSIONS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+
+const isRec = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+export const moduleId = (title, fallback = 'my-module') => String(title ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || fallback;
+// Text as a module takes it: no control characters or direction overrides; a long text keeps its line breaks and tabs.
+const oneLine = (v) => String(v ?? '').replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim();
+const longText = (v) => String(v ?? '').replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]|[\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, '').trim();
+const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+
+// The map in play as a module's map document. A kind that is found (a trap, a secret door) goes back to how its kind starts: what
+// the party spotted or set off is progress. Revealed rooms stay as the DM has them; both are said in `left`.
+function mapOf(map, id, left) {
+  let reset = 0;
+  const out = structuredClone(pick(map, KEEP.map));
+  out.id = id;
+  out.levels = (out.levels ?? []).map((l) => ({ ...pick(l, KEEP.level), tiles: Object.fromEntries(Object.entries(l.tiles ?? {}).map(([k, t]) => [k, pick(t, KEEP.tile)])) }));
+  if (out.walls) out.walls = out.walls.map((w) => pick(w, KEEP.wall));
+  // A glyph or a portal a spell made is that spell's, not the map's.
+  if (out.objects) out.objects = out.objects.filter((o) => !o.glyph && !o.portal).map((o) => {
+    const x = pick(o, KEEP.object), kind = Object.hasOwn(CONTENT.objects, x.def) ? CONTENT.objects[x.def] : null;
+    if (kind?.find && x.state !== undefined && x.state !== kind.initial) { x.state = kind.initial; reset++; }
+    if (x.links) x.links = x.links.map((l) => pick(l, KEEP.link));
+    if (x.contents !== undefined) { if (x.def === 'pile') x.contents = x.contents.map((c) => pick(c, KEEP.pile)); else delete x.contents; }
+    return x;
+  });
+  if (out.regions) out.regions = out.regions.map((r) => pick(r, KEEP.region));
+  if (out.starts) out.starts = out.starts.map((s) => pick(s, KEEP.start));
+  if (out.entries) out.entries = out.entries.map((e) => pick(e, KEEP.entry));
+  if (out.areas) out.areas = out.areas.map((a) => pick(a, KEEP.area));
+  if (reset) left.push(`${many(reset, 'trap or secret door', 'traps or secret doors')} found or set off in this game ${reset === 1 ? 'was' : 'were'} reset to unfound.`);
+  const revealed = (out.regions ?? []).filter((r) => r.revealed).length;
+  if (revealed) left.push(`${many(revealed, 'room')} already revealed to players ${revealed === 1 ? 'stays' : 'stay'} revealed in the module.`);
+  return out;
+}
+
+// The hidden creatures as encounters, one for each region they stand in (and one for those in none), each on its own cell.
+function encountersOf(state, map, mapId, left) {
+  const groups = new Map();
+  let shown = 0, homemade = 0;
+  for (const e of Object.values(state.entities ?? {})) {
+    if (e.side !== 'foe' || e.dead || e.bond || !e.pos) continue;
+    if (!e.hidden) { shown++; continue; }
+    const tpl = typeof e.tpl === 'string' && Object.hasOwn(CONTENT.monsters, e.tpl) ? CONTENT.monsters[e.tpl] : null;
+    const level = under(map, e.pos)?.level;
+    if (!tpl || !level) { homemade++; continue; }
+    const region = (map.regions ?? []).find((r) => r.level === level.id && r.hexes.includes(col(e.pos)));
+    const key = region?.id ?? '';
+    if (!groups.has(key)) groups.set(key, { region, creatures: [] });
+    const name = oneLine(e.name);
+    // A name the game gave it ("Goblin Warrior 2") is left out: the game numbers them again. One the DM typed is kept.
+    const given = name === tpl.name || (name.startsWith(`${tpl.name} `) && /^\d+$/.test(name.slice(tpl.name.length + 1)));
+    groups.get(key).creatures.push({ monster: e.tpl, at: { level: level.id, q: e.pos.q, r: e.pos.r }, hidden: true, ...(given ? {} : { name }) });
+  }
+  if (shown) left.push(`${many(shown, 'creature')} the players can see ${shown === 1 ? 'is' : 'are'} not in the module: only hidden creatures are saved.`);
+  if (homemade) left.push(`${many(homemade, 'hidden creature')} with no stat block in the SRD (homebrew, summoned or typed by hand) ${homemade === 1 ? 'is' : 'are'} not in the module.`);
+  const out = [], taken = new Set();
+  for (const { region, creatures } of groups.values()) {
+    for (let i = 0; i * CREATURES_PER_ENCOUNTER < creatures.length; i++) {
+      const base = moduleId(region?.id, 'elsewhere').slice(0, 36);
+      let id = base;
+      for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+      taken.add(id);
+      out.push({ id, name: (oneLine(region?.name) || 'Elsewhere').slice(0, 60), map: mapId, ...(region ? { region: region.id } : {}), creatures: creatures.slice(i * CREATURES_PER_ENCOUNTER, (i + 1) * CREATURES_PER_ENCOUNTER), stage: 'start' });
+    }
+  }
+  return out;
+}
+
+function settingsOf(settings) {
+  const out = {};
+  for (const [k, v] of Object.entries(settings ?? {})) if (Object.hasOwn(SETTINGS, k) && SETTINGS[k].includes(v)) out[k] = v;
+  const level = settings?.level;
+  if (Number.isInteger(level) || isRec(level)) out.level = structuredClone(level);
+  return out;
+}
+
+// `meta`: { title, by, blurb, readAloud, notes }. `opts.date`: the day it is made (year-month-day). `opts.without`: table asset
+// ids whose pictures could not be read; what named them goes without.
+export function moduleFromTable(state, meta = {}, opts = {}) {
+  if (!state?.map || state.map.holding) throw new Error('There is no map in play to save. Load or paint a map first.');
+  const left = [], without = new Set(opts.without ?? []), assets = new Map();
+  // The module's id for a picture of the table, or undefined when there is none or it could not be read.
+  const picture = (asset) => {
+    if (typeof asset !== 'string' || without.has(asset)) return undefined;
+    if (!assets.has(asset)) assets.set(asset, `a-${assets.size + 1}`);
+    return assets.get(asset);
+  };
+  const title = oneLine(meta.title), by = oneLine(meta.by) || 'The DM', blurb = oneLine(meta.blurb);
+  const mapId = moduleId(state.map.id === 'new-map' ? state.map.name : state.map.id, 'map');
+  const map = mapOf(state.map, mapId, left);
+  for (const level of map.levels) {
+    if (!level.image) continue;
+    const id = picture(level.image.asset);
+    if (id) level.image = { ...level.image, asset: id }; else delete level.image;
+  }
+
+  const handouts = [];
+  for (const h of state.handouts ?? []) {
+    const asset = picture(h.asset), text = longText(h.text);
+    if (!text && !asset) { left.push(`The handout "${oneLine(h.title)}" is only a picture that could not be read, so it is not in the module.`); continue; }
+    handouts.push({ id: `handout-${handouts.length + 1}`, title: oneLine(h.title), ...(text ? { text } : {}), ...(asset ? { asset } : {}) });
+  }
+
+  const scenes = [], npcs = [];
+  const sc = state.scene;
+  if (sc) {
+    const present = [];
+    for (const p of sc.present ?? []) {
+      const id = `npc-${npcs.length + 1}`, portrait = picture(p.portrait), roleplay = longText(p.notes);
+      npcs.push({ id, name: oneLine(p.name), ...(portrait ? { portrait } : {}), ...(roleplay ? { roleplay } : {}), scenes: ['scene'] });
+      present.push(id);
+    }
+    const image = picture(sc.image);
+    scenes.push({ id: 'scene', title: oneLine(sc.title), ...(image ? { image } : {}), ...(present.length ? { present } : {}) });
+  }
+
+  const notes = [];
+  const readAloud = longText(meta.readAloud), dm = longText(meta.notes);
+  const first = map.starts?.[0], ground = first ? under(map, { q: first.q, r: first.r, z: first.z ?? 0 })?.level : null;
+  if (readAloud || dm) {
+    if (ground) notes.push({ id: 'opening', at: { map: mapId, level: ground.id, q: first.q, r: first.r }, title: 'Opening', ...(readAloud ? { readAloud } : {}), ...(dm ? { dm } : {}) });
+    else left.push('The read-aloud and notes are not in the module: they are kept at the party\'s start, and this map has none.');
+  }
+
+  const encounters = encountersOf(state, state.map, mapId, left);
+  if (Object.keys(state.parked ?? {}).length) left.push('Only the map in play is saved; the other places of this game are not in the module.');
+  const data = {
+    settings: settingsOf(state.settings),
+    start: { map: mapId, ...(Number.isInteger(state.clock) ? { clock: Math.min(Math.max(state.clock, 0), 1000000) } : {}), ...(sc?.open ? { scene: 'scene' } : {}) },
+    maps: { [mapId]: map },
+    ...(encounters.length ? { encounters } : {}),
+    ...(npcs.length ? { npcs } : {}),
+    ...(scenes.length ? { scenes } : {}),
+    ...(handouts.length ? { handouts } : {}),
+    ...(notes.length ? { notes } : {}),
+  };
+  const manifest = {
+    format: ADVENTURE_FORMAT, v: ADVENTURE_V,
+    module: { id: moduleId(title), title, version: 1, by, ...(blurb ? { blurb } : {}), kind: 'one-shot', content: 'private', licence: { name: 'all-rights-reserved', attribution: by }, made: opts.date ?? new Date().toISOString().slice(0, 10) },
+    needs: { rules: 'srd-5.2.1', grid: state.map.grid === 'square' ? 'square' : 'hex' },
+  };
+  // As JSON holds it: what is checked is what is written.
+  return JSON.parse(JSON.stringify({ manifest, data, assets: [...assets].map(([asset, id]) => ({ asset, id })), left }));
+}
+
+async function subtleSha256(bytes) {
+  if (!globalThis.crypto?.subtle) throw new Error('This page cannot make a module: open the game by https, or on this computer as localhost.');
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(d, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// `opts.picture(asset)` gives a table picture's bytes (or throws); `opts.sha256`, `opts.date` as above.
+export async function buildModule(state, meta, opts = {}) {
+  const sha256 = opts.sha256 ?? subtleSha256;
+  const fail = (...problems) => ({ ok: false, problems });
+  if (!oneLine(meta?.title)) return fail('Give the module a name.');
+  try {
+    let made = moduleFromTable(state, meta, opts);
+    const bytesOf = new Map(), without = [];
+    for (const { asset } of made.assets) {
+      try {
+        const bytes = await opts.picture(asset);
+        if (!pictureType(bytes)) throw new Error('not a picture');
+        bytesOf.set(asset, bytes);
+      } catch { without.push(asset); }
+    }
+    if (without.length) {
+      made = moduleFromTable(state, meta, { ...opts, without });
+      made.left.push(`${many(without.length, 'picture')} could not be read and ${without.length === 1 ? 'is' : 'are'} not in the module.`);
+    }
+    const { manifest, data, left } = made, pictures = {};
+    manifest.pictures = {};
+    for (const { asset, id } of made.assets) {
+      const bytes = bytesOf.get(asset), mime = pictureType(bytes);
+      manifest.pictures[id] = { file: `pictures/${id}.${EXTENSIONS[mime]}`, mime, bytes: bytes.length, sha256: await sha256(bytes) };
+      pictures[id] = bytes;
+    }
+    const raw = new TextEncoder().encode(`${JSON.stringify(data, null, 2)}\n`);           // the bytes writeModuleZip writes
+    manifest.data = { file: 'adventure.json', bytes: raw.length, sha256: await sha256(raw) };
+
+    const unpacked = { manifest, data }, lint = lintAdventure(unpacked, { found: Object.keys(pictures) });
+    if (!lint.ok) return fail(...refusal(lint));
+    // And begun once, in a game thrown away: a creature standing where the party starts is found here, not at the next table.
+    try { startAdventure(unpacked, 1, { hash: await sha256(raw) }); } catch (err) { return fail(`The module could not be begun: ${err.message}`); }
+
+    const { writeModuleZip } = await import('./modulezip.js');
+    const bytes = await writeModuleZip({ manifest, data, pictures });
+    const creatures = (data.encounters ?? []).reduce((n, e) => n + e.creatures.length, 0);
+    const holds = `1 map, ${many(creatures, 'hidden creature')}, ${many((data.handouts ?? []).length, 'handout')}${data.scenes ? ', 1 scene' : ''}.`;
+    return { ok: true, bytes, filename: `${manifest.module.id}.hextable-adventure.zip`, manifest, data, left, holds };
+  } catch (err) {
+    return fail(err.message);
+  }
+}
+
+// ---------- the page ----------
+// A table picture's bytes. The page's rules (connect-src) let no script fetch a blob: address, so the picture is drawn and saved
+// again in its own kind (WebP when that would be over a module's 5 MB for a picture).
+function pictureReader(assets) {
+  let kinds = null;
+  const kindOf = async (id) => {
+    kinds ??= new Map([...(await assets.list()).assets, ...(await assets.list({ room: 'module' })).assets].map((r) => [r.id, r.mime]));
+    return kinds.get(id) ?? 'image/png';
+  };
+  return async (id) => {
+    const img = new Image();
+    img.src = await assets.url(id);
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+    canvas.getContext('2d').drawImage(img, 0, 0);
+    const save = (mime) => new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('not saved'))), mime, 0.92));
+    let blob = await save(await kindOf(id));
+    if (blob.size > 5 * 1024 * 1024) blob = await save('image/webp');
+    return new Uint8Array(await blob.arrayBuffer());
+  };
+}
+
+function download(bytes, filename) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' })), a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const FIELD = 'display:grid;gap:4px;margin:0 0 8px';
+const INPUT = 'box-sizing:border-box;width:100%;min-height:44px;padding:8px;font:inherit;color:inherit;background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius)';
+const FORM = `
+  <form style="box-sizing:border-box;width:100%;max-width:460px;max-height:100%;overflow-y:auto;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)">
+    <h2 id="savemod-title" style="margin:0 0 8px">Save as module</h2>
+    <p class="note">The map in play, your handouts, the scene and the hidden creatures, as a file you can add to another game.</p>
+    <label style="${FIELD}">Name <input name="title" maxlength="80" required autocomplete="off" style="${INPUT}"></label>
+    <label style="${FIELD}">Written by <input name="by" maxlength="60" autocomplete="off" style="${INPUT}"></label>
+    <label style="${FIELD}">What it is about <input name="blurb" maxlength="500" autocomplete="off" style="${INPUT}"></label>
+    <label style="${FIELD}">To read aloud at the start <textarea name="readAloud" maxlength="2000" rows="3" style="${INPUT}"></textarea></label>
+    <label style="${FIELD}">Your notes (only the DM sees them) <textarea name="notes" maxlength="2000" rows="3" style="${INPUT}"></textarea></label>
+    <div id="savemod-said" role="status"></div>
+    <div class="row"><button type="button" id="savemod-close" class="quiet" style="min-height:44px">Cancel</button><button type="submit" id="savemod-go" class="go" style="min-height:44px">Save the file</button></div>
+  </form>`;
+
+// ctx: { state(), isDM(), assets, back() }. Only a DM's screen opens it, and only a DM's state is read.
+export function openSaveModule(ctx) {
+  if (!ctx.isDM() || !ctx.state()) return;
+  document.getElementById('savemod')?.remove();
+  const box = document.createElement('div');
+  box.id = 'savemod';
+  box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'savemod-title');
+  box.style.cssText = 'position:fixed;inset:0;z-index:41;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;background:#0009';
+  box.innerHTML = FORM;
+  document.body.append(box);
+  const form = box.querySelector('form'), said = box.querySelector('#savemod-said'), go = box.querySelector('#savemod-go'), close = box.querySelector('#savemod-close');
+  const shut = () => { box.remove(); ctx.back?.(); };
+  close.onclick = shut;
+  box.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') shut(); });
+  const say = (lines) => {
+    said.replaceChildren(...lines.map((line) => { const p = document.createElement('p'); p.className = 'note'; p.textContent = line; return p; }));
+    said.scrollIntoView({ block: 'nearest' });
+  };
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (go.disabled || !ctx.isDM()) return;
+    go.disabled = true;
+    say(['Making the file…']);
+    const meta = Object.fromEntries(new FormData(form));
+    const made = await buildModule(ctx.state(), meta, { picture: pictureReader(ctx.assets) });
+    go.disabled = false;
+    if (!box.isConnected) return;                  // closed while it was being made: nothing is saved
+    if (!made.ok) return say(['Not saved.', ...made.problems]);
+    download(made.bytes, made.filename);
+    close.textContent = 'Close';
+    say([`Saved as ${made.filename}: ${made.holds}`, ...made.left]);
+  };
+  form.elements.title.focus();
+}
