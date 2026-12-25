@@ -2,18 +2,20 @@
 // A small command-line tool for homebrew packs (docs/specs/homebrew.md, Decision 7 and 8, task B12). No dependency.
 //
 //   node scripts/hb.mjs lint   <pack.json>
+//   node scripts/hb.mjs schema <kind|pack>
 //   node scripts/hb.mjs read   <pack.json>
 //   node scripts/hb.mjs dryrun <pack.json> [--seed n] [--level n] [--slot n] [--runs n] [--events]
 //
 // This is the only place with I/O: it reads the one file it is given (after checking its size, before parsing) and prints
-// plain text. It holds no check of its own: `lint` is the registry's `loadPack`, `read` is the reader's `readEntry` and
-// `dryrun` is `dryRun`. Exit status: 0 when all is well, 1 when the pack has problems, 2 when the command was used wrongly.
+// plain text. It holds no check of its own: `lint` is the registry's `loadPack`, `read` is the reader's `readEntry`,
+// `dryrun` is `dryRun` and `schema`, which reads no file, is `schemaOf`. Exit status: 0 when all is well, 1 when the pack has problems, 2 when the command was used wrongly.
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { dryRun } from "../packages/rules/src/content/dryrun.js";
 import { READ_KINDS, readEntry } from "../packages/rules/src/content/reader.js";
 import { loadPack } from "../packages/rules/src/content/registry.js";
-import { HOMEBREW_LIMITS } from "../packages/rules/src/content/schema.js";
+import { HOMEBREW_ENTRY_KINDS, HOMEBREW_LIMITS } from "../packages/rules/src/content/schema.js";
+import { KIND_NAMES, schemaOf } from "../packages/rules/src/content/shapes.js";
 import { MARKET_FORMAT, lintMarket } from "../packages/rules/src/market.js";
 import { marketEnv } from "../packages/rules/src/engine.js";
 
@@ -23,6 +25,8 @@ const USAGE = `Usage:
                                              weapons, armour and objects)
   node scripts/hb.mjs dryrun <pack.json> [--seed n] [--level n] [--slot n] [--runs n] [--events]
                                              cast each spell in a small game of its own
+  node scripts/hb.mjs schema <kind|pack>     print the JSON Schema of one kind of entry (spell, monster, item, ...) or of
+                                             a whole pack; it is structural, and \`lint\` is the judge
 Exit status: 0 all well, 1 problems found, 2 wrong use.`;
 const VALUE = { "--seed": "seed", "--level": "level", "--slot": "slot", "--runs": "runs" };
 
@@ -62,6 +66,12 @@ function options(args) {
 
 export function main(argv) {
   const [cmd, ...rest] = argv;
+  if (cmd === "schema") {
+    const kind = rest[0];
+    if (rest.length !== 1 || !(kind === "pack" || Object.hasOwn(KIND_NAMES, kind))) return usage(`schema takes one kind: pack, ${HOMEBREW_ENTRY_KINDS.join(", ")}`);
+    out(JSON.stringify(schemaOf(kind), null, 2));
+    return 0;
+  }
   if (!["lint", "read", "dryrun"].includes(cmd)) return usage(cmd ? `unknown command "${String(cmd).slice(0, 40)}"` : "");
   const { o, files, bad } = options(rest);
   if (bad) return usage(bad);

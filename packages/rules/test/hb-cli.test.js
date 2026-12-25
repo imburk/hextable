@@ -178,3 +178,20 @@ test("lint: a market document is checked as a market; read and dryrun refuse it"
     assert.match(q.err, /a market document/);
   }
 });
+
+test("schema: prints the JSON Schema of a kind or of a pack, and a wrong kind is wrong use", () => {
+  const r = hb("schema", "spell");
+  assert.equal(r.code, 0);
+  assert.equal(r.err, "");
+  const s = JSON.parse(r.out);
+  assert.equal(s.$schema, "https://json-schema.org/draft/2020-12/schema");
+  assert.equal(s.$ref, "#/$defs/spells");
+  assert.match(s.$comment, /structural/);
+  assert.equal(JSON.parse(hb("schema", "pack").out).properties.format.const, "hextable-pack");
+  for (const args of [["schema"], ["schema", "class"], ["schema", "spell", "item"]]) {
+    const bad = hb(...args);
+    assert.equal(bad.code, 2, args.join(" "));
+    assert.match(bad.err, /schema takes one kind/);
+    assert.equal(bad.out, "");
+  }
+});

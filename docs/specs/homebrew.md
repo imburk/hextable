@@ -1290,6 +1290,21 @@ What was settled while building the server side (`tables.js`, `index.js`, `limit
 - **Not done:** guest packs (B8), the operator's delete and the lobby count (B15), the client (B7), an import (there is none on the server).
 - **Found:** DEBT T44, T45, T46. A homebrew creature's default name and its `tpl` reach players in the state view.
 
+## Build notes: B2, the shapes and the schema export (#2166)
+
+`content/shapes.js` gives `shapesOf(kind)` (every shape that may nest in a kind, each field with its type, what nests
+under it, its closed list, its range and whether it is required) and `schemaOf(kind)`; `schemaOf()` or `'pack'` is the
+whole pack. `node scripts/hb.mjs schema <kind|pack>` prints it.
+
+- **Keys, nesting and types are not written twice.** `shapes.js` reads them out of the linter's walk (`lintKeys`, probed
+  with every known key) and `HOMEBREW_TYPES`, so a key added to `schema.js` shows up by itself.
+- **Not done from Decision 6:** the strict key lists are still the ones in `schema.js`; they are not derived from
+  `shapes.js` (the issue did not allow editing `schema.js`). The dependency runs the other way.
+- **Written by hand in `shapes.js`** because the linter keeps them inside its functions: the required fields, the closed
+  lists, and whose range a number takes. The tests hold every SRD entry to them.
+- **The schema is looser than the linter** where it must be: free-form `grants` parts, the parametric tags, numbers whose
+  range depends on the entry (a modifier's value), a class feature's amounts (any object), and every cross-field rule.
+
 ## Risks
 
 - **The scoped registry is a workaround, not a design.** It is the cheapest way
