@@ -1,0 +1,79 @@
+// "Fight here" (docs/specs/travel.md, Decision 7 and "The screens"; #2177): what the chooser lists, the foes named on it, what a check on a journey found, and the action a choice sends.
+// Pure: atlas.js draws from it and sends. All of it is the DM's: it reads the DM's world and journey, which no player is sent.
+import { MONSTERS } from './shared/content/index.js';
+import { WORLD_LIMITS } from './shared/worldpack.js';
+import { findMonsters } from './spawnfind.js';
+
+const TERRAIN_WORDS = { arctic: 'snow and ice', coastal: 'the coast', desert: 'desert', forest: 'forest', grassland: 'grassland', hill: 'hills', mountain: 'mountains', swamp: 'swamp', underdark: 'underground', urban: 'town streets', waterborne: 'open water' };
+export const terrainWords = (t) => TERRAIN_WORDS[t] ?? t ?? '';
+
+// ---------- foes ----------
+export const foeName = (id) => MONSTERS[id]?.name ?? String(id).replace(/-/g, ' ');
+export const foesText = (list) => list.map((f) => `${foeName(f.monster)} \u00d7 ${f.count ?? 1}`).join(', ');
+// Monsters by name or kind, those whose name begins as typed first.
+export function searchFoes(query, most = 5) {
+  const q = String(query).trim().toLowerCase(); if (!q) return [];
+  const rank = (m) => { const n = m.name.toLowerCase(); return n === q ? 0 : n.startsWith(q) ? 1 : 2; };
+  return findMonsters(Object.entries(MONSTERS).map(([id, m]) => ({ id, name: m.name, type: m.type })), { query: q }).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)).slice(0, most);
+}
+// One more of a monster. A row's count in dice ("1d4+1") is left as the table has it.
+export function addFoe(list, id) {
+  const i = list.findIndex((f) => f.monster === id);
+  if (i >= 0) return stepFoe(list, i, 1);
+  return list.length < WORLD_LIMITS.foes ? [...list, { monster: id, count: 1 }] : list;
+}
+// `by` -1 at one, or on dice, takes it off the list.
+export function stepFoe(list, i, by) {
+  const f = list[i]; if (!f) return list;
+  const n = typeof f.count === 'string' ? (by > 0 ? f.count : 0) : Math.min(WORLD_LIMITS.foeCount, (f.count ?? 1) + by);
+  return n === 0 ? list.filter((x, k) => k !== i) : list.map((x, k) => (k === i ? { ...x, count: n } : x));
+}
+
+// ---------- the maps ----------
+const BOUND_MARKS = { place: 'the map at this pin', aboard: 'the deck they are on', map: 'set for this spot' };
+// The engine's `fightChoices` as the card lists it: the maps of the spot, then the ready maps that suit the ground, then the rest. `key` names a row's button.
+export function groundRows(choices) {
+  const bound = choices.bound.map((b) => ({ key: b.kind === 'map' ? `map:${b.bound}` : b.kind, entry: b, name: b.name, mark: BOUND_MARKS[b.kind] }));
+  const stock = choices.stock.map((m) => ({ key: `stock:${m.stock}`, entry: { kind: 'stock', ...m }, name: m.name, mark: m.fits ? `fits ${terrainWords(choices.terrain)}` : '' }));
+  return { bound, fitting: stock.filter((r) => r.entry.fits), others: stock.filter((r) => !r.entry.fits) };
+}
+
+// ---------- the action ----------
+// `foes`: the DM's own list, or null: as the check found them, or the table's row `row`. `shown`: how many kinds of foe the card lists. `how`: 'start', 'talk' (set down, no fight yet) or 'hidden'.
+export function fightAction(entry, { journey = false, who = null, foes = null, row = null, shown = 0, how = 'start' } = {}) {
+  if (entry.kind === 'place') return { type: 'enter', pin: entry.pin, ...(who ? { who } : {}) };
+  const map = entry.kind === 'stock' ? { stock: entry.stock } : entry.kind === 'map' ? { bound: entry.bound } : {};
+  // On a journey an empty list says "none", or the engine would set down what the check found.
+  const list = foes !== null ? (foes.length || journey ? { foes } : {}) : row !== null ? { row } : {};
+  const first = !shown ? {} : how === 'talk' ? { start: false } : how === 'hidden' ? { hidden: true } : {};
+  return journey ? { type: 'journeyFight', ...map, ...list, ...first } : { type: 'nodeAdd', node: { site: true }, ...map, ...(who ? { who } : {}), ...list, ...first };
+}
+
+// ---------- a check on the way ----------
+const tableOf = (S, id) => (S.world?.tables ?? []).find((t) => t?.id === id) ?? null;
+const rollText = ([a, b]) => (a === b ? `${a}` : `${a} to ${b}`);
+// How the journey stands for the DM, or null when it is simply under way:
+//   { kind: 'wayside' }                      off the road, at the place of a fight
+//   { kind: 'fought' }                       a fight aboard the vessel
+//   { kind: 'fight' | 'scene', text, foes }  a check found this
+//   { kind: 'check', table, rows }           the DM's own roll: `rows` are those with foes, each { row, roll, text, foes }
+export function stopOf(S) {
+  const j = S.journey; if (!j) return null;
+  if (j.wayside) return { kind: 'wayside' };
+  if (!['fight', 'scene', 'check'].includes(j.stopped)) return null;
+  const t = tableOf(S, j.found?.table ?? (S.world?.routes ?? []).find((r) => r.id === j.route)?.encounters?.table);
+  if (j.stopped === 'check') {
+    const rows = (t?.rows ?? []).map((r, row) => ({ row, roll: rollText(r.range), text: r.text ?? 'An encounter.', foes: r.foes ?? [] })).filter((r) => r.foes.length);
+    return { kind: 'check', table: t ? { name: t.name, die: t.die } : null, rows };
+  }
+  if (!j.found) return { kind: 'fought' };
+  const row = t?.rows?.[j.found.row];
+  return { kind: j.stopped, text: row?.text ?? null, foes: row?.foes ?? [] };
+}
+// The foes the chooser lists: the DM's own, or the row's, or what the check found.
+export function foesShown(S, { foes = null, row = null } = {}) {
+  if (foes !== null) return foes;
+  const j = S.journey; if (!j) return [];
+  if (row !== null) return tableOf(S, (S.world?.routes ?? []).find((r) => r.id === j.route)?.encounters?.table)?.rows?.[row]?.foes ?? [];
+  return j.found ? tableOf(S, j.found.table)?.rows?.[j.found.row]?.foes ?? [] : [];
+}

@@ -4220,7 +4220,7 @@ const AP = initActionPanel({ userId: () => T?.you?.userId ?? null, chars: sheetC
 // #1731: two search boxes that had no id: the DM's monster search (spawnfind.js) and the spell finder (actionpanel.js), reachable by a label or a script.
 { const q = document.querySelector('.spawn-find input.sf-q'), f = document.querySelector('input[data-find]'); if (q && !q.id) q.id = 'dm-monster-search'; if (f && !f.id) f.id = 'spell-search'; }
 // #1735: a finder's results stay above a phone's keyboard (the DM's monster search, the spell finder, the Give panel's item search).
-keepAboveKeyboard([['#dm-monster-search', '#dm-spawn'], ['#spell-search', '.ap-spellres'], ['#gv-q', '#gv-results']]);
+keepAboveKeyboard([['#dm-monster-search', '#dm-spawn'], ['#spell-search', '.ap-spellres'], ['#gv-q', '#gv-results'], ['#at-card input[data-in="foe"]', '#at-found']]);
 // The formation popup (formation.js). #1828: Lead sends `partyFollow` with the shape last used at this table (the engine's own default the first time) and
 // nothing opens; the shape is "Formation..." one tap on. Nothing waits for the table to answer, so a Lead that is dropped or refused leaves nothing behind.
 const leadTable = () => T?.you?.code ?? 'solo';

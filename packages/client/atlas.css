@@ -57,6 +57,16 @@
 .at-two { display: grid; grid-template-columns: 3fr 2fr; gap: 8px; align-items: end; } .at-two.at-even { grid-template-columns: 1fr 1fr; }
 .at-wrong { color: var(--bad); font-weight: 700; }
 .at-acts :is([data-at="ed-home"], [data-at="ed-unpin"], [data-at="ed-unroute"], [data-at="ed-unmap"]) { flex: 1 1 30%; }
+/* Fight here (atlas.js, fighthere.js): the chooser is a long card, and on a phone it takes more of the screen. */
+.at-card h4 { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
+.at-ground button { flex-basis: 100%; }
+.at-acts button.at-main-btn small { opacity: .8; }
+#atlas button.sure { outline: 3px solid currentColor; outline-offset: 2px; font-weight: 700; }
+#atlas .at-keep { min-height: 44px; margin: 0; cursor: pointer; }
+.at-foes summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; overflow-wrap: anywhere; }
+.at-foe-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; } .at-foe-list li { display: flex; align-items: center; gap: 6px; } .at-foe-list span { flex: 1 1 auto; min-width: 0; } .at-foe-list button { flex: none; width: 44px; padding: 0; }
+.at-search { width: 100%; min-height: 44px; box-sizing: border-box; margin-bottom: 8px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; font: inherit; font-size: 16px; }
+@media (max-width: 899px) and (min-height: 501px) { .at-choosing .at-card { max-height: 74%; } .at-choosing .at-stage { min-height: 80px; } }
 /* The road scene's header: how far they are, and the atlas. */
 #sc-journey { flex: none; display: flex; align-items: center; gap: 10px; } #sc-journey[hidden] { display: none; } #sc-journey > div { flex: 1 1 auto; display: grid; gap: 4px; font-size: 14px; } #sc-journey button { flex: none; min-height: 44px; }
 body.in-scene #btn-atlas { display: none; }
