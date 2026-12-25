@@ -8,7 +8,7 @@ import { knownOf, playerPin, showPlace, showRoute } from "../src/known.js";
 import { nodeIdFor, pinOf } from "../src/places.js";
 import { newGame } from "../src/scenario.js";
 import { playerView, viewEvents } from "../src/view.js";
-import { fillMap, indexOf, indexProblem, loadWorld, storedWorld, worldFile } from "../src/worldpack.js";
+import { fillMap, indexOf, indexProblem, lintRoute, loadWorld, storedWorld, worldFile } from "../src/worldpack.js";
 import { JPEG, PNG, riverPack } from "./fixtures/world-pack.js";
 
 const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" };
@@ -234,4 +234,13 @@ test("a map made at the table is not replaced by a pack's of the same id: refuse
     assert.match(r.error ?? "", /The pack has a place "mill", and a place of that id was made at this table \(Mill\)\./); assert.equal(json(s), was);
   }
   ok(apply(s, withMill("Mill", [800, 600]), DM)); assert.deepEqual([s.world.nodes[id].added, s.world.nodes[id].parent], [undefined, "continent"]);
+});
+
+test("#2181: a route's error names the route or its two ends, not an id", () => {
+  const C = { of: "this world", node: (id) => ({ map: { id: "map", kind: "nav", pins: [{ id: "p-1", name: "Oakford" }, { id: "p-2", name: "Stonehold" }] } })[id] ?? null, hasPin: (n, p) => n.pins.some((x) => x.id === p) };
+  const said = (r) => { const out = []; lintRoute(r, C, (m) => out.push(m)); return out.join(" "); };
+  const route = { id: "oakford-stonehold", node: "map", from: "p-1", to: "p-2", mode: "foot" };
+  assert.match(said(route), /^The route from Oakford to Stonehold gives no miles/);
+  assert.match(said({ ...route, name: "The high road" }), /^Route "The high road" gives no miles/);
+  assert.doesNotMatch(said(route), /oakford-stonehold/);
 });
