@@ -46,6 +46,17 @@ function keepWhileWaiting(s, e, ctx) {
   if (sent && s.pending.ctx?.role !== 'dm') fail(WAITING);
 }
 
+// A name the DM types for a creature (#2138): one line, trimmed, at most NAME_MOST characters. Control and direction characters are taken for spaces, so a name cannot break a line of the log.
+const NAME_MOST = 40;
+const cleanName = (n) => [...String(n).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, NAME_MOST).join('').trim();
+// The name for a creature being added: as typed, or with the first number that is free if a creature has it already ("The Ferryman", "The Ferryman 2").
+function freeName(s, name) {
+  const taken = new Set(Object.values(s.entities).map((o) => String(o.name).toLowerCase()));
+  let out = name;
+  for (let n = 2; taken.has(out.toLowerCase()); n++) out = `${name} ${n}`;
+  return out;
+}
+
 // What a light of `content/lights.js` is called among a creature's gear ("Torch (PHB)", "10 Torches", "Lantern, Hooded"): the sheet carries the light when one of its gear names reads as that.
 const LIGHT_GEAR = { candle: /^candles?$/, torch: /^torch(es)?$/, lamp: /^lamps?$/, 'hooded-lantern': /^(hooded lanterns?|lanterns?, hooded)$/ };
 const HOODED = new Set(['hooded-lantern', 'hooded-lantern-lowered']);
@@ -207,13 +218,28 @@ export const handlers = {
       tpl = made.record; type = made.type;
     }
     tpl || fail('Unknown monster.');
+    a.name === undefined || a.name === null || typeof a.name === 'string' || fail('A name is words.');
+    const named = cleanName(a.name ?? '');                  // the DM's own name for it (#2138); none: its kind and a number
     const at = placeCreature(s, { size: tpl.size }, a.at);
     const id = `m${++s.seq}`;
     const n = Object.values(s.entities).filter((o) => o.tpl === a.monster && (!block || o.name?.startsWith(`${tpl.name} `))).length + 1;      // a block's variants are counted apart
-    s.entities[id] = makeEntity(tpl, { id, tpl: a.monster, name: a.name || `${tpl.name} ${n}`, pos: at, ...(type ? { type } : {}), ...(a.hidden ? { hidden: true } : {}) });
+    s.entities[id] = makeEntity(tpl, { id, tpl: a.monster, name: named ? freeName(s, named) : `${tpl.name} ${n}`, pos: at, ...(type ? { type } : {}), ...(a.hidden ? { hidden: true } : {}) });
     ev.push({ type: 'spawned', id });
     noteRuns(s, s.entities[id], 'added');                   // abilities the DM runs for it (todo.js)
     if (s.encounter?.arena[col(at)]) joinEncounter(s, s.entities[id], ev);
+  },
+  // The DM gives a creature on the map another name. { type: 'rename', actor, name }. A player's character is not renamed here (its sheet has its name).
+  // `renamed` is the DM's alone (view-events.js): players are sent the creature under its new name and are told nothing of a change, so neither the old name nor the kind it gave away is said.
+  rename(s, a, ctx, ev) {
+    ctx.role === 'dm' || fail('Only the DM can rename a creature.');
+    const e = ent(s, a.actor);
+    e.kind !== 'pc' || fail(`${e.name} is a player's character: its name is on its sheet.`);
+    typeof a.name === 'string' || fail('Type a name.');
+    const name = cleanName(a.name) || fail('Type a name.'), was = e.name;
+    name !== was || fail(`It is called ${was} already.`);
+    e.name = name;
+    for (const c of s.todo?.cards ?? []) if (c.kind === 'run' && c.actor === e.id) c.name = name;      // the DM's "You run ..." card
+    ev.push({ type: 'renamed', id: e.id, was, name });
   },
   // { type: 'place', actor, to }: on the map in play. { type: 'place', who | actor, node, pin?, entry? }: anywhere in
   // the atlas (docs/specs/travel.md, Decision 4; engine/travel.js).

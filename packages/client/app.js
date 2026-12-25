@@ -65,7 +65,7 @@ import { spellAttrs } from './spellcard.js';          // the sheet's spell table
 import { faceSum } from './shared/rng.js';
 import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords, blockedDoor, imbuedAttack, lightRow } from './actionpanel.js';
 import { initAskRoll } from './askroll.js';
-import { initGivePanel, spawnHint, removeAsk } from './givepanel.js';
+import { initGivePanel, spawnHint, removeAsk, canRename, renameAction } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
 import { initFormation, initLeadAsks, formationWhy, leads, whyNoFormation, followersOf, leadAction, lastShape, rememberShape } from './formation.js';
 import * as GM from './groupmove.js';       // #1761: the party walks to a tapped hex together
@@ -2360,7 +2360,7 @@ function refresh() {
   if (hint && mode.kind === 'spell' && mode.again && againChoiceWhy(SPELLS[mode.id], mode.choice)) hint += ` (choose an option on the sheet first)`;       // #1052
   if (WT.picking() && isDM()) hint = WT.hint();
   if (OS.picking() && isDM()) hint = OS.hint();
-  if (mode.kind === 'spawn') hint = gridWords(spawnHint(MONSTERS[mode.monster].name), gridOf(S.map));       // #1725: the mode stays on after a tap
+  if (mode.kind === 'spawn') hint = gridWords(spawnHint(MONSTERS[mode.monster].name, mode.name), gridOf(S.map));       // #1725: the mode stays on after a tap
   if (mode.kind === 'place') hint = gridWords(placeFloorWords(name(selId), placeFloorNow()), gridOf(S.map));       // #2084 (#2029 item 3): the floor the tap puts them on, and the arrows that change it
   if (mode.kind === 'encounter') hint = gridWords('Tap the hex where the fight breaks out', gridOf(S.map));
   if (mode.kind === 'follow') hint = `Tap the party member ${name(selId)} should follow`;
@@ -2630,7 +2630,7 @@ function renderDM() {
   $('dm-remove').disabled = !picked; if (!picked || $('dm-remove-sure').dataset.id !== picked.id) $('dm-remove-sure').hidden = true;
   $('dm-size').disabled = !picked; if (picked) $('dm-size').value = picked.size ?? 'medium';
   $('dm-fly').disabled = !picked; $('dm-fly').textContent = picked?.speeds?.fly ? 'Take flight from selected' : 'Give selected flight';
-  syncBond(picked);
+  syncRename(picked); syncBond(picked);
   renderOverride();
   QE.sync(S, selId); WT.sync(S); OS.sync(S);
   $('dm-solo').hidden = !T.solo;
@@ -3190,7 +3190,7 @@ R.onTap = (raw0) => {
   if (CP.tap(mode, hex, id)) return;
   if (LG.tap(mode, hex, id)) return;
   if (mode.kind === 'party') return partyTap(asked, hit === ghosted ? partySpot(hit, raw0) : hit.hex, raw0.at);       // #2090: a hit the press moved (`steady`) is the floor's own
-  if (mode.kind === 'spawn') { FIND.note(mode.monster); return act({ type: 'spawn', monster: mode.monster, at: hex, hidden: $('dm-hidden').checked }); }
+  if (mode.kind === 'spawn') { FIND.note(mode.monster); return act({ type: 'spawn', monster: mode.monster, at: hex, hidden: $('dm-hidden').checked, ...(mode.name ? { name: mode.name } : {}) }); }
   if (mode.kind === 'place') { act({ type: 'place', actor: selId, to: hex }); return setMode(MOVE); }
   if (mode.kind === 'encounter') { act({ type: 'startEncounter', center: hex }); return setMode(MOVE); }
   if (mode.kind === 'follow') {
@@ -3780,6 +3780,18 @@ const removeSure = $('dm-remove-sure');
 $('dm-remove').onclick = () => { const e = S.entities[selId]; if (!e) return toast('Select a creature first.'); removeSure.dataset.id = e.id; $('dm-remove-ask').textContent = removeAsk(e); removeSure.hidden = false; removeSure.scrollIntoView({ block: 'nearest' }); clearTimeout(removeTimer); removeTimer = setTimeout(() => { removeSure.hidden = true; }, 8000); };
 $('dm-remove-yes').onclick = () => { removeSure.hidden = true; if (S.entities[removeSure.dataset.id]) act({ type: 'remove', actor: removeSure.dataset.id }); };
 $('dm-remove-no').onclick = () => { removeSure.hidden = true; };
+// Rename selected (#2138): the box holds the name now; what the DM is typing is left alone while the same creature is selected, and is kept if the tap falls while the beats play.
+$('dm-rename-row').onsubmit = (ev) => {
+  ev.preventDefault();
+  const e = S.entities[$('dm-rename').dataset.id], a = renameAction(e, $('dm-rename').value);
+  if (!a) return toast(e ? 'Type a new name first.' : 'Select a creature first.');
+  if (act(a)) $('dm-rename').blur();
+};
+function syncRename(e) {
+  const box = $('dm-rename'), on = canRename(e); $('dm-rename-row').hidden = !on;
+  if (!on) { box.dataset.id = ''; return; }
+  if (box.dataset.id !== e.id || box.dataset.was !== e.name) { box.dataset.id = e.id; box.dataset.was = e.name; box.value = e.name; }
+}
 $('dm-hide').onclick = () => { const e = S.entities[selId]; if (e) act({ type: 'reveal', actor: e.id, hidden: !e.hidden }); };
 // #2016: the desk's other table rules go through the same held sender as the Table rules (tablecontrols.js): a choice made while the monsters' beats play is kept on its control and sent when the table is still.
 const held = (key, value) => { TC.setting(key, value); };
@@ -3876,7 +3888,7 @@ $('dm-new').onclick = newWorld;
 // The DM's "Add a monster" buttons: the monsters the page knows now. Built again when the table's packs change (DEBT T34), so a homebrew monster can be added.
 // A player's page is never given one, and the DM's drawer is not theirs.
 // A search box, a CR filter and a "recent" row sit above the buttons (spawnfind.js, #673); the recent list is kept per table on this device.
-const FIND = initSpawnFind({ list: $('dm-spawn'), store: prefs, key: () => `hextable.recent.monsters.${T?.you?.code ?? 'solo'}`, pick: (id) => { closeDM(); setMode({ kind: 'spawn', monster: id }); } });
+const FIND = initSpawnFind({ list: $('dm-spawn'), store: prefs, key: () => `hextable.recent.monsters.${T?.you?.code ?? 'solo'}`, pick: (id, name) => { closeDM(); setMode({ kind: 'spawn', monster: id, name }); } });
 function buildSpawn() { FIND.set(Object.entries(MONSTERS), CONTENT.monsters); }
 buildSpawn();
 // DM tools > Creatures is seven bars (#1735). DM tools is one page with one scroll (#2021): a bar opens or shuts its own section in place, any number at once (the

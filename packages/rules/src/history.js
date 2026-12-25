@@ -523,6 +523,7 @@ function describeStepOf(action, events, before, after) {
     case 'sigil': { const g = ev('sigilGiven') ?? ev('sigilTaken'); label = { label: `${g?.name ?? 'Someone'} ${g?.type === 'sigilTaken' ? 'lost' : 'learned'} the sigil of ${g?.circle ?? 'a circle'} at ${g?.place ?? 'a place'}`, shown: null }; break; }       // the DM's; players are told nothing, and no sigil, place or circle is in the label
     // Studying a circle for a minute (C4 decision 7): the DM sees the place, the circle and who; players are told a creature of the party studied a circle (no place, no circle, no sigil), and nothing of any other.
     case 'study': { const g = ev('studied'); label = { label: `${g?.name ?? 'Someone'} studied the circle ${g?.circle ?? ''} at ${g?.place ?? 'a place'} for a minute`, shown: told(names([g?.who], name, true), 'studied a circle for a minute') }; break; }
+    case 'rename': label = { label: `${who} was renamed`, shown: null }; break;       // the DM's; the old name is in the label, so players are shown no step (#2138)
     case 'nodeAdd': label = { label: `A place was added: ${place(ev('nodeAdded'))}`, shown: null }; break;
     case 'startEncounter': label = 'The fight began'; break;
     case 'endEncounter': label = 'The fight was ended'; break;
