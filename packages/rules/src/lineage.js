@@ -35,7 +35,7 @@ export function plainProblem(root, limits = LINEAGE_LIMITS) {
     const [v, depth] = stack.pop();
     if (++nodes > limits.nodes) return 'It is too large.';
     if (v === null || v === undefined || typeof v === 'string' || typeof v === 'boolean') continue;
-    if (typeof v === 'number') { if (!Number.isSafeInteger(v)) return 'It has a number that is not a whole one.'; continue; }
+    if (typeof v === 'number') { if (!(limits.fractions ? Number.isFinite(v) : Number.isSafeInteger(v))) return 'It has a number that is not a whole one.'; continue; }
     if (typeof v !== 'object') return 'It is not plain data.';
     if (depth > limits.depth) return 'It nests too deep.';
     if (Array.isArray(v)) { if (v.length > limits.nodes) return 'It is too large.'; for (const x of v) stack.push([x, depth + 1]); continue; }

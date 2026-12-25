@@ -1,7 +1,7 @@
 # Working on Hextable as a coding agent
 **Our mission is the DM experience; the DM's mission is the player's story.**
 
-Layout last checked 2026-11-20; `packages/rules/test/guides.test.js` fails if a rules module is missing from it.
+Layout last checked 2026-12-25; `packages/rules/test/guides.test.js` fails if a rules module is missing from it.
 
 This file is for any AI coding agent (Claude, Gemini, Grok or another).
 Read [docs/DESIGN.md](docs/DESIGN.md) before changing architecture and
@@ -37,7 +37,7 @@ by the engine. Must work on PC, phone and tablet.
   interface) and `hex.js` (hex maths), `handouts.js` (handouts and private
   notes), `history.js` (undo and redo), `hitchoices.js` (what a creature may choose after its attack hits: Divine Smite and its standing instructions), `hitpoints.js` (rolled hit points: the rolls kept on a sheet and the table's low-roll rule), `homebrew.js` (which creatures carry a
   homebrew monster), `imbue.js` (a weapon a spell or feature changes for a while: Shillelagh, Magic Weapon, Sacred Weapon; `armed` reads every attack record through it), `import-fgxml.js` and `import-uvtt.js` (Fantasy Grounds
-  characters, Universal VTT maps), `lineage.js` (a travelling character's history: what one action writes down, the signed blocks and `verifyChain`; pure, no keys of its own; design `docs/specs/portable-characters.md`), `market.js` (shops: the market document and
+  characters, Universal VTT maps), `characterfile.js` (the file a character travels in: its shape, its limits, reading and making one), `compat.js` (what an arriving character and a table differ in: the report, customs, the homebrew it carries, and the playing copy with its stand-ins), `lineage.js` (a travelling character's history: what one action writes down, the signed blocks and `verifyChain`; pure, no keys of its own; design `docs/specs/portable-characters.md`), `market.js` (shops: the market document and
   money), `migrate.js` (brings a saved game up to date), `modelpack.js` (a DM's own 3D models: the pack's manifest and GLB linters, the sheet of models one viewer may be told of, and the pack's hash; pure; `scripts/modelpack.mjs` checks and builds one; `docs/specs/model-packs.md`), `patch.js` (sending only
   what changed), `places.js` (a world's atlas as state: the place in play and
   parked ones), `reactions.js` (standing instructions and prompts), `rewards.js`

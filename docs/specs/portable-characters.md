@@ -3,8 +3,8 @@
 Status: draft by an agent, to be reviewed by the design owner. Issue #237, part A
 (the owner's request of 13 November), amended by #278 to agree with the owner's
 decisions for online play recorded in #244 (the official server, monikers,
-reputation, the lobby, admission, forks and the hash). Nothing here is built.
-No code is written by this spec. Decision 8 is the online layer; it is not
+reputation, the lobby, admission, forks and the hash). Built: a first slice of P6 (#308), P4 in
+part (#757), and P1 and P2 as pure modules (#2165); see the build notes at the end. Decision 8 is the online layer; it is not
 scheduled and the first seven decisions are built without it. **Amended 15 November
 2026** (#347) to the owner's answers to questions 2, 3, 6, 10, 12, 13 and 14 (bring-your-own
 characters on from the start, a required level range, an operator trust list, reputation
@@ -1222,6 +1222,36 @@ touched). What was settled where the spec was silent, each time by the reading t
 - **The name.** The server does not put the player's name into an offer, so `admit` takes `userName` from the DM's action, cut to 40 letters.
 - **Not built here:** `takeaway` (P9), the coins part of `admit` (needs the purse, shops P3), stand-ins and compat (P2), and telling the offering
   player the outcome (it needs a field or event only that player is sent; part 2 with the server and client).
+
+## Build notes: the history and the file, pure (P1 and P2, #2165)
+
+`packages/rules/src/lineage.js`, `characterfile.js` and `compat.js`, with their tests. Nothing calls them yet: no engine, view, server or client
+change. What was settled where the spec was silent, or where the game has moved since it was written:
+
+- **Hashes** are the packs' own SHA-256 (`sha256` in `content/packs.js`), which gives the same hash and also works on a page served without https; only
+  Ed25519 and a key's id use Web Crypto. Where the device has no Ed25519, `verifyChain` answers `unchecked: true` with every signer read as unknown.
+- **The file's verdict is the weakest signer in the chain**, so a forged first block is not covered by an honest second one. The meter still shows each
+  level by its own signer. A segment is `{ level, kind, signer, weight, bonus? }`; `weight` is 0 for an unknown signer and for the player's word alike.
+  `none` is no history at all; `self-reported` a file with no blocks. `blocks[].signer` may also be `official`.
+- **`consistent: false` is not `broken`.** Broken is a shape, link, key or signature that fails (and it is refused); inconsistent is a chain that
+  verifies and whose entries do not add up. A signature or key in a second base64 spelling is broken.
+- **`born.by: 'table'` counts only when a signed `born` entry says so.** Levels a file brings to a `joined` that no block covers are self-reported.
+- **`fork` on `joined`** is the id of the character it was copied from. A fork starts a chain of its own.
+- **`revoked { n }`** must be signed by the server that signed block `n`, and every later block with entries must be taken back with it.
+- **`reset`** is any change of level or class that is not a `levelUp`, one level included, so no change goes unrecorded. `levelUp.xp` is the XP held
+  before it, because making the character again raises its XP to the new level's.
+- **`item.why`** has four more words than the spec's three, for ways to gain and lose things built since: `bought`, `sold`, `used`, `found`. What a spell
+  makes for a while (`granted`) is not recorded.
+- **Optional fields:** a block may hold `rules` (the settings of `BLOCK_RULES`, for the "Table rules" row), `left` a `standIn: true`, and `born` in the file
+  an `adjusted` count for the "Imported" row. A moniker is one word of up to 32 letters, digits, `_`, `.` and `-`.
+- **The file** is refused whole for anything outside its shape, a bundle key a character may not carry included. `HOMEBREW_CARRY` is in
+  `characterfile.js`, not beside `HOMEBREW_LIMITS`. A sheet that names what a table lacks is a good file.
+- **`compat(file, table)`** needs `table.history` from the server's own `verifyChain`; without it the character can only be refused.
+  `playingCopy(file, table, choices)` makes the sheet that plays. A missing thing, a level out of range and a history that wants the tick must be decided;
+  the rest is accepted unless refused. A stand-in subclass's own choice gets its first option, listed like the rest.
+- **Allow** is two steps: `settlePieces` says what the ticks come to, the server adds those pieces to the table's overlay, and `compat` runs again.
+- **Not built:** the fork and the raise themselves (they are only offered), `reconcile` (P3), the generated reading of a piece beside its Allow (`readEntry`,
+  P5). Items of rarity `varies` (Feather Token, Spell Scroll) are never highlighted at customs. `mycharacters.js` still has its own `parseFile` (P6).
 
 ## Adventure modules
 
