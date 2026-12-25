@@ -20,6 +20,7 @@ import { hashOf } from './shared/content/packs.js';
 import { readEntry, READ_KINDS, KIND_NAMES } from './shared/content/reader.js';
 import { dryRun } from './shared/content/dryrun.js';
 import { CONTENT } from './shared/content/index.js';
+import { loadWorldFile, worldHolds } from './travel.js';
 
 const $ = (id) => document.getElementById(id);
 export const KINDS = ['spells', 'monsters', 'items', 'feats', 'weapons', 'armour', 'objects', 'subclasses', 'species'];     // `species`: docs/specs/species.md, SP7 (the picker of the build screen is SP9)
@@ -194,7 +195,7 @@ export function unreadBody(entries) {
 }
 
 // ---------- the page ----------
-export function initPacks({ transport, isDM, toast, changed = () => {} }) {
+export function initPacks({ transport, isDM, toast, changed = () => {}, world = () => null }) {
   const T = () => transport();
   const solo = () => !!T()?.solo;                              // a solo game: the packs are this browser's, and the player is the DM
   const where = () => (solo() ? 'game' : 'table');
@@ -224,8 +225,8 @@ export function initPacks({ transport, isDM, toast, changed = () => {} }) {
     if (intro) intro.textContent = solo() ? 'Spells, items and more that this game adds to the rules, from a file. They are kept in this browser, beside the saved game, and checked again each time the game opens.' : 'Spells, items and more that this table adds to the rules, from a file. Players are sent the spells, items, feats, weapons, armour, objects and subclasses, never a monster.';
     const s = $('pm-summary'); if (!s) return;
     const l = store.list();
-    const gone = store.info().dropped.length;
-    s.textContent = (l.length ? `${l.length} of ${HOMEBREW_LIMITS.packs}: ${l.map((p) => `${p.name} (version ${p.version})`).join(', ')}.` : `None in this ${where()} yet.`) + (gone ? ` ${gone} could not be loaded.` : '');
+    const gone = store.info().dropped.length, w = isDM() ? worldHolds(world()) : null;
+    s.textContent = (l.length ? `${l.length} of ${HOMEBREW_LIMITS.packs}: ${l.map((p) => `${p.name} (version ${p.version})`).join(', ')}.` : `None in this ${where()} yet.`) + (gone ? ` ${gone} could not be loaded.` : '') + (w ? ` World atlas: ${w.name}.` : '');
   }
   function shell() {
     if (overlayEl) return overlayEl;
@@ -286,8 +287,42 @@ export function initPacks({ transport, isDM, toast, changed = () => {} }) {
     add.append(input);
     if (review) add.append(reviewNode());
     kids.push(add);
+    if (isDM()) kids.push(worldNode());
     return frame('Homebrew packs', ...kids);
   }
+  // ----- the world atlas (docs/specs/travel.md, "The screens"): the DM's, beside the packs -----
+  let worldWrong = [], worldBusy = false, worldSeen = '';
+  function worldNode() {
+    const box = el('section'); box.id = 'pm-world'; box.append(el('h3', '', 'World atlas'));
+    const w = worldHolds(world());
+    if (!w) box.append(el('p', 'note', 'No world is loaded.'));
+    else {
+      box.append(el('p', '', `${w.name}${w.version === null ? '' : `, version ${w.version}`}`), el('p', 'note pm-counts', `Holds ${w.holds}.`));
+      const places = el('details', 'pm-entries'); places.dataset.key = 'world:places'; places.open = keep.has('world:places');
+      places.ontoggle = () => (places.open ? keep.add('world:places') : keep.delete('world:places'));
+      const ul = el('ul'); for (const n of w.places) ul.append(el('li', '', n));
+      places.append(el('summary', '', `Places (${w.places.length})`), ul); box.append(places);
+    }
+    box.append(el('p', 'note', w ? 'Load a newer world file to change it.' : 'A world file holds maps with pins and roads. Choose one to load it.'));
+    const input = el('input'); input.type = 'file'; input.id = 'pm-world-file'; input.accept = '.json,application/json'; input.setAttribute('aria-label', 'World file');
+    input.disabled = worldBusy;
+    input.onchange = async () => {
+      const f = input.files?.[0]; if (!f) return;
+      worldBusy = true; worldWrong = []; input.disabled = true;
+      worldWrong = await loadWorldFile(T(), f);
+      worldBusy = false; render();
+    };
+    box.append(input);
+    if (worldWrong.length) { const wrong = el('div', 'pm-review refused'); wrong.id = 'pm-world-wrong'; wrong.setAttribute('role', 'alert'); for (const x of worldWrong) wrong.append(el('p', 'note', x)); box.append(wrong); }
+    return box;
+  }
+  // After each update of the table: the screen and the drawer's line follow the world that is loaded.
+  function worldSync() {
+    const w = isDM() ? worldHolds(world()) : null, sig = JSON.stringify([w, world()?.hash ?? null]);
+    if (sig === worldSeen) return;
+    worldSeen = sig; summary(); if (open === 'manage') render();
+  }
+
   // A pack that could not be loaded: why, and (when this browser still keeps its record, solo only) the one thing that can be done with it, Remove.
   function droppedNode(d) {
     const box = refusalNode({ error: d.id ? `The pack “${d.id}” could not be loaded when the ${solo() ? 'game opened' : 'table started'}, so the ${where()} plays without it: ${d.reason}` : `The packs this browser kept could not be loaded, so the game plays without them: ${d.reason}` });
@@ -494,7 +529,7 @@ export function initPacks({ transport, isDM, toast, changed = () => {} }) {
       section(); toldDrops = '';
       summary();
     },
-    clear() { store.clear(); review = null; message = null; hide(); for (const k of [...tries.keys()]) tries.delete(k); keep.clear(); },
+    clear() { store.clear(); review = null; message = null; worldWrong = []; worldSeen = ''; hide(); for (const k of [...tries.keys()]) tries.delete(k); keep.clear(); },
     // The packs list changed without data: let updates go once nothing is awaited.
     waiting: () => store.waiting(),
     open: () => show(),
@@ -503,6 +538,7 @@ export function initPacks({ transport, isDM, toast, changed = () => {} }) {
     packOf: (id) => store.entryOf(id)?.pack ?? null,
     sync() { section(); summary(); },
     peek: () => store.peek(),
+    worldSync,
     store,
   };
 }

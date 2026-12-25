@@ -2506,6 +2506,7 @@ function refresh() {
   renderWaiting(); renderPick();
   SC.refresh();
   AT.sync();
+  PK.worldSync();
   RP.refresh();
   CLS.sync(mode);
   D.sync(S);
@@ -4133,7 +4134,7 @@ const UC = initObjectCard({ state: () => S, selected: () => selId, mine, act, to
 const OS = initObjectState({ act, toast: (m, q) => toast(m, q), getState: () => S, closeMenu: () => closeDM(), reopen: () => setTimeout(() => D.open('dm/map'), 350), refresh: () => refresh(), selected: () => selId });      // the DM's object states (objectstate.js)
 const QE = initQuickEntry({ act, toast, getState: () => S, getSelected: () => selId, me: () => T?.you?.userId });
 // Homebrew packs (packmanager.js): kept installed while a table is open. When they change, what names a pack's entry is dropped or drawn again.
-const PK = initPacks({ transport: () => T, isDM, toast, changed: () => {
+const PK = initPacks({ transport: () => T, isDM, toast, world: () => (isDM() ? S?.world ?? null : null), changed: () => {
   buildSpawn();
   if (mode.kind === 'spawn' && !MONSTERS[mode.monster]) mode = MOVE;
   if (mode.kind === 'spell' && !SPELLS[mode.id]) mode = MOVE;

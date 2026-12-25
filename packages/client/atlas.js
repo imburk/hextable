@@ -14,7 +14,7 @@ import { routeMiles } from './shared/travelrules.js';
 import { NAV_SCALES, ROUTE_MODES, TRAVEL_TERRAIN, worldFile, WORLD_LIMITS } from './shared/worldpack.js';
 import { escStrict as esc } from './esc.js';
 import { addFoe, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, terrainWords } from './fighthere.js';
-import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, staleDays, standText, timeText, travelChecks, travellerSpot, watchingText, waysOut, waysTo, wayMinutes } from './travel.js';
+import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, staleDays, standText, timeText, travelChecks, travellerSpot, watchingText, waysOut, waysTo, wayMinutes } from './travel.js';
 
 const $ = (id) => document.getElementById(id);
 const PACES = ['slow', 'normal', 'fast'];
@@ -815,17 +815,12 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   };
   $('dm-atlas-load').onclick = () => $('dm-atlas-file').click();
   $('dm-atlas-file').onchange = async (ev) => {
-    const f = ev.target.files[0], b = $('dm-atlas-load'), ul = $('dm-atlas-problems');
+    const f = ev.target.files[0], b = $('dm-atlas-load');
     ev.target.value = ''; if (!f) return;
-    const say = (list) => { ul.hidden = !list.length; ul.innerHTML = list.map((x) => `<li>${esc(x)}</li>`).join(''); };
-    say([]); b.disabled = true;
-    try {
-      let pack;
-      try { pack = JSON.parse(await f.text()); } catch { throw { error: `${f.name} is not a world file: it is not JSON.` }; }
-      await T().worldOp(pack);
-      open();
-    } catch (err) { const why = err?.problems ?? []; say(why.length ? ['This world file can\'t be used as it is.', ...why.slice(0, 12)] : [err?.error ?? err?.message ?? 'The world could not be loaded.']); }
-    finally { b.disabled = false; }
+    tell([]); b.disabled = true;
+    const wrong = await loadWorldFile(T(), f);
+    b.disabled = false;
+    if (wrong.length) tell(wrong); else open();
   };
   return { sync, open, close, isOpen: () => shown, fresh, heard };
 }

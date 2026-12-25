@@ -39,6 +39,29 @@ export function travelChecks(terrain) {
   return [{ key: 'navigate', label: 'Find the way', skill: 'survival', dc: navigate }, { key: 'forage', label: 'Forage', skill: 'survival', dc: forage }, { key: 'search', label: 'Search', skill: 'perception', dc: search }];
 }
 
+// ---------- the world file ----------
+// Loaded from DM tools or the Packs screen: [] when the table took it, else what is wrong with it in plain sentences. `transport.worldOp` runs the linter.
+export async function loadWorldFile(transport, file) {
+  try {
+    let pack;
+    try { pack = JSON.parse(await file.text()); } catch { throw { error: `${file.name} is not a world file: it is not JSON.` }; }
+    await transport.worldOp(pack);
+    return [];
+  } catch (err) {
+    const why = err?.problems ?? [];
+    return why.length ? ['This world file can\'t be used as it is.', ...why.slice(0, 12)] : [err?.error ?? err?.message ?? 'The world could not be loaded.'];
+  }
+}
+// What the loaded world holds, for the Packs screen: null with none. `world` is the DM's `S.world`.
+export function worldHolds(world) {
+  const nodes = Object.values(world?.nodes ?? {});
+  if (!nodes.length) return null;
+  const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+  const maps = nodes.filter((n) => n.kind === 'map' || n.kind === 'vessel').length;
+  return { name: world.name ?? 'The atlas', version: world.version ?? null, holds: [many(nodes.length, 'place'), many(maps, 'battle map'), many(list(world.routes).length, 'route'), many(list(world.tables).length, 'encounter table')].join(', '),
+    places: nodes.map((n) => n.name ?? 'A place') };
+}
+
 // ---------- the atlas ----------
 const endOf = (e) => (typeof e === 'string' ? { node: e } : e && typeof e.node === 'string' ? { node: e.node, ...(e.pin ? { pin: e.pin } : {}), ...(e.entry ? { entry: e.entry } : {}) } : null);
 const pinId = (e) => (typeof e === 'string' ? e : e?.pin);
