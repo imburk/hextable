@@ -155,3 +155,27 @@ export function cannotWords(list) {
   }
   return [...by].map(([rest, n]) => `${n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)} ${rest.replace(/^is /, 'are ')}` : `${n[0]} ${rest}`}`).join(' ');
 }
+
+// ---------- #2137 ----------
+// Dark under the sight rules `rooms` and `los`. A player's view there carries no light (view-map.js sends it under `light` only), so nothing here judges where it is dark: the words come from what the player
+// was already sent, the `why` of an attack (the engine's "target in darkness", "attacker in darkness") and the `lightBand` event of a place lit by the hour. Under `light` the aim line and the Explore row say it.
+// `heroes` are `{ name, lit, darkvision, torch }`: `torch` is the label of the light they could light ("Light a torch"), or null when they carry none. `magic`: a magical Darkness is up, which no torch lights.
+const bothNames = (n) => (n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`);
+const torchTip = (heroes) => { const h = heroes.find((x) => x.torch); return h ? ` ${h.torch} (Items).` : ' A torch or lamp would help.'; };
+export const saysDark = (settings) => (settings?.sight ?? 'rooms') !== 'light';
+// The attack that darkness made worse for a hero of this screen: { hero, foe, kind: 'dis' | 'adv' } or null. `isHero(id)`: one of this screen's own.
+export function darkAttack(ev, isHero) {
+  if (ev?.type !== 'attack' || !Array.isArray(ev.why) || ev.actor === null) return null;
+  if (ev.mode === 'dis' && ev.why.includes('target in darkness') && isHero(ev.actor)) return { hero: ev.actor, foe: ev.target, kind: 'dis' };
+  if (ev.mode === 'adv' && ev.why.includes('attacker in darkness') && isHero(ev.target)) return { hero: ev.target, foe: ev.actor, kind: 'adv' };
+  return null;
+}
+export function darkAttackWords({ kind, hero, foe, magic = false }) {
+  return `Too dark for ${hero.name} to see ${foe}: ${kind === 'dis' ? 'Disadvantage' : 'it attacks with Advantage'}.${hero.lit || magic ? '' : torchTip([hero])}`;
+}
+// Night has fallen on a place lit by the hour: the heroes with no light and no Darkvision are named. '' when there is nothing to say (not night, a moonlit table where it is only dim, everyone can see).
+export function nightWords(ev, settings, heroes) {
+  if (ev?.type !== 'lightBand' || ev.band !== 'night' || settings?.night === 'moon' || !saysDark(settings)) return '';
+  const blind = heroes.filter((h) => !h.lit && !(h.darkvision > 0));
+  return blind.length ? `It is dark outdoors. ${bothNames(blind.map((h) => h.name))} ${blind.length === 1 ? 'has' : 'have'} no light or Darkvision.${torchTip(blind)}` : '';
+}
