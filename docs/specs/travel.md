@@ -1160,11 +1160,11 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
   `daylight` beyond the forest road, which had it; none is a shore, a swamp or an open field, so those terrains list the whole set with nothing marked as fitting.
 - **Checks** fall at each multiple of `every` minutes of `done`; one that would fall at the arrival is not made, nor is any in `journeyEnd`. `stopped` is `'fight'`, `'scene'` or `'check'` (`roll: 'dm'`), and `found` is what `journeyFight` takes when it names no foes. Travelling on passes it by. A scene row's
   words go to the DM as a `manual` note, since a scene has no notes of its own.
-- **What players are sent**: under `open`, the roll and the row's words. A stop by a check is not sent at all, under any `roll` (stricter than Decision 12's "a stop is sent as stopped"): in secret, "stopped" would say that something was found.
-- **`journeyFight { bound? | stock? | map?, row?, foes?, name?, entry?, hidden?, start? }`**. Foes stand round the cell at the rolled distance on the line to the far end, so each may be a cell or two nearer or farther. A route with no terrain has no distance: they stand at the far end. Their rooms are shown and the fight starts,
+- **What players are sent**: under `open`, the roll and the row's words. The view's `stopped` is the day's end or the DM's word alone (`halt`), whatever a check found then and through a fight on the way. A stop by a check is not sent at all, under any `roll` (stricter than Decision 12's "a stop is sent as stopped"): in secret, "stopped" would say that something was found.
+- **`journeyFight { bound? | stock? | map?, row?, foes?, name?, entry?, hidden?, start? }`**. Foes stand round the cell at the rolled distance on the line to the far end, so each may be a cell or two nearer or farther. At most 40 are set down, and no more than the map has room for; a row that asks for more is placed as far as that goes and the DM is told who was left out. A route with no terrain has no distance: they stand at the far end. Their rooms are shown and the fight starts,
   unless `hidden` or `start: false`. The road scene is set aside meanwhile and comes back with `journeyResume { keep? }`; a site kept from the road has no pin.
 - Someone met on the road who does not travel with the party is left there when they go to the wayside, with the DM told.
-- Not built: the chooser's screen and the buttons for these actions. A map drawn now and sent with `journeyFight` to a table server is held to the 64 KB of an ordinary action, as `tables.js`'s `MAP_ACTIONS` does not list it.
+- Not built: the chooser's screen and the buttons for these actions.
 
 ## What stays manual
 

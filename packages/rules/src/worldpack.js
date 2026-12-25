@@ -28,10 +28,10 @@ import { idFrom } from './places.js';
 // place; 500 routes; 50 encounter tables of up to 100 rows; places nest 8 deep; names 60 letters; texts 1,500 letters.
 // The rest are this build's: other strings 200 letters (a map document's own strings are at most 200, lintMap), 50
 // pictures (the table server keeps at most 200 files a table, and solo play 50), JSON nesting 24 (a map document is 7 deep
-// and sits 3 deep in the pack), 20 foes a row, 20 battle maps bound to one place or pin and 20 wayside maps a route.
+// and sits 3 deep in the pack), 20 foes a row of at most 50 each (or dice), 20 battle maps bound to one place or pin and 20 wayside maps a route.
 export const WORLD_LIMITS = Object.freeze({
   bytes: 4 * 1024 * 1024, nodes: 300, maps: 60, pins: 100, routes: 500, tables: 50, rows: 100, depth: 8,
-  name: 60, text: 1500, string: 200, assets: 50, nesting: 24, foes: 20, battle: 20, wayside: 20,
+  name: 60, text: 1500, string: 200, assets: 50, nesting: 24, foes: 20, foeCount: 50, battle: 20, wayside: 20,
 });
 export const WORLD_FORMAT = 'hextable-world';
 export const NAV_SCALES = ['world', 'region', 'city', 'district', 'site'];
@@ -422,7 +422,7 @@ export function lintWorld(doc, { monster = defaultMonster } = {}) {
         if (!isRec(f)) { say(`${rw} has a foe that is not a record.`); continue; }
         extra(f, KEYS.foe, `${rw}'s foe`);
         if (typeof f.monster !== 'string' || !ID.test(f.monster) || !monster(f.monster)) say(`${rw} names a monster that is not in the game's content or the table's homebrew: ${quote(f.monster)}.`);
-        if (!((Number.isInteger(f.count) && f.count >= 1 && f.count <= 50) || (typeof f.count === 'string' && FOE_COUNT.test(f.count)))) say(`${rw}: a foe's "count" is a whole number from 1 to 50 or dice, such as "1d4+1".`);
+        if (!((Number.isInteger(f.count) && f.count >= 1 && f.count <= WORLD_LIMITS.foeCount) || (typeof f.count === 'string' && FOE_COUNT.test(f.count)))) say(`${rw}: a foe's "count" is a whole number from 1 to ${WORLD_LIMITS.foeCount} or dice, such as "1d4+1".`);
       }
     });
   }

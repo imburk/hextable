@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { apply, fightChoices } from "../src/engine.js";
 import { gridOf } from "../src/grid.js";
 import { fightMap, STOCK_MAPS } from "../src/content/maps/index.js";
+import { showPlace, showRoute } from "../src/known.js";
 import { lintMap } from "../src/map.js";
 import { arrivalSpots, pinOf } from "../src/places.js";
 import { newGame } from "../src/scenario.js";
@@ -174,4 +175,26 @@ test("aboard a vessel the fight is on its own deck, and another map may still be
   ok({ type: "journeyStep" }); assert.equal(s.journey.done, 120);
   ok({ type: "journeyFight", stock: "cave", foes: [] }); assert.notEqual(s.place, "barge"); assert.ok(s.parked.barge);
   ok({ type: "journeyResume" }); assert.equal(s.place, "barge"); ok({ type: "journeyEnd", arrive: "now" }); assert.equal(s.place, "port");
+});
+
+test("a row that asks for more foes than a fight is given, by number or by dice, is set down up to forty and the DM told how many were left out", () => {
+  for (const [count, foes] of [[45, 45], ["10d10", null], ["99d999", null]]) {
+    const { s, ok } = setOut(table(road("engine", [{ range: [1, 20], text: "A great pack.", foes: [{ monster: "wolf", count }] }])));
+    ok({ type: "journeyStep" }); assert.equal(s.journey.stopped, "fight");
+    const ev = ok({ type: "journeyFight", stock: "forest-road" }), note = of(ev, "manual").find((e) => e.name === "Foes left out");
+    assert.equal(wolves(s).length, 40); assert.ok(s.encounter); assert.ok(note.partial);
+    if (foes) assert.match(note.text, /^5 of the foes were not set down: Wolf, 5 of 45/); else { const [, n, all] = /(\d+) of (\d+)\. /.exec(note.text); assert.equal(Number(all) - Number(n), 40); }
+    assert.ok(!json(viewEvents(ev, s, PAT)).includes("not set down"));
+  }
+  const pack = riverPack(); pack.tables[0].rows[1].foes[0].count = 50; assert.ok(loadWorld(pack).ok); pack.tables[0].rows[1].foes[0].count = 51; assert.ok(!loadWorld(pack).ok);
+});
+
+test("a fight at the end of the day, or once the DM has stopped them, goes back to that stop, and players are told of it all along", () => {
+  for (const how of ["day", "dm"]) {
+    const g = setOut(table((p) => { road("engine", WOLVES)(p); p.routes[0].encounters.every = how === "day" ? 480 : 600; })), { s, ok } = g; assert.equal(showRoute(s, { route: "road" }), null); assert.equal(showPlace(s, { node: "port", pin: "p-tavern" }), null);
+    ok(how === "day" ? { type: "journeyStep" } : { type: "journeyEnd", arrive: false }); assert.equal(s.journey.stopped, how === "day" ? "fight" : "dm");
+    assert.equal(view(s, PAT).journey.stopped, true);
+    ok({ type: "journeyFight", stock: "forest-road", foes: [{ monster: "wolf" }], start: false }); assert.equal(view(s, PAT).journey.stopped, true);
+    ok({ type: "journeyResume" }); assert.equal(s.journey.stopped, how); assert.equal(view(s, PAT).journey.stopped, true);
+  }
 });

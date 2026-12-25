@@ -679,7 +679,7 @@ export function foesOf(s, a, given = null) {
   (Array.isArray(list) && list.length <= WORLD_LIMITS.foes) || fail(`"foes" is a list of at most ${WORLD_LIMITS.foes} monsters.`);
   for (const f of list) {
     (isRec(f) && typeof f.monster === 'string' && Object.hasOwn(MONSTERS, f.monster)) || fail(`There is no monster "${String(f?.monster).slice(0, 60)}".`);
-    (f.count === undefined || (Number.isInteger(f.count) && f.count >= 1 && f.count <= MOST_FOES) || (typeof f.count === 'string' && FOE_COUNT.test(f.count))) || fail(`A foe's "count" is a whole number from 1 to ${MOST_FOES}, or dice such as "1d4+1".`);
+    (f.count === undefined || (Number.isInteger(f.count) && f.count >= 1 && f.count <= WORLD_LIMITS.foeCount) || (typeof f.count === 'string' && FOE_COUNT.test(f.count))) || fail(`A foe's "count" is a whole number from 1 to ${WORLD_LIMITS.foeCount}, or dice such as "1d4+1".`);
   }
   return { list, hidden: a.hidden === true, start: a.start !== false && a.hidden !== true };
 }
@@ -695,18 +695,22 @@ export function placeFoes(s, { list, hidden, start }, distance, ev) {
   // The places near that spot, ring by ring; in a ring, those that keep the distance best.
   const off = (h) => Math.abs(G.dist(from, h) - Math.min(cells, full));
   const spots = G.range(at, 12).map((h) => ({ q: h.q, r: h.r, z: from.z, n: G.dist(h, at), off: off(h) })).sort((x, y) => x.n - y.n || x.off - y.off || x.q - y.q || x.r - y.r);
-  const placed = [];
+  // As many as a fight is given (MOST_FOES) and the map has room for: a table's row may ask for more (its counts are the pack's, or dice), and then the DM is told who is left out.
+  const placed = [], left = [];
   for (const f of list) {
     const tpl = MONSTERS[f.monster], count = Math.max(1, typeof f.count === 'string' ? roll(s, f.count).total : f.count ?? 1);
-    for (let i = 0; i < count; i++) {
-      placed.length < MOST_FOES || fail(`A fight is given at most ${MOST_FOES} foes at once.`);
+    let n = 0;
+    for (; n < count && placed.length < MOST_FOES; n++) {
       let pos = null;
       for (const c of spots) { try { pos = placeCreature(s, { size: tpl.size }, { q: c.q, r: c.r, z: c.z }); break; } catch (err) { if (!(err instanceof RuleError)) throw err; } }
-      pos || fail(`There is no room on this map for ${count > 1 ? `${count} of ${tpl.name}` : tpl.name}.`);
+      if (!pos) break;
       const k = Object.values(s.entities).filter((o) => o.tpl === f.monster).length + 1;
       placed.push(putCreature(s, f.monster, tpl, pos, { name: `${tpl.name} ${k}`, hidden }, ev));
     }
+    if (n < count) left.push({ name: tpl.name, n: count - n, of: count });
   }
+  placed.length || fail('There is no room on this map for any of the foes: choose another.');
+  if (left.length) ev.push({ type: 'manual', actor: null, name: 'Foes left out', partial: true, text: `${left.reduce((t, x) => t + x.n, 0)} of the foes were not set down: ${left.map((x) => `${x.name}, ${x.n} of ${x.of}`).join('; ')}. A fight is given at most ${MOST_FOES} foes at once, and no more than the map has room for. Add the rest as you like.` });
   const ids = placed.map((e) => e.id);
   ev.push({ type: 'foesPlaced', ids, ...(distance ? { feet: distance.feet, dice: distance.dice } : {}), far: !distance || !!small });
   if (small) ev.push({ type: 'manual', actor: null, name: 'Encounter distance', partial: true, text: `The foes are met ${distance.feet} feet away, and this map is not that long: they stand at its far end, ${full * (s.map.cellFeet ?? 5)} feet away.` });

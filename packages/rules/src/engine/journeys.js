@@ -10,7 +10,8 @@
 //                       next,                    // `done` at which the next encounter check falls; null: none
 //                       found: null | { table, row },      // what the last check found, for `journeyFight`; the row's number in its table
 //                       wayside: null | node, from, scene, // the site of a fight on the way, the place they left for it (the road or the vessel) and the road scene set aside meanwhile
-//                       stopped: null | 'day' | 'dm' | 'fight' | 'scene' | 'check' }      // the last three: what an encounter check stopped them for. Players are told of 'day' and 'dm' alone (view-places.js)
+//                       stopped: null | 'day' | 'dm' | 'fight' | 'scene' | 'check' }      // the last three: a check that found something, or the fight on the way
+//                       halt,                    // null | 'day' | 'dm': the stop players are told of (view-places.js), kept apart from `stopped` so that it is the same whatever a check found; `journeyResume` goes back to it
 //   s.world.galloped: { [mount id]: true }: mounts whose hour at twice the distance is spent, on this journey or one before it, until they have had a Short or Long Rest (rests.js).
 import { effectsOf, startEffect, useUp } from '../durations.js';
 import { derive } from '../derive.js';
@@ -144,6 +145,8 @@ function check(s, r, ev) {
   if (stop === 'scene') note(`${row.text ?? `${t.name}: someone is met on the way.`} Play it in the road's scene, then travel on.`);
   return stop;
 }
+// The stop players are told of; a journey saved before W7 has no `halt`, and its `stopped` is one of the two.
+const haltOf = (j) => (j.halt !== undefined ? j.halt : ['day', 'dm'].includes(j.stopped) ? j.stopped : null);
 const onRoad = (j) => !j.wayside || fail('They are off the road for a fight: take them back to it first (journeyResume).');
 
 // ---------- the route ----------
@@ -230,7 +233,7 @@ export const handlers = {
       arrive(s, { stale: a.stale, map: lent(s, r.aboard, ctx) }, ev, { to: r.aboard, ids: [...going] });
     } else arrive(s, {}, ev, { to: ROAD, ids: [...going], road: true });
     if (s.world.walked) { for (const id of going) delete s.world.walked[id]; if (!Object.keys(s.world.walked).length) delete s.world.walked; }
-    s.journey = { dir, route: r.id, to: end, travellers: [...going], pace, mph, total, done: 0, today, limit, told: false, stopped: null, next: nextCheck(r, 0), found: null, wayside: null };
+    s.journey = { dir, route: r.id, to: end, travellers: [...going], pace, mph, total, done: 0, today, limit, told: false, stopped: null, halt: null, next: nextCheck(r, 0), found: null, wayside: null };
     s.journey.travellers = [...onTheWay(s)];              // and any of the party who were aboard already
     putPace(s);
     if (!vessel) roadScene(s, scene, ev);
@@ -262,7 +265,7 @@ export const handlers = {
     }
     if (j.today >= j.limit && around) { j.today = 0; j.told = false; }      // a vessel that sails around the clock begins another day
     a.push || j.today < j.limit || fail(`They have travelled ${hoursOf(j.today)} hours since their last Long Rest: camp (a Long Rest), or push on (push).`);
-    j.stopped = null; j.found = null;                     // what a check found and nobody fought is passed by
+    j.stopped = null; j.halt = null; j.found = null;      // what a check found and nobody fought is passed by
     if (j.next === undefined) j.next = nextCheck(r, j.done);
     let stop = null;
     // A check that falls on the way there; one that would fall as they arrive is not made.
@@ -297,8 +300,8 @@ export const handlers = {
       ev.push({ type: 'journeyed', minutes: passed, done: j.done, total: j.total, today: j.today, stop: null });
       return arriveNow(s, a, ctx, ev, 'arrived');
     }
-    if (j.today >= j.limit) { dayOver(s, ev); j.stopped = around ? null : 'day'; }
-    if (stop) j.stopped = stop;
+    if (j.today >= j.limit) { dayOver(s, ev); j.halt = around ? null : 'day'; }
+    j.stopped = stop ?? j.halt;
     putPace(s);                                           // for whoever is on the way now, at the pace they go
     ev.push({ type: 'journeyed', minutes: passed, done: j.done, total: j.total, today: j.today, stop: j.stopped });
   },
@@ -311,7 +314,7 @@ export const handlers = {
     onRoad(j);
     ['now', 'time', false].includes(a.arrive) || fail('Say how it ends: arrive "now", with the rest of the "time", or false to stop on the way.');
     notReset(a);
-    if (a.arrive === false) { j.stopped = 'dm'; return void ev.push({ type: 'journeyEnded', route: j.route, how: 'stopped' }); }
+    if (a.arrive === false) { j.stopped = j.halt = 'dm'; return void ev.push({ type: 'journeyEnded', route: j.route, how: 'stopped' }); }
     if (a.arrive === 'time' && j.total > j.done) { const m = j.total - j.done; timePasses(s, ev, m); j.done = j.total; j.today = Math.min(j.limit, j.today + m); }
     arriveNow(s, a, ctx, ev, a.arrive);
   },
@@ -343,6 +346,7 @@ export const handlers = {
       Object.assign(j, { wayside: id, from, scene: from === ROAD && sc ? sc : null });
       if (j.scene?.open) ev.push({ type: 'sceneEnd', scene: sc.id, title: sc.title, why: 'set aside' });
     } else a.name === undefined && a.entry === undefined || fail('The fight is on the vessel: it needs no name or entry.');
+    if (j.halt === undefined) j.halt = haltOf(j);
     j.stopped = 'fight'; j.found = null;
     if (!foes.list.length) return;
     const terrain = r.terrain ?? (r.mode === 'boat' ? 'waterborne' : null), dice = Object.hasOwn(ENCOUNTER_DISTANCE, terrain ?? '') ? ENCOUNTER_DISTANCE[terrain] : null, d = dice ? roll(s, dice) : null;
@@ -365,7 +369,7 @@ export const handlers = {
       j.stopped === 'fight' || fail('They are on the way already.');
       a.keep === undefined || fail('There is no place beside the road to keep.');
     }
-    j.stopped = null; j.found = null;
+    j.stopped = j.halt ?? null; j.found = null;              // stopped as they were before the fight: at the day's end, or by the DM
     j.travellers = [...onTheWay(s)];
     putPace(s);
     ev.push({ type: 'journeyResumed', route: j.route });
