@@ -63,11 +63,11 @@ test('the build ships the module, clean and the same each time, and tells the pa
 
 test('Play leads with it and Host leads with it, each hidden until the page is told the build has it', () => {
   const html = readFileSync(join(here, '../index.html'), 'utf8'), at = (id) => { const i = html.indexOf(`id="${id}"`); assert.ok(i > 0, id); return i; };
-  assert.ok(at('start-play-panel') < at('lobby-mill') && at('lobby-mill') < at('lobby-join') && at('lobby-mill') < at('lobby-solo'));
+  assert.ok(at('start-alone') < at('lobby-mill') && at('lobby-mill') < at('lobby-solo'));       // #2146: the mill leads Play alone
   assert.ok(at('start-host-panel') < at('host-mill') && at('host-mill') < at('host-module'));
   assert.match(html, /id="lobby-mill">Play The Flooded Mill \(about 30 minutes\)</);
   for (const id of ['mill-play', 'host-opt-mill']) assert.match(html, new RegExp(`id="${id}"[^>]* hidden>`));
-  assert.equal(S.panelFor('#lobby-mill', null), 'play'); assert.equal(S.panelFor('#host-mill', 'play'), 'host');
+  assert.equal(S.panelFor('#lobby-mill', []), null); assert.equal(S.panelFor('#host-mill', []), 'host');
   assert.equal(M.millAt({ querySelector: () => null }), null);
   assert.equal(M.millAt({ querySelector: () => ({ getAttribute: () => ZIP }) }), ZIP);
 });

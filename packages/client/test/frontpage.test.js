@@ -13,12 +13,12 @@ test('the first line says what this is', () => {
   assert.match(html, /<p id="lobby-intro">Play fifth-edition-compatible adventures with friends in your browser, in&nbsp;3D\. The game knows the rules\.<\/p>/);
 });
 
-test('a picture and Try it now come before the three choices, outside every panel', () => {
+test('a picture and Try it now come before Play and Tools, outside every fold', () => {
   assert.ok(at('lobby-intro') < at('lobby-remember') && at('lobby-remember') < at('lobby-hero'), 'a table to rejoin comes before the picture');
   assert.ok(at('lobby-hero') < at('lobby-try') && at('lobby-try') < at('start-choices'));
   assert.match(html, /<button type="button" id="lobby-try">Try it now<\/button>/);
   assert.equal(homeOf('lobby-try'), null);
-  assert.equal(panelFor('#lobby-try', 'host'), null);
+  assert.equal(panelFor('#lobby-try', ['host']), null);
 });
 
 test('the picture is committed, small, described, and the size the page says', () => {
@@ -41,7 +41,6 @@ test('Join is gold only on an invite link, and nothing is put over it there', ()
   assert.match(css, /#lobby-host, #lobby-card\.invited #lobby-join \{ background: var\(--accent\)/);
   assert.doesNotMatch(css, /#lobby-host, #lobby-join \{/);
   assert.match(css, /#lobby-card\.invited #lobby-hero,[^{]*\{ display: none; \}/);
-  assert.match(css, /#lobby-card\.start-open:not\(\.invited\) #lobby-intro \{ display: none; \}/, 'an opened choice has the room to itself');
   assert.match(app, /classList\.add\('invited'\)/);
   assert.match(app, /classList\.remove\('invited'\)/);
 });
@@ -50,5 +49,5 @@ test('"I have a seat code" sits beside the table code\'s label and takes no row 
   assert.match(html, /<div class="code-head"><label for="lobby-code">Table code<\/label><button type="button" id="seat-open" aria-expanded="false" aria-controls="seat-form">I have a seat code<\/button><\/div>/);
   assert.ok(at('seat-open') < at('lobby-code') && at('lobby-code') < at('seat-form'));
   assert.match(css, /#seat-open \{[^}]*text-decoration: underline/);
-  assert.equal(homeOf('seat-open'), 'play');
+  assert.equal(homeOf('seat-open'), null);
 });
