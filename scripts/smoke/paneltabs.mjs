@@ -503,7 +503,9 @@ export async function martial(browser, url, label, opts) {
         await wait(page, (i) => window.hextable.state.encounter.flags[`brutal:${i}`] === true, ids.Ur, 20000); await idle(page);
         const types = (await newest(n)).map((e) => e.type);
         if (!types.includes('attack')) throw new Error(`no attack: ${types}`);
-        if ((await state(page, () => window.hextable.mode.kind)) !== 'move') throw new Error('the attack stays armed');
+        // #2161: a barbarian with Extra Attack keeps the Greataxe armed for the second attack, as the plain weapon: the Brutal Strike choice was for the first one only.
+        await wait(page, () => window.hextable.mode.kind === 'attack' && window.hextable.mode.id === 'greataxe' && !window.hextable.mode.extra && !window.hextable.mode.label);
+        await wait(page, () => { const h = document.getElementById('hint').textContent; return /1 attack left\. /.test(h) && !/Hamstring Blow/.test(h); /* the goblin struck may be down: the line then names another foe */ });
       });
 
       await run.do('Intimidating Presence: a card lists the creatures within 30 ft, "All foes" picks them, and the use goes out to them', async () => {
