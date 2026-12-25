@@ -140,7 +140,7 @@ export function doorLook(s) {
   const door = list(s?.map?.objects).find((o) => o.id === 'door'), who = party(s).find((e) => e.pos.z === 0);
   if (!door) return null;
   const mid = (a, b) => Math.round((a + (b ?? a)) / 2);
-  return { at: { level: door.level, q: mid(door.at.q, who?.pos.q), r: mid(door.at.r, who?.pos.r) }, hexes: [{ q: door.at.q, r: door.at.r }] };
+  return { at: { level: door.level, q: mid(door.at.q, who?.pos.q), r: mid(door.at.r, who?.pos.r) }, hexes: [`${door.at.q},${door.at.r}`] };       // render-three.js lookAt takes "q,r"
 }
 const BESIDE_LEVER = { q: 7, r: 2, z: 0 };
 const gap = (e, o) => (e.pos.z !== 0 ? 99 : Math.max(Math.abs(e.pos.q - o.at.q), Math.abs(e.pos.r - o.at.r), Math.abs(e.pos.q + e.pos.r - o.at.q - o.at.r)));
