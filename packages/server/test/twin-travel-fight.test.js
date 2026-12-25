@@ -1,0 +1,105 @@
+// Travel W7 (docs/specs/travel.md, Decisions 7 and 12; #2173): fights at any level in twin worlds. What an encounter check found, whom the DM set down hidden at the far end, and what is bound to a spot are in nothing a player is
+// sent before the fight, and change none of it. Through the table server, which puts the pack's bound map in the action.
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { riverPack } from "../../rules/test/fixtures/world-pack.js";
+import { showPlace, showRoute } from "../../rules/src/known.js";
+import { unknown } from "../../rules/src/vision.js";
+import { createAssets } from "../src/assets.js";
+import { worldAssets } from "../src/tables.js";
+import { twin } from "./twin.js";
+
+const dirs = [];
+after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
+const dm = (act) => ({ by: "dm", act });
+const events = (r, who, type) => r.raw[who].flatMap((m) => (m.events ?? []).filter((e) => e.type === type));
+const base = ({ inPack = false, known = true, at = "keep", roll = "engine", edit = () => {} } = {}) => ({
+  tables: () => { const dir = mkdtempSync(join(tmpdir(), "hextable-twin-fight-")); dirs.push(dir); return worldAssets(() => createAssets({ dir })); },
+  mask: (w) => Object.values(w.t.world?.assets ?? {}).map((a) => a.id),
+  setup(w) {
+    const p = w.pack = riverPack();
+    p.routes[0].terrain = "forest"; p.routes[0].encounters.roll = roll;
+    p.tables[0].rows = [{ range: [1, 20] }];
+    edit(p);
+    if (inPack) w.putIn();
+    w.dm.say({ t: "world", pack: p });
+    assert.equal(w.last("dm", "error")?.error, undefined);
+    for (const e of Object.values(w.state.entities)) if (e.side !== "party") delete w.state.entities[e.id];
+    for (const id of ["fighter", "rogue"]) w.state.entities[id].owner = w.ids.Pat;
+    for (const id of ["cleric", "wizard"]) w.state.entities[id].owner = w.ids.Sam;
+    w.must({ type: "loadMap", node: at });
+    if (at === "port") w.must({ type: "place", who: ["fighter", "rogue", "cleric", "wizard"], node: "port", pin: "p-tavern" });
+    if (known) { assert.equal(showPlace(w.state, { node: "port", pin: "p-tavern" }), null); assert.equal(showRoute(w.state, { route: "road" }), null); }
+  },
+});
+const pats = (act) => ({ by: "Pat", act, allowError: true });
+
+for (const known of [true, false]) for (const [what, row] of Object.entries({
+  foes: { range: [1, 20], text: "CANARY wolves on the road.", foes: [{ monster: "wolf", count: "1d4+1" }] },
+  "a scene": { range: [1, 20], text: "CANARY merchant.", scene: true },
+})) {
+  test(`a check in secret that finds ${what} sends the players nothing, on a route they ${known ? "know" : "do not know"} (twin)`, () => {
+    const res = twin({ ...base({ known, inPack: true }), steps: [
+      dm({ type: "journey", route: "road" }), dm({ type: "journeyStep", hours: 4 }), { by: "Sam", act: { type: "say", as: "cleric", text: "Quiet out here." } },
+      pats({ type: "journeyFight", stock: "forest-road" }), pats({ type: "journeyResume" }), { by: "dm", send: { t: "undo" } }, dm({ type: "journeyStep", hours: 1 }),
+      { by: "Pat", send: { t: "history", types: ["encounterCheck", "manual", "journeyed"] } }, dm({ type: "journeyEnd", arrive: "now" }),
+    ] }, (w) => { w.pack.tables[0].rows = [row]; w.pack.tables[0].name = "CANARY table"; });
+    assert.equal(events(res.hidden, "dm", "encounterCheck")[0].stop, what === "foes" ? "fight" : "scene", "the hidden case happened");
+    assert.equal(events(res.plain, "dm", "encounterCheck")[0].stop, null);
+    for (const who of ["Pat", "Sam"]) { assert.ok(events(res.hidden, who, "journeyed").length >= 2); assert.ok(!/CANARY|"type":"encounterCheck"/.test(JSON.stringify(res.hidden.raw[who]))); }
+  });
+}
+
+test("a check rolled in the open tells its roll and words, and not that foes are behind them (twin)", () => {
+  const steps = [dm({ type: "journey", route: "road" }), dm({ type: "journeyStep", hours: 4 })], text = "Howls in the night.";
+  const res = twin({ ...base({ roll: "open" }), steps }, { at: 1, hide: (w) => { w.state.world.tables[0].rows = [{ range: [1, 20], text, foes: [{ monster: "wolf", count: 3 }] }]; }, plain: (w) => { w.state.world.tables[0].rows = [{ range: [1, 20], text }]; } });
+  assert.equal(events(res.hidden, "dm", "encounterCheck")[0].stop, "fight");
+  for (const who of ["Pat", "Sam"]) { const got = events(res.hidden, who, "encounterCheck"); assert.equal(got.length, 1); assert.equal(got[0].text, text); }
+});
+
+for (const where of ["the road", "the city plan"]) for (const state of ["alive", "dead", "gone"]) {
+  test(`foes set down hidden (${state}) on a map fought on from ${where} are in nothing a player is sent, there or on the way back (twin)`, () => {
+    const onRoad = where === "the road", go = (foes) => (w) => {
+      w.must(onRoad ? { type: "journeyFight", bound: "forest-road", foes, hidden: true } : { type: "nodeAdd", node: { site: true }, bound: "tavern-map", foes, hidden: true });
+      return Object.values(w.state.entities).filter((e) => e.tpl === "giant-spider");
+    };
+    let was = false;
+    const res = twin({ ...base({ at: onRoad ? "keep" : "port" }), steps: [
+      dm(onRoad ? { type: "journey", route: "road" } : { type: "advanceTime", minutes: 10 }), { by: "Sam", act: { type: "say", as: "cleric", text: "What was that?" } },
+      dm({ type: "check", actor: "rogue", skill: "perception", dc: 10 }), pats({ type: "journeyResume" }), pats({ type: "leave" }), pats({ type: "leave", keep: true }),
+      dm(onRoad ? { type: "journeyResume", keep: true } : { type: "leave", keep: true }), { by: "Pat", send: { t: "history", types: ["arrived", "foesPlaced", "spawned", "manual", "placeForgotten"] } },
+    ] }, {
+      at: 1,
+      hide: (w) => { const list = go([{ monster: "giant-spider", count: 3 }])(w); assert.equal(list.length, 3); was = list.every((e) => e.hidden && unknown(w.state, e)); for (const e of list) { if (state === "dead") { e.hp = 0; e.dead = true; } if (state === "gone") delete w.state.entities[e.id]; } },
+      plain: (w) => { go([])(w); },
+    });
+    assert.ok(was, "the hidden case happened");
+    assert.equal(events(res.hidden, "dm", "foesPlaced")[0].ids.length, 3); assert.equal(events(res.plain, "dm", "foesPlaced").length, 0);
+    for (const who of ["Pat", "Sam"]) { assert.ok(events(res.hidden, who, "arrived").length >= 1); assert.ok(!/giant.spider|"type":"foesPlaced"|far side/i.test(JSON.stringify(res.hidden.raw[who]))); }
+  });
+}
+
+for (const [what, row] of Object.entries({ foes: { range: [1, 20], text: "CANARY wolves.", foes: [{ monster: "wolf", count: 2 }] }, "a scene": { range: [1, 20], text: "CANARY merchant.", scene: true } })) {
+  test(`a check in secret at the very end of the travel day that finds ${what}: the players are told the day has stopped them, as when it finds nothing (twin)`, () => {
+    const stops = (r, who) => r.raw[who].flatMap((m) => [m.patch?.journey?.stopped, (m.view ?? m.state)?.journey?.stopped]).filter((x) => x !== undefined);
+    const seen = [];
+    const res = twin({ ...base({ inPack: true, edit: (p) => { p.routes[0].encounters.every = 480; } }), steps: [dm({ type: "journey", route: "road" }), dm({ type: "journeyStep" }), (w) => { seen.push([w.state.journey.stopped, w.state.journey.halt]); }, { by: "Pat", send: { t: "sync" } }, dm({ type: "rest" }), dm({ type: "journeyStep", hours: 1 })] },
+      (w) => { w.pack.tables[0].rows = [row]; });
+    assert.deepEqual(seen.map((x) => x[1]), ["day", "day"]); assert.deepEqual(seen.map((x) => x[0]).sort(), ["day", what === "foes" ? "fight" : "scene"].sort(), "the hidden case happened");
+    for (const who of ["Pat", "Sam"]) { assert.ok(stops(res.hidden, who).includes(true), "they are told of the stop"); assert.ok(!/CANARY/.test(JSON.stringify(res.hidden.raw[who]))); }
+  });
+}
+
+test("a fight called with foes nobody sees, on a vessel at the end of its day, does not take away that the day stopped them (twin)", () => {
+  const edit = (p) => {
+    p.nodes.push({ id: "barge", kind: "vessel", scale: "tactical", parent: "continent", map: "tavern-map", vessel: "keelboat", name: "The barge" });
+    delete p.routes[0].encounters; delete p.routes[0].road; p.tables = []; Object.assign(p.routes[0], { mode: "boat", aboard: "barge" });
+  };
+  let halt = null;
+  const res = twin({ ...base({ edit }), steps: [dm({ type: "journey", route: "road" }), dm({ type: "journeyStep" }), { by: "Sam", act: { type: "say", as: "cleric", text: "Night, then." } }, { by: "Pat", send: { t: "sync" } }] },
+    { at: 2, hide: (w) => { w.must({ type: "journeyFight", foes: [{ monster: "giant-spider", count: 2 }], hidden: true }); halt = [w.state.journey.stopped, w.state.journey.halt]; }, plain: () => {} });
+  assert.deepEqual(halt, ["fight", "day"], "the hidden case happened"); for (const who of ["Pat", "Sam"]) assert.ok(!/giant.spider/i.test(JSON.stringify(res.hidden.raw[who])));
+});

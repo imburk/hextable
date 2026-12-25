@@ -976,3 +976,22 @@ export default {
     { q: 1, r: 0 },
   ],
 };
+// Its two ends for a fight on the way: `fightMap` (index.js) joins them to the map.
+export const ends = {
+  entries: [
+    { id: "near", name: "The near side", kind: "near" },
+    { id: "far", name: "The far side", kind: "far" },
+  ],
+  starts: [
+    { level: "ground", q: 7, r: 6, entry: "near" },
+    { level: "ground", q: 6, r: 7, entry: "near" },
+    { level: "ground", q: 8, r: 6, entry: "near" },
+    { level: "ground", q: 7, r: 7, entry: "near" },
+    { level: "ground", q: 5, r: 7, entry: "near" },
+    { level: "ground", q: -13, r: 6, entry: "far" },
+    { level: "ground", q: -14, r: 7, entry: "far" },
+    { level: "ground", q: -14, r: 6, entry: "far" },
+    { level: "ground", q: -15, r: 7, entry: "far" },
+    { level: "ground", q: -13, r: 7, entry: "far" },
+  ],
+};

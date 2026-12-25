@@ -24,6 +24,7 @@ function river(more = {}, edit = () => {}) {
   pack.routes.push({ id: "pass", from: "keep", to, mode: "foot", miles: 16, terrain: "mountain" }, { id: "hills", from: "keep", to, mode: "foot", miles: 16, terrain: "hill", road: true },
     { id: "ride", from: "keep", to, mode: "mount", miles: 48, terrain: "grassland" }, { id: "stream", from: "keep", to, back: "keep", mode: "boat", aboard: "barge", miles: 120, current: 3, hoursPerDay: 24 },
     { id: "wings", from: "keep", to, mode: "fly", miles: 48 }, { id: "odd", from: "keep", to, mode: "boat", miles: 9 });
+  pack.tables[0].rows = [{ range: [1, 20] }];      // the road's table is rolled on the way (W7) and here finds nothing: what it finds is fights-travel.test.js's
   edit(pack);
   const s = newGame(5);
   s.world = indexOf(pack); s.place = null; s.parked = {}; s.journey = null;

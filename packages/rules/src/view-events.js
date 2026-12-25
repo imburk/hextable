@@ -610,6 +610,9 @@ function viewEventsOf(events, state, viewer) {
       case 'journeyed':
         out.push({ type: 'journeyed', minutes: ev.minutes });
         break;
+      case 'encounterCheck':                           // a check of the route's table (W7): to the players only where the pack says it is rolled in the open, the roll and the row's words; never the table, its foes or that it stops them
+        if (ev.open === true) out.push(pick(ev, ['type', 'roll', 'dice', 'text']));
+        break;
       case 'journeyEnded':
         if (ev.how === 'stopped') out.push({ type: 'journeyEnded', how: 'stopped' });
         break;

@@ -24,7 +24,8 @@ const base = ({ inPack = false, known = false } = {}) => ({
     p.nodes.push({ id: "barge", kind: "vessel", scale: "tactical", parent: "continent", map: "tavern-map", vessel: "keelboat", name: "The barge" });
     p.routes.push({ id: "stream", from: "keep", to: { node: "port", pin: "p-tavern" }, mode: "boat", aboard: "barge", miles: 40, current: 3, hoursPerDay: 24 });
     delete p.routes[0].encounters; p.tables = [];
-    if (inPack) w.putIn();
+    // Both worlds of a pack test roll a table in secret, once, at the end of the tenth hour; what it holds is what differs.
+    if (inPack) { p.routes[0].encounters = { table: "plain-table", every: 600, roll: "engine" }; p.tables = [{ id: "plain-table", name: "Plain table", die: "1d20", rows: [{ range: [1, 20] }] }]; w.putIn(); }
     w.dm.say({ t: "world", pack: p });
     assert.equal(w.last("dm", "error")?.error, undefined);
     for (const id of ["fighter", "rogue"]) w.state.entities[id].owner = w.ids.Pat;
@@ -48,14 +49,15 @@ test("a journey on a route nobody was shown, to a place nobody knows: its name, 
   const res = twin({ ...base({ inPack: true }), steps: onTheRoad }, (w) => {
     const p = w.pack, r = p.routes[0];
     p.nodes.find((n) => n.id === "port").name = "CANARY city"; p.nodes.find((n) => n.id === "port").pins[0].name = "CANARY pin";
-    Object.assign(r, { name: "CANARY road", terrain: "coastal", encounters: { table: "canary-table", every: 60, roll: "open" } });
-    p.tables.push({ id: "canary-table", name: "CANARY table", die: "1d20", rows: [{ range: [1, 20], text: "CANARY wolves", foes: [{ monster: "wolf", count: "1d4+1" }] }] });
+    Object.assign(r, { name: "CANARY road", terrain: "coastal", encounters: { table: "canary-table", every: 600, roll: "engine" } });
+    p.tables = [{ id: "canary-table", name: "CANARY table", die: "1d20", rows: [{ range: [1, 20], text: "CANARY wolves", foes: [{ monster: "wolf", count: "1d4+1" }] }] }];
   });
   for (const r of [res.plain, res.hidden]) for (const who of ["Pat", "Sam"]) {
     assert.ok(events(r, who, "journeyBegan").length >= 1 && events(r, who, "journeyed").length >= 3 && events(r, who, "save").length >= 4, "the journey was played");
     assert.ok(!CANARY.test(JSON.stringify(r.raw[who])) && !JSON.stringify(r.raw[who]).includes(ROAD));
   }
   assert.ok(events(res.hidden, "dm", "manual").some((e) => /CANARY road has an encounter table/.test(e.text)), "the hidden case happened");
+  assert.equal(events(res.hidden, "dm", "encounterCheck")[0].stop, "fight", "the table was rolled in secret and found the wolves"); assert.equal(events(res.plain, "dm", "encounterCheck")[0].stop, null);
 });
 
 for (const route of ["road", "stream"]) for (const state of ["alive", "dead", "gone"]) {

@@ -51,6 +51,7 @@ export { teleportSpot } from './engine/casting.js';
 export { HIDE_DC, hideProblem, itemUsesFor, scrollStats, usesFor } from './engine/features.js';
 export { SETTINGS, SETTING_TEXT } from './engine/dm.js';
 export { DAWN, dawnsBetween } from './engine/rests.js';
+export { fightChoices } from './engine/travel.js';        // the "Fight here" chooser's data (docs/specs/travel.md, Decision 7)
 export { AWAY, awayHow, NOT_BATTLE } from './engine/resolve.js';
 export { TRAVEL_LIMITS } from './places.js';             // places of a world (docs/specs/travel.md, W2)
 export { lineName, marketEnv, marketOfShop, placeProblem, TRADE_LIMITS } from './engine/trade.js';     // purses and shops (docs/specs/shops.md, P3)
@@ -244,7 +245,7 @@ function dispatch(s, action, ctx, ev) {
 // (it plays every type with the terrain frozen). A new action that edits tiles or walls in place MUST be added here.
 // The maps of parked places (docs/specs/travel.md, Decision 5) are never changed in place by any action (a reset puts a
 // new map in whole), so their terrain is held by reference for every action, as the map in play's is.
-export const TERRAIN_ACTIONS = new Set(['mapEdit', 'loadMap', 'enter', 'leave', 'goTo', 'journey', 'journeyStep', 'journeyEnd']);      // from `enter` on they put another place's map in play (engine/travel.js, engine/journeys.js)
+export const TERRAIN_ACTIONS = new Set(['mapEdit', 'loadMap', 'enter', 'leave', 'goTo', 'journey', 'journeyStep', 'journeyEnd', 'journeyFight', 'journeyResume', 'nodeAdd']);      // from `enter` on they put another place's map in play (engine/travel.js, engine/journeys.js)
 const BY_REFERENCE = ['levels', 'walls'];
 const isMap = (m) => !!m && typeof m === 'object' && !Array.isArray(m);
 const lighten = (m) => { const rest = {}; for (const k of Object.keys(m)) if (!BY_REFERENCE.includes(k)) rest[k] = m[k]; return rest; };
