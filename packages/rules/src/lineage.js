@@ -220,10 +220,10 @@ function replay(file, signers) {
     born = { level: signedBorn.level, by: signedBorn.by }; bornSigner = signers[0];
     if (file.born.level !== born.level || file.born.by !== born.by) say('The file says it was created another way than its first record does.');
   } else if (file.born.by === 'table') say('The file says a table made this character, and no record of a table says so.');
-  let st = { level: born.level, levels: Array.from({ length: born.level }, () => ({ kind: 'arrived', signer: bornSigner })), xp: 0, bonus: 0 };
+  let st = { level: born.level, hist: Array.from({ length: born.level }, () => ({ kind: 'arrived', signer: bornSigner })), xp: 0, bonus: 0 };
   let forked = false;
-  const snaps = [], gone = new Set(), copy = (s) => ({ ...s, levels: [...s.levels] });
-  const add = (upTo, seg) => { while (st.levels.length < upTo) st.levels.push(seg); st.levels.length = upTo; st.level = upTo; };
+  const snaps = [], gone = new Set(), copy = (s) => ({ ...s, hist: [...s.hist] });
+  const add = (upTo, seg) => { while (st.hist.length < upTo) st.hist.push(seg); st.hist.length = upTo; st.level = upTo; };
   file.blocks.forEach((b, i) => {
     const signer = signers[i], back = b.entries.filter((e) => e.kind === 'revoked').map((e) => e.n);
     snaps[i] = copy(st);
@@ -332,6 +332,6 @@ async function verify(file, trusted, mine, official, content) {
   return result(blocks.length ? VERDICT_OF[LOW.find((s) => signers.includes(s))] : 'self-reported', problems, {
     consistent: !bad.length && !r.problems.length && problems.length === bad.length + (unchecked ? 1 : 0), born: r.born, level, editedSinceLastBlock: edited, forked: r.forked, unchecked,
     blocks: blocks.map((b, i) => ({ n: b.n, signer: signers[i], key: b.key, at: b.at, level: b.head.level, tid: b.tid, dm: b.dm, ...(r.gone.has(b.n) ? { revoked: true } : {}) })),
-    meter: segments(r.state.levels, level, false),
+    meter: segments(r.state.hist, level, false),
   });
 }
