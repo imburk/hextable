@@ -52,6 +52,7 @@
   <button type="button" id="turn-chip" hidden><span class="tc-dot" aria-hidden="true"></span><span class="tc-round"></span><span class="tc-who"></span><span class="tc-rest"></span></button>
 </div>
 <span id="menu-says" class="sr-only"></span>
+<div id="workshop-bar" hidden><strong>Making a map</strong><button type="button" id="workshop-back">Back to the start</button></div>
 <div id="order-live" class="sr-only" role="status" aria-live="polite"></div>
 <div id="hint" role="status" hidden><span id="hint-text"></span><span id="hint-step" role="group" aria-label="Height" hidden><button type="button" id="hint-up" aria-label="One block higher">▲</button><b id="hint-ft" aria-hidden="true"></b><button type="button" id="hint-down" aria-label="One block lower">▼</button></span><select id="hint-fly" aria-label="Fly to a place" hidden></select><button type="button" id="hint-tap" hidden></button><button type="button" id="hint-next" hidden></button><button type="button" id="hint-go" hidden>Cast</button><button type="button" id="hint-cancel">Cancel</button><span id="aim-note" hidden></span></div>
 <div id="fly-live" class="sr-only" aria-live="polite"></div><div id="fly-tip" aria-hidden="true" hidden></div>
@@ -575,6 +576,20 @@
       <div class="start-tool"><button type="button" id="lobby-mychars" class="start-row">My characters</button><p class="note">Make, edit and keep characters on this device. Export one to take to any table.</p></div>
       <div class="start-tool"><button type="button" id="lobby-module" class="start-row">Start from a module&hellip;</button><p class="note">Add or check an adventure module, and start a new solo game from it.</p></div>
       <div class="start-tool"><button type="button" id="markets-open" class="start-row">My markets</button><p class="note">Stock shops and treasure on this device, and bring them into any game.</p></div>
+      <div class="start-tool"><button type="button" id="start-map" class="start-row" aria-expanded="false" aria-controls="start-map-step">Make a map</button><p class="note">Paint a map, or trace one over a picture. Export it as a file to use in your game.</p>
+        <div id="start-map-step" class="start-panel" role="group" aria-labelledby="start-map-h" hidden>
+          <h3 id="start-map-h" class="start-h" tabindex="-1">Make a map</h3>
+          <p class="note">Maps made here are kept on this device while you work, apart from any game. Export map in the editor keeps a copy as a file.</p>
+          <button type="button" id="map-continue" hidden>Continue the map you were making</button>
+          <button type="button" id="map-new-square">New map on squares</button>
+          <button type="button" id="map-new-hex">New map on hexes</button>
+          <button type="button" id="map-open">Open a map file</button><input type="file" id="map-file" accept=".json,application/json" hidden>
+          <label for="map-stock">Start from a stock map</label>
+          <div class="row"><select id="map-stock"></select><button type="button" id="map-stock-go">Start</button></div>
+          <p class="note" id="map-msg" role="status"></p>
+          <div class="row"><button type="button" id="map-back" class="quiet">Back</button></div>
+        </div>
+      </div>
       <div id="start-tool-list"></div>
     </section>
     </div>

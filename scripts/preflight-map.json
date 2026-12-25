@@ -55,6 +55,21 @@
   },
   {
     "when": [
+      "packages/client/editor.js",
+      "packages/client/importfg.js",
+      "packages/client/start.js",
+      "packages/client/transport.js"
+    ],
+    "tests": [
+      "packages/client/test/workshop.test.js"
+    ],
+    "smoke": [
+      "newgame"
+    ],
+    "why": "#2149: Make a map (the editor on a save of its own) and the Fantasy Grounds import with no table are walked by scripts/smoke/workshop.mjs, which runs with newgame"
+  },
+  {
+    "when": [
       "packages/rules/src/engine/movement.js"
     ],
     "tests": [
