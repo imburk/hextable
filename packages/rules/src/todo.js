@@ -249,6 +249,12 @@ export function cardFacts(c, s, lend = {}) {
   }
   f.conditions = f.conditions.slice(0, 4);
 
+  // The travel day's note (engine/rests.js `dayOver`) names a save that only a character short of food makes: asked as such, never of everyone.
+  if (c?.kind === 'manual' && !c.actor && c.name === 'Food and water') {
+    f.save = null;
+    f.asks.push('Everyone fed and watered: Dismiss.', 'Short of food (under half): that character makes a DC 10 Constitution save or gains 1 Exhaustion.', 'Short of water (under half): 1 Exhaustion, no save.');
+    return f;
+  }
   const lowest = (x) => (x.base ? ' (lowest slot)' : '');
   if (f.save) f.asks.push(`Ask for a ${ABIL_NAMES[f.save.ability]} save${f.save.dc !== null ? `, DC ${f.save.dc}${f.save.dcWords ? ` (${f.save.dcWords})` : ''}` : ' (the card gives no DC)'}.`);
   if (f.check) f.asks.push(`Ask for ${/^[AEIOU]/i.test(f.check.what) ? 'an' : 'a'} ${f.check.what} check${f.check.dc !== null ? `, DC ${f.check.dc}` : ' (the card gives no DC)'}.`);

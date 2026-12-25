@@ -103,5 +103,5 @@ export function needsText(list) {
   const by = new Map();
   for (const e of list) { const n = NEEDS[e.size] ?? 1; by.set(n, [...(by.get(n) ?? []), e.name]); }
   const each = [...by].map(([n, names]) => `${names.join(', ')}: ${n === 0.25 ? '1/4' : n} pound${n > 1 ? 's' : ''} of food and ${n === 0.25 ? '1/4' : n} gallon${n > 1 ? 's' : ''} of water${names.length > 1 ? ' each' : ''}`);
-  return `A day's food and water. ${each.join('. ')}. Less than half the water is 1 Exhaustion level at the day's end; less than half the food is a DC 10 Constitution save or 1 Exhaustion level (no food at all: 1 level at the end of the fifth day and of each day after). The engine does not count rations.`;
+  return `Only a character who goes short of food or water today is affected. Less than half the water is 1 Exhaustion level at the day's end; less than half the food is a DC 10 Constitution save or 1 Exhaustion level (no food at all: 1 level at the end of the fifth day and of each day after). A day's food and water. ${each.join('. ')}. The engine does not count rations.`;
 }

@@ -137,6 +137,18 @@ async function solo(browser, url, label, opts) {
         if (!(await page.evaluate(() => !!window.hextable.state.journey && window.hextable.state.parked.keep.stale !== null))) throw new Error('it was answered for the DM');
         await press('#at-card [data-at="now"][data-stale="reset"]'); await at(page, 'keep');
       });
+      await run.do('stopped on the way, the DM takes them anywhere: a place\'s row and its pin both offer it, and it works (#2158)', async () => {
+        await waitShown(page, '#atlas', false); await press('#btn-atlas'); await waitShown(page, '#atlas');
+        await press('#at-card [data-at="way"][data-route="road"]'); await press('#at-card [data-at="setout"]');
+        await wait(page, () => !!window.hextable.state.journey && !window.hextable.timeline.busy(), null, 15000);
+        await press('#sc-journey button'); await press('#at-card .at-more summary'); await press('#at-card [data-at="halt"]');
+        await cardSays(page, 'tap a pin or Places');
+        await press('#at-places'); await press('#at-card [data-at="place"][data-node="port"]');
+        await page.locator('#at-card [data-at="cut"][data-node="port"]').waitFor({ timeout: 10000 });
+        await press('#at-card [data-at="back"]'); await press('[data-pin="p-port"]'); await shot('8-halted'); await sound(page, 'stopped on the way');
+        await press('#at-card [data-at="cut"]'); await at(page, 'port');
+        if (await page.evaluate(() => !!window.hextable.state.journey)) throw new Error('the journey goes on');
+      });
     } finally { await ctx.close(); }
   });
 }
@@ -184,6 +196,11 @@ async function table(browser, url) {
         await wait(phone, () => window.hextable.state.scene?.open, null, 15000);
         await wait(host, () => !!window.hextable.state.journey); await waitShown(host, '#sc-journey');
         await shot('2-road');
+        // The port is a place they have not been: their atlas says they are on the road, and names nowhere (#2158).
+        await tap('#sc-journey button'); await waitShown(phone, '#atlas'); await cardSays(phone, 'on the road');
+        const says = await phone.locator('#at-card').textContent();
+        if (/not on this map|port/i.test(says)) throw new Error(`the player on the road reads: ${says}`);
+        await shot('2b-road-atlas'); await tap('#at-close');
         await host.locator('#sc-journey button').click(); await host.locator('#at-card .at-more summary').click(); await click('#at-card [data-at="now"]');
         await at(host, 'port');
         await waitShown(phone, '#atlas', true, 15000); await wait(phone, () => document.getElementById('at-pic').naturalWidth === 800, null, 15000);
