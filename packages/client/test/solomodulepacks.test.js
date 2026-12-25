@@ -110,6 +110,26 @@ test('solo: a new game from the module with its heroes keeps the pack they need'
   a.store.clear();
 });
 
+// A pack of this browser beside the module's (#2185): the page's store has it installed while the module is checked and added.
+const keepPack = (data) => mem.set(T.SOLO_PACKS_KEY, JSON.stringify([{ id: data.pack.id, version: data.pack.version, hash: hashOf(data), data }]));
+const ember = () => JSON.parse(JSON.stringify(pack()).replaceAll('gatehouse', 'ember').replace('Cinder Lash', 'Ember Lash'));
+
+for (const [name, mine, ids] of [['an unrelated pack', ember, ['ember', 'gatehouse']], ['the same pack', pack, ['gatehouse']]]) {
+  test(`solo: with ${name} in the browser, the module is added and makes its hero`, async () => {
+    forget();
+    keepPack(mine());
+    const a = page();
+    assert.ok(a.store.installed(), 'the page has the pack installed');
+    const r = await a.t.addModule(made());
+    assert.equal(r.ok, true, JSON.stringify(r.problems));
+    a.t.send({ type: 'stage', begin: r.alias, party: 'pregens' });
+    assert.deepEqual(a.seen.errors, []);
+    assert.deepEqual(a.seen.state.packs.map((p) => p.id), ids);
+    assert.deepEqual(heroes(a.seen.state), ['Isolt']);
+    a.store.clear();
+  });
+}
+
 test('hosted: the same module begins with its hero', () => {
   const dir = mkdtempSync(join(tmp, 'table-'));
   const assets = createAssets({ dir: join(dir, 'assets') });

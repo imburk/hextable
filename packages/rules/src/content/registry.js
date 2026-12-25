@@ -44,6 +44,7 @@ function lintHomebrew(data) {
 // ===== end of the B1 seam =====
 
 const LOADED = new WeakMap();                 // a loaded pack -> its built lookups (cached: built once per pack)
+const DOCS = new WeakMap();                   // a loaded pack -> the document it was built from (the frozen copy)
 
 function deepFreeze(root) {
   const stack = [root];
@@ -92,11 +93,12 @@ export function loadPack(input) {
   } catch (err) { return { ok: false, problems: [`pack: an entry could not be built (${err.message})`] }; }
   const pack = Object.freeze({ id, version: data.pack.version ?? 1, name: data.pack.name, ids: Object.freeze(HOMEBREW_KINDS.flatMap((k) => (data[k] ?? []).map((e) => e.id))) });
   LOADED.set(pack, ops);
+  DOCS.set(pack, data);
   return { ok: true, pack };
 }
 
 // ---------- a table's overlay ----------
-const OVERLAYS = new WeakMap();              // an overlay -> { ops, ids: Set }
+const OVERLAYS = new WeakMap();              // an overlay -> { ops, ids: Set, loaded: [pack] }
 let active = null;                            // the overlay installed now, if any
 
 // The overlay for a table's packs: loaded packs (from `loadPack`), or pack documents, which are loaded here
@@ -127,7 +129,7 @@ export function overlayOf(packs = []) {
   }
   if (problems.length) throw new PackError([...new Set(problems)]);
   const overlay = Object.freeze({ packs: Object.freeze(loaded.map((p) => p.id)) });
-  OVERLAYS.set(overlay, { ops, ids });
+  OVERLAYS.set(overlay, { ops, ids, loaded });
   return overlay;
 }
 
@@ -172,6 +174,25 @@ export function using(overlay, fn) {
   if (strayed) throw new Error('using: the content lookups were changed during the call; the lookups have been put back');
   return settle(result);
 }
+// ---------- lending beside the overlay installed (#2185: an adventure module's packs, at a table or a page that has packs of its own) ----------
+// The packs of the overlay installed now, `[{ id, version, data }]`, for a caller to compare its own with. Empty when nothing is installed.
+export const installedPacks = () => (active ? OVERLAYS.get(active).loaded.map((p) => ({ id: p.id, version: p.version, data: DOCS.get(p) })) : []);
+
+// `using`, for packs that are to be lent whether or not an overlay is installed. The packs of `overlay` that are not installed are added on top for the
+// length of `fn` and taken out again; an installed pack stands for the one of `overlay` with its id (the caller says first if the two differ).
+// Throws PackError, changing nothing, when the two sets cannot be on one table.
+export function usingBeside(overlay, fn) {
+  const o = OVERLAYS.get(overlay);
+  if (!o) throw new TypeError('usingBeside: not an overlay (make one with overlayOf)');
+  if (!active) return using(overlay, fn);
+  const base = active, mine = OVERLAYS.get(base).loaded, more = o.loaded.filter((p) => !mine.some((m) => m.id === p.id));
+  if (!more.length) return settle(fn());
+  const both = overlayOf([...mine, ...more]), extra = overlayOf(more);
+  active = null;                                                                   // `using` adds only the extra ids; the installed ones stay where they are
+  try { return using(extra, () => { active = both; return fn(); }); }
+  finally { active = base; }
+}
+
 // ---------- an overlay kept installed (a page that shows one table at a time; docs/specs/homebrew.md, B7) ----------
 // `using` is for one synchronous call. A browser page that reads content all over its drawing code, for as long as one table is
 // open, needs the same ids to stay in the lookups: `install(overlay)` puts them in, `uninstall(overlay)` takes them out and puts
