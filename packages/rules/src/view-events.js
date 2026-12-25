@@ -1,8 +1,9 @@
 // The events a viewer may see, redacted: the allow list of event types and their field order, and the waiting question (`viewPrompt`) that
 // an event of a question quotes. Part of view.js; it imports the other view modules, never view.js.
-import { col } from './grid.js';
+import { byHour } from './daylight.js';
+import { col, parse } from './grid.js';
 import { conditionDef } from './modifiers.js';
-import { under, unseenCreature } from './space.js';
+import { regionAt, under, unseenCreature } from './space.js';
 import { aloftIn, nameSent, seenName, sightRule, withPartyView } from './vision.js';
 import { objectDef, plainName } from './walls.js';
 import { playerShop } from './shopids.js';
@@ -90,6 +91,16 @@ function tideStep(state, ev) {
     const [q, r] = k.split(',').map(Number);
     return seenOn(state, ev.level, { q, r });
   }) ? ev.by : 0;
+}
+
+// Is any place lit by the hour (daylight.js) one the players are sent, in view or remembered? `lightBand` is told only then: that a yard they have not found is outdoors is not theirs to know.
+function sentOutdoors(state) {
+  const map = state.map;
+  return shownMap(state).doc.levels.some((l) => {
+    const level = map.levels.find((x) => x.id === l.id), whole = byHour(level);
+    if (!whole && !map.regions.some((r) => r.level === l.id && byHour(r))) return false;
+    return Object.keys(l.tiles).some((k) => { const r = regionAt(map, l.id, parse(k)); return byHour(r) || (whole && r?.light === undefined); });
+  });
 }
 
 const inOrder = (evs) => evs.map(sorted);
@@ -429,6 +440,9 @@ function viewEventsOf(events, state, viewer) {
         if (by) out.push({ type: ev.type, by });
         break;
       }
+      case 'lightBand':                                // dusk, night, dawn or day came where a place is lit by the hour
+        if (sentOutdoors(state)) out.push(pick(ev, ['type', 'band']));
+        break;
       case 'manual':                                   // what the DM must apply by hand
         // Everyone sees what a spell does when the engine cannot apply it. Notes about what
         // the engine left out of a spell it did apply are for the DM alone.

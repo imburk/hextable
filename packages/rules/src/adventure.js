@@ -204,13 +204,13 @@ export const placeIn = placeInRegion;
 // a map cannot carry what no map has (hostile case 11), and heights and points within a range a map can stand in.
 const MAP_KEYS = {
   map: ['format', 'id', 'name', 'grid', 'cellFeet', 'levels', 'walls', 'objects', 'regions', 'starts', 'entries', 'areas', 'seen', 'holding', 'backdrop'],
-  level: ['id', 'name', 'z', 'tiles', 'image', 'light'], tile: ['t', 'h', 'lift', 'depth'],
+  level: ['id', 'name', 'z', 'tiles', 'image', 'light', 'daylight'], tile: ['t', 'h', 'lift', 'depth'],
   wall: ['id', 'level', 'a', 'b', 'kind'],
   // `contents` is a pile's loot (a pile the DM placed); `by` and `left` are a pile's play record, which a module never holds.
   // `aim` (a trap's Cone, #1523), `fall` (a deep pit), `size` and a link's `fires` (#1530) and `uses` (#1585) are the author's, as lintMap checks them; `fired`, `hp`, `glyph`
   // and `outlined` are play record, which a module never holds (#1537).
   object: ['id', 'def', 'level', 'at', 'state', 'edge', 'seg', 'key', 'name', 'links', 'to', 'dc', 'contents', 'aim', 'fall', 'size'], link: ['object', 'when', 'sets', 'fires', 'uses'],
-  region: ['id', 'name', 'level', 'hexes', 'revealed', 'light'], start: ['level', 'q', 'r', 'z', 'entry'],
+  region: ['id', 'name', 'level', 'hexes', 'revealed', 'light', 'daylight'], start: ['level', 'q', 'r', 'z', 'entry'],
   entry: ['id', 'name', 'kind', 'object'], area: ['id', 'name', 'level', 'hexes'],
 };
 const PILE_KEYS = ['id', 'name', 'item', 'base', 'type', 'spell', 'charges'];     // engine/world.js, what a pile holds

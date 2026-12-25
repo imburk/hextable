@@ -14,6 +14,7 @@ import { boxOf, gridOf, col, parse, squareAround } from './grid.js';
 import { FT, concealed, footprint, gap, regionAt, sentUnder, shown, sideLevel } from './space.js';
 import { barriers, objectDef, objectHexes, objectSegment } from './walls.js';
 import { canSee, coverOf, inView, inViewOf, lightAt, lightSources } from './sight.js';
+import { lightNow, ownLight } from './daylight.js';
 import { darkAt } from './terrain.js';
 import { denied, has, hoversBy, incapacitated, modifiers, sensesOf, speedOf } from './modifiers.js';
 import { SIZES } from './content/sizes.js';
@@ -84,8 +85,10 @@ export function seesPlace(s, v, pos, rule, sources) {
 // Everything partyView depends on, as text: if this is the same, so is the answer.
 function signature(s, rule) {
   counts.signatures++;
-  const m = s.map, parts = [rule, barriers(m).sig, m.levels.map((l) => `${l.id}:${l.z}:${l.light ?? ''}:${Object.keys(l.tiles).length}`).join(),
-    m.regions.map((r) => `${r.id}:${r.level}:${r.revealed ? 1 : 0}:${r.light ?? ''}:${r.hexes.length}`).join(), s.settings?.vertical ?? '',
+  // A place lit by the hour (daylight.js) counts by the hour's light, so the view is worked out again when that changes and not each minute; a map with none has the text it always had.
+  const hour = lightNow(s);
+  const m = s.map, parts = [rule, barriers(m).sig, m.levels.map((l) => `${l.id}:${l.z}:${ownLight(l, hour) ?? ''}:${Object.keys(l.tiles).length}`).join(),
+    m.regions.map((r) => `${r.id}:${r.level}:${r.revealed ? 1 : 0}:${ownLight(r, hour) ?? ''}:${r.hexes.length}`).join(), s.settings?.vertical ?? '',
     (s.effects ?? []).filter((fx) => fx.terrain?.obscured || fx.terrain?.light || fx.terrain?.bright || fx.terrain?.dark).map((fx) => `${fx.id}@${fx.terrain.origin ? `${fx.terrain.origin.q},${fx.terrain.origin.r},${fx.terrain.origin.z}` : ''}`).join(),
     (s.effects ?? []).filter((fx) => fx.zone?.area?.wind === true).map((fx) => `${fx.id}#${fx.zone.hexes?.length ?? 0}`).join()];        // a spell's fog or lit sphere (terrain.js), and where it is now (a cloud that drifts, #1101); a wind wall that keeps a gas cloud at bay (#1364)
   for (const e of Object.values(s.entities)) {

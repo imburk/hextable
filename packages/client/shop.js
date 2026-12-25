@@ -289,7 +289,10 @@ const ICON = {        // one drawing for each kind of goods, in the text colour
   weapon: '<path d="M19 3l2 0 0 2L10 16l-3-3zM5 13l6 6M8 16l-5 5"/>', armour: '<path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/>', magic: '<path d="M12 2l2.5 7.500L22 12l-7.500 2.500L12 22l-2.500-7.500L2 12l7.500-2.500z"/>',
   gear: '<path d="M6 9h12l2 12H4zM9 9V6a3 3 0 016 0v3"/>', trade: '<path d="M3 8l9-5 9 5v9l-9 5-9-5zM3 8l9 5 9-5M12 13v9"/>', valuable: '<path d="M7 4h10l4 6-9 11L3 10zM3 10h18"/>',
 };
-const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">${ICON[k] ?? ICON.gear}</svg>`;
+export const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">${ICON[k] ?? ICON.gear}</svg>`;
+// One card of the grid, as HTML: `picture` is its art slot's (the storefront's, and the preview's of the market editor, markets.js).
+export const cardOf = (r, picture, { pressed = false, hide = false } = {}) => `<li${hide ? ' hidden' : ''}><button type="button" class="sh-item${r.out ? ' out' : ''}${r.hidden ? ' hid' : ''}" data-line="${esc(r.id)}" aria-pressed="${pressed}"><span class="sh-art">${picture}</span>${r.hidden ? '<em class="sh-tag">Hidden from players</em>' : ''}<b>${esc(r.name)}</b><span class="sh-price">${r.priceText ? priceOf(r) : ''}</span>${r.fresh || r.stock ? `<small>${[r.fresh ? 'New' : '', r.stock].filter(Boolean).join(', ')}</small>` : ''}</button></li>`;
+const priceOf = (r) => `${r.was ? `<s>${esc(r.was)}</s> ` : ''}${esc(r.priceText)}`;
 const TOAST_MS = 12000;
 // Whether a tap at `at` is the last one again, not a second purchase: until the table has answered (or SENT_MS has gone by with no answer), and for DOUBLE_MS after the tap whatever
 // the answer: a table answers in some 50 ms, and the second half of a double tap comes after that.
@@ -312,7 +315,6 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
     for (const img of wrap.querySelectorAll('img[data-art]:not([src])')) assetUrl(img.dataset.art).then((u) => { img.src = u; }, () => { img.outerHTML = icon(img.dataset.kind); });
   }
   const art = (r) => (r.art && !r.art.startsWith('icon:') ? `<img data-art="${esc(r.art)}" data-kind="${esc(r.kind)}" alt="">` : icon(r.kind));
-  const price = (r) => `${r.was ? `<s>${esc(r.was)}</s> ` : ''}${esc(r.priceText)}`;
 
   // What the character may sell, asked of the engine again only when they or the shop changed (each row is a run of it).
   function goods(shop, e) {
@@ -362,7 +364,7 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
       ${!place ? '' : pan && shop.area ? `<button type="button" class="sh-place" data-sh="pan"><span>${esc(place)}</span> <u>Show on the map</u></button>` : `<p class="sh-place">${esc(place)}</p>`}
       ${joint ? `<div class="sh-joints">${joint}</div>` : ''}
       ${seek ? `<div class="sh-find"><input id="sh-find" type="search" placeholder="Search" aria-label="Search the shelf" autocomplete="off" value="${esc(find.text ?? '')}"><div class="sh-kinds" role="group" aria-label="Kinds">${kinds.map((k) => `<button type="button" id="sh-k-${esc(k)}" data-kind="${esc(k)}" aria-pressed="${find.kind === k}">${esc(kindWord(k))}</button>`).join('')}</div></div>` : ''}
-      <ul class="sh-grid">${seek ? `<li class="note" id="sh-none"${rows.some((r) => wanted(r, find)) ? ' hidden' : ''}>Nothing here is called that.</li>` : ''}${rows.map((r) => `<li${wanted(r, find) ? '' : ' hidden'}><button type="button" class="sh-item${r.out ? ' out' : ''}${r.hidden ? ' hid' : ''}" data-line="${esc(r.id)}" aria-pressed="${r.id === line}"><span class="sh-art">${art(r)}</span>${r.hidden ? '<em class="sh-tag">Hidden from players</em>' : ''}<b>${esc(r.name)}</b><span class="sh-price">${r.priceText ? price(r) : ''}</span>${r.fresh || r.stock ? `<small>${[r.fresh ? 'New' : '', r.stock].filter(Boolean).join(', ')}</small>` : ''}</button></li>`).join('') || `<li class="note">${selling ? `${esc(e.name)} carries nothing to sell.` : loot ? 'Empty' : 'Nothing is on the shelf.'}</li>`}</ul>
+      <ul class="sh-grid">${seek ? `<li class="note" id="sh-none"${rows.some((r) => wanted(r, find)) ? ' hidden' : ''}>Nothing here is called that.</li>` : ''}${rows.map((r) => cardOf(r, art(r), { pressed: r.id === line, hide: !wanted(r, find) })).join('') || `<li class="note">${selling ? `${esc(e.name)} carries nothing to sell.` : loot ? 'Empty' : 'Nothing is on the shelf.'}</li>`}</ul>
       ${b ? `<section class="sh-detail" aria-label="${esc(at.name)}"><div class="sh-dhead"><span class="sh-art">${art(at)}</span><div><h3>${esc(at.name)}</h3><small>${esc(about.sub)}</small></div><button type="button" class="sh-x" data-sh="back" aria-label="Back to the shelf">&times;</button></div>
         ${at.hidden ? '<p class="sh-only hid">Hidden from players: they have not been told of it.</p>' : ''}
         ${about.text ? `<p class="sh-text">${esc(about.text)}</p>` : ''}

@@ -1972,12 +1972,28 @@
     ],
     "tests": [
       "packages/client/test/shop.test.js",
-      "packages/client/test/shops-dm.test.js"
+      "packages/client/test/shops-dm.test.js",
+      "packages/client/test/markets.test.js"
     ],
     "smoke": [
       "shop"
     ],
     "why": "#2120: the storefront lays what a player was sent out as a shop and asks the engine about it, so a change to the trade actions, the shop view or the money arithmetic shows there; the shop pass buys, sells, pays together, haggles and takes at a hosted table"
+  },
+  {
+    "when": [
+      "packages/client/markets.js",
+      "packages/client/markets.css",
+      "packages/client/shops-dm.js",
+      "packages/rules/src/market.js"
+    ],
+    "tests": [
+      "packages/client/test/markets.test.js"
+    ],
+    "smoke": [
+      "markets"
+    ],
+    "why": "#2134: My markets makes documents `lintMarket` must take, with the pure helpers of shops-dm.js and shop.js; the markets pass makes one with no game, exports, imports and brings it into a game on a desk, a tablet and a phone"
   },
   {
     "when": [
