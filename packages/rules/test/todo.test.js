@@ -7,7 +7,9 @@ import { typedGame } from "./fixtures/typed.js";
 import { view, viewWaiting } from "../src/view.js";
 import { createHistory, mark } from "../src/history.js";
 import { derive } from "../src/derive.js";
-import { noteManual } from "../src/todo.js";
+import { cardFacts, noteManual } from "../src/todo.js";
+import { needsText } from "../src/travelrules.js";
+import { newGame } from "../src/scenario.js";
 import { makeEntity } from "../src/engine.js";
 import { acOf } from "../src/engine/rolls.js";
 
@@ -250,4 +252,15 @@ test("L4b: a creature with a legendary block is run by the engine: its card list
   old.traits = [...old.traits, { id: "legendary-actions", name: "Legendary Actions", modifiers: [], text: "3 uses." }];
   CONTENT.monsters["goblin-warrior"] = old;
   try { assert.deepEqual(runsOf({ id: "x", tpl: "goblin-warrior", side: "foe" }).map((x) => x.name), ["Legendary Actions"]); } finally { CONTENT.monsters["goblin-warrior"] = orig; }
+});
+
+test("the travel day's food and water card asks a save of nobody but a character short of food (#2158)", () => {
+  const s = newGame(1), ids = Object.values(s.entities).filter((e) => e.side === 'party');
+  const card = { n: 1, kind: 'manual', actor: null, name: 'Food and water', text: needsText(ids), ids: ids.map((e) => e.id) };
+  const f = cardFacts(card, s);
+  assert.equal(f.happened, 'Only a character who goes short of food or water today is affected.');
+  assert.equal(f.save, null);
+  assert.doesNotMatch(f.asks.join(' '), /^Ask for/);
+  assert.match(f.asks.join(' '), /Everyone fed and watered: Dismiss.*Short of food.*DC 10 Constitution save.*Short of water/);
+  assert.deepEqual(f.conditions, ['exhaustion']);
 });
