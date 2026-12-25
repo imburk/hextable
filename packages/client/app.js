@@ -18,7 +18,7 @@ import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView, nextTake } from './nexttarget.js';       // #1765, #1823; #2084
 import { floatDelay } from './labels.js';       // #2084: numbers over one creature spaced out
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit, meleeInstead, memoFor, askStamp, askStands } from './armedtap.js';       // #1897
@@ -63,7 +63,7 @@ import { seenState } from './linkquality.js';
 import { sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { faceSum } from './shared/rng.js';
-import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords, blockedDoor, imbuedAttack } from './actionpanel.js';
+import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords, blockedDoor, imbuedAttack, lightRow } from './actionpanel.js';
 import { initAskRoll } from './askroll.js';
 import { initGivePanel, spawnHint, removeAsk } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
@@ -1167,6 +1167,20 @@ function lookAtFight() {
   if (otherStorey(S.entities[selId], up) && !placingStays(mode, S, selId)) select(up.id);
   placeLook = null; refresh(); R.focus(up.id, reducedMotion());
 }
+// #2137: the dark under sight `rooms` and `los`, told to the players whose hero it hurts (hints.js): once for each hero and fight, and again after the light outdoors changes.
+const darkTold = new Set();
+const darkHero = (e) => ({ name: shownName(S, e), lit: !!e.light, darkvision: e.senses?.darkvision ?? 0, torch: ((r) => (r.why ? null : r.label))(lightRow({ ...S, encounter: null }, e)) });
+function darkSay(ev) {
+  if (ev.type === 'lightBand') darkTold.clear();
+  if (!(T.solo || !isDM()) || !saysDark(S.settings)) return;
+  const isHero = (id) => { const e = S.entities[id]; return !!e && e.kind === 'pc' && e.side === 'party' && !e.dead && mine(e); };
+  const night = nightWords(ev, S.settings, Object.keys(S.entities).filter(isHero).map((id) => darkHero(S.entities[id])));
+  if (night) toast(night, true, 6000);
+  const d = darkAttack(ev, isHero), key = d && `${S.map.id}|${S.encounter?.id}|${d.hero}`;
+  if (!d || darkTold.has(key)) return;
+  darkTold.add(key);
+  toast(darkAttackWords({ kind: d.kind, hero: darkHero(S.entities[d.hero]), foe: name(d.foe), magic: (S.effects ?? []).some((fx) => fx.terrain?.dark) }), true, 6000);
+}
 function beat(ev, ctx) {
   if (!S) return;
   played.push({ type: ev.type, t: performance.now(), hp: TL.shown()?.entities[ev.target ?? ev.id]?.hp }); played.splice(0, Math.max(0, played.length - 80));
@@ -1181,6 +1195,7 @@ function beat(ev, ctx) {
   { const nt = noticeToast(ev, line, { map: S.map, items: ctx?.update?.items }); if (nt && (T.solo || !isDM() || ev.type === 'skipped')) toast(nt.text, true, nt.ms); }      // #2041: a room the DM showed, a turn the DM skipped: told on the phones, not only in the log (the DM who did the first needs no toast; the second is public)
   const tide = tideSay(ev);
   if (tide) toast(tide.toast, true, TIDE_MS);       // #1887: a tide moved at the start of a round, in a short line (the log has the longer one); #1900: as long as the game's other important words (a refusal's 4500 ms), not three seconds: a player who looked away learns of it from the log as well
+  darkSay(ev);       // #2137
   const f = floatOf(ev);
   if (f) {
     if (floatRun.id !== ctx.update.id) floatRun = { id: ctx.update.id, n: 0 };

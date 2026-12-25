@@ -27,6 +27,10 @@ let made = 0;
 const KEY = "ab".repeat(32);
 const nextKey = () => (++made).toString(16).padStart(64, "0");
 
+// The import trial's budgets are wall-clock time, and a loaded runner can spend them on a game that is not heavy (#2136). Every world here
+// gets roomy ones, so a 201 or a refusal turns on the file alone; the tests of the budgets set their own.
+const ROOMY = { importStepMs: 60_000, importBudgetMs: 60_000 };
+
 // A table server in this process with the route; `opts.tables` and `opts.limits` adjust it.
 function world(opts = {}) {
   const dir = mkdtempSync(join(tmpdir(), "hextable-imp-"));
@@ -34,7 +38,7 @@ function world(opts = {}) {
   const assets = createAssets({ dir: join(dir, "assets"), limits: opts.limits });
   const desks = opts.desks === false ? null : createDesks({ dir });
   const exportAssets = (code, state, first) => assets.pack(code, { first: first ?? assetRefs(state) });
-  const tables = createTables({ seed: () => 5, key: nextKey, ...worldAssets(() => assets), exportAssets, desks, ...opts.tables });
+  const tables = createTables({ seed: () => 5, key: nextKey, ...worldAssets(() => assets), exportAssets, desks, ...ROOMY, ...opts.tables });
   const limits = createLimits({ uploadGraceMs: 60_000, hosts: 1000, ...opts.limits });
   const server = createServer((req, res) => {
     const r = importRoute(req.url);
