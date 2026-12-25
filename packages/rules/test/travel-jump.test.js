@@ -144,34 +144,87 @@ test("a route the players were not shown is not taken by them, and only the DM i
   refused(s, { type: "jump", pin: pin(s, "p-market") }, /Ask the DM/, SAM);
 });
 
+// Every character in the place in play is Pat's.
+const allPats = (s) => { for (const id of ["fighter", "rogue", "cleric", "wizard"]) s.entities[id].owner = "pat"; return s; };
+const inPort = (s) => Object.values(s.entities).filter((e) => e.side === "party").map((e) => e.id).sort();
+
 test("a player goes in from the pin they stand at and out again to the map above; over 8 hours is a journey, the DM's", () => {
-  const s = city();
-  refused(s, { type: "enter", pin: pin(s, "p-inn"), map: structuredClone(tavern) }, /is not there\. Go there first/, PAT);
+  const s = allPats(city()), inn = (more = {}) => ({ type: "enter", pin: pin(s, "p-inn"), map: structuredClone(tavern), ...more });
+  refused(s, inn(), /is not there\. Go there first/, PAT);
   ok(apply(s, { type: "jump", pin: pin(s, "p-inn") }, PAT));
   refused(s, { type: "enter", pin: pin(s, "p-inn") }, /You can't go there just now\. Ask the DM\./, PAT);       // no map came with it: the DM's to know
-  refused(s, { type: "enter", pin: pin(s, "p-inn"), who: ["fighter", "cleric"], map: structuredClone(tavern) }, /isn't yours/, PAT);
-  ok(apply(s, { type: "enter", pin: pin(s, "p-inn"), map: structuredClone(tavern) }, PAT));
-  assert.equal(s.place, "inn"); assert.deepEqual(Object.keys(s.parked.port.entities).filter((x) => s.parked.port.entities[x].side === "party").sort(), ["cleric", "wizard"]);
+  refused(s, inn(), /None of your characters/, SAM);
+  ok(apply(s, inn(), PAT));
+  assert.equal(s.place, "inn");
   refused(s, { type: "leave" }, /Only the DM/, PAT);                             // out of a battle map: the DM's
-  ok(apply(s, { type: "goTo", node: "port" }, DM));
-  refused(s, { type: "jump", pin: pin(s, "p-inn") }, /None of your characters/, PAT);
-  ok(apply(s, { type: "leave" }, SAM));
+  ok(apply(s, { type: "leave" }, DM));
+  ok(apply(s, { type: "leave" }, PAT));
   assert.equal(s.place, "land"); assert.equal(at(s, "cleric"), "p-port");
   for (const p of ["p-far", "p-near"]) assert.equal(showPlace(s, { node: "land", pin: p }), null);
-  refused(s, { type: "jump", pin: pin(s, "p-far", "land") }, /8 hours/, SAM);       // 100 miles
+  refused(s, { type: "jump", pin: pin(s, "p-far", "land") }, /8 hours/, PAT);       // 100 miles
   const t0 = s.clock;
-  ok(apply(s, { type: "jump", pin: pin(s, "p-near", "land") }, SAM));              // 15 miles, 5 hours
+  ok(apply(s, { type: "jump", pin: pin(s, "p-near", "land") }, PAT));              // 15 miles, 5 hours
   assert.equal(s.clock, t0 + 300);
   ok(apply(s, { type: "jump", pin: "p-far" }, DM));
 });
 
-test("a player who goes into a stale place is told nothing of it: it is kept as left and the DM is told", () => {
+test("a player's enter or leave that would leave others of the party behind is the DM's; with everyone along it is allowed", () => {
+  const s = city(), inn = (more = {}) => ({ type: "enter", pin: pin(s, "p-inn"), map: structuredClone(tavern), ...more }), behind = /leave others of the party behind\. Ask the DM/;
+  ok(apply(s, { type: "jump", pin: "p-inn" }, DM));
+  refused(s, inn(), behind, PAT); refused(s, inn({ who: ["fighter"] }), behind, PAT); refused(s, { type: "leave" }, behind, SAM);
+  refused(s, inn({ who: ["fighter", "cleric"] }), /isn't yours/, PAT);
+  // The DM splits them: those left in play are all of Sam's, and may go in with nobody left behind; Pat's, parked already, are no part of it.
+  ok(apply(s, { type: "place", who: ["fighter", "rogue"], node: "land", pin: "p-near" }, DM));
+  assert.deepEqual(inPort(s), ["cleric", "wizard"]);
+  refused(s, { type: "leave", who: ["cleric"] }, behind, SAM);
+  ok(apply(s, inn(), SAM));
+  assert.equal(s.place, "inn"); assert.deepEqual(inPort(s), ["cleric", "wizard"]);
+  ok(apply(s, { type: "leave" }, DM));
+  ok(apply(s, { type: "leave" }, SAM));
+  assert.equal(s.place, "land"); assert.deepEqual(inPort(s), ["cleric", "fighter", "rogue", "wizard"]);
+  // One of a player's own who is down is left behind too, so it is the DM's.
+  const d = allPats(city()); d.entities.wizard.hp = 0;
+  refused(d, { type: "leave" }, behind, PAT);
+});
+
+test("a pin of another place, named with that place's id, is no place at all to a player, and the pack's id is never said", () => {
   const s = city();
-  ok(apply(s, { type: "enter", pin: "p-inn", who: ["fighter"], map: structuredClone(tavern) }, DM));
+  s.world.nodes.land.pins.push({ id: "CANARY-cult", at: [9, 9], name: "A ruin" });
+  assert.equal(showPlace(s, { node: "land", pin: "CANARY-cult" }), null);
+  const its = pin(s, "CANARY-cult", "land"), land = "pl1";
+  // Numbers past those the port has, so that the pin can be read at the land alone.
+  for (const n of ["p-far", "p-near"]) showPlace(s, { node: "land", pin: n });
+  for (const type of ["jump", "enter"]) {
+    for (const p of [its, "pin1", "pin2", "pin3", "pin4", "pin5", "pin6", "CANARY-cult"]) for (const node of [land, "pl2", "pl9", "land", undefined]) {
+      const t = structuredClone(s), r = apply(t, { type, pin: p, ...(node ? { node } : {}) }, PAT), plain = apply(structuredClone(s), { type, pin: p }, PAT);
+      assert.ok(!/CANARY|p-far|p-near|p-port/.test(r.error ?? ""), r.error);
+      assert.equal(r.error, plain.error, "a node sent with it changes nothing"); assert.equal(r.ok, plain.ok);
+    }
+    refused(s, { type, pin: "pin9", node: land }, /^There is no such place\.$/, PAT);
+  }
+});
+
+test("a player at no pin of the map neither jumps nor goes in: nothing says how far it is", () => {
+  const s = allPats(city());
+  ok(apply(s, { type: "loadMap", node: "land" }, DM));
+  assert.equal(at(s, "fighter"), null);
+  for (const p of ["p-far", "p-port"]) assert.equal(showPlace(s, { node: "land", pin: p }), null);
+  const t0 = s.clock;
+  refused(s, { type: "jump", pin: pin(s, "p-far", "land") }, /at no pin of this map/, PAT);
+  refused(s, { type: "enter", pin: pin(s, "p-port", "land") }, /Go there first/, PAT);
+  ok(apply(s, { type: "jump", pin: "p-port" }, DM));                          // the DM may, in no time
+  assert.equal(s.clock, t0);
+  ok(apply(s, { type: "enter", pin: pin(s, "p-port", "land") }, PAT));
+  assert.equal(s.place, "port");
+});
+
+test("a player who goes into a stale place is told nothing of it: it is kept as left and the DM is told", () => {
+  const s = allPats(city());
+  ok(apply(s, { type: "enter", pin: "p-inn", map: structuredClone(tavern) }, DM));
   ok(apply(s, { type: "leave" }, DM));
   ok(apply(s, { type: "advanceTime", minutes: TRAVEL_LIMITS.staleMinutes }, DM));
   assert.ok(s.parked.inn.stale !== null);
-  const a = { type: "enter", pin: pin(s, "p-inn"), who: ["fighter"] };
+  const a = { type: "enter", pin: pin(s, "p-inn") };
   refused(s, { ...a, stale: "reset" }, /Only the DM can say/, PAT);
   const r = ok(apply(s, a, PAT));
   assert.ok(r.events.some((e) => e.type === "placeKept"));

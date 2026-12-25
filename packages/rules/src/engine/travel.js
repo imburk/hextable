@@ -14,7 +14,7 @@ import {
   nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS,
 } from '../places.js';
 import { indexProblem } from '../worldpack.js';
-import { knownOf, showPlace as makeKnown, showRoute as routeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
+import { knownOf, NO_SUCH_PLACE, showPlace as makeKnown, showRoute as routeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
 import { DAY_MINUTES, routeMinutes, routesBetween, scaleMinutes } from '../travelrules.js';
 import { RuleError } from '../rng.js';
 import { sightRule, unknown } from '../vision.js';
@@ -86,6 +86,9 @@ function arriveAs(s, a, ctx, ev, how) {
   if (ctx.role === 'dm') return arrive(s, a, ev, how);
   a.stale === undefined || fail('Only the DM can say what becomes of a place.');
   !s.journey || fail('The party is on a journey.');
+  // The table goes where they go: a player never takes it away from others of the party, who would be left in a place not in play. With everyone along, they may.
+  const going = movers(s.entities, how.ids);
+  partyIn(s.entities).every((x) => going.has(x)) || fail('That would leave others of the party behind. Ask the DM.');
   try { arrive(s, a, ev, { ...how, portal: true }); } catch (err) {
     throw err instanceof RuleError ? new RuleError("You can't go there just now. Ask the DM.") : err;
   }
@@ -525,17 +528,17 @@ export const handlers = {
   // { type: 'enter', pin, who?, map?, stale? }: from the navigation node in play into the place a pin leads to, at the
   // pin's entry (or that place's default). `who` defaults to the party at that pin or at no pin, or, with nobody there,
   // the whole party in the node (going between pins is `jump`, W5).
-  // A player goes in from the pin they stand at (or from no pin), so that going in never saves the way there.
+  // A player goes in from the pin they stand at, so that going in never saves the way there.
   enter(s, a, ctx, ev) {
     mayMove(s, ctx);
     noFight(s);
     const here = nodeOf(s, s.place) || fail('The table is not at a place of the world.');
     here.kind === 'nav' || fail(`${placeName(s, s.place)} is not a navigation map: there is nothing to go into.`);
     typeof a.pin === 'string' || fail('Name a pin by its id.');
-    const p = (here.pins ?? []).find((x) => x.id === a.pin) || fail(`${placeName(s, s.place)} has no pin "${a.pin}".`);
+    const p = (here.pins ?? []).find((x) => x.id === a.pin) || fail(ctx.role === 'dm' ? `${placeName(s, s.place)} has no pin "${a.pin}".` : NO_SUCH_PLACE);
     (typeof p.to === 'string' && nodeOf(s, p.to)) || fail(`${p.name ?? 'That pin'} leads nowhere.`);
     if (ctx.role !== 'dm') {
-      const near = (id) => [p.id, null].includes(pinOf(s, id)), asked = ownMovers(s, ctx, a.who), far = asked.find((id) => !near(id));
+      const near = (id) => pinOf(s, id) === p.id, asked = ownMovers(s, ctx, a.who), far = asked.find((id) => !near(id));
       const ids = a.who === undefined ? asked.filter(near) : asked;
       (ids.length && (a.who === undefined || far === undefined)) || fail(`${s.entities[far].name} is not there. Go there first.`);
       return arriveAs(s, a, ctx, ev, { to: p.to, ids, entry: isBattle(nodeOf(s, p.to)) ? p.entry ?? null : null });
@@ -565,7 +568,7 @@ export const handlers = {
     here.kind === 'nav' || fail(`${placeName(s, id)} is not a navigation map: there are no pins to go between.`);
     const dm = ctx.role === 'dm', pins = here.pins ?? [];
     typeof a.pin === 'string' || fail('Name a pin by its id.');
-    const to = pins.find((x) => x.id === a.pin) || fail(`${placeName(s, id)} has no pin "${a.pin}".`);
+    const to = pins.find((x) => x.id === a.pin) || fail(dm ? `${placeName(s, id)} has no pin "${a.pin}".` : NO_SUCH_PLACE);
     if (a.minutes !== undefined) {
       dm || fail('Only the DM can say how long it takes.');
       (typeof a.minutes === 'number' && Number.isFinite(a.minutes) && a.minutes >= 0 && a.minutes <= MOST_MINUTES) || fail(`Give the minutes as a number from 0 to ${MOST_MINUTES.toLocaleString('en-US')}.`);
@@ -579,6 +582,7 @@ export const handlers = {
     there === undefined || fail(`${s.entities[there].name} is already there.`);
     const from = pinOf(s, ids[0]);
     ids.every((x) => pinOf(s, x) === from) || fail('They stand at different pins: name who goes, one group at a time.');
+    dm || from !== null || fail('You stand at no pin of this map, so nothing says how far it is. Ask the DM.');
     const going = movers(s.entities, ids);
     // How long. A player's way is judged by the routes they know alone: one they were not shown is not taken, not refused and not hinted at; the DM is told of it. The DM's takes one the players know first.
     const start = pins.find((x) => x.id === from) ?? null, known = new Set(knownOf(s)?.routes ?? []);

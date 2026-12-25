@@ -166,6 +166,7 @@ export const playerRoute = (s, id) => { const k = knownOf(s); return k ? numbere
 // that carry the same words. A player who sends one is answered as for a place that does not exist unless the id is one
 // they were given.
 export const PLACE_ACTIONS = ['enter', 'leave', 'jump', 'goTo', 'loadMap', 'place', 'cast', 'showPlace', 'showRoute', 'forgetPlace', 'keepPlace', 'resetPlace', 'nodeAdd'];
+const HERE_ACTIONS = ['enter', 'leave', 'jump'];
 export const NO_SUCH_PLACE = 'There is no such place.';
 
 // A player's action with the ids they were given turned into the world's own. `bad` (the engine's `fail`) is called, in one
@@ -174,6 +175,8 @@ export const NO_SUCH_PLACE = 'There is no such place.';
 export function translate(s, action, bad) {
   if (!hasWorld(s) || !PLACE_ACTIONS.includes(action?.type)) return action;
   const out = { ...action };
+  // A pin of `enter` and `jump` is always one of the place in play's: a `node` sent with it means nothing, and is dropped, so that a pin known at another place is never read there.
+  if (HERE_ACTIONS.includes(out.type)) delete out.node;
   let node = null;
   if (out.node !== undefined && out.node !== null) {
     node = realNode(s, out.node);

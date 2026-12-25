@@ -1080,7 +1080,11 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
   The DM's jump may take any, and a route the party has travelled is then known (Decision 12), so a DM who would keep a secret way secret gives the minutes.
 - **`who`** defaults to the group: the party at one pin. With the party at several pins the DM names who goes. Everyone named stands at one pin.
 - **`atlasMoves`** (`players` when absent, or `dm`) covers `jump`, `enter` and `leave`, for a player's own characters who are up, and only while a navigation node is in play: out of a battle map or a scene it is
-  the DM's to lead. A mount, rider or companion who is not theirs is not taken along. A player goes in from the pin they stand at, or from none. A player's `stale` or `minutes` is refused.
+  the DM's to lead. A mount, rider or companion who is not theirs is not taken along. A player's `stale` or `minutes` is refused.
+- **Going in and out takes everyone (the lead's ruling, review of #2147).** The table follows whoever goes, so a player's `enter` or `leave` that would leave others of the party behind, in a place no
+  longer in play, is refused ("That would leave others of the party behind. Ask the DM."). When it takes along every party creature in the place in play, it is allowed. The DM may split the party as ever; a `jump` may too, since the place in play stays.
+- **At no pin** (after the DM's `loadMap { node }`, say) a player neither jumps nor goes in: nothing says how far it is. The DM puts them at a pin (`place`) or moves them.
+- **A player's `node`** on `enter`, `leave` or `jump` is dropped: the pin is one of the place in play's. A pin that is not there is "There is no such place." to a player, never its id.
 - **More than 8 hours** is refused to a player: it is a journey, and those are the DM's to start **(design choice)**. The DM may jump any distance.
 - **A stale place** a player goes into is kept as left and the DM told, as for a portal. Anything else in the way there (no room, too many places kept) is one sentence to a player, "You can't go there just now. Ask the DM."
 - **The event** `jumped` goes to players as `{ node, pin, name, ids, minutes }`, by the ids they were given; the route, the pin they left and how the time was counted are the DM's.

@@ -33,10 +33,15 @@ const base = (inPack = false) => ({
   },
 });
 const jump = (by, pin, more = {}) => ({ by, act: (w) => ({ type: "jump", pin: pinAs(w, pin), ...more }), allowError: true });
+const PARTY = ["fighter", "rogue", "cleric", "wizard"];
+const owners = (sams) => (w) => { for (const id of PARTY) w.state.entities[id].owner = sams.includes(id) ? w.ids.Sam : w.ids.Pat; };
 const steps = [
   jump("Pat", "p-tavern"), jump("Pat", "p-gate", { who: ["cleric"] }), jump("Sam", "p-quay"),
   { by: "Pat", act: (w) => ({ type: "enter", pin: pinAs(w, "p-tavern") }) },
-  { by: "dm", act: { type: "goTo", node: "port" } },
+  // That would leave Sam's behind. With every character Pat's, and all of them there, Pat takes the party in.
+  owners([]), jump("Pat", "p-tavern", { who: ["cleric", "wizard"] }),
+  { by: "Pat", act: (w) => ({ type: "enter", pin: pinAs(w, "p-tavern") }) },
+  { by: "dm", act: { type: "leave" } }, owners(["cleric", "wizard"]),
   { by: "Sam", act: { type: "jump", pin: "p-secret" } }, { by: "Sam", act: { type: "jump", pin: "pin9" } },
   jump("Sam", "p-gate"),
   { by: "Sam", send: { t: "history", types: ["jumped", "time"] } },
@@ -79,7 +84,8 @@ test("a place gone stale: a player who goes in is told nothing of it, and the DM
   const res = twin({ ...base(), steps: [
     { by: "dm", act: { type: "enter", pin: "p-tavern", who: ["fighter"] } }, { by: "dm", act: { type: "leave" } },
     (w) => { if (w.variant === "hidden") w.state.parked.tavern.stale = w.state.clock; },
-    { by: "Pat", act: (w) => ({ type: "enter", pin: pinAs(w, "p-tavern"), who: ["fighter"] }) },
+    owners([]), jump("Pat", "p-tavern", { who: ["rogue", "cleric", "wizard"] }),
+    { by: "Pat", act: (w) => ({ type: "enter", pin: pinAs(w, "p-tavern") }) },
   ] }, () => {});
   assert.ok(events(res.hidden, "dm", "placeKept").length === 1 && events(res.plain, "dm", "placeKept").length === 0, "the hidden case happened");
   assert.ok(events(res.hidden, "Pat", "arrived").length >= 2);

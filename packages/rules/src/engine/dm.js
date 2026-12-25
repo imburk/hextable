@@ -693,7 +693,7 @@ export const SETTING_TEXT = {
     off: 'A player whose characters are in another place is sent the band and the table\'s out-of-character talk only, not the scene in play. Use it when watching would spoil the scene.',
   },
   atlasMoves: {
-    players: 'On a map with pins (a continent, a city plan), outside a fight, players move their own characters from pin to pin and in and out of places; the time it takes passes for everyone. Anything over 8 hours is yours to start. The default.',
+    players: 'On a map with pins (a continent, a city plan), outside a fight, players move their own characters from pin to pin, and in and out of places when nobody of the party is left behind; the time it takes passes for everyone. Anything over 8 hours is yours to start. The default.',
     dm: 'Only you move anyone on a map with pins, and in and out of places.',
   },
   strikeFirst: {
