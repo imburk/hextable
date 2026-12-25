@@ -4066,7 +4066,7 @@ function chatSend() {
 const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, show: (spot, id) => showPlace(spot, id), prefs, onMarks: () => { placeMarks(); MILL.sync(); }, quiet: () => MILL.on() });      // the DM's module panel (adventurepanel.js, A6)
 placeMarksOf = () => ADV.marks();
 // #2112: the guide of the Flooded Mill played solo from Play (millstart.js): the goal beside the menu button and a card for each part of the story. In any other game it draws nothing. `busy` only asks (`skipping()` would skip the beats, and it is asked in the middle of one).
-const MILL = initMill({ state: () => S, solo: () => !!T?.solo && !T.readOnly, act, busy: () => TL.busy(), toast, module: (alias) => ADV.copies.get(alias) ?? null, again: (btn, words) => twoTap(btn, words, '', playMill), leave: () => reallyLeave(),       // it replaces the game played: asked with a second tap, as the start screen's button is
+const MILL = initMill({ state: () => S, solo: () => !!T?.solo && !T.readOnly, act, busy: () => TL.busy(), toast, module: (alias) => ADV.copies.get(alias) ?? null, look: (to) => R.lookAt(to.at, to.hexes, clearMap()), again: (btn, words) => twoTap(btn, words, '', playMill), leave: () => reallyLeave(),       // it replaces the game played: asked with a second tap, as the start screen's button is
   retry: () => (T?.undoInfo?.pinsError || T?.undoInfo?.pins?.fight === false ? null : () => T.rewind?.('fight')) });
 // #2125: the outlines of the shop areas this viewer has (shopareas.js).
 function shopAreas() { if (areasFor !== stamp) { areasFor = stamp; R.setAreas(S ? outlines(S, isDM()) : []); } }
