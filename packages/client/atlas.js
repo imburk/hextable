@@ -323,9 +323,9 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       if (f && (!a || !b || (ed.route && !old))) { ed.from = ed.to = ed.route = ed.form = null; return editCard(); }
       if (!f) return card1('Draw a route', `<p class="at-says">${a ? `From ${esc(a.name)}: now tap the pin it goes to.` : 'Tap the pin it starts at.'}</p>`, '');
       const m = !old || old.raw.node === view ? routeMiles({}, n, a, b) : null;
-      return card1(`${a.name} to ${b.name}`, `${choose('mode', 'They go', ROUTE_MODES.map((x) => [x, cap(MODE_WORDS[x] || 'some other way')]))}
+      return card1(`${a.name} to ${b.name}`, `<div class="at-two at-even">${choose('mode', 'They go', ROUTE_MODES.map((x) => [x, cap(MODE_WORDS[x] || 'some other way')]))}${choose('terrain', 'Terrain', [['', 'As the map has it'], ...TRAVEL_TERRAIN.map((x) => [x, cap(x)])])}</div>
         ${amount('How far or how long', [['miles', 'miles'], ['hours', 'hours'], ['minutes', 'minutes']], m ? String(round(m)) : '')}${m ? `<p class="note">Left empty, it is ${round(m)} miles by the map's scale.</p>` : ''}
-        ${choose('terrain', 'Terrain', [['', 'As the map has it'], ...TRAVEL_TERRAIN.map((x) => [x, cap(x)])])}${nameField('Name, if it has one')}`,
+        ${nameField('Name, if it has one')}`,
         btn('ed-route', old ? 'Save' : 'Draw the route', { main: true }) + (old ? btn('ed-unroute', 'Remove the route') : ''));
     }
     if (ed.tool === 'scale') return ed.pts.length < 2 ? card1('Set the scale', `<p class="at-says">${ed.pts.length ? 'Now tap the second one.' : 'Tap two places whose distance you know.'}</p><p class="at-facts">${esc(scaleText())}</p>`, '')

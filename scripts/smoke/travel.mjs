@@ -257,7 +257,7 @@ export async function editor(browser, url, label, opts) {
   });
 }
 
-async function table(browser, url) {
+export async function table(browser, url) {
   await scenario('travel: a hosted table, a player on a phone', async (run) => {
     const dir = process.env.SMOKE_SHOTS;
     const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } }), phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -307,6 +307,13 @@ async function table(browser, url) {
         await wait(phone, () => /The back stair/.test(document.getElementById('at-pins').innerHTML), null, 10000);
         await host.locator('#at-pins [data-pin]', { hasText: 'The back stair' }).first().click(); await click('#at-card [data-at="ed-unpin"]'); await click('#at-card [data-at="ed-unpin"]');
         await wait(phone, () => !/The back stair/.test(document.getElementById('at-pins').innerHTML), null, 10000);
+        // A map added at a hosted table is the table's file, is in the atlas saved from it, and is nothing the player is sent.
+        await host.setInputFiles('#at-file', PNG('salt-marsh.png', 500, 400)); await click('#at-card [data-at="ed-add"]');
+        await wait(host, () => document.getElementById('at-pic').naturalWidth === 500 && !document.getElementById('at-pic').hidden, null, 15000);
+        const got = host.waitForEvent('download', { timeout: 20000 }); await click('#at-card [data-at="ed-save"]');
+        const file = JSON.parse(readFileSync(await (await got).path(), 'utf8')), n = file.nodes.find((x) => x.name === 'Salt marsh');
+        if (!n || !file.assets[n.image]?.data) throw new Error('the saved atlas has not the new map with its picture');
+        if (frames.some((f) => /salt.marsh/i.test(f))) throw new Error('the player was sent the map just added');
         await click('#at-close');
       });
       await run.do('a journey: the player follows it, with none of the DM\'s buttons; at the port their atlas opens itself', async () => {

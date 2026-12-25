@@ -54,7 +54,7 @@
 #atlas .at-pin.at-draft { pointer-events: none; } .at-pin.at-draft b { background: var(--good); }
 .at-field { display: grid; gap: 3px; min-width: 0; font-size: 14px; } .at-field > span { color: var(--muted); }
 .at-field :is(input, select) { width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; font: inherit; font-size: 16px; text-overflow: ellipsis; }
-.at-two { display: grid; grid-template-columns: 3fr 2fr; gap: 8px; align-items: end; }
+.at-two { display: grid; grid-template-columns: 3fr 2fr; gap: 8px; align-items: end; } .at-two.at-even { grid-template-columns: 1fr 1fr; }
 .at-wrong { color: var(--bad); font-weight: 700; }
 .at-acts :is([data-at="ed-home"], [data-at="ed-unpin"], [data-at="ed-unroute"], [data-at="ed-unmap"]) { flex: 1 1 30%; }
 /* The road scene's header: how far they are, and the atlas. */
