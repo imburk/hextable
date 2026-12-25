@@ -158,6 +158,8 @@ const SENSE2 = [
   { pre: places, a: { type: "leave" } },
   { pre: (s) => { places(s); apply(s, { type: "leave" }, DM); }, a: { type: "enter", pin: "p" } },
   { pre: (s) => { places(s); apply(s, { type: "leave" }, DM); }, a: { type: "jump", pin: "p2", minutes: 5 } },
+  // The atlas editor (W5b): a pin put on the navigation node above.
+  { pre: places, a: { type: "atlasEdit", op: "pin", do: "add", node: "top", at: [5, 5], name: "The mill" } },
   // A journey (W6): begun, moved on, and ended, on a route from the map in play to the navigation node above.
   { pre: road, a: { type: "journey", route: "way" } },
   { pre: (s) => { road(s); apply(s, { type: "journey", route: "way" }, DM); }, a: { type: "journeyStep", hours: 1 } },

@@ -4,7 +4,8 @@
 //
 //   s.world:  null | { id, version, hash, root, nodes: { [id]: node }, routes, tables, came? }
 //             node: { id, kind: 'nav' | 'map' | 'scene' | 'vessel', name?, scale?, parent?, pins?, entries?, terrain?, added? }
-//             (the index of the world the DM imported, W3; a node made in play by `nodeAdd` carries `added: true`).
+//             (the index of the world the DM imported, W3; a node made in play by `nodeAdd` carries `added: true`, and so do
+//             the places, pins and routes drawn by `atlasEdit`, with `edited: true` on what it changed: engine/atlasedit.js).
 //             `came` is the engine's own note of the entry the party last arrived by at each battle node, for a reset;
 //             `at` is the pin each creature on a navigation node stands at, `{ [creature id]: pin id }`: the spec's `e.pin`,
 //             kept here and not on the creature because a party creature's record is sent to players whole, and a pin's
@@ -77,9 +78,11 @@ export function depthOf(s, id) {
 }
 
 // An id for a node made in play, from its name: lower-case kebab, `-2` and on for a clash (Decision 13).
-export function nodeIdFor(s, name) {
-  const base = String(name).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'place';
-  const taken = (id) => !!nodeOf(s, id) || !!parkedOf(s, id) || ['__proto__', 'constructor', 'prototype'].includes(id);
+// A place players were given a number for keeps its id though it was removed (`s.known`, known.js): another of its name
+// must not be known to them because the first was.
+export const nodeIdFor = (s, name) => idFrom(name, (id) => !!nodeOf(s, id) || !!parkedOf(s, id) || (Array.isArray(s.known?.nodes) && s.known.nodes.includes(id)) || ['__proto__', 'constructor', 'prototype'].includes(id), 'place');
+export function idFrom(name, taken, fallback) {
+  const base = String(name).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 40).replace(/-+$/, '') || fallback;
   if (!taken(base)) return base;
   for (let i = 2; ; i++) if (!taken(`${base}-${i}`)) return `${base}-${i}`;
 }
