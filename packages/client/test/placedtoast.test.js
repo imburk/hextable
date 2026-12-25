@@ -11,6 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '../placeaim.js'), join(tmp, 'placeaim.js'));
 cpSync(join(here, '../../../package.json'), join(tmp, 'package.json'));
+await import(pathToFileURL(join(tmp, 'shared/content/index.js')));       // first, as the app loads it (the content's own import cycle)
 const { placedWords } = await import(pathToFileURL(join(tmp, 'placeaim.js')));
 
 test('on the ground only the name is said', () => {
