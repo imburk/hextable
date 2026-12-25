@@ -1263,7 +1263,7 @@ export class Editor {
         <form class="ed-row" data-for="level" id="ed-addlevel"><input id="ed-lname" maxlength="40" placeholder="New level name" autocomplete="off"><input id="ed-lfeet" type="number" step="5" value="10" aria-label="Height in feet" class="feet"><button type="submit">Add level</button></form>
         <div class="ed-row" data-for="level"><label class="check">Light <select id="ed-llight" aria-label="Light on this level"><option value="bright">Bright (daylight, a lit hall)</option><option value="dim">Dim (dusk, moonlight)</option><option value="dark">Dark (a cave at night)</option><option value="daylight">Outdoors (follows the hour)</option></select></label></div>
         <div class="ed-row" data-for="level"><button type="button" id="ed-unlevel">Delete this level</button><label class="check"><input type="checkbox" id="ed-all"> Show levels above</label></div>
-        <div class="ed-row" data-for="file"><button type="button" id="ed-new-square">New square map</button><button type="button" id="ed-new-hex">New hex map</button><button type="button" id="ed-export">Export map</button><button type="button" id="ed-import">Import map</button><input type="file" id="ed-file" accept=".json,application/json" hidden>
+        <div class="ed-row" data-for="file"><button type="button" id="ed-new-square">New square map</button><button type="button" id="ed-new-hex">New hex map</button><button type="button" id="ed-export">Export map</button><button type="button" id="ed-import">Import map</button><button type="button" id="ed-savemodule">Save as module</button><input type="file" id="ed-file" accept=".json,application/json" hidden>
           <button type="button" id="ed-uvtt">Import Universal VTT</button><input type="file" id="ed-uvttfile" accept=".dd2vtt,.df2vtt,.uvtt,.json" hidden></div>
         <div class="ed-row" data-for="file"><select id="ed-stock" aria-label="Stock map">${STOCK_MAPS.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select><button type="button" id="ed-stockgo">Start on this map</button></div>
         <p class="ed-sub" data-for="file" id="ed-stocktext"></p>
@@ -1322,6 +1322,8 @@ export class Editor {
     $('ed-stock').onchange = stockText; stockText();
     $('ed-stockgo').onclick = (ev) => this.#sure(ev.currentTarget, () => this.stock($('ed-stock').value));
     $('ed-export').onclick = () => this.export();
+    // The whole game's preparation as a module file (adventureexport.js, adventure-module.md A9): loaded only when asked for.
+    $('ed-savemodule').onclick = async (ev) => { const btn = ev.currentTarget; (await import('./adventureexport.js')).openSaveModule({ state: () => this.S, isDM: () => this.isDM(), assets: this.assets?.(), back: () => btn.focus({ preventScroll: true }) }); };
     $('ed-import').onclick = () => $('ed-file').click();
     $('ed-uvtt').onclick = () => $('ed-uvttfile').click();
     $('ed-uvttfile').onchange = (ev) => { const f = ev.target.files[0]; ev.target.value = ''; this.importUvtt(f); };
