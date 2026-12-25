@@ -415,7 +415,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const watch = isDM() ? '' : watchingText(s);
     if (band.textContent !== watch) band.textContent = watch;
     band.hidden = !watch;
-    const now = isDM() ? s.place ?? null : at?.here ?? (s.journey ? '@road' : null), first = lastPlace === undefined, went = now !== lastPlace && !(lastPlace === null && s.map?.id === lastMap);      // the map in play made a place of the atlas (`keep`) is no move
+    const now = isDM() ? s.place ?? null : at?.here ?? (s.journey ? '@road' : null), first = lastPlace === undefined, went = now !== lastPlace && !(isDM() && lastPlace === null && !s.map?.holding && s.map?.id === lastMap);      // the map in play made a place of the atlas (`keep`) is no move
     lastPlace = now; lastMap = s.map?.id ?? null;
     if (at?.here && !at.journey) { const g = at.groups.find((x) => x.node === at.here); lastSeen = { node: at.here, ...(g?.pin ? { pin: g.pin } : {}) }; }
     if (!at) { if (shown) show(false); return chipNow(); }
