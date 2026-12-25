@@ -36,6 +36,7 @@ const REGISTRY = {
   nextaims: ['nextaims'],
   cancelaim: ['cancelaim'],
   nametap: ['nametap'],       // #1881
+  'nametap-large': ['nametap-large'],       // #2155: nametap's third run
   lobbywait: ['lobbywait', 'firststeps'],       // #1889; #2109
   turnsheet: ['turnsheet'],       // #2020 (T1a, T1b)
   menu: ['menu'],       // #2063 (docs/specs/menu.md, M1 and M2)
