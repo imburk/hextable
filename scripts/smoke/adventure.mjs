@@ -7,6 +7,8 @@ import { sleep, scenario, wait, waitShown, open, openTab, openMenu, closeMenu, c
 import { readModuleZip, writeModuleZip } from '../../packages/client/modulezip.js';
 import { run as adventure } from '../adventure.mjs';
 import { PREGEN_SHEETS } from '../../packages/rules/src/content/index.js';
+import { newMap } from '../../packages/rules/src/map.js';
+import { col, gridOf } from '../../packages/rules/src/grid.js';
 
 // ---------- adventure modules, solo and at a table (docs/specs/adventure-module.md, Decisions 6 and 7, build rows A4 and A5) ----------
 // At 1280x800 and at 390x844 with touch: the worked example (examples/adventures/flooded-mill/, built into a zip here by scripts/adventure.mjs) is read from a file in the lobby and
@@ -792,7 +794,70 @@ async function nightPass(browser, url, label, opts) {
   });
 }
 
+// ---------- Save as module (A9, adventureexport.js) ----------
+// A DM's painted map with a handout and three hidden goblins is saved from the editor, and the file is started as a new solo game on a device with nothing kept: the goblins are in the same room, hidden.
+async function savePass(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, tag = touch ? 'phone' : 'wide';
+    const dir = process.env.SMOKE_SHOTS; if (dir) mkdirSync(dir, { recursive: true });
+    const ctx = await browser.newContext(opts), fresh = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage(), next = await fresh.newPage();
+      run.watch(page); run.watch(next);
+      const tap = (sel) => (touch ? page.tap(sel) : page.click(sel));
+      const room = ['3,0', '4,0', '5,0', '3,1', '4,1'], tiles = {};
+      for (const h of gridOf({ grid: 'hex' }).range({ q: 0, r: 0 }, 6)) tiles[col(h)] = { t: 'stone' };
+      const map = newMap({ id: 'new-map', name: 'The old cellar', levels: [{ id: 'ground', name: 'Ground', z: 0, tiles }], regions: [{ id: 'cellar', name: 'Cellar', level: 'ground', hexes: room, revealed: false }], starts: [{ q: -2, r: 0, z: 0 }] });
+      let file;
+
+      await run.do('the DM paints a map, writes a handout, hides three goblins and saves them as a module from the editor', async () => {
+        await open(page, url);
+        await tap('#lobby-solo'); await wait(page, () => window.hextable?.state?.entities);
+        await page.evaluate(async ([m]) => {
+          const h = window.hextable, idle = () => h.timeline.whenIdle();
+          const canvas = document.createElement('canvas'); canvas.width = canvas.height = 8; canvas.getContext('2d').fillRect(0, 0, 4, 4);
+          const asset = (await h.assets.upload(new File([await new Promise((res) => canvas.toBlob(res, 'image/png'))], 'deed.png', { type: 'image/png' }))).id;
+          for (const a of [{ type: 'loadMap', map: m }, { type: 'handout', handout: { title: 'The deed', text: 'Signed in red.', asset } }, ...[3, 4, 5].map((q) => ({ type: 'spawn', monster: 'goblin-warrior', at: { q, r: 0, z: 0 }, hidden: true }))]) { await idle(); h.act(a); }
+        }, [map]);
+        await wait(page, () => Object.values(window.hextable.state.entities).filter((e) => e.tpl === 'goblin-warrior' && e.hidden && e.pos.q >= 3).length === 3 && window.hextable.state.handouts.length === 1);
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
+        await openMenu(page, ['dm', 'map']); await tap('#dm-edit'); await waitShown(page, '#editor');
+        await tap('#ed-tools [data-tool="file"]');
+        await tap('#ed-savemodule'); await waitShown(page, '#savemod-go', true, 15000);
+        await page.fill('#savemod input[name="title"]', 'The Old Cellar');
+        await page.fill('#savemod textarea[name="readAloud"]', 'It is damp.');
+        const [down] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), tap('#savemod-go')]);
+        if (down.suggestedFilename() !== 'the-old-cellar.hextable-adventure.zip') throw new Error(down.suggestedFilename());
+        file = { name: down.suggestedFilename(), mimeType: 'application/zip', buffer: readFileSync(await down.path()) };
+        const read = await readModuleZip(new Uint8Array(file.buffer));
+        if (!read.ok || read.found.join() !== 'a-1' || read.data.handouts[0].asset !== 'a-1') throw new Error(`the handout's picture is not in the file: ${JSON.stringify(read.problems ?? read.found)}; ${await text(page, '#savemod-said')}`);
+        const thumbs = await page.$$eval('#savemod button', (l) => l.map((b) => b.getBoundingClientRect().height));
+        if (thumbs.some((h) => h < 44)) throw new Error(`a button is under 44 px: ${thumbs}`);
+        if (!(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))) throw new Error('the page scrolls sideways');
+        if (dir) await page.screenshot({ path: `${dir}/adventure-save-${tag}.png` }).catch(() => {});
+      });
+
+      await run.do('the file starts a new solo game, and the goblins are in the same room, hidden', async () => {
+        await open(next, url);
+        await waitShown(next, '#lobby-module');
+        const [fc] = await Promise.all([next.waitForEvent('filechooser'), touch ? next.tap('#lobby-module') : next.click('#lobby-module')]);
+        await fc.setFiles(file);
+        await waitShown(next, '#mi-go', true, 20000);
+        await (touch ? next.tap('#mi-go') : next.click('#mi-go'));
+        await wait(next, () => window.hextable?.state?.campaign?.modules?.['the-old-cellar'], null, 20000);
+        const r = await next.evaluate(() => {
+          const st = window.hextable.state, rats = Object.values(st.entities).filter((e) => e.tpl === 'goblin-warrior' && e.enc === 'the-old-cellar/cellar');
+          return { n: rats.length, hidden: rats.every((e) => e.hidden), at: rats.map((e) => `${e.pos.q},${e.pos.r}`).sort(), room: st.map.regions.find((x) => x.id === 'cellar')?.hexes };
+        });
+        if (r.n !== 3 || !r.hidden || !r.at.every((k) => r.room?.includes(k))) throw new Error(JSON.stringify(r));
+      });
+    } finally { await ctx.close(); await fresh.close(); }
+  });
+}
+
 export default async function (browser, url) {
+  await savePass(browser, url, 'adventure save: wide', { viewport: { width: 1280, height: 800 } });
+  await savePass(browser, url, 'adventure save: phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await pass(browser, url, 'adventure: wide', { viewport: { width: 1280, height: 800 } });
   await pass(browser, url, 'adventure: phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await panelPass(browser, url, 'adventure panel: wide', { viewport: { width: 1280, height: 800 } });

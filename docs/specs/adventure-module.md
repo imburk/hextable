@@ -1726,6 +1726,16 @@ joined, five skeletons in the barracks did not, nothing said so, and the fight c
 - **One tap brings them in.** `joinFight` takes `foes: [ids]` (DM only; each must be a foe `standingOut` names, else the whole action is refused and changes nothing): the creatures the DM hid are shown, the place is shown (anyone else waiting in it joins), and each still outside rolls Initiative. It is what the desk's Show it did in several steps, now one action, one undo. The desk (`adventurepanel.js`, `foesOut`) groups the same foes by place and offers "Show it" or "Bring them in", "End the fight" and "Not now"; the to-do card "Foes still stand" is text only (client/test/todocards.test.js pins the actions `todo.js` may send to harm, mend, condition, setAc and todoDone), so the tap is the desk's. The #1814 card for a module's own foes is replaced by this one, which reads the same state the engine does and works with no module.
 - **Hidden information.** A foe the party does not know of leaves players the same bytes whether it is there or not: `packages/server/test/twin-left-out.test.js` plays the call, the close and two rounds in two worlds (a staged Ogre in the barracks, or nobody) and fails if either note reaches a player. Not built: after the close, one tap on the desk that shows the room and starts the next fight; the DM does it by hand (Map, sight and light, then Call for initiative).
 
+### Build notes: A9 (Save as module, #2164)
+
+`packages/client/adventureexport.js`; the menu item is in the map editor's **Map file** row (a DM's screen only). What was settled, open to the owner:
+
+- **What is saved:** the map in play (no `seen`, no play record on objects, no glyphs; `revealed` rooms stay as the DM has them), every handout with nobody shown it, the scene there is with its people (`start.scene` only if it is open), the living hidden foes with an SRD stat block, one encounter for each region (`stage: 'start'`, each creature on its own cell), the table's settings and clock. Light is in the map document. Read-aloud and notes are one note at the party's first start.
+- **Not saved, and said on the screen:** foes the players can see, homebrew, summoned or hand-typed creatures, parked places, pictures that cannot be read. Characters, homebrew packs, markets and the atlas are never in it.
+- **The manifest** says `content: 'private'`, `licence: all-rights-reserved`, edition 1, `one-shot`. Saving again under the same name is edition 1 again; the author raises it by hand.
+- **Pictures** are drawn to a canvas and saved again, because the server's `connect-src` lets no script fetch a `blob:` address: the bytes differ from the file uploaded.
+- **Checked before it is written:** `lintAdventure`, and `startAdventure` in a game thrown away (the four ready heroes).
+
 ## Hostile file tests
 
 Each is a test in `modulezip.test.js`, `adventure.test.js` or the server's tests.
