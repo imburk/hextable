@@ -83,3 +83,24 @@ test('the words: times, how far, the log, the watching band', () => {
   const S = { watching: { mode: 'live', at: ['pl2'] }, atlas: { here: 'pl1', nodes: { pl1: { name: 'the keep' }, pl2: { name: 'the port city' } } }, entities: { a: { side: 'party', name: 'Ada' }, b: { side: 'party', name: 'Brenna' }, g: { side: 'foe', name: 'Goblin' } } };
   assert.equal(TR.watchingText(S), 'Watching Ada and Brenna at the keep. Your characters are at the port city. What you watch is not what they know.');
 });
+
+test('a place that is stale, or goes stale on the way, is asked about however they arrive, and never answered for the DM', () => {
+  const far = play({ type: 'loadMap', node: 'keep' }, { type: 'loadMap', node: 'port' }, { type: 'advanceTime', minutes: 1440 * 9 }, { type: 'journey', route: 'road', dir: 'back' });
+  const end = (s, arrive, more) => { const c = structuredClone(s); return { ...apply(c, { type: 'journeyEnd', arrive, ...more }, DM), state: c }; };
+  assert.equal(TR.staleDays(end(far, 'now')), null, 'nine days: nothing to ask');
+  apply(far, { type: 'advanceTime', minutes: 1440 }, DM); apply(far, { type: 'advanceTime', minutes: 1440 }, DM);
+  assert.equal(far.parked.keep.stale !== null, true);
+  for (const how of ['now', 'time']) { assert.equal(TR.staleDays(end(far, how)), 11, how); assert.equal(end(far, how, { stale: 'keep' }).ok, true); }
+  assert.equal(TR.staleDays({ ok: false, error: 'Nobody is on a journey.' }), null);
+});
+
+test('a player is sent the size a map\'s pins are counted in, so both seats put a pin on the same spot', () => {
+  const s = play({ type: 'loadMap', node: 'keep' }), dm = TR.atlasOf(s, true).nodes.continent, pl = Object.values(TR.atlasOf(player(s), false).nodes).find((n) => n.kind === 'nav');
+  assert.deepEqual(pl.size, [4000, 3000]); assert.deepEqual(pl.size, dm.size); assert.deepEqual(pl.pins[0].at, dm.pins[0].at);
+});
+
+test('a split party is told pin by pin', () => {
+  const pins = [{ id: 'g', name: 'the gate' }, { id: 'q', name: 'the quay' }], at = { a: 'g', b: 'q', c: 'q', d: null }, say = (ids) => TR.standText(ids, (id) => at[id], pins, (id) => id.toUpperCase());
+  assert.equal(say(['a', 'b', 'c']), 'A is at the gate; B and C are at the quay');
+  assert.equal(say(['b', 'c']), 'B and C are at the quay'); assert.equal(say(['d']), 'D is here'); assert.equal(say(['a', 'd']), 'A is at the gate; D is at no pin');
+});

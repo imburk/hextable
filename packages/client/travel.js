@@ -89,6 +89,14 @@ export function markersOn(at, mapId) {
   }
   return out;
 }
+// Where the party stands on the map in play, a clause for each pin: "Ada is at The gate; Brenna and Cole are at The quay". `pinAt` gives a creature's pin id or null.
+export function standText(ids, pinAt, pins, name) {
+  const by = new Map();
+  for (const id of ids) { const p = pins.find((q) => q.id === pinAt(id)) ?? null; by.set(p, [...(by.get(p) ?? []), id]); }
+  return [...by].map(([p, who]) => `${andList(who.map(name))} ${who.length === 1 ? 'is' : 'are'} ${p ? `at ${p.name}` : by.size > 1 ? 'at no pin' : 'here'}`).join('; ');
+}
+// The engine's question about a place left for long (places.js `staleQuestion`), read from its refusal: the days, or null when it refuses for something else or not at all.
+export const staleDays = (r) => (r && !r.ok && /\(stale: /.test(r.error ?? '') ? Number(/has been left for (\d+) days/.exec(r.error)?.[1] ?? 0) : null);
 // The lines to draw on a map: a route whose two ends stand at two different pins of it.
 export function linesOn(at, mapId) {
   return at.routes.flatMap((r) => {

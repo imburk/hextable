@@ -820,7 +820,7 @@ is not listed here:
 | Thing | A player is sent |
 |---|---|
 | The world | its `name` once any node is known to them |
-| Nodes | only **known** nodes: visited by a party creature, or shown with `showPlace`, and the ancestors of those. Each as `{ id, name, kind, scale, parent?, image?, pins? }` with an **id given when first known** (`pl1`, `pl2`, ... in that order), never the pack's id, as scenes number theirs (`scenes.js`). A navigation node's picture asset is sent with it, so the server lets them fetch it (M9) |
+| Nodes | only **known** nodes: visited by a party creature, or shown with `showPlace`, and the ancestors of those. Each as `{ id, name, kind, scale, parent?, image?, size?, pins? }` with an **id given when first known** (`pl1`, `pl2`, ... in that order), never the pack's id, as scenes number theirs (`scenes.js`). A navigation node's picture asset is sent with it, so the server lets them fetch it (M9) |
 | Pins | of a known navigation node: those that lead to known nodes, and those the DM shows; renumbered, without `battle` |
 | Entries | of a known battle node: those a party creature arrived by, those of kind `gate`, `dock` or `circle` whose cells the party has seen, and those the DM shows; by name and kind, renumbered; never `near` or `far` |
 | Routes | only those travelled or shown, between known nodes, with `mode`, `miles`, `hours` or `minutes`; never `encounters`, tables or `wayside` |
@@ -1122,7 +1122,8 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
   tools **(design choice)**; DM tools has the world file, the button and `atlasMoves`.
 - **Times and refusals are the engine's**: the DM's card tries the action on a copy and shows the minutes it takes or asks for the ones it needs. A player's view holds no scale, so a player is told a time only for a route they were shown.
 - **Take the party there** (`loadMap { node }`, no time passing) is on every pin and place for the DM. From a map that is no place of the atlas it asks twice, since that map is lost, and offers "Keep this map as a place" (`nodeAdd { here }`).
-- **A stale place** is asked about where its button would be: as they left it, or put back as prepared. "Edit" is not offered (the DM keeps it and edits it there).
+- **A stale place** is asked about where its button would be: as they left it, or put back as prepared. An arrival by "Arrive now" or "Skip to the arrival" asks the same. "Edit" is not offered (the DM keeps it and edits it there).
+- **A navigation map's `size`** is sent to players with its pins (`view-places.js`, the one rules line of this stage): pins are counted in it, and a picture whose own pixels differ put a player's pins elsewhere than the DM's.
 - **A player's Go in and Go out** are offered only when nobody of the party would be left behind, as the engine rules (W5).
 - **A pace chosen on the way** goes with the next stretch, so that choosing one passes no time.
 - **The world file** is loaded from DM tools, Map, with the linter's sentences under the button; the Packs screen does not list worlds yet.

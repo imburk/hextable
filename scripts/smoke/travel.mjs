@@ -42,7 +42,8 @@ export function pack() {
       { id: 'ferry', name: 'The ferry', node: 'port', from: 'p-gate', to: 'p-quay', mode: 'boat', minutes: 20 },
     ],
     tables: [], maps: { 'keep-map': k, 'tavern-map': t },
-    assets: { a1: { kind: 'image', data: picture(900, 640, [126, 150, 96], [70, 112, 140]) }, a2: { kind: 'image', data: picture(800, 600, [176, 160, 128], [70, 112, 140]) } },
+    // The continent's picture is half the size its pins are counted in, as a DM who shrinks a picture leaves it.
+    assets: { a1: { kind: 'image', data: picture(450, 320, [126, 150, 96], [70, 112, 140]) }, a2: { kind: 'image', data: picture(800, 600, [176, 160, 128], [70, 112, 140]) } },
   };
 }
 const FILE = () => ({ name: 'river.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(pack())) });
@@ -69,7 +70,7 @@ async function load(page, press) {
   await page.locator('#dm-atlas-load').scrollIntoViewIfNeeded();
   await page.setInputFiles('#dm-atlas-file', FILE());
   await waitShown(page, '#atlas', true, 20000);
-  await wait(page, () => document.getElementById('at-pic').naturalWidth === 900 && !document.getElementById('at-pic').hidden, null, 15000);
+  await wait(page, () => document.getElementById('at-pic').naturalWidth === 450 && !document.getElementById('at-pic').hidden, null, 15000);
   await press('[data-pin="p-keep"]');
   await press('#at-card [data-at="cut"]'); await cardSays(page, 'this map is lost'); await press('#at-card [data-at="cut"]');
   await at(page, 'keep');
@@ -127,6 +128,15 @@ async function solo(browser, url, label, opts) {
         await waitShown(page, '#atlas');
         await press('#at-places'); await cardSays(page, 'kept as they left it'); await shot('6-places'); await sound(page, 'the places');
       });
+      await run.do('back to the keep after twelve days: "Arrive now" asks what became of it, and arrives with the DM\'s answer', async () => {
+        for (let i = 0; i < 12; i++) { const t = await page.evaluate(() => window.hextable.state.clock); await page.evaluate(() => window.hextable.act({ type: 'advanceTime', minutes: 1440 })); await wait(page, (x) => window.hextable.state.clock === x + 1440, t, 10000); }
+        await press('#at-card [data-at="back"]'); await press('#at-card [data-at="way"][data-route="road"]'); await press('#at-card [data-at="setout"]');
+        await wait(page, () => !!window.hextable.state.journey && !window.hextable.timeline.busy(), null, 15000);
+        await press('#sc-journey button'); await press('#at-card .at-more summary'); await press('#at-card [data-at="now"]');
+        await cardSays(page, 'Is it as they left it?'); await shot('7-stale'); await sound(page, 'the question');
+        if (!(await page.evaluate(() => !!window.hextable.state.journey && window.hextable.state.parked.keep.stale !== null))) throw new Error('it was answered for the DM');
+        await press('#at-card [data-at="now"][data-stale="reset"]'); await at(page, 'keep');
+      });
     } finally { await ctx.close(); }
   });
 }
@@ -161,7 +171,12 @@ async function table(browser, url) {
         const pins = await phone.$$eval('#at-pins [data-pin]', (l) => l.map((p) => p.getAttribute('aria-label')));
         if (pins.length !== 1 || !pins[0].startsWith('The keep')) throw new Error(`the player's pins: ${pins.join(' | ')}`);
         if (await phone.locator('#at-card [data-at="way"], #at-card [data-at="leave"], #at-card [data-at="cut"]').count()) throw new Error('the player is offered what is the DM\'s');
-        await wait(phone, () => document.getElementById('at-pic').naturalWidth === 900, null, 15000);
+        await wait(phone, () => document.getElementById('at-pic').naturalWidth === 450, null, 15000);
+        const spot = () => { const q = document.getElementById('at-pic').getBoundingClientRect(), p = [...document.querySelectorAll('#at-pins [data-pin]')].find((x) => x.getAttribute('aria-label').startsWith('The keep')).getBoundingClientRect(); return [(p.left + p.width / 2 - q.left) / q.width, (p.top + p.height / 2 - q.top) / q.height]; };
+        await click('#btn-atlas'); await wait(host, () => !document.getElementById('at-pic').hidden);
+        const [a, b] = [await host.evaluate(spot), await phone.evaluate(spot)];
+        if (Math.hypot(a[0] - 210 / 900, a[1] - 160 / 640) > 0.01 || Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.01) throw new Error(`the keep's pin on the picture: the DM's ${a}, the player's ${b}`);
+        await click('#at-close');
         await shot('1-atlas'); await sound(phone, 'the player\'s atlas');
       });
       await run.do('a journey: the player follows it, with none of the DM\'s buttons; at the port their atlas opens itself', async () => {
@@ -181,6 +196,7 @@ async function table(browser, url) {
         await gate().tap(); await tap('#at-card [data-at="jump"]');
         await wait(host, (i) => window.hextable.state.world.at[i] === 'p-gate' && window.hextable.state.world.at.fighter !== undefined, me, 15000);
         await wait(phone, () => [...document.querySelectorAll('#at-pins [data-pin]')].filter((p) => / here$/.test(p.getAttribute('aria-label'))).length === 2, null, 15000);
+        await click('#at-card [data-at="back"]').catch(() => {}); await wait(host, () => / is at The town gate; .* are at The harbour tavern\.|are at The harbour tavern; .* is at The town gate\./.test(document.getElementById('at-card').textContent), null, 10000);
         await shot('4-split'); await sound(phone, 'the split party');
         if (await shown(phone, '#at-card [data-at="leave"]')) throw new Error('one player is offered to take the table out of the city');
         const rule = (v) => host.evaluate((x) => { const e = document.getElementById('dm-atlas-moves'); e.value = x; e.dispatchEvent(new Event('change')); }, v);
