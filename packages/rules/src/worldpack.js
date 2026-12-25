@@ -20,6 +20,7 @@ import { canonical, sha256 } from './content/packs.js';
 import { MONSTERS } from './content/index.js';
 import { STOCK_MAPS } from './content/maps/index.js';
 import { assetRefs } from './handouts.js';
+import { translate } from './known.js';
 
 // The limits **(design choice)** (Decision 2): 4 MB as JSON, pictures included; 300 places; 60 battle maps; 100 pins a
 // place; 500 routes; 50 encounter tables of up to 100 rows; places nest 8 deep; names 60 letters; texts 1,500 letters.
@@ -571,7 +572,16 @@ export function needsMap(s, a, stored) {
 }
 // The action with the pack's map in it: a `map` the client put in is dropped first, then the pack's put in where needed.
 // A new object: the action given is not changed.
-export function fillMap(s, a, stored) {
+// `role`: a player names a pin by the id they were given (known.js), so it is read as the engine will read it (`translate`); and no `map` a player sends is ever kept, a place made at the
+// table included. An id that is nothing to them is left for the engine to refuse.
+export function fillMap(s, a, stored, role = 'dm') {
+  if (role !== 'dm' && isRec(a) && ['enter', 'leave'].includes(a.type)) {
+    const { map, ...bare } = a, nothing = {};
+    let real;
+    try { real = translate(s, bare, () => { throw nothing; }); } catch (err) { if (err === nothing) return bare; throw err; }
+    const { key } = needsMap(s, real, stored);
+    return key ? { ...bare, map: structuredClone(stored.maps[key]) } : bare;
+  }
   const need = needsMap(s, a, stored);
   if (!need.touch) return a;
   const { map, ...rest } = a;

@@ -501,9 +501,9 @@ test("every field on a creature that names another creature is one a move betwee
 });
 
 test("every new action has a label, belongs to one module, and the hidden-ids walk finds `who`", () => {
-  for (const t of ["enter", "leave", "goTo", "forgetPlace", "keepPlace", "resetPlace", "nodeAdd"]) assert.ok(ACTION_TYPES.includes(t), t);
+  for (const t of ["enter", "leave", "jump", "goTo", "forgetPlace", "keepPlace", "resetPlace", "nodeAdd"]) assert.ok(ACTION_TYPES.includes(t), t);
   const s = atKeep();
-  for (const t of ["enter", "leave", "goTo", "forgetPlace", "keepPlace", "resetPlace", "nodeAdd"]) {
+  for (const t of ["enter", "leave", "jump", "goTo", "forgetPlace", "keepPlace", "resetPlace", "nodeAdd"]) {
     const d = describeStep({ type: t }, [], s, s);
     assert.ok(!/\(an action\)$/.test(d.label), `${t} has a label: ${d.label}`);
   }

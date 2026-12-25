@@ -187,6 +187,7 @@ const TEMPLATES = [
   { type: "leave", who: ["wizard"] },
   { type: "goTo", node: "x", who: ["wizard"] },
   { type: "forgetPlace", node: "x" },
+  { type: "jump", pin: "x", who: "fighter", minutes: 5 },
   { type: "keepPlace", node: "x" },
   { type: "resetPlace", node: "x" },
   { type: "nodeAdd", node: { name: "A place", kind: "map", parent: "x" }, here: true },

@@ -92,7 +92,7 @@ function places(s) {
   apply(s, { type: "nodeAdd", node: { name: "Here", kind: "map" }, here: true }, DM);
   apply(s, { type: "nodeAdd", node: { name: "There", kind: "map" }, map: structuredClone(s.map) }, DM);
   if (!s.world) return;
-  s.world.nodes.top = { id: "top", kind: "nav", name: "Top", pins: [{ id: "p", name: "Here", to: "here" }] };
+  s.world.nodes.top = { id: "top", kind: "nav", name: "Top", pins: [{ id: "p", name: "Here", to: "here" }, { id: "p2", name: "Elsewhere" }] };
   if (s.world.nodes.here) s.world.nodes.here.parent = "top";
 }
 const SENSE2 = [
@@ -156,6 +156,7 @@ const SENSE2 = [
   { pre: places, a: { type: "goTo", node: "there" } },
   { pre: places, a: { type: "leave" } },
   { pre: (s) => { places(s); apply(s, { type: "leave" }, DM); }, a: { type: "enter", pin: "p" } },
+  { pre: (s) => { places(s); apply(s, { type: "leave" }, DM); }, a: { type: "jump", pin: "p2", minutes: 5 } },
   { pre: places, a: { type: "keepPlace", node: "there" } },
   { pre: places, a: { type: "forgetPlace", node: "there" } },
   { pre: places, a: { type: "place", who: ["rogue"], node: "there" } },

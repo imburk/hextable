@@ -3,9 +3,9 @@
 // keepPlace, resetPlace, nodeAdd and place { node } (through engine/dm.js). The state's fields and the pure parts
 // (arrivals, who goes with whom, what becomes of an effect, stale places) are in places.js.
 //
-// Every action here is the DM's (players moving their own group under `atlasMoves` is W5, with the player ids of W4),
-// is refused in a fight, and checks everything before it changes anything.
-import { effectsOf, endEffect, LEAVING, tick } from '../durations.js';
+// `jump` goes between the pins of the navigation node in play (W5; its times are travelrules.js). Every action here is the DM's, but `jump`, `enter` and `leave` on a navigation node are a
+// player's too for their own characters, under the table rule `atlasMoves` (`mayMove`). Each is refused in a fight, and checks everything before it changes anything.
+import { effectsOf, endEffect, LEAVING, MOST_MINUTES, tick } from '../durations.js';
 import { holdingMap, lintMap, migrateMap } from '../map.js';
 import { key } from '../grid.js';
 import { concealed } from '../space.js';
@@ -14,9 +14,11 @@ import {
   nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS,
 } from '../places.js';
 import { indexProblem } from '../worldpack.js';
-import { showPlace as makeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
+import { knownOf, showPlace as makeKnown, showRoute as routeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
+import { DAY_MINUTES, routeMinutes, routesBetween, scaleMinutes } from '../travelrules.js';
+import { RuleError } from '../rng.js';
 import { sightRule, unknown } from '../vision.js';
-import { able, control, endRest, ent, fail, up } from './shared.js';
+import { able, control, controllerOf, endRest, ent, fail, up } from './shared.js';
 import { aloft, lookAround, nearObject, objectOf, unfollow } from './world.js';
 import { dawn } from './rests.js';
 import { deathSavesOver } from './rolls.js';
@@ -62,6 +64,31 @@ function movers(here, ids) {
   ids.length || fail('Nobody of the party is there.');
   const g = goingWith(here, ids);
   return g.ids ?? fail(g.problem);
+}
+// Who may send `jump`, `enter` and `leave` (Decision 4): the DM; under `atlasMoves: 'players'` (the default when absent) a player as well, for their own characters, while the
+// table is on a navigation node. Everywhere else, and under 'dm', the answer to a player is one.
+const mayMove = (s, ctx) => ctx.role === 'dm' || (s.settings?.atlasMoves !== 'dm' && nodeOf(s, s.place)?.kind === 'nav') || fail('Only the DM can move the party between places.');
+// The creatures a player moves: those they named, or their characters who are up. Everyone who goes with them (a mount, its rider, a companion) must be theirs too.
+function ownMovers(s, ctx, who) {
+  const mine = (e) => controllerOf(s, e) === ctx.userId && typeof ctx.userId === 'string';
+  const ids = named(s.entities, who, Object.values(s.entities).filter((e) => e.side === 'party' && mine(e) && up(e)).map((e) => e.id));
+  ids.length || fail('None of your characters here can go.');
+  for (const id of ids) {
+    mine(s.entities[id]) || fail(`${s.entities[id].name} isn't yours to move.`);
+    up(s.entities[id]) || fail(`${s.entities[id].name} is down.`);
+  }
+  for (const id of movers(s.entities, ids)) mine(s.entities[id]) || unknown(s, s.entities[id]) || fail(`${s.entities[id].name} isn't yours to move.`);
+  return ids;
+}
+// A player's move into or out of a place. What stands in the way there (a map with no room, too many places kept) is the DM's to know: the player is told one sentence. A place gone stale is
+// kept as left and the DM told, as for a portal: a player is told nothing of it (Decision 12), and nothing is chosen for the DM.
+function arriveAs(s, a, ctx, ev, how) {
+  if (ctx.role === 'dm') return arrive(s, a, ev, how);
+  a.stale === undefined || fail('Only the DM can say what becomes of a place.');
+  !s.journey || fail('The party is on a journey.');
+  try { arrive(s, a, ev, { ...how, portal: true }); } catch (err) {
+    throw err instanceof RuleError ? new RuleError("You can't go there just now. Ask the DM.") : err;
+  }
 }
 const partyIn = (here) => Object.values(here).filter((e) => e.side === 'party').map((e) => e.id);
 
@@ -498,14 +525,21 @@ export const handlers = {
   // { type: 'enter', pin, who?, map?, stale? }: from the navigation node in play into the place a pin leads to, at the
   // pin's entry (or that place's default). `who` defaults to the party at that pin or at no pin, or, with nobody there,
   // the whole party in the node (going between pins is `jump`, W5).
+  // A player goes in from the pin they stand at (or from no pin), so that going in never saves the way there.
   enter(s, a, ctx, ev) {
-    dmOnly(ctx, 'move the party between places');
+    mayMove(s, ctx);
     noFight(s);
     const here = nodeOf(s, s.place) || fail('The table is not at a place of the world.');
     here.kind === 'nav' || fail(`${placeName(s, s.place)} is not a navigation map: there is nothing to go into.`);
     typeof a.pin === 'string' || fail('Name a pin by its id.');
     const p = (here.pins ?? []).find((x) => x.id === a.pin) || fail(`${placeName(s, s.place)} has no pin "${a.pin}".`);
     (typeof p.to === 'string' && nodeOf(s, p.to)) || fail(`${p.name ?? 'That pin'} leads nowhere.`);
+    if (ctx.role !== 'dm') {
+      const near = (id) => [p.id, null].includes(pinOf(s, id)), asked = ownMovers(s, ctx, a.who), far = asked.find((id) => !near(id));
+      const ids = a.who === undefined ? asked.filter(near) : asked;
+      (ids.length && (a.who === undefined || far === undefined)) || fail(`${s.entities[far].name} is not there. Go there first.`);
+      return arriveAs(s, a, ctx, ev, { to: p.to, ids, entry: isBattle(nodeOf(s, p.to)) ? p.entry ?? null : null });
+    }
     const at = Object.values(s.entities).filter((e) => e.side === 'party' && [p.id, null].includes(pinOf(s, e.id))).map((e) => e.id);
     const ids = named(s.entities, a.who, at.length ? at : partyIn(s.entities));
     arrive(s, a, ev, { to: p.to, ids, entry: isBattle(nodeOf(s, p.to)) ? p.entry ?? null : null });
@@ -513,13 +547,60 @@ export const handlers = {
   // { type: 'leave', who?, map?, stale? }: from the place in play up to the place above it, at the pin there that leads
   // back (on a navigation node), or that place's default. `who` defaults to the whole party.
   leave(s, a, ctx, ev) {
-    dmOnly(ctx, 'move the party between places');
+    mayMove(s, ctx);
     noFight(s);
     const here = nodeOf(s, s.place) || fail('The table is not at a place of the world.');
     const up = (typeof here.parent === 'string' && nodeOf(s, here.parent)) || fail(`${placeName(s, s.place)} has no place above it.`);
     const back = up.kind === 'nav' ? (up.pins ?? []).find((x) => x.to === s.place)?.id ?? null : null;
-    const ids = named(s.entities, a.who, partyIn(s.entities));
-    arrive(s, a, ev, { to: here.parent, ids, pin: back });
+    const ids = ctx.role === 'dm' ? named(s.entities, a.who, partyIn(s.entities)) : ownMovers(s, ctx, a.who);
+    arriveAs(s, a, ctx, ev, { to: here.parent, ids, pin: back });
+  },
+  // { type: 'jump', pin, who?, minutes? }: to another pin of the navigation node in play (Decision 1). It takes the DM's `minutes` (0 is none); else the time of the route that joins the two
+  // pins; else the straight way by the node's scale at Normal pace; else none. `who` defaults to the group: the party at one pin (for a player, their characters there).
+  jump(s, a, ctx, ev) {
+    mayMove(s, ctx);
+    noFight(s);
+    !s.journey || fail('The party is on a journey: end it first.');
+    const id = s.place, here = nodeOf(s, id) || fail('The table is not at a place of the world.');
+    here.kind === 'nav' || fail(`${placeName(s, id)} is not a navigation map: there are no pins to go between.`);
+    const dm = ctx.role === 'dm', pins = here.pins ?? [];
+    typeof a.pin === 'string' || fail('Name a pin by its id.');
+    const to = pins.find((x) => x.id === a.pin) || fail(`${placeName(s, id)} has no pin "${a.pin}".`);
+    if (a.minutes !== undefined) {
+      dm || fail('Only the DM can say how long it takes.');
+      (typeof a.minutes === 'number' && Number.isFinite(a.minutes) && a.minutes >= 0 && a.minutes <= MOST_MINUTES) || fail(`Give the minutes as a number from 0 to ${MOST_MINUTES.toLocaleString('en-US')}.`);
+    }
+    // Who goes, and the one pin they set out from (null: they stand at none, so there is no way to measure).
+    const elsewhere = (ids) => ids.filter((x) => pinOf(s, x) !== to.id);
+    const asked = dm ? named(s.entities, a.who, null) : ownMovers(s, ctx, a.who);
+    const ids = a.who !== undefined ? asked : elsewhere(asked ?? partyIn(s.entities));
+    ids.length || fail(`${dm ? 'Nobody of the party is anywhere else on this map' : 'You are already there'}.`);
+    const there = ids.find((x) => pinOf(s, x) === to.id);
+    there === undefined || fail(`${s.entities[there].name} is already there.`);
+    const from = pinOf(s, ids[0]);
+    ids.every((x) => pinOf(s, x) === from) || fail('They stand at different pins: name who goes, one group at a time.');
+    const going = movers(s.entities, ids);
+    // How long. A player's way is judged by the routes they know alone: one they were not shown is not taken, not refused and not hinted at; the DM is told of it. The DM's takes one the players know first.
+    const start = pins.find((x) => x.id === from) ?? null, known = new Set(knownOf(s)?.routes ?? []);
+    const joined = start ? routesBetween(s.world?.routes, id, from, to.id) : [];
+    const way = joined.find((x) => known.has(x.route.id)) ?? (dm ? joined[0] : undefined) ?? null;
+    let minutes = 0, by = 'none';
+    if (a.minutes !== undefined) { minutes = a.minutes; by = 'given'; }
+    else if (way) {
+      const vessel = typeof way.route.aboard === 'string' ? nodeOf(s, way.route.aboard)?.vessel ?? null : null;
+      minutes = routeMinutes(way.route, here, start, to, { vessel, back: way.back }); by = 'route';
+      minutes !== null || fail(dm ? `Nothing says how long ${way.route.name ?? `the route "${way.route.id}"`} takes this way: give the minutes.` : 'Only the DM can say how long that way takes. Ask the DM.');
+    } else if (start) { const m = scaleMinutes(here, start, to); if (m !== null) { minutes = m; by = 'scale'; } }
+    minutes <= MOST_MINUTES || fail('That is too far for one step: give the minutes.');
+    dm || minutes <= DAY_MINUTES || fail('That is more than a day of travel (8 hours): a journey is the DM\'s to start.');
+    // Everything is checked: the time passes, then they are there.
+    if (minutes > 0) timePasses(s, ev, minutes);
+    const gone = [...going].filter((x) => own(s.entities, x));
+    for (const x of gone) setPin(s, x, to.id);
+    if (by === 'route' && gone.some((x) => s.entities[x].side === 'party')) routeKnown(s, { route: way.route.id });      // travelled, so known (Decision 12)
+    ev.push({ type: 'jumped', node: id, pin: to.id, name: to.name ?? placeName(s, to.to ?? id), from, ids: gone, minutes, by, ...(by === 'route' ? { route: way.route.id } : {}) });
+    if (!dm && !way && joined.length) ev.push({ type: 'manual', actor: ids[0], name: 'Travel', partial: true,
+      text: `${joined[0].route.name ?? `The route "${joined[0].route.id}"`} joins these two pins, but the players have not been shown it: the way was counted ${by === 'scale' ? 'by the map\'s scale' : 'as taking no time'}.` });
   },
   // { type: 'goTo', node, stale?, map? }: the table's focus moves to a parked place, with everyone in it; the place in
   // play is parked with everyone in it. The clock does not move. Into a stale place it carries `stale`.
