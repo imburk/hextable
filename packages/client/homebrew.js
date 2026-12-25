@@ -128,6 +128,10 @@ const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls)
 const button = (text, onclick, cls = '') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = onclick; return b; };
 
 // ---------- the page ----------
+// While the form is open the keys are its own: the menu and the game under it hear none (Escape would close the menu instead, a letter would act in the game).
+// Listened for as the module loads, as spellcard.js does, so that it comes before the menu's own listener (drawer.js), which also takes the capture phase.
+let escape = null;                           // closes the open form; null while there is none
+if (typeof window !== 'undefined') window.addEventListener('keydown', (ev) => { if (!escape) return; ev.stopImmediatePropagation(); if (ev.key === 'Escape') { ev.preventDefault(); escape(); } }, true);
 export function initHomebrew({ transport, isDM, packs }) {
   const store = packs.store, opener = document.getElementById('hb-open');
   const drafts = new Map();                  // 'new' or '<pack>/<spell id>' -> { entry, base }: what is being made, kept while the table is open
@@ -180,7 +184,8 @@ export function initHomebrew({ transport, isDM, packs }) {
     banner.textContent = n ? `Not ready yet: ${n} thing${n === 1 ? '' : 's'} to fill in or fix` : BANNER[j.entry.tier];
     reading.replaceChildren(readingNode({ ...j.read, refused: false, problems: [], lines: j.read.lines.filter((l) => !l.startsWith('REFUSED')) }));
     again.textContent = armed ? 'Tap again to undo changes' : 'Start again'; again.classList.toggle('sure', armed);
-    saveBtn.disabled = busy; saveBtn.classList.toggle('wait', n > 0); saveBtn.textContent = busy ? 'Saving\u2026' : origin() ? 'Save changes' : 'Save spell';
+    // Never `disabled`: a button that is loses the focus, and the keys with it. `save` does nothing while one is on its way.
+    saveBtn.classList.toggle('wait', busy || n > 0); saveBtn.textContent = busy ? 'Saving\u2026' : origin() ? 'Save changes' : 'Save spell';
     return j;
   }
   const changed = () => { message = null; armed = false; note.replaceChildren(); update(); };
@@ -422,17 +427,15 @@ export function initHomebrew({ transport, isDM, packs }) {
     dock.append(banner, reading, general, note, saveBtn);
     const main = el('div', 'sb-main'); main.append(form, dock);
     root.append(head, main); document.body.append(root);
-    // While the form is open the keys are its own: the menu and the game under it hear none (Escape would close the menu instead, a letter would act in the game).
-    addEventListener('keydown', (ev) => { if (root.hidden) return; ev.stopImmediatePropagation(); if (ev.key === 'Escape') hide(); }, true);
   }
   function show() {
     if (!isDM()) return;
-    shell(); root.hidden = false; message = null; armed = false;
+    shell(); root.hidden = false; escape = hide; message = null; armed = false;
     if (packSel === null) packSel = store.list()[0]?.id ?? 'new';
     if (origin() && !store.docOf(origin().pack) && !dirty(draft())) key = 'new';      // its pack was removed
     draw(); root.querySelector('.pm-close').focus({ preventScroll: true });
   }
-  function hide() { if (!root) return; root.hidden = true; opener?.focus({ preventScroll: true }); }
+  function hide() { if (!root || root.hidden) return; root.hidden = true; escape = null; opener?.focus({ preventScroll: true }); }
   if (opener) opener.onclick = show;
   return { open: show, sync: draw, clear() { drafts.clear(); key = 'new'; packSel = null; newName = 'My homebrew'; message = null; showAll = false; hide(); } };
 }
