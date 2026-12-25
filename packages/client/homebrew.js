@@ -44,7 +44,7 @@ export function finish(draft, pack, id = null, base = null) {
   const e = structuredClone(draft);
   e.id = id ?? `hb-${pack}-${slugOf(e.name, 36) || 'spell'}`; e.source = `homebrew:${pack}`; e.checked = false;
   e.tier = tierOf(e);
-  if (e.tier === 'auto' && base?.tier === 'assist' && tierOf(base) === 'auto') e.tier = 'assist';
+  if (base?.tier === 'assist' && e.tier === tierOf(base)) e.tier = 'assist';
   return e;
 }
 // The pack document with the entry in it: a new pack, or the next version of the one given.
@@ -81,6 +81,23 @@ export function placeProblems(entry, problems) {
     if ((m = /`(higher(?:\.\w+)*)`/.exec(say))) return { at: m[1], say: `cannot be used: ${say}` };
     return { at: '', say };
   });
+}
+
+// Everything wrong with the entry at once. The linter stops at its first kind of problem (a name, then a field's shape, then the rest), so a person would be told
+// of one thing, mend it, and be told of the next: here a copy has each field already named filled with something plain, and is asked again.
+export function problemsOf(entry, pack) {
+  const probe = structuredClone(entry), out = [], seen = new Set();
+  for (let round = 0; round < 5; round++) {
+    let mended = false;
+    for (const p of placeProblems(probe, lintEntry('spells', probe, { pack }))) {
+      if (!seen.has(p.at || p.say)) { seen.add(p.at || p.say); out.push(p); }
+      const keys = p.at.split(/[.[\]]+/).filter(Boolean), last = keys.pop(), holder = keys.reduce((o, k) => o?.[k], probe);
+      const plainOne = p.at === 'name' ? 'Unnamed Working' : p.at === 'range' || last === 'size' ? 10 : last === 'count' || last === 'targets' ? 1 : /(^|\.)(damage|heal|level\.\d+)$/.test(p.at) ? '1d4' : undefined;
+      if (plainOne !== undefined && holder && holder[last] !== plainOne) { holder[last] = plainOne; mended = true; }
+    }
+    if (!mended) break;
+  }
+  return out;
 }
 
 // ---------- the words ----------
@@ -136,7 +153,7 @@ export function initHomebrew({ transport, isDM, packs }) {
   // ----- the state of the draft: the entry as it would be saved, what is wrong with it, and its reading -----
   function judge() {
     const o = origin(), pack = packId(), d = draft(), entry = finish(d.entry, pack, o?.id ?? null, o ? d.base : null);
-    const problems = placeProblems(entry, lintEntry('spells', entry, { pack }));
+    const problems = problemsOf(entry, pack);
     if (!o && target() !== 'new' && entry.name.trim() && stored({ pack, id: entry.id })) problems.push({ at: 'name', say: 'is taken: this pack already has a spell of that name' });
     if (target() === 'new') {
       if (!newName.trim()) problems.push({ at: 'pack.name', say: 'is empty: give the pack a name' });
@@ -163,7 +180,7 @@ export function initHomebrew({ transport, isDM, packs }) {
     banner.textContent = n ? `Not ready yet: ${n} thing${n === 1 ? '' : 's'} to fill in or fix` : BANNER[j.entry.tier];
     reading.replaceChildren(readingNode({ ...j.read, refused: false, problems: [], lines: j.read.lines.filter((l) => !l.startsWith('REFUSED')) }));
     again.textContent = armed ? 'Tap again to undo changes' : 'Start again'; again.classList.toggle('sure', armed);
-    saveBtn.disabled = busy; saveBtn.setAttribute('aria-disabled', String(busy || n > 0)); saveBtn.textContent = busy ? 'Saving\u2026' : origin() ? 'Save changes' : 'Save spell';
+    saveBtn.disabled = busy; saveBtn.classList.toggle('wait', n > 0); saveBtn.textContent = busy ? 'Saving\u2026' : origin() ? 'Save changes' : 'Save spell';
     return j;
   }
   const changed = () => { message = null; armed = false; note.replaceChildren(); update(); };

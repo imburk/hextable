@@ -766,7 +766,7 @@ body.menu-on.offline #hint { top: calc(max(8px, var(--safe-t)) + 44px + 6px + 54
 .sb-banner { text-align: left; font-weight: 700; background: none; } .sb-banner::after { content: ' \25B4  See what it does'; font-weight: 400; font-size: 13px; } .sb-dock.open .sb-banner::after { content: ' \25BE  Hide'; }
 .sb-banner.sb-auto { border-color: var(--good); color: var(--good); } .sb-banner.sb-assist, .sb-banner.sb-wait { border-color: var(--accent); color: var(--accent); } .sb-banner.sb-manual { border-color: var(--bad); color: var(--bad); }
 .sb-reading { display: none; max-height: 45dvh; overflow-y: auto; } .sb-dock.open .sb-reading { display: block; }
-.sb-save { background: var(--accent); color: var(--accent-ink); font-weight: 700; } .sb-save[aria-disabled="true"] { opacity: .6; } .sb-again.sure { border-color: var(--bad); color: var(--bad); }
+.sb-save { background: var(--accent); color: var(--accent-ink); font-weight: 700; } .sb-save.wait { opacity: .6; } .sb-again.sure { border-color: var(--bad); color: var(--bad); }
 @media (min-width: 900px) {
   .sb-main { flex-direction: row; } .sb-form { max-width: none; margin: 0; padding-inline: 20px; }
   .sb-dock { width: min(400px, 40%); border-top: 0; border-left: 1px solid var(--line); grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }

@@ -12,7 +12,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)));
-const { blankSpell, blankStep, FORM_STEPS, kindOf, slugOf, tierOf, finish, packWith, placeProblems, endsOf } = await load('homebrew.js');
+const { blankSpell, blankStep, FORM_STEPS, kindOf, slugOf, tierOf, problemsOf, finish, packWith, placeProblems, endsOf } = await load('homebrew.js');
 const { lintEntry, CONDITIONS } = await load('shared/content/schema.js');
 const { readEntry } = await load('shared/content/reader.js');
 const { loadPack } = await load('shared/content/registry.js');
@@ -58,6 +58,14 @@ test('a sentence of the linter is written under the field it is about', () => {
   assert.deepEqual(at({ tier: 'manual', effects: [{ manual: 'Yes.' }, { manual: '' }] }).map((p) => p.at), ['effects[1].manual']);
 });
 
+test('all that is missing is said at once, though the linter stops at its first kind of problem, and a sound spell has nothing said of it', () => {
+  const ats = (e) => problemsOf(finish(e, 'mine'), 'mine').map((p) => p.at).sort();
+  assert.deepEqual(ats(blankSpell()), ['effects', 'name', 'text']);
+  assert.deepEqual(ats({ ...blankSpell(), range: null, target: { area: { shape: 'sphere', size: null } }, effects: [blankStep('save'), blankStep('heal')] }), ['effects[0].onFail[0].damage', 'effects[1].heal', 'name', 'range', 'target.area.size', 'text']);
+  assert.deepEqual(ats(ember()), []);
+  const e = finish({ ...ember(), name: '' }, 'mine'); problemsOf(e, 'mine'); assert.equal(e.name, '', 'the draft itself is not filled in');
+});
+
 test('every effect the menu adds, filled in, and every condition it offers, passes the linter', () => {
   const fill = (s) => { if ('damage' in s) s.damage = '1d6'; if ('heal' in s) s.heal = '1d8'; if ('manual' in s) s.manual = 'It rains.'; for (const v of Object.values(s)) if (Array.isArray(v)) v.forEach(fill); return s; };
   for (const effects of [...FORM_STEPS.map((k) => [fill(blankStep(k))]), ...CONDITIONS.map((condition) => [{ condition }])]) for (const duration of ['instant', '1 minute']) {
@@ -82,7 +90,7 @@ test('a new pack, then its next version: the table takes both, and nothing in th
 });
 
 test('a spell made elsewhere keeps its id and everything in it', () => {
-  for (const s of SAMPLE.spells) assert.deepEqual(finish(s, 'sample', s.id, s), s);
+  for (const s of SAMPLE.spells) assert.deepEqual({ ...finish(s, 'sample', s.id, s), tier: s.tier }, s);
 });
 
 test('names become ids, and a condition\'s ending is known by its words', () => {
