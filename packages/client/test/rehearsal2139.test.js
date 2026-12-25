@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { allDarts, dartWords } from '../hints.js';
+import { allDarts, dartWords, tappable } from '../hints.js';
 
 const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 const name = (id) => ({ a: 'Rat 1', b: 'Rat 2' })[id];
@@ -17,4 +17,12 @@ test('darts not tapped go to the last target tapped, and the hint says so before
   assert.equal(dartWords(['a', 'a', 'a'], 3, name), 'all 3 at Rat 1');
   assert.match(app, /targets: sp\.repeat \? allDarts\(mode\.picked \?\? \[\], most\)/, 'what is sent is what was said');
   assert.match(app, /dartWords\(picked, most, who\)/);
+});
+
+test('the lit reach holds no space of a floor the ceiling lifts away', () => {
+  const z = { 'a': -10, 'b': 0, 'c': -10 };       // the cellar and the mill floor above it; the hero stands in the cellar
+  assert.deepEqual(tappable(['a', 'b', 'c'], (k) => z[k], -10 + 9), ['a', 'c']);
+  assert.deepEqual(tappable(['a', 'b'], (k) => z[k]), ['a', 'b'], 'no ceiling: all of it');
+  assert.deepEqual(tappable(['x'], () => undefined, 0), ['x'], 'a space over no floor is kept');
+  assert.match(app, /hl\.move = tappable\(hl\.move, \(k\) => under\(S\.map, parseKey\(k\)\)\?\.level\.z, top\)/);
 });

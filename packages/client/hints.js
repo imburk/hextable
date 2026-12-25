@@ -166,3 +166,6 @@ export function dartWords(picked, most, name) {
   const where = by.size === 1 ? `all ${darts.length} at ${name(darts[0])}` : [...by].map(([id, n]) => `${n} at ${name(id)}`).join(', ');
   return `${where}${picked.length < most ? '; tap another to split' : ''}`;
 }
+
+// The reach lit on the map holds no space of a floor the ceiling lifts out of the drawing: a tap there says that floor is hidden. `levelZ(key)`: the height of the level that space stands on.
+export const tappable = (keys, levelZ, ceiling = Infinity) => keys.filter((k) => !(levelZ(k) > ceiling));
