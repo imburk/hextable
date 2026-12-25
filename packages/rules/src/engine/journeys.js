@@ -139,7 +139,7 @@ function check(s, r, ev) {
   const d = roll(s, t.die), i = t.rows.findIndex((x) => d.total >= x.range[0] && d.total <= x.range[1]), row = t.rows[i] ?? null;
   const stop = row?.foes?.length ? 'fight' : row?.scene ? 'scene' : null;
   ev.push({ type: 'encounterCheck', table: t.id, name: t.name, roll: d.total, dice: d.dice, row: row ? i : null, ...(row?.text ? { text: row.text } : {}), open: e.roll === 'open', stop });
-  if (stop) j.found = { table: t.id, row: i };
+  if (stop) j.found = { row: i, table: t.id };
   if (stop === 'fight') note(`${row.text ?? `${t.name}: an encounter.`} (${foesText(row.foes)}) Call the fight on the way, or travel on to skip it.`);
   if (stop === 'scene') note(`${row.text ?? `${t.name}: someone is met on the way.`} Play it in the road's scene, then travel on.`);
   return stop;
