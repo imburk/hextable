@@ -2,13 +2,13 @@
 #lobby-card { width: min(440px, 100%); max-height: none; overflow: visible; }
 .start-group { margin: 6px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .1em; color: var(--ink); }
 #start-carry { display: grid; gap: 6px; }
-#start-carry:not(:has(#lobby-remember:not([hidden]), #start-carry-solo:not([hidden]))) { display: none; }
+#start-carry:not(:has(#lobby-remember:not([hidden]), #start-carry-solo:not([hidden]))), #lobby-card[data-server="none"] #start-carry:not(:has(#start-carry-solo:not([hidden]))) { display: none; }
 #start-carry-solo { display: grid; gap: 6px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; } #start-carry-solo[hidden] { display: none; }
 #lobby-card #start-carry-solo p { margin: 0; color: var(--ink); }
 #start-carry-solo #lobby-solo { min-height: 44px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 #start-cols, #start-choices, #start-tools { display: grid; gap: 10px; align-content: start; min-width: 0; } #start-choices[hidden] { display: none; }
 .start-card { display: grid; gap: 8px; align-content: start; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; min-width: 0; }
-.start-card > *, #start-online > * { min-width: 0; } .start-card h3 { margin: 0; font-size: 18px; color: var(--accent); }
+.start-card > *, #start-online > * { min-width: 0; } .start-card > h3 { margin: 0; font-size: 18px; color: var(--accent); }
 #start-online { display: grid; gap: 8px; } #start-online[hidden], #start-server[hidden], #start-retry[hidden] { display: none; }
 #start-server { display: grid; gap: 6px; }
 #lobby-card .start-card p, #lobby-card .start-help { margin: 0; } #lobby-card .start-card p.note { font-size: 13px; }
@@ -36,3 +36,5 @@ button.start-change::after { content: none; }
   #start-cols { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   #start-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } #start-choices > .start-group { grid-column: 1 / -1; }
 }
+/* A copy with no table server has no table to come back to. */
+#lobby-card[data-server="none"] #lobby-remember { display: none; }

@@ -436,7 +436,7 @@
     <div id="lobby-waiting" class="waiting-card" role="status" hidden>
       <h2 id="lobby-waiting-title">Waiting for the DM to let you in</h2>
       <p id="lobby-waiting-code"></p>
-      <p class="note">Stay on this page. The game opens by itself as soon as the DM lets you in. Use Back to give up and leave.</p>
+      <p class="note">Stay on this page. The game opens by itself as soon as the DM lets you in. Cancel gives up and leaves.</p>
       <p id="lobby-waiting-still" class="note" hidden></p>
       <div class="row"><button type="button" id="lobby-cancel" class="quiet">Cancel</button></div>
     </div>
@@ -541,9 +541,7 @@
             <button type="button" id="lobby-mill">Play The Flooded Mill (about 30 minutes)</button>
             <p class="note" id="lobby-mill-note">A short adventure for one player and four ready-made heroes. Nothing to set up.</p>
           </section>
-          <div id="start-solo-row">
-          <div class="row"><button type="button" id="lobby-solo" class="quiet">Play solo on this device</button><button type="button" id="lobby-new" class="quiet leave" hidden>New game</button></div>
-          </div>
+          <div class="row" id="start-solo-row"><button type="button" id="lobby-solo" class="quiet">Play solo on this device</button><button type="button" id="lobby-new" class="quiet leave" hidden>New solo game</button></div>
           <p class="note" id="start-new-note">A new solo game replaces your saved game.</p>
           <p class="start-line"><span id="start-map-line" class="start-map-line"></span><br><span id="start-party-line"></span> <button type="button" id="start-setup" class="start-choice start-change" data-choice="setup" aria-expanded="false" aria-controls="start-setup-panel">Change</button></p>
           <div id="start-setup-panel" class="start-panel" role="group" aria-labelledby="start-setup-h" hidden>

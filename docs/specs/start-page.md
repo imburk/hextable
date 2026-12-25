@@ -567,3 +567,15 @@ Each has a default; the build follows the default unless the owner says otherwis
 
 The Host panel has **Open a saved table…** under Host a table (`#lobby-open`, with a one-line note), and the DM tools' Table file section has the same button (`#dm-open`) under Export table, with a line for its progress and refusals (`#dm-open-msg`). Both open the one file chooser (`#open-file`, `.json`). The file goes to the server (`docs/specs/dm-desks.md`, "Opening a saved table"); the window is then seated as the new table's DM, the host card shows the new code, and the notice says where it came from. A DM who opens a file from a running table leaves it as it is (it stays on the desk's My tables). Checked at 1280x800 and 390x844 with touch (`scripts/smoke/open-saved.mjs`).
 
+
+## Build notes, #2146 (S1 and S2)
+
+Built in `index.html`, `start.js`, `startscreen.js` and `start.css`. Where main had moved on since this spec:
+
+- **Hosting** keeps "What are you running?" (#2019): Play with others has **Host a game**, which opens the module, saved table, starter valley (with **Host a table**), mill and pairing choices. Hosting the valley is two taps, not one.
+- **Map and party** opens under Play alone, or in the starter valley's option from **Change map**.
+- **My tables** stays in Play with others, below Host.
+- **Tools**: My characters, Start from a module and My markets are built, so they are ready rows with their own ids; Make a map and Homebrew are "In a game"; World atlas is the one Coming row. The list of the last three is `TOOLS` in `start.js`.
+- The front page's picture and **Try it now** (#2118) show on a first visit only, not beside a Carry on band. The Flooded Mill leads Play alone.
+- A name is asked for by **Join** and **Host a table**. Hosting a module, the mill or a saved table still falls back to "Adventurer".
+- No build stamp exists yet, so the footer is Settings and About.
