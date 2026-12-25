@@ -131,7 +131,7 @@ export const MAX_SAYS_PER_MINUTE = 30;
 export const PING_GAP_MS = 1000;
 // The most entries one fight's record is sent with ({t:"history",fight}).
 export const FIGHT_ENTRIES = 500;
-export const MAP_ACTIONS = new Set(["loadMap", "mapEdit", "enter", "leave", "goTo", "resetPlace", "nodeAdd", "market"]);
+export const MAP_ACTIONS = new Set(["loadMap", "mapEdit", "enter", "leave", "goTo", "resetPlace", "nodeAdd", "market", "journeyFight"]);
 // A `pack` message carries one homebrew pack, at most this many bytes of JSON (HOMEBREW_LIMITS.packBytes); the frame it
 // travels in is that plus an envelope. A string pack is measured before it is parsed; index.js measures the frame before it parses it.
 export const MAX_PACK_BYTES = HOMEBREW_LIMITS.packBytes;

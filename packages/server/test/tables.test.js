@@ -567,7 +567,7 @@ test("action size cap: players and the DM are held to 4 KB, except the DM's map 
 });
 
 test("action size cap: every action that carries a place's map (travel W2) is held to the map cap for the DM, and to 4 KB for a player", () => {
-  assert.deepEqual([...MAP_ACTIONS].sort(), ["enter", "goTo", "leave", "loadMap", "mapEdit", "market", "nodeAdd", "resetPlace"]);
+  assert.deepEqual([...MAP_ACTIONS].sort(), ["enter", "goTo", "journeyFight", "leave", "loadMap", "mapEdit", "market", "nodeAdd", "resetPlace"]);
   const tables = createTables({ seed: () => 5 });
   const { dm, player } = seated(tables);
   const TOO_BIG = { t: "error", error: "That action is too large." };
