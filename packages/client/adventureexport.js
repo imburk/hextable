@@ -39,15 +39,18 @@ const oneLine = (v) => String(v ?? '').replace(/[\p{Cc}\u2028\u2029\u202a-\u202e
 const longText = (v) => String(v ?? '').replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]|[\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, '').trim();
 const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
-// The map in play as a module's map document.
-function mapOf(map, id) {
+// The map in play as a module's map document. A kind that is found (a trap, a secret door) goes back to how its kind starts: what
+// the party spotted or set off is progress. Revealed rooms stay as the DM has them; both are said in `left`.
+function mapOf(map, id, left) {
+  let reset = 0;
   const out = structuredClone(pick(map, KEEP.map));
   out.id = id;
   out.levels = (out.levels ?? []).map((l) => ({ ...pick(l, KEEP.level), tiles: Object.fromEntries(Object.entries(l.tiles ?? {}).map(([k, t]) => [k, pick(t, KEEP.tile)])) }));
   if (out.walls) out.walls = out.walls.map((w) => pick(w, KEEP.wall));
-  // A glyph a spell inscribed is that spell's, not the map's.
-  if (out.objects) out.objects = out.objects.filter((o) => !o.glyph).map((o) => {
-    const x = pick(o, KEEP.object);
+  // A glyph or a portal a spell made is that spell's, not the map's.
+  if (out.objects) out.objects = out.objects.filter((o) => !o.glyph && !o.portal).map((o) => {
+    const x = pick(o, KEEP.object), kind = Object.hasOwn(CONTENT.objects, x.def) ? CONTENT.objects[x.def] : null;
+    if (kind?.find && x.state !== undefined && x.state !== kind.initial) { x.state = kind.initial; reset++; }
     if (x.links) x.links = x.links.map((l) => pick(l, KEEP.link));
     if (x.contents !== undefined) { if (x.def === 'pile') x.contents = x.contents.map((c) => pick(c, KEEP.pile)); else delete x.contents; }
     return x;
@@ -56,6 +59,9 @@ function mapOf(map, id) {
   if (out.starts) out.starts = out.starts.map((s) => pick(s, KEEP.start));
   if (out.entries) out.entries = out.entries.map((e) => pick(e, KEEP.entry));
   if (out.areas) out.areas = out.areas.map((a) => pick(a, KEEP.area));
+  if (reset) left.push(`${many(reset, 'trap or secret door', 'traps or secret doors')} found or set off in this game ${reset === 1 ? 'was' : 'were'} reset to unfound.`);
+  const revealed = (out.regions ?? []).filter((r) => r.revealed).length;
+  if (revealed) left.push(`${many(revealed, 'room')} already revealed to players ${revealed === 1 ? 'stays' : 'stay'} revealed in the module.`);
   return out;
 }
 
@@ -113,7 +119,7 @@ export function moduleFromTable(state, meta = {}, opts = {}) {
   };
   const title = oneLine(meta.title), by = oneLine(meta.by) || 'The DM', blurb = oneLine(meta.blurb);
   const mapId = moduleId(state.map.id === 'new-map' ? state.map.name : state.map.id, 'map');
-  const map = mapOf(state.map, mapId);
+  const map = mapOf(state.map, mapId, left);
   for (const level of map.levels) {
     if (!level.image) continue;
     const id = picture(level.image.asset);

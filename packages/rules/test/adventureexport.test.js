@@ -105,3 +105,21 @@ test('a module that would be refused is not written, and says why', async () => 
   assert.match(made.problems.join(' '), /no starts/);
   assert.equal(moduleId('  Éléonore\'s Cave — part 2 '), 'eleonore-s-cave-part-2');
 });
+
+test('traps and secret doors found or sprung in play go back to unfound; revealed rooms stay, and both are said', () => {
+  const s = table();
+  s.map.objects = [
+    { id: 'o1', def: 'arrow-trap', level: 'ground', at: { q: 0, r: 2 }, state: 'sprung', fired: 1 },
+    { id: 'o2', def: 'pit-trap', level: 'ground', at: { q: 1, r: 2 }, state: 'found' },
+    { id: 'o3', def: 'pit-trap', level: 'ground', at: { q: 2, r: 2 }, state: 'hidden' },
+    { id: 'o4', def: 'secret-door', level: 'ground', at: { q: 0, r: -2 }, edge: 0, state: 'open' },
+  ];
+  s.map.regions[0].revealed = true;
+  const made = moduleFromTable(s, { title: 'Played' }, { date: '2026-12-25' });
+  const map = Object.values(made.data.maps)[0];
+  assert.deepEqual(map.objects.map((o) => o.state), ['hidden', 'hidden', 'hidden', 'secret']);
+  assert.equal(map.regions[0].revealed, true);
+  assert.match(made.left.join(' '), /3 traps or secret doors found or set off in this game were reset/);
+  assert.match(made.left.join(' '), /1 room already revealed to players stays revealed/);
+  assert.equal(s.map.objects[0].state, 'sprung', 'saving changes nothing');
+});
