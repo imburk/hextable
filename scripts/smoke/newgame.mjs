@@ -60,7 +60,9 @@ async function solo(browser, url, label, opts) {
         await page.reload(); await waitShown(page, '#lobby');
         if (!/continue/i.test(await text(page, '#lobby-solo'))) throw new Error(`solo button says: ${await text(page, '#lobby-solo')}`);
         await waitShown(page, '#lobby-new');
-        if (!(await inView(page, '#lobby-new'))) throw new Error('New game is out of view in the lobby');
+        if (!(await inView(page, '#lobby-solo'))) throw new Error('Continue is out of view in the lobby');      // #2146: Continue is in Carry on, at the top; New solo game is in Play alone
+        await page.locator('#lobby-new').scrollIntoViewIfNeeded();
+        if (!(await inView(page, '#lobby-new'))) throw new Error('New game cannot be reached in the lobby');
         await page.click('#lobby-solo');
         await wait(page, () => window.hextable?.state?.entities);
         if (!(await marked(page))) throw new Error('Continue did not keep the game');

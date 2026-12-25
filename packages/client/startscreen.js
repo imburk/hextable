@@ -80,7 +80,7 @@ export function initStartScreen({ onChange = () => {}, doc = globalThis.document
     if (on) panel.setup.querySelector('h4')?.focus?.({ preventScroll: true });
   }
   const done = () => { set('setup', false); opener.focus?.({ preventScroll: true }); };
-  btn.host.addEventListener('click', () => { set('host', !isOpen('host')); if (isOpen('host')) btn.host.scrollIntoView?.({ block: 'nearest' }); });
+  btn.host.addEventListener('click', () => { set('host', !isOpen('host')); if (isOpen('host')) btn.host.scrollIntoView?.({ block: 'start' }); });
   btn.setup.addEventListener('click', () => sheet(btn.setup));
   second.addEventListener('click', () => sheet(second));
   get('start-setup-done').addEventListener('click', done);

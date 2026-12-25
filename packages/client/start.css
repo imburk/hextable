@@ -38,3 +38,5 @@ button.start-change::after { content: none; }
 }
 /* A copy with no table server has no table to come back to. */
 #lobby-card[data-server="none"] #lobby-remember { display: none; }
+/* Host's options opened have the room to themselves (#2019): the module and the saved table stay on the first screen; an invited player keeps the sentence. */
+#lobby-card:has(#start-host.open) #lobby-hero, #lobby-card:has(#start-host.open):not(.invited) #lobby-intro { display: none; }
