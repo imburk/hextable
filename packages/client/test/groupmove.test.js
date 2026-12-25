@@ -210,7 +210,7 @@ test('plan: a new leader who follows somebody is let go first', () => {
   s.entities.fighter.follow = 'cleric';
   const p = G.plan(s, s.entities.fighter, to, DM);
   assert.equal(p.why, '');
-  assert.deepEqual(p.actions[0], { type: 'follow', actor: 'fighter', leader: null });
+  assert.deepEqual(p.actions[0], { type: 'follow', actor: 'fighter', leader: null, why: 'lead' });       // #2180: a stop says why
 });
 
 test('plan: a player\'s walk lets their own hero stay, asks for another\'s, and never stops another player\'s follower', () => {
@@ -241,6 +241,6 @@ test('app.js: the walk says who stays, takes the tap\'s own space, and says of a
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
   assert.match(src, /if \(mode\.kind === 'party'\) return partyTap\(asked, hit === ghosted \? partySpot\(hit, raw0\) : hit\.hex, raw0\.at\);/);
-  assert.match(src, /toast\(GM\.stayWords\(p\.stays, /);
+  assert.match(src, /sayWalk\(GM\.stayWords\(p\.stays, /);       // #2180: one toast with who dropped off
   assert.ok(src.includes("if (raw.none && mode.kind === 'party' && pastTap(S.entities[mode.id], raw0)) return;"));
 });

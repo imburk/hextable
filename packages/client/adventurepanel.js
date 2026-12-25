@@ -344,7 +344,7 @@ export function stagedLevels(s, rooms, ids) {
 // What the card says before a staged fight with hidden creatures starts (#2078): starting shows them (every creature of a fight is shown: hidden-information.md section 5).
 // With `rooms` (#2093): the names of the rooms the start will show as well (`roomsShown`), so a room is never shown without the card saying so.
 const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
-export const askWords = (n, rooms = []) => `Starting shows ${andList([...(n ? [`the ${n === 1 ? 'hidden one' : `${n} hidden ones`}`] : []), ...rooms])} to the players.`;
+export const askWords = (n, rooms = []) => `Starting shows ${andList([...(n ? [`the ${n === 1 ? 'hidden one' : `${n} hidden ones`}`] : []), ...(rooms.length ? [`the ${rooms.length === 1 ? 'room' : 'rooms'} ${andList(rooms)}`] : [])])} to the players.`;       // #2180: a room is called a room
 // The rooms a staged start shows before it begins (KT54, #2093; engine dm.js `showOwnRooms`): those the encounter's own living creatures stand in, in the arena, that the party has not been shown. -> names.
 export function roomsShown(s, ids, plan) {
   const map = s?.map, out = [];
@@ -866,7 +866,10 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
       case 'fight': case 'fight-go': {
         if (!it) return;
         const f = rowFight(alias, it, encounterState(S, alias, id));
-        if (b.dataset.do === 'fight' && startAsk(S, [f])) { ui.asking = stateKey(alias, k); return render(true); }       // #2078: the row says first that starting shows the hidden ones
+        if (b.dataset.do === 'fight' && startAsk(S, [f])) {       // #2078: the row says first that starting shows the hidden ones
+          ui.asking = stateKey(alias, k); render(true);
+          return void mount.querySelector('.ap-askhidden')?.closest('.ap-btns')?.scrollIntoView?.({ block: 'center' });       // #2180: it opened cut off at the box's foot
+        }
         ui.asking = null;
         const { step } = stagedFight(S, [f]);
         return step ? go([step]) : void toast('The fight is too spread out to start from here. Use Call for initiative.', true);

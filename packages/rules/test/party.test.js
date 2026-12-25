@@ -86,7 +86,7 @@ test("a character moved on its own stops following", () => {
   const s = game(field(), [["fighter", 0, 0], ["rogue", -1, 0], ["cleric", -2, 1], ["wizard", -3, 1]]);
   follows(s, ["fighter", "rogue"], ["cleric", "fighter"]);
   const r = ok(apply(s, { type: "move", actor: "fighter", to: { q: 3, r: 0 } }, PAT));
-  assert.deepEqual(r.events[0], { type: "follow", id: "fighter", leader: null, was: "rogue" });
+  assert.deepEqual(r.events[0], { type: "follow", id: "fighter", leader: null, was: "rogue", why: "moved on its own" });       // #2180: every stop says why
   assert.equal(s.entities.fighter.follow, undefined);
   assert.equal(s.entities.cleric.follow, "fighter");                     // whoever was behind it now follows it, as before
   assert.ok(r.events.some((e) => e.type === "moved" && e.id === "cleric"));

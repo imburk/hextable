@@ -108,7 +108,8 @@ export function plan(S, leader, to, who, asked = null) {
     try { r = apply(copy, a, { role: who.role, userId: who.userId }); } catch { copy = null; return; }
     if (!r.ok) why = r.error;
   };
-  const stop = (id) => add({ type: 'follow', actor: id, leader: null });
+  const stayWhy = new Map(stays.map((x) => [x.id, x.why]));
+  const stop = (id) => add({ type: 'follow', actor: id, leader: null, why: stayWhy.get(id) ?? 'lead' });       // #2180: the log's line says why it stops following (engine movement.js `STOP_WHY`)
   if (!stays.length) {
     if (needsFollow(S, leader, who, asked)) add({ type: 'partyFollow', leader: leader.id });
   } else {
@@ -128,6 +129,14 @@ export function plan(S, leader, to, who, asked = null) {
 
 // What the hint bar says while the control waits for a hex.
 export const hintWords = (leader, grid = 'hex') => `Tap a ${grid === 'square' ? 'square' : 'hex'} to walk the party there, ${leader.name} in front`;
+
+// #2180: the followers of an update that dropped off and are to be told to the one who leads them: the `follow` events with a reason, but the ones the Party walk or the new leader's line has said already (`ASKED`)
+// and, where `farSaid` (that player already has `stoppedWords`' one line), too far away when that is the only reason. `mine(leaderId)` says the viewer leads it. -> the events.
+const ASKED = new Set(['already there', 'on another level', 'no way through', 'takes the lead']);
+export function toldStops(events, mine = () => false, farSaid = false) {
+  const out = (events ?? []).filter((ev) => ev?.type === 'follow' && !ev.leader && ev.why && !ASKED.has(ev.why) && ev.was !== undefined && mine(ev.was));
+  return farSaid && out.every((ev) => ev.why === 'too far to keep up') ? [] : out;
+}
 
 // #1908 (replay KT28, 17 Dec): a leader who falls, or walks on, leaves the party behind, and each follower's `follow` event ("stops following X: too far to keep up") reached the log only. One line for the player who leads, once for all of them:
 // where at least one follow event of these says a follower stopped for being too far (`why: 'too far to keep up'`, world.js `keepUpWhy`) and `mine(leaderId)` says the viewer leads it, the words; else ''. Other reasons (a follower who fell,
