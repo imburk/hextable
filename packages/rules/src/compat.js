@@ -35,14 +35,40 @@ const lend = (table, fn) => (table?.overlay && installed() === null ? using(tabl
 // ---------- what a sheet names ----------
 const holders = (sheet) => (Array.isArray(sheet.classes) ? sheet.classes.filter(isRec) : [sheet]);
 const pickers = (sheet) => [...holders(sheet), ...list(sheet.feats).filter(isRec), ...(isRec(sheet.species) ? [sheet.species] : [])];
+// The homebrew the sheet's `choices` name: [{ kind, id, key, f }], `key` the feature's place in `choices`. What a pick is depends on the feature that asks. Weapon Mastery
+// picks are weapons. Where the feature has options, a pick it offers is that option's feat if it is one, and one it does not offer is a feat this table lacks (a homebrew
+// Fighting Style), `f` the feature that wants another. A pick of a feature that is not loaded here goes with its subclass and is no thing of its own.
+const isMastery = (key) => key === 'weapon-mastery' || key.endsWith('-weapon-mastery');
+function homebrewPicks(sheet) {
+  if (!isRec(sheet.choices) || !Object.values(sheet.choices).flat().some(isHb)) return [];
+  let asks = []; try { asks = featuresOf(sheet).filter((x) => !x.species && !x.option && x.f.options).map((x) => x.f); } catch { /* a sheet nothing can be worked out from: `validate` says why */ }
+  const out = [];
+  for (const [key, v] of Object.entries(sheet.choices)) for (const id of [v].flat().filter(isHb)) {
+    const f = asks.find((x) => x.id === key), o = f?.options.find((x) => x.id === id);
+    if (o) { if (isHb(o.feat)) out.push({ kind: 'feat', id: o.feat, key }); }
+    else if (f) out.push({ kind: 'feat', id, key, f });
+    else if (isMastery(key)) out.push({ kind: 'weapon', id, key });
+  }
+  return out;
+}
+// The features that must have one option and name `id`, which they do not offer.
+const wanting = (sheet, id) => homebrewPicks(sheet).filter((c) => c.id === id && c.f && !c.f.pick);
+// Gives a feature its first option that no other feature has taken, as the Fantasy Grounds importer does, and says so.
+function firstOption(sheet, f, from, why, log) {
+  const rest = { ...sheet.choices };
+  delete rest[f.id];
+  const taken = Object.values(rest).flat();
+  const o = f.options.find((x) => !taken.includes(x.id)) ?? f.options[0];
+  sheet.choices = { ...rest, [f.id]: o.id };
+  log.adjustments.push({ what: 'choice', from, to: o.name, why });
+}
 // [{ kind, id }], each once, in the order the report shows them. Tools and gear are names, not content.
 export function namedBy(sheet) {
   const out = new Map(), add = (kind, id) => { if (typeof id === 'string' && id) out.set(`${kind}:${id}`, { kind, id }); };
   for (const h of holders(sheet)) { add('class', h.class); add('subclass', h.subclass); }
   if (isRec(sheet.species)) add('species', sheet.species.id);
   for (const f of list(sheet.feats)) add('feat', f?.id);
-  // An option may be a homebrew feat of its own (a Fighting Style): only an id that says it is homebrew is one.
-  if (isRec(sheet.choices)) for (const c of Object.values(sheet.choices).flat()) if (isHb(c)) add('feat', c);
+  for (const c of homebrewPicks(sheet)) add(c.kind, c.id);
   for (const p of pickers(sheet)) { for (const id of list(p.spells)) add('spell', id); for (const x of list(p.book)) add('spell', x?.id); }
   for (const x of list(sheet.items)) { add('item', x?.item); add('spell', x?.spell); if (own(CONTENT.weapons, x?.base) || !own(CONTENT.armour, x?.base)) add('weapon', x?.base); else add('armour', x.base); }
   for (const id of list(sheet.weapons)) if (id !== 'unarmed-strike') add('weapon', id);
@@ -115,6 +141,10 @@ export function settlePieces(pieces, allow, held = {}) {
 // Changes `sheet` (a copy). Returns the magic items that went because of it, beyond the thing itself.
 function takeOff(sheet, kind, id) {
   const gone = [], keep = (x, k, f) => { if (Array.isArray(x[k])) { x[k] = x[k].filter(f); if (!x[k].length) delete x[k]; } };
+  for (const c of homebrewPicks(sheet)) if (c.kind === kind && c.id === id) {
+    const left = [sheet.choices[c.key]].flat().filter((x) => x !== id);
+    if (left.length) sheet.choices[c.key] = left; else delete sheet.choices[c.key];
+  }
   const items = (f, tell) => {
     const out = list(sheet.items).filter(f);
     if (!out.length) return;
@@ -129,7 +159,7 @@ function takeOff(sheet, kind, id) {
     }
     items((x) => x?.spell === id, true);
   } else if (kind === 'item') items((x) => x?.item === id, false);
-  else if (kind === 'feat') { keep(sheet, 'feats', (x) => x?.id !== id); if (isRec(sheet.choices)) for (const [k, v] of Object.entries(sheet.choices)) { if (v === id) delete sheet.choices[k]; else if (Array.isArray(v) && v.includes(id)) sheet.choices[k] = v.filter((x) => x !== id); } }
+  else if (kind === 'feat') keep(sheet, 'feats', (x) => x?.id !== id);
   else if (kind === 'weapon' || kind === 'armour') {
     if (kind === 'weapon') keep(sheet, 'weapons', (x) => x !== id);
     else { for (const k of ['armour', 'armourCarried', 'shield']) if (sheet[k] === id) delete sheet[k]; if (sheet.shield === undefined) delete sheet.shieldStowed; }
@@ -143,6 +173,7 @@ function canMissing(sheet, kind, id) {
   if (kind === 'class') return ['refuse'];
   if (kind === 'subclass') return isHb(id) || holders(sheet).every((h) => h.subclass !== id || !(h.level >= 3)) ? ['refuse', 'without', 'stand-in'] : ['refuse', 'stand-in'];
   if (kind === 'species') return ['refuse', 'without'];
+  if (kind === 'feat' && wanting(sheet, id).length) return ['refuse', 'stand-in'];      // the feature must have an option: it cannot go without
   return ['refuse', 'without', 'stand-in'];
 }
 // Does `way` for one missing thing to `sheet` (a copy), writing what it did in `log` ({ parked, adjustments, marks }).
@@ -158,12 +189,14 @@ function settle(sheet, kind, id, name, way, log) {
         // A feature of the stand-in that asks for a choice gets its first option, as the Fantasy Grounds importer does, or the sheet would not load.
         const ids = new Set(c.subclass.features.map((f) => f.id));
         for (const { f, cls } of featuresOf(sheet)) if (cls?.c?.id === c.id && [...ids].some((x) => f.id === x || f.id === `${c.id}-${x}`) && f.options?.length && !f.pick && sheet.choices?.[f.id] === undefined) {
-          sheet.choices = { ...sheet.choices, [f.id]: f.options[0].id };
-          log.adjustments.push({ what: 'choice', from: '(none)', to: f.options[0].name, why: `${f.name} is the stand-in's and asks for a choice; the first is taken.` });
+          firstOption(sheet, f, '(none)', `${f.name} is the stand-in's and asks for a choice; the first is taken.`, log);
         }
       } else if (isHb(id) && h.level >= 3) log.adjustments.push({ what: 'subclass', from: name, to: '(not played here)', why: `${name} is not in this table's rules. The sheet keeps its name and plays without its features.` });
       else { delete h.subclass; log.adjustments.push({ what: 'subclass', from: name, to: '(none)', why: `${name} is not in this table's rules.` }); }
     }
+  } else if (kind === 'feat' && way === 'stand-in' && wanting(sheet, id).length) {
+    for (const { f } of wanting(sheet, id)) firstOption(sheet, f, name, `${name} is not something ${f.name} offers in this table's rules. The first option not taken is a stand-in.`, log);
+    takeOff(sheet, kind, id);
   } else if (kind === 'species' && isHb(id)) log.adjustments.push({ what: 'species', from: name, to: '(not played here)', why: `${name} is not in this table's rules. The sheet keeps its name and plays without its traits.` });
   else {
     const with_ = takeOff(sheet, kind, id);
@@ -233,8 +266,9 @@ export const compat = (file, table = {}) => lend(table, () => {
   const trial = structuredClone(sheet), lacks = missingOn(sheet);
   for (const { kind, id } of lacks) {
     const can = canMissing(sheet, kind, id), piece = byId.get(id), name = nameFor(id);
-    const carried = !isHb(id) ? '' : piece?.ok ? ' The file carries it: read it, and allow it if you want it here.' : piece ? ` The file carries it, and it was refused: ${piece.why}.` : ' The file does not carry it.';
-    out.push({ key: `${kind}:${id}`, kind: 'missing', what: `${words(kind)}: ${name}`, detail: `Not in this table's rules.${carried}`, can: piece?.ok ? [...can, 'allow'] : can, thing: { kind, id, name }, ...(piece?.needs.length ? { needs: piece.needs } : {}) });
+    const letIn = piece?.ok && !(kind === 'feat' && wanting(sheet, id).length);            // having the feat does not make the feature offer it
+    const carried = !isHb(id) ? '' : piece?.ok ? !letIn ? ' The file carries it, but the feature that picked it does not offer it.' : ' The file carries it: read it, and allow it if you want it here.' : piece ? ` The file carries it, and it was refused: ${piece.why}.` : ' The file does not carry it.';
+    out.push({ key: `${kind}:${id}`, kind: 'missing', what: `${words(kind)}: ${name}`, detail: `Not in this table's rules.${carried}`, can: letIn ? [...can, 'allow'] : can, thing: { kind, id, name }, ...(piece?.needs.length ? { needs: piece.needs } : {}) });
     if (can.length > 1) settle(trial, kind, id, name, can.includes('without') ? 'without' : 'stand-in', log());
   }
   // The rest of the bundle: refused pieces are told, and one that passed and is named only by another piece (a companion) has its own Allow.

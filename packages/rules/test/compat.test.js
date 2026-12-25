@@ -190,6 +190,39 @@ test("each kind of the character's own passes when the sheet names it", () => {
   assert.deepEqual(gateBundle(f).map((p) => [p.kind, p.ok, p.why]), [["item", true, null], ["weapon", true, null], ["armour", true, null], ["feat", true, null]]);
 });
 
+test("a Weapon Mastery pick is a weapon: the table's own is not missing and keeps its pick; a missing one goes with the weapon", () => {
+  const w = RK.weapons[0], key = `weapon:${w.id}`, sheet = fighter(3, { weapons: ["longsword", w.id], choices: { "fighting-style": "archery", "weapon-mastery": ["longsword", w.id] } });
+  const f = carrying({ sheet }, { weapons: [w] }), here = table({ overlay: overlayOf([RK]), homebrew: { [w.id]: entryHash(w) } });
+  assert.deepEqual(gateBundle(f).map((p) => [p.kind, p.ok]), [["weapon", true]]);
+  assert.deepEqual(compat(f, here).filter((d) => ["missing", "version", "piece"].includes(d.kind)), []);
+  assert.deepEqual(playingCopy(f, here).sheet, sheet);
+  assert.deepEqual(compat(f, table()).filter((d) => d.kind === "missing").map((d) => d.key), [key]);
+  const r = playingCopy(f, table(), { choices: { [key]: "without" } });
+  assert.deepEqual([r.sheet?.weapons, r.sheet?.choices["weapon-mastery"], r.parked.length], [["longsword"], ["longsword"], 1], r.problems.join(" "));
+  // A pick alone, of a weapon not carried, names the weapon too.
+  const only = fileOf(fighter(1, { choices: { "fighting-style": "archery", "weapon-mastery": [w.id] } }));
+  assert.equal(playingCopy(only, table(), { choices: { [key]: "without" } }).sheet.choices["weapon-mastery"], undefined);
+});
+
+test("a missing homebrew Fighting Style: refuse, or the first option not taken as a listed stand-in; each choice offered works", () => {
+  const id = "hb-far-reef-guard", key = `feat:${id}`;
+  for (const [level, choices, want] of [[1, { "fighting-style": id }, { "fighting-style": "archery" }], [7, { "fighting-style": "archery", "additional-fighting-style": id }, { "fighting-style": "archery", "additional-fighting-style": "defense" }],
+    [7, { "fighting-style": id, "additional-fighting-style": id }, { "fighting-style": "archery", "additional-fighting-style": "defense" }]]) {
+    const f = fileOf(fighter(level, { choices })), d = find(compat(f, table()), key);
+    assert.deepEqual(d.can, ["refuse", "stand-in"]);
+    const r = playingCopy(f, table(), { choices: { [key]: "stand-in" } });
+    assert.deepEqual([r.ok, r.sheet?.choices], [true, want], r.problems.join(" "));
+    assert.equal(r.adjustments.length, Object.values(choices).filter((x) => x === id).length);
+    assert.ok(r.adjustments.every((a) => a.what === "choice" && a.from === id && a.why.includes("stand-in")));
+    assert.deepEqual(r.parked, [{ kind: "feat", id, name: id }]);
+  }
+});
+
+test("a pick of a subclass's own option is not a thing of its own", () => {
+  const f = fileOf(fighter(3, { subclass: "hb-far-iron-oath", choices: { "fighting-style": "archery", "hb-far-stance": "hb-far-low-stance" } }));
+  assert.deepEqual(compat(f, table()).filter((d) => d.kind === "missing").map((d) => d.key), ["subclass:hb-far-iron-oath"]);
+});
+
 test("a missing piece the file carries may be allowed; it plays once it is the table's, and another of the same name is told", () => {
   const f = carrying(), d = find(compat(f, table()), `spell:${DART}`);
   assert.deepEqual(d.can, ["refuse", "without", "stand-in", "allow"]);
