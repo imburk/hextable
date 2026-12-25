@@ -820,7 +820,7 @@ is not listed here:
 | Thing | A player is sent |
 |---|---|
 | The world | its `name` once any node is known to them |
-| Nodes | only **known** nodes: visited by a party creature, or shown with `showPlace`, and the ancestors of those. Each as `{ id, name, kind, scale, parent?, image?, pins? }` with an **id given when first known** (`pl1`, `pl2`, ... in that order), never the pack's id, as scenes number theirs (`scenes.js`). A navigation node's picture asset is sent with it, so the server lets them fetch it (M9) |
+| Nodes | only **known** nodes: visited by a party creature, or shown with `showPlace`, and the ancestors of those. Each as `{ id, name, kind, scale, parent?, image?, size?, pins? }` with an **id given when first known** (`pl1`, `pl2`, ... in that order), never the pack's id, as scenes number theirs (`scenes.js`). A navigation node's picture asset is sent with it, so the server lets them fetch it (M9) |
 | Pins | of a known navigation node: those that lead to known nodes, and those the DM shows; renumbered, without `battle` |
 | Entries | of a known battle node: those a party creature arrived by, those of kind `gate`, `dock` or `circle` whose cells the party has seen, and those the DM shows; by name and kind, renumbered; never `near` or `far` |
 | Routes | only those travelled or shown, between known nodes, with `mode`, `miles`, `hours` or `minutes`; never `encounters`, tables or `wayside` |
@@ -1114,6 +1114,40 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
 - **Players** may send none of the three, and are told nothing but that. They are sent `journeyBegan { ids, pace }`, `journeyPace { pace }`, `journeyed { minutes }`, `journeyEnded { how: 'stopped' }` and the arrival, and the view's `journey` where the
   atlas they are sent has the route. The road scene is "On the road", with where to only if they know the place already; the route is then known from the start, else once they arrive.
 - **A vessel** is parked with `at`, the place it brought them to; the engine does not refuse a route aboard one that lies elsewhere.
+
+**Build notes, W5b (#2152).** `atlasEdit` is in `engine/atlasedit.js` (its fields are listed at the head of the file), the world file in `worldpack.js` (`worldFile`). No state version changed: the marks are absent in a saved table.
+
+- **`atlasEdit { op, do, ... }`**: `op` is `pin`, `route` or `node` with `do: 'add' | 'change' | 'remove'`, or `scale`. A field the editor does not set (`encounters`, `wayside`, `battle`) is refused, not passed over. In a change, `null` takes a
+  field away. A route's ends are not changed: it is removed and drawn again.
+- **The checks** are the pack linter's own, shared (`lintPin`, `lintRoute`, `lintNav`), so nothing can be drawn that a pack could not hold. The table server refuses a map whose `image` is no file of the table (the engine cannot look; solo does not check), and the DM's deletion of the picture of a map drawn here.
+- **Held back.** A pin put or led somewhere at the table is `held`: it is sent to no player, though it leads to a place they know, until the DM shows it with `atlasEdit { op: 'pin', do: 'show', node, pin }` or a creature of the party stands at it. (A pack's own
+  pins stay as Decision 12 has them: known with the place they lead to.) A pin the players already know, led elsewhere, is sent as it is. Holding lasts through a new world, but is not in a world file: another table reads such a pin as any pack's.
+- **Marks.** `added` and `edited` on places, pins and routes, and `scaled` on a route whose `miles` the scale gave: those follow the scale and the two pins when either is changed, until the route is given a distance or a time of its own.
+- **Removing.** A pin someone stands at stays; the routes that end at a pin go with it, and the DM is told. Only a navigation map made at the table can be removed, when nobody is there, nothing is kept of it and no place is under it; pins that
+  led there lead nowhere. A route being travelled, or a pin at its end, cannot be taken away **(design choices)**.
+- **Ids** are never used again once players were given a number for one: a pin made with the name of one that was removed is not known to them because that was.
+- **A table with no world** may begin one: the first map added needs no `parent`. In a world with a top, `parent` is required.
+- **A world loaded again** keeps the places, pins and routes that were added, unless the pack has them already (a file written from this table does; then they are the pack's). What was changed of the pack's own is as the new pack has it, and a pin
+  or route of the pack that was removed comes back if the pack still has it **(design choice)**. The DM is told, by name, what changed back, what leads nowhere now and what was drawn on something the pack lacks. A pin id that is another pin's in the pack is refused, as a place's is; a map drawn here is
+  taken for the pack's of the same id only when the name and the picture's size are the same.
+- **`worldFile(state, world, files)`** gives `{ ok, pack, hash, left }`, a pack that has passed `loadWorld`, from what a table export holds. Left out, and said in `left`: a battle map made at the table (`nodeAdd`: it is kept as played, not as prepared), a
+  place the pack no longer has, and routes to either. Battle maps and pictures nothing names any more are not written.
+- Not built: the screen and its "Save the atlas" button (W9b); the DM's `showPlace` and `showRoute` actions, still nobody's row (see W4's notes): `do: 'show'` shows a pin (and the map it is on), but nothing yet shows a route or a place by itself; binding a battle map to a pin (W7's).
+
+**Build notes, W9 (#2153), moving and journeys.** The atlas screen is `packages/client/atlas.js` and `atlas.css`; what it reads and says is the pure `packages/client/travel.js` (`atlasOf` makes one shape of the DM's `world` and a player's `atlas`).
+
+- **It opens itself** when the table comes to a navigation map (there is no floor to look at there) and puts itself away at a battle map; the Atlas button beside the die and "Open the atlas" in DM tools, Map, open it at any time.
+- **One card** carries everything: a sheet at the bottom of a phone, a column from 900 px. With nothing tapped it says where the party is, the journeys that start there and the way out. **The DM's Travel section of the drawer is this card and its Places list**, not a second list in DM
+  tools **(design choice)**; DM tools has the world file, the button and `atlasMoves`.
+- **Times and refusals are the engine's**: the DM's card tries the action on a copy and shows the minutes it takes or asks for the ones it needs. A player's view holds no scale, so a player is told a time only for a route they were shown.
+- **Take the party there** (`loadMap { node }`, no time passing) is on every pin and place for the DM. From a map that is no place of the atlas it asks twice, since that map is lost, and offers "Keep this map as a place" (`nodeAdd { here }`).
+- **A stale place** is asked about where its button would be: as they left it, or put back as prepared. An arrival by "Arrive now" or "Skip to the arrival" asks the same. "Edit" is not offered (the DM keeps it and edits it there).
+- **A navigation map's `size`** is sent to players with its pins (`view-places.js`, the one rules line of this stage): pins are counted in it, and a picture whose own pixels differ put a player's pins elsewhere than the DM's.
+- **A player's Go in and Go out** are offered only when nobody of the party would be left behind, as the engine rules (W5).
+- **A pace chosen on the way** goes with the next stretch, so that choosing one passes no time.
+- **The world file** is loaded from DM tools, Map, with the linter's sentences under the button; the Packs screen does not list worlds yet.
+- **The watching band** is built (`#watch-band`), and a player whose characters are all elsewhere is no longer asked to pick a character.
+- **Not built** (DEBT T423): the fight on the way (W7), away characters in the party bar with their sheets, the DM's mark of who watches, checks by terrain on the card, `showPlace` and `showRoute` (no such actions yet).
 
 ## What stays manual
 

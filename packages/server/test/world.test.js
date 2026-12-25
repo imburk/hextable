@@ -257,6 +257,20 @@ test("the DM cannot delete a picture the table's world uses; any other file stil
   assert.equal(assets.get(code, other.id), null);
 });
 
+test("a map drawn in the atlas shows a picture the table has, and the DM cannot delete it, in a world made at the table too", () => {
+  const { tables, assets } = server(), { dm, code } = seated(tables), token = dm.last("welcome").token;
+  const pic = assets.put(code, Buffer.from(PNG, "base64"), { name: "land" }).record.id, other = assets.put(code, Buffer.from(JPEG, "base64"), { name: "handout" }).record.id;
+  const draw = (name, image, parent) => dm.say({ t: "act", action: { type: "atlasEdit", op: "node", do: "add", name, image, size: [800, 600], scale: "world", ...(parent && { parent }) } });
+  const before = snapshotOf(tables, code);
+  draw("My land", "nobody-uploaded-this-1"); assert.equal(dm.last("error").error, "That picture isn't a file of this table."); assert.equal(snapshotOf(tables, code), before);
+  draw("My land", pic); assert.deepEqual([tables.get(code).state.world.nodes["my-land"].image, tables.get(code).world ?? null], [pic, null]);
+  const del = (id) => { const out = {}, res = { writeHead(status) { out.status = status; return res; }, end(body) { out.body = body ? JSON.parse(body) : null; } }; handleAssets({ method: "DELETE", headers: { "x-hextable-token": token, host: "x" } }, res, { code, id }, { assets, tables, limits: { allowUpload: () => true, allowAssetRead: () => true, config: {} }, addr: "1" }); return out; };
+  const refused = () => { const r = del(pic); assert.deepEqual([r.status, r.body.error], [409, "That picture belongs to a map drawn in the table's atlas. Remove the map from the atlas first."]); assert.ok(assets.get(code, pic)); };
+  refused(); dm.say({ t: "world", pack: riverPack() }); assert.equal(tables.get(code).world.id, "river-country"); refused();
+  assert.equal(del(other).status, 204);
+  dm.say({ t: "act", action: { type: "atlasEdit", op: "node", do: "remove", node: "my-land" } }); assert.equal(del(pic).status, 204, "with its map gone, it goes");
+});
+
 // ---------- the fill ----------
 test("the fill: a client's own map in an enter is replaced by the pack's, and that is what the history records", () => {
   const { tables } = server();

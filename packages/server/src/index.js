@@ -215,7 +215,7 @@ function save(t) {
 }
 
 // A world pack's pictures go into the table's file store (tables.js, worldAssets).
-const { importAssets, dropAssets } = worldAssets(() => assets);
+const { importAssets, dropAssets, hasAsset } = worldAssets(() => assets);
 // Adventure modules (adventure-http.js): each in its own file beside the table's, its pictures in the table's file store (the module room).
 const moduleFiles = createModuleFiles({ dir: DATA });
 
@@ -235,7 +235,7 @@ const tables = createTables({ journal, crashes: crashReports, crashTest, save, l
   restore: (code) => { const ok = store.restore(code); if (ok) { assets.adopt(code); models.adopt(code); journal.adopt(code); } return ok; },
   // The model pack is read when it is needed (`models` is made below): the sheet each member is told of, and what a saved table says of it.
   modelHooks: modelHooks(() => tables, { manifest: (code) => models.manifest(code) }),
-  importAssets, dropAssets, moduleFiles, moduleAssets: moduleAssets(() => assets), desks, budget: { blocked: (kind, addr) => limits.blocked(kind, addr), failed: (kind, addr) => limits.failed(kind, addr) }, allowPack: (code) => limits.allowPack(code), allowPackData: (id) => limits.allowPackData(id), exportAssets: (code, state, first) => assets.pack(code, { first: first ?? assetRefs(state) }), ...(timelineCap !== undefined && { timelineCap }) });
+  importAssets, dropAssets, hasAsset, moduleFiles, moduleAssets: moduleAssets(() => assets), desks, budget: { blocked: (kind, addr) => limits.blocked(kind, addr), failed: (kind, addr) => limits.failed(kind, addr) }, allowPack: (code) => limits.allowPack(code), allowPackData: (id) => limits.allowPackData(id), exportAssets: (code, state, first) => assets.pack(code, { first: first ?? assetRefs(state) }), ...(timelineCap !== undefined && { timelineCap }) });
 const archivedAtStart = store.archived();
 journal.sweep((code) => existsSync(file(code)) || archivedAtStart.has(code));        // journals of tables whose save file is gone are removed at start; a save that cannot be read still counts as there (its journal is the best evidence)
 

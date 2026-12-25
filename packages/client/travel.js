@@ -1,0 +1,176 @@
+// The atlas as this viewer may read it, and the words of travel (docs/specs/travel.md, "The screens"; stage W9). Pure: atlas.js draws from it and sends the actions.
+// A DM's (or a solo game's) state holds the world (`S.world`, the pack's own ids); a player's view holds `S.atlas` (the ids they were given). `atlasOf` makes one shape of both:
+//   { name, root, here, nodes: { id: { id, name, kind, parent, image, size, pins: [{ id, at, name, to, entry, known }], known } }, routes: [{ id, name, mode, ends: { to, back }, known, raw }],
+//     groups: [{ node, pin, ids }], journey }
+// `known` is the DM's alone: whether the players have been told of it.
+import { knownOf, partyAt } from './shared/known.js';
+import { DAY_MINUTES, hasPace, journeyMph, milesMinutes, routeMiles } from './shared/travelrules.js';
+import { ROAD } from './shared/places.js';
+
+const own = (o, k) => !!o && typeof k === 'string' && Object.hasOwn(o, k);
+const list = (x) => (Array.isArray(x) ? x : []);
+
+// ---------- words ----------
+export function timeText(minutes) {
+  const m = Math.max(0, Math.round(minutes)), h = Math.floor(m / 60), r = m % 60;
+  if (!m) return 'no time';
+  return [h && `${h.toLocaleString('en-US')} ${h === 1 ? 'hour' : 'hours'}`, r && `${r} min`].filter(Boolean).join(' ');
+}
+// Hours on the way as days of travel, when it is more than one.
+export const daysText = (minutes, limit = DAY_MINUTES) => { const d = Math.ceil(minutes / limit); return d > 1 ? `${d} days on the road` : ''; };
+// How far they are: "8 of 12 hours".
+export const farText = (done, total) => (done > 0 ? `${timeText(done)} of ${timeText(total)}` : `${timeText(total)} to go`);
+export const andList = (names) => (names.length < 2 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+export const MODE_WORDS = { foot: 'on foot', mount: 'mounted', wagon: 'by wagon', boat: 'by boat', fly: 'flying', custom: '' };
+export const PACE_WORDS = { slow: 'Slow', normal: 'Normal', fast: 'Fast' };
+// What a pace does to the travellers' checks (Travel Pace): the engine applies it.
+export const PACE_NOTES = { slow: 'Better at spotting and tracking.', normal: 'Harder to go unseen.', fast: 'Harder to spot, track or go unseen.' };
+
+// ---------- the atlas ----------
+const endOf = (e) => (typeof e === 'string' ? { node: e } : e && typeof e.node === 'string' ? { node: e.node, ...(e.pin ? { pin: e.pin } : {}), ...(e.entry ? { entry: e.entry } : {}) } : null);
+const pinId = (e) => (typeof e === 'string' ? e : e?.pin);
+// The two ways a route is gone, each [start, end]; `back` is null where it is not said (the engine refuses it then).
+function endsOf(r, dm) {
+  if (typeof r.node === 'string') { const a = { node: r.node, pin: pinId(r.from) }, b = { node: r.node, pin: pinId(r.to) }; return { to: [a, b], back: [b, a] }; }
+  const a = endOf(r.from), b = endOf(r.to);
+  return { to: a && b ? [a, b] : null, back: dm && r.back !== undefined && b ? [b, endOf(r.back)] : null };
+}
+export function atlasOf(S, dm) {
+  const w = dm ? S?.world : S?.atlas;
+  if (!w?.nodes || !Object.keys(w.nodes).length) return null;
+  const k = dm ? knownOf(S) : null, nodes = {};
+  for (const n of Object.values(w.nodes)) {
+    nodes[n.id] = { id: n.id, name: n.name ?? 'A place', kind: n.kind, parent: own(w.nodes, n.parent) ? n.parent : null, image: n.image ?? null, size: n.size ?? null, gone: !!n.gone, vessel: n.vessel ?? null, scaled: !!(n.miles || n.feet), miles: n.miles, feet: n.feet,
+      known: !dm || list(k?.nodes).includes(n.id),
+      pins: list(n.pins).filter((p) => Array.isArray(p.at)).map((p) => ({ id: p.id, at: p.at, name: p.name ?? w.nodes[p.to]?.name ?? 'A place', to: own(w.nodes, p.to) ? p.to : null, entry: p.entry ?? null, known: !dm || list(k?.pins?.[n.id]).includes(p.id) })) };
+  }
+  const routes = list(w.routes).map((r) => ({ id: r.id, name: r.name ?? null, mode: r.mode, miles: r.miles, ends: endsOf(r, dm), known: !dm || list(k?.routes).includes(r.id), raw: r }));
+  const groups = [];
+  const add = (node, pin, id) => { const g = groups.find((x) => x.node === node && x.pin === pin); if (g) g.ids.push(id); else groups.push({ node, pin, ids: [id] }); };
+  if (dm) { for (const [e, where] of partyAt(S)) if (where && where !== ROAD && !e.dead) add(where, S.world.at?.[e.id] ?? null, e.id); }
+  else for (const m of list(w.markers)) for (const id of m.ids) add(m.node, m.pin ?? null, id);
+  const here = dm ? (own(nodes, S.place) ? S.place : null) : w.here ?? null;
+  return { name: w.name ?? 'The atlas', root: own(nodes, w.root) ? w.root : Object.values(nodes).find((n) => !n.parent)?.id ?? null, here, nodes, routes, groups, journey: journeyOf(S, dm, here) };
+}
+// The journey in minutes for either seat. A player is sent hours, and not the way it is gone (`dir` is null then).
+function journeyOf(S, dm, here) {
+  const j = S.journey; if (!j) return null;
+  if (dm) return { route: j.route, dir: j.dir, to: j.to, ids: j.travellers, pace: j.pace, done: j.done, total: j.total, today: j.today, limit: j.limit, stopped: j.stopped, aboard: here };
+  return { route: j.route, dir: null, to: null, ids: j.travellers, pace: j.pace, done: j.done * 60, total: j.total * 60, today: null, limit: null, stopped: j.stopped ? 'yes' : null, aboard: here };
+}
+
+// From the top down to `id`.
+export function pathTo(at, id) {
+  const out = [];
+  for (let x = id, n = 0; own(at.nodes, x) && n < 16; x = at.nodes[x].parent, n++) out.unshift(at.nodes[x]);
+  return out;
+}
+// The pin of navigation map `mapId` that stands for place `id`: the one that leads to it, or to the nearest place above it. null when none does.
+export function pinFor(at, mapId, id) {
+  const pins = at.nodes[mapId]?.pins ?? [];
+  for (let x = id, n = 0; own(at.nodes, x) && x !== mapId && n < 16; x = at.nodes[x].parent, n++) { const p = pins.find((q) => q.to === x); if (p) return p; }
+  return null;
+}
+export const endPin = (at, mapId, end) => (!end ? null : end.node === mapId ? at.nodes[mapId]?.pins.find((p) => p.id === end.pin) ?? null : pinFor(at, mapId, end.node));
+// The navigation map to look at for place `id`: itself, or the nearest above it.
+export function mapFor(at, id) {
+  for (const n of pathTo(at, id).reverse()) if (n.kind === 'nav') return n.id;
+  return at.nodes[at.root]?.kind === 'nav' ? at.root : Object.values(at.nodes).find((n) => n.kind === 'nav')?.id ?? null;
+}
+// The party's groups as they stand on a map: at a pin of it, below one, or (`pin` null) on it at no pin. Those elsewhere are left out.
+export function markersOn(at, mapId) {
+  const out = [];
+  for (const g of at.groups) {
+    if (at.journey && g.node === at.journey.aboard) continue;      // aboard: drawn on the way
+    const pin = endPin(at, mapId, g);
+    if (!pin && g.node !== mapId) continue;
+    const had = out.find((x) => x.pin?.id === pin?.id);
+    if (had) { had.ids.push(...g.ids); had.nodes.push(g.node); } else out.push({ pin, ids: [...g.ids], nodes: [g.node] });
+  }
+  return out;
+}
+// Where the party stands on the map in play, a clause for each pin: "Ada is at The gate; Brenna and Cole are at The quay". `pinAt` gives a creature's pin id or null.
+export function standText(ids, pinAt, pins, name) {
+  const by = new Map();
+  for (const id of ids) { const p = pins.find((q) => q.id === pinAt(id)) ?? null; by.set(p, [...(by.get(p) ?? []), id]); }
+  return [...by].map(([p, who]) => `${andList(who.map(name))} ${who.length === 1 ? 'is' : 'are'} ${p ? `at ${p.name}` : by.size > 1 ? 'at no pin' : 'here'}`).join('; ');
+}
+// The engine's question about a place left for long (places.js `staleQuestion`), read from its refusal: the days, or null when it refuses for something else or not at all.
+export const staleDays = (r) => (r && !r.ok && /\(stale: /.test(r.error ?? '') ? Number(/has been left for (\d+) days/.exec(r.error)?.[1] ?? 0) : null);
+// The lines to draw on a map: a route whose two ends stand at two different pins of it.
+export function linesOn(at, mapId) {
+  return at.routes.flatMap((r) => {
+    const [a, b] = (r.ends.to ?? []).map((e) => endPin(at, mapId, e));
+    return a && b && a.id !== b.id ? [{ route: r, a, b }] : [];
+  });
+}
+// Where the travellers are on a map: { x, y } between the two pins, `sure` false when the way they go is not known (a player who joined on the way: the view does not say it).
+// `cameFrom` is the place the viewer last saw the party at.
+export function travellerSpot(at, mapId, cameFrom = null) {
+  const j = at.journey, r = j && at.routes.find((x) => x.id === j.route);
+  if (!r) return null;
+  const line = linesOn(at, mapId).find((l) => l.route.id === r.id);
+  if (!line) return null;
+  let { a, b } = line, sure = true;
+  if (j.dir === 'back') [a, b] = [b, a];
+  else if (j.dir === null) {
+    const from = cameFrom ? endPin(at, mapId, cameFrom) : null;
+    if (from?.id === b.id) [a, b] = [b, a]; else sure = from?.id === a.id;
+  }
+  const f = sure ? Math.min(1, Math.max(0, j.total ? j.done / j.total : 0)) : 0.5;
+  return { x: a.at[0] + (b.at[0] - a.at[0]) * f, y: a.at[1] + (b.at[1] - a.at[1]) * f, sure, from: a, to: b };
+}
+
+// ---------- journeys the DM may start ----------
+// Every way out of the place in play: { route, dir, end, name }, `name` where it leads.
+export function waysOut(at) {
+  if (!at.here || at.journey) return [];
+  const out = [];
+  for (const r of at.routes) for (const dir of ['to', 'back']) {
+    const way = r.ends[dir];
+    if (!way?.[0] || !way[1] || way[0].node !== at.here || !own(at.nodes, way[1].node) || at.nodes[way[1].node].gone) continue;
+    const pin = way[1].pin ? at.nodes[way[1].node].pins.find((p) => p.id === way[1].pin) : null;
+    out.push({ route: r, dir, start: way[0], end: way[1], name: way[1].node === at.here && pin ? pin.name : at.nodes[way[1].node].name });
+  }
+  return out;
+}
+// A way between two pins of one map that takes a day of travel or less is no journey but a step from pin to pin (`jump`, Decision 6).
+const short = (at, w) => w.start.node === w.end.node && (wayMinutes(at, w) ?? Infinity) <= DAY_MINUTES;
+// Those that lead to (or below) pin `pin` of map `mapId`.
+export const waysTo = (at, mapId, pin) => journeysOut(at).filter((w) => endPin(at, mapId, w.end)?.id === pin.id && (w.end.node !== at.here || w.end.pin === pin.id));
+export const journeysOut = (at) => waysOut(at).filter((w) => !short(at, w));
+// The minutes of a way at a pace, or null when the DM must give the hours. `speed` is the slowest flyer's.
+export function wayMinutes(at, way, { pace = 'normal', against = false } = {}) {
+  const r = way.route.raw, nav = own(at.nodes, r.node) ? at.nodes[r.node] : null, pin = (e) => nav?.pins.find((p) => p.id === pinId(e));
+  if (r.minutes || r.hours) return Math.max(1, Math.round(r.minutes ?? r.hours * 60));
+  const miles = routeMiles(r, nav, pin(r.from), pin(r.to));
+  const mph = journeyMph(r, { pace, vessel: at.nodes[r.aboard]?.vessel ?? null, back: way.dir === 'back', wind: against ? 'against' : null });
+  return miles && mph ? milesMinutes(miles, mph) : null;
+}
+export const paced = (way) => hasPace(way.route.raw);
+
+// The band over the table for a player whose characters are all somewhere else (Decision 5), or '' for anyone else.
+export function watchingText(S) {
+  const w = S?.watching; if (!w) return '';
+  const at = S.atlas?.nodes ?? {}, name = (id) => at[id]?.name, mine = andList(list(w.at).map(name).filter(Boolean)), here = name(S.atlas?.here);
+  const yours = `Your characters are ${mine ? `at ${mine}` : 'somewhere else'}.`;
+  if (w.mode === 'off') return `${yours} The table is ${here ? `at ${here}` : 'elsewhere'} for now.`;
+  const party = Object.values(S.entities ?? {}).filter((e) => e.side === 'party' && !e.dead).map((e) => e.name);
+  return `Watching ${party.length ? andList(party) : 'the others'}${here ? ` at ${here}` : ''}. ${yours} What you watch is not what they know.`;
+}
+
+// ---------- the log ----------
+// A line for the events of travel, for whoever is sent them; null for any other. `n` names a creature.
+// Not in feedback.js's LINE_KINDS yet (docs/specs/feedback.md has the same table, and was outside #2153's files): a kind not listed there is never kept for a report, which is the safe side.
+export function travelWords(ev, n, dm = false) {
+  const who = (ids) => andList(list(ids).map(n)), many = list(ev.ids).length > 1;
+  switch (ev.type) {
+    case 'jumped': return ev.name && list(ev.ids).length ? [`${who(ev.ids)} ${many ? 'go' : 'goes'} to ${ev.name}${ev.minutes ? ` (${timeText(ev.minutes)})` : ''}.`] : null;
+    case 'journeyBegan': return [`${who(ev.ids) || 'The party'} ${many || !list(ev.ids).length ? 'set' : 'sets'} out${ev.place ? ` for ${ev.place}` : ''}${ev.pace ? ` at a ${PACE_WORDS[ev.pace]} pace` : ''}.`, 'head'];
+    case 'journeyPace': return [`The pace is now ${PACE_WORDS[ev.pace] ?? ev.pace}${ev.why ? `: ${ev.why}` : ''}.`];
+    case 'journeyed': return ev.minutes ? [`They travel for ${timeText(ev.minutes)}.${ev.stop === 'day' ? ' The day\'s travel is done.' : ''}`] : null;
+    case 'journeyEnded': return ev.how === 'stopped' ? ['They stop on the way.'] : null;       // an arrival has its own line
+    case 'placeStale': return dm && ev.name ? [`${ev.name} has been left for days: keep it as it was, or put it back as prepared (the atlas, Places).`, 'private'] : null;
+    default: return null;
+  }
+}

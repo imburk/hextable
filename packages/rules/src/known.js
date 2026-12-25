@@ -15,7 +15,7 @@
 //
 // A place is known when a party creature is in it (the place in play or a parked one) or has been, or the DM showed it,
 // and so is each place above it. A pin is known when it leads to a known place, when a party creature stands at it, or
-// when the DM showed it. An entry of a known battle place is known when a party creature arrived by it, when it is a
+// when the DM showed it; one the DM drew at the table (`held`, engine/atlasedit.js) only when it is shown or stood at. An entry of a known battle place is known when a party creature arrived by it, when it is a
 // gate, a dock or a circle whose cells the party has seen, or when the DM showed it. A route is known when the DM showed
 // it (and, from W6, when the party travelled it), and is sent only between known places.
 import { tileSent } from './vision.js';
@@ -94,7 +94,7 @@ export function learn(s) {
   for (const id of [...k.nodes]) {
     const n = nodeOf(s, id);
     for (const p of Array.isArray(n?.pins) ? n.pins : []) {
-      if (isRec(p) && typeof p.id === 'string' && ((typeof p.to === 'string' && k.nodes.includes(p.to)) || (standing.get(id) ?? []).includes(p.id))) addTo(k.pins, id, p.id);
+      if (isRec(p) && typeof p.id === 'string' && ((typeof p.to === 'string' && !p.held && k.nodes.includes(p.to)) || (standing.get(id) ?? []).includes(p.id))) addTo(k.pins, id, p.id);
     }
   }
   // The entry a party creature arrived by (the engine's own note of the last, `world.came`), and the gates, docks and

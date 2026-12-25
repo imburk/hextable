@@ -37,7 +37,7 @@ const worldRecord = (w) => isRecord(w) && typeof w.id === "string" && Number.isI
   && isRecord(w.data.world) && Array.isArray(w.data.nodes) && (w.data.maps === undefined || isRecord(w.data.maps)) && (w.assets === undefined || isRecord(w.assets));
 const WORLD_PROBLEMS_SHOWN = 20;
 // A world pack's pictures (docs/specs/travel.md, Decision 2, "assets ... uploaded into the table's asset store on import"), for
-// createTables' `importAssets` and `dropAssets`, over a store made by assets.js (`store()` gives it). Each picture is put in the
+// createTables' `importAssets`, `dropAssets` and `hasAsset`, over a store made by assets.js (`store()` gives it). Each picture is put in the
 // store as an upload is, by its bytes and under the same limits; a picture the table's last world had, byte for byte, is used
 // again rather than kept twice. All or nothing: if one is refused, those this call stored are removed and the store's sentence is
 // given. Returns { ok: true, assets: { [pack key]: { id, hash } }, added: [ids stored now] } or { ok: false, error }.
@@ -56,6 +56,7 @@ export function worldAssets(store) {
       }
       return { ok: true, assets: out, added };
     },
+    hasAsset(code, id) { return !!store().get(code, id); },      // whether a table has a file of that id: a map drawn in the atlas (`atlasEdit`) names one
     dropAssets(code, ids) { const assets = store(); for (const id of ids) assets.remove(code, id); },
   };
 }
@@ -201,7 +202,7 @@ const NO_JOURNAL = { setCap() {}, before: () => null, accepted() {}, restored() 
 // writes a table's save and undo history now and returns false if it could not: eviction needs it, and without it nothing is evicted.
 // `archive(code)` and `restore(code)` move a table's files away and back (store.js) and return whether they did. `sweep()` does the
 // evicting and archiving; the server calls it once a minute.
-export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, moduleFiles = null, moduleAssets = null, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, crashes = null, crashTest = null, importBudgetMs = IMPORT_TRIAL_MS, importStepMs = IMPORT_STEP_MS, modelHooks = null } = {}) {
+export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, hasAsset = null, moduleFiles = null, moduleAssets = null, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, crashes = null, crashTest = null, importBudgetMs = IMPORT_TRIAL_MS, importStepMs = IMPORT_STEP_MS, modelHooks = null } = {}) {
   journal.setCap(timelineCap);          // one source of truth: the journal writes the cap this table applies into every file's header
   // A server makes its own seeds and dice keys. Tests that give a seed get the dice that seed
   // rolls (an integer rng, as before version 16) unless they also give a key.
@@ -1077,6 +1078,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         }
         // A note from the DM goes to someone sitting at this table as a player. The engine knows only ids.
         if (action.type === "note" && me.role === "dm" && !table.members.some((m) => m.approved && m.role === "player" && m.id === action.to)) return error("That player isn't at this table.");
+        // A map drawn in the atlas shows a picture the table has: the engine cannot look, the store can (travel.md, W5b).
+        if (action.type === "atlasEdit" && me.role === "dm" && action.op === "node" && action.do === "add" && typeof action.image === "string" && hasAsset && !hasAsset(table.code, action.image)) return error("That picture isn't a file of this table.");
         let res;
         // The fill (docs/specs/travel.md, Decision 2): an action that enters a battle place for the first time, or puts one
         // back as prepared, carries the world pack's map of it, put in here. A `map` the client put in such an action is
@@ -1367,8 +1370,10 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   function keepsAsset(code, id) {
     const t = tableFor(code, { peek: true });
     if (t && [...modulesOf(t).values()].some((r) => JSON.stringify(r.data).includes(`"${id}"`))) return "That picture belongs to an adventure module of this table.";
-    if (!t?.world) return null;
-    return worldPictures(t.state, t.world).has(id) ? "That picture belongs to the table's world (a place or one of its maps shows it). Load a world without it first." : null;
+    if (!t || !worldPictures(t.state, t.world).has(id)) return null;
+    // A map the DM drew in the atlas, with or without a pack: no other world takes its picture away, removing the map does.
+    if (Object.values(t.state?.world?.nodes ?? {}).some((n) => n?.added && n.image === id)) return "That picture belongs to a map drawn in the table's atlas. Remove the map from the atlas first.";
+    return t.world ? "That picture belongs to the table's world (a place or one of its maps shows it). Load a world without it first." : "A place of the table's atlas shows that picture. Let the place go first.";
   }
 
   // The undo history for this table was handed out by exportHistory but could not be written: it is due again, so the next sweep neither skips it nor evicts without it.
