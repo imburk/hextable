@@ -110,6 +110,7 @@ const holdsAnything = (s) => (!!s.map && !s.map.holding) || Object.keys(s.entiti
 //   formation.slots    a leader's places for its followers: a place for one who stopped following goes (world.js, unfollow)
 //   cond.grappled.holds[].by   a grapple between one who goes and one who stays ends (split)
 //   an effect's source and its parts' targets   it goes, stays or ends (places.js, effectFate)
+// `s.journey.travellers` (W6) names creatures too, on the state and not on one of them: while a journey is under way nobody is moved on or off it, and it is over before its travellers arrive (closeJourney).
 // A fight's order, a waiting reaction and a reaction instruction's target cannot hold an away creature: nothing moves
 // between places in a fight or while an action waits (engine.js, WHILE_WAITING).
 export const CREATURE_LINKS = ['follow', 'bond', 'riding', 'rider', 'pocket', 'formation', 'grappled'];

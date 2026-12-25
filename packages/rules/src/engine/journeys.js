@@ -196,7 +196,7 @@ export const handlers = {
       arrive(s, { stale: a.stale, map: lent(s, r.aboard, ctx) }, ev, { to: r.aboard, ids: [...going] });
     } else arrive(s, {}, ev, { to: ROAD, ids: [...going], road: true });
     if (s.world.walked) { for (const id of going) delete s.world.walked[id]; if (!Object.keys(s.world.walked).length) delete s.world.walked; }
-    s.journey = { route: r.id, dir, to: end, travellers: [...going], pace, mph, total, done: 0, today, limit, told: false, gallop: false, stopped: null };
+    s.journey = { dir, route: r.id, to: end, travellers: [...going], pace, mph, total, done: 0, today, limit, told: false, gallop: false, stopped: null };
     s.journey.travellers = [...onTheWay(s)];              // and any of the party who were aboard already
     putPace(s);
     if (!vessel) roadScene(s, scene, ev);
