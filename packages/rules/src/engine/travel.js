@@ -7,23 +7,27 @@
 // player's too for their own characters, under the table rule `atlasMoves` (`mayMove`). Each is refused in a fight, and checks everything before it changes anything.
 import { effectsOf, endEffect, LEAVING, MOST_MINUTES, tick } from '../durations.js';
 import { holdingMap, lintMap, migrateMap } from '../map.js';
-import { key } from '../grid.js';
-import { concealed } from '../space.js';
+import { gridOf, key } from '../grid.js';
+import { MONSTERS } from '../content/index.js';
+import { fightMap, STOCK_MAPS } from '../content/maps/index.js';
+import { noteRuns } from '../todo.js';
+import { concealed, regionAt, under } from '../space.js';
 import {
-  arrivalSpots, battleRecord, CAP_TEXT, crossedBattles, crossedRecord, depthOf, effectFate, emptyWorld, goingWith, isBattle, marchOrder, NODE_KINDS, nodeIdFor,
+  arrivalSpots, battleRecord, CAP_TEXT, crossedBattles, crossedRecord, depthOf, effectFate, emptyWorld, goingWith, idFrom, isBattle, marchOrder, NODE_KINDS, nodeIdFor,
   nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, ROAD, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS,
 } from '../places.js';
-import { indexProblem } from '../worldpack.js';
+import { FOE_COUNT, indexProblem, WORLD_LIMITS } from '../worldpack.js';
 import { knownOf, NO_SUCH_PLACE, showPlace as makeKnown, showRoute as routeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
 import { DAY_MINUTES, routeMinutes, routesBetween, scaleMinutes } from '../travelrules.js';
 import { endRoadScene } from '../scenes.js';
-import { RuleError } from '../rng.js';
+import { roll, RuleError } from '../rng.js';
 import { sightRule, unknown } from '../vision.js';
 import { able, control, controllerOf, endRest, ent, fail, up } from './shared.js';
-import { aloft, lookAround, nearObject, objectOf, unfollow } from './world.js';
+import { aloft, lookAround, nearObject, objectOf, placeCreature, revealRegion, unfollow } from './world.js';
+import { makeEntity } from './sheets.js';
 import { dawn } from './rests.js';
 import { deathSavesOver } from './rolls.js';
-import { endHold } from './resolve.js';
+import { endHold, startEncounter } from './resolve.js';
 import { carryEdits, sameMap } from './atlasedit.js';
 
 const dmOnly = (ctx, what) => ctx.role === 'dm' || fail(`Only the DM can ${what}.`);
@@ -264,9 +268,10 @@ function answerStale(s, id, rec, answer, plan, ev) {
 // changes. `a` is the action, for its `map` and `stale`. `portal`: an arrival by a portal or spell (W8), see below.
 // `road`: onto the road of a journey (engine/journeys.js); nobody "arrives" there, so no such event is told. The road itself is never parked: everyone of the party goes on from it together, and who else is there is
 // left behind, with the DM told.
-export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = false, road = false }) {
+// `wayside`: off the road to a fight on the way, or back from it (journeys.js): the journey is still under way. `drop`: the place they leave is a site made for a fight, thrown away with whatever is left there, unless someone of the party stays.
+export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = false, road = false, wayside = false, drop = false }) {
   noFight(s);
-  !s.journey || fail('The party is on a journey: end it first.');
+  !s.journey || wayside || fail('The party is on a journey: end it first.');
   const node = road ? nodeOf(s, to) : nodeNamed(s, to), name = placeName(s, to), from = s.place ?? null;
   to !== from || fail(`The table is already at ${name}.`);
   const going = movers(s.entities, ids);
@@ -290,7 +295,8 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   const spots = spotsFor(plan ? plan.map : t.map, order, entry, there.filter((e) => !hid.includes(e)));
   const shared = hid.filter((e) => spots.some((p) => key(p) === key(e.pos))).map((e) => e.name);
   const stays = new Set(Object.keys(s.entities).filter((x) => !going.has(x)));
-  const parking = from !== null && from !== ROAD && (!s.map.holding || stays.size > 0 || !!s.scene);
+  const dropping = drop && ![...stays].some((x) => s.entities[x].side === 'party');
+  const parking = from !== null && from !== ROAD && !dropping && (!s.map.holding || stays.size > 0 || !!s.scene);
   capCheck(s, { parkingFrom: parking && !s.map.holding, unparking: battleRecord(t.rec) && !crossedRecord(t.rec), adding: false });   // the place arrived at is in play, not parked
   // Nothing has changed so far. Now: out of the place in play,
   // A map that is not a place of the world is thrown away with whoever stays on it: no `afterEnd` runs on them as their effects end here.
@@ -322,7 +328,8 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   // and the movers set down.
   join(s, s, { creatures: order, effects: out.effects }, spots, battle ? null : pin);
   if (battle) ((s.world ??= emptyWorld()).came ??= {})[to] = entry;
-  if (from === ROAD) pruneSigils(s);
+  if (from === ROAD || dropping) pruneSigils(s);
+  if (dropping) { const was = placeName(s, from); forgetSite(s, from); ev.push({ type: 'placeForgotten', node: from, name: was }); }
   ev.push({ type: 'map', map: s.map.id, name: s.map.name });
   if (!road) ev.push({ type: 'arrived', node: to, name, from, ids: [...going], ...(entry !== null ? { entry } : {}), ...(pin !== null ? { pin } : {}) });
   if (shared.length) ev.push({ type: 'manual', actor: order[0].id, name: 'Arrival', partial: true, text: `${shared.join(', ')} stands where the party was set down at ${name}: the party did not know of ${shared.length === 1 ? 'it' : 'them'}, so they share a cell. Move ${shared.length === 1 ? 'it' : 'them'} or the party as you judge.` });
@@ -549,6 +556,179 @@ function study(s, a, ctx, ev) {
   ev.push({ type: 'studied', who: e.id, name: e.name, node, entry: en.id, place: placeName(s, node), circle: en.name, sigil: sigilText(s, { node, entry: en.id }) });
 }
 
+// ---------- a fight at any level (Decision 7, W7) ----------
+// A fight happens on a battle map alone, so one called on a navigation map, in a scene or on the road is fought on a map bound to the spot, a stock map of its terrain, or one the DM drew now. It becomes a **site**: a battle place
+// made at the table (`added`), under the place in play, with `site: true` and `pin`, the pin its party stood at. `leave` (or `journeyResume`) takes them back and throws the site away, unless it is kept.
+const has = (list, id) => (Array.isArray(list) ? list : []).some((x) => x?.id === id);
+// The terrain of a place: its own, or the nearest above it that has one.
+function terrainOf(s, id) {
+  for (let at = id, k = 0; typeof at === 'string' && k < 16; at = nodeOf(s, at)?.parent, k++) { const t = nodeOf(s, at)?.terrain; if (t) return t; }
+  return null;
+}
+// What the "Fight here" chooser offers the DM, in the spec's order: { pin, terrain, bound, stock }, or null where a fight can start as it is (a battle map) or the map in play is no place of the world.
+//   bound: [{ kind: 'place', pin, node, name }]   a pin whose place is a battle map: `enter` it
+//          [{ kind: 'aboard', node, name }]       the vessel of the journey: `journeyFight` with no map
+//          [{ kind: 'map', bound, name }]         a map of the world pack (or, on a route, a stock map) bound to the pin, the place or the route: `nodeAdd` with `node.site`, or `journeyFight`, and `bound`
+//   stock: [{ stock, name, text, fits }]          every stock map, those of the spot's terrain first (`fits`)
+// `who`: the creatures the fight is for (default the party there); standing at several pins, they are at none.
+export function fightChoices(s, who = null) {
+  const j = s.journey ?? null, here = nodeOf(s, s.place ?? null);
+  if (!here || (isBattle(here) && !(j && !j.wayside))) return null;
+  const nodes = Object.values(s.world?.nodes ?? {}), bound = [], seen = new Set();
+  const calls = (ref) => nodes.find((x) => x.map === ref && x.name)?.name ?? STOCK_MAPS.find((m) => m.id === ref)?.name ?? ref.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  const maps = (list) => { for (const ref of Array.isArray(list) ? list : []) if (typeof ref === 'string' && !seen.has(ref)) { seen.add(ref); bound.push({ kind: 'map', bound: ref, name: calls(ref) }); } };
+  let pin = null, terrain;
+  if (j) {
+    const r = (s.world?.routes ?? []).find((x) => x?.id === j.route);
+    if (s.place !== ROAD) bound.push({ kind: 'aboard', node: s.place, name: placeName(s, s.place) });
+    maps(r?.wayside);
+    terrain = r?.terrain ?? (r?.mode === 'boat' ? 'waterborne' : null);
+  } else {
+    const at = new Set((Array.isArray(who) ? who : partyIn(s.entities)).map((id) => pinOf(s, id)));
+    const p = at.size === 1 ? (here.pins ?? []).find((x) => at.has(x.id)) ?? null : null, kid = typeof p?.to === 'string' ? nodeOf(s, p.to) : null;
+    pin = p?.id ?? null;
+    if (isBattle(kid) && !kid.gone) { bound.push({ kind: 'place', pin: p.id, node: kid.id, name: placeName(s, kid.id) }); if (kid.map) seen.add(kid.map); }
+    maps(p?.battle); maps(here.battle);
+    terrain = kid?.terrain ?? terrainOf(s, s.place);
+  }
+  const stock = STOCK_MAPS.map((m) => ({ stock: m.id, name: m.name, text: m.text, fits: m.terrain.includes(terrain) }));
+  return { pin, terrain, bound, stock: [...stock.filter((m) => m.fits), ...stock.filter((m) => !m.fits)] };
+}
+// The map a fight's action chose, as a document: `bound` (one of the spot's, which the transport puts in `a.map` where it is the pack's), `stock`, or `map` alone, the DM's own.
+export function chosenMap(s, a, choices) {
+  for (const k of ['bound', 'stock']) a[k] === undefined || typeof a[k] === 'string' || fail(`"${k}" names a map by its id.`);
+  !(a.bound !== undefined && a.stock !== undefined) && !(a.stock !== undefined && a.map !== undefined) || fail('Choose one map to fight on.');
+  if (a.stock !== undefined) return fightMap(a.stock) ?? fail(`There is no stock map "${a.stock.slice(0, 60)}".`);
+  if (a.bound !== undefined) {
+    choices.bound.some((x) => x.bound === a.bound) || fail(`No map "${a.bound.slice(0, 60)}" is bound to this spot.`);
+    return a.map ?? fightMap(a.bound) ?? fail('That map must come with the action.');
+  }
+  return a.map ?? fail('Choose a map to fight on: one bound to the spot, a stock map, or one drawn now.');
+}
+// Makes the site and sets `ids` down on it, at its `near` entry unless `entry` names another. Returns its id.
+export function intoSite(s, { doc, name, parent, pin, ids, entry }, ev, wayside = false) {
+  Object.keys(s.world?.nodes ?? {}).length < TRAVEL_LIMITS.nodes || fail(`A world has at most ${TRAVEL_LIMITS.nodes} places.`);
+  const up = parent !== null && depthOf(s, parent) + 1 <= TRAVEL_LIMITS.depth ? parent : null;
+  up !== null || wayside || fail(`Places nest ${TRAVEL_LIMITS.depth} deep at most.`);
+  // The map goes by the site's name: a stock map's own ("forest ambush") would tell the players of the foes.
+  const map = readMap(doc), id = nodeIdFor(s, name);
+  map.name = name;
+  const at = entry ?? (map.entries ?? []).find((en) => en.kind === 'near')?.id ?? null;
+  s.world.nodes[id] = { id, kind: 'map', name, ...(up !== null ? { parent: up } : {}), added: true, site: true, ...(pin ? { pin } : {}) };
+  arrive(s, { map }, ev, { to: id, ids, entry: at, wayside });
+  if (own(s.world.came, id)) delete s.world.came[id];        // which end of the map they were set down at is nobody's to know but the DM's
+  return id;
+}
+function forgetSite(s, id) {
+  delete s.world.nodes[id];
+  if (own(s.world.came, id)) delete s.world.came[id];
+}
+// A site the DM keeps is a place like any made at the table, with a pin on the map above it beside the one they stood at (none, if they stood at none).
+export function keepSite(s, node) {
+  const up = nodeOf(s, node.parent), by = up?.kind === 'nav' ? (up.pins ?? []).find((p) => p.id === node.pin) : null;
+  if (by && Array.isArray(by.at)) {
+    up.pins.length < WORLD_LIMITS.pins || fail(`${placeName(s, up.id)} has ${WORLD_LIMITS.pins} pins, the most there may be: remove one to keep this place.`);
+    const taken = (id) => Object.values(s.world.nodes).some((x) => has(x.pins, id)) || Object.values(s.known?.pins ?? {}).some((l) => Array.isArray(l) && l.includes(id));
+    const wide = Array.isArray(up.size) ? up.size[0] : by.at[0] + 100, step = Math.max(1, Math.round(wide / 50));
+    up.pins.push({ id: idFrom(node.name, taken, 'pin'), at: [by.at[0] + step <= wide ? by.at[0] + step : Math.max(0, by.at[0] - step), by.at[1]], name: node.name, to: node.id, added: true, edited: true });
+  }
+  delete node.site; delete node.pin;
+}
+// `nodeAdd { node: { site: true, name? }, bound? | stock? | map?, who?, entry?, foes?, hidden?, start? }`: "Fight here". The group (the party, or `who`) goes from the navigation map or scene in play into a site made at its pin; the
+// foes, if any are named, are set down at its far end.
+function siteAdd(s, a, ev) {
+  const n = a.node;
+  noFight(s);
+  n.site === true || fail('"site" is true or left out.');
+  !s.journey || fail('The party is on a journey: call the fight with journeyFight.');
+  (n.kind === undefined || n.kind === 'map') && n.parent === undefined && a.here === undefined || fail('A place to fight at is a battle map, under the place in play.');
+  const here = nodeOf(s, s.place ?? null) || fail('The table is not at a place of the world.');
+  !isBattle(here) || fail(`${placeName(s, s.place)} is a battle map already: the fight can start here.`);
+  const ids = named(s.entities, a.who, partyIn(s.entities)), pins = new Set(ids.map((id) => pinOf(s, id)));
+  ids.length || fail('Nobody of the party is there.');
+  pins.size === 1 || fail('They stand at different pins: name who fights, one group at a time.');
+  const pin = [...pins][0], p = (here.pins ?? []).find((x) => x.id === pin) ?? null;
+  const name = siteName(n.name, p?.name ?? here.name ?? 'The place'), foes = foesOf(s, a);
+  const doc = chosenMap(s, a, fightChoices(s, ids));
+  const id = intoSite(s, { doc, name, parent: s.place, pin, ids, entry: a.entry }, ev);
+  ev.push({ type: 'nodeAdded', node: id, name, kind: 'map', site: true });
+  if (foes.list.length) placeFoes(s, foes, null, ev);
+}
+export function siteName(given, otherwise) {
+  if (given === undefined) return String(otherwise).slice(0, TRAVEL_LIMITS.name);
+  (typeof given === 'string' && given.trim() && given.length <= TRAVEL_LIMITS.name) || fail(`A place needs a name of 1 to ${TRAVEL_LIMITS.name} letters.`);
+  return given.trim();
+}
+
+// ---------- the foes of such a fight ----------
+export const MOST_FOES = 40;
+// Puts one creature of the monster `tpl` (its record; `key`, its id) at a place already checked. `spawn` (dm.js) and the foes below are put on the map by it.
+export function putCreature(s, key, tpl, pos, { name, type, hidden }, ev) {
+  const id = `m${++s.seq}`;
+  s.entities[id] = makeEntity(tpl, { id, tpl: key, name, pos, ...(type ? { type } : {}), ...(hidden ? { hidden: true } : {}) });
+  ev.push({ type: 'spawned', id });
+  noteRuns(s, s.entities[id], 'added');                   // abilities the DM runs for it (todo.js)
+  return s.entities[id];
+}
+// The foes an action names, or a table's row (`given`), with `hidden` (the DM shows them when they like) and `start` (false: they are set down and no fight starts yet). Checked before anything is changed; the dice of a
+// count are rolled as they are placed.
+export function foesOf(s, a, given = null) {
+  for (const k of ['hidden', 'start']) a[k] === undefined || typeof a[k] === 'boolean' || fail(`"${k}" is true or false.`);
+  !(a.hidden && a.start) || fail('A fight does not start with foes nobody has seen: show them first, or leave out "hidden".');
+  const list = a.foes ?? given ?? [];
+  (Array.isArray(list) && list.length <= WORLD_LIMITS.foes) || fail(`"foes" is a list of at most ${WORLD_LIMITS.foes} monsters.`);
+  for (const f of list) {
+    (isRec(f) && typeof f.monster === 'string' && Object.hasOwn(MONSTERS, f.monster)) || fail(`There is no monster "${String(f?.monster).slice(0, 60)}".`);
+    (f.count === undefined || (Number.isInteger(f.count) && f.count >= 1 && f.count <= MOST_FOES) || (typeof f.count === 'string' && FOE_COUNT.test(f.count))) || fail(`A foe's "count" is a whole number from 1 to ${MOST_FOES}, or dice such as "1d4+1".`);
+  }
+  return { list, hidden: a.hidden === true, start: a.start !== false && a.hidden !== true };
+}
+// Sets foes down: `distance` ({ feet, dice }) from the first of the party in the marching order, on the line to the map's far end, at the nearest places that fit; at the far end where there is no distance, or the map is too
+// small for it (the DM is told). Then their rooms are shown and the fight starts, unless they are hidden or `start` is false.
+export function placeFoes(s, { list, hidden, start }, distance, ev) {
+  const G = gridOf(s.map), party = Object.values(s.entities).filter((e) => e.side === 'party' && !e.dead);
+  party.length || fail('Nobody of the party is there.');
+  const from = { ...marchOrder(party)[0].pos }, far = farEnd(s, G, from), full = G.dist(from, far), cells = distance ? Math.max(1, Math.round(distance.feet / (s.map.cellFeet ?? 5))) : Infinity;
+  const small = distance && cells > full;
+  let at = far;
+  if (cells < full) { const a = G.toWorld(from), b = G.toWorld(far), t = cells / full; at = G.fromWorld(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t); }
+  // The places near that spot, ring by ring; in a ring, those that keep the distance best.
+  const off = (h) => Math.abs(G.dist(from, h) - Math.min(cells, full));
+  const spots = G.range(at, 12).map((h) => ({ q: h.q, r: h.r, z: from.z, n: G.dist(h, at), off: off(h) })).sort((x, y) => x.n - y.n || x.off - y.off || x.q - y.q || x.r - y.r);
+  const placed = [];
+  for (const f of list) {
+    const tpl = MONSTERS[f.monster], count = Math.max(1, typeof f.count === 'string' ? roll(s, f.count).total : f.count ?? 1);
+    for (let i = 0; i < count; i++) {
+      placed.length < MOST_FOES || fail(`A fight is given at most ${MOST_FOES} foes at once.`);
+      let pos = null;
+      for (const c of spots) { try { pos = placeCreature(s, { size: tpl.size }, { q: c.q, r: c.r, z: c.z }); break; } catch (err) { if (!(err instanceof RuleError)) throw err; } }
+      pos || fail(`There is no room on this map for ${count > 1 ? `${count} of ${tpl.name}` : tpl.name}.`);
+      const k = Object.values(s.entities).filter((o) => o.tpl === f.monster).length + 1;
+      placed.push(putCreature(s, f.monster, tpl, pos, { name: `${tpl.name} ${k}`, hidden }, ev));
+    }
+  }
+  const ids = placed.map((e) => e.id);
+  ev.push({ type: 'foesPlaced', ids, ...(distance ? { feet: distance.feet, dice: distance.dice } : {}), far: !distance || !!small });
+  if (small) ev.push({ type: 'manual', actor: null, name: 'Encounter distance', partial: true, text: `The foes are met ${distance.feet} feet away, and this map is not that long: they stand at its far end, ${full * (s.map.cellFeet ?? 5)} feet away.` });
+  if (hidden) return ids;
+  for (const e of placed) { const sf = under(s.map, e.pos), r = sf ? regionAt(s.map, sf.level.id, e.pos) : null; if (r && !r.revealed) revealRegion(s, r, ev); }
+  lookAround(s, ev);
+  if (start) {
+    const a = G.toWorld(from), b = G.toWorld(placed[0].pos), center = G.fromWorld((a.x + b.x) / 2, (a.z + b.z) / 2);
+    startEncounter(s, { q: center.q, r: center.r }, ev, Math.min(100, Math.max(4, ...[...party, ...placed].map((e) => G.dist(center, e.pos) + 1))), null, { dm: true });
+  }
+  return ids;
+}
+// The end of the map foes come from: its `far` entry, or, where it has none, the cell of the party's own level that is farthest from them and can be stood on.
+function farEnd(s, G, from) {
+  const en = (s.map.entries ?? []).find((x) => x.kind === 'far'), st = en && s.map.starts.find((x) => x.entry === en.id);
+  if (st) return { q: st.q, r: st.r };
+  const level = under(s.map, from)?.level ?? s.map.levels[0];
+  const cells = Object.keys(level.tiles).map((k) => { const [q, r] = k.split(',').map(Number); return { q, r, z: from.z, n: G.dist(from, { q, r }) }; }).sort((x, y) => y.n - x.n || x.q - y.q || x.r - y.r);
+  for (const c of cells) { try { placeCreature(s, { size: 'medium' }, c); return { q: c.q, r: c.r }; } catch (err) { if (!(err instanceof RuleError)) throw err; } }
+  return { q: from.q, r: from.r };
+}
+
 export const handlers = {
   worldIndex,
   sigil,
@@ -575,16 +755,21 @@ export const handlers = {
     const ids = named(s.entities, a.who, at.length ? at : partyIn(s.entities));
     arrive(s, a, ev, { to: p.to, ids, entry: isBattle(nodeOf(s, p.to)) ? p.entry ?? null : null });
   },
-  // { type: 'leave', who?, map?, stale? }: from the place in play up to the place above it, at the pin there that leads
-  // back (on a navigation node), or that place's default. `who` defaults to the whole party.
+  // { type: 'leave', who?, keep?, map?, stale? }: from the place in play up to the place above it, at the pin there that leads
+  // back (on a navigation node), or that place's default. `who` defaults to the whole party. Out of a site made for a fight (`nodeAdd` with `site`) they come back to the pin they stood at, and the site is
+  // thrown away once nobody of the party is left there, unless `keep` says it is to stay, with a pin of its own.
   leave(s, a, ctx, ev) {
     mayMove(s, ctx);
     noFight(s);
     const here = nodeOf(s, s.place) || fail('The table is not at a place of the world.');
+    !(s.journey && s.journey.wayside === s.place) || fail('They are on a journey: take them back to the road (journeyResume).');
+    a.keep === undefined || (typeof a.keep === 'boolean' && ctx.role === 'dm' && here.site) || fail('"keep" is the DM\'s, for a place made for a fight: true to keep it, or left out.');
     const up = (typeof here.parent === 'string' && nodeOf(s, here.parent)) || fail(`${placeName(s, s.place)} has no place above it.`);
-    const back = up.kind === 'nav' ? ((up.pins ?? []).find((x) => x.to === s.place && !x.held) ?? (up.pins ?? []).find((x) => x.to === s.place))?.id ?? null : null;      // by a pin the DM holds back only if there is no other
+    const stood = up.kind === 'nav' && (up.pins ?? []).some((x) => x.id === here.pin) ? here.pin : null;      // a site: the pin they were at when the fight was called
+    if (a.keep) keepSite(s, here);
+    const back = here.site || a.keep ? stood : up.kind === 'nav' ? ((up.pins ?? []).find((x) => x.to === s.place && !x.held) ?? (up.pins ?? []).find((x) => x.to === s.place))?.id ?? null : null;      // by a pin the DM holds back only if there is no other
     const ids = ctx.role === 'dm' ? named(s.entities, a.who, partyIn(s.entities)) : ownMovers(s, ctx, a.who);
-    arriveAs(s, a, ctx, ev, { to: here.parent, ids, pin: back });
+    arriveAs(s, a, ctx, ev, { to: here.parent, ids, pin: back, drop: !!here.site });
   },
   // { type: 'jump', pin, who?, minutes? }: to another pin of the navigation node in play (Decision 1). It takes the DM's `minutes` (0 is none); else the time of the route that joins the two
   // pins; else the straight way by the node's scale at Normal pace; else none. `who` defaults to the group: the party at one pin (for a player, their characters there).
@@ -670,6 +855,7 @@ export const handlers = {
     !there.length || fail(`${there.map((e) => e.name).join(', ')} ${there.length === 1 ? 'is' : 'are'} at ${name}. Bring ${there.length === 1 ? 'them' : 'them'} away first.`);
     for (const fx of [...(rec.effects ?? [])]) endEffect(rec, ev, fx, 'the place was let go');
     delete s.parked[a.node];
+    if (nodeOf(s, a.node)?.site) forgetSite(s, a.node);
     ev.push({ type: 'placeForgotten', node: a.node, name });
   },
   // { type: 'keepPlace', node }: the DM's answer to a stale place, keep it as left: the mark clears and the ten days
@@ -695,11 +881,12 @@ export const handlers = {
   // { type: 'nodeAdd', node: { name, kind: 'map' | 'scene', parent? }, map?, here? }: a place made at the table, kept in
   // the index (`added: true`) and never written back to the world pack. A battle place takes its map now, kept as a parked
   // place nobody is at yet; `here: true` makes the map in play the place instead (the table is then at it). A pin on a
-  // navigation node is `atlasEdit`'s (W5b).
+  // navigation node is `atlasEdit`'s (W5b). `node.site: true` is "Fight here" (Decision 7): see `siteAdd`.
   nodeAdd(s, a, ctx, ev) {
     dmOnly(ctx, 'add a place');
     const n = a.node;
     (n && typeof n === 'object' && !Array.isArray(n)) || fail('Describe the place: its name and kind.');
+    if (n.site !== undefined) return siteAdd(s, a, ev);
     (typeof n.name === 'string' && n.name.trim() && n.name.length <= TRAVEL_LIMITS.name) || fail(`A place needs a name of 1 to ${TRAVEL_LIMITS.name} letters.`);
     ['map', 'scene'].includes(n.kind) || fail(NODE_KINDS.includes(n.kind) ? 'A navigation map is added with its picture in the atlas editor.' : 'A place made at the table is a battle map (map) or a scene.');
     n.parent === undefined || n.parent === null || nodeOf(s, n.parent) || fail(`There is no place "${n.parent}" to put it under.`);

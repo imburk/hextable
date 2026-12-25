@@ -170,7 +170,7 @@ const KEYS = {
   asset: ['kind', 'data', 'name'],
 };
 const DIE = /^([1-9]\d?)?d([1-9]\d{0,2})$/;
-const COUNT = /^([1-9]\d?)d([1-9]\d{0,2})([+-]\d{1,3})?$/;
+export const FOE_COUNT = /^([1-9]\d?)d([1-9]\d{0,2})([+-]\d{1,3})?$/;
 const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 const posNum = (v, hi) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= hi;
 const named = (v, most) => typeof v === 'string' && v.trim().length > 0 && letters(v) <= most;
@@ -422,7 +422,7 @@ export function lintWorld(doc, { monster = defaultMonster } = {}) {
         if (!isRec(f)) { say(`${rw} has a foe that is not a record.`); continue; }
         extra(f, KEYS.foe, `${rw}'s foe`);
         if (typeof f.monster !== 'string' || !ID.test(f.monster) || !monster(f.monster)) say(`${rw} names a monster that is not in the game's content or the table's homebrew: ${quote(f.monster)}.`);
-        if (!((Number.isInteger(f.count) && f.count >= 1 && f.count <= 50) || (typeof f.count === 'string' && COUNT.test(f.count)))) say(`${rw}: a foe's "count" is a whole number from 1 to 50 or dice, such as "1d4+1".`);
+        if (!((Number.isInteger(f.count) && f.count >= 1 && f.count <= 50) || (typeof f.count === 'string' && FOE_COUNT.test(f.count)))) say(`${rw}: a foe's "count" is a whole number from 1 to 50 or dice, such as "1d4+1".`);
       }
     });
   }
@@ -659,6 +659,11 @@ export function fillMap(s, a, stored, role = 'dm') {
     try { real = translate(s, bare, () => { throw nothing; }); } catch (err) { if (err === nothing) return bare; throw err; }
     const { key } = needsMap(s, real, stored);
     return key ? { ...bare, map: structuredClone(stored.maps[key]) } : bare;
+  }
+  // A fight on a map bound to the spot (W7, engine/travel.js `chosenMap`): the pack's document of it, or, where the pack has none of that name, nothing (it is a stock map, which the engine has).
+  if (isRec(a) && ['nodeAdd', 'journeyFight'].includes(a.type) && a.bound !== undefined) {
+    const { map: own1, ...bare } = a;
+    return own(stored?.maps, a.bound) ? { ...bare, map: structuredClone(stored.maps[a.bound]) } : bare;
   }
   const need = needsMap(s, a, stored);
   if (!need.touch) return a;

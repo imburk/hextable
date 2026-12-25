@@ -51,6 +51,7 @@ export { teleportSpot } from './engine/casting.js';
 export { HIDE_DC, hideProblem, itemUsesFor, scrollStats, usesFor } from './engine/features.js';
 export { SETTINGS, SETTING_TEXT } from './engine/dm.js';
 export { DAWN, dawnsBetween } from './engine/rests.js';
+export { fightChoices } from './engine/travel.js';        // the "Fight here" chooser's data (docs/specs/travel.md, Decision 7)
 export { AWAY, awayHow, NOT_BATTLE } from './engine/resolve.js';
 export { TRAVEL_LIMITS } from './places.js';             // places of a world (docs/specs/travel.md, W2)
 export { lineName, marketEnv, marketOfShop, placeProblem, TRADE_LIMITS } from './engine/trade.js';     // purses and shops (docs/specs/shops.md, P3)

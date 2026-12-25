@@ -12,7 +12,7 @@ import { copyPacks, packsProblem } from '../content/packs.js';
 import { lintMap, mapDeltaShape, migrateMap } from '../map.js';
 import { waterChange } from '../tides.js';
 import { arrivalSpots, marchOrder, setPin } from '../places.js';
-import { loadNode, placeIn } from './travel.js';
+import { loadNode, placeIn, putCreature } from './travel.js';
 import { pruneSigils } from '../known.js';
 import { campaignRef, handoutActions } from '../handouts.js';
 import { sceneActions } from '../scenes.js';
@@ -221,12 +221,9 @@ export const handlers = {
     a.name === undefined || a.name === null || typeof a.name === 'string' || fail('A name is words.');
     const named = a.unique ? cleanName(a.name ?? '') : a.name;       // `unique`: the DM typed it (#2138): tidied, and numbered if taken. Without it a name is taken as given (modules, tools)
     const at = placeCreature(s, { size: tpl.size }, a.at);
-    const id = `m${++s.seq}`;
     const n = Object.values(s.entities).filter((o) => o.tpl === a.monster && (!block || o.name?.startsWith(`${tpl.name} `))).length + 1;      // a block's variants are counted apart
-    s.entities[id] = makeEntity(tpl, { id, tpl: a.monster, name: named ? (a.unique ? freeName(s, named) : named) : `${tpl.name} ${n}`, pos: at, ...(type ? { type } : {}), ...(a.hidden ? { hidden: true } : {}) });
-    ev.push({ type: 'spawned', id });
-    noteRuns(s, s.entities[id], 'added');                   // abilities the DM runs for it (todo.js)
-    if (s.encounter?.arena[col(at)]) joinEncounter(s, s.entities[id], ev);
+    const e = putCreature(s, a.monster, tpl, at, { name: named ? (a.unique ? freeName(s, named) : named) : `${tpl.name} ${n}`, type, hidden: !!a.hidden }, ev);
+    if (s.encounter?.arena[col(at)]) joinEncounter(s, e, ev);
   },
   // The DM gives a creature on the map another name. { type: 'rename', actor, name }. A player's character is not renamed here (its sheet has its name).
   // `renamed` is the DM's alone (view-events.js): players are sent the creature under its new name and are told nothing of a change, so neither the old name nor the kind it gave away is said.
