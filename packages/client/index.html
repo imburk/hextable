@@ -33,6 +33,7 @@
 <link rel="stylesheet" href="./legendary.css">
 <link rel="stylesheet" href="./shop.css">
 <link rel="stylesheet" href="./markets.css">
+<link rel="stylesheet" href="./start.css">
 </head>
 <body>
 <canvas id="gl" aria-label="Game world"></canvas>
@@ -414,18 +415,22 @@
     <div class="sf-bar" id="lobby-bar">
       <button type="button" id="lobby-back" class="sf-back" hidden>&larr; Back to Start</button>
       <div class="sf-head"><h1>Hextable</h1><p id="lobby-where" class="sf-where" aria-live="polite">Start a game</p></div>
-      <button type="button" id="lobby-about" class="quiet sf-about">About</button>
     </div>
     <p id="lobby-intro">Play fifth-edition-compatible adventures with friends in your browser, in&nbsp;3D. The game knows the rules.</p>
     <div id="lobby-rejoining" hidden role="status">
       <p id="lobby-rejoining-text"></p>
       <div class="row"><button type="button" id="lobby-stop" class="quiet">Back to the lobby</button></div>
     </div>
+    <!-- Carry on (start-page.md, Layout B): a remembered table and a saved solo game. Shown only while one of the two is (start.css). -->
+    <section id="start-carry" aria-labelledby="start-carry-h">
+    <h2 id="start-carry-h" class="start-group">Carry on</h2>
     <div id="lobby-remember" hidden>
       <p id="lobby-table"></p>
       <div class="row"><button type="button" id="lobby-rejoin">Rejoin</button><button type="button" id="lobby-forget" class="quiet">Forget</button></div>
       <div class="row"><button type="button" id="lobby-else" class="quiet" hidden>Join as someone else</button></div>
     </div>
+    <div id="start-carry-solo" hidden><p>Your solo game, saved on this device</p><div class="row" id="start-carry-solo-row"></div></div>
+    </section>
     <p id="lobby-msg" role="status"></p>
     <!-- Joined, and waiting to be let in: this card stands in for the choices below until the DM answers (or Back is pressed). -->
     <div id="lobby-waiting" class="waiting-card" role="status" hidden>
@@ -433,6 +438,7 @@
       <p id="lobby-waiting-code"></p>
       <p class="note">Stay on this page. The game opens by itself as soon as the DM lets you in. Use Back to give up and leave.</p>
       <p id="lobby-waiting-still" class="note" hidden></p>
+      <div class="row"><button type="button" id="lobby-cancel" class="quiet">Cancel</button></div>
     </div>
     <!-- #1889: the request was withdrawn when the connection dropped. The code and the name are filled in below; one button asks again. -->
     <div id="lobby-withdrawn" class="waiting-card" role="status" hidden>
@@ -446,19 +452,19 @@
       <img src="./frontpage.png" width="768" height="480" alt="A fight on a hex map: four heroes face three goblins and a wolf">
       <button type="button" id="lobby-try">Try it now</button>
     </div>
-    <!-- #1235: three choices, one panel open at a time, nothing below them until one is picked (startscreen.js). Every id inside is the one it always had. -->
+    <!-- #2146: the start page (docs/specs/start-page.md, Layout B): Play (with others, alone) and Tools, on one page. startscreen.js opens Host's options and the Map and party sheet;
+         start.js draws the tools that are not ready yet and the page's states. Every control keeps the id it had. -->
+    <div id="start-cols">
     <div id="start-choices">
-      <section class="start-sec">
-        <h2><button type="button" id="start-play" class="start-choice" data-choice="play" aria-expanded="false" aria-controls="start-play-panel"><span class="sc-name">Play</span><span class="sc-note">Join a game, or play on your own</span></button></h2>
-        <div id="start-play-panel" class="start-panel" hidden>
-          <div id="start-name"><label for="lobby-name">Your name</label><input id="lobby-name" maxlength="24" placeholder="Name"></div>
-          <section id="mill-play" class="mill-offer" aria-label="The Flooded Mill" hidden>
-            <button type="button" id="lobby-mill">Play The Flooded Mill (about 30 minutes)</button>
-            <p class="note" id="lobby-mill-note">A short adventure for one player and four ready-made heroes. Nothing to set up.</p>
-          </section>
-          <h3 class="start-h">Join a game</h3>
+      <h2 class="start-group">Play</h2>
+      <section id="start-others" class="start-card" aria-labelledby="start-others-h">
+        <h3 id="start-others-h">Play with others</h3>
+        <div id="start-server" role="status" hidden><p id="start-server-text"></p><div class="row"><button type="button" id="start-retry" class="quiet">Try again</button></div></div>
+        <div id="start-online">
+          <div id="start-name"><label for="lobby-name">Your name</label><input id="lobby-name" maxlength="24" placeholder="Name" aria-describedby="start-name-help lobby-name-err"><p class="note" id="start-name-help">What the others at the table see. Kept on this device.</p><p class="start-err" id="lobby-name-err" role="alert" hidden>Type the name the others will see.</p></div>
           <div class="code-head"><label for="lobby-code">Table code</label><button type="button" id="seat-open" aria-expanded="false" aria-controls="seat-form">I have a seat code</button></div>
           <div class="row"><input id="lobby-code" maxlength="6" placeholder="ABC123"><button type="button" id="lobby-join">Join</button></div>
+          <div id="start-code-err"></div>
           <section id="lobby-seat" aria-label="I have a seat code">
             <div id="seat-form" hidden>
               <p class="note">Lost your seat? Ask your DM for a new one. Type the table code above and the 10-character seat code here.</p>
@@ -467,22 +473,10 @@
               <p class="note" id="seat-msg" role="status"></p>
             </div>
           </section>
-          <h3 class="start-h">Solo</h3>
-          <details id="lobby-party">
-            <summary id="lobby-party-sum">Solo party</summary>
-            <p class="note">Who plays in a new solo game. A table you host starts with the usual four.</p>
-            <label class="party-count" for="lobby-party-count">How many characters</label><select id="lobby-party-count"></select>
-            <div id="lobby-slots"></div>
-            <p class="note" id="lobby-party-msg" role="status" hidden></p>
-            <p class="note" id="lobby-party-store" role="status" hidden></p>
-            <div class="row"><button type="button" id="lobby-party-chars" class="quiet">Manage my characters</button></div>
-          </details>
-          <div class="row"><button type="button" id="lobby-solo" class="quiet">Play solo on this device</button><button type="button" id="lobby-new" class="quiet leave" hidden>New game</button></div>
-        </div>
-      </section>
-      <section class="start-sec">
-        <h2><button type="button" id="start-host" class="start-choice" data-choice="host" aria-expanded="false" aria-controls="start-host-panel"><span class="sc-name">Host</span><span class="sc-note">Run a table as the DM</span></button></h2>
-        <div id="start-host-panel" class="start-panel" hidden>
+          <p class="start-or"><span>or be the DM</span></p>
+          <div id="start-again"></div>
+          <button type="button" id="start-host" class="start-choice" data-choice="host" aria-expanded="false" aria-controls="start-host-panel"><span class="sc-name">Host a game</span><span class="sc-note">A module, a saved table or the starter valley</span></button>
+          <div id="start-host-panel" class="start-panel" hidden>
           <h3 class="start-h" id="host-what-h">What are you running?</h3>
           <div id="host-what" role="group" aria-labelledby="host-what-h">
             <section class="host-opt mill-offer" id="host-opt-mill" aria-label="The Flooded Mill" hidden>
@@ -502,14 +496,25 @@
             </section>
             <section class="host-opt" id="host-opt-valley" aria-labelledby="host-valley-h">
               <h4 id="host-valley-h">The starter valley</h4>
-              <label for="lobby-map">Starting map</label><select id="lobby-map"></select>
-              <p class="note" id="lobby-map-grid" hidden></p>
-              <div id="lobby-grid" role="radiogroup" aria-label="Which grid to play the valley on">
-                <label><input type="radio" name="lobby-grid" value="square" checked><span>Valley on squares</span></label>
-                <label><input type="radio" name="lobby-grid" value="hex"><span>Valley on hexes</span></label>
-              </div>
+              <p class="start-line"><span id="start-map-line-host" class="start-map-line"></span> <button type="button" id="start-setup-host" class="start-change" aria-expanded="false" aria-controls="start-setup-panel">Change map</button></p>
               <div class="row"><button type="button" id="lobby-host">Host a table</button></div>
             </section>
+          </div>
+          <section id="lobby-pair" hidden aria-label="Use a code">
+            <div class="row"><button type="button" id="pair-open" class="quiet" aria-expanded="false" aria-controls="pair-form">Use a code</button></div>
+            <div id="pair-form" hidden>
+              <p class="note">Tables on another of your devices: choose Add a device there, then type its 9-digit code here.</p>
+              <label for="pair-code">9-digit code</label>
+              <div class="row"><input id="pair-code" inputmode="numeric" pattern="[0-9 ]*" maxlength="11" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" id="pair-go">Add this device</button></div>
+              <p class="note" id="pair-msg" role="status"></p>
+            </div>
+          </section>
+          <section id="lobby-rescue" hidden aria-labelledby="rescue-h">
+            <h2 id="rescue-h">This computer is the server</h2>
+            <p class="note">No device left? The server allows this from the computer it runs on. Choose your desk by its tables and this device is signed in. Codes from <code>desk-rescue.mjs</code> go under Use a code.</p>
+            <ul id="rescue-list"></ul>
+            <p class="note" id="rescue-msg" role="status"></p>
+          </section>
           </div>
           <section id="lobby-desk" hidden aria-labelledby="lobby-desk-h">
             <h2 id="lobby-desk-h">My tables</h2>
@@ -527,39 +532,51 @@
             </div>
             <p class="note" id="desk-dev-msg" role="status"></p>
           </section>
-          <section id="lobby-pair" hidden aria-label="Use a code">
-            <div class="row"><button type="button" id="pair-open" class="quiet" aria-expanded="false" aria-controls="pair-form">Use a code</button></div>
-            <div id="pair-form" hidden>
-              <p class="note">Tables on another of your devices: choose Add a device there, then type its 9-digit code here.</p>
-              <label for="pair-code">9-digit code</label>
-              <div class="row"><input id="pair-code" inputmode="numeric" pattern="[0-9 ]*" maxlength="11" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" id="pair-go">Add this device</button></div>
-              <p class="note" id="pair-msg" role="status"></p>
-            </div>
-          </section>
-          <section id="lobby-rescue" hidden aria-labelledby="rescue-h">
-            <h2 id="rescue-h">This computer is the server</h2>
-            <p class="note">No device left? The server allows this from the computer it runs on. Choose your desk by its tables and this device is signed in. Codes from <code>desk-rescue.mjs</code> go under Use a code.</p>
-            <ul id="rescue-list"></ul>
-            <p class="note" id="rescue-msg" role="status"></p>
-          </section>
         </div>
       </section>
-      <section class="start-sec">
-        <h2><button type="button" id="start-prep" class="start-choice" data-choice="prep" aria-expanded="false" aria-controls="start-prep-panel"><span class="sc-name">Prep</span><span class="sc-note">Characters, modules and homebrew</span></button></h2>
-        <div id="start-prep-panel" class="start-panel" hidden>
-          <h3 class="start-h">Characters</h3>
-          <p class="note">Build, import or edit the characters kept on this device.</p>
-          <div class="row"><button type="button" id="lobby-mychars" class="quiet">My characters</button></div>
-          <h3 class="start-h">Sessions and campaigns</h3>
-          <p class="note">Add or check an adventure module, and start a new solo game from it.</p>
-          <div class="row"><button type="button" id="lobby-module" class="quiet">Start from a module&hellip;</button></div>
-          <h3 class="start-h">Shops</h3>
-          <p class="note">Stock shops and treasure on this device, and bring them into any game.</p>
-          <div class="row"><button type="button" id="markets-open" class="quiet">My markets</button></div>
-          <p class="note" id="start-prep-homebrew">Homebrew packs belong to a game: open one, then choose Homebrew packs in the DM tab.</p>
-        </div>
+      <section id="start-alone" class="start-card" aria-labelledby="start-alone-h">
+        <h3 id="start-alone-h">Play alone</h3>
+        <p class="note">You run the party and the game runs the monsters. Saved on this device.</p>
+          <section id="mill-play" class="mill-offer" aria-label="The Flooded Mill" hidden>
+            <button type="button" id="lobby-mill">Play The Flooded Mill (about 30 minutes)</button>
+            <p class="note" id="lobby-mill-note">A short adventure for one player and four ready-made heroes. Nothing to set up.</p>
+          </section>
+          <div id="start-solo-row">
+          <div class="row"><button type="button" id="lobby-solo" class="quiet">Play solo on this device</button><button type="button" id="lobby-new" class="quiet leave" hidden>New game</button></div>
+          </div>
+          <p class="note" id="start-new-note">A new solo game replaces your saved game.</p>
+          <p class="start-line"><span id="start-map-line" class="start-map-line"></span><br><span id="start-party-line"></span> <button type="button" id="start-setup" class="start-choice start-change" data-choice="setup" aria-expanded="false" aria-controls="start-setup-panel">Change</button></p>
+          <div id="start-setup-panel" class="start-panel" role="group" aria-labelledby="start-setup-h" hidden>
+            <h4 id="start-setup-h" tabindex="-1">Map and party</h4>
+              <label for="lobby-map">Starting map</label><select id="lobby-map"></select>
+              <p class="note" id="lobby-map-grid" hidden></p>
+              <div id="lobby-grid" role="radiogroup" aria-label="Which grid to play the valley on">
+                <label><input type="radio" name="lobby-grid" value="square" checked><span>Valley on squares</span></label>
+                <label><input type="radio" name="lobby-grid" value="hex"><span>Valley on hexes</span></label>
+              </div>
+          <details id="lobby-party">
+            <summary id="lobby-party-sum">Solo party</summary>
+            <p class="note">Who plays in a new solo game. A table you host starts with the usual four.</p>
+            <label class="party-count" for="lobby-party-count">How many characters</label><select id="lobby-party-count"></select>
+            <div id="lobby-slots"></div>
+            <p class="note" id="lobby-party-msg" role="status" hidden></p>
+            <p class="note" id="lobby-party-store" role="status" hidden></p>
+            <div class="row"><button type="button" id="lobby-party-chars" class="quiet">Manage my characters</button></div>
+          </details>
+            <div class="row"><button type="button" id="start-setup-done" class="quiet">Done</button></div>
+          </div>
       </section>
     </div>
+    <section id="start-tools" aria-labelledby="start-tools-h">
+      <h2 id="start-tools-h" class="start-group">Tools</h2>
+      <p class="start-help">Make things for a game. No game needs to be running.</p>
+      <div class="start-tool"><button type="button" id="lobby-mychars" class="start-row">My characters</button><p class="note">Make, edit and keep characters on this device. Export one to take to any table.</p></div>
+      <div class="start-tool"><button type="button" id="lobby-module" class="start-row">Start from a module&hellip;</button><p class="note">Add or check an adventure module, and start a new solo game from it.</p></div>
+      <div class="start-tool"><button type="button" id="markets-open" class="start-row">My markets</button><p class="note">Stock shops and treasure on this device, and bring them into any game.</p></div>
+      <div id="start-tool-list"></div>
+    </section>
+    </div>
+    <footer id="start-foot"><button type="button" id="start-settings" class="quiet">Settings</button><button type="button" id="lobby-about" class="quiet">About</button></footer>
     <div id="lobby-draft" hidden>
       <p class="note" id="lobby-draft-note">What you typed here, the map and the party are kept on this device, so a Back or a reload does not lose them. Your saved characters are not touched.</p>
       <div class="row"><button type="button" id="lobby-startover" class="quiet leave">Start over</button></div>

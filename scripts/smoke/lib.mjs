@@ -84,16 +84,16 @@ export const wait = (page, fn, arg, timeout = 8000) => page.waitForFunction(fn, 
 });
 export const state = (page, fn, arg) => page.evaluate(`(${fn})(window.hextable.state, ${JSON.stringify(arg ?? null)})`);
 export const shown = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); return !!e && !e.hidden && e.getClientRects().length > 0; }, sel);
-// #1235: the start screen is Play, Host and Prep, one panel open at a time. A pass that taps or fills a lobby control (by its id, as before) has the panel that holds it
+// #2146: the start page folds two parts away, Host's options and the Map and party sheet. A pass that taps or fills a lobby control (by its id, as before) has the panel that holds it
 // opened first, here and not in each pass: `open()` below wraps the page's own click, fill, tap, type, press, selectOption and the like, and `waitShown` asks for it when it waits for a lobby control.
 // startscreen.js says which panel holds which id (`panelFor`); a selector that is not a lobby id, or a page with no lobby up, is left alone.
 export async function lobbyPanel(page, sel) {
   if (typeof sel !== 'string') return;
-  const open = await page.evaluate(() => { const l = document.getElementById('lobby'); if (!l || l.hidden) return undefined; return document.querySelector('.start-choice[aria-expanded="true"]')?.dataset.choice ?? null; }).catch(() => undefined);
+  const open = await page.evaluate(() => { const l = document.getElementById('lobby'); if (!l || l.hidden) return undefined; return [...document.querySelectorAll('.start-choice[aria-expanded="true"], .start-change[aria-expanded="true"]')].map((b) => b.dataset.choice ?? 'setup'); }).catch(() => undefined);
   if (open === undefined) return;
   const want = panelFor(sel, open);
   if (want) await page.click(`#start-${want}`);
-  // The solo party is a <details> inside Play: a control in it (a slot's select, the count) needs it open. Its own summary is left to the pass.
+  // The solo party is a <details> in the sheet: a control in it (a slot's select, the count) needs it open. Its own summary is left to the pass.
   const sum = await page.evaluate((s) => {
     let el = null; try { el = document.querySelector(s); } catch { return null; }
     const d = el?.closest('#lobby-party:not([open])');

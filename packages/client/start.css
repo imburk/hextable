@@ -1,0 +1,38 @@
+/* The start page (docs/specs/start-page.md, Layout B; #2146): an ordinary scrolling page, one column on a phone, Play and Tools side by side from 720px. */
+#lobby-card { width: min(440px, 100%); max-height: none; overflow: visible; }
+.start-group { margin: 6px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .1em; color: var(--ink); }
+#start-carry { display: grid; gap: 6px; }
+#start-carry:not(:has(#lobby-remember:not([hidden]), #start-carry-solo:not([hidden]))) { display: none; }
+#start-carry-solo { display: grid; gap: 6px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; } #start-carry-solo[hidden] { display: none; }
+#lobby-card #start-carry-solo p { margin: 0; color: var(--ink); }
+#start-carry-solo #lobby-solo { min-height: 44px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+#start-cols, #start-choices, #start-tools { display: grid; gap: 10px; align-content: start; min-width: 0; } #start-choices[hidden] { display: none; }
+.start-card { display: grid; gap: 8px; align-content: start; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; min-width: 0; }
+.start-card > *, #start-online > * { min-width: 0; } .start-card h3 { margin: 0; font-size: 18px; color: var(--accent); }
+#start-online { display: grid; gap: 8px; } #start-online[hidden], #start-server[hidden], #start-retry[hidden] { display: none; }
+#start-server { display: grid; gap: 6px; }
+#lobby-card .start-card p, #lobby-card .start-help { margin: 0; } #lobby-card .start-card p.note { font-size: 13px; }
+#lobby-card .start-err { color: var(--bad, #e06c6c); font-weight: 600; } #start-code-err:empty { display: none; }
+.start-or { display: flex; align-items: center; gap: 8px; font-size: 13px; } .start-or::before, .start-or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.start-choice:not(.start-change) .sc-name { font-size: 18px; }
+#lobby-card button, #lobby-card input, #lobby-card select { min-height: 44px; }
+.start-line { line-height: 1.5; } #lobby-card button.start-change, #lobby-card button.start-change:hover { width: auto; display: inline-block; min-height: 44px; min-width: 44px; padding: 0 6px; background: none; border-color: transparent; color: var(--ink); text-decoration: underline; }
+button.start-change::after { content: none; }
+#start-setup-panel h4 { margin: 0; font-size: 16px; }
+.start-tool { display: grid; gap: 2px; } .start-tool .note { font-size: 13px; } #lobby-card .start-tool p { margin: 0; }
+#start-tool-list { display: grid; gap: 10px; }
+.start-row { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; padding: 8px 12px; font-weight: 700; }
+.start-tool.coming .start-row { border-style: dashed; }
+.start-kind { font-size: 12px; font-weight: 400; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 2px 8px; flex: none; }
+#start-foot { display: flex; gap: 8px; justify-content: center; border-top: 1px solid var(--line); padding-top: 8px; margin-bottom: 24px; }
+/* The picture and Try it now are for a first visit: not beside something to carry on with. */
+#lobby-card:has(#start-carry-solo:not([hidden])) #lobby-hero, #lobby-card:has(#lobby-remember:not([hidden])) #lobby-hero { display: none; }
+@media (min-width: 720px) {
+  #lobby-card { width: min(980px, 100%); }
+  #start-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  #lobby-hero { justify-items: center; } #lobby-hero img { max-height: 22vh; width: auto; max-width: 100%; } #lobby-try { min-width: 260px; }
+}
+@media (min-width: 960px) {
+  #start-cols { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  #start-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } #start-choices > .start-group { grid-column: 1 / -1; }
+}

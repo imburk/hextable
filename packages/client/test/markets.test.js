@@ -165,7 +165,7 @@ test('the preview is what a player shown the store is sent, and a market made he
   const id = go(D.marketRows(s)[0].stores[0].action)[0].shop; go(D.showAll(id));
   const shop = view(s, { role: 'player', userId: 'pat' }).shops[0]; assert.deepEqual(shop.lines.map((l) => [l.name, l.price]).sort(), [['Longsword', 3000], ['Rope', 100]]);
 });
-test('the start page has its button under Prep, and the page its styles', () => {
+test('the start page has its button under Tools, and the page its styles', () => {
   const html = readFileSync(join(here, '../index.html'), 'utf8'), at = html.indexOf('id="markets-open"');
-  assert.ok(at > html.indexOf('id="start-prep-panel"') && at < html.indexOf('id="start-prep-homebrew"')); assert.match(html, /href="\.\/markets\.css"/);
+  assert.ok(at > html.indexOf('id="start-tools"') && at < html.indexOf('id="start-foot"')); assert.match(html, /href="\.\/markets\.css"/);
 });

@@ -260,6 +260,7 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
     }));
     const { problems } = buildParty(used, list);
     $('lobby-party-sum').textContent = `Solo party (${count}): ${used.map(nameOf).filter(Boolean).join(', ') || 'nobody yet'}`;
+    $('start-party-line').textContent = `Party: ${used.map(nameOf).filter(Boolean).join(', ') || 'nobody yet'}`;
     $('lobby-party-msg').textContent = problems.length ? problems[0] : '';
     $('lobby-party-msg').hidden = !problems.length;
     $('lobby-mychars').textContent = `My characters (${list.length})`;

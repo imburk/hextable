@@ -52,7 +52,6 @@ async function solo(browser, url, label, opts) {
 
       await run.do('Play offers The Flooded Mill first, and one tap opens it: the party in the yard, the opening read, the goal in a line, no blank scene over the map', async () => {
         await open(page, url);
-        await tap('#start-play');
         await waitShown(page, '#lobby-mill');
         const top = await page.evaluate(() => { const y = (i) => document.getElementById(i).getBoundingClientRect().top; return [y('lobby-mill'), y('lobby-join'), y('lobby-solo')]; });
         if (!(top[0] < top[1] && top[0] < top[2])) throw new Error(`it is not first: ${top}`);

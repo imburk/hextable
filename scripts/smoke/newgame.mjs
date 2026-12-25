@@ -25,7 +25,7 @@ async function solo(browser, url, label, opts) {
       await run.do('a first visit offers solo play and no New game', async () => {
         await open(page, url);
         if (await shown(page, '#lobby-new')) throw new Error('New game is offered with nothing saved');
-        if (!/play solo/i.test(await text(page, '#lobby-solo'))) throw new Error(`solo button says: ${await text(page, '#lobby-solo')}`);
+        if (!/play alone/i.test(await text(page, '#lobby-solo'))) throw new Error(`solo button says: ${await text(page, '#lobby-solo')}`);
         await playSolo(page);
         await page.evaluate((m) => window.hextable.act({ type: 'chronicle', title: m }), MARK);
         await wait(page, (m) => JSON.stringify(window.hextable.state).includes(m), MARK);
@@ -88,7 +88,7 @@ async function table(browser, url) {
       let code;
       await run.do('host a table; the DM\'s Setup has Leave the table and no New game', async () => {
         await open(host, url);
-        await host.click('#lobby-host');
+        await host.fill('#lobby-name', 'Hal'); await host.click('#lobby-host');
         await wait(host, () => document.querySelector('#dm-table code')?.textContent.length === 6);
         code = await host.evaluate(() => document.querySelector('#dm-table code').textContent);
         await openMenu(host, 'settings/leave'); await host.locator('#btn-leave').scrollIntoViewIfNeeded();
@@ -97,7 +97,7 @@ async function table(browser, url) {
       });
       await run.do('a player joins and has Leave the table in Setup on a phone', async () => {
         await open(phone, url);
-        await phone.fill('#lobby-code', code); await phone.click('#lobby-join');
+        await phone.fill('#lobby-name', 'Pia'); await phone.fill('#lobby-code', code); await phone.click('#lobby-join');
         await wait(phone, () => /waiting for the DM/i.test(document.querySelector('#lobby-msg').textContent));
         await openTab(host, 'dm'); await host.click('#dm-table button:has-text("Let in")');
         await wait(phone, () => window.hextable.state?.entities?.fighter);
@@ -220,7 +220,7 @@ async function valley(browser, url, label, opts) {
       await run.do('a hosted table starts on the grid chosen', async () => {
         await page.reload(); await waitShown(page, '#lobby');
         if ((await picked(page)) !== 'square') throw new Error('square not remembered');
-        await page.click('#lobby-host');
+        await page.fill('#lobby-name', 'Dee'); await page.click('#lobby-host');
         await wait(page, () => window.hextable?.state?.entities && document.querySelector('#dm-table code')?.textContent.length === 6);
         if ((await gridOf(page)) !== 'square') throw new Error(`table grid ${await gridOf(page)}`);
       });
@@ -303,7 +303,7 @@ async function hostModule(browser, url, label, opts) {
         if (!(await shown(page, '#lobby-host'))) throw new Error('the starter valley is gone');
       });
       await run.do('the starter valley still hosts as before', async () => {
-        await tap('#lobby-host');
+        await page.fill('#lobby-name', 'Dee'); await tap('#lobby-host');
         await wait(page, () => window.hextable?.state?.entities && !window.hextable.state.campaign?.order?.length && document.querySelector('#dm-table code')?.textContent.length === 6, null, 15000);
         if (await page.evaluate(() => String(window.hextable.state.map?.from ?? '').startsWith('flooded-mill'))) throw new Error('the valley table opened on a module');
       });
