@@ -1,0 +1,135 @@
+import { scenario, wait, state, open, playSolo, closeMenu, calm, waitShown, sleep } from './lib.mjs';
+
+// ---------- the camera from above, and a diver's depth (#2179) ----------
+// At both sizes: the From above button takes the view nearly straight down and back, covering no other control; a tap on the ground still walks; a hero under water has "5 ft under" at its figure.
+// On a phone, with two real touch points (CDP): both up or down tilt and neither zoom nor turn; a pinch and a turn do not tilt.
+const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }) : null);
+const SIZES = [['wide', { viewport: { width: 1280, height: 800 } }], ['phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]];
+const cam = (page) => page.evaluate(() => { const c = window.hextable.R.cam; return { pitch: c.pitch, yaw: c.yaw, dist: c.dist }; });
+const near = (a, b) => Math.abs(a - b) < 0.02;
+
+export default async function (browser, url) {
+  for (const [tag, opts] of SIZES) {
+    await scenario(`from above and a diver at ${tag}`, async (run) => {
+      const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+      try {
+        const page = await ctx.newPage(); run.watch(page);
+        const cdp = touch ? await ctx.newCDPSession(page) : null;
+        const tap = (x, y) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+        const top = async (up) => {
+          if (touch) await page.tap('#cam-top'); else await page.click('#cam-top');
+          await wait(page, (u) => document.getElementById('cam-top').getAttribute('aria-pressed') === String(u), up);
+        };
+        // A tap on a floor two or three hexes from the hero, clear of everything laid over the map, walks it there.
+        const walk = async () => {
+          const spot = await page.evaluate(() => {
+            const h = window.hextable, S = h.state, at = S.entities.fighter.pos;
+            for (const [dq, dr] of [[-2, 0], [0, -2], [-2, 2], [0, 2], [-3, 0], [-3, 2], [2, -2]]) {
+              const c = { q: at.q + dq, r: at.r + dr, z: at.z ?? 0 }, p = h.R.screenOf(c);
+              if (p && document.elementFromPoint(p.x, p.y)?.id === 'gl' && h.R.hitAt(p.x, p.y)?.id == null) return { c, p };
+            }
+            return null;
+          });
+          if (!spot) throw new Error('no floor to tap');
+          const before = await state(page, (S) => `${S.entities.fighter.pos.q},${S.entities.fighter.pos.r}`);
+          await tap(spot.p.x, spot.p.y);
+          await wait(page, (b) => { const p = window.hextable.state.entities.fighter.pos; return `${p.q},${p.r}` !== b; }, before);
+          await calm(page);
+        };
+
+        await run.do('a solo game: From above is a 44 px button that lies on no other control', async () => {
+          await open(page, url); await playSolo(page); await closeMenu(page);
+          await page.evaluate(() => { window.hextable.state.settings.autoEngage = false; window.hextable.select('fighter'); });
+          await waitShown(page, '#cam-top');
+          const bad = await page.evaluate(() => {
+            const r = (id) => document.getElementById(id)?.getBoundingClientRect(), a = r('cam-top');
+            const over = ['hint', 'menu-open', 'btn-menu', 'cam-party', 'cam-fly', 'chips', 'lastline', 'turn-end'].filter((id) => { const b = r(id); return b?.width && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top; });
+            return a.height < 43.5 || a.left < 0 || a.right > innerWidth || over.length ? JSON.stringify({ h: a.height, l: a.left, r: a.right, over }) : '';
+          });
+          if (bad) throw new Error(bad);
+          await shot(page, `camera-1-open-${tag}`);
+        });
+
+        await run.do('one tap looks nearly straight down, a second goes back to the tilt before; neither zooms nor turns', async () => {
+          const was = await cam(page);
+          await top(true);
+          await wait(page, () => window.hextable.R.cam.pitch > 1.43);
+          await shot(page, `camera-2-above-${tag}`);
+          const up = await cam(page);
+          if (!near(up.yaw, was.yaw) || !near(up.dist, was.dist)) throw new Error(JSON.stringify({ was, up }));
+          await top(false);
+          await wait(page, (p) => Math.abs(window.hextable.R.cam.pitch - p) < 0.02, was.pitch);
+        });
+
+        await run.do('seen from above, a tap on the ground walks there', async () => {
+          await top(true); await wait(page, () => window.hextable.R.cam.pitch > 1.43);
+          await walk();
+          await top(false);
+        });
+
+        if (touch) {
+          const send = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+          const two = async (from, to, steps = 12) => {
+            await send('touchStart', from);
+            for (let i = 1; i <= steps; i++) { await send('touchMove', from.map(([x, y], k) => [x + ((to[k][0] - x) * i) / steps, y + ((to[k][1] - y) * i) / steps])); await sleep(16); }
+            await send('touchEnd', []);
+            await sleep(150);
+          };
+          const HIGH = [[130, 340], [260, 340]], LOW = [[130, 460], [260, 460]];
+
+          await run.do('two fingers down tilt toward straight down, up toward the horizon; the view neither zooms nor turns', async () => {
+            const was = await cam(page);
+            await two(HIGH, LOW);
+            const down = await cam(page);
+            if (!(down.pitch > was.pitch + 0.3) || !near(down.dist, was.dist) || !near(down.yaw, was.yaw)) throw new Error(JSON.stringify({ was, down }));
+            await two(LOW, HIGH); await two(LOW, HIGH);
+            const up = await cam(page);
+            if (!near(up.pitch, 0.45) || !near(up.dist, was.dist) || !near(up.yaw, was.yaw)) throw new Error(JSON.stringify({ was, up }));
+          });
+          await run.do('a spread zooms and a twist turns, and neither tilts', async () => {
+            const was = await cam(page);
+            await two([[165, 400], [225, 400]], [[95, 400], [295, 400]]);
+            const spread = await cam(page);
+            if (!(spread.dist < was.dist - 1) || !near(spread.pitch, was.pitch) || !near(spread.yaw, was.yaw)) throw new Error(JSON.stringify({ was, spread }));
+            await two([[135, 400], [255, 400]], [[152, 358], [238, 442]]);
+            const twist = await cam(page);
+            if (!(Math.abs(twist.yaw - spread.yaw) > 0.5) || !near(twist.pitch, was.pitch)) throw new Error(JSON.stringify({ spread, twist }));
+            // A pinch up and down the screen, which a tilt's fingers also move along.
+            await two([[195, 320], [195, 480]], [[195, 360], [195, 440]]);
+            const squeeze = await cam(page);
+            if (!(squeeze.dist > twist.dist + 1) || !near(squeeze.pitch, was.pitch)) throw new Error(JSON.stringify({ twist, squeeze }));
+          });
+          await run.do('after the gestures, one tap on the ground still walks', async () => {
+            await page.evaluate(() => window.hextable.R.focus('fighter', true));
+            await sleep(300);
+            await walk();
+          });
+        }
+
+        await run.do('a hero under water has its depth at its figure, and none at the surface', async () => {
+          await page.evaluate(async () => {
+            const o = {}; for (let q = -6; q <= 6; q++) for (let r = Math.max(-6, -q - 6); r <= Math.min(6, -q + 6); r++) o[`${q},${r}`] = q >= 1 && q <= 4 ? { t: 'water', depth: 20 } : { t: 'stone' };
+            const { newMap } = await import('./shared/map.js');
+            await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'pool', name: 'Pool', starts: [{ q: -3, r: 0 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: o }] }) });
+          });
+          await wait(page, () => window.hextable.state.map.id === 'pool');
+          await page.evaluate(() => {
+            const S = window.hextable.state; for (const id of Object.keys(S.entities)) if (id !== 'fighter') delete S.entities[id];
+            Object.assign(S.entities.fighter, { pos: { q: 2, r: 0, z: 0 } }); window.hextable.select('fighter'); window.hextable.R.focus('fighter', true);
+          });
+          await calm(page);
+          if (await page.$('#labels .label .alt:not([hidden])')) throw new Error('a depth at the surface');
+          await page.evaluate(() => window.hextable.act({ type: 'move', actor: 'fighter', to: { q: 2, r: 0, z: -5 } }));
+          await wait(page, () => window.hextable.state.entities.fighter.pos.z === -5);
+          await waitShown(page, '#labels .label .alt:not([hidden])');
+          const says = await page.$eval('#labels .label .alt:not([hidden])', (e) => e.textContent);
+          if (says !== '5 ft under') throw new Error(`the label says "${says}"`);
+          await calm(page); await page.evaluate(() => window.hextable.R.focus('fighter', true)); await sleep(400);
+          await shot(page, `camera-3-diver-${tag}`);
+          await page.evaluate(() => window.hextable.act({ type: 'move', actor: 'fighter', to: { q: 2, r: 0, z: 0 } }));
+          await wait(page, () => window.hextable.state.entities.fighter.pos.z === 0 && !document.querySelector('#labels .label .alt:not([hidden])'));
+        });
+      } finally { await ctx.close(); }
+    });
+  }
+}

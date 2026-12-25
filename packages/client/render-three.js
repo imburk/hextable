@@ -8,11 +8,12 @@
 // are drawn when it is off. The governor gives them up before it gives up any pixel ratio.
 import * as THREE from './vendor/three/three.module.js';
 import { HEX, gridOf, col as cellCol } from './shared/grid.js';
-import { footprint, ground, surfaces, under } from './shared/space.js';
+import { footprint, ground, surfaces, under, waterAt } from './shared/space.js';
 import { breathView } from './breath.js';
 import { keepNames, shiftIn, tierOf, labelMarks, leaderIds, leadWords, floatY, TIER, onSpot } from './labels.js';
 import { symbol, MARK_SYMBOLS } from './symbols.js';       // #2022: the marks of a module's places       // #1945: labelMarks, leaderIds: the lead mark
 import { pageRect, edgeNow } from './uiscale.js';       // #1848
+import { twoFingers } from './fromabove.js';       // #2179: two fingers on the map tilt, or pinch and turn
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
 import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
@@ -513,7 +514,10 @@ export class ThreeRenderer {
       const sf = ground(state.map, e.pos) ? null : under(state.map, e.pos);
       const shown = (e.form?.name ? `${e.name} (${e.form.name})` : e.name) + (e.melded ? ' (in the stone)' : '');             // a druid in Wild Shape: 'Wren (Brown Bear)'
       a.el.firstChild.textContent = shown;
-      { const tag = a.el.querySelector('.alt'), up = sf && !e.dead ? e.pos.z - sf.z : 0; tag.hidden = !(up > 0); if (up > 0) { tag.textContent = `\u2191${up} ft`; tag.setAttribute('aria-label', `${shown}: ${up} ft up. Choose a height`); } }
+      { const tag = a.el.querySelector('.alt'), up = sf && !e.dead ? e.pos.z - sf.z : 0, water = e.dead ? null : waterAt(state.map, e.pos), deep = water ? water.z - (e.pos.z ?? 0) : 0;       // #2179: under water, how far under
+        tag.hidden = !(up > 0 || deep > 0);
+        if (deep > 0) { tag.textContent = `${deep} ft under`; tag.setAttribute('aria-label', `${shown}: ${deep} ft under water. Choose a depth`); }
+        else if (up > 0) { tag.textContent = `\u2191${up} ft`; tag.setAttribute('aria-label', `${shown}: ${up} ft up. Choose a height`); } }
       { const bar = barFor(e, { ...state.barRule, fight: !!state.encounter }), el = a.el.querySelector('.bar');
         el.hidden = !bar.show; el.classList.toggle('notch', bar.notch); a.el.querySelector('i').style.width = `${bar.frac * 100}%`; }
       { const air = e.dead ? null : breathView(state, e), el = a.el.querySelector('.breath');       // under the surface and holding breath (breath.js): a bar that empties, in the warning colour in the last two rounds
@@ -1585,6 +1589,7 @@ export class ThreeRenderer {
     if (!this.Cs) return null;
     const k = this.#camKey();
     if (k !== this.Ckey) { this.Cs = this.#camera(); this.Ckey = k; this.dirty = true; }
+    if (this.cam.pitch !== this.saidPitch) { this.saidPitch = this.cam.pitch; globalThis.dispatchEvent?.(new CustomEvent('hextable-tilt', { detail: this.cam.pitch })); }       // #2179: the From above button says whether the view is from above
     return this.Cs;
   }
   set C(v) { this.Cs = v; this.Ckey = v ? this.#camKey() : ''; }
@@ -2058,14 +2063,14 @@ export class ThreeRenderer {
   #input() {
     const el = this.canvas, pts = new Map(), c = this.cam, ac = new AbortController(), on = { signal: ac.signal };
     this.off = () => ac.abort();
-    let moved = 0, downAt = 0, pinch = null, stroke = false, press = 0, pressed = false, labelled = false;
+    let moved = 0, downAt = 0, two = null, tilted = false, stroke = false, press = 0, pressed = false, labelled = false;
     const xy = (e) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     el.addEventListener('contextmenu', (e) => e.preventDefault(), on);
     el.addEventListener('pointerdown', (e) => {
       el.setPointerCapture(e.pointerId); pts.set(e.pointerId, xy(e));
-      if (pts.size === 1) { moved = 0; downAt = e.timeStamp; pressed = false; stroke = !!this.onDrag?.down(...xy(e), e); }
+      if (pts.size === 1) { moved = 0; downAt = e.timeStamp; pressed = false; tilted = false; stroke = !!this.onDrag?.down(...xy(e), e); }
       else if (stroke) { stroke = false; moved = 99; this.onDrag.cancel(); }
-      pinch = null;
+      two = null;
       // A touch that stays where it fell for 400 ms is a press, not a tap and not a drag: the app may show what it knows of the space (the cost of a walk there). If it took the press (returned true), the lift is no tap and nothing moves.
       clearTimeout(press);
       if (e.pointerType === 'touch' && labelled) { labelled = false; this.onHover(null, null, 'clear'); }
@@ -2078,10 +2083,12 @@ export class ThreeRenderer {
     el.addEventListener('pointermove', (e) => {
       const p = xy(e), old = pts.get(e.pointerId);
       if (!old) { if (e.pointerType === 'mouse') { const [hex, h] = this.#hovered(p); this.canvas.title = [...new Set(this.zonesAt(hex))].join(', '); this.onHover(hex, h); } return; }
+      if (pts.size === 2 && !two) two = { ids: [...pts.keys()], g: twoFingers(...pts.values()) };       // #2179: from where the two stood before this move
       pts.set(e.pointerId, p);
       if (stroke && pts.size === 1) { this.onDrag.move(...p); return; }
       const dx = p[0] - old[0], dy = p[1] - old[1];
       if (pts.size === 1) {
+        if (tilted) return;       // #2179: the finger left after a tilt does not slide the map as it lifts
         moved += Math.abs(dx) + Math.abs(dy);
         if (moved < 8) return;
         if (labelled) { labelled = false; this.onHover(null, null, 'clear'); }       // the map is moving under a label: it goes
@@ -2091,14 +2098,15 @@ export class ThreeRenderer {
         }
       } else if (pts.size === 2) {
         moved = 99;
-        const [a, b] = [...pts.values()], dist = Math.hypot(a[0] - b[0], a[1] - b[1]), ang = Math.atan2(a[1] - b[1], a[0] - b[0]);
-        if (pinch) { this.zoom(pinch.dist / dist); c.yaw += ang - pinch.ang; if (ang !== pinch.ang) this.#turned(); }      // the map turns the way the fingers turn
-        pinch = { dist, ang };
+        const i = two.ids.indexOf(e.pointerId), did = i < 0 ? null : two.g.move(i, p);       // fromabove.js: a tilt, or a pinch and a turn
+        if (!did) return;
+        if ('tilt' in did) { tilted = true; this.tilt(did.tilt); }
+        else { this.zoom(did.zoom); c.yaw += did.turn; if (did.turn) this.#turned(); }      // the map turns the way the fingers turn
       }
     }, on);
     // A tap is a press of under 600 ms by the events' own times (when the finger moved), not by when the page got round to them: on a busy phone a quick tap was handled late and lost.
     const up = (e) => {
-      const p = pts.get(e.pointerId); pts.delete(e.pointerId); pinch = null; clearTimeout(press);
+      const p = pts.get(e.pointerId); pts.delete(e.pointerId); two = null; clearTimeout(press);
       if (pressed && !pts.size) { pressed = false; return; }       // the press was answered with a label: it is not a tap
       if (stroke) { stroke = false; if (e.type === 'pointerup') this.onDrag.end(); else this.onDrag.cancel(); return; }
       if (p && e.type === 'pointerup' && !pts.size && moved < 8 && e.timeStamp - downAt < 600 && e.button !== 2) {
