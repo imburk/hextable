@@ -164,6 +164,10 @@ const SENSE2 = [
   { pre: road, a: { type: "journey", route: "way" } },
   { pre: (s) => { road(s); apply(s, { type: "journey", route: "way" }, DM); }, a: { type: "journeyStep", hours: 1 } },
   { pre: (s) => { road(s); apply(s, { type: "journey", route: "way" }, DM); }, a: { type: "journeyEnd", arrive: "now" } },
+  // Fights at any level (W7): a site made on the navigation node above, one beside the road, and back to the road.
+  { pre: (s) => { places(s); apply(s, { type: "leave" }, DM); }, a: { type: "nodeAdd", node: { site: true }, stock: "tavern" } },
+  { pre: (s) => { road(s); apply(s, { type: "journey", route: "way" }, DM); }, a: { type: "journeyFight", stock: "forest-road", foes: [{ monster: "wolf", count: 2 }] } },
+  { pre: (s) => { road(s); apply(s, { type: "journey", route: "way" }, DM); apply(s, { type: "journeyFight", stock: "forest-road" }, DM); }, a: { type: "journeyResume" } },
   { pre: places, a: { type: "keepPlace", node: "there" } },
   { pre: places, a: { type: "forgetPlace", node: "there" } },
   { pre: places, a: { type: "place", who: ["rogue"], node: "there" } },
@@ -276,7 +280,7 @@ test("no action type outside the list changes the terrain in ordinary AI-played 
 });
 
 test("the list is not empty words: mapEdit and loadMap do change the terrain, and still restore it if they throw", () => {
-  assert.deepEqual([...TERRAIN_ACTIONS].sort(), ["enter", "goTo", "journey", "journeyEnd", "journeyStep", "leave", "loadMap", "mapEdit"]);      // all but the last two put another place's map in play (docs/specs/travel.md, W2)
+  assert.deepEqual([...TERRAIN_ACTIONS].sort(), ["enter", "goTo", "journey", "journeyEnd", "journeyFight", "journeyResume", "journeyStep", "leave", "loadMap", "mapEdit", "nodeAdd"]);      // all but `loadMap` and `mapEdit` put another place's map in play (docs/specs/travel.md, W2, W6 and W7)
   const s = world(), before = json(s), t0 = terrain(s);
   const real = Array.prototype.push, boom = new Error("boom");
   let changed = null;
