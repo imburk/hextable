@@ -12,7 +12,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)));
-const { blankSpell, blankStep, FORM_STEPS, kindOf, slugOf, tierOf, problemsOf, finish, packWith, placeProblems, endsOf } = await load('homebrew.js');
+const { blankSpell, blankStep, FORM_STEPS, kindOf, slugOf, tierOf, problemsOf, packTaken, isBehind, finish, packWith, placeProblems, endsOf } = await load('homebrew.js');
 const { lintEntry, CONDITIONS } = await load('shared/content/schema.js');
 const { readEntry } = await load('shared/content/reader.js');
 const { loadPack } = await load('shared/content/registry.js');
@@ -98,4 +98,21 @@ test('names become ids, and a condition\'s ending is known by its words', () => 
   assert.equal(slugOf('a'.repeat(19) + ' b', 20), 'a'.repeat(19));
   assert.equal(endsOf(undefined), 'none'); assert.equal(endsOf({ of: 'target', on: 'turnEnd' }), 'targetEnd');
   assert.equal(endsOf({ on: 'save', save: 'wis', at: 'turnEnd' }), 'save'); assert.equal(endsOf({ on: 'save', save: 'wis', at: 'damaged' }), 'kept');
+});
+
+test('a new pack may not take the id of a pack on the table, nor of one the browser keeps but could not load', () => {
+  const list = [{ id: 'mine' }], dropped = [{ id: 'my-homebrew', reason: 'x', held: true }, { id: 'gone', reason: 'x', held: false }, { id: '', reason: 'x', held: false }];
+  assert.match(packTaken('mine', list, dropped), /already has a pack/);
+  assert.match(packTaken('my-homebrew', list, dropped), /could not be loaded/);
+  assert.equal(packTaken('gone', list, dropped), null, 'nothing is kept of it: nothing can be lost');
+  assert.equal(packTaken('other', list, dropped), null);
+});
+
+test('a draft is behind when it has changes and its spell has changed in the pack since', () => {
+  const base = finish(ember(), 'mine'), mine = { ...base, range: 60 }, theirs = { ...base, level: 4 };
+  assert.equal(isBehind({ entry: mine, base }, theirs), true);
+  assert.equal(isBehind({ entry: mine, base }, base), false, 'the pack is as it was');
+  assert.equal(isBehind({ entry: base, base }, theirs), false, 'nothing of the DM\'s to lose: the draft follows the pack');
+  assert.equal(isBehind({ entry: theirs, base }, theirs), false, 'both made the same change');
+  assert.equal(isBehind({ entry: mine, base }, null), false);
 });

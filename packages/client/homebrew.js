@@ -57,6 +57,15 @@ export function packWith(doc, entry, head) {
   return d;
 }
 
+// Why a new pack may not have this id, or null. A pack this browser keeps but could not load (`held`, solo) counts: adding one of its id would replace it for good.
+export function packTaken(id, list, dropped = []) {
+  if (list.some((p) => p.id === id)) return 'is taken: this table already has a pack of that name';
+  if (dropped.some((p) => p.held && p.id === id)) return 'is taken by a pack that could not be loaded, and saving would replace it for good. Use another name (Manage packs says what is wrong with that pack)';
+  return null;
+}
+// A draft with changes whose spell in the pack is no longer the one it was opened from: saving it would undo the pack's own change.
+export const isBehind = (d, src) => !!src && !same(d.entry, d.base) && !same(d.base, src) && !same(d.entry, src);
+
 // Every value of the entry with its path as the linter writes it: `effects[0].onFail[0].damage`.
 function* walk(v, at = '') {
   yield [at, v];
@@ -157,11 +166,12 @@ export function initHomebrew({ transport, isDM, packs }) {
   // ----- the state of the draft: the entry as it would be saved, what is wrong with it, and its reading -----
   function judge() {
     const o = origin(), pack = packId(), d = draft(), entry = finish(d.entry, pack, o?.id ?? null, o ? d.base : null);
-    const problems = problemsOf(entry, pack);
+    const problems = problemsOf(entry, pack), src = o ? stored(o) : null;
+    if (isBehind(d, src)) problems.push({ at: '', behind: src, say: 'This spell was changed in its pack after you began. Saving yours would undo that change: choose which to keep.' });
     if (!o && target() !== 'new' && entry.name.trim() && stored({ pack, id: entry.id })) problems.push({ at: 'name', say: 'is taken: this pack already has a spell of that name' });
     if (target() === 'new') {
       if (!newName.trim()) problems.push({ at: 'pack.name', say: 'is empty: give the pack a name' });
-      else if (store.list().some((p) => p.id === pack)) problems.push({ at: 'pack.name', say: 'is taken: this table already has a pack of that name' });
+      else if (packTaken(pack, store.list(), store.info().dropped)) problems.push({ at: 'pack.name', say: packTaken(pack, store.list(), store.info().dropped) });
       else if (store.list().length >= HOMEBREW_LIMITS.packs) problems.push({ at: '', say: `There are already ${HOMEBREW_LIMITS.packs} packs, the most there can be. Choose one of them.` });
     }
     return { entry, problems, read: readEntry('spell', entry) };
@@ -171,15 +181,21 @@ export function initHomebrew({ transport, isDM, packs }) {
     const j = judge(), n = j.problems.length, rest = [];
     for (const f of fields.values()) { f.err.replaceChildren(); f.err.hidden = true; f.input?.removeAttribute('aria-invalid'); }
     for (const p of j.problems) {
+      if (p.behind) { rest.push(p); continue; }
       let at = p.at;
       while (at && !fields.has(at)) at = at.replace(/(\.\w+|\[\d+\]|^\w+)$/, '');
       const f = at ? fields.get(at) : null;
-      if (!f) { rest.push(p.say); continue; }
+      if (!f) { rest.push(p); continue; }
       // A field still empty is not scolded before Save is tried; one with something in it that is wrong says so at once.
       if (!showAll && (!f.input || !String(f.input.value).trim())) continue;
       f.err.append(el('span', '', `${f.label} ${p.say}`)); f.err.hidden = false; f.input?.setAttribute('aria-invalid', 'true');
     }
-    general.replaceChildren(...rest.map((x) => el('p', 'pm-line bad', x)));
+    general.replaceChildren(...rest.flatMap((p) => {
+      const say = el('p', 'pm-line bad', p.say); if (!p.behind) return [say];
+      const row = el('div', 'row sb-behind');
+      row.append(button('Keep mine', () => { draft().base = structuredClone(p.behind); draw(); }, 'sb-mine'), button("Use the pack's", () => { drafts.delete(key); draw(); }, 'sb-theirs'));
+      return [say, row];
+    }));
     banner.className = `sb-banner sb-${n ? 'wait' : j.entry.tier}`;
     banner.textContent = n ? `Not ready yet: ${n} thing${n === 1 ? '' : 's'} to fill in or fix` : BANNER[j.entry.tier];
     reading.replaceChildren(readingNode({ ...j.read, refused: false, problems: [], lines: j.read.lines.filter((l) => !l.startsWith('REFUSED')) }));
@@ -395,7 +411,7 @@ export function initHomebrew({ transport, isDM, packs }) {
       bad?.parentElement.scrollIntoView({ block: 'center' }); bad?.parentElement.querySelector('input, select, textarea')?.focus({ preventScroll: true });
       return;
     }
-    const pack = packId(), fresh = target() === 'new', doc = fresh ? null : store.docOf(pack), tr = transport(), mine = key;
+    const pack = packId(), fresh = target() === 'new', doc = fresh ? null : store.docOf(pack), tr = transport(), mine = key, d = draft(), sent = structuredClone(d.entry);
     if (!fresh && !doc) { message = { error: 'The pack is still loading. Try again in a moment.' }; return draw(); }
     const next = packWith(doc, j.entry, { id: pack, name: newName.trim() }), r = loadPack(next);
     if (!r.ok) { message = { error: 'The pack would be refused with this spell in it, so nothing was saved.', problems: r.problems }; return draw(); }
@@ -404,7 +420,7 @@ export function initHomebrew({ transport, isDM, packs }) {
     try {
       await tr.packOp({ t: 'pack', op: fresh ? 'add' : 'update', pack: JSON.stringify(next) });
       drafts.delete(mine);
-      const now = `${pack}/${j.entry.id}`; drafts.set(now, { entry: structuredClone(j.entry), base: structuredClone(j.entry) });
+      const now = `${pack}/${j.entry.id}`; drafts.set(now, { entry: same(d.entry, sent) ? structuredClone(j.entry) : d.entry, base: structuredClone(j.entry) });      // what was typed while it was on its way is kept, as not saved
       if (key === mine) key = now;
       packSel = pack; showAll = false;
       message = { ok: `Saved \u201c${j.entry.name}\u201d in \u201c${next.pack.name}\u201d. To cast it once as a test, open Manage packs and press Try it.` };

@@ -988,6 +988,44 @@ export async function builder(browser, url, label, opts, tag) {
         const t = await page.textContent('.pm-pack[data-pack="my-homebrew"]');
         if (!/version 2/.test(t) || !/1 spell\./.test(t) || !/0 auto, 1 assist, 0 manual/.test(t)) throw new Error(t.slice(0, 300));
       });
+      await run.do('a spell changed here and, meanwhile, by a pack file: Save asks which to keep, and neither is lost unasked', async () => {
+        const kept = async () => { const p = (await saved()).find((x) => x.id === 'my-homebrew'); return { v: p.version, s: p.data.spells[0], data: p.data }; };
+        const update = async (change) => {
+          const { data } = await kept(); data.pack.version++; Object.assign(data.spells[0], change);
+          await openTab(page, 'dm'); await page.click('#pm-open'); await page.setInputFiles('#pm-file', file('my-homebrew.json', JSON.stringify(data))); await page.click('#pm-go');
+          await wait(page, (v) => window.hextable.state.packs?.some((p) => p.id === 'my-homebrew' && p.version === v), data.pack.version, 10000);
+          await page.click('#pm .pm-close'); await openTab(page, 'dm'); await page.click('#hb-open'); await waitShown(page, '#sb');
+        };
+        if (await shown(page, '#pm')) await page.click('#pm .pm-close');
+        await openTab(page, 'dm'); await page.click('#hb-open'); await page.fill(at('range'), '90'); await page.click('#sb .pm-close');
+        await update({ level: 4 });
+        await waitShown(page, '#sb .sb-behind'); await fits('the choice between two changes'); await shot(page, `builder-behind-${tag}`);
+        await page.click('#sb-save'); await sleep(300);
+        let k = await kept(); if (k.v !== 3 || k.s.level !== 4 || k.s.range !== 150) throw new Error(`the pack's change was overwritten: ${JSON.stringify([k.v, k.s.level, k.s.range])}`);
+        await page.click('#sb .sb-theirs');
+        if (await page.inputValue(at('level')) !== '4' || await page.inputValue(at('range')) !== '150') throw new Error('the pack\'s spell was not shown');
+        await page.fill(at('range'), '90'); await page.click('#sb .pm-close'); await update({ level: 5 });
+        await page.click('#sb .sb-mine'); if (await page.$('#sb .sb-behind')) throw new Error('it still asks');
+        await page.click('#sb-save');
+        await wait(page, () => window.hextable.state.packs?.some((p) => p.id === 'my-homebrew' && p.version === 5), null, 10000);
+        k = await kept(); if (k.s.level !== 4 || k.s.range !== 90) throw new Error(`mine was not saved: ${JSON.stringify([k.s.level, k.s.range])}`);
+        await page.click('#sb .pm-close');
+      });
+      await run.do('a pack this browser keeps but cannot load is not replaced by a new one of its name', async () => {
+        await calm(page); await page.waitForLoadState('networkidle', { timeout: 10000 });
+        const broken = await page.evaluate(() => { const l = JSON.parse(localStorage.getItem('hextable.solo.packs')); l[0].hash = '0'.repeat(64); const t = JSON.stringify(l); localStorage.setItem('hextable.solo.packs', t); return t; });
+        await page.reload(); await waitShown(page, '#lobby'); await page.click('#lobby-solo'); await wait(page, () => window.hextable?.state?.entities); await sleep(400); await calm(page);
+        await openTab(page, 'dm'); await page.click('#hb-open'); await waitShown(page, '#sb');
+        if (await page.inputValue(at('pack.name')) !== 'My homebrew') throw new Error('the case is not the one meant');
+        await page.fill(at('name'), 'Cinder Rain'); await page.fill(at('text'), 'Cinders fall.'); await page.selectOption('#sb [data-add="effects"]', 'damage'); await page.fill(at('effects[0].damage'), '2d6');
+        if (!/could not be loaded/.test(await page.textContent('#sb-pack-name-err')) || !(await shown(page, '#sb-pack-name-err'))) throw new Error('the name is not refused');
+        await page.click('#sb-save'); await sleep(300);
+        if (JSON.stringify(await saved()) !== broken) throw new Error('the kept pack was touched');
+        await shot(page, `builder-held-${tag}`);
+        await page.fill(at('pack.name'), 'Second book'); await page.click('#sb-save');
+        await wait(page, () => window.hextable.state.packs?.some((p) => p.id === 'second-book'), null, 10000).catch(async () => { throw new Error(await page.textContent('.sb-dock')); });
+        const ids = (await saved()).map((p) => p.id).sort().join(); if (ids !== 'my-homebrew,second-book') throw new Error(ids);
+      });
     } finally { await ctx.close(); }
   });
 }

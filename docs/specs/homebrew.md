@@ -1321,6 +1321,8 @@ smoke run is in the pass `homebrew-choice`, since a pass of its own needs a job 
   this table". A saved spell stays in its pack, and one spell cannot be deleted (an update may not drop entries).
 - **Higher levels** came with this slice for damage, healing and targets, as Ember Burst's reading needs them. **Left for B10:** the other steps, zones and
   terrain, choices, a cylinder's height and a line's width, and Try it in the form (the pack manager has it for a saved spell).
+- **Nothing is replaced unasked.** A new pack may not take the name of a pack a solo game keeps but could not load (`held`: adding its id would discard it).
+  A draft whose spell was changed in the pack since it was opened cannot be saved until the DM says which to keep.
 - **Drafts** are kept while the table is open and are lost with the page: nothing is saved on the device.
 
 ## Risks
