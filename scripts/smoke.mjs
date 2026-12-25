@@ -75,6 +75,7 @@ const REGISTRY = {
   waterdepth: ['waterdepth'],
   overgrowth: ['overgrowth'],
   pinch: ['pinch'],
+  camera: ['camera'],       // #2179
   ping: ['ping'],
   newgame: ['newgame', 'millstart', 'workshop'],       // #2112: the example adventure's one-tap start is a start screen pass too; workshop (#2149): Make a map, and the Fantasy Grounds import, with no game
   actionpanel: ['actionpanel', 'restcard'],
