@@ -432,10 +432,12 @@ export async function table(browser, url) {
         if (/not on this map|port/i.test(says)) throw new Error(`the player on the road reads: ${says}`);
         await shot('2b-road-atlas');
         // A check finds wolves (#2177): the DM's card says so and offers the fight; the player's screen says nothing of it, and offers nothing.
+        const before = frames.length;      // the starter valley they sat down in has a wolf of its own: only what comes from here on is read
         await host.locator('#sc-journey button').click(); await click('#at-card [data-at="step"]'); await cardSays(host, 'Wolves on the road.');
         await phone.waitForTimeout(1200);
         const seen = await phone.evaluate(() => document.body.innerText + JSON.stringify(window.hextable.state));
-        if (/wolves|wolf|foes ahead|encounter/i.test(seen) || frames.some((f) => /wolves|road-table/i.test(f))) throw new Error('the player was told of the check');
+        const told = /wolves|wolf|foes ahead|encounter check|encounterCheck|road-table/i.exec(seen) ?? /wolves|wolf|encounterCheck|road-table/i.exec(frames.slice(before).join('\n'));
+        if (told) throw new Error(`the player was told of the check: ${told[0]}`);
         if (await phone.locator('[data-at="fight"], [data-at="resume"], [data-at="ground"]').count()) throw new Error('the player is offered the fight');
         await shot('2c-road-checked'); await tap('#at-close');
         await host.locator('#at-card .at-more summary').click(); await click('#at-card [data-at="now"]');
