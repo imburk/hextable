@@ -81,12 +81,14 @@ body.editing #cam-fly, body.in-scene #cam-fly { display: none; }
 body.editing #cam-party, body.in-scene #cam-party { display: none; }
 @media (max-width: 480px) { #cam-party { top: calc(38% - 204px); } }
 @media (max-width: 480px) { #cam-fly { top: calc(38% - 152px); } } #cam-fly[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); } #cam-fly.off { opacity: .55; }
-/* Looking from above (#2179): under Fly, where the camera buttons are when they are off; under them when a device has them on. */
-#cam-top { position: fixed; right: calc(12px + var(--inset-r, 0px) + var(--edge-r)); top: calc(50% - 100px); min-height: 44px; min-width: 44px; padding: 0 10px; background: var(--panel); border-color: var(--accent); font-weight: 700; }
-body[data-cam="on"] #cam-top { top: calc(50% + 100px); }
+/* Looking from above (#2179): below Party and Fly, in the middle of the camera buttons' place when those are off (lower on a short screen, clear of the aim bar); under them when a device has them on. */
+#cam-top { position: fixed; right: calc(12px + var(--inset-r, 0px) + var(--edge-r)); top: calc(50% - 36px); min-height: 44px; min-width: 44px; padding: 0 10px; background: var(--panel); border-color: var(--accent); font-weight: 700; }
 #cam-top[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 body.editing #cam-top, body.in-scene #cam-top { display: none; }
-@media (max-width: 480px) { #cam-top { top: calc(38% - 100px); } body[data-cam="on"] #cam-top { top: calc(38% + 100px); } }
+@media (max-width: 480px) { #cam-top { top: calc(38% - 36px); } }
+@media (max-height: 700px) { #cam-top { top: 50%; } }
+body[data-cam="on"] #cam-top { top: calc(50% + 100px); }
+@media (max-width: 480px) { body[data-cam="on"] #cam-top { top: calc(38% + 100px); } }
 /* The stepper of a flyer's height in the aim bar (fly-swim-control.md, "Picking a block"): 48 px, the sure way on a phone; and the list of places for those who do not use the picture. */
 #hint-step { display: inline-flex; align-items: center; gap: 4px; } #hint-step[hidden] { display: none; }
 #hint-ft { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }       /* #2084: a long floor name while placing is cut, never pushes the arrows off a phone (its whole name is the title) */
