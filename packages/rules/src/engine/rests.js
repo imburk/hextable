@@ -121,13 +121,16 @@ function openWindows(s, who, finished, after) {
 
 // A rest on the way (docs/specs/travel.md, Decision 6): any rest lets the mounts gallop again; a Long Rest that a traveller finished ends the travel day (its food and water are told, if they were not at
 // the eight hours) and starts the count of hours afresh, and lets go of the hours kept from an earlier journey. A vessel that sails around the clock goes on while its passengers rest.
-function restOnTheWay(s, minutes, rested, ev) {
+// `who` is all who rested; a rest of only some of the travellers (the DM's `ids`) is not the group's.
+function restOnTheWay(s, minutes, who, rested, ev) {
   const j = s.journey;
   if (rested && s.world?.walked) { for (const id of rested) delete s.world.walked[id]; if (!Object.keys(s.world.walked).length) delete s.world.walked; }
-  if (!j || !j.travellers.some((id) => Object.hasOwn(s.entities, id))) return;
+  if (!j) return;
+  const slept = new Set(who.map((e) => e.id));
+  if (Object.values(s.entities).some((e) => e.side === 'party' && !e.dead && !slept.has(e.id))) return;
   j.gallop = false;
   if (j.limit >= 1440) j.done = Math.min(j.total, j.done + minutes);
-  if (!rested || !j.travellers.some((id) => rested.has(id))) return;
+  if (!rested?.size) return;
   if (j.today > 0) dayOver(s, ev);
   j.today = 0; j.told = false;
 }
@@ -188,7 +191,7 @@ export const handlers = {
     const from = s.clock;
     s.clock += 480;
     ev.push({ type: 'rest' });
-    restOnTheWay(s, 480, rested, ev);
+    restOnTheWay(s, 480, who, rested, ev);
     // The 1d4 hours, on the table's dice: the party's Stable creatures roll first, then the rest, so a creature the party does not know of that the DM lists before a hero does not change the hero's hours (#1624 review; the later stream still shifts, T365 (3)).
     for (const m of [...missed.filter((m) => m.e.side === 'party'), ...missed.filter((m) => m.e.side !== 'party')]) if (m.how === 'stable') m.hours = roll(s, '1d4').total;
     unrested(missed, ev);
@@ -326,7 +329,7 @@ export const handlers = {
     // `open: true` says this one stays open, so the log can say it begins; `closeRest` says when it is over (#1582).
     endRest(s, ev);                                                      // the one before finishes before this one begins (#1587)
     ev.push({ type: 'rest', short: true, ...(a.open ? { open: true } : {}) });
-    restOnTheWay(s, 60, null, ev);
+    restOnTheWay(s, 60, who, null, ev);
     dawn(s, from, ev);
     tick(s, ev);
     if (a.open) s.restOpen = { ids: up };

@@ -169,7 +169,7 @@ export const handlers = {
       pace = a.pace ?? (fasterThan('normal', most.pace) ? most.pace : 'normal');
       !fasterThan(pace, most.pace) || fail(`They can go at a ${most.pace} pace at most: ${most.why}.`);
     } else a.pace === undefined || fail(`A ${typeof r.aboard === 'string' || r.mode === 'boat' ? 'vessel' : 'journey like this'} goes at its own speed: there is no pace to choose.`);
-    a.wind === undefined || (a.wind === 'against' && !paced) || fail('The wind can be "against" a vessel, or left out.');
+    a.wind === undefined || (a.wind === 'against' && typeof r.aboard === 'string') || fail('The wind can be "against" a vessel, or left out.');
 
     // How long.
     a.hours === undefined || (typeof a.hours === 'number' && Number.isFinite(a.hours) && a.hours > 0 && a.hours <= MOST_HOURS) || fail(`Give the hours as a number above 0, up to ${MOST_HOURS.toLocaleString('en-US')}.`);
@@ -214,6 +214,7 @@ export const handlers = {
     for (const k of ['push', 'gallop']) a[k] === undefined || typeof a[k] === 'boolean' || fail(`"${k}" is true or false.`);
     !(a.push && a.gallop) || fail('Mounts gallop within the travel day, not past it.');
     notReset(a);
+    !a.push || (a.hours ?? 1) <= 24 || fail('They can push on for 24 hours at most in one step.');
     const r = routeOf(s, j.route) ?? { id: j.route, mode: 'custom' }, around = j.limit >= DAY;
     j.travellers = [...onTheWay(s)];
     party(s, j.travellers).length || fail('Nobody of the party is left to go on.');

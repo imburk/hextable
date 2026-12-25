@@ -50,6 +50,7 @@ test("48 miles of grassland road at Normal is 16 hours over two travel days; the
   no({ type: "journeyStep" }, /camp .*push on/);
   assert.equal(of(ok({ type: "rest" }), "manual").filter((e) => e.name === "Food and water").length, 0, "told once a day");
   assert.equal(s.journey.today, 0);
+  no({ type: "journeyStep", push: true, hours: 25 }, /24 hours at most/); no({ type: "journey", route: "road", wind: "against" }, /already/);
   ok({ type: "journeyStep", hours: 1 }); assert.equal(s.journey.done, 540);
   ev = ok({ type: "journeyStep" });
   assert.equal(s.clock, t0 + 960 + 480); assert.equal(s.journey, null); assert.equal(s.place, "port"); assert.equal(s.scene, null);
@@ -89,6 +90,7 @@ test("a ninth hour asks each traveller for a DC 11 Constitution save, a tenth DC
   ev = ok({ type: "journeyStep", push: true, hours: 1.5 });
   assert.deepEqual([...new Set(of(ev, "save").map((e) => e.dc))], [12], "the half hour more is not an hour yet");
   assert.equal(s.entities.rogue.cond.exhaustion.level, 1); assert.equal(s.journey.today, 480 + 150);
+  { const one = structuredClone(s); assert.ok(apply(one, { type: "rest", ids: ["rogue"] }, { role: "dm", userId: "dm" }).ok); assert.equal(one.journey.today, 480 + 150, "one of them resting is not the group's rest"); }
   assert.deepEqual([...new Set(of(ok({ type: "journeyStep", push: true, hours: 0.5 }), "save").map((e) => e.dc))], [13]);
 });
 
