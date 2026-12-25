@@ -2127,5 +2127,20 @@
       "travel"
     ],
     "why": "the atlas screen reads the DM's world and a player's atlas, and its buttons are the engine's travel actions (#2153)"
+  },
+  {
+    "when": [
+      "packages/client/homebrew.js",
+      "packages/client/packmanager.js",
+      "packages/rules/src/content/shapes.js",
+      "packages/rules/src/content/schema.js"
+    ],
+    "tests": [
+      "packages/client/test/homebrew.test.js"
+    ],
+    "smoke": [
+      "homebrew-choice"
+    ],
+    "why": "the spell builder writes each sentence of the linter under its field by the sentence's own words, and offers the lists of shapes.js; its smoke runs in homebrew-choice (#2172)"
   }
 ]

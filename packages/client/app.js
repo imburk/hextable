@@ -96,6 +96,7 @@ import { initAdventurePanel } from './adventurepanel.js';
 import { hostMill, initMill, millAt, soloMill } from './millstart.js';       // #2112: The Flooded Mill in one tap, and its guide for one player
 import { initTodo, waitingWords } from './todo.js';
 import { initPacks } from './packmanager.js';
+import { initHomebrew } from './homebrew.js';
 import { initScenes } from './scenes.js';
 import { initAtlas } from './atlas.js';
 import { travelWords } from './travel.js';
@@ -3912,7 +3913,7 @@ const LEAVE_NOTE = 'Leaving forgets this table on this device.';
 const leaveNote = () => (T?.solo ? SOLO_LEAVE_NOTE : isDM() ? `${LEAVE_NOTE} Your players stay, but nobody can let new players in.` : LEAVE_NOTE);
 function leaveTable(btn) { twoTap(btn, 'Tap again to leave', leaveNote(), reallyLeave); }
 function reallyLeave() {
-  TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); SC.fresh(); AT.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); selId = null; clearTimeout(aiTimer);
+  TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
   $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turn-chip').hidden = $('turn-end').hidden = true; document.body.classList.remove('menu-on', 'end-on'); turnChipSig = '';
@@ -4082,7 +4083,9 @@ const PK = initPacks({ transport: () => T, isDM, toast, changed: () => {
   if (mode.kind === 'spawn' && !MONSTERS[mode.monster]) mode = MOVE;
   if (mode.kind === 'spell' && !SPELLS[mode.id]) mode = MOVE;
   if (S) refresh();
+  HB.sync();
 } });
+const HB = initHomebrew({ transport: () => T, isDM, packs: PK });      // the spell builder (homebrew.js)
 const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); setMode({ kind: 'place' }); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
 const SHOP = initShop({ act, state: () => S, me: () => T?.you?.userId, isPlayer: () => !!T && !isDM(), isDM: () => !!T && isDM(), toast: (m) => toast(m), name: (id) => name(id), selected: () => selId, foldMenu: () => foldMenu(), busy: () => skippedBy(), assetUrl: (id) => Promise.resolve(T.assets.url(id)), pan: (area) => showArea(area) });      // the storefront (#2120)
@@ -4378,7 +4381,7 @@ function start(transport, map = null) {
       T.close(); lobbyBusy(false); if (deskRefusal(msg) === 'forget') deskKey.clear();
       showLobby(msg); checkServer(); return;       // #2146: a server that has stopped since the page loaded is said, with Try again
     }
-    if (expired) { if (rejoinedLast) forgetLastSession(); rejoinedLast = false; TL.skip(); S = null; PK.clear(); lobbyBusy(false); showLobby(msg); if (seatGone(msg)) lobbyWithdrawn(); else { asked = null; dropAsk(); } }
+    if (expired) { if (rejoinedLast) forgetLastSession(); rejoinedLast = false; TL.skip(); S = null; PK.clear(); HB.clear(); lobbyBusy(false); showLobby(msg); if (seatGone(msg)) lobbyWithdrawn(); else { asked = null; dropAsk(); } }
     else if (/arena is locked/i.test(msg)) {       // the fight's rule, said in words, and the edge nearest the tap lights up (three-build.js, arenaFlashCells)
       toast(`${msg} Nobody leaves the lit area of the fight before then.`);
       if (lastMove && Date.now() - lastMove.at < 4000) window.dispatchEvent(new CustomEvent('hextable-arena-flash', { detail: lastMove.hex }));
@@ -4598,7 +4601,7 @@ function rejoinAtLoad(own) {
   lobbyBusy(true); $('lobby-stop').focus?.({ preventScroll: true });
   start(serverTransport({ t: 'resume', code: own.code, token: own.token })); askedBefore(own);
 }
-$('lobby-stop').onclick = () => { MODELS.away(); T?.close?.(); T = null; S = null; PK.clear(); TL.skip(); lobbyBusy(false); showLobby(); };
+$('lobby-stop').onclick = () => { MODELS.away(); T?.close?.(); T = null; S = null; PK.clear(); HB.clear(); TL.skip(); lobbyBusy(false); showLobby(); };
 $('lobby-rejoin').onclick = () => { const own = savedSession(), sess = own ?? lastSession(); if (!sess) return showLobby(); rejoinedLast = !own; $('lobby-msg').textContent = `Rejoining table ${sess.code}\u2026`; start(serverTransport({ t: 'resume', code: sess.code, token: sess.token })); askedBefore(sess); };
 $('lobby-forget').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to forget', '', () => { if (savedSession()) forgetSession(); else forgetLastSession(); dropAsk(); showLobby('Table forgotten.'); });
 // A new solo game starts with the party chosen in the lobby (mycharacters.js); one that cannot be played is said, and nothing starts.

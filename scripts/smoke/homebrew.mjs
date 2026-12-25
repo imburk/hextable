@@ -915,6 +915,126 @@ export async function subclassTable(browser, url, label, hostOpts, playerOpts, t
   });
 }
 
+// ---------- the spell builder (issue #2172, docs/specs/homebrew.md, row B9) ----------
+// A DM in a solo game makes Ember Burst with the form alone: an empty form says what is missing only when Save is tried; a wrong dice text is named under its field
+// and blocks Save; the reading is Decision 6's and the banner says the engine plays it all; Save makes a new pack, the game knows the spell, and changing it saves
+// the pack's version 2. Then the by-hand card moves the banner to "part of this". No sideways scrolling, and no control under 44 px, on a phone with touch and at desktop size.
+export async function builder(browser, url, label, opts, tag) {
+  await scenario(label, async (run) => {
+    const ctx = await browser.newContext(opts);
+    try {
+      await ctx.addInitScript(stillInit);
+      const page = await ctx.newPage(), at = (path) => `#sb [data-at="${path}"]`;
+      run.watch(page);
+      const banner = () => page.textContent('#sb-banner'), saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('hextable.solo.packs') ?? 'null'));
+      const fits = async (what) => {
+        const r = await page.evaluate(() => {
+          const f = document.querySelector('.sb-form'), wide = f.scrollWidth - f.clientWidth, W = innerWidth;
+          const low = [...document.querySelectorAll('#sb button, #sb select, #sb input:not([type=checkbox]), #sb textarea, #sb summary, #sb .sb-check')].filter((x) => x.offsetParent && x.getBoundingClientRect().height < 43.5).map((x) => x.textContent.slice(0, 30) || x.id);
+          const out = [...document.querySelectorAll('#sb *')].filter((x) => x.offsetParent && x.getBoundingClientRect().right > W + 1).length;
+          return { wide, low, out };
+        });
+        if (r.wide > 0 || r.low.length || r.out) throw new Error(`${what}: ${JSON.stringify(r)}`);
+      };
+      await run.do('the DM opens the form from Homebrew packs; Save on an empty form says what is missing and keeps nothing', async () => {
+        await open(page, url); await playSolo(page); await calm(page);
+        await openTab(page, 'dm'); await waitShown(page, '#hb-open'); await page.click('#hb-open'); await waitShown(page, '#sb');
+        if (await page.$$eval('#sb .sb-err', (l) => l.some((x) => !x.hidden))) throw new Error('an untouched form is already scolding');
+        if (!/Not ready yet/.test(await banner())) throw new Error(await banner());
+        await page.click('#sb-save');
+        const t = await page.$$eval('#sb .sb-err', (l) => l.filter((x) => !x.hidden).map((x) => x.textContent).join(' | '));
+        if (!/Name is empty/.test(t) || !/Description needs text/.test(t) || !/at least one effect/.test(t)) throw new Error(t);
+        if (await saved()) throw new Error('something was kept');
+        await shot(page, `builder-empty-${tag}`); await fits('the empty form');
+      });
+      await run.do('Ember Burst is filled in with no JSON; dice "x" is named under the field and blocks Save', async () => {
+        await page.fill(at('name'), 'Ember Burst'); await page.selectOption(at('level'), '3'); await page.fill(at('range'), '150');
+        await page.locator('#sb .sb-check', { hasText: 'Material' }).click(); await page.locator('#sb .sb-check', { hasText: 'Wizard' }).click();
+        await page.fill(at('text'), 'A handful of embers bursts into a ball of fire.');
+        await page.selectOption(at('target'), 'area'); await page.selectOption('#sb [data-add="effects"]', 'save');
+        await page.fill(at('effects[0].onFail[0].damage'), 'x');
+        const err = await page.textContent('#sb-effects-0-onFail-0-damage-err');
+        if (err !== 'Damage must be dice like 2d6+3' || !(await shown(page, '#sb-effects-0-onFail-0-damage-err'))) throw new Error(err);
+        await page.click('#sb-save');
+        if (await saved()) throw new Error('it was saved with dice "x"');
+        await shot(page, `builder-error-${tag}`); await fits('the form with an error');
+        await page.fill(at('effects[0].onFail[0].damage'), '8d6'); await page.fill(at('higher.slot.damage'), '1d6');
+      });
+      await run.do('the banner says the engine plays all of it, and the reading is the one of Decision 6', async () => {
+        if (!/^The engine plays all of this/.test(await banner())) throw new Error(`${await banner()} ${await page.textContent('.sb-general')}`);
+        if (!(await shown(page, '#sb-reading'))) await page.click('#sb-banner');
+        await waitShown(page, '#sb-reading');
+        const t = await page.textContent('#sb-reading');
+        for (const l of ['Each creature in a 20-foot sphere makes a Dexterity saving throw.', 'On a failure it takes 8d6 fire damage; on a success, half.', 'Cast with a higher slot, +1d6 for each level above 3rd.']) if (!t.includes(l)) throw new Error(`no "${l}" in: ${t}`);
+        await shot(page, `builder-reading-${tag}`); await fits('the reading');
+        if (await page.evaluate(() => getComputedStyle(document.querySelector('.sb-main')).flexDirection === 'column')) await page.click('#sb-banner');
+      });
+      await run.do('Save makes a new pack that the game loads', async () => {
+        await page.click('#sb-save');
+        await wait(page, () => /Saved/.test(document.querySelector('#sb .pm-done')?.textContent ?? ''), null, 10000).catch(async () => { throw new Error(await page.textContent('.sb-dock')); });
+        await wait(page, () => window.hextable.packs.built.includes('my-homebrew'));
+        if (!JSON.stringify(await saved()).includes('hb-my-homebrew-ember-burst')) throw new Error('the browser did not keep the pack');
+        await shot(page, `builder-saved-${tag}`);
+      });
+      await run.do('a change and a by-hand effect: the banner says so, saving makes version 2 with one spell, and the form closes (Close, or Escape)', async () => {
+        await page.selectOption('#sb [data-add="effects"]', 'manual'); await page.fill(at('effects[1].manual'), 'Dry grass in the area catches fire.');
+        if (!/plays part of this, the DM does the rest/.test(await banner())) throw new Error(await banner());
+        await fits('the by-hand card');
+        await page.click('#sb-save');
+        await wait(page, () => window.hextable.state.packs?.some((p) => p.id === 'my-homebrew' && p.version === 2), null, 10000).catch(async () => { throw new Error(await page.textContent('.sb-dock')); });
+        if (tag === 'phone') await page.click('#sb .pm-close'); else await page.keyboard.press('Escape');
+        await waitShown(page, '#sb', false);
+        await openTab(page, 'dm'); await page.click('#pm-open'); await waitShown(page, '.pm-pack[data-pack="my-homebrew"]');
+        const t = await page.textContent('.pm-pack[data-pack="my-homebrew"]');
+        if (!/version 2/.test(t) || !/1 spell\./.test(t) || !/0 auto, 1 assist, 0 manual/.test(t)) throw new Error(t.slice(0, 300));
+      });
+      await run.do('a spell changed here and, meanwhile, by a pack file: Save asks which to keep, and neither is lost unasked', async () => {
+        const kept = async () => { const p = (await saved()).find((x) => x.id === 'my-homebrew'); return { v: p.version, s: p.data.spells[0], data: p.data }; };
+        const update = async (change) => {
+          const { data } = await kept(); data.pack.version++; Object.assign(data.spells[0], change);
+          await openTab(page, 'dm'); await page.click('#pm-open'); await page.setInputFiles('#pm-file', file('my-homebrew.json', JSON.stringify(data))); await page.click('#pm-go');
+          await wait(page, (v) => window.hextable.state.packs?.some((p) => p.id === 'my-homebrew' && p.version === v), data.pack.version, 10000);
+          await page.click('#pm .pm-close'); await openTab(page, 'dm'); await page.click('#hb-open'); await waitShown(page, '#sb');
+        };
+        if (await shown(page, '#pm')) await page.click('#pm .pm-close');
+        await openTab(page, 'dm'); await page.click('#hb-open'); await page.fill(at('range'), '90'); await page.click('#sb .pm-close');
+        await update({ level: 4 });
+        await waitShown(page, '#sb .sb-behind'); await fits('the choice between two changes'); await shot(page, `builder-behind-${tag}`);
+        await page.click('#sb-save'); await sleep(300);
+        let k = await kept(); if (k.v !== 3 || k.s.level !== 4 || k.s.range !== 150) throw new Error(`the pack's change was overwritten: ${JSON.stringify([k.v, k.s.level, k.s.range])}`);
+        await page.click('#sb .sb-theirs');
+        if (await page.inputValue(at('level')) !== '4' || await page.inputValue(at('range')) !== '150') throw new Error('the pack\'s spell was not shown');
+        await page.fill(at('range'), '90'); await page.click('#sb .pm-close'); await update({ level: 5 });
+        await page.click('#sb .sb-mine'); if (await page.$('#sb .sb-behind')) throw new Error('it still asks');
+        await page.click('#sb-save');
+        await wait(page, () => window.hextable.state.packs?.some((p) => p.id === 'my-homebrew' && p.version === 5), null, 10000);
+        k = await kept(); if (k.s.level !== 4 || k.s.range !== 90) throw new Error(`mine was not saved: ${JSON.stringify([k.s.level, k.s.range])}`);
+        await page.click('#sb .pm-close');
+      });
+      await run.do('a pack this browser keeps but cannot load is not replaced by a new one of its name', async () => {
+        await calm(page); await page.waitForLoadState('networkidle', { timeout: 10000 });
+        const broken = await page.evaluate(() => { const l = JSON.parse(localStorage.getItem('hextable.solo.packs')); l[0].hash = '0'.repeat(64); const t = JSON.stringify(l); localStorage.setItem('hextable.solo.packs', t); return t; });
+        await page.reload(); await waitShown(page, '#lobby'); await page.click('#lobby-solo'); await wait(page, () => window.hextable?.state?.entities); await sleep(400); await calm(page);
+        await openTab(page, 'dm'); await page.click('#hb-open'); await waitShown(page, '#sb');
+        if (await page.inputValue(at('pack.name')) !== 'My homebrew') throw new Error('the case is not the one meant');
+        await page.fill(at('name'), 'Cinder Rain'); await page.fill(at('text'), 'Cinders fall.'); await page.selectOption('#sb [data-add="effects"]', 'damage'); await page.fill(at('effects[0].damage'), '2d6');
+        if (!/could not be loaded/.test(await page.textContent('#sb-pack-name-err')) || !(await shown(page, '#sb-pack-name-err'))) throw new Error('the name is not refused');
+        await page.click('#sb-save'); await sleep(300);
+        if (JSON.stringify(await saved()) !== broken) throw new Error('the kept pack was touched');
+        await shot(page, `builder-held-${tag}`);
+        await page.fill(at('pack.name'), 'Second book'); await page.click('#sb-save');
+        await wait(page, () => window.hextable.state.packs?.some((p) => p.id === 'second-book'), null, 10000).catch(async () => { throw new Error(await page.textContent('.sb-dock')); });
+        const ids = (await saved()).map((p) => p.id).sort().join(); if (ids !== 'my-homebrew,second-book') throw new Error(ids);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+// It runs inside the pass `homebrew-choice` (scripts/smoke.mjs): a pass of its own would need a job in .github/workflows/smoke.yml.
+export default async (browser, url) => {
+  await builder(browser, url, 'the spell builder: on a phone, with touch', PHONE, 'phone');
+  await builder(browser, url, 'the spell builder: at desktop size', DESKTOP, 'desktop');
+};
+
 // The pass is split into four parts, each its own registry entry in scripts/smoke.mjs (homebrew-solo, -table, -subclass, -choice) with a small file of its own
 // that calls one of these. Each part makes both of its runs (phone and desktop); nothing is shared between parts but the code in this file.
 export const parts = {

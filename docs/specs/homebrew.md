@@ -1305,6 +1305,26 @@ whole pack. `node scripts/hb.mjs schema <kind|pack>` prints it.
 - **The schema is looser than the linter** where it must be: free-form `grants` parts, the parametric tags, numbers whose
   range depends on the entry (a modifier's value), a class feature's amounts (any object), and every cross-field rule.
 
+## Build notes: B9, the spell builder, slice one (#2172)
+
+`packages/client/homebrew.js`, opened by **Make a spell** under Homebrew packs in the DM's tools (tests: `packages/client/test/homebrew.test.js`; its
+smoke run is in the pass `homebrew-choice`, since a pass of its own needs a job in `smoke.yml`).
+
+- **The draft is the entry.** Each control changes one field of it. A step or a field the form has no control for (a push, a modifier, a zone, a target's
+  other keys: B10) is named and kept, so any spell of the table's packs can be opened, changed and saved with nothing lost.
+- **The tier is worked out**, never asked: only by-hand steps is `manual`; a by-hand step anywhere, or anything `readEntry` lists for the DM, is `assist`;
+  else `auto`. A spell its author called `assist` stays so while its steps earn the tier they did.
+- **Problems.** The linter's sentence goes under its field by the path (or the words) the sentence carries; one with no field is shown above Save. The linter
+  stops at its first kind of problem, so a copy with the named fields filled is linted again and all of them are said at once. A field left empty is marked
+  only once Save is tried; Save stays pressable and goes to the first problem, saving nothing.
+- **Saving** sends the whole pack: a new one (`add`), or the next version of the pack the spell is in (`update`). A new pack's licence line is "Private, for
+  this table". A saved spell stays in its pack, and one spell cannot be deleted (an update may not drop entries).
+- **Higher levels** came with this slice for damage, healing and targets, as Ember Burst's reading needs them. **Left for B10:** the other steps, zones and
+  terrain, choices, a cylinder's height and a line's width, and Try it in the form (the pack manager has it for a saved spell).
+- **Nothing is replaced unasked.** A new pack may not take the name of a pack a solo game keeps but could not load (`held`: adding its id would discard it).
+  A draft whose spell was changed in the pack since it was opened cannot be saved until the DM says which to keep.
+- **Drafts** are kept while the table is open and are lost with the page: nothing is saved on the device.
+
 ## Risks
 
 - **The scoped registry is a workaround, not a design.** It is the cheapest way

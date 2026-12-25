@@ -90,7 +90,7 @@ const REGISTRY = {
   'homebrew-solo': ['homebrew-solo'],
   'homebrew-table': ['homebrew-table'],
   'homebrew-subclass': ['homebrew-subclass'],
-  'homebrew-choice': ['homebrew-choice'],
+  'homebrew-choice': ['homebrew-choice', 'homebrew'],       // homebrew (#2172): the spell builder
   grapple: ['grapple'],
   standin: ['standin'],
   slotforms: ['slotforms'],
