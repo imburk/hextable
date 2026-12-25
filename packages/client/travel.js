@@ -26,6 +26,19 @@ export const PACE_WORDS = { slow: 'Slow', normal: 'Normal', fast: 'Fast' };
 // What a pace does to the travellers' checks (Travel Pace): the engine applies it.
 export const PACE_NOTES = { slow: 'Better at spotting and tracking.', normal: 'Harder to go unseen.', fast: 'Harder to spot, track or go unseen.' };
 
+// ---------- checks on the way (Decision 6) ----------
+// Travel Terrain (SRD 5.2.1): each terrain's Foraging, Navigation and Search DC. The SRD gives no rule for a failure: what comes of a check is the DM's.
+export const TERRAIN_DCS = {
+  arctic: [20, 10, 10], coastal: [10, 5, 15], desert: [20, 10, 10], forest: [10, 15, 15], grassland: [15, 5, 15], hill: [15, 10, 15],
+  mountain: [20, 15, 20], swamp: [10, 15, 20], underdark: [20, 10, 20], urban: [20, 15, 15], waterborne: [15, 10, 15],
+};
+// The checks the journey card offers: finding the way and foraging are Wisdom (Survival), searching is Wisdom (Perception).
+export function travelChecks(terrain) {
+  if (!own(TERRAIN_DCS, terrain)) return [];
+  const [forage, navigate, search] = TERRAIN_DCS[terrain];
+  return [{ key: 'navigate', label: 'Find the way', skill: 'survival', dc: navigate }, { key: 'forage', label: 'Forage', skill: 'survival', dc: forage }, { key: 'search', label: 'Search', skill: 'perception', dc: search }];
+}
+
 // ---------- the atlas ----------
 const endOf = (e) => (typeof e === 'string' ? { node: e } : e && typeof e.node === 'string' ? { node: e.node, ...(e.pin ? { pin: e.pin } : {}), ...(e.entry ? { entry: e.entry } : {}) } : null);
 const pinId = (e) => (typeof e === 'string' ? e : e?.pin);

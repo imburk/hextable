@@ -1266,6 +1266,7 @@ function onUpdate(state, events, fresh) {
   settingsSeen = { ...state.settings };
   S = state; stamp++; dryCache.clear();
   hearFalls(fellHeard, S.map?.id, events);
+  AT.heard(events);
   NV.calm(calmNow()); if (T && !T.solo) NV.stateVersion(S.version, VERSION);      // #2031
   if (moduleWait && S.campaign?.modules?.[moduleWait.alias]?.begun != null) moduleWait.done({ ok: true });
   if (refreshAsk && Date.now() - refreshAsk.at > 8000) refreshAsk = null;

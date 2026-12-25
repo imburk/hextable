@@ -104,3 +104,18 @@ test('a split party is told pin by pin', () => {
   assert.equal(say(['a', 'b', 'c']), 'A is at the gate; B and C are at the quay');
   assert.equal(say(['b', 'c']), 'B and C are at the quay'); assert.equal(say(['d']), 'D is here'); assert.equal(say(['a', 'd']), 'A is at the gate; D is at no pin');
 });
+
+// #2183: the checks of the journey card take their DCs from the SRD's Travel Terrain table, read here from the text.
+test('each terrain offers its Navigation, Foraging and Search DCs as the SRD 5.2.1 table has them', async () => {
+  const { readFileSync } = await import('node:fs');
+  const lines = readFileSync(join(here, '../../../reference/srd52/srd52-flow.txt'), 'utf8').split('\n').map((l) => l.trim()).filter(Boolean);
+  const top = lines.indexOf('Travel Terrain'), table = lines.slice(top, top + 120);
+  const { TRAVEL_TERRAIN } = await load('shared/worldpack.js');
+  for (const t of TRAVEL_TERRAIN) {
+    const i = table.indexOf(t[0].toUpperCase() + t.slice(1));
+    assert.ok(i > 0, t);
+    const [forage, navigate, search] = table.slice(i + 3, i + 6).map(Number);      // after the pace and the encounter distance
+    assert.deepEqual(TR.travelChecks(t).map((c) => [c.key, c.skill, c.dc]), [['navigate', 'survival', navigate], ['forage', 'survival', forage], ['search', 'perception', search]], t);
+  }
+  assert.deepEqual(TR.travelChecks(undefined), []);
+});
