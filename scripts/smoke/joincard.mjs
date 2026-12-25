@@ -19,17 +19,18 @@ async function pass(browser, url, label, opts) {
         const foeId = await page.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.side === 'foe').id);
         await placeBeside(page, 'fighter', foeId);
         await page.evaluate(async (id) => {
-          const h = window.hextable, { gridOf } = await import('./shared/grid.js'), G = gridOf(h.state.map);
+          const h = window.hextable;
           const foe = h.state.entities[id].pos;
           h.act({ type: 'follow', actor: 'rogue', leader: null });
-          const cells = Object.keys(h.state.map.levels[0].tiles).map((k) => { const [q, r] = k.split(',').map(Number); return { q, r }; }).sort((a, b) => G.dist(foe, b) - G.dist(foe, a));
-          // a cell from which the engine's own `joinFight` refuses the rogue (#2108), asked on copies of the game
+          // The valley is random, and on some no cell is farther than the 60 ft a hero is brought in from (#2182): the rogue goes to the end of a strip of floor added off the map's west edge, longer than that.
+          const level = h.state.map.levels[0], [q, r] = Object.keys(level.tiles).map((k) => k.split(',').map(Number)).sort((a, b) => a[0] - b[0])[0];
+          h.act({ type: 'mapEdit', ops: Array.from({ length: 30 }, (_, i) => ({ op: 'tile', level: level.id, at: { q: q - 1 - i, r }, tile: { t: 'grass' } })) });
+          const to = { q: q - 30, r };
+          // the engine's own `joinFight` brings nobody in from there (#2108), asked on a copy of the game
           const { apply } = await import('./shared/engine.js'), DM = { role: 'dm' };
-          const to = cells.find((t) => {
-            const w = structuredClone({ ...h.state, timeline: [] });
-            return apply(w, { type: 'place', actor: 'rogue', to: t }, DM).ok && !w.encounter && apply(w, { type: 'startEncounter', center: foe }, DM).ok
-              && !w.encounter.order.some((o) => o.id === 'rogue') && apply(w, { type: 'joinFight' }, DM).events.some((e) => e.why === 'joinFight');
-          });
+          const w = structuredClone({ ...h.state, timeline: [] });
+          const out = apply(w, { type: 'place', actor: 'rogue', to }, DM).ok && !w.encounter && apply(w, { type: 'startEncounter', center: foe }, DM).ok && apply(w, { type: 'joinFight' }, DM);
+          if (!out || !out.ok || out.events.some((e) => e.type === 'joined') || !out.events.some((e) => e.why === 'joinFight' && e.id === 'rogue')) throw new Error(`the engine would not refuse the rogue at ${JSON.stringify(to)}: ${JSON.stringify(out && (out.error ?? out.events.map((e) => [e.type, e.id])))}`);
           h.act({ type: 'place', actor: 'rogue', to });
           h.act({ type: 'startEncounter', center: foe });
         }, foeId);
