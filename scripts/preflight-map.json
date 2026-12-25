@@ -341,13 +341,14 @@
       "packages/rules/src/engine/companionsteps.js",
       "packages/rules/src/engine/polymorph.js",
       "packages/rules/src/engine/legendary.js",
-      "packages/rules/src/effects.js"
+      "packages/rules/src/effects.js",
+      "packages/rules/src/engine/**"
     ],
     "tests": [
       "packages/rules/test/legendary-resistance.test.js"
     ],
     "smoke": [],
-    "why": "a new save site moves the census in legendary-resistance"
+    "why": "a new save site moves the census in legendary-resistance, in a new engine module too (#2150: journeys.js was missed by preflight; branch CI caught it)"
   },
   {
     "when": [
@@ -2072,5 +2073,25 @@
     ],
     "smoke": [],
     "why": "#2150: a journey is played on a place that is in no world's index (`ROAD`), a rest on the way ends its travel day, and nothing of its route, table or destination may reach a player who does not know them (twin-journey)"
+  },
+  {
+    "when": [
+      "packages/server/src/**"
+    ],
+    "tests": [
+      "packages/server/test/packs.test.js"
+    ],
+    "smoke": [],
+    "why": "packs.test.js reads every server file: only tables.js may import the engine (#2150: table-import.js took a constant from places.js; branch CI caught it, not preflight)"
+  },
+  {
+    "when": [
+      "packages/client/*.css"
+    ],
+    "tests": [
+      "packages/client/test/uiscale.test.js"
+    ],
+    "smoke": [],
+    "why": "uiscale.test.js reads every style sheet: the phone's safe area is read through --safe-* or --psafe-*, never env() (#2146: start.css; branch CI caught it, not preflight)"
   }
 ]

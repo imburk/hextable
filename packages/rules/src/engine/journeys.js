@@ -18,7 +18,7 @@ import { roadScene } from '../scenes.js';
 import { DAY_MINUTES, fasterThan, hasPace, journeyMph, maxPace, milesMinutes, PACE_NAMES, routeMiles } from '../travelrules.js';
 import { arrive, closeJourney, endPace, timePasses } from './travel.js';
 import { dayOver } from './rests.js';
-import { kill, savingThrow } from './rolls.js';
+import { kill, resistFailure, savingThrow } from './rolls.js';
 import { fail, hpOpts } from './shared.js';
 
 const dmOnly = (ctx) => ctx.role === 'dm' || fail('Only the DM can lead a journey.');
@@ -102,8 +102,10 @@ function tire(s, ev) {
   const j = s.journey, dc = 10 + Math.round((j.today - DAY_MINUTES) / 60);
   for (const e of party(s, j.travellers)) {
     const { used, ...sv } = savingThrow(s, e, 'con', dc, null, null, null, null, ev, null, false);
-    ev.push({ type: 'save', id: e.id, abil: 'con', dc, ...sv, against: 'Extended travel' });
+    const saved = { type: 'save', id: e.id, abil: 'con', dc, ...sv, against: 'Extended travel' };
+    ev.push(saved);
     useUp(s, ev, used ?? []);
+    resistFailure(s, e, sv, immuneTo(s, e, 'exhaustion') ? { onFail: [] } : { matters: true }, ev, saved);      // Legendary Resistance (rolls.js): an Exhaustion level, which costs nothing to one immune to it
     if (sv.success) continue;
     if (immuneTo(s, e, 'exhaustion')) { ev.push({ type: 'note', id: e.id, text: `${e.name} is immune to Exhaustion` }); continue; }
     const ex = e.cond.exhaustion;

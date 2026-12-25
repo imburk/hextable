@@ -25,7 +25,7 @@ import { assetRefs } from "../../rules/src/handouts.js";
 import { exportFirst, fillMap, indexOf, nodeMapOf, loadWorld, picturesShown, storedWorld, WORLD_LIMITS, worldPictures, worldSummary } from "../../rules/src/worldpack.js";
 import { budget, canonical, fillStage, lintAdventure, moduleRecord, rebase, rebaseOnto, refusal, rewriteAssets } from "../../rules/src/adventure.js";
 import { diffMap, lintMap, MAP_LIMITS, migrateMap } from "../../rules/src/map.js";
-import { TRAVEL_LIMITS } from "../../rules/src/places.js";
+import { ROAD, TRAVEL_LIMITS } from "../../rules/src/places.js";
 import { SIZES } from "../../rules/src/content/sizes.js";
 import { LIMIT_MESSAGE } from "./limits.js";
 import { cleanLabel, dropDangling, readPictures, rewriteIds, sentences, weigh, worldPack } from "./table-import.js";
@@ -1489,7 +1489,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     if (state.version > VERSION) return no(422, "This file is from a newer version of the game. Open it on a server that is as new as the one that saved it.", { reason: "newer" });
     if (!Number.isInteger(state.rng) && !isKeyed(state.rng)) return no(400, "This is not a saved table: it has no dice, so it is not the DM's copy of a game.");
     // What the game holds, counted before any of the rules runs on it (table-import.js `weigh`), with the engine's own limits.
-    const heavy = weigh(state, { levels: MAP_LIMITS.levels, nodes: WORLD_LIMITS.nodes, parked: TRAVEL_LIMITS.parked + TRAVEL_LIMITS.crossed + WORLD_LIMITS.nodes, sizes: Object.keys(SIZES), timeline: Math.max(timelineCap, TIMELINE_CAP) * 2 });
+    const heavy = weigh(state, { levels: MAP_LIMITS.levels, nodes: WORLD_LIMITS.nodes, parked: TRAVEL_LIMITS.parked + TRAVEL_LIMITS.crossed + WORLD_LIMITS.nodes, sizes: Object.keys(SIZES), road: ROAD, timeline: Math.max(timelineCap, TIMELINE_CAP) * 2 });
     if (heavy) return no(422, `${heavy} Nothing was made.`);
     // The packs, through the loader a DM's upload goes through. One that fails refuses the file: a game without its homebrew is not the game that was saved.
     if (file.packs.length > HOMEBREW_LIMITS.packs) return no(422, `This file holds ${file.packs.length} homebrew packs; a table holds at most ${HOMEBREW_LIMITS.packs}. Nothing was made.`);

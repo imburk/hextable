@@ -80,7 +80,7 @@ for (const route of ["road", "stream"]) for (const state of ["alive", "dead", "g
 test("a saved table on the road weighs in, and the road without a journey does not", () => {
   let s = null;
   twin({ ...base(), final: false, steps: [dm({ type: "journey", route: "road" }), (w) => { s = structuredClone(w.state); }] }, () => {});
-  const caps = { levels: 100, nodes: 400, parked: 400, tiles: 1e6, timeline: 1e6 };
+  const caps = { levels: 100, nodes: 400, parked: 400, tiles: 1e6, timeline: 1e6, road: ROAD };
   assert.equal(s.place, ROAD); assert.equal(weigh(s, caps), null);
   assert.match(weigh({ ...s, journey: null }, caps), /a place its world does not have/); assert.match(weigh({ ...s, journey: { route: 1 } }, caps), /journey in this file/);
 });
