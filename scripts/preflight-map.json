@@ -2076,6 +2076,23 @@
   },
   {
     "when": [
+      "packages/rules/src/engine/atlasedit.js",
+      "packages/rules/src/engine/travel.js",
+      "packages/rules/src/worldpack.js",
+      "packages/rules/src/known.js",
+      "packages/rules/src/places.js",
+      "packages/rules/src/view-places.js"
+    ],
+    "tests": [
+      "packages/rules/test/atlas-edit.test.js",
+      "packages/server/test/twin-atlas.test.js",
+      "packages/server/test/world.test.js"
+    ],
+    "smoke": [],
+    "why": "#2152: what the DM draws in the atlas is kept when a world is loaded again (`worldIndex`), is written to a world file any table takes (`worldFile`), and is in nothing a player is sent until they know of it (twin-atlas)"
+  },
+  {
+    "when": [
       "packages/server/src/**"
     ],
     "tests": [
