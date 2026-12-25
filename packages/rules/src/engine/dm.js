@@ -219,11 +219,11 @@ export const handlers = {
     }
     tpl || fail('Unknown monster.');
     a.name === undefined || a.name === null || typeof a.name === 'string' || fail('A name is words.');
-    const named = cleanName(a.name ?? '');                  // the DM's own name for it (#2138); none: its kind and a number
+    const named = a.unique ? cleanName(a.name ?? '') : a.name;       // `unique`: the DM typed it (#2138): tidied, and numbered if taken. Without it a name is taken as given (modules, tools)
     const at = placeCreature(s, { size: tpl.size }, a.at);
     const id = `m${++s.seq}`;
     const n = Object.values(s.entities).filter((o) => o.tpl === a.monster && (!block || o.name?.startsWith(`${tpl.name} `))).length + 1;      // a block's variants are counted apart
-    s.entities[id] = makeEntity(tpl, { id, tpl: a.monster, name: named ? freeName(s, named) : `${tpl.name} ${n}`, pos: at, ...(type ? { type } : {}), ...(a.hidden ? { hidden: true } : {}) });
+    s.entities[id] = makeEntity(tpl, { id, tpl: a.monster, name: named ? (a.unique ? freeName(s, named) : named) : `${tpl.name} ${n}`, pos: at, ...(type ? { type } : {}), ...(a.hidden ? { hidden: true } : {}) });
     ev.push({ type: 'spawned', id });
     noteRuns(s, s.entities[id], 'added');                   // abilities the DM runs for it (todo.js)
     if (s.encounter?.arena[col(at)]) joinEncounter(s, s.entities[id], ev);

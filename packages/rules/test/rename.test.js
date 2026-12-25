@@ -15,11 +15,11 @@ const refused = (s, a, ctx, re) => { const was = JSON.stringify(s), r = apply(s,
 test("spawn takes the DM's name, trimmed and cut; a name in use gets the next free number; no name plays as before", () => {
   const s = game();
   assert.equal(add(s).name, "Wight 1");
-  assert.equal(add(s, { name: "  The \n Ferryman " }, { q: 3, r: 2 }).name, "The Ferryman");
-  assert.equal(add(s, { name: "the ferryman" }, { q: 4, r: 1 }).name, "the ferryman 2");
-  assert.equal(add(s, { name: "The Ferryman" }, { q: 2, r: 4 }).name, "The Ferryman 3");
-  assert.equal(add(s, { name: "   " }, { q: 0, r: 4 }).name, "Wight 5");
-  assert.equal(add(s, { name: "x".repeat(200) }, { q: 0, r: 5 }).name.length, 40);
+  assert.equal(add(s, { name: "  The \n Ferryman ", unique: true }, { q: 3, r: 2 }).name, "The Ferryman");
+  assert.equal(add(s, { name: "the ferryman", unique: true }, { q: 4, r: 1 }).name, "the ferryman 2");
+  assert.equal(add(s, { name: "The Ferryman", unique: true }, { q: 2, r: 4 }).name, "The Ferryman 3");
+  assert.equal(add(s, { name: "   ", unique: true }, { q: 0, r: 4 }).name, "Wight 5");
+  assert.equal(add(s, { name: "x".repeat(200), unique: true }, { q: 0, r: 5 }).name.length, 40);
   refused(s, { type: "spawn", monster: "wight", at: { q: -2, r: 5 }, name: { a: 1 } }, DM, /name is words/);
 });
 
