@@ -10,7 +10,7 @@ import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.
 import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { drifters, driftMode, driftAct, driftWords, driftCells } from './driftaim.js';
-import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName } from './placeaim.js';
+import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName, placedWords } from './placeaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } from './lightaim.js';       // #1541: Light on an object
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
@@ -627,6 +627,7 @@ let fissureUi = false;       // #1408: Earthquake's centre is marked and its fis
 let exceptUi = false;       // #934: Plant Growth's aim is marked and waits for its Done (hintWords)
 let owedUi = null, owedWho = [];      // what the hint bar is saying about an Opportunity Attack's movement: 'offer' (to its holder) or 'wait' (to the DM, whose auto-play waits for owedWho)
 let owedDesk = [], lapse = null, lapseDrawn = null;      // #1990: of owedWho, those no connected player plays (Move and Don't move on the bar, and the countdown `lapse` that gives them up by itself)
+let placeAsk = null;     // #2157: set when the DM taps to add or place a creature: the update that does it says where it landed
 let refreshAsk = null;   // set when the DM taps Refresh from sheet or Refresh the party: the next update says what was remade (refresh.js)
 let acted = 0;           // actions sent or armed, so a key's step can tell whether its tap sent one
 const dieAsked = new Map();      // #1255: the creatures a Hit Die was asked for just now: the roll is told when it comes back (the events say neither who asked nor by whom)
@@ -1240,6 +1241,11 @@ function onUpdate(state, events, fresh) {
   if (refreshAsk && Date.now() - refreshAsk.at > 8000) refreshAsk = null;
   if (refreshAsk) { const say = refreshReport(events, (id) => known.get(id) ?? S.entities[id]?.name ?? 'Someone', refreshAsk); if (say) { refreshAsk = null; toast(say, !/Not refreshed/.test(say)); } }
   for (const e of Object.values(S.entities)) known.set(e.id, shownName(S, e));
+  if (placeAsk && isDM()) for (const ev of events) {       // #2157
+    const e = (ev.type === 'spawned' || ev.type === 'placed') && !ev.quiet ? S.entities[ev.id] : null;
+    if (!e?.pos || e.pos.q !== placeAsk.hex.q || e.pos.r !== placeAsk.hex.r || Date.now() - placeAsk.at > 8000) continue;
+    placeAsk = null; toast(placedWords(shownName(S, e), under(S.map, e.pos)?.level, e.pos.z ?? 0, ev.type === 'spawned' ? 'added' : 'placed'), true, 6000); break;
+  }
   for (const ev of events) if (ev.type === 'note' && ev.why === 'joinFight') { toast(String(ev.text), true, 6000); if (typeof ev.id === 'string' && S.encounter) stoodOut.set(ev.id, { enc: S.encounter.id, text: String(ev.text) }); }      // a hero who could not get into the fight (`joinFight`): said to every screen, and kept as a line on the hero's owner's screen while it stands outside (#2051: a phone showed no turn and no hint)
   { const ch = leadChange(first ? null : leadsSeen, S, events); leadsSeen = leaderIds(S);       // #1945 (T3b): a new leader is in the log, and the player who led before is told (not the one who took it, who knows)
     for (const t of ch.takes) { takesLead.add(t.ev); const l = S.entities[t.id]; if (l && !mine(l) && ch.left.some((id) => S.entities[id] && mine(S.entities[id]))) toast(takesLeadWords(shownName(S, l)), true, 4500); } }
@@ -3216,8 +3222,8 @@ R.onTap = (raw0) => {
   if (CP.tap(mode, hex, id)) return;
   if (LG.tap(mode, hex, id)) return;
   if (mode.kind === 'party') return partyTap(asked, hit === ghosted ? partySpot(hit, raw0) : hit.hex, raw0.at);       // #2090: a hit the press moved (`steady`) is the floor's own
-  if (mode.kind === 'spawn') { FIND.note(mode.monster); return act({ type: 'spawn', monster: mode.monster, at: hex, hidden: $('dm-hidden').checked, ...(mode.name ? { name: mode.name, unique: true } : {}) }); }
-  if (mode.kind === 'place') { act({ type: 'place', actor: selId, to: hex }); return setMode(MOVE); }
+  if (mode.kind === 'spawn') { FIND.note(mode.monster); placeAsk = { hex, at: Date.now() }; return act({ type: 'spawn', monster: mode.monster, at: hex, hidden: $('dm-hidden').checked, ...(mode.name ? { name: mode.name, unique: true } : {}) }); }
+  if (mode.kind === 'place') { placeAsk = { hex, at: Date.now() }; act({ type: 'place', actor: selId, to: hex }); return setMode(MOVE); }
   if (mode.kind === 'encounter') { act({ type: 'startEncounter', center: hex }); return setMode(MOVE); }
   if (mode.kind === 'follow') {
     if (tapped && tapped.id !== selId && tapped.side === 'party') { setMode(MOVE); return act({ type: 'follow', actor: selId, leader: tapped.id }); }

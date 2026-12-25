@@ -59,6 +59,15 @@ function journeyOf(S, dm, here) {
   return { route: j.route, dir: null, to: null, ids: j.travellers, pace: j.pace, done: j.done * 60, total: j.total * 60, today: null, limit: null, stopped: j.stopped ? 'yes' : null, aboard: here };
 }
 
+// The DM may send travellers elsewhere only after stopping the journey: the engine then ends it at a `loadMap { node }` (engine/travel.js `loadNode`), and refuses `jump`, `enter`, `leave` and `goTo` still.
+export const halted = (at, dm) => dm && at.journey?.stopped === 'dm';
+// What a player is told when the party is at no place their atlas has. On the road, the road scene's own title says where to, and only for a place they know (engine/journeys.js `titleOf`): nothing else is read.
+export function awayWords(scene) {
+  const road = /^On the road(?: to (.+))?$/.exec(scene?.title ?? '');
+  if (!road) return { head: 'The atlas', text: 'The party is somewhere that is not on this map.' };
+  return road[1] ? { head: `On the way to ${road[1]}`, text: 'The party is on the road. The DM leads the journey.' }
+    : { head: 'On the road', text: 'The party is on the road. Where they are going is not on your map yet.' };
+}
 // From the top down to `id`.
 export function pathTo(at, id) {
   const out = [];
