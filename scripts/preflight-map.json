@@ -2116,12 +2116,14 @@
       "packages/client/atlas.js",
       "packages/client/atlas.css",
       "packages/client/travel.js",
+      "packages/client/fighthere.js",
       "packages/rules/src/view-places.js",
       "packages/rules/src/engine/travel.js",
       "packages/rules/src/engine/journeys.js"
     ],
     "tests": [
-      "packages/client/test/travel.test.js"
+      "packages/client/test/travel.test.js",
+      "packages/client/test/fighthere.test.js"
     ],
     "smoke": [
       "travel"

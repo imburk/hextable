@@ -1,6 +1,7 @@
 // The atlas and journeys (docs/specs/travel.md, stage W9; #2153; packages/client/atlas.js). Solo at 1280x800 and at 390x844 with touch, by the screen's own buttons: the DM loads a world file, takes the party to
 // the keep, sets out by the road, camps, arrives at the port city, goes from pin to pin, into the tavern and out again. Then a hosted table, the DM on a desk and a player on a phone: the player is sent only the places
 // they have been, moves their own character by a pin, and follows the journey; a place the DM alone knows never reaches them, in any frame or on the page.
+// "Fight here" (#2177), at both sizes: a fight on the city plan from its bound map and from a ready map, back out to the pin, a journey stopped by a check, fought and travelled on; the player is offered none of it.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { scenario, wait, waitShown, shown, open, playSolo, calm, openTab, freeHero, closeMenu } from './lib.mjs';
@@ -46,7 +47,16 @@ export function pack() {
     assets: { a1: { kind: 'image', data: picture(450, 320, [126, 150, 96], [70, 112, 140]) }, a2: { kind: 'image', data: picture(800, 600, [176, 160, 128], [70, 112, 140]) } },
   };
 }
-const FILE = () => ({ name: 'river.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(pack())) });
+// The same country with fights to be had: a map bound to the city plan, a road whose check always finds wolves, and a track back where the DM rolls the check.
+export function fightPack() {
+  const p = pack(), port = p.nodes.find((n) => n.id === 'port'), road = p.routes.find((r) => r.id === 'road');
+  port.terrain = 'urban'; port.battle = ['market-yard']; p.maps['market-yard'] = structuredClone(keep);
+  road.encounters = { table: 'road-table', every: 240, roll: 'engine' };
+  p.routes.push({ id: 'track', name: 'The goat track', from: 'port', to: 'keep', mode: 'foot', miles: 30, terrain: 'forest', encounters: { table: 'road-table', every: 240, roll: 'dm' } });
+  p.tables = [{ id: 'road-table', name: 'On the road', die: '1d20', rows: [{ range: [1, 20], text: 'Wolves on the road.', foes: [{ monster: 'wolf', count: 2 }] }] }];
+  return p;
+}
+const FILE = (of = pack) => ({ name: 'river.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(of())) });
 const cardSays = (page, want) => wait(page, (w) => document.getElementById('at-card')?.textContent.includes(w), want, 15000);
 const at = (page, id) => wait(page, (w) => window.hextable.state.place === w && !window.hextable.timeline.busy(), id, 20000);
 
@@ -65,10 +75,10 @@ async function sound(page, where) {
   if (bad.length) throw new Error(`${where}: ${bad.join('; ')}`);
 }
 
-async function load(page, press) {
+async function load(page, press, of = pack) {
   await openTab(page, 'dm/map');
   await page.locator('#dm-atlas-load').scrollIntoViewIfNeeded();
-  await page.setInputFiles('#dm-atlas-file', FILE());
+  await page.setInputFiles('#dm-atlas-file', FILE(of));
   await waitShown(page, '#atlas', true, 20000);
   await wait(page, () => document.getElementById('at-pic').naturalWidth === 450 && !document.getElementById('at-pic').hidden, null, 15000);
   await press('[data-pin="p-keep"]');
@@ -148,6 +158,101 @@ async function solo(browser, url, label, opts) {
         await press('#at-card [data-at="back"]'); await press('[data-pin="p-port"]'); await shot('8-halted'); await sound(page, 'stopped on the way');
         await press('#at-card [data-at="cut"]'); await at(page, 'port');
         if (await page.evaluate(() => !!window.hextable.state.journey)) throw new Error('the journey goes on');
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
+// "Fight here" (Decision 7; #2177), by the screen's own buttons. The fight itself is ended by the engine's action: how a fight is played is other passes' business.
+export async function fights(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, tag = touch ? 'phone' : 'wide', dir = process.env.SMOKE_SHOTS;
+    if (dir) mkdirSync(dir, { recursive: true });
+    const ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const shot = (n) => (dir ? page.screenshot({ path: `${dir}/fight-${n}-${tag}.png` }) : null);
+      const press = async (sel) => { const l = page.locator(sel).first(); await (touch ? l.tap({ timeout: 10000 }) : l.click({ timeout: 10000 })); };
+      const S = (f, a) => page.evaluate(f, a);
+      const still = () => wait(page, () => !window.hextable.timeline.busy(), null, 30000);
+      const fighting = () => wait(page, () => !!window.hextable.state.encounter && !window.hextable.timeline.busy(), null, 30000);
+      const over = async () => { await S(() => window.hextable.act({ type: 'endEncounter' })); await wait(page, () => !window.hextable.state.encounter && !window.hextable.timeline.busy(), null, 30000); };
+      const wolves = () => S(() => Object.values(window.hextable.state.entities).filter((e) => e.tpl === 'wolf').length);
+      const sites = () => S(() => Object.values(window.hextable.state.world.nodes).filter((n) => n.site).length);
+      const onSite = () => wait(page, () => window.hextable.state.world.nodes[window.hextable.state.place]?.site === true && !window.hextable.timeline.busy(), null, 30000);
+      const openAtlas = async () => { await still(); await waitShown(page, '#btn-atlas'); await press('#btn-atlas'); await waitShown(page, '#atlas'); };
+      await run.do('the city plan: "Fight here" lists the map bound to it first, then the ready maps that fit, each marked', async () => {
+        await open(page, url); await playSolo(page); await calm(page); await load(page, press, fightPack);
+        await openAtlas(); await press('#at-places'); await press('#at-card [data-at="place"][data-node="port"]'); await press('#at-card [data-at="cut"][data-node="port"]'); await at(page, 'port');
+        await wait(page, () => document.getElementById('at-pic').naturalWidth === 800, null, 15000);
+        await press('[data-pin="p-quay"]'); await press('#at-card [data-at="jump"]');
+        await wait(page, () => Object.values(window.hextable.state.world.at).every((p) => p === 'p-quay'), null, 15000);
+        await shot('1-city');
+        await press('#at-card [data-at="fight"]'); await cardSays(page, 'fits town streets');
+        const keys = await S(() => [...document.querySelectorAll('#at-card [data-at="ground"]')].map((b) => b.dataset.key));
+        if (keys[0] !== 'map:market-yard' || keys.length < 7) throw new Error(`the maps offered: ${keys}`);
+        await shot('2-chooser'); await sound(page, 'the chooser');
+      });
+      await run.do('two wolves are named, the bound map tapped: the party is on it and the fight is on', async () => {
+        await press('#at-card .at-foes summary'); await page.fill('#at-card [data-in="foe"]', 'wolf');
+        await press('#at-card [data-at="foe-add"][data-monster="wolf"]'); await page.fill('#at-card [data-in="foe"]', 'wolf'); await press('#at-card [data-at="foe-add"][data-monster="wolf"]');
+        await cardSays(page, 'Foes: Wolf \u00d7 2'); await shot('3-foes'); await sound(page, 'naming the foes');
+        await press('#at-card [data-at="ground"][data-key="map:market-yard"]'); await onSite(); await fighting(); await waitShown(page, '#atlas', false);
+        if (await wolves() !== 2) throw new Error(`${await wolves()} wolves`);
+        await shot('4-fight');
+      });
+      await run.do('after the fight, "Go out" returns to the pin, and the place is gone', async () => {
+        await over(); await openAtlas(); await cardSays(page, 'Keep this place'); await shot('5-go-out'); await sound(page, 'going out');
+        await press('#at-card [data-at="leave"]'); await at(page, 'port');
+        if (await sites() || !(await S(() => Object.values(window.hextable.state.world.at).every((p) => p === 'p-quay')))) throw new Error('not back at the quay, or the place is still there');
+      });
+      await run.do('a ready map from the pin, no foes named: they go there with no fight; the tick keeps the place, with a pin of its own', async () => {
+        await waitShown(page, '#atlas'); await press('[data-pin="p-quay"]'); await press('#at-card [data-at="fight"]');
+        await press('#at-card [data-at="ground"][data-key="stock:undercroft"]'); await onSite(); await waitShown(page, '#atlas', false);
+        if (await S(() => !!window.hextable.state.encounter)) throw new Error('a fight with nobody to fight');
+        await openAtlas(); await press('#at-card .at-keep'); await press('#at-card [data-at="leave"]'); await at(page, 'port');
+        const kept = await S(() => Object.values(window.hextable.state.world.nodes).filter((n) => n.added && !n.site).length);
+        if (kept !== 1) throw new Error(`${kept} places kept`);
+      });
+      await run.do('on the road the check finds wolves: the journey bar says so, with Fight here and Skip', async () => {
+        await waitShown(page, '#atlas'); await press('#at-card [data-at="back"]').catch(() => {});
+        await press('#at-card [data-at="way"][data-route="road"]'); await press('#at-card [data-at="setout"]');
+        await wait(page, () => !!window.hextable.state.journey && !window.hextable.timeline.busy(), null, 15000);
+        await press('#sc-journey button'); await press('#at-card [data-at="step"]');
+        await cardSays(page, 'Wolves on the road.'); await cardSays(page, 'Skip it');
+        await shot('6-stopped'); await sound(page, 'stopped by wolves');
+        await press('#at-close'); await wait(page, () => /foes ahead/.test(document.getElementById('sc-journey').textContent)); await shot('6b-strip'); await press('#sc-journey button');
+      });
+      await run.do('Fight here takes the wolves as found; after the fight "Travel on" goes back to the road', async () => {
+        await press('#at-card [data-at="fight"]'); await cardSays(page, 'Foes: Wolf \u00d7 2'); await shot('7-road-chooser'); await sound(page, 'the chooser on the road');
+        await press('#at-card [data-at="ground"][data-key="stock:forest-road"]'); await onSite(); await fighting();
+        if (await wolves() !== 2) throw new Error(`${await wolves()} wolves`);
+        await over();
+        await wait(page, () => document.getElementById('btn-atlas').textContent === 'Travel on', null, 10000);
+        await openAtlas(); await cardSays(page, 'off the road'); await shot('8-resume'); await sound(page, 'back to the road');
+        await press('#at-card [data-at="resume"]');
+        await wait(page, () => window.hextable.state.place === '@road' && window.hextable.state.journey.done === 240 && !window.hextable.timeline.busy(), null, 20000);
+        if (await sites()) throw new Error('the place beside the road is still there');
+      });
+      await run.do('"Skip to the arrival" asks first: one tap passes no time, the second arrives', async () => {
+        await press('#sc-journey button'); await press('#at-card .at-more summary');
+        const t0 = await S(() => window.hextable.state.clock);
+        await press('#at-card [data-at="time"]'); await cardSays(page, 'Tap again'); await shot('9-skip'); await sound(page, 'skipping');
+        await page.waitForTimeout(400);
+        if (await S((t) => !window.hextable.state.journey || window.hextable.state.clock !== t, t0)) throw new Error('one tap passed the time');
+        await press('#at-card [data-at="time"]'); await at(page, 'keep');
+      });
+      await run.do('where the DM rolls the check: the table\'s rows are offered, and "Nothing" travels on', async () => {
+        await openAtlas(); await press('#at-places'); await press('#at-card [data-at="place"][data-node="port"]'); await press('#at-card [data-at="goto"], #at-card [data-at="cut"][data-node="port"]'); await at(page, 'port');
+        await press('#at-card [data-at="way"][data-route="track"]'); await press('#at-card [data-at="setout"]');
+        await wait(page, () => !!window.hextable.state.journey && !window.hextable.timeline.busy(), null, 15000);
+        // They have walked a day already: a Long Rest first, or the card offers only camp and pushing on.
+        await press('#sc-journey button'); await press('#at-card [data-at="camp"]'); await press('#at-card [data-at="step"]');
+        await cardSays(page, 'Your call'); await cardSays(page, '1 to 20: Wolves on the road.'); await shot('10-own-roll'); await sound(page, 'the DM\'s own roll');
+        await press('#at-card [data-at="fight"][data-row="0"]'); await cardSays(page, 'Foes: Wolf \u00d7 2'); await press('#at-card [data-at="back"]');
+        await press('#at-card [data-at="step"]');
+        await wait(page, () => window.hextable.state.journey.done > 240 && !window.hextable.timeline.busy(), null, 15000);
       });
     } finally { await ctx.close(); }
   });
@@ -282,7 +387,7 @@ export async function table(browser, url) {
         if (await shown(phone, '#btn-atlas')) throw new Error('an atlas button with no atlas');
       });
       await run.do('the DM loads the world and goes to the keep: the player has the keep\'s pin, and no other', async () => {
-        await load(host, click); await at(host, 'keep');
+        await load(host, click, fightPack); await at(host, 'keep');
         await waitShown(phone, '#btn-atlas', true, 15000); await tap('#btn-atlas'); await waitShown(phone, '#atlas');
         const pins = await phone.$$eval('#at-pins [data-pin]', (l) => l.map((p) => p.getAttribute('aria-label')));
         if (pins.length !== 1 || !pins[0].startsWith('The keep')) throw new Error(`the player's pins: ${pins.join(' | ')}`);
@@ -325,8 +430,17 @@ export async function table(browser, url) {
         await tap('#sc-journey button'); await waitShown(phone, '#atlas'); await cardSays(phone, 'on the road');
         const says = await phone.locator('#at-card').textContent();
         if (/not on this map|port/i.test(says)) throw new Error(`the player on the road reads: ${says}`);
-        await shot('2b-road-atlas'); await tap('#at-close');
-        await host.locator('#sc-journey button').click(); await host.locator('#at-card .at-more summary').click(); await click('#at-card [data-at="now"]');
+        await shot('2b-road-atlas');
+        // A check finds wolves (#2177): the DM's card says so and offers the fight; the player's screen says nothing of it, and offers nothing.
+        const before = frames.length;      // the starter valley they sat down in has a wolf of its own: only what comes from here on is read
+        await host.locator('#sc-journey button').click(); await click('#at-card [data-at="step"]'); await cardSays(host, 'Wolves on the road.');
+        await phone.waitForTimeout(1200);
+        const seen = await phone.evaluate(() => document.body.innerText + JSON.stringify(window.hextable.state));
+        const told = /wolves|wolf|foes ahead|encounter check|encounterCheck|road-table/i.exec(seen) ?? /wolves|wolf|encounterCheck|road-table/i.exec(frames.slice(before).join('\n'));
+        if (told) throw new Error(`the player was told of the check: ${told[0]}`);
+        if (await phone.locator('[data-at="fight"], [data-at="resume"], [data-at="ground"]').count()) throw new Error('the player is offered the fight');
+        await shot('2c-road-checked'); await tap('#at-close');
+        await host.locator('#at-card .at-more summary').click(); await click('#at-card [data-at="now"]');
         await at(host, 'port');
         await waitShown(phone, '#atlas', true, 15000); await wait(phone, () => document.getElementById('at-pic').naturalWidth === 800, null, 15000);
         await shot('3-city');
@@ -364,6 +478,8 @@ export async function table(browser, url) {
 export default async function travel(browser, url) {
   await solo(browser, url, 'travel at 1280x800', { viewport: { width: 1280, height: 800 } });
   await solo(browser, url, 'travel at 390x844, touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await fights(browser, url, 'fight here at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await fights(browser, url, 'fight here at 390x844, touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await editor(browser, url, 'the atlas editor at 1280x800', { viewport: { width: 1280, height: 800 } });
   await editor(browser, url, 'the atlas editor at 390x844, touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await table(browser, url);

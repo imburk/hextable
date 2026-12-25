@@ -40,7 +40,7 @@ export function atlasOf(S, dm) {
   if (!w?.nodes || !Object.keys(w.nodes).length) return null;
   const k = dm ? knownOf(S) : null, nodes = {};
   for (const n of Object.values(w.nodes)) {
-    nodes[n.id] = { id: n.id, name: n.name ?? 'A place', kind: n.kind, parent: own(w.nodes, n.parent) ? n.parent : null, image: n.image ?? null, size: n.size ?? null, gone: !!n.gone, vessel: n.vessel ?? null, scaled: !!(n.miles || n.feet), miles: n.miles, feet: n.feet,
+    nodes[n.id] = { id: n.id, name: n.name ?? 'A place', kind: n.kind, parent: own(w.nodes, n.parent) ? n.parent : null, image: n.image ?? null, size: n.size ?? null, gone: !!n.gone, stood: n.site ? n.pin ?? null : null, vessel: n.vessel ?? null, scaled: !!(n.miles || n.feet), miles: n.miles, feet: n.feet,
       known: !dm || list(k?.nodes).includes(n.id),
       pins: list(n.pins).filter((p) => Array.isArray(p.at)).map((p) => ({ id: p.id, at: p.at, name: p.name ?? w.nodes[p.to]?.name ?? 'A place', to: own(w.nodes, p.to) ? p.to : null, entry: p.entry ?? null, known: !dm || list(k?.pins?.[n.id]).includes(p.id) })) };
   }
@@ -91,7 +91,8 @@ export function markersOn(at, mapId) {
   const out = [];
   for (const g of at.groups) {
     if (at.journey && g.node === at.journey.aboard) continue;      // aboard: drawn on the way
-    const pin = endPin(at, mapId, g);
+    // At a place made for a fight (the DM's alone to know of), they are still shown at the pin they stood at.
+    const site = at.nodes[g.node], pin = endPin(at, mapId, g) ?? (site?.stood && site.parent === mapId ? at.nodes[mapId].pins.find((p) => p.id === site.stood) ?? null : null);
     if (!pin && g.node !== mapId) continue;
     const had = out.find((x) => x.pin?.id === pin?.id);
     if (had) { had.ids.push(...g.ids); had.nodes.push(g.node); } else out.push({ pin, ids: [...g.ids], nodes: [g.node] });
