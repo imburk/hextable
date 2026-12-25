@@ -2693,6 +2693,7 @@ function renderDM() {
   // Places: the map's regions, whether the players have been shown each, and the foes standing in each (#1738, read from the state; the foes in no region come last).
   const places = $('dm-places'); places.textContent = '';
   $('dm-places-box').hidden = !S.map.regions.length;
+  $('dmq-room').disabled = !S.map.regions.length; $('dmq-room').title = S.map.regions.length ? '' : 'This map has no rooms to show';
   const RF = roomsAndFoes(S, { under, regionAt });
   for (const r of RF.rooms) {
     const row = document.createElement('div'); row.className = 'req rf-room';
@@ -3907,6 +3908,9 @@ function buildSpawn() { FIND.set(Object.entries(MONSTERS), CONTENT.monsters); }
 buildSpawn();
 // DM tools > Creatures is seven bars (#1735). DM tools is one page with one scroll (#2021): a bar opens or shuts its own section in place, any number at once (the
 // colour band and indent of what sits under a section are in style.css). The ways in that name a section open it and bring it to the top: "Give a character" (Who plays whom) and Setup's row of the same name.
+// Advanced (#2143): the rare tools leave their screens for one row, before the folds are made (so legendary creatures gets no fold of its own).
+$('dm-adv-body').append($('dm-water'), $('dm-legendary-box'), $('dm-models'));
+$('dm-adv-bar').onclick = () => { const body = $('dm-adv-body'); body.hidden = !body.hidden; $('dm-adv-bar').setAttribute('aria-expanded', String(!body.hidden)); };
 const FOLDS = (() => {
   const screen = $('dm-sec-creatures'), keys = mountFolds(screen).keys, def = (k) => FOLD_DEFS.find((d) => d.key === k);
   const set = (k, on) => { const bar = $(`dm-fold-${k}`); if (!bar) return; bar.setAttribute('aria-expanded', String(on)); $(def(k).id).classList.toggle('open', on); };
@@ -3925,6 +3929,12 @@ const FOLDS = (() => {
   };
 })();
 document.addEventListener('click', (ev) => { if (ev.target.closest?.('#set-chars-dm [data-menu-open="dm/creatures"]')) FOLDS.open('chars'); });
+// The four everyday tools at the top of DM tools (#2143). A finger gets no keyboard it did not ask for: a box is focused for a mouse only.
+const mouse = () => matchMedia('(pointer: fine)').matches;
+$('dmq-add').onclick = () => { D.open('dm/creatures'); FOLDS.open('creatures'); if (mouse()) $('dm-monster-search')?.focus({ preventScroll: true }); };
+$('dmq-roll').onclick = () => { D.open('dm/creatures'); FOLDS.open('askroll'); };
+$('dmq-room').onclick = () => { D.open('dm/map'); requestAnimationFrame(() => requestAnimationFrame(() => $('dm-places-box').scrollIntoView({ block: 'start' }))); };
+$('dmq-hurt').onclick = () => { $('dm-override').scrollIntoView({ block: 'start' }); $(S?.entities[selId] && mouse() ? 'dmo-amt' : 'dmo-who').focus({ preventScroll: true }); };
 for (const b of document.querySelectorAll('[data-time]')) b.onclick = () => act({ type: 'advanceTime', minutes: +b.dataset.time });
 $('dm-chron').onsubmit = (ev) => { ev.preventDefault(); const t = $('chron-title').value.trim(); if (t) { act({ type: 'chronicle', title: t }); $('chron-title').value = ''; } };
 addEventListener('keydown', (ev) => {
@@ -4255,10 +4265,10 @@ const MODELS = (() => {
   };
 })();
 
-// The DM's model panel (modelpanel.js, stage M2b): among the DM tools' Table file screen, fetched when that screen is first opened.
+// The DM's model panel (modelpanel.js, stage M2b): under DM tools' Advanced row, fetched when that row is first opened.
 let MP = null;
-{ const sec = $('dm-sec-file'), host = sec.closest('.acc-body') ?? sec;       // DM tools' screens are the bodies of an accordion (accordion.js): opened when the body is no longer hidden
-  const open = async () => { if (MP || host.hidden || sec.hidden) return; MP = (await import('./modelpanel.js')).initModelPanel({ mount: $('dm-models'), models: MODELS, solo: () => !!T?.solo, isDM }); };
+{ const host = $('dm-adv-body');       // the panel is under DM tools' Advanced row (#2143): fetched when that is first opened
+  const open = async () => { if (MP || host.hidden) return; MP = (await import('./modelpanel.js')).initModelPanel({ mount: $('dm-models'), models: MODELS, solo: () => !!T?.solo, isDM }); };
   new MutationObserver(open).observe(host, { attributes: true, attributeFilter: ['hidden'] }); open(); }
 
 // For the browser console, tests and future automation.

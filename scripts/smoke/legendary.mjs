@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, state, shown, waitShown, open, closeMenu, openTab, openMenu, openFold, tapAt, onCanvas } from './lib.mjs';
+import { sleep, scenario, wait, state, shown, waitShown, open, closeMenu, openTab, openMenu, tapAt, onCanvas, openAdvanced } from './lib.mjs';
 
 // ---------- legendary actions: the DM's screen (docs/specs/legendary.md, stage L4a) ----------
 // A DM and a player at a table with an adult green dragon, "Verdigris", in a fight. After a turn the table waits for the dragon's windows: the DM plays them
@@ -273,7 +273,7 @@ async function legendary(browser, url, dmOpts, playerOpts, label) {
         if (await pl.evaluate(() => document.querySelectorAll('#tracker .tr-leg').length)) throw new Error('a player was shown the counters');
         await shot(dm, 'turns');
         await closeMenu(dm);
-        await openMenu(dm, 'dm/creatures'); await openFold(dm, 'legendary');
+        await openMenu(dm, 'dm/creatures'); await openAdvanced(dm);
         await waitShown(dm, '#dm-legendary .lg-cr');
         if (!/Only when it matters|Ask me every time/.test(await dm.$eval('#dm-legendary', (e) => e.innerText))) throw new Error('the Legendary Resistance instruction is not offered');
         await dm.selectOption('#dm-legendary [data-lg-rx]', 'never');

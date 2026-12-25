@@ -201,6 +201,8 @@
   <ul id="dm-waiting-ul" class="menu-list" aria-label="Waiting for you">
     <li id="dm-waiting-li" hidden><button type="button" class="menu-row" id="dm-waiting"><span class="mr-name">Waiting for you (<span id="dm-waiting-n"></span>)</span><span class="mr-sum" id="dm-waiting-says"></span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
   </ul>
+  <!-- The four everyday tools (#2143): each opens its place below and brings it into view. app.js wires them. -->
+  <div id="dm-quick" class="dmq" role="group" aria-label="Everyday tools"><button type="button" id="dmq-add">Add a creature</button><button type="button" id="dmq-roll">Ask for a roll</button><button type="button" id="dmq-room">Show a room</button><button type="button" id="dmq-hurt">Damage or condition</button></div>
   <!-- DM override (#1733): the things that unstick a game, on the first screen of DM tools, so the die and DM tools reach them in two taps. Only existing actions: harm, mend, setHp, place, endTurn, legendary (done), undo. A waiting question needs nothing here: the menu folds away under it and the DM's own card for it (reactionprompt.js) answers it. -->
   <section id="dm-override" class="dmo" aria-labelledby="dmo-h" hidden>
     <h3 id="dmo-h">DM override</h3>
@@ -349,6 +351,8 @@
   </section>
   <section id="dm-solo" hidden><h3>Solo game</h3><div class="row"><button type="button" id="dm-new">Start a new world</button><button type="button" id="dm-add-module">Add a module&hellip;</button></div></section>
   </div>
+  <!-- Advanced (#2143): the rare tools. app.js moves water and tides, legendary creatures and model packs from their screens above into this body. -->
+  <div id="dm-adv"><button type="button" id="dm-adv-bar" aria-expanded="false" aria-controls="dm-adv-body"><span class="acc-t">Advanced</span><span class="acc-tip">Water and tides, legendary creatures, model packs</span></button><div id="dm-adv-body" hidden></div></div>
 </section>
     <section id="settings" class="tabpanel" role="region" aria-labelledby="drawer-title" data-acc hidden>
       <!-- Setup is one page of seven sections (docs/specs/one-token-menu.md, Decision 4d round 4; M5 groups them; M10: drawer.js makes them one accordion, the heading of each its bar and `data-tip` the line under it). Every id is kept. -->
