@@ -97,6 +97,8 @@ import { hostMill, initMill, millAt, soloMill } from './millstart.js';       // 
 import { initTodo, waitingWords } from './todo.js';
 import { initPacks } from './packmanager.js';
 import { initScenes } from './scenes.js';
+import { initAtlas } from './atlas.js';
+import { travelWords } from './travel.js';
 import { initReactionPrompt, questionUp as askUp } from './reactionprompt.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
@@ -1119,7 +1121,7 @@ function words(ev) {
     // The transcript of a scene, one line each, until the scene screen is built.
     // #1830: narration (Read aloud) is the words alone; the DM's typed line, "As the DM", reads "DM: ..." (logview.js `sayWords`).
     case 'say': return sayWords(ev);
-    default: return holdWords(ev, n) ?? turnMovedWords(ev, n) ?? HO.describe(ev) ?? SC.describe(ev) ?? ADV.describe(ev);       // handouts and private notes; scenes
+    default: return holdWords(ev, n) ?? turnMovedWords(ev, n) ?? HO.describe(ev) ?? SC.describe(ev) ?? ADV.describe(ev) ?? travelWords(ev, n, isDM());       // handouts and private notes; scenes
   }
 }
 // The floating text an event throws, as [id, text, class], or null.
@@ -1247,7 +1249,7 @@ function onUpdate(state, events, fresh) {
   TL.setPace(pace());
   if (first) {
     TC.fresh();
-    LV.reset(); LLS = LL.create(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
+    LV.reset(); LLS = LL.create(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); AT.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
     if (!(pendingModule && !T.solo && isDM())) splashDone();       // #2019: a table hosted with a module stays covered until the party is on the module's map
     if (T.solo) { MODELS.resume(); MP?.reload(); } else MODELS.hosted();
     if (hostFresh && !T.solo && isDM()) HC.open();
@@ -2446,6 +2448,7 @@ function refresh() {
   ADV.sync(S); MILL.sync(); MP?.sync(); MODELS.sync(S);
   renderWaiting(); renderPick();
   SC.refresh();
+  AT.sync();
   RP.refresh();
   CLS.sync(mode);
   D.sync(S);
@@ -3893,7 +3896,7 @@ const LEAVE_NOTE = 'Leaving forgets this table on this device.';
 const leaveNote = () => (T?.solo ? SOLO_LEAVE_NOTE : isDM() ? `${LEAVE_NOTE} Your players stay, but nobody can let new players in.` : LEAVE_NOTE);
 function leaveTable(btn) { twoTap(btn, 'Tap again to leave', leaveNote(), reallyLeave); }
 function reallyLeave() {
-  TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); SC.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); selId = null; clearTimeout(aiTimer);
+  TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); SC.fresh(); AT.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
   $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turn-chip').hidden = $('turn-end').hidden = true; document.body.classList.remove('menu-on', 'end-on'); turnChipSig = '';
@@ -4072,7 +4075,7 @@ const SHOPS = initShopsDM({ mine: MK, mount: $('dm-shops'), act, state: () => S,
 // One tap to talk (#1816): a button beside the chips (or T on a keyboard) opens a one-line bar; Enter sends the line and closes it. It speaks as the speaker the Say box of
 // Log and chat has (that box builds the choices: here they are copied), and the choice either one makes is kept on this device (`hextable.sayAs`).
 const SAY_KEY = 'hextable.sayAs';
-const chatOk = () => !!S && !!T && $('lobby').hidden && !T.readOnly && !document.body.classList.contains('in-scene');
+const chatOk = () => !!S && !!T && $('lobby').hidden && !T.readOnly && !document.body.classList.contains('in-scene') && !document.body.classList.contains('in-atlas');
 function fillSay() {
   const sel = $('say-as'), q = $('qchat-as'), opts = [...sel.options].map((o) => [o.value, o.textContent]);
   const saved = prefs.get(SAY_KEY), want = sayAs(opts, typeof saved === 'string' ? saved : null, isDM());
@@ -4139,6 +4142,7 @@ function showPlace(spot, id) {
   if (id && S.entities[id]) select(id);
   placeLook = { z: lv.z + 9, sel: selId, from: S.map.from };
   turnFramed = null;
+  AT.close();
   if (document.body.classList.contains('in-scene')) document.getElementById('sc-map')?.click();       // an open scene covers the map: its own Map button (the scene goes on)
   const beside = D.wide;
   if (!beside) D.close();
@@ -4156,6 +4160,8 @@ const TC = initTableControls({ act, getState: () => S, isDM, toast, busy: () => 
 const RP = initReactionPrompt({ act, state: () => shownState(S), isDM, undo: () => T?.undo?.(),
   bring: (id, px) => { rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // #1824: on a phone the creature a question speaks of is brought into the map above its card
   hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });       // #1824: a toast left from the aim does not stand over a question; #2026: `undo` is the desk bar's Undo, the one control left while a question waits
+// The atlas: its maps, the ways between places, and journeys (docs/specs/travel.md, W9).
+const AT = initAtlas({ state: () => S, isDM, act: (a) => act(a), busy: () => skipping(), toast: (m) => toast(m), transport: () => T, mine: (e) => mine(e), setting: (k, v) => held(k, v), closeMenu: () => D.close() });
 const LG = initLegendary({ mount: document.body.appendChild(document.createElement('div')), skip: () => skipping(), auto: () => $('dm-auto').checked, state: () => S, isDM, act: (a) => act(a), toast: (m) => toast(m), dry, mode: () => mode, setMode: (m) => setMode(m), move: MOVE, render: () => refresh() });      // the DM's legendary window (legendary.js)
 // The cards that come after a fight: the party has fallen (defeat.js). Drawn from the state once the beats that led to it have played.
 const DF = initDefeat({ state: () => S, isDM, solo: () => !!T?.solo, info: () => T?.undoInfo ?? {}, rewind: (to) => T.rewind?.(to) });

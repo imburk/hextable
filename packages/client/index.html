@@ -34,6 +34,7 @@
 <link rel="stylesheet" href="./shop.css">
 <link rel="stylesheet" href="./markets.css">
 <link rel="stylesheet" href="./start.css">
+<link rel="stylesheet" href="./atlas.css">
 </head>
 <body>
 <canvas id="gl" aria-label="Game world"></canvas>
@@ -277,6 +278,7 @@
     <div class="row"><button type="button" id="dm-stock-go">Start on this map</button></div>
     <p class="note" id="dm-stock-ask" role="status" hidden></p>
     <p class="note" id="dm-stock-fight" hidden>The map can't change in the middle of a fight.</p></section>
+  <section id="dm-atlas"></section>
   <section><h3>Sight and light</h3>
     <label class="assign">What players are sent <select id="dm-sight"><option value="rooms">Rooms: everything in a revealed room</option><option value="los">Line of sight: only what the party can see</option><option value="light">Light: line of sight, light and senses</option></select></label>
     <label class="assign">An unseen creature's turn <select id="dm-unseen-turns"><option value="say">Say so: &ldquo;something moves unseen&rdquo;</option><option value="quiet">Say nothing</option></select></label>

@@ -1,0 +1,61 @@
+/* The atlas (atlas.js; docs/specs/travel.md, "The screens"): the map of a world over the table's own, phone first. */
+#atlas { position: fixed; z-index: 4; left: 0; right: 0; bottom: 0; top: calc(max(8px, var(--safe-t)) + 52px); display: flex; flex-direction: column;
+  background: var(--panel-2); color: var(--ink); border-top: 1px solid var(--line); }
+#atlas[hidden] { display: none; }
+#atlas button { min-height: 44px; }
+.at-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px calc(8px + var(--safe-r)) 6px calc(8px + var(--safe-l)); background: var(--panel); border-bottom: 1px solid var(--line); }
+#at-crumbs { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+#at-crumbs button { flex: none; border: 0; background: none; padding: 0 6px; text-decoration: underline; text-underline-offset: 3px; }
+#at-crumbs b, #at-crumbs span { flex: none; padding: 0 6px; } #at-crumbs .at-under, #at-crumbs i { color: var(--muted); font-style: normal; }
+.at-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.at-stage { flex: 1 1 auto; min-height: 120px; position: relative; overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.at-stage:active { cursor: grabbing; }
+#at-pic { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+#at-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#at-lines line { stroke: var(--accent); stroke-width: 3; stroke-dasharray: 2 8; stroke-linecap: round; paint-order: stroke; filter: drop-shadow(0 0 2px #000); }
+#at-lines line.secret { opacity: .55; } #at-lines line.on { stroke-width: 5; stroke-dasharray: none; }
+#at-pins { position: absolute; inset: 0; pointer-events: none; }
+#atlas .at-pin { position: absolute; width: 44px; height: 44px; min-height: 0; margin: -22px 0 0 -22px; padding: 0; border: 0; background: none; display: grid; place-items: center; pointer-events: auto; cursor: pointer; }
+.at-pin b { width: 18px; height: 18px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 1px 4px #000a; box-sizing: content-box; }
+.at-pin.plain b { width: 10px; height: 10px; } .at-pin.secret b { background: var(--panel-2); border-style: dashed; border-color: var(--accent); }
+.at-pin.on b { outline: 3px solid var(--accent); outline-offset: 3px; }
+.at-pin:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 50%; }
+.at-label { position: absolute; top: 35px; left: 50%; transform: translateX(-50%); max-width: 170px; padding: 1px 7px; border-radius: 6px; background: var(--panel); color: var(--ink); font-size: 13px; font-weight: 700; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 3px #0008; }
+.at-pin.left .at-label { left: 0; transform: none; } .at-pin.right .at-label { left: auto; right: 0; transform: none; }
+.at-mark { display: flex; justify-content: center; } .at-pin .at-mark { position: absolute; bottom: 34px; left: 50%; transform: translateX(-50%); }
+.at-pin.at-trav .at-mark { bottom: 8px; } #atlas .at-pin.at-trav { z-index: 2; }
+.at-mark i { flex: none; width: 28px; height: 28px; margin: 0 -4px; border-radius: 50%; border: 2px solid var(--who, var(--good)); background: var(--panel); color: var(--ink); display: grid; place-items: center; font: 800 11px var(--body); box-shadow: 0 1px 4px #000a; box-sizing: border-box; }
+.at-loose { position: absolute; left: 14px; top: 10px; }
+.at-zoom { position: absolute; right: calc(8px + var(--safe-r)); top: 8px; display: grid; gap: 6px; }
+.at-zoom button { width: 44px; padding: 0; background: var(--panel); }
+#at-blank { position: absolute; left: 12px; right: 64px; top: 8px; margin: 0; background: var(--panel); border-radius: 8px; padding: 6px 10px; } #at-blank[hidden] { display: none; }
+.at-card { flex: 0 1 auto; max-height: 52%; overflow-y: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: 8px; background: var(--panel); border-top: 1px solid var(--line);
+  padding: 12px calc(12px + var(--safe-r)) max(12px, var(--safe-b)) calc(12px + var(--safe-l)); }
+.at-card h3, .at-card p { margin: 0; } .at-card h3 { font-size: 18px; } .at-facts { color: var(--muted); font-size: 14px; } .at-says { font-weight: 700; } .at-card .note { font-size: 13px; }
+.at-facts:empty { display: none; }
+.at-stale { flex: 1 1 100%; }
+.at-acts { display: flex; flex-wrap: wrap; gap: 8px; } .at-acts:empty { display: none; }
+.at-acts button { flex: 1 1 44%; display: grid; align-content: center; gap: 1px; padding: 6px 10px; min-width: 0; } .at-acts button small { font-weight: 400; font-size: 12px; opacity: .85; overflow-wrap: anywhere; }
+.at-acts .at-main-btn { flex-basis: 100%; background: var(--accent); color: var(--accent-ink, #111); border-color: var(--accent); }
+.at-acts [data-at="back"] { flex: 0 1 auto; }
+.at-who { display: flex; flex-wrap: wrap; gap: 6px; } .at-who button { padding: 0 12px; border-radius: 99px; }
+.at-who button[aria-pressed="true"], .at-pace button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.at-who button[aria-pressed="false"] { opacity: .6; text-decoration: line-through; }
+.at-pace { display: flex; gap: 6px; } .at-pace button { flex: 1 1 0; min-width: 0; display: grid; align-content: center; padding: 4px; } .at-pace small { font-weight: 400; font-size: 12px; }
+.at-num { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .at-num input { width: 6em; min-height: 44px; box-sizing: border-box; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; font: inherit; }
+.at-bar { height: 10px; border-radius: 99px; background: var(--panel-2); border: 1px solid var(--line); overflow: hidden; } .at-bar i { display: block; height: 100%; background: var(--accent); }
+.at-more summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--muted); }
+.at-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; } .at-list li { padding-left: calc(var(--deep) * 14px); display: grid; gap: 6px; }
+.at-list li > button { display: grid; justify-items: start; text-align: left; padding: 4px 10px; align-content: center; } .at-list small { font-weight: 400; font-size: 12px; color: var(--muted); }
+.at-problems { margin: 8px 0; padding-left: 18px; color: var(--bad); font-size: 14px; } .at-problems[hidden] { display: none; }
+/* The road scene's header: how far they are, and the atlas. */
+#sc-journey { flex: none; display: flex; align-items: center; gap: 10px; } #sc-journey[hidden] { display: none; } #sc-journey > div { flex: 1 1 auto; display: grid; gap: 4px; font-size: 14px; } #sc-journey button { flex: none; min-height: 44px; }
+body.in-scene:has(#sc-journey:not([hidden])) #btn-atlas { display: none; }
+/* What belongs to the map under the atlas waits; undo and redo go to the top, beside the menu button. */
+body.in-atlas :is(#cam, #cam-fly, #cam-party, #hint, #join, #btn-menu, #turn-end, #lastline, #reach-label, #wait-why, #wait-note, #chat-open, #qchat, #mill-goal, #mill-card, #labels) { visibility: hidden; }
+body.in-atlas #chips { bottom: auto; left: auto; right: calc(8px + var(--safe-r)); top: max(8px, var(--safe-t)); flex-direction: row; z-index: 5; }
+@media (min-width: 900px) {
+  .at-main { flex-direction: row; }
+  .at-card { flex: 0 0 360px; max-height: none; border-top: 0; border-left: 1px solid var(--line); }
+}
+@media (max-width: 899px) and (max-height: 500px) { .at-main { flex-direction: row; } .at-card { flex: 0 0 46%; max-height: none; border-top: 0; border-left: 1px solid var(--line); } }

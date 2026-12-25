@@ -137,6 +137,7 @@ const REGISTRY = {
   hands: ['hands'],       // #1998
   shop: ['shop'],       // #2120
   markets: ['markets'],       // #2134
+  travel: ['travel'],       // #2153
 };
 
 const only = (process.env.SMOKE_ONLY ?? '').split(/[,\s]+/).filter(Boolean);
