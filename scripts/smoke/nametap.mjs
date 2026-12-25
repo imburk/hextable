@@ -317,5 +317,9 @@ async function run1(browser, url, label, opts) {
 export default async function nametap(browser, url) {
   await run1(browser, url, 'a name and a bar are part of the creature for a tap, at 390x844 with touch', PHONE);
   await run1(browser, url, 'a name and a bar are part of the creature for a tap, at 1280x800', DESK);
+}
+
+// The third run is a registry entry of its own (nametap-large.mjs, #2155).
+export async function large(browser, url) {
   await run1(browser, url, 'a name and a bar are part of the creature for a tap, at 390x844 with touch and Large text', { ...PHONE, large: true });
 }
