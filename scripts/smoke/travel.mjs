@@ -138,7 +138,8 @@ async function solo(browser, url, label, opts) {
         await press('#at-card [data-at="now"][data-stale="reset"]'); await at(page, 'keep');
       });
       await run.do('stopped on the way, the DM takes them anywhere: a place\'s row and its pin both offer it, and it works (#2158)', async () => {
-        await waitShown(page, '#atlas'); await press('#at-card [data-at="way"][data-route="road"]'); await press('#at-card [data-at="setout"]');
+        await waitShown(page, '#atlas', false); await press('#btn-atlas'); await waitShown(page, '#atlas');
+        await press('#at-card [data-at="way"][data-route="road"]'); await press('#at-card [data-at="setout"]');
         await wait(page, () => !!window.hextable.state.journey && !window.hextable.timeline.busy(), null, 15000);
         await press('#sc-journey button'); await press('#at-card .at-more summary'); await press('#at-card [data-at="halt"]');
         await cardSays(page, 'tap a pin or Places');
