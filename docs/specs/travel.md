@@ -1069,6 +1069,24 @@ the player is sent no event at all. The entry and pin it came by and the place i
 parked under `watching: 'off'` is sent nothing of the place in play, as before. `goTo` (a cut) and `place` (`relocated`) have no line.
 Tests: `rules/test/travel-view.test.js` and, through the table server, `server/test/twin-worlds.test.js`.
 
+**Build notes, W5 (#2147).** `jump { pin, who?, minutes? }` and its times are in `engine/travel.js` and `travelrules.js`; no state version changed.
+
+- **The time** is, in this order, the DM's `minutes` (0 is none), the time of a route joining the two pins, the straight way by the scale at Normal pace, or none. It passes as
+  `advanceTime` passes it, before the group is there. Times are whole minutes, at least one for any way with a length **(design choice)**.
+- **A route's time**: its `minutes` or `hours`; else its miles (or the scale's) at Normal pace, Slow where the terrain allows no more; a `custom` route by its `mph`; a boat by the vessel it is
+  `aboard`, plus the current from `from` to `to`. Where the SRD gives no number (a boat of no known kind, one against a current, a flight, whose speed is the slowest traveller's) the DM is
+  asked for the minutes. Slow travellers, gallops and the choice of a pace are W6's.
+- **Which route.** One the players know comes first. A player's jump reads only those: a route they were not shown is not taken, not refused and not hinted at, and the DM is told of it in a note.
+  The DM's jump may take any, and a route the party has travelled is then known (Decision 12), so a DM who would keep a secret way secret gives the minutes.
+- **`who`** defaults to the group: the party at one pin. With the party at several pins the DM names who goes. Everyone named stands at one pin.
+- **`atlasMoves`** (`players` when absent, or `dm`) covers `jump`, `enter` and `leave`, for a player's own characters who are up, and only while a navigation node is in play: out of a battle map or a scene it is
+  the DM's to lead. A mount, rider or companion who is not theirs is not taken along. A player goes in from the pin they stand at, or from none. A player's `stale` or `minutes` is refused.
+- **More than 8 hours** is refused to a player: it is a journey, and those are the DM's to start **(design choice)**. The DM may jump any distance.
+- **A stale place** a player goes into is kept as left and the DM told, as for a portal. Anything else in the way there (no room, too many places kept) is one sentence to a player, "You can't go there just now. Ask the DM."
+- **The event** `jumped` goes to players as `{ node, pin, name, ids, minutes }`, by the ids they were given; the route, the pin they left and how the time was counted are the DM's.
+- **The fill** (`fillMap`) reads a player's pin by the id they were given, and never keeps a `map` a player sent.
+- Not built: a line for `jumped` in the client's log, which needs `feedback.js`'s list of lines (the clock's own line is shown); it goes with W9, with the control for `atlasMoves`.
+
 ## What stays manual
 
 - Getting lost, foraging and what a Search finds on the road: the DM, with the terrain's DC offered.
