@@ -1,4 +1,4 @@
-import { scenario, wait, state, open, closeMenu, openTab, waitShown, chipPick, spotsFor, passTo, calm, sleep } from './lib.mjs';
+import { scenario, wait, state, open, closeMenu, openTab, panelTab, waitShown, chipPick, spotsFor, passTo, calm, sleep } from './lib.mjs';
 
 // ---------- the DM's screen and a hero a player plays (#1809) ----------
 // A hosted table, a DM window and a player window. Run twice, the DM at 1280x800 with a mouse and then on a phone (390x844, touch).
@@ -132,6 +132,44 @@ async function table(browser, url, label, dmOpts, plOpts) {
         await wait(dm, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet');
         if ((await dm.textContent('#c-name')).trim() !== (await state(dm, (S, i) => S.entities[i].name, other[0]))) throw new Error('the die did not open the sheet of the hero up');
         await shot(dm, `dmhero-${tag}-own`);
+      });
+
+      // #2161: a level 5 fighter the DM runs. The first attack's update put the weapon down, and on this screen a tap on a foe only selects it (#1227).
+      await run.do('Extra Attack: the DM\'s armed javelin stays armed after the first attack, says one is left, and the next tap on the foe makes it', async () => {
+        await closeMenu(dm);
+        await dm.evaluate(() => window.hextable.act({ type: 'endEncounter' }));
+        await wait(dm, () => !window.hextable.state.encounter);
+        const foe = await state(dm, (S) => Object.values(S.entities).find((e) => e.side === 'foe' && !e.dead).id);
+        const { spots } = await spotsFor(dm, 'goblin-warrior', { near: foe, min: 2, radius: 5 });
+        await dm.evaluate(async (at) => {
+          const { derive } = await import('./shared/derive.js');
+          const rec = derive({ name: 'Extra', class: 'fighter', level: 5, subclass: 'champion', abilities: { str: 16, dex: 14, con: 14, int: 10, wis: 12, cha: 10 }, skills: ['athletics', 'perception'], weapons: ['javelin'] }).record;
+          window.hextable.act({ type: 'addCharacter', record: rec, at: { ...at, z: 0 } });
+        }, spots[0]);
+        await wait(dm, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Extra'));
+        const me = await state(dm, (S) => Object.values(S.entities).find((e) => e.name === 'Extra').id);
+        await dm.evaluate((i) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[i].pos, radius: 14 }), me);
+        await wait(dm, () => !!window.hextable.state.encounter);
+        await passTo(dm, me, { also: [pl] });
+        await calm(dm); await closeMenu(dm);
+        const atk = await state(dm, (S, i) => S.entities[i].attacks.find((a) => a.type === 'ranged').id, me);
+        await dm.evaluate((i) => window.hextable.select(i), me);
+        await panelTab(dm, 'attacks');
+        await press(dm, touch, `#ap-body .ap-sec:not([hidden]) [data-row="atk:${atk}"]`);
+        await wait(dm, (a) => window.hextable.mode.kind === 'attack' && window.hextable.mode.id === a, atk);
+        const strike = () => dm.evaluate((f) => window.hextable.R.onTap({ hex: window.hextable.state.entities[f].pos, id: f }), foe);
+        await closeMenu(dm);
+        await dm.waitForFunction(() => !window.hextable.timeline.busy());
+        await strike();
+        await wait(dm, () => window.hextable.state.encounter.budget.attacks?.length === 1);
+        await calm(dm);
+        await wait(dm, (a) => window.hextable.mode.kind === 'attack' && window.hextable.mode.id === a, atk);
+        await wait(dm, () => /1 attack left\. /.test(document.body.textContent));
+        await shot(dm, `dmhero-${tag}-extra`);
+        if (await state(dm, (S, f) => !!S.entities[f].dead, foe)) return;       // a critical hit felled it: the aim stood, which is what is asked
+        await strike();
+        await wait(dm, () => !window.hextable.state.encounter.budget.attacks?.length);
+        await wait(dm, () => window.hextable.mode.kind !== 'attack');
       });
     } finally { await dmCtx.close(); await plCtx.close(); }
   });
