@@ -127,7 +127,7 @@ test('every field of a zone has a plain label and a line of explanation, and eve
 });
 
 test('Try it a cast at a time says what one run of all of them says, and lets go of a run that is stale', async () => {
-  for (const id of ['fire-bolt', 'fireball']) {
+  for (const id of ['fire-bolt', 'fireball', 'spirit-guardians']) {
     const spell = { ...structuredClone(CONTENT.spells[id]), id: 'hb-mine-ember', name: 'Ember', source: 'homebrew:mine', checked: false };
     const pack = { format: 'hextable-pack', v: 1, pack: { id: 'mine', name: 'Mine', version: 1, license: 'CC0, by the author', attribution: 'x' }, spells: [spell] };
     const dry = (o) => dryRun('spell', spell, { pack, level: 1, ...o }), whole = dry({ seed: 1 });

@@ -194,6 +194,7 @@ export async function trySpell(entry, dry, { stale = () => false, pause = () => 
   const ran = casts.filter((c) => !c.refusedCasts), total = (k) => ran.reduce((n, c) => n + c[k], 0), mean = (k) => (ran.length ? Math.round((10 * total(k)) / ran.length) / 10 : 0);
   const rate = (a, b) => (total(b) ? Math.round((1000 * total(a)) / total(b)) / 10 : null);
   const rp = {
+    ...(first.repeated.after ? { after: first.repeated.after } : {}),
     requested: L.runs, runs: casts.length, stopped: want < L.runs ? `stopped after ${want} cast${want === 1 ? '' : 's'}: the work ceiling (${L.work}) for a spell this heavy` : null, firstSeed: 1, lastSeed: casts.length,
     avgDamage: mean('avgDamage'), avgFriendDamage: mean('avgFriendDamage'), minDamage: ran.length ? Math.min(...ran.map((c) => c.minDamage)) : 0, maxDamage: ran.length ? Math.max(...ran.map((c) => c.maxDamage)) : 0, avgHealing: mean('avgHealing'),
     saves: total('saves'), savesMade: total('savesMade'), saveRate: rate('savesMade', 'saves'), attacks: total('attacks'), hits: total('hits'), hitRate: rate('hits', 'attacks'),
@@ -204,7 +205,7 @@ export async function trySpell(entry, dry, { stale = () => false, pause = () => 
     rp.avgHealing && `average healing ${rp.avgHealing} per cast`, rp.saves && `saves held ${rp.savesMade} of ${rp.saves} (${rp.saveRate}%)`, rp.attacks && `attacks hit ${rp.hits} of ${rp.attacks} (${rp.hitRate}%)`,
     rp.castsHandedToDM && `something was handed to the DM in ${rp.castsHandedToDM} of them`, rp.refusedCasts && `the engine refused ${rp.refusedCasts} of them`,
   ].filter(Boolean);
-  const line = `Over ${rp.runs} cast${rp.runs === 1 ? '' : 's'} (seeds 1 to ${rp.lastSeed}): ${facts.join('; ') || 'there was no damage, healing, save or attack to count'}.${rp.stopped ? ` The repeats ${rp.stopped}.` : ''}`;
+  const line = `Over ${rp.runs} cast${rp.runs === 1 ? '' : 's'} (seeds 1 to ${rp.lastSeed})${rp.after ? `, ${rp.after}` : ''}: ${facts.join('; ') || 'there was no damage, healing, save or attack to count'}.${rp.stopped ? ` The repeats ${rp.stopped}.` : ''}`;
   const lines = rp.runs > 1 || rp.stopped ? [...first.summary.lines, line] : first.summary.lines;
   return { ...first, repeated: rp, summary: { ...first.summary, lines, text: lines.join('\n') } };
 }
