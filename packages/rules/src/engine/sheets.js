@@ -6,8 +6,8 @@ import { gridOf } from '../grid.js';
 import { ground, overlapAt } from '../space.js';
 import { xpFor } from '../rewards.js';
 import { barriers } from '../walls.js';
-import { copiesOf, defaultHands } from '../weapons.js';
-import { classesOf, derive, missingOf, missingSpeciesOf, validate } from '../derive.js';
+import { copiesOf, defaultHands, looseOf } from '../weapons.js';
+import { classesOf, derive, itemName, itemReady, missingOf, missingSpeciesOf, switchUse, validate } from '../derive.js';
 import { fail, featOf, hbId, hpOpts, living, RuleError } from './shared.js';
 import { fitsOn } from './world.js';
 import { effectsOf, endEffect } from '../durations.js';
@@ -346,6 +346,62 @@ function needRoom(s, e, size) {
   (!ground(s.map, e.pos) || fitsOn(s.map, body, e.pos, barriers(s.map))) || fail(`There isn't room for ${e.name} to be ${body.size} there.`);
   !living(s).some((o) => o.id !== e.id && overlapAt(o, o.pos, body, e.pos, gridOf(s.map))) || fail(`Someone is in the way of ${e.name} growing.`);
 }
+// ---------- items that are switched on and off (derive.js `switchUse`: Sun Blade) ----------
+// A switched-on item goes off when it is no longer worn or held where its magic works (unequipped, its Attunement ended).
+function tidySwitches(sheet) {
+  for (const x of Array.isArray(sheet?.items) ? sheet.items : []) {
+    const def = x?.active !== undefined ? CONTENT.items[x.item] : null;
+    if (def && (!switchUse(def) || !itemReady({ x, def }))) delete x.active;
+  }
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Turn an item of a built character on or off, in the middle of anything: only what the change alters is laid over the creature (its attacks, its features and
+// numbers, as `derive` gives them before and after), so what play has done to it (a size, a breath held, a resource spent) stands. Not while in a form.
+export function setSwitch(s, e, key, on, ev) {
+  const sheet = structuredClone(e.sheet), x = sheet.items.find((y) => y.id === key);
+  if (on) x.active = true; else delete x.active;
+  const problems = newProblems(e.sheet, sheet);
+  problems.length === 0 || fail(`That can't be done. ${problems[0]}`);
+  if (!e.form) {
+    const made = (from) => makeEntity(derive(from, { ...hpOpts(s), lost: e.abilLost }).record, { id: e.id, kind: 'pc', side: e.side, pos: e.pos });
+    const was = made(e.sheet), now = made(sheet);
+    for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
+      if (same(was[k], now[k]) || k === 'hp' || k === 'hands' || k === 'uses') continue;
+      if (k === 'maxHp') { e.maxHp = Math.max(1, e.maxHp + now.maxHp - was.maxHp); e.hp = Math.min(e.hp, e.maxHp); }
+      else if (now[k] === undefined) delete e[k];
+      else e[k] = now[k];
+    }
+  }
+  e.sheet = sheet;
+  ev.push({ type: 'edited', id: e.id });
+}
+// A weapon item that has just left the hand (stowed, thrown) goes off. `key` is the weapon's ('item-i1').
+export function putAway(s, e, key, ev) {
+  if (typeof key !== 'string' || !key.startsWith('item-') || (e.hands ?? []).includes(key)) return;
+  const x = e.sheet?.items?.find((y) => `item-${y.id}` === key);
+  if (x?.active) switchedOff(s, e, x, ev);
+}
+function switchedOff(s, e, x, ev) {
+  const def = CONTENT.items[x.item], u = switchUse(def), name = itemName(def, x);
+  setSwitch(s, e, x.id, false, ev);
+  ev.push({ type: 'item', id: e.id, key: x.id, item: name, pack: def.id, use: u.switch.off, on: false, auto: true });
+}
+// After every action (engine.js): a switched-on weapon that lies where it was dropped goes off, and the light of a switch follows it: a creature with no other
+// light sheds it while the item is on (`light.of`, the item's key), and it goes with the item.
+export function settleSwitches(s, ev) {
+  for (const e of Object.values(s.entities)) {
+    let lit = null;
+    for (const x of Array.isArray(e.sheet?.items) ? e.sheet.items : []) {
+      if (x?.active !== true || !Object.hasOwn(CONTENT.items, x.item)) continue;
+      const def = CONTENT.items[x.item], u = switchUse(def);
+      if (!u) continue;
+      if (looseOf(e, `item-${x.id}`).length) switchedOff(s, e, x, ev);
+      else if (u.switch.light) lit ??= { key: x.id, light: u.switch.light };
+    }
+    if (e.light?.of !== undefined && e.light.of !== lit?.key) { delete e.light; ev.push({ type: 'light', id: e.id, bright: 0, dim: 0 }); }
+    if (lit && !e.light) { e.light = { bright: lit.light.bright, dim: lit.light.dim, of: lit.key }; ev.push({ type: 'light', id: e.id, bright: e.light.bright, dim: e.light.dim }); }
+  }
+}
 export function remake(s, e, record, sheet, ev) {
   let taken;
   // A drained creature is made again with its reduction taken off the sheet's scores before `derive` works out what it can (attacks, Armor Class, ...): one source of truth (#1187).
@@ -357,9 +413,12 @@ export function remake(s, e, record, sheet, ev) {
   needRoom(s, e, record.size ?? 'medium');
   const fresh = makeEntity(record, { id: e.id, kind: 'pc', side: e.side, pos: e.pos, owner: e.owner, ownerName: e.ownerName });
   carryPlay(e, fresh, record, sheet, taken);
+  tidySwitches(sheet);
   fresh.sheet = sheet;
   s.entities[e.id] = fresh;
   ev.push({ type: 'edited', id: e.id });
+  // A lit weapon the new creature no longer holds (a hand taken by something else) has left the hand.
+  for (const k of e.hands ?? []) if (Array.isArray(fresh.hands) && !fresh.hands.includes(k)) putAway(s, fresh, k, ev);
   donned(s, fresh, ev);
   tellMissing(ev, fresh, sheet);
 }

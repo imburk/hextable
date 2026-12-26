@@ -28,6 +28,8 @@ const riding = (s, e) => {
 // `e` holds one, and `grapple` (a new grapple with a hand) is refused when a Shield and one hold, or two holds, take both hands.
 // The weapons in hand are asked only at a table whose rule `weaponsInHand` is on (`handsHeld`, below): off, the default, this answers exactly what it did before hands were kept.
 export function handsFull(s, e, atk, grapple = false, hands = inHand(e)) {
+  // A weapon item that is switched off (a Sun Blade's hilt) is no weapon until it is on: derive.js says why on its record.
+  if (!grapple && atk?.off) return atk.off;
   const held = handHolds(s, e), mine = handsHeld(s) ? hands ?? [] : [];
   if (grapple) {
     // A new grapple with a hand counts the weapons in hand too (Decision 2, rule 5): the sword is stowed first.

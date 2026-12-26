@@ -302,7 +302,7 @@ function* sources(s, e) {
   // A form's stat block brings its traits (a wolf's Pack Tactics in Wild Shape; forms.js).
   for (const trait of CONTENT.monsters[e.form?.block]?.traits ?? []) yield { name: trait.name, modifiers: trait.modifiers, level: 1 };
   // A built character's features that are always on (Danger Sense, Feral Instinct), as derive() made them.
-  for (const f of e.feats ?? []) if (f.modifiers) yield { name: f.name, modifiers: f.modifiers, level: 1 };
+  for (const f of e.feats ?? []) if (f.modifiers) yield { name: f.name, modifiers: f.modifiers, level: 1, ...(f.own ? { own: f.id } : {}) };
 }
 
 // Flyby (a trait with `flyby: true`; SRD: "doesn't provoke an Opportunity Attack when it flies out of an enemy's reach"): does a move of `e` provoke none? It must have the trait, from its pack monster or
@@ -421,6 +421,7 @@ export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
       if (m.on !== hook && !(m.on === 'd20' && !m.onFail && D20_TESTS.includes(hook) && !sit.passive)) continue;      // `d20`: a number added to every D20 Test (Raise Dead's penalty); a passive score is no roll
       if (!(m.when ?? []).every((tag) => judge(tag, { ...sit, self: e }, s) === true)) continue;      // not known to hold: not applied
       if (m.spell !== undefined && sit.spellId !== m.spell) continue;                                 // only that spell's damage (Agonizing Blast)
+      if (src.own && m.on === 'damage.dealt' && m.when?.includes('attack.weapon') && sit.item !== src.own) continue;      // a magic weapon's own damage: only for a hit with it
       if (m.from !== undefined && !fromHolds(s, e, m, hook, sit)) continue;                          // only against creatures of those types (Protection from Evil and Good)
       if (!inScope(m, sit)) continue;
       // Magic Resistance (`magic: true` on a saving throw): Advantage only when the save's source is magical (`sit.magic`, said by the one rolling it). A source the engine cannot classify

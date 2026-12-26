@@ -13,7 +13,7 @@ import { attuneMax, attuneProblem, classesOf, derive, heldItems, itemBase, itemN
 import { able, control, current, ent, fail, hostile, hpOpts, inFight, living, need, ownerOf, payAction, extraLeft, RuleError, up, walled } from './shared.js';
 import { contentName, fitsOn, isPile, joinEncounter, lookAround, nearObject, objectName, objectOf, objectShown, openContents, pileAt, pileContents, pileId, PILE_MAX } from './world.js';
 import { cure, dropHeld } from './rolls.js';
-import { carryPlay, donned, landItem, makeEntity, newProblems, noteSpeed, putSpeed, refreshOne, remake, resheet, tellMissing } from './sheets.js';
+import { carryPlay, donned, landItem, makeEntity, newProblems, noteSpeed, putAway, putSpeed, refreshOne, remake, resheet, tellMissing } from './sheets.js';
 import { timePasses } from './travel.js';
 import { copiesOf, handHolds, handsHeld, handsUsed, inHand, looseName, looseOf, weaponName } from '../weapons.js';
 import { rollScore, rollScores, mayReroll, tableRule, topThree } from '../scores.js';
@@ -590,6 +590,7 @@ export const handlers = {
     if (lift) { const i = e.loose.indexOf(lift); if (i >= 0) e.loose.splice(i, 1); if (!e.loose.length) delete e.loose; }
     if (how[0] === 'draw') e.hands = [...hands, key];
     else e.hands = hands.filter((k, i) => i !== hands.indexOf(key));
+    if (how[0] === 'stow') putAway(s, e, key, ev);
     if (a.free !== true) pay(s, e, time);
     ev.push({ type: 'hands', id: e.id, hands: [...e.hands], [how[0] === 'draw' ? 'drew' : 'stowed']: key, ...(lift ? { picked: true } : {}), by: a.free === true ? 'dm' : time === 'action' ? 'utilize' : time === 'attack' ? 'attack' : 'free' });
   },
@@ -725,7 +726,7 @@ function holding(e, item) {
   if (x && Object.hasOwn(CONTENT.items, x.item)) {
     const def = CONTENT.items[x.item], name = itemName(def, x);
     x.equipped !== true || fail(`${e.name} has ${name} on. Take it off first (that is done outside a fight).`);
-    const { id: _key, equipped: _on, attuned: _att, ...spec } = x;
+    const { id: _key, equipped: _on, attuned: _att, active: _lit, ...spec } = x;
     return { key: x.id, name, pack: x.item, spec, attuned: x.attuned === true, attuning: e.sheet.attuning?.item === x.id };
   }
   const i = e.gear.findIndex((g) => String(g).toLowerCase() === named.toLowerCase());

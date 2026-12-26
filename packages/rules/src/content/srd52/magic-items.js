@@ -13,7 +13,7 @@
 //              listed, or chosen for each item when there are several (the sheet's `base`)
 //   bonus      a magic weapon's bonus to attack and damage rolls, magic armour's or a Shield's to Armor Class
 //   damageType a weapon's damage type in place of its own (Sun Blade); properties: more weapon properties
-//   trained    true: worn as if trained with it (Elven Chain)
+//   trained    true: worn as if trained with it (Elven Chain); on a weapon, a list of weapon ids: training with one of them covers it (Sun Blade)
 //   mithral    true: the worn suit has no Stealth Disadvantage and no Strength requirement (Mithral Armor)
 //   grants     what a class feature can grant (modifiers, resist, speeds, senses, aura, abilityBonus, ...), and
 //              `setAbility` (a score becomes this while worn, unless already as high), `bareAc` (a bonus while
@@ -27,6 +27,7 @@
 //              from an item goes through the cast path at its own casting time (`time` is then the spell's, for
 //              reading), at `level`, raised by one a charge past `cost` up to `upTo`; `self`: on its user only.
 //              Such an item is as far applied as its spells are; "once a dawn" uses are not tracked.
+//              { time, switch: { on, off, why?, light? } } turns the item on and off (Sun Blade): off, none of its magic applies.
 export const items = [
   // ---------- weapons ----------
   { id: "weapon-plus-1", name: "Weapon, +1", category: "weapon", rarity: "uncommon", wear: "weapon", base: { weapon: "any" }, bonus: 1, tier: "auto", source: "SRD 5.2.1", checked: true,
@@ -43,8 +44,10 @@ export const items = [
   { id: "staff-of-striking", name: "Staff of Striking", category: "staff", rarity: "very-rare", attune: true, wear: "weapon", base: { weapon: ["quarterstaff"] }, bonus: 3, charges: { max: 10, regain: "1d6+4" }, tier: "assist", source: "SRD 5.2.1", checked: true,
     text: "A magic Quarterstaff, +3 to attack and damage rolls. 10 charges, 1d6 + 4 back at dawn: on a melee hit with the staff you are asked whether to spend up to 3 for 1d6 Force damage each (rolled with the hit's damage, doubled on a Critical Hit). Spending the last, a 1 on a d20 leaves it a plain Quarterstaff (the DM rolls it).",
     activate: [{ name: "Force strike", time: "free", cost: 1, upTo: 3, hit: { with: "this", melee: true }, effects: [{ damage: "1d6", type: "force", withHit: true }] }] },
-  { id: "sun-blade", name: "Sun Blade", category: "weapon", rarity: "rare", attune: true, wear: "weapon", base: { weapon: ["longsword"] }, bonus: 2, damageType: "radiant", properties: ["finesse"], tier: "assist", source: "SRD 5.2.1", checked: true,
-    text: "A hilt whose blade of radiance comes and goes as a Bonus Action. It is a Longsword with Finesse, +2 to attack and damage rolls, dealing Radiant damage; proficiency with Longswords or Shortswords covers it. An Undead it hits takes 1d8 more Radiant damage, and the blade sheds sunlight, Bright 15 ft and Dim 15 ft more (the DM applies those)." },
+  { id: "sun-blade", name: "Sun Blade", category: "weapon", rarity: "rare", attune: true, wear: "weapon", base: { weapon: ["longsword"] }, bonus: 2, damageType: "radiant", properties: ["finesse"], trained: ["shortsword"], tier: "assist", source: "SRD 5.2.1", checked: true,
+    text: "A hilt whose blade of radiance you light or put out as a Bonus Action. Lit, it is a Longsword with Finesse, +2 to attack and damage rolls, dealing Radiant damage; proficiency with Longswords or Shortswords covers it. An Undead it hits takes 1d8 more Radiant damage, and the blade gives Bright Light for 15 feet and Dim Light 15 feet more. That light is sunlight, and a Magic action widens or narrows it by 5 feet: the DM applies both.",
+    grants: { modifiers: [{ on: "damage.dealt", op: "add", value: "1d8", types: ["radiant"], when: ["attack.weapon", "target.fiendOrUndead", "target.notFiend"] }] },
+    activate: [{ time: "bonus", switch: { on: "Light the blade", off: "Put out the blade", why: "has no blade: light it first", light: { bright: 15, dim: 15 } } }] },
   { id: "weapon-of-warning", name: "Weapon of Warning", category: "weapon", rarity: "uncommon", attune: true, wear: "weapon", base: { weapon: "any" }, tier: "assist", source: "SRD 5.2.1", checked: true,
     text: "While it is within reach and you are attuned, you and allies within 30 feet have Advantage on Initiative rolls, and those sleeping naturally wake when combat begins (the DM wakes them).",
     grants: { aura: { range: 30, modifiers: [{ on: "initiative", op: "advantage" }] } } },

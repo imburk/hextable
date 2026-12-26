@@ -96,7 +96,8 @@ export function weaponsFor(s, e, spec, skip = null) {
     seen.add(key);
     const w = CONTENT.weapons[a.weapon], now = armed(s, e, a, skip);
     let why = '';
-    if (spec.weapons && !spec.weapons.includes(a.weapon)) why = `not a ${spec.weapons.map((id) => CONTENT.weapons[id]?.name ?? id).join(' or ')}`;
+    if (a.off) why = 'switched off';
+    else if (spec.weapons && !spec.weapons.includes(a.weapon)) why = `not a ${spec.weapons.map((id) => CONTENT.weapons[id]?.name ?? id).join(' or ')}`;
     else if (spec.melee && w?.kind !== 'melee') why = 'not a Melee weapon';
     else if (spec.nonmagical && now.magic) why = 'already a magic weapon';
     else if (spec.nonmagical && !baked(a) && (key.startsWith('item-') || a.magic || a.plus > 0)) why = 'made before the engine could tell whether it is magic; remake it first';

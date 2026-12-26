@@ -230,6 +230,8 @@ export function featuresOf(sheet) {
 // worn, a Shield, attacks, Armor Class, scores, and features whose modifiers modifiers.js reads. Without the
 // Attunement it needs, it gives only what its mundane item gives. `attuning: { item, end? }` is the item the
 // character will spend its next Short Rest attuning to, or ending its Attunement to (engine/rests.js, shortRest).
+// An item with a use that is a switch (`activate: [{ time, switch }]`: Sun Blade) is on only while the sheet's item says `active: true`: off, its magic
+// does not apply, and a weapon's attacks stay listed with why they can't be made (`off`, weapons.js `handsFull`).
 export const ATTUNE_MAX = 3;
 // How many magic items this character may be attuned to: three, or more with a feature that says so (Use Magic Device: four).
 export const attuneMax = (sheet) => Math.max(ATTUNE_MAX, ...classFeatures(sheet).map((x) => x.f.grants?.attune ?? 0));
@@ -264,7 +266,19 @@ export function itemName(def, x) {
   return def.name;
 }
 const isWorn = (y) => y.def.wear === 'carried' || y.x.equipped === true;
-export const itemActive = (y) => isWorn(y) && (!y.def.attune || y.x.attuned === true);
+// Where its magic can work: worn or held, and attuned if it needs it. A use of it (the switch too) asks this.
+export const itemReady = (y) => isWorn(y) && (!y.def.attune || y.x.attuned === true);
+// The use of an item that turns it on and off, or null.
+export const switchUse = (def) => (Array.isArray(def?.activate) ? def.activate.find((u) => u?.switch) ?? null : null);
+// Its magic works now: ready, and switched on if it has a switch.
+export const itemActive = (y) => itemReady(y) && (!switchUse(y.def) || y.x.active === true);
+// Why a weapon item that is off can't be attacked with: what to do about it.
+const SWITCH_COST = { action: 'an action', bonus: 'a Bonus Action', free: 'no action needed' };
+export function offWhy(y) {
+  const u = switchUse(y.def), name = itemName(y.def, y.x);
+  if (!itemReady(y)) return `The ${name} has to be ${isWorn(y) ? 'attuned' : 'held'} before "${u.switch.on}" works.`;
+  return `The ${name} ${u.switch.why ?? `is off: ${u.switch.on.toLowerCase()} first`}, ${SWITCH_COST[u.time] ?? u.time}`;
+}
 // An active item that grants something, as a feature the engine plays. Its Armor Class bonuses that hold
 // always are put in the record's AC (`acBonus`), not left as modifiers, so the sheet shows the AC played.
 function itemFeature(y, level) {
@@ -275,7 +289,9 @@ function itemFeature(y, level) {
     g.modifiers = g.modifiers.filter((m) => { const flat = m.on === 'ac' && m.op === 'add' && typeof m.value === 'number' && !m.when; if (flat) acBonus += m.value; return !flat; });
     if (!g.modifiers.length) delete g.modifiers;
   }
-  return { f: { id: `item-${y.x.id}`, name: itemName(y.def, y.x).slice(0, 60), level: 1, tier: y.def.tier, text: y.def.text, checked: y.def.checked, ...(Object.keys(g).length ? { grants: g } : {}), ...(acBonus ? { acBonus } : {}) },
+  // A weapon's own "when you hit with it" damage (`damage.dealt` with `attack.weapon`: Sun Blade against Undead) is for hits with that weapon only (`own`, modifiers.js).
+  const own = !!y.def.base?.weapon && !!g.modifiers?.some((m) => m.on === 'damage.dealt' && m.when?.includes('attack.weapon'));
+  return { f: { id: `item-${y.x.id}`, name: itemName(y.def, y.x).slice(0, 60), level: 1, tier: y.def.tier, text: y.def.text, checked: y.def.checked, ...(Object.keys(g).length ? { grants: g } : {}), ...(acBonus ? { acBonus } : {}), ...(own ? { own: true } : {}) },
     cls: { c: FEAT_CLASS, level, i: -1, first: false }, item: y.x.id };
 }
 
@@ -524,11 +540,12 @@ export function derive(sheet, opts = {}) {
     const monkWeapon = maDie && w.kind === 'melee' && (w.category === 'simple' || w.properties.includes('light'));
     const finesse = w.properties.includes('finesse') || monkWeapon;
     const ab = finesse ? (abil.dex > abil.str ? 'dex' : 'str') : w.kind === 'ranged' ? 'dex' : 'str';
-    const m = mod(abil[ab]), trained = weaponTrained(w, [...weaponWords]);
+    // `trained` on a magic weapon (Sun Blade: Shortswords): training with any of those weapons is training with this one.
+    const m = mod(abil[ab]), trained = weaponTrained(w, [...weaponWords]) || !!it?.as?.some((id) => Object.hasOwn(CONTENT.weapons, id) && weaponTrained(CONTENT.weapons[id], [...weaponWords]));
     const base = m + (trained ? pb : 0) + plus, die = monkWeapon ? bigger(w.damage, maDie) : w.damage;
     const dmg = (d) => (/^\d+$/.test(d) ? signed(+d + m + plus) : dice(d, m + plus));
     // `plus`, `magic` and `trained` (and each record's own `die`, below) are what imbue.js reads to change a weapon for a while (docs/specs/on-hit.md, Decision 8).
-    const common = { dtype: it?.dtype ?? w.type, abil: ab, weapon: w.id, plus, ...(it ? { magic: true } : {}), ...(trained ? { trained: true } : { untrained: true }), ...(finesse && w.properties.includes('finesse') ? { finesse: true } : {}) };
+    const common = { dtype: it?.dtype ?? w.type, abil: ab, weapon: w.id, plus, ...(it ? { magic: true } : {}), ...(trained ? { trained: true } : { untrained: true }), ...(finesse && w.properties.includes('finesse') ? { finesse: true } : {}), ...(it?.off ? { off: it.off } : {}) };
     const reach = w.properties.includes('reach') ? 10 : 5;
     if (w.kind === 'melee') {
       add({ id: key, name: label, type: 'melee', bonus: base, damage: dmg(die), die, reach, ...common });
@@ -547,7 +564,8 @@ export function derive(sheet, opts = {}) {
     const w = y.def.base?.weapon !== undefined && isWorn(y) ? itemBase(y.def, y.x) : null;
     if (!w) continue;
     const on = itemActive(y);
-    weaponAttacks(w, { id: `item-${y.x.id}`, name: itemName(y.def, y.x).slice(0, 28), plus: on ? y.def.bonus ?? 0 : 0, ...(on && y.def.damageType ? { dtype: y.def.damageType } : {}), ...(on && y.def.properties ? { props: y.def.properties } : {}) });
+    weaponAttacks(w, { id: `item-${y.x.id}`, name: itemName(y.def, y.x).slice(0, 28), plus: on ? y.def.bonus ?? 0 : 0, ...(on && y.def.damageType ? { dtype: y.def.damageType } : {}), ...(on && y.def.properties ? { props: y.def.properties } : {}),
+      ...(on && Array.isArray(y.def.trained) ? { as: y.def.trained } : {}), ...(!on && switchUse(y.def) ? { off: offWhy(y) } : {}) });
   }
   // Unarmed Strike: 1 + Strength modifier Bludgeoning; Martial Arts makes it its die with the
   // better of Strength and Dexterity, and adds one as a Bonus Action. Every character can make one (SRD "Unarmed
@@ -624,7 +642,7 @@ export function derive(sheet, opts = {}) {
   for (const x of feats) {
     const f = x.f, g = f.grants ?? {}, c = x.cls.c, level = x.cls.level;            // a feature's numbers go by its own class's level
     const bake = (list) => bakeAt(list, c, level, abil, pb);
-    const out = { id: f.id, name: f.name, tier: f.tier, text: f.text };
+    const out = { id: f.id, name: f.name, tier: f.tier, text: f.text, ...(f.own ? { own: true } : {}) };
     if (f.uses) {
       const rest = typeof f.uses.recharge === 'string' ? f.uses.recharge : Object.entries(f.uses.recharge).filter(([l]) => +l <= level).sort((a, b) => b[0] - a[0])[0][1];
       out.uses = { max: amount(f.uses.max, c, level, abil), recharge: rest, ...(f.uses.short && rest === 'long' ? { short: f.uses.short } : {}) };
@@ -1386,7 +1404,7 @@ export function featChoices(sheet) {
 
 // ---------- magic items on a sheet ----------
 // `from`: the id of the lasting effect that made it (a `grant` step: Goodberry); it goes when that effect ends, wherever it is.
-const ITEM_ENTRY = ['id', 'item', 'base', 'type', 'spell', 'equipped', 'attuned', 'charges', 'from'];
+const ITEM_ENTRY = ['id', 'item', 'base', 'type', 'spell', 'equipped', 'attuned', 'charges', 'from', 'active'];
 // Can the character cast a spell by its own traits or features (an item's Attunement "by a Spellcaster")?
 const castsSpells = (sheet) => classesOf(sheet).some((k) => k.c?.casting && k.level >= (k.c.casting.from ?? 1) && (k.c.casting.cantrips[k.level - 1] > 0 || (k.c.casting.kind === 'pact' ? k.c.casting.slots[k.level - 1] > 0 : k.c.casting.slots[k.level - 1]?.length > 0)))
   || (Array.isArray(sheet.feats) && sheet.feats.some((x) => inTable(CONTENT.feats, x?.id)?.spellPick && Array.isArray(x.spells) && x.spells.length));
@@ -1405,14 +1423,15 @@ function checkItems(sheet, { armourWords, weaponWords, trainedSuit, multi, who }
   if (!Array.isArray(sheet.items) || sheet.items.length > 60) return say('Its items are a list of up to 60.');
   const keys = new Set(), worn = {}, attuned = [];
   for (const x of sheet.items) {
-    if (!x || typeof x !== 'object' || Array.isArray(x) || Object.keys(x).some((k) => !ITEM_ENTRY.includes(k))) { say('An item is { id, item } with base, type, spell, equipped, attuned, charges or from.'); continue; }
+    if (!x || typeof x !== 'object' || Array.isArray(x) || Object.keys(x).some((k) => !ITEM_ENTRY.includes(k))) { say('An item is { id, item } with base, type, spell, equipped, attuned, charges, from or active.'); continue; }
     if (!(typeof x.id === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(x.id) && x.id.length <= 12) || keys.has(x.id)) say('Each item has its own short id, like "i1".');
     keys.add(x.id);
     const def = inTable(CONTENT.items, x.item);
     if (!def) { say(`There is no magic item "${String(x.item)}" in the game.`); continue; }
     const name = itemName(def, x);
     if (x.from !== undefined && !(typeof x.from === 'string' && /^fx\d{1,9}$/.test(x.from))) say(`${name}: from is the id of a lasting effect.`);
-    for (const k of ['equipped', 'attuned']) if (x[k] !== undefined && typeof x[k] !== 'boolean') say(`${name}: ${k} is true or false.`);
+    for (const k of ['equipped', 'attuned', 'active']) if (x[k] !== undefined && typeof x[k] !== 'boolean') say(`${name}: ${k} is true or false.`);
+    if (x.active !== undefined && !switchUse(def)) say(`${name} is not switched on or off.`);
     // What it is made from.
     if (def.base) {
       const b = itemBase(def, x), want = def.base.weapon ?? def.base.armour;
