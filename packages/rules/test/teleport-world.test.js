@@ -269,6 +269,17 @@ test("a player's cast: the ids they were given, no familiarity to choose, and no
   assert.ok(!/"familiar"|falsePlaces|"sanctuary"|"links"/.test(v));
 });
 
+test("from a Spell Scroll: a player names the place by the id they were given, as with a cast; the world's own id is no place", () => {
+  const { s, r } = until(/On Target/, (seed) => { const x = game(seed); know(x, "very"); x.entities.wizard.level = 13; x.entities.wizard.sheet.items = [{ id: "sc", item: "spell-scroll", spell: "teleport" }]; return x; }, (x) => {
+    const use = (node) => apply(x, { type: "use", actor: "wizard", item: "sc", node }, lend(x, PAT)), was = json(x);
+    for (const node of ["tavern", "nowhere", "pl9"]) { const no = use(node); assert.equal(no.ok, false); assert.match(no.error, /There is no such place/); }
+    assert.equal(json(x), was);
+    return use(playerNode(x, "tavern"));
+  });
+  assert.equal(s.place, "tavern"); assert.ok(r.events.some((e) => e.type === "arrived"));
+  assert.deepEqual(s.entities.wizard.sheet.items ?? [], []); assert.equal(s.entities.wizard.slots[7], 2);
+});
+
 // ---------- out of a fight ----------
 const fight = (s) => {
   const g = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: near(s, s.entities.wizard.pos, 4) }, DM)).events[0].id;
