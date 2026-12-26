@@ -156,3 +156,10 @@ test('no way is offered to the spot where they all stand, and they are said to b
   for (const id of Object.keys(s.world.at)) s.world.at[id] = 'p-docks';
   assert.deepEqual(TR.journeysOut(TR.atlasOf(s, true)).filter((w) => w.route.id === 'lane').map((w) => w.name), ['A tavern']);
 });
+
+test('a journey that ends at a pin arrives there by its name, for the DM and for those who know the pin', () => {
+  const s = lane();
+  assert.ok(apply(s, { type: 'journey', route: 'lane' }, DM).ok);
+  const r = apply(s, { type: 'journeyEnd', arrive: 'now' }, DM);
+  assert.equal(r.events.find((e) => e.type === 'arrived').name, 'The docks');
+});

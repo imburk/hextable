@@ -670,7 +670,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
       const inList = !!row && rootList.contains(row);
       if (row && (/^(ArrowUp|ArrowDown|Home|End)$/.test(ev.key) || (inList && /^(ArrowLeft|ArrowRight)$/.test(ev.key)))) {
         const acc = row.closest('.tabpanel.acc');             // a page's bars, and the row under them, are one list for the arrow keys
-        const rows = (rootList.contains(row) ? listRows() : [...(acc ? acc.querySelectorAll(':scope > .acc-sec > .acc-h > .acc-bar, :scope > .acc-all .menu-row') : row.closest('ul').querySelectorAll('.menu-row'))]).filter(seen);
+        const rows = (rootList.contains(row) ? listRows() : [...(acc ? acc.querySelectorAll(':scope > .acc-sec > .acc-h > .acc-bar, :scope > .acc-all .menu-row, :scope > #dm-travel-ul .menu-row') : row.closest('ul').querySelectorAll('.menu-row'))]).filter(seen);
         const i = rows.indexOf(row), next = ev.key === 'Home' ? rows[0] : ev.key === 'End' ? rows.at(-1) : rows[Math.max(0, Math.min(rows.length - 1, i + (/^(ArrowDown|ArrowRight)$/.test(ev.key) ? 1 : -1)))];
         eat(); next?.focus({ preventScroll: true }); if (inList) next?.scrollIntoView?.({ block: 'nearest' }); return;
       }
