@@ -14,7 +14,7 @@ import { routeMiles } from './shared/travelrules.js';
 import { NAV_SCALES, ROUTE_MODES, TRAVEL_TERRAIN, worldFile, WORLD_LIMITS } from './shared/worldpack.js';
 import { escStrict as esc } from './esc.js';
 import { addFoe, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, terrainWords } from './fighthere.js';
-import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, watchingText, waysOut, waysTo, wayMinutes, wayName } from './travel.js';
+import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, goingIn, watchingText, waysOut, waysTo, wayMinutes, wayName } from './travel.js';
 
 const $ = (id) => document.getElementById(id);
 const PACES = ['slow', 'normal', 'fast'];
@@ -545,7 +545,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     place: (d) => { sel = { kind: 'places', node: sel?.node === d.node ? null : d.node }; draw(); },
     way: (d) => pick({ kind: 'way', route: d.route, dir: d.dir }),
     jump: () => { const pin = sel.id, ids = present().filter((id) => pinAt(id) !== pin); send({ type: 'jump', pin, ...(isDM() ? { who: goers(ids) } : {}), ...(isDM() && minutes !== '' ? { minutes: Number(minutes) } : {}) }); who = null; minutes = ''; },
-    enter: (d) => { const there = present().filter((id) => pinAt(id) === sel.id); return send({ type: 'enter', pin: sel.id, ...(isDM() && there.length > 1 ? { who: goers(there) } : {}), ...(d.stale ? { stale: d.stale } : {}) }); },
+    enter: (d) => { const ids = isDM() ? goingIn(S().entities, S().world?.at, sel.id, who) : null; return send({ type: 'enter', pin: sel.id, ...(ids ? { who: ids } : {}), ...(d.stale ? { stale: d.stale } : {}) }); },
     leave: (d) => send({ type: 'leave', ...(keep && site() ? { keep: true } : {}), ...(d.stale ? { stale: d.stale } : {}) }) && pick(null),
     fight: (d) => openFight({ pin: d.pin ?? null, row: d.row === undefined ? null : Number(d.row) }),
     'foe-add': (d) => { sel.foes = addFoe(foesShown(S(), sel), d.monster); sel.q = ''; sel.wrong = ''; draw(); },

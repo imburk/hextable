@@ -113,6 +113,14 @@ export function spotName(at, node, ids = null) {
   const pins = new Set((at?.groups ?? []).filter((g) => g.node === node && (!ids || g.ids.some((id) => ids.includes(id)))).map((g) => g.pin));
   return at ? endName(at, { node, pin: pins.size === 1 ? [...pins][0] : null }) : undefined;
 }
+// Who "Go in" names (#2187): null, so the engine takes all it would take, unless one of the "Who goes in" chips (the living at this pin) is off. With one off: every party creature in
+// play that stands at this pin or at none, the dead too, less the unticked; a dead companion has no chip and stays with a master who stays.
+export function goingIn(entities, worldAt, pin, who) {
+  const party = Object.values(entities ?? {}).filter((e) => e.side === 'party'), spot = (e) => worldAt?.[e.id] ?? null;
+  const off = new Set(who ? party.filter((e) => !e.dead && spot(e) === pin && !who.has(e.id)).map((e) => e.id) : []);
+  if (!off.size) return null;
+  return party.filter((e) => [pin, null].includes(spot(e)) && !(e.dead ? off.has(e.bond?.to) : who.has(e.id) === false)).map((e) => e.id);
+}
 // The DM's `at`: null when the players see where the way `dir` of `route` to `end` goes, else { name, pin: the pin that showing would tell them of, or null }. The engine's own rule (engine/journeys.js): a way
 // to a place they know is theirs once on it, and between two spots of one map only when they know the pin it goes to.
 export function unseenWay(at, route, dir, end) {

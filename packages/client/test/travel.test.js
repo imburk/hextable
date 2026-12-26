@@ -169,3 +169,18 @@ test('a way between two spots of one map is named by the pin it goes to; one tha
   const out = apply(keep, fillMap(keep, { type: 'journey', route: 'road' }, pack), DM), end = apply(keep, fillMap(keep, { type: 'journeyEnd', arrive: 'now' }, pack), { ...DM, nodeMap: (id) => nodeMapOf(keep, id, pack) });
   assert.deepEqual([out.events.find((e) => e.type === 'journeyBegan').place, end.events.find((e) => e.type === 'arrived').name], ['The port city', 'The port city']);
 });
+
+test('"Go in" names nobody unless a chip is off; then all at this pin or at none, the dead too, less the unticked', () => {
+  const who = (id, more = {}) => [id, { id, side: 'party', ...more }];
+  const here = Object.fromEntries([who('fighter'), who('rogue'), who('cleric'), who('fallen', { dead: true }), who('stray'), who('away'), who('hound', { dead: true, bond: { to: 'cleric' } }), ['goblin', { id: 'goblin', side: 'foes' }]]);
+  const at = { fighter: 'p-gate', rogue: 'p-gate', cleric: 'p-gate', fallen: 'p-gate', hound: 'p-gate', away: 'p-docks' };
+  const ticked = (...ids) => new Set(['fighter', 'rogue', 'cleric', 'stray', 'away', ...ids]);
+  assert.equal(TR.goingIn(here, at, 'p-gate', null), null, 'no chip was touched');
+  assert.equal(TR.goingIn(here, at, 'p-gate', ticked()), null, 'every chip is on again');
+  const off = ticked(); off.delete('away');
+  assert.equal(TR.goingIn(here, at, 'p-gate', off), null, 'a chip of another group is not one of these');
+  off.delete('rogue');
+  assert.deepEqual(TR.goingIn(here, at, 'p-gate', off), ['fighter', 'cleric', 'fallen', 'stray', 'hound']);
+  off.delete('cleric');
+  assert.deepEqual(TR.goingIn(here, at, 'p-gate', off), ['fighter', 'fallen', 'stray'], 'a dead companion has no chip, and stays with its master');
+});

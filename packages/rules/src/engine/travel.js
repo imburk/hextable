@@ -17,7 +17,7 @@ import {
   nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, ROAD, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS,
 } from '../places.js';
 import { FOE_COUNT, indexProblem, WORLD_LIMITS } from '../worldpack.js';
-import { knownOf, NO_SUCH_PLACE, showPlace as makeKnown, showRoute as routeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
+import { knownOf, NO_SUCH_PLACE, playerNode, playerPin, showPlace as makeKnown, showRoute as routeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
 import { DAY_MINUTES, routeMinutes, routesBetween, scaleMinutes } from '../travelrules.js';
 import { endRoadScene } from '../scenes.js';
 import { roll, RuleError } from '../rng.js';
@@ -355,7 +355,12 @@ export function closeJourney(s, ev) {
 export function loadNode(s, a, ctx, ev) {
   const ids = named(s.entities, a.who, partyIn(s.entities));
   // Travellers the DM has stopped on the way (`journeyEnd { arrive: false }`) may be set down anywhere: their journey is over.
-  if (s.journey?.stopped === 'dm') { const j = closeJourney(s, ev); ev.push({ type: 'journeyEnded', route: j.route, how: 'left' }); }
+  if (s.journey?.stopped === 'dm') {
+    const j = closeJourney(s, ev), { node, pin } = j.to;
+    // A way they were shown the end of while on it is in their atlas (view-places.js, routeList), and stays there (#2187).
+    if (playerNode(s, node) && (!pin || playerPin(s, node, pin))) routeKnown(s, { route: j.route });
+    ev.push({ type: 'journeyEnded', route: j.route, how: 'left' });
+  }
   arrive(s, a, ev, { to: a.node, ids, entry: a.entry ?? null });
 }
 

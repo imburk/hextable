@@ -123,6 +123,18 @@ test("journeyEnd: now leaves the clock alone, time passes the rest, false stops 
   g.no({ type: "loadMap", node: ROAD }, /There is no place/); g.no({ type: "journeyStep" }, /Nobody is on a journey/); g.no({ type: "journey", route: "road" }, /does not start here/); g.no({ type: "journey", route: "nothing" }, /no route/);
 });
 
+test("a way shown on the way stays in the players' atlas when the stopped journey is left for another map (#2187)", () => {
+  const roads = (g) => view(g.s, PAT).atlas.routes.map((r) => r.id);
+  const g = river();
+  g.ok({ type: "journey", route: "road" }); g.ok({ type: "atlasEdit", op: "pin", do: "show", node: "port", pin: "p-tavern" });
+  const seen = roads(g); assert.equal(seen.length, 1);
+  g.ok({ type: "journeyEnd", arrive: false }); assert.deepEqual(roads(g), seen);
+  g.ok({ type: "loadMap", node: "continent" }); assert.deepEqual(roads(g), seen);
+  const unshown = river();
+  unshown.ok({ type: "journey", route: "road" }); unshown.ok({ type: "journeyEnd", arrive: false }); unshown.ok({ type: "loadMap", node: "continent" });
+  assert.ok(!knownOf(unshown.s).routes.includes("road"), "a way whose end they were not told of is not recorded");
+});
+
 test("mounts gallop for one hour at twice the distance, only when everyone rides, and again only after a rest", () => {
   const { s, ok, no } = river(); ok({ type: "journey", route: "ride" });
   no({ type: "journeyStep", gallop: true }, /Not everyone is riding/);
