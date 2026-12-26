@@ -28,6 +28,7 @@ export const EDITABLE = {
   handouts: { title: 80, text: 2000 },
   notes: { title: 80, readAloud: 2000, dm: 2000 },
   encounters: { name: 60, tactics: 2000, stage: ['start', 'dm'] },
+  shops: { name: 60 },
 };
 const FIELD_WORDS = { title: 'Title', name: 'Name', notes: 'Notes for you', readAloud: 'Read aloud', roleplay: 'Roleplay note', text: 'Text', dm: 'Note for you', tactics: 'Tactics', stage: 'Staged' };
 const STAGE_WORDS = { start: 'when the party arrives', dm: 'when you stage it' };

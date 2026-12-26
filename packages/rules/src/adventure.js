@@ -14,7 +14,7 @@
 //
 // Pure: no I/O, no clock, no randomness, never a zip and never a picture's bytes except through the JSON form. Nothing
 // here changes the engine; it reads the engine's own tables (SETTINGS, the sheet check, the map linter, the placing
-// tests of `spawn`) and adds nothing to them. Sections that need something not built yet (the atlas, markets and stores)
+// tests of `spawn`) and adds nothing to them. A section that needs something not built yet (the atlas)
 // are recognised and reported as "not in this game yet", never dropped quietly. The module's own homebrew packs (#1727) are
 // checked as a DM's pack is (content/packs.js `vetCarried`) and lent, beside any installed, to the map and hero checks while the module is linted.
 import { canonical as canonicalJson, hashOf, vetCarried } from './content/packs.js';
@@ -23,7 +23,8 @@ import { HOMEBREW_LIMITS } from './content/schema.js';
 import { CONTENT } from './content/index.js';
 import { AMBIENT } from './content/lights.js';
 import { applyMapDelta, diffMap, holdingMap, lintMap, migrateMap } from './map.js';
-import { apply, PILE_MAX, SETTINGS } from './engine.js';
+import { apply, marketEnv, PILE_MAX, SETTINGS, TRADE_LIMITS } from './engine.js';
+import { lintMarket, migrateMarket } from './market.js';
 import { emptyCampaign, unresolvedHomebrew } from './engine/dm.js';
 import { VERSION } from './migrate.js';
 import { partyProblems, seatParty } from './scenario.js';
@@ -66,7 +67,7 @@ const TEXT_KEYS = new Set(['readAloud', 'notes', 'dm', 'roleplay', 'tactics', 't
 const PICTURE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const SECTIONS = ['settings', 'start', 'links', 'maps', 'world', 'markets', 'shops', 'homebrew', 'encounters', 'npcs', 'scenes', 'handouts', 'notes', 'route', 'pregens'];
 // Not in this game yet: read, named in the report, and the module is added without them.
-const LATER = { world: 'the atlas', markets: 'markets', shops: 'stores' };
+const LATER = { world: 'the atlas' };
 // Settings a module may preset that `SETTINGS` does not hold yet (docs/specs/portable-characters.md, Decision 5).
 const MODULE_SETTINGS = { characters: ['new', 'own-trusted', 'own'], takeaway: ['everything', 'level-only', 'nothing'] };
 const KEYS = {
@@ -88,6 +89,7 @@ const KEYS = {
   handout: ['id', 'title', 'text', 'asset', 'at', 'found'],
   note: ['id', 'at', 'title', 'readAloud', 'dm'],
   pregen: ['id', 'sheet'],
+  shop: ['id', 'market', 'template', 'name', 'at'],
 };
 
 const isRec = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -490,8 +492,7 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
   }
   for (const [section, what] of Object.entries(LATER)) {
     if (data[section] === undefined) continue;
-    const v = data[section], okShape = section === 'world' ? isRec(v) : Array.isArray(v);
-    if (!okShape) { say(section, section === 'world' ? 'must be an object.' : 'must be a list.'); continue; }
+    if (!isRec(data[section])) { say(section, 'must be an object.'); continue; }
     out.unsupported.push({ section, sentence: `${section}: ${what} is not in this game yet; the module is added without it.` });
   }
 
@@ -738,6 +739,45 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
     place(`${path}/at`, n.at);
   });
 
+  // markets and stores (A10): each market is a market pack as the table imports one (market.js, `lintMarket`, with the module's own ids; the
+  // table puts the alias before them), each entry of `shops` a store to open from one of its templates, shown to nobody.
+  const markets = new Map();                       // id -> the market, migrated
+  const marketIds = new Set();
+  const packs = data.markets === undefined ? [] : list('markets', data.markets, TRADE_LIMITS.markets, 'markets') ?? [];
+  packs.forEach((raw, i) => {
+    const named = isRec(raw) && typeof raw.id === 'string' && ID.test(raw.id);
+    const path = `markets/${named ? raw.id : i}`;
+    if (named && marketIds.has(raw.id)) { say(path, 'its id is used twice.'); return; }
+    if (named) marketIds.add(raw.id);
+    if (isRec(raw) && raw.assets !== undefined) { say(path, 'a module\'s market carries no pictures of its own: take "assets" out and use "icon:<name>" for art.'); return; }
+    const doc = migrateMarket(structuredClone(raw)), bad = lintMarket(doc, marketEnv());
+    for (const p of bad.slice(0, 5)) say(path, p);
+    if (bad.length > 5) say(path, `and ${bad.length - 5} more problems with this market.`);
+    if (!bad.length) markets.set(doc.id, doc);
+  });
+  // A shop on the map in play is found by its area's id alone, so one id on two maps would put the store on both.
+  const areas = new Map();                         // area id -> the module's maps that have it
+  for (const [id, m] of maps) for (const a of m.doc.areas ?? []) areas.set(a.id, [...(areas.get(a.id) ?? []), id]);
+  const shops = data.shops === undefined ? [] : list('shops', data.shops, TRADE_LIMITS.shops, 'stores') ?? [];
+  taken('shops', shops);
+  shops.forEach((sh, i) => {
+    if (!isRec(sh)) return;
+    const path = `shops/${idOf(sh, i)}`;
+    closed(sh, KEYS.shop, path);
+    str(`${path}/name`, sh.name, TRADE_LIMITS.name, { required: false, label: 'a name' });
+    if (typeof sh.market !== 'string' || !marketIds.has(sh.market)) say(`${path}/market`, `the market ${quote(sh.market)} is not in this module.`);
+    else if (markets.has(sh.market) && !markets.get(sh.market).stores.some((t) => t.id === sh.template)) say(`${path}/template`, `${quote(sh.template)} is not a store of the market ${quote(sh.market)}.`);
+    const at = sh.at;
+    if (at === undefined) return;
+    if (!isRec(at)) { say(`${path}/at`, 'must be { map, area }.'); return; }
+    closed(at, ['map', 'area'], `${path}/at`);
+    if (typeof at.map !== 'string' || !own(data.maps, at.map)) say(`${path}/at`, `the map ${quote(at.map)} is not in this module.`);
+    else if (maps.has(at.map)) {
+      if (!maps.get(at.map).doc.areas?.some((a) => a.id === at.area)) say(`${path}/at`, `${quote(at.area)} is not a shop area of this map.`);
+      else if (areas.get(at.area).length > 1) say(`${path}/at`, `the shop area ${quote(at.area)} is on more than one map of this module (${areas.get(at.area).join(', ')}); give each map's area an id of its own.`);
+    }
+  });
+
   // route: the order of the map's places, where the order of its regions is not the order the party walks them
   if (data.route !== undefined) {
     const l = list('route', data.route, L.route, 'places');
@@ -924,7 +964,8 @@ export function readAdventureJson(input, opts = {}) {
 }
 
 // ---------- a module in a game (stage A2: docs/specs/adventure-module.md, Decisions 7 and 11) ----------
-//   moduleRecord(alias, unpacked, hash)       what `campaign { add }` carries: the module's id, edition, hash, title, credit and level range
+//   moduleRecord(alias, unpacked, hash)       what `campaign { add }` carries: the module's id, edition, hash, title, credit and level range, and
+//                                             its `markets` and `shops` for the table to bring in (engine/dm.js, `bringGoods`)
 //   rewriteAssets(data, ids)                  the data with the module's picture ids turned into the table's (`ids`: module id -> table id)
 //   itemOf(module, record, section, id)       one prepared item as the table has it: the module's, with the DM's `prep` edits over it
 //   fillStage(state, modules, action)         a `stage` action filled from the table's copies of its modules, as the server fills it
@@ -937,7 +978,8 @@ export function moduleRecord(alias, unpacked, hash) {
   const h = typeof hash === 'string' && SHA.test(hash) ? `sha256:${hash}` : hash;
   const l = m.licence ?? {};
   return { alias, id: m.id, version: m.version, hash: h, title: m.title, by: m.by,
-    licence: { name: l.name, attribution: l.attribution, ...(l.srd !== undefined ? { srd: l.srd } : {}) }, ...(isRec(m.level) ? { level: { start: m.level.start, min: m.level.min, max: m.level.max } } : {}) };
+    licence: { name: l.name, attribution: l.attribution, ...(l.srd !== undefined ? { srd: l.srd } : {}) }, ...(isRec(m.level) ? { level: { start: m.level.start, min: m.level.min, max: m.level.max } } : {}),
+    ...Object.fromEntries(['markets', 'shops'].filter((k) => unpacked?.data?.[k]?.length).map((k) => [k, structuredClone(unpacked.data[k])])) };
 }
 
 // The module's sections name pictures by the module's own ids (`a-gate`); the table keeps each picture in its store under an id of its
@@ -1201,7 +1243,7 @@ export function startAdventure(unpacked, seed = 7, opts = {}) {
     const DM = { role: 'dm' }, must = (res) => { if (!res.ok) throw new Error(res.error); };
     if (hb.records.length) must(apply(s, { type: 'setPacks', packs: hb.records.map(({ id, version, hash }) => ({ id, version, hash })) }, DM));
     for (const [k, v] of Object.entries(isRec(data.settings) ? data.settings : {})) if (k === 'level' || Object.hasOwn(SETTINGS, k)) must(apply(s, { type: 'setting', key: k, value: v }, DM));
-    must(apply(s, { type: 'campaign', add: moduleRecord(alias, { manifest }, opts.hash) }, { role: 'dm', server: true }));
+    must(apply(s, { type: 'campaign', add: moduleRecord(alias, { manifest, data }, opts.hash) }, { role: 'dm', server: true }));
     must(apply(s, fillStage(s, { [alias]: { manifest, data } }, { type: 'stage', begin: alias }), DM));
     return s;
   };
