@@ -364,7 +364,12 @@ export function setSwitch(s, e, key, on, ev) {
   if (on) x.active = true; else delete x.active;
   const problems = newProblems(e.sheet, sheet);
   problems.length === 0 || fail(`That can't be done. ${problems[0]}`);
-  const made = (from) => makeEntity(derive(from, { ...hpOpts(s), lost: e.abilLost }).record, { id: e.id, kind: 'pc', side: e.side, pos: e.pos });
+  // Both sides with what the DM set with `setSpeed` laid over them, as every other making from the sheet has it, so a Speed the DM set is not the item's to change.
+  const made = (from) => {
+    const x = makeEntity(derive(from, { ...hpOpts(s), lost: e.abilLost }).record, { id: e.id, kind: 'pc', side: e.side, pos: e.pos });
+    if (e.speedSet !== undefined) regrant(x, e.speedSet);
+    return x;
+  };
   const was = made(e.sheet), now = made(sheet), replaced = e.form ? [...FORM_FIELDS, ...(e.form.whole ? WHOLE_FIELDS : [])] : [];
   for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
     if (same(was[k], now[k]) || k === 'hp' || k === 'hands' || k === 'uses') continue;

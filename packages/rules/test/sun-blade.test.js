@@ -270,3 +270,20 @@ test("switched off while its owner is in a form, it is a hilt when the form ends
   shape();
   assert.deepEqual([hero(s).form, blade(s).off !== undefined, blade(s).dtype, blade(s).plus, hero(s).light], [undefined, true, "slashing", 0, undefined]);
 });
+
+test("a switch that grants a Speed leaves what the DM set with setSpeed alone, on and off", () => {
+  const wings = { ...ROD, id: "hb-glow-wings", name: "Glow Wings", grants: { speeds: { fly: 30 } } };
+  const data = { format: "hextable-pack", v: 1, pack: { id: "glow", name: "Glow", version: 1, license: "private", attribution: "us" }, items: [wings] };
+  using(overlayOf([data]), () => {
+    const s = field(fighter([{ id: "i1", item: "hb-glow-wings" }]));
+    light(s);
+    assert.equal(hero(s).speeds.fly, 30);
+    light(s, false);
+    assert.equal(hero(s).speeds.fly, undefined);
+    ok(apply(s, { type: "setSpeed", actor: "hero", mode: "fly", feet: 60 }, DM));
+    light(s);
+    assert.equal(hero(s).speeds.fly, 60);
+    light(s, false);
+    assert.deepEqual([hero(s).speeds.fly, hero(s).speedSet], [60, { fly: 60 }]);
+  });
+});
