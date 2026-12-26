@@ -8,6 +8,7 @@ import { healBarred } from "../src/modifiers.js";
 import { lintPack } from "../src/content/schema.js";
 import { SPELLS } from "../src/content/index.js";
 import { newGame } from "../src/scenario.js";
+import { view } from "../src/view.js";
 
 const DM = { role: "dm", userId: "dm" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -55,20 +56,45 @@ test("Chill Touch: no Hit Points are regained until the end of the caster's next
   const { s, r } = hitting("chill-touch");
   assert.ok(!r.events.some((e) => e.type === "manual"));
   assert.ok(healBarred(s, s.entities.m1));
-  const mend = () => ok(apply(s, { type: "mend", actor: "m1", amount: 1 }, DM));
+  // Healing in the game is barred: the goblin's own side cannot heal it (a Cure Wounds from the sorcerer stands in).
+  s.entities.hero.spells.push("cure-wounds");
+  const cure = () => { const g = structuredClone(s); turnOf(g, "hero"); g.entities.hero.slots = { 1: 2 }; return { g, r: ok(apply(g, { type: "cast", actor: "hero", spell: "cure-wounds", target: "m1", slot: 1 }, DM)) }; };
   const was = s.entities.m1.hp;
-  const blocked = mend();
-  assert.equal(s.entities.m1.hp, was);
-  assert.ok(!blocked.events.some((e) => e.type === "heal"));
-  assert.ok(blocked.events.some((e) => e.type === "note" && /can't regain Hit Points/.test(e.text)));
-  next(s);                                   // the casting turn ends: still barred
-  assert.ok(healBarred(s, s.entities.m1));
+  turnOf(s, "m1");
+  const barred = cure();
+  assert.equal(barred.g.entities.m1.hp, was);
+  assert.ok(!barred.r.events.some((e) => e.type === "heal"));
+  assert.ok(barred.r.events.some((e) => e.type === "note" && /can't regain Hit Points/.test(e.text)));
+  assert.ok(healBarred(barred.g, barred.g.entities.m1), "through the caster's next turn");
   turnOf(s, "hero");
-  assert.ok(healBarred(s, s.entities.m1), "through the caster's next turn");
   next(s);
   assert.ok(!healBarred(s, s.entities.m1));
-  mend();
+  const after = cure();
+  assert.ok(after.g.entities.m1.hp > was);
+});
+
+// Shown as any modifier is (view-zones.js): the DM has it on a foe, players have it on a creature of their own side.
+function shown(onFoe, spell, name, hook) {
+  const has = (g, viewer, target) => !!view(g, viewer).effects.find((x) => x.name === name)?.parts.some((p) => p.target === target && p.modifier?.on === hook);
+  assert.ok(has(onFoe, DM, "m1"), "the DM");
+  const own = hitting(spell, { target: "fighter" }).s;
+  assert.ok(has(own, DM, "fighter"), "the DM, on the party");
+  assert.ok(has(own, { role: "player", userId: "pat" }, "fighter"), "a player");
+}
+
+test("Chill Touch: the DM's Heal and Set HP still work, and the DM and players see the state", () => {
+  const { s } = hitting("chill-touch");
+  assert.ok(healBarred(s, s.entities.m1));
+  const was = s.entities.m1.hp;
+  ok(apply(s, { type: "mend", actor: "m1", amount: 1 }, DM));
   assert.equal(s.entities.m1.hp, was + 1);
+  ok(apply(s, { type: "setHp", actor: "m1", hp: 300 }, DM));
+  assert.equal(s.entities.m1.hp, 300);
+  shown(s, "chill-touch", "Chill Touch", "healing");
+});
+
+test("Shocking Grasp: the DM and players see the state", () => {
+  shown(hitting("shocking-grasp").s, "shocking-grasp", "Shocking Grasp", "opportunity");
 });
 
 test("Chill Touch: a natural 20 on a death save gives no Hit Point back", () => {

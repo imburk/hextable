@@ -329,11 +329,10 @@ function maximized(s, t, amount, r) {
   if (!(top > amount)) return null;
   return { amount: top, r: { ...r, dice } };
 }
-export function heal(s, t, amount, ev, r = null, f = null) {
+export function heal(s, t, amount, ev, r = null, f = null, byDM = false) {
   if (noAmount(t, amount, 'Healing', ev, f)) return;
-  // Chill Touch (#2195): "it can't regain Hit Points", from any source; the DM's Heal tool goes by the rules too (the DM ends the effect first to heal anyway). A creature at 0 that is neither Unconscious nor Stable has just
-  // been brought back from the dead (the DM's Set HP, a revive): it is not left alive with none.
-  if (healBarred(s, t) && !(t.hp <= 0 && !t.cond.unconscious && !t.cond.stable)) { noRegain(t, ev); return; }
+  // Chill Touch (#2195): "it can't regain Hit Points", from any source in the game. `byDM`: the DM's Heal and Set HP are not the creature regaining them, and a `revive` step gives the Hit Points it brings the dead back with.
+  if (!byDM && healBarred(s, t)) { noRegain(t, ev); return; }
   const most = maximized(s, t, amount, r);
   if (most) ({ amount, r } = most);
   const was = Math.max(0, t.hp);
@@ -1007,7 +1006,7 @@ export function revive(s, t, step, ev, f) {
   delete f.unrevived;
   t.dead = false; delete t.diedAt; t.hp = 0;
   ev.push({ type: 'note', id: t.id, ...(f.actor ? { actor: f.actor } : {}), text: `${name}: ${t.name} returns to life` });
-  heal(s, t, step.revive === 'max' ? t.maxHp : Math.min(step.revive, t.maxHp), ev, null, f);
+  heal(s, t, step.revive === 'max' ? t.maxHp : Math.min(step.revive, t.maxHp), ev, null, f, true);
   ev.push({ type: 'manual', actor, name, partial: true, text: `${name} brought ${t.name} back. The engine cannot tell whether ${t.name} died of old age (which the spell cannot undo) or lacks body parts (which it does not restore), and it does not take the diamond worth 300 GP or more that the spell consumes. The DM checks those: if the revival should not have worked, undo this cast; and the DM takes the diamond from the party's gear.` });
 }
 
