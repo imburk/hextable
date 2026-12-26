@@ -1009,6 +1009,12 @@ export function untouchedStarters(state) {
   });
 }
 
+// The starter valley's own foes, in the order it places them (scenario.js, which this module may not import: it imports the engine; a test keeps the two equal).
+export const STARTER_FOES = ['Goblin Warrior 1', 'Goblin Warrior 2', 'Goblin Warrior 3', 'Wolf 1', 'Skeleton 1', 'Skeleton 2'];
+// Is the map left the starter valley as a new table has it: not a module's, and on it exactly its own six foes, none hurt and none under a condition?
+const untouchedValley = (s, behind) => (s.map?.id === 'valley' || s.map?.id === 'valley-squares') && typeof s.map.from !== 'string' && behind.length === STARTER_FOES.length &&
+  behind.every((e, i) => e.name === STARTER_FOES[i] && e.hp === e.maxHp && !Object.keys(e.cond ?? {}).length);
+
 // The homebrew ids a sheet names that this table's rules do not have (`hb-<pack>-<name>`, as a value anywhere in the sheet). `validate` lets a sheet name
 // a homebrew subclass whose pack is not loaded (it plays without the features and the DM is told); a hero a module brings never does: never half-made.
 const HB_ID = /^hb-[a-z0-9]+(?:-[a-z0-9]+)+$/;
@@ -1090,6 +1096,7 @@ function begin(s, a, ctx, ev) {
   // Creatures that are not the party stay on the map left, and the engine keeps no map of creatures (until travel's parking): the DM is told
   // who is not kept, never left to find out.
   const behind = Object.values(s.entities).filter((e) => e.side !== 'party' && !e.dead);
+  const unplayed = untouchedValley(s, behind);                 // nothing of the DM's is lost with a new table's own valley: no note (#2200)
   if (from) {
     delete from.rec.delta.maps[from.id];       // the map left last goes to the end of the order, so the first kept is the oldest left
     from.rec.delta.maps[from.id] = { edition: a.left.edition, ops: leftOps };
@@ -1110,7 +1117,7 @@ function begin(s, a, ctx, ev) {
     }
   }
   handlers.loadMap(s, { type: 'loadMap', map: doc, ...(a.entry !== undefined ? { entry: a.entry } : {}) }, ctx, ev);
-  if (behind.length) ev.push({ type: 'manual', actor: null, name: 'Left behind', partial: true, text: `${behind.length === 1 ? 'One creature was' : `${behind.length} creatures were`} left on ${oldName} and ${behind.length === 1 ? 'is' : 'are'} not kept: ${behind.map((e) => e.name).join(', ')}. ${from ? `The map itself is kept as the party left it, in ${from.rec.title}.` : 'The map is not kept either.'} Stage or add them again if the party goes back.` });
+  if (behind.length && !unplayed) ev.push({ type: 'manual', actor: null, name: 'Left behind', partial: true, text: `${behind.length === 1 ? 'One creature was' : `${behind.length} creatures were`} left on ${oldName} and ${behind.length === 1 ? 'is' : 'are'} not kept: ${behind.map((e) => e.name).join(', ')}. ${from ? `The map itself is kept as the party left it, in ${from.rec.title}.` : 'The map is not kept either.'} Stage or add them again if the party goes back.` });
   for (const e of enc) { isRec(e) || fail('An encounter to stage is { encounter, creatures, name? }.'); stageEncounter(s, { ...e, map: target, again: false }, ev, alias); }
   if (sc) {
     if (s.scene) handlers.endScene(s, { type: 'endScene' }, ctx, ev);

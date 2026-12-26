@@ -1094,3 +1094,16 @@ test("a two-way rebase, without the edition the delta was made on, keeps every e
   const r2 = rebaseOnto(edit((m, d) => { d.maps = { other: d.maps.mill }; d.start.map = "other"; d.encounters = []; d.notes = []; }), delta);
   assert.match(r2.conflicts[0].sentence, /maps\/mill: the map is not in edition 1; how the party left it \(\d+ changes\) cannot be kept\./);
 });
+
+// #2200: a new table's own valley, with its six foes untouched, is left without a word; one the DM has played on still names who is left.
+test("Begin from the untouched starter valley says nothing of its foes; a hurt one is still named", () => {
+  const u = fresh(), mods = { "flooded-mill": modOf(u) };
+  const left = (hurt) => {
+    const s = newGame(7);
+    add(s, u);
+    if (hurt) s.entities.m1.hp -= 1;
+    return must(begin(s, mods, "flooded-mill", { map: "mill" })).events.filter((e) => e.type === "manual" && e.name === "Left behind").length;
+  };
+  assert.equal(left(false), 0);
+  assert.equal(left(true), 1);
+});

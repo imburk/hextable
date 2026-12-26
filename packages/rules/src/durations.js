@@ -454,6 +454,23 @@ export function roundStarted(s, ev) {
 // `of: 'caster'` (Conjure Fey: "until the start of your next turn" for a creature the spirit hits): the one that made the source, its master (`bond.to`); a source with no master is its own caster.
 const whose = (s, fx, p) => (p.ends.of === 'source' ? fx.source : p.ends.of === 'caster' ? s.entities[fx.source]?.bond?.to ?? fx.source : p.ends.who ?? p.target);
 
+// When a lasting effect held only by its parts ends, for the log (#2200: in place of "until its parts end"), read from the endings of the parts still on. `name(id)`: how the
+// reader's screen names a creature. '' when it cannot be told (the effect is gone, or whose turn it waits for is not known to the reader).
+export function partsEndWords(s, fx, name) {
+  const said = new Set();
+  for (const p of fx?.parts ?? []) {
+    if (p.ended) continue;
+    if (p.noCast || p.ends?.on === 'save') said.add('until a saving throw ends it');
+    else if (p.ends?.on === 'turnStart' || p.ends?.on === 'turnEnd') {
+      const id = whose(s, fx, p);
+      if (!s.entities?.[id]) return '';
+      said.add(`until the ${p.ends.on === 'turnStart' ? 'start' : 'end'} of ${name(id)}'s next turn`);
+    } else if (p.ends?.on === 'damaged') said.add(`until ${s.entities?.[p.target] ? name(p.target) : 'the creature'} takes damage`);
+  }
+  if (!fx?.parts?.some((p) => !p.ended)) return '';
+  return said.size === 0 ? 'until something ends it' : said.size <= 2 ? [...said].join(' and ') : 'each part for its own time';
+}
+
 // The repeated save of an ending (`ends.on: 'save'` at a turn boundary, and the one `ends.second` makes once): rolled with the part's own DC, a spell's as magical (another source's is not known), with Legendary Resistance's last word. Returns whether it succeeded.
 // A save repeated for magic that puts a creature to sleep is a save against that magic, as the first was (#1620, review of #1617): it carries the `sleep` key of the save that laid it, so that a creature that has come to be immune to
 // Exhaustion, or an elf's Trance, succeeds on the repeat as on the first. The key is on the part (#1628, DEBT T362: rolls.js `ending` keeps the first save's `sleep` on the part that repeats a save), so a homebrew spell's and a creature's

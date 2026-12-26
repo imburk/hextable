@@ -14,7 +14,7 @@ import { blockerFor, routedUses } from './objectstate.js';
 import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName, creatureType } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed, isWeapon, baked, weaponKey } from './shared/imbue.js';
-import { attackRefusal, handsFull, isUnloaded, reloadRefusal } from './shared/weapons.js';
+import { attackRefusal, handsFull, isUnloaded, reloadRefusal, weaponChange } from './shared/weapons.js';
 import { handsRow, handsHtml, handsPlace, heldFirst, drawFirst, onlyFirst } from './handsrow.js';
 import { heldItems, itemName, attuneMax, attuneProblem, switchUse } from './shared/derive.js';
 import { readLoot } from './shared/rewards.js';
@@ -631,8 +631,17 @@ export function castNote(e, sp, S = null, pick = null) {
   const save = /^save:(str|dex|con|int|wis|cha)$/.exec(sp.roll ?? '');
   return save ? `${save[1].toUpperCase()} save DC ${c.dc}` : '';
 }
+// A spell's few words as they are for this caster (#2200): a cantrip's dice at its level ("Cantrip Upgrade"; Eldritch Blast's beams), and a damage type still to be chosen said in words.
+export function shortNow(sp, level) {
+  const by = sp.level === 0 ? sp.def?.higher : null, reached = (t) => Object.keys(t ?? {}).map(Number).filter((l) => l <= level).sort((a, b) => b - a)[0];
+  let short = sp.short ?? '';
+  const dice = reached(by?.level), more = reached(by?.targets);
+  if (dice !== undefined) short = short.replace(/^\d+d\d+/, by.level[dice]);
+  if (more !== undefined && by.targets[more] > 1) short = `${short} x${by.targets[more]}`;
+  return short.replace(/ chosen$/, ', type you choose');
+}
 export function spellRow(S, e, id, { mode = null } = {}) {
-  const sp = SPELLS[id], what = sp.heal ? `heal ${sp.heal.dice}${sp.heal.addMod && e.abil ? signed(mod(e.abil[e.castAbil])) : ''}` : sp.short;
+  const sp = SPELLS[id], what = sp.heal ? `heal ${sp.heal.dice}${sp.heal.addMod && e.abil ? signed(mod(e.abil[e.castAbil])) : ''}` : shortNow(sp, e.level);
   const reach = rangeAt(sp.def, e.level), range = sp.aim === 'self' ? 'Self' : reach > 0 ? `${reach} ft` : '';
   const early = spellWhy(S, e, sp), issue = early ? null : rangeIssue(S, e, sp);
   return { id: `spell:${id}`, kind: 'spell', spell: id, label: sp.name, sub: [sp.level ? `Level ${sp.level}` : 'Cantrip', range, sp.def.concentration ? 'Concentration' : '', sp.def.ritual ? 'Ritual' : '', what, castNote(e, sp, S, mode?.kind === 'spell' && mode.id === id ? mode.choice : null)].filter(Boolean).join(' · '),
@@ -840,8 +849,17 @@ export function itemRows(S, e, { dm = false, mode = null } = {}) {
   for (const g of gear) if (g.held && !g.plain) g.note = TAKE_OFF;
   const names = [];
   // A quantity kept in a name ("Arrow x20", and what loot put there before #2087) is read as the count; Give and Drop still take the name as it is.
-  for (const n of also) { const { name, qty } = readLoot(n), t = names.find((x) => x.id === `name:${n}`); if (t) t.count += qty; else names.push({ id: `name:${n}`, label: name, count: qty, acts: hand.actsFor(n, false), note: '' }); }
-  return { uses, gear, also, names, light: carried ? lightRow(S, e, { dm }) : null, targets: hand.targets, time: hand.time, ground: hand.ground, any: carried || hand.ground.length > 0 };
+  for (const n of also) { const { name, qty } = readLoot(n), t = names.find((x) => x.id === `name:${n}`); if (t) t.count += qty; else names.push({ id: `name:${n}`, label: name, count: qty, acts: [...readyActs(S, e, n), ...hand.actsFor(n, false)], note: '' }); }
+  // #2200: the weapons it has ready to draw (`sheet.weapons`), each with Put away; a carried name that is a weapon has Ready, first of its buttons.
+  const ready = (e.sheet?.weapons ?? []).filter((id) => Object.hasOwn(CONTENT.weapons, id)).map((id) => ({ id: `weapon:${id}`, key: id, label: CONTENT.weapons[id].name,
+    acts: [{ id: `putaway:${id}`, label: 'Put away', why: weaponChange(S, e, id, false)?.why ?? '', send: { type: 'equip', actor: e.id, item: id, on: false } }] }));
+  return { uses, gear, also, names, ready, light: carried ? lightRow(S, e, { dm }) : null, targets: hand.targets, time: hand.time, ground: hand.ground, any: carried || ready.length > 0 || hand.ground.length > 0 };
+}
+
+// The Ready button of a carried name that is a weapon not yet ready (none for another thing, or a weapon that is ready already).
+function readyActs(S, e, name) {
+  const c = weaponChange(S, e, name, true);
+  return c?.id && !c.ready ? [{ id: `ready:${name}`, label: 'Ready', why: c.why, send: { type: 'equip', actor: e.id, item: name, on: true } }] : [];
 }
 
 // What a creature can do with what it carries and what lies by it (E17). `targets`: the creatures it can hand something to, as `passTargets` gives them (a player's state holds only the ones the
@@ -1034,7 +1052,7 @@ export function groupsFor(S, e, ctx, o = {}) {
       g.tip = !fight ? 'Standing instructions' : react.pending ? 'A question is waiting' : react.ok ? 'Ready' : react.free ? 'Standing instructions' : react.why; g.why = !fight || react.ok ? '' : react.why;
     } else if (id === 'items') {
       g.rows = groupRows(S, e, id, { ...o, inv });
-      const acts = [...inv.gear.flatMap((x) => x.acts), ...inv.names.flatMap((x) => x.acts), ...inv.ground.flatMap((p) => [...p.things, ...(p.all ? [p.all] : [])])];
+      const acts = [...inv.ready.flatMap((x) => x.acts), ...inv.gear.flatMap((x) => x.acts), ...inv.names.flatMap((x) => x.acts), ...inv.ground.flatMap((p) => [...p.things, ...(p.all ? [p.all] : [])])];
       g.offered = [...(inv.light && offered(inv.light) ? [inv.light] : []), ...filtered(inv.uses), ...acts.filter((a) => !a.why)];
       g.shown = fight ? g.offered.length > 0 : inv.any;
       g.tip = inv.any ? `${inv.gear.length + inv.names.length} carried${inv.uses.length ? ` · ${inv.uses.length} to use` : ''}` : 'Nothing carried';
@@ -1573,12 +1591,13 @@ export function initActionPanel(ctx) {
       it = { ...it, uses: it.uses.filter(offered), light: it.light && offered(it.light) ? it.light : null,
         gear: it.gear.map((g) => ({ ...g, acts: g.acts.filter((a) => !a.why) })).filter((g) => g.acts.length),
         names: it.names.map((n) => ({ ...n, acts: n.acts.filter((a) => !a.why) })).filter((n) => n.acts.length),
+        ready: it.ready.map((w) => ({ ...w, acts: w.acts.filter((a) => !a.why) })).filter((w) => w.acts.length),
         ground: it.ground.map((p) => ({ ...p, things: p.things.filter((x) => !x.why), all: p.all && !p.all.why ? p.all : null })).filter((p) => p.things.length) };
-      it.any = it.gear.length > 0 || it.names.length > 0 || it.ground.length > 0 || !!it.light;
+      it.any = it.gear.length > 0 || it.names.length > 0 || it.ready.length > 0 || it.ground.length > 0 || !!it.light;
     }
     const lightList = it.light ? [it.light] : [];
     const groundActs = it.ground.flatMap((p) => [...p.things, ...(p.all ? [p.all] : [])]);
-    const acts = [...it.gear.flatMap((g) => g.acts), ...it.names.flatMap((n) => n.acts), ...groundActs];
+    const acts = [...it.ready.flatMap((w) => w.acts), ...it.gear.flatMap((g) => g.acts), ...it.names.flatMap((n) => n.acts), ...groundActs];
     rowsBy.items = [...lightList, ...it.uses]; rowsBy.itemsGear = acts; rowsBy.itemsTargets = it.targets;
     if (giving && (giving.actor !== e.id || !acts.some((a) => a.id === giving.id && a.give && !a.why))) giving = null;
     const wid = (a) => `ap-w-${esc(a.id).replace(/[^\w-]/g, '_')}`;
@@ -1592,9 +1611,10 @@ export function initActionPanel(ctx) {
     const uses = it.uses.map((r) => { const on = picking?.id === r.id; return rowHtml(on ? { ...r, armed: true } : r) + (on ? picker(r, e) : ''); }).join('');
     const gear = it.gear.map((g) => carriedRow(g.key, g.label, g.sub, g.acts, g.note)).join('');
     const names = it.names.map((n) => carriedRow(n.id, n.label, n.count > 1 ? `x${n.count}` : '', n.acts, '')).join('');
+    const ready = it.ready.map((w) => carriedRow(w.id, w.label, '', w.acts, '')).join('');
     const ground = it.ground.map((p) => `<div class="ap-row ap-gear info" data-pile="${esc(p.object)}"><span class="ap-top"><span class="ap-t">${esc(p.label)}</span>${p.unseen ? '<span class="ap-chip">Not seen by the players</span>' : ''}</span>${
       p.things.map((x) => `<span class="ap-line"><span>${esc(x.label)}</span>${btn({ ...x, label: 'Pick up' }, wid(p.things[0]))}</span>`).join('')}${p.all ? `<span class="ap-acts">${btn(p.all, wid(p.things[0]))}</span>` : ''}${timeLine}${why(p.things.slice(0, 1))}</div>`).join('');
-    setHtml(panes.items, `${lightList.length ? `<h4 class="ap-head">Light</h4><div class="ap-list">${lightList.map(rowHtml).join('')}</div>` : ''}${hands ? handsHead(S, e) : ''}${it.uses.length ? `<h4 class="ap-head">Use</h4><div class="ap-list">${uses}</div>` : ''}${gear || names ? `<h4 class="ap-head">Carried</h4><div class="ap-list">${gear}${names}</div>` : ''}${
+    setHtml(panes.items, `${lightList.length ? `<h4 class="ap-head">Light</h4><div class="ap-list">${lightList.map(rowHtml).join('')}</div>` : ''}${hands ? handsHead(S, e) : ''}${it.uses.length ? `<h4 class="ap-head">Use</h4><div class="ap-list">${uses}</div>` : ''}${ready ? `<h4 class="ap-head">Weapons ready</h4><div class="ap-list">${ready}</div>` : ''}${gear || names ? `<h4 class="ap-head">Carried</h4><div class="ap-list">${gear}${names}</div>` : ''}${
       ground ? `<h4 class="ap-head">On the ground here</h4><div class="ap-list">${ground}</div>` : ''}${!it.any ? `<p class="ap-why-line">${fight ? 'Nothing to do with what you carry now.' : 'Nothing carried.'}</p>` : ''}`);
   }
 

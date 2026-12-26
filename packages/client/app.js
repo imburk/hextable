@@ -63,7 +63,8 @@ import { seenState } from './linkquality.js';
 import { sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { faceSum } from './shared/rng.js';
-import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords, blockedDoor, imbuedAttack, lightRow } from './actionpanel.js';
+import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords, blockedDoor, imbuedAttack, lightRow, shortNow } from './actionpanel.js';
+import { partsEndWords } from './shared/durations.js';
 import { initAskRoll } from './askroll.js';
 import { initGivePanel, spawnHint, removeAsk, canRename, renameAction } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
@@ -88,7 +89,7 @@ import { pastEdge } from './tilepick.js';       // #2035
 import { foeFigure, pastWayWords, otherStorey, wayStep, STEP_CLOSER_WORDS, PAST_FAR_WORDS } from './tilepick.js';       // #2009, #2103, #2108
 import { crosses, distToSegment, objectHexes, objectSegment } from './shared/walls.js';       // #2103
 import { initHandouts } from './handouts.js';
-import { askedToHaggle, boughtWords, dmShop, echoesOf, initShop, jointWords, quotedWords, shopWords, soldWords, tookWords } from './shop.js';
+import { askedToHaggle, boughtWords, dmShop, echoesOf, initShop, jointWords, purseText, quotedWords, shopWords, soldWords, tookWords } from './shop.js';
 import { initShopsDM } from './shops-dm.js';
 import { initMarkets } from './markets.js';
 import { middleOf, outlines } from './shopareas.js';
@@ -604,7 +605,7 @@ function preview(e, a) {
   if (a.type === 'attack' || a.type === 'hitWall') { const x = e.attacks?.find((y) => y.id === a.attack); dice.push(20); what = x?.name ?? e.actions?.find((y) => y.id === a.attack)?.name ?? 'Attack'; if (x) { const w = imbued(S, e, x); sub = `${signed(w.bonus)} to hit, ${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')} on a hit`; } }
   else if (a.type === 'act') { const def = e.actions?.find((d) => d.id === a.action), p = def ? actionProfile(def) : null; what = p?.name ?? 'Action'; if (p?.roll === 'melee' || p?.roll === 'ranged') dice.push(20); from(p?.short); sub = p?.short ?? ''; }
   else if (a.type === 'again') { const sp = SPELLS[S.effects?.find((x) => x.id === a.effect)?.spell]; what = sp ? `${sp.name} again` : 'Spell'; from(sp?.short); sub = sp?.long ?? ''; }
-  else if (a.type === 'cast') { const sp = SPELLS[a.spell]; what = sp?.name ?? 'Spell'; if (/spell attack/.test(sp?.long ?? '')) dice.push(20); from(sp?.heal ? sp.heal.dice : sp?.short); sub = sp?.long ?? ''; }
+  else if (a.type === 'cast') { const sp = SPELLS[a.spell]; what = sp?.name ?? 'Spell'; if (/spell attack/.test(sp?.long ?? '')) dice.push(20); from(sp?.heal ? sp.heal.dice : sp && shortNow(sp, e.level)); sub = sp?.long ?? ''; }
   else if (a.type === 'feature') { const f = e.feats?.find((y) => y.id === a.feature); what = f?.name ?? 'Feature'; from(JSON.stringify(f?.action?.effects ?? '')); sub = f?.text ?? ''; }
   else if (a.type === 'secondWind') { what = 'Second Wind'; dice.push(10); sub = `heal 1d10+${e.level}`; }
   else { dice.push(20); what = a.type === 'check' ? `${(a.skill ?? a.ability ?? '').replace(/-/g, ' ')} check` : a.type === 'search' ? (a.mode === 'study' ? 'Study' : a.mode === 'aura' ? 'Aura' : 'Search') : a.type === 'hide' ? 'Hide' : 'Check'; }
@@ -1046,7 +1047,10 @@ function words(ev) {
     case 'inspired': return [ev.on ? `${n(ev.id)} has Heroic Inspiration${ev.why ? ` (${ev.why})` : ''}.` : `${n(ev.id)} no longer has Heroic Inspiration${ev.why ? ` (${ev.why})` : ''}.`];
     case 'manual': return [manualLine(ev), 'head'];       // #2102: "Knock: Knock:" no more
     case 'zoneMoved': return [`${n(ev.by)} moves ${ev.name}${ev.met ? ` into ${n(ev.met)}` : ''}.`];
-    case 'effectStart': return [`${ev.name} takes hold${ev.conc ? ` (${n(ev.source)} is concentrating)` : ''}: ${ev.lasts}.`];
+    case 'effectStart': {       // #2200: "until its parts end" is said as when it ends, while the effect is there to read; else not at all
+      const lasts = ev.lasts === 'until its parts end' ? partsEndWords(S, (S.effects ?? []).find((x) => x.id === ev.fx), n) : ev.lasts;
+      return [`${ev.name} takes hold${ev.conc ? ` (${n(ev.source)} is concentrating)` : ''}${lasts ? `: ${lasts}` : ''}.`];
+    }
     case 'effectEnd': return [effectEndWords(ev)];      // #1907: spent or out of time reads as one plain sentence
     case 'concentration': return [`${n(ev.id)} rolls to keep Concentration on ${ev.name}: ${ev.total} vs DC ${ev.dc}. ${ev.success ? 'Held.' : 'Lost.'}`];
     case 'stood': return [`${n(ev.id)} stands up${ev.free ? '' : ' (half their Speed)'}.`];
@@ -1131,7 +1135,7 @@ function words(ev) {
     case 'item': if (ev.auto) return [`${n(ev.id)}'s ${ev.item} is switched off.`];
       return [`${n(ev.id)} uses ${ev.item}: ${ev.use}${ev.target ? ` on ${n(ev.target)}` : ''}${ev.charges !== undefined ? ` (${ev.charges}/${ev.max} charges left)` : ''}${ev.consumed ? ', used up' : ''}.`];
     case 'shield': return [`${n(ev.id)} ${ev.on ? 'takes up' : 'puts away'} their ${ev.item ?? 'Shield'}.`];
-    case 'equip': return [`${n(ev.id)} ${ev.on ? 'readies' : 'puts away'} ${ev.item}${ev.minutes ? ` (${ev.minutes === 1 ? '1 minute' : ev.minutes + ' minutes'})` : ''}.`];
+    case 'equip': return [`${n(ev.id)} ${ev.on ? 'readies' : 'puts away'} ${Object.hasOwn(CONTENT.weapons, ev.key) ? `${/^[aeiou]/i.test(ev.item) ? 'an' : 'a'} ` : ''}${ev.item}${ev.minutes ? ` (${ev.minutes === 1 ? '1 minute' : ev.minutes + ' minutes'})` : ''}.`];
     case 'attuning': return [ev.cleared ? `${n(ev.id)} no longer means to attune to anything.` : ev.end ? `${n(ev.id)} will end their Attunement to ${ev.item} at the next Short Rest.` : `${n(ev.id)} will attune to ${ev.item} at the next Short Rest.`];
     case 'attuned': return [ev.failed ? `${n(ev.id)} couldn't ${ev.end ? 'end the Attunement to' : 'attune to'} ${ev.item}: ${ev.failed}` : `${n(ev.id)} ${ev.end ? 'is no longer attuned to' : 'is now attuned to'} ${ev.item}.`];
     case 'light': return [ev.bright || ev.dim ? `${n(ev.id)} carries ${ev.name ? `a ${ev.name.toLowerCase()}` : 'a light'}.` : `${n(ev.id)}'s light goes out.`];
@@ -2601,7 +2605,7 @@ function renderSheet() {
     ${isDM() && missingText(e) ? `<p class="note" id="sheet-subclass-missing">${esc(missingText(e))}</p>` : ''}
     ${CLS.sheetBanner(e)}
     ${sec('abilities', 'Abilities and skills', `
-    <div class="facts">${e.inspired ? '<span class="insp" id="sheet-inspired" title="Heroic Inspiration: reroll any die right after rolling it">\u2605 Inspired</span>' : ''}<span>HP ${e.hp} / ${e.maxHp}${e.tempHp > 0 ? ` (+${e.tempHp} temporary)` : ''}</span><span id="sheet-ac">AC ${acLine(e)}</span><span>Speed ${e.speed} ft</span><span>Initiative ${signed(e.initBonus ?? mod(e.abil.dex))}</span><span>Proficiency ${signed(e.prof)}</span>${xpFact(e)}</div>
+    <div class="facts">${e.inspired ? '<span class="insp" id="sheet-inspired" title="Heroic Inspiration: reroll any die right after rolling it">\u2605 Inspired</span>' : ''}<span>HP ${e.hp} / ${e.maxHp}${e.tempHp > 0 ? ` (+${e.tempHp} temporary)` : ''}</span><span id="sheet-ac">AC ${acLine(e)}</span><span>Speed ${e.speed} ft</span><span>Initiative ${signed(e.initBonus ?? mod(e.abil.dex))}</span><span>Proficiency ${signed(e.prof)}</span>${xpFact(e)}${(mine(e) || isDM()) && (e.kind === 'pc' || e.coins) ? `<span id="sheet-coins">Coins: ${esc(e.coins ? purseText(e) : 'none')}</span>` : ''}</div>
     <div class="stats">${abil}</div>
     ${isDM() && e.sheet && dmLine(e.sheet, tableRule(S.settings)) ? `<p class="note" id="sheet-scores-line">${esc(dmLine(e.sheet, tableRule(S.settings)))}</p>` : ''}
     ${e.sheet && dmArmourLine(e.sheet) ? `<p class="note" id="sheet-armour-training">${esc(dmArmourLine(e.sheet))}.</p>` : ''}
