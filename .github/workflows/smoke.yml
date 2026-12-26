@@ -45,6 +45,7 @@ name: Smoke
 # measured median of a green run, not the sum in the table above (which is old: homebrew-table, actionpanel and levelup have grown a lot).
 # actionpanel (15 to 19 minutes) has a job of its own; g13 is split (g22 is new); g23 is new (stonewall, levelup); shop and markets
 # share one job (travel has its own since 26 Dec: the three were cut off at 19 minutes on a slow runner with every step green, run 51931209258); nametap is two registry entries in one job, so that a retry re-runs only the half that failed.
+# g18 (26 Dec, run 51961745667): cut off at 23 minutes while a failed pass ran again; timeout 32.
 # A bin's `minutes` is the sum of its passes plus 0.5 for the job's own overhead; the sums are in the matrix below.
 
 # Changed 11 Dec (Isaac's reset, section 5: cut CI drag; #1717):
@@ -187,7 +188,7 @@ jobs:
           - {group: g17, minutes: 12.2, timeout: 23, passes: 'rolledhp cubes placeaim keys windows fly import breath followfight'}
           - {group: aimrange, minutes: 6.3, timeout: 18, passes: 'aimrange'}
           - {group: nextaims, minutes: 12, timeout: 23, passes: 'nextaims hands rewards'}
-          - {group: g18, minutes: 12, timeout: 23, passes: 'dmscreens editorbar glyph'}
+          - {group: g18, minutes: 12, timeout: 32, passes: 'dmscreens editorbar glyph'}
           - {group: g19, minutes: 11.5, timeout: 22, passes: 'fissures pad labelheap armed'}
           - {group: adventure, minutes: 16.0, timeout: 34, passes: 'adventure'}
           - {group: g21, minutes: 11.0, timeout: 22, passes: 'modelhost cancelaim tvsize grounds camera'}

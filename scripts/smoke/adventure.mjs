@@ -769,7 +769,7 @@ async function nightPass(browser, url, label, opts) {
       });
       await run.do('the valley\'s own goblins and wolf leave no "Left behind" card on the new table', async () => {
         const cards = await D((st) => (st.todo?.cards ?? []).map((c) => c.name));
-        if (!cards.includes('Left behind')) throw new Error(`the engine's own note is not in the state any more (${cards.join()}): the client's filter is not needed; take it out`);
+        if (cards.includes('Left behind')) throw new Error(`the engine notes the untouched valley's own foes (${cards.join()})`);       // #2200: the engine says nothing of an untouched valley; the client's filter (todo.js) still takes out the note of one partly played, and of a table saved before
         await openMenu(dm, ['dm']);
         if (/Left behind/.test(await dm.evaluate(() => document.getElementById('todo-mount')?.innerText ?? '')) || await shown(dm, '#todo-mount')) throw new Error('the card is shown');
         if (/to-do card/.test(await dm.evaluate(() => document.getElementById('menu-waiting')?.innerText ?? ''))) throw new Error('the badge counts it');
