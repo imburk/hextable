@@ -1042,7 +1042,7 @@ export async function paster(browser, url, label, opts, tag) {
   await scenario(label, async (run) => {
     const ctx = await browser.newContext(opts);
     try {
-      if (tag === 'desktop') await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
       await ctx.addInitScript(stillInit);
       const page = await ctx.newPage();
       run.watch(page);
@@ -1064,7 +1064,8 @@ export async function paster(browser, url, label, opts, tag) {
         await page.fill('#ai-request', 'A burst of green fire');
         await page.click('#ai-copy');
         await wait(page, () => document.querySelector('#ai-copied').textContent !== '', null, 10000);
-        const text = await page.evaluate((clip) => (clip ? navigator.clipboard.readText() : document.querySelector('#ai-byhand').value), tag === 'desktop');
+        // The text is on the clipboard, or (a browser that would not copy it) in the box to be copied by hand.
+        const text = await page.evaluate(() => document.querySelector('#ai-byhand').value || navigator.clipboard.readText());
         if (!(text.includes('A burst of green fire') && text.includes('"$defs"') && text.includes('hb-my-homebrew-'))) throw new Error(text.slice(0, 400));
         await fits('the instructions'); await shot(page, `ai-copied-${tag}`);
       });
