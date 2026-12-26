@@ -7,7 +7,7 @@
 // #2090: where someone should stay where they are (`stayPut`), the walk is put together from `follow` actions, one hero at a time, instead.
 import { aloft, apply, moveOptions, ownerOf, up } from './shared/engine.js';
 import { gridOf } from './shared/grid.js';
-import { under } from './shared/space.js';
+import { FT, under } from './shared/space.js';
 
 const byMarch = (a, b) => (a.march ?? Infinity) - (b.march ?? Infinity);
 const parties = (S) => Object.values(S.entities).filter((x) => x.side === 'party' && !x.dead && x.pos).sort(byMarch);
@@ -50,7 +50,8 @@ export function noteAsked(asked, ev) {
 }
 
 // #2090 (dress rehearsal KT53, item 3): a walk marched heroes already in the yard back out through the gate pits to line up behind a new leader, and set Follow again on one 30 ft below. Who a walk leaves where they are:
-//  'there': apart from the leader (more than WITH_LEADER cells) and at least as near the destination, on its level. One beside the leader is in its column and walks with it, a step ahead or not.
+//  'there': apart from the leader (more than WITH_LEADER cells), on the destination's level, and by the way to walk (#2204: not the straight line, which goes through walls) at least as near the destination as the leader is,
+//           and no farther from it than from the leader. One beside the leader is in its column and walks with it, a step ahead or not.
 //  'level': does not follow this leader yet and is on another level than it.
 //  'way': does not follow this leader yet and has no way to where it stands (the engine's own `moveOptions`); a leader off the ground is not asked.
 // One who already follows this leader, on a stair or round a corner, keeps following: how far it keeps up is the engine's. [{ id, why }], in marching order.
@@ -59,6 +60,21 @@ const walkers = (S, leader) => parties(S).filter((x) => x.id !== leader.id && up
 export function stayPut(S, leader, to) {
   if (!S?.map?.levels || !leader?.pos || !to) return [];
   const G = gridOf(S.map), level = (p) => under(S.map, p)?.level.id, mid = level(leader.pos), end = level(to);
+  // The feet of `x`'s way to a place, by the engine's own `moveOptions` (of the column's places, the one nearest the height asked), no further than `ceiling`; Infinity where it has none.
+  const ways = (x, ceiling) => { try { return [...moveOptions(S, x, ceiling === undefined ? {} : { ceiling }).values()]; } catch { return []; } };
+  const feet = (reach, x, p) => {
+    if (x.pos.q === p.q && x.pos.r === p.r && (x.pos.z ?? 0) === (p.z ?? 0)) return 0;
+    let best = null;
+    for (const v of reach) if (v.h.q === p.q && v.h.r === p.r && (!best || Math.abs((v.h.z ?? 0) - (p.z ?? 0)) < Math.abs((best.h.z ?? 0) - (p.z ?? 0)))) best = v;
+    return best ? best.cost : Infinity;
+  };
+  let lead;                                                                                  // the leader's own way there, worked out once and only when asked
+  const nearer = (x) => {
+    lead ??= feet(ways(leader), leader, to);
+    if (!Number.isFinite(lead) || G.dist(x.pos, to) * FT > lead) return false;               // no way takes fewer feet than the straight one
+    const reach = ways(x, lead + FT), there = feet(reach, x, to);                            // one foot step over, so that a place past what matters is told apart from one at it
+    return there <= lead && there <= feet(reach, x, leader.pos);
+  };
   const wayTo = (x) => {
     if (aloft(S, leader)) return true;
     let reach; try { reach = moveOptions(S, x); } catch { return true; }
@@ -68,7 +84,7 @@ export function stayPut(S, leader, to) {
   for (const x of walkers(S, leader)) {
     const apart = G.dist(x.pos, leader.pos), on = level(x.pos);
     let why = '';
-    if (apart > WITH_LEADER && on === end && G.dist(x.pos, to) <= G.dist(leader.pos, to)) why = 'there';
+    if (apart > WITH_LEADER && on === end && nearer(x)) why = 'there';
     else if (x.follow !== leader.id) {
       if (on !== mid && !(apart <= WITH_LEADER && Math.abs((x.pos.z ?? 0) - (leader.pos.z ?? 0)) <= 5)) why = 'level';
       else if (!wayTo(x)) why = 'way';
