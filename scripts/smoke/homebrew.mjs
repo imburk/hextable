@@ -1050,7 +1050,7 @@ export async function builder(browser, url, label, opts, tag) {
 }
 // ---------- the magic item builder (issue #2205, docs/specs/homebrew.md, row B13) ----------
 // A DM in a solo game makes two items with the form alone (a +2 weapon in a tap; a charged item that casts a spell, with a change while carried), saves them to a pack,
-// and gives both to a hero with the Give control, where the hero wields the one and uses the other on the Items tab: the engine casts the spell and takes a charge.
+// and gives both to a hero with the Give control, where the hero wields the one and uses the other under Item: the engine casts the spell and takes a charge.
 // An item is opened again and saved. No sideways scrolling, no control under 44 px, on a phone with touch and at desktop size.
 export async function itemMaker(browser, url, label, opts, tag) {
   await scenario(label, async (run) => {
@@ -1144,7 +1144,7 @@ export async function itemMaker(browser, url, label, opts, tag) {
         const got = (await held()).map((x) => x.item);
         if (!got.includes('hb-my-homebrew-ember-lantern') || !got.includes('hb-my-homebrew-tidecaller')) throw new Error(JSON.stringify(got));
       });
-      await run.do('the hero wields the weapon and uses the item on the Items tab: a charge is spent and False Life is cast', async () => {
+      await run.do('the hero wields the weapon and uses the item under Item: a charge is spent and False Life is cast', async () => {
         const all = await held(), key = (id) => all.find((x) => x.item === id).id, lamp = key('hb-my-homebrew-ember-lantern'), blade = key('hb-my-homebrew-tidecaller');
         await panelTab(page, 'items');
         await press(`#ap-items [data-gact="equip:${blade}"]`);
