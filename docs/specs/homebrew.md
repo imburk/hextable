@@ -1379,8 +1379,9 @@ smoke run is in the pass `homebrew-choice`, since a pass of its own needs a job 
   is under More options. The keys an item cannot grant (`ITEM_NO_GRANTS`) are not offered.
 - **The tier is worked out** from `lintEntry` (an `auto` item that gives nothing is `manual`) and `readEntry` (a step by hand, or anything listed for the DM, is `assist`). A worn
   item has no by-hand step in the vocabulary, so a tick, "the description says more than the form does", makes it `assist`.
-- **Reaching a hero** uses what there was: DM tools, **Give** (the item is found by name; a weapon or armor made from any one asks which), then **Items** on the hero to wear or
-  hold it, attune to it before a Short Rest, and use it.
+- **Reaching a hero** uses what there was: DM tools, **Creatures**, **Give item** (the item is found by name; a weapon or armor made from any one asks which), then **Item** on the
+  hero to wear or hold it and use it; one that needs attunement is asked for there (**Attune**) and done at the next Short Rest.
+- **A draft's reading** says what is not chosen or filled in yet (a spell, an effect, a list of classes or weapons, an amount); the form takes it out of the copy `readEntry` is given.
 - **Not built:** Try it (the dry run plays spells only), pasting an item from an AI, and builders for monsters, feats and objects.
 
 ## Build notes: B15, operator controls and the lobby line (#2206)

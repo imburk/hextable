@@ -48,4 +48,6 @@ details.pm-entries > summary, details.pm-entry > summary { list-style: none; } d
 .ib-change { display: grid; gap: 4px; } .ib-change > button { justify-self: end; }
 .ib-scores { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px 8px; align-items: end; }
 .ib .row { flex-wrap: wrap; }
+/* The picker of a saved item has the whole row: its choices are "name \00b7 pack". */
+.ib .sb-field:has(> [data-at="which"]) { grid-column: 1 / -1; }
 #dm-homebrew button { min-height: 44px; }

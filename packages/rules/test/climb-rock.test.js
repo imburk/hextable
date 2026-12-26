@@ -89,6 +89,18 @@ test("a party walk keeps to the cellar: nobody takes the yard above as a short c
   for (const e of Object.values(s.entities)) assert.equal(e.pos.z, -30, `${e.id} is in the cellar`);
 });
 
+test("a Large creature that straddles a hole over a cellar moves without a fault", () => {
+  const all = [-2, -1, 0, 1, 2, 3].flatMap((r) => row(-4, 4, r));
+  const s = on(newMap({ id: "gap", name: "The gap", starts: [{ q: -3, r: 0 }], levels: [
+    { id: "ground", name: "Ground", z: 0, tiles: tiles(all.filter(([q, r]) => !(r === 0 && (q === 0 || q === 1)))) }, { id: "cellar", name: "Cellar", z: -30, tiles: tiles(all) }] }));
+  const ogre = ok(apply(s, { type: "spawn", monster: "ogre", at: at(-2, 0, 0), name: "Ogre" }, DM)).events[0].id;
+  ok(apply(s, { type: "place", actor: ogre, to: at(0, 0, 0) }, DM));
+  assert.doesNotThrow(() => moveOptions(s, s.entities[ogre]));
+  assert.ok([...moveOptions(s, s.entities[ogre]).values()].every((v) => v.h.z === 0), "and it does not climb down through the rock");
+  const to = [...moveOptions(s, s.entities[ogre]).values()].find((v) => v.canStop).h;
+  ok(apply(s, { type: "move", actor: ogre, to: { q: to.q, r: to.r, z: to.z ?? 0 } }, DM));
+});
+
 // ---------- the maps that ship ----------
 const dir = new URL("../src/content/maps/", import.meta.url), mill = new URL("../../../examples/adventures/flooded-mill/maps/", import.meta.url);
 const shipped = async () => [

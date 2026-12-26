@@ -1062,7 +1062,7 @@ export async function builder(browser, url, label, opts, tag) {
 }
 // ---------- the magic item builder (issue #2205, docs/specs/homebrew.md, row B13) ----------
 // A DM in a solo game makes two items with the form alone (a +2 weapon in a tap; a charged item that casts a spell, with a change while carried), saves them to a pack,
-// and gives both to a hero with the Give control, where the hero wields the one and uses the other on the Items tab: the engine casts the spell and takes a charge.
+// and gives both to a hero with the Give control, where the hero wields the one and uses the other under Item: the engine casts the spell and takes a charge.
 // An item is opened again and saved. No sideways scrolling, no control under 44 px, on a phone with touch and at desktop size.
 export async function itemMaker(browser, url, label, opts, tag) {
   await scenario(label, async (run) => {
@@ -1114,6 +1114,8 @@ export async function itemMaker(browser, url, label, opts, tag) {
       await run.do('a charged item casts a spell: the missing spell is named under its field, and a change while carried is added', async () => {
         await page.selectOption(at('which'), 'new'); await press('#ib [data-make="charged"]');
         await page.fill(at('name'), 'Ember Lantern');
+        const half = await page.textContent('#ib-reading');
+        if (!/spell it casts is not chosen yet/.test(half) || /unreadable|does not know that spell/.test(half)) throw new Error(half);
         await press('#ib-save');
         if (!/Spell it casts is not chosen yet/.test(await page.textContent('#ib-activate-0-spell-err'))) throw new Error(await page.textContent('#ib .sb-form'));
         await page.selectOption(at('activate[0].spell'), 'false-life');
@@ -1133,6 +1135,8 @@ export async function itemMaker(browser, url, label, opts, tag) {
       await run.do('an item opened again holds what was saved, and a change makes the next version', async () => {
         await press('#ib .pm-close'); await openTab(page, 'dm'); await press('#ib-open');
         await page.selectOption(at('which'), 'my-homebrew/hb-my-homebrew-ember-lantern');
+        const share = await page.$eval(at('which'), (x) => x.getBoundingClientRect().width / x.closest('.sb-grid').getBoundingClientRect().width);
+        if (share < 0.99) throw new Error(`the picker has ${share} of its row`);
         if (await page.inputValue(at('activate[0].spell')) !== 'false-life' || await page.inputValue(at('grants.modifiers[0].value')) !== '1') throw new Error('not what was saved');
         if (await page.$('#ib [data-make]')) throw new Error('a saved item offers to be overwritten by a make');
         await page.selectOption(at('rarity'), 'rare'); await save(3);
@@ -1152,7 +1156,7 @@ export async function itemMaker(browser, url, label, opts, tag) {
         const got = (await held()).map((x) => x.item);
         if (!got.includes('hb-my-homebrew-ember-lantern') || !got.includes('hb-my-homebrew-tidecaller')) throw new Error(JSON.stringify(got));
       });
-      await run.do('the hero wields the weapon and uses the item on the Items tab: a charge is spent and False Life is cast', async () => {
+      await run.do('the hero wields the weapon and uses the item under Item: a charge is spent and False Life is cast', async () => {
         const all = await held(), key = (id) => all.find((x) => x.item === id).id, lamp = key('hb-my-homebrew-ember-lantern'), blade = key('hb-my-homebrew-tidecaller');
         await panelTab(page, 'items');
         await press(`#ap-items [data-gact="equip:${blade}"]`);

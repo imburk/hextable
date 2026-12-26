@@ -736,7 +736,7 @@ export function moveOptions(s, e, opts = {}) {
   // The cheapest way found to each place, and the game as it would stand there (the approximation above).
   const dist = new Map([[key(e.pos), 0]]), layout = new Map([[key(e.pos), s]]);
   // A big creature over the edge of a hole (`straddles`) stands on the floor under its other hexes: the level it walks from.
-  const stoodAt = holdFloor(s, e)?.level;
+  const hold = holdFloor(s, e), stoodAt = hold?.level;
   const steps = (from) => {
     const out = [], here = groundOf(from)?.level ?? (from === e.pos ? stoodAt : undefined);
     const fromKey = key(from), there = checked ? layout.get(fromKey) : null;
@@ -798,7 +798,7 @@ export function moveOptions(s, e, opts = {}) {
             // The setting is off and it has no Climb Speed: only a kit, and only the climb from the pit's bottom up to its rim (the pit's depth), not a taller face beside it.
             if (barred && !(fromPit && sf.z - from.z <= (map.objects.find((o) => o.sunk && o.level === here.id && col(o.at) === col(from))?.sunk ?? 0))) continue;
             // Climbing: up a face to a ledge, or down from one (walls.js `climbable`: no floor, rock or wall in the way).
-            const own = { level: here, tile: columnOf(from).find((x) => x.level === here)?.tile, z: from.z };
+            const own = { level: here, tile: columnOf(from).find((x) => x.level === here)?.tile ?? hold?.tile, z: from.z };      // over a hole, the floor that holds it
             if (dz > 0 ? !climbable(map, B, from, own, n, sf, columnOf(from)) : !climbable(map, B, n, sf, from, own, column, true)) continue;
             const extra = up_ * (climbSpeed > 0 ? 1 : 2);
             out.push({ h, cost: terrain * FT + extra, max: limit.climb, flat: terrain, extra, diag });

@@ -199,21 +199,32 @@ test('plan: the DM\'s walk leaves a hero at the destination where it is, sets Fo
 });
 
 // #2204 (dress rehearsal 26 Dec, M1): a hero 3 hexes from the leader was told "stays put: already there" while the others walked 10 hexes off round a corner: the measure was a straight line, through the walls.
-test('stayPut: near the destination is measured by the way to walk, not the straight line through a wall', () => {
-  const s = newGame(7), tiles = {};
-  // A passage that doubles back: out along r = 0, across at q = 12, back along r = 2. The rows between are not there.
-  for (let q = 0; q <= 12; q++) tiles[`${q},0`] = { t: 'stone' };
-  for (let q = -1; q <= 12; q++) tiles[`${q},2`] = { t: 'stone' };
-  tiles['12,1'] = { t: 'stone' };
-  s.map = { ...s.map, levels: [{ id: 'ground', name: 'Ground', z: 0, tiles }], walls: [], objects: [], regions: [] };
+// The valley's heroes on a bare floor of `cells`.
+const floor = (cells, places) => {
+  const s = newGame(7);
+  s.map = { ...s.map, levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: Object.fromEntries(cells.map(([q, r]) => [`${q},${r}`, { t: 'stone' }])) }], walls: [], objects: [], regions: [] };
   for (const [id, x] of Object.entries(s.entities)) if (x.side !== 'party') delete s.entities[id];
-  const at = (id, q, r) => { s.entities[id].pos = { q, r, z: 0 }; };
-  at('fighter', 0, 0); at('rogue', 3, 0); at('cleric', 1, 0); at('wizard', 2, 0);
-  const to = { q: 1, r: 2, z: 0 };
+  for (const [id, q, r] of places) s.entities[id].pos = { q, r, z: 0 };
+  return s;
+};
+const run = (from, to, r) => Array.from({ length: to - from + 1 }, (_, i) => [from + i, r]);
+
+test('stayPut: a hero ahead on a straight road stays where it is', () => {
+  const s = floor([...run(-1, 22, 0), ...run(-1, 22, 1)], [['fighter', 0, 0], ['rogue', 8, 0], ['cleric', 0, 1], ['wizard', -1, 1]]);
+  const to = { q: 20, r: 0, z: 0 };
+  assert.deepEqual(G.stayPut(s, s.entities.fighter, to), [{ id: 'rogue', why: 'there' }]);
+  s.entities.rogue.follow = 'fighter';
+  assert.deepEqual(G.stayPut(s, s.entities.fighter, to), [{ id: 'rogue', why: 'there' }]);
+});
+
+test('stayPut: one the straight line puts near, but farther on foot round a corner, walks with the party', () => {
+  // A passage that doubles back: out along r = 0, across at q = 12, back along r = 2. The rows between are not there.
+  const cells = [...run(0, 12, 0), [12, 1], ...run(-1, 12, 2)];
+  const s = floor(cells, [['fighter', 3, 0], ['rogue', 0, 0], ['cleric', 4, 0], ['wizard', 2, 0]]), to = { q: 0, r: 2, z: 0 };
   assert.ok(HEX.dist(s.entities.rogue.pos, to) <= HEX.dist(s.entities.fighter.pos, to), 'in a straight line the rogue is as near as the leader');
   assert.ok(HEX.dist(s.entities.rogue.pos, s.entities.fighter.pos) > G.WITH_LEADER);
-  assert.deepEqual(G.stayPut(s, s.entities.fighter, to), [], 'on foot it is far from there: it walks with the party');
-  at('rogue', 3, 2);                                                        // round the corner already, on the destination's side
+  assert.deepEqual(G.stayPut(s, s.entities.fighter, to), []);
+  s.entities.rogue.pos = { q: -1, r: 2, z: 0 };                             // round the corner already, on the destination's side
   assert.deepEqual(G.stayPut(s, s.entities.fighter, to), [{ id: 'rogue', why: 'there' }]);
 });
 
