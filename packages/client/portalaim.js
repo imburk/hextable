@@ -201,3 +201,5 @@ export function worldWords(name, kind, dest, names, make, why) {
   if (kind === 'recall' && make) return `${name}: this place becomes the sanctuary. Tap the die`;
   return `${name} to ${kind === 'recall' ? 'the sanctuary' : dest.label}${names.length ? ` with ${names.join(', ')}` : ', alone'} (the sheet says who goes). Tap the die`;
 }
+// What the last-thing line (lastline.js) is told of an arrival at a place, and of what a Teleport or a Word of Recall came to: those lines come after "casts Teleport", and are the newer news of whoever went. Any other event as it is.
+export const farNews = (ev) => (ev?.type === 'arrived' || ev?.type === 'jumped' || (ev?.type === 'note' && ev.why === 'teleport') ? { ...ev, type: 'std' } : ev);

@@ -7,7 +7,7 @@ import { dyingHeroes as restDying, featuresHtml, foeStillUp, initShortRest, long
 import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
 import { bringOf, offers as bringOffers, toggled as bringToggled, bringWords, bringLabel } from './bringaim.js';
 import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
-import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText, farKind, farDests, farOptions, recallOptions, farWho, farPicked, farArgs, rowOptions, worldWords } from './portalaim.js';
+import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText, farKind, farDests, farOptions, recallOptions, farWho, farPicked, farArgs, farNews, rowOptions, worldWords } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { drifters, driftMode, driftAct, driftWords, driftCells } from './driftaim.js';
 import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName, placedWords, placeCut, startLook } from './placeaim.js';
@@ -1245,7 +1245,7 @@ function beat(ev, ctx) {
   const line = describe(ev);
   const logged = LV.add(ev, line, S.clock); FB.shown(line, ev.type);
   if (ev.type === 'undone' && !T.solo && !isDM() && line) toast(line[0], true, 4500);      // KT50: a phone is told that the DM took a step back
-  if (T.solo || !isDM()) { LL.feed(LLS, lastLineEvent(ev, T.solo || isDM()), line, { owns: lastLineOwns(ev, llOwns), now: Date.now(), entry: logged ?? null }); lastLineSync(); }
+  if (T.solo || !isDM()) { LL.feed(LLS, farNews(lastLineEvent(ev, T.solo || isDM())), line, { owns: lastLineOwns(ev, llOwns), now: Date.now(), entry: logged ?? null }); lastLineSync(); }
   if (ev.type === 'deathSave' && (T.solo || !isDM()) && S.entities[ev.id] && mine(S.entities[ev.id])) toast(`${shownName(S, S.entities[ev.id])}, Death Save: ${deathRollWords(ev)}`, true, 6000);       // #2090: the engine rolls it, so the hero's player is told the number, with dice off too
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
   if (fellToast(ev) && line) toast(line[0], true, 4500);      // #2010: a fall through a pit or trapdoor is told on every screen that was sent it, the DM's too, as the log tells it

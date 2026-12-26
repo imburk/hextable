@@ -337,3 +337,12 @@ test("a Teleport or a Word of Recall from a scroll is armed, so that the sheet a
     assert.equal(r.aimed, w, `${spell}, ${w ? "a" : "no"} world`); assert.equal(r.why, "");
   }
 });
+
+test("the line of what just happened to a hero says where a Teleport took them, or what it came to, after the cast (#2207)", async () => {
+  const LL = await imp("lastline.js"), st = LL.create(), say = (ev, text) => { LL.feed(st, P.farNews(ev), [text], { owns: (id) => id === "wizard", now: 1 }); return LL.choose(st, { now: 2 }).text; };
+  assert.equal(say({ type: "cast", actor: "wizard" }, "casts"), "casts");
+  assert.equal(say({ type: "note", id: "wizard", text: "x" }, "another note"), "casts");
+  assert.equal(say({ type: "note", id: "wizard", why: "teleport", text: "x" }, "astray"), "astray");
+  assert.equal(say({ type: "arrived", ids: ["rogue"] }, "others arrive"), "astray");
+  assert.equal(say({ type: "arrived", ids: ["rogue", "wizard"] }, "arrive"), "arrive");
+});

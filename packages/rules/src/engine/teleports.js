@@ -103,9 +103,9 @@ export function planFar(s, e, sp, a, ctx) {
 export function recall(s, e, name, plan, ev) {
   if (plan.kind === 'designate') {
     setSanctuary(s, e, plan.to);
-    ev.push({ type: 'note', id: e.id, text: `${e.name} makes this place the sanctuary of its ${name}` });
+    ev.push({ type: 'note', id: e.id, why: 'teleport', text: `${e.name} makes this place the sanctuary of its ${name}` });
   } else if (plan.kind === 'none') {
-    ev.push({ type: 'note', id: e.id, text: `${name} has no effect: ${e.name} has made no sanctuary` });
+    ev.push({ type: 'note', id: e.id, why: 'teleport', text: `${name} has no effect: ${e.name} has made no sanctuary` });
     ev.push({ type: 'manual', actor: e.id, name, partial: true, text: `${e.name} has no sanctuary, so the spell did nothing and its slot is spent. Casting it at a place makes one there (designate), or you set one in the atlas.` });
   } else s.teleporting = { ...plan, by: e.id, name };
 }
@@ -134,14 +134,14 @@ export function takeFar(s, ev, ctx) {
   const hurt = f.mishaps ? ` ${f.mishaps === 1 ? 'A Mishap' : `${f.mishaps} Mishaps`} first: each traveller took 3d10 Force damage${f.mishaps === 1 ? '' : ' each time'}, rolled for each.` : '';
   if (f.outcome && f.outcome !== 'on') {
     const send = `Nobody has been moved: ${s.encounter ? 'end the fight, then ' : ''}send ${all} to where you say they are (go to a place with those who went, or add a place for it).`;
-    ev.push({ type: 'note', id: e.id, text: `${e.name}'s ${f.name} goes astray: this is not where they meant to be. The DM says where they are` });
+    ev.push({ type: 'note', id: e.id, why: 'teleport', text: `${e.name}'s ${f.name} goes astray: this is not where they meant to be. The DM says where they are` });
     if (f.outcome === 'mishap') return tell(`${row}: ${f.mishaps} Mishaps in a row.${hurt} The engine stops there; you decide what becomes of it. ${send}`);
     if (f.outcome === 'similar') return tell(`${row}: Similar Area.${hurt} They appear in the closest place that looks or feels like it. ${send}`);
     return tell(`${row}: Off Target.${hurt} They appear ${f.miles} miles ${f.dir} of it.${nearText(s, f)} ${send}`);
   }
   if (f.row) tell(`${row}: On Target.${hurt}`);
   // What stands in the way of an arrival, or that something does, is the DM's to know; the players are told that they are still here.
-  const notYet = () => { if (!unknown(s, e)) ev.push({ type: 'note', id: e.id, text: `${e.name}'s ${f.name} has not taken anyone anywhere yet: the DM settles it` }); };
+  const notYet = () => { if (!unknown(s, e)) ev.push({ type: 'note', id: e.id, why: 'teleport', text: `${e.name}'s ${f.name} has not taken anyone anywhere yet: the DM settles it` }); };
   const node = nodeOf(s, f.node), here = f.node === s.place, party = ids.some((id) => s.entities[id].side === 'party');
   try {
     if (here && !s.map.holding) return sameMap(s, e, ids, f, ev);
@@ -189,7 +189,7 @@ function sameMap(s, e, ids, f, ev) {
   if (key(e.pos) === was && was !== key(r.spots[0])) return;        // stopped (a Magic Circle, Hallow): nobody goes, and that was told
   KIT.bringAlong(s, e, step, rest.map((id, i) => ({ c: s.entities[id], at: r.spots[i + 1] })), ev);
   const party = ids.map((id) => s.entities[id]).filter((x) => x.side === 'party').map((x) => x.name);
-  if (e.side === 'party') ev.push({ type: 'note', id: e.id, text: `${names(party)} ${party.length > 1 ? 'arrive' : 'arrives'} at the sanctuary of ${e.name}` });
+  if (e.side === 'party') ev.push({ type: 'note', id: e.id, why: 'teleport', text: `${names(party)} ${party.length > 1 ? 'arrive' : 'arrives'} at the sanctuary of ${e.name}` });
   outOfArena(s, ids, f.name, ev);
 }
 // Those a sanctuary on the same map set down beyond the arena of the fight they were in are out of it, as those who go to another place are: the arena is locked, so they could do nothing there on their turns (a Teleport to
@@ -201,7 +201,7 @@ function outOfArena(s, ids, name, ev) {
   for (const id of out) if (!going.includes(id)) ev.push({ type: 'manual', actor: null, name, partial: true, text: `${s.entities[id].name} teleported out of the arena, and the party does not know of it: the engine leaves it in the order, so that the players learn nothing.` });
   if (!going.length) return;
   const left = going.map((id) => s.entities[id]).filter((x) => x.side === 'party');
-  if (left.length) ev.push({ type: 'note', id: left[0].id, text: `${names(left.map((x) => x.name))} ${left.length > 1 ? 'are' : 'is'} out of the fight` });
+  if (left.length) ev.push({ type: 'note', id: left[0].id, why: 'teleport', text: `${names(left.map((x) => x.name))} ${left.length > 1 ? 'are' : 'is'} out of the fight` });
   if (left.length && !staying(s, going).length) return endEncounter(s, ev, 'ended');
   const turn = leaveFight(s, going);
   checkEnd(s, ev);

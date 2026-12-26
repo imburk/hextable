@@ -193,7 +193,7 @@ test("Off Target and Similar Area: nobody is moved, the DM is told where in word
   assert.match(told(off.r), /They appear \d+ miles (north|south|east|west)\w* of it/);
   assert.match(told(off.r), /Nobody has been moved: send .* to where you say they are/);
   const seen = viewEvents(off.r.events, off.s, PAT);
-  assert.ok(seen.some((e) => e.type === "note" && /goes astray/.test(e.text)));
+  assert.ok(seen.some((e) => e.type === "note" && e.why === "teleport" && /goes astray/.test(e.text)), "with the mark the last-thing line reads");
   assert.ok(!/Off Target|miles|seen casually|1d100|tavern/i.test(json(seen)), "neither the row, the roll nor the distance");
   const similar = until(/Similar Area/, make, go);
   assert.equal(similar.s.place, "keep");
