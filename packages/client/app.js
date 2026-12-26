@@ -1076,7 +1076,7 @@ function words(ev) {
       const w = { hp0: 'drops to 0 Hit Points and vanishes', master: 'vanishes: its master is gone', leash: 'strays too far and vanishes', dismissed: 'is dismissed', replaced: 'is replaced by a new one', ended: 'ends with its spell' }[ev.why] ?? 'vanishes';
       return [`${ev.name && !known.has(ev.id) ? ev.name : n(ev.id)} ${w}.`, ev.why === 'hp0' ? 'bad' : ''];
     }
-    case 'map': return [`The scene changes: ${ev.name}.`];
+    case 'map': return ev.map === 'holding' ? null : [`The scene changes: ${ev.name}.`];       // the holding map is the engine's own (map.js): nobody is told of it
     case 'region': return regionAbove(S?.map, S?.entities, ev.region) ? null : [`The party sees ${ev.name}.`];       // #2016: a roof or ceiling layer's name is not a place the party is in
     // A group came to a place of the world (travel.md; the view sends it only for a place and a group the viewer may know of).
     case 'arrived': {
@@ -4237,7 +4237,7 @@ const RP = initReactionPrompt({ act, state: () => shownState(S), isDM, undo: () 
   hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });       // #1824: a toast left from the aim does not stand over a question; #2026: `undo` is the desk bar's Undo, the one control left while a question waits
 // The atlas: its maps, the ways between places, and journeys (docs/specs/travel.md, W9).
 const AW = initAwaySheet({ state: () => S, isDM: () => isDM() });
-const AT = initAtlas({ state: () => S, isDM, act: (a) => act(a), busy: () => skipping(), toast: (m) => toast(m), transport: () => T, mine: (e) => mine(e), setting: (k, v) => held(k, v), closeMenu: () => D.close() });
+const AT = initAtlas({ state: () => S, isDM, act: (a) => act(a), busy: () => skipping(), toast: (m) => toast(m), transport: () => T, mine: (e) => mine(e), setting: (k, v) => held(k, v), closeMenu: () => D.close(), toStart: () => { D.open(['dm', 'map']); requestAnimationFrame(() => { $('dm-atlas').scrollIntoView({ block: 'nearest' }); $('dm-atlas-begin').focus({ preventScroll: true }); }); } });
 const LG = initLegendary({ mount: document.body.appendChild(document.createElement('div')), skip: () => skipping(), auto: () => $('dm-auto').checked, state: () => S, isDM, act: (a) => act(a), toast: (m) => toast(m), dry, mode: () => mode, setMode: (m) => setMode(m), move: MOVE, render: () => refresh() });      // the DM's legendary window (legendary.js)
 // The cards that come after a fight: the party has fallen (defeat.js). Drawn from the state once the beats that led to it have played.
 const DF = initDefeat({ state: () => S, isDM, solo: () => !!T?.solo, info: () => T?.undoInfo ?? {}, rewind: (to) => T.rewind?.(to) });
