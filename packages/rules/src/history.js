@@ -100,11 +100,6 @@ const goodsOf = (state, k) => (Array.isArray(state?.[k]) ? state[k].filter(GOODS
 const unknown = (now, had, to) => now.filter((x) => !had.includes(x.id) && !(Array.isArray(to) ? to : []).some((y) => y?.id === x.id));
 const isGoods = (path, k) => !path.length && Object.hasOwn(GOODS, k);
 const wholeGoods = (k, a, b) => ({ p: [k], ...(b === undefined ? { d: 1 } : { v: b }), had: Array.isArray(a) ? a.map((x) => x?.id).filter((id) => typeof id === 'string') : [] });
-// A module's shop kept across a step keeps its number: the counter is never put back below it.
-function keepNumbers(state) {
-  const n = Math.max(0, ...goodsOf(state, 'shops').map((x) => Number(String(x.id).slice(1)) || 0));
-  if (n > (state.shopSeq ?? 0)) state.shopSeq = n;
-}
 
 // The changes that turn `a` into `b`, as a list of { p: path, v } (set), { p, d: 1 } (delete) and
 // { p, o: keys } (put an object's keys back in this order). Objects are followed key by key and
@@ -117,7 +112,7 @@ function changes(a, b, path = [], ops = []) {
       if (!path.length && k === 'timeline') continue;
       if (!path.length && k === 'todo') { if (!Object.hasOwn(a, k) || !same(plain(a[k]), plain(b[k]))) ops.push(trayOp(a[k], b[k])); continue; }
       if (!path.length && k === 'offers' && Array.isArray(a[k]) && Array.isArray(b[k]) && !same(a[k], b[k])) { const by = offerOps(a[k], b[k]); if (by) { ops.push(...by); continue; } }
-      if (!Object.hasOwn(a, k)) ops.push({ p: [...path, k], v: b[k] });
+      if (!Object.hasOwn(a, k)) ops.push(isGoods(path, k) ? wholeGoods(k, undefined, b[k]) : { p: [...path, k], v: b[k] });
       // The market packs (`markets`) are an atom: put back whole, never edited item by item, since `mark()` and the pins share the list
       // with the state by reference and nothing may change it in place (docs/specs/shops.md, build notes P3).
       else if (!same(a[k], b[k])) { if (isGoods(path, k) && (k === 'markets' || a[k]?.length !== b[k]?.length)) ops.push(wholeGoods(k, a[k], b[k])); else changes(a[k], b[k], [...path, k], ops); }
@@ -190,8 +185,10 @@ function applyChanges(state, ops) {
       continue;
     }
     if (op.had) {
-      const [g] = op.p, stay = unknown(goodsOf(state, g), op.had, op.v);
-      if (stay.length) { state[g] = [...(op.v ?? []), ...stay]; continue; }
+      const [g] = op.p, now = goodsOf(state, g), stay = unknown(now, op.had, op.v);
+      // A module's market is changed by `campaign` alone, so one that a step puts back is as it is now (the edition updated since), not as the step knew it.
+      const put = g === 'markets' && Array.isArray(op.v) ? op.v.map((m) => now.find((x) => x.id === m?.id) ?? m) : op.v;
+      if (stay.length || (Array.isArray(put) && put.some((x, i) => x !== op.v[i]))) { state[g] = [...(put ?? []), ...stay]; continue; }
     }
     const parent = at(state, op.p.slice(0, -1)), k = op.p.at(-1);
     if (op.d) delete parent[k]; else parent[k] = op.v;
@@ -206,7 +203,6 @@ const splicesOf = (tl) => (Array.isArray(tl) ? tl : [tl]);
 function flip(state, step) {
   const before = mark(state);
   applyChanges(state, step.ops);
-  keepNumbers(state);
   const back = [];
   for (const { at: i, remove, insert } of splicesOf(step.tl)) {
     const removed = state.timeline ? state.timeline.splice(i, remove, ...insert) : [];
@@ -392,7 +388,6 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
       const newMarkets = goodsOf(before.tree, 'markets'), newShops = unknown(goodsOf(before.tree, 'shops'), [], state.shops);
       if (newMarkets.length) state.markets = [...(state.markets ?? []).filter((m) => !newMarkets.some((x) => x.id === m.id)), ...newMarkets];
       if (newShops.length) state.shops = [...(state.shops ?? []), ...structuredClone(newShops)];
-      keepNumbers(state);
       // A module added to the campaign since the pin stays (it is outside the undo set, and its files are the table's): its record as now.
       const now = before.tree;                  // the state as it was just now (`was` is `state` itself, already put back to the pin)
       if (now.campaign?.modules && typeof now.campaign.modules === 'object') {

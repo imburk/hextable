@@ -87,6 +87,48 @@ test("a module nobody has used is removed with its goods; a shown store is use",
   assert.match(apply(s, { type: "campaign", remove: "one" }, TABLE).error, /has been used at this table/);
 });
 
+const recorder = (s) => {
+  const h = createHistory();
+  return { h, step: (a) => { const before = mark(s), r = ok(s, a); h.record(before, s, a.type); h.track(a, r.events, before, s); } };
+};
+
+test("a shop opened and undone before the module was added comes back beside its stall, by redo and by a rewind", () => {
+  const s = empty(), { h, step } = recorder(s);
+  step({ type: "market", add: market() });
+  step({ type: "openShop", kind: "store", market: "mill-goods", template: "stall", name: "Mine" });
+  step({ type: "rest", kind: "long" });
+  h.undo(s); h.undo(s);
+  add(s, "one");
+  const names = () => s.shops.map((x) => x.name);
+  h.redo(s);
+  assert.deepEqual(names(), ["Mine", "The miller's stall"]);
+  assert.equal(new Set(s.shops.map((x) => x.id)).size, 2);
+  h.redo(s);
+  h.undo(s); h.undo(s);
+  assert.deepEqual(names(), ["The miller's stall"]);
+  assert.ok(h.rewind(s, "rest"));
+  assert.deepEqual(names(), ["Mine", "The miller's stall"]);
+});
+
+test("a module's market stays at its newer edition across an undo of an older step", () => {
+  const s = empty(), { h, step } = recorder(s);
+  add(s, "one");
+  step({ type: "market", add: market() });
+  const next = mill((d, m) => { m.module.version = 2; d.markets[0].name = "Mill goods, again"; });
+  ok(s, { type: "campaign", update: moduleRecord("one", next, "b".repeat(64)) }, TABLE);
+  h.undo(s);
+  assert.deepEqual(s.markets.map((m) => [m.id, m.name]), [["one/mill-goods", "Mill goods, again"]]);
+  h.redo(s);
+  assert.deepEqual(s.markets.map((m) => m.name), ["Mill goods, again", "Mill goods"]);
+});
+
+test("a store's empty name is refused by the linter, not by the add", () => {
+  for (const name of ["", "  "]) {
+    const r = lintAdventure(mill((d) => { d.shops[0].name = name; }), { found: ["a-gate", "a-oswin"] });
+    assert.ok(r.problems.some((p) => /^shops\/miller-stall\/name: needs a name\./.test(p)), r.problems.join(" | "));
+  }
+});
+
 test("undo, redo and a rewind of steps from before the module was added keep its market and stall", () => {
   const s = empty(), h = createHistory();
   const step = (a) => { const before = mark(s), r = ok(s, a); h.record(before, s, a.type); h.track(a, r.events, before, s); };
@@ -102,7 +144,6 @@ test("undo, redo and a rewind of steps from before the module was added keep its
   assert.deepEqual(s.campaign.order, ["flooded-mill", "one"], "the module's record stays too");
   h.undo(s); h.undo(s); h.undo(s); h.undo(s);
   assert.deepEqual(goods(), [["one/mill-goods"], ["The miller's stall"]]);
-  assert.equal(s.shopSeq, 2, "the stall's number is not given again");
   h.redo(s); h.redo(s);
   assert.deepEqual(goods(), theirs);
   const kept = createHistory();

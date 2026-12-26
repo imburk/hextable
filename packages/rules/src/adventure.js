@@ -764,7 +764,7 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
     if (!isRec(sh)) return;
     const path = `shops/${idOf(sh, i)}`;
     closed(sh, KEYS.shop, path);
-    str(`${path}/name`, sh.name, TRADE_LIMITS.name, { required: false, label: 'a name' });
+    str(`${path}/name`, sh.name, TRADE_LIMITS.name, { required: sh.name !== undefined, label: 'a name' });      // left out, or a name
     if (typeof sh.market !== 'string' || !marketIds.has(sh.market)) say(`${path}/market`, `the market ${quote(sh.market)} is not in this module.`);
     else if (markets.has(sh.market) && !markets.get(sh.market).stores.some((t) => t.id === sh.template)) say(`${path}/template`, `${quote(sh.template)} is not a store of the market ${quote(sh.market)}.`);
     const at = sh.at;

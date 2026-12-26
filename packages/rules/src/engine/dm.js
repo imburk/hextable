@@ -919,8 +919,8 @@ export function deltaProblem(d) {
 }
 const freshRecord = (alias, who, s) => ({ alias, ...who, status: 'added', added: s.clock ?? 0, begun: null, retired: null, missing: false, staged: {}, entered: [], opened: [], delta: { maps: {}, prep: {} } });
 // A module's markets and stores (A10): each market under `<alias>/<id>` (checked with the module's own id, then prefixed: a market's id has no
-// "/", so two modules' never meet and none meets the DM's own), and each store of `shops` not opened before, opened shown to nobody and marked
-// `from.module` (what history.js keeps across an Undo). The record's `stores` names those opened, so an edition update opens only new ones.
+// "/", so two modules' never meet and none meets the DM's own), and each store of `shops` not opened before, opened shown to nobody as `<alias>/<store>`
+// with that in `from.module` (what history.js keeps across an Undo). The record's `stores` names those opened, so an edition update opens only new ones.
 function bringGoods(s, rec, { markets = [], shops = [] }, ctx, ev) {
   (Array.isArray(markets) && Array.isArray(shops)) || fail('A module\'s markets and shops are lists.');
   const mine = (id) => `${rec.alias}/${id}`;
@@ -934,11 +934,11 @@ function bringGoods(s, rec, { markets = [], shops = [] }, ctx, ev) {
   for (const x of shops) {
     (isRec(x) && kebab(x.id)) || fail('A module\'s store is { id, market, template, name?, at? }.');
     const edit = rec.delta.prep[`shops/${x.id}`];
-    if (rec.stores?.includes(x.id) || edit?.removed) continue;
+    // (a rewind can put back a record from before an update opened a store that is still here)
+    if (rec.stores?.includes(x.id) || s.shops?.some((o) => o.id === mine(x.id)) || edit?.removed) continue;
     const name = edit?.set?.name ?? x.name;
-    tradeHandlers.openShop(s, { type: 'openShop', kind: 'store', market: mine(x.market), template: x.template ?? fail('A module\'s store names a store template.'),
+    tradeHandlers.openShop(s, { type: 'openShop', kind: 'store', module: mine(x.id), market: mine(x.market), template: x.template ?? fail('A module\'s store names a store template.'),
       ...(name !== undefined ? { name } : {}), ...(x.at !== undefined ? { at: { area: x.at?.area } } : {}) }, ctx, ev);
-    s.shops.at(-1).from.module = mine(x.id);
     (rec.stores ??= []).push(x.id);
   }
 }

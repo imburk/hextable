@@ -384,8 +384,15 @@ export const handlers = {
     }
     if (a.at !== undefined) shop.at = checkSet(s, shop, 'at', a.at);
     if (a.keeper !== undefined) shop.keeper = checkSet(s, shop, 'keeper', a.keeper);
-    s.shopSeq = (Number.isSafeInteger(s.shopSeq) ? s.shopSeq : shopsOf(s).length) + 1;
-    shop.id = `s${s.shopSeq}`;
+    // A module's store (engine/dm.js, `bringGoods`, inside the table's own `campaign`) is named by the module, `<alias>/<store>`, which no shop of the
+    // table's own (`s<n>`) can be: an Undo or a rewind, which keeps a module's stores (history.js), never meets two shops by one id.
+    if (ctx.server === true && typeof a.module === 'string' && a.module.includes('/')) {
+      shop.id = a.module;
+      shop.from.module = a.module;
+    } else {
+      s.shopSeq = (Number.isSafeInteger(s.shopSeq) ? s.shopSeq : shopsOf(s).length) + 1;
+      shop.id = `s${s.shopSeq}`;
+    }
     Object.assign(shop, { overrides: {}, shown: 'none', quotes: [], joint: [], waits: {}, seq: 0 });
     s.shops = [...shopsOf(s), shop];
     ev.push({ type: 'shopOpened', shop: shop.id, name: shop.name, kind: shop.kind });
