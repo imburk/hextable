@@ -518,7 +518,8 @@ for (const seed of [1, 2, 3, 4]) {
   });
 }
 
-for (const seed of [5, 6, 7]) {
+// Seed 12, not 6, since #2204 (nobody climbs out of the cellar by the gap in the floor, so the same seed plays another game): in seed 6 no foe is now spawned for the first half, and only 6 unseen ones are met.
+for (const seed of [5, 12, 7]) {
   test(`property: over a long random game in a hall of three levels (seed ${seed}) nothing the party cannot see reaches any player`, () => {
     const r = playChecked(seed, 220, { startRule: seed % 2 ? "los" : "light", map: "hall" });
     assert.ok(r.checked > 120, `only ${r.checked} actions went through`);
