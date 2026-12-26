@@ -1687,9 +1687,11 @@ What was settled while building A18, where the spec was silent or two parts disa
 This is the engine half; the client half (the dialog's reading of the packs, the Begin button's choice) is the next issue.
 
 - **Packs.** `data.homebrew` is read by `vetCarried` (`content/packs.js`) and lent to the whole lint with `using(overlayOf(...))`, so a map's `hb-` object kind, an
-  encounter's homebrew monster and a hero built on a pack's spell all resolve. `using` does not nest: when another table's overlay is installed at the time
-  (the solo page with a game open), the module is read against that table's rules alone and the sentences say what is missing. A module read in the lobby, before a
-  table is open, has its packs lent. `lintAdventure` gives `packs: { carried, wanted }` (`{ id, version, hash }` each). Every pack passes `loadPack`, so the caps are the DM's
+  encounter's homebrew monster and a hero built on a pack's spell all resolve. Since #2185 the packs are lent **beside** those installed at the time (a table's, or
+  the page's with a game open): `usingBeside` (`content/registry.js`) adds the module's packs that are not installed for the length of the call. A pack both hold
+  with the same contents is one pack. The same id with another version or other contents, a pair of packs whose ids could collide, and two such packs inside the
+  module are each refused with that one sentence, and no list of unknown names follows.
+  `lintAdventure` gives `packs: { carried, wanted }` (`{ id, version, hash }` each). Every pack passes `loadPack`, so the caps are the DM's
   own (256 KB a pack, 200 entries, four packs, no `checked: true`); the lint's sentences are prefixed `homebrew/<pack id>`.
 - **Where the packs go.** `addCarried(tablePacks, records)` (`content/packs.js`, pure) says what the table's packs would be with the module's: all or none, shared
   by hash, refused by id with other contents ("a different thing with the same name"), the table's four counted together. It is the table's to apply: at a table the
