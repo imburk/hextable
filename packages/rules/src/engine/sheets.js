@@ -392,7 +392,8 @@ function switchedOff(s, e, x, ev) {
   setSwitch(s, e, x.id, false, ev);
   ev.push({ type: 'item', id: e.id, key: x.id, item: name, pack: def.id, use: u.switch.off, on: false, auto: true });
 }
-// After every action (engine.js): a switched-on weapon that lies where it was dropped goes off, and the light of a switch follows it: a creature with no other
+// After every action (engine.js): `active` on an item whose magic does not work is dropped (a sheet that arrives saying so: setSheet, a character file, a new
+// character), a switched-on weapon that lies where it was dropped goes off, and the light of a switch follows it: a creature with no other
 // light sheds it while the item is on (`light.of`, the item's key), and it goes with the item.
 export function settleSwitches(s, ev) {
   for (const e of Object.values(s.entities)) {
@@ -401,7 +402,8 @@ export function settleSwitches(s, ev) {
       if (x?.active !== true || !Object.hasOwn(CONTENT.items, x.item)) continue;
       const def = CONTENT.items[x.item], u = switchUse(def);
       if (!u) continue;
-      if (looseOf(e, `item-${x.id}`).length) switchedOff(s, e, x, ev);
+      if (!itemReady({ x, def })) delete x.active;      // the record was made without it already (derive.js `itemActive`): only the sheet said so
+      else if (looseOf(e, `item-${x.id}`).length) switchedOff(s, e, x, ev);
       else if (u.switch.light) lit ??= { key: x.id, light: u.switch.light };
     }
     if (e.light?.of !== undefined && e.light.of !== lit?.key) { delete e.light; ev.push({ type: 'light', id: e.id, bright: 0, dim: 0 }); }

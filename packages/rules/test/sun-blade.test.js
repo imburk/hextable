@@ -287,3 +287,21 @@ test("a switch that grants a Speed leaves what the DM set with setSpeed alone, o
     assert.deepEqual([hero(s).speeds.fly, hero(s).speedSet], [60, { fly: 60 }]);
   });
 });
+
+test("a sheet that arrives saying a blade is lit that is not worn or not attuned: it is a hilt, sheds nothing and is not lit by equipping or attuning", () => {
+  const s = field();
+  // a new character, the hilt stowed
+  ok(apply(s, { type: "setSheet", sheet: fighter([{ ...BLADE, equipped: false, active: true }]) }, DM));
+  const made = Object.values(s.entities).find((e) => e.id !== "hero" && e.sheet?.items);
+  const kept = (e) => [e.sheet.items[0].active, e.light, !!e.attacks.find((a) => a.id === "item-i1")?.off];
+  assert.deepEqual(kept(made).slice(0, 2), [undefined, undefined]);
+  ok(apply(s, { type: "equip", actor: made.id, item: "i1" }, DM));
+  assert.deepEqual(kept(s.entities[made.id]), [undefined, undefined, true]);
+  // a correction of one already here, not attuned: attuning does not light it
+  ok(apply(s, { type: "setSheet", actor: "hero", sheet: fighter([{ ...BLADE, attuned: false, active: true }]) }, DM));
+  assert.deepEqual(kept(hero(s)), [undefined, undefined, true]);
+  ok(apply(s, { type: "attune", actor: "hero", item: "i1" }, PAT));
+  ok(apply(s, { type: "shortRest", ids: ["hero"] }, DM));
+  assert.equal(sheetItem(s).attuned, true);
+  assert.deepEqual(kept(hero(s)), [undefined, undefined, true]);
+});
