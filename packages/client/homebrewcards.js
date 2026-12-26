@@ -53,7 +53,7 @@ export const PLAIN = Object.freeze({
   'spells.choice': ['A choice made when casting', 'The caster picks one thing as they cast, such as a damage type.'],
   'spells.again': ['Something to do on later turns', 'What the caster can do again while the spell lasts.'],
   'spells.reaction': ['Cast as a Reaction', 'What the caster is answering when they cast it.'],
-  'spells.costly': ['The material costs money or is used up', 'For a spell with a Material component.'],
+  'spells.costly': ['Costly components', 'The M component has a price, or is used up.'],
   'spells.hit': ['Cast right after a hit', 'For a spell added to an attack that has just hit.'],
   'zone.once': ['At most', 'How often the area can catch the same creature.'],
   'zone.effects': ['Different effects later', 'Only if what happens later differs from the effects above. Without this, the effects above are used.'],
@@ -232,7 +232,10 @@ function objects(ctx, at, label, h, key, shape) {
 // The control of one field, by its type and by what is in it now.
 export function control(ctx, at, h, key, d, shape) {
   const plainly = PLAIN[`${shape}.${key}`], box = bare(ctx, at, h, key, d, shape, plainly?.[0] ?? labelOf(key));
-  if (plainly) box.append(el('p', 'note sb-help', plainly[1]));
+  if (plainly) {
+    const help = el('p', 'note sb-help', plainly[1]), legend = box.tagName === 'FIELDSET' ? box.firstChild : null;
+    if (legend) legend.after(help); else box.append(help);      // under a block's title, before what is in it
+  }
   return box;
 }
 function bare(ctx, at, h, key, d, shape, label) {
