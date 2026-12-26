@@ -1374,7 +1374,7 @@ pictures/oswin.webp
                                                                     { "id": "potion-of-healing", "item": "potion-of-healing", "qty": 2 } ] } ],
       "stores": [ { "id": "stall", "name": "Stall", "lists": ["basic"], "markup": 100 } ], "loot": [] }
   ],
-  "shops": [ { "id": "miller-stall", "market": "mill-goods", "template": "stall", "name": "The miller's stall", "at": { "map": "mill", "region": "yard" } } ]
+  "shops": [ { "id": "miller-stall", "market": "mill-goods", "template": "stall", "name": "The miller's stall", "at": { "map": "mill", "area": "stall" } } ]
 }
 ```
 
@@ -1672,7 +1672,7 @@ What was settled while building the script, where the spec was silent. Each is t
 
 What was settled while building A8, where the spec was silent. Each is the build's choice, open to the owner.
 
-- **The example is `examples/adventures/flooded-mill/`**, the worked example's module without its markets and shops (the linter does not accept them yet)
+- **The example is `examples/adventures/flooded-mill/`**, the worked example's module without its markets and shops (the linter did not accept them then; A10 reads them)
   and with one picture, the handout's ledger, a flat placeholder drawn for the project. (The script refused a folder with no picture at all; the lead fixed that in this PR: the manifest always lists its pictures, `{}` for none, tested in `adventure-script.test.js`.)
   Its `scene` and `npc` carry no picture; `readAloud` of the gate is `@text/gate.txt`. Its maps are the A7 fixture's `mill`, its encounters the worked example's.
 - **The test** (`packages/rules/test/adventure-example.test.js`) builds the folder with the A7 script, lints it, checks each monster id and XP against the SRD
@@ -1738,6 +1738,17 @@ joined, five skeletons in the barracks did not, nothing said so, and the fight c
 - **The manifest** says `content: 'private'`, `licence: all-rights-reserved`, edition 1, `one-shot`. Saving again under the same name is edition 1 again; the author raises it by hand.
 - **Pictures** are drawn to a canvas and saved again, because the server's `connect-src` lets no script fetch a `blob:` address: the bytes differ from the file uploaded.
 - **Checked before it is written:** `lintAdventure`, and `startAdventure` in a game thrown away (the four ready heroes).
+
+### Build notes: A10 (markets and stores in a module, #2189)
+
+What was settled while building A10, where the spec was silent or two parts disagreed. Each is the build's choice, open to the owner.
+
+- **What the module says.** `markets` are market packs (`lintMarket`, run with the module's own packs lent; its sentence follows `markets/<id>:`). A market in a module carries no `assets`: the engine keeps no pictures of a market, so art is `icon:<name>`. `shops` are `{ id, market, template, name?, at?: { map, area } }`: each one a store to open from that template. Templates no entry names, and loot templates, wait in the market for the DM to open.
+- **How they arrive.** `moduleRecord` carries `markets` and `shops` in the `campaign { add | update }` action, so the table server, the solo game and `startAdventure` bring them the same way (`engine/dm.js`, `bringGoods`). Markets are checked with the module's ids and then kept as `<alias>/<id>` (a market's own id has no `/`). Stores are opened shown to nobody, with the id `<alias>/<id>` (never an `s<n>` of the table's own shops) and that in `from.module`, and listed in the record's `stores`, so an edition update opens only new ones and leaves those open (stock, quotes and the DM's changes) as they are.
+- **A shop area is named once.** A store's `at` keeps `{ area }` alone, so the linter refuses a store whose area id is on more than one of the module's maps. Between two modules it can still meet (docs/DEBT.md, T427).
+- **`prep` of a store** (`shops/<id>`: `name`, or `removed`) is read when the table opens that store, which is only at a later edition. A store already open is changed on its card (`shopEdit`); the panel lists no stores.
+- **Undo and rewind.** `campaign` is outside the undo set, so a step or a pin from before a module was added keeps its markets and stores, and a module's market stays at the edition it is at (`history.js`). A rewind also dropped the record of a module added since the pin (it read the state after putting it back); fixed here.
+- **Remove** takes a module's markets and stores with it, and counts as use a store that was shown or traded at, or a store of the DM's own made from its market.
 
 ## Hostile file tests
 

@@ -29,6 +29,7 @@ import { makeEntity } from './sheets.js';
 import { standingOut } from './encounter.js';
 import { handlers as characterHandlers, levelRange } from './characters.js';
 import { handlers as restHandlers } from './rests.js';
+import { handlers as tradeHandlers, TRADE_LIMITS } from './trade.js';
 import { noteRuns, settle } from '../todo.js';
 import { questionOn } from '../reactions.js';
 import { advanceTurn, AWAY, evades, awayTurn, checkEnd, damage, endEncounter, finishTurn, heldBack, moveToEnd, presentAfter, startEncounter } from './resolve.js';
@@ -882,7 +883,7 @@ function identity(x) {
   return { id: x.id, version: x.version, hash: x.hash, title: x.title, by: x.by, licence: { name: l.name, attribution: l.attribution, ...(l.srd !== undefined ? { srd: l.srd } : {}) }, ...(v ? { level: { start: v.start, min: v.min, max: v.max } } : {}) };
 }
 // A delta as a record holds it, checked: `{ maps: { [map id]: { edition, ops } }, prep: { 'section/id': { set?, removed? } } }`.
-const PREP_SECTIONS = ['scenes', 'npcs', 'handouts', 'notes', 'encounters'];
+const PREP_SECTIONS = ['scenes', 'npcs', 'handouts', 'notes', 'encounters', 'shops'];
 // What `prep` may change of an item, and how: a text of at most so many letters, or one of a few values. The rest of an item (its
 // picture, who is in a scene, an encounter's creatures and places) is not edited by `prep` in this build (DEBT).
 export const PREP_FIELDS = {
@@ -891,6 +892,7 @@ export const PREP_FIELDS = {
   handouts: { title: 80, text: 2000 },
   notes: { title: 80, readAloud: 2000, dm: 2000 },
   encounters: { name: 60, tactics: 2000, stage: ['start', 'dm'] },
+  shops: { name: 60 },
 };
 const LONG = new Set(['notes', 'readAloud', 'roleplay', 'text', 'dm', 'tactics']);
 function prepValueOk(section, field, v) {
@@ -916,6 +918,30 @@ export function deltaProblem(d) {
   return null;
 }
 const freshRecord = (alias, who, s) => ({ alias, ...who, status: 'added', added: s.clock ?? 0, begun: null, retired: null, missing: false, staged: {}, entered: [], opened: [], delta: { maps: {}, prep: {} } });
+// A module's markets and stores (A10): each market under `<alias>/<id>` (checked with the module's own id, then prefixed: a market's id has no
+// "/", so two modules' never meet and none meets the DM's own), and each store of `shops` not opened before, opened shown to nobody as `<alias>/<store>`
+// with that in `from.module` (what history.js keeps across an Undo). The record's `stores` names those opened, so an edition update opens only new ones.
+function bringGoods(s, rec, { markets = [], shops = [] }, ctx, ev) {
+  (Array.isArray(markets) && Array.isArray(shops)) || fail('A module\'s markets and shops are lists.');
+  const mine = (id) => `${rec.alias}/${id}`;
+  for (const doc of markets) {
+    const tmp = {};
+    tradeHandlers.market(tmp, { type: 'market', add: doc }, ctx, []);
+    const m = { ...tmp.markets[0], id: mine(tmp.markets[0].id) }, have = s.markets ?? [];
+    s.markets = have.some((x) => x.id === m.id) ? have.map((x) => (x.id === m.id ? m : x)) : [...have, m];       // a new list: never changed in place
+  }
+  !markets.length || s.markets.length <= TRADE_LIMITS.markets || fail(`A table holds ${TRADE_LIMITS.markets} markets at most.`);
+  for (const x of shops) {
+    (isRec(x) && kebab(x.id)) || fail('A module\'s store is { id, market, template, name?, at? }.');
+    const edit = rec.delta.prep[`shops/${x.id}`];
+    // (a rewind can put back a record from before an update opened a store that is still here)
+    if (rec.stores?.includes(x.id) || s.shops?.some((o) => o.id === mine(x.id)) || edit?.removed) continue;
+    const name = edit?.set?.name ?? x.name;
+    tradeHandlers.openShop(s, { type: 'openShop', kind: 'store', module: mine(x.id), market: mine(x.market), template: x.template ?? fail('A module\'s store names a store template.'),
+      ...(name !== undefined ? { name } : {}), ...(x.at !== undefined ? { at: { area: x.at?.area } } : {}) }, ctx, ev);
+    (rec.stores ??= []).push(x.id);
+  }
+}
 const nameOrId = (v, id) => (words(v, CAMPAIGN_LIMITS.name) ? v : id);
 
 // Stage one encounter of a module: every creature placed, or none (the first that cannot stand is the refusal). Checked as `spawn` checks a
@@ -1128,6 +1154,7 @@ const campaignHandlers = {
       c.modules[alias] = freshRecord(alias, who, s);
       c.order.push(alias);
       ev.push({ type: 'campaign', change: 'added', module: alias, title: who.title, text: `${who.title} was added to the campaign. Adding a module cannot be undone; you can retire it.` });
+      bringGoods(s, c.modules[alias], a.add, ctx, ev);
       return;
     }
     if (a.update !== undefined) {
@@ -1141,16 +1168,22 @@ const campaignHandlers = {
       bad === null || fail(bad);
       Object.assign(rec, who, { delta: structuredClone(d), missing: false });
       if (!who.level) delete rec.level;
+      bringGoods(s, rec, u, ctx, ev);
       ev.push({ type: 'campaign', change: 'updated', module: rec.alias, title: rec.title, text: `${rec.title} is now edition ${rec.version} in this campaign.` });
       return;
     }
     if (a.remove !== undefined) {
       const rec = moduleOf(s, a.remove) ?? fail('No such module in this campaign.'), alias = rec.alias, mine = (v) => typeof v === 'string' && v.startsWith(`${alias}/`);
       const used = rec.status !== 'added' || Object.keys(rec.staged).length || rec.entered.length || rec.opened.length || Object.keys(rec.delta.maps).length || Object.keys(rec.delta.prep).length || c.current === alias
-        || (s.handouts ?? []).some((h) => mine(h.from)) || mine(s.scene?.from) || mine(s.map?.from) || Object.values(s.entities).some((e) => mine(e.enc));
+        || (s.handouts ?? []).some((h) => mine(h.from))
+        // A module's store that was shown or traded at, or a store of the DM's own made from its market, is use too.
+        || (s.shops ?? []).some((x) => (mine(x.from?.module) ? x.shown !== 'none' || s.shopAlias?.includes(x.id) || Object.keys(x.overrides).length || x.quotes.length || x.joint.length : mine(x.from?.market)))
+        || mine(s.scene?.from) || mine(s.map?.from) || Object.values(s.entities).some((e) => mine(e.enc));
       !used || fail(`${rec.title} has been used at this table: retire it instead.`);
       delete c.modules[alias];
       c.order = c.order.filter((x) => x !== alias);
+      if (s.shops?.some((x) => mine(x.from?.module))) s.shops = s.shops.filter((x) => !mine(x.from?.module));
+      if (s.markets?.some((x) => mine(x.id))) s.markets = s.markets.filter((x) => !mine(x.id));
       ev.push({ type: 'campaign', change: 'removed', module: alias, title: rec.title, text: `${rec.title} was removed from the campaign.` });
       return;
     }

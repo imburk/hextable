@@ -58,14 +58,12 @@ test("migrateAdventure is safe to repeat and leaves a newer format alone; the li
   refused(newer, /^v: This module is format 2; this game reads format 1\. Update the game\.$/);
 });
 
-test("a module with a store or an atlas still lints, with each named as not in this game yet (a pack is read now: adventure-packs.test.js)", () => {
+test("a module with an atlas still lints, with it named as not in this game yet (stores: adventure-market.test.js; packs: adventure-packs.test.js)", () => {
   const u = edit((m, d) => {
-    d.markets = [{ format: "hextable-market", v: 1, id: "mill-goods" }];
-    d.shops = [{ id: "miller-stall", market: "mill-goods" }];
     d.world = { format: "hextable-world" };
   });
   const r = clean(u);
-  assert.deepEqual(r.unsupported.map((x) => x.section), ["world", "markets", "shops"]);
+  assert.deepEqual(r.unsupported.map((x) => x.section), ["world"]);
   for (const x of r.unsupported) assert.match(x.sentence, /not in this game yet/);
   assert.equal(r.encounters["cellar-rats"].creatures, 6);             // the rest is linted as usual
   refused(edit((m, d) => { d.homebrew = []; }), /homebrew: a module that says it is SRD-only/);

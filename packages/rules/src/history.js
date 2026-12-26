@@ -92,6 +92,15 @@ function applyOffer(state, op) {
   state.offers = list;
 }
 
+// A module's markets and shops (docs/specs/adventure-module.md, A10) come with `campaign`, which is outside the undo set, so a step recorded before
+// knows nothing of them. A step that puts the list of markets or shops back whole says which ids it knew (`had`): a module's market (`<alias>/<id>`)
+// or shop (`from.module`) that it did not know, and does not itself put back, stays.
+const GOODS = { markets: (m) => typeof m?.id === 'string' && m.id.includes('/'), shops: (x) => typeof x?.from?.module === 'string' };
+const goodsOf = (state, k) => (Array.isArray(state?.[k]) ? state[k].filter(GOODS[k]) : []);
+const unknown = (now, had, to) => now.filter((x) => !had.includes(x.id) && !(Array.isArray(to) ? to : []).some((y) => y?.id === x.id));
+const isGoods = (path, k) => !path.length && Object.hasOwn(GOODS, k);
+const wholeGoods = (k, a, b) => ({ p: [k], ...(b === undefined ? { d: 1 } : { v: b }), had: Array.isArray(a) ? a.map((x) => x?.id).filter((id) => typeof id === 'string') : [] });
+
 // The changes that turn `a` into `b`, as a list of { p: path, v } (set), { p, d: 1 } (delete) and
 // { p, o: keys } (put an object's keys back in this order). Objects are followed key by key and
 // arrays of the same length item by item; anything else is replaced whole. Values come from `b`,
@@ -103,12 +112,12 @@ function changes(a, b, path = [], ops = []) {
       if (!path.length && k === 'timeline') continue;
       if (!path.length && k === 'todo') { if (!Object.hasOwn(a, k) || !same(plain(a[k]), plain(b[k]))) ops.push(trayOp(a[k], b[k])); continue; }
       if (!path.length && k === 'offers' && Array.isArray(a[k]) && Array.isArray(b[k]) && !same(a[k], b[k])) { const by = offerOps(a[k], b[k]); if (by) { ops.push(...by); continue; } }
-      if (!Object.hasOwn(a, k)) ops.push({ p: [...path, k], v: b[k] });
+      if (!Object.hasOwn(a, k)) ops.push(isGoods(path, k) ? wholeGoods(k, undefined, b[k]) : { p: [...path, k], v: b[k] });
       // The market packs (`markets`) are an atom: put back whole, never edited item by item, since `mark()` and the pins share the list
       // with the state by reference and nothing may change it in place (docs/specs/shops.md, build notes P3).
-      else if (!same(a[k], b[k])) { if (!path.length && k === 'markets') ops.push({ p: [k], v: b[k] }); else changes(a[k], b[k], [...path, k], ops); }
+      else if (!same(a[k], b[k])) { if (isGoods(path, k) && (k === 'markets' || a[k]?.length !== b[k]?.length)) ops.push(wholeGoods(k, a[k], b[k])); else changes(a[k], b[k], [...path, k], ops); }
     }
-    for (const k of ka) if (!Object.hasOwn(b, k)) ops.push(!path.length && k === 'todo' ? trayOp(a[k], undefined) : { p: [...path, k], d: 1 });
+    for (const k of ka) if (!Object.hasOwn(b, k)) ops.push(!path.length && k === 'todo' ? trayOp(a[k], undefined) : isGoods(path, k) ? wholeGoods(k, a[k], undefined) : { p: [...path, k], d: 1 });
     const after = [...ka.filter((k) => Object.hasOwn(b, k)), ...kb.filter((k) => !Object.hasOwn(a, k))];
     if (after.some((k, i) => k !== kb[i])) ops.push({ p: path, o: kb });
   } else if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) {
@@ -151,6 +160,7 @@ function applyChanges(state, ops) {
       for (const k of Object.keys(o)) delete o[k];
       for (const k of op.o) o[k] = was[k];
       if (!op.p.length && !op.o.includes('todo') && Object.hasOwn(was, 'todo')) o.todo = was.todo;      // only a tray that stays (below) is kept, at the end; every other key goes as the step says
+      for (const k of Object.keys(GOODS)) if (!op.p.length && !op.o.includes(k) && goodsOf(was, k).length) o[k] = was[k];      // and a module's goods that stay
       continue;
     }
     if (op.u !== undefined) { applyOffer(state, op); continue; }      // an offered character, by player (above)
@@ -173,6 +183,12 @@ function applyChanges(state, ops) {
       if (!stay.length) { if (base === null) delete state.todo; else state.todo = base; }
       else ({ tray: state.todo } = mergeTray(isObj(base) && Array.isArray(base.cards) ? base : null, stay));
       continue;
+    }
+    if (op.had) {
+      const [g] = op.p, now = goodsOf(state, g), stay = unknown(now, op.had, op.v);
+      // A module's market is changed by `campaign` alone, so one that a step puts back is as it is now (the edition updated since), not as the step knew it.
+      const put = g === 'markets' && Array.isArray(op.v) ? op.v.map((m) => now.find((x) => x.id === m?.id) ?? m) : op.v;
+      if (stay.length || (Array.isArray(put) && put.some((x, i) => x !== op.v[i]))) { state[g] = [...(put ?? []), ...stay]; continue; }
     }
     const parent = at(state, op.p.slice(0, -1)), k = op.p.at(-1);
     if (op.d) delete parent[k]; else parent[k] = op.v;
@@ -206,7 +222,7 @@ const BAD_KEY = new Set(['__proto__', 'constructor', 'prototype']);
 const offerShape = (o) => !('u' in o) || (typeof o.u === 'string' && o.p.length === 1 && o.p[0] === 'offers' && (o.d === 1 || (isObj(o.v) && o.v.user === o.u)) && (!('i' in o) || Number.isInteger(o.i)));
 const isStep = (s) => isObj(s) && typeof s.label === 'string' && (s.shown === null || typeof s.shown === 'string')
   && Array.isArray(s.ops) && s.ops.every((o) => isObj(o) && Array.isArray(o.p) && o.p.every((k) => (typeof k === 'string' && !BAD_KEY.has(k)) || Number.isInteger(k))
-    && ('d' in o || 'o' in o || 'v' in o || 'k' in o) && offerShape(o) && (!('k' in o) || (o.p.length === 1 && o.p[0] === 'todo' && isObj(o.k) && Array.isArray(o.k.from) && o.k.from.every(Number.isInteger) && (o.k.to === null || isObj(o.k.to)) && (!('by' in o.k) || (Array.isArray(o.k.by) && o.k.by.every((e) => isObj(e) && Number.isInteger(e.n) && typeof e.k === 'string' && Number.isInteger(e.d))))))
+    && ('d' in o || 'o' in o || 'v' in o || 'k' in o) && offerShape(o) && (!('had' in o) || (o.p.length === 1 && Object.hasOwn(GOODS, o.p[0]) && Array.isArray(o.had) && o.had.every((id) => typeof id === 'string') && ('d' in o || Array.isArray(o.v) || o.v === null))) && (!('k' in o) || (o.p.length === 1 && o.p[0] === 'todo' && isObj(o.k) && Array.isArray(o.k.from) && o.k.from.every(Number.isInteger) && (o.k.to === null || isObj(o.k.to)) && (!('by' in o.k) || (Array.isArray(o.k.by) && o.k.by.every((e) => isObj(e) && Number.isInteger(e.n) && typeof e.k === 'string' && Number.isInteger(e.d))))))
     && (!('o' in o) || (Array.isArray(o.o) && o.o.every((k) => typeof k === 'string' && !BAD_KEY.has(k)))))
   && splicesOf(s.tl).length > 0 && splicesOf(s.tl).every((t) => isObj(t) && Number.isInteger(t.at) && t.at >= 0 && Number.isInteger(t.remove) && t.remove >= 0 && Array.isArray(t.insert));
 const rebuild = (s) => { const step = { label: s.label, shown: s.shown, ops: s.ops, tl: Array.isArray(s.tl) ? s.tl.map((t) => ({ at: t.at, remove: t.remove, insert: t.insert })) : { at: s.tl.at, remove: s.tl.remove, insert: s.tl.insert } }; if (s.q === 1) step.q = 1; if (s.h === 1) step.h = 1; step.bytes = JSON.stringify(step).length; return step; };
@@ -368,12 +384,17 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
         if (!owners[id]) continue;
         for (const k of ['owner', 'ownerName']) { if (owners[id][k] === undefined) delete e[k]; else e[k] = owners[id][k]; }
       }
+      // A module's markets and shops that came since the pin stay, as its record does (below); its markets are as now (an edition update is not undone).
+      const newMarkets = goodsOf(before.tree, 'markets'), newShops = unknown(goodsOf(before.tree, 'shops'), [], state.shops);
+      if (newMarkets.length) state.markets = [...(state.markets ?? []).filter((m) => !newMarkets.some((x) => x.id === m.id)), ...newMarkets];
+      if (newShops.length) state.shops = [...(state.shops ?? []), ...structuredClone(newShops)];
       // A module added to the campaign since the pin stays (it is outside the undo set, and its files are the table's): its record as now.
-      if (was.campaign?.modules && typeof was.campaign.modules === 'object') {
+      const now = before.tree;                  // the state as it was just now (`was` is `state` itself, already put back to the pin)
+      if (now.campaign?.modules && typeof now.campaign.modules === 'object') {
         if (!state.campaign || typeof state.campaign !== 'object' || !state.campaign.modules) state.campaign = { order: [], current: null, modules: {} };
-        for (const alias of Array.isArray(was.campaign.order) ? was.campaign.order : []) {
-          if (Object.hasOwn(state.campaign.modules, alias) || !Object.hasOwn(was.campaign.modules, alias)) continue;
-          state.campaign.modules[alias] = structuredClone(was.campaign.modules[alias]);
+        for (const alias of Array.isArray(now.campaign.order) ? now.campaign.order : []) {
+          if (Object.hasOwn(state.campaign.modules, alias) || !Object.hasOwn(now.campaign.modules, alias)) continue;
+          state.campaign.modules[alias] = structuredClone(now.campaign.modules[alias]);
           state.campaign.order.push(alias);
         }
       }

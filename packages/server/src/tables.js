@@ -19,7 +19,7 @@ import { isKeyed, keyedRng } from "../../rules/src/rng.js";
 import { newGame } from "../../rules/src/scenario.js";
 import { forViewer as rawForViewer, playerView as rawPlayerView, view as rawView, viewEvents as rawViewEvents, viewOwn as rawViewOwn } from "../../rules/src/view.js";
 import { addCarried, forPlayers as packFilteredCopy, packForPlayer, packsMatch, PLAYER_PACK_KINDS, cleanPacks, usesIn, inUse, vetAdd, vetCarried, vetPacks, vetUpdate } from "../../rules/src/content/packs.js";
-import { installed, overlayOf, PackError, using } from "../../rules/src/content/registry.js";
+import { installed, overlayOf, PackError, using, usingBeside } from "../../rules/src/content/registry.js";
 import { HOMEBREW_LIMITS } from "../../rules/src/content/schema.js";
 import { assetRefs } from "../../rules/src/handouts.js";
 import { exportFirst, fillMap, indexOf, nodeMapOf, loadWorld, picturesShown, storedWorld, WORLD_LIMITS, worldPictures, worldSummary } from "../../rules/src/worldpack.js";
@@ -260,7 +260,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   const engine = {
     // `crashTest` (tests only; index.js sets it from HEXTABLE_TEST_CRASH): called with each action before the rules run, so a test can make the engine
     // throw to see the crash path (bundle, log line, issue) now that no malformed action does (#691). It is never set in a real server.
-    apply: (t, state, action, ctx) => scoped(t, () => { crashTest?.(action); return rawApply(state, action, ctx); }),
+    // `lent`: a module's own packs, beside the table's for this one action (`addModule`, before the packs are the table's).
+    apply: (t, state, action, ctx, lent) => scoped(t, () => { const run = () => { crashTest?.(action); return rawApply(state, action, ctx); }; return lent ? usingBeside(lent, run) : run(); }),
     recall: (t, state, opts) => scoped(t, () => rawRecall(state, opts)),
     migrate: (t) => scoped(t, () => rawMigrate(t.state)),
     describeStep: (t, action, events, before, state) => scoped(t, () => rawDescribeStep(action, events, before, state)),
@@ -1586,11 +1587,12 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     if (!t || !m?.approved || m.role !== "dm") return { status: 403, body: { error: "Only the DM of this table can add an adventure module." } };
     if (!moduleFiles || !moduleAssets) return { status: 503, body: { error: "This server keeps no files, so adventure modules cannot be added here." } };
     // The module's own packs become the table's, as the `pack` message would add them (#1727): vetted before anything changes (a refusal changes nothing),
-    // taken after the module is, and outside `scoped` (the table's packs change only while no overlay is installed).
-    const carried = vetCarried(prepared.unpacked.data?.homebrew ?? []).records;
+    // taken after the module is, and outside `scoped` (the table's packs change only while no overlay is installed). Until then they are lent to the
+    // `campaign` action, which lints the module's markets against them.
+    const { records: carried, overlay: lent } = vetCarried(prepared.unpacked.data?.homebrew ?? []);
     const plan = carried.length ? addCarried(t.packs, carried, { loaded: cacheOf(t).loaded }) : null;
     if (plan && !plan.ok) return { status: 409, body: { error: plan.problems[0], problems: plan.problems } };
-    const res = scoped(t, () => addModuleTo(t, m, prepared, asked, accept));
+    const res = scoped(t, () => addModuleTo(t, m, prepared, asked, accept, carried.length ? lent : null));
     if (plan && res.status < 300) {
       if (plan.added.length) takeModulePacks(t, m, plan);
       res.body.packs = { added: plan.added.map((p) => p.id), reused: plan.reused };
@@ -1610,7 +1612,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     broadcast(t, []);
     for (const p of plan.added) tellPacks(t, { op: "add", id: p.id, version: p.version });
   }
-  function addModuleTo(t, me, prepared, asked, accept) {
+  function addModuleTo(t, me, prepared, asked, accept, lent) {
     const { unpacked, read, lint, hash } = prepared;
     const mod = unpacked.manifest.module, c = campaignOf(t) ?? { order: [], modules: {} }, copies = modulesOf(t);
     const alias = asked ?? mod.id;
@@ -1657,7 +1659,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     let res = { ok: true, events: [] };
     if (action) {
       const was = mark(t.state);
-      try { res = engine.apply(t, t.state, action, { ...SERVER_CTX, userId: me.id }); }
+      try { res = engine.apply(t, t.state, action, { ...SERVER_CTX, userId: me.id }, lent); }
       catch (err) { putBack(t.state, was); crashed(t.code, "campaign", me.role, err, { table: t, me, action: { type: "campaign" } }); res = { ok: false, error: "The table couldn't make sense of that module." }; }
       if (!res.ok) { unwrite(); return back(409, res.error); }
     }
