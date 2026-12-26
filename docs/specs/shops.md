@@ -1033,6 +1033,8 @@ and marks the proposal "(design choice, lead's proposal)" for the owner to confi
 - **A starting kit that lists a readied weapon** (the ready-made heroes' `gear`) is read as that weapon, not as a spare: putting it away adds no second one.
 - **The purse** is a Coins line on the character sheet, on a player's own characters and on every one for the DM: a player is shown no coins they were not shown before.
 
+After review: a name in `gear` that the sheet's own list also names, for a readied weapon, is that weapon (a ready-made hero's Longsword; one of the 4 Javelins). The last of it is not sold, passed or dropped ("Put the Longsword away first"); a spare goes as before. The DM's `give` with `take` may take it, and takes the readied weapon with it. `wield` drop is unchanged. A creature that is down or can't act readies and puts away nothing.
+
 ## Adventure modules
 
 A market pack can also reach a table inside an adventure module, through the same linter and import: see [adventure-module.md](adventure-module.md) (Decision 2 and "Where this spec changes or meets existing specs", item 3).

@@ -6,6 +6,7 @@ import { derive, validate } from './derive.js';
 import { VERSION } from './migrate.js';
 import { newMap } from './map.js';
 import { emptyCampaign } from './engine/dm.js';
+import { tidySwitches } from './engine/sheets.js';
 import { WATER_DEPTH } from './content/terrain.js';
 import { HEX, SQUARE } from './grid.js';
 
@@ -52,6 +53,7 @@ export function seatParty(s, party, spots, make = () => {}) {
     if (p.pregen) { s.entities[p.pregen] = makeEntity(derive(PREGEN_SHEETS[p.pregen]).record, { id: p.pregen, kind: 'pc', side: 'party', pos, look: { color: COLORS[p.pregen] } }); s.entities[p.pregen].sheet = structuredClone(PREGEN_SHEETS[p.pregen]); return; }
     s.entities[`pc${i + 1}`] = makeEntity(derive(p.sheet).record, { id: `pc${i + 1}`, kind: 'pc', side: 'party', pos });
     s.entities[`pc${i + 1}`].sheet = structuredClone(p.sheet);
+    tidySwitches(s.entities[`pc${i + 1}`].sheet);      // a sheet that says an item not worn is lit arrives with it off (engine/sheets.js)
   });
 }
 

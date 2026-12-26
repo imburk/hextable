@@ -7,7 +7,7 @@ import { escStrict as esc } from './esc.js';
 import { apply, marketEnv, ownerOf, placeProblem } from './shared/engine.js';
 import { viewShops } from './shared/view.js';
 import { COINS, formatCoins, formatCp, gearThing, haggleDc, parsePrice, purseCp, settle } from './shared/market.js';
-import { gearWeapon, weaponChange } from './shared/weapons.js';
+import { gearWeapon, readiedRefusal, weaponChange } from './shared/weapons.js';
 import { col } from './shared/grid.js';
 import { under } from './shared/space.js';
 import { itemName } from './shared/derive.js';
@@ -139,7 +139,7 @@ export function sellRows(state, shop, who, userId) {
 export function sellButton(state, shop, row, who, userId, qty = 1) {
   const n = Math.max(1, Math.min(qty, row.count, 99)), action = { type: 'sell', actor: who, shop: shop.id, item: row.id, ...(n > 1 ? { qty: n } : {}) };
   const words = row.price === undefined ? 'Sell' : n > 1 ? `Sell ${n === row.count ? 'all ' : ''}${n} for ${formatCp(row.price * n)}` : `Sell ${row.count > 1 ? 'one ' : ''}for ${row.priceText}`;
-  return { words, why: row.why || (n > 1 ? '' : whyOf(ask(state, shop, shop.lines, action, userId))), action, qty: n, most: Math.min(row.count, 99) };
+  return { words, why: row.why || readiedRefusal(state.entities?.[who], row.id, n) || (n > 1 ? '' : whyOf(ask(state, shop, shop.lines, action, userId))), action, qty: n, most: Math.min(row.count, 99) };
 }
 // The Buy button for a line: its words, how many it is for, and why it is grey ('' when it is not).
 export function buyButton(state, shop, lineId, who, qty, userId) {

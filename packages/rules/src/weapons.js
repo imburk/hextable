@@ -6,6 +6,7 @@ import { CONTENT } from './content/index.js';
 import { armed, weaponKey } from './imbue.js';
 import { gearThing } from './market.js';
 import { LIGHTS } from './content/lights.js';
+import { incapacitatedBy } from './modifiers.js';
 
 const weaponOf = (atk) => (typeof atk?.weapon === 'string' ? CONTENT.weapons[atk.weapon] ?? null : null);
 export const isLoading = (atk) => !!weaponOf(atk)?.properties?.includes('loading');
@@ -266,6 +267,17 @@ const listing = (list, id) => (Array.isArray(list) ? list : []).findIndex((g) =>
 // A sheet's own gear list may name a weapon that is readied too (the ready-made heroes: "Longsword" is in both). While it does, that listing is
 // the readied weapon itself, so putting it away adds nothing: it is carried by name already.
 const mirrored = (e, id) => listing(e.gear, id) >= 0 && listing(e.sheet.gear, id) >= 0;
+// While `gear` and the sheet's own list both name a readied weapon (above), that name in `gear` is the weapon the attacks are made with. Selling, passing or dropping the last of it would leave
+// the attacks with nothing carried behind them, so that the same weapon could be had again: refused, and it is put away first. `qty`: how many go (all that `name` says, when not given). '' when they may go.
+export const standsFor = (e, id) => (e?.sheet?.weapons?.includes?.(id) === true && mirrored(e, id));
+export function readiedRefusal(e, name, qty) {
+  const w = gearWeapon(name);
+  if (!w || !standsFor(e, w.id)) return '';
+  const left = e.gear.reduce((n, g) => { const t = gearWeapon(g); return t?.id === w.id ? n + t.count : n; }, 0) - (qty ?? w.count);
+  return left > 0 ? '' : `Put the ${CONTENT.weapons[w.id].name} away first: it is the one ${e.name} has ready.`;
+}
+// A creature that is down or can't act handles no weapon.
+const cantHandle = (e) => { if (e.dead || e.hp <= 0) return `${e.name} is down.`; const by = incapacitatedBy(e); return by ? `${e.name} is ${by} and can't act.` : ''; };
 // May `equip` ready (`on`) the carried name `item`, or put away (`!on`) the readied weapon `item`? null when `item` is no weapon to ready or put
 // away (a magic item's key, a suit of armour, a name the creature has not got); else { why } with the refusal, or { id, name, why: '' }.
 export function weaponChange(s, e, item, on) {
@@ -279,6 +291,8 @@ export function weaponChange(s, e, item, on) {
     if (!w) return { why: `${carriedName} is not one of the weapons in the rules, so it can't be readied.` };
     const name = CONTENT.weapons[w.id].name;
     if (e.form) return { why: form };
+    const out = cantHandle(e);
+    if (out) return { id: w.id, why: out };
     if (ready.includes(w.id)) return { id: w.id, ready: true, why: `${e.name} has a ${name} ready already. A sheet holds one of each weapon ready.` };
     return { id: w.id, name, why: '' };
   }
@@ -286,6 +300,8 @@ export function weaponChange(s, e, item, on) {
   if (!id || !ready.includes(id) || !Object.hasOwn(CONTENT.weapons, id)) return null;
   const name = CONTENT.weapons[id].name;
   if (e.form) return { why: form };
+  const out = cantHandle(e);
+  if (out) return { why: out };
   if (!copiesOf(e, id) && looseOf(e, id).length) return { why: `${name} lies on the ground where it was dropped. Pick it up first.` };
   // In a fight stowing has its own cost (`wield`), so putting away is no way round it.
   if (s.encounter?.order?.some((o) => o.id === e.id) && (inHand(e) ?? []).includes(id)) return { why: `${name} is in ${e.name}'s hand. Stow it first.` };

@@ -14,7 +14,7 @@ import { blockerFor, routedUses } from './objectstate.js';
 import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName, creatureType } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed, isWeapon, baked, weaponKey } from './shared/imbue.js';
-import { attackRefusal, handsFull, isUnloaded, reloadRefusal, weaponChange } from './shared/weapons.js';
+import { attackRefusal, handsFull, isUnloaded, readiedRefusal, reloadRefusal, weaponChange } from './shared/weapons.js';
 import { handsRow, handsHtml, handsPlace, heldFirst, drawFirst, onlyFirst } from './handsrow.js';
 import { heldItems, itemName, attuneMax, attuneProblem, switchUse } from './shared/derive.js';
 import { readLoot } from './shared/rewards.js';
@@ -873,10 +873,14 @@ export function handRows(S, e, { dm = false } = {}) {
   const { why, time } = interactionOf(S, e), fighting = !!S.encounter && inFight(S, e.id);
   const targets = passTargets(S, e).filter((t) => dm || !S.entities[t.id]?.hidden).map((t) => ({ id: t.id, name: t.name, why: t.why, time: t.time }));
   const ready = targets.some((t) => !t.why);
-  const actsFor = (item, held) => (held ? [] : [
-    { id: `give:${item}`, label: 'Give...', give: { item }, why: why || (targets.length ? (ready ? '' : targets.find((t) => t.why)?.why ?? '') : 'Nobody is within 5 feet.'), time },
-    { id: `drop:${item}`, label: 'Drop', why, time, send: { type: 'drop', actor: e.id, item } },
-  ]);
+  const actsFor = (item, held) => {
+    if (held) return [];
+    const kept = readiedRefusal(e, item);      // the name that is a readied weapon (#2200) is put away first
+    return [
+      { id: `give:${item}`, label: 'Give...', give: { item }, why: why || kept || (targets.length ? (ready ? '' : targets.find((t) => t.why)?.why ?? '') : 'Nobody is within 5 feet.'), time },
+      { id: `drop:${item}`, label: 'Drop', why: why || kept, time, send: { type: 'drop', actor: e.id, item } },
+    ];
+  };
   const ground = pickUpsFor(S, e, { dm }).map((p) => ({
     id: `pile:${p.object}`, object: p.object, label: p.name, unseen: p.unseen === true, why: p.why, time: p.time,
     things: p.items.map((x) => ({ id: `pick:${p.object}:${x.id}`, label: x.name, why: p.why, send: { type: 'pickUp', actor: e.id, object: p.object, item: x.id } })),
@@ -1602,12 +1606,13 @@ export function initActionPanel(ctx) {
     if (giving && (giving.actor !== e.id || !acts.some((a) => a.id === giving.id && a.give && !a.why))) giving = null;
     const wid = (a) => `ap-w-${esc(a.id).replace(/[^\w-]/g, '_')}`;
     const btn = (a, did = wid(a)) => `<button type="button" data-gact="${esc(a.id)}" aria-disabled="${a.why ? 'true' : 'false'}"${a.why ? ` aria-describedby="${did}" class="off"` : ''}${a.give ? ` aria-expanded="${giving?.id === a.id}"` : ''}>${esc(a.label)}</button>`;
-    const why = (list) => list.filter((a) => a.why).map((a) => `<small class="ap-why" id="${wid(a)}">${esc(a.why)}</small>`).join('');
+    const first = (list, a) => list.find((b) => b.why === a.why);      // one sentence once: buttons greyed for the same reason share it
+    const why = (list) => list.filter((a) => a.why && first(list, a) === a).map((a) => `<small class="ap-why" id="${wid(a)}">${esc(a.why)}</small>`).join('');
     const timeLine = it.time && TIME_WORDS[it.time] ? `<small class="ap-s">${esc(TIME_WORDS[it.time])}</small>` : '';
     const givePick = (a) => giving?.id === a.id ? `<div class="ap-pick" role="group" aria-label="Who gets it?"><span>Hand it to</span>${it.targets.map((t) =>
       `<button type="button" data-give-to="${esc(t.id)}" aria-disabled="${t.why ? 'true' : 'false'}"${t.why ? ' class="off"' : ''}>${esc(t.name)}${t.why ? `<small class="ap-why"> ${esc(t.why)}</small>` : ''}</button>`).join('')}<button type="button" data-give-cancel>Cancel</button></div>` : '';
     const carriedRow = (key, label, sub, list, note) => `<div class="ap-row ap-gear info" data-gear="${esc(key)}"><span class="ap-top"><span class="ap-t">${esc(label)}</span></span>${sub ? `<small class="ap-s">${esc(sub)}</small>` : ''}${
-      list.length ? `<span class="ap-acts">${list.map(btn).join('')}</span>${timeLine}${why(list)}${list.map(givePick).join('')}` : ''}${note ? `<small class="ap-why">${esc(note)}</small>` : ''}</div>`;
+      list.length ? `<span class="ap-acts">${list.map((b) => btn(b, b.why ? wid(first(list, b)) : undefined)).join('')}</span>${timeLine}${why(list)}${list.map(givePick).join('')}` : ''}${note ? `<small class="ap-why">${esc(note)}</small>` : ''}</div>`;
     const uses = it.uses.map((r) => { const on = picking?.id === r.id; return rowHtml(on ? { ...r, armed: true } : r) + (on ? picker(r, e) : ''); }).join('');
     const gear = it.gear.map((g) => carriedRow(g.key, g.label, g.sub, g.acts, g.note)).join('');
     const names = it.names.map((n) => carriedRow(n.id, n.label, n.count > 1 ? `x${n.count}` : '', n.acts, '')).join('');

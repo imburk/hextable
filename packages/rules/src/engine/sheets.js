@@ -139,6 +139,7 @@ export function refreshMonster(s, e, ev) {
   const fresh = makeEntity(block, { id: e.id, tpl: e.tpl, kind: e.kind, side: e.side, name: e.name, pos: e.pos, owner: e.owner ?? null, ...(e.type !== undefined ? { type: e.type } : {}) });
   fresh.maxHp += hpGained(s, e);
   carryPlay(e, fresh, block);
+  if (effectsOf(s).some((fx) => fx.parts.some((p) => p.size && !p.ended && p.target === e.id))) fresh.size = e.size;      // Enlarge/Reduce holds through a refresh
   for (const k of Object.keys(e)) if (!(k in fresh) && !FROM_BLOCK.has(k) && !SETTLED.has(k)) fresh[k] = e[k];
   if (!e.dead && fresh.size !== e.size) needRoom(s, e, fresh.size);
   s.entities[e.id] = fresh;
@@ -253,6 +254,8 @@ function keepAway(e, fresh, sheet) {
   }
   if (Object.keys(out).length) fresh.usesAway = out;
 }
+// The size a sheet gives, or undefined for one that can't be read (old data).
+const sheetSize = (sheet) => { try { return derive(structuredClone(sheet)).record.size ?? 'medium'; } catch { return undefined; } };
 export function carryPlay(e, fresh, record, sheet, taken) {
   // A creature at 0 Hit Points, or dead, stays at 0 (and `dead` is carried below): a new maximum does not stand it up. One above 0 keeps
   // its damage, and at least 1.
@@ -274,6 +277,8 @@ export function carryPlay(e, fresh, record, sheet, taken) {
     if (!Object.keys(fresh.abilLost).length) delete fresh.abilLost;
   }
   fresh.hp = e.hp > 0 && !e.dead ? Math.max(1, fresh.maxHp - lost) : 0;
+  // A size the sheet did not give (Enlarge/Reduce, a feature, the DM's `setSize`) is kept: the creature is not the size its old sheet says. (A stat block has no old one to read: `refreshMonster`.)
+  if (sheet !== undefined && e.sheet && (e.size ?? 'medium') !== (sheetSize(e.sheet) ?? e.size ?? 'medium')) fresh.size = e.size;
   // `riding` and `rider` (companions.md, Decision 8): a creature remade on its mount (or under its rider) rides on (DEBT W13). `coins`, the purse
   // (docs/specs/shops.md, Decision 5), is kept as `xp` is.
   for (const k of ['cond', 'death', 'dead', 'reactionUsed', 'inspired', 'reactions', 'hitChoices', 'tempHp', 'tempFx', 'follow', 'march', 'light', 'hiding', 'hidden', 'look', 'riding', 'rider', 'stealthNoted', 'away', 'vanished', 'coins', 'unloaded']) if (e[k] !== undefined && (k !== 'look' || !record.look)) fresh[k] = e[k];
@@ -349,7 +354,7 @@ function needRoom(s, e, size) {
 }
 // ---------- items that are switched on and off (derive.js `switchUse`: Sun Blade) ----------
 // A switched-on item goes off when it is no longer worn or held where its magic works (unequipped, its Attunement ended).
-function tidySwitches(sheet) {
+export function tidySwitches(sheet) {
   for (const x of Array.isArray(sheet?.items) ? sheet.items : []) {
     const def = x?.active !== undefined ? CONTENT.items[x.item] : null;
     if (def && (!switchUse(def) || !itemReady({ x, def }))) delete x.active;
@@ -418,9 +423,9 @@ export function remake(s, e, record, sheet, ev) {
   e.kind === 'pc' || fail(`${e.name} is not a character.`);
   const problems = lintRecord(record, { spells: SPELLS });
   problems.length === 0 || fail(`That change can't be made. ${problems[0]}`);
-  needRoom(s, e, record.size ?? 'medium');
   const fresh = makeEntity(record, { id: e.id, kind: 'pc', side: e.side, pos: e.pos, owner: e.owner, ownerName: e.ownerName });
   carryPlay(e, fresh, record, sheet, taken);
+  needRoom(s, e, fresh.size ?? 'medium');
   tidySwitches(sheet);
   fresh.sheet = sheet;
   s.entities[e.id] = fresh;

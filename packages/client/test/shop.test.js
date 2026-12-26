@@ -116,6 +116,7 @@ test('who may shop, and where they stand', () => {
 test('Sell: what the character carries, at the coins the engine then pays, or its own reason', () => {
   const { s } = table(), f = s.entities.fighter;
   f.gear = ['Longsword', 'Rope', 'Rope', 'Old boot'];
+  f.sheet.weapons = ['javelin'];                // the Longsword in the gear is a spare, not the one she has ready (that one is not sold)
   const { v, shop } = seen(s), rows = SH.sellRows(v, shop, 'fighter', 'pat');
   assert.deepEqual(rows.map((r) => [r.name, r.priceText ?? null, r.count]), [['Longsword', '7 GP 5 SP', 1], ['Rope', '5 SP', 2], ['Old boot', null, 1]]);
   assert.equal(rows[2].why, engineSays(s, PAT, { type: 'sell', actor: 'fighter', shop: 'sh1', item: 'Old boot' })); assert.match(rows[2].why, /makes no offer for Old boot/);
@@ -143,6 +144,7 @@ test('Sell: magic items on the sheet at the store\'s percent, and the DM\'s offe
 test('Sell: a weapon on a marked-up shelf has the coins the engine pays (sent with the shop, the markup is not), and the DM\'s offer wins', () => {
   const { s, shop: id } = table();
   s.entities.fighter.gear = ['Longsword', 'Rope'];
+  s.entities.fighter.sheet.weapons = ['javelin'];                // the Longsword in the gear is a spare, not the one she has ready (that one is not sold)
   ok(apply(s, { type: 'shopEdit', shop: id, set: { markup: 200 } }, DM));
   const a = seen(s), sword = SH.sellRows(a.v, a.shop, 'fighter', 'pat').find((r) => r.name === 'Longsword');
   assert.deepEqual([sword.priceText, sword.why, a.shop.markup], ['7 GP 5 SP', '', undefined]);
@@ -314,4 +316,14 @@ test('goods whose damage type a player is not sent are not greyed for that: the 
   ok(apply(s, { type: 'shopEdit', shop, add: [{ id: 'typed', item: id, type: 'fire', price: '10 GP' }] }, DM));
   const { v } = seen(s), x = SH.storesOf(v)[0]; assert.ok(x.lines.some((l) => l.id === 'typed'));
   assert.equal(SH.buyButton(v, x, 'typed', 'fighter', 1, 'pat').why, '');
+});
+
+// #2200 (review): Sell is grey where the name is the readied weapon itself, one sold or the whole stack.
+test('Sell says to put a readied weapon away first, for one and for all of a stack', () => {
+  const { s } = table(), first = (w) => `Put the ${w} away first: it is the one ${s.entities.fighter.name} has ready.`;
+  const { v, shop } = seen(s), rows = SH.sellRows(v, shop, 'fighter', 'pat'), find = (re) => rows.find((r) => re.test(r.id));
+  assert.equal(SH.sellButton(v, shop, find(/^Longsword$/), 'fighter', 'pat').why, first('Longsword'));
+  const javelins = find(/Javelins/);
+  assert.equal(SH.sellButton(v, shop, javelins, 'fighter', 'pat', 4).why, first('Javelin'));
+  assert.notEqual(SH.sellButton(v, shop, javelins, 'fighter', 'pat', 3).why, first('Javelin'));
 });

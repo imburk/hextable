@@ -1579,3 +1579,9 @@ test('a cantrip row has the dice of this level, and says the type is yours to ch
   assert.match(shortNow(SPELLS['eldritch-blast'], 5), / x2$/);
   assert.equal(shortNow(SPELLS['magic-missile'], 9), SPELLS['magic-missile'].short);
 });
+
+// #2200 (review): the name that is a readied weapon has Give and Drop greyed, saying what to do.
+test('Give and Drop on a readied weapon\'s own name say to put it away first', () => {
+  const s = newGame(5), e = s.entities.fighter, acts = (item) => itemRows(s, e).names.find((n) => n.label === item).acts.filter((a) => a.label !== 'Ready');
+  assert.deepEqual(acts('Longsword').map((a) => a.why), Array(2).fill(`Put the Longsword away first: it is the one ${e.name} has ready.`));
+});

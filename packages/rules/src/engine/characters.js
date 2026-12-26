@@ -15,7 +15,7 @@ import { contentName, fitsOn, isPile, joinEncounter, lookAround, nearObject, obj
 import { cure, dropHeld } from './rolls.js';
 import { carryPlay, donned, landItem, makeEntity, newProblems, noteSpeed, putAway, putSpeed, refreshOne, remake, resheet, tellMissing } from './sheets.js';
 import { timePasses } from './travel.js';
-import { copiesOf, handHolds, handsHeld, handsUsed, inHand, looseName, looseOf, movedWeapon, weaponChange, weaponName } from '../weapons.js';
+import { copiesOf, handHolds, handsHeld, handsUsed, inHand, looseName, looseOf, gearWeapon, movedWeapon, readiedRefusal, weaponChange, weaponName } from '../weapons.js';
 import { rollScore, rollScores, mayReroll, tableRule, topThree } from '../scores.js';
 import { cleanPurse, COINS } from '../market.js';
 import { isRolled, levelsOwed, levelOfEntry, lowRule, rollLevel, rollsFor, sameRolls, trimRolls } from '../hitpoints.js';
@@ -131,6 +131,13 @@ function suitTime(s, e, ev, equipEv, category) {
   timePasses(s, ev, t);
   if (quiet) ev.push({ type: 'manual', actor: e.id, name: equipEv.item, partial: true, text: `${e.name} ${equipEv.on ? 'puts on' : 'takes off'} ${equipEv.item}, which takes ${t === 1 ? 'a minute' : `${t} minutes`}. The party does not know of ${e.name}, so the engine moved the clock as ${t === 1 ? 'a minute' : `${t} minutes`} of advanceTime would: players are told the time passed and nothing of ${e.name}.` });
 }
+// A weapon readied or put away (`moved`: weapons.js `movedWeapon`): the sheet with it, and the one write of it. `gear` is what the creature carries after (`carryPlay` would lay the sheet's list over it).
+const weaponsSheet = (e, moved) => { const sheet = structuredClone(e.sheet); sheet.weapons = moved.weapons; if (moved.sheetGear !== undefined) sheet.gear = moved.sheetGear; return sheet; };
+function writeWeapons(s, e, sheet, gear, ev) {
+  resheet(s, e, sheet, ev);
+  s.entities[e.id].gear = gear;
+}
+
 export const handlers = {
   // Roll the six ability scores from the game's seed (docs/specs/ability-scores.md): four d6 each, the lowest die set aside. { type: 'rollAbilityScores' }
   // A member rolls once; the DM may roll a fresh set. What was rolled is kept in `scoreRolls` for the table rule's rerolls, and the event is told to the
@@ -457,9 +464,13 @@ export const handlers = {
     if (a.take) {
       const i = e.gear.findIndex((g) => String(g).toLowerCase() === item.toLowerCase());
       i >= 0 || fail(`${e.name} has no ${item}.`);
-      e.gear.splice(i, 1);
+      // The name that stands for a readied weapon (weapons.js `readiedRefusal`) is that weapon: the DM who takes it takes the attacks with it.
+      if (readiedRefusal(e, e.gear[i])) {
+        const moved = movedWeapon(e, gearWeapon(e.gear[i]).id, false);
+        writeWeapons(s, e, weaponsSheet(e, moved), moved.gear.filter((_, j) => j !== i), ev);
+      } else e.gear.splice(i, 1);
     } else e.gear.push(item);
-    ev.push({ type: 'gear', id: e.id, item, why: 'dm', ...(a.take ? { taken: true, ...leftCount(e.gear.filter((g) => String(g).toLowerCase() === item.toLowerCase()).length) } : {}) });
+    ev.push({ type: 'gear', id: e.id, item, why: 'dm', ...(a.take ? { taken: true, ...leftCount(s.entities[e.id].gear.filter((g) => String(g).toLowerCase() === item.toLowerCase()).length) } : {}) });
   },
   // Put on or take off a magic item, or a plain suit of armour of the sheet (`item`: its id; `armour` worn, `armourCarried` carried): armour donned, a Shield or weapon held, a ring worn, an Ioun Stone sent to
   // orbit. { type: 'equip', actor, item: key on the sheet, on?: true | false } By its controller or the DM, outside a
@@ -474,12 +485,9 @@ export const handlers = {
       const on = a.on ?? true, change = weaponChange(s, e, a.item, on);
       if (change) {
         change.why === '' || fail(change.why);
-        const moved = movedWeapon(e, change.id, on), sheet = structuredClone(e.sheet);
-        sheet.weapons = moved.weapons;
-        if (moved.sheetGear !== undefined) sheet.gear = moved.sheetGear;
+        const moved = movedWeapon(e, change.id, on), sheet = weaponsSheet(e, moved);
         derive(sheet, hpOpts(s)).record.attacks.filter((x) => x.id !== 'unarmed-strike').length <= ATTACKS_MOST || fail(`${change.name} can't be readied: a sheet holds ${ATTACKS_MOST} attacks at most (a throw or a two-handed use counts as one). Put a weapon away first.`);
-        resheet(s, e, sheet, ev);
-        s.entities[e.id].gear = moved.gear;
+        writeWeapons(s, e, sheet, moved.gear, ev);
         return ev.push({ type: 'equip', id: e.id, key: change.id, item: change.name, on });
       }
     }
@@ -748,6 +756,8 @@ function holding(e, item) {
   }
   const i = e.gear.findIndex((g) => String(g).toLowerCase() === named.toLowerCase());
   i >= 0 || fail(`${e.name} has no ${named}.`);
+  const held = readiedRefusal(e, e.gear[i]);
+  held === '' || fail(held);
   return { name: String(e.gear[i]), index: i };
 }
 // Is this name in its gear the light it carries (setLight with a torch, a lamp), and the only one of that name? Then
