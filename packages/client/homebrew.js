@@ -1,8 +1,8 @@
 // The spell builder (docs/specs/homebrew.md, Decision 7, stage B9): a form over the vocabulary for the DM, so a spell is made without typing JSON.
 //
-// The draft IS the entry (Decision 1's shape); each control changes one field of it. What the form has no control for yet (a zone, a push, a modifier: B10) is
-// kept as it is and named, so a spell made elsewhere can be opened here and loses nothing. The form computes no rules: `lintEntry` judges, `readEntry` reads,
-// and Save goes through the same `pack` message as the pack manager. Nothing is kept on the device. Everything is put on the page as text.
+// The draft IS the entry (Decision 1's shape); each control changes one field of it. The common steps and fields have controls of their own here; every other one
+// (B10) gets its control from the shapes (homebrewcards.js), so a spell made elsewhere can be opened and changed. The form computes no rules: `lintEntry` judges,
+// `readEntry` reads, `dryRun` tries it, and Save goes through the same `pack` message as the pack manager. Nothing is kept on the device. Everything is put on the page as text.
 //
 //
 // The second screen, "Paste from an AI" (Decision 8, stage B11): the DM copies instructions (aibrief.js) into an AI of their own, pastes back what it made, reads the
@@ -17,6 +17,8 @@ import { readEntry } from './shared/content/reader.js';
 import { CONTENT } from './shared/content/index.js';
 import { readingNode, refusalNode, tierChip } from './packmanager.js';
 import { aiBrief, readPaste } from './aibrief.js';
+import { dryRun } from './shared/content/dryrun.js';
+import { OWN_FIELDS, STEP_WORDS, fieldsOf, holder, newStep, stepKindOf, under } from './homebrewcards.js';
 
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const cap = (s) => String(s).replace(/^./, (c) => c.toUpperCase());
@@ -32,7 +34,7 @@ export const blankStep = (kind) => ({
   save: () => ({ save: 'dex', half: true, onFail: [{ damage: '', type: 'fire' }] }),
   attack: () => ({ attack: 'ranged', kind: 'spell', onHit: [{ damage: '', type: 'fire' }] }),
   damage: () => ({ damage: '', type: 'fire' }), heal: () => ({ heal: '', addMod: true }), condition: () => ({ condition: 'prone' }), manual: () => ({ manual: '' }),
-}[kind]());
+}[kind]?.() ?? newStep(kind));
 // The card a step gets; null for one the form has no card for (a push, a modifier, an attack with a weapon).
 export const kindOf = (step) => (Object.hasOwn(step, 'attack') && step.kind !== 'spell' ? null : FORM_STEPS.find((k) => Object.hasOwn(step, k)) ?? null);
 export const slugOf = (name, most) => String(name).normalize('NFD').replace(/[\u0300-\u036f'\u2019]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, most).replace(/^-+|-+$/g, '');
@@ -41,11 +43,16 @@ const hasManual = (steps) => steps.some((s) => plain(s) && ('manual' in s || Obj
 // The tier is worked out, never asked: all by hand is `manual`; anything handed to the DM (a step by hand, or what the reader says the engine does not do) is `assist`.
 export function tierOf(entry) {
   if (entry.effects.length && entry.effects.every((s) => 'manual' in s)) return 'manual';
-  return hasManual(entry.effects) || readEntry('spell', { ...entry, tier: 'auto' }).doesNot.length ? 'assist' : 'auto';
+  return hasManual(entry.effects) || readSafely({ ...entry, tier: 'auto' }).doesNot.length ? 'assist' : 'auto';
+}
+// The reading of a draft; one so half made that the reader cannot take it reads as that.
+function readSafely(entry) {
+  try { return readEntry('spell', entry); } catch { return { title: String(entry.name || 'A spell'), lines: ['It cannot be read until what is listed below is filled in.'], doesNot: [], refused: false, problems: [] }; }
 }
 // The draft as it would be saved in the pack `pack`: its id (kept once it has one), its source and its tier. `base` is the spell as it was opened: an author who
 // called one the engine plays `assist` (the description says more than the steps) is believed.
 export function finish(draft, pack, id = null, base = null) {
+  if (base && same(draft, base)) return structuredClone(base);      // saved unchanged is unchanged
   const e = structuredClone(draft);
   e.id = id ?? `hb-${pack}-${slugOf(e.name, 36) || 'spell'}`; e.source = `homebrew:${pack}`; e.checked = false;
   e.tier = tierOf(e);
@@ -224,7 +231,7 @@ export function initHomebrew({ transport, isDM, packs }) {
     if (!o && target() !== 'new' && entry.name.trim() && stored({ pack, id: entry.id })) problems.push({ at: 'name', say: 'is taken: this pack already has a spell of that name' });
     const wrong = packProblem();
     if (wrong) problems.push(wrong);
-    return { entry, problems, read: readEntry('spell', entry) };
+    return { entry, problems, read: readSafely(entry) };
   }
   // Redraws what follows from the draft, and leaves the controls alone (a person may be typing in one).
   function update() {
@@ -260,7 +267,7 @@ export function initHomebrew({ transport, isDM, packs }) {
     saveBtn.classList.toggle('wait', busy || n > 0); saveBtn.textContent = busy ? 'Saving\u2026' : origin() ? 'Save changes' : 'Save spell';
     return j;
   }
-  const changed = () => { message = null; armed = false; note.replaceChildren(); update(); };
+  const changed = () => { message = null; armed = false; note.replaceChildren(); update(); showTry(draft()); };
 
   // ----- controls -----
   // One labelled control: the input, and under it the place its problems are written.
@@ -299,7 +306,6 @@ export function initHomebrew({ transport, isDM, packs }) {
   const group = (label, ...kids) => { const g = el('fieldset', 'sb-group'); g.append(el('legend', '', label), ...kids); return g; };
   const list = (xs, words = {}) => xs.map((x) => [String(x), words[x] ?? cap(x)]);
   const toggled = (xs, x, on, order) => order.filter((y) => (y === x ? on : xs.includes(y)));
-  const keptNote = (what, names) => el('p', 'note sb-kept', `${what} also has: ${names.join(', ')}. This form cannot change that yet; it is kept as it is.`);
 
   // ----- the parts of the form -----
   function basics(e) {
@@ -340,9 +346,7 @@ export function initHomebrew({ transport, isDM, packs }) {
       row.append(select('target.area.shape', 'Shape', a.shape, list(ENUMS['area.shape'], SHAPE), (v) => { a.shape = v; if (['cone', 'line', 'emanation'].includes(v)) e.range = 'self'; else if (e.range === 'self') e.range = 60; }, true),
         number('target.area.size', a.shape === 'cone' || a.shape === 'line' ? 'Length in feet' : a.shape === 'cube' ? 'Side in feet' : 'Radius in feet', a.size, (v) => { a.size = v; }, HOMEBREW_RANGES['area.size'], 5));
     }
-    s.append(row);
-    const more = kind === 'area' || kind === 'creature' ? Object.keys(e.target[kind]).filter((k) => !['shape', 'size', 'count'].includes(k)) : [];
-    if (more.length) s.append(keptNote('The target', more));
+    s.append(row, ...aimRest(e));
     return s;
   }
   // The steps of one list: a card each, and the menu that adds one. `drop` says what becomes of a list that lost its last card.
@@ -350,21 +354,22 @@ export function initHomebrew({ transport, isDM, packs }) {
     const box = el('div', 'sb-steps'); box.dataset.list = at;
     for (const [i, step] of (xs ?? []).entries()) box.append(card(e, xs, step, i, `${at}[${i}]`, add.drop));
     const s = el('select', 'sb-add'); s.setAttribute('aria-label', `Add an effect: ${label}`); s.dataset.add = at;
-    s.append(Object.assign(el('option', '', '+ Add an effect\u2026'), { value: '' }), ...kinds.map((k) => Object.assign(el('option', '', MENU[k]), { value: k })));
+    const option = (k) => Object.assign(el('option', '', MENU[k] ?? STEP_WORDS[k]), { value: k }), more = el('optgroup'); more.label = 'More effects';
+    more.append(...Object.keys(STEP_WORDS).filter((k) => !FORM_STEPS.includes(k)).map(option));
+    s.append(Object.assign(el('option', '', '+ Add an effect\u2026'), { value: '' }), ...kinds.map(option), more);
     s.onchange = () => { if (!s.value) return; add.to().push(blankStep(s.value)); message = null; draw(); const c = form.querySelector(`[data-list="${at}"]`)?.querySelectorAll(':scope > .sb-card'); c?.[c.length - 1]?.scrollIntoView({ block: 'nearest' }); };
     const err = el('p', 'sb-err'); err.hidden = true; err.setAttribute('role', 'status'); fields.set(at, { label, err, input: null });
     box.append(s, err);
     return box;
   }
   function card(e, xs, step, i, at, drop) {
-    const kind = kindOf(step), d = el('details', 'sb-card'), sum = el('summary', '', kind ? CARD[kind] : `Made elsewhere: ${Object.keys(step)[0]}`), body = el('div', 'sb-card-body');
+    const kind = kindOf(step), extra = kind ? null : stepKindOf(step), title = kind ? CARD[kind] : extra ? STEP_WORDS[extra] : `Not an effect the game knows: ${Object.keys(step)[0]}`;
+    const d = el('details', 'sb-card'), sum = el('summary', '', title), body = el('div', 'sb-card-body');
     d.open = !folded.has(step); d.ontoggle = () => (d.open ? folded.delete(step) : folded.add(step)); d.dataset.step = at;
     const row = el('div', 'sb-grid'), name = (k) => `${at}.${k}`;
-    if (!kind) body.append(el('p', 'note', 'This form cannot change this kind of effect yet. It is kept as it is; the reading says what it does.'));
-    if (kind === 'damage') row.append(dice(name('damage'), 'Damage', step.damage, (v) => { step.damage = v; }, '8d6'), select(name('type'), 'Type', step.type, list(ENUMS['step.damage.type'].filter((t) => t !== 'chosen')), (v) => { step.type = v; }));
+    if (kind === 'damage') row.append(dice(name('damage'), 'Damage', step.damage, (v) => { step.damage = v; }, '8d6'), select(name('type'), 'Type', step.type, list(ENUMS['step.damage.type'], { chosen: 'Chosen when cast' }), (v) => { step.type = v; }));
     if (kind === 'heal') {
-      if (plain(step.heal)) body.append(el('p', 'note', 'It heals by the damage dealt: kept as it is.'));
-      else { row.append(dice(name('heal'), 'Healing', step.heal, (v) => { step.heal = v; }, '2d8')); body.append(check("Add the caster's spellcasting modifier", step.addMod, (on) => { if (on) step.addMod = true; else delete step.addMod; })); }
+      if (!plain(step.heal)) { row.append(dice(name('heal'), 'Healing', step.heal, (v) => { step.heal = v; }, '2d8')); body.append(check("Add the caster's spellcasting modifier", step.addMod, (on) => { if (on) step.addMod = true; else delete step.addMod; })); }
     }
     if (kind === 'manual') body.append(text(name('manual'), 'What the DM does', step.manual, (v) => { step.manual = v; }, 'The wind blows out every candle in the area.', 'textarea'));
     if (kind === 'condition') {
@@ -391,14 +396,96 @@ export function initHomebrew({ transport, isDM, packs }) {
       }));
       body.append(g);
     }
-    const more = kind ? Object.keys(step).filter((k) => !SHOWN[kind].includes(k)) : [];
-    if (more.length) body.append(keptNote('This effect', more));
+    // Everything else the step may hold (a zone's steps and a push among them): from the shapes.
+    if (kind || extra) {
+      const drain = kind === 'heal' && plain(step.heal), ctx = ctxOf(e);
+      body.append(...fieldsOf(ctx, holder(step), `step.${kind ?? extra}`, at, kind ? SHOWN[kind].filter((k) => !drain || !['heal', 'addMod'].includes(k)) : []));
+      // The select above offers the usual endings; every other field of an ending is here.
+      if (kind === 'condition') body.append(folding(`${at}.ends.detail`, 'The ending, in detail', fieldsOf(ctx, under(holder(step), 'ends'), 'ends', `${at}.ends`)));
+    }
     const acts = el('div', 'row sb-card-acts');
     if (i > 0) acts.append(button('Move up', () => { xs.splice(i - 1, 2, step, xs[i - 1]); changed(); draw(); }, 'sb-up'));
     acts.append(button('Remove', () => { xs.splice(i, 1); if (!xs.length) drop?.(); changed(); draw(); }, 'sb-remove'));
-    const err = el('p', 'sb-err'); err.hidden = true; err.setAttribute('role', 'status'); fields.set(at, { label: kind ? CARD[kind] : 'This effect', err, input: null });
+    const err = el('p', 'sb-err'); err.hidden = true; err.setAttribute('role', 'status'); fields.set(at, { label: title, err, input: null });
     body.append(err, acts); d.append(sum, body);
     return d;
+  }
+  // What the controls from the shapes need of the builder (homebrewcards.js).
+  const opened = new Set();
+  const ctxOf = (e) => ({
+    fields, opened, changed,
+    redraw: () => { message = null; armed = false; draw(); },
+    steps: (h, k, at, label) => steps(e, h.get()?.[k], at, label, FORM_STEPS, { to: () => (h.make()[k] ??= []), drop: () => { const o = h.get(); if (o) delete o[k]; h.prune?.(); } }),
+  });
+  function folding(name, label, kids) {
+    const d = el('details', 'sb-more'); d.open = opened.has(name); d.ontoggle = () => (d.open ? opened.add(name) : opened.delete(name));
+    d.append(el('summary', '', label), ...kids);
+    return d;
+  }
+  // The target's other fields, and the fields of what it names.
+  function aimRest(e) {
+    const ctx = ctxOf(e), top = holder(e.target), out = [];
+    if (e.target.creature) out.push(...fieldsOf(ctx, under(top, 'creature', true), 'creature', 'target.creature', ['count']));
+    if (e.target.area) out.push(...fieldsOf(ctx, under(top, 'area', true), 'area', 'target.area', ['shape', 'size']));
+    const more = el('div'); more.append(...fieldsOf(ctx, top, 'target', 'target', ['self', 'creature', 'area']));
+    return [...out, more];
+  }
+  // The spell's other fields: areas that last, terrain, choices, a reaction and the rest. Drawn last, so that no field is given two controls.
+  function rest(e) {
+    const s = el('section'); s.append(el('h3', '', 'Areas that last, choices and more'));
+    s.append(...fieldsOf(ctxOf(e), holder(e), 'spells', '', [...SPELL_SHOWN, ...OWN_FIELDS]));
+    return s;
+  }
+  // ----- Try it: the draft cast in a throw-away game (dryrun.js) -----
+  const tries = new WeakMap();               // draft -> { slot, level, of: the entry tried, result }
+  function trial(d) {
+    const s = el('section'), e = d.entry, have = tries.get(d) ?? { slot: null, level: 1 }, row = el('div', 'sb-grid'), out = el('div', 'sb-try-out');
+    tries.set(d, have); out.id = 'sb-try-out'; out.setAttribute('role', 'status');
+    s.append(el('h3', '', 'Try it'), el('p', 'note', 'One cast in a game of its own, then the average of 200. Nothing at your table changes.'));
+    const pick = (label, id, options, value, set) => {
+      const box = el('div', 'sb-field'), l = el('label', '', label), sel = el('select'); sel.id = id; l.htmlFor = id;
+      for (const [v, w] of options) { const o = el('option', '', w); o.value = v; sel.append(o); }
+      sel.value = String(value); sel.onchange = () => { set(Number(sel.value)); have.result = null; draw(); };
+      box.append(l, sel); return box;
+    };
+    if (e.level) row.append(pick('With a slot of level', 'sb-try-slot', Array.from({ length: 10 - e.level }, (_, i) => [String(e.level + i), `Level ${e.level + i}`]), Math.max(e.level, have.slot ?? e.level), (v) => { have.slot = v; }));
+    else row.append(pick('Caster level', 'sb-try-level', [1, 5, 11, 17].map((n) => [String(n), `Level ${n}`]), have.level, (v) => { have.level = v; }));
+    const go = button(have.busy ? 'Trying it\u2026' : 'Try it', () => tryIt(d), 'sb-try'); go.id = 'sb-try';
+    s.append(row, go, out);
+    showTry(d, out);
+    return s;
+  }
+  // The result of the last try, said to be old once the spell has changed.
+  function showTry(d, out = form.querySelector('#sb-try-out')) {
+    const have = tries.get(d), r = have?.result;
+    if (!out || !r) return;
+    if (r.problems) { out.replaceChildren(el('p', 'pm-line bad', 'It cannot be tried yet.'), ...r.problems.map((x) => el('p', 'pm-line bad', x))); return; }
+    const kids = [], rp = r.repeated, one = el('ul');
+    if (!same(have.of, d.entry)) kids.push(el('p', 'pm-line sb-stale', 'The spell has changed since this try. Try it again.'));
+    for (const line of rp && (rp.runs > 1 || rp.stopped) ? r.summary.lines.slice(0, -1) : r.summary.lines) one.append(el('li', '', line));
+    if (!r.summary.lines.length) one.append(el('li', '', r.summary.text));
+    kids.push(el('h4', '', 'One cast'), one);
+    if (rp) kids.push(el('h4', '', `Average of ${rp.runs} casts`), el('p', 'sb-average', r.summary.lines.at(-1)));
+    out.replaceChildren(...kids);
+  }
+  function tryIt(d) {
+    const have = tries.get(d);
+    if (have.busy) return;
+    have.busy = true; draw();
+    setTimeout(() => {                       // let the words show first: 200 casts take a moment
+      try {
+        const j = judge(), pack = packId(), doc = target() === 'new' ? null : store.docOf(pack), wrong = j.problems.filter((p) => !p.behind && p.at !== 'name' && !String(p.at).startsWith('pack'));
+        have.of = structuredClone(d.entry);
+        if (wrong.length) have.result = { problems: wrong.map((p) => (p.at ? `${fields.get(p.at)?.label ?? p.at} ${p.say}` : p.say)) };
+        else {
+          const made = packWith(doc, j.entry, { id: pack, name: newName.trim() || 'My homebrew' });
+          const r = store.outside(() => dryRun('spell', j.entry, { seed: 1, pack: made, level: have.level, ...(j.entry.level && have.slot > j.entry.level ? { slot: have.slot } : {}) }));
+          have.result = r.ok ? r : { problems: r.problems };
+        }
+      } catch (err) { have.result = { problems: [String(err?.message ?? err).slice(0, 200)] }; }
+      have.busy = false; draw();
+      form.querySelector('#sb-try-out')?.scrollIntoView({ block: 'nearest' });
+    }, 30);
   }
   // `higher.slot`: a field left empty is not there, and nor is an empty `higher`.
   function grow(e, k, v) {
@@ -419,9 +506,9 @@ export function initHomebrew({ transport, isDM, packs }) {
       if (uses.has('heal') || slot.heal !== undefined) row.append(dice('higher.slot.heal', 'More healing for each level', slot.heal, (v) => grow(e, 'heal', v), '1d8, or leave empty'));
       if (e.target.creature || slot.targets !== undefined) row.append(number('higher.slot.targets', 'More targets for each level', slot.targets, (v) => grow(e, 'targets', v), HOMEBREW_RANGES['slot.targets']));
     } else if (uses.has('damage') || e.higher?.level) for (const l of [5, 11, 17]) row.append(dice(`higher.level.${l}`, `Damage from level ${l}`, e.higher?.level?.[l], (v) => growLevel(e, l, v), 'Leave empty for no change'));
-    s.append(row.childElementCount ? row : el('p', 'note', 'Add damage or healing first: then it can grow here.'));
-    const more = [...Object.keys(e.higher ?? {}).filter((k) => !['slot', 'level'].includes(k)), ...Object.keys(slot).filter((k) => !['damage', 'heal', 'targets'].includes(k))];
-    if (more.length) s.append(keptNote('It', more));
+    s.append(row.childElementCount ? row : el('p', 'note', 'Damage and healing have their boxes here once an effect has them.'));
+    const up = under(holder(e), 'higher'), ctx = ctxOf(e);
+    s.append(...fieldsOf(ctx, under(up, 'slot'), 'slot', 'higher.slot'), ...fieldsOf(ctx, up, 'higher', 'higher', fields.has('higher.level.5') ? ['slot', 'level'] : ['slot']));
     return s;
   }
   function which() {
@@ -447,8 +534,7 @@ export function initHomebrew({ transport, isDM, packs }) {
     fields = new Map();
     const fx = el('section'); fx.append(el('h3', '', 'Effects'), el('p', 'note', 'What happens, in order. Whatever the list cannot say, add as something the DM does by hand.'),
       steps(e, e.effects, 'effects', 'The spell', FORM_STEPS, { to: () => e.effects }));
-    const kids = [which(), basics(e), aim(e), fx, higher(e), where()];
-    const more = Object.keys(e).filter((k) => !SPELL_SHOWN.includes(k)); if (more.length) kids.splice(1, 0, keptNote('This spell', more));
+    const kids = [which(), basics(e), aim(e), fx, higher(e), rest(e), trial(draft()), where()];
     form.replaceChildren(...kids); form.scrollTop = top;
     if (at) form.querySelector(`[data-at="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
     note.replaceChildren(...(message ? [message.ok ? Object.assign(el('p', 'pm-done', message.ok), { role: 'status' }) : refusalNode(message)] : []));

@@ -1325,6 +1325,19 @@ smoke run is in the pass `homebrew-choice`, since a pass of its own needs a job 
   A draft whose spell was changed in the pack since it was opened cannot be saved until the DM says which to keep.
 - **Drafts** are kept while the table is open and are lost with the page: nothing is saved on the device.
 
+## Build notes: B10, the spell builder, slice two (#2193)
+
+`packages/client/homebrewcards.js` (tests: `packages/rules/test/homebrew-builder.test.js`; the smoke run is the last step of `builder`).
+
+- **The controls come from the shapes.** Every step and field `shapesOf('spells')` lists has one, so a new field has a control the day the linter takes it; `id`,
+  `source`, `checked` and `tier` are the builder's own to set. What the draft has not got is under **More options**. Nothing is named "kept as it is" any more.
+- **Objects the shapes do not open** (`noCast`, `objects`, `maxHp`, `abilityDrop`, a weapon attack's `extra`) are listed in the form; any other (a save's `types`,
+  a heal that drains) is a list of names and values. Text fields suggest what the SRD's spells write there.
+- **Saved unchanged is unchanged**: a draft equal to the spell it was opened from is saved as it is, its tier included.
+- **Try it** casts the draft in its pack: one cast, then the average. It shows `dryRun`'s own sentences: the client's `describe` names creatures from the table
+  in play, not the throw-away game (DEBT). A spell that is heavy to run stops short of 200 casts at `DRYRUN_LIMITS`, and the heading says how many were run.
+- Plain spots left: the fields from the shapes are labelled with their key in words, and a linter sentence about one of them may be listed above Save, not under it.
+
 ## Build notes: B11, paste from an AI (#2190)
 
 **Paste from an AI**, beside **Make a spell** in the DM's tools: `packages/client/homebrew.js` (the screen, `judgePaste`) and `packages/client/aibrief.js` (the brief,

@@ -1,0 +1,231 @@
+// The spell builder's controls made from the shapes (homebrew.js, docs/specs/homebrew.md B10): one control for every field `shapesOf('spells')` lists, so a new step
+// or field has a control the day the linter takes it. Nothing here computes a rule or judges a value: `lintEntry` does. Drawing never changes the entry; only a
+// person's own change does. A field the draft has not got is under "More options". Everything is put on the page as text.
+//
+// A `holder` is where an object lives: { get() the object or undefined, make() it (created if need be), prune() it away again if it is empty and may be }.
+// `ctx` is the builder's: { fields: Map(path -> { label, err, input }), changed() after a value, redraw() after the shape of the form, steps(list holder, key, path, label) }.
+import { shapesOf } from './shared/content/shapes.js';
+import { CHOICES, STEPS } from './shared/content/schema.js';
+import { CONTENT } from './shared/content/index.js';
+
+export const SHAPES = shapesOf('spells');
+const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// What the builder sets itself: the address, the tier it works out, and `checked`.
+export const OWN_FIELDS = Object.freeze(['id', 'source', 'checked', 'tier']);
+
+// The effects there are, in words (the "Add an effect" menu and each card's title).
+export const STEP_WORDS = Object.freeze({
+  attack: 'Make an attack', save: 'Make a saving throw', damage: 'Deal damage', heal: 'Heal', tempHp: 'Give Temporary Hit Points', condition: 'Apply a condition',
+  modifier: 'Change a roll or a number (a modifier)', move: 'Push or move', fall: 'Fall', set: 'Set Hit Points or another value', reveal: 'Reveal something', resource: 'Restore or spend a resource',
+  counter: 'Counter a spell', teleport: 'Teleport', cure: 'Cure', kill: 'Kill', remains: 'Change the remains', endConcentration: 'Break Concentration', maxHp: 'Lower the Hit Point maximum',
+  abilityDrop: 'Lower an ability score', summon: 'Summon creatures', imbue: 'Empower a weapon', weaponAttack: 'Attack with a weapon', nextHit: 'On the next hit', manual: 'Something the DM does by hand',
+  noCast: 'Stop it casting spells', grant: 'Create an item', stabilize: 'Stabilise a dying creature', resize: 'Enlarge or reduce', polymorph: 'Change its shape', light: 'Make light', dispel: 'Dispel magic',
+  revive: 'Return the dead to life', eachTurn: 'At each of its turns', afterEnd: 'When the spell ends', extraAction: 'Give an extra action', bonusAct: 'Give a Bonus Action', endSpell: 'End this spell',
+  release: 'Release a hold', arm: 'Give an attack to use later', command: 'Command it', ward: 'Ward a creature', sense: 'Give a sense', cut: 'Cut or burn away', meld: 'Meld into stone',
+  banish: 'Banish', water: 'Move water', overgrow: 'Overgrow the ground', objects: 'Act on objects', wall: 'Raise a wall', glyph: 'Inscribe a glyph', portal: 'Open a portal', upfall: 'Fall upward',
+  levitate: 'Levitate', confuse: 'Confuse',
+});
+export const stepKindOf = (step) => STEPS.find((k) => Object.hasOwn(step, k)) ?? null;
+
+// The objects the linter reads inside its own functions, which the shapes therefore do not open: what this form offers for each. Any other is a list of names and values.
+const f = (type, more) => ({ type, ...more });
+const LOOSE = Object.freeze({
+  'step.noCast.noCast': { save: f('s', { enum: CHOICES.ability }), every: f('i') },
+  'step.objects.objects': { ignite: f('b'), damage: f('b'), disintegrate: f('b'), push: f('i'), outline: f('o', { loose: 'outline' }) },
+  outline: { dim: f('i'), colour: f('s') },
+  'step.maxHp.maxHp': { drain: f('i'), of: f('s') },
+  'step.abilityDrop.abilityDrop': { ability: f('s', { enum: CHOICES.ability }), dice: f('d') },
+  'weaponAttack.extra': { type: f('s', { enum: CHOICES.damageType }), dice: f('o', { loose: 'byLevel' }) },
+  byLevel: { byLevel: f('o', { child: 'levelMap' }) },
+});
+// The lists the shapes give no list shape for, which are lists of effects.
+const STEP_LISTS = ['afterEnd', 'onFails'];
+
+const LABELS = { op: 'What it does (op)', onFail: 'On a failed save', onSuccess: 'On a successful save', onHit: 'On a hit', onMiss: 'On a miss', dc: 'Save DC', cr: 'Highest CR', tempHp: 'Temporary Hit Points', addMod: "Add the caster's spellcasting modifier", ifChoice: 'Only if the caster chose', abil: 'Ability', conc: 'Concentration' };
+export const labelOf = (key) => LABELS[key] ?? String(key).replace(/([a-z])([A-Z])/g, (_, a, b) => `${a} ${b.toLowerCase()}`).replace(/^./, (c) => c.toUpperCase());
+
+// What the SRD's spells write in each text field: offered as suggestions, never as the only answers.
+let seen = null;
+function suggestions(shape, key) {
+  if (!seen) {
+    seen = new Map();
+    const add = (k, v) => { if (typeof v === 'string' && v.length < 40) (seen.get(k) ?? seen.set(k, new Set()).get(k)).add(v); };
+    const walk = (name, v) => {
+      if (!plain(v)) return;
+      const s = SHAPES[name]; if (!s) return;
+      for (const [k, x] of Object.entries(v)) {
+        const d = s.fields[k]; if (!d) continue;
+        for (const y of Array.isArray(x) ? x : [x]) {
+          add(`${name}.${k}`, y);
+          if (d.child) walk(d.child, y);
+          if (d.list === 'steps' && plain(y)) walk(`step.${stepKindOf(y)}`, y); else if (d.list?.endsWith('[]')) walk(d.list.slice(0, -2), y);
+        }
+      }
+    };
+    for (const s of Object.values(CONTENT.spells)) walk('spells', s);
+  }
+  return [...(seen.get(`${shape}.${key}`) ?? [])].sort();
+}
+
+// A typed value: true and false, a whole or decimal number, else the words.
+export const valueOf = (s) => (s === 'true' ? true : s === 'false' ? false : /^-?\d+(\.\d+)?$/.test(s.trim()) ? Number(s) : s);
+
+const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+const button = (text, at, onclick) => { const b = el('button', 'sb-small', text); b.type = 'button'; b.dataset.at = at; b.onclick = onclick; return b; };
+const idOf = (at) => `sb-${at.replace(/[^\w]+/g, '-')}`;
+
+function boxed(ctx, at, label, input) {
+  const box = el('div', 'sb-field'), l = el('label', '', label), err = el('p', 'sb-err');
+  input.id = idOf(at); input.dataset.at = at; l.htmlFor = input.id; err.id = `${input.id}-err`; err.hidden = true; err.setAttribute('role', 'status'); input.setAttribute('aria-describedby', err.id);
+  box.append(l, input, err); ctx.fields.set(at, { label, err, input });
+  return box;
+}
+// A block with its own place for a sentence of the linter: an object, a list, a set of ticks.
+function block(ctx, at, label, ...kids) {
+  const g = el('fieldset', 'sb-group'), err = el('p', 'sb-err'); err.hidden = true; err.setAttribute('role', 'status'); g.dataset.at = at;
+  g.append(el('legend', '', label), ...kids, err); ctx.fields.set(at, { label, err, input: null });
+  return g;
+}
+
+// Writing: an empty answer takes the key away (and its object, where the holder may be pruned).
+const put = (h, key, v) => { h.make()[key] = v; };
+const drop = (h, key) => { const o = h.get(); if (o) { delete o[key]; h.prune?.(); } };
+export const under = (h, key, keep = false) => ({
+  get: () => h.get()?.[key],
+  make: () => (h.make()[key] ??= {}),
+  prune: () => { const o = h.get()?.[key]; if (!keep && plain(o) && !Object.keys(o).length) drop(h, key); },
+});
+export const holder = (obj) => ({ get: () => obj, make: () => obj });
+
+function text(ctx, at, label, value, write, hints = []) {
+  const i = el('input'); i.type = 'text'; i.value = value ?? ''; i.autocomplete = 'off'; i.oninput = () => { write(i.value); ctx.changed(); };
+  const box = boxed(ctx, at, label, i);
+  if (hints.length) {
+    const d = el('datalist'); d.id = `${i.id}-list`; i.setAttribute('list', d.id);
+    d.append(...hints.map((v) => { const o = el('option'); o.value = v; return o; })); box.append(d);
+  }
+  return box;
+}
+function tick(ctx, at, label, on, write) {
+  const l = el('label', 'sb-check'), i = el('input'), err = el('p', 'sb-err'), box = el('div'); i.type = 'checkbox'; i.checked = !!on; i.dataset.at = at; i.id = idOf(at); err.hidden = true;
+  i.onchange = () => { write(i.checked); ctx.changed(); };
+  l.append(i, el('span', '', label)); box.append(l, err); ctx.fields.set(at, { label, err, input: null });
+  return box;
+}
+
+// A list of words or numbers: ticks where the list is closed, else one box with commas.
+function several(ctx, at, label, h, key, d) {
+  const value = h.get()?.[key];
+  if (d.enum) {
+    const all = [...d.enum.map(String), ...(Array.isArray(value) ? value.map(String).filter((x) => !d.enum.map(String).includes(x)) : [])], ticks = el('div', 'sb-checks');
+    for (const x of all) {
+      ticks.append(tick(ctx, `${at}.${x}`, labelOf(x), Array.isArray(value) && value.includes(x), (on) => {
+        const now = h.get()?.[key] ?? [], next = all.filter((y) => (y === x ? on : now.includes(y)));
+        if (next.length) put(h, key, next); else drop(h, key);
+      }));
+    }
+    return block(ctx, at, label, ticks);
+  }
+  const numbers = d.type === 'i[]';
+  return text(ctx, at, `${label} (commas between)`, Array.isArray(value) ? value.join(', ') : value, (v) => {
+    const next = v.split(',').map((x) => x.trim()).filter(Boolean).map((x) => (numbers ? valueOf(x) : x));
+    if (next.length) put(h, key, next); else drop(h, key);
+  });
+}
+
+// Names and values, for a map (`5: 2d6`) and for an object the form knows no fields for.
+function record(ctx, at, label, h, key, valueShape) {
+  const value = h.get()?.[key], map = under(h, key);
+  if (value === undefined) return block(ctx, at, label, button(`Add ${label.toLowerCase()}`, at, () => { put(h, key, {}); ctx.redraw(); }));
+  const rows = [];
+  for (const [k, v] of Object.entries(plain(value) ? value : {})) {
+    const here = `${at}.${k}`, row = el('div', 'sb-pair');
+    row.append(plain(v) || Array.isArray(v)
+      ? record(ctx, here, k, map, k)
+      : text(ctx, here, k, v, (x) => { map.make()[k] = valueShape === 's' ? x : valueOf(x); }),
+    button('Remove', `${here}.remove`, () => { delete map.get()[k]; ctx.redraw(); }));
+    rows.push(row);
+  }
+  const name = el('input'); name.type = 'text'; name.placeholder = 'Name of an entry'; name.setAttribute('aria-label', `${label}: name of a new entry`); name.dataset.at = `${at}.new`;
+  const more = el('div', 'sb-pair');
+  more.append(name, button('Add entry', `${at}.add`, () => { const k = name.value.trim(); if (!k || k === '__proto__' || Object.hasOwn(map.make(), k)) return; map.make()[k] = ''; ctx.redraw(); }));
+  return block(ctx, at, label, ...rows, more, button(`Remove ${label.toLowerCase()}`, `${at}.drop`, () => { drop(h, key); ctx.redraw(); }));
+}
+
+// An object with fields: there with a button, and taken away with one.
+function object(ctx, at, label, h, key, shape) {
+  if (h.get()?.[key] === undefined) return block(ctx, at, label, button(`Add ${label.toLowerCase()}`, at, () => { put(h, key, {}); ctx.redraw(); }));
+  const inner = under(h, key, true);
+  return block(ctx, at, label, ...fieldsOf(ctx, inner, shape, at), button(`Remove ${label.toLowerCase()}`, `${at}.drop`, () => { drop(h, key); ctx.redraw(); }));
+}
+
+// A list of objects (a zone's phases): each with its own fields.
+function objects(ctx, at, label, h, key, shape) {
+  const xs = h.get()?.[key], rows = (Array.isArray(xs) ? xs : []).map((x, i) => {
+    const here = `${at}[${i}]`;
+    return block(ctx, here, `${label} ${i + 1}`, ...fieldsOf(ctx, holder(x), shape, here), button('Remove', `${here}.drop`, () => { xs.splice(i, 1); if (!xs.length) drop(h, key); ctx.redraw(); }));
+  });
+  return block(ctx, at, label, ...rows, button(`Add to ${label.toLowerCase()}`, `${at}.add`, () => { (h.make()[key] ??= []).push({}); ctx.redraw(); }));
+}
+
+// The control of one field, by its type and by what is in it now.
+export function control(ctx, at, h, key, d, shape) {
+  const value = h.get()?.[key], label = labelOf(key), kinds = String(d.type ?? '').split('|').filter((t) => t && t !== '?');
+  if (d.list === 'steps' || STEP_LISTS.includes(key)) return block(ctx, at, label, ctx.steps(h, key, at, label));
+  if (d.list?.endsWith('[]')) return objects(ctx, at, label, h, key, d.list.slice(0, -2));
+  if (d.child && SHAPES[d.child]?.map && (value === undefined || plain(value))) return record(ctx, at, label, h, key, SHAPES[d.child].map.type);
+  const loose = d.loose ?? `${shape}.${key}`;
+  const opens = (d.child && SHAPES[d.child]) || LOOSE[loose] ? (LOOSE[loose] && !d.child ? loose : d.child) : null;
+  if (plain(value)) return opens ? object(ctx, at, label, h, key, opens) : record(ctx, at, label, h, key);
+  if (kinds.some((k) => k.endsWith('[]')) || Array.isArray(value) || kinds[0] === 'a') return several(ctx, at, label, h, key, d);
+  const only = kinds.length === 1 ? kinds[0] : null;
+  if (only === 'o' || (!kinds.length && opens)) return opens ? object(ctx, at, label, h, key, opens) : record(ctx, at, label, h, key);
+  if (only === 'b' || only === 't') return tick(ctx, at, label, value === true, (on) => { if (on) put(h, key, true); else if (d.required) put(h, key, false); else drop(h, key); });
+  if (only === 'i' || only === 'n') {
+    const i = el('input'); i.type = 'number'; i.inputMode = only === 'i' ? 'numeric' : 'decimal'; i.step = only === 'i' ? 1 : 'any'; i.value = value ?? '';
+    if (d.range) { i.min = d.range[0]; i.max = d.range[1]; }
+    i.oninput = () => { if (i.value === '') drop(h, key); else put(h, key, Number(i.value)); ctx.changed(); };
+    return boxed(ctx, at, label, i);
+  }
+  const closed = shape === 'choice' && key === 'of' ? Object.keys(CHOICES) : shape === 'choice' && key === 'from' ? CHOICES[h.get()?.of] : d.enum;
+  if (closed && (only === 's' || only === 'id')) {
+    const s = el('select'), all = ['', ...closed.map(String)];
+    if (value !== undefined && !all.includes(String(value))) all.push(String(value));
+    for (const v of all) { const o = el('option', '', v ? labelOf(v) : 'Not set'); o.value = v; s.append(o); }
+    s.value = value === undefined ? '' : String(value);
+    s.onchange = () => { if (s.value) put(h, key, s.value); else drop(h, key); ctx.redraw(); };
+    return boxed(ctx, at, label, s);
+  }
+  // Words, dice, or a field that takes either: a number is kept as a number only where one may stand.
+  const numeric = kinds.some((k) => k === 'i' || k === 'n') || !kinds.length;
+  const box = text(ctx, at, label, value, (v) => { if (v === '') drop(h, key); else put(h, key, numeric ? valueOf(v) : only === 'd' ? v.replace(/\s+/g, '').toLowerCase() : v); }, suggestions(shape, key));
+  if (!opens || value !== undefined) return box;
+  const both = el('div'); both.append(box, button(`Set ${label.toLowerCase()} in detail`, `${at}.open`, () => { put(h, key, {}); ctx.redraw(); }));
+  return both;
+}
+
+// The controls of an object of the given shape: what it has, then the rest under "More options". A field with a control already on the page is not given a second.
+export function fieldsOf(ctx, h, shape, at, skip = []) {
+  const fields = LOOSE[shape] ?? SHAPES[shape]?.fields ?? {}, here = [], rest = [];
+  if (SHAPES[shape]?.map) return [];
+  for (const [key, d] of Object.entries(fields)) {
+    const path = at ? `${at}.${key}` : key;
+    if (skip.includes(key) || ctx.fields.has(path)) continue;
+    const set = h.get()?.[key] !== undefined || d.required;
+    (set ? here : rest).push(control(ctx, path, h, key, d, shape));
+  }
+  if (rest.length) {
+    const more = el('details', 'sb-more'), name = `${at || shape}.more`; more.dataset.at = name; more.open = !!ctx.opened?.has(name);
+    more.ontoggle = () => (more.open ? ctx.opened?.add(name) : ctx.opened?.delete(name));
+    more.append(el('summary', '', 'More options'), ...rest);
+    here.push(more);
+  }
+  return here;
+}
+
+// A new step of a kind the builder has no card of its own for: the kind's own key, holding the plainest value of its type.
+export function newStep(kind) {
+  const d = SHAPES[`step.${kind}`].fields[kind], t = String(d.type).split('|')[0];
+  return { [kind]: t === 'b' || t === 't' ? true : t === 'o' ? {} : t === 'a' || t.endsWith('[]') ? [] : t === 'i' || t === 'n' ? d.range?.[0] ?? 1 : '' };
+}
