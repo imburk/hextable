@@ -963,8 +963,8 @@ function lintOf(of, steps, stepAt, say, who) {
   const isDmg = (x) => x && typeof x === 'object' && 'damage' in x, last = steps.slice(0, stepAt).findLastIndex(isDmg), first = steps.slice(0, last + 1).findLastIndex((x) => !isDmg(x)) + 1;
   if (!steps.slice(first, last + 1).some((x) => x.type === of)) say(`${who}'s \`of: '${of}'\` needs a \`damage\` step of that type before it in the same list, among the damage steps nearest above it`);
 }
-function lintSteps(steps, say, seen = { manual: false }, under = false, inMonster = false) {
-  if (!Array.isArray(steps) || !steps.length) { say('effects must be a non-empty list'); return seen; }
+function lintSteps(steps, say, seen = { manual: false }, under = false, inMonster = false, zoned = false) {
+  if (!Array.isArray(steps) || !steps.length) { say(`effects must be a non-empty list${zoned ? `: with a \`zone\`, what the area does (its save, its damage) goes here, and \`zone.effects\` is left out` : ''}`); return seen; }
   { const p = rolledIn(steps); if (p) say(p); }
   for (const [stepAt, step] of steps.entries()) {
     const kinds = STEPS.filter((k) => k in step);
@@ -1851,7 +1851,7 @@ function lintSpell(e, say) {
       else if (!attack && saves.size && !saves.has(e.roll)) say(`its steps make ${words.join(' and ')} when it is cast, so \`roll\` is ${[...saves].map((x) => `"${x}"`).join(' or ')}`);
     }
   }
-  const seen = lintSteps(e.effects, say, { manual: false, choiceOk: e.choice?.of === 'curse' || e.choice?.of === 'affliction' || e.choice?.of === 'shape' || e.choice?.of === 'resize' || e.choice?.of === 'water' || e.choice?.of === 'condition' || e.choice?.of === 'calm', hitOk: e.hit !== undefined, reviveOk: true, burstOk: true, cutOk: e.target?.wall !== undefined, commandOk: true, objectsOk: true, eachOk: isDuration(e.duration) && e.duration !== 'instant', winOk: e.hit !== undefined || (e.target?.creature !== undefined && (e.target.creature.count ?? 1) === 1 && e.target.area === undefined), instantOk: e.duration === 'instant', orderOk: e.again?.direct === true && e.concentration === true, strikeOk: e.level === 0 && e.duration === 'instant' && e.target?.creature !== undefined && (e.target.creature.count ?? 1) === 1 && e.target.area === undefined });
+  const seen = lintSteps(e.effects, say, { manual: false, choiceOk: e.choice?.of === 'curse' || e.choice?.of === 'affliction' || e.choice?.of === 'shape' || e.choice?.of === 'resize' || e.choice?.of === 'water' || e.choice?.of === 'condition' || e.choice?.of === 'calm', hitOk: e.hit !== undefined, reviveOk: true, burstOk: true, cutOk: e.target?.wall !== undefined, commandOk: true, objectsOk: true, eachOk: isDuration(e.duration) && e.duration !== 'instant', winOk: e.hit !== undefined || (e.target?.creature !== undefined && (e.target.creature.count ?? 1) === 1 && e.target.area === undefined), instantOk: e.duration === 'instant', orderOk: e.again?.direct === true && e.concentration === true, strikeOk: e.level === 0 && e.duration === 'instant' && e.target?.creature !== undefined && (e.target.creature.count ?? 1) === 1 && e.target.area === undefined }, false, false, e.zone !== undefined);
   lintHit(e, say);
   // A spell's `escape` (#1169) ends a condition or the spell, so it needs a lasting effect to hang the part on.
   if (!(isDuration(e.duration) && e.duration !== 'instant')) walkSteps(e.effects, (st) => { if (st?.escape !== undefined && typeof st.escape === 'object') say('a spell\'s `escape` is for a spell that lasts'); });

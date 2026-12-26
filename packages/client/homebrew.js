@@ -18,7 +18,7 @@ import { CONTENT } from './shared/content/index.js';
 import { readingNode, refusalNode, tierChip } from './packmanager.js';
 import { aiBrief, readPaste } from './aibrief.js';
 import { DRYRUN_LIMITS, dryRun } from './shared/content/dryrun.js';
-import { OWN_FIELDS, STEP_WORDS, fieldsOf, holder, newStep, stepKindOf, under } from './homebrewcards.js';
+import { OWN_FIELDS, SHAPES, STEP_WORDS, control, fieldsOf, holder, newStep, stepKindOf, under } from './homebrewcards.js';
 
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const cap = (s) => String(s).replace(/^./, (c) => c.toUpperCase());
@@ -115,7 +115,9 @@ export function placeProblems(entry, problems) {
   return problems.map((line) => {
     const say = unaddressed(line);
     let m;
-    if (/^effects must be a non-empty list/.test(say)) return { at: empty.shift() ?? 'effects', say: 'needs at least one effect: add one here' };
+    if (/^effects must be a non-empty list/.test(say)) return { at: empty.shift() ?? 'effects', say: entry.zone === undefined ? 'needs at least one effect: add one here' : 'needs at least one effect: add what the area does here (its save or its damage)' };
+    if (/^`zone\.on` with casterTurn/.test(say)) return { at: 'zone.on', say: 'has the caster\u2019s turns ticked: tick no other time, set "At most" to "Not set", and use an area that stays where it was laid' };
+    if (/^`zone\.on` lists/.test(say)) return { at: 'zone.on', say: 'needs at least one time ticked' };
     if (/^a manual step needs text/.test(say)) return { at: byHand.shift() ?? '', say: 'needs text saying what the DM does' };
     if (/^needs text describing/.test(say)) return { at: 'text', say: 'needs text saying what the spell does, in your own words' };
     if (/^the name at name /.test(say)) return { at: 'name', say: String(entry.name).trim() ? say.replace(/^the name at name /, '') : 'is empty: give the spell a name' };
@@ -461,9 +463,11 @@ export function initHomebrew({ transport, isDM, packs }) {
     return [...out, more];
   }
   // The spell's other fields: areas that last, terrain, choices, a reaction and the rest. Drawn last, so that no field is given two controls.
+  // A spell that has a zone, or an area that could, shows it at once; the rest are under "More options".
   function rest(e) {
-    const s = el('section'); s.append(el('h3', '', 'Areas that last, choices and more'));
-    s.append(...fieldsOf(ctxOf(e), holder(e), 'spells', '', [...SPELL_SHOWN, ...OWN_FIELDS]));
+    const s = el('section'), ctx = ctxOf(e); s.append(el('h3', '', 'Areas that last, choices and more'));
+    if (e.zone !== undefined || e.target.area) s.append(control(ctx, 'zone', holder(e), 'zone', SHAPES.spells.fields.zone, 'spells'));
+    s.append(...fieldsOf(ctx, holder(e), 'spells', '', [...SPELL_SHOWN, ...OWN_FIELDS]));
     return s;
   }
   // ----- Try it: the draft cast in a throw-away game (dryrun.js) -----

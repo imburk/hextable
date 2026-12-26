@@ -16,7 +16,7 @@ cpSync(join(here, '../src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '../../client'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)));
-const { SHAPES, STEP_WORDS, OWN_FIELDS, fieldsOf, holder, under, newStep, stepKindOf, valueOf } = await load('homebrewcards.js');
+const { PLAIN, SHAPES, STEP_WORDS, OWN_FIELDS, fieldsOf, holder, under, newStep, stepKindOf, valueOf } = await load('homebrewcards.js');
 const { blankStep, finish, trySpell, FORM_STEPS } = await load('homebrew.js');
 const { STEPS } = await load('shared/content/schema.js');
 const { shapesOf } = await load('shared/content/shapes.js');
@@ -91,6 +91,7 @@ test('a control writes only when it is used, and an emptied field takes its empt
 // A heavy spell stops sooner, at dryrun.js's own work ceiling: the builder's heading says how many were run.
 // The control at `at`, typed into.
 function type(p, at, v) { const i = p.nodes.find((n) => n.tagName === 'input' && n.dataset.at === at); i.value = v; i.oninput(); }
+function tickBox(p, at, on) { const i = p.nodes.find((n) => n.tagName === 'input' && n.dataset.at === at); i.checked = on; i.onchange(); }
 
 test('a field that takes true or words saves true as true, and an emptied zone.on stays a list', () => {
   const entry = { terrain: {}, zone: { on: ['enter'] } }, p = page();
@@ -101,8 +102,28 @@ test('a field that takes true or words saves true as true, and an emptied zone.o
     type(p, at, 'False'); assert.equal(entry[a][b], false, at);
     type(p, at, 'bar'); assert.equal(entry[a][b], 'bar', at);
   }
-  type(p, 'zone.on', '');
+  tickBox(p, 'zone.on.enter', false);
   assert.deepEqual(entry.zone.on, []);
+});
+
+test('a zone asks when it works with ticks in plain words, shown at once, and a new one starts with the usual choice', () => {
+  const entry = {}, first = page();
+  const add = first.draw(fieldsOf(first.ctx, holder(entry), 'spells', '', Object.keys(SHAPES.spells.fields).filter((k) => k !== 'zone'))).find((n) => n.tagName === 'button' && n.dataset.at === 'zone');
+  add.onclick();
+  assert.deepEqual(entry.zone, { on: ['enter', 'turnEnd'], once: 'turn', atCast: true });
+  const p = page(), shown = fieldsOf(p.ctx, under(holder(entry), 'zone', true), 'zone', 'zone'), open = [];
+  const walk = (n) => { if (n.tagName === 'details') return; open.push(n); for (const k of n.children ?? []) walk(k); };
+  shown.forEach(walk);
+  const words = open.filter((n) => n.tagName === 'span').map((n) => n.textContent);
+  for (const w of ['When a creature enters it', 'When a creature starts its turn there', 'When a creature ends its turn there', 'As it appears, on everyone already in it']) assert.ok(words.includes(w), w);
+  assert.deepEqual(open.filter((n) => n.type === 'checkbox' && n.checked).map((n) => n.dataset.at), ['zone.on.enter', 'zone.on.turnEnd', 'zone.atCast']);
+  p.draw(shown); tickBox(p, 'zone.on.turnStart', true);
+  assert.deepEqual(entry.zone.on, ['enter', 'turnStart', 'turnEnd']);
+});
+
+test('every field of a zone has a plain label and a line of explanation, and every plain label names a field', () => {
+  for (const key of Object.keys(SHAPES.zone.fields).filter((k) => k !== 'on' && k !== 'atCast')) assert.ok(PLAIN[`zone.${key}`]?.every((w) => w.length > 3), `zone.${key}`);
+  for (const at of Object.keys(PLAIN)) { const [shape, key] = at.split('.'); assert.ok(SHAPES[shape]?.fields[key], `${at} names no field`); }
 });
 
 test('Try it a cast at a time says what one run of all of them says, and lets go of a run that is stale', async () => {
@@ -126,4 +147,14 @@ test('Try it has one cast and the average of 200 seeded casts to show, the avera
   assert.ok(r.ok, r.problems?.join(' '));
   assert.equal(r.repeated.runs, 200);
   assert.match(r.summary.lines.at(-1), /^Over 200 casts .*average damage/);
+});
+
+test('an empty list of effects says what goes there when the spell has a zone', async () => {
+  const { lintEntry } = await load('shared/content/schema.js');
+  const spell = { ...structuredClone(CONTENT.spells.fireball), id: 'hb-mine-mire', name: 'Mire', source: 'homebrew:mine', checked: false, effects: [] };
+  assert.ok(lintEntry('spells', spell, { pack: 'mine' }).some((x) => x.endsWith('effects must be a non-empty list')));
+  const zoned = lintEntry('spells', { ...spell, duration: '1 minute', zone: { on: ['enter'] } }, { pack: 'mine' });
+  assert.ok(zoned.some((x) => /effects must be a non-empty list: with a `zone`, what the area does .* goes here/.test(x)), zoned.join('\n'));
+  const { placeProblems } = await load('homebrew.js');
+  assert.deepEqual(placeProblems({ ...spell, zone: { on: ['enter'] } }, zoned.filter((x) => x.includes('effects must'))), [{ at: 'effects', say: 'needs at least one effect: add what the area does here (its save or its damage)' }]);
 });
