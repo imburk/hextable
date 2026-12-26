@@ -19,7 +19,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
-import { MODEL_LIMITS, lintGlb, lintManifest, packHash, packReport, withHashes } from '../packages/rules/src/modelpack.js';
+import { MODEL_LIMITS, lintGlb, lintManifest, moveFor, packHash, packReport, withHashes } from '../packages/rules/src/modelpack.js';
 import { MODEL_ZIP_LIMITS, readModuleZip, writeModelZip } from '../packages/client/modulezip.js';
 
 const MB = 1024 * 1024, KB = 1024;
@@ -127,6 +127,25 @@ function handsLine(names) {
   return `left ${side('l')}; right ${side('r')}${odd.length ? `; not read: ${odd.slice(0, 4).join(', ')} (the names are hand_open.l, hand_closed.l, hand_open.r and hand_closed.r)` : ''}${twice.length ? `; more than once: ${twice.join(', ')}` : ''}`;
 }
 
+// Weapon attacks (docs/specs/model-packs.md, "Weapon attacks"): for each figure, the moves its `attacks` lines ask for that it lacks, and what the game plays instead; and a phone's clip
+// that is not in its main file. A figure is a model that has clips, in a pack that has lines for it (the pack's or its own) or that names `moves` or `phone`.
+function attackLines(m, reports) {
+  const out = [], clips = (f) => reports.get(f)?.stats.clipNames ?? [];
+  for (const [id, e] of Object.entries(m.models)) {
+    const table = { ...(m.attacks ?? {}), ...(e.attacks ?? {}) };
+    const main = new Set([...clips(e.file), ...(e.rig ? clips(m.rigs[e.rig]) : [])]);
+    if (!main.size || !(Object.keys(table).length || e.moves || e.phone)) continue;
+    const all = new Set([...main, ...(e.moves ? clips(m.rigs[e.moves]) : [])]);
+    const attack = e.clips?.attack ?? m.defaults?.clips?.attack ?? 'its attack clip';
+    const wanted = new Set(Object.values(table).flatMap((line) => (typeof line === 'string' ? [line] : Object.values(line))));
+    const lacking = [...wanted].filter((w) => !all.has(w)).map((w) => `${w} (plays ${moveFor(w, (c) => all.has(c)) ?? attack})`);
+    if (lacking.length) out.push(`note: ${id} lacks ${plural(lacking.length, 'attack')}: ${lacking.join(', ')}.`);
+    else if (wanted.size) out.push(`${id}: has every attack its lines ask for (${num(wanted.size)}).`);
+    if (e.phone && !main.has(e.phone.attack)) out.push(`note: ${id} names the phone clip ${e.phone.attack}, which its main file does not hold, so a phone plays ${attack}.`);
+  }
+  return out;
+}
+
 async function run(cmd, input, opts) {
   if (!existsSync(input)) { process.stderr.write(`${input}: no such file or folder.\n`); return 1; }
   const pack = await load(input);
@@ -184,6 +203,8 @@ async function run(cmd, input, opts) {
       else if (lacking.length && !have.size) say(`  note: ${id} asks for clips (${lacking.join(', ')}) but ${e.file}${e.rig ? ' and its rig hold' : ' holds'} none, so it will stand still.\n`);
     }
     if (clipNotes > 5) say(`  note: ${plural(clipNotes - 5, 'more model')} ${clipNotes - 5 === 1 ? 'asks' : 'ask'} for clips ${clipNotes - 5 === 1 ? 'its file does' : 'their files do'} not hold.\n`);
+    for (const x of report.noMoves ?? []) say(`  note: ${x.id} loads without its moves file ${x.file}: ${x.why[0]}\n`);
+    for (const l of attackLines(report.manifest, reports)) say(`  ${l}\n`);
     const hashes = new Map([...bytesOf].map(([n, b]) => [n, sha256(b)]));
     const edition = packHash(withHashes(report.manifest, (f) => hashes.get(f) ?? null));
     if (edition) say(`  edition: ${edition.slice(0, 12)} (changes when any model or the manifest changes)\n`);
@@ -212,7 +233,7 @@ async function run(cmd, input, opts) {
   if (report.kept.length > MODEL_LIMITS.models) { say(`\nNo zip was written: ${num(report.kept.length)} models is more than a pack may hold (${MODEL_LIMITS.models}); split it by art style.\n`); return 1; }
   const files = new Map();
   for (const id of report.kept) files.set(report.manifest.models[id].file, bytesOf.get(report.manifest.models[id].file));
-  for (const r of Object.values(report.manifest.rigs ?? {})) files.set(r, bytesOf.get(r));
+  for (const r of Object.values(report.manifest.rigs ?? {})) if (bytesOf.has(r)) files.set(r, bytesOf.get(r));
   const out = opts.out ?? `${report.manifest.id}.models.zip`;
   if (!opts.out && existsSync(out)) { say(`\nNo zip was written: ${out} already exists. Give another name with -o.\n`); return 1; }
   const zip = await writeModelZip({ manifest: report.manifest, files });

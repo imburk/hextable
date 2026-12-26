@@ -1,5 +1,6 @@
 // The events a viewer may see, redacted: the allow list of event types and their field order, and the waiting question (`viewPrompt`) that
 // an event of a question quotes. Part of view.js; it imports the other view modules, never view.js.
+import { CONTENT } from './content/index.js';
 import { byHour } from './daylight.js';
 import { col, parse } from './grid.js';
 import { conditionDef } from './modifiers.js';
@@ -14,6 +15,15 @@ import { classify, foeName, healthOf, isDM, pick, sorted, tiedOpen, turnBeforeUn
 import { shownMap } from './view-map.js';
 import { WHY_PLAIN, seenOn, viewZones, zoneLevel } from './view-zones.js';
 import { nodeIn, offWatcher, partyParked } from './view-places.js';
+
+// May a player be told the `weapon` and `use` of an attack by a creature whose record they do not hold? Only where the attack's name already says it: the name carries the rules' own name of that weapon
+// ("Longsword +1", "Longsword (two hands)"), or is "Unarmed Strike". A magic item with a name of its own ("Sun Blade", a longsword underneath) and a homebrew weapon keep their id to themselves.
+function weaponTold(ev) {
+  const id = ev.weapon;
+  if (typeof id !== 'string' || typeof ev.name !== 'string') return false;
+  const known = id === 'unarmed-strike' ? 'Unarmed Strike' : !id.startsWith('hb-') && Object.hasOwn(CONTENT.weapons, id) ? CONTENT.weapons[id].name : null;
+  return known !== null && new RegExp(`(^|[^a-z])${known}([^a-z]|$)`, 'i').test(ev.name);
+}
 
 // An action waiting for a reaction to be answered (reactions.js; engine.js, apply), as this viewer
 // may know of it. The player who controls the creature being asked gets the question:
@@ -217,7 +227,7 @@ function viewEventsOf(events, state, viewer) {
           if (!targetOpen) delete e.ac;
           out.push(e);
         } else {
-          out.push(pick(ev, ['type', 'actor', 'target', 'name', 'hit', 'crit', 'mode', 'why', 'opportunity', 'cover', 'ward', ...(targetOpen ? ['ac'] : [])]));      // `ward`: the reaction that turned a hit (#1910), sent with the `reaction` event the same creature's is told as; the attack is not sent where either creature is hidden
+          out.push(pick(ev, ['type', 'actor', 'target', 'name', ...(weaponTold(ev) ? ['weapon', 'use'] : []), 'hit', 'crit', 'mode', 'why', 'opportunity', 'cover', 'ward', ...(targetOpen ? ['ac'] : [])]));      // `ward`: the reaction that turned a hit (#1910), sent with the `reaction` event the same creature's is told as; the attack is not sent where either creature is hidden
         }
         break;
       }

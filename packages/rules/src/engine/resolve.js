@@ -34,7 +34,7 @@ import { HOOKS, awayHow, checkEnd, commandsOn, confusedOn, endEncounter, findFor
 import { RIDE_DC, mountBudget, mountOwed, mountable, offEvent, rank, ridden, riderToCome, unride } from './riding.js';
 import { afterHit, bondHolds, braceAgainst, dealtHit, duplicatesTake, lessenDamage, levitate, meldInto, settleWards, studied, wardFor, warded0, windMiss } from './defences.js';
 import { objectsStep, overgrowTiles } from './objectsteps.js';
-import { damageRoll, endingsTakeSaveDc, hitParts, hitWays, riderWays, spendExtras, struckKey, weaponRoll } from './hitspells.js';
+import { damageRoll, endingsTakeSaveDc, hitParts, hitWays, riderWays, spendExtras, struckKey, weaponRoll, weaponSaid } from './hitspells.js';
 import { heldCondition, hold } from './grapples.js';
 import { LEFT_IN_POCKET, corpseHandOver, invested, lapse, leaveGear, masterDc, outOfOrder, overRecord, raise, reform, settleSeen, summonHandOver, summonMade, summonSpot, vanishUnseen } from './companionsteps.js';
 import { polymorph } from './polymorph.js';
@@ -1554,7 +1554,7 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
     if (!hit && (r?.ac || r?.acAdd) && r.name) turned = r.name;       // #1910: the reaction's name, so that the log can say what turned the hit (it is taken only for a roll that hit, and the one it sent was sent as a reaction)
   }
   const crit = hit && (critRoll || sureCrit);
-  ev.push({ type: 'attack', actor: e.id, target: t.id, name: atk.name, rolls: r2 ? [r1, r2] : [r1], nat, ...(luck.length ? { luck } : {}),
+  ev.push({ type: 'attack', actor: e.id, target: t.id, name: atk.name, ...weaponSaid(e, atk), rolls: r2 ? [r1, r2] : [r1], nat, ...(luck.length ? { luck } : {}),
     total: nat + bonus + lifted, ac: ac2, mode, why: miss ? [miss] : mode === 'adv' ? adv : mode === 'dis' ? dis : [], hit, crit, ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(cover !== 'none' ? { cover } : {}), ...(more.extra.length ? { extra: more.extra } : {}),
     dice: [...d20Faces(r1, r2, nat), ...more.dice], bonus: atk.bonus + add, ...(aside ? { turned: aside.name } : {}), ...(turned ? { ward: turned } : {}), ...extra });
   // The DM is told of what a creature the party does not know of was not counted for, only where it could have changed the roll (#1470, T231 (2); rolls.js `coverMoot` says what `open` is).
