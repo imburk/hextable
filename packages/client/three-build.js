@@ -236,6 +236,12 @@ export class Builder {
 }
 
 // Where something stands on a hex (drawing units), and the middle of the hexes a creature fills.
+// Is a floor of another level drawn over this creature (#2210)? Its name, bars and height tag are page elements, which would show through that floor. Water over a swimmer is no floor.
+export function roofedOver(map, e, ceiling = Infinity) {
+  if (!e?.pos) return false;
+  const z = e.pos.z ?? 0, own = under(map, e.pos)?.level.id;
+  return surfaces(map, e.pos).some((sf) => sf.z > z && sf.level.id !== own && sf.level.z <= ceiling && sf.tile.t !== 'water');
+}
 export function stand(map, h) { const w = gridOf(map).toWorld(h), z = h.z ?? 0; return { x: w.x, y: surfY(z, ground(map, { q: h.q, r: h.r, z })?.tile), z: w.z }; }
 export function spot(map, e, pos) {
   const base = stand(map, pos), parts = footprint(e ?? {}, pos, gridOf(map));

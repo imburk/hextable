@@ -71,3 +71,14 @@ test('an area\'s cells are drawn on the surface at the height aimed at: over wat
   const surface = B.surfY(-140, s.map.levels[0].tiles['0,0']);
   assert.ok(Math.abs(at({ areaZ: -140 }) - surface) < 0.1, `on the water: ${at({ areaZ: -140 })} v ${surface}`);
 });
+
+// #2210: a creature in a cave under the yard showed its name through the yard's floor.
+test('a creature under a floor of another level is roofed over; one in an open pit, under water or above the floor is not', () => {
+  const map = { id: 'm', levels: [{ id: 'cave', name: 'Cave', z: -140, tiles: { '0,0': { t: 'stone' }, '1,0': { t: 'stone' }, '2,0': { t: 'water', depth: 10 } } }, { id: 'ground', name: 'Ground', z: 0, tiles: { '0,0': { t: 'grass' } } }], walls: [], objects: [], regions: [] };
+  const at = (q, z) => ({ pos: { q, r: 0, z } });
+  assert.equal(B.roofedOver(map, at(0, -140)), true);
+  assert.equal(B.roofedOver(map, at(1, -140)), false, 'nothing over it');
+  assert.equal(B.roofedOver(map, at(2, -145)), false, 'water is no floor');
+  assert.equal(B.roofedOver(map, at(0, 0)), false);
+  assert.equal(B.roofedOver(map, at(0, -140), -140), false, 'the floor over it is lifted away');
+});
