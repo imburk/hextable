@@ -2193,5 +2193,23 @@
       "homebrew-choice"
     ],
     "why": "the item builder is the spell builder's screen with its own sections: it copies the SRD's +N items and potion, places the linter's sentences by their words and takes its tier from the reader; its smoke runs in homebrew-choice (#2205)"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/teleports.js",
+      "packages/rules/src/engine/knowing.js",
+      "packages/rules/src/engine/crossing.js",
+      "packages/rules/src/engine/travel.js",
+      "packages/rules/src/view-events.js",
+      "packages/rules/src/view-fields.js",
+      "packages/client/portalaim.js"
+    ],
+    "tests": [
+      "packages/rules/test/teleport-world.test.js",
+      "packages/server/test/twin-teleport.test.js",
+      "packages/client/test/portalaim.test.js"
+    ],
+    "smoke": [],
+    "why": "#2207: a Teleport or a Word of Recall to a place of the world arrives as a portal's crossing does, and how well the caster knows the place and what the roll was are in nothing a player is sent (twin-teleport)"
   }
 ]

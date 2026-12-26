@@ -7,7 +7,7 @@ import { dyingHeroes as restDying, featuresHtml, foeStillUp, initShortRest, long
 import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
 import { bringOf, offers as bringOffers, toggled as bringToggled, bringWords, bringLabel } from './bringaim.js';
 import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
-import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText } from './portalaim.js';
+import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText, farKind, farDests, farOptions, recallOptions, farWho, farPicked, farArgs, worldWords } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { drifters, driftMode, driftAct, driftWords, driftCells } from './driftaim.js';
 import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName, placedWords, placeCut, startLook } from './placeaim.js';
@@ -1522,7 +1522,7 @@ const selfCast = (e, id) => {
   const sp = SPELLS[id];
   if (isPortalSpell(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], cells: [], pdest: null });       // #967: a portal is drawn on cells the caster taps, to a circle it names
   if (isGlyphSpell(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], cells: [], within: null });       // #958: a glyph is inscribed on cells the caster taps
-  if (destOf(sp) || slotMenu(e, sp) || ritualFor(e, sp) || choicesOf(sp) || lightObjects(S, e, sp).length) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], dest: null });       // Light with an object in reach asks where first (#1541)
+  if (farKind(S, sp) || destOf(sp) || slotMenu(e, sp) || ritualFor(e, sp) || choicesOf(sp) || lightObjects(S, e, sp).length) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], dest: null });       // Light with an object in reach asks where first (#1541)
   act({ type: 'cast', actor: e.id, spell: id, ...slotArg(e, sp), ...chosen(sp) });
 };
 // A spell with nothing to aim when it is cast: one on its caster, or (#1019) one whose cast only opens its later action (`again.open`: the engine reads no aim), unless the mode is that later action's.
@@ -1635,7 +1635,12 @@ function choicesFor() {
       if (lv.length) groups.push({ id: 'storedSlot', label: `Cast ${SPELLS[now].name} with which slot?`, options: storedSlotOptions(lv, lv.includes(mode.storedSlot) ? mode.storedSlot : lv[0]) });
     }
   }
-  const list = choicesOf(sp);
+  const far = farNow(e, sp);       // #2207 (portalaim.js): where a Teleport or a Word of Recall goes in the world, and who goes
+  if (far) {
+    groups.push(far.kind === 'recall' ? { id: 'far', label: `What does ${sp.name} do?`, options: recallOptions(far.make) } : { id: 'far', label: `Where does ${sp.name} go?`, options: farOptions(farDests(S), far.dest?.value) });
+    if (far.on && !far.make && far.who.length) groups.push({ id: 'farwho', multi: true, label: `Who goes with ${e.name}? (up to ${far.count})`, options: far.who.map((c) => ({ value: c.id, label: c.name, sub: '', on: far.picked.includes(c.id), why: '' })) });
+  }
+  const list = far?.on ? null : choicesOf(sp);
   if (list) {
     const now = list.includes(mode.choice) ? mode.choice : mode.again ? null : list[0];
     groups.push({ id: 'pick', label: pickLabel(sp), options: weaponSpell(sp) ? weaponOptions(strikePairs(S.entities[selId]), now) : imbueOf(sp) ? weaponOptions(weaponsFor(S, S.entities[holderOf(sp)], imbueOf(sp), skipOf(sp)), now) : isSymbol(sp) ? symbolOptions(now) : pickOptions(list, now, (v) => choiceLabel(sp.def.choice.of, v)) });
@@ -1643,6 +1648,15 @@ function choicesFor() {
   }
   return groups.length ? { key: `${selId}|${mode.id}|${mode.holder ?? ''}`, name: sp.name, groups } : null;
 }
+// #2207: what the armed spell does across the world, or null: { kind, on (it goes to a place, not to a space on this map), dest, make (Word of Recall makes a sanctuary), who, picked, count }.
+function farNow(e, sp) {
+  const kind = e && mode.kind === 'spell' && !mode.item && !mode.again ? farKind(S, sp) : null;
+  if (!kind) return null;
+  const bring = kind === 'recall' ? sp.recall.bring : sp.teleport.bring, make = kind === 'recall' && mode.far === 'make', dest = kind === 'teleport' ? farDests(S).find((d) => d.value === mode.far) ?? null : null;
+  const who = farWho(S, e, bring), count = bring?.count ?? 0;
+  return { kind, on: kind === 'recall' || !!dest, dest, make, who, picked: farPicked(who, mode.farwho, count), count };
+}
+const farAct = (f) => castAct(farArgs(f.kind, f.dest, f.picked, f.make));
 let choicesNow = null, choicesKey = '', menuCloses = 0, showSheet = () => {};      // `showSheet` is set once the menu exists (like foldMenu)
 // New choices to make (an action just armed, or a weapon's owner just tapped) and the menu is not on the sheet: it opens there, at the choices. The menu already open on the sheet is left as it is.
 function openChoices() {
@@ -1659,6 +1673,14 @@ function chooseOption(group, value) {
   else if (group === 'thick') { aimRefusal = null; mode.thick = value !== 'thin'; mode.chain = []; }       // the panels' length changes: the ends laid so far no longer fit
   else if (group === 'side') { aimRefusal = null; mode.side = value === 'far' ? 'far' : 'near'; }
   else if (group === 'dest') { const d = portalDests(S, selId)[+value]; if (!d || d.here) return toast('That circle is in this place: pick one in another place.'); aimRefusal = null; mode.pdest = { node: d.node, entry: d.entry }; }
+  else if (group === 'far') { aimRefusal = null; mode.far = value === 'map' || value === 'home' ? null : String(value); mode.dest = null; mode.bring = []; }       // #2207
+  else if (group === 'farwho') {
+    const f = farNow(S.entities[selId], SPELLS[mode.id]); if (!f) return;
+    aimRefusal = null;
+    if (f.picked.includes(value)) mode.farwho = f.picked.filter((id) => id !== value);
+    else if (f.picked.length >= f.count) return toast(`${f.count} chosen. Tap one again to take it off.`);
+    else mode.farwho = [...f.picked, String(value)];
+  }
   else if (group === 'on') { aimRefusal = null; mode.on = value === 'near' ? 'near' : 'enter'; }
   else if (group === 'feet') { aimRefusal = null; mode.feet = +value; }
   else if (group === 'who') { aimRefusal = null; mode.who = value === 'foes' ? 'foes' : 'any'; }
@@ -2263,8 +2285,13 @@ function refresh() {
       if (mode.kind === 'roll') hint = rollWords(mode.name, rollers(S, e).find((r) => r.id === mode.effect)?.feet ?? 30, !!mode.pack);
       if (mode.kind === 'action') { ({ hint, go } = actionAim(e, hl)); const d = e.actions.find((x) => x.id === mode.id); tapLit = !!d && !actionProfile(d).area; }
       if (mode.kind === 'spell') {
-        const sp = aimOf();
-        if (isPortalSpell(sp)) {       // #967: the circle and the cells; the preview is the engine's own answer to the cast
+        const sp = aimOf(), far = farNow(e, sp);
+        if (far?.on) {       // #2207: to a place of the world: nothing to tap on this map; the engine's own refusal is shown where the screen can ask it
+          const why = S.world ? dry(farAct(far)) : '';       // a player's view holds no world to ask
+          hl.allies = far.make ? [] : far.picked.slice();
+          hint = worldWords(sp.name, far.kind, far.dest, far.picked.map(name), far.make, why); go = !why;
+        }
+        else if (isPortalSpell(sp)) {       // #967: the circle and the cells; the preview is the engine's own answer to the cast
           const list = portalDests(S, selId), dest = portalDest(list, mode.pdest), a = portalArgs(dest, mode.cells), pv = a ? portalPv(castAct({ ...a, ...chosen(sp) })) : { ok: null };
           hl.area = (mode.cells ?? []).map(cellKey);
           if (pv.ok === false && hl.area.length) hl.areaBad = true;
@@ -2408,7 +2435,7 @@ function refresh() {
           } else if (!(mode.picked ?? []).length) hint = gridWords(`${sp.name}: tap a creature, or an empty hex to dispel the lasting spells there, then the die`, gridOf(S.map));
         }
         // #912: a teleport or a chosen-space move asks for one more tap, the space; the engine's own answer says which spaces it would take (destaim.js).
-        if (askNow(sp, mode.picked)) {
+        if (askNow(sp, mode.picked) && !far?.on) {
           const d = destOf(sp), spots = destSpots(e, sp), G = gridOf(S.map);
           tapLit = false;       // #1765: the space is what waits for the tap
           if (mode.dest && spots.tried && !spots.lit.some((h) => cellKey(h) === cellKey(mode.dest))) mode.dest = null;
@@ -3335,6 +3362,7 @@ R.onTap = (raw0) => {
   }
   if (mode.kind === 'spell') {
     const sp = aimOf();
+    if (farNow(e, sp)?.on) return;       // #2207: the sheet names the place and who goes
     if (dirAgain()) return hex ? aimTap(hex) : undefined;       // #1689: a direction is a space, whatever stands on it
     if (askNow(sp, mode.picked) && bringOf(sp) && mode.dest && tapped) return bringTap(e, sp, tapped);       // #1088: a tap on a creature names who comes
     if (askNow(sp, mode.picked) && (unaimed(sp) || !tapped)) return destTap(e, sp, hex);       // #912: the space a teleport or a chosen move goes to
@@ -3611,6 +3639,7 @@ $('hint-go').onclick = () => {
 function castAimed() {
   if (mode.kind === 'action') act({ type: 'act', actor: selId, action: mode.id, hex: mode.aim ?? undefined });
   else if (mode.kind === 'feature') act({ type: 'feature', actor: selId, feature: mode.id, hex: mode.aim ?? undefined, ...(mode.extra ?? {}) });       // T121 (1): a feature's area (Breath Weapon's Cone or Line)
+  else if (farNow(S.entities[selId], SPELLS[mode.id])?.on) act(farAct(farNow(S.entities[selId], SPELLS[mode.id])));       // #2207
   else if (isPortalSpell(SPELLS[mode.id])) { const a = portalArgs(portalDest(portalDests(S, selId), mode.pdest), mode.cells); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #967
   else if (isGlyphSpell(SPELLS[mode.id])) { const a = glyphArgs(glyphSt(), !mode.item); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #958
   else if (unaimed(SPELLS[mode.id])) act(castAct({ ...chosen(SPELLS[mode.id]), ...destArg(), ...(lightFor(S.entities[selId], SPELLS[mode.id]).length ? lightArg(lightFor(S.entities[selId], SPELLS[mode.id]), mode.object) : {}) }));

@@ -755,7 +755,7 @@ The four spells:
   { node, at }` (the slot is spent: designating is a casting); a later cast takes the caster and
   up to five willing creatures within 5 feet to the nearest unoccupied space to that spot, through
   the same arrival. With no sanctuary the spell has no effect and the slot is spent, as the SRD
-  says.
+  says. **Built (#2207)**, with Teleport: see "Build notes: Teleport and Word of Recall (W8, #2207)", which says where the build differs.
 - **Dimension Door** stays on the map in play; its passenger moves through `with` (one creature
   within 5 feet, set down within 5 feet of the destination), which closes its `manual` step. A
   destination it describes off the edge of the map ("500 feet north") is handed to the DM.
@@ -1362,3 +1362,31 @@ of them count. A journey that moves the clock through `apply()` needs nothing mo
 - **The screens.** "Go in" has its own chips for those at the pin; `who` is sent only when one is off, with those at no pin and the dead at it (`travel.js` `goingIn`); a pin with no place behind it offers "Take the party to <map>" before the party is on the atlas; no way is offered to the spot where all stand;
   DM tools have a row "Atlas and travel" (the atlas, or the box where one is begun); the holding map is not announced; a scene ends above the die.
 
+## Build notes: Teleport and Word of Recall (W8, #2207)
+
+What was left of W8. Teleportation Circle is C4 of [rules-expansion.md](rules-expansion.md); Dimension Door's passenger is #1083 there.
+
+- **Where it is.** `engine/teleports.js`: `planFar` (every refusal, before anything is spent) and `takeFar`, which moves them after the action, from `crossOver` (`engine/crossing.js`), as a portal's crossing is made. Between the
+  two, `s.teleporting` holds who goes and what the dice were; it is empty between actions. `engine/knowing.js`: what creatures know of places. The arrival is `arrive` (the table goes along) or `placeIn` (it stays), a place nobody has
+  visited takes its map from `ctx.nodeMap`, and a place gone stale is kept as left, all as for a portal.
+- **The vocabulary (amendment).** The `teleport` step takes `node: true` (with `familiarity: 'chosen'`): the cast may name a place of the world, `cast { node, entry? | pin?, targets? }`, in the ids a player was given. And
+  `teleport: 'sanctuary'` (Word of Recall, with a `bring`; no `see`, `blocked`, `familiarity` or `node`): `cast { targets? }` or `cast { designate: true }`. Passengers are `targets` and the step's `bring`, as #1083 has them, not `with`.
+- **With no world** both are what they were: Teleport within the map by the familiarity the caster chooses, the rest by hand. So is a Teleport that names no place. A map in play that is no place of the world is refused, as for a portal.
+- **What is known** is the table's: `s.world.familiar { [creature]: { [node]: 'described' | 'once' | 'casual' | 'very' } }`, `s.world.links`, `s.world.sanctuary`, `s.world.falsePlaces`. It is kept through a new pack but for places that
+  pack lacks (the DM is told), goes with a creature that is removed, and is the DM's alone. **State version 38**: a saved game counts each of the party as having seen the place it is in once.
+- **Familiarity (Decision 9, question 11).** The engine counts the party's arrivals: once, then more than once; only the DM says "very". A place **on the players' atlas counts as described** to any creature of the party, so the DM has nothing to
+  set for a place they were told of (ruling: the least work). In order: a false destination, a circle whose sigil is known and is the entry gone to, a thing taken from there in the last 180 days, the level kept. With no entry named the caster
+  aims for a circle there it knows. The DM may give `choice` with a cast, which comes before all of it; a player's `choice` is not read, and no event says which row was used.
+- **The DM's word** is `atlasEdit { op: 'known', do: 'level' | 'false' | 'link' | 'sanctuary', ... }` (`engine/knowing.js` has the fields), not actions of their own as Decision 10 lists them: the atlas editor's action is the DM's already, with its
+  label and its event. A linked object is named in the DM's words and need not be on the sheet (most are not). A pack cannot mark a place false yet.
+- **Who goes.** Those named, within the spell's reach, of the party's side or bonded to the caster (Decision 9; wider than #1083's rule for a teleport within a map, which takes only the casting player's own). For anyone else, and for one that is
+  down, the player is told to ask the DM, whose casting is that word. Companions and mounts go with whom they belong to, wherever they stand, as on every arrival, and count toward the eight or the five.
+- **Off Target, Similar Area** and twenty-one Mishaps in a row: nobody is moved. The DM is told the row, the miles and direction and, where the map above has a scale, the three pins nearest that spot, and sends them where they land. The players
+  are told that it went astray and no more, the same words for each. The spec's "between places" (`s.journey.stopped: 'between'`) is not built.
+- **In a fight** (the spec did not say): when nobody of the party who is up or dying stays behind, the fight ends (`ended`) and the table goes with them, the foes parked with the place. When some stay, those who go leave the order and stand
+  at the place, and the fight goes on where it is; the table goes to them with `goTo` after. A foe the party sees leaves the same way and is told as `vanished`; one it does not know of is not taken out of a fight, and the DM is told.
+- **On a journey** the whole party goes or nobody, and the journey is over.
+- **Word of Recall.** A sanctuary is the spot the caster stood at (or its pin on a navigation map) when it cast the spell there with `designate`, or a place, entry or pin the DM set. They land on the nearest free cells to it, within the same map too, in a
+  fight or not. With none, the slot is spent, nothing happens, and the DM is told.
+- **What cannot be done there** (no map of the place, sixteen places kept, no room) is told to the DM alone, after the cast; they stay where they were.
+- **The screen.** The cast's sheet asks where a Teleport goes (a space on this map, or a place by name, with its entries) and what a Word of Recall does, and who goes (everyone near who can, to begin with). There is no screen for `op: 'known'`.

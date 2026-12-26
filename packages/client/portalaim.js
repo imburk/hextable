@@ -7,7 +7,8 @@
 // The sigil's runes are not shown, nor anything about the far place that the table has not been sent.
 import { glyphTap, glyphMost, glyphPreview } from './glyphaim.js';
 import { isBattle } from './shared/places.js';
-import { nearObject, objectName, objectShown } from './shared/engine.js';
+import { FT, nearObject, objectName, objectShown } from './shared/engine.js';
+import { apart } from './shared/space.js';
 
 // The spell opens a portal (its entry has a `portal` step).
 export const isPortalSpell = (sp) => (sp?.def?.effects ?? []).some((st) => st && typeof st === 'object' && 'portal' in st);
@@ -162,4 +163,38 @@ export function worldWarningText(msg) {
   const list = Array.isArray(msg?.warnings) ? msg.warnings.filter((w) => typeof w === 'string' && w) : [];
   if (!list.length) return null;
   return `The world pack loaded, with ${list.length === 1 ? 'a warning' : `${list.length} warnings`}: ${list.slice(0, 3).join(' ')}${list.length > 3 ? ` (and ${list.length - 3} more)` : ''}`;
+}
+
+// ---------- Teleport to a place of the world, and Word of Recall (issue #2207; engine/teleports.js) ----------
+// Pure, as the rest: what the cast may name is what the screen holds (a player's atlas, the DM's world); the engine is the one that refuses.
+// 'teleport' or 'recall' for a spell the engine takes across the world, where the map in play is a place of one; else null, and the spell is aimed as it was.
+export function farKind(S, sp) {
+  const here = rec(S?.atlas) ? S.atlas.here && S.atlas.nodes?.[S.atlas.here] : rec(S?.world) && typeof S.place === 'string' ? S.world.nodes?.[S.place] : null;
+  return !here ? null : sp?.recall ? 'recall' : sp?.teleport?.node ? 'teleport' : null;
+}
+// The places a Teleport may name: [{ value, node, entry?, label }], every one the viewer knows but the one they are at, each battle map with its entries after it.
+export function farDests(S) {
+  const atlas = rec(S?.atlas) ? S.atlas : null, nodes = atlas?.nodes ?? S?.world?.nodes ?? {}, here = atlas ? atlas.here : S?.place, out = [];
+  for (const [id, n] of Object.entries(nodes)) {
+    if (!rec(n) || id === here || n.site) continue;
+    const place = nameOf(n.name, id);
+    out.push({ value: id, node: id, label: place });
+    for (const en of Array.isArray(n.entries) ? n.entries : []) if (typeof en?.id === 'string') out.push({ value: `${id}/${en.id}`, node: id, entry: en.id, label: `${nameOf(en.name, 'An entry')}, ${place}` });
+  }
+  return out;
+}
+export const farOptions = (list, now) => [{ value: 'map', label: 'A space on this map', sub: '', on: !now, why: '' }, ...list.map((d) => ({ value: d.value, label: d.label, sub: '', on: d.value === now, why: '' }))];
+export const recallOptions = (make) => [{ value: 'home', label: 'Go to the sanctuary', sub: '', on: !make, why: '' }, { value: 'make', label: 'Make this place the sanctuary', sub: 'the slot is spent', on: !!make, why: '' }];
+// Who could come: [{ id, name }], the party's side (and what is bonded to the caster) up and within reach.
+export function farWho(S, e, bring) {
+  if (!e || !bring) return [];
+  return Object.values(S.entities).filter((c) => c.id !== e.id && !c.dead && c.hp > 0 && (c.side === 'party' || c.side === e.side || c.bond?.to === e.id) && (S.map?.holding || apart(S, e, c) * FT <= bring.within)).map((c) => ({ id: c.id, name: c.name }));
+}
+// Those who go: the ones picked, or, until anyone is, everyone who could (the first `count`).
+export const farPicked = (who, picked, count) => (Array.isArray(picked) ? picked.filter((id) => who.some((c) => c.id === id)) : who.slice(0, count).map((c) => c.id));
+export const farArgs = (kind, dest, picked, make) => (kind === 'recall' ? (make ? { designate: true } : { ...(picked.length ? { targets: picked } : {}) }) : { node: dest.node, ...(dest.entry ? { entry: dest.entry } : {}), ...(picked.length ? { targets: picked } : {}) });
+export function worldWords(name, kind, dest, names, make, why) {
+  if (why) return `${name}: ${why}`;
+  if (kind === 'recall' && make) return `${name}: this place becomes the sanctuary. Tap the die`;
+  return `${name} to ${kind === 'recall' ? 'the sanctuary' : dest.label}${names.length ? ` with ${names.join(', ')}` : ', alone'} (the sheet says who goes). Tap the die`;
 }
