@@ -38,3 +38,8 @@ details.pm-entries > summary, details.pm-entry > summary { list-style: none; } d
 .pm-hint { font-weight: 600; }
 .pm-unread-say { margin: 4px 0; }
 .pm-refused { border-color: var(--bad); color: var(--bad); }
+/* The magic item builder (homebrewitem.js): its makes in a tap, a change with its Remove, and the six scores. The rest is the spell builder's (.sb-*, style.css). */
+.ib-makes { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, minmax(52px, auto)); gap: 6px; align-items: center; }
+.ib-change { display: grid; gap: 4px; } .ib-change > button { justify-self: end; }
+.ib-scores { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px 8px; align-items: end; }
+.ib .row { flex-wrap: wrap; }

@@ -1048,6 +1048,109 @@ export async function builder(browser, url, label, opts, tag) {
     } finally { await ctx.close(); }
   });
 }
+// ---------- the magic item builder (issue #2205, docs/specs/homebrew.md, row B13) ----------
+// A DM in a solo game makes two items with the form alone (a +2 weapon in a tap; a charged item that casts a spell, with a change while carried), saves them to a pack,
+// and gives both to a hero with the Give control, where the hero wields the one and uses the other on the Items tab: the engine casts the spell and takes a charge.
+// An item is opened again and saved. No sideways scrolling, no control under 44 px, on a phone with touch and at desktop size.
+export async function itemMaker(browser, url, label, opts, tag) {
+  await scenario(label, async (run) => {
+    const ctx = await browser.newContext(opts);
+    try {
+      await ctx.addInitScript(stillInit);
+      const page = await ctx.newPage(), at = (path) => `#ib [data-at="${path}"]`, touch = !!opts.hasTouch;
+      run.watch(page);
+      const press = (sel) => (touch ? page.locator(sel).tap() : page.click(sel));
+      const banner = () => page.textContent('#ib-banner'), saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('hextable.solo.packs') ?? 'null'));
+      const items = async () => (await saved())?.[0]?.data.items ?? [];
+      const fits = async (what) => {
+        const r = await page.evaluate(() => {
+          const f = document.querySelector('#ib .sb-form'), wide = f.scrollWidth - f.clientWidth, W = innerWidth;
+          const low = [...document.querySelectorAll('#ib button, #ib select, #ib input:not([type=checkbox]), #ib textarea, #ib summary, #ib .sb-check')].filter((x) => x.offsetParent && x.checkVisibility() && (x.getBoundingClientRect().height < 43.5 || x.getBoundingClientRect().width < 43.5)).map((x) => x.textContent.slice(0, 30) || x.id);
+          const out = [...document.querySelectorAll('#ib *')].filter((x) => x.offsetParent && x.checkVisibility() && x.getBoundingClientRect().right > W + 1).length;
+          return { wide, low, out };
+        });
+        if (r.wide > 0 || r.low.length || r.out) throw new Error(`${what}: ${JSON.stringify(r)}`);
+      };
+      const save = async (version) => {
+        await press('#ib-save');
+        await wait(page, (v) => window.hextable.state.packs?.some((p) => p.id === 'my-homebrew' && p.version === v), version, 10000).catch(async () => { throw new Error(await page.textContent('#ib .sb-dock')); });
+        await wait(page, () => window.hextable.packs.built.includes('my-homebrew'));
+      };
+      await run.do('the DM opens the form beside Make a spell; Save on an empty form says what is missing and keeps nothing', async () => {
+        await open(page, url); await playSolo(page); await calm(page);
+        await openTab(page, 'dm'); await waitShown(page, '#ib-open'); await press('#ib-open'); await waitShown(page, '#ib');
+        await fits('the empty form'); await shot(page, `item-empty-${tag}`);
+        await press('#ib-save');
+        const t = await page.$$eval('#ib .sb-err', (l) => l.filter((x) => !x.hidden).map((x) => x.textContent).join(' | '));
+        if (!/Name is empty/.test(t) || !/Description needs text/.test(t) || await saved()) throw new Error(t);
+      });
+      await run.do('a +2 weapon is one tap and a name, and the engine plays all of it', async () => {
+        await press('#ib [data-make="weapon-2"]');
+        await page.fill(at('name'), 'Tidecaller');
+        if (!/^The engine plays all of this/.test(await banner())) throw new Error(`${await banner()} ${await page.textContent('#ib .sb-general')}`);
+        if (!(await shown(page, '#ib-reading'))) await press('#ib-banner');
+        const t = await page.textContent('#ib-reading');
+        if (!t.includes('+2 to attack rolls and to damage rolls')) throw new Error(t);
+        await fits('the reading'); await shot(page, `item-reading-${tag}`);
+        if (await page.evaluate(() => getComputedStyle(document.querySelector('#ib .sb-main')).flexDirection === 'column')) await press('#ib-banner');
+        await save(1);
+        if ((await items())[0]?.bonus !== 2) throw new Error(JSON.stringify(await items()));
+      });
+      await run.do('a charged item casts a spell: the missing spell is named under its field, and a change while carried is added', async () => {
+        await page.selectOption(at('which'), 'new'); await press('#ib [data-make="charged"]');
+        await page.fill(at('name'), 'Ember Lantern');
+        await press('#ib-save');
+        if (!/Spell it casts is not chosen yet/.test(await page.textContent('#ib-activate-0-spell-err'))) throw new Error(await page.textContent('#ib .sb-form'));
+        await page.selectOption(at('activate[0].spell'), 'false-life');
+        await page.selectOption('#ib [data-add="grants"]', 'resist'); await press('#ib .sb-check:has([data-at="grants.resist.fire"])');
+        await page.selectOption('#ib [data-add="grants"]', 'ac');
+        if (!/plays part of this/.test(await banner())) throw new Error(await banner());
+        await page.locator('#ib [data-add="grants"]').scrollIntoViewIfNeeded(); await fits('the changes'); await shot(page, `item-changes-${tag}`);
+        await page.locator(at('activate[0].spell')).scrollIntoViewIfNeeded(); await shot(page, `item-use-${tag}`); await fits('a use');
+        await page.$$eval('#ib details', (l) => l.forEach((d) => { d.open = true; }));
+        await fits('every control open');
+        await page.selectOption('#ib [data-add="activate"]', 'effects'); await page.selectOption('#ib [data-add="activate[1].effects"]', 'heal');
+        await page.fill(at('activate[1].effects[0].heal'), '1d8'); await fits('a use with steps');
+        await press('#ib [data-step="activate[1]"] > .sb-card-body > .sb-card-acts > .sb-remove');
+        await save(2);
+        if ((await items()).length !== 2) throw new Error(JSON.stringify(await items()));
+      });
+      await run.do('an item opened again holds what was saved, and a change makes the next version', async () => {
+        await press('#ib .pm-close'); await openTab(page, 'dm'); await press('#ib-open');
+        await page.selectOption(at('which'), 'my-homebrew/hb-my-homebrew-ember-lantern');
+        if (await page.inputValue(at('activate[0].spell')) !== 'false-life' || await page.inputValue(at('grants.modifiers[0].value')) !== '1') throw new Error('not what was saved');
+        if (await page.$('#ib [data-make]')) throw new Error('a saved item offers to be overwritten by a make');
+        await page.selectOption(at('rarity'), 'rare'); await save(3);
+        await press('#ib .pm-close');
+      });
+      const hero = await page.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.side === 'party' && e.kind === 'pc' && e.sheet).id);
+      const held = () => page.evaluate((id) => window.hextable.state.entities[id].sheet.items ?? [], hero);
+      await run.do('both are given to a hero with Give, the weapon asking which weapon it is', async () => {
+        await page.evaluate((id) => window.hextable.select(id), hero);
+        for (const [name, base] of [['Ember Lantern', null], ['Tidecaller', 'longsword']]) {
+          const before = (await held()).length;
+          await openTab(page, 'dm'); await page.locator('#gv-q').scrollIntoViewIfNeeded(); await page.fill('#gv-q', name);
+          if (base) await page.selectOption('#gv-needs [data-need="base"]', base);
+          await press('#gv-go');
+          await wait(page, ([id, n]) => (window.hextable.state.entities[id].sheet.items ?? []).length > n, [hero, before], 10000).catch(async () => { throw new Error(await page.textContent('#dm-give')); });
+        }
+        const got = (await held()).map((x) => x.item);
+        if (!got.includes('hb-my-homebrew-ember-lantern') || !got.includes('hb-my-homebrew-tidecaller')) throw new Error(JSON.stringify(got));
+      });
+      await run.do('the hero wields the weapon and uses the item on the Items tab: a charge is spent and False Life is cast', async () => {
+        const all = await held(), key = (id) => all.find((x) => x.item === id).id, lamp = key('hb-my-homebrew-ember-lantern'), blade = key('hb-my-homebrew-tidecaller');
+        await panelTab(page, 'items');
+        await press(`#ap-items [data-gact="equip:${blade}"]`);
+        await wait(page, ([id, k]) => window.hextable.state.entities[id].sheet.items.find((x) => x.id === k)?.equipped === true, [hero, blade], 10000);
+        await panelTab(page, 'items');
+        await press(`#ap-items [data-row="item:${lamp}:0"]`);
+        await wait(page, ([id, k]) => window.hextable.state.entities[id].sheet.items.find((x) => x.id === k)?.charges === 2, [hero, lamp], 10000).catch(async () => { throw new Error(await page.textContent('#ap-items')); });
+        await wait(page, (id) => (window.hextable.state.entities[id].tempHp ?? 0) > 0, hero, 10000);
+        await panelTab(page, 'items'); await shot(page, `item-on-hero-${tag}`);
+      });
+    } finally { await ctx.close(); }
+  });
+}
 // ---------- paste from an AI (issue #2190, docs/specs/homebrew.md, row B11) ----------
 // A DM in a solo game copies the instructions, pastes back what a model would reply (a code block with words around it), reads it, approves it, and changes one
 // number: the approval is void and the pack keeps what was approved. A bad reply lists the linter's sentences and has nothing to approve. The desktop run is given the
@@ -1139,6 +1242,8 @@ export async function paster(browser, url, label, opts, tag) {
 export default async (browser, url) => {
   await builder(browser, url, 'the spell builder: on a phone, with touch', PHONE, 'phone');
   await builder(browser, url, 'the spell builder: at desktop size', DESKTOP, 'desktop');
+  await itemMaker(browser, url, 'the magic item builder: on a phone, with touch', PHONE, 'phone');
+  await itemMaker(browser, url, 'the magic item builder: at desktop size', DESKTOP, 'desktop');
   await paster(browser, url, 'paste from an AI: on a phone, with touch', PHONE, 'phone');
   await paster(browser, url, 'paste from an AI: at desktop size', DESKTOP, 'desktop');
 };
