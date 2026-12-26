@@ -295,7 +295,7 @@ export function sha256(text) {
 const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'costly', 'duration', 'concentration', 'ritual', 'target', 'effects',
   'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again', 'pry'];
 const STEP_KEYS = {
-  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond', 'dominate'],
+  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit', 'explode'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond', 'dominate'],
   modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
   endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], weaponAttack: [], nextHit: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
@@ -1406,7 +1406,9 @@ export const STEP_SENTENCES = {
       else if (this.obj && typeof st.times === 'string' && /^[1-9]\d*d[1-9]\d*$/.test(st.times)) { this.num(`${at}.times`, st.times, 'dice'); times = `, rolled as many times as the dice ${st.times} show (the dice are rolled for each creature the damage reaches, when its damage is rolled: after its save, so a creature that saves rolls none; each roll is its own, and they are added up)`; }
       else this.bad(`Step ${at}: \`times\` is not a positive whole number${this.obj ? ' or plain dice like 1d3' : ''}.`);
     }
-    say(`${Who} takes ${dmg ?? '(unreadable dice)'}${this.plusMod(st)} ${type}${times}.${o.afterDamage ? ' It lands together with the damage before it, as one instance of damage.' : ''}${st.withHit === true ? ' It is rolled with the damage of the attack that was hit, as one more part of it, and its dice are doubled on a Critical Hit.' : ''}`);
+    if (st.explode !== undefined && st.explode !== true) this.bad(`Step ${at}: \`explode\` is true.`);
+    const boom = st.explode === true ? ' Each die that shows its highest number adds one more die of the same size, which may do the same, up to as many extra dice as the caster\'s spellcasting ability modifier (none if it is 0 or less).' : '';
+    say(`${Who} takes ${dmg ?? '(unreadable dice)'}${this.plusMod(st)} ${type}${times}.${boom}${o.afterDamage ? ' It lands together with the damage before it, as one instance of damage.' : ''}${st.withHit === true ? ' It is rolled with the damage of the attack that was hit, as one more part of it, and its dice are doubled on a Critical Hit.' : ''}`);
     if (st.onZero !== undefined) { this.line('If this damage drops it to 0 Hit Points:', depth); this.steps(st.onZero, `${at}.onZero`, depth + 1, this.it()); }
     if (st.onKill !== undefined) { this.line('If this damage kills it:', depth); this.steps(st.onKill, `${at}.onKill`, depth + 1, this.it()); }
   },
@@ -2032,7 +2034,8 @@ function modPhrase(m, at) {
   if (hook === 'leap' && !(op === 'set' && Number.isInteger(m.value) && Object.keys(m).length === 3)) { this.bad(`${at}: a modifier on leap is { on: "leap", op: "set", value: <feet> }.`); return 'a leap the reader cannot read'; }
   if (hook === 'leap') { this.num(`${at}.value`, m.value, 'foot'); return `once on each of its turns, a leap of up to ${m.value} feet for 10 feet of movement, with or without a running start`; }
   // Beacon of Hope (#1367; engine/rolls.js `heal`, modifiers.js `healsMax`).
-  if (hook === 'healing' && !(op === 'max' && Object.keys(m).length === 2)) { this.bad(`${at}: a modifier on healing is { on: "healing", op: "max" }.`); return 'a change to healing the reader cannot read'; }
+  if (hook === 'healing' && !((op === 'max' || op === 'deny') && Object.keys(m).length === 2)) { this.bad(`${at}: a modifier on healing is { on: "healing", op: "max" } or { on: "healing", op: "deny" }.`); return 'a change to healing the reader cannot read'; }
+  if (hook === 'healing' && op === 'deny') return 'no healing: it cannot regain Hit Points while this lasts, whatever the healing is (Temporary Hit Points are not healing)';
   if (hook === 'healing') return 'healing at its highest: whenever it regains Hit Points from rolled healing (a spell, a potion, a feature, a Hit Point Die), each die counts as its highest number, and the bonus is added as usual; Temporary Hit Points are not healing and are rolled as usual';
   if (hook === 'terrain') return 'movement unaffected by Difficult Terrain: a step into it costs what it would on open ground';
   if (hook === 'speed' && op === 'immune') { if (m.magic !== true) { this.bad(`${at}: an immune modifier on speed is { on: "speed", op: "immune", magic: true }.`); return 'an immunity the reader cannot read'; } return 'a Speed that the lasting effect of a spell cannot reduce (a reduction from anything else, a condition included, still counts)'; }

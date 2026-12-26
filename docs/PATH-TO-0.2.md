@@ -111,7 +111,7 @@ or a new idea in the turn; **large** is a new kind of thing on the map or in the
 | A follow-up each turn, or an action granted for later turns | 17 | 8 / 9 | 9 | medium | `durations.js`, `engine/casting.js`, `effects.js` | Hex, Heroism, Produce Flame, Call Lightning |
 | Forced behaviour and orders | 16 | 4 / 12 | 5 | large | `ai.js`, `engine/movement.js`, `durations.js` | Command, Suggestion, Dominate Person |
 | What an area does while inside, or an area that moves | 15 | 7 / 8 | 7 | medium | `zones.js`, `modifiers.js` | Moonbeam (move it), Silence, Spike Growth |
-| A condition or state the engine lacks | 14 | 6 / 8 | 9 | small each, in a batch | `modifiers.js` (`STATUSES`), `schema.js` | Spare the Dying (Stable), Chill Touch (no healing) |
+| A condition or state the engine lacks | 14 | 6 / 8 | 9 | small each, in a batch | `modifiers.js` (`STATUSES`), `schema.js` | Spare the Dying (Stable), ~~Chill Touch (no healing)~~ (built, #2195) |
 | Movement modes and travel | 14 | 12 / 2 | 7 | medium | `engine/movement.js`, `modifiers.js`, `schema.js` | Fly, Spider Climb, Jump |
 | Illusions | 13 | 12 / 1 | 7 | medium, after objects | `effects.js`, `engine/world.js`, `engine/features.js` (Study) | Minor Illusion, Major Image |
 | Leaves the map (another plane, a demiplane) | 11 | 10 / 1 | 3 | medium | `engine/resolve.js`, `vision.js` | Banishment, Blink, Plane Shift |
@@ -128,7 +128,7 @@ or a new idea in the turn; **large** is a new kind of thing on the map or in the
 | A trigger the engine has no hook for | 6 | 4 / 2 | 3 | medium | `reactions.js`, `engine/resolve.js` | Feather Fall, Mirror Image, Death Ward |
 | An area the engine cannot lay out | 4 | 0 / 4 | 2 | medium | `engine/world.js` (`layout`) | Fire Storm, Wind Wall |
 | Extra actions or turn limits | 4 | 1 / 3 | 2 | medium | `engine/shared.js` (budgets), `engine/attacks.js` | Haste, Slow |
-| Dice wording (exploding dice, a leap, ~~a burst~~ built for Ice Knife, #1131) | 3 | 1 / 2 | 3 | small | `rng.js`, `effects.js` | Sorcerous Burst, Chromatic Orb, ~~Ice Knife~~ |
+| Dice wording (~~exploding dice~~ built, #2195; a leap; ~~a burst~~ built for Ice Knife, #1131) | 3 | 1 / 2 | 3 | small | `rng.js`, `effects.js` | ~~Sorcerous Burst~~, Chromatic Orb, ~~Ice Knife~~ |
 | Growth by slot level the format cannot say | 1 | 0 / 1 | 0 | small | `effects.js` | Flame Strike |
 | **Total** | **292** | **200 / 92** | **146** | | | |
 

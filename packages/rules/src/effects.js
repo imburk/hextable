@@ -533,7 +533,8 @@ const maxRoll = (expr, crit) => {
   const n = (m?.[1] ? +m[1] : 0) * (crit ? 2 : 1), sides = +m?.[2] || 0, bonus = m?.[3] ? +m[3].replace(/\s/g, '') : 0;
   return { total: Math.max(0, n * sides + bonus), bonus, dice: Array.from({ length: n }, () => ({ sides, value: sides, max: true })) };
 };
-const rollDamage = (s, step, crit, max = false) => {
+// `boom` (a step with `explode`, Sorcerous Burst): how many more dice may be added, one for each die that shows its highest number, an added die among them.
+const rollDamage = (s, step, crit, max = false, boom = 0) => {
   let total = 0, bonus = 0;
   const dice = [];
   const each = diceIn(step.damage) * (crit ? 2 : 1);
@@ -541,6 +542,12 @@ const rollDamage = (s, step, crit, max = false) => {
   if (typeof step.times === 'string') spend('dice', diceIn(step.times));
   const count = typeof step.times === 'string' ? (max ? maxRoll(step.times, false).total : roll(s, step.times).total) : (step.times || 1);
   for (let i = 0; i < count; i++) { spend('steps', 1); spend('dice', each); const r = max ? maxRoll(step.damage, crit) : roll(s, step.damage, { crit }); total += r.total; bonus += r.bonus; dice.push(...r.dice); }
+  for (let i = 0, left = step.explode ? boom : 0; i < dice.length && left > 0; i++) {
+    if (dice[i].value !== dice[i].sides) continue;
+    left--; spend('dice', 1);
+    const r = roll(s, `1d${dice[i].sides}`);
+    total += r.total; dice.push(...r.dice);
+  }
   return { total, dice, bonus, ...(typeof step.times === 'string' ? { times: count } : {}) };      // `times`: the count of a step whose `times` is dice, told on the trap's `triggered` event (`amount`, below)
 };
 
@@ -980,7 +987,7 @@ function exec(s, ev, kit, f, step, at) {
     // Evocation); a shared roll had it added when it was rolled (engine/casting.js).
     const amount = (st, path) => { let r0 = f.shared?.[path];
       if (r0 === undefined) {
-        r0 = rollDamage(s, st, !!f.crit, !!f.src.max);
+        r0 = rollDamage(s, st, !!f.crit, !!f.src.max, Math.max(0, f.src.healMod ?? 0));
         const emp = f.src.empower;
         if (emp && !emp.done && emp.path === path && (emp.n === undefined || emp.n === f.n)) { emp.done = true; r0 = { ...r0, total: r0.total + emp.add, bonus: r0.bonus + emp.add }; ev.push({ type: 'note', id: f.actor, text: `${emp.name}: +${emp.add} damage` }); }
       }
