@@ -116,8 +116,10 @@ export function spotName(at, node, ids = null) {
 export function unseenWay(at, route, dir, end) {
   const n = at.nodes[end?.node]; if (!n) return null;
   const pin = n.pins.find((p) => p.id === end.pin) ?? null;
-  if (n.known && (!pin || pin.known || route.ends[dir]?.[0]?.node !== end.node)) return null;
-  return { name: pin?.name ?? n.name, pin: pin && !pin.known ? pin.id : null };
+  if (!(n.known && (!pin || pin.known || route.ends[dir]?.[0]?.node !== end.node))) return { name: pin?.name ?? n.name, pin: pin && !pin.known ? pin.id : null };
+  // Between two spots of one map they are told of the way only with both: the one set out from may be unknown (the party stood at no pin).
+  const from = typeof route.raw.node === 'string' ? n.pins.find((p) => p.id === route.ends[dir]?.[0]?.pin) : null;
+  return from && !from.known ? { name: from.name, pin: from.id } : null;
 }
 // From the top down to `id`.
 export function pathTo(at, id) {

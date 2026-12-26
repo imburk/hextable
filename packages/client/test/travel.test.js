@@ -129,3 +129,30 @@ test("on the way, a player's marker stands where the DM's does with nothing seen
   assert.equal(b.sure, true);
   assert.deepEqual([b.x, b.y, b.from.name, b.to.name], [a.x, a.y, a.from.name, a.to.name]);
 });
+
+// #2187: two spots of one map, a day apart, the far one never shown.
+const lane = () => {
+  const s = play({ type: 'loadMap', node: 'port' });
+  s.world.nodes.port.pins.push({ id: 'p-docks', at: [200, 200], name: 'The docks', held: true });
+  s.world.routes.push({ id: 'lane', node: 'port', from: 'p-tavern', to: 'p-docks', mode: 'foot', miles: 48 });
+  assert.ok(apply(s, { type: 'jump', pin: 'p-tavern' }, DM).ok);
+  return s;
+};
+
+test('the DM is told when the players do not know where a way goes, and which pin would tell them; showing it ends that', () => {
+  const s = lane(), seen = () => { const at = TR.atlasOf(s, true), w = TR.waysOut(at).find((x) => x.route.id === 'lane' && x.dir === 'to'); return TR.unseenWay(at, w.route, w.dir, w.end); };
+  assert.deepEqual(seen(), { name: 'The docks', pin: 'p-docks' });
+  assert.ok(apply(s, { type: 'atlasEdit', op: 'pin', do: 'show', node: 'port', pin: 'p-docks' }, DM).ok);
+  assert.equal(seen(), null);
+});
+
+test('no way is offered to the spot where they all stand, and they are said to be there by its name', () => {
+  const s = lane();
+  assert.deepEqual(TR.journeysOut(TR.atlasOf(s, true)).filter((w) => w.route.id === 'lane').map((w) => w.name), ['The docks']);
+  assert.equal(TR.spotName(TR.atlasOf(s, true), 'port'), 'A tavern');
+  assert.equal(TR.spotName(TR.atlasOf(player(s), false), TR.atlasOf(player(s), false).here), 'A tavern', 'the player stands there, so was told of it');
+  s.world.at.cleric = 'p-docks';
+  assert.equal(TR.spotName(TR.atlasOf(s, true), 'port'), 'The port city', 'at two pins: the place');
+  for (const id of Object.keys(s.world.at)) s.world.at[id] = 'p-docks';
+  assert.deepEqual(TR.journeysOut(TR.atlasOf(s, true)).filter((w) => w.route.id === 'lane').map((w) => w.name), ['A tavern']);
+});

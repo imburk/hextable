@@ -8,6 +8,7 @@ import { after, test } from "node:test";
 import { riverPack } from "../../rules/test/fixtures/world-pack.js";
 import { showPlace, showRoute } from "../../rules/src/known.js";
 import { ROAD } from "../../rules/src/places.js";
+import { view } from "../../rules/src/view.js";
 import { unknown } from "../../rules/src/vision.js";
 import { createAssets } from "../src/assets.js";
 import { weigh } from "../src/table-import.js";
@@ -107,3 +108,57 @@ for (const [state, shown] of [["a route nobody was shown, to a place nobody know
     assert.deepEqual(ways, ["to", "back"], "the hidden case happened: the way differs");
   });
 }
+
+// #2187: a journey ends at a pin, and is named by it only for those who were told of the pin. Here they know the city and not the spot on it.
+const city = (w) => assert.equal(showPlace(w.state, { node: "port" }), null);
+const renamed = { hide: (w) => { w.pack.nodes.find((n) => n.id === "port").pins[0].name = "CANARY pin"; w.state.world.nodes.port.pins[0].name = "CANARY pin"; }, plain: () => {} };
+const bases = () => { const b = base(); return { ...b, setup(w) { b.setup(w); city(w); } }; };
+const clean = (res) => { for (const r of [res.plain, res.hidden]) for (const who of ["Pat", "Sam"]) assert.ok(!CANARY.test(JSON.stringify(r.raw[who]))); };
+
+test("setting out to a pin nobody was shown, in a place they know: the road is headed by the place, and the pin's name is told to no player (twin)", () => {
+  const res = twin({ ...bases(), steps: [dm({ type: "journey", route: "road" }), dm({ type: "journeyStep", hours: 3 }), { by: "Pat", send: { t: "history", types: ["journeyBegan", "journeyed"] } }] }, renamed);
+  clean(res);
+  assert.ok(JSON.stringify(res.hidden.raw.Pat).includes("On the road to The port city"), "they are told the place");
+  assert.ok(events(res.hidden, "dm", "journeyBegan").some((e) => e.place === "CANARY pin"), "the DM is told the pin: the hidden case happened");
+});
+
+test("a way being travelled to a spot nobody was shown is sent to no player, however it is written (twin)", () => {
+  const b = base();
+  const lane = {
+    ...b,
+    setup(w) {
+      b.setup(w);
+      w.pack.nodes.find((n) => n.id === "port").pins.push({ id: "p-docks", at: [200, 200], name: "The docks" });
+      w.pack.routes.push({ id: "lane", from: { node: "port", pin: "p-tavern" }, to: { node: "port", pin: "p-docks" }, mode: "foot", miles: 48 });
+      w.dm.say({ t: "world", pack: w.pack });
+      assert.equal(w.last("dm", "error")?.error, undefined);
+      w.must({ type: "loadMap", node: "port" }); w.must({ type: "jump", pin: "p-tavern" });
+    },
+  };
+  const res = twin({ ...lane, steps: [dm({ type: "journey", route: "lane" }), dm({ type: "journeyStep", hours: 3 })] }, { hide: (w) => { const r = w.state.world.routes.find((x) => x.id === "lane"); r.name = "CANARY lane"; }, plain: () => {} });
+  clean(res);
+  assert.ok(events(res.hidden, "dm", "journeyBegan").some((e) => e.name === "CANARY lane"), "the hidden case happened");
+});
+
+test("the DM shows the pin on the way: the journey is sent from then on, under the id the way keeps once they arrive", () => {
+  const b = base();
+  let during = null, before = null, after = null;
+  twin({
+    ...b, final: false,
+    setup(w) {
+      b.setup(w);
+      w.pack.nodes.find((n) => n.id === "port").pins.push({ id: "p-docks", at: [200, 200], name: "The docks" });
+      w.pack.routes.push({ id: "lane", node: "port", from: "p-tavern", to: "p-docks", mode: "foot", miles: 48 });
+      w.dm.say({ t: "world", pack: w.pack });
+      w.must({ type: "loadMap", node: "port" }); w.must({ type: "jump", pin: "p-tavern" });
+    },
+    steps: [
+      dm({ type: "journey", route: "lane" }), (w) => { before = view(w.t.state, { role: "player", userId: w.ids.Pat }); },
+      dm({ type: "atlasEdit", op: "pin", do: "show", node: "port", pin: "p-docks" }), (w) => { during = view(w.t.state, { role: "player", userId: w.ids.Pat }); },
+      dm({ type: "journeyEnd", arrive: "now" }), (w) => { after = view(w.t.state, { role: "player", userId: w.ids.Pat }); },
+    ],
+  }, () => {});
+  assert.equal(before.journey, undefined, "they see only that they travel");
+  assert.ok(during.journey && during.atlas.routes.some((r) => r.id === during.journey.route), "the way and how far");
+  assert.equal(after.atlas.routes.find((r) => r.to?.pin && r.id === during.journey.route)?.id, during.journey.route);
+});
