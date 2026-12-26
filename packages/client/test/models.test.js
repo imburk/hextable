@@ -417,6 +417,9 @@ test('a model whose moves file is replaced plays the new clips; what the model i
   const first = e.clips.get('Slash').duration;
   assert.equal(p.strike('Slash'), first);
   assert.equal(p.hasClip('Sweep'), true);
+  // A second swing while the first is still going: the same clip starts again at its full weight (nothing else plays, so less would show the file's own pose).
+  p.update(0.3); p.strike('Slash'); p.update(0.03);
+  assert.equal(p.mixer._actions.slice(0, p.mixer._nActiveActions).reduce((n, x) => n + (x.enabled ? x.getEffectiveWeight() : 0), 0), 1);
 
   M.addSheet(pack, sheet('d'));
   await came('d');

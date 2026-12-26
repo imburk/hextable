@@ -357,7 +357,7 @@ export class Puppet {
     a.timeScale = (reverse ? -1 : 1) * speed;
     if (reverse) a.time = clip.duration;
     if (instant && hold && !reverse) a.time = clip.duration;
-    if (instant) a.setEffectiveWeight(1); else a.fadeIn(FADE);
+    if (instant || this.cur === a) a.setEffectiveWeight(1); else a.fadeIn(FADE);       // the clip that plays, started again (a second swing): nothing to cross from, and a fade from nothing would show the file's own pose
     a.play();
     this.cur = a; this.curKey = key;
     return clip.duration / speed;
