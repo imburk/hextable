@@ -93,7 +93,7 @@ test("derive: a prepared spell that is not in the book is not prepared; the book
 });
 
 test("version 36: nothing on a sheet is rewritten; a sheet with neither field stays without", () => {
-  assert.equal(VERSION, 37);
+  assert.equal(VERSION, 38);
   const s = newGame(3), old = structuredClone(s);
   old.version = 35;
   const m = migrate(structuredClone(old));

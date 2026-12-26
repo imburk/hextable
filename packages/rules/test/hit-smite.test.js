@@ -470,7 +470,7 @@ const savedBefore = (sheet = paladin(5)) => {
 };
 
 test("migration to version 30: a saved paladin gets Paladin's Smite's free use, as a new one has it", () => {
-  assert.equal(VERSION, 37);
+  assert.equal(VERSION, 38);
   const fresh = derive(paladin(5)).record.feats.find((x) => x.id === "paladins-smite");
   const old = savedBefore();
   const m = migrate(structuredClone(old));

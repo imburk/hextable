@@ -23,6 +23,7 @@ import { srcOf } from '../homebrew.js';
 import { glyphStep, inscribe, planGlyph } from './glyphs.js';
 import { dominate } from './companionsteps.js';
 import { layPortal, planPortal } from './crossing.js';
+import { planFar, recall } from './teleports.js';
 import { baked, isWeapon, weaponsFor } from '../imbue.js';
 import { attackRefusal } from '../weapons.js';
 import { incapacitatedBy, pryBarred, speedOf, untrainedGear } from '../modifiers.js';
@@ -1802,7 +1803,9 @@ function castSpell(s, a, ctx, ev, item) {
       (sp.def.zone?.ward !== 'bar' || a.reverse !== true) || fail(`${sp.name} has nothing to reverse.`);
     } else a.reverse === undefined || fail(`${sp.name} has nothing to reverse.`);
     // A colour (#1358, Faerie Fire's blue, green or violet) may be left out: saved games, the AI and a cast made before the choice existed name none, and the outline is then as it was before (resolve.js `outlineObjects`).
-    if (pick && pick.of !== 'ward' && !(pick.of === 'colour' && a.choice === undefined)) (pick.from ?? CHOICES[pick.of]).includes(a.choice) || fail(chooseWords(pick, sp.name));
+    // A Teleport to a place of the world (`node`, engine/teleports.js): how well the caster knows it is the table's to say, not the caster's. Only the DM may choose it for one casting.
+    const unasked = pick?.of === 'familiarity' && a.node !== undefined && (ctx.role !== 'dm' || a.choice === undefined);
+    if (pick && pick.of !== 'ward' && !unasked && !(pick.of === 'colour' && a.choice === undefined)) (pick.from ?? CHOICES[pick.of]).includes(a.choice) || fail(chooseWords(pick, sp.name));
     // A zone may spare creatures the caster names (Spirit Guardians): `a.spare`.
     const zoneDef = sp.def.zone;
     if (a.spare !== undefined) {
@@ -1987,7 +1990,7 @@ function castSpell(s, a, ctx, ev, item) {
     let tpTo = tpStep && a.hex !== undefined ? teleportSpot(s, e, tpStep, a.hex, sp.name, ctx.role !== 'dm', unsentAt) : null;
     // A teleport that carries willing creatures (`bring`): the cast names them in `targets`, each checked now (world.js `carryPlan`) with the space it will land in.
     // A player's companion with no space to land in that players are sent is left behind for the DM (`left`, told with the cast below), never refused for (DEBT W103 (3)).
-    const left = [], carried = tpStep?.bring ? carryPlan(s, e, sp.name, tpStep.bring, a.targets, tpTo, ctx.role !== 'dm', left) : [];
+    const left = [], far = planFar(s, e, sp, a, ctx), carried = tpStep?.bring && !far ? carryPlan(s, e, sp.name, tpStep.bring, a.targets, tpTo, ctx.role !== 'dm', left) : [];
     // A move to a chosen space (Telekinesis): the cast names it in `hex`, and it must suit the creature moved, now.
     if (sp.chosen) { targets.length === 1 || fail(`${sp.name} moves one creature.`); tpTo = chosenSpot(s, e, targets[0], sp, a.hex, range, ctx.role !== 'dm', unsentAt); }
     // A summon names its choices and a space for each creature (`a.summon`), checked now, before anything is spent.
@@ -2100,14 +2103,16 @@ function castSpell(s, a, ctx, ev, item) {
     // What it does: run its effect steps.
     const st = item ? { dc: item.dc, attack: item.attack } : spellStats(e, s, sp.id), { steps, unscaled } = scaleSteps(sp.def, casterLevel, slot);
     const healMod = item ? item.healMod : mod(e.abil[castAbilOf(e, sp.id)] ?? 10);
-    if (pick) chooseIn(steps, pick.of, a.choice);
+    if (pick) chooseIn(steps, pick.of, far?.row ?? a.choice);
+    // A cast the engine takes across the world, or home, whole: what the entry leaves to the DM on a table with no atlas is not said.
+    if (far) steps.splice(0, steps.length, ...steps.filter((x) => x.manual === undefined));
     // `freeCast.ends` (Wild Companion: a Long Rest; docs/specs/companions.md, C9b): more endings on the bond this cast makes,
     // put on this cast's own copy of the steps, so the spell's data and any other cast of it are unchanged.
     if (via?.freeCast.ends) walkSteps(steps, (x) => { if ('summon' in x && x.bond) x.bond.ends = [...new Set([...(x.bond.ends ?? []), ...via.freeCast.ends])]; });
     // Repelling Blast: a hit with the spell's attack pushes a Large or smaller target so many feet away.
     if (repel) walkSteps(steps, (x) => { if ('attack' in x || 'weaponAttack' in x) (x.onHit ??= []).push({ move: repel, dir: 'away', largest: 'large' }); });
     if (mm.has.transmuted) walkSteps(steps, (st) => { if ('damage' in st && TRANSMUTE.includes(st.type)) st.type = a.transmute; });
-    ev.push({ type: 'cast', actor: e.id, spell: a.spell, name: sp.name, hexes: point ? [{ q: point.q, r: point.r }] : hexes, targets: targets.map((t) => t.id), ...(object ? { object: object.id } : {}), ...(wall ? { wall: { level: wall.level, x: wall.x, y: wall.y } } : {}), ...(slot > sp.level ? { slot } : {}), ...(ritual ? { ritual: true } : {}), ...(pick && !glyph ? { choice: a.choice } : {}), ...(via ? { via: via.name } : {}), ...(item ? { item: item.name } : {}) });
+    ev.push({ type: 'cast', actor: e.id, spell: a.spell, name: sp.name, hexes: point ? [{ q: point.q, r: point.r }] : hexes, targets: targets.map((t) => t.id), ...(object ? { object: object.id } : {}), ...(wall ? { wall: { level: wall.level, x: wall.x, y: wall.y } } : {}), ...(slot > sp.level ? { slot } : {}), ...(ritual ? { ritual: true } : {}), ...(pick && !glyph && !far ? { choice: a.choice } : {}), ...(via ? { via: via.name } : {}), ...(item ? { item: item.name } : {}) });
     if (summoning && UNSENT.has(summoning)) unsentAt.push(UNSENT.get(summoning));
     for (const text of unsentAt) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text });
     if (laidOff) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: `${sp.name}: under part of it a level the party has not made out is nearer the height it was aimed at than the ground the party has. The engine laid it on the ground the party has made out, as with no such level, so that the players learn nothing; the DM settles the height it stands at and who it catches there.` });
@@ -2224,7 +2229,7 @@ function castSpell(s, a, ctx, ev, item) {
       steps: object && sp.orObject === 'disintegrate' ? steps.filter((st) => st.objects?.disintegrate === true) : steps,      // aimed at an object, Disintegrate does only that: its save and damage are for a creature
       actor: e.id, targets: sp.aim === 'none' ? null : sp.aim === 'object' || sp.aim === 'wall' || object ? [e.id] : hit.map((t) => t.id),
       src: { name: sp.name, ...(object ? { object: object.id } : {}), ...(point ? { at: point } : {}), ...(wall ? { wall } : {}), dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, ...(fx ? { fx: fx.id } : {}),
-        ...(mm.has.careful ? { careful: [...a.careful] } : {}), ...(mm.has.heightened ? { heightened: a.heightened } : {}), ...(areaOrigin ? { origin: areaOrigin } : {}), ...(sp.aim === 'area' && sp.area && hexes ? { area: { shape: sp.area.shape, size: sp.area.size, ...(sp.area.height !== undefined ? { height: sp.area.height } : {}), ...(sp.area.placed ? { placed: true } : {}) } } : {}), ...(except ? { except } : {}), ...(blocked.length ? { blocked } : {}), ...(tpTo ? { to: tpTo } : {}), ...(carried.length ? { bring: carried } : {}),
+        ...(mm.has.careful ? { careful: [...a.careful] } : {}), ...(mm.has.heightened ? { heightened: a.heightened } : {}), ...(areaOrigin ? { origin: areaOrigin } : {}), ...(sp.aim === 'area' && sp.area && hexes ? { area: { shape: sp.area.shape, size: sp.area.size, ...(sp.area.height !== undefined ? { height: sp.area.height } : {}), ...(sp.area.placed ? { placed: true } : {}) } } : {}), ...(except ? { except } : {}), ...(blocked.length ? { blocked } : {}), ...(tpTo ? { to: tpTo } : {}), ...(carried.length ? { bring: carried } : {}), ...(far?.row ? { far: { ...far, by: e.id, name: sp.name } } : {}),
         ...(evo.overchannel ? { max: true } : {}), ...(evo.empower && !evo.empower.done ? { empower: evo.empower } : {}),
         spell: sp.id, slot: Math.max(slot, sp.level), ...(sides ? { sides } : {}), ...(wardDone ? { wardDone: true } : {}), ...(weapon ? { weapon } : {}), ...(sp.def.again?.unsaved === true && fx ? { unsaved: true } : {}), ...(via?.freeCast.sureSave ? { sure: [e.id] } : {}), ...(via?.freeCast.maxTemp ? { maxTemp: true } : {}),
         ...(summoning ? { summon: { ...summoning, slot: Math.max(slot, sp.level), caster: summonCaster(s, e, sp.id) } } : {}), ...(toucher ? { via: toucher.id } : {}) },
@@ -2241,6 +2246,7 @@ function castSpell(s, a, ctx, ev, item) {
     // The line is blocked by what players are not sent: the dispel was run as if it were clear (anything else would tell the players the blocker is there), and the DM alone is told (DEBT W103 (4)).
     if (unreached) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: `${sp.name} was cast at a place the party has made out, but something the party has not made out (a wall, a door, a floor of another level) blocks the line to it. By the rules a spell needs a clear path to its target, so nothing there should be reached; the engine dispelled there as if the line were clear, so that the players learn nothing. The DM settles it, putting back what was ended if the blocker should have stopped it.` });
     resolve(s, ev);
+    if (far && !far.row) recall(s, e, sp.name, far, ev);
     // Dominate Beast, Person and Monster (#1697): a creature the Charmed step marked, charmed by this cast, is bonded to the caster now that the cast has run (a save it asked about, a Legendary Resistance, is settled).
     if (fx && effectsOf(s).includes(fx)) dominate(s, e, fx, ev);
     // A strong wind disperses gas (`terrain.disperses`, Gust of Wind, #1398): asked once the cast has resolved, for a Gust laid over a cloud and for a cloud laid onto a standing Line (zones.js `disperse`).
@@ -2272,7 +2278,7 @@ function castSpell(s, a, ctx, ev, item) {
     // Magic Circle by a caster the party does not know of: a refusal or a stop at its edge would tell the players something is there, so it holds no creature of the party (a shell's rule, `shellSeen`); the DM judges it.
     if (zoneDef?.ward && fx?.zone && !shellSeen(s, e)) note(`${sp.name}: the caster is hiding, so the engine does not bar the party's creatures from it (a refusal would tell the players something is there). It holds creatures the DM plays; the DM keeps the party's creatures of the chosen types out${zoneDef.ward === 'bar' ? '' : ' (or in, if reversed)'}.`);
     const toldAlready = ev.slice(before).some((x) => x.type === 'manual' && !x.partial);
-    if (sp.def.tier !== 'auto' && !toldAlready && !allLost) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: sp.def.text, partial: true, standing: sp.def.tier, spell: sp.id });
+    if (sp.def.tier !== 'auto' && !toldAlready && !allLost && !far) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: sp.def.text, partial: true, standing: sp.def.tier, spell: sp.id });
     if (unscaled && !open) note(`Cast ${item ? `at level ${slot}` : `with a level ${slot} slot`}. The engine could not add ${unscaled}; the DM does.`);
     if (fx?.bound) settle(s, ev, fx, targets);
     else if (fx && fx.until === null) note(`${sp.name} lasts ${durationAt(sp.def, slot)}. The engine cannot time that; the DM ends it.`);

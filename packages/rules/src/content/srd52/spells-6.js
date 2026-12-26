@@ -378,10 +378,10 @@ export const spells6 = [
     time: "action", range: 5, components: ["v"],
     duration: "instant", concentration: false, ritual: false,
     target: {"self":true},
-    effects: [{"manual":"Word of Recall: the caster and up to five willing creatures within 5 feet teleport to the nearest unoccupied spaces to a previously designated sanctuary, which the caster designates by casting this spell there; with no sanctuary prepared the spell has no effect. The DM moves the tokens."}],
+    effects: [{"teleport": "sanctuary", "bring": {"count": 5, "within": 5}}, {"manual":"Word of Recall: the caster and up to five willing creatures within 5 feet teleport to the nearest unoccupied spaces to a previously designated sanctuary, which the caster designates by casting this spell there; with no sanctuary prepared the spell has no effect. On a table with a world the engine keeps the sanctuary and takes them there; with none, the DM moves the tokens."}],
     kinds: ["utility"],
     roll: "none",
-    tier: "manual", checked: true,
-    text: "The caster and up to five willing creatures teleport to a sanctuary prepared by an earlier casting.",
+    tier: "assist", checked: true,
+    text: "The caster and up to five willing creatures within 5 feet teleport to a sanctuary prepared by an earlier casting there. On a table with a world the engine does it; with none, the DM does.",
   },
 ];

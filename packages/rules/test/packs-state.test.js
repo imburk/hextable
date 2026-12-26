@@ -177,8 +177,8 @@ test("a version 23 state loads with packs: [] and is otherwise unchanged; migrat
   s.version = 23;
   const was = structuredClone(s);
   migrate(s);
-  assert.equal(VERSION, 37);
-  assert.equal(s.version, 37);
+  assert.equal(VERSION, 38);
+  assert.equal(s.version, 38);
   assert.deepEqual(s.packs, []);
   assert.equal(s.settings.strikeFirst, "casts");   // version 27 (#585) adds the table rule `strikeFirst`: "casts" where `autoEngage` was on, else "off"
   const unstruck = (x) => { const { strikeFirst, ...settings } = x.settings; return settings; };

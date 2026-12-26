@@ -127,6 +127,8 @@ function viewEventsOf(events, state, viewer) {
   // A familiar that went to its master's pocket dimension (stage C5c) is gone from the map in the same way.
   const GONE = ['vanished', 'removed', 'pocketed'];
   for (const e of events) if (GONE.includes(e?.type) && e.seen === true && !Object.hasOwn(state.entities, e.id)) gone.set(e.id, e.party === true ? 'open' : 'seen');
+  // One of the party that went to a place that is not in play while the table stayed (a Teleport out of a fight that goes on, engine/teleports.js) is not in the state's creatures either: what it did as it went is told as its own.
+  for (const e of events) if (e?.type === 'arrived' && Array.isArray(e.ids)) for (const id of e.ids) if (typeof id === 'string' && !Object.hasOwn(state.entities, id) && partyParked(state, id)) gone.set(id, 'open');
   // The names a creature goes by, to tell whether words name it: from the state, or from the event that took it away.
   const namesOf = (id) => {
     const x = Object.hasOwn(state.entities, id) ? state.entities[id] : null;

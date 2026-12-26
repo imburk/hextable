@@ -23,7 +23,7 @@ const RITUAL_NOW = "Cast a Ritual spell from your spellbook as a Ritual without 
 // sent on the party's turn: read back as it was, without it. Nothing else here is named `swap`.
 // `loose` and the `hands` event of a fall (R10e, #2006): a hero who falls in this fight drops what it holds (`e.loose`, sent for a party creature; an event `{ type: 'hands', cause: 'fell' }`), which the old golden never had:
 // read back as it was, without them (the golden is not re-recorded).
-const old = (x) => { const o = JSON.stringify(x, (k, v) => (k === "depth" && v === 10 ? undefined : k === "format" && v === 3 ? 2 : k === "version" && v === 37 ? 31 : k === "legendary" || k === "legend" || k === "hands" || k === "loose" || (k === "swap" && v === true) ? undefined : k === "text" && v === RITUAL_NOW ? RITUAL_MAIN : v)); return o; };
+const old = (x) => { const o = JSON.stringify(x, (k, v) => (k === "depth" && v === 10 ? undefined : k === "format" && v === 3 ? 2 : k === "version" && v === 38 ? 31 : k === "legendary" || k === "legend" || k === "hands" || k === "loose" || (k === "swap" && v === true) ? undefined : k === "text" && v === RITUAL_NOW ? RITUAL_MAIN : v)); return o; };
 const sha = (x) => createHash("sha256").update(old(Array.isArray(x) ? x.filter((e) => !(e?.type === "hands" && e.cause === "fell")) : x)).digest("hex").slice(0, 16);
 
 function run() {

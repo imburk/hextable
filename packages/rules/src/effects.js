@@ -399,7 +399,7 @@ export function spellProfile(def) {
     kinds: spellKinds(def),                        // what it is for: damage, healing, control, utility
     roll: spellRoll(def),                          // what it turns on: 'attack', 'save:dex' and so on, 'none', or null when not known
     // A teleport: the `cast` action names the destination in `hex` (docs/specs/rules-expansion.md).
-    ...(tp ? { teleport: { feet: tp.teleport, see: !!tp.see, ...(tp.bring ? { bring: { ...tp.bring } } : {}) } } : {}),
+    ...(tp?.teleport === 'sanctuary' ? { recall: { ...(tp.bring ? { bring: { ...tp.bring } } : {}) } } : tp ? { teleport: { feet: tp.teleport, see: !!tp.see, ...(tp.node ? { node: true } : {}), ...(tp.bring ? { bring: { ...tp.bring } } : {}) } } : {}),
     // A move to a chosen space: the `cast` action names it in `hex`, and the cast is refused unless the creature can be put there (engine/casting.js `chosenSpot`).
     ...(mv ? { chosen: mv.move } : {}),
     // A summon: the `cast` action names its choices and a space for each creature in `summon` (engine/casting.js).
@@ -812,9 +812,11 @@ function exec(s, ev, kit, f, step, at) {
   // Teleport (the Teleportation Outcome table): the engine rolls 1d100 for the familiarity the caster chose. A Mishap (3d10 Force damage to the caster, then a new roll) is applied;
   // Similar Area and Off Target are told to the DM alone (Off Target with its distance and direction rolled), who places the caster; On Target goes to the space the cast named.
   // What the roll was reaches no player: the note is partial. The other travellers are the DM's (the spell's own manual step says so).
+  // One to a place of the world (`src.far`, engine/teleports.js `planFar`): the same rolls, and what came of them is left in `s.teleporting` for `takeFar`, which moves them or tells the DM once the action is done.
   const teleportRolled = (group) => {
     const row = TELEPORT_TABLE[step.familiarity], tell = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text });
     if (!row) return handOver(`${f.src.name} names a familiarity the engine does not know. The DM rolls the Teleportation Outcome table.`);
+    if (f.src.far) group = f.src.far.ids.filter((id) => id !== f.target && Object.hasOwn(s.entities, id) && !s.entities[id].dead).map((id) => ({ c: s.entities[id] }));
     let mishaps = 0, r = 0, outcome = 'mishap';
     while (outcome === 'mishap' && mishaps <= 20) {
       r = roll(s, '1d100').total || 100;
@@ -825,6 +827,10 @@ function exec(s, ev, kit, f, step, at) {
         for (const x of [...group].reverse()) s.stack.push({ kind: 'seq', steps: [{ damage: '3d10', type: 'force' }], path: `${at}.mishap${mishaps}.${x.c.id}.`, i: 0, actor: f.actor, target: x.c.id, src: f.src, shared: f.shared, told: f.told });
         s.stack.push({ kind: 'seq', steps: [{ damage: '3d10', type: 'force' }], path: `${at}.mishap${mishaps}.`, i: 0, actor: f.actor, target: f.target, src: f.src, shared: f.shared, told: f.told });
       }
+    }
+    if (f.src.far) {
+      s.teleporting = { ...f.src.far, outcome, mishaps, ...(outcome === 'off' ? { miles: roll(s, '2d12').total, dir: COMPASS[roll(s, '1d8').total - 1] } : {}) };
+      return;
     }
     const row_ = step.familiarity.replace(/-/g, ' '), hurt = mishaps ? ` ${mishaps === 1 ? 'A Mishap' : `${mishaps} Mishaps`}: ${t.name} took 3d10 Force damage ${mishaps === 1 ? '' : 'each time '}(the engine rolled it), and ${group.length ? `so did ${group.map((x) => x.c.name).join(', ')} (rolled for each); every other traveller takes the same, rolled for each` : 'every other traveller takes the same, rolled for each'}.` : '';
     if (outcome === 'on') {
@@ -1049,6 +1055,8 @@ function exec(s, ev, kit, f, step, at) {
   if (kind === 'summon') return kit.summon ? kit.summon(s, t, step, f.src, ev) : handOver(`${f.src.name} summons a creature, which the engine cannot make here. The DM adds it.`);
   // Teleport the target (the caster) to the place the cast named, checked when it was cast.
   if (kind === 'teleport') {
+    // Word of Recall: the cast itself settles it (engine/teleports.js `recall`); with no world to keep a sanctuary in, the entry's `manual` step hands it to the DM.
+    if (step.teleport === 'sanctuary') return;
     if (step.familiarity !== undefined) return teleportRolled(group);
     if (!f.src.to) return handOver(`${f.src.name} names no destination, so the engine cannot teleport ${t.name}. The DM moves it, up to ${step.teleport} ft${step.see ? ' to a space it can see' : ''}.`);
     // A traveller that would arrive in a space taken by a creature: nobody goes, and each takes the `blocked` steps (Dimension Door: "the teleportation fails").

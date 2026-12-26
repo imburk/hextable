@@ -296,7 +296,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
   'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again', 'pry'];
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit', 'explode'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond', 'dominate'],
-  modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
+  modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring', 'node'], cure: [], kill: [], remains: [],
   endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], weaponAttack: [], nextHit: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'];
@@ -1569,6 +1569,13 @@ export const STEP_SENTENCES = {
     this.dm(`Step ${at}: stopping a spell.`);
   },
   teleport({ st, at, depth, Who, say }) {
+    if (st.teleport === 'sanctuary') {
+      const w = st.bring;
+      if (w !== undefined && (!isObj(w) || !isInt(w.count) || !isInt(w.within))) return void this.bad(`Step ${at}: \`bring\` is { count, within, size? }.`);
+      if (w) { this.num(`${at}.bring.count`, w.count, 'creatures'); this.num(`${at}.bring.within`, w.within, 'feet'); }
+      say(`At a table with a world, ${Who === 'The caster' ? 'the caster' : Who.toLowerCase()} goes to its sanctuary, wherever in the world that is${w ? `, with up to ${w.count} creatures of the party's side within ${w.within} feet of it, named when casting` : ''}: each arrives in the nearest free space to the spot. The sanctuary is the place an earlier casting of the spell made one (the cast says \`designate\`), or one the DM set. With none the spell does nothing, and its slot is spent.`);
+      return this.dm(`Step ${at}: a table with no world, where the DM moves them.`);
+    }
     if (!(isInt(st.teleport) && st.teleport > 0)) this.bad(`Step ${at}: \`teleport\` is not feet.`); else this.num(`${at}.teleport`, st.teleport, 'feet');
     if (this.obj) { say(`${Who} would be teleported up to ${st.teleport} feet, but a thing on the map names no space: the engine cannot do this, tells the DM, and the DM moves it.`); this.dm(`Step ${at}: moving a creature up to ${st.teleport} feet.`); }
     else say(`${Who} teleports up to ${st.teleport} feet to a space the caster names when casting${st.see === true ? ', one the caster can see' : ''}. With no space named, the DM moves it.`);
@@ -1581,7 +1588,7 @@ export const STEP_SENTENCES = {
       }
     }
     if (st.familiarity !== undefined && st.familiarity !== 'chosen') this.bad(`Step ${at}: \`familiarity\` is "chosen".`);
-    else if (st.familiarity === 'chosen' && !this.obj) { say('The engine rolls 1d100 on the Teleportation Outcome table for the familiarity the caster chose: on a Mishap the traveller takes 3d10 Force damage and it rolls again; on Similar Area or Off Target (2d12 miles away, a direction rolled) it tells the DM, who places the traveller; on On Target the traveller goes to the space named.'); this.dm(`Step ${at}: placing the travellers after a Similar Area or Off Target outcome, and moving the others.`); }
+    else if (st.familiarity === 'chosen' && !this.obj) { say('The engine rolls 1d100 on the Teleportation Outcome table for the familiarity the caster chose: on a Mishap the traveller takes 3d10 Force damage and it rolls again; on Similar Area or Off Target (2d12 miles away, a direction rolled) it tells the DM, who places the traveller; on On Target the traveller goes to the space named.'); if (st.node === true) this.line('Or the cast names a place of the world instead of a space: how well the caster knows it is then what the table has kept (or the DM says), the travellers arrive there on On Target, and the DM is told where they come out on anything else.', depth); this.dm(`Step ${at}: placing the travellers after a Similar Area or Off Target outcome, and moving the others.`); }
     if (st.blocked !== undefined && this.obj) this.line('The steps for a taken space are never run: the engine has no space to try.', depth);
     else if (st.blocked !== undefined) { this.line('If that space turns out to be taken:', depth); this.steps(st.blocked, `${at}.blocked`, depth + 1, this.it()); }
   },
