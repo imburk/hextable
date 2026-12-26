@@ -1,6 +1,10 @@
 // Sun Blade (SRD 5.2.1, #2197): a hilt until its blade is lit, as a Bonus Action. An item's use that is a `switch` turns it on and off; off, its magic does not apply.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { apply, current, itemUsesFor, makeEntity } from "../src/engine.js";
 import { derive, validate } from "../src/derive.js";
 import { CONTENT, PACKS } from "../src/content/index.js";
@@ -11,6 +15,12 @@ import { migrate, VERSION } from "../src/migrate.js";
 import { newGame } from "../src/scenario.js";
 import { typed } from "./fixtures/typed.js";
 
+// The action panel imports the rules as ./shared: lay the two side by side in a temporary folder, as the client's own tests do.
+const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), "sunblade-"));
+cpSync(join(here, "../src"), join(tmp, "shared"), { recursive: true });
+cpSync(join(here, "../../client"), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
+after(() => rmSync(tmp, { recursive: true, force: true }));
+const { attackRows, lightRow, offered } = await import(pathToFileURL(join(tmp, "actionpanel.js")));
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -230,4 +240,15 @@ test("the linter refuses a broken switch", () => {
   assert.match(bad((i, u) => { i.activate.push(structuredClone(u)); }), /one switch/);
   assert.match(bad((i, u) => { delete i.bonus; delete i.damageType; delete i.properties; delete i.grants; delete u.switch.light; }), /turns something off/);
   assert.match(bad((i) => { i.trained = ["laser-sword"]; }), /trained is true/);
+});
+
+test("the panel: the hilt stays listed in a fight, greyed with the reason; the blade's light says where its switch is", () => {
+  const s = field();
+  fight(s);
+  const atk = () => attackRows(s, hero(s)).find((r) => r.id === "atk:item-i1");
+  assert.match(atk().why, NO_BLADE);
+  assert.equal(offered(atk()), true);
+  light(s);
+  assert.equal(atk().why, "");
+  for (const dm of [false, true]) assert.equal(lightRow(s, hero(s), { dm }).why, "This light is the Sun Blade's: switch the item off to put it out.");
 });

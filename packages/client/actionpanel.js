@@ -425,7 +425,7 @@ export function attackRows(S, e, { mode = null } = {}) {
     const w = imbuedAttack(S, e, a);       // a weapon a spell or feature has changed shows its changed numbers (imbue.js)
     const load = reloadRefusal(S, e, a);       // the house rule's one shot beside a Shield (#2089): no change of weapon readies it, so no "Draw and attack"
     const hf = load || a.off ? null : drawFirst(S, e, a, { bonus: flurry || bonusTime });       // handsrow.js: the table holds attacks to the weapons in hand and this one is not ready
-    const row = { id: `atk:${a.id}`, kind: 'arm', label: weaponLabel(a.name, (e.attacks ?? []).map((x) => x.name)), ...(hf ? { unready: true } : {}), sub: [hf ? (hf.first ? hf.words : hf.short) : '', `${signed(w.bonus)} to hit`, `${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')}`, reach, ...(w.imbued ?? [])].filter(Boolean).join(' · '), why: blocked(S, e, time, 'attack') || a.off || load,       // `a.off`: a weapon item switched off (a Sun Blade's hilt)
+    const row = { id: `atk:${a.id}`, kind: 'arm', label: weaponLabel(a.name, (e.attacks ?? []).map((x) => x.name)), ...(hf ? { unready: true } : {}), sub: [hf ? (hf.first ? hf.words : hf.short) : '', `${signed(w.bonus)} to hit`, `${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')}`, reach, ...(w.imbued ?? [])].filter(Boolean).join(' · '), why: a.off || blocked(S, e, time, 'attack') || load, ...(a.off ? { keep: true, apart: true } : {}),       // `a.off`: a weapon item switched off (a Sun Blade's hilt) stays listed in a fight too, with why
       chip: flurry ? `Flurry: ${b.bonusAttacks.left} left` : pooled ? 'Extra Attack' : CHIP[time], time: flurry || pooled ? null : time, armed: armed && (!mode.extra || (!!hf?.first && onlyFirst(mode.extra))), arm: { kind: 'attack', id: a.id }, mode: { kind: 'attack', id: a.id, ...(hf?.first ? { extra: { first: hf.first } } : {}) }, ranged: a.type === 'ranged' };
     if (hf && !hf.first) Object.assign(row, { kind: 'hands', handsWhy: hf.why, dim: true, arm: undefined, mode: undefined });       // nothing one change fixes: a tap opens the Hands row with the engine's sentence
     rows.push(row);
@@ -800,7 +800,9 @@ export function lightRow(S, e, { dm = false } = {}) {
   const fight = !!S.encounter && inFight(S, e.id), word = (k) => (LIGHTS[k]?.name ?? 'light').replace(/ \(.*\)$/, '').toLowerCase();
   if (e.light) {
     const l = e.light, oil = l.item !== 'torch' && l.item !== 'candle', name = l.item && LIGHTS[l.item] ? LIGHTS[l.item].name.toLowerCase() : 'light';
-    const why = dm ? '' : !up(e) ? `${e.name} is down.` : !l.item ? 'This light is not one you carry. Ask the DM.' : oil && fight ? blocked(S, e, 'action', 'utilize') : '';
+    // `of`: the light of an item that is switched on. Putting it out here would only see it shine again, so the row says where the switch is.
+    const of = l.of === undefined ? '' : `This light is the ${itemUsesFor(S, e).find((u) => u.key === l.of)?.item ?? 'item'}'s: switch the item off to put it out.`;
+    const why = of || (dm ? '' : !up(e) ? `${e.name} is down.` : !l.item ? 'This light is not one you carry. Ask the DM.' : oil && fight ? blocked(S, e, 'action', 'utilize') : '');
     return { id: 'light', kind: 'send', label: `Put out the ${name}`, sub: `Carried: Bright ${l.bright} ft, then Dim ${l.dim} ft more${!dm && oil && fight ? ' · Action' : ''}`, chip: '', why, send: { type: 'setLight', actor: e.id, item: null } };
   }
   const item = dm ? 'torch' : LIGHT_ORDER.find((k) => carriesLight(e, k)) ?? 'torch', l = LIGHTS[item];
