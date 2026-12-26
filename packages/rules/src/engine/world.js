@@ -12,7 +12,7 @@ import { knownAs, memoryOf, objectKnown, sentName, levelOfSide, partyView, regio
 import { EDITS, firings, lintMap, OVERGROWN_COST } from '../map.js';
 import { canSee, hiddenFrom, lightSources } from '../sight.js';
 import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
-import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, plainName, reachOf, SQUARE_CLIP } from '../walls.js';
+import { barriers, climbable, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, plainName, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
 import { inspireReroll, onceRolled } from './rolls.js';       // Heroic Inspiration on Initiative; a mover read as the party knows of it but for its hiding (rolls.js imports nothing of this module)
 import { confusedNow, effectsOf, endEffect, restamp } from '../durations.js';
@@ -736,7 +736,7 @@ export function moveOptions(s, e, opts = {}) {
   // The cheapest way found to each place, and the game as it would stand there (the approximation above).
   const dist = new Map([[key(e.pos), 0]]), layout = new Map([[key(e.pos), s]]);
   // A big creature over the edge of a hole (`straddles`) stands on the floor under its other hexes: the level it walks from.
-  const stoodAt = holdFloor(s, e)?.level;
+  const hold = holdFloor(s, e), stoodAt = hold?.level;
   const steps = (from) => {
     const out = [], here = groundOf(from)?.level ?? (from === e.pos ? stoodAt : undefined);
     const fromKey = key(from), there = checked ? layout.get(fromKey) : null;
@@ -797,12 +797,9 @@ export function moveOptions(s, e, opts = {}) {
             if (fromPit && pits) continue;                                                 // out of a pit: the walls are smooth
             // The setting is off and it has no Climb Speed: only a kit, and only the climb from the pit's bottom up to its rim (the pit's depth), not a taller face beside it.
             if (barred && !(fromPit && sf.z - from.z <= (map.objects.find((o) => o.sunk && o.level === here.id && col(o.at) === col(from))?.sunk ?? 0))) continue;
-            // Climbing: up a face to a ledge, or down from one. The way must be open above the lower
-            // of the two places, and only a wall at the top counts: a wall below is what is climbed.
-            const lowCol = dz > 0 ? columnOf(from) : column, lowZ = Math.min(sf.z, from.z), highZ = Math.max(sf.z, from.z);
-            if (lowCol.some((x) => x.z > lowZ && x.z < highZ + HEADROOM)) continue;
-            const top = dz > 0 ? sf.level : here;
-            if (B.blocked(top.id, from, n)) continue;
+            // Climbing: up a face to a ledge, or down from one (walls.js `climbable`: no floor, rock or wall in the way).
+            const own = { level: here, tile: columnOf(from).find((x) => x.level === here)?.tile ?? hold?.tile, z: from.z };      // over a hole, the floor that holds it
+            if (dz > 0 ? !climbable(map, B, from, own, n, sf, columnOf(from)) : !climbable(map, B, n, sf, from, own, column, true)) continue;
             const extra = up_ * (climbSpeed > 0 ? 1 : 2);
             out.push({ h, cost: terrain * FT + extra, max: limit.climb, flat: terrain, extra, diag });
           }

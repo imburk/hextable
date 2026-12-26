@@ -1366,6 +1366,24 @@ smoke run is in the pass `homebrew-choice`, since a pass of its own needs a job 
   average says so. It goes through `apply()` (the DM sets the creature down, then it walks, or turns are ended), inside `DRYRUN_LIMITS`.
 - **The brief** (`aibrief.js`) explains zones and attack rolls, with an example of each that the test lints and dry-runs.
 
+## Build notes: B13, the item builder (#2205)
+
+**Make a magic item**, beside **Make a spell** in the DM's tools: `packages/client/homebrewitem.js` (tests: `packages/rules/test/homebrew-item-builder.test.js`; the smoke run is
+`itemMaker`, in the pass `homebrew-choice`).
+
+- **One screen, two kinds.** The builder screen of `homebrew.js` (drafts, pack, reading, problems under their fields, step cards, Save) takes a description of a kind; the spell
+  builder is its own, and `homebrewitem.js` describes an item. A third kind passes a third description.
+- **Makes in a tap**: +1, +2 and +3 of a weapon, armor and a Shield and the healing potion copy the SRD pack's own entries; "Charged item that casts" is a starting point with 3
+  charges and no spell chosen. A make keeps the name and a description the DM wrote, and asks for a second tap before it throws other work away. A saved item offers none.
+- **The controls come from the shapes** (`shapesOf('items')`). The common changes are a menu in plain words; every other `grants` key an item may hold, and every other field,
+  is under More options. The keys an item cannot grant (`ITEM_NO_GRANTS`) are not offered.
+- **The tier is worked out** from `lintEntry` (an `auto` item that gives nothing is `manual`) and `readEntry` (a step by hand, or anything listed for the DM, is `assist`). A worn
+  item has no by-hand step in the vocabulary, so a tick, "the description says more than the form does", makes it `assist`.
+- **Reaching a hero** uses what there was: DM tools, **Creatures**, **Give item** (the item is found by name; a weapon or armor made from any one asks which), then **Item** on the
+  hero to wear or hold it and use it; one that needs attunement is asked for there (**Attune**) and done at the next Short Rest.
+- **A draft's reading** says what is not chosen or filled in yet (a spell, an effect, a list of classes or weapons, an amount); the form takes it out of the copy `readEntry` is given.
+- **Not built:** Try it (the dry run plays spells only), pasting an item from an AI, and builders for monsters, feats and objects.
+
 ## Risks
 
 - **The scoped registry is a workaround, not a design.** It is the cheapest way
