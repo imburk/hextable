@@ -186,7 +186,7 @@ test("players are sent the journey only where they know the route, a road with n
   assert.ok(!json([told, view(s, PAT)]).includes("CANARY")); assert.ok(!json([told, view(s, PAT)]).includes("@road"));
   assert.equal(showPlace(s, { node: "port" }), null); assert.equal(view(s, PAT).journey, undefined);
   const b = river(); showPlace(b.s, { node: "port", pin: "p-tavern" }); b.ok({ type: "journey", route: "road" }); b.ok({ type: "journeyStep", hours: 1.5 });
-  v = view(b.s, PAT); assert.deepEqual(v.journey, { route: "rt1", mode: "foot", pace: "normal", travellers: b.s.journey.travellers, done: 1.5, total: 16, stopped: false }); assert.equal(v.scene.title, "On the road to The port city");
+  v = view(b.s, PAT); assert.deepEqual(v.journey, { route: "rt1", mode: "foot", dir: "to", pace: "normal", travellers: b.s.journey.travellers, done: 1.5, total: 16, stopped: false }); assert.equal(v.scene.title, "On the road to The port city");
 });
 
 test("the day's food and water go by size", () => {

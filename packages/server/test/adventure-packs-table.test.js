@@ -95,3 +95,17 @@ test("a module whose pack the table cannot take is refused whole: another pack b
   assert.equal(JSON.stringify([w.t.packs, w.t.state]), full);
   assert.equal(w.tables.get(w.code).state.campaign.modules["mill-c"], undefined);
 });
+
+test("a table with a pack of its own takes a module's and begins with the module's hero (#2185)", () => {
+  for (const [mine, ids] of [[pack("ember", { spells: [{ ...pack("ember").spells[0], name: "Ember Lash" }] }), ["ember", "gatehouse"]], [pack(), ["gatehouse"]]]) {
+    const w = world(), p = pack();
+    w.dm.say({ t: "pack", op: "add", pack: mine });
+    assert.deepEqual(w.t.packs.map((x) => x.id), [mine.pack.id]);
+    const r = w.tables.addModule(w.code, w.dmToken, prepared("mill-a", [p]), {});
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    w.dm.say({ t: "act", action: { type: "stage", begin: "mill-a", party: "pregens" } });
+    assert.equal(w.raw.dm.findLast((m) => m.t === "error"), undefined);
+    assert.deepEqual(w.t.state.packs.map((x) => x.id).sort(), ids);
+    assert.deepEqual(Object.values(w.t.state.entities).filter((e) => e.side === "party").map((e) => e.name), ["Isolt"]);
+  }
+});

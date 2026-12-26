@@ -16,9 +16,9 @@
 // here changes the engine; it reads the engine's own tables (SETTINGS, the sheet check, the map linter, the placing
 // tests of `spawn`) and adds nothing to them. Sections that need something not built yet (the atlas, markets and stores)
 // are recognised and reported as "not in this game yet", never dropped quietly. The module's own homebrew packs (#1727) are
-// checked as a DM's pack is (content/packs.js `vetCarried`) and lent to the map and hero checks while the module is linted.
+// checked as a DM's pack is (content/packs.js `vetCarried`) and lent, beside any installed, to the map and hero checks while the module is linted.
 import { canonical as canonicalJson, hashOf, vetCarried } from './content/packs.js';
-import { installed, using } from './content/registry.js';
+import { installedPacks, PackError, usingBeside } from './content/registry.js';
 import { HOMEBREW_LIMITS } from './content/schema.js';
 import { CONTENT } from './content/index.js';
 import { AMBIENT } from './content/lights.js';
@@ -278,10 +278,12 @@ export function lintAdventure(unpacked, opts = {}) {
   const out = { ok: false, problems: [], more: 0, unsupported: [], missing: [], unused: [], encounters: {}, packs: { carried: [], wanted: [] }, unplaced: [] };
   try {
     // The module's own packs are lent to every check that reads the rules (a map's `hb-` object kinds, a hero built on a homebrew subclass, a
-    // monster of the pack) for the length of the lint. Another table's homebrew installed at the time cannot be set aside (`using` does not
-    // nest): the module is then read against that table's rules alone, and the sentences say what the table lacks.
+    // monster of the pack) for the length of the lint, beside the packs a table or a page has installed. Packs that cannot be held together are
+    // the only thing said: without them every name of theirs would read as unknown.
     const hb = carriedPacks(unpacked, opts.limits ?? {});
-    return hb.overlay && !installed() ? using(hb.overlay, () => lintInner(unpacked, opts, out, hb)) : lintInner(unpacked, opts, out, hb);
+    const clash = hb.clash ?? besideProblem(hb);
+    if (clash) { out.problems.push(...clash); return out; }
+    return lend(hb, () => lintInner(unpacked, opts, out, hb));
   } catch {
     // Whatever slipped past the checks (a value of a kind no field holds) is one refusal, never a throw.
     out.problems.push('module: Something in it is not what its field should hold, so it cannot be read as a module.');
@@ -294,7 +296,26 @@ function carriedPacks(unpacked, limits) {
   const none = { problems: [], records: [], overlay: null }, hb = unpacked?.data?.homebrew;
   if (!Array.isArray(hb) || !hb.length || budget(unpacked, { ...ADVENTURE_LIMITS, ...limits }).length) return none;
   const { problems, records, overlay } = vetCarried(hb);
-  return { problems, records, overlay };
+  // Every pack is good by itself and the set is refused: two of the module's own packs clash.
+  const clash = !overlay && problems.length && records.length === hb.length ? problems.map((p) => `${p.at}: ${p.text}`) : null;
+  return { problems, records, overlay, clash };
+}
+const lend = (hb, fn) => (hb.overlay ? usingBeside(hb.overlay, fn) : fn());
+// Why the module's packs cannot be lent beside those installed, as the one sentence to say, or null. The same id is the same pack or it is refused,
+// as the table refuses it when the module is added (content/packs.js `addCarried`).
+function besideProblem(hb) {
+  if (!hb.overlay) return null;
+  const here = installedPacks();
+  for (const r of hb.records) {
+    const mine = here.find((p) => p.id === r.id);
+    if (mine && hashOf(mine.data) !== r.hash) return [`The module carries the pack "${r.id}" (version ${r.version}), and ${mine.version !== r.version ? `version ${mine.version} of it is loaded here` : `a pack of that id with other contents (version ${mine.version}) is loaded here`}. A pack is one thing at a table: remove the one loaded here, or update it, and add the module again.`];
+  }
+  try { usingBeside(hb.overlay, () => {}); }
+  catch (err) {
+    if (!(err instanceof PackError)) throw err;
+    return [`The module's homebrew cannot be used beside the packs loaded here: ${err.problems[0].replace(/^pack: /, '')}.`];
+  }
+  return null;
 }
 // What the module's packs are, as `needs.homebrew` writes a pack: the hash with or without its "sha256:".
 const bareHash = (h) => (typeof h === 'string' ? h.replace(/^sha256:/, '') : h);
@@ -1184,7 +1205,7 @@ export function startAdventure(unpacked, seed = 7, opts = {}) {
     must(apply(s, fillStage(s, { [alias]: { manifest, data } }, { type: 'stage', begin: alias }), DM));
     return s;
   };
-  return hb.overlay && !installed() ? using(hb.overlay, build) : build();
+  return lend(hb, build);
 }
 
 // The packs a module carries, as a table keeps them: `[{ id, version, hash, data }]`, empty for a module with none. For the table that holds the game a

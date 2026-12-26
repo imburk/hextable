@@ -14,7 +14,7 @@ import { routeMiles } from './shared/travelrules.js';
 import { NAV_SCALES, ROUTE_MODES, TRAVEL_TERRAIN, worldFile, WORLD_LIMITS } from './shared/worldpack.js';
 import { escStrict as esc } from './esc.js';
 import { addFoe, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, terrainWords } from './fighthere.js';
-import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, staleDays, standText, timeText, travellerSpot, watchingText, waysOut, waysTo, wayMinutes } from './travel.js';
+import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, staleDays, standText, timeText, travelChecks, travellerSpot, watchingText, waysOut, waysTo, wayMinutes } from './travel.js';
 
 const $ = (id) => document.getElementById(id);
 const PACES = ['slow', 'normal', 'fast'];
@@ -52,6 +52,8 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   let pan = { x: 0, y: 0, k: 1 }, fitted = '', size = [1000, 750];      // the picture's place on the stage
   let ending = null;                                         // 'now' or 'time': an arrival the DM chose at a place gone stale, waiting for their answer
   let keep = false;                                          // the DM's tick: the place made for a fight stays when they leave it
+  let roller = null, asked = null, rolled = [];              // checks on the way: who rolls (an id), the check just sent, and what came of those of this journey
+  let journeyOn = false;
   let trial = { s: null, m: new Map() };
   let ed = null;                                             // the DM's Edit mode: { tool: 'pins' | 'route' | 'scale' | 'map' | 'add', form, was, wrong, note, ... } or null
   let ahead = null, grab = null;                             // a map just added, looked at when it comes; the pin under the finger in Edit mode: { id, off, at }
@@ -168,9 +170,29 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const acts = !stop ? travel : stop.kind === 'fight' ? btn('fight', 'Fight here', { main: true, note: 'choose the ground' }) + travel : travel + btn('fight', 'Fight here', { note: stop.kind === 'check' ? 'name the foes' : 'choose the ground' });
     return `${head}${stop ? stopText(stop) : ''}${says ? `<p class="at-says">${esc(says)}</p>` : ''}<div class="at-acts">
       ${acts}
-      </div>${j.pace ? `<div class="at-pace" role="group" aria-label="Pace">${PACES.map((p) => { const t = p === j.pace ? null : tryOut({ type: 'journeyStep', hours: 0.02, pace: p, ...(tired ? { push: true } : {}) }), no = t && !t.ok && /pace at most/.test(t.error); return `<button type="button" data-at="pace" data-pace="${p}" aria-pressed="${p === (pace ?? j.pace)}"${no ? ` disabled title="${esc(t.error)}"` : ''}>${PACE_WORDS[p]}</button>`; }).join('')}</div>${pace && pace !== j.pace ? '<p class="note">From the next stretch on.</p>' : ''}` : ''}
+      </div>${checksBox(r?.raw.terrain)}${j.pace ? `<div class="at-pace" role="group" aria-label="Pace">${PACES.map((p) => { const t = p === j.pace ? null : tryOut({ type: 'journeyStep', hours: 0.02, pace: p, ...(tired ? { push: true } : {}) }), no = t && !t.ok && /pace at most/.test(t.error); return `<button type="button" data-at="pace" data-pace="${p}" aria-pressed="${p === (pace ?? j.pace)}"${no ? ` disabled title="${esc(t.error)}"` : ''}>${PACE_WORDS[p]}</button>`; }).join('')}</div>${pace && pace !== j.pace ? '<p class="note">From the next stretch on.</p>' : ''}` : ''}
       <details class="at-more"><summary>More</summary><div class="at-acts">${!stop ? btn('fight', 'Fight here', { note: 'a fight on the way' }) : ''}${!tired ? btn('camp', 'Make camp', { note: 'a Long Rest' }) : ''}${mounted ? btn('gallop', 'Gallop for an hour', { note: noGallop ?? 'twice the distance, once a rest', off: !!noGallop }) : ''}${btn('now', 'Arrive now', { note: 'no more time passes' })}${btn('time', 'Skip to the arrival', { note: `${timeText(left)} pass, no camps` })}${j.stopped === 'dm' ? '' : btn('halt', 'Stop on the way', { note: 'then take them to any place' })}</div></details>`;
   }
+  // ---------- checks by the terrain's DC (Decision 6). The DM's alone ----------
+  // One traveller at a time, the game's own `check` with a private DC, as "Ask for a roll" sends it.
+  const rollers = () => (at.journey?.ids ?? []).filter((id) => { const e = S().entities[id]; return e && !e.dead && e.hp > 0; });
+  function checksBox(terrain) {
+    const list = travelChecks(terrain), ids = rollers();
+    if (!list.length || !ids.length) return '';
+    const one = ids.includes(roller) ? roller : ids[0];
+    return `<details class="at-checks"><summary>Checks: ${esc(terrainWords(terrain))}</summary>
+      <div class="at-who" role="group" aria-label="Who rolls">${ids.map((id) => `<button type="button" data-at="roller" data-id="${esc(id)}" aria-pressed="${id === one}">${esc(nameOf(id))}</button>`).join('')}</div>
+      <div class="at-acts">${list.map((c) => btn('check', c.label, { note: `${cap(c.skill)}, DC ${c.dc}`, data: { key: c.key } })).join('')}</div>
+      ${rolled.length ? `<ul class="at-rolled" aria-label="Rolled">${rolled.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}<p class="note">What comes of it is yours to say. Only you see the DC.</p></details>`;
+  }
+  // The answer to the check just sent, from the events of the table.
+  function heard(events) {
+    const hit = asked && (events ?? []).find((ev) => ev.type === 'check' && ev.id === asked.id && ev.skill === asked.skill && ev.dc === asked.dc);
+    if (!hit) return;
+    rolled = [`${nameOf(hit.id)}, ${asked.label.toLowerCase()}: ${hit.total} against ${hit.dc}, ${hit.success ? 'success' : 'failure'}.`, ...rolled].slice(0, 4);
+    asked = null;
+  }
+
   // ---------- Fight here (Decision 7; #2177; fighthere.js). The DM's alone ----------
   // What a check on the way found, at the head of the journey card. With `roll: 'dm'` the rows of the table with foes are the DM's to pick from.
   function stopText(stop) {
@@ -330,9 +352,10 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     else html = at.journey ? journeyCard() : homeCard();
     if (html === drawn) return fill();
     const f = card.contains(document.activeElement) ? document.activeElement : null, key = f && (f.dataset.in ? `[data-in="${f.dataset.in}"]` : f.dataset.ed ? `[data-ed="${f.dataset.ed}"]` : f.dataset.at ? `[data-at="${f.dataset.at}"]${['id', 'pace', 'node', 'route', 'row', 'monster', 'key', 'how', 'i'].filter((k) => f.dataset[k]).map((k) => `[data-${k}="${CSS.escape(f.dataset[k])}"]`).join('')}` : null);
-    const more = !!card.querySelector('.at-more')?.open, top = card.scrollTop;
+    const more = !!card.querySelector('.at-more')?.open, checks = !!card.querySelector('.at-checks')?.open, top = card.scrollTop;
     drawn = html; card.innerHTML = html; card.scrollTop = top; fill();
     if (more && card.querySelector('.at-more')) card.querySelector('.at-more').open = true;
+    if (checks && card.querySelector('.at-checks')) card.querySelector('.at-checks').open = true;
     const back = key ? card.querySelector(key) : null;
     if (back) { back.focus({ preventScroll: true }); if (back.dataset.in && back.type === 'number') { const v = back.value; back.value = ''; back.value = v; } }      // the caret at the end
   }
@@ -499,6 +522,15 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     back: () => pick(null),
     who: (d) => { const ids = [...card.querySelectorAll('.at-who [data-id]')].map((b) => b.dataset.id); who ??= new Set(ids); if (who.has(d.id)) who.delete(d.id); else who.add(d.id); draw(); },
     pace: (d) => { pace = d.pace; draw(); },
+    roller: (d) => { roller = d.id; draw(); },
+    check: (d) => {
+      const c = travelChecks(at.routes.find((x) => x.id === at.journey?.route)?.raw.terrain).find((x) => x.key === d.key), ids = rollers(), id = ids.includes(roller) ? roller : ids[0];
+      if (!c || !id) return;
+      asked = { id, skill: c.skill, dc: c.dc, label: c.label };
+      const a = { type: 'check', actor: id, skill: c.skill, dc: c.dc };
+      if (!send(a)) send(a);      // a tap while the last roll still plays skips it, and is sent
+      draw();
+    },
     look: (d) => { view = d.node; pick(null); },
     find: (d) => { view = mapFor(at, d.node); const p = pinFor(at, view, d.node); pick(p ? { kind: 'pin', id: p.id } : null); if (p) centre(p.at); },
     place: (d) => { sel = { kind: 'places', node: sel?.node === d.node ? null : d.node }; draw(); },
@@ -740,6 +772,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const now = isDM() ? s.place ?? null : at?.here ?? (s.journey ? '@road' : null), first = lastPlace === undefined, went = now !== lastPlace && !(isDM() && lastPlace === null && !s.map?.holding && s.map?.id === lastMap);      // the map in play made a place of the atlas (`keep`) is no move
     lastPlace = now; lastMap = s.map?.id ?? null;
     if (at?.here && !at.journey) { const g = at.groups.find((x) => x.node === at.here); lastSeen = { node: at.here, ...(g?.pin ? { pin: g.pin } : {}) }; }
+    if (!at?.journey) { rolled = []; asked = null; }
     if (!at) { if (shown) show(false); return chipNow(); }
     // A navigation map has no floor to look at: the table is on the atlas whenever it comes to one. A battle map, a scene on the road and a fight are looked at themselves.
     if (ahead && isDM() && at.nodes[ahead]) { view = ahead; ahead = null; fitted = ''; if (begin) { begin = false; lastPlace = s.place ?? null; closeMenu(); show(true); return tool('map', { form: { name: at.nodes[view].name, scale: raw().scale }, note: 'The first map of your atlas. Name it, then tap it to put pins on it.' }); } }
@@ -754,7 +787,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     if (shown) { trial = { s: null, m: new Map() }; draw(); }
   }
   let fought = false, begin = false;
-  function fresh() { at = null; ahead = grab = ed = null; view = sel = who = ending = null; lastPlace = undefined; lastSeen = null; fitted = drawn = ''; asset = natural = null; pic.removeAttribute('src'); pic.hidden = true; fought = false; if (shown) show(false); chip.hidden = band.hidden = strip.hidden = true; }
+  function fresh() { at = null; ahead = grab = ed = null; view = sel = who = ending = null; lastPlace = undefined; lastSeen = null; fitted = drawn = ''; asset = natural = null; pic.removeAttribute('src'); pic.hidden = true; fought = false; roller = asked = null; rolled = []; if (shown) show(false); chip.hidden = band.hidden = strip.hidden = true; }
 
   // ---------- DM tools: the world file and who may move ----------
   const dmBox = $('dm-atlas');
@@ -782,17 +815,12 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   };
   $('dm-atlas-load').onclick = () => $('dm-atlas-file').click();
   $('dm-atlas-file').onchange = async (ev) => {
-    const f = ev.target.files[0], b = $('dm-atlas-load'), ul = $('dm-atlas-problems');
+    const f = ev.target.files[0], b = $('dm-atlas-load');
     ev.target.value = ''; if (!f) return;
-    const say = (list) => { ul.hidden = !list.length; ul.innerHTML = list.map((x) => `<li>${esc(x)}</li>`).join(''); };
-    say([]); b.disabled = true;
-    try {
-      let pack;
-      try { pack = JSON.parse(await f.text()); } catch { throw { error: `${f.name} is not a world file: it is not JSON.` }; }
-      await T().worldOp(pack);
-      open();
-    } catch (err) { const why = err?.problems ?? []; say(why.length ? ['This world file can\'t be used as it is.', ...why.slice(0, 12)] : [err?.error ?? err?.message ?? 'The world could not be loaded.']); }
-    finally { b.disabled = false; }
+    tell([]); b.disabled = true;
+    const wrong = await loadWorldFile(T(), f);
+    b.disabled = false;
+    if (wrong.length) tell(wrong); else open();
   };
-  return { sync, open, close, isOpen: () => shown, fresh };
+  return { sync, open, close, isOpen: () => shown, fresh, heard };
 }

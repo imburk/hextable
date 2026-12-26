@@ -21,7 +21,7 @@ import { capTimeline, TIMELINE_CAP } from './shared/timeline.js';
 import { EXPORT_ASSET_BYTES } from './shared/handouts.js';
 import { HOMEBREW_LIMITS } from './shared/content/schema.js';
 import { PackError } from './shared/content/registry.js';
-import { cleanPacks, inUse, packsMatch, vetAdd, vetPacks, vetUpdate } from './shared/content/packs.js';
+import { addCarried, cleanPacks, inUse, packsMatch, vetAdd, vetCarried, vetPacks, vetUpdate } from './shared/content/packs.js';
 import { fillStage, lintAdventure, moduleRecord, rebase, rebaseOnto, refusal, rewriteAssets, startAdventure } from './shared/adventure.js';
 import { localAssets, serverAssets } from './assets.js';
 import { assetBytesOf, exportFirst, fillMap, indexOf, loadWorld, needsMap, nodeMapOf, picturesShown, storedWorld, worldSummary } from './shared/worldpack.js';
@@ -237,7 +237,8 @@ const MODULE_ASSET_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
 // A module read by `readModuleZip` (client/modulezip.js), checked and kept: the pictures into the modules' room (one the device already has, byte for byte, is used again),
 // the record into IndexedDB. `others` are the aliases the game already has. Resolves { ok, problems } or { ok: true, unpacked, hash, alias, ids, added, record, lint }.
-// `added` are the files this call wrote: `forget(prepared)` takes them and the record back out if the game then refuses the module. Nothing is kept on a refusal.
+// `added` are the files this call wrote, `before` the record this browser already had of the module (a saved game may be playing from it): `forgetModule(prepared)`
+// takes the files back out and puts `before` back, or removes the record this call made, if the game then refuses the module. Nothing is kept on a refusal.
 export async function keepModule(read, { assets = localAssets(), others = [], alias: asked, progress } = {}) {
   const unpacked = { manifest: read.manifest, data: read.data, found: read.found };
   const lint = lintAdventure(unpacked, { found: read.found });
@@ -266,26 +267,45 @@ export async function keepModule(read, { assets = localAssets(), others = [], al
   for (const pid of lint.missing ?? []) { const sha = read.manifest.pictures?.[pid]?.sha256; if (sha && have.has(sha) && MODULE_ASSET_ID.test(have.get(sha))) ids[pid] = have.get(sha); }
   const data = rewriteAssets(read.data, ids).data;
   const record = { hash, alias, manifest: structuredClone(read.manifest), data };
+  let before;
   try {
+    before = await moduleStore('readonly', (st) => st.get(hash));
     await moduleStore('readwrite', (st) => st.put(record, hash));
     try { await navigator.storage?.persist?.(); } catch { /* the browser decides */ }
   } catch (err) { await takeBack(); return { ok: false, problems: [err.message] }; }
-  return { ok: true, unpacked, hash, alias, ids, added, record, lint, assets };
+  return { ok: true, unpacked, hash, alias, ids, added, before, record, lint, assets };
 }
 // Takes back what `keepModule` kept for a module that was then not used (the record, and the pictures this call wrote; a picture another module also uses was not written by it).
 export async function forgetModule(kept, { keepRecord = false } = {}) {
-  if (!keepRecord) { try { await moduleStore('readwrite', (st) => st.delete(kept.hash)); } catch { /* best effort */ } }
+  if (!keepRecord) { try { await moduleStore('readwrite', (st) => (kept.before ? st.put(kept.before, kept.hash) : st.delete(kept.hash))); } catch { /* best effort */ } }
   for (const a of kept.added) { try { await kept.assets.remove(a); } catch { /* best effort */ } }
 }
 
+// The homebrew packs a module carries become the game's with it, as the table server takes them (tables.js, `addModule`): vetted and counted together with those this
+// browser keeps. -> null for a module with none, or `addCarried`'s answer ({ ok, packs, added, reused } or { ok: false, problems }).
+function carriedPlan(data, have) {
+  const carried = vetCarried(data?.homebrew ?? []).records;
+  return carried.length ? addCarried(have, carried) : null;
+}
+// Keeps the plan's packs in this browser (one it kept unloaded under an added id is replaced): { held } when it has them, else { problem }.
+function keepCarried(plan, held) {
+  const rest = held.filter((h) => !plan.added.some((p) => p.id === h.id)), bad = writeSoloPacks(plan.packs, rest);
+  if (!bad) return { held: rest };
+  return { problem: bad === 'room' ? "With the module's homebrew packs this browser would keep more than the packs may take, so the module was not added. Remove a pack first."
+    : "This browser could not keep the module's homebrew packs (its storage is full or turned off), so the module was not added." };
+}
+
 // A new solo game from a module (Decision 7, "Solo"): the module kept, `startAdventure` for the party, and the state held back until the next solo transport takes it
-// (`localTransport` starts from it in place of the saved game, once, and then keeps it as its save). Nothing is written to the save here, so a window that is refused
-// the save (another window plays it) has not touched it. Resolves { ok, problems } or { ok: true, title }.
+// (`localTransport` starts from it in place of the saved game, once, and then keeps it as its save). Nothing is written to the save or to the browser's packs here, so
+// a window that is refused the save (another window plays it) has not touched them: the module's packs are kept by the transport that takes the game. Resolves { ok, problems } or { ok: true, title }.
 let pending = null;
 const PENDING_MS = 60000;
 // `alias` is the name the module is added under (its id without it); `then(state)` gives actions taken as the DM once the game is made (millstart.js), a refusal of one refusing the start.
 export async function startFromModule(read, { party, seed = (Math.random() * 1e9) | 0, progress, alias, then = () => [] } = {}) {
   pending = null;
+  // Packs that cannot be taken are said before anything is kept.
+  const plan = carriedPlan(read?.data, readSoloPacks().packs);
+  if (plan && !plan.ok) return { ok: false, problems: plan.problems };
   const kept = await keepModule(read, { progress, alias });
   if (!kept.ok) return kept;
   let state;
@@ -294,10 +314,21 @@ export async function startFromModule(read, { party, seed = (Math.random() * 1e9
     for (const a of then(state)) { const r = apply(state, a, { role: 'dm', userId: 'local' }); if (!r.ok) throw new Error(r.error); }
   }
   catch (err) { await forgetModule(kept); return { ok: false, problems: [String(err?.message ?? err).slice(0, 300)] }; }
-  pending = { state, at: Date.now() };
+  pending = { state, kept, at: Date.now() };
   return { ok: true, title: read.manifest.module.title };
 }
-const takePending = () => { const p = pending; pending = null; return p && Date.now() - p.at < PENDING_MS ? p.state : null; };
+const takePending = () => { const p = pending; pending = null; return p && Date.now() - p.at < PENDING_MS ? p : null; };
+// The held game as a transport takes it: the module's packs go to the browser first, counted against what it keeps now. -> { state }, or { refused: sentence }
+// (the module is forgotten again, and the saved game is played).
+function takeGame() {
+  const p = takePending();
+  if (!p) return {};
+  const got = readSoloPacks(), plan = carriedPlan(p.kept.unpacked.data, got.packs);
+  const refused = plan && !plan.ok ? plan.problems[0] : plan?.added.length ? keepCarried(plan, got.held).problem : undefined;
+  if (!refused) return { state: p.state };
+  forgetModule(p.kept);
+  return { refused };
+}
 // The solo game being played in this window, so a button outside this file can add a module to it (`currentSolo()?.addModule(read)`).
 let soloNow = null;
 export const currentSolo = () => soloNow;
@@ -315,7 +346,8 @@ const valleyOptions = (grid, party) => ({ follow: true, ...(grid === 'square' &&
 // `saveKey` is the save this window plays (the browser's one by default; a copy has its own, #625). `readOnly` looks at a save another window is playing and
 // writes nothing. `copyOf` is the save a NEW copy starts from (read once; the copy keeps its own from the first change).
 export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_WAIT, grid, party, saveKey = SOLO_KEY, readOnly = false, copyOf = null } = {}) {
-  const fresh = readOnly ? null : takePending();           // a game started from a module (startFromModule) is played in place of the saved one
+  const taken = readOnly ? {} : takeGame(), fresh = taken.state ?? null;   // a game started from a module (startFromModule) is played in place of the saved one
+  let untold = taken.refused;                                          // why it could not be, said once the page listens (start)
   const own = fresh ? null : store.get(saveKey), src = own ?? (copyOf && !fresh ? store.get(copyOf) : null);
   const tlFrom = src?.[TL_FLAG] ? (own ? saveKey : copyOf) : null;       // the save whose timeline is in IndexedDB, not in the string (a copy reads its source's)
   if (src) delete src[TL_FLAG];
@@ -452,7 +484,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
   const t = {
     solo: true, you: { role: 'dm', userId: 'local', name: 'You' }, on: {}, undoInfo: { undo: [], redo: [] }, assets: localAssets(),
     // The first update waits for the timeline (a moment, from this browser): the page builds its log and groups from what it is first given.
-    start() { if (!joined) return void timelineReady.then(() => t.start()); announce(); told(); t.on.update(state, []); if (world) t.on.world?.({ t: 'world', world: worldSummary(world.data, world.hash) }); },
+    start() { if (!joined) return void timelineReady.then(() => t.start()); announce(); told(); t.on.update(state, []); if (untold) { t.on.error(untold); untold = undefined; } if (world) t.on.world?.({ t: 'world', world: worldSummary(world.data, world.hash) }); },
     // The packs, as the table would say them to the DM, so the page's store builds and installs the overlay (packmanager.js): the list, then each pack's data.
     // Asked for again (the store does when it lacks one), the data comes at once.
     packData(id) { const r = records.find((p) => p.id === id); if (r) queueMicrotask(() => t.on.packData?.(dataMsg(r))); },
@@ -553,6 +585,8 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
       if (!kept.ok) return kept;
       const back = async (extra) => { await forgetModule(kept); return { ok: false, ...extra }; };
       if (state !== game) return back({ problems: ['A new game was started while the module was being added. Add it again.'] });
+      const plan = carriedPlan(kept.unpacked.data, records);
+      if (plan && !plan.ok) return back({ problems: plan.problems });
       let action = { type: 'campaign', add: moduleRecord(kept.alias, kept.unpacked, kept.hash) }, rb = null;
       if (five.op === 'updated') {
         const here = five.here, stored = { alias: kept.alias, hash: kept.hash, manifest: kept.record.manifest, data: kept.record.data }, old = modules.get(MODULE_KEY(here.hash));
@@ -560,9 +594,24 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
         if (rb.conflicts.length && !accept) return back({ problems: [`Edition ${mod.version} of ${here.title} changes what you changed here: ${rb.conflicts.length === 1 ? '1 change' : `${rb.conflicts.length} changes`} cannot be kept.`], conflicts: rb.conflicts, gone: rb.gone });
         action = { type: 'campaign', update: { ...moduleRecord(kept.alias, kept.unpacked, kept.hash), delta: rb.delta } };
       }
-      const res = apply(state, action, { role: 'dm', userId: 'local', server: true });
-      if (!res.ok) return back({ problems: [res.error] });
+      // The module's own packs first (the browser, then the game), so a refusal of either, or of the module, can put both back.
+      const added = plan?.added ?? [], DM = { role: 'dm', userId: 'local' };
+      let k = null;
+      if (added.length) {
+        k = keepCarried(plan, held);
+        if (k.problem) return back({ problems: [k.problem] });
+      }
+      const unpack = () => { if (!k) return; apply(state, { type: 'setPacks', packs: names(records) }, DM); writeSoloPacks(records, held); };
+      if (k) { const set = apply(state, { type: 'setPacks', packs: names(plan.packs) }, DM); if (!set.ok) { unpack(); return back({ problems: [set.error] }); } }
+      const res = apply(state, action, { ...DM, server: true });
+      if (!res.ok) { unpack(); return back({ problems: [res.error] }); }
       modules.set(kept.hash, kept.record);
+      if (k) {
+        records = plan.packs; held = k.held; dropped = dropped.filter((d) => d.held && held.some((h) => h.id === d.id));
+        const v = vet(records); loaded = v.ok ? v.loaded : undefined;
+        // Told before the update, so the page has the packs in its lookups (packmanager.js) before anything names them or a hero is made of them.
+        for (const p of added) announce(packsMsg({ op: 'add', id: p.id, version: p.version }), p);
+      }
       keep();
       t.on.update(state, res.events);
       return { ok: true, title: mod.title, alias: kept.alias, op: five.op, dropped: rb?.conflicts ?? [], gone: rb?.gone ?? [], missing: lint.missing.filter((pid) => !Object.hasOwn(kept.ids, pid)) };

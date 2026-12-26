@@ -33,7 +33,7 @@ import { isFissureSpell, newFissures, fissureEdge, fissureTap, fissureUndo, fiss
 import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './cubeaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing, isRing, pathMost, pathTap, ringCells, shapeArgs, pathWords, ringWords, shapeOptions, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
-import { usesFor, moveOptions, acShown, knownCover, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply, rollMode as attackRollMode } from './shared/engine.js';
+import { usesFor, moveOptions, acShown, knownCover, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply, controllerOf, rollMode as attackRollMode } from './shared/engine.js';
 import { actionProfile, featureProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, baked, fitting, isWeapon, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
@@ -99,6 +99,7 @@ import { initPacks } from './packmanager.js';
 import { initHomebrew } from './homebrew.js';
 import { initScenes } from './scenes.js';
 import { initAtlas } from './atlas.js';
+import { awayList, initAwaySheet, watchingIds } from './awayparty.js';
 import { travelWords } from './travel.js';
 import { initReactionPrompt, questionUp as askUp } from './reactionprompt.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
@@ -1265,6 +1266,7 @@ function onUpdate(state, events, fresh) {
   settingsSeen = { ...state.settings };
   S = state; stamp++; dryCache.clear();
   hearFalls(fellHeard, S.map?.id, events);
+  AT.heard(events);
   NV.calm(calmNow()); if (T && !T.solo) NV.stateVersion(S.version, VERSION);      // #2031
   if (moduleWait && S.campaign?.modules?.[moduleWait.alias]?.begun != null) moduleWait.done({ ok: true });
   if (refreshAsk && Date.now() - refreshAsk.at > 8000) refreshAsk = null;
@@ -1288,7 +1290,7 @@ function onUpdate(state, events, fresh) {
   TL.setPace(pace());
   if (first) {
     TC.fresh();
-    LV.reset(); LLS = LL.create(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); AT.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
+    LV.reset(); LLS = LL.create(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
     if (!(pendingModule && !T.solo && isDM())) splashDone();       // #2019: a table hosted with a module stays covered until the party is on the module's map
     if (T.solo) { MODELS.resume(); MP?.reload(); } else MODELS.hosted();
     if (hostFresh && !T.solo && isDM()) HC.open();
@@ -2151,7 +2153,16 @@ function refresh() {
       const frac = Math.round(Math.max(0, Math.min(1, hpFraction(x))) * 100);
       return `<button type="button" class="pr${leads ? ' lead' : ''}${x.id === selId ? ' sel' : ''}${enc && x.id === cur ? ' now' : ''}${under ? ' under' : ''}" data-id="${esc(x.id)}" data-place="c:${esc(x.id)}"><span class="pr-sig" style="--c:${esc(x.look?.color || '#888')};--hp:${frac}%" aria-hidden="true"><b>${esc(shownName(S, x).slice(0, 1).toUpperCase())}</b></span><span class="pr-txt"><strong>${esc(shownName(S, x))}</strong><small>${esc(sub)}</small></span><span class="pr-state">${esc(state)}</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button>`;
     }).join('');
-    if (party.dataset.sig !== html) { party.dataset.sig = html; party.innerHTML = html; }
+    // #2183: those of the party who are not where the table is come after, each by its place; a tap reads their sheet. The DM is told which player is only watching.
+    const watch = isDM() && !T.solo ? watchingIds(S) : new Set();
+    const elsewhere = awayList(S, isDM()).filter((r) => r.e.kind === 'pc' || (r.e.bond && !isDM() && controllerOf(r, r.e) === T.you.userId));
+    const all = html + elsewhere.map(({ id, e: x, where, entities }) => {
+      const owner = watch.size ? controllerOf({ entities }, x) : null, m = watch.has(owner) ? T.lobby?.members.find((y) => y.id === owner) : null;
+      const frac = Math.round(Math.max(0, Math.min(1, hpFraction(x))) * 100);
+      return `<button type="button" class="pr away" data-away="${esc(id)}"><span class="pr-sig" style="--c:${esc(x.look?.color || '#888')};--hp:${frac}%" aria-hidden="true"><b>${esc(x.name.slice(0, 1).toUpperCase())}</b></span><span class="pr-txt"><strong>${esc(x.name)}</strong><small>${esc(where)}</small>${m ? `<small class="pr-watch">${esc(m.name)} is watching</small>` : ''}</span><span class="pr-state">${x.dead ? 'Dead' : x.abil ? `${x.hp} / ${x.maxHp} HP` : ''}</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button>`;
+    }).join('');
+    if (party.dataset.sig !== all) { party.dataset.sig = all; party.innerHTML = all; }
+    AW.sync();
   }
 
   // selected creature card
@@ -2495,6 +2506,7 @@ function refresh() {
   renderWaiting(); renderPick();
   SC.refresh();
   AT.sync();
+  PK.worldSync();
   RP.refresh();
   CLS.sync(mode);
   D.sync(S);
@@ -3772,7 +3784,7 @@ if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
   hintBottom();
   if (turnFramed && S?.encounter && current(S) === turnFramed && !$('hint').hidden) turnFrame(turnFramed, true);       // #1837: the bar grew over the map the turn was framed in: the same look, in what is left
 }).observe($('hint'));
-$('party').addEventListener('click', (ev) => { const b = ev.target.closest('button[data-id]'); if (b) pickChar(b.dataset.id); });
+$('party').addEventListener('click', (ev) => { const b = ev.target.closest('button[data-id], button[data-away]'); if (b?.dataset.away) AW.open(b.dataset.away); else if (b) pickChar(b.dataset.id); });
 // Help and feedback is a row of the menu; its panel is its own overlay, so the menu folds away first (one overlay at a time).
 $('fb-btn').addEventListener('click', () => { if (D.isOpen) D.close(false); }, true);
 $('pick-list').addEventListener('click', (ev) => {
@@ -3957,7 +3969,7 @@ const LEAVE_NOTE = 'Leaving forgets this table on this device.';
 const leaveNote = () => (T?.solo ? SOLO_LEAVE_NOTE : isDM() ? `${LEAVE_NOTE} Your players stay, but nobody can let new players in.` : LEAVE_NOTE);
 function leaveTable(btn) { twoTap(btn, 'Tap again to leave', leaveNote(), reallyLeave); }
 function reallyLeave() {
-  TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
+  TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
   $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turn-chip').hidden = $('turn-end').hidden = true; document.body.classList.remove('menu-on', 'end-on'); turnChipSig = '';
@@ -4122,7 +4134,7 @@ const UC = initObjectCard({ state: () => S, selected: () => selId, mine, act, to
 const OS = initObjectState({ act, toast: (m, q) => toast(m, q), getState: () => S, closeMenu: () => closeDM(), reopen: () => setTimeout(() => D.open('dm/map'), 350), refresh: () => refresh(), selected: () => selId });      // the DM's object states (objectstate.js)
 const QE = initQuickEntry({ act, toast, getState: () => S, getSelected: () => selId, me: () => T?.you?.userId });
 // Homebrew packs (packmanager.js): kept installed while a table is open. When they change, what names a pack's entry is dropped or drawn again.
-const PK = initPacks({ transport: () => T, isDM, toast, changed: () => {
+const PK = initPacks({ transport: () => T, isDM, toast, world: () => (isDM() ? S?.world ?? null : null), changed: () => {
   buildSpawn();
   if (mode.kind === 'spawn' && !MONSTERS[mode.monster]) mode = MOVE;
   if (mode.kind === 'spell' && !SPELLS[mode.id]) mode = MOVE;
@@ -4224,6 +4236,7 @@ const RP = initReactionPrompt({ act, state: () => shownState(S), isDM, undo: () 
   bring: (id, px) => { rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // #1824: on a phone the creature a question speaks of is brought into the map above its card
   hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });       // #1824: a toast left from the aim does not stand over a question; #2026: `undo` is the desk bar's Undo, the one control left while a question waits
 // The atlas: its maps, the ways between places, and journeys (docs/specs/travel.md, W9).
+const AW = initAwaySheet({ state: () => S, isDM: () => isDM() });
 const AT = initAtlas({ state: () => S, isDM, act: (a) => act(a), busy: () => skipping(), toast: (m) => toast(m), transport: () => T, mine: (e) => mine(e), setting: (k, v) => held(k, v), closeMenu: () => D.close() });
 const LG = initLegendary({ mount: document.body.appendChild(document.createElement('div')), skip: () => skipping(), auto: () => $('dm-auto').checked, state: () => S, isDM, act: (a) => act(a), toast: (m) => toast(m), dry, mode: () => mode, setMode: (m) => setMode(m), move: MOVE, render: () => refresh() });      // the DM's legendary window (legendary.js)
 // The cards that come after a fight: the party has fallen (defeat.js). Drawn from the state once the beats that led to it have played.

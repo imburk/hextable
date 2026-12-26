@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { riverPack } from "../../rules/test/fixtures/world-pack.js";
-import { showPlace } from "../../rules/src/known.js";
+import { showPlace, showRoute } from "../../rules/src/known.js";
 import { ROAD } from "../../rules/src/places.js";
 import { unknown } from "../../rules/src/vision.js";
 import { createAssets } from "../src/assets.js";
@@ -86,3 +86,24 @@ test("a saved table on the road weighs in, and the road without a journey does n
   assert.equal(s.place, ROAD); assert.equal(weigh(s, caps), null);
   assert.match(weigh({ ...s, journey: null }, caps), /a place its world does not have/); assert.match(weigh({ ...s, journey: { route: 1 } }, caps), /journey in this file/);
 });
+
+// #2183: a player's journey says which way the route is gone (`dir`), only with a route they are sent: one they know, between places they know. The hidden world has the same road written the
+// other way round, so that the same trip is gone "back" in it and "to" in the plain one: with no route sent, no player may be told which.
+const reversed = (w) => Object.assign(w.pack.routes[0], { from: { node: "port", pin: "p-tavern" }, to: { node: "keep", entry: "gate" }, back: { node: "port", pin: "p-tavern" } });
+const setOut = [dm({ type: "journey", route: "road" }), dm({ type: "journeyStep", hours: 3 }), { by: "Sam", send: { t: "history", types: ["journeyBegan", "journeyed"] } }, dm({ type: "journeyEnd", arrive: false })];
+for (const [state, shown] of [["a route nobody was shown, to a place nobody knows", false], ["a shown route to a place nobody knows", true]]) {
+  test(`which way the way is gone is told of no journey: ${state} (twin)`, () => {
+    const ways = [];
+    const b = base({ inPack: true });
+    const res = twin({
+      ...b,
+      setup(w) { b.setup(w); if (shown) assert.equal(showRoute(w.state, { route: "road" }), null); },
+      steps: [...setOut.slice(0, 2), { by: "dm", send: { t: "history", types: ["journeyBegan"] } }, ...setOut.slice(2)],
+    }, { hide: reversed });
+    for (const r of [res.plain, res.hidden]) {
+      for (const who of ["Pat", "Sam"]) { assert.ok(events(r, who, "journeyed").length >= 1, "the journey was played"); assert.ok(!/"dir":/.test(JSON.stringify(r.raw[who]))); }
+      ways.push(JSON.stringify(r.raw.dm).match(/"dir":"(to|back)"/)?.[1]);
+    }
+    assert.deepEqual(ways, ["to", "back"], "the hidden case happened: the way differs");
+  });
+}

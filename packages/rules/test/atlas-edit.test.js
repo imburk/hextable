@@ -244,3 +244,11 @@ test("#2181: a route's error names the route or its two ends, not an id", () => 
   assert.match(said({ ...route, name: "The high road" }), /^Route "The high road" gives no miles/);
   assert.doesNotMatch(said(route), /oakford-stonehold/);
 });
+
+test("the log says a scale's distance rounded, and the map keeps the number (#2182)", () => {
+  const { s } = table();
+  const said = (pixels, miles) => [did(s, { op: "scale", node: "port", miles, points: [[0, 0], [pixels, 0]] }).text, s.world.nodes.port.miles];
+  assert.deepEqual(said(261, 50), ["The scale of The port city was set: 100 pixels are 19 miles", 19.1571]);
+  assert.deepEqual(said(261, 5), ["The scale of The port city was set: 100 pixels are 1.9 miles", 1.91571]);
+  assert.equal(did(s, { op: "scale", node: "port", feet: 120 }).text, "The scale of The port city was set: 100 pixels are 120 feet");
+});
