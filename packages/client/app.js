@@ -103,7 +103,7 @@ import { awayList, initAwaySheet, watchingIds } from './awayparty.js';
 import { travelWords } from './travel.js';
 import { initReactionPrompt, questionUp as askUp } from './reactionprompt.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
-import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
+import { initClasses, formOf, formName, skillBonus, isLent, lentList, rememberForm, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays, hitRollSource } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
@@ -1226,6 +1226,7 @@ function darkSay(ev) {
 }
 function beat(ev, ctx) {
   if (!S) return;
+  if (ev.type === 'form' && ev.form) prefs.set(formsKey(ev.id), rememberForm(prefs.get(formsKey(ev.id)), ev.form));       // #2198
   played.push({ type: ev.type, t: performance.now(), hp: TL.shown()?.entities[ev.target ?? ev.id]?.hp }); played.splice(0, Math.max(0, played.length - 80));
   WAIT.beat(ev);
   const line = describe(ev);
@@ -4266,7 +4267,9 @@ function syncCards() {
   $('log-rewards').hidden = !CC.reopenable(S);
 }
 // Class features that need a choice first (classes.js): Divine Spark's mode, a Wild Shape form, Metamagic...
-const CLS = initClasses({ act, state: () => S, mine, isDM, toast,
+// #2198: the forms each character has taken at this table, kept on this device, so the Wild Shape card opens on them.
+const formsKey = (id) => `hextable.forms.${T?.you?.code ?? 'solo'}.${id}`;
+const CLS = initClasses({ act, state: () => S, mine, isDM, toast, formsUsed: (id) => prefs.get(formsKey(id)),
   arm: (m) => setMode({ kind: 'feature', ...m }),
   armAttack: (m) => setMode({ kind: 'attack', ...m }),
   castSpell: (e, id) => { const sp = SPELLS[id]; if (isSummon(id)) { foldMenu(); CP.openChooser(e, id); } else if (castsUnaimed(sp)) selfCast(e, id); else setMode({ kind: 'spell', id, aim: null, keep: !!sp.area, picked: [] }); } });

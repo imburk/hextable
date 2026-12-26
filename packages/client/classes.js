@@ -379,6 +379,14 @@ export function formsFor(f) {
   for (const id of named) if (!CONTENT.monsters[id]) list.push(monOf(id));
   return list.sort((a, b) => (a.cr ?? 1e9) - (b.cr ?? 1e9) || a.name.localeCompare(b.name));
 }
+// #2198: the forms a creature has taken, newest first, as this device remembers them (app.js, for each table and character).
+export const rememberForm = (list, id) => [id, ...(Array.isArray(list) ? list : []).filter((x) => x !== id)].slice(0, 8);
+// The card's list, as [heading, forms] in order: the forms used before (newest first), then the others from the strongest rating down, those of one rating by name. Every form of `forms` is in it once.
+export function formGroups(forms, used) {
+  const before = (Array.isArray(used) ? used : []).map((id) => forms.find((m) => m.id === id)).filter(Boolean);
+  const rest = forms.filter((m) => !before.includes(m)).sort((a, b) => (b.cr ?? -1) - (a.cr ?? -1) || a.name.localeCompare(b.name));
+  return [...(before.length ? [['Used before', before]] : []), ...[...new Set(rest.map((m) => m.cr))].map((cr) => [cr === null ? 'Named forms' : `Challenge ${crText(cr)}`, rest.filter((m) => m.cr === cr)])];
+}
 // What a form costs, as the engine prices it (`shapeShift`): the subclass's price (`action.form.cost`: { resource, n, types?, forms? }) for a form of a type it covers or a form it
 // names (with neither `types` nor `forms`, every form), else one use of the feature itself. { n, pool (its name), left, ok, priced, text, why } with `why` the engine's sentence when
 // the creature cannot pay ('' if it can).
@@ -409,7 +417,7 @@ export const poolTargets = (e, list) => [...list].sort((a, b) => poolRank(e, a) 
 // The Hit Points the card starts with for this target: what brings a dying ally to 1 (never more than the pool has), else 0.
 export const poolFill = (e, x, left) => (x && x.side === e.side && x.hp <= 0 ? Math.min(left, 1) : 0);
 
-export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, castSpell }) {
+export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, castSpell, formsUsed = () => [] }) {
   const S = () => state();
   const root = h('div', { id: 'cp', hidden: true });
   document.body.append(root);
@@ -563,7 +571,7 @@ export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, cas
 
   // ---------- Wild Shape: choose a form, or leave it ----------
   function formPanel(e, f, o = {}) {       // #1900: `o.leave`: opened from the "End form" chip, whose main button is "Leave the form"
-    const F = f.action.form, now = formOf(e), forms = formsFor(f), st = mem(`${e.id}:${f.id}`, () => ({ form: null }));
+    const F = f.action.form, now = formOf(e), groups = formGroups(formsFor(f), formsUsed(e.id)), forms = groups.flatMap(([, g]) => g), st = mem(`${e.id}:${f.id}`, () => ({ form: null }));
     // A subclass may price some forms in another pool (`F.cost`, DEBT T86): then each form says what it costs and how many are left, and one the creature cannot pay is
     // marked not available (still chosen to read why; its button is off). With no price the card is what it was: the engine says no to a feature with no uses left.
     const priced = !!F.cost, price = (m) => (priced ? formPrice(e, f, m) : null);
@@ -580,7 +588,7 @@ export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, cas
     };
     const sel = h('select', { id: 'cp-form', 'aria-label': 'Form', onchange: () => { st.form = sel.value; fill(); } });
     const label = (m) => { const p = price(m); return !p ? m.name : p.ok ? `${m.name} · ${p.text} (${p.left} left)` : `${m.name} · not available`; };
-    for (const cr of [...new Set(forms.map((m) => m.cr))]) sel.append(h('optgroup', { label: cr === null ? 'Named forms' : `Challenge ${crText(cr)}` }, ...forms.filter((m) => m.cr === cr).map((m) => h('option', { value: m.id, text: label(m), selected: m.id === st.form, 'data-ok': priced ? String(price(m).ok) : false }))));
+    for (const [heading, group] of groups) sel.append(h('optgroup', { label: heading }, ...group.map((m) => h('option', { value: m.id, text: label(m), selected: m.id === st.form, 'data-ok': priced ? String(price(m).ok) : false }))));
     fill();
     const m0 = st.form ? monOf(st.form) : null, p0 = m0 && price(m0), off = !!p0 && !p0.ok;       // the form chosen at first: its button starts off if it cannot be paid
     const hrs = `${F.hours} hour${F.hours === 1 ? '' : 's'}`;
