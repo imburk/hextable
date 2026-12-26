@@ -10,7 +10,7 @@ import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.
 import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { drifters, driftMode, driftAct, driftWords, driftCells } from './driftaim.js';
-import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName, placedWords, placeCut } from './placeaim.js';
+import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName, placedWords, placeCut, startLook } from './placeaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } from './lightaim.js';       // #1541: Light on an object
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
@@ -800,6 +800,12 @@ function deselect() { liftAsk(); moveAsk = null; friendAsk = null; selId = null;
 // #1731: whoever is selected, a confirm armed for another creature is put away: the move that asked first, and the DM's Remove that is waiting for its Yes.
 // #2055 (docs/specs/adventure-places.md, Decision 4): the level Show on the map lifted the floors to, `{ z, sel, from }`, until another creature is selected, the map changes, the view is called back or the party acts.
 let placeLook = null;
+// #2202: the floor last shown on the map stays in mind after another creature is selected: Move... starts on it (`armPlace`), not on the floor the creature stands on, until the party walks or the view is called back.
+let shownLook = null;       // { z, map, from }
+function armPlace() {
+  placeLook = startLook(shownLook, S?.map, selId) ?? placeLook;
+  setMode({ kind: 'place' });
+}
 const lookZ = () => { if (placeLook && (placeLook.sel !== selId || placeLook.from !== S?.map.from)) placeLook = null; return placeLook?.z ?? null; };
 // #1897: the aim of the hero whose turn it is, when the selection leaves that hero: the die (its ring is lit on that hero's turn) brings the selection back and arms it again, on the same turn only.
 let lostAim = null;       // { id, mode, stamp }
@@ -1280,6 +1286,8 @@ function onUpdate(state, events, fresh) {
   if (refreshAsk && Date.now() - refreshAsk.at > 8000) refreshAsk = null;
   if (refreshAsk) { const say = refreshReport(events, (id) => known.get(id) ?? S.entities[id]?.name ?? 'Someone', refreshAsk); if (say) { refreshAsk = null; toast(say, !/Not refreshed/.test(say)); } }
   for (const e of Object.values(S.entities)) known.set(e.id, shownName(S, e));
+  if (mode.kind === 'place' && events?.some((ev) => ev.type === 'placed' && ev.id === selId)) mode = MOVE;       // #2202: accepted
+  if (events?.some((ev) => ev.type === 'moved' && S.entities[ev.id]?.side === 'party')) shownLook = null;
   if (placeAsk && isDM()) for (const ev of events) {       // #2157
     const e = (ev.type === 'spawned' || ev.type === 'placed') && !ev.quiet ? S.entities[ev.id] : null;
     if (!e?.pos || e.pos.q !== placeAsk.hex.q || e.pos.r !== placeAsk.hex.r || Date.now() - placeAsk.at > 8000) continue;
@@ -2693,7 +2701,7 @@ $('dmo-cond').onchange = () => refresh();
 $('dmo-cond-set').onclick = () => condSet($('dmo-cond').value);
 $('dmo-cond-clear').onclick = () => condClear($('dmo-cond').value);
 dmoTorch().onclick = () => { const e = overridePick(); if (e) act({ type: 'setLight', actor: e.id, item: e.light ? null : 'torch' }); };
-$('dmo-move').onclick = () => { if (!overridePick()) return; closeDM(); setMode({ kind: 'place' }); };
+$('dmo-move').onclick = () => { if (!overridePick()) return; closeDM(); armPlace(); };
 $('dmo-skip').onclick = () => { if (S?.encounter && !S.encounter.between) act({ type: 'endTurn', actor: current(S), skip: true }); };
 $('dmo-window').onclick = () => act({ type: 'legendary', done: true });
 
@@ -3281,7 +3289,7 @@ R.onTap = (raw0) => {
   if (LG.tap(mode, hex, id)) return;
   if (mode.kind === 'party') return partyTap(asked, hit === ghosted ? partySpot(hit, raw0) : hit.hex, raw0.at);       // #2090: a hit the press moved (`steady`) is the floor's own
   if (mode.kind === 'spawn') { FIND.note(mode.monster); placeAsk = { hex, at: Date.now() }; return act({ type: 'spawn', monster: mode.monster, at: hex, hidden: $('dm-hidden').checked, ...(mode.name ? { name: mode.name, unique: true } : {}) }); }
-  if (mode.kind === 'place') { placeAsk = { hex, at: Date.now() }; act({ type: 'place', actor: selId, to: hex }); return setMode(MOVE); }
+  if (mode.kind === 'place') { placeAsk = { hex, at: Date.now() }; return act({ type: 'place', actor: selId, to: hex }); }       // #2202: placing stays on until the table accepts the place (the update) or it is cancelled, so the tap after a refusal does not walk anyone
   if (mode.kind === 'encounter') { act({ type: 'startEncounter', center: hex }); return setMode(MOVE); }
   if (mode.kind === 'follow') {
     if (tapped && tapped.id !== selId && tapped.side === 'party') { setMode(MOVE); return act({ type: 'follow', actor: selId, leader: tapped.id }); }
@@ -3858,7 +3866,7 @@ $('dm-edit').addEventListener('click', closeDM);
 $('dm-start').onclick = () => { closeDM(); setMode({ kind: 'encounter' }); };
 // #2198: ending a fight with a foe still up, and a Long Rest (which closes an open Short Rest), ask with a second tap. A tap that only skips the beats asks nothing and changes nothing.
 $('dm-end').onclick = () => { if (skipping()) return; const go = () => act({ type: 'endEncounter' }); if (!foeStillUp(S)) { disarm($('dm-end')); return go(); } twoTap($('dm-end'), 'Tap again: end it, foes still up', '', go); };
-$('dm-place').onclick = () => { if (!selId) return toast('Select a creature first.'); closeDM(); setMode({ kind: 'place' }); };
+$('dm-place').onclick = () => { if (!selId) return toast('Select a creature first.'); closeDM(); armPlace(); };
 // The host card: the table code and the players waiting, shown once when a table is hosted (hostcard.js, #1240).
 let hostFresh = false;
 const HC = initHostCard({ approve: (id, yes) => T.approve(id, yes), code: () => T?.you?.code ?? '', lobby: () => T?.lobby });
@@ -4138,7 +4146,7 @@ const PRESS = {
   chat: () => { if (chatOk()) chatOpen(true); },
   // A flyer's height: the first press opens the column, each press after moves the pick one block; Home the ground, End the top.
   heightUp: () => flyKey(1), heightDown: () => flyKey(-1), heightGround: () => flyKey('ground'), heightTop: () => flyKey('top'),
-  recentre() { if (!S?.entities[selId]) return; placeLook = null; refresh(); const rm = reducedMotion(); R.focus(selId, rm); if (lastDir[selId] !== undefined) R.face(lastDir[selId], rm); KB.resume(); },
+  recentre() { if (!S?.entities[selId]) return; placeLook = null; shownLook = null; refresh(); const rm = reducedMotion(); R.focus(selId, rm); if (lastDir[selId] !== undefined) R.face(lastDir[selId], rm); KB.resume(); },
 };
 addEventListener('keyup', (ev) => { if (ev.key === 'Shift') KB.shift(false); const a = actionOf({ code: ev.code }, keyMap()); if (a) KB.up(a); });
 addEventListener('blur', () => KB.release());
@@ -4161,7 +4169,7 @@ const PK = initPacks({ transport: () => T, isDM, toast, world: () => (isDM() ? S
   HB.sync();
 } });
 const HB = initHomebrew({ transport: () => T, isDM, packs: PK });      // the spell builder (homebrew.js)
-const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); setMode({ kind: 'place' }); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
+const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); armPlace(); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
 const SHOP = initShop({ act, state: () => S, me: () => T?.you?.userId, isPlayer: () => !!T && !isDM(), isDM: () => !!T && isDM(), toast: (m) => toast(m), name: (id) => name(id), selected: () => selId, foldMenu: () => foldMenu(), busy: () => skippedBy(), assetUrl: (id) => Promise.resolve(T.assets.url(id)), pan: (area) => showArea(area) });      // the storefront (#2120)
 const MK = initMarkets({ twoTap });      // My markets, on the start page (#2134)
@@ -4220,7 +4228,7 @@ function shopAreas() { if (areasFor !== stamp) { areasFor = stamp; R.setAreas(S 
 // The storefront's line about where the shop is, tapped: the map moves to the area and its cells are lit (as Show on the map does, with no way back to the Adventure box).
 function showArea(area) {
   const lv = S?.map.levels.find((l) => l.id === area.level), at = lv && middleOf(S.map, area); if (!at) return;
-  placeLook = { z: lv.z + 9, sel: selId, from: S.map.from }; turnFramed = null; refresh();
+  placeLook = { z: lv.z + 9, sel: selId, from: S.map.from }; shownLook = { z: placeLook.z, map: S.map.id, from: S.map.from }; turnFramed = null; refresh();
   R.lookAt({ level: area.level, ...at }, area.hexes, clearMap());
 }
 // #2022 (adventure-places.md, Decision 5): the marks of the module's places, for the DM alone (the renderer draws none in the players' look). Small and taking no taps in a fight, while an action is armed or the editor is open.
@@ -4235,6 +4243,7 @@ function showPlace(spot, id) {
   if (!lv) return;
   if (id && S.entities[id]) select(id);
   placeLook = { z: lv.z + 9, sel: selId, from: S.map.from };
+  shownLook = { z: placeLook.z, map: S.map.id, from: S.map.from };
   turnFramed = null;
   AT.close();
   if (document.body.classList.contains('in-scene')) document.getElementById('sc-map')?.click();       // an open scene covers the map: its own Map button (the scene goes on)

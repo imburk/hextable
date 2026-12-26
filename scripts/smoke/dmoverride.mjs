@@ -58,8 +58,15 @@ async function solo(browser, url, label, opts) {
         await press(page, touch, '#dmo-move');
         await waitShown(page, '#drawer', false);
         await wait(page, () => window.hextable.mode.kind === 'place');
+        // #2202: a refused place (another creature's hex) leaves placing on, so the next tap places and does not walk
+        const taken = await state(page, (S) => Object.values(S.entities).find((e) => e.id !== 'fighter' && e.pos && !e.dead).pos);
+        await page.evaluate((hex) => window.hextable.R.onTap({ hex, id: null }), taken);
+        await wait(page, () => /occupied/i.test(document.getElementById('toast').textContent) && !document.getElementById('toast').hidden);
+        if ((await page.evaluate(() => window.hextable.mode.kind)) !== 'place') throw new Error('a refused place put the Move down');
         await page.evaluate((hex) => window.hextable.R.onTap({ hex, id: null }), spots[0]);
         await wait(page, (f) => { const p = window.hextable.state.entities.fighter.pos; return p.q !== f.q || p.r !== f.r; }, from);
+        await wait(page, () => window.hextable.mode.kind === 'move');
+        if (!(await state(page, (S) => S.timeline.some((e) => e.type === 'placed' && e.id === 'fighter')))) throw new Error('it walked instead of being placed');
       });
       await run.do('Skip turn is off outside a fight; in one it names the creature and ends its turn', async () => {
         await open(page, url); await playSolo(page); await closeMenu(page);
