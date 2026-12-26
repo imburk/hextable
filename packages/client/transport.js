@@ -984,7 +984,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
       if (msg.t === 'error' && !welcomed) refused = true;
       if (msg.t === 'welcome') {
         welcomed = true; retry = 0; askedAgain = false;
-        t.you = { role: msg.role, userId: msg.userId, name: msg.name, code: msg.code, approved: msg.approved };
+        t.you = { role: msg.role, userId: msg.userId, name: msg.name, code: msg.code, approved: msg.approved, ...(msg.packCount && { packCount: msg.packCount }) };
         const resumed = hello?.t === 'resume';
         hello = { t: 'resume', code: msg.code, token: msg.token };
         keeper.remember({ code: msg.code, token: msg.token, name: msg.name, dm: msg.role === 'dm' });
@@ -1012,6 +1012,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
         if (pendingPack && msg.changed) { clearTimeout(pendingPack.timer); const p = pendingPack; pendingPack = null; p.resolve(msg); }
       }
       else if (msg.t === 'packData') t.on.packData?.(msg);
+      else if (msg.t === 'packCount') t.on.packCount?.(msg.packs);       // sent only to someone waiting to be let in (B15)
       else if (msg.t === 'models') t.on.models?.(msg);       // this member's own sheet of models (modelpack, Decision 4); outside the numbering of updates
       else if (msg.t === 'modules' || msg.t === 'module') t.on[msg.t]?.(msg);       // the DM's copies of the campaign's modules (adventurepanel.js); only a DM is sent them
       else if (msg.t === 'world') { t.on.world?.(msg); if (pendingWorld) { clearTimeout(pendingWorld.timer); const p = pendingWorld; pendingWorld = null; p.resolve(msg); } }
