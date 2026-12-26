@@ -173,6 +173,16 @@ test('(3) placing names the floor a tap lands on, and the arrows step the cut to
   assert.equal(placeFloor([], 9), null);
   assert.equal(floorName({ name: 'Cellars (-30 ft)', z: -30 }), 'Cellars (-30 ft)', 'a name with its height is not given it twice');
 });
+test('(3) placing cuts the drawing at the floor the banner names, inside a building or not (#2198)', async () => {
+  const { placeFloor, placeCut } = await import(pathToFileURL(join(tmp, 'placeaim.js')));
+  const levels = [{ id: 'yard', name: 'Yard', z: 0 }, { id: 'room', name: 'Reading room', z: 20 }, { id: 'roof', name: 'Roof', z: 60 }];
+  assert.equal(placeCut(placeFloor(levels, 29)), 29, '9 ft over the floor');
+  assert.equal(placeCut(placeFloor([...levels, { id: 'dais', name: 'Dais', z: 5 }], 9)), 4, 'a floor 5 ft up is not drawn over the one named');
+  assert.equal(placeCut(placeFloor(levels, 75)), 69, 'and from a height between floors, over the floor named, not over the creature');
+  const app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.match(app, /cut \? placeCut\(pf\) : /);
+  assert.match(app, /R\.setCeiling\(top, cut\);/);
+});
 test('(3) two levels at one height are one floor: the arrows step past it both ways, and it is named by both', async () => {
   const { placeFloor } = await import(pathToFileURL(join(tmp, 'placeaim.js')));
   const keep = [{ id: 'yard', name: 'Yard', z: 0 }, { id: 'wall', name: 'Wall walk', z: 20 }, { id: 'hall', name: 'Great hall', z: 20 }, { id: 'tower', name: 'Tower', z: 40 }, { id: 'top', name: 'Tower top', z: 60 }];

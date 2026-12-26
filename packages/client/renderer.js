@@ -36,7 +36,7 @@ export class EmptyRenderer {
   setState(state) { this.state = state; }
   settle() {}
   setTheme(theme) { this.theme = theme; }
-  setCeiling(feet) { this.ceiling = feet; }
+  setCeiling(feet, forced = false) { this.ceiling = feet; this.cut = forced; }
   setHighlights(hl) { this.hl = hl; }
   focus() { return false; }
   lookAt() { return false; }

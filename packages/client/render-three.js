@@ -16,7 +16,7 @@ import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { twoFingers } from './fromabove.js';       // #2179: two fingers on the map tilt, or pinch and turn
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
-import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
+import { fitCamera, ZOOM, USUAL, zoomedBy, ownZoom } from './nexttarget.js';       // #1823
 import { buildings, insideOf, levelOfPos, markBuildings, riseOf, roomLook } from './floors.js';
 import { chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
 // B6: the land, cliff, sea and sky of a map's backdrop (grounds.js) are loaded the first time a map has one, so a page with no backdrop never fetches them.
@@ -162,11 +162,14 @@ export const lightsMode = (search = '', pref) => {
   const k = q ?? pref;
   return k === 'off' ? 'off' : 'on';
 };
+// The camera's ordinary tilt, and the low one a map with a backdrop is first seen with (#2198).
+const USUAL_PITCH = 0.95, FIRST_PITCH = 0.47;
 // A phone: a touch screen whose shorter side is under 600 CSS pixels. (A tablet is not, and starts with its shadows on.)
 export const isPhone = ({ coarse, w, h }) => !!coarse && Math.min(w, h) < 600;
 // The follow camera's ease toward its goal (pure: tested in Node). The goal is a point the camera looks at: x and z along the board and `y`, its height in drawing units,
 // from the focused creature's place (#1715: a hero on a level at z60 is at y 21, and a camera that looked at 0.6 lost them above the picture). A goal with no `y` (a smoke script's) leaves the height alone.
 // Returns true while it still moves; the goal is dropped once it is reached.
+// #2198: a `pitchGoal` is the tilt it eases to with them (a turn's framing that comes in from the backdrop's low first look); a player's own turn or tilt drops it.
 // #1823: a `distGoal` is how far back it is to stand once the move is done (a turn's framing pulls back to show the foes); it eases as the look-at point does, and a player's own pan or zoom drops it.
 export function stepCamera(c, dt) {
   const g = c.goal, k = Math.min(1, dt * 5);
@@ -174,6 +177,10 @@ export function stepCamera(c, dt) {
   if (c.distGoal != null) {
     c.dist += (c.distGoal - c.dist) * k;
     if (Math.abs(c.distGoal - c.dist) < 0.02) { c.dist = c.distGoal; c.distGoal = null; } else moving = true;
+  }
+  if (c.pitchGoal != null) {
+    c.pitch += (c.pitchGoal - c.pitch) * k;
+    if (Math.abs(c.pitchGoal - c.pitch) < 0.005) { c.pitch = c.pitchGoal; c.pitchGoal = null; } else moving = true;
   }
   if (!g) return moving;
   c.x += (g.x - c.x) * k; c.z += (g.z - c.z) * k;
@@ -183,7 +190,7 @@ export function stepCamera(c, dt) {
 }
 // A drag across the board (pixels dx, dy) slides the point the camera looks at, by the same distance on screen whatever its height: the step is the camera's distance from the point, which a look-at that follows the floor keeps true at every level.
 export function panBy(c, dx, dy) {
-  const k = c.dist * 0.0021; c.goal = null; c.distGoal = null;
+  const k = c.dist * 0.0021; c.goal = null; c.distGoal = null; c.pitchGoal = null;
   c.x -= (Math.cos(c.yaw) * dx + Math.sin(c.yaw) * dy) * k; c.z -= (-Math.sin(c.yaw) * dx + Math.cos(c.yaw) * dy) * k;
 }
 // The sun's box over the board (pure: tested in Node). `bounds` is the board's extent in drawing units, `focus` where the camera looks,
@@ -388,7 +395,7 @@ export class ThreeRenderer {
     this.blobGeom = new Piece(this, o(12)); this.blobGeom.show(false); this.#makeBlob();
     this.ceiling = Infinity; this.appCeiling = Infinity;       // `ceiling` is what is drawn (#2032: the app's, unless a building nobody is in is closed); `appCeiling` is what the app asked for
     this.bld = null; this.keep = null; this.bldSig = ''; this.yard = null; this.shellCut = { cols: new Set(), walls: new Set(), key: '' }; this.open = new Set(); this.grey = null; this.greySig = ''; this.playersLook = playersLook();
-    this.cam = { x: 0, y: 0.6, z: 0, yaw: 0.5, pitch: 0.95, dist: 22, goal: null, yawGoal: null }; this.turns = 0; this.hand = 0; this.handAt = 0; this.look = null;      // turns: manual turns of the view so far (keyboard.md: a manual turn suspends following); hand: the player's own pans, zooms and turns so far, handAt: where it stood at the last look the app chose (`frame`, `focus`: #1837); look: the middle that look went to
+    this.cam = { x: 0, y: 0.6, z: 0, yaw: 0.5, pitch: USUAL_PITCH, dist: 22, goal: null, yawGoal: null }; this.turns = 0; this.hand = 0; this.handAt = 0; this.look = null;      // turns: manual turns of the view so far (keyboard.md: a manual turn suspends following); hand: the player's own pans, zooms and turns so far, handAt: where it stood at the last look the app chose (`frame`, `focus`: #1837); look: the middle that look went to
     this.hl = { move: [], path: [], area: [], range: [], areaBad: false, targets: [], allies: [], selected: null, turn: null, column: null, plane: null };
     this.G = HEX;                             // the grid the map is drawn on (gridOf(map) once there is one)
     this.state = null; this.terrainKey = ''; this.floaters = []; this.inset = 0;
@@ -420,7 +427,7 @@ export class ThreeRenderer {
     let cw = 0, ch = 0;
     this.ro = new ResizeObserver(() => { if (canvas.clientWidth !== cw || canvas.clientHeight !== ch) { cw = canvas.clientWidth; ch = canvas.clientHeight; this.gov.reset(); } this.#resize(); }); this.ro.observe(canvas);
     this.#resize();
-    if (canvas.clientWidth / canvas.clientHeight < 0.8) this.cam.dist = 30;
+    if (canvas.clientWidth / canvas.clientHeight < 0.8) this.cam.dist = USUAL.upright;
     let last = performance.now();
     const loop = (t) => {
       if (this.dead) return;
@@ -900,7 +907,8 @@ export class ThreeRenderer {
   }
   #dropGhost(g) { if (g.label) { g.el.remove(); g.src.piece.free(); } g.piece.free(); }
 
-  setCeiling(z) { if (z !== this.appCeiling) { this.appCeiling = z; if (this.placeAt && this.placeAt.z !== z) this.placeAt = null; this.#keep(); this.terrainKey = ''; if (this.state) this.setState(this.state, []); } }
+  // `cut` (#2198): the app is naming the floor a tap lands on (the DM placing a creature), so the drawing is cut there whoever is inside what: no building stays closed over it.
+  setCeiling(z, cut = false) { if (z !== this.appCeiling || cut !== !!this.cut) { this.appCeiling = z; this.cut = cut; if (this.placeAt && this.placeAt.z !== z) this.placeAt = null; this.#keep(); this.terrainKey = ''; if (this.state) this.setState(this.state, []); } }
   // Which buildings are open (#2032): one with a party creature, or the creature the app has selected, inside it (its floor under a roof). A map with a building
   // draws every level, closed, while none is open; once one is, the app's ceiling lifts what is above whoever is looked at, as before. `grey` is the test for a tile of an
   // open building that the viewer has not explored, set only for the players' look: the DM's desk sees everything.
@@ -915,7 +923,7 @@ export class ThreeRenderer {
       if (this.bld.count) for (const l of m.levels) for (const kk in l.tiles) if (this.bld.at(kk) !== null) fp.add(kk);
       this.yard = fp.size ? yardOf(m, fp, m.shell?.walls ?? []) : null;
     }
-    let k = keepOf({ state: s, bl: this.bld, appCeiling: this.appCeiling, selected: this.hl?.selected, eyes: this.playersLook || s.barRule?.dm === false, yard: this.yard });       // a player's seat (the app says whose), or the DM looking as the players do
+    let k = keepOf({ state: s, bl: this.bld, appCeiling: this.appCeiling, selected: this.hl?.selected, eyes: this.playersLook || s.barRule?.dm === false, yard: this.yard, cut: !!this.cut });       // a player's seat (the app says whose), or the DM looking as the players do
     // #2034: a player is sent the shell of a keep, not the rooms nor the roof over them, so a hero standing in a room of it stands under no roof the map sent. He is inside by the shell: the building is open, as if it were.
     const top = shellTop(s, this.hl?.selected, this.yard);
     // #2058 (KT51, finding 6): under Light a hero below ground may be sent no floor above his own column, so he is inside no building the map shows and every level was drawn over him. The levels above his own are cut, as under Rooms.
@@ -995,23 +1003,27 @@ export class ThreeRenderer {
   // It slides the middle towards the group and pulls back as far as the zoom may go (#1823); `centre`: bring just the first to the middle of `rect`, the zoom as it is (Next target); `snap` at once.
   // The view is a goal the camera eases to: the player's own pan or zoom drops it. Creatures with no figure, hidden ones, ones the ceiling lifts away and ones still appearing are not shown by it: they are left out.
   // `refit` (#1837): the same look asked again because the clear part of the map has changed (an armed attack's hint bar is taller): it is done only while the view is as the last `frame` or `focus` left it, from where the camera stands now; a pan, a zoom or a turn of the player's since drops it (false).
-  frame(ids, rect, { snap = false, centre = false, zoom = true, refit = false } = {}) {
+  // `near` (#2198): the camera may also come in, to no nearer than the ordinary look at one hero, unless the player has zoomed by hand in this fight.
+  frame(ids, rect, { snap = false, centre = false, zoom = true, refit = false, near = false } = {}) {
     const hero = this.actors.get(ids[0]); if (!hero || !this.C || !rect) return false;
     if (refit && this.hand !== this.handAt) return false;
     if (refit) { const to = this.cam.goal ?? this.cam; if (!this.look || Math.hypot(to.x - this.look.x, to.z - this.look.z) > 0.3) return false; }       // the view stands somewhere else than that look left it (set there by anything but a look): it is kept
     if (!refit) this.handAt = this.hand;
     const at = restOf, he = at(hero), c0 = this.cam;
     const keep = ids.filter((id, i) => { const a = this.actors.get(id); return i === 0 || (a && !a.unseen && !a.above && !a.melded && a.fade >= 1 && !this.state?.entities[id]?.dead); });
-    const start = refit ? { x: c0.goal?.x ?? c0.x, y: he.y, z: c0.goal?.z ?? c0.z, dist: c0.distGoal ?? c0.dist, yaw: c0.yaw, pitch: c0.pitch }       // where the camera is going, or stands
-      : { x: centre ? c0.x : he.x, y: he.y, z: centre ? c0.z : he.z, dist: c0.dist, yaw: c0.yaw, pitch: c0.pitch };
+    const start = refit ? { x: c0.goal?.x ?? c0.x, y: he.y, z: c0.goal?.z ?? c0.z, dist: c0.distGoal ?? c0.dist, yaw: c0.yaw, pitch: c0.pitchGoal ?? c0.pitch }       // where the camera is going, or stands
+      : { x: centre ? c0.x : he.x, y: he.y, z: centre ? c0.z : he.z, dist: c0.dist, yaw: c0.yaw, pitch: c0.pitchGoal ?? c0.pitch };
     const bodies = keep.map((id) => { const a = this.actors.get(id), e = at(a), y0 = e.y + (a.lift ?? 0), b = this.#body(a); return { x: e.x, y: y0, z: e.z, up: b.h, pad: this.#fingerR(this.C, e.x, y0, e.z, b.r) }; });
     let got = null;
-    try { got = fitCamera({ project: (c, x, y, z) => this.#project(this.#camera(c), x, y, z), cam: start, bodies, rect, centre, zoom }); }
+    const usual = (this.canvas.clientWidth || 1) / (this.canvas.clientHeight || 1) < 0.8 ? USUAL.upright : USUAL.wide, coming = near && !ownZoom(this.pinched, this.state?.encounter?.id);
+    // #2198: still at the low tilt a backdrop map is first seen with, which nobody chose: coming in also takes the ordinary tilt, or the near walls stand in front of the figures.
+    if (coming && start.pitch === FIRST_PITCH) start.pitch = USUAL_PITCH;
+    try { got = fitCamera({ project: (c, x, y, z) => this.#project(this.#camera(c), x, y, z), cam: start, bodies, rect, centre, zoom, near: coming ? usual : null }); }
     finally { this.#camera(); }       // the picking reads the lens as the camera left it: put it back
     if (!got) return false;
     const g = got.cam; this.look = { x: g.x, z: g.z };
-    if (snap) { c0.x = g.x; c0.y = g.y; c0.z = g.z; c0.dist = g.dist; c0.goal = null; c0.distGoal = null; }
-    else { c0.goal = { x: g.x, y: g.y, z: g.z }; c0.distGoal = g.dist === c0.dist ? null : g.dist; }
+    if (snap) { c0.x = g.x; c0.y = g.y; c0.z = g.z; c0.dist = g.dist; c0.pitch = g.pitch; c0.goal = null; c0.distGoal = null; c0.pitchGoal = null; }
+    else { c0.goal = { x: g.x, y: g.y, z: g.z }; c0.distGoal = g.dist === c0.dist ? null : g.dist; c0.pitchGoal = g.pitch === c0.pitch ? null : g.pitch; }
     return true;
   }
   // A tap the menu's dimmed map took on the canvas's behalf (#793): x and y are the page's (client) coordinates; it goes where a tap on the canvas would.
@@ -1174,9 +1186,9 @@ export class ThreeRenderer {
     if (snap) { c.yaw = goal; c.yawGoal = null; } else c.yawGoal = goal;
   }
   tilt(d) { this.cam.pitch = Math.max(0.45, Math.min(1.45, this.cam.pitch + d)); this.#turned(); }
-  #turned() { this.cam.yawGoal = null; this.turns++; this.hand++; }
+  #turned() { this.cam.yawGoal = null; this.cam.pitchGoal = null; this.turns++; this.hand++; }
   pan(dx, dy) { panBy(this.cam, dx, dy); this.#turned(); }       // #1840: the pan keys; a manual move of the view, counted as a turn (following stops until the next walk or Space)
-  zoom(f) { this.hand++; this.cam.distGoal = null; this.cam.dist = Math.max(ZOOM.min, Math.min(Math.max(ZOOM.max, this.cam.dist), this.cam.dist * f)); }       // #2077: the first view of a backdrop may stand farther back than the zoom goes: zooming in from it is smooth, and out never goes past it
+  zoom(f) { this.hand++; this.pinched = zoomedBy(this.pinched, this.state?.encounter?.id, f); this.cam.distGoal = null; this.cam.pitchGoal = null; this.cam.dist = Math.max(ZOOM.min, Math.min(Math.max(ZOOM.max, this.cam.dist), this.cam.dist * f)); }       // #2077: the first view of a backdrop may stand farther back than the zoom goes: zooming in from it is smooth, and out never goes past it
   stats() {
     const f = this.frameTimes, s = [...f].sort((a, b) => a - b);
     return { frameMs: s.length ? s[s.length >> 1] : 0, triangles: this.three.info.render.triangles, grounds: this.gr.data ? { tris: Math.round(this.gr.data.tris), moving: this.gr.moving, meshes: this.gr.meshes.length } : null, quality: this.gov.step, pixelRatio: this.gov.ratio, drawCalls: this.drawCalls, shadows: this.sh.on, shadowMode: this.shMode, shadowCalls: this.sh.calls, shadowPasses: this.sh.passes, renders: this.renders, shadowSize: this.sh.on ? this.sh.size : 0 };
@@ -1272,7 +1284,7 @@ export class ThreeRenderer {
       const pc = Object.values(this.state.entities).find((e) => e.side === 'party' && e.pos), w = pc ? spot(map, pc, pc.pos) : { x: data.centre[0], z: data.centre[1] };
       // #2077 (look pass 3, item 3): a narrow screen (a phone held upright) looks straight at the headland and stands back until the keep is across the picture (grounds.js firstDist).
       const aspect = (this.canvas.clientWidth || 1) / (this.canvas.clientHeight || 1), narrow = aspect < 0.8 && !belowLand(pc?.pos, map), yaw = GD.firstYaw(narrow ? { ...data, centre: keepMiddle(map) ?? data.centre } : data, [w.x, w.z], GD.sunAt(this.state?.clock ?? 480, data.sky) ?? SUN, narrow);
-      Object.assign(this.cam, { yaw, yawGoal: null, pitch: 0.47, dist: narrow ? GD.firstDist(data, [w.x, w.z], { yaw, pitch: 0.47, aspect, min: ZOOM.max }) : ZOOM.max, distGoal: null });       // a hero in the cellars is looked at as before
+      Object.assign(this.cam, { yaw, yawGoal: null, pitch: FIRST_PITCH, pitchGoal: null, dist: narrow ? GD.firstDist(data, [w.x, w.z], { yaw, pitch: FIRST_PITCH, aspect, min: ZOOM.max }) : ZOOM.max, distGoal: null });       // a hero in the cellars is looked at as before
     }
     const u = this.u, mesh = (geom, mat, order) => { const m = new THREE.Mesh(geom, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.renderOrder = order; this.scene.add(m); this.gr.meshes.push(m); return m; };
     const tris = (arr) => {

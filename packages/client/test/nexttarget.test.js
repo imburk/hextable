@@ -1,7 +1,7 @@
 // #1765: which lit creatures are off the visible map, which one "Next target" brings, and the control's own behaviour. No rules needed: pure and a stub button.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { visibleRect, inView, outOfView, nextOffscreen, nextWords, initNextTarget, bodyBox, bodyInView, fitCamera, ZOOM } from '../nexttarget.js';
+import { visibleRect, inView, outOfView, nextOffscreen, nextWords, initNextTarget, bodyBox, bodyInView, fitCamera, ZOOM, zoomedBy, ownZoom } from '../nexttarget.js';
 
 const PHONE = { vw: 390, vh: 844 };
 const hint = { top: 10, bottom: 90, left: 12, right: 378 }, menu = { top: 770, bottom: 844, left: 20, right: 140, edge: 'bottom' };
@@ -201,6 +201,33 @@ test('the camera never comes in: a player who has zoomed out stays out, and the 
   assert.ok(got && got.cam.dist >= 44, `pulled back, not in: ${got?.cam.dist}`);
   assert.equal(allWhole(got.cam, bodies), true);
   assert.equal(fitCamera({ project, cam: far, bodies: [hero, fig(2, 1)], rect }), null, 'and with all in view already, even a far camera is left alone');
+});
+test('a turn\'s start on a phone (#2198): a camera that stood far off comes in as near as keeps every one whole with room for its name, and no nearer than the ordinary look', () => {
+  const far = { ...start, dist: 80 }, close = [hero, fig(3, 2), fig(-3, -2)];
+  const got = fitCamera({ project, cam: far, bodies: close, rect, near: 30 });
+  assert.ok(got && got.kept === 3); assert.equal(got.cam.dist, 30, 'a tight group: the ordinary look, not nearer');
+  assert.equal(allWhole(got.cam, close), true);
+  const wide = [hero, fig(10, 1), fig(-10, -1)], held = fitCamera({ project, cam: far, bodies: wide, rect, near: 30 });
+  assert.ok(held && held.kept === 3 && held.cam.dist > 30 && held.cam.dist < 60, `a wider group: as near as holds them: ${held?.cam.dist}`);
+  assert.equal(allWhole(held.cam, wide), true);
+  for (const b of wide) assert.ok(view(held.cam, b).head.y >= rect.top + 28, 'with room for its name');
+  assert.equal(allWhole({ ...held.cam, dist: held.cam.dist * 0.85 }, wide), false, 'and nearer it would not hold them');
+  assert.equal(held.cam.y, far.y, 'the look-at point stays on the hero\'s own floor');
+});
+test('coming in (#2198) leaves a near camera alone, and where the foes are spread today\'s look stands', () => {
+  const close = [hero, fig(3, 2)];
+  assert.equal(fitCamera({ project, cam: start, bodies: close, rect, near: 30 }), null, 'already at the ordinary look, all in view');
+  assert.equal(fitCamera({ project, cam: { ...start, dist: 20 }, bodies: close, rect, near: 30 }), null, 'and nearer than it');
+  const spread = [hero, fig(6, 0), fig(90, 0)];
+  assert.deepEqual(fitCamera({ project, cam: start, bodies: spread, rect, near: 30 }), fitCamera({ project, cam: start, bodies: spread, rect }), 'the farthest let go: not zoomed in further');
+});
+test('a zoom of the player\'s own in the fight that is on is remembered; one out of a fight, in another fight or a twist\'s hair is not (#2198)', () => {
+  assert.equal(ownZoom(zoomedBy(undefined, 3, 0.8), 3), true);
+  assert.equal(ownZoom(zoomedBy(undefined, 3, 1.25), 4), false, 'another fight');
+  assert.equal(zoomedBy(undefined, undefined, 0.5), undefined, 'out of a fight');
+  assert.equal(ownZoom(undefined, 3), false);
+  assert.equal(ownZoom(zoomedBy(zoomedBy(undefined, 3, 1.02), 3, 0.99), 3), false, 'a hair');
+  assert.equal(ownZoom([1.04, 1.04, 1.04].reduce((z, f) => zoomedBy(z, 3, f), undefined), 3), true, 'a slow pinch adds up');
 });
 test('the farthest foe is let go when the zoom cannot hold them all, the hero and the nearest are kept; where not even one foe can be held there is no framing', () => {
   const bodies = [hero, fig(6, 0), fig(90, 0)];
