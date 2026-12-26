@@ -17,7 +17,7 @@ import {
   nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, ROAD, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS,
 } from '../places.js';
 import { FOE_COUNT, indexProblem, WORLD_LIMITS } from '../worldpack.js';
-import { knownOf, NO_SUCH_PLACE, showPlace as makeKnown, showRoute as routeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
+import { knownOf, NO_SUCH_PLACE, playerNode, playerPin, showPlace as makeKnown, showRoute as routeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
 import { DAY_MINUTES, routeMinutes, routesBetween, scaleMinutes } from '../travelrules.js';
 import { endRoadScene } from '../scenes.js';
 import { roll, RuleError } from '../rng.js';
@@ -269,7 +269,7 @@ function answerStale(s, id, rec, answer, plan, ev) {
 // `road`: onto the road of a journey (engine/journeys.js); nobody "arrives" there, so no such event is told. The road itself is never parked: everyone of the party goes on from it together, and who else is there is
 // left behind, with the DM told.
 // `wayside`: off the road to a fight on the way, or back from it (journeys.js): the journey is still under way. `drop`: the place they leave is a site made for a fight, thrown away with whatever is left there, unless someone of the party stays.
-export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = false, road = false, wayside = false, drop = false }) {
+export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = false, road = false, wayside = false, drop = false, named = null }) {
   noFight(s);
   !s.journey || wayside || fail('The party is on a journey: end it first.');
   const node = road ? nodeOf(s, to) : nodeNamed(s, to), name = placeName(s, to), from = s.place ?? null;
@@ -331,7 +331,8 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   if (from === ROAD || dropping) pruneSigils(s);
   if (dropping) { const was = placeName(s, from); forgetSite(s, from); ev.push({ type: 'placeForgotten', node: from, name: was }); }
   ev.push({ type: 'map', map: s.map.id, name: s.map.name });
-  if (!road) ev.push({ type: 'arrived', node: to, name, from, ids: [...going], ...(entry !== null ? { entry } : {}), ...(pin !== null ? { pin } : {}) });
+  if (!road) ev.push({ type: 'arrived', node: to, name: named ?? name, from,      // `named`: the pin a journey ends at (journeys.js), which the DM reads; view-events.js tells a player of it only if they know the pin
+    ids: [...going], ...(entry !== null ? { entry } : {}), ...(pin !== null ? { pin } : {}) });
   if (shared.length) ev.push({ type: 'manual', actor: order[0].id, name: 'Arrival', partial: true, text: `${shared.join(', ')} stands where the party was set down at ${name}: the party did not know of ${shared.length === 1 ? 'it' : 'them'}, so they share a cell. Move ${shared.length === 1 ? 'it' : 'them'} or the party as you judge.` });
   if (lone.length) ev.push({ type: 'manual', actor: null, name: 'Left on the road', partial: true, text: `${lone.join(', ')} did not set out with the travellers, and stayed on the road: the engine keeps nobody there. Add ${lone.length === 1 ? 'it' : 'them'} again at ${name} if you want ${lone.length === 1 ? 'it' : 'them'}.` });
   lookAround(s, ev);
@@ -354,7 +355,12 @@ export function closeJourney(s, ev) {
 export function loadNode(s, a, ctx, ev) {
   const ids = named(s.entities, a.who, partyIn(s.entities));
   // Travellers the DM has stopped on the way (`journeyEnd { arrive: false }`) may be set down anywhere: their journey is over.
-  if (s.journey?.stopped === 'dm') { const j = closeJourney(s, ev); ev.push({ type: 'journeyEnded', route: j.route, how: 'left' }); }
+  if (s.journey?.stopped === 'dm') {
+    const j = closeJourney(s, ev), { node, pin } = j.to;
+    // A way they were shown the end of while on it is in their atlas (view-places.js, routeList), and stays there (#2187).
+    if (playerNode(s, node) && (!pin || playerPin(s, node, pin))) routeKnown(s, { route: j.route });
+    ev.push({ type: 'journeyEnded', route: j.route, how: 'left' });
+  }
   arrive(s, a, ev, { to: a.node, ids, entry: a.entry ?? null });
 }
 

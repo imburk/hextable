@@ -35,6 +35,7 @@
 .at-facts:empty { display: none; }
 .at-stale { flex: 1 1 100%; }
 .at-acts { display: flex; flex-wrap: wrap; gap: 8px; } .at-acts:empty { display: none; }
+.at-acts > :is(.at-who, .at-num, p) { flex-basis: 100%; margin: 0; }
 .at-acts button { flex: 1 1 44%; display: grid; align-content: center; gap: 1px; padding: 6px 10px; min-width: 0; } .at-acts button small { font-weight: 400; font-size: 12px; opacity: .85; overflow-wrap: anywhere; }
 .at-acts .at-main-btn { flex-basis: 100%; background: var(--accent); color: var(--accent-ink, #111); border-color: var(--accent); }
 .at-acts [data-at="back"] { flex: 0 1 auto; }

@@ -2,9 +2,9 @@
 // It draws the state it is given and sends actions (`jump`, `enter`, `leave`, `goTo`, `loadMap { node }`, `journey`, `journeyStep`, `journeyEnd`, `rest`); what it reads and says is travel.js.
 // The DM's "Fight here" (Decision 7; #2177) is a card of it: `nodeAdd { node: { site: true } }`, `journeyFight` and `journeyResume`; its lists and words are fighthere.js.
 //
-//   const AT = initAtlas({ state, isDM, act, busy, toast, transport, mine, setting, closeMenu });
+//   const AT = initAtlas({ state, isDM, act, busy, toast, transport, mine, setting, closeMenu, toStart });
 //   AT.sync()      after every update: opens itself when the table comes to a navigation map, puts itself away when it comes to a battle map
-//   AT.open()      the button beside the die, and "Open the atlas" in DM tools;   AT.close();   AT.isOpen();   AT.fresh() at a new table
+//   AT.open()      the button beside the die, and "Atlas and travel" and "Open the atlas" in DM tools;   AT.close();   AT.isOpen();   AT.fresh() at a new table
 // The DM's Edit mode (Decision 13; stage W9b) is `ed` below: a tap drops a pin, a drag moves one, and the card is a form. It sends `atlasEdit`, and `worldFile` writes the atlas out.
 // One screen, one card: the map, and a card (a sheet at the bottom of a phone, a column on a wide screen) for the pin, the group or the way tapped. With nothing tapped the card says where the party is and what can be done from there.
 import { apply, fightChoices } from './shared/engine.js';
@@ -14,7 +14,7 @@ import { routeMiles } from './shared/travelrules.js';
 import { NAV_SCALES, ROUTE_MODES, TRAVEL_TERRAIN, worldFile, WORLD_LIMITS } from './shared/worldpack.js';
 import { escStrict as esc } from './esc.js';
 import { addFoe, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, terrainWords } from './fighthere.js';
-import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, staleDays, standText, timeText, travelChecks, travellerSpot, watchingText, waysOut, waysTo, wayMinutes } from './travel.js';
+import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, goingIn, watchingText, waysOut, waysTo, wayMinutes, wayName } from './travel.js';
 
 const $ = (id) => document.getElementById(id);
 const PACES = ['slow', 'normal', 'fast'];
@@ -42,7 +42,7 @@ async function fitPicture(file, limit) {
   throw new Error('That picture is too big to keep, even shrunk.');
 }
 
-export function initAtlas({ state, isDM, act, busy = () => false, toast, transport, mine, setting, closeMenu = () => {} }) {
+export function initAtlas({ state, isDM, act, busy = () => false, toast, transport, mine, setting, closeMenu = () => {}, toStart = () => {} }) {
   const S = () => state(), T = () => transport();
   let shown = false, at = null, view = null;                 // the screen is up; the atlas as last read; the navigation map looked at
   let sel = null;                                            // what the card is about: { kind: 'pin' | 'way' | 'places', ... } or null
@@ -126,26 +126,31 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     setTimeout(() => { if (b.isConnected && b.classList.contains('sure')) { b.classList.remove('sure'); b.innerHTML = was; } }, 6000);
   }
   // Who goes: a chip for each, all on; a tap leaves one behind. Only the DM may split the party.
-  const whoRow = (ids) => (isDM() && ids.length > 1 ? `<div class="at-who" role="group" aria-label="Who goes">${ids.map((id) => `<button type="button" data-at="who" data-id="${esc(id)}" aria-pressed="${!who || who.has(id)}">${esc(nameOf(id))}</button>`).join('')}</div>` : '');
+  const whoRow = (ids, label = 'Who goes') => (isDM() && ids.length > 1 ? `<div class="at-who" role="group" aria-label="${label}">${ids.map((id) => `<button type="button" data-at="who" data-id="${esc(id)}" aria-pressed="${!who || who.has(id)}">${esc(nameOf(id))}</button>`).join('')}</div>` : '');
 
   // ---------- a stale place ----------
   // The engine asks what became of a place left for long; the DM's two answers stand where the button to go there would.
   const stale = (node) => { const r = isDM() ? parkedOf(S(), node) : null; return r && r.stale !== null && r.stale !== undefined ? r : null; };
   // A place made at the table, or gone from the world file, has nothing prepared to go back to.
   const resettable = (node) => !S().world?.nodes?.[node]?.added && !at.nodes[node]?.gone;
-  function goButtons(what, node, label, { main = true, note = '' } = {}) {
+  function goButtons(what, node, label, { main = true, note = '', off = false } = {}) {
     const r = stale(node);
-    if (!r) return btn(what, label, { main, note, data: { node } });
-    return `<p class="note at-stale">${esc(nodeName(node))} was left ${Math.floor(leftFor(S(), r) / 1440)} days ago. Is it as they left it?</p>${btn(what, `${label}: as they left it`, { main, data: { node, stale: 'keep' } })}${resettable(node) ? btn(what, `${label}: put back as prepared`, { data: { node, stale: 'reset' } }) : ''}`;
+    if (!r) return btn(what, label, { main, note, off, data: { node } });
+    return `<p class="note at-stale">${esc(nodeName(node))} was left ${Math.floor(leftFor(S(), r) / 1440)} days ago. Is it as they left it?</p>${btn(what, `${label}: as they left it`, { main, off, data: { node, stale: 'keep' } })}${resettable(node) ? btn(what, `${label}: put back as prepared`, { off, data: { node, stale: 'reset' } }) : ''}`;
   }
 
   // ---------- the card ----------
+  // Where the players do not know the end of a way, the DM is told before and on the way, and may show them its pin (#2187; nothing is sent by itself, Decision 12).
+  function unseenRow(route, dir, end) {
+    const u = unseenWay(at, route, dir, end);
+    return u ? `<p class="note at-unseen">Your players don't know ${esc(u.name)} yet: they will only see that they travel.</p>${u.pin ? `<div class="at-acts">${btn('show', `Show them ${u.name}`, { data: { node: end.node, spot: u.pin } })}</div>` : ''}` : '';
+  }
   function journeyCard() {
     const j = at.journey, r = at.routes.find((x) => x.id === j.route), spot = travellerSpot(at, view, lastSeen), dm = isDM();
-    const to = j.to ? nodeName(j.to.node) : spot?.sure ? spot.to.name : null, f = Math.round((j.total ? j.done / j.total : 0) * 100), left = Math.max(0, j.total - j.done);
+    const to = j.to ? wayName(at, r, j.dir, j.to) : spot?.sure ? spot.to.name : null, f = Math.round((j.total ? j.done / j.total : 0) * 100), left = Math.max(0, j.total - j.done);
     const head = `<h3>${to ? `On the way to ${esc(to)}` : 'On the way'}</h3>
       <div class="at-bar" role="progressbar" aria-label="How far they are" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${f}"><i style="width:${f}%"></i></div>
-      <p class="at-facts">${esc([r?.name, farText(j.done, j.total), j.pace ? `${PACE_WORDS[j.pace]} pace` : MODE_WORDS[r?.mode]].filter(Boolean).join(' · '))}</p>`;
+      <p class="at-facts">${esc([r?.name, farText(j.done, j.total), j.pace ? `${PACE_WORDS[j.pace]} pace` : MODE_WORDS[r?.mode]].filter(Boolean).join(' · '))}</p>${dm && r && j.to ? unseenRow(r, j.dir, j.to) : ''}`;
     if (!dm) return `${head}<p class="note">${j.stopped ? 'They have stopped on the way.' : 'The DM leads the journey.'}</p>`;
     if (fight()) return `${head}<p class="note">The journey waits while there is a fight.</p>`;
     const stop = stopOf(S());
@@ -154,7 +159,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     // An arrival at a place left for long is the DM's to answer for, whichever way they arrive; the engine says so on a copy, also when it goes stale on the way there.
     const ask = (what, label, action) => {
       const days = j.to ? staleDays(tryOut(action)) : null; if (days === null) return null;
-      return `<p class="note at-stale">${esc(to)} will have been left for ${days} days. Is it as they left it?</p>${btn(what, `${label}: as they left it`, { main: true, data: { stale: 'keep' } })}${resettable(j.to.node) ? btn(what, `${label}: put back as prepared`, { data: { stale: 'reset' } }) : ''}`;
+      return `<p class="note at-stale">${esc(nodeName(j.to.node))} will have been left for ${days} days. Is it as they left it?</p>${btn(what, `${label}: as they left it`, { main: true, data: { stale: 'keep' } })}${resettable(j.to.node) ? btn(what, `${label}: put back as prepared`, { data: { stale: 'reset' } }) : ''}`;
     };
     if (ending) { const q = ask(ending, 'Arrive', { type: 'journeyEnd', arrive: ending }); if (q) return `${head}<div class="at-acts">${q}${btn('unend', 'Back')}</div>`; ending = null; }
     const onward = stop ? (arrives ? 'Skip it and arrive' : 'Skip it: travel on') : arrives ? 'Travel on and arrive' : 'Travel to the end of the day';
@@ -257,7 +262,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       ${p ? `<div class="at-pace" role="group" aria-label="Pace">${PACES.map((x) => { const t = tryOut(startOf(way, x)), no = !t.ok && /pace at most/.test(t.error); const m = no ? null : t.state?.journey?.total ?? null; return `<button type="button" data-at="pace" data-pace="${x}" aria-pressed="${x === p}"${no ? ` disabled title="${esc(t.error)}"` : ''}><span>${PACE_WORDS[x]}</span>${m && !slow ? `<small>${esc(timeText(m))}</small>` : no ? '<small>too fast here</small>' : ''}</button>`; }).join('')}</div><p class="note">${esc(PACE_NOTES[p])}</p>` : ''}
       ${r.raw.aboard ? `<label class="check"><input type="checkbox" data-in="against"${against ? ' checked' : ''}> Against a strong wind (half speed)</label>` : ''}
       ${need || hours ? `<label class="at-num">How many hours does it take? <input type="number" inputmode="decimal" min="0.1" max="10000" step="any" data-in="hours" value="${esc(hours)}"></label>` : ''}
-      ${whoRow(ids)}
+      ${whoRow(ids)}${unseenRow(r, way.dir, way.end)}
       <div class="at-acts">${btn('setout', 'Set out', { main: true, off: need || !goers(ids).length, note: total ? [timeText(total), p && daysText(total)].filter(Boolean).join(', ') : '' })}${btn('back', 'Back')}</div>`;
   }
   function pinCard(pin) {
@@ -275,22 +280,25 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     let acts = kept ? goButtons('goto', kept, `Go to them at ${nodeName(kept)}`) : '';
     if (on) {
       const ids = dm ? away : away.filter((id) => mine(S().entities[id]));
+      // Two ways in one card, each with its own chips just above its button: those elsewhere "Go there", those at the pin "Go in" (#2187).
+      let over = '', into = '';
       if (ids.length) {
         const from = [...new Set(ids.map(pinAt))], go = dm ? goers(ids) : ids, split = from.length > 1 && new Set(go.map(pinAt)).size > 1;
         const a = { type: 'jump', pin: pin.id, ...(dm ? { who: go } : {}), ...(dm && minutes !== '' ? { minutes: Number(minutes) } : {}) }, r = dm && go.length && !split ? tryOut(a) : null;
         const need = r && !r.ok && HOURS_ASKED.test(r.error), took = r?.ok ? r.events?.find((e) => e.type === 'jumped')?.minutes : null, known = dm ? null : playerTime(pin, ids);
-        out.push(whoRow(ids));
-        if (split) out.push('<p class="note">They stand at different pins: choose one group at a time.</p>');
-        if (need || minutes !== '') out.push(`<label class="at-num">How many minutes does it take? <input type="number" inputmode="numeric" min="0" step="1" data-in="minutes" value="${esc(minutes)}"></label>`);
-        acts += btn('jump', 'Go there', { main: !there.length && !acts, off: split || need || !go.length, note: took !== null && took !== undefined ? (took ? timeText(took) : 'no time passes') : known ?? '' });
+        over = whoRow(ids)
+          + (split ? '<p class="note">They stand at different pins: choose one group at a time.</p>' : '')
+          + (need || minutes !== '' ? `<label class="at-num">How many minutes does it take? <input type="number" inputmode="numeric" min="0" step="1" data-in="minutes" value="${esc(minutes)}"></label>` : '')
+          + btn('jump', 'Go there', { main: !there.length && !acts, off: split || need || !go.length, note: took !== null && took !== undefined ? (took ? timeText(took) : 'no time passes') : known ?? '' });
       } else if (!there.length) out.push('<p class="note">Your character is not on this map.</p>');
-      if (kid && (dm || (there.length && alone()))) acts += goButtons('enter', kid.id, 'Go in', { main: !!there.length || !ids.length });
+      if (kid && (dm || (there.length && alone()))) into = (there.length ? whoRow(there, 'Who goes in') : '') + goButtons('enter', kid.id, 'Go in', { main: !!there.length || !ids.length, off: dm && !!there.length && !goers(there).length });
       else if (kid && there.some((id) => mine(S().entities[id]))) out.push('<p class="note">Going in takes the whole party along: the DM leads that.</p>');
+      acts += there.length ? into + over : over + into;
     } else if (dm) {
       if (!stopped && at.here && here?.parent === view && !pathTo(at, at.here).some((n) => n.id === pin.to)) { if (site()) out.push(keepTick()); acts += btn('leave', `Go out to ${nodeName(view)} first`, { note: 'then choose where to go' }); }
       if (kid && !group?.nodes.includes(at.here) && !kept) acts += cutButton(kid.id);
-      // Halted: a pin that leads to no place is reached through its map (the engine takes travellers to a place, not to a pin).
-      if (stopped && !kid && view !== at.here) acts += cutButton(view, `Take the party to ${nodeName(view)}`);
+      // Halted, or not on the atlas yet: a pin that leads to no place is reached through its map (the engine takes travellers to a place, not to a pin).
+      if (!kid && (stopped ? view !== at.here : !at.here && !at.journey)) acts += cutButton(view, `Take the party to ${nodeName(view)}`);
     }
     if (dm && on && there.length && !at.journey && here?.kind === 'nav') acts += btn('fight', 'Fight here', { note: 'choose the ground', data: { pin: pin.id } });
     if (dm) acts = waysTo(at, view, pin).map((w) => btn('way', `Journey: ${w.route.name ?? w.name}`, { main: !on, note: [w.route.miles && `${about(w.route.miles)} miles`, MODE_WORDS[w.route.mode]].filter(Boolean).join(', '), data: { route: w.route.id, dir: w.dir } })).join('') + acts;
@@ -520,7 +528,8 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   // ---------- what the card's buttons do ----------
   const DO = {
     back: () => pick(null),
-    who: (d) => { const ids = [...card.querySelectorAll('.at-who [data-id]')].map((b) => b.dataset.id); who ??= new Set(ids); if (who.has(d.id)) who.delete(d.id); else who.add(d.id); draw(); },
+    who: (d) => { who ??= new Set(present()); if (who.has(d.id)) who.delete(d.id); else who.add(d.id); draw(); },
+    show: (d) => send({ type: 'atlasEdit', op: 'pin', do: 'show', node: d.node, pin: d.spot }),
     pace: (d) => { pace = d.pace; draw(); },
     roller: (d) => { roller = d.id; draw(); },
     check: (d) => {
@@ -536,7 +545,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     place: (d) => { sel = { kind: 'places', node: sel?.node === d.node ? null : d.node }; draw(); },
     way: (d) => pick({ kind: 'way', route: d.route, dir: d.dir }),
     jump: () => { const pin = sel.id, ids = present().filter((id) => pinAt(id) !== pin); send({ type: 'jump', pin, ...(isDM() ? { who: goers(ids) } : {}), ...(isDM() && minutes !== '' ? { minutes: Number(minutes) } : {}) }); who = null; minutes = ''; },
-    enter: (d) => send({ type: 'enter', pin: sel.id, ...(isDM() && who ? { who: present().filter((id) => who.has(id) || pinAt(id) === sel.id) } : {}), ...(d.stale ? { stale: d.stale } : {}) }),
+    enter: (d) => { const ids = isDM() ? goingIn(S().entities, S().world?.at, sel.id, who) : null; return send({ type: 'enter', pin: sel.id, ...(ids ? { who: ids } : {}), ...(d.stale ? { stale: d.stale } : {}) }); },
     leave: (d) => send({ type: 'leave', ...(keep && site() ? { keep: true } : {}), ...(d.stale ? { stale: d.stale } : {}) }) && pick(null),
     fight: (d) => openFight({ pin: d.pin ?? null, row: d.row === undefined ? null : Number(d.row) }),
     'foe-add': (d) => { sel.foes = addFoe(foesShown(S(), sel), d.monster); sel.q = ''; sel.wrong = ''; draw(); },
@@ -803,6 +812,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     $('dm-atlas-moves').value = S().settings?.atlasMoves ?? 'players';
   }
   $('dm-atlas-open').onclick = () => open();
+  $('dm-travel').onclick = () => (at ? open() : toStart());      // DM tools' own row (#2187): the atlas, or where one is begun
   $('dm-atlas-moves').onchange = (ev) => setting('atlasMoves', ev.target.value);
   const tell = (list) => { const ul = $('dm-atlas-problems'); ul.hidden = !list.length; ul.innerHTML = list.map((x) => `<li>${esc(x)}</li>`).join(''); };
   $('dm-atlas-save').onclick = async (ev) => { const b = ev.currentTarget; b.disabled = true; tell([]); const r = await saveAtlas().catch((err) => ({ wrong: err.message })); b.disabled = false; if (r.wrong) tell([r.wrong]); else toast(r.note, true); };

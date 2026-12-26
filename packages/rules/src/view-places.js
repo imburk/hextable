@@ -1,6 +1,6 @@
 // The places of a world as a player is told of them: the atlas, the party kept in places that are not in play, and a player who
 // watches one. Part of view.js; it imports only view-seen.js among the view modules.
-import { hasWorld, knownOf, partyAt, playerEntry, playerNode, playerPin, playerRoute, sigilsOf, sigilText } from './known.js';
+import { hasWorld, knownOf, PLAYER_ID, partyAt, playerEntry, playerNode, playerPin, playerRoute, sigilsOf, sigilText } from './known.js';
 import { controllerOf, homebrewBlock } from './engine.js';
 import { partyFields } from './view-fields.js';
 import { acShown, controlledBy, isDM, scrub, seenRecord } from './view-seen.js';
@@ -12,6 +12,15 @@ export { atlasField, nodeIn, partyParked, placesView };
 const partyParked = (state, id) => Object.values(state.parked ?? {}).some((rec) => Object.hasOwn(rec?.entities ?? {}, id) && rec.entities[id]?.side === 'party');
 
 const nodeIn = (state, id) => (Object.hasOwn(state.world?.nodes ?? {}, id) ? state.world.nodes[id] : null);
+
+// The way being travelled is theirs once they are told where it ends (the DM showing them the pin on the way), though the engine records it only on arrival (`routeKnown`). It goes
+// last, so its id is the one it keeps: nothing else is learnt of routes while a journey is under way. Its ends are filtered as any route's, and a pin it ends at must be one they know.
+function routeList(state, k) {
+  const j = state.journey, to = j?.to;
+  if (!j || k.routes.includes(j.route) || !playerNode(state, to?.node) || (to.pin && !playerPin(state, to.node, to.pin))) return k.routes;
+  return [...k.routes, j.route];
+}
+const routeId = (state, k, rid) => playerRoute(state, rid) ?? `${PLAYER_ID.route}${k.routes.length + 1}`;
 
 // The shared part, `atlas`, the same for every player: the places they know, by the ids they were given, the routes they know, where
 // the table is (`here`: the place in play) and the markers, a group of the party for each place and pin it is at. Nothing of a
@@ -51,7 +60,7 @@ export function atlasView(state) {
     return { node: pn, ...(pin ? { pin } : {}), ...(entry ? { entry } : {}) };
   };
   const routes = [];
-  for (const rid of k.routes) {
+  for (const rid of routeList(state, k)) {
     const r = (state.world.routes ?? []).find((x) => x?.id === rid);
     if (!r) continue;
     let ends;
@@ -63,7 +72,7 @@ export function atlasView(state) {
       ends = a && b ? { from: a, to: b } : null;
     }
     if (!ends) continue;
-    routes.push({ id: playerRoute(state, rid), ...(typeof r.name === 'string' ? { name: r.name } : {}), ...ends, mode: r.mode, ...['miles', 'hours', 'minutes'].filter((f) => r[f] !== undefined).reduce((a, f) => ({ ...a, [f]: r[f] }), {}) });
+    routes.push({ id: routeId(state, k, rid), ...(typeof r.name === 'string' ? { name: r.name } : {}), ...ends, mode: r.mode, ...['miles', 'hours', 'minutes'].filter((f) => r[f] !== undefined).reduce((a, f) => ({ ...a, [f]: r[f] }), {}) });
   }
   const groups = new Map();
   for (const [e, where] of partyAt(state)) {
@@ -99,7 +108,7 @@ const atlasField = (state) => { const a = hasWorld(state) ? atlasView(state) : n
 // falls, the encounter table, why they stopped (`halt` is the day's end or the DM's word; that an encounter check or a fight on the way stopped them, W7, is not told, and changes nothing of it: what a check found is the DM's until the fight), nor (the route being unknown) that there is a route at all: then the road scene and the clock are all that is told.
 const inHours = (m) => Math.round((m / 60) * 100) / 100;
 function journeyField(state, atlas) {
-  const j = state.journey, route = j ? playerRoute(state, j.route) : null;
+  const j = state.journey, route = j ? routeId(state, knownOf(state), j.route) : null;
   if (!route || !atlas.routes.some((r) => r.id === route)) return {};
   const mode = (state.world.routes ?? []).find((x) => x?.id === j.route)?.mode;
   return { journey: { route, ...(mode !== undefined ? { mode } : {}), dir: j.dir === 'back' ? 'back' : 'to', pace: j.pace, travellers: j.travellers.filter((id) => Object.hasOwn(state.entities, id) && state.entities[id].side === 'party'), done: inHours(j.done), total: inHours(j.total), stopped: (j.halt !== undefined ? j.halt : ['day', 'dm'].includes(j.stopped) ? j.stopped : null) !== null } };
