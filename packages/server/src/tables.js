@@ -260,7 +260,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   const engine = {
     // `crashTest` (tests only; index.js sets it from HEXTABLE_TEST_CRASH): called with each action before the rules run, so a test can make the engine
     // throw to see the crash path (bundle, log line, issue) now that no malformed action does (#691). It is never set in a real server.
-    apply: (t, state, action, ctx) => scoped(t, () => { crashTest?.(action); return rawApply(state, action, ctx); }),
+    // `lent`: a module's own packs, beside the table's for this one action (`addModule`, before the packs are the table's).
+    apply: (t, state, action, ctx, lent) => scoped(t, () => { const run = () => { crashTest?.(action); return rawApply(state, action, ctx); }; return lent ? usingBeside(lent, run) : run(); }),
     recall: (t, state, opts) => scoped(t, () => rawRecall(state, opts)),
     migrate: (t) => scoped(t, () => rawMigrate(t.state)),
     describeStep: (t, action, events, before, state) => scoped(t, () => rawDescribeStep(action, events, before, state)),
@@ -1658,8 +1659,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     let res = { ok: true, events: [] };
     if (action) {
       const was = mark(t.state);
-      const ctx = { ...SERVER_CTX, userId: me.id };
-      try { res = lent ? usingBeside(lent, () => rawApply(t.state, action, ctx)) : engine.apply(t, t.state, action, ctx); }
+      try { res = engine.apply(t, t.state, action, { ...SERVER_CTX, userId: me.id }, lent); }
       catch (err) { putBack(t.state, was); crashed(t.code, "campaign", me.role, err, { table: t, me, action: { type: "campaign" } }); res = { ok: false, error: "The table couldn't make sense of that module." }; }
       if (!res.ok) { unwrite(); return back(409, res.error); }
     }
