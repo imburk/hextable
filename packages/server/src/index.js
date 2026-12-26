@@ -4,6 +4,8 @@
 //   PORT       port to listen on (default 8080; 0 picks a free one, and the start-up line says which)
 //   DATA_DIR   where tables are saved between restarts (default ./data)
 //   TIMELINE_CAP  timeline entries kept besides chronicle entries (default 5000)
+//   HEXTABLE_CONTACT   the address for take-down requests, shown as text in About (unset: About says there is none)
+//   OPS_CHECK_MS       how often the server looks for the operator's pack delete, scripts/ops.mjs (default 5000)
 //   TRUST_PROXY, CLIENT_IP_HEADER   how to find the client address behind a proxy (default: socket address only)
 //   DESK_LOCALHOST_RESCUE=1   opt in to the localhost last resort for DM desks (docs/specs/dm-desks.md); always off when TRUST_PROXY or CLIENT_IP_HEADER is set. `node scripts/desk-rescue.mjs` is the way back in on a hosted server.
 //   LIMIT_*    abuse and size limits, see limits.js and the README (defaults are the production values)
@@ -19,7 +21,7 @@
 //   Files DMs upload are kept under DATA_DIR/assets/<table code>/; adventure modules (POST /adventure/<code>, adventure-http.js) in DATA_DIR/<table code>.modules/, their pictures with the files.
 //   A DM's own 3D models (PUT/GET/DELETE /modelpack/<code>, modelpack-http.js) in DATA_DIR/<table code>.models/ (manifest.json and <sha256>.glb); LIMIT_MODEL_* and LIMIT_TABLE_MODEL* set their limits, see the README.
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { gzip } from "node:zlib";
@@ -228,7 +230,26 @@ const crashReports = createCrashes({ dir: DATA, env: process.env, build: () => b
 // Tests only (#691): with HEXTABLE_TEST_CRASH set, an advanceTime of 4242 minutes throws inside the engine call, so the crash path can be tested
 // with no malformed action to rely on. Without the variable nothing is hooked.
 const crashTest = process.env.HEXTABLE_TEST_CRASH ? (a) => { if (a?.type === "advanceTime" && a.minutes === 4242 /* reserved for this test-only crash hook */) throw new TypeError("test crash (HEXTABLE_TEST_CRASH)"); } : null;
-const tables = createTables({ journal, crashes: crashReports, crashTest, save, loadHistory, index: () => store.list(), loadOne: (code) => store.read(code), archived: () => store.archived(), flushNow: flushOne,
+// The operator's pack delete (scripts/ops.mjs): a file beside the table's save. Once done, the journals whose snapshot still holds a
+// deleted pack go too (each snapshot is a copy of the table's record).
+const takedowns = {
+  list: () => store.takedowns(),
+  read: (code) => store.takedown(code),
+  done(code, asked) {
+    store.takedownDone(code, asked);
+    journal.idle().then(() => dropJournals(code, asked)).catch((err) => console.error(`Table ${code}: its journals with a deleted pack could not all be removed: ${err.message}`));
+  },
+};
+function dropJournals(code, asked) {
+  for (const name of readdirSync(DATA)) {
+    if (!name.startsWith(`${code}.journal.`) || !name.endsWith(".snapshot.json")) continue;
+    let held;
+    try { held = JSON.parse(readFileSync(join(DATA, name), "utf8")).packs ?? []; } catch { held = null; }       // unreadable: it may hold anything
+    if (held && !held.some((p) => asked === "all" || asked.includes(p?.id))) continue;
+    for (const gone of [name, name.replace(".snapshot.json", ".jsonl")]) rmSync(join(DATA, gone), { force: true });
+  }
+}
+const tables = createTables({ journal, takedowns, crashes: crashReports, crashTest, save, loadHistory, index: () => store.list(), loadOne: (code) => store.read(code), archived: () => store.archived(), flushNow: flushOne,
   evictMs: evictMinutes > 0 ? evictMinutes * 60_000 : Infinity, archiveMs: archiveDays > 0 ? archiveDays * 86_400_000 : Infinity,
   // A table's files and journals leave the counts before they move, and come back after they return.
   archive: (code) => { if (backupRunning()) return false; assets.release(code); models.release(code); const ok = store.archive(code); if (ok) journal.forget(code); else { assets.adopt(code); models.adopt(code); } return ok; },
@@ -281,6 +302,9 @@ const sit = (key, by) => { const n = (live.get(key) ?? 0) + by; if (n > 0) live.
 // Player feedback (feedback.js): kept beside the tables, optionally filed on GitHub too.
 const feedback = createFeedback({ dir: DATA, env: process.env, ...(/^\d+$/.test(process.env.FEEDBACK_MAX_BYTES ?? "") && Number(process.env.FEEDBACK_MAX_BYTES) > 0 && { fileMax: Number(process.env.FEEDBACK_MAX_BYTES) }), ...(/^\d+$/.test(process.env.FEEDBACK_FILES ?? "") && Number(process.env.FEEDBACK_FILES) > 0 && { files: Number(process.env.FEEDBACK_FILES) }) });
 
+// The operator's address for take-down requests (docs/specs/homebrew.md, Operator controls): text the About screen shows, never a link.
+const CONTACT = (process.env.HEXTABLE_CONTACT ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200);
+
 // Which change this is (build-info.js): from Railway's variables when there are some, else the image's own dist/build.json.
 const build = buildInfo({ file: join(SITE, "build.json"), env: process.env });
 
@@ -328,6 +352,10 @@ const server = createServer(async (req, res) => {
   catch { res.writeHead(400).end(); return; }
   if (path === `${sep}build.json`) {
     res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify(build));
+    return;
+  }
+  if (path === `${sep}api${sep}about`) {
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify({ contact: CONTACT }));
     return;
   }
   if (path === `${sep}api${sep}ping`) {
@@ -444,6 +472,11 @@ server.on("upgrade", (req, socket) => {
 
 server.listen(PORT, () => console.log(`Hextable table server at http://localhost:${server.address().port} (${tables.savedSize()} saved tables)`));
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { flush(); journal.flushSync(); process.exit(0); });
+
+// A delete the operator asked for while the server was stopped is done at start; one asked for while it runs, within a few seconds.
+const takeDowns = () => { try { tables.applyTakedowns(); } catch (err) { console.error(`The operator's pack delete failed: ${err?.stack ?? err}`); } };
+takeDowns();
+setInterval(takeDowns, Number(process.env.OPS_CHECK_MS) > 0 ? Number(process.env.OPS_CHECK_MS) : 5000).unref();
 
 // Once a minute: tables nobody is at are saved and dropped from memory, long-untouched ones are archived. Never allowed to throw into the timer.
 setInterval(() => {

@@ -147,6 +147,34 @@ export { cleanPacks as sanitizePacks, usesIn, vetPacks };
 export { PLAYER_PACK_KINDS, packForPlayer };
 const PACK_PROBLEMS_SHOWN = 20;
 
+// The DM's switches (docs/specs/homebrew.md, Decision 3 "Operator controls", B15). A pack with `enabled: false` on its record, and every
+// pack of a table with `homebrew: false`, is absent to the engine: not in the overlay, not in `state.packs`, not sent to a player. Only
+// `false` means off, so a table saved before the flags reads as on.
+const packOn = (p) => p.enabled !== false;
+const inUsePacks = (t) => (t.homebrew === false ? [] : (t.packs ?? []).filter(packOn));
+const switched = (p, on) => { const { enabled, ...rest } = p; return on ? rest : { ...rest, enabled: false }; };
+// The stored packs of a file, checked by the rules as uploaded ones are: the switch is set aside while they are checked and put back on
+// those that pass (the rules know a record of four fields).
+function cleanStored(records) {
+  if (!Array.isArray(records)) return cleanPacks(records);
+  const off = new Set();
+  const s = cleanPacks(records.map((p) => {
+    if (!p || typeof p !== "object" || Array.isArray(p) || !Object.hasOwn(p, "enabled")) return p;
+    const rest = switched(p, true);
+    if (p.enabled === false) off.add(rest.id);
+    return rest;
+  }));
+  return { ...s, packs: s.packs.map((p) => (off.has(p.id) ? switched(p, false) : p)) };
+}
+// What the operator's delete (scripts/ops.mjs) is said to have taken, in words: "2 spells and 1 monster".
+const LOST_WORDS = { spells: ["spell", "spells"], monsters: ["monster", "monsters"], items: ["item", "items"], feats: ["feat", "feats"], weapons: ["weapon", "weapons"], armour: ["piece of armour", "pieces of armour"], objects: ["object", "objects"], subclasses: ["subclass", "subclasses"], species: ["species", "species"] };
+function takenWords(packs, kinds) {
+  const counts = kinds.map((k) => [k, packs.reduce((n, p) => n + (Array.isArray(p.data?.[k]) ? p.data[k].length : 0), 0)]).filter(([, n]) => n);
+  const held = counts.map(([k, n]) => `${n} ${LOST_WORDS[k][n === 1 ? 0 : 1]}`);
+  const list = held.length > 1 ? `${held.slice(0, -1).join(", ")} and ${held.at(-1)}` : held[0];
+  return `The host removed ${packs.length === 1 ? "a homebrew pack" : `${packs.length} homebrew packs`}${list ? ` (${list})` : ""}. Creatures made from ${packs.length === 1 ? "it" : "them"} keep their own copies.`;
+}
+
 // The failure budgets of the desk messages and of `resume` (limits.js): `blocked(kind, addr)` asks, `failed(kind, addr)` records a refusal.
 const NO_BUDGET = { blocked: () => false, failed() {} };
 // What a refused desk message says. One sentence for every way `open` or `claim` can be refused (a key that is wrong, a code that is not
@@ -202,7 +230,7 @@ const NO_JOURNAL = { setCap() {}, before: () => null, accepted() {}, restored() 
 // writes a table's save and undo history now and returns false if it could not: eviction needs it, and without it nothing is evicted.
 // `archive(code)` and `restore(code)` move a table's files away and back (store.js) and return whether they did. `sweep()` does the
 // evicting and archiving; the server calls it once a minute.
-export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, hasAsset = null, moduleFiles = null, moduleAssets = null, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, crashes = null, crashTest = null, importBudgetMs = IMPORT_TRIAL_MS, importStepMs = IMPORT_STEP_MS, modelHooks = null } = {}) {
+export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, hasAsset = null, moduleFiles = null, moduleAssets = null, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, takedowns = null, crashes = null, crashTest = null, importBudgetMs = IMPORT_TRIAL_MS, importStepMs = IMPORT_STEP_MS, modelHooks = null } = {}) {
   journal.setCap(timelineCap);          // one source of truth: the journal writes the cap this table applies into every file's header
   // A server makes its own seeds and dice keys. Tests that give a seed get the dice that seed
   // rolls (an integer rng, as before version 16) unless they also give a key.
@@ -246,11 +274,12 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // `t.packs` is never changed while an overlay is installed (the pack handler runs outside `scoped`).
   const overlays = new WeakMap();       // table -> { sig, overlay, loaded: [pack], problems: [sentences] }
   const cacheOf = (t) => {
-    const sig = (t.packs ?? []).map((p) => `${p.id}@${p.version}#${p.hash}`).join(" ");
+    const use = inUsePacks(t);
+    const sig = use.map((p) => `${p.id}@${p.version}#${p.hash}`).join(" ");
     const had = overlays.get(t);
     if (had && had.sig === sig) return had;
     let v;
-    try { v = vetPacks(Array.isArray(t.packs) ? t.packs : []); } catch (err) { v = { ok: false, problems: [`the packs could not be checked (${err.message})`] }; }
+    try { v = vetPacks(use); } catch (err) { v = { ok: false, problems: [`the packs could not be checked (${err.message})`] }; }
     if (!v.ok) console.error(`Table ${t.code}: its homebrew packs were not used: ${v.problems.slice(0, 5).join("; ")}`);
     const made = { sig, overlay: v.ok ? v.overlay : overlayOf([]), loaded: v.ok ? v.loaded : [], problems: v.ok ? [] : v.problems };
     overlays.set(t, made);
@@ -298,8 +327,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const was = t.state?.version;
     // The packs a file holds are checked before anything reads them: what fails is dropped (the DM is told), never sent, and the game's
     // `state.packs` is made to say what is installed. One table's bad file is that table's problem alone.
-    const s = cleanPacks(t.packs);
+    const s = cleanStored(t.packs);
     t.packs = s.packs;
+    if (t.homebrew !== false || !t.packs.length) delete t.homebrew;
     if (s.dropped.length) { t.packsDropped = s.dropped; console.error(`Table ${t.code}: homebrew packs dropped at load: ${s.dropped.map((d) => `${d.id ?? "?"} (${d.reason})`).join("; ")}`); }
     // The world pack a file holds (beside the state, as the packs are): one that is not the shape the server writes is not
     // used (the DM is told at sitting down, and imports it again). Its maps are linted by the engine whenever one is put in an action.
@@ -335,6 +365,57 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     } catch { undoOf(t).clear(); }         // a damaged history file costs the undo history and nothing else
     try { readModules(t); } catch (err) { console.error(`Table ${t.code}: its adventure modules could not be read: ${err.message}`); }
     try { releaseOnReadIn(t); } catch (err) { console.error(`Table ${t.code}: its heroes of seats that left could not be released: ${err.message}`); }
+    // A delete the operator asked for while this table was not in memory is done before anyone is sent anything of it.
+    try { takeDown(t); } catch (err) { console.error(`Table ${t.code}: the operator's pack delete could not be done: ${err.message}`); }
+  }
+  // ---------- the operator's delete (scripts/ops.mjs; docs/specs/homebrew.md, Operator controls) ----------
+  // Asked for by a file on the server's own disk (store.js), never by a message. It is not blocked by what is in use: creatures made
+  // from a pack keep their own copies. The packs leave the record, the game's `state.packs`, the module copies that carried them and the
+  // undo history; the table is told. Returns whether anything was taken.
+  function takeDown(t) {
+    const asked = takedowns?.read(t.code);
+    if (!asked) return false;
+    const lost = (t.packs ?? []).filter((p) => asked === "all" || asked.includes(p.id));
+    const ids = new Set(lost.map((p) => p.id));
+    if (lost.length) {
+      const before = packsSeen(t), shown = inUsePacks(t).filter((p) => ids.has(p.id));
+      t.packs = t.packs.filter((p) => !ids.has(p.id));
+      if (!t.packs.length) delete t.homebrew;
+      // A player is told only of what they had, and of no monster (Decision 5).
+      t.takenDown = { dm: takenWords(lost, Object.keys(LOST_WORDS)), ...(shown.length && { players: takenWords(shown, PLAYER_PACK_KINDS) }) };
+      resyncPacks(t);
+      dropCarried(t, ids);
+      undoOf(t).clear(); dirtyHistory.add(t.code);
+      journal.reset(t, "packs");
+      save(t);
+      console.log(`Table ${t.code}: the operator's delete removed ${[...ids].join(", ")}.`);
+      broadcast(t, []);
+      tellUndo(t);
+      tellPacks(t, null, before);       // no `changed`: it answers no message of the DM's
+    }
+    // The request is let go only once the save without the packs is written.
+    if (!lost.length || !flushNow || flushNow(t.code) !== false) takedowns.done(t.code, asked);
+    return lost.length > 0;
+  }
+  // An adventure module's kept copy holds the packs it came with: they leave it too.
+  function dropCarried(t, ids) {
+    for (const [alias, rec] of modulesOf(t)) {
+      const carried = rec.data?.homebrew;
+      if (!Array.isArray(carried) || !carried.some((d) => ids.has(d?.pack?.id))) continue;
+      const next = { ...rec, data: { ...rec.data, homebrew: carried.filter((d) => !ids.has(d?.pack?.id)) } };
+      modulesOf(t).set(alias, next);
+      try { moduleFiles?.write(t.code, alias, next); } catch (err) { console.error(`Table ${t.code}: module file ${alias} still holds a deleted pack (${err.message})`); }
+      for (const x of t.members) if (x.role === "dm" && x.approved) tell(x, { t: "module", alias, module: next });
+    }
+  }
+  // Every table a delete waits for: in memory, saved, or in the archive (which is brought back for it).
+  function applyTakedowns() {
+    const done = [];
+    for (const code of takedowns?.list() ?? []) {
+      try { const t = tableFor(code); if (t && takeDown(t)) done.push(code); }
+      catch (err) { console.error(`Table ${code}: the operator's pack delete could not be done: ${err.message}`); }
+    }
+    return done;
   }
   // ---------- adventure modules (docs/specs/adventure-module.md, Decisions 7 and 11; adventure-http.js) ----------
   // Each module of a table's campaign is kept in a file beside the table (`moduleFiles`, `<code>.modules/<alias>.json`: { alias, hash, manifest,
@@ -636,26 +717,39 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   const filtered = new WeakMap();                 // a stored pack record -> { data, hash }
   const playerPack = (p) => { let f = filtered.get(p); if (!f) { f = packFilteredCopy(p.data); filtered.set(p, f); } return f; };
   const hashFor = (m, p) => (m.role === "dm" ? p.hash : playerPack(p).hash);
+  // The DM is told of every pack, with the switched-off ones marked (`enabled: false`) and `homebrew: false` when the table's setting is
+  // off; a player is told only of the packs in use. `notice` says what the operator's delete took.
   const packsMessage = (t, m) => {
     if (!m.approved) return null;
-    const dropped = m.role === "dm" && t.packsDropped?.length ? { dropped: t.packsDropped } : {};
-    return { t: "packs", packs: t.packs.map((p) => ({ id: p.id, name: p.data.pack.name, version: p.version, hash: hashFor(m, p) })), ...dropped };
+    const dm = m.role === "dm";
+    const dropped = dm && t.packsDropped?.length ? { dropped: t.packsDropped } : {};
+    const notice = dm ? t.takenDown?.dm : t.takenDown?.players;
+    const list = (dm ? t.packs : inUsePacks(t)).map((p) => ({ id: p.id, name: p.data.pack.name, version: p.version, hash: hashFor(m, p), ...(!packOn(p) && { enabled: false }) }));
+    return { t: "packs", packs: list, ...(dm && t.homebrew === false && { homebrew: false }), ...dropped, ...(notice && { notice }) };
   };
   const packDataMessage = (m, p) => ({ t: "packData", id: p.id, version: p.version, hash: hashFor(m, p), data: m.role === "dm" ? p.data : playerPack(p).data });
-  const tellPacks = (t, changed) => {
+  // What people other than the DM can see of the packs, taken before a change so that one they cannot see is not sent to them.
+  const packsSeen = (t) => ({ list: inUsePacks(t).map((p) => `${p.id}@${playerPack(p).hash}`).join(" "), count: inUsePacks(t).length });
+  const tellPacks = (t, changed, before) => {
+    const now = packsSeen(t);
+    const unseen = !!before && before.list === now.list && !inUsePacks(t).some((p) => p.id === changed?.id);
     for (const m of t.members) {
+      if (!m.approved) { if (before && before.count !== now.count) tell(m, { t: "packCount", packs: now.count }); continue; }
+      if (m.role !== "dm" && unseen) continue;
       const msg = packsMessage(t, m);
-      if (!msg) continue;
       tell(m, m.role === "dm" && changed ? { ...msg, changed } : msg);
-      if (changed && changed.op !== "remove") { const p = t.packs.find((x) => x.id === changed.id); if (p) tell(m, packDataMessage(m, p)); }
+      if (changed && changed.op !== "remove" && !(changed.op === "switch" && !changed.on)) {
+        const p = (m.role === "dm" ? t.packs : inUsePacks(t)).find((x) => x.id === changed.id);
+        if (p) tell(m, packDataMessage(m, p));
+      }
     }
   };
-  // A table with no packs sends none when someone sits down (the client starts with none).
-  const sendPacks = (t, m, c) => { if (t.packs.length || (m.role === "dm" && t.packsDropped?.length)) c.send(packsMessage(t, m)); };
+  // A table with no packs sends none when someone sits down (the client starts with none), and neither does a player's when none is in use.
+  const sendPacks = (t, m, c) => { if (m.role === "dm" ? t.packs.length || t.packsDropped?.length || t.takenDown : inUsePacks(t).length || t.takenDown?.players) c.send(packsMessage(t, m)); };
   // `state.packs` names what the table holds. The DM's undo, redo and rewind put whole trees back, so after each it is made to say
   // so again, through the engine and outside the undo history (the server composes `setPacks`; the DM cannot send it).
   function resyncPacks(t) {
-    const want = (t.packs ?? []).map(({ id, version, hash }) => ({ id, version, hash }));
+    const want = inUsePacks(t).map(({ id, version, hash }) => ({ id, version, hash }));
     if (packsMatch(t.state.packs ?? [], want) === true && JSON.stringify(t.state.packs) === JSON.stringify(want)) return;
     const r = engine.apply(t, t.state, { type: "setPacks", packs: want }, { role: "dm", userId: "server" });
     if (!r.ok) console.error(`Table ${t.code}: could not set its packs in the game (${r.error})`);
@@ -679,7 +773,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     save(t);
     return m.token;
   };
-  const welcome = (t, m) => ({ t: "welcome", role: m.role, userId: m.id, name: m.name, code: t.code, token: seatToken(t, m), approved: m.approved, ...(m.role === "dm" && typeof t.owner === "string" && { desk: t.owner }) });
+  const welcome = (t, m) => ({ t: "welcome", role: m.role, userId: m.id, name: m.name, code: t.code, token: seatToken(t, m), approved: m.approved, ...(m.role === "dm" && typeof t.owner === "string" && { desk: t.owner }),
+    // A person who waits to be let in is told how many packs the table uses, and nothing else of them (Decision 5). A table with none says nothing.
+    ...(!m.approved && inUsePacks(t).length && { packCount: inUsePacks(t).length }) });
   // The member holding this token, found by comparing the token's hash with every hash of every member, with no early exit.
   // The token that matched is remembered as the member's (it is the one a welcome to this connection must carry) and its hash
   // counts as the one used last.
@@ -1024,7 +1120,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const { state: exported, integrity } = exportCampaign(table);
         let modelPack = null;                // the model pack's name, never its files: a table with none has no key (docs/specs/model-packs.md, Decision 2)
         try { modelPack = modelHooks?.saved?.(table.code) ?? null; } catch { /* the export goes without it */ }
-        conn.send({ t: "export", table: { code: table.code, exportedAt: new Date().toISOString(), state: exported, ...(integrity && { integrity }), ...(modelPack && { modelPack }), packs: table.packs.map((p) => ({ id: p.id, version: p.version, hash: p.hash, data: p.data })), world: table.world ? { id: table.world.id, version: table.world.version, hash: table.world.hash, data: table.world.data, assets: table.world.assets } : null, assets: files.assets, assetsSkipped: files.skipped, assetLimit: files.limit } });
+        conn.send({ t: "export", table: { code: table.code, exportedAt: new Date().toISOString(), state: exported, ...(integrity && { integrity }), ...(modelPack && { modelPack }), packs: table.packs.map((p) => ({ id: p.id, version: p.version, hash: p.hash, data: p.data, ...(!packOn(p) && { enabled: false }) })), ...(table.homebrew === false && { homebrew: false }), world: table.world ? { id: table.world.id, version: table.world.version, hash: table.world.hash, data: table.world.data, assets: table.world.assets } : null, assets: files.assets, assetsSkipped: files.skipped, assetLimit: files.limit } });
         // Its place is held until the connection has taken the frame (or is gone, or is closed at the deadline). No `drained`: no place held.
         const read = conn.drained?.(exportDrainMs);
         if (typeof read?.then === "function") {
@@ -1177,7 +1273,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     handlers.pack = (msg) => {
       if (me.role !== "dm") return error("Only the DM can change the table's packs.");
       const t = table, op = msg.op;
-      if (op !== "add" && op !== "update" && op !== "remove") return error("Say what to do with the pack: add, update or remove.");
+      const toggle = op === "switch" || op === "homebrew";
+      if (op !== "add" && op !== "update" && op !== "remove" && !toggle) return error("Say what to do with the pack: add, update or remove.");
+      if (toggle && typeof msg.on !== "boolean") return error("Say whether to switch the pack on or off.");
       // The budget of pack messages is the table's, spent only by its seated DM (a frame from anyone else never gets this far).
       if (!allowPack(t.code)) return error(LIMIT_MESSAGE);
       const refuse = (problems, extra = {}) => {
@@ -1185,8 +1283,47 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         conn.send({ t: "error", error: new PackError(list).message, problems: list, ...extra });
       };
       if (installed() !== null) return error("The table couldn't make sense of that pack message.");       // never swap packs under an overlay
-      const cache = cacheOf(t);
-      let id, record = null, loaded = null;
+      // What the engine is to have after this message: `setPacks` through apply, and only then does the record change.
+      const setPacks = (use) => {
+        const was = mark(t.state);
+        let res;
+        try { res = engine.apply(t, t.state, { type: "setPacks", packs: use.map((p) => ({ id: p.id, version: p.version, hash: p.hash })) }, { role: me.role, userId: me.id }); }
+        catch (err) { putBack(t.state, was); crashed(t.code, "setPacks", me.role, err, { table: t, me, action: { type: "setPacks" } }); res = { ok: false, error: "The table couldn't make sense of that pack message." }; }
+        if (!res.ok) error(res.error);
+        return res.ok;
+      };
+      // The DM's switches: one pack (`switch`, with its id), or all of them (`homebrew`). Switching off is refused while anything uses what
+      // would go, as removal is.
+      if (toggle) {
+        let packs = t.packs, homebrewOff = t.homebrew === false;
+        if (op === "switch") {
+          if (typeof msg.id !== "string" || !t.packs.some((p) => p.id === msg.id)) return error("That pack is not on this table.");
+          packs = t.packs.map((p) => (p.id === msg.id ? switched(p, msg.on) : p));
+        } else {
+          if (!t.packs.length) return error("This table has no homebrew packs to switch.");
+          homebrewOff = !msg.on;
+        }
+        const next = { packs, ...(homebrewOff && { homebrew: false }) };
+        const use = inUsePacks(next), going = inUsePacks(t).filter((p) => !use.some((x) => x.id === p.id));
+        const uses = going.flatMap((p) => inUse(t.state, p.id)).slice(0, 8);
+        if (uses.length) return refuse([`${op === "switch" ? `The pack "${msg.id}" is in use and cannot be switched off yet` : "Homebrew is in use and cannot be switched off yet"}: ${uses.join("; ")}.`], { blockers: uses });
+        if (!vetPacks(use).ok) return error("Those packs could not be switched on together.");
+        const before = packsSeen(t);
+        if (!setPacks(use)) return;
+        t.packs = packs;
+        if (homebrewOff) t.homebrew = false; else delete t.homebrew;
+        journal.reset(t, "packs");
+        // As after a removal: an undo step could bring back a creature of a pack that is off.
+        if (going.length) { undoOf(t).clear(); dirtyHistory.add(t.code); }
+        touch(t);
+        save(t);
+        if (going.length) tellUndo(t);
+        broadcast(t, []);
+        return tellPacks(t, op === "switch" ? { op, id: msg.id, on: msg.on } : { op, on: msg.on }, before);
+      }
+      // The checks against the other packs take all of them, switched off or not, so that switching one on can never fail.
+      const loadedAll = inUsePacks(t).length === t.packs.length ? cacheOf(t).loaded : undefined;
+      let id, record = null;
       if (op === "remove") {
         id = msg.id;
         if (typeof id !== "string" || !t.packs.some((p) => p.id === id)) return error("That pack is not on this table.");
@@ -1197,27 +1334,26 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
           try { data = JSON.parse(data); } catch (err) { return refuse([`pack: is not JSON (${err.message})`]); }
         } else if (data === null || typeof data !== "object") return error("Send the pack as a JSON document.");
         // The checks themselves are the rules package's (content/packs.js vetAdd / vetUpdate); how a refusal is sent is the server's.
-        const v = (op === "add" ? vetAdd : vetUpdate)(t.packs, data, { loaded: cache.loaded });
+        const v = (op === "add" ? vetAdd : vetUpdate)(t.packs, data, { loaded: loadedAll });
         if (!v.ok) {
           if (v.form === "error") return error(v.problems[0]);
           return refuse(v.problems);
         }
         id = v.pack.id;
         record = v.record;
-        loaded = v.pack;
       }
       // A removal is refused while anything in the game uses the pack (an update cannot drop entries, so it takes nothing away).
       if (op === "remove") {
         const uses = inUse(t.state, id);
         if (uses.length) return refuse([`The pack "${id}" is in use and cannot be removed yet: ${uses.join("; ")}.`], { blockers: uses });
       }
-      const next = op === "remove" ? t.packs.filter((p) => p.id !== id) : op === "update" ? t.packs.map((p) => (p.id === id ? record : p)) : [...t.packs, record];
-      const was = mark(t.state);
-      let res;
-      try { res = engine.apply(t, t.state, { type: "setPacks", packs: next.map((p) => ({ id: p.id, version: p.version, hash: p.hash })) }, { role: me.role, userId: me.id }); }
-      catch (err) { putBack(t.state, was); crashed(t.code, "setPacks", me.role, err, { table: t, me, action: { type: "setPacks" } }); return error("The table couldn't make sense of that pack message."); }
-      if (!res.ok) return error(res.error);
+      const first = !t.packs.length;                                  // the first pack turns the table's Homebrew setting on
+      const next = op === "remove" ? t.packs.filter((p) => p.id !== id) : op === "update" ? t.packs.map((p) => (p.id === id ? switched(record, packOn(p)) : p)) : [...t.packs, record];
+      const before = packsSeen(t);
+      if (!setPacks(inUsePacks({ packs: next, homebrew: first ? undefined : t.homebrew }))) return;
       t.packs = next;                                                // the record changes only now: the table is told next
+      if (first || !next.length) delete t.homebrew;
+      delete t.takenDown;
       journal.reset(t, "packs");                                     // the journal's file began from a state that no longer holds
       delete t.packsDropped;                                         // the DM has dealt with the packs that were dropped at load
       // A removed pack's creatures are gone, but an undo step could bring one back: the undo history is cleared (and the DM told).
@@ -1226,7 +1362,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       save(t);
       if (op === "remove") tellUndo(t);
       broadcast(t, []);
-      tellPacks(t, { op, id, ...(record && { version: record.version }) });
+      tellPacks(t, { op, id, ...(record && { version: record.version }) }, before);
     };
 
     // The DM loads or replaces the table's world (docs/specs/travel.md, Decision 2): { t: "world", pack: <the world pack, or its JSON text> }.
@@ -1290,7 +1426,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     handlers.packData = (msg) => {
       if (!me.approved) return error("Waiting for the DM to let you in.");
       if (!allowPackData(me.id)) return error(LIMIT_MESSAGE);
-      const p = typeof msg.id === "string" ? table.packs.find((x) => x.id === msg.id) : undefined;
+      const p = typeof msg.id === "string" ? (me.role === "dm" ? table.packs : inUsePacks(table)).find((x) => x.id === msg.id) : undefined;
       if (!p) return error("That pack is not on this table.");
       conn.send(packDataMessage(me, p));
     };
@@ -1459,7 +1595,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const problems = step(() => scoped(t, () => lintMap(map)));
         if (problems.length) return `The map in this file is not one this game can play (${where}): ${cleanLabel(problems[0], 200)} Nothing was made.`;
       }
-      const sp = engine.apply(t, t.state, { type: "setPacks", packs: t.packs.map(({ id, version, hash }) => ({ id, version, hash })) }, SERVER_CTX);
+      const sp = engine.apply(t, t.state, { type: "setPacks", packs: inUsePacks(t).map(({ id, version, hash }) => ({ id, version, hash })) }, SERVER_CTX);
       if (!sp.ok) return SAVED_NOT_CARRIED;
       const dm = { role: "dm", userId: "trial-dm" }, player = { role: "player", userId: "trial-player" };
       const views = () => {
@@ -1499,7 +1635,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     if (heavy) return no(422, `${heavy} Nothing was made.`);
     // The packs, through the loader a DM's upload goes through. One that fails refuses the file: a game without its homebrew is not the game that was saved.
     if (file.packs.length > HOMEBREW_LIMITS.packs) return no(422, `This file holds ${file.packs.length} homebrew packs; a table holds at most ${HOMEBREW_LIMITS.packs}. Nothing was made.`);
-    const cleaned = cleanPacks(file.packs);
+    const cleaned = cleanStored(file.packs);
     if (cleaned.dropped.length) { const d = cleaned.dropped[0]; return no(422, `The homebrew pack "${cleanLabel(d.id, 60, "?")}" in this file was refused (${cleanLabel(d.reason, 200)}). Nothing was made.`); }
     // The pictures: kept, or left out and named. Nothing is stored yet.
     const pics = readPictures(file.assets, limits);
@@ -1510,7 +1646,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const files = new Map(keep.map((k) => [k.id, k]));
     let code = makeCode();
     while (taken(code)) code = makeCode();
-    const t = { code, state, packs: cleaned.packs, members: [], active: now() };
+    const t = { code, state, packs: cleaned.packs, members: [], active: now(), ...(file.homebrew === false && cleaned.packs.length && { homebrew: false }) };
     // The world, as a pack again and through `loadWorld` with the table's own homebrew lent (a monster of its packs may be named).
     let loaded = null, worldMissing = false;
     if (file.world !== null) {
@@ -1518,14 +1654,15 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       const wp = worldPack(file.world, files);
       if (wp.problem) return no(422, `${wp.problem} Nothing was made.`);
       let r;
-      try { r = scoped(t, () => loadWorld(wp.pack)); } catch { return no(422, "The world in this file could not be checked. Nothing was made."); }
+      // Checked with every pack of the file lent, switched off or not: the world was loaded while its packs were on.
+      try { r = scoped({ packs: cleaned.packs.map((p) => switched(p, true)) }, () => loadWorld(wp.pack)); } catch { return no(422, "The world in this file could not be checked. Nothing was made."); }
       if (!r.ok) return no(422, `The world in this file was refused. ${r.problems.slice(0, 3).map((x) => cleanLabel(x, 300)).join(" ")} Nothing was made.`);
       if (Reflect.has(Object.prototype, r.pack.world?.id)) return no(422, "The world in this file has an id every object has. Nothing was made.");
       if (r.pack.world.id !== file.world.id || r.pack.world.version !== file.world.version || (isRecord(state.world) && state.world.id !== r.pack.world.id)) return no(422, "The world in this file is not the one the game was played in. Nothing was made.");
       loaded = { r, wp };
     } else if (isRecord(state.world)) worldMissing = true;
     // The game on a copy: nothing of the file is kept if this throws.
-    const bad = carries({ code, state: structuredClone(state), packs: cleaned.packs, members: [] });
+    const bad = carries({ code, state: structuredClone(state), packs: cleaned.packs, members: [], homebrew: t.homebrew });
     if (bad) return no(422, bad);
     // From here the table is made. The pictures first (all or nothing), then the desk, then the table; a failure takes back what came before it.
     let stored = { ok: true, assets: {}, added: [] };
@@ -1590,8 +1727,14 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     // taken after the module is, and outside `scoped` (the table's packs change only while no overlay is installed). Until then they are lent to the
     // `campaign` action, which lints the module's markets against them.
     const { records: carried, overlay: lent } = vetCarried(prepared.unpacked.data?.homebrew ?? []);
-    const plan = carried.length ? addCarried(t.packs, carried, { loaded: cacheOf(t).loaded }) : null;
+    const plan = carried.length ? addCarried(t.packs, carried, { loaded: inUsePacks(t).length === t.packs.length ? cacheOf(t).loaded : undefined }) : null;
     if (plan && !plan.ok) return { status: 409, body: { error: plan.problems[0], problems: plan.problems } };
+    // A module that uses homebrew cannot come in while its pack, or the table's Homebrew, is switched off: the game would use what is off.
+    if (plan) {
+      const shut = t.homebrew === false && t.packs.length ? "Homebrew is switched off at this table. Switch it on in Homebrew packs, then add the module again."
+        : carried.map((r) => t.packs.find((p) => p.id === r.id)).filter((p) => p && !packOn(p)).map((p) => `This table has the module's pack "${p.id}" switched off. Switch it on in Homebrew packs, then add the module again.`)[0];
+      if (shut) return { status: 409, body: { error: shut, problems: [shut] } };
+    }
     const res = scoped(t, () => addModuleTo(t, m, prepared, asked, accept, carried.length ? lent : null));
     if (plan && res.status < 300) {
       if (plan.added.length) takeModulePacks(t, m, plan);
@@ -1600,17 +1743,19 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     return res;
   }
   function takeModulePacks(t, me, plan) {
-    const was = mark(t.state);
+    const was = mark(t.state), before = packsSeen(t);
     let r;
-    try { r = engine.apply(t, t.state, { type: "setPacks", packs: plan.packs.map((p) => ({ id: p.id, version: p.version, hash: p.hash })) }, { role: me.role, userId: me.id }); }
+    try { r = engine.apply(t, t.state, { type: "setPacks", packs: inUsePacks({ packs: plan.packs }).map((p) => ({ id: p.id, version: p.version, hash: p.hash })) }, { role: me.role, userId: me.id }); }
     catch (err) { putBack(t.state, was); crashed(t.code, "setPacks", me.role, err, { table: t, me, action: { type: "setPacks" } }); return; }
     if (!r.ok) { console.error(`Table ${t.code}: a module's packs could not be set in the game (${r.error})`); return; }
     t.packs = plan.packs;
+    delete t.homebrew;
     journal.reset(t, "packs");
     touch(t);
     save(t);
     broadcast(t, []);
-    for (const p of plan.added) tellPacks(t, { op: "add", id: p.id, version: p.version });
+    delete t.takenDown;
+    for (const p of plan.added) tellPacks(t, { op: "add", id: p.id, version: p.version }, before);
   }
   function addModuleTo(t, me, prepared, asked, accept, lent) {
     const { unpacked, read, lint, hash } = prepared;
@@ -1684,5 +1829,5 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   }
   // The DM put, replaced or removed the table's model pack (modelpack-http.js): each member of the table is sent their sheet if it is not what they were sent.
   const modelsChanged = (code) => { const t = tables.get(code); if (t) for (const m of t.members) tellModels(t, m); };
-  return { connect, modelsChanged, openSaved, openSavedCheck, setOwner, exportHistory, historyFailed, member, viewOf, keepsAsset, addModule, get: tableFor, has: (code) => taken(code), sweep, evict, size: () => tables.size, savedSize: () => tables.size + known.size, archivedSize: () => archivedCodes.size, activeSize: activeCount, stats };
+  return { connect, applyTakedowns, modelsChanged, openSaved, openSavedCheck, setOwner, exportHistory, historyFailed, member, viewOf, keepsAsset, addModule, get: tableFor, has: (code) => taken(code), sweep, evict, size: () => tables.size, savedSize: () => tables.size + known.size, archivedSize: () => archivedCodes.size, activeSize: activeCount, stats };
 }

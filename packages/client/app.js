@@ -56,7 +56,7 @@ import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
 import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords } from './tracker.js';
-import { initWaiting, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
+import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
 import { menuPlan } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
@@ -3858,7 +3858,14 @@ $('dm-auto').addEventListener('change', () => turnAlert());
 $('set-follow').onchange = (ev) => prefs.set('hextable.followTurn', ev.target.checked);
 $('lobby-about').onclick = (ev) => D.open('about', ev.currentTarget);
 $('splash-about').onclick = (ev) => D.open('about', ev.currentTarget);
-const renderAbout = () => { const html = aboutHTML({ stateVersion: VERSION, tableVersion: S?.version, buildLine: FB.buildLine() }); if ($('about').dataset.sig !== html) { $('about').dataset.sig = html; $('about').innerHTML = html; } };
+// The operator's address for take-down requests, asked of the server once, when About is first shown. Undefined until it answers.
+let contact, contactAsked = false;
+function askContact() {
+  if (contactAsked || $('about').hidden) return;
+  contactAsked = true;
+  fetch('./api/about', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => { contact = typeof j?.contact === 'string' ? j.contact : ''; renderAbout(); }).catch(() => { contactAsked = false; });
+}
+const renderAbout = () => { askContact(); const html = aboutHTML({ stateVersion: VERSION, tableVersion: S?.version, buildLine: FB.buildLine(), contact }); if ($('about').dataset.sig !== html) { $('about').dataset.sig = html; $('about').innerHTML = html; } };
 const setTheme = (id) => { if (!THEMES[id]) return; themeId = id; prefs.set('hextable.theme', themeId); applyTheme(); R.setTheme(THEMES[themeId]); };
 const ST = initSettings({ prefs, ui: UI, themeId: () => themeId, setTheme, look: (k, v) => { if (setLook(k, v)) R.setTheme(THEMES[themeId]); }, dice: DICE, repace: () => { TL.setPace(pace()); syncPlaying(); }, drawer: D, isDM, bars: () => { const st = TL.shown(); if (st) R.setState(shownState(st), []); } });
 // Where the drawer covers the map, a DM tool that asks for a tap on the map closes it first.
@@ -4410,11 +4417,13 @@ let asked = null, stillSince = null, stillTimer = 0;
 function stillWatch(code) {
   clearTimeout(stillTimer); stillTimer = 0;
   const line = $('lobby-waiting-still'); line.hidden = true; line.textContent = '';
-  if (!code) { stillSince = null; return; }
+  if (!code) { stillSince = null; homebrewSay(0); return; }
   if (stillSince?.code !== code) stillSince = { code, at: Date.now() };
   const after = stillAfter(location.search), say = () => { const t = stillLine(Date.now() - stillSince.at, after); line.textContent = t; line.hidden = !t; return !!t; };
   if (!say()) stillTimer = setTimeout(say, Math.max(0, after - (Date.now() - stillSince.at)));
 }
+// Under the code while waiting: that the table uses homebrew, as a count and no more (B15).
+function homebrewSay(n) { const line = $('lobby-waiting-homebrew'), text = homebrewLine(n); line.textContent = text; line.hidden = !text; }
 // The lobby after the server withdrew a request that was waiting: the code and the name are put back, and one button asks again.
 function lobbyWithdrawn() {
   const w = asked?.waiting ? asked : null; if (!w) return;
@@ -4516,8 +4525,9 @@ function start(transport, map = null) {
     SC.resync(); $('lobby').hidden = you.approved; if (you.approved) $('lobby-rejoining').hidden = true;
     $('lobby-code').value = ''; saveFront();                    // the code did its job
     if (you.approved) { asked = null; dropAsk(); } else { asked ??= { code: you.code, name: you.name }; asked.waiting = true; const s = savedSession(); if (s) keepAsk({ code: s.code, token: s.token, name: asked.name }); }       // #1889: noted for a reload (startflow.js keepAsk)
-    if (!you.approved) { $('lobby-remember').hidden = true; lobbyAt(['Join a table', `Table ${you.code}`, 'Waiting for the DM'], leaveWaiting); $('lobby-msg').textContent = `Table ${you.code}: waiting for the DM to let you in…`; lobbyWaiting(you.code); }
+    if (!you.approved) { $('lobby-remember').hidden = true; lobbyAt(['Join a table', `Table ${you.code}`, 'Waiting for the DM'], leaveWaiting); $('lobby-msg').textContent = `Table ${you.code}: waiting for the DM to let you in…`; lobbyWaiting(you.code); homebrewSay(you.packCount); }
   };
+  T.on.packCount = (n) => { if (!$('lobby-waiting').hidden) homebrewSay(n); };
   FB.attach(T);                 // feedback.js notes the actions sent and the answers (nothing else is read from the transport)
   T.start();
 }

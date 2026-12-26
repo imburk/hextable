@@ -7,16 +7,20 @@
 //   store.archive(code)   -> true when the table's save, undo history, journals and files are now under archive/<code>/
 //   store.restore(code)   -> true when they are back where they were
 //   store.repair()        -> finishes what a crash left half done (see below)
+//   store.takedowns()     -> the codes with a delete of packs waiting (DATA_DIR/ABC123.takedown.json, written by scripts/ops.mjs)
+//   store.takedown(code)  -> what it asks for: "all", or the pack ids; null when there is none or it cannot be read
+//   store.takedownDone(code, asked) -> the request is removed, unless it has since come to ask for something else
 //
-// Nothing here deletes a file. A move is a rename inside DATA_DIR (one volume, so it is atomic for each file), the save itself is moved
+// Nothing here deletes a file of a table (only a takedown request that has been done). A move is a rename inside DATA_DIR (one volume, so it is atomic for each file), the save itself is moved
 // last when archiving and last when restoring, so that at every moment the table is wholly where its save is or the save is still
 // where it was and the rest can be moved back. Where a name is already taken at the other end the file is left in place, never overwritten.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
 export const ARCHIVE_DIR = "archive";
 const CODE = /^[A-Z0-9]{6}$/;
 const SAVE = /^([A-Z0-9]{6})\.json$/;
+const TAKEDOWN = /^([A-Z0-9]{6})\.takedown\.json$/;
 
 export function createStore({ dir, log = (line) => console.error(line) }) {
   const root = join(dir, ARCHIVE_DIR);
@@ -45,14 +49,32 @@ export function createStore({ dir, log = (line) => console.error(line) }) {
     const dstAssets = toArchive ? join(kept(code), "assets") : join(dir, "assets", code);
     mkdirSync(dst, { recursive: true });
     for (const name of readdirSync(src)) {
-      if (!name.startsWith(`${code}.`) || name === `${code}.json`) continue;
+      if (!name.startsWith(`${code}.`) || name === `${code}.json` || TAKEDOWN.test(name)) continue;       // a request to the server stays where the server looks
       if (!existsSync(join(dst, name))) renameSync(join(src, name), join(dst, name));
     }
     if (existsSync(srcAssets)) { moveTree(srcAssets, dstAssets); tryRmdir(srcAssets); }
     if (existsSync(join(src, `${code}.json`)) && !existsSync(join(dst, `${code}.json`))) renameSync(join(src, `${code}.json`), join(dst, `${code}.json`));
   }
 
+  const request = (code) => join(dir, `${code}.takedown.json`);
+  const readRequest = (code) => {
+    if (!CODE.test(code) || !existsSync(request(code))) return null;
+    try {
+      const { packs } = JSON.parse(readFileSync(request(code), "utf8"));
+      return packs === "all" || (Array.isArray(packs) && packs.length && packs.every((x) => typeof x === "string")) ? packs : null;
+    } catch (err) { say(code, "takedown", err); return null; }
+  };
+
   return {
+    takedowns() {
+      try { return readdirSync(dir).map((n) => TAKEDOWN.exec(n)?.[1]).filter(Boolean); }
+      catch (err) { say("-", "takedowns", err); return []; }
+    },
+    takedown: readRequest,
+    takedownDone(code, asked) {
+      if (JSON.stringify(readRequest(code)) !== JSON.stringify(asked)) return;
+      try { unlinkSync(request(code)); } catch (err) { say(code, "takedown-done", err); }
+    },
     list() {
       const out = [];
       let names = [];

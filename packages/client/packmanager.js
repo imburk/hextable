@@ -56,8 +56,10 @@ export function createPackStore({ ask, changed = () => {}, isDM = () => false, n
   const asked = new Map();                 // hash -> when it was asked for
   const retried = new Set();               // hashes whose data failed its check once and was asked for again
   const trouble = new Map();               // hash -> why this page could not use the data
-  let overlay = null, key = '', info = { dropped: [], changed: null };
+  let overlay = null, key = '', info = { dropped: [], changed: null, off: false, notice: '' };
 
+  // Only the DM is sent a pack that is switched off, or a table whose Homebrew is off: the page reads it, and keeps it out of the game.
+  const on = (p) => !info.off && !p.off;
   const forget = (hash) => { retried.delete(hash); data.delete(hash); built.delete(hash); asked.delete(hash); trouble.delete(hash); };
   function sync() {
     // build what has data, ask for what has none
@@ -70,8 +72,8 @@ export function createPackStore({ ask, changed = () => {}, isDM = () => false, n
         else trouble.set(p.hash, r.problems[0] ?? 'The pack could not be loaded.');
       } else if (!asked.has(p.hash)) { asked.set(p.hash, now()); ask(p.id); }
     }
-    // the overlay is what the list names and the page has, in the list's order
-    const have = list.filter((p) => built.has(p.hash));
+    // the overlay is what the list names, has switched on (B15) and the page has, in the list's order
+    const have = list.filter((p) => on(p) && built.has(p.hash));
     const want = have.map((p) => p.hash).join(',');
     if (want === key) return;
     if (overlay) { try { uninstall(overlay); } catch (err) { console.warn(err); } overlay = null; }
@@ -85,8 +87,8 @@ export function createPackStore({ ask, changed = () => {}, isDM = () => false, n
   return {
     // The table's list: it replaces what was known. Data for a pack that is no longer listed is let go.
     packs(msg) {
-      list = (Array.isArray(msg.packs) ? msg.packs : []).filter((p) => plain(p) && typeof p.id === 'string' && typeof p.hash === 'string').map((p) => ({ id: p.id, name: String(p.name ?? p.id), version: p.version, hash: p.hash }));
-      info = { dropped: Array.isArray(msg.dropped) ? msg.dropped.filter(plain).map((d) => ({ id: d.id === null || d.id === undefined ? '' : String(d.id).slice(0, 60), reason: String(d.reason).slice(0, 400), held: d.held === true })) : [], changed: plain(msg.changed) ? msg.changed : null };
+      list = (Array.isArray(msg.packs) ? msg.packs : []).filter((p) => plain(p) && typeof p.id === 'string' && typeof p.hash === 'string').map((p) => ({ id: p.id, name: String(p.name ?? p.id), version: p.version, hash: p.hash, ...(p.enabled === false && { off: true }) }));
+      info = { dropped: Array.isArray(msg.dropped) ? msg.dropped.filter(plain).map((d) => ({ id: d.id === null || d.id === undefined ? '' : String(d.id).slice(0, 60), reason: String(d.reason).slice(0, 400), held: d.held === true })) : [], changed: plain(msg.changed) ? msg.changed : null, off: msg.homebrew === false, notice: typeof msg.notice === 'string' ? msg.notice.slice(0, 400) : '' };
       const keep = new Set(list.map((p) => p.hash));
       for (const h of [...data.keys(), ...built.keys(), ...asked.keys(), ...trouble.keys()]) if (!keep.has(h)) forget(h);
       for (const [h] of [...data].slice(0, Math.max(0, data.size - KEEP_DATA))) if (!keep.has(h)) forget(h);
@@ -112,7 +114,7 @@ export function createPackStore({ ask, changed = () => {}, isDM = () => false, n
     },
     // Everything is let go: the table is left (or a new one is started).
     clear() {
-      list = []; retried.clear(); data.clear(); built.clear(); asked.clear(); trouble.clear(); info = { dropped: [], changed: null };
+      list = []; retried.clear(); data.clear(); built.clear(); asked.clear(); trouble.clear(); info = { dropped: [], changed: null, off: false, notice: '' };
       if (overlay) { try { uninstall(overlay); } catch (err) { console.warn(err); } overlay = null; }
       key = '';
       changed();
@@ -184,7 +186,7 @@ export function refusalNode(e) {
   const more = (e?.problems ?? []).filter((x) => !String(e?.error ?? '').includes(String(x)));
   if (more.length) { box.append(el('p', 'pm-sub', 'What the checker found:')); const ul = el('ul'); for (const x of more) ul.append(el('li', '', String(x))); box.append(ul); }
   // A finished fight's conclusion names the monsters it was fought with, so a pack of theirs stays until the DM has dealt with it (DEBT T52).
-  if ((e?.blockers ?? []).some((x) => /^conclusion(\.|$| )/.test(String(x)))) box.append(el('p', 'pm-sub pm-hint', 'Close the last fight\u2019s summary first: it still names this pack\u2019s monsters. In the fight summary, publish it or choose to skip the rewards, then remove the pack again.'));
+  if ((e?.blockers ?? []).some((x) => /^conclusion(\.|$| )/.test(String(x)))) box.append(el('p', 'pm-sub pm-hint', 'Close the last fight\u2019s summary first: it still names this pack\u2019s monsters. In the fight summary, publish it or choose to skip the rewards, then try again.'));
   if (e?.blockers?.length) { box.append(el('p', 'pm-sub', 'It is still in use here:')); const ul = el('ul'); for (const x of e.blockers) ul.append(el('li', '', String(x))); box.append(ul); }
   return box;
 }
@@ -226,7 +228,7 @@ export function initPacks({ transport, isDM, toast, changed = () => {}, world = 
     const s = $('pm-summary'); if (!s) return;
     const l = store.list();
     const gone = store.info().dropped.length, w = isDM() ? worldHolds(world()) : null;
-    s.textContent = (l.length ? `${l.length} of ${HOMEBREW_LIMITS.packs}: ${l.map((p) => `${p.name} (version ${p.version})`).join(', ')}.` : `None in this ${where()} yet.`) + (gone ? ` ${gone} could not be loaded.` : '') + (w ? ` World atlas: ${w.name}.` : '');
+    s.textContent = (l.length ? `${l.length} of ${HOMEBREW_LIMITS.packs}: ${l.map((p) => `${p.name} (version ${p.version}${p.off ? ', switched off' : ''})`).join(', ')}.${store.info().off ? ' Homebrew is off at this table.' : ''}` : `None in this ${where()} yet.`) + (gone ? ` ${gone} could not be loaded.` : '') + (w ? ` World atlas: ${w.name}.` : '');
   }
   function shell() {
     if (overlayEl) return overlayEl;
@@ -277,6 +279,9 @@ export function initPacks({ transport, isDM, toast, changed = () => {}, world = 
     // the list
     const list = el('section'); list.append(el('h3', '', `This ${where()}'s packs (${store.list().length} of ${HOMEBREW_LIMITS.packs})`));
     if (!store.list().length) list.append(el('p', 'note', 'No packs yet. Choose a pack file below to read it and add it.'));
+    if (st.notice) list.append(el('p', 'pm-why pm-notice', st.notice));
+    // The table's Homebrew setting, over all its packs (B15). A solo game has no switches.
+    if (!solo() && isDM() && store.list().length) list.append(switchRow('Homebrew at this table', !st.off, 'pm-homebrew', (to) => send({ op: 'homebrew', on: to }, to ? 'Homebrew is on at this table.' : 'Homebrew is off at this table. The packs are kept.')), el('p', 'note', st.off ? 'Off: the table plays without any of these packs. They are kept, and players are told nothing of them.' : 'Switching off keeps the packs and takes them out of play. It waits until nothing in the game uses them.'));
     for (const p of store.list()) list.append(packCard(p));
     kids.push(list);
     // add
@@ -348,6 +353,7 @@ export function initPacks({ transport, isDM, toast, changed = () => {}, world = 
     const t = el('div'); t.append(el('strong', '', p.name), el('span', 'note', ` version ${p.version} · ${p.id}`));
     head.append(t);
     card.append(head);
+    if (!solo() && isDM()) card.append(switchRow(`Use ${p.name}`, !p.off, 'pm-switch', (to) => send({ op: 'switch', id: p.id, on: to }, to ? `“${p.name}” is switched on.${store.info().off ? ' Homebrew is still off at this table.' : ''}` : `“${p.name}” is switched off. It is kept.`), 'Use in play'));
     if (!p.doc) { card.append(el('p', 'note', p.trouble ? 'This page could not use it.' : `Loading its data from the ${where()}…`)); }
     else {
       card.append(el('p', 'note', `${counts(p.doc)}. Licence: ${p.doc.pack.license}.`));
@@ -362,6 +368,12 @@ export function initPacks({ transport, isDM, toast, changed = () => {}, world = 
     row.append(rm);
     card.append(row);
     return card;
+  }
+  // A labelled on/off switch: a button with the switch role, its state in words.
+  function switchRow(label, value, cls, flip, text = label) {
+    const b = button(`${text}: ${value ? 'On' : 'Off'}`, () => flip(!value), `${cls} pm-toggle`);
+    b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(value)); b.setAttribute('aria-label', label); b.disabled = busy;
+    return b;
   }
   async function remove(p) {
     if (armed !== p.id) { armed = p.id; clearTimeout(armTimer); armTimer = setTimeout(() => { armed = null; render(); }, 5000); message = null; return render(); }
@@ -499,7 +511,7 @@ export function initPacks({ transport, isDM, toast, changed = () => {}, world = 
     return d;
   }
   async function submit(p) {
-    await send({ op: p.op, pack: review.text }, p.op === 'add' ? `Added “${review.doc.pack.name}” to the ${where()}.` : `Updated “${review.doc.pack.name}” to version ${review.pack.version}.`, true);
+    await send({ op: p.op, pack: review.text }, `${p.op === 'add' ? `Added “${review.doc.pack.name}” to the ${where()}.` : `Updated “${review.doc.pack.name}” to version ${review.pack.version}.`}${store.info().off && store.list().length ? ' Homebrew is off at this table, so it is not in play yet.' : ''}`, true);
   }
   // One `pack` message, one answer in words. A refusal leaves the review where it is, so the file can be changed and tried again.
   async function send(msg, done, clearReview = false) {
@@ -519,11 +531,19 @@ export function initPacks({ transport, isDM, toast, changed = () => {}, world = 
     toast(`${gone.length === 1 ? 'A homebrew pack' : `${gone.length} homebrew packs`} could not be loaded, so this game plays without ${gone.length === 1 ? 'it' : 'them'}. Open Homebrew packs in the DM tab to see why.`);
   }
 
+  // What the operator's delete took (B15): said once, to everyone it is sent to.
+  let toldTaken = '';
+  function takenNotice() {
+    const n = store.info().notice;
+    if (n && n !== toldTaken) toast(n, false, 12000);
+    toldTaken = n;
+  }
+
   // ----- what the page uses -----
   return {
     attach(t) {
       store.clear();
-      t.on.packs = (m) => { store.packs(m); summary(); if (open) render(); soloNotice(m); };     // the list, or only what was dropped, may have changed without the overlay changing
+      t.on.packs = (m) => { store.packs(m); summary(); if (open) render(); soloNotice(m); takenNotice(); };     // the list, or only what was dropped, may have changed without the overlay changing
       t.on.packData = (m) => { if (store.packData(m)) t.flushUpdates?.(); };
       t.holdUpdates = () => store.waiting();
       section(); toldDrops = '';
