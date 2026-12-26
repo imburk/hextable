@@ -95,7 +95,7 @@ const notReset = (a) => a.stale !== 'reset' || fail('Put the place back as prepa
 function arriveNow(s, a, ctx, ev, how) {
   const ids = [...onTheWay(s)], j = closeJourney(s, ev), aboard = s.place !== ROAD ? s.place : null, { node, pin = null, entry = null } = j.to;
   staleCheck(s, ev);                                      // a place that went stale while they travelled is asked about before they come to it, as any is
-  arrive(s, { stale: a.stale, map: lent(s, node, ctx) }, ev, { to: node, ids, pin, entry, named: pinName(s, j.to) });
+  arrive(s, { stale: a.stale, map: lent(s, node, ctx) }, ev, { to: node, ids, pin, entry, named: spotOf(s, routeOf(s, j.route), j.dir, j.to) });
   if (aboard && parkedOf(s, aboard)) s.parked[aboard].at = node;      // the vessel lies where it brought them (Decision 8)
   routeKnown(s, { route: j.route });                      // travelled, so known (Decision 12)
   ev.push({ type: 'journeyEnded', route: j.route, how });
@@ -162,11 +162,11 @@ function waysOf(r) {
 function titleOf(s, end) {
   const k = knownOf(s), n = nodeOf(s, end.node), pin = end.pin ? (n?.pins ?? []).find((p) => p.id === end.pin) : null;
   if (!k?.nodes.includes(end.node)) return 'On the road';
-  // A pin's name only where they know the pin; else the place's, and on the map they cross, nothing.
-  const to = (pin && (k.pins[end.node] ?? []).includes(pin.id) && pin.name) || (end.node !== s.place && n?.name);
-  return to ? `On the road to ${to}` : 'On the road';
+  if (end.node === s.place) return pin && (k.pins[end.node] ?? []).includes(pin.id) && pin.name ? `On the road to ${pin.name}` : 'On the road';
+  return n?.name ? `On the road to ${n.name}` : 'On the road';
 }
-const pinName = (s, end) => (end.pin ? (nodeOf(s, end.node)?.pins ?? []).find((p) => p.id === end.pin)?.name : null) ?? null;
+// A way is named by where it goes on the map it is drawn on (#2187): between two spots of one map, by the pin it ends at; one that joins two places, by the place (null here). `titleOf` keeps the same rule.
+const spotOf = (s, r, dir, end) => (end.pin && r && waysOf(r)[dir]?.[0]?.node === end.node ? (nodeOf(s, end.node)?.pins ?? []).find((p) => p.id === end.pin)?.name : null) ?? null;
 // The picture of the navigation map they cross: the place in play's, or the nearest above it. They have been there or below it, so it is theirs to see.
 function pictureOf(s, id) {
   for (let at = id, n = 0; typeof at === 'string' && n < 16; at = nodeOf(s, at)?.parent, n++) { const x = nodeOf(s, at); if (x?.kind === 'nav' && typeof x.image === 'string') return x.image; }
@@ -240,7 +240,7 @@ export const handlers = {
     putPace(s);
     if (!vessel) roadScene(s, scene, ev);
     if (known) routeKnown(s, { route: r.id });            // a way to a place they know is one they know once they are on it (Decision 12)
-    ev.push({ type: 'journeyBegan', route: r.id, name: r.name ?? null, to: end.node, place: pinName(s, end) ?? placeName(s, end.node), ids: [...s.journey.travellers], pace, total, ...(vessel ? { aboard: r.aboard } : {}) });
+    ev.push({ type: 'journeyBegan', route: r.id, name: r.name ?? null, to: end.node, place: spotOf(s, r, dir, end) ?? placeName(s, end.node), ids: [...s.journey.travellers], pace, total, ...(vessel ? { aboard: r.aboard } : {}) });
     if (everyOf(r)) ev.push({ type: 'manual', actor: null, name: 'Encounters', partial: true, text: `${name[0].toUpperCase()}${name.slice(1)} has an encounter table (every ${r.encounters.every} minutes of travel). ${r.encounters.roll === 'dm' ? 'The journey stops at each check for you to roll it.' : `The engine rolls it${r.encounters.roll === 'open' ? ' in the open' : ', and tells you alone'}. It stops the journey when it finds something.`}` });
   },
 

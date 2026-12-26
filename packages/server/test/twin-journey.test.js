@@ -109,17 +109,38 @@ for (const [state, shown] of [["a route nobody was shown, to a place nobody know
   });
 }
 
-// #2187: a journey ends at a pin, and is named by it only for those who were told of the pin. Here they know the city and not the spot on it.
+// #2187: a way is named by a pin only between two spots of one map, and only for those who were told of the pin; one that joins two places is named by the place. Here they know the city and not the spot on it.
 const city = (w) => assert.equal(showPlace(w.state, { node: "port" }), null);
 const renamed = { hide: (w) => { w.pack.nodes.find((n) => n.id === "port").pins[0].name = "CANARY pin"; w.state.world.nodes.port.pins[0].name = "CANARY pin"; }, plain: () => {} };
 const bases = () => { const b = base(); return { ...b, setup(w) { b.setup(w); city(w); } }; };
 const clean = (res) => { for (const r of [res.plain, res.hidden]) for (const who of ["Pat", "Sam"]) assert.ok(!CANARY.test(JSON.stringify(r.raw[who]))); };
 
-test("setting out to a pin nobody was shown, in a place they know: the road is headed by the place, and the pin's name is told to no player (twin)", () => {
+test("setting out from another place to a pin nobody was shown: the road is headed by the place, and the pin's name is told to no player (twin)", () => {
   const res = twin({ ...bases(), steps: [dm({ type: "journey", route: "road" }), dm({ type: "journeyStep", hours: 3 }), { by: "Pat", send: { t: "history", types: ["journeyBegan", "journeyed"] } }] }, renamed);
   clean(res);
   assert.ok(JSON.stringify(res.hidden.raw.Pat).includes("On the road to The port city"), "they are told the place");
-  assert.ok(events(res.hidden, "dm", "journeyBegan").some((e) => e.place === "CANARY pin"), "the DM is told the pin: the hidden case happened");
+  assert.ok(events(res.hidden, "dm", "journeyBegan").some((e) => e.place === "The port city"), "set out for the place, not the spot in it");
+  assert.ok(CANARY.test(JSON.stringify(res.hidden.raw.dm)), "the hidden case happened");
+});
+
+test("setting out between two spots of one map to one nobody was shown: the road has no name for them (twin)", () => {
+  const b = base();
+  const spots = {
+    ...b,
+    setup(w) {
+      b.setup(w);
+      w.pack.nodes.find((n) => n.id === "port").pins.push({ id: "p-docks", at: [200, 200], name: "The docks" });
+      w.pack.routes.push({ id: "lane", node: "port", from: "p-tavern", to: "p-docks", mode: "foot", miles: 48 });
+      w.dm.say({ t: "world", pack: w.pack });
+      assert.equal(w.last("dm", "error")?.error, undefined);
+      w.must({ type: "loadMap", node: "port" }); w.must({ type: "jump", pin: "p-tavern" });
+    },
+  };
+  const hide = (w) => { w.state.world.nodes.port.pins.find((p) => p.id === "p-docks").name = "CANARY docks"; };
+  const res = twin({ ...spots, steps: [dm({ type: "journey", route: "lane" }), dm({ type: "journeyStep", hours: 3 })] }, { hide, plain: () => {} });
+  clean(res);
+  assert.ok(JSON.stringify(res.hidden.raw.Pat).includes('"On the road"'), "they are told only that they travel");
+  assert.ok(events(res.hidden, "dm", "journeyBegan").some((e) => e.place === "CANARY docks"), "the DM is told the spot: the hidden case happened");
 });
 
 test("a way being travelled to a spot nobody was shown is sent to no player, however it is written (twin)", () => {

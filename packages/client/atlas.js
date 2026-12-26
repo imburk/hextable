@@ -14,7 +14,7 @@ import { routeMiles } from './shared/travelrules.js';
 import { NAV_SCALES, ROUTE_MODES, TRAVEL_TERRAIN, worldFile, WORLD_LIMITS } from './shared/worldpack.js';
 import { escStrict as esc } from './esc.js';
 import { addFoe, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, terrainWords } from './fighthere.js';
-import { andList, atlasOf, awayWords, halted, daysText, endName, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, watchingText, waysOut, waysTo, wayMinutes } from './travel.js';
+import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, watchingText, waysOut, waysTo, wayMinutes, wayName } from './travel.js';
 
 const $ = (id) => document.getElementById(id);
 const PACES = ['slow', 'normal', 'fast'];
@@ -147,7 +147,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   }
   function journeyCard() {
     const j = at.journey, r = at.routes.find((x) => x.id === j.route), spot = travellerSpot(at, view, lastSeen), dm = isDM();
-    const to = j.to ? endName(at, j.to) : spot?.sure ? spot.to.name : null, f = Math.round((j.total ? j.done / j.total : 0) * 100), left = Math.max(0, j.total - j.done);
+    const to = j.to ? wayName(at, r, j.dir, j.to) : spot?.sure ? spot.to.name : null, f = Math.round((j.total ? j.done / j.total : 0) * 100), left = Math.max(0, j.total - j.done);
     const head = `<h3>${to ? `On the way to ${esc(to)}` : 'On the way'}</h3>
       <div class="at-bar" role="progressbar" aria-label="How far they are" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${f}"><i style="width:${f}%"></i></div>
       <p class="at-facts">${esc([r?.name, farText(j.done, j.total), j.pace ? `${PACE_WORDS[j.pace]} pace` : MODE_WORDS[r?.mode]].filter(Boolean).join(' · '))}</p>${dm && r && j.to ? unseenRow(r, j.dir, j.to) : ''}`;

@@ -1355,8 +1355,8 @@ of them count. A journey that moves the clock through `apply()` needs nothing mo
 
 ## Build notes: after the first hosted hand play (#2187)
 
-- **Names (Decisions 4 and 12).** A journey's end, a group and a character elsewhere are named by the pin, for whoever has that pin, else by the place as before. A player is sent a pin only once told of it, so the client reads the pins it has
-  (`travel.js` `endName`, `spotName`); the two names the engine sends are guarded there: the road scene's title (`journeys.js`) and a journey's `arrived` event (`view-events.js`).
+- **Names (Decisions 4 and 12).** A road is named by where it goes on the map it is drawn on: between two spots of one map by the pin ("to Highfort"), joining two places by the place ("to The port city") (`journeys.js` `spotOf`, `travel.js` `wayName`). Where a group or a character stands is
+  named by the pin, for whoever has it, else by the place (`travel.js` `spotName`). A player is sent a pin only once told of it; the two names the engine sends are guarded there: the road scene's title (`journeys.js`) and a journey's `arrived` event (`view-events.js`).
 - **What players do not know (Decision 12).** Nothing more is sent by itself. The set-out card and the journey card tell the DM "Your players don't know ... yet: they will only see that they travel", with a button that shows the pin (`atlasEdit { op: 'pin', do: 'show' }`).
   Shown on the way, the journey under way is sent from then on (`view-places.js` `routeList`), under the id its route keeps once travelled.
 - **The screens.** "Go in" has its own chips for those at the pin, sent as `who`; a pin with no place behind it offers "Take the party to <map>" before the party is on the atlas; no way is offered to the spot where all stand;

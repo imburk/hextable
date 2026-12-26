@@ -106,6 +106,8 @@ export function awayWords(scene) {
 }
 // The name of a way's end: the pin's where this reader has the pin (a player is sent only those they were told of), else the place's.
 export const endName = (at, end) => at.nodes[end?.node]?.pins.find((p) => p.id === end.pin)?.name ?? at.nodes[end?.node]?.name;
+// A way is named by where it goes on the map it is drawn on (#2187): between two spots of one map, by the pin it ends at; one that joins two places, by the place.
+export const wayName = (at, route, dir, end) => (route?.ends[dir]?.[0]?.node === end.node ? endName(at, end) : at.nodes[end.node]?.name);
 // Where those of `ids` (or everyone of the party there) stand in place `node`: the one pin they all stand at, by its name, else the place's name.
 export function spotName(at, node, ids = null) {
   const pins = new Set((at?.groups ?? []).filter((g) => g.node === node && (!ids || g.ids.some((id) => ids.includes(id)))).map((g) => g.pin));
@@ -116,7 +118,7 @@ export function spotName(at, node, ids = null) {
 export function unseenWay(at, route, dir, end) {
   const n = at.nodes[end?.node]; if (!n) return null;
   const pin = n.pins.find((p) => p.id === end.pin) ?? null;
-  if (!(n.known && (!pin || pin.known || route.ends[dir]?.[0]?.node !== end.node))) return { name: pin?.name ?? n.name, pin: pin && !pin.known ? pin.id : null };
+  if (!(n.known && (!pin || pin.known || route.ends[dir]?.[0]?.node !== end.node))) return { name: wayName(at, route, dir, end), pin: pin && !pin.known ? pin.id : null };
   // Between two spots of one map they are told of the way only with both: the one set out from may be unknown (the party stood at no pin).
   const from = typeof route.raw.node === 'string' ? n.pins.find((p) => p.id === route.ends[dir]?.[0]?.pin) : null;
   return from && !from.known ? { name: from.name, pin: from.id } : null;
@@ -192,7 +194,7 @@ export function waysOut(at) {
   for (const r of at.routes) for (const dir of ['to', 'back']) {
     const way = r.ends[dir];
     if (!way?.[0] || !way[1] || way[0].node !== at.here || !own(at.nodes, way[1].node) || at.nodes[way[1].node].gone) continue;
-    out.push({ route: r, dir, start: way[0], end: way[1], name: endName(at, way[1]) });
+    out.push({ route: r, dir, start: way[0], end: way[1], name: wayName(at, r, dir, way[1]) });
   }
   return out;
 }

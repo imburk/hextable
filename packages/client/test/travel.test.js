@@ -41,7 +41,7 @@ test('no world, or none a player knows of: no atlas', () => {
 test('at the keep: the DM has every pin and the way out; a player has the keep alone, and no way out', () => {
   const s = play({ type: 'loadMap', node: 'keep' }), dm = TR.atlasOf(s, true), pl = TR.atlasOf(player(s), false);
   assert.deepEqual(dm.nodes.continent.pins.map((p) => [p.id, p.known]), [['p-keep', true], ['p-port', false]]);
-  assert.deepEqual(TR.waysOut(dm).map((w) => [w.route.id, w.dir, w.name]), [['road', 'to', 'A tavern']]);      // by the pin it ends at, not the map (#2187)
+  assert.deepEqual(TR.waysOut(dm).map((w) => [w.route.id, w.dir, w.name]), [['road', 'to', 'The port city']]);
   const port = dm.nodes.continent.pins[1];
   assert.equal(TR.waysTo(dm, 'continent', port).length, 1, 'the road ends in the city below this pin');
   assert.equal(TR.wayMinutes(dm, TR.waysOut(dm)[0]), 960);
@@ -157,9 +157,15 @@ test('no way is offered to the spot where they all stand, and they are said to b
   assert.deepEqual(TR.journeysOut(TR.atlasOf(s, true)).filter((w) => w.route.id === 'lane').map((w) => w.name), ['A tavern']);
 });
 
-test('a journey that ends at a pin arrives there by its name, for the DM and for those who know the pin', () => {
-  const s = lane();
-  assert.ok(apply(s, { type: 'journey', route: 'lane' }, DM).ok);
-  const r = apply(s, { type: 'journeyEnd', arrive: 'now' }, DM);
-  assert.equal(r.events.find((e) => e.type === 'arrived').name, 'The docks');
+test('a way between two spots of one map is named by the pin it goes to; one that joins two places, by the place', () => {
+  const names = (s, route) => {
+    const out = apply(s, { type: 'journey', route }, DM), end = apply(s, { type: 'journeyEnd', arrive: 'now' }, DM);
+    return [out.events.find((e) => e.type === 'journeyBegan').place, end.events.find((e) => e.type === 'arrived').name];
+  };
+  assert.deepEqual(names(lane(), 'lane'), ['The docks', 'The docks']);
+  const keep = play({ type: 'loadMap', node: 'keep' });
+  const at = TR.atlasOf(keep, true), w = TR.waysOut(at)[0];
+  assert.equal(TR.unseenWay(at, w.route, w.dir, w.end).name, 'The port city');
+  const out = apply(keep, fillMap(keep, { type: 'journey', route: 'road' }, pack), DM), end = apply(keep, fillMap(keep, { type: 'journeyEnd', arrive: 'now' }, pack), { ...DM, nodeMap: (id) => nodeMapOf(keep, id, pack) });
+  assert.deepEqual([out.events.find((e) => e.type === 'journeyBegan').place, end.events.find((e) => e.type === 'arrived').name], ['The port city', 'The port city']);
 });
