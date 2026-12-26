@@ -34,6 +34,7 @@ import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './c
 import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing, isRing, pathMost, pathTap, ringCells, shapeArgs, pathWords, ringWords, shapeOptions, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
 import { usesFor, moveOptions, acShown, knownCover, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply, controllerOf, rollMode as attackRollMode } from './shared/engine.js';
+import { shelterWords, walledOff } from './walledoff.js';
 import { actionProfile, featureProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, baked, fitting, isWeapon, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
@@ -1763,7 +1764,8 @@ function actionAim(e, hl) {
   const how = aimHow(p.area, p.range), far = reachAim(e, hl, def.name, p.area, p.range);
   if (far) return { hint: far, go: false };
   mode.tapCasts = tapAgainCasts(true, caught, e, hostile);       // #2058
-  return { hint: aimed ? `${def.name} catches ${caught.length ? caught.map((x) => x.name).join(', ') : 'nobody'}${mode.pinned ? `. ${aimedWords(gridOf(S.map), mode.tapCasts)}` : ''}` : `${def.name}: ${how}`, go: aimed && hl.area.length > 0 };
+  const shelter = aimed ? shelterWords(walledOff(aimArea, S, e, def.name, p.area, p.area.range ?? 0, mode.aim, undefined, caught)) : '';       // #2202
+  return { hint: aimed ? `${def.name} catches ${caught.length ? caught.map((x) => x.name).join(', ') : 'nobody'}${shelter}${mode.pinned ? `. ${aimedWords(gridOf(S.map), mode.tapCasts)}` : ''}` : `${def.name}: ${how}`, go: aimed && hl.area.length > 0 };
 }
 
 // A feature's area being aimed (a mode of Breath Weapon: Cone or Line; T121 (1)): the area lit where the pointer or the last tap is, the names it catches, and the die waiting once it is marked.
@@ -2347,8 +2349,9 @@ function refresh() {
           mode.tapCasts = !!sp.area.choose || tapAgainCasts(sp.harmful, caught, e, hostile);       // #2058: a pick among those caught leaves the friends out
           // An area whose caster picks among those caught (Slow, Mass Cure Wounds): foes for a harmful one, friends for a kind one.
           if (sp.area.choose && aimed) mode.picked = caught.filter((x) => hostile(x, e) === sp.harmful).slice(0, spellMost(e, sp)).map((x) => x.id);
+          const shelter = aimed && !cubes && !path && !ring && !wall && sp.area.shape !== 'emanation' ? shelterWords(walledOff(aimArea, S, e, sp.name, sp.area, sp.range, mode.aim, undefined, areaCaught(aimArea, S, e, sp, mode.aim))) : '';       // #2202: who a wall keeps out
           const named = sp.area.choose ? (mode.picked ?? []).map(name) : caught.map((x) => x.name);
-          hint = cubes ? cubeWords(sp.name, (mode.cubes ?? []).length, cubeMost(sp), caught.map((x) => x.name), { why: cubeSt.why, loose: cubeSt.loose }) : path ? pathWords(sp.name, hexes.length, pathMost(sp), mode.pathWhy || shapeWhy) : ring ? (shapeWhy ? `${sp.name}: ${shapeWhy}` : ringWords(sp.name, named)) : wall ? wallWords(sp.name, mode, named) : aimed ? `${sp.name} ${sp.area.choose ? 'affects' : 'catches'} ${named.length ? named.join(', ') : 'nobody'}${mode.pinned ? `. ${aimedWords(gridOf(S.map), mode.tapCasts)}` : ''}` : `${sp.name}: ${how}`;
+          hint = cubes ? cubeWords(sp.name, (mode.cubes ?? []).length, cubeMost(sp), caught.map((x) => x.name), { why: cubeSt.why, loose: cubeSt.loose }) : path ? pathWords(sp.name, hexes.length, pathMost(sp), mode.pathWhy || shapeWhy) : ring ? (shapeWhy ? `${sp.name}: ${shapeWhy}` : ringWords(sp.name, named)) : wall ? wallWords(sp.name, mode, named) : aimed ? `${sp.name} ${sp.area.choose ? 'affects' : 'catches'} ${named.length ? named.join(', ') : 'nobody'}${shelter}${mode.pinned ? `. ${aimedWords(gridOf(S.map), mode.tapCasts)}` : ''}` : `${sp.name}: ${how}`;
           if (wall && !mode.tapCasts) hint = wallFriendWords(hint.split('. ')[0]);
           go = aimed && hexes.length > 0 && !((path || ring) && shapeWhy) && !(cubes && cubeSt.bad);
           if (cubes && cubeSt.bad) hl.areaBad = true;
