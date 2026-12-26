@@ -130,6 +130,66 @@ for (const [name, mine, ids] of [['an unrelated pack', ember, ['ember', 'gatehou
   });
 }
 
+const party = () => made().data.pregens.map((p) => ({ sheet: structuredClone(p.sheet) }));
+const records = () => structuredClone([...(rows.get('hextable-modules') ?? new Map()).values()]);
+const SAVE = 'hextable.solo';
+
+test('solo: starting again from a module whose pack was since updated is refused, and the record the saved game uses stays', async () => {
+  forget();
+  assert.equal((await T.startFromModule(made(), { party: party() })).ok, true);
+  const a = page(), newer = pack(); newer.pack.version = 2;
+  await a.t.packOp({ t: 'pack', op: 'update', pack: newer });
+  T.flushSaves(); a.store.clear();
+  const before = records();
+  assert.equal(before.length, 1);
+  const r = await T.startFromModule(made(), { party: party() });
+  assert.equal(r.ok, false);
+  assert.match(r.problems[0], /a pack of that id with other contents/);
+  assert.deepEqual(records(), before);
+});
+
+test('solo: a start that fails later keeps the record that was there, as it was, and forgets one it made itself', async () => {
+  forget();
+  const fail = () => { throw new Error('No.'); };
+  assert.equal((await T.startFromModule(made(), { party: party(), then: fail })).ok, false);
+  assert.deepEqual(records(), []);
+  assert.equal((await T.startFromModule(made(), { party: party() })).ok, true);
+  const before = records();
+  assert.equal((await T.startFromModule(made(), { party: party(), alias: 'another-name', then: fail })).ok, false);
+  assert.deepEqual(records(), before);
+});
+
+test('solo: the packs are written when a window takes the new game, not before', async () => {
+  forget();
+  assert.equal((await T.startFromModule(made(), { party: party() })).ok, true);
+  assert.equal(mem.get(T.SOLO_PACKS_KEY), undefined, 'a window that is refused the save has changed no packs');
+  const a = page();
+  assert.deepEqual(JSON.parse(mem.get(T.SOLO_PACKS_KEY)).map((p) => p.id), ['gatehouse']);
+  assert.deepEqual(a.seen.errors, []);
+  a.store.clear();
+});
+
+test('solo: packs that cannot be kept when the game is taken are said, and the saved game stays', async () => {
+  for (const [spoil, words] of [
+    [() => { const set = globalThis.localStorage.setItem; globalThis.localStorage.setItem = (k, v) => { if (k === T.SOLO_PACKS_KEY) throw new Error('full'); set(k, v); }; return () => { globalThis.localStorage.setItem = set; }; }, /could not keep the module's homebrew packs/],
+    [() => { const data = pack({ items: [] }); mem.set(T.SOLO_PACKS_KEY, JSON.stringify([{ id: 'gatehouse', version: 1, hash: hashOf(data), data }])); return () => {}; }, /a pack of that id with other contents/],       // another window kept one meanwhile
+  ]) {
+    forget();
+    const old = page(); old.t.send({ type: 'setHp', actor: 'fighter', hp: 3 }); T.flushSaves(); old.store.clear();
+    assert.equal((await T.startFromModule(made(), { party: party() })).ok, true);
+    const undo = spoil();
+    const a = page();
+    await new Promise((res) => setTimeout(res, 30));            // the first update waits for the saved timeline
+    undo();
+    assert.equal(a.seen.errors.length, 1, String(words));
+    assert.match(a.seen.errors[0], words);
+    assert.equal(a.seen.state.entities.fighter?.hp, 3, 'the saved game is the one played');
+    assert.deepEqual(records(), [], 'the module made for the game that was not taken is forgotten');
+    a.store.clear();
+    assert.ok(mem.get(SAVE));
+  }
+});
+
 test('hosted: the same module begins with its hero', () => {
   const dir = mkdtempSync(join(tmp, 'table-'));
   const assets = createAssets({ dir: join(dir, 'assets') });
