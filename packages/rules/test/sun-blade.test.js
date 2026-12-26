@@ -305,3 +305,20 @@ test("a sheet that arrives saying a blade is lit that is not worn or not attuned
   assert.equal(sheetItem(s).attuned, true);
   assert.deepEqual(kept(hero(s)), [undefined, undefined, true]);
 });
+
+test("saved games: a druid saved in Wild Shape gets the blade's feature; a Monk gets the proficiency Shortswords give", () => {
+  // a version 36 save: no feature of the item, and attacks with no `off`
+  const bare = (s) => { const h = hero(s); h.feats = h.feats.filter((f) => f.id !== "item-i1"); delete h.light; s.version = 36; return JSON.parse(JSON.stringify(s)); };
+  const druid = { name: "Ven", class: "druid", level: 5, subclass: "land", abilities: A, skills: ["nature", "perception"], choices: { "primal-order": "warden" },
+    weapons: ["quarterstaff"], items: [structuredClone(BLADE)] };
+  const s = field(druid);
+  ok(apply(s, { type: "feature", actor: "hero", feature: "wild-shape", form: "wolf" }, DM));
+  const d = migrate(bare(s));
+  assert.ok(hero(d).form && hero(d).feats.some((f) => f.id === "item-i1" && f.own));
+  const monk = { name: "Ana", class: "monk", level: 5, subclass: "open-hand", abilities: { ...A, dex: 16, wis: 14 }, skills: ["acrobatics", "insight"], items: [structuredClone(BLADE)] };
+  const m = field(monk);
+  delete blade(m).off;      // the plain longsword a Monk has no training with, as the old record had it
+  assert.deepEqual([blade(m).untrained, blade(m).bonus], [true, 3]);
+  const n = migrate(bare(m));
+  assert.deepEqual([blade(n).trained, blade(n).untrained, blade(n).bonus, blade(n).off], [true, undefined, 3 + 3 + 2, undefined]);
+});
