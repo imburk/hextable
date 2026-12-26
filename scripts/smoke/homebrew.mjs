@@ -1078,8 +1078,11 @@ export async function itemMaker(browser, url, label, opts, tag) {
       };
       await run.do('the DM opens the form beside Make a spell; Save on an empty form says what is missing and keeps nothing', async () => {
         await open(page, url); await playSolo(page); await calm(page);
-        await openTab(page, 'dm'); await waitShown(page, '#ib-open'); await press('#ib-open'); await waitShown(page, '#ib');
+        await openTab(page, 'dm'); await waitShown(page, '#ib-open'); await page.locator('#ib-open').scrollIntoViewIfNeeded(); await shot(page, `item-tools-${tag}`);
+        const h = await page.$eval('#ib-open', (b) => b.getBoundingClientRect().height); if (h < 43.5) throw new Error(`Make a magic item is ${h}px tall`);
+        await press('#ib-open'); await waitShown(page, '#ib');
         await fits('the empty form'); await shot(page, `item-empty-${tag}`);
+        if ((await page.textContent('#ib .sb-general')).trim()) throw new Error(`an untouched form says: ${await page.textContent('#ib .sb-general')}`);
         await press('#ib-save');
         const t = await page.$$eval('#ib .sb-err', (l) => l.filter((x) => !x.hidden).map((x) => x.textContent).join(' | '));
         if (!/Name is empty/.test(t) || !/Description needs text/.test(t) || await saved()) throw new Error(t);

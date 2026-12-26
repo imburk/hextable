@@ -69,7 +69,8 @@ const packIn = (entry) => /^homebrew:(.+)$/.exec(entry.source ?? '')?.[1] ?? 'pa
 // lists something for the DM; else `auto`.
 export function itemTier(entry) {
   const auto = { ...entry, tier: 'auto' };
-  if (lintItem(auto, packIn(entry)).some((x) => x.endsWith('marked auto but gives nothing the engine applies'))) return 'manual';
+  // Asked with a plain name and description: the linter stops at a name or a description not yet written, before it says what the item gives.
+  if (lintItem({ ...auto, name: 'Unnamed Working', text: 'x' }, packIn(entry)).some((x) => x.endsWith('marked auto but gives nothing the engine applies'))) return 'manual';
   return (entry.activate ?? []).some((u) => byHand(u?.effects)) || readEntry('item', auto).doesNot.length ? 'assist' : 'auto';
 }
 // The entry as it would be saved. Two things the DM (or the author of the pack) may say that the fields cannot show: the description says more than the boxes (`assist`,
@@ -175,7 +176,7 @@ function baseControl(e, ui) {
   const kind = e.base?.armour !== undefined || (e.category === 'armor' && e.wear === 'armour') ? 'armour' : 'weapon';
   const value = e.base?.[kind], pool = kind === 'armour' ? CONTENT.armour : CONTENT.weapons;
   const how = value === undefined ? '' : Array.isArray(value) ? 'list' : value;
-  const opts = [['', 'Nothing (not one of these)'], ['any', kind === 'armour' ? 'Any armor, picked when given' : 'Any weapon, picked when given'], ...(kind === 'weapon' ? [['melee', 'Any melee weapon']] : []), ['list', 'Only the ones ticked']];
+  const opts = [['', 'Nothing'], ['any', kind === 'armour' ? 'Any armor' : 'Any weapon'], ...(kind === 'weapon' ? [['melee', 'Any melee one']] : []), ['list', 'Ticked ones']];
   const out = [ui.select('base', 'Made from', how, opts, (v) => { if (!v) delete e.base; else e.base = { [kind]: v === 'list' ? [] : v }; }, true)];
   if (Array.isArray(value)) {
     const ids = [...new Set([...Object.keys(pool).filter((id) => pool[id].category !== 'shield'), ...value])], ticks = el('div', 'sb-checks');

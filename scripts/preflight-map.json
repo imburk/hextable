@@ -2174,5 +2174,24 @@
       "homebrew-choice"
     ],
     "why": "the spell builder writes each sentence of the linter under its field by the sentence's own words, and offers the lists of shapes.js; its smoke runs in homebrew-choice (#2172)"
+  },
+  {
+    "when": [
+      "packages/client/homebrewitem.js",
+      "packages/client/homebrew.js",
+      "packages/client/homebrewcards.js",
+      "packages/rules/src/content/shapes.js",
+      "packages/rules/src/content/schema.js",
+      "packages/rules/src/content/reader.js",
+      "packages/rules/src/content/srd52/magic-items.js"
+    ],
+    "tests": [
+      "packages/rules/test/homebrew-item-builder.test.js",
+      "packages/rules/test/homebrew-builder.test.js"
+    ],
+    "smoke": [
+      "homebrew-choice"
+    ],
+    "why": "the item builder is the spell builder's screen with its own sections: it copies the SRD's +N items and potion, places the linter's sentences by their words and takes its tier from the reader; its smoke runs in homebrew-choice (#2205)"
   }
 ]
