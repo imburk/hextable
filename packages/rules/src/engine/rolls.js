@@ -278,7 +278,7 @@ export function deathSave(s, e, ev) {
     const h = inspireReroll(s, e, ev, { kind: 'save', r: [r1, r2], mode, total, fails: true, luck });
     if (h) { [r1, r2] = h.r; d = pick(); total = d + m.add + all.add + more.total; }
   }
-  if (d === 20 && healBarred(s, e)) noRegain(e, ev);      // "you regain 1 Hit Point": it can't, and the roll counts as neither
+  if (d === 20 && healBarred(s, e)) { noRegain(e, ev); e.death.s++; }      // "you regain 1 Hit Point": it can't; the roll is still 10 or more, a success
   else if (d === 20) { e.hp = 1; delete e.cond.unconscious; e.death = { s: 0, f: 0 }; }
   else if (d === 1) e.death.f += 2;
   else if (total >= 10) e.death.s++;

@@ -109,7 +109,7 @@ test("Chill Touch: a natural 20 on a death save gives no Hit Point back", () => 
     if (!events.some((e) => e.type === "deathSave" && e.roll === 20)) continue;
     assert.equal(t.entities.fighter.hp, 0);
     assert.ok(t.entities.fighter.cond.unconscious);
-    assert.deepEqual(t.entities.fighter.death, { s: 0, f: 0 });
+    assert.deepEqual(t.entities.fighter.death, { s: 1, f: 0 });
     return;
   }
   assert.fail("no natural 20");
