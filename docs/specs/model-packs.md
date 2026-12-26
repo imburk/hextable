@@ -232,6 +232,20 @@ gains `items: { key: index }`, made from that player's own view: what the party'
   (`app.js`) asks with it left out, so a file only a foe's weapon needs is not put on the server: a DM on a second device, without the pack, sees that foe's fist empty.
 - **Hosted tables.** The `models` frame (`tables.js`, `tellModels`) carries `items` when the sheet has it, and no key when it has none, so a pack with no items sends the frame it always did.
 
+### Weapon attacks (#2208)
+
+- **The manifest.** `attacks` (the pack's, and a model's own, whose lines win): weapon id or `unarmed-strike` to a clip name or `{ one, two?, thrown? }`, 200 lines at most. A model's `moves` names a line of `rigs`
+  with more clips; `phone: { attack }` is a phone's one clip. The pack's `phoneItem` names a model. A pack without these keys has the same hash, sheet and frame as before. A `moves` file that is refused leaves its
+  model without it (`packReport`'s `noMoves`).
+- **The event.** `attack` carries `weapon` (the record's weapon, so a magic weapon is the one it is made from; `unarmed-strike`) and `use` (`one`, `two`, `thrown`). A spell attack and a stat block's attack carry neither.
+  **A viewer who does not hold the attacker's record** is sent them only where the attack's name already says the weapon (it holds the rules' own name of it, or is Unarmed Strike): `Longsword +1` yes, `Sun Blade` and any
+  homebrew weapon no (`view-events.js`, `weaponTold`). The client reads a stat block's weapon from the attack's name (`weaponNamed`): a Skeleton's `Shortbow` plays `Bow`, and nothing more is sent for it.
+- **The sheet.** A model's line gains `attacks` (merged), `moves` (an index in `rigs`) and `phone`, each only when there is one. A player's `attacks` has the rules' own weapons, `unarmed-strike` and what the party carries, so a
+  line for a homebrew weapon only a foe holds is not told. `phoneItem` travels as `items['*']`, so the `models` frame needs no new key; it is there when a creature whose hands are told carries a weapon.
+- **Drawing.** `strikeOf` (modelpack.js): a model with none of the three keys plays `shoot` or `attack` as before. On a PC the weapon's line, else the closest move by `ATTACK_MOVES`, else `attack`. A phone plays `phone.attack` or `attack`,
+  near and far, puts `items['*']` in a hand for any weapon, and never asks for a `moves` file. A PC asks for `moves` after the model is drawn; until it has come the closest clip of the model's own plays.
+- **The checker** lists, for each figure, the moves its lines ask for that it lacks and what plays instead, and a `phone.attack` that is not in its main file.
+
 ## Stages (three jobs; each file list is the job's `**Files:**`)
 
 | Stage | What | Files | Done when |

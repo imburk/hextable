@@ -83,6 +83,23 @@ A flat zip of the GLB files and one `models.json`. File names are lower case: le
 The rest of `models.json` (clips, which creature gets which model) is in [model-packs.md](../specs/model-packs.md), Decision 1. Limits for any one file: 4 MB, 20,000 triangles counting all four hands,
 pictures of 2048 by 2048 at most and inside the file. No Draco, meshopt or KTX2 compression.
 
+## Attacks for each weapon
+
+A figure may play its own move for each weapon. The clips go in the figure's file, or in a second file that only a computer loads (`moves`, a line of `rigs`); a phone plays one move for every weapon.
+
+```json
+"rigs": { "mira-attacks": "mira-attacks.glb" },
+"attacks": { "dagger": { "one": "Stab", "thrown": "Throw" }, "longsword": { "one": "Slash", "two": "BigSlash" }, "maul": "BigSmash", "unarmed-strike": "Punch" },
+"phoneItem": "phone-weapon",
+"models": { "mira": { "file": "mira.glb", "moves": "mira-attacks", "phone": { "attack": "Slash" } }, "phone-weapon": { "file": "phone-weapon.glb" } }
+```
+
+- `attacks` goes on the pack, and may go on a model too, whose lines win. A line is a clip name, or `{ "one", "two", "thrown" }`; a missing `two` or `thrown` uses `one`, which must be there.
+- `moves` adds clips; a name the figure's own file already has stays the figure's own. `phone.attack` must be in the figure's own file (left out, a phone plays `attack`).
+- `phoneItem` is the one model a phone puts in a hand for any weapon. Shields and lights keep their `byItem` lines.
+- The clip names the game can stand in for each other are `Slash Smash Stab Thrust Flail Whip BigSlash BigSmash Spear Sweep Staff Throw ThrowSpear Bow Crossbow HandCrossbow Sling Blowgun Punch Shove OffHand ShieldBash Claw`.
+  A figure that lacks one plays the closest it has, and at the end its `attack` clip. The check below says which each figure lacks and what plays instead.
+
 ## Check before sending
 
 1. Each figure lists the four hand names, spelled exactly.
