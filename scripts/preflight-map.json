@@ -2174,5 +2174,28 @@
       "homebrew-choice"
     ],
     "why": "the spell builder writes each sentence of the linter under its field by the sentence's own words, and offers the lists of shapes.js; its smoke runs in homebrew-choice (#2172)"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/resolve.js",
+      "packages/rules/src/engine/hitspells.js",
+      "packages/rules/src/engine/attacks.js",
+      "packages/rules/src/view-events.js"
+    ],
+    "tests": [
+      "packages/rules/test/e23-replay.test.js",
+      "packages/rules/test/starters-built-golden.test.js",
+      "packages/rules/test/no-world-golden.test.js",
+      "packages/rules/test/e23-hostile-cast.test.js",
+      "packages/rules/test/companions-brain-history.test.js",
+      "packages/rules/test/companions-brain-replay.test.js",
+      "packages/rules/test/ai-casting-replay.test.js",
+      "packages/rules/test/riding-c6b.test.js",
+      "packages/rules/test/valley-squares.test.js",
+      "packages/rules/test/order-turns.test.js"
+    ],
+    "smoke": [],
+    "why": "#2208: goldens and replays compare the `attack` event field by field or by hash; a new field of it is taken out there before the compare (never re-recorded)",
+    "pattern": "type: ?['\"]attack['\"]|weaponSaid"
   }
 ]

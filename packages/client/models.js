@@ -322,17 +322,20 @@ export class Puppet {
     if (!c) return null;
     const clip = this.entry.clips.get(c.name);
     if (!clip) return null;
-    let a = this.actions.get(c.name);
-    if (!a) { a = this.mixer.clipAction(clip); this.actions.set(c.name, a); }
-    return { a, reverse: c.reverse, clip, speed: (this.def.speeds?.[beat] ?? 1) };
+    return { a: this.#actionOf(c.name, clip), reverse: c.reverse, clip, speed: (this.def.speeds?.[beat] ?? 1) };
+  }
+  // The action of a clip, kept by name; one made for an earlier clip of the name (a second file of clips since replaced) is made again.
+  #actionOf(name, clip) {
+    let a = this.actions.get(name);
+    if (a && a.getClip() !== clip) { if (a !== this.cur) a.stop(); a = null; }
+    if (!a) { a = this.mixer.clipAction(clip); this.actions.set(name, a); }
+    return a;
   }
   // A clip by its own name (a weapon's move), at the speed of `attack`.
   #named(name) {
     const clip = this.entry.clips.get(name);
     if (!clip) return null;
-    let a = this.actions.get(name);
-    if (!a) { a = this.mixer.clipAction(clip); this.actions.set(name, a); }
-    return { a, reverse: false, clip, speed: this.def.speeds?.attack ?? 1 };
+    return { a: this.#actionOf(name, clip), reverse: false, clip, speed: this.def.speeds?.attack ?? 1 };
   }
   // An attack with the clip of this name, once, then the base again; as `once`.
   strike(name) {
@@ -450,19 +453,24 @@ export class Models {
     return this.rigs.get(name);
   }
   // The model's second file of clips (`moves`), on anything but a phone, asked for once the model is drawn: its clips join the model's, and a name the model already has stays the model's own.
+  // A later sheet may name another file (the DM loaded the pack again with it mended): what came from the earlier one goes when the new one has come, or at once when there is none.
   // Until it has come, and where it can't be had, an attack plays the closest clip the model itself has. A file that was not there is asked again later (the DM may still be sending it), ten times at most.
   #moves(def, e) {
-    if (this.phone || !def.moves || e.moves === def.moves || e.movesBusy) return;
+    const of = def.moves;
+    if (this.phone || e.moves === of || e.movesBusy) return;
+    const drop = () => { for (const n of e.extra ?? []) e.clips.delete(n); e.extra = new Set(); e.moves = undefined; };
+    if (!of) { drop(); return; }
     if (e.movesFailed && (e.movesFailed.of === def.moves) && (e.movesFailed.n >= 10 || this.now() - e.movesFailed.at < (e.movesFailed.n < 3 ? 1500 : 60000))) return;
     e.movesBusy = true;
-    this.#rig(def.moves).then((anims) => {
+    this.#rig(of).then((anims) => {
       e.movesBusy = false;
       if (this.gone) return;
-      for (const c of anims) { c.tracks = c.tracks.filter((t) => !SLOT_MOVES.test(t.name)); if (!e.clips.has(c.name)) e.clips.set(c.name, c); }
-      e.moves = def.moves;
+      drop();
+      for (const c of anims) { c.tracks = c.tracks.filter((t) => !SLOT_MOVES.test(t.name)); if (!e.clips.has(c.name)) { e.clips.set(c.name, c); e.extra.add(c.name); } }
+      e.moves = of;
     }, (err) => {
       e.movesBusy = false;
-      e.movesFailed = { of: def.moves, n: err?.fetchFailed ? (e.movesFailed?.n ?? 0) + 1 : 10, at: this.now() };
+      e.movesFailed = { of, n: err?.fetchFailed ? (e.movesFailed?.n ?? 0) + 1 : 10, at: this.now() };
     });
   }
   async #load(id, def, e) {
