@@ -104,6 +104,21 @@ export function awayWords(scene) {
   return road[1] ? { head: `On the way to ${road[1]}`, text: 'The party is on the road. The DM leads the journey.' }
     : { head: 'On the road', text: 'The party is on the road. Where they are going is not on your map yet.' };
 }
+// The name of a way's end: the pin's where this reader has the pin (a player is sent only those they were told of), else the place's.
+export const endName = (at, end) => at.nodes[end?.node]?.pins.find((p) => p.id === end.pin)?.name ?? at.nodes[end?.node]?.name;
+// Where those of `ids` (or everyone of the party there) stand in place `node`: the one pin they all stand at, by its name, else the place's name.
+export function spotName(at, node, ids = null) {
+  const pins = new Set((at?.groups ?? []).filter((g) => g.node === node && (!ids || g.ids.some((id) => ids.includes(id)))).map((g) => g.pin));
+  return at ? endName(at, { node, pin: pins.size === 1 ? [...pins][0] : null }) : undefined;
+}
+// The DM's `at`: null when the players see where the way `dir` of `route` to `end` goes, else { name, pin: the pin that showing would tell them of, or null }. The engine's own rule (engine/journeys.js): a way
+// to a place they know is theirs once on it, and between two spots of one map only when they know the pin it goes to.
+export function unseenWay(at, route, dir, end) {
+  const n = at.nodes[end?.node]; if (!n) return null;
+  const pin = n.pins.find((p) => p.id === end.pin) ?? null;
+  if (n.known && (!pin || pin.known || route.ends[dir]?.[0]?.node !== end.node)) return null;
+  return { name: pin?.name ?? n.name, pin: pin && !pin.known ? pin.id : null };
+}
 // From the top down to `id`.
 export function pathTo(at, id) {
   const out = [];
@@ -175,8 +190,7 @@ export function waysOut(at) {
   for (const r of at.routes) for (const dir of ['to', 'back']) {
     const way = r.ends[dir];
     if (!way?.[0] || !way[1] || way[0].node !== at.here || !own(at.nodes, way[1].node) || at.nodes[way[1].node].gone) continue;
-    const pin = way[1].pin ? at.nodes[way[1].node].pins.find((p) => p.id === way[1].pin) : null;
-    out.push({ route: r, dir, start: way[0], end: way[1], name: way[1].node === at.here && pin ? pin.name : at.nodes[way[1].node].name });
+    out.push({ route: r, dir, start: way[0], end: way[1], name: endName(at, way[1]) });
   }
   return out;
 }
@@ -184,7 +198,11 @@ export function waysOut(at) {
 const short = (at, w) => w.start.node === w.end.node && (wayMinutes(at, w) ?? Infinity) <= DAY_MINUTES;
 // Those that lead to (or below) pin `pin` of map `mapId`.
 export const waysTo = (at, mapId, pin) => journeysOut(at).filter((w) => endPin(at, mapId, w.end)?.id === pin.id && (w.end.node !== at.here || w.end.pin === pin.id));
-export const journeysOut = (at) => waysOut(at).filter((w) => !short(at, w));
+// No way is offered to the spot where they all stand.
+export function journeysOut(at) {
+  const pins = new Set(at.groups.filter((g) => g.node === at.here).map((g) => g.pin)), all = pins.size === 1 ? [...pins][0] : null;
+  return waysOut(at).filter((w) => !short(at, w) && !(all && w.end.node === at.here && w.end.pin === all));
+}
 // The minutes of a way at a pace, or null when the DM must give the hours. `speed` is the slowest flyer's.
 export function wayMinutes(at, way, { pace = 'normal', against = false } = {}) {
   const r = way.route.raw, nav = own(at.nodes, r.node) ? at.nodes[r.node] : null, pin = (e) => nav?.pins.find((p) => p.id === pinId(e));
@@ -198,7 +216,7 @@ export const paced = (way) => hasPace(way.route.raw);
 // The band over the table for a player whose characters are all somewhere else (Decision 5), or '' for anyone else.
 export function watchingText(S) {
   const w = S?.watching; if (!w) return '';
-  const at = S.atlas?.nodes ?? {}, name = (id) => at[id]?.name, mine = andList(list(w.at).map(name).filter(Boolean)), here = name(S.atlas?.here);
+  const at = atlasOf(S, false), name = (id) => spotName(at, id) ?? S.atlas?.nodes?.[id]?.name, mine = andList(list(w.at).map(name).filter(Boolean)), here = name(S.atlas?.here);
   const yours = `Your characters are ${mine ? `at ${mine}` : 'somewhere else'}.`;
   if (w.mode === 'off') return `${yours} The table is ${here ? `at ${here}` : 'elsewhere'} for now.`;
   const party = Object.values(S.entities ?? {}).filter((e) => e.side === 'party' && !e.dead).map((e) => e.name);

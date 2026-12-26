@@ -6,6 +6,7 @@ import { acShown, controllerOf, mod, passive } from './shared/engine.js';
 import { SKILLS } from './shared/content/schema.js';
 import { CONTENT, SPELLS } from './shared/content/index.js';
 import { ROAD } from './shared/places.js';
+import { atlasOf, spotName } from './travel.js';
 import { skillBonus, nice } from './classes.js';
 import { classTitle } from './buildsheet.js';
 import { featuresHtml } from './features.js';
@@ -16,16 +17,17 @@ export const atWords = (name) => (name ? `At ${name.replace(/^The /, 'the ')}` :
 
 // Every party creature elsewhere: [{ id, e, node, where, effects }], by place as the viewer may know it. `dm`: the state is the DM's own.
 export function awayList(S, dm) {
-  const out = [];
+  const out = [], at = atlasOf(S, dm);
+  // By the pin they stand at, where this reader knows it (travel.js).
+  const stands = (node, id) => atWords(spotName(at, node, [id]) ?? (dm ? S.world?.nodes : S.atlas?.nodes)?.[node]?.name);
   if (dm) {
     for (const [node, rec] of Object.entries(S?.parked ?? {})) {
       if (node === S.place) continue;
-      const where = node === ROAD ? 'On the road' : atWords(S.world?.nodes?.[node]?.name);
-      for (const e of Object.values(rec?.entities ?? {})) if (e.side === 'party') out.push({ id: e.id, e, node, where, entities: rec.entities, effects: rec.effects ?? [] });
+      for (const e of Object.values(rec?.entities ?? {})) if (e.side === 'party') out.push({ id: e.id, e, node, where: node === ROAD ? 'On the road' : stands(node, e.id), entities: rec.entities, effects: rec.effects ?? [] });
     }
   } else {
     const entities = Object.fromEntries(Object.entries(S?.away ?? {}).map(([id, a]) => [id, a.record]));      // a companion's master is among them
-    for (const [id, a] of Object.entries(S?.away ?? {})) out.push({ id, e: a.record, node: a.node, where: atWords(S.atlas?.nodes?.[a.node]?.name), entities, effects: [] });
+    for (const [id, a] of Object.entries(S?.away ?? {})) out.push({ id, e: a.record, node: a.node, where: stands(a.node, id), entities, effects: [] });
   }
   return out;
 }

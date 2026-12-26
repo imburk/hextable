@@ -41,7 +41,7 @@ test('no world, or none a player knows of: no atlas', () => {
 test('at the keep: the DM has every pin and the way out; a player has the keep alone, and no way out', () => {
   const s = play({ type: 'loadMap', node: 'keep' }), dm = TR.atlasOf(s, true), pl = TR.atlasOf(player(s), false);
   assert.deepEqual(dm.nodes.continent.pins.map((p) => [p.id, p.known]), [['p-keep', true], ['p-port', false]]);
-  assert.deepEqual(TR.waysOut(dm).map((w) => [w.route.id, w.dir, w.name]), [['road', 'to', 'The port city']]);
+  assert.deepEqual(TR.waysOut(dm).map((w) => [w.route.id, w.dir, w.name]), [['road', 'to', 'A tavern']]);      // by the pin it ends at, not the map (#2187)
   const port = dm.nodes.continent.pins[1];
   assert.equal(TR.waysTo(dm, 'continent', port).length, 1, 'the road ends in the city below this pin');
   assert.equal(TR.wayMinutes(dm, TR.waysOut(dm)[0]), 960);
