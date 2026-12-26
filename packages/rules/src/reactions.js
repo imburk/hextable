@@ -36,7 +36,7 @@
 // Pure: no I/O, no randomness here.
 import { CONTENT, SPELLS } from './content/index.js';
 import { handsFull, isUnarmed, steadiest } from './weapons.js';
-import { incapacitated } from './modifiers.js';
+import { incapacitated, modifiers } from './modifiers.js';
 import { SIZES } from './content/schema.js';
 import { heroOfNobody, ownerOf, resistLeft, steering } from './engine/shared.js';
 import { mayAskHit } from './hitchoices.js';
@@ -104,6 +104,7 @@ export function opportunityAttack(o, s = null) {
 // records, the one `steadiest` picks.
 export function opportunityAttacks(o, s = null) {
   if (o.bond?.noAttack) return [];
+  if (s && modifiers(s, o, 'opportunity').autoFail) return [];      // Shocking Grasp, Staggering Blow: it can't make them now (the walk and the monster AI both ask here)
   if (o.actions) return o.actions.filter((a) => !a.multiattack && a.target?.creature?.reach && a.effects[0]?.attack === 'melee');
   const a = steadiest(o, (o.attacks ?? []).filter((x) => x.type === 'melee' && !handsFull(s, o, x)), s);
   return a ? [a] : [];

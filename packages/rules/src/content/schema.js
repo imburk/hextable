@@ -231,7 +231,7 @@ export const OPS = ['add', 'set', 'min', 'max', 'advantage', 'disadvantage', 'au
   'duplicates',
   // `mul` (Haste: "the target's Speed is doubled"): only `{ on: 'speed', op: 'mul', value: 2 }`, a modifier step. A Speed is worked out as its own number, plus what is added (or what is set), and then multiplied; modifiers.js `speedOf`.
   'mul',
-  // `deny` (#1074): only `{ on: 'invisible', op: 'deny' }`, a modifier step: "can't benefit from the Invisible condition" (modifiers.js `denied`).
+  // `deny` (#1074): `{ on: 'invisible', op: 'deny' }`, a modifier step: "can't benefit from the Invisible condition" (modifiers.js `denied`); and (#2195) `{ on: 'healing', op: 'deny' }`: "can't regain Hit Points" (Chill Touch; modifiers.js `healBarred`).
   'deny'];
 // Situations the engine knows how to test. All tags in a `when` list must hold.
 // A save against magic that puts a creature to sleep (a save step's `sleep`, #1617): any such magic (a Symbol of Sleep), or the Sleep spell, whose own words also name creatures immune to Exhaustion.
@@ -392,9 +392,9 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
   if (m.on === 'senses' && !(stepOk && m.op === 'set' && Number.isInteger(m.value) && m.value >= 5 && m.value <= 240 && m.value % 5 === 0 && m.scope?.sense !== undefined && Object.keys(m).length === 4)) say('a modifier on senses is a modifier step `{ on: "senses", op: "set", value: <5 to 240 feet, a multiple of 5>, scope: { sense } }`');
   // `deny` (Faerie Fire, Starry Wisp, Shining Smite: "can't benefit from the Invisible condition"): only `{ on: 'invisible', op: 'deny' }`, as a modifier step, on the creature that is denied.
   if (m.on === 'invisible' && !((m.op === 'immune' && Object.keys(m).length === 2) || (m.op === 'deny' && stepOk && Object.keys(m).length === 2))) say('a modifier on invisible is `{ on: "invisible", op: "immune" }` (the creature sees Invisible creatures and objects as if they were visible) or, as a modifier step, `{ on: "invisible", op: "deny" }` (the creature gets no benefit from the Invisible condition while the effect lasts)');
-  if (m.op === 'deny' && m.on !== 'invisible') say('`deny` is for the hook invisible: `{ on: "invisible", op: "deny" }`');
-  // `healing` (#1367, Beacon of Hope): only a modifier step `{ on: 'healing', op: 'max' }`: healing dice count at their highest while the effect lasts.
-  if (m.on === 'healing' && !(stepOk && m.op === 'max' && Object.keys(m).length === 2)) say('a modifier on healing is a modifier step `{ on: "healing", op: "max" }`: healing the creature regains counts its dice at their highest while the effect lasts');
+  if (m.op === 'deny' && m.on !== 'invisible' && m.on !== 'healing') say('`deny` is for the hooks invisible and healing: `{ on: "invisible", op: "deny" }` or `{ on: "healing", op: "deny" }`');
+  // `healing` (#1367, Beacon of Hope; #2195, Chill Touch): only a modifier step `{ on: 'healing', op: 'max' | 'deny' }`: healing dice count at their highest, or the creature can't regain Hit Points, while the effect lasts.
+  if (m.on === 'healing' && !(stepOk && (m.op === 'max' || m.op === 'deny') && Object.keys(m).length === 2)) say('a modifier on healing is a modifier step `{ on: "healing", op: "max" }` (healing the creature regains counts its dice at their highest while the effect lasts) or `{ on: "healing", op: "deny" }` (the creature cannot regain Hit Points while it lasts)');
   // `leap` (Jump): only a modifier step `{ on: 'leap', op: 'set', value: <5 to 40 feet, a multiple of 5> }`.
   if (m.on === 'leap' && !(stepOk && m.op === 'set' && Number.isInteger(m.value) && m.value >= 5 && m.value <= 40 && m.value % 5 === 0 && Object.keys(m).length === 3)) say('a modifier on leap is a modifier step `{ on: "leap", op: "set", value: <5 to 40 feet, a multiple of 5> }`: once on each of its turns the creature may leap that far for 10 feet of movement');
   // `mul` (Haste): only a modifier step `{ on: 'speed', op: 'mul', value: 2 }`: every Speed the creature has is doubled for as long as the effect lasts.
@@ -1021,6 +1021,8 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       if (!DAMAGE_TYPES.includes(step.type) && step.type !== 'chosen') say(`unknown damage type "${step.type}"`);
       // `times` of a step an object runs (a trap's trigger or use, #1523) may be dice instead: the darts of Poisoned Darts, "1d3 darts, each 1d6". It is rolled for each creature the steps reach, when that creature's damage is rolled (effects.js `rollDamage`: after its save, so a save that holds rolls none), #1577.
       if (step.times !== undefined && !((isInt(step.times) && step.times > 0) || (seen.objectOk && typeof step.times === 'string' && /^[1-9]\d*d[1-9]\d*$/.test(step.times) && step.times.split('d').reduce((n, d) => n * Number(d), 1) <= 10))) say(seen.objectOk ? '`times` must be a positive whole number, or plain dice (like 1d3) of at most 10 in all' : '`times` must be a positive whole number');
+      // `explode: true` (#2195, Sorcerous Burst): each die that shows its highest number adds one more of the same size, which may do the same, up to as many as the caster's spellcasting ability modifier (effects.js `rollDamage`). Only a spell attack's `onHit`: its damage is rolled for one target, by a caster.
+      if (step.explode !== undefined && !(step.explode === true && seen.spellHit && step.times === undefined && step.withHit === undefined)) say('`explode` is true, on a damage step in the `onHit` of a spell attack, with no `times` or `withHit`');
       // `withHit: true` (docs/specs/on-hit.md, Decision 2): rolled with the damage of the attack that was just hit, and doubled on a Critical Hit.
       if (step.withHit !== undefined) {
         if (step.withHit !== true) say('`withHit` is true or left out');
@@ -1358,8 +1360,10 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       const wasFail = seen.failOk;
       seen.failOk = kind === 'save' && branch === 'onFail';
       const wasNested = seen.nested;
+      const wasHit = seen.spellHit;
+      seen.spellHit = kind === 'attack' && step.kind === 'spell' && branch === 'onHit';
       seen.nested = true;      // a step under another is not one of the spell's own list (a `light` step with `to: "caster"` is laid once for the cast, from that list alone)
-      lintSteps(step[branch], say, seen, under || branch === 'onZero' || branch === 'onKill', inMonster); seen.inTurn = wasTurn; seen.saveWin = wasWin; seen.failOk = wasFail; seen.nested = wasNested;
+      lintSteps(step[branch], say, seen, under || branch === 'onZero' || branch === 'onKill', inMonster); seen.inTurn = wasTurn; seen.saveWin = wasWin; seen.failOk = wasFail; seen.nested = wasNested; seen.spellHit = wasHit;
     }
     seen.inAttack = was;
   }
@@ -4472,7 +4476,7 @@ export function budgetTable(packs, limits = HOMEBREW_LIMITS) {
 // homebrew.md, Decision 6, has shapes.js derive them in B2. A shape of `null` keys has its keys checked by the
 // linter already (a map of skills, of states, of levels); its values are walked for the shapes below.
 const STEP_KEYS = {
-  attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'around', 'half', 'advantageIf', 'types', 'sleep', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
+  attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'around', 'half', 'advantageIf', 'types', 'sleep', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit', 'explode'],
   heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS, 'whileIn', 'cureSave', 'whileCond', 'dominate'], modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'],
   reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], weaponAttack: [], nextHit: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces', 'object', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [],
   summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: ['named'], glyph: [], portal: [], noCast: [],
@@ -5167,7 +5171,7 @@ const HOMEBREW_TYPES_BASE = ({
   states: { '*': 'o' }, 'trait[]': { '*': 'o' }, 'monsterCastGroup[]': { '*': 'o' }, 'phase[]': { '*': 'o' }, 'legendaryOption[]': { '*': 'o' }, 'action[]': { '*': 'o' }, 'modifier[]': { '*': 'o' }, 'trigger[]': { '*': 'o' }, 'use[]': { '*': 'o' }, 'activate[]': { '*': 'o' }, 'attackEntry[]': { '*': 'o' }, 'feature[]': { '*': 'o' }, 'option[]': { '*': 'o' }, 'speciesFeature[]': { '*': 'o' }, 'speciesOption[]': { '*': 'o' }, 'lineageOption[]': { '*': 'o' },
   'step.attack': { attack: 's', kind: 's', bonus: 'i', advantageIf: 's[]', onHit: 'a', onMiss: 'a' },
   'step.save': { save: 's', dc: 'i', around: 'i', half: 'b', advantageIf: 's[]', types: 'o', sleep: 's', onFail: 'a', onSuccess: 'a' },
-  'step.damage': { damage: 'd', type: 's', times: 'i|d', onZero: 'a', onKill: 'a', withHit: 'b' },
+  'step.damage': { damage: 'd', type: 's', times: 'i|d', onZero: 'a', onKill: 'a', withHit: 'b', explode: 'b' },
   'step.heal': { heal: 'd|o', addMod: 'b', atLeast: 'i' }, 'step.maxHp': { maxHp: 'o' }, 'step.abilityDrop': { abilityDrop: 'o' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
   'step.condition': { condition: 's', ends: 'o', escape: 'i|o', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b', whileIn: 'b', cureSave: 's', whileCond: 's', dominate: 'b' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's', whileCond: 's', allies: 'i' },
   'step.move': { move: 'i|s', dir: 's', largest: 's', reaction: 'b' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },

@@ -496,6 +496,11 @@ export function healsMax(s, e) {
   return null;
 }
 
+// Is the creature unable to regain Hit Points (Chill Touch: `{ on: 'healing', op: 'deny' }`, #2195)? engine/rolls.js asks it wherever Hit Points are regained.
+export function healBarred(s, e) {
+  return !!e && sources(s, e).some((src) => src.modifiers.some((m) => m.on === 'healing' && m.op === 'deny'));
+}
+
 // Does a lasting effect let the creature walk on this surface (Water Walk: `{ on: 'surface', op: 'immune', scope: { surface: 'water' } }`)? Only water is known so far.
 export function walksOn(s, e, surface = 'water') {
   for (const src of sources(s, e)) for (const m of src.modifiers) if (m.on === 'surface' && m.op === 'immune' && m.scope?.surface === surface) return true;

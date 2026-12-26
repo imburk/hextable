@@ -13,7 +13,7 @@ import { concentrationLost, effectsOf, endEffect, endPart, ON, savedBy, sourceDi
 import { apart, FT, submerged, under } from '../space.js';
 import { canSee, COVER, coverOf, sees } from '../sight.js';
 import { canReact, INSPIRATION, instruction, reactionsOf, RESISTANCE } from '../reactions.js';
-import { bounded, breathOf, conditionDef, conditionName, conditionPhrase, finds, gathering, countsFor, healsMax, immuneTo, incapacitated, lendCounted, modifiers, realState, speedOf, untrainedGear, wardName } from '../modifiers.js';
+import { bounded, breathOf, conditionDef, conditionName, conditionPhrase, finds, gathering, countsFor, healBarred, healsMax, immuneTo, incapacitated, lendCounted, modifiers, realState, speedOf, untrainedGear, wardName } from '../modifiers.js';
 import { derive } from '../derive.js';
 import { ask, askDM, castAbilOf, ownerOf, current, dying, fail, hostile, inFight, living, mod, resistLeft, rollDice, rolledOf, up } from './shared.js';
 import { baked, weaponKey } from '../imbue.js';
@@ -278,7 +278,8 @@ export function deathSave(s, e, ev) {
     const h = inspireReroll(s, e, ev, { kind: 'save', r: [r1, r2], mode, total, fails: true, luck });
     if (h) { [r1, r2] = h.r; d = pick(); total = d + m.add + all.add + more.total; }
   }
-  if (d === 20) { e.hp = 1; delete e.cond.unconscious; e.death = { s: 0, f: 0 }; }
+  if (d === 20 && healBarred(s, e)) { noRegain(e, ev); e.death.s++; }      // "you regain 1 Hit Point": it can't; the roll is still 10 or more, a success
+  else if (d === 20) { e.hp = 1; delete e.cond.unconscious; e.death = { s: 0, f: 0 }; }
   else if (d === 1) e.death.f += 2;
   else if (total >= 10) e.death.s++;
   else e.death.f++;
@@ -314,6 +315,7 @@ const noAmount = (t, amount, what, ev, f) => {
   ev.push({ type: 'manual', actor: f?.actor ?? t.id, name: f?.src?.name ?? what, partial: true, text: `${what} for ${t.name} has no amount the engine can work out, so none was applied. The DM applies it.` });
   return true;
 };
+const noRegain = (t, ev) => { ev.push({ type: 'note', id: t.id, text: `${t.name} can't regain Hit Points now, so the healing does nothing` }); };
 // `f`, from an effect step, is its frame: a spell's healing says which spell (`f.src.spell`), for spellHealed below.
 // Healing at its highest (Beacon of Hope, `{ on: 'healing', op: 'max' }`, #1367: "regains the maximum number of Hit Points possible from any healing"): healing that was rolled (`r` has its dice) counts each
 // die at its highest number, its bonus added as rolled, whatever path rolled it (a spell's or a potion's step, a feature, a Hit Point Die). The faces say so (`max: true`, as Overchannel's do) and a note says it in
@@ -327,8 +329,10 @@ function maximized(s, t, amount, r) {
   if (!(top > amount)) return null;
   return { amount: top, r: { ...r, dice } };
 }
-export function heal(s, t, amount, ev, r = null, f = null) {
+export function heal(s, t, amount, ev, r = null, f = null, byDM = false) {
   if (noAmount(t, amount, 'Healing', ev, f)) return;
+  // Chill Touch (#2195): "it can't regain Hit Points", from any source in the game. `byDM`: the DM's Heal and Set HP are not the creature regaining them, and a `revive` step gives the Hit Points it brings the dead back with.
+  if (!byDM && healBarred(s, t)) { noRegain(t, ev); return; }
   const most = maximized(s, t, amount, r);
   if (most) ({ amount, r } = most);
   const was = Math.max(0, t.hp);
@@ -1002,7 +1006,7 @@ export function revive(s, t, step, ev, f) {
   delete f.unrevived;
   t.dead = false; delete t.diedAt; t.hp = 0;
   ev.push({ type: 'note', id: t.id, ...(f.actor ? { actor: f.actor } : {}), text: `${name}: ${t.name} returns to life` });
-  heal(s, t, step.revive === 'max' ? t.maxHp : Math.min(step.revive, t.maxHp), ev, null, f);
+  heal(s, t, step.revive === 'max' ? t.maxHp : Math.min(step.revive, t.maxHp), ev, null, f, true);
   ev.push({ type: 'manual', actor, name, partial: true, text: `${name} brought ${t.name} back. The engine cannot tell whether ${t.name} died of old age (which the spell cannot undo) or lacks body parts (which it does not restore), and it does not take the diamond worth 300 GP or more that the spell consumes. The DM checks those: if the revival should not have worked, undo this cast; and the DM takes the diamond from the party's gear.` });
 }
 

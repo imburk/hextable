@@ -28,7 +28,7 @@ const fight = (s) => ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 
 const lint = (d) => lintEntry("spells", d, { strict: false });
 const HAS_MANUAL = (d) => JSON.stringify(d.effects).includes('"manual"');
 
-test("the four that stay manual (Levitate moved to assist, #1338; True Strike to auto, #1971) are still one honest manual step, and the six that moved lint clean and are assist", () => {
+test("the four that stay manual (Levitate moved to assist, #1338; True Strike to auto, #1971) are still one honest manual step, and of the six that moved five are still assist", () => {
   for (const id of ["dragons-breath", "alter-self", "blink", "elementalism"]) {
     const d = SPELLS[id].def;
     assert.equal(d.tier, "manual", id); assert.equal(d.effects.length, 1, id); assert.ok(d.effects[0].manual, id);
@@ -36,7 +36,8 @@ test("the four that stay manual (Levitate moved to assist, #1338; True Strike to
   // True Strike moved to auto with the `weaponAttack` step (#1971): true-strike.test.js plays it.
   assert.equal(SPELLS["true-strike"].def.tier, "auto");
   assert.ok(SPELLS["true-strike"].def.effects.every((x) => "weaponAttack" in x));
-  for (const id of ["sorcerous-burst", "expeditious-retreat", "stinking-cloud", "holy-aura", "mass-heal", "power-word-heal"]) {
+  assert.equal(SPELLS["sorcerous-burst"].def.tier, "auto");      // #2195: exploding dice (vocabulary-must5.test.js)
+  for (const id of ["expeditious-retreat", "stinking-cloud", "holy-aura", "mass-heal", "power-word-heal"]) {
     const d = SPELLS[id].def;
     assert.equal(d.tier, "assist", id); assert.deepEqual(lint(d), [], id);
     assert.ok(HAS_MANUAL(d), `${id}: something stays with the DM`); assert.match(d.text, /DM/, id);
@@ -55,10 +56,10 @@ test("Sorcerous Burst: a ranged spell attack for 1d8 of the chosen type, more di
     const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "sorcerous-burst", target: g.id, choice: "thunder" }, DM));
     const dmg = r.events.find((e) => e.type === "damage" && e.target === g.id) ?? r.events.find((e) => e.type === "damage");
     assert.ok(r.events.some((e) => e.type === "attack"), "an attack roll");
-    assert.ok(r.events.some((e) => e.type === "manual"), "the DM is told about the exploding dice");
+    assert.ok(!r.events.some((e) => e.type === "manual"), "nothing is left to the DM");
     assert.ok(dmg, `level ${level} hit`);
-    assert.equal(dmg.dtype, "thunder"); assert.deepEqual(dmg.dice.map((x) => x.sides), Array(+dice[0]).fill(8), `${dice} rolled`);
-    assert.ok(g.hp < 300, "it took damage"); assert.ok(300 - g.hp <= 8 * +dice[0], `${dice}: at most ${8 * +dice[0]} before any extra d8`);
+    assert.equal(dmg.dtype, "thunder"); assert.ok(dmg.dice.length >= +dice[0] && dmg.dice.every((x) => x.sides === 8), `${dice} rolled, and more for each 8`);
+    assert.ok(g.hp < 300, "it took damage"); assert.ok(300 - g.hp <= 8 * dmg.dice.length, `${dice}: no more than its dice`);
   }
   const m = field(), mg = spawn(m, "goblin-warrior", 6, 0); mg.ac = 1000;
   m.entities.wizard.spells.push("sorcerous-burst"); fight(m); turnOf(m, "wizard");
