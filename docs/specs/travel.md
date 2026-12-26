@@ -1352,3 +1352,13 @@ of them count. A journey that moves the clock through `apply()` needs nothing mo
   stock maps of W7 are to be flagged as they are made.
 - **Modules.** A module's map may say `daylight` on a level or a region (`adventure.js`, `docs/adventures.md`). The Flooded Mill does not, and plays as before.
 - **The DM's screen** has the choice in the editor's Level and Room tools and in Sight and light, with "Night outdoors" beside it.
+
+## Build notes: after the first hosted hand play (#2187)
+
+- **Names (Decisions 4 and 12).** A journey's end, a group and a character elsewhere are named by the pin, for whoever has that pin, else by the place as before. A player is sent a pin only once told of it, so the client reads the pins it has
+  (`travel.js` `endName`, `spotName`); the two names the engine sends are guarded there: the road scene's title (`journeys.js`) and a journey's `arrived` event (`view-events.js`).
+- **What players do not know (Decision 12).** Nothing more is sent by itself. The set-out card and the journey card tell the DM "Your players don't know ... yet: they will only see that they travel", with a button that shows the pin (`atlasEdit { op: 'pin', do: 'show' }`).
+  Shown on the way, the journey under way is sent from then on (`view-places.js` `routeList`), under the id its route keeps once travelled.
+- **The screens.** "Go in" has its own chips for those at the pin, sent as `who`; a pin with no place behind it offers "Take the party to <map>" before the party is on the atlas; no way is offered to the spot where all stand;
+  DM tools have a row "Atlas and travel" (the atlas, or the box where one is begun); the holding map is not announced; a scene ends above the die.
+

@@ -27,7 +27,8 @@ test('every DM control is on one of the screens; only what waits for the DM is a
   // The "Waiting for you" row (#844) is what waits for the DM, so it may sit above the list too. So may the DM override (#1733), the one block of tools that unstick a game:
   // it is above the list so the die and DM tools reach it in two taps (test/dmoverride.test.js pins its ids).
   // And the four everyday tools (#2143), which only open a place further down.
-  for (const id of top) assert.ok(/^(dm|dm-quick|dmq-add|dmq-roll|dmq-room|dmq-hurt|dm-table|dm-fallen|dm-fallen-open|dm-rewards|dm-rewards-open|dm-waiting-ul|dm-waiting-li|dm-waiting|dm-waiting-n|dm-waiting-says|dm-override|dmo-h|dmo-who|dmo-amt|dmo-heal|dmo-dmg|dmo-full|dmo-move|dmo-cond|dmo-cond-set|dmo-cond-clear|dmo-skip|dmo-undo|dmo-window)$/.test(id), `${id} is above the list of screens`);
+  // And "Atlas and travel" (#2187), a row of its own that opens the atlas, so it is found without opening a screen.
+  for (const id of top) assert.ok(/^(dm|dm-quick|dmq-add|dmq-roll|dmq-room|dmq-hurt|dm-table|dm-fallen|dm-fallen-open|dm-rewards|dm-rewards-open|dm-travel-ul|dm-travel|dm-waiting-ul|dm-waiting-li|dm-waiting|dm-waiting-n|dm-waiting-says|dm-override|dmo-h|dmo-who|dmo-amt|dmo-heal|dmo-dmg|dmo-full|dmo-move|dmo-cond|dmo-cond-set|dmo-cond-clear|dmo-skip|dmo-undo|dmo-window)$/.test(id), `${id} is above the list of screens`);
   // After the last screen closes, nothing but the panel's own end.
   const tail = dm.slice(dm.lastIndexOf('</div>') + 6).trim();
   assert.equal(tail, '</section>', 'no section sits outside the screens, where it would always show');
