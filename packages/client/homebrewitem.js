@@ -85,8 +85,8 @@ export function finishItem(draft, pack, id = null, base = null) {
 }
 
 // ---------- the linter's sentences ----------
-// The spells a use may cast from this pack: the game's, and the pack's own.
-export const spellsFor = (pack) => Object.values(CONTENT.spells).filter((s) => !s.id.startsWith('hb-') || s.id.startsWith(`hb-${pack}-`));
+// The spells a use may cast from this pack: the game's, and the pack's own. Matched by the pack a spell names, not by how its id starts (pack `p` is not pack `p-q`).
+export const spellsFor = (pack) => Object.values(CONTENT.spells).filter((s) => !s.id.startsWith('hb-') || s.source === `homebrew:${pack}`);
 const bare = (line) => String(line).replace(/^\w+\/[^:]*: /, '');
 export function placeItem(entry, problems, pack = packIn(entry)) {
   // A sentence about a use or a change does not say which: each is linted alone to find it.
@@ -119,6 +119,61 @@ export function placeItem(entry, problems, pack = packIn(entry)) {
   });
 }
 export const itemProblems = (entry, pack) => problemsOf(entry, pack, { kind: 'items', place: (e, lines) => placeItem(e, lines, pack), ctx: { spells: new Set(spellsFor(pack).map((s) => s.id)) } });
+
+// ---------- the reading of a draft ----------
+// What the DM has not chosen or filled in yet is taken out of the copy the reader is given, or has its words changed, and is said as that: a reading never calls an empty box unreadable.
+const unfilled = (v) => v === '' || (v !== null && typeof v === 'object' && (!Object.keys(v).length || Object.values(v).some(unfilled)));
+const noAmount = (m) => ['add', 'set', 'min', 'max', 'mul', 'floor'].includes(m?.op) && (m.value === undefined || m.value === '');
+const NOT_YET = [
+  ['only a  can attune to it', 'which classes can attune to it is not ticked yet'],
+  ['made from , and the sheet says which', 'made from one the sheet picks, and which ones it may be is not ticked yet'],
+  ['with the button ""', 'with a button that has no words yet'],
+  ['back with ""', 'back with one that has no words yet'],
+];
+export function readDraft(entry) {
+  const copy = structuredClone(entry), uses = [];
+  (Array.isArray(copy.activate) ? copy.activate : []).forEach((u, i) => {
+    const say = [];
+    if (u.spell === '') { delete u.spell; say.push('The spell it casts is not chosen yet.'); }
+    if (Array.isArray(u.effects)) {
+      const n = u.effects.length;
+      u.effects = u.effects.filter((s) => !unfilled(s));
+      const gone = n - u.effects.length;
+      if (!n) say.push('What it does is not chosen yet.'); else if (gone) say.push(gone === 1 ? 'One of its effects is not filled in yet.' : `${gone} of its effects are not filled in yet.`);
+      if (!u.effects.length) delete u.effects;
+    }
+    if (say.length) uses.push([i + 1, say]);
+  });
+  const mods = copy.grants?.modifiers, blank = Array.isArray(mods) ? mods.filter(noAmount).length : 0;
+  if (blank) {
+    copy.grants.modifiers = mods.filter((m) => !noAmount(m));
+    if (!copy.grants.modifiers.length) delete copy.grants.modifiers;
+    if (!Object.keys(copy.grants).length) delete copy.grants;
+  }
+  // A step can also want a second number it was not given, which the reader prints as `undefined`; the author's own quoted words are left alone.
+  const gaps = (l) => l.split(/("[^"]+")/).map((part, i) => (i % 2 ? part : part.replace(/\bundefined\b/gi, '(not filled in yet)'))).join('');
+  const read = readEntry('item', copy), lines = read.lines.map((l) => gaps(NOT_YET.reduce((x, [from, to]) => x.replace(from, to), l)));
+  // A use's sentence goes under its own lines; a change's before the uses.
+  for (const [n, say] of uses) {
+    let i = lines.findIndex((l) => l.startsWith(`Use ${n},`) || l.startsWith(`Use ${n}:`));
+    if (i < 0) continue;
+    for (i++; lines[i]?.startsWith('  '); i++);
+    lines.splice(i, 0, ...say.map((x) => `  ${x}`));
+  }
+  if (blank) {
+    const i = lines.findIndex((l) => /^(Use 1\b|It has nothing to use|Tier:)/.test(l));
+    lines.splice(i < 0 ? lines.length : i, 0, blank === 1 ? 'A change has no amount yet.' : `${blank} changes have no amount yet.`);
+  }
+  return { ...read, lines };
+}
+
+// ---------- after Save ----------
+// Where the DM and then the player find the item, in the names the screens show.
+export function savedWords(name, pack, entry = {}) {
+  const worn = entry.wear && entry.wear !== 'carried', use = entry.activate?.length;
+  const does = [worn && (entry.wear === 'weapon' || entry.wear === 'shield' ? 'wields it' : 'wears it'), use && 'uses it'].filter(Boolean).join(' and ');
+  return `Saved \u201c${name}\u201d in \u201c${pack}\u201d. To give it to a hero: select the hero, open DM tools, Creatures, Give item, type its name and press Give. The player finds it under Item${does ? ` and ${does} there` : ''}.${entry.attune ? ' It needs attunement: the player taps Attune there, then takes a Short Rest.' : ''}`;
+}
 
 // ---------- the words ----------
 const ABILITY = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
@@ -328,7 +383,7 @@ export function itemSections(e, ui) {
 // What homebrew.js is told (`initHomebrew({ item })`).
 export const itemForm = Object.freeze({
   kind: 'items', id: 'ib', openerId: 'ib-open', noun: 'item', a: 'an item', Noun: 'Magic item', title: 'Magic item builder',
-  blank: blankItem, finish: finishItem, problems: itemProblems, read: (entry) => readEntry('item', entry), sections: itemSections,
+  blank: blankItem, finish: finishItem, problems: itemProblems, read: readDraft, sections: itemSections,
   shapes: ITEM_SHAPES, plain: PLAIN, words: WORDS,
-  saved: (name, pack) => `Saved \u201c${name}\u201d in \u201c${pack}\u201d. To give it to a hero: select the hero, open DM tools, Give, type its name and press Give. The player finds it on the Items tab, wears or holds it there, and uses it from there.`,
+  saved: savedWords,
 });

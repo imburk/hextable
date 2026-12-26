@@ -630,7 +630,7 @@ export function initHomebrew({ transport, isDM, packs, item }) {
       const now = `${pack}/${j.entry.id}`; drafts.set(now, { entry: same(d.entry, sent) ? structuredClone(j.entry) : d.entry, base: structuredClone(j.entry) });      // what was typed while it was on its way is kept, as not saved
       if (key === mine) key = now;
       packSel = pack; showAll = false;
-      message = { ok: what.saved(j.entry.name, next.pack.name) };
+      message = { ok: what.saved(j.entry.name, next.pack.name, j.entry) };
     }
     busy = false; draw();
   }

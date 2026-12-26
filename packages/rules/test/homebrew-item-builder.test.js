@@ -17,7 +17,7 @@ cpSync(join(here, '../src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '../../client'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)));
-const { ITEM_SHAPES, CHANGES, applyPreset, blankItem, finishItem, hasWork, itemProblems, itemSections, newUse, setKind } = await load('homebrewitem.js');
+const { ITEM_SHAPES, CHANGES, applyPreset, blankItem, finishItem, hasWork, itemForm, itemProblems, itemSections, newUse, savedWords, setKind, spellsFor } = await load('homebrewitem.js');
 const { packWith } = await load('homebrew.js');
 const { fieldsOf, holder, stepKindOf } = await load('homebrewcards.js');
 const { lintEntry } = await load('shared/content/schema.js');
@@ -182,5 +182,52 @@ test('a saved item is given to a hero and used by the engine\u2019s own give, eq
     act({ type: 'use', actor: hero, item: c.id });
     assert.equal(s.entities[hero].sheet.items[1].charges, 2);
     assert.ok(s.entities[hero].tempHp > 0, 'False Life was cast from it');
+  });
+});
+
+test('the reading of a half-made item says what is not filled in, and never calls an empty box unreadable', () => {
+  const read = (more) => itemForm.read(finishItem({ ...blankItem(), name: 'Half', text: 'x', ...more }, 'mine')).lines.join('\n');
+  const charged = named('charged');
+  assert.match(itemForm.read(finishItem(charged, 'mine')).lines.join('\n'), /The spell it casts is not chosen yet\./);
+  const cases = [
+    [{ activate: charged.activate }, /The spell it casts is not chosen yet/],
+    [{ activate: [newUse('effects')] }, /What it does is not chosen yet/],
+    ...['damage', 'heal', 'tempHp', 'manual'].map((k) => [{ activate: [{ time: 'action', effects: [{ [k]: '' }] }] }, /One of its effects is not filled in yet/]),
+    [{ activate: [{ time: 'action', effects: [{ save: 'dex', onFail: [{ damage: '', type: 'fire' }] }] }] }, /One of its effects is not filled in yet/],
+    [{ activate: [{ time: 'action', effects: [{ dispel: 0 }] }] }, /\(not filled in yet\)/],
+    [{ activate: [{ time: 'bonus', switch: { on: '', off: '' } }] }, /a button that has no words yet/],
+    [{ attune: { by: [] } }, /which classes can attune to it is not ticked yet/],
+    [{ category: 'weapon', wear: 'weapon', base: { weapon: [] } }, /which ones it may be is not ticked yet/],
+    [{ category: 'armor', wear: 'armour', base: { armour: [] } }, /which ones it may be is not ticked yet/],
+    [{ grants: { modifiers: [{ on: 'ac', op: 'add' }] } }, /A change has no amount yet/],
+  ];
+  for (const [more, says] of cases) {
+    const got = read(more);
+    assert.match(got, says);
+    assert.doesNotMatch(got, /unreadable|undefined|does not know that spell|\(no text\)| {2}speed|to {2}| {2}can/i);
+  }
+  assert.deepEqual(charged.activate, [{ time: 'action', spell: '', cost: 1 }], 'the draft is not touched');
+});
+
+test('the message after Save names the screens, and attunement only when the item needs it', () => {
+  const ring = savedWords('Band', 'Mine', { wear: 'ring', attune: true });
+  assert.match(ring, /DM tools, Creatures, Give item,/);
+  assert.match(ring, /under Item and wears it there\. It needs attunement: the player taps Attune there, then takes a Short Rest\./);
+  const potion = savedWords('Draught', 'Mine', { wear: 'carried', activate: [{}] });
+  assert.match(potion, /under Item and uses it there\.$/);
+});
+
+test('a pack is offered its own spells and the game\u2019s, never those of a pack whose id starts the same', () => {
+  const pack = (id) => {
+    const loaded = loadPack({ format: 'hextable-pack', v: 1, pack: { id, name: id, version: 1, license: 'own', attribution: 'x' }, spells: [{ ...structuredClone(CONTENT.spells.light), id: `hb-${id}-glimmer`, name: `Glimmer ${id}`, source: `homebrew:${id}`, checked: false }] });
+    assert.ok(loaded.ok, JSON.stringify(loaded.problems));
+    return loaded.pack;
+  };
+  // The table takes only one of the two, so the other is the pack being made: nothing of `p-q` is offered to a new pack `p`.
+  using(overlayOf([pack('p-q')]), () => {
+    const own = (id) => spellsFor(id).filter((x) => x.id.startsWith('hb-')).map((x) => x.id);
+    assert.deepEqual(own('p'), []);
+    assert.deepEqual(own('p-q'), ['hb-p-q-glimmer']);
+    assert.ok(spellsFor('p').some((x) => x.id === 'light'));
   });
 });
