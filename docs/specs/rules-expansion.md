@@ -4534,10 +4534,10 @@ Stage T2 ("Combat tracker v2": effects, concentration and delays visible and edi
 ## Build notes: R10, items that are switched on and off (#2197, Sun Blade)
 
 - **The word.** An item's use may be `{ time, switch: { on, off, why?, light? } }` (content/schema.js, `lintItem`): the two button labels, what an attack says while the item is off, and the light it sheds while on. `time` is `action`, `bonus` or `free`; one switch an item; nothing else in that use.
-- **The state** is `active: true` on the sheet's item. `itemActive` (derive.js) is worn or held, attuned if needed, and switched on; off, the item's bonus, damage type, properties and grants do not apply, and its other uses are refused. A weapon's attacks stay listed with `off` (the sentence), and `handsFull` (weapons.js) refuses them, so the attack, the Opportunity Attack, the AI and the client agree.
+- **The state** is `active: true` on the sheet's item. `itemActive` (derive.js) is worn or held, attuned if needed, and switched on; off, the item's bonus, damage type, properties and grants do not apply, and its other uses are refused. An `active` on an item that is not worn or attuned is dropped after the action that brought it. A weapon's attacks stay listed with `off` (the sentence), and `handsFull` (weapons.js) refuses them, so the attack, the Opportunity Attack, the AI and the client agree.
 - **Turning it** lays only what changes over the creature (engine/sheets.js, `setSwitch`), so a Bonus Action in a fight does not make the character again. It goes off when unequipped, unattuned, stowed or dropped. With `weaponsInHand` on, a weapon is drawn before it is lit.
 - **The light** is the creature's one carried light (`light.of` names the item). A light it already carries stays; the item's shines once that one is gone (`settleSwitches`, after every action).
 - **Extra damage** uses words that were there: a `damage.dealt` add with `when: ['attack.weapon', 'target.fiendOrUndead', 'target.notFiend']` (an Undead). On a weapon item such a modifier with `attack.weapon` is for hits with that weapon only (`own` on the record's feature).
 - **Proficiency.** `trained` on a weapon item is a list of weapon ids (Sun Blade: `shortsword`).
-- **Saved games** (state version 37): a Sun Blade that was equipped and attuned is lit.
+- **Saved games** (state version 37): a Sun Blade that was equipped and attuned is lit; its attacks are made again, and it gains the item's feature (in a form too).
 - **The DM's:** that the light is sunlight, and the Magic action that changes its size.
