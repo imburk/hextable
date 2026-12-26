@@ -127,20 +127,20 @@ export function barriers(map) {
 
 // ---------- climbing (#2204; docs/specs/maps-and-objects.md, "Build notes: nobody climbs through rock or a floor") ----------
 // A floor that has been opened: an open trapdoor, or the open lid of a pit whose ground the engine did not sink (a pit over a room below). A dug pit's tile is its bottom, a floor like any other.
-const openHole = (map, levelId, h) => map.objects.some((o) => o.state === 'open' && !o.sunk && o.level === levelId && col(o.at) === col(h)
-  && (o.def === 'trapdoor' || !!objectDef(o)?.triggers?.some((t) => t.effects?.some((x) => x.fall !== undefined))));
+const openHole = (map, levelId, h, down) => map.objects.some((o) => o.state === 'open' && !o.sunk && o.level === levelId && col(o.at) === col(h)
+  && (o.def === 'trapdoor' || (!down && !!objectDef(o)?.triggers?.some((t) => t.effects?.some((x) => x.fall !== undefined)))));      // a pit is climbed out of, never down into (going in is falling)
 // May a creature climb between two places in neighbouring columns, a rise too high to step? It is the one place that says so: every way the engine lays out (`moveOptions`) asks it. A climb goes up the column of the lower
 // place, then across; a climb down is the same way back. `lowAt`, `highAt`: the two cells. `low`, `high`: the surfaces at them ({ level, tile, z }; `low.tile` is undefined where the creature stands on none). `column`: the surfaces of the lower cell.
 //  - no floor over the lower place, up to the head of a creature at the top, unless it has been opened;
 //  - no wall at the top (a wall below is what is climbed);
 //  - from a level below ground onto a ground or roof level, the map does not say whether what lies between is air or rock: rock, unless the lower tile is a stair or ramp (raised above its level's floor), the upper one is
 //    sunk below its own (a stair down, a pit, a ditch dug), or an open trapdoor or pit is over the lower cell or at the upper one. Within one level, and between levels at or above ground, a face is climbed.
-export function climbable(map, B, lowAt, low, highAt, high, column) {
-  const opened = (sf) => sf.z > low.z && openHole(map, sf.level.id, lowAt);
+export function climbable(map, B, lowAt, low, highAt, high, column, down = false) {
+  const opened = (sf) => sf.z > low.z && openHole(map, sf.level.id, lowAt, down);
   if (column.some((sf) => sf.z > low.z && sf.z < high.z + HEADROOM && !opened(sf))) return false;
   if (B.blocked(high.level.id, lowAt, highAt)) return false;
   if (!(low.level.z < 0 && high.level.z >= 0)) return true;
-  return (low.tile?.h ?? 0) > 0 || (high.tile.h ?? 0) < 0 || column.some(opened) || openHole(map, high.level.id, highAt);
+  return (low.tile?.h ?? 0) > 0 || (high.tile.h ?? 0) < 0 || column.some(opened) || openHole(map, high.level.id, highAt, down);
 }
 
 // ---------- what players are sent of a wall (moved from view.js) ----------

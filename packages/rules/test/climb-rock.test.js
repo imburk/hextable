@@ -73,6 +73,7 @@ test("an open trapdoor, or a pit's open lid over a room, is no floor; shut, it i
   assert.equal(reaches(at0, at(1, 0, -30), at(0, 0, 0)), true, "up to a hatch beside it");
   const lid = (state) => yard({ objects: [{ id: "lid", def: "hidden-pit", level: "ground", at: { q: -1, r: 0 }, state, fall: 30 }] });
   assert.equal(reaches(lid("open"), at(-1, 0, -30), at(-2, 0, 0)), true);
+  assert.equal(reaches(lid("open"), at(-2, 0, 0), at(-1, 0, -30)), false, "a pit is climbed out of, not down into");
   assert.equal(reaches(lid("found"), at(-1, 0, -30), at(-2, 0, 0)), false, "a spotted lid is shut");
 });
 

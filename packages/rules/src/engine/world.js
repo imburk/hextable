@@ -799,7 +799,7 @@ export function moveOptions(s, e, opts = {}) {
             if (barred && !(fromPit && sf.z - from.z <= (map.objects.find((o) => o.sunk && o.level === here.id && col(o.at) === col(from))?.sunk ?? 0))) continue;
             // Climbing: up a face to a ledge, or down from one (walls.js `climbable`: no floor, rock or wall in the way).
             const own = { level: here, tile: columnOf(from).find((x) => x.level === here)?.tile, z: from.z };
-            if (dz > 0 ? !climbable(map, B, from, own, n, sf, columnOf(from)) : !climbable(map, B, n, sf, from, own, column)) continue;
+            if (dz > 0 ? !climbable(map, B, from, own, n, sf, columnOf(from)) : !climbable(map, B, n, sf, from, own, column, true)) continue;
             const extra = up_ * (climbSpeed > 0 ? 1 : 2);
             out.push({ h, cost: terrain * FT + extra, max: limit.climb, flat: terrain, extra, diag });
           }
