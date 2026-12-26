@@ -483,7 +483,8 @@ class Reading {
     // A first step whose sentence does not speak of the target: name the target first.
     const silent = isObj(first) && (['manual', 'set', 'resource', 'counter', 'summon'].some((x) => x in first) || ('reveal' in first && first.reveal !== 'target') || ('modifier' in first && first.to === 'caster'));
     if (who !== 'the caster' && d.zone === undefined && silent) { this.line(`It is aimed at ${who}.`); who = who.startsWith('each ') ? 'each of them' : 'the target'; }
-    if (steps) this.steps(steps, 'effects', 0, who, { top: true });
+    if (steps && this.idle) this.idleSteps(steps, who);
+    else if (steps) this.steps(steps, 'effects', 0, who, { top: true });
     this.aiming(t, aim);
     this.terrain(aim);
     this.higher();
@@ -721,13 +722,22 @@ class Reading {
     });
     return h;
   }
+  // The spell's own list where the zone has steps of its own and no `atCast`: only the steps done once for the cast happen (effects.js `begin`: a note for the DM, the water, the ground,
+  // objects, a wall, the caster's light), and the rest do nothing. (No later action runs this list: beside a zone the linter allows only one that moves the area, or one with steps of its own.)
+  idleSteps(steps, who) {
+    const once = steps.filter((st) => isObj(st) && (['manual', 'water', 'overgrow', 'objects', 'wall'].some((k) => k in st) || st.once === true || ('light' in st && st.to === 'caster') || ('dispel' in st && st.zones !== undefined)));
+    if (once.length < steps.length) this.line(`The spell's own list of effects ${once.length ? 'mostly ' : ''}does nothing: the area affects nobody as it appears, and afterwards it runs only the zone's own steps.`);
+    if (once.length) { this.line('Of the spell\'s own list, only what is below happens, once, as it is cast:'); this.steps(once, 'effects', 0, who, { top: true }); }
+  }
+
   damageOutside() {
     let found = false;
     const go = (steps, inAttack, depth) => {
       if (!Array.isArray(steps) || depth > READER_LIMITS.depth) return;
       for (const st of steps) { if (!isObj(st)) continue; if ('damage' in st && !inAttack) found = true; for (const b of BRANCHES) go(st[b], inAttack || 'attack' in st, depth + 1); }
     };
-    go(this.def.effects, false, 0);
+    const z = this.def.zone;      // the steps that run later: the zone's own where the spell's list never runs
+    go(isObj(z) && Array.isArray(z.effects) && z.effects.length && z.atCast !== true ? z.effects : this.def.effects, false, 0);
     return found;
   }
   anySave(noDc) { let f = false; this.walk((st) => { if ('save' in st && (!noDc || st.dc === undefined)) f = true; if (isObj(st.ends) && st.ends.on === 'save' && noDc) f = true; }); return f; }
@@ -775,6 +785,8 @@ class Reading {
     this.line(`${cap1(AREA_WORDS[a.shape](a))} stays for as long as the spell lasts. ${moves}`);
     const own = Array.isArray(z.effects) && z.effects.length > 0;
     this.line(z.atCast === true ? `As it appears, the steps ${own ? 'listed after the zone\'s own' : 'below'} run on each creature in it.` : 'As it appears it affects nobody.');
+    // A zone with steps of its own that affects nobody as it appears: the spell's own list has nobody to run on (engine/casting.js), so it is not printed as if it did (#2201).
+    this.idle = own && z.atCast !== true;
     if (carry) this.line(`From then on, ${own ? 'the zone\'s own steps, listed next,' : 'the steps below'} run on a creature only when the area moves (below), at most once a round for each creature.${this.damageOutside() ? ' Each creature rolls its own damage.' : ''}`);
     else if (z.on.some((x) => x === 'casterTurnStart' || x === 'casterTurnEnd')) {
       const at = [z.on.includes('casterTurnStart') ? 'start' : null, z.on.includes('casterTurnEnd') ? 'end' : null].filter(Boolean);
