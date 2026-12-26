@@ -123,15 +123,20 @@ export function aiBrief({ schema, request = '', pack = 'my-homebrew', classes = 
 
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const PASTE_MAX = 200000;                                             // letters: far past any spell, and short of hanging a phone
+// The first code block, or null. Plain searches, so a long paste of fences and new lines costs no more than its length.
+function fenced(t) {
+  const open = t.indexOf('```'), line = open < 0 ? -1 : t.indexOf('\n', open + 3), close = line < 0 ? -1 : t.indexOf('```', line + 1);
+  return close < 0 ? null : t.slice(line + 1, close);
+}
+const braces = (s) => s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1);
 // What was pasted -> { entry } or { say }. A model often puts its JSON in a code block with words around it: the object is taken out of them.
 export function readPaste(text) {
   const t = String(text ?? '').trim();
   if (!t) return { say: '' };
   if (t.length > PASTE_MAX) return { say: 'That is far too long to be one spell.' };
-  const fence = /```[a-z]*\s*\n([\s\S]*?)```/i.exec(t), body = fence ? fence[1] : t;
-  const from = body.indexOf('{'), to = body.lastIndexOf('}');
+  const body = fenced(t) ?? t;
   let v;
-  for (const s of [body, body.slice(from, to + 1)]) {
+  for (const s of [body, braces(body), braces(t)]) {
     try { v = JSON.parse(s); break; } catch { /* try the next */ }
   }
   if (!plain(v)) return { say: 'This is not a spell the game can read: it needs one JSON object, from { to }. Ask the AI to reply with the whole object again.' };

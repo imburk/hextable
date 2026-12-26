@@ -54,11 +54,22 @@ export function finish(draft, pack, id = null, base = null) {
 }
 // The linter's sentence without its address.
 const unaddressed = (line) => String(line).replace(/^\w+\/[^:]*: /, '');
-// A pasted spell as it would be saved in the pack `pack`. Its address (id, source, checked) is set here, since the DM chooses the pack and not the model; a claim of
+// The id a pasted spell named `name` gets among the pack's `spells`. A spell of that name is the one replaced, whatever its id (one renamed in the builder keeps the id it
+// had). With none, the id is the name's, numbered when a spell of another name holds it (two long names may be cut to one): no spell is replaced by another's name.
+const nameKey = (name) => String(name ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+export function pastedId(name, pack, spells = []) {
+  const id = (tail) => `hb-${pack}-${slugOf(name, 36 - tail.length) || 'spell'}${tail}`;
+  const named = spells.filter((s) => nameKey(s.name) === nameKey(name));
+  if (named.length) return (named.find((s) => s.id === id('')) ?? named[0]).id;
+  let free = id('');
+  for (let n = 2; spells.some((s) => s.id === free); n++) free = id(`-${n}`);
+  return free;
+}
+// A pasted spell as it would be saved in the pack `pack`, which holds `spells`. Its address (id, source, checked) is set here, since the DM chooses the pack and not the model; a claim of
 // `auto` that the reading does not bear out is lowered, as the builder does. The rest is the model's, judged as it is. `hash` is of what was pasted: the approval is for it.
-export function judgePaste(pasted, pack) {
+export function judgePaste(pasted, pack, spells = []) {
   const name = typeof pasted.name === 'string' ? pasted.name : '';
-  const entry = { ...pasted, id: `hb-${pack}-${slugOf(name, 36) || 'spell'}`, source: `homebrew:${pack}`, checked: false };
+  const entry = { ...pasted, id: pastedId(name, pack, spells), source: `homebrew:${pack}`, checked: false };
   const problems = lintEntry('spells', entry, { pack }).map(unaddressed);
   if (problems.length) return { entry, problems };
   if (entry.tier === 'auto') entry.tier = tierOf(entry);
@@ -475,6 +486,8 @@ export function initHomebrew({ transport, isDM, packs }) {
   // The screen's boxes stay in the page while the table is open, so nothing typed is lost; `aiUpdate` redraws only what follows from them.
   let ai = null, approved = null, aiMessage = null, aiBusy = false, pasted = '';
   const aiOpener = document.getElementById('ai-open');
+  // The spells of the pack the paste would go into; none for a new pack, or one whose data is not here yet.
+  const spellsOf = (pack) => (target() === 'new' ? [] : store.docOf(pack)?.spells ?? []);
   const casters = () => [...new Set(Object.values(CONTENT.spells).flatMap((x) => x.classes))].sort();
   async function copyBrief() {
     const t = aiBrief({ schema: schemaOf('spell'), request: ai.request.value, pack: packId(), classes: casters() });
@@ -494,7 +507,7 @@ export function initHomebrew({ transport, isDM, packs }) {
     ai.pack.value = target(); ai.name.parentElement.hidden = target() !== 'new';
     const wrong = packProblem();
     ai.packErr.textContent = wrong ? (wrong.at ? `Name of the new pack ${wrong.say}` : wrong.say) : ''; ai.packErr.hidden = !wrong;
-    const r = readPaste(ai.paste.value), pack = packId(), j = r.entry ? judgePaste(r.entry, pack) : null, good = !!j && !j.problems.length;
+    const r = readPaste(ai.paste.value), pack = packId(), j = r.entry ? judgePaste(r.entry, pack, spellsOf(pack)) : null, good = !!j && !j.problems.length;
     ai.summary.textContent = good ? 'Advanced: show data' : 'The pasted text';
     if (!good) ai.data.open = true;
     const out = [];
@@ -515,7 +528,7 @@ export function initHomebrew({ transport, isDM, packs }) {
       if (approved?.hash === j.hash && approved.pack === pack) out.push(Object.assign(el('p', 'pm-done', `Approved. \u201c${approved.name}\u201d is saved in \u201c${approved.packName}\u201d. To cast it once as a test, open Manage packs and press Try it.`), { role: 'status' }));
       else if (!j.read.refused) {
         if (there) out.push(el('p', 'note', 'This pack already has a spell of that name. Characters who have it get the change.'));
-        const b = button(aiBusy ? 'Saving\u2026' : there ? 'Approve, and replace the one in the pack' : 'Approve and add it to the pack', () => approve(j.hash), 'sb-save'); b.id = 'ai-approve';
+        const b = button(aiBusy ? 'Saving\u2026' : there ? 'Approve, and replace the one in the pack' : 'Approve and add it to the pack', () => approve(j.hash, j.entry.id, !!there), 'sb-save'); b.id = 'ai-approve';
         b.classList.toggle('wait', aiBusy || !!wrong);
         out.push(b);
       }
@@ -524,11 +537,12 @@ export function initHomebrew({ transport, isDM, packs }) {
     ai.out.replaceChildren(...out);
   }
   // What is approved is the entry whose reading is on the screen (`hash`): if the box says something else by now, the new reading is shown and nothing is kept.
-  async function approve(hash) {
+  async function approve(hash, id, replaces) {
     if (aiBusy) return;
-    const r = readPaste(ai.paste.value), pack = packId(), fresh = target() === 'new', j = r.entry ? judgePaste(r.entry, pack) : null;
+    const r = readPaste(ai.paste.value), pack = packId(), fresh = target() === 'new', j = r.entry ? judgePaste(r.entry, pack, spellsOf(pack)) : null;
     if (packProblem()) { (ai.pack.value === 'new' ? ai.name : ai.pack).focus(); return aiUpdate(); }
-    if (!j || j.problems.length || j.hash !== hash) return aiUpdate();
+    // The button said which spell it adds or replaces: if the pack has changed since so that another would be, the screen is redrawn and nothing is kept.
+    if (!j || j.problems.length || j.hash !== hash || j.entry.id !== id || (!fresh && !!stored({ pack, id })) !== replaces) return aiUpdate();
     const doc = fresh ? null : store.docOf(pack);
     if (!fresh && !doc) { aiMessage = { error: 'The pack is still loading. Try again in a moment.' }; return aiUpdate(); }
     const next = packWith(doc, j.entry, { id: pack, name: newName.trim() });

@@ -1337,7 +1337,7 @@ smoke run is in the pass `homebrew-choice`, since a pass of its own needs a job 
 - **The screen sets the address** (`id`, `source`, `checked: false`), since the DM chooses the pack there, and lowers a claim of `auto` that the reading does not bear
   out. Everything else is judged as pasted: `lintEntry`'s sentences are listed, and there is nothing to approve.
 - **The approval is the save.** It is for the hash of the pasted entry (not of the text: white space changes nothing). Any change to the entry shows the new reading,
-  says that the approval was for the spell as it was, and keeps nothing until it is approved. A spell of the same name in the pack is replaced only by a button that says so.
+  says that the approval was for the spell as it was, and keeps nothing until it is approved. A spell of the same name in the pack is replaced only by a button that says so, whatever id it has (one renamed in the builder keeps its old one). A name whose id another spell holds gets a numbered id (`pastedId`).
 - **The data** is the pasted text itself: it folds under "Advanced: show data" once it reads.
 - Spells only. Nothing is kept on the device until Approve.
 

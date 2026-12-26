@@ -52,7 +52,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '../../client'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { judgePaste } = await import(pathToFileURL(join(tmp, 'homebrew.js')));
+const { judgePaste, pastedId } = await import(pathToFileURL(join(tmp, 'homebrew.js')));
 
 test('a pasted spell gets the address of the chosen pack and a reading, and one character changed is another hash', () => {
   const a = judgePaste({ ...structuredClone(EXAMPLE), checked: true }, 'ashes');
@@ -72,6 +72,31 @@ test('an entry the linter refuses gets its sentences and no hash to approve', ()
   assert.equal(bad.hash, undefined);
   // Whatever is pasted, sentences and no throw.
   for (const x of [{}, { name: 4 }, { effects: 'x' }, JSON.parse('{"__proto__": {"a": 1}}')]) assert.ok(judgePaste(x, 'ashes').problems.length);
+});
+
+test('a paste replaces the spell of its name, and never one of another name that holds its id', () => {
+  const named = (name) => ({ ...structuredClone(EXAMPLE), name });
+  const embers = judgePaste(named('Great Sphere of the Seven Burning Red Embers'), 'ashes').entry;
+  const icicles = judgePaste(named('Great Sphere of the Seven Burning Red Icicles'), 'ashes', [embers]).entry;
+  assert.equal(judgePaste(named('Great Sphere of the Seven Burning Red Icicles'), 'ashes').entry.id, embers.id, 'the two names are cut to one id');
+  assert.notEqual(icicles.id, embers.id);
+  assert.match(icicles.id, /^hb-ashes-[a-z0-9-]{1,36}$/);
+  assert.deepEqual(judgePaste(named(icicles.name), 'ashes', [embers, icicles]).entry.id, icicles.id);
+  assert.equal(judgePaste(named(embers.name), 'ashes', [embers, icicles]).entry.id, embers.id);
+  // Renamed in the builder, a spell keeps its id: its new name replaces it, and its old name is another spell.
+  const renamed = { ...embers, name: 'Ash Ring' };
+  assert.equal(pastedId(' ash  RING ', 'ashes', [renamed]), embers.id);
+  assert.notEqual(pastedId(embers.name, 'ashes', [renamed]), embers.id);
+  assert.equal(pastedId(embers.name, 'ashes', [renamed, icicles]), pastedId(embers.name, 'ashes', [icicles, renamed]));
+  assert.ok(![renamed.id, icicles.id].includes(pastedId(embers.name, 'ashes', [renamed, icicles])));
+});
+
+test('a paste made to be slow to search is read at once', () => {
+  for (const t of ['```' + '\n'.repeat(PASTE_MAX - 3), '```a\n' + ' \n'.repeat(90000), '``` '.repeat(49000), '{'.repeat(PASTE_MAX)]) {
+    const from = performance.now();
+    assert.ok(readPaste(t).say !== undefined);
+    assert.ok(performance.now() - from < 500, `${t.slice(0, 8)} took ${Math.round(performance.now() - from)} ms`);
+  }
 });
 
 test('a claim of auto that the reading does not bear out is lowered, and one the linter catches is its to say', () => {
