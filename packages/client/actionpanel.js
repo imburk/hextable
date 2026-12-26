@@ -16,7 +16,7 @@ import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed, isWeapon, baked, weaponKey } from './shared/imbue.js';
 import { attackRefusal, handsFull, isUnloaded, reloadRefusal } from './shared/weapons.js';
 import { handsRow, handsHtml, handsPlace, heldFirst, drawFirst, onlyFirst } from './handsrow.js';
-import { heldItems, itemName, attuneMax, attuneProblem } from './shared/derive.js';
+import { heldItems, itemName, attuneMax, attuneProblem, switchUse } from './shared/derive.js';
 import { readLoot } from './shared/rewards.js';
 import { LIGHTS } from './shared/content/lights.js';
 import { carriesLight } from './shared/engine/dm.js';
@@ -800,8 +800,10 @@ export function lightRow(S, e, { dm = false } = {}) {
   const fight = !!S.encounter && inFight(S, e.id), word = (k) => (LIGHTS[k]?.name ?? 'light').replace(/ \(.*\)$/, '').toLowerCase();
   if (e.light) {
     const l = e.light, oil = l.item !== 'torch' && l.item !== 'candle', name = l.item && LIGHTS[l.item] ? LIGHTS[l.item].name.toLowerCase() : 'light';
-    // `of`: the light of an item that is switched on. Putting it out here would only see it shine again, so the row says where the switch is.
-    const of = l.of === undefined ? '' : `This light is the ${itemUsesFor(S, e).find((u) => u.key === l.of)?.item ?? 'item'}'s: switch the item off to put it out.`;
+    // The light of an item that is switched on: putting it out here would only see it shine again, so the row says where the switch is. The DM's state names the item (`light.of`); a player is not
+    // sent that (view-seen.js, `acShown`), so it is read off their own sheet: a light that is no torch or lamp, with the radii of an item switched on.
+    const shedder = l.item || !e.sheet ? null : heldItems(e.sheet).find(({ x, def }) => { const g = x.active === true ? switchUse(def)?.switch.light : null; return l.of !== undefined ? x.id === l.of : !!g && g.bright === l.bright && g.dim === l.dim; });
+    const of = shedder ? `This light is the ${itemName(shedder.def, shedder.x)}'s: switch the item off to put it out.` : '';
     const why = of || (dm ? '' : !up(e) ? `${e.name} is down.` : !l.item ? 'This light is not one you carry. Ask the DM.' : oil && fight ? blocked(S, e, 'action', 'utilize') : '');
     return { id: 'light', kind: 'send', label: `Put out the ${name}`, sub: `Carried: Bright ${l.bright} ft, then Dim ${l.dim} ft more${!dm && oil && fight ? ' · Action' : ''}`, chip: '', why, send: { type: 'setLight', actor: e.id, item: null } };
   }

@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { apply, current, itemUsesFor, makeEntity } from "../src/engine.js";
+import { view } from "../src/view.js";
 import { derive, validate } from "../src/derive.js";
 import { CONTENT, PACKS } from "../src/content/index.js";
 import { lintPack } from "../src/content/schema.js";
@@ -250,5 +251,10 @@ test("the panel: the hilt stays listed in a fight, greyed with the reason; the b
   assert.equal(offered(atk()), true);
   light(s);
   assert.equal(atk().why, "");
-  for (const dm of [false, true]) assert.equal(lightRow(s, hero(s), { dm }).why, "This light is the Sun Blade's: switch the item off to put it out.");
+  const WHY = "This light is the Sun Blade's: switch the item off to put it out.";
+  assert.equal(lightRow(s, hero(s), { dm: true }).why, WHY);
+  // as its player is sent it: no `of`, and the row still says whose light it is, not "ask the DM"
+  const v = view(s, PAT);
+  assert.equal(v.entities.hero.light.of, undefined);
+  assert.equal(lightRow(v, v.entities.hero).why, WHY);
 });
