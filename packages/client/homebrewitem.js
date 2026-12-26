@@ -73,13 +73,14 @@ export function itemTier(entry) {
   if (lintItem({ ...auto, name: 'Unnamed Working', text: 'x' }, packIn(entry)).some((x) => x.endsWith('marked auto but gives nothing the engine applies'))) return 'manual';
   return (entry.activate ?? []).some((u) => byHand(u?.effects)) || readEntry('item', auto).doesNot.length ? 'assist' : 'auto';
 }
-// The entry as it would be saved. Two things the DM (or the author of the pack) may say that the fields cannot show: the description says more than the boxes (`assist`,
-// a tick in the form), and an item opened as `manual` that gives no bonus or change of its own stays one.
+// The entry as it would be saved. Two things the fields cannot show: the DM's tick that the description says more than the boxes (`assist`, and unticked it is the tier
+// earned again), and an item opened as `manual` that gives no bonus or change of its own, which stays one.
 export function finishItem(draft, pack, id = null, base = null) {
   const e = finish(draft, pack, id, base, { tier: itemTier, noun: 'item' });
   if (base && same(draft, base)) return e;
-  if (draft.tier === 'assist' && e.tier === 'auto') e.tier = 'assist';
-  if (base?.tier === 'manual' && draft.tier === 'manual' && !e.grants && !e.bonus && e.tier === itemTier(base)) e.tier = 'manual';
+  const earned = itemTier(e);
+  if (draft.tier === 'assist' && earned === 'auto') e.tier = 'assist';
+  else e.tier = base?.tier === 'manual' && draft.tier === 'manual' && !e.grants && !e.bonus && earned === itemTier(base) ? 'manual' : earned;
   return e;
 }
 

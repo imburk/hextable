@@ -133,6 +133,8 @@ test('the tier is worked out: a description alone is manual, a step by hand is a
   const ring = { ...plain, grants: { resist: ['fire'] } };
   assert.equal(finishItem(ring, 'mine').tier, 'auto');
   assert.equal(finishItem({ ...ring, tier: 'assist' }, 'mine').tier, 'assist');
+  const opened = finishItem({ ...ring, tier: 'assist' }, 'mine');
+  assert.equal(finishItem({ ...opened, tier: 'auto' }, 'mine', opened.id, opened).tier, 'auto', 'the tick can be taken off a saved item');
 });
 
 test('every change the menu adds passes the linter, and a sentence of the linter is written under its field', () => {
