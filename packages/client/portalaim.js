@@ -184,7 +184,7 @@ export function farDests(S) {
   return out;
 }
 export const farOptions = (list, now) => [{ value: 'map', label: 'A space on this map', sub: '', on: !now, why: '' }, ...list.map((d) => ({ value: d.value, label: d.label, sub: '', on: d.value === now, why: '' }))];
-export const recallOptions = (make) => [{ value: 'home', label: 'Go to the sanctuary', sub: '', on: !make, why: '' }, { value: 'make', label: 'Make this place the sanctuary', sub: 'the slot is spent', on: !!make, why: '' }];
+export const recallOptions = (make) => [{ value: 'home', label: 'Go to the sanctuary', sub: 'with none made yet, nothing happens', on: !make, why: '' }, { value: 'make', label: 'Make this place the sanctuary', sub: 'the slot is spent', on: !!make, why: '' }];
 // Who could come: [{ id, name }], the party's side (and what is bonded to the caster) up and within reach.
 export function farWho(S, e, bring) {
   if (!e || !bring) return [];

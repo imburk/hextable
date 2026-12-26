@@ -1,13 +1,16 @@
 // Teleport and Word of Recall across the world (docs/specs/travel.md, Decision 9; #2207): the place named, familiarity, the 1d100 and its outcomes, who goes, a fight they leave, the sanctuary, refusals, undo and the DM's three actions.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { SPELLS } from "../src/content/index.js";
 import { lintEntry } from "../src/content/schema.js";
 import { apply } from "../src/engine.js";
+import { TELEPORT_TABLE } from "../src/effects.js";
 import { familiarityOf } from "../src/engine/teleports.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { playerEntry, playerNode } from "../src/known.js";
 import { migrate } from "../src/migrate.js";
+import { roll } from "../src/rng.js";
 import { newGame } from "../src/scenario.js";
 import { view, viewEvents } from "../src/view.js";
 import { indexOf, loadWorld, nodeMapOf, storedWorld } from "../src/worldpack.js";
@@ -135,6 +138,52 @@ test("a Mishap: 3d10 Force to each traveller, rolled for each, and the table is 
   }
   assert.ok(new Set(PARTY.map((id) => json(r.events.find((e) => e.type === "damage" && e.target === id).dice))).size > 1);
   assert.equal(s.teleporting, undefined);
+});
+
+// A dice seed whose next 1d100 is `n`.
+function seedFor(n) { for (let seed = 1; seed < 20000; seed++) if ((roll({ rng: seed }, "1d100").total || 100) === n) return seed; assert.fail(`no seed rolls ${n}`); }
+test("the Teleportation Outcome table is the SRD's, read from its text, and each row's first and last number falls where it says", () => {
+  const txt = readFileSync(new URL("../../../reference/srd52/srd52-flow.txt", import.meta.url), "utf8"), from = txt.indexOf("Teleportation Outcome\nMishap");
+  assert.ok(from > 0);
+  const words = txt.slice(from, txt.indexOf("System Reference Document", from)).split("\n").map((l) => l.trim()).filter(Boolean).join(" ");
+  const ROWS = { "Permanent circle": "permanent-circle", "Linked object": "linked-object", "Very familiar": "very-familiar", "Seen casually": "seen-casually", "Viewed once or described": "viewed-once-or-described", "False destination": "false-destination" };
+  const NAMES = ["mishap", "similar", "off", "on"], SAID = { similar: /Similar Area/, off: /Off Target/, on: /On Target/ };
+  const s0 = game(); know(s0, "very"); for (const e of Object.values(s0.entities)) e.hp = e.maxHp = 2000;
+  for (const [label, row] of Object.entries(ROWS)) {
+    const cells = words.slice(words.indexOf(label) + label.length).match(/\d\d–\d\d|—/g).slice(0, 4), t = TELEPORT_TABLE[row];
+    let next = 1;
+    cells.forEach((c, i) => {
+      if (c === "—") return;
+      const [lo, hi] = c.split("–").map((x) => Number(x) || 100);
+      assert.equal(lo, next, `${label}: no gap`); next = hi + 1;
+      assert.deepEqual([i ? t[i - 1] + 1 : 1, t[i] ?? 100], [lo, hi], `${label}, ${NAMES[i]}`);
+      for (const n of [lo, hi]) {
+        const s = structuredClone(s0); s.rng = seedFor(n);
+        const r = ok(tele(s, { choice: row }));
+        if (NAMES[i] === "mishap") assert.match(told(r), /Mishap/, `${label} ${n}`); else { assert.match(told(r), SAID[NAMES[i]], `${label} ${n}`); assert.doesNotMatch(told(r), /Mishap/, `${label} ${n}`); }
+      }
+    });
+    assert.equal(next, 101, label);
+  }
+});
+test("Mishaps repeat: each one deals its own 3d10 to each traveller, until the table says something else", () => {
+  const { s, r } = until(/[23456789] Mishaps first/, (seed) => { const x = game(seed); know(x, "once"); for (const e of Object.values(x.entities)) e.hp = e.maxHp = 900; return x; }, (x) => tele(x, { targets: ["rogue"] }));
+  const n = Number(/(\d) Mishaps first/.exec(told(r))[1]);
+  for (const id of ["wizard", "rogue"]) {
+    const hits = r.events.filter((e) => e.type === "damage" && e.target === id);
+    assert.equal(hits.length, n, id); assert.ok(hits.every((h) => h.dice.length === 3));
+    const lost = 900 - Object.values(s.parked.tavern?.entities ?? {}).concat(Object.values(s.entities)).find((e) => e.id === id).hp;
+    assert.ok(lost >= 3 * n && lost <= 30 * n, `${id} lost ${lost}`);
+  }
+});
+test("a Mishap that brings the caster down stops nothing: it arrives, dying, with the others, and one undo takes all of it back", () => {
+  const make = (seed) => { const x = game(seed); know(x, "very"); x.entities.wizard.hp = 1; return x; }, action = { type: "cast", actor: "wizard", spell: "teleport", slot: 7, node: "tavern", targets: ["rogue"] };
+  const { seed } = until(/On Target\. A Mishap/, make, (x) => tele(x, { targets: ["rogue"] }));
+  const s = make(seed), h = createHistory(), before = mark(s), was = JSON.parse(json(s)), r = ok(apply(s, action, lend(s)));
+  assert.equal(s.place, "tavern"); assert.equal(s.entities.wizard.hp, 0); assert.ok(s.entities.rogue);
+  h.record(before, s, describeStep(action, r.events, before, s)); h.undo(s);
+  const back = JSON.parse(json(s)); delete back.timeline; delete was.timeline;
+  assert.deepEqual(back, was);
 });
 
 test("Off Target and Similar Area: nobody is moved, the DM is told where in words, the players only that it went astray", () => {
