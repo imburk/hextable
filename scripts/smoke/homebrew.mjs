@@ -1026,6 +1026,21 @@ export async function builder(browser, url, label, opts, tag) {
         await wait(page, () => window.hextable.state.packs?.some((p) => p.id === 'second-book'), null, 10000).catch(async () => { throw new Error(await page.textContent('.sb-dock')); });
         const ids = (await saved()).map((p) => p.id).sort().join(); if (ids !== 'my-homebrew,second-book') throw new Error(ids);
       });
+      await run.do('Try it shows one cast and the average of seeded casts; an area that lasts, its ground and a modifier are made with controls', async () => {
+        const press = (sel) => (opts.hasTouch ? page.locator(sel).tap() : page.click(sel));
+        await press('#sb-try');
+        await wait(page, () => /One cast[\s\S]*Average of \d+ casts[\s\S]*average damage/.test(document.querySelector('#sb-try-out')?.textContent ?? ''), null, 20000).catch(async () => { throw new Error(await page.textContent('#sb-try-out')); });
+        await shot(page, `builder-try-${tag}`); await fits('Try it');
+        await page.selectOption(at('target'), 'area'); await page.selectOption(at('target.area.shape'), 'sphere');
+        await press('#sb [data-at="spells.more"] > summary'); await press('#sb button[data-at="zone"]');
+        await press('#sb button[data-at="terrain"]');
+        await page.selectOption('#sb [data-add="effects"]', 'modifier');
+        if (!(await page.$('#sb [data-at^="zone."]')) || !(await page.$('#sb [data-at^="terrain."]'))) throw new Error('the zone or the terrain has no controls');
+        if (!(await page.$('#sb [data-at^="effects[1].modifier."]'))) throw new Error('the modifier has no controls');
+        if (!/changed since this try/.test(await page.textContent('#sb-try-out'))) throw new Error('the old result is not said to be old');
+        await page.$$eval('#sb details', (l) => l.forEach((d) => { d.open = true; }));
+        await shot(page, `builder-all-${tag}`); await fits('every control open');
+      });
     } finally { await ctx.close(); }
   });
 }

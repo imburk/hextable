@@ -782,6 +782,10 @@ body.menu-on.offline #hint { top: calc(max(8px, var(--safe-t)) + 44px + 6px + 54
   .sb-dock { width: min(400px, 40%); border-top: 0; border-left: 1px solid var(--line); grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
   .sb-reading { display: block; max-height: none; } .sb-banner { pointer-events: none; } .sb-dock .sb-banner::after { content: none !important; }
 }
+.sb-more > summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; color: var(--muted); } .sb-more > summary::before { content: '\25B8'; } .sb-more[open] > summary::before { content: '\25BE'; }
+.sb-more[open] { display: grid; gap: 8px; } .sb-group { display: block; } .sb-group > :not(legend) { margin-top: 6px; } .sb-group legend { overflow-wrap: anywhere; }
+.sb-small { min-height: 44px; } .sb-pair { display: flex; gap: 6px; align-items: end; } .sb-pair > :first-child { flex: 1; min-width: 0; } .sb-pair > input { min-height: 44px; font-size: 16px; box-sizing: border-box; padding: 8px 10px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel-2); color: inherit; }
+.sb-form .sb-try { min-height: 44px; } .sb-try-out ul { margin: 0; padding-left: 18px; overflow-wrap: anywhere; } .sb-try-out p { margin: 4px 0; overflow-wrap: anywhere; } .sb-stale { color: var(--accent); }
 /* A scene ends above the die: its box to speak in is never under it, nor under what stands beside it (#2187). */
 body.in-scene:not(.drawer-pretable) #scene { padding-bottom: calc(max(16px, var(--safe-b)) + 72px); }
 @media (max-height: 500px) { body.in-scene:not(.drawer-pretable) #scene { padding-bottom: max(8px, var(--safe-b)); padding-left: calc(68px + var(--safe-l)); } }       /* a short screen: the die is in the corner (drawer.css) */
