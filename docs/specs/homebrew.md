@@ -1325,6 +1325,22 @@ smoke run is in the pass `homebrew-choice`, since a pass of its own needs a job 
   A draft whose spell was changed in the pack since it was opened cannot be saved until the DM says which to keep.
 - **Drafts** are kept while the table is open and are lost with the page: nothing is saved on the device.
 
+## Build notes: B11, paste from an AI (#2190)
+
+**Paste from an AI**, beside **Make a spell** in the DM's tools: `packages/client/homebrew.js` (the screen, `judgePaste`) and `packages/client/aibrief.js` (the brief,
+`readPaste`). Tests: `packages/rules/test/aibrief.test.js`; the smoke run is `paster`, in the pass `homebrew-choice`.
+
+- **The brief is `aibrief.js`**, not the `docs/homebrew-ai.md` of Decision 8's "Cost". It holds one line for each effect step and each way to aim, and reads the closed
+  lists of names from `schemaOf('spell')`; the test fails for a step or a target with no line, or a line with no step. The whole schema goes at the end of the text,
+  with the DM's request and an invented example the test lints. Where the browser will not copy (a table served without https), the text is shown to copy by hand.
+- **A reply is read leniently**: the object is taken out of a code block and the words round it. One spell; a whole pack is sent to Manage packs.
+- **The screen sets the address** (`id`, `source`, `checked: false`), since the DM chooses the pack there, and lowers a claim of `auto` that the reading does not bear
+  out. Everything else is judged as pasted: `lintEntry`'s sentences are listed, and there is nothing to approve.
+- **The approval is the save.** It is for the hash of the pasted entry (not of the text: white space changes nothing). Any change to the entry shows the new reading,
+  says that the approval was for the spell as it was, and keeps nothing until it is approved. A spell of the same name in the pack is replaced only by a button that says so, whatever id it has (one renamed in the builder keeps its old one). A name whose id another spell holds gets a numbered id (`pastedId`).
+- **The data** is the pasted text itself: it folds under "Advanced: show data" once it reads.
+- Spells only. Nothing is kept on the device until Approve.
+
 ## Risks
 
 - **The scoped registry is a workaround, not a design.** It is the cheapest way

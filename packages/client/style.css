@@ -785,3 +785,9 @@ body.menu-on.offline #hint { top: calc(max(8px, var(--safe-t)) + 44px + 6px + 54
 /* A scene ends above the die: its box to speak in is never under it, nor under what stands beside it (#2187). */
 body.in-scene:not(.drawer-pretable) #scene { padding-bottom: calc(max(16px, var(--safe-b)) + 72px); }
 @media (max-height: 500px) { body.in-scene:not(.drawer-pretable) #scene { padding-bottom: max(8px, var(--safe-b)); padding-left: calc(68px + var(--safe-l)); } }       /* a short screen: the die is in the corner (drawer.css) */
+/* Paste from an AI (homebrew.js, B11): the pack manager's screen (.pm), four steps down it. Its boxes are the builder's (.sb-field), which would override `hidden`. */
+.sb-field[hidden] { display: none; } .ai .pm-body > section > h3 { margin: 0; } .ai .pm-body .note { margin: 0; } .ai #ai-out:empty { display: none; }
+.ai #ai-paste, .ai #ai-byhand { font-family: ui-monospace, monospace; }
+.ai-data > summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; } .ai-data > summary::before { content: '\25B8'; color: var(--muted); } .ai-data[open] > summary::before { content: '\25BE'; }
+.ai-data[open] { display: grid; gap: 8px; }
+.ai-title { margin: 0; font-size: 17px; } .ai-asked { margin: 0; border-left: 3px solid var(--accent); padding-left: 10px; overflow-wrap: anywhere; } .ai-void { color: var(--accent); }
