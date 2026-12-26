@@ -4,14 +4,19 @@
 // kept as it is and named, so a spell made elsewhere can be opened here and loses nothing. The form computes no rules: `lintEntry` judges, `readEntry` reads,
 // and Save goes through the same `pack` message as the pack manager. Nothing is kept on the device. Everything is put on the page as text.
 //
+//
+// The second screen, "Paste from an AI" (Decision 8, stage B11): the DM copies instructions (aibrief.js) into an AI of their own, pastes back what it made, reads the
+// game's reading of it and approves that: the approval is for one hash, and a changed entry has none. No model is called and nothing is sent but the approved pack.
+//
 //   const HB = initHomebrew({ transport: () => T, isDM, packs: PK });   HB.sync() when the packs changed; HB.clear() when the table is left
 import { HOMEBREW_LIMITS, HOMEBREW_RANGES, lintEntry } from './shared/content/schema.js';
-import { ENUMS } from './shared/content/shapes.js';
+import { ENUMS, schemaOf } from './shared/content/shapes.js';
 import { loadPack } from './shared/content/registry.js';
-import { canonical } from './shared/content/packs.js';
+import { canonical, hashOf } from './shared/content/packs.js';
 import { readEntry } from './shared/content/reader.js';
 import { CONTENT } from './shared/content/index.js';
-import { readingNode, refusalNode } from './packmanager.js';
+import { readingNode, refusalNode, tierChip } from './packmanager.js';
+import { aiBrief, readPaste } from './aibrief.js';
 
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const cap = (s) => String(s).replace(/^./, (c) => c.toUpperCase());
@@ -47,6 +52,18 @@ export function finish(draft, pack, id = null, base = null) {
   if (base?.tier === 'assist' && e.tier === tierOf(base)) e.tier = 'assist';
   return e;
 }
+// The linter's sentence without its address.
+const unaddressed = (line) => String(line).replace(/^\w+\/[^:]*: /, '');
+// A pasted spell as it would be saved in the pack `pack`. Its address (id, source, checked) is set here, since the DM chooses the pack and not the model; a claim of
+// `auto` that the reading does not bear out is lowered, as the builder does. The rest is the model's, judged as it is. `hash` is of what was pasted: the approval is for it.
+export function judgePaste(pasted, pack) {
+  const name = typeof pasted.name === 'string' ? pasted.name : '';
+  const entry = { ...pasted, id: `hb-${pack}-${slugOf(name, 36) || 'spell'}`, source: `homebrew:${pack}`, checked: false };
+  const problems = lintEntry('spells', entry, { pack }).map(unaddressed);
+  if (problems.length) return { entry, problems };
+  if (entry.tier === 'auto') entry.tier = tierOf(entry);
+  return { entry, problems, read: readEntry('spell', entry), hash: hashOf(pasted) };
+}
 // The pack document with the entry in it: a new pack, or the next version of the one given.
 export function packWith(doc, entry, head) {
   const d = doc ? structuredClone(doc) : { format: 'hextable-pack', v: 1, pack: { ...head, version: 1, license: 'Private, for this table', attribution: 'Made by the DM in the spell builder' } };
@@ -78,7 +95,7 @@ export function placeProblems(entry, problems) {
   const empty = find((at, v) => /(^effects|\.on(Hit|Miss|Fail|Success))$/.test(at) && Array.isArray(v) && !v.length);
   const byHand = find((at, v) => at.endsWith('.manual') && !String(v).trim());
   return problems.map((line) => {
-    const say = String(line).replace(/^\w+\/[^:]*: /, '');
+    const say = unaddressed(line);
     let m;
     if (/^effects must be a non-empty list/.test(say)) return { at: empty.shift() ?? 'effects', say: 'needs at least one effect: add one here' };
     if (/^a manual step needs text/.test(say)) return { at: byHand.shift() ?? '', say: 'needs text saying what the DM does' };
@@ -169,17 +186,33 @@ export function initHomebrew({ transport, isDM, packs }) {
   const target = () => origin()?.pack ?? (packSel === 'new' || !store.list().some((p) => p.id === packSel) ? 'new' : packSel);
   const packId = () => (target() === 'new' ? slugOf(newName, 20) || 'pack' : target());
 
+  // What is wrong with the new pack's name, or with there being one more pack; null for a pack the table has.
+  function packProblem() {
+    if (target() !== 'new') return null;
+    if (!newName.trim()) return { at: 'pack.name', say: 'is empty: give the pack a name' };
+    const taken = packTaken(packId(), store.list(), store.info().dropped);
+    if (taken) return { at: 'pack.name', say: taken };
+    return store.list().length >= HOMEBREW_LIMITS.packs ? { at: '', say: `There are already ${HOMEBREW_LIMITS.packs} packs, the most there can be. Choose one of them.` } : null;
+  }
+  // The choices of pack to save in: the table's, and a new one while there is room.
+  const packChoices = () => [...store.list().map((p) => [p.id, p.name]), ...(store.list().length >= HOMEBREW_LIMITS.packs ? [] : [['new', 'A new pack']])];
+  // The pack with a spell in it, checked as the table checks it and sent: null once it is kept, or why it was not.
+  async function send(next, fresh) {
+    const r = loadPack(next), tr = transport();
+    if (!r.ok) return { error: 'The pack would be refused with this spell in it, so nothing was saved.', problems: r.problems };
+    if (!tr?.packOp) return { error: 'This game has nowhere to keep packs.' };
+    try { await tr.packOp({ t: 'pack', op: fresh ? 'add' : 'update', pack: JSON.stringify(next) }); return null; }
+    catch (err) { return plain(err) && err.error ? err : { error: String(err?.message ?? err) }; }
+  }
+
   // ----- the state of the draft: the entry as it would be saved, what is wrong with it, and its reading -----
   function judge() {
     const o = origin(), pack = packId(), d = draft(), entry = finish(d.entry, pack, o?.id ?? null, o ? d.base : null);
     const problems = problemsOf(entry, pack), src = o ? stored(o) : null;
     if (isBehind(d, src)) problems.push({ at: '', behind: src, say: 'This spell was changed in its pack after you began. Saving yours would undo that change: choose which to keep.' });
     if (!o && target() !== 'new' && entry.name.trim() && stored({ pack, id: entry.id })) problems.push({ at: 'name', say: 'is taken: this pack already has a spell of that name' });
-    if (target() === 'new') {
-      if (!newName.trim()) problems.push({ at: 'pack.name', say: 'is empty: give the pack a name' });
-      else if (packTaken(pack, store.list(), store.info().dropped)) problems.push({ at: 'pack.name', say: packTaken(pack, store.list(), store.info().dropped) });
-      else if (store.list().length >= HOMEBREW_LIMITS.packs) problems.push({ at: '', say: `There are already ${HOMEBREW_LIMITS.packs} packs, the most there can be. Choose one of them.` });
-    }
+    const wrong = packProblem();
+    if (wrong) problems.push(wrong);
     return { entry, problems, read: readEntry('spell', entry) };
   }
   // Redraws what follows from the draft, and leaves the controls alone (a person may be typing in one).
@@ -392,8 +425,7 @@ export function initHomebrew({ transport, isDM, packs }) {
   function where() {
     const s = el('section'), o = origin(), row = el('div', 'sb-grid'); s.append(el('h3', '', 'Pack'));
     if (o) { s.append(el('p', 'note', `Saved in \u201c${store.list().find((p) => p.id === o.pack)?.name ?? o.pack}\u201d. Saving makes the pack\u2019s next version; characters who have the spell get the change.`)); return s; }
-    const full = store.list().length >= HOMEBREW_LIMITS.packs;
-    row.append(select('pack', 'Save it in', target(), [...store.list().map((p) => [p.id, p.name]), ...(full ? [] : [['new', 'A new pack']])], (v) => { packSel = v; }, true));
+    row.append(select('pack', 'Save it in', target(), packChoices(), (v) => { packSel = v; }, true));
     if (target() === 'new') row.append(text('pack.name', 'Name of the new pack', newName, (v) => { newName = v; }, 'My homebrew'));
     s.append(row);
     return s;
@@ -423,22 +455,151 @@ export function initHomebrew({ transport, isDM, packs }) {
       bad?.parentElement.scrollIntoView({ block: 'center' }); bad?.parentElement.querySelector('input, select, textarea')?.focus({ preventScroll: true });
       return;
     }
-    const pack = packId(), fresh = target() === 'new', doc = fresh ? null : store.docOf(pack), tr = transport(), mine = key, d = draft(), sent = structuredClone(d.entry);
+    const pack = packId(), fresh = target() === 'new', doc = fresh ? null : store.docOf(pack), mine = key, d = draft(), sent = structuredClone(d.entry);
     if (!fresh && !doc) { message = { error: 'The pack is still loading. Try again in a moment.' }; return draw(); }
-    const next = packWith(doc, j.entry, { id: pack, name: newName.trim() }), r = loadPack(next);
-    if (!r.ok) { message = { error: 'The pack would be refused with this spell in it, so nothing was saved.', problems: r.problems }; return draw(); }
-    if (!tr?.packOp) { message = { error: 'This game has nowhere to keep packs.' }; return draw(); }
+    const next = packWith(doc, j.entry, { id: pack, name: newName.trim() });
     busy = true; message = null; draw();
-    try {
-      await tr.packOp({ t: 'pack', op: fresh ? 'add' : 'update', pack: JSON.stringify(next) });
+    const why = await send(next, fresh);
+    if (why) message = why;
+    else {
       drafts.delete(mine);
       const now = `${pack}/${j.entry.id}`; drafts.set(now, { entry: same(d.entry, sent) ? structuredClone(j.entry) : d.entry, base: structuredClone(j.entry) });      // what was typed while it was on its way is kept, as not saved
       if (key === mine) key = now;
       packSel = pack; showAll = false;
       message = { ok: `Saved \u201c${j.entry.name}\u201d in \u201c${next.pack.name}\u201d. To cast it once as a test, open Manage packs and press Try it. To give it to a hero, select the hero. Then open DM tools, Creatures, Characters, Edit sheet, Spells.` };
-    } catch (err) { message = plain(err) && err.error ? err : { error: String(err?.message ?? err) }; }
+    }
     busy = false; draw();
   }
+
+  // ----- paste from an AI (Decision 8, stage B11) -----
+  // The screen's boxes stay in the page while the table is open, so nothing typed is lost; `aiUpdate` redraws only what follows from them.
+  let ai = null, approved = null, aiMessage = null, aiBusy = false, pasted = '';
+  const aiOpener = document.getElementById('ai-open');
+  const casters = () => [...new Set(Object.values(CONTENT.spells).flatMap((x) => x.classes))].sort();
+  async function copyBrief() {
+    const t = aiBrief({ schema: schemaOf('spell'), request: ai.request.value, pack: packId(), classes: casters() });
+    ai.byHand.parentElement.hidden = true;
+    try {
+      await navigator.clipboard.writeText(t);
+      ai.copied.textContent = 'Copied. Paste it into your AI, then paste its answer below.';
+    } catch {
+      // No clipboard here (a table served without https): the text is shown, selected, to be copied by hand.
+      ai.byHand.value = t; ai.byHand.parentElement.hidden = false; ai.byHand.focus(); ai.byHand.select();
+      ai.copied.textContent = 'This browser would not copy it. Copy all of the text below by hand.';
+    }
+  }
+  function aiUpdate() {
+    if (!ai || ai.root.hidden) return;
+    ai.pack.replaceChildren(...packChoices().map(([v, w]) => Object.assign(el('option', '', w), { value: v })));
+    ai.pack.value = target(); ai.name.parentElement.hidden = target() !== 'new';
+    const wrong = packProblem();
+    ai.packErr.textContent = wrong ? (wrong.at ? `Name of the new pack ${wrong.say}` : wrong.say) : ''; ai.packErr.hidden = !wrong;
+    const r = readPaste(ai.paste.value), pack = packId(), j = r.entry ? judgePaste(r.entry, pack) : null, good = !!j && !j.problems.length;
+    ai.summary.textContent = good ? 'Advanced: show data' : 'The pasted text';
+    if (!good) ai.data.open = true;
+    const out = [];
+    if (approved && (r.entry || r.say) && j?.hash !== approved.hash) out.push(el('p', 'pm-line ai-void', `This is not what you approved: your approval was for \u201c${approved.name}\u201d as it was, and that is what the pack holds. Read this before you approve it.`));
+    if (r.say) out.push(el('p', 'pm-line bad', r.say));
+    if (j && !good) {
+      const box = el('div', 'pm-refusal'); box.setAttribute('role', 'alert');
+      const ul = el('ul'); for (const x of j.problems) ul.append(el('li', '', x));
+      box.append(el('p', 'pm-error', 'The game cannot take this spell yet.'), ul, el('p', 'pm-sub', 'Give these sentences to your AI, ask for the whole spell again, and paste that.'));
+      out.push(box);
+    }
+    if (good) {
+      const asked = ai.request.value.trim(), head = el('p', 'ai-title'), chip = tierChip(j.read);
+      head.append(el('strong', '', j.read.title), ...(chip ? [' ', chip] : []));
+      if (asked) out.push(el('p', 'ai-asked', `You asked for: \u201c${asked}\u201d`));
+      out.push(head, el('p', 'note', `${BANNER[j.entry.tier]}.`), readingNode(j.read));
+      const there = target() === 'new' ? null : stored({ pack, id: j.entry.id });
+      if (approved?.hash === j.hash && approved.pack === pack) out.push(Object.assign(el('p', 'pm-done', `Approved. \u201c${approved.name}\u201d is saved in \u201c${approved.packName}\u201d. To cast it once as a test, open Manage packs and press Try it.`), { role: 'status' }));
+      else if (!j.read.refused) {
+        if (there) out.push(el('p', 'note', 'This pack already has a spell of that name. Characters who have it get the change.'));
+        const b = button(aiBusy ? 'Saving\u2026' : there ? 'Approve, and replace the one in the pack' : 'Approve and add it to the pack', () => approve(j.hash), 'sb-save'); b.id = 'ai-approve';
+        b.classList.toggle('wait', aiBusy || !!wrong);
+        out.push(b);
+      }
+    }
+    if (aiMessage) out.push(refusalNode(aiMessage));
+    ai.out.replaceChildren(...out);
+  }
+  // What is approved is the entry whose reading is on the screen (`hash`): if the box says something else by now, the new reading is shown and nothing is kept.
+  async function approve(hash) {
+    if (aiBusy) return;
+    const r = readPaste(ai.paste.value), pack = packId(), fresh = target() === 'new', j = r.entry ? judgePaste(r.entry, pack) : null;
+    if (packProblem()) { (ai.pack.value === 'new' ? ai.name : ai.pack).focus(); return aiUpdate(); }
+    if (!j || j.problems.length || j.hash !== hash) return aiUpdate();
+    const doc = fresh ? null : store.docOf(pack);
+    if (!fresh && !doc) { aiMessage = { error: 'The pack is still loading. Try again in a moment.' }; return aiUpdate(); }
+    const next = packWith(doc, j.entry, { id: pack, name: newName.trim() });
+    if (fresh) next.pack.attribution = 'Written with an AI and approved by the DM';
+    aiBusy = true; aiMessage = null; aiUpdate();
+    const why = await send(next, fresh);
+    if (why) aiMessage = why;
+    else { approved = { hash, pack, name: j.entry.name, packName: next.pack.name, entry: j.entry }; packSel = pack; }
+    aiBusy = false; aiUpdate();
+  }
+  function aiShell() {
+    if (ai) return;
+    const box = el('div', 'pm ai'); box.id = 'ai'; box.hidden = true;
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Paste from an AI');
+    const head = el('header', 'pm-head'); head.append(el('h2', '', 'Paste from an AI'), button('Close', aiHide, 'pm-close'));
+    const area = (id, label, rows, hint = '') => {
+      const wrap = el('div', 'sb-field'), l = el('label', '', label), t = el('textarea'); t.id = id; t.rows = rows; t.placeholder = hint; t.autocomplete = 'off'; l.htmlFor = id;
+      wrap.append(l, t);
+      return [wrap, t];
+    };
+    const step = (title, ...kids) => { const s = el('section'); s.append(el('h3', '', title), ...kids); return s; };
+    const [wantBox, request] = area('ai-request', 'The spell you want, in your own words', 3, 'A level 3 fireball of green fire that also leaves creatures poisoned');
+    request.oninput = () => { ai.copied.textContent = ''; ai.byHand.parentElement.hidden = true; aiUpdate(); };
+    const copy = button('Copy instructions', copyBrief); copy.id = 'ai-copy';
+    const copied = el('p', 'note'); copied.id = 'ai-copied'; copied.setAttribute('role', 'status');
+    const [handBox, byHand] = area('ai-byhand', 'The instructions', 6); byHand.readOnly = true; handBox.hidden = true;
+    const [pasteBox, paste] = area('ai-paste', 'What the AI replied', 7, 'Paste its whole reply here');
+    paste.spellcheck = false;
+    const data = el('details', 'ai-data'), summary = el('summary'); data.open = true;
+    const clear = button('Clear', () => { paste.value = pasted = ''; aiMessage = null; aiUpdate(); paste.focus(); }); clear.id = 'ai-clear';
+    data.append(summary, pasteBox, clear);
+    paste.oninput = (ev) => {
+      // A whole reply pasted in folds itself away behind its reading; someone editing it by hand keeps it open.
+      const fresh = !pasted.trim() || ev.inputType === 'insertFromPaste'; pasted = paste.value; aiMessage = null; aiUpdate();
+      if (fresh && summary.textContent === 'Advanced: show data') data.open = false;
+    };
+    const packField = el('div', 'sb-field'), packLabel = el('label', '', 'Save it in'), packSelect = el('select'); packSelect.id = 'ai-pack'; packLabel.htmlFor = packSelect.id;
+    packSelect.onchange = () => { packSel = packSelect.value; aiMessage = null; aiUpdate(); };
+    packField.append(packLabel, packSelect);
+    const nameField = el('div', 'sb-field'), nameLabel = el('label', '', 'Name of the new pack'), name = el('input'); name.type = 'text'; name.id = 'ai-pack-name'; name.autocomplete = 'off'; nameLabel.htmlFor = name.id;
+    name.oninput = () => { newName = name.value; aiUpdate(); };
+    nameField.append(nameLabel, name);
+    const packErr = el('p', 'sb-err'); packErr.id = 'ai-pack-err'; packErr.setAttribute('role', 'status');
+    const grid = el('div', 'sb-grid'); grid.append(packField, nameField);
+    const out = el('section'); out.id = 'ai-out';
+    const body = el('div', 'pm-body');
+    body.append(
+      step('1. Say what you want', wantBox),
+      step('2. Give the instructions to your AI', el('p', 'note', 'Any AI you already use. The game calls none and sends nothing: you copy and paste.'), copy, copied, handBox),
+      step('3. Choose its pack', grid, packErr),
+      step('4. Paste what it made, read it, approve it', data),
+      out);
+    box.append(head, body); document.body.append(box);
+    ai = { root: box, request, copied, byHand, paste, data, summary, pack: packSelect, name, packErr, out };
+  }
+  function aiShow() {
+    if (!isDM()) return;
+    aiShell(); ai.root.hidden = false; escape = aiHide; aiMessage = null;
+    if (packSel === null) packSel = store.list()[0]?.id ?? 'new';
+    ai.name.value = newName;
+    // An approval of a spell the pack no longer holds as it was approved (removed, or changed since) is forgotten.
+    const doc = approved && store.docOf(approved.pack);
+    if (approved && (!store.list().some((p) => p.id === approved.pack) || (doc && !same(doc.spells?.find((s) => s.id === approved.entry.id) ?? null, approved.entry)))) approved = null;
+    aiUpdate(); ai.root.querySelector('.pm-close').focus({ preventScroll: true });
+  }
+  function aiHide() { if (!ai || ai.root.hidden) return; ai.root.hidden = true; escape = null; aiOpener?.focus({ preventScroll: true }); }
+  function aiForget() {
+    aiHide(); approved = null; aiMessage = null; pasted = '';
+    if (ai) { ai.root.remove(); ai = null; }
+  }
+  if (aiOpener) aiOpener.onclick = aiShow;
 
   // ----- the screen -----
   let again = null;
@@ -465,5 +626,5 @@ export function initHomebrew({ transport, isDM, packs }) {
   }
   function hide() { if (!root || root.hidden) return; root.hidden = true; escape = null; opener?.focus({ preventScroll: true }); }
   if (opener) opener.onclick = show;
-  return { open: show, sync: draw, clear() { drafts.clear(); key = 'new'; packSel = null; newName = 'My homebrew'; message = null; showAll = false; hide(); } };
+  return { open: show, sync() { draw(); aiUpdate(); }, clear() { drafts.clear(); key = 'new'; packSel = null; newName = 'My homebrew'; message = null; showAll = false; hide(); aiForget(); } };
 }
