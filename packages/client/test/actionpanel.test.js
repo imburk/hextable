@@ -1567,3 +1567,21 @@ test('the status line says the Reaction only where no filter does', () => {
   assert.match(statusHtml(s, e, { full: true, reaction: true }), /Reaction spent/);
   assert.doesNotMatch(statusHtml(s, e, { full: true }), /Reaction/);
 });
+
+// #2200: a cantrip's row says the dice this character rolls now, and a damage type still to be chosen is said in words.
+test('a cantrip row has the dice of this level, and says the type is yours to choose', async () => {
+  const { shortNow } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+  assert.equal(shortNow(SPELLS['fire-bolt'], 1), SPELLS['fire-bolt'].short);
+  assert.match(shortNow(SPELLS['fire-bolt'], 5), /^2d10\b/);
+  assert.match(shortNow(SPELLS['fire-bolt'], 17), /^4d10\b/);
+  assert.match(shortNow(SPELLS['sorcerous-burst'], 1), /, type you choose$/);
+  assert.doesNotMatch(shortNow(SPELLS['sorcerous-burst'], 1), /chosen/);
+  assert.match(shortNow(SPELLS['eldritch-blast'], 5), / x2$/);
+  assert.equal(shortNow(SPELLS['magic-missile'], 9), SPELLS['magic-missile'].short);
+});
+
+// #2200 (review): the name that is a readied weapon has Give and Drop greyed, saying what to do.
+test('Give and Drop on a readied weapon\'s own name say to put it away first', () => {
+  const s = newGame(5), e = s.entities.fighter, acts = (item) => itemRows(s, e).names.find((n) => n.label === item).acts.filter((a) => a.label !== 'Ready');
+  assert.deepEqual(acts('Longsword').map((a) => a.why), Array(2).fill(`Put the Longsword away first: it is the one ${e.name} has ready.`));
+});

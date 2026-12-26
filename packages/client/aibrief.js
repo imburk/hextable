@@ -4,7 +4,7 @@
 
 // One line for each effect step. The closed lists of plain names (damage types, conditions...) are not written here: they are read from the schema.
 export const STEP_WORDS = Object.freeze({
-  attack: 'the caster rolls a spell attack; the steps in onHit (and onMiss) follow',
+  attack: 'the caster rolls a spell attack; the step needs "attack": "ranged" or "melee" and "kind": "spell"; the steps in onHit (and onMiss) follow',
   save: 'each target makes a saving throw; onFail and onSuccess hold steps, half: true halves damage on a success',
   damage: 'deal dice of one damage type',
   heal: 'restore Hit Points',
@@ -78,6 +78,20 @@ export const EXAMPLE = Object.freeze({
   tier: 'auto', checked: false, text: 'A handful of embers bursts into a ball of fire.',
 });
 
+// Two more of our own, for what a model gets wrong without seeing it: a spell with an attack roll, and a zone (an area that lasts and goes on working). The test lints both.
+export const ATTACK_EXAMPLE = Object.freeze({
+  id: 'hb-example-cinder-lance', name: 'Cinder Lance', source: 'homebrew:example', level: 1, school: 'evocation', classes: ['wizard'], time: 'action', range: 60,
+  components: ['v', 's'], duration: 'instant', concentration: false, ritual: false, target: { creature: { count: 1 } },
+  effects: [{ attack: 'ranged', kind: 'spell', onHit: [{ damage: '3d6', type: 'fire' }] }], higher: { slot: { damage: '1d6' } },
+  tier: 'auto', checked: false, text: 'A thin lance of cinders strikes one creature.',
+});
+export const ZONE_EXAMPLE = Object.freeze({
+  id: 'hb-example-sour-mire', name: 'Sour Mire', source: 'homebrew:example', level: 2, school: 'conjuration', classes: ['wizard'], time: 'action', range: 60,
+  components: ['v', 's'], duration: '1 minute', concentration: true, ritual: false, target: { area: { shape: 'sphere', size: 10 } },
+  effects: [{ save: 'con', half: true, onFail: [{ damage: '2d8', type: 'acid' }] }], zone: { on: ['enter', 'turnEnd'], once: 'turn', atCast: true }, higher: { slot: { damage: '1d8' } },
+  tier: 'auto', checked: false, text: 'A pool of sour mire burns those who wade into it or linger.',
+});
+
 // The values of the closed list at `key` of the shape `def` in the schema.
 const values = (schema, def, key) => { const p = schema.$defs?.[def]?.properties?.[key]; return p?.enum ?? p?.items?.enum ?? []; };
 export const listsOf = (schema) => [
@@ -116,6 +130,11 @@ export function aiBrief({ schema, request = '', pack = 'my-homebrew', classes = 
     'Ways to aim it ("target"), one of:', ...lines(TARGET_WORDS),
     'Effect steps. "effects" is a list; each step has exactly one of these keys, and they happen in order:', ...lines(STEP_WORDS),
     ...listsOf(schema).map(([name, xs]) => `${name}: ${xs.join(', ')}`),
+    '', 'AN AREA THAT LASTS (a "zone")',
+    'For a spell that leaves something on the ground or around the caster: give it an area "target", a "duration" that is not "instant", and "zone". "zone.on" says when it works, a list of: "enter" (a creature enters), "turnStart" (starts its turn there), "turnEnd" (ends its turn there), "step" (each 5 feet walked in it). Use these words exactly. ("casterTurnStart" and "casterTurnEnd", the caster\'s own turns, only go alone.) "once": "turn" catches a creature at most once a turn; "atCast": true also catches everyone in it as it appears.',
+    'What the area does, its save and its damage, goes in the spell\'s own "effects", which must not be empty. Leave "zone.effects" out: it is only for an area that does something different later from what it does as it appears.',
+    '', 'AN EXAMPLE OF A ZONE', JSON.stringify(ZONE_EXAMPLE),
+    '', 'AN EXAMPLE OF A SPELL WITH AN ATTACK ROLL', JSON.stringify(ATTACK_EXAMPLE),
     '', 'AN EXAMPLE (its pack is "example"; yours is given above)', JSON.stringify(EXAMPLE),
     '', 'THE SCHEMA (JSON Schema). Fitting it is needed but not enough: the game\'s linter is the judge.', JSON.stringify(schema),
   ].join('\n');

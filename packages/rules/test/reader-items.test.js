@@ -37,6 +37,10 @@ const EXTRA_ITEMS = [
     category: 'weapon', rarity: 'rare', wear: 'weapon', base: { weapon: ['quarterstaff'] }, charges: { max: 6, regain: '1d4' },
     activate: [{ name: 'Lash', time: 'free', cost: 1, upTo: 3, hit: { with: 'this', melee: true }, effects: [{ damage: '1d4', type: 'piercing', withHit: true }] },
       { name: 'Bitter coat', time: 'bonus', cost: 2, duration: '10 minutes', effects: [{ nextHit: { effects: [{ save: 'con', dc: 13, onFail: [{ damage: '1d8', type: 'poison' }] }] } }] }] },
+  // #2197: a use that is a switch, and a weapon whose proficiency other weapons' training covers.
+  { ...base('gleam-hilt', 'Gleam Hilt', 'assist', 'A hilt that grows a blade of pale light when told. Invented for the reader tests.'),
+    category: 'weapon', rarity: 'rare', attune: true, wear: 'weapon', base: { weapon: ['longsword'] }, bonus: 1, trained: ['shortsword'],
+    activate: [{ time: 'bonus', switch: { on: 'Wake the blade', off: 'Still the blade', why: 'has no blade: wake it first', light: { bright: 10, dim: 10 } } }] },
 ];
 const EXTRA_FEATS = [
   { ...base('borrowed-fire', 'Borrowed Fire', 'assist', 'A flame that is not yours to spend. Invented for the reader tests: it can never be cast.'),

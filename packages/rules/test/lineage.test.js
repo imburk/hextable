@@ -198,9 +198,10 @@ test("a conclusion's XP says how much came from foes", () => {
   assert.ok(!JSON.stringify(run(150)).includes("secret"));
 });
 
-// characters.js: setSheet, levelUp and hpReroll and the rest of the sheet's own actions (only the first two change a level or a class); features.js, rests.js, sheets.js, trade.js: things, spells and Hit Points.
-const KNOWN_SHEET_WRITES = { "characters.js": 12, "features.js": 2, "rests.js": 2, "sheets.js": 4, "trade.js": 2 };
+// characters.js: setSheet, levelUp and hpReroll and the rest of the sheet's own actions (only the first two change a level or a class); features.js, rests.js, sheets.js, trade.js: things, spells and Hit Points. `setSwitch` (sheets.js) turns an item on or off and never touches a level or a class.
+const KNOWN_SHEET_WRITES = { "characters.js": 13, "features.js": 2, "rests.js": 2, "sheets.js": 5, "trade.js": 2 };
 // If a new handler puts a new sheet on a creature, it must be looked at here: can it change the level or the class, and does `lineageStep` see it?
+// The thirteenth in characters.js is `equip` readying or putting away a weapon (#2200): the weapons and gear change, never a level or a class.
 test("every place that puts a sheet on a creature is known", () => {
   const dir = fileURLToPath(new URL("../src/engine/", import.meta.url)), found = {};
   for (const f of readdirSync(dir).filter((x) => x.endsWith(".js")).sort()) {

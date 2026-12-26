@@ -89,6 +89,8 @@ body.editing #cam-top, body.in-scene #cam-top { display: none; }
 @media (max-width: 480px) { #cam-top { top: max(calc(38% - 36px), calc(var(--hint-bottom, 0px) + 112px)); } }       /* below Party and Swim, which stand under the hint bar (#2181) */
 @media (max-height: 700px) { #cam-top { top: 50%; } }
 @media (max-width: 480px) and (max-height: 700px) { #cam-top { top: max(50%, calc(var(--hint-bottom, 0px) + 112px)); } }
+/* #2202: on a phone it is as narrow as a button can be, its words under the arrow, so it stands at the edge and clear of the map's middle, where it covered a creature */
+@media (max-width: 480px) { #cam-top { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 48px; padding: 2px 0; font-size: 11px; line-height: 1.1; } #cam-top span { font-size: 18px; line-height: 1; } #cam-top[hidden] { display: none; } }
 body[data-cam="on"] #cam-top { top: calc(50% + 100px); }
 @media (max-width: 480px) { body[data-cam="on"] #cam-top { top: calc(38% + 100px); } }
 /* The stepper of a flyer's height in the aim bar (fly-swim-control.md, "Picking a block"): 48 px, the sure way on a phone; and the list of places for those who do not use the picture. */
@@ -783,7 +785,7 @@ body.menu-on.offline #hint { top: calc(max(8px, var(--safe-t)) + 44px + 6px + 54
   .sb-reading { display: block; max-height: none; } .sb-banner { pointer-events: none; } .sb-dock .sb-banner::after { content: none !important; }
 }
 .sb-more > summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; color: var(--muted); } .sb-more > summary::before { content: '\25B8'; } .sb-more[open] > summary::before { content: '\25BE'; }
-.sb-more[open] { display: grid; gap: 8px; } .sb-group { display: block; } .sb-group > :not(legend) { margin-top: 6px; } .sb-group legend { overflow-wrap: anywhere; }
+.sb-more[open] { display: grid; gap: 8px; } .sb-group { display: block; } .sb-group > :not(legend) { margin-top: 6px; } .sb-group legend { overflow-wrap: anywhere; } .sb-help { margin: 0 0 4px; font-size: 13px; }
 .sb-small { min-height: 44px; } .sb-pair { display: flex; gap: 6px; align-items: end; } .sb-pair > :first-child { flex: 1; min-width: 0; } .sb-pair > input { min-height: 44px; font-size: 16px; box-sizing: border-box; padding: 8px 10px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel-2); color: inherit; }
 .sb-form .sb-try { min-height: 44px; } .sb-try-out ul { margin: 0; padding-left: 18px; overflow-wrap: anywhere; } .sb-try-out p { margin: 4px 0; overflow-wrap: anywhere; } .sb-stale { color: var(--accent); }
 /* A scene ends above the die: its box to speak in is never under it, nor under what stands beside it (#2187). */

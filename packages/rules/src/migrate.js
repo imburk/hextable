@@ -16,11 +16,11 @@ import { validFormation } from './engine/world.js';
 import { SIZES } from './content/sizes.js';
 import { copyPacks, packsProblem } from './content/packs.js';
 import { cleanPurse } from './market.js';
-import { derive } from './derive.js';
-import { defaultHands } from './weapons.js';
+import { derive, switchUse } from './derive.js';
+import { defaultHands, looseOf } from './weapons.js';
 import { blockCasts, freshLegend } from './engine/sheets.js';
 
-export const VERSION = 36;
+export const VERSION = 37;
 
 export function migrate(state) {
   if (!state || typeof state !== 'object' || !state.entities) return state;
@@ -250,6 +250,27 @@ export function migrate(state) {
         f.uses = structuredClone(g.uses);
         if (!isRec(e.uses)) e.uses = {};
         e.uses[f.id] = g.uses.max;
+      }
+    }
+  }
+  // Version 37: an item that is switched on and off (derive.js `switchUse`: Sun Blade) says which it is (`active` on the sheet's item). One that was equipped and attuned
+  // worked all the time before, so it is on: nobody loses a weapon in the middle of a campaign (one lying where it was dropped is off). Its record gains what the item now
+  // grants (the feature `item-<id>`: the damage against Undead, in a form too, which keeps its features) and its light; its attacks are made again as the item is now
+  // (Finesse, a proficiency through Shortswords, `off`). Nothing else of the creature is made again.
+  if (!(state.version >= 37)) {
+    for (const e of Object.values(state.entities)) {
+      const items = Array.isArray(e?.sheet?.items) ? e.sheet.items.filter((x) => isRec(x) && Object.hasOwn(CONTENT.items, x.item) && switchUse(CONTENT.items[x.item])) : [];
+      for (const x of items) {
+        const def = CONTENT.items[x.item], key = `item-${x.id}`;
+        if (x.equipped === true && (!def.attune || x.attuned === true) && !looseOf(e, key).length) x.active = true;
+        let fresh;
+        try { fresh = derive(structuredClone(e.sheet), { lost: e.abilLost }).record; } catch { continue; }
+        const rec = e.form?.kept?.attacks ? e.form.kept : e;
+        if (Array.isArray(rec.attacks)) rec.attacks = rec.attacks.map((a) => (isRec(a) && (a.id === key || String(a.id).startsWith(`${key}-`)) && (fresh.attacks ?? []).find((y) => y.id === a.id)) || a);
+        const feat = (fresh.feats ?? []).find((f) => f.id === key);
+        if (feat && !(e.feats ?? []).some((f) => f.id === key)) e.feats = [...(e.feats ?? []), feat];
+        const light = switchUse(def).switch.light;
+        if (x.active && light && !e.light) e.light = { bright: light.bright, dim: light.dim, of: x.id };
       }
     }
   }

@@ -20,8 +20,9 @@ import { aimFeature, featureAimAt, poolAim, detecting, finding, findDC, findsFor
 import { leftInGear, leftOnSheet, spendOne, stockOf } from './characters.js';
 import { abilityCheck, boundEffect, checkBonus, checkSit, GRANTS, grantOf, deathSavesOver, cure, heal, passive, settle, stabilise, tempHp } from './rolls.js';
 import { checkEnd, confusedOnly, endHold, objectEffects, resolve } from './resolve.js';
-import { classesOf, itemActive, itemName } from '../derive.js';
-import { resheet } from './sheets.js';
+import { classesOf, itemActive, itemName, itemReady, offWhy } from '../derive.js';
+import { handsHeld, inHand, looseOf } from '../weapons.js';
+import { resheet, setSwitch } from './sheets.js';
 import { castFromItem } from './casting.js';
 import { offTargets } from './objectsteps.js';
 import { startZone } from '../zones.js';
@@ -953,6 +954,7 @@ const wornWord = (def) => (def.wear === 'weapon' || def.wear === 'shield' ? 'hel
 const castLevel = (e) => Math.max(0, ...Object.entries(e.slotsMax ?? {}).filter(([, n]) => n > 0).map(([l]) => Number(l)));
 // The default name of a use, for the client and the log.
 function useLabel(def, u, x) {
+  if (u.switch) return x.active ? u.switch.off : u.switch.on;
   if (u.name) return u.name;
   if (def.variant === 'spell') return `Read: ${CONTENT.spells[x.spell]?.name ?? 'the spell'}`;
   if (u.spell) return `Cast ${CONTENT.spells[u.spell]?.name ?? u.spell}`;
@@ -975,7 +977,15 @@ function planItem(s, e, a) {
   up(e) || fail(`${e.name} is down.`);
   able(e);
   if (def.variant === 'spell' || u.spell) magicBar(s, e, true); else if (u.time === 'action') magicBar(s, e);      // Befuddlement: a Magic action, or a spell cast from an item
-  itemActive({ x, def }) || fail(def.wear !== 'carried' && x.equipped !== true ? `${name} must be ${wornWord(def)} to be used.` : `${e.name} must be attuned to ${name} to use it.`);
+  itemReady({ x, def }) || fail(def.wear !== 'carried' && x.equipped !== true ? `${name} must be ${wornWord(def)} to be used.` : `${e.name} must be attuned to ${name} to use it.`);
+  // A switch: turning a weapon on takes it in hand where the table holds attacks to the weapons in hand. Any other use of a switched item needs it on.
+  if (u.switch) {
+    !e.form || fail(`${e.name} is in the form of a ${e.form.name}. Leave the form first.`);
+    if (!x.active && def.base?.weapon !== undefined) {
+      looseOf(e, `item-${x.id}`).length === 0 || fail(`${name} lies where it was dropped. Pick it up first.`);
+      !handsHeld(s) || !Array.isArray(e.hands) || inHand(e).includes(`item-${x.id}`) || fail(`${name} is not in hand. Draw it first.`);
+    }
+  } else itemActive({ x, def }) || fail(offWhy({ x, def }));
   // A Spell Scroll: the spell on it, and its casting time.
   let spell = null, time = u.time;
   if (def.variant === 'spell') {
@@ -1076,6 +1086,15 @@ function useItem(s, a, ctx, ev) {
   if (u.consumed) {
     if (!remakes) takeOut();
     ev.push({ type: 'gear', id: e.id, item: name, key: p.x.id, pack: def.id, why: 'used', taken: true, ...leftOnSheet(e, def, name) });
+  }
+
+  // A switch turns the item the other way; there is nothing else to run.
+  if (u.switch) {
+    const on = !p.x.active;
+    ev[ev.length - 1].on = on;
+    setSwitch(s, e, p.x.id, on, ev);
+    if (on && u.switch.light && e.light && e.light.of === undefined) ev.push({ type: 'manual', actor: e.id, name, partial: true, text: `${e.name} already carries a light, and the engine keeps one light for a creature. It did not add ${name}'s: the DM tracks both.` });
+    return;
   }
 
   // Its effect steps, on the runner.

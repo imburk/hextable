@@ -1,6 +1,20 @@
 [
   {
     "when": [
+      "packages/rules/src/engine/characters.js",
+      "packages/rules/src/engine/features.js",
+      "packages/rules/src/engine/rests.js",
+      "packages/rules/src/engine/sheets.js",
+      "packages/rules/src/engine/trade.js"
+    ],
+    "tests": [
+      "packages/rules/test/lineage.test.js"
+    ],
+    "smoke": [],
+    "why": "#2197: lineage.test.js counts every place in engine/ that puts a sheet on a creature"
+  },
+  {
+    "when": [
       "packages/rules/src/durations.js",
       "packages/rules/src/engine/rolls.js",
       "packages/rules/src/content/srd52/spells-1.js",

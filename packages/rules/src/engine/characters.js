@@ -13,14 +13,15 @@ import { attuneMax, attuneProblem, classesOf, derive, heldItems, itemBase, itemN
 import { able, control, current, ent, fail, hostile, hpOpts, inFight, living, need, ownerOf, payAction, extraLeft, RuleError, up, walled } from './shared.js';
 import { contentName, fitsOn, isPile, joinEncounter, lookAround, nearObject, objectName, objectOf, objectShown, openContents, pileAt, pileContents, pileId, PILE_MAX } from './world.js';
 import { cure, dropHeld } from './rolls.js';
-import { carryPlay, donned, landItem, makeEntity, newProblems, noteSpeed, putSpeed, refreshOne, remake, resheet, tellMissing } from './sheets.js';
+import { carryPlay, donned, landItem, makeEntity, newProblems, noteSpeed, putAway, putSpeed, refreshOne, remake, resheet, tellMissing } from './sheets.js';
 import { timePasses } from './travel.js';
-import { copiesOf, handHolds, handsHeld, handsUsed, inHand, looseName, looseOf, weaponName } from '../weapons.js';
+import { copiesOf, handHolds, handsHeld, handsUsed, inHand, looseName, looseOf, gearWeapon, movedWeapon, readiedRefusal, weaponChange, weaponName } from '../weapons.js';
 import { rollScore, rollScores, mayReroll, tableRule, topThree } from '../scores.js';
 import { cleanPurse, COINS } from '../market.js';
 import { isRolled, levelsOwed, levelOfEntry, lowRule, rollLevel, rollsFor, sameRolls, trimRolls } from '../hitpoints.js';
 import { mod } from '../derive.js';
 
+const ATTACKS_MOST = 12;             // attacks a creature's record holds (content/schema.js `lintRecord`), the Unarmed Strike aside
 const COIN_MOST = 10_000_000;        // coins of one kind a purse holds (docs/specs/shops.md, Decision 4)
 
 // A Shield needs a hand: one holding a creature in each (docs/specs/grapple-shove.md, Decision 4) has none, and at a table that holds attacks to the hands (the rule `weaponsInHand`)
@@ -130,6 +131,13 @@ function suitTime(s, e, ev, equipEv, category) {
   timePasses(s, ev, t);
   if (quiet) ev.push({ type: 'manual', actor: e.id, name: equipEv.item, partial: true, text: `${e.name} ${equipEv.on ? 'puts on' : 'takes off'} ${equipEv.item}, which takes ${t === 1 ? 'a minute' : `${t} minutes`}. The party does not know of ${e.name}, so the engine moved the clock as ${t === 1 ? 'a minute' : `${t} minutes`} of advanceTime would: players are told the time passed and nothing of ${e.name}.` });
 }
+// A weapon readied or put away (`moved`: weapons.js `movedWeapon`): the sheet with it, and the one write of it. `gear` is what the creature carries after (`carryPlay` would lay the sheet's list over it).
+const weaponsSheet = (e, moved) => { const sheet = structuredClone(e.sheet); sheet.weapons = moved.weapons; if (moved.sheetGear !== undefined) sheet.gear = moved.sheetGear; return sheet; };
+function writeWeapons(s, e, sheet, gear, ev) {
+  resheet(s, e, sheet, ev);
+  s.entities[e.id].gear = gear;
+}
+
 export const handlers = {
   // Roll the six ability scores from the game's seed (docs/specs/ability-scores.md): four d6 each, the lowest die set aside. { type: 'rollAbilityScores' }
   // A member rolls once; the DM may roll a fresh set. What was rolled is kept in `scoreRolls` for the table rule's rerolls, and the event is told to the
@@ -456,16 +464,33 @@ export const handlers = {
     if (a.take) {
       const i = e.gear.findIndex((g) => String(g).toLowerCase() === item.toLowerCase());
       i >= 0 || fail(`${e.name} has no ${item}.`);
-      e.gear.splice(i, 1);
+      // The name that stands for a readied weapon (weapons.js `readiedRefusal`) is that weapon: the DM who takes it takes the attacks with it.
+      if (readiedRefusal(e, e.gear[i])) {
+        const moved = movedWeapon(e, gearWeapon(e.gear[i]).id, false);
+        writeWeapons(s, e, weaponsSheet(e, moved), moved.gear.filter((_, j) => j !== i), ev);
+      } else e.gear.splice(i, 1);
     } else e.gear.push(item);
-    ev.push({ type: 'gear', id: e.id, item, why: 'dm', ...(a.take ? { taken: true, ...leftCount(e.gear.filter((g) => String(g).toLowerCase() === item.toLowerCase()).length) } : {}) });
+    ev.push({ type: 'gear', id: e.id, item, why: 'dm', ...(a.take ? { taken: true, ...leftCount(s.entities[e.id].gear.filter((g) => String(g).toLowerCase() === item.toLowerCase()).length) } : {}) });
   },
   // Put on or take off a magic item, or a plain suit of armour of the sheet (`item`: its id; `armour` worn, `armourCarried` carried): armour donned, a Shield or weapon held, a ring worn, an Ioun Stone sent to
   // orbit. { type: 'equip', actor, item: key on the sheet, on?: true | false } By its controller or the DM, outside a
   // fight (donning and doffing take longer than a turn here). A weapon is drawn or stowed in a fight with `wield` (docs/specs/hands.md, Decision 3): the refusal says so for a magic weapon item.
+  // A plain weapon (#2200; docs/specs/shops.md, "Build notes: #2200"): `item` a name in `gear` with `on: true` readies one of it (it joins `sheet.weapons`),
+  // `item` a readied weapon's id with `on: false` puts one back into `gear`. It costs nothing by itself, in a fight or out: `wield` and the attack cost what they did.
   equip(s, a, ctx, ev) {
     const e = ent(s, a.actor); control(s, e, ctx);
     e.sheet || fail(`${e.name} was typed in by hand. Build a sheet for them first.`);
+    const isItem = (e.sheet.items ?? []).some((y) => y?.id === a.item) || a.item === e.sheet.armour || a.item === e.sheet.armourCarried;
+    if (!isItem && (a.on === undefined || typeof a.on === 'boolean')) {
+      const on = a.on ?? true, change = weaponChange(s, e, a.item, on);
+      if (change) {
+        change.why === '' || fail(change.why);
+        const moved = movedWeapon(e, change.id, on), sheet = weaponsSheet(e, moved);
+        derive(sheet, hpOpts(s)).record.attacks.filter((x) => x.id !== 'unarmed-strike').length <= ATTACKS_MOST || fail(`${change.name} can't be readied: a sheet holds ${ATTACKS_MOST} attacks at most (a throw or a two-handed use counts as one). Put a weapon away first.`);
+        writeWeapons(s, e, sheet, moved.gear, ev);
+        return ev.push({ type: 'equip', id: e.id, key: change.id, item: change.name, on });
+      }
+    }
     if (inFight(s, e.id)) {
       const it = (e.sheet.items ?? []).find((y) => y?.id === a.item), name = it ? weaponName(e, `item-${it.id}`) : null;
       fail(name !== null
@@ -590,6 +615,7 @@ export const handlers = {
     if (lift) { const i = e.loose.indexOf(lift); if (i >= 0) e.loose.splice(i, 1); if (!e.loose.length) delete e.loose; }
     if (how[0] === 'draw') e.hands = [...hands, key];
     else e.hands = hands.filter((k, i) => i !== hands.indexOf(key));
+    if (how[0] === 'stow') putAway(s, e, key, ev);
     if (a.free !== true) pay(s, e, time);
     ev.push({ type: 'hands', id: e.id, hands: [...e.hands], [how[0] === 'draw' ? 'drew' : 'stowed']: key, ...(lift ? { picked: true } : {}), by: a.free === true ? 'dm' : time === 'action' ? 'utilize' : time === 'attack' ? 'attack' : 'free' });
   },
@@ -725,11 +751,13 @@ function holding(e, item) {
   if (x && Object.hasOwn(CONTENT.items, x.item)) {
     const def = CONTENT.items[x.item], name = itemName(def, x);
     x.equipped !== true || fail(`${e.name} has ${name} on. Take it off first (that is done outside a fight).`);
-    const { id: _key, equipped: _on, attuned: _att, ...spec } = x;
+    const { id: _key, equipped: _on, attuned: _att, active: _lit, ...spec } = x;
     return { key: x.id, name, pack: x.item, spec, attuned: x.attuned === true, attuning: e.sheet.attuning?.item === x.id };
   }
   const i = e.gear.findIndex((g) => String(g).toLowerCase() === named.toLowerCase());
   i >= 0 || fail(`${e.name} has no ${named}.`);
+  const held = readiedRefusal(e, e.gear[i]);
+  held === '' || fail(held);
   return { name: String(e.gear[i]), index: i };
 }
 // Is this name in its gear the light it carries (setLight with a torch, a lamp), and the only one of that name? Then

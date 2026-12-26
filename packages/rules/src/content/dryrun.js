@@ -16,6 +16,7 @@
 // each shape, or itself). Foes are goblin warriors with a little more health; the wizard's three companions of the
 // starting party stand in as friends, and are hurt, so a healing spell has something to mend. The game is built from the seed
 // alone, so the same seed gives the same bytes. Nothing but that game is touched: the content lookups come back as they were.
+// A spell that leaves a zone is then played once more (`playZone`): one creature does the first thing in the zone's own `on`, and what the zone does to it is counted with the cast.
 //
 // Pure: no I/O, no clock, no randomness of its own. Bounded: the registry's checks (budget, strict lint, work) run first;
 // then the dry run has its own ceilings (`DRYRUN_LIMITS`) on repeats and on events, and says when one stopped it.
@@ -24,6 +25,7 @@ import { CONTENT, SPELLS } from './index.js';
 import { loadPack, overlayOf, using } from './registry.js';
 import { apply, current, FT } from '../engine.js';
 import { newGame } from '../scenario.js';
+import { zonesOf } from '../zones.js';
 
 export const DRYRUN_LIMITS = Object.freeze({
   runs: 200,            // casts in one dry run, the first one included
@@ -130,11 +132,11 @@ function setup(sp, seed, opts) {
     // Friends take the first spots of an area (inside it), then foes fill the rest; a creature spell's targets stand close.
     const order = list;
     let n = 0;
-    for (let i = 0; i < friends; i++) { const id = FRIENDS[i], w = s.entities[id]; place(id, order[n++]); w.hp = Math.max(1, Math.ceil(w.hpMax / 2)); crowd.push([id, 'friend']); }
+    for (let i = 0; i < friends; i++) { const id = FRIENDS[i], w = s.entities[id]; place(id, order[n++]); w.hp = Math.max(1, Math.ceil(w.maxHp / 2)); crowd.push([id, 'friend']); }
     for (let i = 0; i < foes; i++) {
       const r = apply(s, { type: 'spawn', monster: 'goblin-warrior', at: order[n++] }, DM);
       if (!r.ok) throw new Error(`could not place a dummy: ${r.error}`);
-      const id = r.events[0].id; s.entities[id].hp = s.entities[id].hpMax = FOE_HP; crowd.push([id, 'foe']);
+      const id = r.events[0].id; s.entities[id].hp = s.entities[id].maxHp = FOE_HP; crowd.push([id, 'foe']);
     }
     // A friend that is not in the area is moved off to the side, out of everything.
     for (const id of FRIENDS) if (!crowd.some(([c]) => c === id)) place(id, { q: -9, r: 4 + FRIENDS.indexOf(id) });
@@ -183,6 +185,94 @@ const CONTENT_CHOICES = Object.freeze({
   resize: ['enlarge'], water: ['flood'], calm: ['immunity'], side: ['left'], colour: ['blue'],
 });
 
+// ---------- the zone, once ----------
+// What happens after the cast, by the zone's own `on` (the first of these it lists): the line above it, and the words for the average.
+const ZONE_PLAY = Object.freeze({
+  enter: [(n) => `Then ${n} walks into the area:`, 'one creature walking into the area'],
+  turnStart: [(n) => `Then ${n}, standing in the area, starts its turn:`, 'one creature starting its turn in the area'],
+  turnEnd: [(n) => `Then ${n}, standing in the area, ends its turn:`, 'one creature ending its turn in the area'],
+  step: [(n) => `Then ${n} walks 5 feet within the area:`, 'one creature walking 5 feet within the area'],
+  casterTurnStart: [() => 'Then the caster\'s next turn starts, and the area goes off on everyone in it:', 'one start of the caster\'s turn'],
+  casterTurnEnd: [() => 'Then the caster\'s turn ends, and the area goes off on everyone in it:', 'one end of the caster\'s turn'],
+});
+const SIDES = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
+const TURNS = 40;                                // turns ended at the most while waiting for the zone
+
+// After the cast: null for a spell that left no zone; else { when, subject, events }, `events` being what the zone did (from its `zone` event to the next turn).
+function playZone(game, sp) {
+  const { s } = game, zone = () => zonesOf(s).find((x) => x.spell === sp.id && x.source === CASTER);
+  if (!sp.def.zone || !zone()) return null;
+  const when = Object.keys(ZONE_PLAY).find((w) => zone().zone.on?.includes(w)) ?? null;
+  if (!when) return { when, subject: null, events: [] };
+  const act = (a) => apply(s, a, DM);
+  const slice = (events, id) => {
+    const from = events.findIndex((e) => e.type === 'zone' && e.why === when && (id === null || e.id === id));
+    if (from < 0) return [];
+    const to = events.findIndex((e, i) => i > from && (e.type === 'turn' || (id !== null && e.type === 'zone')));
+    return events.slice(from, to < 0 ? undefined : to);
+  };
+  // Ends turns until `done()` says so; the events of the turn that did it, or null.
+  const wait = (done) => {
+    for (let i = 0; s.encounter && i < TURNS; i++) {
+      const r = act({ type: 'endTurn', actor: current(s) });
+      if (!r.ok) return null;
+      if (done(r.events)) return r.events;
+    }
+    return null;
+  };
+  if (when.startsWith('casterTurn')) return { when, subject: null, events: slice(wait((ev) => slice(ev, null).length) ?? [], null) };
+
+  const key = (h) => `${h.q},${h.r}`, middle = { q: 0, r: 0 };
+  const field = [];                                // every space within the dummy fight's 10
+  for (let q = -10; q <= 10; q++) for (let r = -10; r <= 10; r++) if (hexDist({ q, r }, middle) <= 10 && s.map.levels[0].tiles[`${q},${r}`]) field.push({ q, r });
+  const inside = () => {
+    const z = zone()?.zone, from = s.entities[CASTER].pos;
+    if (!z) return [];
+    if (z.follows) return field.filter((h) => { const d = hexDist(h, from); return d > 0 && d <= Math.max(1, Math.floor(z.area.size / FT)); });
+    return z.hexes.map((c) => { const [q, r] = c.split(',').map(Number); return { q, r }; });
+  };
+  const living = () => Object.values(s.entities).filter((e) => !e.dead);
+  const at = (h) => living().filter((e) => e.pos.q === h.q && e.pos.r === h.r);
+  // A free space off the area and away from `keep`, the far ones first.
+  const aside = (keep = []) => { const taken = new Set(inside().map(key)); return [...field].reverse().find((h) => !taken.has(key(h)) && !at(h).length && keep.every((k) => hexDist(h, k) > 1)); };
+
+  // Who: a foe of its own, fresh; for a zone that only mends (no damage, save or condition in what it runs), the friend who stood aside, hurt.
+  const steps = JSON.stringify(zone().zone.steps), mends = /"(heal|tempHp)":/.test(steps) && !/"(damage|save|condition)":/.test(steps);
+  let id;
+  if (mends) { id = FRIENDS.at(-1); const w = s.entities[id]; w.hp = Math.max(1, Math.ceil(w.maxHp / 2)); }
+  else {
+    const far = aside(), r = far && act({ type: 'spawn', monster: 'goblin-warrior', at: far });
+    if (!r?.ok) return { when, subject: null, events: [] };
+    id = r.events[0].id; s.entities[id].hp = s.entities[id].maxHp = FOE_HP;
+  }
+  const nothing = { when, subject: id, events: [] };
+  const put = (h) => act({ type: 'place', actor: id, to: { q: h.q, r: h.r } }).ok;      // the DM setting it down sets nothing off
+  // Whoever else stands in the way of the spaces `keep` is set aside (the cast is over and counted).
+  const clear = (keep, inTheWay) => { for (const e of living()) if (e.id !== id && e.id !== CASTER && inTheWay(e)) { const to = aside(keep); if (to) act({ type: 'place', actor: e.id, to }); } };
+  const myTurn = () => !s.encounter || current(s) === id || !!wait(() => current(s) === id);
+  const walk = (to) => { const r = act({ type: 'move', actor: id, to }); return r.ok ? { ...nothing, events: slice(r.events, id) } : nothing; };
+  const beside = (h) => SIDES.map(([dq, dr]) => ({ q: h.q + dq, r: h.r + dr }));
+
+  // A walker has its own turn first (a cloud that drifts has drifted by then); the others are set down before their turn comes.
+  if ((when === 'enter' || when === 'step') && !myTurn()) return nothing;
+  const cells = inside(), within = new Set(cells.map(key)), known = new Set(field.map(key)), caster = s.entities[CASTER].pos;
+  const usable = (h) => known.has(key(h)) && key(h) !== key(caster);
+  // Two spaces side by side for a walk: into the area from outside it, or from one space of it to the next. A walk that leaves nobody's reach is preferred.
+  const stays = (h) => (when === 'enter' ? !within.has(key(h)) : within.has(key(h)));
+  const pairs = () => cells.filter(usable).flatMap((to) => beside(to).filter((from) => usable(from) && stays(from)).map((from) => [from, to]));
+  if (when === 'enter' || when === 'step') {
+    const calm = ([from, to]) => !(hexDist(from, caster) === 1 && hexDist(to, caster) !== 1), pair = pairs().find(calm) ?? pairs()[0];
+    if (!pair) return nothing;
+    const [from, to] = pair;
+    clear(pair, (e) => key(e.pos) === key(from) || key(e.pos) === key(to) || (hexDist(e.pos, from) === 1 && hexDist(e.pos, to) !== 1));
+    return put(from) ? walk(to) : nothing;
+  }
+  const spot = cells.filter(usable).find((h) => !at(h).length) ?? cells.find(usable);
+  if (!spot) return nothing;
+  clear([spot], (e) => key(e.pos) === key(spot));
+  return put(spot) ? { ...nothing, events: slice(wait((ev) => slice(ev, id).length) ?? [], id) } : nothing;
+}
+
 // ---------- one cast ----------
 function castOnce(sp, seed, opts) {
   const game = setup(sp, seed, opts);
@@ -192,7 +282,9 @@ function castOnce(sp, seed, opts) {
   // A spell that takes longer than a turn can't be cast in a fight (a glyph's hour): the dummy fight is over before it is cast.
   if (!sp.turn && sp.time !== 'reaction' && game.s.encounter) apply(game.s, { type: 'endEncounter' }, DM);
   const r = apply(game.s, action, DM);
-  return { ok: r.ok, error: r.ok ? null : r.error, events: r.ok ? r.events : [], names, before, crowd: game.crowd, action, state: game.s };
+  const zone = r.ok ? playZone(game, sp) : null;
+  if (zone?.subject) names[zone.subject] = game.s.entities[zone.subject].name;
+  return { ok: r.ok, error: r.ok ? null : r.error, events: r.ok ? [...r.events, ...(zone?.events ?? [])] : [], zone, zoneAt: r.ok ? r.events.length : 0, names, before, crowd: game.crowd, action, state: game.s };
 }
 
 const friendSet = (crowd) => new Set(crowd.filter(([, r]) => r === 'friend').map(([id]) => id));
@@ -224,12 +316,16 @@ function summarise(sp, run, level, slot) {
   const how = slot > sp.level ? ` with a level ${slot} slot` : '';
   lines.push(`${n(CASTER)} (level ${level}) casts ${sp.name}${how}.`);
   if (cast) {
-    if (targets.length) lines.push(`Reached ${plural(targets.length, 'creature')}: ${targets.map((x) => `${x.name} (${x.role === 'friend' ? 'a friend' : x.role === 'foe' ? 'a foe' : x.role})`).join(', ')}.`);
+    // A zone that affects nobody as it appears: who stands there is not who it reached.
+    const waits = sp.def.zone && !sp.def.zone.atCast;
+    if (targets.length) lines.push(`${waits ? 'Laid over' : 'Reached'} ${plural(targets.length, 'creature')}: ${targets.map((x) => `${x.name} (${x.role === 'friend' ? 'a friend' : x.role === 'foe' ? 'a foe' : x.role})`).join(', ')}.${waits ? ' As it appears it affects none of them.' : ''}`);
     else lines.push(sp.aim === 'self' ? 'It is aimed at the caster alone.' : 'It reached nobody.');
     const missed = crowd.filter(([id]) => !(cast.targets ?? []).includes(id));
     if (sp.aim === 'area' && missed.length) lines.push(`Standing outside it: ${missed.map(([id]) => n(id)).join(', ')}.`);
   }
-  for (const e of events) {
+  const zone = run.zone, after = zone?.events.length ? ZONE_PLAY[zone.when][0](zone.subject ? n(zone.subject) : null) : null;
+  for (const [i, e] of events.entries()) {
+    if (after && i === run.zoneAt) lines.push(after);
     if (e.type === 'attack') lines.push(`${n(e.actor)} attacks ${n(e.target)}: ${e.nat === undefined ? '' : `rolled ${e.nat}, `}${e.total ?? '?'}${e.ac === undefined ? '' : ` against AC ${e.ac}`}: ${e.crit ? 'a critical hit' : e.hit ? 'a hit' : 'a miss'}.`);
     else if (e.type === 'save') lines.push(`${n(e.id)} saves on ${String(e.abil).toUpperCase()}: ${e.roll === false ? 'fails automatically' : `${e.total ?? '?'} against DC ${e.dc}`}: ${e.success ? 'saved' : 'failed'}.`);
     else if (e.type === 'damage') lines.push(`${n(e.target)} takes ${e.amount} ${e.dtype} damage${e.note ? ` (${cap(e.note)})` : ''}.`);
@@ -246,7 +342,8 @@ function summarise(sp, run, level, slot) {
     else if (e.type === 'countered') lines.push(`${sp.name} was countered.`);
     else if (e.type === 'manual') lines.push(`The DM does this (${cap(e.name)}): ${cap(e.text)}`);
   }
-  if (sp.def.zone) lines.push('It leaves a zone behind that acts when a creature enters it or starts or ends a turn there; this dry run casts once and stops, so the zone is not played.');
+  if (sp.def.zone && !zone) lines.push('It leaves an area that lasts; the dry run could not play a creature into it.');
+  if (zone && !after) lines.push(zone.when ? `It leaves an area that lasts. The dry run tried ${ZONE_PLAY[zone.when][1]}, and it did nothing.` : 'It leaves an area that goes off on nobody, so there is nothing more to try.');
   if (!events.some((e) => ['attack', 'save', 'damage', 'heal', 'tempHp', 'cond', 'moved', 'fell', 'summoned', 'effectStart', 'manual'].includes(e.type))) lines.push('The engine did nothing visible with it.');
   const handed = events.filter((e) => e.type === 'manual').map((e) => ({ name: cap(e.name), text: cap(e.text) }));
   return { lines, targets, handedToDM: handed, friendDamage: t.friendDamage, hits: t.hits, misses: t.misses, saves: t.saves, saved: t.saved, damage: t.damage, healing: t.healing, tempHp: t.temp, conditions: t.conditions };
@@ -274,6 +371,7 @@ function repeat(sp, seed, opts, first, workEach) {
   }
   const ran = sum.runs - sum.refused;
   return {
+    ...(first.zone?.events.length ? { after: `each followed by ${ZONE_PLAY[first.zone.when][1]}` } : {}),
     requested: want, runs: sum.runs, stopped, firstSeed: seed, lastSeed: seed + sum.runs - 1,
     avgDamage: ran ? round1(sum.damage / ran) : 0, avgFriendDamage: ran ? round1(sum.friendDamage / ran) : 0, minDamage: ran ? sum.minDamage : 0, maxDamage: ran ? sum.maxDamage : 0, avgHealing: ran ? round1(sum.healing / ran) : 0,
     saves: sum.saves, savesMade: sum.saved, saveRate: sum.saves ? round1((100 * sum.saved) / sum.saves) : null,
@@ -282,7 +380,7 @@ function repeat(sp, seed, opts, first, workEach) {
   };
 }
 function repeatedLine(rp) {
-  const parts = [`Over ${plural(rp.runs, 'cast')} (seeds ${rp.firstSeed} to ${rp.lastSeed})`];
+  const parts = [`Over ${plural(rp.runs, 'cast')} (seeds ${rp.firstSeed} to ${rp.lastSeed})${rp.after ? `, ${rp.after}` : ''}`];
   const facts = [];
   if (rp.avgDamage || rp.maxDamage) facts.push(`average damage ${rp.avgDamage} per cast (${rp.minDamage} to ${rp.maxDamage})`);
   if (rp.avgFriendDamage) facts.push(`${rp.avgFriendDamage} of that falls on the friends standing in it`);

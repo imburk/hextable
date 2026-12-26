@@ -241,3 +241,26 @@ test('Extra Attack: the armed weapon stays armed while an attack is left, and sa
   assert.equal(leftWords(s, me(), a.id), '');
   assert.equal(stillArmed(s, me(), mode), null, 'the action is spent');
 });
+
+// #2202: what does the most is offered first.
+const CASTER = { str: 8, dex: 14, con: 14, int: 18, wis: 12, cha: 10 };
+test('#2202: a caster beside a foe is offered the cantrip before an Unarmed Strike worth more than 1, and before a weaker weapon', () => {
+  const { s, hero, foe } = fightOf('wizard', [], { spells: ['fire-bolt'], abilities: { ...CASTER, str: 14 } });
+  const plan = tapPlan(s, hero, 5, foe);
+  assert.match(plan.weapon.id, /^unarmed-strike/);
+  assert.ok(!poorStrike(plan.weapon), 'not the case #1388 knew');
+  assert.match(tapWords(plan, 'Goblin'), /^Tap Goblin: Fire Bolt, .+, then the die$/);
+});
+test('#2202: at 5 feet a ranged spell\'s Disadvantage counts against it, and a touch spell has none', () => {
+  const { s, hero, foe } = fightOf('wizard', [], { spells: ['fire-bolt'], abilities: CASTER });
+  const near = attackCantrips(s, hero, foe, 5)[0].value, far = attackCantrips(s, hero, foe, 10)[0].value;
+  assert.ok(near < far, `${near} ${far}`);
+});
+test('#2202: a weapon is counted for every attack of Extra Attack', () => {
+  const { s, hero, foe } = fightOf('fighter', ['longsword'], { spells: ['fire-bolt'], abilities: { ...CASTER, str: 16, int: 16 } });
+  hero.spells = ['fire-bolt']; hero.castAbil ??= 'int'; hero.level = 11;       // 3d10 a bolt
+  hero.features = { ...hero.features, extraAttack: 2 };
+  const plan = tapPlan(s, hero, 5, foe);
+  assert.equal(plan.cantrip, null);
+  assert.match(tapWords(plan, 'Goblin'), /^Tap Goblin: Longsword/);
+});

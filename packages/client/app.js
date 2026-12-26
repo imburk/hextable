@@ -10,7 +10,7 @@ import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.
 import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { drifters, driftMode, driftAct, driftWords, driftCells } from './driftaim.js';
-import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName, placedWords, placeCut } from './placeaim.js';
+import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName, placedWords, placeCut, startLook } from './placeaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } from './lightaim.js';       // #1541: Light on an object
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
@@ -34,11 +34,12 @@ import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './c
 import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing, isRing, pathMost, pathTap, ringCells, shapeArgs, pathWords, ringWords, shapeOptions, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
 import { usesFor, moveOptions, acShown, knownCover, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply, controllerOf, rollMode as attackRollMode } from './shared/engine.js';
+import { shelterWords, walledOff } from './walledoff.js';
 import { actionProfile, featureProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, baked, fitting, isWeapon, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
 import { gap, under, hasColumn, footprint, regionAt } from './shared/space.js';
-import { tapAttack, attackScore, granted, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, cantripWords, leftWords, stillArmed } from './flurry.js';
+import { tapAttack, attackScore, granted, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, leftWords, stillArmed } from './flurry.js';
 import { coverOf } from './shared/sight.js';
 import { aimLight } from './aimlight.js';      // #1966: light and "unseen" beside the cover words, from the engine's own `sees`
 import { SAVES_PAST_COVER } from './shared/effects.js';      // #1763: the saves the engine judges with no cover (Sacred Flame), so the aim hint names none
@@ -63,7 +64,8 @@ import { seenState } from './linkquality.js';
 import { sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { faceSum } from './shared/rng.js';
-import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords, blockedDoor, imbuedAttack, lightRow } from './actionpanel.js';
+import { initActionPanel, restOpenFor, findWords, playsIt, reachWords, blockedDoor, imbuedAttack, lightRow, shortNow } from './actionpanel.js';
+import { partsEndWords } from './shared/durations.js';
 import { initAskRoll } from './askroll.js';
 import { initGivePanel, spawnHint, removeAsk, canRename, renameAction } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
@@ -88,7 +90,7 @@ import { pastEdge } from './tilepick.js';       // #2035
 import { foeFigure, pastWayWords, otherStorey, wayStep, STEP_CLOSER_WORDS, PAST_FAR_WORDS } from './tilepick.js';       // #2009, #2103, #2108
 import { crosses, distToSegment, objectHexes, objectSegment } from './shared/walls.js';       // #2103
 import { initHandouts } from './handouts.js';
-import { askedToHaggle, boughtWords, dmShop, echoesOf, initShop, jointWords, quotedWords, shopWords, soldWords, tookWords } from './shop.js';
+import { askedToHaggle, boughtWords, dmShop, echoesOf, initShop, jointWords, purseText, quotedWords, shopWords, soldWords, tookWords } from './shop.js';
 import { initShopsDM } from './shops-dm.js';
 import { initMarkets } from './markets.js';
 import { middleOf, outlines } from './shopareas.js';
@@ -542,8 +544,8 @@ function tapHint(e) {
   }
   if (!best) return '';
   const left = best.plan.weapon ? leftWords(S, e, best.plan.weapon.id) : '', more = left ? `${left}. ` : '';       // #2161
-  if (best.plan.weapon && best.plan.cantrip) tapNow = { foe: best.f.id, spell: best.plan.cantrip.id, words: cantripWords(best.plan.cantrip) };
-  const over = best.plan.weapon && meleeOver(e, best.f, best.d, best.plan.weapon.id);       // #2080
+  if (best.plan.weapon && best.plan.cantrip) tapNow = { foe: best.f.id, strike: best.plan.weapon.id, words: best.plan.weapon.name };       // #2202: the cantrip is named first; the weapon beside it
+  const over = !best.plan.cantrip && best.plan.weapon && meleeOver(e, best.f, best.d, best.plan.weapon.id);       // #2080
   if (!over) return more + tapWords(best.plan, name(best.f.id));
   const a = e.attacks.find((x) => x.id === over.id), w = imbuedAttack(S, e, a);
   const words = tapWords({ ...best.plan, weapon: { id: a.id, name: a.name, bonus: w.bonus ?? 0, damage: w.damage } }, name(best.f.id));
@@ -604,7 +606,7 @@ function preview(e, a) {
   if (a.type === 'attack' || a.type === 'hitWall') { const x = e.attacks?.find((y) => y.id === a.attack); dice.push(20); what = x?.name ?? e.actions?.find((y) => y.id === a.attack)?.name ?? 'Attack'; if (x) { const w = imbued(S, e, x); sub = `${signed(w.bonus)} to hit, ${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')} on a hit`; } }
   else if (a.type === 'act') { const def = e.actions?.find((d) => d.id === a.action), p = def ? actionProfile(def) : null; what = p?.name ?? 'Action'; if (p?.roll === 'melee' || p?.roll === 'ranged') dice.push(20); from(p?.short); sub = p?.short ?? ''; }
   else if (a.type === 'again') { const sp = SPELLS[S.effects?.find((x) => x.id === a.effect)?.spell]; what = sp ? `${sp.name} again` : 'Spell'; from(sp?.short); sub = sp?.long ?? ''; }
-  else if (a.type === 'cast') { const sp = SPELLS[a.spell]; what = sp?.name ?? 'Spell'; if (/spell attack/.test(sp?.long ?? '')) dice.push(20); from(sp?.heal ? sp.heal.dice : sp?.short); sub = sp?.long ?? ''; }
+  else if (a.type === 'cast') { const sp = SPELLS[a.spell]; what = sp?.name ?? 'Spell'; if (/spell attack/.test(sp?.long ?? '')) dice.push(20); from(sp?.heal ? sp.heal.dice : sp && shortNow(sp, e.level)); sub = sp?.long ?? ''; }
   else if (a.type === 'feature') { const f = e.feats?.find((y) => y.id === a.feature); what = f?.name ?? 'Feature'; from(JSON.stringify(f?.action?.effects ?? '')); sub = f?.text ?? ''; }
   else if (a.type === 'secondWind') { what = 'Second Wind'; dice.push(10); sub = `heal 1d10+${e.level}`; }
   else { dice.push(20); what = a.type === 'check' ? `${(a.skill ?? a.ability ?? '').replace(/-/g, ' ')} check` : a.type === 'search' ? (a.mode === 'study' ? 'Study' : a.mode === 'aura' ? 'Aura' : 'Search') : a.type === 'hide' ? 'Hide' : 'Check'; }
@@ -798,6 +800,12 @@ function deselect() { liftAsk(); moveAsk = null; friendAsk = null; selId = null;
 // #1731: whoever is selected, a confirm armed for another creature is put away: the move that asked first, and the DM's Remove that is waiting for its Yes.
 // #2055 (docs/specs/adventure-places.md, Decision 4): the level Show on the map lifted the floors to, `{ z, sel, from }`, until another creature is selected, the map changes, the view is called back or the party acts.
 let placeLook = null;
+// #2202: the floor last shown on the map stays in mind after another creature is selected: Move... starts on it (`armPlace`), not on the floor the creature stands on, until the party walks or the view is called back.
+let shownLook = null;       // { z, map, from }
+function armPlace() {
+  placeLook = startLook(shownLook, S?.map, selId) ?? placeLook;
+  setMode({ kind: 'place' });
+}
 const lookZ = () => { if (placeLook && (placeLook.sel !== selId || placeLook.from !== S?.map.from)) placeLook = null; return placeLook?.z ?? null; };
 // #1897: the aim of the hero whose turn it is, when the selection leaves that hero: the die (its ring is lit on that hero's turn) brings the selection back and arms it again, on the same turn only.
 let lostAim = null;       // { id, mode, stamp }
@@ -1047,7 +1055,10 @@ function words(ev) {
     case 'inspired': return [ev.on ? `${n(ev.id)} has Heroic Inspiration${ev.why ? ` (${ev.why})` : ''}.` : `${n(ev.id)} no longer has Heroic Inspiration${ev.why ? ` (${ev.why})` : ''}.`];
     case 'manual': return [manualLine(ev), 'head'];       // #2102: "Knock: Knock:" no more
     case 'zoneMoved': return [`${n(ev.by)} moves ${ev.name}${ev.met ? ` into ${n(ev.met)}` : ''}.`];
-    case 'effectStart': return [`${ev.name} takes hold${ev.conc ? ` (${n(ev.source)} is concentrating)` : ''}: ${ev.lasts}.`];
+    case 'effectStart': {       // #2200: "until its parts end" is said as when it ends, while the effect is there to read; else not at all
+      const lasts = ev.lasts === 'until its parts end' ? partsEndWords(S, (S.effects ?? []).find((x) => x.id === ev.fx), n) : ev.lasts;
+      return [`${ev.name} takes hold${ev.conc ? ` (${n(ev.source)} is concentrating)` : ''}${lasts ? `: ${lasts}` : ''}.`];
+    }
     case 'effectEnd': return [effectEndWords(ev)];      // #1907: spent or out of time reads as one plain sentence
     case 'concentration': return [`${n(ev.id)} rolls to keep Concentration on ${ev.name}: ${ev.total} vs DC ${ev.dc}. ${ev.success ? 'Held.' : 'Lost.'}`];
     case 'stood': return [`${n(ev.id)} stands up${ev.free ? '' : ' (half their Speed)'}.`];
@@ -1129,9 +1140,10 @@ function words(ev) {
     case 'hid': return [`${n(ev.id)} is hidden.`];
     case 'unhidden': return [ev.why === 'found' ? `${n(ev.id)} has been found${ev.by ? ` by ${n(ev.by)}` : ''}!` : ev.why === 'attack' ? `${n(ev.id)} gives itself away by attacking!` : ev.why === 'spell' ? `${n(ev.id)} gives itself away by casting!` : `${n(ev.id)} is heard and no longer hidden.`, 'head'];
     // Magic items (E18): a use, putting on and taking off, Attunement. A creature the viewer does not control is told what was used, never its charges.
-    case 'item': return [`${n(ev.id)} uses ${ev.item}: ${ev.use}${ev.target ? ` on ${n(ev.target)}` : ''}${ev.charges !== undefined ? ` (${ev.charges}/${ev.max} charges left)` : ''}${ev.consumed ? ', used up' : ''}.`];
+    case 'item': if (ev.auto) return [`${n(ev.id)}'s ${ev.item} is switched off.`];
+      return [`${n(ev.id)} uses ${ev.item}: ${ev.use}${ev.target ? ` on ${n(ev.target)}` : ''}${ev.charges !== undefined ? ` (${ev.charges}/${ev.max} charges left)` : ''}${ev.consumed ? ', used up' : ''}.`];
     case 'shield': return [`${n(ev.id)} ${ev.on ? 'takes up' : 'puts away'} their ${ev.item ?? 'Shield'}.`];
-    case 'equip': return [`${n(ev.id)} ${ev.on ? 'readies' : 'puts away'} ${ev.item}${ev.minutes ? ` (${ev.minutes === 1 ? '1 minute' : ev.minutes + ' minutes'})` : ''}.`];
+    case 'equip': return [`${n(ev.id)} ${ev.on ? 'readies' : 'puts away'} ${Object.hasOwn(CONTENT.weapons, ev.key) ? `${/^[aeiou]/i.test(ev.item) ? 'an' : 'a'} ` : ''}${ev.item}${ev.minutes ? ` (${ev.minutes === 1 ? '1 minute' : ev.minutes + ' minutes'})` : ''}.`];
     case 'attuning': return [ev.cleared ? `${n(ev.id)} no longer means to attune to anything.` : ev.end ? `${n(ev.id)} will end their Attunement to ${ev.item} at the next Short Rest.` : `${n(ev.id)} will attune to ${ev.item} at the next Short Rest.`];
     case 'attuned': return [ev.failed ? `${n(ev.id)} couldn't ${ev.end ? 'end the Attunement to' : 'attune to'} ${ev.item}: ${ev.failed}` : `${n(ev.id)} ${ev.end ? 'is no longer attuned to' : 'is now attuned to'} ${ev.item}.`];
     case 'light': return [ev.bright || ev.dim ? `${n(ev.id)} carries ${ev.name ? `a ${ev.name.toLowerCase()}` : 'a light'}.` : `${n(ev.id)}'s light goes out.`];
@@ -1274,6 +1286,8 @@ function onUpdate(state, events, fresh) {
   if (refreshAsk && Date.now() - refreshAsk.at > 8000) refreshAsk = null;
   if (refreshAsk) { const say = refreshReport(events, (id) => known.get(id) ?? S.entities[id]?.name ?? 'Someone', refreshAsk); if (say) { refreshAsk = null; toast(say, !/Not refreshed/.test(say)); } }
   for (const e of Object.values(S.entities)) known.set(e.id, shownName(S, e));
+  if (mode.kind === 'place' && events?.some((ev) => ev.type === 'placed' && ev.id === selId)) mode = MOVE;       // #2202: accepted
+  if (events?.some((ev) => ev.type === 'moved' && S.entities[ev.id]?.side === 'party')) shownLook = null;
   if (placeAsk && isDM()) for (const ev of events) {       // #2157
     const e = (ev.type === 'spawned' || ev.type === 'placed') && !ev.quiet ? S.entities[ev.id] : null;
     if (!e?.pos || e.pos.q !== placeAsk.hex.q || e.pos.r !== placeAsk.hex.r || Date.now() - placeAsk.at > 8000) continue;
@@ -1758,7 +1772,8 @@ function actionAim(e, hl) {
   const how = aimHow(p.area, p.range), far = reachAim(e, hl, def.name, p.area, p.range);
   if (far) return { hint: far, go: false };
   mode.tapCasts = tapAgainCasts(true, caught, e, hostile);       // #2058
-  return { hint: aimed ? `${def.name} catches ${caught.length ? caught.map((x) => x.name).join(', ') : 'nobody'}${mode.pinned ? `. ${aimedWords(gridOf(S.map), mode.tapCasts)}` : ''}` : `${def.name}: ${how}`, go: aimed && hl.area.length > 0 };
+  const shelter = aimed ? shelterWords(walledOff(aimArea, S, e, def.name, p.area, p.area.range ?? 0, mode.aim, undefined, caught)) : '';       // #2202
+  return { hint: aimed ? `${def.name} catches ${caught.length ? caught.map((x) => x.name).join(', ') : 'nobody'}${shelter}${mode.pinned ? `. ${aimedWords(gridOf(S.map), mode.tapCasts)}` : ''}` : `${def.name}: ${how}`, go: aimed && hl.area.length > 0 };
 }
 
 // A feature's area being aimed (a mode of Breath Weapon: Cone or Line; T121 (1)): the area lit where the pointer or the last tap is, the names it catches, and the die waiting once it is marked.
@@ -2342,8 +2357,9 @@ function refresh() {
           mode.tapCasts = !!sp.area.choose || tapAgainCasts(sp.harmful, caught, e, hostile);       // #2058: a pick among those caught leaves the friends out
           // An area whose caster picks among those caught (Slow, Mass Cure Wounds): foes for a harmful one, friends for a kind one.
           if (sp.area.choose && aimed) mode.picked = caught.filter((x) => hostile(x, e) === sp.harmful).slice(0, spellMost(e, sp)).map((x) => x.id);
+          const shelter = aimed && !cubes && !path && !ring && !wall && sp.area.shape !== 'emanation' ? shelterWords(walledOff(aimArea, S, e, sp.name, sp.area, sp.range, mode.aim, undefined, areaCaught(aimArea, S, e, sp, mode.aim))) : '';       // #2202: who a wall keeps out
           const named = sp.area.choose ? (mode.picked ?? []).map(name) : caught.map((x) => x.name);
-          hint = cubes ? cubeWords(sp.name, (mode.cubes ?? []).length, cubeMost(sp), caught.map((x) => x.name), { why: cubeSt.why, loose: cubeSt.loose }) : path ? pathWords(sp.name, hexes.length, pathMost(sp), mode.pathWhy || shapeWhy) : ring ? (shapeWhy ? `${sp.name}: ${shapeWhy}` : ringWords(sp.name, named)) : wall ? wallWords(sp.name, mode, named) : aimed ? `${sp.name} ${sp.area.choose ? 'affects' : 'catches'} ${named.length ? named.join(', ') : 'nobody'}${mode.pinned ? `. ${aimedWords(gridOf(S.map), mode.tapCasts)}` : ''}` : `${sp.name}: ${how}`;
+          hint = cubes ? cubeWords(sp.name, (mode.cubes ?? []).length, cubeMost(sp), caught.map((x) => x.name), { why: cubeSt.why, loose: cubeSt.loose }) : path ? pathWords(sp.name, hexes.length, pathMost(sp), mode.pathWhy || shapeWhy) : ring ? (shapeWhy ? `${sp.name}: ${shapeWhy}` : ringWords(sp.name, named)) : wall ? wallWords(sp.name, mode, named) : aimed ? `${sp.name} ${sp.area.choose ? 'affects' : 'catches'} ${named.length ? named.join(', ') : 'nobody'}${shelter}${mode.pinned ? `. ${aimedWords(gridOf(S.map), mode.tapCasts)}` : ''}` : `${sp.name}: ${how}`;
           if (wall && !mode.tapCasts) hint = wallFriendWords(hint.split('. ')[0]);
           go = aimed && hexes.length > 0 && !((path || ring) && shapeWhy) && !(cubes && cubeSt.bad);
           if (cubes && cubeSt.bad) hl.areaBad = true;
@@ -2468,7 +2484,7 @@ function refresh() {
   firstTip(tip);
   $('hint').hidden = !hint || questionUp(); if (tip && !questionUp()) $('hint').hidden = false; $('hint-text').textContent = hint; $('hint-text').hidden = !hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = liveStrike(S.entities[selId]);       // #1388: the strike beside an armed cantrip; #1910: as the hero holds now, not as it did when the cantrip was armed
-    t.hidden = !tapNow && !sk; t.textContent = sk ? sk.name : tapNow ? tapNow.words : ''; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `Cast ${tapNow.words} instead` : ''); }
+    t.hidden = !tapNow && !sk; t.textContent = sk ? sk.name : tapNow ? tapNow.words : ''; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `${tapNow.words} instead` : ''); }
   flyBar(S.entities[selId]);
   if ((mode.kind === 'fly') !== flyWas) { flyWas = mode.kind === 'fly'; flyCamera(flyWas); }
   hintWords(offer, waits);
@@ -2603,7 +2619,7 @@ function renderSheet() {
     ${isDM() && missingText(e) ? `<p class="note" id="sheet-subclass-missing">${esc(missingText(e))}</p>` : ''}
     ${CLS.sheetBanner(e)}
     ${sec('abilities', 'Abilities and skills', `
-    <div class="facts">${e.inspired ? '<span class="insp" id="sheet-inspired" title="Heroic Inspiration: reroll any die right after rolling it">\u2605 Inspired</span>' : ''}<span>HP ${e.hp} / ${e.maxHp}${e.tempHp > 0 ? ` (+${e.tempHp} temporary)` : ''}</span><span id="sheet-ac">AC ${acLine(e)}</span><span>Speed ${e.speed} ft</span><span>Initiative ${signed(e.initBonus ?? mod(e.abil.dex))}</span><span>Proficiency ${signed(e.prof)}</span>${xpFact(e)}</div>
+    <div class="facts">${e.inspired ? '<span class="insp" id="sheet-inspired" title="Heroic Inspiration: reroll any die right after rolling it">\u2605 Inspired</span>' : ''}<span>HP ${e.hp} / ${e.maxHp}${e.tempHp > 0 ? ` (+${e.tempHp} temporary)` : ''}</span><span id="sheet-ac">AC ${acLine(e)}</span><span>Speed ${e.speed} ft</span><span>Initiative ${signed(e.initBonus ?? mod(e.abil.dex))}</span><span>Proficiency ${signed(e.prof)}</span>${xpFact(e)}${(mine(e) || isDM()) && (e.kind === 'pc' || e.coins) ? `<span id="sheet-coins">Coins: ${esc(e.coins ? purseText(e) : 'none')}</span>` : ''}</div>
     <div class="stats">${abil}</div>
     ${isDM() && e.sheet && dmLine(e.sheet, tableRule(S.settings)) ? `<p class="note" id="sheet-scores-line">${esc(dmLine(e.sheet, tableRule(S.settings)))}</p>` : ''}
     ${e.sheet && dmArmourLine(e.sheet) ? `<p class="note" id="sheet-armour-training">${esc(dmArmourLine(e.sheet))}.</p>` : ''}
@@ -2685,7 +2701,7 @@ $('dmo-cond').onchange = () => refresh();
 $('dmo-cond-set').onclick = () => condSet($('dmo-cond').value);
 $('dmo-cond-clear').onclick = () => condClear($('dmo-cond').value);
 dmoTorch().onclick = () => { const e = overridePick(); if (e) act({ type: 'setLight', actor: e.id, item: e.light ? null : 'torch' }); };
-$('dmo-move').onclick = () => { if (!overridePick()) return; closeDM(); setMode({ kind: 'place' }); };
+$('dmo-move').onclick = () => { if (!overridePick()) return; closeDM(); armPlace(); };
 $('dmo-skip').onclick = () => { if (S?.encounter && !S.encounter.between) act({ type: 'endTurn', actor: current(S), skip: true }); };
 $('dmo-window').onclick = () => act({ type: 'legendary', done: true });
 
@@ -3273,7 +3289,7 @@ R.onTap = (raw0) => {
   if (LG.tap(mode, hex, id)) return;
   if (mode.kind === 'party') return partyTap(asked, hit === ghosted ? partySpot(hit, raw0) : hit.hex, raw0.at);       // #2090: a hit the press moved (`steady`) is the floor's own
   if (mode.kind === 'spawn') { FIND.note(mode.monster); placeAsk = { hex, at: Date.now() }; return act({ type: 'spawn', monster: mode.monster, at: hex, hidden: $('dm-hidden').checked, ...(mode.name ? { name: mode.name, unique: true } : {}) }); }
-  if (mode.kind === 'place') { placeAsk = { hex, at: Date.now() }; act({ type: 'place', actor: selId, to: hex }); return setMode(MOVE); }
+  if (mode.kind === 'place') { placeAsk = { hex, at: Date.now() }; return act({ type: 'place', actor: selId, to: hex }); }       // #2202: placing stays on until the table accepts the place (the update) or it is cancelled, so the tap after a refusal does not walk anyone
   if (mode.kind === 'encounter') { act({ type: 'startEncounter', center: hex }); return setMode(MOVE); }
   if (mode.kind === 'follow') {
     if (tapped && tapped.id !== selId && tapped.side === 'party') { setMode(MOVE); return act({ type: 'follow', actor: selId, leader: tapped.id }); }
@@ -3377,8 +3393,8 @@ R.onTap = (raw0) => {
         if (x) return act({ type: 'act', actor: e.id, action: x.id, target: tapped.id });
         return toast(`${tapped.name} is ${d} ft away. Move closer, or pick an action.`);
       }
-      { const pl = tapPlan(S, e, d, tapped);       // #1388: a caster whose only strike is an Unarmed Strike worth 0 or 1: arm its cantrip, the strike one tap away in the hint bar
-        if (pl.cantrip && pl.weapon && poorStrike(pl.weapon)) {
+      { const pl = tapPlan(S, e, d, tapped);       // #1388, #2202: where an attack cantrip does more than the weapon: arm the cantrip, the strike one tap away in the hint bar
+        if (pl.cantrip && pl.weapon) {
           toast(`${pl.cantrip.name} is ready. Tap the die to cast it, or tap ${pl.weapon.name} in the bar to strike.`, true, 4200);
           return setMode({ kind: 'spell', id: pl.cantrip.id, aim: null, keep: false, picked: [tapped.id], strike: { foe: tapped.id, attack: pl.weapon.id, name: pl.weapon.name } });
         } }
@@ -3575,7 +3591,7 @@ $('hint-tap').onclick = () => {       // #1244: the foe the hint names, the atta
     setMode(MOVE); return act({ type: 'attack', actor: e.id, target: k.foe, attack: k.attack });
   }
   if (!t || !e || skipping() || !S.entities[t.foe]) return;
-  setMode({ kind: 'spell', id: t.spell, aim: null, keep: false, picked: [t.foe] });
+  act({ type: 'attack', actor: e.id, target: t.foe, attack: t.strike });
 };
 const FQ = mountFissureBar($('hint'), $('hint-go'), {       // #1408: Undo last takes back the last thing named; Skip casts with none named
   onUndo: () => { if (mode.fiss && !skipping()) { mode.fiss = fissureUndo(mode.fiss); refresh(); } },
@@ -3850,7 +3866,7 @@ $('dm-edit').addEventListener('click', closeDM);
 $('dm-start').onclick = () => { closeDM(); setMode({ kind: 'encounter' }); };
 // #2198: ending a fight with a foe still up, and a Long Rest (which closes an open Short Rest), ask with a second tap. A tap that only skips the beats asks nothing and changes nothing.
 $('dm-end').onclick = () => { if (skipping()) return; const go = () => act({ type: 'endEncounter' }); if (!foeStillUp(S)) { disarm($('dm-end')); return go(); } twoTap($('dm-end'), 'Tap again: end it, foes still up', '', go); };
-$('dm-place').onclick = () => { if (!selId) return toast('Select a creature first.'); closeDM(); setMode({ kind: 'place' }); };
+$('dm-place').onclick = () => { if (!selId) return toast('Select a creature first.'); closeDM(); armPlace(); };
 // The host card: the table code and the players waiting, shown once when a table is hosted (hostcard.js, #1240).
 let hostFresh = false;
 const HC = initHostCard({ approve: (id, yes) => T.approve(id, yes), code: () => T?.you?.code ?? '', lobby: () => T?.lobby });
@@ -4130,7 +4146,7 @@ const PRESS = {
   chat: () => { if (chatOk()) chatOpen(true); },
   // A flyer's height: the first press opens the column, each press after moves the pick one block; Home the ground, End the top.
   heightUp: () => flyKey(1), heightDown: () => flyKey(-1), heightGround: () => flyKey('ground'), heightTop: () => flyKey('top'),
-  recentre() { if (!S?.entities[selId]) return; placeLook = null; refresh(); const rm = reducedMotion(); R.focus(selId, rm); if (lastDir[selId] !== undefined) R.face(lastDir[selId], rm); KB.resume(); },
+  recentre() { if (!S?.entities[selId]) return; placeLook = null; shownLook = null; refresh(); const rm = reducedMotion(); R.focus(selId, rm); if (lastDir[selId] !== undefined) R.face(lastDir[selId], rm); KB.resume(); },
 };
 addEventListener('keyup', (ev) => { if (ev.key === 'Shift') KB.shift(false); const a = actionOf({ code: ev.code }, keyMap()); if (a) KB.up(a); });
 addEventListener('blur', () => KB.release());
@@ -4153,7 +4169,7 @@ const PK = initPacks({ transport: () => T, isDM, toast, world: () => (isDM() ? S
   HB.sync();
 } });
 const HB = initHomebrew({ transport: () => T, isDM, packs: PK });      // the spell builder (homebrew.js)
-const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); setMode({ kind: 'place' }); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
+const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); armPlace(); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
 const SHOP = initShop({ act, state: () => S, me: () => T?.you?.userId, isPlayer: () => !!T && !isDM(), isDM: () => !!T && isDM(), toast: (m) => toast(m), name: (id) => name(id), selected: () => selId, foldMenu: () => foldMenu(), busy: () => skippedBy(), assetUrl: (id) => Promise.resolve(T.assets.url(id)), pan: (area) => showArea(area) });      // the storefront (#2120)
 const MK = initMarkets({ twoTap });      // My markets, on the start page (#2134)
@@ -4212,7 +4228,7 @@ function shopAreas() { if (areasFor !== stamp) { areasFor = stamp; R.setAreas(S 
 // The storefront's line about where the shop is, tapped: the map moves to the area and its cells are lit (as Show on the map does, with no way back to the Adventure box).
 function showArea(area) {
   const lv = S?.map.levels.find((l) => l.id === area.level), at = lv && middleOf(S.map, area); if (!at) return;
-  placeLook = { z: lv.z + 9, sel: selId, from: S.map.from }; turnFramed = null; refresh();
+  placeLook = { z: lv.z + 9, sel: selId, from: S.map.from }; shownLook = { z: placeLook.z, map: S.map.id, from: S.map.from }; turnFramed = null; refresh();
   R.lookAt({ level: area.level, ...at }, area.hexes, clearMap());
 }
 // #2022 (adventure-places.md, Decision 5): the marks of the module's places, for the DM alone (the renderer draws none in the players' look). Small and taking no taps in a fight, while an action is armed or the editor is open.
@@ -4227,6 +4243,7 @@ function showPlace(spot, id) {
   if (!lv) return;
   if (id && S.entities[id]) select(id);
   placeLook = { z: lv.z + 9, sel: selId, from: S.map.from };
+  shownLook = { z: placeLook.z, map: S.map.id, from: S.map.from };
   turnFramed = null;
   AT.close();
   if (document.body.classList.contains('in-scene')) document.getElementById('sc-map')?.click();       // an open scene covers the map: its own Map button (the scene goes on)

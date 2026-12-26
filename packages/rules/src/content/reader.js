@@ -483,7 +483,8 @@ class Reading {
     // A first step whose sentence does not speak of the target: name the target first.
     const silent = isObj(first) && (['manual', 'set', 'resource', 'counter', 'summon'].some((x) => x in first) || ('reveal' in first && first.reveal !== 'target') || ('modifier' in first && first.to === 'caster'));
     if (who !== 'the caster' && d.zone === undefined && silent) { this.line(`It is aimed at ${who}.`); who = who.startsWith('each ') ? 'each of them' : 'the target'; }
-    if (steps) this.steps(steps, 'effects', 0, who, { top: true });
+    if (steps && this.idle) this.idleSteps(steps, who);
+    else if (steps) this.steps(steps, 'effects', 0, who, { top: true });
     this.aiming(t, aim);
     this.terrain(aim);
     this.higher();
@@ -721,13 +722,22 @@ class Reading {
     });
     return h;
   }
+  // The spell's own list where the zone has steps of its own and no `atCast`: only the steps done once for the cast happen (effects.js `begin`: a note for the DM, the water, the ground,
+  // objects, a wall, the caster's light), and the rest do nothing. (No later action runs this list: beside a zone the linter allows only one that moves the area, or one with steps of its own.)
+  idleSteps(steps, who) {
+    const once = steps.filter((st) => isObj(st) && (['manual', 'water', 'overgrow', 'objects', 'wall'].some((k) => k in st) || st.once === true || ('light' in st && st.to === 'caster') || ('dispel' in st && st.zones !== undefined)));
+    if (once.length < steps.length) this.line(`The spell's own list of effects ${once.length ? 'mostly ' : ''}does nothing: the area affects nobody as it appears, and afterwards it runs only the zone's own steps.`);
+    if (once.length) { this.line('Of the spell\'s own list, only what is below happens, once, as it is cast:'); this.steps(once, 'effects', 0, who, { top: true }); }
+  }
+
   damageOutside() {
     let found = false;
     const go = (steps, inAttack, depth) => {
       if (!Array.isArray(steps) || depth > READER_LIMITS.depth) return;
       for (const st of steps) { if (!isObj(st)) continue; if ('damage' in st && !inAttack) found = true; for (const b of BRANCHES) go(st[b], inAttack || 'attack' in st, depth + 1); }
     };
-    go(this.def.effects, false, 0);
+    const z = this.def.zone;      // the steps that run later: the zone's own where the spell's list never runs
+    go(isObj(z) && Array.isArray(z.effects) && z.effects.length && z.atCast !== true ? z.effects : this.def.effects, false, 0);
     return found;
   }
   anySave(noDc) { let f = false; this.walk((st) => { if ('save' in st && (!noDc || st.dc === undefined)) f = true; if (isObj(st.ends) && st.ends.on === 'save' && noDc) f = true; }); return f; }
@@ -775,6 +785,8 @@ class Reading {
     this.line(`${cap1(AREA_WORDS[a.shape](a))} stays for as long as the spell lasts. ${moves}`);
     const own = Array.isArray(z.effects) && z.effects.length > 0;
     this.line(z.atCast === true ? `As it appears, the steps ${own ? 'listed after the zone\'s own' : 'below'} run on each creature in it.` : 'As it appears it affects nobody.');
+    // A zone with steps of its own that affects nobody as it appears: the spell's own list has nobody to run on (engine/casting.js), so it is not printed as if it did (#2201).
+    this.idle = own && z.atCast !== true;
     if (carry) this.line(`From then on, ${own ? 'the zone\'s own steps, listed next,' : 'the steps below'} run on a creature only when the area moves (below), at most once a round for each creature.${this.damageOutside() ? ' Each creature rolls its own damage.' : ''}`);
     else if (z.on.some((x) => x === 'casterTurnStart' || x === 'casterTurnEnd')) {
       const at = [z.on.includes('casterTurnStart') ? 'start' : null, z.on.includes('casterTurnEnd') ? 'end' : null].filter(Boolean);
@@ -2892,7 +2904,8 @@ export const FEAT_FIELDS = {
 };
 // What a feature's action with `hit` goes with, as words (schema.js ACTION_HIT_WITH).
 const HIT_WITH_WORDS = { melee: 'a Melee weapon or an Unarmed Strike', weapon: 'a weapon (not an Unarmed Strike)', monk: 'a Monk weapon or an Unarmed Strike', flurry: 'an attack that Flurry of Blows gave', pact: 'the pact weapon' };
-export const ACTIVATE_FIELDS = { name: 'head', time: 'head', cost: 'charges', consumed: 'gone', spell: 'spell', level: 'spell', upTo: 'spell', self: 'spell', dc: 'spell', effects: 'steps', hit: 'hit', duration: 'steps' };
+export const ACTIVATE_FIELDS = { name: 'head', time: 'head', cost: 'charges', consumed: 'gone', spell: 'spell', level: 'spell', upTo: 'spell', self: 'spell', dc: 'spell', effects: 'steps', hit: 'hit', duration: 'steps', switch: 'switch' };
+export const SWITCH_FIELDS = ['on', 'off', 'why', 'light'];
 export const ATTUNE_FIELDS = ['by', 'spellcaster'];
 export const BASE_FIELDS = ['armour', 'weapon'];
 export const CHARGES_FIELDS = ['max', 'regain'];
@@ -3363,6 +3376,8 @@ class GrantReading extends Reading {
       if (this.kind === 'item' && ITEM_NO_GRANTS.includes(k)) { this.bad(`An item does not grant "${k}": it is a class's own.`); this.line(`It holds "${k}", which an item cannot give. The engine does not apply it.`, 1); continue; }
       GRANT_WORDS[k].call(this, g[k], `grants.${k}`);
     }
+    // derive.js `itemFeature`: a weapon's own extra damage is marked for its own hits.
+    if (this.kind === 'item' && isObj(this.def.base) && this.def.base.weapon !== undefined && Array.isArray(g.modifiers) && g.modifiers.some((m) => m?.on === 'damage.dealt' && Array.isArray(m.when) && m.when.includes('attack.weapon'))) this.line('Because the item is a weapon, damage above that needs an attack made with a weapon is added to hits with this item only.', 1);
   }
   // A modifier a grant gives.
   grantMod(m, at, depth = 1) {
@@ -3625,8 +3640,10 @@ class ItemReading extends GrantReading {
     this.line(`It has the weapon properties ${list(p)}, while it is active.`);
   }
   fTrained() {
-    if (this.def.trained === undefined) return;
-    if (this.def.trained !== true) return this.bad('`trained` is true or left out.');
+    const t = this.def.trained;
+    if (t === undefined) return;
+    if (Array.isArray(t) && isObj(this.def.base) && this.def.base.weapon !== undefined) return this.line(`A holder proficient with ${list(t.slice(0, 20).map((x) => nameOf('weapons', x)), 'or')} is proficient with it, while it is active.`);
+    if (t !== true) return this.bad('`trained` is true (armor) or a list of weapons (a weapon), or left out.');
     this.line('Its wearer counts as trained in the category of its armor while it is worn.');
   }
   fMithral() {
@@ -3669,11 +3686,28 @@ class ItemReading extends GrantReading {
     if (!Array.isArray(us) || !us.length) return this.bad('`activate` is not a list of uses.');
     us.forEach((u, i) => this.use(u, i));
   }
+  // A switch (engine/features.js `useItem`, derive.js `switchUse`, engine/sheets.js `setSwitch`): it turns the item on and off.
+  switchUse(u, i) {
+    const at = `activate.${i}`, w = u.switch;
+    if (!isObj(w) || typeof w.on !== 'string' || typeof w.off !== 'string') return this.bad(`${at}.switch is not { on, off }.`);
+    this.odd(w, SWITCH_FIELDS, 'The switch');
+    if (!['action', 'bonus', 'free'].includes(u.time)) this.bad(`${at}.time is not one a switch takes.`);
+    this.line(`Use ${i + 1}: it is switched with the button ${qt(w.on, 60)}, and back with ${qt(w.off, 60)}. Each takes ${ACTION_TIME_WORDS[u.time] ?? 'an unreadable time'}; in a fight it is done on the user's own turn. The item must be worn or held (and attuned, if it needs it), and a weapon drawn where the table holds attacks to the weapons in hand.`);
+    this.line('It starts off. While it is off, its bonus, damage type, weapon properties and changes below do not apply, and a weapon cannot be attacked with. It goes off when it is unequipped, stowed or dropped, or its Attunement ends.', 1);
+    if (w.why !== undefined) this.line(`An attack with it while off is refused: "The ${this.def.name} ${qt(w.why, 120).slice(1, -1)}".`, 1);
+    const l = w.light;
+    if (l !== undefined) {
+      if (!isObj(l) || !isInt(l.bright) || !isInt(l.dim)) return this.bad(`${at}.switch.light is not { bright, dim }.`);
+      this.num(`${at}.switch.light.bright`, l.bright, 'feet'); this.num(`${at}.switch.light.dim`, l.dim, 'feet');
+      this.line(`While on, the user sheds Bright Light for ${l.bright} feet and Dim Light for ${l.dim} feet more (not added to a light they already carry).`, 1);
+    }
+  }
   // One use (engine/features.js, planItem, useItem, itemSpell).
   use(u, i) {
     const at = `activate.${i}`, d = this.def;
     if (!isObj(u)) { this.bad(`${at} is not a use.`); return this.line('(A use the reader cannot read.)'); }
     this.odd(u, Object.keys(ACTIVATE_FIELDS), `Use ${i + 1}`);
+    if (u.switch !== undefined) return this.switchUse(u, i);
     const label = typeof u.name === 'string' && u.name.trim() ? qt(u.name, 60) : d.variant === 'spell' ? '"Read"' : u.spell ? '"Cast"' : d.category === 'potion' ? '"Drink"' : '"Use"';
     if (!ACTION_TIMES.includes(u.time)) this.bad(`${at}.time is not one the engine knows.`);
     const sp = typeof u.spell === 'string' ? CONTENT.spells[u.spell] : null;

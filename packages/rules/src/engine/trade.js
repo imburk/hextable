@@ -19,6 +19,7 @@ import { shownTo } from '../handouts.js';
 import { inArea } from '../space.js';
 import { buysOf, change, cleanPurse, COINS, findLine, formatCoins, formatCp, gearThing, haggle, haggleDc, haggleOf, kindOf, lintMarket, listPrice,
   migrateMarket, parsePrice, pay, purseCp, sellOffer, settle } from '../market.js';
+import { readiedRefusal } from '../weapons.js';
 import { able, control, ent, fail, ownerOf, up } from './shared.js';
 import { nearObject } from './world.js';
 import { landItem, resheet } from './sheets.js';
@@ -651,6 +652,8 @@ export const handlers = {
     const named = (g) => String(g).toLowerCase() === c.key?.toLowerCase();
     const qty = c.x ? qtyArg(a.qty, 1) : qtyArg(a.qty, c.rest ? c.count : (e.gear ?? []).filter(named).length);   // a stack is sold out of one name
     if (c.x) (c.x.equipped !== true && c.x.attuned !== true) || fail(`Take ${c.name} off first.`);
+    const held = c.x ? '' : readiedRefusal(e, c.key, qty);
+    held === '' || fail(held);
     const stripped = sheetAfter(e, c, qty, shop, marketOfShop(s, shop));
     const q = (shop.quotes ?? []).find((x) => x.sell && x.for === e.id && x.item === c.key);
     const unit = q ? q.price : sellOffer(c.thing, shop, marketOfShop(s, shop), marketEnv())?.cp ?? null;

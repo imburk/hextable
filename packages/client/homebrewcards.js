@@ -7,6 +7,7 @@
 import { shapesOf } from './shared/content/shapes.js';
 import { CHOICES, STEPS } from './shared/content/schema.js';
 import { CONTENT } from './shared/content/index.js';
+import { HOOK_WORDS } from './shared/content/reader.js';
 
 export const SHAPES = shapesOf('spells');
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -44,6 +45,64 @@ const STEP_LISTS = ['afterEnd', 'onFails'];
 
 const LABELS = { op: 'What it does (op)', onFail: 'On a failed save', onSuccess: 'On a successful save', onHit: 'On a hit', onMiss: 'On a miss', dc: 'Save DC', cr: 'Highest CR', tempHp: 'Temporary Hit Points', addMod: "Add the caster's spellcasting modifier", ifChoice: 'Only if the caster chose', abil: 'Ability', conc: 'Concentration' };
 export const labelOf = (key) => LABELS[key] ?? String(key).replace(/([a-z])([A-Z])/g, (_, a, b) => `${a} ${b.toLowerCase()}`).replace(/^./, (c) => c.toUpperCase());
+
+// Plain labels, and a line of explanation, for the fields a DM needs first (by shape and key). Every field of a zone has both.
+export const PLAIN = Object.freeze({
+  'spells.zone': ['Area that lasts (a zone)', 'The area stays for as long as the spell does, and works again on creatures in it.'],
+  'spells.terrain': ['Ground it changes', 'Makes the area hard to cross or hard to see in, or lights it.'],
+  'spells.choice': ['A choice made when casting', 'The caster picks one thing as they cast, such as a damage type.'],
+  'spells.again': ['Something to do on later turns', 'What the caster can do again while the spell lasts.'],
+  'spells.reaction': ['Cast as a Reaction', 'What the caster is answering when they cast it.'],
+  'spells.costly': ['Costly components', 'The M component has a price, or is used up.'],
+  'spells.hit': ['Cast right after a hit', 'For a spell added to an attack that has just hit.'],
+  'zone.once': ['At most', 'How often the area can catch the same creature.'],
+  'zone.effects': ['Different effects later', 'Only if what happens later differs from the effects above. Without this, the effects above are used.'],
+  'zone.spare': ['The caster may spare creatures', 'As they cast, the caster names creatures the area leaves alone.'],
+  'zone.move': ['The caster can move it (feet)', 'As a Bonus Action the caster rolls the area this far. For a sphere.'],
+  'zone.budget': ['Damage before it vanishes', 'The area ends once it has dealt this much damage in all.'],
+  'zone.seen': ['Only creatures the caster sees', 'It never goes off on a creature the caster cannot see.'],
+  'zone.foes': ['Only the caster\u2019s enemies', 'It never goes off on a creature on the caster\u2019s side.'],
+  'zone.hold': ['It holds one creature at a time', 'While it has a creature Restrained it catches no other.'],
+  'zone.with': ['It moves when the caster does', 'Instead of an action: fill in how far the caster can move it, too.'],
+  'zone.beside': ['Bonus while the caster is near', 'What the caster gets while standing close to the area.'],
+  'zone.ward': ['A barrier, not a trigger', 'Keeps chosen kinds of creature out. Nothing goes off.'],
+  'zone.caster': ['What the caster gets', 'Effects on the caster that last as long as the area. For an area around the caster.'],
+  'zone.still': ['Only creatures that move in', 'Walking the area onto a creature does not count as it entering.'],
+  'zone.drift': ['It drifts away by itself', 'It moves at the start of each of the caster\u2019s turns.'],
+  'zone.wane': ['It shrinks each turn', 'A moving wall loses height and dice each turn.'],
+  'zone.phases': ['It changes from turn to turn', 'Different things on the caster\u2019s second turn, third turn and so on.'],
+  'zone.anchor': ['The line goes with the caster', 'A line from the caster that follows them.'],
+  'zone.touch': ['It sets things alight', 'A rolling area sets fire to flammable things it touches.'],
+  'zone.light': ['It sheds light', 'Feet of bright light, and of dim light past that.'],
+  'zone.side': ['Harmful side of a wall (feet)', 'Ending a turn this close to the chosen side counts too.'],
+  'zone.wind': ['A wall of wind', 'Arrows cannot cross it and small fliers cannot enter. Nothing else goes off.'],
+  'zone.lights': ['The caster chooses for each creature', 'The effects for allies, the effects for enemies, or neither.'],
+  'zone.fissures': ['The caster opens cracks', 'Cracks open in the ground at the end of the turn it is cast.'],
+  'area.width': ['Width in feet', 'How wide a line is.'],
+  'area.height': ['Height in feet', 'How tall a wall or a cylinder is.'],
+  'area.exceptCaster': ['Never the caster', 'The area leaves the caster alone.'],
+  'area.types': ['Only these kinds of creature', 'Leave all unticked for every creature.'],
+  'creature.within': ['Close together (feet)', 'Every target is within this far of the others.'],
+  'creature.repeat': ['One creature may be picked more than once', 'For darts or beams.'],
+  'creature.types': ['Only these kinds of creature', 'Leave all unticked for every creature.'],
+  'creature.see': ['Only creatures the caster sees', 'The caster must be able to see each target.'],
+  'modifier.on': ['What it changes', 'The roll or number this works on.'],
+  'modifier.op': ['How it changes it', 'Add to it, give Advantage, resist, and so on.'],
+  'modifier.value': ['By how much', 'A number or dice, where the change needs one.'],
+});
+// The words for the closed values of a field, where the value itself is an inside word.
+const WORDS = Object.freeze({
+  'zone.on': {
+    enter: 'When a creature enters it', turnStart: 'When a creature starts its turn there', turnEnd: 'When a creature ends its turn there', step: 'Every 5 feet a creature walks in it',
+    casterTurnStart: 'At the start of the caster\u2019s turns, on everyone in it', casterTurnEnd: 'At the end of the caster\u2019s turns, on everyone in it',
+  },
+  'zone.once': { turn: 'Once a turn for each creature', enter: 'Entering: once a turn (ending a turn there is apart)', round: 'Once a round (a moving wall)' },
+  'modifier.on': HOOK_WORDS,
+  'modifier.op': { add: 'Add to it', set: 'Set it', min: 'No lower than', max: 'No higher than', advantage: 'Advantage', disadvantage: 'Disadvantage', autoFail: 'Fails automatically', autoSucceed: 'Succeeds automatically', resist: 'Resistance', vulnerable: 'Vulnerability', immune: 'Immunity', crit: 'Critical hit' },
+});
+const wordOf = (name, v) => { const w = WORDS[name]; return w && Object.hasOwn(w, v) ? w[v].replace(/^./, (c) => c.toUpperCase()) : labelOf(v); };
+// What a newly added object starts with: a zone works as most of the SRD's do (as it appears, on entering and at the end of a turn there, once a turn).
+const NEW_OBJECT = Object.freeze({ zone: { on: ['enter', 'turnEnd'], once: 'turn', atCast: true } });
 
 // What the SRD's spells write in each text field: offered as suggestions, never as the only answers.
 let seen = null;
@@ -115,14 +174,15 @@ function tick(ctx, at, label, on, write) {
 }
 
 // A list of words or numbers: ticks where the list is closed, else one box with commas.
-function several(ctx, at, label, h, key, d) {
+function several(ctx, at, label, h, key, d, name) {
   const value = h.get()?.[key];
   if (d.enum) {
     const all = [...d.enum.map(String), ...(Array.isArray(value) ? value.map(String).filter((x) => !d.enum.map(String).includes(x)) : [])], ticks = el('div', 'sb-checks');
     for (const x of all) {
-      ticks.append(tick(ctx, `${at}.${x}`, labelOf(x), Array.isArray(value) && value.includes(x), (on) => {
+      ticks.append(tick(ctx, `${at}.${x}`, wordOf(name, x), Array.isArray(value) && value.includes(x), (on) => {
         const now = h.get()?.[key] ?? [], next = all.filter((y) => (y === x ? on : now.includes(y)));
-        if (next.length) put(h, key, next); else drop(h, key);
+        // The linter asks a zone for `on` even when it is empty (Wind Wall acts at no turn of anyone's): unticking the last keeps the empty list.
+        if (next.length || name === 'zone.on') put(h, key, next); else drop(h, key);
       }));
     }
     return block(ctx, at, label, ticks);
@@ -130,8 +190,7 @@ function several(ctx, at, label, h, key, d) {
   const numbers = d.type === 'i[]';
   return text(ctx, at, `${label} (commas between)`, Array.isArray(value) ? value.join(', ') : value, (v) => {
     const next = v.split(',').map((x) => x.trim()).filter(Boolean).map((x) => (numbers ? valueOf(x) : x));
-    // The linter asks a zone for `on` even when it is empty (Wind Wall acts at no turn of anyone's): emptying the box keeps the empty list.
-    if (next.length || at.endsWith('zone.on')) put(h, key, next); else drop(h, key);
+    if (next.length) put(h, key, next); else drop(h, key);
   });
 }
 
@@ -156,7 +215,7 @@ function record(ctx, at, label, h, key, valueShape) {
 
 // An object with fields: there with a button, and taken away with one.
 function object(ctx, at, label, h, key, shape) {
-  if (h.get()?.[key] === undefined) return block(ctx, at, label, button(`Add ${label.toLowerCase()}`, at, () => { put(h, key, {}); ctx.redraw(); }));
+  if (h.get()?.[key] === undefined) return block(ctx, at, label, button(`Add ${label.toLowerCase()}`, at, () => { put(h, key, structuredClone(NEW_OBJECT[shape] ?? {})); ctx.redraw(); }));
   const inner = under(h, key, true);
   return block(ctx, at, label, ...fieldsOf(ctx, inner, shape, at), button(`Remove ${label.toLowerCase()}`, `${at}.drop`, () => { drop(h, key); ctx.redraw(); }));
 }
@@ -172,14 +231,22 @@ function objects(ctx, at, label, h, key, shape) {
 
 // The control of one field, by its type and by what is in it now.
 export function control(ctx, at, h, key, d, shape) {
-  const value = h.get()?.[key], label = labelOf(key), kinds = String(d.type ?? '').split('|').filter((t) => t && t !== '?');
+  const plainly = PLAIN[`${shape}.${key}`], box = bare(ctx, at, h, key, d, shape, plainly?.[0] ?? labelOf(key));
+  if (plainly) {
+    const help = el('p', 'note sb-help', plainly[1]), legend = box.tagName === 'FIELDSET' ? box.firstChild : null;
+    if (legend) legend.after(help); else box.append(help);      // under a block's title, before what is in it
+  }
+  return box;
+}
+function bare(ctx, at, h, key, d, shape, label) {
+  const value = h.get()?.[key], kinds = String(d.type ?? '').split('|').filter((t) => t && t !== '?');
   if (d.list === 'steps' || STEP_LISTS.includes(key)) return block(ctx, at, label, ctx.steps(h, key, at, label));
   if (d.list?.endsWith('[]')) return objects(ctx, at, label, h, key, d.list.slice(0, -2));
   if (d.child && SHAPES[d.child]?.map && (value === undefined || plain(value))) return record(ctx, at, label, h, key, SHAPES[d.child].map.type);
   const loose = d.loose ?? `${shape}.${key}`;
   const opens = (d.child && SHAPES[d.child]) || LOOSE[loose] ? (LOOSE[loose] && !d.child ? loose : d.child) : null;
   if (plain(value)) return opens ? object(ctx, at, label, h, key, opens) : record(ctx, at, label, h, key);
-  if (kinds.some((k) => k.endsWith('[]')) || Array.isArray(value) || kinds[0] === 'a') return several(ctx, at, label, h, key, d);
+  if (kinds.some((k) => k.endsWith('[]')) || Array.isArray(value) || kinds[0] === 'a') return several(ctx, at, label, h, key, d, `${shape}.${key}`);
   const only = kinds.length === 1 ? kinds[0] : null;
   if (only === 'o' || (!kinds.length && opens)) return opens ? object(ctx, at, label, h, key, opens) : record(ctx, at, label, h, key);
   if (only === 'b' || only === 't') return tick(ctx, at, label, value === true, (on) => { if (on) put(h, key, true); else if (d.required) put(h, key, false); else drop(h, key); });
@@ -193,7 +260,7 @@ export function control(ctx, at, h, key, d, shape) {
   if (closed && (only === 's' || only === 'id')) {
     const s = el('select'), all = ['', ...closed.map(String)];
     if (value !== undefined && !all.includes(String(value))) all.push(String(value));
-    for (const v of all) { const o = el('option', '', v ? labelOf(v) : 'Not set'); o.value = v; s.append(o); }
+    for (const v of all) { const o = el('option', '', v ? wordOf(`${shape}.${key}`, v) : 'Not set'); o.value = v; s.append(o); }
     s.value = value === undefined ? '' : String(value);
     s.onchange = () => { if (s.value) put(h, key, s.value); else drop(h, key); ctx.redraw(); };
     return boxed(ctx, at, label, s);
@@ -207,10 +274,19 @@ export function control(ctx, at, h, key, d, shape) {
   return both;
 }
 
+// When a zone works (`zone.on`, and `zone.atCast`): ticks, always on show.
+function zoneWhen(ctx, h, at) {
+  const box = several(ctx, `${at}.on`, 'When the area works', h, 'on', SHAPES.zone.fields.on, 'zone.on');
+  box.append(tick(ctx, `${at}.atCast`, 'As it appears, on everyone already in it', h.get()?.atCast === true, (on) => { if (on) put(h, 'atCast', true); else drop(h, 'atCast'); }),
+    el('p', 'note sb-help', 'Tick each time the spell\u2019s effects happen to a creature.'));
+  return box;
+}
+
 // The controls of an object of the given shape: what it has, then the rest under "More options". A field with a control already on the page is not given a second.
 export function fieldsOf(ctx, h, shape, at, skip = []) {
   const fields = LOOSE[shape] ?? SHAPES[shape]?.fields ?? {}, here = [], rest = [];
   if (SHAPES[shape]?.map) return [];
+  if (shape === 'zone') { here.push(zoneWhen(ctx, h, at)); skip = [...skip, 'on', 'atCast']; }
   for (const [key, d] of Object.entries(fields)) {
     const path = at ? `${at}.${key}` : key;
     if (skip.includes(key) || ctx.fields.has(path)) continue;

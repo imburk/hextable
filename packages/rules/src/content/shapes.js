@@ -49,6 +49,8 @@ export const ENUMS = Object.freeze({
   "armour.category": ARMOUR_CATEGORIES,
   "species.type": CREATURE_TYPES, "species.sizes": SPECIES_SIZES, "species.ability": ABILITIES,
   "modifier.on": HOOKS, "modifier.op": OPS,
+  // A zone's closed words (`lintZone`).
+  "zone.on": ["enter", "turnStart", "turnEnd", "step", "casterTurnStart", "casterTurnEnd"], "zone.once": ["turn", "enter", "round"], "zone.with": ["move"], "zone.anchor": ["caster"],
   "step.save.save": ABILITIES, "step.damage.type": [...DAMAGE_TYPES, "chosen"], "step.condition.condition": CONDITIONS,
 });
 

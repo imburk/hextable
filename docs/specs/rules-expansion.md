@@ -2064,7 +2064,7 @@ each other and with the engine tasks.
 | D4 | Remaining classes, species, backgrounds, feats | any agent | `content/srd52/*.js` | as D1; each class checked by `derive()` tests from R7 |
 
 | R9 | Space: `z`, surfaces, movement modes, size and footprints, falling | Fable | `engine.js`, `hex.js`, `render.js`, map format | A Large creature blocks three hexes; a character climbs a tree and shoots from it; a flyer knocked Prone falls |
-| R10 | Equipment states, hands, charges; attacks derived from what is held | Fable | `derive.js`, `engine.js` | An item's bonus applies only in its required state; drawing a weapon costs what the rules say |
+| R10 (built) | Equipment states, hands, charges; attacks derived from what is held | Fable | `derive.js`, `engine.js` | An item's bonus applies only in its required state; drawing a weapon costs what the rules say |
 | R11 | Forms | Fable | new `forms.js`, `engine.js` | A character becomes an SRD beast and back, with size, speed, attacks and hit points following the form's rule |
 | R12 | Table rules: declaration, storage, rule points; encumbrance and spell materials as the first two | Fable for the mechanism, any agent for options | `engine.js`, content, DM panel | The DM switches encumbrance on and an overloaded character slows down with nobody entering a weight |
 | T1 | Combat tracker v1 | any agent | `app.js`, `index.html`, `style.css` | The DM can run a fight from the tracker panel on a phone |
@@ -4530,3 +4530,14 @@ Stage T2 ("Combat tracker v2": effects, concentration and delays visible and edi
 - **Shocking Grasp.** No new word: `{ on: "opportunity", op: "autoFail" }` (Staggering Blow's) with `ends: { on: "turnStart" }`. `reactions.js` `opportunityAttacks` now leaves such a creature none when it is given the game, so the monster AI reads it as the walk does.
 - **Sorcerous Burst.** `explode: true` on a damage step in a spell attack's `onHit`: each die that shows its highest number adds one of the same size, which may do the same, at most as many as the caster's spellcasting ability modifier (`src.healMod`; 0 or less adds none). A Critical Hit's doubled dice count; the limit does not double.
 - **Not built.** Chromatic Orb's leap: DEBT T429.
+
+## Build notes: R10, items that are switched on and off (#2197, Sun Blade)
+
+- **The word.** An item's use may be `{ time, switch: { on, off, why?, light? } }` (content/schema.js, `lintItem`): the two button labels, what an attack says while the item is off, and the light it sheds while on. `time` is `action`, `bonus` or `free`; one switch an item; nothing else in that use.
+- **The state** is `active: true` on the sheet's item. `itemActive` (derive.js) is worn or held, attuned if needed, and switched on; off, the item's bonus, damage type, properties and grants do not apply, and its other uses are refused. An `active` on an item that is not worn or attuned is dropped after the action that brought it. A weapon's attacks stay listed with `off` (the sentence), and `handsFull` (weapons.js) refuses them, so the attack, the Opportunity Attack, the AI and the client agree.
+- **Turning it** lays only what changes over the creature (engine/sheets.js, `setSwitch`), so a Bonus Action in a fight does not make the character again. It goes off when unequipped, unattuned, stowed or dropped. With `weaponsInHand` on, a weapon is drawn before it is lit.
+- **The light** is the creature's one carried light (`light.of` names the item). A light it already carries stays; the item's shines once that one is gone (`settleSwitches`, after every action).
+- **Extra damage** uses words that were there: a `damage.dealt` add with `when: ['attack.weapon', 'target.fiendOrUndead', 'target.notFiend']` (an Undead). On a weapon item such a modifier with `attack.weapon` is for hits with that weapon only (`own` on the record's feature).
+- **Proficiency.** `trained` on a weapon item is a list of weapon ids (Sun Blade: `shortsword`).
+- **Saved games** (state version 37): a Sun Blade that was equipped and attuned is lit; its attacks are made again, and it gains the item's feature (in a form too).
+- **The DM's:** that the light is sunlight, and the Magic action that changes its size.

@@ -20,6 +20,7 @@ import { unknown } from '../vision.js';
 import { roll } from '../rng.js';
 import { attackSeat, handlers as featureHandlers } from './features.js';
 import { isWeapon, weaponKey } from '../imbue.js';
+import { putAway } from './sheets.js';
 
 function checkRange(s, e, t, atk) {
   const d = apart(s, e, t);
@@ -449,10 +450,11 @@ function firstChange(s, e, first) {
   return { how: 'draw', key, hands: [...hands, key], ...(lift ? { lift } : {}) };
 }
 // Make the change (after every check of the attack has passed). `by`: 'attack' in a fight; 'free' outside one, where a change costs nothing.
-function takeFirst(e, change, by, ev) {
+function takeFirst(s, e, change, by, ev) {
   e.hands = change.hands;
   if (change.lift) { const i = e.loose.indexOf(change.lift); if (i >= 0) e.loose.splice(i, 1); if (!e.loose.length) delete e.loose; }
   ev.push({ type: 'hands', id: e.id, hands: [...e.hands], [change.how === 'draw' ? 'drew' : 'stowed']: change.key, ...(change.lift ? { picked: true } : {}), by });
+  if (change.how === 'stow') putAway(s, e, change.key, ev);
 }
 // A thrown weapon leaves the hand as the throw is made, hit or miss (Decision 2, rule 3). One drawn as part of its throw was never in hand: nothing changes and nothing is said.
 function throwAway(e, atk, ev) {
@@ -538,7 +540,7 @@ const base = {
     const first = !s.encounter && strikesFirst(s, e, [t], 'attack', ctx);
     if (first) (a.brutal === undefined && a.cunning === undefined && a.prey === undefined && !a.grab) || fail('Brutal Strike, Cunning Strike, Superior Hunter\'s Prey and Punch and Grab go with an attack on a turn in a fight. An attack made before the fight starts is a plain one.');
     showPlace(s, e, ev); showPlace(s, t, ev);
-    if (change && !s.encounter) takeFirst(e, change, 'free', ev);          // outside a fight a change costs nothing: it is made, then the fight starts
+    if (change && !s.encounter) takeFirst(s, e, change, 'free', ev);          // outside a fight a change costs nothing: it is made, then the fight starts
     if (!s.encounter && !first) return engage(s, e, t, ev);       // roll initiative first
     if (first) {
       const lands = strikeStart(s, ev);
@@ -579,7 +581,7 @@ const base = {
       attackActionTaken(s, e, ev);
     }
     if (!flurry && !bonusTime) swapLeft(b, e, change);                // this attack's own change of weapon: taken before it, or left for after
-    if (change) takeFirst(e, change, 'attack', ev);
+    if (change) takeFirst(s, e, change, 'attack', ev);
     // Sacred Weapon and the like: "When you take the Attack action", paid and imbued before the roll, so this first attack has it.
     if (using) { featureHandlers.feature(s, { type: 'feature', actor: e.id, feature: using }, ctx, ev, { withAttack: true, weapon: weaponKey(atk) }); }
     if (isLoading(atk)) (b.loaded ??= []).push(`${slot}:${atk.id}`);

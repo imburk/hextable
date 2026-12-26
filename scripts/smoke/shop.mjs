@@ -1,5 +1,5 @@
 // The storefront (docs/specs/shops.md, P5; #2120): the DM on a desk and a player on a phone with touch, at a hosted table.
-import { scenario, wait, state, waitShown, open, closeMenu, openTab, openMenu, freeHero, selectAndMove, settle, sleep, onCanvas } from './lib.mjs';
+import { scenario, wait, state, waitShown, open, closeMenu, openTab, openMenu, freeHero, selectAndMove, settle, sleep, onCanvas, panelTab } from './lib.mjs';
 
 const MARKET = {
   format: 'hextable-market', v: 1, id: 'smoke-goods', name: 'Smoke goods', version: 1,
@@ -62,7 +62,9 @@ async function shop(browser, url) {
       });
 
       await run.do('the store is shown: a toast on the phone opens it, with a purse and prices, and no trace of the hidden special', async () => {
-        await act({ type: 'showShop', shop: 's1', to: 'all' });
+        // #2200: the DM's card of a store nobody has seen says so and shows it from there.
+        await openMenu(host); await click('[data-shop="s1"]'); await waitShown(host, '#shop'); await click('[data-sh="showall"]');
+        await wait(host, () => !document.querySelector('[data-sh="showall"]')); await click('[data-sh="close"]'); await waitShown(host, '#shop', false);
         await waitShown(phone, '#shop-toast', true, 10000); await tap('#shop-look'); await waitShown(phone, '#shop');
         await says(phone, '#sh-coins', '10 GP'); await says(phone, '[data-line="rope"]', '1 GP');
         if ((await phone.locator('#shop [data-line]').count()) !== 3) throw new Error('the shelf does not hold the three goods that were sent');
@@ -138,7 +140,13 @@ async function shop(browser, url) {
         await tap('[data-sh="go"]'); await purse(me, 3030);
         await tap('[data-line="dagger"]'); await enabled(phone, '[data-sh="go"]'); await tap('[data-sh="go"]'); await wait(phone, (i) => window.hextable.state.entities[i].gear?.includes('Dagger'), me);
         await says(phone, '[data-line="$coins"]', '10 GP 5 SP');
+        // #2200: what has just been taken can be readied from its line.
+        await says(phone, '[data-sh="ready"]', 'Ready the Dagger'); await sleep(600); await shot(phone, 'ready-phone'); await tap('[data-sh="ready"]');
+        await wait(phone, (i) => window.hextable.state.entities[i].sheet.weapons.includes('dagger'), me);
+        await wait(phone, () => !document.querySelector('[data-sh="ready"]'));
         await tap('.sh-detail [data-sh="back"]'); await tap('[data-sh="close"]');
+        // #2200: the purse is on the sheet too.
+        await panelTab(phone, 'sheet'); await says(phone, '#sheet-coins', 'Coins: 30 GP'); await closeMenu(phone);
       });
 
       await run.do('the log has one line for each trade', async () => {
@@ -165,18 +173,19 @@ async function shop(browser, url) {
 
       await run.do('its Edit panel: a price and a count, something added and kept hidden until a second tap, a line taken off, and a place on the map (#2123)', async () => {
         const press = async (sel) => { await host.waitForTimeout(600); await click(sel); }, row = '[data-shop-row="s3"]', name = 'Smoke Lantern';
-        const shelf = (test, arg) => wait(phone, ([t, a]) => { const l = window.hextable.state.shops.find((x) => x.name === 'Smithy')?.lines; return !!l && new Function('l', 'a', `return ${t}`)(l, a); }, [test, arg], 10000);
+        // What the phone is told of the Smithy's shelf. Named as data, not as code to build in the page: the page's own policy refuses that once the wait has to look a second time.
+        const shelf = (want) => wait(phone, (w) => { const l = window.hextable.state.shops.find((x) => x.name === 'Smithy')?.lines; return !!l && (w.count === undefined || l.length === w.count) && (w.line === undefined || l.some((x) => x.id === w.line && x.price === w.price && x.qty === w.qty)) && (w.named === undefined || l.some((x) => x.name === w.named)) && (w.gone === undefined || !l.some((x) => x.id === w.gone)); }, want, 10000);
         const told = () => phone.evaluate((n) => JSON.stringify(window.hextable.state).includes(n), name);
-        await press(`${row} [data-sd="show"]`); await press(`${row} [data-sd="all"]`); await shelf('l.length === 3');
+        await press(`${row} [data-sd="show"]`); await press(`${row} [data-sd="all"]`); await shelf({ count: 3 });
         await press(`${row} [data-sd="edit"]`); await press('[data-sd="line"][data-id="rope"]');
         await host.fill('[data-f="line:price"]', 'cheap'); await press('[data-sd="save"]'); await says(host, '.sd-bad', 'A price reads like');
-        await host.fill('[data-f="line:price"]', '2 GP'); await host.fill('[data-f="line:qty"]', '4'); await press('[data-sd="save"]'); await shelf('l.some((x) => x.id === "rope" && x.price === 200 && x.qty === 4)');
+        await host.fill('[data-f="line:price"]', '2 GP'); await host.fill('[data-f="line:qty"]', '4'); await press('[data-sd="save"]'); await shelf({ line: 'rope', price: 200, qty: 4 });
         await press('[data-sd="adding"]'); await host.fill('[data-f="add:q"]', name); await press('[data-sd="pick"]:not([data-id])'); await host.fill('[data-f="add:price"]', '5 GP'); await press('[data-sd="add"]');
         await says(host, '.sd-lines li:first-child', name); await says(host, '.sd-lines li:first-child', 'Hidden from players');
         await press('.sd-lines li:first-child [data-sd="line"]'); await press('[data-sd="flip"]'); await waitShown(host, '[data-sd="sure"]');
         if (await told()) throw new Error('a player was told of a hidden line before the second tap');
-        await press('[data-sd="sure"]'); await shelf('l.some((x) => x.name === a)', name);
-        await press('[data-sd="line"][data-id="longsword"]'); await press('[data-sd="off"]'); await waitShown(host, '[data-off="longsword"]'); await shelf('!l.some((x) => x.id === "longsword")');
+        await press('[data-sd="sure"]'); await shelf({ named: name });
+        await press('[data-sd="line"][data-id="longsword"]'); await press('[data-sd="off"]'); await waitShown(host, '[data-off="longsword"]'); await shelf({ gone: 'longsword' });
         await press('[data-sd="tab"][data-id="place"]'); await host.selectOption('[data-f="at"]', 'quay'); await press('[data-sd="place"]'); await wait(host, () => window.hextable.state.shops[2].at?.area === 'quay');
         if (await host.locator(`${row} > .note`).count()) throw new Error('the card still says the store has no place');
         await press(`${row} [data-sd="close"]`); await press(`${row} [data-sd="closeYes"]`); await wait(host, () => window.hextable.state.shops.length === 2);

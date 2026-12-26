@@ -963,8 +963,8 @@ function lintOf(of, steps, stepAt, say, who) {
   const isDmg = (x) => x && typeof x === 'object' && 'damage' in x, last = steps.slice(0, stepAt).findLastIndex(isDmg), first = steps.slice(0, last + 1).findLastIndex((x) => !isDmg(x)) + 1;
   if (!steps.slice(first, last + 1).some((x) => x.type === of)) say(`${who}'s \`of: '${of}'\` needs a \`damage\` step of that type before it in the same list, among the damage steps nearest above it`);
 }
-function lintSteps(steps, say, seen = { manual: false }, under = false, inMonster = false) {
-  if (!Array.isArray(steps) || !steps.length) { say('effects must be a non-empty list'); return seen; }
+function lintSteps(steps, say, seen = { manual: false }, under = false, inMonster = false, zoned = false) {
+  if (!Array.isArray(steps) || !steps.length) { say(`effects must be a non-empty list${zoned ? `: with a \`zone\`, what the area does (its save, its damage) goes here, and \`zone.effects\` is left out` : ''}`); return seen; }
   { const p = rolledIn(steps); if (p) say(p); }
   for (const [stepAt, step] of steps.entries()) {
     const kinds = STEPS.filter((k) => k in step);
@@ -1851,7 +1851,7 @@ function lintSpell(e, say) {
       else if (!attack && saves.size && !saves.has(e.roll)) say(`its steps make ${words.join(' and ')} when it is cast, so \`roll\` is ${[...saves].map((x) => `"${x}"`).join(' or ')}`);
     }
   }
-  const seen = lintSteps(e.effects, say, { manual: false, choiceOk: e.choice?.of === 'curse' || e.choice?.of === 'affliction' || e.choice?.of === 'shape' || e.choice?.of === 'resize' || e.choice?.of === 'water' || e.choice?.of === 'condition' || e.choice?.of === 'calm', hitOk: e.hit !== undefined, reviveOk: true, burstOk: true, cutOk: e.target?.wall !== undefined, commandOk: true, objectsOk: true, eachOk: isDuration(e.duration) && e.duration !== 'instant', winOk: e.hit !== undefined || (e.target?.creature !== undefined && (e.target.creature.count ?? 1) === 1 && e.target.area === undefined), instantOk: e.duration === 'instant', orderOk: e.again?.direct === true && e.concentration === true, strikeOk: e.level === 0 && e.duration === 'instant' && e.target?.creature !== undefined && (e.target.creature.count ?? 1) === 1 && e.target.area === undefined });
+  const seen = lintSteps(e.effects, say, { manual: false, choiceOk: e.choice?.of === 'curse' || e.choice?.of === 'affliction' || e.choice?.of === 'shape' || e.choice?.of === 'resize' || e.choice?.of === 'water' || e.choice?.of === 'condition' || e.choice?.of === 'calm', hitOk: e.hit !== undefined, reviveOk: true, burstOk: true, cutOk: e.target?.wall !== undefined, commandOk: true, objectsOk: true, eachOk: isDuration(e.duration) && e.duration !== 'instant', winOk: e.hit !== undefined || (e.target?.creature !== undefined && (e.target.creature.count ?? 1) === 1 && e.target.area === undefined), instantOk: e.duration === 'instant', orderOk: e.again?.direct === true && e.concentration === true, strikeOk: e.level === 0 && e.duration === 'instant' && e.target?.creature !== undefined && (e.target.creature.count ?? 1) === 1 && e.target.area === undefined }, false, false, e.zone !== undefined);
   lintHit(e, say);
   // A spell's `escape` (#1169) ends a condition or the spell, so it needs a lasting effect to hang the part on.
   if (!(isDuration(e.duration) && e.duration !== 'instant')) walkSteps(e.effects, (st) => { if (st?.escape !== undefined && typeof st.escape === 'object') say('a spell\'s `escape` is for a spell that lasts'); });
@@ -3762,6 +3762,8 @@ function lintSpeciesCore(e, say, ctx) {
 // `item` (engine/features.js, E18): effect steps on the effect runner; a spell cast from it goes through the
 // cast path (engine/casting.js, castFromItem; #284), `upTo` the highest level extra charges raise it to (one
 // charge a level past the use's own) and `self` that it targets only its user.
+// `switch` (#2197: Sun Blade) makes a use turn the item on and off: `{ time, switch: { on, off, why?, light? } }`, the words of the button each way,
+// what an attack with it says while it is off ("has no blade: light it first") and the light it sheds while on. Off, the item's magic does not apply.
 // Design: docs/specs/rules-expansion.md, "Magic items" amendment.
 export const ITEM_CATEGORIES = ['armor', 'potion', 'ring', 'rod', 'scroll', 'staff', 'wand', 'weapon', 'wondrous'];
 export const RARITIES = ['common', 'uncommon', 'rare', 'very-rare', 'legendary', 'artifact', 'varies'];
@@ -3791,7 +3793,7 @@ function lintItem(e, say, ctx = {}) {
   if (e.bonus !== undefined && !(isInt(e.bonus) && e.bonus >= 1 && e.bonus <= 3 && (b || e.wear === 'shield'))) say('bonus is 1 to 3, on a weapon, armour or a Shield');
   if (e.damageType !== undefined && !(DAMAGE_TYPES.includes(e.damageType) && b?.weapon)) say('damageType is a damage type, on a weapon');
   if (e.properties !== undefined && !(allOf(WEAPON_PROPERTIES)(e.properties) && e.properties.length && b?.weapon)) say('properties are weapon properties, on a weapon');
-  if (e.trained !== undefined && !(e.trained === true && b?.armour)) say('trained is true, on armour');
+  if (e.trained !== undefined && !((e.trained === true && b?.armour) || (b?.weapon && Array.isArray(e.trained) && e.trained.length && e.trained.every((x) => ID.test(x) && (!ctx.weapons || ctx.weapons.has(x)))))) say('trained is true, on armour, or weapon ids of the pack, on a weapon (training with one of them is training with it)');
   if (e.mithral !== undefined && !(e.mithral === true && b?.armour)) say('mithral is true, on armour');
   if (e.variant !== undefined && !ITEM_VARIANTS.includes(e.variant)) say(`variant is one of ${ITEM_VARIANTS.join(', ')}`);
   if (e.charges !== undefined && !(e.charges && isInt(e.charges.max) && e.charges.max > 0 && e.charges.max <= 50 && Object.keys(e.charges).every((k) => ['max', 'regain'].includes(k)) && (e.charges.regain === undefined || isDice(e.charges.regain)))) say('charges is { max, regain? }');
@@ -3805,8 +3807,18 @@ function lintItem(e, say, ctx = {}) {
     if (!Array.isArray(e.activate) || !e.activate.length) say('activate is a list of uses');
     else for (const u of e.activate) {
       const us = (m) => say(`activate: ${m}`);
-      if (!u || typeof u !== 'object' || !Object.keys(u).every((k) => ['name', 'time', 'cost', 'consumed', 'spell', 'level', 'upTo', 'self', 'dc', 'effects', 'hit', 'duration'].includes(k))) { us('a use is { name?, time, cost?, consumed?, spell?, level?, upTo?, self?, dc?, effects?, hit?, duration? }'); continue; }
+      if (!u || typeof u !== 'object' || !Object.keys(u).every((k) => ['name', 'time', 'cost', 'consumed', 'spell', 'level', 'upTo', 'self', 'dc', 'effects', 'hit', 'duration', 'switch'].includes(k))) { us('a use is { name?, time, cost?, consumed?, spell?, level?, upTo?, self?, dc?, effects?, hit?, duration?, switch? }'); continue; }
       if (!ACTION_TIMES.includes(u.time)) us(`time is one of ${ACTION_TIMES.join(', ')}`);
+      if (u.switch !== undefined) {
+        const w = u.switch, words = (v) => isText(v) && v.length <= 60, feet = (n) => isInt(n) && n >= 0 && n <= 600 && n % 5 === 0;
+        if (!(w && typeof w === 'object' && !Array.isArray(w) && Object.keys(w).every((k) => ['on', 'off', 'why', 'light'].includes(k)) && words(w.on) && words(w.off) && (w.why === undefined || (isText(w.why) && w.why.length <= 120)))) us('switch is { on, off, why?, light? }: the words that turn it on and off, and what an attack says while it is off');
+        const l = w?.light;
+        if (l !== undefined && !(l && typeof l === 'object' && !Array.isArray(l) && Object.keys(l).length === 2 && feet(l.bright) && feet(l.dim) && l.bright + l.dim > 0)) us('switch.light is { bright, dim }: feet of Bright and Dim Light, multiples of 5');
+        if (!['action', 'bonus', 'free'].includes(u.time) || Object.keys(u).some((k) => !['time', 'switch'].includes(k))) us('a switch is { time, switch }, taking an action, a Bonus Action or nothing');
+        if (e.activate.filter((x) => x?.switch !== undefined).length > 1) us('an item has one switch');
+        if (e.bonus === undefined && e.damageType === undefined && e.properties === undefined && e.grants === undefined && l === undefined) us('a switch turns something off: a bonus, a damage type, properties, grants or a light');
+        continue;
+      }
       if (u.cost !== undefined && !(isInt(u.cost) && u.cost > 0 && e.charges)) us('cost is charges, on an item with charges');
       if (u.consumed !== undefined && u.consumed !== true) us('consumed is true or left out');
       if (u.spell !== undefined && !(ID.test(u.spell) && (!ctx.spells || ctx.spells.has(u.spell)))) us(`spell "${u.spell}" is not in the pack`);
@@ -3830,7 +3842,7 @@ function lintItem(e, say, ctx = {}) {
     }
   }
   // A use whose steps the engine runs (a potion's healing) or a spell it casts (#284) is something it applies.
-  const runs = (e.activate ?? []).some((u) => u?.spell || (Array.isArray(u?.effects) && u.effects.some((st) => st && !('manual' in st))));
+  const runs = (e.activate ?? []).some((u) => u?.spell || u?.switch || (Array.isArray(u?.effects) && u.effects.some((st) => st && !('manual' in st))));
   const gives = e.grants || e.bonus || e.base || e.wear === 'shield' || runs;
   if (e.tier === 'auto' && !gives) say('marked auto but gives nothing the engine applies');
   if (e.tier === 'manual' && (e.grants || e.bonus)) say('marked manual but gives something');
@@ -4064,11 +4076,13 @@ const RECORD_FIELDS = ['name', 'cls', 'level', 'size', 'ac', 'acBase', 'hp', 'sp
   'type'];
 // `abil` (the ability it uses), `weapon` (its equipment id) and `time: 'bonus'` (a Bonus Action
 // attack, the Monk's Unarmed Strike) come from derive().
-const ATTACK_FIELDS = ['id', 'name', 'type', 'bonus', 'damage', 'dtype', 'reach', 'range', 'finesse', 'abil', 'weapon', 'time', 'dc', 'untrained', 'die', 'plus', 'magic', 'trained'];
+const ATTACK_FIELDS = ['id', 'name', 'type', 'bonus', 'damage', 'dtype', 'reach', 'range', 'finesse', 'abil', 'weapon', 'time', 'dc', 'untrained', 'die', 'plus', 'magic', 'trained', 'off'];
 // A feature in a record: what derive() made of a class feature, its numbers put in.
 const FEAT_FIELDS = ['id', 'name', 'tier', 'text', 'uses', 'modifiers', 'action', 'recover', 'reaction', 'aura', 'freeCast', 'metamagic', 'metamagicMax', 'exchange', 'swap', 'restore',
   'moveWith', 'brutal', 'relentless', 'initiative', 'reroll', 'missed', 'evasion', 'surfaces', 'selfCure', 'fleet', 'cunning',
   'empowered', 'overchannel', 'afterHit', 'markSpread', 'steadfast', 'restExhaustion', 'spellRange', 'repel', 'forgoAttack', 'invest', 'triggers',
+  // `own` (a magic weapon's feature): its `damage.dealt` modifiers with `attack.weapon` are for hits with that weapon.
+  'own',
   // `endure` (docs/specs/species.md, S7): what derive() makes of `relentless: { hp }`, the kind that spends the feature's own uses and makes no save (Relentless Endurance).
   'endure', 'lucky', 'nimble'];
 // A feature's swaps: { id, give, get, onlyEmpty?, per? }. `give` is { slot: true } or { resource, n? }; `get` is { slot: level } or { resource, n? }.
@@ -4239,6 +4253,7 @@ export function lintRecord(r, { spells = {} } = {}) {
     if (a.untrained !== undefined && a.untrained !== true) sub('untrained is true or left out.');
     if (a.trained !== undefined && a.trained !== true) sub('trained is true or left out.');
     if (a.magic !== undefined && a.magic !== true) sub('magic is true or left out.');
+    if (a.off !== undefined && !(isText(a.off) && a.off.length <= 240)) sub('off says why it can\'t be made now.');
     if (a.plus !== undefined && !within(a.plus, 0, 3)) sub('plus is a magic bonus from 0 to 3.');
     if (a.die !== undefined && !isDice(a.die)) sub(`die is the dice its damage rolls${diceWhy(a.die)}.`);
     if (a.abil !== undefined && !['str', 'dex'].includes(a.abil)) sub('it uses Strength or Dexterity.');
@@ -4567,7 +4582,8 @@ const SHAPES = {
   useFail: { what: 'what a failed check does', keys: ['to', 'effects'] },
   useCost: { what: 'an item cost', keys: ['item', 'bundle'] },
   check: { what: 'a check', keys: ['ability', 'skill', 'tool', 'dc'] },
-  activate: { what: 'an item use', keys: ['name', 'time', 'cost', 'consumed', 'spell', 'level', 'upTo', 'self', 'dc', 'effects', 'hit', 'duration'] },
+  activate: { what: 'an item use', keys: ['name', 'time', 'cost', 'consumed', 'spell', 'level', 'upTo', 'self', 'dc', 'effects', 'hit', 'duration', 'switch'] },
+  switch: { what: 'a switch', keys: ['on', 'off', 'why', 'light'] },
   itemHit: { what: 'an item hit', keys: ['with', 'melee'] },
   nextHit: { what: 'a nextHit step', keys: ['effects'] },
   attune: { what: 'attunement', keys: ['by', 'spellcaster'] },
@@ -4636,7 +4652,7 @@ const CHILD = {
   monsterCast: { groups: 'monsterCastGroup[]' },
   action: { target: 'target', effects: 'steps', uses: 'uses', multiattack: 'multiattack' },
   state: { light: 'light' },
-  trigger: { effects: 'steps' }, use: { check: 'check', cost: 'useCost', effects: 'steps', onFail: 'useFail' }, useFail: { effects: 'steps' }, activate: { effects: 'steps', hit: 'itemHit' }, nextHit: { effects: 'steps' },
+  trigger: { effects: 'steps' }, use: { check: 'check', cost: 'useCost', effects: 'steps', onFail: 'useFail' }, useFail: { effects: 'steps' }, activate: { effects: 'steps', hit: 'itemHit', switch: 'switch' }, switch: { light: 'light' }, nextHit: { effects: 'steps' },
   prerequisite: { abilities: 'anyAbility' },
   grants: { modifiers: 'modifier[]', aura: 'aura', abilityBonus: 'abilityMap', setAbility: 'abilityMap', senses: 'senseMap', senseRange: 'senseMap', freeCast: 'freeCast', innate: 'innate', formOf: 'formOf', triggers: 'triggers' },
   innate: { pick: 'innatePick' },
@@ -4799,7 +4815,7 @@ const COIN_GP = { CP: 0.01, SP: 0.1, EP: 0.5, GP: 1, PP: 10 };
 export const HOMEBREW_LENGTHS = Object.freeze({
   '*.step': 20, 'imbue.weapons': 20, 'imbue.types': 14, 'weaponAttack.types': 14, '*.blocks': 2, 'area.types': 14, 'creature.types': 14, 'freeCast.forms': 20, 'formOf.forms': 20, 'freeCast.spells': 30, 'freeCast.types': 14, 'freeCast.ends': 2, 'monsters.action': 10, 'monsters.trait': 20, 'cast.inAc': 4, 'monsters.reaction': 4, 'cast.groups': 12, 'groups.spells': 12, 'legendary.options': 8, 'options.use': 3, 'action.multiattack': 6, 'multiattack.or': 6, 'multiattack.action': 8, 'or.action': 8,
   'abilities.any': 6, 'action.recharge': 2, 'attune.by': 8, 'aura.modifier': 8, 'base.armour': 20, 'base.weapon': 20, 'bond.ends': 2, 'choice.from': 24, 'creature.range': 2,
-  'grants.conditionImmune': 14, 'grants.modifier': 8, 'grants.resist': 13, 'grants.speeds': 3, 'increase.from': 6, 'items.activate': 10, 'items.properties': 9, 'modifier.types': 14,
+  'grants.conditionImmune': 14, 'grants.modifier': 8, 'grants.resist': 13, 'grants.speeds': 3, 'increase.from': 6, 'items.activate': 10, 'items.properties': 9, 'items.trained': 2, 'modifier.types': 14,
   'modifier.when': 8, 'modifier.from': 14, 'monsters.conditionImmune': 14, 'monsters.immune': 13, 'monsters.languages': 10, 'monsters.resist': 13, 'monsters.vulnerable': 13, 'objects.trigger': 6,
   // a subclass: 12 features, 13 options to a feature (the SRD's own Fiendish Resilience has 12), 5 spells at a class level (homebrew-subclasses.md, question 2)
   'subclasses.features': 12, 'features.options': 13, 'spells.#': 5,
@@ -5081,7 +5097,7 @@ const describe = (spec) => spec.split('|').map((t) => WORDS[t] ?? t).join(' or '
 const HOMEBREW_TYPES_BASE = ({
   spells: { id: 's', name: 's', source: 's', level: 'i', school: 's', classes: 'id[]', time: 's', range: 'i|s', components: 'id[]', duration: 's', concentration: 'b', ritual: 'b', target: 'o', effects: 'a', higher: 'o', tier: 's', checked: 'b', text: 's', kinds: 's[]', choice: 'o', costly: 'b', terrain: 'o', zone: 'o', reaction: 'o', roll: 's', hit: 'o', again: 'o', pry: 's' },
   monsters: { id: 's', name: 's', source: 's', size: 's', type: 's', cr: 'n', xp: 'i', pb: 'i', ac: 'i', hp: 'i', speed: 'o', senses: 'o', abilities: 'o', initiative: 'i', languages: 's[]', skills: 'o', resist: 's[]', vulnerable: 's[]', immune: 's[]', conditionImmune: 's[]', saves: 'o', hover: '?', mount: 's', traits: 'a', actions: 'a', legendary: 'o', tier: 's', checked: 'b', text: 's' },
-  items: { id: 's', name: 's', category: 's', rarity: 's', attune: 'b|o', wear: 's', base: 'o', bonus: 'i', damageType: 's', properties: 's[]', trained: 'b', mithral: 'b', grants: 'o', variant: 's', charges: 'o', activate: 'a', tier: 's', source: 's', checked: 'b', text: 's' },
+  items: { id: 's', name: 's', category: 's', rarity: 's', attune: 'b|o', wear: 's', base: 'o', bonus: 'i', damageType: 's', properties: 's[]', trained: 'b|s[]', mithral: 'b', grants: 'o', variant: 's', charges: 'o', activate: 'a', tier: 's', source: 's', checked: 'b', text: 's' },
   feats: { id: 's', name: 's', category: 's', prerequisite: 'o', repeatable: 's|b', tier: 's', source: 's', checked: 'b', text: 's', increase: 'o', proficiencies: 'o', spellPick: 'o', grants: 'o' },
   objects: { id: 's', name: 's', kind: 's', source: 's', tier: 's', checked: 'b', text: 's', states: 'o', initial: 's', use: 'a', triggers: 'a', find: 'o', dc: 'o', connects: 'b', magic: 'b', hp: 'i', breaks: 's', size: 's', loose: 'b', reset: 'o' },
   weapons: { id: 's', name: 's', category: 's', kind: 's', damage: 'd', type: 's', properties: 's[]', mastery: 's', range: 'i[]', versatile: 'd', ammo: 's', twoHandedUnlessMounted: '?', weight: 'n', cost: 's|i', source: 's', checked: 'b' },
@@ -5149,7 +5165,8 @@ const HOMEBREW_TYPES_BASE = ({
   useFail: { to: 's', effects: 'a' },
   useCost: { item: 's', bundle: 'i' },
   check: { ability: 's', skill: 's', tool: 'id', dc: 'i' },
-  activate: { name: 's', time: 's', cost: 'i', consumed: 'b', spell: 'id', level: 'i', upTo: 'i', self: 'b', dc: 'i', effects: 'a', hit: 'o', duration: 's' },
+  activate: { name: 's', time: 's', cost: 'i', consumed: 'b', spell: 'id', level: 'i', upTo: 'i', self: 'b', dc: 'i', effects: 'a', hit: 'o', duration: 's', switch: 'o' },
+  switch: { on: 's', off: 's', why: 's', light: 'o' },
   itemHit: { with: 's', melee: 'b' },
   nextHit: { effects: 'a' },
   attune: { by: 's[]', spellcaster: 'b' },

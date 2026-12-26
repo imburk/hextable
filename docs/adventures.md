@@ -164,5 +164,6 @@ the module (the campaign design is Decision 11 of the spec).
 
 ## Not in the example
 
-The example has no market or shop: the linter does not accept them yet. What is still
-open is listed in `docs/DEBT.md`.
+The example has no market or shop. The linter accepts both (`markets` and `shops`;
+`docs/specs/adventure-module.md`, "Build notes: A10"), so a module of your own may
+carry them. What is still open is listed in `docs/DEBT.md`.

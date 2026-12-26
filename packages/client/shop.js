@@ -7,6 +7,7 @@ import { escStrict as esc } from './esc.js';
 import { apply, marketEnv, ownerOf, placeProblem } from './shared/engine.js';
 import { viewShops } from './shared/view.js';
 import { COINS, formatCoins, formatCp, gearThing, haggleDc, parsePrice, purseCp, settle } from './shared/market.js';
+import { gearWeapon, readiedRefusal, weaponChange } from './shared/weapons.js';
 import { col } from './shared/grid.js';
 import { under } from './shared/space.js';
 import { itemName } from './shared/derive.js';
@@ -74,6 +75,13 @@ export function aboutLine(line) {
   return { sub: [kindWord(line.kind), Number.isFinite(d?.weight) && d.weight > 0 ? `${d.weight} lb.` : '', d?.attunement ? 'needs Attunement' : ''].filter(Boolean).join(', '), text: [line.note, d?.text].filter((t) => typeof t === 'string' && t).join(' ') };
 }
 export const purseText = (e) => formatCoins(e?.coins);
+// Ready, beside a line of the shelf that is a weapon `who` carries and has not ready (#2200): what was just bought can be drawn at once. null for no such thing.
+export function readyButton(state, shop, lineId, who) {
+  const e = state?.entities?.[who], id = shop?.lines.find((l) => l.id === lineId)?.item;
+  const name = id && e ? (e.gear ?? []).find((g) => gearWeapon(g)?.id === id) : undefined;
+  const c = name === undefined ? null : weaponChange(state, e, name, true);
+  return c?.id && !c.why ? { words: `Ready the ${c.name}`, why: '', action: { type: 'equip', actor: who, item: name, on: true } } : null;
+}
 // Where the character stands, from the store's own `here` list; '' when the store has no area this player was sent. `alone`: this player has no other character here, so it is "you" (#2125).
 export function placeWords(shop, e, state, alone = false) {
   if (shop?.dm) { const why = shop.kind === 'store' && e ? placeProblem(state, shop.real, e) : null; return why ? `${why} A player could not trade; you still can.` : shop.area && e && shop.here?.includes(e.id) ? `${e.name} is in ${theShop(shop.name)}.` : ''; }
@@ -131,7 +139,7 @@ export function sellRows(state, shop, who, userId) {
 export function sellButton(state, shop, row, who, userId, qty = 1) {
   const n = Math.max(1, Math.min(qty, row.count, 99)), action = { type: 'sell', actor: who, shop: shop.id, item: row.id, ...(n > 1 ? { qty: n } : {}) };
   const words = row.price === undefined ? 'Sell' : n > 1 ? `Sell ${n === row.count ? 'all ' : ''}${n} for ${formatCp(row.price * n)}` : `Sell ${row.count > 1 ? 'one ' : ''}for ${row.priceText}`;
-  return { words, why: row.why || (n > 1 ? '' : whyOf(ask(state, shop, shop.lines, action, userId))), action, qty: n, most: Math.min(row.count, 99) };
+  return { words, why: row.why || readiedRefusal(state.entities?.[who], row.id, n) || (n > 1 ? '' : whyOf(ask(state, shop, shop.lines, action, userId))), action, qty: n, most: Math.min(row.count, 99) };
 }
 // The Buy button for a line: its words, how many it is for, and why it is grey ('' when it is not).
 export function buyButton(state, shop, lineId, who, qty, userId) {
@@ -353,11 +361,12 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
     drawn = rows;
     const b = !at ? null : loot ? takeButton(s, shop, line, who, { qty, coins: want }, me()) : selling ? sellButton(s, shop, goods(shop, e).find((r) => r.id === line), who, me(), qty) : buyButton(s, shop, line, who, qty, me()), about = !at ? null : line === COIN_CARD ? { sub: `${formatCoins(shop.coins)} here`, text: '' } : selling ? { sub: kindWord(at.kind), text: '' } : aboutLine(shop.lines.find((l) => l.id === line));
     if (b?.qty) qty = b.qty;
+    const ready = at && !selling ? readyButton(s, shop, line, who) : null;
     const h = at && !loot && !selling ? helpButton(s, shop, line, who, qty, me()) : null, joint = loot ? '' : strip(s, shop), flip = at ? hideButton(shop, line) : null, sharers = mine.filter((x) => !apart.has(x.id)).map((x) => x.id), share = shop.dm && line === COIN_CARD ? shareButton(s, shop, sharers) : null;
     const place = placeWords(shop, e, s, isPlayer() && mine.length === 1);
     const html = `<div class="sh-card" role="dialog" aria-modal="true" aria-labelledby="sh-name">
       <header><h2 id="sh-name" tabindex="-1">${esc(shop.name)}</h2><button type="button" class="sh-x" data-sh="close" aria-label="Close">&times;</button></header>
-      ${shop.dm ? `<p class="sh-only${shop.shown === 'all' || shop.shown?.length && shop.shown !== 'none' ? '' : ' hid'}">${esc(shownWords(shop.shown))}</p>${shop.real.notes ? `<p class="sh-only hid">Your notes, hidden from players: ${esc(shop.real.notes)}</p>` : ''}` : ''}
+      ${shop.dm ? `<p class="sh-only${shop.shown === 'all' || shop.shown?.length && shop.shown !== 'none' ? '' : ' hid'}">${esc(shownWords(shop.shown))}</p>${shop.shown === 'all' || (Array.isArray(shop.shown) && shop.shown.length) ? '' : '<div class="sh-only sh-showrow"><button type="button" data-sh="showall">Show to players</button></div>'}${shop.real.notes ? `<p class="sh-only hid">Your notes, hidden from players: ${esc(shop.real.notes)}</p>` : ''}` : ''}
       ${shop.blurb ? `<p class="sh-blurb">${esc(shop.blurb)}</p>` : ''}
       <div class="sh-purse">${mine.length > 1 ? `<select id="sh-who" aria-label="${loot ? 'Who takes it' : 'Who is buying'}">${mine.map((x) => `<option value="${esc(x.id)}"${x.id === who ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : `<b>${esc(e?.name ?? 'No character')}</b>`}
         ${e ? `<span id="sh-coins">${esc(purseText(e))}</span>${loot ? '' : `<span class="sh-tabs" role="group" aria-label="Buy or sell"><button type="button" data-sh="buying" aria-pressed="${!selling}">Buy</button><button type="button" data-sh="selling" aria-pressed="${selling}">Sell</button></span>`}` : ''}</div>
@@ -372,6 +381,7 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
         <div class="sh-buy">${line === COIN_CARD || (selling && !(b.most > 1)) ? '' : `<span class="sh-step" role="group" aria-label="How many"><button type="button" data-sh="less" aria-label="One fewer"${b.qty <= 1 ? ' disabled' : ''}>&minus;</button><b aria-live="polite">${b.qty}</b><button type="button" data-sh="more" aria-label="One more"${b.qty >= b.most ? ' disabled' : ''}>+</button></span>`}
         <button type="button" class="sh-go" data-sh="go"${b.why ? ' disabled aria-describedby="sh-why"' : ''}>${esc(b.words)}</button></div>
         <p id="sh-why" class="sh-why"${b.why ? '' : ' hidden'}>${esc(b.why)}</p>
+        ${ready ? `<div class="sh-more"><button type="button" data-sh="ready">${esc(ready.words)}</button></div>` : ''}
         ${share ? `<div class="sh-only"><b>Share out evenly</b><div class="sh-who">${mine.map((x) => `<label><input type="checkbox" id="sh-s-${esc(x.id)}" data-share="${esc(x.id)}"${apart.has(x.id) ? '' : ' checked'}> ${esc(x.name)}</label>`).join('')}</div><div class="sh-buy"><button type="button" class="sh-go" data-sh="share"${share.why ? ' disabled' : ''}>${share.words}</button></div><p>${esc(share.why || share.says)}</p></div>` : ''}
         ${!loot && !shop.dm && !selling && who ? `<div class="sh-more"><button type="button" data-sh="ask"${asks.has(askKey(shop.id, line, who)) ? ' disabled' : ''}>${asks.has(askKey(shop.id, line, who)) ? 'The DM has been asked' : 'Ask to haggle'}</button></div>` : ''}
         ${shop.dm && !at.hidden ? haggling(s, shop, e) : ''}
@@ -427,6 +437,8 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
         return shop.kind === 'loot' ? takeButton(s, shop, line, who, { qty, coins: want }, me()) : selling ? row && sellButton(s, shop, row, who, me(), qty) : buyButton(s, shop, line, who, qty, me());
       });
     }
+    else if (b.dataset.sh === 'showall') send((s, shop) => ({ why: '', action: { type: 'showShop', shop: shop.id, to: 'all' } }));       // the DM's tools' own action (shops-dm.js `showAll`)
+    else if (b.dataset.sh === 'ready') send((s, shop) => readyButton(s, shop, line, who));
     else if (b.dataset.sh === 'ask') { send((s, shop) => ({ why: '', action: askHaggle(shop, line, who) })); }       // marked as asked when the table says so (`events`), not before: it may refuse
     else if (b.dataset.sh === 'flip') send((s, shop) => hideButton(shop, line));
     else if (b.dataset.sh === 'share') send((s, shop) => shareButton(s, shop, shoppers(s, me(), true).filter((x) => !apart.has(x.id)).map((x) => x.id)));
@@ -486,6 +498,7 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
     for (const ev of evs ?? []) {
       if (ev.type === 'jointOpened' && ev.buyer === who) { answered = true; line = null; }       // the strip says the rest
       if (ev.type === 'pledged' && ev.who === who) { answered = true; delete pledge[ev.joint]; }
+      if (ev.type === 'equip' && ev.id === who) answered = true;
     }
   }
   function refresh() {

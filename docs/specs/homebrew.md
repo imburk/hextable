@@ -186,7 +186,10 @@ and `assist` for anything exotic.
   damage type, properties, `grants` (the same vocabulary as class features,
   minus what is a class's own), charges, and `activate` (a use that casts a
   spell of the pack or runs steps; **nothing runs `activate` yet**, so those are
-  `assist` or `manual`, 24 of the 75 SRD items are manual).
+  `assist` or `manual`, 24 of the 75 SRD items are manual). Since #2197 a use
+  may also be a switch, `{ time, switch: { on, off, why?, light? } }`: off, the
+  item's magic does not apply (`rules-expansion.md`, "Build notes: R10"); and on
+  a weapon `trained` may list weapon ids whose proficiency covers it.
 - **Feats** (`lintFeatDef`): category, prerequisite (level, ability, a
   feature), ability increase, proficiencies, spell picks, `grants`.
 - **Objects** (`lintObject`): doors and things with states, light, triggers
@@ -1353,6 +1356,15 @@ smoke run is in the pass `homebrew-choice`, since a pass of its own needs a job 
   says that the approval was for the spell as it was, and keeps nothing until it is approved. A spell of the same name in the pack is replaced only by a button that says so, whatever id it has (one renamed in the builder keeps its old one). A name whose id another spell holds gets a numbered id (`pastedId`).
 - **The data** is the pasted text itself: it folds under "Advanced: show data" once it reads.
 - Spells only. Nothing is kept on the device until Approve.
+
+## Build notes: zone spells (#2201)
+
+- **The Zone card** asks when the area works with ticks in plain words (`zone.on`, and `zone.atCast`), shown at once; a new zone starts with entering, ending a turn there, `once: "turn"` and `atCast`. The
+  words for the closed values and the labels and lines of explanation are `PLAIN` and `WORDS` in `homebrewcards.js`. `zone.on`, `once`, `with` and `anchor` are closed lists in the schema (`shapes.js`).
+- **The reading** of a zone with its own `effects` and no `atCast` does not print the spell's own list: the engine casts it on nobody. Only the steps done once for a cast (a note for the DM, the ground, a wall) are printed.
+- **Try it** plays the zone once after the cast (`playZone`, `dryrun.js`): the first of the zone's `on` words, by a fresh foe, or by a hurt friend for a zone that only heals. Its events are counted with the cast's, and the
+  average says so. It goes through `apply()` (the DM sets the creature down, then it walks, or turns are ended), inside `DRYRUN_LIMITS`.
+- **The brief** (`aibrief.js`) explains zones and attack rolls, with an example of each that the test lints and dry-runs.
 
 ## Risks
 

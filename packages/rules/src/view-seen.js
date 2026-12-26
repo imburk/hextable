@@ -61,8 +61,8 @@ function holdsShown(state, rec) {
 // The Armor Class that applies now, where it is not the creature's own number (Mage Armor, Barkskin): `acNow`, and the names of what changed it, `acWhy`.
 function acShown(state, e) {
   const { ac, why } = acNow(state, e);
-  // A carried light is sent without the id of the lasting effect that keeps it (`fx`): that is the engine's bookkeeping.
-  const light = e.light?.fx !== undefined ? { light: { bright: e.light.bright, dim: e.light.dim, ...(e.light.item ? { item: e.light.item } : {}) } } : {};
+  // A carried light is sent without the id of the lasting effect that keeps it (`fx`), or the item that sheds it (`of`): that is the engine's bookkeeping.
+  const light = e.light?.fx !== undefined || e.light?.of !== undefined ? { light: { bright: e.light.bright, dim: e.light.dim, ...(e.light.item ? { item: e.light.item } : {}) } } : {};
   return { ...(ac === e.ac ? {} : { acNow: ac, acWhy: why }), ...light };
 }
 

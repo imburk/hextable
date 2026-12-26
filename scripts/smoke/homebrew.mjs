@@ -1032,8 +1032,12 @@ export async function builder(browser, url, label, opts, tag) {
         await wait(page, () => /One cast[\s\S]*Average of \d+ casts[\s\S]*average damage/.test(document.querySelector('#sb-try-out')?.textContent ?? ''), null, 20000).catch(async () => { throw new Error(await page.textContent('#sb-try-out')); });
         await shot(page, `builder-try-${tag}`); await fits('Try it');
         await page.selectOption(at('target'), 'area'); await page.selectOption(at('target.area.shape'), 'sphere');
-        await press('#sb [data-at="spells.more"] > summary'); await press('#sb button[data-at="zone"]');
-        await press('#sb button[data-at="terrain"]');
+        // The zone is offered at once beside an area (#2201), and a new one asks when it works with ticks, the usual ones ticked.
+        await press('#sb button[data-at="zone"]');
+        const ticked = await page.$$eval('#sb input[type="checkbox"][data-at^="zone."]', (l) => l.filter((i) => i.checked && i.checkVisibility()).map((i) => i.dataset.at).join());
+        if (ticked !== 'zone.on.enter,zone.on.turnEnd,zone.atCast') throw new Error(`ticked: ${ticked}`);
+        await page.locator('#sb fieldset[data-at="zone"]').scrollIntoViewIfNeeded(); await shot(page, `builder-zone-${tag}`); await fits('a new zone');
+        await press('#sb [data-at="spells.more"] > summary'); await press('#sb button[data-at="terrain"]');
         await page.selectOption('#sb [data-add="effects"]', 'modifier');
         if (!(await page.$('#sb [data-at^="zone."]')) || !(await page.$('#sb [data-at^="terrain."]'))) throw new Error('the zone or the terrain has no controls');
         if (!(await page.$('#sb [data-at^="effects[1].modifier."]'))) throw new Error('the modifier has no controls');
@@ -1121,6 +1125,12 @@ export async function paster(browser, url, label, opts, tag) {
         if (tag === 'phone') await page.click('#ai .pm-close'); else await page.keyboard.press('Escape');
         await waitShown(page, '#ai', false);
         if (!JSON.stringify(await saved()).includes('9d6')) throw new Error('the new one was not kept');
+      });
+      await run.do('another spell pasted after an approval is not said to differ from what was approved (#2201)', async () => {
+        await openTab(page, 'dm'); await waitShown(page, '#ai-open'); await page.click('#ai-open'); await waitShown(page, '#ai');
+        await page.fill('#ai-paste', REPLY('6d6').replaceAll('Green Burst', 'Amber Burst').replace('green-burst', 'amber-burst'));
+        const t = await out();
+        if (!t.includes('6d6') || /This is not what you approved/.test(t)) throw new Error(t);
       });
     } finally { await ctx.close(); }
   });

@@ -120,6 +120,11 @@ async function table(browser, url, label, dmOpts, plOpts) {
         const hero = await up(), hp0 = await state(dm, (S, i) => S.entities[i].hp, g), act0 = await state(dm, (S) => JSON.stringify([S.encounter.budget.action, S.encounter.budget.attacks ?? null]));
         await dm.evaluate((i) => window.hextable.R.onTap({ hex: window.hextable.state.entities[i].pos, id: i }), g);
         await new Promise((r) => setTimeout(r, 700));
+        // #2198: a foe nothing of the hero's reaches is told so first, and the hero stays selected; the same foe tapped again is selected.
+        if (await dm.evaluate((i) => { const R = window.hextable.R; return (R.inner?.hl?.selected ?? R.hl?.selected) !== i; }, g)) {
+          await dm.evaluate((i) => window.hextable.R.onTap({ hex: window.hextable.state.entities[i].pos, id: i }), g);
+          await new Promise((r) => setTimeout(r, 700));
+        }
         if ((await state(dm, (S, i) => S.entities[i].hp, g)) !== hp0 || (await state(dm, (S) => JSON.stringify([S.encounter.budget.action, S.encounter.budget.attacks ?? null]))) !== act0) throw new Error('the hero attacked the monster the DM tapped');
         await openMenu(dm, 'dm/creatures'); await openFold(dm, 'creatures');
         await dm.locator('#dm-cond').scrollIntoViewIfNeeded(); await dm.selectOption('#dm-cond', 'prone');
