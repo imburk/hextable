@@ -9,7 +9,7 @@
 // packs even while the game uses them (creatures made from them keep their own copies), tells the table, clears the DM's undo history and
 // removes the journals that held them. Older backups (BACKUP_DIR) still hold the packs: delete or expire them yourself.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const USAGE = "Use: node scripts/ops.mjs packs list <table code> [--data DIR]\n     node scripts/ops.mjs packs delete <table code> [<pack id>] [--data DIR]";
@@ -28,16 +28,27 @@ export function main(argv = process.argv.slice(2), env = process.env, out = (l) 
   let table;
   try { table = JSON.parse(readFileSync(save, "utf8")); } catch (e) { err(`The save of table ${code} could not be read: ${e.message}`); return 1; }
   const packs = (Array.isArray(table.packs) ? table.packs : []).filter((p) => typeof p?.id === "string");
+  // Adventure modules' kept copies beside the save carry the packs they came with, also one the table has removed since: the server strips those too.
+  const carried = [];
+  for (const alias of Object.keys(table.state?.campaign?.modules ?? {})) {
+    if (!/^[a-z0-9-]+$/i.test(alias)) continue;
+    let kept;
+    try { kept = JSON.parse(readFileSync(join(dirname(save), `${code}.modules`, `${alias}.json`), "utf8")).data?.homebrew; } catch { continue; }       // none, or unreadable: the server cannot read it either
+    for (const d of Array.isArray(kept) ? kept : []) {
+      const id = d?.pack?.id;
+      if (typeof id === "string" && !packs.some((p) => p.id === id) && !carried.some((p) => p.id === id)) carried.push({ id, version: d.pack.version, data: d, carried: true });
+    }
+  }
   const describe = (p) => {
     const held = KINDS.filter((k) => Array.isArray(p.data?.[k]) && p.data[k].length).map((k) => `${k} ${p.data[k].length}`).join(", ");
-    return `  ${plain(p.id)}  version ${plain(p.version)}  "${plain(p.data?.pack?.name)}"${p.enabled === false ? " (switched off)" : ""}: ${held || "nothing"}`;
+    return `  ${plain(p.id)}  version ${plain(p.version)}  "${plain(p.data?.pack?.name)}"${p.enabled === false ? " (switched off)" : ""}${p.carried ? " (only in an adventure module's kept copy)" : ""}: ${held || "nothing"}`;
   };
   if (verb === "list") {
     out(packs.length ? `Table ${code} holds ${packs.length} pack${packs.length === 1 ? "" : "s"}:` : `Table ${code} holds no packs.`);
-    for (const p of packs) out(describe(p));
+    for (const p of [...packs, ...carried]) out(describe(p));
     return 0;
   }
-  const going = packId === undefined ? packs : packs.filter((p) => p.id === packId);
+  const going = [...packs, ...carried].filter((p) => packId === undefined || p.id === packId);
   if (!going.length) { err(packId === undefined ? `Table ${code} holds no packs: nothing to delete.` : `Table ${code} holds no pack "${plain(packId)}".`); return 1; }
   const request = join(dir, `${code}.takedown.json`);
   let waiting = null;

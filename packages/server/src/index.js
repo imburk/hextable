@@ -235,6 +235,7 @@ const crashTest = process.env.HEXTABLE_TEST_CRASH ? (a) => { if (a?.type === "ad
 const takedowns = {
   list: () => store.takedowns(),
   read: (code) => store.takedown(code),
+  refuse: (code, why) => store.takedownRefuse(code, why),
   done(code, asked) {
     store.takedownDone(code, asked);
     journal.idle().then(() => dropJournals(code, asked)).catch((err) => console.error(`Table ${code}: its journals with a deleted pack could not all be removed: ${err.message}`));

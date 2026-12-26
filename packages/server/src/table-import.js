@@ -350,14 +350,18 @@ export function rewriteIds(root, map) {
 
 // ---------- the words ----------
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const some = (ids) => `${[...ids].slice(0, 3).map((id) => cleanLabel(id, 60)).join(", ")}${ids.size > 3 ? `, and ${ids.size - 3} more` : ""}`;
 // What the DM is told once the table is open: the sentence, then what is not as it was. `left`: pictures left out; `modules`: titles of adventure modules whose files must be added again.
-export function sentences({ from, savedOn: on, code, left = [], skipped = 0, modules = [], worldMissing = false, edited = false }) {
+export function sentences({ from, savedOn: on, code, left = [], skipped = 0, modules = [], worldMissing = false, edited = false, gone = null }) {
   const notice = `Opened from ${from}${on ? `, saved on ${on}` : ""}. New code: ${code}`;
   const notes = [];
   if (left.length) {
     const shown = left.slice(0, 5).map((l) => `${l.name} (${l.why})`).join("; ");
     notes.push(`${plural(left.length, "picture was", "pictures were")} left out: ${shown}${left.length > 5 ? `; and ${left.length - 5} more` : ""}.`);
   }
+  // Homebrew the game names and the file holds no pack for (deleted by the host, or removed): the evening opens without it.
+  if (gone?.monsters?.size) notes.push(`Encounter tables name ${plural(gone.monsters.size, "homebrew monster")} this file holds no pack for (${some(gone.monsters)}): those rows cannot be played until the pack is added again.`);
+  if (gone?.objects?.size) notes.push(`${plural(gone.objects.size, "kind of homebrew object", "kinds of homebrew object")} this file holds no pack for (${some(gone.objects)}) ${gone.objects.size === 1 ? "was" : "were"} left off the maps.`);
   if (skipped) notes.push(`${plural(skipped, "picture was", "pictures were")} not in the file when it was saved (over the size an export may hold), so ${skipped === 1 ? "it is" : "they are"} missing.`);
   if (modules.length) notes.push(`${modules.length === 1 ? "The adventure module" : "The adventure modules"} ${modules.slice(0, 3).join(", ")}${modules.length > 3 ? ` and ${modules.length - 3} more` : ""} ${modules.length === 1 ? "is" : "are"} marked missing: a saved table does not hold the module's own file. Add the zip again from the adventure panel.`);
   if (worldMissing) notes.push("The saved table's world pack was not in the file. Load it again from the travel panel.");

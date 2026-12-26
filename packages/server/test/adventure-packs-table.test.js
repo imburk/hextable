@@ -2,7 +2,7 @@
 // /adventure/<code> calls after unpacking) takes the module's packs as the table's own, as the `pack` message would add them: the DM only, vetted before
 // anything changes, shared when the table has the same pack, refused whole when it has another by that id or no room. Our own module, from the SRD.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -11,7 +11,9 @@ import { hashOf } from "../../rules/src/content/packs.js";
 import { PREGEN_SHEETS } from "../../rules/src/content/index.js";
 import { createModuleFiles, moduleAssets } from "../src/adventure-http.js";
 import { createAssets } from "../src/assets.js";
+import { createStore } from "../src/store.js";
 import { createTables } from "../src/tables.js";
+import { main as ops } from "../../../scripts/ops.mjs";
 
 const FIXTURE = new URL("../../rules/test/fixtures/adventure-flooded-mill.json", import.meta.url);
 const dirs = [];
@@ -32,11 +34,11 @@ function prepared(id, packs) {
   assert.deepEqual(lint.problems, []);
   return { unpacked, read: { found: [], pictures: {} }, lint, hash: `sha256:${hashOf(unpacked)}` };
 }
-function world() {
+function world(opts = {}) {
   const dir = mkdtempSync(join(tmpdir(), "hextable-adv-packs-"));
   dirs.push(dir);
   const assets = createAssets({ dir: join(dir, "assets") });
-  const tables = createTables({ seed: () => 5, moduleFiles: createModuleFiles({ dir }), moduleAssets: moduleAssets(() => assets) });
+  const tables = createTables({ seed: () => 5, moduleFiles: createModuleFiles({ dir }), moduleAssets: moduleAssets(() => assets), ...opts });
   const raw = { dm: [], Pat: [] };
   const member = (who) => { const s = tables.connect({ send: (m) => raw[who].push(JSON.parse(JSON.stringify(m))) }); return { say: (m) => s.receive(m) }; };
   const dm = member("dm"); dm.say({ t: "host", name: "Dana" });
@@ -44,7 +46,7 @@ function world() {
   const code = last("dm", "welcome").code, pat = member("Pat");
   pat.say({ t: "join", code, name: "Pat" });
   dm.say({ t: "approve", userId: last("Pat", "welcome").userId, ok: true });
-  return { tables, code, dm, pat, raw, last, dmToken: last("dm", "welcome").token, patToken: last("Pat", "welcome").token, get t() { return tables.get(code); } };
+  return { dir, tables, code, dm, pat, raw, last, dmToken: last("dm", "welcome").token, patToken: last("Pat", "welcome").token, get t() { return tables.get(code); } };
 }
 
 test("a module's pack is the table's with the module: the record, the game's list, what the DM and a player are told, and Begin with the module's hero", () => {
@@ -127,4 +129,29 @@ test("a module is refused, changing nothing, while its pack or the table's Homeb
   assert.equal(ignoring(JSON.stringify([w.t.state, w.t.packs])), ignoring(before));
   w.dm.say({ t: "pack", op: "homebrew", on: true });
   assert.equal(w.tables.addModule(w.code, w.dmToken, prepared("mill-a", [p]), {}).status, 201);
+});
+
+test("the operator's delete takes the content a module's kept copy still carries after the table removed the pack, and the script sees it (#2206)", () => {
+  let dir;
+  const store = () => createStore({ dir });
+  const takedowns = { list: () => store().takedowns(), read: (c) => store().takedown(c), done: (c, a) => store().takedownDone(c, a) };
+  const w = world({ takedowns });
+  dir = w.dir;
+  assert.equal(w.tables.addModule(w.code, w.dmToken, prepared("mill-a", [pack()]), {}).status, 201);
+  w.dm.say({ t: "pack", op: "remove", id: "gatehouse" });
+  assert.deepEqual(w.t.packs, [], "the table's own copy is gone");
+  const files = createModuleFiles({ dir }), carried = () => files.read(w.code, "mill-a").data.homebrew.map((d) => d.pack.id);
+  assert.deepEqual(carried(), ["gatehouse"]);
+  writeFileSync(join(dir, `${w.code}.json`), JSON.stringify(w.t));
+  const run = (...argv) => { const out = []; const status = ops([...argv, "--data", dir], {}, (l) => out.push(l), (l) => out.push(l)); return { status, out: out.join("\n") }; };
+  assert.match(run("packs", "list", w.code).out, /gatehouse .*only in an adventure module's kept copy.*spells 1/);
+  const asked = run("packs", "delete", w.code, "gatehouse");
+  assert.equal(asked.status, 0, asked.out);
+  const seen = w.raw.Pat.length;
+  w.tables.applyTakedowns();
+  assert.deepEqual(carried(), []);
+  assert.deepEqual(w.last("dm", "module").module.data.homebrew, []);
+  assert.match(w.last("dm", "packs").notice, /The host removed a homebrew pack \(1 spell\)/);
+  assert.equal(w.raw.Pat.slice(seen).some((m) => m.notice), false, "a player had nothing of it in play");
+  assert.deepEqual(store().takedowns(), []);
 });

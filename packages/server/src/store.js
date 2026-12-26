@@ -8,7 +8,8 @@
 //   store.restore(code)   -> true when they are back where they were
 //   store.repair()        -> finishes what a crash left half done (see below)
 //   store.takedowns()     -> the codes with a delete of packs waiting (DATA_DIR/ABC123.takedown.json, written by scripts/ops.mjs)
-//   store.takedown(code)  -> what it asks for: "all", or the pack ids; null when there is none or it cannot be read
+//   store.takedown(code)  -> what it asks for: "all", or the pack ids; null when there is none, false when the file is no request
+//   store.takedownRefuse(code, why) -> a request that cannot be done is set aside (ABC123.takedown.bad.json), with one log line
 //   store.takedownDone(code, asked) -> the request is removed, unless it has since come to ask for something else
 //
 // Nothing here deletes a file of a table (only a takedown request that has been done). A move is a rename inside DATA_DIR (one volume, so it is atomic for each file), the save itself is moved
@@ -61,9 +62,10 @@ export function createStore({ dir, log = (line) => console.error(line) }) {
     if (!CODE.test(code) || !existsSync(request(code))) return null;
     try {
       const { packs } = JSON.parse(readFileSync(request(code), "utf8"));
-      return packs === "all" || (Array.isArray(packs) && packs.length && packs.every((x) => typeof x === "string")) ? packs : null;
-    } catch (err) { say(code, "takedown", err); return null; }
+      return packs === "all" || (Array.isArray(packs) && packs.length && packs.every((x) => typeof x === "string")) ? packs : false;
+    } catch { return false; }
   };
+  const unmovable = new Set();                  // requests that could not be set aside: logged once
 
   return {
     takedowns() {
@@ -71,6 +73,13 @@ export function createStore({ dir, log = (line) => console.error(line) }) {
       catch (err) { say("-", "takedowns", err); return []; }
     },
     takedown: readRequest,
+    takedownRefuse(code, why) {
+      if (!CODE.test(code) || unmovable.has(code)) return;
+      try {
+        renameSync(request(code), join(dir, `${code}.takedown.bad.json`));
+        log(JSON.stringify({ event: "takedown-refused", table: code, why, file: `${code}.takedown.bad.json` }));
+      } catch (err) { unmovable.add(code); say(code, "takedown-refused", err); }
+    },
     takedownDone(code, asked) {
       if (JSON.stringify(readRequest(code)) !== JSON.stringify(asked)) return;
       try { unlinkSync(request(code)); } catch (err) { say(code, "takedown-done", err); }

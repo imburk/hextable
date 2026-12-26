@@ -1025,7 +1025,10 @@ node scripts/ops.mjs packs delete <table code> [<pack id>] [--data DIR]
 `DIR` defaults to `DATA_DIR`, else `./data`. `delete` writes `<code>.takedown.json` beside the table's save; a running server does it within
 a few seconds (`OPS_CHECK_MS`, 5000), a stopped one when it next starts, an archived table being brought back for it. It is not blocked by
 what is in use: creatures made from a pack keep their own copies. The packs leave the table's record, `state.packs`, the module copies that
-carried them, the undo history and the journals whose snapshot held them, and the table is told in words. **Older backups (`BACKUP_DIR`, the
+carried them (also a pack the table had already removed, which `list` shows as only in a module's copy), the undo history and the journals
+whose snapshot held them, and the DM and the players then at the table are told in words. A request that is not one, or names a table that
+is not there, is set aside as `<code>.takedown.bad.json` with one log line. A saved table whose encounter rows or maps still name what is
+gone opens, and says what is missing. **Older backups (`BACKUP_DIR`, the
 host's volume backups) and crash bundles are not searched**: remove them yourself if the request needs it. The `Dockerfile` does not copy
 `scripts/ops.mjs` yet (DEBT T438), so in the container the file must be put there first.
 

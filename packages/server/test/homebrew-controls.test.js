@@ -8,10 +8,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { CONTENT } from "../../rules/src/content/index.js";
+import { assetRefs } from "../../rules/src/handouts.js";
+import { riverPack } from "../../rules/test/fixtures/world-pack.js";
 import { main as ops } from "../../../scripts/ops.mjs";
 import { readSaved } from "../src/table-import.js";
+import { createAssets } from "../src/assets.js";
+import { DEFAULT_LIMITS } from "../src/limits.js";
 import { createStore } from "../src/store.js";
-import { createTables } from "../src/tables.js";
+import { createTables, worldAssets } from "../src/tables.js";
 import { startServer, stopAll, within } from "./helpers.js";
 
 after(stopAll);
@@ -412,4 +416,91 @@ test("a waiting delete stays where the server looks when a table is archived", (
     assert.deepEqual(store.takedowns(), ["ABC123"]);
     assert.equal(store.takedown("ABC123"), "all");
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------- after the review ----------
+test("a request that cannot be done is set aside with one log line, and brings no table out of the archive", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hextable-bad-"));
+  try {
+    const lines = [], restored = [];
+    const store = createStore({ dir, log: (l) => lines.push(JSON.parse(l)) });
+    const takedowns = { list: () => store.takedowns(), read: (c) => store.takedown(c), done: (c, a) => store.takedownDone(c, a), refuse: (c, why) => store.takedownRefuse(c, why) };
+    const tables = createTables({ seed: () => 5, takedowns, index: () => [], loadOne: () => null, archived: () => ["ABC123"], restore: (c) => { restored.push(c); return false; } });
+    writeFileSync(join(dir, "ABC123.takedown.json"), "{ not a request");
+    writeFileSync(join(dir, "ZZZ999.takedown.json"), JSON.stringify({ packs: "all" }));
+    for (let i = 0; i < 3; i++) tables.applyTakedowns();
+    assert.deepEqual(restored, []);
+    assert.deepEqual(store.takedowns(), []);
+    assert.deepEqual(lines.map((l) => [l.event, l.table]).sort(), [["takedown-refused", "ABC123"], ["takedown-refused", "ZZZ999"]]);
+    assert.equal(existsSync(join(dir, "ABC123.takedown.bad.json")), true);
+    writeFileSync(join(dir, "ABC123.takedown.json"), JSON.stringify({ packs: "all" }));
+    tables.applyTakedowns();
+    assert.deepEqual(restored, ["ABC123"], "a good request does bring the table back");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("a delete waiting for a table given at start is done as it is read in", () => {
+  const { saved, save } = kept();
+  const { dm, code } = seated({ save });
+  add(dm, EMBER());
+  let asked = "all";
+  const errors = [], was = console.error;
+  console.error = (l) => errors.push(l);
+  let again;
+  try { again = createTables({ seed: () => 5, save, load: () => [JSON.parse(saved.get(code))], takedowns: { list: () => [], read: () => asked, done: () => { asked = null; } } }); }
+  finally { console.error = was; }
+  assert.deepEqual(errors, []);
+  assert.equal(asked, null);
+  assert.deepEqual(again.get(code).packs, []);
+});
+
+test("the delete's notice is for those who sat at the table when it happened, not one who joins later", () => {
+  let asked = null;
+  const takedowns = { list: () => [], read: () => asked, done: () => { asked = null; } };
+  const { tables, dm, player, code } = seated({ takedowns });
+  add(dm, FROST());
+  asked = "all"; takedowns.list = () => [code];
+  tables.applyTakedowns();
+  assert.match(player.last("packs").notice, /The host removed/);
+  const late = client(tables);
+  late.say({ t: "join", code, name: "Lee" });
+  dm.say({ t: "approve", userId: late.last("welcome").userId, ok: true });
+  late.say({ t: "sync" });
+  assert.equal(late.raw.join("").includes("removed"), false);
+  const n = player.got.length;
+  player.say({ t: "sync" });
+  assert.ok(player.since(n).some((m) => m.t === "packs" && /The host removed/.test(m.notice)), "the one who was there is still told");
+});
+
+test("after a delete, a table whose world and maps name what is gone still saves to a file that opens, and says what is missing", () => {
+  const object = { id: "hb-ember-folk-quill-post", name: "Quill post", kind: "thing", source: "homebrew:ember-folk", tier: "auto", checked: false, states: { standing: { name: "standing", blocks: [] } }, initial: "standing", use: [], text: "A post stuck with quills." };
+  let asked = null;
+  const takedowns = { list: () => [], read: () => asked, done: () => { asked = null; } };
+  const dir = mkdtempSync(join(tmpdir(), "hextable-gone-")), assets = createAssets({ dir });
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  const { tables, dm, code } = seated({ takedowns, ...worldAssets(() => assets), exportAssets: (c, state, first) => assets.pack(c, { first: first ?? assetRefs(state) }) });
+  add(dm, { ...EMBER(), objects: [object] });
+  assert.equal(dm.last("error"), undefined);
+  const world = riverPack(), row = world.tables[0].rows.find((r) => r.foes);
+  row.foes = [{ monster: WRAITH, count: 1 }];
+  const map = Object.values(world.maps)[0], at = map.starts[0];
+  map.objects.push({ id: "post", def: object.id, level: at.level ?? map.levels[0].id, at: { q: at.q, r: at.r }, state: "standing" });
+  dm.say({ t: "world", pack: world });
+  assert.equal(dm.last("error"), undefined, dm.last("error")?.error);
+  const live = tables.get(code).state.map;
+  live.objects.push({ id: "post2", def: object.id, level: live.levels[0].id, at: { q: 0, r: 0 }, state: "standing" });
+  asked = "all"; takedowns.list = () => [code];
+  tables.applyTakedowns();
+  dm.say({ t: "export" });
+  const read = readSaved(Buffer.from(JSON.stringify(dm.last("export").table)));
+  assert.equal(read.ok, true, read.error);
+  const r = tables.openSaved(read.file, { name: "Dana", limits: DEFAULT_LIMITS });
+  assert.equal(r.status, 201, r.body.error);
+  const words = JSON.stringify(r.body);
+  assert.match(words, /1 homebrew monster this file holds no pack for \(hb-ember-folk-quillwraith\)/);
+  assert.match(words, /hb-ember-folk-quill-post\) was left off the maps/);
+  const copy = tables.get(r.body.code);
+  assert.deepEqual(copy.state.map.objects.filter((o) => o.def === object.id), []);
+  assert.ok(Object.values(copy.world.data.maps).every((m) => (m.objects ?? []).every((o) => o.def !== object.id)));
+  assert.ok(copy.state.world.tables[0].rows.some((x) => x.foes?.some((f) => f.monster === WRAITH)), "the row keeps its name, for when the pack is added again");
 });
