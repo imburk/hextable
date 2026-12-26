@@ -181,7 +181,7 @@ export const TERRAIN_FIELDS = {
 // says so in one place, and `test/portable-admit.test.js` fails if it is sent.
 export const STATE_FIELDS = {
   'world.sigils': 'withheld',  // the permanent circles each creature knows the sigil of, `s.world.sigils` (known.js), raw: pack ids. `atlasView` (view.js) sends every party player the party creatures' lists alone, as the ids they were given; a monster's is the DM's
-  'world.familiar': 'withheld',     // how well each creature knows each place (engine/travel.js, W8): what it makes of a Teleport's roll is the DM's
+  'world.familiar': 'withheld',     // how well each creature knows each place (engine/knowing.js, W8): what it makes of a Teleport's roll is the DM's
   'world.links': 'withheld',        // what each has taken from a place, and when
   'world.sanctuary': 'withheld',    // where Word of Recall takes each: raw, pack ids
   'world.falsePlaces': 'withheld',  // the places that are not what they seem: never told, nor that a roll was made on that row

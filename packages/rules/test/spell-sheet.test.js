@@ -97,6 +97,6 @@ test("version 36: nothing on a sheet is rewritten; a sheet with neither field st
   const s = newGame(3), old = structuredClone(s);
   old.version = 35;
   const m = migrate(structuredClone(old));
-  assert.deepEqual(m, { ...old, version: 37 });
+  assert.deepEqual(m, { ...old, version: 38 });
   assert.ok(!Object.values(m.entities).some((e) => e.sheet && ("book" in e.sheet || "spellsAt" in e.sheet)));
 });

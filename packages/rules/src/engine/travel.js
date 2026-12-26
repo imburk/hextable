@@ -17,7 +17,7 @@ import {
   nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, ROAD, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS,
 } from '../places.js';
 import { FOE_COUNT, indexProblem, WORLD_LIMITS } from '../worldpack.js';
-import { knownOf, NO_SUCH_PLACE, playerNode, playerPin, showPlace as makeKnown, showRoute as routeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
+import { knownOf, NO_SUCH_PLACE, playerNode, playerPin, showPlace as makeKnown, showRoute as routeKnown, sigilsOf, sigilText } from '../known.js';
 import { DAY_MINUTES, routeMinutes, routesBetween, scaleMinutes } from '../travelrules.js';
 import { endRoadScene } from '../scenes.js';
 import { roll, RuleError } from '../rng.js';
@@ -29,6 +29,7 @@ import { dawn } from './rests.js';
 import { deathSavesOver } from './rolls.js';
 import { endEncounter, endHold, startEncounter } from './resolve.js';
 import { carryEdits, sameMap } from './atlasedit.js';
+import { cameTo, carryKnowing, creatureAnywhere, forgetKnowing, pruneKnowing } from './knowing.js';
 
 const dmOnly = (ctx, what) => ctx.role === 'dm' || fail(`Only the DM can ${what}.`);
 const noFight = (s) => !s.encounter || fail('Nobody can go anywhere in the middle of a fight.');
@@ -507,128 +508,6 @@ function worldIndex(s, a, ctx, ev) {
 const isRec = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
 export const SIGIL_CAP = 50;
 
-// ---------- what a creature knows of the world's places (Decision 9; W8, #2207) ----------
-// Beside `sigils` (known.js), each the table's and not the pack's, kept through a new pack (`worldIndex`), and the DM's alone (view-fields.js):
-//   s.world.familiar:    { [creature id]: { [node]: level } }, a level of FAMILIAR: `described` (never been there), `once`, `casual` and `very`. `cameTo` counts the party's arrivals; the rest is the DM's `familiarity`.
-//   s.world.links:       { [creature id]: [{ item, node, at }] }: things taken from a place, and the clock when they were.
-//   s.world.sanctuary:   { [creature id]: { node, at: { q, r, z, level } | entry | pin } }: where Word of Recall takes it.
-//   s.world.falsePlaces: [node]: places that are not what they were thought to be, or are no more ("False destination").
-export const FAMILIAR = ['described', 'once', 'casual', 'very'];
-const KNOWING = ['familiar', 'links', 'sanctuary'];
-export const LINK_MINUTES = 180 * 1440;                   // "within the last six months", as 6 times 30 days
-// The party's creatures have come to a place: seen once, then "more than once". Only the DM says a place is very familiar. A site made for a fight, and the road, are nowhere to go back to.
-function cameTo(s, to, creatures) {
-  const n = own(s.world?.nodes, to) ? s.world.nodes[to] : null;
-  if (!n || n.site) return;
-  for (const e of creatures) {
-    if (e.side !== 'party' || e.dead) continue;
-    const f = ((s.world.familiar ??= {})[e.id] ??= {}), was = own(f, to) ? f[to] : null;
-    if (was === null || was === 'described') f[to] = 'once'; else if (was === 'once') f[to] = 'casual';
-  }
-}
-// A creature that has left the game takes what it knows with it, as `pruneSigils` says it (which reads the same `{ [creature id]: ... }` of each).
-export function pruneKnowing(s) {
-  pruneSigils(s);
-  for (const k of KNOWING) {
-    if (!isRec(s.world?.[k])) continue;
-    const box = { entities: s.entities, parked: s.parked, world: { sigils: s.world[k] } };
-    pruneSigils(box);
-    if (!box.world.sigils) delete s.world[k];
-  }
-}
-// What of it a new pack leaves: the places it still has. Returns whether anything was dropped.
-function carryKnowing(old, next) {
-  let lost = false;
-  const has = (node) => (typeof node === 'string' && own(next.nodes, node)) || !(lost = true);
-  for (const [id, f] of Object.entries(isRec(old?.familiar) ? old.familiar : {})) {
-    const keep = Object.entries(isRec(f) ? f : {}).filter(([node]) => has(node));
-    if (keep.length) (next.familiar ??= {})[id] = Object.fromEntries(keep);
-  }
-  for (const [id, l] of Object.entries(isRec(old?.links) ? old.links : {})) {
-    const keep = (Array.isArray(l) ? l : []).filter((x) => has(x?.node));
-    if (keep.length) (next.links ??= {})[id] = structuredClone(keep);
-  }
-  for (const [id, x] of Object.entries(isRec(old?.sanctuary) ? old.sanctuary : {})) if (has(x?.node)) (next.sanctuary ??= {})[id] = structuredClone(x);
-  const gone = (Array.isArray(old?.falsePlaces) ? old.falsePlaces : []).filter(has);
-  if (gone.length) next.falsePlaces = gone;
-  return lost;
-}
-const worldOf = (s) => (Object.keys(s.world?.nodes ?? {}).length > 0 ? s.world : fail('This table has no world.'));
-const whoKnows = (s, id) => (typeof id === 'string' || fail('Name who.')) && (creatureAnywhere(s, id) || fail('No such creature.'));
-const takeOf = (a) => { a.take === undefined || typeof a.take === 'boolean' || fail('"take" is true or false.'); return a.take === true; };
-// `familiarity { who, node, level }`: how well a creature knows a place, one of FAMILIAR or 'none'. `familiarity { node, false }`: whether the place is a false destination, for everyone.
-// Telling a party creature of a place makes it known to the table, as a sigil does, so that its player can name it.
-function familiarity(s, a, ctx, ev) {
-  dmOnly(ctx, 'say how well a place is known');
-  const w = worldOf(s), n = nodeNamed(s, a.node), name = placeName(s, n.id);
-  if (a.who === undefined) {
-    typeof a.false === 'boolean' || fail('Name who knows the place and how well (who, level), or say whether it is a false destination ("false": true or false).');
-    const list = (w.falsePlaces ?? []).filter((x) => x !== n.id);
-    if (a.false) list.push(n.id);
-    if (list.length) w.falsePlaces = list; else delete w.falsePlaces;
-    return void ev.push({ type: 'familiar', node: n.id, place: name, false: a.false });
-  }
-  const e = whoKnows(s, a.who);
-  a.false === undefined || fail('A false destination is false for everyone: leave out who.');
-  FAMILIAR.includes(a.level) || a.level === 'none' || fail(`"level" can be: ${FAMILIAR.join(', ')}, none.`);
-  const f = own(w.familiar, e.id) ? w.familiar[e.id] : {};
-  if (a.level === 'none') delete f[n.id]; else f[n.id] = a.level;
-  if (Object.keys(f).length) (w.familiar ??= {})[e.id] = f;
-  else if (own(w.familiar, e.id)) { delete w.familiar[e.id]; if (!Object.keys(w.familiar).length) delete w.familiar; }
-  if (a.level !== 'none' && e.side === 'party') makeKnown(s, { node: n.id });
-  ev.push({ type: 'familiar', who: e.id, name: e.name, node: n.id, place: name, level: a.level });
-}
-// `link { who, item, node, take? }`: the creature has a thing taken from the place just now (`item`, the DM's words), good for LINK_MINUTES; `take`: it has it no more.
-function link(s, a, ctx, ev) {
-  dmOnly(ctx, 'say what was taken from a place');
-  const w = worldOf(s), e = whoKnows(s, a.who), n = nodeNamed(s, a.node), take = takeOf(a);
-  (typeof a.item === 'string' && a.item.trim() && a.item.length <= TRAVEL_LIMITS.name) || fail(`Name the thing in 1 to ${TRAVEL_LIMITS.name} letters.`);
-  const item = a.item.trim(), have = own(w.links, e.id) && Array.isArray(w.links[e.id]) ? w.links[e.id] : [], rest = have.filter((x) => !(x?.item === item && x.node === n.id));
-  if (take) rest.length < have.length || fail(`${e.name} has no "${item}" from ${placeName(s, n.id)}.`);
-  else { rest.length < SIGIL_CAP || fail(`${e.name} has ${SIGIL_CAP} such things already.`); rest.push({ item, node: n.id, at: s.clock }); }
-  if (rest.length) (w.links ??= {})[e.id] = rest;
-  else { delete w.links[e.id]; if (!Object.keys(w.links).length) delete w.links; }
-  if (!take && e.side === 'party') makeKnown(s, { node: n.id });
-  ev.push({ type: 'linked', who: e.id, name: e.name, item, node: n.id, place: placeName(s, n.id), ...(take ? { take: true } : {}) });
-}
-// `sanctuary { who, node, entry? | pin?, take? }`: the DM says where Word of Recall takes a creature (a caster's own casting there does it too, engine/teleports.js), or takes it away.
-function sanctuary(s, a, ctx, ev) {
-  dmOnly(ctx, 'set a sanctuary');
-  worldOf(s);
-  const e = whoKnows(s, a.who);
-  if (takeOf(a)) {
-    own(s.world.sanctuary, e.id) || fail(`${e.name} has no sanctuary.`);
-    delete s.world.sanctuary[e.id];
-    if (!Object.keys(s.world.sanctuary).length) delete s.world.sanctuary;
-    return void ev.push({ type: 'sanctuarySet', who: e.id, name: e.name, take: true });
-  }
-  nodeNamed(s, a.node);
-  setSanctuary(s, e, { node: a.node, ...spotNamed(s, a.node, a) }, ev);
-}
-export function setSanctuary(s, e, to, ev) {
-  (s.world.sanctuary ??= {})[e.id] = to;
-  if (e.side === 'party') makeKnown(s, { node: to.node });
-  ev.push({ type: 'sanctuarySet', who: e.id, name: e.name, node: to.node, place: placeName(s, to.node) });
-}
-// The entry of a battle place, or the pin of a navigation one, that `a` names: { entry }, { pin } or neither.
-export function spotNamed(s, id, a) {
-  const n = nodeOf(s, id), name = placeName(s, id);
-  if (a.entry !== undefined && a.entry !== null) {
-    isBattle(n) || fail(`${name} is not a battle map: it has no entries.`);
-    has(n.entries, a.entry) || fail(`${name} has no entry "${String(a.entry).slice(0, 60)}".`);
-    return { entry: a.entry };
-  }
-  if (a.pin === undefined || a.pin === null) return {};
-  n.kind === 'nav' || fail(`${name} is not a navigation map: it has no pins.`);
-  has(n.pins, a.pin) || fail(`${name} has no pin "${String(a.pin).slice(0, 60)}".`);
-  return { pin: a.pin };
-}
-// Who a creature id names, in the place in play or in a parked place: the record, or null.
-function creatureAnywhere(s, id) {
-  if (own(s.entities, id)) return s.entities[id];
-  for (const rec of Object.values(s.parked ?? {})) if (own(rec?.entities, id)) return rec.entities[id];
-  return null;
-}
 // `sigil { who, node, entry, take? }`: the DM gives a creature the sigil of a permanent circle (the `sigil` of an entry of kind
 // `circle` of a battle place of the world), or takes it away. A party creature that is given one makes its place and circle known to the
 // table (so a player can name it, and is sent it in the ids they were given); a monster's is the DM's alone. Everything is checked first.
@@ -770,9 +649,7 @@ export function intoSite(s, { doc, name, parent, pin, ids, entry }, ev, wayside 
 function forgetSite(s, id) {
   delete s.world.nodes[id];
   if (own(s.world.came, id)) delete s.world.came[id];
-  // A sanctuary set there is no more; the rest of what is known of places (`cameTo`) never names a site.
-  for (const [who, x] of Object.entries(s.world.sanctuary ?? {})) if (x?.node === id) delete s.world.sanctuary[who];
-  if (s.world.sanctuary && !Object.keys(s.world.sanctuary).length) delete s.world.sanctuary;
+  forgetKnowing(s, id);
 }
 // A site the DM keeps is a place like any made at the table, with a pin on the map above it beside the one they stood at (none, if they stood at none).
 export function keepSite(s, node) {
@@ -888,9 +765,6 @@ export const handlers = {
   worldIndex,
   sigil,
   study,
-  familiarity,
-  link,
-  sanctuary,
   // { type: 'enter', pin, who?, map?, stale? }: from the navigation node in play into the place a pin leads to, at the
   // pin's entry (or that place's default). `who` defaults to the party at that pin or at no pin, or, with nobody there,
   // the whole party in the node (going between pins is `jump`, W5).

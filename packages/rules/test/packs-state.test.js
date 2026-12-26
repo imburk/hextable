@@ -187,7 +187,7 @@ test("a version 23 state loads with packs: [] and is otherwise unchanged; migrat
   const old = newGame(5); delete old.packs; old.version = 23;
   migrate(old);
   assert.deepEqual(old.packs, []);
-  assert.equal(json({ ...old, packs: undefined, version: 37 }), json({ ...s, packs: undefined }));
+  assert.equal(json({ ...old, packs: undefined, version: 38 }), json({ ...s, packs: undefined }));
   const again = json(s);
   migrate(s);
   assert.equal(json(s), again);

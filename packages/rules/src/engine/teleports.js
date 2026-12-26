@@ -16,13 +16,14 @@ import { dying, fail, fighters, inFight, living, partyOf, RuleError, up } from '
 import { creatures } from './world.js';
 import { outOfOrder } from './companionsteps.js';
 import { advanceTurn, checkEnd, KIT } from './resolve.js';
-import { arrive, landingSpots, LINK_MINUTES, placeIn, setSanctuary, spotNamed } from './travel.js';
+import { arrive, landingSpots, placeIn } from './travel.js';
+import { LINK_MINUTES, setSanctuary, spotNamed } from './knowing.js';
 
 const own = (o, k) => !!o && typeof o === 'object' && typeof k === 'string' && Object.hasOwn(o, k);
 const names = (list) => (list.length < 2 ? list[0] ?? '' : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 const stepOf = (def) => (def?.effects ?? []).find((st) => 'teleport' in st) ?? null;
 export const isRecall = (def) => stepOf(def)?.teleport === 'sanctuary';
-// The level a creature knows a place at (engine/travel.js, FAMILIAR), as the row of the Teleportation Outcome table.
+// The level a creature knows a place at (engine/knowing.js, FAMILIAR), as the row of the Teleportation Outcome table.
 const ROWS = { very: 'very-familiar', casual: 'seen-casually', once: 'viewed-once-or-described', described: 'viewed-once-or-described' };
 
 // The row of the table for `e` going to `entry` of `node`, or null when it does not know the place. A false destination is one whoever goes there; a sigil is good only for its own circle. A place the DM has told the
@@ -93,18 +94,18 @@ export function planFar(s, e, sp, a, ctx) {
   // No entry named, and the caster knows the sigil of a circle there: that is where it aims.
   const entry = spot.entry ?? (isBattle(nodeOf(s, a.node)) ? sigilsOf(s, e.id).find((g) => g.node === a.node)?.entry : null) ?? null;
   const row = dm && a.choice !== undefined ? a.choice : familiarityOf(s, e, a.node, entry);
-  row || fail(`${e.name} does not know that place.${dm ? ' Say how well it does (familiarity), or choose it for this casting.' : ''}`);
+  row || fail(`${e.name} does not know that place.${dm ? ' Say in the atlas how well it does, or choose it for this casting.' : ''}`);
   return { kind: 'go', row, node: a.node, entry, pin: spot.pin ?? null, at: null, ids };
 }
 
 // The cast has run and was not countered: a sanctuary is made, nothing happens for want of one, or the caster is on its way (moved by `takeFar`). A Teleport's own way was left by its dice.
 export function recall(s, e, name, plan, ev) {
   if (plan.kind === 'designate') {
-    setSanctuary(s, e, plan.to, ev);
+    setSanctuary(s, e, plan.to);
     ev.push({ type: 'note', id: e.id, text: `${e.name} makes this place the sanctuary of its ${name}` });
   } else if (plan.kind === 'none') {
     ev.push({ type: 'note', id: e.id, text: `${name} has no effect: ${e.name} has made no sanctuary` });
-    ev.push({ type: 'manual', actor: e.id, name, partial: true, text: `${e.name} has no sanctuary, so the spell did nothing and its slot is spent. Casting it at a place makes one there (designate), or you set one (sanctuary).` });
+    ev.push({ type: 'manual', actor: e.id, name, partial: true, text: `${e.name} has no sanctuary, so the spell did nothing and its slot is spent. Casting it at a place makes one there (designate), or you set one in the atlas.` });
   } else s.teleporting = { ...plan, by: e.id, name };
 }
 

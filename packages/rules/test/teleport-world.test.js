@@ -42,7 +42,7 @@ function game(seed = 3) {
 }
 const near = (s, p, i) => ({ ...gridOf(s.map).range(p, 1).filter((h) => gridOf(s.map).dist(h, p) === 1)[i], z: p.z });
 const lend = (s, ctx = DM) => ({ ...ctx, nodeMap: (id) => nodeMapOf(s, id, STORED) });
-const know = (s, level, node = "tavern", who = "wizard") => ok(apply(s, { type: "familiarity", who, node, level }, DM));
+const know = (s, level, node = "tavern", who = "wizard") => ok(apply(s, { type: "atlasEdit", op: "known", do: "level", who, node, level }, DM));
 const tele = (s, extra = {}, ctx = DM) => apply(s, { type: "cast", actor: "wizard", spell: "teleport", slot: 7, node: "tavern", ...extra }, lend(s, ctx));
 const bad = (s, extra, re, ctx = DM) => { const before = json(s), r = tele(s, extra, ctx); assert.equal(r.ok, false, "refused"); assert.match(r.error, re); assert.equal(json(s), before, "and nothing changed"); };
 const told = (r) => r.events.filter((e) => e.type === "manual" && e.partial).map((e) => e.text).join(" | ");
@@ -103,13 +103,13 @@ test("familiarity: what the table keeps decides the row; the DM's word for one c
   assert.equal(familiarityOf(s, s.entities.rogue, "tavern"), "viewed-once-or-described", "and the others have had it described to them");
   know(s, "casual"); assert.equal(row(), "seen-casually");
   know(s, "very"); assert.equal(row(), "very-familiar");
-  ok(apply(s, { type: "link", who: "wizard", item: "A beer mat", node: "tavern" }, DM));
+  ok(apply(s, { type: "atlasEdit", op: "known", do: "link", who: "wizard", item: "A beer mat", node: "tavern" }, DM));
   assert.equal(row(), "linked-object");
   s.clock += 180 * 1440; assert.equal(row(), "linked-object");
   s.clock += 1; assert.equal(row(), "very-familiar", "six months are over");
   ok(apply(s, { type: "sigil", who: "wizard", node: "tavern", entry: "circle" }, DM));
   assert.equal(row(), "very-familiar"); assert.equal(row("circle"), "permanent-circle");
-  ok(apply(s, { type: "familiarity", node: "tavern", false: true }, DM));
+  ok(apply(s, { type: "atlasEdit", op: "known", do: "false", node: "tavern", false: true }, DM));
   assert.equal(row("circle"), "false-destination");
   assert.match(told(ok(tele(s, { choice: "permanent-circle" }))), /permanent circle\): On Target/);
 });
@@ -158,7 +158,7 @@ test("Off Target and Similar Area: nobody is moved, the DM is told where in word
 test("a false destination is never reached, whatever the caster thinks it knows", () => {
   for (let seed = 1; seed < 25; seed++) {
     const s = game(seed); know(s, "very");
-    ok(apply(s, { type: "familiarity", node: "tavern", false: true }, DM));
+    ok(apply(s, { type: "atlasEdit", op: "known", do: "false", node: "tavern", false: true }, DM));
     for (const e of Object.values(s.entities)) e.hp = e.maxHp = 900;
     const r = ok(tele(s));
     assert.match(told(r), /false destination\): Similar Area/); assert.equal(s.place, "keep");
@@ -297,13 +297,13 @@ test("Word of Recall within the sanctuary's own map moves them there, in a fight
 });
 test("the DM sets a sanctuary and takes it away; one at an entry or a pin; a table with no world keeps the spell by hand", () => {
   const s = game();
-  ok(apply(s, { type: "sanctuary", who: "cleric", node: "tavern", entry: "door" }, DM));
+  ok(apply(s, { type: "atlasEdit", op: "known", do: "sanctuary", who: "cleric", node: "tavern", entry: "door" }, DM));
   assert.deepEqual(s.world.sanctuary.cleric, { node: "tavern", entry: "door" });
-  assert.equal(apply(s, { type: "sanctuary", who: "cleric", node: "tavern", entry: "roof" }, DM).ok, false);
+  assert.equal(apply(s, { type: "atlasEdit", op: "known", do: "sanctuary", who: "cleric", node: "tavern", entry: "roof" }, DM).ok, false);
   assert.equal(ok(recall(s)).events.find((e) => e.type === "arrived").entry, "door");
-  ok(apply(s, { type: "sanctuary", who: "cleric", take: true }, DM));
+  ok(apply(s, { type: "atlasEdit", op: "known", do: "sanctuary", who: "cleric", take: true }, DM));
   assert.equal(s.world.sanctuary, undefined);
-  for (const a of [{ type: "sanctuary", who: "cleric", node: "keep" }, { type: "familiarity", who: "cleric", node: "keep", level: "very" }, { type: "link", who: "cleric", node: "keep", item: "x" }]) assert.match(apply(s, a, PAT).error, /Only the DM/);
+  for (const a of [{ type: "atlasEdit", op: "known", do: "sanctuary", who: "cleric", node: "keep" }, { type: "atlasEdit", op: "known", do: "level", who: "cleric", node: "keep", level: "very" }, { type: "atlasEdit", op: "known", do: "link", who: "cleric", node: "keep", item: "x" }]) assert.match(apply(s, a, PAT).error, /Only the DM/);
   const v = newGame(3); Object.assign(v.entities.cleric, { slots: { 6: 1 }, spells: ["word-of-recall"] });
   const r = ok(apply(v, { type: "cast", actor: "cleric", spell: "word-of-recall", slot: 6 }, DM));
   assert.ok(r.events.some((e) => e.type === "manual" && !e.partial && /DM moves the tokens/.test(e.text)));
@@ -311,7 +311,7 @@ test("the DM sets a sanctuary and takes it away; one at an entry or a pin; a tab
 
 test("what is known is kept through a new pack, but for places it lacks; a creature that is removed takes its own with it; an old save is brought up to date", () => {
   const s = game(); know(s, "very"); know(s, "very", "port", "rogue");
-  ok(apply(s, { type: "link", who: "rogue", item: "Mat", node: "tavern" }, DM)); ok(apply(s, { type: "sanctuary", who: "cleric", node: "tavern" }, DM));
+  ok(apply(s, { type: "atlasEdit", op: "known", do: "link", who: "rogue", item: "Mat", node: "tavern" }, DM)); ok(apply(s, { type: "atlasEdit", op: "known", do: "sanctuary", who: "cleric", node: "tavern" }, DM));
   const ix = structuredClone(indexOf(STORED, W.hash)); delete ix.nodes.tavern;
   ix.nodes.port.pins = []; ix.routes = [];
   const r = ok(apply(s, { type: "worldIndex", index: ix }, DM));
