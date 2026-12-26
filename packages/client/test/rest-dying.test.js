@@ -1,7 +1,7 @@
 // #1991: a hero at 0 HP rolls Death Saving Throws when the party rests, so the rest card names each dying hero in red and the rest buttons need a second tap.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -75,4 +75,21 @@ test('nobody dying: no warning, one tap', () => {
   btn.onclick();
   assert.equal(card.all().filter((x) => x.className === 'rest-dying').length, 0);
   find('dm-short-go').onclick(); assert.equal(sent.at(-1).type, 'shortRest');
+});
+
+test('DM tools asks a second tap for a Long Rest, naming an open Short Rest, and to end a fight only with a foe of it still up (#2198)', async () => {
+  const { longRestAsk, foeStillUp } = await import(pathToFileURL(join(tmp, 'features.js')));
+  assert.equal(longRestAsk({}), 'Tap again: Long Rest');
+  assert.equal(longRestAsk({ restOpen: { ids: ['a'] } }), 'Tap again: Long Rest, closes the open Short Rest');
+  assert.equal(longRestAsk({ restOpen: { ids: [] } }, true), 'Tap again: Long Rest for everyone, closes the open Short Rest');
+  const s = { entities: { h: { side: 'party', hp: 5 }, g: { side: 'foe', hp: 3 } }, encounter: { order: [{ id: 'h' }, { id: 'g' }] } };
+  assert.equal(foeStillUp(s), true);
+  s.entities.g.hp = 0;
+  assert.equal(foeStillUp(s), false);
+  s.entities.g = { side: 'foe', hp: 3, dead: true };
+  assert.equal(foeStillUp(s), false);
+  assert.equal(foeStillUp({ entities: {} }), false);
+  const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(app, /twoTap\(\$\('dm-rest'\), longRestAsk\(S\)/);
+  assert.match(app, /twoTap\(\$\('dm-end'\)/);
 });

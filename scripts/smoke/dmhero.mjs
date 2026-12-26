@@ -171,6 +171,36 @@ async function table(browser, url, label, dmOpts, plOpts) {
         await wait(dm, () => !window.hextable.state.encounter.budget.attacks?.length);
         await wait(dm, () => window.hextable.mode.kind !== 'attack');
       });
+
+      // #2198: a hero only a sword arms, run by the DM: a tap on a foe out of reach keeps the hero selected and says why; the same foe tapped again selects it.
+      await run.do('out of reach: the DM\'s unplayed hero stays selected and is told why; the second tap on the foe selects it', async () => {
+        await closeMenu(dm);
+        await dm.evaluate(() => window.hextable.act({ type: 'endEncounter' }));
+        await wait(dm, () => !window.hextable.state.encounter);
+        const foe = await state(dm, (S) => Object.values(S.entities).find((e) => e.side === 'foe' && !e.dead).id);
+        const { spots } = await spotsFor(dm, 'goblin-warrior', { near: foe, min: 3, radius: 6 });
+        await dm.evaluate(async (at) => {
+          const { derive } = await import('./shared/derive.js');
+          const rec = derive({ name: 'Near', class: 'fighter', level: 1, abilities: { str: 16, dex: 14, con: 14, int: 10, wis: 12, cha: 10 }, skills: ['athletics', 'perception'], weapons: ['longsword'] }).record;
+          window.hextable.act({ type: 'addCharacter', record: rec, at: { ...at, z: 0 } });
+        }, spots[0]);
+        await wait(dm, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Near'));
+        const me = await state(dm, (S) => Object.values(S.entities).find((e) => e.name === 'Near').id);
+        await dm.evaluate((i) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[i].pos, radius: 14 }), me);
+        await wait(dm, () => !!window.hextable.state.encounter);
+        await passTo(dm, me, { also: [pl] });
+        await calm(dm); await closeMenu(dm);
+        await dm.evaluate((i) => window.hextable.select(i), me);
+        await dm.waitForFunction(() => !window.hextable.timeline.busy());
+        const tapFoe = () => dm.evaluate((f) => window.hextable.R.onTap({ hex: window.hextable.state.entities[f].pos, id: f, along: [f] }), foe);
+        const picked = () => dm.evaluate(() => window.hextable.R.inner?.hl?.selected ?? window.hextable.R.hl?.selected);
+        await tapFoe();
+        await wait(dm, () => /is \d+ ft away\. Move closer.*Tap it again to select it\./.test(document.getElementById('toast').textContent) && !document.getElementById('toast').hidden);
+        if ((await picked()) !== me) throw new Error(`the first tap selected ${await picked()}`);
+        await shot(dm, `dmhero-${tag}-far`);
+        await tapFoe();
+        await wait(dm, ([f]) => (window.hextable.R.inner?.hl?.selected ?? window.hextable.R.hl?.selected) === f, [foe]);
+      });
     } finally { await dmCtx.close(); await plCtx.close(); }
   });
 }

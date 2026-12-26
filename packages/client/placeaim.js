@@ -44,6 +44,8 @@ export function placeFloor(levels, ceil) {
   for (let i = 0; i < zs.length; i++) if (zs[i] <= ceil - 9) at = i;
   return { level: floor(zs[at]), up: at + 1 < zs.length ? floor(zs[at + 1]) : null, down: at > 0 ? floor(zs[at - 1]) : null, many: zs.length > 1 };
 }
+// #2198: the height the drawing is cut at while placing on the floor `f` (as `placeFloor` answers it): 9 ft over it, as over a creature, but under the next floor where that is nearer (a floor 5 ft up is not drawn over the one named).
+export const placeCut = (f) => Math.min(f.level.z + 9, f.up ? f.up.z - 1 : Infinity);
 // The floor's name as the aim bar says it: "Cellars (-30 ft)", "Ground"; a name that already says its height ("Cellars (-30 ft)") is not given it twice.
 export const floorName = (lv) => (lv ? `${lv.name}${lv.z && !/\d\s*ft\b/.test(lv.name) ? ` (${lv.z > 0 ? '+' : ''}${lv.z} ft)` : ''}` : '');
 // The aim bar while placing: who, and the floor the tap puts them on (a hex with no ground on that floor takes the floor under it); with more than one floor, that the arrows change it.

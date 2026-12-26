@@ -3,14 +3,14 @@
 // intents through the transport. It never changes game state itself.
 import { key as cellKey, col as cellCol, gridOf, pathTo, parse as parseKey } from './shared/grid.js';
 import { reactionsHtml, bindReactions } from './reactionsheet.js';
-import { featuresHtml, initShortRest } from './features.js';
+import { dyingHeroes as restDying, featuresHtml, foeStillUp, initShortRest, longRestAsk } from './features.js';
 import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
 import { bringOf, offers as bringOffers, toggled as bringToggled, bringWords, bringLabel } from './bringaim.js';
 import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
 import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { drifters, driftMode, driftAct, driftWords, driftCells } from './driftaim.js';
-import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName, placedWords } from './placeaim.js';
+import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName, placedWords, placeCut } from './placeaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } from './lightaim.js';       // #1541: Light on an object
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
@@ -104,7 +104,7 @@ import { awayList, initAwaySheet, watchingIds } from './awayparty.js';
 import { travelWords } from './travel.js';
 import { initReactionPrompt, questionUp as askUp } from './reactionprompt.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
-import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
+import { initClasses, formOf, formName, skillBonus, isLent, lentList, rememberForm, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays, hitRollSource } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
@@ -781,6 +781,7 @@ let dieTold = (() => { try { return prefs.get('hextable.dieTold') === true; } ca
 let dieHelpNow = false;       // #2084: the first-time words about the die are a line of the hint bar until that first aim ends
 // #2084 (#2029 item 11): that line, made once beside the aim note (style.css `#aim-help`).
 const aimHelp = () => $('aim-help') ?? (() => { const el = Object.assign(document.createElement('span'), { id: 'aim-help', textContent: DIE_HELP, hidden: true }); $('aim-note').after(el); return el; })();
+let farAsk = null;        // #2198: the DM running an unplayed hero tapped a foe nothing reaches: the next tap on the same foe, on the same turn, selects it ({ id, stamp })
 let sheetAsk = null;      // #1820 (playtest ben2): a hero picked by a tap on its token offers its sheet to the next tap on the same token within MOVE_ASK_MS: { id, at }
 let moveAsk = null;       // #1724: a move that asked first (a drop, an open pit): { id, k, at, say }; the same tap on the same hex within MOVE_ASK_MS sends it
 // #1741: a question put away (another creature selected, Esc) is no longer on the screen: its toast goes with it, so nobody taps "again" on a question that is gone.
@@ -1191,7 +1192,7 @@ function lookWhenDrawn(id, tries = 40) {
 }
 const partyFocus = (st) => (st?.entities[selId]?.pos ? selId : Object.values(st?.entities ?? {}).find((e) => e.side === 'party' && e.pos)?.id);
 // #1823: on a narrow screen the start of a turn the viewer plays shows the hero with the foes nearest it, not the hero alone with the foes half off the edge: the middle slides towards them and the camera
-// pulls back, never past the zoom a player may use, the hero and every foe shown whole in the clear part of the map (nexttarget.js `fitCamera`, the renderer's `frame`). Only creatures of the viewer's own state are
+// comes in or pulls back (#2198: in from a far start, no nearer than the ordinary look at one hero, and not over a zoom of the player's own in this fight), never past the zoom a player may use, the hero and every foe shown whole in the clear part of the map (nexttarget.js `fitCamera`, the renderer's `frame`). Only creatures of the viewer's own state are
 // looked at, never a hidden one. Where all of them show already, or none can be fitted, this does nothing and the caller looks at the hero as before. The view then belongs to the player: a pan or a zoom of theirs drops the move.
 const NARROW_PX = 600, FRAME_FOES = 12, FRAME_REACH = 14;       // a phone's width (style.css); the foes nearest the hero it tries to fit (#1837: all of a fight's, not six: the 7th and 8th stood cut by the edge with the zoom still to give; `fitCamera` lets the farthest go where they do not fit); and how far off (hexes: 70 ft) a foe is one that belongs to the turn
 // #1837: `refit` is the same look asked again when the clear part of the map has changed (the hint bar grows when an attack is armed): the renderer does it only while the player has not panned, zoomed or turned the view since; `turnFramed` is the hero whose turn-start look is
@@ -1203,7 +1204,7 @@ function turnFrame(id, refit = false) {
   const G = gridOf(S.map), near = Object.values(S.entities).filter((x) => x.id !== id && x.pos && !x.dead && !x.hidden && !x.melded && hostile(x, e) && G.dist(e.pos, x.pos) <= FRAME_REACH);
   if (!near.length) return false;
   near.sort((a, b) => G.dist(e.pos, a.pos) - G.dist(e.pos, b.pos));
-  const got = R.frame([id, ...near.slice(0, FRAME_FOES).map((x) => x.id)], clearMap(), { snap: reducedMotion(), refit });
+  const got = R.frame([id, ...near.slice(0, FRAME_FOES).map((x) => x.id)], clearMap(), { snap: reducedMotion(), refit, near: true });
   if (!refit) turnFramed = id;
   return got;
 }
@@ -1230,6 +1231,7 @@ function darkSay(ev) {
 }
 function beat(ev, ctx) {
   if (!S) return;
+  if (ev.type === 'form' && ev.form) prefs.set(formsKey(ev.id), rememberForm(prefs.get(formsKey(ev.id)), ev.form));       // #2198
   played.push({ type: ev.type, t: performance.now(), hp: TL.shown()?.entities[ev.target ?? ev.id]?.hp }); played.splice(0, Math.max(0, played.length - 80));
   WAIT.beat(ev);
   const line = describe(ev);
@@ -2479,8 +2481,9 @@ function refresh() {
   { const fe = S.entities[selId], st = fe && mine(fe) && !ED.on ? flyState(S, fe) : null, b = $('cam-fly'), verb = st?.verb ?? 'Fly'; b.hidden = !st?.has;
     if (b.lastChild.textContent !== ` ${verb}`) { b.lastChild.textContent = ` ${verb}`; b.setAttribute('aria-label', `${verb}: choose a height`); b.title = `${verb}: choose a height (Page Up)`; } b.setAttribute('aria-pressed', String(mode.kind === 'fly')); b.classList.toggle('off', !!st && !st.can); }
   openChoices();
-  const top = ED.on ? ED.ceiling() : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity);
-  R.setCeiling(top);     // floors above whoever is selected (or the place Show on the map looks at) are lifted out of the way
+  const pf = !ED.on && mode.kind === 'place' && S.entities[selId] ? placeFloorNow() : null, cut = !!pf?.many;       // #2198: placing on a map of floors, the drawing, the banner and the landing are the one floor
+  const top = ED.on ? ED.ceiling() : cut ? placeCut(pf) : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity);
+  R.setCeiling(top, cut);     // floors above whoever is selected (or the place Show on the map looks at, or the floor being placed on) are lifted out of the way
   if (!ED.on && hl.move) hl.move = tappable(hl.move, (k) => under(S.map, parseKey(k))?.level.z, top);       // #2139: nothing is lit that a tap refuses
   placeMarks(); shopAreas();
   { const b = $('cam-party'), lead = GM.leaderFor(S, selId, mine), why = GM.groupWhy(S, lead);       // #1761: the control for walking the party together
@@ -3259,6 +3262,7 @@ R.onTap = (raw0) => {
   const asked = moveAsk; moveAsk = null;       // any tap takes the question back, unless it is the second tap on the same hex (below)
   const wasWalk = walkShow; walkShow = null; if (wasWalk) queueMicrotask(() => { if (!walkShow) refresh(); });       // #1856: the walk shown is put away by any tap but the second on its foe
   const sheetQ = sheetAsk; sheetAsk = null;       // #1820: likewise the offer of the sheet (a second tap on the selected hero's token)
+  const farQ = farAsk; farAsk = null;       // #2198: and the far foe's second tap
   if (hit.hidden) {       // #1711 (T407 (1)): the tap fell on a floor the ceiling lifts out of the drawing; a DM placing something is told, any other tap does nothing as before
     if (['spawn', 'place', 'encounter'].includes(mode.kind)) toast(HIDDEN_FLOOR);
     if (mode.kind === 'party' || mode.kind === 'move') toast(HIDDEN_FLOOR, true);       // #1820: a plain tap on it says so too
@@ -3403,6 +3407,11 @@ R.onTap = (raw0) => {
       }
       { const c = tapPlan(S, e, d, tapped).cantrip; if (c) return setMode({ kind: 'spell', id: c.id, aim: null, keep: false, picked: [tapped.id] }); }       // #1244: nothing in hand reaches but an attack cantrip does: the tap chooses the foe, the die casts
       return toast(`${tapped.name} is ${d} ft away. Move closer, or pick a spell.`);
+    }
+    // #2198: the DM running a hero no one at the table plays taps a foe nothing reaches: said as the player's screen says it, and the hero stays selected (the foe selected took the next hex tap as its own walk). The same foe tapped again selects it.
+    if (!myTurn && mode.kind === 'move' && isDM() && e && e.kind === 'pc' && S.encounter && current(S) === e.id && !playerHere(e.id) && tapsAt(e, tapped) && !(farQ?.id === tapped.id && farQ.stamp === turnStamp())) {
+      const d = gap(S, e.pos, tapped.pos) * FT;
+      if (!tapAttack(S, e, d, null, tapped) && !tapPlan(S, e, d, tapped).cantrip) { farAsk = { id: tapped.id, stamp: turnStamp() }; return toast(`${tapped.name} is ${d} ft away. Move closer, or pick a spell. Tap it again to select it.`, true, 4500); }
     }
     const same = tapped.id === selId, sheet = mode.kind === 'move' && (mine(tapped) || isDM());
     // #1820 (ben2): the tap that picks a hero offers its sheet; the next tap on the same token (nothing sent, nothing moved) opens it. The turn line's name already opens Turns, so it is left as it was.
@@ -3844,7 +3853,8 @@ const ST = initSettings({ prefs, ui: UI, themeId: () => themeId, setTheme, look:
 const closeDM = () => { D.close(); };
 $('dm-edit').addEventListener('click', closeDM);
 $('dm-start').onclick = () => { closeDM(); setMode({ kind: 'encounter' }); };
-$('dm-end').onclick = () => act({ type: 'endEncounter' });
+// #2198: ending a fight with a foe still up, and a Long Rest (which closes an open Short Rest), ask with a second tap. A tap that only skips the beats asks nothing and changes nothing.
+$('dm-end').onclick = () => { if (skipping()) return; const go = () => act({ type: 'endEncounter' }); if (!foeStillUp(S)) { disarm($('dm-end')); return go(); } twoTap($('dm-end'), 'Tap again: end it, foes still up', '', go); };
 $('dm-place').onclick = () => { if (!selId) return toast('Select a creature first.'); closeDM(); setMode({ kind: 'place' }); };
 // The host card: the table code and the players waiting, shown once when a table is hosted (hostcard.js, #1240).
 let hostFresh = false;
@@ -3857,9 +3867,10 @@ const restsBox = Object.assign(document.createElement('section'), { id: 'dm-rest
 restsBox.append(Object.assign(document.createElement('h3'), { textContent: 'Rest' }), Object.assign(document.createElement('div'), { className: 'row' }));
 restsBox.lastChild.append($('dm-rest'), $('dm-short-rest'), $('dm-rest-all'), $('dm-rest-all-dying'));
 $('dm-table').before(restsBox);
-$('dm-rest').onclick = () => act({ type: 'rest' });
+$('dm-rest').onclick = () => { if (!skipping()) twoTap($('dm-rest'), longRestAsk(S), '', () => act({ type: 'rest' })); };
 $('dm-refresh-party').onclick = () => { refreshAsk = { party: true, at: Date.now() }; act({ type: 'refresh' }); };
-$('dm-rest-all').onclick = () => act({ type: 'rest', ids: Object.values(S.entities).filter((e) => !e.dead).map((e) => e.id) });
+// While a hero is dying features.js has asked already, with its own words (#1991): the tap that gets here then is the second.
+$('dm-rest-all').onclick = () => { if (skipping()) return; const go = () => act({ type: 'rest', ids: Object.values(S.entities).filter((e) => !e.dead).map((e) => e.id) }); if (restDying(S).length) return go(); twoTap($('dm-rest-all'), longRestAsk(S, true), '', go); };
 // Conditions: pick one, then put it on the selected creature or take it off.
 $('dm-cond').innerHTML = Object.values(CONTENT.conditions).map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
 function condSet(id) {
@@ -4261,7 +4272,9 @@ function syncCards() {
   $('log-rewards').hidden = !CC.reopenable(S);
 }
 // Class features that need a choice first (classes.js): Divine Spark's mode, a Wild Shape form, Metamagic...
-const CLS = initClasses({ act, state: () => S, mine, isDM, toast,
+// #2198: the forms each character has taken at this table, kept on this device, so the Wild Shape card opens on them.
+const formsKey = (id) => `hextable.forms.${T?.you?.code ?? 'solo'}.${id}`;
+const CLS = initClasses({ act, state: () => S, mine, isDM, toast, formsUsed: (id) => prefs.get(formsKey(id)),
   arm: (m) => setMode({ kind: 'feature', ...m }),
   armAttack: (m) => setMode({ kind: 'attack', ...m }),
   castSpell: (e, id) => { const sp = SPELLS[id]; if (isSummon(id)) { foldMenu(); CP.openChooser(e, id); } else if (castsUnaimed(sp)) selfCast(e, id); else setMode({ kind: 'spell', id, aim: null, keep: !!sp.area, picked: [] }); } });

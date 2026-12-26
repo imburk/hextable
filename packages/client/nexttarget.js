@@ -96,25 +96,35 @@ export function initNextTarget({ button, lit, screenOf, covers, size, focus, dra
 // ---------- #1823: framing the hero with the foes nearest it ----------
 // How near and how far the camera may stand from what it looks at: the renderer's zoom stops, the most a player may pull back being the most this pulls back.
 export const ZOOM = { min: 7, max: 48 };
+// How far the camera stands for the ordinary look at one hero: on a screen held upright, and on any other (the renderer starts there). #2198: a turn's framing comes in no nearer than this.
+export const USUAL = { upright: 30, wide: 22 };
+// #2198: what a player's own pinch, wheel, key or button has made of the zoom in the fight that is on: `was` as this gave it, `fight` the fight's id (none: out of a fight, nothing is kept), `f` the factor of the camera's distance.
+// A twist of two fingers moves the zoom a hair: under a twelfth, all told, is none (`ownZoom`). A turn's framing does not come in over a zoom of the player's own.
+export const zoomedBy = (was, fight, f) => (fight === undefined ? was : { fight, by: (was?.fight === fight ? was.by : 0) + Math.log(f) });
+export const ownZoom = (z, fight) => fight !== undefined && z?.fight === fight && Math.abs(z.by) > 0.08;
+// #2198: the room kept inside the clear part of the map when the camera comes in: the name and the health bar over a head, and a finger's margin at the sides.
+const HEADROOM = { top: 28, side: 10, bottom: 6 };
 
 // The camera that shows a hero and the foes near it, all of them whole in the clear part of the map (`rect`, from `visibleRect`), or null where today's look (the camera on the hero, as it is) already does or nothing can.
 // Pure: the page lends `project(cam, x, y, z)` (where a point of the board is drawn by a camera `{ x, y, z, dist }`, null behind the eye), `cam` (the look-at point and distance to begin from: the hero's place, and how far back the
 // camera is) and `bodies`, the hero first and then the foes nearest to it first: `{ x, y, z, up, pad }`, the foot in drawing units, `up` the height of the head over it and `pad` how wide a finger is to it (pixels).
-// The middle slides towards the group, then the camera pulls back (never in: a player who has zoomed out stays out) until all are whole in `rect`, as far as `ZOOM.max`; where they do not fit even there, the farthest foe is let go and
+// The middle slides towards the group, then the camera pulls back (never in, unless `near` says so: a player who has zoomed out stays out) until all are whole in `rect`, as far as `ZOOM.max`; where they do not fit even there, the farthest foe is let go and
 // it is tried again, the hero always kept. `centre` (Next target) is for one body that has to be brought to the middle of `rect` with the zoom left as it is: `zoom: false`, and it is moved even if it is in view.
+// `near` (#2198: a turn's start on a phone) is the nearest the camera may come by itself: a camera farther off comes IN as far as every body it keeps stays whole in `rect` with room for its name, and no nearer than `near`. It does
+// not where the farthest had to be let go (the foes are spread: that look stands), nor where the camera stands at `near` or closer already.
 // Returns `{ cam, kept }`: the camera to go to, and how many bodies (hero included) it shows.
-export function fitCamera({ project, cam, bodies, rect, zoom = true, centre = false, maxDist = ZOOM.max, minKept = centre ? 1 : 2 }) {
+export function fitCamera({ project, cam, bodies, rect, zoom = true, centre = false, maxDist = ZOOM.max, minKept = centre ? 1 : 2, near = null }) {
   const screen = (c, b) => { const f = project(c, b.x, b.y, b.z), h = project(c, b.x, b.y + b.up, b.z); return f && h ? { x: f.x, y: f.y, head: h, r: b.pad } : null; };
   const boxOf = (c, bs) => {
     let o = null;
     for (const b of bs) { const sb = screen(c, b); if (!sb) return null; const x = bodyBox(sb); o = o ? { left: Math.min(o.left, x.left), right: Math.max(o.right, x.right), top: Math.min(o.top, x.top), bottom: Math.max(o.bottom, x.bottom) } : x; }
     return o;
   };
-  const whole = (c, bs) => bs.every((b) => { const sb = screen(c, b); return !!sb && bodyInView(sb, rect); });
-  const want = { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+  const whole = (c, bs, area = rect) => bs.every((b) => { const sb = screen(c, b); return !!sb && bodyInView(sb, area); });
   const mid = (b) => ({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
   // The camera slid on the board so that the middle of what it shows comes to the middle of `rect`: a few Newton steps on the screen's own answer (the picture is not flat: the lens bends it).
-  const slide = (c, bs) => {
+  const slide = (c, bs, area = rect) => {
+    const want = { x: (area.left + area.right) / 2, y: (area.top + area.bottom) / 2 };
     for (let i = 0; i < 4; i++) {
       const b0 = boxOf(c, bs); if (!b0) return null;
       const at = mid(b0), ex = want.x - at.x, ey = want.y - at.y;
@@ -127,18 +137,31 @@ export function fitCamera({ project, cam, bodies, rect, zoom = true, centre = fa
     }
     return c;
   };
-  if (!bodies.length || !rect) return null;
-  if (!centre && whole(cam, bodies)) return null;
-  for (let n = bodies.length; n >= minKept; n--) {
-    const bs = bodies.slice(0, n);
-    let c = slide({ ...cam }, bs);
-    for (let i = 0; c && i < 8; i++) {
-      if (whole(c, bs)) return { cam: c, kept: n };
-      const b = boxOf(c, bs);
-      if (!zoom || !b || c.dist >= maxDist) break;
-      const f = Math.max((b.right - b.left) / (rect.right - rect.left), (b.bottom - b.top) / (rect.bottom - rect.top), 1) * 1.04;
-      c = slide({ ...c, dist: Math.min(maxDist, c.dist * f) }, bs);
+  // Today's look: slid, and pulled back as far as it must.
+  const out = () => {
+    if (!centre && whole(cam, bodies)) return null;
+    for (let n = bodies.length; n >= minKept; n--) {
+      const bs = bodies.slice(0, n);
+      let c = slide({ ...cam }, bs);
+      for (let i = 0; c && i < 8; i++) {
+        if (whole(c, bs)) return { cam: c, kept: n };
+        const b = boxOf(c, bs);
+        if (!zoom || !b || c.dist >= maxDist) break;
+        const f = Math.max((b.right - b.left) / (rect.right - rect.left), (b.bottom - b.top) / (rect.bottom - rect.top), 1) * 1.04;
+        c = slide({ ...c, dist: Math.min(maxDist, c.dist * f) }, bs);
+      }
     }
-  }
-  return null;
+    return null;
+  };
+  if (!bodies.length || !rect) return null;
+  const got = out();
+  if (near === null || bodies.length < minKept || !(cam.dist > near) || (got && got.kept < bodies.length) || (!got && !whole(cam, bodies))) return got;
+  // #2198: come in. The nearest distance from `near` to the one above at which every body, slid to the middle, is whole with its headroom (the nearer, the bigger: so it is found by halving).
+  const room = { left: rect.left + HEADROOM.side, right: rect.right - HEADROOM.side, top: rect.top + HEADROOM.top, bottom: rect.bottom - HEADROOM.bottom, holes: rect.holes };
+  const at = (dist) => { const c = slide({ ...(got?.cam ?? cam), dist }, bodies, room); return c && whole(c, bodies, room) ? c : null; };
+  const far = got?.cam.dist ?? cam.dist;
+  let lo = near, hi = far, best = at(near);
+  for (let i = 0; !best && i < 8; i++) { const d = (lo + hi) / 2, c = at(d); if (c) { hi = d; if (hi - lo < 1) best = c; } else lo = d; }
+  best ??= hi < far ? at(hi) : null;
+  return best && best.dist < far - 0.5 ? { cam: best, kept: bodies.length } : got;
 }

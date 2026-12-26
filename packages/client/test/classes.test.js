@@ -392,3 +392,13 @@ test('Twinned Spell counts one more target than the chosen slot gives, as the en
   assert.ok(at4 > at2, `a level 4 slot takes more twinned targets than a level 2 one (${at4} vs ${at2})`);
   assert.equal(C.twinnedMost(sp, 5, 1), at2, 'a slot below the spell level is read as the spell level');
 });
+
+test('the Wild Shape card lists the forms used before first, then the strongest down, and loses none (#2198)', () => {
+  const forms = [{ id: 'baboon', name: 'Baboon', cr: 0 }, { id: 'wolf', name: 'Wolf', cr: 0.25 }, { id: 'bear', name: 'Brown Bear', cr: 1 }, { id: 'ape', name: 'Ape', cr: 0.5 }, { id: 'hb', name: 'Wisp', cr: null }, { id: 'elk', name: 'Elk', cr: 0.25 }];
+  const order = (used) => C.formGroups(forms, used).flatMap(([, g]) => g.map((m) => m.id));
+  assert.deepEqual(order(), ['bear', 'ape', 'elk', 'wolf', 'baboon', 'hb']);
+  assert.deepEqual(order(['wolf', 'gone', 'baboon']), ['wolf', 'baboon', 'bear', 'ape', 'elk', 'hb']);
+  assert.equal(C.formGroups(forms, ['wolf'])[0][0], 'Used before');
+  assert.deepEqual(C.rememberForm(['wolf', 'ape'], 'ape'), ['ape', 'wolf']);
+  assert.deepEqual(C.rememberForm(null, 'ape'), ['ape']);
+});
