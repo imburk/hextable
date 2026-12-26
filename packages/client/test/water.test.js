@@ -107,3 +107,27 @@ test('the screen and the engine agree: the start it shows is the tide\'s, nothin
     assert.match(said, new RegExp(` in ${rounds} rounds? of a fight`), `${said} (the tide took ${rounds})`);
   }
 });
+
+// #2210: the cells of a tide just started were lit until Clear. The panel over a page of stand-in elements.
+test('Start a tide unlights the chosen cells; a refusal gives them back', async () => {
+  const el = () => { const kids = [], n = { value: '', children: kids, dataset: {}, listeners: {}, append: (...k) => kids.push(...k), replaceChildren: (...k) => kids.splice(0, kids.length, ...k), setAttribute() {}, addEventListener(t, f) { n.listeners[t] = f; }, querySelector: () => kids.find((k) => typeof k === 'object') ?? null, querySelectorAll: () => [] }; return n; };
+  const host = el(), was = globalThis.document;
+  globalThis.document = { getElementById: () => host, createElement: el };
+  try {
+    const { initWater } = await imp('water.js');
+    const S = { map: { ...map, regions: [{ id: 'pool', name: 'Pool', level: 'ground', hexes: ['0,0', '1,0'] }] }, tides: [] }, sent = [];
+    const WT = initWater({ act: (a) => sent.push(a), toast() {}, getState: () => S, closeMenu() {}, refresh: () => WT.sync(S), tileHex: () => null, dmLevel: () => S.map.levels[0] });
+    const all = (n) => [n, ...(n.children ?? []).filter((k) => typeof k === 'object').flatMap(all)], find = (id) => all(host).find((n) => n.id === id);
+    WT.sync(S);
+    const pick = () => { const r = find('water-region'); r.value = 'pool'; r.onchange(); };
+    pick();
+    find('water-up').onclick();
+    assert.equal(WT.marks().length, 2, 'raise and lower keep the cells chosen, to press again');
+    find('water-to').value = '10';
+    find('water-tide').onclick();
+    assert.equal(sent.at(-1).rise.to, 10);
+    assert.deepEqual(WT.marks(), []);
+    WT.refused('no');
+    assert.equal(WT.marks().length, 2, 'refused: chosen again');
+  } finally { globalThis.document = was; }
+});

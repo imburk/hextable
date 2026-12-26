@@ -38,7 +38,7 @@ import { shelterWords, walledOff } from './walledoff.js';
 import { actionProfile, featureProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, baked, fitting, isWeapon, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
-import { gap, under, hasColumn, footprint, regionAt } from './shared/space.js';
+import { gap, under, hasColumn, footprint, regionAt, landing } from './shared/space.js';
 import { tapAttack, attackScore, granted, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, leftWords, stillArmed } from './flurry.js';
 import { coverOf } from './shared/sight.js';
 import { aimLight } from './aimlight.js';      // #1966: light and "unseen" beside the cover words, from the engine's own `sees`
@@ -1299,10 +1299,10 @@ function onUpdate(state, events, fresh) {
     for (const t of ch.takes) { takesLead.add(t.ev); const l = S.entities[t.id]; if (l && !mine(l) && ch.left.some((id) => S.entities[id] && mine(S.entities[id]))) toast(takesLeadWords(shownName(S, l)), true, 4500); } }
   { const say = GM.stoppedWords(events, (id) => (T.solo || !isDM()) && mine(S.entities[id])); if (say) toast(say, true); }      // #1908: followers left behind by a leader who fell or walked on: said once, to the player who leads (the DM's own desk has the log)
   { const lost = (events ?? []).filter((ev) => ev?.type === 'follow' && !ev.leader && ev.why && ev.was !== undefined && S.entities[ev.id] && (T.solo || !isDM()) && mine(S.entities[ev.id]) && !(S.entities[ev.was] && mine(S.entities[ev.was])));       // #2010: a follower's "stops following" is told to the player of the follower (the leader's player has the line above)
-    if (lost.length) toast(lost.map((ev) => describe(ev)?.[0]).filter(Boolean).join(' '), true, 4500); }
+    if (lost.length) toast([...lost.map((ev) => describe(ev)?.[0]).filter(Boolean), GM.helpWords(S, lost)].filter(Boolean).join(' '), true, GM.helpWords(S, lost) ? 9000 : 4500); }
   { const solo = T.solo || !isDM(), walked = solo || (lastMove && Date.now() - lastMove.at < 8000);       // #2180: whoever leads (the DM too, for a walk just sent from here) is told who dropped off and why
     const gone = walked ? GM.toldStops(events, (id) => !!S.entities[id] && mine(S.entities[id]), solo) : [];
-    if (gone.length) sayWalk(gone.map((ev) => describe(ev)?.[0]).filter(Boolean).join(' ')); }
+    if (gone.length) sayWalk([...gone.map((ev) => describe(ev)?.[0]).filter(Boolean), GM.helpWords(S, gone)].filter(Boolean).join(' ')); }      // #2210: and once, what gets them past a trap
   if (setSay) toast(setSay, true, 4500);
   TL.setPace(pace());
   if (first) {
@@ -1756,6 +1756,8 @@ function aimClearGo() {
   aimRefusal = null; pinnedAt = Date.now(); mode.aim = { ...a.hex }; mode.pinned = true;
   refresh();
 }
+// The height an area being aimed lies at, for drawing it (#2210): the caster's for one that starts there, else that of the place aimed at.
+const aimHeight = (e, area) => (mode.aim && !['cone', 'line', 'emanation'].includes(area?.shape) ? landing(S.map, mode.aim, e.pos.z ?? 0)?.z : undefined) ?? e.pos.z ?? 0;
 // Highlights and the hint for an action being aimed.
 const areaCaught = (aim, S, e, sp, at, toward) => { try { return aim(S, e, sp.name, sp.area, sp.range, at, toward).targets; } catch { return []; } };       // #1707: who an area catches is the engine's own answer (height and all), never a filter on columns; a lay it refuses catches nobody, as the cast would
 function actionAim(e, hl) {
@@ -1768,7 +1770,7 @@ function actionAim(e, hl) {
     return { hint: hl.targets.length ? foeWords(def.name, hl.targets.map((id) => ({ name: name(id), cover: cover.get(id) })), hitWords(def.name, walls, true)) : walls.length ? `${nobodyWords(def.name, p.far, near)}. Tap ${litWall(walls)} to attack it` : nobodyWords(def.name, p.far, near), go: false };
   }
   const aimed = !!mode.aim || p.area.shape === 'emanation';
-  hl.area = aimed ? areaHexes(S, e, { area: p.area }, mode.aim).map(cellKey) : [];
+  hl.area = aimed ? areaHexes(S, e, { area: p.area }, mode.aim).map(cellKey) : []; hl.areaZ = aimHeight(e, p.area);
   const caught = aimed ? areaTargets(S, e, def, mode.aim) ?? [] : [];
   const how = aimHow(p.area, p.range), far = reachAim(e, hl, def.name, p.area, p.range);
   if (far) return { hint: far, go: false };
@@ -1781,7 +1783,7 @@ function actionAim(e, hl) {
 // The engine's own check (`aimArea`) is the one that refuses; this is the preview.
 function featureAim(e, hl) {
   const aimed = !!mode.aim;
-  hl.area = aimed ? areaHexes(S, e, { area: mode.area }, mode.aim).map(cellKey) : [];
+  hl.area = aimed ? areaHexes(S, e, { area: mode.area }, mode.aim).map(cellKey) : []; hl.areaZ = aimHeight(e, mode.area);
   let caught = [];
   if (aimed) try { caught = aimArea(S, e, mode.name, mode.area, 0, mode.aim).targets; } catch { caught = []; }
   mode.tapCasts = tapAgainCasts(true, caught, e, hostile);       // #2058
@@ -2351,7 +2353,7 @@ function refresh() {
             cubeSt = { lays, all, loose: loose.length, why: touch ? '' : why, bad: !!why && !touch, hexes: [...new Map(lays.flat().map((h) => [cellKey(h), h])).values()] };
           }
           const hexes = cubes ? cubeSt.hexes : path ? (mode.path ?? []) : ring ? (shown?.hexes ?? (mode.aim ? ringCells(mode.aim, sp.area.ring.size, gridOf(S.map)) : [])) : aimed ? areaHexes(S, e, sp, mode.aim, wall ? wallToward(mode) : undefined) : [];
-          hl.area = hexes.map(cellKey);
+          hl.area = hexes.map(cellKey); hl.areaZ = aimHeight(e, sp.area);
           if (hasExcept(sp)) { if (!aimed || !mode.pinned) mode.except = []; else { const out = (mode.except ??= []).filter((k) => hl.area.includes(k)); mode.except = out; hl.area = shaded(hl.area, out); } }       // #934: Plant Growth's cells left out are shown unshaded
           const caught = unspared(sp, cubeSt?.all ? cubeSt.all.targets : shown ? shown.targets : areaCaught(aimArea, S, e, sp, mode.aim ?? undefined, wall ? wallToward(mode) : undefined), e, hostile);       // #2161: not those the cast will spare
           const how = aimHow(sp.area, sp.range);
@@ -3711,7 +3713,7 @@ function partyTap(asked, hex, at) {
 let walkSaid = null;
 function sayWalk(words) {
   if (walkSaid && Date.now() - walkSaid.at < 2500) words = walkSaid.words = `${walkSaid.words} ${words}`.trim();
-  toast(words, true, 5000);
+  toast(words, true, words.length > 160 ? 9000 : 5000);
 }
 $('cam-fly').onclick = () => { const e = S?.entities[selId]; if (e && !skipping()) flyOpen(e); };
 let topDown = null;       // as the Party button's (#1919): a tap beside the button that the touch adjustment moved onto it was a tap on the map

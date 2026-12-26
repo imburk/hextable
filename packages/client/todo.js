@@ -14,6 +14,7 @@ import { cardFacts, DAMAGE_TYPES } from './shared/todo.js';
 import { spellStats, current, aloft } from './shared/engine.js';
 import { unseenCreature, under, regionAt } from './shared/space.js';
 import { groupCards } from './todogroups.js';
+import { trapsNamed, trapWords } from './groupmove.js';
 import { bringNote } from './adventurepanel.js';
 import { levelReady, levelNext, levelUpWhy } from './levelup.js';
 import { escStrict as esc } from './esc.js';
@@ -241,7 +242,10 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     const more = c.kind === 'run'
       ? fold('text', 'More', c.runs.map((r) => `<details><summary>${esc(r.name)}</summary><p class="note">${esc(r.text)}</p></details>`).join('') + '<p class="note">The engine does not run these. Nothing is rolled or applied for you.</p>')
       : left.more ? fold('text', 'More', `<p class="todo-text todo-rest">${esc(left.more)}</p>`) : '';
-    const body = `${line}${c.kind === 'run' ? '' : f.asks.length ? `<ul class="todo-ask">${f.asks.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${more}`;
+    // #2210: a note of a trap the party knows of says how they get past it, with the one tap where the map has one such trap.
+    const traps = c.kind === 'manual' && isDM() ? trapsNamed(s, c.name) : [];
+    const help = traps.length ? `<p class="todo-text todo-rest">${esc(trapWords(s, c.name))}</p>${traps.length === 1 ? `<button type="button" class="todo-act" data-disarm="${esc(traps[0].id)}">Set it ${esc(CONTENT.objects[traps[0].def].states.safe.name)}</button>` : ''}` : '';
+    const body = `${line}${help}${c.kind === 'run' ? '' : f.asks.length ? `<ul class="todo-ask">${f.asks.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${more}`;
     const mine = face && face.n === c.n ? face.tool : null;
     const btn = (tool, label) => `<button type="button" class="todo-act${mine === tool ? ' on' : ''}" data-face="${tool}" aria-pressed="${mine === tool}">${label}</button>`;
     const acts = `<div class="todo-foot">${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}${isDM() && bringNote(s, c) ? (bringing === c.n ? '<button type="button" class="todo-act todo-bring" data-bring="1" disabled aria-busy="true">Bringing them in…</button>' : '<button type="button" class="todo-act todo-bring" data-bring="1">Show it and bring them in</button>') : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;
@@ -301,7 +305,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
       for (const k of keys) seenReq.add(k);
       if (fresh.length && document.body.classList.contains('drawer-open') === false) toast(fresh.length === 1 ? `To do: ${fresh[0].by || 'a player'} asks to level up ${fresh[0].name}` : `${fresh.length} players ask to level up`, true);
     }
-    const next = JSON.stringify([cards, reqs.map((r) => [r.key, r.name, r.by, levelUpWhy(s, s.entities[r.id], { dm: true })]), s?.encounter ? current(s) : null, cards.flatMap((c) => [c.actor, ...(c.ids ?? [])]).filter((id) => s?.entities[id]).map((id) => { const e = s.entities[id]; return [id, e.name, e.hp, e.maxHp, e.tempHp, e.ac, e.dead, cond(e)]; }), edit, face, [...opened], cards.map((c) => bringNote(s, c)?.ids ?? null), bringing, unseen.map((a) => a.key)]);
+    const next = JSON.stringify([cards, reqs.map((r) => [r.key, r.name, r.by, levelUpWhy(s, s.entities[r.id], { dm: true })]), s?.encounter ? current(s) : null, cards.flatMap((c) => [c.actor, ...(c.ids ?? [])]).filter((id) => s?.entities[id]).map((id) => { const e = s.entities[id]; return [id, e.name, e.hp, e.maxHp, e.tempHp, e.ac, e.dead, cond(e)]; }), edit, face, [...opened], cards.map((c) => bringNote(s, c)?.ids ?? null), bringing, unseen.map((a) => a.key), cards.map((c) => trapsNamed(s, c.name).map((o) => [o.id, o.state]))]);
     const freshAreas = unseen.filter((a) => !seenArea.has(a.key));
     for (const a of unseen) seenArea.add(a.key);
     if (freshAreas.length && document.body.classList.contains('drawer-open') === false) toast(freshAreas.length === 1 ? `To do: ${freshAreas[0].spell} reached creatures the party has not seen` : `${freshAreas.length} areas reached creatures the party has not seen`, true);
@@ -404,6 +408,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     if (b.dataset.unseenUndo) return undoArea(b.dataset.unseenUndo);
     if (b.dataset.done) return act({ type: 'todoDone', ...(b.dataset.done === 'all' ? { all: true } : { n: Number(b.dataset.done) }) });
     const cardEl = b.closest('.todo-card'), crEl = b.closest('.todo-cr');
+    if (b.dataset.disarm) return act({ type: 'setObject', object: b.dataset.disarm, state: 'safe' });
     if (b.dataset.bring && cardEl && !crEl) return bring(Number(cardEl.dataset.n));
     if (cardEl && !crEl) return quick(b, cardEl);
     if (!cardEl || !crEl) return;
