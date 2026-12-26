@@ -1567,3 +1567,15 @@ test('the status line says the Reaction only where no filter does', () => {
   assert.match(statusHtml(s, e, { full: true, reaction: true }), /Reaction spent/);
   assert.doesNotMatch(statusHtml(s, e, { full: true }), /Reaction/);
 });
+
+// #2200: a cantrip's row says the dice this character rolls now, and a damage type still to be chosen is said in words.
+test('a cantrip row has the dice of this level, and says the type is yours to choose', async () => {
+  const { shortNow } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+  assert.equal(shortNow(SPELLS['fire-bolt'], 1), SPELLS['fire-bolt'].short);
+  assert.match(shortNow(SPELLS['fire-bolt'], 5), /^2d10\b/);
+  assert.match(shortNow(SPELLS['fire-bolt'], 17), /^4d10\b/);
+  assert.match(shortNow(SPELLS['sorcerous-burst'], 1), /, type you choose$/);
+  assert.doesNotMatch(shortNow(SPELLS['sorcerous-burst'], 1), /chosen/);
+  assert.match(shortNow(SPELLS['eldritch-blast'], 5), / x2$/);
+  assert.equal(shortNow(SPELLS['magic-missile'], 9), SPELLS['magic-missile'].short);
+});

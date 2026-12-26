@@ -1,5 +1,5 @@
 // The storefront (docs/specs/shops.md, P5; #2120): the DM on a desk and a player on a phone with touch, at a hosted table.
-import { scenario, wait, state, waitShown, open, closeMenu, openTab, openMenu, freeHero, selectAndMove, settle, sleep, onCanvas } from './lib.mjs';
+import { scenario, wait, state, waitShown, open, closeMenu, openTab, openMenu, freeHero, selectAndMove, settle, sleep, onCanvas, panelTab } from './lib.mjs';
 
 const MARKET = {
   format: 'hextable-market', v: 1, id: 'smoke-goods', name: 'Smoke goods', version: 1,
@@ -62,7 +62,9 @@ async function shop(browser, url) {
       });
 
       await run.do('the store is shown: a toast on the phone opens it, with a purse and prices, and no trace of the hidden special', async () => {
-        await act({ type: 'showShop', shop: 's1', to: 'all' });
+        // #2200: the DM's card of a store nobody has seen says so and shows it from there.
+        await openMenu(host); await click('[data-shop="s1"]'); await waitShown(host, '#shop'); await click('[data-sh="showall"]');
+        await wait(host, () => !document.querySelector('[data-sh="showall"]')); await click('[data-sh="close"]'); await waitShown(host, '#shop', false);
         await waitShown(phone, '#shop-toast', true, 10000); await tap('#shop-look'); await waitShown(phone, '#shop');
         await says(phone, '#sh-coins', '10 GP'); await says(phone, '[data-line="rope"]', '1 GP');
         if ((await phone.locator('#shop [data-line]').count()) !== 3) throw new Error('the shelf does not hold the three goods that were sent');
@@ -138,7 +140,13 @@ async function shop(browser, url) {
         await tap('[data-sh="go"]'); await purse(me, 3030);
         await tap('[data-line="dagger"]'); await enabled(phone, '[data-sh="go"]'); await tap('[data-sh="go"]'); await wait(phone, (i) => window.hextable.state.entities[i].gear?.includes('Dagger'), me);
         await says(phone, '[data-line="$coins"]', '10 GP 5 SP');
+        // #2200: what has just been taken can be readied from its line.
+        await says(phone, '[data-sh="ready"]', 'Ready the Dagger'); await sleep(600); await shot(phone, 'ready-phone'); await tap('[data-sh="ready"]');
+        await wait(phone, (i) => window.hextable.state.entities[i].sheet.weapons.includes('dagger'), me);
+        await wait(phone, () => !document.querySelector('[data-sh="ready"]'));
         await tap('.sh-detail [data-sh="back"]'); await tap('[data-sh="close"]');
+        // #2200: the purse is on the sheet too.
+        await panelTab(phone, 'sheet'); await says(phone, '#sheet-coins', 'Coins: 30 GP'); await closeMenu(phone);
       });
 
       await run.do('the log has one line for each trade', async () => {
