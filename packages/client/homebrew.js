@@ -484,7 +484,7 @@ export function initHomebrew({ transport, isDM, packs }) {
       ai.copied.textContent = 'Copied. Paste it into your AI, then paste its answer below.';
     } catch {
       // No clipboard here (a table served without https): the text is shown, selected, to be copied by hand.
-      ai.byHand.value = t; ai.byHand.parentElement.hidden = false; ai.byHand.focus(); ai.byHand.select();
+      ai.byHand.value = t; ai.byHand.parentElement.hidden = false; ai.byHand.focus(); ai.byHand.select(); ai.byHand.scrollTop = 0;
       ai.copied.textContent = 'This browser would not copy it. Copy all of the text below by hand.';
     }
   }

@@ -1029,10 +1029,92 @@ export async function builder(browser, url, label, opts, tag) {
     } finally { await ctx.close(); }
   });
 }
+// ---------- paste from an AI (issue #2190, docs/specs/homebrew.md, row B11) ----------
+// A DM in a solo game copies the instructions, pastes back what a model would reply (a code block with words around it), reads it, approves it, and changes one
+// number: the approval is void and the pack keeps what was approved. A bad reply lists the linter's sentences and has nothing to approve. The desktop run is given the
+// clipboard; the phone run is not, and reads the instructions from the box shown to copy by hand.
+const REPLY = (dice) => `Here is your spell.\n\`\`\`json\n${JSON.stringify({
+  id: 'hb-my-homebrew-green-burst', name: 'Green Burst', source: 'homebrew:my-homebrew', level: 3, school: 'evocation', classes: ['wizard'], time: 'action', range: 150,
+  components: ['v', 's'], duration: 'instant', concentration: false, ritual: false, target: { area: { shape: 'sphere', size: 20 } },
+  effects: [{ save: 'dex', half: true, onFail: [{ damage: dice, type: 'fire' }] }], tier: 'auto', checked: false, text: 'Green fire bursts where the caster points.',
+}, null, 2)}\n\`\`\`\nEnjoy.`;
+export async function paster(browser, url, label, opts, tag) {
+  await scenario(label, async (run) => {
+    const ctx = await browser.newContext(opts);
+    try {
+      if (tag === 'desktop') await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await ctx.addInitScript(stillInit);
+      const page = await ctx.newPage();
+      run.watch(page);
+      const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('hextable.solo.packs') ?? 'null'));
+      const out = () => page.textContent('#ai-out');
+      const folded = () => page.evaluate(() => !document.querySelector('.ai-data').open);
+      const fits = async (what) => {
+        const r = await page.evaluate(() => {
+          const f = document.querySelector('#ai .pm-body'), wide = f.scrollWidth - f.clientWidth, W = innerWidth;
+          const low = [...document.querySelectorAll('#ai button, #ai select, #ai input, #ai textarea, #ai summary')].filter((x) => x.offsetParent && x.getBoundingClientRect().height && x.checkVisibility() && x.getBoundingClientRect().height < 43.5).map((x) => x.textContent.slice(0, 30) || x.id);
+          const past = [...document.querySelectorAll('#ai *')].filter((x) => x.offsetParent && x.checkVisibility() && x.getBoundingClientRect().right > W + 1).length;
+          return { wide, low, past };
+        });
+        if (r.wide > 0 || r.low.length || r.past) throw new Error(`${what}: ${JSON.stringify(r)}`);
+      };
+      await run.do('the DM opens the screen, says what is wanted and copies the instructions', async () => {
+        await open(page, url); await playSolo(page); await calm(page);
+        await openTab(page, 'dm'); await waitShown(page, '#ai-open'); await page.click('#ai-open'); await waitShown(page, '#ai');
+        await page.fill('#ai-request', 'A burst of green fire');
+        await page.click('#ai-copy');
+        await wait(page, () => document.querySelector('#ai-copied').textContent !== '', null, 10000);
+        const text = await page.evaluate((clip) => (clip ? navigator.clipboard.readText() : document.querySelector('#ai-byhand').value), tag === 'desktop');
+        if (!(text.includes('A burst of green fire') && text.includes('"$defs"') && text.includes('hb-my-homebrew-'))) throw new Error(text.slice(0, 400));
+        await fits('the instructions'); await shot(page, `ai-copied-${tag}`);
+      });
+      await run.do('a bad reply lists the linter\u2019s sentences and has nothing to approve', async () => {
+        await page.fill('#ai-paste', REPLY('lots'));
+        const t = await out();
+        if (!/cannot take this spell yet/.test(t) || !/must be dice like/.test(t)) throw new Error(t);
+        if (await page.$('#ai-approve') || await folded()) throw new Error('there is something to approve, or the box is folded');
+        await fits('the problems'); await page.locator('#ai-out').scrollIntoViewIfNeeded(); await shot(page, `ai-bad-${tag}`);
+        await page.click('#ai-clear');
+      });
+      await run.do('a good reply shows its reading beside the request and Approve, with the data folded away', async () => {
+        await page.fill('#ai-paste', REPLY('8d6'));
+        const t = await out();
+        if (!t.includes('You asked for: \u201cA burst of green fire\u201d') || !t.includes('On a failure it takes 8d6 fire damage; on a success, half.')) throw new Error(t);
+        if (!(await folded()) || await page.evaluate(() => document.querySelector('#ai-paste').checkVisibility()) || (await page.textContent('.ai-data summary')) !== 'Advanced: show data') throw new Error('the data is not behind its fold');
+        if (await saved()) throw new Error('kept before it was approved');
+        await fits('the reading'); await page.locator('#ai-approve').scrollIntoViewIfNeeded(); await shot(page, `ai-reading-${tag}`);
+      });
+      await run.do('Approve puts it in a pack the game loads', async () => {
+        await page.click('#ai-approve');
+        await wait(page, () => /Approved\./.test(document.querySelector('#ai-out .pm-done')?.textContent ?? ''), null, 10000).catch(async () => { throw new Error(await out()); });
+        await wait(page, () => window.hextable.packs.built.includes('my-homebrew'));
+        if (await page.$('#ai-approve')) throw new Error('it still asks');
+        if (!JSON.stringify(await saved()).includes('8d6')) throw new Error('the browser did not keep it');
+        await page.locator('#ai-out .pm-done').scrollIntoViewIfNeeded(); await shot(page, `ai-approved-${tag}`);
+      });
+      await run.do('one character changed voids the approval; the pack keeps what was approved until the new reading is approved', async () => {
+        await page.click('.ai-data summary');
+        await page.fill('#ai-paste', REPLY('9d6'));
+        const t = await out();
+        if (!/This is not what you approved/.test(t) || !t.includes('9d6') || /Approved\./.test(t)) throw new Error(t);
+        if (!/replace/.test(await page.textContent('#ai-approve'))) throw new Error(await page.textContent('#ai-approve'));
+        if (JSON.stringify(await saved()).includes('9d6')) throw new Error('the pack changed unasked');
+        await fits('the void approval'); await page.locator('#ai-out .ai-void').scrollIntoViewIfNeeded(); await shot(page, `ai-void-${tag}`);
+        await page.click('#ai-approve');
+        await wait(page, () => window.hextable.state.packs?.some((p) => p.id === 'my-homebrew' && p.version === 2), null, 10000).catch(async () => { throw new Error(await out()); });
+        if (tag === 'phone') await page.click('#ai .pm-close'); else await page.keyboard.press('Escape');
+        await waitShown(page, '#ai', false);
+        if (!JSON.stringify(await saved()).includes('9d6')) throw new Error('the new one was not kept');
+      });
+    } finally { await ctx.close(); }
+  });
+}
 // It runs inside the pass `homebrew-choice` (scripts/smoke.mjs): a pass of its own would need a job in .github/workflows/smoke.yml.
 export default async (browser, url) => {
   await builder(browser, url, 'the spell builder: on a phone, with touch', PHONE, 'phone');
   await builder(browser, url, 'the spell builder: at desktop size', DESKTOP, 'desktop');
+  await paster(browser, url, 'paste from an AI: on a phone, with touch', PHONE, 'phone');
+  await paster(browser, url, 'paste from an AI: at desktop size', DESKTOP, 'desktop');
 };
 
 // The pass is split into four parts, each its own registry entry in scripts/smoke.mjs (homebrew-solo, -table, -subclass, -choice) with a small file of its own
