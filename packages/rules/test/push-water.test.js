@@ -5,6 +5,7 @@ import { apply, current } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
 import { viewEvents } from "../src/view.js";
 import { inWater, submerged } from "../src/space.js";
+import { forcedStep } from "../src/engine/world.js";
 
 const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" };
 const must = (s, a) => { const r = apply(s, a, DM); assert.ok(r.ok, `${a.type}: ${r.error}`); return r; };
@@ -74,4 +75,20 @@ test("a push into water the players have not seen says nothing more than a push 
   const cells = ["4,0"], wet = wave({ water: cells, unseen: cells }), dry = wave({ unseen: cells });
   assert.deepEqual(wet.g.pos, dry.g.pos);
   assert.equal(JSON.stringify(wet.told), JSON.stringify(dry.told));
+});
+
+// A push of a creature the party knows of passes over one it does not (#1461), so only a move made on the real state can be stopped by one: the step asked with no creature passed over.
+test("a creature the party does not know of stops a push as something, never as a creature", () => {
+  for (const hidden of [false, true]) {
+    const s = newGame(5);
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    s.map.walls = []; s.map.objects = [];
+    must(s, { type: "place", actor: "wizard", to: { q: 2, r: 0 } });
+    NEXT.forEach((k, i) => {
+      const [q, r] = k.split(",").map(Number);
+      must(s, { type: "spawn", monster: "goblin-warrior", at: { q, r }, name: `Body ${i}`, hidden });
+    });
+    assert.equal(forcedStep(s, s.entities.wizard, { q: 0, r: 0, z: 0 }, 1, 10, false, null).stop, hidden ? "other" : "creature");
+  }
 });
