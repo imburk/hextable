@@ -1399,7 +1399,7 @@ smoke run is in the pass `homebrew-choice`, since a pass of its own needs a job 
 - **What is gone and still named.** Opening a saved table keeps an encounter row that names a `hb-` monster the file has no pack for (the
   engine refuses to place it) and leaves a map object of such a kind off; the opener is told both.
 - **The contact** is `GET /api/about`, read by the page when About is first shown.
-- **Not built:** switches in a solo game (DEBT T439), and what else T438 and T439 say.
+- **Not built:** switches in a solo game, and what else DEBT T439 says.
 
 ## Risks
 

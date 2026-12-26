@@ -5,6 +5,7 @@
 !scripts/build.mjs
 !scripts/adventure.mjs
 !scripts/backup.mjs
+!scripts/ops.mjs
 !packages/client
 !packages/rules/src
 !packages/server/src

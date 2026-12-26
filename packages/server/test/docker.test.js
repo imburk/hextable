@@ -95,3 +95,10 @@ test('the run-time stage carries scripts/backup.mjs and what it imports, and the
   // a failed chown of the backup folder warns in its own try/catch, before and apart from the decision to drop root
   assert.ok(entry.indexOf('could not give BACKUP_DIR') > 0 && entry.indexOf('could not give BACKUP_DIR') < entry.indexOf('if (ok) {'));
 });
+
+test('the operator\'s script is in the run-time stage, let in by .dockerignore (#2206)', () => {
+  const docker = read('Dockerfile');
+  assert.match(docker.slice(docker.lastIndexOf('\nFROM ')), /^COPY scripts\/ops\.mjs scripts\/$/m);
+  assert.ok(read('.dockerignore').split('\n').includes('!scripts/ops.mjs'));
+  assert.deepEqual(importsOf(join(rootDir, 'scripts/ops.mjs')), [], 'it needs nothing else copied');
+});

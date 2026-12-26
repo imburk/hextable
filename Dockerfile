@@ -19,6 +19,8 @@ WORKDIR /app
 COPY package.json docker-entrypoint.mjs ./
 # scripts/backup.mjs: the same backup the server runs nightly, for a one-off run in the container (node scripts/backup.mjs)
 COPY scripts/backup.mjs scripts/
+# scripts/ops.mjs: the operator's commands, run in the container (node scripts/ops.mjs packs list <code>)
+COPY scripts/ops.mjs scripts/
 COPY packages/rules/src packages/rules/src
 COPY packages/server/src packages/server/src
 COPY --from=build /app/dist dist

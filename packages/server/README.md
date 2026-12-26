@@ -1029,8 +1029,8 @@ carried them (also a pack the table had already removed, which `list` shows as o
 whose snapshot held them, and the DM and the players then at the table are told in words. A request that is not one, or names a table that
 is not there, is set aside as `<code>.takedown.bad.json` with one log line. A saved table whose encounter rows or maps still name what is
 gone opens, and says what is missing. **Older backups (`BACKUP_DIR`, the
-host's volume backups) and crash bundles are not searched**: remove them yourself if the request needs it. The `Dockerfile` does not copy
-`scripts/ops.mjs` yet (DEBT T438), so in the container the file must be put there first.
+host's volume backups) and crash bundles are not searched**: remove them yourself if the request needs it. The image holds the script:
+run it in the container, where `DATA_DIR` is already set.
 
 ## Known limits
 
