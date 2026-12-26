@@ -9,7 +9,7 @@
 // game's reading of it and approves that: the approval is for one hash, and a changed entry has none. No model is called and nothing is sent but the approved pack.
 //
 //   const HB = initHomebrew({ transport: () => T, isDM, packs: PK });   HB.sync() when the packs changed; HB.clear() when the table is left
-import { HOMEBREW_LIMITS, HOMEBREW_RANGES, lintEntry } from './shared/content/schema.js';
+import { HOMEBREW_LIMITS, HOMEBREW_RANGES, lintEntry, workOf } from './shared/content/schema.js';
 import { ENUMS, schemaOf } from './shared/content/shapes.js';
 import { loadPack } from './shared/content/registry.js';
 import { canonical, hashOf } from './shared/content/packs.js';
@@ -17,7 +17,7 @@ import { readEntry } from './shared/content/reader.js';
 import { CONTENT } from './shared/content/index.js';
 import { readingNode, refusalNode, tierChip } from './packmanager.js';
 import { aiBrief, readPaste } from './aibrief.js';
-import { dryRun } from './shared/content/dryrun.js';
+import { DRYRUN_LIMITS, dryRun } from './shared/content/dryrun.js';
 import { OWN_FIELDS, STEP_WORDS, fieldsOf, holder, newStep, stepKindOf, under } from './homebrewcards.js';
 
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -176,6 +176,36 @@ export function endsOf(ends) {
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 const button = (text, onclick, cls = '') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = onclick; return b; };
+
+// ---------- Try it, a cast at a time ----------
+// `dryRun` runs all its casts at once, seconds of a phone's time for a heavy spell. Here it is asked for one seed at a time, the page let breathe between, and the
+// casts are added up to what one call would have said (the test holds the two equal), under the same ceilings. `dry(options)` is one call; null once `stale()`.
+export async function trySpell(entry, dry, { stale = () => false, pause = () => new Promise((r) => setTimeout(r)), every = 30 } = {}) {
+  const first = dry({ seed: 1, runs: 1 });
+  if (!first.ok || !first.ran) return first;
+  const L = DRYRUN_LIMITS, each = 5 + Math.max(1, workOf('spells', entry).work, first.events.length), want = Math.max(1, Math.min(L.runs, Math.floor(L.work / each)));
+  const casts = [first.repeated];
+  for (let i = 1, since = Date.now(); i < want; i++) {
+    if (Date.now() - since >= every) { await pause(); if (stale()) return null; since = Date.now(); }
+    casts.push(dry({ seed: 1 + i, runs: 1 }).repeated ?? { refusedCasts: 1 });
+  }
+  const ran = casts.filter((c) => !c.refusedCasts), total = (k) => ran.reduce((n, c) => n + c[k], 0), mean = (k) => (ran.length ? Math.round((10 * total(k)) / ran.length) / 10 : 0);
+  const rate = (a, b) => (total(b) ? Math.round((1000 * total(a)) / total(b)) / 10 : null);
+  const rp = {
+    requested: L.runs, runs: casts.length, stopped: want < L.runs ? `stopped after ${want} cast${want === 1 ? '' : 's'}: the work ceiling (${L.work}) for a spell this heavy` : null, firstSeed: 1, lastSeed: casts.length,
+    avgDamage: mean('avgDamage'), avgFriendDamage: mean('avgFriendDamage'), minDamage: ran.length ? Math.min(...ran.map((c) => c.minDamage)) : 0, maxDamage: ran.length ? Math.max(...ran.map((c) => c.maxDamage)) : 0, avgHealing: mean('avgHealing'),
+    saves: total('saves'), savesMade: total('savesMade'), saveRate: rate('savesMade', 'saves'), attacks: total('attacks'), hits: total('hits'), hitRate: rate('hits', 'attacks'),
+    castsHandedToDM: total('castsHandedToDM'), refusedCasts: casts.length - ran.length,
+  };
+  const facts = [
+    (rp.avgDamage || rp.maxDamage) && `average damage ${rp.avgDamage} per cast (${rp.minDamage} to ${rp.maxDamage})`, rp.avgFriendDamage && `${rp.avgFriendDamage} of that falls on the friends standing in it`,
+    rp.avgHealing && `average healing ${rp.avgHealing} per cast`, rp.saves && `saves held ${rp.savesMade} of ${rp.saves} (${rp.saveRate}%)`, rp.attacks && `attacks hit ${rp.hits} of ${rp.attacks} (${rp.hitRate}%)`,
+    rp.castsHandedToDM && `something was handed to the DM in ${rp.castsHandedToDM} of them`, rp.refusedCasts && `the engine refused ${rp.refusedCasts} of them`,
+  ].filter(Boolean);
+  const line = `Over ${rp.runs} cast${rp.runs === 1 ? '' : 's'} (seeds 1 to ${rp.lastSeed}): ${facts.join('; ') || 'there was no damage, healing, save or attack to count'}.${rp.stopped ? ` The repeats ${rp.stopped}.` : ''}`;
+  const lines = rp.runs > 1 || rp.stopped ? [...first.summary.lines, line] : first.summary.lines;
+  return { ...first, repeated: rp, summary: { ...first.summary, lines, text: lines.join('\n') } };
+}
 
 // ---------- the page ----------
 // While the form is open the keys are its own: the menu and the game under it hear none (Escape would close the menu instead, a letter would act in the game).
@@ -445,7 +475,7 @@ export function initHomebrew({ transport, isDM, packs }) {
     const pick = (label, id, options, value, set) => {
       const box = el('div', 'sb-field'), l = el('label', '', label), sel = el('select'); sel.id = id; l.htmlFor = id;
       for (const [v, w] of options) { const o = el('option', '', w); o.value = v; sel.append(o); }
-      sel.value = String(value); sel.onchange = () => { set(Number(sel.value)); have.result = null; draw(); };
+      sel.value = String(value); sel.onchange = () => { set(Number(sel.value)); have.result = null; have.run = null; have.busy = false; draw(); };
       box.append(l, sel); return box;
     };
     if (e.level) row.append(pick('With a slot of level', 'sb-try-slot', Array.from({ length: 10 - e.level }, (_, i) => [String(e.level + i), `Level ${e.level + i}`]), Math.max(e.level, have.slot ?? e.level), (v) => { have.slot = v; }));
@@ -471,20 +501,30 @@ export function initHomebrew({ transport, isDM, packs }) {
   function tryIt(d) {
     const have = tries.get(d);
     if (have.busy) return;
+    const run = (have.run = {}), of = structuredClone(d.entry);
     have.busy = true; draw();
-    setTimeout(() => {                       // let the words show first: 200 casts take a moment
+    setTimeout(async () => {                 // let the words show first
+      // A run is let go once the spell, the slot or the draft it was for is no longer the one on the screen.
+      const stale = () => have.run !== run || drafts.get(key) !== d || !same(of, d.entry);
+      let result = null;
       try {
         const j = judge(), pack = packId(), doc = target() === 'new' ? null : store.docOf(pack), wrong = j.problems.filter((p) => !p.behind && p.at !== 'name' && !String(p.at).startsWith('pack'));
-        have.of = structuredClone(d.entry);
-        if (wrong.length) have.result = { problems: wrong.map((p) => (p.at ? `${fields.get(p.at)?.label ?? p.at} ${p.say}` : p.say)) };
+        if (wrong.length) result = { problems: wrong.map((p) => (p.at ? `${fields.get(p.at)?.label ?? p.at} ${p.say}` : p.say)) };
         else {
           const made = packWith(doc, j.entry, { id: pack, name: newName.trim() || 'My homebrew' });
-          const r = store.outside(() => dryRun('spell', j.entry, { seed: 1, pack: made, level: have.level, ...(j.entry.level && have.slot > j.entry.level ? { slot: have.slot } : {}) }));
-          have.result = r.ok ? r : { problems: r.problems };
+          const how = { pack: made, level: have.level, ...(j.entry.level && have.slot > j.entry.level ? { slot: have.slot } : {}) };
+          const r = await trySpell(j.entry, (o) => store.outside(() => dryRun('spell', j.entry, { ...how, ...o })), { stale });
+          if (r) result = r.ok ? r : { problems: r.problems };
         }
-      } catch (err) { have.result = { problems: [String(err?.message ?? err).slice(0, 200)] }; }
-      have.busy = false; draw();
-      form.querySelector('#sb-try-out')?.scrollIntoView({ block: 'nearest' });
+      } catch (err) { result = { problems: [String(err?.message ?? err).slice(0, 200)] }; }
+      if (have.run !== run) return;          // another slot was picked
+      have.busy = false;
+      if (result) { have.result = result; have.of = of; }
+      // Only the button and the result are redrawn: the DM may be elsewhere in the form by now.
+      const go = form.querySelector('#sb-try'); if (go && drafts.get(key) === d) go.textContent = 'Try it';
+      if (drafts.get(key) !== d) return;
+      if (!result) form.querySelector('#sb-try-out')?.replaceChildren(el('p', 'pm-line sb-stale', 'The spell changed while it was being tried. Try it again.'));
+      else { showTry(d); form.querySelector('#sb-try-out')?.scrollIntoView({ block: 'nearest' }); }
     }, 30);
   }
   // `higher.slot`: a field left empty is not there, and nor is an empty `higher`.

@@ -17,7 +17,7 @@ cpSync(join(here, '../../client'), tmp, { recursive: true, filter: (p) => !/[\\/
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)));
 const { SHAPES, STEP_WORDS, OWN_FIELDS, fieldsOf, holder, under, newStep, stepKindOf, valueOf } = await load('homebrewcards.js');
-const { blankStep, finish, FORM_STEPS } = await load('homebrew.js');
+const { blankStep, finish, trySpell, FORM_STEPS } = await load('homebrew.js');
 const { STEPS } = await load('shared/content/schema.js');
 const { shapesOf } = await load('shared/content/shapes.js');
 const { CONTENT } = await load('shared/content/index.js');
@@ -89,6 +89,36 @@ test('a control writes only when it is used, and an emptied field takes its empt
 });
 
 // A heavy spell stops sooner, at dryrun.js's own work ceiling: the builder's heading says how many were run.
+// The control at `at`, typed into.
+function type(p, at, v) { const i = p.nodes.find((n) => n.tagName === 'input' && n.dataset.at === at); i.value = v; i.oninput(); }
+
+test('a field that takes true or words saves true as true, and an emptied zone.on stays a list', () => {
+  const entry = { terrain: {}, zone: { on: ['enter'] } }, p = page();
+  p.draw([...fieldsOf(p.ctx, under(holder(entry), 'terrain', true), 'terrain', 'terrain'), ...fieldsOf(p.ctx, under(holder(entry), 'zone', true), 'zone', 'zone')]);
+  for (const at of ['terrain.difficult', 'zone.ward']) {
+    const [a, b] = at.split('.');
+    type(p, at, 'true'); assert.equal(entry[a][b], true, at);
+    type(p, at, 'False'); assert.equal(entry[a][b], false, at);
+    type(p, at, 'bar'); assert.equal(entry[a][b], 'bar', at);
+  }
+  type(p, 'zone.on', '');
+  assert.deepEqual(entry.zone.on, []);
+});
+
+test('Try it a cast at a time says what one run of all of them says, and lets go of a run that is stale', async () => {
+  for (const id of ['fire-bolt', 'fireball']) {
+    const spell = { ...structuredClone(CONTENT.spells[id]), id: 'hb-mine-ember', name: 'Ember', source: 'homebrew:mine', checked: false };
+    const pack = { format: 'hextable-pack', v: 1, pack: { id: 'mine', name: 'Mine', version: 1, license: 'CC0, by the author', attribution: 'x' }, spells: [spell] };
+    const dry = (o) => dryRun('spell', spell, { pack, level: 1, ...o }), whole = dry({ seed: 1 });
+    let pauses = 0;
+    const r = await trySpell(spell, dry, { every: 0, pause: async () => { pauses++; } });
+    assert.deepEqual(r.repeated, whole.repeated, id);
+    assert.deepEqual(r.summary.lines, whole.summary.lines, id);
+    assert.equal(pauses, r.repeated.runs - 1);
+    assert.equal(await trySpell(spell, dry, { every: 0, stale: () => true }), null);
+  }
+});
+
 test('Try it has one cast and the average of 200 seeded casts to show, the average last', () => {
   const spell = { ...structuredClone(CONTENT.spells['fire-bolt']), id: 'hb-mine-ember', name: 'Ember', source: 'homebrew:mine', checked: false };
   const pack = { format: 'hextable-pack', v: 1, pack: { id: 'mine', name: 'Mine', version: 1, license: 'CC0, by the author', attribution: 'x' }, spells: [spell] };

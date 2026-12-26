@@ -1334,7 +1334,7 @@ smoke run is in the pass `homebrew-choice`, since a pass of its own needs a job 
 - **Objects the shapes do not open** (`noCast`, `objects`, `maxHp`, `abilityDrop`, a weapon attack's `extra`) are listed in the form; any other (a save's `types`,
   a heal that drains) is a list of names and values. Text fields suggest what the SRD's spells write there.
 - **Saved unchanged is unchanged**: a draft equal to the spell it was opened from is saved as it is, its tier included.
-- **Try it** casts the draft in its pack: one cast, then the average. It shows `dryRun`'s own sentences: the client's `describe` names creatures from the table
+- **Try it** casts the draft in its pack: one cast, then the average, asking `dryRun` a seed at a time so the screen stays usable (`trySpell`). It shows `dryRun`'s own sentences: the client's `describe` names creatures from the table
   in play, not the throw-away game (DEBT). A spell that is heavy to run stops short of 200 casts at `DRYRUN_LIMITS`, and the heading says how many were run.
 - Plain spots left: the fields from the shapes are labelled with their key in words, and a linter sentence about one of them may be listed above Save, not under it.
 

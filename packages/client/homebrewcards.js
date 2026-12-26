@@ -130,7 +130,8 @@ function several(ctx, at, label, h, key, d) {
   const numbers = d.type === 'i[]';
   return text(ctx, at, `${label} (commas between)`, Array.isArray(value) ? value.join(', ') : value, (v) => {
     const next = v.split(',').map((x) => x.trim()).filter(Boolean).map((x) => (numbers ? valueOf(x) : x));
-    if (next.length) put(h, key, next); else drop(h, key);
+    // The linter asks a zone for `on` even when it is empty (Wind Wall acts at no turn of anyone's): emptying the box keeps the empty list.
+    if (next.length || at.endsWith('zone.on')) put(h, key, next); else drop(h, key);
   });
 }
 
@@ -199,7 +200,8 @@ export function control(ctx, at, h, key, d, shape) {
   }
   // Words, dice, or a field that takes either: a number is kept as a number only where one may stand.
   const numeric = kinds.some((k) => k === 'i' || k === 'n') || !kinds.length;
-  const box = text(ctx, at, label, value, (v) => { if (v === '') drop(h, key); else put(h, key, numeric ? valueOf(v) : only === 'd' ? v.replace(/\s+/g, '').toLowerCase() : v); }, suggestions(shape, key));
+  const typed = (v) => (kinds.includes('b') && /^(true|false)$/i.test(v.trim()) ? v.trim().toLowerCase() === 'true' : numeric ? valueOf(v) : only === 'd' ? v.replace(/\s+/g, '').toLowerCase() : v);     // `b|s`: true is true, not the word
+  const box = text(ctx, at, label, value, (v) => { if (v === '') drop(h, key); else put(h, key, typed(v)); }, suggestions(shape, key));
   if (!opens || value !== undefined) return box;
   const both = el('div'); both.append(box, button(`Set ${label.toLowerCase()} in detail`, `${at}.open`, () => { put(h, key, {}); ctx.redraw(); }));
   return both;
