@@ -123,6 +123,7 @@ export async function solo(browser, url, label, opts) {
         await load(page, press);
         if (await shown(page, '#atlas')) throw new Error('the atlas covers the battle map');
         await waitShown(page, '#btn-atlas');
+        await openTab(page, 'dm'); await press('#dm-travel'); await waitShown(page, '#atlas'); await press('#at-close'); await waitShown(page, '#atlas', false);
       });
       await run.do('from the keep, the port\'s pin offers the road: the pace, the time, one tap to set out', async () => {
         await press('#btn-atlas'); await waitShown(page, '#atlas');
@@ -153,7 +154,12 @@ export async function solo(browser, url, label, opts) {
         await wait(page, (t) => window.hextable.state.clock === t + 20 && Object.values(window.hextable.state.world.at).every((p) => p === 'p-quay'), t0, 15000);
         await press('[data-pin="p-tavern"]'); await press('#at-card [data-at="jump"]');
         await wait(page, () => Object.values(window.hextable.state.world.at).every((p) => p === 'p-tavern'), null, 15000);
+        const in_ = page.locator('#at-card [aria-label="Who goes in"] button');      // #2187: who goes in is chosen at the door, all at first
+        if (await in_.count() !== 4) throw new Error(`Go in has ${await in_.count()} chips`);
+        for (const id of ['cleric', 'wizard']) await press(`#at-card [aria-label="Who goes in"] [data-id="${id}"]`);
         await press('#at-card [data-at="enter"]'); await at(page, 'tavern');
+        const inside = await page.evaluate(() => Object.values(window.hextable.state.entities).filter((e) => e.side === 'party').map((e) => e.id).sort().join());
+        if (inside !== 'fighter,rogue') throw new Error(`inside: ${inside}`);
         await waitShown(page, '#atlas', false);
         await press('#btn-atlas'); await waitShown(page, '#atlas'); await press('#at-card [data-at="leave"]'); await at(page, 'port');
         await waitShown(page, '#atlas');
@@ -514,19 +520,19 @@ export async function table(browser, url) {
       await run.do('the others go into the tavern: the player watches under a band that says where their own hero is', async () => {
         await click('[data-pin="p-gate"]'); await click('[data-pin="p-tavern"]'); await click('#at-card [data-at="enter"]'); await at(host, 'tavern');
         await waitShown(phone, '#watch-band', true, 15000);
-        await wait(phone, () => /^Watching .* at The harbour tavern\. Your characters are at The port city\./.test(document.getElementById('watch-band').textContent));
+        await wait(phone, () => /^Watching .* at The harbour tavern\. Your characters are at The town gate\./.test(document.getElementById('watch-band').textContent));
         await shot('5-watching');
       });
       await run.do('the player\'s hero is in their party bar at the port city, to read; the DM\'s bar says who is watching', async () => {
         await openArc(phone);
         const mine = phone.locator(`#menu-root #party .pr.away[data-away="${me}"]`);
         await mine.waitFor({ timeout: 10000 });
-        if (!/At the port city/.test(await mine.textContent()) || await phone.locator('#menu-root #party .pr-watch').count()) throw new Error(`the player's bar: ${await phone.locator('#party').textContent()}`);
+        if (!/At the town gate/.test(await mine.textContent()) || await phone.locator('#menu-root #party .pr-watch').count()) throw new Error(`the player's bar: ${await phone.locator('#party').textContent()}`);
         await shot('6-party-bar');
         await mine.tap(); await awaySheet(phone, 'the player\'s away sheet'); await shot('7-away-sheet');
         await tap('#away-close'); await closeMenu(phone);
         await openArc(host);
-        await wait(host, (i) => /At the port city\s*Smoke Player is watching/.test(document.querySelector(`#menu-root #party .pr.away[data-away="${i}"]`)?.textContent ?? ''), me, 10000);
+        await wait(host, (i) => /At the town gate\s*Smoke Player is watching/.test(document.querySelector(`#menu-root #party .pr.away[data-away="${i}"]`)?.textContent ?? ''), me, 10000);
         await host.locator(`#menu-root #party .pr.away[data-away="${me}"]`).scrollIntoViewIfNeeded();
         if (dir) await host.screenshot({ path: `${dir}/travel-7b-watching-dm.png` });
         await closeMenu(host);
