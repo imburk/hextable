@@ -290,3 +290,49 @@ test("control: with the guard out, the foe's weapon is told: the frames and the 
   assert.notDeepEqual(res.diffs, []);
   assert.notDeepEqual(got.hidden, got.plain);
 });
+
+// ---- weapon attacks (#2208): a hidden creature whose model has `moves`, `attacks` and a phone clip of its own, and carries a weapon no one else does ----
+const MOVES = makePack({ models: { "wolf-m": { bytes: KNIGHT, ids: ["wolf"] }, "goblin-m": { bytes: BARBARIAN, ids: ["goblin-warrior"] }, sword: { bytes: SWORD, items: ["longsword"] }, small: { bytes: bar(0.4) } }, rigs: { extra: ROGUE } });
+Object.assign(MOVES.manifest.models["goblin-m"], { moves: "extra", phone: { attack: "Slash" }, attacks: { trident: "Thrust" } });
+Object.assign(MOVES.manifest, { attacks: { longsword: { one: "Slash", two: "BigSlash" }, "hb-secret-glass-sword": "Stab" }, phoneItem: "small" });
+
+async function twinMoves({ leak = false } = {}) {
+  const tablesOf = new Map(), as = (m) => (leak ? { ...m, role: "dm" } : m);
+  const res = twinRun({
+    players: ["Pat", "Sam"],
+    tables: () => ({ modelHooks: { ...modelHooks(() => null, { manifest: () => MOVES.manifest }), sheet: (t, m, view) => { const tb = tablesOf.get(t.code); return tb ? sheetFor(tb, t, as(m), MOVES.manifest, leak ? null : view) : null; } } }),
+    setup(w) { tablesOf.set(w.code, w.tables); field(w); w.putIn(); },
+    steps: [{ by: "Pat", send: { t: "sync" } }, { by: "Pat", act: { type: "check", actor: "cleric", skill: "athletics" } }],
+  }, {
+    plain() {},
+    hide(w) {
+      soldier(w, "lurk", "Lurker", ["trident"], NEAR, { hidden: true, tpl: "goblin-warrior" });
+      assert.ok(unknown(w.state, w.state.entities.lurk), "the party does not know of it");
+    },
+  });
+  const got = {};
+  for (const [name, w] of [["plain", res.plain.w], ["hidden", res.hidden.w]]) {
+    got[name] = {};
+    for (const who of ["Pat", "Sam"]) got[name][who] = sheetFor(w.tables, w.t, as({ role: "player", id: w.ids[who] }), MOVES.manifest);
+  }
+  return { res, got };
+}
+test("a hidden creature's own moves, attacks and phone clip change nothing any player is sent", async () => {
+  const { res, got } = await twinMoves();
+  assert.deepEqual(res.diffs, []);
+  assert.deepEqual(got.hidden, got.plain);
+  const frame = res.hidden.w.raw.Pat.filter((m) => m.t === "models").at(-1);
+  assert.ok(frame && frame.items["*"] !== undefined && frame.models.some((m) => m.attacks?.longsword), "the case happened: Pat's frame has the party's lines and the phone's weapon");
+  assert.ok(!JSON.stringify(frame).includes("secret") && !frame.rigs.includes(MOVES.shaOf["rig:extra"]) && !frame.models.some((m) => m.ref === MOVES.shaOf["goblin-m"]));
+  const srv = await serve(res.hidden.w);
+  try {
+    assert.equal((await srv.put(`/modelpack/${srv.code}`, JSON.stringify(MOVES.manifest), "application/json")).status, 200);
+    for (const [h, b] of MOVES.files) assert.equal((await srv.put(`/modelpack/${srv.code}/${h}`, b)).status, 201);
+    assert.deepEqual(await srv.call(`/modelpack/${srv.code}/${MOVES.shaOf["rig:extra"]}`, "Pat"), await srv.call(`/modelpack/${srv.code}/${NOBODY}`, "Pat"), "its moves file is the 404 of a missing one");
+  } finally { srv.close(); }
+});
+test("control: with the per-view filter out, the hidden creature's moves file is told", async () => {
+  const { res, got } = await twinMoves({ leak: true });
+  assert.notDeepEqual(res.diffs, []);
+  assert.notDeepEqual(got.hidden, got.plain);
+});
