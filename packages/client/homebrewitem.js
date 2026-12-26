@@ -79,7 +79,7 @@ export function finishItem(draft, pack, id = null, base = null) {
   const e = finish(draft, pack, id, base, { tier: itemTier, noun: 'item' });
   if (base && same(draft, base)) return e;
   const earned = itemTier(e);
-  if (draft.tier === 'assist' && earned === 'auto') e.tier = 'assist';
+  if (draft.tier === 'assist' && (earned === 'auto' || (base?.tier === 'assist' && earned === itemTier(base)))) e.tier = 'assist';
   else e.tier = base?.tier === 'manual' && draft.tier === 'manual' && !e.grants && !e.bonus && earned === itemTier(base) ? 'manual' : earned;
   return e;
 }
