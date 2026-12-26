@@ -84,8 +84,10 @@ test("a sheet with no items derives as before; magic armour, a Shield and weapon
 });
 
 test("an item that needs Attunement gives only its mundane item without it (Sun Blade)", () => {
-  const blade = (attuned) => rec(fighter([{ id: "i1", item: "sun-blade", equipped: true, ...(attuned ? { attuned: true } : {}) }])).attacks.find((a) => a.id === "item-i1");
+  // #2197: the hilt is no weapon until its blade is lit (`active`), and only one attuned can light it: unattuned, its attack is listed with why it can't be made (`off`).
+  const blade = (attuned) => rec(fighter([{ id: "i1", item: "sun-blade", equipped: true, ...(attuned ? { attuned: true, active: true } : {}) }])).attacks.find((a) => a.id === "item-i1");
   const off = blade(false), on = blade(true);
+  assert.deepEqual([!!off.off, on.off], [true, undefined]);
   assert.deepEqual([off.bonus, off.damage, off.dtype, off.finesse], [6, "1d8+3", "slashing", undefined]);
   assert.deepEqual([on.bonus, on.damage, on.dtype, on.finesse], [8, "1d8+5", "radiant", true]);
   assert.equal(rec(fighter([{ id: "i1", item: "ring-of-protection", equipped: true }])).ac, rec(fighter()).ac, "a Ring of Protection not attuned does nothing");
@@ -253,7 +255,7 @@ test("migration 19 to 20: a saved table loads unchanged; an attuning naming no i
   s.version = 19;
   const before = structuredClone(s.entities);
   migrate(s);
-  assert.equal(s.version, VERSION); assert.equal(VERSION, 36);
+  assert.equal(s.version, VERSION); assert.equal(VERSION, 37);
   assert.ok(s.entities.rogue.sheet, "the one change: a starter still as the pack typed it is given its sheet (#672)"); delete s.entities.rogue.sheet;
   assert.deepEqual(s.entities, before);
   s.entities.hero.sheet.attuning = { item: "i9" };
