@@ -642,7 +642,9 @@ export function initHomebrew({ transport, isDM, packs }) {
     ai.summary.textContent = good ? 'Advanced: show data' : 'The pasted text';
     if (!good) ai.data.open = true;
     const out = [];
-    if (approved && (r.entry || r.say) && j?.hash !== approved.hash) out.push(el('p', 'pm-line ai-void', `This is not what you approved: your approval was for \u201c${approved.name}\u201d as it was, and that is what the pack holds. Read this before you approve it.`));
+    // Said only of the spell that was approved, changed since (by its name, or the id the AI gave it): another spell pasted after it is simply another spell.
+    const again = !!j && !!approved && pack === approved.pack && (nameKey(j.entry.name) === nameKey(approved.name) || (typeof r.entry.id === 'string' && r.entry.id === approved.own));
+    if (again && j.hash !== approved.hash) out.push(el('p', 'pm-line ai-void', `This is not what you approved: your approval was for \u201c${approved.name}\u201d as it was, and that is what the pack holds. Read this before you approve it.`));
     if (r.say) out.push(el('p', 'pm-line bad', r.say));
     if (j && !good) {
       const box = el('div', 'pm-refusal'); box.setAttribute('role', 'alert');
@@ -681,7 +683,7 @@ export function initHomebrew({ transport, isDM, packs }) {
     aiBusy = true; aiMessage = null; aiUpdate();
     const why = await send(next, fresh);
     if (why) aiMessage = why;
-    else { approved = { hash, pack, name: j.entry.name, packName: next.pack.name, entry: j.entry }; packSel = pack; }
+    else { approved = { hash, pack, name: j.entry.name, own: r.entry.id, packName: next.pack.name, entry: j.entry }; packSel = pack; }
     aiBusy = false; aiUpdate();
   }
   function aiShell() {
