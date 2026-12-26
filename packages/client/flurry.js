@@ -54,8 +54,10 @@ export function tapAttack(S, e, d, armedId = null, foe = null) {
 
 // #1244: what a tap on `foe` (`d` feet away) will do, said before the tap. Pure; the rules still decide what is legal, this only reads the numbers the attack rows show
 // (`armed`: the attack as it is now; `spellStats`: the spell attack bonus; `scaleSteps`: a cantrip's dice at this level).
+// #2202: what does the most is offered first. Beside the foe (within 5 ft) a ranged attack, a spell's as a weapon's, rolls with Disadvantage and is counted so; a weapon is counted for every attack
+// the Attack action still gives (Extra Attack), and with Sneak Attack's dice where it could carry them.
 // { weapon, cantrip }: `weapon` is what `tapAttack` would send ({ id, name, bonus, damage }) or null (nothing reaches, or the action is spent); `cantrip` is the best attack
-// cantrip the engine lists the foe as a target of ({ id, name, bonus, damage }) when it is the better attack, or when there is no weapon: a caster's quick way to it. null when none.
+// cantrip the engine lists the foe as a target of ({ id, name, bonus, damage }) when it does more than that weapon, or when there is no weapon: it is then the one offered first. null when none.
 const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
 const strikeBlocked = (S, e, a) => {
   const b = S.encounter?.budget, g = granted(S, e), flurry = g?.with === a.id, bonus = !flurry && a.time === 'bonus', pooled = !flurry && !bonus && !!b?.attacks && fromPool(b, a.id);
@@ -68,7 +70,7 @@ const firstDamage = (x) => {
   return null;
 };
 const hitChance = (bonus, foe) => Math.min(0.95, Math.max(0.05, (21 + bonus - (Number.isFinite(foe?.ac) ? foe.ac : 13)) / 20));
-export function attackCantrips(S, e, foe) {
+export function attackCantrips(S, e, foe, d = Infinity) {
   if (!foe || !e.castAbil || e.actions) return [];
   const out = [];
   for (const id of e.spells ?? []) {
@@ -77,7 +79,8 @@ export function attackCantrips(S, e, foe) {
     try {
       if (spellWhy(S, e, sp) || !targetsFor(S, e, { spell: id }).includes(foe.id)) continue;
       const bonus = spellStats(e, S, id).attack, damage = firstDamage(scaleSteps(sp.def, e.level).steps);
-      if (damage) out.push({ id, name: sp.name, bonus, damage, value: avg(damage) * hitChance(bonus, foe) });
+      const p = hitChance(bonus, foe), close = d <= 5 && typeof sp.range === 'number' && sp.range > 5;
+      if (damage) out.push({ id, name: sp.name, bonus, damage, value: avg(damage) * (close ? p * p : p) });
     } catch { /* the engine will say why when it is cast */ }
   }
   return out.sort((x, y) => y.value - x.value);
@@ -85,15 +88,21 @@ export function attackCantrips(S, e, foe) {
 export function tapPlan(S, e, d, foe) {
   const id = tapAttack(S, e, d, null, foe), a = id && (e.attacks ?? []).find((x) => x.id === id);
   let weapon = null, value = 0;
-  if (a && !strikeBlocked(S, e, a)) { const w = imbuedAttack(S, e, a); weapon = { id, name: a.name, bonus: w.bonus ?? 0, damage: w.damage }; value = attackScore(S, e, a, d, foe).value; }
-  const best = attackCantrips(S, e, foe)[0];
+  if (a && !strikeBlocked(S, e, a)) {
+    const w = imbuedAttack(S, e, a), p = hitChance(w.bonus ?? 0, foe), b = S.encounter?.budget;
+    weapon = { id, name: a.name, bonus: w.bonus ?? 0, damage: w.damage };
+    const swings = a.time === 'bonus' ? 1 : b?.attacks && current(S) === e.id && fromPool(b, id) ? attacksLeft(b) : 1 + (e.features?.extraAttack ?? 0);
+    const sneak = a.finesse || a.type === 'ranged' ? avg(e.features?.sneak) * p : 0;
+    value = attackScore(S, e, a, d, foe).value * (a.type === 'ranged' && d <= 5 ? p : 1) * swings + sneak;
+  }
+  const best = granted(S, e)?.with === id ? null : attackCantrips(S, e, foe, d)[0];
   const cantrip = best && (!weapon || best.value > value + 1e-9) ? { id: best.id, name: best.name, bonus: best.bonus, damage: best.damage } : null;
   return { weapon, cantrip };
 }
-// "Tap Goblin: Longsword, +7, 1d8+4" (the tap sends it); with no weapon that reaches, "Tap Goblin: Fire Bolt, +5, 1d10, then the die" (the tap chooses the target, the die casts).
+// "Tap Goblin: Longsword, +7, 1d8+4" (the tap sends it); where a cantrip does more, or no weapon reaches, "Tap Goblin: Fire Bolt, +5, 1d10, then the die" (the tap chooses the target, the die casts).
 export function tapWords(plan, foeName) {
-  if (plan.weapon) return `Tap ${foeName}: ${plan.weapon.name}, ${signed(plan.weapon.bonus)}, ${plan.weapon.damage}`;
   if (plan.cantrip) return `Tap ${foeName}: ${plan.cantrip.name}, ${signed(plan.cantrip.bonus)}, ${plan.cantrip.damage}, then the die`;
+  if (plan.weapon) return `Tap ${foeName}: ${plan.weapon.name}, ${signed(plan.weapon.bonus)}, ${plan.weapon.damage}`;
   return '';
 }
 export const cantripWords = (c) => `${c.name} ${signed(c.bonus)}, ${c.damage}`;

@@ -39,7 +39,7 @@ import { actionProfile, featureProfile, rangeAt, targetCount } from './shared/ef
 import { armed as imbued, baked, fitting, isWeapon, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
 import { gap, under, hasColumn, footprint, regionAt } from './shared/space.js';
-import { tapAttack, attackScore, granted, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, cantripWords, leftWords, stillArmed } from './flurry.js';
+import { tapAttack, attackScore, granted, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, leftWords, stillArmed } from './flurry.js';
 import { coverOf } from './shared/sight.js';
 import { aimLight } from './aimlight.js';      // #1966: light and "unseen" beside the cover words, from the engine's own `sees`
 import { SAVES_PAST_COVER } from './shared/effects.js';      // #1763: the saves the engine judges with no cover (Sacred Flame), so the aim hint names none
@@ -64,7 +64,7 @@ import { seenState } from './linkquality.js';
 import { sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { faceSum } from './shared/rng.js';
-import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords, blockedDoor, imbuedAttack, lightRow, shortNow } from './actionpanel.js';
+import { initActionPanel, restOpenFor, findWords, playsIt, reachWords, blockedDoor, imbuedAttack, lightRow, shortNow } from './actionpanel.js';
 import { partsEndWords } from './shared/durations.js';
 import { initAskRoll } from './askroll.js';
 import { initGivePanel, spawnHint, removeAsk, canRename, renameAction } from './givepanel.js';
@@ -544,8 +544,8 @@ function tapHint(e) {
   }
   if (!best) return '';
   const left = best.plan.weapon ? leftWords(S, e, best.plan.weapon.id) : '', more = left ? `${left}. ` : '';       // #2161
-  if (best.plan.weapon && best.plan.cantrip) tapNow = { foe: best.f.id, spell: best.plan.cantrip.id, words: cantripWords(best.plan.cantrip) };
-  const over = best.plan.weapon && meleeOver(e, best.f, best.d, best.plan.weapon.id);       // #2080
+  if (best.plan.weapon && best.plan.cantrip) tapNow = { foe: best.f.id, strike: best.plan.weapon.id, words: best.plan.weapon.name };       // #2202: the cantrip is named first; the weapon beside it
+  const over = !best.plan.cantrip && best.plan.weapon && meleeOver(e, best.f, best.d, best.plan.weapon.id);       // #2080
   if (!over) return more + tapWords(best.plan, name(best.f.id));
   const a = e.attacks.find((x) => x.id === over.id), w = imbuedAttack(S, e, a);
   const words = tapWords({ ...best.plan, weapon: { id: a.id, name: a.name, bonus: w.bonus ?? 0, damage: w.damage } }, name(best.f.id));
@@ -2484,7 +2484,7 @@ function refresh() {
   firstTip(tip);
   $('hint').hidden = !hint || questionUp(); if (tip && !questionUp()) $('hint').hidden = false; $('hint-text').textContent = hint; $('hint-text').hidden = !hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = liveStrike(S.entities[selId]);       // #1388: the strike beside an armed cantrip; #1910: as the hero holds now, not as it did when the cantrip was armed
-    t.hidden = !tapNow && !sk; t.textContent = sk ? sk.name : tapNow ? tapNow.words : ''; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `Cast ${tapNow.words} instead` : ''); }
+    t.hidden = !tapNow && !sk; t.textContent = sk ? sk.name : tapNow ? tapNow.words : ''; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `${tapNow.words} instead` : ''); }
   flyBar(S.entities[selId]);
   if ((mode.kind === 'fly') !== flyWas) { flyWas = mode.kind === 'fly'; flyCamera(flyWas); }
   hintWords(offer, waits);
@@ -3393,8 +3393,8 @@ R.onTap = (raw0) => {
         if (x) return act({ type: 'act', actor: e.id, action: x.id, target: tapped.id });
         return toast(`${tapped.name} is ${d} ft away. Move closer, or pick an action.`);
       }
-      { const pl = tapPlan(S, e, d, tapped);       // #1388: a caster whose only strike is an Unarmed Strike worth 0 or 1: arm its cantrip, the strike one tap away in the hint bar
-        if (pl.cantrip && pl.weapon && poorStrike(pl.weapon)) {
+      { const pl = tapPlan(S, e, d, tapped);       // #1388, #2202: where an attack cantrip does more than the weapon: arm the cantrip, the strike one tap away in the hint bar
+        if (pl.cantrip && pl.weapon) {
           toast(`${pl.cantrip.name} is ready. Tap the die to cast it, or tap ${pl.weapon.name} in the bar to strike.`, true, 4200);
           return setMode({ kind: 'spell', id: pl.cantrip.id, aim: null, keep: false, picked: [tapped.id], strike: { foe: tapped.id, attack: pl.weapon.id, name: pl.weapon.name } });
         } }
@@ -3591,7 +3591,7 @@ $('hint-tap').onclick = () => {       // #1244: the foe the hint names, the atta
     setMode(MOVE); return act({ type: 'attack', actor: e.id, target: k.foe, attack: k.attack });
   }
   if (!t || !e || skipping() || !S.entities[t.foe]) return;
-  setMode({ kind: 'spell', id: t.spell, aim: null, keep: false, picked: [t.foe] });
+  act({ type: 'attack', actor: e.id, target: t.foe, attack: t.strike });
 };
 const FQ = mountFissureBar($('hint'), $('hint-go'), {       // #1408: Undo last takes back the last thing named; Skip casts with none named
   onUndo: () => { if (mode.fiss && !skipping()) { mode.fiss = fissureUndo(mode.fiss); refresh(); } },
