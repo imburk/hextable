@@ -646,8 +646,13 @@ async function panelPass(browser, url, label, opts) {
         for (const [pg, who] of [[pia, 'Pia'], [quin, 'Quin']]) if (await shown(pg, '#ap-ask') || (await seen(pg, ['wait unseen', 'loft-goblins'])).length) throw new Error(`${who} is shown the note of the foes left out`);
         await dm.evaluate(() => window.hextable.state.encounter.order.length).then((n) => { if (n < 7) throw new Error(`the fight has ${n} in its order`); });
         await shot('8a-waiting');
-        await tap(dm, '#ap-ask [data-do="wait-show"]');
-        await wait(dm, ([n]) => { const st = window.hextable.state; return st.encounter && Object.values(st.entities).filter((e) => e.enc === 'flooded-mill/loft-goblins' && st.encounter.order.some((o) => o.id === e.id)).length === n; }, [before + left], 15000);
+        const joined = (ms) => wait(dm, ([n]) => { const st = window.hextable.state; return st.encounter && Object.values(st.entities).filter((e) => e.enc === 'flooded-mill/loft-goblins' && st.encounter.order.some((o) => o.id === e.id)).length === n; }, [before + left], ms);
+        for (let k = 0; k < 5; k++) {                                      // a tap while beats play is answered "One moment" and sends nothing: tap again until they have joined
+          await calmed();
+          if (await dm.$('#ap-ask:not([hidden]) [data-do="wait-show"]')) await tap(dm, '#ap-ask [data-do="wait-show"]');
+          if (await joined(3000).then(() => true, () => false)) break;
+        }
+        await joined(5000);
         await calmed();                                                    // the card goes when the beats of their initiative rolls have played
         await wait(dm, () => document.getElementById('ap-ask').hidden, null, 10000);
         await calmed();

@@ -367,3 +367,17 @@ test("a journey's `dir` is sent with a route the player knows, and nothing of th
   s.journey.dir = "back";
   assert.equal(view(s, PAT).journey.dir, "back");
 });
+
+// #2187: a journey's arrival is named by its pin (engine/journeys.js). No action of the engine brings a group a player is told of to a pin they are not (arriving teaches it), so the guard is held here on the event itself.
+test("an arrival named by a pin tells a player the pin only if they were told of it, else the place", () => {
+  const two = ["The lair door", "CANARY door"].map((name) => {
+    const s = world(newGame(5));
+    s.world.nodes.continent.pins.find((p) => p.id === "p-lair").name = name;
+    ok(apply(s, { type: "loadMap", node: "keep", map: keepMap(), entry: "gate" }, DM));
+    const at = (pin, as) => viewEvents([{ type: "arrived", node: "continent", pin, name: as, from: "@road", ids: ["fighter"] }], s, PAT);
+    assert.equal(at("p-keep", "The keep")[0].name, "The keep", "a pin they know names it");
+    return at("p-lair", name);
+  });
+  assert.deepEqual(two[0], two[1]);
+  assert.equal(two[0][0].name, "The continent");
+});

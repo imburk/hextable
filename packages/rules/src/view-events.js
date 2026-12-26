@@ -585,7 +585,9 @@ function viewEventsOf(events, state, viewer) {
       case 'arrived': {
         const at = typeof ev.node === 'string' ? playerNode(state, ev.node) : null;
         const ids = (Array.isArray(ev.ids) ? ev.ids : []).filter((id) => typeof id === 'string' && (cls(id) === 'open' || (!was?.includes(id) && partyParked(state, id))));
-        if (at && ids.length) out.push({ type: 'arrived', node: at, name: typeof nodeIn(state, ev.node)?.name === 'string' ? nodeIn(state, ev.node).name : 'A place', ids });
+        // The pin's name, where the event was named by it (the end of a journey) and they were told of that pin; else the place's.
+        const told = typeof ev.pin === 'string' && playerPin(state, ev.node, ev.pin) !== null && (nodeIn(state, ev.node)?.pins ?? []).some((p) => p?.id === ev.pin && p.name === ev.name);
+        if (at && ids.length) out.push({ type: 'arrived', node: at, name: told ? ev.name : typeof nodeIn(state, ev.node)?.name === 'string' ? nodeIn(state, ev.node).name : 'A place', ids });
         break;
       }
       // A group went from pin to pin of a navigation map (W5): who of the party, to which pin, by the ids and name they were given, and the minutes, which the clock tells them anyway.
