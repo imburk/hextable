@@ -172,7 +172,7 @@ const ahead = () => {
   return { s, to };
 };
 
-test('stayPut: one apart from the leader and at least as near the destination stays; one in the leader\'s column walks', () => {
+test('stayPut: one apart from the leader and near the destination stays; one in the leader\'s column walks', () => {
   const s0 = newGame(7);
   assert.deepEqual(G.stayPut(s0, s0.entities.fighter, far(s0)), [], 'the party as it starts walks as one');
   const { s, to } = ahead();
@@ -209,12 +209,38 @@ const floor = (cells, places) => {
 };
 const run = (from, to, r) => Array.from({ length: to - from + 1 }, (_, i) => [from + i, r]);
 
-test('stayPut: a hero ahead on a straight road stays where it is', () => {
-  const s = floor([...run(-1, 22, 0), ...run(-1, 22, 1)], [['fighter', 0, 0], ['rogue', 8, 0], ['cleric', 0, 1], ['wizard', -1, 1]]);
+// #2210: "already there" was said of heroes twenty hexes short. The four stories: the straight road, the goal twenty hexes off, the corner (below) and the yard.
+const road = (rogueAt) => floor([...run(-1, 22, 0), ...run(-1, 22, 1)], [['fighter', 0, 0], ['rogue', rogueAt, 0], ['cleric', 0, 1], ['wizard', -1, 1]]);
+
+test('stayPut: on a straight road a hero within the party\'s room of the goal stays, one 3 hexes short comes along', () => {
   const to = { q: 20, r: 0, z: 0 };
-  assert.deepEqual(G.stayPut(s, s.entities.fighter, to), [{ id: 'rogue', why: 'there' }]);
-  s.entities.rogue.follow = 'fighter';
-  assert.deepEqual(G.stayPut(s, s.entities.fighter, to), [{ id: 'rogue', why: 'there' }]);
+  for (const [at, stays] of [[20, true], [18, true], [17, false], [8, false]]) {
+    const s = road(at), want = stays ? [{ id: 'rogue', why: 'there' }] : [];
+    assert.deepEqual(G.stayPut(s, s.entities.fighter, to), want, `at ${at}`);
+    s.entities.rogue.follow = 'fighter';
+    assert.deepEqual(G.stayPut(s, s.entities.fighter, to), want, `at ${at}, following`);
+  }
+});
+
+test('stayPut: a goal twenty hexes off takes along the heroes who stand ahead of the leader, and they arrive with it', () => {
+  const s = floor([...run(-1, 30, 0), ...run(-1, 30, 1)], [['fighter', 0, 0], ['rogue', 4, 0], ['cleric', 5, 1], ['wizard', -1, 1]]), to = { q: 24, r: 0, z: 0 };
+  const p = G.plan(s, s.entities.fighter, to, DM);
+  assert.equal(p.why, '');
+  assert.deepEqual(p.stays, []);
+  for (const a of p.actions) ok(apply(s, a, DM));
+  for (const id of ['rogue', 'cleric', 'wizard']) assert.ok(HEX.dist(s.entities[id].pos, to) <= 4, `${id} arrived: ${JSON.stringify(s.entities[id].pos)}`);
+});
+
+test('stayPut: heroes in the yard are not marched back out: those at the goal stay, one farther in walks to it and stays in the yard', () => {
+  // A yard 9 wide (q 6 to 14) behind a passage one cell wide (q 0 to 5): the leader is at the passage's far end, outside.
+  const yard = [-3, -2, -1, 0, 1, 2, 3].flatMap((r) => run(6, 14, r)), s = floor([...run(0, 5, 0), ...yard], [['fighter', 0, 0], ['rogue', 10, 0], ['cleric', 11, -1], ['wizard', 13, -3]]);
+  const to = { q: 9, r: 0, z: 0 }, p = G.plan(s, s.entities.fighter, to, DM);
+  assert.equal(p.why, '');
+  assert.deepEqual(p.stays.map((x) => x.id).sort(), ['cleric', 'rogue']);
+  for (const a of p.actions) ok(apply(s, a, DM));
+  assert.deepEqual(s.entities.rogue.pos, { q: 10, r: 0, z: 0 });
+  assert.deepEqual(s.entities.cleric.pos, { q: 11, r: -1, z: 0 });
+  assert.ok(s.entities.wizard.pos.q >= 6, `the wizard is still in the yard: ${JSON.stringify(s.entities.wizard.pos)}`);
 });
 
 test('stayPut: one the straight line puts near, but farther on foot round a corner, walks with the party', () => {
