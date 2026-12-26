@@ -118,6 +118,11 @@ export function twoTap(btn, label, armedLabel) {
   };
 }
 
+// #2198: the second tap's words for DM tools' rests and End the fight. A Long Rest closes an open Short Rest, so its button names it.
+export const longRestAsk = (S, everyone = false) => `Tap again: Long Rest${everyone ? ' for everyone' : ''}${S?.restOpen ? ', closes the open Short Rest' : ''}`;
+// Whether a foe of the fight that is on is still up: ending it then asks first.
+export const foeStillUp = (S) => (S?.encounter?.order ?? []).some(({ id }) => { const e = S.entities[id]; return !!e && e.side === 'foe' && !e.dead && e.hp > 0; });
+
 // #2012 (KT47 #8): while a Short Rest is open the desk says so: how many may still spend a Hit Point Die, and a way to close it. '' when none is open.
 export const restChipWords = (S) => {
   if (!Array.isArray(S?.restOpen?.ids) || S.encounter) return '';

@@ -3,7 +3,7 @@
 // intents through the transport. It never changes game state itself.
 import { key as cellKey, col as cellCol, gridOf, pathTo, parse as parseKey } from './shared/grid.js';
 import { reactionsHtml, bindReactions } from './reactionsheet.js';
-import { featuresHtml, initShortRest } from './features.js';
+import { dyingHeroes as restDying, featuresHtml, foeStillUp, initShortRest, longRestAsk } from './features.js';
 import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
 import { bringOf, offers as bringOffers, toggled as bringToggled, bringWords, bringLabel } from './bringaim.js';
 import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
@@ -780,6 +780,7 @@ let dieTold = (() => { try { return prefs.get('hextable.dieTold') === true; } ca
 let dieHelpNow = false;       // #2084: the first-time words about the die are a line of the hint bar until that first aim ends
 // #2084 (#2029 item 11): that line, made once beside the aim note (style.css `#aim-help`).
 const aimHelp = () => $('aim-help') ?? (() => { const el = Object.assign(document.createElement('span'), { id: 'aim-help', textContent: DIE_HELP, hidden: true }); $('aim-note').after(el); return el; })();
+let farAsk = null;        // #2198: the DM running an unplayed hero tapped a foe nothing reaches: the next tap on the same foe, on the same turn, selects it ({ id, stamp })
 let sheetAsk = null;      // #1820 (playtest ben2): a hero picked by a tap on its token offers its sheet to the next tap on the same token within MOVE_ASK_MS: { id, at }
 let moveAsk = null;       // #1724: a move that asked first (a drop, an open pit): { id, k, at, say }; the same tap on the same hex within MOVE_ASK_MS sends it
 // #1741: a question put away (another creature selected, Esc) is no longer on the screen: its toast goes with it, so nobody taps "again" on a question that is gone.
@@ -3255,6 +3256,7 @@ R.onTap = (raw0) => {
   const asked = moveAsk; moveAsk = null;       // any tap takes the question back, unless it is the second tap on the same hex (below)
   const wasWalk = walkShow; walkShow = null; if (wasWalk) queueMicrotask(() => { if (!walkShow) refresh(); });       // #1856: the walk shown is put away by any tap but the second on its foe
   const sheetQ = sheetAsk; sheetAsk = null;       // #1820: likewise the offer of the sheet (a second tap on the selected hero's token)
+  const farQ = farAsk; farAsk = null;       // #2198: and the far foe's second tap
   if (hit.hidden) {       // #1711 (T407 (1)): the tap fell on a floor the ceiling lifts out of the drawing; a DM placing something is told, any other tap does nothing as before
     if (['spawn', 'place', 'encounter'].includes(mode.kind)) toast(HIDDEN_FLOOR);
     if (mode.kind === 'party' || mode.kind === 'move') toast(HIDDEN_FLOOR, true);       // #1820: a plain tap on it says so too
@@ -3399,6 +3401,11 @@ R.onTap = (raw0) => {
       }
       { const c = tapPlan(S, e, d, tapped).cantrip; if (c) return setMode({ kind: 'spell', id: c.id, aim: null, keep: false, picked: [tapped.id] }); }       // #1244: nothing in hand reaches but an attack cantrip does: the tap chooses the foe, the die casts
       return toast(`${tapped.name} is ${d} ft away. Move closer, or pick a spell.`);
+    }
+    // #2198: the DM running a hero no one at the table plays taps a foe nothing reaches: said as the player's screen says it, and the hero stays selected (the foe selected took the next hex tap as its own walk). The same foe tapped again selects it.
+    if (!myTurn && mode.kind === 'move' && isDM() && e && e.kind === 'pc' && S.encounter && current(S) === e.id && !playerHere(e.id) && tapsAt(e, tapped) && !(farQ?.id === tapped.id && farQ.stamp === turnStamp())) {
+      const d = gap(S, e.pos, tapped.pos) * FT;
+      if (!tapAttack(S, e, d, null, tapped) && !tapPlan(S, e, d, tapped).cantrip) { farAsk = { id: tapped.id, stamp: turnStamp() }; return toast(`${tapped.name} is ${d} ft away. Move closer, or pick a spell. Tap it again to select it.`, true, 4500); }
     }
     const same = tapped.id === selId, sheet = mode.kind === 'move' && (mine(tapped) || isDM());
     // #1820 (ben2): the tap that picks a hero offers its sheet; the next tap on the same token (nothing sent, nothing moved) opens it. The turn line's name already opens Turns, so it is left as it was.
@@ -3840,7 +3847,8 @@ const ST = initSettings({ prefs, ui: UI, themeId: () => themeId, setTheme, look:
 const closeDM = () => { D.close(); };
 $('dm-edit').addEventListener('click', closeDM);
 $('dm-start').onclick = () => { closeDM(); setMode({ kind: 'encounter' }); };
-$('dm-end').onclick = () => act({ type: 'endEncounter' });
+// #2198: ending a fight with a foe still up, and a Long Rest (which closes an open Short Rest), ask with a second tap. A tap that only skips the beats asks nothing and changes nothing.
+$('dm-end').onclick = () => { if (skipping()) return; const go = () => act({ type: 'endEncounter' }); if (!foeStillUp(S)) { disarm($('dm-end')); return go(); } twoTap($('dm-end'), 'Tap again: end it, foes still up', '', go); };
 $('dm-place').onclick = () => { if (!selId) return toast('Select a creature first.'); closeDM(); setMode({ kind: 'place' }); };
 // The host card: the table code and the players waiting, shown once when a table is hosted (hostcard.js, #1240).
 let hostFresh = false;
@@ -3853,9 +3861,10 @@ const restsBox = Object.assign(document.createElement('section'), { id: 'dm-rest
 restsBox.append(Object.assign(document.createElement('h3'), { textContent: 'Rest' }), Object.assign(document.createElement('div'), { className: 'row' }));
 restsBox.lastChild.append($('dm-rest'), $('dm-short-rest'), $('dm-rest-all'), $('dm-rest-all-dying'));
 $('dm-table').before(restsBox);
-$('dm-rest').onclick = () => act({ type: 'rest' });
+$('dm-rest').onclick = () => { if (!skipping()) twoTap($('dm-rest'), longRestAsk(S), '', () => act({ type: 'rest' })); };
 $('dm-refresh-party').onclick = () => { refreshAsk = { party: true, at: Date.now() }; act({ type: 'refresh' }); };
-$('dm-rest-all').onclick = () => act({ type: 'rest', ids: Object.values(S.entities).filter((e) => !e.dead).map((e) => e.id) });
+// While a hero is dying features.js has asked already, with its own words (#1991): the tap that gets here then is the second.
+$('dm-rest-all').onclick = () => { if (skipping()) return; const go = () => act({ type: 'rest', ids: Object.values(S.entities).filter((e) => !e.dead).map((e) => e.id) }); if (restDying(S).length) return go(); twoTap($('dm-rest-all'), longRestAsk(S, true), '', go); };
 // Conditions: pick one, then put it on the selected creature or take it off.
 $('dm-cond').innerHTML = Object.values(CONTENT.conditions).map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
 function condSet(id) {

@@ -100,6 +100,9 @@ async function solo(browser, url, label, opts) {
         await openTab(page, 'dm');
         await waitShown(page, '#dm');
         await page.click('#dm-end');
+        // #2198: with a foe still up the first tap only asks.
+        await wait(page, () => window.hextable.state.encounter === null || /Tap again/.test(document.getElementById('dm-end').textContent));
+        if (await page.evaluate(() => !!window.hextable.state.encounter)) await page.click('#dm-end');
         await wait(page, () => window.hextable.state.encounter === null);
         await closeMenu(page);
       });
