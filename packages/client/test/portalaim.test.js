@@ -323,6 +323,8 @@ test("Teleport names a place the viewer knows and those who go; Word of Recall g
   assert.deepEqual(P.farPicked(list, undefined, 1).length, 1); assert.deepEqual(P.farPicked(list, [], 8), []); assert.deepEqual(P.farPicked(list, ["rogue", "gone"], 8), ["rogue"]);
   assert.deepEqual(P.farArgs("teleport", dm.find((d) => d.entry === "circle"), ["rogue"], false), { node: "tavern", entry: "circle", targets: ["rogue"] });
   assert.deepEqual(P.farArgs("recall", null, ["rogue"], true), { designate: true }); assert.deepEqual(P.farArgs("recall", null, [], false), {});
+  assert.deepEqual(P.farArgs("teleport", { node: "tavern" }, [], false, "very-familiar"), { node: "tavern", choice: "very-familiar" });
+  const rows = P.rowOptions(["very-familiar", "false-destination"], null, (v) => v.toUpperCase()); assert.deepEqual(rows.map((o) => o.on), [true, false, false]); assert.ok(P.rowOptions(["very-familiar"], "very-familiar", (v) => v)[1].on);
   assert.equal(P.farOptions(dm, "tavern").filter((o) => o.on).length, 1); assert.ok(P.farOptions(dm, null)[0].on); assert.ok(P.recallOptions(false)[0].on);
   assert.match(P.worldWords("Teleport", "teleport", dm[0], ["Pip"], false, ""), /with Pip/); assert.match(P.worldWords("Teleport", "teleport", dm[0], [], false, "No."), /No\.$/);
 });

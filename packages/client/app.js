@@ -7,7 +7,7 @@ import { dyingHeroes as restDying, featuresHtml, foeStillUp, initShortRest, long
 import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
 import { bringOf, offers as bringOffers, toggled as bringToggled, bringWords, bringLabel } from './bringaim.js';
 import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
-import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText, farKind, farDests, farOptions, recallOptions, farWho, farPicked, farArgs, worldWords } from './portalaim.js';
+import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText, farKind, farDests, farOptions, recallOptions, farWho, farPicked, farArgs, rowOptions, worldWords } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { drifters, driftMode, driftAct, driftWords, driftCells } from './driftaim.js';
 import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName, placedWords, placeCut, startLook } from './placeaim.js';
@@ -1638,6 +1638,7 @@ function choicesFor() {
   const far = farNow(e, sp);       // #2207 (portalaim.js): where a Teleport or a Word of Recall goes in the world, and who goes
   if (far) {
     groups.push(far.kind === 'recall' ? { id: 'far', label: `What does ${sp.name} do?`, options: recallOptions(far.make) } : { id: 'far', label: `Where does ${sp.name} go?`, options: farOptions(farDests(S), far.dest?.value) });
+    if (far.rows) groups.push({ id: 'farrow', label: `How well does ${e.name} know it? (your word, for this casting)`, options: rowOptions(far.rows, far.row, (v) => choiceLabel('familiarity', v)) });
     if (far.on && !far.make && far.who.length) groups.push({ id: 'farwho', multi: true, label: `Who goes with ${e.name}? (up to ${far.count})`, options: far.who.map((c) => ({ value: c.id, label: c.name, sub: '', on: far.picked.includes(c.id), why: '' })) });
   }
   const list = far?.on ? null : choicesOf(sp);
@@ -1654,9 +1655,10 @@ function farNow(e, sp) {
   if (!kind) return null;
   const bring = kind === 'recall' ? sp.recall.bring : sp.teleport.bring, make = kind === 'recall' && mode.far === 'make', dest = kind === 'teleport' ? farDests(S).find((d) => d.value === mode.far) ?? null : null;
   const who = farWho(S, e, bring), count = bring?.count ?? 0;
-  return { kind, on: kind === 'recall' || !!dest, dest, make, who, picked: farPicked(who, mode.farwho, count), count };
+  const rows = dest && isDM() ? choicesOf(sp) : null, row = rows?.includes(mode.farrow) ? mode.farrow : null;       // the DM alone says how well the caster knows it; a player's word is not read
+  return { kind, on: kind === 'recall' || !!dest, dest, make, who, picked: farPicked(who, mode.farwho, count), count, rows, row };
 }
-const farAct = (f) => castAct(farArgs(f.kind, f.dest, f.picked, f.make));
+const farAct = (f) => castAct(farArgs(f.kind, f.dest, f.picked, f.make, f.row));
 let choicesNow = null, choicesKey = '', menuCloses = 0, showSheet = () => {};      // `showSheet` is set once the menu exists (like foldMenu)
 // New choices to make (an action just armed, or a weapon's owner just tapped) and the menu is not on the sheet: it opens there, at the choices. The menu already open on the sheet is left as it is.
 function openChoices() {
@@ -1674,6 +1676,7 @@ function chooseOption(group, value) {
   else if (group === 'side') { aimRefusal = null; mode.side = value === 'far' ? 'far' : 'near'; }
   else if (group === 'dest') { const d = portalDests(S, selId)[+value]; if (!d || d.here) return toast('That circle is in this place: pick one in another place.'); aimRefusal = null; mode.pdest = { node: d.node, entry: d.entry }; }
   else if (group === 'far') { aimRefusal = null; mode.far = value === 'map' || value === 'home' ? null : String(value); mode.dest = null; mode.bring = []; }       // #2207
+  else if (group === 'farrow') { aimRefusal = null; mode.farrow = value === 'kept' ? null : value; }
   else if (group === 'farwho') {
     const f = farNow(S.entities[selId], SPELLS[mode.id]); if (!f) return;
     aimRefusal = null;

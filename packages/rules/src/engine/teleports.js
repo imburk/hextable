@@ -94,7 +94,7 @@ export function planFar(s, e, sp, a, ctx) {
   // No entry named, and the caster knows the sigil of a circle there: that is where it aims.
   const entry = spot.entry ?? (isBattle(nodeOf(s, a.node)) ? sigilsOf(s, e.id).find((g) => g.node === a.node)?.entry : null) ?? null;
   const row = dm && a.choice !== undefined ? a.choice : familiarityOf(s, e, a.node, entry);
-  row || fail(`${e.name} does not know that place.${dm ? ' Say in the atlas how well it does, or choose it for this casting.' : ''}`);
+  row || fail(`${e.name} does not know that place.${dm ? ' Say how well it does for this casting, or show the players the place in the atlas.' : ''}`);
   return { kind: 'go', row, node: a.node, entry, pin: spot.pin ?? null, at: null, ids };
 }
 

@@ -192,7 +192,10 @@ export function farWho(S, e, bring) {
 }
 // Those who go: the ones picked, or, until anyone is, everyone who could (the first `count`).
 export const farPicked = (who, picked, count) => (Array.isArray(picked) ? picked.filter((id) => who.some((c) => c.id === id)) : who.slice(0, count).map((c) => c.id));
-export const farArgs = (kind, dest, picked, make) => (kind === 'recall' ? (make ? { designate: true } : { ...(picked.length ? { targets: picked } : {}) }) : { node: dest.node, ...(dest.entry ? { entry: dest.entry } : {}), ...(picked.length ? { targets: picked } : {}) });
+// `row`: the DM's word for this one casting (the cast's `choice`), or null for what the table has kept.
+export const farArgs = (kind, dest, picked, make, row = null) => (kind === 'recall' ? (make ? { designate: true } : { ...(picked.length ? { targets: picked } : {}) }) : { node: dest.node, ...(dest.entry ? { entry: dest.entry } : {}), ...(row ? { choice: row } : {}), ...(picked.length ? { targets: picked } : {}) });
+// The DM's choice of how well the caster knows the place: as the table has it (what each knows is kept by the engine), or a row of the outcome table for this casting.
+export const rowOptions = (rows, now, label) => [{ value: 'kept', label: 'As the table has it', sub: '', on: !rows.includes(now), why: '' }, ...rows.map((r) => ({ value: r, label: label(r), sub: '', on: r === now, why: '' }))];
 export function worldWords(name, kind, dest, names, make, why) {
   if (why) return `${name}: ${why}`;
   if (kind === 'recall' && make) return `${name}: this place becomes the sanctuary. Tap the die`;
