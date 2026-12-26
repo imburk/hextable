@@ -90,9 +90,9 @@ export function waitLine(st, owns = () => false, settled = false) {
   if (own.length) parts.push('You are dying: your friends can heal or stabilise you.');
   return parts.join(' ');
 }
-// What a map tap says before it moves a creature, when the move cannot be undone with a step back: a climb down a drop where there is no ladder or stair, or a step onto a pit that is open.
+// What a map tap says before it moves a creature, when the move cannot be undone with a step back: a climb down a drop where there is no ladder or stair, a climb up onto a roof or an upper floor, or a step onto a pit that is open.
 // Lives here only because this file is the pure one the app loads at once (render-three.js is loaded later); the app asks, and a second tap on the same hex sends the move.
-// `ways()` gives the places the creature may reach (`moveOptions`); it is asked only for a tap on a lower floor. Returns the words, or null when the tap is plain.
+// `ways()` gives the places the creature may reach (`moveOptions`); it is asked only for a tap on a lower floor or a higher level. Returns the words, or null when the tap is plain.
 const the = (n) => { const l = String(n).trim().toLowerCase(); return /^(the|a|an)\s/.test(l) ? l : `the ${l}`; };
 export function tapAsk(S, e, to, ways) {
   if (!S?.map || !e?.pos || !to) return null;
@@ -107,11 +107,18 @@ export function tapAsk(S, e, to, ways) {
     if (t) return `Open pit, ${t.effects.find((f) => typeof f.fall === 'number').fall} ft. Tap again`;
   }
   // A drop: a way down more than a step at a time that no ladder or stair makes, which is a climb down a face.
-  if ((e.pos.z ?? 0) - (to.z ?? 0) <= STEP_MAX) return null;
+  // A climb up onto a roof or an upper floor the hero is not on asks too (#2202): a roof drawn over a hidden yard took taps meant for the yard. Stairs and ramps go up a step at a time and ask nothing.
+  const up = (to.z ?? 0) - (e.pos.z ?? 0) > STEP_MAX ? under(S.map, to)?.level : null;
+  if ((e.pos.z ?? 0) - (to.z ?? 0) <= STEP_MAX && (!up || up.id === under(S.map, e.pos)?.level.id)) return null;
   let reach; try { reach = ways(); } catch { reach = null; }
   if (!reach?.has(cellKey(to))) return null;
   const way = [e.pos, ...pathTo(reach, cellKey(to))], rungs = S.map.objects.filter((o) => o.to && objectDef(o)?.connects);
   const joined = (a, b) => rungs.some((o) => [a, b].every((h) => cellCol(h) === cellCol(o.at) || cellCol(h) === cellCol(o.to)));
+  if (up) {
+    if (!way.some((b, i) => i && (b.z ?? 0) - (way[i - 1].z ?? 0) > STEP_MAX && !joined(way[i - 1], b))) return null;
+    const name = String(up.name ?? up.id);
+    return `That is ${/roof/i.test(name) ? 'the roof' : the(name.replace(/\s*\([^)]*\)$/, ''))}, ${to.z - (e.pos.z ?? 0)} ft up. Tap again to climb.`;
+  }
   let feet = 0, end = null;
   for (let i = 1; i < way.length; i++) {
     const a = way[i - 1], b = way[i], dz = (b.z ?? 0) - (a.z ?? 0);
