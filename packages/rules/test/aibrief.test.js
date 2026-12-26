@@ -6,7 +6,8 @@ import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { aiBrief, readPaste, listsOf, STEP_WORDS, TARGET_WORDS, EXAMPLE, PASTE_MAX } from '../../client/aibrief.js';
+import { dryRun } from '../src/content/dryrun.js';
+import { aiBrief, readPaste, listsOf, STEP_WORDS, TARGET_WORDS, EXAMPLE, ZONE_EXAMPLE, ATTACK_EXAMPLE, PASTE_MAX } from '../../client/aibrief.js';
 import { schemaOf } from '../src/content/shapes.js';
 import { STEPS, lintEntry } from '../src/content/schema.js';
 import { readEntry } from '../src/content/reader.js';
@@ -107,4 +108,16 @@ test('a claim of auto that the reading does not bear out is lowered, and one the
   assert.ok(lowered.read.doesNot.length);
   const byHand = judgePaste({ ...structuredClone(EXAMPLE), effects: [...EXAMPLE.effects, { manual: 'Grass catches fire.' }] }, 'ashes');
   assert.match(byHand.problems.join(' '), /marked auto but contains a manual step/);
+});
+
+test('the brief explains a zone and an attack roll, and its example of each passes the linter and reads as the engine plays it', () => {
+  const text = aiBrief({ schema });
+  for (const e of [ZONE_EXAMPLE, ATTACK_EXAMPLE]) {
+    assert.ok(text.includes(JSON.stringify(e)), e.name);
+    assert.deepEqual(lintEntry('spells', structuredClone(e), { pack: 'example' }), [], e.name);
+    assert.deepEqual(readEntry('spell', structuredClone(e)).doesNot, [], e.name);
+    const run = dryRun('spell', structuredClone(e), { runs: 3 });
+    assert.ok(run.ok && run.ran && run.repeated.avgDamage > 0, `${e.name}: ${run.problems ?? run.summary.text}`);
+  }
+  for (const word of [...schema.$defs.zone.properties.on.items.enum, '"attack": "ranged"', '"kind": "spell"', 'zone.effects']) assert.ok(text.includes(word), word);
 });

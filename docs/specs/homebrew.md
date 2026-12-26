@@ -1357,6 +1357,15 @@ smoke run is in the pass `homebrew-choice`, since a pass of its own needs a job 
 - **The data** is the pasted text itself: it folds under "Advanced: show data" once it reads.
 - Spells only. Nothing is kept on the device until Approve.
 
+## Build notes: zone spells (#2201)
+
+- **The Zone card** asks when the area works with ticks in plain words (`zone.on`, and `zone.atCast`), shown at once; a new zone starts with entering, ending a turn there, `once: "turn"` and `atCast`. The
+  words for the closed values and the labels and lines of explanation are `PLAIN` and `WORDS` in `homebrewcards.js`. `zone.on`, `once`, `with` and `anchor` are closed lists in the schema (`shapes.js`).
+- **The reading** of a zone with its own `effects` and no `atCast` does not print the spell's own list: the engine casts it on nobody. Only the steps done once for a cast (a note for the DM, the ground, a wall) are printed.
+- **Try it** plays the zone once after the cast (`playZone`, `dryrun.js`): the first of the zone's `on` words, by a fresh foe, or by a hurt friend for a zone that only heals. Its events are counted with the cast's, and the
+  average says so. It goes through `apply()` (the DM sets the creature down, then it walks, or turns are ended), inside `DRYRUN_LIMITS`.
+- **The brief** (`aibrief.js`) explains zones and attack rolls, with an example of each that the test lints and dry-runs.
+
 ## Risks
 
 - **The scoped registry is a workaround, not a design.** It is the cheapest way
