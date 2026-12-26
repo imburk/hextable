@@ -308,3 +308,14 @@ test("an aura's condition immunity tells players what they see, never whose aura
   assert.ok(seen.some((e) => e.type === "note" && e.id === "m1" && e.text === "Immune to Frightened"));
   assert.doesNotMatch(JSON.stringify([seen, view(r.t, PAT), describeStep({ type: "feature", actor: "hero", feature: "abjure-foes", target: "m1" }, r.x.events, before, r.t).shown]), /"evil"|Sir Hidden/);
 });
+
+// #2198: the refusals of a form with no room name it with "a" or "an" as it is said.
+test("a form there is no room for is named with its article: an Elk, a Brown Bear", () => {
+  const taken = field(druid(10));
+  ok(apply(taken, { type: "place", actor: "rogue", to: { q: 1, r: 0 } }, DM));
+  no(apply(taken, { type: "feature", actor: "hero", feature: "wild-shape", form: "elk" }, DM), /^Someone is in the way of Ven becoming an Elk\.$/);
+  no(apply(taken, { type: "feature", actor: "hero", feature: "wild-shape", form: "brown-bear" }, DM), /becoming a Brown Bear\.$/);
+  const tight = field(druid(10));
+  for (const [k, t] of Object.entries(tight.map.levels[0].tiles)) if (k !== "0,0") t.t = "rock";
+  no(apply(tight, { type: "feature", actor: "hero", feature: "wild-shape", form: "elk" }, DM), /^There isn't room for an Elk there\.$/);
+});
