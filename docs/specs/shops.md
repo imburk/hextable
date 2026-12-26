@@ -1025,6 +1025,14 @@ and marks the proposal "(design choice, lead's proposal)" for the owner to confi
     map in play" means (a scene is open, or the table is on a navigation node), which
     is the lead's proposal.
 
+## Build notes: #2200 (what is bought can be used)
+
+- **Readying.** `equip` also takes a plain weapon: `{ actor, item: a name in gear, on: true }` moves one of it ("Dagger x2" leaves "Dagger") to `sheet.weapons`, and `{ actor, item: the weapon's id, on: false }` moves it back. The sheet is made again, so its attacks and the Hands row follow. The rules are `weaponChange` and `movedWeapon` in `weapons.js`, which the Items tab, the storefront and the engine all ask.
+- **It costs nothing, in a fight or out.** The SRD's cost is on equipping: "You can either equip or unequip one weapon when you make an attack as part of this action", and "Equipping a weapon includes drawing it from a sheath or picking it up" (SRD 5.2.1, the Attack action). That is `wield`, which keeps its price. Readying only says which of the carried weapons are at hand to be drawn; the SRD gives that no step of its own. So that it is no way round `wield`, a weapon in hand is not put away in a fight: it is stowed first.
+- **Refused:** a name that is no weapon of the pack, a creature in a form, a weapon ready already, more than twelve attacks, and putting away a weapon that lies where it was dropped.
+- **A starting kit that lists a readied weapon** (the ready-made heroes' `gear`) is read as that weapon, not as a spare: putting it away adds no second one.
+- **The purse** is a Coins line on the character sheet, on a player's own characters and on every one for the DM: a player is shown no coins they were not shown before.
+
 ## Adventure modules
 
 A market pack can also reach a table inside an adventure module, through the same linter and import: see [adventure-module.md](adventure-module.md) (Decision 2 and "Where this spec changes or meets existing specs", item 3).
