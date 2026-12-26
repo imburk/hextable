@@ -211,10 +211,10 @@ test('what is typed survives a redraw, and a card another table sees never holds
   assert.equal(JSON.stringify(card(s)).includes('asks'), false, 'the facts are read when a card is drawn, never saved with it');
 });
 
-test('the files: the buttons send only harm, mend, condition and todoDone; they are finger-sized; the page loads the card styles', () => {
+test('the files: the buttons send only harm, mend, condition, todoDone and a trap set safe; they are finger-sized; the page loads the card styles', () => {
   const js = readFileSync(join(here, '../todo.js'), 'utf8'), css = readFileSync(join(here, '../todo.css'), 'utf8');
   const sent = [...js.matchAll(/act\(\{ type: '(\w+)'/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(sent)].sort(), ['condition', 'harm', 'mend', 'setAc', 'todoDone']);
+  assert.deepEqual([...new Set(sent)].sort(), ['condition', 'harm', 'mend', 'setAc', 'setObject', 'todoDone']);      // setObject: a trap the party knows of, set safe from its note (#2210)
   assert.doesNotMatch(js, /Math\.random/);
   for (const sel of ['.todo-act', '.todo-done', '.todo-chips button, .todo-seg button']) assert.match(css.match(new RegExp(`${sel.replace(/[.,\s]/g, (c) => `\\${c === ' ' ? 's' : c}`)} \\{[^}]*\\}`))?.[0] ?? css, /min-height: (44|48)px/, sel);
   assert.match(readFileSync(join(here, '../index.html'), 'utf8'), /todo\.css/);

@@ -1299,10 +1299,10 @@ function onUpdate(state, events, fresh) {
     for (const t of ch.takes) { takesLead.add(t.ev); const l = S.entities[t.id]; if (l && !mine(l) && ch.left.some((id) => S.entities[id] && mine(S.entities[id]))) toast(takesLeadWords(shownName(S, l)), true, 4500); } }
   { const say = GM.stoppedWords(events, (id) => (T.solo || !isDM()) && mine(S.entities[id])); if (say) toast(say, true); }      // #1908: followers left behind by a leader who fell or walked on: said once, to the player who leads (the DM's own desk has the log)
   { const lost = (events ?? []).filter((ev) => ev?.type === 'follow' && !ev.leader && ev.why && ev.was !== undefined && S.entities[ev.id] && (T.solo || !isDM()) && mine(S.entities[ev.id]) && !(S.entities[ev.was] && mine(S.entities[ev.was])));       // #2010: a follower's "stops following" is told to the player of the follower (the leader's player has the line above)
-    if (lost.length) toast(lost.map((ev) => describe(ev)?.[0]).filter(Boolean).join(' '), true, 4500); }
+    if (lost.length) toast([...lost.map((ev) => describe(ev)?.[0]).filter(Boolean), GM.helpWords(S, lost)].filter(Boolean).join(' '), true, GM.helpWords(S, lost) ? 9000 : 4500); }
   { const solo = T.solo || !isDM(), walked = solo || (lastMove && Date.now() - lastMove.at < 8000);       // #2180: whoever leads (the DM too, for a walk just sent from here) is told who dropped off and why
     const gone = walked ? GM.toldStops(events, (id) => !!S.entities[id] && mine(S.entities[id]), solo) : [];
-    if (gone.length) sayWalk(gone.map((ev) => describe(ev)?.[0]).filter(Boolean).join(' ')); }
+    if (gone.length) sayWalk([...gone.map((ev) => describe(ev)?.[0]).filter(Boolean), GM.helpWords(S, gone)].filter(Boolean).join(' ')); }      // #2210: and once, what gets them past a trap
   if (setSay) toast(setSay, true, 4500);
   TL.setPace(pace());
   if (first) {
@@ -3711,7 +3711,7 @@ function partyTap(asked, hex, at) {
 let walkSaid = null;
 function sayWalk(words) {
   if (walkSaid && Date.now() - walkSaid.at < 2500) words = walkSaid.words = `${walkSaid.words} ${words}`.trim();
-  toast(words, true, 5000);
+  toast(words, true, words.length > 160 ? 9000 : 5000);
 }
 $('cam-fly').onclick = () => { const e = S?.entities[selId]; if (e && !skipping()) flyOpen(e); };
 let topDown = null;       // as the Party button's (#1919): a tap beside the button that the touch adjustment moved onto it was a tap on the map

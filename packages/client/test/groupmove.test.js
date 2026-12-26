@@ -309,3 +309,33 @@ test('app.js: the walk says who stays, takes the tap\'s own space, and says of a
   assert.match(src, /sayWalk\(GM\.stayWords\(p\.stays, /);       // #2180: one toast with who dropped off
   assert.ok(src.includes("if (raw.none && mode.kind === 'party' && pastTap(S.entities[mode.id], raw0)) return;"));
 });
+
+// #2210: a dart plate everyone knows of, or spotted pits, on the only way: the words say what helps.
+const passage = (def, state, leaderAt) => {
+  const s = floor(run(0, 12, 0), [['fighter', leaderAt, 0], ['rogue', 3, 0], ['cleric', 2, 0], ['wizard', 1, 0]]);
+  s.map.objects = [{ id: 'trap', def, level: 'ground', at: { q: 5, r: 0 }, state }];
+  return s;
+};
+
+test('a spotted pit on the only way refuses the walk, and the refusal says what helps', () => {
+  const s = passage('hidden-pit', 'found', 4), p = G.plan(s, s.entities.fighter, { q: 9, r: 0, z: 0 }, DM);
+  assert.deepEqual(p.actions, []);
+  assert.match(p.why, /^Can't get there\..*set the Hidden Pit wedged shut \(DM tools > Map, sight and light > Doors, gates and traps\), or each hero walks alone\.$/);
+  assert.equal(s.map.objects[0].state, 'found', 'asked on a copy');
+  s.map.objects = [];
+  const no = G.plan(s, s.entities.fighter, { q: 40, r: 0, z: 0 }, DM);
+  assert.ok(no.why && !/each hero/.test(no.why), 'a refusal no trap makes says no more');
+});
+
+test('followers stopped by a dart plate are told once what helps', () => {
+  const s = passage('poisoned-darts', 'found', 8);
+  ok(apply(s, { type: 'partyFollow', leader: 'fighter' }, DM));
+  const r = apply(s, { type: 'move', actor: 'fighter', to: { q: 11, r: 0, z: 0 } }, DM);
+  ok(r);
+  assert.ok(r.events.filter((e) => e.type === 'follow' && !e.leader && e.why === 'the way is perilous').length > 1);
+  assert.equal(G.helpWords(s, r.events), 'To get past: the DM can set the Poisoned Darts disarmed (DM tools > Map, sight and light > Doors, gates and traps), or each hero walks alone.');
+  assert.equal(G.helpWords(s, []), '');
+  assert.deepEqual(G.trapsNamed(s, 'Poisoned Darts').map((o) => o.id), ['trap']);
+  s.map.objects[0].state = 'safe';
+  assert.deepEqual(G.trapsNamed(s, 'Poisoned Darts'), []);
+});

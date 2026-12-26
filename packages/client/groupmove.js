@@ -8,6 +8,7 @@
 import { aloft, apply, moveOptions, ownerOf, up } from './shared/engine.js';
 import { gridOf } from './shared/grid.js';
 import { FT, under } from './shared/space.js';
+import { objectDef, plainName } from './shared/walls.js';
 
 const byMarch = (a, b) => (a.march ?? Infinity) - (b.march ?? Infinity);
 const parties = (S) => Object.values(S.entities).filter((x) => x.side === 'party' && !x.dead && x.pos).sort(byMarch);
@@ -105,6 +106,36 @@ export function stayWords(stays, name, leader) {
   }).join(' ');
 }
 
+// #2210: a trap everyone knows of strands the party, and these say what helps: the DM sets it safe ("disarmed", a pit "wedged shut"), or each hero walks alone.
+export const TRAP_PANEL = 'DM tools > Map, sight and light > Doors, gates and traps';
+// The traps the party knows of that can still be set safe: a thing with a `safe` state that is in neither that nor a hidden one (a player's view holds no hidden one).
+export const knownTraps = (S) => (S?.map?.objects ?? []).filter((o) => { const d = objectDef(o); return !!d?.states.safe && !!d.triggers?.length && o.state !== 'safe' && !d.states[o.state]?.hidden; });
+export const trapsNamed = (S, name) => knownTraps(S).filter((o) => [plainName(o, o.name), objectDef(o).name].includes(name));
+export function trapWords(S, name) {
+  const found = trapsNamed(S, name), state = objectDef(found[0] ?? {})?.states.safe.name ?? 'safe';
+  return `To get past: the DM can set ${name ? `the ${name}` : 'the trap'} ${state} (${TRAP_PANEL}), or each hero walks alone.`;
+}
+// Once for the followers of an update that stopped because the way is perilous or dangerous; '' for none, or where what bars the way is a spell's area.
+export function helpWords(S, events) {
+  const stopped = (events ?? []).filter((ev) => ev?.type === 'follow' && !ev.leader && (ev.why === 'the way is perilous' || ev.why === 'the way is dangerous') && ev.hazard !== 'a lasting effect');
+  return stopped.length ? trapWords(S, stopped.find((ev) => ev.hazard)?.hazard) : '';
+}
+// A walk refused that would go with the known traps set safe is refused for them: the engine's words and then what helps. Asked on copies; nothing is sent.
+function barredBy(S, actions, who) {
+  const traps = knownTraps(S);
+  if (!traps.length) return '';
+  const goes = (skip) => {
+    const copy = structuredClone({ ...S, timeline: [] });
+    for (const o of copy.map.objects) if (traps.some((t) => t.id === o.id) && o.id !== skip) o.state = 'safe';
+    return actions.every((a) => apply(copy, a, { role: who.role, userId: who.userId }).ok);
+  };
+  try {
+    if (!goes()) return '';
+    const one = traps.find((t) => !goes(t.id)) ?? traps[0];      // the one the way cannot do without
+    return trapWords(S, plainName(one, one.name));
+  } catch { return ''; }
+}
+
 // The actions for walking the party to `to` behind `leader`, each checked in turn on a copy of the state (a copy that cannot be run, as a
 // player's view may be, is no answer: the actions go and the table decides). { actions, why, stays }: `why` is the engine's refusal, with no
 // actions; `stays` is who is left where they are (`stayPut`). A player cannot stop another player's hero that already follows: that one walks,
@@ -141,7 +172,9 @@ export function plan(S, leader, to, who, asked = null) {
     }
   }
   add({ type: 'move', actor: leader.id, to: at });
-  return why ? { actions: [], why, stays: [] } : { actions, why, stays };
+  if (!why) return { actions, why, stays };
+  const help = barredBy(S, actions, who);
+  return { actions: [], why: help ? `${why} ${help}` : why, stays: [] };
 }
 
 // What the hint bar says while the control waits for a hex.
