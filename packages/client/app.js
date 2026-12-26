@@ -1651,7 +1651,7 @@ function choicesFor() {
 }
 // #2207: what the armed spell does across the world, or null: { kind, on (it goes to a place, not to a space on this map), dest, make (Word of Recall makes a sanctuary), who, picked, count }.
 function farNow(e, sp) {
-  const kind = e && mode.kind === 'spell' && !mode.item && !mode.again ? farKind(S, sp) : null;
+  const kind = e && mode.kind === 'spell' && !mode.again ? farKind(S, sp) : null;
   if (!kind) return null;
   const bring = kind === 'recall' ? sp.recall.bring : sp.teleport.bring, make = kind === 'recall' && mode.far === 'make', dest = kind === 'teleport' ? farDests(S).find((d) => d.value === mode.far) ?? null : null;
   const who = farWho(S, e, bring), count = bring?.count ?? 0;

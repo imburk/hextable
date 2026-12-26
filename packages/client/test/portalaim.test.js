@@ -328,3 +328,12 @@ test("Teleport names a place the viewer knows and those who go; Word of Recall g
   assert.equal(P.farOptions(dm, "tavern").filter((o) => o.on).length, 1); assert.ok(P.farOptions(dm, null)[0].on); assert.ok(P.recallOptions(false)[0].on);
   assert.match(P.worldWords("Teleport", "teleport", dm[0], ["Pip"], false, ""), /with Pip/); assert.match(P.worldWords("Teleport", "teleport", dm[0], [], false, "No."), /No\.$/);
 });
+
+test("a Teleport or a Word of Recall from a scroll is armed, so that the sheet asks where; with no world it is sent as before (#2207)", async () => {
+  const { itemRows } = await imp("actionpanel.js");
+  for (const [w, s] of [[true, game()], [false, newGame(3)]]) for (const spell of ["teleport", "word-of-recall"]) {
+    const e = s.entities[spell === "teleport" ? "wizard" : "cleric"]; e.sheet.items = [{ id: "sc", item: "spell-scroll", spell }];
+    const r = itemRows(s, e).uses.find((x) => x.spell === spell);
+    assert.equal(r.aimed, w, `${spell}, ${w ? "a" : "no"} world`); assert.equal(r.why, "");
+  }
+});

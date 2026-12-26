@@ -1804,7 +1804,7 @@ function castSpell(s, a, ctx, ev, item) {
     } else a.reverse === undefined || fail(`${sp.name} has nothing to reverse.`);
     // A colour (#1358, Faerie Fire's blue, green or violet) may be left out: saved games, the AI and a cast made before the choice existed name none, and the outline is then as it was before (resolve.js `outlineObjects`).
     // A Teleport to a place of the world (`node`, engine/teleports.js): how well the caster knows it is the table's to say, not the caster's. Only the DM may choose it for one casting.
-    const unasked = pick?.of === 'familiarity' && a.node !== undefined && (ctx.role !== 'dm' || a.choice === undefined);
+    const unasked = pick?.of === 'familiarity' && a.node !== undefined && sp.def.effects.some((st) => st.node === true) && (ctx.role !== 'dm' || a.choice === undefined);
     if (pick && pick.of !== 'ward' && !unasked && !(pick.of === 'colour' && a.choice === undefined)) (pick.from ?? CHOICES[pick.of]).includes(a.choice) || fail(chooseWords(pick, sp.name));
     // A zone may spare creatures the caster names (Spirit Guardians): `a.spare`.
     const zoneDef = sp.def.zone;

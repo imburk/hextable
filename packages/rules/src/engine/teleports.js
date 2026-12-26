@@ -6,7 +6,7 @@
 //  - `takeFar`, called once after every action's handler (engine/crossing.js, `crossOver`), moves them, or tells the DM what the roll was and that nobody has been moved. `s.teleporting` is empty between actions.
 //
 // Out of a fight: when nobody of the party who can still fight stays, the fight ends and the table goes with them; when some stay, those who go leave the order and the fight goes on without them (`placeIn`, the table stays).
-import { gridOf, key } from '../grid.js';
+import { col, gridOf, key } from '../grid.js';
 import { FT, under } from '../space.js';
 import { unknown } from '../vision.js';
 import { DiceError } from '../rng.js';
@@ -14,8 +14,9 @@ import { goingWith, isBattle, nodeOf, parkedOf, pinOf, placeName } from '../plac
 import { hasWorld, knownOf, sigilsOf } from '../known.js';
 import { dying, fail, fighters, inFight, living, partyOf, RuleError, up } from './shared.js';
 import { creatures } from './world.js';
+import { incapacitated } from '../modifiers.js';
 import { outOfOrder } from './companionsteps.js';
-import { advanceTurn, checkEnd, KIT } from './resolve.js';
+import { advanceTurn, checkEnd, endEncounter, KIT } from './resolve.js';
 import { arrive, landingSpots, placeIn } from './travel.js';
 import { LINK_MINUTES, setSanctuary, spotNamed } from './knowing.js';
 
@@ -53,7 +54,7 @@ function travellers(s, e, name, w, a, dm) {
       !holding || pinOf(s, c.id) === pinOf(s, e.id) || fail(`${c.name} is not where ${e.name} is.`);
       if (dm) continue;
       c.side === 'party' || c.bond?.to === e.id || fail(`${c.name} does not go with ${e.name} unless the DM says it is willing. Ask the DM, who can cast it for you.`);
-      up(c) && !c.cond?.unconscious || fail(`${c.name} cannot say whether it is willing. Ask the DM, who can cast it for you.`);
+      up(c) && !incapacitated(c) || fail(`${c.name} cannot be willing: it is unconscious or incapacitated. Ask the DM, who can cast it for you.`);      // as within a map (world.js `carryPlan`)
     }
   }
   const g = goingWith(s.entities, [e.id, ...ids]);
@@ -139,14 +140,16 @@ export function takeFar(s, ev, ctx) {
     return tell(`${row}: Off Target.${hurt} They appear ${f.miles} miles ${f.dir} of it.${nearText(s, f)} ${send}`);
   }
   if (f.row) tell(`${row}: On Target.${hurt}`);
+  // What stands in the way of an arrival, or that something does, is the DM's to know; the players are told that they are still here.
+  const notYet = () => { if (!unknown(s, e)) ev.push({ type: 'note', id: e.id, text: `${e.name}'s ${f.name} has not taken anyone anywhere yet: the DM settles it` }); };
   const node = nodeOf(s, f.node), here = f.node === s.place, party = ids.some((id) => s.entities[id].side === 'party');
   try {
     if (here && !s.map.holding) return sameMap(s, e, ids, f, ev);
     const map = isBattle(node) && !here && !parkedOf(s, f.node) && typeof ctx?.nodeMap === 'function' ? ctx.nodeMap(f.node) : undefined, lent = map === undefined ? {} : { map };
-    const from = s.place, stays = s.encounter ? partyOf(fighters(s).filter((x) => !ids.includes(x.id))).filter((x) => x.side === 'party' && (up(x) || dying(x))) : [];
+    const from = s.place, stays = s.encounter ? staying(s, ids) : [];
     if (here || !party || stays.length) {
       // Nobody can see a creature the party does not know of leave the order, and its place there would tell them something was: the DM's.
-      if (s.encounter && ids.some((id) => inFight(s, id) && unknown(s, s.entities[id]))) return tell(`${all} would be gone to ${place}, and the party does not know of ${ids.length > 1 ? 'all of them' : e.name}: the engine takes nobody unseen out of a fight. End the fight, then place ${ids.length > 1 ? 'them' : 'it'} there.`);
+      if (s.encounter && ids.some((id) => inFight(s, id) && unknown(s, s.entities[id]))) { notYet(); return tell(`${all} would be gone to ${place}, and the party does not know of ${ids.length > 1 ? 'all of them' : e.name}: the engine takes nobody unseen out of a fight. End the fight, then place ${ids.length > 1 ? 'them' : 'it'} there.`); }
       let turn = false;
       const known = ids.map((id) => s.entities[id]).filter((x) => x.side !== 'party' && !unknown(s, x));
       placeIn(s, { who: ids, node: f.node, entry: f.at ? null : f.entry, pin: f.pin }, ctx, ev, { ...lent, at: f.at, leave: (going) => { turn = leaveFight(s, going); } });
@@ -159,6 +162,7 @@ export function takeFar(s, ev, ctx) {
   } catch (err) {
     // As for a portal's crossing (crossing.js, `through`): what stands in the way there is the DM's to know. Dice `roll` will not throw go on up, and the game is put back.
     if (!(err instanceof RuleError) || err instanceof DiceError) throw err;
+    notYet();
     tell(`${all} could not be taken to ${place}: ${err.message} They stay where they were. Send them there when that is settled.`);
   }
 }
@@ -182,5 +186,26 @@ function sameMap(s, e, ids, f, ev) {
   const step = { teleport: 'sanctuary', name: f.name }, rest = ids.filter((id) => id !== e.id);
   const was = key(e.pos);
   KIT.teleport(s, e, step, r.spots[0], ev, true);
-  if (key(e.pos) !== was || was === key(r.spots[0])) KIT.bringAlong(s, e, step, rest.map((id, i) => ({ c: s.entities[id], at: r.spots[i + 1] })), ev);
+  if (key(e.pos) === was && was !== key(r.spots[0])) return;        // stopped (a Magic Circle, Hallow): nobody goes, and that was told
+  KIT.bringAlong(s, e, step, rest.map((id, i) => ({ c: s.entities[id], at: r.spots[i + 1] })), ev);
+  const party = ids.map((id) => s.entities[id]).filter((x) => x.side === 'party').map((x) => x.name);
+  if (e.side === 'party') ev.push({ type: 'note', id: e.id, text: `${names(party)} ${party.length > 1 ? 'arrive' : 'arrives'} at the sanctuary of ${e.name}` });
+  outOfArena(s, ids, f.name, ev);
 }
+// Those a sanctuary on the same map set down beyond the arena of the fight they were in are out of it, as those who go to another place are: the arena is locked, so they could do nothing there on their turns (a Teleport to
+// a space beyond the arena is refused when it is cast, as Dimension Door is: world.js `roomAt`). They may walk
+// back in, which joins it again (movement.js). When nobody of the party who is up or dying is left in it, it ends.
+function outOfArena(s, ids, name, ev) {
+  if (!s.encounter) return;
+  const out = ids.filter((id) => own(s.entities, id) && inFight(s, id) && !s.encounter.arena[col(s.entities[id].pos)]), going = out.filter((id) => !unknown(s, s.entities[id]));
+  for (const id of out) if (!going.includes(id)) ev.push({ type: 'manual', actor: null, name, partial: true, text: `${s.entities[id].name} teleported out of the arena, and the party does not know of it: the engine leaves it in the order, so that the players learn nothing.` });
+  if (!going.length) return;
+  const left = going.map((id) => s.entities[id]).filter((x) => x.side === 'party');
+  if (left.length) ev.push({ type: 'note', id: left[0].id, text: `${names(left.map((x) => x.name))} ${left.length > 1 ? 'are' : 'is'} out of the fight` });
+  if (left.length && !staying(s, going).length) return endEncounter(s, ev, 'ended');
+  const turn = leaveFight(s, going);
+  checkEnd(s, ev);
+  if (s.encounter && turn) advanceTurn(s, ev);
+}
+// The party's creatures who are up or dying and stay in the fight when `ids` go.
+const staying = (s, ids) => partyOf(fighters(s).filter((x) => !ids.includes(x.id))).filter((x) => x.side === 'party' && (up(x) || dying(x)));

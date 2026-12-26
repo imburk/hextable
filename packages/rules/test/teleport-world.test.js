@@ -228,7 +228,7 @@ test("who goes: eight and no ninth, within 10 feet, willing; a companion counts 
   const pl = playerNode(s, "tavern");
   bad(s, { node: pl, targets: [g] }, /unless the DM says it is willing/, PAT);
   s.entities.fighter.hp = 0;
-  bad(s, { node: pl, targets: ["fighter"] }, /cannot say whether it is willing/, PAT);
+  bad(s, { node: pl, targets: ["fighter"] }, /cannot be willing/, PAT);
   s.entities.rogue.pos = { ...s.entities.rogue.pos, q: s.entities.rogue.pos.q + 9 };
   bad(s, { targets: ["rogue"] }, /away|reach|no clear|between/i);
   // Another player's character is of the party's side: it goes when it is named (Decision 9). The DM's own casting is the DM's word for the rest.
@@ -355,6 +355,64 @@ test("Word of Recall within the sanctuary's own map moves them there, in a fight
   assert.equal(G.dist(s.entities.cleric.pos, at), 0); assert.equal(s.place, "keep");
   assert.match(recall(s, { targets: ["fighter", "rogue", "wizard", "a", "b", "c"] }).error, /up to 5/);
 });
+// ---------- beyond the arena of a fight, on the same map ----------
+// A fight at the keep whose arena is a few cells about the wizard, a free cell far outside it, and the turn the wizard's or the cleric's.
+function lockedFight(seed, turn) {
+  const s = game(seed); s.entities.cleric.spells = ["word-of-recall"];
+  const g = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: near(s, s.entities.wizard.pos, 4) }, DM)).events[0].id;
+  ok(apply(s, { type: "startEncounter", center: s.entities.wizard.pos }, DM));
+  const G = gridOf(s.map), c = s.entities.wizard.pos;
+  for (const k of Object.keys(s.encounter.arena)) { const [q, r] = k.split(",").map(Number); if (G.dist({ q, r }, c) > 2) delete s.encounter.arena[k]; }
+  for (let i = 0; i < 12 && s.encounter.order[s.encounter.turn].id !== turn; i++) ok(apply(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }, DM));
+  const busy = Object.values(s.entities).map((e) => `${e.pos.q},${e.pos.r}`);
+  const far = Object.keys(s.map.levels[0].tiles).map((k) => { const [q, r] = k.split(",").map(Number); return { q, r }; })
+    .filter((h) => G.dist(h, c) >= 6 && !busy.includes(`${h.q},${h.r}`));
+  return { s, g, far };
+}
+const inOrder = (s) => s.encounter.order.map((o) => o.id);
+test("Word of Recall on the same map, out of the arena: those who go leave the order, the fight goes on, and the arena does not hold them", () => {
+  const { s, far } = lockedFight(3, "cleric"), at = far[0];
+  s.world.sanctuary = { cleric: { node: "keep", at: { ...at, z: 0, level: s.map.levels[0].id } } };
+  const r = ok(recall(s, { targets: ["fighter"] }, PAT));
+  assert.ok(s.encounter); assert.ok(!inOrder(s).some((id) => ["cleric", "fighter"].includes(id))); assert.ok(inOrder(s).includes("rogue"));
+  assert.ok(gridOf(s.map).dist(s.entities.cleric.pos, at) <= 1);
+  assert.notEqual(s.encounter.order[s.encounter.turn]?.id, "cleric");
+  const seen = json(viewEvents(r.events, s, PAT)); assert.match(seen, /arrive at the sanctuary of/); assert.match(seen, /out of the fight/);
+  const G = gridOf(s.map), step = G.range(s.entities.cleric.pos, 1).find((h) => G.dist(h, s.entities.cleric.pos) === 1 && !s.encounter.arena[`${h.q},${h.r}`] && apply(structuredClone(s), { type: "move", actor: "cleric", to: h }, PAT).ok);
+  assert.ok(step, "the cleric can walk");
+});
+test("Word of Recall on the same map with all of the party: the fight ends", () => {
+  const { s, g, far } = lockedFight(3, "cleric"), at = far[0], c = s.entities.cleric.pos, room = [0, 1, 2, 3, 4, 5].map((i) => near(s, c, i)).filter((h) => h.q !== undefined);
+  ["fighter", "rogue", "wizard"].forEach((id, i) => { s.entities[id].pos = { ...room[i], z: c.z }; });
+  s.world.sanctuary = { cleric: { node: "keep", at: { ...at, z: 0, level: s.map.levels[0].id } } };
+  const r = ok(recall(s, { targets: ["fighter", "rogue", "wizard"] }));
+  assert.equal(s.encounter, null); assert.ok(s.entities[g]); assert.ok(r.events.some((e) => e.type === "encounterEnd" && e.result === "ended"));
+});
+test("Teleport to a space beyond the arena is refused, and nothing is spent: nobody is left in the order out there", () => {
+  const { s, far } = lockedFight(3, "wizard");
+  bad(s, { node: undefined, choice: "permanent-circle", hex: far[0] }, /The arena is locked until the fight ends/);
+  bad(s, { node: undefined, choice: "permanent-circle", hex: far[0], targets: ["cleric"] }, /The arena is locked until the fight ends/);
+});
+test("one who is Stunned cannot be willing for a player's cast, across the world as within the map; the DM's cast is the DM's word", () => {
+  const s = game(); know(s, "very"); s.entities.fighter.owner = "pat"; ok(apply(s, { type: "condition", actor: "fighter", condition: "stunned", on: true }, DM));
+  for (const extra of [{ node: playerNode(s, "tavern") }, { node: undefined, choice: "very-familiar", hex: near(s, s.entities.wizard.pos, 5) }]) bad(s, { ...extra, targets: ["fighter"] }, /cannot be willing: it is unconscious or incapacitated/, PAT);
+  assert.ok(tele(s, { choice: "permanent-circle", targets: ["fighter"] }).ok); assert.equal(s.place, "tavern");
+});
+test("an arrival that is refused: the players are told it has taken nobody anywhere yet, and not why", () => {
+  const s = game(); know(s, "very");
+  const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "teleport", slot: 7, node: "tavern", choice: "permanent-circle" }, DM)), seen = viewEvents(r.events, s, PAT);
+  assert.equal(s.place, "keep"); assert.ok(seen.some((e) => e.type === "note" && /has not taken anyone anywhere yet: the DM settles it/.test(e.text))); assert.doesNotMatch(json(seen), /tavern|Kettle/i);
+});
+test("a homebrew teleport with a familiarity and no `node` still wants its choice, whatever place the cast names", () => {
+  const def = { ...structuredClone(SPELLS.teleport.def), id: "hb-hop", name: "Hop", source: "Homebrew" }; delete def.effects[0].node;
+  const s = game(); SPELLS["hb-hop"] = { ...SPELLS.teleport, id: "hb-hop", name: "Hop", def };
+  try {
+    s.entities.wizard.spells = ["hb-hop"];
+    const r = apply(s, { type: "cast", actor: "wizard", spell: "hb-hop", slot: 7, node: "tavern" }, DM);
+    assert.equal(r.ok, false); assert.match(r.error, /familiarity/i);
+  } finally { delete SPELLS["hb-hop"]; }
+});
+
 test("the DM sets a sanctuary and takes it away; one at an entry or a pin; a table with no world keeps the spell by hand", () => {
   const s = game();
   ok(apply(s, { type: "atlasEdit", op: "known", do: "sanctuary", who: "cleric", node: "tavern", entry: "door" }, DM));
