@@ -11,6 +11,7 @@ import { classesOf, derive, itemName, itemReady, missingOf, missingSpeciesOf, sw
 import { fail, featOf, hbId, hpOpts, living, RuleError } from './shared.js';
 import { fitsOn } from './world.js';
 import { effectsOf, endEffect } from '../durations.js';
+import { FORM_FIELDS, WHOLE_FIELDS } from '../forms.js';
 
 // A creature now in Heavy armor (its sheet or record changed) ends what it can't keep up in it: a
 // feature's lasting effect whose action is `unless: 'heavy'` (Rage: "it ends early if you don Heavy armor").
@@ -356,21 +357,21 @@ function tidySwitches(sheet) {
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // Turn an item of a built character on or off, in the middle of anything: only what the change alters is laid over the creature (its attacks, its features and
-// numbers, as `derive` gives them before and after), so what play has done to it (a size, a breath held, a resource spent) stands. Not while in a form.
+// numbers, as `derive` gives them before and after), so what play has done to it (a size, a breath held, a resource spent) stands. In a form, what the form
+// replaced is changed where the form keeps it (`form.kept`, `form.absent`), so it is right when the form ends.
 export function setSwitch(s, e, key, on, ev) {
   const sheet = structuredClone(e.sheet), x = sheet.items.find((y) => y.id === key);
   if (on) x.active = true; else delete x.active;
   const problems = newProblems(e.sheet, sheet);
   problems.length === 0 || fail(`That can't be done. ${problems[0]}`);
-  if (!e.form) {
-    const made = (from) => makeEntity(derive(from, { ...hpOpts(s), lost: e.abilLost }).record, { id: e.id, kind: 'pc', side: e.side, pos: e.pos });
-    const was = made(e.sheet), now = made(sheet);
-    for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
-      if (same(was[k], now[k]) || k === 'hp' || k === 'hands' || k === 'uses') continue;
-      if (k === 'maxHp') { e.maxHp = Math.max(1, e.maxHp + now.maxHp - was.maxHp); e.hp = Math.min(e.hp, e.maxHp); }
-      else if (now[k] === undefined) delete e[k];
-      else e[k] = now[k];
-    }
+  const made = (from) => makeEntity(derive(from, { ...hpOpts(s), lost: e.abilLost }).record, { id: e.id, kind: 'pc', side: e.side, pos: e.pos });
+  const was = made(e.sheet), now = made(sheet), replaced = e.form ? [...FORM_FIELDS, ...(e.form.whole ? WHOLE_FIELDS : [])] : [];
+  for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
+    if (same(was[k], now[k]) || k === 'hp' || k === 'hands' || k === 'uses') continue;
+    if (k === 'maxHp') { e.maxHp = Math.max(1, e.maxHp + now.maxHp - was.maxHp); e.hp = Math.min(e.hp, e.maxHp); continue; }
+    const at = replaced.includes(k) ? e.form.kept : e;
+    if (now[k] === undefined) delete at[k]; else at[k] = now[k];
+    if (at !== e) e.form.absent = [...e.form.absent.filter((x) => x !== k), ...(now[k] === undefined ? [k] : [])];
   }
   e.sheet = sheet;
   ev.push({ type: 'edited', id: e.id });

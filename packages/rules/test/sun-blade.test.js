@@ -258,3 +258,15 @@ test("the panel: the hilt stays listed in a fight, greyed with the reason; the b
   assert.equal(v.entities.hero.light.of, undefined);
   assert.equal(lightRow(v, v.entities.hero).why, WHY);
 });
+
+test("switched off while its owner is in a form, it is a hilt when the form ends", () => {
+  const sheet = { name: "Ven", class: "druid", level: 5, subclass: "land", abilities: A, skills: ["nature", "perception"],
+    choices: { "primal-order": "warden" }, weapons: ["quarterstaff"], items: [structuredClone(BLADE)] };
+  const s = field(sheet), shape = (form) => ok(apply(s, { type: "feature", actor: "hero", feature: "wild-shape", ...(form ? { form } : {}) }, DM));
+  light(s);
+  shape("wolf");
+  ok(apply(s, { type: "wield", actor: "hero", drop: "item-i1" }, DM));
+  assert.equal(sheetItem(s).active, undefined);
+  shape();
+  assert.deepEqual([hero(s).form, blade(s).off !== undefined, blade(s).dtype, blade(s).plus, hero(s).light], [undefined, true, "slashing", 0, undefined]);
+});
