@@ -186,7 +186,10 @@ and `assist` for anything exotic.
   damage type, properties, `grants` (the same vocabulary as class features,
   minus what is a class's own), charges, and `activate` (a use that casts a
   spell of the pack or runs steps; **nothing runs `activate` yet**, so those are
-  `assist` or `manual`, 24 of the 75 SRD items are manual).
+  `assist` or `manual`, 24 of the 75 SRD items are manual). Since #2197 a use
+  may also be a switch, `{ time, switch: { on, off, why?, light? } }`: off, the
+  item's magic does not apply (`rules-expansion.md`, "Build notes: R10"); and on
+  a weapon `trained` may list weapon ids whose proficiency covers it.
 - **Feats** (`lintFeatDef`): category, prerequisite (level, ability, a
   feature), ability increase, proficiencies, spell picks, `grants`.
 - **Objects** (`lintObject`): doors and things with states, light, triggers

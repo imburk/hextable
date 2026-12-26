@@ -241,7 +241,7 @@ test("no player's view, patch or event carries the leader's trail; the DM's stat
 });
 
 test("a state saved before version 35 has no trail and plays as it did; a trail that is not whole is dropped", () => {
-  assert.equal(VERSION, 36);
+  assert.equal(VERSION, 37);
   const s = floor();
   ok(apply(s, { type: "move", actor: "fighter", to: { q: 4, r: 0 } }, PAT));
   const kept = migrate(structuredClone(s));
@@ -252,7 +252,7 @@ test("a state saved before version 35 has no trail and plays as it did; a trail 
   }
   const old = structuredClone(s); delete old.entities.fighter.trail; old.version = 34;
   const m = migrate(old);
-  assert.equal(m.version, 36);
+  assert.equal(m.version, 37);
   assert.equal(m.entities.fighter.trail, undefined);
 });
 

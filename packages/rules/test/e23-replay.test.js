@@ -111,7 +111,7 @@ test("the recorded scenarios are all there", () => {
 // both give main's events and states, the setting itself taken out of the state.
 for (const sf of ["off", "casts"]) for (const sc of scenarios(kit(M), sf)) {
   test(`as on main (strikeFirst ${sf}): ${sc.name}`, () => {
-    // Recorded at state version 23; the version has moved since (24, #390; 25, #557; 26, #579; 27, #585; 31, #726 job 5) and nothing else in the state: the version is read back as it was, and `packs: []` and `scoreRolls: {}` (also new) are left out (a new game holds none of the places of a world, #579).
+    // Recorded at state version 23; the version has moved since (24, #390; 25, #557; 26, #579; 27, #585; 31, #726 job 5; 37, #2197) and nothing else in the state: the version is read back as it was, and `packs: []` and `scoreRolls: {}` (also new) are left out (a new game holds none of the places of a world, #579).
     // #523 (addition F of homebrew-subclasses.md) adds `whit:<attacker>:<target>` to a fight's flags after a weapon hit: only those keys are taken out, so the pin still checks everything else is as on main.
     // #1325 (adventure modules, A2): a new game holds an empty campaign, `"campaign":{"order":[],"current":null,"modules":{}}`, taken out as `packs` is.
     // #2024: a fight's `encounter` carries `knew`, the ids of the foes the party knew of at the call (resolve.js); main's recording has none, so it is taken out as `trail` is: the events and every other byte of the state are still main's.
@@ -120,7 +120,7 @@ for (const sf of ["off", "casts"]) for (const sc of scenarios(kit(M), sf)) {
     const made = sc.make;
     sc.make = () => { const s = made(); putBack = fix ?? null; return s; };
     putBack = null;
-    const got = run(M, sc).map((x) => sha(unlockstep(x).split(RITUAL_NOW).join(RITUAL_MAIN).replace(/^\{"version":36,/, '{"version":23,').replace(/,"depth":10/g, '').replace(/"format":3/g, '"format":2').replace(',"scoreRolls":{}', '').replace(/,"trail":\[[^\]]*\]/g, '').replace(/,"knew":\[[^\]]*\]/g, '').replace(',"packs":[]', '').replace(',"campaign":{"order":[],"current":null,"modules":{}}', '').replace(/"whit:[^"]*":true,?/g, '').replace(',"strikeFirst":"casts"', '').replace(/,"fightSeq":\d+/, '').replace(/,\{"t":\d+,[^{}]*was not cast: Initiative comes first[^{}]*\}/g, '').replace(/,\}/g, '}')));
+    const got = run(M, sc).map((x) => sha(unlockstep(x).split(RITUAL_NOW).join(RITUAL_MAIN).replace(/^\{"version":37,/, '{"version":23,').replace(/,"depth":10/g, '').replace(/"format":3/g, '"format":2').replace(',"scoreRolls":{}', '').replace(/,"trail":\[[^\]]*\]/g, '').replace(/,"knew":\[[^\]]*\]/g, '').replace(',"packs":[]', '').replace(',"campaign":{"order":[],"current":null,"modules":{}}', '').replace(/"whit:[^"]*":true,?/g, '').replace(',"strikeFirst":"casts"', '').replace(/,"fightSeq":\d+/, '').replace(/,\{"t":\d+,[^{}]*was not cast: Initiative comes first[^{}]*\}/g, '').replace(/,\}/g, '}')));
     assert.equal(got.length, REC[sc.name].length, "as many results");
     got.forEach((h, i) => assert.equal(h, REC[sc.name][i], `result ${i} of ${got.length} (the last is the state)`));
   });

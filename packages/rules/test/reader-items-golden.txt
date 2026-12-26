@@ -216,6 +216,22 @@ Not checked against any rulebook.
 DM: What happens when its last charge is spent.
 DM: Whatever the description says beyond the lines above.
 
+== item hb-rk-gleam-hilt
+"Gleam Hilt" (rare weapon).
+It is held as a weapon. It works only while the holder's sheet marks it as equipped, and gives nothing before.
+It needs attunement: any creature can attune to it. The holder asks for it, never in a fight, and it is done on its next Short Rest; ending it works the same way. A creature is attuned to three items at most, and to one copy of an item. Until the holder is attuned it works as the plain base item at most: no bonus and nothing from its grants.
+It is a weapon made from "Longsword", and the sheet says which. It attacks as that weapon does; a holder not proficient with it attacks without the Proficiency Bonus.
++1 to attack rolls and to damage rolls with it, while it is active.
+A holder proficient with "Shortsword" is proficient with it, while it is active.
+Use 1: it is switched with the button "Wake the blade", and back with "Still the blade". Each takes a Bonus Action; in a fight it is done on the user's own turn. The item must be worn or held (and attuned, if it needs it), and a weapon drawn where the table holds attacks to the weapons in hand.
+  It starts off. While it is off, its bonus, damage type, weapon properties and changes below do not apply, and a weapon cannot be attacked with. It goes off when it is unequipped, stowed or dropped, or its Attunement ends.
+  An attack with it while off is refused: "The Gleam Hilt has no blade: wake it first".
+  While on, the user sheds Bright Light for 10 feet and Dim Light for 10 feet more (not added to a light they already carry).
+Tier: assist. The engine applies what is listed above as applied by the engine; the DM applies the rest of the description.
+The author's description is shown beside this reading; whatever it says beyond the lines above, the DM applies.
+Not checked against any rulebook.
+DM: Whatever the description says beyond the lines above.
+
 == feat hb-rk-keen-eye
 "Keen Eye" (an Origin feat).
 A character takes it in a place for a feat of its kind (an Origin place takes only an Origin feat), and the engine checks that when the sheet is checked.
