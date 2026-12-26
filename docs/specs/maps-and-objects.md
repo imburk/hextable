@@ -994,3 +994,14 @@ Design: `docs/specs/buildings-look.md`, Decisions 3 and 4 (stage B5, and the lin
 - **Left (before #2068).** An adventure module's map cannot carry it yet: `adventure.js` `MAP_KEYS.map` is a closed list without `backdrop`, so the module checker refuses it. Decision 3 has the drop on the sides where the map's tiles end at an edge marked open; the format has no such mark, and B6 settles that. Nothing draws the backdrop until B6.
 - **Doors into the open air.** `mapWarnings`, the map's advice list (it refuses nothing), says "A door opens onto no floor on its level; wall the far side or give it a floor. (Object "id".)" of a door on a cell's side or a traced line with no tile of its level on one side. A solid rock tile counts as a tile. The list is read today only where a world pack's battle maps are loaded (`worldpack.js`).
 
+## Build notes: nobody climbs through rock or a floor (#2204)
+
+A creature below ground could leave through the ceiling: it walked to a column the upper level does not reach over and climbed to the ground beside it, so the path finder took that as a short cut. One function now says what is climbed, `climbable` (`walls.js`); `moveOptions` asks it for every climb, so the path finder, the Party walk, followers, monsters and the preview agree.
+
+- A climb goes up the column of the lower place, then across; down is the same way back. A floor over the lower place, up to the head of a creature at the top, stops it, unless it has been opened: an open trapdoor, or, for climbing up only, the open lid of a pit whose ground was not sunk (a pit over a room): going down into it is falling.
+- A wall at the top stops it; a wall below is what is climbed.
+- **Ruled:** from a level below ground (its `z` under 0) onto a ground or roof level the map does not say whether what lies between is air or rock (DEBT T416 (1) is the same question for sight). For movement it is rock, unless the lower tile is a stair or ramp (`h` over 0), the upper one is sunk below its floor (`h` under 0: a stair down, a pit, a ditch dug), or an open trapdoor or pit is over the lower cell or at the upper one.
+- Within one level (a cliff, a ditch, a shelf) and between levels at or above ground (a loft, a roof) nothing changes. Steps of 5 feet or less are walked, not climbed, and ladders join what they joined.
+- The Party control's "already there" (`groupmove.js` `stayPut`) measures the way to walk, not the straight line, and asks too that the hero be no farther on foot from the destination than from the leader.
+
+Tests: `packages/rules/test/climb-rock.test.js`, `packages/client/test/groupmove.test.js`.
