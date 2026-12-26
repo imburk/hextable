@@ -907,7 +907,8 @@ export class ThreeRenderer {
   }
   #dropGhost(g) { if (g.label) { g.el.remove(); g.src.piece.free(); } g.piece.free(); }
 
-  setCeiling(z) { if (z !== this.appCeiling) { this.appCeiling = z; if (this.placeAt && this.placeAt.z !== z) this.placeAt = null; this.#keep(); this.terrainKey = ''; if (this.state) this.setState(this.state, []); } }
+  // `cut` (#2198): the app is naming the floor a tap lands on (the DM placing a creature), so the drawing is cut there whoever is inside what: no building stays closed over it.
+  setCeiling(z, cut = false) { if (z !== this.appCeiling || cut !== !!this.cut) { this.appCeiling = z; this.cut = cut; if (this.placeAt && this.placeAt.z !== z) this.placeAt = null; this.#keep(); this.terrainKey = ''; if (this.state) this.setState(this.state, []); } }
   // Which buildings are open (#2032): one with a party creature, or the creature the app has selected, inside it (its floor under a roof). A map with a building
   // draws every level, closed, while none is open; once one is, the app's ceiling lifts what is above whoever is looked at, as before. `grey` is the test for a tile of an
   // open building that the viewer has not explored, set only for the players' look: the DM's desk sees everything.
@@ -922,7 +923,7 @@ export class ThreeRenderer {
       if (this.bld.count) for (const l of m.levels) for (const kk in l.tiles) if (this.bld.at(kk) !== null) fp.add(kk);
       this.yard = fp.size ? yardOf(m, fp, m.shell?.walls ?? []) : null;
     }
-    let k = keepOf({ state: s, bl: this.bld, appCeiling: this.appCeiling, selected: this.hl?.selected, eyes: this.playersLook || s.barRule?.dm === false, yard: this.yard });       // a player's seat (the app says whose), or the DM looking as the players do
+    let k = keepOf({ state: s, bl: this.bld, appCeiling: this.appCeiling, selected: this.hl?.selected, eyes: this.playersLook || s.barRule?.dm === false, yard: this.yard, cut: !!this.cut });       // a player's seat (the app says whose), or the DM looking as the players do
     // #2034: a player is sent the shell of a keep, not the rooms nor the roof over them, so a hero standing in a room of it stands under no roof the map sent. He is inside by the shell: the building is open, as if it were.
     const top = shellTop(s, this.hl?.selected, this.yard);
     // #2058 (KT51, finding 6): under Light a hero below ground may be sent no floor above his own column, so he is inside no building the map shows and every level was drawn over him. The levels above his own are cut, as under Rooms.

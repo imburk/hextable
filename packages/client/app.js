@@ -10,7 +10,7 @@ import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.
 import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { drifters, driftMode, driftAct, driftWords, driftCells } from './driftaim.js';
-import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName, placedWords } from './placeaim.js';
+import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName, placedWords, placeCut } from './placeaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } from './lightaim.js';       // #1541: Light on an object
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
@@ -2474,8 +2474,9 @@ function refresh() {
   { const fe = S.entities[selId], st = fe && mine(fe) && !ED.on ? flyState(S, fe) : null, b = $('cam-fly'), verb = st?.verb ?? 'Fly'; b.hidden = !st?.has;
     if (b.lastChild.textContent !== ` ${verb}`) { b.lastChild.textContent = ` ${verb}`; b.setAttribute('aria-label', `${verb}: choose a height`); b.title = `${verb}: choose a height (Page Up)`; } b.setAttribute('aria-pressed', String(mode.kind === 'fly')); b.classList.toggle('off', !!st && !st.can); }
   openChoices();
-  const top = ED.on ? ED.ceiling() : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity);
-  R.setCeiling(top);     // floors above whoever is selected (or the place Show on the map looks at) are lifted out of the way
+  const pf = !ED.on && mode.kind === 'place' && S.entities[selId] ? placeFloorNow() : null, cut = !!pf?.many;       // #2198: placing on a map of floors, the drawing, the banner and the landing are the one floor
+  const top = ED.on ? ED.ceiling() : cut ? placeCut(pf) : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity);
+  R.setCeiling(top, cut);     // floors above whoever is selected (or the place Show on the map looks at, or the floor being placed on) are lifted out of the way
   if (!ED.on && hl.move) hl.move = tappable(hl.move, (k) => under(S.map, parseKey(k))?.level.z, top);       // #2139: nothing is lit that a tap refuses
   placeMarks(); shopAreas();
   { const b = $('cam-party'), lead = GM.leaderFor(S, selId, mine), why = GM.groupWhy(S, lead);       // #1761: the control for walking the party together

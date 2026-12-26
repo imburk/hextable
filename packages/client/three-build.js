@@ -630,9 +630,11 @@ export function exploredAt(state, levelId, key) {
 // floor under a roof). A map with buildings draws every level, closed, while none is open; once one is, the app's ceiling lifts what is above whoever is looked at, as it did
 // before, and without one it is the highest inside + 9 ft. `bl` is floors.js `buildings(map)`. `eyes` says the viewer is a player (or the DM looking as one): then `grey(levelId, col)`
 // is true for a tile of an open building that has not been explored, which is drawn as mist and holds nothing. Returns { open, ceiling, grey, sig }.
-export function keepOf({ state, bl, appCeiling = Infinity, selected = null, eyes = false, yard = null }) {
+export function keepOf({ state, bl, appCeiling = Infinity, selected = null, eyes = false, yard = null, cut = false }) {
   const m = state.map, open = new Set();
   let top = -Infinity, courtyard = false;
+  // #2198: `cut`, the app names the floor a tap lands on (the DM placing a creature). With nobody inside, a building would be drawn closed, every floor of it, and the tap would meet its roof: so every one is open and cut at the app's height.
+  if (cut && bl.count && appCeiling !== Infinity) { for (let i = 0; i < bl.count; i++) open.add(i); return { open, ceiling: appCeiling, grey: null, sig: 'cut' }; }
   if (bl.count) for (const e of Object.values(state.entities)) {
     if (!e.pos || e.dead) continue;
     const col = yard?.has(cellCol(e.pos));

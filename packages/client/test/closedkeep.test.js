@@ -70,6 +70,8 @@ test('nobody inside: every level is drawn, closed; a hero under the roof opens i
   assert.equal(B.keepOf({ state: game(m, { hero: party(1, 1, 20) }), bl }).ceiling, 29, 'nothing selected: 9 ft over the highest inside');
   const foe = { id: 'foe', side: 'foe', pos: { q: 1, r: 1, z: 0 } };
   assert.equal(B.keepOf({ state: game(m, { hero: party(-2, 1, 0), foe }), bl }).open.size, 0, 'a foe inside does not open it');
+  const placing = B.keepOf({ state: game(m, { hero: party(-2, 1, 0) }), bl, appCeiling: 29, cut: true });       // #2198: placing from outside: opened, and cut at the floor named
+  assert.equal(placing.ceiling, 29); assert.equal(placing.open.size, bl.count); assert.equal(B.keepOf({ state: game(m, { hero: party(-2, 1, 0) }), bl, appCeiling: 29 }).ceiling, Infinity, 'not placing: a building nobody is in stays closed');
   assert.equal(B.keepOf({ state: game(m, { hero: party(-2, 1, 0), foe }), bl, selected: 'foe' }).open.size, 1, 'the one the DM looks at does');
   assert.equal(B.keepOf({ state: game(m, { hero: { ...party(1, 1, 0), dead: true } }), bl }).open.size, 0, 'the dead open nothing');
   const two = keep(); for (const l of two.levels) for (const k of Object.keys(l.tiles)) if (!k.startsWith('-')) l.tiles[`${+k.split(',')[0] + 20},${k.split(',')[1]}`] = { ...l.tiles[k] };
