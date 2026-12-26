@@ -109,3 +109,22 @@ test("a table with a pack of its own takes a module's and begins with the module
     assert.deepEqual(Object.values(w.t.state.entities).filter((e) => e.side === "party").map((e) => e.name), ["Isolt"]);
   }
 });
+
+test("a module is refused, changing nothing, while its pack or the table's Homebrew is switched off (#2206)", () => {
+  const w = world(), p = pack();
+  w.dm.say({ t: "pack", op: "add", pack: p });
+  w.dm.say({ t: "pack", op: "switch", id: "gatehouse", on: false });
+  const before = JSON.stringify([w.t.state, w.t.packs, w.t.homebrew]);
+  const off = w.tables.addModule(w.code, w.dmToken, prepared("mill-a", [p]), {});
+  assert.equal(off.status, 409);
+  assert.match(off.body.error, /the module's pack "gatehouse" switched off/);
+  w.dm.say({ t: "pack", op: "switch", id: "gatehouse", on: true });
+  w.dm.say({ t: "pack", op: "homebrew", on: false });
+  const all = w.tables.addModule(w.code, w.dmToken, prepared("mill-a", [p]), {});
+  assert.equal(all.status, 409);
+  assert.match(all.body.error, /Homebrew is switched off at this table/);
+  const ignoring = (s) => { const [state, packs] = JSON.parse(s); return JSON.stringify([state.campaign, packs.map((x) => x.id), state.entities]); };
+  assert.equal(ignoring(JSON.stringify([w.t.state, w.t.packs])), ignoring(before));
+  w.dm.say({ t: "pack", op: "homebrew", on: true });
+  assert.equal(w.tables.addModule(w.code, w.dmToken, prepared("mill-a", [p]), {}).status, 201);
+});

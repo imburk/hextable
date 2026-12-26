@@ -176,7 +176,8 @@ test("undo cannot bring back a creature of a pack switched off", () => {
   add(dm, EMBER());
   assert.equal(spawn(dm, WRAITH), true);
   const id = Object.values(tables.get(code).state.entities).find((e) => e.tpl === WRAITH).id;
-  dm.say({ t: "act", action: { type: "remove", id } });
+  dm.say({ t: "act", action: { type: "remove", actor: id } });
+  assert.equal(dm.last("error"), undefined);
   swtch(dm, "ember-folk", false);
   assert.deepEqual(inState(tables, code), []);
   dm.say({ t: "undo" });
@@ -304,13 +305,17 @@ test("the operator's delete takes packs that are in use, tells the table, and le
   assert.equal(saved.get(code).includes(NAME) && saved.get(code).includes("A thing of quills."), false, "the pack's own text is gone from the save");
   assert.ok(Object.values(tables.get(code).state.entities).some((e) => e.tpl === WRAITH), "the creature keeps its own copy");
   // the game goes on with a creature whose pack is gone
-  const errors = dm.count("error");
   dm.say({ t: "sync" }); player.say({ t: "sync" });
   dm.say({ t: "act", action: { type: "advanceTime", minutes: 1 } });
   const c = Object.values(tables.get(code).state.entities).find((e) => e.tpl === WRAITH);
-  dm.say({ t: "act", action: { type: "startEncounter", center: { q: c.pos.q, r: c.pos.r } } });
+  const hero = Object.values(tables.get(code).state.entities).find((e) => e.side === "party" && e.pos);
+  dm.say({ t: "act", action: { type: "spawn", monster: "goblin-warrior", at: { q: hero.pos.q + 2, r: hero.pos.r } } });
+  dm.got.length = 0;
+  dm.say({ t: "act", action: { type: "startEncounter", center: { q: c.pos.q, r: c.pos.r }, radius: 12 } });
+  if (!tables.get(code).state.encounter) dm.say({ t: "act", action: { type: "startEncounter", center: { q: hero.pos.q, r: hero.pos.r } } });
+  dm.got.length = 0;
   for (let i = 0; i < 6; i++) { const e = tables.get(code).state.encounter; if (e) dm.say({ t: "act", action: { type: "endTurn", actor: e.order[e.turn].id } }); }
-  assert.equal(dm.count("error"), errors, dm.last("error")?.error);
+  assert.equal(dm.count("error"), 0, dm.last("error")?.error);
   // and it is said again to the DM who sits down, until the DM next changes a pack
   assert.match(createTables({ seed: () => 5, load: () => [JSON.parse(saved.get(code))] }).get(code).takenDown.dm, /The host removed/);
   add(dm, EMBER());
@@ -381,4 +386,30 @@ test("the running server does the delete, at start and while it runs, with no ro
     await s.stop();
     assert.equal(readFileSync(join(dir, `${hello.code}.json`), "utf8").includes(NAME), false);
   } finally { await stopAll(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("the operator's delete also clears a pack the table had dropped at load from the saved file", () => {
+  const { saved, save } = kept();
+  const { dm, code } = seated({ save });
+  add(dm, EMBER());
+  const bad = JSON.parse(saved.get(code));
+  bad.packs[0].hash = "0".repeat(64);                    // the record fails its check: not used, but still in the file
+  saved.set(code, JSON.stringify(bad));
+  let asked = "all";
+  const again = createTables({ seed: () => 5, save, load: () => [JSON.parse(saved.get(code))], takedowns: { list: () => [], read: () => asked, done: () => { asked = null; } } });
+  assert.equal(asked, null);
+  assert.deepEqual(again.get(code).packs, []);
+  assert.equal(saved.get(code).includes(NAME) && saved.get(code).includes("A thing of quills."), false);
+});
+
+test("a waiting delete stays where the server looks when a table is archived", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hextable-arch-"));
+  try {
+    const store = createStore({ dir });
+    writeFileSync(join(dir, "ABC123.json"), "{}");
+    writeFileSync(join(dir, "ABC123.takedown.json"), JSON.stringify({ packs: "all" }));
+    assert.equal(store.archive("ABC123"), true);
+    assert.deepEqual(store.takedowns(), ["ABC123"]);
+    assert.equal(store.takedown("ABC123"), "all");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

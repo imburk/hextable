@@ -271,7 +271,18 @@ as an action: it is refused, and the server keeps `state.packs` in step with the
   sitting down until the DM next changes a pack; the table plays without them and `state.packs` is set to what is installed. One table's bad file does not
   stop the server or another table.
 - A handler that throws costs that message an error frame (`The server could not handle that message.`) and a log line with the stack; the socket and the process carry on.
-- `export` carries `packs` (`[{id, version, hash, data}]`) beside `state`.
+- `export` carries `packs` (`[{id, version, hash, data}]`) beside `state`; a switched-off pack has `enabled: false`, and a table whose
+  Homebrew setting is off has `homebrew: false` beside them. A saved table opened as a new one keeps both.
+- **Switches (#2206, B15).** `{t:"pack", op:"switch", id, on}` switches one pack; `{t:"pack", op:"homebrew", on}` the table's Homebrew
+  setting, over all packs (off with none; on when the first pack is added). The DM only; `on` is `true` or `false`. A pack that is off, and
+  every pack while the setting is off, is absent to the engine: not in the overlay or `state.packs`, not sent to a player (nor its
+  `packData`). Switching off is refused, with `blockers`, while anything in the game uses what would go, as a removal is; doing it clears the
+  undo history. The DM's `packs` lists every pack, marked `enabled: false`, with `homebrew: false` when the setting is off. A module that
+  carries homebrew is refused while what it needs is off. A save without the flags reads as on.
+- **Someone waiting to be let in** is told the number of packs in use and nothing else of them: `packCount` on their `welcome` (none when it
+  is 0) and `{t:"packCount", packs}` when it changes.
+- **Take-down requests.** `HEXTABLE_CONTACT` is the address About shows, as text (`GET /api/about` → `{contact}`; unset, About says there is
+  none). To delete a table's packs see "Deleting a table's homebrew" under Hosting.
 - Limits. `LIMIT_PACKS` pack messages per table per `LIMIT_PACK_WINDOW_MS` (20 per 10 minutes), spent only by the table's seated DM (a message with no
   valid operation, and anything from a player or an unseated socket, spends none; those meet the ordinary per-connection limits).
 
@@ -1001,6 +1012,22 @@ backup folder's contents into `/data`, and redeploy. The `before-restore` folder
   When main's head is over 20 minutes old and a site reports another commit, it opens the issue **Live site is not the merged version**
   (or comments on the open one) with both shas, and closes it when they match again. `DRY_RUN=1 node scripts/ci/live-check.mjs` shows
   what it would do. It checks the commit only: not the volume on the live service (DEBT T3b, T15). `TRUST_PROXY` is checked by hand through `/api/health` (see the owner's steps above).
+
+### Deleting a table's homebrew (the operator)
+
+Run on the server's own disk; there is no route and no message for it.
+
+```
+node scripts/ops.mjs packs list <table code> [--data DIR]
+node scripts/ops.mjs packs delete <table code> [<pack id>] [--data DIR]
+```
+
+`DIR` defaults to `DATA_DIR`, else `./data`. `delete` writes `<code>.takedown.json` beside the table's save; a running server does it within
+a few seconds (`OPS_CHECK_MS`, 5000), a stopped one when it next starts, an archived table being brought back for it. It is not blocked by
+what is in use: creatures made from a pack keep their own copies. The packs leave the table's record, `state.packs`, the module copies that
+carried them, the undo history and the journals whose snapshot held them, and the table is told in words. **Older backups (`BACKUP_DIR`, the
+host's volume backups) and crash bundles are not searched**: remove them yourself if the request needs it. The `Dockerfile` does not copy
+`scripts/ops.mjs` yet (DEBT T438), so in the container the file must be put there first.
 
 ## Known limits
 

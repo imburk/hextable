@@ -387,14 +387,15 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       dropCarried(t, ids);
       undoOf(t).clear(); dirtyHistory.add(t.code);
       journal.reset(t, "packs");
-      save(t);
       console.log(`Table ${t.code}: the operator's delete removed ${[...ids].join(", ")}.`);
       broadcast(t, []);
       tellUndo(t);
       tellPacks(t, null, before);       // no `changed`: it answers no message of the DM's
     }
-    // The request is let go only once the save without the packs is written.
-    if (!lost.length || !flushNow || flushNow(t.code) !== false) takedowns.done(t.code, asked);
+    // Saved even when the record held none of them: a pack dropped at load is still in the file until it is written again. The request
+    // is let go only once that save is written.
+    save(t);
+    if (!flushNow || flushNow(t.code) !== false) takedowns.done(t.code, asked);
     return lost.length > 0;
   }
   // An adventure module's kept copy holds the packs it came with: they leave it too.

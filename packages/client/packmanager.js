@@ -353,7 +353,7 @@ export function initPacks({ transport, isDM, toast, changed = () => {}, world = 
     const t = el('div'); t.append(el('strong', '', p.name), el('span', 'note', ` version ${p.version} · ${p.id}`));
     head.append(t);
     card.append(head);
-    if (!solo() && isDM()) card.append(switchRow(`Use ${p.name}`, !p.off, 'pm-switch', (to) => send({ op: 'switch', id: p.id, on: to }, to ? `“${p.name}” is switched on.${store.info().off ? ' Homebrew is still off at this table.' : ''}` : `“${p.name}” is switched off. It is kept.`), 'Use in play'));
+    if (!solo() && isDM()) card.append(switchRow(`Use in play: ${p.name}`, !p.off, 'pm-switch', (to) => send({ op: 'switch', id: p.id, on: to }, to ? `“${p.name}” is switched on.${store.info().off ? ' Homebrew is still off at this table.' : ''}` : `“${p.name}” is switched off. It is kept.`), 'Use in play'));
     if (!p.doc) { card.append(el('p', 'note', p.trouble ? 'This page could not use it.' : `Loading its data from the ${where()}…`)); }
     else {
       card.append(el('p', 'note', `${counts(p.doc)}. Licence: ${p.doc.pack.license}.`));
