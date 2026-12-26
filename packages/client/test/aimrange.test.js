@@ -59,3 +59,26 @@ test('every theme draws the reach and an area aimed beyond it, and the overlay g
     assert.notDeepEqual(Array.from(bad.d), Array.from(ok.d), `${name}: an area out of reach has its own colour`);
   }
 });
+
+// #2210: an area aimed at water in a cave 140 ft down was drawn at height 0: its cells carry no height.
+test('an area\'s cells are drawn on the surface at the height aimed at: over water, the water\'s', async () => {
+  const { s } = world();
+  s.map = { ...s.map, levels: [{ id: 'cave', name: 'Cave', z: -140, tiles: { '0,0': { t: 'water', depth: 20 } } }], walls: [], objects: [], regions: [] };
+  s.effects = [];
+  const hl = { move: [], area: ['0,0'], range: [], areaBad: false, targets: [], allies: [], selected: null, turn: null };
+  const tall = (b) => { let y = -Infinity, low = Infinity; const n = b.d.length / b.count; for (let i = 1; i < b.count * n; i += n) { y = Math.max(y, b.d[i]); low = Math.min(low, b.d[i]); } return [low, y]; };
+  const at = (more) => tall(B.buildOverlay({ state: s, hl: { ...hl, ...more }, theme: Object.values(THEMES)[0] }))[1];
+  const surface = B.surfY(-140, s.map.levels[0].tiles['0,0']);
+  assert.ok(Math.abs(at({ areaZ: -140 }) - surface) < 0.1, `on the water: ${at({ areaZ: -140 })} v ${surface}`);
+});
+
+// #2210: a creature in a cave under the yard showed its name through the yard's floor.
+test('a creature under a floor of another level is roofed over; one in an open pit, under water or above the floor is not', () => {
+  const map = { id: 'm', levels: [{ id: 'cave', name: 'Cave', z: -140, tiles: { '0,0': { t: 'stone' }, '1,0': { t: 'stone' }, '2,0': { t: 'water', depth: 10 } } }, { id: 'ground', name: 'Ground', z: 0, tiles: { '0,0': { t: 'grass' } } }], walls: [], objects: [], regions: [] };
+  const at = (q, z) => ({ pos: { q, r: 0, z } });
+  assert.equal(B.roofedOver(map, at(0, -140)), true);
+  assert.equal(B.roofedOver(map, at(1, -140)), false, 'nothing over it');
+  assert.equal(B.roofedOver(map, at(2, -145)), false, 'water is no floor');
+  assert.equal(B.roofedOver(map, at(0, 0)), false);
+  assert.equal(B.roofedOver(map, at(0, -140), -140), false, 'the floor over it is lifted away');
+});

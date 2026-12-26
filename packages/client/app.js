@@ -38,7 +38,7 @@ import { shelterWords, walledOff } from './walledoff.js';
 import { actionProfile, featureProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, baked, fitting, isWeapon, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
-import { gap, under, hasColumn, footprint, regionAt } from './shared/space.js';
+import { gap, under, hasColumn, footprint, regionAt, landing } from './shared/space.js';
 import { tapAttack, attackScore, granted, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, leftWords, stillArmed } from './flurry.js';
 import { coverOf } from './shared/sight.js';
 import { aimLight } from './aimlight.js';      // #1966: light and "unseen" beside the cover words, from the engine's own `sees`
@@ -56,7 +56,7 @@ import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
 import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords } from './tracker.js';
-import { initWaiting, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
+import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
 import { menuPlan } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
@@ -99,6 +99,7 @@ import { hostMill, initMill, millAt, soloMill } from './millstart.js';       // 
 import { initTodo, waitingWords } from './todo.js';
 import { initPacks } from './packmanager.js';
 import { initHomebrew } from './homebrew.js';
+import { itemForm } from './homebrewitem.js';
 import { initScenes } from './scenes.js';
 import { initAtlas } from './atlas.js';
 import { awayList, initAwaySheet, watchingIds } from './awayparty.js';
@@ -1298,10 +1299,10 @@ function onUpdate(state, events, fresh) {
     for (const t of ch.takes) { takesLead.add(t.ev); const l = S.entities[t.id]; if (l && !mine(l) && ch.left.some((id) => S.entities[id] && mine(S.entities[id]))) toast(takesLeadWords(shownName(S, l)), true, 4500); } }
   { const say = GM.stoppedWords(events, (id) => (T.solo || !isDM()) && mine(S.entities[id])); if (say) toast(say, true); }      // #1908: followers left behind by a leader who fell or walked on: said once, to the player who leads (the DM's own desk has the log)
   { const lost = (events ?? []).filter((ev) => ev?.type === 'follow' && !ev.leader && ev.why && ev.was !== undefined && S.entities[ev.id] && (T.solo || !isDM()) && mine(S.entities[ev.id]) && !(S.entities[ev.was] && mine(S.entities[ev.was])));       // #2010: a follower's "stops following" is told to the player of the follower (the leader's player has the line above)
-    if (lost.length) toast(lost.map((ev) => describe(ev)?.[0]).filter(Boolean).join(' '), true, 4500); }
+    if (lost.length) toast([...lost.map((ev) => describe(ev)?.[0]).filter(Boolean), GM.helpWords(S, lost)].filter(Boolean).join(' '), true, GM.helpWords(S, lost) ? 9000 : 4500); }
   { const solo = T.solo || !isDM(), walked = solo || (lastMove && Date.now() - lastMove.at < 8000);       // #2180: whoever leads (the DM too, for a walk just sent from here) is told who dropped off and why
     const gone = walked ? GM.toldStops(events, (id) => !!S.entities[id] && mine(S.entities[id]), solo) : [];
-    if (gone.length) sayWalk(gone.map((ev) => describe(ev)?.[0]).filter(Boolean).join(' ')); }
+    if (gone.length) sayWalk([...gone.map((ev) => describe(ev)?.[0]).filter(Boolean), GM.helpWords(S, gone)].filter(Boolean).join(' ')); }      // #2210: and once, what gets them past a trap
   if (setSay) toast(setSay, true, 4500);
   TL.setPace(pace());
   if (first) {
@@ -1755,6 +1756,8 @@ function aimClearGo() {
   aimRefusal = null; pinnedAt = Date.now(); mode.aim = { ...a.hex }; mode.pinned = true;
   refresh();
 }
+// The height an area being aimed lies at, for drawing it (#2210): the caster's for one that starts there, else that of the place aimed at.
+const aimHeight = (e, area) => (mode.aim && !['cone', 'line', 'emanation'].includes(area?.shape) ? landing(S.map, mode.aim, e.pos.z ?? 0)?.z : undefined) ?? e.pos.z ?? 0;
 // Highlights and the hint for an action being aimed.
 const areaCaught = (aim, S, e, sp, at, toward) => { try { return aim(S, e, sp.name, sp.area, sp.range, at, toward).targets; } catch { return []; } };       // #1707: who an area catches is the engine's own answer (height and all), never a filter on columns; a lay it refuses catches nobody, as the cast would
 function actionAim(e, hl) {
@@ -1767,7 +1770,7 @@ function actionAim(e, hl) {
     return { hint: hl.targets.length ? foeWords(def.name, hl.targets.map((id) => ({ name: name(id), cover: cover.get(id) })), hitWords(def.name, walls, true)) : walls.length ? `${nobodyWords(def.name, p.far, near)}. Tap ${litWall(walls)} to attack it` : nobodyWords(def.name, p.far, near), go: false };
   }
   const aimed = !!mode.aim || p.area.shape === 'emanation';
-  hl.area = aimed ? areaHexes(S, e, { area: p.area }, mode.aim).map(cellKey) : [];
+  hl.area = aimed ? areaHexes(S, e, { area: p.area }, mode.aim).map(cellKey) : []; hl.areaZ = aimHeight(e, p.area);
   const caught = aimed ? areaTargets(S, e, def, mode.aim) ?? [] : [];
   const how = aimHow(p.area, p.range), far = reachAim(e, hl, def.name, p.area, p.range);
   if (far) return { hint: far, go: false };
@@ -1780,7 +1783,7 @@ function actionAim(e, hl) {
 // The engine's own check (`aimArea`) is the one that refuses; this is the preview.
 function featureAim(e, hl) {
   const aimed = !!mode.aim;
-  hl.area = aimed ? areaHexes(S, e, { area: mode.area }, mode.aim).map(cellKey) : [];
+  hl.area = aimed ? areaHexes(S, e, { area: mode.area }, mode.aim).map(cellKey) : []; hl.areaZ = aimHeight(e, mode.area);
   let caught = [];
   if (aimed) try { caught = aimArea(S, e, mode.name, mode.area, 0, mode.aim).targets; } catch { caught = []; }
   mode.tapCasts = tapAgainCasts(true, caught, e, hostile);       // #2058
@@ -2350,7 +2353,7 @@ function refresh() {
             cubeSt = { lays, all, loose: loose.length, why: touch ? '' : why, bad: !!why && !touch, hexes: [...new Map(lays.flat().map((h) => [cellKey(h), h])).values()] };
           }
           const hexes = cubes ? cubeSt.hexes : path ? (mode.path ?? []) : ring ? (shown?.hexes ?? (mode.aim ? ringCells(mode.aim, sp.area.ring.size, gridOf(S.map)) : [])) : aimed ? areaHexes(S, e, sp, mode.aim, wall ? wallToward(mode) : undefined) : [];
-          hl.area = hexes.map(cellKey);
+          hl.area = hexes.map(cellKey); hl.areaZ = aimHeight(e, sp.area);
           if (hasExcept(sp)) { if (!aimed || !mode.pinned) mode.except = []; else { const out = (mode.except ??= []).filter((k) => hl.area.includes(k)); mode.except = out; hl.area = shaded(hl.area, out); } }       // #934: Plant Growth's cells left out are shown unshaded
           const caught = unspared(sp, cubeSt?.all ? cubeSt.all.targets : shown ? shown.targets : areaCaught(aimArea, S, e, sp, mode.aim ?? undefined, wall ? wallToward(mode) : undefined), e, hostile);       // #2161: not those the cast will spare
           const how = aimHow(sp.area, sp.range);
@@ -3710,7 +3713,7 @@ function partyTap(asked, hex, at) {
 let walkSaid = null;
 function sayWalk(words) {
   if (walkSaid && Date.now() - walkSaid.at < 2500) words = walkSaid.words = `${walkSaid.words} ${words}`.trim();
-  toast(words, true, 5000);
+  toast(words, true, words.length > 160 ? 9000 : 5000);
 }
 $('cam-fly').onclick = () => { const e = S?.entities[selId]; if (e && !skipping()) flyOpen(e); };
 let topDown = null;       // as the Party button's (#1919): a tap beside the button that the touch adjustment moved onto it was a tap on the map
@@ -3857,7 +3860,14 @@ $('dm-auto').addEventListener('change', () => turnAlert());
 $('set-follow').onchange = (ev) => prefs.set('hextable.followTurn', ev.target.checked);
 $('lobby-about').onclick = (ev) => D.open('about', ev.currentTarget);
 $('splash-about').onclick = (ev) => D.open('about', ev.currentTarget);
-const renderAbout = () => { const html = aboutHTML({ stateVersion: VERSION, tableVersion: S?.version, buildLine: FB.buildLine() }); if ($('about').dataset.sig !== html) { $('about').dataset.sig = html; $('about').innerHTML = html; } };
+// The operator's address for take-down requests, asked of the server once, when About is first shown. Undefined until it answers.
+let contact, contactAsked = false;
+function askContact() {
+  if (contactAsked || $('about').hidden) return;
+  contactAsked = true;
+  fetch('./api/about', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => { contact = typeof j?.contact === 'string' ? j.contact : ''; renderAbout(); }).catch(() => { contactAsked = false; });
+}
+const renderAbout = () => { askContact(); const html = aboutHTML({ stateVersion: VERSION, tableVersion: S?.version, buildLine: FB.buildLine(), contact }); if ($('about').dataset.sig !== html) { $('about').dataset.sig = html; $('about').innerHTML = html; } };
 const setTheme = (id) => { if (!THEMES[id]) return; themeId = id; prefs.set('hextable.theme', themeId); applyTheme(); R.setTheme(THEMES[themeId]); };
 const ST = initSettings({ prefs, ui: UI, themeId: () => themeId, setTheme, look: (k, v) => { if (setLook(k, v)) R.setTheme(THEMES[themeId]); }, dice: DICE, repace: () => { TL.setPace(pace()); syncPlaying(); }, drawer: D, isDM, bars: () => { const st = TL.shown(); if (st) R.setState(shownState(st), []); } });
 // Where the drawer covers the map, a DM tool that asks for a tap on the map closes it first.
@@ -4168,7 +4178,7 @@ const PK = initPacks({ transport: () => T, isDM, toast, world: () => (isDM() ? S
   if (S) refresh();
   HB.sync();
 } });
-const HB = initHomebrew({ transport: () => T, isDM, packs: PK });      // the spell builder (homebrew.js)
+const HB = initHomebrew({ transport: () => T, isDM, packs: PK, item: itemForm });      // the spell builder (homebrew.js) and the magic item builder (homebrewitem.js)
 const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); armPlace(); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
 const SHOP = initShop({ act, state: () => S, me: () => T?.you?.userId, isPlayer: () => !!T && !isDM(), isDM: () => !!T && isDM(), toast: (m) => toast(m), name: (id) => name(id), selected: () => selId, foldMenu: () => foldMenu(), busy: () => skippedBy(), assetUrl: (id) => Promise.resolve(T.assets.url(id)), pan: (area) => showArea(area) });      // the storefront (#2120)
@@ -4409,11 +4419,13 @@ let asked = null, stillSince = null, stillTimer = 0;
 function stillWatch(code) {
   clearTimeout(stillTimer); stillTimer = 0;
   const line = $('lobby-waiting-still'); line.hidden = true; line.textContent = '';
-  if (!code) { stillSince = null; return; }
+  if (!code) { stillSince = null; homebrewSay(0); return; }
   if (stillSince?.code !== code) stillSince = { code, at: Date.now() };
   const after = stillAfter(location.search), say = () => { const t = stillLine(Date.now() - stillSince.at, after); line.textContent = t; line.hidden = !t; return !!t; };
   if (!say()) stillTimer = setTimeout(say, Math.max(0, after - (Date.now() - stillSince.at)));
 }
+// Under the code while waiting: that the table uses homebrew, as a count and no more (B15).
+function homebrewSay(n) { const line = $('lobby-waiting-homebrew'), text = homebrewLine(n); line.textContent = text; line.hidden = !text; }
 // The lobby after the server withdrew a request that was waiting: the code and the name are put back, and one button asks again.
 function lobbyWithdrawn() {
   const w = asked?.waiting ? asked : null; if (!w) return;
@@ -4515,8 +4527,9 @@ function start(transport, map = null) {
     SC.resync(); $('lobby').hidden = you.approved; if (you.approved) $('lobby-rejoining').hidden = true;
     $('lobby-code').value = ''; saveFront();                    // the code did its job
     if (you.approved) { asked = null; dropAsk(); } else { asked ??= { code: you.code, name: you.name }; asked.waiting = true; const s = savedSession(); if (s) keepAsk({ code: s.code, token: s.token, name: asked.name }); }       // #1889: noted for a reload (startflow.js keepAsk)
-    if (!you.approved) { $('lobby-remember').hidden = true; lobbyAt(['Join a table', `Table ${you.code}`, 'Waiting for the DM'], leaveWaiting); $('lobby-msg').textContent = `Table ${you.code}: waiting for the DM to let you in…`; lobbyWaiting(you.code); }
+    if (!you.approved) { $('lobby-remember').hidden = true; lobbyAt(['Join a table', `Table ${you.code}`, 'Waiting for the DM'], leaveWaiting); $('lobby-msg').textContent = `Table ${you.code}: waiting for the DM to let you in…`; lobbyWaiting(you.code); homebrewSay(you.packCount); }
   };
+  T.on.packCount = (n) => { if (!$('lobby-waiting').hidden) homebrewSay(n); };
   FB.attach(T);                 // feedback.js notes the actions sent and the answers (nothing else is read from the transport)
   T.start();
 }

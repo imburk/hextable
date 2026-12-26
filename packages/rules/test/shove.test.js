@@ -215,7 +215,7 @@ test("a failed push that something blocks says so; one that cannot move the crea
   const s = field(fighter(STR16), { square: true });
   fails(s.entities[s.foe]);
   const r = ok(shove(s, "push"));
-  assert.ok(r.events.some((e) => e.type === "note" && e.id === s.foe && /not pushed: something is in the way/.test(e.text)));
+  assert.ok(r.events.some((e) => e.type === "note" && e.id === s.foe && /not pushed: (a wall|a creature|something) is in the way/.test(e.text)));
   assert.ok(!r.events.some((e) => e.type === "manual"));
   const f = field(fighter(STR16), { monster: "giant-eagle", more: (x, eagle) => { eagle.pos = { ...eagle.pos, z: 5 }; } });
   fails(f.entities[f.foe]);

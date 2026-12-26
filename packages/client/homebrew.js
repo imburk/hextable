@@ -4,11 +4,13 @@
 // (B10) gets its control from the shapes (homebrewcards.js), so a spell made elsewhere can be opened and changed. The form computes no rules: `lintEntry` judges,
 // `readEntry` reads, `dryRun` tries it, and Save goes through the same `pack` message as the pack manager. Nothing is kept on the device. Everything is put on the page as text.
 //
+// One screen builds one kind of entry: the spell builder is this file's own, and a second kind (the magic item of homebrewitem.js) is passed to `initHomebrew` as a
+// description (`item`): its words, its blank, its problems and its sections. The pack, the drafts, the reading, the step cards and Save are the same code for both.
 //
 // The second screen, "Paste from an AI" (Decision 8, stage B11): the DM copies instructions (aibrief.js) into an AI of their own, pastes back what it made, reads the
 // game's reading of it and approves that: the approval is for one hash, and a changed entry has none. No model is called and nothing is sent but the approved pack.
 //
-//   const HB = initHomebrew({ transport: () => T, isDM, packs: PK });   HB.sync() when the packs changed; HB.clear() when the table is left
+//   const HB = initHomebrew({ transport: () => T, isDM, packs: PK, item: itemForm });   HB.sync() when the packs changed; HB.clear() when the table is left
 import { HOMEBREW_LIMITS, HOMEBREW_RANGES, lintEntry, workOf } from './shared/content/schema.js';
 import { ENUMS, schemaOf } from './shared/content/shapes.js';
 import { loadPack } from './shared/content/registry.js';
@@ -51,12 +53,12 @@ function readSafely(entry) {
 }
 // The draft as it would be saved in the pack `pack`: its id (kept once it has one), its source and its tier. `base` is the spell as it was opened: an author who
 // called one the engine plays `assist` (the description says more than the steps) is believed.
-export function finish(draft, pack, id = null, base = null) {
+export function finish(draft, pack, id = null, base = null, { tier = tierOf, noun = 'spell' } = {}) {
   if (base && same(draft, base)) return structuredClone(base);      // saved unchanged is unchanged
   const e = structuredClone(draft);
-  e.id = id ?? `hb-${pack}-${slugOf(e.name, 36) || 'spell'}`; e.source = `homebrew:${pack}`; e.checked = false;
-  e.tier = tierOf(e);
-  if (base?.tier === 'assist' && e.tier === tierOf(base)) e.tier = 'assist';
+  e.id = id ?? `hb-${pack}-${slugOf(e.name, 36) || noun}`; e.source = `homebrew:${pack}`; e.checked = false;
+  e.tier = tier(e);
+  if (base?.tier === 'assist' && e.tier === tier(base)) e.tier = 'assist';
   return e;
 }
 // The linter's sentence without its address.
@@ -83,12 +85,12 @@ export function judgePaste(pasted, pack, spells = []) {
   return { entry, problems, read: readEntry('spell', entry), hash: hashOf(pasted) };
 }
 // The pack document with the entry in it: a new pack, or the next version of the one given.
-export function packWith(doc, entry, head) {
-  const d = doc ? structuredClone(doc) : { format: 'hextable-pack', v: 1, pack: { ...head, version: 1, license: 'Private, for this table', attribution: 'Made by the DM in the spell builder' } };
+export function packWith(doc, entry, head, kind = 'spells') {
+  const d = doc ? structuredClone(doc) : { format: 'hextable-pack', v: 1, pack: { ...head, version: 1, license: 'Private, for this table', attribution: `Made by the DM in the ${kind === 'spells' ? 'spell' : 'item'} builder` } };
   if (doc) d.pack.version = (d.pack.version ?? 1) + 1;
-  d.spells ??= [];
-  const i = d.spells.findIndex((s) => s.id === entry.id);
-  if (i < 0) d.spells.push(entry); else d.spells[i] = entry;
+  d[kind] ??= [];
+  const i = d[kind].findIndex((s) => s.id === entry.id);
+  if (i < 0) d[kind].push(entry); else d[kind][i] = entry;
   return d;
 }
 
@@ -137,11 +139,11 @@ export const rangeAsk = (range) => (typeof range === 'number' && range > 5280 ? 
 
 // Everything wrong with the entry at once. The linter stops at its first kind of problem (a name, then a field's shape, then the rest), so a person would be told
 // of one thing, mend it, and be told of the next: here a copy has each field already named filled with something plain, and is asked again.
-export function problemsOf(entry, pack) {
+export function problemsOf(entry, pack, { kind = 'spells', place = placeProblems, ctx = {} } = {}) {
   const probe = structuredClone(entry), out = [], seen = new Set();
   for (let round = 0; round < 5; round++) {
     let mended = false;
-    for (const p of placeProblems(probe, lintEntry('spells', probe, { pack }))) {
+    for (const p of place(probe, lintEntry(kind, probe, { ...ctx, pack }))) {
       if (!seen.has(p.at || p.say)) { seen.add(p.at || p.say); out.push(p); }
       const keys = p.at.split(/[.[\]]+/).filter(Boolean), last = keys.pop(), holder = keys.reduce((o, k) => o?.[k], probe);
       const plainOne = p.at === 'name' ? 'Unnamed Working' : p.at === 'range' || last === 'size' ? 10 : last === 'count' || last === 'targets' ? 1 : /(^|\.)(damage|heal|level\.\d+)$/.test(p.at) ? '1d4' : undefined;
@@ -215,22 +217,44 @@ export async function trySpell(entry, dry, { stale = () => false, pause = () => 
 // Listened for as the module loads, as spellcard.js does, so that it comes before the menu's own listener (drawer.js), which also takes the capture phase.
 let escape = null;                           // closes the open form; null while there is none
 if (typeof window !== 'undefined') window.addEventListener('keydown', (ev) => { if (!escape) return; ev.stopImmediatePropagation(); if (ev.key === 'Escape') { ev.preventDefault(); escape(); } }, true);
-export function initHomebrew({ transport, isDM, packs }) {
+export function initHomebrew({ transport, isDM, packs, item }) {
   const store = packs.store, opener = document.getElementById('hb-open');
-  const drafts = new Map();                  // 'new' or '<pack>/<spell id>' -> { entry, base }: what is being made, kept while the table is open
-  let key = 'new', packSel = null, newName = 'My homebrew', showAll = false, busy = false, message = null, armed = false;
+  let packSel = null, newName = 'My homebrew';       // the pack the DM saves in, the same for every screen
+  // The choices of pack to save in: the table's, and a new one while there is room.
+  const packChoices = () => [...store.list().map((p) => [p.id, p.name]), ...(store.list().length >= HOMEBREW_LIMITS.packs ? [] : [['new', 'A new pack']])];
+  // The pack with the entry in it, checked as the table checks it and sent: null once it is kept, or why it was not.
+  async function send(next, fresh, noun = 'spell') {
+    const r = loadPack(next), tr = transport();
+    if (!r.ok) return { error: `The pack would be refused with this ${noun} in it, so nothing was saved.`, problems: r.problems };
+    if (!tr?.packOp) return { error: 'This game has nowhere to keep packs.' };
+    try { await tr.packOp({ t: 'pack', op: fresh ? 'add' : 'update', pack: JSON.stringify(next) }); return null; }
+    catch (err) { return plain(err) && err.error ? err : { error: String(err?.message ?? err) }; }
+  }
+  const casters = () => [...new Set(Object.values(CONTENT.spells).flatMap((x) => x.classes))].sort();
+  // What the spell builder's screen is told of its kind; homebrewitem.js tells the same of a magic item, and draws its own sections.
+  const SPELL = {
+    kind: 'spells', reads: 'spell', id: 'sb', opener, noun: 'spell', a: 'a spell', Noun: 'Spell', title: 'Spell builder', blank: blankSpell,
+    finish: (draft, pack, id, base) => finish(draft, pack, id, base), problems: (entry, pack) => problemsOf(entry, pack), read: readSafely,
+    saved: (name, pack) => `Saved \u201c${name}\u201d in \u201c${pack}\u201d. To cast it once as a test, open Manage packs and press Try it. To give it to a hero, select the hero. Then open DM tools, Creatures, Characters, Edit sheet, Spells.`,
+  };
+
+  // ----- one screen: the drafts, the form, the dock and Save of one kind of entry -----
+  function screen(what) {
+  const { kind, noun } = what, entriesOf = (doc) => doc?.[kind] ?? [];
+  const drafts = new Map();                  // 'new' or '<pack>/<entry id>' -> { entry, base }: what is being made, kept while the table is open
+  let key = 'new', showAll = false, busy = false, message = null, armed = false;
   let root = null, form, dock, banner, reading, general, saveBtn, note;
   let fields = new Map();                    // path -> { label, err, input }
   const folded = new WeakSet();              // the step cards the DM closed
 
   const origin = () => (key === 'new' ? null : { pack: key.slice(0, key.indexOf('/')), id: key.slice(key.indexOf('/') + 1) });
-  const stored = (o) => store.docOf(o.pack)?.spells?.find((s) => s.id === o.id) ?? null;
+  const stored = (o) => entriesOf(store.docOf(o.pack)).find((s) => s.id === o.id) ?? null;
   const dirty = (d) => !same(d.entry, d.base);
   function draft() {
     const o = origin(), have = drafts.get(key), src = o ? stored(o) : null;
     // One that nobody changed follows its pack, when that has changed; one with changes is kept.
     if (have && (!src || dirty(have) || same(have.base, src))) return have;
-    const base = src ? structuredClone(src) : blankSpell(), d = { entry: structuredClone(base), base };
+    const base = src ? structuredClone(src) : what.blank(), d = { entry: structuredClone(base), base };
     drafts.set(key, d);
     return d;
   }
@@ -245,26 +269,16 @@ export function initHomebrew({ transport, isDM, packs }) {
     if (taken) return { at: 'pack.name', say: taken };
     return store.list().length >= HOMEBREW_LIMITS.packs ? { at: '', say: `There are already ${HOMEBREW_LIMITS.packs} packs, the most there can be. Choose one of them.` } : null;
   }
-  // The choices of pack to save in: the table's, and a new one while there is room.
-  const packChoices = () => [...store.list().map((p) => [p.id, p.name]), ...(store.list().length >= HOMEBREW_LIMITS.packs ? [] : [['new', 'A new pack']])];
-  // The pack with a spell in it, checked as the table checks it and sent: null once it is kept, or why it was not.
-  async function send(next, fresh) {
-    const r = loadPack(next), tr = transport();
-    if (!r.ok) return { error: 'The pack would be refused with this spell in it, so nothing was saved.', problems: r.problems };
-    if (!tr?.packOp) return { error: 'This game has nowhere to keep packs.' };
-    try { await tr.packOp({ t: 'pack', op: fresh ? 'add' : 'update', pack: JSON.stringify(next) }); return null; }
-    catch (err) { return plain(err) && err.error ? err : { error: String(err?.message ?? err) }; }
-  }
 
   // ----- the state of the draft: the entry as it would be saved, what is wrong with it, and its reading -----
   function judge() {
-    const o = origin(), pack = packId(), d = draft(), entry = finish(d.entry, pack, o?.id ?? null, o ? d.base : null);
-    const problems = problemsOf(entry, pack), src = o ? stored(o) : null;
-    if (isBehind(d, src)) problems.push({ at: '', behind: src, say: 'This spell was changed in its pack after you began. Saving yours would undo that change: choose which to keep.' });
-    if (!o && target() !== 'new' && entry.name.trim() && stored({ pack, id: entry.id })) problems.push({ at: 'name', say: 'is taken: this pack already has a spell of that name' });
+    const o = origin(), pack = packId(), d = draft(), entry = what.finish(d.entry, pack, o?.id ?? null, o ? d.base : null);
+    const problems = what.problems(entry, pack), src = o ? stored(o) : null;
+    if (isBehind(d, src)) problems.push({ at: '', behind: src, say: `This ${noun} was changed in its pack after you began. Saving yours would undo that change: choose which to keep.` });
+    if (!o && target() !== 'new' && entry.name.trim() && stored({ pack, id: entry.id })) problems.push({ at: 'name', say: `is taken: this pack already has ${what.a} of that name` });
     const wrong = packProblem();
     if (wrong) problems.push(wrong);
-    return { entry, problems, read: readSafely(entry) };
+    return { entry, problems, read: what.read(entry) };
   }
   // Redraws what follows from the draft, and leaves the controls alone (a person may be typing in one).
   function update() {
@@ -297,16 +311,16 @@ export function initHomebrew({ transport, isDM, packs }) {
     reading.replaceChildren(readingNode({ ...j.read, refused: false, problems: [], lines: j.read.lines.filter((l) => !l.startsWith('REFUSED')) }));
     again.textContent = armed ? 'Tap again to undo changes' : 'Start again'; again.classList.toggle('sure', armed);
     // Never `disabled`: a button that is loses the focus, and the keys with it. `save` does nothing while one is on its way.
-    saveBtn.classList.toggle('wait', busy || n > 0); saveBtn.textContent = busy ? 'Saving\u2026' : origin() ? 'Save changes' : 'Save spell';
+    saveBtn.classList.toggle('wait', busy || n > 0); saveBtn.textContent = busy ? 'Saving\u2026' : origin() ? 'Save changes' : `Save ${noun}`;
     return j;
   }
-  const changed = () => { message = null; armed = false; note.replaceChildren(); update(); showTry(draft()); };
+  const changed = () => { message = null; armed = false; note.replaceChildren(); update(); if (!what.sections) showTry(draft()); };
 
   // ----- controls -----
   // One labelled control: the input, and under it the place its problems are written.
   function field(at, label, input) {
     const box = el('div', 'sb-field'), l = el('label', '', label), err = el('p', 'sb-err');
-    input.id = `sb-${at.replace(/[^\w]+/g, '-')}`; input.dataset.at = at; l.htmlFor = input.id; err.id = `${input.id}-err`; err.hidden = true; err.setAttribute('role', 'status'); input.setAttribute('aria-describedby', err.id);
+    input.id = `${what.id}-${at.replace(/[^\w]+/g, '-')}`; input.dataset.at = at; l.htmlFor = input.id; err.id = `${input.id}-err`; err.hidden = true; err.setAttribute('role', 'status'); input.setAttribute('aria-describedby', err.id);
     box.append(l, input, err); fields.set(at, { label, err, input });
     return box;
   }
@@ -446,7 +460,7 @@ export function initHomebrew({ transport, isDM, packs }) {
   // What the controls from the shapes need of the builder (homebrewcards.js).
   const opened = new Set();
   const ctxOf = (e) => ({
-    fields, opened, changed,
+    fields, opened, changed, prefix: what.id, shapes: what.shapes, plain: what.plain, words: what.words,
     redraw: () => { message = null; armed = false; draw(); },
     steps: (h, k, at, label) => steps(e, h.get()?.[k], at, label, FORM_STEPS, { to: () => (h.make()[k] ??= []), drop: () => { const o = h.get(); if (o) delete o[k]; h.prune?.(); } }),
   });
@@ -558,28 +572,36 @@ export function initHomebrew({ transport, isDM, packs }) {
   }
   function which() {
     const s = el('section'), row = el('div', 'sb-grid');
-    const opts = [['new', `A new spell${drafts.has('new') && dirty(drafts.get('new')) ? ' (not saved)' : ''}`]];
-    for (const p of store.list()) for (const x of p.doc?.spells ?? []) { const k = `${p.id}/${x.id}`, d = drafts.get(k); opts.push([k, `${x.name} \u00b7 ${p.name}${d && dirty(d) ? ' (not saved)' : ''}`]); }
+    const opts = [['new', `A new ${noun}${drafts.has('new') && dirty(drafts.get('new')) ? ' (not saved)' : ''}`]];
+    for (const p of store.list()) for (const x of entriesOf(p.doc)) { const k = `${p.id}/${x.id}`, d = drafts.get(k); opts.push([k, `${x.name} \u00b7 ${p.name}${d && dirty(d) ? ' (not saved)' : ''}`]); }
     if (!opts.some(([k]) => k === key)) opts.push([key, draft().entry.name]);      // just saved: the table's new data is on its way
-    row.append(select('which', 'Spell', key, opts, (v) => { key = v; showAll = false; }, true));
+    row.append(select('which', what.Noun, key, opts, (v) => { key = v; showAll = false; }, true));
     s.append(row);
     return s;
   }
   function where() {
     const s = el('section'), o = origin(), row = el('div', 'sb-grid'); s.append(el('h3', '', 'Pack'));
-    if (o) { s.append(el('p', 'note', `Saved in \u201c${store.list().find((p) => p.id === o.pack)?.name ?? o.pack}\u201d. Saving makes the pack\u2019s next version; characters who have the spell get the change.`)); return s; }
+    if (o) { s.append(el('p', 'note', `Saved in \u201c${store.list().find((p) => p.id === o.pack)?.name ?? o.pack}\u201d. Saving makes the pack\u2019s next version; characters who have the ${noun} get the change.`)); return s; }
     row.append(select('pack', 'Save it in', target(), packChoices(), (v) => { packSel = v; }, true));
     if (target() === 'new') row.append(text('pack.name', 'Name of the new pack', newName, (v) => { newName = v; }, 'My homebrew'));
     s.append(row);
     return s;
   }
+  function spellSections(e) {
+    const fx = el('section'); fx.append(el('h3', '', 'Effects'), el('p', 'note', 'What happens, in order. Whatever the list cannot say, add as something the DM does by hand.'),
+      steps(e, e.effects, 'effects', 'The spell', FORM_STEPS, { to: () => e.effects }));
+    return [basics(e), aim(e), fx, higher(e), rest(e), trial(draft())];
+  }
+  // What another kind's sections are drawn with (homebrewitem.js): the same controls and step cards.
+  const ui = (e) => ({
+    text, dice, number, select, check, group, steps, folding, changed, ctx: ctxOf(e), fields, pack: packId(), fresh: !origin(), base: draft().base,
+    redraw: () => { message = null; armed = false; draw(); },
+  });
   function draw() {
     if (!root || root.hidden) return;
     const at = document.activeElement?.dataset?.at, top = form.scrollTop, e = draft().entry;
     fields = new Map();
-    const fx = el('section'); fx.append(el('h3', '', 'Effects'), el('p', 'note', 'What happens, in order. Whatever the list cannot say, add as something the DM does by hand.'),
-      steps(e, e.effects, 'effects', 'The spell', FORM_STEPS, { to: () => e.effects }));
-    const kids = [which(), basics(e), aim(e), fx, higher(e), rest(e), trial(draft()), where()];
+    const kids = [which(), ...(what.sections ? what.sections(e, ui(e)) : spellSections(e)), where()];
     form.replaceChildren(...kids); form.scrollTop = top;
     if (at) form.querySelector(`[data-at="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
     note.replaceChildren(...(message ? [message.ok ? Object.assign(el('p', 'pm-done', message.ok), { role: 'status' }) : refusalNode(message)] : []));
@@ -599,19 +621,50 @@ export function initHomebrew({ transport, isDM, packs }) {
     }
     const pack = packId(), fresh = target() === 'new', doc = fresh ? null : store.docOf(pack), mine = key, d = draft(), sent = structuredClone(d.entry);
     if (!fresh && !doc) { message = { error: 'The pack is still loading. Try again in a moment.' }; return draw(); }
-    const next = packWith(doc, j.entry, { id: pack, name: newName.trim() });
+    const next = packWith(doc, j.entry, { id: pack, name: newName.trim() }, kind);
     busy = true; message = null; draw();
-    const why = await send(next, fresh);
+    const why = await send(next, fresh, noun);
     if (why) message = why;
     else {
       drafts.delete(mine);
       const now = `${pack}/${j.entry.id}`; drafts.set(now, { entry: same(d.entry, sent) ? structuredClone(j.entry) : d.entry, base: structuredClone(j.entry) });      // what was typed while it was on its way is kept, as not saved
       if (key === mine) key = now;
       packSel = pack; showAll = false;
-      message = { ok: `Saved \u201c${j.entry.name}\u201d in \u201c${next.pack.name}\u201d. To cast it once as a test, open Manage packs and press Try it. To give it to a hero, select the hero. Then open DM tools, Creatures, Characters, Edit sheet, Spells.` };
+      message = { ok: what.saved(j.entry.name, next.pack.name, j.entry) };
     }
     busy = false; draw();
   }
+
+  // ----- the screen -----
+  let again = null;
+  function shell() {
+    if (root) return;
+    root = el('div', `pm sb ${what.id}`); root.id = what.id; root.hidden = true;
+    root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', what.title);
+    const head = el('header', 'pm-head'); again = button('Start again', () => { if (!armed && dirty(draft())) { armed = true; return draw(); } armed = false; drafts.delete(key); showAll = false; message = null; draw(); }, 'sb-again');
+    head.append(el('h2', '', what.title), again, button('Close', hide, 'pm-close'));
+    form = el('div', 'pm-body sb-form'); dock = el('aside', 'sb-dock'); reading = el('div', 'sb-reading'); reading.id = `${what.id}-reading`;
+    banner = button('', () => { const on = dock.classList.toggle('open'); banner.setAttribute('aria-expanded', String(on)); }, ''); banner.id = `${what.id}-banner`; banner.setAttribute('aria-expanded', 'false'); banner.setAttribute('aria-controls', reading.id);
+    general = el('div', 'sb-general'); note = el('div', 'sb-note');
+    saveBtn = button(`Save ${noun}`, save, 'sb-save'); saveBtn.id = `${what.id}-save`;
+    dock.append(banner, reading, general, note, saveBtn);
+    const main = el('div', 'sb-main'); main.append(form, dock);
+    root.append(head, main); document.body.append(root);
+  }
+  function show() {
+    if (!isDM()) return;
+    shell(); root.hidden = false; escape = hide; message = null; armed = false;
+    if (packSel === null) packSel = store.list()[0]?.id ?? 'new';
+    if (origin() && !store.docOf(origin().pack) && !dirty(draft())) key = 'new';      // its pack was removed
+    draw(); root.querySelector('.pm-close').focus({ preventScroll: true });
+  }
+  function hide() { if (!root || root.hidden) return; root.hidden = true; escape = null; what.opener?.focus({ preventScroll: true }); }
+  if (what.opener) what.opener.onclick = show;
+  return { show, draw, target, packId, packProblem, stored, clear() { drafts.clear(); key = 'new'; message = null; showAll = false; hide(); } };
+  }
+  const spells = screen(SPELL);
+  const items = item ? screen({ ...item, opener: document.getElementById(item.openerId) }) : null;
+  const { target, packId, packProblem, stored } = spells;      // the paste screen saves a spell where the spell builder would
 
   // ----- paste from an AI (Decision 8, stage B11) -----
   // The screen's boxes stay in the page while the table is open, so nothing typed is lost; `aiUpdate` redraws only what follows from them.
@@ -619,7 +672,6 @@ export function initHomebrew({ transport, isDM, packs }) {
   const aiOpener = document.getElementById('ai-open');
   // The spells of the pack the paste would go into; none for a new pack, or one whose data is not here yet.
   const spellsOf = (pack) => (target() === 'new' ? [] : store.docOf(pack)?.spells ?? []);
-  const casters = () => [...new Set(Object.values(CONTENT.spells).flatMap((x) => x.classes))].sort();
   async function copyBrief() {
     const t = aiBrief({ schema: schemaOf('spell'), request: ai.request.value, pack: packId(), classes: casters() });
     ai.byHand.parentElement.hidden = true;
@@ -748,30 +800,9 @@ export function initHomebrew({ transport, isDM, packs }) {
   }
   if (aiOpener) aiOpener.onclick = aiShow;
 
-  // ----- the screen -----
-  let again = null;
-  function shell() {
-    if (root) return;
-    root = el('div', 'pm sb'); root.id = 'sb'; root.hidden = true;
-    root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Spell builder');
-    const head = el('header', 'pm-head'); again = button('Start again', () => { if (!armed && dirty(draft())) { armed = true; return draw(); } armed = false; drafts.delete(key); showAll = false; message = null; draw(); }, 'sb-again');
-    head.append(el('h2', '', 'Spell builder'), again, button('Close', hide, 'pm-close'));
-    form = el('div', 'pm-body sb-form'); dock = el('aside', 'sb-dock'); reading = el('div', 'sb-reading'); reading.id = 'sb-reading';
-    banner = button('', () => { const on = dock.classList.toggle('open'); banner.setAttribute('aria-expanded', String(on)); }); banner.id = 'sb-banner'; banner.setAttribute('aria-expanded', 'false'); banner.setAttribute('aria-controls', 'sb-reading');
-    general = el('div', 'sb-general'); note = el('div', 'sb-note');
-    saveBtn = button('Save spell', save, 'sb-save'); saveBtn.id = 'sb-save';
-    dock.append(banner, reading, general, note, saveBtn);
-    const main = el('div', 'sb-main'); main.append(form, dock);
-    root.append(head, main); document.body.append(root);
-  }
-  function show() {
-    if (!isDM()) return;
-    shell(); root.hidden = false; escape = hide; message = null; armed = false;
-    if (packSel === null) packSel = store.list()[0]?.id ?? 'new';
-    if (origin() && !store.docOf(origin().pack) && !dirty(draft())) key = 'new';      // its pack was removed
-    draw(); root.querySelector('.pm-close').focus({ preventScroll: true });
-  }
-  function hide() { if (!root || root.hidden) return; root.hidden = true; escape = null; opener?.focus({ preventScroll: true }); }
-  if (opener) opener.onclick = show;
-  return { open: show, sync() { draw(); aiUpdate(); }, clear() { drafts.clear(); key = 'new'; packSel = null; newName = 'My homebrew'; message = null; showAll = false; hide(); aiForget(); } };
+  return {
+    open: spells.show,
+    sync() { spells.draw(); items?.draw(); aiUpdate(); },
+    clear() { spells.clear(); items?.clear(); packSel = null; newName = 'My homebrew'; aiForget(); },
+  };
 }

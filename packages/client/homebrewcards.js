@@ -4,12 +4,14 @@
 //
 // A `holder` is where an object lives: { get() the object or undefined, make() it (created if need be), prune() it away again if it is empty and may be }.
 // `ctx` is the builder's: { fields: Map(path -> { label, err, input }), changed() after a value, redraw() after the shape of the form, steps(list holder, key, path, label) }.
+// Another kind of entry (homebrewitem.js) also gives `shapes` (its own, from `shapesOf`), `prefix` for its ids, and `plain` and `words` for its labels.
 import { shapesOf } from './shared/content/shapes.js';
 import { CHOICES, STEPS } from './shared/content/schema.js';
 import { CONTENT } from './shared/content/index.js';
 import { HOOK_WORDS } from './shared/content/reader.js';
 
 export const SHAPES = shapesOf('spells');
+const shapesIn = (ctx) => ctx.shapes ?? SHAPES;
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // What the builder sets itself: the address, the tier it works out, and `checked`.
@@ -100,7 +102,7 @@ const WORDS = Object.freeze({
   'modifier.on': HOOK_WORDS,
   'modifier.op': { add: 'Add to it', set: 'Set it', min: 'No lower than', max: 'No higher than', advantage: 'Advantage', disadvantage: 'Disadvantage', autoFail: 'Fails automatically', autoSucceed: 'Succeeds automatically', resist: 'Resistance', vulnerable: 'Vulnerability', immune: 'Immunity', crit: 'Critical hit' },
 });
-const wordOf = (name, v) => { const w = WORDS[name]; return w && Object.hasOwn(w, v) ? w[v].replace(/^./, (c) => c.toUpperCase()) : labelOf(v); };
+const wordOf = (name, v, more) => { const w = more?.[name] ?? WORDS[name]; return w && Object.hasOwn(w, v) ? w[v].replace(/^./, (c) => c.toUpperCase()) : labelOf(v); };
 // What a newly added object starts with: a zone works as most of the SRD's do (as it appears, on entering and at the end of a turn there, once a turn).
 const NEW_OBJECT = Object.freeze({ zone: { on: ['enter', 'turnEnd'], once: 'turn', atCast: true } });
 
@@ -132,11 +134,11 @@ export const valueOf = (s) => (s === 'true' ? true : s === 'false' ? false : /^-
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 const button = (text, at, onclick) => { const b = el('button', 'sb-small', text); b.type = 'button'; b.dataset.at = at; b.onclick = onclick; return b; };
-const idOf = (at) => `sb-${at.replace(/[^\w]+/g, '-')}`;
+const idOf = (ctx, at) => `${ctx.prefix ?? 'sb'}-${at.replace(/[^\w]+/g, '-')}`;
 
 function boxed(ctx, at, label, input) {
   const box = el('div', 'sb-field'), l = el('label', '', label), err = el('p', 'sb-err');
-  input.id = idOf(at); input.dataset.at = at; l.htmlFor = input.id; err.id = `${input.id}-err`; err.hidden = true; err.setAttribute('role', 'status'); input.setAttribute('aria-describedby', err.id);
+  input.id = idOf(ctx, at); input.dataset.at = at; l.htmlFor = input.id; err.id = `${input.id}-err`; err.hidden = true; err.setAttribute('role', 'status'); input.setAttribute('aria-describedby', err.id);
   box.append(l, input, err); ctx.fields.set(at, { label, err, input });
   return box;
 }
@@ -167,19 +169,19 @@ function text(ctx, at, label, value, write, hints = []) {
   return box;
 }
 function tick(ctx, at, label, on, write) {
-  const l = el('label', 'sb-check'), i = el('input'), err = el('p', 'sb-err'), box = el('div'); i.type = 'checkbox'; i.checked = !!on; i.dataset.at = at; i.id = idOf(at); err.hidden = true;
+  const l = el('label', 'sb-check'), i = el('input'), err = el('p', 'sb-err'), box = el('div'); i.type = 'checkbox'; i.checked = !!on; i.dataset.at = at; i.id = idOf(ctx, at); err.hidden = true;
   i.onchange = () => { write(i.checked); ctx.changed(); };
   l.append(i, el('span', '', label)); box.append(l, err); ctx.fields.set(at, { label, err, input: null });
   return box;
 }
 
 // A list of words or numbers: ticks where the list is closed, else one box with commas.
-function several(ctx, at, label, h, key, d, name) {
+export function several(ctx, at, label, h, key, d, name) {
   const value = h.get()?.[key];
   if (d.enum) {
     const all = [...d.enum.map(String), ...(Array.isArray(value) ? value.map(String).filter((x) => !d.enum.map(String).includes(x)) : [])], ticks = el('div', 'sb-checks');
     for (const x of all) {
-      ticks.append(tick(ctx, `${at}.${x}`, wordOf(name, x), Array.isArray(value) && value.includes(x), (on) => {
+      ticks.append(tick(ctx, `${at}.${x}`, wordOf(name, x, ctx.words), Array.isArray(value) && value.includes(x), (on) => {
         const now = h.get()?.[key] ?? [], next = all.filter((y) => (y === x ? on : now.includes(y)));
         // The linter asks a zone for `on` even when it is empty (Wind Wall acts at no turn of anyone's): unticking the last keeps the empty list.
         if (next.length || name === 'zone.on') put(h, key, next); else drop(h, key);
@@ -231,7 +233,7 @@ function objects(ctx, at, label, h, key, shape) {
 
 // The control of one field, by its type and by what is in it now.
 export function control(ctx, at, h, key, d, shape) {
-  const plainly = PLAIN[`${shape}.${key}`], box = bare(ctx, at, h, key, d, shape, plainly?.[0] ?? labelOf(key));
+  const plainly = ctx.plain?.[`${shape}.${key}`] ?? PLAIN[`${shape}.${key}`], box = bare(ctx, at, h, key, d, shape, plainly?.[0] ?? labelOf(key));
   if (plainly) {
     const help = el('p', 'note sb-help', plainly[1]), legend = box.tagName === 'FIELDSET' ? box.firstChild : null;
     if (legend) legend.after(help); else box.append(help);      // under a block's title, before what is in it
@@ -242,9 +244,10 @@ function bare(ctx, at, h, key, d, shape, label) {
   const value = h.get()?.[key], kinds = String(d.type ?? '').split('|').filter((t) => t && t !== '?');
   if (d.list === 'steps' || STEP_LISTS.includes(key)) return block(ctx, at, label, ctx.steps(h, key, at, label));
   if (d.list?.endsWith('[]')) return objects(ctx, at, label, h, key, d.list.slice(0, -2));
-  if (d.child && SHAPES[d.child]?.map && (value === undefined || plain(value))) return record(ctx, at, label, h, key, SHAPES[d.child].map.type);
+  const shapes = shapesIn(ctx);
+  if (d.child && shapes[d.child]?.map && (value === undefined || plain(value))) return record(ctx, at, label, h, key, shapes[d.child].map.type);
   const loose = d.loose ?? `${shape}.${key}`;
-  const opens = (d.child && SHAPES[d.child]) || LOOSE[loose] ? (LOOSE[loose] && !d.child ? loose : d.child) : null;
+  const opens = (d.child && shapes[d.child]) || LOOSE[loose] ? (LOOSE[loose] && !d.child ? loose : d.child) : null;
   if (plain(value)) return opens ? object(ctx, at, label, h, key, opens) : record(ctx, at, label, h, key);
   if (kinds.some((k) => k.endsWith('[]')) || Array.isArray(value) || kinds[0] === 'a') return several(ctx, at, label, h, key, d, `${shape}.${key}`);
   const only = kinds.length === 1 ? kinds[0] : null;
@@ -260,7 +263,7 @@ function bare(ctx, at, h, key, d, shape, label) {
   if (closed && (only === 's' || only === 'id')) {
     const s = el('select'), all = ['', ...closed.map(String)];
     if (value !== undefined && !all.includes(String(value))) all.push(String(value));
-    for (const v of all) { const o = el('option', '', v ? wordOf(`${shape}.${key}`, v) : 'Not set'); o.value = v; s.append(o); }
+    for (const v of all) { const o = el('option', '', v ? wordOf(`${shape}.${key}`, v, ctx.words) : 'Not set'); o.value = v; s.append(o); }
     s.value = value === undefined ? '' : String(value);
     s.onchange = () => { if (s.value) put(h, key, s.value); else drop(h, key); ctx.redraw(); };
     return boxed(ctx, at, label, s);
@@ -284,8 +287,8 @@ function zoneWhen(ctx, h, at) {
 
 // The controls of an object of the given shape: what it has, then the rest under "More options". A field with a control already on the page is not given a second.
 export function fieldsOf(ctx, h, shape, at, skip = []) {
-  const fields = LOOSE[shape] ?? SHAPES[shape]?.fields ?? {}, here = [], rest = [];
-  if (SHAPES[shape]?.map) return [];
+  const shapes = shapesIn(ctx), fields = LOOSE[shape] ?? shapes[shape]?.fields ?? {}, here = [], rest = [];
+  if (shapes[shape]?.map) return [];
   if (shape === 'zone') { here.push(zoneWhen(ctx, h, at)); skip = [...skip, 'on', 'atCast']; }
   for (const [key, d] of Object.entries(fields)) {
     const path = at ? `${at}.${key}` : key;

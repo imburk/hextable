@@ -172,7 +172,7 @@ const ahead = () => {
   return { s, to };
 };
 
-test('stayPut: one apart from the leader and at least as near the destination stays; one in the leader\'s column walks', () => {
+test('stayPut: one apart from the leader and near the destination stays; one in the leader\'s column walks', () => {
   const s0 = newGame(7);
   assert.deepEqual(G.stayPut(s0, s0.entities.fighter, far(s0)), [], 'the party as it starts walks as one');
   const { s, to } = ahead();
@@ -196,6 +196,62 @@ test('plan: the DM\'s walk leaves a hero at the destination where it is, sets Fo
     assert.ok(!s.entities.rogue.follow);
     for (const id of ['cleric', 'wizard']) { assert.equal(s.entities[id].follow, 'fighter'); assert.notEqual(where(s)[id], before[id], `${id} walked`); }
   }
+});
+
+// #2204 (dress rehearsal 26 Dec, M1): a hero 3 hexes from the leader was told "stays put: already there" while the others walked 10 hexes off round a corner: the measure was a straight line, through the walls.
+// The valley's heroes on a bare floor of `cells`.
+const floor = (cells, places) => {
+  const s = newGame(7);
+  s.map = { ...s.map, levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: Object.fromEntries(cells.map(([q, r]) => [`${q},${r}`, { t: 'stone' }])) }], walls: [], objects: [], regions: [] };
+  for (const [id, x] of Object.entries(s.entities)) if (x.side !== 'party') delete s.entities[id];
+  for (const [id, q, r] of places) s.entities[id].pos = { q, r, z: 0 };
+  return s;
+};
+const run = (from, to, r) => Array.from({ length: to - from + 1 }, (_, i) => [from + i, r]);
+
+// #2210: "already there" was said of heroes twenty hexes short. The four stories: the straight road, the goal twenty hexes off, the corner (below) and the yard.
+const road = (rogueAt) => floor([...run(-1, 22, 0), ...run(-1, 22, 1)], [['fighter', 0, 0], ['rogue', rogueAt, 0], ['cleric', 0, 1], ['wizard', -1, 1]]);
+
+test('stayPut: on a straight road a hero within the party\'s room of the goal stays, one 3 hexes short comes along', () => {
+  const to = { q: 20, r: 0, z: 0 };
+  for (const [at, stays] of [[20, true], [18, true], [17, false], [8, false]]) {
+    const s = road(at), want = stays ? [{ id: 'rogue', why: 'there' }] : [];
+    assert.deepEqual(G.stayPut(s, s.entities.fighter, to), want, `at ${at}`);
+    s.entities.rogue.follow = 'fighter';
+    assert.deepEqual(G.stayPut(s, s.entities.fighter, to), want, `at ${at}, following`);
+  }
+});
+
+test('stayPut: a goal twenty hexes off takes along the heroes who stand ahead of the leader, and they arrive with it', () => {
+  const s = floor([...run(-1, 30, 0), ...run(-1, 30, 1)], [['fighter', 0, 0], ['rogue', 4, 0], ['cleric', 5, 1], ['wizard', -1, 1]]), to = { q: 24, r: 0, z: 0 };
+  const p = G.plan(s, s.entities.fighter, to, DM);
+  assert.equal(p.why, '');
+  assert.deepEqual(p.stays, []);
+  for (const a of p.actions) ok(apply(s, a, DM));
+  for (const id of ['rogue', 'cleric', 'wizard']) assert.ok(HEX.dist(s.entities[id].pos, to) <= 4, `${id} arrived: ${JSON.stringify(s.entities[id].pos)}`);
+});
+
+test('stayPut: heroes in the yard are not marched back out: those at the goal stay, one farther in walks to it and stays in the yard', () => {
+  // A yard 9 wide (q 6 to 14) behind a passage one cell wide (q 0 to 5): the leader is at the passage's far end, outside.
+  const yard = [-3, -2, -1, 0, 1, 2, 3].flatMap((r) => run(6, 14, r)), s = floor([...run(0, 5, 0), ...yard], [['fighter', 0, 0], ['rogue', 10, 0], ['cleric', 11, -1], ['wizard', 13, -3]]);
+  const to = { q: 9, r: 0, z: 0 }, p = G.plan(s, s.entities.fighter, to, DM);
+  assert.equal(p.why, '');
+  assert.deepEqual(p.stays.map((x) => x.id).sort(), ['cleric', 'rogue']);
+  for (const a of p.actions) ok(apply(s, a, DM));
+  assert.deepEqual(s.entities.rogue.pos, { q: 10, r: 0, z: 0 });
+  assert.deepEqual(s.entities.cleric.pos, { q: 11, r: -1, z: 0 });
+  assert.ok(s.entities.wizard.pos.q >= 6, `the wizard is still in the yard: ${JSON.stringify(s.entities.wizard.pos)}`);
+});
+
+test('stayPut: one the straight line puts near, but farther on foot round a corner, walks with the party', () => {
+  // A passage that doubles back: out along r = 0, across at q = 12, back along r = 2. The rows between are not there.
+  const cells = [...run(0, 12, 0), [12, 1], ...run(-1, 12, 2)];
+  const s = floor(cells, [['fighter', 3, 0], ['rogue', 0, 0], ['cleric', 4, 0], ['wizard', 2, 0]]), to = { q: 0, r: 2, z: 0 };
+  assert.ok(HEX.dist(s.entities.rogue.pos, to) <= HEX.dist(s.entities.fighter.pos, to), 'in a straight line the rogue is as near as the leader');
+  assert.ok(HEX.dist(s.entities.rogue.pos, s.entities.fighter.pos) > G.WITH_LEADER);
+  assert.deepEqual(G.stayPut(s, s.entities.fighter, to), []);
+  s.entities.rogue.pos = { q: -1, r: 2, z: 0 };                             // round the corner already, on the destination's side
+  assert.deepEqual(G.stayPut(s, s.entities.fighter, to), [{ id: 'rogue', why: 'there' }]);
 });
 
 test('stayPut: one on another level, or with no way to the leader, is not given Follow; one who already follows keeps it', () => {
@@ -252,4 +308,34 @@ test('app.js: the walk says who stays, takes the tap\'s own space, and says of a
   assert.match(src, /if \(mode\.kind === 'party'\) return partyTap\(asked, hit === ghosted \? partySpot\(hit, raw0\) : hit\.hex, raw0\.at\);/);
   assert.match(src, /sayWalk\(GM\.stayWords\(p\.stays, /);       // #2180: one toast with who dropped off
   assert.ok(src.includes("if (raw.none && mode.kind === 'party' && pastTap(S.entities[mode.id], raw0)) return;"));
+});
+
+// #2210: a dart plate everyone knows of, or spotted pits, on the only way: the words say what helps.
+const passage = (def, state, leaderAt) => {
+  const s = floor(run(0, 12, 0), [['fighter', leaderAt, 0], ['rogue', 3, 0], ['cleric', 2, 0], ['wizard', 1, 0]]);
+  s.map.objects = [{ id: 'trap', def, level: 'ground', at: { q: 5, r: 0 }, state }];
+  return s;
+};
+
+test('a spotted pit on the only way refuses the walk, and the refusal says what helps', () => {
+  const s = passage('hidden-pit', 'found', 4), p = G.plan(s, s.entities.fighter, { q: 9, r: 0, z: 0 }, DM);
+  assert.deepEqual(p.actions, []);
+  assert.match(p.why, /^Can't get there\..*set the Hidden Pit wedged shut \(DM tools > Map, sight and light > Doors, gates and traps\), or each hero walks alone\.$/);
+  assert.equal(s.map.objects[0].state, 'found', 'asked on a copy');
+  s.map.objects = [];
+  const no = G.plan(s, s.entities.fighter, { q: 40, r: 0, z: 0 }, DM);
+  assert.ok(no.why && !/each hero/.test(no.why), 'a refusal no trap makes says no more');
+});
+
+test('followers stopped by a dart plate are told once what helps', () => {
+  const s = passage('poisoned-darts', 'found', 8);
+  ok(apply(s, { type: 'partyFollow', leader: 'fighter' }, DM));
+  const r = apply(s, { type: 'move', actor: 'fighter', to: { q: 11, r: 0, z: 0 } }, DM);
+  ok(r);
+  assert.ok(r.events.filter((e) => e.type === 'follow' && !e.leader && e.why === 'the way is perilous').length > 1);
+  assert.equal(G.helpWords(s, r.events), 'To get past: the DM can set the Poisoned Darts disarmed (DM tools > Map, sight and light > Doors, gates and traps), or each hero walks alone.');
+  assert.equal(G.helpWords(s, []), '');
+  assert.deepEqual(G.trapsNamed(s, 'Poisoned Darts').map((o) => o.id), ['trap']);
+  s.map.objects[0].state = 'safe';
+  assert.deepEqual(G.trapsNamed(s, 'Poisoned Darts'), []);
 });

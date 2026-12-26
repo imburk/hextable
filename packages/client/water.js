@@ -140,8 +140,13 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
     const a = waterAction(sel, what);
     if (!a) return say('Choose cells first: pick them on the map, or a room by name.');
     const S = getState(), room = a.region ? S?.map.regions.find((r) => r.id === a.region) : null;
-    say(doneText(a, room ? room.hexes.length : a.cells.length)); sentAt = Date.now(); act(a);      // said first: a refusal, if one comes, replaces it (refused)
+    say(doneText(a, room ? room.hexes.length : a.cells.length)); sentAt = Date.now();      // said first: a refusal, if one comes, replaces it (refused)
+    started = a.rise ? sel : null;
+    if (a.rise) { sel = { level: null, cells: [], region: '' }; picking = false; }      // #2210: a tide started is done with its cells: they are lit no longer (a refusal gives them back)
+    act(a);
+    if (a.rise) refresh();
   }
+  let started = null;      // the cells of the tide just sent, until the table has taken it
   host.addEventListener('click', (ev) => { const b = ev.target.closest('[data-stop]'); if (b) { sentAt = Date.now(); act(stopAction(b.dataset.stop)); } });
 
   // Dragging over hexes while picking: the first hex says whether the stroke adds or takes out; each hex crossed (the stroke is sampled every few pixels) does it.
@@ -204,6 +209,6 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
       tides.querySelectorAll('.water-stop').forEach((b, i) => { b.dataset.stop = rows[i].id; });
     },
     // The table refused something: if it was ours (just sent), say why in the section.
-    refused(msg) { if (Date.now() - sentAt < 5000) { say(msg); sentAt = 0; } },
+    refused(msg) { if (Date.now() - sentAt < 5000) { say(msg); sentAt = 0; if (started) { sel = started; started = null; refresh(); } } },
   };
 }

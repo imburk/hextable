@@ -76,6 +76,8 @@ function game() {
     { id: 'ground', name: 'Ground', z: 0, tiles: ground },
     { id: 'cellar', name: 'Cellar', z: -30, tiles: { '0,3': { t: 'stone' }, '0,4': { t: 'stone' }, '-2,4': { t: 'stone' } } }],
     objects: [
+      // #2204: under the ground a face is rock unless something opened it; an open trapdoor at the head of this one.
+      { id: 'hatch', def: 'trapdoor', level: 'ground', at: { q: 0, r: 2 }, state: 'open' },
       { id: 'pit', def: 'pit-trap', level: 'ground', at: { q: 2, r: -1 }, state: 'open' },
       { id: 'cover', def: 'pit-trap', level: 'ground', at: { q: -2, r: 1 }, state: 'hidden' },
       { id: 'ladder', def: 'ladder', name: 'Ladder down', level: 'ground', at: { q: -2, r: 3 }, state: 'there', to: { q: -2, r: 4, z: -30 } }] });
