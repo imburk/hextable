@@ -758,8 +758,12 @@ export const MODEL_PACKS = [];
 // Escaped text with each web address made a link that opens in a new tab.
 export const linked = (s) => esc(s).replace(/https?:\/\/[^\s<>"]*[^\s<>".,;:)]/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
 
+// The operator's words are text: escaped, and never made into a link.
+const takedownHTML = (contact) => (contact === undefined ? '' : `<section class="ab-sec" id="ab-contact"><h3>Take-down requests</h3>
+      <p>${contact ? `To ask for something on this server to be taken down, write to: <b style="overflow-wrap:anywhere;user-select:text">${esc(contact)}</b>` : 'This server gives no address for take-down requests.'}</p></section>`);
+
 // The About tab. `info` is { stateVersion, tableVersion?, buildLine? } (buildLine: which build this is, feedback.js): the version this game's rules keep tables in and, at a table, the one
-// this table is in, so a bug report can say which.
+// this table is in, so a bug report can say which. `contact`: the operator's address for take-down requests, '' when the server gives none, undefined until it has answered.
 export function aboutHTML(info = {}) {
   const packs = MODEL_PACKS.length
     ? `<ul class="ab-list">${MODEL_PACKS.map((p) => `<li><b>${esc(p.name)}</b>${p.author ? ` by ${esc(p.author)}` : ''}: ${esc(p.licence)}${p.url ? ` (${linked(p.url)})` : ''}</li>`).join('')}</ul>`
@@ -769,6 +773,7 @@ export function aboutHTML(info = {}) {
       ${info.buildLine ? `<p id="ab-build">${esc(info.buildLine)}</p>` : ''}
       <p class="note">Say ${info.buildLine ? 'the build and ' : ''}these numbers when you report a problem.</p>
       <p>The table plays on hexes or on squares, whichever the map is drawn on; the DM can start a table on either, and each map says which it is.</p></section>
+    ${takedownHTML(info.contact)}
     <section class="ab-sec" id="ab-srd"><h3>The rules</h3>
       <p id="ab-srd-text">${linked(SRD_ATTRIBUTION)}</p></section>
     <section class="ab-sec"><h3>Hextable&rsquo;s licence</h3>

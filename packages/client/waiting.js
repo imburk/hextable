@@ -149,6 +149,11 @@ export function bandChanges(S, seen, { dm = false } = {}) {
   return out;
 }
 
+// The lobby's line for someone waiting to be let in (homebrew.md, Decision 5): how many packs the table uses, and nothing of them. '' for none.
+export function homebrewLine(n) {
+  return Number.isInteger(n) && n > 0 ? `This table uses homebrew: ${n} ${n === 1 ? 'pack' : 'packs'}` : '';
+}
+
 // ---------- the page ----------
 
 // ctx: { state(), isDM(), mine(e), plays(e), skip(), sheet() (opens the sheet of the creature up: the nudge's tap), note (the element of the health note, #hp-note), now(), said() (the words `noteWords` gives, drawn when nothing else is) }

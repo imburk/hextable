@@ -394,6 +394,18 @@ async function table(browser, url, label0, hostOpts, playerOpts, tag) {
         if (!(await shown(host, card))) throw new Error('the pack went anyway');
         await shot(host, `homebrew-blocked-${tag}`);
       });
+      await run.do('switching that pack or all homebrew off is refused while the monster is on the table', async () => {
+        for (const sel of ['.pm-pack[data-pack="ember-folk"] .pm-switch', '#pm .pm-homebrew']) {
+          await openManager();
+          await host.click(sel);
+          await wait(host, (s) => /cannot be switched off yet/.test(document.querySelector('#pm .pm-refusal')?.textContent ?? '') && !document.querySelector(s).disabled, sel);
+          if (await host.getAttribute(sel, 'aria-checked') !== 'true') throw new Error(`${sel} went off anyway`);
+          const h = await host.$eval(sel, (b) => b.getBoundingClientRect().height);
+          if (h < 44) throw new Error(`${sel} is ${h}px tall`);
+          await closeManager();
+        }
+        await openManager();
+      });
       await run.do('once the monster is gone, Remove works, and the monster button and the player\'s data go', async () => {
         await host.evaluate(() => { const h = window.hextable, m = Object.values(h.state.entities).find((e) => e.tpl === 'hb-ember-folk-cinderling'); h.act({ type: 'remove', actor: m.id }); });
         await wait(host, () => !Object.values(window.hextable.state.entities).some((e) => e.tpl === 'hb-ember-folk-cinderling')).catch(async () => { throw new Error(`not removed: ${await host.evaluate(() => document.getElementById('toast')?.textContent)}`); });

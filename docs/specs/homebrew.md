@@ -1384,6 +1384,23 @@ smoke run is in the pass `homebrew-choice`, since a pass of its own needs a job 
 - **A draft's reading** says what is not chosen or filled in yet (a spell, an effect, a list of classes or weapons, an amount); the form takes it out of the copy `readEntry` is given.
 - **Not built:** Try it (the dry run plays spells only), pasting an item from an AI, and builders for monsters, feats and objects.
 
+## Build notes: B15, operator controls and the lobby line (#2206)
+
+- **The flags** are `enabled: false` on a record of `table.packs` and `homebrew: false` on the table; only `false` means off, so nothing saved
+  before them changes. No state shape change: `state.packs` names the packs in use.
+- **The messages** are `{t:'pack', op:'switch', id, on}` and `{t:'pack', op:'homebrew', on}`. The checks of a new or updated pack count the
+  switched-off ones too, so switching on never fails.
+- **"In use"** is the removal's walk of the state. Switching off clears the undo history, as removal does. An adventure module that carries
+  homebrew is refused while what it needs is off.
+- **The waiting count** is `packCount` on the join reply, and `{t:'packCount'}` when it changes.
+- **The operator's delete** is `scripts/ops.mjs` (not `packages/server/ops.js` as Decision 3 proposed): it writes a request beside the save
+  and the server does it, so a running server never overwrites it. `state.packs` is written at once, not when the DM next connects. A player
+  is told only of packs they had, and never of a monster; one who joins later is told nothing.
+- **What is gone and still named.** Opening a saved table keeps an encounter row that names a `hb-` monster the file has no pack for (the
+  engine refuses to place it) and leaves a map object of such a kind off; the opener is told both.
+- **The contact** is `GET /api/about`, read by the page when About is first shown.
+- **Not built:** switches in a solo game, and what else DEBT T439 says.
+
 ## Risks
 
 - **The scoped registry is a workaround, not a design.** It is the cheapest way
