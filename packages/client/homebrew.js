@@ -87,7 +87,7 @@ export function judgePaste(pasted, pack, spells = []) {
 }
 // The pack document with the entry in it: a new pack, or the next version of the one given.
 export function packWith(doc, entry, head, kind = 'spells') {
-  const d = doc ? structuredClone(doc) : { format: 'hextable-pack', v: 1, pack: { ...head, version: 1, license: 'Private, for this table', attribution: `Made by the DM in the ${{ spells: 'spell', items: 'item', monsters: 'monster' }[kind]} builder` } };
+  const d = doc ? structuredClone(doc) : { format: 'hextable-pack', v: 1, pack: { ...head, version: 1, license: 'Private, for this table', attribution: `Made by the DM in the ${{ spells: 'spell', items: 'item', monsters: 'monster', feats: 'feat', objects: 'map object' }[kind]} builder` } };
   if (doc) d.pack.version = (d.pack.version ?? 1) + 1;
   d[kind] ??= [];
   const i = d[kind].findIndex((s) => s.id === entry.id);
@@ -279,6 +279,12 @@ export function initHomebrew({ transport, isDM, packs, item, monster }) {
     if (!o && target() !== 'new' && entry.name.trim() && stored({ pack, id: entry.id })) problems.push({ at: 'name', say: `is taken: this pack already has ${what.a} of that name` });
     const wrong = packProblem();
     if (wrong) problems.push(wrong);
+    // The linter judges the entry alone; a table loads the whole pack. So a form with nothing wrong is asked once more as the pack it would be saved in, and Save is
+    // never refused after a clean form.
+    if (!problems.length) {
+      const loaded = loadPack(packWith(target() === 'new' ? null : store.docOf(pack), entry, { id: pack, name: newName.trim() }, kind));
+      if (!loaded.ok) problems.push(...loaded.problems.slice(0, 6).map((l) => ({ at: '', say: unaddressed(l) })));
+    }
     return { entry, problems, read: what.read(entry) };
   }
   // Redraws what follows from the draft, and leaves the controls alone (a person may be typing in one).
