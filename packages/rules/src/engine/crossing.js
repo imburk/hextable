@@ -23,6 +23,7 @@ import { fail, RuleError } from './shared.js';
 import { objectShown } from './world.js';
 import { arrive, placeIn } from './travel.js';
 import { GLYPH_CELLS } from './glyphs.js';
+import { takeFar } from './teleports.js';
 
 export const PORTAL_DEF = 'portal';
 export const PORTAL_REACH = 10;                      // feet: the circle is drawn within 10 feet of the caster
@@ -94,6 +95,7 @@ export function crossOver(s, ev, action, ctx) {
   if ((s.effects ?? []).some(isPortalFx)) close(s, ev, action, queue);
   closeParked(s, ev, action);
   if (queue.length) takeThrough(s, ev, queue, ctx);
+  takeFar(s, ev, ctx);                                 // a Teleport or Word of Recall of this action (engine/teleports.js)
   sweep(s);
 }
 

@@ -4,7 +4,7 @@ Issue #376, 15 November 2026. Read-only on code: nothing here changes the game. 
 script or a search run on `main` at commit `1d55450`; the last section says how. Where this document
 proposes something, it says **proposal**: those are for the owner to decide, not decisions.
 
-**Counts today** (the numbers further down are those of that commit, not today's): spells <!-- count:spells.auto -->88<!-- /count --> auto, <!-- count:spells.assist -->148<!-- /count --> assist, <!-- count:spells.manual -->103<!-- /count --> manual of <!-- count:spells -->339<!-- /count -->; monsters <!-- count:monsters.auto -->91<!-- /count -->, <!-- count:monsters.assist -->236<!-- /count -->, <!-- count:monsters.manual -->2<!-- /count --> of <!-- count:monsters -->329<!-- /count -->; class features left to the DM <!-- count:features.manual -->56<!-- /count --> of <!-- count:features -->268<!-- /count -->; magic items <!-- count:items -->82<!-- /count -->.
+**Counts today** (the numbers further down are those of that commit, not today's): spells <!-- count:spells.auto -->88<!-- /count --> auto, <!-- count:spells.assist -->149<!-- /count --> assist, <!-- count:spells.manual -->102<!-- /count --> manual of <!-- count:spells -->339<!-- /count -->; monsters <!-- count:monsters.auto -->91<!-- /count -->, <!-- count:monsters.assist -->236<!-- /count -->, <!-- count:monsters.manual -->2<!-- /count --> of <!-- count:monsters -->329<!-- /count -->; class features left to the DM <!-- count:features.manual -->56<!-- /count --> of <!-- count:features -->268<!-- /count -->; magic items <!-- count:items -->82<!-- /count -->.
 
 ## Summary (one page)
 

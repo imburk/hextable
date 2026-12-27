@@ -17,7 +17,7 @@ import {
   nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, ROAD, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS,
 } from '../places.js';
 import { FOE_COUNT, indexProblem, WORLD_LIMITS } from '../worldpack.js';
-import { knownOf, NO_SUCH_PLACE, playerNode, playerPin, showPlace as makeKnown, showRoute as routeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
+import { knownOf, NO_SUCH_PLACE, playerNode, playerPin, showPlace as makeKnown, showRoute as routeKnown, sigilsOf, sigilText } from '../known.js';
 import { DAY_MINUTES, routeMinutes, routesBetween, scaleMinutes } from '../travelrules.js';
 import { endRoadScene } from '../scenes.js';
 import { roll, RuleError } from '../rng.js';
@@ -27,8 +27,9 @@ import { aloft, lookAround, nearObject, objectOf, placeCreature, revealRegion, u
 import { makeEntity } from './sheets.js';
 import { dawn } from './rests.js';
 import { deathSavesOver } from './rolls.js';
-import { endHold, startEncounter } from './resolve.js';
+import { endEncounter, endHold, startEncounter } from './resolve.js';
 import { carryEdits, sameMap } from './atlasedit.js';
+import { cameTo, carryKnowing, creatureAnywhere, forgetKnowing, pruneKnowing } from './knowing.js';
 
 const dmOnly = (ctx, what) => ctx.role === 'dm' || fail(`Only the DM can ${what}.`);
 const noFight = (s) => !s.encounter || fail('Nobody can go anywhere in the middle of a fight.');
@@ -150,9 +151,23 @@ function join(s, place, out, spots, pin) {
 }
 // Where `list` is set down on `map` among `others` (creatures already there), at `entry` (a battle map) or anywhere (a
 // holding map): positions, or the refusal.
-function spotsFor(map, list, entry, others) {
-  const r = arrivalSpots(map, list.length, entry, new Set(others.filter((e) => !e.dead).map((e) => key(e.pos))));
+function spotsFor(map, list, entry, others, at = null) {
+  const r = landingSpots(map, list.length, entry, at, new Set(others.filter((e) => !e.dead).map((e) => key(e.pos))));
   return r.spots ?? fail(r.problem);
+}
+// A spot of a map (a sanctuary of Word of Recall: { q, r, z, level }) as an arrival takes one: a copy of the map with a circle's entry there, whose arrivals spiral out from it, so `arrivalSpots` gives the nearest free
+// cells to the spot. Null where the ground there is gone: then the map's own arrival is used.
+const SPOT = '@spot';                                     // no id of a map can be this
+function spotMap(map, at) {
+  const level = map.levels.find((l) => l.id === at.level);
+  if (!level || !own(level.tiles, `${at.q},${at.r}`)) return null;
+  return { ...map, entries: [...(map.entries ?? []), { id: SPOT, name: 'the spot', kind: 'circle', object: SPOT }], starts: [...map.starts, { q: at.q, r: at.r, z: at.z, level: level.id, entry: SPOT }],
+    objects: [...map.objects, { id: SPOT, def: 'teleportation-circle', state: 'inscribed', at: { q: at.q, r: at.r }, level: level.id }] };
+}
+// The `count` cells for creatures set down at `entry` of a map, or at the spot `at`; `taken` as `arrivalSpots` has it.
+export function landingSpots(map, count, entry, at, taken) {
+  const m = at ? spotMap(map, at) : null;
+  return m ? arrivalSpots(m, count, SPOT, taken) : arrivalSpots(map, count, at ? null : entry, taken);
 }
 // Does the party not know of this creature of a place it is arriving at (#1332, DEBT W78 (6))? The party is not there, so `unknown()` (which reads the party's view of the place in play) cannot be asked; the same
 // record is read for the place arrived at: hidden, hiding, melded, or in a region not revealed (`concealed`, as `unknown` does); a creature that came into a parked record after the party left it (`rec.sinceOf`) was never seen; and under
@@ -268,10 +283,11 @@ function answerStale(s, id, rec, answer, plan, ev) {
 // changes. `a` is the action, for its `map` and `stale`. `portal`: an arrival by a portal or spell (W8), see below.
 // `road`: onto the road of a journey (engine/journeys.js); nobody "arrives" there, so no such event is told. The road itself is never parked: everyone of the party goes on from it together, and who else is there is
 // left behind, with the DM told.
+// `at`: a spot of the map to arrive at instead of an entry (a sanctuary). `leaving`: they teleport away (engine/teleports.js) out of a fight none of the party stays in, or off a journey they are all on: either ends as they go.
 // `wayside`: off the road to a fight on the way, or back from it (journeys.js): the journey is still under way. `drop`: the place they leave is a site made for a fight, thrown away with whatever is left there, unless someone of the party stays.
-export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = false, road = false, wayside = false, drop = false, named = null }) {
-  noFight(s);
-  !s.journey || wayside || fail('The party is on a journey: end it first.');
+export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = false, road = false, wayside = false, drop = false, named = null, at = null, leaving = false }) {
+  leaving || noFight(s);
+  !s.journey || wayside || leaving || fail('The party is on a journey: end it first.');
   const node = road ? nodeOf(s, to) : nodeNamed(s, to), name = placeName(s, to), from = s.place ?? null;
   to !== from || fail(`The table is already at ${name}.`);
   const going = movers(s.entities, ids);
@@ -292,13 +308,15 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   const order = marchOrder([...going].map((x) => s.entities[x]), Object.values(s.entities));
   const there = plan ? plan.order.map((e, i) => ({ ...e, pos: plan.spots[i] })) : Object.values(t.entities);
   const hid = order.some((e) => e.side === 'party') ? there.filter((e) => !e.dead && unknownThere(s, plan ? null : t.rec, plan ? plan.map : t.map, e)) : [];
-  const spots = spotsFor(plan ? plan.map : t.map, order, entry, there.filter((e) => !hid.includes(e)));
+  const spots = spotsFor(plan ? plan.map : t.map, order, entry, there.filter((e) => !hid.includes(e)), battle ? at : null);
   const shared = hid.filter((e) => spots.some((p) => key(p) === key(e.pos))).map((e) => e.name);
   const stays = new Set(Object.keys(s.entities).filter((x) => !going.has(x)));
   const dropping = drop && ![...stays].some((x) => s.entities[x].side === 'party');
   const parking = from !== null && from !== ROAD && !dropping && (!s.map.holding || stays.size > 0 || !!s.scene);
   capCheck(s, { parkingFrom: parking && !s.map.holding, unparking: battleRecord(t.rec) && !crossedRecord(t.rec), adding: false });   // the place arrived at is in play, not parked
   // Nothing has changed so far. Now: out of the place in play,
+  if (leaving && s.encounter) endEncounter(s, ev, 'ended');
+  if (leaving && s.journey) { const j = closeJourney(s, ev); ev.push({ type: 'journeyEnded', route: j.route, how: 'left' }); }
   // A map that is not a place of the world is thrown away with whoever stays on it: no `afterEnd` runs on them as their effects end here.
   const thrown = from === null ? Object.keys(s.entities).filter((x) => !going.has(x)) : [];
   for (const x of thrown) LEAVING.add(x);
@@ -311,7 +329,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
     for (const x of gone) LEAVING.add(x);      // they are about to be deleted: no `afterEnd` runs on them
     try { for (const fx of [...effectsOf(s)]) endEffect(s, ev, fx, 'the party moved on'); } finally { for (const x of gone) LEAVING.delete(x); }
     for (const x of gone) delete s.entities[x];
-    pruneSigils(s);
+    pruneKnowing(s);
   }
   // the stale answer, the place parked and the target brought into play (a parked one catches up),
   const rec = t.rec;
@@ -328,7 +346,8 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   // and the movers set down.
   join(s, s, { creatures: order, effects: out.effects }, spots, battle ? null : pin);
   if (battle) ((s.world ??= emptyWorld()).came ??= {})[to] = entry;
-  if (from === ROAD || dropping) pruneSigils(s);
+  cameTo(s, to, order);
+  if (from === ROAD || dropping) pruneKnowing(s);
   if (dropping) { const was = placeName(s, from); forgetSite(s, from); ev.push({ type: 'placeForgotten', node: from, name: was }); }
   ev.push({ type: 'map', map: s.map.id, name: s.map.name });
   if (!road) ev.push({ type: 'arrived', node: to, name: named ?? name, from,      // `named`: the pin a journey ends at (journeys.js), which the DM reads; view-events.js tells a player of it only if they know the pin
@@ -367,8 +386,10 @@ export function loadNode(s, a, ctx, ev) {
 // `place { who | actor, node, pin?, entry? }` (engine/dm.js sends it here): creatures put anywhere in the atlas, from the
 // place in play or a parked one, into the place in play or a parked one, at a pin or an entry. Nothing is walked and no
 // time passes. A creature taken out of a parked place into play catches up on what it missed (dawns).
+// `opts` is the engine's own, never an action's: `map` (below), `at` (a spot instead of an entry), and `leave`: creatures teleporting out of a fight that goes on (engine/teleports.js); it is called once every check is
+// made and before anything else changes, to take them out of the order.
 export function placeIn(s, a, ctx, ev, opts = {}) {
-  noFight(s);
+  opts.leave || noFight(s);
   const node = nodeNamed(s, a.node), to = a.node, name = placeName(s, to);
   const ids = a.who !== undefined ? a.who : a.actor;
   const list = typeof ids === 'string' ? [ids] : ids;
@@ -396,14 +417,17 @@ export function placeIn(s, a, ctx, ev, opts = {}) {
   const fresh = battle && !inPlay && !rec && opts.map !== undefined ? readMap(opts.map) : null;
   !(battle && !inPlay && !rec && !fresh) || fail(`Nobody has been to ${name} yet: go there first.`);
   // A crossing alone into an unvisited place has an allowance of its own; the party's count is not touched. A party creature first entering such a record is checked as if it made a new place.
-  if (fresh) crossedBattles(s) < TRAVEL_LIMITS.crossed || fail(`${TRAVEL_LIMITS.crossed} places made by creatures crossing alone are waiting; nobody else can be taken into a new one until the party has been to one.`);
-  const claims = crossedRecord(rec) && [...going].some((x) => src.entities[x].side === 'party');
+  const withParty = [...going].some((x) => src.entities[x].side === 'party');
+  if (fresh && withParty) capCheck(s, { adding: true });
+  else if (fresh) crossedBattles(s) < TRAVEL_LIMITS.crossed || fail(`${TRAVEL_LIMITS.crossed} places made by creatures crossing alone are waiting; nobody else can be taken into a new one until the party has been to one.`);
+  const claims = crossedRecord(rec) && withParty;
   if (claims) capCheck(s, { adding: true });
   const dst = inPlay ? s : rec;                                           // null: a navigation or scene node not yet held
   const same = (fromKey === null && inPlay) || (fromKey !== null && fromKey === to);
   const order = marchOrder([...going].map((x) => src.entities[x]), Object.values(src.entities));
   const map = dst?.map ?? fresh ?? holdingMap();
-  const spots = spotsFor(map, order, entry, Object.values(dst?.entities ?? {}).filter((e) => !(same && going.has(e.id))));
+  const spots = spotsFor(map, order, entry, Object.values(dst?.entities ?? {}).filter((e) => !(same && going.has(e.id))), battle ? opts.at ?? null : null);
+  opts.leave?.([...going]);
   if (same) {
     order.forEach((e, i) => { e.pos = spots[i]; setPin(s, e.id, pin); });
     ev.push({ type: 'relocated', node: to, name, ids: [...going], ...(entry !== null ? { entry } : {}), ...(pin !== null ? { pin } : {}) });
@@ -413,9 +437,10 @@ export function placeIn(s, a, ctx, ev, opts = {}) {
   // From one place to another. What is left of a parked navigation or scene node that holds nobody and no scene is let go.
   const out = split(src, going, ev);
   const into = dst ?? ((s.parked ??= {})[to] = newRecord(map, s.clock));
-  if (fresh) into.crossed = true;
+  if (fresh && !withParty) into.crossed = true;
   else if (claims) delete into.crossed;
   join(s, into, { creatures: order, effects: out.effects }, spots, battle ? null : pin);
+  cameTo(s, to, order);
   if (fromKey !== null && inPlay) catchUp(s, src, out.creatures, ev);
   if (!inPlay) sinceInto(s, into, fromKey === null ? null : src, out.creatures.map((e) => e.id));
   if (fromKey !== null && src.map.holding && !Object.keys(src.entities).length && !src.scene) {
@@ -472,21 +497,17 @@ function worldIndex(s, a, ctx, ev) {
       if (keep.length) (next.sigils ??= {})[who] = structuredClone(keep);
     }
   }
+  const forgot = carryKnowing(old, next);
   s.world = next;
   const replaced = !!old?.id;
   const goneText = gone.length ? ` ${gone.map((id) => placeName(s, id)).join(', ')} ${gone.length === 1 ? 'is' : 'are'} not in it: kept as left, marked gone.` : '';
   ev.push({ type: 'worldLoaded', id: ix.id, name: ix.name, version: ix.version, ...(replaced ? { replaced: true } : {}), gone,
-    text: `${ix.name}, version ${ix.version}, was ${replaced ? 'loaded in place of the world this table had' : 'loaded'}: ${n(Object.keys(ix.nodes).length, 'place')}, ${n(ix.routes.length, 'route')}, ${n(ix.tables.length, 'encounter table')}.${goneText}${edits}${lost.length ? ` A circle the new pack lacks (or has with no sigil) was dropped from what ${lost.length === 1 ? 'one creature knows' : `${lost.length} creatures know`}.` : ''}` });
+    text: `${ix.name}, version ${ix.version}, was ${replaced ? 'loaded in place of the world this table had' : 'loaded'}: ${n(Object.keys(ix.nodes).length, 'place')}, ${n(ix.routes.length, 'route')}, ${n(ix.tables.length, 'encounter table')}.${goneText}${edits}${lost.length ? ` A circle the new pack lacks (or has with no sigil) was dropped from what ${lost.length === 1 ? 'one creature knows' : `${lost.length} creatures know`}.` : ''}${forgot ? ' What creatures knew of places the new pack lacks (familiarity, things taken from them, a sanctuary) was dropped.' : ''}` });
 }
 
 const isRec = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
 export const SIGIL_CAP = 50;
-// Who a creature id names, in the place in play or in a parked place: the record, or null.
-function creatureAnywhere(s, id) {
-  if (own(s.entities, id)) return s.entities[id];
-  for (const rec of Object.values(s.parked ?? {})) if (own(rec?.entities, id)) return rec.entities[id];
-  return null;
-}
+
 // `sigil { who, node, entry, take? }`: the DM gives a creature the sigil of a permanent circle (the `sigil` of an entry of kind
 // `circle` of a battle place of the world), or takes it away. A party creature that is given one makes its place and circle known to the
 // table (so a player can name it, and is sent it in the ids they were given); a monster's is the DM's alone. Everything is checked first.
@@ -628,6 +649,7 @@ export function intoSite(s, { doc, name, parent, pin, ids, entry }, ev, wayside 
 function forgetSite(s, id) {
   delete s.world.nodes[id];
   if (own(s.world.came, id)) delete s.world.came[id];
+  forgetKnowing(s, id);
 }
 // A site the DM keeps is a place like any made at the table, with a pin on the map above it beside the one they stood at (none, if they stood at none).
 export function keepSite(s, node) {

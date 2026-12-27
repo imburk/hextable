@@ -206,6 +206,13 @@ export default async function water(browser, url) {
           await shot(page, `water-${tag}-tide`);
         });
         await run.do('a tide that cannot reach its end is refused with the engine\'s words, shown in the section', async () => {
+          // #2210: a tide started has let go of its cells, so they are chosen again
+          await wait(page, () => !/3 cells chosen/.test(document.getElementById('water-count').textContent));
+          await page.click('#water-pick');
+          await closeMenu(page); await sleep(400);
+          for (const h of cells) { const p = await page.evaluate((c) => window.hextable.R.screenOf(c), h); await tapAt(page, touch, p.x, p.y); await sleep(250); }
+          await openMenu(page, 'dm/map'); await openAdvanced(page);
+          await wait(page, () => /3 cells chosen/.test(document.getElementById('water-count').textContent));
           await page.fill('#water-to', '0');
           await page.click('#water-tide');
           await wait(page, () => /already at/.test(document.getElementById('water-says').textContent));

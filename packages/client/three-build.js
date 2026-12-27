@@ -3,7 +3,7 @@
 // BufferGeometry per kind. The geometry comes from floors.js. This is the only place the table's picture is built (the hand-written
 // renderer that once had its own copy was removed by R14 step 2, #355).
 import { HEX, gridOf, col as cellCol, key as cellKey, parse as cellParse } from './shared/grid.js';
-import { allTiles, footprint, ground, regionAt, shown, surfaces, under } from './shared/space.js';
+import { allTiles, footprint, ground, landing, regionAt, shown, surfaces, under } from './shared/space.js';
 import { objectBlocks, objectDef, objectSegment } from './shared/walls.js';
 import { ambientAt, inView } from './shared/sight.js';
 import { buildFloors, caveLevels, caveOf, cellParts, cutaway, cutRuns, hexAt, insideOf } from './floors.js';
@@ -236,6 +236,12 @@ export class Builder {
 }
 
 // Where something stands on a hex (drawing units), and the middle of the hexes a creature fills.
+// Is a floor of another level drawn over this creature (#2210)? Its name, bars and height tag are page elements, which would show through that floor. Water over a swimmer is no floor.
+export function roofedOver(map, e, ceiling = Infinity) {
+  if (!e?.pos) return false;
+  const z = e.pos.z ?? 0, own = under(map, e.pos)?.level.id;
+  return surfaces(map, e.pos).some((sf) => sf.z > z && sf.level.id !== own && sf.level.z <= ceiling && sf.tile.t !== 'water');
+}
 export function stand(map, h) { const w = gridOf(map).toWorld(h), z = h.z ?? 0; return { x: w.x, y: surfY(z, ground(map, { q: h.q, r: h.r, z })?.tile), z: w.z }; }
 export function spot(map, e, pos) {
   const base = stand(map, pos), parts = footprint(e ?? {}, pos, gridOf(map));
@@ -1340,10 +1346,12 @@ export function buildOverlay({ state: s, hl, theme: th, pins = [], pinZ = 0, bar
       b.rim.flatHex(o.x, o.z, y, 0, 0.19, dot); b.rim.flatHex((o.x + o2.x) / 2, (o.z + o2.z) / 2, (y + y2) / 2, 0, 0.15, dot);
     }
   }
+  // #2210: an area's cells come with no height. `areaZ` is the height it is aimed at: each is drawn on the surface of its column nearest that (over water, the water's surface), not at height 0.
+  const laid = (k) => { const h = cellParse(k); if (hl.areaZ === undefined || h.z) return k; const l = landing(s.map, { q: h.q, r: h.r }, hl.areaZ); return l ? cellKey(l) : k; };
   // The edge of a spell's reach while it is aimed (issue #600) as a thin band; a theme without its own colour gets one made from its area colour.
-  for (const k of hl.range ?? []) { const w = at(k); b.flatHex(w.x, w.z, top(k) + 0.005, 0.5, 0.98, c.range ?? [c.area[0], c.area[1], c.area[2], 0.4]); }
+  for (const k of (hl.range ?? []).map(laid)) { const w = at(k); b.flatHex(w.x, w.z, top(k) + 0.005, 0.5, 0.98, c.range ?? [c.area[0], c.area[1], c.area[2], 0.4]); }
   // An area aimed beyond the reach is drawn in the theme's "no" colour (red), so it reads as dimmed and refused whatever the theme's area colour is.
-  for (const k of hl.area) { const w = at(k); b.flatHex(w.x, w.z, top(k) + 0.01, 0, 0.92, hl.areaBad ? c.bad ?? BAD_TINT : c.area); }
+  for (const k of hl.area.map(laid)) { const w = at(k); b.flatHex(w.x, w.z, top(k) + 0.01, 0, 0.92, hl.areaBad ? c.bad ?? BAD_TINT : c.area); }
   for (const e of Object.values(s.entities)) { const sf = !e.dead && !ground(s.map, e.pos) ? under(s.map, e.pos) : null; if (sf) { const w = G.toWorld(e.pos); b.flatHex(w.x, w.z, stand(s.map, { q: e.pos.q, r: e.pos.r, z: sf.z }).y + 0.02, 0.2, 0.42, [0, 0, 0, 0.45]); } }
   const ringOn = (id, col, r0 = 0.66, r1 = 0.94) => {
     const e = s.entities[id]; if (!e) return;

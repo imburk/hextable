@@ -59,16 +59,27 @@ export function modelFor(pack, e, typeOf = () => null) {
   return null;
 }
 
+// The rules' model pack module, once a table's model has needed it (`Models` fetches it to check the file): `strikeOf` picks what an attack plays. null before that, and then no model has lines of its own.
+export let packRules = null;
+
 // The pack a table's models are drawn from, made of one viewer's sheet (`sheetOf` in the rules package: `{ models: [{ ref, scale, turn, height, clips, speeds, rig }],
 // rigs: [ref], by, objects }`). A model is named by its file's SHA-256 (`ref`), which is also the name of its file for `source`, so a model and a rig mean the same
 // thing in every sheet however the sheet numbers them. `base` is empty: nothing here is a URL.
 export function emptyPack() { return { base: '', rigs: {}, models: {} }; }
+// A model already held keeps its object (a drawn creature holds it); its weapon lines and its second file are brought up to date (a party member may carry a new weapon).
 export function addSheet(pack, sheet) {
+  const seen = new Set();
   for (const m of sheet?.models ?? []) {
-    if (Object.hasOwn(pack.models, m.ref)) continue;
-    const rig = m.rig === null || m.rig === undefined ? null : sheet.rigs[m.rig];
+    if (seen.has(m.ref)) continue;
+    seen.add(m.ref);
+    const rig = m.rig === null || m.rig === undefined ? null : sheet.rigs[m.rig], moves = m.moves === null || m.moves === undefined ? null : sheet.rigs[m.moves];
+    const lines = { ...(moves ? { moves } : {}), ...(m.attacks ? { attacks: m.attacks } : {}), ...(m.phone ? { phone: m.phone } : {}) };
     if (rig) pack.rigs[rig] = rig;
-    pack.models[m.ref] = { file: m.ref, ...(rig ? { rig } : {}), clips: m.clips, speeds: m.speeds, scale: m.scale, turn: m.turn, height: m.height };
+    if (moves) pack.rigs[moves] = moves;
+    if (!Object.hasOwn(pack.models, m.ref)) { pack.models[m.ref] = { file: m.ref, ...(rig ? { rig } : {}), clips: m.clips, speeds: m.speeds, scale: m.scale, turn: m.turn, height: m.height, ...lines }; continue; }
+    const was = pack.models[m.ref];
+    for (const k of ['moves', 'attacks', 'phone']) delete was[k];
+    Object.assign(was, lines);
   }
   return pack;
 }
@@ -305,18 +316,37 @@ export class Puppet {
     for (const m of h.srcs) if (!other?.srcs.has(m) && !this.meshes.some((o) => o.material === this.mats.get(m))) { this.mats.get(m)?.dispose(); this.mats.delete(m); }       // two of one weapon share their materials, and a pack may name the figure's own file
   }
   has(beat) { return !!clipFor(this.def.clips, beat); }
+  hasClip(name) { return this.entry.clips.has(name); }
   #action(beat) {
     const c = clipFor(this.def.clips, beat);
     if (!c) return null;
     const clip = this.entry.clips.get(c.name);
     if (!clip) return null;
-    let a = this.actions.get(c.name);
-    if (!a) { a = this.mixer.clipAction(clip); this.actions.set(c.name, a); }
-    return { a, reverse: c.reverse, clip, speed: (this.def.speeds?.[beat] ?? 1) };
+    return { a: this.#actionOf(c.name, clip), reverse: c.reverse, clip, speed: (this.def.speeds?.[beat] ?? 1) };
+  }
+  // The action of a clip, kept by name; one made for an earlier clip of the name (a second file of clips since replaced) is made again.
+  #actionOf(name, clip) {
+    let a = this.actions.get(name);
+    if (a && a.getClip() !== clip) { if (a !== this.cur) a.stop(); a = null; }
+    if (!a) { a = this.mixer.clipAction(clip); this.actions.set(name, a); }
+    return a;
+  }
+  // A clip by its own name (a weapon's move), at the speed of `attack`.
+  #named(name) {
+    const clip = this.entry.clips.get(name);
+    if (!clip) return null;
+    return { a: this.#actionOf(name, clip), reverse: false, clip, speed: this.def.speeds?.attack ?? 1 };
+  }
+  // An attack with the clip of this name, once, then the base again; as `once`.
+  strike(name) {
+    if (this.base === 'die') return 0;
+    const len = this.go('attack', { once: true, named: name });
+    if (len > 0) this.shot = { beat: 'attack', until: this.time + len };
+    return len;
   }
   // Starts a clip for a beat, crossing over from the one that plays. `hold`: stay on the last frame. Returns how long it plays, in seconds.
-  go(beat, { once = false, hold = false, instant = false } = {}) {
-    const x = this.#action(beat);
+  go(beat, { once = false, hold = false, instant = false, named = null } = {}) {
+    const x = named === null ? this.#action(beat) : this.#named(named);
     if (!x) return 0;
     const { a, clip, reverse, speed } = x, THREE = this.THREE;
     const key = `${beat}`;
@@ -327,7 +357,7 @@ export class Puppet {
     a.timeScale = (reverse ? -1 : 1) * speed;
     if (reverse) a.time = clip.duration;
     if (instant && hold && !reverse) a.time = clip.duration;
-    if (instant) a.setEffectiveWeight(1); else a.fadeIn(FADE);
+    if (instant || this.cur === a) a.setEffectiveWeight(1); else a.fadeIn(FADE);       // the clip that plays, started again (a second swing): nothing to cross from, and a fade from nothing would show the file's own pose
     a.play();
     this.cur = a; this.curKey = key;
     return clip.duration / speed;
@@ -381,7 +411,8 @@ export class Puppet {
 export class Models {
   // `source(file) -> ArrayBuffer` (a table's pack: the DM's store) makes the pack's files come from bytes, not an address; each one passes `lintGlb` before the
   // loader sees it (a file from outside is untrusted). `budget` is the bytes of models held before one nobody uses is freed, least recently used first.
-  constructor(THREE, pack, uniforms, { onReady = () => {}, page, source = null, budget = Infinity, now = () => Date.now() } = {}) {
+  constructor(THREE, pack, uniforms, { onReady = () => {}, page, source = null, budget = Infinity, now = () => Date.now(), phone = false } = {}) {
+    this.phone = phone;          // a phone never asks for a model's second file of clips (`moves`)
     this.now = now; this.THREE = THREE; this.pack = pack; this.u = uniforms; this.onReady = onReady; this.page = page; this.source = source; this.budget = budget; this.tick = 0;
     this.entries = new Map(); this.rigs = new Map(); this.lib = null; this.libP = null;
   }
@@ -395,6 +426,7 @@ export class Models {
     let e = this.entries.get(id);
     if (e && this.#late(id, e)) { this.entries.delete(id); e = undefined; }
     if (e) e.used = ++this.tick;
+    if (e?.state === 'ready') this.#moves(def, e);
     if (!e) { e = { state: 'loading' }; this.entries.set(id, e); this.#load(id, def, e).catch((err) => { if (this.gone) return; e.failedAt = this.now(); e.state = 'failed'; e.fetchFailed = !!err?.fetchFailed; e.error = String(err?.message ?? err); this.#again(id, e); this.onReady(id, false); }); }
     return e.state === 'ready';
   }
@@ -405,7 +437,8 @@ export class Models {
     loader.register((parser) => { parser.textureLoader = new THREE.TextureLoader(parser.options.manager); return { name: 'hextable_texture_loader' }; });
     if (!this.source) return loader.loadAsync(url);
     // A file from the DM's store: its bytes are checked with the pack's own limits first, and only a file that passes is parsed.
-    const { lintGlb, MODEL_LIMITS } = await import('./shared/modelpack.js');
+    packRules = await import('./shared/modelpack.js');
+    const { lintGlb, MODEL_LIMITS } = packRules;
     let bytes;
     try { bytes = await this.source(url); } catch (err) { err.fetchFailed = true; throw err; }
     if (!(bytes instanceof ArrayBuffer) && !ArrayBuffer.isView(bytes)) throw new Error('The model file is not on this device.');
@@ -418,6 +451,27 @@ export class Models {
   async #rig(name) {
     if (!this.rigs.has(name)) this.rigs.set(name, this.#gltf(this.#file(this.pack.rigs[name])).then((g) => g.animations, (err) => { this.rigs.delete(name); throw err; }));       // a rig that failed is asked again by the next try
     return this.rigs.get(name);
+  }
+  // The model's second file of clips (`moves`), on anything but a phone, asked for once the model is drawn: its clips join the model's, and a name the model already has stays the model's own.
+  // A later sheet may name another file (the DM loaded the pack again with it mended): what came from the earlier one goes when the new one has come, or at once when there is none.
+  // Until it has come, and where it can't be had, an attack plays the closest clip the model itself has. A file that was not there is asked again later (the DM may still be sending it), ten times at most.
+  #moves(def, e) {
+    const of = def.moves;
+    if (this.phone || e.moves === of || e.movesBusy) return;
+    const drop = () => { for (const n of e.extra ?? []) e.clips.delete(n); e.extra = new Set(); e.moves = undefined; };
+    if (!of) { drop(); return; }
+    if (e.movesFailed && (e.movesFailed.of === def.moves) && (e.movesFailed.n >= 10 || this.now() - e.movesFailed.at < (e.movesFailed.n < 3 ? 1500 : 60000))) return;
+    e.movesBusy = true;
+    this.#rig(of).then((anims) => {
+      e.movesBusy = false;
+      if (this.gone) return;
+      drop();
+      for (const c of anims) { c.tracks = c.tracks.filter((t) => !SLOT_MOVES.test(t.name)); if (!e.clips.has(c.name)) { e.clips.set(c.name, c); e.extra.add(c.name); } }
+      e.moves = of;
+    }, (err) => {
+      e.movesBusy = false;
+      e.movesFailed = { of, n: err?.fetchFailed ? (e.movesFailed?.n ?? 0) + 1 : 10, at: this.now() };
+    });
   }
   async #load(id, def, e) {
     const THREE = this.THREE, lib = await this.#libs();

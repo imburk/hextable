@@ -271,7 +271,18 @@ as an action: it is refused, and the server keeps `state.packs` in step with the
   sitting down until the DM next changes a pack; the table plays without them and `state.packs` is set to what is installed. One table's bad file does not
   stop the server or another table.
 - A handler that throws costs that message an error frame (`The server could not handle that message.`) and a log line with the stack; the socket and the process carry on.
-- `export` carries `packs` (`[{id, version, hash, data}]`) beside `state`.
+- `export` carries `packs` (`[{id, version, hash, data}]`) beside `state`; a switched-off pack has `enabled: false`, and a table whose
+  Homebrew setting is off has `homebrew: false` beside them. A saved table opened as a new one keeps both.
+- **Switches (#2206, B15).** `{t:"pack", op:"switch", id, on}` switches one pack; `{t:"pack", op:"homebrew", on}` the table's Homebrew
+  setting, over all packs (off with none; on when the first pack is added). The DM only; `on` is `true` or `false`. A pack that is off, and
+  every pack while the setting is off, is absent to the engine: not in the overlay or `state.packs`, not sent to a player (nor its
+  `packData`). Switching off is refused, with `blockers`, while anything in the game uses what would go, as a removal is; doing it clears the
+  undo history. The DM's `packs` lists every pack, marked `enabled: false`, with `homebrew: false` when the setting is off. A module that
+  carries homebrew is refused while what it needs is off. A save without the flags reads as on.
+- **Someone waiting to be let in** is told the number of packs in use and nothing else of them: `packCount` on their `welcome` (none when it
+  is 0) and `{t:"packCount", packs}` when it changes.
+- **Take-down requests.** `HEXTABLE_CONTACT` is the address About shows, as text (`GET /api/about` → `{contact}`; unset, About says there is
+  none). To delete a table's packs see "Deleting a table's homebrew" under Hosting.
 - Limits. `LIMIT_PACKS` pack messages per table per `LIMIT_PACK_WINDOW_MS` (20 per 10 minutes), spent only by the table's seated DM (a message with no
   valid operation, and anything from a player or an unseated socket, spends none; those meet the ordinary per-connection limits).
 
@@ -793,7 +804,7 @@ and the **files** (GLB) it needs. The socket frame that tells a browser which mo
 - **Where.** `DATA_DIR/<code>.models/manifest.json` and `<sha256>.glb`, beside the table's save: archiving moves them with it, a table's deletion or a start with the table gone clears them, and at start anything the list does not name (a `.tmp`, a stray file, a damaged list) is removed. `backup.js` copies the list and leaves the `.glb` files out (the DM's pack is the original).
 - **What is checked on every `PUT`.** The route is matched raw (a code of 6 letters, a hash of 64 lower-case hex digits; nothing is decoded). A file must be named by the stored list, fit the room (declared length first, then as it arrives), hash to its name and pass `lintGlb`; a list must pass `lintManifest`. A refusal stores nothing.
 - **A player learns nothing.** A pending member is no member. Every refusal to read (no token, another table's token, no pack, a hash not held, a hash a player's view does not name, a malformed path) is the same 404, byte for byte, and the permission is worked out before the file is looked up, so a hidden file costs the server what a missing one costs. A player's `PUT`, `DELETE` and list are the same 403 and 404 whatever the table holds. What a sheet says of a creature is a function of what its viewer was sent: a standard monster's type is known to all, a homebrew monster's is the DM's alone (a player is sent no monster blocks), so a player's sheet never names a model by a type their own browser could not work out. `test/twin-modelpack.test.js` runs a hidden creature (alive, dead, gone; its own model, and one shared with a creature the party sees) through two worlds and asks both over HTTP.
-- **The `models` frame.** `{t:"models", models:[{ref, scale, turn, height, clips, speeds, rig}], rigs:[ref], by:{<creature id>: <index>}, objects:{<object id>: <index>}}` is a member's own sheet (`sheetFor`, from their own view; the DM's is the view of everything). It carries no `seq` (outside the numbering of updates, as `packs` and `modules` are) and is sent to a connection after the update that follows a change, only when it differs from what that connection was last sent; on sitting down, coming back, `sync` and being let in, after the whole view; and when the DM's `PUT` of the list or `DELETE` of the pack changes it (`tables.modelsChanged(code)`, called by the route). A table with no pack sends none, and a sheet with no model in it is the same as none: a frame is sent only when the sheet has a model, or once, empty, when it goes back to empty. It names no pack, no file, no count and no creature the member was not sent. `createTables({ modelHooks: { sheet(table, member), saved(code) } })` is how `index.js` gives the table the list it holds; a table made without them sends nothing. A throw in the sheet is logged and never stops an update being sent. `test/modelpack-frame.test.js` runs a hidden creature (alive, dead, gone; its own model, and one shared) through two worlds and asks that every player was sent the same bytes, with a control that fails when the per-view filter is out.
+- **The `models` frame.** `{t:"models", models:[{ref, scale, turn, height, clips, speeds, rig}], rigs:[ref], by:{<creature id>: <index>}, objects:{<object id>: <index>}}` is a member's own sheet (`sheetFor`, from their own view; the DM's is the view of everything). A model's line also has, only when the pack says so, `attacks` (weapon id to clip name or `{one, two, thrown}`; a player's has the rules' weapons and the party's own), `moves` (the index in `rigs` of a second file of clips, which a phone never asks for) and `phone: {attack}`; the pack's phone weapon is `items['*']` (#2208). It carries no `seq` (outside the numbering of updates, as `packs` and `modules` are) and is sent to a connection after the update that follows a change, only when it differs from what that connection was last sent; on sitting down, coming back, `sync` and being let in, after the whole view; and when the DM's `PUT` of the list or `DELETE` of the pack changes it (`tables.modelsChanged(code)`, called by the route). A table with no pack sends none, and a sheet with no model in it is the same as none: a frame is sent only when the sheet has a model, or once, empty, when it goes back to empty. It names no pack, no file, no count and no creature the member was not sent. `createTables({ modelHooks: { sheet(table, member), saved(code) } })` is how `index.js` gives the table the list it holds; a table made without them sends nothing. A throw in the sheet is logged and never stops an update being sent. `test/modelpack-frame.test.js` runs a hidden creature (alive, dead, gone; its own model, and one shared) through two worlds and asks that every player was sent the same bytes, with a control that fails when the per-view filter is out.
 - **The saved table.** `export` carries `modelPack: {id, name, version, hash}` when the table has a pack (`hash` is the SHA-256 of the canonical list with its file hashes), and no files and no list; with none there is no key. `POST /table-import` accepts the key, keeps it when it has that shape and says it in its answer (`modelPack`); the game is untouched.
 
 ## Exporting a table
@@ -1001,6 +1012,25 @@ backup folder's contents into `/data`, and redeploy. The `before-restore` folder
   When main's head is over 20 minutes old and a site reports another commit, it opens the issue **Live site is not the merged version**
   (or comments on the open one) with both shas, and closes it when they match again. `DRY_RUN=1 node scripts/ci/live-check.mjs` shows
   what it would do. It checks the commit only: not the volume on the live service (DEBT T3b, T15). `TRUST_PROXY` is checked by hand through `/api/health` (see the owner's steps above).
+
+### Deleting a table's homebrew (the operator)
+
+Run on the server's own disk; there is no route and no message for it.
+
+```
+node scripts/ops.mjs packs list <table code> [--data DIR]
+node scripts/ops.mjs packs delete <table code> [<pack id>] [--data DIR]
+```
+
+`DIR` defaults to `DATA_DIR`, else `./data`. `delete` writes `<code>.takedown.json` beside the table's save; a running server does it within
+a few seconds (`OPS_CHECK_MS`, 5000), a stopped one when it next starts, an archived table being brought back for it. It is not blocked by
+what is in use: creatures made from a pack keep their own copies. The packs leave the table's record, `state.packs`, the module copies that
+carried them (also a pack the table had already removed, which `list` shows as only in a module's copy), the undo history and the journals
+whose snapshot held them, and the DM and the players then at the table are told in words. A request that is not one, or names a table that
+is not there, is set aside as `<code>.takedown.bad.json` with one log line. A saved table whose encounter rows or maps still name what is
+gone opens, and says what is missing. **Older backups (`BACKUP_DIR`, the
+host's volume backups) and crash bundles are not searched**: remove them yourself if the request needs it. The image holds the script:
+run it in the container, where `DATA_DIR` is already set.
 
 ## Known limits
 

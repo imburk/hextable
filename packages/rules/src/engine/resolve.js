@@ -21,7 +21,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
 import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction, hitMoment, previewable, strikeAlone } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
-import { bottomHolds, STRANDED, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
+import { bottomHolds, STRANDED, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, pushStopped, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, dropHeld, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
@@ -34,7 +34,7 @@ import { HOOKS, awayHow, checkEnd, commandsOn, confusedOn, endEncounter, findFor
 import { RIDE_DC, mountBudget, mountOwed, mountable, offEvent, rank, ridden, riderToCome, unride } from './riding.js';
 import { afterHit, bondHolds, braceAgainst, dealtHit, duplicatesTake, lessenDamage, levitate, meldInto, settleWards, studied, wardFor, warded0, windMiss } from './defences.js';
 import { objectsStep, overgrowTiles } from './objectsteps.js';
-import { damageRoll, endingsTakeSaveDc, hitParts, hitWays, riderWays, spendExtras, struckKey, weaponRoll } from './hitspells.js';
+import { damageRoll, endingsTakeSaveDc, hitParts, hitWays, riderWays, spendExtras, struckKey, weaponRoll, weaponSaid } from './hitspells.js';
 import { heldCondition, hold } from './grapples.js';
 import { LEFT_IN_POCKET, corpseHandOver, invested, lapse, leaveGear, masterDc, outOfOrder, overRecord, raise, reform, settleSeen, summonHandOver, summonMade, summonSpot, vanishUnseen } from './companionsteps.js';
 import { polymorph } from './polymorph.js';
@@ -304,7 +304,7 @@ function featherFall(s, t, feet, ev, from, via = null) {
   return false;
 }
 // Forced movement: shove a creature so many feet straight away from a point, or toward it. It
-// stops at a wall, a drop, or anything in the way. It provokes nothing and sets nothing off.
+// stops at a wall, a drop, or anything in the way (and then says what, #2210; water is not in the way). It provokes nothing and sets nothing off.
 // On squares each step costs what the table's diagonal rule says (`diagonals`; no last square on
 // what is left, as there is for a creature's own move), and every part of a big creature must
 // cross no wall and pass no corner, as when it walks.
@@ -334,10 +334,10 @@ function push(s, t, feet, dir, from, ev, blind) {
   if (blind === undefined) blind = passedOver(s, t, { feet, from, sign });
   let rider = r0, asked = false, fallen = null;
   const square = G.kind === 'square';
-  let left = feet, odd = false, why = 'blocked', wind = null;
+  let left = feet, odd = false, why = 'blocked', wind = null, stop = null;
   for (let i = 0; square ? left > 0 : i < Math.floor(feet / FT); i++) {
     const best = forcedStep(s, t, from, sign, left, odd, blind);
-    if (!best.h) { if (best.why === 'aloft') why = 'aloft'; else if (best.why === 'wind') { why = 'wind'; wind = best; } break; }
+    if (!best.h) { if (best.why === 'aloft') why = 'aloft'; else if (best.why === 'wind') { why = 'wind'; wind = best; } stop = best.stop; break; }
     // The save is made once a step is found (the effect is about to move it).
     if (rider && !asked) {
       asked = true;
@@ -356,10 +356,12 @@ function push(s, t, feet, dir, from, ev, blind) {
   // Wind Wall (#1364): the push stopped in the last space before the wall, as at a solid wall. It is said in plain words that name the wall and the creature it held, never anyone who cast it (a creature the party cannot see is told nothing:
   // `view.js` leaves out every event that names one).
   const stopped = () => wind && ev.push({ type: 'note', id: t.id, text: `${wind.wall.name} stops ${t.name}: a ${wind.gas ? 'creature in gaseous form' : 'Small or smaller flyer'} cannot be ${dir === 'toward' ? 'pulled' : 'pushed'} through it.` });
-  if (!path.length) { stopped(); return why; }
+  const short = () => stop && !t.dead && ev.push(pushStopped(t, dir, square ? feet - left : path.length * FT, feet, stop));      // #2210
+  if (!path.length) { stopped(); short(); return why; }
   ev.push({ type: 'moved', id: t.id, path, forced: true });
   if (rider) ev.push({ type: 'moved', id: rider.id, path: path.map((h) => ({ ...h })), forced: true });
   stopped();
+  short();
   lookAround(s, ev, rider ? [t, rider] : [t]);
   if (blind) forcedSpaceNote(s, ev, t, dir, blind);
   floorNote(s, ev, t, dir === 'toward' ? 'was pulled' : 'was pushed');      // where it was left standing on a floor players are not sent (#1510, DEBT T264): the DM alone is told
@@ -1554,7 +1556,7 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
     if (!hit && (r?.ac || r?.acAdd) && r.name) turned = r.name;       // #1910: the reaction's name, so that the log can say what turned the hit (it is taken only for a roll that hit, and the one it sent was sent as a reaction)
   }
   const crit = hit && (critRoll || sureCrit);
-  ev.push({ type: 'attack', actor: e.id, target: t.id, name: atk.name, rolls: r2 ? [r1, r2] : [r1], nat, ...(luck.length ? { luck } : {}),
+  ev.push({ type: 'attack', actor: e.id, target: t.id, name: atk.name, ...weaponSaid(e, atk), rolls: r2 ? [r1, r2] : [r1], nat, ...(luck.length ? { luck } : {}),
     total: nat + bonus + lifted, ac: ac2, mode, why: miss ? [miss] : mode === 'adv' ? adv : mode === 'dis' ? dis : [], hit, crit, ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(cover !== 'none' ? { cover } : {}), ...(more.extra.length ? { extra: more.extra } : {}),
     dice: [...d20Faces(r1, r2, nat), ...more.dice], bonus: atk.bonus + add, ...(aside ? { turned: aside.name } : {}), ...(turned ? { ward: turned } : {}), ...extra });
   // The DM is told of what a creature the party does not know of was not counted for, only where it could have changed the roll (#1470, T231 (2); rolls.js `coverMoot` says what `open` is).
@@ -2138,8 +2140,8 @@ export function strikeOption(s, e, t, atk, option, shove, ev) {
     else condition(s, t, 'prone', ev);
     return;
   }
-  const went = push(s, t, 5, 'away', e.pos, ev);
-  if (went === 'blocked') ev.push({ type: 'note', id: t.id, text: `${t.name} is not pushed: something is in the way` });
+  const mark = ev.length, went = push(s, t, 5, 'away', e.pos, ev);
+  if (went === 'blocked' && !ev.slice(mark).some((x) => x.type === 'note' && x.id === t.id)) ev.push({ type: 'note', id: t.id, text: `${t.name} is not pushed: something is in the way` });
   // A creature off the ground has no step the engine can take it along (a flyer, a creature in the air), and the SRD lets it be pushed.
   else if (went === 'aloft') ev.push({ type: 'manual', actor: e.id, name: 'Shove', partial: true,
     text: `${t.name} failed the save against ${e.name}'s Shove and is not standing on anything, so the engine cannot push it. The DM moves ${t.name} 5 ft away from ${e.name}.` });

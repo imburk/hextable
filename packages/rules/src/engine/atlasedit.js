@@ -13,6 +13,7 @@
 //   { op: 'node', do: 'change', node, name?, scale?, terrain? }                         a navigation map's name, kind of scale and terrain
 //   { op: 'node', do: 'remove', node }                                                  one made here, that nobody is at and nothing is kept of
 //   { op: 'scale', node, miles | feet, points?: [[x, y], [x, y]] }                      the distance for each 100 pixels, or between two points of the picture
+//   { op: 'known', do: 'level' | 'false' | 'link' | 'sanctuary', ... }                  what a creature knows of a place, for Teleport and Word of Recall (engine/knowing.js)
 //
 // Marks, for the DM's screens and for a world that is loaded again (`carryEdits`): `added: true` on a place, pin or route made at the table, `edited: true` on one that was changed there, and `scaled: true` on a
 // route whose miles are the scale's, which follow the scale and its pins. `held: true` on a pin put or led somewhere at the table: it is not known to the players for leading to a place they know, as a pack's is
@@ -24,6 +25,7 @@ import { depthOf, emptyWorld, idFrom, nodeIdFor, parkedOf, placeName, TRAVEL_LIM
 import { routeMiles } from '../travelrules.js';
 import { lintNav, lintPin, lintRoute, nameProblem, WORLD_LIMITS } from '../worldpack.js';
 import { fail } from './shared.js';
+import { KNOWN_FIELDS, KNOWN_OPS } from './knowing.js';
 
 const own = (o, k) => !!o && typeof o === 'object' && typeof k === 'string' && Object.hasOwn(o, k);
 const isRec = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
@@ -34,6 +36,7 @@ const FIELDS = {
   route: { add: ['node', 'from', 'to', ...ROUTE_FIELDS], change: ['route', ...ROUTE_FIELDS], remove: ['route'] },
   node: { add: ['name', 'image', 'size', 'scale', 'parent', 'miles', 'feet', 'terrain'], change: ['node', 'name', 'scale', 'terrain'], remove: ['node'] },
   scale: { set: ['node', 'miles', 'feet', 'points'] },
+  known: KNOWN_FIELDS,
 };
 
 // ---------- reading the index ----------
@@ -251,12 +254,13 @@ const OPS = {
       return { node: n.id, text: `The scale of ${placeName(s, n.id)} was set: 100 pixels are ${about(per)} ${unit}` };
     },
   },
+  known: KNOWN_OPS,
 };
 
 export const handlers = {
   atlasEdit(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can change the atlas.');
-    own(OPS, a.op) || fail(`The atlas editor changes a pin, a route, a node or a scale ("op": ${Object.keys(OPS).join(', ')}).`);
+    own(OPS, a.op) || fail(`The atlas editor changes a pin, a route, a node or a scale, or says what is known of a place ("op": ${Object.keys(OPS).join(', ')}).`);
     const what = a.op === 'scale' && a.do === undefined ? 'set' : a.do;
     own(OPS[a.op], what) || fail(`"do" can be: ${Object.keys(OPS[a.op]).join(', ')}.`);
     // Nothing is passed over in silence: what the editor does not change (an encounter table, a wayside map) is the pack's.

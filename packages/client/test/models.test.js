@@ -385,3 +385,54 @@ test('the sheet\'s items: the first line it has, and only a model the pack holds
   assert.equal(M.sheetItem(p, sheet, ['torch']), null); assert.equal(M.sheetItem(p, sheet, ['constructor']), null);
   assert.equal(M.sheetItem(p, { models: [] }, ['longsword']), null); assert.equal(M.sheetItem(p, null, ['longsword']), null);
 });
+
+// #2208: a DM loads the pack again with the same figure and a mended second file of clips (`moves`); a browser that already holds the figure plays the new clips, without a reload.
+test('a model whose moves file is replaced plays the new clips; what the model itself has stays its own', async () => {
+  const THREE = await import(pathToFileURL(join(tmp, 'vendor/three/three.module.js')).href);
+  globalThis.self ??= globalThis;
+  const T = { ...THREE, TextureLoader: class { setCrossOrigin() {} setRequestHeader() {} load(url, ok) { const t = new THREE.Texture(); t.image = { width: 64, height: 64 }; ok(t); } } };
+  // The shipped rig's file with its animations given by `pick`: [name, index of one of its own animations].
+  const moves = (pick) => {
+    const b = F.RIG, n = b.readUInt32LE(12), json = JSON.parse(b.subarray(20, 20 + n).toString('utf8'));
+    json.animations = pick(json.animations).map(([name, at]) => ({ ...json.animations[at], name }));
+    let text = Buffer.from(JSON.stringify(json)); text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
+    const out = Buffer.concat([b.subarray(0, 20), text, b.subarray(20 + n)]); out.writeUInt32LE(out.length, 8); out.writeUInt32LE(text.length, 12);
+    return out;
+  };
+  const at = (all, name) => all.findIndex((a) => a.name === name);
+  const hex = (c) => c.repeat(64), bytes = {
+    [hex('a')]: F.KNIGHT, [hex('b')]: F.RIG,
+    [hex('c')]: moves((all) => [['Slash', at(all, 'Death_A')], ['Sweep', at(all, 'Hit_A')], ['Idle_A', at(all, 'Death_A')]]),
+    [hex('d')]: moves((all) => [['Slash', at(all, 'Throw')], ['Idle_A', at(all, 'Death_A')]]),
+  };
+  const sheet = (second) => ({ models: [{ ref: hex('a'), clips: CLIP, speeds: {}, scale: 1, turn: 0, height: 0, rig: 0, ...(second ? { moves: 1 } : {}) }], rigs: [hex('b'), ...(second ? [hex(second)] : [])], by: {} });
+  const pack = M.addSheet(M.emptyPack(), sheet('c'));
+  let loaded;
+  const m = new M.Models(T, pack, uniforms(), { source: async (f) => new Uint8Array(bytes[f]), onReady: () => loaded?.() });
+  await new Promise((r) => { loaded = r; m.want(hex('a')); });
+  const e = m.entries.get(hex('a'));
+  const came = async (second) => { for (let i = 0; i < 200 && e.moves !== (second && hex(second)); i++) { m.want(hex('a')); await new Promise((r) => setTimeout(r, 10)); } assert.equal(e.moves, second && hex(second)); };
+  await came('c');
+  const own = e.clips.get('Idle_A'), p = m.spawn(hex('a'));
+  const first = e.clips.get('Slash').duration;
+  assert.equal(p.strike('Slash'), first);
+  assert.equal(p.hasClip('Sweep'), true);
+  // A second swing while the first is still going: the same clip starts again at its full weight (nothing else plays, so less would show the file's own pose).
+  p.update(0.3); p.strike('Slash'); p.update(0.03);
+  assert.equal(p.mixer._actions.slice(0, p.mixer._nActiveActions).reduce((n, x) => n + (x.enabled ? x.getEffectiveWeight() : 0), 0), 1);
+
+  M.addSheet(pack, sheet('d'));
+  await came('d');
+  const next = e.clips.get('Slash').duration;
+  assert.notEqual(next, first, 'the two files\' clips differ');
+  assert.equal(p.strike('Slash'), next, 'a figure already drawn plays the new clip');
+  assert.equal(p.cur.getClip(), e.clips.get('Slash'));
+  assert.equal(p.hasClip('Sweep'), false, 'a name the new file lacks goes with the old one');
+  assert.equal(e.clips.get('Idle_A'), own, 'the model\'s own wins over both files');
+
+  M.addSheet(pack, sheet(null));
+  m.want(hex('a'));
+  assert.equal(p.hasClip('Slash'), false, 'no second file any more: its clips go');
+  assert.equal(e.clips.get('Idle_A'), own);
+  p.dispose(); m.dispose();
+});

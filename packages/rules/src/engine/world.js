@@ -108,33 +108,60 @@ export function forcedStride(s, a, b, odd = false) {
   return G.kind !== 'square' || !G.beside(a, b).length ? FT : rule === 'real' ? FT * Math.SQRT2 : rule === 'alternate' && odd ? 2 * FT : FT;
 }
 // The next step of a forced move of `t` away from (`sign` 1) or toward (-1) the point `from`: { h } the place it would go to, or { why }
-// ('aloft': it stands on nothing; 'blocked': a wall, a drop, a creature or the arena's edge stops it; 'wind': only a Wind Wall stops it, with `wall` its effect and `gas` or `small` the reason it is held). `left` feet of the move are left and
+// ('aloft': it stands on nothing; 'blocked': a wall, a drop, a creature or the arena's edge stops it, with `stop` which of them (the straightest way's; `pushStopped` words it; none where only the feet ran out); 'wind': only a Wind Wall stops it, with `wall` its effect and `gas` or `small` the reason it is held). `left` feet of the move are left and
 // `odd` is whether an odd number of diagonals has been taken (squares). Changes nothing: `push` (resolve.js) takes the step; a grappler's
 // drag asks it first, so that it knows before it moves whether what it holds can follow.
 // `blind` (#1461): the ids of the creatures that are not in the way of this step (a Set, or null for none), as `passedOver` gives them for the creature that is moved: those the party does not know of, unless
 // `t` is one itself. One that stands on `from` (the creature that pushes or pulls: it acts, so it is no creature "not there") is still in the way. `push` (resolve.js) asks once for the whole move; `dragStep`
 // hands it the ones it worked out on the game as it stands (it asks on copies).
+// #2210: water is no wall to a forced move. A creature goes into the water at its own height, or a step down onto its surface (the step a walk takes from the shore), and is in it as one that stepped in.
 export function forcedStep(s, t, from, sign, left = Infinity, odd = false, blind = passedOver(s, t)) {
   const B = barriers(s.map), G = gridOf(s.map), square = G.kind === 'square', r0 = riderOf(s, t), here = ground(s.map, t.pos);
   if (!here) return { why: 'aloft' };
   const d0 = G.dist(t.pos, from), w = G.toWorld(t.pos), o = G.toWorld(from);
   // Wind Wall (#1364): a creature the wall keeps out (a Small or smaller flyer, a creature in gaseous form: `windBinds`) is not forced into it, any more than into a solid wall; one already inside may be moved on. The walls are read once.
   const wind = windBinds(s, t);
-  let best = null;
+  let best = null, held = null;
   for (const n of G.neighbors(t.pos)) {
-    if (G.dist(n, from) !== d0 + sign || (inFight(s, t.id) && !s.encounter.arena[col(n)])) continue;
-    const sf = surfaces(s.map, n).find((x) => Math.abs(x.z - t.pos.z) <= STEP_FREE);
-    if (!sf || TILES[sf.tile.t].cost === Infinity || B.solid(sf.level.id, n) || B.blocked(here.level.id, t.pos, n) || (sf.level !== here.level && B.blocked(sf.level.id, t.pos, n))) continue;
-    const h = { q: n.q, r: n.r, z: sf.z };
-    if (living(s).some((c) => c.id !== t.id && c.id !== r0?.id && !(blind?.has(c.id) && !(c.pos.q === from.q && c.pos.r === from.r)) && overlapAt(c, c.pos, t, h, G)) || !fitsOn(s.map, t, h, B)) continue;
-    if (square && below(left, forcedStride(s, t.pos, n, odd))) continue;                                                // not enough of the push left for this step
-    if (square && !footprint(t, t.pos, G).every((f, j) => { const g = footprint(t, h, G)[j]; return !B.blocked(here.level.id, f, g) && cornerFree(s.map, G, B, f, g, t.pos.z); })) continue;     // every part: no wall, no corner
-    const barred = wind && wind.walls.find((g) => !windHolds(s, g, t, t.pos, G) && windHolds(s, g, t, h, G));
+    if (G.dist(n, from) !== d0 + sign) continue;
     const nw = G.toWorld(n), straight = ((nw.x - w.x) * (w.x - o.x) + (nw.z - w.z) * (w.z - o.z)) * sign;       // most nearly straight along the line from the source
+    const column = surfaces(s.map, n), dry = column.find((x) => x.tile.t !== 'water' && Math.abs(x.z - t.pos.z) <= STEP_FREE), wet = dry ? null : waterFor(column, t.pos.z), sf = dry ?? wet;
+    const h = sf && { q: n.q, r: n.r, z: wet ? Math.min(t.pos.z, wet.z) : sf.z };
+    if (square && h && below(left, forcedStride(s, t.pos, n, odd))) continue;                                          // not enough of the push left for this step
+    let stop = null;
+    if (inFight(s, t.id) && !s.encounter.arena[col(n)]) stop = 'edge';
+    else if (!sf) stop = column.some((x) => Math.abs(x.z - t.pos.z) <= STEP_FREE) ? 'other' : column.some((x) => x.z > t.pos.z) ? 'rise' : 'drop';
+    else if ((!wet && TILES[sf.tile.t].cost === Infinity) || B.solid(sf.level.id, n) || B.blocked(here.level.id, t.pos, n) || (sf.level !== here.level && B.blocked(sf.level.id, t.pos, n))) stop = 'wall';
+    else if (living(s).some((c) => c.id !== t.id && c.id !== r0?.id && !(blind?.has(c.id) && !(c.pos.q === from.q && c.pos.r === from.r)) && overlapAt(c, c.pos, t, h, G))) {
+      // A pull that has brought it up to the one that pulls has arrived: nothing stopped it.
+      // A creature is named only where the party knows of one that is in the way: one it does not know of is 'other', even to the DM (#2210).
+      stop = sign < 0 && living(s).some((c) => c.id !== t.id && footprint(c, c.pos, G).some((f) => f.q === from.q && f.r === from.r) && overlapAt(c, c.pos, t, h, G)) ? 'there'
+        : withPartyView(s, () => living(s).some((c) => c.id !== t.id && c.id !== r0?.id && overlapAt(c, c.pos, t, h, G) && !unknown(s, c))) ? 'creature' : 'other';
+    } else if (wet ? !footprint(t, h, G).every((f) => waterIn(surfaces(s.map, f), h.z)) : !fitsOn(s.map, t, h, B)) stop = 'room';
+    else if (square && !footprint(t, t.pos, G).every((f, j) => { const g = footprint(t, h, G)[j]; return !B.blocked(here.level.id, f, g) && cornerFree(s.map, G, B, f, g, t.pos.z); })) stop = 'wall';     // every part: no wall, no corner
+    if (stop) {
+      // What the party has not seen is not named (#2210).
+      if (!held || straight > held.straight + 1e-9) held = { stop: stop !== 'there' && h && unseenAt(s.map, h) ? 'other' : stop, straight };
+      continue;
+    }
+    const barred = wind && wind.walls.find((g) => !windHolds(s, g, t, t.pos, G) && windHolds(s, g, t, h, G));
     if (!best || straight > best.straight + 1e-9) best = { h, straight, ...(barred ? { bar: { wall: barred.fx, gas: wind.gas, small: wind.small } } : {}) };
   }
   // The step most nearly straight on is into the wall: the push stops where it is, as a push stops at a solid wall (it is not turned aside along the wall), and says so.
-  return best?.bar ? { why: 'wind', ...best.bar } : best ? { h: best.h } : { why: 'blocked' };
+  return best?.bar ? { why: 'wind', ...best.bar } : best ? { h: best.h } : { why: 'blocked', ...(held && held.stop !== 'there' ? { stop: held.stop } : {}) };
+}
+// The water a forced step goes into from height `z`: the water at that height, else a surface no more than a step below.
+function waterFor(column, z) {
+  const at = waterIn(column, z);
+  if (at) return at;
+  const top = column.findLast((x) => x.z <= z);
+  return top && z - top.z <= STEP_MAX ? waterIn(column, top.z) : null;
+}
+// What the table is told of a push or a pull that stopped short (#2210): how far it went and what stopped it. `went` is in feet; `stop` as `forcedStep` gives it.
+const STOPS = { creature: 'a creature is in the way', wall: 'a wall is in the way', drop: 'the ground drops away there', rise: 'the ground rises there', edge: "that is the edge of the fight's ground", room: 'there is no room for it there', other: 'something is in the way' };
+export function pushStopped(t, dir, went, feet, stop) {
+  const moved = dir === 'toward' ? 'pulled' : 'pushed';
+  return { type: 'note', id: t.id, text: went ? `${t.name} is ${moved} only ${Math.round(went)} of ${Math.round(feet)} ft: ${STOPS[stop]}.` : `${t.name} is not ${moved}: ${STOPS[stop]}.` };
 }
 // A pull is one grid step: 5 ft, or on squares by the real diagonal rule the 7.07 ft a diagonal is, so one step is taken whichever way it goes.
 export const pullFeet = (s) => (gridOf(s.map).kind === 'square' && (s.settings.diagonals ?? 'real') === 'real' ? FT * Math.SQRT2 : FT);

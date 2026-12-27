@@ -1002,6 +1002,6 @@ A creature below ground could leave through the ceiling: it walked to a column t
 - A wall at the top stops it; a wall below is what is climbed.
 - **Ruled:** from a level below ground (its `z` under 0) onto a ground or roof level the map does not say whether what lies between is air or rock (DEBT T416 (1) is the same question for sight). For movement it is rock, unless the lower tile is a stair or ramp (`h` over 0), the upper one is sunk below its floor (`h` under 0: a stair down, a pit, a ditch dug), or an open trapdoor or pit is over the lower cell or at the upper one.
 - Within one level (a cliff, a ditch, a shelf) and between levels at or above ground (a loft, a roof) nothing changes. Steps of 5 feet or less are walked, not climbed, and ladders join what they joined.
-- The Party control's "already there" (`groupmove.js` `stayPut`) asks that the hero be at least as near the destination as the leader both in a straight line and on foot, so one the line puts near through a wall or round a corner walks with the party. A hero ahead on the way still stays.
+- The Party control's "already there" (`groupmove.js` `stayPut`, #2210): a hero apart from the leader, on the destination's level and within `NEAR` (2) cells of the destination by its own way there. Anyone else comes along.
 
 Tests: `packages/rules/test/climb-rock.test.js`, `packages/client/test/groupmove.test.js`.

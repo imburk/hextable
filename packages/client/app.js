@@ -7,7 +7,7 @@ import { dyingHeroes as restDying, featuresHtml, foeStillUp, initShortRest, long
 import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
 import { bringOf, offers as bringOffers, toggled as bringToggled, bringWords, bringLabel } from './bringaim.js';
 import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
-import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText } from './portalaim.js';
+import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText, farKind, farDests, farOptions, recallOptions, farWho, farPicked, farArgs, farNews, rowOptions, worldWords } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { drifters, driftMode, driftAct, driftWords, driftCells } from './driftaim.js';
 import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName, placedWords, placeCut, startLook } from './placeaim.js';
@@ -38,7 +38,7 @@ import { shelterWords, walledOff } from './walledoff.js';
 import { actionProfile, featureProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, baked, fitting, isWeapon, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
-import { gap, under, hasColumn, footprint, regionAt } from './shared/space.js';
+import { gap, under, hasColumn, footprint, regionAt, landing } from './shared/space.js';
 import { tapAttack, attackScore, granted, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, leftWords, stillArmed } from './flurry.js';
 import { coverOf } from './shared/sight.js';
 import { aimLight } from './aimlight.js';      // #1966: light and "unseen" beside the cover words, from the engine's own `sees`
@@ -56,7 +56,7 @@ import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
 import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords } from './tracker.js';
-import { initWaiting, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
+import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
 import { menuPlan } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
@@ -1245,7 +1245,7 @@ function beat(ev, ctx) {
   const line = describe(ev);
   const logged = LV.add(ev, line, S.clock); FB.shown(line, ev.type);
   if (ev.type === 'undone' && !T.solo && !isDM() && line) toast(line[0], true, 4500);      // KT50: a phone is told that the DM took a step back
-  if (T.solo || !isDM()) { LL.feed(LLS, lastLineEvent(ev, T.solo || isDM()), line, { owns: lastLineOwns(ev, llOwns), now: Date.now(), entry: logged ?? null }); lastLineSync(); }
+  if (T.solo || !isDM()) { LL.feed(LLS, farNews(lastLineEvent(ev, T.solo || isDM())), line, { owns: lastLineOwns(ev, llOwns), now: Date.now(), entry: logged ?? null }); lastLineSync(); }
   if (ev.type === 'deathSave' && (T.solo || !isDM()) && S.entities[ev.id] && mine(S.entities[ev.id])) toast(`${shownName(S, S.entities[ev.id])}, Death Save: ${deathRollWords(ev)}`, true, 6000);       // #2090: the engine rolls it, so the hero's player is told the number, with dice off too
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
   if (fellToast(ev) && line) toast(line[0], true, 4500);      // #2010: a fall through a pit or trapdoor is told on every screen that was sent it, the DM's too, as the log tells it
@@ -1299,10 +1299,10 @@ function onUpdate(state, events, fresh) {
     for (const t of ch.takes) { takesLead.add(t.ev); const l = S.entities[t.id]; if (l && !mine(l) && ch.left.some((id) => S.entities[id] && mine(S.entities[id]))) toast(takesLeadWords(shownName(S, l)), true, 4500); } }
   { const say = GM.stoppedWords(events, (id) => (T.solo || !isDM()) && mine(S.entities[id])); if (say) toast(say, true); }      // #1908: followers left behind by a leader who fell or walked on: said once, to the player who leads (the DM's own desk has the log)
   { const lost = (events ?? []).filter((ev) => ev?.type === 'follow' && !ev.leader && ev.why && ev.was !== undefined && S.entities[ev.id] && (T.solo || !isDM()) && mine(S.entities[ev.id]) && !(S.entities[ev.was] && mine(S.entities[ev.was])));       // #2010: a follower's "stops following" is told to the player of the follower (the leader's player has the line above)
-    if (lost.length) toast(lost.map((ev) => describe(ev)?.[0]).filter(Boolean).join(' '), true, 4500); }
+    if (lost.length) toast([...lost.map((ev) => describe(ev)?.[0]).filter(Boolean), GM.helpWords(S, lost)].filter(Boolean).join(' '), true, GM.helpWords(S, lost) ? 9000 : 4500); }
   { const solo = T.solo || !isDM(), walked = solo || (lastMove && Date.now() - lastMove.at < 8000);       // #2180: whoever leads (the DM too, for a walk just sent from here) is told who dropped off and why
     const gone = walked ? GM.toldStops(events, (id) => !!S.entities[id] && mine(S.entities[id]), solo) : [];
-    if (gone.length) sayWalk(gone.map((ev) => describe(ev)?.[0]).filter(Boolean).join(' ')); }
+    if (gone.length) sayWalk([...gone.map((ev) => describe(ev)?.[0]).filter(Boolean), GM.helpWords(S, gone)].filter(Boolean).join(' ')); }      // #2210: and once, what gets them past a trap
   if (setSay) toast(setSay, true, 4500);
   TL.setPace(pace());
   if (first) {
@@ -1522,7 +1522,7 @@ const selfCast = (e, id) => {
   const sp = SPELLS[id];
   if (isPortalSpell(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], cells: [], pdest: null });       // #967: a portal is drawn on cells the caster taps, to a circle it names
   if (isGlyphSpell(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], cells: [], within: null });       // #958: a glyph is inscribed on cells the caster taps
-  if (destOf(sp) || slotMenu(e, sp) || ritualFor(e, sp) || choicesOf(sp) || lightObjects(S, e, sp).length) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], dest: null });       // Light with an object in reach asks where first (#1541)
+  if (farKind(S, sp) || destOf(sp) || slotMenu(e, sp) || ritualFor(e, sp) || choicesOf(sp) || lightObjects(S, e, sp).length) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], dest: null });       // Light with an object in reach asks where first (#1541)
   act({ type: 'cast', actor: e.id, spell: id, ...slotArg(e, sp), ...chosen(sp) });
 };
 // A spell with nothing to aim when it is cast: one on its caster, or (#1019) one whose cast only opens its later action (`again.open`: the engine reads no aim), unless the mode is that later action's.
@@ -1635,7 +1635,13 @@ function choicesFor() {
       if (lv.length) groups.push({ id: 'storedSlot', label: `Cast ${SPELLS[now].name} with which slot?`, options: storedSlotOptions(lv, lv.includes(mode.storedSlot) ? mode.storedSlot : lv[0]) });
     }
   }
-  const list = choicesOf(sp);
+  const far = farNow(e, sp);       // #2207 (portalaim.js): where a Teleport or a Word of Recall goes in the world, and who goes
+  if (far) {
+    groups.push(far.kind === 'recall' ? { id: 'far', label: `What does ${sp.name} do?`, options: recallOptions(far.make) } : { id: 'far', label: `Where does ${sp.name} go?`, options: farOptions(farDests(S), far.dest?.value) });
+    if (far.rows) groups.push({ id: 'farrow', label: `How well does ${e.name} know it? (your word, for this casting)`, options: rowOptions(far.rows, far.row, (v) => choiceLabel('familiarity', v)) });
+    if (far.on && !far.make && far.who.length) groups.push({ id: 'farwho', multi: true, label: `Who goes with ${e.name}? (up to ${far.count})`, options: far.who.map((c) => ({ value: c.id, label: c.name, sub: '', on: far.picked.includes(c.id), why: '' })) });
+  }
+  const list = far?.on ? null : choicesOf(sp);
   if (list) {
     const now = list.includes(mode.choice) ? mode.choice : mode.again ? null : list[0];
     groups.push({ id: 'pick', label: pickLabel(sp), options: weaponSpell(sp) ? weaponOptions(strikePairs(S.entities[selId]), now) : imbueOf(sp) ? weaponOptions(weaponsFor(S, S.entities[holderOf(sp)], imbueOf(sp), skipOf(sp)), now) : isSymbol(sp) ? symbolOptions(now) : pickOptions(list, now, (v) => choiceLabel(sp.def.choice.of, v)) });
@@ -1643,6 +1649,16 @@ function choicesFor() {
   }
   return groups.length ? { key: `${selId}|${mode.id}|${mode.holder ?? ''}`, name: sp.name, groups } : null;
 }
+// #2207: what the armed spell does across the world, or null: { kind, on (it goes to a place, not to a space on this map), dest, make (Word of Recall makes a sanctuary), who, picked, count }.
+function farNow(e, sp) {
+  const kind = e && mode.kind === 'spell' && !mode.again ? farKind(S, sp) : null;
+  if (!kind) return null;
+  const bring = kind === 'recall' ? sp.recall.bring : sp.teleport.bring, make = kind === 'recall' && mode.far === 'make', dest = kind === 'teleport' ? farDests(S).find((d) => d.value === mode.far) ?? null : null;
+  const who = farWho(S, e, bring), count = bring?.count ?? 0;
+  const rows = dest && isDM() ? choicesOf(sp) : null, row = rows?.includes(mode.farrow) ? mode.farrow : null;       // the DM alone says how well the caster knows it; a player's word is not read
+  return { kind, on: kind === 'recall' || !!dest, dest, make, who, picked: farPicked(who, mode.farwho, count), count, rows, row };
+}
+const farAct = (f) => castAct(farArgs(f.kind, f.dest, f.picked, f.make, f.row));
 let choicesNow = null, choicesKey = '', menuCloses = 0, showSheet = () => {};      // `showSheet` is set once the menu exists (like foldMenu)
 // New choices to make (an action just armed, or a weapon's owner just tapped) and the menu is not on the sheet: it opens there, at the choices. The menu already open on the sheet is left as it is.
 function openChoices() {
@@ -1659,6 +1675,15 @@ function chooseOption(group, value) {
   else if (group === 'thick') { aimRefusal = null; mode.thick = value !== 'thin'; mode.chain = []; }       // the panels' length changes: the ends laid so far no longer fit
   else if (group === 'side') { aimRefusal = null; mode.side = value === 'far' ? 'far' : 'near'; }
   else if (group === 'dest') { const d = portalDests(S, selId)[+value]; if (!d || d.here) return toast('That circle is in this place: pick one in another place.'); aimRefusal = null; mode.pdest = { node: d.node, entry: d.entry }; }
+  else if (group === 'far') { aimRefusal = null; mode.far = value === 'map' || value === 'home' ? null : String(value); mode.dest = null; mode.bring = []; }       // #2207
+  else if (group === 'farrow') { aimRefusal = null; mode.farrow = value === 'kept' ? null : value; }
+  else if (group === 'farwho') {
+    const f = farNow(S.entities[selId], SPELLS[mode.id]); if (!f) return;
+    aimRefusal = null;
+    if (f.picked.includes(value)) mode.farwho = f.picked.filter((id) => id !== value);
+    else if (f.picked.length >= f.count) return toast(`${f.count} chosen. Tap one again to take it off.`);
+    else mode.farwho = [...f.picked, String(value)];
+  }
   else if (group === 'on') { aimRefusal = null; mode.on = value === 'near' ? 'near' : 'enter'; }
   else if (group === 'feet') { aimRefusal = null; mode.feet = +value; }
   else if (group === 'who') { aimRefusal = null; mode.who = value === 'foes' ? 'foes' : 'any'; }
@@ -1756,6 +1781,8 @@ function aimClearGo() {
   aimRefusal = null; pinnedAt = Date.now(); mode.aim = { ...a.hex }; mode.pinned = true;
   refresh();
 }
+// The height an area being aimed lies at, for drawing it (#2210): the caster's for one that starts there, else that of the place aimed at.
+const aimHeight = (e, area) => (mode.aim && !['cone', 'line', 'emanation'].includes(area?.shape) ? landing(S.map, mode.aim, e.pos.z ?? 0)?.z : undefined) ?? e.pos.z ?? 0;
 // Highlights and the hint for an action being aimed.
 const areaCaught = (aim, S, e, sp, at, toward) => { try { return aim(S, e, sp.name, sp.area, sp.range, at, toward).targets; } catch { return []; } };       // #1707: who an area catches is the engine's own answer (height and all), never a filter on columns; a lay it refuses catches nobody, as the cast would
 function actionAim(e, hl) {
@@ -1768,7 +1795,7 @@ function actionAim(e, hl) {
     return { hint: hl.targets.length ? foeWords(def.name, hl.targets.map((id) => ({ name: name(id), cover: cover.get(id) })), hitWords(def.name, walls, true)) : walls.length ? `${nobodyWords(def.name, p.far, near)}. Tap ${litWall(walls)} to attack it` : nobodyWords(def.name, p.far, near), go: false };
   }
   const aimed = !!mode.aim || p.area.shape === 'emanation';
-  hl.area = aimed ? areaHexes(S, e, { area: p.area }, mode.aim).map(cellKey) : [];
+  hl.area = aimed ? areaHexes(S, e, { area: p.area }, mode.aim).map(cellKey) : []; hl.areaZ = aimHeight(e, p.area);
   const caught = aimed ? areaTargets(S, e, def, mode.aim) ?? [] : [];
   const how = aimHow(p.area, p.range), far = reachAim(e, hl, def.name, p.area, p.range);
   if (far) return { hint: far, go: false };
@@ -1781,7 +1808,7 @@ function actionAim(e, hl) {
 // The engine's own check (`aimArea`) is the one that refuses; this is the preview.
 function featureAim(e, hl) {
   const aimed = !!mode.aim;
-  hl.area = aimed ? areaHexes(S, e, { area: mode.area }, mode.aim).map(cellKey) : [];
+  hl.area = aimed ? areaHexes(S, e, { area: mode.area }, mode.aim).map(cellKey) : []; hl.areaZ = aimHeight(e, mode.area);
   let caught = [];
   if (aimed) try { caught = aimArea(S, e, mode.name, mode.area, 0, mode.aim).targets; } catch { caught = []; }
   mode.tapCasts = tapAgainCasts(true, caught, e, hostile);       // #2058
@@ -2263,8 +2290,13 @@ function refresh() {
       if (mode.kind === 'roll') hint = rollWords(mode.name, rollers(S, e).find((r) => r.id === mode.effect)?.feet ?? 30, !!mode.pack);
       if (mode.kind === 'action') { ({ hint, go } = actionAim(e, hl)); const d = e.actions.find((x) => x.id === mode.id); tapLit = !!d && !actionProfile(d).area; }
       if (mode.kind === 'spell') {
-        const sp = aimOf();
-        if (isPortalSpell(sp)) {       // #967: the circle and the cells; the preview is the engine's own answer to the cast
+        const sp = aimOf(), far = farNow(e, sp);
+        if (far?.on) {       // #2207: to a place of the world: nothing to tap on this map; the engine's own refusal is shown where the screen can ask it
+          const why = S.world ? dry(farAct(far)) : '';       // a player's view holds no world to ask
+          hl.allies = far.make ? [] : far.picked.slice();
+          hint = worldWords(sp.name, far.kind, far.dest, far.picked.map(name), far.make, why); go = !why;
+        }
+        else if (isPortalSpell(sp)) {       // #967: the circle and the cells; the preview is the engine's own answer to the cast
           const list = portalDests(S, selId), dest = portalDest(list, mode.pdest), a = portalArgs(dest, mode.cells), pv = a ? portalPv(castAct({ ...a, ...chosen(sp) })) : { ok: null };
           hl.area = (mode.cells ?? []).map(cellKey);
           if (pv.ok === false && hl.area.length) hl.areaBad = true;
@@ -2351,7 +2383,7 @@ function refresh() {
             cubeSt = { lays, all, loose: loose.length, why: touch ? '' : why, bad: !!why && !touch, hexes: [...new Map(lays.flat().map((h) => [cellKey(h), h])).values()] };
           }
           const hexes = cubes ? cubeSt.hexes : path ? (mode.path ?? []) : ring ? (shown?.hexes ?? (mode.aim ? ringCells(mode.aim, sp.area.ring.size, gridOf(S.map)) : [])) : aimed ? areaHexes(S, e, sp, mode.aim, wall ? wallToward(mode) : undefined) : [];
-          hl.area = hexes.map(cellKey);
+          hl.area = hexes.map(cellKey); hl.areaZ = aimHeight(e, sp.area);
           if (hasExcept(sp)) { if (!aimed || !mode.pinned) mode.except = []; else { const out = (mode.except ??= []).filter((k) => hl.area.includes(k)); mode.except = out; hl.area = shaded(hl.area, out); } }       // #934: Plant Growth's cells left out are shown unshaded
           const caught = unspared(sp, cubeSt?.all ? cubeSt.all.targets : shown ? shown.targets : areaCaught(aimArea, S, e, sp, mode.aim ?? undefined, wall ? wallToward(mode) : undefined), e, hostile);       // #2161: not those the cast will spare
           const how = aimHow(sp.area, sp.range);
@@ -2408,7 +2440,7 @@ function refresh() {
           } else if (!(mode.picked ?? []).length) hint = gridWords(`${sp.name}: tap a creature, or an empty hex to dispel the lasting spells there, then the die`, gridOf(S.map));
         }
         // #912: a teleport or a chosen-space move asks for one more tap, the space; the engine's own answer says which spaces it would take (destaim.js).
-        if (askNow(sp, mode.picked)) {
+        if (askNow(sp, mode.picked) && !far?.on) {
           const d = destOf(sp), spots = destSpots(e, sp), G = gridOf(S.map);
           tapLit = false;       // #1765: the space is what waits for the tap
           if (mode.dest && spots.tried && !spots.lit.some((h) => cellKey(h) === cellKey(mode.dest))) mode.dest = null;
@@ -3335,6 +3367,7 @@ R.onTap = (raw0) => {
   }
   if (mode.kind === 'spell') {
     const sp = aimOf();
+    if (farNow(e, sp)?.on) return;       // #2207: the sheet names the place and who goes
     if (dirAgain()) return hex ? aimTap(hex) : undefined;       // #1689: a direction is a space, whatever stands on it
     if (askNow(sp, mode.picked) && bringOf(sp) && mode.dest && tapped) return bringTap(e, sp, tapped);       // #1088: a tap on a creature names who comes
     if (askNow(sp, mode.picked) && (unaimed(sp) || !tapped)) return destTap(e, sp, hex);       // #912: the space a teleport or a chosen move goes to
@@ -3611,6 +3644,7 @@ $('hint-go').onclick = () => {
 function castAimed() {
   if (mode.kind === 'action') act({ type: 'act', actor: selId, action: mode.id, hex: mode.aim ?? undefined });
   else if (mode.kind === 'feature') act({ type: 'feature', actor: selId, feature: mode.id, hex: mode.aim ?? undefined, ...(mode.extra ?? {}) });       // T121 (1): a feature's area (Breath Weapon's Cone or Line)
+  else if (farNow(S.entities[selId], SPELLS[mode.id])?.on) act(farAct(farNow(S.entities[selId], SPELLS[mode.id])));       // #2207
   else if (isPortalSpell(SPELLS[mode.id])) { const a = portalArgs(portalDest(portalDests(S, selId), mode.pdest), mode.cells); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #967
   else if (isGlyphSpell(SPELLS[mode.id])) { const a = glyphArgs(glyphSt(), !mode.item); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #958
   else if (unaimed(SPELLS[mode.id])) act(castAct({ ...chosen(SPELLS[mode.id]), ...destArg(), ...(lightFor(S.entities[selId], SPELLS[mode.id]).length ? lightArg(lightFor(S.entities[selId], SPELLS[mode.id]), mode.object) : {}) }));
@@ -3711,7 +3745,7 @@ function partyTap(asked, hex, at) {
 let walkSaid = null;
 function sayWalk(words) {
   if (walkSaid && Date.now() - walkSaid.at < 2500) words = walkSaid.words = `${walkSaid.words} ${words}`.trim();
-  toast(words, true, 5000);
+  toast(words, true, words.length > 160 ? 9000 : 5000);
 }
 $('cam-fly').onclick = () => { const e = S?.entities[selId]; if (e && !skipping()) flyOpen(e); };
 let topDown = null;       // as the Party button's (#1919): a tap beside the button that the touch adjustment moved onto it was a tap on the map
@@ -3858,7 +3892,14 @@ $('dm-auto').addEventListener('change', () => turnAlert());
 $('set-follow').onchange = (ev) => prefs.set('hextable.followTurn', ev.target.checked);
 $('lobby-about').onclick = (ev) => D.open('about', ev.currentTarget);
 $('splash-about').onclick = (ev) => D.open('about', ev.currentTarget);
-const renderAbout = () => { const html = aboutHTML({ stateVersion: VERSION, tableVersion: S?.version, buildLine: FB.buildLine() }); if ($('about').dataset.sig !== html) { $('about').dataset.sig = html; $('about').innerHTML = html; } };
+// The operator's address for take-down requests, asked of the server once, when About is first shown. Undefined until it answers.
+let contact, contactAsked = false;
+function askContact() {
+  if (contactAsked || $('about').hidden) return;
+  contactAsked = true;
+  fetch('./api/about', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => { contact = typeof j?.contact === 'string' ? j.contact : ''; renderAbout(); }).catch(() => { contactAsked = false; });
+}
+const renderAbout = () => { askContact(); const html = aboutHTML({ stateVersion: VERSION, tableVersion: S?.version, buildLine: FB.buildLine(), contact }); if ($('about').dataset.sig !== html) { $('about').dataset.sig = html; $('about').innerHTML = html; } };
 const setTheme = (id) => { if (!THEMES[id]) return; themeId = id; prefs.set('hextable.theme', themeId); applyTheme(); R.setTheme(THEMES[themeId]); };
 const ST = initSettings({ prefs, ui: UI, themeId: () => themeId, setTheme, look: (k, v) => { if (setLook(k, v)) R.setTheme(THEMES[themeId]); }, dice: DICE, repace: () => { TL.setPace(pace()); syncPlaying(); }, drawer: D, isDM, bars: () => { const st = TL.shown(); if (st) R.setState(shownState(st), []); } });
 // Where the drawer covers the map, a DM tool that asks for a tap on the map closes it first.
@@ -4410,11 +4451,13 @@ let asked = null, stillSince = null, stillTimer = 0;
 function stillWatch(code) {
   clearTimeout(stillTimer); stillTimer = 0;
   const line = $('lobby-waiting-still'); line.hidden = true; line.textContent = '';
-  if (!code) { stillSince = null; return; }
+  if (!code) { stillSince = null; homebrewSay(0); return; }
   if (stillSince?.code !== code) stillSince = { code, at: Date.now() };
   const after = stillAfter(location.search), say = () => { const t = stillLine(Date.now() - stillSince.at, after); line.textContent = t; line.hidden = !t; return !!t; };
   if (!say()) stillTimer = setTimeout(say, Math.max(0, after - (Date.now() - stillSince.at)));
 }
+// Under the code while waiting: that the table uses homebrew, as a count and no more (B15).
+function homebrewSay(n) { const line = $('lobby-waiting-homebrew'), text = homebrewLine(n); line.textContent = text; line.hidden = !text; }
 // The lobby after the server withdrew a request that was waiting: the code and the name are put back, and one button asks again.
 function lobbyWithdrawn() {
   const w = asked?.waiting ? asked : null; if (!w) return;
@@ -4516,8 +4559,9 @@ function start(transport, map = null) {
     SC.resync(); $('lobby').hidden = you.approved; if (you.approved) $('lobby-rejoining').hidden = true;
     $('lobby-code').value = ''; saveFront();                    // the code did its job
     if (you.approved) { asked = null; dropAsk(); } else { asked ??= { code: you.code, name: you.name }; asked.waiting = true; const s = savedSession(); if (s) keepAsk({ code: s.code, token: s.token, name: asked.name }); }       // #1889: noted for a reload (startflow.js keepAsk)
-    if (!you.approved) { $('lobby-remember').hidden = true; lobbyAt(['Join a table', `Table ${you.code}`, 'Waiting for the DM'], leaveWaiting); $('lobby-msg').textContent = `Table ${you.code}: waiting for the DM to let you in…`; lobbyWaiting(you.code); }
+    if (!you.approved) { $('lobby-remember').hidden = true; lobbyAt(['Join a table', `Table ${you.code}`, 'Waiting for the DM'], leaveWaiting); $('lobby-msg').textContent = `Table ${you.code}: waiting for the DM to let you in…`; lobbyWaiting(you.code); homebrewSay(you.packCount); }
   };
+  T.on.packCount = (n) => { if (!$('lobby-waiting').hidden) homebrewSay(n); };
   FB.attach(T);                 // feedback.js notes the actions sent and the answers (nothing else is read from the transport)
   T.start();
 }

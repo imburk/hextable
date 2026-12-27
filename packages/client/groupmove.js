@@ -8,6 +8,7 @@
 import { aloft, apply, moveOptions, ownerOf, up } from './shared/engine.js';
 import { gridOf } from './shared/grid.js';
 import { FT, under } from './shared/space.js';
+import { objectDef, plainName } from './shared/walls.js';
 
 const byMarch = (a, b) => (a.march ?? Infinity) - (b.march ?? Infinity);
 const parties = (S) => Object.values(S.entities).filter((x) => x.side === 'party' && !x.dead && x.pos).sort(byMarch);
@@ -50,17 +51,18 @@ export function noteAsked(asked, ev) {
 }
 
 // #2090 (dress rehearsal KT53, item 3): a walk marched heroes already in the yard back out through the gate pits to line up behind a new leader, and set Follow again on one 30 ft below. Who a walk leaves where they are:
-//  'there': apart from the leader (more than WITH_LEADER cells), on the destination's level, at least as near the destination as the leader in a straight line and (#2204) by the way to walk too: a hero the line
-//           puts near, through a wall or round a corner, is farther on foot and walks with the party. One beside the leader is in its column and walks with it, a step ahead or not.
+//  'there': THE RULE: a hero is already there when it stands apart from the leader (more than WITH_LEADER cells), on the destination's level, and within NEAR cells of the destination by the way it would walk
+//           (about the room the party takes); anyone else comes along, however far ahead of the leader it stands (#2210). One put near by a straight line, through a wall or round a corner, is not near (#2204).
+//           One beside the leader is in its column and walks with it.
 //  'level': does not follow this leader yet and is on another level than it.
 //  'way': does not follow this leader yet and has no way to where it stands (the engine's own `moveOptions`); a leader off the ground is not asked.
 // One who already follows this leader, on a stair or round a corner, keeps following: how far it keeps up is the engine's. [{ id, why }], in marching order.
-export const WITH_LEADER = 2;
+export const WITH_LEADER = 2, NEAR = 2;
 const walkers = (S, leader) => parties(S).filter((x) => x.id !== leader.id && up(x) && !x.riding && x.rider !== leader.id);       // those `partyFollow` would take
 export function stayPut(S, leader, to) {
   if (!S?.map?.levels || !leader?.pos || !to) return [];
   const G = gridOf(S.map), level = (p) => under(S.map, p)?.level.id, mid = level(leader.pos), end = level(to);
-  // One search for each creature, and only when asked (a search of a large map takes a while). One that follows the leader is asked only how near the destination it is, so its search goes no further than `ceiling`.
+  // One search for each creature, and only when asked (a search of a large map takes a while). One that follows the leader is asked only whether it is near the destination, so its search goes no further than `ceiling`.
   const searched = new Map();
   const reach = (x, ceiling) => {
     if (!searched.has(x.id)) { let r = []; try { r = [...moveOptions(S, x, x.follow === leader.id && ceiling !== undefined ? { ceiling } : {}).values()]; } catch { r = null; } searched.set(x.id, r); }
@@ -73,12 +75,8 @@ export function stayPut(S, leader, to) {
     for (const v of ways ?? []) if (v.h.q === p.q && v.h.r === p.r && (!best || Math.abs((v.h.z ?? 0) - (p.z ?? 0)) < Math.abs((best.h.z ?? 0) - (p.z ?? 0)))) best = v;
     return best ? best.cost : Infinity;
   };
-  let lead;                                                                                  // the leader's own way there
-  const nearer = (x) => {
-    if (G.dist(x.pos, to) > G.dist(leader.pos, to)) return false;                            // the straight line first: no search for those it puts farther
-    lead ??= feet(reach(leader), leader, to);
-    return Number.isFinite(lead) && feet(reach(x, lead + FT), x, to) <= lead;                // one foot step over, so that a place past what matters is told apart from one at it
-  };
+  const reachNear = (NEAR + 1) * FT - 0.1;                                                  // NEAR steps: on squares two diagonals (14.1 ft) are within it, three feet-steps are not
+  const near = (x) => G.dist(x.pos, to) <= NEAR && feet(reach(x, reachNear), x, to) <= reachNear;     // the straight line first: no search for those it puts farther
   const wayTo = (x) => {
     if (aloft(S, leader)) return true;
     const ways = reach(x);
@@ -88,7 +86,7 @@ export function stayPut(S, leader, to) {
   for (const x of walkers(S, leader)) {
     const apart = G.dist(x.pos, leader.pos), on = level(x.pos);
     let why = '';
-    if (apart > WITH_LEADER && on === end && nearer(x)) why = 'there';
+    if (apart > WITH_LEADER && on === end && near(x)) why = 'there';
     else if (x.follow !== leader.id) {
       if (on !== mid && !(apart <= WITH_LEADER && Math.abs((x.pos.z ?? 0) - (leader.pos.z ?? 0)) <= 5)) why = 'level';
       else if (!wayTo(x)) why = 'way';
@@ -106,6 +104,36 @@ export function stayWords(stays, name, leader) {
     const list = who.length > 1 ? `${who.slice(0, -1).join(', ')} and ${who.at(-1)}` : who[0];
     return [`${list} ${who.length > 1 ? 'stay' : 'stays'} put: ${STAY_WHY[why](leader)}.`];
   }).join(' ');
+}
+
+// #2210: a trap everyone knows of strands the party, and these say what helps: the DM sets it safe ("disarmed", a pit "wedged shut"), or each hero walks alone.
+export const TRAP_PANEL = 'DM tools > Map, sight and light > Doors, gates and traps';
+// The traps the party knows of that can still be set safe: a thing with a `safe` state that is in neither that nor a hidden one (a player's view holds no hidden one).
+export const knownTraps = (S) => (S?.map?.objects ?? []).filter((o) => { const d = objectDef(o); return !!d?.states.safe && !!d.triggers?.length && o.state !== 'safe' && !d.states[o.state]?.hidden; });
+export const trapsNamed = (S, name) => knownTraps(S).filter((o) => [plainName(o, o.name), objectDef(o).name].includes(name));
+export function trapWords(S, name) {
+  const found = trapsNamed(S, name), state = objectDef(found[0] ?? {})?.states.safe.name ?? 'safe';
+  return `To get past: the DM can set ${name ? `the ${name}` : 'the trap'} ${state} (${TRAP_PANEL}), or each hero walks alone.`;
+}
+// Once for the followers of an update that stopped because the way is perilous or dangerous; '' for none, or where what bars the way is a spell's area.
+export function helpWords(S, events) {
+  const stopped = (events ?? []).filter((ev) => ev?.type === 'follow' && !ev.leader && (ev.why === 'the way is perilous' || ev.why === 'the way is dangerous') && ev.hazard !== 'a lasting effect');
+  return stopped.length ? trapWords(S, stopped.find((ev) => ev.hazard)?.hazard) : '';
+}
+// A walk refused that would go with the known traps set safe is refused for them: the engine's words and then what helps. Asked on copies; nothing is sent.
+function barredBy(S, actions, who) {
+  const traps = knownTraps(S);
+  if (!traps.length) return '';
+  const goes = (skip) => {
+    const copy = structuredClone({ ...S, timeline: [] });
+    for (const o of copy.map.objects) if (traps.some((t) => t.id === o.id) && o.id !== skip) o.state = 'safe';
+    return actions.every((a) => apply(copy, a, { role: who.role, userId: who.userId }).ok);
+  };
+  try {
+    if (!goes()) return '';
+    const one = traps.find((t) => !goes(t.id)) ?? traps[0];      // the one the way cannot do without
+    return trapWords(S, plainName(one, one.name));
+  } catch { return ''; }
 }
 
 // The actions for walking the party to `to` behind `leader`, each checked in turn on a copy of the state (a copy that cannot be run, as a
@@ -144,7 +172,9 @@ export function plan(S, leader, to, who, asked = null) {
     }
   }
   add({ type: 'move', actor: leader.id, to: at });
-  return why ? { actions: [], why, stays: [] } : { actions, why, stays };
+  if (!why) return { actions, why, stays };
+  const help = barredBy(S, actions, who);
+  return { actions: [], why: help ? `${why} ${help}` : why, stays: [] };
 }
 
 // What the hint bar says while the control waits for a hex.

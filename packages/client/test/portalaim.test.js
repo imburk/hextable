@@ -305,3 +305,44 @@ test('the pack\'s warnings are shown to the DM in the linter\'s words, a few of 
   const many = worldWarningText({ warnings: ['One.', 'Two.', 'Three.', 'Four.', 'Five.'] });
   assert.equal(many, 'The world pack loaded, with 5 warnings: One. Two. Three. (and 2 more)');
 });
+
+// ---- Teleport to a place of the world, and Word of Recall (#2207) ----
+test("Teleport names a place the viewer knows and those who go; Word of Recall goes home or makes one; with no world both are aimed as before", () => {
+  const s = game(), sp = SPELLS.teleport, wor = SPELLS["word-of-recall"];
+  const pv = view(s, PAT);
+  assert.equal(P.farKind(s, sp), "teleport"); assert.equal(P.farKind(pv, wor), "recall"); assert.equal(P.farKind(s, SPELLS["dimension-door"]), null);
+  assert.equal(P.farKind(newGame(3), sp), null); assert.equal(P.farKind(view(newGame(3), PAT), wor), null);
+  const dm = P.farDests(s), pat = P.farDests(pv);
+  assert.ok(dm.some((d) => d.node === "tavern" && !d.entry) && dm.some((d) => d.node === "tavern" && d.entry === "circle"));
+  assert.ok(!dm.some((d) => d.node === "keep"), "not where they are");
+  assert.ok(pat.length && pat.every((d) => /^pl\d+$/.test(d.node)), "a player's ids");
+  const w = s.entities.wizard; s.entities.rogue.pos = { ...w.pos }; s.entities.fighter.pos = { ...w.pos }; s.entities.cleric.pos = { ...w.pos, q: w.pos.q + 9 };
+  const who = P.farWho(s, w, sp.teleport.bring).map((c) => c.id);
+  assert.deepEqual(who.sort(), ["fighter", "rogue"]);
+  const list = P.farWho(s, w, sp.teleport.bring);
+  assert.deepEqual(P.farPicked(list, undefined, 1).length, 1); assert.deepEqual(P.farPicked(list, [], 8), []); assert.deepEqual(P.farPicked(list, ["rogue", "gone"], 8), ["rogue"]);
+  assert.deepEqual(P.farArgs("teleport", dm.find((d) => d.entry === "circle"), ["rogue"], false), { node: "tavern", entry: "circle", targets: ["rogue"] });
+  assert.deepEqual(P.farArgs("recall", null, ["rogue"], true), { designate: true }); assert.deepEqual(P.farArgs("recall", null, [], false), {});
+  assert.deepEqual(P.farArgs("teleport", { node: "tavern" }, [], false, "very-familiar"), { node: "tavern", choice: "very-familiar" });
+  const rows = P.rowOptions(["very-familiar", "false-destination"], null, (v) => v.toUpperCase()); assert.deepEqual(rows.map((o) => o.on), [true, false, false]); assert.ok(P.rowOptions(["very-familiar"], "very-familiar", (v) => v)[1].on);
+  assert.equal(P.farOptions(dm, "tavern").filter((o) => o.on).length, 1); assert.ok(P.farOptions(dm, null)[0].on); assert.ok(P.recallOptions(false)[0].on);
+  assert.match(P.worldWords("Teleport", "teleport", dm[0], ["Pip"], false, ""), /with Pip/); assert.match(P.worldWords("Teleport", "teleport", dm[0], [], false, "No."), /No\.$/);
+});
+
+test("a Teleport or a Word of Recall from a scroll is armed, so that the sheet asks where; with no world it is sent as before (#2207)", async () => {
+  const { itemRows } = await imp("actionpanel.js");
+  for (const [w, s] of [[true, game()], [false, newGame(3)]]) for (const spell of ["teleport", "word-of-recall"]) {
+    const e = s.entities[spell === "teleport" ? "wizard" : "cleric"]; e.sheet.items = [{ id: "sc", item: "spell-scroll", spell }];
+    const r = itemRows(s, e).uses.find((x) => x.spell === spell);
+    assert.equal(r.aimed, w, `${spell}, ${w ? "a" : "no"} world`); assert.equal(r.why, "");
+  }
+});
+
+test("the line of what just happened to a hero says where a Teleport took them, or what it came to, after the cast (#2207)", async () => {
+  const LL = await imp("lastline.js"), st = LL.create(), say = (ev, text) => { LL.feed(st, P.farNews(ev), [text], { owns: (id) => id === "wizard", now: 1 }); return LL.choose(st, { now: 2 }).text; };
+  assert.equal(say({ type: "cast", actor: "wizard" }, "casts"), "casts");
+  assert.equal(say({ type: "note", id: "wizard", text: "x" }, "another note"), "casts");
+  assert.equal(say({ type: "note", id: "wizard", why: "teleport", text: "x" }, "astray"), "astray");
+  assert.equal(say({ type: "arrived", ids: ["rogue"] }, "others arrive"), "astray");
+  assert.equal(say({ type: "arrived", ids: ["rogue", "wizard"] }, "arrive"), "arrive");
+});

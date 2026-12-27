@@ -20,7 +20,7 @@ import { derive, switchUse } from './derive.js';
 import { defaultHands, looseOf } from './weapons.js';
 import { blockCasts, freshLegend } from './engine/sheets.js';
 
-export const VERSION = 37;
+export const VERSION = 38;
 
 export function migrate(state) {
   if (!state || typeof state !== 'object' || !state.entities) return state;
@@ -273,6 +273,15 @@ export function migrate(state) {
         if (x.active && light && !e.light) e.light = { bright: light.bright, dim: light.dim, of: x.id };
       }
     }
+  }
+  // Version 38 (#2207): how well each of the party knows the places of the world (`world.familiar`, engine/travel.js) is counted from their arrivals. Those before it are not known but for one: where each of them is now, seen once.
+  if (!(state.version >= 38) && isRec(state.world) && isRec(state.world.nodes)) {
+    const seen = (id, entities) => {
+      if (typeof id !== 'string' || !Object.hasOwn(state.world.nodes, id) || state.world.nodes[id]?.site || !isRec(entities)) return;
+      for (const e of Object.values(entities)) if (isRec(e) && e.side === 'party' && typeof e.id === 'string') { const f = ((state.world.familiar ??= {})[e.id] ??= {}); f[id] ??= 'once'; }
+    };
+    seen(state.place, state.entities);
+    for (const [id, rec] of Object.entries(isRec(state.parked) ? state.parked : {})) seen(id, rec?.entities);
   }
   // Version 31: a spell's lasting effect keeps the level it was cast at (`level`; durations.js), which Dispel Magic reads (#726 job 5). The slot an
   // effect from before was cast with is not known, so it gets the spell's own level; one whose spell the pack does not have (a table's homebrew)

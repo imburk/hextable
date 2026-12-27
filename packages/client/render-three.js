@@ -25,8 +25,8 @@ let GD = null;
 let FG = null;
 const blockOf = (id) => (Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[id] : Object.hasOwn(CONTENT.summons, id) ? CONTENT.summons[id] : undefined);
 import { CONTENT } from './shared/content/index.js';
-import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetItem, sheetModel } from './models.js';
-import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, outsideStone, jitter } from './three-build.js';
+import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel } from './models.js';
+import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, outsideStone, jitter, roofedOver } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
@@ -497,7 +497,7 @@ export class ThreeRenderer {
         this.actors.set(e.id, a);
       }
       a.above = aboveCeiling(state.map, e, this.ceiling) || this.#shut(e);       // on a floor the ceiling lifts away, or in a closed building or a part nobody has explored: not drawn, not named, not picked
-      a.unseen = !!e.hidden; a.melded = !!e.melded; a.party = e.side === 'party' && !e.dead && !e.hidden && !e.melded; a.lvl = state.map.levels.length > 1 && !e.dead && !a.above ? levelOfPos(state.map, e.pos) : null;       // #1792: a party creature is shown through what hides it; a creature on a level of a many-levelled map knows which
+      a.unseen = !!e.hidden; a.melded = !!e.melded; a.party = e.side === 'party' && !e.dead && !e.hidden && !e.melded; a.lvl = state.map.levels.length > 1 && !e.dead && !a.above ? levelOfPos(state.map, e.pos) : null; a.roofed = state.map.levels.length > 1 && !a.party && roofedOver(state.map, e, this.ceiling);       // #1792: a party creature is shown through what hides it; a creature on a level of a many-levelled map knows which
       if (snap) a.lift = undefined;
       if (a.hold && (calm || appeared.has(e.id))) { a.hold = false; if (calm) a.fade = 1; else a.fadeTw = { from: 0, to: 1, t0: now, dur: SECS.appear }; }
       const mid = this.#modelOf(e);
@@ -690,10 +690,12 @@ export class ThreeRenderer {
     const t = this.tbl;
     if (!t || (t.fixed && !t.sheet?.items)) return null;
     this.#choice(e);       // the sheet is that of this state
-    const ref = sheetItem(t.pack, t.sheet, this.HS.itemKeys(e, h));
+    // A phone puts the pack's one phone weapon (`items['*']`, `phoneItem`) in a hand for any weapon, and never loads the others' files. Shields and lights keep their own lines.
+    const one = this.phone && h.kind === 'weapon' && t.sheet?.items && Object.hasOwn(t.sheet.items, '*');
+    const ref = sheetItem(t.pack, t.sheet, one ? ['*'] : this.HS.itemKeys(e, h));
     return ref ? this.#tableModels().item(ref, half) : null;
   }
-  #tableModels() { const t = this.tbl; return (t.models ??= new Models(THREE, t.pack, this.u, { onReady: () => this.#modelsReady(), source: t.source, budget: modelBudget(this.phone) })); }
+  #tableModels() { const t = this.tbl; return (t.models ??= new Models(THREE, t.pack, this.u, { onReady: () => this.#modelsReady(), source: t.source, budget: modelBudget(this.phone), phone: this.phone })); }
   // ---------- real lights (S8b) ----------
   // The sources the view sends (`lightPoints`) and which of them are real lights now: the nearest to the camera's focus, at most `lightCap` (4, 2 on a phone, none at the governor's last step or when the
   // player has turned them off). The rest light the ground by the baked term only. A light that has a place is treated as nearer than it is, so none trades places at the edge of the cap.
@@ -832,8 +834,10 @@ export class ThreeRenderer {
     if (t && t !== who) { dx = t.x - who.x; dz = t.z - who.z; d = Math.hypot(dx, dz); if (d > 0.01 && !who.way.length) who.face = Math.atan2(dx, dz); }
     const far = ev.type === 'attack' && me && te && this.G.dist(me.pos, te.pos) > 1;
     if (!p) { if (!far && ev.type === 'attack' && d > 0.01 && !this.reduced) who.lunge = { x: dx / d, z: dz / d, t0: now, dur: 0.35 }; return; }       // a shape has no clip: it turns and steps in
-    const len = p.once(ev.type === 'cast' ? 'cast' : far ? 'shoot' : 'attack');
-    if (len > 0 && ev.type === 'attack' && !far && d > 0.01) who.lunge = { x: dx / d, z: dz / d, t0: now, dur: len };
+    // A table's figure may have a move for the weapon (rules modelpack.js `strikeOf`); any other plays as it always did.
+    const move = ev.type === 'attack' ? packRules?.strikeOf(p.def, ev, { phone: this.phone, far, has: (c) => p.hasClip(c) }) : null;
+    const len = move?.clip ? p.strike(move.clip) : p.once(move?.beat ?? (ev.type === 'cast' ? 'cast' : far ? 'shoot' : 'attack'));
+    if (len > 0 && ev.type === 'attack' && !far && d > 0.01 && !(move?.clip && ev.use === 'thrown')) who.lunge = { x: dx / d, z: dz / d, t0: now, dur: len };
   }
   // A creature that stays on screen a moment after it is gone from where it was: it fades out as a copy of its pawn (its geometry is shared).
   #ghost(a, g) {
@@ -1800,8 +1804,9 @@ export class ThreeRenderer {
         if (t.corner) corner = t.corner; }
       // A mount with a rider drawn on it is named at its foot: the space above it is the rider's.
       const p = this.#project(C, a.x, a.y + (a.carry ? 0 : (a.lift ?? 0) + (1.95 - 1.05 * Math.min(1, (a.tiltNow ?? 0) / 0.9)) * (a.k ?? 1)), a.z);
-      a.at = p && !a.above ? p : null;
-      a.el.style.display = p && !a.above ? '' : 'none';
+      const buried = a.roofed && id !== this.hl.selected && a.lvl?.id !== here;       // #2210: under a floor of another level than the one in view: its label would show through
+      a.at = p && !a.above && !buried ? p : null;
+      a.el.style.display = a.at ? '' : 'none';
       { const on = id === this.hl.marked; if (on !== a.keymark) { a.keymark = on; a.el.classList.toggle('keymark', on); a.box = null; } }       // #1839: the creature the keys marked: a ring and a word on its label (style.css), not a colour alone
     }
     this.#cornerLevel(corner);
