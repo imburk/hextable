@@ -195,7 +195,7 @@ export function regionAbove(map, entities, regionId) {
 export function initTableControls({ act, getState, isDM, toast, busy = () => false, onStill = (cb) => cb(), isSolo = () => false }) {
   // Where each setting's control is, for the held value and the note under it (#2012).
   const CONTROL = { pace: 'dm-pace', conclusion: 'dm-conclusion', xpShare: 'dm-xpshare', strikeFirst: 'dm-strike-first', weaponsInHand: 'dm-hands', loadBesideShield: 'dm-load',
-    scoreReroll: 'dm-score-reroll', ...Object.fromEntries(OUTSIDE_RULES.map((r) => [r.key, r.id])), scoreRerollBelow: 'dm-score-below', scoreRerollResult: 'dm-score-result', hpMethod: 'dm-hp-method', hpRollLow: 'dm-hp-low', ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, `dm-${r.key}`])), ...APP_CONTROL };
+    scoreReroll: 'dm-score-reroll', scoreRerollBelow: 'dm-score-below', scoreRerollResult: 'dm-score-result', hpMethod: 'dm-hp-method', hpRollLow: 'dm-hp-low', ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, `dm-${r.key}`])), ...Object.fromEntries(OUTSIDE_RULES.map((r) => [r.key, r.id])), ...APP_CONTROL };
   const note = (key, on) => {
     const el = $(CONTROL[key]); if (!el) return;
     let p = $(`dm-wait-${key}`);

@@ -4,7 +4,8 @@ Status: draft by an agent, amended on 20 November 2026 to the owner's twelve
 answers on #351 (see "Questions for the owner"); to be reviewed by the design owner.
 Issue #351 (the owner's request on the project board, 15 November 2026). Stage O1a
 (the mechanism, for rolls in a player's own action) is built (#2233; "Build notes:
-O1a" says what was settled); nothing else is. Where the owner went against a
+O1a" says what was settled), and so is stage O3
+(the screens for typed dice, #2239; "Build notes: O3"); nothing else is. Where the owner went against a
 default, the amended text says so: a player may take the game's dice at any time
 (Decision 4), nobody sees the shadow die (Decision 3), Pixels dice come before our
 own profile (stage O8), and a built-in recognition model is wanted (stage O6). Browser and device facts were checked on 15 November
@@ -950,7 +951,7 @@ with a smoke pass. "Engine lane" is the strongest model: these change `engine.js
 | O1b | **Rolls inside someone else's action.** Saves (a spell's, a trap's), Concentration, Death Saving Throws, opportunity attacks, reactions' own dice, rerolls by instruction, rescue dice, the Resistance cantrip's d4 as a face. | engine lane | X2 for those sites, `reactions.js`, tests | A monster's attack stops for a Concentration save and goes on; a hidden caster's spell asks for a save whose label has no source and whose `sofar` names nobody hidden; a reaction prompt and a dice question in one action are answered in order; the walk over every roll site matches Decision 5's table. |
 | O1c | **Group questions.** Initiative and a save step over several targets ask everyone at once. | engine lane | `engine/shared.js`, `engine/world.js`, `effects.js`, `view.js`, tests | A Fireball over four outside rollers asks four questions at once; answers in any order; one lapse takes its shadow die and the rest stand; the twin run still holds. |
 | O2 | **The server's clock.** | engine lane | `packages/server/src/tables.js`, `packages/server/README.md`, `packages/server/test/` | A question lapses after `outsideWait` and takes the shadow die (or goes to the DM); an answer, undo, rewind or a new question drops the timer; a restart gives a full wait; a player cannot send `lapse`. |
-| O3 | **Typed entry.** The prompt card (with Use the game's dice), the DM's card (with Accept, Game's dice, Ask again; it shows no shadow faces), the tracker mark, the log glyph and filter, the settings with their words, the joining line (no timer in solo). | client agent | X10, `scripts/smoke/outsidedice.mjs` (new), `test/` | At a two-browser table a player is asked for damage after a hit, types it, and both screens show the same result marked "rolled outside"; a lapse at 30 s takes the game's dice (at a server table; solo has no timer); on a phone the number pad fits with the turn order and the dock. |
+| O3 | **Built (#2239; build notes below).** **Typed entry.** The prompt card (with Use the game's dice), the DM's card (with Accept, Game's dice, Ask again; it shows no shadow faces), the tracker mark, the log glyph and filter, the settings with their words, the joining line (no timer in solo). | client agent | X10, `scripts/smoke/outsidedice.mjs` (new), `test/` | At a two-browser table a player is asked for damage after a hit, types it, and both screens show the same result marked "rolled outside"; a lapse at 30 s takes the game's dice (at a server table; solo has no timer); on a phone the number pad fits with the turn order and the dock. |
 | O4 | **The DM's tally.** | client agent | `client/dicetally.js` (new), `tablecontrols.js`, `test/` | The card shows counts (typed, took the game's dice, lapsed) and averages per creature and die size from the timeline, with its warning; a player's screen never builds it. |
 | O5 | **The portable history.** Amend `portable-characters.md` (Decision 8 here) in its own job; then `lineageStep` and the meter's mark, after that spec's P1 and P2. | lead (amendment), then engine lane | `docs/specs/portable-characters.md`, `packages/rules/src/lineage.js`, `client/levelmeter.js` | A block counts outside rolls and records the setting; the meter's words say so; no faces are in a block. |
 | O6a | **Camera, no model.** The `capture` input and a live view; pip counting for d6; the player confirms. | client agent | `client/dicecamera.js` (new), `client/dicein.js`, `test/` (fixed pictures under `packages/client/test/fixtures/`, taken by the project, licensed with the repo) | Reads the test pictures' d6s correctly; leaves unsure faces empty; `from` is `typed` when the player changed a face; no picture appears in any network message (a test on the transport); works on Chrome for Android and Safari on iOS (looked at on real phones, or said in the PR that it was not). |
@@ -1050,11 +1051,44 @@ for dice." and a `react` as "No reaction is waiting for an answer.", whatever nu
 anyone: it is no reaction). Any other action is refused in the words of any waiting question ("waiting for a reaction"), never "for dice". That a question waits at all still
 shows there, as a Legendary Resistance question does today (DEBT T468 (7)).
 
-**The client.** No screen offers the rules or draws a question for dice (stage O3). The reaction card (`client/reactionprompt.js`) leaves one alone, for the asked player and on the
+**The client.** At stage O1a no screen offered the rules or drew a question for dice (the screens are stage O3, below). The reaction card (`client/reactionprompt.js`) leaves one alone, for the asked player and on the
 DM's desk, where it would otherwise have read the question's missing options (`diceQuestion`; `client/test/reactionprompt-dice.test.js`).
 
 **A hidden creature's own roll** (under `everyone`) draws from the table's seed, entered or not, as every roll players are not sent does (DEBT T238). The twin burns the same die in
 its other worlds; that debt is not closed here.
+
+## Build notes: O3 (#2239)
+
+The screens for typed dice. The card is `client/dicein.js` with `dicein.css`; the tests are `packages/client/test/dicein.test.js` and `scripts/smoke/outsidedice.mjs` (a
+two-browser table, then solo at a desk and on a phone; in the `travel` job).
+
+**The card.** It stands where the reaction card does. On a phone held upright it is at the foot of the screen, above the dock, with the turn order clear; on a desk it is at the
+right-hand edge, 340 px wide; on a phone on its side it has ten keys to a row and may cover the dock. It asks in the words of Decision 4, says the bonus ("The game adds +5
+itself. Enter only what the dice show."), and takes faces only, never a total.
+
+**The pad is the card's own, one key to a face**, for a die of up to 20 sides, so a die is one tap and the phone's keyboard never opens; a larger die is typed digit by digit.
+This is instead of the `inputmode="numeric"` field of "Sources". A keyboard's digits, Backspace and Enter work the same pad. A d10's "10" key says "(0)". Each tap goes to the
+next empty die; a tap on a die puts the hand back on it. Nothing is sent until **Send**; **Use the game's dice** is one tap. No button answers in the first 0.6 s.
+
+**The DM.** While a connected player rolls, the desk has one line with **Undo** and **Answer for them** (as for a reaction); faces the DM types for a player are sent as
+`dm`. Held dice (`outsideCheck: 'dm'`) show the faces with **Accept**, **Use the game's dice**, **Ask again** and Undo.
+
+**The countdown** is what stage O2's `diceClock` frame says (`transport.js` hands it on), counted down on the device, on the card and on the desk's line. It is drawn only for
+the question the frame names and only while that is open. A server that sends no frame, and solo, draw none. The card draws no lapse of its own: the server's update ends it.
+
+**On the screens.** A roll whose faces were entered lies still with its words under the result (`dice.js`), and is not summed into "N more rolls"; a taken or lapsed roll is the
+game's dice and is thrown as ever, with its words. The card leaves as soon as the answer's dice are shown. Under `diceThrow: 'throw'` there is no throw tray for a roll the
+person makes by hand. The log marks the line (the words of Decision 8), and has a **Rolled outside** filter, offered only while the rule is on or the log holds a marked line;
+it takes in "took the game's dice" and "the wait ran out" lines, which carry the mark too. No screen says a roll was checked, and none shows a die set aside.
+
+**Who is offered what.** The sheet's "Roll my own dice" offers the five kinds the engine asks for today (attacks, damage, checks, healing, extra dice); saves, Death Saving
+Throws and initiative join it with O1b and O1c. A solo game is asked off or on only (`everyone`, since a solo hero has no player as owner), and no wait, lapse or second look.
+
+**What a joining player is told** is on the "Pick who you play" card and above the ticks on the sheet. "And in your character's record" is left out until stage O5 records it.
+
+**With `outsideDice: 'off'`** (the default) no screen differs but for the one setting in the DM's drawer; the other three appear with it.
+
+Left open: DEBT T480.
 
 ## What stays manual
 

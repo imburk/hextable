@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { sleep, scenario, wait, state, shown, waitShown, open, playSolo, closeMenu, openMenu, openTab, placeBeside, chip, chipPick, passTo, closePanels } from './lib.mjs';
 
 // ---------- outside dice: the faces of a player's own dice, typed (docs/specs/outside-dice.md, stage O3; #2239) ----------
@@ -5,6 +6,7 @@ import { sleep, scenario, wait, state, shown, waitShown, open, playSolo, closeMe
 // damage after the hit, and both screens show the same result marked as rolled at the table. Then the DM's second look (Accept), "Use the game's dice", and solo, with no clock.
 const DESK = { viewport: { width: 1280, height: 800 } };
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+const CLOCK = existsSync(new URL('../../packages/server/src/diceclock.js', import.meta.url));
 const shot = async (page, name) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }); };
 const ARMED = 700;      // the card takes no tap for its first 600 ms
 const idle = (p) => wait(p, () => window.hextable.waiting === 0 && !window.hextable.timeline.busy(), null, 20000);
@@ -117,7 +119,9 @@ async function table(browser, url) {
         const why = await phone.textContent('#di .di-why');
         if (!/Roll 1d20 \+ \d+\./.test(why)) throw new Error(`the question reads: ${why}`);
         if (!/The game adds \+\d+ itself/.test(await phone.textContent('#di .di-bonus'))) throw new Error('the bonus is not shown');
-        if (await phone.textContent('#di .di-time') !== '') throw new Error('a countdown is drawn though no time was said');
+        // The countdown is what the server's clock says (stage O2). A server with no clock says nothing, and none is drawn.
+        if (CLOCK) await wait(phone, () => /^\d:\d\d left$/.test(document.querySelector('#di .di-time').textContent), null, 8000);
+        else if (await phone.textContent('#di .di-time') !== '') throw new Error('a countdown is drawn though no time was said');
         await cardFits(phone);
         await shot(phone, 'phone-d20');
         await waitShown(host, '#di .di-bar', true, 10000);
