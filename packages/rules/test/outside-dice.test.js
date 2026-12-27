@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { performance } from "node:perf_hooks";
 import { aiStep } from "../src/ai.js";
-import { ACTION_TYPES, apply, current, SETTINGS, SETTING_TEXT } from "../src/engine.js";
+import { derive } from "../src/derive.js";
+import { ACTION_TYPES, apply, current, makeEntity, SETTINGS, SETTING_TEXT } from "../src/engine.js";
 import { watchShadow } from "../src/engine/shared.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { migrate, VERSION } from "../src/migrate.js";
@@ -363,6 +364,45 @@ test("Sneak Attack is a named part of the damage question", () => {
   assert.equal(done.events.find((e) => e.type === "damage").amount, 8 + done.events.find((e) => e.type === "damage").bonus);
 });
 
+test("a choice after a hit comes between the two questions for dice, and its dice are named in the damage question; the hit's trial run reads no answer", () => {
+  const KA = { name: "Ka", class: "paladin", level: 5, subclass: "devotion", abilities: { str: 16, dex: 10, con: 14, int: 8, wis: 12, cha: 16 }, skills: ["athletics", "religion"],
+    choices: { "fighting-style": "defense" }, armour: "chain-mail", weapons: ["longsword"] };
+  const ready = (hp) => {
+    const s = field({ outside: false, keep: ["wizard", "fighter", "m1"] });
+    s.entities.hero = makeEntity(derive(KA).record, { id: "hero", kind: "pc", side: "party", pos: { q: 1, r: -1, z: 0 }, owner: "pat" });
+    Object.assign(s.entities.m1, { hp, maxHp: 500, ac: 1 });
+    ok(apply(s, { type: "setting", key: "outsideDice", value: "players" }, DM));
+    ok(apply(s, { type: "diceFrom", actor: "hero", kinds: ["attack", "damage"] }, PAT));
+    ok(apply(s, { type: "hitChoices", actor: "hero", set: { "divine-smite": "ask" } }, PAT));
+    fight(s); turnOf(s, "hero");
+    return s;
+  };
+  const s = ready(500);
+  assert.equal(ok(apply(s, { type: "attack", actor: "hero", target: "m1", attack: "longsword" }, PAT)).events[0].ask.rollKind, "attack");
+  const asked = ok(answer(s, [15], PAT));
+  assert.equal(asked.events[0].type, "reactionAsked");
+  assert.equal(s.pending.ask.trigger, "ownHit");
+  assert.equal(s.pending.ask.total, undefined, "the damage so far is not known before its dice are rolled");
+  const dmg = ok(apply(s, { type: "react", prompt: s.pending.n, take: "divine-smite", slot: 1 }, PAT)).events[0].ask;
+  assert.equal(dmg.rollKind, "damage");
+  assert.deepEqual(dmg.parts, [{ n: 1, sides: 8 }, { n: 2, sides: 8, name: "Divine Smite" }]);
+  assert.deepEqual(s.pending.answers.map((a) => (a.dice ? "dice" : a.take)), ["dice", "divine-smite"]);
+  const done = ok(answer(s, [8, 1, 2], PAT)), hurt = done.events.filter((e) => e.type === "damage");
+  assert.deepEqual(hurt.map((e) => e.dice.map((d) => d.value)), [[8], [1, 2]]);
+  for (const e of hurt) assert.deepEqual(e.outside, { from: "typed", by: "player" });
+  assert.equal(s.entities.hero.slots[1], 3, "one slot, spent once, however many times the action ran");
+  // A foe the hit alone would put down is still asked about: the game cannot know the damage before its roller rolls it (DEBT T468 (2)).
+  const t = ready(1);
+  ok(apply(t, { type: "attack", actor: "hero", target: "m1", attack: "longsword" }, PAT)); ok(answer(t, [15], PAT));
+  assert.equal(t.pending.ask.trigger, "ownHit");
+  // With the game's dice for damage the trial run works as ever: the hit alone ends it, and nothing is asked.
+  const u = ready(1);
+  ok(apply(u, { type: "diceFrom", actor: "hero", kinds: ["attack"] }, PAT));
+  ok(apply(u, { type: "attack", actor: "hero", target: "m1", attack: "longsword" }, PAT));
+  const end = ok(answer(u, [15], PAT));
+  assert.equal(u.pending, undefined); assert.ok(u.entities.m1.dead && end.events.some((e) => e.type === "damage"));
+});
+
 test("a spell's damage for an area is asked of the caster once; healing, Second Wind, a Hit Point Die, a check and Hide are asked; each is the game's roll when answered with the game's faces", () => {
   const two = (setup, action, ctx, kind, check) => {
     const make = (outside) => {
@@ -665,6 +705,6 @@ test("k questions in one action run it k + 1 times: measured, and reported", (t)
   }) - base;
   assert.equal(k, 12, "six attack rolls and six damage rolls, one question each");
   assert.equal(runs.length, k + 1);
-  t.diagnostic(`re-run cost: one cast with k = ${k} dice questions took ${on.toFixed(2)} ms in all over ${k + 1} runs of the action (${(on / (k + 1)).toFixed(2)} ms a run; the last, longest run ${Math.max(...runs).toFixed(2)} ms), against ${off.toFixed(2)} ms for the same cast with the game's dice`);
+  t.diagnostic(`re-run cost: one cast with k = ${k} dice questions took ${on.toFixed(2)} ms in all over ${k + 1} runs of the action (${(on / (k + 1)).toFixed(2)} ms a run on average; ${Math.max(...runs).toFixed(2)} ms for the longest run of the last, warm pass), against ${off.toFixed(2)} ms for the same cast with the game's dice`);
   assert.ok(on < 600, "twelve questions in one action cost well under a second of engine time in all");
 });

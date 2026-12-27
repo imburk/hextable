@@ -2028,7 +2028,7 @@ function strikeDice(s, e, t, atk, h, casts, ev, unarmed) {
   const { crit, mode, real, lurk, boost, brutal, cunning, keepHidden } = h;
   const notes = [];
   const rs = [weaponRoll(s, e, atk, crit, notes)];
-  const extras = boost.used.map((x) => { const r = roll(s, x.dice, { crit }); notes.push(`${x.name}: +${x.dice} ${x.type}${x.uses !== undefined ? ` (${Math.max(0, boost.left(x))} left)` : ''}`); return { amount: r.total, type: x.type, dice: r.dice, bonus: r.bonus, by: e.id }; });
+  const extras = boost.used.map((x) => { const r = tagged({ name: x.name }, () => roll(s, x.dice, { crit })); notes.push(`${x.name}: +${x.dice} ${x.type}${x.uses !== undefined ? ` (${Math.max(0, boost.left(x))} left)` : ''}`); return { amount: r.total, type: x.type, dice: r.dice, bonus: r.bonus, by: e.id }; });
   if (brutal) { rs.push(tagged({ name: 'Brutal Strike' }, () => roll(s, brutal.dice, { crit }))); notes.push(`Brutal Strike: ${brutal.name}`); }
   // `critDie` (the 2014 Half-Orc's Savage Attacks): on a Critical Hit with a weapon, more of the weapon's own damage die, rolled once each (not doubled), added to the extra damage.
   if (crit && !atk.spell) {

@@ -1025,9 +1025,14 @@ with the faces of a party creature's roll and not otherwise, so no mark tells of
 (`PARTY_FIELDS`); a foe's record does not carry it yet, so the tracker mark for the DM's own creatures is for stage O3 to ask for. `diceAnswered`, `diceLapsed` and `diceFrom` are
 told for a party creature only.
 
-**The re-run cost, measured.** Scorching Ray from a level 5 slot at one target, every d20 answered with a 20: k = 12 questions, 13 runs of the cast. About 26 ms of engine time in
-all in the shared workspace (2 ms a run on average, cold; under 1 ms warm), against about 4 ms for the same cast with the game's dice. No extra copy is taken: `apply` already keeps
-one for every action (#425), and `mayAsk` only says it may be used to stop.
+**The re-run cost, measured.** Scorching Ray from a level 5 slot at one target, every d20 answered with a 20: k = 12 questions, 13 runs of the cast. Between 11 and 26 ms of engine
+time in all over two measurements in the shared workspace (0.8 to 2 ms a run), against 1 to 4 ms for the same cast with the game's dice: each run costs what the action costs, so k
+questions cost about k + 1 times the action, as Decision 2 says. No extra copy is taken: `apply` already keeps one for every action (#425), and `mayAsk` only says it may be used
+to stop. The test prints the figure (`outside-dice.test.js`, "k questions in one action").
+
+**A player's refusals tell nothing of a question put to the DM.** While the DM is asked for the dice of a creature of the DM's, a player's `roll` is refused as "No roll is waiting
+for dice.", whatever number it names, and any other action in the words of any waiting question ("waiting for a reaction"), never "for dice". That a question waits at all still
+shows, as a Legendary Resistance question does today (DEBT T468 (7)).
 
 **A hidden creature's own roll** (under `everyone`) draws from the table's seed, entered or not, as every roll players are not sent does (DEBT T238). The twin burns the same die in
 its other worlds; that debt is not closed here.
