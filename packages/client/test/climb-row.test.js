@@ -161,7 +161,7 @@ test('a player on rungs to a floor never shown gets "Climb down", and its move g
   assert.equal(o.to, undefined); assert.equal(o.leads, 'down');
   const [r] = climbRows(v, v.entities.fighter);
   assert.equal(r.label, 'Climb down Well rungs'); assert.equal(r.sub, 'Down'); assert.equal(r.why, '');
-  assert.deepEqual(r.send, { type: 'move', actor: 'fighter', to: { q: 2, r: 0 } });
+  assert.deepEqual(r.send, { type: 'move', actor: 'fighter', climb: 'rungs' });
   ok(apply(s, r.send, PAT));
   assert.deepEqual(s.entities.fighter.pos, { q: 2, r: 0, z: -30 });
   const after = playerView(s, PAT);
@@ -169,20 +169,21 @@ test('a player on rungs to a floor never shown gets "Climb down", and its move g
   assert.equal(climbRows(after, after.entities.fighter)[0].label, 'Climb up Well rungs');
 });
 
-test('beside those rungs, or in the air a flyer sees over them, there is no row whose move could go elsewhere', () => {
-  const s = well(), PAT = { role: 'player', userId: 'pat' };
-  s.entities.fighter.pos = { q: 1, r: 0, z: 0 };
-  const beside = playerView(s, PAT);
-  assert.deepEqual(climbRows(beside, beside.entities.fighter), []);
-  s.entities.fighter.pos = { q: 2, r: 0, z: 0 };
-  s.entities.fighter.speeds = { fly: 30 };
-  const v = playerView(s, PAT);
-  assert.ok([...moveOptions(v, v.entities.fighter).values()].some((n) => n.canStop && n.h.q === 2 && n.h.r === 0 && n.h.z === 5), 'the flyer sees air over the rungs');
-  assert.deepEqual(climbRows(v, v.entities.fighter), []);
+test('beside those rungs, or in the air a flyer sees over them, the row is offered and its move still goes down them (#2217)', () => {
+  const PAT = { role: 'player', userId: 'pat' };
+  for (const [q, fly] of [[1, false], [2, true]]) {
+    const s = well();
+    s.entities.fighter.pos = { q, r: 0, z: 0 };
+    if (fly) s.entities.fighter.speeds = { fly: 30 };
+    const v = playerView(s, PAT), [r] = climbRows(v, v.entities.fighter);
+    assert.equal(r.label, 'Climb down Well rungs');
+    ok(apply(s, r.send, PAT));
+    assert.deepEqual(s.entities.fighter.pos, { q: 2, r: 0, z: -30 });
+  }
 });
 
-// #2214 (review): floors at 0, 10 and 20 ft in one column, the hero on the middle one and the top never shown. The move of "Climb up" (no height) would take the hero to the floor seen below, so there is no such row.
-test('no "Climb up" row where the player sees a place in the column below, and none "Climb down" where they see one above', () => {
+// #2214, #2217: floors at 0, 10 and 20 ft in one column, the hero on the middle one and the far one never shown. The move names the ladder, so "Climb up" goes up though a floor below is seen, and nearer.
+test('"Climb up" goes up and "Climb down" down where the player sees a place in the column the other way', () => {
   const PAT = { role: 'player', userId: 'pat' }, one = () => ({ '2,0': { t: 'stone' } });
   const stack = (farZ, seenZ) => {
     const map = newMap({ id: 'stack', name: 'Stack', starts: [{ q: 1, r: 0 }],
@@ -196,21 +197,25 @@ test('no "Climb up" row where the player sees a place in the column below, and n
     apply(s, { type: 'setting', key: 'autoEngage', value: false }, DM);
     for (const [id, x] of Object.entries(s.entities)) if (x.side !== 'party' || id !== 'fighter') delete s.entities[id];
     Object.assign(s.entities.fighter, { pos: { q: 2, r: 0, z: 10 }, owner: 'pat' });
-    return playerView(s, PAT);
+    return { s, v: playerView(s, PAT) };
   };
   for (const [farZ, seenZ, way] of [[20, 0, 'up'], [0, 20, 'down']]) {
-    const v = stack(farZ, seenZ);
+    const { s, v } = stack(farZ, seenZ);
     assert.equal(v.map.objects.find((o) => o.id === 'blind').leads, way);
     assert.ok([...moveOptions(v, v.entities.fighter).values()].some((n) => n.canStop && n.h.q === 2 && n.h.r === 0 && n.h.z === seenZ), 'the player sees that the hero could stop there');
-    assert.deepEqual(climbRows(v, v.entities.fighter).map((r) => r.id), ['climb:known']);
+    assert.deepEqual(climbRows(v, v.entities.fighter).map((r) => r.id), ['climb:blind', 'climb:known']);
+    ok(apply(s, climbRows(v, v.entities.fighter)[0].send, PAT));
+    assert.equal(s.entities.fighter.pos.z, farZ);
   }
 });
 
-test('a ladder that comes out in another column, its floor unseen, is sent with no way it leads', () => {
-  const s = well();
+test('a ladder that comes out in another column, its floor unseen, is sent only as leading down, and its row goes there (#2217)', () => {
+  const s = well(), PAT = { role: 'player', userId: 'pat' };
   s.map.objects[0].to = { q: 3, r: 0, z: -30 };
-  const o = playerView(s, { role: 'player', userId: 'pat' }).map.objects.find((x) => x.id === 'rungs');
-  assert.deepEqual([o.to, o.leads], [undefined, undefined]);
+  const v = playerView(s, PAT), o = v.map.objects.find((x) => x.id === 'rungs');
+  assert.deepEqual([o.to, o.leads], [undefined, 'down']);
+  ok(apply(s, climbRows(v, v.entities.fighter)[0].send, PAT));
+  assert.deepEqual(s.entities.fighter.pos, { q: 3, r: 0, z: -30 });
 });
 
 test('a ladder remembered but out of view is sent with no way it leads, so that a change made unseen is not told', () => {

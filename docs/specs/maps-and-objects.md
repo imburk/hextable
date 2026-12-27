@@ -1005,3 +1005,7 @@ A creature below ground could leave through the ceiling: it walked to a column t
 - The Party control's "already there" (`groupmove.js` `stayPut`, #2210): a hero apart from the leader, on the destination's level and within `NEAR` (2) cells of the destination by its own way there. Anyone else comes along.
 
 Tests: `packages/rules/test/climb-rock.test.js`, `packages/client/test/groupmove.test.js`.
+
+## Build notes: a climb may name the ladder (#2217)
+
+`move` takes `climb: <object id>` in place of `to`. The creature must be on either end of that ladder or stair, or beside it, and the engine moves it to the other end (beside it, if a creature the mover may know of holds it). A player may name only an object they are sent. A player who is not sent the far floor gets the object with `leads: "up"` or `"down"`, in the same column or another, and nothing else of that floor; every refusal that turns on the far place is then one line for them ("it takes more movement than … has left, or something is in the way"). The DM is told how it is. Tests: `packages/rules/test/climb-named.test.js`, `packages/server/test/twin-ladder-leads.test.js`.
