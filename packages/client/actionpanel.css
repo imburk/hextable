@@ -248,3 +248,5 @@ span.ap-hand { border: 1px solid var(--line); }
 #c-chars .c-char.now .pr-sig { box-shadow: 0 0 0 2px var(--accent); }
 #c-chars .c-char:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 
+/* #2227: a climb's name is a sentence: its tile takes the row, or a narrow sheet (the DM's desk) wraps it a word a line. */
+.ap-grid > .ap-row[data-row^="climb:"] { grid-column: 1 / -1; }

@@ -2589,7 +2589,8 @@ function lastLinePlace() {
   const lit = ['wait-why', 'wait-note'].map((i) => $(i)).filter((x) => x && !x.hidden && x.getClientRects().length), anchor = lit.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0] ?? $('btn-menu');       // the highest of the note over the die and the line that says what its timer is
   const top = anchor.getBoundingClientRect().top;
   if (top > 0) box.style.setProperty('--ll-bottom', `${Math.round(innerHeight - top + 6)}px`);
-  document.body.style.setProperty('--ll-clear', `${Math.round(innerHeight - box.getBoundingClientRect().top + 4)}px`);       // #2227: where the level chip stands clear of the line (style.css)
+  const r = box.getBoundingClientRect();       // #2227: where the level chip stands clear of the line (style.css); a line not drawn has no place
+  if (r.height) document.body.style.setProperty('--ll-clear', `${Math.round(innerHeight - r.top + 4)}px`);
 }
 function lastLineSync() {
   const box = $('lastline'), now = Date.now();
