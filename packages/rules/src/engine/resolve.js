@@ -317,7 +317,7 @@ function featherFall(s, t, feet, ev, from, via = null) {
 // It returns what became of it, for a caller that has to say: 'mount' (a riding creature: the DM is told, nothing moves), 'aloft' (the
 // creature stands on nothing, so no step is found), 'blocked' (a wall, a drop, a creature, or a boundary stops the first step),
 // 'wind' (only a Wind Wall stops the first step: the creature is one the wall keeps out, and the event says so), 'moved'. The step it takes is `forcedStep` (world.js), which the drag of a held creature asks too, before its grappler moves.
-function push(s, t, feet, dir, from, ev, blind) {
+function push(s, t, feet, dir, from, ev, blind, quiet = false) {
   if (mountOf(s, t)) {
     ev.push({ type: 'manual', actor: null, name: 'Mounted combat', partial: true,
       text: `${t.name} would be ${dir === 'toward' ? 'pulled' : 'pushed'} ${feet} ft while riding ${mountOf(s, t).name}. The SRD has no rule for a rider moved off its mount this way, so the engine leaves ${t.name} riding: the DM moves ${t.name} (dismount, then place) if it should go.` });
@@ -357,9 +357,12 @@ function push(s, t, feet, dir, from, ev, blind) {
   // `view.js` leaves out every event that names one).
   const stopped = () => wind && ev.push({ type: 'note', id: t.id, text: `${wind.wall.name} stops ${t.name}: a ${wind.gas ? 'creature in gaseous form' : 'Small or smaller flyer'} cannot be ${dir === 'toward' ? 'pulled' : 'pushed'} through it.` });
   const short = () => stop && !t.dead && ev.push(pushStopped(t, dir, square ? feet - left : path.length * FT, feet, stop));      // #2210
+  // #2231: a creature that was moved is named in the log, with how far. A push cut short says it in `short`'s line; a grappler's drag (`quiet`) is a step of its own walk, told with it.
+  const told = () => quiet || (stop && !t.dead) || ev.push({ type: 'note', id: t.id, text: `${t.name} is ${dir === 'toward' ? 'pulled' : 'pushed'} ${Math.round(square ? feet - left : path.length * FT)} ft.` });
   if (!path.length) { stopped(); short(); return why; }
   ev.push({ type: 'moved', id: t.id, path, forced: true });
   if (rider) ev.push({ type: 'moved', id: rider.id, path: path.map((h) => ({ ...h })), forced: true });
+  told();
   stopped();
   short();
   lookAround(s, ev, rider ? [t, rider] : [t]);

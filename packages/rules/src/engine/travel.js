@@ -167,10 +167,14 @@ function join(s, place, out, spots, pin) {
   if (out.effects.length) (place.effects ??= []).push(...out.effects);
 }
 // Where `list` is set down on `map` among `others` (creatures already there), at `entry` (a battle map) or anywhere (a
-// holding map): positions, or the refusal.
+// holding map): positions, one for each of `list` in its order, or the refusal. A rider arriving with its mount takes no
+// cell of its own: it is set down on its mount's, still riding (#2231, DEBT T422).
 function spotsFor(map, list, entry, others, at = null) {
-  const r = landingSpots(map, list.length, entry, at, new Set(others.filter((e) => !e.dead).map((e) => key(e.pos))));
-  return r.spots ?? fail(r.problem);
+  const mountOfIn = (e) => (e.dead ? null : list.find((m) => m.id === e.riding?.on && m.rider === e.id && !m.dead) ?? null);
+  const foot = list.filter((e) => !mountOfIn(e));
+  const r = landingSpots(map, foot.length, entry, at, new Set(others.filter((e) => !e.dead).map((e) => key(e.pos))));
+  const spots = r.spots ?? fail(r.problem);
+  return list.map((e) => ({ ...spots[foot.indexOf(mountOfIn(e) ?? e)] }));
 }
 // A spot of a map (a sanctuary of Word of Recall: { q, r, z, level }) as an arrival takes one: a copy of the map with a circle's entry there, whose arrivals spiral out from it, so `arrivalSpots` gives the nearest free
 // cells to the spot. Null where the ground there is gone: then the map's own arrival is used.
