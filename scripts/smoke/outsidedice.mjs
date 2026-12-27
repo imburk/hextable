@@ -1,12 +1,11 @@
-import { existsSync } from 'node:fs';
 import { sleep, scenario, wait, state, shown, waitShown, open, playSolo, closeMenu, openMenu, openTab, placeBeside, chip, chipPick, passTo, closePanels } from './lib.mjs';
 
 // ---------- outside dice: the faces of a player's own dice, typed (docs/specs/outside-dice.md, stage O3; #2239) ----------
 // A DM at a desk and a player on a phone. With the rule off nothing shows. The DM turns it on; the player ticks on their sheet what they roll; they attack, type the d20, then the
-// damage after the hit, and both screens show the same result marked as rolled at the table. Then the DM's second look (Accept), "Use the game's dice", and solo, with no clock.
+// damage after the hit, and both screens show the same result marked as rolled at the table. Then the DM's second look (Accept), "Use the game's dice", a question left at the shortest wait
+// until the server's clock lapses it (stage O2), and solo, with no clock.
 const DESK = { viewport: { width: 1280, height: 800 } };
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
-const CLOCK = existsSync(new URL('../../packages/server/src/diceclock.js', import.meta.url));
 const shot = async (page, name) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }); };
 const ARMED = 700;      // the card takes no tap for its first 600 ms
 const idle = (p) => wait(p, () => window.hextable.waiting === 0 && !window.hextable.timeline.busy(), null, 20000);
@@ -119,9 +118,8 @@ async function table(browser, url) {
         const why = await phone.textContent('#di .di-why');
         if (!/Roll 1d20 \+ \d+\./.test(why)) throw new Error(`the question reads: ${why}`);
         if (!/The game adds \+\d+ itself/.test(await phone.textContent('#di .di-bonus'))) throw new Error('the bonus is not shown');
-        // The countdown is what the server's clock says (stage O2). A server with no clock says nothing, and none is drawn.
-        if (CLOCK) await wait(phone, () => /^\d:\d\d left$/.test(document.querySelector('#di .di-time').textContent), null, 8000);
-        else if (await phone.textContent('#di .di-time') !== '') throw new Error('a countdown is drawn though no time was said');
+        // The countdown is what the server's clock says (stage O2).
+        await wait(phone, () => /^\d:\d\d left$/.test(document.querySelector('#di .di-time').textContent), null, 8000);
         await cardFits(phone);
         await shot(phone, 'phone-d20');
         await waitShown(host, '#di .di-bar', true, 10000);
@@ -220,6 +218,28 @@ async function table(browser, url) {
         await openMenu(host, 'log');
         await wait(host, () => [...document.querySelectorAll('#log-list .di-mark')].some((x) => x.textContent === "took the game's dice"));
         await shot(host, 'desk-took');
+        await closeMenu(host);
+      });
+
+      await run.do('at the shortest wait, a question nobody answers counts down on both screens and lapses to the game\'s dice', async () => {
+        await openMenu(host, 'dm/rules');
+        await host.selectOption('#dm-outside-wait', '30');
+        await wait(phone, () => window.hextable.state.settings.outsideWait === 30);
+        await closeMenu(host);
+        await idle(phone);
+        await phone.evaluate((h) => window.hextable.act({ type: 'check', actor: h, skill: 'athletics' }), hero);
+        await waitShown(phone, '#di .di-entry', true, 15000);
+        await wait(phone, () => /^0:(30|[12]\d) left$/.test(document.querySelector('#di .di-time').textContent), null, 8000);
+        await wait(host, () => /^0:\d\d left$/.test(document.querySelector('#di .di-bar .di-time')?.textContent ?? ''), null, 8000);
+        const first = await phone.textContent('#di .di-time');
+        await wait(phone, (was) => { const now = document.querySelector('#di .di-time')?.textContent ?? ''; return now !== '' && now < was; }, first, 8000);
+        await waitShown(phone, '#di', false, 45000);
+        await waitShown(host, '#di', false, 15000);
+        await idle(phone); await idle(host);
+        await openMenu(host, 'log');
+        await wait(host, (who) => [...document.querySelectorAll('#log-list .lg-line')].some((x) => x.textContent.includes(`${who}'s wait ran out: the game rolls.`)), name);
+        await wait(host, () => [...document.querySelectorAll('#log-list .di-mark')].some((x) => x.textContent === "the wait ran out: the game's dice"));
+        await shot(host, 'desk-lapsed');
         await closeMenu(host);
       });
 
