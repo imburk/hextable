@@ -97,6 +97,10 @@ function places(s) {
 }
 function road(s) { places(s); s.world.routes = [{ id: "way", from: "here", to: { node: "top", pin: "p" }, mode: "foot", miles: 30 }]; }
 const SENSE2 = [
+  // Outside dice (docs/specs/outside-dice.md, #2233): a creature's choice of dice, an answer to a question for dice (the game's dice taken), and the DM's word on dice a player sent.
+  { pre: (s) => { s.settings.outsideDice = "everyone"; }, a: { type: "diceFrom", actor: "fighter", kinds: ["check"] } },
+  { pre: (s) => { s.settings.outsideDice = "everyone"; s.entities.fighter.dice = { kinds: ["check"] }; apply(s, { type: "check", actor: "fighter", ability: "str" }, { role: "dm", userId: "dm" }); }, a: (s) => ({ type: "roll", prompt: s.pending?.n, game: true }) },
+  { pre: (s) => { s.settings.outsideDice = "everyone"; s.entities.fighter.dice = { kinds: ["check"] }; apply(s, { type: "check", actor: "fighter", ability: "str" }, { role: "dm", userId: "dm" }); s.pending.ask.answer = { faces: [10], from: "typed", by: "player" }; }, a: (s) => ({ type: "diceOk", prompt: s.pending?.n, take: "accept" }) },
   // A ping on the fighter's own cell, so it is reached by a script and not only by a lucky fuzz payload.
   { a: (s) => ({ type: "ping", at: { q: s.entities.fighter.pos.q, r: s.entities.fighter.pos.r } }) },
   // hitWall (#976): the fighter at (-4,0) strikes a panel of a Wall of Stone with 1 Hit Point on the line x = -15 (it breaks), one with more (it is lowered), and a wall with no Hit Points.

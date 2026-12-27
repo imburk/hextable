@@ -303,7 +303,8 @@ function dispatch(s, action, ctx, ev) {
   // words as any other (review of #580, M1).
   if (type === 'move' && s.map?.holding) fail(NO_WALK);
   // While an action waits for a reaction, nothing that could change how it comes out may happen.
-  if (s.pending && !WHILE_WAITING.has(action.type)) fail(s.pending.ask?.kind === 'dice' ? 'The table is waiting for dice to be rolled.' : 'The table is waiting for a reaction to be answered.');
+  if (s.pending?.ask?.kind === 'dice' && !WHILE_WAITING.has(action.type)) fail('The table is waiting for dice to be rolled.');      // a question for dice (outside dice, Decision 4)
+  if (s.pending && !WHILE_WAITING.has(action.type)) fail('The table is waiting for a reaction to be answered.');
   // Between turns, while a legendary creature may act (engine/legendary.js): nobody has a turn, and only BETWEEN_OK may be done.
   if (s.encounter?.between && !BETWEEN_OK.has(action.type)) fail(BETWEEN_REFUSAL);
   h(s, action, ctx, ev);
