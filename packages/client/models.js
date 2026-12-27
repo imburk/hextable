@@ -255,7 +255,7 @@ export class Puppet {
     this.body.traverse((o) => { if (o.isMesh) { this.#dress(o); this.meshes.push(o); } });
     // The hands: open and empty until `hold` says otherwise. A side with one shape, or with the hand in the arm's mesh, keeps it.
     this.hands = handsOf(this.body); this.held = { l: null, r: null }; this.handRev = 0;
-    this.grasp = { l: false, r: false }; this.clip = null; this.line = null;       // what `hold` last said of each hand, the name of the clip that plays, and the stance's line
+    this.grasp = { l: false, r: false }; this.clip = null; this.line = null; this.worn = null;       // what `hold` last said of each hand, the clip that plays, the stance's line and the clip of it last started
     for (const side of ['l', 'r']) this.#close(side, false);
     this.mixer = new THREE.AnimationMixer(this.body);
     this.actions = new Map(); this.cur = null; this.curKey = ''; this.base = 'idle'; this.shot = null; this.time = 0; this.heldDown = false;
@@ -321,9 +321,13 @@ export class Puppet {
   }
   has(beat) { return !!clipFor(this.def.clips, beat); }
   hasClip(name) { return this.entry.clips.has(name); }
+  // The stance's clip for a beat, where there is one and the figure has it (yet), else null.
+  #worn(beat) {
+    const name = beat === 'idle' || beat === 'walk' || beat === 'run' ? this.line?.[beat] : undefined;
+    return name !== undefined && this.entry.clips.has(name) ? name : null;
+  }
   #action(beat) {
-    const stance = beat === 'idle' || beat === 'walk' || beat === 'run' ? this.line?.[beat] : undefined;      // the stance's clip for what is held, where the figure has it
-    const c = stance !== undefined && this.entry.clips.has(stance) ? { name: stance, reverse: false } : clipFor(this.def.clips, beat);
+    const stance = this.#worn(beat), c = stance !== null ? { name: stance, reverse: false } : clipFor(this.def.clips, beat);
     if (!c) return null;
     const clip = this.entry.clips.get(c.name);
     if (!clip) return null;
@@ -365,6 +369,7 @@ export class Puppet {
     if (instant || this.cur === a) a.setEffectiveWeight(1); else a.fadeIn(FADE);       // the clip that plays, started again (a second swing): nothing to cross from, and a fade from nothing would show the file's own pose
     a.play();
     this.cur = a; this.curKey = key;
+    if (beat === this.base) this.worn = this.#worn(beat);
     this.clip = clip.name;
     for (const side of ['l', 'r']) this.#close(side, this.grasp[side]);
     return clip.duration / speed;
@@ -400,7 +405,7 @@ export class Puppet {
   update(dt) {
     this.time += dt;
     if (this.shot && this.time >= this.shot.until) { this.shot = null; this.go(this.base, {}); }
-    else if (!this.shot && this.base !== 'die') { const x = this.#action(this.base); if (x && x.a !== this.cur) { this.go(this.base, {}); this.movedAt = this.time; } }      // the stance changed, or its clip has come (`moves`)
+    else if (!this.shot && this.base !== 'die' && this.#worn(this.base) !== this.worn) { this.worn = this.#worn(this.base); this.go(this.base, {}); this.movedAt = this.time; }      // the stance changed, or its clip has come (`moves`)
     this.mixer.update(dt);
   }
   tint(r, g, b, a) { this.tintV.set(r, g, b, a); for (const m of this.mats.values()) { m.transparent = a < 1; m.depthWrite = true; } }

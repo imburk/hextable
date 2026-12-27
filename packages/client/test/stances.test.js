@@ -105,5 +105,7 @@ test('a figure closes the hands some moves need while they play, and stands and 
   assert.equal(show(), 'open closed', 'cut short by a hit: the left hand opens, the right keeps what it held');
   p.stand(null); p.update(1); p.update(0.1);
   assert.equal(p.cur.getClip().name, 'Idle_A', 'no stance: its own');
+  p.go('hit', { hold: true }); p.update(0.5);
+  assert.equal(p.cur.getClip().name, 'Hit_A', 'a clip started by hand stays: only a change of stance crosses over');
   p.dispose(); m.dispose();
 });
