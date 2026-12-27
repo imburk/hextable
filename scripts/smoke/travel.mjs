@@ -264,6 +264,12 @@ export async function fights(browser, url, label, opts) {
         await press('#at-card [data-at="leave"]'); await at(page, 'port');
         if (await sites() || !(await S(() => Object.values(window.hextable.state.world.at).every((p) => p === 'p-quay')))) throw new Error('not back at the quay, or the place is still there');
       });
+      await run.do('"Draw one now": a blank square map at the quay, and the editor opens on it (#2229)', async () => {
+        await waitShown(page, '#atlas'); await press('[data-pin="p-quay"]'); await press('#at-card [data-at="fight"]');
+        await press('#at-card [data-at="ground"][data-key="drawn:square"]'); await onSite(); await waitShown(page, '#editor');
+        if (await S(() => !!window.hextable.state.encounter || window.hextable.state.map.grid !== 'square')) throw new Error('not a blank square map with no fight');
+        await shot('10-drawn'); await press('#ed-done'); await openAtlas(); await press('#at-card [data-at="leave"]'); await at(page, 'port');
+      });
       await run.do('a ready map from the pin, no foes named: they go there with no fight; the tick keeps the place, with a pin of its own', async () => {
         await waitShown(page, '#atlas'); await press('[data-pin="p-quay"]'); await press('#at-card [data-at="fight"]');
         await press('#at-card [data-at="ground"][data-key="stock:undercroft"]'); await onSite(); await waitShown(page, '#atlas', false);
@@ -271,12 +277,6 @@ export async function fights(browser, url, label, opts) {
         await openAtlas(); await press('#at-card .at-keep'); await press('#at-card [data-at="leave"]'); await at(page, 'port');
         const kept = await S(() => Object.values(window.hextable.state.world.nodes).filter((n) => n.added && !n.site).length);
         if (kept !== 1) throw new Error(`${kept} places kept`);
-      });
-      await run.do('"Draw one now": a blank square map at the quay, and the editor opens on it (#2229)', async () => {
-        await waitShown(page, '#atlas'); await press('[data-pin="p-quay"]'); await press('#at-card [data-at="fight"]');
-        await press('#at-card [data-at="ground"][data-key="drawn:square"]'); await onSite(); await waitShown(page, '#editor');
-        if (await S(() => !!window.hextable.state.encounter || window.hextable.state.map.grid !== 'square')) throw new Error('not a blank square map with no fight');
-        await shot('10-drawn'); await press('#ed-done'); await openAtlas(); await press('#at-card [data-at="leave"]'); await at(page, 'port');
       });
       await run.do('a scene offers "Fight here" (#2229)', async () => {
         await S(() => window.hextable.act({ type: 'nodeAdd', node: { name: 'The council', kind: 'scene', parent: 'port' } })); await still();
