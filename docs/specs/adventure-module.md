@@ -1782,7 +1782,7 @@ What was settled while building A16, where the spec was silent or two parts disa
 - **The licence block:** `name` one of `SHARED_LICENCES`, `attribution` not blank, `srd` exactly the SRD's sentence.
 - **Homebrew:** a carried pack; else a pack named in `needs.homebrew`, or an `hb-` id as a whole string anywhere in the data.
 - **Not checked:** who wrote the words or drew the pictures, the names used, `module.by` (the moniker is the service's), missing pictures of a lean copy (the service's, at upload).
-- **The dialog** is Save as module's (the issue's words; Decision 9 says the import dialog, which is not changed): `shareLines` under the saved file's lines. Since A9 writes `private` and `all-rights-reserved` and the form asks for no licence, it always lists reasons there today (DEBT T466).
+- **The dialog** is the import dialog, where Decision 9 puts it (`sharingOf`, `adventureimport.js`): under the module's counts, "This module could be shared.", or "Could not be shared as it is" with the reasons folded under it. It refuses nothing and sends nothing. Save as module says nothing about sharing: it always writes `private` and `all-rights-reserved`, so it would only ever say no (DEBT T466).
 
 ## Hostile file tests
 

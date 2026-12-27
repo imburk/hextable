@@ -2339,6 +2339,6 @@
     "smoke": [
       "adventure"
     ],
-    "why": "Save as module (A9) builds a module and its form says whether it could be shared (A16, #2224); its unit test and the adventure smoke pass's save scenario are the only things that run it"
+    "why": "Save as module (A9) builds a module with the module linter (adventure.js); its unit test and the adventure smoke pass's save scenario are the only things that run it (#2224)"
   }
 ]

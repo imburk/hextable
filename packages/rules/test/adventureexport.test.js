@@ -15,11 +15,11 @@ writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 cpSync(join(here, '../src'), join(tmp, 'shared'), { recursive: true });
 for (const f of ['adventureexport.js', 'modulezip.js', 'vendor']) cpSync(join(here, '../../client', f), join(tmp, f), { recursive: true });
 const load = (p) => import(pathToFileURL(join(tmp, p)));
-const { buildModule, moduleFromTable, moduleId, shareLines } = await load('adventureexport.js');
+const { buildModule, moduleFromTable, moduleId } = await load('adventureexport.js');
 const { readModuleZip } = await load('modulezip.js');
 const { apply } = await load('shared/engine.js');
 const { newGame } = await load('shared/scenario.js');
-const { lintAdventure, SRD_ATTRIBUTION, startAdventure } = await load('shared/adventure.js');
+const { lintAdventure, startAdventure } = await load('shared/adventure.js');
 const { newMap } = await load('shared/map.js');
 const { col, gridOf } = await load('shared/grid.js');
 
@@ -122,14 +122,4 @@ test('traps and secret doors found or sprung in play go back to unfound; reveale
   assert.match(made.left.join(' '), /3 traps or secret doors found or set off in this game were reset/);
   assert.match(made.left.join(' '), /1 room already revealed to players stays revealed/);
   assert.equal(s.map.objects[0].state, 'sprung', 'saving changes nothing');
-});
-
-test('the form says why a saved module could not be shared, or that it could (A16)', async () => {
-  const made = await buildModule(table(), { title: 'The Old Cellar', by: 'A DM' }, { sha256, date: '2026-12-25' });
-  const [head, ...why] = shareLines(made);
-  assert.equal(head, 'This module could not be shared as it is:');
-  assert.match(why.join(' '), /marked private.*"all-rights-reserved".*SRD/);
-  made.manifest.module.content = 'srd-only';
-  made.manifest.module.licence = { name: 'CC0-1.0', attribution: 'A DM', srd: SRD_ATTRIBUTION };
-  assert.deepEqual(shareLines(made), ['This module could be shared.']);
 });

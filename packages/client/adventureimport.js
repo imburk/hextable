@@ -24,7 +24,7 @@ if (inWorker) {
 // The wrapper is loaded here, by a dynamic import, as everything else of it is (nothing on the default page load names it); this file is itself loaded only when a module is opened.
 const { ZIP_LIMITS, loadZipLibrary, readModuleZip, sniff } = inWorker ? {} : await import('./modulezip.js');
 const heavy = inWorker ? [] : await Promise.all([import('./shared/adventure.js'), import('./shared/engine.js'), import('./shared/derive.js'), import('./shared/content/index.js'), import('./startflow.js')]);
-const { canonical, lintAdventure, refusal } = heavy[0] ?? {};
+const { canonical, libraryProblems, lintAdventure, refusal } = heavy[0] ?? {};
 const { SETTINGS } = heavy[1] ?? {};
 const { levelOf } = heavy[2] ?? {};
 const { startBar } = heavy[4] ?? {};
@@ -113,6 +113,12 @@ export function summaryOf(manifest, data) {
   const l = m.licence ?? {};
   return { title: String(m.title ?? 'A module'), edition: Number.isInteger(m.version) ? m.version : 1, by: String(m.by ?? ''), blurb: String(m.blurb ?? ''), facts,
     counts: counts || 'Nothing but a start', licence: [l.name, m.content === 'srd-only' ? 'uses SRD 5.2.1 content' : null].filter(Boolean).join(' · ') };
+}
+
+/** Whether the module could be shared in a library (Decision 9; `libraryProblems`): { line, reasons }, `reasons` empty when it could. A verdict only: it refuses and sends nothing. */
+export function sharingOf(manifest, data) {
+  const reasons = libraryProblems({ manifest, data });
+  return { line: reasons.length ? 'Could not be shared as it is' : 'This module could be shared.', reasons };
 }
 
 // ---------- pure: the report's findings ----------
@@ -370,7 +376,7 @@ export function importer() {
     const game = fresh() ? null : ctx.getState?.() ?? null;
     if (ctx.how === 'start') { try { const t = await import('./transport.js'); ctx.hasSoloGame = t.hasSoloGame(t.windowSoloKey()); } catch { ctx.hasSoloGame = false; } }
     if (mine !== run) return;
-    M = { f, read, lint, hash, game, extra: {}, extraMsg: '', who: 'mine', ticked: fresh(), heroes: true, alias: null, mode: null, accept: false, msg: [], free: [], held: new Set() };
+    M = { f, read, lint, hash, game, extra: {}, extraMsg: '', shareOpen: false, who: 'mine', ticked: fresh(), heroes: true, alias: null, mode: null, accept: false, msg: [], free: [], held: new Set() };
     const clash = clashOf(game?.campaign, read.manifest.module, hash);
     if (clash) { M.mode = clash.same ? 'none' : clash.newer ? 'edition' : 'alias'; M.alias = clash.free; }
     if (!tabled()) { try { const { localAssets } = await import('./assets.js'); for (const a of (await localAssets().list({ room: 'module' })).assets) if (a.sha256) M.held.add(a.sha256); } catch { /* none kept yet */ } }
@@ -405,6 +411,7 @@ export function importer() {
       sum.facts.length ? el('p', { class: 'note', id: 'mi-facts', text: sum.facts.join(' · ') }) : null,
       sum.licence ? el('p', { class: 'note', id: 'mi-licence', text: sum.licence }) : null,
       el('p', { class: 'mi-counts', id: 'mi-counts', text: sum.counts }),
+      shareBox(),
       el('h4', { text: ctx.how === 'start' ? 'This module and a new game' : ctx.how === 'host' ? 'This module and a new table' : 'This module and this campaign' }),
       list];
     if (ctx.how === 'start') parts.push(whoBox());
@@ -422,6 +429,14 @@ export function importer() {
     show(...parts);
     panel.scrollTop = 0;
     (focus ? panel.querySelector(`#${focus}`) : go)?.focus?.({ preventScroll: true });
+  }
+  // Sharing is nothing the DM has to act on: one quiet line, and the reasons folded away (they stay as the DM left them when the dialog is drawn again).
+  function shareBox() {
+    const s = sharingOf(M.read.manifest, M.read.data);
+    if (!s.reasons.length) return el('p', { class: 'note', id: 'mi-share', text: s.line });
+    return el('details', { class: 'note', id: 'mi-share', open: M.shareOpen, ontoggle: (ev) => { if (M) M.shareOpen = ev.target.open; } },
+      el('summary', { text: s.line, style: 'cursor:pointer;min-height:44px;align-content:center' }),
+      el('ul', { class: 'mi-settings' }, ...s.reasons.map((r) => el('li', { text: r }))));
   }
   const goText = (clash, edition) => (ctx.how === 'start' ? 'Start this module' : ctx.how === 'host' ? 'Host this module' : edition ? `Replace edition ${clash.here.version} with edition ${M.read.manifest.module.version}` : 'Add this module');
   const who = () => (M.who === 'module' ? ctx.heroes?.(M.read.data) : ctx.mine?.()) ?? { party: null, problems: [] };
