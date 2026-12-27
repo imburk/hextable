@@ -21,7 +21,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
 import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction, hitMoment, previewable, strikeAlone } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
-import { bottomHolds, STRANDED, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, pushStopped, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
+import { bottomHolds, STRANDED, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, pushStopped, pullFeet, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, dropHeld, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
@@ -317,7 +317,7 @@ function featherFall(s, t, feet, ev, from, via = null) {
 // It returns what became of it, for a caller that has to say: 'mount' (a riding creature: the DM is told, nothing moves), 'aloft' (the
 // creature stands on nothing, so no step is found), 'blocked' (a wall, a drop, a creature, or a boundary stops the first step),
 // 'wind' (only a Wind Wall stops the first step: the creature is one the wall keeps out, and the event says so), 'moved'. The step it takes is `forcedStep` (world.js), which the drag of a held creature asks too, before its grappler moves.
-function push(s, t, feet, dir, from, ev, blind, quiet = false) {
+function push(s, t, feet, dir, from, ev, blind) {
   if (mountOf(s, t)) {
     ev.push({ type: 'manual', actor: null, name: 'Mounted combat', partial: true,
       text: `${t.name} would be ${dir === 'toward' ? 'pulled' : 'pushed'} ${feet} ft while riding ${mountOf(s, t).name}. The SRD has no rule for a rider moved off its mount this way, so the engine leaves ${t.name} riding: the DM moves ${t.name} (dismount, then place) if it should go.` });
@@ -357,8 +357,9 @@ function push(s, t, feet, dir, from, ev, blind, quiet = false) {
   // `view.js` leaves out every event that names one).
   const stopped = () => wind && ev.push({ type: 'note', id: t.id, text: `${wind.wall.name} stops ${t.name}: a ${wind.gas ? 'creature in gaseous form' : 'Small or smaller flyer'} cannot be ${dir === 'toward' ? 'pulled' : 'pushed'} through it.` });
   const short = () => stop && !t.dead && ev.push(pushStopped(t, dir, square ? feet - left : path.length * FT, feet, stop));      // #2210
-  // #2231: a creature that was moved is named in the log, with how far. A push cut short says it in `short`'s line; a grappler's drag (`quiet`) is a step of its own walk, told with it.
-  const told = () => quiet || (stop && !t.dead) || ev.push({ type: 'note', id: t.id, text: `${t.name} is ${dir === 'toward' ? 'pulled' : 'pushed'} ${Math.round(square ? feet - left : path.length * FT)} ft.` });
+  // #2231: a creature that was moved is named in the log, with how far. A push cut short says it in `short`'s line. A grappler's drag (one step, toward the creature that holds it: movement.js `pullAlong`) is part of the grappler's walk and has no line.
+  const drag = dir === 'toward' && feet <= pullFeet(s) && (t.cond?.grappled?.holds ?? []).some((h) => s.entities[h.by]?.pos === from);
+  const told = () => drag || (stop && !t.dead) || ev.push({ type: 'note', id: t.id, text: `${t.name} is ${dir === 'toward' ? 'pulled' : 'pushed'} ${Math.round(square ? feet - left : path.length * FT)} ft.` });
   if (!path.length) { stopped(); short(); return why; }
   ev.push({ type: 'moved', id: t.id, path, forced: true });
   if (rider) ev.push({ type: 'moved', id: rider.id, path: path.map((h) => ({ ...h })), forced: true });

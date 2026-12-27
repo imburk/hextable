@@ -182,7 +182,7 @@ test("effects can shove a creature, reveal what is linked and set a state; a use
   // The glyph stands in the hex the fighter entered, so "away" has no direction: nothing to shove along.
   assert.equal(obj(s, "glyph").state, "spent");
   assert.equal(obj(s, "pit").state, "found");
-  assert.deepEqual(types(res).filter((t) => t !== "moved"), ["triggered", "object", "object"]);
+  assert.deepEqual(types(res).filter((t) => t !== "moved"), ["triggered", "note", "object", "object"]);      // the note: a push is said (#2231)
   // From beside it: shoved straight back, and stopped by the wall after two hexes of the three.
   ok(apply(s, { type: "setObject", object: "glyph", state: "live" }, DM));
   define({ ...CONTENT.objects["test-glyph"], id: "test-ward", triggers: [{ on: "near", feet: 5, from: ["live"], effects: [{ move: 15, dir: "away" }] }] });

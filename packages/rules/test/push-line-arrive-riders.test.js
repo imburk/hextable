@@ -100,3 +100,17 @@ test("a rider and mount the DM places at another place arrive still mounted", ()
   assert.deepEqual(s.parked.port.entities.fighter.pos, s.parked.port.entities[horse].pos);
   assert.ok(!events.some((e) => e.type === "dismounted"));
 });
+
+test("a grappler's drag writes no pull line of its own", () => {
+  const s = newGame(5);
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+  s.map.walls = []; s.map.objects = [];
+  ok(s, { type: "setting", key: "autoEngage", value: false });
+  [["fighter", 0, 0], ["rogue", -6, 2], ["cleric", -6, 4], ["wizard", -6, 0]].forEach(([id, q, r]) => ok(s, { type: "place", actor: id, to: { q, r } }));
+  const g = s.entities[ok(s, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 } }).find((e) => e.type === "spawned").id];
+  g.cond.grappled = { holds: [{ by: "fighter", with: "hand", escape: 10, range: 5 }] };
+  const events = ok(s, { type: "move", actor: "fighter", to: { q: -2, r: 0 } });
+  assert.ok(events.some((e) => e.type === "moved" && e.id === g.id && e.forced), "it was dragged");
+  assert.deepEqual(lines(events), []);
+});
