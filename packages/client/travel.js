@@ -131,6 +131,15 @@ export function unseenWay(at, route, dir, end) {
   const from = typeof route.raw.node === 'string' ? n.pins.find((p) => p.id === route.ends[dir]?.[0]?.pin) : null;
   return from && !from.known ? { name: from.name, pin: from.id } : null;
 }
+// The road scene's title is written as they set out (engine/journeys.js `titleOf`), so a pin shown on the way leaves it "On the road" (DEBT T425 (3)). What it says now that the players know
+// where the way goes, from what this reader is sent; null to leave it as it is. A player is sent no ends for a way back between two places, so that title stays.
+export function roadTitle(title, at) {
+  const j = at?.journey, route = title === 'On the road' && j ? at.routes.find((r) => r.id === j.route) : null;
+  const [from, end] = route?.ends[j.dir] ?? [];
+  if (!end || !at.nodes[end.node] || unseenWay(at, route, j.dir, end)) return null;
+  if (from.node === end.node && !at.nodes[end.node].pins.some((p) => p.id === end.pin)) return null;      // two spots of one map: only by a pin they have
+  return `On the road to ${wayName(at, route, j.dir, end)}`;
+}
 // From the top down to `id`.
 export function pathTo(at, id) {
   const out = [];
