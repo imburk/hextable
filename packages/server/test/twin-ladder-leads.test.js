@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as H from "../../rules/src/hex.js";
 import { newMap } from "../../rules/src/map.js";
+import { current } from "../../rules/src/engine.js";
 import { twin } from "./twin.js";
 
 const tilesOf = (hs, t) => Object.fromEntries(hs.map((x) => [H.col(x), { t }]));
@@ -50,3 +51,41 @@ for (const sight of ["rooms", "los"]) {
     }
   });
 }
+
+// #2217: the same, for a stair that comes out in another column, climbed by name in a fight. It is too far in both worlds; how far, where it comes out, what it is called there and a hidden creature waiting
+// there change nothing players are sent, the refusal included. Tried without its guard (`if (veiled) fail(veiled)`, movement.js): the refusal then says the feet or the place, and it fails.
+const stairMap = ({ z = -60, out = 3, names = ["Cellar", "The wine store"] } = {}) => {
+  const yard = H.range({ q: 0, r: 0 }, 4), under = [{ q: out, r: 0 }];
+  return newMap({ id: "stair", name: "Stair", starts: [{ q: -1, r: 0 }],
+    levels: [{ id: "ground", name: "Ground", z: 0, tiles: tilesOf(yard, "stone") }, { id: "cellar", name: names[0], z, tiles: tilesOf(under, "stone") }],
+    objects: [{ id: "stair", def: "ladder", name: "Old stair", level: "ground", at: RUNGS, state: "there", to: { q: out, r: 0, z } }],
+    regions: [{ id: "yard", name: "The yard", level: "ground", hexes: yard.map(H.col), revealed: true }, { id: "c1", name: names[1], level: "cellar", hexes: under.map(H.col), revealed: false }] });
+};
+test("a climb by name that is refused (twin): nothing of the far floor changes what players are sent", () => {
+  const scenario = {
+    setup(w) {
+      w.putIn();
+      const s = w.state;
+      s.entities.fighter.owner = w.ids.Pat;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      w.must({ type: "loadMap", map: stairMap(w.other ? { z: -45, out: 1, names: ["Oubliette", "The Warden's cell"] } : {}) });
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of PLACED) w.t.state.entities[id].pos = { q, r, z: 0 };
+      w.must({ type: "spawn", monster: "goblin-warrior", hidden: true, ...(w.other ? { at: { q: 1, r: 0, z: -45 }, name: "The Warden" } : { at: { q: 3, r: 0, z: -60 }, name: "A guard" }) });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 3 }, name: "A scout" });
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 });
+      for (let i = 0; i < 20 && current(w.t.state) !== "fighter"; i++) w.must({ type: "endTurn", actor: current(w.t.state) });
+    },
+    steps: [
+      { by: "Pat", send: { t: "sync" } },
+      { by: "Pat", act: { type: "move", actor: "fighter", climb: "stair" } },
+      { by: "Pat", send: { t: "history", limit: 200 } },
+    ],
+  };
+  const r = twin(scenario, { hide: (w) => { w.other = true; }, plain: () => {} });
+  assert.equal(r.hidden.w.state.map.objects[0].to.z, -45, "the hidden case happened");
+  assert.deepEqual(r.hidden.w.state.entities.fighter.pos, { ...RUNGS, z: 0 });
+  const sent = JSON.stringify(r.hidden.raw.Pat);
+  assert.match(sent, /can't climb Old stair from here now/);
+  assert.ok(!/Oubliette|Warden|Cellar|wine store/.test(sent));
+});
