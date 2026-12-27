@@ -1525,6 +1525,8 @@
     "tests": [
       "packages/client/test/handslots.test.js",
       "packages/client/test/models.test.js",
+      "packages/client/test/stances.test.js",
+      "packages/rules/test/stances.test.js",
       "packages/server/test/twin-modelpack.test.js"
     ],
     "smoke": [
@@ -1544,6 +1546,21 @@
     ],
     "smoke": [],
     "why": "#1827 (model packs, M1): the GLB and manifest linters, the sheet and the 'models' kind of the zip are pinned by these two files, which also build fixtures from the shipped assets/models files and run scripts/modelpack.mjs; modulezip.js is the module zip reader too, so an adventure module must read exactly as before"
+  },
+  {
+    "when": [
+      "packages/client/objectmodels.js",
+      "packages/client/three-build.js",
+      "packages/client/render-three.js",
+      "packages/rules/src/modelpack.js",
+      "packages/rules/src/view-map.js"
+    ],
+    "tests": [
+      "packages/client/test/objectmodels.test.js",
+      "packages/server/test/twin-doormodels.test.js"
+    ],
+    "smoke": [],
+    "why": "#2213 (doors and gates drawn with a table's models): the placing, the swing, which doors get a model (buildWalls) and the phone's share of memory, and the twin that holds what a player is told of a thing's model (kind, name, state); both copy or serve their own way, so preflight's import scan misses them"
   },
   {
     "when": [
