@@ -115,12 +115,13 @@ for (const sf of ["off", "casts"]) for (const sc of scenarios(kit(M), sf)) {
     // #523 (addition F of homebrew-subclasses.md) adds `whit:<attacker>:<target>` to a fight's flags after a weapon hit: only those keys are taken out, so the pin still checks everything else is as on main.
     // #1325 (adventure modules, A2): a new game holds an empty campaign, `"campaign":{"order":[],"current":null,"modules":{}}`, taken out as `packs` is.
     // #2024: a fight's `encounter` carries `knew`, the ids of the foes the party knew of at the call (resolve.js); main's recording has none, so it is taken out as `trail` is: the events and every other byte of the state are still main's.
+    // #2208: an `attack` event, in a result and in the state's timeline, says which weapon and how it was used (for the figure's move), which main's recording has not: the two fields are taken out.
     // #836 (swimming): the map is format 3 and each water tile has `"depth":10`; both are put back as they were (format 2, no depth) before hashing.
     const fix = STEPS[sc.name];
     const made = sc.make;
     sc.make = () => { const s = made(); putBack = fix ?? null; return s; };
     putBack = null;
-    const got = run(M, sc).map((x) => sha(unlockstep(x).split(RITUAL_NOW).join(RITUAL_MAIN).replace(/^\{"version":37,/, '{"version":23,').replace(/,"depth":10/g, '').replace(/"format":3/g, '"format":2').replace(',"scoreRolls":{}', '').replace(/,"trail":\[[^\]]*\]/g, '').replace(/,"knew":\[[^\]]*\]/g, '').replace(',"packs":[]', '').replace(',"campaign":{"order":[],"current":null,"modules":{}}', '').replace(/"whit:[^"]*":true,?/g, '').replace(',"strikeFirst":"casts"', '').replace(/,"fightSeq":\d+/, '').replace(/,\{"t":\d+,[^{}]*was not cast: Initiative comes first[^{}]*\}/g, '').replace(/,\}/g, '}')));
+    const got = run(M, sc).map((x) => sha(unlockstep(x).split(RITUAL_NOW).join(RITUAL_MAIN).replace(/^\{"version":37,/, '{"version":23,').replace(/,"depth":10/g, '').replace(/"format":3/g, '"format":2').replace(/("type":"attack","actor":"[^"]*","target":"[^"]*","name":"[^"]*"),"weapon":"[^"]*","use":"[^"]*"/g, '$1').replace(',"scoreRolls":{}', '').replace(/,"trail":\[[^\]]*\]/g, '').replace(/,"knew":\[[^\]]*\]/g, '').replace(',"packs":[]', '').replace(',"campaign":{"order":[],"current":null,"modules":{}}', '').replace(/"whit:[^"]*":true,?/g, '').replace(',"strikeFirst":"casts"', '').replace(/,"fightSeq":\d+/, '').replace(/,\{"t":\d+,[^{}]*was not cast: Initiative comes first[^{}]*\}/g, '').replace(/,\}/g, '}')));
     assert.equal(got.length, REC[sc.name].length, "as many results");
     got.forEach((h, i) => assert.equal(h, REC[sc.name][i], `result ${i} of ${got.length} (the last is the state)`));
   });

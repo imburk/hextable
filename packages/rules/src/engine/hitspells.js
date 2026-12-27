@@ -1,6 +1,6 @@
 // Weapon damage rolls, a strike at a wall, and the choices after a hit: how a hit spell may be cast, what an attack names ahead, what a hit adds.
 import { d20Faces, roll } from '../rng.js';
-import { SPELLS } from '../content/index.js';
+import { CONTENT, SPELLS } from '../content/index.js';
 import { chargeDice, walk as walkSteps, WORK, WorkLimit } from '../effects.js';
 import { effectsOf, endActs, endWards, useUp } from '../durations.js';
 import { FT, footprint, WALL_HEIGHT } from '../space.js';
@@ -15,7 +15,7 @@ import { editMap, wallActor, unhide } from './world.js';
 import { dealt, bestType, rescue, slotsFor, underwaterWeapon, grantNow, d20, inspireReroll, closeFoes, closeNote, packNote, realMode } from './rolls.js';
 import { sightRule, tileSent, unknown, withPartyView } from '../vision.js';
 import { armed, extrasOf } from '../imbue.js';
-import { heavyWeak, isUnarmed } from '../weapons.js';
+import { heavyWeak, isThrow, isUnarmed } from '../weapons.js';
 
 // How `e` could cast hit spell `sp` now, after a hit with `atk`: { slots: [levels that may pay], free: [features that cast it with no slot] }, both empty
 // when it cannot. A smite is a Bonus Action on the caster's own turn (`blocked`), so it is never offered on an Opportunity Attack, and one slot is spent
@@ -52,6 +52,17 @@ export function riderWays(s, e, c, atk, about = {}) {
 }
 // The words for what a `hit.with` goes with, for a refusal.
 const WITH_WORDS = { melee: 'a Melee weapon or an Unarmed Strike', weapon: 'a weapon', monk: 'a Monk weapon or an Unarmed Strike', flurry: 'an attack of Flurry of Blows', pact: 'the pact weapon', this: 'an attack with the item itself' };
+
+// What an `attack` event says of the weapon, so that a screen can play its own move (docs/specs/model-packs.md, "Weapon attacks"): the weapon's id in the game (a magic weapon's record names the
+// weapon it is made from; `unarmed-strike` for an Unarmed Strike) and how it is used here, 'one' hand, 'two' or 'thrown'. Nothing for a spell attack or a stat block's attack, which name no weapon.
+// What a viewer who does not hold the attacker's record is told of the two is view-events.js's (`weaponTold`).
+export function weaponSaid(e, atk) {
+  if (isUnarmed(atk)) return { weapon: 'unarmed-strike', use: 'one' };
+  if (atk.spell || typeof atk.weapon !== 'string') return {};
+  const w = CONTENT.weapons[atk.weapon];
+  const both = /-two-handed$/.test(atk.id ?? '') || (w?.properties?.includes('two-handed') === true && !(w.twoHandedUnlessMounted && e.riding?.on));
+  return { weapon: atk.weapon, use: isThrow(atk) ? 'thrown' : both ? 'two' : 'one' };
+}
 
 // The choices an `attack` names ahead (`onHit`), checked before anything is spent: [{ spell, slot?, via?, on }], and since stage O3 { feature, mode?, on } and { item, n?, on }
 // too. A refusal refuses the attack. Returns the plan `resolveAttack` reads: { named: the choices or null when none was named, flurry: is this an attack Flurry of Blows gave }.
@@ -209,7 +220,7 @@ function strikeAt(s, e, atk0, picked, ev, { more = [], left = [], hush = false }
   }
   if (panel && !hit && !miss && nat !== 1) { lift = rescue(s, e, 'attack.roll', w.ac - (nat + bonus), ev); if (lift?.success) hit = true; }
   const total = nat + bonus + (lift?.add ?? 0), crit = miss ? false : panel ? !!(hit && critRoll) : !!critRoll;
-  ev.push({ type: 'attack', actor: e.id, target: null, wall: true, name: atk.name, rolls: r2 ? [r1, r2] : [r1], nat, total, ...(luck.length ? { luck } : {}), ...(panel ? { ac: w.ac, hit, crit } : { crit }), mode,
+  ev.push({ type: 'attack', actor: e.id, target: null, wall: true, name: atk.name, ...weaponSaid(e, atk), rolls: r2 ? [r1, r2] : [r1], nat, total, ...(luck.length ? { luck } : {}), ...(panel ? { ac: w.ac, hit, crit } : { crit }), mode,
     why: miss ? [miss] : mode === 'adv' ? adv : mode === 'dis' ? dis : [], ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(extra.extra.length ? { extra: extra.extra } : {}),
     dice: [...d20Faces(r1, r2, nat), ...extra.dice], bonus: atk.bonus + mine.add });
   // Only where the Disadvantage could have changed the roll (#1472, T242 (1); rolls.js `coverMoot` says what `open` is): a miss of a panel stays one. A wall with no Armor Class has no miss: the DM judges every roll at it.
