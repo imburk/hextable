@@ -56,6 +56,19 @@ export function igniteTouched(s, ev, fx, places) {
 // worn or carried (`held`), a magical one, one already broken, and one the party has not found (a state that is `hidden`: breaking it would show it); Poison and Psychic damage, which objects are immune to,
 // does nothing. The DM alone is told (`partial` notes) what the engine cannot do: an object with no Hit Points, one with no state to break into, one whose breaking would shut a creature in or block a way
 // (left whole), and the objects left because they are not found. Players are sent an `object` event (verb `damaged` or `broke`) only for what they can see, and never a number.
+// The things on the map that `damageObjects` will take Hit Points from for this frame, of those the party knows of (vision.js `objectKnown`): what a shared roll put to an outside roller
+// goes by (effects.js `putShared`: the roll is asked for before a thing takes its number, where it will land on one the party knows of: `objectShown` under the rooms rule, `objectKnown` under los and light). The same choice as below, read and nothing changed.
+export function objectsStruck(s, ev, f) {
+  if (!f.steps?.some((st) => st.objects?.damage === true)) return [];
+  const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell), caster = s.entities[f.actor], area = SPELLS[f.src.spell]?.area;
+  let dmg = null;
+  walkSteps(f.steps, (st, at, inAttack) => { if (!dmg && 'damage' in st && !inAttack) dmg = { st, at }; });
+  if (!cast?.hexes || !caster || !area || !s.map || s.map.holding || !dmg || ['poison', 'psychic'].includes(dmg.st.type)) return [];
+  return areaObjects(s, caster, { hexes: cast.hexes, origin: f.src.origin ?? null, area }).filter((o) => {
+    const d = objectDef(o);
+    return !o.held && !o.magical && !(d.breaks !== undefined && o.state === d.breaks) && !d.states[o.state]?.hidden && Number.isInteger(o.hp ?? d.hp) && (sightRule(s) === 'rooms' ? objectShown(s.map, o) : objectKnown(s, o));
+  });
+}
 function damageObjects(s, ev, f, handOver) {
   const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell), caster = s.entities[f.actor], area = SPELLS[f.src.spell]?.area;
   let dmg = null;

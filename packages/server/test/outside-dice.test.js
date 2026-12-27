@@ -110,3 +110,86 @@ test("the canary: no message to anyone, the DM included, holds the die the game 
   assert.ok(text(typed, "dm").includes(`"${w.lurker}"`), "the DM is");
   assert.ok(unknown(w.state, w.state.entities[w.lurker]), "and it is still unknown to the party at the end");
 });
+
+// The canary with a target the party does not know of first in line (the re-review of #2233): Sam's wizard, who rolls damage himself, has Storm of Vengeance at its third turn, and
+// the DM names for its bolts a creature the DM hid and then a goblin the party sees. The roll is shared by both (ten d6, rolled once). Nobody may be dealt the game's own roll before
+// Sam has answered: no message to anyone, the DM included, may hold those faces as a roll's dice, while the question waits or after, and both creatures take the faces entered. The
+// control: where Sam takes the game's dice, those faces are the roll and are sent.
+function bolts(how) {
+  let shadow = null;
+  watchShadow((faces) => { shadow = [...faces]; });
+  try {
+    const res = twinRun({
+      players: ["Pat", "Sam"],
+      setup: (w) => {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        const lv = s.map.levels[0];
+        for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+        s.map.walls = []; s.map.objects = [];
+        s.map = structuredClone(s.map);
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        w.must({ type: "setting", key: "outsideDice", value: "players" });
+        for (const [id, who] of [["fighter", "Pat"], ["wizard", "Sam"]]) { s.entities[id].owner = w.ids[who]; s.entities[id].ownerName = who; }
+        for (const id of ["rogue", "cleric"]) delete s.entities[id];
+        w.must({ type: "place", actor: "fighter", to: { q: -3, r: 0 } });
+        w.must({ type: "place", actor: "wizard", to: { q: 0, r: 0 } });
+        Object.assign(s.entities.wizard, { slots: { 9: 1 }, slotsMax: { 9: 1 } });
+        s.entities.wizard.spells.push("storm-of-vengeance");
+        w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 4, r: 0 }, name: "Seen" });
+        const all = (n) => ({ str: n, dex: n, con: n, int: n, wis: n, cha: n });
+        for (const e of Object.values(s.entities)) { e.hp = e.maxHp = 900; e.saveBonus = all(-50); }
+        s.entities.wizard.saveBonus = all(50);          // the caster keeps Concentration
+        w.seen = byName(w, "Seen").id;
+      },
+      steps: [
+        { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 7 } },
+        turnOf("wizard"),
+        { by: "dm", act: { type: "cast", actor: "wizard", spell: "storm-of-vengeance", slot: 9, hex: { q: 0, r: 0 } } },
+        (w) => {
+          const s = w.state, fx = () => s.effects.find((x) => x.spell === "storm-of-vengeance");
+          // The hidden creature comes once the cloud is up (a cast shows whom it catches), and is put under it by hand: it is not in the fight.
+          w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -9, r: 0 }, name: "Lurker", hidden: true });
+          const o = byName(w, "Lurker");
+          Object.assign(o, { pos: { q: 6, r: 0, z: 0 }, hp: 900, maxHp: 900, saveBonus: { str: -50, dex: -50, con: -50, int: -50, wis: -50, cha: -50 } });
+          w.lurker = o.id;
+          for (let i = 0; i < 200 && fx().zone.turn < 3; i++) w.must({ type: "endTurn", actor: current(s) });
+          assert.equal(fx().zone.turn, 3); assert.equal(current(s), "wizard");
+          assert.ok(unknown(s, o), "the party does not know of the hidden creature");
+          w.fx = fx().id;
+        },
+        { by: "Sam", act: { type: "diceFrom", actor: "wizard", kinds: ["damage"] } },
+        { by: "dm", act: (w) => ({ type: "again", actor: "wizard", effect: w.fx, targets: [w.lurker, w.seen] }) },
+        (w) => { w.q = structuredClone(w.state.pending.ask); w.shadow = [...shadow]; },
+        { by: "dm", send: { t: "sync" } }, { by: "Sam", send: { t: "sync" } }, { by: "Pat", send: { t: "sync" } },
+        { by: "Sam", act: (w) => (how === "take" ? { type: "roll", prompt: w.state.pending.n, game: true } : { type: "roll", prompt: w.state.pending.n, faces: w.shadow.map((v) => (v % 6) + 1), from: "typed" }) },
+        { by: "dm", send: { t: "history", limit: 200 } },
+      ],
+    }, () => {});
+    return res.plain;
+  } finally { watchShadow(null); }
+}
+
+test("the canary, a hidden target first: the game's own faces of a shared roll reach nobody, the DM included, and both targets take the faces entered", () => {
+  const typed = bolts("typed"), taken = bolts("take"), w = typed.w;
+  assert.deepEqual(w.q.parts, [{ n: 10, sides: 6 }]);
+  assert.ok(!w.q.sofar.some((e) => e.type === "damage" || e.id === w.lurker || e.target === w.lurker), `nobody is dealt the roll before the answer, and the hidden creature has not been reached: ${JSON.stringify(w.q.sofar.map((e) => e.type))}`);
+  assert.deepEqual(w.shadow, taken.w.shadow);
+  const entered = w.shadow.map((v) => (v % 6) + 1), dice = (faces) => JSON.stringify(faces.map((value) => ({ sides: 6, value })));
+  for (const who of ["dm", "Pat", "Sam"]) {
+    assert.ok(!text(typed, who).includes(dice(w.shadow)), `${who} was sent the game's own faces of the roll`);
+    assert.ok(!/"shadow"/.test(text(typed, who)));
+  }
+  // The control: taken, the game's faces are the roll, and are sent (to the DM for both creatures, to the players for the one they see).
+  for (const who of ["dm", "Pat", "Sam"]) assert.ok(text(taken, who).includes(dice(w.shadow)), `the control: ${who} is sent them where the game's dice were taken`);
+  // One roll, one result: both creatures are dealt the faces entered, the one the party knows of first.
+  const hurt = typed.raw.dm.flatMap((m) => m.events ?? []).filter((e) => e.type === "damage" && [w.lurker, w.seen].includes(e.target)).slice(-2);
+  assert.deepEqual(hurt.map((e) => e.target), [w.seen, w.lurker]);
+  for (const e of hurt) assert.deepEqual(e.dice.map((d) => d.value), entered);
+  for (const who of ["Pat", "Sam"]) {
+    const t = text(typed, who);
+    assert.ok(!t.includes(`"${w.lurker}"`) && !t.includes("Lurker"), `${who} is told nothing of the hidden creature`);
+    assert.ok(t.includes(dice(entered)), `${who} is sent the roll entered, on the goblin they see`);
+  }
+  assert.ok(unknown(w.state, w.state.entities[w.lurker]));
+});

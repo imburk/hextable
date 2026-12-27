@@ -566,13 +566,45 @@ function sideTag(f, t, tag) {
   return f.src.sides[t.id] === (tag === 'target.ally' ? 'ally' : 'enemy');
 }
 
-// Outside dice (docs/specs/outside-dice.md, Decision 5: "a spell's damage rolled once for an area: asked of the caster, once"): the game makes this roll, as ever, and puts it to
-// nobody here. It is put to its roller, once, when it first lands on a creature the party knows of (the damage step, `amount`): so a creature the party does not know of, alone or beside
-// others, neither makes a question nor takes one away, and a roll that lands on nobody asks for nothing.
-export function sharedRolls(s, steps, max = false) {
+// Outside dice (docs/specs/outside-dice.md, Decision 5: "a spell's damage rolled once for an area: asked of the caster, once"; "Build notes: O1a", a shared roll). The game makes
+// this roll, as ever. Where its roller rolls damage outside it is put to the roller before anything takes a number from it (`putShared`, when the run's first frame comes up), if
+// the roll will land on a creature or a thing on the map that the party knows of: one roll is one result for everything it hits, the creatures the party does not know of too. Where
+// it lands on nothing the party knows of it stays the game's, for all, and nothing is asked.
+// `byCount`: the roll is shared only because several targets were named (a cast at more than one creature, a zone's bolts), where one target alone would have rolled its own after
+// its save. With one target the party knows of among them it is put at that same moment (`LAZY`), so that when the question comes tells nothing of the others.
+const PUT = new WeakSet(), LAZY = new WeakSet(), BY_COUNT = new WeakSet();      // by the `shared` object of one run: put (or looked at) already; to be put at its one known target; shared by count
+export function sharedRolls(s, steps, max = false, byCount = false) {
   const shared = {};
   walk(steps, (step, at, inAttack) => { if ('damage' in step && !inAttack && typeof step.times !== 'string') shared[at] = rollDamage(s, step, false, max); });      // a count of dice is each creature's own (rollDamage)
+  if (byCount) BY_COUNT.add(shared);
   return shared;
+}
+// One shared roll put to its roller: the dice the game threw are the dice asked for (`redraw`), and the answer takes their place for everything the roll lands on.
+function putRoll(s, ev, f, roller, path) {
+  const r0 = f.shared[path];
+  if (!r0 || typeof r0 !== 'object' || r0.outside || !r0.dice?.some((d) => !d.max)) return;
+  const [dice, outside] = rollFor(s, roller, 'damage', { label: `${f.src.name ?? 'Spell'} damage`, ev, bonus: r0.bonus }, () => r0.dice.map((d) => (d.max ? d : { ...d, value: redraw(d.sides, d.value) })));
+  if (!outside.outside) return;
+  const sum = (ds) => ds.reduce((n, d) => n + d.value, 0);
+  f.shared[path] = { ...r0, dice, total: Math.max(0, r0.total + sum(dice) - sum(r0.dice)), outside: outside.outside };
+}
+// The first frame of a run with shared rolls is about to be run: nothing has taken a number from them yet (the frame that damages the things in the area runs first, then each
+// creature in turn). Only for a roller who rolls damage outside in its own action (`OUTSIDE.asks`); otherwise nothing here runs and the game's rolls stand, as ever.
+function putShared(s, ev, kit, f, stack) {
+  const roller = typeof f.actor === 'string' ? s.entities[f.actor] : null;
+  if (!roller || !kit.unknown || !OUTSIDE.asks(s, roller, 'damage')) return;
+  const each = stack.find((x) => x.kind === 'each' && x.shared === f.shared), once = stack.find((x) => x.once === true && x.shared === f.shared);
+  const known = each ? each.targets.slice(each.t).filter((id) => Object.hasOwn(s.entities, id) && !kit.unknown(s, s.entities[id])) : [];
+  const things = once && kit.objectsStruck ? kit.objectsStruck(s, ev, once) : [];
+  if (!known.length && !things.length) return;
+  if (BY_COUNT.has(f.shared) && known.length === 1 && !things.length) {
+    // The one target the party knows of goes first, so that no other takes the game's dice before the question, and the question comes where its own roll would have: at its damage.
+    const i = each.targets.indexOf(known[0], each.t);
+    if (i > each.t) { each.targets.splice(i, 1); each.targets.splice(each.t, 0, known[0]); }
+    LAZY.add(f.shared);
+    return;
+  }
+  for (const path of Object.keys(f.shared)) putRoll(s, ev, f, roller, path);
 }
 
 // Begin resolving `steps` from `actor` against each of `targets` in turn. `src` is
@@ -685,6 +717,7 @@ export function run(s, ev, kit, floor = 0) {
   const stack = s.stack ?? [];
   while (stack.length > floor) {
     const f = stack.at(-1);
+    if (f.shared && !PUT.has(f.shared)) { PUT.add(f.shared); putShared(s, ev, kit, f, stack); }      // outside dice: a shared roll is put to its roller before anything takes a number from it
     if (f.kind === 'each') {
       if (f.t >= f.targets.length) { stack.pop(); continue; }
       // `told` is shared by the targets of one effect, so a manual step's text is shown once, not once per target.
@@ -1002,16 +1035,8 @@ function exec(s, ev, kit, f, step, at) {
     // May this target's roll be put to an outside roller? Only where the party knows of the target (outside dice, review points 5 and 6).
     const asks = !!e && !!kit.unknown && !kit.unknown(s, t);
     const amount = (st, path) => { let r0 = f.shared?.[path];
-      // A roll shared by everyone it lands on, made by the game when the run began and put to nobody then (`sharedRolls`): at the first target the party knows of it is put
-      // to its roller, the dice it threw being the dice asked for, and the answer stands for every target after. So whether a question is asked, when, and for which dice hangs on the
-      // creatures the party knows of alone: one it does not know of, alone or beside them, changes none of it.
-      if (r0 !== undefined && typeof r0 === 'object' && !r0.outside && asks && r0.dice?.some((d) => !d.max)) {
-        const [dice, outside] = rollFor(s, e, 'damage', { label: `${f.src.name ?? 'Spell'} damage`, ev, bonus: r0.bonus }, () => r0.dice.map((d) => (d.max ? d : { ...d, value: redraw(d.sides, d.value) })));
-        if (outside.outside) {
-          const sum = (ds) => ds.reduce((n, d) => n + d.value, 0);
-          r0 = f.shared[path] = { ...r0, dice, total: Math.max(0, r0.total + sum(dice) - sum(r0.dice)), outside: outside.outside };
-        }
-      }
+      // A roll shared only because several targets were named, with one of them known to the party (`LAZY`, `putShared`): put to its roller here, at that target's damage, as its own roll would have been.
+      if (r0 !== undefined && asks && LAZY.has(f.shared)) { putRoll(s, ev, f, e, path); r0 = f.shared[path]; }
       if (r0 === undefined) {
         // Outside dice (Decision 5; stage O1a): damage a step rolls for one target is its caster's to roll, where the caster rolls damage outside and this is its own action.
         // Never for a target the party does not know of (`asks`): a question for dice would tell the player something is there (a zone moved or walked onto a creature the DM hid).
