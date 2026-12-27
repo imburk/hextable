@@ -100,8 +100,10 @@ const handlers = buildHandlers([movement, attacks, casting, features, characters
   // an answer is ignored, and the engine works the outcome out from the faces. Everything is checked before anything changes, so a refused answer leaves the question as it was.
   roll(s, a, ctx, ev) {
     const p = s.pending?.ask?.kind === 'dice' ? s.pending : fail('No roll is waiting for dice.');
-    a.prompt === p.n || fail('That question has already been answered.');
     const q = p.ask, t = Object.hasOwn(s.entities, q.roller) ? s.entities[q.roller] : fail('No such creature.'), dm = ctx.role === 'dm', by = dm ? 'dm' : 'player';
+    // To a player, a question put to the DM about a creature of the DM's is not there: the answer is the one given when nothing waits, whatever number was guessed, and names nobody.
+    dm || ownerOf(s, t) || fail('No roll is waiting for dice.');
+    a.prompt === p.n || fail('That question has already been answered.');
     if (a.lapse === true) {
       (dm && ctx.host === true) || fail('Only the table\'s clock lets a roll lapse.');
       (a.faces === undefined && a.game === undefined) || fail('A lapse carries no dice.');
@@ -303,7 +305,8 @@ function dispatch(s, action, ctx, ev) {
   // words as any other (review of #580, M1).
   if (type === 'move' && s.map?.holding) fail(NO_WALK);
   // While an action waits for a reaction, nothing that could change how it comes out may happen.
-  if (s.pending?.ask?.kind === 'dice' && !WHILE_WAITING.has(action.type)) fail('The table is waiting for dice to be rolled.');      // a question for dice (outside dice, Decision 4)
+  // A question for dice (outside dice, Decision 4) says so only where it is put to a player's creature: one put to the DM about a creature of the DM's is refused in the words of any waiting question.
+  if (s.pending?.ask?.kind === 'dice' && !WHILE_WAITING.has(action.type) && ownerOf(s, s.entities[s.pending.ask.roller])) fail('The table is waiting for dice to be rolled.');
   if (s.pending && !WHILE_WAITING.has(action.type)) fail('The table is waiting for a reaction to be answered.');
   // Between turns, while a legendary creature may act (engine/legendary.js): nobody has a turn, and only BETWEEN_OK may be done.
   if (s.encounter?.between && !BETWEEN_OK.has(action.type)) fail(BETWEEN_REFUSAL);

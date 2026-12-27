@@ -524,7 +524,10 @@ test("`everyone`: the DM's creature asks the DM alone, and no player is told any
   assert.equal(s.asked ?? 0, 0);
   for (const who of [KIM, PAT]) { assert.equal(viewPrompt(s, who), null); assert.deepEqual(viewEvents(r.events, s, who), []); }
   assert.equal(viewPrompt(s, DM).kind, "dice");
-  no(answer(s, [20], KIM), /isn't yours to control/);
+  // To a player the question is not there: the refusal is the one given when nothing waits, whatever number is guessed, and it names nobody.
+  no(answer(s, [20], KIM), /^No roll is waiting for dice\.$/);
+  no(apply(s, { type: "roll", prompt: -7, game: true }, KIM), /^No roll is waiting for dice\.$/);
+  no(apply(s, { type: "endTurn", actor: "fighter" }, KIM), /waiting for a reaction to be answered/);      // as for any question put to the DM
   const hit = ok(answer(s, [20], DM, "dm"));
   assert.deepEqual(viewEvents(hit.events, s, KIM), []);
   const done = ok(answer(s, s.pending.ask.parts.flatMap((p) => Array(p.n).fill(1)), DM, "dm"));
