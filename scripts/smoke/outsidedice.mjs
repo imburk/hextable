@@ -222,6 +222,23 @@ async function table(browser, url) {
         await shot(host, 'desk-took');
         await closeMenu(host);
       });
+
+      await run.do('a player who joins now reads that the table lets them roll their own dice', async () => {
+        const ctx = await browser.newContext(PHONE);
+        try {
+          const late = await ctx.newPage();
+          run.watch(late, ' (late phone)');
+          await open(late, url);
+          await late.fill('#lobby-name', 'Late Player'); await late.fill('#lobby-code', code); await late.click('#lobby-join');
+          await wait(late, () => /waiting for the DM/i.test(document.querySelector('#lobby-msg').textContent));
+          await openTab(host, 'dm'); await waitShown(host, '#dm');
+          await host.click('#dm-table button:has-text("Let in")');
+          await waitShown(late, '#pick-dice', true, 15000);
+          if (!/This table lets you roll your own dice\. Rolls you enter are marked in the log\./.test(await late.textContent('#pick-dice'))) throw new Error('the joining line reads otherwise');
+          await shot(late, 'phone-join');
+          await closeMenu(host);
+        } finally { await ctx.close(); }
+      });
     } finally { await hostCtx.close(); await phoneCtx.close(); }
   });
 }
