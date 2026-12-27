@@ -13,7 +13,7 @@ import { view, viewEvents } from "../src/view.js";
 const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" }, SAM = { role: "player", userId: "sam" };
 const FIXTURE = new URL("./fixtures/no-world-golden.json", import.meta.url);
 // Legendary actions (L1a, #863): the state version is 34 (34: the campaign, #1325) and a view carries it; (36: when a spell was chosen, #2126; 37: an item switched on and off, #2197) read back as 31, the version this fixture was last recorded at, so the hashes stand.
-const sha = (x) => createHash("sha256").update(JSON.stringify(x, (k, v) => (k === "version" && v === 37 ? 31 : v))).digest("hex").slice(0, 16);
+const sha = (x) => createHash("sha256").update(JSON.stringify(x, (k, v) => (k === "version" && v === 38 ? 31 : v))).digest("hex").slice(0, 16);
 
 function run() {
   const s = newGame(5);

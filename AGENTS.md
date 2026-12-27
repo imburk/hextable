@@ -81,6 +81,7 @@ by the engine. Must work on PC, phone and tablet.
   - `legendary.js` (legendary actions: the window that opens between turns when a legendary creature could act, `legendary` with `skip` and `done`, `legendarySet`; design `docs/specs/legendary.md`).
   - `glyphs.js` (Glyph of Warding: inscribing a glyph, what sets it off, the Explosive Rune, breaking it; design `docs/specs/rules-expansion.md`, C3; it sits above `resolve.js` and below the handlers).
   - `crossing.js` (Teleportation Circle: the cast's portal, the crossing queued by a step into it and taken through after the action, closing it; design `docs/specs/rules-expansion.md`, C4).
+  - `teleports.js` (Teleport and Word of Recall across the world: the cast's checks, who goes, and the arrival after the action, out of a fight too; design `docs/specs/travel.md`, Decision 9) and `knowing.js` (what a creature knows of the places of a world: familiarity, things taken from there, a sanctuary; the DM's `atlasEdit` with `op: 'known'`).
   - Split out of `resolve.js` (#1427):
     - `encounter.js` (fights and turns: a hidden creature found by a reaction, the order of a round and stepping away, the end of a fight, strike first, Command and Confusion at the start of a turn).
     - `riding.js` (riding: a controlled mount's turn and order, and a rider who stays on or comes off).

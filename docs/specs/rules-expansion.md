@@ -3096,6 +3096,8 @@ Dimension Door ("You can also teleport one willing creature. The creature must b
 
 **Amended by #1085 (a companion's landing).** The space a companion lands in is the engine's pick, not the caster's, so the SRD collision would tell the players of a creature the party does not know of. `bringClash` now counts only creatures the caster's side knows of (which `carryPlan` already avoids, so in practice none): a companion whose space holds an unseen creature lands sharing it, as for a step without `blocked`, and only the DM is told (`manual`); the spell does not fail and nobody takes the 4d6. The caster's own destination keeps the collision, as the caster chose it (DEBT T137 (4)).
 
+**Amended by #2207 (a teleport to a place of the world).** A `teleport` step may say `node: true` (Teleport: the cast may name a place of the atlas) or `teleport: "sanctuary"` (Word of Recall). Who may be brought is wider there than in 3 above: see [travel.md](travel.md), "Build notes: Teleport and Word of Recall (W8, #2207)".
+
 ## Build notes: #1086, a modifier that holds only inside the aura (Pass without Trace, Aura of Life; DEBT T138)
 
 Pass without Trace ("While in the aura, you and each creature you choose have a +10 bonus to Dexterity (Stealth) checks and leave no tracks") and Aura of Life ("While in the aura, you and your allies have Resistance to Necrotic damage, and your Hit Point maximums can't be reduced. If an ally with 0 Hit Points starts its turn in the aura, that ally regains 1 Hit Point"), read in `srd52-flow.txt`. Their auras are Emanations of 30 feet that go with the caster.

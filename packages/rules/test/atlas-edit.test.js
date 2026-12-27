@@ -160,7 +160,7 @@ test("the world file written from the pack and the index gives a fresh table the
   assert.ok(!/"(added|edited|scaled|held)"/.test(json(file.pack))); assert.deepEqual(Object.keys(file.pack.assets), ["a1", "a2", "picture-1"]); assert.equal(file.pack.assets["picture-1"].name, "The  valley.png");
   const again = ok(loadWorld(json(file.pack))), index = indexOf(storedWorld(again.pack, { ...IDS, "picture-1": NEW }), again.hash), s2 = newGame(6);
   assert.equal(indexProblem(index), null); ok(apply(s2, { type: "worldIndex", index }, DM));
-  const bare = (x) => JSON.parse(json(x, null), (k, v) => (["added", "edited", "scaled", "held", "hash", "at", "came"].includes(k) && (v === true || k !== "at" || !Array.isArray(v)) ? undefined : v));
+  const bare = (x) => JSON.parse(json(x, null), (k, v) => (["added", "edited", "scaled", "held", "hash", "at", "came", "familiar"].includes(k) && (v === true || k !== "at" || !Array.isArray(v)) ? undefined : v));
   assert.deepEqual(bare(s2.world), bare(s.world));
   // And into the table it came from: what was drawn is the pack's from now on, once.
   ok(apply(s, { type: "worldIndex", index }, DM)); assert.deepEqual(bare(s.world), bare(s2.world)); assert.ok(!/"(added|edited)"/.test(json(s.world)));
