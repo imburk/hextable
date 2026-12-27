@@ -5,9 +5,10 @@
 // page as text. A player is never sent a homebrew monster's numbers (the server's rule; nothing here sends anything but the pack, by the DM).
 import { ABILITIES, ACTION_TIMES, AREA_SHAPES, CONDITIONS, DAMAGE_TYPES, HOMEBREW_RANGES, MOVE_MODES, SIZES, SKILLS, lintEntry } from './shared/content/schema.js';
 import { shapesOf } from './shared/content/shapes.js';
+import { loadPack } from './shared/content/registry.js';
 import { readEntry } from './shared/content/reader.js';
 import { CONTENT } from './shared/content/index.js';
-import { blankStep, finish, placeProblems, problemsOf, slugOf } from './homebrew.js';
+import { blankStep, finish, packWith, placeProblems, problemsOf, slugOf } from './homebrew.js';
 import { control, fieldsOf, holder, under } from './homebrewcards.js';
 
 // Read when first needed: probing the linter for a monster's shapes takes a fifth of a second, which no page should pay as it loads.
@@ -42,6 +43,7 @@ export function applyCopy(entry, id) {
   const { name, text } = entry, fields = copyOf(id);
   for (const k of Object.keys(entry)) delete entry[k];
   Object.assign(entry, blankMonster(), fields, { name, text: text.trim() && !srdTexts.has(text) ? text : fields.text });
+  if (fields.tier === 'assist') ticked.add(entry); else ticked.delete(entry);
 }
 // Whether a copy would throw work away: something beside the name and description differs from a blank one and from every SRD monster.
 export function hasWork(entry) {
@@ -144,12 +146,16 @@ function tidy(draft) {
   for (const o of opts) if (plain(o) && !o.id) o.id = freeId(opts, o.name, 'option', o);
   return e;
 }
-// The entry as it would be saved. One thing the fields cannot show: the DM's tick that the description says more than the boxes (`assist`, which a copy of such an
-// SRD monster has ticked already).
+// One thing the fields cannot show: the DM's tick that the description says more than the boxes (which a copy of an `assist` SRD monster has ticked already). An
+// entry opened as `assist` because of what was in it (a trait in words) claims nothing: taking that out takes the `assist` with it.
+const ticked = new WeakSet();
+const claims = (draft, base) => draft.tier === 'assist' && (ticked.has(draft) || !(base?.tier === 'assist' && monsterTier(base) === 'assist'));
+// The entry as it would be saved.
 export function finishMonster(draft, pack, id = null, base = null) {
   if (base && same(draft, base)) return structuredClone(base);
   const e = finish(tidy(draft), pack, id, base, { tier: monsterTier, noun: 'monster' });
-  if (draft.tier === 'assist' && e.tier === 'auto') e.tier = 'assist';
+  const earned = monsterTier(e);
+  e.tier = earned === 'auto' && claims(draft, base) ? 'assist' : earned;
   return e;
 }
 
@@ -199,7 +205,35 @@ export function placeMonster(entry, problems) {
     return placeProblems(entry, [line]).map((p) => (blanks.includes(p.at) ? { at: p.at, say: 'needs dice, like 1d8+3' } : p));
   });
 }
-export const monsterProblems = (entry, pack) => problemsOf(entry, pack, { kind: 'monsters', place: placeMonster });
+// The actions whose range has one number only, by the box that is empty.
+const rangeHoles = (entry) => arr(entry.actions).flatMap((a, i) => {
+  const r = a?.target?.creature?.range;
+  return Array.isArray(r) ? [0, 1].filter((n) => r[n] === null || r[n] === undefined).map((n) => ({ at: `actions[${i}].target.creature.range.${n}`, say: 'is empty: give both the range and the long range, or neither' })) : [];
+});
+// What the table checks of a casting trait beside the entry's own linter (the spells are the SRD's or the pack's, and one that asks a save or an attack roll needs
+// the DC or the bonus): the pack as it would be saved is loaded and its sentences about this monster's casting kept, each written under the group's spells, which
+// is a box with words in it, so it shows at once.
+function castProblems(entry, pack, doc) {
+  if (!arr(entry.traits).some((t) => plain(t?.cast))) return [];
+  const head = { id: pack, name: 'Unnamed', version: 1, license: 'Private, for this table', attribution: 'x' };
+  const probe = packWith(doc ?? null, { ...entry, id: entry.id || `hb-${pack}-monster` }, head, 'monsters');
+  const loaded = loadPack(probe);
+  if (loaded.ok) return [];
+  return loaded.problems.flatMap((line) => {
+    const m = /^monsters\/([^:]+): trait ([^:]+): (("([^"]*)" (?:is not a spell|asks for a saving throw|makes a spell attack roll)|a group's level).*)$/.exec(line);
+    if (!m || m[1] !== entry.id) return [];
+    const i = Math.max(0, arr(entry.traits).findIndex((t) => t?.id === m[2])), groups = arr(entry.traits[i]?.cast?.groups);
+    const id = m[5] ?? /"([^"]*)"/.exec(m[3])?.[1], j = Math.max(0, groups.findIndex((g) => arr(g?.spells).includes(id)));
+    const say = m[3].replace('(cast.dc)', 'in Spell save DC').replace('(cast.attack)', 'in Spell attack bonus');
+    return [{ at: `traits[${i}].cast.groups[${j}].spells`, say: `cannot be used: ${say}` }];
+  });
+}
+export function monsterProblems(entry, pack, doc = null) {
+  // The linter would stop at a hole in a range and say nothing else: it is given the range filled, and the hole is said here.
+  const holes = rangeHoles(entry), copy = holes.length ? structuredClone(entry) : entry;
+  if (holes.length) for (const a of arr(copy.actions)) { const r = a?.target?.creature?.range; if (Array.isArray(r)) a.target.creature.range = [r[0] ?? r[1] ?? 5, r[1] ?? r[0] ?? 5]; }
+  return [...problemsOf(copy, pack, { kind: 'monsters', place: placeMonster }), ...holes, ...castProblems(copy, pack, doc)];
+}
 export const monsterLint = (entry, pack) => lintEntry('monsters', entry, { pack });
 
 // ---------- the reading of a draft ----------
@@ -247,6 +281,8 @@ const PLAIN = Object.freeze({
   'trait.dragFree': ['Drags what it holds freely', 'Moving a creature it is grappling costs it nothing extra.'],
   'trait.flyby': ['Flyby', 'No Opportunity Attack when it flies out of reach.'],
   'monsterCast.inAc': ['Spells its Armor Class already counts', 'Spell ids.'],
+  'monsterCast.dc': ['Spell save DC', '8 + Proficiency Bonus + its spellcasting modifier.'],
+  'monsterCast.attack': ['Spell attack bonus', 'Proficiency Bonus + its spellcasting modifier.'],
   'monsterCastGroup.spells': ['Spell ids', 'The spells\u2019 names in small letters with hyphens, like fire-bolt.'],
   'area.exceptCaster': ['Never the monster itself', 'The area leaves it alone.'],
   'creature.within': ['Close together (feet)', 'Every target is within this far of the others.'],
@@ -331,7 +367,7 @@ function basics(e, ui) {
     num('xp', 'Experience Points'), num('pb', 'Proficiency Bonus'), num('ac', 'Armor Class'), num('hp', 'Hit Points'), num('initiative', 'Initiative (empty: from Dexterity)', true));
   s.append(row, el('p', 'note', 'Choosing a challenge rating fills in the XP and Proficiency Bonus the SRD\u2019s monsters of that rating have. Both can be changed.'),
     ui.text('text', 'Description', e.text, (v) => { e.text = v; }, 'What it is, in your own words', 'textarea'),
-    ui.check('The description says more than the form does: I do that part by hand', e.tier === 'assist', (on) => { e.tier = on ? 'assist' : 'auto'; }));
+    ui.check('The description says more than the form does: I do that part by hand', claims(e, ui.base), (on) => { e.tier = on ? 'assist' : 'auto'; if (on) ticked.add(e); else ticked.delete(e); }));
   return s;
 }
 function body(e, ui) {
@@ -385,10 +421,11 @@ function aim(a, at, ui) {
   const top = holder(t);
   if (kind === 'creature') {
     const c = t.creature, put = (k) => (v) => { if (v === null) delete c[k]; else c[k] = v; };
-    // A range is two numbers; one box filled fills the other, and both emptied takes it away.
+    // A range is two numbers. Each box writes its own and no other (the other is not redrawn, so nothing may be put there unseen); one left empty is a hole the
+    // linter's sentences name (`rangeHoles`), and both emptied takes the range away.
     const band = (i) => (v) => {
-      const now = arr(c.range).slice(); now[i] = v ?? undefined;
-      if (now[0] === undefined && now[1] === undefined) delete c.range; else c.range = [now[0] ?? now[1], now[1] ?? now[0]];
+      const now = [c.range?.[0] ?? null, c.range?.[1] ?? null]; now[i] = v;
+      if (now[0] === null && now[1] === null) delete c.range; else c.range = now;
     };
     row.append(ui.number(`${at}.target.creature.count`, 'How many', c.count ?? 1, put('count'), HOMEBREW_RANGES['creature.count']),
       ui.number(`${at}.target.creature.reach`, 'Reach in feet (melee)', c.reach, put('reach'), HOMEBREW_RANGES['creature.reach'], 5),
@@ -430,6 +467,8 @@ function multi(e, a, at, ui) {
         }, 'sb-small'));
       out.push(row);
     });
+    // A choice emptied by taking its actions away would have no row to remove it by.
+    if (!list.length && lists.length > 1) out.push(button('Remove this choice', () => { lists.splice(li, 1); a.multiattack = lists.length > 1 ? { or: lists } : lists[0]; ui.changed(); ui.redraw(); }, 'sb-small'));
     out.push(button('Add more attacks', () => { list.push({ action: acts.find(eligible)?.id ?? '', times: 1 }); ui.changed(); ui.redraw(); }, 'sb-small'));
   });
   out.push(button('Add another choice (this or that)', () => { a.multiattack = { or: [...listsOf(a.multiattack), [{ action: acts.find(eligible)?.id ?? '', times: 1 }]] }; ui.changed(); ui.redraw(); }, 'sb-small'),

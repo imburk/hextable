@@ -148,6 +148,56 @@ test('each sentence of the linter is written under its field, the unnamed and th
   assert.deepEqual(at(taken).map((p) => p.at), ['name']);
 });
 
+test('each range box writes its own number only, and a box left empty is said under it', () => {
+  const e = lurker(), bow = M.newAction('ranged', e.actions);
+  e.actions.push(bow); M.rename(e, e.actions, bow, 'Spine', 'action'); bow.text = 'It throws a spine.'; bow.effects[0].onHit[0].damage = '1d6';
+  const long = (path) => `actions[1].target.creature.range.${path}`, c = bow.target.creature, box = (n, v) => draw(e).sets.get(long(n))(v), at = () => M.monsterProblems(M.finishMonster(e, 'mine'), 'mine').map((p) => p.at);
+  box(0, null);
+  assert.deepEqual(c.range, [null, 320], 'emptying Range does not copy the long range into it');
+  assert.deepEqual(at(), [long(0)]);
+  box(1, null);
+  assert.equal(c.range, undefined);
+  box(1, 600);
+  assert.deepEqual(c.range, [null, 600]);
+  assert.ok(at().includes(long(0)));
+  box(1, null); box(0, 60);
+  assert.deepEqual(c.range, [60, null], 'the first key of 600 is not copied to the other box');
+  assert.deepEqual(at(), [long(1)]);
+  assert.doesNotThrow(() => M.readDraft(M.finishMonster(e, 'mine')));
+  box(1, 120);
+  assert.deepEqual(at(), []);
+});
+
+test('a casting trait\u2019s spells are held to what the table checks: an unknown one, and one that needs the DC, are said under the spells', () => {
+  const e = lurker(), t = M.newTrait(e.traits); e.traits.push(t);
+  Object.assign(t, { name: 'Spellcasting', text: 'It casts.', cast: { ability: 'int', groups: [{ spells: ['firebolt'], atWill: true }] } });
+  const run = () => M.monsterProblems(M.finishMonster(e, 'mine'), 'mine'), under = 'traits[0].cast.groups[0].spells';
+  let p = run();
+  assert.deepEqual(p.map((x) => x.at), [under]);
+  assert.match(p[0].say, /"firebolt" is not a spell/);
+  t.cast.groups[0].spells = ['fireball'];
+  p = run();
+  assert.deepEqual(p.map((x) => x.at), [under]);
+  assert.match(p[0].say, /saving throw.*Spell save DC/);
+  t.cast.dc = 10;      // 8 + Proficiency Bonus 2 + Intelligence 0
+  assert.deepEqual(run(), []);
+  assert.equal(loadPack(packWith(null, M.finishMonster(e, 'mine'), { id: 'mine', name: 'Mine' }, 'monsters')).ok, true);
+});
+
+test('the assist that a trait in words earned goes with the trait, and the DM\u2019s own tick stays until unticked', () => {
+  const made = lurker(), t = M.newTrait(made.traits); made.traits.push(t); Object.assign(t, { name: 'Reed Born', text: 'Unseen in reeds.' });
+  const saved = M.finishMonster(made, 'mine');
+  assert.equal(saved.tier, 'assist');
+  const open = structuredClone(saved); open.traits = [];
+  assert.equal(M.finishMonster(open, 'mine', saved.id, saved).tier, 'auto');
+  const ticked = lurker(); ticked.tier = 'assist';
+  const kept = M.finishMonster(ticked, 'mine'), again = structuredClone(kept);
+  again.hp = 40;
+  assert.equal(M.finishMonster(again, 'mine', kept.id, kept).tier, 'assist');
+  again.tier = 'auto';
+  assert.equal(M.finishMonster(again, 'mine', kept.id, kept).tier, 'auto');
+});
+
 test('the reading says the damage the dice average, and a half-made draft says what is not filled in', () => {
   const read = M.readDraft(M.finishMonster(lurker(), 'mine'));
   assert.ok(read.lines.some((l) => l.includes('the damage averages 10 when it hits')), read.lines.join('\n'));

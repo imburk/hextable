@@ -274,7 +274,7 @@ export function initHomebrew({ transport, isDM, packs, item, monster }) {
   // ----- the state of the draft: the entry as it would be saved, what is wrong with it, and its reading -----
   function judge() {
     const o = origin(), pack = packId(), d = draft(), entry = what.finish(d.entry, pack, o?.id ?? null, o ? d.base : null);
-    const problems = what.problems(entry, pack), src = o ? stored(o) : null;
+    const problems = what.problems(entry, pack, target() === 'new' ? null : store.docOf(pack)), src = o ? stored(o) : null;
     if (isBehind(d, src)) problems.push({ at: '', behind: src, say: `This ${noun} was changed in its pack after you began. Saving yours would undo that change: choose which to keep.` });
     if (!o && target() !== 'new' && entry.name.trim() && stored({ pack, id: entry.id })) problems.push({ at: 'name', say: `is taken: this pack already has ${what.a} of that name` });
     const wrong = packProblem();
