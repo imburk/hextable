@@ -14,8 +14,8 @@
 //
 // Pure: no I/O, no clock, no randomness, never a zip and never a picture's bytes except through the JSON form. Nothing
 // here changes the engine; it reads the engine's own tables (SETTINGS, the sheet check, the map linter, the placing
-// tests of `spawn`) and adds nothing to them. A section that needs something not built yet (the atlas)
-// are recognised and reported as "not in this game yet", never dropped quietly. The module's own homebrew packs (#1727) are
+// tests of `spawn`) and adds nothing to them. The module's world (the atlas, A11) is linted here with the world linter, and named in the
+// report wherever the caller will not join it to an atlas (`opts.atlas`), never dropped quietly. The module's own homebrew packs (#1727) are
 // checked as a DM's pack is (content/packs.js `vetCarried`) and lent, beside any installed, to the map and hero checks while the module is linted.
 import { canonical as canonicalJson, hashOf, vetCarried } from './content/packs.js';
 import { installedPacks, PackError, usingBeside } from './content/registry.js';

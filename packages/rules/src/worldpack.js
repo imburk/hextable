@@ -5,12 +5,12 @@
 //
 //   WORLD_LIMITS                         the limits, in one constant
 //   budgetWorld(doc)                     sentences: what is over a limit or not plain data (runs first, iteratively, on the document as given)
-//   lintWorld(doc, { monster })          sentences: what is wrong with a pack that is within the budget
+//   lintWorld(doc, { monster, module })  sentences: what is wrong with a pack that is within the budget (`module`: a world inside an adventure module, whose maps and pictures are the module's)
 //   loadWorld(input, opts)               { ok, pack, hash } or { ok: false, problems }: the budget, a plain copy, the lint, the hash
 //   storedWorld(pack, ids)               the pack as a table keeps it: picture bytes out, references rewritten to the store's ids
 //   indexOf(stored, hash)                the index the state keeps: no maps, no pictures
 //   worldFile(state, world, files)       a new world file, from the pack a table keeps and what the DM drew in the index (W5b): "Save the atlas"
-//   indexProblem(index)                  the sentence a `worldIndex` action's index is refused with, or null
+//   indexProblem(index, { alias })       the sentence a `worldIndex` action's index is refused with, or null (`alias`: the index of a module's world, every id under `<alias>/`)
 //   nodeMapOf(state, node, stored)                           the pack's map of a place a crossing goes into for the first time
 //   needsMap(state, action) / fillMap(state, action, stored)   which pack map an action needs, and the action with it put in
 //   assetBytesOf(data)                   the bytes of an embedded picture (base64), for the transport that uploads them

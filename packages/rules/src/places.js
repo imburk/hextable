@@ -10,6 +10,8 @@
 //             `at` is the pin each creature on a navigation node stands at, `{ [creature id]: pin id }`: the spec's `e.pin`,
 //             kept here and not on the creature because a party creature's record is sent to players whole, and a pin's
 //             id is the DM's (Decision 12: players are sent pins renumbered, W4).
+//             `atlases` is the worlds the modules of the campaign brought, `{ [alias]: { id, name, version, hash, root } }`: their places, pins, routes and tables are in the same
+//             index under `<alias>/<id>` (docs/specs/adventure-module.md, A11; engine/travel.js `worldIndex`), and a route between two modules' places carries `link: true`.
 //   s.place:  null | the id of the node in play (null: the map in play is not a place of a world)
 //   s.parked: { [id]: { map, entities, effects, scene, encounter: null, pending: null, since, kept, stale } }
 //             (and `sinceOf: { [creature id]: clock }` for a creature there that was parked from another time than `since`)
