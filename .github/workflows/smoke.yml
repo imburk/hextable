@@ -179,7 +179,7 @@ jobs:
           - {group: g09, minutes: 12.5, timeout: 24, passes: 'allowance upcast items classfeatures'}
           - {group: g10, minutes: 12.5, timeout: 24, passes: 'leap maps feedback walls'}
           - {group: g11, minutes: 12.5, timeout: 32, passes: 'circle drift newgame formation spellcard'}
-          - {group: g12, minutes: 12.5, timeout: 32, passes: 'homebrew-choice wallshape imbue prompt log'}
+          - {group: g12, minutes: 10.5, timeout: 28, passes: 'homebrew-choice wallshape imbue prompt'}
           - {group: g13, minutes: 12, timeout: 23, passes: 'reactions healthbars'}
           - {group: g22, minutes: 11, timeout: 22, passes: 'square todo spawnfind'}
           - {group: g14, minutes: 12, timeout: 24, passes: 'timeline dice scenes undobar'}
@@ -196,8 +196,8 @@ jobs:
           - {group: walkup, minutes: 10.0, timeout: 28, passes: 'walkup lobbywait turnsheet'}
           - {group: nametap, minutes: 12.5, timeout: 27, passes: 'nametap nametap-large'}
           - {group: menu, minutes: 11.0, timeout: 22, passes: 'menu'}
-          - {group: shop, minutes: 6.5, timeout: 19, passes: 'shop markets'}
-          - {group: travel, minutes: 12.1, timeout: 22, passes: 'travel outsidedice'}
+          - {group: shop, minutes: 8.5, timeout: 24, passes: 'shop markets log'}
+          - {group: travel, minutes: 12.1, timeout: 26, passes: 'travel outsidedice'}
           - {group: g20, minutes: 11.5, timeout: 23, passes: 'destaim symbol controls waterdepth overgrowth strikefirst newversion interface seating'}
     env:
       # The runner image has Google Chrome and the libraries it needs; the browser is not downloaded and nothing is installed with apt.
