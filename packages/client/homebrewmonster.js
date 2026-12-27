@@ -179,7 +179,7 @@ export function placeMonster(entry, problems) {
       return out.length ? out : [{ at: '', say }];
     }
     if (/^needs one or more actions/.test(say)) return [{ at: 'actions', say: 'needs at least one: add one here' }];
-    if ((m = /^dice ""/.exec(say))) return [{ at: blanks.shift() ?? '', say: 'needs dice, like 1d8+3' }];
+    if (/^dice ""/.test(say)) return [{ at: blanks.shift() ?? '', say: 'needs dice, like 1d8+3' }];
     if (/a manual step needs text/.test(say)) return [{ at: hands.shift() ?? '', say: 'needs text saying what the DM does' }];
     if ((m = /^one use .* can roll ([\d,]+) dice.*the most is ([\d,]+)$/.exec(say))) return [{ at: '', say: `One action can roll ${m[1]} dice. The most is ${m[2]}. Use fewer dice, attacks or targets.` }];
     if (/^one use .* can run [\d,]+ steps/.test(say)) return [{ at: '', say: 'One action does too much at once. Use fewer effects, attacks or targets.' }];
@@ -193,7 +193,8 @@ export function placeMonster(entry, problems) {
       return [{ at, say: `cannot be used: ${rest}` }];
     }
     if (/^legendary/.test(say)) return [{ at: 'legendary', say: `cannot be used: ${say}` }];
-    return placeProblems(entry, [line]);
+    // An empty box of dice is asked for, not called wrong.
+    return placeProblems(entry, [line]).map((p) => (blanks.includes(p.at) ? { at: p.at, say: 'needs dice, like 1d8+3' } : p));
   });
 }
 export const monsterProblems = (entry, pack) => problemsOf(entry, pack, { kind: 'monsters', place: placeMonster });
@@ -233,12 +234,20 @@ const ENDS_WORDS = { targetStart: 'At the start of its next turn', targetEnd: 'A
 const PLAIN = Object.freeze({
   'monsters.legendary': ['Legendary actions and resistance', 'For a boss. The reading says what the DM runs.'],
   'legendary.lair': ['Bigger numbers in its lair', 'Used when the DM says it is at home.'],
+  'legendaryActions.uses': ['Uses a round', 'What it has to spend between other creatures\u2019 turns.'],
+  'legendaryOption.manual': ['What the DM does', 'The part of this one you run yourself.'],
+  'legendaryOption.again': ['Again only after', 'Write nextTurn for one it cannot take again until its next turn.'],
   'monsters.hover': ['It hovers', 'For a creature that flies.'],
   'monsters.languages': ['Languages', 'Shown with the stat block; the engine does not use them.'],
   'trait.modifiers': ['Changes the engine applies', 'With none, no Reaction and no spells, the trait is words the DM runs.'],
-  'trait.cast': ['It casts spells', 'Spells from the stat block, at will or so many a day.'],
-  'trait.reaction': ['A Reaction when it is hit', 'It adds to its Armor Class against that attack.'],
+  'trait.cast': ['Spellcasting', 'Spells from the stat block, at will or so many a day.'],
+  'trait.reaction': ['Reaction when hit', 'It adds to its Armor Class against that attack.'],
+  'trait.dragFree': ['Drags what it holds freely', 'Moving a creature it is grappling costs it nothing extra.'],
+  'trait.flyby': ['Flyby', 'No Opportunity Attack when it flies out of reach.'],
+  'monsterCast.inAc': ['Spells its Armor Class already counts', 'Spell ids.'],
   'monsterCastGroup.spells': ['Spell ids', 'The spells\u2019 names in small letters with hyphens, like fire-bolt.'],
+  'area.exceptCaster': ['Never the monster itself', 'The area leaves it alone.'],
+  'creature.within': ['Close together (feet)', 'Every target is within this far of the others.'],
 });
 
 // ---------- the sections ----------
@@ -356,7 +365,7 @@ function traits(e, ui) {
 // How often: any time, a recharge roll, or so many a day.
 function often(a, at, ui) {
   const how = a.recharge !== undefined ? 'recharge' : a.uses !== undefined ? 'day' : 'any', row = el('div', 'sb-grid');
-  row.append(ui.select(`${at}.often`, 'How often', how, [['any', 'Every turn if it likes'], ['recharge', 'Recharge (a d6 roll)'], ['day', 'So many times a day']], (v) => {
+  row.append(ui.select(`${at}.often`, 'How often', how, [['any', 'Any time'], ['recharge', 'Recharge (d6)'], ['day', 'Times a day']], (v) => {
     delete a.recharge; delete a.uses;
     if (v === 'recharge') a.recharge = [5, 6]; else if (v === 'day') a.uses = { per: 'day', n: 1 };
   }, true));
@@ -366,7 +375,7 @@ function often(a, at, ui) {
 }
 function aim(a, at, ui) {
   const t = plain(a.target) ? a.target : {}, kind = ['self', 'creature', 'area'].find((k) => k in t) ?? 'kept', row = el('div', 'sb-grid'), out = [row];
-  const opts = [['creature', 'Creatures it picks'], ['area', 'An area'], ['self', 'Itself']]; if (kind === 'kept') opts.push(['kept', 'As it is in the pack']);
+  const opts = [['creature', 'Creatures'], ['area', 'An area'], ['self', 'Itself']]; if (kind === 'kept') opts.push(['kept', 'As it is in the pack']);
   row.append(ui.select(`${at}.target`, 'It affects', kind, opts, (v) => {
     if (v === 'kept') return;
     a.target = v === 'self' ? { self: true } : v === 'creature' ? { creature: { count: 1, reach: 5 } } : { area: { shape: 'cone', size: 15 } };
@@ -383,7 +392,8 @@ function aim(a, at, ui) {
       ui.number(`${at}.target.creature.reach`, 'Reach in feet (melee)', c.reach, put('reach'), HOMEBREW_RANGES['creature.reach'], 5),
       ui.number(`${at}.target.creature.range.0`, 'Range in feet (shot or thrown)', c.range?.[0], band(0), HOMEBREW_RANGES['creature.range'], 5),
       ui.number(`${at}.target.creature.range.1`, 'Long range in feet', c.range?.[1], band(1), HOMEBREW_RANGES['creature.range'], 5));
-    out.push(...fieldsOf(ui.ctx, under(top, 'creature', true), 'creature', `${at}.target.creature`, ['count', 'reach', 'range']));
+    // Kinds of creature, the dead and "that you can see" are a spell's: no creature's action is held to them. One a pack wrote still has its control, to be taken out.
+    out.push(...fieldsOf(ui.ctx, under(top, 'creature', true), 'creature', `${at}.target.creature`, ['count', 'reach', 'range', ...['types', 'dead', 'see'].filter((k) => c[k] === undefined)]));
   }
   if (kind === 'area') {
     const r = t.area;
