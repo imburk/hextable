@@ -2213,6 +2213,28 @@
   },
   {
     "when": [
+      "packages/client/homebrewmonster.js",
+      "packages/client/homebrew.js",
+      "packages/client/homebrewcards.js",
+      "packages/rules/src/content/shapes.js",
+      "packages/rules/src/content/schema.js",
+      "packages/rules/src/content/reader.js",
+      "packages/rules/src/content/srd52/monsters.js",
+      "packages/rules/src/content/srd52/monsters-a-c.js",
+      "packages/rules/src/content/srd52/monsters-d-g.js",
+      "packages/rules/src/content/srd52/monsters-h-o.js",
+      "packages/rules/src/content/srd52/monsters-p-z.js"
+    ],
+    "tests": [
+      "packages/rules/test/homebrew-monster-builder.test.js"
+    ],
+    "smoke": [
+      "homebrew-choice"
+    ],
+    "why": "the monster builder copies an SRD monster into the form, fills XP and Proficiency Bonus from the SRD's monsters of a rating, places the linter's sentences by their words and takes its tier from the reader; its smoke runs in homebrew-choice (#2221)"
+  },
+  {
+    "when": [
       "packages/rules/src/engine/resolve.js",
       "packages/rules/src/engine/hitspells.js",
       "packages/rules/src/engine/attacks.js",
