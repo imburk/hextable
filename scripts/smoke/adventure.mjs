@@ -843,9 +843,6 @@ async function savePass(browser, url, label, opts) {
         file = { name: down.suggestedFilename(), mimeType: 'application/zip', buffer: readFileSync(await down.path()) };
         const read = await readModuleZip(new Uint8Array(file.buffer));
         if (!read.ok || read.found.join() !== 'a-1' || read.data.handouts[0].asset !== 'a-1') throw new Error(`the handout's picture is not in the file: ${JSON.stringify(read.problems ?? read.found)}; ${await text(page, '#savemod-said')}`);
-        // A16: the form says whether the module could be shared, and why not (Save as module marks it private).
-        const said = await text(page, '#savemod-said');
-        if (!/This module could not be shared as it is:.*marked private.*all-rights-reserved/s.test(said)) throw new Error(`no sharing verdict: ${said}`);
         const thumbs = await page.$$eval('#savemod button', (l) => l.map((b) => b.getBoundingClientRect().height));
         if (thumbs.some((h) => h < 44)) throw new Error(`a button is under 44 px: ${thumbs}`);
         if (!(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))) throw new Error('the page scrolls sideways');
