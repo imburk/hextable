@@ -134,7 +134,9 @@ export function forcedStep(s, t, from, sign, left = Infinity, odd = false, blind
     else if ((!wet && TILES[sf.tile.t].cost === Infinity) || B.solid(sf.level.id, n) || B.blocked(here.level.id, t.pos, n) || (sf.level !== here.level && B.blocked(sf.level.id, t.pos, n))) stop = 'wall';
     else if (living(s).some((c) => c.id !== t.id && c.id !== r0?.id && !(blind?.has(c.id) && !(c.pos.q === from.q && c.pos.r === from.r)) && overlapAt(c, c.pos, t, h, G))) {
       // A pull that has brought it up to the one that pulls has arrived: nothing stopped it.
-      stop = sign < 0 && living(s).some((c) => c.id !== t.id && footprint(c, c.pos, G).some((f) => f.q === from.q && f.r === from.r) && overlapAt(c, c.pos, t, h, G)) ? 'there' : 'creature';
+      // A creature is named only where the party knows of one that is in the way: one it does not know of is 'other', even to the DM (#2210).
+      stop = sign < 0 && living(s).some((c) => c.id !== t.id && footprint(c, c.pos, G).some((f) => f.q === from.q && f.r === from.r) && overlapAt(c, c.pos, t, h, G)) ? 'there'
+        : withPartyView(s, () => living(s).some((c) => c.id !== t.id && c.id !== r0?.id && overlapAt(c, c.pos, t, h, G) && !unknown(s, c))) ? 'creature' : 'other';
     } else if (wet ? !footprint(t, h, G).every((f) => waterIn(surfaces(s.map, f), h.z)) : !fitsOn(s.map, t, h, B)) stop = 'room';
     else if (square && !footprint(t, t.pos, G).every((f, j) => { const g = footprint(t, h, G)[j]; return !B.blocked(here.level.id, f, g) && cornerFree(s.map, G, B, f, g, t.pos.z); })) stop = 'wall';     // every part: no wall, no corner
     if (stop) {
