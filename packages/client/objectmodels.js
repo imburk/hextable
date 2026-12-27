@@ -97,11 +97,9 @@ export class DoorModels {
     if (models !== this.models) { this.clear(); this.models = models; }
     const accept = new Set();
     let total = 0, waiting = false;
-    const take = (ref, bytes) => { if (!accept.has(ref)) { accept.add(ref); total += bytes; } };
-    for (const [id, ref] of wanted) { const was = this.last.get(id); if (was && was !== ref && !this.held.has(ref) && this.held.has(was)) take(was, this.sizes.get(was)); }
+    const take = (ref, bytes) => { accept.add(ref); total += bytes; };
     const refs = [...new Set(wanted.map(([, ref]) => ref))].sort((a, b) => this.held.has(b) - this.held.has(a));       // what is drawn already stays first
     for (const ref of refs) {
-      if (accept.has(ref)) continue;
       const size = this.sizes.get(ref);
       if (size !== undefined && total + size > this.budget) continue;
       if (this.held.has(ref)) { take(ref, size); continue; }
@@ -119,11 +117,12 @@ export class DoorModels {
     const chosen = new Map();
     for (const [id, ref] of wanted) {
       const was = this.last.get(id), tooBig = this.sizes.has(ref) && !accept.has(ref);
-      const use = accept.has(ref) ? ref : !tooBig && accept.has(was) ? was : null;
+      const use = accept.has(ref) ? ref : !tooBig && this.held.has(was) ? was : null;
       if (use) { chosen.set(id, use); this.last.set(id, use); } else this.last.delete(id);
     }
     for (const id of [...this.last.keys()]) if (!chosen.has(id)) this.last.delete(id);
-    for (const ref of [...this.held.keys()]) if (!accept.has(ref)) this.#release(ref);
+    const used = new Set(chosen.values());
+    for (const ref of [...this.held.keys()]) if (!used.has(ref)) this.#release(ref);       // the old model of a thing that waited for its new one goes now
     const changed = chosen.size !== this.chosen.size || [...chosen].some(([id, ref]) => this.chosen.get(id) !== ref);
     this.chosen = chosen;
     return changed;
