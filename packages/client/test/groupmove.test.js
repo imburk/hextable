@@ -339,3 +339,16 @@ test('followers stopped by a dart plate are told once what helps', () => {
   s.map.objects[0].state = 'safe';
   assert.deepEqual(G.trapsNamed(s, 'Poisoned Darts'), []);
 });
+
+// #2214: three spotted pits side by side on the only way, and a fire statue elsewhere that bars nothing: the words name the pits, and say a trap is in the way, not a wall.
+test('of several traps the words name one that does bar the way, not the first on the map', () => {
+  // A passage two cells wide, pitted right across: either pit wedged shut lets the party by.
+  const s = floor([...run(0, 12, 0), ...run(0, 12, 1)], [['fighter', 4, 0], ['rogue', 3, 0], ['cleric', 2, 0], ['wizard', 1, 0]]);
+  s.map.objects = [{ id: 'statue', def: 'fire-casting-statue', name: 'Fire statue', level: 'ground', at: { q: 0, r: 1 }, state: 'found' },
+    ...[0, 1].map((r) => ({ id: `pit${r}`, def: 'hidden-pit', level: 'ground', at: { q: 5 - r, r }, state: 'found' }))];
+  const p = G.plan(s, s.entities.fighter, { q: 9, r: 0, z: 0 }, DM);
+  assert.deepEqual(p.actions, []);
+  assert.ok(!/wall|statue/i.test(p.why), p.why);
+  assert.match(p.why, /set the Hidden Pit wedged shut \(/);
+  assert.equal(G.trapWords(s, 'Hidden Pit', 'Fire statue').split(' (')[0], 'To get past: the DM can set the Hidden Pit wedged shut and the Fire statue disarmed');
+});

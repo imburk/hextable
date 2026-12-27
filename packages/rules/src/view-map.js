@@ -6,6 +6,7 @@ import { lightAt, lightSources } from './sight.js';
 import { barriers, clipWall, crosses, objectDef, objectHexes, objectSegment, plainName, reachOf, SQUARE_CLIP, WALL_KINDS } from './walls.js';
 import { isPile, openContents, pileOpen } from './engine.js';
 import { pick } from './view-seen.js';
+import { landing } from './space.js';
 
 export { shownMap, shellOf };
 // ---------- the map ----------
@@ -260,6 +261,13 @@ function shellOf(map, G, sentLevels, objectIds) {
 // in view now, for events; `sight` is what the party sees now, for the renderer.
 // The colour of an outline as a player is sent it (#1285): the caster's own only when every effect that holds the outline was cast by one of the party (the colour is the caster's `look.color`, which would tell
 // a hidden caster apart); any other caster's is the default blue. The DM keeps the real colour on the record.
+// A ladder or rope straight up or down to a floor the player is not sent (#2214): which way it goes, so that it can be climbed, and nothing else of that floor (not its height, what it holds or its name).
+// One that comes out in another column is told nothing of: where it comes out is part of that floor.
+const leadsOf = (map, o, at) => {
+  if (!o.to || !objectDef(o).connects || col(o.to) !== col(at)) return undefined;
+  const own = map.levels.find((l) => l.id === o.level), far = landing(map, o.to, o.to.z ?? 0), z = own.z + (own.tiles[col(at)]?.h ?? 0);
+  return !far || far.z === z ? undefined : far.z > z ? 'up' : 'down';
+};
 const outlineColour = (state, o) => (o.outlined.fx ?? []).every((id) => { const fx = (state.effects ?? []).find((x) => x.id === id); return fx && state.entities[fx.source]?.side === 'party'; }) ? o.outlined.colour : 'blue';
 
 function shownMap(state) {
@@ -316,6 +324,9 @@ function shownMap(state) {
         for (const k of ['edge', 'seg', 'name', 'key']) if (o[k] !== undefined && (k !== 'name' || nameSent(map, o))) out[k] = structuredClone(o[k]);
         if (out.name !== undefined) out.name = plainName(o, out.name);      // a bracketed note to the DM in the name is not sent (#2102, 5)
         if (o.to && levels.some((l) => l.tiles[col(o.to)] && (o.to.z === undefined || l.z === o.to.z))) out.to = structuredClone(o.to);
+        // Only while in view, so that an edit made unseen is not told.
+        const leads = !out.to && (rule === 'rooms' || pv.objects.has(o.id)) ? leadsOf(map, o, out.at) : undefined;
+        if (leads) out.leads = leads;
         // An outline (Faerie Fire) is light everyone can see, so its colour is sent, only while the party is sent this object in view now (a remembered one may have lost it unseen), never `dim` or the spell (#1285).
         if (o.outlined && (rule === 'rooms' || pv.objects.has(o.id))) out.outlined = { colour: outlineColour(state, o) };
         // An open pit's depth (#2105): its own, or its definition's; only while it is in view, as the outline is, so an edit made unseen is not told.

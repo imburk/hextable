@@ -135,12 +135,13 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
   }
   by.onchange = () => explain(); to.querySelector('input').oninput = () => explain(); from.querySelector('input').oninput = () => explain();
 
-  function say(text) { said = text; says.hidden = !text; says.textContent = text; }
+  // #2214: a line that says what was done is in the text's own colour; only a refusal is the red of the section's style.
+  function say(text, done = false) { said = text; says.hidden = !text; says.textContent = text; says.style.color = done ? 'inherit' : ''; }
   function send(what) {
     const a = waterAction(sel, what);
     if (!a) return say('Choose cells first: pick them on the map, or a room by name.');
     const S = getState(), room = a.region ? S?.map.regions.find((r) => r.id === a.region) : null;
-    say(doneText(a, room ? room.hexes.length : a.cells.length)); sentAt = Date.now();      // said first: a refusal, if one comes, replaces it (refused)
+    say(doneText(a, room ? room.hexes.length : a.cells.length), true); sentAt = Date.now();      // said first: a refusal, if one comes, replaces it (refused)
     started = a.rise ? sel : null;
     if (a.rise) { sel = { level: null, cells: [], region: '' }; picking = false; }      // #2210: a tide started is done with its cells: they are lit no longer (a refusal gives them back)
     act(a);

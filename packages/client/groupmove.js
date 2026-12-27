@@ -111,9 +111,13 @@ export const TRAP_PANEL = 'DM tools > Map, sight and light > Doors, gates and tr
 // The traps the party knows of that can still be set safe: a thing with a `safe` state that is in neither that nor a hidden one (a player's view holds no hidden one).
 export const knownTraps = (S) => (S?.map?.objects ?? []).filter((o) => { const d = objectDef(o); return !!d?.states.safe && !!d.triggers?.length && o.state !== 'safe' && !d.states[o.state]?.hidden; });
 export const trapsNamed = (S, name) => knownTraps(S).filter((o) => [plainName(o, o.name), objectDef(o).name].includes(name));
-export function trapWords(S, name) {
-  const found = trapsNamed(S, name), state = objectDef(found[0] ?? {})?.states.safe.name ?? 'safe';
-  return `To get past: the DM can set ${name ? `the ${name}` : 'the trap'} ${state} (${TRAP_PANEL}), or each hero walks alone.`;
+export function trapWords(S, ...names) {
+  const each = (names.length ? names : [undefined]).map((name) => {
+    const state = objectDef(trapsNamed(S, name)[0] ?? {})?.states.safe.name ?? 'safe';
+    return `${name ? `the ${name}` : 'the trap'} ${state}`;
+  });
+  const list = each.length > 1 ? `${each.slice(0, -1).join(', ')} and ${each.at(-1)}` : each[0];
+  return `To get past: the DM can set ${list} (${TRAP_PANEL}), or each hero walks alone.`;
 }
 // Once for the followers of an update that stopped because the way is perilous or dangerous; '' for none, or where what bars the way is a spell's area.
 export function helpWords(S, events) {
@@ -124,15 +128,18 @@ export function helpWords(S, events) {
 function barredBy(S, actions, who) {
   const traps = knownTraps(S);
   if (!traps.length) return '';
-  const goes = (skip) => {
-    const copy = structuredClone({ ...S, timeline: [] });
-    for (const o of copy.map.objects) if (traps.some((t) => t.id === o.id) && o.id !== skip) o.state = 'safe';
+  const goes = (safe) => {
+    const copy = structuredClone({ ...S, timeline: [] }), ids = new Set(safe.map((t) => t.id));
+    for (const o of copy.map.objects) if (ids.has(o.id)) o.state = 'safe';
     return actions.every((a) => apply(copy, a, { role: who.role, userId: who.userId }).ok);
   };
   try {
-    if (!goes()) return '';
-    const one = traps.find((t) => !goes(t.id)) ?? traps[0];      // the one the way cannot do without
-    return trapWords(S, plainName(one, one.name));
+    if (!goes(traps)) return '';
+    // #2214: the traps that do bar the way. One that is enough by itself (any of three pits side by side); else as few of them as still let the walk go.
+    const one = traps.find((t) => goes([t]));
+    let bar = one ? [one] : traps;
+    if (!one) for (const t of traps) { const less = bar.filter((x) => x !== t); if (goes(less)) bar = less; }
+    return trapWords(S, ...new Set(bar.map((t) => plainName(t, t.name))));
   } catch { return ''; }
 }
 
@@ -174,7 +181,8 @@ export function plan(S, leader, to, who, asked = null) {
   add({ type: 'move', actor: leader.id, to: at });
   if (!why) return { actions, why, stays };
   const help = barredBy(S, actions, who);
-  return { actions: [], why: help ? `${why} ${help}` : why, stays: [] };
+  // #2214: where setting traps safe lets the walk go, it is a trap in the way, not the wall the engine's search makes of it.
+  return { actions: [], why: help ? `${why.replace(/(A wall and a door are|A wall is) in the way/, 'A trap is in the way')} ${help}` : why, stays: [] };
 }
 
 // What the hint bar says while the control waits for a hex.
