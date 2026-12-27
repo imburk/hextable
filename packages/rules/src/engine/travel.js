@@ -13,10 +13,10 @@ import { fightMap, STOCK_MAPS } from '../content/maps/index.js';
 import { noteRuns } from '../todo.js';
 import { concealed, regionAt, under } from '../space.js';
 import {
-  arrivalSpots, battleRecord, CAP_TEXT, crossedBattles, crossedRecord, depthOf, effectFate, emptyWorld, goingWith, idFrom, isBattle, marchOrder, NODE_KINDS, nodeIdFor,
+  arrivalSpots, battleRecord, CAP_TEXT, crossedBattles, crossedRecord, depthOf, effectFate, emptyWorld, goingWith, idFrom, isBattle, marchOrder, moduleOfId, NODE_KINDS, nodeIdFor,
   nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, ROAD, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS,
 } from '../places.js';
-import { FOE_COUNT, indexProblem, WORLD_LIMITS } from '../worldpack.js';
+import { FOE_COUNT, indexProblem, lintRoute, WORLD_LIMITS } from '../worldpack.js';
 import { knownOf, NO_SUCH_PLACE, playerNode, playerPin, showPlace as makeKnown, showRoute as routeKnown, sigilsOf, sigilText } from '../known.js';
 import { DAY_MINUTES, routeMinutes, routesBetween, scaleMinutes } from '../travelrules.js';
 import { endRoadScene } from '../scenes.js';
@@ -44,6 +44,23 @@ function readMap(doc) {
   problems.length === 0 || fail(`That map can't be used. ${problems[0]}`);
   !map.holding || fail("That map can't be used. It is marked as a holding map, which is the engine's own.");
   return map;
+}
+// The map of a place of a module's world is that module's map (docs/specs/adventure-module.md, A11): marked `from: '<alias>/<map>'`, as `stage { begin }` marks the one it
+// loads, so that the module's encounters are staged on it and its notes are read on it whichever way the party came. DM-only, as on any map.
+function moduleMap(id, node, map) {
+  if (moduleOfId(id) !== null && typeof node?.map === 'string' && moduleOfId(node.map) === moduleOfId(id)) map.from = node.map;
+  return map;
+}
+// The party has come to a place of a module's world: the campaign's record of that module says so, as it does when `stage { begin }` takes them there. A retired module
+// stays retired.
+function moduleEntered(s, to, node) {
+  const alias = moduleOfId(to), rec = alias !== null && own(s.campaign?.modules, alias) ? s.campaign.modules[alias] : null;
+  if (!rec || !isBattle(node) || typeof node.map !== 'string' || moduleOfId(node.map) !== alias) return;
+  s.campaign.current = alias;
+  if (rec.status === 'added') rec.status = 'begun';
+  if (rec.status !== 'retired') rec.begun ??= s.clock ?? 0;
+  const map = node.map.slice(alias.length + 1);
+  if (Array.isArray(rec.entered) && !rec.entered.includes(map)) rec.entered.push(map);
 }
 function nodeNamed(s, id) {
   typeof id === 'string' || fail('Name a place by its id.');
@@ -221,7 +238,7 @@ function targetOf(s, to, node, a) {
   if (rec) return { rec, map: rec.map, entities: rec.entities, since: rec.since };
   if (isBattle(node)) {
     a.map !== undefined || fail(`Nobody has been to ${placeName(s, to)} yet: its map must come with the action.`);
-    return { rec: null, map: readMap(a.map), entities: {}, since: null };
+    return { rec: null, map: moduleMap(to, node, readMap(a.map)), entities: {}, since: null };
   }
   return { rec: null, map: holdingMap(), entities: {}, since: null };
 }
@@ -242,7 +259,7 @@ function resetPlan(s, id, rec, doc) {
   (node && !node.gone) || fail(`${name} is not in the world pack any more: there is nothing to put it back to.`);
   !node.added || fail(`${name} was made at the table and is not in the world pack: there is nothing to put it back to.`);
   doc !== undefined || fail(`The prepared map of ${name} did not come with the action.`);
-  const map = readMap(doc);
+  const map = moduleMap(id, node, readMap(doc));
   const g = goingWith(rec.entities, partyIn(rec.entities));
   g.ids || fail(g.problem);
   const order = marchOrder([...g.ids].map((x) => rec.entities[x]), Object.values(rec.entities));
@@ -347,6 +364,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   join(s, s, { creatures: order, effects: out.effects }, spots, battle ? null : pin);
   if (battle) ((s.world ??= emptyWorld()).came ??= {})[to] = entry;
   cameTo(s, to, order);
+  if (order.some((e) => e.side === 'party')) moduleEntered(s, to, node);
   if (from === ROAD || dropping) pruneKnowing(s);
   if (dropping) { const was = placeName(s, from); forgetSite(s, from); ev.push({ type: 'placeForgotten', node: from, name: was }); }
   ev.push({ type: 'map', map: s.map.id, name: s.map.name });
@@ -414,7 +432,7 @@ export function placeIn(s, a, ctx, ev, opts = {}) {
   !s.journey || (fromKey === null) === inPlay || fail('The party is on a journey: end it first.');
   const rec = inPlay ? null : parkedOf(s, to);
   // `opts.map`: the pack's map of a place nobody has visited, lent by a portal's crossing (engine/crossing.js, from `ctx.nodeMap`); a `place` action never carries one.
-  const fresh = battle && !inPlay && !rec && opts.map !== undefined ? readMap(opts.map) : null;
+  const fresh = battle && !inPlay && !rec && opts.map !== undefined ? moduleMap(to, node, readMap(opts.map)) : null;
   !(battle && !inPlay && !rec && !fresh) || fail(`Nobody has been to ${name} yet: go there first.`);
   // A crossing alone into an unvisited place has an allowance of its own; the party's count is not touched. A party creature first entering such a record is checked as if it made a new place.
   const withParty = [...going].some((x) => src.entities[x].side === 'party');
@@ -457,37 +475,84 @@ export function placeIn(s, a, ctx, ev, opts = {}) {
 // in an `act`, as it refuses `setPacks`). With a world already here it replaces it (Decision 11): the places made at the
 // table (`added`) are kept, with the pins and routes the DM drew (`carryEdits`); a place in play or parked that the new pack lacks keeps its record and is marked `gone`; where
 // the party stands (`at`) and the entries it came by (`came`) are kept. The DM, only the DM, is told what changed.
+//
+// `worldIndex { module: alias, index | null, links }` (docs/specs/adventure-module.md, A11; travel.md, "Adventure modules"): the world of a module of the campaign joins the
+// table's atlas, or takes the place of what that module joined before (`null`: the module has no world any more). Everything of it is `<alias>/<id>` (adventure.js,
+// `moduleAtlas`), so the world pack's own places, the table's and every other module's are left exactly as they are; and a world pack loaded later leaves the modules'
+// places alone in the same way. `links` are the routes between two modules' places (adventure.js, `linkRoutes`), each marked `link`: the table works all of them out
+// again whenever a module joins, so they replace those there were. A module may join in a fight; on a journey only if the route travelled is still there after.
 const n = (k, one, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
+const lookup = (w) => ({ of: 'this world', node: (id) => (own(w.nodes, id) ? w.nodes[id] : null), hasPin: (x, pin) => (x.pins ?? []).some((p) => p?.id === pin), hasEntry: (x, en) => (x.entries ?? []).some((e) => e?.id === en) });
 function worldIndex(s, a, ctx, ev) {
   ctx.role === 'dm' || fail('Only the DM can load a world.');
-  !s.encounter || fail('A world cannot be loaded in the middle of a fight.');
-  !s.journey || fail('The party is on a journey: end it first.');
-  const problem = indexProblem(a.index);
+  const alias = a.module ?? null, joins = alias !== null;
+  const rec = joins ? ((typeof alias === 'string' && own(s.campaign?.modules, alias) && s.campaign.modules[alias]) || fail('No such module in this campaign.')) : null;
+  if (!joins) {
+    !s.encounter || fail('A world cannot be loaded in the middle of a fight.');
+    !s.journey || fail('The party is on a journey: end it first.');
+  }
+  const ix = joins && a.index === null ? null : a.index;
+  const problem = ix === null ? null : indexProblem(ix, { alias });
   problem === null || fail(`That world can't be used. ${problem}`);
-  const ix = a.index, old = s.world ?? null, oldNodes = old?.nodes ?? {};
-  if (old?.id === ix.id && Number.isInteger(old.version) && ix.version < old.version) fail(`This table has version ${old.version} of ${old.name ?? ix.name}; a world can be replaced by the same version or a newer one, not an older one.`);
-  const next = structuredClone(ix);
+  !joins || Array.isArray(a.links) || fail('The routes between modules come with the action: the table works them out.');
+  const old = s.world ?? null, oldNodes = old?.nodes ?? {};
+  if (!joins && old?.id === ix.id && Number.isInteger(old.version) && ix.version < old.version) fail(`This table has version ${old.version} of ${old.name ?? ix.name}; a world can be replaced by the same version or a newer one, not an older one.`);
+  // What this index does not replace: a world pack leaves every module's places, routes and tables; a module leaves everything but its own.
+  const theirs = (id) => (joins ? moduleOfId(id) !== alias : moduleOfId(id) !== null);
+  const next = joins ? { ...emptyWorld(), ...Object.fromEntries(['id', 'name', 'version', 'hash', 'root'].filter((k) => old?.[k] !== undefined).map((k) => [k, old[k]])),
+    nodes: structuredClone(ix?.nodes ?? {}), routes: structuredClone(ix?.routes ?? []), tables: structuredClone(ix?.tables ?? []) } : structuredClone(ix);
   const held = new Set([s.place, ...Object.keys(s.parked ?? {})].filter((x) => typeof x === 'string'));
   const gone = [];
   for (const [id, was] of Object.entries(oldNodes)) {
-    if (was.added) {
+    if (theirs(id)) next.nodes[id] = structuredClone(was);
+    else if (was.added) {
       // A navigation map drawn here that the pack has too (a world file written from this table) is the pack's from now on; one that only shares its id is not, and is refused below.
       if (own(next.nodes, id) && sameMap(was, next.nodes[id])) continue;
       !own(next.nodes, id) || fail(`The pack has a place "${id}", and a place of that id was made at this table (${was.name ?? id}). Give the pack's place another id.`);
       next.nodes[id] = structuredClone(was);
     } else if (held.has(id)) {
       if (!own(next.nodes, id)) { next.nodes[id] = { ...structuredClone(was), gone: true }; gone.push(id); }
-      else isBattle(was) === isBattle(next.nodes[id]) || fail(`${placeName(s, id)} is kept at this table as ${isBattle(was) ? 'a battle map' : 'a navigation map or a scene'}, and the new pack makes it ${isBattle(was) ? 'a navigation map or a scene' : 'a battle map'}. Give the pack's place another id, or let the place go first.`);
+      else isBattle(was) === isBattle(next.nodes[id]) || fail(`${placeName(s, id)} is kept at this table as ${isBattle(was) ? 'a battle map' : 'a navigation map or a scene'}, and the new ${joins ? 'edition' : 'pack'} makes it ${isBattle(was) ? 'a navigation map or a scene' : 'a battle map'}. Give ${joins ? "the module's" : "the pack's"} place another id, or let the place go first.`);
     }
   }
   // A place carried over whose parent the new pack lacks is put at the top.
   for (const x of Object.values(next.nodes)) if (x.parent !== undefined && !own(next.nodes, x.parent)) delete x.parent;
-  const edits = old ? carryEdits(old, next, s.known) : '';            // the pins and routes the DM drew (engine/atlasedit.js)
+  // The routes and tables this index does not replace stay; the routes between modules stay too unless the table sent them again.
+  const kept = (old?.routes ?? []).filter((r) => isRec(r) && theirs(r.id) && !(joins && r.link)), mine = (old?.routes ?? []).filter((r) => isRec(r) && !kept.includes(r) && !r.link);
+  next.routes.push(...structuredClone(kept));
+  next.tables.push(...structuredClone((old?.tables ?? []).filter((t) => isRec(t) && theirs(t.id))));
+  next.tables.length <= WORLD_LIMITS.tables || fail(`With the modules' own, the world would have ${next.tables.length} encounter tables; a world has at most ${WORLD_LIMITS.tables}.`);
+  const edits = old ? carryEdits({ ...old, nodes: Object.fromEntries(Object.entries(oldNodes).filter(([id]) => !theirs(id))), routes: mine }, next, s.known) : '';            // the pins and routes the DM drew (engine/atlasedit.js)
+  let links = 0, loose = 0;
+  if (joins) {
+    const C = lookup(next);
+    for (const r of a.links) {
+      (isRec(r) && typeof r.id === 'string' && moduleOfId(r.id) !== null && own(s.campaign.modules, moduleOfId(r.id)) && r.link === true && r.node === undefined && !next.routes.some((x) => x.id === r.id)) || fail('A route between modules is not one the table makes.');
+      const bad = [];
+      lintRoute(r, C, (m) => bad.push(m));
+      bad.length === 0 || fail(`That world can't be used. ${bad[0]}`);
+      next.routes.push(structuredClone(r));
+      links++;
+    }
+    // A route drawn at the table, or kept from another module, that ended at a place this edition no longer has goes with the place.
+    const whole = (e) => e === undefined || !!C.node(typeof e === 'string' ? e : e?.node);
+    const before = next.routes.length;
+    next.routes = next.routes.filter((r) => (r.node !== undefined ? !!C.node(r.node) : whole(r.from) && whole(r.to) && whole(r.back)) && whole(r.aboard));
+    loose = before - next.routes.length;
+    next.routes.length <= WORLD_LIMITS.routes || fail(`With this module's routes, the world would have ${next.routes.length} routes; a world has at most ${WORLD_LIMITS.routes}.`);
+    !s.journey || s.journey.route === undefined || next.routes.some((r) => r.id === s.journey.route) || fail('The party is on a journey along a route this would take away: end it first.');
+  }
+  // A module's places come after those already here, whose order is as it was.
+  if (joins) next.nodes = Object.fromEntries([...Object.keys(oldNodes).filter((id) => own(next.nodes, id)), ...Object.keys(next.nodes).filter((id) => !own(oldNodes, id))].map((id) => [id, next.nodes[id]]));
   const count = Object.keys(next.nodes).length;
   count <= TRAVEL_LIMITS.nodes || fail(`With the places made or kept at this table, the world would have ${count} places; a world has at most ${TRAVEL_LIMITS.nodes}.`);
   if (old?.at) next.at = structuredClone(old.at);
   if (old?.came) next.came = structuredClone(old.came);
   for (const k of ['walked', 'galloped']) if (old?.[k]) next[k] = structuredClone(old[k]);      // what the day's travel has cost the creatures of the table (engine/journeys.js)
+  // The worlds the modules of the campaign brought, by alias: what each is, and the top of its own places.
+  const atlases = { ...(isRec(old?.atlases) ? structuredClone(old.atlases) : {}) };
+  if (joins) { if (ix) atlases[alias] = { id: ix.id, name: ix.name, version: ix.version, hash: ix.hash, root: ix.root }; else delete atlases[alias]; }
+  if (Object.keys(atlases).length) next.atlases = atlases;
   // The sigils creatures know are the table's: kept through a new pack, but only those circles the new pack still has (with a sigil).
   const lost = [];
   if (isRec(old?.sigils)) {
@@ -499,10 +564,17 @@ function worldIndex(s, a, ctx, ev) {
   }
   const forgot = carryKnowing(old, next);
   s.world = next;
-  const replaced = !!old?.id;
   const goneText = gone.length ? ` ${gone.map((id) => placeName(s, id)).join(', ')} ${gone.length === 1 ? 'is' : 'are'} not in it: kept as left, marked gone.` : '';
+  const after = `${goneText}${edits}${lost.length ? ` A circle the new pack lacks (or has with no sigil) was dropped from what ${lost.length === 1 ? 'one creature knows' : `${lost.length} creatures know`}.` : ''}${forgot ? ' What creatures knew of places the new pack lacks (familiarity, things taken from them, a sanctuary) was dropped.' : ''}`;
+  if (joins) {
+    const had = own(old?.atlases, alias);
+    ev.push({ type: 'worldLoaded', module: alias, ...(ix ? { id: ix.id, name: ix.name, version: ix.version } : {}), ...(had ? { replaced: true } : {}), gone,
+      text: `${ix ? `${ix.name}, the atlas of ${rec.title}, ${had ? 'took the place of the one it had' : 'joined the atlas of this table'}: ${n(Object.keys(ix.nodes).length, 'place')}, ${n(ix.routes.length, 'route')}, ${n(ix.tables.length, 'encounter table')}.` : `${rec.title} has no atlas any more: its places left the atlas of this table.`}${links ? ` ${n(links, 'route joins', 'routes join')} the modules of this campaign.` : ''}${loose ? ` ${n(loose, 'route', 'routes')} that ended at a place it no longer has ${loose === 1 ? 'is' : 'are'} gone.` : ''}${after}` });
+    return;
+  }
+  const replaced = !!old?.id;
   ev.push({ type: 'worldLoaded', id: ix.id, name: ix.name, version: ix.version, ...(replaced ? { replaced: true } : {}), gone,
-    text: `${ix.name}, version ${ix.version}, was ${replaced ? 'loaded in place of the world this table had' : 'loaded'}: ${n(Object.keys(ix.nodes).length, 'place')}, ${n(ix.routes.length, 'route')}, ${n(ix.tables.length, 'encounter table')}.${goneText}${edits}${lost.length ? ` A circle the new pack lacks (or has with no sigil) was dropped from what ${lost.length === 1 ? 'one creature knows' : `${lost.length} creatures know`}.` : ''}${forgot ? ' What creatures knew of places the new pack lacks (familiarity, things taken from them, a sanctuary) was dropped.' : ''}` });
+    text: `${ix.name}, version ${ix.version}, was ${replaced ? 'loaded in place of the world this table had' : 'loaded'}: ${n(Object.keys(ix.nodes).length, 'place')}, ${n(ix.routes.length, 'route')}, ${n(ix.tables.length, 'encounter table')}.${after}` });
 }
 
 const isRec = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
