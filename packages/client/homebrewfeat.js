@@ -27,9 +27,9 @@ const SENSES = { darkvision: 'Darkvision', blindsight: 'Blindsight', tremorsense
 
 // ---------- the entry ----------
 export const blankFeat = () => ({ id: '', name: '', category: 'general', tier: 'manual', source: '', checked: false, text: '' });
-// The SRD's feats a table's own may be a copy of. Two are left out: Magic Initiate picks spells, which a pack cannot hold, and the engine plays Savage Attacker by
-// its name, so a copy under another name would do nothing.
-const NOT_COPIED = ['magic-initiate', 'savage-attacker'];
+// The SRD's feats a table's own may be a copy of. Three are left out: Magic Initiate picks spells, which a pack cannot hold, and the engine plays Savage Attacker and
+// parts of Grappler by their names, so a copy under another name would read as more than it does.
+const NOT_COPIED = ['magic-initiate', 'savage-attacker', 'grappler'];
 const srd = () => Object.values(CONTENT.feats).filter((f) => !f.id.startsWith('hb-') && !NOT_COPIED.includes(f.id));
 export const srdList = () => srd().map((f) => [f.id, f.name, f.category]).sort((a, b) => a[1].localeCompare(b[1]));
 export function copyOf(id) {
@@ -165,7 +165,7 @@ const folded = new WeakSet();      // the cards the DM closed
 const copyState = { find: '', picked: '', armed: null };
 
 const copying = (e, ui) => picker(e, ui, copyState, {
-  prefix: 'fb', title: 'Start from an SRD feat', what: 'Feat to copy', hasWork, apply: applyCopy,
+  prefix: 'ft', title: 'Start from an SRD feat', what: 'Feat to copy', hasWork, apply: applyCopy,
   options: srdList().map(([id, n, c]) => [id, n, `${n} (${CATEGORY[c]})`]),
 });
 
@@ -287,7 +287,7 @@ export function featSections(e, ui) {
 
 // What homebrew.js is told (`initHomebrew({ feat })`).
 export const featForm = Object.freeze({
-  kind: 'feats', id: 'fb', openerId: 'fb-open', noun: 'feat', a: 'a feat', Noun: 'Feat', title: 'Feat builder',
+  kind: 'feats', id: 'ft', openerId: 'ft-open', noun: 'feat', a: 'a feat', Noun: 'Feat', title: 'Feat builder',
   blank: blankFeat, finish: finishFeat, problems: featProblems, read: readDraft, sections: featSections,
   get shapes() { return featShapes(); }, plain: PLAIN, words: Object.freeze({}), saved: savedWords,
 });

@@ -47,7 +47,7 @@ const packed = (e) => loadPack(packWith(null, e, { id: 'mine', name: 'Mine' }, '
 
 test('every SRD feat that can be copied lints clean under a name of its own, loads in a pack, and is not changed by being drawn or saved again', () => {
   const ids = F.srdList().map(([id]) => id);
-  assert.ok(ids.includes('grappler') && !ids.includes('magic-initiate') && !ids.includes('savage-attacker'));
+  assert.ok(ids.includes('skilled') && !ids.includes('magic-initiate') && !ids.includes('savage-attacker') && !ids.includes('grappler'));
   for (const id of ids) {
     const d = made(); F.applyCopy(d, id);
     const e = save(d), was = JSON.stringify(e);
