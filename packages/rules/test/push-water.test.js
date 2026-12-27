@@ -45,7 +45,7 @@ test("a push goes on into water, the whole of its distance, and the creature is 
     const { s, g, r, told } = wave({ water: ["3,0", "4,0"], drop });
     assert.deepEqual(g.pos, { q: 4, r: 0, z: -drop || 0 }, `drop ${drop}`);
     assert.ok(inWater(s, g) && !submerged(s, g), "at the surface");
-    assert.deepEqual(notes(r.events), [], "nothing stopped it");
+    assert.deepEqual(notes(r.events), ["Seen is pushed 10 ft."], "nothing stopped it: the push alone is said (#2231)");
     // What a player is sent says nothing of the water: the same move as on ground at that height.
     assert.deepEqual(told.filter((x) => x.type === "moved").map((x) => x.path.length), [2]);
   }

@@ -147,10 +147,10 @@ test("mounts gallop for one hour at twice the distance, only when everyone rides
   const t0 = s.clock; ok({ type: "journeyStep", gallop: true }); assert.deepEqual([s.clock - t0, s.journey.done, s.journey.today], [60, 120, 60]);
   no({ type: "journeyStep", gallop: true }, /need a Short or Long Rest/); ok({ type: "journeyEnd", arrive: false });
   // The journey ended and another begun: the mounts are no fresher; a new horse is, and a rest of the group makes them all so.
-  // (An arrival sets riders and mounts down apart, DEBT T422, so they mount again.)
+  // (An arrival leaves riders on their mounts, #2231.)
   const mounts = Object.values(s.entities).filter((e) => /^Horse/.test(e.name)).map((e) => e.id);
-  const ride = () => PARTY.forEach((id, i) => { s.entities[id].pos = { q: 4 * i - 8, r: 0, z: 0 }; s.entities[mounts[i]].pos = { q: 4 * i - 7, r: 0, z: 0 }; ok({ type: "mount", actor: id, mount: mounts[i] }); });
-  ok({ type: "loadMap", node: "keep" }); ok({ type: "journey", route: "ride", who: [...PARTY, ...mounts] }); ride(); no({ type: "journeyStep", gallop: true }, /need a Short or Long Rest/);
+  const riding = () => PARTY.forEach((id, i) => assert.equal(s.entities[id].riding?.on, mounts[i]));
+  ok({ type: "loadMap", node: "keep" }); ok({ type: "journey", route: "ride", who: [...PARTY, ...mounts] }); riding(); no({ type: "journeyStep", gallop: true }, /need a Short or Long Rest/);
   assert.deepEqual(Object.keys(s.world.galloped).sort(), [...mounts].sort());
   ok({ type: "shortRest", ids: ["fighter"] }); assert.equal(Object.keys(s.world.galloped).length, 3, "the fighter's horse rested with its rider"); no({ type: "journeyStep", gallop: true }, /need a Short or Long Rest/);
   ok({ type: "shortRest" }); assert.equal(s.world.galloped, undefined); ok({ type: "journeyStep", gallop: true }); assert.equal(s.journey.done, 120);
