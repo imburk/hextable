@@ -5,12 +5,12 @@
 //
 //   WORLD_LIMITS                         the limits, in one constant
 //   budgetWorld(doc)                     sentences: what is over a limit or not plain data (runs first, iteratively, on the document as given)
-//   lintWorld(doc, { monster })          sentences: what is wrong with a pack that is within the budget
+//   lintWorld(doc, { monster, module })  sentences: what is wrong with a pack that is within the budget (`module`: a world inside an adventure module, whose maps and pictures are the module's)
 //   loadWorld(input, opts)               { ok, pack, hash } or { ok: false, problems }: the budget, a plain copy, the lint, the hash
 //   storedWorld(pack, ids)               the pack as a table keeps it: picture bytes out, references rewritten to the store's ids
 //   indexOf(stored, hash)                the index the state keeps: no maps, no pictures
 //   worldFile(state, world, files)       a new world file, from the pack a table keeps and what the DM drew in the index (W5b): "Save the atlas"
-//   indexProblem(index)                  the sentence a `worldIndex` action's index is refused with, or null
+//   indexProblem(index, { alias })       the sentence a `worldIndex` action's index is refused with, or null (`alias`: the index of a module's world, every id under `<alias>/`)
 //   nodeMapOf(state, node, stored)                           the pack's map of a place a crossing goes into for the first time
 //   needsMap(state, action) / fillMap(state, action, stored)   which pack map an action needs, and the action with it put in
 //   assetBytesOf(data)                   the bytes of an embedded picture (base64), for the transport that uploads them
@@ -22,7 +22,7 @@ import { MONSTERS } from './content/index.js';
 import { STOCK_MAPS } from './content/maps/index.js';
 import { assetRefs } from './handouts.js';
 import { translate } from './known.js';
-import { idFrom } from './places.js';
+import { idFrom, moduleOfId } from './places.js';
 
 // The limits **(design choice)** (Decision 2): 4 MB as JSON, pictures included; 300 places; 60 battle maps; 100 pins a
 // place; 500 routes; 50 encounter tables of up to 100 rows; places nest 8 deep; names 60 letters; texts 1,500 letters.
@@ -263,8 +263,12 @@ export function nameProblem(v, what) {
 // What is wrong with a world pack that is within the budget, as plain sentences ([] when nothing is). `monster(id)` says
 // whether a monster id is one the table has (the SRD's, or the table's homebrew `hb-` ids: the caller lends the table's
 // packs to the content lookups, content/registry.js `using`, and the default reads them).
-export function lintWorld(doc, { monster = defaultMonster } = {}) {
-  const bad = [];
+// `module` (docs/specs/adventure-module.md, A11): the world is a section of an adventure module, whose battle maps and pictures are the module's own, so that each
+// is held once: { maps: { [id]: the map document, brought up to date, or null for one the module's linter refused }, pictures: Set of the module's picture ids,
+// used: Set the pictures the world names are added to }. Such a world has no `maps` and no `assets`; the module's maps are linted by the module's linter, not again
+// here; a map or a picture need not be used by the world; and each map is one place (the place is where the table keeps how that map was left).
+export function lintWorld(doc, { monster = defaultMonster, module: M = null } = {}) {
+  const bad = [], of = M ? 'the module' : 'the pack';
   const say = (m) => { if (bad.length < 40) bad.push(m); };
   if (!isRec(doc)) return ['It is not a world pack: a world pack is a JSON object.'];
   const extra = (o, keys, where) => noExtra(o, keys, where, say);
@@ -278,12 +282,13 @@ export function lintWorld(doc, { monster = defaultMonster } = {}) {
   if (!Number.isInteger(w.version) || w.version < 1 || w.version > 1e6) say('The world needs a version: a whole number of 1 or more.');
   for (const k of ['nodes', 'routes', 'tables']) if (doc[k] !== undefined && !Array.isArray(doc[k])) say(`"${k}" must be a list.`);
   for (const k of ['maps', 'assets']) if (doc[k] !== undefined && !isRec(doc[k])) say(`"${k}" must be an object of ${k === 'maps' ? 'map documents' : 'pictures'} by id.`);
+  if (M) for (const k of ['maps', 'assets']) if (isRec(doc[k]) && Object.keys(doc[k]).length) say(`A world inside a module has no "${k}" of its own: its ${k === 'maps' ? 'battle maps' : 'pictures'} are the module's.`);
   if (bad.length) return bad;
-  const nodes = doc.nodes ?? [], routes = doc.routes ?? [], tables = doc.tables ?? [], maps = doc.maps ?? {}, assets = doc.assets ?? {};
+  const nodes = doc.nodes ?? [], routes = doc.routes ?? [], tables = doc.tables ?? [], maps = M ? M.maps : doc.maps ?? {}, assets = M ? {} : doc.assets ?? {};
   if (nodes.length > WORLD_LIMITS.nodes) say(`It has ${thousands(nodes.length)} places; a world has at most ${WORLD_LIMITS.nodes}.`);
   if (routes.length > WORLD_LIMITS.routes) say(`It has ${thousands(routes.length)} routes; a world has at most ${WORLD_LIMITS.routes}.`);
   if (tables.length > WORLD_LIMITS.tables) say(`It has ${tables.length} encounter tables; a world has at most ${WORLD_LIMITS.tables}.`);
-  if (Object.keys(maps).length > WORLD_LIMITS.maps) say(`It has ${Object.keys(maps).length} battle maps; a world has at most ${WORLD_LIMITS.maps}.`);
+  if (!M && Object.keys(maps).length > WORLD_LIMITS.maps) say(`It has ${Object.keys(maps).length} battle maps; a world has at most ${WORLD_LIMITS.maps}.`);
   if (Object.keys(assets).length > WORLD_LIMITS.assets) say(`It has ${Object.keys(assets).length} pictures; a world has at most ${WORLD_LIMITS.assets}.`);
   if (bad.length) return bad;
   const used = { assets: new Set(), maps: new Set() };
@@ -301,6 +306,7 @@ export function lintWorld(doc, { monster = defaultMonster } = {}) {
   }
   const picture = (ref, where) => {
     if (ref === undefined) return;
+    if (M) { if (typeof ref === 'string' && M.pictures.has(ref)) M.used?.add(ref); else say(`${where} names a picture the module does not have: ${quote(ref)}.`); return; }
     if (typeof ref !== 'string' || !own(assets, ref)) say(`${where} names a picture the pack does not have: ${quote(ref)}.`);
     else used.assets.add(ref);
   };
@@ -308,7 +314,8 @@ export function lintWorld(doc, { monster = defaultMonster } = {}) {
   // Battle maps: full map documents, brought up to date and linted as `loadMap` lints one. A level's background names a
   // picture of the pack (its key), which the table's store gives an id on import.
   const entriesOf = {};                                      // map key -> Set of entry ids
-  for (const [k, m] of Object.entries(maps)) {
+  if (M) for (const [k, m] of Object.entries(maps)) if (isRec(m)) entriesOf[k] = new Set((Array.isArray(m.entries) ? m.entries : []).map((en) => en?.id));
+  for (const [k, m] of M ? [] : Object.entries(maps)) {
     const where = `Battle map ${quote(k)}`;
     if (!ID.test(k)) say(`${where}: a map's id is lower-case letters and digits joined by single hyphens.`);
     if (!isRec(m)) { say(`${where} is not a map document.`); continue; }
@@ -325,7 +332,7 @@ export function lintWorld(doc, { monster = defaultMonster } = {}) {
     entriesOf[k] = new Set((doc2.entries ?? []).map((en) => en.id));
   }
   const mapRef = (ref, where) => {
-    if (typeof ref !== 'string' || !own(maps, ref)) { say(`${where} names a battle map the pack does not have: ${quote(ref)}.`); return false; }
+    if (typeof ref !== 'string' || !own(maps, ref)) { say(`${where} names a battle map ${of} does not have: ${quote(ref)}.`); return false; }
     used.maps.add(ref);
     return true;
   };
@@ -344,13 +351,13 @@ export function lintWorld(doc, { monster = defaultMonster } = {}) {
     byId.set(n.id, n);
   }
   const pinIds = new Set(), pinsOf = new Map();
-  const C = { of: 'the pack', node: (id) => (typeof id === 'string' ? byId.get(id) ?? null : null), hasPin: (n, pin) => pinsOf.get(n.id)?.has(pin) === true,
+  const C = { of, node: (id) => (typeof id === 'string' ? byId.get(id) ?? null : null), hasPin: (n, pin) => pinsOf.get(n.id)?.has(pin) === true,
     hasEntry: (n, en) => (own(entriesOf, n.map) ? entriesOf[n.map].has(en) : own(maps, n.map) ? null : false) };       // null: its map was refused above, said once, there
   for (const n of byId.values()) {
     const where = `Place ${quote(n.id)}`;
     if (!WORLD_KINDS.includes(n.kind)) { say(`${where} has kind ${quote(n.kind)}; it can be ${WORLD_KINDS.join(', ')}.`); continue; }
     extra(n, KEYS[n.kind], where);
-    if (n.parent !== undefined && !(typeof n.parent === 'string' && byId.has(n.parent))) say(`${where} is under a place that is not in the pack: ${quote(n.parent)}.`);
+    if (n.parent !== undefined && !(typeof n.parent === 'string' && byId.has(n.parent))) say(`${where} is under a place that is not in ${of}: ${quote(n.parent)}.`);
     if (n.name !== undefined && !named(n.name, WORLD_LIMITS.name)) say(`${where} has a name that is not 1 to ${WORLD_LIMITS.name} letters.`);
     if (n.kind !== 'nav' && n.terrain !== undefined && !TRAVEL_TERRAIN.includes(n.terrain)) say(`${where} has terrain ${quote(n.terrain)}; it can be ${TRAVEL_TERRAIN.join(', ')}.`);
     if (n.kind === 'nav') {
@@ -384,7 +391,7 @@ export function lintWorld(doc, { monster = defaultMonster } = {}) {
   }
   // The tree: one root, with no parent; every other place under one; no loops; 8 deep at most.
   const root = byId.get(w.root);
-  if (typeof w.root !== 'string' || !root) say(`The world's root is not a place of the pack: ${quote(w.root)}.`);
+  if (typeof w.root !== 'string' || !root) say(`The world's root is not a place of ${of}: ${quote(w.root)}.`);
   else if (root.parent !== undefined) say(`The root, ${quote(w.root)}, is under another place; the root is the top.`);
   for (const n of byId.values()) {
     if (n.id !== w.root && n.parent === undefined) say(`Place ${quote(n.id)} is under no place; every place but the root has a "parent".`);
@@ -450,7 +457,7 @@ export function lintWorld(doc, { monster = defaultMonster } = {}) {
       if (!isRec(e)) say(`${where}: "encounters" is { table, every, roll }.`);
       else {
         extra(e, KEYS.encounters, `${where}'s encounters`);
-        if (!(typeof e.table === 'string' && tableIds.has(e.table))) say(`${where} names an encounter table the pack does not have: ${quote(e.table)}.`);
+        if (!(typeof e.table === 'string' && tableIds.has(e.table))) say(`${where} names an encounter table ${of} does not have: ${quote(e.table)}.`);
         if (!(Number.isInteger(e.every) && e.every >= 1 && e.every <= 10080)) say(`${where}: encounters come "every" so many minutes, a whole number from 1 to 10,080.`);
         if (e.roll !== undefined && !ENCOUNTER_ROLLS.includes(e.roll)) say(`${where}: encounters are rolled by ${ENCOUNTER_ROLLS.join(', ')}, or "roll" is left out for no checks.`);
       }
@@ -459,7 +466,7 @@ export function lintWorld(doc, { monster = defaultMonster } = {}) {
       if (!Array.isArray(r.wayside) || r.wayside.length > WORLD_LIMITS.wayside) say(`${where}: "wayside" is a list of at most ${WORLD_LIMITS.wayside} battle maps.`);
       else for (const ref of r.wayside) {
         if (typeof ref === 'string' && own(maps, ref)) used.maps.add(ref);
-        else if (!(typeof ref === 'string' && STOCK_IDS.has(ref))) say(`${where}'s wayside names a map that is neither the pack's nor a stock map: ${quote(ref)}.`);
+        else if (!(typeof ref === 'string' && STOCK_IDS.has(ref))) say(`${where}'s wayside names a map that is neither ${of}'s nor a stock map: ${quote(ref)}.`);
       }
     }
   }
@@ -474,6 +481,16 @@ export function lintWorld(doc, { monster = defaultMonster } = {}) {
       if (sigils.has(k)) say(`The sigil ${quote(en.sigil)} is used twice: by ${sigils.get(k)} and by entry ${quote(en.id)} of place ${quote(n.id)}. A sigil names one circle.`);
       else sigils.set(k, `entry ${quote(en.id)} of place ${quote(n.id)}`);
     }
+  }
+  // In a module each map is one place: the place is where the table keeps how the map was left, and a module's map in play is that place (places.js, `settlePlace`).
+  if (M) {
+    const shown = new Map();
+    for (const n of byId.values()) {
+      if (!battlePlace(n) || typeof n.map !== 'string' || !own(maps, n.map)) continue;
+      if (shown.has(n.map)) say(`Places ${quote(shown.get(n.map))} and ${quote(n.id)} both show the map ${quote(n.map)}: in a module each map is one place.`);
+      else shown.set(n.map, n.id);
+    }
+    return bad;
   }
   for (const k of Object.keys(assets)) if (!used.assets.has(k)) say(`Picture ${quote(k)} is used by no place and no map; leave it out.`);
   for (const k of Object.keys(maps)) if (!used.maps.has(k)) say(`Battle map ${quote(k)} is used by no place, pin or route; leave it out.`);
@@ -548,28 +565,40 @@ export function indexOf(stored, hash) {
 // (base64). All three are in a table export: `Object.fromEntries(table.assets.map((a) => [a.record.id, { data: a.data, name: a.record.name }]))`. What is given is not changed.
 const picked = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, structuredClone(o[k])]));
 export function worldFile(state, world, files = {}, opts = {}) {
-  const ix = isRec(state?.world) ? state.world : null, all = Object.values(isRec(ix?.nodes) ? ix.nodes : {});
+  // What the modules of the campaign brought (`<alias>/<id>`: adventure-module.md, A11) is the modules' own and is in no world file: their places, routes and encounter tables are
+  // left out, and so is a pin of the table's own that leads to one of their places (with any route from or to that pin). `left` says so, once for each module.
+  const ix = isRec(state?.world) ? state.world : null, every = Object.values(isRec(ix?.nodes) ? ix.nodes : {}), all = every.filter((n) => moduleOfId(n.id) === null);
   const root = own(ix?.nodes, ix?.root) ? ix.nodes[ix.root] : all.find((n) => n.kind === 'nav' && n.parent === undefined) ?? null;
-  if (!root) return { ok: false, problems: [all.length ? 'The atlas has no navigation map at its top: add one first.' : 'This table has no world.'] };
+  if (!root) return { ok: false, problems: [all.length ? 'The atlas has no navigation map at its top: add one first.' : every.length ? 'The atlas of this table is its modules\' own: there is nothing of the table\'s to save.' : 'This table has no world.'] };
   const packNodes = new Map((Array.isArray(world?.data?.nodes) ? world.data.nodes : []).map((n) => [n.id, n])), packMaps = isRec(world?.data?.maps) ? world.data.maps : {};
   const left = [], problems = [], called = (n) => n.name ?? n.id, nodes = new Map();
+  const theirs = (v) => typeof v === 'string' && moduleOfId(v) !== null;
+  for (const alias of new Set(every.map((n) => moduleOfId(n.id)).filter((x) => x !== null))) {
+    const count = every.filter((n) => moduleOfId(n.id) === alias).length;
+    left.push(`${count === 1 ? 'The place' : `The ${count} places`} of ${own(ix.atlases, alias) && typeof ix.atlases[alias]?.name === 'string' ? ix.atlases[alias].name : `"${alias}"`}, with ${count === 1 ? 'its' : 'their'} routes and encounter tables, ${count === 1 ? 'is' : 'are'} an adventure module's own, and ${count === 1 ? 'is' : 'are'} left out.`);
+  }
   for (const n of all) {
     if (n.gone) left.push(`${called(n)} is not in the world pack any more, and is left out.`);
     else if (battlePlace(n) && n.added) left.push(`${called(n)} is a battle map made at this table, not the pack's, and is left out.`);
     else if (battlePlace(n) && !packNodes.has(n.id)) problems.push(`The world pack of this table has no map for ${called(n)}.`);
     else nodes.set(n.id, battlePlace(n) ? { ...structuredClone(packNodes.get(n.id)), ...(n.parent !== undefined ? { parent: n.parent } : {}) } : picked(n, KEYS[n.kind]));
   }
-  const kept = (e) => { const id = typeof e === 'string' ? e : e?.node; return e === undefined || nodes.has(id); };
+  const kept = (e) => { const id = typeof e === 'string' ? e : e?.node; return e === undefined || (nodes.has(id) && (!isRec(e) || e.pin === undefined || (nodes.get(id).pins ?? []).some((p) => p.id === e.pin))); };
   for (const n of nodes.values()) {
     // Under the nearest place above it that is in the file; the top has none.
     let up = n.parent;
     for (let i = 0; up !== undefined && !nodes.has(up) && i < 64; i++) up = own(ix.nodes, up) ? ix.nodes[up].parent : undefined;
     if (n.id === root.id) delete n.parent; else n.parent = up ?? root.id;
-    if (n.pins) n.pins = n.pins.map((p) => { const x = picked(p, KEYS.pin); if (x.to !== undefined && !nodes.has(x.to)) { delete x.to; delete x.entry; } return x; });
+    if (n.pins) {
+      for (const p of n.pins) if (theirs(p.to)) left.push(`${p.name ?? `The pin "${p.id}"`} of ${called(n)} leads to a place of an adventure module, and is left out.`);
+      n.pins = n.pins.filter((p) => !theirs(p.to)).map((p) => { const x = picked(p, KEYS.pin); if (x.to !== undefined && !nodes.has(x.to)) { delete x.to; delete x.entry; } if (x.battle) x.battle = x.battle.filter((k) => !theirs(k)); return x; });
+    }
+    if (n.battle) n.battle = n.battle.filter((k) => !theirs(k));
   }
-  const routes = [];
+  const routes = [], hasPin = (id, pin) => (nodes.get(id)?.pins ?? []).some((p) => p.id === pin);
   for (const r of Array.isArray(ix.routes) ? ix.routes : []) {
-    if ((r.node !== undefined ? nodes.has(r.node) : [r.from, r.to, r.back].every(kept)) && kept(r.aboard)) routes.push(picked(r, KEYS.route));
+    if (theirs(r.id)) continue;                                  // a module's own, or between two modules: said above
+    if ((r.node !== undefined ? nodes.has(r.node) && hasPin(r.node, r.from) && hasPin(r.node, r.to) : [r.from, r.to, r.back].every(kept)) && kept(r.aboard)) routes.push({ ...picked(r, KEYS.route), ...(Array.isArray(r.wayside) ? { wayside: r.wayside.filter((k) => !theirs(k)) } : {}) });
     else left.push(`${r.name ?? `The route "${r.id}"`} goes to a place that is left out, and is left out too.`);
   }
   // The battle maps that something still names, and the pictures of these and of the places, under the keys the pack had for them.
@@ -589,7 +618,7 @@ export function worldFile(state, world, files = {}, opts = {}) {
   for (const m of Object.values(maps)) for (const l of m.levels ?? []) if (typeof l.image?.asset === 'string') l.image.asset = picture(l.image.asset, m.name ?? m.id);
   if (problems.length) return { ok: false, problems };
   const name = ix.name ?? called(root);
-  const r = loadWorld({ format: WORLD_FORMAT, v: 1, world: { id: ix.id ?? idFrom(name, (id) => ['constructor', 'prototype'].includes(id), 'world'), name, version: ix.version ?? 1, root: root.id }, nodes: [...nodes.values()], routes, tables: structuredClone(ix.tables ?? []), maps, assets }, opts);
+  const r = loadWorld({ format: WORLD_FORMAT, v: 1, world: { id: ix.id ?? idFrom(name, (id) => ['constructor', 'prototype'].includes(id), 'world'), name, version: ix.version ?? 1, root: root.id }, nodes: [...nodes.values()], routes, tables: structuredClone((ix.tables ?? []).filter((t) => !theirs(t?.id))), maps, assets }, opts);
   return r.ok ? { ...r, left } : r;
 }
 
@@ -597,7 +626,10 @@ export function worldFile(state, world, files = {}, opts = {}) {
 // a pack that passed the linter, so this is a second look at its shape, within the same limits: the engine never trusts
 // what an action carries.
 const marked = (x) => ['added', 'edited', 'scaled', 'held'].some((k) => x[k] !== undefined);
-export function indexProblem(ix) {
+// `alias`: the index of a module's world as it joins the table's atlas (adventure-module.md, A11): every place, route and table of it is `<alias>/<id>`, so that no two
+// modules' meet and none meets the world pack's own or the table's.
+export function indexProblem(ix, { alias = null } = {}) {
+  const idOk = (id) => typeof id === 'string' && (alias === null ? ID.test(id) : id.startsWith(`${alias}/`) && ID.test(id.slice(alias.length + 1)));
   if (!isRec(ix)) return 'The index of a world is a record.';
   if (typeof ix.id !== 'string' || !ID.test(ix.id)) return 'The index of a world has no id.';
   if (!named(ix.name, WORLD_LIMITS.name)) return 'The index of a world has no name.';
@@ -608,13 +640,14 @@ export function indexProblem(ix) {
   if (ids.length > WORLD_LIMITS.nodes) return `A world has at most ${WORLD_LIMITS.nodes} places.`;
   if (ix.routes.length > WORLD_LIMITS.routes) return `A world has at most ${WORLD_LIMITS.routes} routes.`;
   if (ix.tables.length > WORLD_LIMITS.tables) return `A world has at most ${WORLD_LIMITS.tables} encounter tables.`;
-  if (ix.routes.some((r) => isRec(r) && marked(r))) return 'A route of the index carries a mark only the table makes.';
+  if (ix.routes.some((r) => isRec(r) && (marked(r) || r.link !== undefined))) return 'A route of the index carries a mark only the table makes.';
+  if (alias !== null && ![...ix.routes, ...ix.tables].every((x) => isRec(x) && idOk(x.id))) return `A route or an encounter table of the module's world is not under "${alias}/".`;
   if (!own(ix.nodes, ix.root)) return 'The root of the world is not one of its places.';
   for (const id of ids) {
     const n = ix.nodes[id];
-    if (!ID.test(id) || !isRec(n) || n.id !== id || !WORLD_KINDS.includes(n.kind)) return `Place "${id.slice(0, 60)}" of the index is not a place.`;
+    if (!idOk(id) || !isRec(n) || n.id !== id || !WORLD_KINDS.includes(n.kind)) return `Place "${id.slice(0, 60)}" of the index is not a place.`;
     if (n.parent !== undefined && !own(ix.nodes, n.parent)) return `Place "${id}" is under a place the index does not have.`;
-    if (n.pins !== undefined && !(Array.isArray(n.pins) && n.pins.length <= WORLD_LIMITS.pins && n.pins.every((p) => isRec(p) && typeof p.id === 'string' && (p.to === undefined || own(ix.nodes, p.to)) && !marked(p)))) return `Place "${id}" has pins that are not pins.`;
+    if (n.pins !== undefined && !(Array.isArray(n.pins) && n.pins.length <= WORLD_LIMITS.pins && n.pins.every((p) => isRec(p) && typeof p.id === 'string' && (alias === null || idOk(p.id)) && (p.to === undefined || own(ix.nodes, p.to)) && !marked(p)))) return `Place "${id}" has pins that are not pins.`;
     if (n.entries !== undefined && !(Array.isArray(n.entries) && n.entries.length <= MAP_LIMITS.entries && n.entries.every((en) => isRec(en) && typeof en.id === 'string' && ENTRY_KINDS.includes(en.kind) && (en.sigil === undefined || (en.kind === 'circle' && typeof en.sigil === 'string' && en.sigil.trim().length > 0 && [...en.sigil].length <= SIGIL_MAX))))) return `Place "${id}" has entries that are not entries.`;
     if (n.gone !== undefined || marked(n)) return `Place "${id}" carries a mark only the table makes.`;
     let depth = 0;

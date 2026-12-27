@@ -58,13 +58,17 @@ test("migrateAdventure is safe to repeat and leaves a newer format alone; the li
   refused(newer, /^v: This module is format 2; this game reads format 1\. Update the game\.$/);
 });
 
-test("a module with an atlas still lints, with it named as not in this game yet (stores: adventure-market.test.js; packs: adventure-packs.test.js)", () => {
+// A11 (#2222) built the atlas of a module: its world is linted everywhere and joined at a table on a server (adventure-atlas.test.js), so what this test pinned
+// ("not in this game yet", for any object under `world`) is now said only of a world that lints, and only where no atlas will join it.
+test("a module with an atlas lints, and it is named where no atlas joins it (the atlas: adventure-atlas.test.js; stores: adventure-market.test.js; packs: adventure-packs.test.js)", () => {
   const u = edit((m, d) => {
-    d.world = { format: "hextable-world" };
+    d.world = { format: "hextable-world", v: 1, world: { id: "mill-country", name: "The mill country", version: 1, root: "mill-yard" }, nodes: [{ id: "mill-yard", kind: "map", map: "mill" }] };
   });
   const r = clean(u);
   assert.deepEqual(r.unsupported.map((x) => x.section), ["world"]);
-  for (const x of r.unsupported) assert.match(x.sentence, /not in this game yet/);
+  for (const x of r.unsupported) assert.match(x.sentence, /a solo game is not given it yet/);
+  assert.deepEqual(lintAdventure(u, { found: FOUND, atlas: true }).unsupported, []);
+  refused(edit((m, d) => { d.world = { format: "hextable-world" }; }), /^world: /);
   assert.equal(r.encounters["cellar-rats"].creatures, 6);             // the rest is linted as usual
   refused(edit((m, d) => { d.homebrew = []; }), /homebrew: a module that says it is SRD-only/);
   // A pack the module names and does not carry is the table's to have (#1727): it lints, and says so in `packs.wanted`; a hash that is not a hash is refused.
@@ -580,10 +584,9 @@ test("a line break, a carriage return and a tab are allowed in long texts, nowhe
   refused(edit((m, d) => { d.scenes[0].readAloud = "a\u0001b"; }), /readAloud/);
   refused(edit((m, d) => { d.scenes[0].readAloud = "a\u2029b"; }), /readAloud/);
 });
-test("a link's from and node are read and named as not in this game yet, not refused", () => {
-  const r = clean(edit((m, d) => { d.links = [{ to: "drowned-chapel", text: "Downriver.", from: "river-gate", node: "chapel-steps" }]; }), { found: FOUND });
-  assert.deepEqual(r.unsupported.map((x) => x.section), ["links/atlas"]);
-  assert.match(r.unsupported[0].sentence, /not in this game yet/);
+// A11 (#2222): a link's `from` and `node` make it a route between two modules' places (adventure-atlas.test.js), so they are checked now, not only named.
+test("a link's from and node need the module's world, and are refused without it", () => {
+  refused(edit((m, d) => { d.links = [{ to: "drowned-chapel", text: "Downriver.", from: "river-gate", node: "chapel-steps", miles: 4 }]; }), /^links\/0\/from: the module has no world for the link to start in\./);
   refused(edit((m, d) => { d.links = [{ to: "x", text: "t", node: "A/B" }]; }), /^links\/0\/node/);
   refused(edit((m, d) => { d.links = [{ to: "x", text: "t", via: "y" }]; }), /"via" is not a field/);
 });

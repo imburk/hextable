@@ -2273,5 +2273,22 @@
     ],
     "smoke": [],
     "why": "#2207: a Teleport or a Word of Recall to a place of the world arrives as a portal's crossing does, and how well the caster knows the place and what the roll was are in nothing a player is sent (twin-teleport)"
+  },
+  {
+    "when": [
+      "packages/rules/src/adventure.js",
+      "packages/rules/src/worldpack.js",
+      "packages/rules/src/places.js",
+      "packages/rules/src/engine/travel.js",
+      "packages/rules/src/known.js",
+      "packages/rules/src/view-places.js",
+      "packages/server/src/tables.js"
+    ],
+    "tests": [
+      "packages/rules/test/adventure-atlas.test.js",
+      "packages/server/test/twin-module-atlas.test.js"
+    ],
+    "smoke": [],
+    "why": "#2222: a module's world joins the table's atlas as `<alias>/<id>` beside the world pack and other modules, a link is a route between two modules, and a place the party has not been to reaches no player (twin-module-atlas)"
   }
 ]

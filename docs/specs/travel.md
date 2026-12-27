@@ -1318,6 +1318,17 @@ A walk that starts the fight (`autoEngage`: a foe comes into sight or reach) lea
 
 A world pack inside an adventure module takes its maps and assets from the module: see [adventure-module.md](adventure-module.md) ("Where this spec changes or meets existing specs", item 2).
 
+**Amendment (A11, #2222).** Decisions 2, 5 and 11 are amended for a table whose campaign has modules:
+
+- **Decision 2.** A world pack inside a module has no `maps` and no `assets`: its places name the module's maps and pictures (`lintWorld` with `module`). A table's atlas is its own world pack **and** the world of every module of its campaign, in one index: `s.world`. What a module brings is named `<alias>/<id>` (places, pins, routes, encounter tables, and its maps as `<alias>/<map>`); the world pack's own ids, and the table's, have no `/`. `s.world.id`, `version`, `hash` and `root` are the world pack's (null without one); `s.world.atlases[alias]` is each module's (`{ id, name, version, hash, root }`). The atlas has several tops: the world pack's root and each module's.
+- **`worldIndex { module: alias, index | null, links }`** joins one module's world, or takes it away, and leaves everything else in the atlas as it is; `worldIndex { index }` replaces the world pack and leaves every module's places as they are. The limits of Decision 2 count all of them together.
+- **Routes between atlases.** A module's link that names a place at both ends is a route of the atlas, marked `link`, from a place of one module to a place of another; it is travelled as any route (`journey`).
+- **The fill** takes a module's battle map from the table's copy of the module (with the table's delta for it), never from a `world` message.
+- **Decision 5.** A module's map in play is its place: a map brought in by `stage { begin }` is the place of the atlas that shows it, and is parked when the party leaves it by the atlas. A parked module map is still the whole map; holding its delta instead is not built (DEBT T463).
+- **Decision 11.** A module's world joining clears the DM's undo history, as loading a world pack does.
+
+Build notes: [adventure-module.md](adventure-module.md), "Build notes: A11".
+
 ## Build notes: a column walks the leader's trail (#1890)
 
 `march` (`engine/movement.js`) picked each follower's place near the leader's trail and took the shortest way to it, which crossed plates nobody had found that the leader had gone round. A follower's way is now laid over the cells the column has stood on: the leader's walk, the last cells of the leader's walks before it (`trail`), where each of the chain that follows it stood when the walk began (and stands now), and the cells each follower has walked as it came. If the shortest way to its place already runs over those cells nothing changes; if not, `moveOptions` (`engine/world.js`) is asked for the ways over them alone (`opts.only`, a set of place keys; every rule of movement still holds, so a Large creature, a jump, a swim, a door or a level is judged as ever), and the follower walks to its place by them, or to the best place they reach that keeps it as close to the one in front. Where they reach nothing it goes by the shortest way as before. A party member that does not follow the leader, one that is dragged, and one placed or teleported are no part of the chain's cells. Costs are those of the way walked; no dice are used by the choice.
