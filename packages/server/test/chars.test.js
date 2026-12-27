@@ -402,6 +402,45 @@ test("things bought, sold and used stop being written before levels do", async (
   assert.equal((await read(w, "fighter")).level, 3);
 });
 
+test("a left entry never holds figures nobody had: past the admission nothing is said, and the redo brings it back", async () => {
+  const w = world();
+  w.must({ type: "setting", key: "level", value: { min: 1, max: 5 } });
+  w.act(w.player, { type: "offer", sheet: { ...structuredClone(PREGEN_SHEETS.rogue), name: "Kerrin" } });
+  w.must({ type: "admit", user: w.pat, ack: true });
+  const id = Object.values(w.t.state.entities).find((e) => e.owner === w.pat).id, sheet = structuredClone(w.t.state.entities[id].sheet);
+  w.must({ type: "give", actor: id, coins: { gp: 35 } });
+  w.player.say({ t: "leave" });
+  const left = () => { const x = w.records.standing(w.t, id); return [...x.signed, ...x.waiting].filter((e) => e.kind === "left"); };
+  const [first] = left();
+  assert.deepEqual([first.level, first.coins], [1, 3500], "the coins it really had");
+  w.undo();                                                            // the coins
+  assert.deepEqual(left().map((e) => e.coins), [0], "said again with what it has now");
+  w.undo();                                                            // the admission
+  assert.equal(w.t.state.entities[id], undefined);
+  assert.deepEqual(live(w, id), []);
+  assert.ok(rec(w, id).blocks.at(-1).entries.every((e) => e.kind === "revoked"));
+  await read(w, id, sheet);
+  w.redo();
+  w.redo();
+  assert.deepEqual(left(), [first]);
+  await read(w, id);
+});
+
+test("where the game matches nothing in the record, nothing is signed and no file is given", () => {
+  const w = world();
+  up(w, "fighter");
+  up(w, "fighter");
+  const n = rec(w, "fighter").blocks.length;
+  w.t.state.entities.fighter.gear.push("a thing no action gave");       // behind the server's back, as a damaged save would be
+  w.undo();
+  assert.equal(rec(w, "fighter").blocks.length, n, "no revoked on a guess");
+  assert.equal(w.records.fileFields(w.t, "fighter"), null);
+  assert.match(rec(w, "fighter").unfit, /does not match/);
+  assert.equal(w.logged.length, 1);
+  up(w, "fighter");
+  assert.equal(rec(w, "fighter").blocks.length, n);
+});
+
 // ---------- a player who leaves with a character in a place that is parked ----------
 test("a player who leaves while their character is elsewhere is still recorded", () => {
   const w = world();

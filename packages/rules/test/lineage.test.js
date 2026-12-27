@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { blockHash, canonicalText, entryProblem, isDay, keyIdOf, LINEAGE_LIMITS, lineageStep, makeBlock, sheetHash, signBlock, verifyChain } from "../src/lineage.js";
+import { blockHash, canonicalText, entryProblem, isDay, keyIdOf, leftEntry, LINEAGE_LIMITS, lineageStep, makeBlock, sheetHash, signBlock, verifyChain } from "../src/lineage.js";
 import { PREGEN_SHEETS } from "../src/content/index.js";
 import { apply } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
@@ -209,4 +209,10 @@ test("every place that puts a sheet on a creature is known", () => {
     if (n) found[f] = n;
   }
   assert.deepEqual(found, KNOWN_SHEET_WRITES, "A place that changes a sheet was added or removed. If it can change a level or a class, add a case to the tests above; then update the count.");
+});
+
+test("a left entry counts the coins the creature holds, in copper", () => {
+  const sheet = structuredClone(PREGEN_SHEETS.fighter);
+  assert.equal(leftEntry({ sheet, coins: { gp: 35, sp: 2, cp: 1 } }).coins, 3521);
+  assert.equal(leftEntry({ sheet }).coins, 0);
 });

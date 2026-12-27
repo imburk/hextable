@@ -228,12 +228,15 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
       settleAll(t);
     });
   }
-  // What no undo takes back, carried to where the head now is: a player who left has left. `p` is the point as it was made.
+  // What no undo takes back, carried to where the head now is: a player who left has left. `p` is the point as it was made. Its figures are only ever
+  // the character's own: where the game went back past the character itself (its admission undone or rewound) there are none to give, so nothing is
+  // said, and the redo (or the undo of the rewind) that brings the character back brings the entry with it.
   function carry(r, p, c) {
-    const f = factsOf(c);
-    if (p.p === r.head && p.fp === f.key) r.head = p.i;                  // nothing under it changed: the point itself stands
-    else if (c?.sheet) add(r, f.key, [leftEntry(c)], f, true, p.o);      // said again, with what the character has now
-    else add(r, f.key, [{ kind: "left", level: chainLevel(r), xp: 0, coins: 0, kept: [], stayed: [] }], null, true, p.o);
+    if (!c?.sheet) return;
+    const f = factsOf(c), said = leftEntry(c);
+    const same = !p.e.length || JSON.stringify(p.e.at(-1)) === JSON.stringify(said);      // coins are no fact of a point: looked at on their own
+    if (p.p === r.head && p.fp === f.key && same) r.head = p.i;          // nothing under it changed: the point itself stands
+    else add(r, f.key, [said], f, true, p.o);                            // said again, with what the character has now
   }
   // The DM's undo, redo or rewind has happened: `ref` is where the histories stood in the state the game went to, `refs` what the history now holds.
   // Each head moves there; `settle` appends the `revoked` blocks, and signs again what still stands.
@@ -243,6 +246,7 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
       if (!chars) return;
       const is = pcsOf(t.state);
       const target = (r) => { const i = own(ref, r.cid); return Number.isInteger(i) && pointAt(r, i) ? i : 0; };
+      const lost = (r) => { r.unfit = "the game does not match its record"; once(`table ${t.code}: ${r.unfit}`); };
       // Under an id that has had two characters, the one that stands after this is the id's record.
       for (const key of Object.keys(chars)) safely(t, () => {
         const r = chars[key], [id, cid] = key.split("~");
@@ -257,8 +261,13 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
         const current = !key.includes("~"), c = current ? is.get(key) ?? null : null;
         if (c?.sheet) r.last = headOf(c);
         let head = target(r);
+        if (own(ref, r.cid) !== undefined && !head) return lost(r);                // the point the game went to is not in the record
         if (head === r.head) return;
-        if (current) { const fp = factsOf(c).key; head = pathOf(r, head).findLast((p) => p.fp === fp)?.i ?? 0; }      // the facts are the check
+        if (current && head) {                                                      // the facts are the check
+          const fp = factsOf(c).key, agrees = pathOf(r, head).findLast((p) => p.fp === fp);
+          if (!agrees && r.base !== fp) return lost(r);                             // nowhere on the way: nothing is known, so nothing is signed
+          head = agrees?.i ?? 0;
+        }
         const outside = pathOf(r).filter((p) => p.o !== undefined);
         r.head = head;
         const there = new Set(pathOf(r).map((p) => p.o));
