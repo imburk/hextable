@@ -285,7 +285,7 @@ export function lintAdventure(unpacked, opts = {}) {
     const hb = carriedPacks(unpacked, opts.limits ?? {});
     const clash = hb.clash ?? besideProblem(hb);
     if (clash) { out.problems.push(...clash); return out; }
-    return lend(hb, () => lintInner(unpacked, opts, out, hb));
+    return lend(hb, () => sayWanted(lintInner(unpacked, opts, out, hb)));
   } catch {
     // Whatever slipped past the checks (a value of a kind no field holds) is one refusal, never a throw.
     out.problems.push('module: Something in it is not what its field should hold, so it cannot be read as a module.');
@@ -303,6 +303,15 @@ function carriedPacks(unpacked, limits) {
   return { problems, records, overlay, clash };
 }
 const lend = (hb, fn) => (hb.overlay ? usingBeside(hb.overlay, fn) : fn());
+// A module that is refused while a pack it wants (names and does not carry) is not among those lent says that first: it is likely why (#2218).
+function sayWanted(out) {
+  const here = installedPacks();
+  const gone = out.packs.wanted.filter((w) => !here.some((p) => p.id === w.id && (w.version === undefined || p.version === w.version)));
+  if (out.ok || !gone.length) return out;
+  const one = gone.length === 1, names = gone.map((w) => `"${w.id}"${w.version === undefined ? '' : ` (version ${w.version})`}`).join(' and ');
+  out.problems.unshift(`This module needs the homebrew ${one ? 'pack' : 'packs'} ${names}, which it does not carry and this table does not have. At your table, add ${one ? 'the pack (or switch it on)' : 'the packs (or switch them on)'} in Homebrew packs, then add the module again.`);
+  return out;
+}
 // Why the module's packs cannot be lent beside those installed, as the one sentence to say, or null. The same id is the same pack or it is refused,
 // as the table refuses it when the module is added (content/packs.js `addCarried`).
 function besideProblem(hb) {

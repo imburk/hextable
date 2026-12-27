@@ -66,8 +66,10 @@ export function worldAssets(store) {
 // The wrapper's checks (pass 1, with its time limit; `readZip` is modulezip.js's readModuleZip), the manifest's budget before anything else is
 // inflated, the data file against the size and fingerprint the manifest gives it (build notes A7: the import's own check), the budget and the
 // linter over the whole module (passes 2 to 4, rules adventure.js), and the module's hash (Decision 4).
+// `lend(fn)` runs fn with the packs of the table the module is for (`createTables().lendPacks`): a module may name what is in a pack it does not carry
+// (Decision 3), so one that does not pass by itself is read again with them.
 // -> { ok: true, unpacked, read, lint, hash } | { ok: false, problems }. Throws only for a fault of the server (no wrapper).
-export async function prepareModule(bytes, { readZip, fileBytes } = {}) {
+export async function prepareModule(bytes, { readZip, fileBytes, lend } = {}) {
   const sha256 = (b) => createHash("sha256").update(b).digest("hex");
   const checkManifest = (manifest) => budget({ manifest, data: {} });
   const read = await readZip(bytes, { sha256, checkManifest, ...(fileBytes && { limits: { fileBytes } }) });
@@ -78,7 +80,8 @@ export async function prepareModule(bytes, { readZip, fileBytes } = {}) {
     if (typeof ref.sha256 === "string" && ref.sha256 !== sha256(read.dataBytes)) return { ok: false, problems: ["adventure.json: The file in the zip is not the one module.json names (its fingerprint differs); the zip was changed or is damaged."] };
   }
   const unpacked = { manifest: read.manifest, data: read.data, found: read.found };
-  const lint = lintAdventure(unpacked, { found: read.found });
+  let lint = lintAdventure(unpacked, { found: read.found });
+  if (!lint.ok && lend) lint = lend(() => lintAdventure(unpacked, { found: read.found }));
   if (!lint.ok) return { ok: false, problems: refusal(lint) };
   return { ok: true, unpacked, read, lint, hash: `sha256:${sha256(canonical(unpacked))}` };
 }
@@ -1867,10 +1870,12 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       settings: isRecord(data.settings) ? data.settings : null, kept: kept.added.length, reused: kept.reused,
     } };
   }
+  // One table's packs in use, lent to `fn` for one synchronous call and to no other table (`prepareModule`).
+  const lendPacks = (code, fn) => scoped(tableFor(code, { peek: true }), fn);
   // The DM put, replaced or removed the table's model pack (modelpack-http.js): each member of the table is sent their sheet if it is not what they were sent.
   const modelsChanged = (code) => { const t = tables.get(code); if (t) for (const m of t.members) tellModels(t, m); };
   // The tables given at start are read in here, once everything a read-in uses is made (a waiting delete is done as each is read).
   for (const t of load()) adopt(t);
   if (index) { for (const { code, active } of index()) if (!tables.has(code)) known.set(code, active); for (const c of archived()) archivedCodes.add(c); }
-  return { connect, applyTakedowns, modelsChanged, openSaved, openSavedCheck, setOwner, exportHistory, historyFailed, member, viewOf, keepsAsset, addModule, get: tableFor, has: (code) => taken(code), sweep, evict, size: () => tables.size, savedSize: () => tables.size + known.size, archivedSize: () => archivedCodes.size, activeSize: activeCount, stats };
+  return { connect, applyTakedowns, modelsChanged, openSaved, openSavedCheck, setOwner, exportHistory, historyFailed, member, viewOf, keepsAsset, addModule, lendPacks, get: tableFor, has: (code) => taken(code), sweep, evict, size: () => tables.size, savedSize: () => tables.size + known.size, archivedSize: () => archivedCodes.size, activeSize: activeCount, stats };
 }

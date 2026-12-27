@@ -1,0 +1,97 @@
+// A module that names a creature from a homebrew pack it does not carry (#2218; docs/specs/adventure-module.md, Decision 3): POST /adventure/<code>
+// reads it with that table's own packs, and with no other table's; a table without the pack is told which one it is and what to do.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { readModuleZip, writeModuleZip } from "../../client/modulezip.js";
+import { CONTENT } from "../../rules/src/content/index.js";
+import { installed } from "../../rules/src/content/registry.js";
+import { assemble } from "../../../scripts/adventure.mjs";
+import { adventureRoute, createModuleFiles, handleAdventure, moduleAssets } from "../src/adventure-http.js";
+import { createAssets } from "../src/assets.js";
+import { TOKEN_HEADER } from "../src/assets-http.js";
+import { createLimits } from "../src/limits.js";
+import { createTables } from "../src/tables.js";
+
+const FOLDER = new URL("../../../examples/adventures/flooded-mill/", import.meta.url).pathname;
+const sha = (b) => createHash("sha256").update(b).digest("hex");
+const WRAITH = "hb-ember-folk-quillwraith", NAME = "Zorblax Quillwraith";
+const EMBER = { format: "hextable-pack", v: 1, pack: { id: "ember-folk", name: "Ember folk", version: 1, license: "CC0, by the author", attribution: "Written for a test." },
+  monsters: [{ ...structuredClone(CONTENT.monsters["goblin-warrior"]), id: WRAITH, name: NAME, source: "homebrew:ember-folk", checked: false, text: "A wraith of quills." }] };
+
+// The example module with one creature of the pack in its first encounter; it names the pack and does not carry it.
+async function zip() {
+  const m = assemble(FOLDER);
+  assert.deepEqual(m.problems, []);
+  m.manifest.module = { ...m.manifest.module, content: "private" };
+  m.manifest.needs.homebrew = [{ id: "ember-folk", version: 1 }];
+  m.data.encounters[0].creatures[0].monster = WRAITH;
+  const bytes = Buffer.from(JSON.stringify(m.data, null, 2) + "\n", "utf8");
+  m.manifest.data = { file: "adventure.json", bytes: bytes.length, sha256: sha(bytes) };
+  return Buffer.from(await writeModuleZip(m));
+}
+
+const dir = mkdtempSync(join(tmpdir(), "hextable-adv-wanted-"));
+const assets = createAssets({ dir: join(dir, "assets") });
+const tables = createTables({ seed: () => 5, moduleFiles: createModuleFiles({ dir }), moduleAssets: moduleAssets(() => assets) });
+const limits = createLimits({ uploadGraceMs: 60_000 });
+const server = createServer((req, res) => handleAdventure(req, res, adventureRoute(req.url), { tables, limits, addr: "10.0.0.1", readZip: readModuleZip }));
+const port = new Promise((r) => server.listen(0, "127.0.0.1", () => r(server.address().port)));
+server.unref();
+after(() => { server.closeAllConnections?.(); server.close(); rmSync(dir, { recursive: true, force: true }); });
+
+function table() {
+  const sent = [], s = tables.connect({ send: (m) => sent.push(JSON.parse(JSON.stringify(m))) });
+  s.receive({ t: "host", name: "Dana" });
+  const { code, token } = sent.findLast((m) => m.t === "welcome");
+  return { sent, say: (m) => s.receive(m), code, token, get t() { return tables.get(code); } };
+}
+async function post(w, body) {
+  const r = await fetch(`http://127.0.0.1:${await port}/adventure/${w.code}`, { method: "POST", headers: { "content-type": "application/zip", [TOKEN_HEADER]: w.token }, body });
+  return { status: r.status, body: await r.json() };
+}
+const kept = (w) => JSON.stringify([w.t.state, w.t.packs]);
+const SAYS = /^This module needs the homebrew pack "ember-folk" \(version 1\), which it does not carry and this table does not have\. At your table, add the pack \(or switch it on\) in Homebrew packs, then add the module again\.$/;
+
+test("a module that wants a pack is added to the table that has it, and Begin brings the pack's creature", async () => {
+  const w = table();
+  w.say({ t: "pack", op: "add", pack: EMBER });
+  const r = await post(w, await zip());
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(installed(), null, "nothing of the table's packs stays lent");
+  w.say({ t: "act", action: { type: "stage", begin: r.body.module.alias } });
+  assert.equal(w.sent.findLast((m) => m.t === "error"), undefined);
+  assert.ok(Object.values(w.t.state.entities).some((e) => e.name.startsWith(NAME)), "the pack's creature is on the map");
+});
+
+test("a table without the pack is told which and what to do, nothing is kept, and another table's copy is not lent to it (#2218)", async () => {
+  const has = table(), bare = table();
+  has.say({ t: "pack", op: "add", pack: EMBER });
+  has.say({ t: "act", action: { type: "advanceTime", minutes: 10 } });       // its overlay is built and in the cache
+  const before = kept(bare);
+  const r = await post(bare, await zip());
+  assert.equal(r.status, 422, JSON.stringify(r.body));
+  assert.match(r.body.problems[0], SAYS);
+  assert.ok(!JSON.stringify(r.body).includes(NAME), "nothing of the other table's pack is in the answer");
+  assert.equal(kept(bare), before);
+  // The same table takes it once it has the pack.
+  bare.say({ t: "pack", op: "add", pack: EMBER });
+  assert.equal((await post(bare, await zip())).status, 201);
+});
+
+test("a pack that is switched off, or a table with Homebrew off, is as good as missing", async () => {
+  for (const [off, on] of [[{ op: "switch", id: "ember-folk", on: false }, { op: "switch", id: "ember-folk", on: true }], [{ op: "homebrew", on: false }, { op: "homebrew", on: true }]]) {
+    const w = table();
+    w.say({ t: "pack", op: "add", pack: EMBER });
+    w.say({ t: "pack", ...off });
+    const r = await post(w, await zip());
+    assert.equal(r.status, 422, JSON.stringify(r.body));
+    assert.match(r.body.problems[0], SAYS);
+    w.say({ t: "pack", ...on });
+    assert.equal((await post(w, await zip())).status, 201);
+  }
+});
