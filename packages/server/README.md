@@ -106,7 +106,8 @@ What a table records of its characters (`docs/specs/portable-characters.md`, Dec
   entries of what happened (levels, XP, items by pack id, joining and leaving; never a typed word, a member's name or the join code) and signed blocks of them.
   Blocks are sealed when a character is admitted, gains a level, gets XP or items from a published conclusion, or is removed or leaves with its player.
   An undo, redo or rewind that takes back something sealed appends a `revoked` block; a block is never changed or removed. A file holds at most 100 blocks and
-  400 entries: a record close to that takes no more entries. A table keeps at most 48 records.
+  400 entries: items stop being written first, so that levels still fit, and a record close to the limit takes no more. A table keeps at most 48 records.
+  Undo and rewind are followed by position: the undo file holds where each record stood at each step (`ref`), and no entry, key or signature.
 - **`DATA_DIR/char-heads.json`** holds the newest block signed for each character id (at most 20,000), to tell an older copy of a file from the latest.
 - There is no way to delete one character's record: it stays with the table's file.
 
