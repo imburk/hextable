@@ -889,9 +889,11 @@ function moveOn(s, a, ctx, ev, own) {
     const column = [...choose.values()].filter((n) => col(n.h) === col(goal) && (goal.z === undefined || n.h.z === goal.z))
       .sort((x, y) => (y.canStop - x.canStop) || Math.abs(x.h.z - e.pos.z) - Math.abs(y.h.z - e.pos.z))[0];
     let to = column?.h ?? (goal.z !== undefined && airspace(s.map, goal) ? { q: goal.q, r: goal.r, z: goal.z } : landing(s.map, goal, e.pos.z));
-    // A climb whose far end a creature the mover may know of holds (the one who climbed first, #1705): the nearest place around it to stop, least cost first.
-    if (a.climb !== undefined && !reach.get(key(to))?.canStop && living(s).some((o) => o.id !== e.id && !unseen(o) && overlapAt(o, o.pos, e, to, gridOf(s.map)))) {
-      const near = [...reach.values()].filter((n) => n.canStop && gridOf(s.map).dist(n.h, to) === 1 && Math.abs(n.h.z - to.z) <= STEP_MAX).sort((x, y) => x.cost - y.cost)[0];
+    // A climb whose far end a creature the mover may know of holds (the one who climbed first, #1705): the nearest place around it to stop, least cost first, with no wall between. Picked from `choose`, the ways as
+    // the mover's side knows them: a creature it does not know of on that place is then found (`lurker`, below), and changes neither the pick nor what the player is told.
+    if (a.climb !== undefined && !choose.get(key(to))?.canStop && living(s).some((o) => o.id !== e.id && !unseen(o) && overlapAt(o, o.pos, e, to, gridOf(s.map)))) {
+      const lv = ground(s.map, to)?.level, B = barriers(s.map);
+      const near = [...choose.values()].filter((n) => n.canStop && gridOf(s.map).dist(n.h, to) === 1 && Math.abs(n.h.z - to.z) <= STEP_MAX && !(lv && B.blocked(lv.id, to, n.h))).sort((x, y) => x.cost - y.cost)[0];
       if (near) to = near.h;
     }
     to || fail("There's nothing there to stand on.");

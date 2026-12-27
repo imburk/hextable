@@ -9,9 +9,9 @@ import * as H from '../src/hex.js';
 const DM = { role: 'dm', userId: 'dm' }, PAT = { role: 'player', userId: 'pat' };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
 // A stair at 2,0 down to a cellar under 3,0 and, with `beside`, its neighbours.
-function game({ z = -30, beside = true, shown = false } = {}) {
+function game({ z = -30, beside = true, shown = false, cells = beside ? ['3,0', '4,0', '3,1'] : ['3,0'] } = {}) {
   const ground = Object.fromEntries(H.range({ q: 0, r: 0 }, 4).map((h) => [H.col(h), { t: 'stone' }]));
-  const under = Object.fromEntries((beside ? ['3,0', '4,0', '3,1'] : ['3,0']).map((k) => [k, { t: 'stone' }]));
+  const under = Object.fromEntries(cells.map((k) => [k, { t: 'stone' }]));
   const map = newMap({ id: 'stair', name: 'Stair', starts: [{ q: -1, r: 0 }],
     levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: ground }, { id: 'cellar', name: 'Cellar', z, tiles: under }],
     objects: [{ id: 'stair', def: 'ladder', name: 'Stair', level: 'ground', at: { q: 2, r: 0 }, state: 'there', to: { q: 3, r: 0, z } }],
@@ -50,6 +50,18 @@ test('the far end held by one who climbed first: the climb ends beside it', () =
   const p = s.entities.fighter.pos;
   assert.equal(p.z, -30);
   assert.equal(H.dist(p, { q: 3, r: 0 }), 1);
+});
+
+test('a creature the party does not know of on the only place beside the held far end is found, not refused', () => {
+  for (const lurking of [false, true]) {
+    const s = game({ shown: true, cells: ['3,0', '4,0'] });
+    s.entities.rogue.pos = { q: 3, r: 0, z: -30 };
+    const g = lurking ? goblin(s, { q: 4, r: 0, z: -30 }) : null;
+    if (g) s.entities[g].hidden = true;
+    ok(climb(s));
+    if (g) assert.ok(!s.entities[g].hidden, 'it is found');
+    else assert.deepEqual(s.entities.fighter.pos, { q: 4, r: 0, z: -30 });
+  }
 });
 
 test('refused: far from both ends and an unknown thing (the same words), a place named with it, a bad id', () => {
