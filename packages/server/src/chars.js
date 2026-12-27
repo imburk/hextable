@@ -5,14 +5,19 @@
 // rewind, takes back what was signed by appending `revoked`. A block once made is never changed or removed. Nothing here touches the game, and
 // nothing here throws into play.
 //
-//   table.chars[entityId] = { cid, start: { level }, base, n, points, shelf, blocks, in, keys, last, full?, unfit? }
-//     points  what is true now, oldest first: { i, fp, lv, e: [entries], seal }. `fp` is the character's facts after the action (lineage.js,
-//             factsOf), `lv` the level the history has come to, `seal` that the entries belong in a signed block.
-//     shelf   the points an undo took back, for a redo (or the undo of a rewind) to bring back.
+//   table.chars[entityId] = { cid, start: { level }, base, n, head, points, blocks, in, keys, last, full?, unfit? }
+//     points  a tree of what has happened, by number: { i, p, fp, lv, e: [entries], seal, o? }. `p` is the point before (0: none), `fp` the
+//             character's facts after the action (lineage.js, factsOf), `lv` the level the history had come to, `seal` that the entries belong in a
+//             signed block, `o` that the point is outside the undo history (a player who left) and is carried along when the DM goes back.
+//     head    the point the game is at. What truly stands is the way from the first point to it, and nothing else.
 //     in      for each block, the points whose entries it holds. A block with a point that no longer stands is owed a `revoked`.
-//     full    no more entries are taken (the file's limits); what is signed can still be taken back.
+//     full    a block did not fit (the file's limits); what is signed can still be taken back.
 //     unfit   a `revoked` that was owed cannot be appended: no file may be made from this record.
 // A record whose id a new character has taken (an undone creation) is kept under `<entityId>~<cid>`.
+//
+// Where a game is in its history is a position, not a set of facts: the same facts can follow from different things. tables.js hands each step of the
+// DM's undo history `at(table)`, the heads before the action (history.js keeps it as `ref`), and an undo, a redo or a rewind hands back the heads of
+// the state it went to (`moved`). The facts are only the check on that: where they disagree, the way is cut back to where they agree.
 import { randomBytes } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,8 +25,8 @@ import { blockHash, blockRules, blockText, entryProblem, factsOf, headOf, leftEn
 import { OFFICIAL_PUBLIC_KEY } from "./identity.js";
 
 export const MAX_RECORDS = 48;                      // records a table keeps (it holds twelve characters at once)
-const MAX_QUIET_POINTS = 200;                       // points with no entries, kept so that an undo can be followed
 const SPARE_BLOCKS = 10, SPARE_ENTRIES = 40;        // room left under the file's limits for `revoked`
+const ITEM_ENTRIES = 100, ITEM_BLOCKS = 30;         // room left beyond that for levels and XP: things bought, sold and used stop being written first
 export const HEADS_FILE = "char-heads.json";
 const HEADS_MOST = 20000;
 
@@ -69,14 +74,22 @@ function pcsOf(state) {
   }
   return out;
 }
-const count = (lists) => lists.reduce((n, p) => n + p.e.length, 0);
+const count = (points) => points.reduce((n, p) => n + p.e.length, 0);
 const blockEntries = (r) => r.blocks.reduce((n, b) => n + b.entries.length, 0);
-const chainLevel = (r) => r.points.at(-1)?.lv ?? r.start.level;
-const lastFp = (r) => r.points.at(-1)?.fp ?? r.base;
+const pointAt = (r, i) => own(r.points, i);
+// The way from the first point to `head`, oldest first. It ends whatever a damaged record links to.
+function pathOf(r, head = r.head) {
+  const out = [], seen = new Set();
+  for (let p = pointAt(r, head); p && !seen.has(p); p = pointAt(r, p.p)) { seen.add(p); out.push(p); }
+  return out.reverse();
+}
+const chainLevel = (r) => pointAt(r, r.head)?.lv ?? r.start.level;
+const lastFp = (r) => pointAt(r, r.head)?.fp ?? r.base;
+const isItem = (e) => e.kind === "item";
 const revokedOf = (r) => new Set(r.blocks.flatMap((b) => b.entries.filter((e) => e.kind === "revoked").map((e) => e.n)));
 // The numbers of the blocks that still say something.
 const liveOf = (r, gone = revokedOf(r)) => r.blocks.map((b, i) => i + 1).filter((n) => !gone.has(n) && r.blocks[n - 1].entries.some((e) => e.kind !== "revoked"));
-const owed = (r) => { const standing = new Set(r.points.map((p) => p.i)); return liveOf(r).filter((n) => r.in[n - 1].some((i) => !standing.has(i))); };
+const owed = (r) => { const standing = new Set(pathOf(r).map((p) => p.i)); return liveOf(r).filter((n) => r.in[n - 1].some((i) => !standing.has(i))); };
 
 export function createCharRecords({ identity, heads = null, now = Date.now, log = (line) => console.error(line) }) {
   const said = new Set();                           // one line for each thing that goes wrong, not one for every action
@@ -94,30 +107,34 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
       delete chars[spare];
     }
     t.chars = chars;
-    return (chars[id] = { cid: randomBytes(16).toString("base64url"), start: { level }, base: facts, n: 0, points: [], shelf: [], blocks: [], in: [], keys: {}, last: null });
+    return (chars[id] = { cid: randomBytes(16).toString("base64url"), start: { level }, base: facts, n: 0, head: 0, points: {}, blocks: [], in: [], keys: {}, last: null });
   }
   function retire(t, id) {
     const r = t.chars[id];
-    if (r.blocks.length) t.chars[`${id}~${r.cid}`] = r;
+    if (r.blocks.length || Object.keys(r.points).length) t.chars[`${id}~${r.cid}`] = r;
     delete t.chars[id];
   }
 
-  // One more point: what the character is now, and the entries that brought it there. `before`: its level and XP before the action.
-  function add(r, fp, entries, before, seal) {
+  // One more point after the head: what the character is now, and the entries that brought it there. `before`: its level and XP before the action.
+  // `outside`: true for a new point that no undo takes back, or the number that one carried along was first made under.
+  function add(r, fp, entries, before, seal, outside) {
+    const path = pathOf(r);
     let level = chainLevel(r), e = entries;
-    const has = r.points.some((p) => p.e.length);
+    const has = path.some((p) => p.e.length);
     if (e.length) {
       if (e[0].kind === "born" && has) e = [{ kind: "reset", from: level, to: e[0].level, basis: "dm" }, ...e.slice(1)];
       else if (!has && e[0].kind !== "born" && e[0].kind !== "joined" && before) e = [{ kind: "joined", level: before.level, xp: before.xp, from: "none", adjusted: 0 }, ...e];
       else if (has && before && before.level !== level) e = [{ kind: "reset", from: level, to: before.level, basis: "dm" }, ...e];          // a change nothing recorded
       if (!has && !r.blocks.length && (e[0].kind === "born" || e[0].kind === "joined")) r.start.level = e[0].level;
       e = e.filter((x) => !entryProblem(x) || (once(`an entry of kind "${x.kind}" could not be written`), false));
-      if (r.full || count(r.points) + count(r.shelf) + e.length > LINEAGE_LIMITS.entries - SPARE_ENTRIES) { r.full = true; e = []; }
+      const held = count(path), most = LINEAGE_LIMITS.entries - SPARE_ENTRIES;
+      if (held + e.length > most - ITEM_ENTRIES) e = e.filter((x) => !isItem(x));
+      if (held + e.length > most) { r.full = true; e = []; }
     }
     for (const x of e) level = x.kind === "born" || x.kind === "joined" ? x.level : x.kind === "levelUp" || x.kind === "reset" ? x.to : level;
-    r.points.push({ i: ++r.n, fp, lv: level, e, seal: seal && e.length > 0 });
-    const quiet = r.points.filter((p) => !p.e.length);
-    if (quiet.length > MAX_QUIET_POINTS) r.points.splice(r.points.indexOf(quiet[0]), 1);
+    const i = ++r.n;
+    r.points[i] = { i, p: r.head, fp, lv: level, e, seal: seal && e.length > 0, ...(outside !== undefined && { o: outside === true ? i : outside }) };
+    r.head = i;
   }
 
   // ---------- sealing ----------
@@ -146,23 +163,48 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
       if (!append(t, r, back.map((n) => ({ kind: "revoked", n })), head, [], true)) { r.unfit = "there is no room left to take a block back"; return once(`table ${t.code}: ${r.unfit}`); }
     }
     const covered = new Set(liveOf(r).flatMap((n) => r.in[n - 1]));
-    const waiting = r.points.filter((p) => p.e.length && !covered.has(p.i));
+    const waiting = pathOf(r).filter((p) => p.e.length && !covered.has(p.i));
     if (!waiting.some((p) => p.seal) || !r.last) return;
     const born = r.blocks[0]?.entries[0]?.kind === "born";              // said once, in the first block, revoked or not
-    const entries = waiting.flatMap((p) => p.e).filter((e) => !(born && e.kind === "born"));
-    if (!entries.length) return;
+    let entries = waiting.flatMap((p) => p.e).filter((e) => !(born && e.kind === "born"));
+    if (blockEntries(r) + entries.length > LINEAGE_LIMITS.entries - SPARE_ENTRIES - ITEM_ENTRIES) entries = entries.filter((e) => !isItem(e));
+    if (!entries.length || (entries.every(isItem) && r.blocks.length >= ITEM_BLOCKS)) return;
     if (!append(t, r, entries, { ...r.last, level: chainLevel(r) }, waiting.map((p) => p.i), false)) { r.full = true; return once(`table ${t.code}: a history is full; nothing more is signed for it`); }
     for (const p of waiting) p.seal = true;
   }
   const settleAll = (t) => { for (const r of Object.values(recordsOf(t) ?? {})) safely(t, () => settle(t, r)); };
 
   // ---------- what tables.js tells ----------
-  // An accepted action: `before` the game as it was (history.js, mark), `events` what `apply` returned. `redoGone`: the DM's redo list is empty.
-  function acted(t, before, events, { redoGone = false } = {}) {
+  // Where the histories stand: the head of each, by character id; undefined when none has one. For the undo history to keep.
+  function at(t) {
+    const out = {};
+    safely(t, () => { for (const r of Object.values(recordsOf(t) ?? {})) if (r?.head) out[r.cid] = r.head; });
+    return Object.keys(out).length ? out : undefined;
+  }
+  // Drop the points nothing can come back to: `refs` are the places the undo history still holds (`history.refs()`).
+  function keep(t, refs = []) {
+    safely(t, () => {
+      for (const [key, r] of Object.entries(recordsOf(t) ?? {})) safely(t, () => {
+        const heads = new Set([r.head, ...refs.map((x) => own(x, r.cid))]);
+        const needed = (p) => heads.has(p.i) || p.e.length > 0 || p.o !== undefined;
+        const live = new Set();
+        for (const h of heads) for (let p = pointAt(r, h); p && !live.has(p); p = pointAt(r, p.p)) live.add(p);
+        for (const p of live) {                       // a point that says nothing and that nothing goes back to is stepped over
+          if (!needed(p)) continue;
+          let q = pointAt(r, p.p);
+          for (const seen = new Set(); q && !needed(q) && !seen.has(q); q = pointAt(r, q.p)) seen.add(q);
+          p.p = q?.i ?? 0;
+        }
+        for (const [i, p] of Object.entries(r.points)) if (!live.has(p) || !needed(p)) delete r.points[i];
+        if (key.includes("~") && !r.blocks.length && !Object.keys(r.points).length) delete t.chars[key];
+      });
+    });
+  }
+  // An accepted action: `before` the game as it was (history.js, mark), `events` what `apply` returned.
+  function acted(t, before, events) {
     safely(t, () => {
       const chars = recordsOf(t);
       if (!chars) return;
-      if (redoGone) for (const r of Object.values(chars)) if (isRec(r)) r.shelf = [];
       const was = pcsOf(before), is = pcsOf(t.state);
       const conclusion = events.some((e) => e?.type === "conclusion");
       for (const id of new Set([...was.keys(), ...is.keys()])) safely(t, () => {
@@ -186,26 +228,45 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
       settleAll(t);
     });
   }
-  // The DM's undo, redo or rewind: `before` the game as it was, the table's now what it was put back to. `forward`: a redo, or the undo of a rewind.
-  // The points are moved to where the character's facts are again; `settle` appends the `revoked` blocks, and signs again what still stands.
-  function moved(t, before, { forward = false, rewind = false } = {}) {
+  // What no undo takes back, carried to where the head now is: a player who left has left. `p` is the point as it was made.
+  function carry(r, p, c) {
+    const f = factsOf(c);
+    if (p.p === r.head && p.fp === f.key) r.head = p.i;                  // nothing under it changed: the point itself stands
+    else if (c?.sheet) add(r, f.key, [leftEntry(c)], f, true, p.o);      // said again, with what the character has now
+    else add(r, f.key, [{ kind: "left", level: chainLevel(r), xp: 0, coins: 0, kept: [], stayed: [] }], null, true, p.o);
+  }
+  // The DM's undo, redo or rewind has happened: `ref` is where the histories stood in the state the game went to, `refs` what the history now holds.
+  // Each head moves there; `settle` appends the `revoked` blocks, and signs again what still stands.
+  function moved(t, ref, refs = []) {
     safely(t, () => {
       const chars = recordsOf(t);
       if (!chars) return;
-      const was = pcsOf(before), is = pcsOf(t.state);
-      for (const [id, r] of Object.entries(chars)) safely(t, () => {
-        if (rewind) r.shelf = [];                                        // a rewind empties the redo list
-        if (id.includes("~")) return;
-        const cur = factsOf(is.get(id) ?? null).key;
-        if (is.get(id)?.sheet) r.last = headOf(is.get(id));
-        if (factsOf(was.get(id) ?? null).key === cur) return;
-        let back = r.points.findLastIndex((p) => p.fp === cur);
-        const known = back >= 0 || r.base === cur, ahead = r.shelf.findIndex((p) => p.fp === cur);
-        if (ahead >= 0 && (forward || !known)) r.points.push(...r.shelf.splice(0, ahead + 1));
-        else if (known || !forward) r.shelf.unshift(...r.points.splice(back + 1));       // not known at all: from before the record began
+      const is = pcsOf(t.state);
+      const target = (r) => { const i = own(ref, r.cid); return Number.isInteger(i) && pointAt(r, i) ? i : 0; };
+      // Under an id that has had two characters, the one that stands after this is the id's record.
+      for (const key of Object.keys(chars)) safely(t, () => {
+        const r = chars[key], [id, cid] = key.split("~");
+        if (cid === undefined || !target(r)) return;
+        const now = own(chars, id);
+        if (now && target(now)) return;
+        delete chars[key];
+        if (now) chars[`${id}~${now.cid}`] = now;
+        chars[id] = r;
+      });
+      for (const [key, r] of Object.entries(chars)) safely(t, () => {
+        const current = !key.includes("~"), c = current ? is.get(key) ?? null : null;
+        if (c?.sheet) r.last = headOf(c);
+        let head = target(r);
+        if (head === r.head) return;
+        if (current) { const fp = factsOf(c).key; head = pathOf(r, head).findLast((p) => p.fp === fp)?.i ?? 0; }      // the facts are the check
+        const outside = pathOf(r).filter((p) => p.o !== undefined);
+        r.head = head;
+        const there = new Set(pathOf(r).map((p) => p.o));
+        for (const p of outside) if (!there.has(p.o)) carry(r, p, c);
       });
       settleAll(t);
     });
+    keep(t, refs);
   }
   // A player (their member id) left the table for good: the histories of their characters say so. Asked before the characters are released.
   function left(t, user) {
@@ -215,10 +276,18 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
         if (!c.sheet || !r) return;
         r.last = headOf(c);
         const f = factsOf(c);
-        add(r, f.key, [leftEntry(c)], f, true);
+        add(r, f.key, [leftEntry(c)], f, true, true);
       });
       settleAll(t);
     });
+  }
+
+  // What a record says stands: `signed` in blocks no `revoked` has taken back, `waiting` for one. For the DM's eyes and for tests.
+  function standing(t, id) {
+    const r = own(t.chars, id);
+    if (!r) return { signed: [], waiting: [] };
+    const live = liveOf(r), covered = new Set(live.flatMap((n) => r.in[n - 1]));
+    return structuredClone({ signed: live.flatMap((n) => r.blocks[n - 1].entries), waiting: pathOf(r).filter((p) => !covered.has(p.i)).flatMap((p) => p.e) });
   }
 
   // What a file of this character would carry from this table: { cid, blocks, keys }, or null when there is none that tells the truth (nothing
@@ -234,5 +303,5 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
     return { ...r, continued: r.verdict !== "broken" && heads?.check(file) === "elsewhere" };
   }
 
-  return { acted, moved, left, fileFields, judge };
+  return { at, keep, acted, moved, left, standing, fileFields, judge };
 }

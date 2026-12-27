@@ -12,6 +12,7 @@ export const KEY_FILE = "server-key.json";
 // The project's own public key (base64, 32 bytes), whose signatures alone read `official` (Decision 4). The owner has not made one, so no key is official.
 export const OFFICIAL_PUBLIC_KEY = "";
 
+const STALE_MS = 10 * 60 * 1000;                                       // a temporary key file this old belongs to no server that is still starting
 const NO_HARD_LINKS = ["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV"];
 const why = (err) => String(err?.code ?? "unreadable").slice(0, 40);
 class Refused extends Error {}
@@ -75,12 +76,16 @@ const without = (problem) => Object.freeze({ keyId: null, publicKey: null, probl
 export function loadIdentity({ dir, log = (line) => console.error(line) } = {}) {
   const path = join(dir, KEY_FILE);
   try {
-    // A temporary file left by a stop in the middle of writing holds a key that is in no use.
-    try { for (const n of readdirSync(dir)) if (n.startsWith(`${KEY_FILE}.`) && n.endsWith(".tmp")) rmSync(join(dir, n), { force: true }); } catch { /* the write below says why */ }
+    // A temporary file left by a stop in the middle of writing holds a key that is in no use. A new one may be another process's, about to be linked.
+    try {
+      for (const n of readdirSync(dir)) if (n.startsWith(`${KEY_FILE}.`) && n.endsWith(".tmp") && Date.now() - statSync(join(dir, n)).mtimeMs > STALE_MS) rmSync(join(dir, n), { force: true });
+    } catch { /* the write below says why */ }
     let key = readKey(path, log);
     if (!key) {
-      try { writeKey(dir, path); } catch (err) { throw new Refused(`${KEY_FILE} could not be written (${why(err)})`); }
-      key = readKey(path, log);                                        // signing is only ever with a key read back from the disk
+      let failed = null;
+      try { writeKey(dir, path); } catch (err) { failed = why(err); }
+      key = readKey(path, log);                                        // signing is only ever with a key read back from the disk, ours or another's
+      if (!key && failed) throw new Refused(`${KEY_FILE} could not be written (${failed})`);
       if (!key) throw new Refused(`${KEY_FILE} could not be saved`);
     }
     const { privateKey, publicKey, keyId } = key;

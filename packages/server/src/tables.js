@@ -12,7 +12,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 // called only inside the "scoped engine" block of createTables, which lends the table's homebrew to every call.
 import { ACTION_TYPES, apply as rawApply, recall as rawRecall } from "../../rules/src/engine.js";
 import { diff, snapshot } from "../../rules/src/patch.js";
-import { createHistory, describeStep as rawDescribeStep, mark, REWIND_LABELS, undoable } from "../../rules/src/history.js";
+import { createHistory, describeStep as rawDescribeStep, mark, undoable } from "../../rules/src/history.js";
 import { capTimeline, TIMELINE_CAP } from "../../rules/src/timeline.js";
 import { migrate as rawMigrate, VERSION } from "../../rules/src/migrate.js";
 import { isKeyed, keyedRng } from "../../rules/src/rng.js";
@@ -1243,6 +1243,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // A crossing into a place nobody has visited (spec C4, decision 7) asks `ctx.nodeMap` for the pack's map of it, any action may end in
         // one. The maps lent are kept with the journal line, so a replay is lent the same ones (journal.js, `maps`) and the record is exact.
         const lent = {};
+        const at = records?.at(table);        // where the characters' histories stand before the action (chars.js)
         const nodeMap = (id) => { const m = nodeMapOf(table.state, id, atlasOf(table)); if (m !== undefined) lent[id] = structuredClone(m); return m; };
         try {
           res = engine.apply(table, table.state, filled, { role: me.role, userId: me.id, nodeMap });
@@ -1252,11 +1253,15 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
           return error("The table couldn't make sense of that action.");   // malformed input, not a rules refusal
         }
         if (!res.ok) { bump(refusalCount, filled?.type); return error(res.error); }
+        // The characters' histories (chars.js, portable-characters.md): kept beside the game in the table's save, sent to nobody. Before the undo
+        // history is told, which keeps where they stood before the action and, for a rest's pin, where they stand after it.
+        if (action.type !== "ping") records?.acted(table, was.tree, res.events);
         if (before) {
           // The timeline is capped here, not in apply(); what is dropped goes in the undo step so undo is exact.
           const dropped = capTimeline(table.state.timeline, timelineCap);
-          undoOf(table).record(before, table.state, engine.describeStep(table, filled, res.events, before, table.state), dropped);
-          undoOf(table).track(filled, res.events, before, table.state);
+          undoOf(table).record(before, table.state, engine.describeStep(table, filled, res.events, before, table.state), dropped, at);
+          undoOf(table).track(filled, res.events, before, table.state, { before: at, after: records?.at(table) });
+          records?.keep(table, undoOf(table).refs());
           dirtyHistory.add(table.code);
         }
         // Journalled after the timeline is capped, so its hash is of the state the table now holds. A ping that changed nothing is not journalled.
@@ -1264,8 +1269,6 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // The answer or the end of a question a gone seat's hero waited on frees the hero now (releaseSeatless); its `released` event goes out with this action's.
         const freed = settle(table, false);
         if (freed.length) res.events = res.events.concat(freed);
-        // The characters' histories (chars.js, portable-characters.md): kept beside the game in the table's save, sent to nobody.
-        if (action.type !== "ping") records?.acted(table, was.tree, res.events, { redoGone: !!before && !undoOf(table).listRedo().length });
         // A ping is no activity that keeps a table awake and nothing of it is kept, so it is neither touched nor saved, unless the passes that
         // follow every action changed the game (a tile made out under the light rule, say): then it is saved like any other change.
         if (action.type !== "ping" || JSON.stringify({ ...table.state, timeline: null }) !== pingWas) { touch(table); save(table); }
@@ -1280,13 +1283,12 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (me.role !== "dm") return error(`Only the DM can ${kind}.`);
         const can = kind === "undo" ? undoOf(table).list().length : undoOf(table).listRedo().length;
         const ticket = can ? journal.before(table) : null;       // nothing to take back writes nothing
-        const was = records && can ? mark(table.state).tree : null;
-        const step = undoOf(table)[kind](table.state);
+        const step = undoOf(table)[kind](table.state, records?.at(table));
         if (!step) return error(`Nothing to ${kind}.`);
         journal.restored(ticket, kind, { role: me.role, uid: me.id });
         resyncPacks(table);
         dirtyHistory.add(table.code);
-        records?.moved(table, was, { forward: kind === "redo" || Object.values(REWIND_LABELS).includes(step.label) });
+        records?.moved(table, step.ref, undoOf(table).refs());
         save(table);
         tellUndo(table);
         resend(table, { dm: { type: done, label: step.label }, players: step.shown ? { type: done, label: step.shown } : null });
@@ -1302,13 +1304,12 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       const to = msg.to;
       if (to !== "fight" && to !== "rest") return error("Rewind to the start of the fight or to the last rest.");
       const ticket = undoOf(table).pins()[to] ? journal.before(table) : null;
-      const was = records && undoOf(table).pins()[to] ? mark(table.state).tree : null;
-      const step = undoOf(table).rewind(table.state, to);
+      const step = undoOf(table).rewind(table.state, to, records?.at(table));
       if (!step) return error(to === "fight" ? "No fight to go back to." : "No rest to go back to.");
       journal.restored(ticket, "rewind", { role: me.role, uid: me.id, to });
       resyncPacks(table);
       dirtyHistory.add(table.code);
-      records?.moved(table, was, { rewind: true });
+      records?.moved(table, step.ref, undoOf(table).refs());
       touch(table);
       save(table);
       tellUndo(table);

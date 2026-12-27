@@ -1,7 +1,8 @@
 // The server's identity (#2234; docs/specs/portable-characters.md, Decision 4, review points 4 and 14). Every key here is made by the test, when it runs.
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createPublicKey, verify } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -28,12 +29,32 @@ test("the key is made once, for its owner alone, and read again after that", asy
   assert.deepEqual(readdirSync(dir), [KEY_FILE], "no temporary file is left");
   if (posix) assert.equal(statSync(join(dir, KEY_FILE)).mode & 0o777, 0o600);
   const before = readFileSync(join(dir, KEY_FILE), "utf8");
-  writeFileSync(join(dir, `${KEY_FILE}.abc.tmp`), "a write that was cut short");
+  const tmp = join(dir, `${KEY_FILE}.abc.tmp`), long = new Date(Date.now() - 3_600_000);
+  writeFileSync(tmp, "a write that was cut short");
+  utimesSync(tmp, long, long);
   const b = loadIdentity({ dir });
   assert.deepEqual([b.keyId, b.publicKey, b.problem], [a.keyId, a.publicKey, null]);
   assert.equal(readFileSync(join(dir, KEY_FILE), "utf8"), before);
   assert.deepEqual(readdirSync(dir), [KEY_FILE]);
   assert.ok(signs(b, "a block"));
+});
+
+test("a temporary file just written is another starting process's, and is left to it", () => {
+  const dir = folder(), tmp = join(dir, `${KEY_FILE}.abc.tmp`);
+  writeFileSync(tmp, "half a key");
+  assert.match(loadIdentity({ dir }).keyId, /^[0-9a-f]{16}$/);
+  assert.ok(existsSync(tmp));
+});
+
+test("processes starting together on an empty folder all get the one key", async () => {
+  const url = new URL("../src/identity.js", import.meta.url).href;
+  for (let round = 0; round < 6; round++) {
+    const dir = folder(), at = Date.now() + 250;
+    const code = `const { loadIdentity } = await import(${JSON.stringify(url)}); while (Date.now() < ${at}); process.stdout.write(String(loadIdentity({ dir: ${JSON.stringify(dir)} }).keyId));`;
+    const ids = await Promise.all(Array.from({ length: 4 }, () => new Promise((done, failed) => execFile(process.execPath, ["--input-type=module", "-e", code], (err, out) => (err ? failed(err) : done(out))))));
+    assert.match(ids[0], /^[0-9a-f]{16}$/);
+    assert.deepEqual(ids, [ids[0], ids[0], ids[0], ids[0]]);
+  }
 });
 
 test("nothing handed out holds the private key, and GET /api/server's answer is the public key and id alone", () => {

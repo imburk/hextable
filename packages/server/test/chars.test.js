@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { PREGEN_SHEETS } from "../../rules/src/content/index.js";
 import { LINEAGE_LIMITS, verifyChain } from "../../rules/src/lineage.js";
+import { createHistory } from "../../rules/src/history.js";
 import { createCharRecords, createHeads, HEADS_FILE, MAX_RECORDS } from "../src/chars.js";
 import { KEY_FILE, loadIdentity } from "../src/identity.js";
 import { createTables } from "../src/tables.js";
@@ -262,7 +263,7 @@ test("the record stays within a file's limits however often the DM goes back and
   const r = rec(w, "fighter");
   assert.ok(r.blocks.length <= LINEAGE_LIMITS.blocks, `${r.blocks.length} blocks`);
   assert.ok(r.blocks.reduce((n, b) => n + b.entries.length, 0) <= LINEAGE_LIMITS.entries);
-  assert.ok(r.points.length + r.shelf.length <= 250);
+  assert.ok(Object.keys(r.points).length <= 8, `${Object.keys(r.points).length} points`);
   assert.ok(r.full && !r.unfit);
   assert.ok(JSON.stringify(w.t.chars).length < 100_000);
   // What it gives out still tells the truth: the level it has no room to sign again reads as the player's own word, and the chain holds.
@@ -316,6 +317,91 @@ test("the list of newest blocks is bounded", () => {
   assert.equal(Object.keys(JSON.parse(readFileSync(join(dir, HEADS_FILE), "utf8"))).length, 3);
 });
 
+// ---------- the record follows where the game is in its history, not what its facts look like ----------
+const live = (w, id) => { const s = w.records.standing(w.t, id); return [...s.signed, ...s.waiting].map((e) => e.kind).filter((k) => k !== "revoked"); };
+
+test("a rewind, a new step, and two undos bring back what was signed and then rewound", async () => {
+  const w = world();
+  fight(w);
+  w.must({ type: "conclusion", publish: true });
+  up(w, "fighter");
+  w.send(w.dm, { t: "rewind", to: "fight" });
+  w.must({ type: "advanceTime", minutes: 1 });
+  w.undo();
+  w.undo();                                                            // the rewind itself
+  assert.equal(w.t.state.entities.fighter.level, 2);
+  assert.deepEqual(live(w, "fighter"), ["joined", "xp", "levelUp"]);
+  assert.equal((await read(w, "fighter")).level, 2);
+});
+
+test("undoing what came before a player left takes that back, and left stands", async () => {
+  const w = world();
+  w.act(w.player, { type: "claim", entity: "fighter" });
+  fight(w);
+  w.must({ type: "conclusion", publish: true });
+  w.player.say({ t: "leave" });
+  assert.deepEqual(live(w, "fighter"), ["joined", "xp", "left"]);
+  w.undo();
+  assert.deepEqual(live(w, "fighter"), ["joined", "left"]);
+  assert.equal(rec(w, "fighter").blocks.at(-1).entries.at(-1).xp, w.t.state.entities.fighter.xp ?? 0);
+  await read(w, "fighter");
+  w.redo();
+  assert.deepEqual(live(w, "fighter"), ["joined", "xp", "left"]);
+  await read(w, "fighter");
+});
+
+test("an undo of something that came before a player left, and changed nothing of theirs, writes nothing", () => {
+  const w = world();
+  w.act(w.player, { type: "claim", entity: "fighter" });
+  up(w, "fighter");
+  w.must({ type: "advanceTime", minutes: 1 });
+  w.player.say({ t: "leave" });
+  const n = rec(w, "fighter").blocks.length;
+  w.undo();
+  assert.equal(rec(w, "fighter").blocks.length, n);
+});
+
+test("what was given and taken back is not signed after a rewind to before it, though the facts look the same", async () => {
+  const w = world();
+  up(w, "rogue");
+  w.must({ type: "startEncounter", center: { ...w.t.state.entities.fighter.pos } });
+  w.must({ type: "give", actor: "fighter", item: "ring-of-protection" });
+  w.must({ type: "give", actor: "fighter", item: w.t.state.entities.fighter.sheet.items.at(-1).id, take: true });
+  w.must({ type: "endEncounter" });
+  w.send(w.dm, { t: "rewind", to: "fight" });
+  up(w, "fighter");
+  assert.deepEqual(rec(w, "fighter").blocks.at(-1).entries.map((e) => e.kind), ["joined", "levelUp"]);
+  await read(w, "fighter");
+});
+
+test("the undo history keeps where the records stood over a table's eviction", async () => {
+  const dir = folder(), identity = loadIdentity({ dir }), w = world({ identity });
+  up(w, "fighter");
+  up(w, "fighter");
+  const table = JSON.parse(JSON.stringify(w.t)), kept = JSON.parse(JSON.stringify(w.tables.exportHistory(w.code)));
+  const h = createHistory();
+  assert.ok(h.restore(kept));
+  assert.deepEqual(h.refs(), [{ [table.chars.fighter.cid]: 1 }]);
+  const step = h.undo(table.state);
+  createCharRecords({ identity, now: () => DAY }).moved(table, step.ref, h.refs());
+  assert.equal(table.chars.fighter.head, 1);
+  assert.equal(table.chars.fighter.blocks.at(-1).entries[0].kind, "revoked");
+});
+
+test("things bought, sold and used stop being written before levels do", async () => {
+  const w = world();
+  up(w, "fighter");
+  for (let i = 0; i < 320; i++) {
+    w.must({ type: "give", actor: "fighter", item: "rope" });
+    w.must({ type: "give", actor: "fighter", item: "rope", take: true });
+  }
+  up(w, "fighter");
+  const r = rec(w, "fighter");
+  assert.ok(r.blocks.reduce((n, b) => n + b.entries.length, 0) <= 260 + 1);
+  assert.equal(r.blocks.at(-1).entries.at(-1).kind, "levelUp");
+  assert.equal((await read(w, "fighter")).level, 3);
+});
+
 // ---------- a player who leaves with a character in a place that is parked ----------
 test("a player who leaves while their character is elsewhere is still recorded", () => {
   const w = world();
@@ -356,6 +442,11 @@ test("the server: the key and the record are kept over a restart, a save from be
   const info = async () => (await fetch(`http://localhost:${s.port}/api/server`)).json();
   const first = await info();
   assert.deepEqual(Object.keys(first).sort(), ["keyId", "publicKey", "v"]);
+  for (const path of [KEY_FILE, `data/${KEY_FILE}`, `api/${KEY_FILE}`, `api/server/${KEY_FILE}`, `shared/${KEY_FILE}`, `%2e%2e/${KEY_FILE}`, `..%2f${KEY_FILE}`, `..%2fdata%2f${KEY_FILE}`, `shared/..%2f..%2f${KEY_FILE}`, `%2e%2e%2f%2e%2e%2f${KEY_FILE}`]) {
+    const res = await fetch(`http://localhost:${s.port}/${path}`);
+    assert.equal(res.status, 404, path);
+    assert.ok(!(await res.text()).includes("privateKey"), path);
+  }
   assert.match(s.stdout(), new RegExp(`server key ${first.keyId}`));
   let dm = await talk(s.port, { t: "host", name: "Dana" });
   const { code, token } = await dm.until((m) => m.t === "welcome");
