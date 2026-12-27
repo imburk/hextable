@@ -1,6 +1,6 @@
 // My characters (issue #308; docs/specs/portable-characters.md, Decision 1, option C): a list of characters kept in this browser,
 // each one a character file the player can export and import, and the lobby's party step for a solo game. The first slice only:
-// the file has no keys and no signed blocks, and nothing here decides a rule. A sheet is the `derive.js` sheet; `validate` says
+// nothing here makes keys or signs blocks (a file's own are kept, for the level meter, levelmeter.js), and nothing here decides a rule. A sheet is the `derive.js` sheet; `validate` says
 // whether the engine would play it, and every file and every stored entry is checked with it before it is used (a file is never trusted).
 // The top half of this module is pure (no page, no storage) so a test can run it; `initMyCharacters` is the part that draws.
 import { validate, classesOf, levelOf, derive, mod } from './shared/derive.js';
@@ -10,6 +10,8 @@ import { pack } from './shared/content/srd52/pack.js';
 import { openBuild } from './buildsheet.js';
 import { startBar } from './startflow.js';
 import { initImport } from './importfg.js';
+import { historyProblem } from './shared/lineage.js';
+import { levelMeter } from './levelmeter.js';
 
 // Where My characters is reached from in the lobby (the party step of a new solo game): the first name of every trail on these pages.
 export const ROOT = 'New solo game';
@@ -74,7 +76,8 @@ export const fileName = (f) => `${(f.sheet.name || 'character').trim().toLowerCa
 export const fileText = (f) => JSON.stringify(f, null, 1);
 
 // Read the text of a file the player chose. Never throws. { ok, problems, notes, file }: `file` is rebuilt from the parts that were checked, so
-// nothing else in the text is carried along. Signed blocks and keys are not read in this version (they are dropped and a note says so).
+// nothing else in the text is carried along. Signed blocks and keys of the shape lineage.js writes are kept, for the level meter to read; anything
+// else in their place is dropped and a note says so. Nothing here checks a signature.
 export function parseFile(text) {
   const bad = [], notes = [];
   if (typeof text !== 'string') return { ok: false, problems: ['That is not a text file.'], notes, file: null };
@@ -99,9 +102,12 @@ export function parseFile(text) {
     }
   }
   if (bad.length) return { ok: false, problems: bad, notes, file: null };
-  if ((o.blocks?.length ?? 0) || Object.keys(o.keys ?? {}).length) notes.push('Signed records in the file were not read: this version keeps the sheet and where it started only.');
-  if (b.by === 'table') notes.push('The file says a table made this character. That is not checked here, so it counts as made by the player.');
+  const blocks = o.blocks ?? [], keys = o.keys ?? {}, signed = !historyProblem(blocks, keys) && blocks.length > 0;
+  if (!signed && (o.blocks?.length || Object.keys(keys).length)) notes.push('The signed records in the file could not be read and were left out.');
+  // With no signed record, "a table made this" is only the file's say. With one, the meter holds the file's word to it.
+  if (!signed && b.by === 'table') notes.push('The file says a table made this character. Nothing signed says so, so it counts as made by the player.');
   const file = makeFile(o.sheet, { how: b.how, cid: o.cid, level: b.level });
+  if (signed) { file.blocks = structuredClone(blocks); file.keys = structuredClone(keys); file.born.by = b.by; }
   file.edits = edits.slice(-LIMITS.edits);
   return { ok: true, problems: [], notes, file };
 }
@@ -340,7 +346,7 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
         ? el('form', { class: 'mc-rename', onsubmit: (ev) => { ev.preventDefault(); const r = renameFile(list, f.cid, ev.target.elements.name.value); renaming = null; if (commit(r)) { msg = ''; notes = []; } drawParty(); drawManager(); } },
           el('input', { type: 'text', name: 'name', value: f.sheet.name, maxLength: 40, 'aria-label': `New name for ${f.sheet.name}`, autocomplete: 'off' }), el('button', { type: 'submit', text: 'Save name' }), el('button', { type: 'button', class: 'quiet', text: 'Cancel', onclick: () => { renaming = null; drawManager(); } }))
         : el('strong', { text: f.sheet.name });
-      return el('li', { class: 'mc-row', 'data-cid': f.cid }, title, el('small', { class: 'note', text: levelLine(f) }), scoresLine(f.sheet) ? el('small', { class: 'note mc-scores', text: `Scores: ${scoresLine(f.sheet)}` }) : null, bad(f) ? el('small', { class: 'note mc-bad', text: `Cannot be played: ${bad(f)}` }) : null,
+      return el('li', { class: 'mc-row', 'data-cid': f.cid }, title, el('small', { class: 'note', text: levelLine(f) }), scoresLine(f.sheet) ? el('small', { class: 'note mc-scores', text: `Scores: ${scoresLine(f.sheet)}` }) : null, bad(f) ? el('small', { class: 'note mc-bad', text: `Cannot be played: ${bad(f)}` }) : null, levelMeter(el, f),
         el('div', { class: 'row' },
           ...(chooser ? [b('offer', 'Offer to the DM', () => offer(f.sheet), bad(f) ? `Cannot be played: ${bad(f)}` : '')] : []),
           b('edit', 'Edit', () => openBuild({ mode: 'mine', sheet: f.sheet, cid: f.cid, trail: [chooser ? 'Bring a character' : ROOT, 'Characters', `Edit ${f.sheet.name}`], onSave: (sheet) => { const r = editFile(list, f.cid, sheet); if (!commit(r)) return msg; msg = `${sheet.name} was saved.`; notes = []; drawParty(); drawManager(); return ''; } }), edit),

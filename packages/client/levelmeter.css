@@ -1,0 +1,32 @@
+/* The level meter (levelmeter.js, issue #2235). Twenty segments; each kind has its own shape or pattern, so none is told apart by colour alone. Colours are the theme's tokens. */
+.lm { display: grid; gap: 4px; min-width: 0; font-size: 13px; }
+.lm:empty { display: none; }
+.lm p { margin: 0; }
+.lm-summary { color: var(--ink); }
+.lm-grade, .lm-now, .lm-note { color: var(--muted); }
+.lm-note { border-left: 3px solid var(--bad); padding-left: 6px; }
+.lm-bar { display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); gap: 2px; padding-bottom: 9px; }
+.lm-seg { display: block; position: relative; box-sizing: border-box; height: 20px; min-width: 0; }
+/* not reached: a flat line along the foot */
+.lm-empty { background: linear-gradient(var(--muted), var(--muted)) bottom / 100% 2px no-repeat; opacity: .55; }
+/* arrived: a plain fill, half as tall */
+.lm-arrived { background: linear-gradient(var(--accent), var(--accent)) bottom / 100% 50% no-repeat; }
+.lm-here, .lm-official, .lm-trusted { background: var(--accent); }
+/* the official server's seal: a ringed dot */
+.lm-official::before { content: ''; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; box-sizing: border-box; border: 2px solid var(--accent-ink); border-radius: 50%; }
+/* a trusted server's tick */
+.lm-trusted::before { content: ''; position: absolute; left: 50%; top: 45%; width: 4px; height: 9px; margin: -5px 0 0 -2px; box-sizing: border-box; border: solid var(--accent-ink); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.lm-unknown { border: 2px dashed var(--ink); }
+.lm-granted { border: 1px solid var(--ink); background: repeating-linear-gradient(45deg, var(--ink) 0 2px, transparent 2px 5px); }
+.lm-self { border: 2px dotted var(--ink); }
+/* broken: grey, with a cross */
+.lm-broken { background: linear-gradient(to top right, transparent calc(50% - 1px), var(--ink) 50%, transparent calc(50% + 1px)), linear-gradient(to bottom right, transparent calc(50% - 1px), var(--ink) 50%, transparent calc(50% + 1px)), var(--line); }
+/* the notch: a point under the level it was created at */
+.lm-bar .lm-notch::after { content: ''; position: absolute; left: 50%; top: 100%; margin: 2px 0 0 -5px; border: 5px solid transparent; border-top: 0; border-bottom: 7px solid var(--ink); }
+.lm-bar .lm-unknown.lm-notch::after, .lm-bar .lm-self.lm-notch::after { margin-top: 4px; }
+.lm-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; color: var(--muted); }
+.lm-legend li { display: flex; align-items: center; gap: 8px; }
+.lm-legend .lm-seg { flex: 0 0 16px; }
+.lm-words { min-width: 0; }
+.lm-details > summary { line-height: 44px; cursor: pointer; color: var(--ink); }
+.lm-details ul { margin: 0; padding-left: 18px; color: var(--muted); }

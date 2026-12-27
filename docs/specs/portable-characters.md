@@ -1285,6 +1285,19 @@ change. What was settled where the spec was silent, or where the game has moved 
 - **The fork check** is `createHeads(...).check(file)`, and `judge(file)` returns `verifyChain`'s answer with `continued`; nothing calls them until the offer (P5).
 - **Not built:** the DM's trust tick and the operator's `TRUSTED_KEYS` (`judge` takes `trusted`), the offer and `take` messages, the send-off.
 
+## Build notes: P7, the level meter (#2235)
+
+`packages/client/levelmeter.js` (words in `WORDS`, the pure `meterModel`, the drawing) and `levelmeter.css`; on each card in My characters. Settled where Decision 6 was silent:
+
+- **My characters keeps a file's history.** `parseFile` now keeps `blocks` and `keys` that pass `historyProblem` (and then `born.by` as written, which the meter holds against the
+  first block). Records of another shape are still left out with a note. A duplicate is a new character and carries none.
+- **The device vouches for nobody.** It holds no server's key and trusts none, so a signed file reads "Signed by a server nobody here knows" there. A screen at a table passes
+  `own`, `trusted` and `official` to `readMeter`.
+- **A file with no signed block** is not an error: it is `self-reported`, and the meter says the player says so.
+- **Words added to the table:** one grade sentence for each verdict (`none` is "No history."), "Its entries do not add up." for a signed chain that is inconsistent, and a line for a device that cannot check signatures.
+- **Shapes:** arrived is a half-height fill (so it differs from "signed here" without colour), not reached is a flat line along the foot, and the notch is a point under the bar.
+  The legend under the bar names each kind that is there with its levels, without a tap. Details (each block) is for the owner; at a table the summary alone is for everyone (P8).
+
 ## Adventure modules
 
 An adventure module presets `characters`, `level` and `takeaway` and offers its pregens as the DM's stable: see [adventure-module.md](adventure-module.md) (Decision 3, and item 5 of "Where this spec changes or meets existing specs").
