@@ -14,14 +14,16 @@ import { twin } from "./twin.js";
 const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name === name);
 const AT = { q: -1, r: 0 }, AWAY = { q: -9, r: 0 };
 const spawn = (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: AWAY, name: "Lurker", hidden: true }); const o = byName(w, "Lurker"); w.lurker = o.id; return o; };
-const lurker = (w) => {
+const lurker = (who) => (w) => {
   const o = spawn(w);
   Object.assign(o, { pos: { ...AT, z: 0 }, side: "wild", dice: { kinds: ["check"] } });
+  if (who === "dead") { o.hp = 0; o.dead = true; }
   assert.ok(unknown(w.state, o), "the party does not know of it");
 };
 const burn = (w) => { delete w.state.entities[spawn(w).id]; };
 
-test("the time left tells a player nothing of a question put to the DM about a creature of the DM's", () => {
+// The hidden thing is the creature, alive or dead; the other world has none (gone).
+for (const who of ["alive", "dead"]) test(`the time left tells a player nothing of a question put to the DM about a creature of the DM's (${who})`, () => {
   let time = null;
   const res = twin({
     players: ["Pat", "Sam"],
@@ -40,7 +42,7 @@ test("the time left tells a player nothing of a question put to the DM about a c
     },
     steps: [
       { by: "Pat", act: { type: "diceFrom", actor: "fighter", kinds: ["check"] } },
-      // The hidden creature's own roll: a question for the DM alone, or (with none there) a refusal the DM alone hears.
+      // The hidden creature's own roll: a question for the DM alone, or (dead, or none there) a refusal the DM alone hears.
       { by: "dm", allowError: true, act: (w) => ({ type: "check", actor: w.lurker, skill: "stealth" }) },
       (w) => { w.dmAsked = w.state.pending?.ask?.kind === "dice" ? structuredClone(w.state.pending) : null; w.timers = w.time.timers; w.time.pass(600_000); w.still = w.state.pending?.n ?? null; },
       { by: "Pat", send: { t: "sync" } },
@@ -54,14 +56,17 @@ test("the time left tells a player nothing of a question put to the DM about a c
       { by: "Sam", send: { t: "sync" } },
       (w) => { w.time.pass(40_000); assert.equal(w.state.pending, undefined, "it lapsed"); },
     ],
-  }, { hide: lurker, plain: burn });
+  }, { hide: lurker(who), plain: burn });
   const hidden = res.hidden, plain = res.plain;
-  // The hidden case happened: the DM was asked for the creature's dice, ran no clock over it, and ten minutes later the question still waited.
-  assert.ok(hidden.w.dmAsked && hidden.w.dmAsked.ask.to === "dm" && hidden.w.dmAsked.ask.roller === hidden.w.lurker);
-  assert.deepEqual(hidden.w.timers, []);
-  assert.equal(hidden.w.still, hidden.w.dmAsked.n);
+  // The hidden case happened: with the creature alive the DM was asked for its dice, ran no clock over it, and ten minutes later the question still waited; dead, nothing was asked.
+  assert.equal(!!hidden.w.dmAsked, who === "alive");
+  if (who === "alive") {
+    assert.ok(hidden.w.dmAsked.ask.to === "dm" && hidden.w.dmAsked.ask.roller === hidden.w.lurker);
+    assert.deepEqual(hidden.w.timers, []);
+    assert.equal(hidden.w.still, hidden.w.dmAsked.n);
+    assert.ok(!hidden.raw.dm.some((m) => m.t === "diceClock" && m.n === hidden.w.dmAsked.n), "the DM is told of no time for it either");
+  }
   assert.equal(plain.w.dmAsked, null);
-  assert.ok(!hidden.raw.dm.some((m) => m.t === "diceClock" && m.n === hidden.w.dmAsked.n), "the DM is told of no time for it either");
   // What Pat was sent of the clock is its own question's, the same in both worlds.
   for (const world of [hidden, plain]) {
     const told = world.raw.Pat.filter((m) => m.t === "diceClock");
