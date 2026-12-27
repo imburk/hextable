@@ -38,14 +38,19 @@ export function groundRows(choices) {
   return { bound, fitting: stock.filter((r) => r.entry.fits), others: stock.filter((r) => !r.entry.fits) };
 }
 
+// ---------- drawn now ----------
+// A blank battle map of either grid, for the DM to paint the spot (Decision 7, 3). The map itself is the caller's: the editor's `blankMap`.
+export const DRAWN_ROWS = [{ grid: 'hex', name: 'Blank hex map' }, { grid: 'square', name: 'Blank square map' }].map((r) => ({ ...r, key: `drawn:${r.grid}` }));
+
 // ---------- the action ----------
 // `foes`: the DM's own list, or null: as the check found them, or the table's row `row`. `shown`: how many kinds of foe the card lists. `how`: 'start', 'talk' (set down, no fight yet) or 'hidden'.
+// A map drawn now (`entry.kind` 'drawn', with its `map`) is not painted yet: nothing starts on it, and 'start' reads as 'talk'.
 export function fightAction(entry, { journey = false, who = null, foes = null, row = null, shown = 0, how = 'start' } = {}) {
   if (entry.kind === 'place') return { type: 'enter', pin: entry.pin, ...(who ? { who } : {}) };
-  const map = entry.kind === 'stock' ? { stock: entry.stock } : entry.kind === 'map' ? { bound: entry.bound } : {};
+  const map = entry.kind === 'stock' ? { stock: entry.stock } : entry.kind === 'map' ? { bound: entry.bound } : entry.kind === 'drawn' ? { map: entry.map } : {};
   // On a journey an empty list says "none", or the engine would set down what the check found.
   const list = foes !== null ? (foes.length || journey ? { foes } : {}) : row !== null ? { row } : {};
-  const first = !shown ? {} : how === 'talk' ? { start: false } : how === 'hidden' ? { hidden: true } : {};
+  const first = !shown ? {} : how === 'talk' || (entry.kind === 'drawn' && how !== 'hidden') ? { start: false } : how === 'hidden' ? { hidden: true } : {};
   return journey ? { type: 'journeyFight', ...map, ...list, ...first } : { type: 'nodeAdd', node: { site: true }, ...map, ...(who ? { who } : {}), ...list, ...first };
 }
 
