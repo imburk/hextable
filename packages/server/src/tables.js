@@ -24,7 +24,7 @@ import { CONTENT } from "../../rules/src/content/index.js";
 import { HOMEBREW_LIMITS } from "../../rules/src/content/schema.js";
 import { assetRefs } from "../../rules/src/handouts.js";
 import { exportFirst, fillMap, indexOf, nodeMapOf, loadWorld, picturesShown, storedWorld, WORLD_LIMITS, worldPictures, worldSummary } from "../../rules/src/worldpack.js";
-import { budget, canonical, fillStage, lintAdventure, moduleRecord, rebase, rebaseOnto, refusal, rewriteAssets } from "../../rules/src/adventure.js";
+import { atlasFor, atlasJoin, budget, canonical, fillStage, lintAdventure, moduleRecord, rebase, rebaseOnto, refusal, rewriteAssets } from "../../rules/src/adventure.js";
 import { diffMap, lintMap, MAP_LIMITS, migrateMap } from "../../rules/src/map.js";
 import { ROAD, TRAVEL_LIMITS } from "../../rules/src/places.js";
 import { SIZES } from "../../rules/src/content/sizes.js";
@@ -80,8 +80,9 @@ export async function prepareModule(bytes, { readZip, fileBytes, lend } = {}) {
     if (typeof ref.sha256 === "string" && ref.sha256 !== sha256(read.dataBytes)) return { ok: false, problems: ["adventure.json: The file in the zip is not the one module.json names (its fingerprint differs); the zip was changed or is damaged."] };
   }
   const unpacked = { manifest: read.manifest, data: read.data, found: read.found };
-  let lint = lintAdventure(unpacked, { found: read.found });
-  if (!lint.ok && lend) lint = lend(() => lintAdventure(unpacked, { found: read.found }));
+  // `atlas`: a table on this server joins a module's world to its atlas (`addModule`; adventure-module.md, A11), so the report does not name it as left out.
+  let lint = lintAdventure(unpacked, { found: read.found, atlas: true });
+  if (!lint.ok && lend) lint = lend(() => lintAdventure(unpacked, { found: read.found, atlas: true }));
   if (!lint.ok) return { ok: false, problems: refusal(lint) };
   return { ok: true, unpacked, read, lint, hash: `sha256:${sha256(canonical(unpacked))}` };
 }
@@ -465,6 +466,14 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   const modulesOf = (t) => { let m = moduleCopies.get(t); if (!m) moduleCopies.set(t, (m = new Map())); return m; };
   const campaignOf = (t) => (isRecord(t.state?.campaign?.modules) && Array.isArray(t.state.campaign.order) ? t.state.campaign : null);
   const moduleData = (t) => Object.fromEntries([...modulesOf(t)].map(([a, r]) => [a, { manifest: r.manifest, data: r.data }]));
+  // The table's atlas for the fill (docs/specs/travel.md, Decision 2; adventure-module.md, A11): its world pack, and with it the worlds of the modules of its campaign,
+  // whose battle maps are the modules' own (rules adventure.js, `atlasFor`). A table none of whose modules has a world is given its world pack as it is.
+  // `prepared`: for a place put back as prepared, a module's map without how the table left it.
+  const atlasOf = (t, prepared = false) => {
+    const base = t.world?.data ?? null, copies = moduleCopies.get(t);
+    if (!copies?.size || ![...copies.values()].some((r) => isRecord(r.data?.world))) return base;
+    return atlasFor(base, moduleData(t), t.state?.campaign, { prepared });
+  };
   const SERVER_CTX = { role: "dm", userId: "server", server: true };
   // A restart, or a table read in again: each module's file is read, and one that is gone, unreadable or another module (its hash) leaves the
   // table playing with the module marked `missing` (everything in play is in the state); a file that is back unmarks it. Through apply(), with
@@ -1221,7 +1230,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // dropped first: the server never plays a client's map where the pack has one. The size above was checked on what
         // the client sent; what is applied and recorded is the action as filled.
         let filled;
-        try { filled = fillMap(table.state, action, table.world?.data ?? null, me.role); } catch (err) { crashed(table.code, action?.type, me.role, err, { table, me, action }); return error("The table couldn't make sense of that action."); }
+        try { filled = fillMap(table.state, action, atlasOf(table, action?.type === "resetPlace" || action?.stale === "reset"), me.role); } catch (err) { crashed(table.code, action?.type, me.role, err, { table, me, action }); return error("The table couldn't make sense of that action."); }
         // A module's maps, encounters and start scene are the table's to put in a `stage`, from its own copies (adventure.js, `fillStage`): what
         // the client put in the fields the table fills is replaced. A module the table has no file of is the filler's sentence.
         // A table server that keeps no module files (a test's createTables) does not fill: the DM's own `stage` goes to the engine as sent.
@@ -1234,7 +1243,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // A crossing into a place nobody has visited (spec C4, decision 7) asks `ctx.nodeMap` for the pack's map of it, any action may end in
         // one. The maps lent are kept with the journal line, so a replay is lent the same ones (journal.js, `maps`) and the record is exact.
         const lent = {};
-        const nodeMap = (id) => { const m = nodeMapOf(table.state, id, table.world?.data ?? null); if (m !== undefined) lent[id] = structuredClone(m); return m; };
+        const nodeMap = (id) => { const m = nodeMapOf(table.state, id, atlasOf(table)); if (m !== undefined) lent[id] = structuredClone(m); return m; };
         try {
           res = engine.apply(table, table.state, filled, { role: me.role, userId: me.id, nodeMap });
         } catch (err) {
@@ -1839,6 +1848,21 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       if (rb.conflicts.length && !accept) return back(409, `Edition ${mod.version} of ${here.title} changes what this table changed: ${rb.conflicts.length === 1 ? "1 change" : `${rb.conflicts.length} changes`} cannot be kept. Send it again with accept=drop to update and drop them.`, { conflicts: rb.conflicts, gone: rb.gone });
       action = { type: "campaign", update: { ...moduleRecord(alias, unpacked, hash), delta: rb.delta } };
     }
+    // The module's world joins the table's atlas under its alias, or takes the place of what an older edition joined (A11): `worldIndex { module }` through the
+    // engine after the record, with the routes between modules worked out again. Tried first on a copy of the game, so that a refusal (too many places, a journey
+    // along a route it would take away) refuses the module before anything is kept.
+    const joins = op !== "found" && (isRecord(data.world) || Object.hasOwn(t.state.world?.atlases ?? {}, alias));
+    const withIt = joins ? { ...moduleData(t), [alias]: { manifest: stored.manifest, data } } : null;
+    const tableCtx = { ...SERVER_CTX, userId: me.id };
+    if (joins) {
+      let r;
+      try {
+        const trial = structuredClone(t.state);
+        r = action ? engine.apply(t, trial, action, tableCtx, lent) : { ok: true };
+        if (r.ok) r = engine.apply(t, trial, atlasJoin(alias, withIt, trial.campaign), tableCtx, lent);
+      } catch (err) { crashed(t.code, "worldIndex", me.role, err, { table: t, me, action: { type: "worldIndex" } }); r = { ok: false, error: "The table couldn't make sense of that module's world." }; }
+      if (!r.ok) return back(409, r.error);
+    }
     // The module file, then the record. A refusal after the file is written puts the file back as it was.
     const before = copies.get(alias) ?? null;
     try { moduleFiles.write(t.code, alias, stored); }
@@ -1847,11 +1871,19 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     let res = { ok: true, events: [] };
     if (action) {
       const was = mark(t.state);
-      try { res = engine.apply(t, t.state, action, { ...SERVER_CTX, userId: me.id }, lent); }
+      try { res = engine.apply(t, t.state, action, tableCtx, lent); }
       catch (err) { putBack(t.state, was); crashed(t.code, "campaign", me.role, err, { table: t, me, action: { type: "campaign" } }); res = { ok: false, error: "The table couldn't make sense of that module." }; }
       if (!res.ok) { unwrite(); return back(409, res.error); }
     }
     copies.set(alias, stored);
+    // The join itself. It passed on the copy a moment ago and nothing has run since, so a refusal here is a fault: the module stays, without its atlas, and the DM is told.
+    let joined = null;
+    if (joins) {
+      const was = mark(t.state);
+      try { joined = engine.apply(t, t.state, atlasJoin(alias, withIt, t.state.campaign), tableCtx, lent); }
+      catch (err) { putBack(t.state, was); crashed(t.code, "worldIndex", me.role, err, { table: t, me, action: { type: "worldIndex" } }); joined = { ok: false, error: "The table couldn't make sense of that module's world." }; }
+      if (!joined.ok) console.error(`Table ${t.code}: the world of module ${alias} did not join the atlas (${joined.error})`);
+    }
     // An edition update lets go of the old edition's pictures nothing names any more (no module, the world, the game).
     if (before && op === "updated") {
       const named = JSON.stringify([t.state, t.world?.assets ?? null, [...copies.values()].map((r) => r.data)]);
@@ -1859,15 +1891,20 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       const oldIds = new Set(JSON.stringify(before.data).match(/"[A-Za-z0-9_-]{22}"/g)?.map((x) => x.slice(1, -1)) ?? []);
       moduleAssets.drop(t.code, [...oldIds].filter((id) => !named.includes(`"${id}"`)));
     }
-    if (action) journal.reset(t, "module");
+    if (action || joined?.ok) journal.reset(t, "module");
+    // The atlas changed by a route that is not a step of the game: as with a world pack, no earlier step can be undone across it (a step that put the list of
+    // routes back would take the module's away).
+    if (joined?.ok) { undoOf(t).clear(); dirtyHistory.add(t.code); }
     touch(t);
     save(t);
-    if (action) broadcast(t, res.events);
+    if (joined?.ok) tellUndo(t);
+    if (action || joined?.ok) broadcast(t, [...(res.events ?? []), ...(joined?.ok ? joined.events : [])]);
     for (const x of t.members) if (x.role === "dm" && x.approved) tell(x, { t: "module", alias, module: stored });
     return { status: op === "found" ? 200 : 201, body: {
       module: { alias, id: mod.id, title: mod.title, version: mod.version, op },
       missing, unused: [...unused], unsupported: lint.unsupported ?? [], dropped: rb?.conflicts ?? [], gone: rb?.gone ?? [],
       settings: isRecord(data.settings) ? data.settings : null, kept: kept.added.length, reused: kept.reused,
+      ...(joined && { atlas: joined.ok ? { places: Object.keys(t.state.world?.nodes ?? {}).filter((id) => id.startsWith(`${alias}/`)).length } : { error: joined.error } }),
     } };
   }
   // One table's packs in use, lent to `fn` for one synchronous call and to no other table (`prepareModule`).
