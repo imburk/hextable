@@ -1559,8 +1559,8 @@
       "packages/client/test/objectmodels.test.js",
       "packages/server/test/twin-doormodels.test.js"
     ],
-    "smoke": [],
-    "why": "#2213 (doors and gates drawn with a table's models): the placing, the swing, which doors get a model (buildWalls) and the phone's share of memory, and the twin that holds what a player is told of a thing's model (kind, name, state); both copy or serve their own way, so preflight's import scan misses them"
+    "smoke": ["models"],
+    "why": "#2213 (doors and gates drawn with a table's models): the placing, the swing, which doors get a model (buildWalls) and the phone's share of memory, and the twin that holds what a player is told of a thing's model (kind, name, state); both copy or serve their own way, so preflight's import scan misses them. #2220: the things that stand in a hex go the same way, and the models pass draws a chest, a brazier and a crate with a model at 1280x800 and 390x844 with touch"
   },
   {
     "when": [

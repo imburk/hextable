@@ -1,4 +1,4 @@
-// #2213 (docs/specs/model-packs.md, stage M4): a pack's list may give a thing on the map its own model, by its kind, its name or its state. What a player is sent of
+// #2213, #2220 (docs/specs/model-packs.md, stage M4): a pack's list may give a thing on the map its own model, by its kind, its name or its state. What a player is sent of
 // that (the `objects` of their models frame) comes from their own view and nothing else, so a thing they were not sent, or whose name they were not sent, changes
 // nothing they are sent. The twin harness (twin.js): one table in two worlds that differ only in the hidden thing, through the real table server. The control reads
 // every member as the DM and must be told apart.
@@ -12,7 +12,7 @@ import { twinRun } from "./twin.js";
 
 const PACK = makePack({ models: { plain: { bytes: KNIGHT }, secret: { bytes: BARBARIAN }, vault: { bytes: MAGE }, treasury: { bytes: ROGUE } } });
 const hidden = Object.keys(CONTENT.objects["secret-door"].states).find((s) => CONTENT.objects["secret-door"].states[s].hidden);
-PACK.manifest.byObject = { "door-wooden": "plain", "secret-door": { [hidden]: "secret", closed: "secret", open: "secret" } };
+PACK.manifest.byObject = { "door-wooden": "plain", "secret-door": { [hidden]: "secret", closed: "secret", open: "secret" }, "pit-trap": "secret", crate: "plain" };
 PACK.manifest.byObjectName = { "Panel by the stair": "secret", "Vault door": "vault", "Treasury door": { closed: "treasury" } };
 const SHA = PACK.shaOf;
 
@@ -28,6 +28,7 @@ const field = (w) => {
   ["wizard", "fighter", "rogue", "cleric"].forEach((id, i) => { w.must({ type: "place", actor: id, to: [{ q: 3, r: 0 }, { q: 3, r: 1 }, { q: 3, r: 2 }, { q: 2, r: 0 }][i] }); s.entities[id].owner = w.ids.Pat; s.entities[id].ownerName = "Pat"; });
 };
 const door = (w, id, def, q, state, more = {}) => ({ id, def, level: w.state.map.levels[0].id, at: { q, r: 0 }, edge: 0, state, ...more });
+const thing = (w, id, def, q, state, more = {}) => ({ id, def, level: w.state.map.levels[0].id, at: { q, r: 0 }, state, ...more });
 // Each case: what the world holds, plain and hidden, and the model only the hidden thing would have.
 const CASES = {
   "a secret door, by kind, name and state": {
@@ -44,6 +45,17 @@ const CASES = {
     model: "treasury",
     hidden: (w) => w.state.map.objects.push(door(w, "t1", "door-wooden", 7, "closed", { name: "Treasury door" })),
     plain: (w) => w.state.map.objects.push(door(w, "t1", "door-wooden", 7, "closed")),
+  },
+  // #2220: things that stand in a hex.
+  "a trap not yet found, by kind": {
+    model: "secret",
+    hidden: (w) => w.state.map.objects.push(thing(w, "p1", "pit-trap", 5, "hidden")),
+    plain: () => {},
+  },
+  "a statue on ground not yet shown, by name": {
+    model: "vault",
+    hidden: (w) => w.state.map.objects.push(thing(w, "i1", "statue", 9, "standing", { name: "Vault door" })),
+    plain: () => {},
   },
 };
 
