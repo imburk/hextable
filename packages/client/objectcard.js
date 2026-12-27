@@ -13,7 +13,8 @@ const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 // The words under a use's button: what it takes to get there.
 // A door kind of thing whose present state bars no step: it is a way, not a thing to tap.
 export const openDoor = (d, o) => d?.kind === 'door' && !d.states[o.state]?.blocks?.includes('move');
-export const reachWords = (plan) => (plan.kind === 'walk' ? `walk ${plan.cost} ft first${plan.provokers?.length ? `, ${plan.provokers.join(' and ')} may strike as you go` : ''}` : plan.kind === 'none' ? plan.words : '');
+// #2227: whole feet, rounded down, as the engine says a walk's cost (a diagonal on squares costs 5 times the root of 2).
+export const reachWords = (plan) => (plan.kind === 'walk' ? `walk ${Math.floor(plan.cost)} ft first${plan.provokers?.length ? `, ${plan.provokers.join(' and ')} may strike as you go` : ''}` : plan.kind === 'none' ? plan.words : '');
 
 // The page lends what the ordinary tap-to-move asks: `drop(e, h, opts)` the question of a way down or a pit, `question(e, h)` the whole of it (that, or an Opportunity Attack's, and whose hero it is), `gate(e)` the words
 // that refuse a move while one an Opportunity Attack gave is unspent (null if none), `ttl` how long the same press again answers.
@@ -65,7 +66,7 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
       if (!uses.length) return close();
       const opts = options(e), plan = reachPlan(S, e, o.id, opts, plans(e, opts));
       const state_ = objectDef(o).states[o.state]?.name ?? o.state;
-      host.innerHTML = `<p class="uc-t"><b>${esc(objectName(o))}</b> <small>${esc(state_)}</small></p><div class="uc-row">${uses.map((u) => { const why = u.why || (plan.kind === 'none' ? plan.words : ''); const on = !why && isArmed(u.verb); return btn(`uc-use${why ? ' off' : ''}${on ? ' armed' : ''}`, `data-verb="${esc(u.verb)}" aria-disabled="${why ? 'true' : 'false'}" data-why="${esc(why)}"${on ? ' data-armed="true" aria-pressed="true"' : ''}`, on ? armedWords(armed.say) : u.label, on ? u.label : why || reachWords(plan)); }).join('')}${plan.kind === 'walk' ? (isArmed(null) ? btn('uc-walk armed', 'data-walk data-armed="true" aria-pressed="true"', armedWords(armed.say), 'Walk there first') : btn('uc-walk', 'data-walk', 'Walk there first', `${plan.cost} ft`)) : ''}</div>${plan.kind === 'none' ? `<p class="uc-why">${esc(plan.words)}</p>` : ''}<button type="button" class="uc-x" data-close aria-label="Close">\u00d7</button>`;
+      host.innerHTML = `<p class="uc-t"><b>${esc(objectName(o))}</b> <small>${esc(state_)}</small></p><div class="uc-row">${uses.map((u) => { const why = u.why || (plan.kind === 'none' ? plan.words : ''); const on = !why && isArmed(u.verb); return btn(`uc-use${why ? ' off' : ''}${on ? ' armed' : ''}`, `data-verb="${esc(u.verb)}" aria-disabled="${why ? 'true' : 'false'}" data-why="${esc(why)}"${on ? ' data-armed="true" aria-pressed="true"' : ''}`, on ? armedWords(armed.say) : u.label, on ? u.label : why || reachWords(plan)); }).join('')}${plan.kind === 'walk' ? (isArmed(null) ? btn('uc-walk armed', 'data-walk data-armed="true" aria-pressed="true"', armedWords(armed.say), 'Walk there first') : btn('uc-walk', 'data-walk', 'Walk there first', `${Math.floor(plan.cost)} ft`)) : ''}</div>${plan.kind === 'none' ? `<p class="uc-why">${esc(plan.words)}</p>` : ''}<button type="button" class="uc-x" data-close aria-label="Close">\u00d7</button>`;
     }
     host.hidden = false; place(); cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
   }
