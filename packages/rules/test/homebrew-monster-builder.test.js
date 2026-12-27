@@ -33,7 +33,7 @@ function draw(entry, fresh = false) {
   const fields = new Map(), labels = [], sets = new Map();
   const at = (path, ...kids) => { const n = node('div'); n.dataset.at = path; n.append(...kids); return n; };
   const ctx = {
-    fields, shapes: M.MONSTER_SHAPES, opened: new Set(), changed() {}, redraw() {},
+    fields, shapes: M.monsterShapes(), opened: new Set(), changed() {}, redraw() {},
     steps: (h, key, path) => at(path),
   };
   const field = (path, label, value, set) => { fields.set(path, { label }); sets.set(path, set); return at(path); };

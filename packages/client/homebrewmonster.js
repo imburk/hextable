@@ -10,7 +10,9 @@ import { CONTENT } from './shared/content/index.js';
 import { blankStep, finish, placeProblems, problemsOf, slugOf } from './homebrew.js';
 import { control, fieldsOf, holder, under } from './homebrewcards.js';
 
-export const MONSTER_SHAPES = shapesOf('monsters');
+// Read when first needed: probing the linter for a monster's shapes takes a fifth of a second, which no page should pay as it loads.
+let shapes = null;
+export const monsterShapes = () => (shapes ??= shapesOf('monsters'));
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const cap = (s) => String(s).replace(/^./, (c) => c.toUpperCase());
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -464,7 +466,7 @@ function actions(e, ui) {
 function rest(e, ui) {
   const s = el('section'); s.append(el('h3', '', 'Boss and more'));
   options(e).forEach((o, i) => ui.fields.set(`legendary.actions.options[${i}].id`, { label: 'Id', err: el('p'), input: null }));
-  s.append(control(ui.ctx, 'legendary', holder(e), 'legendary', MONSTER_SHAPES.monsters.fields.legendary, 'monsters'));
+  s.append(control(ui.ctx, 'legendary', holder(e), 'legendary', monsterShapes().monsters.fields.legendary, 'monsters'));
   const drawn = ['id', 'name', 'source', 'tier', 'checked', 'text', 'size', 'type', 'cr', 'xp', 'pb', 'ac', 'hp', 'initiative', 'speed', 'abilities', 'saves', 'skills', 'senses',
     'resist', 'vulnerable', 'immune', 'conditionImmune', 'traits', 'actions', 'legendary', 'mount'];
   s.append(...fieldsOf(ui.ctx, holder(e), 'monsters', '', drawn));
@@ -479,6 +481,6 @@ export function monsterSections(e, ui) {
 export const monsterForm = Object.freeze({
   kind: 'monsters', id: 'mb', openerId: 'mb-open', noun: 'monster', a: 'a monster', Noun: 'Monster', title: 'Monster builder',
   blank: blankMonster, finish: finishMonster, problems: monsterProblems, read: readDraft, sections: monsterSections,
-  shapes: MONSTER_SHAPES, plain: PLAIN, words: Object.freeze({}), saved: savedWords,
+  get shapes() { return monsterShapes(); }, plain: PLAIN, words: Object.freeze({}), saved: savedWords,
   creature: true, blankStep: monsterStep, endsWords: ENDS_WORDS,
 });

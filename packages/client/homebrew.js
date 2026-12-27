@@ -667,7 +667,8 @@ export function initHomebrew({ transport, isDM, packs, item, monster }) {
   return { show, draw, target, packId, packProblem, stored, clear() { drafts.clear(); key = 'new'; message = null; showAll = false; hide(); } };
   }
   const spells = screen(SPELL);
-  const others = [item, monster].filter(Boolean).map((k) => screen({ ...k, opener: document.getElementById(k.openerId) }));
+  // Not spread into a new object: that would read the monster's shapes, which it makes when first asked.
+  const others = [item, monster].filter(Boolean).map((k) => screen(Object.create(k, { opener: { value: document.getElementById(k.openerId) } })));
   const { target, packId, packProblem, stored } = spells;      // the paste screen saves a spell where the spell builder would
 
   // ----- paste from an AI (Decision 8, stage B11) -----
