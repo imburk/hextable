@@ -357,3 +357,5 @@ the twin test.
 - The file's +X is stretched from its origin to its furthest point. An opening 1.5 pieces long or more repeats it; a swinging door swings as a whole about the first end, shortened as the slab is. What is above the wall's top is not drawn (and casts its shadow flattened to it). All doors of one model are one instanced mesh a material. A node named `frame`, and what hangs under it, stays still.
 - **Memory.** On a phone the doors' files may hold 12 MB of the model cache (a quarter), by `lintGlb`'s estimate; files are asked for one at a time, and one past the share is let go and its doors keep the slab. A computer has no share of its own. While the file of a door's new state loads it keeps the model it had.
 - Things that stand in a hex are the second half: not drawn, and their files are not asked for.
+- **With the cutaway off, or on a map with hex floors, every wall is drawn low, so no door model is ever drawn** (the files are still fetched).
+- A state id is not checked against the thing: a line naming `open` and `closed` for a portcullis, whose states are `raised` and `lowered`, passes the check and never shows.
