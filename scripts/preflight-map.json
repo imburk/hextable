@@ -1525,6 +1525,8 @@
     "tests": [
       "packages/client/test/handslots.test.js",
       "packages/client/test/models.test.js",
+      "packages/client/test/stances.test.js",
+      "packages/rules/test/stances.test.js",
       "packages/server/test/twin-modelpack.test.js"
     ],
     "smoke": [

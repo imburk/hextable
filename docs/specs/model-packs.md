@@ -246,6 +246,24 @@ gains `items: { key: index }`, made from that player's own view: what the party'
   near and far, puts `items['*']` in a hand for any weapon, and never asks for a `moves` file. A PC asks for `moves` after the model is drawn; until it has come the closest clip of the model's own plays.
 - **The checker** lists, for each figure, the moves its lines ask for that it lacks and what plays instead, and a `phone.attack` that is not in its main file.
 
+### Stances and hands (#2212)
+
+The rest of the body follows the weapon. It is drawing only: the rules and the state do not change.
+
+- **Fists.** While a clip named `BigSlash`, `BigSmash`, `Spear`, `Sweep`, `Staff`, `Bow`, `Crossbow`, `Blowgun` or `Punch` plays, the left hand is closed whatever it holds; in `Punch` both are (`models.js`, `FISTS`). After the clip
+  each hand is as before. It goes by the clip's own name, on a phone too.
+- **`stances`** is a table on a model: `{ long?, longShield?, one?, two? }`, each `{ idle?, walk?, run?, except? }`, the clips from the model's file or its `moves` file. The line (`handslots.js`, `stanceOf`): a weapon in each hand
+  `two`; a spear or trident with a Shield `longShield`; a quarterstaff, glaive, halberd, spear, trident, pike, lance, bow, light or heavy crossbow, musket, greatsword, greataxe, greatclub or maul `long`; any other weapon
+  (a hand crossbow too), or bare hands, `one`. `except` is a list of weapon ids (the weapon a magic one is made from) that keep the ordinary clips; on `two` either hand's weapon counts. A missing line, a missing beat and a clip
+  the figure does not have (yet) play the ordinary clip: a missing `longShield` does not fall to `long`, so a pack that wants that writes the same names twice. A phone keeps the ordinary three. A figure whose hands a viewer
+  is not told of (`sidesOf` answers null) keeps the ordinary clips.
+- **`"*"`** in a model's own `attacks` (never the pack's) is the line for an attack that names no weapon: a stat block's "Slam". A spell attack roll names none either, and so does a weapon a viewer is not told of
+  (a foe's "Sun Blade"), so those play it too.
+- **The swing.** While an attack's clip plays, the weapon the event names is in the right hand (`swingSides`): one not held (drawn, thrown, or a table that does not hold attacks to the hands) is shown there, and what it
+  replaces is not; a two-handed use empties the left hand of a weapon. A second weapon that was in the left hand before the attack stays where it is. Afterwards the hands are as the state says. A screen told of a creature's
+  hands asks for the files of every weapon it carries ahead (`Models.ahead`), so a drawn one is not late.
+- **The sheet** carries a model's `stances` as written, with `except` cut to the weapons a viewer's `attacks` may name. **The checker** lists the stance clips each figure lacks and what plays instead.
+
 ## Stages (three jobs; each file list is the job's `**Files:**`)
 
 | Stage | What | Files | Done when |
