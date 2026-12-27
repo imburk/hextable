@@ -10,6 +10,8 @@
 //             `at` is the pin each creature on a navigation node stands at, `{ [creature id]: pin id }`: the spec's `e.pin`,
 //             kept here and not on the creature because a party creature's record is sent to players whole, and a pin's
 //             id is the DM's (Decision 12: players are sent pins renumbered, W4).
+//             `atlases` is the worlds the modules of the campaign brought, `{ [alias]: { id, name, version, hash, root } }`: their places, pins, routes and tables are in the same
+//             index under `<alias>/<id>` (docs/specs/adventure-module.md, A11; engine/travel.js `worldIndex`), and a route between two modules' places carries `link: true`.
 //   s.place:  null | the id of the node in play (null: the map in play is not a place of a world)
 //   s.parked: { [id]: { map, entities, effects, scene, encounter: null, pending: null, since, kept, stale } }
 //             (and `sinceOf: { [creature id]: clock }` for a creature there that was parked from another time than `since`)
@@ -63,6 +65,19 @@ export function setPin(s, id, pin) {
   else if (own(s.world?.at, id)) delete s.world.at[id];
 }
 export const emptyWorld = () => ({ id: null, version: null, hash: null, root: null, nodes: {}, routes: [], tables: [] });
+// The module a place, pin, route or table of the atlas came with (docs/specs/adventure-module.md, A11): everything a module's world brings is `<alias>/<id>`, and no id of a
+// world pack or of the table has a "/" (they are lower-case kebab; the road is `@road`). null: the world pack's own, or the table's.
+export const moduleOfId = (id) => (typeof id === 'string' && id.indexOf('/') > 0 ? id.slice(0, id.indexOf('/')) : null);
+// A module's map in play is its place (A11). `stage { begin }` (engine/dm.js) brings a module's map into play as a plain map, marked `from: '<alias>/<map>'`; when the atlas
+// has the one place that shows that map (a module's world gives each map one place, worldpack.js) and nothing of it is kept elsewhere, the party is at that place from then
+// on: the DM's atlas shows them there, and leaving parks it as any place is parked. Run after every action, with `staleCheck`.
+export function settlePlace(s) {
+  if ((s.place ?? null) !== null || s.journey || !s.map || s.map.holding || typeof s.map.from !== 'string' || !s.world?.nodes) return;
+  const alias = moduleOfId(s.map.from);
+  if (alias === null) return;
+  const at = Object.values(s.world.nodes).filter((x) => isBattle(x) && !x.gone && x.map === s.map.from && moduleOfId(x.id) === alias && !parkedOf(s, x.id));
+  if (at.length === 1) s.place = at[0].id;
+}
 // A parked record, in the shape V2 will need (Decision 5).
 export const newRecord = (map, since, { entities = {}, effects = [], scene = null } = {}) =>
   ({ map, entities, effects, scene, encounter: null, pending: null, since, kept: null, stale: null });
@@ -95,6 +110,7 @@ export const daysLeft = (s, rec) => Math.floor((leftFor(s, rec) + EPS) / 1440);
 // crossed the line is marked, and the DM, only the DM, is told once (`placeStale`; view.js sends players no such
 // event). Nothing resets by itself: the DM chooses (keepPlace, resetPlace, or `stale` on going there).
 export function staleCheck(s, ev) {
+  settlePlace(s);
   for (const [id, rec] of Object.entries(s.parked ?? {})) {
     if (!battleRecord(rec) || (rec.stale !== null && rec.stale !== undefined)) continue;
     if (leftFor(s, rec) + EPS < TRAVEL_LIMITS.staleMinutes) continue;

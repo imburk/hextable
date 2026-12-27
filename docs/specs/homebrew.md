@@ -1382,7 +1382,23 @@ smoke run is in the pass `homebrew-choice`, since a pass of its own needs a job 
 - **Reaching a hero** uses what there was: DM tools, **Creatures**, **Give item** (the item is found by name; a weapon or armor made from any one asks which), then **Item** on the
   hero to wear or hold it and use it; one that needs attunement is asked for there (**Attune**) and done at the next Short Rest.
 - **A draft's reading** says what is not chosen or filled in yet (a spell, an effect, a list of classes or weapons, an amount); the form takes it out of the copy `readEntry` is given.
-- **Not built:** Try it (the dry run plays spells only), pasting an item from an AI, and builders for monsters, feats and objects.
+- **Not built:** Try it (the dry run plays spells only), pasting an item from an AI, and builders for feats and objects (monsters: below).
+
+## Build notes: B13, the monster builder (#2221)
+
+**Make a monster**, beside the other two in the DM's tools: `packages/client/homebrewmonster.js` (tests: `packages/rules/test/homebrew-monster-builder.test.js`; the smoke run
+is `monsterMaker`, in the pass `homebrew-choice`). It is the third description the builder screen of `homebrew.js` takes; `creature: true` on it gives the step cards a
+weapon attack's bonus, a save's DC and no spellcaster's modifier.
+
+- **Start from a copy** of any SRD monster: every field but the name (an SRD name may not be taken), a description the DM wrote, and `mount` (the eight SRD mounts' alone).
+  A second tap is asked before other work is thrown away. A challenge rating fills in the XP and Proficiency Bonus the SRD's monsters of that rating most often have.
+- **Actions** are made from a menu: a melee attack, a ranged one, an area with a save, Multiattack, by hand, or anything else; each then takes the step cards. An action's id
+  is made from its name while it is new, and Multiattack and legendary options follow it; one that came with a copy keeps its id (the engine knows some).
+- **The tier is worked out** as an item's is: `manual` where every action is only by hand; `assist` for a step by hand or anything `readEntry` lists for the DM (a trait that
+  is only words among them); else `auto`. The tick "the description says more than the form does" keeps a copy of an `assist` SRD monster `assist`.
+- **Traits, legendary actions, spellcasting and the rest** have their controls from `shapesOf('monsters')`.
+- **Placing** uses what there was: DM tools, **Add monsters**, search the name, tap it, tap the map. Players are sent no number of it (the engine's views, unchanged).
+- **Not built:** Try it, pasting a monster from an AI, and a picker for a casting trait's spells (their ids are typed).
 
 ## Build notes: B15, operator controls and the lobby line (#2206)
 

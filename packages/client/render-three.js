@@ -14,7 +14,7 @@ import { keepNames, shiftIn, tierOf, labelMarks, leaderIds, leadWords, floatY, T
 import { symbol, MARK_SYMBOLS } from './symbols.js';       // #2022: the marks of a module's places       // #1945: labelMarks, leaderIds: the lead mark
 import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { twoFingers } from './fromabove.js';       // #2179: two fingers on the map tilt, or pinch and turn
-import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
+import { barriers, objectBlocks, objectDef, objectSegment } from './shared/walls.js';
 import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
 import { fitCamera, ZOOM, USUAL, zoomedBy, ownZoom } from './nexttarget.js';       // #1823
 import { buildings, insideOf, levelOfPos, markBuildings, riseOf, roomLook } from './floors.js';
@@ -26,7 +26,7 @@ let FG = null;
 const blockOf = (id) => (Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[id] : Object.hasOwn(CONTENT.summons, id) ? CONTENT.summons[id] : undefined);
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel } from './models.js';
-import { DoorModels, objectBudget } from './objectmodels.js';       // #2213
+import { ObjectModels, objectBudget } from './objectmodels.js';       // #2213, #2220
 import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, outsideStone, jitter, roofedOver } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
@@ -144,7 +144,7 @@ void main() {
   gl_FragColor = vec4(mix(col, uSky, vFog * 0.8), 1.0);
 }`;
 // The depth pass: only where each triangle lands in the sun's view matters, so there is nothing to colour.
-// The only instanced things that cast are the doors' models (objectmodels.js): `aTop` flattens their shadow's caster at the wall's top, as they are cut off there.
+// The only instanced things that cast are the models of the map's things (objectmodels.js): `aTop` flattens a door's shadow caster at the wall's top, as it is cut off there.
 const VS_DEPTH = '#include <common>\n#include <skinning_pars_vertex>\n#ifdef USE_INSTANCING\nattribute float aTop;\n#endif\nvoid main() {\n#include <begin_vertex>\n#include <skinbase_vertex>\n#include <skinning_vertex>\nvec4 w = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nw = instanceMatrix * w;\n#endif\nw = modelMatrix * w;\n#ifdef USE_INSTANCING\nw.y = min(w.y, aTop);\n#endif\ngl_Position = projectionMatrix * viewMatrix * w; }';
 const FS_DEPTH = 'void main() { gl_FragColor = vec4(1.0); }';
 
@@ -467,13 +467,13 @@ export class ThreeRenderer {
     this.#syncVeils(events, snap, now);
     this.#keep(); this.#buildShell();
     this.#syncGrounds();
-    this.#planDoors();
+    this.#planObjects();
     const tk = `${state.encounter?.id ?? 0}:${state.map.id}:${state.map.levels.map((l) => Object.keys(l.tiles).length).join()}:${tileSig(state.map)}:${barriers(state.map).sig}:${state.map.regions.map((r) => (r.revealed ? 1 : 0)).join('')}:${this.ceiling}:${this.greySig}:${this.#pictureSig()}:${sightSig(state.sight)}:${sourceSig(state.map, state.sight, state.entities)}:${outlineSig(state.map)}:${GD && state.map.backdrop ? 'rock' : ''}`;
     this.#fetchPictures();
     if (tk !== this.terrainKey) { this.terrainKey = tk; this.#buildTerrain(); }
     else if (this.wallsDirty) { this.wallsDirty = false; this.#buildWalls(true); }
-    const fk = `${flameSig(state.map)}|${this.ceiling}|${this.greySig}`;
-    if (fk !== this.flameKey) { this.flameKey = fk; this.flames.set(buildFlames({ map: state.map, ceiling: this.ceiling, mist: this.grey })); }
+    const fk = `${flameSig(state.map)}|${this.ceiling}|${this.greySig}|${this.things?.sig ?? ''}`;
+    if (fk !== this.flameKey) { this.flameKey = fk; this.flames.set(buildFlames({ map: state.map, ceiling: this.ceiling, mist: this.grey, models: this.#modelled() })); }
     this.#recapLights(); this.#syncDesk();
     const removed = new Set([...idsOf('removed'), ...idsOf('vanished')]), appeared = new Set([...idsOf('spawned'), ...idsOf('revealed'), ...idsOf('placed')]);
     this.fell = idsOf('fell');
@@ -651,17 +651,28 @@ export class ThreeRenderer {
     if (!t.fixed && (t.state !== this.state || t.all !== all)) { t.state = this.state; t.all = all; t.sheet = this.sheetOf(t.manifest, this.state, (tpl) => CONTENT.monsters[tpl]?.type, { foes: all }); addSheet(t.pack, t.sheet); }
     return t.sheet;
   }
-  // Which doors and gates are drawn with a model now (objectmodels.js): those the sheet names whose file is loaded. When that changes, the walls are built again.
-  #planDoors() {
-    const sheet = this.modelMode !== 'off' && this.tbl ? this.#sheet() : null;
-    const wanted = !sheet?.objects ? [] : this.state.map.objects.filter((o) => Object.hasOwn(sheet.objects, o.id) && objectSegment(o, this.G))
-      .map((o) => [o.id, sheet.models[sheet.objects[o.id]]?.ref]).filter(([, ref]) => ref && Object.hasOwn(this.tbl.pack.models, ref));
-    if (!wanted.length && !this.doorModels) return;
-    this.doorModels ??= new DoorModels(THREE, this.u, this.scene, { budget: objectBudget(this.phone) });
-    if (wanted.length ? this.doorModels.plan(this.#tableModels(), wanted) : this.doorModels.clear()) { this.wallsDirty = true; this.dirty = true; }
+  // Which things on the map are drawn with a model now (objectmodels.js): those the sheet names whose file is loaded, the nearest to the camera's focus first. A thing that
+  // is not drawn at all here (not yet found, on a level lifted away, in a part not explored) asks for none. When what is drawn changes, the walls are built again: true.
+  #planObjects() {
+    const sheet = this.modelMode !== 'off' && this.tbl ? this.#sheet() : null, map = this.state.map, wanted = [];
+    if (sheet?.objects) for (const o of map.objects) {
+      const m = Object.hasOwn(sheet.objects, o.id) ? sheet.models[sheet.objects[o.id]] : null;
+      if (!m || !Object.hasOwn(this.tbl.pack.models, m.ref) || objectDef(o)?.states[o.state]?.hidden || (map.levels.find((l) => l.id === o.level)?.z ?? 0) > this.ceiling) continue;
+      const seg = objectSegment(o, this.G);
+      if (!seg && this.grey?.(o.level, cellCol(o.at))) continue;
+      const w = seg ? { x: ((seg[0][0] + seg[1][0]) / 2) * UNIT, z: ((seg[0][1] + seg[1][1]) / 2) * UNIT } : this.G.toWorld(o.at);
+      wanted.push([o.id, m.ref, { scale: m.scale, turn: m.turn, dist: Math.hypot(w.x - this.cam.x, w.z - this.cam.z) }]);
+    }
+    if (!wanted.length && !this.things) return false;
+    this.things ??= new ObjectModels(THREE, this.u, this.scene, { budget: objectBudget(this.phone) });
+    const changed = wanted.length ? this.things.plan(this.#tableModels(), wanted) : this.things.clear();
+    if (changed) { this.wallsDirty = true; this.dirty = true; }
+    return changed;
   }
-  #drawDoorModels() {
-    if (this.doorModels?.draw((p) => { const d = this.doors.get(p.id); return d?.tw ? tweenAt(d.tw, this.now).v : d ? d.v : p.v; })) this.dirty = true;
+  // What buildWalls and buildFlames ask of each thing: what stands for it (objectmodels.js `info`), null where no model is drawn at all.
+  #modelled() { const m = this.things; return m ? (o, door) => m.info(o.id, door) : null; }
+  #drawThings() {
+    if (this.things?.draw((p) => { const d = this.doors.get(p.id); return d?.tw ? tweenAt(d.tw, this.now).v : d ? d.v : p.v; })) this.dirty = true;
   }
   // The creatures that may be drawn as models now: the nearest to the camera's focus, at most `modelCap` (12 on a phone, 40 on a desktop, half at the governor's last step).
   // The rest are pawns. A creature that has a model is treated as nearer than it is, so none flickers at the edge. Returns true when the set changed.
@@ -1236,7 +1247,7 @@ export class ThreeRenderer {
     this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-models', this.onModels); window.removeEventListener('hextable-scenery', this.onScenery); this.#groundsFree(); window.removeEventListener('hextable-ui', this.onUi); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
     for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.xray.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
     for (const m of [...(this.markEls ?? []), ...this.areaEls]) m.el.remove();
-    this.doorModels?.clear(); this.models?.dispose(); this.tbl?.models?.dispose(); this.models = null; this.tbl = null;
+    this.things?.clear(); this.models?.dispose(); this.tbl?.models?.dispose(); this.models = null; this.tbl = null;
     for (const f of this.figs.values()) f.piece.free();
     for (const g of this.ghosts) this.#dropGhost(g);
     for (const v of this.veils.values()) v.piece.free();
@@ -1419,9 +1430,9 @@ export class ThreeRenderer {
     this.cutYaw = this.cam.yaw;
     if (!force && sig === this.cutSig) return;
     this.cutSig = sig; this.wallsDirty = false;
-    const { b, doorInfo, modelled, ghost } = buildWalls({ map: this.state.map, theme: this.theme, ceiling: this.ceiling, floorData: this.floorData, cut, doors: this.doors, mist: this.grey, rise: this.bld?.count ? (lv, pt) => riseOf(this.state.map, this.bld, this.open, lv, pt) : null, models: this.doorModels ? (o) => this.doorModels.has(o.id) : null });
-    this.doorGhost = ghost; this.doorModels?.place(modelled);
-    this.#drawDoorModels();
+    const { b, doorInfo, modelled, ghost } = buildWalls({ map: this.state.map, theme: this.theme, ceiling: this.ceiling, floorData: this.floorData, cut, doors: this.doors, mist: this.grey, rise: this.bld?.count ? (lv, pt) => riseOf(this.state.map, this.bld, this.open, lv, pt) : null, models: this.#modelled() });
+    this.standIns = ghost; this.things?.place(modelled);
+    this.#drawThings();
     this.doorInfo = doorInfo; this.wallMarks = b.marks;       // #2023: what each run of triangles is, for the pointer
     this.wallMesh.set(b);
   }
@@ -1723,7 +1734,7 @@ export class ThreeRenderer {
   // Each model plays what its creature is doing: down, walking, flying, or standing; a blow or a hit has played once already (setState).
   #puppets(dt) {
     this.capAt += dt;
-    if (this.capAt >= 0.5) { this.capAt = 0; this.#recapLights(); if (this.#recap()) this.#modelsReady(); }       // the camera moved: the nearest creatures are the ones with models
+    if (this.capAt >= 0.5) { this.capAt = 0; this.#recapLights(); const near = this.#recap(), moved = this.things && this.things.budget !== Infinity && this.#planObjects(); if (near || moved) this.#modelsReady(); }       // the camera moved: the nearest creatures and things are the ones with models
     for (const [id, a] of this.actors) {
       const p = a.pup, e = this.state?.entities[id];
       if (!p || !e) continue;
@@ -1795,7 +1806,7 @@ export class ThreeRenderer {
     let swinging = false;
     for (const d of this.doors.values()) if (d.tw) swinging = true;
     if (swinging) {
-      this.#drawDoorModels();
+      this.#drawThings();
       const b = new Builder();
       for (const [id, info] of this.doorInfo) { const d = this.doors.get(id); if (d?.tw) swingDoor(b, info, tweenAt(d.tw, this.now).v); }
       this.doorMesh.set(b);
@@ -1998,8 +2009,8 @@ export class ThreeRenderer {
     let near = pc.geom && nearestTag(C.eye, d, pc.geom.attributes.position.data.array, pc.n, this.wallMarks);
     const outer = sc.geom && nearestTag(C.eye, d, sc.geom.attributes.position.data.array, sc.n, this.shellMarks);       // #2042: the building's outer shell
     if (outer && (!near || outer.t < near.t)) near = outer;
-    const gh = this.doorGhost, door = gh?.count && nearestTag(C.eye, d, gh.d, gh.count, gh.marks);       // #2213: a door drawn as a model is named by the slab it stands in place of
-    if (door && (!near || door.t < near.t)) near = door;
+    const gh = this.standIns, stood = gh?.count && nearestTag(C.eye, d, gh.d, gh.count, gh.marks);       // #2213, #2220: a thing drawn as a model is named by what stands in for it
+    if (stood && (!near || stood.t < near.t)) near = stood;
     if (near) {
       let hidden = false;
       for (let t = 1; t < near.t - 0.1 && !hidden; t += 0.08) {
@@ -2114,7 +2125,7 @@ export class ThreeRenderer {
     // #1908: no floor is drawn where the ray comes down. If a wall, a door or a face of the terrain is drawn along it (a cliff of a room's drop, a wall: the pick is the floor the ray comes down on, as it was), the tap is that; if nothing is, it is
     // black under the finger (a place the party has not seen is not sent) and the tap goes nowhere.
     if (!first && !lifted && deepAt && [this.terrain, this.wallMesh, this.doorMesh].some((pc) => pc.geom && rayMeets(C.eye, d, pc.geom.attributes.position.data.array, pc.n))) return land(deepAt.h, deepAt.column, deepAt.j);
-    if (!first && !lifted && deepAt && this.doorGhost?.count && rayMeets(C.eye, d, this.doorGhost.d, this.doorGhost.count)) return land(deepAt.h, deepAt.column, deepAt.j);       // #2213: a door drawn as a model is met by its stand-in
+    if (!first && !lifted && deepAt && this.standIns?.count && rayMeets(C.eye, d, this.standIns.d, this.standIns.count)) return land(deepAt.h, deepAt.column, deepAt.j);       // #2213: a thing drawn as a model is met by its stand-in
     // Nothing drawn was met, but the tap fell on a floor the ceiling lifts away: reported, so the app can say so (#1711). A tap on a visible floor or a creature never gets here.
     return first ? { id: first, hex: this.state.entities[first].pos, along } : lifted ? { hidden: true, hex: lifted, id: null, along } : null;
   }

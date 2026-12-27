@@ -1170,6 +1170,89 @@ export async function itemMaker(browser, url, label, opts, tag) {
     } finally { await ctx.close(); }
   });
 }
+// ---------- the monster builder (issue #2221, docs/specs/homebrew.md, row B13) ----------
+// A DM in a solo game makes a monster with the form alone (a melee attack written by hand), then copies an SRD one and renames it, saves both, finds the first in Add
+// monsters and places it with a tap on the map. No sideways scrolling, no control under 44 px, on a phone with touch and at desktop size.
+export async function monsterMaker(browser, url, label, opts, tag) {
+  await scenario(label, async (run) => {
+    const ctx = await browser.newContext(opts);
+    try {
+      await ctx.addInitScript(stillInit);
+      const page = await ctx.newPage(), at = (path) => `#mb [data-at="${path}"]`, touch = !!opts.hasTouch;
+      run.watch(page);
+      const press = (sel) => (touch ? page.locator(sel).tap() : page.click(sel));
+      const banner = () => page.textContent('#mb-banner'), saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('hextable.solo.packs') ?? 'null'));
+      const monsters = async () => (await saved())?.[0]?.data.monsters ?? [];
+      const fits = async (what) => {
+        const r = await page.evaluate(() => {
+          const f = document.querySelector('#mb .sb-form'), wide = f.scrollWidth - f.clientWidth, W = innerWidth;
+          const low = [...document.querySelectorAll('#mb button, #mb select, #mb input:not([type=checkbox]), #mb textarea, #mb summary, #mb .sb-check')].filter((x) => x.offsetParent && x.checkVisibility() && (x.getBoundingClientRect().height < 43.5 || x.getBoundingClientRect().width < 43.5)).map((x) => x.textContent.slice(0, 30) || x.id);
+          const out = [...document.querySelectorAll('#mb *')].filter((x) => x.offsetParent && x.checkVisibility() && x.getBoundingClientRect().right > W + 1).length;
+          return { wide, low, out };
+        });
+        if (r.wide > 0 || r.low.length || r.out) throw new Error(`${what}: ${JSON.stringify(r)}`);
+      };
+      const save = async (version) => {
+        await press('#mb-save');
+        await wait(page, (v) => window.hextable.state.packs?.some((p) => p.id === 'my-homebrew' && p.version === v), version, 10000).catch(async () => { throw new Error(await page.textContent('#mb .sb-dock')); });
+        await wait(page, () => window.hextable.packs.built.includes('my-homebrew'));
+      };
+      await run.do('the DM opens the form; Save on an empty form says what is missing and keeps nothing', async () => {
+        await open(page, url); await playSolo(page); await calm(page);
+        await openTab(page, 'dm'); await waitShown(page, '#mb-open'); await page.locator('#mb-open').scrollIntoViewIfNeeded(); await shot(page, `monster-tools-${tag}`);
+        const h = await page.$eval('#mb-open', (b) => b.getBoundingClientRect().height); if (h < 43.5) throw new Error(`Make a monster is ${h}px tall`);
+        await press('#mb-open'); await waitShown(page, '#mb');
+        await fits('the empty form'); await shot(page, `monster-empty-${tag}`);
+        if ((await page.textContent('#mb .sb-general')).trim()) throw new Error(`an untouched form says: ${await page.textContent('#mb .sb-general')}`);
+        await press('#mb-save');
+        const t = await page.$$eval('#mb .sb-err', (l) => l.filter((x) => !x.hidden).map((x) => x.textContent).join(' | '));
+        if (!/Name is empty/.test(t) || !/Description needs text/.test(t) || !/Actions needs at least one/.test(t) || await saved()) throw new Error(t);
+      });
+      await run.do('a monster with a trait and a melee attack is made by hand: the reading says what the dice average and the trait is the DM\u2019s', async () => {
+        await page.fill(at('name'), 'Marsh Lurker'); await page.fill(at('text'), 'A grey thing that waits in the reeds.');
+        await page.selectOption(at('cr'), '2'); await page.fill(at('ac'), '14'); await page.fill(at('hp'), '39');
+        await page.selectOption('#mb [data-add="actions"]', 'melee');
+        await page.fill(at('actions[0].name'), 'Claw'); await page.fill(at('actions[0].text'), 'It rakes one creature.');
+        await page.fill(at('actions[0].effects[0].onHit[0].damage'), '2d6+3');
+        await press('#mb [data-add="traits"]'); await page.fill(at('traits[0].name'), 'Reed Born'); await page.fill(at('traits[0].text'), 'It cannot be seen among reeds.');
+        if (!/plays part of this/.test(await banner())) throw new Error(`${await banner()} ${await page.textContent('#mb .sb-general')}`);
+        if (!(await shown(page, '#mb-reading'))) await press('#mb-banner');
+        const t = await page.textContent('#mb-reading');
+        if (!t.includes('the damage averages 10 when it hits') || !t.includes('text only')) throw new Error(t);
+        await fits('the reading'); await shot(page, `monster-reading-${tag}`);
+        if (await page.evaluate(() => getComputedStyle(document.querySelector('#mb .sb-main')).flexDirection === 'column')) await press('#mb-banner');
+        await page.locator(at('actions[0].effects[0].bonus')).scrollIntoViewIfNeeded(); await fits('the action'); await shot(page, `monster-action-${tag}`);
+        await page.$$eval('#mb details', (l) => l.forEach((d) => { d.open = true; }));
+        await fits('everything open'); await shot(page, `monster-open-${tag}`);
+        await save(1);
+        const m = (await monsters())[0];
+        if (m?.hp !== 39 || m.xp !== 450 || m.tier !== 'assist' || m.actions[0].id !== 'claw') throw new Error(JSON.stringify(m));
+      });
+      await run.do('an SRD monster is copied, renamed and saved', async () => {
+        await page.selectOption(at('which'), 'new'); await page.fill(at('copy.find'), 'ogre zombie');
+        await press(at('copy.go'));
+        await page.fill(at('name'), 'Bog Hulk');
+        if (/Not ready/.test(await banner())) throw new Error(`${await banner()} ${await page.textContent('#mb .sb-form')}`);
+        await shot(page, `monster-copy-${tag}`); await fits('a copy');
+        await save(2);
+        const m = (await monsters()).find((x) => x.name === 'Bog Hulk');
+        if (!m?.id.startsWith('hb-my-homebrew-') || m.checked !== false || !m.actions.length) throw new Error(JSON.stringify(m));
+      });
+      await run.do('the saved monster is in Add monsters, and a tap on the map places it', async () => {
+        await press('#mb .pm-close');
+        await openTab(page, 'dm'); await page.locator('.spawn-find').scrollIntoViewIfNeeded(); await page.fill('#dm-monster-search', 'marsh');
+        await shot(page, `monster-find-${tag}`);
+        await press('#dm-spawn [data-monster="hb-my-homebrew-marsh-lurker"]');
+        await waitShown(page, '#drawer', false); await wait(page, () => window.hextable.mode.kind === 'spawn');
+        const { spots, error } = await spotsFor(page, 'hb-my-homebrew-marsh-lurker', { near: 'fighter' });
+        if (!spots.length) throw new Error(`no hex takes it: ${error}`);
+        await page.evaluate((hex) => window.hextable.R.onTap({ hex, id: null }), spots[0]);
+        await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.tpl === 'hb-my-homebrew-marsh-lurker' && e.hp === 39));
+        await calm(page); await shot(page, `monster-placed-${tag}`);
+      });
+    } finally { await ctx.close(); }
+  });
+}
 // ---------- paste from an AI (issue #2190, docs/specs/homebrew.md, row B11) ----------
 // A DM in a solo game copies the instructions, pastes back what a model would reply (a code block with words around it), reads it, approves it, and changes one
 // number: the approval is void and the pack keeps what was approved. A bad reply lists the linter's sentences and has nothing to approve. The desktop run is given the
@@ -1263,6 +1346,8 @@ export default async (browser, url) => {
   await builder(browser, url, 'the spell builder: at desktop size', DESKTOP, 'desktop');
   await itemMaker(browser, url, 'the magic item builder: on a phone, with touch', PHONE, 'phone');
   await itemMaker(browser, url, 'the magic item builder: at desktop size', DESKTOP, 'desktop');
+  await monsterMaker(browser, url, 'the monster builder: on a phone, with touch', PHONE, 'phone');
+  await monsterMaker(browser, url, 'the monster builder: at desktop size', DESKTOP, 'desktop');
   await paster(browser, url, 'paste from an AI: on a phone, with touch', PHONE, 'phone');
   await paster(browser, url, 'paste from an AI: at desktop size', DESKTOP, 'desktop');
 };

@@ -4,13 +4,14 @@
 // (B10) gets its control from the shapes (homebrewcards.js), so a spell made elsewhere can be opened and changed. The form computes no rules: `lintEntry` judges,
 // `readEntry` reads, `dryRun` tries it, and Save goes through the same `pack` message as the pack manager. Nothing is kept on the device. Everything is put on the page as text.
 //
-// One screen builds one kind of entry: the spell builder is this file's own, and a second kind (the magic item of homebrewitem.js) is passed to `initHomebrew` as a
-// description (`item`): its words, its blank, its problems and its sections. The pack, the drafts, the reading, the step cards and Save are the same code for both.
+// One screen builds one kind of entry: the spell builder is this file's own, and the other kinds (the magic item of homebrewitem.js, the monster of
+// homebrewmonster.js) are passed to `initHomebrew` as descriptions (`item`, `monster`): their words, blank, problems and sections. The pack, the drafts, the
+// reading, the step cards and Save are the same code for all.
 //
 // The second screen, "Paste from an AI" (Decision 8, stage B11): the DM copies instructions (aibrief.js) into an AI of their own, pastes back what it made, reads the
 // game's reading of it and approves that: the approval is for one hash, and a changed entry has none. No model is called and nothing is sent but the approved pack.
 //
-//   const HB = initHomebrew({ transport: () => T, isDM, packs: PK, item: itemForm });   HB.sync() when the packs changed; HB.clear() when the table is left
+//   const HB = initHomebrew({ transport: () => T, isDM, packs: PK, item: itemForm, monster: monsterForm });   HB.sync() when the packs changed; HB.clear() when the table is left
 import { HOMEBREW_LIMITS, HOMEBREW_RANGES, lintEntry, workOf } from './shared/content/schema.js';
 import { ENUMS, schemaOf } from './shared/content/shapes.js';
 import { loadPack } from './shared/content/registry.js';
@@ -86,7 +87,7 @@ export function judgePaste(pasted, pack, spells = []) {
 }
 // The pack document with the entry in it: a new pack, or the next version of the one given.
 export function packWith(doc, entry, head, kind = 'spells') {
-  const d = doc ? structuredClone(doc) : { format: 'hextable-pack', v: 1, pack: { ...head, version: 1, license: 'Private, for this table', attribution: `Made by the DM in the ${kind === 'spells' ? 'spell' : 'item'} builder` } };
+  const d = doc ? structuredClone(doc) : { format: 'hextable-pack', v: 1, pack: { ...head, version: 1, license: 'Private, for this table', attribution: `Made by the DM in the ${{ spells: 'spell', items: 'item', monsters: 'monster' }[kind]} builder` } };
   if (doc) d.pack.version = (d.pack.version ?? 1) + 1;
   d[kind] ??= [];
   const i = d[kind].findIndex((s) => s.id === entry.id);
@@ -217,7 +218,7 @@ export async function trySpell(entry, dry, { stale = () => false, pause = () => 
 // Listened for as the module loads, as spellcard.js does, so that it comes before the menu's own listener (drawer.js), which also takes the capture phase.
 let escape = null;                           // closes the open form; null while there is none
 if (typeof window !== 'undefined') window.addEventListener('keydown', (ev) => { if (!escape) return; ev.stopImmediatePropagation(); if (ev.key === 'Escape') { ev.preventDefault(); escape(); } }, true);
-export function initHomebrew({ transport, isDM, packs, item }) {
+export function initHomebrew({ transport, isDM, packs, item, monster }) {
   const store = packs.store, opener = document.getElementById('hb-open');
   let packSel = null, newName = 'My homebrew';       // the pack the DM saves in, the same for every screen
   // The choices of pack to save in: the table's, and a new one while there is room.
@@ -273,7 +274,7 @@ export function initHomebrew({ transport, isDM, packs, item }) {
   // ----- the state of the draft: the entry as it would be saved, what is wrong with it, and its reading -----
   function judge() {
     const o = origin(), pack = packId(), d = draft(), entry = what.finish(d.entry, pack, o?.id ?? null, o ? d.base : null);
-    const problems = what.problems(entry, pack), src = o ? stored(o) : null;
+    const problems = what.problems(entry, pack, target() === 'new' ? null : store.docOf(pack)), src = o ? stored(o) : null;
     if (isBehind(d, src)) problems.push({ at: '', behind: src, say: `This ${noun} was changed in its pack after you began. Saving yours would undo that change: choose which to keep.` });
     if (!o && target() !== 'new' && entry.name.trim() && stored({ pack, id: entry.id })) problems.push({ at: 'name', say: `is taken: this pack already has ${what.a} of that name` });
     const wrong = packProblem();
@@ -404,23 +405,24 @@ export function initHomebrew({ transport, isDM, packs, item }) {
     const option = (k) => Object.assign(el('option', '', MENU[k] ?? STEP_WORDS[k]), { value: k }), more = el('optgroup'); more.label = 'More effects';
     more.append(...Object.keys(STEP_WORDS).filter((k) => !FORM_STEPS.includes(k)).map(option));
     s.append(Object.assign(el('option', '', '+ Add an effect\u2026'), { value: '' }), ...kinds.map(option), more);
-    s.onchange = () => { if (!s.value) return; add.to().push(blankStep(s.value)); message = null; draw(); const c = form.querySelector(`[data-list="${at}"]`)?.querySelectorAll(':scope > .sb-card'); c?.[c.length - 1]?.scrollIntoView({ block: 'nearest' }); };
+    s.onchange = () => { if (!s.value) return; add.to().push((what.blankStep ?? blankStep)(s.value)); message = null; draw(); const c = form.querySelector(`[data-list="${at}"]`)?.querySelectorAll(':scope > .sb-card'); c?.[c.length - 1]?.scrollIntoView({ block: 'nearest' }); };
     const err = el('p', 'sb-err'); err.hidden = true; err.setAttribute('role', 'status'); fields.set(at, { label, err, input: null });
     box.append(s, err);
     return box;
   }
   function card(e, xs, step, i, at, drop) {
-    const kind = kindOf(step), extra = kind ? null : stepKindOf(step), title = kind ? CARD[kind] : extra ? STEP_WORDS[extra] : `Not an effect the game knows: ${Object.keys(step)[0]}`;
+    // A creature's own attack is a weapon attack with its bonus, and its save has a DC: it gets the attack and save cards with those on them.
+    const own = !!what.creature, kind = own && step.kind === 'weapon' && Object.hasOwn(step, 'attack') ? 'attack' : kindOf(step), extra = kind ? null : stepKindOf(step), title = kind ? CARD[kind] : extra ? STEP_WORDS[extra] : `Not an effect the game knows: ${Object.keys(step)[0]}`;
     const d = el('details', 'sb-card'), sum = el('summary', '', title), body = el('div', 'sb-card-body');
     d.open = !folded.has(step); d.ontoggle = () => (d.open ? folded.delete(step) : folded.add(step)); d.dataset.step = at;
     const row = el('div', 'sb-grid'), name = (k) => `${at}.${k}`;
     if (kind === 'damage') row.append(dice(name('damage'), 'Damage', step.damage, (v) => { step.damage = v; }, '8d6'), select(name('type'), 'Type', step.type, list(ENUMS['step.damage.type'], { chosen: 'Chosen when cast' }), (v) => { step.type = v; }));
     if (kind === 'heal') {
-      if (!plain(step.heal)) { row.append(dice(name('heal'), 'Healing', step.heal, (v) => { step.heal = v; }, '2d8')); body.append(check("Add the caster's spellcasting modifier", step.addMod, (on) => { if (on) step.addMod = true; else delete step.addMod; })); }
+      if (!plain(step.heal)) { row.append(dice(name('heal'), 'Healing', step.heal, (v) => { step.heal = v; }, '2d8')); if (!own || step.addMod !== undefined) body.append(check("Add the caster's spellcasting modifier", step.addMod, (on) => { if (on) step.addMod = true; else delete step.addMod; })); }
     }
     if (kind === 'manual') body.append(text(name('manual'), 'What the DM does', step.manual, (v) => { step.manual = v; }, 'The wind blows out every candle in the area.', 'textarea'));
     if (kind === 'condition') {
-      const how = endsOf(step.ends), opts = [['none', e.duration === 'instant' ? 'When the DM removes it' : 'When the spell ends'], ...Object.entries(ENDS_WORDS)];
+      const how = endsOf(step.ends), opts = [['none', own || e.duration === 'instant' ? 'When the DM removes it' : 'When the spell ends'], ...Object.entries(what.endsWords ?? ENDS_WORDS)];
       if (how === 'kept') opts.push(['kept', 'As it is in the pack']);
       row.append(select(name('condition'), 'Condition', step.condition, list(ENUMS['step.condition.condition']), (v) => { step.condition = v; }),
         select(name('ends'), 'It ends', how, opts, (v) => { if (v === 'none') delete step.ends; else if (v === 'save') step.ends = { on: 'save', save: 'con', at: 'turnEnd' }; else if (ENDS[v]) step.ends = { ...ENDS[v] }; }, true));
@@ -428,9 +430,11 @@ export function initHomebrew({ transport, isDM, packs, item }) {
     }
     if (kind === 'save') {
       row.append(select(name('save'), 'The target rolls', step.save, list(ENUMS['step.save.save'], ABILITY), (v) => { step.save = v; }));
+      if (own) row.append(number(name('dc'), 'Save DC', step.dc, (v) => { if (v === null) delete step.dc; else step.dc = v; }));
       body.append(row, check('Half damage on a success', step.half, (on) => { if (on) step.half = true; else delete step.half; }, true));
     }
-    if (kind === 'attack') row.append(select(name('attack'), 'Kind of attack', step.attack, [['ranged', 'Ranged spell attack'], ['melee', 'Melee spell attack']], (v) => { step.attack = v; }));
+    if (kind === 'attack') row.append(select(name('attack'), 'Kind of attack', step.attack, own ? [['melee', 'Melee attack'], ['ranged', 'Ranged attack']] : [['ranged', 'Ranged spell attack'], ['melee', 'Melee spell attack']], (v) => { step.attack = v; }));
+    if (kind === 'attack' && own) row.append(number(name('bonus'), 'Attack bonus (to hit)', step.bonus, (v) => { if (v === null) delete step.bonus; else step.bonus = v; }));
     if (row.childElementCount && row.parentNode !== body) body.prepend(row);
     // The branches under a roll. With half damage on a success the engine runs no other steps for a success, so that list is offered only without it.
     const [must, other] = kind === 'save' ? ['onFail', 'onSuccess'] : kind === 'attack' ? ['onHit', 'onMiss'] : [];
@@ -445,8 +449,8 @@ export function initHomebrew({ transport, isDM, packs, item }) {
     }
     // Everything else the step may hold (a zone's steps and a push among them): from the shapes.
     if (kind || extra) {
-      const drain = kind === 'heal' && plain(step.heal), ctx = ctxOf(e);
-      body.append(...fieldsOf(ctx, holder(step), `step.${kind ?? extra}`, at, kind ? SHOWN[kind].filter((k) => !drain || !['heal', 'addMod'].includes(k)) : []));
+      const drain = kind === 'heal' && plain(step.heal), ctx = ctxOf(e), ownKeys = own ? { attack: ['bonus'], save: ['dc'], heal: ['addMod'] }[kind] ?? [] : [];
+      body.append(...fieldsOf(ctx, holder(step), `step.${kind ?? extra}`, at, kind ? [...SHOWN[kind], ...ownKeys].filter((k) => !drain || !['heal', 'addMod'].includes(k)) : []));
       // The select above offers the usual endings; every other field of an ending is here.
       if (kind === 'condition') body.append(folding(`${at}.ends.detail`, 'The ending, in detail', fieldsOf(ctx, under(holder(step), 'ends'), 'ends', `${at}.ends`)));
     }
@@ -592,7 +596,7 @@ export function initHomebrew({ transport, isDM, packs, item }) {
       steps(e, e.effects, 'effects', 'The spell', FORM_STEPS, { to: () => e.effects }));
     return [basics(e), aim(e), fx, higher(e), rest(e), trial(draft())];
   }
-  // What another kind's sections are drawn with (homebrewitem.js): the same controls and step cards.
+  // What another kind's sections are drawn with (homebrewitem.js, homebrewmonster.js): the same controls and step cards.
   const ui = (e) => ({
     text, dice, number, select, check, group, steps, folding, changed, ctx: ctxOf(e), fields, pack: packId(), fresh: !origin(), base: draft().base,
     redraw: () => { message = null; armed = false; draw(); },
@@ -663,7 +667,8 @@ export function initHomebrew({ transport, isDM, packs, item }) {
   return { show, draw, target, packId, packProblem, stored, clear() { drafts.clear(); key = 'new'; message = null; showAll = false; hide(); } };
   }
   const spells = screen(SPELL);
-  const items = item ? screen({ ...item, opener: document.getElementById(item.openerId) }) : null;
+  // Not spread into a new object: that would read the monster's shapes, which it makes when first asked.
+  const others = [item, monster].filter(Boolean).map((k) => screen(Object.create(k, { opener: { value: document.getElementById(k.openerId) } })));
   const { target, packId, packProblem, stored } = spells;      // the paste screen saves a spell where the spell builder would
 
   // ----- paste from an AI (Decision 8, stage B11) -----
@@ -802,7 +807,7 @@ export function initHomebrew({ transport, isDM, packs, item }) {
 
   return {
     open: spells.show,
-    sync() { spells.draw(); items?.draw(); aiUpdate(); },
-    clear() { spells.clear(); items?.clear(); packSel = null; newName = 'My homebrew'; aiForget(); },
+    sync() { spells.draw(); for (const k of others) k.draw(); aiUpdate(); },
+    clear() { spells.clear(); for (const k of others) k.clear(); packSel = null; newName = 'My homebrew'; aiForget(); },
   };
 }

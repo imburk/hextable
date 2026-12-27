@@ -14,8 +14,8 @@
 //
 // Pure: no I/O, no clock, no randomness, never a zip and never a picture's bytes except through the JSON form. Nothing
 // here changes the engine; it reads the engine's own tables (SETTINGS, the sheet check, the map linter, the placing
-// tests of `spawn`) and adds nothing to them. A section that needs something not built yet (the atlas)
-// are recognised and reported as "not in this game yet", never dropped quietly. The module's own homebrew packs (#1727) are
+// tests of `spawn`) and adds nothing to them. The module's world (the atlas, A11) is linted here with the world linter, and named in the
+// report wherever the caller will not join it to an atlas (`opts.atlas`), never dropped quietly. The module's own homebrew packs (#1727) are
 // checked as a DM's pack is (content/packs.js `vetCarried`) and lent, beside any installed, to the map and hero checks while the module is linted.
 import { canonical as canonicalJson, hashOf, vetCarried } from './content/packs.js';
 import { installedPacks, PackError, usingBeside } from './content/registry.js';
@@ -25,6 +25,7 @@ import { AMBIENT } from './content/lights.js';
 import { applyMapDelta, diffMap, holdingMap, lintMap, migrateMap } from './map.js';
 import { apply, marketEnv, PILE_MAX, SETTINGS, TRADE_LIMITS } from './engine.js';
 import { lintMarket, migrateMarket } from './market.js';
+import { indexOf, lintRoute, lintWorld } from './worldpack.js';
 import { emptyCampaign, unresolvedHomebrew } from './engine/dm.js';
 import { VERSION } from './migrate.js';
 import { partyProblems, seatParty } from './scenario.js';
@@ -66,8 +67,9 @@ const HIDING = /[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 const TEXT_KEYS = new Set(['readAloud', 'notes', 'dm', 'roleplay', 'tactics', 'text', 'weather', 'blurb', 'attribution', 'srd']);
 const PICTURE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const SECTIONS = ['settings', 'start', 'links', 'maps', 'world', 'markets', 'shops', 'homebrew', 'encounters', 'npcs', 'scenes', 'handouts', 'notes', 'route', 'pregens'];
-// Not in this game yet: read, named in the report, and the module is added without them.
-const LATER = { world: 'the atlas' };
+// The module's world (A11) is checked wherever a module is read, and joined to a table's atlas where the caller says it will be (`opts.atlas`: the table server). Where it is
+// not (a solo game, until its transport joins it), the report names it: never dropped quietly.
+const NO_ATLAS = 'world: a module\'s atlas joins the atlas of a table on a server; a solo game is not given it yet, and the module is added there without it.';
 // Settings a module may preset that `SETTINGS` does not hold yet (docs/specs/portable-characters.md, Decision 5).
 const MODULE_SETTINGS = { characters: ['new', 'own-trusted', 'own'], takeaway: ['everything', 'level-only', 'nothing'] };
 const KEYS = {
@@ -80,7 +82,7 @@ const KEYS = {
   picture: ['file', 'mime', 'bytes', 'sha256'],
   data: SECTIONS,
   start: ['map', 'entry', 'node', 'clock', 'light', 'weather', 'scene', 'stage', 'objects'],
-  link: ['to', 'text', 'from', 'node'],
+  link: ['to', 'text', 'from', 'node', 'entry', 'name', 'mode', 'miles', 'hours', 'minutes', 'mph', 'terrain', 'road', 'back'],
   encounter: ['id', 'name', 'map', 'region', 'creatures', 'budget', 'tactics', 'stage'],
   creature: ['monster', 'count', 'at', 'hidden', 'name'],
   budget: ['difficulty', 'level', 'size'],
@@ -265,6 +267,15 @@ function mapShape(doc) {
   for (const a of each(doc.areas)) keys(a, MAP_KEYS.area, `Shop area ${quote(a?.id)}`);
   if (isRec(doc.seen)) keys(doc.seen, ['tiles', 'objects', 'at'], 'What the party has seen');
   return bad;
+}
+
+// A link between two places as the route it becomes (A11): on foot unless it says otherwise, one way unless `back`. `from` and `to` are the two places' ids.
+const LINK_ROUTE = ['entry', 'name', 'mode', 'miles', 'hours', 'minutes', 'mph', 'terrain', 'road', 'back'];
+function linkRoute(k, from, to) {
+  const r = { from, to: k.entry !== undefined ? { node: to, entry: k.entry } : to, mode: k.mode ?? 'foot' };
+  for (const f of ['name', 'miles', 'hours', 'minutes', 'mph', 'terrain', 'road']) if (k[f] !== undefined) r[f] = k[f];
+  if (k.back === true) r.back = { node: from };
+  return r;
 }
 
 // ---------- the linter ----------
@@ -499,11 +510,6 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
       out.packs.carried = hb.records.map((r) => ({ id: r.id, version: r.version, hash: r.hash }));
     }
   }
-  for (const [section, what] of Object.entries(LATER)) {
-    if (data[section] === undefined) continue;
-    if (!isRec(data[section])) { say(section, 'must be an object.'); continue; }
-    out.unsupported.push({ section, sentence: `${section}: ${what} is not in this game yet; the module is added without it.` });
-  }
 
   // settings: SETTINGS keys and values, and the three a module may preset for admission.
   if (data.settings !== undefined) {
@@ -553,6 +559,20 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
         if (needs?.grid && needs.grid !== 'both' && ['hex', 'square'].includes(needs.grid) && doc.grid !== needs.grid) say(path, `is drawn on ${doc.grid === 'hex' ? 'hexes' : 'squares'}, and the module says it needs ${needs.grid === 'hex' ? 'hexes' : 'squares'}.`);
         maps.set(id, { doc, levels: new Set(doc.levels.map((l) => l.id)), regions: new Map(doc.regions.map((r) => [r.id, r])), entries: new Set((doc.entries ?? []).map((e) => e.id)) });
       }
+    }
+  }
+
+  // world: travel.md's world pack, its battle maps and pictures the module's own (A11). The world linter reads it with the module's maps and picture list lent.
+  const places = new Map();                        // the places of the module's world, by id (empty for a world that does not lint)
+  if (data.world !== undefined) {
+    if (!isRec(data.world)) say('world', 'must be an object.');
+    else {
+      const lent = { maps: Object.fromEntries(Object.keys(isRec(data.maps) ? data.maps : {}).map((id) => [id, maps.get(id)?.doc ?? null])), pictures: assets, used };
+      let bad;
+      try { bad = lintWorld(data.world, { monster: (id) => !!content.monster(id), module: lent }); } catch { bad = ['It could not be read as a world.']; }
+      for (const b of bad) say('world', b);
+      if (!bad.length) for (const n of data.world.nodes ?? []) places.set(n.id, n);
+      if (!bad.length && opts.atlas !== true) out.unsupported.push({ section: 'world', sentence: NO_ATLAS });
     }
   }
 
@@ -833,10 +853,24 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
       const path = `links/${i}`;
       if (!isRec(k)) { say(path, 'must be { to, text }.'); return; }
       closed(k, KEYS.link, path);
-      // `from` and `node` make a link a route between two atlases (A11): read, named, not used yet.
-      for (const f of ['from', 'node']) if (k[f] !== undefined) {
-        if (!idOk(k[f])) say(`${path}/${f}`, 'must be the id of a place: lower-case letters and digits joined by single hyphens.');
-        else if (!out.unsupported.some((x) => x.section === 'links/atlas')) out.unsupported.push({ section: 'links/atlas', sentence: 'links: a link that names places ("from" and "node") needs the atlas, which is not in this game yet; the link is kept as words for the DM.' });
+      // `from` and `node` make a link a route between two atlases (A11): from a place of this module's world to a place of the other module's, which is
+      // looked up when both are in a campaign (`linkRoutes`). The rest is the route's own (travel.md, Decision 2): how it is travelled and how far it is.
+      const routed = LINK_ROUTE.filter((f) => k[f] !== undefined);
+      for (const f of ['from', 'node']) if (k[f] !== undefined && !idOk(k[f])) say(`${path}/${f}`, 'must be the id of a place: lower-case letters and digits joined by single hyphens.');
+      if (k.from === undefined && k.node === undefined) { if (routed.length) say(path, `"${routed[0]}" is for a link between two places: give "from" (a place of this module's world) and "node" (a place of the other's).`); }
+      else if (k.from === undefined || k.node === undefined) say(path, 'a link between places names both: "from" (a place of this module\'s world) and "node" (a place of the other module\'s).');
+      else {
+        if (k.entry !== undefined && !idOk(k.entry)) say(`${path}/entry`, 'must be the id of an entry of the place it goes to.');
+        if (k.back !== undefined && typeof k.back !== 'boolean') say(`${path}/back`, 'is true (the way goes back too) or false.');
+        if (!isRec(data.world)) say(`${path}/from`, 'the module has no world for the link to start in.');
+        else if (idOk(k.from) && idOk(k.node) && places.size) {
+          if (!places.has(k.from)) say(`${path}/from`, `the place ${quote(k.from)} is not in this module's world.`);
+          else {
+            // The far end cannot be read here: a stand-in of the same kind of id takes its place while the route's own numbers are checked.
+            const C = { of: 'the module', node: (id) => (id === k.from ? places.get(id) : id === '@far' ? { id: '@far', kind: 'map' } : null), hasPin: () => false, hasEntry: () => null };
+            lintRoute({ ...linkRoute(k, k.from, '@far'), id: 'link' }, C, (m) => say(path, m.replace(/^Route "link"/, 'the route')));
+          }
+        }
       }
       if (!idOk(k.to)) say(`${path}/to`, `must be the id of a module: lower-case letters and digits joined by single hyphens, at most ${L.id} letters (no "/").`);
       str(`${path}/text`, k.text, L.text, { label: 'the words for the hook' });
@@ -854,7 +888,14 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
       if (st.entry !== undefined && !m.entries.has(st.entry)) say('start', `the entry ${quote(st.entry)} is not an entry of the map ${quote(st.map)}.`);
       else if (st.entry === undefined && !m.doc.starts.length) say('start', `the map ${quote(st.map)} has no starts for the party to stand on.`);
     }
-    if (st.node !== undefined) out.unsupported.push({ section: 'start/node', sentence: 'start/node: the atlas is not in this game yet; the module starts on its map.' });
+    // `node` is the place of the module's world the start map is (A11): a module's map in play is its place, so this says where in the atlas the party begins.
+    if (st.node !== undefined) {
+      const at = places.get(st.node);
+      if (!isRec(data.world)) say('start/node', 'the module has no world for it to be a place of.');
+      else if (!idOk(st.node)) say('start/node', 'must be the id of a place of the module\'s world.');
+      else if (places.size && !at) say('start/node', `the place ${quote(st.node)} is not in this module's world.`);
+      else if (at && !((at.kind === 'map' || at.kind === 'vessel') && at.map === st.map)) say('start/node', `the place ${quote(st.node)} does not show the start map ${quote(st.map)}: the module starts on the map of the place it starts at.`);
+    }
     if (st.clock !== undefined && !whole(st.clock, 0, 1000000)) say('start/clock', 'must be a whole number of minutes, 0 to 1,000,000.');
     str('start/weather', st.weather, L.weather, { required: false });
     if (st.light !== undefined) {
@@ -1000,6 +1041,7 @@ export function rewriteAssets(data, ids = {}) {
   const to = (v) => { if (typeof v !== 'string') return undefined; if (Object.hasOwn(ids, v) && MAP_ASSET.test(ids[v])) return ids[v]; dropped.add(v); return undefined; };
   for (const m of Object.values(isRec(out.maps) ? out.maps : {})) for (const l of Array.isArray(m?.levels) ? m.levels : []) if (isRec(l?.image)) { const a = to(l.image.asset); if (a) l.image.asset = a; else delete l.image; }
   for (const sc of Array.isArray(out.scenes) ? out.scenes : []) if (sc?.image !== undefined) { const a = to(sc.image); if (a) sc.image = a; else delete sc.image; }
+  for (const n of Array.isArray(out.world?.nodes) ? out.world.nodes : []) if (n?.image !== undefined) { const a = to(n.image); if (a) n.image = a; else delete n.image; }
   for (const n of Array.isArray(out.npcs) ? out.npcs : []) if (n?.portrait !== undefined) { const a = to(n.portrait); if (a) n.portrait = a; else delete n.portrait; }
   if (Array.isArray(out.handouts)) {
     for (const h of out.handouts) if (h?.asset !== undefined) { const a = to(h.asset); if (a) h.asset = a; else delete h.asset; }
@@ -1166,6 +1208,10 @@ export function fillStage(state, modules, action) {
   const start = isRec(mod.data.start) ? mod.data.start : {};
   const mapId = typeof action.map === 'string' ? action.map : start.map;
   const prepared = preparedMap(mod, mapId) ?? fillError(`${rec.title} has no map "${String(mapId).slice(0, 40)}".`);
+  // A map the atlas keeps as a place the party left (A11) is as it was left there, with who was left on it: the way back is the atlas's, and a Begin would bring a
+  // second copy of the map into play beside the one kept.
+  const place = Object.values(isRec(state?.world?.nodes) ? state.world.nodes : {}).find((n) => n?.map === `${alias}/${mapId}` && typeof n.id === 'string' && n.id.startsWith(`${alias}/`));
+  if (place && own(state.parked, place.id)) fillError(`${place.name ?? prepared.name ?? rec.title} is kept in the atlas as the party left it. Go there from the atlas (Go to), or let the place go first; Begin would start it again beside the one kept.`);
   const kept = rec.delta?.maps?.[mapId];
   const doc = kept ? applyMapDelta(prepared, kept) : prepared;
   const first = !(Array.isArray(rec.entered) && rec.entered.includes(mapId)), startMap = mapId === start.map;
@@ -1227,7 +1273,7 @@ export function fillStage(state, modules, action) {
 // module's settings are the game's (`takeaway` is not in this game yet and is left out); its clock is the game's. Throws an Error with the
 // first refusal sentence when the module is refused, as `newGame` throws on a bad party. Replaying the game's history starts from here.
 export function startAdventure(unpacked, seed = 7, opts = {}) {
-  const r = lintAdventure(unpacked, opts.lint ?? {});
+  const r = lintAdventure(unpacked, { ...(opts.lint ?? {}), ...(opts.atlas === true ? { atlas: true } : {}) });
   if (!r.ok) throw new Error(refusal(r, 1)[0]);
   const { manifest, data: raw } = migrateAdventure(unpacked);
   const hb = carriedPacks(unpacked, opts.lint?.limits ?? {});
@@ -1253,10 +1299,91 @@ export function startAdventure(unpacked, seed = 7, opts = {}) {
     if (hb.records.length) must(apply(s, { type: 'setPacks', packs: hb.records.map(({ id, version, hash }) => ({ id, version, hash })) }, DM));
     for (const [k, v] of Object.entries(isRec(data.settings) ? data.settings : {})) if (k === 'level' || Object.hasOwn(SETTINGS, k)) must(apply(s, { type: 'setting', key: k, value: v }, DM));
     must(apply(s, { type: 'campaign', add: moduleRecord(alias, { manifest, data }, opts.hash) }, { role: 'dm', server: true }));
+    // `atlas: true`: the caller keeps the module and fills its places' maps into the actions that enter them (`atlasFor`), so its world joins the game's atlas (A11).
+    if (opts.atlas === true && worldOf({ data })) must(apply(s, atlasJoin(alias, { [alias]: { manifest, data } }, s.campaign), { role: 'dm', server: true }));
     must(apply(s, fillStage(s, { [alias]: { manifest, data } }, { type: 'stage', begin: alias }), DM));
     return s;
   };
   return lend(hb, build);
+}
+
+// ---------- the atlas of a module (docs/specs/adventure-module.md, stage A11; travel.md, "Adventure modules") ----------
+// A module's `world` joins the atlas of the table it is added to, beside the table's own world pack and every other module's. Everything it brings is named
+// `<alias>/<id>` there (places, pins, routes, encounter tables, and its battle maps by their campaign id), so nothing of two modules can meet. All pure: the
+// table (the server; a solo game when its transport does the same) keeps the modules and sends the engine what these give.
+//   moduleWorld(alias, module)                       the module's world with every id under the alias, or null for a module with none
+//   linkRoutes(modules, campaign)                    the routes between modules: each link that names a place at both ends, where both modules are here
+//   atlasJoin(alias, modules, campaign)              the `worldIndex { module }` action that joins (or takes away) one module's world, with the links worked out again
+//   atlasFor(world, modules, campaign, { prepared }) the table's world pack and its modules' worlds as one, for the fill (worldpack.js, `fillMap` and `nodeMapOf`)
+const worldOf = (mod) => (isRec(mod?.data?.world) && isRec(mod.data.world.world) && Array.isArray(mod.data.world.nodes) ? mod.data.world : null);
+const bareHash64 = (h) => String(h ?? '').replace(/^sha256:/, '');
+export function moduleWorld(alias, mod) {
+  const w = worldOf(mod);
+  if (!w) return null;
+  const mine = (id) => `${alias}/${id}`, maps = isRec(mod.data.maps) ? mod.data.maps : {};
+  const mapId = (id) => (own(maps, id) ? mine(id) : id);                  // a wayside map may be a stock map, which keeps its name
+  const end = (e) => (typeof e === 'string' ? mine(e) : isRec(e) ? { ...e, node: mine(e.node), ...(e.pin !== undefined ? { pin: mine(e.pin) } : {}) } : e);
+  const nodes = w.nodes.map((n) => ({ ...structuredClone(n), id: mine(n.id), ...(n.parent !== undefined ? { parent: mine(n.parent) } : {}), ...(n.map !== undefined ? { map: mine(n.map) } : {}),
+    ...(Array.isArray(n.battle) ? { battle: n.battle.map(mapId) } : {}),
+    ...(Array.isArray(n.pins) ? { pins: n.pins.map((p) => ({ ...structuredClone(p), id: mine(p.id), ...(p.to !== undefined ? { to: mine(p.to) } : {}), ...(Array.isArray(p.battle) ? { battle: p.battle.map(mapId) } : {}) })) } : {}) }));
+  const routes = (Array.isArray(w.routes) ? w.routes : []).map((r) => ({ ...structuredClone(r), id: mine(r.id),
+    ...(r.node !== undefined ? { node: mine(r.node), from: mine(r.from), to: mine(r.to) } : { from: end(r.from), to: end(r.to), ...(r.back !== undefined ? { back: end(r.back) } : {}) }),
+    ...(r.aboard !== undefined ? { aboard: mine(r.aboard) } : {}), ...(isRec(r.encounters) ? { encounters: { ...r.encounters, table: mine(r.encounters.table) } } : {}),
+    ...(Array.isArray(r.wayside) ? { wayside: r.wayside.map(mapId) } : {}) }));
+  const tables = (Array.isArray(w.tables) ? w.tables : []).map((t) => ({ ...structuredClone(t), id: mine(t.id) }));
+  return { world: { ...w.world, root: mine(w.world.root) }, nodes, routes, tables };
+}
+// A module's maps by their campaign ids, each made when it is read: the module's own map, with how the table left it (`record.delta.maps`, a Begin's; not when
+// `prepared`: a place put back as prepared) and, on the start map the party has not entered, the start's own light and object states, as a first Begin gives them.
+function moduleMaps(alias, mod, record, { prepared = false } = {}) {
+  const out = {}, start = isRec(mod.data.start) ? mod.data.start : {};
+  for (const id of Object.keys(isRec(mod.data.maps) ? mod.data.maps : {})) {
+    Object.defineProperty(out, `${alias}/${id}`, { enumerable: true, configurable: true, get() {
+      const own1 = preparedMap(mod, id), kept = prepared ? null : record?.delta?.maps?.[id];
+      const doc = kept ? applyMapDelta(own1, kept) : own1;
+      if (id === start.map && !(Array.isArray(record?.entered) && record.entered.includes(id))) {
+        for (const [lv, v] of Object.entries(isRec(start.light) ? start.light : {})) { const level = doc.levels.find((l) => l.id === lv); if (level) { level.light = v; delete level.daylight; } }
+        for (const [oid, v] of Object.entries(isRec(start.objects) ? start.objects : {})) { const o = (doc.objects ?? []).find((x) => x?.id === oid); if (o) o.state = v; }
+      }
+      return doc;
+    } });
+  }
+  return out;
+}
+export function linkRoutes(modules, campaign) {
+  const out = [], order = Array.isArray(campaign?.order) ? campaign.order : [], recs = isRec(campaign?.modules) ? campaign.modules : {};
+  const placeIn = (alias, id) => worldOf(own(modules, alias) ? modules[alias] : null)?.nodes.find((n) => n?.id === id) ?? null;
+  for (const alias of order) {
+    const mod = own(modules, alias) ? modules[alias] : null;
+    if (!own(recs, alias) || !worldOf(mod)) continue;
+    (Array.isArray(mod.data.links) ? mod.data.links : []).forEach((k, i) => {
+      if (!isRec(k) || typeof k.from !== 'string' || typeof k.node !== 'string' || !placeIn(alias, k.from)) return;
+      // The module the link names: the first of that id in the campaign whose world has the place.
+      const to = order.find((b) => b !== alias && own(recs, b) && recs[b].id === k.to && placeIn(b, k.node));
+      if (!to) return;
+      // An entry the far place's map does not have is left out: they arrive at its default, as a pin's entry does when its map lost it.
+      const far = placeIn(to, k.node), entries = isRec(modules[to].data.maps?.[far.map]) ? modules[to].data.maps[far.map].entries : null;
+      const entry = k.entry !== undefined && (far.kind === 'map' || far.kind === 'vessel') && Array.isArray(entries) && entries.some((en) => en?.id === k.entry);
+      const { entry: _entry, ...rest } = k;
+      out.push({ id: `${alias}/link-${i + 1}`, ...linkRoute(entry ? k : rest, `${alias}/${k.from}`, `${to}/${k.node}`), link: true });
+    });
+  }
+  return out;
+}
+export function atlasJoin(alias, modules, campaign) {
+  const mod = own(modules, alias) ? modules[alias] : null, w = mod ? moduleWorld(alias, mod) : null;
+  const index = w ? indexOf({ ...w, maps: moduleMaps(alias, mod, null, { prepared: true }) }, bareHash64(campaign?.modules?.[alias]?.hash)) : null;
+  return { type: 'worldIndex', module: alias, index, links: linkRoutes(modules, campaign) };
+}
+export function atlasFor(world, modules, campaign, opts = {}) {
+  const parts = Object.keys(isRec(modules) ? modules : {}).filter((a) => worldOf(modules[a]) && own(campaign?.modules, a));
+  if (!parts.length) return world ?? null;
+  const out = { ...(isRec(world) ? world : {}), nodes: [...(Array.isArray(world?.nodes) ? world.nodes : [])], maps: { ...(isRec(world?.maps) ? world.maps : {}) } };
+  for (const a of parts) {
+    for (const n of modules[a].data.world.nodes) if (isRec(n)) out.nodes.push({ id: `${a}/${n.id}`, kind: n.kind, ...(n.map !== undefined ? { map: `${a}/${n.map}` } : {}) });
+    Object.defineProperties(out.maps, Object.getOwnPropertyDescriptors(moduleMaps(a, modules[a], campaign.modules[a], opts)));
+  }
+  return out;
 }
 
 // The packs a module carries, as a table keeps them: `[{ id, version, hash, data }]`, empty for a module with none. For the table that holds the game a

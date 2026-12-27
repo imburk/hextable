@@ -100,6 +100,7 @@ import { initTodo, waitingWords } from './todo.js';
 import { initPacks } from './packmanager.js';
 import { initHomebrew } from './homebrew.js';
 import { itemForm } from './homebrewitem.js';
+import { monsterForm } from './homebrewmonster.js';
 import { initScenes } from './scenes.js';
 import { initAtlas } from './atlas.js';
 import { awayList, initAwaySheet, watchingIds } from './awayparty.js';
@@ -4210,7 +4211,7 @@ const PK = initPacks({ transport: () => T, isDM, toast, world: () => (isDM() ? S
   if (S) refresh();
   HB.sync();
 } });
-const HB = initHomebrew({ transport: () => T, isDM, packs: PK, item: itemForm });      // the spell builder (homebrew.js) and the magic item builder (homebrewitem.js)
+const HB = initHomebrew({ transport: () => T, isDM, packs: PK, item: itemForm, monster: monsterForm });      // the builders: spell (homebrew.js), magic item (homebrewitem.js), monster (homebrewmonster.js)
 const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); armPlace(); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
 const SHOP = initShop({ act, state: () => S, me: () => T?.you?.userId, isPlayer: () => !!T && !isDM(), isDM: () => !!T && isDM(), toast: (m) => toast(m), name: (id) => name(id), selected: () => selId, foldMenu: () => foldMenu(), busy: () => skippedBy(), assetUrl: (id) => Promise.resolve(T.assets.url(id)), pan: (area) => showArea(area) });      // the storefront (#2120)
