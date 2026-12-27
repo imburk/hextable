@@ -1547,6 +1547,21 @@
   },
   {
     "when": [
+      "packages/client/objectmodels.js",
+      "packages/client/three-build.js",
+      "packages/client/render-three.js",
+      "packages/rules/src/modelpack.js",
+      "packages/rules/src/view-map.js"
+    ],
+    "tests": [
+      "packages/client/test/objectmodels.test.js",
+      "packages/server/test/twin-doormodels.test.js"
+    ],
+    "smoke": [],
+    "why": "#2213 (doors and gates drawn with a table's models): the placing, the swing, which doors get a model (buildWalls) and the phone's share of memory, and the twin that holds what a player is told of a thing's model (kind, name, state); both copy or serve their own way, so preflight's import scan misses them"
+  },
+  {
+    "when": [
       "packages/server/src/modelpack-http.js",
       "packages/server/src/modelfiles.js",
       "packages/server/src/limits.js",
