@@ -89,6 +89,9 @@ test("no backup holds the key", async () => {
   assert.ok(r.ok, r.error);
   assert.deepEqual(readdirSync(join(out, r.name)), ["ABCDEF.json"]);
   assert.ok(existsSync(join(dir, KEY_FILE)));
+  // A folder that holds a key and nothing else is still an empty data folder (a volume that did not mount).
+  const bare = folder(); loadIdentity({ dir: bare });
+  assert.match((await runBackup({ dataDir: bare, backupDir: out })).error, /is empty/);
 });
 
 test("there is no official key yet, so none is built in", () => assert.equal(OFFICIAL_PUBLIC_KEY, ""));

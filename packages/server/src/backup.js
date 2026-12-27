@@ -86,7 +86,7 @@ export async function runBackup({ dataDir, backupDir, keep = BACKUP_KEEP, archiv
     const dataStat = await stat(data).catch(() => null);
     if (!dataStat?.isDirectory()) return { ok: false, error: `${dataDir} is missing: nothing to back up` };
     if (out === data || data.startsWith(out + sep)) return { ok: false, error: "BACKUP_DIR must not be DATA_DIR or a folder that holds it" };
-    if ((await readdir(data)).filter((n) => n !== ".write-test").length === 0) return { ok: false, error: `${dataDir} is empty: nothing to back up` };
+    if ((await readdir(data)).filter((n) => n !== ".write-test" && !isKeyFile(n)).length === 0) return { ok: false, error: `${dataDir} is empty: nothing to back up` };
     const name = backupName(now()), final = join(out, name);
     partial = join(out, name + ".partial");
     let archiveState = archive === "no" || archive === "off" ? "off" : "included";

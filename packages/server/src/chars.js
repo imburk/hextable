@@ -61,9 +61,12 @@ export function createHeads({ dir, max = HEADS_MOST, log = (line) => console.err
 }
 
 // ---------- the records ----------
+// Every character of the game: in the place in play, in a parked one, or held in a creature's pocket dimension.
 function pcsOf(state) {
   const out = new Map();
-  for (const place of [state, ...Object.values(state?.parked ?? {})]) for (const e of Object.values(place?.entities ?? {})) if (e?.kind === "pc" && !out.has(e.id)) out.set(e.id, e);
+  for (const place of [state, ...Object.values(state?.parked ?? {})]) for (const e of Object.values(place?.entities ?? {})) {
+    for (const x of [e, ...Object.values(e?.pocket ?? {})]) if (x?.kind === "pc" && !out.has(x.id)) out.set(x.id, x);
+  }
   return out;
 }
 const count = (lists) => lists.reduce((n, p) => n + p.e.length, 0);
@@ -159,7 +162,7 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
     safely(t, () => {
       const chars = recordsOf(t);
       if (!chars) return;
-      if (redoGone) for (const r of Object.values(chars)) r.shelf = [];
+      if (redoGone) for (const r of Object.values(chars)) if (isRec(r)) r.shelf = [];
       const was = pcsOf(before), is = pcsOf(t.state);
       const conclusion = events.some((e) => e?.type === "conclusion");
       for (const id of new Set([...was.keys(), ...is.keys()])) safely(t, () => {
@@ -204,13 +207,12 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
       settleAll(t);
     });
   }
-  // A player left the table for good: the histories of their characters say so.
-  function left(t, ids) {
+  // A player (their member id) left the table for good: the histories of their characters say so. Asked before the characters are released.
+  function left(t, user) {
     safely(t, () => {
-      const is = pcsOf(t.state);
-      for (const id of ids) safely(t, () => {
-        const c = is.get(id), r = own(recordsOf(t), id);
-        if (!c?.sheet || !r) return;
+      for (const [id, c] of pcsOf(t.state)) if (c.owner === user) safely(t, () => {
+        const r = own(recordsOf(t), id);
+        if (!c.sheet || !r) return;
         r.last = headOf(c);
         const f = factsOf(c);
         add(r, f.key, [leftEntry(c)], f, true);

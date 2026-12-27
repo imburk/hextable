@@ -1,6 +1,6 @@
 // Character histories at the table (#2234; docs/specs/portable-characters.md, Decisions 2, 3 and 4). Every key here is made by the test, when it runs.
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -260,15 +260,17 @@ test("the record stays within a file's limits however often the DM goes back and
   assert.ok(r.blocks.length <= LINEAGE_LIMITS.blocks, `${r.blocks.length} blocks`);
   assert.ok(r.blocks.reduce((n, b) => n + b.entries.length, 0) <= LINEAGE_LIMITS.entries);
   assert.ok(r.points.length + r.shelf.length <= 250);
-  assert.ok(r.full);
+  assert.ok(r.full && !r.unfit);
   assert.ok(JSON.stringify(w.t.chars).length < 100_000);
-  // What it gives out still tells the truth: an undone level is taken back, a full record signs no more.
+  // What it gives out still tells the truth: the level it has no room to sign again reads as the player's own word, and the chain holds.
   assert.equal(w.t.state.entities.fighter.level, 2);
-  const file = w.records.fileFields(w.t, "fighter");
-  if (file) assert.deepEqual([(await w.records.judge(fileOf(w, "fighter"))).verdict, (await w.records.judge(fileOf(w, "fighter"))).consistent], ["signed-here", true]);
+  const at = await w.records.judge(fileOf(w, "fighter"));
+  assert.deepEqual([at.verdict, at.consistent, at.problems, at.editedSinceLastBlock], ["signed-here", true, [], true]);
   w.undo();
-  const back = w.records.fileFields(w.t, "fighter");
-  if (back) assert.equal((await read(w, "fighter")).level, 1);
+  assert.equal((await read(w, "fighter")).level, 1);
+  const n = r.blocks.length;
+  for (let i = 0; i < 20; i++) { w.redo(); w.undo(); }
+  assert.equal(r.blocks.length, n, "nothing more is written");
 });
 
 test("a table keeps a bounded number of records, and never drops a signed one", () => {
@@ -309,6 +311,17 @@ test("the list of newest blocks is bounded", () => {
   const dir = folder(), heads = createHeads({ dir, max: 3 });
   for (let i = 0; i < 10; i++) heads.note(`character-number-${i}`, 1, "0".repeat(64), "0".repeat(16));
   assert.equal(Object.keys(JSON.parse(readFileSync(join(dir, HEADS_FILE), "utf8"))).length, 3);
+});
+
+// ---------- a player who leaves with a character in a place that is parked ----------
+test("a player who leaves while their character is elsewhere is still recorded", () => {
+  const w = world();
+  up(w, "rogue");
+  w.act(w.player, { type: "claim", entity: "rogue" });
+  w.t.state.parked = { "somewhere": { entities: { rogue: w.t.state.entities.rogue }, map: w.t.state.map, effects: [] } };
+  delete w.t.state.entities.rogue;
+  w.records.left(w.t, w.pat);
+  assert.deepEqual(kinds(rec(w, "rogue").blocks.at(-1)), ["left"]);
 });
 
 // ---------- the real server ----------
@@ -370,4 +383,20 @@ test("the server: the key and the record are kept over a restart, a save from be
   assert.ok(texts.some(([n]) => n === `${code}.json`) && texts.some(([n]) => n === `${code}.undo.json`) && texts.some(([n]) => n.includes(".journal.")));
   texts.push(["export", JSON.stringify(exported)], ["messages", JSON.stringify(dm.got)], ["log", s.stdout() + s.stderr()]);
   for (const [name, text] of texts) for (const secret of secrets) assert.ok(!text.includes(secret), `the private key is in ${name}`);
+});
+
+test("the server: with no key it can save, it says so, signs nothing and plays on", async () => {
+  const dir = folder();
+  mkdirSync(join(dir, KEY_FILE));
+  const s = await startServer({ data: dir, stderr: "pipe" });
+  assert.deepEqual(await (await fetch(`http://localhost:${s.port}/api/server`)).json(), { keyId: null, publicKey: null, v: 1 });
+  assert.match(s.stdout(), /no server key/);
+  assert.match(s.stderr(), /are not signed/);
+  const dm = await talk(s.port, { t: "host", name: "Dana" });
+  const { code } = await dm.until((m) => m.t === "welcome");
+  const { state } = await dm.until((m) => m.t === "update");
+  dm.say({ t: "act", action: { type: "levelUp", actor: "fighter", sheet: { ...state.entities.fighter.sheet, level: 2 } } });
+  await dm.until((m) => m.t === "update");
+  await s.stop();
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, `${code}.json`), "utf8")).chars.fighter.blocks, []);
 });
