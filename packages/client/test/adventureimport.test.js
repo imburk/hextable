@@ -217,3 +217,13 @@ test('the report names the heroes the module brings and the packs it carries, an
   assert.deepEqual(I.packFindings({}, wants, 'table', [{ id: 'gatehouse' }, { id: 'saltmarsh' }]).map((x) => x.tone), ['ok']);
   assert.match(I.packFindings({}, wants, 'start', undefined)[0].text, /not in this game's rules: saltmarsh, gatehouse/);
 });
+
+test('sharing (Decision 9): the example could be shared; a private module says so in one line with its reasons beside it', () => {
+  assert.deepEqual(I.sharingOf(read.manifest, read.data), { line: 'This module could be shared.', reasons: [] });
+  const m = structuredClone(read.manifest);
+  m.module.content = 'private';
+  m.module.licence = { name: 'all-rights-reserved', attribution: 'Me' };
+  const s = I.sharingOf(m, read.data);
+  assert.equal(s.line, 'Could not be shared as it is');
+  assert.equal(s.reasons.length, 3);
+});

@@ -310,3 +310,46 @@ export function newStep(kind) {
   const d = SHAPES[`step.${kind}`].fields[kind], t = String(d.type).split('|')[0];
   return { [kind]: t === 'b' || t === 't' ? true : t === 'o' ? {} : t === 'a' || t.endsWith('[]') ? [] : t === 'i' || t === 'n' ? d.range?.[0] ?? 1 : '' };
 }
+
+// ---------- shared by the builders of homebrewmonster.js, homebrewfeat.js and homebrewobject.js ----------
+const act = (text, onclick, cls = '') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = onclick; return b; };
+// A place for a sentence about a whole group of fields.
+export function spot(ui, at, label) {
+  const err = el('p', 'sb-err'); err.hidden = true; err.setAttribute('role', 'status'); ui.fields.set(at, { label, err, input: null });
+  return err;
+}
+// One block with its own buttons, and a place for a sentence about it. `folded` holds the objects whose card the DM closed.
+export function foldCard(folded, obj, at, title, ui, kids, acts) {
+  const d = el('details', 'sb-card'), body = el('div', 'sb-card-body'), sum = el('summary', '', title), row = el('div', 'row sb-card-acts');
+  d.open = !folded.has(obj); d.ontoggle = () => (d.open ? folded.delete(obj) : folded.add(obj)); d.dataset.step = at;
+  row.append(...acts); body.append(...kids, spot(ui, at, title), row); d.append(sum, body);
+  return d;
+}
+// "Start from one of the game's own": a box to find it by name, a list, and a button that asks twice before it throws work away.
+// `st` is the builder's own { find, picked, armed }; `options` are [id, name, words]; `apply(entry, id)` fills the draft.
+export function picker(e, ui, st, { prefix, title, what, options, hasWork, apply }) {
+  const s = el('section'), row = el('div', 'sb-grid'); s.append(el('h3', '', title));
+  const find = el('input'), sel = el('select'), fill = () => {
+    const q = st.find.trim().toLowerCase(), hits = options.filter(([, n]) => n.toLowerCase().includes(q));
+    const opts = [Object.assign(el('option', '', hits.length ? `Choose one (${hits.length})\u2026` : 'None by that name'), { value: '' }),
+      ...hits.map(([id, , words]) => Object.assign(el('option', '', words), { value: id }))];
+    if (sel.replaceChildren) sel.replaceChildren(...opts); else sel.append(...opts);      // the test's stand-in page only appends
+    if (hits.some(([id]) => id === st.picked)) sel.value = st.picked; else { sel.value = ''; if (q && hits.length === 1) sel.value = st.picked = hits[0][0]; }
+  };
+  find.type = 'search'; find.value = st.find; find.autocomplete = 'off'; find.placeholder = 'Type part of its name'; find.dataset.at = 'copy.find'; find.id = `${prefix}-copy-find`;
+  sel.dataset.at = 'copy.pick'; sel.id = `${prefix}-copy-pick`;
+  find.oninput = () => { st.find = find.value; fill(); };
+  sel.onchange = () => { st.picked = sel.value; st.armed = null; go.textContent = 'Copy it into the form'; };
+  const field = (label, input) => { const box = el('div', 'sb-field'), l = el('label', '', label); l.htmlFor = input.id; box.append(l, input); return box; };
+  fill(); row.append(field('Find', find), field(what, sel));
+  const sure = () => st.armed?.entry === e && st.armed.id === st.picked;
+  const go = act(sure() ? 'Tap again' : 'Copy it into the form', () => {
+    if (!st.picked) return;
+    if (hasWork(e) && !sure()) st.armed = { id: st.picked, entry: e };
+    else { st.armed = null; apply(e, st.picked); ui.changed(); }
+    ui.redraw();
+  }, 'sb-small');
+  go.dataset.at = 'copy.go';
+  s.append(row, go, el('p', 'note', 'Fills in the form below; give it a name of its own. Nothing is saved until you press Save.'));
+  return s;
+}

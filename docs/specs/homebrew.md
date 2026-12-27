@@ -1382,7 +1382,7 @@ smoke run is in the pass `homebrew-choice`, since a pass of its own needs a job 
 - **Reaching a hero** uses what there was: DM tools, **Creatures**, **Give item** (the item is found by name; a weapon or armor made from any one asks which), then **Item** on the
   hero to wear or hold it and use it; one that needs attunement is asked for there (**Attune**) and done at the next Short Rest.
 - **A draft's reading** says what is not chosen or filled in yet (a spell, an effect, a list of classes or weapons, an amount); the form takes it out of the copy `readEntry` is given.
-- **Not built:** Try it (the dry run plays spells only), pasting an item from an AI, and builders for feats and objects (monsters: below).
+- **Not built:** Try it (the dry run plays spells only), pasting an item from an AI, and builders for feats and objects (monsters, feats and objects: below).
 
 ## Build notes: B13, the monster builder (#2221)
 
@@ -1399,6 +1399,22 @@ weapon attack's bonus, a save's DC and no spellcaster's modifier.
 - **Traits, legendary actions, spellcasting and the rest** have their controls from `shapesOf('monsters')`.
 - **Placing** uses what there was: DM tools, **Add monsters**, search the name, tap it, tap the map. Players are sent no number of it (the engine's views, unchanged).
 - **Not built:** Try it, pasting a monster from an AI, and a picker for a casting trait's spells (their ids are typed).
+
+## Build notes: B13, the feat and map object builders (#2225)
+
+**Make a feat** and **Make a map object**, beside the other builders in the DM's tools: `packages/client/homebrewfeat.js` and `homebrewobject.js` (tests:
+`packages/rules/test/homebrew-feat-builder.test.js` and `homebrew-object-builder.test.js`; the smoke runs are `featMaker` and `objectMaker`, in the pass `homebrew-choice`).
+They are the fourth and fifth descriptions the builder screen of `homebrew.js` takes; the copy picker and the folding cards are shared (`homebrewcards.js`).
+
+- **Every builder's clean form is also checked as its pack** (`loadPack`) before Save, so what the whole pack refuses is named on the form and not only when Save is pressed.
+- **Feat copies** leave out Magic Initiate (spell picks, below) and Savage Attacker and Grappler (the engine plays them, or part of them, by id). The tier is `manual` for a
+  feat that gives nothing, `assist` where `readEntry` lists something for the DM or the DM ticks that the description says more, else `auto`.
+- **A saved feat reaches a hero** through the sheet: **Edit sheet**, **Feats**, in a free place of its category.
+- **Object copies** leave out the trapdoor, glyph, portal and teleportation circle (the engine plays them by id). A state or use added in the form has a stand-in id
+  until Save, when its id is made from its name; what points to it follows.
+- **A saved object is placed** with the map editor, **Doors & things**; the editor's list is made again when the table's packs change (`refreshObjectList`).
+- **Links, keys, where a ladder leads and a placement's own DCs** belong to the placed object, so the builder has none.
+- **Not built:** Try it, pasting a feat or an object from an AI, and a feat that picks spells; DEBT T467.
 
 ## Build notes: B15, operator controls and the lobby line (#2206)
 

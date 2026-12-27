@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
-  ADVENTURE_LIMITS as L, budget, canonical, lintAdventure, migrateAdventure, placeIn, readAdventureJson, refusal, SRD_ATTRIBUTION,
+  ADVENTURE_LIMITS as L, budget, canonical, libraryProblems, lintAdventure, migrateAdventure, placeIn, readAdventureJson, refusal, SRD_ATTRIBUTION,
 } from "../src/adventure.js";
 import { b64, PICTURES } from "./fixtures/adventure-pictures.js";
 import { EDITS } from "../src/map.js";
@@ -1109,4 +1109,38 @@ test("Begin from the untouched starter valley says nothing of its foes; a hurt o
   };
   assert.equal(left(false), 0);
   assert.equal(left(true), 1);
+});
+
+// ---------- sharing (A16, Decision 9) ----------
+const shared = (f) => libraryProblems(edit(f));
+
+test("libraryProblems: the worked example could be shared, under each open licence, and asking changes nothing", () => {
+  const u = fresh(), before = JSON.stringify(u);
+  assert.deepEqual(libraryProblems(u), []);
+  assert.equal(JSON.stringify(u), before);
+  for (const name of ["CC0-1.0", "CC-BY-SA-4.0"]) assert.deepEqual(shared((m) => { m.module.licence.name = name; }), []);
+});
+
+test("libraryProblems: each thing that stops sharing gives its own sentence", () => {
+  const cases = {
+    private: (m) => { m.module.content = "private"; },
+    statement: (m) => { delete m.module.content; },
+    pack: (m, d) => { d.homebrew = [{ format: "hextable-pack" }]; },
+    wanted: (m) => { m.needs.homebrew = [{ id: "gatehouse", version: 1 }]; },
+    nc: (m) => { m.module.licence.name = "CC-BY-NC-4.0"; },
+    credit: (m) => { m.module.licence.attribution = " "; },
+    noSrd: (m) => { delete m.module.licence.srd; },
+    inexact: (m) => { m.module.licence.srd = SRD_ATTRIBUTION.replace("5.2 (", "5.1 ("); },
+    none: (m) => { delete m.module.licence; },
+  };
+  const said = Object.entries(cases).map(([name, f]) => { const p = shared(f); assert.equal(p.length, 1, `${name}: ${p.join(" | ")}`); assert.match(p[0], /^[A-Z].*\.$/); return p[0]; });
+  assert.equal(new Set(said).size, said.length);
+  assert.match(shared(cases.nc)[0], /"CC-BY-NC-4\.0".*CC-BY-4\.0, CC0-1\.0, CC-BY-SA-4\.0/);
+});
+
+test("libraryProblems: a homebrew id used without naming its pack is found; several faults are all listed; it never throws", () => {
+  assert.match(shared((m, d) => { d.encounters[0].creatures[0].monster = "hb-gatehouse-rat"; }).join(), /homebrew rules/);
+  assert.deepEqual(shared((m, d) => { d.scenes[0].notes = "The pack is hb-gatehouse-rat, said in prose."; }), []);
+  assert.equal(shared((m, d) => { m.module.content = "private"; m.module.licence = { name: "all-rights-reserved", attribution: "Me" }; }).length, 3);
+  for (const junk of [undefined, null, 5, "x", [], {}, { manifest: { module: 3, needs: null }, data: [] }]) assert.equal(libraryProblems(junk).length, 2);
 });

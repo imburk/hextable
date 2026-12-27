@@ -117,6 +117,7 @@ async function pass(browser, url, label, opts) {
         if (!/The Flooded Mill/.test(await text(page, '#mi-name'))) throw new Error(`name ${await text(page, '#mi-name')}`);
         if (!/1 map \(hexes\)/.test(await text(page, '#mi-counts'))) throw new Error(`counts ${await text(page, '#mi-counts')}`);
         if (!/CC-BY-4\.0/.test(await text(page, '#mi-licence'))) throw new Error('no licence line');
+        if ((await text(page, '#mi-share')) !== 'This module could be shared.') throw new Error(`sharing: ${await text(page, '#mi-share')}`);
         if (!(await page.$$eval('#mi-report li.mi-ok', (l) => l.length))) throw new Error('the report has no fine line');
         if (!(await page.$$eval('#mi-who input[name="mi-who"]', (l) => l.length))) throw new Error('no choice of who plays');
         if (!(await noSideways())) throw new Error('the page scrolls sideways');
@@ -738,6 +739,12 @@ async function nightPass(browser, url, label, opts) {
         if (await dm.$('#mi-report li.mi-bad')) throw new Error(`a refusal: ${report}`);
         if (await dm.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) throw new Error('the page scrolls sideways');
         if ((await D((st) => (st.packs ?? []).length)) !== 0) throw new Error('the pack was the table\'s before the DM said so');
+        // A16: a private module's sharing verdict is one folded line; the reasons are behind a tap.
+        const folded = await dm.$eval('#mi-share', (d) => ({ tag: d.tagName, open: d.open, line: d.querySelector('summary')?.textContent, high: d.querySelector('summary')?.getBoundingClientRect().height }));
+        if (folded.tag !== 'DETAILS' || folded.open || folded.line !== 'Could not be shared as it is' || folded.high < 44) throw new Error(`sharing: ${JSON.stringify(folded)}`);
+        await tap(dm, '#mi-share summary'); await waitShown(dm, '#mi-share li');
+        const why = await text(dm, '#mi-share');
+        if (!/marked private/.test(why) || !/homebrew pack/.test(why)) throw new Error(`sharing reasons: ${why}`);
         await shot('1-dialog');
         await tap(dm, '#mi-go'); await waitShown(dm, '#mi-done', true, 20000);
         await wait(dm, () => window.hextable.state.campaign.modules['gatehouse-night'] && (window.hextable.state.packs ?? []).some((p) => p.id === 'gatehouse'), null, 15000);

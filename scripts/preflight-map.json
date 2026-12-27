@@ -2235,6 +2235,43 @@
   },
   {
     "when": [
+      "packages/client/homebrewfeat.js",
+      "packages/client/homebrew.js",
+      "packages/client/homebrewcards.js",
+      "packages/rules/src/content/shapes.js",
+      "packages/rules/src/content/schema.js",
+      "packages/rules/src/content/reader.js",
+      "packages/rules/src/content/srd52/feats.js"
+    ],
+    "tests": [
+      "packages/rules/test/homebrew-feat-builder.test.js"
+    ],
+    "smoke": [
+      "homebrew-choice"
+    ],
+    "why": "the feat builder copies an SRD feat into the form, places the linter's sentences by their words and takes its tier from the reader; its smoke runs in homebrew-choice (#2225)"
+  },
+  {
+    "when": [
+      "packages/client/homebrewobject.js",
+      "packages/client/homebrew.js",
+      "packages/client/homebrewcards.js",
+      "packages/client/editor.js",
+      "packages/rules/src/content/shapes.js",
+      "packages/rules/src/content/schema.js",
+      "packages/rules/src/content/reader.js",
+      "packages/rules/src/content/srd52/objects.js"
+    ],
+    "tests": [
+      "packages/rules/test/homebrew-object-builder.test.js"
+    ],
+    "smoke": [
+      "homebrew-choice"
+    ],
+    "why": "the map object builder copies a game object into the form, places the linter's sentences by their words and makes the map editor's list again when the packs change; its smoke runs in homebrew-choice (#2225)"
+  },
+  {
+    "when": [
       "packages/rules/src/engine/resolve.js",
       "packages/rules/src/engine/hitspells.js",
       "packages/rules/src/engine/attacks.js",
@@ -2290,5 +2327,18 @@
     ],
     "smoke": [],
     "why": "#2222: a module's world joins the table's atlas as `<alias>/<id>` beside the world pack and other modules, a link is a route between two modules, and a place the party has not been to reaches no player (twin-module-atlas)"
+  },
+  {
+    "when": [
+      "packages/client/adventureexport.js",
+      "packages/rules/src/adventure.js"
+    ],
+    "tests": [
+      "packages/rules/test/adventureexport.test.js"
+    ],
+    "smoke": [
+      "adventure"
+    ],
+    "why": "Save as module (A9) builds a module with the module linter (adventure.js); its unit test and the adventure smoke pass's save scenario are the only things that run it (#2224)"
   }
 ]

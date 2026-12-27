@@ -9,6 +9,7 @@
 //   readAdventureJson(input, opts)        the JSON form (Decision 1): { ok, problems, unpacked } with the pictures checked (pass 4)
 //   placeIn(map, region, bodies, taken)   where creatures set down in a region stand, with no dice (Decision 3)
 //   refusal(result, n)                    the first ten problems and "and 14 more.", as the spec words a refusal
+//   libraryProblems(unpacked)             what stops a module being shared in a library (Decision 9, A16): sentences, [] when nothing does
 //   whereOf(module, section, item, opts)  where an item is: a place on a map, the scene it is handed over in, or null (docs/specs/adventure-places.md)
 //   byPlace(module, record, opts)         a module's items by place, in the order the party meets them (the same spec, Decision 3)
 //
@@ -943,6 +944,44 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
 export function refusal(result, n = 10) {
   const all = result.problems ?? [], more = all.length - Math.min(n, all.length) + (result.more ?? 0);
   return [...all.slice(0, n), ...(more > 0 ? [`and ${more} more.`] : [])];
+}
+
+// ---------- sharing (stage A16: Decision 9, "Sharing on the official server") ----------
+// The licences a shared module may declare.
+export const SHARED_LICENCES = Object.freeze(['CC-BY-4.0', 'CC0-1.0', 'CC-BY-SA-4.0']);
+const HOMEBREW_ID = /^hb-[a-z0-9]+(?:-[a-z0-9]+)+$/;
+// True when a string anywhere in the value is a homebrew pack's id (`hb-<pack>-<name>`).
+function namesHomebrew(value) {
+  const stack = [value];
+  while (stack.length) {
+    const v = stack.pop();
+    if (typeof v === 'string') { if (HOMEBREW_ID.test(v)) return true; }
+    else if (v && typeof v === 'object') for (const k of Object.keys(v)) stack.push(v[k]);
+  }
+  return false;
+}
+// What stops a module being shared in a library, one sentence each; [] when it could be shared. Pure, never throws, and no packs
+// of a table or a page are read, so the game and a library get the same verdict. It is not the linter: a library runs
+// `lintAdventure` as well. Only what a program can check is checked. That the words and pictures are the author's own or openly
+// licensed is the author's statement, made by `content: 'srd-only'`: it is asked for, never judged.
+export function libraryProblems(unpacked) {
+  const mod = isRec(unpacked?.manifest?.module) ? unpacked.manifest.module : {};
+  const out = [];
+  if (mod.content === 'private') out.push('It is marked private. A shared module is marked "srd-only".');
+  else if (mod.content !== 'srd-only') out.push('It does not state that its words and pictures are your own or openly licensed (module/content "srd-only").');
+  const lic = mod.licence, open = SHARED_LICENCES.join(', ');
+  if (!isRec(lic)) out.push(`It declares no licence. A shared module's licence is one of ${open}.`);
+  else {
+    if (!SHARED_LICENCES.includes(lic.name)) out.push(`Its licence is ${quote(lic.name)}. A shared module's licence is one of ${open}.`);
+    if (typeof lic.attribution !== 'string' || !lic.attribution.trim()) out.push('Its licence does not say how to credit the author.');
+    if (lic.srd === undefined || lic.srd === '') out.push('Its licence lacks the SRD\'s attribution sentence.');
+    else if (lic.srd !== SRD_ATTRIBUTION) out.push('Its SRD attribution sentence is not exactly as the game has it.');
+  }
+  const { homebrew, ...data } = isRec(unpacked?.data) ? unpacked.data : {};
+  const wanted = unpacked?.manifest?.needs?.homebrew;
+  if (homebrew !== undefined && !(Array.isArray(homebrew) && !homebrew.length)) out.push('It carries a homebrew pack. A shared module uses only SRD rules.');
+  else if ((Array.isArray(wanted) && wanted.length) || namesHomebrew(data)) out.push('It uses homebrew rules. A shared module uses only SRD rules.');
+  return out;
 }
 
 // ---------- pass 4: the JSON form, and the pictures as they are read ----------

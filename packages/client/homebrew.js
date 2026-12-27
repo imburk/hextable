@@ -5,13 +5,14 @@
 // `readEntry` reads, `dryRun` tries it, and Save goes through the same `pack` message as the pack manager. Nothing is kept on the device. Everything is put on the page as text.
 //
 // One screen builds one kind of entry: the spell builder is this file's own, and the other kinds (the magic item of homebrewitem.js, the monster of
-// homebrewmonster.js) are passed to `initHomebrew` as descriptions (`item`, `monster`): their words, blank, problems and sections. The pack, the drafts, the
+// homebrewmonster.js, the feat of homebrewfeat.js, the map object of homebrewobject.js) are passed to `initHomebrew` as descriptions (`item`, `monster`, `feat`, `object`):
+// their words, blank, problems and sections. The pack, the drafts, the
 // reading, the step cards and Save are the same code for all.
 //
 // The second screen, "Paste from an AI" (Decision 8, stage B11): the DM copies instructions (aibrief.js) into an AI of their own, pastes back what it made, reads the
 // game's reading of it and approves that: the approval is for one hash, and a changed entry has none. No model is called and nothing is sent but the approved pack.
 //
-//   const HB = initHomebrew({ transport: () => T, isDM, packs: PK, item: itemForm, monster: monsterForm });   HB.sync() when the packs changed; HB.clear() when the table is left
+//   const HB = initHomebrew({ transport: () => T, isDM, packs: PK, item: itemForm, monster: monsterForm, feat: featForm, object: objectForm });   HB.sync() when the packs changed; HB.clear() when the table is left
 import { HOMEBREW_LIMITS, HOMEBREW_RANGES, lintEntry, workOf } from './shared/content/schema.js';
 import { ENUMS, schemaOf } from './shared/content/shapes.js';
 import { loadPack } from './shared/content/registry.js';
@@ -87,7 +88,7 @@ export function judgePaste(pasted, pack, spells = []) {
 }
 // The pack document with the entry in it: a new pack, or the next version of the one given.
 export function packWith(doc, entry, head, kind = 'spells') {
-  const d = doc ? structuredClone(doc) : { format: 'hextable-pack', v: 1, pack: { ...head, version: 1, license: 'Private, for this table', attribution: `Made by the DM in the ${{ spells: 'spell', items: 'item', monsters: 'monster' }[kind]} builder` } };
+  const d = doc ? structuredClone(doc) : { format: 'hextable-pack', v: 1, pack: { ...head, version: 1, license: 'Private, for this table', attribution: `Made by the DM in the ${{ spells: 'spell', items: 'item', monsters: 'monster', feats: 'feat', objects: 'map object' }[kind]} builder` } };
   if (doc) d.pack.version = (d.pack.version ?? 1) + 1;
   d[kind] ??= [];
   const i = d[kind].findIndex((s) => s.id === entry.id);
@@ -218,7 +219,7 @@ export async function trySpell(entry, dry, { stale = () => false, pause = () => 
 // Listened for as the module loads, as spellcard.js does, so that it comes before the menu's own listener (drawer.js), which also takes the capture phase.
 let escape = null;                           // closes the open form; null while there is none
 if (typeof window !== 'undefined') window.addEventListener('keydown', (ev) => { if (!escape) return; ev.stopImmediatePropagation(); if (ev.key === 'Escape') { ev.preventDefault(); escape(); } }, true);
-export function initHomebrew({ transport, isDM, packs, item, monster }) {
+export function initHomebrew({ transport, isDM, packs, item, monster, feat, object }) {
   const store = packs.store, opener = document.getElementById('hb-open');
   let packSel = null, newName = 'My homebrew';       // the pack the DM saves in, the same for every screen
   // The choices of pack to save in: the table's, and a new one while there is room.
@@ -279,6 +280,12 @@ export function initHomebrew({ transport, isDM, packs, item, monster }) {
     if (!o && target() !== 'new' && entry.name.trim() && stored({ pack, id: entry.id })) problems.push({ at: 'name', say: `is taken: this pack already has ${what.a} of that name` });
     const wrong = packProblem();
     if (wrong) problems.push(wrong);
+    // The linter judges the entry alone; a table loads the whole pack. So a form with nothing wrong is asked once more as the pack it would be saved in, and Save is
+    // never refused after a clean form.
+    if (!problems.length) {
+      const loaded = loadPack(packWith(target() === 'new' ? null : store.docOf(pack), entry, { id: pack, name: newName.trim() }, kind));
+      if (!loaded.ok) problems.push(...loaded.problems.slice(0, 6).map((l) => ({ at: '', say: unaddressed(l) })));
+    }
     return { entry, problems, read: what.read(entry) };
   }
   // Redraws what follows from the draft, and leaves the controls alone (a person may be typing in one).
@@ -668,7 +675,7 @@ export function initHomebrew({ transport, isDM, packs, item, monster }) {
   }
   const spells = screen(SPELL);
   // Not spread into a new object: that would read the monster's shapes, which it makes when first asked.
-  const others = [item, monster].filter(Boolean).map((k) => screen(Object.create(k, { opener: { value: document.getElementById(k.openerId) } })));
+  const others = [item, monster, feat, object].filter(Boolean).map((k) => screen(Object.create(k, { opener: { value: document.getElementById(k.openerId) } })));
   const { target, packId, packProblem, stored } = spells;      // the paste screen saves a spell where the spell builder would
 
   // ----- paste from an AI (Decision 8, stage B11) -----
