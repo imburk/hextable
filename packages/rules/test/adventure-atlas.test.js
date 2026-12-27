@@ -9,7 +9,7 @@ import { atlasFor, atlasJoin, fillStage, linkRoutes, lintAdventure, moduleRecord
 import { apply } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
 import { view } from "../src/view.js";
-import { fillMap, indexOf, indexProblem, loadWorld, nodeMapOf, storedWorld } from "../src/worldpack.js";
+import { fillMap, indexOf, indexProblem, loadWorld, nodeMapOf, storedWorld, worldFile } from "../src/worldpack.js";
 import { riverPack } from "./fixtures/world-pack.js";
 
 const FIXTURE = readFileSync(new URL("./fixtures/adventure-flooded-mill.json", import.meta.url), "utf8");
@@ -184,6 +184,35 @@ test("a world pack of the table's own and the modules' worlds leave each other a
   assert.equal(fillMap(s, { type: "loadMap", node: "drowned-chapel/chapel-steps" }, atlas).map.id, "mill");
 });
 
+test("Save the atlas writes the table's own world and leaves the modules' places out, saying so", () => {
+  const t = table(), { s } = t;
+  // An atlas that is only a module's has nothing of the table's to save.
+  assert.deepEqual(worldFile(s, null, {}), { ok: false, problems: ["The atlas of this table is its modules' own: there is nothing of the table's to save."] });
+  const pack = loadWorld(riverPack());
+  const stored = storedWorld(pack.pack, {}), record = { data: stored, assets: Object.fromEntries(Object.keys(pack.pack.assets).map((k) => [k, { id: k }])) };
+  const files = Object.fromEntries(Object.entries(pack.pack.assets).map(([k, a]) => [k, { data: a.data }]));
+  ok(s, { type: "loadMap", node: "flooded-mill/smugglers-cave" });
+  ok(s, { type: "worldIndex", index: indexOf(stored, pack.hash) }, TABLE);
+  t.add("drowned-chapel", chapel(), HASH2);
+  // The DM draws a pin of the table's own map that leads into a module, and a route from that pin.
+  ok(s, { type: "atlasEdit", op: "pin", do: "add", node: "port", at: [100, 100], name: "The mill road", to: "flooded-mill/mill-yard" });
+  const pin = s.world.nodes.port.pins.find((p) => p.name === "The mill road").id;
+  ok(s, { type: "atlasEdit", op: "route", do: "add", name: "Along the quay", from: { node: "port", pin }, to: { node: "port", pin: "p-tavern" }, mode: "foot", minutes: 10 });
+  const file = worldFile(s, record, files);
+  assert.ok(file.ok, JSON.stringify(file.problems));
+  assert.deepEqual(file.left, [
+    "The 3 places of The riverlands, with their routes and encounter tables, are an adventure module's own, and are left out.",
+    "The place of The chapel grounds, with its routes and encounter tables, is an adventure module's own, and is left out.",
+    "The mill road of The port city leads to a place of an adventure module, and is left out.",
+    "Along the quay goes to a place that is left out, and is left out too.",
+  ]);
+  assert.ok(!JSON.stringify(file.pack).includes("flooded-mill") && !JSON.stringify(file.pack).includes("drowned-chapel"));
+  assert.deepEqual(file.pack.nodes.map((n) => n.id).sort(), pack.pack.nodes.map((n) => n.id).sort());
+  assert.deepEqual(file.pack.routes.map((r) => r.id).sort(), pack.pack.routes.map((r) => r.id).sort());
+  assert.deepEqual(file.pack.tables.map((x) => x.id), pack.pack.tables.map((x) => x.id));
+  assert.ok(loadWorld(file.pack).ok, "and it is a pack any table takes");
+});
+
 test("a new edition of a module's world takes the place of the old: a place the party is kept at stays, marked gone", () => {
   const t = table(), { s } = t;
   t.add("drowned-chapel", chapel(), HASH2);
@@ -197,6 +226,23 @@ test("a new edition of a module's world takes the place of the old: a place the 
   assert.ok(s.world.nodes["flooded-mill/mill-court"] && s.world.nodes["drowned-chapel/chapel-steps"]);
   assert.deepEqual(s.world.routes.map((x) => [x.id, x.from]), [["flooded-mill/link-1", "flooded-mill/mill-court"]]);
   assert.deepEqual(s.world.tables, []);
+  // What the DM drew on a module's map: a pin, and a route from it to one of the module's own pins. An edition without that pin takes the route with it.
+  ok(s, { type: "atlasEdit", op: "pin", do: "add", node: "flooded-mill/riverlands", at: [200, 100], name: "A hut" });
+  const hut = s.world.nodes["flooded-mill/riverlands"].pins.find((p) => p.name === "A hut").id;
+  ok(s, { type: "atlasEdit", op: "route", do: "add", name: "The hut path", from: { node: "flooded-mill/riverlands", pin: hut }, to: { node: "flooded-mill/riverlands", pin: "flooded-mill/p-cave" }, mode: "foot", minutes: 30 });
+  assert.ok(s.world.routes.some((x) => x.name === "The hut path"));
+  t.mods["flooded-mill"] = copy(mill((d) => { d.world.nodes[1].id = "mill-court"; d.world.nodes[0].pins = [{ ...d.world.nodes[0].pins[0], to: "mill-court" }]; d.world.routes = []; d.world.tables = []; d.start.node = "mill-court"; d.links[0].from = "mill-court"; }));
+  const again = ok(s, atlasJoin("flooded-mill", t.mods, s.campaign), TABLE);
+  assert.match(again.events.find((e) => e.type === "worldLoaded").text, /1 route that ended at a place, a pin or an entry it no longer has is gone\./);
+  assert.ok(!s.world.routes.some((x) => x.name === "The hut path"), "no route is left pointing at a pin that is gone");
+  assert.ok(s.world.nodes["flooded-mill/riverlands"].pins.some((p) => p.id === hut), "the DM's own pin is kept");
+  assert.deepEqual(s.world.routes.map((x) => x.id), ["flooded-mill/link-1"]);
+  // A link of a module whose file the table has lost for now is not taken away when another module joins; one at the joining module's own end is worked out again.
+  const { "flooded-mill": _lost, ...without } = t.mods;
+  ok(s, atlasJoin("drowned-chapel", without, s.campaign), TABLE);
+  assert.deepEqual(s.world.routes.map((x) => x.id), [], "the chapel is at its far end, and the mill's file is not there to say so");
+  ok(s, atlasJoin("flooded-mill", t.mods, s.campaign), TABLE);
+  assert.deepEqual(s.world.routes.map((x) => x.id), ["flooded-mill/link-1"], "the file is back, and so is the route");
   // A module with no world any more: its places leave, but for the one kept.
   t.mods["flooded-mill"] = copy(mill((d) => { delete d.world; delete d.start.node; d.links = []; }));
   ok(s, atlasJoin("flooded-mill", t.mods, s.campaign), TABLE);

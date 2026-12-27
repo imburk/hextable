@@ -1851,7 +1851,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     // The module's world joins the table's atlas under its alias, or takes the place of what an older edition joined (A11): `worldIndex { module }` through the
     // engine after the record, with the routes between modules worked out again. Tried first on a copy of the game, so that a refusal (too many places, a journey
     // along a route it would take away) refuses the module before anything is kept.
-    const joins = op !== "found" && (isRecord(data.world) || Object.hasOwn(t.state.world?.atlases ?? {}, alias));
+    // A module whose file was lost and is back joins again too: the routes between it and the other modules could not be worked out without its file.
+    const joins = isRecord(data.world) || Object.hasOwn(t.state.world?.atlases ?? {}, alias);
     const withIt = joins ? { ...moduleData(t), [alias]: { manifest: stored.manifest, data } } : null;
     const tableCtx = { ...SERVER_CTX, userId: me.id };
     if (joins) {

@@ -22,7 +22,7 @@ import { MONSTERS } from './content/index.js';
 import { STOCK_MAPS } from './content/maps/index.js';
 import { assetRefs } from './handouts.js';
 import { translate } from './known.js';
-import { idFrom } from './places.js';
+import { idFrom, moduleOfId } from './places.js';
 
 // The limits **(design choice)** (Decision 2): 4 MB as JSON, pictures included; 300 places; 60 battle maps; 100 pins a
 // place; 500 routes; 50 encounter tables of up to 100 rows; places nest 8 deep; names 60 letters; texts 1,500 letters.
@@ -565,28 +565,40 @@ export function indexOf(stored, hash) {
 // (base64). All three are in a table export: `Object.fromEntries(table.assets.map((a) => [a.record.id, { data: a.data, name: a.record.name }]))`. What is given is not changed.
 const picked = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, structuredClone(o[k])]));
 export function worldFile(state, world, files = {}, opts = {}) {
-  const ix = isRec(state?.world) ? state.world : null, all = Object.values(isRec(ix?.nodes) ? ix.nodes : {});
+  // What the modules of the campaign brought (`<alias>/<id>`: adventure-module.md, A11) is the modules' own and is in no world file: their places, routes and encounter tables are
+  // left out, and so is a pin of the table's own that leads to one of their places (with any route from or to that pin). `left` says so, once for each module.
+  const ix = isRec(state?.world) ? state.world : null, every = Object.values(isRec(ix?.nodes) ? ix.nodes : {}), all = every.filter((n) => moduleOfId(n.id) === null);
   const root = own(ix?.nodes, ix?.root) ? ix.nodes[ix.root] : all.find((n) => n.kind === 'nav' && n.parent === undefined) ?? null;
-  if (!root) return { ok: false, problems: [all.length ? 'The atlas has no navigation map at its top: add one first.' : 'This table has no world.'] };
+  if (!root) return { ok: false, problems: [all.length ? 'The atlas has no navigation map at its top: add one first.' : every.length ? 'The atlas of this table is its modules\' own: there is nothing of the table\'s to save.' : 'This table has no world.'] };
   const packNodes = new Map((Array.isArray(world?.data?.nodes) ? world.data.nodes : []).map((n) => [n.id, n])), packMaps = isRec(world?.data?.maps) ? world.data.maps : {};
   const left = [], problems = [], called = (n) => n.name ?? n.id, nodes = new Map();
+  const theirs = (v) => typeof v === 'string' && moduleOfId(v) !== null;
+  for (const alias of new Set(every.map((n) => moduleOfId(n.id)).filter((x) => x !== null))) {
+    const count = every.filter((n) => moduleOfId(n.id) === alias).length;
+    left.push(`${count === 1 ? 'The place' : `The ${count} places`} of ${own(ix.atlases, alias) && typeof ix.atlases[alias]?.name === 'string' ? ix.atlases[alias].name : `"${alias}"`}, with ${count === 1 ? 'its' : 'their'} routes and encounter tables, ${count === 1 ? 'is' : 'are'} an adventure module's own, and ${count === 1 ? 'is' : 'are'} left out.`);
+  }
   for (const n of all) {
     if (n.gone) left.push(`${called(n)} is not in the world pack any more, and is left out.`);
     else if (battlePlace(n) && n.added) left.push(`${called(n)} is a battle map made at this table, not the pack's, and is left out.`);
     else if (battlePlace(n) && !packNodes.has(n.id)) problems.push(`The world pack of this table has no map for ${called(n)}.`);
     else nodes.set(n.id, battlePlace(n) ? { ...structuredClone(packNodes.get(n.id)), ...(n.parent !== undefined ? { parent: n.parent } : {}) } : picked(n, KEYS[n.kind]));
   }
-  const kept = (e) => { const id = typeof e === 'string' ? e : e?.node; return e === undefined || nodes.has(id); };
+  const kept = (e) => { const id = typeof e === 'string' ? e : e?.node; return e === undefined || (nodes.has(id) && (!isRec(e) || e.pin === undefined || (nodes.get(id).pins ?? []).some((p) => p.id === e.pin))); };
   for (const n of nodes.values()) {
     // Under the nearest place above it that is in the file; the top has none.
     let up = n.parent;
     for (let i = 0; up !== undefined && !nodes.has(up) && i < 64; i++) up = own(ix.nodes, up) ? ix.nodes[up].parent : undefined;
     if (n.id === root.id) delete n.parent; else n.parent = up ?? root.id;
-    if (n.pins) n.pins = n.pins.map((p) => { const x = picked(p, KEYS.pin); if (x.to !== undefined && !nodes.has(x.to)) { delete x.to; delete x.entry; } return x; });
+    if (n.pins) {
+      for (const p of n.pins) if (theirs(p.to)) left.push(`${p.name ?? `The pin "${p.id}"`} of ${called(n)} leads to a place of an adventure module, and is left out.`);
+      n.pins = n.pins.filter((p) => !theirs(p.to)).map((p) => { const x = picked(p, KEYS.pin); if (x.to !== undefined && !nodes.has(x.to)) { delete x.to; delete x.entry; } if (x.battle) x.battle = x.battle.filter((k) => !theirs(k)); return x; });
+    }
+    if (n.battle) n.battle = n.battle.filter((k) => !theirs(k));
   }
-  const routes = [];
+  const routes = [], hasPin = (id, pin) => (nodes.get(id)?.pins ?? []).some((p) => p.id === pin);
   for (const r of Array.isArray(ix.routes) ? ix.routes : []) {
-    if ((r.node !== undefined ? nodes.has(r.node) : [r.from, r.to, r.back].every(kept)) && kept(r.aboard)) routes.push(picked(r, KEYS.route));
+    if (theirs(r.id)) continue;                                  // a module's own, or between two modules: said above
+    if ((r.node !== undefined ? nodes.has(r.node) && hasPin(r.node, r.from) && hasPin(r.node, r.to) : [r.from, r.to, r.back].every(kept)) && kept(r.aboard)) routes.push({ ...picked(r, KEYS.route), ...(Array.isArray(r.wayside) ? { wayside: r.wayside.filter((k) => !theirs(k)) } : {}) });
     else left.push(`${r.name ?? `The route "${r.id}"`} goes to a place that is left out, and is left out too.`);
   }
   // The battle maps that something still names, and the pictures of these and of the places, under the keys the pack had for them.
@@ -606,7 +618,7 @@ export function worldFile(state, world, files = {}, opts = {}) {
   for (const m of Object.values(maps)) for (const l of m.levels ?? []) if (typeof l.image?.asset === 'string') l.image.asset = picture(l.image.asset, m.name ?? m.id);
   if (problems.length) return { ok: false, problems };
   const name = ix.name ?? called(root);
-  const r = loadWorld({ format: WORLD_FORMAT, v: 1, world: { id: ix.id ?? idFrom(name, (id) => ['constructor', 'prototype'].includes(id), 'world'), name, version: ix.version ?? 1, root: root.id }, nodes: [...nodes.values()], routes, tables: structuredClone(ix.tables ?? []), maps, assets }, opts);
+  const r = loadWorld({ format: WORLD_FORMAT, v: 1, world: { id: ix.id ?? idFrom(name, (id) => ['constructor', 'prototype'].includes(id), 'world'), name, version: ix.version ?? 1, root: root.id }, nodes: [...nodes.values()], routes, tables: structuredClone((ix.tables ?? []).filter((t) => !theirs(t?.id))), maps, assets }, opts);
   return r.ok ? { ...r, left } : r;
 }
 

@@ -517,8 +517,11 @@ function worldIndex(s, a, ctx, ev) {
   }
   // A place carried over whose parent the new pack lacks is put at the top.
   for (const x of Object.values(next.nodes)) if (x.parent !== undefined && !own(next.nodes, x.parent)) delete x.parent;
-  // The routes and tables this index does not replace stay; the routes between modules stay too unless the table sent them again.
-  const kept = (old?.routes ?? []).filter((r) => isRec(r) && theirs(r.id) && !(joins && r.link)), mine = (old?.routes ?? []).filter((r) => isRec(r) && !kept.includes(r) && !r.link);
+  // The routes and tables this index does not replace stay. A route between two modules stays unless this module is at one of its ends or the table sent it again (below): the
+  // table can only work out the links of the modules whose files it holds, so one of a module whose file is lost for now is not taken away by another module joining.
+  const endOf = (e) => (typeof e === 'string' ? e : e?.node), ofThis = (r) => [r.id, endOf(r.from), endOf(r.to)].some((x) => moduleOfId(x) === alias);
+  const sent = new Set(joins && Array.isArray(a.links) ? a.links.map((r) => r?.id) : []);
+  const kept = (old?.routes ?? []).filter((r) => isRec(r) && theirs(r.id) && !(joins && r.link && (ofThis(r) || sent.has(r.id)))), mine = (old?.routes ?? []).filter((r) => isRec(r) && !kept.includes(r) && !r.link);
   next.routes.push(...structuredClone(kept));
   next.tables.push(...structuredClone((old?.tables ?? []).filter((t) => isRec(t) && theirs(t.id))));
   next.tables.length <= WORLD_LIMITS.tables || fail(`With the modules' own, the world would have ${next.tables.length} encounter tables; a world has at most ${WORLD_LIMITS.tables}.`);
@@ -534,10 +537,11 @@ function worldIndex(s, a, ctx, ev) {
       next.routes.push(structuredClone(r));
       links++;
     }
-    // A route drawn at the table, or kept from another module, that ended at a place this edition no longer has goes with the place.
-    const whole = (e) => e === undefined || !!C.node(typeof e === 'string' ? e : e?.node);
+    // A route drawn at the table, or kept from another module, that ends at a place, a pin or an entry this edition no longer has goes with it: each is read as a
+    // route of the atlas is read when it is drawn (`lintRoute`). The module's own routes and the links were read already.
+    const fresh = new Set([...(ix?.routes ?? []), ...a.links].map((r) => r.id)), sound = (r) => { const bad = []; lintRoute(r, C, (m) => bad.push(m)); return bad.length === 0; };
     const before = next.routes.length;
-    next.routes = next.routes.filter((r) => (r.node !== undefined ? !!C.node(r.node) : whole(r.from) && whole(r.to) && whole(r.back)) && whole(r.aboard));
+    next.routes = next.routes.filter((r) => fresh.has(r.id) || sound(r));
     loose = before - next.routes.length;
     next.routes.length <= WORLD_LIMITS.routes || fail(`With this module's routes, the world would have ${next.routes.length} routes; a world has at most ${WORLD_LIMITS.routes}.`);
     !s.journey || s.journey.route === undefined || next.routes.some((r) => r.id === s.journey.route) || fail('The party is on a journey along a route this would take away: end it first.');
@@ -569,7 +573,7 @@ function worldIndex(s, a, ctx, ev) {
   if (joins) {
     const had = own(old?.atlases, alias);
     ev.push({ type: 'worldLoaded', module: alias, ...(ix ? { id: ix.id, name: ix.name, version: ix.version } : {}), ...(had ? { replaced: true } : {}), gone,
-      text: `${ix ? `${ix.name}, the atlas of ${rec.title}, ${had ? 'took the place of the one it had' : 'joined the atlas of this table'}: ${n(Object.keys(ix.nodes).length, 'place')}, ${n(ix.routes.length, 'route')}, ${n(ix.tables.length, 'encounter table')}.` : `${rec.title} has no atlas any more: its places left the atlas of this table.`}${links ? ` ${n(links, 'route joins', 'routes join')} the modules of this campaign.` : ''}${loose ? ` ${n(loose, 'route', 'routes')} that ended at a place it no longer has ${loose === 1 ? 'is' : 'are'} gone.` : ''}${after}` });
+      text: `${ix ? `${ix.name}, the atlas of ${rec.title}, ${had ? 'took the place of the one it had' : 'joined the atlas of this table'}: ${n(Object.keys(ix.nodes).length, 'place')}, ${n(ix.routes.length, 'route')}, ${n(ix.tables.length, 'encounter table')}.` : `${rec.title} has no atlas any more: its places left the atlas of this table.`}${links ? ` ${n(links, 'route joins', 'routes join')} the modules of this campaign.` : ''}${loose ? ` ${n(loose, 'route', 'routes')} that ended at a place, a pin or an entry it no longer has ${loose === 1 ? 'is' : 'are'} gone.` : ''}${after}` });
     return;
   }
   const replaced = !!old?.id;
