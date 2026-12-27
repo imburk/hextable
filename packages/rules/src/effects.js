@@ -593,13 +593,14 @@ function putRoll(s, ev, f, roller, path) {
 function putShared(s, ev, kit, f, stack) {
   const roller = typeof f.actor === 'string' ? s.entities[f.actor] : null;
   if (!roller || !kit.unknown || !OUTSIDE.asks(s, roller, 'damage')) return;
-  const each = stack.find((x) => x.kind === 'each' && x.shared === f.shared), once = stack.find((x) => x.once === true && x.shared === f.shared);
-  const known = each ? each.targets.slice(each.t).filter((id) => Object.hasOwn(s.entities, id) && !kit.unknown(s, s.entities[id])) : [];
+  // Every frame that will read these rolls: the creatures still to come (a feature's roll may be shared by two runs), and the frame that damages the things in the area.
+  const runs = stack.filter((x) => x.kind === 'each' && x.shared === f.shared), once = stack.find((x) => x.once === true && x.shared === f.shared);
+  const known = runs.flatMap((x) => x.targets.slice(x.t)).filter((id) => Object.hasOwn(s.entities, id) && !kit.unknown(s, s.entities[id]));
   const things = once && kit.objectsStruck ? kit.objectsStruck(s, ev, once) : [];
   if (!known.length && !things.length) return;
-  if (BY_COUNT.has(f.shared) && known.length === 1 && !things.length) {
+  if (BY_COUNT.has(f.shared) && runs.length === 1 && known.length === 1 && !things.length) {
     // The one target the party knows of goes first, so that no other takes the game's dice before the question, and the question comes where its own roll would have: at its damage.
-    const i = each.targets.indexOf(known[0], each.t);
+    const each = runs[0], i = each.targets.indexOf(known[0], each.t);
     if (i > each.t) { each.targets.splice(i, 1); each.targets.splice(each.t, 0, known[0]); }
     LAZY.add(f.shared);
     return;
