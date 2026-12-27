@@ -169,7 +169,7 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
         const b = was.get(id) ?? null, a = is.get(id) ?? null;
         if (!b && a && own(t.chars, id)) retire(t, id);
         let r = own(t.chars, id);
-        if (!r && !a?.sheet && !b?.sheet) return;
+        if (!r && !a?.sheet) return;                   // no record is begun for a character that leaves or has no sheet
         const fb = factsOf(b), fa = factsOf(a);
         let entries = [];
         if (a?.sheet) entries = !b && events.some((e) => e?.type === "admitted" && e.id === id) ? [{ kind: "joined", level: fa.level, xp: fa.xp, from: "none", adjusted: 0 }]

@@ -4,7 +4,7 @@ Status: draft by an agent, to be reviewed by the design owner. Issue #237, part 
 (the owner's request of 13 November), amended by #278 to agree with the owner's
 decisions for online play recorded in #244 (the official server, monikers,
 reputation, the lobby, admission, forks and the hash). Built: a first slice of P6 (#308), P4 in
-part (#757), and P1 and P2 as pure modules (#2165); see the build notes at the end. Decision 8 is the online layer; it is not
+part (#757), P1 and P2 as pure modules (#2165) and P3, the server's key and sealing (#2234); see the build notes at the end. Decision 8 is the online layer; it is not
 scheduled and the first seven decisions are built without it. **Amended 15 November
 2026** (#347) to the owner's answers to questions 2, 3, 6, 10, 12, 13 and 14 (bring-your-own
 characters on from the start, a required level range, an operator trust list, reputation
@@ -1252,6 +1252,33 @@ change. What was settled where the spec was silent, or where the game has moved 
 - **Allow** is two steps: `settlePieces` says what the ticks come to, the server adds those pieces to the table's overlay, and `compat` runs again.
 - **Not built:** the fork and the raise themselves (they are only offered), `reconcile` (P3), the generated reading of a piece beside its Allow (`readEntry`,
   P5). Items of rarity `varies` (Feather Token, Spell Scroll) are never highlighted at customs. `mycharacters.js` still has its own `parseFile` (P6).
+
+## Build notes: P3, the server's key and sealing (#2234)
+
+`packages/server/src/identity.js` (the key) and `chars.js` (the records), with `lineage.js` doing the reading of creatures and blocks. `tables.js` only tells
+`chars.js` what an action, an undo, a rewind or a leave did. No message to anyone changed. What was settled where the spec was silent:
+
+- **The key** is made and used with `node:crypto`, not Web Crypto, so that a block is signed in the same turn as the action and the chain never races an undo
+  (`blockText` and `withSignature` in `lineage.js`; `signBlock` gives the same bytes). `server-key.json` is `{ v: 1, keyId, publicKey, privateKey }` (PKCS8),
+  written through a temporary file and a hard link, so it is whole or absent and never replaces another. A damaged file is left alone and nothing is signed.
+  Backups leave it out (review point 4), so restoring one onto an empty disk makes a new key.
+- **The official key** is the empty constant `OFFICIAL_PUBLIC_KEY`: no key reads `official` until the owner makes one.
+- **The record** is `chars[entityId] = { cid, start, the entries of each action, signed blocks, keys }`; `cid` is made by the server (an offer carries none) and
+  `tid` is the table's, both made when first needed, so a table saved before loads and saves unchanged until something happens. It is begun by the first change to
+  a character's level, classes, XP or things held. A character already at the table begins with `joined { from: 'none' }` at the level it then had; one made at
+  the table begins with `born`; an admitted one with `joined` (`from: 'none'`, since an offer is a bare sheet). `dm` is null in every block. An id the engine
+  gives again after an undone creation gets a new record and the old one is kept.
+- **Sealing** happens at `joined` by admission, `levelUp`, a published conclusion that changed the character's XP or items, and `left`; a block takes everything
+  waiting. `left` is written when the DM removes a recorded character or its player leaves the table for good; its `stayed` is empty until the send-off (P9).
+- **Undo.** The server follows the character's facts (classes and levels, XP, things held), not the undo history: what an undo or rewind put back is matched to
+  the point where they were the same, the entries after it are set aside (and brought back by a redo, or by undoing the rewind), and a block that holds one gets
+  a `revoked` block; entries of it that still stand are signed again. Entries never sealed are just set aside. A state from before the record takes everything back.
+- **A failure** (no key, a signature that cannot be made) leaves the entries or the owed `revoked` waiting for the next action; `fileFields` gives no file while a
+  `revoked` is owed. A record whose block was signed by an earlier key and must be taken back is marked `unfit` for good.
+- **Bounds.** Ordinary blocks stop at 90 and 360 entries, so that a `revoked` still fits under the file's 100 and 400; then the record is `full`. A table keeps
+  48 records and never drops a signed one; the list of newest blocks keeps 20,000.
+- **The fork check** is `createHeads(...).check(file)`, and `judge(file)` returns `verifyChain`'s answer with `continued`; nothing calls them until the offer (P5).
+- **Not built:** the DM's trust tick and the operator's `TRUSTED_KEYS` (`judge` takes `trusted`), the offer and `take` messages, the send-off.
 
 ## Adventure modules
 

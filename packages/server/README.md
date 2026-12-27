@@ -82,12 +82,33 @@ Pages), `/api/ping` fails and the game runs solo in the browser instead.
 - `src/store.js` — the table saves as files: the index read at start (names and timestamps only), reading one save, and moving a table to `archive/` and back. No deletes.
 - `src/desks.js` — DM desks (`docs/specs/dm-desks.md`): `DATA_DIR/desks.json` holds each desk's id, the SHA-256 of its key (never the key), its devices and its table codes, written whole and renamed; a table's save carries `owner: <desk id>`. `tables.js` answers `desk`, `open`, `claim`, the device messages and `rescue` (protocol section) and `host` uses it. Pairing codes asked for by a signed-in desk are held in memory as salted hashes; `scripts/desk-rescue.mjs` writes a one-use `desk-rescue-<id>.json` beside the store (a salted hash, the desk id and an expiry; never the code), which the server reads when a code is typed and deletes when it is spent.
 - `src/backup.js` — the dated folder copy of `DATA_DIR` and its rotation; `scripts/backup.mjs` runs it by hand.
+- `src/identity.js` and `src/chars.js` — the server's signing key and the histories of characters (see "Character histories" below).
 - `src/limits.js` — the per-address and per-connection limits, with an injectable clock.
 - `src/ws.js` — a minimal WebSocket implementation on Node's `http` and `crypto`.
 - `src/assets.js` — the store of table files on disk: type sniffing, ids, limits. No network code.
 - `src/assets-http.js` — the `/assets` routes: who may upload, fetch and delete.
 - `src/modelfiles.js` and `src/modelpack-http.js` — a DM's own 3D model files beside a table (`DATA_DIR/<code>.models/`) and the `/modelpack` routes (see "Model packs" below).
-- `src/index.js` — HTTP, static files (html, js, css, json and svg gzipped with Node's `zlib` when the client accepts it, compressed once per file and kept until the file changes; uploads are never compressed; every file carries a strong ETag, a hash of its bytes taken when the file is read (the server stats each file per request, so a changed file has a new tag at once, no restart), and `Cache-Control: no-cache`, and an `If-None-Match` that matches is answered `304` with no body; the gzipped form has its own tag ending `-gzip`; `/build.json` and `/api/*` stay `no-store`; #646), `/api/ping`, `/api/health`, `/assets`, `/ws`, and saving to disk.
+- `src/index.js` — HTTP, static files (html, js, css, json and svg gzipped with Node's `zlib` when the client accepts it, compressed once per file and kept until the file changes; uploads are never compressed; every file carries a strong ETag, a hash of its bytes taken when the file is read (the server stats each file per request, so a changed file has a new tag at once, no restart), and `Cache-Control: no-cache`, and an `If-None-Match` that matches is answered `304` with no body; the gzipped form has its own tag ending `-gzip`; `/build.json` and `/api/*` stay `no-store`; #646), `/api/ping`, `/api/health`, `/api/server`, `/assets`, `/ws`, and saving to disk.
+
+## Character histories (#2234)
+
+What a table records of its characters (`docs/specs/portable-characters.md`, Decisions 3 and 4). No screen shows it yet and no message carries it.
+
+- **The server's key.** At first start the server makes an Ed25519 key pair and writes it to `DATA_DIR/server-key.json`, readable by its owner only (a file
+  others could read is closed to them at start, or not used). The start-up line prints the key id (`server key 0123456789abcdef`): if it changes, older histories
+  read as signed by an unknown server. `GET /api/server` answers `{ keyId, publicKey, v: 1 }`, both `null` when there is no key.
+  If the key cannot be written or read, or the file is damaged (it is never written over), the server says so once, signs nothing and runs as usual.
+- **Keeping it.** Nightly backups and `scripts/backup.mjs` leave the key out, so no copy of it leaves `DATA_DIR`. To keep the server's identity through the loss of
+  the disk, copy `server-key.json` yourself to somewhere only you can read, and put it back before the first start on the new disk. A leaked key lets
+  anyone sign histories as this server: delete the file, and the next start makes a new one. A table's character whose history was signed with the old key
+  cannot have those blocks taken back by the new one; no file is made from such a record once it needs to.
+- **The record.** `chars` in a table's save, beside the game (never in the game state, so in no view, export, undo file or journal): for each character the
+  entries of what happened (levels, XP, items by pack id, joining and leaving; never a typed word, a member's name or the join code) and signed blocks of them.
+  Blocks are sealed when a character is admitted, gains a level, gets XP or items from a published conclusion, or is removed or leaves with its player.
+  An undo, redo or rewind that takes back something sealed appends a `revoked` block; a block is never changed or removed. A file holds at most 100 blocks and
+  400 entries: a record close to that takes no more entries. A table keeps at most 48 records.
+- **`DATA_DIR/char-heads.json`** holds the newest block signed for each character id (at most 20,000), to tell an older copy of a file from the latest.
+- There is no way to delete one character's record: it stays with the table's file.
 
 ## The action journal (#659)
 

@@ -10,6 +10,7 @@ import { createCharRecords, createHeads, HEADS_FILE, MAX_RECORDS } from "../src/
 import { KEY_FILE, loadIdentity } from "../src/identity.js";
 import { createTables } from "../src/tables.js";
 import { startServer, stopAll, within } from "./helpers.js";
+import { twin } from "./twin.js";
 
 const made = [];
 const folder = () => { const d = mkdtempSync(join(tmpdir(), "hextable-ch-")); made.push(d); return d; };
@@ -171,6 +172,8 @@ test("things given wait for a seal, and a level-up seals them with it; taken bac
 
 test("a character removed, or whose player leaves, is sealed as left", async () => {
   const w = world();
+  w.must({ type: "remove", actor: "cleric" });
+  assert.equal(w.t.chars, undefined, "no record is begun for one that leaves with nothing to tell");
   up(w, "fighter");
   up(w, "rogue");
   const sheet = structuredClone(w.t.state.entities.fighter.sheet);
@@ -322,6 +325,19 @@ test("a player who leaves while their character is elsewhere is still recorded",
   delete w.t.state.entities.rogue;
   w.records.left(w.t, w.pat);
   assert.deepEqual(kinds(rec(w, "rogue").blocks.at(-1)), ["left"]);
+});
+
+// The record is new state no player may learn from: one world has a long history for a character already, signed and taken back, the other none.
+test("twin: what a character's record holds changes nothing any player is sent", () => {
+  const dir = folder(), identity = loadIdentity({ dir });
+  const history = () => { const w = world({ identity }); up(w, "fighter"); w.undo(); up(w, "fighter"); w.undo(); return structuredClone(w.t.chars); };
+  const level = (n) => ({ by: "dm", act: (w) => ({ type: "levelUp", actor: "fighter", sheet: { ...structuredClone(w.state.entities.fighter.sheet), level: n, ...(n === 3 && { subclass: "champion" }) } }) });
+  const { plain, hidden } = twin({
+    tables: () => ({ records: createCharRecords({ identity, now: () => DAY }) }),
+    steps: [level(2), { by: "dm", send: { t: "undo" } }, { by: "dm", send: { t: "redo" } }, level(3), { by: "dm", send: { t: "undo" } }, { by: "Pat", send: { t: "history", limit: 50 } }],
+  }, { hide: (w) => { w.t.chars = history(); } });
+  assert.equal(plain.w.t.chars.fighter.blocks.length, 5);
+  assert.ok(hidden.w.t.chars.fighter.blocks.length > 5, "the hidden world has the longer record");
 });
 
 // ---------- the real server ----------
