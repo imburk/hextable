@@ -2589,6 +2589,8 @@ function lastLinePlace() {
   const lit = ['wait-why', 'wait-note'].map((i) => $(i)).filter((x) => x && !x.hidden && x.getClientRects().length), anchor = lit.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0] ?? $('btn-menu');       // the highest of the note over the die and the line that says what its timer is
   const top = anchor.getBoundingClientRect().top;
   if (top > 0) box.style.setProperty('--ll-bottom', `${Math.round(innerHeight - top + 6)}px`);
+  const r = box.getBoundingClientRect();       // #2227: where the level chip stands clear of the line (style.css); a line not drawn has no place
+  if (r.height) document.body.style.setProperty('--ll-clear', `${Math.round(innerHeight - r.top + 4)}px`);
 }
 function lastLineSync() {
   const box = $('lastline'), now = Date.now();
@@ -4900,6 +4902,7 @@ $('lobby-join').onclick = (ev) => {
   $('lobby-msg').textContent = heldWords(held); twoTap(ev.currentTarget, 'Tap again to join', '', () => askToJoin($('lobby-code').value.trim(), lobbyName()));
 };
 $('lobby-code').addEventListener('input', () => disarm($('lobby-join')));       // another code is another question
+$('lobby-code').onkeydown = (ev) => { if (ev.key === 'Enter' && !ev.repeat) { ev.preventDefault(); $('lobby-join').click(); } };      // #2227: Enter joins; a held seat is asked about first, as with the button
 $('lobby-solo').onclick = async () => { const key = await soloGuard(); if (!key) return; if (hasSoloGame(key)) { $('lobby').hidden = true; start(localTransport({ grid: TC.lobbyGrid(), saveKey: key }), TC.lobbyChoice()); } else newSolo(key); };
 // #2109: an invite link (hostcard.js) fills Join's box; the person still says who they are and presses Join, and the DM still lets them in. An address with no code we can read says so and fills nothing.
 function openInvite({ code }) {
