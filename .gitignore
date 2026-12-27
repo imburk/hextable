@@ -4,3 +4,5 @@ dist/
 .env
 .DS_Store
 data/
+# A server's signing key (packages/server/src/identity.js): never committed, wherever DATA_DIR is
+server-key.json*

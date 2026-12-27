@@ -19,9 +19,11 @@ export const ARCHIVE_MAX_BYTES = 500 * 1024 * 1024;     // `archive: "auto"` lea
 let running = false;
 // A model file of a table's pack (`<code>.models/<sha256>.glb`, modelfiles.js), wherever it sits (in DATA_DIR or in archive/<code>/). The DM's own pack is the original, so a backup
 // leaves the files out and keeps the list (`manifest.json`): the DM's browser sends the files again (docs/specs/model-packs.md, Decision 2).
+// The server's signing key (identity.js), and a part-written one: it never leaves DATA_DIR, so no backup holds it (docs/specs/portable-characters.md, review point 4).
+export const isKeyFile = (p) => basename(p).startsWith("server-key.json");
 export const isModelFile = (p) => /\.glb$/.test(p) && /^[A-Z0-9]{6}\.models$/.test(basename(dirname(p)));
 // What a backup of `data` will really copy, in bytes: not the backup folder `out` (it may sit inside the data), no .partial or .tmp, and the archive only if it goes in.
-export const copySize = (data, out, withArchive) => sizeOf(data, (p) => p === out || p.endsWith(".partial") || p.endsWith(".tmp") || isModelFile(p) || (!withArchive && p === join(data, "archive")));
+export const copySize = (data, out, withArchive) => sizeOf(data, (p) => p === out || p.endsWith(".partial") || p.endsWith(".tmp") || isModelFile(p) || isKeyFile(p) || (!withArchive && p === join(data, "archive")));
 // Whether a folder holds any file at all (stops at the first), and the newest modification time anywhere inside it (a copy in progress keeps changing it).
 async function hasFile(dir) {
   for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) if (e.isFile() || (e.isDirectory() && await hasFile(join(dir, e.name)))) return true;
@@ -84,7 +86,7 @@ export async function runBackup({ dataDir, backupDir, keep = BACKUP_KEEP, archiv
     const dataStat = await stat(data).catch(() => null);
     if (!dataStat?.isDirectory()) return { ok: false, error: `${dataDir} is missing: nothing to back up` };
     if (out === data || data.startsWith(out + sep)) return { ok: false, error: "BACKUP_DIR must not be DATA_DIR or a folder that holds it" };
-    if ((await readdir(data)).filter((n) => n !== ".write-test").length === 0) return { ok: false, error: `${dataDir} is empty: nothing to back up` };
+    if ((await readdir(data)).filter((n) => n !== ".write-test" && !isKeyFile(n)).length === 0) return { ok: false, error: `${dataDir} is empty: nothing to back up` };
     const name = backupName(now()), final = join(out, name);
     partial = join(out, name + ".partial");
     let archiveState = archive === "no" || archive === "off" ? "off" : "included";
@@ -109,7 +111,7 @@ export async function runBackup({ dataDir, backupDir, keep = BACKUP_KEEP, archiv
       await mkdir(to, { recursive: true });
       for (const e of entries) {
         const a = join(from, e.name), rel = relative(data, a);
-        if (skip(rel) || a === out || (e.isFile() && isModelFile(a))) continue;
+        if (skip(rel) || a === out || isKeyFile(a) || (e.isFile() && isModelFile(a))) continue;
         if (e.isDirectory()) await copyDir(a, join(to, e.name));
         else if (e.isFile()) {
           try { await copyFile(a, join(to, e.name)); stats.files++; stats.bytes += (await stat(join(to, e.name))).size; }

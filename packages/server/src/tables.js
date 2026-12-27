@@ -246,7 +246,7 @@ const NO_JOURNAL = { setCap() {}, before: () => null, accepted() {}, restored() 
 // writes a table's save and undo history now and returns false if it could not: eviction needs it, and without it nothing is evicted.
 // `archive(code)` and `restore(code)` move a table's files away and back (store.js) and return whether they did. `sweep()` does the
 // evicting and archiving; the server calls it once a minute.
-export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, hasAsset = null, moduleFiles = null, moduleAssets = null, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, takedowns = null, crashes = null, crashTest = null, importBudgetMs = IMPORT_TRIAL_MS, importStepMs = IMPORT_STEP_MS, modelHooks = null } = {}) {
+export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, hasAsset = null, moduleFiles = null, moduleAssets = null, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, takedowns = null, crashes = null, crashTest = null, importBudgetMs = IMPORT_TRIAL_MS, importStepMs = IMPORT_STEP_MS, modelHooks = null, records = null } = {}) {
   journal.setCap(timelineCap);          // one source of truth: the journal writes the cap this table applies into every file's header
   // A server makes its own seeds and dice keys. Tests that give a seed get the dice that seed
   // rolls (an integer rng, as before version 16) unless they also give a key.
@@ -1243,6 +1243,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // A crossing into a place nobody has visited (spec C4, decision 7) asks `ctx.nodeMap` for the pack's map of it, any action may end in
         // one. The maps lent are kept with the journal line, so a replay is lent the same ones (journal.js, `maps`) and the record is exact.
         const lent = {};
+        const at = records?.at(table);        // where the characters' histories stand before the action (chars.js)
         const nodeMap = (id) => { const m = nodeMapOf(table.state, id, atlasOf(table)); if (m !== undefined) lent[id] = structuredClone(m); return m; };
         try {
           res = engine.apply(table, table.state, filled, { role: me.role, userId: me.id, nodeMap });
@@ -1252,11 +1253,15 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
           return error("The table couldn't make sense of that action.");   // malformed input, not a rules refusal
         }
         if (!res.ok) { bump(refusalCount, filled?.type); return error(res.error); }
+        // The characters' histories (chars.js, portable-characters.md): kept beside the game in the table's save, sent to nobody. Before the undo
+        // history is told, which keeps where they stood before the action and, for a rest's pin, where they stand after it.
+        if (action.type !== "ping") records?.acted(table, was.tree, res.events);
         if (before) {
           // The timeline is capped here, not in apply(); what is dropped goes in the undo step so undo is exact.
           const dropped = capTimeline(table.state.timeline, timelineCap);
-          undoOf(table).record(before, table.state, engine.describeStep(table, filled, res.events, before, table.state), dropped);
-          undoOf(table).track(filled, res.events, before, table.state);
+          undoOf(table).record(before, table.state, engine.describeStep(table, filled, res.events, before, table.state), dropped, at);
+          undoOf(table).track(filled, res.events, before, table.state, { before: at, after: records?.at(table) });
+          records?.keep(table, undoOf(table).refs());
           dirtyHistory.add(table.code);
         }
         // Journalled after the timeline is capped, so its hash is of the state the table now holds. A ping that changed nothing is not journalled.
@@ -1278,11 +1283,12 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (me.role !== "dm") return error(`Only the DM can ${kind}.`);
         const can = kind === "undo" ? undoOf(table).list().length : undoOf(table).listRedo().length;
         const ticket = can ? journal.before(table) : null;       // nothing to take back writes nothing
-        const step = undoOf(table)[kind](table.state);
+        const step = undoOf(table)[kind](table.state, records?.at(table));
         if (!step) return error(`Nothing to ${kind}.`);
         journal.restored(ticket, kind, { role: me.role, uid: me.id });
         resyncPacks(table);
         dirtyHistory.add(table.code);
+        records?.moved(table, step.ref, undoOf(table).refs());
         save(table);
         tellUndo(table);
         resend(table, { dm: { type: done, label: step.label }, players: step.shown ? { type: done, label: step.shown } : null });
@@ -1298,11 +1304,12 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       const to = msg.to;
       if (to !== "fight" && to !== "rest") return error("Rewind to the start of the fight or to the last rest.");
       const ticket = undoOf(table).pins()[to] ? journal.before(table) : null;
-      const step = undoOf(table).rewind(table.state, to);
+      const step = undoOf(table).rewind(table.state, to, records?.at(table));
       if (!step) return error(to === "fight" ? "No fight to go back to." : "No rest to go back to.");
       journal.restored(ticket, "rewind", { role: me.role, uid: me.id, to });
       resyncPacks(table);
       dirtyHistory.add(table.code);
+      records?.moved(table, step.ref, undoOf(table).refs());
       touch(table);
       save(table);
       tellUndo(table);
@@ -1487,6 +1494,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       // Their heroes are released as the DM. One whose own action waits for an answer is refused (the answer runs the action again as the seat
       // that sent it): it stays, and is released by `settle` when the question is answered or undone. The DM alone is told, by a note from the engine
       // (`release` with `gone`: a `manual` event with `partial`, which players are never sent), so it is a card in the to-do tray and in the timeline (#1592, DEBT T329, T330).
+      records?.left(t, gone.id);
       const events = releaseSeatless(t, { note: true }).events;
       // The member's other connections (another tab) are closed and ended, so none of them reads or acts as a seat that is gone (#1379).
       dropConns(gone, [...conns(gone)].filter((c) => c !== conn), "You left the table.");

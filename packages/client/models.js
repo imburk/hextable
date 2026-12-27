@@ -195,6 +195,11 @@ void main() {
 const FADE = 0.15;       // seconds to cross from one clip to the next
 const LOOPS = new Set(['idle', 'walk', 'run', 'fly']);
 
+// A table's sheet names a file before the table holds it: the DM's browser sends the list first and the files after it, which can take minutes (#2237). After the two
+// quick tries a file that could not be fetched is waited for by the clock, so a table where nothing happens asks too: these waits in ms, then once a minute (`#late`).
+const WAITS = Object.freeze([10000, 20000, 30000]);
+const MINUTE = 60100;       // past the minute `#late` and `#moves` count
+
 // The hands of a figure (docs/specs/model-packs.md, Decision 6): two shapes a side, by the names in the file. The loader takes the dot out of `node.name`
 // ("handslotl") and keeps the file's own in `userData.name`, which is the one read here.
 const HAND = /^hand_(open|closed)\.([lr])$/;
@@ -491,7 +496,9 @@ export class Models {
       e.moves = of;
     }, (err) => {
       e.movesBusy = false;
-      e.movesFailed = { of, n: err?.fetchFailed ? (e.movesFailed?.n ?? 0) + 1 : 10, at: this.now() };
+      const n = err?.fetchFailed ? (e.movesFailed?.n ?? 0) + 1 : 10;
+      e.movesFailed = { of, n, at: this.now() };
+      if (n < 10 && !this.gone) this.#later(n < 3 ? 1600 : MINUTE, () => this.onReady(of, false));       // drawn again, so `want` comes back here
     });
   }
   async #load(id, def, e) {
@@ -529,15 +536,15 @@ export class Models {
   }
   // Frees one loaded model nobody uses, at once (a door's model past the share of a phone's memory that things may take: objectmodels.js).
   drop(id) { const e = this.entries.get(id); if (e?.state === 'ready' && !e.users) { freeScene(e.scene); this.entries.delete(id); } }
-  // A file that could not be fetched (the table did not have it yet, the network dropped) is a pawn for now, and is tried again when the table gives a new sheet, three times in
-  // all. A file the checks refused is not: it is a pawn for the session.
+  // A file that could not be fetched (the table did not have it yet, the network dropped) is a pawn for now, and is also tried at once when the table gives a new sheet, while it has
+  // had fewer than three tries (`#again` asks by the clock). A file the checks refused is not: it is a pawn for the session.
   forgetFailed() {
     for (const [k, e] of [...this.entries]) if (e.state === 'failed' && e.fetchFailed && this.#spend(k)) this.entries.delete(k);
   }
   // A try is spent (three in all for a file, whichever way it is asked again); false when there are none left.
   #spend(id) { this.tries ??= new Map(); const n = (this.tries.get(id) ?? 0) + 1; if (n >= 3) return false; this.tries.set(id, n); return true; }
   // After the quick tries are spent, a file that could not be fetched (a slow link of the DM's, a big pack) is asked for again when the table next draws the creature (each update
-  // does), at most once a minute and ten times in all. A file `lintGlb` refused never is.
+  // does, and `#again` sees that it is drawn), at most once a minute and ten times in all. A file `lintGlb` refused never is.
   #late(id, e) {
     if (e.state !== 'failed' || !e.fetchFailed || (this.tries?.get(id) ?? 0) < 2) return false;
     this.slow ??= new Map();
@@ -546,12 +553,29 @@ export class Models {
     this.slow.set(id, { n: l.n + 1, at: t });
     return true;
   }
-  // A file that was not there to be fetched (the DM's browser is still sending it) is asked for again a little later, twice at most, with no new sheet needed.
+  // A file that was not there to be fetched (the DM's browser is still sending it) is asked for again later, with no new sheet and no update needed: two quick tries, then
+  // `WAITS`, then once a minute while `#late` has tries left. A file that is truly missing stops being asked for after about ten minutes.
   #again(id, e) {
-    if (!e.fetchFailed || !this.#spend(id)) return;
-    const wait = [1500, 5000][(this.tries.get(id) ?? 1) - 1] ?? 5000;
+    if (!e.fetchFailed) return;
+    const quick = this.#spend(id);
+    this.waited ??= new Map();
+    const n = this.waited.get(id) ?? 0;
+    let wait = [1500, 5000][(this.tries.get(id) ?? 1) - 1] ?? 5000, drop = true;
+    if (!quick) {
+      if (n < WAITS.length) { wait = WAITS[n]; this.waited.set(id, n + 1); }
+      else if ((this.slow?.get(id)?.n ?? 0) < 10) { wait = MINUTE; drop = false; }       // `#late` lets the entry go, and counts
+      else return;
+    }
+    this.#later(wait, () => {
+      if (this.entries.get(id) !== e) return;
+      if (drop) this.entries.delete(id);
+      this.asked?.delete(id);       // one asked for before it is held (`ahead`) is asked for again
+      this.onReady(id, false);
+    });
+  }
+  #later(ms, fn) {
     this.timers ??= new Set();
-    const t = setTimeout(() => { this.timers.delete(t); if (!this.gone && this.entries.get(id) === e) { this.entries.delete(id); this.onReady(id, false); } }, wait);
+    const t = setTimeout(() => { this.timers.delete(t); if (!this.gone) fn(); }, ms);
     t.unref?.(); this.timers.add(t);
   }
   // The pack's models are put away (the table was left, the pack taken off, the theme's pack replaced): every model held is freed on the GPU, the retries stop, and a load that

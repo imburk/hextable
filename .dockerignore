@@ -15,3 +15,5 @@
 **/test
 **/*.test.js
 **/node_modules
+# A server's signing key, should a data folder sit inside one of the folders let in above
+**/server-key.json*

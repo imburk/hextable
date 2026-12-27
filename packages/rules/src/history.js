@@ -12,6 +12,11 @@
 //   h.rewind(state, 'fight' | 'rest') -> { state, label, shown } or null      (one undoable step)
 //   h.pins()       -> { fight, rest }: whether each can be gone back to
 //
+// A caller that keeps something beside the game which must move with it (the table server's character histories) may hand each call a `ref`: any JSON
+// value that says where that thing stands in the state the call starts from (record, undo, redo, rewind) or the states it pins (track, `{ before, after }`).
+// The history keeps it with the step or pin that goes back to that state, returns it as `ref` when an undo, a redo or a rewind gets there, and lists what
+// it still holds with `h.refs()`. Nothing here reads it.
+//
 // `shown` is what every player is told was taken back: the step's line, or `UNDO_PLAIN` where they were sent events of it and the line cannot be quoted, or null where they were sent nothing of it.
 //
 // Each step is kept as a reverse patch: the changes that turn the state after an action back into
@@ -200,7 +205,7 @@ function applyChanges(state, ops) {
 const splicesOf = (tl) => (Array.isArray(tl) ? tl : [tl]);
 
 // Apply a step and return the step that takes it back.
-function flip(state, step) {
+function flip(state, step, ref) {
   const before = mark(state);
   applyChanges(state, step.ops);
   const back = [];
@@ -211,6 +216,7 @@ function flip(state, step) {
   const undo = { label: step.label, shown: step.shown, ops: changes(state, before.tree), tl: back.length === 1 ? back[0] : back };
   if (step.h) undo.h = 1;      // players were sent events of the step, and its line cannot be quoted to them
   if (step.q) undo.q = 1;      // the step still says it left a question waiting, whichever way it is taken
+  if (ref !== undefined) undo.ref = ref;      // where the caller's own record stood in the state this takes back (above)
   undo.bytes = JSON.stringify(undo).length;
   return undo;
 }
@@ -225,14 +231,15 @@ const isStep = (s) => isObj(s) && typeof s.label === 'string' && (s.shown === nu
     && ('d' in o || 'o' in o || 'v' in o || 'k' in o) && offerShape(o) && (!('had' in o) || (o.p.length === 1 && Object.hasOwn(GOODS, o.p[0]) && Array.isArray(o.had) && o.had.every((id) => typeof id === 'string') && ('d' in o || Array.isArray(o.v) || o.v === null))) && (!('k' in o) || (o.p.length === 1 && o.p[0] === 'todo' && isObj(o.k) && Array.isArray(o.k.from) && o.k.from.every(Number.isInteger) && (o.k.to === null || isObj(o.k.to)) && (!('by' in o.k) || (Array.isArray(o.k.by) && o.k.by.every((e) => isObj(e) && Number.isInteger(e.n) && typeof e.k === 'string' && Number.isInteger(e.d))))))
     && (!('o' in o) || (Array.isArray(o.o) && o.o.every((k) => typeof k === 'string' && !BAD_KEY.has(k)))))
   && splicesOf(s.tl).length > 0 && splicesOf(s.tl).every((t) => isObj(t) && Number.isInteger(t.at) && t.at >= 0 && Number.isInteger(t.remove) && t.remove >= 0 && Array.isArray(t.insert));
-const rebuild = (s) => { const step = { label: s.label, shown: s.shown, ops: s.ops, tl: Array.isArray(s.tl) ? s.tl.map((t) => ({ at: t.at, remove: t.remove, insert: t.insert })) : { at: s.tl.at, remove: s.tl.remove, insert: s.tl.insert } }; if (s.q === 1) step.q = 1; if (s.h === 1) step.h = 1; step.bytes = JSON.stringify(step).length; return step; };
+const rebuild = (s) => { const step = { label: s.label, shown: s.shown, ops: s.ops, tl: Array.isArray(s.tl) ? s.tl.map((t) => ({ at: t.at, remove: t.remove, insert: t.insert })) : { at: s.tl.at, remove: s.tl.remove, insert: s.tl.insert } }; if (s.q === 1) step.q = 1; if (s.h === 1) step.h = 1; if (s.ref !== undefined) step.ref = s.ref; step.bytes = JSON.stringify(step).length; return step; };
 
 // Pins (docs/specs/table-ui.md, Decision 1): a whole copy of the state, as mark() takes it, from just
 // before a fight began and from just after the last rest, so the DM can go back further than the undo
 // list reaches. They share the byte budget but are never trimmed to make room; steps are.
 const PIN_KINDS = ['fight', 'rest'];
 const isPin = (p) => isObj(p) && isObj(p.tree) && Number.isInteger(p.tl) && p.tl >= 0 && isObj(p.tree.entities) && Number.isInteger(p.tree.version);
-const pinOf = (m) => ({ tree: m.tree, tl: m.tl, bytes: JSON.stringify(m.tree).length });
+const withRef = (ref) => (ref === undefined ? {} : { ref });
+const pinOf = (m, ref) => ({ tree: m.tree, tl: m.tl, ...withRef(ref), bytes: JSON.stringify(m.tree).length });
 export const REWIND_LABELS = { fight: 'The table went back to the start of the fight', rest: 'The table went back to the last rest' };
 
 export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}) {
@@ -267,19 +274,19 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
   };
   const bytes = () => [...undos, ...redos].reduce((n, s) => n + s.bytes, 0) + PIN_KINDS.reduce((n, k) => n + (pins[k]?.bytes ?? 0), 0);
   const trim = () => { while (undos.length && (undos.length > limit || bytes() > maxBytes)) undos.shift(); };
-  const step = (list, other, state) => {
+  const step = (list, other, state, ref) => {
     const s = list.pop();
     if (!s) return null;
     stampTray(state.todo);
-    other.push(flip(state, s));
+    other.push(flip(state, s, ref));
     adopt(state);
     trim();
     // An undo is told to players who were sent anything of the step, in plain words where its line cannot be; a redo as ever.
-    return { state, label: s.label, shown: s.shown ?? (list === undos && s.h ? UNDO_PLAIN : null) };
+    return { state, label: s.label, shown: s.shown ?? (list === undos && s.h ? UNDO_PLAIN : null), ...withRef(s.ref) };
   };
   // A pin's tray says who made each of its cards too: a card made outside since the history last read the tray is marked so.
   const pinTree = (m) => { stampTray(m.tree.todo); return m; };
-  const pushStep = (m, after, label, dropped = [], asks = false) => {
+  const pushStep = (m, after, label, dropped = [], asks = false, ref) => {
     const { label: text, shown, heard } = typeof label === 'string' ? { label, shown: label } : label;
     const added = (after.timeline?.length ?? 0) + dropped.length - m.tl;     // as it was before anything was dropped
     const last = { at: m.tl, remove: Math.max(0, added), insert: [] };
@@ -289,6 +296,7 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     const s = { label: text, shown: shown ?? null, ops: changes(after, m.tree), tl };
     if (asks) s.q = 1;
     if (heard && !shown) s.h = 1;
+    if (ref !== undefined) s.ref = ref;
     s.bytes = JSON.stringify(s).length;
     undos.push(s); redos = [];
     trim();
@@ -302,13 +310,13 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     // `label` is a string, or { label, shown } where `shown` is what players may be told (null: nothing).
     // `dropped` is what capTimeline took out of the timeline after the action (see timeline.js): those
     // entries are kept in the step, so that undoing it puts the timeline back exactly as it was.
-    record(before, after, label, dropped = []) {
+    record(before, after, label, dropped = [], ref) {
       const m = before && 'tree' in before && 'tl' in before ? before : mark(before);
       // The cards the step left carry their shares into it (`to` of its tray op), and the reading moves on to the cards after it.
       stampTray(m.tree.todo);
       const next = readAfter(m.tree.todo, after);
       // A step that left a question waiting that was not waiting before it, or another one in its place (an answer that was followed by a second question): `q`, so that Undo can go back past it (below).
-      pushStep(m, after, label, dropped, !!after.pending && m.tree.pending?.n !== after.pending.n);
+      pushStep(m, after, label, dropped, !!after.pending && m.tree.pending?.n !== after.pending.n, ref);
       reg = next; tray = cardNs(after.todo); outside = [];
     },
     // Undo, with one addition: an action that stopped to ask a player for a reaction (`pending`) is undone as a whole. Where a question is waiting and the step undone is the one that asked it, Undo goes on back past
@@ -317,21 +325,22 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     // (the one it answered), and goes on from there past the questions to before the action (#2026, the dress rehearsal: a DM who pressed Undo after a fall was left on the question, with the table held shut).
     // A DM who wants to change only the answer goes Undo, then Redo (once for each question the action asked, redo being a step at a time as ever): that is the question waiting again, as it was.
     // A step of another kind that changes the question (or anything but leaves it alone) is one undo of its own; a step that leaves it alone (a note of the DM's made while it waited) is gone back through, from the far end, when a step that asked lies below it.
-    undo(state) {
+    undo(state, ref) {
       const waiting = !!state.pending, asked = !!undos.at(-1)?.q;
-      let out = step(undos, redos, state);
+      let out = step(undos, redos, state, ref);
       if (out && (asked || !waiting) && state.pending && lastAsk() >= 0) {
         // Back to before the action, through the steps made while the question waited that left it alone (a note of the DM's; they come back one at a time with Redo, as every step does).
         // They are passed only where a step that asked lies below them: with the front of the chain trimmed away, the Undo stops on the question as it always did, and leaves them.
         // The players' line is that of the newest step of the chain that has one (the step that asked has none of its own: the answer's says what happened).
         const lines = [out.shown];
-        while (state.pending && lastAsk() >= 0) { const to = lastAsk(); while (undos.length > to) { out = step(undos, redos, state); lines.push(out.shown); } }
+        while (state.pending && lastAsk() >= 0) { const to = lastAsk(); while (undos.length > to) { out = step(undos, redos, state, out.ref); lines.push(out.shown); } }
         const shown = lines.find((x) => x && x !== UNDO_PLAIN) ?? lines.find(Boolean) ?? null;
         out = { ...out, shown, label: out.label.replace(/ \(waiting for .*'s reaction\)$/, '') };      // the action is undone whole: it is not "waiting" any more
       }
       return out;
     },
-    redo: (state) => step(redos, undos, state),
+    redo: (state, ref) => step(redos, undos, state, ref),
+    refs: () => [...undos, ...redos, pins.fight, pins.rest].map((x) => x?.ref).filter((x) => x !== undefined),
     list: () => undos.map((s) => s.label).reverse(),
     listRedo: () => redos.map((s) => s.label).reverse(),
     clear() { undos = []; redos = []; pins = { fight: null, rest: null }; tray = null; outside = []; reg = null; },
@@ -340,7 +349,7 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     // of a world (`loadMap { node }` and the travel actions) drops neither: the place left is kept in the state, so a
     // rewind to the last rest crosses it like anything else (docs/specs/travel.md, Decision 11).
     // Taking an action back with undo leaves the pins as they are.
-    track(action, events, before, after) {
+    track(action, events, before, after, refs) {
       // Returns whether the pins changed, so a caller that keeps them elsewhere knows to write them.
       const was = pins;
       if (action?.type === 'loadMap' && action.node === undefined) pins = { fight: null, rest: null };
@@ -348,8 +357,8 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
         const started = events.some((e) => e.type === 'encounterStart'), rested = events.some((e) => e.type === 'rest');
         if (!started && !rested) return false;
         pins = { ...pins };
-        if (started) pins.fight = pinOf(pinTree(before && 'tree' in before && 'tl' in before ? before : mark(before)));
-        if (rested) { pins.rest = pinOf(pinTree(mark(after))); pins.fight = null; }
+        if (started) pins.fight = pinOf(pinTree(before && 'tree' in before && 'tl' in before ? before : mark(before)), refs?.before);
+        if (rested) { pins.rest = pinOf(pinTree(mark(after)), refs?.after); pins.fight = null; }
       }
       trim();
       return pins.fight !== was.fight || pins.rest !== was.rest;
@@ -359,7 +368,7 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     // the dice stream (`rng`, so the same choices do not roll the same results), the id counter
     // (`seq`, so a fight fought again has a new id), the timeline (the record keeps what happened,
     // the lost fight too) and who holds which character (as undo never changes it).
-    rewind(state, kind) {
+    rewind(state, kind, ref) {
       const p = pins[kind];
       if (!p) return null;
       stampTray(state.todo);                                   // the shares go on the cards before the copy, so an undo of the rewind puts the cards back with them
@@ -411,12 +420,12 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
       const label = REWIND_LABELS[kind];
       const read = cardsOf(state.todo).map((c) => ({ n: c.n, k: ident(c), h: Math.min(Number.isInteger(c.h) ? c.h : countOf(c), countOf(c)) }));      // a pin that holds no share (an older one) reads as the history's, as before
       for (const c of cardsOf(state.todo)) delete c.h;
-      pushStep(before, state, { label, shown: label });
+      pushStep(before, state, { label, shown: label }, [], false, ref);
       reg = read; tray = cardNs(state.todo); outside = [];
-      return { state, label, shown: label };
+      return { state, label, shown: label, ...withRef(p.ref) };
     },
     // The whole history as plain JSON, to be kept beside the game it belongs to.
-    dump: () => ({ v: 2, undos, redos, ...(tray === null ? {} : { todo: { tray, outside, ...(reg === null ? {} : { reg }) } }), pins: { fight: pins.fight && { tree: pins.fight.tree, tl: pins.fight.tl }, rest: pins.rest && { tree: pins.rest.tree, tl: pins.rest.tl } } }),
+    dump: () => ({ v: 2, undos, redos, ...(tray === null ? {} : { todo: { tray, outside, ...(reg === null ? {} : { reg }) } }), pins: { fight: pins.fight && { tree: pins.fight.tree, tl: pins.fight.tl, ...withRef(pins.fight.ref) }, rest: pins.rest && { tree: pins.rest.tree, tl: pins.rest.tl, ...withRef(pins.rest.ref) } } }),
     // Take a dump back. Returns false, and leaves the history empty, if it is not a history this
     // module wrote. The limits apply as they do to a live history. A dump from before pins (v 1) has none.
     restore(data) {
@@ -431,7 +440,7 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
         tray = [...t.tray]; outside = [...t.outside];
         if (Array.isArray(t.reg) && t.reg.every((e) => isObj(e) && Number.isInteger(e.n) && typeof e.k === 'string' && Number.isInteger(e.h))) reg = t.reg.map((e) => ({ n: e.n, k: e.k, h: e.h }));
       }
-      for (const k of PIN_KINDS) if (saved[k]) pins[k] = pinOf(saved[k]);
+      for (const k of PIN_KINDS) if (saved[k]) pins[k] = pinOf(saved[k], saved[k].ref);
       trim();
       return true;
     },
