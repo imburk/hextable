@@ -359,7 +359,12 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
         const started = events.some((e) => e.type === 'encounterStart'), rested = events.some((e) => e.type === 'rest');
         if (!started && !rested) return false;
         pins = { ...pins };
-        if (started) pins.fight = pinOf(pinTree(before && 'tree' in before && 'tl' in before ? before : mark(before)), refs?.before);
+        if (started) {
+          // A fight that a typed die began is pinned without the question that was waiting then: a rewind withdraws it (outside-dice.md, Decision 7).
+          let m = before && 'tree' in before && 'tl' in before ? before : mark(before);
+          if (m.tree.pending?.ask?.kind === 'dice') { const { pending, ...tree } = m.tree; m = { tree, tl: m.tl }; }
+          pins.fight = pinOf(pinTree(m), refs?.before);
+        }
         if (rested) { pins.rest = pinOf(pinTree(mark(after)), refs?.after); pins.fight = null; }
       }
       trim();

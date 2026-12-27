@@ -590,6 +590,20 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     return out;
   }
 
+  // What follows an accepted action, a member's or the clock's (`lapseRoll`): the characters' histories (chars.js, portable-characters.md), kept beside the game in the table's
+  // save and sent to nobody, and then the undo history, which keeps where they stood before the action (`at`) and, for a rest's pin, where they stand after it. One place for
+  // both: a step recorded without `at` would, when undone, take every history back to its beginning. `was`: the mark of the game before; `step`: whether an undo takes it back.
+  function noteAccepted(t, action, events, { was, at, step }) {
+    records?.acted(t, was.tree, events);
+    if (!step) return;
+    // The timeline is capped here, not in apply(); what is dropped goes in the undo step so undo is exact.
+    const dropped = capTimeline(t.state.timeline, timelineCap);
+    undoOf(t).record(was, t.state, engine.describeStep(t, action, events, was, t.state), dropped, at);
+    undoOf(t).track(action, events, was, t.state, { before: at, after: records?.at(t) });
+    records?.keep(t, undoOf(t).refs());
+    dirtyHistory.add(t.code);
+  }
+
   // ---------- the clock of a question for dice (docs/specs/outside-dice.md, Decision 4; diceclock.js) ----------
   const clock = createDiceClock({ lapse: lapseRoll, setTimer, clearTimer, now });
   // Called wherever a change is sent out, and on sitting down: a table nobody is at is given no new clock (one only read in for a file request is left as it is).
@@ -602,17 +616,14 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     try {
       scoped(t, () => {
         const action = { type: "roll", prompt: n, lapse: true };
-        const before = mark(t.state);
+        const before = mark(t.state), at = records?.at(t);
         const nodeMap = (id) => nodeMapOf(t.state, id, atlasOf(t));
         let res;
         try { res = engine.apply(t, t.state, action, { role: "dm", userId: "server", host: true, nodeMap }); }
         catch (err) { putBack(t.state, before); return crashed(code, "roll", "dm", err, { table: t, action }); }
         if (!res.ok) return console.error(`Table ${code}: a roll could not be let lapse (${res.error})`);
         journal.reset(t, "lapse");
-        const dropped = capTimeline(t.state.timeline, timelineCap);
-        undoOf(t).record(before, t.state, engine.describeStep(t, action, res.events, before, t.state), dropped);
-        undoOf(t).track(action, res.events, before, t.state);
-        dirtyHistory.add(code);
+        noteAccepted(t, action, res.events, { was: before, at, step: true });
         const events = res.events.concat(settle(t, false));
         save(t);
         tellUndo(t);
@@ -1304,17 +1315,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
           return error("The table couldn't make sense of that action.");   // malformed input, not a rules refusal
         }
         if (!res.ok) { bump(refusalCount, filled?.type); return error(res.error); }
-        // The characters' histories (chars.js, portable-characters.md): kept beside the game in the table's save, sent to nobody. Before the undo
-        // history is told, which keeps where they stood before the action and, for a rest's pin, where they stand after it.
-        if (action.type !== "ping") records?.acted(table, was.tree, res.events);
-        if (before) {
-          // The timeline is capped here, not in apply(); what is dropped goes in the undo step so undo is exact.
-          const dropped = capTimeline(table.state.timeline, timelineCap);
-          undoOf(table).record(before, table.state, engine.describeStep(table, filled, res.events, before, table.state), dropped, at);
-          undoOf(table).track(filled, res.events, before, table.state, { before: at, after: records?.at(table) });
-          records?.keep(table, undoOf(table).refs());
-          dirtyHistory.add(table.code);
-        }
+        if (action.type !== "ping") noteAccepted(table, filled, res.events, { was, at, step: !!before });
         // Journalled after the timeline is capped, so its hash is of the state the table now holds. A ping that changed nothing is not journalled.
         if (action.type !== "ping" || JSON.stringify(mark(table.state).tree) !== pingWas) journal.accepted(ticket, { role: me.role, uid: me.id, action: filled, ...(Object.keys(lent).length && { maps: lent }) });
         // The answer or the end of a question a gone seat's hero waited on frees the hero now (releaseSeatless); its `released` event goes out with this action's.
