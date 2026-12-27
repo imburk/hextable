@@ -219,3 +219,68 @@ test('after the quick tries, a file that could not be fetched is asked for again
   assert.equal(asked.filter((f) => f === hex('b')).length, 0, 'a file the checks refused is never asked for again');
   m.dispose();
 });
+
+// ---- join, then load (#2237): the sheet comes before the files, and the table is at rest ----
+const { SWORD, TORCH, RIG } = await import('../../server/test/modelpack-fixtures.js');
+const THREE = await import(pathToFileURL(join(tmp, 'vendor/three/three.module.js')));
+const line = (ref, more = {}) => ({ ref, clips: {}, speeds: {}, scale: 1, turn: 0, height: 0, rig: null, ...more });
+// A table that holds a file only from the second `from` on (`files`: hash -> { bytes, from }), a clock the test turns, and the renderer's part: what is drawn is wanted again
+// whenever `onReady` says so, and at no other time (no update comes, and no new sheet).
+async function atRest(t, files, sheet, draw) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const asked = [], start = Date.now(), seconds = () => (Date.now() - start) / 1000;
+  const m = new M.Models(THREE, M.addSheet(M.emptyPack(), sheet), {}, {
+    now: () => Date.now(), onReady: () => draw(m),
+    source: async (ref) => {
+      asked.push([ref, seconds()]);
+      const f = files[ref];
+      if (!f || seconds() < f.from) throw Object.assign(new Error('The table did not give the file (404).'), { fetchFailed: true });
+      return f.bytes.buffer.slice(f.bytes.byteOffset, f.bytes.byteOffset + f.bytes.byteLength);
+    },
+  });
+  const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
+  // A load ends over real turns (the loader's imports, the parse), so wait for it rather than count turns.
+  const until = async (secs) => {
+    while (seconds() < secs) {
+      t.mock.timers.tick(500);
+      await settle();
+      for (let i = 0; i < 2000 && ([...m.entries.values()].some((e) => e.state === 'loading' || e.movesBusy)); i++) await new Promise((r) => setImmediate(r));
+    }
+  };
+  draw(m);
+  await settle();
+  return { m, asked, until, of: (ref) => asked.filter((a) => a[0] === ref).map((a) => a[1]) };
+}
+
+test('join, then load: a file the DM is still sending is asked for until the table has it, with no update and no new sheet; one that is truly missing stops being asked for (#2237)', async (t) => {
+  const sword = shaOf(SWORD), gone = hex('9');
+  const drawn = (m) => { m.want(sword); m.want(gone); };
+  const { m, of, until } = await atRest(t, { [sword]: { bytes: SWORD, from: 40 } }, { models: [line(sword), line(gone)], rigs: [], by: {} }, drawn);
+  await until(20);
+  assert.equal(m.state(sword), 'failed', 'the table does not hold it yet');
+  await until(100);
+  assert.equal(m.state(sword), 'ready', `the upload ended at 40 s: ${of(sword)}`);
+  const n = of(sword).length;
+  await until(900);
+  assert.equal(of(sword).length, n, 'a file that has come is not asked for again');
+  const all = of(gone);
+  assert.ok(all.length >= 10 && all.length <= 16, `a bounded number of asks: ${all}`);
+  assert.ok(all.at(-1) >= 300 && all.at(-1) <= 800, `for some minutes, and then never: ${all}`);
+  await until(2000);
+  drawn(m);
+  await until(2200);
+  assert.equal(of(gone).length, all.length, 'no more, even when it is drawn again');
+  assert.ok(!(m.timers?.size), 'and no timer is left');
+  m.dispose();
+});
+
+test('a weapon carried but not yet held (asked for ahead) and a second file of clips (`moves`) come the same way (#2237)', async (t) => {
+  const sword = shaOf(SWORD), rig = shaOf(RIG), body = shaOf(TORCH);
+  const files = { [body]: { bytes: TORCH, from: 0 }, [sword]: { bytes: SWORD, from: 40 }, [rig]: { bytes: RIG, from: 40 } };
+  const sheet = { models: [line(body, { moves: 0 }), line(sword)], rigs: [rig], by: {} };
+  const { m, of, until } = await atRest(t, files, sheet, (x) => { x.want(body); x.ahead(sword); });
+  await until(200);
+  assert.equal(m.state(sword), 'ready', `asked ahead: ${of(sword)}`);
+  assert.equal(m.entries.get(body).moves, rig, `the moves: ${of(rig)}`);
+  m.dispose();
+});
