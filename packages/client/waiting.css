@@ -15,7 +15,7 @@
 #wait-why[hidden] { display: none; }
 body:is(.drawer-open, .in-scene, .drawer-pretable) #wait-why { visibility: hidden; }
 /* Beside the die the notes stand 30px right of centre, so they may be 60px narrower (#2214: the pill ran off a phone). */
-body[data-token] #wait-why { left: calc(50% + 30px); max-width: min(24em, calc(100% - 84px - var(--inset-l, 0px) - var(--inset-r, 0px))); }
+body[data-token] #wait-why { left: calc(50% + 30px); bottom: calc(var(--dock-h, 0px) + 62px); max-width: min(24em, calc(100% - 84px - var(--inset-l, 0px) - var(--inset-r, 0px))); }
 body:is(.drawer-open, .in-scene, .drawer-pretable) #wait-note { visibility: hidden; }
 body[data-token] #wait-note { left: calc(50% + 30px); max-width: calc(100% - 84px - var(--inset-l, 0px) - var(--inset-r, 0px)); }
 /* A foe's health word shares the health note: it may be long, so it wraps beside the die instead of running off the screen. */
