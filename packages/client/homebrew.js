@@ -5,13 +5,13 @@
 // `readEntry` reads, `dryRun` tries it, and Save goes through the same `pack` message as the pack manager. Nothing is kept on the device. Everything is put on the page as text.
 //
 // One screen builds one kind of entry: the spell builder is this file's own, and the other kinds (the magic item of homebrewitem.js, the monster of
-// homebrewmonster.js) are passed to `initHomebrew` as descriptions (`item`, `monster`): their words, blank, problems and sections. The pack, the drafts, the
+// homebrewmonster.js, the feat of homebrewfeat.js) are passed to `initHomebrew` as descriptions (`item`, `monster`, `feat`): their words, blank, problems and sections. The pack, the drafts, the
 // reading, the step cards and Save are the same code for all.
 //
 // The second screen, "Paste from an AI" (Decision 8, stage B11): the DM copies instructions (aibrief.js) into an AI of their own, pastes back what it made, reads the
 // game's reading of it and approves that: the approval is for one hash, and a changed entry has none. No model is called and nothing is sent but the approved pack.
 //
-//   const HB = initHomebrew({ transport: () => T, isDM, packs: PK, item: itemForm, monster: monsterForm });   HB.sync() when the packs changed; HB.clear() when the table is left
+//   const HB = initHomebrew({ transport: () => T, isDM, packs: PK, item: itemForm, monster: monsterForm, feat: featForm });   HB.sync() when the packs changed; HB.clear() when the table is left
 import { HOMEBREW_LIMITS, HOMEBREW_RANGES, lintEntry, workOf } from './shared/content/schema.js';
 import { ENUMS, schemaOf } from './shared/content/shapes.js';
 import { loadPack } from './shared/content/registry.js';
@@ -218,7 +218,7 @@ export async function trySpell(entry, dry, { stale = () => false, pause = () => 
 // Listened for as the module loads, as spellcard.js does, so that it comes before the menu's own listener (drawer.js), which also takes the capture phase.
 let escape = null;                           // closes the open form; null while there is none
 if (typeof window !== 'undefined') window.addEventListener('keydown', (ev) => { if (!escape) return; ev.stopImmediatePropagation(); if (ev.key === 'Escape') { ev.preventDefault(); escape(); } }, true);
-export function initHomebrew({ transport, isDM, packs, item, monster }) {
+export function initHomebrew({ transport, isDM, packs, item, monster, feat }) {
   const store = packs.store, opener = document.getElementById('hb-open');
   let packSel = null, newName = 'My homebrew';       // the pack the DM saves in, the same for every screen
   // The choices of pack to save in: the table's, and a new one while there is room.
@@ -674,7 +674,7 @@ export function initHomebrew({ transport, isDM, packs, item, monster }) {
   }
   const spells = screen(SPELL);
   // Not spread into a new object: that would read the monster's shapes, which it makes when first asked.
-  const others = [item, monster].filter(Boolean).map((k) => screen(Object.create(k, { opener: { value: document.getElementById(k.openerId) } })));
+  const others = [item, monster, feat].filter(Boolean).map((k) => screen(Object.create(k, { opener: { value: document.getElementById(k.openerId) } })));
   const { target, packId, packProblem, stored } = spells;      // the paste screen saves a spell where the spell builder would
 
   // ----- paste from an AI (Decision 8, stage B11) -----
