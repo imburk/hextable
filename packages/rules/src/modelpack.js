@@ -15,6 +15,7 @@
 // manifest carries one.
 import { CONTENT } from './content/index.js';
 import { canonical, sha256 } from './content/packs.js';
+import { plainName } from './walls.js';
 
 const KB = 1024, MB = 1024 * 1024;
 
@@ -510,7 +511,7 @@ function pictureOf(b) {
 // ---------- the manifest ----------
 
 export const CLIP_BEATS = Object.freeze(['idle', 'walk', 'run', 'attack', 'cast', 'shoot', 'hit', 'die', 'fall', 'fly', 'dodge', 'stand', 'prone']);
-const MANIFEST_KEYS = new Set(['format', 'v', 'id', 'name', 'version', 'defaults', 'rigs', 'models', 'byId', 'byType', 'byName', 'byObject', 'byClass', 'byItem', 'rigHashes', 'attacks', 'phoneItem']);
+const MANIFEST_KEYS = new Set(['format', 'v', 'id', 'name', 'version', 'defaults', 'rigs', 'models', 'byId', 'byType', 'byName', 'byObject', 'byObjectName', 'byClass', 'byItem', 'rigHashes', 'attacks', 'phoneItem']);
 const MODEL_KEYS = new Set(['file', 'scale', 'turn', 'height', 'clips', 'speeds', 'rig', 'sha256', 'attacks', 'moves', 'phone', 'stances']);
 const USES = ['one', 'two', 'thrown'];
 // The closest move to play when a figure lacks the one asked for, read across until it has one. Every line ends in the figure's own `attack` clip (the caller's: it is not written here).
@@ -586,6 +587,8 @@ export function strikeOf(def, ev, { phone = false, far = false, has = () => fals
 const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const FILE = /^[a-z0-9][a-z0-9._-]{0,95}\.glb$/;
 export const MODEL_FORMAT = 'hextable-models';
+// How a thing's name is compared with a line of `byObjectName`: as players are told it (without a part in brackets), without capitals.
+const nameWord = (name) => plainName({}, name).toLowerCase();
 
 /**
  * Checks a parsed `models.json`. Returns { ok, problems: [sentence...] }. It never throws. It does not look at the zip (a file the manifest
@@ -688,7 +691,25 @@ function checkManifest(m, L, bad) {
   };
   const id = (k) => KEBAB.test(k) && k.length <= L.idChars;
   by('byId', id, 'an id');
-  by('byObject', id, 'an id');
+  // A line for a thing on the map names one model, or one for each state of the thing: { "closed": "...", "open": "..." }. `byObjectName` is tried first, by the thing's name.
+  const things = (key, keyOk, keyWhy, fold) => {
+    const seen = new Set(), models = isObj(m.models) ? m.models : {};
+    const names = (to) => typeof to === 'string' && hasOwn(models, to);
+    for (const k of table(key)) {
+      if (!keyOk(k)) bad(`"${key}" has a key ${shown(k)} that is not ${keyWhy}.`);
+      else if (fold) { const word = fold(k); if (seen.has(word)) bad(`"${key}" names ${shown(k)} twice (names are compared without capitals and without a part in brackets).`); seen.add(word); }
+      const line = m[key][k];
+      if (!isObj(line)) { if (!names(line)) bad(`"${key}": ${shown(k)} names a model the pack does not have.`); continue; }
+      const states = Object.keys(line);
+      if (states.length < 1 || states.length > L.clipNames) { bad(`"${key}": ${shown(k)} must name a model for 1 to ${L.clipNames} states.`); continue; }
+      for (const st of states) {
+        if (!KEBAB.test(st) || st.length > L.idChars) bad(`"${key}": ${shown(k)} has a state ${shown(st)} that is not a state's id.`);
+        else if (!names(line[st])) bad(`"${key}": ${shown(k)}, state ${shown(st)}, names a model the pack does not have.`);
+      }
+    }
+  };
+  things('byObject', id, 'an id');
+  things('byObjectName', (k) => goodName(k, L.idChars) && !BAD_KEYS.has(k), 'a name of 1 to 80 characters', nameWord);
   by('byItem', id, 'an id');
   by('byType', (k) => goodName(k, 40) && !BAD_KEYS.has(k), 'a short creature type');
   by('byClass', (k) => /^[a-z]{1,40}$/.test(k), 'a class word in lower case');
@@ -724,8 +745,16 @@ export function packReport(manifest, reports, files = []) {
   const out = { ...manifest, models };
   const rigs = Object.fromEntries(Object.entries(manifest.rigs ?? {}).filter(([r]) => !rigWhy.get(r).length));
   if (hasOwn(manifest, 'rigs')) out.rigs = rigs;
-  for (const t of ['byId', 'byType', 'byName', 'byObject', 'byClass', 'byItem']) {
+  for (const t of ['byId', 'byType', 'byName', 'byClass', 'byItem']) {
     if (hasOwn(manifest, t)) out[t] = Object.fromEntries(Object.entries(manifest[t]).filter(([, to]) => hasOwn(models, to)));
+  }
+  for (const t of ['byObject', 'byObjectName']) {      // a line with states loses the ones whose model was left out, and goes when it has none left
+    if (!hasOwn(manifest, t)) continue;
+    out[t] = Object.fromEntries(Object.entries(manifest[t]).flatMap(([k, line]) => {
+      if (!isObj(line)) return hasOwn(models, line) ? [[k, line]] : [];
+      const states = Object.entries(line).filter(([, to]) => hasOwn(models, to));
+      return states.length ? [[k, Object.fromEntries(states)]] : [];
+    }));
   }
   if (hasOwn(out, 'phoneItem') && !hasOwn(models, out.phoneItem)) delete out.phoneItem;
   return { manifest: out, kept, leftOut, heavy, unnamed: files.filter((f) => !used.has(f)), ...(noMoves.length ? { noMoves } : {}) };
@@ -766,7 +795,8 @@ const NOT_WEAPON = new Set(['shield', 'torch', 'lamp', 'hooded-lantern']);
  * objects: { objectId: index } }`, worked out from that viewer's own view and nothing else. `ref` is the file's SHA-256 (the manifest must carry the
  * hashes: `withHashes`); `rig` is an index into `rigs` or null; `by` and `objects` index `models`. A creature or object that is not in `view`
  * (hidden, out of sight, scrubbed) is not in the sheet, so a model only its hidden creature has is not in it either. A model with no hash, or
- * whose shared rig has none, is left out (the creature stays a pawn). The order of resolution is Decision 5's:
+ * whose shared rig has none, is left out (the creature stays a pawn). A thing on the map is resolved by its name as this view holds it (`byObjectName`), else by its
+ * kind (`byObject`), and by its state where the line lists states; a state the line does not list gets no model. The order of resolution is Decision 5's:
  * a character by name, then the id (`tpl`), the creature type of the id (`typeOf(tpl)`), `look.model`, then the class; a creature in a form by its form's monster only.
  * `items: { line: index }` (only when there is one) is what the party's creatures of this view carry and `byItem` has a file for (Decision 6): all they carry, so a weapon
  * drawn is there at once, and never a file only a foe's weapon needs, not even when this view should hold a foe's record whole. `foes` is for the DM's own screen: every
@@ -841,8 +871,16 @@ export function sheetOf(manifest, view, typeOf = () => null, { foes = false } = 
     if (at !== null) by.push([id, at]);
   }
   const objs = isObj(view.map) && Array.isArray(view.map.objects) ? view.map.objects : [];
+  const called = new Map();
+  for (const [k, line] of Object.entries(table('byObjectName'))) if (!called.has(nameWord(k))) called.set(nameWord(k), line);
+  // A thing's line: by the name this view holds (a view without the name gets its kind's), else by its kind; with states, the one for the state this view says it is in.
+  const thing = (o) => {
+    const line = (typeof o.name === 'string' ? called.get(nameWord(o.name)) : undefined) ?? (typeof o.def === 'string' ? own(table('byObject'), o.def) : undefined);
+    const m = isObj(line) ? (typeof o.state === 'string' ? own(line, o.state) : undefined) : line;
+    return typeof m === 'string' && hasOwn(manifest.models, m) ? m : null;
+  };
   for (const o of objs.filter((x) => isObj(x) && typeof x.id === 'string').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
-    const m = lookup('byObject', o.def), at = m === null ? null : place(m);
+    const m = thing(o), at = m === null ? null : place(m);
     if (at !== null) objects.push([o.id, at]);
   }
   sheet.by = Object.fromEntries(by);

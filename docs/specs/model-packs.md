@@ -348,3 +348,11 @@ The cost of 12 skinned models of up to 20,000 triangles on a real phone (R12's p
 measured in files, not on a device; whether the owner's files pass the checks (his might hold an external texture or 4096-pixel pictures: the CLI of M1
 will say, and the limits are numbers in one table); `zip.js` reading 200 MB in memory on his machine; and the size of M3, the largest job, which holds
 the twin test.
+
+## Build notes, M4 first half (#2213: doors and gates)
+
+- **The list.** A line of `byObject` names one model, or one for each state (`{ "closed": "...", "open": "..." }`, 1 to 20 states by id); `byObjectName` is the same with a thing's name as the key, compared after `plainName` and without capitals, and is tried first. A name's line with no model for the state gives none (it does not fall back to the kind). `sheetOf` reads only the name, kind and state its view holds. The frame and the sheet have the shape they had.
+- **The drawing** is `objectmodels.js`. `buildWalls` decides where a door is drawn as before and, for one with a loaded model that stands at full height, hands its place over instead of drawing the slab (`modelled`), keeping the slab as an undrawn stand-in that names it to the pointer (`ghost`). Cut down before the camera, lifted away, unexplored or not yet found: today's drawing, or nothing.
+- The file's +X is stretched from its origin to its furthest point. An opening 1.5 pieces long or more repeats it; a swinging door swings as a whole about the first end, shortened as the slab is. What is above the wall's top is not drawn (and casts its shadow flattened to it). All doors of one model are one instanced mesh a material. A node named `frame`, and what hangs under it, stays still.
+- **Memory.** On a phone the doors' files may hold 12 MB of the model cache (a quarter), by `lintGlb`'s estimate; files are asked for one at a time, and one past the share is let go and its doors keep the slab. A computer has no share of its own. While the file of a door's new state loads it keeps the model it had.
+- Things that stand in a hex are the second half: not drawn, and their files are not asked for.

@@ -879,8 +879,10 @@ export function risePieces(p, q, riseAt) {
   out[out.length - 1].b = q;
   return out;
 }
-export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors, mist = null, rise = null }) {
-  const G = gridOf(map), b = new Builder(G), doorInfo = new Map();
+// `models(o)` says a door is drawn with a table's model (objectmodels.js): no slab is drawn for it. Its place goes in `modelled`, and the slab it would have been goes in
+// `ghost`, which is never drawn: the pointer names the door by it. A door cut down before the camera keeps its low slab, and one the party has not found is never asked for.
+export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors, mist = null, rise = null, models = null }) {
+  const G = gridOf(map), b = new Builder(G), doorInfo = new Map(), modelled = [], ghost = new Builder(G);
   const cutting = cutIn !== null, high = (id) => cutting && floorData.some((f) => f.id === id), cut = cutIn ?? new Set();
   const hid = (levelId) => (map.levels.find((l) => l.id === levelId)?.z ?? 0) > ceiling;
   const col = { wall: th.wall ?? [0.44, 0.42, 0.4], window: th.wallWindow ?? [0.55, 0.62, 0.68], curtain: th.curtain ?? [0.38, 0.3, 0.45] };
@@ -993,6 +995,13 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     const d = doors.get(o.id), closing = Object.values(objectDef(o)?.states ?? {}).find((st) => st.blocks?.includes('move'));
     const shutCol = unseen ? [0.62, 0.3, 0.55] : (shut ? objectBlocks(o, 'sight') : closing?.blocks.includes('sight')) ? c : [0.3, 0.3, 0.32];
     const grille = isPortcullis(o);
+    if (tall && !unseen && models?.(o)) {
+      const v = d ? d.v : shut ? 0 : 1, [p, q] = seg, dx = q[0] - p[0], dy = q[1] - p[1];
+      modelled.push({ id: o.id, seg, y0: baseOf(o.level), h: leaf, top: baseOf(o.level) + Math.max(FULL, wallH(o.level, p, q)), grille, v, outline: o.outlined ? outlineRgb(o.outlined.colour) : null });
+      ghost.mark({ k: 'object', id: o.id });
+      ghost.slab(p, grille || (d ? d.goal === 0 : shut) ? q : [p[0] - dy * 0.8, p[1] + dx * 0.8], baseOf(o.level), leaf, 0.09, c);
+      continue;
+    }
     if (d?.tw) { doorInfo.set(o.id, { seg, y0: baseOf(o.level), h: leaf, open: c, shut: shutCol, grille }); continue; }
     const isShut = d ? d.v === 0 : shut;
     if (o.outlined && !d?.tw) {       // a shut door is wrapped in the colour; an open leaf is thickened in it
@@ -1004,7 +1013,7 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     else if (isShut) b.slab(seg[0], seg[1], baseOf(o.level), leaf, 0.07, shutCol);
     else { const [p, q] = seg, dx = q[0] - p[0], dy = q[1] - p[1]; b.slab(p, [p[0] - dy * 0.8, p[1] + dx * 0.8], baseOf(o.level), leaf, 0.05, c); }
   }
-  return { b, doorInfo };
+  return { b, doorInfo, modelled, ghost };
 }
 
 // A door that is swinging: the leaf turns about its hinge (the first end of its line) from the shut line to the open one.
