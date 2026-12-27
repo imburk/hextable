@@ -39,6 +39,7 @@ export function viewPrompt(state, viewer) {
   const p = state.pending;
   if (!p) return null;
   if (isDM(viewer)) return { n: p.n, ...structuredClone(p.ask), action: structuredClone(p.action) };
+  if (p.ask?.kind === 'dice') return viewDicePrompt(state, viewer, p);
   const t = state.entities[p.ask.reactor];
   if (!t || typeof viewer?.userId !== 'string' || ownerOf(state, t) !== viewer.userId) return !offWatcher(state, viewer) && !p.ask?.hush && perceived(state, p) ? { waiting: true } : null;
   const q = p.ask, out = { n: p.n, reactor: t.id, trigger: q.trigger, options: q.options.map((o) => ({ ...pick(o, ['reaction', 'name', 'slots', 'ac', 'kind', 'ends', 'free', 'counts', 'modes']), ...(typeof o.against === 'string' && classify(state, o.against) !== 'hidden' ? { against: o.against } : {}) })) };
@@ -53,11 +54,33 @@ export function viewPrompt(state, viewer) {
   return structuredClone(out);
 }
 
+// A question for dice (docs/specs/outside-dice.md, Decisions 4 and 6), as this viewer may know of it. The DM has the whole question (above), which never holds the die the game set aside
+// (the game went back to before the action, seed and all). The player it is put to gets `{ n, kind: 'dice', roller, rollKind, label, parts, bonus, keep, crit, against?, cont?, sent?, sofar }`:
+// the roll is their own creature's, whose faces they are sent anyway, so the question tells them nothing new; `against` only where the party knows of that creature; `sofar`, what the
+// action had done before the roll, through `viewEvents` as any events are (the events of creatures the party does not know of are dropped); `sent: true` once their dice wait for the DM's
+// word (never the faces back, and never another's). Answer with { type: 'roll', prompt: n, faces, from } or { type: 'roll', prompt: n, game: true }. If a lapse handed the question to
+// the DM they get `{ n, kind: 'dice', roller, label, dm: true }` ("The DM will decide this roll"). Every other player gets `{ waiting: true, on: roller }` where the party can perceive
+// what the table waits on and the roll is a party creature's, which they will be sent; where the roll is not, `{ waiting: true }`; and nothing at all for a question put to the DM about a
+// creature of the DM's (a hidden creature's roll makes no table wait that a player can see), or where the party cannot perceive the waiting action.
+function viewDicePrompt(state, viewer, p) {
+  const q = p.ask, t = Object.hasOwn(state.entities, q.roller) ? state.entities[q.roller] : null, owner = t ? ownerOf(state, t) : null;
+  if (!t || !owner) return null;                                   // the DM's own creature, asked of the DM (`everyone`): nobody else is told anything
+  if (typeof viewer?.userId !== 'string' || owner !== viewer.userId) {
+    if (offWatcher(state, viewer) || !perceived(state, p)) return null;
+    return classify(state, t.id) === 'open' ? { waiting: true, on: t.id } : { waiting: true };
+  }
+  if (q.to !== viewer.userId) return { n: p.n, kind: 'dice', roller: t.id, label: q.label, dm: true };
+  const out = { n: p.n, ...pick(q, ['kind', 'roller', 'rollKind', 'label', 'bonus', 'keep', 'crit', 'cont']), parts: q.parts.map((x) => pick(x, ['n', 'sides', 'name', 'neg'])),
+    ...(typeof q.against === 'string' && classify(state, q.against) !== 'hidden' ? { against: q.against } : {}), ...(q.answer ? { sent: true } : {}),
+    sofar: viewEvents(Array.isArray(q.sofar) ? q.sofar : [], state, viewer) };
+  return structuredClone(out);
+}
+
 // Whether the party can perceive what a waiting question was set off by: the creature that set it
 // off and the creature whose action waits, where each is named, are not hidden from the party.
 function perceived(state, p) {
   // A Legendary Resistance question (and a Heroic Inspiration reroll, #1312) is about the creature that rolled: a table that waits on a creature the party does not know of would tell of it.
-  const who = [p.ask?.by, p.action?.actor, ...(p.ask?.trigger === 'save' || p.ask?.trigger === 'reroll' ? [p.ask.reactor] : [])].filter((x) => typeof x === 'string');
+  const who = [p.ask?.by, p.action?.actor, ...(p.ask?.trigger === 'save' || p.ask?.trigger === 'reroll' ? [p.ask.reactor] : []), ...(p.ask?.kind === 'dice' ? [p.ask.roller] : [])].filter((x) => typeof x === 'string');      // a question for dice is about its roller too (outside dice)
   return who.every((id) => classify(state, id) !== 'hidden');
 }
 
@@ -123,7 +146,8 @@ function viewEventsOf(events, state, viewer) {
   const facesFor = (ev) => {
     if (!ev.dice) return {};
     const ours = ev.by !== undefined && ev.by !== null && cls(ev.by) === 'open';
-    if (ours) return { dice: structuredClone(ev.dice), bonus: ev.bonus, ...(ev.rolled !== undefined ? { rolled: ev.rolled } : {}) };
+    // `outside` (docs/specs/outside-dice.md, Decision 6): that the faces were entered, how and by whom, or that the game's dice were taken or lapsed to; with the faces of a party creature's roll, and never for another's.
+    if (ours) return { dice: structuredClone(ev.dice), bonus: ev.bonus, ...(ev.rolled !== undefined ? { rolled: ev.rolled } : {}), ...(ev.outside ? { outside: structuredClone(ev.outside) } : {}) };
     return ev.rolled === undefined ? { dice: structuredClone(ev.dice), bonus: ev.bonus } : {};
   };
   // A record entry names the creatures the party did not know of when it happened (`unseen`, from
@@ -435,7 +459,7 @@ function viewEventsOf(events, state, viewer) {
       case 'tempHp':                                   // Temporary Hit Points gained or lost: hit points of a creature not theirs are private
         if (cls(ev.id) === 'open') {
           const e = structuredClone(ev);
-          delete e.dice; delete e.bonus; delete e.rolled; delete e.by;
+          delete e.dice; delete e.bonus; delete e.rolled; delete e.by; delete e.outside;
           out.push({ ...e, ...facesFor(ev) });
         }
         break;
@@ -444,6 +468,24 @@ function viewEventsOf(events, state, viewer) {
           const v = viewPrompt({ ...state, pending: { n: ev.n, ask: ev.ask } }, viewer);
           if (v && !v.waiting) out.push({ type: ev.type, id: ev.id, n: ev.n, ask: v });
         }
+        break;
+      // Outside dice (docs/specs/outside-dice.md, "Events"). The question: to the player it is put to, never anyone else, through `viewPrompt` as a reaction's is.
+      case 'diceAsked':
+        if (typeof viewer?.userId === 'string' && ev.to === viewer.userId) {
+          const v = viewPrompt({ ...state, pending: { n: ev.n, ask: ev.ask } }, viewer);
+          if (v && !v.waiting && !v.dm) out.push({ type: ev.type, id: ev.id, n: ev.n, ask: v, ...(ev.again ? { again: true } : {}) });
+        }
+        break;
+      // That a roll was answered (how and by whom, never the faces: those come with the roll's own event) or lapsed, and which kinds a creature rolls outside: a party creature's only,
+      // whose rolls the party is sent. A creature of the DM's that the DM rolls for by hand is told to nobody.
+      case 'diceAnswered':
+        if (cls(ev.id) === 'open') out.push(pick(ev, ['type', 'id', 'n', 'from', 'by', 'took', 'held']));
+        break;
+      case 'diceLapsed':
+        if (cls(ev.id) === 'open') out.push(pick(ev, ['type', 'id', 'n', 'how']));
+        break;
+      case 'diceFrom':
+        if (cls(ev.id) === 'open') out.push(pick(ev, ['type', 'id', 'kinds']));
         break;
       case 'countered':                                // a spell failed to Counterspell: whose, and by whom where known; which spell only if it was theirs
         out.push({ ...pick(ev, ['type', 'id']), ...(cls(ev.id) === 'open' ? pick(ev, ['spell', 'name']) : {}),

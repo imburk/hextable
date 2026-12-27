@@ -13,7 +13,7 @@ import { bandChange } from './daylight.js';
 import { remember, sightRule, unknown } from './vision.js';
 import { BETWEEN_OK, mayAsk, opportunityAttack, WHILE_WAITING } from './reactions.js';
 import { DiceError } from './rng.js';
-import { control, controllerOf, current, fail, FOUND, homebrewBlock, homebrewCreatures, homebrewSources, ownerOf, Pause, RuleError, RUN, setFound, setRun, steering } from './engine/shared.js';
+import { control, controllerOf, current, DICE_FROM, DICE_ROLLER, fail, FOUND, homebrewBlock, homebrewCreatures, homebrewSources, ownerOf, Pause, RuleError, RUN, setFound, setRun, steering } from './engine/shared.js';
 import { lookAround, mayBeHeavy } from './engine/world.js';
 import { checkEvents, startWork, stopWork, WorkLimit } from './effects.js';
 import { checkEnd, comeDown, fall, NotBattleMap, settleBonds, settleHolds } from './engine/resolve.js';
@@ -71,6 +71,7 @@ const handlers = buildHandlers([movement, attacks, casting, features, characters
   // and its events are this action's (it may stop again to ask another).
   react(s, a, ctx, ev) {
     const p = s.pending || fail('No reaction is waiting for an answer.');
+    p.ask?.kind !== 'dice' || fail('The table is waiting for dice, not for a reaction: answer with the roll.');
     a.prompt === p.n || fail('That question has already been answered.');
     const t = s.entities[p.ask.reactor] || fail('No such creature.');
     control(s, t, ctx);
@@ -87,20 +88,92 @@ const handlers = buildHandlers([movement, attacks, casting, features, characters
       answer = { reactor: t.id, take: o.reaction, ...(a.slot !== undefined ? { slot: a.slot } : {}), ...(a.n !== undefined ? { n: a.n } : {}), ...(a.mode !== undefined ? { mode: a.mode } : {}) };
     } else if (a.slot !== undefined) fail('A slot is chosen only with a reaction to take.');
     else if (a.n !== undefined || a.mode !== undefined) fail('A count or a mode is chosen only with something to take.');
-    const { action, ctx: was, answers } = p;
     delete s.pending;
     ev.push({ type: 'reactionAnswered', id: t.id, n: p.n, take: answer.take, by: ctx.role === 'dm' ? 'dm' : 'player' });
-    // The action is run again as the person who sent it, and stays theirs (`pending.ctx`). When the DM answers and that person no longer controls the creature the action
-    // is for (DEBT T330, #1600: a hero the server released after the answer is not given back by an undo of it, so nobody does, or another player now does), the re-run
-    // is still the player's, in role, user and translation of ids, so every branch that tells a player from the DM goes as it did; only `control` is told to let that one
-    // creature by (`standIn`, shared.js). Set here and nowhere else. A player's answer, an action the DM sent, and a sender who still has the creature run as before.
-    const key = typeof action?.actor === 'string' ? action.actor : action?.id;
-    const hero = ctx.role === 'dm' && was?.role !== 'dm' && typeof key === 'string' && Object.hasOwn(s.entities, key) ? s.entities[key] : null;
-    const lost = hero && ownerOf(s, hero) !== was.userId && !(steering(s, hero) && ownerOf(s, steering(s, hero)) === was.userId);
-    Object.assign(RUN, { action, ctx: was, answers: [...answers, answer], i: 0 });
-    dispatch(s, action, lost ? { ...was, standIn: key } : was, ev);
+    resume(s, p, answer, ctx, ev);
+  },
+  // Outside dice (docs/specs/outside-dice.md, Decision 4): the answer to a dice question (`pending.ask.kind === 'dice'`), from the roller's controller or the DM.
+  //   { type: 'roll', prompt, faces: [int, ...], from }   the faces rolled, in the order of the question's `parts`; `from` says how they were got (DICE_FROM, or `roller:<name>`)
+  //   { type: 'roll', prompt, game: true }                use the game's dice for this roll: the die the seed gave there, which nobody has seen
+  //   { type: 'roll', prompt, lapse: true }               the host's clock ran out (`ctx.host`, set by the table server and never read from a message): `outsideLapse` says what then
+  // `rolls` (a whole number) may go with the first two: how often a connected die reported a roll before the answer. Nothing else is read: a total, a hit or an amount sent with
+  // an answer is ignored, and the engine works the outcome out from the faces. Everything is checked before anything changes, so a refused answer leaves the question as it was.
+  roll(s, a, ctx, ev) {
+    const p = s.pending?.ask?.kind === 'dice' ? s.pending : fail('No roll is waiting for dice.');
+    a.prompt === p.n || fail('That question has already been answered.');
+    const q = p.ask, t = Object.hasOwn(s.entities, q.roller) ? s.entities[q.roller] : fail('No such creature.'), dm = ctx.role === 'dm', by = dm ? 'dm' : 'player';
+    if (a.lapse === true) {
+      (dm && ctx.host === true) || fail('Only the table\'s clock lets a roll lapse.');
+      (a.faces === undefined && a.game === undefined) || fail('A lapse carries no dice.');
+      q.to !== 'dm' || fail('That roll is the DM\'s to decide now.');
+      if ((s.settings.outsideLapse ?? 'game') === 'dm') {
+        // Handed to the DM: the question stays, with the same number and the same die behind it, and no clock.
+        q.to = 'dm'; delete q.answer;
+        ev.push({ type: 'diceLapsed', n: p.n, id: t.id, how: 'dm' });
+        return;
+      }
+      delete s.pending;
+      ev.push({ type: 'diceLapsed', n: p.n, id: t.id, how: 'game' });
+      return resume(s, p, diceAnswer(q, { lapsed: 'timeout' }), ctx, ev);
+    }
+    dm || (typeof ctx.userId === 'string' && q.to === ctx.userId && ownerOf(s, t) === ctx.userId) || fail(q.to === 'dm' && ownerOf(s, t) === ctx.userId ? 'The DM will decide this roll.' : `${t.name} isn't yours to control.`);
+    dm || !q.answer || fail('Your dice are sent: the DM decides.');
+    const count = q.parts.reduce((n, x) => n + x.n, 0), sides = q.parts.flatMap((x) => Array(x.n).fill(x.sides));
+    if (a.rolls !== undefined) (Number.isInteger(a.rolls) && a.rolls >= 0 && a.rolls <= 999) || fail('The count of rolls a die reported is a whole number from 0 to 999.');
+    const rolls = a.rolls !== undefined ? { rolls: a.rolls } : {};
+    if (a.game !== undefined) {
+      (a.game === true && a.faces === undefined) || fail('Send the faces rolled, or ask for the game\'s dice: not both.');
+      delete s.pending;
+      ev.push({ type: 'diceAnswered', n: p.n, id: t.id, took: by, by, ...rolls });
+      return resume(s, p, diceAnswer(q, { took: by }), ctx, ev);
+    }
+    (Array.isArray(a.faces) && a.faces.length === count) || fail(`This roll needs ${count} ${count === 1 ? 'die' : 'dice'}: ${q.parts.map((x) => `${x.n}d${x.sides}`).join(' + ')}.`);
+    a.faces.forEach((f, i) => (Number.isInteger(f) && f >= 1 && f <= sides[i]) || fail(`A d${sides[i]} shows 1 to ${sides[i]}.`));
+    const from = a.from;
+    (typeof from === 'string' && (DICE_FROM.includes(from) || DICE_ROLLER.test(from))) || fail(`Say where the dice came from: ${DICE_FROM.join(', ')} or roller:<name>.`);
+    dm || from !== 'dm' || fail('Only the DM enters dice as the DM.');
+    const answer = { faces: [...a.faces], from, by };
+    ev.push({ type: 'diceAnswered', n: p.n, id: t.id, from, by, ...rolls, ...(!dm && (s.settings.outsideCheck ?? 'none') === 'dm' ? { held: true } : {}) });
+    // `outsideCheck: 'dm'`: a player's answer waits on the question for the DM's word (`diceOk`); the DM's own answer needs nobody's.
+    if (!dm && (s.settings.outsideCheck ?? 'none') === 'dm') { q.answer = answer; return; }
+    delete s.pending;
+    resume(s, p, diceAnswer(q, answer), ctx, ev);
+  },
+  // The DM's word on a player's dice at a table set to `outsideCheck: 'dm'` (Decision 4): { type: 'diceOk', prompt, take: 'accept' | 'game' | 'again' }. Accept uses the faces
+  // sent; `game` uses the game's dice instead; `again` clears the answer and keeps the question, with the same number and the same die behind it, so the player rolls again.
+  diceOk(s, a, ctx, ev) {
+    ctx.role === 'dm' || fail('Only the DM accepts or refuses a roll.');
+    const p = s.pending?.ask?.kind === 'dice' ? s.pending : fail('No roll is waiting for dice.');
+    a.prompt === p.n || fail('That question has already been answered.');
+    const q = p.ask, held = q.answer || fail('No dice have been sent for that roll yet.');
+    ['accept', 'game', 'again'].includes(a.take) || fail('Say what to do with the roll: accept, game or again.');
+    if (a.take === 'again') {
+      delete q.answer;
+      ev.push({ type: 'diceAsked', id: q.roller, n: p.n, to: q.to, ask: structuredClone(q), again: true });
+      return;
+    }
+    delete s.pending;
+    resume(s, p, diceAnswer(q, a.take === 'accept' ? held : { took: 'dm' }), ctx, ev);
   },
 }], ['movement', 'attacks', 'casting', 'features', 'characters', 'rests', 'dm', 'companions', 'travel', 'trade', 'engine']);
+
+// An answer to a dice question as it is kept with the waiting action (`pending.answers`): who rolled, the sides asked for in order (so the re-run can tell that it still fits),
+// the generation of the dice (engine/shared.js `tapDie`), whether the question followed up on the same roll, and either the faces with their source or why the game's dice stand.
+const diceAnswer = (q, a) => ({ dice: { roller: q.roller, sides: q.parts.flatMap((x) => Array(x.n).fill(x.sides)), gen: q.gen ?? 0, ...(q.cont ? { cont: true } : {}), ...a } });
+
+// The waiting action runs again from where it began, with this answer after those before it (`react`, `roll`, `diceOk`).
+// The action is run again as the person who sent it, and stays theirs (`pending.ctx`). When the DM answers and that person no longer controls the creature the action
+// is for (DEBT T330, #1600: a hero the server released after the answer is not given back by an undo of it, so nobody does, or another player now does), the re-run
+// is still the player's, in role, user and translation of ids, so every branch that tells a player from the DM goes as it did; only `control` is told to let that one
+// creature by (`standIn`, shared.js). Set here and nowhere else. A player's answer, an action the DM sent, and a sender who still has the creature run as before.
+function resume(s, p, answer, ctx, ev) {
+  const { action, ctx: was, answers } = p;
+  const key = typeof action?.actor === 'string' ? action.actor : action?.id;
+  const hero = ctx.role === 'dm' && was?.role !== 'dm' && typeof key === 'string' && Object.hasOwn(s.entities, key) ? s.entities[key] : null;
+  const lost = hero && ownerOf(s, hero) !== was.userId && !(steering(s, hero) && ownerOf(s, steering(s, hero)) === was.userId);
+  Object.assign(RUN, { action, ctx: was, answers: [...answers, answer], i: 0 });
+  dispatch(s, action, lost ? { ...was, standIn: key } : was, ev);
+}
 
 // Builds the table of handlers, a Map keyed by action type: a lookup can then never find what every
 // object has (`toString`, `constructor`, `__proto__`). Throws, naming both modules, if two modules
@@ -230,7 +303,7 @@ function dispatch(s, action, ctx, ev) {
   // words as any other (review of #580, M1).
   if (type === 'move' && s.map?.holding) fail(NO_WALK);
   // While an action waits for a reaction, nothing that could change how it comes out may happen.
-  if (s.pending && !WHILE_WAITING.has(action.type)) fail('The table is waiting for a reaction to be answered.');
+  if (s.pending && !WHILE_WAITING.has(action.type)) fail(s.pending.ask?.kind === 'dice' ? 'The table is waiting for dice to be rolled.' : 'The table is waiting for a reaction to be answered.');
   // Between turns, while a legendary creature may act (engine/legendary.js): nobody has a turn, and only BETWEEN_OK may be done.
   if (s.encounter?.between && !BETWEEN_OK.has(action.type)) fail(BETWEEN_REFUSAL);
   h(s, action, ctx, ev);
@@ -268,7 +341,8 @@ function freeze(s, terrain = true) {
   return copy;
 }
 // The copy for this action: whole where the action may change the terrain (a `react` re-plays the action it answers).
-const copyFor = (s, action) => freeze(s, TERRAIN_ACTIONS.has(action?.type) || (action?.type === 'react' && TERRAIN_ACTIONS.has(s.pending?.action?.type)));
+const ANSWERS = new Set(['react', 'roll', 'diceOk']);      // they run the waiting action again
+const copyFor = (s, action) => freeze(s, TERRAIN_ACTIONS.has(action?.type) || (ANSWERS.has(action?.type) && TERRAIN_ACTIONS.has(s.pending?.action?.type)));
 function thaw(s, snap) {
   const tl = s.timeline;
   for (const k of Object.keys(s)) delete s[k];
@@ -328,7 +402,7 @@ function applyInner(s, action, ctx) {
   // A copy is taken only when the action could stop to ask a player (reactions.js, mayAsk), or
   // when it answers one: the rest of the time nothing can pause and this costs nothing.
   // It is also taken for one that could meet the work ceiling (effects.js, WORK), so that it can be refused cleanly.
-  const asks = !!s.pending || action?.type === 'react' || mayAsk(s);
+  const asks = !!s.pending || ANSWERS.has(action?.type) || mayAsk(s);
   const heavy = mayBeHeavy(s, action ?? {});            // true: a cast or action that may meet the ceiling; 'copy': a use whose work is not read from here
   const snap = asks || heavy ? copyFor(s, action) : null;
   // Any handler may throw something that is not a rule refusal (a TypeError, a bad dice expression met in content, a state a bug or an
@@ -362,6 +436,7 @@ function applyInner(s, action, ctx) {
       // keeps the action, the answers given so far and the question. Only the player asked and
       // the DM are told (view.js).
       thaw(s, snap);
+      if (err.ask.kind === 'dice') { ev = askDice(s, err); setRun(null); return safe(() => record(s, ev)); }
       const t = s.entities[err.ask.reactor];
       // Two counters (#878): `asked` numbers only the questions put to a player, the only ones a player is ever sent a number of, so a question
       // put to the DM alone (Legendary Resistance, or any creature with no player controller) cannot be counted by one. Those take
@@ -412,6 +487,21 @@ function applyInner(s, action, ctx) {
   } catch (err) { throw err instanceof RuleError ? err : restoreAfter(s, net, tlLen, err); }
 }
 
+// An action stopped to ask a creature's controller for dice (docs/specs/outside-dice.md, Decision 4; engine/shared.js `rollFor`). The game is already back as it was before the
+// action, the dice seed too, so the die the game drew for this roll is kept nowhere: the run that follows the answer draws it again (Decision 3: nobody is shown it). The question
+// is kept as a reaction's is, numbered from the same two counters (#878): one put to a player from `asked`, one put to the DM alone (`to: 'dm'`) from `askedDM`, negative.
+// `sofar` is what the action had done before the roll, stamped as the record stamps events (the creatures the party did not know of, homebrew), for `viewPrompt` to show the
+// asked player through `viewEvents`; it is read against the game as it was put back, which can only make it say less (Decision 6).
+function askDice(s, err) {
+  const q = structuredClone(err.ask), t = s.entities[q.roller], owner = ownerOf(s, t), to = owner || 'dm';
+  const n = owner ? (s.asked = (s.asked ?? 0) + 1) : -(s.askedDM = (s.askedDM ?? 0) + 1);
+  const sofar = structuredClone(err.sofar ?? []);
+  stampHomebrew(s, sofar);
+  for (const e of sofar) { const all = [...new Set([...(Array.isArray(e.unseen) ? e.unseen : []), ...unseenIn(s, e)])]; if (all.length) e.unseen = all; }
+  s.pending = { n, action: structuredClone(RUN.action), ctx: { ...RUN.ctx }, answers: structuredClone(RUN.answers), ask: { ...q, to, sofar } };
+  return [{ type: 'diceAsked', id: t.id, n, to, ask: structuredClone(s.pending.ask) }];
+}
+
 // A throw that is not a rule refusal, after the handler is done: the game goes back to the copy taken before the action, and
 // whatever `record` had already put on the timeline is taken off. Gives the error back, to be thrown again.
 function restoreAfter(s, net, tlLen, err) {
@@ -427,7 +517,7 @@ const words = (id) => String(id).replace(/-/g, ' ').replace(/^./, (c) => c.toUpp
 const nameOf = (s, id) => (typeof id === 'string' && Object.hasOwn(s.entities, id) ? s.entities[id].name : null);
 function overWork(s, snap, err, ev, action, was) {
   setRun(null);
-  if (snap && action?.type === 'react') {
+  if (snap && ANSWERS.has(action?.type)) {
     // The answer to a reaction question re-ran the action and it met the ceiling. No answer could ever succeed, so the
     // question goes with the action: the game is as it was before the action began (the question's number aside), and the DM is told.
     thaw(s, snap);
@@ -484,16 +574,21 @@ function stampHomebrew(s, ev) {
   }
 }
 
+// The creatures an event names that the party does not know of now.
+// Only a creature's own key is a creature: an event's id may be a name every object has (a world's id `constructor`),
+// and `s.entities.constructor` is the Object function (#1411, DEBT T183).
+function unseenIn(s, e) {
+  const unseen = (x) => typeof x === 'string' && Object.hasOwn(s.entities, x) && unknown(s, s.entities[x]);
+  return [e.id, e.actor, e.target, e.by, e.src, e.against, ...(Array.isArray(e.targets) ? e.targets : []), ...(e.type === 'arrived' && Array.isArray(e.ids) ? e.ids : []), ...(Array.isArray(e.order) ? e.order.map((o) => o.id) : [])].filter(unseen);
+}
+
 // The record keeps, with each entry, the creatures the party did not know of when it happened,
 // so that reading the record later never tells players about what they could not see then.
 function record(s, ev) {
   stampHomebrew(s, ev);
-  // Only a creature's own key is a creature: an event's id may be a name every object has (a world's id `constructor`),
-  // and `s.entities.constructor` is the Object function (#1411, DEBT T183).
-  const unseen = (x) => typeof x === 'string' && Object.hasOwn(s.entities, x) && unknown(s, s.entities[x]);
   for (const e of ev) {
     if (e.type === 'moved' || e.type === 'ping') continue;       // a ping is seen once by those at the table and kept nowhere (docs/specs/table-ui.md, Ping)
-    const ids = [e.id, e.actor, e.target, e.by, e.src, e.against, ...(Array.isArray(e.targets) ? e.targets : []), ...(e.type === 'arrived' && Array.isArray(e.ids) ? e.ids : []), ...(Array.isArray(e.order) ? e.order.map((o) => o.id) : [])].filter(unseen);
+    const ids = unseenIn(s, e);
     // A copy all through: an event may hold an object of the state itself (`placed` its creature's `pos`), and
     // an entry sharing it would change with it; undo and redo, which put the state back field by field, then
     // could not give the record back as it was (#320).

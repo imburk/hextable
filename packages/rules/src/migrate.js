@@ -20,7 +20,7 @@ import { derive, switchUse } from './derive.js';
 import { defaultHands, looseOf } from './weapons.js';
 import { blockCasts, freshLegend } from './engine/sheets.js';
 
-export const VERSION = 38;
+export const VERSION = 39;
 
 export function migrate(state) {
   if (!state || typeof state !== 'object' || !state.entities) return state;
@@ -325,6 +325,9 @@ export function migrate(state) {
   // Version 36: a sheet may say when each spell was chosen (`spellsAt`) and hold a Wizard's spellbook (`book`; docs/specs/spells-on-the-sheet.md, Decision 6), and a
   // character may have a window open to change spells after a rest (`respell`). Nothing is rewritten: a spell with no level was chosen before levels were kept, and a Wizard
   // with no book is read as one whose book holds the prepared spells. The version goes up so that an older server refuses a table whose sheets carry the fields.
+  // Version 39: outside dice (docs/specs/outside-dice.md, X8). A table may carry the four rules (`outsideDice`, `outsideWait`, `outsideLapse`, `outsideCheck`; absent means the first value),
+  // a creature `dice: { kinds }`, and `pending` a question of `kind: 'dice'` with dice answers. Nothing is rewritten in a saved state: a question with no `kind` is a reaction, as every
+  // older one is. The version goes up so that an older server refuses a table that waits for dice it cannot ask for.
   if (!(state.version >= VERSION)) state.version = VERSION;
   for (const e of Object.values(state.entities)) {
     if (Array.isArray(e.spells)) e.spells = e.spells.map((id) => SPELL_IDS[id] ?? id);

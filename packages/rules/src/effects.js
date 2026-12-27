@@ -10,7 +10,9 @@
 // with the answer, so nothing here ever waits half-way.
 // Design: docs/specs/rules-expansion.md, decisions 2 and 4.
 import { BRANCHES, COLOURS, SIZES, SPELL_KINDS, SPELL_ROLLS, STEPS } from './content/schema.js';
-import { roll } from './rng.js';
+import { OUTSIDE, roll } from './rng.js';
+// Outside dice (docs/specs/outside-dice.md): the engine's `rollFor` and `contingent` (engine/shared.js), reached through rng.js so that this file imports nothing of the engine.
+const rollFor = (...args) => OUTSIDE.rollFor(...args), contingent = (fn) => OUTSIDE.contingent(fn);
 import { srcOf } from './homebrew.js';
 // A save names the creature whose DC it is (`by`), so that `view-events.js` can leave a creature the party does not know of out of what a player is sent (DEBT T332, T333).
 // Not where a thing on the map sets it off (`src.object`: a glyph's rune or its Sphere): that DC is the glyph's, as it is for a creature of any kind that stepped on it, and `view-events.js` keeps it.
@@ -541,11 +543,14 @@ const rollDamage = (s, step, crit, max = false, boom = 0) => {
   // `times` as dice (an object's step: Poisoned Darts' 1d3 darts, #1577): rolled here, when this creature's damage is rolled, so a creature whose save holds rolls none and each creature that is struck rolls its own.
   if (typeof step.times === 'string') spend('dice', diceIn(step.times));
   const count = typeof step.times === 'string' ? (max ? maxRoll(step.times, false).total : roll(s, step.times).total) : (step.times || 1);
-  for (let i = 0; i < count; i++) { spend('steps', 1); spend('dice', each); const r = max ? maxRoll(step.damage, crit) : roll(s, step.damage, { crit }); total += r.total; bonus += r.bonus; dice.push(...r.dice); }
+  // `contingent` (engine/shared.js; outside dice): dice whose number hangs on what the dice before them showed (a count that was rolled, a die added for each highest number) are asked of an
+  // outside roller only after those. Where nobody rolls outside it only calls.
+  const after = typeof step.times === 'string' && !max ? contingent : (fn) => fn();
+  after(() => { for (let i = 0; i < count; i++) { spend('steps', 1); spend('dice', each); const r = max ? maxRoll(step.damage, crit) : roll(s, step.damage, { crit }); total += r.total; bonus += r.bonus; dice.push(...r.dice); } });
   for (let i = 0, left = step.explode ? boom : 0; i < dice.length && left > 0; i++) {
     if (dice[i].value !== dice[i].sides) continue;
     left--; spend('dice', 1);
-    const r = roll(s, `1d${dice[i].sides}`);
+    const r = contingent(() => roll(s, `1d${dice[i].sides}`));
     total += r.total; dice.push(...r.dice);
   }
   return { total, dice, bonus, ...(typeof step.times === 'string' ? { times: count } : {}) };      // `times`: the count of a step whose `times` is dice, told on the trap's `triggered` event (`amount`, below)
@@ -561,9 +566,15 @@ function sideTag(f, t, tag) {
   return f.src.sides[t.id] === (tag === 'target.ally' ? 'ally' : 'enemy');
 }
 
-export function sharedRolls(s, steps, max = false) {
+// `who` ({ roller, name, ev }; outside dice, Decision 5: "a spell's damage rolled once for an area: asked of the caster, once"): the caster whose own cast rolls them, the spell's name and the
+// action's events. Each step's roll is one question, and its faces go on every target's event with the mark. Left out (a zone's turn, a glyph, a trap: nobody's own action), the game rolls.
+export function sharedRolls(s, steps, max = false, who = null) {
   const shared = {};
-  walk(steps, (step, at, inAttack) => { if ('damage' in step && !inAttack && typeof step.times !== 'string') shared[at] = rollDamage(s, step, false, max); });      // a count of dice is each creature's own (rollDamage)
+  walk(steps, (step, at, inAttack) => {
+    if (!('damage' in step) || inAttack || typeof step.times === 'string') return;      // a count of dice is each creature's own (rollDamage)
+    const [r, outside] = rollFor(s, who?.roller ?? null, 'damage', { label: `${who?.name ?? 'Spell'} damage`, ev: who?.ev ?? null, bonus: (x) => x.bonus }, () => rollDamage(s, step, false, max));
+    shared[at] = outside.outside ? { ...r, outside: outside.outside } : r;
+  });
   return shared;
 }
 
@@ -993,7 +1004,9 @@ function exec(s, ev, kit, f, step, at) {
     // Evocation); a shared roll had it added when it was rolled (engine/casting.js).
     const amount = (st, path) => { let r0 = f.shared?.[path];
       if (r0 === undefined) {
-        r0 = rollDamage(s, st, !!f.crit, !!f.src.max, Math.max(0, f.src.healMod ?? 0));
+        // Outside dice (Decision 5; stage O1a): damage a step rolls for one target is its caster's to roll, where the caster rolls damage outside and this is its own action.
+        const [x, outside] = rollFor(s, e ?? null, 'damage', { label: `${f.src.name ?? 'Spell'} damage`, ev, crit: !!f.crit, bonus: (y) => y.bonus }, () => rollDamage(s, st, !!f.crit, !!f.src.max, Math.max(0, f.src.healMod ?? 0)));
+        r0 = outside.outside ? { ...x, outside: outside.outside } : x;
         const emp = f.src.empower;
         if (emp && !emp.done && emp.path === path && (emp.n === undefined || emp.n === f.n)) { emp.done = true; r0 = { ...r0, total: r0.total + emp.add, bonus: r0.bonus + emp.add }; ev.push({ type: 'note', id: f.actor, text: `${emp.name}: +${emp.add} damage` }); }
       }
@@ -1001,7 +1014,7 @@ function exec(s, ev, kit, f, step, at) {
       // The count of darts a trap's step rolled for this creature (#1577), told on the `triggered` event of the object, as each creature rolls it: `rolled: [{ id, dice, total }]`.
       if (r.times !== undefined && f.src.object !== undefined) { const tr = ev.findLast((x) => x.type === 'triggered' && x.object === f.src.object); if (tr) (tr.rolled ??= []).push({ id: t.id, dice: st.times, total: r.times }); }
       f.rolled = r.total;                                        // `{ rolled: true }` (below): the number this roll made, before a save halves it or a Resistance cuts it
-      return { amount: f.half || f.evade ? Math.floor(r.total / 2) : r.total, ...(r.dice ? { dice: r.dice, bonus: r.bonus } : {}), by: f.actor ?? null }; };
+      return { amount: f.half || f.evade ? Math.floor(r.total / 2) : r.total, ...(r.dice ? { dice: r.dice, bonus: r.bonus } : {}), by: f.actor ?? null, ...(r.outside ? { outside: r.outside } : {}) }; };
     const holds = (st) => { let r = true; for (const tag of st.when ?? []) { const ok = sideTag(f, t, tag) ?? kit.judge(tag, { attacker: e, target: t, mode: f.mode, ...(tag === 'target.seesSource' ? castArea(s, ev, f, e) : {}) }, s); if (ok === null) return null; if (!ok) r = false; } return r; };
     const parts = [{ ...amount(step, at), type: step.type }], landed = [[step, at]];
     while (f.i < f.steps.length && stepKind(f.steps[f.i]) === 'damage') {
@@ -1076,7 +1089,10 @@ function exec(s, ev, kit, f, step, at) {
   if (kind === 'heal' || kind === 'tempHp') {
     // `src.maxTemp`: Temporary Hit Point dice at their highest, none rolled (Fiendish Vigor).
     spend('dice', diceIn(step[kind]));
-    const r = kind === 'tempHp' && f.src.maxTemp ? maxRoll(step[kind], false) : roll(s, step[kind]), add = step.addMod ? f.src.healMod : 0, rolled = { dice: r.dice, bonus: r.bonus + add, by: f.actor ?? null };
+    // Outside dice (Decision 5; stage O1a): healing and Temporary Hit Points a step rolls are its caster's to roll (kind `heal`), in its own action.
+    const add = step.addMod ? f.src.healMod : 0;
+    const [r, outside] = kind === 'tempHp' && f.src.maxTemp ? [maxRoll(step[kind], false), {}] : rollFor(s, e ?? null, 'heal', { label: `${f.src.name ?? 'Spell'} ${kind === 'heal' ? 'healing' : 'Temporary Hit Points'}`, ev, bonus: (y) => y.bonus + (add ?? 0) }, () => roll(s, step[kind]));
+    const rolled = { dice: r.dice, bonus: r.bonus + add, by: f.actor ?? null, ...outside };
     const n = Math.max(step.atLeast ?? -Infinity, r.total + add);      // "minimum of 1 Hit Point regained"
     return kind === 'heal' ? kit.heal(s, t, n, ev, rolled, f) : kit.tempHp(s, t, n, ev, f, rolled);
   }

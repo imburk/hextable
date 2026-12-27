@@ -34,6 +34,7 @@ export const PARTY_FIELDS = {
   uses: 'sent', charges: 'sent', spent: 'sent', loaded: 'sent', unloaded: 'sent', hitDie: 'sent', hitDice: 'sent', hd: 'sent', hdBy: 'sent', gear: 'sent',
   // Where it is in play: its health, its turn, what it carries and whether it is set aside (`melded`: merged with stone, Meld into Stone: a creature of the party is one its party knows).
   breath: 'sent',              // seconds it has held its breath under water, the Exhaustion levels suffocation gave it, whether it is out of breath, and whether the DM was told the engine cannot judge it: its own, like its Hit Points (a creature that is not the party's is never sent its record at all)
+  dice: 'sent',                // the kinds of roll its controller rolls with their own dice (docs/specs/outside-dice.md, Decision 1): public, so the table knows whose numbers are claims; rules words only
   inspired: 'sent', death: 'sent', dead: 'sent', reactionUsed: 'sent', light: 'sent', away: 'sent', vanished: 'sent', remains: 'sent', hidden: 'sent', hiding: 'sent', melded: 'sent', march: 'sent',
   // These can name another creature.
   cond: 'scrubbed',            // a condition's `source`, a grapple's `holds[].by` (renamed 'someone'; its escape numbers only where the grappler is the party's: holdsShown)
@@ -101,6 +102,7 @@ export const SETTING_FIELDS = {
   strikeFirst: 'sent', away: 'sent', breaks: 'sent', scoreReroll: 'sent', scoreRerollBelow: 'sent', scoreRerollResult: 'sent', hpMethod: 'sent', hpRollLow: 'sent',
   loadBesideShield: 'sent',    // the house rule that a Sling or Hand Crossbow may be loaded beside a Shield (docs/specs/hands.md): a rule the players play by
   weaponsInHand: 'sent',       // whether attacks are held to the weapons in hand (docs/specs/hands.md): a rule the players play by
+  outsideDice: 'sent', outsideWait: 'sent', outsideLapse: 'sent', outsideCheck: 'sent',     // outside dice (docs/specs/outside-dice.md, Decision 1): rules the players play by, and a joining player is told of them
   legendaryWindows: 'sent', legendaryResistance: 'sent', characters: 'sent', level: 'sent',     // that a table takes characters people bring, and the adventure's levels, are no secret (portable-characters.md, Decision 5)
 };
 

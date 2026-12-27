@@ -6,7 +6,7 @@ import { lintRecord } from '../content/schema.js';
 import { fadeOnRest, tick } from '../durations.js';
 import { rewardActions } from '../rewards.js';
 import { attuneProblem, derive, itemName, spellWindow } from '../derive.js';
-import { control, endRest, ent, fail, featOf, hpOpts, mod } from './shared.js';
+import { control, endRest, ent, fail, featOf, hpOpts, mod, rollFor } from './shared.js';
 import { needsText } from '../travelrules.js';
 import { unknown } from '../vision.js';
 import { deathSavesOver, heal } from './rolls.js';
@@ -60,8 +60,9 @@ function spendDie(s, e, ev, size) {
   e.hd--;
   size ??= e.hdBy ? Math.max(...Object.keys(e.hdBy).filter((d) => e.hdBy[d] > 0).map(Number)) : e.hitDie;
   if (e.hdBy) e.hdBy[size]--;
-  const r = roll(s, `1d${size}`);
-  heal(s, e, Math.max(1, r.total + mod(e.abil.con)), ev, { dice: r.dice, bonus: mod(e.abil.con), by: e.id });
+  // Outside dice (docs/specs/outside-dice.md, Decision 5; stage O1a): a Hit Point Die a player spends is theirs to roll (kind `heal`). The DM's `spend` on a Short Rest is the DM's action, so the game rolls it.
+  const [r, outside] = rollFor(s, e, 'heal', { label: `Hit Point Die (d${size})`, ev, bonus: mod(e.abil.con) }, () => roll(s, `1d${size}`));
+  heal(s, e, Math.max(1, r.total + mod(e.abil.con)), ev, { dice: r.dice, bonus: mod(e.abil.con), by: e.id, ...outside });
 }
 
 // The unspent Hit Point Dice by size ({ 10: 1, 8: 2 }); a creature with no `hdBy` has `hd` of its one size.
