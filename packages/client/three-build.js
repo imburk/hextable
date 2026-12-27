@@ -154,6 +154,11 @@ export function showsGold(o) {
   return !!st && d.kind === 'thing' && !!st.closed && !!st.open && !!st.open.blocks?.includes('move') && (o.state === 'open' || o.state === 'broken');
 }
 export const GOLD = [0.98, 0.72, 0.1];
+// A low mound of gold with a few coins about it, its middle at (x, z) on the floor at y.
+function goldAt(b, x, z, y) {
+  b.lathe(x, z, y, [[0.36, 0], [0.33, 0.07], [0.2, 0.17], [0, 0.22]], 8, 0.3, (i) => shade(GOLD, [0.75, 1, 1.15][i] ?? 1));
+  for (const [dx, dz] of [[-0.3, 0.2], [0.3, -0.16], [0.2, 0.29]]) b.lathe(x + dx, z + dz, y, [[0.1, 0], [0.1, 0.035], [0, 0.04]], 6, 0, () => shade(GOLD, 1.2));
+}
 export const outlineSig = (map) => map.objects.filter((o) => o.outlined).map((o) => `${o.id}:${o.outlined.colour}`).join();
 
 // A cell's outline in drawing units, as offsets from its centre, from the grid's own corners (`G.corners`): a unit cell has radius 1 on
@@ -374,16 +379,19 @@ export function buildDeskLight(l, { theme: th, G = HEX, torch = WARM, map = null
 // A fingerprint of the lit things on the map, for the flame meshes: they are rebuilt when it changes.
 export const flameSig = (map) => (map.objects ?? []).filter((o) => objectDef(o)?.states[o.state]?.light).map((o) => `${o.id}@${o.level}:${o.at.q},${o.at.r}`).join(';');
 // A flame on each lit map object (a brazier, a campfire): a dark bowl and two cones, one inside the other. Drawn as last seen, so a remembered brazier keeps its flame though it lights nothing now.
-// Presentation only: it is built from what the map sends. A level the ceiling lifts away shows none.
-export function buildFlames({ map, ceiling = Infinity, mist = null }) {
+// Presentation only: it is built from what the map sends. A level the ceiling lifts away shows none. Where a table's model stands for the thing (`models`, as buildWalls), no bowl is drawn under
+// it: a model with a flame of its own has no other, and one without has the two cones at its top.
+export function buildFlames({ map, ceiling = Infinity, mist = null, models = null }) {
   const G = gridOf(map), b = new Builder(G);
   for (const o of map.objects ?? []) {
     const lv = objectDef(o)?.states[o.state]?.light && map.levels.find((x) => x.id === o.level);
     if (!lv || lv.z > ceiling || !lv.tiles[cellCol(o.at)] || mist?.(lv.id, cellCol(o.at))) continue;
-    const w = stand(map, { q: o.at.q, r: o.at.r, z: lv.z + (lv.tiles[cellCol(o.at)].h ?? 0) });
-    b.lathe(w.x, w.z, w.y, [[0.3, 0], [0.34, 0.16], [0.3, 0.3], [0, 0.3]], 8, 0, () => [0.2, 0.17, 0.15, 1]);
-    b.lathe(w.x, w.z, w.y + 0.3, [[0.24, 0], [0.16, 0.34], [0.05, 0.62], [0, 0.78]], 7, 0.2, (i) => [[1, 0.5, 0.1, 1], [1, 0.62, 0.15, 1], [1, 0.75, 0.25, 1]][i]);
-    b.lathe(w.x, w.z, w.y + 0.3, [[0.12, 0], [0.07, 0.24], [0, 0.46]], 6, 0.5, (i) => [[1, 0.88, 0.5, 1], [1, 0.95, 0.7, 1]][i]);
+    const w = stand(map, { q: o.at.q, r: o.at.r, z: lv.z + (lv.tiles[cellCol(o.at)].h ?? 0) }), look = models?.(o);
+    if (look?.flame) continue;
+    const foot = w.y + (look ? Math.max(0, (look.top ?? 0.4) - 0.1) : 0.3);
+    if (!look) b.lathe(w.x, w.z, w.y, [[0.3, 0], [0.34, 0.16], [0.3, 0.3], [0, 0.3]], 8, 0, () => [0.2, 0.17, 0.15, 1]);
+    b.lathe(w.x, w.z, foot, [[0.24, 0], [0.16, 0.34], [0.05, 0.62], [0, 0.78]], 7, 0.2, (i) => [[1, 0.5, 0.1, 1], [1, 0.62, 0.15, 1], [1, 0.75, 0.25, 1]][i]);
+    b.lathe(w.x, w.z, foot, [[0.12, 0], [0.07, 0.24], [0, 0.46]], 6, 0.5, (i) => [[1, 0.88, 0.5, 1], [1, 0.95, 0.7, 1]][i]);
   }
   return b;
 }
@@ -879,8 +887,9 @@ export function risePieces(p, q, riseAt) {
   out[out.length - 1].b = q;
   return out;
 }
-// `models(o)` says a door is drawn with a table's model (objectmodels.js): no slab is drawn for it. Its place goes in `modelled`, and the slab it would have been goes in
-// `ghost`, which is never drawn: the pointer names the door by it. A door cut down before the camera keeps its low slab, and one the party has not found is never asked for.
+// `models(o)` says a thing is drawn with a table's model (objectmodels.js `info`): no slab is drawn for a door, no ring and post for a thing in a hex. Its place goes in
+// `modelled`, and what would have been drawn, or a stand-in of the model's size, goes in `ghost`, which is never drawn: the pointer names the thing by it. A door cut down
+// before the camera keeps its low slab, and a thing the party has not found is never asked for. The outline ring and a chest's gold are drawn beside the model.
 export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors, mist = null, rise = null, models = null }) {
   const G = gridOf(map), b = new Builder(G), doorInfo = new Map(), modelled = [], ghost = new Builder(G);
   const cutting = cutIn !== null, high = (id) => cutting && floorData.some((f) => f.id === id), cut = cutIn ?? new Set();
@@ -968,7 +977,19 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     if (mist && (seg ? wallInMist(map, G, mist, o.level, [(seg[0][0] + seg[1][0]) / 2, (seg[0][1] + seg[1][1]) / 2]) : mist(o.level, cellCol(o.at)))) continue;       // #2032: nothing of an object in a part nobody has explored
     if (!seg) {
       const lv = map.levels.find((l) => l.id === o.level), w = G.toWorld(o.at), y = stand(map, { q: o.at.q, r: o.at.r, z: (lv?.z ?? 0) + (lv?.tiles[cellCol(o.at)]?.h ?? 0) }).y + 0.02;
-      if (o.outlined) { const oc = outlineRgb(o.outlined.colour); b.flatHex(w.x, w.z, y + 0.014, 0.52, 0.66, [...oc, 0.95]); b.flatHex(w.x, w.z, y + 0.012, 0.66, 0.92, [...oc, 0.3]); }       // a ring and a soft halo round it, under the object's own mark
+      const look = !unseen && models?.(o);
+      if (o.outlined) {       // a ring and a soft halo round it, under the object's own mark, and outside a model that is wider than the mark
+        const oc = outlineRgb(o.outlined.colour), r = Math.max(0.52, (look?.r ?? 0) + 0.04);
+        b.flatHex(w.x, w.z, y + 0.014, r, r + 0.14, [...oc, 0.95]); b.flatHex(w.x, w.z, y + 0.012, r + 0.14, r + 0.4, [...oc, 0.3]);
+      }
+      if (look) {
+        if (showsGold(o)) { const a = look.turn ?? 0, d = (look.front ?? 0.4) + 0.3; goldAt(b, w.x + Math.sin(a) * d, w.z + Math.cos(a) * d, y); }       // in front of it, not inside it
+        const R = look.r ?? 0.5, H = look.top ?? 1.2;
+        modelled.push({ id: o.id, at: [w.x, y - 0.02, w.z], lit: !!objectDef(o)?.states[o.state]?.light });
+        ghost.mark({ k: 'object', id: o.id });
+        ghost.lathe(w.x, w.z, y, [[R, 0], [R, H], [0, H]], 8, 0, () => [0, 0, 0, 1]);
+        continue;
+      }
       if (o.def === 'glyph') {       // #958: a glyph the viewer was sent is a faint rune: a ring and a dot (found), fainter and grey once spent, and faintest where the DM sees one the party has not found
         const a = o.state === 'spent' ? 0.22 : unseen ? 0.2 : 0.55, c = o.state === 'spent' ? [0.5, 0.5, 0.55] : [0.5, 0.45, 0.95];
         b.flatHex(w.x, w.z, y, 0.36, 0.46, [...c, a]); b.flatHex(w.x, w.z, y + 0.004, 0.16, 0.22, [...c, a]); b.flatHex(w.x, w.z, y + 0.008, 0, 0.07, [...c, a]);
@@ -979,11 +1000,7 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
         b.flatHex(w.x, w.z, y, 0.34, 0.5, [...c, a]); b.flatHex(w.x, w.z, y + 0.004, 0, 0.3, [0.05, 0.08, 0.2, gate ? 0.85 : 0.35]); b.flatHex(w.x, w.z, y + 0.008, 0, 0.1, [...c, a]);
         continue;
       }
-      if (showsGold(o)) {       // a low mound with a few coins on it, beside the chest's post
-        const g = GOLD, m = [[0.36, 0], [0.33, 0.07], [0.2, 0.17], [0, 0.22]];
-        b.lathe(w.x + 0.2, w.z + 0.16, y, m, 8, 0.3, (i) => shade(g, [0.75, 1, 1.15][i] ?? 1));
-        for (const [dx, dz] of [[-0.1, 0.36], [0.5, 0.0], [0.4, 0.45]]) b.lathe(w.x + dx, w.z + dz, y, [[0.1, 0], [0.1, 0.035], [0, 0.04]], 6, 0, () => shade(g, 1.2));
-      }
+      if (showsGold(o)) goldAt(b, w.x + 0.2, w.z + 0.16, y);       // beside the chest's post
       const trap = !!objectDef(o)?.triggers?.some((t) => t.effects), c = trap ? [0.75, 0.2, 0.18] : [0.8, 0.68, 0.3];
       b.flatHex(w.x, w.z, y, 0.34, 0.5, [...c, unseen ? 0.45 : 1]);
       if (o.def === 'pit-trap' && o.state === 'open') b.flatHex(w.x, w.z, y + 0.005, 0, 0.6, [0.05, 0.05, 0.06, 1]);
@@ -995,7 +1012,7 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     const d = doors.get(o.id), closing = Object.values(objectDef(o)?.states ?? {}).find((st) => st.blocks?.includes('move'));
     const shutCol = unseen ? [0.62, 0.3, 0.55] : (shut ? objectBlocks(o, 'sight') : closing?.blocks.includes('sight')) ? c : [0.3, 0.3, 0.32];
     const grille = isPortcullis(o);
-    if (tall && !unseen && models?.(o)) {
+    if (tall && !unseen && models?.(o, true)) {
       const v = d ? d.v : shut ? 0 : 1, [p, q] = seg, dx = q[0] - p[0], dy = q[1] - p[1];
       modelled.push({ id: o.id, seg, y0: baseOf(o.level), h: leaf, top: baseOf(o.level) + Math.max(FULL, wallH(o.level, p, q)), grille, v, outline: o.outlined ? outlineRgb(o.outlined.colour) : null });
       ghost.mark({ k: 'object', id: o.id });

@@ -81,7 +81,7 @@ const fakeModels = (sizes) => {
 const uniforms = () => ({ light: {}, grade: {}, fog: {}, sky: {} });
 
 test('one instanced mesh a part for all the doors of a model, redrawn only when something moves', () => {
-  const sc = new THREE.Scene(), dm = new OM.DoorModels(THREE, uniforms(), sc), models = fakeModels({ a: 1 });
+  const sc = new THREE.Scene(), dm = new OM.ObjectModels(THREE, uniforms(), sc), models = fakeModels({ a: 1 });
   const wanted = [['o1', 'a'], ['o2', 'a']];
   assert.equal(dm.plan(models, wanted), false, 'the file has not come: the slab stays');
   assert.equal(dm.has('o1'), false);
@@ -101,7 +101,7 @@ test('one instanced mesh a part for all the doors of a model, redrawn only when 
 });
 
 test('a door keeps its model while the file of its new state loads', () => {
-  const dm = new OM.DoorModels(THREE, uniforms(), new THREE.Scene()), models = fakeModels({ shut: 1, open: 1 });
+  const dm = new OM.ObjectModels(THREE, uniforms(), new THREE.Scene()), models = fakeModels({ shut: 1, open: 1 });
   models.come('shut');
   dm.plan(models, [['o1', 'shut']]);
   assert.equal(dm.plan(models, [['o1', 'open']]), false);
@@ -118,7 +118,7 @@ test('on a phone the doors take a quarter of the memory for models and the rest 
   const MB = 1024 * 1024;
   assert.equal(OM.objectBudget(true), 12 * MB);
   assert.equal(OM.objectBudget(false), Infinity);
-  const dm = new OM.DoorModels(THREE, uniforms(), new THREE.Scene(), { budget: OM.objectBudget(true) }), models = fakeModels({ a: 7 * MB, b: 7 * MB, c: 4 * MB });
+  const dm = new OM.ObjectModels(THREE, uniforms(), new THREE.Scene(), { budget: OM.objectBudget(true) }), models = fakeModels({ a: 7 * MB, b: 7 * MB, c: 4 * MB });
   const wanted = [['o1', 'a'], ['o2', 'b'], ['o3', 'c']];
   dm.plan(models, wanted);
   for (const ref of ['a', 'b', 'c']) { models.come(ref); dm.plan(models, wanted); }
