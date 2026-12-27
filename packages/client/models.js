@@ -506,6 +506,8 @@ export class Models {
       this.entries.delete(k);
     }
   }
+  // Frees one loaded model nobody uses, at once (a door's model past the share of a phone's memory that things may take: objectmodels.js).
+  drop(id) { const e = this.entries.get(id); if (e?.state === 'ready' && !e.users) { freeScene(e.scene); this.entries.delete(id); } }
   // A file that could not be fetched (the table did not have it yet, the network dropped) is a pawn for now, and is tried again when the table gives a new sheet, three times in
   // all. A file the checks refused is not: it is a pawn for the session.
   forgetFailed() {
