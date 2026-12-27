@@ -18,6 +18,8 @@
 //   ARCHIVE_DAYS (90; 0 = never)   a table untouched this long moves, files and all, to DATA_DIR/archive/<code>/; joining its code brings it back. Nothing is deleted.
 //   BACKUP_DIR (unset = no backups), BACKUP_KEEP (7), BACKUP_HOUR (3, UTC), BACKUP_ARCHIVE (auto | yes | no), BACKUP_ARCHIVE_MAX_MB (500)   a dated copy of DATA_DIR once a night, see the README and scripts/backup.mjs
 //   A saved table's file (the DM's Export table) is opened as a new table by POST /table-import (table-import.js).
+//   This server's signing key is DATA_DIR/server-key.json (identity.js, owner only, never backed up or served; GET /api/server gives the public half), and the newest
+//   block it signed for each travelling character DATA_DIR/char-heads.json (chars.js). See "Character histories" in the README.
 //   Files DMs upload are kept under DATA_DIR/assets/<table code>/; adventure modules (POST /adventure/<code>, adventure-http.js) in DATA_DIR/<table code>.modules/, their pictures with the files.
 //   A DM's own 3D models (PUT/GET/DELETE /modelpack/<code>, modelpack-http.js) in DATA_DIR/<table code>.models/ (manifest.json and <sha256>.glb); LIMIT_MODEL_* and LIMIT_TABLE_MODEL* set their limits, see the README.
 import { createServer } from "node:http";
@@ -44,6 +46,8 @@ import { clientErrorRoute, createCrashes } from "./crashes.js";
 import { createStore } from "./store.js";
 import { createDesks, rescueAllowed } from "./desks.js";
 import { backupDue, backupRunning, realish, runBackup } from "./backup.js";
+import { loadIdentity, serverInfo } from "./identity.js";
+import { createCharRecords, createHeads } from "./chars.js";
 import { buildInfo } from "./build-info.js";
 
 // Nothing the server runs may change what every object inherits (#1401, review of 2026-12-06, A1; #1411, DEBT T183 (2)): `Object.prototype`,
@@ -250,7 +254,10 @@ function dropJournals(code, asked) {
     for (const gone of [name, name.replace(".snapshot.json", ".jsonl")]) rmSync(join(DATA, gone), { force: true });
   }
 }
-const tables = createTables({ journal, takedowns, crashes: crashReports, crashTest, save, loadHistory, index: () => store.list(), loadOne: (code) => store.read(code), archived: () => store.archived(), flushNow: flushOne,
+// Who this server is (identity.js), made after the data folder is known to be writable, and the histories of characters it signs (chars.js).
+const identity = loadIdentity({ dir: DATA });
+const records = createCharRecords({ identity, heads: createHeads({ dir: DATA }) });
+const tables = createTables({ records, journal, takedowns, crashes: crashReports, crashTest, save, loadHistory, index: () => store.list(), loadOne: (code) => store.read(code), archived: () => store.archived(), flushNow: flushOne,
   evictMs: evictMinutes > 0 ? evictMinutes * 60_000 : Infinity, archiveMs: archiveDays > 0 ? archiveDays * 86_400_000 : Infinity,
   // A table's files and journals leave the counts before they move, and come back after they return.
   archive: (code) => { if (backupRunning()) return false; assets.release(code); models.release(code); const ok = store.archive(code); if (ok) journal.forget(code); else { assets.adopt(code); models.adopt(code); } return ok; },
@@ -353,6 +360,10 @@ const server = createServer(async (req, res) => {
   catch { res.writeHead(400).end(); return; }
   if (path === `${sep}build.json`) {
     res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify(build));
+    return;
+  }
+  if (path === `${sep}api${sep}server`) {
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify(serverInfo(identity)));
     return;
   }
   if (path === `${sep}api${sep}about`) {
@@ -471,7 +482,7 @@ server.on("upgrade", (req, socket) => {
   ws.onclose = () => { release(); if (peer.code) { const set = peers.get(peer.code); set?.delete(peer); if (set && !set.size) peers.delete(peer.code); } if (seat) { sit(seat, -1); seat = null; } session.disconnect(); };
 });
 
-server.listen(PORT, () => console.log(`Hextable table server at http://localhost:${server.address().port} (${tables.savedSize()} saved tables)`));
+server.listen(PORT, () => console.log(`Hextable table server at http://localhost:${server.address().port} (${tables.savedSize()} saved tables, ${identity.keyId ? `server key ${identity.keyId}` : "no server key"})`));
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { flush(); journal.flushSync(); process.exit(0); });
 
 // A delete the operator asked for while the server was stopped is done at start; one asked for while it runs, within a few seconds.

@@ -11,6 +11,7 @@
 import { canonical, sha256 } from './content/packs.js';
 import { installed, using } from './content/registry.js';
 import { classesOf, levelOf, validate } from './derive.js';
+import { purseCp } from './market.js';
 import { xpFor } from './rewards.js';
 
 // Bounds on what is read from a file, checked before anything is hashed or verified. `depth` and `nodes` are for any value to be hashed.
@@ -180,6 +181,31 @@ export function lineageStep({ before = null, after = null, events = [] }) {
   return out;
 }
 
+// ---------- what a table server keeps beside a character (packages/server/src/chars.js) ----------
+const xpOf = (c) => Math.min(Number.isSafeInteger(c.xp) && c.xp > 0 ? c.xp : 0, XP_MOST);
+// The facts of a creature that entries speak of (classes and levels, XP, things held), so that a server can tell which of them an undo took back. `key` is
+// 'gone' for no creature and 'typed' for one with no sheet, which has no history. Nothing here is changed.
+export function factsOf(creature) {
+  if (!creature) return { key: 'gone' };
+  if (!creature.sheet) return { key: 'typed' };
+  const s = creature.sheet, held = (Array.isArray(s.items) ? s.items : []).map((x) => String(x?.item)).sort();
+  return { level: levelOf(s), xp: xpOf(creature),
+    key: sha256(JSON.stringify([[...classLevels(s)].sort(), xpOf(creature), held, (Array.isArray(creature.gear) ? creature.gear : []).map(String).sort()])) };
+}
+// What a block's `head` says of a creature with a sheet. The sheet is hashed as a file would carry it (through JSON).
+export const headOf = (creature) => ({ level: levelOf(creature.sheet), xp: xpOf(creature), sheetHash: sheetHash(JSON.parse(JSON.stringify(creature.sheet))) });
+// The entry for a character that leaves. What leaves with it and what stays is the send-off's to say (stage P9): here it takes what it holds.
+export function leftEntry(creature) {
+  const s = creature.sheet, kept = (Array.isArray(s.items) ? s.items : []).map((x) => x?.item).filter(isId).slice(0, 60);
+  return { kind: 'left', level: levelOf(s), xp: xpOf(creature), coins: Math.min(Math.max(0, Math.trunc(purseCp(creature.purse)) || 0), CP_MOST), kept, stayed: [] };
+}
+// The table settings a block records, from a game's settings; undefined when there are none.
+export function blockRules(settings) {
+  const out = {};
+  for (const k of BLOCK_RULES) if (isRec(settings) && own(settings, k) && isRules({ [k]: settings[k] })) out[k] = settings[k];
+  return Object.keys(out).length ? out : undefined;
+}
+
 // ---------- making blocks ----------
 // The block that follows `prev` (the last signed block, or null). `keyId`, `at` (the day) and `tid` come from the server. Throws on anything a block may not hold.
 export function makeBlock({ cid, prev = null, tid, dm = null, at, keyId, entries, head, rules }) {
@@ -188,10 +214,12 @@ export function makeBlock({ cid, prev = null, tid, dm = null, at, keyId, entries
   if (why) throw new TypeError(`makeBlock: ${why}`);
   return b;
 }
+// The text a block's signature is of, and the block with a signature (base64) on it: for a signer that holds its own key (the server's identity.js).
+export const blockText = (block) => canonicalText(unsigned(block));
+export const withSignature = (block, sig) => ({ ...unsigned(block), sig });
 // The same block with its signature. `privateKey` is a CryptoKey for Ed25519 that may sign.
 export async function signBlock(block, privateKey) {
-  const bare = unsigned(block);
-  return { ...bare, sig: toB64(new Uint8Array(await globalThis.crypto.subtle.sign('Ed25519', privateKey, utf8(canonicalText(bare))))) };
+  return withSignature(block, toB64(new Uint8Array(await globalThis.crypto.subtle.sign('Ed25519', privateKey, utf8(blockText(block))))));
 }
 
 // ---------- reading a chain ----------

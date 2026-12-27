@@ -17,7 +17,8 @@ export async function startServer({ env = {}, data, stderr = "inherit" } = {}) {
   const own = data === undefined;
   data ??= mkdtempSync(join(tmpdir(), "hextable-t-"));
   const child = spawn(process.execPath, [SERVER], { env: { ...process.env, ...env, PORT: "0", DATA_DIR: data }, stdio: ["ignore", "pipe", stderr === "pipe" ? "pipe" : "inherit"] });
-  let err = "";
+  let err = "", said = "";
+  child.stdout.on("data", (d) => (said += d));
   child.stderr?.on("data", (d) => (err += d));
   const exited = new Promise((r) => child.once("exit", r));
   const entry = { child, data, own, exited };
@@ -29,7 +30,7 @@ export async function startServer({ env = {}, data, stderr = "inherit" } = {}) {
   });
   // SIGTERM makes the server save what is waiting; wait for it to finish.
   const stop = async () => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM"); await exited; };
-  return { port, data, child, stderr: () => err, stop };
+  return { port, data, child, stdout: () => said, stderr: () => err, stop };
 }
 
 // Call from an `after` hook: stop every server, wait for all of them, and only then remove the folders
