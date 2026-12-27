@@ -159,7 +159,7 @@ export function handleAdventure(req, res, route, { tables, limits, addr, online 
     parts.length = 0;
     (async () => {
       let prepared;
-      try { prepared = await prepareModule(bytes, { readZip, fileBytes: max }); }
+      try { prepared = await prepareModule(bytes, { readZip, fileBytes: max, lend: (fn) => tables.lendPacks(route.code, fn) }); }
       catch (err) {
         console.error(`Adventure module for table ${route.code} could not be read: ${String(err?.message ?? err).slice(0, 200)}`);
         return send(res, 503, "This server cannot read adventure modules (it was started without a build of the game).");
