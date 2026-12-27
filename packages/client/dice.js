@@ -11,7 +11,8 @@
 //
 // A group is { dice: [{ sides, value, drop?, neg?, color? }], color, label, sub, mark, from, flick }:
 // `label` is the title (who, and what for: titleOf below), `sub` what it made, shown once the dice are down.
-// `mark` is 'crit' or 'fumble'; `from` is 'bottom' (the party) or 'top' (the DM's side).
+// `mark` is 'crit' or 'fumble'; `from` is 'bottom' (the party) or 'top' (the DM's side). Outside dice: `out` is the mark's words under the result, and `still` (faces entered
+// from a real table) has the dice lie where they are instead of being thrown.
 
 export const MAX_DICE = 12;
 const PREF = 'hextable.dice';
@@ -352,6 +353,8 @@ export function createDice(canvas, prefs, camera = () => ({ yaw: 0, pitch: 0.95 
   function begin(g) {
     const { w, h } = fit(), times = timing(), view = cam(), sp = Math.sin(view.pitch), fr = boardFrame(view, w, h), floorY = fr.at[1];
     const all = expand(g.dice), dice = all.slice(0, MAX_DICE), extra = all.length - dice.length;
+    // A roll entered from outside (`still`, outside dice) was thrown on a real table: here the dice lie where they are, not thrown again, long enough to read the mark.
+    const lie = g.still ? { ...times, spin: false, hold: times.hold + 1 } : times;
     const chip = chipOf(g, w, extra), room = band(h, chip.hgt + 4);
     // How big a die is: what reads (the old size, biased up from a low camera), but never past about a hex across on the board it stands on, nor under
     // half of one, so it is a die on the hexes and not a model held up to the glass. What is then too small to read is written beside it (flatLabel).
@@ -383,11 +386,11 @@ export function createDice(canvas, prefs, camera = () => ({ yaw: 0, pitch: 0.95 
       d.rest = restingTurn(d, uprightTwist(d, view, (Math.random() - 0.5) * 0.5));       // lying on the board, number upright for this camera
       d.stand = standHeight(d, d.rest);
       d.axis = [Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5];
-      d.spins = times.spin ? 2 + Math.random() * 2.5 : 0;
+      d.spins = lie.spin ? 2 + Math.random() * 2.5 : 0;
       d.color ??= g.color;
     });
     const rx = ((Math.min(perRow, dice.length) - 1) * gap) / 2 / ppu + (size * 1.5) / ppu, rz = ((rows - 1) * rowGap) / 2 / (ppu * sp) + (size * 1.5) / ppu;
-    current = { ...g, dice, extra, start: performance.now(), times, size, chip, minTop: room.top - chip.hgt - 4, g0, floorY, R: fr.R, F: fr.F, pad: { rx, rz: Math.max(rz, rx * 0.6) }, view };
+    current = { ...g, dice, extra, start: performance.now() - (g.still ? lie.fly * 1000 : 0), times: lie, size, chip, minTop: room.top - chip.hgt - 4, g0, floorY, R: fr.R, F: fr.F, pad: { rx, rz: Math.max(rz, rx * 0.6) }, view };
     canvas.hidden = false;
     if (!raf) raf = requestAnimationFrame(frame);
   }
@@ -478,10 +481,11 @@ export function createDice(canvas, prefs, camera = () => ({ yaw: 0, pitch: 0.95 
     const sf = Math.round(fs * 0.85);
     ctx.font = `600 ${sf}px system-ui, sans-serif`;
     let rl = result; while (rl.length > 4 && ctx.measureText(rl).width > maxW) rl = rl.slice(0, -2);
-    const rw = rl ? ctx.measureText(rl).width : 0;
+    let ol = String(g.out ?? ''); while (ol.length > 4 && ctx.measureText(ol).width > maxW) ol = `${ol.slice(0, -2)}`;
+    const rw = Math.max(rl ? ctx.measureText(rl).width : 0, ol ? ctx.measureText(ol).width : 0);
     ctx.restore();
     const lh = Math.round(fs * 1.25);
-    return { fs, sf, lines: lines.filter(Boolean), result: rl === result ? rl : `${rl.trimEnd()}…`, wd: Math.min(maxW, Math.max(wide, rw)) + 28, lh, hgt: Math.round(fs * 0.9) + lh * Math.max(1, lines.filter(Boolean).length) + (rl ? Math.round(sf * 1.3) : 0) };
+    return { fs, sf, lines: lines.filter(Boolean), result: rl === result ? rl : `${rl.trimEnd()}…`, out: ol, wd: Math.min(maxW, Math.max(wide, rw)) + 28, lh, hgt: Math.round(fs * 0.9) + lh * Math.max(1, lines.filter(Boolean).length) + (rl ? Math.round(sf * 1.3) : 0) + (ol ? Math.round(sf * 1.3) : 0) };
   }
   // The roll's title, in the air and at rest: who, and what for. What it made is added once the dice are down.
   function label(c, w, alpha, down) {
@@ -500,7 +504,9 @@ export function createDice(canvas, prefs, camera = () => ({ yaw: 0, pitch: 0.95 
     ctx.font = `700 ${k.fs}px system-ui, sans-serif`; ctx.fillStyle = '#fdfbf3';
     const y0 = topY + Math.round(k.fs * 0.45) + k.lh / 2;
     k.lines.forEach((l, i) => ctx.fillText(l, w / 2, y0 + i * k.lh));
-    if (down && k.result) { ctx.font = `600 ${k.sf}px system-ui, sans-serif`; ctx.fillStyle = mark ?? '#e9e4d2'; ctx.fillText(k.result, w / 2, topY + k.hgt - Math.round(k.sf * 0.95)); }
+    const under = k.out ? Math.round(k.sf * 1.3) : 0;
+    if (down && k.result) { ctx.font = `600 ${k.sf}px system-ui, sans-serif`; ctx.fillStyle = mark ?? '#e9e4d2'; ctx.fillText(k.result, w / 2, topY + k.hgt - Math.round(k.sf * 0.95) - under); }
+    if (down && k.out) { ctx.font = `italic 600 ${k.sf}px system-ui, sans-serif`; ctx.fillStyle = '#cfd8ff'; ctx.fillText(k.out, w / 2, topY + k.hgt - Math.round(k.sf * 0.95)); }
     ctx.restore();
   }
   function next() {

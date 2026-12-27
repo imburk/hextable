@@ -138,6 +138,7 @@ const REGISTRY = {
   labelheap: ['labelheap'],
   hands: ['hands'],       // #1998
   shop: ['shop'],       // #2120
+  outsidedice: ['outsidedice'],       // #2239 (docs/specs/outside-dice.md, O3): typed dice
   markets: ['markets'],       // #2134
   travel: ['travel'],       // #2153
 };
