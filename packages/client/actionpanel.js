@@ -506,11 +506,22 @@ export function climbRows(S, e, row = (r) => ({ sub: '', why: '', armed: false, 
   const G = gridOf(S.map), z = e.pos.z ?? 0, out = [];
   let reach;
   for (const o of S.map.objects) {
-    const def = o.to ? objectDef(o) : null;
+    const def = o.to || o.leads ? objectDef(o) : null;
     if (!def?.connects) continue;
-    const level = S.map.levels.find((l) => l.id === o.level), far = landing(S.map, o.to, o.to.z ?? 0);
-    if (!level || !far) continue;
+    const level = S.map.levels.find((l) => l.id === o.level), far = o.to ? landing(S.map, o.to, o.to.z ?? 0) : null;
+    if (!level || (o.to && !far)) continue;
     const here = { q: o.at.q, r: o.at.r, z: level.z + (level.tiles[cellCol(o.at)]?.h ?? 0) };
+    // The far floor is not sent (#2214, view-map.js `leads`): offered only on the rungs themselves, as the move to this column with no height, which the engine takes to the nearest other place in it.
+    // Not offered where the viewer sees a place in the column that the move could go to instead: one the wrong way (a floor below rungs that lead up), or one within a step (a flyer's air, water).
+    if (!o.to) {
+      if (G.dist(e.pos, here) !== 0 || Math.abs(z - here.z) > STEP_MAX) continue;
+      if (reach === undefined) { try { reach = moveOptions(S, e); } catch { reach = null; } }
+      const astray = (dz) => Math.abs(dz) <= STEP_MAX || (o.leads === 'up' ? dz < 0 : dz > 0);
+      if ([...(reach?.values() ?? [])].some((n) => n.canStop && cellCol(n.h) === cellCol(o.at) && astray((n.h.z ?? 0) - z))) continue;
+      out.push(row({ id: `climb:${o.id}`, kind: 'send', label: `Climb ${o.leads} ${objectName(o)}`, sub: `${o.leads === 'up' ? 'Up' : 'Down'}${S.encounter && inFight(S, e.id) ? ' · may take more movement than you have' : ''}`,
+        chip: 'Move', time: null, why: blocked(S, e, null) || '', send: { type: 'move', actor: e.id, to: { q: o.at.q, r: o.at.r } }, std: true, keep: true }));
+      continue;
+    }
     const gap = (end) => { const d = G.dist(e.pos, end); return d <= 1 && Math.abs(z - end.z) <= STEP_MAX ? d : Infinity; };
     const da = gap(here), db = gap(far);
     if (da === Infinity && db === Infinity) continue;

@@ -362,7 +362,7 @@ export async function editor(browser, url, label, opts) {
         const a = await spot(page, 250, 300), b = await spot(page, 200, 330), before = await spot(page, 0, 0);
         if (touch) {
           const cdp = await ctx.newCDPSession(page), send = (type, q) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: q ? [{ x: q.x, y: q.y }] : [] });
-          await send('touchStart', a); for (let i = 1; i <= 6; i++) await send('touchMove', { x: a.x + ((b.x - a.x) * i) / 6, y: a.y + ((b.y - a.y) * i) / 6 }); await send('touchEnd');
+          await send('touchStart', a); for (let i = 1; i <= 6; i++) await send('touchMove', { x: a.x + ((b.x - a.x) * i) / 6, y: a.y + ((b.y - a.y) * i) / 6 }); await page.waitForTimeout(200); await send('touchMove', b); await send('touchEnd');   // held still first: a fling ate the next tap's click (Chrome 159)
         } else { await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 }); await page.mouse.move(b.x, b.y, { steps: 4 }); await page.mouse.up(); }
         const mere = (x, y) => wait(page, ([u, v]) => { const p = Object.values(window.hextable.state.world.nodes).find((n) => n.name === 'Salt marsh').pins.find((q) => q.name === 'The old mere').at; return Math.hypot(p[0] - u, p[1] - v) < 3; }, [x, y], 10000);
         await mere(200, 330);

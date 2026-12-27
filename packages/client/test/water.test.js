@@ -110,7 +110,7 @@ test('the screen and the engine agree: the start it shows is the tide\'s, nothin
 
 // #2210: the cells of a tide just started were lit until Clear. The panel over a page of stand-in elements.
 test('Start a tide unlights the chosen cells; a refusal gives them back', async () => {
-  const el = () => { const kids = [], n = { value: '', children: kids, dataset: {}, listeners: {}, append: (...k) => kids.push(...k), replaceChildren: (...k) => kids.splice(0, kids.length, ...k), setAttribute() {}, addEventListener(t, f) { n.listeners[t] = f; }, querySelector: () => kids.find((k) => typeof k === 'object') ?? null, querySelectorAll: () => [] }; return n; };
+  const el = () => { const kids = [], n = { value: '', children: kids, dataset: {}, style: {}, listeners: {}, append: (...k) => kids.push(...k), replaceChildren: (...k) => kids.splice(0, kids.length, ...k), setAttribute() {}, addEventListener(t, f) { n.listeners[t] = f; }, querySelector: () => kids.find((k) => typeof k === 'object') ?? null, querySelectorAll: () => [] }; return n; };
   const host = el(), was = globalThis.document;
   globalThis.document = { getElementById: () => host, createElement: el };
   try {
@@ -125,9 +125,11 @@ test('Start a tide unlights the chosen cells; a refusal gives them back', async 
     assert.equal(WT.marks().length, 2, 'raise and lower keep the cells chosen, to press again');
     find('water-to').value = '10';
     find('water-tide').onclick();
+    assert.equal(find('water-says').style.color, 'inherit', '#2214: what was done is not said in red');
     assert.equal(sent.at(-1).rise.to, 10);
     assert.deepEqual(WT.marks(), []);
     WT.refused('no');
+    assert.equal(find('water-says').style.color, '', 'a refusal keeps the red of the style sheet');
     assert.equal(WT.marks().length, 2, 'refused: chosen again');
   } finally { globalThis.document = was; }
 });
