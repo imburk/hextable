@@ -547,6 +547,39 @@ engine or the server; the DM answers for a player who does not. A spell lost to 
 sends `countered {id,by?}` to players, with `spell` and `name` only if it was theirs. The DM's
 undo of an answer puts the question back; if the hero it waits on has been released since (a seat that left: a release is never undone), the DM's answer runs the action again as the player who sent it, with the ownership check let by for that hero (a player's answer is refused, as it was; #1600).
 
+### Outside dice (#2233, #2238)
+
+Design: `docs/specs/outside-dice.md` (Decisions 1 and 4; its build notes). A table's rules are the DM's `setting`: `outsideDice`
+(`off`, `players`, `everyone`), `outsideWait` (60, 30, 120, 0 seconds), `outsideLapse` (`game`, `dm`), `outsideCheck` (`none`, `dm`).
+
+| Action | Who | Events (as the DM gets them) |
+|---|---|---|
+| `{type:"diceFrom", actor, kinds: [...]\|null}` | the creature's controller or the DM, not while a question waits | `diceFrom {id,kinds}` |
+| `{type:"roll", prompt:n, faces:[...], from}` | the roller's controller, or the DM (`from: "dm"`) | `diceAnswered {id,n,from,by}`, then the waiting action's own events |
+| `{type:"roll", prompt:n, game:true}` | the same | `diceAnswered {id,n,took,by}`, then the same |
+| `{type:"diceOk", prompt:n, take:"accept"\|"game"\|"again"}` | the DM, under `outsideCheck: "dm"` | then the waiting action's events, or `diceAsked` again |
+| `{type:"roll", prompt:n, lapse:true}` | **the server's clock only** | `diceLapsed {id,n,how:"game"\|"dm"}` |
+
+A question is sent as `diceAsked {id,n,to,ask}` to the DM and the player `to` names, and is the `prompt` of their view
+(`{ n, kind:"dice", roller, ... }`, `packages/rules/src/view-events.js`); others are sent a waiting notice or nothing.
+
+**The clock** (`diceclock.js`). A question put to a player waits `outsideWait` seconds, then the server applies the lapse with the
+DM's role and a mark of its own (`ctx.host`), which no message can set: a `lapse` sent by anyone, the DM included, is refused.
+`outsideLapse: "game"` rolls the die the game had set aside; `"dm"` hands the question to the DM. No clock runs for a question put
+to the DM or handed to them, while entered dice wait for the DM's word, or with `outsideWait: 0`. An answer drops it; a new
+question, an undo or redo, "Ask again" and a changed `outsideWait` start a full wait; a refused message and talk change nothing.
+The timer is kept nowhere: a table dropped from memory has none, and after that or a restart the wait starts in full when somebody
+sits down. A lapse is an undo step for the DM. The journal has no line for it: its file is ended there.
+
+To the DM and the player asked, and nobody else, the server sends the time left, after the update that carries the question:
+
+    { "t": "diceClock", "n": 3, "left": 60, "wait": 60 }
+
+`n` is the question's `prompt.n`; `left` (rounded up) and `wait` are seconds. It is sent once for each timer and again with every
+whole view (sitting down, `sync`), and is outside the numbering of updates. There is no "stopped" message: a countdown ends when
+the view no longer holds question `n` as open (no `prompt` with that `n`, or `sent: true` or `dm: true` on it; for the DM,
+`pending.ask.to` is `"dm"` or `pending.ask.answer` is set), or with `outsideWait: 0` in the settings.
+
 ### Legendary actions
 
 Design: `docs/specs/legendary.md`. With the table setting `legendaryWindows` on (on when absent since L4b; `false` turns it off), a pause

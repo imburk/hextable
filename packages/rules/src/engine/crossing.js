@@ -106,6 +106,7 @@ export const NOT_ACTING = new Set([
   'place', 'remove', 'reveal', 'setLight', 'condition', 'setHp', 'harm', 'mend', 'setAc', 'inspire',
   'rollHp', 'rerollHp', 'setSpeed', 'editCharacter', 'setSheet', 'refresh', 'levelUp', 'setSize', 'give',
   'bond', 'legendarySet', 'companion', 'rename',
+  'diceFrom',      // which dice a creature's controller rolls (outside dice, Decision 1): a choice about it, not the creature doing something
 ]);
 const acts = (action, who) => typeof action?.actor === 'string' && action.actor === who && !NOT_ACTING.has(action.type);
 

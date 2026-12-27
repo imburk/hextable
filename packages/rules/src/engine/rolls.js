@@ -15,7 +15,7 @@ import { canSee, COVER, coverOf, sees } from '../sight.js';
 import { canReact, INSPIRATION, instruction, reactionsOf, RESISTANCE } from '../reactions.js';
 import { bounded, breathOf, conditionDef, conditionName, conditionPhrase, finds, gathering, countsFor, healBarred, healsMax, immuneTo, incapacitated, lendCounted, modifiers, realState, speedOf, untrainedGear, wardName } from '../modifiers.js';
 import { derive } from '../derive.js';
-import { ask, askDM, castAbilOf, ownerOf, current, dying, fail, hostile, inFight, living, mod, resistLeft, rollDice, rolledOf, up } from './shared.js';
+import { ask, askDM, castAbilOf, contingent, ownerOf, current, dying, fail, hostile, inFight, living, mod, resistLeft, rollDice, rolledOf, rollFor, tagged, up } from './shared.js';
 import { baked, weaponKey } from '../imbue.js';
 import { srcOf } from '../homebrew.js';
 import { inHand } from '../weapons.js';
@@ -216,7 +216,7 @@ export const luckOf = (e) => (e?.feats ?? []).find((f) => f.lucky === true) ?? n
 export function d20(s, e, luck = null) {
   const r = die(s, 20), f = r === 1 ? luckOf(e) : null;
   if (!f) return r;
-  const now = die(s, 20);
+  const now = contingent(() => tagged({ name: f.name }, () => die(s, 20)));      // a die thrown only because the one before showed a 1: an outside roller is asked for it after that one (shared.js `tapDie`)
   luck?.push({ name: f.name, was: 1, now });
   return now;
 }
@@ -1053,7 +1053,7 @@ export function dealt(s, e, t, parts, sit, crit) {
       s.encounter.flags[`once:${x.key}`] = true;
     }
     const neg = typeof x.value === 'string' && x.value.startsWith('-');
-    const r = typeof x.value === 'string' ? roll(s, x.value.replace(/^[+-]/, ''), { crit }) : null;
+    const r = typeof x.value === 'string' ? tagged({ ...(x.name ? { name: x.name } : {}), ...(neg ? { neg: true } : {}) }, () => roll(s, x.value.replace(/^[+-]/, ''), { crit })) : null;      // named in a question put to an outside roller (shared.js `tagged`)
     const n = r ? r.total * (neg ? -1 : 1) : x.value;
     const dice = r ? (neg ? negate(r.dice) : r.dice) : [], bonus = r ? r.bonus * (neg ? -1 : 1) : x.value;
     if (x.types) out.push({ amount: Math.max(0, n), type: x.types.length > 1 ? bestType(s, t, x.types) : x.types[0], from: x.name, dice, bonus, by: e.id });
@@ -1474,6 +1474,9 @@ export const checkSit = (e, what, ability, proficient) => ({ target: e, ability,
 // cancels; in Dim Light too, whose Disadvantage it cancels). The answer then has `find: { ids, why, mode: 'adv' | 'normal', roll, total, dimTotal, rolls? }`: `ids` and `dimTotal` are the caller's to use and take off, the rest
 // is for the event. It is there whenever the searcher holds such a mark, whatever has become of the marked creature, and the second d20 is one the check rolls with or without the mark (Dim Light's, or its own Advantage or
 // Disadvantage), so neither the dice used nor what is shown tells where the marked creature is.
+// What a check is called in the question put to an outside roller ("Sleight of Hand check", "Strength check").
+const ABIL_WORDS = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
+const SKILL_WORDS = (id) => String(id).split('-').map((w) => (w === 'of' ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
 export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = [], offer = null) {
   const ability = what.ability ?? SKILLS[what.skill];
   // Whether the check uses one of its skill or tool proficiencies (Reliable Talent); a monster's listed skill bonus counts as one.
@@ -1490,12 +1493,20 @@ export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = [], off
   const marks = what.find === true ? finds(s, e, checkSit(e, what, ability, proficient)) : [], findMode = marks.length && !m.disadvantage.length ? 'adv' : 'normal';
   // Reliable Talent: each d20 under its `floor` counts as it.
   const luck = [], lift = (d) => (d !== null && m.floor !== null ? Math.max(d, m.floor) : d);
-  let raw1 = d20(s, e, luck), raw2 = mode === 'normal' && dimMode === 'normal' && findMode === 'normal' ? null : d20(s, e, luck);
+  // Outside dice (docs/specs/outside-dice.md, Decision 5; stage O1a): a check with an event of its own (`offer`) is put to a roller who rolls checks outside, in its own action. The second d20
+  // is asked for only where the check itself has Advantage or Disadvantage: one thrown for Dim Light (Search) or for a marked creature is never shown to the player, and asking for it would
+  // tell them the light counts against them or that the mark is read, so it stays the game's (`kept`). The question holds no DC.
+  let raw1, raw2, more;
+  const [, outside] = rollFor(s, e, 'check', { label: `${what.skill ? SKILL_WORDS(what.skill) : ABIL_WORDS[ability] ?? 'Ability'} check`, ev: offer?.ev ?? null, keep: mode === 'adv' ? 'high' : mode === 'dis' ? 'low' : null, bonus }, () => {
+    luck.length = 0;
+    raw1 = d20(s, e, luck);
+    raw2 = mode === 'normal' && dimMode === 'normal' && findMode === 'normal' ? null : mode === 'normal' ? tagged({ kept: true }, () => d20(s, e, luck)) : d20(s, e, luck);
+    more = rollDice(s, m.dice);
+  });
   let r1 = lift(raw1), r2 = lift(raw2);
   const floored = m.floor !== null && (raw1 < m.floor || (raw2 !== null && raw2 < m.floor));
   const pickOf = (md) => (md === 'adv' ? Math.max(r1, r2) : md === 'dis' ? Math.min(r1, r2) : r1);
   let r = pickOf(mode);
-  const more = rollDice(s, m.dice);
   // Heroic Inspiration (#1312): a failed check's d20 rerolled at once, before a die is added to it. The new d20 stands (Reliable Talent still lifts it).
   if (offer?.ev && (offer.secret || r + bonus + more.total < offer.dc) && e.inspired) {
     const pair = mode === 'normal' && findMode === 'adv' ? { why: [...new Set(marks.map((x) => x.name))] } : null;
@@ -1505,7 +1516,7 @@ export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = [], off
   if (m.used.length) useUp(s, [], m.used);
   // The dice are the faces rolled; `roll` is the d20 as it counts, and `floor.was` what it showed.
   const shown = pickOf(mode) === r1 ? raw1 : raw2;
-  return { roll: r, total: r + bonus + more.total, bonus, ...(luck.length ? { luck } : {}), dice: [...d20Faces(raw1, mode === 'normal' ? null : raw2, shown), ...more.dice], ...(floored ? { floor: { name: m.floorBy, value: m.floor, was: shown } } : {}), ...(mode === 'normal' ? {} : { rolls: [r1, r2], mode, why: mode === 'adv' ? m.advantage : m.disadvantage }), ...(more.extra.length ? { extra: more.extra } : {}),
+  return { roll: r, total: r + bonus + more.total, bonus, ...(luck.length ? { luck } : {}), dice: [...d20Faces(raw1, mode === 'normal' ? null : raw2, shown), ...more.dice], ...(floored ? { floor: { name: m.floorBy, value: m.floor, was: shown } } : {}), ...(mode === 'normal' ? {} : { rolls: [r1, r2], mode, why: mode === 'adv' ? m.advantage : m.disadvantage }), ...(more.extra.length ? { extra: more.extra } : {}), ...outside,
     ...(dimToo ? { dimTotal: pickOf(dimMode) + bonus + more.total } : {}),
     ...(marks.length ? { find: { ids: marks.map((x) => x.id), why: [...new Set(marks.map((x) => x.name))], mode: findMode, roll: pickOf(findMode), total: pickOf(findMode) + bonus + more.total, dimTotal: r1 + bonus + more.total, ...(findMode === 'adv' ? { rolls: [r1, r2] } : {}) } } : {}) };
 }

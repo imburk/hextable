@@ -38,7 +38,7 @@ import { CONTENT, SPELLS } from './content/index.js';
 import { handsFull, isUnarmed, steadiest } from './weapons.js';
 import { incapacitated, modifiers } from './modifiers.js';
 import { SIZES } from './content/schema.js';
-import { heroOfNobody, ownerOf, resistLeft, steering } from './engine/shared.js';
+import { diceAskedOf, heroOfNobody, outsideRule, ownerOf, resistLeft, steering } from './engine/shared.js';
 import { mayAskHit } from './hitchoices.js';
 import { mayAskLight } from './zones.js';
 
@@ -65,7 +65,8 @@ export const INSPIRATION = 'heroic-inspiration';
 
 // Actions the table may still take while an action waits for a reaction: the answer itself, and
 // what changes nothing the waiting action could depend on (talk, notes, handouts, seats).
-export const WHILE_WAITING = new Set(['react', 'say', 'ping', 'note', 'claim', 'release', 'handout', 'showHandout', 'hideHandout', 'removeHandout', 'askCheck']);
+// `roll` and `diceOk` answer a question for dice (docs/specs/outside-dice.md, Decision 4); `diceFrom` is not here: a choice of dice applies to the next question, never to one that waits.
+export const WHILE_WAITING = new Set(['react', 'roll', 'diceOk', 'say', 'ping', 'note', 'claim', 'release', 'handout', 'showHandout', 'hideHandout', 'removeHandout', 'askCheck']);
 
 // Which part a creature has in the question the table waits on (`s.pending`), for `release` (engine/dm.js; DEBT T278 (1), #1591). The waiting action is run again
 // from the start, as the person who sent it (`pending.ctx`), when the question is answered; that works only while that person still controls the creature the action
@@ -79,7 +80,7 @@ const leansOn = (s, x, e, depth = 0) => {
 export function questionOn(s, e) {
   const p = s.pending;
   if (!p) return { sent: false, asked: false };
-  return { sent: leansOn(s, p.action?.actor, e) || leansOn(s, p.action?.id, e), asked: leansOn(s, p.ask?.reactor, e) };
+  return { sent: leansOn(s, p.action?.actor, e) || leansOn(s, p.action?.id, e), asked: leansOn(s, p.ask?.kind === 'dice' ? p.ask.roller : p.ask?.reactor, e) };      // a dice question is put to its roller (outside dice)
 }
 
 // Actions the table may take while a window for legendary actions is open (docs/specs/legendary.md, Decision 3): nobody has a turn, so only what
@@ -233,7 +234,10 @@ export const mayAskLegendary = (s) => s.settings?.legendaryResistance !== false 
 export const mayAskInspired = (s) => Object.values(s.entities).some((e) => e.inspired && !e.dead && !e.object && ['ask', 'always'].includes(instruction(e, { id: INSPIRATION, options: ['never', 'ask', 'always'], dflt: 'never', dfltPlayer: 'ask' }, s)));
 // A zone whose caster picks its light (Conjure Celestial, #1395; zones.js `mayAskLight`): while one cast by a creature a player controls is up, an action may stop to ask that player which light.
 // A party character nobody has claimed (#1635, DEBT T278 (2); engine/shared.js `heroOfNobody`) counts for what was set to `ask` only: its defaults stay the DM's (`never`, `always`), so the DM is asked where it chose to be.
-export const mayAsk = (s) => mayAskHit(s) || mayAskLegendary(s) || mayAskInspired(s) || mayAskLight(s) || Object.values(s.entities).some((e) => !e.dead && !e.object
+// Outside dice (docs/specs/outside-dice.md, Decision 2, X5): at a table that allows them, a creature whose controller rolls some kind of roll outside could stop any action of
+// its own to ask for dice, so a copy is taken. With the rule `off` (the default) this is false at once: no extra copy, and nothing changes.
+export const mayAskDice = (s) => outsideRule(s) !== 'off' && Object.values(s.entities).some((e) => !e.dead && diceAskedOf(s, e) !== null);
+export const mayAsk = (s) => mayAskDice(s) || mayAskHit(s) || mayAskLegendary(s) || mayAskInspired(s) || mayAskLight(s) || Object.values(s.entities).some((e) => !e.dead && !e.object
   && ((ownerOf(s, e) && ((e.reactions && Object.values(e.reactions).includes('ask')) || reactionsOf(e).some((r) => r.dfltPlayer === 'ask' && !r.options.includes(e.reactions?.[r.id]))))
     || (heroOfNobody(s, e) && !!e.reactions && Object.values(e.reactions).includes('ask'))));
 
@@ -254,6 +258,13 @@ export function checkInstructions(e, set) {
 // Is a waiting reaction's record whole? (migrate.js, and nothing else trusts a saved one.)
 export function validPending(p) {
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  // A question for dice (docs/specs/outside-dice.md, "State"): `kind: 'dice'`, its roller, what the roll is for, the dice in order, and whom it is put to. A question with no `kind` is a reaction, as every older one is.
+  if (isObj(p) && isObj(p.ask) && p.ask.kind === 'dice') {
+    const q = p.ask, die_ = (x) => isObj(x) && Number.isInteger(x.n) && x.n > 0 && Number.isInteger(x.sides) && x.sides > 0;
+    return Number.isInteger(p.n) && isObj(p.action) && typeof p.action.type === 'string' && isObj(p.ctx) && typeof p.ctx.role === 'string' && Array.isArray(p.answers) && p.answers.every(isObj)
+      && typeof q.roller === 'string' && typeof q.rollKind === 'string' && typeof q.label === 'string' && Array.isArray(q.parts) && q.parts.length > 0 && q.parts.every(die_)
+      && typeof q.to === 'string' && Array.isArray(q.sofar) && (q.answer === undefined || (isObj(q.answer) && Array.isArray(q.answer.faces)));
+  }
   return isObj(p) && Number.isInteger(p.n) && isObj(p.action) && typeof p.action.type === 'string' && isObj(p.ctx) && typeof p.ctx.role === 'string'
     && Array.isArray(p.answers) && p.answers.every(isObj) && isObj(p.ask) && typeof p.ask.reactor === 'string' && typeof p.ask.trigger === 'string'
     && Array.isArray(p.ask.options) && p.ask.options.length > 0 && p.ask.options.every((o) => isObj(o) && typeof o.reaction === 'string');

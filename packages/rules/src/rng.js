@@ -61,7 +61,15 @@ export function rand(state) {
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
-export const die = (state, sides) => 1 + Math.floor(rand(state) * sides);
+// Outside dice (docs/specs/outside-dice.md, Decision 3): the game's die is always drawn, exactly as ever, and only then may a listener put
+// another face in its place. `TAP` is that listener: null but while the engine rolls for a creature whose controller rolls its own dice
+// (engine/shared.js `rollFor`), so every other roll is the plain draw it always was. `(sides, value) -> face`.
+let TAP = null;
+export const setTap = (fn) => { TAP = fn; };
+export const die = (state, sides) => { const value = 1 + Math.floor(rand(state) * sides); return TAP ? TAP(sides, value) : value; };
+// What a module below the engine (effects.js, which the content index imports, so it may not import the engine) calls to put a roll to an outside roller. engine/shared.js sets the
+// four when it loads (`rollFor`, `contingent`, `tagged`, `redraw`: see there); until then, and wherever nobody rolls outside, each only calls `fn` (or gives the die back).
+export const OUTSIDE = { rollFor: (s, roller, kind, opts, fn) => [fn(), {}], contingent: (fn) => fn(), tagged: (tag, fn) => fn(), redraw: (sides, value) => value };
 
 // The most dice one `roll` throws (after a Critical Hit doubles them), the most sides a die has and the most its flat part adds or takes off. A record's
 // dice are bounded at 999 of 999 and a flat part of 999 (schema.js `DICE`), so 1,998 is the most a checked record can ask; past any of them the roll is

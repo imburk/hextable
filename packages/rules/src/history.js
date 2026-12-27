@@ -328,14 +328,16 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     undo(state, ref) {
       const waiting = !!state.pending, asked = !!undos.at(-1)?.q;
       let out = step(undos, redos, state, ref);
-      if (out && (asked || !waiting) && state.pending && lastAsk() >= 0) {
+      // A question for dice (docs/specs/outside-dice.md, Decisions 4 and 7) is the exception: Undo of its answer gives the question back, waiting, and stops there (Redo puts the same answer
+      // back), since that is how the DM overrules an entered roll after the fact. Undo again takes back the step that asked it.
+      if (out && (asked || !waiting) && state.pending && state.pending.ask?.kind !== 'dice' && lastAsk() >= 0) {
         // Back to before the action, through the steps made while the question waited that left it alone (a note of the DM's; they come back one at a time with Redo, as every step does).
         // They are passed only where a step that asked lies below them: with the front of the chain trimmed away, the Undo stops on the question as it always did, and leaves them.
         // The players' line is that of the newest step of the chain that has one (the step that asked has none of its own: the answer's says what happened).
         const lines = [out.shown];
         while (state.pending && lastAsk() >= 0) { const to = lastAsk(); while (undos.length > to) { out = step(undos, redos, state, out.ref); lines.push(out.shown); } }
         const shown = lines.find((x) => x && x !== UNDO_PLAIN) ?? lines.find(Boolean) ?? null;
-        out = { ...out, shown, label: out.label.replace(/ \(waiting for .*'s reaction\)$/, '') };      // the action is undone whole: it is not "waiting" any more
+        out = { ...out, shown, label: out.label.replace(/ \(waiting for .*'s (?:reaction|dice)\)$/, '') };      // the action is undone whole: it is not "waiting" any more
       }
       return out;
     },
@@ -457,6 +459,7 @@ const ACTS = { dash: 'took the Dash action', disengage: 'took the Disengage acti
   editCharacter: 'was edited', setSize: 'changed size', give: 'had their gear changed', setHp: 'had their hit points set', harm: 'took damage', mend: 'was healed', setAc: 'had their Armor Class set', inspire: 'had Heroic Inspiration given or taken',
   condition: 'had a condition changed', place: 'was placed', remove: 'was removed', setLight: 'had their light changed', hide: 'tried to hide',
   feature: 'used a feature', stand: 'stood up', shortRest: 'took a Short Rest', setSheet: 'had their sheet set', rollHp: 'rolled Hit Points', rerollHp: 'rolled a Hit Point die again', rollAbilityScores: 'rolled ability scores', rerollAbilityScore: 'rolled an ability score again', levelUp: 'levelled up', respell: 'changed their spells', equip: 'put on or took off an item', shield: 'put a Shield away or took it up', wield: 'drew or stowed a weapon', attune: 'chose an item to attune to',
+  diceFrom: 'chose which dice they roll themselves',
   forgoMove: 'gave up their movement', drop: 'dropped something', pickUp: 'picked something up', escape: 'tried to escape a grapple', stabilize: 'tried to stabilize a creature' };
 
 // How a formation reads in a step's label (engine/world.js, SHAPES).
@@ -476,6 +479,17 @@ function describeStepOf(action, events, before, after) {
   // Players are told a creature's name as they see it: one not of the party in a form is the Beast (view.js, seenName).
   const seen = (id) => { const e = find(id); return e ? seenName(e) : 'Someone'; };
   const ev = (type) => events.find((e) => e.type === type);
+  if (action.type === 'roll' || action.type === 'diceOk') {
+    // An answer to a question for dice (docs/specs/outside-dice.md, "Actions"): named after the action that waited for it, with how the dice were got. Where the question still
+    // waits after it (the answer is held for the DM, the DM asked again, a lapse handed it to the DM), nothing has happened yet and players are told nothing.
+    const p = prior?.pending;
+    if (!p || p.ask?.kind !== 'dice') return finish('Dice were entered');
+    const who = real(p.ask.roller), what = p.ask.label, said = ev('diceAnswered'), lapsed = ev('diceLapsed');
+    if (after.pending?.n === p.n) return { label: lapsed ? `${who}'s roll for ${what} lapsed: the DM decides` : action.type === 'diceOk' ? `The DM asked ${who} to roll again for ${what}` : `${who} sent dice for ${what} (waiting for the DM)`, shown: null };
+    const inner = describeStep(p.action, events, { tree: { ...prior, pending: undefined } }, after);
+    const how = lapsed ? `${who}'s roll lapsed: the game's dice` : action.game === true || action.take === 'game' ? `${said?.by === 'dm' || action.type === 'diceOk' ? 'The DM' : who} used the game's dice for ${who}'s roll` : `${who} rolled for ${what} (outside)`;
+    return { ...inner, label: `${inner.label} (${how})` };
+  }
   if (action.type === 'react') {
     // An answer to a reaction carries on the action that waited for it, and is named after that.
     const p = prior?.pending;
@@ -702,6 +716,9 @@ function describeStepOf(action, events, before, after) {
   // An action that stopped to ask about a reaction did nothing yet: players are told nothing of it.
   const asked = events.find((e) => e.type === 'reactionAsked');
   if (asked) return { label: `${text} (waiting for ${real(asked.id)}'s reaction)`, ...told(null) };
+  // The same for an action that stopped to ask for dice (outside dice, Decision 4).
+  const dice = events.find((e) => e.type === 'diceAsked');
+  if (dice) return { label: `${text} (waiting for ${real(dice.id)}'s dice)`, ...told(null) };
   return { label: text, ...told(known && heard ? shown ?? null : null) };
   }
 }
