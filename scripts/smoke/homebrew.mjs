@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { sleep, scenario, wait, shown, waitShown, open, closeMenu, openTab, calm, panelTab, rowOf, spawnNear, spotsFor, seeded, stillInit, playSolo, ROOT, chip, chipPick, openMenu, tapDie } from './lib.mjs';
+import { sleep, scenario, wait, shown, waitShown, open, closeMenu, openTab, calm, panelTab, rowOf, spawnNear, spotsFor, seeded, stillInit, playSolo, ROOT, chip, chipPick, openMenu, tapDie, viewStill } from './lib.mjs';
 
 // ---------- homebrew packs, the client side (issue #404, docs/specs/homebrew.md, row B7) ----------
 // A DM hosts and a player joins on a second screen. The DM reads the sample pack in the pack manager and adds it, a bad file is refused locally and
@@ -1253,6 +1253,134 @@ export async function monsterMaker(browser, url, label, opts, tag) {
     } finally { await ctx.close(); }
   });
 }
+// ---------- the feat builder and the map object builder (issue #2225, docs/specs/homebrew.md, stage B13) ----------
+// In a solo game the DM makes a feat from a copy of an SRD one and gives it to a hero on the sheet, then makes a map object from a copy of a game object and places
+// it with the map editor. The same checks as the other builders: nothing past the edge, nothing under 44 px.
+const builderPage = (page, id) => ({
+  at: (path) => `#${id} [data-at="${path}"]`,
+  saved: () => page.evaluate(() => JSON.parse(localStorage.getItem('hextable.solo.packs') ?? 'null')),
+  fits: async (what) => {
+    const r = await page.evaluate((root) => {
+      const f = document.querySelector(`#${root} .sb-form`), wide = f.scrollWidth - f.clientWidth, W = innerWidth;
+      const low = [...document.querySelectorAll(`#${root} button, #${root} select, #${root} input:not([type=checkbox]), #${root} textarea, #${root} summary, #${root} .sb-check`)].filter((x) => x.offsetParent && x.checkVisibility() && (x.getBoundingClientRect().height < 43.5 || x.getBoundingClientRect().width < 43.5)).map((x) => x.textContent.slice(0, 30) || x.id);
+      const out = [...document.querySelectorAll(`#${root} *`)].filter((x) => x.offsetParent && x.checkVisibility() && x.getBoundingClientRect().right > W + 1).length;
+      const twice = [...document.querySelectorAll('[id]')].map((x) => x.id).filter((x, i, all) => all.indexOf(x) !== i);
+      return { wide, low, out, twice };
+    }, id);
+    if (r.wide > 0 || r.low.length || r.out || r.twice.length) throw new Error(`${what}: ${JSON.stringify(r)}`);
+  },
+});
+export async function featMaker(browser, url, label, opts, tag) {
+  await scenario(label, async (run) => {
+    const ctx = await browser.newContext(opts);
+    try {
+      await ctx.addInitScript(stillInit);
+      const page = await ctx.newPage(), { at, saved, fits } = builderPage(page, 'ft'), touch = !!opts.hasTouch;
+      run.watch(page);
+      const press = (sel) => (touch ? page.locator(sel).tap() : page.click(sel));
+      const banner = () => page.textContent('#ft-banner');
+      await run.do('the DM opens the form; Save on an empty form says what is missing and keeps nothing', async () => {
+        await open(page, url); await playSolo(page); await calm(page);
+        await openTab(page, 'dm'); await waitShown(page, '#ft-open'); await page.locator('#ft-open').scrollIntoViewIfNeeded(); await shot(page, `feat-tools-${tag}`);
+        await press('#ft-open'); await waitShown(page, '#ft');
+        await fits('the empty form'); await shot(page, `feat-empty-${tag}`);
+        await press('#ft-save');
+        const t = await page.$$eval('#ft .sb-err', (l) => l.filter((x) => !x.hidden).map((x) => x.textContent).join(' | '));
+        if (!/Name is empty/.test(t) || !/Description needs text/.test(t) || await saved()) throw new Error(t);
+      });
+      await run.do('an SRD feat is copied, named, given a prerequisite and saved', async () => {
+        await page.fill(at('copy.find'), 'skilled'); await press(at('copy.go'));
+        await page.fill(at('name'), 'Marsh Wrestler'); await page.selectOption(at('category'), 'origin');
+        await page.fill(at('prerequisite.abilities.min'), '11');
+        await press('#ft label:has-text("Strength")');
+        if ((await page.inputValue(at('prerequisite.level'))) !== '') throw new Error('one box wrote in the other');
+        if (/Not ready/.test(await banner())) throw new Error(`${await banner()} ${await page.textContent('#ft .sb-form')}`);
+        await page.selectOption('#ft [data-add="grants"]', 'ac');
+        if (!(await shown(page, '#ft-reading'))) await press('#ft-banner');
+        const t = await page.textContent('#ft-reading');
+        if (!t.includes('Prerequisite') || !t.includes('Armor Class')) throw new Error(t);
+        await fits('the reading'); await shot(page, `feat-reading-${tag}`);
+        if (await page.evaluate(() => getComputedStyle(document.querySelector('#ft .sb-main')).flexDirection === 'column')) await press('#ft-banner');
+        await page.$$eval('#ft details', (l) => l.forEach((d) => { d.open = true; }));
+        await fits('everything open'); await shot(page, `feat-open-${tag}`);
+        await press('#ft-save');
+        await wait(page, () => window.hextable.packs.built.includes('my-homebrew')).catch(async () => { throw new Error(await page.textContent('#ft .sb-dock')); });
+        const f = (await saved())?.[0]?.data.feats?.[0];
+        if (f?.name !== 'Marsh Wrestler' || f.category !== 'origin' || f.prerequisite.abilities.min !== 11 || f.prerequisite.level !== undefined || !f.id.startsWith('hb-my-homebrew-')) throw new Error(JSON.stringify(f));
+        if (!/Edit sheet, Feats/.test(await page.textContent('#ft .sb-note'))) throw new Error(await page.textContent('#ft .sb-note'));
+        await shot(page, `feat-saved-${tag}`);
+      });
+      await run.do('a hero takes it on the sheet', async () => {
+        await press('#ft .pm-close');
+        const hero = await page.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.side === 'party' && e.sheet).id);
+        await page.evaluate((id) => { const e = window.hextable.state.entities[id]; window.hextable.act({ type: 'setSheet', actor: id, sheet: { ...e.sheet, feats: [{ id: 'hb-my-homebrew-marsh-wrestler', at: 'background' }] } }); }, hero);
+        await wait(page, (id) => window.hextable.state.entities[id].sheet.feats?.some((f) => f.id === 'hb-my-homebrew-marsh-wrestler'), hero);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+export async function objectMaker(browser, url, label, opts, tag) {
+  await scenario(label, async (run) => {
+    const ctx = await browser.newContext(opts);
+    try {
+      await ctx.addInitScript(stillInit);
+      const page = await ctx.newPage(), { at, saved, fits } = builderPage(page, 'ob'), touch = !!opts.hasTouch;
+      run.watch(page);
+      const press = (sel) => (touch ? page.locator(sel).tap() : page.click(sel));
+      const banner = () => page.textContent('#ob-banner');
+      await run.do('the DM opens the form; Save on an empty form says what is missing and keeps nothing', async () => {
+        await open(page, url); await playSolo(page); await calm(page);
+        await openTab(page, 'dm'); await waitShown(page, '#ob-open'); await page.locator('#ob-open').scrollIntoViewIfNeeded();
+        await press('#ob-open'); await waitShown(page, '#ob');
+        await fits('the empty form'); await shot(page, `object-empty-${tag}`);
+        await press('#ob-save');
+        const t = await page.$$eval('#ob .sb-err', (l) => l.filter((x) => !x.hidden).map((x) => x.textContent).join(' | '));
+        if (!/Name is empty/.test(t) || !/Description needs text/.test(t) || await saved()) throw new Error(t);
+      });
+      await run.do('a game trap is copied, a state renamed, and it is saved', async () => {
+        await page.fill(at('copy.find'), 'pit trap'); await press(at('copy.go'));
+        await page.fill(at('name'), 'Bone Pit');
+        await page.fill(at('states[1].name'), 'glimpsed');
+        const words = await page.$eval(at('initial'), (s) => [...s.options].map((o) => o.textContent).join(','));
+        if (!words.includes('glimpsed')) throw new Error(`the list still says ${words}`);
+        await press('#ob [data-add="use"]'); await page.fill(at('use[1].name'), 'Peer in');
+        await page.fill(at('use[1].tells'), 'It is very deep.');
+        if (/Not ready/.test(await banner())) throw new Error(`${await banner()} ${await page.textContent('#ob .sb-form')}`);
+        if (!(await shown(page, '#ob-reading'))) await press('#ob-banner');
+        const t = await page.textContent('#ob-reading');
+        if (!t.includes('glimpsed') || !t.includes('Peer in')) throw new Error(t);
+        await fits('the reading'); await shot(page, `object-reading-${tag}`);
+        if (await page.evaluate(() => getComputedStyle(document.querySelector('#ob .sb-main')).flexDirection === 'column')) await press('#ob-banner');
+        await page.$$eval('#ob details', (l) => l.forEach((d) => { d.open = true; }));
+        await fits('everything open'); await shot(page, `object-open-${tag}`);
+        await press('#ob-save');
+        await wait(page, () => window.hextable.packs.built.includes('my-homebrew')).catch(async () => { throw new Error(await page.textContent('#ob .sb-dock')); });
+        const o = (await saved())?.[0]?.data.objects?.[0];
+        if (o?.name !== 'Bone Pit' || o.states.found?.name !== 'glimpsed' || o.use[1]?.id !== 'peer-in' || o.checked !== false) throw new Error(JSON.stringify(o));
+        await shot(page, `object-saved-${tag}`);
+      });
+      await run.do('the saved object is in the map editor\u2019s list, and a tap places it', async () => {
+        await press('#ob .pm-close');
+        const id = 'hb-my-homebrew-bone-pit';
+        await openMenu(page, 'dm/map'); await waitShown(page, '#dm-edit'); await press('#dm-edit');
+        await waitShown(page, '#editor'); await press('#editor [data-tool="object"]');
+        await page.selectOption('#ed-def', id);
+        await shot(page, `object-editor-${tag}`);
+        // A tap on a free hex in view, clear of the editor's bar and of the screen's edge.
+        await viewStill(page);
+        const pt = await page.evaluate(() => {
+          const S = window.hextable.state, R = window.hextable.R, level = S.map.levels.find((l) => l.z === 0), taken = new Set([...Object.values(S.entities).map((c) => `${c.pos.q},${c.pos.r}`), ...S.map.objects.map((o) => `${o.at.q},${o.at.r}`)]);
+          const free = Object.keys(level.tiles).filter((k) => !taken.has(k) && level.tiles[k].t !== 'water').map((k) => k.split(',').map(Number));
+          return free.map(([q, r]) => R.screenOf({ q, r, z: 0 })).find((p) => p && p.x > 20 && p.y > 80 && p.x < innerWidth - 20 && p.y < innerHeight - 20 && document.elementFromPoint(p.x, p.y)?.tagName === 'CANVAS') ?? null;
+        });
+        if (!pt) throw new Error('no free hex on screen');
+        if (touch) await page.touchscreen.tap(pt.x, pt.y); else await page.mouse.click(pt.x, pt.y);
+        await wait(page, (i) => window.hextable.state.map.objects.some((o) => o.def === i), id);
+        await calm(page); await shot(page, `object-placed-${tag}`);
+      });
+    } finally { await ctx.close(); }
+  });
+}
 // ---------- paste from an AI (issue #2190, docs/specs/homebrew.md, row B11) ----------
 // A DM in a solo game copies the instructions, pastes back what a model would reply (a code block with words around it), reads it, approves it, and changes one
 // number: the approval is void and the pack keeps what was approved. A bad reply lists the linter's sentences and has nothing to approve. The desktop run is given the
@@ -1348,6 +1476,10 @@ export default async (browser, url) => {
   await itemMaker(browser, url, 'the magic item builder: at desktop size', DESKTOP, 'desktop');
   await monsterMaker(browser, url, 'the monster builder: on a phone, with touch', PHONE, 'phone');
   await monsterMaker(browser, url, 'the monster builder: at desktop size', DESKTOP, 'desktop');
+  await featMaker(browser, url, 'the feat builder: on a phone, with touch', PHONE, 'phone');
+  await featMaker(browser, url, 'the feat builder: at desktop size', DESKTOP, 'desktop');
+  await objectMaker(browser, url, 'the map object builder: on a phone, with touch', PHONE, 'phone');
+  await objectMaker(browser, url, 'the map object builder: at desktop size', DESKTOP, 'desktop');
   await paster(browser, url, 'paste from an AI: on a phone, with touch', PHONE, 'phone');
   await paster(browser, url, 'paste from an AI: at desktop size', DESKTOP, 'desktop');
 };

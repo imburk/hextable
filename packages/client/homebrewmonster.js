@@ -9,7 +9,7 @@ import { loadPack } from './shared/content/registry.js';
 import { readEntry } from './shared/content/reader.js';
 import { CONTENT } from './shared/content/index.js';
 import { blankStep, finish, packWith, placeProblems, problemsOf, slugOf } from './homebrew.js';
-import { control, fieldsOf, holder, under } from './homebrewcards.js';
+import { control, fieldsOf, foldCard, holder, picker, spot, under } from './homebrewcards.js';
 
 // Read when first needed: probing the linter for a monster's shapes takes a fifth of a second, which no page should pay as it loads.
 let shapes = null;
@@ -290,47 +290,14 @@ const PLAIN = Object.freeze({
 
 // ---------- the sections ----------
 const folded = new WeakSet();      // the cards the DM closed
-let armedCopy = null;              // the copy tapped once over work that would be lost
-let picked = '', filter = '';      // the SRD monster chosen to copy
+const copyState = { find: '', picked: '', armed: null };      // the SRD monster chosen to copy
 
-function copying(e, ui) {
-  const s = el('section'), row = el('div', 'sb-grid'), all = srdList(); s.append(el('h3', '', 'Start from an SRD monster'));
-  const find = el('input'), sel = el('select'), fill = () => {
-    const q = filter.trim().toLowerCase(), hits = all.filter(([, n]) => n.toLowerCase().includes(q));
-    const opts = [Object.assign(el('option', '', hits.length ? `Choose one (${hits.length})\u2026` : 'None by that name'), { value: '' }),
-      ...hits.map(([id, n, cr]) => Object.assign(el('option', '', `${n} (CR ${ratingWords(cr)})`), { value: id }))];
-    if (sel.replaceChildren) sel.replaceChildren(...opts); else sel.append(...opts);      // the test's stand-in page only appends
-    if (hits.some(([id]) => id === picked)) sel.value = picked; else { sel.value = ''; if (q && hits.length === 1) sel.value = picked = hits[0][0]; }
-  };
-  find.type = 'search'; find.value = filter; find.autocomplete = 'off'; find.placeholder = 'Type part of its name'; find.dataset.at = 'copy.find'; find.id = 'mb-copy-find';
-  sel.dataset.at = 'copy.pick'; sel.id = 'mb-copy-pick';
-  find.oninput = () => { filter = find.value; fill(); };
-  sel.onchange = () => { picked = sel.value; armedCopy = null; go.textContent = 'Copy it into the form'; };
-  const field = (label, input) => { const box = el('div', 'sb-field'), l = el('label', '', label); l.htmlFor = input.id; box.append(l, input); return box; };
-  fill(); row.append(field('Find', find), field('Monster to copy', sel));
-  const sure = armedCopy?.entry === e && armedCopy.id === picked;
-  const go = button(sure ? 'Tap again' : 'Copy it into the form', () => {
-    if (!picked) return;
-    if (hasWork(e) && !(armedCopy?.entry === e && armedCopy.id === picked)) armedCopy = { id: picked, entry: e };
-    else { armedCopy = null; applyCopy(e, picked); ui.changed(); }
-    ui.redraw();
-  }, 'sb-small');
-  go.dataset.at = 'copy.go';
-  s.append(row, go, el('p', 'note', 'Fills in the form below; give it a name of its own. Nothing is saved until you press Save.'));
-  return s;
-}
+const copying = (e, ui) => picker(e, ui, copyState, {
+  prefix: 'mb', title: 'Start from an SRD monster', what: 'Monster to copy', hasWork, apply: applyCopy,
+  options: srdList().map(([id, n, cr]) => [id, n, `${n} (CR ${ratingWords(cr)})`]),
+});
 
-// A place for a sentence about a whole group of fields.
-function spot(ui, at, label) {
-  const err = el('p', 'sb-err'); err.hidden = true; err.setAttribute('role', 'status'); ui.fields.set(at, { label, err, input: null });
-  return err;
-}
-function card(obj, at, title, ui, kids, acts) {
-  const d = el('details', 'sb-card'), body = el('div', 'sb-card-body'), sum = el('summary', '', title), row = el('div', 'row sb-card-acts');
-  d.open = !folded.has(obj); d.ontoggle = () => (d.open ? folded.delete(obj) : folded.add(obj)); d.dataset.step = at;
-  row.append(...acts); body.append(...kids, spot(ui, at, title), row); d.append(sum, body);
-  return d;
-}
+const card = (obj, at, title, ui, kids, acts) => foldCard(folded, obj, at, title, ui, kids, acts);
 // Ticks over a closed list, kept in `obj[key]`. A list the entry must have stays, empty.
 function ticks(ui, obj, key, label, values, keep, words = {}) {
   const now = arr(obj[key]), all = [...new Set([...values, ...now])], box = el('div', 'sb-checks');
