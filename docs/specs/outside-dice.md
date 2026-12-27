@@ -993,11 +993,26 @@ line (Risks). An answer that is not for this roll at all is used up, as a reacti
 
 **Which rolls ask (X2).** Only a roll whose roller is the `actor` of the action that is running (or the `id` of `spendHitDie`): the attack roll of `rollToHit` with the dice modifiers
 add; a hit's damage, all of it in one question (`strikeDice`: the weapon, extras, Brutal Strike, Sneak Attack, `withHit` parts and what `dealt` adds, each named where it has a name);
-a spell's or a feature's damage step, once for an area (`sharedRolls` with `who`) or for each target; a healing or Temporary Hit Points step; `abilityCheck` wherever it has an event
+a spell's or a feature's damage step, once where the roll is shared by its targets or for each target (below); a healing or Temporary Hit Points step; `abilityCheck` wherever it has an event
 (the `check` action, Hide, Search, Study, an escape, a stabilize, a tool, a scroll); `secondWind`; a Hit Point Die a player spends. Kept on the game's dice, each for stage O1b or O1c
 unless said: every saving throw, Concentration and Death Saving Throws, Initiative, an Opportunity Attack and anything else rolled inside another's action, a reaction's own dice, a
 zone's or a glyph's damage on a later turn, Heroic Inspiration's new d20 and a die that turns a failure (`rescue`), the DM's `spend` of Hit Point Dice on a Short Rest (the DM's
 action), a strike at a wall (DEBT T468), falls, traps, Recharge, the travel and encounter tables, rolled Hit Points and ability scores.
+
+**A question hangs only on what the party knows of (review of #2233).** Whether a question is asked, when, for which dice and in which words must not change with a creature the
+party does not know of. So: (1) a roll for one target (an attack and its damage, a step's damage or healing for that target) is put to its roller only where the party knows of the
+target; for one it does not know of the game rolls, as a zone moved or walked onto a creature the DM hid does (`effects.js` `amount`, `asks`; `rollToHit`, `strikeDamage`). (2) A roll
+shared by every target (`sharedRolls`: an area, several named targets, a zone's turn) is made by the game when the run begins, as ever, and put to nobody then; it is put to its
+roller once, at the first target the party knows of, the dice it threw being the dice asked for (`redraw`), and the answer stands for every target after. A roll that lands on nobody
+the party knows of asks for nothing; one hidden creature among the targets changes nothing. So the caster of an area spell is asked after the first creature's save, not before.
+The tests are `outside-dice-hidden.test.js` and the twins `twin-outside-dice-zone.test.js` (alive, dead, gone; alone and beside a creature the party sees). A creature a cast
+reveals (the DM aims a hero's spell at one) is known by the time its damage is rolled, and is asked about as any.
+
+**Dice entered are used.** If the DM gives up a hero (`release`) while its own action, which the DM sent, waits for dice, the hero is nobody's when the answer comes: the faces
+entered are used all the same (`rollFor` reads an answer given for that creature whoever it is now), and the rolls after it in that action, being nobody's, are the game's.
+
+**`dice` is the creature's, not its sheet's:** it is carried over when a creature is remade from a sheet (`engine/sheets.js`, with `reactions`), so a new sheet, a level and a
+refresh keep it.
 
 **Search (rule 4).** `abilityCheck` asks for its second d20 only where the check itself has Advantage or Disadvantage. One thrown for Dim Light or for a marked creature (Hunter's
 Mark, `find`) is tagged `kept`: it is drawn from the seed as ever and is in no question.
@@ -1031,8 +1046,12 @@ questions cost about k + 1 times the action, as Decision 2 says. No extra copy i
 to stop. The test prints the figure (`outside-dice.test.js`, "k questions in one action").
 
 **A player's refusals tell nothing of a question put to the DM.** While the DM is asked for the dice of a creature of the DM's, a player's `roll` is refused as "No roll is waiting
-for dice.", whatever number it names, and any other action in the words of any waiting question ("waiting for a reaction"), never "for dice". That a question waits at all still
-shows, as a Legendary Resistance question does today (DEBT T468 (7)).
+for dice." and a `react` as "No reaction is waiting for an answer.", whatever number is named: the words used when nothing waits (`react` says so of any question for dice, to
+anyone: it is no reaction). Any other action is refused in the words of any waiting question ("waiting for a reaction"), never "for dice". That a question waits at all still
+shows there, as a Legendary Resistance question does today (DEBT T468 (7)).
+
+**The client.** No screen offers the rules or draws a question for dice (stage O3). The reaction card (`client/reactionprompt.js`) leaves one alone, for the asked player and on the
+DM's desk, where it would otherwise have read the question's missing options (`diceQuestion`; `client/test/reactionprompt-dice.test.js`).
 
 **A hidden creature's own roll** (under `everyone`) draws from the table's seed, entered or not, as every roll players are not sent does (DEBT T238). The twin burns the same die in
 its other worlds; that debt is not closed here.
