@@ -1773,6 +1773,17 @@ What was settled while building A11, where the spec was silent or two parts disa
 - **State.** No version bump: `s.world.atlases` and a route's `link` are new optional fields that a game without a module's world never has.
 - **Not built in A11** (DEBT T465; **the stage is not done until the first of these is**): a parked module map holding a delta instead of the whole map (it is parked whole, as any place); a Begin that goes through the atlas (the start scene, the start encounters and the clock come with Begin, not with an arrival from the atlas: the DM stages a place's encounters from the panel); solo; the client's panel and dialog; `prep` of `world/nodes/<id>`; an edition update's rebase of the DM's drawings on a module's places beyond what `carryEdits` keeps.
 
+### Build notes: A16 (what a library needs of a module, #2224)
+
+What was settled while building A16, where the spec was silent or two parts disagreed. Each is the build's choice, open to the owner.
+
+- **The verdict.** `libraryProblems(unpacked)` (`adventure.js`, pure) returns one sentence for each thing that stops sharing, `[]` when nothing does. It never throws and reads no packs of a table, so the game and a library get the same answer. It is not the linter: a library runs `lintAdventure` too.
+- **The statement** that the words and pictures are the author's own or openly licensed is `content: 'srd-only'` (Decision 9 already reads it so); no new field. `private` and a missing marking have a sentence each.
+- **The licence block:** `name` one of `SHARED_LICENCES`, `attribution` not blank, `srd` exactly the SRD's sentence.
+- **Homebrew:** a carried pack; else a pack named in `needs.homebrew`, or an `hb-` id as a whole string anywhere in the data.
+- **Not checked:** who wrote the words or drew the pictures, the names used, `module.by` (the moniker is the service's), missing pictures of a lean copy (the service's, at upload).
+- **The dialog** is Save as module's (the issue's words; Decision 9 says the import dialog, which is not changed): `shareLines` under the saved file's lines. Since A9 writes `private` and `all-rights-reserved` and the form asks for no licence, it always lists reasons there today (DEBT T466).
+
 ## Hostile file tests
 
 Each is a test in `modulezip.test.js`, `adventure.test.js` or the server's tests.

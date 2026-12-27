@@ -2290,5 +2290,18 @@
     ],
     "smoke": [],
     "why": "#2222: a module's world joins the table's atlas as `<alias>/<id>` beside the world pack and other modules, a link is a route between two modules, and a place the party has not been to reaches no player (twin-module-atlas)"
+  },
+  {
+    "when": [
+      "packages/client/adventureexport.js",
+      "packages/rules/src/adventure.js"
+    ],
+    "tests": [
+      "packages/rules/test/adventureexport.test.js"
+    ],
+    "smoke": [
+      "adventure"
+    ],
+    "why": "Save as module (A9) builds a module and its form says whether it could be shared (A16, #2224); its unit test and the adventure smoke pass's save scenario are the only things that run it"
   }
 ]
