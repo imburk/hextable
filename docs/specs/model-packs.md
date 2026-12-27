@@ -254,8 +254,9 @@ The rest of the body follows the weapon. It is drawing only: the rules and the s
   each hand is as before. It goes by the clip's own name, on a phone too.
 - **`stances`** is a table on a model: `{ long?, longShield?, one?, two? }`, each `{ idle?, walk?, run?, except? }`, the clips from the model's file or its `moves` file. The line (`handslots.js`, `stanceOf`): a weapon in each hand
   `two`; a spear or trident with a Shield `longShield`; a quarterstaff, glaive, halberd, spear, trident, pike, lance, bow, light or heavy crossbow, musket, greatsword, greataxe, greatclub or maul `long`; any other weapon
-  (a hand crossbow too), or bare hands, `one`. `except` is a list of weapon ids (the weapon a magic one is made from) that keep the ordinary clips; on `two` either hand's weapon counts. A missing line, a missing beat and a clip
-  the figure does not have (yet) play the ordinary clip: a missing `longShield` does not fall to `long`, so a pack that wants that writes the same names twice. A phone keeps the ordinary three. A figure whose hands a viewer
+  (a hand crossbow too), or bare hands, `one`. `except` is a list of weapon ids (the weapon a magic one is made from) that keep the ordinary clips; on `two` either hand's weapon counts. A model with no `longShield` line uses its `long` line, and one
+  with no `two` line its `one` line, `except` and all. Any other missing line, a missing beat (also in a line that is there: it takes nothing from another line) and a clip
+  the figure does not have (yet) play the ordinary clip. A phone keeps the ordinary three. A figure whose hands a viewer
   is not told of (`sidesOf` answers null) keeps the ordinary clips.
 - **`"*"`** in a model's own `attacks` (never the pack's) is the line for an attack that names no weapon: a stat block's "Slam". A spell attack roll names none either, and so does a weapon a viewer is not told of
   (a foe's "Sun Blade"), so those play it too.

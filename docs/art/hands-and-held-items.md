@@ -122,7 +122,7 @@ A model may name other clips to stand, walk and run with, from its own file or i
 | `one` | any other weapon (a hand crossbow too), or nothing, with or without a Shield |
 | `two` | a weapon in each hand |
 
-`except` lists weapons that keep the ordinary clips. What is missing plays the ordinary clip: without `longShield`, a spear with a Shield does not use `long`, so write the same clips twice if you want that.
+`except` lists weapons that keep the ordinary clips. Without a `longShield` line a spear or trident with a Shield uses `long`, and without a `two` line a weapon in each hand uses `one`. Anything else that is missing, a clip left out of a line too, plays the ordinary clip.
 
 ## Check before sending
 

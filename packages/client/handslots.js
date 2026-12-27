@@ -71,12 +71,16 @@ export function swingSides(e, sides, ev, drew = null) {
 // Weapons that are long to stand and walk with (the pack's art side: a staff, a polearm, a spear, a bow, a great weapon). A hand crossbow is not one.
 const LONG = new Set(['quarterstaff', 'glaive', 'halberd', 'spear', 'trident', 'pike', 'lance', 'shortbow', 'longbow', 'light-crossbow', 'heavy-crossbow', 'musket', 'greatsword', 'greataxe', 'greatclub', 'maul']);
 
+// The line that serves where a model has none of its own for the case.
+const INSTEAD = { longShield: 'long', two: 'one' };
+
 // Which line of a model's `stances`: a weapon in each hand `two`; a spear or trident with a Shield `longShield`; another long weapon `long`; any other weapon, or bare hands, `one`.
-// null where the hands are not told (`sides` null), the model has no such line, or the line leaves out a weapon held (`except`).
+// A model with no `longShield` line uses its `long`, one with no `two` line its `one`. null where the hands are not told (`sides` null), the model has no such line,
+// or the line leaves out a weapon held (`except`).
 export function stanceOf(stances, e, sides) {
   if (!stances || !sides) return null;
   const held = [sides.r, sides.l].filter((s) => s?.kind === 'weapon').map((s) => itemKeys(e, s).at(-1));
   const which = held.length === 2 ? 'two' : !LONG.has(held[0]) ? 'one' : (held[0] === 'spear' || held[0] === 'trident') && sides.l?.kind === 'shield' ? 'longShield' : 'long';
-  const line = Object.hasOwn(stances, which) ? stances[which] : null;
+  const line = Object.hasOwn(stances, which) ? stances[which] : Object.hasOwn(stances, INSTEAD[which] ?? '') ? stances[INSTEAD[which]] : null;
   return line && !held.some((w) => line.except?.includes(w)) ? line : null;
 }

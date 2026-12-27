@@ -40,6 +40,17 @@ test('the stance line for what is in the hands', () => {
   assert.equal(stanceOf({ long: { idle: 'x', except: ['greatsword'] } }, e, sidesOf(e)), null, 'left out: the ordinary clips');
   assert.equal(stanceOf({ one: { idle: 'x' } }, e, sidesOf(e)), null, 'no line');
   assert.equal(stanceOf(undefined, e, sidesOf(e)), null);
+  // A missing `longShield` uses `long`, a missing `two` uses `one`; no other line stands in, and a line that is there takes nothing from another.
+  const few = { long: { idle: 'long', except: ['trident'] }, one: { idle: 'one', except: ['dagger'] } };
+  const spear = hero(['spear'], { shield: true }), pair = hero(['longsword', 'shortbow']), left = hero(['longsword', 'dagger']);
+  assert.equal(stanceOf(few, spear, sidesOf(spear)).idle, 'long', 'no longShield line');
+  assert.equal(stanceOf(few, pair, sidesOf(pair)).idle, 'one', 'no two line');
+  assert.equal(stanceOf(few, left, sidesOf(left)), null, "the line used instead keeps its `except`");
+  assert.equal(stanceOf({ ...few, longShield: {} }, spear, sidesOf(spear)).idle, undefined, 'its own line, though empty');
+  assert.equal(stanceOf({ one: { idle: 'one' } }, spear, sidesOf(spear)), null, '`longShield` does not go on to `one`');
+  assert.equal(stanceOf({ long: { idle: 'long' } }, pair, sidesOf(pair)), null, '`two` does not use `long`');
+  const great = hero(['greatsword']);
+  assert.equal(stanceOf({ one: { idle: 'one' } }, great, sidesOf(great)), null, '`long` has no stand-in');
   const magic = { side: 'party', hands: ['item-i1'], attacks: [rec('spear', 'item-i1')], sheet: { items: [{ id: 'i1', item: 'weapon-plus-1' }] } };
   assert.equal(stanceOf(all, magic, sidesOf(magic)).idle, 'long', 'a magic weapon is the one it is made from');
 });
