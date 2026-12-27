@@ -4,13 +4,14 @@
 //                                       Pure: no page, no files. The pictures' lines are filled in by `buildModule`.
 //   buildModule(state, meta, opts)      the whole file: the pictures read, the hashes written, the module checked as any module is
 //                                       and begun once in a game that is thrown away: { ok, bytes, filename, ... } | { ok: false, problems }
+//   shareLines(made)                    "This module could be shared", or the reasons it could not (`libraryProblems`, A16)
 //   openSaveModule(ctx)                 the short form on the DM's screen, and the download. A player is never offered it.
 //
 // What goes in: the map in play (its edits, without `seen` or any other record of play), every handout (not shown to anybody), the
 // scene there is with its people, the hidden creatures as encounters by the region they stand in, the table's settings, the clock
 // (the light is the map's own) and the DM's read-aloud and notes. Nothing else: no characters, no parked places, no history.
 // What the module cannot hold is said in `left`, never dropped quietly.
-import { ADVENTURE_FORMAT, ADVENTURE_V, lintAdventure, pictureType, refusal, startAdventure } from './shared/adventure.js';
+import { ADVENTURE_FORMAT, ADVENTURE_V, libraryProblems, lintAdventure, pictureType, refusal, startAdventure } from './shared/adventure.js';
 import { CONTENT } from './shared/content/index.js';
 import { SETTINGS } from './shared/engine.js';
 import { col } from './shared/grid.js';
@@ -225,6 +226,12 @@ export async function buildModule(state, meta, opts = {}) {
   }
 }
 
+// What the form says about sharing the module it has just made (Decision 9): a verdict only; nothing is sent anywhere.
+export function shareLines(made) {
+  const why = libraryProblems(made);
+  return why.length ? ['This module could not be shared as it is:', ...why] : ['This module could be shared.'];
+}
+
 // ---------- the page ----------
 // A table picture's bytes. The page's rules (connect-src) let no script fetch a blob: address, so the picture is drawn and saved
 // again in its own kind (WebP when that would be over a module's 5 MB for a picture).
@@ -300,7 +307,7 @@ export function openSaveModule(ctx) {
     if (!made.ok) return say(['Not saved.', ...made.problems]);
     download(made.bytes, made.filename);
     close.textContent = 'Close';
-    say([`Saved as ${made.filename}: ${made.holds}`, ...made.left]);
+    say([`Saved as ${made.filename}: ${made.holds}`, ...made.left, ...shareLines(made)]);
   };
   form.elements.title.focus();
 }
