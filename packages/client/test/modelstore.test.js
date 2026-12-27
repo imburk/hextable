@@ -128,3 +128,12 @@ test('the record a saved table or an export names is the same hash as the server
   await other.load(await zipOf({ ...PACK, rigs: undefined, models: { knight: { file: 'mage.glb' } }, byId: { wolf: 'knight' }, byType: {} }, { 'mage.glb': MAGE }));
   assert.notEqual(S.recordOf(await other.manifest()).hash, mine.hash);
 });
+
+// #2237: the DM's own pack is given longer to unpack than a module from anyone (the zip reader's 60 s), since the page draws while it loads.
+test('a pack is unpacked under the store\'s own time limit, five minutes', async () => {
+  let given = null;
+  const store = S.modelStore({ backend: S.memoryBackend(), persist: false, readZip: async (file, opts) => { given = opts.timeLimitMs; return { ok: false, problems: ['stopped here'] }; } });
+  await store.load(new Uint8Array(1));
+  assert.equal(given, S.UNPACK_MS);
+  assert.equal(S.UNPACK_MS, 300000);
+});

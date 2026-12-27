@@ -17,6 +17,9 @@
 import { MODEL_LIMITS, lintGlb, lintManifest, packReport, packHash, withHashes } from './shared/modelpack.js';
 
 const HEX64 = /^[0-9a-f]{64}$/;
+// How long a pack may take to unpack, check and keep, in place of the zip reader's 60 seconds for a module (#2237): it is the DM's own file on the DM's own device, its sizes
+// and ratios are bounded, and a page that is drawing at the same time (slowly, in software) has been seen to need more than a minute.
+export const UNPACK_MS = 300000;
 const NO_STORAGE = 'This browser will not keep model files here (a private window or blocked site data). The game plays on without the pack.';
 const FULL = 'This browser has no room left for the model files. Free some space and load the pack again; the game plays on without it.';
 
@@ -92,6 +95,7 @@ export function modelStore({ backend, readZip, hash = sha256Hex, persist = true 
     let r;
     try {
       r = await zip(file, {
+        timeLimitMs: UNPACK_MS,
         checkManifest: (m) => lintManifest(m, MODEL_LIMITS).problems,
         async onFile(name, u8) {
           const lint = lintGlb(u8, MODEL_LIMITS);
