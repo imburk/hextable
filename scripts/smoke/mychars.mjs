@@ -4,6 +4,8 @@ import { validate } from '../../packages/rules/src/derive.js';
 import { rollScores } from '../../packages/rules/src/scores.js';
 import { keyedRng } from '../../packages/rules/src/rng.js';
 import { CONTENT } from '../../packages/rules/src/content/index.js';
+import { makeBlock, signBlock, sheetHash, keyIdOf } from '../../packages/rules/src/lineage.js';
+import { xpFor } from '../../packages/rules/src/rewards.js';
 
 // ---------- My characters and the lobby's party step (docs/specs/portable-characters.md, "Build note: My characters", issue #308) ----------
 // At 1280x800 and at 390x844 with touch, on hexes and on squares, from the lobby: the party step offers 1 to 6 places, each a starter or one of
@@ -12,6 +14,16 @@ import { CONTENT } from '../../packages/rules/src/content/index.js';
 // a file that fails says why and changes nothing; a browser whose storage throws still plays. SMOKE_SHOTS=<dir> saves screenshots.
 
 const KEY = 'hextable.characters';
+
+// The same character with a history: created at level 1, joined, grown to its level at a table of a server this device does not know.
+async function withHistory(o) {
+  const k = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
+  const pub = Buffer.from(await crypto.subtle.exportKey('raw', k.publicKey)).toString('base64'), id = await keyIdOf(pub), cid = 'SIGNEDSIGNEDSIGNED0001';
+  const top = o.sheet.level, entries = [{ kind: 'joined', level: 1, xp: 0, from: 'none', adjusted: 0 }];
+  for (let n = 1; n < top; n++) entries.push({ kind: 'levelUp', from: n, to: n + 1, class: o.sheet.class, xp: xpFor(n + 1), basis: 'xp' });
+  const block = await signBlock(makeBlock({ cid, tid: 'table-000001', at: '2026-11-20', keyId: id, entries, head: { level: top, xp: 0, sheetHash: sheetHash(o.sheet) } }), k.privateKey);
+  return { ...o, cid, born: { level: 1, how: 'built', by: 'self' }, edits: [], blocks: [block], keys: { [id]: pub } };
+}
 const text = (page, sel) => page.$eval(sel, (e) => e.textContent.trim());
 const stored = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '[]'), KEY);
 const inView = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s), r = e.getBoundingClientRect(); return r.width > 0 && r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1; }, sel);
@@ -228,6 +240,26 @@ async function pass(browser, url, label, opts, grid) {
             if ((await stored(two)).length !== 1) throw new Error(`${name} changed the list`);
           }
           await shot('5-bad-file', two);
+        });
+        await run.do('the level meter: a file with a history and one without, 20 segments each, in every theme, with no sideways scroll (#2235)', async () => {
+          await imp('grown.json', JSON.stringify(await withHistory(JSON.parse(exported))));
+          await wait(two, () => document.querySelectorAll('#mc-list .lm-bar').length === 2);
+          const [made, grown] = await two.$$eval('#mc-list .mc-row .lm', (m) => m.map((x) => ({ summary: x.querySelector('.lm-summary').textContent, notch: x.querySelector('.lm-notch')?.dataset.level,
+            segs: x.querySelectorAll('.lm-bar > .lm-seg').length, kinds: [...x.querySelectorAll('.lm-legend .lm-words')].map((w) => w.textContent), details: !!x.querySelector('details') })));
+          if (made.segs !== 20 || made.notch !== '3' || made.summary !== 'The player says it was created at level 3.' || made.details) throw new Error(`no history: ${JSON.stringify(made)}`);
+          if (grown.segs !== 20 || grown.notch !== '1' || !/created at level 1\. Grown through 1 table\. 2 levels signed by a server nobody here knows\./.test(grown.summary) || !grown.details) throw new Error(`history: ${JSON.stringify(grown)}`);
+          if (!grown.kinds.includes('Signed by a server nobody here knows: levels 2 to 3')) throw new Error(`legend: ${grown.kinds}`);
+          await two.click('#mc-list .lm-details > summary');
+          for (const theme of ['classic', 'sunlit', 'pocket']) {
+            await two.evaluate((t) => localStorage.setItem('hextable.theme', JSON.stringify(t)), theme);
+            await two.reload(); await waitShown(two, '#lobby');
+            await two.click('#lobby-party > summary'); await two.click('#lobby-mychars'); await waitShown(two, '#mychars');
+            await wait(two, () => document.querySelectorAll('#mc-list .lm-bar').length === 2);
+            await two.click('#mc-list .lm-details > summary');
+            if (!(await noSideways(two, '#mychars')) || !(await noSideways(two, '#mychars .mc-row:last-child'))) throw new Error(`${theme}: it scrolls sideways`);
+            await two.$eval('#mc-list', (e) => e.scrollIntoView());
+            await shot(`6-meter-${theme}`, two);
+          }
         });
         await run.do('a browser whose storage throws still shows the lobby and starts a solo game with the starters', async () => {
           const ctx3 = await browser.newContext(opts);
