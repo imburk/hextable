@@ -1523,7 +1523,8 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   // its own action. What follows the roll (Heroic Inspiration's new d20, a die that turns a miss: `rescue`) stays on the game's dice until stage O1b and the prompts spec.
   const luck = [];
   let r1, r2, more;
-  const [, outside] = rollFor(s, e, 'attack', { label: `${atk.name} attack`, ev, keep: mode === 'adv' ? 'high' : mode === 'dis' ? 'low' : null, bonus: atk.bonus + add, ...(unknown(s, t) ? {} : { against: t.id }) }, () => {
+  // Never against a target the party does not know of (a hero the DM sends at one): the question would tell its player that something is there.
+  const [, outside] = rollFor(s, unknown(s, t) ? null : e, 'attack', { label: `${atk.name} attack`, ev, keep: mode === 'adv' ? 'high' : mode === 'dis' ? 'low' : null, bonus: atk.bonus + add, against: t.id }, () => {
     r1 = d20(s, e, luck); r2 = mode === 'normal' ? null : d20(s, e, luck);
     more = rollDice(s, dice);
   });
@@ -2019,7 +2020,7 @@ function strikeDamage(s, e, t, atk, h, casts, ev) {
   // Outside dice (docs/specs/outside-dice.md, Decision 5; stage O1a): everything the hit rolls is one question to an attacker who rolls its own damage, in its own action: the weapon's dice,
   // every extra part and what its features add (`dealtHit`), the dice already doubled on a Critical Hit. `strikeDice` throws them and asks no one; the damage lands after it.
   const unarmed = isUnarmed(atk);
-  const [d, outside] = rollFor(s, e, 'damage', { label: `${atk.name} damage`, ev, crit, bonus: (x) => x.parts.reduce((n, p) => n + (p.bonus ?? 0), 0), ...(unknown(s, t) ? {} : { against: t.id }) }, () => strikeDice(s, e, t, atk, h, casts, ev, unarmed));
+  const [d, outside] = rollFor(s, unknown(s, t) ? null : e, 'damage', { label: `${atk.name} damage`, ev, crit, bonus: (x) => x.parts.reduce((n, p) => n + (p.bonus ?? 0), 0), against: t.id }, () => strikeDice(s, e, t, atk, h, casts, ev, unarmed));      // as the attack roll: not against a target the party does not know of
   if (outside.outside) for (const p of d.parts) if (p.dice?.length) p.outside = outside.outside;
   damage(s, t, d.parts, null, ev, { crit, ...(cut ? { cut } : {}), source: { weapon: !atk.spell && !unarmed, magical: !!atk.spell || atk.magic === true || !!atk.imbued?.length } });
   return { paid: d.paid, sneakLost: d.sneakLost, sneakOwed: d.sneakOwed };
@@ -2447,4 +2448,4 @@ function stepFall(s, t, feet, ev, into = null, from = null, sent = false) {
   }
   return out;
 }
-export const KIT = { nextHit: nextHitArm, endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, weaponAttack, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };
+export const KIT = { unknown, nextHit: nextHitArm, endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, weaponAttack, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };

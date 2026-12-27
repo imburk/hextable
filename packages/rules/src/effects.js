@@ -12,7 +12,7 @@
 import { BRANCHES, COLOURS, SIZES, SPELL_KINDS, SPELL_ROLLS, STEPS } from './content/schema.js';
 import { OUTSIDE, roll } from './rng.js';
 // Outside dice (docs/specs/outside-dice.md): the engine's `rollFor` and `contingent` (engine/shared.js), reached through rng.js so that this file imports nothing of the engine.
-const rollFor = (...args) => OUTSIDE.rollFor(...args), contingent = (fn) => OUTSIDE.contingent(fn);
+const rollFor = (...args) => OUTSIDE.rollFor(...args), contingent = (fn) => OUTSIDE.contingent(fn), redraw = (sides, value) => OUTSIDE.redraw(sides, value);
 import { srcOf } from './homebrew.js';
 // A save names the creature whose DC it is (`by`), so that `view-events.js` can leave a creature the party does not know of out of what a player is sent (DEBT T332, T333).
 // Not where a thing on the map sets it off (`src.object`: a glyph's rune or its Sphere): that DC is the glyph's, as it is for a creature of any kind that stepped on it, and `view-events.js` keeps it.
@@ -566,15 +566,12 @@ function sideTag(f, t, tag) {
   return f.src.sides[t.id] === (tag === 'target.ally' ? 'ally' : 'enemy');
 }
 
-// `who` ({ roller, name, ev }; outside dice, Decision 5: "a spell's damage rolled once for an area: asked of the caster, once"): the caster whose own cast rolls them, the spell's name and the
-// action's events. Each step's roll is one question, and its faces go on every target's event with the mark. Left out (a zone's turn, a glyph, a trap: nobody's own action), the game rolls.
-export function sharedRolls(s, steps, max = false, who = null) {
+// Outside dice (docs/specs/outside-dice.md, Decision 5: "a spell's damage rolled once for an area: asked of the caster, once"): the game makes this roll, as ever, and puts it to
+// nobody here. It is put to its roller, once, when it first lands on a creature the party knows of (the damage step, `amount`): so a creature the party does not know of, alone or beside
+// others, neither makes a question nor takes one away, and a roll that lands on nobody asks for nothing.
+export function sharedRolls(s, steps, max = false) {
   const shared = {};
-  walk(steps, (step, at, inAttack) => {
-    if (!('damage' in step) || inAttack || typeof step.times === 'string') return;      // a count of dice is each creature's own (rollDamage)
-    const [r, outside] = rollFor(s, who?.roller ?? null, 'damage', { label: `${who?.name ?? 'Spell'} damage`, ev: who?.ev ?? null, bonus: (x) => x.bonus }, () => rollDamage(s, step, false, max));
-    shared[at] = outside.outside ? { ...r, outside: outside.outside } : r;
-  });
+  walk(steps, (step, at, inAttack) => { if ('damage' in step && !inAttack && typeof step.times !== 'string') shared[at] = rollDamage(s, step, false, max); });      // a count of dice is each creature's own (rollDamage)
   return shared;
 }
 
@@ -1002,10 +999,23 @@ function exec(s, ev, kit, f, step, at) {
     // `src.max`: dice at their highest (Overchannel). `src.empower`: a number added to one damage roll,
     // the step at `path` (and with `n`, only for that target: one ray of several), once (Empowered
     // Evocation); a shared roll had it added when it was rolled (engine/casting.js).
+    // May this target's roll be put to an outside roller? Only where the party knows of the target (outside dice, review points 5 and 6).
+    const asks = !!e && !!kit.unknown && !kit.unknown(s, t);
     const amount = (st, path) => { let r0 = f.shared?.[path];
+      // A roll shared by everyone it lands on, made by the game when the run began and put to nobody then (`sharedRolls`): at the first target the party knows of it is put
+      // to its roller, the dice it threw being the dice asked for, and the answer stands for every target after. So whether a question is asked, when, and for which dice hangs on the
+      // creatures the party knows of alone: one it does not know of, alone or beside them, changes none of it.
+      if (r0 !== undefined && typeof r0 === 'object' && !r0.outside && asks && r0.dice?.some((d) => !d.max)) {
+        const [dice, outside] = rollFor(s, e, 'damage', { label: `${f.src.name ?? 'Spell'} damage`, ev, bonus: r0.bonus }, () => r0.dice.map((d) => (d.max ? d : { ...d, value: redraw(d.sides, d.value) })));
+        if (outside.outside) {
+          const sum = (ds) => ds.reduce((n, d) => n + d.value, 0);
+          r0 = f.shared[path] = { ...r0, dice, total: Math.max(0, r0.total + sum(dice) - sum(r0.dice)), outside: outside.outside };
+        }
+      }
       if (r0 === undefined) {
         // Outside dice (Decision 5; stage O1a): damage a step rolls for one target is its caster's to roll, where the caster rolls damage outside and this is its own action.
-        const [x, outside] = rollFor(s, e ?? null, 'damage', { label: `${f.src.name ?? 'Spell'} damage`, ev, crit: !!f.crit, bonus: (y) => y.bonus }, () => rollDamage(s, st, !!f.crit, !!f.src.max, Math.max(0, f.src.healMod ?? 0)));
+        // Never for a target the party does not know of (`asks`): a question for dice would tell the player something is there (a zone moved or walked onto a creature the DM hid).
+        const [x, outside] = rollFor(s, asks ? e : null, 'damage', { label: `${f.src.name ?? 'Spell'} damage`, ev, crit: !!f.crit, bonus: (y) => y.bonus }, () => rollDamage(s, st, !!f.crit, !!f.src.max, Math.max(0, f.src.healMod ?? 0)));
         r0 = outside.outside ? { ...x, outside: outside.outside } : x;
         const emp = f.src.empower;
         if (emp && !emp.done && emp.path === path && (emp.n === undefined || emp.n === f.n)) { emp.done = true; r0 = { ...r0, total: r0.total + emp.add, bonus: r0.bonus + emp.add }; ev.push({ type: 'note', id: f.actor, text: `${emp.name}: +${emp.add} damage` }); }
@@ -1089,9 +1099,9 @@ function exec(s, ev, kit, f, step, at) {
   if (kind === 'heal' || kind === 'tempHp') {
     // `src.maxTemp`: Temporary Hit Point dice at their highest, none rolled (Fiendish Vigor).
     spend('dice', diceIn(step[kind]));
-    // Outside dice (Decision 5; stage O1a): healing and Temporary Hit Points a step rolls are its caster's to roll (kind `heal`), in its own action.
+    // Outside dice (Decision 5; stage O1a): healing and Temporary Hit Points a step rolls are its caster's to roll (kind `heal`), in its own action, for a target the party knows of.
     const add = step.addMod ? f.src.healMod : 0;
-    const [r, outside] = kind === 'tempHp' && f.src.maxTemp ? [maxRoll(step[kind], false), {}] : rollFor(s, e ?? null, 'heal', { label: `${f.src.name ?? 'Spell'} ${kind === 'heal' ? 'healing' : 'Temporary Hit Points'}`, ev, bonus: (y) => y.bonus + (add ?? 0) }, () => roll(s, step[kind]));
+    const [r, outside] = kind === 'tempHp' && f.src.maxTemp ? [maxRoll(step[kind], false), {}] : rollFor(s, e && t && kit.unknown && !kit.unknown(s, t) ? e : null, 'heal', { label: `${f.src.name ?? 'Spell'} ${kind === 'heal' ? 'healing' : 'Temporary Hit Points'}`, ev, bonus: (y) => y.bonus + (add ?? 0) }, () => roll(s, step[kind]));
     const rolled = { dice: r.dice, bonus: r.bonus + add, by: f.actor ?? null, ...outside };
     const n = Math.max(step.atLeast ?? -Infinity, r.total + add);      // "minimum of 1 Hit Point regained"
     return kind === 'heal' ? kit.heal(s, t, n, ev, rolled, f) : kit.tempHp(s, t, n, ev, f, rolled);

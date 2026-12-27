@@ -1391,7 +1391,7 @@ function againSpell(s, a, ctx, ev) {
   const run_ = invalid.length ? targets.filter((t) => !invalid.includes(t)) : targets;
   // "If you switch targets, the prior target is no longer affected by the spell" (Telekinesis): what the effect still holds on any other creature lets go, before the new target is dealt with.
   if (sp.chosen && !own && !same) for (const p of fx.parts) if (!p.ended && p.cond && !targets.some((t) => t.id === p.target)) endPart(s, ev, fx, p);
-  const shared = sp.aim === 'area' || (run_.length > 1 && !sp.repeat) ? sharedRolls(s, steps, false, { roller: e, name: sp.name, ev }) : null;
+  const shared = sp.aim === 'area' || (run_.length > 1 && !sp.repeat) ? sharedRolls(s, steps, false) : null;
   if (run_.length || !invalid.length) begin(s, {
     steps, actor: e.id, targets: run_.map((t) => t.id),
     src: { name: sp.name, dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, fx: fx.id, ...(areaOrigin ? { origin: areaOrigin } : {}), spell: sp.id, slot: Math.max(slot, sp.level), ...(again.unsaved === true ? { unsaved: true } : {}), ...(to ? { to } : {}) },
@@ -2216,7 +2216,7 @@ function castSpell(s, a, ctx, ev, item) {
     if (portal && fx) layPortal(s, e, portal, fx, st.dc);
     if (glyph && fx) inscribe(s, e, sp, glyph, fx, { slot: Math.max(slot, sp.level), dc: st.dc, type: a.choice }, ev);
     const before = ev.length;
-    const shared = sp.aim === 'area' || (hit.length > 1 && !sp.repeat) ? sharedRolls(s, steps, !!evo.overchannel, { roller: e, name: sp.name, ev }) : null;      // `who`: a caster who rolls damage outside is asked for it, once for the area (outside dice, Decision 5)
+    const shared = sp.aim === 'area' || (hit.length > 1 && !sp.repeat) ? sharedRolls(s, steps, !!evo.overchannel) : null;
     if (evo.overchannel) ev.push({ type: 'note', id: e.id, text: `${evo.overchannel.name}: ${sp.name} deals its maximum damage` });
     // Empowered Evocation on a roll shared by everyone it hits: added once, to that roll.
     if (evo.empower && shared?.[evo.empower.path]) {

@@ -559,13 +559,13 @@ export const handlers = {
     let sharedNear = null;
     if (near) {
       const lead = nearRun(steps);
-      sharedNear = sharedRolls(s, steps.slice(0, lead), false, { roller: e, name: f.name, ev });
+      sharedNear = sharedRolls(s, steps.slice(0, lead));
       begin(s, { steps: steps.slice(0, lead), actor: e.id, targets: [near.id], src: { ...src, feature: f.id, ...(fx ? { fx: fx.id } : {}) }, shared: sharedNear });
     }
     begin(s, { steps, actor: e.id, targets: hit === null ? null : hit.map((t) => t.id),
       src: { ...src, feature: f.id, ...(fx ? { fx: fx.id } : {}) },
       // Damage an area feature deals is rolled once for everyone in it (Sear Undead), as a spell's is.
-      shared: sharedNear ?? (aimed.hexes ? sharedRolls(s, steps, false, { roller: e, name: f.name, ev }) : null) });      // `who`: an outside roller is asked for them, once (effects.js)
+      shared: sharedNear ?? (aimed.hexes ? sharedRolls(s, steps) : null) });
     resolve(s, ev);
     if (fx?.bound) settle(s, ev, fx, targets ?? []);
     checkEnd(s, ev);

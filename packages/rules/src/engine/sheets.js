@@ -280,8 +280,8 @@ export function carryPlay(e, fresh, record, sheet, taken) {
   // A size the sheet did not give (Enlarge/Reduce, a feature, the DM's `setSize`) is kept: the creature is not the size its old sheet says. (A stat block has no old one to read: `refreshMonster`.)
   if (sheet !== undefined && e.sheet && (e.size ?? 'medium') !== (sheetSize(e.sheet) ?? e.size ?? 'medium')) fresh.size = e.size;
   // `riding` and `rider` (companions.md, Decision 8): a creature remade on its mount (or under its rider) rides on (DEBT W13). `coins`, the purse
-  // (docs/specs/shops.md, Decision 5), is kept as `xp` is.
-  for (const k of ['cond', 'death', 'dead', 'reactionUsed', 'inspired', 'reactions', 'hitChoices', 'tempHp', 'tempFx', 'follow', 'march', 'light', 'hiding', 'hidden', 'look', 'riding', 'rider', 'stealthNoted', 'away', 'vanished', 'coins', 'unloaded']) if (e[k] !== undefined && (k !== 'look' || !record.look)) fresh[k] = e[k];
+  // (docs/specs/shops.md, Decision 5), is kept as `xp` is; `dice`, which rolls its controller makes with their own dice (docs/specs/outside-dice.md, Decision 1), as `reactions` is.
+  for (const k of ['cond', 'death', 'dead', 'reactionUsed', 'inspired', 'reactions', 'hitChoices', 'tempHp', 'tempFx', 'follow', 'march', 'light', 'hiding', 'hidden', 'look', 'riding', 'rider', 'stealthNoted', 'away', 'vanished', 'coins', 'unloaded', 'dice']) if (e[k] !== undefined && (k !== 'look' || !record.look)) fresh[k] = e[k];
   if (sheet && e.respell !== undefined) fresh.respell = e.respell;        // the window to change spells after a rest (engine/rests.js); a record typed in has no sheet to change
   for (const [l, n] of Object.entries(fresh.slots)) fresh.slots[l] = Math.min(n, Math.max(0, n - ((e.slotsMax?.[l] ?? 0) - (e.slots?.[l] ?? 0))));      // slots spent stay spent
   for (const f of fresh.feats ?? []) {                                    // so do uses of features

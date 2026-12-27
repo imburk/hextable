@@ -206,7 +206,7 @@ test("a refused answer changes nothing and the question waits", () => {
   no(roll({ faces: [3], rolls: -1 }), /count of rolls/);
   no(roll({ lapse: true }), /Only the table's clock/);                 // a player cannot let a roll lapse (review point 3)
   no(roll({ lapse: true }, DM), /Only the table's clock/);             // nor the DM by hand: the host's marker is not in a message
-  no(apply(s, { type: "react", prompt: n, take: null }, KIM), /waiting for dice, not for a reaction/);
+  no(apply(s, { type: "react", prompt: n, take: null }, KIM), /^No reaction is waiting for an answer\.$/);      // a question for dice is no reaction
   no(apply(s, { type: "diceOk", prompt: n, take: "accept" }, DM), /No dice have been sent/);
   no(apply(s, { type: "diceOk", prompt: n, take: "accept" }, KIM), /Only the DM/);
   no(apply(s, { type: "endTurn", actor: "fighter" }, KIM), /waiting for dice to be rolled/);

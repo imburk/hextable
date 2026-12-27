@@ -71,7 +71,8 @@ const handlers = buildHandlers([movement, attacks, casting, features, characters
   // and its events are this action's (it may stop again to ask another).
   react(s, a, ctx, ev) {
     const p = s.pending || fail('No reaction is waiting for an answer.');
-    p.ask?.kind !== 'dice' || fail('The table is waiting for dice, not for a reaction: answer with the roll.');
+    // A question for dice is no reaction: refused in the words used when nothing waits, so that a player learns nothing of a question put to the DM about a creature of the DM's.
+    p.ask?.kind !== 'dice' || fail('No reaction is waiting for an answer.');
     a.prompt === p.n || fail('That question has already been answered.');
     const t = s.entities[p.ask.reactor] || fail('No such creature.');
     control(s, t, ctx);

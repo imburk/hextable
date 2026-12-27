@@ -370,8 +370,12 @@ const NO_MARK = Object.freeze({});
 // answer them in. `opts`: `label` (what the roll is for), `ev` (the action's events: those before the roll are the question's `sofar`), `keep` ('high' | 'low' of two d20s),
 // `crit`, `bonus` (a number, or a function of what `fn` returned: the engine adds it, the player only rolls), `against` (the target, where the party knows of it).
 export function rollFor(s, roller, kind, opts, fn) {
-  if (SCOPE || !roller || !RUN?.canPause || outsideRule(s) === 'off' || !ownAction(roller) || !diceAskedOf(s, roller)) return [fn(), NO_MARK];
-  const sc = SCOPE = { roller, kind, kinds: new Set(roller.dice.kinds), tag: {}, gen: 0, last: 0, count: {}, plan: new Map(), open: [], answers: [], begun: false, game: false, misfit: false };
+  if (SCOPE || !roller || !RUN?.canPause || outsideRule(s) === 'off' || !ownAction(roller)) return [fn(), NO_MARK];
+  // Dice already entered for this creature are used whoever it is now: the DM may give up a hero whose own action (one the DM sent) waits for dice (`release`), and the answer was given
+  // to the question as it was asked. From its next roll on such a creature is asked nothing, being nobody's.
+  const answered = RUN.i < RUN.answers.length && RUN.answers[RUN.i].dice?.roller === roller.id && !RUN.trial;
+  if (!answered && !diceAskedOf(s, roller)) return [fn(), NO_MARK];
+  const sc = SCOPE = { roller, kind, kinds: new Set(Array.isArray(roller.dice?.kinds) ? roller.dice.kinds : DICE_KINDS), tag: {}, gen: 0, last: 0, count: {}, plan: new Map(), open: [], answers: [], begun: false, game: false, misfit: false };
   const mark = opts.ev ? opts.ev.length : 0;
   let out;
   setTap(tapDie);
@@ -399,7 +403,10 @@ export function rollFor(s, roller, kind, opts, fn) {
   return [out, !a ? NO_MARK : { outside: a.faces ? { from: a.from, by: a.by } : a.lapsed ? { lapsed: a.lapsed } : { took: a.took } }];
 }
 
-Object.assign(OUTSIDE, { rollFor, contingent, tagged });      // lent to effects.js through rng.js (see there)
+// A die the game threw before the roll was put to anyone (a roll shared by every target, effects.js `amount`), shown inside `rollFor` as if it were thrown now: it is asked for as any
+// die of the roll is, with the face the game threw as the one set aside. Outside `rollFor` the face is given back.
+export const redraw = (sides, value) => (SCOPE ? tapDie(sides, value) : value);
+Object.assign(OUTSIDE, { rollFor, contingent, tagged, redraw });      // lent to effects.js through rng.js (see there)
 
 // The answer at this point of the action, { reactor, take, slot? } (`take` null: declined), or
 // null where nobody can be asked (the caller tells the DM, or falls back, and nothing waits): a creature no player controls, or an action that cannot stop (no copy of the game was taken).
