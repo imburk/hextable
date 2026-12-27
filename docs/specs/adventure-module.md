@@ -480,6 +480,10 @@ uses. A module may also carry a copy of the DM's own pack in `homebrew`. This ke
   allowed); one it lists and does not carry is **wanted**: the table must have it
   already (`lintAdventure(...).packs.wanted`; the dialog says "not in this table's rules").
   A module that says it is `srd-only` still carries none.
+- **Wanted packs at a table (#2218).** A module that does not pass by itself is read again
+  by the server with that table's packs in use lent to it, and no other table's, so a
+  creature of a wanted pack is known. A refusal of a module whose wanted pack is not there
+  (missing, switched off, or another version) first says which pack and what to do.
 
 **Pregenerated heroes.** `pregens` are sheets the DM made (what `setSheet` takes and
 `validate` passes), at most 8. They are the "from the DM's stable" route of

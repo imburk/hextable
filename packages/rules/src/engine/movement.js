@@ -833,10 +833,26 @@ function noWayWords(s, e, to, tk, asked, dm) {
   const dz = to.z - (e.pos.z ?? 0);
   return Math.abs(dz) > STEP_MAX ? ` There is no way ${dz > 0 ? 'up' : 'down'} to that level.` : '';
 }
+// #2217: `move` with `climb` (the id of a ladder or stair) in place of `to`: the engine finds the end the creature is at (on it or beside it) and goes to the other, so a player need not be told where that is.
+// A player may name only an object they are sent. Where they are not sent the far floor (`veiled`), every refusal that turns on that place is one line: nothing says how far down it is, what is there or why.
+function climbEnd(s, e, id, ctx) {
+  const dm = !ctx || ctx.role === 'dm', G = gridOf(s.map);
+  const o = (dm || knownMap(s).objects.some((x) => x.id === id)) ? s.map.objects.find((x) => x.id === id) : null;
+  const far = o?.to && objectDef(o).connects ? landing(s.map, o.to, o.to.z ?? 0) : null;
+  const here = far && { q: o.at.q, r: o.at.r, z: objectZ(s, o) };
+  const gap = (end) => { const d = G.dist(e.pos, end); return d <= 1 && Math.abs((e.pos.z ?? 0) - end.z) <= STEP_MAX ? d : Infinity; };
+  const da = far ? gap(here) : Infinity, db = far ? gap(far) : Infinity;
+  (da !== Infinity || db !== Infinity) || fail(`There's nothing there for ${e.name} to climb.`);
+  const goal = da <= db ? far : here;
+  const veiled = !dm && sentLanding(s, goal, goal.z)?.z !== goal.z
+    ? `${e.name} can't climb ${toldName(s, o)} from here now: it takes more movement than ${e.name} has left, or something is in the way.` : null;
+  return { goal, veiled };
+}
 // `move`, below. `own` is told what it spends when it is the movement an Opportunity Attack's rider gave (`own.bud`), so the caller can keep what is left.
 function moveOn(s, a, ctx, ev, own) {
     const actor = ent(s, a.actor); control(s, actor, ctx);
-    spot(a.to, 'where to move');
+    if (a.climb === undefined) spot(a.to, 'where to move');
+    else (typeof a.climb === 'string' && a.to === undefined) || fail('Name a place to move to, or a thing to climb.');
     // A rider moves by moving its mount (stage C6a): a controlled one as it directs, from the mount's movement on the
     // rider's turn (its own movement is left for dismounting); an independent one moves as it likes, on its own turn.
     const steed = mountOf(s, actor);
@@ -869,14 +885,22 @@ function moveOn(s, a, ctx, ev, own) {
     const unseen = (o) => ((!fighting && o.hidden) || hiddenFrom(o, e) || (e.side === 'party' && sightRule(s) !== 'rooms' && unknown(s, o))) && hostile(o, e);
     const hidden0 = e.side === 'party' && living(s).some((o) => o.id !== e.id && unseen(o));
     const choose = hidden0 ? moveOptions(without(asItsTurn(s, e, bud), e, living(s).filter((o) => o.id !== e.id && unseen(o))), e, { dive: true, through: true }) : reach;
-    const column = [...choose.values()].filter((n) => col(n.h) === col(a.to) && (a.to.z === undefined || n.h.z === a.to.z))
+    const { goal, veiled } = a.climb === undefined ? { goal: a.to, veiled: null } : climbEnd(s, e, a.climb, ctx);
+    const column = [...choose.values()].filter((n) => col(n.h) === col(goal) && (goal.z === undefined || n.h.z === goal.z))
       .sort((x, y) => (y.canStop - x.canStop) || Math.abs(x.h.z - e.pos.z) - Math.abs(y.h.z - e.pos.z))[0];
-    const to = column?.h ?? (a.to.z !== undefined && airspace(s.map, a.to) ? { q: a.to.q, r: a.to.r, z: a.to.z } : landing(s.map, a.to, e.pos.z));
+    let to = column?.h ?? (goal.z !== undefined && airspace(s.map, goal) ? { q: goal.q, r: goal.r, z: goal.z } : landing(s.map, goal, e.pos.z));
+    // A climb whose far end a creature the mover may know of holds (the one who climbed first, #1705): the nearest place around it to stop, least cost first, with no wall between. Picked from `choose`, the ways as
+    // the mover's side knows them: a creature it does not know of on that place is then found (`lurker`, below), and changes neither the pick nor what the player is told.
+    if (a.climb !== undefined && !choose.get(key(to))?.canStop && living(s).some((o) => o.id !== e.id && !unseen(o) && overlapAt(o, o.pos, e, to, gridOf(s.map)))) {
+      const lv = ground(s.map, to)?.level, B = barriers(s.map);
+      const near = [...choose.values()].filter((n) => n.canStop && gridOf(s.map).dist(n.h, to) === 1 && Math.abs(n.h.z - to.z) <= STEP_MAX && !(lv && B.blocked(lv.id, to, n.h))).sort((x, y) => x.cost - y.cost)[0];
+      if (near) to = near.h;
+    }
     to || fail("There's nothing there to stand on.");
     // Magic Circle: a place the circle bars the mover from is refused as that, whatever else is true of it: before a creature the mover does not know of is looked for there (a lurker inside a circle would
     // otherwise turn the refusal into a stop beside it, or into "Can't get there", and tell the players something is hidden there), and before the distance is judged. It depends on the place alone.
     const barred = circlesFor(s, e).find((fx) => warded(s, fx, e, e.pos, to));
-    if (barred) fail(barred.zone.ward.reverse ? `${barred.name} keeps ${e.name} from leaving it.` : `${barred.name} keeps ${e.name} from passing into it.`);
+    if (barred) fail(veiled ?? (barred.zone.ward.reverse ? `${barred.name} keeps ${e.name} from leaving it.` : `${barred.name} keeps ${e.name} from passing into it.`));
     let tk = key(to), node = reach.get(tk), refusing = asItsTurn(s, e, bud);     // `refusing`: the game the refusals below are judged in
     // Walking onto a hex where something unseen is standing: stop beside it and find out what it
     // is. Refusing the move would tell the player something is there without saying what.
@@ -916,6 +940,7 @@ function moveOn(s, a, ctx, ev, own) {
       if (stop) { tk = stop; node = reach.get(tk); refusing = asItsTurn(s, e, bud); } else node = moveOptions(refusing, e, { dive: true, through: true }).get(tk);
     }
     if (!node || !node.canStop) {
+      if (veiled) fail(veiled);
       if (fighting && !s.encounter.arena[col(to)]) fail("The arena is locked until the fight ends.");
       if (node) fail(`That ${gridOf(s.map).word.one} is occupied.`);
       // A mover that drags goes along the ground only (Decision 6, question Q6): a place only flying or climbing reaches is refused as such.
@@ -960,6 +985,7 @@ function moveOn(s, a, ctx, ev, own) {
     if (fighting && !bud?.free) {
       const way = route(reach, tk), owed = way.filter((st, i) => passes(s, e, i ? way[i - 1].h : e.pos, st.h)).length;
       // Only on its own turn, from its own budget: a legendary action's move, a steed's or a move owed to it out of turn has no Bonus Action of its own to spend.
+      if (owed > 0 && veiled && (bud !== s.encounter.budget || current(s) !== e.id || s.encounter.budget.bonus < owed || blocked(s, e, 'bonus'))) fail(veiled);
       if (owed > 0 && (bud !== s.encounter.budget || current(s) !== e.id)) fail(`${e.name} can pass between the surface of the water and the liquid (Water Walk) only on its own turn, with its Bonus Action.`);
       if (owed > 0) { if (s.encounter.budget.bonus < owed || blocked(s, e, 'bonus')) fail(`${e.name} needs ${owed === 1 ? 'a Bonus Action' : `${owed} Bonus Actions`} to pass between the surface of the water and the liquid (Water Walk): it has ${s.encounter.budget.bonus < 1 ? 'none' : 'too few'} left this turn.`); }
     }
@@ -967,7 +993,7 @@ function moveOn(s, a, ctx, ev, own) {
     // Moved on its own, it walks on its own: it no longer follows anyone.
     if (!fighting && e.follow) unfollow(s, e, ev, OWN_WAY);
     // Outside a fight a command's distance is a cap, as the budget is in one.
-    if (given !== null && (node.cost > given)) fail(`Too far. ${e.name} has ${given} ft of movement left from its command.`);
+    if (given !== null && (node.cost > given)) fail(veiled ?? `Too far. ${e.name} has ${given} ft of movement left from its command.`);
     const had = !!s.encounter, walked = walk(s, e, reach, tk, ev, fighting, bud ?? undefined, e.side === 'party' ? unseen : null, lockstep(s, e, ev, fighting));
     if (!walked) return;                                 // something caught the eye before a step was taken: the walk waits
     if (given !== null) e.bond.commanded.move = Math.max(0, given - (reach.get(key(walked.lid ?? walked[walked.length - 1]))?.cost ?? node.cost));

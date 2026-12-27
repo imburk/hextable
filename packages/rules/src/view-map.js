@@ -261,10 +261,10 @@ function shellOf(map, G, sentLevels, objectIds) {
 // in view now, for events; `sight` is what the party sees now, for the renderer.
 // The colour of an outline as a player is sent it (#1285): the caster's own only when every effect that holds the outline was cast by one of the party (the colour is the caster's `look.color`, which would tell
 // a hidden caster apart); any other caster's is the default blue. The DM keeps the real colour on the record.
-// A ladder or rope straight up or down to a floor the player is not sent (#2214): which way it goes, so that it can be climbed, and nothing else of that floor (not its height, what it holds or its name).
-// One that comes out in another column is told nothing of: where it comes out is part of that floor.
+// A ladder, rope or stair to a floor the player is not sent (#2214, #2217): which way it goes, so that it can be climbed (`move` with `climb`), and nothing else of that floor (not its height, the column it comes
+// out in, what it holds or its name). One that comes out at the same height is told nothing.
 const leadsOf = (map, o, at) => {
-  if (!o.to || !objectDef(o).connects || col(o.to) !== col(at)) return undefined;
+  if (!o.to || !objectDef(o).connects) return undefined;
   const own = map.levels.find((l) => l.id === o.level), far = landing(map, o.to, o.to.z ?? 0), z = own.z + (own.tiles[col(at)]?.h ?? 0);
   return !far || far.z === z ? undefined : far.z > z ? 'up' : 'down';
 };
