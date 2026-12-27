@@ -1004,9 +1004,13 @@ action), a strike at a wall (DEBT T468), falls, traps, Recharge, the travel and 
 **A question hangs only on what the party knows of (review of #2233).** Whether a question is asked, when, for which dice and in which words must not change with a creature the
 party does not know of. So: (1) a roll for one target (an attack and its damage, a step's damage or healing for that target) is put to its roller only where the party knows of the
 target; for one it does not know of the game rolls, as a zone moved or walked onto a creature the DM hid does (`effects.js` `amount`, `asks`; `rollToHit`, `strikeDamage`). (2) A roll
-shared by every target (`sharedRolls`: an area, several named targets, a zone's turn) is made by the game when the run begins, as ever, and put to nobody then; it is put to its
-roller once, at the first target the party knows of, the dice it threw being the dice asked for (`redraw`), and the answer stands for every target after. A roll that lands on nobody
-the party knows of asks for nothing; one hidden creature among the targets changes nothing. So the caster of an area spell is asked after the first creature's save, not before.
+shared by everything it hits (`sharedRolls`: an area, several named targets) is one result for all of it: the creatures the party does not know of and the things on the map take
+the faces entered too. It is made by the game when the run begins, as ever, and put to its roller before anything takes a number from it (`putShared`, as the run's first frame
+comes up; the dice it threw are the dice asked for, `redraw`), if it will land on a creature or a thing the party knows of (`objectsStruck`: Shatter's crate). Where it lands on
+nothing the party knows of it stays the game's for all, and nothing is asked. So the caster of an area spell is asked before the saves, and no face of the game's own roll is in
+what the question quotes (`sofar`), which the DM is shown. One case is put later: a roll shared only because several targets were named (`byCount`: a zone's bolts, a cast at
+several creatures), with exactly one of them known to the party. One target alone would have rolled its own after its save, so here too the question comes at that target's
+damage, and that target is dealt with first, so that no other takes the game's dice before the answer: when the question comes then tells nothing of the others either.
 The tests are `outside-dice-hidden.test.js` and the twins `twin-outside-dice-zone.test.js` (alive, dead, gone; alone and beside a creature the party sees). A creature a cast
 reveals (the DM aims a hero's spell at one) is known by the time its damage is rolled, and is asked about as any.
 

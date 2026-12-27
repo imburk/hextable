@@ -4,6 +4,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply, current } from "../src/engine.js";
+import { watchShadow } from "../src/engine/shared.js";
+import { newMap } from "../src/map.js";
 import { newGame } from "../src/scenario.js";
 import { unknown } from "../src/vision.js";
 import { view, viewEvents, viewPrompt } from "../src/view.js";
@@ -155,6 +157,78 @@ test("a roll shared by several named targets: one the party does not know of amo
   assert.equal(e.s.pending, undefined, "asked once");
   assert.equal(hurt.length, 2);
   for (const x of hurt) { assert.deepEqual(x.dice.map((d) => d.value), faces); assert.deepEqual(x.outside, { from: "typed", by: "player" }); }
+});
+
+test("a shared roll is one result for everything it hits: a target the party does not know of listed first takes the faces entered, and the DM is shown no face of the game's own roll", () => {
+  let shadow = null;
+  watchShadow((f) => { shadow = [...f]; });
+  try {
+    const b = storm();
+    const r = ok(b.bolts(["Hid", "Bait"]));
+    const hid = b.id("Hid"), entered = shadow.map((v) => (v % 6) + 1);
+    assert.equal(shadow.length, 10); assert.notDeepEqual(entered, shadow);
+    // While the question waits nothing has taken a number from the roll: what the DM is sent (the event, the whole view with its record) holds no damage of the hidden creature,
+    // and no dice that are the game's own for this roll.
+    const dm = JSON.stringify([r.events, view(b.s, DM), viewPrompt(b.s, DM)]);
+    assert.ok(!b.s.pending.ask.sofar.some((e) => e.type === "damage"), "nobody has been dealt the roll yet");
+    assert.ok(!dm.includes(JSON.stringify(shadow.map((value) => ({ sides: 6, value })))), "the game's own faces are in nothing the DM is sent");
+    const done = ok(apply(b.s, { type: "roll", prompt: b.s.pending.n, faces: entered, from: "typed" }, PAT));
+    const hurt = done.events.filter((e) => e.type === "damage");
+    assert.deepEqual(hurt.map((e) => e.target).sort(), [b.id("Bait"), hid].sort());
+    for (const e of hurt) assert.deepEqual(e.dice.map((d) => d.value), entered, "one roll, one result: the hidden creature takes the faces entered too");
+    assert.ok(!JSON.stringify([done.events, view(b.s, DM), b.s.timeline]).includes(JSON.stringify(shadow.map((value) => ({ sides: 6, value })))), "and the game's own faces are nowhere afterwards");
+    assert.ok(unknown(b.s, b.s.entities[hid]));
+    // Taking the game's dice gives every target those faces: the same roll for all, as with the game's dice.
+    const c = storm();
+    ok(c.bolts(["Hid", "Bait"]));
+    const mine = [...shadow], took = ok(apply(c.s, { type: "roll", prompt: c.s.pending.n, game: true }, PAT)).events.filter((e) => e.type === "damage");
+    assert.equal(took.length, 2);
+    for (const e of took) assert.deepEqual(e.dice.map((d) => d.value), mine);
+  } finally { watchShadow(null); }
+});
+
+// ---------- a roll that damages things on the map (objectsteps.js `damageObjects`) ----------
+
+// Pat's wizard, who rolls damage herself, casts Shatter at a spot: a crate with 100 Hit Points in the sphere, and with `goblin` a goblin beside it that fails its save.
+function shattering({ goblin = true, crate = {} } = {}) {
+  const s = newGame(7);
+  for (const id of Object.keys(s.entities)) if (id !== "wizard") delete s.entities[id];
+  const tiles = {};
+  for (let q = -6; q <= 12; q++) for (let r = -6; r <= 6; r++) tiles[`${q},${r}`] = { t: "grass" };
+  ok(apply(s, { type: "loadMap", map: newMap({ id: "field", name: "Field", starts: [{ q: 0, r: 0 }], levels: [{ id: "g", name: "G", z: 0, tiles }] }) }, DM));
+  s.settings.autoEngage = false;
+  ok(apply(s, { type: "claim", entity: "wizard", user: "pat", userName: "Pat" }, PAT));
+  Object.assign(s.entities.wizard, { pos: { q: 0, r: 0, z: 0 }, slots: { 2: 3 }, slotsMax: { 2: 3 }, hp: 500, maxHp: 500 });
+  s.entities.wizard.spells.push("shatter");
+  const gob = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: goblin ? { q: 5, r: 0 } : { q: -5, r: 5 } }, DM)).events.find((e) => e.type === "spawned").id;
+  Object.assign(s.entities[gob], { hp: 500, maxHp: 500, saveBonus: { str: -50, dex: -50, con: -50, int: -50, wis: -50, cha: -50 } });
+  s.map.objects.push({ id: "box", def: "crate", level: "g", at: { q: 4, r: 0 }, state: "standing", hp: 100, ...crate });
+  ok(apply(s, { type: "setting", key: "outsideDice", value: "players" }, DM));
+  ok(apply(s, { type: "diceFrom", actor: "wizard", kinds: ["damage"] }, PAT));
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 }, DM));
+  turnOf(s, "wizard");
+  return { s, gob, cast: () => apply(s, { type: "cast", actor: "wizard", spell: "shatter", hex: { q: 4, r: 0 }, slot: 2 }, PAT), box: () => s.map.objects.find((o) => o.id === "box") };
+}
+
+test("Shatter with the faces entered: the creatures and the things on the map take the one roll, asked for before either does", () => {
+  const a = shattering();
+  const q = ok(a.cast()).events[0];
+  assert.equal(q.type, "diceAsked"); assert.deepEqual(q.ask.parts, [{ n: 3, sides: 8 }]);
+  assert.deepEqual(q.ask.sofar.map((e) => e.type), ["cast"], "asked before a save is rolled or a thing is damaged");
+  const done = ok(apply(a.s, { type: "roll", prompt: a.s.pending.n, faces: [1, 1, 1], from: "typed" }, PAT));
+  assert.equal(a.s.pending, undefined, "asked once");
+  assert.equal(done.events.find((e) => e.type === "damage" && e.target === a.gob).amount, 3);
+  assert.equal(a.box().hp, 97, "the crate takes the 3 entered, not the game's own total");
+  assert.equal(a.s.entities[a.gob].hp, 497);
+  // The crate alone in the sphere, which the party sees: the roll will land on it, so it is asked for.
+  const b = shattering({ goblin: false });
+  assert.equal(ok(b.cast()).events[0].type, "diceAsked");
+  ok(apply(b.s, { type: "roll", prompt: b.s.pending.n, faces: [8, 8, 8], from: "typed" }, PAT));
+  assert.equal(b.box().hp, 76);
+  // A thing the roll does not damage (carried) and nobody else: the roll lands on nothing the party knows of, and nothing is asked.
+  const c = shattering({ goblin: false, crate: { held: true } });
+  ok(c.cast());
+  assert.equal(c.s.pending, undefined); assert.equal(c.box().hp, 100);
 });
 
 // ---------- a hero sent against a creature the party does not know of ----------
