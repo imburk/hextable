@@ -2,8 +2,9 @@
 
 Status: draft by an agent, amended on 20 November 2026 to the owner's twelve
 answers on #351 (see "Questions for the owner"); to be reviewed by the design owner.
-Issue #351 (the owner's request on the project board, 15 November 2026). Nothing
-here is built. No code is written by this spec. Where the owner went against a
+Issue #351 (the owner's request on the project board, 15 November 2026). Stage O1a
+(the mechanism, for rolls in a player's own action) is built (#2233; "Build notes:
+O1a" says what was settled); nothing else is. Where the owner went against a
 default, the amended text says so: a player may take the game's dice at any time
 (Decision 4), nobody sees the shadow die (Decision 3), Pixels dice come before our
 own profile (stage O8), and a built-in recognition model is wanted (stage O6). Browser and device facts were checked on 15 November
@@ -874,7 +875,7 @@ own, whose hardware is a separate project.
 
 ## The actions and the state
 
-### State (version 24, or the next free number when built)
+### State (version 39, #2233)
 
 - `state.settings.outsideDice | outsideWait | outsideLapse | outsideCheck`, in
   `SETTINGS`; absent means the first value.
@@ -945,7 +946,7 @@ with a smoke pass. "Engine lane" is the strongest model: these change `engine.js
 | # | Stage | Lane | Files | Done when |
 |---|---|---|---|---|
 | O0 | **The owner's answers.** Done 20 November 2026: the twelve answers on #351 are in this spec (the amendment). | lead | this spec | Done. Questions 13 to 16 are new. |
-| O1a | **The mechanism, for rolls in a player's own action.** `rollFor`, the dice question, `roll`, `diceFrom`, the four rules, `view.js`, labels, version. Roll sites: attack rolls with their modifier dice, damage after a hit (crit, Sneak Attack, Brutal Strike), a spell's damage and healing (`effects.js`), checks, Hide, Second Wind, Hit Dice. | engine lane | X1 to X8 for those sites; `packages/rules/test/outside-dice.test.js` (new) | **Twin run:** over a seeded fight on hexes and on squares, every outside answer equal to the shadow faces gives the identical state and events as the same fight with `outsideDice: 'off'`, but for the `outside` marks; an answer with other faces changes exactly that roll's outcome; a refused answer (wrong count, 0, 7 on a d6, a non-integer, the wrong `prompt`, another player's) changes nothing and the question waits; a player's `roll { game: true }` before sending is accepted and gives the game's faces, one after sending is refused; a take changes no other roll (the twin run holds with it); undo of the answer gives the question back and redo the same result; save and load mid-question; the canary test: no message to anyone, the DM included, holds the shadow faces of a roll answered from outside, a DC, or a hidden creature's id; a Search's Dim Light die is never asked. |
+| O1a | **Built (#2233; build notes below).** **The mechanism, for rolls in a player's own action.** `rollFor`, the dice question, `roll`, `diceFrom`, the four rules, `view.js`, labels, version. Roll sites: attack rolls with their modifier dice, damage after a hit (crit, Sneak Attack, Brutal Strike), a spell's damage and healing (`effects.js`), checks, Hide, Second Wind, Hit Dice. | engine lane | X1 to X8 for those sites; `packages/rules/test/outside-dice.test.js` (new) | **Twin run:** over a seeded fight on hexes and on squares, every outside answer equal to the shadow faces gives the identical state and events as the same fight with `outsideDice: 'off'`, but for the `outside` marks; an answer with other faces changes exactly that roll's outcome; a refused answer (wrong count, 0, 7 on a d6, a non-integer, the wrong `prompt`, another player's) changes nothing and the question waits; a player's `roll { game: true }` before sending is accepted and gives the game's faces, one after sending is refused; a take changes no other roll (the twin run holds with it); undo of the answer gives the question back and redo the same result; save and load mid-question; the canary test: no message to anyone, the DM included, holds the shadow faces of a roll answered from outside, a DC, or a hidden creature's id; a Search's Dim Light die is never asked. |
 | O1b | **Rolls inside someone else's action.** Saves (a spell's, a trap's), Concentration, Death Saving Throws, opportunity attacks, reactions' own dice, rerolls by instruction, rescue dice, the Resistance cantrip's d4 as a face. | engine lane | X2 for those sites, `reactions.js`, tests | A monster's attack stops for a Concentration save and goes on; a hidden caster's spell asks for a save whose label has no source and whose `sofar` names nobody hidden; a reaction prompt and a dice question in one action are answered in order; the walk over every roll site matches Decision 5's table. |
 | O1c | **Group questions.** Initiative and a save step over several targets ask everyone at once. | engine lane | `engine/shared.js`, `engine/world.js`, `effects.js`, `view.js`, tests | A Fireball over four outside rollers asks four questions at once; answers in any order; one lapse takes its shadow die and the rest stand; the twin run still holds. |
 | O2 | **The server's clock.** | engine lane | `packages/server/src/tables.js`, `packages/server/README.md`, `packages/server/test/` | A question lapses after `outsideWait` and takes the shadow die (or goes to the DM); an answer, undo, rewind or a new question drops the timer; a restart gives a full wait; a player cannot send `lapse`. |
@@ -963,6 +964,73 @@ O1a comes first; O1b, O2 and O3 can follow in parallel; O1c after O1b; O4 after
 O3; O5 after the portable-characters jobs it names; O6a after O3; O6b after O6a and
 its own check; O7 only when the owner names a service; O8a at any time (it reads
 only); O8b after O3 and O8a; O8c after O8b.
+
+## Build notes: O1a (#2233)
+
+What was settled in the build, where the text above was silent or the code went another way. The tests are `packages/rules/test/outside-dice.test.js` (every "Done when" of the row),
+`packages/server/test/outside-dice.test.js` (the canary, over the table server's real messages) and `packages/server/test/twin-outside-dice.test.js` (two worlds, a hidden creature the difference).
+
+**`rollFor` wraps the dice, and the die is tapped (X1).** The signature built is `rollFor(s, roller, kind, opts, fn) -> [what fn returned, mark]` (`engine/shared.js`): `fn` is the site's own
+code that draws the dice, unchanged, and `mark` is `{}` or `{ outside }`, spread into the roll's event. While `fn` runs, `die` (`rng.js`) hands each die it has drawn to a listener
+(`setTap`): the game's die is always drawn first, exactly as before, and the listener puts an entered face in its place or leaves it. So `parts` are never worked out ahead of the roll:
+they are the dice `fn` threw, in the order thrown, which is the order `faces` answer them in. With no outside roller the listener is null and `rollFor` only calls `fn`: with `outsideDice: 'off'`
+no line of a roll runs differently (the twin run pins it, and no golden was re-recorded). `effects.js` may not import the engine (the content index imports it), so it reaches
+`rollFor` through `OUTSIDE` in `rng.js`, which `engine/shared.js` fills in when it loads.
+
+**The shadow die is kept nowhere.** A question is thrown at the end of `fn`'s run on the game's dice; the game then goes back to before the action, seed and all, and the next run draws
+the same dice again. The question holds no face. `watchShadow(fn)` (`engine/shared.js`) hands the game's faces of each question to the tests alone, for the twin run and the canary
+(Decision 3, "Cost"); nothing in the engine, the server or the client calls it, and it is not re-exported by `engine.js`.
+
+**Dice that hang on other dice (`contingent`).** Luck's second d20 (a 1 is rolled again) and a die added for each highest number (`explode`) exist only because of what an earlier die
+showed. Each asked die has a generation: 0 for the dice a roll always throws, one more for a die thrown inside `contingent`. A question asks for the lowest generation not yet answered,
+so a game's own 1 never puts Luck's die in a question, and a player who enters a 1 is asked for one more d20 in a question of its own (`cont: true`, named "Luck"). The answers of one
+roll are read together (`pending.answers`: the first, then each with `cont`). Exploding dice are asked one at a time. A count of dice that is itself rolled (`times` as dice) puts
+the dice it counts one generation later; only a trap's step has one today, and a trap asks nobody.
+
+**What an answer records.** `pending.answers` holds `{ dice: { roller, sides: [...], gen, cont?, faces, from, by } }`, or `{ took }` or `{ lapsed }` in place of the faces. `sides` is
+the dice asked for, so the re-run can tell that an answer still fits: a face whose die does not match is not used, the game's die stands there, and the DM is told with a `manual`
+line (Risks). An answer that is not for this roll at all is used up, as a reaction's is, and the whole roll is the game's.
+
+**Which rolls ask (X2).** Only a roll whose roller is the `actor` of the action that is running (or the `id` of `spendHitDie`): the attack roll of `rollToHit` with the dice modifiers
+add; a hit's damage, all of it in one question (`strikeDice`: the weapon, extras, Brutal Strike, Sneak Attack, `withHit` parts and what `dealt` adds, each named where it has a name);
+a spell's or a feature's damage step, once for an area (`sharedRolls` with `who`) or for each target; a healing or Temporary Hit Points step; `abilityCheck` wherever it has an event
+(the `check` action, Hide, Search, Study, an escape, a stabilize, a tool, a scroll); `secondWind`; a Hit Point Die a player spends. Kept on the game's dice, each for stage O1b or O1c
+unless said: every saving throw, Concentration and Death Saving Throws, Initiative, an Opportunity Attack and anything else rolled inside another's action, a reaction's own dice, a
+zone's or a glyph's damage on a later turn, Heroic Inspiration's new d20 and a die that turns a failure (`rescue`), the DM's `spend` of Hit Point Dice on a Short Rest (the DM's
+action), a strike at a wall (DEBT T468), falls, traps, Recharge, the travel and encounter tables, rolled Hit Points and ability scores.
+
+**Search (rule 4).** `abilityCheck` asks for its second d20 only where the check itself has Advantage or Disadvantage. One thrown for Dim Light or for a marked creature (Hunter's
+Mark, `find`) is tagged `kept`: it is drawn from the seed as ever and is in no question.
+
+**The hit's preview.** `previewStrike` deals a hit on a copy of the game to see whether the hit alone ends the fight for its target, before a choice after the hit is asked. It cannot
+know dice nobody has rolled: under outside damage it gives up at the first asked die (`RUN.trial`), reads no answer, and the choice is asked as it always was (DEBT T468 (2)).
+
+**The question (X3).** `ask` as in "State", and also `gen` and `cont`. `to` is always there: the roller's player, or `'dm'`. `sofar` is the action's events before the roll, stamped
+as the record stamps them and read against the game as put back. When an answer leads straight to another question, that answer's `diceAnswered` or `diceLapsed` is the first
+entry of the next question's `sofar` and is not returned on its own, as a `reactionAnswered` is not (DEBT T468 (3)). A dice question put to the DM about the DM's own creature is
+numbered from `askedDM`, negative, as a reaction's is.
+
+**The actions.** `roll` and `diceOk` are in `engine.js` beside `react`, and share its re-run (`resume`); `diceFrom` and the four rules are in `engine/dm.js`. `diceOk` and
+`outsideCheck` are built now, since a rule the DM can set must work; the held answer is `pending.ask.answer`, and a player whose dice are held is told `sent: true`, never the faces
+back. `diceOk` with `again` sends `diceAsked` again with `again: true`. **The lapse:** `roll { lapse: true }` is accepted only with `ctx.host === true` and the DM's role; no message
+can set a `ctx` field, so a person cannot send it, the DM included. Stage O2 has `tables.js` set it. Until then nothing sends a lapse and `outsideWait` is read by nobody. `rolls` (a
+die's count) is taken with an answer or a take and goes on `diceAnswered` for the DM. A player may not use `from: 'dm'`; the DM may use any of the words.
+
+**Undo (X7, Decision 7).** `history.js` takes an action that asked a reaction back whole (#2026). A question for dice is the exception the spec asks for: Undo of the answer stops on
+the question it answered, and Redo puts the same answer back; Undo again takes back the step that asked.
+
+**What is sent (X6).** The asked player's question through `viewPrompt` (`viewDicePrompt`): `against` only where the party knows of that creature, `sofar` through `viewEvents`.
+Other players: `{ waiting: true, on }` for a party creature's roll where `perceived` holds; nothing for a question put to the DM about a creature of the DM's. `outside` is sent
+with the faces of a party creature's roll and not otherwise, so no mark tells of a creature of the DM's that the DM rolls for by hand. `dice` is sent with a party creature
+(`PARTY_FIELDS`); a foe's record does not carry it yet, so the tracker mark for the DM's own creatures is for stage O3 to ask for. `diceAnswered`, `diceLapsed` and `diceFrom` are
+told for a party creature only.
+
+**The re-run cost, measured.** Scorching Ray from a level 5 slot at one target, every d20 answered with a 20: k = 12 questions, 13 runs of the cast. About 26 ms of engine time in
+all in the shared workspace (2 ms a run on average, cold; under 1 ms warm), against about 4 ms for the same cast with the game's dice. No extra copy is taken: `apply` already keeps
+one for every action (#425), and `mayAsk` only says it may be used to stop.
+
+**A hidden creature's own roll** (under `everyone`) draws from the table's seed, entered or not, as every roll players are not sent does (DEBT T238). The twin burns the same die in
+its other worlds; that debt is not closed here.
 
 ## What stays manual
 

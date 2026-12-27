@@ -41,7 +41,7 @@ by the engine. Must work on PC, phone and tablet.
   money), `migrate.js` (brings a saved game up to date), `modelpack.js` (a DM's own 3D models: the pack's manifest and GLB linters, the sheet of models one viewer may be told of, and the pack's hash; pure; `scripts/modelpack.mjs` checks and builds one; `docs/specs/model-packs.md`), `patch.js` (sending only
   what changed), `places.js` (a world's atlas as state: the place in play and
   parked ones), `reactions.js` (standing instructions and prompts), `rewards.js`
-  (XP and loot), `rng.js` (seeded dice), `scenario.js` (the starter valley),
+  (XP and loot), `rng.js` (seeded dice, and the tap through which an outside roller's face takes a drawn die's place), `scenario.js` (the starter valley),
   `scenes.js` (scenes with no map), `scores.js` (making ability scores),
   `summons.js` (summon blocks), `terrain.js` (what lasting spells do to the
   ground and air), `daylight.js` (the hour of the day: the one table of its bands, read by the light of an outdoor place and by the renderer's colour), `tides.js` (water that rises and falls: a water level as a reversible change of tiles, and the tides a fight's rounds move), `timeline.js` (trimming the timeline), `travelrules.js` (the SRD's travel numbers: pace, terrain, vessels, how long the way between two pins or a journey takes, and a day's food and water), `todo.js` (the DM's to-do tray: a card for each note the engine hands over), `view.js` (what each
@@ -62,7 +62,7 @@ by the engine. Must work on PC, phone and tablet.
   `docs/specs/maps-and-objects.md`, whose build notes say what was settled.
 - **Engine layout.** `engine.js` is the entry point: `apply()`, its
   validation order, dispatch, the `react` handler (it re-runs a waiting
-  action), history and `recall()`; it re-exports everything importers use,
+  action; `roll` and `diceOk` do the same for a question for dice, docs/specs/outside-dice.md), history and `recall()`; it re-exports everything importers use,
   so import from `engine.js`, never from `engine/`. The handlers live in
   `packages/rules/src/engine/`, one module per domain, each exporting a
   `handlers` object that `engine.js` spreads into its table:
@@ -94,7 +94,7 @@ by the engine. Must work on PC, phone and tablet.
 
   Under them, helpers used by more than one domain, in
   layers that import only downwards: `shared.js` (basics: `fail`, `ent`,
-  `control`, dice, asking a player) ← `world.js` (moving and fitting,
+  `control`, dice, asking a player, and `rollFor`, which puts a roll to a creature whose controller rolls its own dice) ← `world.js` (moving and fitting,
   regions, objects, hidden creatures, areas and targets, marching) and
   `rolls.js` (healing, rolls, saves, conditions, checks) ← `sheets.js`
   (`makeEntity`, remaking a creature from its sheet) ← the pieces split out of `resolve.js`
