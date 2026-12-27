@@ -512,11 +512,12 @@ export function climbRows(S, e, row = (r) => ({ sub: '', why: '', armed: false, 
     if (!level || (o.to && !far)) continue;
     const here = { q: o.at.q, r: o.at.r, z: level.z + (level.tiles[cellCol(o.at)]?.h ?? 0) };
     // The far floor is not sent (#2214, view-map.js `leads`): offered only on the rungs themselves, as the move to this column with no height, which the engine takes to the nearest other place in it.
-    // Not offered where the viewer sees another place in the column that the move could go to instead (a flyer's air, water).
+    // Not offered where the viewer sees a place in the column that the move could go to instead: one the wrong way (a floor below rungs that lead up), or one within a step (a flyer's air, water).
     if (!o.to) {
       if (G.dist(e.pos, here) !== 0 || Math.abs(z - here.z) > STEP_MAX) continue;
       if (reach === undefined) { try { reach = moveOptions(S, e); } catch { reach = null; } }
-      if ([...(reach?.values() ?? [])].some((n) => n.canStop && cellCol(n.h) === cellCol(o.at) && Math.abs((n.h.z ?? 0) - z) <= STEP_MAX)) continue;
+      const astray = (dz) => Math.abs(dz) <= STEP_MAX || (o.leads === 'up' ? dz < 0 : dz > 0);
+      if ([...(reach?.values() ?? [])].some((n) => n.canStop && cellCol(n.h) === cellCol(o.at) && astray((n.h.z ?? 0) - z))) continue;
       out.push(row({ id: `climb:${o.id}`, kind: 'send', label: `Climb ${o.leads} ${objectName(o)}`, sub: `${o.leads === 'up' ? 'Up' : 'Down'}${S.encounter && inFight(S, e.id) ? ' · may take more movement than you have' : ''}`,
         chip: 'Move', time: null, why: blocked(S, e, null) || '', send: { type: 'move', actor: e.id, to: { q: o.at.q, r: o.at.r } }, std: true, keep: true }));
       continue;

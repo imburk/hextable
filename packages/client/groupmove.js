@@ -112,9 +112,9 @@ export const TRAP_PANEL = 'DM tools > Map, sight and light > Doors, gates and tr
 export const knownTraps = (S) => (S?.map?.objects ?? []).filter((o) => { const d = objectDef(o); return !!d?.states.safe && !!d.triggers?.length && o.state !== 'safe' && !d.states[o.state]?.hidden; });
 export const trapsNamed = (S, name) => knownTraps(S).filter((o) => [plainName(o, o.name), objectDef(o).name].includes(name));
 export function trapWords(S, ...names) {
-  const each = (names.length ? names : [undefined]).map((name) => {
-    const state = objectDef(trapsNamed(S, name)[0] ?? {})?.states.safe.name ?? 'safe';
-    return `${name ? `the ${name}` : 'the trap'} ${state}`;
+  const each = (names.length ? [...new Set(names)] : [undefined]).map((name) => {
+    const state = objectDef(trapsNamed(S, name)[0] ?? {})?.states.safe.name ?? 'safe', n = names.filter((x) => x === name).length;
+    return `${name ? `the ${name}` : 'the trap'} ${state}${n > 1 ? ` (${n} of them)` : ''}`;
   });
   const list = each.length > 1 ? `${each.slice(0, -1).join(', ')} and ${each.at(-1)}` : each[0];
   return `To get past: the DM can set ${list} (${TRAP_PANEL}), or each hero walks alone.`;
@@ -139,7 +139,7 @@ function barredBy(S, actions, who) {
     const one = traps.find((t) => goes([t]));
     let bar = one ? [one] : traps;
     if (!one) for (const t of traps) { const less = bar.filter((x) => x !== t); if (goes(less)) bar = less; }
-    return trapWords(S, ...new Set(bar.map((t) => plainName(t, t.name))));
+    return trapWords(S, ...bar.map((t) => plainName(t, t.name)));
   } catch { return ''; }
 }
 

@@ -350,5 +350,6 @@ test('of several traps the words name one that does bar the way, not the first o
   assert.deepEqual(p.actions, []);
   assert.ok(!/wall|statue/i.test(p.why), p.why);
   assert.match(p.why, /set the Hidden Pit wedged shut \(/);
+  assert.equal(G.trapWords(s, 'Hidden Pit', 'Hidden Pit').split(' (DM')[0], 'To get past: the DM can set the Hidden Pit wedged shut (2 of them)');
   assert.equal(G.trapWords(s, 'Hidden Pit', 'Fire statue').split(' (')[0], 'To get past: the DM can set the Hidden Pit wedged shut and the Fire statue disarmed');
 });
