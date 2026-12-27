@@ -73,12 +73,12 @@ export function addSheet(pack, sheet) {
     if (seen.has(m.ref)) continue;
     seen.add(m.ref);
     const rig = m.rig === null || m.rig === undefined ? null : sheet.rigs[m.rig], moves = m.moves === null || m.moves === undefined ? null : sheet.rigs[m.moves];
-    const lines = { ...(moves ? { moves } : {}), ...(m.attacks ? { attacks: m.attacks } : {}), ...(m.phone ? { phone: m.phone } : {}) };
+    const lines = { ...(moves ? { moves } : {}), ...(m.attacks ? { attacks: m.attacks } : {}), ...(m.phone ? { phone: m.phone } : {}), ...(m.stances ? { stances: m.stances } : {}) };
     if (rig) pack.rigs[rig] = rig;
     if (moves) pack.rigs[moves] = moves;
     if (!Object.hasOwn(pack.models, m.ref)) { pack.models[m.ref] = { file: m.ref, ...(rig ? { rig } : {}), clips: m.clips, speeds: m.speeds, scale: m.scale, turn: m.turn, height: m.height, ...lines }; continue; }
     const was = pack.models[m.ref];
-    for (const k of ['moves', 'attacks', 'phone']) delete was[k];
+    for (const k of ['moves', 'attacks', 'phone', 'stances']) delete was[k];
     Object.assign(was, lines);
   }
   return pack;
@@ -199,6 +199,8 @@ const LOOPS = new Set(['idle', 'walk', 'run', 'fly']);
 // ("handslotl") and keeps the file's own in `userData.name`, which is the one read here.
 const HAND = /^hand_(open|closed)\.([lr])$/;
 const fileName = (o) => (typeof o.userData?.name === 'string' ? o.userData.name : o.name);
+// The clips that need a hand closed whatever it holds, while they play ("Stances and hands"): both hands for two-handed moves, by the clip's own name.
+export const FISTS = Object.freeze({ l: Object.freeze(['BigSlash', 'BigSmash', 'Spear', 'Sweep', 'Staff', 'Bow', 'Crossbow', 'Blowgun', 'Punch']), r: Object.freeze(['Punch']) });
 // A clip may turn a `handslot` bone (a weapon swung in the fist) but not move it out of the hand: KayKit's Death_A slides both half a metre away, as if what was held flew off, and the
 // game says when a thing is dropped. Those tracks are left out as a model loads; no part of a figure hangs on the bone, so nothing else is changed.
 const SLOT_MOVES = /^handslot\.?[lr]\.position$/;
@@ -253,6 +255,7 @@ export class Puppet {
     this.body.traverse((o) => { if (o.isMesh) { this.#dress(o); this.meshes.push(o); } });
     // The hands: open and empty until `hold` says otherwise. A side with one shape, or with the hand in the arm's mesh, keeps it.
     this.hands = handsOf(this.body); this.held = { l: null, r: null }; this.handRev = 0;
+    this.grasp = { l: false, r: false }; this.clip = null; this.line = null;       // what `hold` last said of each hand, the name of the clip that plays, and the stance's line
     for (const side of ['l', 'r']) this.#close(side, false);
     this.mixer = new THREE.AnimationMixer(this.body);
     this.actions = new Map(); this.cur = null; this.curKey = ''; this.base = 'idle'; this.shot = null; this.time = 0; this.heldDown = false;
@@ -280,8 +283,8 @@ export class Puppet {
     o.material = this.mats.get(src); o.frustumCulled = false; o.layers.enable(1);       // layer 1: it casts a shadow
     return src;
   }
-  #close(side, closed) {
-    const h = this.hands[side];
+  #close(side, holding) {
+    const h = this.hands[side], closed = holding || FISTS[side].includes(this.clip);
     if (!h.open || !h.closed || h.is === closed) return;
     h.open.visible = !closed; h.closed.visible = closed;
     if (h.is !== undefined) this.handRev++;
@@ -291,6 +294,7 @@ export class Puppet {
   // its file has not come). The item is a child of the `handslot` bone, so every clip carries it; its file is in the units of the figure's, whatever scale the bones
   // are under. `half`: turned half round its Y axis (a weapon in the left hand: that bone's X points the other way).
   hold(side, closed, item = null) {
+    this.grasp[side] = closed;
     this.#close(side, closed);
     const slot = this.hands[side].slot, was = this.held[side], want = slot ? item : null;
     if ((was?.entry ?? null) === (want?.entry ?? null) && (!was || (was.half === !!want.half && was.scale === (want.scale ?? 1)))) return;
@@ -318,7 +322,8 @@ export class Puppet {
   has(beat) { return !!clipFor(this.def.clips, beat); }
   hasClip(name) { return this.entry.clips.has(name); }
   #action(beat) {
-    const c = clipFor(this.def.clips, beat);
+    const stance = beat === 'idle' || beat === 'walk' || beat === 'run' ? this.line?.[beat] : undefined;      // the stance's clip for what is held, where the figure has it
+    const c = stance !== undefined && this.entry.clips.has(stance) ? { name: stance, reverse: false } : clipFor(this.def.clips, beat);
     if (!c) return null;
     const clip = this.entry.clips.get(c.name);
     if (!clip) return null;
@@ -360,7 +365,15 @@ export class Puppet {
     if (instant || this.cur === a) a.setEffectiveWeight(1); else a.fadeIn(FADE);       // the clip that plays, started again (a second swing): nothing to cross from, and a fade from nothing would show the file's own pose
     a.play();
     this.cur = a; this.curKey = key;
+    this.clip = clip.name;
+    for (const side of ['l', 'r']) this.#close(side, this.grasp[side]);
     return clip.duration / speed;
+  }
+  // The stance for what is held: { idle?, walk?, run? } of clip names, or null for the figure's own. At once on a figure not yet seen; else `update` crosses over to it.
+  stand(line) {
+    if (this.line === line) return;
+    this.line = line;
+    if (this.time === 0 && !this.shot && this.base !== 'die' && this.#action(this.base)) { this.go(this.base, { instant: true }); this.mixer.update(0); }
   }
   // What it does while nothing else is asked: 'idle', 'walk', 'run', 'fly' or 'die' (down: it holds the last frame of the fall).
   setBase(beat, instant = false) {
@@ -387,6 +400,7 @@ export class Puppet {
   update(dt) {
     this.time += dt;
     if (this.shot && this.time >= this.shot.until) { this.shot = null; this.go(this.base, {}); }
+    else if (!this.shot && this.base !== 'die') { const x = this.#action(this.base); if (x && x.a !== this.cur) { this.go(this.base, {}); this.movedAt = this.time; } }      // the stance changed, or its clip has come (`moves`)
     this.mixer.update(dt);
   }
   tint(r, g, b, a) { this.tintV.set(r, g, b, a); for (const m of this.mats.values()) { m.transparent = a < 1; m.depthWrite = true; } }
@@ -420,6 +434,8 @@ export class Models {
     return (this.libP ??= Promise.all([import('./vendor/three/GLTFLoader.js'), import('./vendor/three/SkeletonUtils.js'), import('./vendor/three/BufferGeometryUtils.js')]).then(([g, s, b]) => { this.lib = { GLTFLoader: g.GLTFLoader, SkeletonUtils: s, BufferGeometryUtils: b }; return this.lib; }));
   }
   state(id) { return this.entries.get(id)?.state ?? null; }
+  // Asks for a file before it is drawn, once: one freed again to make room is not asked for until a creature holds it.
+  ahead(id) { this.asked ??= new Set(); if (!this.asked.has(id)) { this.asked.add(id); this.want(id); } }
   want(id) {
     const def = Object.hasOwn(this.pack.models, id) ? this.pack.models[id] : null;
     if (!def) return false;

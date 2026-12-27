@@ -558,7 +558,7 @@ export class ThreeRenderer {
       }
       const hurt = this.actors.get(ev.target);
       if (ev.type === 'damage' && hurt && ev.amount > 0) { hurt.flash = FLASH; if (!snap) hurt.pup?.once('hit'); }
-      if ((ev.type === 'attack' || ev.type === 'cast') && !snap) this.#strike(ev, state, now);
+      if ((ev.type === 'attack' || ev.type === 'cast') && !snap) this.#strike(ev, state, now, events);
       if (ev.type === 'attack' && hurt && ev.hit && ev.crit) { hurt.shake = SHAKE; hurt.flash = FLASH; }
     }
     for (const e of Object.values(state.entities)) {
@@ -680,9 +680,21 @@ export class ThreeRenderer {
     }
     a.hands = this.HS.sidesOf(e, a.hands, { eyes: this.#eyes() });
     if (!a.pup) return;
+    const shown = a.swing ? this.HS.swingSides(e, a.hands, a.swing.ev, a.swing.drew) : a.hands;       // while a swing plays, the weapon it names
     for (const side of ['l', 'r']) {
-      const h = a.hands?.[side] ?? null;
+      const h = shown?.[side] ?? null;
       a.pup.hold(side, !!h, h ? this.#item(e, h, side === 'l' && h.kind !== 'shield') : null);
+    }
+    a.pup.stand(this.phone ? null : this.HS.stanceOf(a.pup.def.stances, e, a.hands));       // a phone keeps the ordinary three
+    if (a.hands) this.#fetchCarried(e);
+  }
+  // Every weapon a creature whose hands are told carries is asked for ahead, so that one drawn for a swing is there when the swing begins.
+  #fetchCarried(e) {
+    const t = this.tbl;
+    if (!t?.sheet?.items) return;
+    for (const slot of this.HS.carriedWeapons(e)) {
+      const ref = sheetItem(t.pack, t.sheet, this.phone && Object.hasOwn(t.sheet.items, '*') ? ['*'] : this.HS.itemKeys(e, slot));
+      if (ref) this.#tableModels().ahead(ref);
     }
   }
   // The loaded model of a held item, from the table's pack (a pack's items serve the theme's figures too), or null.
@@ -826,7 +838,7 @@ export class ThreeRenderer {
     return a.way.length ? (air ? 'fly' : p.has('run') ? 'run' : 'walk') : air ? 'fly' : 'idle';
   }
   // An attack or a spell: its maker turns to the target and plays the clip (a far target is shot at); a melee blow also steps in.
-  #strike(ev, state, now) {
+  #strike(ev, state, now, events) {
     const who = this.actors.get(ev.actor), p = who?.pup;
     if (!p && !who?.fig) return;
     const tid = ev.type === 'attack' ? ev.target : ev.targets?.[0], t = this.actors.get(tid), te = state.entities[tid], me = state.entities[ev.actor];
@@ -837,6 +849,8 @@ export class ThreeRenderer {
     // A table's figure may have a move for the weapon (rules modelpack.js `strikeOf`); any other plays as it always did.
     const move = ev.type === 'attack' ? packRules?.strikeOf(p.def, ev, { phone: this.phone, far, has: (c) => p.hasClip(c) }) : null;
     const len = move?.clip ? p.strike(move.clip) : p.once(move?.beat ?? (ev.type === 'cast' ? 'cast' : far ? 'shoot' : 'attack'));
+    // The weapon the event names is in the hand for the swing (handslots.js `swingSides`); `#puppets` puts the hands back when it is over.
+    if (len > 0 && ev.type === 'attack' && me) { who.swing = { ev, shot: p.shot, drew: events.find((x) => x.type === 'hands' && x.id === ev.actor && typeof x.drew === 'string')?.drew ?? null }; this.#hands(who, me); }
     if (len > 0 && ev.type === 'attack' && !far && d > 0.01 && !(move?.clip && ev.use === 'thrown')) who.lunge = { x: dx / d, z: dz / d, t0: now, dur: len };
   }
   // A creature that stays on screen a moment after it is gone from where it was: it fades out as a copy of its pawn (its geometry is shared).
@@ -1693,6 +1707,7 @@ export class ThreeRenderer {
       if (!p || !e) continue;
       p.setBase(this.#base(a, e, p));
       p.update(dt);
+      if (a.swing && p.shot !== a.swing.shot) { a.swing = null; this.#hands(a, e); this.dirty = true; }
     }
   }
   // A rider is drawn on its mount (docs/specs/companions.md, C10): where the mount is drawn, so the pair moves as one with no frame between,
