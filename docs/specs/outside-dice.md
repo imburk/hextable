@@ -1099,6 +1099,9 @@ itself. Enter only what the dice show."), and takes faces only, never a total.
 **The pad is the card's own, one key to a face**, for a die of up to 20 sides, so a die is one tap and the phone's keyboard never opens; a larger die is typed digit by digit.
 This is instead of the `inputmode="numeric"` field of "Sources". A keyboard's digits, Backspace and Enter work the same pad. A d10's "10" key says "(0)". Each tap goes to the
 next empty die; a tap on a die puts the hand back on it. Nothing is sent until **Send**; **Use the game's dice** is one tap. No button answers in the first 0.6 s.
+For 0.6 s after the card goes (or gives way to the next question's) a tap where it stood goes nowhere, not to the map. The card marks an answer sent before it sends it, since
+a solo table applies it at once. A link that comes back gives the buttons back while the same question waits. At a table only the refusals `roll` and `diceOk` can get (their
+words, `diceRefusal`) give the buttons back and show on the card: a new refusal in those actions is added there (the test drives the engine's own).
 
 **The DM.** While a connected player rolls, the desk has one line with **Undo** and **Answer for them** (as for a reaction); faces the DM types for a player are sent as
 `dm`. Held dice (`outsideCheck: 'dm'`) show the faces with **Accept**, **Use the game's dice**, **Ask again** and Undo.

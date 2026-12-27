@@ -99,19 +99,35 @@ test('the countdown is what the server last said, for this question and only whi
 
 // A stand-in for the page: what the card sets on its one element is all the test reads.
 function page() {
-  const box = { hidden: true, textContent: '', innerHTML: '', className: '', dataset: {}, addEventListener() {}, querySelector: () => null };
-  const set = new Set();
-  globalThis.document = { createElement: () => box, getElementById: () => null, activeElement: null, body: { append() {}, classList: { toggle: (c, on) => (on ? set.add(c) : set.delete(c)) } } };
+  const made = [], set = new Set(), up = [];       // up: what was appended to the body and not removed
+  const element = () => {
+    const el = { hidden: false, textContent: '', innerHTML: '', className: '', dataset: {}, style: {}, on: {}, addEventListener: (k, f) => { el.on[k] = f; }, remove: () => up.splice(up.indexOf(el), 1),
+      querySelector: (s) => (s === '.di-card' && el.innerHTML.includes('di-card') ? { offsetHeight: 300, getBoundingClientRect: () => ({ left: 8, top: 400, width: 374, height: 300 }) } : null) };
+    made.push(el);
+    return el;
+  };
+  globalThis.document = { createElement: element, getElementById: () => null, activeElement: null, body: { append: (el) => up.push(el), classList: { toggle: (c, on) => (on ? set.add(c) : set.delete(c)) } } };
   globalThis.window = { addEventListener() {} };
-  return box;
+  globalThis.innerHeight = 844;
+  return { made, up };
 }
-function card(S, { dm = false, solo = false } = {}) {
-  const box = page(), real = globalThis.setInterval;
+function card(S, { dm = false, solo = false, act = () => true } = {}) {
+  const at = page(), real = globalThis.setInterval;
   globalThis.setInterval = () => 0;
-  const di = D.initDiceIn({ act: () => true, state: () => S.now, isDM: () => dm, solo: () => solo, name: () => '<img src=x>', deskForm: () => 'card', line: () => null });
+  const sent = [];
+  const di = D.initDiceIn({ act: (a) => { sent.push(a); return act(a); }, state: () => S.now, isDM: () => dm, solo: () => solo, name: () => '<img src=x>', deskForm: () => 'card', line: () => null });
   globalThis.setInterval = real;
-  return { box, di };
+  const box = at.made[0];
+  const tap = (dataset) => box.on.click({ target: { closest: () => ({ disabled: false, dataset }) } });
+  return { box, di, tap, sent, up: at.up };
 }
+// The card takes no tap for its first moment: the test turns the clock past it.
+function clock(t) {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  return () => { now += 1000; };
+}
+const shut = (html, what) => new RegExp(`${what}[^>]* disabled`).test(html);
 const asked = { n: 2, kind: 'dice', roller: 'a', label: 'Longsword damage', parts: [d(2, 8)], bonus: 3, crit: true };
 
 test('the player\'s card: the pad, the game\'s dice, the countdown when one was said; names are text', () => {
@@ -188,4 +204,100 @@ test('with the rule off the other screens say what they said before; with it on,
   assert.deepEqual(only.flatMap((g) => g.entries.map((e) => e.text)), ['Brenna rolls STR: 19.']);
   const out = html(view(log, {}), { isOpen: () => true });
   assert.equal(out.match(/class="di-mark"/g).length, 1);
+});
+
+test('solo: the answer is applied inside `act`, and the damage card it opens is not "Sent" and has every button (attack, then damage)', (t) => {
+  const later = clock(t);
+  const ask = (label, parts) => ({ kind: 'dice', roller: 'a', label, parts, bonus: 3, to: 'dm' });
+  const S = { now: { pending: { n: 1, ask: ask('Longsword attack', [d(1, 20)]), action: { type: 'attack' } }, settings: { outsideDice: 'everyone' }, entities: {} } };
+  let di;
+  const c = card(S, { dm: true, solo: true, act: () => { S.now = { ...S.now, pending: { ...S.now.pending, n: 2, ask: ask('Longsword damage', [d(1, 8)]) } }; di.refresh(); return true; } });
+  di = c.di;
+  di.refresh(); later();
+  c.tap({ face: '20' }); c.tap({ do: 'send' });
+  assert.deepEqual(c.sent, [{ type: 'roll', prompt: 1, faces: [20], from: 'typed' }]);
+  assert.match(c.box.innerHTML, /Longsword damage/);
+  assert.doesNotMatch(c.box.innerHTML, />Sent</);
+  assert.ok(!shut(c.box.innerHTML, 'data-do="game"'), 'Use the game\'s dice');
+  assert.ok(!shut(c.box.innerHTML, 'data-face="1"'), 'the pad');
+  later();
+  c.tap({ face: '6' });
+  assert.ok(!shut(c.box.innerHTML, 'data-do="send"'), 'Send');
+  c.tap({ do: 'send' });
+  assert.deepEqual(c.sent[1], { type: 'roll', prompt: 2, faces: [6], from: 'typed' });
+});
+
+test('an answer the app dropped can be sent again; one lost with the link can be sent again once it is back', (t) => {
+  const later = clock(t);
+  const S = { now: { prompt: asked, settings: { outsideDice: 'players' }, entities: {} } };
+  let takes = false;
+  const { box, di, tap, sent } = card(S, { act: () => takes });
+  di.refresh(); later();
+  tap({ do: 'game' });
+  assert.ok(!shut(box.innerHTML, 'data-do="game"'), 'dropped: still offered');
+  takes = true;
+  tap({ do: 'game' });
+  assert.ok(shut(box.innerHTML, 'data-do="game"'), 'on its way');
+  tap({ do: 'game' });
+  assert.equal(sent.length, 2, 'once');
+  di.reconnected();
+  assert.ok(!shut(box.innerHTML, 'data-do="game"'), 'the same question still waits');
+  tap({ do: 'game' });
+  assert.equal(sent.length, 3);
+});
+
+test('only the answer\'s own refusal gives Send back and is shown on the card', (t) => {
+  const later = clock(t);
+  const S = { now: { prompt: asked, settings: { outsideDice: 'players' }, entities: {} } };
+  const { box, di, tap } = card(S);
+  di.refresh(); later();
+  di.refused('That question has already been answered.');
+  assert.doesNotMatch(box.innerHTML, /already been answered/, 'nothing of this card\'s was on its way');
+  tap({ do: 'game' });
+  for (const other of ['The table is waiting for dice to be rolled.', 'A question waits for you.', 'You are speaking too fast. Wait a moment.', 'No such reaction.']) {
+    di.refused(other);
+    assert.ok(shut(box.innerHTML, 'data-do="game"'), other);
+    assert.ok(!box.innerHTML.includes(other), other);
+  }
+  di.refused('A d8 shows 1 to 8.');
+  assert.ok(!shut(box.innerHTML, 'data-do="game"'));
+  assert.match(box.innerHTML, /A d8 shows 1 to 8\./);
+});
+
+test('every refusal the engine gives a `roll` or a `diceOk` is known for one', async () => {
+  const { apply } = await load('shared/engine.js'), { newGame } = await load('shared/scenario.js');
+  const s = newGame(7), DM = { role: 'dm', userId: 'dm' }, ME = { role: 'player', userId: 'u' };
+  const ok = (r) => assert.ok(r.ok, r.error);
+  ok(apply(s, { type: 'setting', key: 'outsideDice', value: 'players' }, DM));
+  ok(apply(s, { type: 'claim', entity: 'fighter', user: 'u' }, ME));
+  ok(apply(s, { type: 'diceFrom', actor: 'fighter', kinds: ['check'] }, ME));
+  ok(apply(s, { type: 'check', actor: 'fighter', skill: 'athletics' }, ME));
+  const n = s.pending.n, other = { role: 'player', userId: 'v' };
+  for (const [a, who] of [
+    [{ type: 'roll', prompt: n + 7, faces: [3], from: 'typed' }, ME], [{ type: 'roll', prompt: n, faces: [3], from: 'typed' }, other], [{ type: 'roll', prompt: n, faces: [], from: 'typed' }, ME],
+    [{ type: 'roll', prompt: n, faces: [21], from: 'typed' }, ME], [{ type: 'roll', prompt: n, faces: [3], from: 'guess' }, ME], [{ type: 'roll', prompt: n, faces: [3], from: 'dm' }, ME],
+    [{ type: 'roll', prompt: n, game: true, faces: [3] }, ME], [{ type: 'roll', prompt: n, game: true, rolls: -1 }, ME], [{ type: 'diceOk', prompt: n, take: 'accept' }, ME],
+    [{ type: 'diceOk', prompt: n, take: 'accept' }, DM], [{ type: 'diceOk', prompt: n + 7, take: 'accept' }, DM],
+  ]) {
+    const r = apply(s, a, who);
+    assert.equal(r.ok, false, JSON.stringify(a));
+    assert.ok(D.diceRefusal(r.error), r.error);
+  }
+});
+
+test('where the card stood takes the next tap for a moment, when the question goes away', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const S = { now: { prompt: asked, settings: { outsideDice: 'players' }, entities: {} } };
+  const { di, up } = card(S);
+  const guards = () => up.filter((el) => el.id === 'di-guard');
+  di.refresh();
+  assert.equal(guards().length, 0);
+  S.now = { ...S.now, prompt: null };      // the DM answered, or the wait ran out
+  di.refresh();
+  assert.equal(guards().length, 1);
+  assert.deepEqual(guards()[0].style, { left: '8px', top: '400px', width: '374px', height: '300px' });
+  t.mock.timers.tick(599);
+  assert.equal(guards().length, 1);
+  t.mock.timers.tick(1);
+  assert.equal(guards().length, 0);
 });

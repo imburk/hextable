@@ -2,6 +2,8 @@
    toast, the map left in view and to be turned. On a phone it is at the foot of the screen and leaves the turn order clear; on a desk it stands at the right-hand edge. */
 #di { position: fixed; inset: 0; z-index: 15; display: grid; place-items: end center; pointer-events: none; padding: 8px 8px max(8px, var(--safe-b)); }
 #di[hidden] { display: none; }
+/* Where the card stood, for a moment after it went (dicein.js `hold`): over the map, under the next card. */
+#di-guard { position: fixed; z-index: 14; touch-action: none; }
 #di .di-card { pointer-events: auto; display: flex; flex-direction: column; width: min(420px, 100%); max-height: calc((100vh - 76px) / var(--ui, 1)); background: var(--panel-2); border: 1px solid var(--accent); border-radius: var(--radius); padding: 8px 10px; box-shadow: 0 4px 22px #0009; }
 #di .di-head { display: flex; align-items: baseline; gap: 8px; }
 #di h2 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 17px; color: var(--accent); overflow-wrap: anywhere; }

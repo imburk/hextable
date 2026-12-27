@@ -212,8 +212,14 @@ async function table(browser, url) {
         await phone.evaluate((h) => window.hextable.act({ type: 'check', actor: h, skill: 'athletics' }), hero);
         await waitShown(phone, '#di .di-entry', true, 15000);
         await sleep(ARMED);
+        // Where the pad stood takes the next tap for a moment after the card goes, not the map under it: looked at the instant the guard is put there.
+        await phone.evaluate(() => {
+          const b = document.querySelector('#di .di-pad button').getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+          new MutationObserver((_, o) => { if (!document.getElementById('di-guard') || !document.getElementById('di').hidden) return; window.diUnder = document.elementFromPoint(x, y)?.id; o.disconnect(); }).observe(document.body, { childList: true, subtree: true });
+        });
         await phone.locator('#di [data-do="game"]').tap();
         await waitShown(phone, '#di', false, 15000);
+        await wait(phone, () => window.diUnder === 'di-guard' && !document.getElementById('di-guard'), null, 8000);
         await idle(phone); await idle(host);
         await openMenu(host, 'log');
         await wait(host, () => [...document.querySelectorAll('#log-list .di-mark')].some((x) => x.textContent === "took the game's dice"));
@@ -301,6 +307,37 @@ async function solo(browser, url, label, opts, shots) {
         await idle(page);
         await openMenu(page, 'log');
         await wait(page, () => [...document.querySelectorAll('#log-list .lg-line')].some((x) => x.querySelector('.di-mark')?.textContent === 'rolled at the table, typed' && x.querySelector('.dg')?.textContent === '17'));
+        await closeMenu(page);
+      });
+      // A solo table applies an answer at once, so the damage card opens from inside the tap that sent the attack's d20: it has to open fresh.
+      await run.do('solo, a chain: an attack typed, then its damage card with every button, typed too', async () => {
+        await openMenu(page, 'sheet');
+        await waitShown(page, '#sheet-dice');
+        for (const k of ['attack', 'damage']) await page.locator(`#sheet-dice [data-dice-kind="${k}"]`)[touch ? 'tap' : 'click']();
+        await wait(page, () => ['attack', 'damage'].every((k) => window.hextable.state.entities.fighter.dice.kinds.includes(k)));
+        await closeMenu(page);
+        const foe = await page.evaluate(() => {
+          document.getElementById('dm-auto').checked = false;
+          return Object.values(window.hextable.state.entities).find((e) => e.side === 'foe' && e.hp > 0 && !e.hidden && e.actions?.length).id;
+        });
+        await placeBeside(page, 'fighter', foe);
+        await page.evaluate(() => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities.fighter.pos }));
+        await wait(page, () => !!window.hextable.state.encounter);
+        await passTo(page, 'fighter');
+        await idle(page);
+        await page.evaluate((f) => window.hextable.act({ type: 'attack', actor: 'fighter', target: f, attack: window.hextable.state.entities.fighter.attacks[0].id }), foe);
+        await waitShown(page, '#di .di-entry', true, 15000);
+        await idle(page);
+        await sleep(ARMED);
+        if (touch) { await page.locator('#di [data-face="20"]').tap(); await page.locator('#di .di-send').tap(); }
+        else { await page.keyboard.press('2'); await page.keyboard.press('0'); await page.keyboard.press('Enter'); }
+        await wait(page, () => /damage/i.test(document.querySelector('#di h2')?.textContent ?? ''), null, 15000);
+        const shutNow = await page.$$eval('#di .di-pad button, #di [data-do="game"]', (els) => els.filter((b) => b.disabled).length);
+        if (shutNow || (await page.textContent('#di .di-send')) !== 'Send') throw new Error(`the damage card opened sent: ${shutNow} buttons shut, "${await page.textContent('#di .di-send')}"`);
+        await sleep(ARMED);
+        await fill(page, 2, touch);
+        await page.locator('#di .di-send')[touch ? 'tap' : 'click']();
+        await waitShown(page, '#di', false, 15000);
       });
     } finally { await ctx.close(); }
   });

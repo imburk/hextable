@@ -133,7 +133,13 @@ export function bindDiceFrom(root, e, act) {
 }
 
 // ---------- the card ----------
+// Is a refusal the table's answer to something this card sends (`roll`, `diceOk`)? Their own words (engine.js) and the ones for any action that failed. Anything else refused while
+// an answer is on its way (a tap on the map, talk) is not about the dice: it neither gives Send back nor shows on the card. A solo table answers inside `act`, so nothing is guessed there.
+const DICE_REFUSAL = /^(No roll is waiting for dice\.|No such creature\.|That question has already been answered\.|.+ isn't yours to control\.|The DM will decide this roll\.|Your dice are sent|The count of rolls|Send the faces rolled|This roll needs \d+ (die|dice)|A d\d+ shows|Say where the dice came from|Only the DM (enters dice|accepts or refuses)|No dice have been sent|Say what to do with the roll|The (table|game) couldn't make sense of that action\.|That could not be done: the table could not settle it|.+ in one action, which is more than the engine allows|The world is still being read)/;
+export const diceRefusal = (msg) => DICE_REFUSAL.test(String(msg));
+
 const ARM_MS = 600;       // a tap meant for the map, a moment before the question came, must not answer it
+const GUARD_MS = 600;     // and a tap meant for the card, a moment after it went, must not reach the map
 const TYPE_MS = 900;      // a typed digit that could still grow ("1" on a d20) is taken after this
 
 // ctx: act(a) (truthy when sent), state(), isDM(), solo(), name(id), line(event) (the log's words for it), undo(), undoWords(action), deskForm (reactionprompt.js), links(),
@@ -146,6 +152,18 @@ export function initDiceIn(ctx) {
   let key = '', entryKey = '', entry = null, form = '', opened = '', sent = false, error = '', armedAt = 0, broughtFor = '', marked = false, typeTimer = 0, frame = null;      // frame: the last `diceClock` the server sent, and when
   let gone = '';      // a question whose dice are on their way: the answer has arrived and the screen still shows the state before it
   const again = new Set();      // the questions the DM asked to have rolled again
+  let sending = false, guard = null, guardTimer = 0;
+  const unhold = () => { clearTimeout(guardTimer); guard?.remove(); guard = null; };
+  // The card is about to go from under a finger (answered, the DM answered, a lapse, the next question's smaller pad): for a moment a tap where it stood goes nowhere.
+  function hold() {
+    const r = box.hidden ? null : box.querySelector('.di-card')?.getBoundingClientRect();
+    if (!r?.height) return;
+    unhold();
+    guard = document.createElement('div'); guard.id = 'di-guard';
+    Object.assign(guard.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    document.body.append(guard);
+    guardTimer = setTimeout(unhold, GUARD_MS);
+  }
   const keyOf = (q) => JSON.stringify([!!q.desk, q.n, q.roller, q.label, q.parts ?? null]);
 
   function question() {
@@ -165,8 +183,11 @@ export function initDiceIn(ctx) {
 
   function send(msg) {
     if (sent || performance.now() < armedAt) return;
-    if (!act(msg)) return;                   // dropped (the beats are playing) or offline: the faces stay, and the tap can be made again
-    sent = true; error = ''; draw(true);
+    // Marked sent before it goes: a solo table applies it inside `act`, and the card drawn there (the damage after an attack) is the next question's, not yet sent.
+    sent = true; error = ''; sending = true;
+    let out = false;
+    try { out = act(msg); } finally { sending = false; if (!out) sent = false; }       // dropped (the beats are playing) or offline: the faces stay, and the tap can be made again
+    draw(true);
   }
   function sendFaces() {
     const q = question(); if (!q || !entry?.full()) return;
@@ -229,6 +250,7 @@ export function initDiceIn(ctx) {
     document.body.classList.toggle('rp-compact', up);
   }
   function close() {
+    hold();
     box.hidden = true; box.textContent = ''; key = entryKey = form = ''; entry = null; sent = false; error = ''; clearTimeout(typeTimer);
     if (broughtFor) { broughtFor = ''; ctx.bring?.(null); }
     mark(false);
@@ -245,6 +267,7 @@ export function initDiceIn(ctx) {
     const next = formOf(q, k), full = `${k}|${next}|${JSON.stringify(q.answer ?? null)}`;
     if (!redraw && full === key) { mark(!q.desk); return; }
     if (full !== key) {
+      hold();
       key = full; sent = false; error = '';
       armedAt = performance.now() + ARM_MS;
       // The faces typed are kept while the same question is asked; a question asked again (or opened from the bar) starts empty.
@@ -307,8 +330,10 @@ export function initDiceIn(ctx) {
     done() { if (!key) return; gone = entryKey; close(); },
     up: () => !box.hidden,
     // The table refused what was sent (the engine's own words): shown on the card, and the answer can be made again.
-    refused(msg) { if (box.hidden) return; sent = false; error = msg; draw(true); },
+    refused(msg) { if (box.hidden || !sent || !(sending || diceRefusal(msg))) return; sent = false; error = msg; draw(true); },
+    // The link came back: what was sent may have gone down with it. The same question, if it still waits, can be answered again (a second answer to one that did arrive is refused).
+    reconnected() { if (box.hidden || !sent) return; sent = false; error = ''; draw(true); },
     heard(events) { for (const ev of events ?? []) if (ev?.type === 'diceAsked' && ev.again) again.add(ev.n); },
-    fresh() { opened = ''; gone = ''; frame = null; again.clear(); close(); },
+    fresh() { opened = ''; gone = ''; frame = null; again.clear(); close(); unhold(); },
   };
 }
