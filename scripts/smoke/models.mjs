@@ -199,6 +199,59 @@ async function off(browser, url, label, opts) {
   });
 }
 
+// The things that stand in a hex (docs/specs/model-packs.md, stage M4; #2220): a chest, a crate and a lit brazier put by the party are drawn with a table's models in place of
+// their rings and posts, named under the pointer as before, and are markers again with the Models setting off.
+const THINGS = {
+  format: 'hextable-models', v: 1, id: 'smoke-things', name: 'Smoke things pack', version: 1,
+  models: { chest: { file: 'chest.glb' }, torch: { file: 'torch.glb', turn: 90 } }, byObject: { chest: { closed: 'chest' }, brazier: 'torch' }, byObjectName: { Pew: 'chest' },
+};
+async function things(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, zip = Buffer.from(await writeModelZip({ manifest: THINGS, files: { 'chest.glb': SHIELD, 'torch.glb': TORCH } })).toString('base64');
+    const ctx = await browser.newContext(opts, { pace: 'flow' });
+    await ctx.addInitScript(HELP);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const drawn = () => page.evaluate(() => { const R1 = window.__R(); return { chosen: [...(R1.things?.chosen.keys() ?? [])].sort().join(), walls: R1.wallMesh.n, standIns: R1.standIns?.count ?? 0, flames: R1.flames.n }; });
+      let markers;
+      await run.do('the things are markers with no pack', async () => {
+        await open(page, url); await playSolo(page); await pin(page);
+        const added = await page.evaluate(() => {
+          const h = window.hextable, map = h.state.map, f = h.state.entities.fighter.pos;
+          h.dice.show = 'off'; h.act({ type: 'setting', key: 'autoEngage', value: false });
+          const taken = new Set([...Object.values(h.state.entities).map((e) => `${e.pos.q},${e.pos.r}`), ...map.objects.map((o) => `${o.at.q},${o.at.r}`)]);
+          const free = [[0, -2], [1, -2], [-1, -2], [2, -2], [0, -3], [1, -3], [-2, 0], [2, 0]].map(([q, r]) => ({ q: f.q + q, r: f.r + r })).filter((c) => map.levels[0].tiles[`${c.q},${c.r}`] && !taken.has(`${c.q},${c.r}`));
+          const list = [['sm-chest', 'chest', 'closed'], ['sm-fire', 'brazier', 'lit'], ['sm-pew', 'crate', 'standing', 'Pew']];
+          h.act({ type: 'mapEdit', ops: list.map(([id, def, state, name], i) => ({ op: 'object', object: { id, def, state, level: map.levels[0].id, at: free[i], ...(name ? { name } : {}) } })) });
+          return h.state.map.objects.filter((o) => o.id.startsWith('sm-')).length;
+        });
+        if (added !== 3) throw new Error(`${added} things were put on the map`);
+        await calm(page); await sleep(500);
+        markers = await drawn();
+        if (markers.chosen || markers.standIns) throw new Error(`with no pack: ${JSON.stringify(markers)}`);
+      });
+      await run.do('the pack loads: each thing is its model, the ring, post and bowl are gone, and a stand-in names it', async () => {
+        const rep = await page.evaluate(async (b64) => window.hextable.models.load(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))), zip);
+        if (!rep.ok) throw new Error(`not loaded: ${JSON.stringify(rep)}`);
+        await wait(page, () => window.__R().things?.chosen.size === 3, null, 30000);
+        await calm(page); await sleep(500);
+        const got = await drawn();
+        if (got.chosen !== 'sm-chest,sm-fire,sm-pew' || !(got.walls < markers.walls) || !got.standIns || !(got.flames < markers.flames)) throw new Error(`${JSON.stringify(got)} after ${JSON.stringify(markers)}`);
+        await page.evaluate(() => { const R1 = window.__R(); R1.focus('fighter', true); R1.zoom(0.6); });
+        await calm(page); await sleep(800);
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/models-things-${touch ? 'phone' : 'desktop'}.png` });
+      });
+      await run.do('Models off: the markers are back', async () => {
+        await page.evaluate(() => window.__R().setModelsMode('off'));
+        await calm(page); await sleep(500);
+        const got = await drawn();
+        if (got.chosen || got.standIns || got.walls !== markers.walls || got.flames !== markers.flames) throw new Error(`${JSON.stringify(got)} against ${JSON.stringify(markers)}`);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 // The DM's own pack in a solo game (docs/specs/model-packs.md, Decision 2 and 5; stage M2a): a small pack made here from the shipped CC0 files is loaded through the
 // store (`window.hextable.models`), the wolf (no model in the theme's pack) is drawn with it, trimmed, turned and floated; a model it refuses is left out and named,
 // so the goblins keep the theme's; a stored file that is no longer a model is a pawn, with no page error; Remove puts everything back.
@@ -488,6 +541,8 @@ export default async function (browser, url) {
   await models(browser, url, 'creature models at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await pack(browser, url, 'a DM\'s model pack at 1280x800', { viewport: { width: 1280, height: 800 } });
   await pack(browser, url, 'a DM\'s model pack at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await things(browser, url, 'the things on the map drawn with models at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await things(browser, url, 'the things on the map drawn with models at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await panel(browser, url, 'the DM\'s model panel, setting and cap at 1280x800', { viewport: { width: 1280, height: 800 } });
   await panel(browser, url, 'the DM\'s model panel, setting and cap at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await hands(browser, url, 'open and closed hands, and held items, at 1280x800', { viewport: { width: 1280, height: 800 } });

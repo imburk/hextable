@@ -1,5 +1,5 @@
-// #2213: doors and gates drawn with a table's models (docs/specs/model-packs.md, stage M4). Where each copy stands, what a file is made into, which doors get a
-// model at all (buildWalls), and the share of a phone's memory they may take.
+// #2213, #2220: the things on the map drawn with a table's models (docs/specs/model-packs.md, stage M4): doors and gates, and what stands in a hex. Where each copy
+// stands, what a file is made into, which things get a model at all (buildWalls, buildFlames), and the share of a phone's memory they may take.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, cpSync, rmSync, writeFileSync } from 'node:fs';
@@ -158,4 +158,115 @@ test('no model for a door cut down, on a level lifted away, in an unexplored par
   const asked = [];
   assert.equal(walls(MAP('secret', 'secret-door'), { models: (o) => { asked.push(o.id); return true; } }).modelled.length, 0);
   assert.deepEqual(asked, [], 'a secret door stays a wall until it is found');
+});
+
+// ---- #2220: the things that stand in a hex ----
+const withFlame = () => {
+  const root = scene(), flame = new THREE.Group(); flame.name = 'flame'; root.add(flame);
+  const f = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1, 0.4), root.children[0].material); f.position.set(0, 2.5, 0); flame.add(f);
+  return root;
+};
+
+test('a thing stands on its place, a metre a metre, turned by the model\'s turn and sized by its scale', () => {
+  const m = OM.thingMatrix([3, 0.55, 4], 0, 1);
+  assert.deepEqual(at(m, 0), [3, 0.55, 4]);
+  near(at(m, 0, 0, 1)[2], 4 + OM.METRE, 'the front faces +Z');
+  near(at(m, 0, 1)[1], 0.55 + OM.METRE, 'up');
+  const t = OM.thingMatrix([0, 0, 0], 90, 0.5);
+  near(at(t, 0, 0, 1)[0], 0.5 * OM.METRE, 'a quarter turn brings the front to +X');
+  near(at(t, 0, 0, 1)[2], 0, 'and off +Z');
+});
+
+test('a flame is a part of its own and no part of what the thing takes up', () => {
+  const made = OM.partsOf(THREE, BGU, withFlame());
+  assert.equal(made.flame, true);
+  assert.deepEqual(made.parts.map((p) => [p.still, p.flame]), [[false, false], [true, false], [false, true]]);
+  near(made.box.y1, 2, 'the flame reaches higher, and is not counted');
+  assert.equal(OM.partsOf(THREE, BGU, scene()).flame, false);
+});
+
+const flaming = () => {
+  const m = fakeModels({ a: 1 }), item = m.item;
+  m.item = (ref) => { if (!m.waiting.has(ref) && !m.entries.has(ref)) m.entries.set(ref, { scene: withFlame(), bytes: 1, users: 0 }); return item(ref); };
+  m.come('a');
+  return m;
+};
+
+test('the flame is drawn only while the thing gives light, and casts no shadow', () => {
+  const sc = new THREE.Scene(), dm = new OM.ObjectModels(THREE, uniforms(), sc);
+  dm.plan(flaming(), [['o1', 'a', { scale: 1, turn: 0 }]]);
+  const info = dm.info('o1');
+  assert.equal(info.flame, true);
+  near(info.top, 2 * OM.METRE, 'its height without the flame');
+  dm.place([{ id: 'o1', at: [1, 0, 1], lit: false }]); dm.draw(() => 0);
+  assert.equal(sc.children.length, 2, 'the two parts that are not the flame');
+  dm.place([{ id: 'o1', at: [1, 0, 1], lit: true }]); dm.draw(() => 0);
+  assert.equal(sc.children.length, 3);
+  assert.deepEqual(sc.children.map((c) => c.layers.isEnabled(1)), [true, true, false]);
+  assert.equal(dm.info('o2'), null);
+});
+
+test('a model turned or sized otherwise is drawn again', () => {
+  const dm = new OM.ObjectModels(THREE, uniforms(), new THREE.Scene()), models = fakeModels({ a: 1 });
+  models.come('a');
+  assert.equal(dm.plan(models, [['o1', 'a', { scale: 1, turn: 0 }]]), true);
+  assert.equal(dm.plan(models, [['o1', 'a', { scale: 1, turn: 0 }]]), false);
+  assert.equal(dm.plan(models, [['o1', 'a', { scale: 1, turn: 90 }]]), true);
+});
+
+test('on a phone the nearest are served first, and one already drawn gives way only to a clearly nearer one', () => {
+  const MB = 1024 * 1024, dm = new OM.ObjectModels(THREE, uniforms(), new THREE.Scene(), { budget: 12 * MB }), models = fakeModels({ a: 7 * MB, b: 7 * MB });
+  const wanted = (a, b) => [['o1', 'a', { dist: a }], ['o2', 'b', { dist: b }]];
+  for (const ref of ['a', 'b']) models.come(ref);
+  dm.plan(models, wanted(10, 5));
+  assert.deepEqual([...dm.chosen.keys()], ['o2'], 'the nearer of the two, whatever the order of the ids');
+  dm.plan(models, wanted(4.5, 5));
+  assert.deepEqual([...dm.chosen.keys()], ['o2'], 'a little nearer is not enough');
+  models.dropped.length = 0;
+  dm.plan(models, wanted(2, 5));
+  assert.deepEqual([...dm.chosen.keys()], ['o1']);
+  assert.ok(models.dropped.includes('b'), 'the one that made way is let go of altogether');
+  assert.ok(dm.plan(models, wanted(9, 1)), 'and comes back when it is the nearest again');
+  assert.deepEqual([...dm.chosen.keys()], ['o2']);
+});
+
+const THING = (def, state, more = {}) => ({ id: 'm', grid: 'hex', levels: [{ id: 'g', name: 'G', z: 0, tiles: { '0,0': { t: 'stone' }, '1,0': { t: 'stone' } } }], walls: [], regions: [],
+  objects: [{ id: 'o1', def, level: 'g', at: { q: 0, r: 0 }, state, ...more }] });
+const LOOK = () => ({ r: 0.8, top: 2, front: 0.4, turn: 0, flame: false });
+
+test('buildWalls hands a thing in a hex over in place of its ring and post, with a stand-in of its size to name it by', () => {
+  for (const [def, state] of [['crate', 'standing'], ['statue', 'standing'], ['chest', 'closed'], ['lever', 'up'], ['winch', 'slack'], ['brazier', 'out']]) {
+    const plain = walls(THING(def, state), { models: null }), made = walls(THING(def, state), { models: LOOK });
+    assert.equal(made.modelled.length, 1, def);
+    assert.equal(made.b.count, 0, `${def}: no marker`);
+    assert.ok(plain.b.count > 0 && made.ghost.count > 0, def);
+    assert.deepEqual(made.ghost.marks.at(-1).tag, { k: 'object', id: 'o1' });
+  }
+  assert.equal(walls(THING('brazier', 'lit'), { models: LOOK }).modelled[0].lit, true);
+  assert.equal(walls(THING('brazier', 'out'), { models: LOOK }).modelled[0].lit, false);
+  assert.equal(walls(THING('crate', 'standing'), { models: () => null }).modelled.length, 0);
+});
+
+test('the outline ring and an open chest\'s gold are drawn beside the model', () => {
+  const ringed = walls(THING('crate', 'standing', { outlined: { colour: 'violet' } }), { models: LOOK });
+  assert.ok(ringed.b.count > 0 && ringed.modelled.length === 1);
+  const open = walls(THING('chest', 'open'), { models: LOOK });
+  assert.ok(open.b.count > 0, 'gold');
+  const zs = []; for (let i = 0; i < open.b.count; i++) zs.push(open.b.d[i * 10 + 2]);
+  assert.ok(Math.min(...zs) > 0.3, 'all of it in front of the chest, none inside');
+});
+
+test('no model for a thing on a level lifted away, in an unexplored part, or not yet found', () => {
+  const asked = [], models = (o) => { asked.push(o.id); return LOOK(); };
+  assert.equal(walls(THING('crate', 'standing'), { models, ceiling: -1 }).modelled.length, 0);
+  assert.equal(walls(THING('crate', 'standing'), { models, mist: () => true }).modelled.length, 0);
+  assert.equal(walls(THING('pit-trap', 'hidden'), { models }).modelled.length, 0);
+  assert.deepEqual(asked, []);
+});
+
+test('no bowl is drawn under a brazier\'s model, and no flame of the game\'s over one with its own', () => {
+  const build = (models) => TB.buildFlames({ map: THING('brazier', 'lit'), models }).count;
+  const plain = build(null), bare = build(LOOK), own = build(() => ({ ...LOOK(), flame: true }));
+  assert.equal(own, 0);
+  assert.ok(bare > 0 && bare < plain);
 });
