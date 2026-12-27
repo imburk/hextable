@@ -2098,7 +2098,8 @@ export class ThreeRenderer {
     }
     // #1908: no floor is drawn where the ray comes down. If a wall, a door or a face of the terrain is drawn along it (a cliff of a room's drop, a wall: the pick is the floor the ray comes down on, as it was), the tap is that; if nothing is, it is
     // black under the finger (a place the party has not seen is not sent) and the tap goes nowhere.
-    if (!first && !lifted && deepAt && ([this.terrain, this.wallMesh, this.doorMesh].some((pc) => pc.geom && rayMeets(C.eye, d, pc.geom.attributes.position.data.array, pc.n)) || (this.doorGhost?.count && rayMeets(C.eye, d, this.doorGhost.d, this.doorGhost.count)))) return land(deepAt.h, deepAt.column, deepAt.j);
+    if (!first && !lifted && deepAt && [this.terrain, this.wallMesh, this.doorMesh].some((pc) => pc.geom && rayMeets(C.eye, d, pc.geom.attributes.position.data.array, pc.n))) return land(deepAt.h, deepAt.column, deepAt.j);
+    if (!first && !lifted && deepAt && this.doorGhost?.count && rayMeets(C.eye, d, this.doorGhost.d, this.doorGhost.count)) return land(deepAt.h, deepAt.column, deepAt.j);       // #2213: a door drawn as a model is met by its stand-in
     // Nothing drawn was met, but the tap fell on a floor the ceiling lifts away: reported, so the app can say so (#1711). A tap on a visible floor or a creature never gets here.
     return first ? { id: first, hex: this.state.entities[first].pos, along } : lifted ? { hidden: true, hex: lifted, id: null, along } : null;
   }
