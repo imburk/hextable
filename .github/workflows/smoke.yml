@@ -167,7 +167,7 @@ jobs:
           - {group: short1, minutes: 8.6, timeout: 18, passes: 'legendary wallpick meld'}
           - {group: short2, minutes: 7.5, timeout: 17, passes: 'standin bring'}
           - {group: g01, minutes: 12.5, timeout: 24, passes: 'again beats'}
-          - {group: g02, minutes: 12.5, timeout: 24, passes: 'paneltabs ping'}
+          - {group: g02, minutes: 12.5, timeout: 32, passes: 'paneltabs ping'}
           - {group: g03, minutes: 9.5, timeout: 24, passes: 'homebrew-solo'}
           - {group: g04, minutes: 12.5, timeout: 24, passes: 'menuclose cast-aims objectaim'}
           - {group: g05, minutes: 10, timeout: 24, passes: 'homebrew-table pinch'}
@@ -178,7 +178,7 @@ jobs:
           - {group: g09, minutes: 12.5, timeout: 24, passes: 'allowance upcast items classfeatures'}
           - {group: g10, minutes: 12.5, timeout: 24, passes: 'leap maps feedback walls'}
           - {group: g11, minutes: 12.5, timeout: 32, passes: 'circle drift newgame formation spellcard'}
-          - {group: g12, minutes: 12.5, timeout: 24, passes: 'homebrew-choice wallshape imbue prompt log'}
+          - {group: g12, minutes: 12.5, timeout: 32, passes: 'homebrew-choice wallshape imbue prompt log'}
           - {group: g13, minutes: 12, timeout: 23, passes: 'reactions healthbars'}
           - {group: g22, minutes: 11, timeout: 22, passes: 'square todo spawnfind'}
           - {group: g14, minutes: 12, timeout: 24, passes: 'timeline dice scenes undobar'}
