@@ -8,6 +8,7 @@
 //   session.receive(message);                 // a parsed client message
 //   session.disconnect();
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createDiceClock } from "./diceclock.js";
 // What reads content for a table (the engine, the views, the history's labels, migration) is imported under a raw_ name and
 // called only inside the "scoped engine" block of createTables, which lends the table's homebrew to every call.
 import { ACTION_TYPES, apply as rawApply, recall as rawRecall } from "../../rules/src/engine.js";
@@ -246,7 +247,7 @@ const NO_JOURNAL = { setCap() {}, before: () => null, accepted() {}, restored() 
 // writes a table's save and undo history now and returns false if it could not: eviction needs it, and without it nothing is evicted.
 // `archive(code)` and `restore(code)` move a table's files away and back (store.js) and return whether they did. `sweep()` does the
 // evicting and archiving; the server calls it once a minute.
-export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, hasAsset = null, moduleFiles = null, moduleAssets = null, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, takedowns = null, crashes = null, crashTest = null, importBudgetMs = IMPORT_TRIAL_MS, importStepMs = IMPORT_STEP_MS, modelHooks = null } = {}) {
+export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, hasAsset = null, moduleFiles = null, moduleAssets = null, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, takedowns = null, crashes = null, crashTest = null, importBudgetMs = IMPORT_TRIAL_MS, importStepMs = IMPORT_STEP_MS, modelHooks = null, setTimer, clearTimer } = {}) {
   journal.setCap(timelineCap);          // one source of truth: the journal writes the cap this table applies into every file's header
   // A server makes its own seeds and dice keys. Tests that give a seed get the dice that seed
   // rolls (an integer rng, as before version 16) unless they also give a key.
@@ -569,7 +570,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     if (!peeked.has(t)) save(t);          // a table only peeked at has nothing new to write unless something already marked it
     if (flushNow(code) === false) return false;
     journal.close(code, "evict");
-    tables.delete(code); kept.delete(code); dirtyHistory.delete(code);
+    tables.delete(code); kept.delete(code); dirtyHistory.delete(code); clock.drop(code);
     known.set(code, peeked.has(t) ? (t.active ?? now()) : now());
     return true;
   }
@@ -587,6 +588,50 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       }
     }
     return out;
+  }
+
+  // ---------- the clock of a question for dice (docs/specs/outside-dice.md, Decision 4; diceclock.js) ----------
+  const clock = createDiceClock({ lapse: lapseRoll, setTimer, clearTimer, now });
+  // Called wherever a change is sent out, and on sitting down: a table nobody is at is given no new clock (one only read in for a file request is left as it is).
+  const timeDice = (t) => { if (watched(t) || clock.has(t.code)) clock.sync(t.code, t.state); };
+  // The clock ran out: the host's own `roll`, with the DM's role and `ctx.host`, which nothing a connection sends can set. It is an undo step, like any answer. The journal
+  // gets no line, since a replay does not send it as the host: the file is ended, and the next action begins a new one from the state the lapse left (DEBT T476).
+  function lapseRoll(code, n) {
+    const t = tables.get(code);
+    if (!t) return;
+    try {
+      scoped(t, () => {
+        const action = { type: "roll", prompt: n, lapse: true };
+        const before = mark(t.state);
+        const nodeMap = (id) => nodeMapOf(t.state, id, atlasOf(t));
+        let res;
+        try { res = engine.apply(t, t.state, action, { role: "dm", userId: "server", host: true, nodeMap }); }
+        catch (err) { putBack(t.state, before); return crashed(code, "roll", "dm", err, { table: t, action }); }
+        if (!res.ok) return console.error(`Table ${code}: a roll could not be let lapse (${res.error})`);
+        journal.reset(t, "lapse");
+        const dropped = capTimeline(t.state.timeline, timelineCap);
+        undoOf(t).record(before, t.state, engine.describeStep(t, action, res.events, before, t.state), dropped);
+        undoOf(t).track(action, res.events, before, t.state);
+        dirtyHistory.add(code);
+        const events = res.events.concat(settle(t, false));
+        save(t);
+        tellUndo(t);
+        broadcast(t, events);
+        clock.sync(code, t.state);       // the lapse may have led to the next question, with nobody connected to hear of it
+      });
+    } catch (err) { console.error(`Table ${code}: a lapse failed: ${String(err?.stack ?? err).slice(0, 2000)}`); }
+  }
+  // The time left, for the card of whoever may answer: the DM, and the player whose view holds the question as theirs. Nobody else is told of a clock, and a question put to the DM
+  // has none. { t: "diceClock", n, left, wait } (seconds), outside the numbering of updates; once for each timer, and again with every whole view (`only`).
+  const clockTold = new WeakMap();      // connection -> the id of the timer it was last told of
+  function tellClock(t, m, state, only = null) {
+    const k = clock.running(t.code);
+    if (!k || !(m.role === "dm" || (state.prompt?.kind === "dice" && state.prompt.n === k.n && !state.prompt.dm))) return;
+    for (const c of only ? [only] : conns(m)) {
+      if (!only && clockTold.get(c) === k.id) continue;
+      clockTold.set(c, k.id);
+      c.send({ t: "diceClock", n: k.n, left: k.left, wait: k.wait });
+    }
   }
 
   // member id -> Set of live connections (the same person may have two tabs open)
@@ -674,6 +719,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const state = stateFor(t, m);
     sent.set(c, snapFor(t, m, state));
     c.send({ t: "update", seq: nextSeq(c), state, events: [] });
+    tellClock(t, m, state, c);
     tellModels(t, m, true, c, state);
   }
   // The sheet of models a member is told of (docs/specs/model-packs.md, Decision 4): `modelHooks.sheet(t, m, state)` is worked out from that member's own view alone (the `state` they were just sent, when there is one), so
@@ -703,6 +749,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // connection for which nothing it may know of changed, no event and no difference, is sent nothing.
   function broadcast(t, events) {
     t.seq = (t.seq ?? 0) + 1;
+    timeDice(t);
     for (const m of t.members) {
       if (!m.approved || !conns(m).size) continue;
       const state = stateFor(t, m), next = snapFor(t, m, state), seen = eventsFor(t, m, events);
@@ -713,6 +760,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const patch = diff(prev, next, state);
         if (!quiet(seen, patch)) c.send({ t: "update", seq: nextSeq(c), events: seen, patch });
       }
+      tellClock(t, m, state);
       tellModels(t, m, false, null, state);
     }
   }
@@ -721,6 +769,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // is { dm, players }: the event each is given, or null for none.
   function resend(t, told) {
     t.seq = (t.seq ?? 0) + 1;
+    timeDice(t);
     for (const m of t.members) {
       if (!m.approved || !conns(m).size) continue;
       const state = stateFor(t, m), ev = m.role === "dm" ? told.dm : told.players, next = snapFor(t, m, state);
@@ -731,6 +780,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (prev && !ev && quiet([], diff(prev, next, state))) continue;
         c.send({ t: "update", seq: nextSeq(c), state, events: ev ? [ev] : [] });
       }
+      tellClock(t, m, state);
       tellModels(t, m, false, null, state);
     }
   }
@@ -920,6 +970,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       if (!online.has(m.id)) online.set(m.id, new Set());
       online.get(m.id).add(conn);
       conn.send(extra ? { ...welcome(t, m), ...extra } : welcome(t, m));
+      timeDice(t);              // a table read in again has no clock until somebody sits down: a full wait from then
       if (m.approved) {
         sendPacks(t, m, conn);
         sendFull(t, m, conn);
@@ -1281,6 +1332,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const step = undoOf(table)[kind](table.state);
         if (!step) return error(`Nothing to ${kind}.`);
         journal.restored(ticket, kind, { role: me.role, uid: me.id });
+        clock.drop(table.code);       // a question that comes back waits in full
         resyncPacks(table);
         dirtyHistory.add(table.code);
         save(table);

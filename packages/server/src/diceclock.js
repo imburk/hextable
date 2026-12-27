@@ -1,0 +1,49 @@
+// The server's clock for a question about dice (docs/specs/outside-dice.md, Decision 4, "The lapse"; stage O2, #2238). The rules have no clock: this is the host's.
+//
+// One timer for each table with a question a player has yet to answer. `sync(code, state)` is all it is told: the same question with the same wait keeps its timer, anything
+// else drops it, and arms a new one if there is something to time. When a timer runs out `lapse(code, n)` is called once; what a lapse does is the engine's to say.
+// Nothing of it is kept in the state or the save, so a table that is dropped from memory (`drop`) or read in again starts with a full wait.
+//
+// The timer functions and the time are passed in, so a test waits for nothing.
+
+// The question the clock runs for, and for how long, or null: a dice question put to a player (never one put to, or handed to, the DM), with no dice of theirs waiting for the
+// DM's word (`outsideCheck`), at a table whose `outsideWait` (60 when absent) is not 0.
+export function timedQuestion(state) {
+  const p = state?.pending;
+  if (p?.ask?.kind !== "dice" || p.ask.to === "dm" || p.ask.answer) return null;
+  const seconds = state.settings?.outsideWait ?? 60;
+  return seconds > 0 ? { n: p.n, seconds } : null;
+}
+
+// A timer must not keep a process alive by itself: a server is kept up by its socket.
+const unrefTimeout = (fn, ms) => { const timer = setTimeout(fn, ms); timer.unref?.(); return timer; };
+
+export function createDiceClock({ lapse, setTimer = unrefTimeout, clearTimer = clearTimeout, now = Date.now }) {
+  const clocks = new Map();       // table code -> { n, seconds, id, at, timer }; `timer` is null once it has run out, so the same question is not lapsed twice
+  let made = 0;
+  function drop(code) {
+    const c = clocks.get(code);
+    if (!c) return;
+    if (c.timer !== null) clearTimer(c.timer);
+    clocks.delete(code);
+  }
+  function sync(code, state) {
+    const q = timedQuestion(state), had = clocks.get(code);
+    if (q && had && had.n === q.n && had.seconds === q.seconds) return;
+    drop(code);
+    if (!q) return;
+    const c = { ...q, id: ++made, at: now() + q.seconds * 1000, timer: null };
+    clocks.set(code, c);
+    c.timer = setTimer(() => {
+      if (clocks.get(code) !== c) return;
+      c.timer = null;
+      lapse(code, c.n);
+    }, q.seconds * 1000);
+  }
+  // The running clock of a table: `left` and `wait` in whole seconds (`left` rounded up), `id` new for each timer armed. Null when none runs.
+  function running(code) {
+    const c = clocks.get(code);
+    return c && c.timer !== null ? { id: c.id, n: c.n, left: Math.max(0, Math.ceil((c.at - now()) / 1000)), wait: c.seconds } : null;
+  }
+  return { sync, drop, running, has: (code) => clocks.has(code) };
+}
