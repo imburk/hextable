@@ -99,6 +99,30 @@ A figure may play its own move for each weapon. The clips go in the figure's fil
 - `phoneItem` is the one model a phone puts in a hand for any weapon. Shields and lights keep their `byItem` lines.
 - The clip names the game can stand in for each other are `Slash Smash Stab Thrust Flail Whip BigSlash BigSmash Spear Sweep Staff Throw ThrowSpear Bow Crossbow HandCrossbow Sling Blowgun Punch Shove OffHand ShieldBash Claw`.
   A figure that lacks one plays the closest it has, and at the end its `attack` clip. The check below says which each figure lacks and what plays instead.
+- An attack that names no weapon (a stat block's "Slam") plays the line `"*"`, which only a model's own `attacks` may have: `"attacks": { "*": "Slash" }`.
+- While `BigSlash BigSmash Spear Sweep Staff Bow Crossbow Blowgun` play, the game closes the left hand; while `Punch` plays, both. Nothing is needed in the file.
+
+## Standing, walking and running with what is held
+
+A model may name other clips to stand, walk and run with, from its own file or its `moves` file. Only a computer uses them; a phone keeps the ordinary three.
+
+```json
+"stances": {
+  "long": { "idle": "StandLong", "walk": "WalkLong", "run": "RunLong", "except": ["greatsword", "maul"] },
+  "longShield": { "idle": "StandLongShield", "walk": "WalkLongShield", "run": "RunLongShield" },
+  "one": { "idle": "StandOne", "walk": "WalkOne", "run": "RunOne" },
+  "two": { "idle": "StandTwo", "walk": "WalkTwo", "run": "RunTwo" }
+}
+```
+
+| Line | In the hands |
+|---|---|
+| `long` | a quarterstaff, glaive, halberd, spear, trident, pike, lance, bow, light or heavy crossbow, musket, greatsword, greataxe, greatclub or maul |
+| `longShield` | a spear or trident, with a Shield |
+| `one` | any other weapon (a hand crossbow too), or nothing, with or without a Shield |
+| `two` | a weapon in each hand |
+
+`except` lists weapons that keep the ordinary clips. Without a `longShield` line a spear or trident with a Shield uses `long`, and without a `two` line a weapon in each hand uses `one`. Anything else that is missing, a clip left out of a line too, plays the ordinary clip.
 
 ## Check before sending
 

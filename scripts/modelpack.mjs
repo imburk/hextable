@@ -146,6 +146,21 @@ function attackLines(m, reports) {
   return out;
 }
 
+// Stances (docs/specs/model-packs.md, "Stances and hands"): for each figure, the clips its `stances` lines name that neither of its files holds; the ordinary clip plays instead.
+function stanceLines(m, reports) {
+  const out = [], clips = (f) => reports.get(f)?.stats.clipNames ?? [];
+  for (const [id, e] of Object.entries(m.models)) {
+    if (!e.stances) continue;
+    const all = new Set([...clips(e.file), ...(e.rig ? clips(m.rigs[e.rig]) : []), ...(e.moves ? clips(m.rigs[e.moves]) : [])]);
+    const usual = (beat) => e.clips?.[beat] ?? m.defaults?.clips?.[beat] ?? `its ${beat} clip`;
+    const lines = Object.values(e.stances).flatMap((line) => Object.entries(line).filter(([beat]) => beat !== 'except'));
+    const lacking = [...new Map(lines.filter(([, c]) => !all.has(c)).map(([beat, c]) => [c, `${c} (plays ${usual(beat)})`])).values()];
+    if (lacking.length) out.push(`note: ${id} lacks ${plural(lacking.length, 'stance clip')}: ${lacking.join(', ')}.`);
+    else if (lines.length) out.push(`${id}: has every clip its stances name (${num(new Set(lines.map(([, c]) => c)).size)}).`);
+  }
+  return out;
+}
+
 async function run(cmd, input, opts) {
   if (!existsSync(input)) { process.stderr.write(`${input}: no such file or folder.\n`); return 1; }
   const pack = await load(input);
@@ -204,7 +219,7 @@ async function run(cmd, input, opts) {
     }
     if (clipNotes > 5) say(`  note: ${plural(clipNotes - 5, 'more model')} ${clipNotes - 5 === 1 ? 'asks' : 'ask'} for clips ${clipNotes - 5 === 1 ? 'its file does' : 'their files do'} not hold.\n`);
     for (const x of report.noMoves ?? []) say(`  note: ${x.id} loads without its moves file ${x.file}: ${x.why[0]}\n`);
-    for (const l of attackLines(report.manifest, reports)) say(`  ${l}\n`);
+    for (const l of [...attackLines(report.manifest, reports), ...stanceLines(report.manifest, reports)]) say(`  ${l}\n`);
     const hashes = new Map([...bytesOf].map(([n, b]) => [n, sha256(b)]));
     const edition = packHash(withHashes(report.manifest, (f) => hashes.get(f) ?? null));
     if (edition) say(`  edition: ${edition.slice(0, 12)} (changes when any model or the manifest changes)\n`);

@@ -15,6 +15,7 @@
 // manifest carries one.
 import { CONTENT } from './content/index.js';
 import { canonical, sha256 } from './content/packs.js';
+import { plainName } from './walls.js';
 
 const KB = 1024, MB = 1024 * 1024;
 
@@ -510,8 +511,8 @@ function pictureOf(b) {
 // ---------- the manifest ----------
 
 export const CLIP_BEATS = Object.freeze(['idle', 'walk', 'run', 'attack', 'cast', 'shoot', 'hit', 'die', 'fall', 'fly', 'dodge', 'stand', 'prone']);
-const MANIFEST_KEYS = new Set(['format', 'v', 'id', 'name', 'version', 'defaults', 'rigs', 'models', 'byId', 'byType', 'byName', 'byObject', 'byClass', 'byItem', 'rigHashes', 'attacks', 'phoneItem']);
-const MODEL_KEYS = new Set(['file', 'scale', 'turn', 'height', 'clips', 'speeds', 'rig', 'sha256', 'attacks', 'moves', 'phone']);
+const MANIFEST_KEYS = new Set(['format', 'v', 'id', 'name', 'version', 'defaults', 'rigs', 'models', 'byId', 'byType', 'byName', 'byObject', 'byObjectName', 'byClass', 'byItem', 'rigHashes', 'attacks', 'phoneItem']);
+const MODEL_KEYS = new Set(['file', 'scale', 'turn', 'height', 'clips', 'speeds', 'rig', 'sha256', 'attacks', 'moves', 'phone', 'stances']);
 const USES = ['one', 'two', 'thrown'];
 // The closest move to play when a figure lacks the one asked for, read across until it has one. Every line ends in the figure's own `attack` clip (the caller's: it is not written here).
 export const ATTACK_MOVES = Object.freeze({
@@ -525,6 +526,33 @@ export function moveFor(want, has) {
   if (typeof want !== 'string') return null;
   if (has(want)) return want;
   return (hasOwn(ATTACK_MOVES, want) ? ATTACK_MOVES[want] : []).find((m) => has(m)) ?? null;
+}
+// Stances (Decision 6, "Stances and hands"): a model's `stances` names the clips to stand, walk and run with for what is in its hands (client handslots.js `stanceOf` picks the line).
+export const STANCES = Object.freeze(['long', 'longShield', 'one', 'two']);
+export const STANCE_BEATS = Object.freeze(['idle', 'walk', 'run']);
+function lintStances(o, at, L, bad) {
+  if (!isObj(o)) return bad(`${at}: "stances" must be an object.`);
+  for (const k of Object.keys(o)) {
+    const line = o[k], where = `${at}: "stances" line "${k}"`;
+    if (!STANCES.includes(k)) { bad(`${at}: "stances" has a line ${shown(k)}, which is not one of: ${STANCES.join(', ')}.`); continue; }
+    if (!isObj(line)) { bad(`${where} must be an object.`); continue; }
+    for (const b of Object.keys(line)) {
+      if (b === 'except') { const x = line[b]; if (!(Array.isArray(x) && x.length <= L.attackLines && x.every((w) => typeof w === 'string' && KEBAB.test(w) && w.length <= L.idChars))) bad(`${where}: "except" must be a list of at most ${L.attackLines} weapon ids.`); }
+      else if (!STANCE_BEATS.includes(b)) bad(`${where} has a key ${shown(b)}; only ${STANCE_BEATS.join(', ')} and except are read.`);
+      else if (!goodName(line[b], L.nameChars)) bad(`${where}: "${b}" must be a clip name of up to ${L.nameChars} characters.`);
+    }
+  }
+}
+// The lines a viewer is told: the clip names, and of `except` only the weapons `told(id)` allows.
+function stancesTold(o, told) {
+  const out = {};
+  for (const k of STANCES) {
+    const line = own(o, k);
+    if (!isObj(line)) continue;
+    const except = Array.isArray(line.except) ? line.except.filter((w) => typeof w === 'string' && told(w)) : [];
+    out[k] = { ...Object.fromEntries(STANCE_BEATS.filter((b) => typeof own(line, b) === 'string').map((b) => [b, line[b]])), ...(except.length ? { except } : {}) };
+  }
+  return Object.keys(out).length ? out : null;
 }
 // The move a line of an `attacks` table asks for, for one use of the weapon ('one', 'two' or 'thrown'): a clip name, or { one, two?, thrown? } where a missing one is `one`.
 export const attackMove = (line, use) => (typeof line === 'string' ? line : isObj(line) ? own(line, use) ?? own(line, 'one') ?? null : null);
@@ -544,20 +572,23 @@ export function weaponNamed(name, far = false) {
 
 // What an `attack` event plays on a model of a sheet (Decision 6, "Weapon attacks"): { clip } (the name of a clip the figure has, by `has`) or { beat } ('attack' or 'shoot', the model's
 // own `clips`). `def` is the model's line of the sheet. A model with none of `attacks`, `moves` and `phone` plays as it always did: 'shoot' at a far target, else 'attack'.
-// A phone plays one attack for every weapon, near and far: `phone.attack`, else the `attack` clip.
+// A phone plays one attack for every weapon, near and far: `phone.attack`, else the `attack` clip. An attack that names no weapon (a stat block's "Slam") plays the line '*', which only a
+// model's own `attacks` may have.
 export function strikeOf(def, ev, { phone = false, far = false, has = () => false } = {}) {
   const plain = { beat: far ? 'shoot' : 'attack' };
   if (!isObj(def) || !(def.attacks || def.phone || def.moves)) return plain;
   if (phone) { const c = own(def.phone, 'attack'); return typeof c === 'string' && has(c) ? { clip: c } : { beat: 'attack' }; }
   const said = typeof ev?.weapon === 'string' ? { weapon: ev.weapon, use: ev.use } : weaponNamed(ev?.name, far);
-  const line = said ? own(def.attacks, said.weapon) : undefined;
+  const line = own(def.attacks, said ? said.weapon : '*');
   if (line === undefined) return plain;
-  const clip = moveFor(attackMove(line, said.use ?? 'one'), has);
+  const clip = moveFor(attackMove(line, said?.use ?? 'one'), has);
   return clip ? { clip } : { beat: 'attack' };
 }
 const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const FILE = /^[a-z0-9][a-z0-9._-]{0,95}\.glb$/;
 export const MODEL_FORMAT = 'hextable-models';
+// How a thing's name is compared with a line of `byObjectName`: as players are told it (without a part in brackets), without capitals.
+const nameWord = (name) => plainName({}, name).toLowerCase();
 
 /**
  * Checks a parsed `models.json`. Returns { ok, problems: [sentence...] }. It never throws. It does not look at the zip (a file the manifest
@@ -604,13 +635,13 @@ function checkManifest(m, L, bad) {
       for (const k of ['clips', 'speeds']) if (hasOwn(m.defaults, k)) beats(m.defaults[k], `defaults.${k}`, k);
     }
   }
-  const attackTable = (o, where) => {      // weapon id -> a clip name, or { one, two?, thrown? }
+  const attackTable = (o, where, star = false) => {      // weapon id (a model's own table: or '*') -> a clip name, or { one, two?, thrown? }
     if (!isObj(o)) return bad(`${where} must be an object.`);
     const ks = Object.keys(o);
     if (ks.length > L.attackLines) return bad(`${where} has ${num(ks.length)} lines; at most ${L.attackLines} are read.`);
     for (const k of ks) {
       const v = o[k];
-      if (!KEBAB.test(k) || k.length > L.idChars) bad(`${where} has a key ${shown(k)} that is not a weapon's id.`);
+      if (!(star && k === '*') && (!KEBAB.test(k) || k.length > L.idChars)) bad(`${where} has a key ${shown(k)} that is not a weapon's id.`);
       else if (typeof v === 'string' ? !goodName(v, L.nameChars) : !(isObj(v) && hasOwn(v, 'one') && Object.keys(v).every((u) => USES.includes(u) && goodName(v[u], L.nameChars)))) {
         bad(`${where}: "${k}" must be a clip name of up to ${L.nameChars} characters, or { "one", "two", "thrown" } of them with "one" there.`);
       }
@@ -639,7 +670,8 @@ function checkManifest(m, L, bad) {
     if (hasOwn(e, 'speeds')) beats(e.speeds, `${at}: speeds`, 'speeds');
     if (hasOwn(e, 'rig') && !(typeof e.rig === 'string' && hasOwn(m.rigs ?? {}, e.rig))) bad(`${at} names a rig ${shown(e.rig)} that the pack's rigs do not list.`);
     if (hasOwn(e, 'moves') && !(typeof e.moves === 'string' && hasOwn(m.rigs ?? {}, e.moves))) bad(`${at}: "moves" names ${shown(e.moves)}, which the pack's rigs do not list.`);
-    if (hasOwn(e, 'attacks')) attackTable(e.attacks, `${at}: "attacks"`);
+    if (hasOwn(e, 'attacks')) attackTable(e.attacks, `${at}: "attacks"`, true);
+    if (hasOwn(e, 'stances')) lintStances(e.stances, at, L, bad);
     if (hasOwn(e, 'phone') && !(isObj(e.phone) && Object.keys(e.phone).every((k) => k === 'attack') && goodName(e.phone.attack, L.nameChars))) bad(`${at}: "phone" must be { "attack": "a clip name" }.`);
     if (hasOwn(e, 'sha256') && !(typeof e.sha256 === 'string' && HEX64.test(e.sha256))) bad(`${at}: "sha256" is not 64 hex letters.`);
   }
@@ -659,7 +691,25 @@ function checkManifest(m, L, bad) {
   };
   const id = (k) => KEBAB.test(k) && k.length <= L.idChars;
   by('byId', id, 'an id');
-  by('byObject', id, 'an id');
+  // A line for a thing on the map names one model, or one for each state of the thing: { "closed": "...", "open": "..." }. `byObjectName` is tried first, by the thing's name.
+  const things = (key, keyOk, keyWhy, fold) => {
+    const seen = new Set(), models = isObj(m.models) ? m.models : {};
+    const names = (to) => typeof to === 'string' && hasOwn(models, to);
+    for (const k of table(key)) {
+      if (!keyOk(k)) bad(`"${key}" has a key ${shown(k)} that is not ${keyWhy}.`);
+      else if (fold) { const word = fold(k); if (seen.has(word)) bad(`"${key}" names ${shown(k)} twice (names are compared without capitals and without a part in brackets).`); seen.add(word); }
+      const line = m[key][k];
+      if (!isObj(line)) { if (!names(line)) bad(`"${key}": ${shown(k)} names a model the pack does not have.`); continue; }
+      const states = Object.keys(line);
+      if (states.length < 1 || states.length > L.clipNames) { bad(`"${key}": ${shown(k)} must name a model for 1 to ${L.clipNames} states.`); continue; }
+      for (const st of states) {
+        if (!KEBAB.test(st) || st.length > L.idChars) bad(`"${key}": ${shown(k)} has a state ${shown(st)} that is not a state's id.`);
+        else if (!names(line[st])) bad(`"${key}": ${shown(k)}, state ${shown(st)}, names a model the pack does not have.`);
+      }
+    }
+  };
+  things('byObject', id, 'an id');
+  things('byObjectName', (k) => goodName(k, L.idChars) && !BAD_KEYS.has(k), 'a name of 1 to 80 characters', nameWord);
   by('byItem', id, 'an id');
   by('byType', (k) => goodName(k, 40) && !BAD_KEYS.has(k), 'a short creature type');
   by('byClass', (k) => /^[a-z]{1,40}$/.test(k), 'a class word in lower case');
@@ -695,8 +745,16 @@ export function packReport(manifest, reports, files = []) {
   const out = { ...manifest, models };
   const rigs = Object.fromEntries(Object.entries(manifest.rigs ?? {}).filter(([r]) => !rigWhy.get(r).length));
   if (hasOwn(manifest, 'rigs')) out.rigs = rigs;
-  for (const t of ['byId', 'byType', 'byName', 'byObject', 'byClass', 'byItem']) {
+  for (const t of ['byId', 'byType', 'byName', 'byClass', 'byItem']) {
     if (hasOwn(manifest, t)) out[t] = Object.fromEntries(Object.entries(manifest[t]).filter(([, to]) => hasOwn(models, to)));
+  }
+  for (const t of ['byObject', 'byObjectName']) {      // a line with states loses the ones whose model was left out, and goes when it has none left
+    if (!hasOwn(manifest, t)) continue;
+    out[t] = Object.fromEntries(Object.entries(manifest[t]).flatMap(([k, line]) => {
+      if (!isObj(line)) return hasOwn(models, line) ? [[k, line]] : [];
+      const states = Object.entries(line).filter(([, to]) => hasOwn(models, to));
+      return states.length ? [[k, Object.fromEntries(states)]] : [];
+    }));
   }
   if (hasOwn(out, 'phoneItem') && !hasOwn(models, out.phoneItem)) delete out.phoneItem;
   return { manifest: out, kept, leftOut, heavy, unnamed: files.filter((f) => !used.has(f)), ...(noMoves.length ? { noMoves } : {}) };
@@ -737,7 +795,8 @@ const NOT_WEAPON = new Set(['shield', 'torch', 'lamp', 'hooded-lantern']);
  * objects: { objectId: index } }`, worked out from that viewer's own view and nothing else. `ref` is the file's SHA-256 (the manifest must carry the
  * hashes: `withHashes`); `rig` is an index into `rigs` or null; `by` and `objects` index `models`. A creature or object that is not in `view`
  * (hidden, out of sight, scrubbed) is not in the sheet, so a model only its hidden creature has is not in it either. A model with no hash, or
- * whose shared rig has none, is left out (the creature stays a pawn). The order of resolution is Decision 5's:
+ * whose shared rig has none, is left out (the creature stays a pawn). A thing on the map is resolved by its name as this view holds it (`byObjectName`), else by its
+ * kind (`byObject`), and by its state where the line lists states; a state the line does not list gets no model. The order of resolution is Decision 5's:
  * a character by name, then the id (`tpl`), the creature type of the id (`typeOf(tpl)`), `look.model`, then the class; a creature in a form by its form's monster only.
  * `items: { line: index }` (only when there is one) is what the party's creatures of this view carry and `byItem` has a file for (Decision 6): all they carry, so a weapon
  * drawn is there at once, and never a file only a foe's weapon needs, not even when this view should hold a foe's record whole. `foes` is for the DM's own screen: every
@@ -745,7 +804,7 @@ const NOT_WEAPON = new Set(['shield', 'torch', 'lamp', 'hooded-lantern']);
  * Weapon attacks (each key only when the pack says so, so a pack without them makes the sheet it always made): a model's `attacks` is the pack's table with the model's own lines over
  * it; `moves` is the index in `rigs` of its second file of clips (a phone never asks for it); `phone: { attack }` is the clip a phone plays. A player's `attacks` has only the lines of
  * the rules' own weapons, `unarmed-strike` and what the party carries, so a line for a homebrew weapon nobody in the party holds is not told. `phoneItem` is `items['*']` (the one model
- * a phone puts in a hand for any weapon), there when a creature whose hands are told carries a weapon.
+ * a phone puts in a hand for any weapon), there when a creature whose hands are told carries a weapon. A model's `stances` goes as it is written, its `except` cut to the weapons above.
  * Deterministic: the same manifest and view give the same bytes (creatures are taken in id order).
  */
 export function sheetOf(manifest, view, typeOf = () => null, { foes = false } = {}) {
@@ -766,7 +825,7 @@ export function sheetOf(manifest, view, typeOf = () => null, { foes = false } = 
     if (isObj(e) && (foes === true || e.side === 'party')) held.push(...carriedLines(e));
   }
   const carried = new Set(held.map((lines) => lines.at(-1)));
-  const told = (k) => foes === true || k === 'unarmed-strike' || carried.has(k) || (!k.startsWith('hb-') && hasOwn(CONTENT.weapons, k));
+  const told = (k) => foes === true || k === '*' || k === 'unarmed-strike' || carried.has(k) || (!k.startsWith('hb-') && hasOwn(CONTENT.weapons, k));
   const slotOfRig = (name) => {      // the rig's index in the sheet, or null when the pack cannot give it
     const h = own(manifest.rigHashes, name);
     if (typeof h !== 'string' || !HEX64.test(h)) return null;
@@ -785,10 +844,10 @@ export function sheetOf(manifest, view, typeOf = () => null, { foes = false } = 
       const rig = hasOwn(e, 'rig') ? slotOfRig(e.rig) : null;
       if (!hasOwn(e, 'rig') || rig !== null) {
         at = sheet.models.length;
-        const attacks = movesOf(e), moves = hasOwn(e, 'moves') ? slotOfRig(e.moves) : null, phone = own(e.phone, 'attack');
+        const attacks = movesOf(e), moves = hasOwn(e, 'moves') ? slotOfRig(e.moves) : null, phone = own(e.phone, 'attack'), stances = stancesTold(own(e, 'stances'), told);
         sheet.models.push({ ref: e.sha256, scale: isNum(e.scale, 0.5, 1.5) ? e.scale : 1, turn: isNum(e.turn, -180, 180) ? e.turn : 0, height: isNum(e.height, 0, 30) ? e.height : 0,
           clips: pairs(dClips, e.clips), speeds: pairs(dSpeeds, e.speeds), rig,
-          ...(Object.keys(attacks).length ? { attacks } : {}), ...(moves !== null ? { moves } : {}), ...(typeof phone === 'string' ? { phone: { attack: phone } } : {}) });
+          ...(Object.keys(attacks).length ? { attacks } : {}), ...(moves !== null ? { moves } : {}), ...(typeof phone === 'string' ? { phone: { attack: phone } } : {}), ...(stances ? { stances } : {}) });
       }
     }
     slot.set(id, at);
@@ -812,8 +871,16 @@ export function sheetOf(manifest, view, typeOf = () => null, { foes = false } = 
     if (at !== null) by.push([id, at]);
   }
   const objs = isObj(view.map) && Array.isArray(view.map.objects) ? view.map.objects : [];
+  const called = new Map();
+  for (const [k, line] of Object.entries(table('byObjectName'))) if (!called.has(nameWord(k))) called.set(nameWord(k), line);
+  // A thing's line: by the name this view holds (a view without the name gets its kind's), else by its kind; with states, the one for the state this view says it is in.
+  const thing = (o) => {
+    const line = (typeof o.name === 'string' ? called.get(nameWord(o.name)) : undefined) ?? (typeof o.def === 'string' ? own(table('byObject'), o.def) : undefined);
+    const m = isObj(line) ? (typeof o.state === 'string' ? own(line, o.state) : undefined) : line;
+    return typeof m === 'string' && hasOwn(manifest.models, m) ? m : null;
+  };
   for (const o of objs.filter((x) => isObj(x) && typeof x.id === 'string').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
-    const m = lookup('byObject', o.def), at = m === null ? null : place(m);
+    const m = thing(o), at = m === null ? null : place(m);
     if (at !== null) objects.push([o.id, at]);
   }
   sheet.by = Object.fromEntries(by);

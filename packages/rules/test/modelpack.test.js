@@ -782,3 +782,46 @@ test("a foe's items are never in the players' answer, not even from a record sen
   assert.deepEqual(Object.keys(sheetOf(ITEMS(), view([foe]), typeOf, { foes: true }).items), ["longsword"]);
   for (const evil of [{ hands: 5 }, { attacks: { length: 9 } }, { attacks: [null, { id: {}, weapon: "__proto__" }] }, { sheet: { items: [null, 3] } }, { light: { item: {} } }, { form: { kept: 3 } }]) assert.doesNotThrow(() => sheetOf(ITEMS(), view([armed(evil)]), typeOf));
 });
+
+// ---- things on the map: a line by name, and a line with states (M4) ----
+
+const THINGS = () => ({ format: "hextable-models", v: 1, id: "things", name: "Things", version: 1,
+  models: { plain: { file: "plain.glb" }, named: { file: "named.glb" }, shut: { file: "shut.glb" }, wide: { file: "wide.glb" } },
+  byObject: { "door-wooden": "plain", chest: { closed: "shut", open: "wide" } },
+  byObjectName: { "Green Door": "named", "Iron gate": { open: "wide" } } });
+const thingSheet = (o) => {
+  const m = withHashes(THINGS(), (f) => ({ "plain.glb": H("1"), "named.glb": H("2"), "shut.glb": H("3"), "wide.glb": H("4") })[f]);
+  const s = sheetOf(m, { entities: {}, map: { objects: [{ id: "o", def: "door-wooden", state: "closed", ...o }] } });
+  return s.objects.o === undefined ? null : s.models[s.objects.o].ref[0];
+};
+
+test("byObjectName and lines with states: the checker takes them and refuses what is not one", () => {
+  assert.deepEqual(problems(THINGS()), []);
+  const bad = (over, re) => assert.match(problems({ ...THINGS(), ...over }).join(" "), re);
+  bad({ byObjectName: { Pew: "nothing" } }, /names a model the pack does not have/);
+  bad({ byObjectName: { Pew: "plain", "pew (the front one)": "plain" } }, /twice/);
+  bad({ byObjectName: { "": "plain" } }, /not a name/);
+  bad({ byObject: { chest: { open: "nothing" } } }, /state "open", names a model/);
+  bad({ byObject: { chest: {} } }, /1 to 20 states/);
+  bad({ byObject: { chest: { "Not A State": "plain" } } }, /not a state's id/);
+  bad({ byObject: { chest: ["plain"] } }, /names a model the pack does not have/);
+});
+
+test("a thing gets its model by the name the view holds, else by its kind, and by its state where the line lists states", () => {
+  assert.equal(thingSheet({}), "1");
+  assert.equal(thingSheet({ name: "green door" }), "2", "without capitals");
+  assert.equal(thingSheet({ name: "Green Door (the cook has the key)" }), "2", "as players are told it");
+  assert.equal(thingSheet({ name: "Some other door" }), "1");
+  assert.equal(thingSheet({ def: "portcullis" }), null);
+  assert.equal(thingSheet({ def: "chest" }), "3");
+  assert.equal(thingSheet({ def: "chest", state: "open" }), "4");
+  assert.equal(thingSheet({ def: "chest", state: "broken" }), null, "a state the line does not list");
+  assert.equal(thingSheet({ name: "Iron gate", state: "open" }), "4");
+  assert.equal(thingSheet({ name: "Iron gate", state: "closed" }), null, "the name's line wins over the kind's, with no model for this state");
+});
+
+test("the report takes a left-out model out of state lines and drops a line left with none", () => {
+  const ok = { ok: true, heavy: [] }, rep = packReport(THINGS(), { "plain.glb": ok, "named.glb": ok, "shut.glb": ok });
+  assert.deepEqual(rep.manifest.byObject, { "door-wooden": "plain", chest: { closed: "shut" } });
+  assert.deepEqual(rep.manifest.byObjectName, { "Green Door": "named" });
+});
