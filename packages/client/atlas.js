@@ -13,8 +13,8 @@ import { leftFor, parkedOf, ROAD } from './shared/places.js';
 import { routeMiles } from './shared/travelrules.js';
 import { NAV_SCALES, ROUTE_MODES, TRAVEL_TERRAIN, worldFile, WORLD_LIMITS } from './shared/worldpack.js';
 import { escStrict as esc } from './esc.js';
-import { addFoe, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, terrainWords } from './fighthere.js';
-import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, goingIn, watchingText, waysOut, waysTo, wayMinutes, wayName } from './travel.js';
+import { addFoe, DRAWN_ROWS, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, terrainWords } from './fighthere.js';
+import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, roadTitle, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, goingIn, watchingText, waysOut, waysTo, wayMinutes, wayName } from './travel.js';
 
 const $ = (id) => document.getElementById(id);
 const PACES = ['slow', 'normal', 'fast'];
@@ -42,7 +42,7 @@ async function fitPicture(file, limit) {
   throw new Error('That picture is too big to keep, even shrunk.');
 }
 
-export function initAtlas({ state, isDM, act, busy = () => false, toast, transport, mine, setting, closeMenu = () => {}, toStart = () => {} }) {
+export function initAtlas({ state, isDM, act, busy = () => false, toast, transport, mine, setting, closeMenu = () => {}, toStart = () => {}, drawing = null }) {
   const S = () => state(), T = () => transport();
   let shown = false, at = null, view = null;                 // the screen is up; the atlas as last read; the navigation map looked at
   let sel = null;                                            // what the card is about: { kind: 'pin' | 'way' | 'places', ... } or null
@@ -81,6 +81,9 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   strip.id = 'sc-journey'; strip.hidden = true;
   $('scene').querySelector('.sc-head').after(strip);
   strip.addEventListener('click', (ev) => { if (ev.target.closest('button')) open(); });
+  // scenes.js writes the title as the scene holds it, at every refresh of its own: it is mended after each.
+  const heading = $('sc-title');
+  new MutationObserver(() => { const t = roadTitle(heading.textContent, at); if (t) heading.textContent = t; }).observe(heading, { childList: true });
   function drawStrip() {
     const j = at?.journey ?? null;
     strip.hidden = !at; if (!at) return;
@@ -245,6 +248,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       ${go ? whoRow(present()) : ''}${split ? '<p class="note">They stand at different pins: choose one group.</p>' : ''}${sel.wrong ? `<p class="at-wrong" role="alert">${esc(sel.wrong)}</p>` : ''}
       ${foeBox(foes)}<p class="note">${foes.length ? 'Tap a map to go there.' : 'Tap a map to go there. Add foes on it, then start the fight.'}</p>
       ${block('Maps for this spot', g.bound, true)}${block(`Ready maps for ${terrainWords(choices.terrain)}`, g.fitting, false)}${none ? `<p class="note">No ready map is made for ${esc(terrainWords(choices.terrain))}. Any will do.</p>` : ''}${block(g.bound.length || g.fitting.length ? 'Other ready maps' : 'Ready maps', g.others, false)}
+      ${drawing ? `<h4>Draw one now</h4>${foes.length ? '<p class="note">The fight waits while you paint it.</p>' : ''}<div class="at-acts at-ground">${DRAWN_ROWS.map((r) => btn('ground', r.name, { off, data: { key: r.key } })).join('')}</div>` : ''}
       <div class="at-acts">${btn('back', 'Back')}</div>`;
   }
   const paceNow = (way) => pace ?? (tryOut(startOf(way, 'normal')).ok || !/pace at most/.test(tryOut(startOf(way, 'normal')).error ?? '') ? 'normal' : 'slow');
@@ -325,7 +329,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     }
     const ways = dm && !fight() ? journeysOut(at) : [], up = here.parent && at.nodes[here.parent] && mayMove() && alone() && !fight() ? here.parent : null;
     const tip = here.kind === 'nav' && view === at.here ? (mayMove() ? 'Tap a pin to go there.' : 'The DM leads the way.') : dm ? '' : 'The DM leads the way.';
-    const fightHere = dm && !fight() && here.kind === 'nav' && party.length ? btn('fight', 'Fight here', { note: 'choose the ground' }) : '';
+    const fightHere = dm && !fight() && ['nav', 'scene'].includes(here.kind) && party.length ? btn('fight', 'Fight here', { note: 'choose the ground' }) : '';
     return `<h3>${esc(here.name)}</h3><p class="at-facts">${party.length ? `${esc(standText(party, pinAt, here.pins, nameOf))}.` : 'Nobody of the party is here.'}${tip ? ` ${tip}` : ''}</p>
       ${up && site() ? `<p class="note">Made for this fight: it is thrown away when they go out, unless you keep it.</p>${keepTick()}` : ''}<div class="at-acts">${fightHere}${ways.map((w) => btn('way', `Journey to ${w.name}`, { note: [w.route.name, w.route.miles && `${about(w.route.miles)} miles`].filter(Boolean).join(', '), data: { route: w.route.id, dir: w.dir } })).join('')}${up ? goButtons('leave', up, `Go out to ${nodeName(up)}`, { main: false }) : ''}</div>`;
   }
@@ -553,13 +557,15 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     'foe-less': (d) => { sel.foes = stepFoe(foesShown(S(), sel), Number(d.i), -1); sel.wrong = ''; draw(); },
     how: (d) => { sel.how = d.how; draw(); },
     ground: (d) => {
-      const c = fightChoices(S(), fighters()), rows = c && groundRows(c), r = rows && [...rows.bound, ...rows.fitting, ...rows.others].find((x) => x.key === d.key); if (!r) return;
+      const c = fightChoices(S(), fighters()), rows = c && groundRows(c), own = DRAWN_ROWS.find((x) => x.key === d.key);
+      const r = own ? c && { entry: { kind: 'drawn', map: drawing.blank(own.grid) } } : rows && [...rows.bound, ...rows.fitting, ...rows.others].find((x) => x.key === d.key); if (!r) return;
       const wrong = (why) => { sel.wrong = why; card.scrollTop = 0; draw(); };
       if (busy()) return wrong('The table was still playing a turn. Tap again.');
       const a = { ...fightAction(r.entry, { journey: !!at.journey, who: fighters(), foes: sel.foes, row: sel.row, shown: foesShown(S(), sel).length, how: sel.how }), ...(d.stale ? { stale: d.stale } : {}) };
       // Asked of the engine on a copy, where the copy has the map: the transport alone holds the world file's maps.
       if (r.entry.kind !== 'place' && !a.bound) { const t = tryOut(a); if (!t.ok) return wrong(t.error); }
       // The table goes to the map and the atlas puts itself away; a fight aboard moves nobody, so the card goes back by itself.
+      paint = !!own;      // the editor opens when the table has come to the new map (below)
       if (send(a) && r.entry.kind === 'aboard') pick(null);
     },
     resume: (d) => { if (send({ type: 'journeyResume', ...(keep && S().journey.wayside ? { keep: true } : {}), ...(d.stale ? { stale: d.stale } : {}) })) keep = false; },
@@ -790,13 +796,15 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       const kind = at.nodes[now]?.kind;
       if (kind === 'nav' || (kind === 'scene' && !s.scene?.open)) { view = mapFor(at, now); fitted = ''; if (!shown) show(true); }
       else if (!first && shown) show(false);
+      if (paint && s.world?.nodes?.[now]?.site) queueMicrotask(() => drawing.open());
+      paint = false;
     } else if (shown && s.encounter && at.nodes[at.here]?.kind !== 'nav' && !fought) show(false);
     fought = !!s.encounter;
     chipNow();
     if (shown) { trial = { s: null, m: new Map() }; draw(); }
   }
-  let fought = false, begin = false;
-  function fresh() { at = null; ahead = grab = ed = null; view = sel = who = ending = null; lastPlace = undefined; lastSeen = null; fitted = drawn = ''; asset = natural = null; pic.removeAttribute('src'); pic.hidden = true; fought = false; roller = asked = null; rolled = []; if (shown) show(false); chip.hidden = band.hidden = strip.hidden = true; }
+  let fought = false, begin = false, paint = false;
+  function fresh() { at = null; ahead = grab = ed = null; view = sel = who = ending = null; lastPlace = undefined; lastSeen = null; fitted = drawn = ''; asset = natural = null; pic.removeAttribute('src'); pic.hidden = true; fought = paint = false; roller = asked = null; rolled = []; if (shown) show(false); chip.hidden = band.hidden = strip.hidden = true; }
 
   // ---------- DM tools: the world file and who may move ----------
   const dmBox = $('dm-atlas');

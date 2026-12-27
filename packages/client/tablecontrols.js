@@ -321,7 +321,7 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
   function paint(S) {
     {
       const G = gridOf(S?.map);
-      $('dm-map-grid').textContent = S?.map ? `Now playing on ${S.map.name ?? 'a map'}, which is on ${G.word.many}.` : '';
+      $('dm-map-grid').textContent = !S?.map ? '' : S.map.holding ? 'No battle map is on the table.' : `Now playing on ${S.map.name ?? 'a map'}, which is on ${G.word.many}.`;       // the holding map is the engine's own (map.js): it is never named
       $('dm-square').hidden = G.kind !== 'square';
       if (G.kind === 'square') SQUARE_RULES.forEach(rule);
       $('set-floors-each').textContent = `Each ${G.word.one} on its own`;

@@ -1168,13 +1168,12 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
 
 **Build notes, W9 (#2177), fight here.** The chooser is a card of the atlas (`atlas.js`); its lists, words and actions are the pure `packages/client/fighthere.js`. All of it is the DM's; no rules file changed.
 
-- **Where it is offered**: on the card of a navigation map and of the pin where the party stands; on a journey, on the journey card when a check stops them, and under More at any other time.
-- **The card**: who goes (a split party starts with one group), the foes (folded; by name, with a count, then "Start the fight", "Let them talk" or "Keep them hidden"), the maps of the spot, the ready maps that suit the ground, the rest. A tap on a map sends the action.
+- **Where it is offered**: on the card of a navigation map, of a scene (#2229) and of the pin where the party stands; on a journey, on the journey card when a check stops them, and under More at any other time.
+- **The card**: who goes (a split party starts with one group), the foes (folded; by name, with a count, then "Start the fight", "Let them talk" or "Keep them hidden"), the maps of the spot, the ready maps that suit the ground, the rest, and "Draw one now" (#2229: a blank hex or square map; the editor opens on it, and no fight starts until the DM starts one). A tap on a map sends the action.
 - **The pin's own battle map** is gone into with `enter`, which takes no foes: the card says to add them there.
 - **A check** shows the row's words and foes with Fight here and "Skip it: travel on" (`journeyStep`); under `roll: 'dm'` the table's rows with foes are offered to pick from, and "Nothing: travel on". The road scene's header says what kind of stop it is, to the DM alone.
 - **After a fight on the way** the atlas button reads "Travel on"; the card has it and the tick "Keep this place for later". Leaving a site has the same tick.
 - **"Skip to the arrival"** takes two taps.
-- Not built (DEBT T424): drawing a map from the chooser.
 
 **Build notes, W9 (#2183), a split party and what was left.** No new actions; the one rules line is `dir` in a player's `journey`.
 
