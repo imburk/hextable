@@ -28,6 +28,28 @@ export const PACE_NAME = { wait: 'wait for each beat', flow: 'flow (act while it
 // The tag the import writes on its chronicle entry, so the sheet can find it again.
 export const IMPORT_TAG = 'fg-import';
 
+// Outside dice (docs/specs/outside-dice.md, Decision 1): the four table rules, drawn under the Dice choice. Each is a question and the short names of its choices; the words beside
+// the chosen one are the engine's (SETTING_TEXT, Decision 8). `table` rules mean something only where somebody other than the DM answers, so a solo game does not ask them.
+export const OUTSIDE_RULES = [
+  { key: 'outsideDice', id: 'dm-outside', ask: 'Rolling real dice', names: { off: 'Off: the game rolls every die', players: 'Players may roll their own', everyone: 'Players, and you for your creatures' } },
+  { key: 'outsideWait', id: 'dm-outside-wait', ask: 'How long a question for dice waits', names: { 60: '60 seconds', 30: '30 seconds', 120: '2 minutes', 0: 'No limit' }, table: true },
+  { key: 'outsideLapse', id: 'dm-outside-lapse', ask: 'When the wait runs out', names: { game: 'The game rolls', dm: 'I decide' }, table: true },
+  { key: 'outsideCheck', id: 'dm-outside-check', ask: 'Entered dice', names: { none: 'Used at once', dm: 'Wait for me to accept them' }, table: true },
+];
+// What a solo game is asked: off or on (`everyone`, since a solo hero is nobody's but the DM's), and no clock or second look.
+export const SOLO_OUTSIDE = { names: { off: 'Off: the game rolls every die', players: 'Players may roll their own', everyone: 'On: I roll the dice I choose' },
+  text: { everyone: 'Choose on a character\'s sheet what you roll yourself; the game then asks you what the dice show. It cannot check them: entered rolls are marked in the log. There is no time limit.' } };
+// What the drawer shows of the four rules for this state: for each, whether it is offered, its choices, its value and the words under it.
+export function outsideRules(settings = {}, solo = false) {
+  const value = (k) => (SETTINGS[k].includes(settings[k]) ? settings[k] : SETTINGS[k][0]);
+  const on = value('outsideDice') !== 'off';
+  return OUTSIDE_RULES.map((r) => {
+    const v = value(r.key), own = solo && r.key === 'outsideDice';
+    const choices = SETTINGS[r.key].filter((c) => !(own && c === 'players' && v !== 'players')).map((c) => [String(c), (own ? SOLO_OUTSIDE.names : r.names)[c]]);
+    return { ...r, shown: r.key === 'outsideDice' || (on && !(solo && r.table)), choices, value: String(v), text: (own ? SOLO_OUTSIDE.text[v] : null) ?? SETTING_TEXT[r.key][v] };
+  });
+}
+
 // A sentence in the grid's words: "hex" and "hexes" become "square" and "squares" on a square map (the editor says the same).
 export const gridWords = (text, G) => (G.kind === 'hex' ? text : String(text).replace(/\bhexes\b/g, G.word.many).replace(/\bhex\b/g, G.word.one));
 // The aim bar's words once an area's aim is locked by a tap (before it, hover previews and the hint says "tap a hex to aim").
@@ -140,6 +162,7 @@ export const SETTING_WORDS = {
   night: { label: 'nights outdoors', value: (v) => (v === 'moon' ? 'moonlit, dim' : 'full darkness') },
   strikeFirst: { label: 'Strike first', value: (v) => lower(STRIKE_FIRST_NAMES[v] ?? v) },
   pace: { label: 'the pace', value: (v) => PACE_NAME[v] ?? v },
+  ...Object.fromEntries(OUTSIDE_RULES.map((r) => [r.key, { label: lower(r.ask), value: (v) => lower(r.names[v] ?? v) }])),
   ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, { label: lower(r.ask), value: (v) => lower(r.names[v] ?? v) }])),
 };
 // One line for what changed between two `settings`, or '' when nothing told of has: "The DM set Weapons in hand: draw it first (the SRD)".
@@ -169,10 +192,10 @@ export function regionAbove(map, entities, regionId) {
   return zs.length > 0 && zs.every((z) => lv.z > z);
 }
 
-export function initTableControls({ act, getState, isDM, toast, busy = () => false, onStill = (cb) => cb() }) {
+export function initTableControls({ act, getState, isDM, toast, busy = () => false, onStill = (cb) => cb(), isSolo = () => false }) {
   // Where each setting's control is, for the held value and the note under it (#2012).
   const CONTROL = { pace: 'dm-pace', conclusion: 'dm-conclusion', xpShare: 'dm-xpshare', strikeFirst: 'dm-strike-first', weaponsInHand: 'dm-hands', loadBesideShield: 'dm-load',
-    scoreReroll: 'dm-score-reroll', scoreRerollBelow: 'dm-score-below', scoreRerollResult: 'dm-score-result', hpMethod: 'dm-hp-method', hpRollLow: 'dm-hp-low', ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, `dm-${r.key}`])), ...APP_CONTROL };
+    scoreReroll: 'dm-score-reroll', scoreRerollBelow: 'dm-score-below', scoreRerollResult: 'dm-score-result', hpMethod: 'dm-hp-method', hpRollLow: 'dm-hp-low', ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, `dm-${r.key}`])), ...Object.fromEntries(OUTSIDE_RULES.map((r) => [r.key, r.id])), ...APP_CONTROL };
   const note = (key, on) => {
     const el = $(CONTROL[key]); if (!el) return;
     let p = $(`dm-wait-${key}`);
@@ -225,6 +248,18 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
     const [m, t] = await Promise.all([import('./adventureexport.js'), import('./transport.js')]);
     m.openSaveModule({ state: getState, isDM, assets: t[seat]()?.assets, back: () => $(id)?.focus?.({ preventScroll: true }) });
   });
+
+  // Outside dice: under the Dice choice. Off is all a table that has not turned it on sees; the rest appears with it.
+  $('dm-dice-throw').closest('label').insertAdjacentHTML('afterend', `<div id="dm-outside-box">${OUTSIDE_RULES.map((r) => `<label class="assign" id="${r.id}-label">${esc(r.ask)} <select id="${r.id}" style="min-height:44px"></select></label><p class="note" id="${r.id}-text"></p>`).join('')}</div>`);
+  for (const r of OUTSIDE_RULES) $(r.id).onchange = (ev) => { if (isDM()) setting(r.key, typeof SETTINGS[r.key][0] === 'number' ? +ev.target.value : ev.target.value); };
+  const outsideRule = (S) => {
+    for (const r of outsideRules(S?.settings, isSolo())) {
+      const sel = $(r.id), html = r.choices.map(([v, words]) => `<option value="${esc(v)}">${esc(words)}</option>`).join('');
+      if (sel.dataset.sig !== html) { sel.dataset.sig = html; sel.innerHTML = html; }
+      sel.value = r.value; $(`${r.id}-text`).textContent = r.text;
+      $(`${r.id}-label`).hidden = $(`${r.id}-text`).hidden = !r.shown;
+    }
+  };
 
   // Strike first (#585): after the engage checkbox (app.js keeps that one). The select is at least 44 px high, for touch.
   $('dm-engage').closest('label').insertAdjacentHTML('afterend', `<label class="assign">${esc(STRIKE_FIRST_ASK)} <select id="dm-strike-first" style="min-height:44px">${SETTINGS.strikeFirst.map((v) => `<option value="${esc(v)}">${esc(STRIKE_FIRST_NAMES[v] ?? v)}</option>`).join('')}</select></label>
@@ -329,7 +364,7 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
       $('dm-pace').value = pace;
       $('dm-conclusion').value = S?.settings?.conclusion ?? 'dm'; $('dm-xpshare').value = S?.settings?.xpShare ?? 'split';
       $('dm-conclusion-note').hidden = $('dm-conclusion').value !== 'auto';
-      scoreRule(S); hpRule(S);
+      scoreRule(S); hpRule(S); outsideRule(S);
       const sf = strikeFirstRule(S?.settings);
       const hr = handsRule(S?.settings); $('dm-hands').value = hr.value; $('dm-hands-text').textContent = hr.text;
       const lr = loadRule(S?.settings); $('dm-load').value = lr.value; $('dm-load-text').textContent = lr.text;

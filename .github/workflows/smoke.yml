@@ -46,6 +46,7 @@ name: Smoke
 # actionpanel (15 to 19 minutes) has a job of its own; g13 is split (g22 is new); g23 is new (stonewall, levelup); shop and markets
 # share one job (travel has its own since 26 Dec: the three were cut off at 19 minutes on a slow runner with every step green, run 51931209258); nametap is two registry entries in one job, so that a retry re-runs only the half that failed.
 # g18 (26 Dec, run 51961745667): cut off at 23 minutes while a failed pass ran again; timeout 32.
+# outsidedice 3.5 (#2239, estimated: one hosted table of nine steps and two solo runs; 3 min 45 s locally with the build on a loaded two-core machine, 27 Dec 2026; not yet measured in CI; added to the travel job, which had the room: 8.0 + 3.5 = 11.5)
 # A bin's `minutes` is the sum of its passes plus 0.5 for the job's own overhead; the sums are in the matrix below.
 
 # Changed 11 Dec (Isaac's reset, section 5: cut CI drag; #1717):
@@ -196,7 +197,7 @@ jobs:
           - {group: nametap, minutes: 12.5, timeout: 27, passes: 'nametap nametap-large'}
           - {group: menu, minutes: 11.0, timeout: 22, passes: 'menu'}
           - {group: shop, minutes: 6.5, timeout: 19, passes: 'shop markets'}
-          - {group: travel, minutes: 8.0, timeout: 22, passes: 'travel'}
+          - {group: travel, minutes: 11.5, timeout: 22, passes: 'travel outsidedice'}
           - {group: g20, minutes: 11.5, timeout: 23, passes: 'destaim symbol controls waterdepth overgrowth strikefirst newversion interface seating'}
     env:
       # The runner image has Google Chrome and the libraries it needs; the browser is not downloaded and nothing is installed with apt.

@@ -1012,6 +1012,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
         if (pendingPack && msg.changed) { clearTimeout(pendingPack.timer); const p = pendingPack; pendingPack = null; p.resolve(msg); }
       }
       else if (msg.t === 'packData') t.on.packData?.(msg);
+      else if (msg.t === 'diceClock') t.on.diceClock?.(msg);       // the time left for a question about dice (outside dice, stage O2); outside the numbering of updates
       else if (msg.t === 'packCount') t.on.packCount?.(msg.packs);       // sent only to someone waiting to be let in (B15)
       else if (msg.t === 'models') t.on.models?.(msg);       // this member's own sheet of models (modelpack, Decision 4); outside the numbering of updates
       else if (msg.t === 'modules' || msg.t === 'module') t.on[msg.t]?.(msg);       // the DM's copies of the campaign's modules (adventurepanel.js); only a DM is sent them

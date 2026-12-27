@@ -18,6 +18,7 @@ const PASSIVE = { off: 'only a Search finds hidden things', traps: 'passive Perc
 const REWARDS = { dm: 'the DM settles them before the players see them', auto: 'shown to the players at once', off: 'none are given' };
 const SHARE = { split: 'divided equally among those who took part and are alive', full: 'each gets the whole amount' };
 const on = (v) => v !== 'off' && v !== false;
+const OUTSIDE = { players: 'Own dice: players may roll their own and enter what they show. Entered rolls are marked in the log.', everyone: 'Own dice: players, and the DM for their creatures, may roll their own and enter what they show. Entered rolls are marked in the log.' };
 
 // The table's rules as plain lines, from `settings` (what the engine sends everyone). Absent means the default. The pace is
 // said above them, by tablecontrols.js (#pace-table).
@@ -25,6 +26,7 @@ export function rulesLines(settings = {}) {
   return [
     `Dice: ${(settings.diceThrow ?? 'auto') === 'throw' ? 'thrown by whoever acts' : 'rolled as soon as someone acts'}.`,
     `Sight: ${SIGHT[settings.sight ?? 'rooms'] ?? settings.sight}.`,
+    ...(OUTSIDE[settings.outsideDice] ? [OUTSIDE[settings.outsideDice]] : []),       // outside dice: said only where it is on
     `Nights outdoors, on maps that follow the hour: ${settings.night === 'moon' ? 'dim, by the moon' : 'dark'}.`,
     `An unseen creature's turn: ${(settings.unseenTurns ?? 'say') === 'quiet' ? 'nothing is said' : 'the table says something moves unseen'}.`,
     `Foes' health bars for players: ${(settings.foeHealth ?? 'rough') === 'hidden' ? 'none' : 'rough (full, half with a notch, empty)'}. The DM sees exact bars.`,

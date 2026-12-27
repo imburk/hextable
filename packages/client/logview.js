@@ -14,8 +14,9 @@ import { foeLine, shares } from './conclusion.js';
 import { decorateLine, initSpellCards } from './spellcard.js';
 import { esc } from './esc.js';
 import { properName } from './shared/walls.js';
+import { rolledHTML } from './dicein.js';
 
-export const CHIPS = [['combat', 'Fights'], ['explore', 'Exploring'], ['loot', 'Loot and trades'], ['talk', 'Talk'], ['dm', 'DM only']];
+export const CHIPS = [['combat', 'Fights'], ['explore', 'Exploring'], ['loot', 'Loot and trades'], ['talk', 'Talk'], ['dm', 'DM only'], ['outside', 'Rolled outside']];       // `outside` is no kind: it is a mark a line carries (outside dice)
 const FILTER = 'hextable.logFilter';
 export const GAP = 60;           // minutes of world time that end an Exploring block
 const MAX_ENTRIES = 2500;        // the oldest blocks go when the log is longer than this
@@ -231,7 +232,7 @@ export function add(m, ev, line, cursor = m.cursor, opts = {}) {
   if (!line) return null;
   // Outside a fight no movement is counted, so a creature just stands up (#2105), whatever the event says (a revived one's too).
   const text = ev.type === 'stood' && fight === null ? line[0].replace(' (half their Speed)', '') : line[0];
-  const e = { type: ev.type, kind: line[2] ?? kindOf(ev), text, cls: line[1] || '', dice: ev.dice?.length ? ev.dice : null, spell: (ev.type === 'cast' || ev.type === 'delivered') && typeof ev.spell === 'string' ? ev.spell : null, round, spoils, t };
+  const e = { type: ev.type, kind: line[2] ?? kindOf(ev), text, cls: line[1] || '', dice: ev.dice?.length ? ev.dice : null, ...(ev.outside ? { outside: ev.outside } : {}), spell: (ev.type === 'cast' || ev.type === 'delivered') && typeof ev.spell === 'string' ? ev.spell : null, round, spoils, t };
   const block = fight !== null ? fightBlock(m, fight, opts.loaded) : exploreBlock(m, t);
   block.entries.push(e);
   if (m.blocks.length > 1) trim(m);
@@ -321,6 +322,7 @@ export function summaryOf(f, n, nameOf = (id) => id) {
 // ---- what to draw ----
 // filter: a Set of kinds; empty means everything. A player has no DM chip, so a stored one does not count.
 export function activeFilter(filter, dm) { const f = new Set([...(filter ?? [])].filter((k) => dm || k !== 'dm')); return f; }
+const chosen = (f, e, inFight) => f.has(placed(e.kind, inFight)) || (f.has('outside') && !!e.outside);
 // The blocks as the viewer sees them, filtered: a fight keeps its summary line whatever the filter and shows inside only what matches.
 // Exploring blocks with nothing that matches are left out.
 export function view(m, { filter = [], dm = false, nameOf, clockText = String } = {}) {
@@ -328,7 +330,7 @@ export function view(m, { filter = [], dm = false, nameOf, clockText = String } 
   let fights = 0;
   for (const b of m.blocks) {
     const inFight = b.type === 'fight';
-    const shown = b.entries.filter((e) => f.size === 0 || f.has(placed(e.kind, inFight)));
+    const shown = b.entries.filter((e) => f.size === 0 || chosen(f, e, inFight));
     const common = { id: b.id, total: b.entries.length, entries: shown, last: b === m.blocks[m.blocks.length - 1] };
     if (inFight) {
       const meta = metaOf(m, b.fight);
@@ -353,7 +355,7 @@ export function rounds(entries) {
 // The list's markup. `line(entry, inFight)` gives one entry's <li> (the app adds the dice glyphs); `isOpen(group)` the open state.
 export function html(groups, { line, isOpen, filtered = false }) {
   const spelled = (h, e) => (e.spell ? decorateLine(h, e.spell) : h);      // a cast's spell name opens the spell card (#787)
-  const li = (e, inFight) => spelled(line ? line(e, inFight) : `<li class="lg-line ${esc(e.cls)}" data-ln="${lineId(e)}" data-kind="${placed(e.kind, inFight)}">${esc(e.text)}</li>`, e);
+  const li = (e, inFight) => spelled(line ? line(e, inFight) : `<li class="lg-line ${esc(e.cls)}" data-ln="${lineId(e)}" data-kind="${placed(e.kind, inFight)}">${esc(e.text)}${rolledHTML(e.outside)}</li>`, e);
   const body = (g) => {
     const inFight = g.type === 'fight';
     if (inFight && g.loading) return '<p class="lg-note" role="status">Loading the blow-by-blow…</p>';
@@ -373,7 +375,7 @@ export function html(groups, { line, isOpen, filtered = false }) {
 // ---- the page ----
 // #2025: is the reader at the newest line? `bottom` is the list's lower edge and `view` the lower edge of what shows, both in the same space; a little slack counts as at it.
 export const atNewest = (bottom, view, slack = 60) => !(bottom - view > slack);
-// ctx: { root (#log), list (#log-list), prefs, isDM(), nameOf(id), clockText(min), line(entry, inFight), ask(fightId) }
+// ctx: { root (#log), list (#log-list), prefs, isDM(), nameOf(id), clockText(min), line(entry, inFight), outside() (are outside dice on), ask(fightId) }
 export function initLogView(ctx) {
   initSpellCards();
   let m = createLog();
@@ -382,6 +384,10 @@ export function initLogView(ctx) {
   ctx.list.before(chips);
   const stored = () => { const v = ctx.prefs.get(FILTER); return Array.isArray(v) ? v.filter((k) => CHIPS.some(([c]) => c === k)) : []; };
   let filter = stored();
+  // The chip for rolls entered from outside is there only where there is something for it: the rule is on, or the log holds a marked line. A choice kept from such a log
+  // does not hide everything in another.
+  const offered = (k) => k !== 'outside' || !!ctx.outside?.() || m.blocks.some((b) => b.entries.some((e) => e.outside));
+  const chosenNow = () => [...activeFilter(filter, ctx.isDM())].filter(offered);
 
   const scroller = () => { for (let e = ctx.list.parentElement; e; e = e.parentElement) { const o = getComputedStyle(e).overflowY; if ((o === 'auto' || o === 'scroll') && e.scrollHeight > e.clientHeight) return e; } return null; };
   // #2025: the log shows its newest line when it opens and as lines arrive, unless the reader scrolled up (`follow` false): then "Newest ↓" brings them back.
@@ -409,23 +415,23 @@ export function initLogView(ctx) {
     }).observe(ctx.list);
   }
   function drawChips() {
-    const dm = ctx.isDM(), f = activeFilter(filter, dm);
-    chips.innerHTML = CHIPS.filter(([k]) => dm || k !== 'dm').map(([k, label]) => `<button type="button" class="lg-chip" data-kind="${k}" aria-pressed="${f.has(k)}">${label}</button>`).join('');
+    const dm = ctx.isDM(), f = new Set(chosenNow());
+    chips.innerHTML = CHIPS.filter(([k]) => (dm || k !== 'dm') && offered(k)).map(([k, label]) => `<button type="button" class="lg-chip" data-kind="${k}" aria-pressed="${f.has(k)}">${label}</button>`).join('');
   }
   let here = null, hereTimer = 0;      // the entry the last-thing line's chevron opened the log at: marked for a few seconds, through the redraws a live fight makes
   function render(stick = false) {
     if (ctx.root.hidden) return;
     const stay = follow;
     drawChips();
-    const dm = ctx.isDM(), groups = view(m, { filter, dm, nameOf: ctx.nameOf, clockText: ctx.clockText });
-    ctx.list.innerHTML = html(groups, { line: ctx.line, filtered: activeFilter(filter, dm).size > 0, isOpen: (g) => open.get(g.id) ?? (g.type === 'fight' ? g.open : g.last) });
+    const dm = ctx.isDM(), groups = view(m, { filter: chosenNow(), dm, nameOf: ctx.nameOf, clockText: ctx.clockText });
+    ctx.list.innerHTML = html(groups, { line: ctx.line, filtered: chosenNow().length > 0, isOpen: (g) => open.get(g.id) ?? (g.type === 'fight' ? g.open : g.last) });
     if (here) ctx.list.querySelector(`[data-ln="${lineId(here)}"]`)?.classList.add('lg-here');
     if (stick || stay) { follow = true; seeEnd(); }
     syncNewest();
   }
   chips.addEventListener('click', (ev) => {
     const k = ev.target.closest?.('.lg-chip')?.dataset.kind; if (!k) return;
-    const f = new Set(activeFilter(filter, ctx.isDM())); f.has(k) ? f.delete(k) : f.add(k);
+    const f = new Set(chosenNow()); f.has(k) ? f.delete(k) : f.add(k);
     filter = [...f]; ctx.prefs.set(FILTER, filter);
     render();
     chips.querySelector(`[data-kind="${k}"]`)?.focus({ preventScroll: true });
@@ -444,7 +450,8 @@ export function initLogView(ctx) {
     const b = entry && m.blocks.find((x) => x.entries.includes(entry));
     if (!b) return false;
     open.set(b.id, true);
-    if (!activeFilter(filter, ctx.isDM()).has(placed(entry.kind, b.type === 'fight')) && activeFilter(filter, ctx.isDM()).size) { filter = []; ctx.prefs.set(FILTER, filter); }
+    const f = new Set(chosenNow());
+    if (f.size && !chosen(f, entry, b.type === 'fight')) { filter = []; ctx.prefs.set(FILTER, filter); }
     here = entry; clearTimeout(hereTimer); hereTimer = setTimeout(() => { here = null; ctx.list.querySelector('.lg-here')?.classList.remove('lg-here'); }, 6000);
     render();
     const li = ctx.list.querySelector(`[data-ln="${lineId(entry)}"]`);

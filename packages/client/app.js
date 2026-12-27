@@ -107,7 +107,8 @@ import { initScenes } from './scenes.js';
 import { initAtlas } from './atlas.js';
 import { awayList, initAwaySheet, watchingIds } from './awayparty.js';
 import { travelWords } from './travel.js';
-import { initReactionPrompt, questionUp as askUp } from './reactionprompt.js';
+import { initReactionPrompt, questionUp as askUp, deskForm, undoWords as askUndoWords } from './reactionprompt.js';
+import { initDiceIn, diceFromHTML, bindDiceFrom, diceLine, rolledHTML, rolledWords, rollsOwn, outsideOn, JOIN_LINE } from './dicein.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, rememberForm, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
@@ -450,7 +451,7 @@ const questionUp = () => { if (!S || !answersAsk()) return false; const q = isDM
 const answersAsk = () => !isDM() || !!T?.solo;       // #1824: the viewer a reaction question waits for: a player, or the one at a solo table (the DM at a shared table may answer, but is not waited for)
 let rpInset = 0;       // #1824: the height of the reaction card, so the map's middle is the clear part above it (sizeDock)
 function toast(msg, info = false, ms = info ? 1600 : 3200) {
-  if (answersAsk() && $('rp') && !$('rp').hidden && msg !== askedWords()) return;       // #1824: a question waits for this player: its card is the one thing said (a refusal of the answer shows in the card); the one line that says a question waits (#1784) is the exception
+  if (answersAsk() && (($('rp') && !$('rp').hidden) || ($('di') && !$('di').hidden)) && msg !== askedWords()) return;       // #1824: a question waits for this player: its card is the one thing said (a refusal of the answer shows in the card); the one line that says a question waits (#1784) is the exception
   const el = $('toast');
   el.textContent = msg; el.classList.toggle('info', info); el.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (el.hidden = true), ms);
@@ -600,8 +601,10 @@ function toThrow(a, byAI = false) {
   if (S?.settings?.diceThrow !== 'throw' || !rollsDice(a)) return false;
   const e = S.entities[a.actor];
   if (!e) return false;
+  if (rollsOwn(S, e).some((k) => (OWN_ROLL[a.type] ?? ['attack', 'damage', 'heal']).includes(k))) return false;       // outside dice: their own die is the throw, and the card asks for it
   return e.side === 'party' && !(byAI && e.kind === 'pc') ? !autoMine() : !autoMonsters();
 }
+const OWN_ROLL = { attack: ['attack'], hitWall: ['attack'], check: ['check'], search: ['check'], hide: ['check'], secondWind: ['heal'] };       // the kind of the roll an armed action would throw
 const colorOf = (state, id) => { const e = state?.entities[id]; return !e ? '#8a8a8a' : e.side === 'party' ? e.look?.color || '#e6dcc0' : '#a8322b'; };
 // The dice an action will roll, as far as the action says: the tray's promise of when, not what.
 function preview(e, a) {
@@ -704,7 +707,7 @@ function throwsOf(state, events, from = 0) {
     }
     if (!ev.dice?.length) continue;
     const who = ev.type === 'attack' ? ev.actor : ['damage', 'heal', 'tempHp'].includes(ev.type) ? (ev.by !== undefined ? ev.by : actor) : ev.id;
-    const g = { type: ev.type, side: state.entities[who]?.side ?? null, dice: ev.type === 'check' ? checkDice(ev) : ev.dice, color: colorOf(state, who), from: state.entities[who]?.side === 'party' ? 'bottom' : 'top', label: titleOf(ev, state, hitRollSource(was, hitCast, ev), isDM()) || 'The dice' };
+    const g = { ...(ev.outside ? { out: rolledWords(ev.outside), still: !!ev.outside.from } : {}), type: ev.type, side: state.entities[who]?.side ?? null, dice: ev.type === 'check' ? checkDice(ev) : ev.dice, color: colorOf(state, who), from: state.entities[who]?.side === 'party' ? 'bottom' : 'top', label: titleOf(ev, state, hitRollSource(was, hitCast, ev), isDM()) || 'The dice' };
     switch (ev.type) {
       case 'attack': g.label += behalf(ev.opportunity ? who : null); g.sub = wallSub(ev); g.mark = ev.crit ? 'crit' : ev.nat === 1 ? 'fumble' : null; break;
       case 'damage': g.sub = `${ev.rolled ?? ev.amount} ${ev.dtype}`; g.key = JSON.stringify([ev.dice, ev.bonus, ev.dtype]); g.to = nm(ev.target); break;
@@ -724,7 +727,8 @@ function throwsOf(state, events, from = 0) {
     groups.push(g);
   }
   if (groups.length > 4) {                                    // a long update is summed up: the first three, then the rest together
-    const rest = groups.splice(3), more = rest.filter((g) => g.type !== 'deathSave'), saves = rest.filter((g) => g.type === 'deathSave');       // #2090: a Death Saving Throw is never summed up: its number is what the player waits for
+    // A roll entered from a real table (outside dice) is not summed in either: it lies still, by itself.
+    const rest = groups.splice(3), more = rest.filter((g) => g.type !== 'deathSave').filter((g) => !g.still), saves = rest.filter((g) => g.type === 'deathSave' || g.still);
     if (more.length === 1) groups.push(more[0]);
     else if (more.length) groups.push({ dice: more.flatMap((g) => g.dice.map((d) => ({ ...d, color: d.color ?? g.color }))), label: `${more.length} more rolls`, sub: '', from: 'top' });
     groups.push(...saves);
@@ -743,6 +747,7 @@ function received(state, events, fresh) {
   thrown.push(...groups); thrown.splice(0, Math.max(0, thrown.length - 60));
   if (groups[0] && flick) groups[0].flick = flick;
   flick = null;
+  if (groups.length && DI.up() && !(isDM() ? state.pending?.ask?.kind === 'dice' : state.prompt?.kind === 'dice')) DI.done();       // outside dice: the typed dice are shown with no card over them
   if (!groups.length && !waiting) return onUpdate(state, events, fresh);
   waiting++;
   const broken = fresh || events.some((e) => e.type === 'undone' || e.type === 'redone');
@@ -1006,6 +1011,8 @@ function describe(ev) {
   if (t) return withLuck([t.line, '', kindOf(ev)], ev);
   if (ev.type === 'follow' && ev.leader && takesLead.has(ev)) return withLuck([`${takesLeadWords(name(ev.leader))} ${name(ev.id)} follows ${name(ev.leader)}.`, '', kindOf(ev)], ev);       // the follow that put somebody behind a new leader (kept out of `words`: follow-line.test.js reads that case alone)
   if (['respell', 'corrected'].includes(ev.type)) return ev.text ? [ev.text, 'good', kindOf(ev)] : null;       // spells changed after a rest or at a level, or put right by the DM (#2127), in the engine's words (kept out of `words`, as the hands are)
+  const dl = diceLine(ev, name);       // outside dice: who rolls their own, a wait that ran out (kept out of `words`, as the countered spell is)
+  if (dl) return withLuck([dl, '', kindOf(ev)], ev);
   const hl = handsLine(ev, name, (id, k) => (S.entities[id] ? heldName(S.entities[id], k) : null));       // handsrow.js: a weapon drawn or stowed (kept out of `words`, as the countered spell is: the feedback doc's kinds stay as they are)
   if (hl) return withLuck([hl, '', kindOf(ev)], ev);
   const c = counterWords(ev, name);       // #1750: a spell that was countered says so (hints.js; not in `words`, so LINE_KINDS and the feedback doc stay as they are: an unclassified line is kept out of a report)
@@ -1281,8 +1288,12 @@ function onUpdate(state, events, fresh) {
   for (const e of Object.values(S?.entities ?? {})) known.set(e.id, shownName(S, e));      // what a creature that vanishes in these events was called
   const hadAsk = !first && askUp(S, isDM());
   const setSay = first ? '' : settingChangeWords(settingsSeen, state.settings);       // #2012: a table rule that changed is told to every screen, in the words the desk shows for it (a solo table hands over the one state it changes in place, so the last settings seen are kept as a copy)
+  const diceSay = first || (settingsSeen?.outsideDice ?? 'off') === (state.settings.outsideDice ?? 'off') ? '' : settingChangeWords({ outsideDice: settingsSeen?.outsideDice }, { outsideDice: state.settings.outsideDice });
   settingsSeen = { ...state.settings };
   S = state; stamp++; dryCache.clear();
+  if (diceSay) LV.add({ type: 'settingSaid' }, [diceSay, 'head', 'explore'], S.clock);       // outside dice turned on or off: every seat's log says it
+  DI.heard(events);
+  if (!first && !isDM() && DI.up() && events.some((e) => e.type === 'rewound')) { DI.refresh(); toast('The DM took the table back.', true, 4000); }      // the question is withdrawn with the fight (Decision 7)
   hearFalls(fellHeard, S.map?.id, events);
   AT.heard(events);
   NV.calm(calmNow()); if (T && !T.solo) NV.stateVersion(S.version, VERSION);      // #2031
@@ -1310,7 +1321,7 @@ function onUpdate(state, events, fresh) {
   TL.setPace(pace());
   if (first) {
     TC.fresh();
-    LV.reset(); LLS = LL.create(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
+    LV.reset(); LLS = LL.create(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); DI.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
     if (!(pendingModule && !T.solo && isDM())) splashDone();       // #2019: a table hosted with a module stays covered until the party is on the module's map
     if (T.solo) { MODELS.resume(); MP?.reload(); } else MODELS.hosted();
     if (hostFresh && !T.solo && isDM()) HC.open();
@@ -1360,7 +1371,7 @@ function onUpdate(state, events, fresh) {
   // #2161: Extra Attack. The weapon stays armed while the Attack action has an attack left; a question in between (Divine Smite, Shield) is waited for, and a choice made meanwhile wins.
   if (heldAim && (heldAim.sel !== selId || heldAim.turn !== turnKeyNow() || heldAim.modeSeq !== modeSeq)) heldAim = null;
   if (heldAim && !S.prompt && !S.pending) { const me = S.entities[selId], back = me && mine(me) && up(me) ? stillArmed(S, me, heldAim.mode) : null; if (back && mode === MOVE) mode = back; heldAim = null; }
-  if (hadAsk && !askUp(S, isDM())) RP.refresh();      // #2001: a question answered (by the desk, for the player) closes its card at once, not after the beats queued behind it
+  if (hadAsk && !askUp(S, isDM())) { RP.refresh(); DI.refresh(); }      // #2001: a question answered (by the desk, for the player) closes its card at once, not after the beats queued behind it
   clearTimeout(aiTimer); aiDue = false;
   aiSent = null;
   tookBack = events.some((e) => e.type === 'undone' || e.type === 'redone');     // a monster would only do the same again
@@ -2081,6 +2092,7 @@ function renderPick() {
   // #1737: a section that is not shown says nothing either, so no read of the page still says "Pick who you play" to a player who has a hero.
   for (const [id, words] of [['pick-title', 'Pick who you play'], ['pick-note', 'Or ask the DM to give you one']]) { const w = box.hidden ? '' : words; if ($(id).textContent !== w) $(id).textContent = w; }
   bringHtml(bring);
+  { const says = outsideOn(S?.settings) ? JOIN_LINE : '', p = $('pick-dice'); p.hidden = !says; if (p.textContent !== says) p.textContent = says; }       // outside dice: what a joining player is told (Decision 1)
   if (hasChar) pickToastGone();       // the pick has succeeded: its "Tap again" is no longer true
   if (!free.length) { if (hasChar || !S) pickSeen.clear(); return; }
   if (!$('lobby').hidden) return;
@@ -2562,7 +2574,7 @@ function refresh() {
   SC.refresh();
   AT.sync();
   PK.worldSync();
-  RP.refresh();
+  RP.refresh(); DI.refresh();
   CLS.sync(mode);
   D.sync(S);
   aimFold();
@@ -2576,13 +2588,14 @@ function refresh() {
 const glyphs = (dice) => ` <span class="dgs">${dice.slice(0, MAX_DICE).map((d) => `<span class="dg${d.drop ? ' drop' : ''}${d.neg ? ' neg' : ''}" data-s="${d.sides}" title="d${d.sides}">${d.value}</span>`).join('')}</span>`;
 const LV = initLogView({
   root: $('log'), list: $('log-list'), prefs, isDM: () => isDM(), nameOf: (id) => (S?.entities[id] ? shownName(S, S.entities[id]) : 'Someone'), clockText,
-  line: (e, inFight) => `<li class="lg-line ${esc(e.cls)}" data-ln="${lineId(e)}" data-kind="${inFight && (e.kind === 'explore' || e.kind === 'combat') ? 'combat' : e.kind}">${esc(e.text)}${e.dice ? glyphs(e.dice) : ''}</li>`,
+  line: (e, inFight) => `<li class="lg-line ${esc(e.cls)}" data-ln="${lineId(e)}" data-kind="${inFight && (e.kind === 'explore' || e.kind === 'combat') ? 'combat' : e.kind}">${esc(e.text)}${e.dice ? glyphs(e.dice) : ''}${rolledHTML(e.outside)}</li>`,
+  outside: () => outsideOn(S?.settings),
   ask: (fight) => T.history({ fight }),
 });
 // The last-thing line (lastline.js, player-screen.md Decision 5): the log's own words for the newest event that names one of my creatures. A solo player's party is theirs; at a table it
 // is the player's own, and the DM's desk (the log has it all) gets no line. The words come from `describe` through the log; the state is read only for whose a creature is.
 const llOwns = (id) => { const e = S?.entities[id]; return !!e && (T?.solo ? e.side === 'party' : !isDM() && mine(e)); };
-const llBlocked = () => ['cc', 'df', 'rp'].some((id) => { const el = document.getElementById(id); return !!el && !el.hidden; });
+const llBlocked = () => ['cc', 'df', 'rp', 'di'].some((id) => { const el = document.getElementById(id); return !!el && !el.hidden; });
 // Just above the note over the die (and the line above it that says what the timer is) when it is up, else above the d20 (the line never covers either, nor the chat button beside the d20).
 function lastLinePlace() {
   const box = $('lastline'); if (box.hidden) return;
@@ -2672,6 +2685,7 @@ function renderSheet() {
     ${Object.keys(e.features).length && !e.feats?.length ? `<section><h3>Features</h3><div class="facts">${[e.features.sneak && `Sneak Attack ${e.features.sneak}`, e.features.secondWind && `Second Wind (${e.uses.secondWind} left)`, e.features.extraAttack && `Extra Attack (${1 + e.features.extraAttack} attacks)`, e.features.packTactics && 'Pack Tactics', e.features.nimbleEscape && 'Nimble Escape'].filter(Boolean).map((f) => `<span>${f}</span>`).join('')}</div></section>` : ''}
     ${mine(e) ? pocketHtml(e) : ''}
     ${mine(e) ? reactionsHtml(S, e, { dm: isDM() }) : ''}`)}
+    ${sec('owndice', 'Your own dice', diceFromHTML(S, e, { mine: !!T.solo || (!isDM() && mine(e)), dm: isDM() }))}
     ${sec('spells', 'Spells known', `
     ${listed ? `<div id="sheet-spells"></div>${spellTable(e, st, (e.spells ?? []).filter((id) => PK.isHomebrew(id) || !listed.has(id)), true)}` : st ? spellTable(e, st, e.spells, false) : ''}`)}
     ${sec('story', 'Story', `${story}
@@ -2681,7 +2695,7 @@ function renderSheet() {
     ${isDM() && e.kind === 'pc' && e.side === 'party' ? `<section id="sheet-refresh-box"><h3>Sheet</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from sheet</button></div><p class="note" id="sheet-refresh-note">${esc(refreshNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}
     ${isDM() && e.kind === 'npc' ? `<section id="sheet-refresh-box"><h3>Stat block</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from stat block</button></div><p class="note" id="sheet-refresh-note">${esc(refreshBlockNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}`)}`;
   SPL.mount($('sheet-spells'), e, { can: mine(e), line: spellLine(st), tag: (id) => (PK.isHomebrew(id) ? 'homebrew' : '') });
-  bindReactions($('sheet-body'), e, act); CLS.bindSheet($('sheet-body'), e);
+  bindReactions($('sheet-body'), e, act); CLS.bindSheet($('sheet-body'), e); bindDiceFrom($('sheet-body'), e, act);
   for (const b of $('sheet-body').querySelectorAll('[data-levelup]')) b.onclick = () => { QE.levelUp(b.dataset.levelup); };
   for (const b of $('sheet-body').querySelectorAll('[data-sigil]')) b.onclick = () => { const r = sigilRows[Number(b.dataset.sigil)]; if (r) act(r.send); };
   if ($('sheet-refresh')) $('sheet-refresh').onclick = () => { refreshAsk = { party: false, block: e.kind === 'npc', at: Date.now() }; act({ type: 'refresh', actor: e.id }); };
@@ -4043,7 +4057,7 @@ const LEAVE_NOTE = 'Leaving forgets this table on this device.';
 const leaveNote = () => (T?.solo ? SOLO_LEAVE_NOTE : isDM() ? `${LEAVE_NOTE} Your players stay, but nobody can let new players in.` : LEAVE_NOTE);
 function leaveTable(btn) { twoTap(btn, 'Tap again to leave', leaveNote(), reallyLeave); }
 function reallyLeave() {
-  TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
+  TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); DI.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
   $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turn-chip').hidden = $('turn-end').hidden = true; document.body.classList.remove('menu-on', 'end-on'); turnChipSig = '';
@@ -4307,10 +4321,15 @@ $('adv-chip').onclick = () => {
   requestAnimationFrame(() => requestAnimationFrame(() => ADV.back()));       // after the menu's own scroll to the section
 };
 const SC = initScenes({ act, toast, transport: () => T, state: () => S, isDM, startFight: () => { if (S.encounter) return; setMode({ kind: 'encounter' }); toast('Tap where the fight is: an open scene ends when it starts.', true); } });
-const TC = initTableControls({ act, getState: () => S, isDM, toast, busy: () => TL.pace === 'wait' && TL.busy(), onStill: (cb) => { TL.whenIdle().then(cb); } });       // #2012: a table rule chosen while the monsters' beats play is held, not dropped, and sent when the timeline is still
+const TC = initTableControls({ act, getState: () => S, isDM, toast, busy: () => TL.pace === 'wait' && TL.busy(), onStill: (cb) => { TL.whenIdle().then(cb); }, isSolo: () => !!T?.solo });       // #2012: a table rule chosen while the monsters' beats play is held, not dropped, and sent when the timeline is still
 const RP = initReactionPrompt({ act, state: () => shownState(S), isDM, undo: () => T?.undo?.(),
   bring: (id, px) => { rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // #1824: on a phone the creature a question speaks of is brought into the map above its card
   hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });       // #1824: a toast left from the aim does not stand over a question; #2026: `undo` is the desk bar's Undo, the one control left while a question waits
+// The card for typed dice (dicein.js; outside dice, stage O3): beside the reaction card, which leaves a question for dice alone.
+const DI = initDiceIn({ act, state: () => shownState(S), isDM, solo: () => !!T?.solo, deskForm, links: () => window.hextable?.links, undo: () => T?.undo?.(), undoWords: askUndoWords,
+  name: (id) => (S?.entities[id] ? shownName(S, S.entities[id]) : undefined), line: (ev) => describe(ev)?.[0],
+  bring: (id, px) => { if (innerWidth > 600 && id) return; rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // on a phone the creature the roll is about is brought into the map above the card; a desk's card stands aside
+  hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });
 // The atlas: its maps, the ways between places, and journeys (docs/specs/travel.md, W9).
 const AW = initAwaySheet({ state: () => S, isDM: () => isDM() });
 const AT = initAtlas({ state: () => S, isDM, act: (a) => act(a), busy: () => skipping(), toast: (m) => toast(m), transport: () => T, mine: (e) => mine(e), setting: (k, v) => held(k, v), closeMenu: () => D.close(), drawing: { blank: blankMap, open: () => ED.start() }, toStart: () => { D.open(['dm', 'map']); requestAnimationFrame(() => { $('dm-atlas').scrollIntoView({ block: 'nearest' }); $('dm-atlas-begin').focus({ preventScroll: true }); }); } });
@@ -4491,6 +4510,7 @@ function start(transport, map = null) {
   T.on.modules = T.on.module = (msg) => ADV.feed(msg);       // the DM's copies of the modules, for the panel (adventurepanel.js)
   T.on.world = (msg) => { const w = isDM() ? worldWarningText(msg) : null; if (w) toast(w, false, 12000); };       // #974: the pack's warnings, once, to the DM that loaded it
   T.on.reconnected = () => { dmBackAt = Date.now(); NV.onReconnect(); tracker.render(); };       // a table that comes back may have been redeployed meanwhile; the seats' reports held here are about the old connections (#2031)
+  T.on.diceClock = (msg) => DI.clock(msg);       // outside dice: the time left for a question (stage O2), for the card's countdown
   T.on.older = (entries) => {      // T196: the solo timeline answered after the read's deadline
     olderTl = entries.slice();
     LV.seed(toLines(olderTl));
@@ -4504,7 +4524,7 @@ function start(transport, map = null) {
   T.on.update = received;
   closeTray?.(); armed = null; DICE.skip();
   T.on.error = (msg, expired) => {
-    if (msg === QUESTION_ENGINE && askedWords()) msg = askedWords();       // #1784: the engine's words say a reaction is awaited; they do not say it is the player's to answer
+    if ((msg === QUESTION_ENGINE || msg === 'The table is waiting for dice to be rolled.') && askedWords()) msg = askedWords();       // #1784: the engine's words say a reaction is awaited; they do not say it is the player's to answer
     // The engine refused a step the monster AI chose: end its turn rather than ask again.
     flick = null; refreshAsk = null;
     if (moduleWait) moduleWait.done({ ok: false, why: String(msg).replace(/\.?$/, '') });       // #2019: the table refused the module's Begin
@@ -4513,7 +4533,7 @@ function start(transport, map = null) {
     if (aiSent && S && current(S) === aiSent && !expired) { const id = aiSent; aiSent = null; act({ type: 'endTurn', actor: id }); }
     if (offerSent && Date.now() - offerSent.at < 5000) { offerForget(); if (S) renderPick(); }      // the offer itself was refused: nothing is waiting
     if (TC.refused() && S && isDM()) renderDM();       // #2016: the desk's own controls go back to the table's values too
-    WT.refused(msg); OS.refused(msg); KB.refused(); CLS.refused(msg); DF.refused(msg); CC.refused(msg); SC.refused(); RP.refused(msg); QE.refused(msg); UC.refused();
+    WT.refused(msg); OS.refused(msg); KB.refused(); CLS.refused(msg); DF.refused(msg); CC.refused(msg); SC.refused(); RP.refused(msg); DI.refused(msg); QE.refused(msg); UC.refused();
     if (!T.solo && !T.you && !expired) {                // refused before a seat: nothing is open, so the lobby is as it was (a desk's refusals come this way)
       T.close(); lobbyBusy(false); if (deskRefusal(msg) === 'forget') deskKey.clear();
       showLobby(msg); checkServer(); return;       // #2146: a server that has stopped since the page loaded is said, with Try again
@@ -4527,7 +4547,7 @@ function start(transport, map = null) {
       if (bd && UC.tap({ at: bd.at }, { hex: bd.hex }, null)) toast(bd.words, true, 2600);       // #2033: a door in the way is offered to open, there and then (the card walks to it first when it is out of reach), not told to be found in the Use list
       else toast(blockedWords(e, lastMove.hex));
     }       // #1221: a lowered portcullis or a closed door in the way is named, with what the hero may do about it
-    else if (askedWords() && msg === askedWords()) { toast(msg, true, 2600); RP.refresh(); }       // #1784: a quiet line (the question's own card is the loud thing), and the question drawn if it was not yet
+    else if (askedWords() && msg === askedWords()) { toast(msg, true, 2600); RP.refresh(); DI.refresh(); }       // #1784: a quiet line (the question's own card is the loud thing), and the question drawn if it was not yet
     else toast(sightSay(msg));       // #1900: a caster who cannot see the target is told what would do, from the player's own sheet and view
     walkRearm = null; lastMove = null; };       // #1856: a refused move puts the re-arming away at once
   T.on.lobby = (msg) => {

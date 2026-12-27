@@ -1,0 +1,71 @@
+/* The card for typed dice (dicein.js; docs/specs/outside-dice.md, stage O3). It stands where the reaction card does (reactionprompt.css): above the panels and the dice, under the
+   toast, the map left in view and to be turned. On a phone it is at the foot of the screen and leaves the turn order clear; on a desk it stands at the right-hand edge. */
+#di { position: fixed; inset: 0; z-index: 15; display: grid; place-items: end center; pointer-events: none; padding: 8px 8px max(8px, var(--safe-b)); }
+#di[hidden] { display: none; }
+#di .di-card { pointer-events: auto; display: flex; flex-direction: column; width: min(420px, 100%); max-height: calc((100vh - 76px) / var(--ui, 1)); background: var(--panel-2); border: 1px solid var(--accent); border-radius: var(--radius); padding: 8px 10px; box-shadow: 0 4px 22px #0009; }
+#di .di-head { display: flex; align-items: baseline; gap: 8px; }
+#di h2 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 17px; color: var(--accent); overflow-wrap: anywhere; }
+#di .di-time { flex: none; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#di .di-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+#di .di-why { margin: 2px 0 4px; font-size: 15px; font-weight: 600; }
+#di .di-sofar, #di .di-bonus, #di .di-note { margin: 0 0 4px; font-size: 12px; color: var(--muted); }
+#di .di-again { margin: 0 0 4px; font-size: 14px; font-weight: 700; }
+#di .di-slots, #di .di-faces { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0; }
+#di .di-part { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+#di .di-cap { font-size: 12px; color: var(--muted); }
+#di .di-boxes { display: flex; flex-wrap: wrap; gap: 6px; }
+#di .di-slot { width: 52px; min-height: 48px; padding: 0; font-size: 24px; font-weight: 800; border: 2px solid var(--line); }
+#di .di-slot.di-empty { font-size: 13px; font-weight: 500; color: var(--muted); border-style: dashed; }
+#di .di-slot[aria-pressed="true"] { border-color: var(--accent); border-style: solid; box-shadow: 0 0 0 2px var(--accent) inset; }
+#di .di-pad { display: grid; grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr)); gap: 6px; margin: 2px 0; }
+#di .di-pad button { min-height: 48px; padding: 0; font-size: 20px; font-weight: 700; }
+#di .di-pad small { margin-left: 2px; font-size: 11px; font-weight: 500; }
+#di .di-digits { --cols: 5; }
+#di .di-digits [data-do="ok"] { grid-column: 1 / -1; }
+#di .di-sent { display: flex; flex-direction: column; align-items: center; min-width: 52px; padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--radius); }
+#di .di-sent small { font-size: 11px; color: var(--muted); }
+#di .di-sent b { font-size: 24px; }
+#di .di-foot { flex: none; padding-top: 6px; }
+#di .di-row { display: flex; gap: 8px; }
+#di .di-row button { flex: 1 1 0; min-height: 52px; font-size: 15px; }
+#di .di-main { width: 100%; min-height: 52px; font-size: 17px; font-weight: 700; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+#di .di-check .di-main { margin-bottom: 8px; }
+#di .di-main:disabled { background: transparent; color: var(--muted); border-color: var(--line); }
+#di .di-undo { width: 100%; min-height: 44px; margin-top: 6px; font-size: 14px; background: transparent; border: 1px solid var(--line); }
+#di .di-err { margin: 0 0 6px; padding: 6px 10px; border-radius: var(--radius); background: var(--bad); color: #fff; font-size: 14px; font-weight: 600; }
+#di .di-err[hidden] { display: none; }
+/* One line where nothing is to be typed: the DM while a player rolls, a player whose dice wait for the DM. It stands above the die, as the reaction's bar does. */
+#di .di-bar { pointer-events: auto; display: flex; align-items: center; gap: 10px; width: min(560px, 100%); margin-bottom: 74px; padding: 6px 8px 6px 12px; background: var(--panel-2); border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: 0 4px 22px #0009; }
+#di .di-bar-text { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 600; }
+#di .di-bar .di-time:empty { display: none; }
+#di .di-bar button { flex: none; min-height: 44px; padding: 0 12px; font-size: 14px; font-weight: 700; background: transparent; color: inherit; border: 1px solid var(--line); }
+#di .di-bar .di-bar-open { border-color: var(--accent); }
+@media (max-width: 480px) and (min-height: 501px) { body:has(#btn-undo:not([hidden])) #di .di-bar { margin-bottom: 118px; } }
+@media (min-width: 900px) and (min-height: 560px) {
+  #di { place-items: end end; padding: 16px; }
+  #di .di-card { width: 340px; max-height: min(calc((100vh - 96px) / var(--ui, 1)), 560px); }
+  #di.di-desk { place-items: end end; }
+  #di .di-pad button { min-height: 44px; }
+  #di .di-bar { place-self: end center; margin-bottom: 74px; }
+}
+/* A phone (and a tablet held upright): the card stands above the dock, so the turn order, the pad and the die are all in view at once. */
+@media (max-width: 899px) and (min-height: 501px) {
+  #di .di-card { margin-bottom: calc(var(--dock-h, 92px) / var(--ui, 1) - 8px); max-height: calc((100vh - var(--dock-h, 92px) - 66px) / var(--ui, 1)); }
+}
+/* A short window (a phone on its side): ten keys to a row, and the card takes what the screen has. */
+@media (max-height: 500px) {
+  #di { place-items: end end; }
+  #di .di-card { width: min(520px, 100%); max-height: calc((100vh - 16px) / var(--ui, 1)); }
+  #di .di-pad { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+  #di .di-pad button { min-height: 40px; }
+  #di .di-bonus, #di .di-sofar { display: none; }
+  #di .di-slot { min-height: 40px; width: 44px; }
+  #di .di-row button, #di .di-main { min-height: 44px; }
+  #di .di-bar { margin-bottom: 0; }
+}
+
+/* The marks of a roll made at the table: in the log, in the turn order, on the sheet. */
+.di-icon { width: 1.05em; height: 1.05em; vertical-align: -0.15em; margin-right: 4px; flex: none; }
+.di-mark { display: inline-block; font-size: .85em; font-weight: 600; white-space: normal; }
+.di-own { display: flex; align-items: center; }
+.di-kind { min-height: 44px; }
