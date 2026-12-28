@@ -25,7 +25,7 @@ import { CONTENT } from "../../rules/src/content/index.js";
 import { HOMEBREW_LIMITS } from "../../rules/src/content/schema.js";
 import { assetRefs } from "../../rules/src/handouts.js";
 import { exportFirst, fillMap, indexOf, nodeMapOf, loadWorld, picturesShown, storedWorld, WORLD_LIMITS, worldPictures, worldSummary } from "../../rules/src/worldpack.js";
-import { atlasFor, atlasJoin, budget, canonical, fillStage, lintAdventure, moduleRecord, rebase, rebaseOnto, refusal, rewriteAssets } from "../../rules/src/adventure.js";
+import { atlasFor, atlasJoin, budget, canonical, fillStage, lintAdventure, moduleRecord, packVersionNotes, rebase, rebaseOnto, refusal, rewriteAssets } from "../../rules/src/adventure.js";
 import { diffMap, lintMap, MAP_LIMITS, migrateMap } from "../../rules/src/map.js";
 import { ROAD, TRAVEL_LIMITS } from "../../rules/src/places.js";
 import { SIZES } from "../../rules/src/content/sizes.js";
@@ -1296,7 +1296,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // A module's maps, encounters and start scene are the table's to put in a `stage`, from its own copies (adventure.js, `fillStage`): what
         // the client put in the fields the table fills is replaced. A module the table has no file of is the filler's sentence.
         // A table server that keeps no module files (a test's createTables) does not fill: the DM's own `stage` goes to the engine as sent.
-        if (filled?.type === "stage" && me.role === "dm" && moduleFiles) { try { filled = fillStage(table.state, moduleData(table), filled); } catch (err) { return error(String(err?.message ?? err).slice(0, 300)); } }
+        if (filled?.type === "stage" && me.role === "dm" && moduleFiles) { try { filled = fillStage(table.state, moduleData(table), filled, table.packs); } catch (err) { return error(String(err?.message ?? err).slice(0, 300)); } }
         // Taken before every action: for the undo history (claiming a seat is not undone), and to
         // put the game back if the engine throws part way through (review #132, L6).
         const ticket = journal.before(table);        // never throws, never waits for the disk
@@ -1964,7 +1964,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     for (const x of t.members) if (x.role === "dm" && x.approved) tell(x, { t: "module", alias, module: stored });
     return { status: op === "found" ? 200 : 201, body: {
       module: { alias, id: mod.id, title: mod.title, version: mod.version, op },
-      missing, unused: [...unused], unsupported: lint.unsupported ?? [], dropped: rb?.conflicts ?? [], gone: rb?.gone ?? [],
+      missing, unused: [...unused], unsupported: [...(lint.unsupported ?? []).filter((u) => u.section !== "needs"), ...packVersionNotes(unpacked.manifest)], dropped: rb?.conflicts ?? [], gone: rb?.gone ?? [],
       settings: isRecord(data.settings) ? data.settings : null, kept: kept.added.length, reused: kept.reused,
       ...(joined && { atlas: joined.ok ? { places: Object.keys(t.state.world?.nodes ?? {}).filter((id) => id.startsWith(`${alias}/`)).length } : { error: joined.error } }),
     } };

@@ -95,3 +95,41 @@ test("a pack that is switched off, or a table with Homebrew off, is as good as m
     assert.equal((await post(w, await zip())).status, 201);
   }
 });
+
+// #2253 (T462 1): the pack goes after the module is added.
+test("Begin after the module's pack is removed or switched off is refused by the pack's name, and nothing changes (#2253)", async () => {
+  for (const [off, name] of [[{ op: "switch", id: "ember-folk", on: false }, "Ember folk"], [{ op: "remove", id: "ember-folk" }, "ember-folk"]]) {
+    const w = table();
+    w.say({ t: "pack", op: "add", pack: EMBER });
+    const r = await post(w, await zip());
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    w.say({ t: "pack", ...off });
+    assert.ok(!w.t.state.packs?.length, "the pack is off the game");
+    const words = (then) => `This module needs the pack "${name}" and the table does not have it on. Add it or switch it on in Homebrew packs, then ${then}.`;
+    for (const [action, then] of [[{ type: "stage", begin: r.body.module.alias }, "Begin"], [{ type: "stage", encounter: `${r.body.module.alias}/${assemble(FOLDER).data.encounters[0].id}` }, "stage it"]]) {
+      const before = JSON.stringify(w.t.state);
+      w.say({ t: "act", action });
+      assert.equal(w.sent.findLast((m) => m.t === "error")?.error ?? w.sent.findLast((m) => m.t === "error")?.message, words(then));
+      assert.equal(JSON.stringify(w.t.state), before);
+    }
+  }
+});
+
+// #2253 (T462 2): another version than the module asks for is said, and it goes on.
+test("a table with another version of the pack takes the module and the DM is told once (#2253)", async () => {
+  const w = table();
+  w.say({ t: "pack", op: "add", pack: { ...EMBER, pack: { ...EMBER.pack, version: 2 } } });
+  const r = await post(w, await zip());
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const notes = r.body.unsupported.filter((u) => u.section === "needs");
+  assert.deepEqual(notes.map((u) => u.sentence), ['This module asks for version 1 of the pack "Ember folk"; this table has version 2, and that is the one it uses.']);
+  // A module that names nothing from the pack is read without it (no packs lent), and is told the same.
+  const m = assemble(FOLDER);
+  m.manifest.module = { ...m.manifest.module, content: "private" };
+  m.manifest.needs.homebrew = [{ id: "ember-folk", version: 1 }];
+  const plain = table();
+  plain.say({ t: "pack", op: "add", pack: { ...EMBER, pack: { ...EMBER.pack, version: 2 } } });
+  const p = await post(plain, Buffer.from(await writeModuleZip(m)));
+  assert.equal(p.status, 201, JSON.stringify(p.body));
+  assert.equal(p.body.unsupported.filter((u) => u.section === "needs").length, 1);
+});
