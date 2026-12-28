@@ -27,7 +27,7 @@ import { pack as SRD } from "../../rules/src/content/srd52/pack.js";
 import { addCarried, forPlayers as packFilteredCopy, packForPlayer, packsMatch, PLAYER_PACK_KINDS, cleanPacks, usesIn, inUse, vetAdd, vetCarried, vetPacks, vetUpdate } from "../../rules/src/content/packs.js";
 import { installed, overlayOf, PackError, using, usingBeside } from "../../rules/src/content/registry.js";
 import { CONTENT } from "../../rules/src/content/index.js";
-import { HOMEBREW_LIMITS } from "../../rules/src/content/schema.js";
+import { HOMEBREW_LIMITS, nameKey } from "../../rules/src/content/schema.js";
 import { assetRefs } from "../../rules/src/handouts.js";
 import { exportFirst, fillMap, indexOf, nodeMapOf, loadWorld, picturesShown, storedWorld, WORLD_LIMITS, worldPictures, worldSummary } from "../../rules/src/worldpack.js";
 import { atlasFor, atlasJoin, budget, canonical, fillStage, lintAdventure, moduleRecord, packVersionNotes, rebase, rebaseOnto, refusal, rewriteAssets } from "../../rules/src/adventure.js";
@@ -772,6 +772,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   function broadcast(t, events) {
     t.seq = (t.seq ?? 0) + 1;
     timeDice(t);
+    retellHeroes(t);
     for (const m of t.members) {
       if (!m.approved || !conns(m).size) continue;
       const state = stateFor(t, m), next = snapFor(t, m, state), seen = eventsFor(t, m, events);
@@ -792,6 +793,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   function resend(t, told) {
     t.seq = (t.seq ?? 0) + 1;
     timeDice(t);
+    retellHeroes(t);
     for (const m of t.members) {
       if (!m.approved || !conns(m).size) continue;
       const state = stateFor(t, m), ev = m.role === "dm" ? told.dm : told.players, next = snapFor(t, m, state);
@@ -967,11 +969,17 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   }
 
   // `dmOnly`: only what the DM is sent has changed (an offered character), so no player is sent a frame for it.
+  // The heroes' names and who plays them, as the DM's review was last told them (#2267): an offer's summary is sent again when this changes.
+  const heroesTold = new WeakMap();
+  const heroesOf = (t) => Object.values(t.state.entities).filter((e) => e.kind === "pc");
+  const heroesSig = (t) => JSON.stringify(heroesOf(t).map((e) => [e.name, e.owner ?? null]));
+  const retellHeroes = (t) => { if (t.members.some((m) => m.offer) && heroesTold.get(t) !== heroesSig(t)) lobby(t, true); };
   function lobby(t, dmOnly = false) {
     const members = t.members.filter((m) => m.approved).map((m) => ({ id: m.id, name: m.name, role: m.role, online: conns(m).size > 0 }));
     const pending = t.members.filter((m) => !m.approved).map((m) => ({ id: m.id, name: m.name }));
     // The characters offered and not yet answered (`offer`), each with its summary and the whole report: the DM's alone. No key when there is none.
     const offers = t.members.some((m) => m.offer) ? withPacks(t, () => t.members.filter((m) => m.offer).map((m) => summaryOf(t, m))) : [];
+    if (offers.length) heroesTold.set(t, heroesSig(t));
     for (const m of t.members) {
       if (m.approved && (!dmOnly || m.role === "dm")) tell(m, { t: "lobby", members, pending: m.role === "dm" ? pending : [], ...(m.role === "dm" && offers.length && { offers }) });
     }
@@ -1018,8 +1026,10 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   }
   function summaryOf(t, m) {
     const o = m.offer, report = reportOf(t, o), sheet = o.file.sheet, meter = meterOf(o);
+    // Heroes the table already has under this name, each with who plays it (null: nobody yet).
+    const same = heroesOf(t).filter((e) => nameKey(String(e.name)) === nameKey(sheet.name)).map((e) => ({ name: e.name, player: t.members.find((x) => x.id === e.owner)?.name ?? null }));
     return { userId: m.id, player: m.name, file: entryHash(o.file), name: sheet.name, level: levelOf(sheet), classes: classesOf(sheet).map((c) => c.c?.id).filter(Boolean), verdict: o.history?.verdict ?? null, sheet, ...(meter && { meter }),
-      differences: report.filter((d) => !["history", "customs", "tier"].includes(d.kind)).length, customs: report.filter((d) => d.kind === "customs").map((d) => d.what), report };
+      ...(same.length && { same }), differences: report.filter((d) => !["history", "customs", "tier"].includes(d.kind)).length, customs: report.filter((d) => d.kind === "customs").map((d) => d.what), report };
   }
   const takesOffers = (t) => charactersRule(t.state) !== "new";
   // A player's frame holds a whole character file only while the table takes them (index.js, `frameMax`).

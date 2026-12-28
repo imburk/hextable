@@ -356,3 +356,16 @@ test("a stand-in the file names: the DM is offered the table's piece, the player
   assert.match(told.report.find((d) => d.kind === "standin").detail, /You were admitted with Oath of the Tin Cup\.$/);
   assert.doesNotMatch(JSON.stringify(plain), /admitted with/);
 });
+
+test("an offer under a name the table already has says so, with who plays that hero, and follows the table", () => {
+  const w = world(), sam = w.join("Sam", true), pat = w.join("Pat");
+  pat.say({ t: "offer", character: file({ name: "Odo" }) });
+  const same = () => w.dm.last("lobby").offers[0].same;
+  assert.equal(same(), undefined);
+  w.act({ type: "setSheet", sheet: { ...structuredClone(pregens[0].sheet), name: "ODO" } });
+  assert.deepEqual(same(), [{ name: "ODO", player: null }], "added after the offer: the DM is sent the summary again");
+  const id = Object.values(w.t.state.entities).find((e) => e.name === "ODO").id;
+  w.act({ type: "claim", entity: id, user: sam.id, userName: "Sam" });
+  assert.deepEqual(same(), [{ name: "ODO", player: "Sam" }]);
+  assert.doesNotMatch(JSON.stringify([pat.got, sam.got]), /"same":/);
+});
