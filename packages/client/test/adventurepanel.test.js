@@ -882,3 +882,19 @@ test('#2248: Read aloud on the card says the scene\'s own text; ending takes a s
   page.sync();
   assert.doesNotMatch(page.card(), /Scene open/);
 });
+
+test('#2248: the scene card gives way when the party walks into something new: the staged fight is not hidden behind it', async (t) => {
+  const page = panelPage(t);
+  page.s = send(page.s, { type: 'endScene' });
+  page.sync();
+  withParty(page.s, 'loft');
+  page.sync();
+  page.tap('ask-open', { k: 'scenes/ending', alias: 'flooded-mill' });
+  await landed();
+  page.sync();
+  assert.match(page.card(), /Scene open/);
+  withParty(page.s, 'cellar');
+  page.sync();
+  assert.match(page.card(), /The party is in Cellar\./);
+  assert.doesNotMatch(page.card(), /Scene open/);
+});

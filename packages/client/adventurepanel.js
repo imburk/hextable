@@ -851,6 +851,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     watch.asked = step.asked; watch.based = true;
     const keep = watch.asks.filter((a) => !S.encounter && here.some((x) => x.key === a.key)).map((a) => here.find((x) => x.key === a.key));       // a found line that is used goes from the card
     watch.asks = [...keep, ...step.show.filter((x) => !keep.some((a) => a.key === x.key))];
+    if (step.show.length) follow = null;       // #2248: the party walked into something new: its card is not hidden behind an open scene's
     if (!watch.asks.some((x) => x.placeKey === watch.asking)) watch.asking = null;       // the question goes with its card
     drawAsk();
   }
