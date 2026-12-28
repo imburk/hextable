@@ -31,7 +31,7 @@ import { CONTENT } from "../../rules/src/content/index.js";
 import { HOMEBREW_LIMITS, nameKey } from "../../rules/src/content/schema.js";
 import { assetRefs } from "../../rules/src/handouts.js";
 import { exportFirst, fillMap, indexOf, nodeMapOf, loadWorld, picturesShown, storedWorld, WORLD_LIMITS, worldPictures, worldSummary } from "../../rules/src/worldpack.js";
-import { atlasFor, atlasJoin, budget, canonical, fillStage, lintAdventure, moduleRecord, packVersionNotes, rebase, rebaseOnto, refusal, rewriteAssets } from "../../rules/src/adventure.js";
+import { atlasFor, atlasJoin, budget, canonical, fillStage, lintAdventure, moduleRecord, packVersionNotes, rebase, rebaseOnto, refusal, rewriteAssets, tableFills } from "../../rules/src/adventure.js";
 import { diffMap, lintMap, MAP_LIMITS, mapDeltaShape, migrateMap } from "../../rules/src/map.js";
 import { isFolded, unfold, ROAD, TRAVEL_LIMITS } from "../../rules/src/places.js";
 import { SIZES } from "../../rules/src/content/sizes.js";
@@ -1458,7 +1458,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // A module's maps, encounters and start scene are the table's to put in a `stage`, from its own copies (adventure.js, `fillStage`): what
         // the client put in the fields the table fills is replaced. A module the table has no file of is the filler's sentence.
         // A table server that keeps no module files (a test's createTables) does not fill: the DM's own `stage` goes to the engine as sent.
-        if (filled?.type === "stage" && me.role === "dm" && moduleFiles) { try { filled = fillStage(table.state, moduleData(table), filled, ownPacks(table.packs)); } catch (err) { return no(String(err?.message ?? err).slice(0, 300)); } }
+        if (tableFills(filled) && me.role === "dm" && moduleFiles) { try { filled = fillStage(table.state, moduleData(table), filled, ownPacks(table.packs)); } catch (err) { return no(String(err?.message ?? err).slice(0, 300)); } }
         // Taken before every action: for the undo history (claiming a seat is not undone), and to
         // put the game back if the engine throws part way through (review #132, L6).
         const ticket = journal.before(table);        // never throws, never waits for the disk

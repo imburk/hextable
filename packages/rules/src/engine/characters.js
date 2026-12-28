@@ -1,7 +1,7 @@
 // Characters and their gear (engine.js): addCharacter, editCharacter, setSheet, levelUp, setSpeed,
 // setSize, give, equip, attune; and items between creatures (E17): pass, drop, pickUp.
 import { gridOf, col, parse } from '../grid.js';
-import { CONTENT, SPELLS, TILES } from '../content/index.js';
+import { CONTENT, HOMEBREW_LOOKUPS, SPELLS, TILES } from '../content/index.js';
 import { lintRecord } from '../content/schema.js';
 import { apart, FT, ground, landing, overlapAt, STEP_MAX, under } from '../space.js';
 import { LIGHTS } from '../content/lights.js';
@@ -23,6 +23,43 @@ import { mod } from '../derive.js';
 
 const ATTACKS_MOST = 12;             // attacks a creature's record holds (content/schema.js `lintRecord`), the Unarmed Strike aside
 const COIN_MOST = 10_000_000;        // coins of one kind a purse holds (docs/specs/shops.md, Decision 4)
+
+// The homebrew ids a sheet names that this table's rules do not have (`hb-<pack>-<name>`, as a value anywhere in the sheet). `validate` lets a sheet name
+// a homebrew subclass whose pack is not loaded (it plays without the features and the DM is told); a hero a module brings never does: never half-made.
+const HB_ID = /^hb-[a-z0-9]+(?:-[a-z0-9]+)+$/;
+export function unresolvedHomebrew(sheet) {
+  const found = new Set(), stack = [sheet];
+  while (stack.length) {
+    const v = stack.pop();
+    if (typeof v === 'string') { if (HB_ID.test(v)) found.add(v); }
+    else if (v && typeof v === 'object') for (const k of Object.keys(v)) stack.push(v[k]);
+  }
+  const kinds = Object.values(HOMEBREW_LOOKUPS).map((l) => l[0][0]);
+  return [...found].filter((id) => !kinds.some((t) => Object.hasOwn(t, id)));
+}
+
+// A hero from the DM's stable (docs/specs/adventure-module.md, Decision 3; A13): a pregenerated hero of an active module of the campaign, added to the party, and given to a
+// player where one is named (without one, any player may take it, as any free hero). { type: 'addCharacter', stable: 'alias/id', sheet, user?, userName? }: the table fills
+// `sheet` from its own copy of the module (adventure.js, `fillStage`), so the engine reads none. A module that is retired, missing or gone has no stable. Made as `setSheet`
+// makes a new character. A second of a hero still in play is refused.
+function fromStable(s, a, ctx, ev) {
+  const [alias, id, more] = typeof a.stable === 'string' ? a.stable.split('/') : [];
+  const mods = s.campaign?.modules, rec = isRec(mods) && alias && Object.hasOwn(mods, alias) ? mods[alias] : null;
+  (rec && id && more === undefined) || fail('No such module in this campaign.');
+  rec.status !== 'retired' || fail(`${rec.title} is retired.`);
+  !rec.missing || fail(`${rec.title} is not on this table; add it again.`);
+  isRec(a.sheet) || fail(`The hero's sheet is not in the action: the table fills it from ${rec.title}.`);
+  a.user === undefined || (typeof a.user === 'string' && a.user !== '') || fail('Name the player by their id.');
+  const name = typeof a.sheet.name === 'string' && a.sheet.name.trim() ? a.sheet.name : id;
+  const missing = unresolvedHomebrew(a.sheet);
+  missing.length === 0 || fail(`${name} needs ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ' and more' : ''}, which this table's rules do not have. Add the module's homebrew pack first. No hero was made.`);
+  !Object.values(s.entities).some((e) => e.kind === 'pc' && e.side === 'party' && !e.dead && e.name === name) || fail(`${name} is already in the party.`);
+  handlers.setSheet(s, { type: 'setSheet', sheet: a.sheet }, ctx, ev);
+  if (a.user === undefined) return;
+  const made = s.entities[ev.findLast((x) => x.type === 'spawned').id];
+  made.owner = a.user; made.ownerName = typeof a.userName === 'string' && a.userName ? a.userName.slice(0, 40) : null;
+  ev.push({ type: 'claimed', id: made.id, userName: made.ownerName });
+}
 
 // A Shield needs a hand: one holding a creature in each (docs/specs/grapple-shove.md, Decision 4) has none, and at a table that holds attacks to the hands (the rule `weaponsInHand`)
 // the weapons in hand count (docs/specs/hands.md, Decision 2, rule 5). With the rule off a Shield taken up beside two weapons puts the second away (engine/sheets.js, carryPlay), as R10a built it.
@@ -236,6 +273,7 @@ export const handlers = {
   // beside whoever is already there, or at `at`.
   addCharacter(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can add a character.');
+    if (a.stable !== undefined) return fromStable(s, a, ctx, ev);
     const problems = lintRecord(a.record, { spells: SPELLS });
     problems.length === 0 || fail(`That character can't be added. ${problems[0]}`);
     Object.values(s.entities).filter((e) => e.kind === 'pc').length < 12 || fail('A table holds twelve characters at most.');
