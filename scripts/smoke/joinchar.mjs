@@ -117,7 +117,7 @@ export default async function joinchar(browser, url) {
       });
 
       await run.do('a second player offers one from My characters; the DM declines it and the player is told why', async () => {
-        const mine = fileFor('Zorblax');
+        const mine = fileFor('Zorblax', {}, { coins: { gp: 40 } });
         await ctxs[2].addInitScript((list) => { try { localStorage.setItem('hextable.characters', list); } catch { /* storage unavailable */ } }, JSON.stringify([mine]));
         await sleep(10500);       // the server takes one offer from an address every ten seconds, and both players are this machine
         await joinWith(two, 'Second');

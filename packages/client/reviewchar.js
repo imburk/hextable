@@ -2,9 +2,8 @@
 // sent to the table server as `offer`; the server alone reads it and makes the report (packages/server/README.md, "Characters people bring"). This file draws what the
 // server says, to the DM (the review: Accept or Decline, `offerResult`) and to the player (the report on their own file and the outcome). It decides no rule.
 // Text from a file or a report is only ever set as text. The top half is pure (no page), so a test can run it; `initReviewChar` draws.
-import { loadList, classLine, readSheet } from './mycharacters.js';
+import { loadList, classLine, readSheet, meterApart } from './mycharacters.js';
 import { WORDS as METER, meterModel, drawModel } from './levelmeter.js';
-import { verifyChain } from './shared/lineage.js';
 import { HOMEBREW_CARRY } from './shared/characterfile.js';
 import { CONTENT } from './shared/content/index.js';
 
@@ -23,8 +22,7 @@ export function offerMeter(o) {
   const m = o.meter;
   if (m?.result) return Promise.resolve(meterModel({ blocks: m.blocks }, m.result));
   if (!m?.born) return null;
-  const file = { cid: 'x'.repeat(22), born: m.born, sheet: o.sheet, blocks: [], keys: {} };
-  return verifyChain(file).then((r) => meterModel(file, { ...r, consistent: r.consistent || r.problems.every((p) => p.startsWith('The sheet cannot be played here')) }));
+  return meterApart({ cid: 'x'.repeat(22), born: m.born, sheet: o.sheet, blocks: [], keys: {} });
 }
 // The pending line: "Kerrin, level 12 Wizard, signed by an unknown server, 3 differences, customs: coins and magic items". Customs only when the file is highlighted.
 export function offerLine(o) {
