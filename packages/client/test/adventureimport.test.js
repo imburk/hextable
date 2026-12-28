@@ -109,8 +109,8 @@ test('an alias is kebab, short, and nobody else\'s', () => {
 
 test('the module\'s settings are ordinary setting actions, as startAdventure applies them, and what is not a setting is named', () => {
   const r = I.settingsOf({ settings: { cover: 'on', conclusion: 'dm', level: 2, takeaway: 'everything', characters: 'own', nonsense: 1 } }, { cover: 'on', conclusion: 'auto' });
-  assert.deepEqual(r.actions.map((a) => [a.type, a.key, a.value]), [['setting', 'cover', 'on'], ['setting', 'conclusion', 'dm'], ['setting', 'level', 2], ['setting', 'characters', 'own']]);
-  assert.deepEqual(r.left, ['takeaway', 'nonsense']);
+  assert.deepEqual(r.actions.map((a) => [a.type, a.key, a.value]), [['setting', 'cover', 'on'], ['setting', 'conclusion', 'dm'], ['setting', 'level', 2], ['setting', 'takeaway', 'everything'], ['setting', 'characters', 'own']]);
+  assert.deepEqual(r.left, ['nonsense']);       // `takeaway` is a setting since P9
   assert.equal(r.lines[0], 'cover: on (as it is now)');
   assert.equal(r.lines[1], 'conclusion: dm (now auto)');
   assert.deepEqual(I.settingsOf({}, {}), { actions: [], lines: [], left: [] });
@@ -231,7 +231,7 @@ test('sharing (Decision 9): the example could be shared; a private module says s
   assert.equal(s.reasons.length, 3);
 });
 
-test('the tick\'s warning says who the module\'s level and characters settings count for; takeaway is not applied (A13)', () => {
+test('the tick\'s warning says who the module\'s level and characters settings count for; takeaway is applied with them (A13, P9)', () => {
   const data = { settings: { level: 1, characters: 'own', takeaway: 'nothing' } };
   assert.equal(I.admissionNote(data), 'Characters who come later are admitted for level 1: one above is not let in as it is. For those who come later, players may bring their own. Nobody already in the party is changed, rebuilt or removed.');
   assert.match(I.admissionNote({ settings: { level: { min: 1, max: 2 } } }), /for levels 1 to 2:/);
@@ -241,8 +241,8 @@ test('the tick\'s warning says who the module\'s level and characters settings c
   assert.equal(I.admissionNote({ settings: { cover: 'on' } }), null);
   assert.equal(I.admissionNote({}), null);
   const sent = I.settingsOf(data, {});
-  assert.deepEqual(sent.actions.map((a) => a.key), ['level', 'characters']);
-  assert.deepEqual(sent.left, ['takeaway']);
+  assert.deepEqual(sent.actions.map((a) => a.key), ['level', 'characters', 'takeaway']);
+  assert.deepEqual(sent.left, []);
   assert.equal(I.levelWarning([4], { start: 1, min: 1, max: 1 }), 'The party is level 4; this module expects level 1.');
 });
 

@@ -162,6 +162,9 @@ export function createSettingSender({ act, busy, onStill, note = () => {} }) {
   };
 }
 
+// What a character leaves the table with (engine/dm.js `takeaway`; the send-off, sendoff.js).
+export const TAKEAWAY_NAMES = { everything: 'Everything it has', 'level-only': 'Its levels, not what it gained', nothing: 'Only what it arrived with' };
+
 // #2012 (KT47 #4, #7): every screen is told in plain words when a table rule changes, in the words the desk shows for the value. Only settings that players are
 // sent (view-fields.js SETTING_FIELDS) are read from the state, and only those with words here are told; a rule with none is not mentioned.
 const lower = (t) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
@@ -174,6 +177,7 @@ export const SETTING_WORDS = {
   night: { label: 'nights outdoors', value: (v) => (v === 'moon' ? 'moonlit, dim' : 'full darkness') },
   strikeFirst: { label: 'Strike first', value: (v) => lower(STRIKE_FIRST_NAMES[v] ?? v) },
   pace: { label: 'the pace', value: (v) => PACE_NAME[v] ?? v },
+  takeaway: { label: 'what a character leaves with', value: (v) => lower(TAKEAWAY_NAMES[v] ?? v) },
   away: { label: 'what a hero set aside does', value: (v) => lower(WAY_WORDS[v] ?? v) },
   breaks: { label: 'stepping away for players', value: (v) => lower(BREAKS_NAMES[v] ?? v) },
   ...Object.fromEntries(OUTSIDE_RULES.map((r) => [r.key, { label: lower(r.ask), value: (v) => lower(r.names[v] ?? v) }])),
@@ -192,7 +196,7 @@ export function settingChangeWords(before, after) {
 // #2016: the controls that app.js builds (the desk's fight, sight and light choices, the characters rule) are held by the same sender. Where each setting's control is, and for a
 // tick box how a held value reads as a tick (the value sent is the setting's own: 'on' and 'off', or a plain true and false).
 export const APP_CONTROL = { autoEngage: 'dm-engage', vertical: 'dm-vertical', cover: 'dm-cover', creatureCover: 'dm-creature-cover', legendaryWindows: 'dm-legendary-windows', legendaryResistance: 'dm-legendary-resistance',
-  climbing: 'dm-climb', engageRange: 'dm-engage-range', passiveFind: 'dm-passive', sight: 'dm-sight', night: 'dm-night', unseenTurns: 'dm-unseen-turns', foeHealth: 'dm-foe-health', diceThrow: 'dm-dice-throw', characters: 'dm-characters' };
+  climbing: 'dm-climb', engageRange: 'dm-engage-range', passiveFind: 'dm-passive', sight: 'dm-sight', night: 'dm-night', unseenTurns: 'dm-unseen-turns', foeHealth: 'dm-foe-health', diceThrow: 'dm-dice-throw', characters: 'dm-characters', takeaway: 'dm-takeaway' };
 export const TICKED = { autoEngage: (v) => !!v, creatureCover: (v) => v !== 'off', climbing: (v) => v !== 'off', legendaryWindows: (v) => v !== false, legendaryResistance: (v) => v !== false };
 // Show a held value on its control: a tick box ticked or not, a choice set to the value.
 export function showHeld(el, key, value) { if (key in TICKED) el.checked = TICKED[key](value); else el.value = String(value); }

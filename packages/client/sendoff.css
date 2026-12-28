@@ -1,0 +1,9 @@
+/* The send-off (sendoff.js): a card like the review's (reviewchar.css). Every control at least 44 px high; one column on a phone. */
+.so-overlay { z-index: 16; }
+.so-card { width: min(460px, 100%); }
+.so-lines { margin: 4px 0; font-size: 14px; }
+.so-lines dt { font-weight: 600; margin-top: 6px; }
+.so-lines dd { margin: 0; }
+.so-actions button { min-height: 44px; }
+.so-tick input { width: 20px; height: 20px; flex: none; }
+.so-row button, #sheet-takehome { min-height: 44px; }

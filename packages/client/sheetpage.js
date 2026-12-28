@@ -74,6 +74,7 @@ export function drawSheet(root, e, o) {
     ${o.popOut ? '<button type="button" id="sheet-popout" aria-label="Open the sheet in its own window">Sheet window</button>' : ''}
     ${dm ? importLine(o.chron(), e) : ''}
     ${o.levelUp}
+    ${o.takeHome ? '<button type="button" id="sheet-takehome">Take this character home</button>' : ''}
     ${dm && missingText(e) ? `<p class="note" id="sheet-subclass-missing">${esc(missingText(e))}</p>` : ''}
     ${o.banner()}
     ${sec('abilities', 'Abilities and skills', `
@@ -104,6 +105,7 @@ export function drawSheet(root, e, o) {
   o.spells.mount(root.querySelector('#sheet-spells'), e, { can: mine(e), line: spellLine(st), tag: (id) => (o.isHomebrew(id) ? 'homebrew' : '') });
   bindReactions(root, e, act); o.bindBanner(root); bindDiceFrom(root, e, act);
   const own = root.querySelector('#sheet-popout'); if (own) own.onclick = () => o.popOut();
+  const home = root.querySelector('#sheet-takehome'); if (home) home.onclick = () => o.takeHome();
   for (const b of root.querySelectorAll('[data-levelup]')) b.onclick = () => { o.onLevelUp(b.dataset.levelup); };
   for (const b of root.querySelectorAll('[data-sigil]')) b.onclick = () => { const r = sigilRows[Number(b.dataset.sigil)]; if (r) act(r.send); };
   const again = root.querySelector('#sheet-refresh'); if (again) again.onclick = () => o.refresh();

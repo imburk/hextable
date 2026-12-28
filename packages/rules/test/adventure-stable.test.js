@@ -101,8 +101,8 @@ test("a level 1 module on a level 4 party admits nobody differently; ticked, its
   offer("pat", 4);
   must(apply(structuredClone(s), { type: "admit", user: "pat", ack: true }, DM));        // before the tick, a level 4 is let in
   // What the DM's tick sends: the module's settings as ordinary `setting` actions (the client's `settingsOf`, tested in adventureimport.test.js).
-  for (const key of ["level", "characters"]) must(apply(s, { type: "setting", key, value: u.data.settings[key] }, DM));
-  no(s, { type: "setting", key: "takeaway", value: "nothing" }, /Unknown setting/);       // waits for portable-characters P9
+  for (const key of ["level", "characters", "takeaway"]) must(apply(s, { type: "setting", key, value: u.data.settings[key] }, DM));
+  assert.equal(s.settings.takeaway, "nothing");       // applied on the tick like the others (portable-characters P9)
   assert.deepEqual(s.settings.level, { min: 1, max: 1 });
   assert.equal(s.settings.characters, "own");
   assert.equal(seated(), was, "nobody seated is forked, rebuilt or removed");
