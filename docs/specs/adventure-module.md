@@ -483,7 +483,9 @@ uses. A module may also carry a copy of the DM's own pack in `homebrew`. This ke
 - **Wanted packs at a table (#2218).** A module that does not pass by itself is read again
   by the server with that table's packs in use lent to it, and no other table's, so a
   creature of a wanted pack is known. A refusal of a module whose wanted pack is not there
-  (missing, switched off, or another version) first says which pack and what to do.
+  (missing or switched off) first says which pack and what to do. A table that has a wanted
+  pack at another version takes the module with its own, and the DM's report says so once
+  (`packVersionNotes`, #2253).
 
 **Pregenerated heroes.** `pregens` are sheets the DM made (what `setSheet` takes and
 `validate` passes), at most 8. They are the "from the DM's stable" route of
@@ -1705,6 +1707,11 @@ This is the engine half; the client half (the dialog's reading of the packs, the
   engine, the record, the journal, and `tellPacks`. The answer says `packs: { added, reused }`. A module that is refused on its own (an alias, an edition) takes no pack.
 - **The pack on a Begin.** `fillStage` refuses a Begin for a module whose pack is not on the table with the module's contents: "The Flooded Mill carries the homebrew
   pack "gatehouse", which this table does not have. Add the module again, or add the pack, before beginning."
+  A pack that was switched off (or a needed one that was removed) is refused before anything changes: for a pack the module carries,
+  on a Begin of any of its maps; for one it does not carry, only when what this Begin or stage fills uses it: "This module needs the pack "..." and the table does not have it on. Add it
+  or switch it on in Homebrew packs, then Begin." (#2253). The DM alone is told.
+- **Read aloud after Begin (#2253).** The scene a module's first Begin opens has the same DM card as one opened from the panel
+  (#2248). A host that says the opening itself (the mill from Host) is not offered it again.
 - **`start.objects`.** `{ objectId: state }` for the start map. The linter sets the states on a copy of the map and runs the map linter on it, so a state is the kind's own
   (a pack's kind included). At the first Begin of the start map `fillStage` sets them in the document it sends, and the engine's `loadMap` lints that document again under
   the table's rules; no link fires (a starting state is not a change). The map's `state` is what the map is: nothing else records it, and undo of the Begin restores the old map.

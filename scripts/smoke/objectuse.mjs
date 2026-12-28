@@ -73,7 +73,16 @@ async function pass(browser, url, label, opts) {
 
       await run.do('a tap on a hero standing on a lever asks which was meant: the hero (selects him as before) or the lever (its card)', async () => {
         await closeMenu(page);
-        await page.evaluate(() => { const h = window.hextable, o = h.state.map.objects.find((x) => x.id === 'lev1'); h.act({ type: 'place', actor: 'fighter', to: { q: o.at.q, r: o.at.r, z: h.state.entities.fighter.pos.z } }); });
+        // The companions follow the walk and may stand on the lever (#2255, g04): whoever is there is put on a free place first, and the fighter goes to the lever's own height.
+        await page.evaluate(async (c) => {
+          const w = await import('./shared/engine/world.js'), h = window.hextable, on = (x, k) => x.pos && x.pos.q === k.q && x.pos.r === k.r;
+          for (const x of Object.values(h.state.entities).filter((e) => e.id !== 'fighter' && on(e, c))) {
+            const s = h.state, free = [...w.moveOptions(s, x, {}).values()].filter((r) => r.canStop !== false).map((r) => r.h).find((k) => !on({ pos: k }, c) && !Object.values(s.entities).some((e) => on(e, k)));
+            if (free) h.act({ type: 'place', actor: x.id, to: { q: free.q, r: free.r, z: free.z } });
+          }
+        }, cells.a);
+        await wait(page, (c) => !Object.values(window.hextable.state.entities).some((e) => e.id !== 'fighter' && e.pos?.q === c.q && e.pos?.r === c.r), cells.a);
+        await page.evaluate((c) => window.hextable.act({ type: 'place', actor: 'fighter', to: { q: c.q, r: c.r, z: c.z } }), cells.a);
         await wait(page, () => { const h = window.hextable.state, o = h.map.objects.find((x) => x.id === 'lev1'); return h.entities.fighter.pos.q === o.at.q && h.entities.fighter.pos.r === o.at.r; });
         const spot = await page.evaluate(() => window.hextable.R.bodyOf('fighter') ?? window.hextable.R.screenOf(window.hextable.state.entities.fighter.pos));
         await look(await heroPos());

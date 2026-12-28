@@ -144,8 +144,10 @@ function put(s, levelId, next, ev, extra = {}) {
   // The DM alone is told (a `partial` manual line is for the DM only, view-events.js): what the party cannot step into is a place they cannot walk to, whatever the table sees of the water.
   const high = walls(from, s.map, levelId, changed);
   if (high.length) {
-    const named = [...new Set(high.map((w) => w.key))], shown = named.slice(0, 5).join(', ') + (named.length > 5 ? ` and ${named.length - 5} more` : '');
-    ev.push({ type: 'manual', actor: null, name: 'Water', partial: true, text: `The water on level "${levelId}" now stands more than ${STEP_MAX} feet above the dry ground beside it (at ${shown}). Nobody can step in from that ground, so a walk there is refused with "Can't get there.". The DM moves them in, or lowers the water.` });
+    // #2254: the level by its name and the cells by their number; where they are goes with the card (`at`), for Show on the map.
+    const named = [...new Set(high.map((w) => w.key))], lv = s.map.levels.find((l) => l.id === levelId), [q, r] = named[0].split(',').map(Number);
+    const count = `${named.length} ${gridOf(s.map).kind === 'square' ? (named.length === 1 ? 'square' : 'squares') : named.length === 1 ? 'hex' : 'hexes'}`;
+    ev.push({ type: 'manual', actor: null, name: 'Water', partial: true, at: { map: s.map.id, level: levelId, q, r, hexes: named.slice(0, 200) }, text: `The water on ${lv.name || 'this level'} now stands more than ${STEP_MAX} feet above the dry ground beside it (${count}). Nobody can step in from that ground, so a walk there is refused with "Can't get there.". The DM moves them in, or lowers the water.` });
   }
   return changed.size;
 }

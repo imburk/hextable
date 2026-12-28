@@ -362,6 +362,8 @@ const TL = createTimeline({
     R.setState(shown, events, { land, instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
     // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
     if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) R.focus(partyFocus(shown), true);
+    // #2253 (T484): the selected creature's walk is looked at where it ends, once the picture has it. Once, here: a view moved since is left alone. A turn's look that came after the walk stands.
+    else if (events?.findLastIndex((ev) => ev.type === 'moved' && ev.id === selId) > events?.findLastIndex((ev) => ev.type === 'commandedTurn' || ((ev.type === 'turn' || ev.type === 'encounterStart') && (!isDM() || followTurn())))) R.focus(selId);
     // #2247: the hero this player has selected, put somewhere by the DM (Move...), is looked at once the picture has it there (at the beat the figure still stands where it was).
     else if ((T.solo || !isDM()) && events?.some((ev) => ev.type === 'placed' && ev.id === selId && !ev.quiet) && S.entities[selId] && mine(S.entities[selId])) R.focus(selId);
   },
@@ -591,11 +593,11 @@ function dmOffer() {
   const d = gap(S, e.pos, f.pos) * FT, far = `${name(f.id)} is ${d} ft away. Move closer, or pick ${e.actions ? 'an action' : 'a spell'}.`, out = { e, f, attack: '', walk: null, why: '' };
   if (e.actions) { const x = formAction(e, f); return x ? { ...out, attack: e.actions.find((a) => a.id === x.id)?.name ?? 'Attack' } : { ...out, why: far }; }
   const pl = tapPlan(S, e, d, f);
-  if (pl.cantrip && pl.weapon) return { ...out, attack: pl.cantrip.name };
+  if (pl.cantrip && pl.weapon) return { ...out, attack: pl.cantrip.name, arms: true };
   let a = tapAttack(S, e, d, null, f);
   const over = a ? meleeOver(e, f, d, a) : null;
   if (over) a = over.id;
-  if (!a) return pl.cantrip ? { ...out, attack: pl.cantrip.name } : { ...out, why: far };
+  if (!a) return pl.cantrip ? { ...out, attack: pl.cantrip.name, arms: true } : { ...out, why: far };
   const walk = over?.walk ? Math.round(over.walk.cost) : null;
   return { ...out, attack: e.attacks.find((x) => x.id === a)?.name ?? 'Attack', walk, why: walk === null ? dry({ type: 'attack', actor: e.id, target: f.id, attack: a }) : '' };
 }
@@ -890,7 +892,7 @@ const lookZ = () => { if (placeLook && (placeLook.sel !== selId || placeLook.fro
 // #1897: the aim of the hero whose turn it is, when the selection leaves that hero: the die (its ring is lit on that hero's turn) brings the selection back and arms it again, on the same turn only.
 let lostAim = null;       // { id, mode, stamp }
 // #1900: the engine's refusal for a spell that needs a creature the caster can see, with what would do (sightwords.js)
-const sightSay = (msg) => sightHelp(msg, { e: S?.entities[selId], S, spells: SPELLS });
+const sightSay = (msg) => sightHelp(msg, { e: S?.entities[selId], S, spells: SPELLS, dm: isDM() });
 const turnStamp = () => (S?.encounter ? `${S.encounter.round}:${S.encounter.turn}:${current(S)}` : '');
 function keepAim() {
   const e = S && selId ? S.entities[selId] : null;
@@ -1350,11 +1352,10 @@ function beat(ev, ctx) {
   }
   // A commanded creature's turn is its player's (A2): say so, and hand the card to them. `commandedTurn` is sent to that player alone.
   // A foe the party's caster holds by a Dominate spell (#1703): the prompt may come before the view marks it theirs (`commanded`), so it is said and the creature selected either way.
-  if (ev.type === 'commandedTurn' && S.entities[ev.id] && (mine(S.entities[ev.id]) || !isDM())) { select(ev.id); R.focus(ev.id); toast(String(ev.text ?? 'Its turn is yours.'), true); }
+  if (ev.type === 'commandedTurn' && S.entities[ev.id] && (mine(S.entities[ev.id]) || !isDM())) { select(ev.id); R.focus(ev.id, false, true); toast(String(ev.text ?? 'Its turn is yours.'), true); }
   else if (['pocketed', 'recalled', 'mounted', 'dismounted'].includes(ev.type) && line && S.entities[ev.by ?? ev.id] && mine(S.entities[ev.by ?? ev.id])) toast(line[0], true);
   if (ev.type === 'claimed' && S.entities[ev.id] && S.entities[ev.id].owner === T.you?.userId && !isDM()) { select(ev.id); R.focus(ev.id, true); }       // #1731: a player who takes a hero is shown it, never a bare dark map
-  else if (ev.type === 'turn' && ev.id) { const opened = fightOpened === ev.id; fightOpened = null; if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc' && !placingStays(mode, S, selId)) select(ev.id); if (!isDM()) { if (!turnFrame(ev.id)) R.focus(ev.id); } else if (followTurn() && !opened && !turnFrame(ev.id)) R.focus(ev.id, reducedMotion()); }      // #1802: the DM's view follows a turn change unless the setting is off (Go to active and G always work); a player's is as before
-  else if (ev.type === 'moved' && ev.id === selId) R.focus(selId);
+  else if (ev.type === 'turn' && ev.id) { const opened = fightOpened === ev.id; fightOpened = null; if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc' && !placingStays(mode, S, selId)) select(ev.id); if (!isDM()) { if (!turnFrame(ev.id)) R.focus(ev.id, false, true); } else if (followTurn() && !opened && !turnFrame(ev.id)) R.focus(ev.id, reducedMotion(), true); }      // #1802: the DM's view follows a turn change unless the setting is off (Go to active and G always work); a player's is as before
   else if (ev.type === 'encounterStart' && isDM() && followTurn()) lookAtFight();
   else if (ev.type === 'map' || ev.type === 'begun') R.focus(partyFocus(S), true);     // a new place: look at the party
 }
@@ -1404,7 +1405,7 @@ function onUpdate(state, events, fresh) {
   if (diceOn) diceOffer(setSay);
   TL.setPace(pace());
   if (first) {
-    TC.fresh();
+    ADV.fresh(state); TC.fresh();
     LV.reset(); LLS = LL.create(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); DI.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
     if (!(pendingModule && !T.solo && isDM())) splashDone();       // #2019: a table hosted with a module stays covered until the party is on the module's map
     if (T.solo) { MODELS.resume(); MP?.reload(); } else MODELS.hosted();
@@ -2622,7 +2623,7 @@ function refresh() {
   firstTip(tip);
   $('hint').hidden = !hint || questionUp(); if (tip && !questionUp()) $('hint').hidden = false; $('hint-text').textContent = hint; $('hint-text').hidden = !hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = liveStrike(S.entities[selId]);       // #1388: the strike beside an armed cantrip; #1910: as the hero holds now, not as it did when the cantrip was armed
-    const dmw = dmo ? dmStrikeWords(dmo.attack, shownName(S, dmo.e), dmo.walk) : '';
+    const dmw = dmo ? dmStrikeWords(dmo.attack, shownName(S, dmo.e), dmo.walk, dmo.arms) : '';
     t.hidden = !tapNow && !sk && !dmo; t.textContent = sk ? sk.name : tapNow ? tapNow.words : dmw; t.disabled = !!dmo?.why; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `${tapNow.words} instead` : dmw); }
   flyBar(S.entities[selId]);
   if ((mode.kind === 'fly') !== flyWas) { flyWas = mode.kind === 'fly'; flyCamera(flyWas); }
@@ -3566,6 +3567,7 @@ R.onTap = (raw0) => {
     select(tapped.id); refresh();
     const on = S.map.levels.length > 1 && tapped.pos ? levelOfPos(S.map, tapped.pos) : null, where = on ? ` On ${on.words}.` : '';       // #1792: on a map of several levels, a creature picked says which it is on
     if (sheet) sheetAsk = { id: tapped.id, at: Date.now() };
+    if (dmStrikeShown) return void ($('toast').hidden = true);       // #2254: the bar offers the hero's attack on this foe: nothing says "Selected ... Tap a hex to move" of it
     toast(`${same ? `${name(tapped.id)} is selected.` : `Selected ${name(tapped.id)}.`}${where}${mine(tapped) ? ' Tap a hex to move.' : ''}${sheet ? ' Tap again for the sheet.' : ''}`, true, sheet ? 3000 : 1600);       // #1724: a tap that only selects says so
     return;
   }
@@ -4315,7 +4317,7 @@ const PK = initPacks({ transport: () => T, isDM, toast, world: () => (isDM() ? S
   HB.sync();
 } });
 const HB = initHomebrew({ transport: () => T, isDM, packs: PK, item: itemForm, monster: monsterForm, feat: featForm, object: objectForm });      // the builders: spell (homebrew.js), magic item (homebrewitem.js), monster, feat, map object
-const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); armPlace(); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
+const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), show: (at) => { showPlace(at, null); $('adv-chip').hidden = true; }, place: (id) => { select(id); closeDM(); armPlace(); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
 const SHOP = initShop({ act, state: () => S, me: () => T?.you?.userId, isPlayer: () => !!T && !isDM(), isDM: () => !!T && isDM(), toast: (m) => toast(m), name: (id) => name(id), selected: () => selId, foldMenu: () => foldMenu(), busy: () => skippedBy(), assetUrl: (id) => Promise.resolve(T.assets.url(id)), pan: (area) => showArea(area) });      // the storefront (#2120)
 const MK = initMarkets({ twoTap });      // My markets, on the start page (#2134)
@@ -4953,7 +4955,7 @@ async function runHostModule() {
     });
   } catch (err) { out = { ok: false, text: `${pick.title} could not be hosted: ${String(err?.message ?? err).slice(0, 200)}` }; }
   moduleWait = null; uncoverTable();
-  if (out.ok) { for (const a of pick.opening ?? []) T.send(a); keepHostLast(out.title); syncHost(); if (out.notes.length) toast(out.notes.join(' '), true, 12000); }
+  if (out.ok) { for (const a of pick.opening ?? []) T.send(a); if (pick.opening?.length) ADV.saidAloud(); keepHostLast(out.title); syncHost(); if (out.notes.length) toast(out.notes.join(' '), true, 12000); }
   else toast(out.text, false, 15000);
 }
 // The Host choices lead with the module, always, as the filled button (#2039); once this device has hosted one the starter valley's button goes quiet. The valley and a saved table are still there, one tap each.

@@ -60,7 +60,8 @@ test("water 5 feet over dry ground is walked into; 10 feet is a wall to the walk
   const hi = ok(water(t, { surface: Z + 10 }));
   const note = hi.events.find((e) => e.type === "manual");
   assert.ok(note && note.partial === true && note.actor === null, "a line for the DM alone");
-  assert.match(note.text, /more than 5 feet above the dry ground beside it \(at 1,0, 4,0\)/);
+  assert.match(note.text, /^The water on G now stands more than 5 feet above the dry ground beside it \(2 hexes\)\./);       // #2254: the level's name, and how many
+  assert.deepEqual(note.at, { map: "cave", level: "g", q: 1, r: 0, hexes: ["1,0", "4,0"] });
   assert.match(note.text, /Can't get there\./);
   assert.equal(walk(t).error, "Can't get there.");
   assert.ok(!viewEvents(hi.events, t, PAT).some((e) => e.type === "manual"), "no player is sent it");
@@ -76,4 +77,20 @@ test("a rising tide says so once, the round the water first stands more than a s
   for (let i = 0; i < 60 && s.encounter?.round < 4; i++) { const r = ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); told.push(...r.events.filter((e) => e.type === "manual" && e.name === "Water")); }
   assert.equal(told.length, 1, "told when it reached 10 feet, not again at 15");
   assert.equal(s.tides, undefined, "the tide reached its end");
+});
+
+// #2254 changed only the words of that note and gave it a place. The same actions leave the same card and record apart from `text` and `at`, and the same water, creatures and dice.
+test("#2254: the note's words and place are all that the change of words touches", () => {
+  const s = cave();
+  ok(water(s, { surface: Z + 10 }));
+  const [card] = s.todo.cards, { text, at, ...rest } = card;
+  assert.deepEqual(rest, { n: 1, up: 1, t: s.clock, kind: "manual", actor: null, name: "Water", ids: [], partial: true });
+  assert.deepEqual(at, { map: "cave", level: "g", q: 1, r: 0, hexes: ["1,0", "4,0"] });
+  const line = s.timeline.find((e) => e.type === "manual"), { text: said, at: where, ...entry } = line;
+  assert.deepEqual(entry, { t: s.clock, type: "manual", actor: null, name: "Water", partial: true });
+  for (const q of [1, 2, 3, 4]) assert.deepEqual(tile(s, q), { t: "water", h: 10, depth: 10, dry: { t: "stone" } });
+  assert.deepEqual(s.entities.fighter.pos, { q: 0, r: 0, z: Z });
+  const again = cave();
+  ok(water(again, { surface: Z + 10 }));
+  assert.equal(JSON.stringify(again), JSON.stringify(s), "the same actions, the same game");
 });

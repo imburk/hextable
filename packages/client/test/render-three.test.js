@@ -17,7 +17,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
 const { METHODS, PROPS, KINDS, LazyThree, createRenderer, rendererKind } = await load('renderer.js');
 const B = await load('three-build.js');
-const { ThreeRenderer, levelChanged, newLevel, belowLand, walkEnd, restOf, underCover, keepMiddle, shellMistBase, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
+const { ThreeRenderer, levelChanged, newLevel, belowLand, walkEnd, restOf, underCover, keepMiddle, shellMistBase, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES, standsFar } = await load('render-three.js');
 const { createGovernor, shadowLevels, chooseLights, fadeStep, lightCap, LIGHT_CAP } = await load('governor.js');
 const { newGame } = await load('shared/scenario.js');
 const { STOCK_MAPS } = await load('shared/content/maps/index.js');
@@ -653,4 +653,18 @@ test('a long wall rises to the floor over it only where there is one; a short on
 test('an update shown at once (an undo, an urgent one) leaves no number waiting for a blow', () => {
   const src = readFileSync(join(client, 'render-three.js'), 'utf8');
   assert.match(src, /if \(snap\) \{ this\.#finish\(false\); this\.unwait\(\); \}/);
+});
+
+// #2253 (item 6): a phone's first view of a sea map stands far back; a turn's look comes in from there, and from nowhere else.
+test('a turn\'s look comes in from the first far view of a sea map on a narrow screen, and never over a zoom of the player\'s', () => {
+  const at = { x: 3, y: 0.6, z: 4, way: [], land: null };
+  const make = (aspect) => { const r = Object.create(ThreeRenderer.prototype); Object.assign(r, { actors: new Map([['m1', at]]), canvas: { clientWidth: 1000 * aspect, clientHeight: 1000 }, cam: { x: 0, y: 0.6, z: 0, yaw: 0.5, pitch: 0.47, dist: 80, goal: null }, firstFar: 80, hand: 0 }); return r; };
+  let r = make(0.46);
+  r.focus('m1'); assert.equal(r.cam.distGoal, undefined, 'the first look, and any that is no turn\'s, keeps the far view');
+  r.focus('m1', false, true); assert.equal(r.cam.distGoal, 30, 'the turn\'s comes in to the ordinary distance'); assert.equal(r.cam.pitchGoal, 0.95);
+  r = make(0.46); r.focus('m1', true, true); assert.equal(r.cam.dist, 30);
+  r = make(0.46); r.zoom(0.9); r.focus('m1', false, true); assert.ok(r.cam.distGoal == null && Math.abs(r.cam.dist - 72) < 1e-9, 'a zoom the player chose stays');
+  r = make(1.6); r.focus('m1', false, true); assert.equal(r.cam.distGoal, undefined, 'a wide screen is as before');
+  assert.equal(standsFar({ dist: 40 }, 80, 0.46), false, 'a view that has moved since is left');
+  assert.equal(standsFar({ dist: 80 }, undefined, 0.46), false, 'no sea map, no far view');
 });

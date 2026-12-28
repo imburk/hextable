@@ -5,7 +5,7 @@
 //
 //   const AP = initAdventurePanel({ mount, state, isDM, act, busy, toast, transport, monsters, show });
 //   show(spot, id)   look at a place of the map in play (`spot` from `rowPlaces`), selecting creature `id` if given      AP.back()   the row Show on the map was tapped on, again
-//   AP.sync(S)       after every update       AP.describe(ev)   a log line for the events of a module, or null       AP.feed(msg)   a {t:'modules'} or {t:'module'} frame
+//   AP.sync(S)       after every update       AP.saidAloud()   the opening is being said by the host       AP.describe(ev)   a log line for the events of a module, or null       AP.feed(msg)   a {t:'modules'} or {t:'module'} frame
 //
 // Where the module's text comes from: solo, the device's own store (IndexedDB `hextable-modules`, read by the hash the campaign record names); at a table, the frames
 // the server sends the DM ({t:"modules"} on sitting down, {t:"module"} on a change), which the transport hands on (`t.on.modules`, `t.on.module`) and app.js gives to `feed`.
@@ -384,6 +384,12 @@ export function stagedFight(s, fights) {
   const step = plan ? fightStep(plan, fights) : null;
   return { plan, step };
 }
+// #2254: why an encounter staged on the map in play, with creatures standing, has no "Start the fight": no hero is near enough for `fightPlan`. '' when there is a plan, or nothing to fight, no hero on the map, or a fight is on.
+export function noStartWords(s, fights) {
+  if (!s?.map || s.map.holding || s.encounter || stagedFight(s, fights).plan) return '';
+  if (!fights.flatMap((f) => f.ids).some((id) => { const e = s.entities?.[id]; return e && !e.dead && e.pos; }) || !partyOf(s).length) return '';
+  return `Start the fight shows when a hero on the foes' level is within ${NEAR * 5} ft of a foe${fights.some((f) => f.rooms.length) ? ' or in their room' : ''}.`;
+}
 // The rooms an encounter of a module is in, as the module says (its `region`, and the region each of its creatures is placed in), kept to the regions of the map in play.
 export const encounterRooms = (s, e) => [...new Set([e?.region, ...list(e?.creatures).map((c) => c?.at?.region)].filter((x) => typeof x === 'string' && list(s?.map?.regions).some((r) => r?.id === x)))];
 
@@ -565,6 +571,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     else return;
     render(true);
     look();
+    if (S) atBegin();
     marksNow = marks(); onMarks();
   }
   // ---- sending: one action at a time, each after the beats of the one before have played ----
@@ -620,6 +627,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     if (!words) return btn('Start the fight', 'data-do="fight"', 'quiet');
     return `<span class="note ap-askhidden">${esc(words)}</span>${btn('Start the fight', 'data-do="fight-go"')}${btn('Not yet', 'data-do="fight-cancel"', 'quiet')}`;
   };
+  const noStart = (alias, e, st) => ((w) => (w ? `<span class="note ap-nostart">${esc(w)}</span>` : ''))(noStartWords(S, [rowFight(alias, e, st)]));
   const aloudBox = (t) => (t ? `<p class="ap-aloud"><small>Read aloud</small> ${esc(t)}</p>` : '');
   const dmNote = (t) => (t ? `<p class="note">${esc(t)}</p>` : '');
   const none = '<li class="note">None.</li>';
@@ -638,7 +646,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
       const st = encounterState(S, alias, e.id), xp = encounterXp(e, monsters());
       const due = st.times ? '' : ` · staged ${esc(STAGE_WORDS[e.stage] ?? 'when you stage it')}`;       // when it will be staged, until it has been: the chip says how it stands after
       return item(alias, 'encounters', e, { title: e.name ?? e.id, meta: chip(st.status, `ap-${st.status.replace(' ', '-')}`), inner: `<p class="note">${esc(creatureWords(e, monsters()))}${xp ? ` · ${xp} XP` : ''}${due}</p>${dmNote(e.tactics)}`,
-        buttons: `${btn(st.times ? 'Stage again' : 'Stage', `data-do="stage" data-again="${st.times ? 1 : 0}"`)}${st.alive && stagedFight(S, [rowFight(alias, e, st)]).plan ? fightButtons(alias, e, st) : ''}` });
+        buttons: `${btn(st.times ? 'Stage again' : 'Stage', `data-do="stage" data-again="${st.times ? 1 : 0}"`)}${!st.alive ? '' : stagedFight(S, [rowFight(alias, e, st)]).plan ? fightButtons(alias, e, st) : noStart(alias, e, st)}` });
     };
     const sceneLi = (sc) => {
       const here = S.scene?.from === `${alias}/${sc.id}`, on = here && S.scene.open;
@@ -786,6 +794,27 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     if (!go(sayActions(sc?.readAloud))) return;
     if (follow?.from === `${alias}/${sc.id}`) { follow.read = true; drawAsk(); }
   }
+  // #2253: the scene a module's first Begin opens gets the same card. `begunSeen`: the modules seen begun (null until the first state), so a page opened on a game already under way asks nothing.
+  let begunSeen = null, said = false;
+  const begunIn = (s) => Object.entries(s?.campaign?.modules ?? {}).filter(([, r]) => isRec(r) && (r.begun ?? null) !== null).map(([a]) => a);
+  // Another table or another game in the same page (app.js, its first state): what was begun there is as it is, and nothing is asked of it.
+  function fresh(s) { S = s; begunSeen = new Set(begunIn(s)); follow = null; said = false; }
+  function atBegin() {
+    const now = begunIn(S);
+    if (begunSeen === null) { begunSeen = new Set(now); return; }
+    for (const a of begunSeen) if (!now.includes(a)) begunSeen.delete(a);
+    for (const alias of now) {
+      const m = copies.get(alias), from = String(S.scene?.from ?? '');
+      if (begunSeen.has(alias) || !m) continue;       // without its file yet: asked again when it is in (`feed`)
+      begunSeen.add(alias);
+      if (!S.scene?.open || (S.scene.said > 0 && !said) || !from.startsWith(`${alias}/`) || quiet()) continue;       // lines said already: a game taken up again, not a Begin
+      opened(alias, itemOf(m, rec(alias), 'scenes', from.slice(alias.length + 1)));
+      if (follow && said) { follow.read = true; drawAsk(); }
+      said = false;
+    }
+  }
+  // The table's host says the opening itself as the module opens (millstart.js): its card does not offer to read it again.
+  function saidAloud() { if (follow) { follow.read = true; drawAsk(); } else said = true; }
   function followNow() {
     if (!follow || !S || !isDM() || quiet()) return null;
     if (S.scene?.from === follow.from && S.scene.open) { follow.seen = true; return follow; }
@@ -962,6 +991,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     load(s);
     render();
     look();
+    atBegin();       // after `look`: what the party walked into at the start waits behind the scene's card
     const mk = marks();
     if (JSON.stringify(mk) !== JSON.stringify(marksNow)) { marksNow = mk; onMarks(); }
   }
@@ -994,5 +1024,5 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   }
   // The words a map object adds for the DM where a cell place is its cell (Decision 5): "A torn ledger page is found here", or null.
   const foundAt = (level, q, r) => marksNow.find((x) => x.cell && x.level === level && x.q === q && x.r === r)?.found ?? null;
-  return { sync, describe, feed, back, copies, openPlace, marks: () => marksNow.filter((x) => !x.far), foundAt };       // `foundAt` reads every level's: a thing may be seen further off than a mark is drawn
+  return { sync, describe, feed, fresh, saidAloud, back, copies, openPlace, marks: () => marksNow.filter((x) => !x.far), foundAt };       // `foundAt` reads every level's: a thing may be seen further off than a mark is drawn
 }

@@ -67,6 +67,28 @@ async function solo(browser, url, label, opts) {
         await press('close'); await waitShown(page, '#mill-card', false);
         await tap('#mill-goal'); await card('gate');
       });
+      // #2253 (T484): a walk of one beat is looked at where it ends, not where the walker set out.
+      await run.do('the selected hero walks, and the view goes to where the walk ends', async () => {
+        await calmed(page);
+        const from = await page.evaluate(() => { const h = window.hextable, e = Object.values(h.state.entities).find((x) => x.kind === 'pc'); h.select(e.id); return { id: e.id, q: e.pos.q, r: e.pos.r, z: e.pos.z }; });
+        const walk = async (to) => {
+          await page.evaluate(([id, t]) => window.hextable.act({ type: 'move', actor: id, to: t }), [from.id, to]);
+          return wait(page, ([id, t]) => { const e = window.hextable.state.entities[id]; return e.pos.q === t.q && e.pos.r === t.r; }, [from.id, to], 1500).then(() => true, () => false);
+        };
+        let to = null;
+        for (const [dq, dr] of [[4, 0], [-4, 0], [0, 4], [0, -4], [4, -4], [-4, 4], [3, 0], [-3, 0], [0, 3], [0, -3]]) {
+          const t = { q: from.q + dq, r: from.r + dr, z: from.z };
+          if (await walk(t)) { to = t; break; }
+        }
+        if (!to) throw new Error('no walk was taken');
+        await calmed(page);
+        const off = () => { const R = window.hextable.R, a = R.actors.get(window.hextable.state.map && Object.values(window.hextable.state.entities).find((x) => x.kind === 'pc').id); return Math.hypot(a.x - R.cam.x, a.z - R.cam.z); };
+        await wait(page, (id) => { const R = window.hextable.R, a = R.actors.get(id); return Math.hypot(a.x - R.cam.x, a.z - R.cam.z) < 0.6; }, from.id, 8000)
+          .catch(async () => { throw new Error(`the view is ${await page.evaluate(off)} from the walker`); });
+        await shot('1-walked');
+        await walk({ q: from.q, r: from.r, z: from.z });
+        await calmed(page);
+      });
       await run.do('down the ladder together; the rats\' fight starts by its button', async () => {
         await press('cellar');
         if (!/giant rats/.test(await card('rats'))) throw new Error('the rats are not named');
@@ -115,6 +137,8 @@ async function host(browser, url, label, opts) {
         await wait(dm, () => /Water pours from under the mill door/.test(document.getElementById('scene').textContent), null, 10000);
         if (await shown(dm, '#mill-card') || await shown(dm, '#mill-goal')) throw new Error('the solo guide is up at a table');
         if (await dm.evaluate(() => window.hextable.state.settings.autoEngage) !== false) throw new Error('a fight would start before the DM is asked');
+        // #2253: the scene Begin opened has its card, for the DM; the host has said the opening, so it does not offer to read it again.
+        await wait(dm, () => { const c = document.getElementById('ap-ask'); return c && !c.hidden && /Scene open:/.test(c.textContent) && !c.querySelector('[data-do="after-aloud"]'); }, null, 10000);
         if (dir) await dm.screenshot({ path: `${dir}/mill-host-${touch ? 'phone' : 'wide'}.png` }).catch(() => {});
       });
       await run.do('a player who joins sees the opening, and is sent none of the module\'s notes', async () => {
@@ -125,6 +149,7 @@ async function host(browser, url, label, opts) {
         await wait(pat, () => /Water pours from under the mill door/.test(document.getElementById('scene').textContent), null, 10000);
         const all = got.join('\n'), leaked = HIDDEN.filter((w) => all.includes(w));
         if (leaked.length) throw new Error(`the player was sent: ${leaked.join(', ')}`);
+        if (await shown(pat, '#ap-ask')) throw new Error('a player is shown the DM\'s card');
         if (dir) await pat.screenshot({ path: `${dir}/mill-player.png` }).catch(() => {});
       });
     } finally { await ctx.close(); await pctx.close(); }

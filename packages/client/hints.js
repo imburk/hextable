@@ -198,4 +198,5 @@ export const tappable = (keys, levelZ, ceiling = Infinity) => keys.filter((k) =>
 // The DM has a foe selected on the turn of a hero nobody at the table plays: the line says whose turn it is (and why the attack cannot be made), the button makes the attack the tap was meant for.
 export const dmTurnWords = (hero, foe, why = '') => `${hero}'s turn. ${foe} is selected.${why ? ` ${why.replace(/\.?$/, '.')}` : ''}`;
 // `attack` is '' where there is none to name (nothing reaches); `walk` is the feet walked first, or null.
-export const dmStrikeWords = (attack, hero, walk = null) => `${walk === null ? 'Attack it' : `Walk ${walk} ft and attack it`}${attack ? ` with ${attack}` : ''} (${hero}'s turn)`;
+// #2254: the words say what the press does: where it lights the walk and waits, or (`arms`, a cantrip) readies the spell for the die, they do not say it attacks.
+export const dmStrikeWords = (attack, hero, walk = null, arms = false) => `${arms ? `Ready ${attack} at it` : walk !== null ? `Walk ${walk} ft to it, then attack${attack ? ` with ${attack}` : ''}` : `Attack it${attack ? ` with ${attack}` : ''}`} (${hero}'s turn)`;

@@ -19,7 +19,7 @@ test('the DM with a foe selected is told whose turn it is, and the button names 
   assert.equal(dmTurnWords('Zaarth', 'Gargoyle 3'), "Zaarth's turn. Gargoyle 3 is selected.");
   assert.equal(dmTurnWords('Zaarth', 'Gargoyle 3', 'no action left'), "Zaarth's turn. Gargoyle 3 is selected. no action left.");
   assert.equal(dmStrikeWords('Greatsword', 'Zaarth'), "Attack it with Greatsword (Zaarth's turn)");
-  assert.equal(dmStrikeWords('Longsword', 'Zaarth', 15), "Walk 15 ft and attack it with Longsword (Zaarth's turn)");
+  assert.equal(dmStrikeWords('Longsword', 'Zaarth', 15), "Walk 15 ft to it, then attack with Longsword (Zaarth's turn)");
   assert.equal(dmStrikeWords('', 'Zaarth'), "Attack it (Zaarth's turn)");
 });
 

@@ -25,7 +25,7 @@ import { CONTENT } from "../../rules/src/content/index.js";
 import { HOMEBREW_LIMITS } from "../../rules/src/content/schema.js";
 import { assetRefs } from "../../rules/src/handouts.js";
 import { exportFirst, fillMap, indexOf, nodeMapOf, loadWorld, picturesShown, storedWorld, WORLD_LIMITS, worldPictures, worldSummary } from "../../rules/src/worldpack.js";
-import { atlasFor, atlasJoin, budget, canonical, fillStage, lintAdventure, moduleRecord, rebase, rebaseOnto, refusal, rewriteAssets } from "../../rules/src/adventure.js";
+import { atlasFor, atlasJoin, budget, canonical, fillStage, lintAdventure, moduleRecord, packVersionNotes, rebase, rebaseOnto, refusal, rewriteAssets } from "../../rules/src/adventure.js";
 import { diffMap, lintMap, MAP_LIMITS, migrateMap } from "../../rules/src/map.js";
 import { ROAD, TRAVEL_LIMITS } from "../../rules/src/places.js";
 import { SIZES } from "../../rules/src/content/sizes.js";
@@ -114,7 +114,8 @@ const SAVE_STALE_MS = 3600 * 1000;      // sitting down only rewrites the file w
 // The most an action may weigh as JSON. Everyone is held to the small cap, except that the DM
 // may send a whole map document with loadMap or mapEdit, which run to hundreds of kilobytes, and so do the actions
 // that carry a place's map (docs/specs/travel.md, Decision 2; W2): a first visit (enter, leave, goTo with `stale: 'reset'`),
-// a reset, and a battle place added at the table. So is `market`, whose document may carry pictures (docs/specs/shops.md, Decision 2; P4).
+// a reset, and a battle place added at the table. So is `market`, whose document may carry pictures (docs/specs/shops.md, Decision 2; P4),
+// and `water`, which names up to tides.js `MAX_CELLS` cells (#2253).
 export const MAX_ACTION_BYTES = 4 * 1024;
 // Table exports in progress or waiting for their DM to read them, over the whole server (#1426, T179). An export is one frame of up to about
 // 40 MB that waits whole in the server's memory (ws.js `MAX_BACKLOG`); a table has at most one, and this many tables at once.
@@ -137,7 +138,7 @@ export const MAX_SAYS_PER_MINUTE = 30;
 export const PING_GAP_MS = 1000;
 // The most entries one fight's record is sent with ({t:"history",fight}).
 export const FIGHT_ENTRIES = 500;
-export const MAP_ACTIONS = new Set(["loadMap", "mapEdit", "enter", "leave", "goTo", "resetPlace", "nodeAdd", "market", "journeyFight"]);
+export const MAP_ACTIONS = new Set(["loadMap", "mapEdit", "enter", "leave", "goTo", "resetPlace", "nodeAdd", "market", "journeyFight", "water"]);
 // A `pack` message carries one homebrew pack, at most this many bytes of JSON (HOMEBREW_LIMITS.packBytes); the frame it
 // travels in is that plus an envelope. A string pack is measured before it is parsed; index.js measures the frame before it parses it.
 export const MAX_PACK_BYTES = HOMEBREW_LIMITS.packBytes;
@@ -1296,7 +1297,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // A module's maps, encounters and start scene are the table's to put in a `stage`, from its own copies (adventure.js, `fillStage`): what
         // the client put in the fields the table fills is replaced. A module the table has no file of is the filler's sentence.
         // A table server that keeps no module files (a test's createTables) does not fill: the DM's own `stage` goes to the engine as sent.
-        if (filled?.type === "stage" && me.role === "dm" && moduleFiles) { try { filled = fillStage(table.state, moduleData(table), filled); } catch (err) { return error(String(err?.message ?? err).slice(0, 300)); } }
+        if (filled?.type === "stage" && me.role === "dm" && moduleFiles) { try { filled = fillStage(table.state, moduleData(table), filled, table.packs); } catch (err) { return error(String(err?.message ?? err).slice(0, 300)); } }
         // Taken before every action: for the undo history (claiming a seat is not undone), and to
         // put the game back if the engine throws part way through (review #132, L6).
         const ticket = journal.before(table);        // never throws, never waits for the disk
@@ -1964,7 +1965,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     for (const x of t.members) if (x.role === "dm" && x.approved) tell(x, { t: "module", alias, module: stored });
     return { status: op === "found" ? 200 : 201, body: {
       module: { alias, id: mod.id, title: mod.title, version: mod.version, op },
-      missing, unused: [...unused], unsupported: lint.unsupported ?? [], dropped: rb?.conflicts ?? [], gone: rb?.gone ?? [],
+      missing, unused: [...unused], unsupported: [...(lint.unsupported ?? []).filter((u) => u.section !== "needs"), ...packVersionNotes(unpacked.manifest)], dropped: rb?.conflicts ?? [], gone: rb?.gone ?? [],
       settings: isRecord(data.settings) ? data.settings : null, kept: kept.added.length, reused: kept.reused,
       ...(joined && { atlas: joined.ok ? { places: Object.keys(t.state.world?.nodes ?? {}).filter((id) => id.startsWith(`${alias}/`)).length } : { error: joined.error } }),
     } };

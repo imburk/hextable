@@ -388,7 +388,15 @@ async function panelPass(browser, url, label, opts) {
       await run.do('Begin takes the party to the mill with the gate scene open and the rats staged; the module\'s own text is on the panel', async () => {
         await tap(dm, '#ap-mods [data-do="begin"]');
         await wait(dm, () => window.hextable.state.map.from === 'flooded-mill/mill' && window.hextable.state.scene?.from === 'flooded-mill/gate', null, 15000);
-        await calmed(); await panel();
+        await calmed();
+        // #2253: the scene Begin opened shows the DM its "Read aloud" card; the players are shown none.
+        await closeMenu(dm);       // the card stands aside while a menu is open
+        await waitShown(dm, '#ap-ask [data-do="after-aloud"]');
+        if (await shown(pia, '#ap-ask') || await shown(quin, '#ap-ask')) throw new Error('a player is shown the DM\'s card');
+        await shot('2a-begin-card');
+        await tap(dm, '#ap-ask [data-do="after-no"]');
+        await wait(dm, () => document.getElementById('ap-ask').hidden, null, 5000);
+        await panel();
         await part('encounters');
         await wait(dm, () => /staged/.test(document.querySelector('#ap-shown [data-k="encounters/cellar-rats"]')?.textContent ?? ''), null, 10000);
         if (!/Rain since noon/.test(await text(dm, '#ap-shown'))) throw new Error('the weather words are not shown');

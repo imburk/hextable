@@ -7,7 +7,7 @@
 // the screen, so it survives a reload and a second tab, and an undo takes back both the card and its Done. Who made a card (the history's steps or an action outside it) is
 // not on the card: `history.js` keeps it (DEBT T347), so a card made again keeps counting here and the state is the same with a history or without one.
 //
-//   { n, t, kind: 'manual', actor, name, text, ids, count?, partial? }
+//   { n, t, kind: 'manual', actor, name, text, ids, count?, partial?, at? }
 //       one `manual` event: who (`actor`, or null), what it is called (a spell, a feature), the words the engine gave the
 //       DM, and the creatures its words name (`ids`). The same note made again while its card is open adds to `count`.
 //   { n, t, kind: 'run', actor, name, runs: [{ name, text }], why: 'added' | 'turn' }
@@ -72,6 +72,9 @@ export function namedIn(s, text, actor) {
   return ids;
 }
 
+// #2254: a note about a place (the water's) carries it, `{ map, level, q, r, hexes }`: the card's Show on the map (client/todo.js).
+const placeOf = (ev) => (ev.at && typeof ev.at === 'object' ? { at: structuredClone(ev.at) } : {});
+
 // A `manual` event, told by `record` (engine.js) as it is written to the record.
 // `standing` (casting.js) is a spell's own description, said on every cast of an assist or manual spell. Of a manual spell it is the
 // only word, so it makes a card, and its caster waits. Of an assist spell it is what the engine did not do (Haste's lethargy, Hold
@@ -87,11 +90,11 @@ export function noteManual(s, ev) {
   const i = t.cards.findIndex((c) => c.kind === 'manual' && c.actor === actor && c.name === name && c.text === text);
   if (i >= 0) {                                      // made again: it counts, and comes up as new (a new number, the clock now), so the DM sees it
     const [same] = t.cards.splice(i, 1);
-    t.cards.push({ ...same, up: ++t.n, t: Number.isFinite(s.clock) ? s.clock : 0, count: (same.count ?? 1) + 1 });
+    t.cards.push({ ...same, up: ++t.n, t: Number.isFinite(s.clock) ? s.clock : 0, count: (same.count ?? 1) + 1, ...placeOf(ev) });
     return;
   }
   const n = ++t.n;
-  t.cards.push({ n, up: n, t: Number.isFinite(s.clock) ? s.clock : 0, kind: 'manual', actor, name, text, ids: namedIn(s, text, actor), ...(ev.partial ? { partial: true } : {}), ...(waits ? { waits: true } : {}) });
+  t.cards.push({ n, up: n, t: Number.isFinite(s.clock) ? s.clock : 0, kind: 'manual', actor, name, text, ids: namedIn(s, text, actor), ...(ev.partial ? { partial: true } : {}), ...(waits ? { waits: true } : {}), ...placeOf(ev) });
   keep(t);
 }
 
