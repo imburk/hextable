@@ -329,7 +329,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   // place kept as left, the mark cleared and the DM told: the engine may not choose to reset for them.
   const answer = portal && t.rec?.stale !== null && t.rec?.stale !== undefined ? 'portal' : staleGate(s, to, t.rec, a);
   const plan = answer === 'reset' ? resetPlan(s, to, t.rec, a.map) : null;
-  if (t.rec && !plan) t.map = wholeMap(s, to, t.rec, ctx);
+  const theirMap = t.rec && !plan ? wholeMap(s, to, t.rec, ctx) : t.map;
   // Where they are set down.
   const battle = isBattle(node);
   entry === null || typeof entry === 'string' || fail('Name an entry by its id.');
@@ -339,8 +339,8 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   pin === null || (node.pins ?? []).some((p) => p.id === pin) || fail(`${name} has no pin "${pin}".`);
   const order = marchOrder([...going].map((x) => s.entities[x]), Object.values(s.entities));
   const there = plan ? plan.order.map((e, i) => ({ ...e, pos: plan.spots[i] })) : Object.values(t.entities);
-  const hid = order.some((e) => e.side === 'party') ? there.filter((e) => !e.dead && unknownThere(s, plan ? null : t.rec, plan ? plan.map : t.map, e)) : [];
-  const spots = spotsFor(plan ? plan.map : t.map, order, entry, there.filter((e) => !hid.includes(e)), battle ? at : null);
+  const hid = order.some((e) => e.side === 'party') ? there.filter((e) => !e.dead && unknownThere(s, plan ? null : t.rec, plan ? plan.map : theirMap, e)) : [];
+  const spots = spotsFor(plan ? plan.map : theirMap, order, entry, there.filter((e) => !hid.includes(e)), battle ? at : null);
   const shared = hid.filter((e) => spots.some((p) => key(p) === key(e.pos))).map((e) => e.name);
   const stays = new Set(Object.keys(s.entities).filter((x) => !going.has(x)));
   const dropping = drop && ![...stays].some((x) => s.entities[x].side === 'party');
@@ -365,7 +365,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   }
   // the stale answer, the place parked and the target brought into play (a parked one catches up),
   const rec = t.rec;
-  if (rec && !plan) rec.map = t.map;
+  if (rec && !plan) rec.map = theirMap;
   if (answer) answerStale(s, to, rec, answer, plan, ev);
   if (rec) delete s.parked[to];
   if (parking) park(s, from, ev);
@@ -374,7 +374,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
     for (const x of left) LEAVING.add(x);      // bring() replaces them: no `afterEnd` runs on them
     try { for (const fx of [...effectsOf(s)]) endEffect(s, ev, fx, 'the party moved on'); } finally { for (const x of left) LEAVING.delete(x); }
   }   // a navigation or scene node nobody stays at is let go; what was left of its effects ends
-  bring(s, to, rec ? unparked(rec) : { map: t.map, entities: {}, effects: [], scene: null });
+  bring(s, to, rec ? unparked(rec) : { map: theirMap, entities: {}, effects: [], scene: null });
   if (rec) catchUp(s, rec, Object.values(rec.entities), ev);
   // and the movers set down.
   join(s, s, { creatures: order, effects: out.effects }, spots, battle ? null : pin);

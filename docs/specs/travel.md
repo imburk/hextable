@@ -1323,7 +1323,7 @@ A world pack inside an adventure module takes its maps and assets from the modul
 - **`worldIndex { module: alias, index | null, links }`** joins one module's world, or takes it away, and leaves everything else in the atlas as it is; `worldIndex { index }` replaces the world pack and leaves every module's places as they are. The limits of Decision 2 count all of them together.
 - **Routes between atlases.** A module's link that names a place at both ends is a route of the atlas, marked `link`, from a place of one module to a place of another; it is travelled as any route (`journey`).
 - **The fill** takes a module's battle map from the table's copy of the module (with the table's delta for it), never from a `world` message.
-- **Decision 5.** A module's map in play is its place: a map brought in by `stage { begin }` is the place of the atlas that shows it, and is parked when the party leaves it by the atlas. A parked module map is still the whole map; holding its delta instead is not built (DEBT T465).
+- **Decision 5.** A module's map in play is its place: a map brought in by `stage { begin }` is the place of the atlas that shows it, and is parked when the party leaves it by the atlas. A parked module map holds the table's changes to the module's map, and the whole map where that could lose something ([adventure-module.md](adventure-module.md), "Build notes: A11, parked maps").
 - **Decision 11.** A module's world joining clears the DM's undo history, as loading a world pack does.
 
 Build notes: [adventure-module.md](adventure-module.md), "Build notes: A11".

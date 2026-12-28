@@ -312,7 +312,7 @@ test("a parked module map is kept as the table's changes, and comes back exactly
   assert.ok(JSON.stringify(map).length < t.was.length / 2);
   assert.equal(JSON.stringify(unfold(map, t.base())), t.was);
   assert.equal(t.base().from, undefined, "what is lent is the module's own, without the table's changes");
-  for (const who of [DM, { role: "player", userId: "pat" }]) assert.ok(who.role === "dm" || !JSON.stringify(view(t.s, who)).includes("folded"));
+  assert.ok(!JSON.stringify(view(t.s, { role: "player", userId: "pat" })).includes("folded"), "a player is sent nothing of it");
   // The place cap and the party's way back are as for a whole map.
   t.must({ type: "goTo", node: YARD });
   assert.deepEqual(t.s.map.levels.map((l) => Object.keys(l.tiles).length), JSON.parse(t.was).levels.map((l) => Object.keys(l.tiles).length));
@@ -346,7 +346,7 @@ test("a saved game with a whole parked map still loads, and is folded when the p
   t.s.parked[YARD].map = unfold(t.s.parked[YARD].map, t.base());
   t.s.version = 39;
   migrate(t.s);
-  assert.equal(JSON.stringify(t.s.parked[YARD].map.levels.length > 0), "true");
+  assert.ok(t.s.parked[YARD].map.levels.length > 0 && !t.s.parked[YARD].map.folded, "loaded whole, as saved");
   t.must({ type: "loadMap", node: "flooded-mill/smugglers-cave" });
   assert.equal(t.s.parked[YARD].map.folded, true);
 });
