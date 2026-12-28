@@ -236,7 +236,7 @@ async function table(browser, url) {
         if (process.env.SMOKE_SHOTS) await phone.screenshot({ path: `${process.env.SMOKE_SHOTS}/restcard-copy-phone.png` });
         await phone.tap('#cs-copy-go');
         await waitShown(phone, '#cs-copy-waits');
-        await host.evaluate(() => window.hextable.drawer.open('dm'));
+        await openMenu(host, []);
         await waitShown(host, '#todo-mount .todo-card .sp-copy button.primary', true, 15000); await menuStill(host);
         if (process.env.SMOKE_SHOTS) await host.screenshot({ path: `${process.env.SMOKE_SHOTS}/restcard-copy-card-desk.png` });
         const clock = await state(host, (S) => S.clock);
