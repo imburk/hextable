@@ -72,3 +72,14 @@ test('#2254: a note about a place on the map in play has Show on the map', () =>
   td.sync();
   assert.doesNotMatch(mount.innerHTML, /Show on the map/, 'its map is not in play');
 });
+
+const { dmStrikeWords } = await imp('hints.js');
+
+test('#2254: the button says what the press does, and no toast speaks of the foe while it is offered', () => {
+  assert.equal(dmStrikeWords('Flail', 'Ora', 10), "Walk 10 ft to it, then attack with Flail (Ora's turn)");
+  assert.equal(dmStrikeWords('Poison Spray', 'Ora', null, true), "Ready Poison Spray at it (Ora's turn)");
+  assert.equal(dmStrikeWords('Mace', 'Ora'), "Attack it with Mace (Ora's turn)");
+  assert.match(src, /pl\.cantrip && pl\.weapon\) return \{ \.\.\.out, attack: pl\.cantrip\.name, arms: true \}/);
+  assert.match(src, /dmStrikeWords\(dmo\.attack, shownName\(S, dmo\.e\), dmo\.walk, dmo\.arms\)/);
+  assert.match(src, /if \(dmStrikeShown\) return void \(\$\('toast'\)\.hidden = true\);[^\n]*\n\s*toast\(`\$\{same \?/);
+});
