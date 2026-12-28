@@ -24,7 +24,7 @@ import { EXPORT_ASSET_BYTES } from './shared/handouts.js';
 import { HOMEBREW_LIMITS } from './shared/content/schema.js';
 import { PackError } from './shared/content/registry.js';
 import { addCarried, cleanPacks, inUse, packsMatch, vetAdd, vetCarried, vetPacks, vetUpdate } from './shared/content/packs.js';
-import { fillStage, lintAdventure, moduleRecord, rebase, rebaseOnto, refusal, rewriteAssets, startAdventure } from './shared/adventure.js';
+import { fillStage, lintAdventure, moduleRecord, rebase, rebaseOnto, refusal, rewriteAssets, startAdventure, tableFills } from './shared/adventure.js';
 import { localAssets, serverAssets } from './assets.js';
 import { assetBytesOf, exportFirst, fillMap, indexOf, loadWorld, needsMap, nodeMapOf, picturesShown, storedWorld, worldSummary } from './shared/worldpack.js';
 import { deskSays, seatGone, loadAsk } from './startflow.js';
@@ -571,12 +571,12 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
       if (sent?.type === 'setPacks') return no("A game's packs are changed with the pack message.");     // which packs there are is the browser's to say, not an action's
       if (sent?.type === 'worldIndex') return no("A game's world is loaded with the world message.");
       if (sent?.type === 'campaign') return no('Modules are added with Add a module.');         // the table's own action: only the transport sends it (ctx.server)
-      if (sent?.type === 'stage' && !modulesRead && Object.keys(state.campaign?.modules ?? {}).length) return void modulesReady.then(() => { answers.give(reply); t.send(sent); });      // the modules are still being read from this browser: the action goes when they are
+      if (tableFills(sent) && !modulesRead && Object.keys(state.campaign?.modules ?? {}).length) return void modulesReady.then(() => { answers.give(reply); t.send(sent); });      // the modules are still being read from this browser: the action goes when they are
       // The fill (as the table server does it): a map put in an action that may enter a place of the world is dropped, and the pack's put in.
       if (!worldRead && state.world && (needsMap(state, sent, null).touch || (state.effects ?? []).some((x) => x?.portal))) return no('The world is still being read from this browser. Try again in a moment.');
       let action;
       try { action = fillMap(state, sent, world?.data ?? null); } catch { return no("The game couldn't make sense of that action."); }
-      if (action?.type === 'stage') { try { action = fillStage(state, aliasData(), action); } catch (err) { return no(String(err?.message ?? err)); } }      // the module's maps, encounters and scene are the table's to put in, never the client's
+      if (tableFills(action)) { try { action = fillStage(state, aliasData(), action); } catch (err) { return no(String(err?.message ?? err)); } }      // the module's maps, encounters and scene are the table's to put in, never the client's
       const before = undoable(action) ? mark(state) : null;
       const res = apply(state, action, { role: 'dm', userId: 'local', nodeMap: (id) => nodeMapOf(state, id, world?.data ?? null) });   // a crossing into a place nobody has visited reads the pack's map (spec C4, decision 7)
       if (!res.ok) return no(res.error);

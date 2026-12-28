@@ -3,7 +3,7 @@
 // handouts and scenes, and table settings.
 import { glyphFx, glyphsBroken, isGlyph } from './glyphs.js';
 import { gridOf, col, parse } from '../grid.js';
-import { CONTENT, HOMEBREW_LOOKUPS, MONSTERS, PREGEN_SHEETS, SPELLS, summonTemplate, TILES } from '../content/index.js';
+import { CONTENT, MONSTERS, PREGEN_SHEETS, SPELLS, summonTemplate, TILES } from '../content/index.js';
 import { effectsOf, endEffect, LEAVING, release, useUp } from '../durations.js';
 import { FT, ground, landing, nearLevel, overlapAt, regionAt, SQUARE_RANGES, surfaces, under } from '../space.js';
 import { AMBIENT, LIGHTS } from '../content/lights.js';
@@ -27,7 +27,8 @@ import { ABILITIES, DAMAGE_TYPES } from '../content/schema.js';
 import { roll } from '../rng.js';
 import { makeEntity } from './sheets.js';
 import { standingOut } from './encounter.js';
-import { handlers as characterHandlers, levelRange } from './characters.js';
+import { handlers as characterHandlers, levelRange, unresolvedHomebrew } from './characters.js';
+export { unresolvedHomebrew };
 import { handlers as restHandlers } from './rests.js';
 import { handlers as tradeHandlers, TRADE_LIMITS } from './trade.js';
 import { noteRuns, settle } from '../todo.js';
@@ -1053,20 +1054,6 @@ export const STARTER_FOES = ['Goblin Warrior 1', 'Goblin Warrior 2', 'Goblin War
 // Is the map left the starter valley as a new table has it: not a module's, and on it exactly its own six foes, none hurt and none under a condition?
 const untouchedValley = (s, behind) => (s.map?.id === 'valley' || s.map?.id === 'valley-squares') && typeof s.map.from !== 'string' && behind.length === STARTER_FOES.length &&
   behind.every((e, i) => e.name === STARTER_FOES[i] && e.hp === e.maxHp && !Object.keys(e.cond ?? {}).length);
-
-// The homebrew ids a sheet names that this table's rules do not have (`hb-<pack>-<name>`, as a value anywhere in the sheet). `validate` lets a sheet name
-// a homebrew subclass whose pack is not loaded (it plays without the features and the DM is told); a hero a module brings never does: never half-made.
-const HB_ID = /^hb-[a-z0-9]+(?:-[a-z0-9]+)+$/;
-export function unresolvedHomebrew(sheet) {
-  const found = new Set(), stack = [sheet];
-  while (stack.length) {
-    const v = stack.pop();
-    if (typeof v === 'string') { if (HB_ID.test(v)) found.add(v); }
-    else if (v && typeof v === 'object') for (const k of Object.keys(v)) stack.push(v[k]);
-  }
-  const kinds = Object.values(HOMEBREW_LOOKUPS).map((l) => l[0][0]);
-  return [...found].filter((id) => !kinds.some((t) => Object.hasOwn(t, id)));
-}
 
 // The module's heroes for a Begin that asks for them: the party must be the untouched ready-made heroes and no one else (a table whose party is the
 // DM's own is not given another), and every sheet must be one this table can make whole. Returns the list, or refuses with a sentence.

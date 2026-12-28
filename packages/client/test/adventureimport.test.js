@@ -227,3 +227,15 @@ test('sharing (Decision 9): the example could be shared; a private module says s
   assert.equal(s.line, 'Could not be shared as it is');
   assert.equal(s.reasons.length, 3);
 });
+
+test('the tick\'s warning says who the module\'s level and characters settings count for; takeaway is not applied (A13)', () => {
+  const data = { settings: { level: 1, characters: 'own', takeaway: 'nothing' } };
+  assert.equal(I.admissionNote(data), 'Characters who come later are admitted for level 1: one above is not let in as it is. For those who come later, players may bring their own. Nobody already in the party is changed, rebuilt or removed.');
+  assert.match(I.admissionNote({ settings: { level: { min: 1, max: 2 } } }), /for levels 1 to 2:/);
+  assert.equal(I.admissionNote({ settings: { cover: 'on' } }), null);
+  assert.equal(I.admissionNote({}), null);
+  const sent = I.settingsOf(data, {});
+  assert.deepEqual(sent.actions.map((a) => a.key), ['level', 'characters']);
+  assert.deepEqual(sent.left, ['takeaway']);
+  assert.equal(I.levelWarning([4], { start: 1, min: 1, max: 1 }), 'The party is level 4; this module expects level 1.');
+});

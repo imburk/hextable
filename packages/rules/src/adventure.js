@@ -1251,6 +1251,9 @@ function packOff(mod, state, uses, held, then, asked) {
   return null;
 }
 
+// Whether an action is one the table fills from its copies of the modules before the engine sees it: `stage`, and `addCharacter` of a hero from the stable.
+export const tableFills = (action) => isRec(action) && (action.type === 'stage' || (action.type === 'addCharacter' && action.stable !== undefined));
+
 // A `stage` action as the table sends it to the engine (Decision 11, "Taking the party to a module"; Decision 3, "In play"): what the
 // client put in the fields the table fills is replaced, never trusted. `modules` is { [alias]: { manifest, data } }, the table's copies
 // (their picture ids already the table's). Throws an Error with a sentence when the table cannot fill it (a module it does not hold).
@@ -1260,10 +1263,23 @@ function packOff(mod, state, uses, held, then, asked) {
 //     map the first time, and every `stage: 'start'` encounter of the map not yet staged), and `left` when the map in play is a module's.
 // `packs` (the table's own records, switched off ones too) only names a pack in the refusal of one that is not on.
 export function fillStage(state, modules, action, packs) {
+  if (!tableFills(action)) return action;
   const c = state?.campaign, mods = isRec(modules) ? modules : {};
   const recOf = (alias) => (isRec(c?.modules) && typeof alias === 'string' && Object.hasOwn(c.modules, alias) ? c.modules[alias] : null);
   const modOf = (alias) => (Object.hasOwn(mods, alias) && isRec(mods[alias]?.data) ? mods[alias] : null);
-  if (!isRec(action) || action.type !== 'stage') return action;
+  if (action.type === 'addCharacter') {
+    // A hero from the stable (A13): the sheet is the table's copy's, whatever the client put there.
+    const [alias, id] = typeof action.stable === 'string' ? action.stable.split('/') : [];
+    const out = { type: 'addCharacter', stable: action.stable, ...(action.user !== undefined ? { user: action.user, userName: action.userName } : {}) };
+    const rec = recOf(alias);
+    if (!rec) return out;                                                 // the engine refuses it in its own words
+    const mod = modOf(alias) ?? fillError(`${rec.title} is not on this table; add it again.`);
+    const hero = (Array.isArray(mod.data.pregens) ? mod.data.pregens : []).find((h) => h?.id === id) ?? fillError(`${rec.title} has no hero "${String(id).slice(0, 40)}".`);
+    const off = packOff(mod, state, [hero.sheet], packs, 'add the hero', () => true);
+    if (off) fillError(off);
+    out.sheet = structuredClone(hero.sheet);
+    return out;
+  }
   if (action.begin === undefined) {
     const [alias, id] = typeof action.encounter === 'string' ? action.encounter.split('/') : [];
     const rec = recOf(alias), mod = modOf(alias);

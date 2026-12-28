@@ -158,7 +158,7 @@ export function heroFindings(data, how) {
   const heroes = (Array.isArray(data?.pregens) ? data.pregens : []).filter(isRec);
   if (!heroes.length) return [];
   const name = (h) => String(h.sheet?.name ?? h.id);
-  const use = how === 'start' ? 'Choose them under Who plays.' : how === 'host' ? 'The table can open with them instead of the usual four.' : 'Begin can play with them when the party is only the ready-made heroes nobody has touched.';
+  const use = how === 'start' ? 'Choose them under Who plays.' : how === 'host' ? 'The table can open with them instead of the usual four.' : 'Begin can play with them when the party is only the ready-made heroes nobody has touched. You can offer or give one at any time, under Creatures or Adventure.';
   return [`Brings ${plural(heroes.length, 'ready-made hero', 'ready-made heroes')}: ${heroes.map(name).join(', ')}. ${use}`];
 }
 
@@ -180,6 +180,15 @@ export function packFindings(data, lint, how, packs) {
 }
 
 const showValue = (v) => (isRec(v) ? `${v.min ?? ''} to ${v.max ?? ''}` : String(v));
+const RULE_WORDS = { new: 'players do not bring characters', own: 'players may bring their own', 'own-trusted': 'players may bring their own, and you tick those nobody vouches for' };
+/** What the module's `level` and `characters` settings do to admission (A13), said beside the tick: they count for characters who come later, and nobody seated changes. Null when it has neither. */
+export function admissionNote(data) {
+  const { level, characters } = isRec(data?.settings) ? data.settings : {};
+  const lo = isRec(level) ? level.min : level, hi = isRec(level) ? level.max : level, said = [];
+  if (Number.isInteger(lo)) said.push(`Characters who come later are admitted for ${!Number.isInteger(hi) || hi === lo ? `level ${lo}` : `levels ${lo} to ${hi}`}: one above is not let in as it is.`);
+  if (RULE_WORDS[characters]) said.push(`For those who come later, ${RULE_WORDS[characters]}.`);
+  return said.length ? `${said.join(' ')} Nobody already in the party is changed, rebuilt or removed.` : null;
+}
 /** The module's settings as the engine would take them, in the order startAdventure applies them: { actions: [{ type: 'setting', key, value }], lines, left: [key] }. `now` is the game's own. */
 export function settingsOf(data, now = {}) {
   const out = { actions: [], lines: [], left: [] };
@@ -473,8 +482,10 @@ export function importer() {
   function settingsBox(s) {
     const line = (t) => el('li', { text: t });
     const tick = fresh() ? null : el('label', { class: 'check' }, el('input', { type: 'checkbox', id: 'mi-settings', checked: M.ticked, onchange: (ev) => { M.ticked = ev.target.checked; } }), ' Use this module\'s settings');
+    const admit = admissionNote(M.read.data);
     return el('div', { id: 'mi-settings-box' }, el('h4', { text: ctx.how === 'start' ? 'Its settings, used in a new game' : ctx.how === 'host' ? 'Its settings, used at the new table' : 'Its settings' }),
       s.lines.length ? el('ul', { class: 'mi-settings' }, ...s.lines.map(line)) : null, tick,
+      admit ? el('p', { class: 'note', id: 'mi-admit', text: admit }) : null,
       tick ? el('p', { class: 'note', text: 'Each one is an ordinary table setting, sent as you would set it, and can be undone.' }) : null,
       s.left.length ? el('p', { class: 'note', text: `Not table settings in this game, so left out: ${s.left.join(', ')}.` }) : null);
   }
