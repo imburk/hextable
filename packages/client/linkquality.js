@@ -23,6 +23,7 @@ export const LINK = {
   flapCount: 3,        // ... this many or more is shaky however fast the replies are
   reportMs: 3000,      // a player's state goes to the server at most this often
   heartbeatMs: 15000,  // and is repeated this often while it does not change, so the DM can tell a silent player from a steady one
+  asideMs: 15000,      // in a fight, a player's link lost this long has the DM asked whether to set their hero aside (#2272)
   staleMs: 40000,      // the DM counts a player whose state has not been heard for this long as lost
   answerMs: 12000,     // a first connection the table has not answered in this long is given up on ...
   joinMs: 20000,       // ... and a join, a host or a seat code is tried (while nothing has been sent) for this long before the person is told (#2085)
@@ -30,7 +31,7 @@ export const LINK = {
 };
 
 // The same thresholds, shortened, for tests and smoke passes. Same rules, faster clock.
-export const LINK_FAST = { ...LINK, pingMs: 300, pongMs: 250, reportMs: 200, heartbeatMs: 1000, staleMs: 4000, flapMs: 20000 };
+export const LINK_FAST = { ...LINK, pingMs: 300, pongMs: 250, reportMs: 200, heartbeatMs: 1000, asideMs: 1000, staleMs: 4000, flapMs: 20000 };
 
 export const STATES = ['good', 'shaky', 'lost'];
 const RANK = { good: 0, shaky: 1, lost: 2 };

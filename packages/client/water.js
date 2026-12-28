@@ -94,6 +94,17 @@ export function waterBeside(map, sel, to = null) {
   return { level: level.id, chosen, keys, total: water.length, surfaces: [...new Set(water.map(surfaceOf))].sort((a, b) => a - b), wet: lv.water !== null,
     dry: low.length, low: low.slice(0, Math.max(0, MAX_CELLS - chosen.length - keys.length)) };
 }
+// #2272: all of it at once, for the press after the first: the water beside, then the low ground, then what that ground opens onto, as the two buttons in turn would, until neither is left or one
+// change is full. -> { sel, took, lowTook }: the choice grown, and the cells of water and of low ground added.
+export function takeRest(map, sel, to = null) {
+  let at = sel, took = 0, lowTook = 0;
+  for (;;) {
+    const f = waterBeside(map, at, to), more = f?.keys.length ? f.keys : f?.low ?? [];
+    if (!more.length) return { sel: at, took, lowTook };
+    if (f.keys.length) took += more.length; else lowTook += more.length;
+    at = { level: f.level, cells: [...f.chosen, ...more], region: '' };      // every pass adds cells, and `more` is never past MAX_CELLS
+  }
+}
 const many = (n) => `${n.toLocaleString('en-US')} cell${n === 1 ? '' : 's'}`;
 const listed = (words) => (words.length < 2 ? String(words[0]) : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 // The same in words, for the line under the choice. `took` is how many cells of water its button has added to the choice, `lowTook` how many of low ground the other has. '' when there is nothing
@@ -167,11 +178,17 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
   // #2246: the water beside the choice, under it, with the one button that takes it in.
   const beside = mk('p', { id: 'water-beside', className: 'note', role: 'status', hidden: true });
   const takeBtn = btn('water-take', 'Take that water in too', () => {
-    const f = found(getState());
+    const S = getState(), f = found(S);
+    if (begun() && f && (f.keys.length || f.low.length)) {
+      const r = takeRest(S.map, sel, asked());
+      sel = { ...r.sel, took: (sel.took ?? 0) + r.took, lowTook: (sel.lowTook ?? 0) + r.lowTook }; say(''); return refresh();
+    }
     if (!f?.keys.length) return;
     sel = { level: f.level, cells: [...f.chosen, ...f.keys], region: '', took: (sel.took ?? 0) + f.keys.length, lowTook: sel.lowTook }; say(''); refresh();
   });
   takeBtn.hidden = true;
+  // #2272: one of them has been pressed: from then on this one button takes everything left, water or low ground.
+  const begun = () => !!(sel.took || sel.lowTook);
   // #2265: then the low dry ground joined to the choice, which would else stand as holes in the water. Offered once no water beside is left to take, since that ground may lie beyond it.
   const lowBtn = btn('water-low', 'Take that low ground in too', () => {
     const f = found(getState());
@@ -206,8 +223,9 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
     level.hidden = !words; level.textContent = words;
     const near = found(S), line = besideWords(near, { to: asked(), took: sel.took, lowTook: sel.lowTook });
     if (beside.textContent !== line) beside.textContent = line;      // a status line is read out when it changes: not written again when it has not
-    beside.hidden = !line; takeBtn.hidden = !near?.keys.length;
-    lowBtn.hidden = !line || !near.low.length || near.keys.length > 0;
+    beside.hidden = !line; takeBtn.hidden = !(near?.keys.length || (begun() && near?.low.length));
+    takeBtn.textContent = begun() ? 'Take the rest in too' : 'Take that water in too';
+    lowBtn.hidden = begun() || !line || !near.low.length || near.keys.length > 0;
     plan.hidden = !tide || (f !== '' && feetOf(f) === null); plan.textContent = plan.hidden ? '' : tide;
   }
   const typing = (field) => () => { typed = field; explain(); };

@@ -55,7 +55,7 @@ import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAbove
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords, walkedFoe } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords, walkedFoe, asideWatch } from './tracker.js';
 import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
@@ -377,12 +377,21 @@ const TL = createTimeline({
 });
 setInterval(() => TL.tick(), 33);
 // A player who goes quiet becomes lost in the DM's tracker with no message to say so (linkquality.js, seenState): look now and then.
-let linkKey = '';
-setInterval(() => {
-  if (!S || !T || T.solo || !isDM()) return;
-  const key = Object.values(S.entities).map((e) => linkOf(e)?.state ?? '').join();
+// #2272: the same look asks the DM about a hero whose player asked to step away, or whose link has been lost a while in a fight (tracker.js `asideWatch`). The card only offers: a tap sends the action.
+let linkKey = '', asideId = null;
+const AS = asideWatch();
+function lookLinks() {
+  const dm = !!S && !!T && !T.solo && isDM(), now = dm && !isOffline() ? AS.see(S, { link: linkOf, ms: T.linkCfg?.asideMs }) : null;
+  asideId = now?.id ?? null;
+  $('aside-card').hidden = !now;
+  if (now && $('aside-text').textContent !== now.text) $('aside-text').textContent = now.text;
+  if (!dm) return;
+  const key = Object.values(S.entities).map((e) => linkOf(e)?.state ?? '').join() + [...AS.lost].join();
   if (key !== linkKey) { linkKey = key; tracker.render(); }
-}, 1000);
+}
+setInterval(lookLinks, 1000);
+$('aside-yes').onclick = () => { if (asideId && act({ type: 'stepAway', actor: asideId })) $('aside-card').hidden = true; };
+$('aside-no').onclick = () => { AS.dismiss(asideId); lookLinks(); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) DW.shed(); });      // a tab that was hidden shows everything at once on its return, the dice it owes too (#2029 item 7)
 // A tap on a control or the map, while beats play in `wait`, skips them instead of acting.
 // #1860: a skip during a foe's turn hurries the foes' turns that follow. #1870: also during the dice of a foe's attack: they end, and the hurry starts. `dicing` is the state of the update whose dice
@@ -3879,7 +3888,7 @@ const linkOf = (e) => {
   const seen = afterReturn(seenState(T.links?.get(who), m?.online, now, T.linkCfg), { online: m?.online, since: Math.max(seatBackAt.get(who) ?? 0, dmBackAt), now, staleMs: T.linkCfg?.staleMs });
   return { ...seen, who: m?.name };
 };
-const tracker = createTracker({ root: $('tracker'), state: () => S, isDM, mine, act, toast, link: linkOf,
+const tracker = createTracker({ root: $('tracker'), state: () => S, isDM, mine, act, toast, link: linkOf, lost: () => AS.lost,
   // A tap on a row's name picks that creature and looks at it; on the row that is up it is Go to active (#1802: an aim that selecting another creature lost is armed again), which the lit chip of the strip was.
   pick: (id) => { if (!(S?.encounter && !S.encounter.between && id === current(S) && goToActive())) { select(id); R.focus(id); refresh(); } if (!D.wide) D.close(); },      // on a phone the map is what was asked for
   // Skip turn on a row (menu.md, Decision 3): a hero another player plays asks for a second tap (#1809, `endOrSkip`); the DM's own creature is skipped at once, as before.

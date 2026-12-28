@@ -38,7 +38,7 @@ const rowOf = (S, id, opts) => rowHTML(S, trackerRows(S, opts).find((r) => r.e?.
 test('a creature set aside is marked with what its turn waits for; one that is not has no mark', () => {
   const s = fight();
   const plain = text(rowOf(s, 'fighter', { dm: true }));
-  assert.ok(!/Set aside|step away/.test(plain));
+  assert.ok(!/Set aside:|step away/.test(plain));      // #2272: the DM's button is "Set aside"; the mark is "Set aside: ..."
   ok(apply(s, { type: 'stepAway', actor: 'rogue', how: 'hold' }, DM));
   assert.match(text(rowOf(s, 'rogue', { dm: true })), /Set aside: its turn is held until it is back/);
   ok(apply(s, { type: 'stepAway', actor: 'wizard', how: 'end' }, DM));
@@ -49,7 +49,7 @@ test('a creature set aside is marked with what its turn waits for; one that is n
   const V = view(s, PAT);
   assert.match(text(rowOf(V, 'rogue')), /Set aside: its turn is held until it is back/);
   ok(apply(s, { type: 'stepBack', actor: 'rogue' }, DM));
-  assert.ok(!/Set aside/.test(text(rowOf(s, 'rogue', { dm: true }))), 'back: the mark goes');
+  assert.ok(!/Set aside:/.test(text(rowOf(s, 'rogue', { dm: true }))), 'back: the mark goes');
 });
 
 test('a request to step away is marked as asked; a held turn passed this round says so (the DM\'s state alone holds that)', () => {
