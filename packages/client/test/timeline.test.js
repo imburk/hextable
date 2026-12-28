@@ -2,6 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTimeline, planBeats, paceFor, durationOf, settle } from '../timeline.js';
+import { newGame } from '../../rules/src/scenario.js';
+import { apply } from '../../rules/src/engine.js';
 
 const ent = (id, q, hp = 10) => ({ id, hp, tempHp: 0, dead: false, pos: { q, r: 0, z: 0 }, cond: {} });
 const world = (...es) => ({ entities: Object.fromEntries(es.map((e) => [e.id, e])) });
@@ -292,4 +294,35 @@ test('skipped, sped up, at pace instant or behind, nothing waits for a hit time'
   many.tl.push(pair(), [], { fresh: true });
   many.tl.push(pair(), [...bow(), ...bow(), ...bow()]);
   assert.equal(many.beats[0][2], 0);
+});
+
+test('a time is asked for where the two stood when the attack was made, not where the update left them (#2245)', () => {
+  // The engine's own order for an Opportunity Attack: reaction, attack, damage, then the walk it answers.
+  let S = newGame(1);
+  const run = (a) => { const r = apply(S, a, { role: 'dm', userId: 'dm' }); assert.ok(r.ok, r.error); S = r.state ?? S; return r; };
+  const f = { ...S.entities.fighter.pos };
+  run({ type: 'place', actor: 'm1', to: { q: f.q + 1, r: f.r } });
+  run({ type: 'startEncounter', center: { q: f.q, r: f.r }, radius: 8 });
+  for (let i = 0; i < 20 && S.encounter.order[S.encounter.turn].id !== 'fighter'; i++) run({ type: 'endTurn', actor: S.encounter.order[S.encounter.turn].id });
+  const asked = [];
+  const tl = createTimeline({ clock: () => 0, timesOf: (ev, st) => { asked.push([st.entities.m1.pos.q - f.q, st.entities.fighter.pos.q - f.q]); return { land: 0.5, len: 1 }; } });
+  tl.push(S, [], { fresh: true });
+  const { events } = run({ type: 'move', actor: 'fighter', to: { q: f.q - 3, r: f.r } });
+  const types = events.map((e) => e.type);
+  assert.ok(types.indexOf('attack') >= 0 && types.indexOf('attack') < types.lastIndexOf('moved'), types.join());
+  tl.push(S, events);
+  assert.deepEqual(asked, [[1, 0]], 'next to each other, though the walk ends four spaces apart');
+  // A hit that pushes: the attack and its damage, then the forced move. And a walk that comes first counts.
+  const at = (events, state) => { const seen = []; planBeats(events, state, undefined, (ev, st) => { seen.push(st.entities.b.pos.q); return null; }, { a: { pos: { q: 0, r: 0 } }, b: { pos: { q: 1, r: 0 } } }); return seen; };
+  const push = { type: 'moved', id: 'b', path: [{ q: 3, r: 0 }], forced: true };
+  assert.deepEqual(at([...bow(), push], world(ent('a', 0), ent('b', 3))), [1]);
+  assert.deepEqual(at([push, ...bow()], world(ent('a', 0), ent('b', 3))), [3]);
+});
+
+test('a walk and a longer attack that would together be caught up play as without times (#2245)', () => {
+  const r = timedRig();
+  r.tl.push(pair(), [], { fresh: true });
+  r.tl.push(pair(), [{ type: 'moved', id: 'a', path: Array.from({ length: 12 }, () => ({ q: 0, r: 0 })) }, ...bow()]);
+  r.run(4);
+  assert.deepEqual(r.beats.map((b) => b[2]), [0, 0, 0]);
 });

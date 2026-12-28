@@ -85,14 +85,29 @@ export function durationOf(ev, state, G = HEXES) {
   }
 }
 
+// The state with each creature that moves in this update where it stood when event `i` happened: from `before` (the positions the update found), with the `moved` and
+// `placed` events that come before `i`. It is what the renderer shows while that beat plays; `state` itself has where everyone ended up.
+function standingAt(events, i, state, before) {
+  const entities = { ...state?.entities };
+  let changed = false;
+  for (let j = 0; j < events.length; j++) {
+    const ev = events[j], id = ev.id;
+    if ((ev.type !== 'moved' && ev.type !== 'placed') || !before?.[id]?.pos || !entities[id]) continue;
+    if (entities[id] === state.entities[id]) { entities[id] = { ...entities[id], pos: before[id].pos }; changed = true; }
+    const to = ev.type === 'moved' ? ev.path?.at(-1) : ev.to;
+    if (j < i && to) entities[id].pos = { ...entities[id].pos, ...to };
+  }
+  return changed ? { ...state, entities } : state;
+}
+
 // The beats of one update. Returns { items: [{ ev, at }], total } with `at` in seconds from the start of the update, in order.
 // Events that belong together share a beat: they start together, or the followers start as the lead's strike ends.
-export function planBeats(events, state, G = HEXES, timesOf = null) {
+export function planBeats(events, state, G = HEXES, timesOf = null, before = null) {
   const slots = [];
   let timed = false;
   for (let i = 0; i < events.length; i++) {
     const lead = events[i], dur = durationOf(lead, state, G), slot = { dur, fixed: lead.type === 'moved', members: [[lead, 0]] };
-    const times = lead.type === 'attack' ? timesOf?.(lead, state) : null;
+    const times = lead.type === 'attack' && timesOf ? timesOf(lead, standingAt(events, i, state, before)) : null;       // an Opportunity Attack is made before the walk it answers
     const len = times?.len ?? 0, land = times && Number.isFinite(times.land) ? Math.max(0, Math.min(times.land, len || times.land)) : null;
     if (land !== null) { slot.land = land; timed = true; }
     let tail = 0;
@@ -246,8 +261,8 @@ export function createTimeline({ clock = () => Date.now() / 1000, pace = 'wait',
       let plan = instant ? { items: (events ?? []).map((ev) => ({ ev, at: 0 })), total: 0 } : planBeats(events ?? [], state, gridOf(state) ?? HEXES);
       // Hit times, only where nothing hurries the beats already: nothing may wait longer for them.
       if (!instant && timesOf && speed === 1 && backlog() + plan.total <= CATCH_UP) {
-        const t = planBeats(events ?? [], state, gridOf(state) ?? HEXES, timesOf);
-        if (t.timed && t.scalable <= LIMIT) plan = t;
+        const t = planBeats(events ?? [], state, gridOf(state) ?? HEXES, timesOf, lastAfter);
+        if (t.timed && t.scalable <= LIMIT && backlog() + t.total <= CATCH_UP) plan = t;       // a walk and a longer attack together would be caught up
       }
       const u = { id: ++serial, state, events, meta, instant, before: meta.fresh ? null : lastAfter, after, now: {}, items: plan.items.map((it) => ({ ...it, done: false })), total: plan.total, local: 0 };
       lastAfter = after;

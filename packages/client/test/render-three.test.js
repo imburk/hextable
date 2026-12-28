@@ -637,3 +637,9 @@ test('a long wall rises to the floor over it only where there is one; a short on
   assert.ok(west > 130 * B.UNIT, `the west half stands to the floor over it (${(west / B.UNIT).toFixed(1)} ft)`);
   assert.ok(east < 12 * B.UNIT, `the east half is a bare wall (${(east / B.UNIT).toFixed(1)} ft)`);
 });
+
+// #2245. The renderer needs a browser to run, so this one is pinned by its text.
+test('an update shown at once (an undo, an urgent one) leaves no number waiting for a blow', () => {
+  const src = readFileSync(join(client, 'render-three.js'), 'utf8');
+  assert.match(src, /if \(snap\) \{ this\.#finish\(false\); this\.unwait\(\); \}/);
+});

@@ -460,7 +460,7 @@ export class ThreeRenderer {
     const prev = this.state, now = (this.now = clock());
     const snap = !!opt.instant || !prev || prev.map.id !== state.map.id || events.some((e) => e.type === 'map' || e.type === 'mapEdit' || e.type === 'undone' || e.type === 'redone');
     const idsOf = (type) => new Set(events.filter((e) => e.type === type && e.id !== undefined).map((e) => e.id));
-    if (snap) { this.#finish(false); this.#landAll(); for (const a of this.actors.values()) a.critAt = null; }
+    if (snap) { this.#finish(false); this.unwait(); }       // an undo or an urgent update: nothing keeps waiting for a blow
     this.state = state; this.G = gridOf(state.map);
     this.#recap();
     const want = lightAt(state.clock ?? 480);
