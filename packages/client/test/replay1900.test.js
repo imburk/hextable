@@ -55,20 +55,20 @@ const sanator = { id: 'pc11', name: 'Sanator', spells: ['healing-word', 'cure-wo
 const refusal = "Sanator can't see Ventus: Healing Word needs a creature the caster can see.";
 test('a healer who cannot see is told of a healing spell of hers that works by touch, by name', () => {
   assert.deepEqual(touchHealers(sanator, SPELLS), ['Cure Wounds']);
-  assert.equal(sightHelp(refusal, { e: sanator, S: { settings: {} }, spells: SPELLS }), `${refusal} Cure Wounds works by touch.`);
+  assert.equal(sightHelp(refusal, { e: sanator, S: { settings: {} }, spells: SPELLS }), `${refusal} Cure Wounds works by touch. If it is dark where they are, bring a light.`);       // #2272: the light is said at every table
 });
 test('without one, in the dark: "Bring a light."; Blinded, or in the light: nothing is added; the refusal stays the engine\'s', () => {
   const none = { ...sanator, spells: ['healing-word', 'bless'] };
   assert.equal(sightHelp(refusal, { e: none, S: { settings: { sight: 'light' } }, spells: SPELLS }), `${refusal} Bring a light.`);
   assert.equal(sightHelp(refusal, { e: { ...none, cond: { blinded: true } }, S: { settings: { sight: 'light' } }, spells: SPELLS }), refusal);
-  assert.equal(sightHelp(refusal, { e: none, S: { settings: {} }, spells: SPELLS }), refusal);
+  assert.equal(sightHelp(refusal, { e: none, S: { settings: {} }, spells: SPELLS }), `${refusal} If it is dark where they are, bring a light.`);       // #2272: by rooms a player is not sent the light
   assert.equal(sightHelp('Ventus is dead.', { e: sanator, S: {}, spells: SPELLS }), 'Ventus is dead.', 'another refusal is left alone');
   assert.equal(sightHelp(refusal, { e: { ...sanator, name: 'Jed' }, S: {}, spells: SPELLS }), refusal, 'a refusal for another caster is left alone');
   assert.equal(sightHelp(refusal, { e: null, S: {}, spells: SPELLS }), refusal);
 });
 test('a touch spell the refusal is about is not offered as the way out, and a spell that needs sight is not one', () => {
   assert.deepEqual(touchHealers({ spells: ['healing-word'] }, SPELLS), []);
-  assert.equal(sightHelp("Sanator can't see Ventus: Cure Wounds needs a creature the caster can see.", { e: { ...sanator, spells: ['cure-wounds'] }, S: {}, spells: SPELLS }), "Sanator can't see Ventus: Cure Wounds needs a creature the caster can see.");
+  assert.equal(sightHelp("Sanator can't see Ventus: Cure Wounds needs a creature the caster can see.", { e: { ...sanator, spells: ['cure-wounds'] }, S: {}, spells: SPELLS }), "Sanator can't see Ventus: Cure Wounds needs a creature the caster can see. If it is dark where they are, bring a light.");       // #2272
   const a = src('app.js');
   assert.match(a, /toast\(sightSay\(dry\(castAct\(\{ target: id \}\)\)\) \|\|/);
   assert.match(a, /else toast\(sightSay\(msg\)\);/);
