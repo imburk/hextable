@@ -3,6 +3,7 @@ import { sleep, scenario, wait, open, closeMenu, openTab, playSolo, calm, spawnN
 // ---------- setting a hero aside from the screen (issue #2272; docs/specs/table-ui.md, E20) ----------
 // A hosted table: a DM on a desktop and a phone player who plays Tavin, in a fight. The player takes a break from Turns (the turn chip, then one button, nowhere near End turn) and comes back; the DM sets
 // Tavin aside in two taps from the row, and only the DM can bring that one back; under `breaks: 'ask'` the press is a request the DM grants. Monsters do not play themselves, so each turn waits.
+// The player's own break is also said over the die (#2276); at the end the player closes the page and rejoins: the DM is asked to bring the hero in, and the player reads that only the DM can.
 const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }) : null);
 const DESKTOP = { viewport: { width: 1280, height: 800 } };
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
@@ -23,7 +24,8 @@ export default async function setaside(browser, url) {
   await scenario('setting a hero aside at a hosted table: a DM on a desktop, a player on a phone', async (run) => {
     const hostCtx = await browser.newContext(DESKTOP), phoneCtx = await browser.newContext(PHONE);
     try {
-      const host = await hostCtx.newPage(), phone = await phoneCtx.newPage();
+      const host = await hostCtx.newPage();
+      let phone = await phoneCtx.newPage();
       run.watch(host, ' (DM)'); run.watch(phone, ' (phone)');
       await run.do('the DM hosts, the phone joins and plays Tavin, a fight starts', async () => {
         await open(host, `${url}?link=fast`);
@@ -55,6 +57,15 @@ export default async function setaside(browser, url) {
         await awayIs(host, { how: 'dodge', by: 'player' });
         await meSays(phone, /Tavin: Set aside/);
         await shot(phone, 'setaside-phone-aside');
+        await closeMenu(phone);
+        await wait(phone, () => /Tavin is set aside \u00b7 I\u2019m back/.test(document.querySelector('#wait-note:not([hidden])')?.textContent ?? ''));
+        await inReach(phone, '#wait-note', '"I\'m back" over the die');
+        await shot(phone, 'setaside-phone-note');
+        await phone.tap('#wait-note');
+        await awayIs(host, null);
+        await phone.tap('#turn-chip');
+        await phone.tap('#tr-me button[data-do="away"]');
+        await awayIs(host, { how: 'dodge', by: 'player' });
       });
       await run.do('the player: "I\'m back"', async () => {
         await calm(phone);
@@ -125,7 +136,7 @@ export default async function setaside(browser, url) {
       await run.do('the phone is gone in the fight: the DM is asked, nothing is done until the button is pressed, and the rows are in reach on a narrow screen', async () => {
         await calm(host);
         await closeMenu(host);
-        await phoneCtx.close();
+        await phone.close();
         await waitShown(host, '#aside-card', true, 15000);
         const words = await host.textContent('#aside-text');
         if (words !== 'Tavin\u2019s connection is lost: step them aside?') throw new Error(`the card says "${words}"`);
@@ -144,6 +155,25 @@ export default async function setaside(browser, url) {
         await host.click('#aside-yes');
         await awayIs(host, { how: 'dodge', by: 'dm' });
         await waitShown(host, '#aside-card', false);
+      });
+      await run.do('the player rejoins: the DM is asked "Smoke Player is back", the player reads who can bring Tavin back, and "Back" does', async () => {
+        await host.setViewportSize(DESKTOP.viewport);
+        phone = await phoneCtx.newPage(); run.watch(phone, ' (phone, back)');
+        await open(phone, `${url}?link=fast`);
+        await phone.click('#lobby-rejoin');
+        await wait(phone, () => !!window.hextable.state?.encounter);
+        await waitShown(host, '#aside-card', true, 15000);
+        await wait(host, () => document.getElementById('aside-text').textContent === 'Smoke Player is back: bring Tavin in?' && document.getElementById('aside-yes').textContent === 'Back');
+        await wait(phone, () => document.querySelector('#wait-note:not([hidden])')?.textContent === 'Tavin is set aside \u00b7 only the DM can bring them back');
+        if (!(await phone.isDisabled('#wait-note'))) throw new Error('the player can tap the DM\'s setting aside');
+        await sleep(1500);
+        if (!(await away(host))) throw new Error('Tavin was brought back without a press');
+        await shot(host, 'setaside-dm-back');
+        await shot(phone, 'setaside-phone-back');
+        await host.click('#aside-yes');
+        await awayIs(host, null);
+        await waitShown(host, '#aside-card', false);
+        await wait(phone, () => !/set aside/.test(document.querySelector('#wait-note:not([hidden])')?.textContent ?? ''));
       });
     } finally { await hostCtx.close(); await phoneCtx.close(); }
   });

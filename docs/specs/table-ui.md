@@ -1750,7 +1750,9 @@ same choices; a stand-in may play the character until the player is back. The SR
 
 **Built (#2272)**, with these differences from the list below. The DM's "Set aside" and "Back" stay outside the phone's Edit fold, so it is two taps; "Set aside" opens the ways, the table's first. A player's
 "I need a break" / "I'm back" is a line over the Turns list, not on the card. The DM is also asked by a card on the map, about a link lost for `LINK.asideMs` (15 s) in a fight or a request under
-`breaks: 'ask'`; "Not now" holds until the link is back or the request is gone. Nothing is sent without a tap. The two rule selects are in Table rules
+`breaks: 'ask'`; "Not now" holds until the link is back or the request is gone. Nothing is sent without a tap. **#2276:** when the player of a hero the DM set aside was gone that long (or gone as the DM
+set them aside) and their link has held for 3 s, the card reads "Pip is back: bring Jed in?" with "Back"; and the player reads over the die that the hero is set aside and who can bring them back, with
+"I'm back" for a break of their own. Not remembered across a reload of the DM's page. The two rule selects are in Table rules
 (#2275), under the hands rules; a way is named as the row's button names it (`WAY_WORDS`), and a change is told to every screen as other table rules are.
 
 - **The tracker row (DM).** On every row in a fight: "Set aside" (`{ type: 'stepAway', actor }`), with a small choice

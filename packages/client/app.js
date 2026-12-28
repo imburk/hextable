@@ -378,20 +378,23 @@ const TL = createTimeline({
 setInterval(() => TL.tick(), 33);
 // A player who goes quiet becomes lost in the DM's tracker with no message to say so (linkquality.js, seenState): look now and then.
 // #2272: the same look asks the DM about a hero whose player asked to step away, or whose link has been lost a while in a fight (tracker.js `asideWatch`). The card only offers: a tap sends the action.
-let linkKey = '', asideId = null;
+let linkKey = '', asideAsk = null;
 const AS = asideWatch();
 function lookLinks() {
-  const dm = !!S && !!T && !T.solo && isDM(), now = dm && !isOffline() ? AS.see(S, { link: linkOf, ms: T.linkCfg?.asideMs }) : null;
-  asideId = now?.id ?? null;
+  const dm = !!S && !!T && !T.solo && isDM(), off = dm && isOffline();
+  if (off) AS.pause();      // #2276: the DM's own link is down: what is held of the players' is old, and nobody is "back" for the DM coming back
+  const now = dm && !off ? AS.see(S, { link: linkOf, ms: T.linkCfg?.asideMs }) : null;
+  asideAsk = now;
   $('aside-card').hidden = !now;
   if (now && $('aside-text').textContent !== now.text) $('aside-text').textContent = now.text;
+  if (now) $('aside-yes').textContent = now.yes;
   if (!dm) return;
   const key = Object.values(S.entities).map((e) => linkOf(e)?.state ?? '').join() + [...AS.lost].join();
   if (key !== linkKey) { linkKey = key; tracker.render(); }
 }
 setInterval(lookLinks, 1000);
-$('aside-yes').onclick = () => { if (asideId && act({ type: 'stepAway', actor: asideId })) $('aside-card').hidden = true; };
-$('aside-no').onclick = () => { AS.dismiss(asideId); lookLinks(); };
+$('aside-yes').onclick = () => { if (asideAsk && act({ type: asideAsk.send, actor: asideAsk.id })) $('aside-card').hidden = true; };
+$('aside-no').onclick = () => { AS.dismiss(asideAsk?.id); lookLinks(); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) DW.shed(); });      // a tab that was hidden shows everything at once on its return, the dice it owes too (#2029 item 7)
 // A tap on a control or the map, while beats play in `wait`, skips them instead of acting.
 // #1860: a skip during a foe's turn hurries the foes' turns that follow. #1870: also during the dice of a foe's attack: they end, and the hurry starts. `dicing` is the state of the update whose dice
@@ -431,7 +434,7 @@ setInterval(runTip, 1000);      // a long beat between two updates is still coun
 const syncPlaying = () => { runTip(); const on = TL.pace === 'wait' && TL.busy(), offered = skipShown(); $('pace-wait').hidden = !offered; document.body.classList.toggle('playing', on); WAIT.playing(offered, hurrying(hurry)); };
 $('pace-wait').onclick = () => skipRun();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
-const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), sheet: () => openTurnSheet({ cancel: true }), note: $('hp-note'), said: () => noteSaid(), prefs });
+const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), sheet: () => openTurnSheet({ cancel: true }), mine: (e) => !T?.readOnly && mine(e), back: (id) => act({ type: 'stepBack', actor: id }), note: $('hp-note'), said: () => noteSaid(), prefs });
 
 let LLS = LL.create(), llShown = '', llTimer = 0, llEntry = null;      // the last-thing line's record (lastline.js; wired below, by the log)
 const isDM = () => T?.you?.role === 'dm';
@@ -4605,13 +4608,13 @@ function start(transport, map = null) {
   workshopUi(transport.saveKey === WORKSHOP_KEY);
   MODELS.away();       // models of the table left (a pack stays on this device)
   T = transport; S = null; seatCodes.clear(); seatNote.clear();
-  seatBackAt.clear(); seatWas.clear(); dmBackAt = 0;       // #2031: a new table has no returns yet
+  seatBackAt.clear(); seatWas.clear(); dmBackAt = 0; AS.reset();       // #2031: a new table has no returns yet
   if (!T.solo) { soloClaim?.release(); soloClaim = null; }       // a table is not a solo save: let the claim go
   $('readonly-bar').hidden = $('readonly-frame').hidden = !T.readOnly; document.body.classList.toggle('readonly', !!T.readOnly);
   T.on.models = (msg) => MODELS.frame(msg);       // this member's own sheet of models, outside the updates (modelpack, Decision 4)
   T.on.modules = T.on.module = (msg) => ADV.feed(msg);       // the DM's copies of the modules, for the panel (adventurepanel.js)
   T.on.world = (msg) => { const w = isDM() ? worldWarningText(msg) : null; if (w) toast(w, false, 12000); };       // #974: the pack's warnings, once, to the DM that loaded it
-  T.on.reconnected = () => { dmBackAt = Date.now(); DW.shed(); NV.onReconnect(); tracker.render(); DI.reconnected(); };       // a table that comes back may have been redeployed meanwhile; the seats' reports held here are about the old connections (#2031)
+  T.on.reconnected = () => { dmBackAt = Date.now(); AS.pause(); DW.shed(); NV.onReconnect(); tracker.render(); DI.reconnected(); };       // a table that comes back may have been redeployed meanwhile; the seats' reports held here are about the old connections (#2031)
   T.on.diceClock = (msg) => DI.clock(msg);       // outside dice: the time left for a question (stage O2), for the card's countdown
   T.on.older = (entries) => {      // T196: the solo timeline answered after the read's deadline
     olderTl = entries.slice();
