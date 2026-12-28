@@ -15,7 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { acceptMessage, blocked, blockedWhy, carried, choiceWords, fgWords, offerLine, answeredName, offerMeter, offerPayload, outcomeWords, parkedWords, reviewRows, sameWords, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
+const { acceptMessage, setAllow, allowAll, blockedBy, pieceWords, blocked, blockedWhy, carried, choiceWords, fgWords, offerLine, answeredName, offerMeter, offerPayload, outcomeWords, parkedWords, reviewRows, sameWords, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
 
 const file = (over = {}, extra = {}) => {
   const r = characterFile({ cid: 'c'.repeat(22), sheet: { ...structuredClone(pregens[0].sheet), name: 'Kerrin', ...over }, born: { level: 1, how: 'built', by: 'self' }, ...extra });
@@ -127,4 +127,24 @@ test('the file is sent as an object, so escaping never makes the message larger 
 test('an outcome names the offer it answers, not one still being checked; a let-go offer says why', () => {
   assert.equal(answeredName({ name: 'Old' }, { name: 'Newer' }, { name: 'Older' }), 'Old');
   assert.equal(outcomeWords('dropped', 'Kerrin'), 'Your offer of Kerrin was let go: you have a character now.');
+});
+
+test('Allow and Deny of carried pieces (B8): Deny until ticked, linked pieces tied, Allow all only sets the screen, Accept names them', () => {
+  const report = [
+    { key: 'spell:hb-x-call', kind: 'missing', what: 'Spell: Call', detail: '', can: ['refuse', 'without', 'stand-in', 'allow'], thing: { id: 'hb-x-call' }, needs: ['hb-x-dog'] },
+    { key: 'piece:hb-x-dog', kind: 'piece', what: 'Companion: Dog', detail: '', can: ['deny', 'allow'] },
+    { key: 'spell:hb-x-bad', kind: 'missing', what: 'Spell: Bad', detail: '', can: ['refuse', 'without', 'stand-in'], thing: { id: 'hb-x-bad' } },
+    { key: 'piece:hb-x-rod', kind: 'piece', what: 'Item: Rod', detail: '', can: ['deny', 'allow'], needs: ['hb-x-bad'] },
+  ];
+  assert.equal(acceptMessage('u1', report, carried(null, { file: 'f', report })).allow, undefined, 'nothing is ticked at first');
+  const s = carried(null, { file: 'f', report });
+  setAllow(report, s, 'spell:hb-x-call', true);
+  assert.deepEqual(acceptMessage('u1', report, s).allow, ['spell:hb-x-call', 'piece:hb-x-dog'], 'it brings what it needs');
+  setAllow(report, s, 'piece:hb-x-dog', false);
+  assert.deepEqual([acceptMessage('u1', report, s).allow, s.because['spell:hb-x-call']], [[], 'Companion: Dog'], 'and goes with it');
+  allowAll(report, s);
+  assert.deepEqual(acceptMessage('u1', report, s).allow, ['spell:hb-x-call', 'piece:hb-x-dog']);
+  assert.equal(blockedBy(report, report[3]).key, 'spell:hb-x-bad', 'what needs a refused piece cannot be allowed');
+  assert.match(pieceWords('accepted', 'allow'), /Let in/);
+  assert.match(pieceWords('accepted', 'deny'), /without it/);
 });

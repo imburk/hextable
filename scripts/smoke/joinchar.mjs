@@ -2,7 +2,7 @@
 // customs first, holds the coins above 6,000 GP and accepts; a second player offers one from My characters and is declined with a reason. DM 1280x800 (the review also at
 // 390x844), players 390x844 with touch. Screenshots go to SMOKE_SHOTS when it is set.
 import { pregens } from '../../packages/rules/src/content/srd52/pregens.js';
-import { characterFile } from '../../packages/rules/src/characterfile.js';
+import { characterFile, entryHash } from '../../packages/rules/src/characterfile.js';
 import { sleep, scenario, wait, waitShown, open, openMenu } from './lib.mjs';
 
 const shot = async (page, name, still = 500) => { if (!process.env.SMOKE_SHOTS) return; await sleep(still); await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }); };
@@ -15,6 +15,9 @@ const fileFor = (name, over = {}, extra = {}) => {
 const TIN = { format: 'hextable-pack', v: 1, pack: { id: 'tin', name: 'Tin', version: 1, license: 'CC0, by the author', attribution: 'Written for a test.' }, subclasses: [{ id: 'hb-tin-oath-of-the-tin-cup', name: 'Oath of the Tin Cup', class: 'paladin',
   source: 'homebrew:tin', checked: false, text: 'An oath sworn over tin.', features: [{ id: 'hb-tin-cup-rite', name: 'Cup Rite', level: 3, tier: 'manual', checked: false, text: 'A rite of tin.' }] }] };
 const SWORN = { name: 'Kerrin', class: 'paladin', level: 3, subclass: 'devotion', abilities: { str: 16, dex: 10, con: 14, int: 8, wis: 10, cha: 16 }, skills: ['athletics', 'persuasion'], choices: { 'fighting-style': 'defense' }, weapons: ['longsword'], spells: [] };
+// An invented cantrip a wizard carries in the file, for the DM's Allow (homebrew.md, B8).
+const DART = { id: 'hb-pot-tin-dart', name: 'Tin Dart', source: 'homebrew:pot', level: 0, school: 'evocation', classes: ['wizard'], time: 'action', range: 120, components: ['v', 's'], duration: 'instant', concentration: false, ritual: false,
+  target: { creature: { count: 1 } }, effects: [{ attack: 'ranged', kind: 'spell', onHit: [{ damage: '1d10', type: 'fire' }] }], tier: 'auto', checked: false, text: 'A dart of hot tin.' };
 const fits = async (page, sel) => {
   const bad = await page.evaluate((s) => [...document.querySelectorAll(`${s} button, ${s} input[type="text"], ${s} input[type="number"], ${s} .rc-choices label, ${s} .rc-tick`)]
     .filter((e) => e.getClientRects().length).map((e) => [e.id || e.textContent.trim().slice(0, 30), Math.round(e.getBoundingClientRect().height)]).filter(([, h]) => h < 44), sel);
@@ -194,6 +197,48 @@ export default async function joinchar(browser, url) {
         if (!/You were admitted with Oath of the Tin Cup/.test(t)) throw new Error(`the outcome says ${t}`);
         const sub = await dm.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.name === 'Kerrin' && e.sheet?.class === 'paladin')?.sheet.subclass);
         if (sub !== 'hb-tin-oath-of-the-tin-cup') throw new Error(`admitted with ${sub}`);
+      });
+
+      await run.do('a third player brings a homebrew cantrip: the DM reads it at phone size, allows it, and it is the table\'s for that character (B8)', async () => {
+        ctxs.push(await browser.newContext(phone));
+        const three = await ctxs[3].newPage(); run.watch(three, ' (third player)');
+        const wizard = pregens.find((p) => p.sheet.class === 'wizard').sheet;
+        const r = characterFile({ cid: 'w'.repeat(22), sheet: { ...structuredClone(wizard), name: 'Wim', spells: [...wizard.spells, DART.id] }, born: { level: 1, how: 'built', by: 'self' },
+          needs: { packs: [], homebrew: [{ id: DART.id, pack: 'pot', hash: entryHash(DART) }] }, bundle: { spells: [DART] } });
+        if (!r.file) throw new Error(r.problems.join(' '));
+        await sleep(10500);       // one offer from an address every ten seconds
+        await joinWith(three, 'Third');
+        const [chooser] = await Promise.all([three.waitForEvent('filechooser'), three.tap('#rc-from-file')]);
+        await chooser.setFiles({ name: 'wim.hextable-character.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(r.file)) });
+        await wait(three, () => document.querySelector('#rc-mine')?.dataset.status === 'waiting');
+        await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .rc-offer');
+        await dm.click('#dm-table .rc-offer button'); await waitShown(dm, '#rc-review');
+        await dm.setViewportSize({ width: 390, height: 844 });
+        const radio = (v) => `#rc-pieces input[name="rc-allow-spell:${DART.id}"][value="${v}"]`;
+        if (!(await dm.isChecked(radio('deny')))) throw new Error('Deny is not chosen already');
+        await dm.click('#rc-pieces .rc-reading summary');
+        if (!/1d10/i.test(await dm.textContent('#rc-pieces .rc-reading'))) throw new Error('the piece is not read');
+        await dm.click('#rc-allow-all');
+        if (!(await dm.isChecked(radio('allow')))) throw new Error('Allow all did not tick it');
+        if (await dm.evaluate(() => window.hextable.state.packs?.some((p) => p.id === 'pot'))) throw new Error('ticking let it in');
+        await dm.locator('#rc-allow-all').scrollIntoViewIfNeeded();
+        await fits(dm, '#rc-review');
+        await shot(dm, 'joinchar-allow-phone');
+        await dm.setViewportSize({ width: 1280, height: 800 });
+        await fits(dm, '#rc-review');
+        await shot(dm, 'joinchar-allow-wide');
+        await dm.check('#rc-ack');
+        await dm.click('#rc-accept'); await waitShown(dm, '#rc-review', false);
+        await waitShown(three, '#rc-outcome');
+        const t = await three.textContent('#rc-outcome');
+        if (!/Let in: it plays here/.test(t)) throw new Error(`the outcome says ${t}`);
+        const has = (page) => wait(page, (id) => Object.values(window.hextable.state?.entities ?? {}).some((e) => e.name === 'Wim' && e.spells?.includes(id)), DART.id);
+        await has(dm); await has(three);
+        await openMenu(dm, 'dm'); await dm.click('#pm-open'); await waitShown(dm, '#pm-guests');
+        const g = await dm.textContent('#pm-guests');
+        if (!/Brought by characters/.test(g) || !/Tin Dart/.test(g) || !/with Wim/.test(g)) throw new Error(`the manager says ${g}`);
+        await shot(dm, 'joinchar-guests-wide');
+        await dm.click('#pm .pm-close');
       });
     } finally { for (const c of ctxs) await c.close(); }
   });
