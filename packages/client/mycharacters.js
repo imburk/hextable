@@ -11,7 +11,7 @@ import { openBuild } from './buildsheet.js';
 import { startBar } from './startflow.js';
 import { initImport } from './importfg.js';
 import { historyProblem, verifyChain } from './shared/lineage.js';
-import { parseCharacterFile, coinsProblem, HOMEBREW_CARRY } from './shared/characterfile.js';
+import { parseCharacterFile, coinsProblem, standInsProblem, HOMEBREW_CARRY } from './shared/characterfile.js';
 import { levelMeter, meterModel, drawModel } from './levelmeter.js';
 
 // Where My characters is reached from in the lobby (the party step of a new solo game): the first name of every trail on these pages.
@@ -23,7 +23,7 @@ export const KEY = 'hextable.characters';          // the list, in localStorage
 export const PARTY_KEY = 'hextable.party';          // the lobby's last party: { count, picks }
 export const FORMAT = 'hextable-character';
 export const FILE_EXT = '.hextable-character.json';
-const TOP = ['format', 'v', 'cid', 'sheet', 'born', 'blocks', 'edits', 'keys', 'needs', 'parked', 'coins', 'homebrew'];
+const TOP = ['format', 'v', 'cid', 'sheet', 'born', 'blocks', 'edits', 'keys', 'needs', 'parked', 'coins', 'homebrew', 'standIns'];
 const HOW = ['built', 'imported-fgxml', 'typed', 'pregen', 'table'];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const CID = /^[A-Za-z0-9_-]{16,32}$/;
@@ -70,8 +70,8 @@ export function readSheet(sheet) {
   return lines;
 }
 // A character file for a sheet. `how` is how it came to be; `level` is the level it was created at.
-export function makeFile(sheet, { how = 'built', cid = newCid(), level = levelOf(sheet) } = {}) {
-  return { format: FORMAT, v: 1, cid, sheet: structuredClone(sheet), born: { level, how, by: 'self' }, blocks: [], edits: [], keys: {}, needs: { packs: [{ id: pack.id, version: pack.version }], homebrew: [] }, parked: [] };
+export function makeFile(sheet, { how = 'built', cid = newCid(), level = levelOf(sheet), standIns } = {}) {
+  return { format: FORMAT, v: 1, cid, sheet: structuredClone(sheet), born: { level, how, by: 'self' }, blocks: [], edits: [], keys: {}, needs: { packs: [{ id: pack.id, version: pack.version }], homebrew: [] }, parked: [], ...(standIns?.length && { standIns: structuredClone(standIns) }) };
 }
 // A file that carries homebrew is checked as the server checks one (`parseCharacterFile`): this device's rules do not hold its pieces, so the sheet is not asked
 // to be playable here, only to be a sheet these screens can read. The table it is offered to judges it.
@@ -88,7 +88,7 @@ function carriedProblems(file) {
 // Why a file cannot be kept here or offered to a DM ([] if it can).
 export const fileProblems = (f) => (f.homebrew ? carriedProblems(f) : sheetProblems(f.sheet));
 // What a file holds besides the sheet and its record, which every copy of it keeps.
-const held = (f) => structuredClone({ ...(f.coins !== undefined && { coins: f.coins }), ...(f.homebrew !== undefined && { homebrew: f.homebrew, needs: f.needs }) });
+const held = (f) => structuredClone({ ...(f.coins !== undefined && { coins: f.coins }), ...(f.homebrew !== undefined && { homebrew: f.homebrew, needs: f.needs }), ...(f.standIns !== undefined && { standIns: f.standIns }) });
 // The level meter's model of a file whose sheet may not be judged by these rules: what the sheet has wrong is not said as the history not adding up.
 export const meterApart = (file) => verifyChain(file).then((r) => meterModel(file, { ...r, consistent: r.consistent || r.problems.every((p) => p.startsWith('The sheet cannot be played here')) }));
 
@@ -114,6 +114,7 @@ export function parseFile(text) {
   if (!isObj(o.sheet)) bad.push('It has no sheet.');
   else if (o.homebrew === undefined) for (const p of sheetProblems(o.sheet).slice(0, 4)) bad.push(`The sheet cannot be played: ${p}`);
   if (o.coins !== undefined && coinsProblem(o.coins)) bad.push(coinsProblem(o.coins));
+  if (o.standIns !== undefined && standInsProblem(o.standIns)) bad.push(standInsProblem(o.standIns));
   const b = o.born;
   if (!isObj(b) || !Number.isInteger(b.level) || b.level < LIMITS.levelMin || b.level > LIMITS.levelMax || !HOW.includes(b.how) || !['self', 'table'].includes(b.by)) bad.push('Its "born" record (the level it was created at, and how) is missing or wrong.');
   const edits = [];
@@ -133,6 +134,7 @@ export function parseFile(text) {
   if (signed) { file.blocks = structuredClone(blocks); file.keys = structuredClone(keys); file.born.by = b.by; }
   file.edits = edits.slice(-LIMITS.edits);
   if (o.coins !== undefined) file.coins = structuredClone(o.coins);
+  if (o.standIns?.length) file.standIns = structuredClone(o.standIns);
   if (o.homebrew !== undefined) {
     Object.assign(file, structuredClone({ homebrew: o.homebrew, needs: o.needs }));
     const why = carriedProblems(file);
@@ -324,10 +326,10 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
   let notes = [], renaming = null;
   // Bring a character, route three (#783): read a Fantasy Grounds file on this device with the importer and its review; on confirm the sheet is kept here and offered.
   const FG = initImport({ act: () => {}, toast, getState: () => null, getSelected: () => null, id: 'fgi-bring' });
-  function keepAndOffer(sheet) {
+  function keepAndOffer(sheet, standIns) {
     const bad = sheetProblems(sheet)[0];
     if (bad) return `This sheet cannot be played here: ${bad}`;
-    const file = makeFile(sheet, { how: 'imported-fgxml' });
+    const file = makeFile(sheet, { how: 'imported-fgxml', standIns });
     if (list.length < LIMITS.saved) {
       if (!commit(addFile(list, file))) return msg;
       drawParty();
@@ -336,11 +338,11 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
     return '';
   }
   // With no table (#1943): the same importer, and the character lands in the list as one made here does; nothing is offered.
-  function keepOnly(sheet) {
+  function keepOnly(sheet, standIns) {
     const bad = sheetProblems(sheet)[0];
     if (bad) return `This sheet cannot be played here: ${bad}`;
     if (list.length >= LIMITS.saved) return `This browser keeps ${LIMITS.saved} characters. Delete one to make room.`;
-    if (!commit(addFile(list, makeFile(sheet, { how: 'imported-fgxml' })))) return msg;
+    if (!commit(addFile(list, makeFile(sheet, { how: 'imported-fgxml', standIns })))) return msg;
     msg = `${sheet.name} was imported from Fantasy Grounds.`; notes = []; drawParty(); drawManager();
     return '';
   }

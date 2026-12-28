@@ -170,3 +170,13 @@ test('a file with coins or carried homebrew comes in, is kept, copied and export
   assert.equal(M.parseFile(JSON.stringify({ ...carried, sheet: { ...carried.sheet, name: '' } })).ok, false);
   assert.equal(M.pickProblem(`mine:${carried.cid}`, [carried]) === '', false, 'not for a solo party');
 });
+
+test('what an import stood in for is kept in the file, read back, and goes with a copy (#2267)', () => {
+  const standIns = [{ what: 'subclass', name: 'Court of Tin', id: 'champion', class: 'fighter' }];
+  const f = M.makeFile(base, { how: 'imported-fgxml', standIns }), r = M.parseFile(M.fileText(f));
+  assert.ok(r.ok, r.problems.join()); assert.deepEqual(r.file.standIns, standIns);
+  assert.ok(parseCharacterFile(M.fileText(f)).ok, 'and the server reads it');
+  assert.deepEqual(M.duplicateFile([f], f.cid).list[1].standIns, standIns);
+  assert.equal('standIns' in M.makeFile(base), false);
+  assert.equal(M.parseFile(M.fileText({ ...f, standIns: [{ what: 'feat', name: 'x' }] })).ok, false);
+});

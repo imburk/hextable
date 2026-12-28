@@ -18,13 +18,17 @@ export const CARRY_KINDS = Object.freeze({ spells: 'spells', items: 'items', wea
 export const HOMEBREW_CARRY = Object.freeze({ fileBytes: 192 * 1024, bundleBytes: 96 * 1024, entries: 48, problems: 10 });
 // `bytes` is everything but the bundle. `coin` is the most of one kind of coin.
 export const FILE_LIMITS = Object.freeze({ bytes: 96 * 1024, sheet: 20000, edits: 200, editFields: 30, packs: 8, homebrew: 200, parked: 200, coin: 10000000 });
+// What a Fantasy Grounds import had to stand in for (#2267): { what, name (on the sheet, '' when it names none), id (the stand-in's; none when nothing stands in), class }.
+// It is the file's word and proves nothing: compat.js says only what the sheet itself bears out, and only as text.
+export const STAND_IN_LIMITS = Object.freeze({ count: 16, name: 60 });
+export const STAND_IN_KINDS = Object.freeze(['subclass', 'species', 'lineage']);
 export const PARKED_KINDS = Object.freeze(['spell', 'item', 'weapon', 'armour', 'feat', 'subclass', 'species', 'companion', 'coins']);
 // How long a sheet's lists may be, checked before anything works through the sheet: no character needs more, and what a table works out about a sheet costs
 // more than its length. `nodes` counts every field and list entry there is in it.
 export const SHEET_SHAPE = Object.freeze({ classes: 12, list: 100, book: 300, nodes: 1500 });
 export const TABLE_PACK_ONLY = 'that belongs in a table pack, ask the DM to add it';
 
-const TOP = ['format', 'v', 'cid', 'sheet', 'born', 'blocks', 'edits', 'keys', 'needs', 'parked', 'coins', 'homebrew'];
+const TOP = ['format', 'v', 'cid', 'sheet', 'born', 'blocks', 'edits', 'keys', 'needs', 'parked', 'coins', 'homebrew', 'standIns'];
 const PACK = /^[a-z0-9]+(-[a-z0-9]+)*$/, HASH = /^[0-9a-f]{64}$/;
 const isRec = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const whole = (v, a, b) => Number.isSafeInteger(v) && v >= a && v <= b;
@@ -47,6 +51,13 @@ export function coinsProblem(c) {
 }
 const isParked = (p) => isRec(p) && (p.kind === 'coins' ? only(p, ['kind', 'coins']) && coinsProblem(p.coins) === null
   : PARKED_KINDS.includes(p.kind) && only(p, ['kind', 'id', 'name']) && kebab(p.id, 120) && isName(p.name));
+
+// A name off somebody's sheet, made fit to keep and to show: no control or direction characters, one space between words, cut short.
+export const standInName = (x) => Array.from(String(x ?? '').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim()).slice(0, STAND_IN_LIMITS.name).join('').trim();
+const isStandIn = (x) => only(x, ['what', 'name', 'id', 'class']) && STAND_IN_KINDS.includes(x.what) && typeof x.name === 'string' && x.name === standInName(x.name)
+  && (x.id === undefined ? x.what === 'species' : kebab(x.id, 120)) && (x.what === 'subclass' ? kebab(x.class, 40) : x.class === undefined);
+export const standInsProblem = (list) => (Array.isArray(list) && list.length <= STAND_IN_LIMITS.count && list.every(isStandIn) ? null
+  : `What it stands in for is not a list of ${STAND_IN_LIMITS.count} or fewer { what, name, id?, class? }.`);
 
 function shapeProblem(sheet) {
   const stack = [['', sheet]];
@@ -116,6 +127,7 @@ function fileProblems(o) {
     || new Set(n.homebrew.map((p) => p.id)).size !== n.homebrew.length) say('What it needs is not { packs: [{ id, version }], homebrew: [{ id, pack, hash }] }, each homebrew id once.');
   if (!Array.isArray(o.parked) || o.parked.length > FILE_LIMITS.parked || !o.parked.every(isParked)) say('What it left aside (parked) is not a list of { kind, id, name } and { kind: "coins", coins }.');
   if (o.coins !== undefined) { const c = coinsProblem(o.coins); if (c) say(c); }
+  if (o.standIns !== undefined && standInsProblem(o.standIns)) say(standInsProblem(o.standIns));
   if (homebrew !== undefined) bad.push(...bundleProblems(homebrew));
   return bad;
 }
@@ -131,10 +143,10 @@ export function parseCharacterFile(text) {
   try { const bad = fileProblems(o); return bad.length ? refused(bad) : { ok: true, problems: [], file: o }; } catch { return refused(['That file could not be read.']); }
 }
 // A file from its parts; what is left out is empty. { ok, problems, file }, the file a copy of its own.
-export function characterFile({ cid, sheet, born, blocks = [], edits = [], keys = {}, needs = { packs: [], homebrew: [] }, parked = [], coins, bundle }) {
+export function characterFile({ cid, sheet, born, blocks = [], edits = [], keys = {}, needs = { packs: [], homebrew: [] }, parked = [], coins, bundle, standIns }) {
   let text;
   try {
-    text = JSON.stringify({ format: CHARACTER_FORMAT, v: 1, cid, sheet, born, blocks, edits, keys, needs, parked, ...(coins !== undefined ? { coins } : {}), ...(bundle !== undefined ? { homebrew: { bundle } } : {}) });
+    text = JSON.stringify({ format: CHARACTER_FORMAT, v: 1, cid, sheet, born, blocks, edits, keys, needs, parked, ...(coins !== undefined ? { coins } : {}), ...(bundle !== undefined ? { homebrew: { bundle } } : {}), ...(standIns !== undefined ? { standIns } : {}) });
   } catch { return refused(['That is not plain data.']); }
   return parseCharacterFile(text);
 }
