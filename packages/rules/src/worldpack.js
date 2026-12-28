@@ -22,7 +22,7 @@ import { MONSTERS } from './content/index.js';
 import { STOCK_MAPS } from './content/maps/index.js';
 import { assetRefs } from './handouts.js';
 import { translate } from './known.js';
-import { idFrom, moduleOfId } from './places.js';
+import { PREPARED, idFrom, moduleOfId } from './places.js';
 
 // The limits **(design choice)** (Decision 2): 4 MB as JSON, pictures included; 300 places; 60 battle maps; 100 pins a
 // place; 500 routes; 50 encounter tables of up to 100 rows; places nest 8 deep; names 60 letters; texts 1,500 letters.
@@ -715,8 +715,10 @@ export function fillMap(s, a, stored, role = 'dm') {
 // prepared as `fillMap` prepares one for a first `goTo`: the same test of what is kept, gone or made at the table, and a copy the
 // engine may keep. `undefined` where the pack has none or the place is in play or parked. Pure: the table server and the solo
 // transport each lend `(id) => nodeMapOf(state, id, stored)` as `ctx.nodeMap`.
+// A module's prepared map is lent the same way, under `prepared:<alias>/<map>` (places.js `foldParked`; adventure.js `atlasFor` gives `stored.prepared`).
 export function nodeMapOf(s, id, stored) {
   if (typeof id !== 'string') return undefined;
+  if (id.startsWith(PREPARED)) { const from = id.slice(PREPARED.length); return stored?.prepared && own(stored.prepared, from) ? structuredClone(stored.prepared[from]) : undefined; }
   const { key } = needsMap(s, { type: 'goTo', node: id }, stored);
   return key ? structuredClone(stored.maps[key]) : undefined;
 }

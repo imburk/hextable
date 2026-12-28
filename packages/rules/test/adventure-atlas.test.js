@@ -9,6 +9,9 @@ import { atlasFor, atlasJoin, fillStage, linkRoutes, lintAdventure, moduleRecord
 import { apply } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
 import { view } from "../src/view.js";
+import { gridOf } from "../src/grid.js";
+import { migrate } from "../src/migrate.js";
+import { foldParked, PREPARED, unfold } from "../src/places.js";
 import { fillMap, indexOf, indexProblem, loadWorld, nodeMapOf, storedWorld, worldFile } from "../src/worldpack.js";
 import { riverPack } from "./fixtures/world-pack.js";
 
@@ -48,9 +51,9 @@ const no = (s, a, ctx = DM) => { const was = JSON.stringify(s), r = apply(s, a, 
 const lint = (u, opts = {}) => lintAdventure(u, { found: u.found, atlas: true, ...opts });
 // The table's side, as the server does it: its copies of the modules, the join, and the fill.
 const copy = (u) => ({ manifest: u.manifest, data: rewriteAssets(u.data, { "a-gate": "tablefile-gate-0001", "a-oswin": "tablefile-oswin-001" }).data });
-function table() {
-  const mods = { "flooded-mill": copy(mill()) };
-  const s = startAdventure(mill(), 3, { hash: HASH, atlas: true, assets: { "a-gate": "tablefile-gate-0001", "a-oswin": "tablefile-oswin-001" } });
+function table(f) {
+  const mods = { "flooded-mill": copy(mill(f)) };
+  const s = startAdventure(mill(f), 3, { hash: HASH, atlas: true, assets: { "a-gate": "tablefile-gate-0001", "a-oswin": "tablefile-oswin-001" } });
   const ctx = () => ({ ...DM, nodeMap: (id) => nodeMapOf(s, id, atlasFor(null, mods, s.campaign)) });
   const act = (a) => apply(s, fillStage(s, mods, fillMap(s, a, atlasFor(null, mods, s.campaign, { prepared: a.type === "resetPlace" || a.stale === "reset" }))), ctx());
   const add = (alias, u, hash) => { ok(s, { type: "campaign", add: moduleRecord(alias, u, hash) }, TABLE); mods[alias] = copy(u); return ok(s, atlasJoin(alias, mods, s.campaign), TABLE); };
@@ -289,4 +292,127 @@ test("a game with no module's world is as it was", () => {
   const plain = startAdventure(mill(), 3, { hash: HASH });
   assert.equal(plain.world ?? null, null, "a game that is not given the atlas does not join it");
   assert.equal(plain.place ?? null, null);
+});
+
+// DEBT T465 (1): a parked module map is kept as the table's changes to the module's map.
+const YARD = "flooded-mill/mill-yard";
+const lent = (t) => (id) => nodeMapOf(t.s, id, atlasFor(null, t.mods, t.s.campaign));
+function left(how = () => {}) {
+  const t = table();
+  t.add("drowned-chapel", chapel(), HASH2);
+  how(t);
+  const was = JSON.stringify(t.s.map);
+  t.must({ type: "loadMap", node: "drowned-chapel/chapel-steps" });
+  return { ...t, was, base: () => lent(t)(`${PREPARED}flooded-mill/mill`) };
+}
+
+test("a parked module map is kept as the table's changes, and comes back exactly as it was left", () => {
+  const t = left(({ s }) => { s.map.regions[0].revealed = !s.map.regions[0].revealed; });
+  const map = t.s.parked[YARD].map;
+  assert.deepEqual([map.folded, map.from, map.name, map.edition, map.levels], [true, "flooded-mill/mill", JSON.parse(t.was).name, 1, []]);
+  assert.ok(JSON.stringify(map).length < t.was.length / 2);
+  assert.equal(JSON.stringify(unfold(map, t.base())), t.was);
+  assert.equal(t.base().from, undefined, "what is lent is the module's own, without the table's changes");
+  assert.ok(!JSON.stringify(view(t.s, { role: "player", userId: "pat" })).includes("folded"), "a player is sent nothing of it");
+  // The place cap and the party's way back are as for a whole map.
+  t.must({ type: "goTo", node: YARD });
+  assert.deepEqual(t.s.map.levels.map((l) => Object.keys(l.tiles).length), JSON.parse(t.was).levels.map((l) => Object.keys(l.tiles).length));
+  assert.equal(t.s.map.regions[0].revealed, JSON.parse(t.was).regions[0].revealed);
+  assert.equal(t.s.parked["drowned-chapel/chapel-steps"].map.folded, true);
+});
+
+test("a module whose file is not at hand does not lose the place", () => {
+  // Lost before the party leaves: the whole map is kept.
+  const whole = table();
+  whole.add("drowned-chapel", chapel(), HASH2);
+  delete whole.mods["flooded-mill"];
+  whole.must({ type: "loadMap", node: "drowned-chapel/chapel-steps" });
+  assert.ok(whole.s.parked[YARD].map.levels.length > 0 && !whole.s.parked[YARD].map.folded);
+  // Lost after: the changes stay, going there is refused and changes nothing, and the file back is the map back.
+  const t = left(), mine = t.mods["flooded-mill"];
+  delete t.mods["flooded-mill"];
+  const was = JSON.stringify(t.s), r = t.act({ type: "goTo", node: YARD });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /add the module again first/);
+  assert.equal(JSON.stringify(t.s), was);
+  // A saved game keeps the folded map as it is through migrate().
+  const saved = migrate(structuredClone({ ...t.s, version: 39 }));
+  assert.deepEqual(saved.parked[YARD].map, t.s.parked[YARD].map);
+  t.mods["flooded-mill"] = mine;
+  t.must({ type: "goTo", node: YARD });
+});
+
+test("a saved game with a whole parked map still loads, and is folded when the party next travels", () => {
+  const t = left();
+  t.s.parked[YARD].map = unfold(t.s.parked[YARD].map, t.base());
+  t.s.version = 39;
+  migrate(t.s);
+  assert.ok(t.s.parked[YARD].map.levels.length > 0 && !t.s.parked[YARD].map.folded, "loaded whole, as saved");
+  t.must({ type: "loadMap", node: "flooded-mill/smugglers-cave" });
+  assert.equal(t.s.parked[YARD].map.folded, true);
+});
+
+test("a map something is read from or changed on while it lies there is kept whole", () => {
+  const t = left(), map = unfold(t.s.parked[YARD].map, t.base());
+  for (const [what, hold] of [["a lasting effect", (rec) => { rec.effects = [{ id: "fx1", parts: [] }]; }], ["a portal", (rec) => { rec.map.objects[0].portal = { fx: "fx1" }; }]]) {
+    const s = structuredClone(t.s);
+    s.parked[YARD].map = structuredClone(map);
+    hold(s.parked[YARD]);
+    foldParked(s, () => t.base());
+    assert.ok(!s.parked[YARD].map.folded, what);
+  }
+});
+
+test("an edition update makes the folded places whole first, and is refused without the old edition's maps", () => {
+  const t = left(), update = { type: "campaign", update: { ...moduleRecord("flooded-mill", mill((_d, m) => { m.module.version = 2; }), "c".repeat(64)) } };
+  assert.match(no(t.s, update, TABLE), /add that edition again first/);
+  ok(t.s, update, { ...TABLE, nodeMap: lent(t) });
+  assert.equal(JSON.stringify(t.s.parked[YARD].map), t.was);
+});
+
+test("what a Begin kept of a map is let go once the atlas keeps the place", () => {
+  const t = table(), { s } = t;
+  s.campaign.modules["flooded-mill"].delta.maps.mill = { edition: 1, ops: [] };
+  t.add("drowned-chapel", chapel(), HASH2);
+  assert.ok(s.campaign.modules["flooded-mill"].delta.maps.mill, "kept while the map is in play");
+  t.must({ type: "loadMap", node: "drowned-chapel/chapel-steps" });
+  assert.deepEqual(s.campaign.modules["flooded-mill"].delta.maps, {});
+});
+
+// A mill with a permanent circle beside the party's first start, the party gone on to the chapel, and the wizard able to come back by spell.
+function circled() {
+  const t = table((d) => {
+    const m = d.maps.mill, at = m.starts[0];
+    m.objects.push({ id: "ring", def: "teleportation-circle", at: { q: at.q, r: at.r }, level: at.level ?? m.levels[0].id, state: "inscribed" });
+    m.entries = [...(m.entries ?? []), { id: "circle", name: "The circle", kind: "circle", object: "ring" }];
+    m.starts.push({ ...at, entry: "circle" });
+  });
+  // A module's map may give a circle no sigil (the map linter refuses one), so the test writes it on the atlas's own entry.
+  t.s.world.nodes[YARD].entries.find((en) => en.id === "circle").sigil = "Sun over wave";
+  t.add("drowned-chapel", chapel(), HASH2);
+  t.must({ type: "loadMap", node: "drowned-chapel/chapel-steps" });
+  assert.equal(t.s.parked[YARD].map.folded, true, "a place with a circle is folded like any other");
+  Object.assign(t.s.entities.wizard, { level: 9, slots: { 5: 2, 7: 2 }, slotsMax: { 5: 2, 7: 2 }, spells: ["teleport", "teleportation-circle"] });
+  t.must({ type: "setting", key: "autoEngage", value: false });
+  t.must({ type: "sigil", who: "wizard", node: YARD, entry: "circle" });
+  return t;
+}
+
+test("a party Teleport into a folded place is lent its map and arrives", () => {
+  const t = circled(), { s } = t;
+  const r = t.must({ type: "cast", actor: "wizard", spell: "teleport", slot: 7, node: YARD, entry: "circle", targets: Object.keys(s.entities).filter((id) => id !== "wizard" && s.entities[id].side === "party") });
+  assert.equal(s.place, YARD, JSON.stringify(r.events.filter((e) => e.type === "manual")));
+  assert.ok(s.map.levels.length > 0 && s.map.objects.some((o) => o.id === "ring"));
+  assert.equal(s.parked["drowned-chapel/chapel-steps"].map.folded, true);
+});
+
+test("a step into a Teleportation Circle portal takes the party into a folded place", () => {
+  const t = circled(), { s } = t;
+  const at = s.entities.wizard.pos;
+  const cell = gridOf(s.map).neighbors(at).find((h) => apply(structuredClone(s), { type: "cast", actor: "wizard", spell: "teleportation-circle", slot: 5, node: YARD, entry: "circle", at: { q: h.q, r: h.r } }, DM).ok
+    && !Object.values(s.entities).some((e) => e.pos.q === h.q && e.pos.r === h.r));
+  t.must({ type: "cast", actor: "wizard", spell: "teleportation-circle", slot: 5, node: YARD, entry: "circle", at: { q: cell.q, r: cell.r } });
+  const r = t.must({ type: "move", actor: "wizard", to: { q: cell.q, r: cell.r } });
+  assert.equal(s.place, YARD, JSON.stringify(r.events.filter((e) => e.type === "manual")));
+  assert.ok(s.entities.wizard && s.map.levels.length > 0);
 });

@@ -20,7 +20,7 @@ import { derive, switchUse } from './derive.js';
 import { defaultHands, looseOf } from './weapons.js';
 import { blockCasts, freshLegend } from './engine/sheets.js';
 
-export const VERSION = 39;
+export const VERSION = 40;
 
 export function migrate(state) {
   if (!state || typeof state !== 'object' || !state.entities) return state;
@@ -33,9 +33,11 @@ export function migrate(state) {
     if (!isRec(state.parked)) { if (state.parked !== null) lost.push('(the list of parked places)'); state.parked = {}; }
     for (const [k, r] of Object.entries(state.parked)) {
       if (!(isRec(r) && isRec(r.map) && isRec(r.entities) && Object.values(r.entities).every(isRec) && (r.effects === undefined || Array.isArray(r.effects)) && Number.isFinite(r.since))) { delete state.parked[k]; lost.push(k); continue; }
-      const place = { version: state.version, entities: r.entities, effects: r.effects ?? [], encounter: null, map: r.map };
+      // A module's map kept as its changes (version 40) is no map document: it is left as it is, and the module's map is brought up to date as it is read (places.js, `unfold`).
+      const folded = r.map.folded === true;
+      const place = { version: state.version, entities: r.entities, effects: r.effects ?? [], encounter: null, ...(folded ? {} : { map: r.map }) };
       migrate(place);
-      Object.assign(r, { map: place.map, entities: place.entities, effects: place.effects });
+      Object.assign(r, { ...(folded ? {} : { map: place.map }), entities: place.entities, effects: place.effects });
     }
     if (lost.length && Array.isArray(state.timeline)) {
       state.timeline.push({ t: Number.isFinite(state.clock) ? state.clock : 0, type: 'manual', actor: null, name: 'Places', partial: true,
@@ -328,6 +330,8 @@ export function migrate(state) {
   // Version 39: outside dice (docs/specs/outside-dice.md, X8). A table may carry the four rules (`outsideDice`, `outsideWait`, `outsideLapse`, `outsideCheck`; absent means the first value),
   // a creature `dice: { kinds }`, and `pending` a question of `kind: 'dice'` with dice answers. Nothing is rewritten in a saved state: a question with no `kind` is a reaction, as every
   // older one is. The version goes up so that an older server refuses a table that waits for dice it cannot ask for.
+  // Version 40: a module's parked map may be kept as its changes against the module's map (`map.folded`; places.js, DEBT T465 (1)). Nothing is rewritten: a parked map saved whole is
+  // read as it is, and is folded when the party next travels. The version goes up so that an older server refuses a table it could not read the places of.
   if (!(state.version >= VERSION)) state.version = VERSION;
   for (const e of Object.values(state.entities)) {
     if (Array.isArray(e.spells)) e.spells = e.spells.map((id) => SPELL_IDS[id] ?? id);

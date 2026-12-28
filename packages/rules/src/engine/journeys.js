@@ -95,7 +95,7 @@ const notReset = (a) => a.stale !== 'reset' || fail('Put the place back as prepa
 function arriveNow(s, a, ctx, ev, how) {
   const ids = [...onTheWay(s)], j = closeJourney(s, ev), aboard = s.place !== ROAD ? s.place : null, { node, pin = null, entry = null } = j.to;
   staleCheck(s, ev);                                      // a place that went stale while they travelled is asked about before they come to it, as any is
-  arrive(s, { stale: a.stale, map: lent(s, node, ctx) }, ev, { to: node, ids, pin, entry, named: spotOf(s, routeOf(s, j.route), j.dir, j.to) });
+  arrive(s, { stale: a.stale, map: lent(s, node, ctx) }, ev, { to: node, ids, pin, entry, ctx, named: spotOf(s, routeOf(s, j.route), j.dir, j.to) });
   if (aboard && parkedOf(s, aboard)) s.parked[aboard].at = node;      // the vessel lies where it brought them (Decision 8)
   routeKnown(s, { route: j.route });                      // travelled, so known (Decision 12)
   ev.push({ type: 'journeyEnded', route: j.route, how });
@@ -232,8 +232,8 @@ export const handlers = {
     if (vessel) {
       isBattle(vessel) || fail(`${placeName(s, r.aboard)} is not a vessel with a map.`);
       r.aboard !== s.place || fail(`The table is already aboard ${placeName(s, r.aboard)}.`);
-      arrive(s, { stale: a.stale, map: lent(s, r.aboard, ctx) }, ev, { to: r.aboard, ids: [...going] });
-    } else arrive(s, {}, ev, { to: ROAD, ids: [...going], road: true });
+      arrive(s, { stale: a.stale, map: lent(s, r.aboard, ctx) }, ev, { to: r.aboard, ids: [...going], ctx });
+    } else arrive(s, {}, ev, { to: ROAD, ids: [...going], road: true, ctx });
     if (s.world.walked) { for (const id of going) delete s.world.walked[id]; if (!Object.keys(s.world.walked).length) delete s.world.walked; }
     s.journey = { dir, route: r.id, to: end, travellers: [...going], pace, mph, total, done: 0, today, limit, told: false, stopped: null, halt: null, next: nextCheck(r, 0), found: null, wayside: null };
     s.journey.travellers = [...onTheWay(s)];              // and any of the party who were aboard already
@@ -364,7 +364,7 @@ export const handlers = {
     if (j.wayside) {
       const { from, scene } = j, site = nodeOf(s, j.wayside), ids = [...onTheWay(s)];
       if (a.keep && site) keepSite(s, site);
-      arrive(s, from === ROAD ? {} : { stale: a.stale }, ev, { to: from, ids, road: from === ROAD, wayside: true, drop: !a.keep });
+      arrive(s, from === ROAD ? {} : { stale: a.stale }, ev, { to: from, ids, road: from === ROAD, wayside: true, drop: !a.keep, ctx });
       if (from === ROAD && scene) { s.scene = scene; if (scene.open) ev.push({ type: 'sceneStart', scene: scene.id, title: scene.title }); }
       j.wayside = null; delete j.from; delete j.scene;
     } else {

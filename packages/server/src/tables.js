@@ -26,8 +26,8 @@ import { HOMEBREW_LIMITS } from "../../rules/src/content/schema.js";
 import { assetRefs } from "../../rules/src/handouts.js";
 import { exportFirst, fillMap, indexOf, nodeMapOf, loadWorld, picturesShown, storedWorld, WORLD_LIMITS, worldPictures, worldSummary } from "../../rules/src/worldpack.js";
 import { atlasFor, atlasJoin, budget, canonical, fillStage, lintAdventure, moduleRecord, packVersionNotes, rebase, rebaseOnto, refusal, rewriteAssets } from "../../rules/src/adventure.js";
-import { diffMap, lintMap, MAP_LIMITS, migrateMap } from "../../rules/src/map.js";
-import { ROAD, TRAVEL_LIMITS } from "../../rules/src/places.js";
+import { diffMap, lintMap, MAP_LIMITS, mapDeltaShape, migrateMap } from "../../rules/src/map.js";
+import { isFolded, unfold, ROAD, TRAVEL_LIMITS } from "../../rules/src/places.js";
 import { SIZES } from "../../rules/src/content/sizes.js";
 import { LIMIT_MESSAGE } from "./limits.js";
 import { cleanLabel, dropDangling, readPictures, rewriteIds, sentences, weigh, worldPack } from "./table-import.js";
@@ -1649,6 +1649,13 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       try { rec.delta.maps[fm] = { edition: rec.version, ...diffMap(migrateMap(structuredClone(copy.data.maps[fm])), state.map) }; }
       catch (err) { console.error(`Table ${t.code}: the delta of the map in play could not be taken for its export: ${err.message}`); }
     }
+    // A parked place kept as changes to a module's map (A11) goes out whole, so that the file is read without the module. One whose module's file is lost goes as it is.
+    for (const r of Object.values(state.parked ?? {})) {
+      if (!isFolded(r?.map)) continue;
+      const [a, m] = r.map.from.split("/"), f = copies.get(a);
+      const whole = isRecord(f?.data?.maps?.[m]) && state.campaign.modules[a]?.version === r.map.edition ? unfold(r.map, migrateMap(structuredClone(f.data.maps[m]))) : null;
+      if (whole) r.map = whole;
+    }
     const modules = c.order.map((alias) => {
       const r = c.modules[alias], f = copies.get(alias);
       return { alias, id: r?.id, version: r?.version, hash: r?.hash, pictures: f ? Object.values(f.manifest.pictures ?? {}).map((l) => l?.sha256).filter((x) => typeof x === "string") : null };
@@ -1699,7 +1706,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       // What every creature has once migrated (sheets.js `makeEntity`) and a rest or a cast reads without asking.
       for (const place of [t.state, ...Object.values(t.state.parked ?? {})]) for (const e of Object.values(place?.entities ?? {})) if (e.side === "party" && !(isRecord(e.uses) && Array.isArray(e.spells))) return SAVED_NOT_CARRIED;
       // Every map the game holds is read by the rules as a map that passed the linter: the live one and each parked place's.
-      const maps = [["the map", t.state.map], ...Object.entries(t.state.parked ?? {}).map(([id, r]) => [`the parked place ${cleanLabel(id, 40, "?")}`, r?.map])];
+      const maps = [["the map", t.state.map], ...Object.entries(t.state.parked ?? {}).filter(([, r]) => !(isFolded(r?.map) && typeof r.map.from === "string" && typeof r.map.name === "string" && mapDeltaShape({ ops: r.map.ops }) === null)).map(([id, r]) => [`the parked place ${cleanLabel(id, 40, "?")}`, r?.map])];
       for (const [where, map] of maps) {
         const problems = step(() => scoped(t, () => lintMap(map)));
         if (problems.length) return `The map in this file is not one this game can play (${where}): ${cleanLabel(problems[0], 200)} Nothing was made.`;
@@ -1916,7 +1923,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     // A module whose file was lost and is back joins again too: the routes between it and the other modules could not be worked out without its file.
     const joins = isRecord(data.world) || Object.hasOwn(t.state.world?.atlases ?? {}, alias);
     const withIt = joins ? { ...moduleData(t), [alias]: { manifest: stored.manifest, data } } : null;
-    const tableCtx = { ...SERVER_CTX, userId: me.id };
+    // `nodeMap`: an edition update makes whole the places kept as changes to the old edition's maps, which `copies` still holds here.
+    const tableCtx = { ...SERVER_CTX, userId: me.id, nodeMap: (id) => nodeMapOf(t.state, id, atlasOf(t)) };
     if (joins) {
       let r;
       try {

@@ -161,7 +161,7 @@ function through(s, ev, fx, ids, party, ctx) {
   try {
     if (party) {
       const need = isBattle(nodeOf(s, to)) && !parkedOf(s, to), map = need && typeof ctx?.nodeMap === 'function' ? ctx.nodeMap(to) : undefined;
-      arrive(s, map === undefined ? {} : { map }, ev, { to, ids, entry: fx.portal.entry, portal: true });
+      arrive(s, map === undefined ? {} : { map }, ev, { to, ids, entry: fx.portal.entry, portal: true, ctx });
     } else {
       const need = isBattle(nodeOf(s, to)) && !parkedOf(s, to) && to !== s.place, map = need && typeof ctx?.nodeMap === 'function' ? ctx.nodeMap(to) : undefined;
       placeIn(s, { who: ids, node: to, entry: fx.portal.entry }, ctx, ev, map === undefined ? {} : { map });
