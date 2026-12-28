@@ -162,6 +162,7 @@ test('#2268: an option that would not change the attack is not the highlighted b
   const take = (html) => /<button[^>]*data-take="shield"[^>]*>/.exec(html)[0];
   assert.match(take(draw(23)), / data-still="1"/);
   assert.doesNotMatch(draw(23), /rp-main/);
+  assert.match(readFileSync(join(here, '../reactionprompt.js'), 'utf8'), /querySelector\('\.rp-take\[data-still\]'\) \? '\.rp-card' : '\.rp-take, \.rp-no'/, 'and neither is given the focus ring');
   assert.doesNotMatch(take(draw(22)), /data-still|rp-plain/);
   assert.match(readFileSync(join(here, '../reactionprompt.css'), 'utf8'), /\.rp-take\[data-still\] \{ background: transparent;/);
 });

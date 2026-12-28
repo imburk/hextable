@@ -214,7 +214,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
 
   // Every question is one compact card at the foot of the screen (#1824; the question after a hit began it, #1819): the map stays in view, the choices (`body`) scroll inside the card when they are
   // many, and the refusal, whatever else is in `foot`, and the engine's refusal of an answer never scroll away. `cls` names the kind of card.
-  const sheet = (cls, head, body, foot) => `<div class="rp-card ${cls}" role="alertdialog" aria-modal="false" aria-labelledby="rp-title" aria-describedby="rp-why">
+  const sheet = (cls, head, body, foot) => `<div class="rp-card ${cls}" tabindex="-1" role="alertdialog" aria-modal="false" aria-labelledby="rp-title" aria-describedby="rp-why">
       <div class="rp-body">${head}${body}</div>
       <div class="rp-foot">${foot}<p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div></div>`;
 
@@ -362,7 +362,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     modal.innerHTML = card(q, nameOf(q.reactor) ?? 'A creature', dm);
     hush(dm);      // a hint toast left over from the aim would stand over the card (#1824); a refusal of the answer is the card's own
     if (k !== broughtFor) { broughtFor = k; const id = askedAbout(q, st); if (id) bring(id, (modal.querySelector('.rp-card')?.offsetHeight ?? 0) + 16); }
-    if (!again) { if (!dm) (modal.querySelector('.rp-main') ?? modal.querySelector('.rp-take, .rp-no'))?.focus({ preventScroll: true }); }
+    if (!again) { if (!dm) (modal.querySelector('.rp-main') ?? modal.querySelector(modal.querySelector('.rp-take[data-still]') ? '.rp-card' : '.rp-take, .rp-no'))?.focus({ preventScroll: true }); }
     else if (focused !== null && focused !== undefined) modal.querySelector(`[data-take="${CSS.escape(focused)}"],[data-slot="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
 

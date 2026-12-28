@@ -15,6 +15,7 @@
 .rp-card .rp-no { width: 100%; min-height: 52px; font-size: 16px; }
 /* #1908: where no option can turn the hit (a critical hit), "Do not react" is the main button and the option a plain one. */
 .rp-card .rp-take.rp-plain { background: transparent; color: inherit; border-color: var(--line); font-weight: 500; }
+.rp-card:focus { outline: none; }       /* #2268: it takes the focus where no button is the main answer */
 .rp-card .rp-take[data-still] { background: transparent; color: inherit; border-color: var(--line); font-weight: 500; }
 .rp-card .rp-no.rp-main { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 /* #2247: whether the option turns this hit, a line of its own in ordinary ink (the row `.rp-diff` has). */
