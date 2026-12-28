@@ -194,10 +194,12 @@ export function factsOf(creature) {
 }
 // What a block's `head` says of a creature with a sheet. The sheet is hashed as a file would carry it (through JSON).
 export const headOf = (creature) => ({ level: levelOf(creature.sheet), xp: xpOf(creature), sheetHash: sheetHash(JSON.parse(JSON.stringify(creature.sheet))) });
-// The entry for a character that leaves. What leaves with it and what stays is the send-off's to say (stage P9): here it takes what it holds.
+// The entry for a character that leaves. The creature is as it leaves: a send-off (stage P9) hands over the leaving copy, with `leaving` naming what stayed
+// behind and whether a piece of it is a stand-in; without one it takes what it holds.
 export function leftEntry(creature) {
   const s = creature.sheet, kept = (Array.isArray(s.items) ? s.items : []).map((x) => x?.item).filter(isId).slice(0, 60);
-  return { kind: 'left', level: levelOf(s), xp: xpOf(creature), coins: Math.min(Math.max(0, Math.trunc(purseCp(creature.coins)) || 0), CP_MOST), kept, stayed: [] };
+  const stayed = (creature.leaving?.stayed ?? []).filter(isId).slice(0, 60);
+  return { kind: 'left', level: levelOf(s), xp: xpOf(creature), coins: Math.min(Math.max(0, Math.trunc(purseCp(creature.coins)) || 0), CP_MOST), kept, stayed, ...(creature.leaving?.standIn && { standIn: true }) };
 }
 // The table settings a block records, from a game's settings; undefined when there are none.
 export function blockRules(settings) {

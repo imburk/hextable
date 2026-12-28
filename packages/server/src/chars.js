@@ -14,6 +14,9 @@
 //     full    a block did not fit (the file's limits); what is signed can still be taken back.
 //     unfit   a `revoked` that was owed cannot be appended: no file may be made from this record.
 // A record whose id a new character has taken (an undone creation) is kept under `<entityId>~<cid>`.
+// A character a file brought (`bring`) goes on under the file's `cid`: its blocks and their keys come first (`carried` of them, never taken back, their `in`
+// empty), and this server's next block follows the last by number and hash. `arrived` is what `joined` says of it, `ref` its own name in the undo history (two
+// records may then hold one `cid`), `seq` which of them came later: the later one that stands has the history, and no file is made from the earlier.
 //
 // Where a game is in its history is a position, not a set of facts: the same facts can follow from different things. tables.js hands each step of the
 // DM's undo history `at(table)`, the heads before the action (history.js keeps it as `ref`), and an undo, a redo or a rewind hands back the heads of
@@ -27,6 +30,7 @@ import { OFFICIAL_PUBLIC_KEY } from "./identity.js";
 export const MAX_RECORDS = 48;                      // records a table keeps (it holds twelve characters at once)
 const SPARE_BLOCKS = 10, SPARE_ENTRIES = 40;        // room left under the file's limits for `revoked`
 const ITEM_ENTRIES = 100, ITEM_BLOCKS = 30;         // room left beyond that for levels and XP: things bought, sold and used stop being written first
+const HISTORY_BYTES = 76_000, REVOKE_BYTES = 80_000; // the blocks as text: the sheet and the rest must still fit the file's 96 KB
 export const HEADS_FILE = "char-heads.json";
 const HEADS_MOST = 20000;
 
@@ -89,6 +93,11 @@ const isItem = (e) => e.kind === "item";
 const revokedOf = (r) => new Set(r.blocks.flatMap((b) => b.entries.filter((e) => e.kind === "revoked").map((e) => e.n)));
 // The numbers of the blocks that still say something.
 const liveOf = (r, gone = revokedOf(r)) => r.blocks.map((b, i) => i + 1).filter((n) => !gone.has(n) && r.blocks[n - 1].entries.some((e) => e.kind !== "revoked"));
+const refOf = (r) => r.ref ?? r.cid;
+// A later arrival of the same character stands: the history went on with it.
+const passed = (t, r) => Object.values(t.chars).some((o) => o !== r && o.cid === r.cid && o.head && (o.seq ?? 0) > (r.seq ?? 0));
+const keysOf = (blocks, keys) => Object.fromEntries(blocks.map((b) => [b.key, keys[b.key]]));
+const joinedOf = (r, at) => ({ kind: "joined", level: at.level, xp: at.xp, from: r.arrived?.from ?? "none", adjusted: r.arrived?.adjusted ?? 0, ...(r.arrived?.fork && { fork: r.arrived.fork }) });
 const owed = (r) => { const standing = new Set(pathOf(r).map((p) => p.i)); return liveOf(r).filter((n) => r.in[n - 1].some((i) => !standing.has(i))); };
 
 export function createCharRecords({ identity, heads = null, now = Date.now, log = (line) => console.error(line) }) {
@@ -111,8 +120,23 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
   }
   function retire(t, id) {
     const r = t.chars[id];
-    if (r.blocks.length || Object.keys(r.points).length) t.chars[`${id}~${r.cid}`] = r;
+    if (r.blocks.length || Object.keys(r.points).length) t.chars[`${id}~${refOf(r)}`] = r;
     delete t.chars[id];
+  }
+
+  // The new record `r` of character `id` is the one `file` brought. The file is one `verifyChain` did not find broken: its blocks are kept as they are, signed by
+  // whoever signed them, and vouched for by nobody. Where a player here already plays that id, this one is a fork: a new id, a chain of its own.
+  function bring(t, id, r, { file, from = "none", adjusted = 0 }) {
+    r.arrived = { from, adjusted };
+    r.ref = randomBytes(12).toString("base64url");
+    const played = new Set([...pcsOf(t.state).values()].filter((c) => c.owner && c.id !== id).map((c) => c.id));
+    if (Object.entries(t.chars).some(([key, o]) => o !== r && o.cid === file.cid && o.head && played.has(key))) { r.arrived.fork = file.cid; return; }
+    r.seq = 1 + Math.max(0, ...Object.values(t.chars).map((o) => o.seq ?? 0));
+    r.cid = file.cid;
+    r.blocks = structuredClone(file.blocks ?? []);
+    r.in = r.blocks.map(() => []);
+    r.keys = keysOf(r.blocks, file.keys ?? {});
+    r.carried = r.blocks.length;
   }
 
   // One more point after the head: what the character is now, and the entries that brought it there. `before`: its level and XP before the action.
@@ -123,7 +147,7 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
     const has = path.some((p) => p.e.length);
     if (e.length) {
       if (e[0].kind === "born" && has) e = [{ kind: "reset", from: level, to: e[0].level, basis: "dm" }, ...e.slice(1)];
-      else if (!has && e[0].kind !== "born" && e[0].kind !== "joined" && before) e = [{ kind: "joined", level: before.level, xp: before.xp, from: "none", adjusted: 0 }, ...e];
+      else if (!has && e[0].kind !== "born" && e[0].kind !== "joined" && before) e = [joinedOf(r, before), ...e];
       else if (has && before && before.level !== level) e = [{ kind: "reset", from: level, to: before.level, basis: "dm" }, ...e];          // a change nothing recorded
       if (!has && !r.blocks.length && (e[0].kind === "born" || e[0].kind === "joined")) r.start.level = e[0].level;
       e = e.filter((x) => !entryProblem(x) || (once(`an entry of kind "${x.kind}" could not be written`), false));
@@ -146,13 +170,14 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
     t.tid ??= randomBytes(9).toString("base64url");
     const block = makeBlock({ cid: r.cid, prev: r.blocks.at(-1) ?? null, tid: t.tid, dm: null, at: new Date(now()).toISOString().slice(0, 10), keyId: identity.keyId, entries, head, rules: blockRules(t.state?.settings) });
     const signed = withSignature(block, identity.sign(blockText(block)));
+    if (JSON.stringify([...r.blocks, signed]).length > (revoking ? REVOKE_BYTES : HISTORY_BYTES)) return false;
     r.blocks.push(signed); r.in.push(ids); r.keys[identity.keyId] = identity.publicKey;
     heads?.note(r.cid, signed.n, blockHash(signed), identity.keyId);
     return true;
   }
   // Bring the signed blocks up to what stands: first take back what no longer does, then sign what is waiting for a block. Without a key both wait.
   function settle(t, r) {
-    if (!identity?.keyId || r.unfit) return;
+    if (!identity?.keyId || r.unfit || passed(t, r)) return;
     const bad = owed(r);
     if (bad.length) {
       const L = bad[0], back = liveOf(r).filter((n) => n >= L);
@@ -178,14 +203,14 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
   // Where the histories stand: the head of each, by character id; undefined when none has one. For the undo history to keep.
   function at(t) {
     const out = {};
-    safely(t, () => { for (const r of Object.values(recordsOf(t) ?? {})) if (r?.head) out[r.cid] = r.head; });
+    safely(t, () => { for (const r of Object.values(recordsOf(t) ?? {})) if (r?.head) out[refOf(r)] = r.head; });
     return Object.keys(out).length ? out : undefined;
   }
   // Drop the points nothing can come back to: `refs` are the places the undo history still holds (`history.refs()`).
   function keep(t, refs = []) {
     safely(t, () => {
       for (const [key, r] of Object.entries(recordsOf(t) ?? {})) safely(t, () => {
-        const heads = new Set([r.head, ...refs.map((x) => own(x, r.cid))]);
+        const heads = new Set([r.head, ...refs.map((x) => own(x, refOf(r)))]);
         const needed = (p) => heads.has(p.i) || p.e.length > 0 || p.o !== undefined;
         const live = new Set();
         for (const h of heads) for (let p = pointAt(r, h); p && !live.has(p); p = pointAt(r, p.p)) live.add(p);
@@ -200,8 +225,8 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
       });
     });
   }
-  // An accepted action: `before` the game as it was (history.js, mark), `events` what `apply` returned.
-  function acted(t, before, events) {
+  // An accepted action: `before` the game as it was (history.js, mark), `events` what `apply` returned, `arrival` the file an `admit` brought in (`bring`).
+  function acted(t, before, events, arrival = null) {
     safely(t, () => {
       const chars = recordsOf(t);
       if (!chars) return;
@@ -213,13 +238,14 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
         let r = own(t.chars, id);
         if (!r && !a?.sheet) return;                   // no record is begun for a character that leaves or has no sheet
         const fb = factsOf(b), fa = factsOf(a);
+        const admitted = !b && !!a?.sheet && events.some((e) => e?.type === "admitted" && e.id === id);
         let entries = [];
-        if (a?.sheet) entries = !b && events.some((e) => e?.type === "admitted" && e.id === id) ? [{ kind: "joined", level: fa.level, xp: fa.xp, from: "none", adjusted: 0 }]
-          : lineageStep({ before: b, after: a, events });
+        if (a?.sheet) entries = admitted ? [{ kind: "joined" }] : lineageStep({ before: b, after: a, events });
         else if (!a && b?.sheet && r) entries = [leftEntry(b)];
         if (!entries.length && fb.key === fa.key) return;
         r ??= open(t, id, fb.key, (a?.sheet ? fa : fb).level ?? 1);
         if (!r) return;
+        if (admitted) { if (arrival) bring(t, id, r, arrival); entries = [joinedOf(r, fa)]; }
         if (a?.sheet || b?.sheet) r.last = headOf(a?.sheet ? a : b);
         if (lastFp(r) !== fb.key) add(r, fb.key, [], null, false);       // something changed it that was not told here
         const seal = entries.some((e) => e.kind === "joined" || e.kind === "levelUp" || e.kind === "left") || (conclusion && entries.some((e) => e.kind === "xp" || e.kind === "item"));
@@ -245,7 +271,7 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
       const chars = recordsOf(t);
       if (!chars) return;
       const is = pcsOf(t.state);
-      const target = (r) => { const i = own(ref, r.cid); return Number.isInteger(i) && pointAt(r, i) ? i : 0; };
+      const target = (r) => { const i = own(ref, refOf(r)); return Number.isInteger(i) && pointAt(r, i) ? i : 0; };
       const lost = (r) => { r.unfit = "the game does not match its record"; once(`table ${t.code}: ${r.unfit}`); };
       // Under an id that has had two characters, the one that stands after this is the id's record.
       for (const key of Object.keys(chars)) safely(t, () => {
@@ -261,7 +287,7 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
         const current = !key.includes("~"), c = current ? is.get(key) ?? null : null;
         if (c?.sheet) r.last = headOf(c);
         let head = target(r);
-        if (own(ref, r.cid) !== undefined && !head) return lost(r);                // the point the game went to is not in the record
+        if (own(ref, refOf(r)) !== undefined && !head) return lost(r);                // the point the game went to is not in the record
         if (head === r.head) return;
         if (current && head) {                                                      // the facts are the check
           const fp = factsOf(c).key, agrees = pathOf(r, head).findLast((p) => p.fp === fp);
@@ -299,12 +325,27 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
     return structuredClone({ signed: live.flatMap((n) => r.blocks[n - 1].entries), waiting: pathOf(r).filter((p) => !covered.has(p.i)).flatMap((p) => p.e) });
   }
 
-  // What a file of this character would carry from this table: { cid, blocks, keys }, or null when there is none that tells the truth (nothing
-  // signed, or a block that is owed a `revoked` it has not got). For the owner or the DM alone (P5, P9): never for another player.
+  // What a file of this character would carry from this table: { cid, blocks, keys }, or null. For the owner or the DM alone (P5, P9): never for another player.
+  // One a file brought keeps its id whatever happens here, with the blocks it came with when this table's part cannot be vouched for (nothing signed, or a
+  // `revoked` owed). One made here has a file only when its record tells the truth. Null too when the history went on with a later arrival of it.
   function fileFields(t, id) {
     const r = own(t.chars, id);
-    if (!r || !r.blocks.length || r.unfit || owed(r).length) return null;
-    return structuredClone({ cid: r.cid, blocks: r.blocks, keys: r.keys });
+    if (!r || passed(t, r)) return null;
+    const sound = !r.unfit && !owed(r).length;
+    if (!r.ref && (!r.blocks.length || !sound)) return null;
+    const blocks = sound ? r.blocks : r.blocks.slice(0, r.carried ?? 0);
+    return structuredClone({ cid: r.cid, blocks, keys: keysOf(blocks, r.keys) });
+  }
+  // A table opened from a saved file has no records: a hero who had come in a file goes on from that file. `file` is checked by the caller as at admission.
+  function restore(t, id, arrival) {
+    safely(t, () => {
+      const c = pcsOf(t.state).get(id);
+      if (!c?.sheet || own(t.chars, id)) return;
+      const f = factsOf(c), r = open(t, id, f.key, f.level);
+      if (!r) return;
+      bring(t, id, r, arrival);
+      r.last = headOf(c);
+    });
   }
   // What this server makes of an arriving file: `verifyChain` with its own key and the official one, and whether another copy went on from here.
   async function judge(file, { trusted = [], content = null } = {}) {
@@ -312,5 +353,5 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
     return { ...r, continued: r.verdict !== "broken" && heads?.check(file) === "elsewhere" };
   }
 
-  return { at, keep, acted, moved, left, standing, fileFields, judge };
+  return { at, keep, acted, moved, left, standing, fileFields, restore, judge };
 }

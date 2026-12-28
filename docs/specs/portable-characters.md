@@ -1353,6 +1353,51 @@ dropped size, and names what it took in `used`; a piece the sheet
 would not load with leaves the stand-in, with the reason. The owner is told what they were admitted with only once admitted. The DM's summary also carries
 `same: [{ name, player }]` when the table has a hero of that name, and is sent again when heroes or their players change.
 
+## Build notes: P9, the send-off (#2283)
+
+`compat.js` (`gainedSince`, `takeTicks`, `leavingCopy`, `standInsMade`), `tables.js` (`take`, `takeResult`), `packages/client/sendoff.js`; `scripts/smoke/joinchar.mjs`
+walks it. Settled where Decisions 5 and 6 were silent:
+
+- **What arrived** is kept by the server beside the game (`t.came`): each hero's sheet, gear, coins and XP as it was made, or as first seen with a sheet, with the file
+  it came in where it was admitted. What the send-off can untick is what differs from that, never anything in it. A table saved before this counts what a hero held at
+  its next action as arrived.
+- **The DM's default** is the table rule: after 60 seconds with no answer, or with no DM connected, the player may confirm what the rule gives. No timer runs.
+- **Level and XP** have one tick, offered only when something was gained. Unticked, the sheet is the one it arrived with (the kept items and things on it), and the
+  history gains a `reset` before `left`. **Plain weapons, armour and gear** gained here have ticks as magic items do.
+- **The player confirms what they saw** (`seen`); a change since is shown again first.
+- **The file** carries the arriving file's homebrew bundle, `needs.homebrew`, `parked`, edits and stand-ins (those made at admission added); nothing from the table's
+  guest store or packs. A homebrew piece of the table's own that the sheet names is listed in `needs.homebrew` (id, pack, hash, never the entry), so another table
+  can say what it lacks. A request on the sheet (`copying`) does not leave.
+- **The file is the end of it.** In the step that makes the file the hero leaves the game (`remove`, by the server), with what they carry, and the DM's undo and
+  rewind history is cleared, so nothing brings a second copy back. Where `remove` is refused (a fight, a question waiting, the hero not on the map in play) nothing is
+  signed and the player is asked to confirm again later. The file stays on the member, saved with the table, and is sent again whenever they sit down; `ok: false`
+  does not take it back. The seat is given up only by `leave` with `kept: true`, which the client sends once the file is in My characters or saved as a file. A
+  `leave` without it, or a lost connection or restart, keeps the seat and the file (the DM's reseat code reaches it from another device).
+- **The DM's answer is for what the DM saw.** The DM's row carries `seen`, a hash of everything gained (level, XP, coins, each item and count), and the answer names
+  it. When that changes after the answer, the answer is void: the DM is asked again, the wait starts over, and the table's rule stands without a new one.
+- **Things counted by name** ("20 Arrows", "Iron Spikes (9)") are compared by kind and count: what is left of what was brought goes home, and only what was added can
+  stay. A weapon, suit or Shield that the sheet's gear list and the creature's both name is that listing, and is counted once.
+- **What came in a file is that player's.** A hero brought by one player and taken home by another leaves with neither the first file's history, edits, homebrew
+  bundle nor what it left aside: the file has a new `cid` and a chain of its own, and a stand-in is still marked, without the old name. A moved table has no seats,
+  so there the player is matched by name.
+- **The history goes on.** A character admitted from a file keeps its `cid`, its blocks and their keys (`chars.js` `bring`); this server's `joined` follows the
+  last block by number and hash and says what the table made of the history (`from`: `unsigned` for a file with no signed block) and how many stand-ins. Carried
+  blocks are never changed or taken back: an undo takes back only this server's. A signature by another server's key is carried and vouches for nothing here.
+  This server signs only what it saw: the level and XP at joining, what its actions did, the leaving copy.
+- **What an arriving file may be.** A chain that does not verify (forged, a block spliced in, another character's) is `broken` and refused, and one over the
+  file's limits is no file. A chain cut short (the last blocks left off), one that does not add up and one edited since are carried as they are, for the DM's
+  review and the next reader to judge: cutting cannot be seen except by a server that signed what is missing ("continued here by another copy", not yet shown: P10).
+  One with no room left (90 blocks, 360 entries, 8 keys or 76,000 characters) is carried unchanged and nothing is added: the file reads as changed since its last block.
+- **One `cid`, two seats.** While a player at the table already plays that `cid`, the arrival is a fork (Decision 8): a new `cid`, a chain of its own, `joined.fork`
+  naming the old one. When nobody plays the hero holding it (left at the table when its player went), the arrival is that character coming back: it keeps the `cid`, and no
+  file is made from the hero left behind (one made for it later has a new id and no history). A player whose old seat still holds the hero counts as playing it.
+  On two tables of one server each keeps the `cid` and goes on: an unofficial server only notices (Decision 4).
+- **A moved table.** The export carries `came` (only for heroes who gained something or came in a file). Read back entry by entry as untrusted: an entry for no
+  hero or misshapen is dropped, and so is a kept file whose chain is broken. The hero goes on from the arriving file. The old table's own blocks are not in an
+  export (Decision 3), so its levels read as the player's word unless the player took a file there.
+- My characters does not put a file over a record it does not carry on (an older file, or the same character played elsewhere since).
+- **Not built:** the DM producing the file for a player who has gone (T499).
+
 ## Adventure modules
 
 An adventure module presets `characters`, `level` and `takeaway` and offers its pregens as the DM's stable: see [adventure-module.md](adventure-module.md) (Decision 3, and item 5 of "Where this spec changes or meets existing specs").
