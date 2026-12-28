@@ -108,6 +108,22 @@ export const THEMES = {
   },
 };
 
+// Spell shapes and trap effects (docs/specs/renderer.md, Decision 5 and R9; spellfx.js). One entry per damage type, healing, a plain `arcane` for none, and `pit`.
+// `rgb` is the hue; `mark` (the sign drawn on each cell) and `motion` (how the sign moves) differ with it, so no two are told apart by colour alone.
+// The sign is drawn twice, a near-white core on a near-black underlay, so it reads on a dark floor and on a light one (spellfx.js `inks`).
+const FX = {
+  fire: { rgb: rgb('#ff7a1f'), mark: 'flame', motion: 'rise' }, cold: { rgb: rgb('#8fd6f5'), mark: 'flake', motion: 'fall' },
+  lightning: { rgb: rgb('#5b7cff'), mark: 'bolt', motion: 'jitter' }, thunder: { rgb: rgb('#9fb0d8'), mark: 'ring', motion: 'throb' },
+  acid: { rgb: rgb('#a4dc2c'), mark: 'bubbles', motion: 'bob' }, poison: { rgb: rgb('#4fa83d'), mark: 'drops', motion: 'drift' },
+  necrotic: { rgb: rgb('#7a4a96'), mark: 'fang', motion: 'sink' }, radiant: { rgb: rgb('#ffe27a'), mark: 'star', motion: 'throb' },
+  force: { rgb: rgb('#c285f5'), mark: 'cell', motion: 'still' }, psychic: { rgb: rgb('#e86fd0'), mark: 'wave', motion: 'sway' },
+  bludgeoning: { rgb: rgb('#b89a78'), mark: 'cross', motion: 'shake' }, piercing: { rgb: rgb('#b89a78'), mark: 'cross', motion: 'shake' }, slashing: { rgb: rgb('#b89a78'), mark: 'cross', motion: 'shake' },
+  heal: { rgb: rgb('#f0c040'), mark: 'plus', motion: 'rise' }, arcane: { rgb: rgb('#a9b8e0'), mark: 'dot', motion: 'throb' }, pit: { rgb: rgb('#000000'), mark: null, motion: 'still' },
+};
+// A light theme's floors are pale, so its hues are deeper. A theme may give its own `fx` entries.
+const deeper = (k) => Object.fromEntries(Object.entries(FX).map(([t, v]) => [t, { ...v, rgb: v.rgb.map((c) => c * k) }]));
+for (const t of Object.values(THEMES)) t.fx ??= t === THEMES.classic ? FX : deeper(0.78);
+
 // Shading the reach by cost (docs/specs/fly-swim-control.md, C3): three tints of a theme's own move colour, for the nearest third of a
 // creature's reach, the middle third and the farthest. The same family, lighter to stronger: the nearest is paler and thinner, the
 // farthest deeper and more solid, so a walker's reach and a flyer's plane read alike. A theme may give its own three as `hl.cost`.

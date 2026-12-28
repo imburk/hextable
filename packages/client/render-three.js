@@ -18,7 +18,7 @@ import { barriers, objectBlocks, objectDef, objectSegment } from './shared/walls
 import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
 import { fitCamera, ZOOM, USUAL, zoomedBy, ownZoom } from './nexttarget.js';       // #1823
 import { buildings, insideOf, levelOfPos, markBuildings, riseOf, roomLook } from './floors.js';
-import { chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
+import { cheapFx, chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
 // B6: the land, cliff, sea and sky of a map's backdrop (grounds.js) are loaded the first time a map has one, so a page with no backdrop never fetches them.
 let GD = null;
 // #2111: the shapes of creatures with no model (figures.js, bodyplans.js) are loaded the first time a table has a creature with a stat block; until then it is a pawn.
@@ -216,7 +216,7 @@ const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 // One drawable: a Mesh over a geometry built from a Builder, with its own material (its tint is its own).
 // order: draw order among the blended things (the default renderer's order); blend: drawn with alpha and without writing depth.
-class Piece {
+export class Piece {
   constructor(R, { flat = false, lit = 1, blend = false, offset = false, order = 0, recv = false, cast = false, x = false, lights = false } = {}) {
     this.R = R; this.x = x; this.geom = null; this.own = true; this.on = true; this.n = 0; this.blend = blend; this.m = null; this.t = null;      // m, t: the last matrix and tint drawn (a frame with no change in them is not drawn again, #1400)
     this.mat = new THREE.ShaderMaterial({
@@ -240,6 +240,11 @@ class Piece {
   }
   set(builder) { this.#swap(builder.count ? this.#geometry(new Float32Array(builder.d)) : null, true, builder.count); return this; }
   share(piece) { this.#swap(piece.geom, false, piece.n); return this; }        // the same geometry as another piece, which keeps owning it
+  // Only `count` vertices from `start` are drawn (a spell's shape appears cell by cell, spellfx.js).
+  range(start, count) {
+    const g = this.geom; if (!g) return;
+    if (g.drawRange.start !== start || g.drawRange.count !== count) { g.setDrawRange(start, count); this.R.dirty = true; }
+  }
   #swap(g, own, n) {
     if (this.geom && this.own) this.geom.dispose();
     this.geom = g; this.own = own; this.n = n;
@@ -392,7 +397,10 @@ export class ThreeRenderer {
     this.onFlash = (ev) => this.#flashEdge(ev.detail); window.addEventListener('hextable-arena-flash', this.onFlash);
     // #2245: the app asks when an attack's blow lands, and says that waiting is over, by page events: a renderer that does not listen answers nothing.
     this.onTimes = (ev) => { ev.detail.times = this.attackTimes(ev.detail.ev, ev.detail.state); }; window.addEventListener('hextable-attack-times', this.onTimes);
-    this.onUnwait = () => this.unwait(); window.addEventListener('hextable-unwait', this.onUnwait);
+    this.onUnwait = () => { this.fx?.clear(); this.unwait(); }; window.addEventListener('hextable-unwait', this.onUnwait);
+    // R9: spell shapes and trap effects (spellfx.js), fetched once the table is up, as the grounds are; until then nothing is drawn for them.
+    this.fx = null;
+    import('./spellfx.js').then((m) => { if (this.dead) return; this.FX = m; this.fx = m.createEffects({ piece: () => new Piece(this, { flat: true, lit: 0, blend: true, offset: true, order: 15 }) }); }).catch(() => {});
     this.figs = new Map();       // #2111: the shapes drawn now, one geometry for all creatures that look alike
     this.actors = new Map(); this.models = null; this.tbl = null; this.capSet = new Set(); this.capAt = 0; this.modelMode = modelsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.models')); } catch { return null; } })());
     this.floorData = []; this.cutSig = ''; this.cutYaw = null; this.wallsDirty = false; this.cutLookKey = null; this.cutLook = null; this.cutState = null;       // B4: the selected creature's room, and each run's cut state (hysteresis)
@@ -459,7 +467,7 @@ export class ThreeRenderer {
     return { x: w.x + (m.x - cf[0]) * k, y: stand(map, { q: c.q, r: c.r, z: lv?.z ?? e.pos.z }).y - MELD_SINK, z: w.z + (m.y - cf[1]) * k };
   }
   // What is fading or falling is ended first: it is drawn with the old theme's geometry, which is freed below.
-  setTheme(theme) { this.dirty = true; this.theme = theme; this.#finish(false); const old = this.figs; this.figs = new Map(); this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; this.mistKey = ''; this.shellKey = ''; this.gr.sig = '\u0000'; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); for (const f of old.values()) f.piece.free(); }
+  setTheme(theme) { this.dirty = true; this.theme = theme; this.fx?.clear(); this.#finish(false); const old = this.figs; this.figs = new Map(); this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; this.mistKey = ''; this.shellKey = ''; this.gr.sig = '\u0000'; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); for (const f of old.values()) f.piece.free(); }
 
   setState(state, events = [], opt = {}) {
     this.dirty = true;
@@ -596,6 +604,7 @@ export class ThreeRenderer {
       const is = state.entities[sel].pos, w = spot(state.map, state.entities[sel], is);
       if (this.cam.goal) this.cam.goal = { x: w.x, y: w.y, z: w.z }; else Object.assign(this.cam, { x: w.x, y: w.y, z: w.z });       // where it lands, not where a fall starts
     }
+    this.#playEffects(prev, events, opt);
     this.#buildMist();
     this.#buildOverlay();
     if (Array.isArray(opt.lastSeen)) this.lastSeen = opt.lastSeen;
@@ -883,6 +892,20 @@ export class ThreeRenderer {
     if ((e.dead || e.hp <= 0) && p.has('die')) return 'die';
     const air = a.air > 0 && !!p.def.clips?.fly;
     return a.way.length ? (air ? 'fly' : p.has('run') ? 'run' : 'walk') : air ? 'fly' : 'idle';
+  }
+  // R9: the shape of a spell or an action with an area, and a sprung trap's effect (spellfx.js). `opt.spans` (timeline.js) names the events whose beat is playing and how long it
+  // has; a skipped beat has none. With reduced motion, or shown at once, it is one still flash.
+  #playEffects(prev, events, opt) {
+    const fx = this.fx, state = this.state;
+    if (!fx) return;
+    if (prev && (prev.map.id !== state.map.id || events.some((e) => e.type === 'map' || e.type === 'mapEdit' || e.type === 'undone' || e.type === 'redone'))) fx.clear();
+    if (!prev || prev.map.id !== state.map.id) return;
+    for (const ev of events) {
+      const span = opt.spans?.get(ev); if (!span) continue;
+      const plan = ev.type === 'triggered' ? this.FX.trapPlan(state, ev, { ceiling: this.ceiling }) : this.FX.spellPlan(state, ev, span.after, { ceiling: this.ceiling });
+      const played = fx.play(plan, { theme: this.theme, secs: span.secs, still: this.reduced, cheap: cheapFx(this.phone, this.gov.level), now: this.now });
+      if (played && ev.type === 'triggered' && plan.kind === 'flash' && ev.name) this.floater(ev.id, ev.name, '');       // a trap the renderer has no picture for says which it is
+    }
   }
   // An attack or a spell: its maker turns to the target and plays the clip (a far target is shot at); a melee blow also steps in.
   #strike(ev, state, now, events, timed = false) {
@@ -1337,7 +1360,7 @@ export class ThreeRenderer {
   dispose() {
     if (this.dead) return;
     this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-models', this.onModels); window.removeEventListener('hextable-scenery', this.onScenery); this.#groundsFree(); window.removeEventListener('hextable-ui', this.onUi); window.removeEventListener('hextable-arena-flash', this.onFlash); window.removeEventListener('hextable-attack-times', this.onTimes); window.removeEventListener('hextable-unwait', this.onUnwait); this.#shadowFree();
-    this.#landAll();
+    this.fx?.clear(); this.#landAll();
     for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.xray.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
     for (const m of [...(this.markEls ?? []), ...this.areaEls]) m.el.remove();
     this.things?.clear(); this.models?.dispose(); this.tbl?.models?.dispose(); this.models = null; this.tbl = null;
@@ -1792,6 +1815,7 @@ export class ThreeRenderer {
     this.#ride(dt);
     this.#puppets(dt);
     this.#fly();
+    this.fx?.step(this.now);
     const C = (this.C = this.#camera());
     const td = this.tod, k = Math.min(1, dt * 1.5);
     if (td) {

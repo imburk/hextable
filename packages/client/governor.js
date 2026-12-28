@@ -104,3 +104,6 @@ export const lightCap = (phone, level, on = true) => (!on || level?.half ? 0 : p
 export const chooseLights = (items, cap, held = new Set(), keep = 0.85) => chooseModelled(items, cap, held, keep);
 // A light's strength moves toward its goal (1 chosen, 0 not) in `secs` (about a quarter of a second), so a light does not pop on or off as the camera moves or a torch is lit. Pure.
 export const fadeStep = (v, goal, dt, secs = 0.25) => (goal > v ? Math.min(goal, v + dt / secs) : Math.max(goal, v - dt / secs));
+
+// Spell shapes and trap effects (R9) are drawn in their cheap version (flat, half the signs; "What is cut first", 4) on a phone and at the governor's last step.
+export const cheapFx = (phone, level) => !!phone || !!level?.half;
