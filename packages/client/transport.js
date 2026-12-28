@@ -1059,6 +1059,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
       else if (msg.t === 'undoable') { t.undoInfo = { undo: msg.undo, redo: msg.redo, ...(msg.pins && { pins: msg.pins }) }; t.on.undoable?.(t.undoInfo); }
       else if (msg.t === 'lobby') { t.lobby = msg; t.on.lobby?.(msg); }
       else if (msg.t === 'offerResult') t.on.offerResult?.(msg);       // a character offered to the table: what became of this member's own
+      else if (msg.t === 'takeResult') t.on.takeResult?.(msg);       // the send-off: this member's own character, going home
       else if (msg.t === 'error' && pendingPack && !msg.expired && answersPack(msg)) { clearTimeout(pendingPack.timer); const p = pendingPack; pendingPack = null; p.reject(msg); }
       else if (msg.t === 'error') { if (msg.expired) seatRefused(msg); else t.on.error(msg.error, msg.expired); }
     };
@@ -1092,7 +1093,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   // A report of an error the page raised (errorreport.js, #689). Nothing comes back and nothing waits; false when there is no open socket.
   t.reportError = (report) => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify({ t: 'clientError', report })); return true; };
   // Leave the table for good and forget it on this device.
-  t.leave = () => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'leave' })); keeper.forget(); t.close(); };
+  t.leave = (kept) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'leave', ...(kept === true && { kept: true }) })); keeper.forget(); t.close(); };
   // Ask for past entries from the table's record: { types, since, limit }. The answer arrives on on.history.
   t.history = (query) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'history', ...query })); };
   // A pack's data, once, by its id (the table sends it unasked when a pack is added or updated). The answer arrives on on.packData.
@@ -1136,6 +1137,9 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   // A character offered to the table (docs/specs/portable-characters.md, P8): the player's file (its text), and the DM's answer to one.
   t.offer = (character) => (ws?.readyState === 1 ? ws.send(JSON.stringify({ t: 'offer', character })) : t.on.error('Reconnecting to the table…'));
   t.offerResult = (msg) => (ws?.readyState === 1 ? ws.send(JSON.stringify({ ...msg, t: 'offerResult' })) : t.on.error('Reconnecting to the table…'));
+  // The send-off (stage P9): the player's `take`, and the DM's ticks.
+  t.take = (msg) => (ws?.readyState === 1 ? ws.send(JSON.stringify({ ...msg, t: 'take' })) : t.on.error('Reconnecting to the table…'));
+  t.takeResult = (msg) => (ws?.readyState === 1 ? ws.send(JSON.stringify({ ...msg, t: 'takeResult' })) : t.on.error('Reconnecting to the table…'));
   return t;
 }
 // The table this WINDOW sits at (sessionStorage: a reload keeps it, another window has its own, #625) and, for a window with none, the one the device used last.

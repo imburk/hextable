@@ -6,7 +6,8 @@
 import { CONTENT } from './shared/content/index.js';
 import { el } from './pickui.js';
 import { initSpellCards, markSpell, openSpellCard } from './spellcard.js';
-import { bookRoom, classesOf, featuresOf, keepSpellLevels, levelOf, speciesFeatures, spellChanges, spellDiff, spellWindow, subclassOf } from './shared/derive.js';
+import { bookRoom, classesOf, copyCost, copyProblem, featuresOf, keepSpellLevels, levelOf, speciesFeatures, spellChanges, spellDiff, spellWindow, subclassOf } from './shared/derive.js';
+import { formatCoins, purseCp } from './shared/market.js';
 
 const nice = (id) => String(id).split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 const spellOf = (id) => (Object.hasOwn(CONTENT.spells, id) ? CONTENT.spells[id] : null);
@@ -340,6 +341,71 @@ export function spellList({ kit, model, tap, idOf, head = [], say = '', pre = 'q
   return { node, refresh, tell };
 }
 
+// ---------- copying a found spell into the spellbook (SS5; engine/characters.js, `respell` with `copy`) ----------
+const COPY_CARD = 'Copy a spell';      // the engine's name for the to-do card a request makes
+const hoursGold = (id) => { const c = copyCost(id); return `${c.minutes / 60} hours, ${c.gp} GP`; };
+const tick = (id, text, checked, onchange) => el('label', { class: 'sp-tick' }, el('input', { type: 'checkbox', id, checked, onchange: (ev) => onchange(ev.target.checked) }), el('span', { text }));
+const button = (id, text, onclick, cls = '') => el('button', { type: 'button', id, class: cls, text, onclick });
+// The DM's two answers and the two waivers, for the sheet and for the to-do card.
+function answers(e, spell, act, pre) {
+  const waive = {}, send = (allow) => act({ type: 'respell', actor: e.id, copy: spell, allow, ...(allow ? waive : {}) });
+  return [el('div', { class: 'sp-answer' }, button(`${pre}-allow`, 'Allow', (ev) => { ev.stopPropagation(); send(true); }, 'primary'), button(`${pre}-refuse`, 'Refuse', (ev) => { ev.stopPropagation(); send(false); })),
+    el('div', { class: 'sp-answer' }, tick(`${pre}-free`, 'No gold', false, (v) => { waive.free = v; }), tick(`${pre}-notime`, 'No time', false, (v) => { waive.noTime = v; }))];
+}
+// The tray's card for a request gets Allow and Refuse (todo.js calls this each time it draws its cards).
+export function copyCardButtons(mount, S, act) {
+  for (const c of S?.todo?.cards ?? []) {
+    const e = c.kind === 'manual' && c.name === COPY_CARD ? S.entities[c.actor] : null, spell = e?.sheet?.copying?.spell;
+    const card = spell ? mount.querySelector(`.todo-card[data-n="${c.n}"]`) : null;
+    if (!card || card.querySelector('.sp-copy')) continue;
+    card.insertBefore(el('div', { class: 'sp-copy' }, ...answers(e, spell, act, `todo-copy-${c.n}`)), card.querySelector('.todo-foot'));
+  }
+}
+// Under the list, for a Wizard: the request that waits, and "Copy a spell into the book". `ui` is kept while the page is drawn again.
+//   o   { can, dm, fight }
+export function copyBlock(e, o, ui, act) {
+  if (!o.can || e.dead || !e.sheet || !classesOf(e.sheet).some((k) => k.c?.id === 'wizard')) return null;
+  const node = el('div', { class: 'sp-copy', id: 'cs-copy' });
+  const draw = () => {
+    const w = e.sheet.copying, waits = w && spellOf(w.spell) ? w : null, out = [];
+    if (waits) {
+      const what = `${spellOf(waits.spell).name} (${hoursGold(waits.spell)}${waits.scroll ? ', from a Spell Scroll' : ''})`;
+      out.push(el('p', { id: 'cs-copy-waits', role: 'status', text: o.dm ? `${e.name} asks to copy ${what}.` : `Waiting for the DM: copy ${what}.` }));
+      out.push(...(o.dm ? answers(e, waits.spell, act, 'cs-copy') : [button('cs-copy-back', 'Take it back', () => act({ type: 'respell', actor: e.id, copy: null }))]));
+    }
+    out.push(el('button', { type: 'button', id: 'cs-copy-open', 'aria-expanded': String(!!ui.open), text: 'Copy a spell into the book', onclick: () => { ui.open = !ui.open; draw(); node.querySelector('#cs-copy-open').focus({ preventScroll: true }); } }));
+    if (ui.open) {
+      const found = Object.values(CONTENT.spells).filter((s) => copyProblem(e.sheet, s.id) === null).sort(byName);
+      const id = found.some((s) => s.id === ui.spell) ? ui.spell : '';
+      const scroll = ui.scroll ?? (e.sheet.items ?? []).some((x) => x.item === 'spell-scroll' && x.spell === id);
+      const short = !!id && !(o.dm && ui.free) && purseCp(e.coins) < copyCost(id).gp * 100;
+      const why = o.fight ? 'Not in the middle of a fight.' : short ? `Not enough gold: ${e.name} has ${formatCoins(e.coins ?? {})}; this costs ${copyCost(id).gp} GP.` : '';
+      const select = el('select', { id: 'cs-copy-spell', 'aria-label': 'The spell to copy', onchange: () => { ui.spell = select.value; delete ui.scroll; draw(); node.querySelector('#cs-copy-spell').focus({ preventScroll: true }); } },
+        el('option', { value: '', text: 'Choose a spell you have found' }), ...found.map((s) => el('option', { value: s.id, text: `${s.name} (lvl ${s.level}): ${hoursGold(s.id)}` })));
+      select.value = id;
+      out.push(el('p', { class: 'rule', text: `2 hours and 50 GP for each level of the spell. ${e.name} has ${formatCoins(e.coins ?? {})}.` }), select,
+        tick('cs-copy-scroll', 'From a Spell Scroll: an Arcana check, and the scroll is destroyed', scroll, (v) => { ui.scroll = v; }));
+      if (o.dm) out.push(el('div', { class: 'sp-answer' }, tick('cs-copy-free', 'No gold', !!ui.free, (v) => { ui.free = v; draw(); }), tick('cs-copy-notime', 'No time', !!ui.noTime, (v) => { ui.noTime = v; })),
+        el('p', { class: 'rule', text: 'The table has one clock: the hours pass for the whole party.' }));
+      if (why) out.push(el('p', { class: 'why', id: 'cs-copy-why', text: why }));
+      const go = button('cs-copy-go', o.dm ? 'Copy into the book' : 'Ask the DM', () => {
+        const msg = { type: 'respell', actor: e.id, copy: id, ...(node.querySelector('#cs-copy-scroll').checked ? { scroll: true } : {}),
+          ...(o.dm ? { allow: true, unasked: true, ...(ui.free ? { free: true } : {}), ...(ui.noTime ? { noTime: true } : {}) } : {}) };
+        if (!o.dm) return void act(msg);
+        const picked = { spell: ui.spell, scroll: ui.scroll };
+        delete ui.spell; delete ui.scroll;      // the DM's own copy needs a fresh pick: a second tap after a failed check would copy with none
+        if (act(msg) === false) Object.assign(ui, picked);
+        draw();
+      }, 'primary');
+      go.disabled = !id || !!why;
+      out.push(go);
+    }
+    node.replaceChildren(...out);
+  };
+  draw();
+  return node;
+}
+
 // ---------- the character's sheet in play (SS4) ----------
 // What the window a rest opened lets this character do, in one sentence ('' with no window). `yours`: the reader plays the character.
 export function windowWords(e, yours = false) {
@@ -376,9 +442,10 @@ export function spellDrafts() {
 }
 // The Spells section of the sheet: `mount(slot, e, o)` puts the list in it. The page draws its sheet again after every action, so the list is kept and moved into the new page while nothing of its own has changed, and
 // what was tapped in a window is kept beside it until Done, or until the game's sheet is another one.
-//   o   { can: this person may change the character's spells, line: what it casts with, tag(id): a short mark after a name ('' for none) };  act(action) sends an action
+//   o   { can: this person may change the character's spells, dm, fight: one is on, line: what it casts with, tag(id): a short mark after a name ('' for none) };  act(action) sends an action
 export function sheetSpells({ act }) {
-  let cur = null, focus = null;
+  let cur = null, focus = null, copy = null;
+  const copyUi = new Map();      // by character: the picker open, what is picked, the DM's waivers
   const drafts = spellDrafts(), draftOf = drafts.of;
   const slotRow = (e) => {
     const max = Object.entries(e.slotsMax ?? {}).filter(([, n]) => n > 0), kinds = new Set(castersOf(e.sheet).map((q) => (q.cast.kind === 'pact' ? 'Short' : 'Long')));
@@ -405,7 +472,7 @@ export function sheetSpells({ act }) {
     sync: drafts.sync,
     // The ids of the spells the list shows, or null for a creature with no build sheet or nothing to list. Read before the page is drawn again, so what has the keyboard is noted here.
     shown(e) {
-      const at = document.activeElement; focus = at && cur?.node.contains(at) ? at : null;       // (its id finds it again in a list drawn anew)
+      const at = document.activeElement; focus = at && (cur?.node.contains(at) || copy?.node?.contains(at)) ? at : null;       // (its id finds it again in a list drawn anew)
       if (e.kind !== 'pc' || !e.sheet) return null;
       try { const ids = spellModel({ before: e.sheet, moment: 'other' }, e.sheet).groups.flatMap((g) => g.rows.map((r) => r.id)); return ids.length || e.respell ? new Set(ids) : null; } catch { return null; }
     },
@@ -414,6 +481,9 @@ export function sheetSpells({ act }) {
       const live = !!(o.can && e.respell && !e.dead), key = JSON.stringify([e.id, live, e.respell ?? null, e.sheet, e.slots, e.slotsMax, o.line, Object.keys(CONTENT.spells).length]);
       if (cur?.key !== key) cur = { key, node: draw(e, o, live) };
       slot.append(cur.node);
+      const sig = JSON.stringify([e.id, o.can, o.dm, o.fight, e.dead, e.sheet, e.coins, e.name]);
+      if (copy?.sig !== sig) { if (!copyUi.has(e.id)) copyUi.set(e.id, {}); copy = { sig, node: copyBlock(e, o, copyUi.get(e.id), act) }; }
+      if (copy.node) slot.append(copy.node);
       const at = focus && (focus.isConnected ? focus : focus.id && document.getElementById(focus.id)); if (at) at.focus({ preventScroll: true });
       focus = null;
     },

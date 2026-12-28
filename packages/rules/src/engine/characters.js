@@ -11,15 +11,16 @@ import { incapacitatedBy } from '../modifiers.js';
 import { partyView, sightRule, unknown } from '../vision.js';
 import { SIZES } from '../content/sizes.js';
 import { barriers } from '../walls.js';
-import { attuneMax, attuneProblem, classesOf, derive, heldItems, itemBase, itemName, keepSpellLevels, levelOf, shieldEntry, spellChanges, spellDiff, spellUse, spellWindow, validate, withSpells } from '../derive.js';
+import { attuneMax, attuneProblem, classesOf, copyCost, copyInto, copyProblem, derive, heldItems, itemBase, itemName, keepCopied, keepSpellLevels, levelOf, shieldEntry, spellChanges, spellDiff, spellUse, spellWindow, validate, withSpells } from '../derive.js';
 import { able, control, current, ent, fail, hostile, hpOpts, inFight, living, need, ownerOf, payAction, extraLeft, RuleError, up, walled } from './shared.js';
 import { contentName, fitsOn, isPile, joinEncounter, lookAround, nearObject, objectName, objectOf, objectShown, openContents, pileAt, pileContents, pileId, PILE_MAX } from './world.js';
-import { cure, dropHeld } from './rolls.js';
+import { abilityCheck, cure, dropHeld } from './rolls.js';
 import { carryPlay, donned, landItem, makeEntity, newProblems, noteSpeed, putAway, putSpeed, refreshOne, remake, resheet, tellMissing } from './sheets.js';
 import { timePasses } from './travel.js';
 import { copiesOf, handHolds, handsHeld, handsUsed, inHand, looseName, looseOf, gearWeapon, movedWeapon, readiedRefusal, weaponChange, weaponName } from '../weapons.js';
 import { rollScore, rollScores, mayReroll, tableRule, topThree } from '../scores.js';
-import { cleanPurse, COINS } from '../market.js';
+import { cleanPurse, COINS, formatCoins, pay as payCoins, purseCp } from '../market.js';
+import { settle as settleCard } from '../todo.js';
 import { isRolled, levelsOwed, levelOfEntry, lowRule, rollLevel, rollsFor, sameRolls, trimRolls } from '../hitpoints.js';
 import { mod } from '../derive.js';
 
@@ -137,6 +138,95 @@ function spellNews(before, after) {
   if (!list.length) return null;
   return { changes: list.map((l) => ({ of: l.name, kind: l.kind, in: l.in, out: l.out, ...(l.freed.length ? { freed: l.freed } : {}) })),
     words: list.map((l) => [l.in.length ? `${spellNames(l.in)}${l.out.length ? ` in place of ${spellNames(l.out)}` : ''}` : l.out.length ? `without ${spellNames(l.out)}` : '', l.freed.length ? `${spellNames(l.freed)} now always prepared` : ''].filter(Boolean).join('; ')).join('; ') };
+}
+
+// ---------- copying a found spell into the spellbook (SRD "Expanding and Replacing a Spellbook"; docs/specs/spells-on-the-sheet.md, build notes SS5) ----------
+// The name of the to-do card a request makes (client/spellpicks.js adds Allow and Refuse to it, by this name).
+export const COPY_CARD = 'Copy a spell';
+const dropCopyCards = (s, id) => { for (const c of [...(s.todo?.cards ?? [])]) if (c.kind === 'manual' && c.actor === id && c.name === COPY_CARD) settleCard(s, c.n); };
+const hoursAndGold = (cost) => `${hours(cost.minutes / 60)} and ${cost.gp} GP`;
+const hours = (n) => `${n} hour${n === 1 ? '' : 's'}`;
+// The sheet of a character made again (a level-up, the DM's correction): a request that waited stays, unless the spell can no longer be copied.
+function keepCopying(s, id, was, sheet) {
+  if (sheet.copying === undefined && was?.copying !== undefined) sheet.copying = structuredClone(was.copying);
+  if (sheet.copying !== undefined && copyProblem(sheet, sheet.copying.spell)) delete sheet.copying;
+  if (was?.copying !== undefined && sheet.copying === undefined) dropCopyCards(s, id);
+}
+// `respell` with `copy`: { actor, copy: spellId | null, scroll?, allow?, unasked?, free?, noTime? }. A player asks (the request waits on the sheet and makes the DM's card) or takes it back
+// (`copy: null`); the DM allows or refuses, and may waive the gold or the hours. An `allow` answers the request that waits and is
+// refused when it is gone (a second tap would copy with no check); a copy nobody asked for is the DM's own act, said with `unasked: true`. Everything is checked before anything changes.
+function copySpell(s, e, a, ctx, ev) {
+  const dm = ctx.role === 'dm', told = (text, more = {}) => ev.push({ type: 'respell', id: e.id, name: e.name, after: 'copy', changes: [], text, ...more });
+  (a.sheet === undefined && a.done === undefined && e.sheet) || fail(`${e.name} can't copy a spell: that takes a built Wizard and nothing else with it.`);
+  for (const k of ['scroll', 'allow', 'unasked', 'free', 'noTime']) (a[k] === undefined || typeof a[k] === 'boolean') || fail(`Say yes or no for ${k}.`);
+  dm || (a.allow === undefined && a.unasked === undefined && a.free === undefined && a.noTime === undefined) || fail('Only the DM allows a copy, or waives its cost or time.');
+  const waiting = e.sheet.copying;
+  if (a.copy === null) {
+    waiting || fail(`${e.name} has not asked to copy a spell.`);
+    delete e.sheet.copying;
+    dropCopyCards(s, e.id);
+    return told(`${e.name} no longer asks to copy ${CONTENT.spells[waiting.spell]?.name ?? waiting.spell}.`);
+  }
+  const id = a.copy;
+  typeof id === 'string' || fail('Name the spell to copy.');
+  if (a.allow === false) {
+    waiting?.spell === id || fail(`${e.name} has not asked to copy that spell.`);
+    delete e.sheet.copying;
+    dropCopyCards(s, e.id);
+    return told(`The DM refused: ${e.name} does not copy ${CONTENT.spells[id]?.name ?? id}.`);
+  }
+  a.allow === undefined || a.unasked || waiting?.spell === id || fail(`${e.name} is not asking to copy ${CONTENT.spells[id]?.name ?? id} now: that request was answered or taken back.`);
+  !s.encounter || fail("A spell can't be copied in the middle of a fight.");
+  const wrong = copyProblem(e.sheet, id);
+  !wrong || fail(wrong);
+  const name = CONTENT.spells[id].name, cost = copyCost(id), price = cost.gp * 100, dc = 10 + cost.level;
+  const scroll = a.scroll ?? (waiting?.spell === id && waiting.scroll === true), short = `${e.name} has ${formatCoins(e.coins ?? {})}; copying ${name} costs ${cost.gp} GP.`;
+  if (a.allow === undefined) {
+    !dm || fail('The DM allows the copy or refuses it (allow).');
+    purseCp(e.coins) >= price || fail(short);
+    e.sheet.copying = { spell: id, ...(scroll ? { scroll: true } : {}) };
+    dropCopyCards(s, e.id);
+    told(`${e.name} asks to copy ${name} into the spellbook: ${hoursAndGold(cost)}.`);
+    const held = !scroll && (e.sheet.items ?? []).some((x) => x.item === 'spell-scroll' && x.spell === id);
+    ev.push({ type: 'manual', actor: e.id, name: COPY_CARD, partial: true, text: `${e.name} asks to copy ${name} into the spellbook: ${hoursAndGold(cost)}.${scroll ? ` From a Spell Scroll: the game rolls Arcana against ${dc} when you allow it, and the scroll is destroyed.` : ''}${held ? ` ${e.name}'s sheet holds a Spell Scroll of ${name}, not ticked: allowed as asked, no check is rolled and the scroll stays.` : ''} Allow or refuse. The table has one clock, so the hours pass for everyone: waive the time if the party played on.` });
+    return;
+  }
+  up(e) || fail(`${e.name} is down.`);
+  able(e);
+  !e.form || fail(`${e.name} is in a form.`);
+  const paid = a.free ? null : payCoins(e.coins ?? {}, price);
+  !paid || paid.ok || fail(short);
+  let sheet = copyInto(e.sheet, id);
+  delete sheet.copying;
+  if (waiting && waiting.spell !== id) sheet.copying = structuredClone(waiting);
+  const still = newProblems(e.sheet, sheet);
+  still.length === 0 || fail(`That sheet can't be played yet. ${still[0]}`);
+  let copied = true, carried = null;
+  if (scroll) {
+    const r = abilityCheck(s, e, { skill: 'arcana' }, false, [], [], { ev, dc });
+    copied = r.total >= dc;
+    ev.push({ type: 'check', id: e.id, ability: 'int', skill: 'arcana', ...r, dc, success: copied, what: `Copying ${name}` });
+    // The scroll is destroyed whether the check succeeds or not. One on the sheet goes now; any other is the DM's to take.
+    carried = (e.sheet.items ?? []).find((x) => x.item === 'spell-scroll' && x.spell === id) ?? null;
+    if (!copied) { sheet = structuredClone(e.sheet); if (sheet.copying?.spell === id) delete sheet.copying; }
+    if (carried) sheet.items = sheet.items.filter((x) => x.id !== carried.id);
+  }
+  if (e.sheet.copying?.spell === id) dropCopyCards(s, e.id);
+  remake(s, e, derive(sheet, hpOpts(s)).record, sheet, ev);
+  const now = s.entities[e.id];
+  if (carried) ev.push({ type: 'gear', id: e.id, item: itemName(CONTENT.items['spell-scroll'], carried), key: carried.id, pack: 'spell-scroll', why: 'used', taken: true });
+  else if (scroll) ev.push({ type: 'manual', actor: e.id, name: 'Spell Scroll', partial: true, text: `Destroy the Spell Scroll of ${name}: ${e.name}'s sheet carries none, so the game took nothing.` });
+  if (!copied) {
+    ev.push({ type: 'manual', actor: e.id, name: 'Copying failed', partial: true, text: `${e.name} failed to copy ${name} and the scroll is gone. The SRD does not say whether a failed copy costs its hours and gold, so the game took neither: take them by hand if you rule so.` });
+    return told(`${e.name} fails to copy ${name}; the scroll is destroyed.`);
+  }
+  if (paid) {
+    if (Object.keys(paid.purse).length) now.coins = paid.purse; else delete now.coins;
+    ev.push({ type: 'coins', id: e.id, coins: { ...(now.coins ?? {}) }, why: 'copy' });
+  }
+  if (now.respell) now.respell.copied = [...(now.respell.copied ?? []), id];      // a window already open does not offer it: it is prepared after the next rest
+  told(`${e.name} copies ${name} into the spellbook: ${a.noTime ? 'no time' : hours(cost.minutes / 60)}, ${a.free ? 'no gold' : `${cost.gp} GP`}.`);
+  if (!a.noTime) timePasses(s, ev, cost.minutes);
 }
 
 // ---------- offering a character to the table, and the DM's answer (docs/specs/portable-characters.md, A4, A5, Decision 5) ----------
@@ -335,6 +425,7 @@ export const handlers = {
       // A new character: rolls that came with the sheet were not made at this table and are not kept. At a rolled table the game rolls every level after the first.
       const sheet = structuredClone(given);
       delete sheet.hpRolls;
+      delete sheet.copying;
       const rng0 = structuredClone(s.rng);
       try {
         const rolled = isRolled(s.settings) ? rollInto(s, sheet, () => true) : { done: [], con: 0 };
@@ -350,6 +441,7 @@ export const handlers = {
     // The DM's correction: bound by no moment, and the log says which spells it changed (`corrected`).
     const e = ent(s, a.actor), was = e.sheet, sheet = keepSpellLevels(was, keepRolls(e, given), 'correct'), still = validate(sheet);
     still.length === 0 || fail(`That sheet can't be played yet. ${still[0]}`);
+    keepCopying(s, e.id, was, sheet);
     remake(s, e, derive(sheet, hpOpts(s)).record, sheet, ev);
     const news = was ? spellNews(was, sheet) : null;
     if (news) ev.push({ type: 'corrected', id: e.id, name: e.name, changes: news.changes, text: `The DM corrected ${e.name}'s spells: ${news.words}.` });
@@ -362,6 +454,7 @@ export const handlers = {
     e.kind === 'pc' || fail(`${e.name} is not a character.`);
     control(s, e, ctx);
     !e.dead || fail(`${e.name} is dead.`);
+    if (a.copy !== undefined) return copySpell(s, e, a, ctx, ev);
     const w = isRec(e.respell) && ['long', 'short'].includes(e.respell.after) ? e.respell : null;
     (w && !s.encounter && e.sheet) || fail(`${e.name} can't change spells now: that is done after a rest, by the rules of the class.`);
     (a.done === undefined || typeof a.done === 'boolean') || fail('Say whether the change is done.');
@@ -374,13 +467,15 @@ export const handlers = {
       const was = e.sheet, sent = withSpells(was, a.sheet) ?? fail('After a rest only the spells change. The rest of the sheet stays as it is.');
       const wrong = spellChanges(was, sent, after, used);
       wrong.length === 0 || fail(wrong[0]);
+      const late = spellDiff(was, sent).flatMap((l) => l.in).find((id) => w.copied?.includes(id));
+      !late || fail(`${CONTENT.spells[late].name} was copied after this rest: it can be prepared after the next one.`);
       const sheet = keepSpellLevels(was, sent, after), still = validate(sheet);
       still.length === 0 || fail(`That sheet can't be played yet. ${still[0]}`);
       news = spellNews(was, sheet) ?? (a.done === true ? null : fail('No spell is changed.'));
       if (news) { used = spellUse(was, sheet, used); remake(s, e, derive(sheet, hpOpts(s)).record, sheet, ev); }
     }
     const now = s.entities[e.id], shut = a.done === true || !spellWindow(now.sheet, after, used);
-    if (shut) delete now.respell; else now.respell = { after, used };
+    if (shut) delete now.respell; else now.respell = { after, used, ...(w.copied ? { copied: w.copied } : {}) };
     ev.push({ type: 'respell', id: e.id, name: e.name, after, changes: news?.changes ?? [], ...(shut ? { done: true } : {}), ...(news ? { text: `${e.name} changes spells after a ${after === 'long' ? 'Long' : 'Short'} Rest: ${news.words}.` } : {}) });
   },
   // Make a character again from its own stored sheet, so one saved before a content change picks up what the content
@@ -433,12 +528,13 @@ export const handlers = {
     problems.length === 0 || fail(`That sheet can't be played yet. ${problems[0]}`);
     // The levels it has already keep their rolls; at a rolled table the game rolls the one it gains, with the table's seed.
     // Its spells change as the rules let them on gaining this level, and no further (`spellChanges`); the game records the level each new one was chosen at.
-    const was0 = e.sheet, wrong = spellChanges(was0, given, 'level');
+    const was0 = e.sheet, all = keepCopied(was0, given), wrong = spellChanges(was0, all, 'level');
     wrong.length === 0 || fail(wrong[0]);
-    const sheet = keepSpellLevels(was0, keepRolls(e, given), 'level'), still = validate(sheet), rng0 = structuredClone(s.rng);
+    const sheet = keepSpellLevels(was0, keepRolls(e, all), 'level'), still = validate(sheet), rng0 = structuredClone(s.rng);
     still.length === 0 || fail(`That sheet can't be played yet. ${still[0]}`);
     try {
       const rolled = isRolled(s.settings) ? rollInto(s, sheet, (i, j) => (now ? (now[i].level - (was[i]?.level ?? 0)) === 1 && j === levelsOwed(now[i].level, i === 0) - 1 : j === levelsOwed(sheet.level, true) - 1)) : { done: [], con: 0 };
+      keepCopying(s, e.id, was0, sheet);
       remake(s, e, derive(sheet, hpOpts(s)).record, sheet, ev);
       if (rolled.done.length) ev.push(hpEvent('hpRolled', e, ctx, rolled.done, rolled.con, { why: 'levelUp' }));
     } catch (err) { s.rng = rng0; throw err; }

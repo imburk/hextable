@@ -240,6 +240,64 @@ export default async function joinchar(browser, url) {
         await shot(dm, 'joinchar-guests-wide');
         await dm.click('#pm .pm-close');
       });
+
+      await run.do('the send-off (P9): Leave offers the file first, the DM ticks at phone size, the player confirms, keeps it and leaves', async () => {
+        await dm.selectOption('#dm-takeaway', 'level-only').catch(() => dm.evaluate(() => window.hextable.act({ type: 'setting', key: 'takeaway', value: 'level-only' })));
+        const hero = await dm.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.name === 'Kerrin' && e.sheet?.class === 'fighter').id);
+        await dm.evaluate((id) => window.hextable.act({ type: 'give', actor: id, item: 'bag-of-holding' }), hero);
+        await wait(pl, (id) => window.hextable.state.entities[id]?.sheet?.items?.some((i) => i.item === 'bag-of-holding'), hero);
+        await pl.evaluate(() => document.getElementById('btn-leave').click());
+        await waitShown(pl, '#so-take');
+        await fits(pl, '#sendoff'); await shot(pl, 'joinchar-leave-phone');
+        await pl.tap('#so-take');
+        await waitShown(pl, '#so-wait');
+        if (!(await pl.isDisabled('#so-confirm'))) throw new Error('the player can confirm before the DM has had a minute');
+        await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .so-row button');
+        await dm.setViewportSize({ width: 390, height: 844 });
+        await dm.click('#dm-table .so-row button'); await waitShown(dm, '#so-send');
+        if (!/leaves the table, and earlier steps can then not be undone/.test(await dm.textContent('#so-final'))) throw new Error('the sheet of ticks does not say what it ends');
+        if (await dm.isChecked('#so-item-0')) throw new Error('level-only ticked an item');
+        await fits(dm, '#sendoff'); await shot(dm, 'joinchar-ticks-phone');
+        await dm.setViewportSize({ width: 1280, height: 800 });
+        await shot(dm, 'joinchar-ticks-wide');
+        await dm.check('#so-item-0'); await dm.click('#so-send');
+        await wait(pl, () => document.querySelector('#so-confirm') && !document.querySelector('#so-confirm').disabled);
+        const t = await pl.textContent('#sendoff');
+        if (!/Bag of Holding/.test(t)) throw new Error(`the player is shown ${t}`);
+        await fits(pl, '#sendoff'); await shot(pl, 'joinchar-confirm-phone');
+        await pl.tap('#so-confirm'); await waitShown(pl, '#so-leave');
+        const kept = await pl.textContent('#so-kept');
+        if (!/saved in My characters/.test(kept)) throw new Error(kept);
+        await shot(pl, 'joinchar-taken-phone');
+        const [dl] = await Promise.all([pl.waitForEvent('download'), pl.tap('#so-file')]);
+        if (!/\.hextable-character\.json$/.test(dl.suggestedFilename())) throw new Error(dl.suggestedFilename());
+        await wait(dm, () => /took Kerrin home\. Undo starts again from here/.test(document.body.textContent));
+        // The seat still holds the file: the DM's row offers to remove it, after a second tap.
+        await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table [id^="so-drop-"]');
+        await dm.setViewportSize({ width: 390, height: 844 });
+        await dm.click('#dm-table [id^="so-drop-"]');
+        if (!/the file is lost/.test(await dm.textContent('#dm-table [id^="so-drop-"]'))) throw new Error('the first tap does not say the file is lost');
+        await dm.locator('#dm-table [id^="so-drop-"]').scrollIntoViewIfNeeded();
+        await shot(dm, 'joinchar-unkept-phone');
+        await dm.setViewportSize({ width: 1280, height: 800 });
+        await shot(dm, 'joinchar-unkept-wide');
+        await fits(pl, '#sendoff');
+        await pl.setViewportSize({ width: 1280, height: 800 });
+        await shot(pl, 'joinchar-taken-wide');
+        await pl.setViewportSize({ width: 390, height: 844 });
+        // Closed, not left: a reload does not open it again, and the DM's row is gone.
+        await pl.tap('#so-shut'); await waitShown(pl, '#so-shut', false);
+        await wait(dm, () => !document.querySelector('#dm-table [id^="so-drop-"]'));
+        await pl.reload(); await wait(pl, () => window.hextable?.state?.entities);
+        await sleep(1500);
+        if (await pl.evaluate(() => !document.querySelector('#sendoff').hidden)) throw new Error('a reload opened the closed send-off again');
+        await pl.evaluate(() => document.getElementById('btn-leave').click());
+        await pl.evaluate(() => document.getElementById('btn-leave').click());
+        await wait(pl, () => /You left the table/.test(document.querySelector('#lobby-msg')?.textContent ?? ''));
+        const mine = await pl.evaluate(() => JSON.parse(localStorage.getItem('hextable.characters') ?? '[]').map((f) => [f.sheet.name, (f.sheet.items ?? []).map((i) => i.item).join(), f.blocks.length > 0]));
+        if (!mine.some(([n, items, signed]) => n === 'Kerrin' && items.includes('bag-of-holding') && signed)) throw new Error(`My characters holds ${JSON.stringify(mine)}`);
+        await wait(dm, (id) => !window.hextable.state.entities[id], hero);      // the file is the end of it: the hero left with it
+      });
     } finally { for (const c of ctxs) await c.close(); }
   });
 }

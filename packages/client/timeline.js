@@ -22,7 +22,9 @@
 //   tl.shown()                     the state as the table should be drawn now
 //
 //   onBeat(ev, { update, instant, index, land })  an event plays now (the log line, the floating text, the camera); land: see timesOf, 0 for every other beat
-//   onShow(shownState, events, land)        the picture should be brought to shownState; events are those that just played; land: a Map of the timed ones to their seconds
+//   onShow(shownState, events, land, spans) the picture should be brought to shownState; events are those that just played; land: a Map of the timed ones to their seconds.
+//                                          spans: a Map of each event with a shape or a trap's effect to { secs, after }: how long its beat has, in real seconds (0: shown at once),
+//                                          and the events that share the beat. An event whose beat was skipped or caught up past has no entry, so nothing is drawn for it
 //   onDone(update)                          every beat of an update has played ({ state, events, meta })
 //   onIdle(skipped)                         the queue is empty (skipped: because skip() finished it)
 //
@@ -79,6 +81,7 @@ export function durationOf(ev, state, G = HEXES) {
       return a && t && G.dist(a, t) > 1 ? RANGED : MELEE;      // from where they stand: a far target is shot at
     }
     case 'cast': return GESTURE + (ev.hexes?.length ? AREA : 0);
+    case 'act': return ev.hexes?.length ? GESTURE + AREA : 0;       // R9: an action with an area (a breath) has its shape to show, as a spell has
     case 'save': return ev.success ? 0.3 : 0;                    // "Saved" floats; a failure shows nothing of its own
     case 'object': return /portcullis/i.test(ev.name ?? '') ? 0.8 : 0.5;
     default: return DUR[ev.type] ?? 0;                           // types the spec does not list play nothing and take no time
@@ -100,6 +103,9 @@ function standingAt(events, i, state, before) {
   return changed ? { ...state, entities } : state;
 }
 
+// R9: the events the renderer draws a shape or a trap's effect for (spellfx.js). Their beat tells it how long it has.
+const hasEffect = (ev) => ev.type === 'triggered' || ((ev.type === 'cast' || ev.type === 'act') && !!ev.hexes?.length);
+
 // The beats of one update. Returns { items: [{ ev, at }], total } with `at` in seconds from the start of the update, in order.
 // Events that belong together share a beat: they start together, or the followers start as the lead's strike ends.
 export function planBeats(events, state, G = HEXES, timesOf = null, before = null) {
@@ -111,7 +117,7 @@ export function planBeats(events, state, G = HEXES, timesOf = null, before = nul
     const len = times?.len ?? 0, land = times && Number.isFinite(times.land) ? Math.max(0, Math.min(times.land, len || times.land)) : null;
     if (land !== null) { slot.land = land; timed = true; }
     let tail = 0;
-    const follows = lead.type === 'attack' ? AFTER_ATTACK : lead.type === 'cast' ? AFTER_CAST : null;
+    const follows = lead.type === 'attack' ? AFTER_ATTACK : lead.type === 'cast' || (lead.type === 'act' && lead.hexes?.length) ? AFTER_CAST : null;
     if (follows) {
       while (i + 1 < events.length && follows.has(events[i + 1].type)) {
         const f = events[++i];
@@ -135,7 +141,8 @@ export function planBeats(events, state, G = HEXES, timesOf = null, before = nul
   let t = 0;
   for (const s of slots) {
     const f = s.fixed ? 1 : k;
-    for (const [ev, off] of s.members) items.push({ ev, at: t + off * f, ...(s.land !== undefined && ev === s.members[0][0] ? { land: s.land * f } : {}) });
+    const lead = s.members[0][0];
+    for (const [ev, off] of s.members) items.push({ ev, at: t + off * f, ...(s.land !== undefined && ev === lead ? { land: s.land * f } : {}), ...(ev === lead && hasEffect(ev) ? { span: s.dur * f, after: s.members.slice(1).map(([x]) => x) } : {}) });
     t += s.dur * f;
   }
   return { items, total: t, ...(timed ? { timed, scalable } : {}) };
@@ -163,7 +170,7 @@ const aboutOf = (ev) => {
 
 export function createTimeline({ clock = () => Date.now() / 1000, pace = 'wait', speed = 1, gridOf = () => HEXES, timesOf = null, onBeat, onShow, onDone, onIdle } = {}) {
   let queue = [], cur = null, last = clock(), serial = 0, dirty = false, lastAfter = null, lastState = null, waiters = [];
-  let fired = [], lands = new Map(), rushing = false, hurried = false;       // rushing: beats finished at once (a skip, a flush); hurried: playing at double speed
+  let fired = [], lands = new Map(), spans = new Map(), rate = 1, rushing = false, hurried = false;       // rushing: beats finished at once (a skip, a flush); hurried: playing at double speed
 
   const backlog = () => (cur ? cur.total - cur.local : 0) + queue.reduce((n, u) => n + u.total, 0);
 
@@ -200,6 +207,7 @@ export function createTimeline({ clock = () => Date.now() / 1000, pace = 'wait',
     fired.push(ev);
     const land = rushing || hurried || u.instant ? 0 : it.land ?? 0;
     if (land > 0) lands.set(ev, land);
+    if (!rushing && !u.meta.fresh && hasEffect(ev)) spans.set(ev, u.instant ? { secs: 0, after: u.events.slice(u.events.indexOf(ev) + 1) } : { secs: (it.span ?? 0) / rate, after: it.after ?? [] });
     onBeat?.(ev, { update: u, instant: u.instant, index: u.items.indexOf(it), land });
   }
 
@@ -210,10 +218,10 @@ export function createTimeline({ clock = () => Date.now() / 1000, pace = 'wait',
   };
 
   function show() {
-    const evs = fired, land = lands; fired = []; lands = new Map();
+    const evs = fired, land = lands, span = spans; fired = []; lands = new Map(); spans = new Map();
     if (!evs.length && !dirty) return;
     dirty = false;
-    onShow?.(cur ? materialize(cur) : lastState, evs, land);
+    onShow?.(cur ? materialize(cur) : lastState, evs, land, span);
   }
 
   function idle(skipped = false) {
@@ -249,8 +257,8 @@ export function createTimeline({ clock = () => Date.now() / 1000, pace = 'wait',
     const had = !!(cur || queue.length);
     if (backlog() > SKIP_ALL) flushAll(true);                  // far behind: only the newest update plays
     const fast = backlog() > CATCH_UP ? 2 : 1;
-    hurried = speed * fast > 1;
-    advance(dt * speed * fast);
+    rate = speed * fast; hurried = rate > 1;
+    advance(dt * rate);
     show();
     if (had && !cur && !queue.length) idle();
   }

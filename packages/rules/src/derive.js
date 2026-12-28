@@ -822,7 +822,7 @@ export function derive(sheet, opts = {}) {
 // What the DM's score bonus adds to one ability (0 where there is none); the sheet's field is checked by validate, this only reads it.
 const scoreBonusOf = (sheet, a) => (sheet.scoreBonus && Number.isInteger(sheet.scoreBonus[a]) && sheet.scoreBonus[a] > 0 ? Math.min(10, sheet.scoreBonus[a]) : 0);
 const SHEET_FIELDS = ['hpRolls', 'name', 'class', 'subclass', 'level', 'classes', 'abilities', 'skills', 'extraSkills', 'expertise', 'choices', 'armour', 'armourCarried', 'shield', 'shieldStowed', 'trainedArmour', 'weapons', 'spells', 'spellsAt', 'book',
-  'size', 'speed', 'senses', 'tools', 'gear', 'look', 'feats', 'items', 'attuning', 'scoreBonus', 'scores', 'species'];
+  'size', 'speed', 'senses', 'tools', 'gear', 'look', 'feats', 'items', 'attuning', 'copying', 'scoreBonus', 'scores', 'species'];
 export function validate(sheet) {
   const bad = [], say = (m) => bad.push(m);
   if (!sheet || typeof sheet !== 'object') return ['A sheet is a record of choices.'];
@@ -961,6 +961,7 @@ export function validate(sheet) {
   }
   if (sheet.choices?.['additional-fighting-style'] && sheet.choices['additional-fighting-style'] === sheet.choices['fighting-style']) say('Additional Fighting Style must be a different Fighting Style.');
   checkFeats(sheet, { cf, chosen, before, skills: [...(Array.isArray(skills) ? skills : []), ...(Array.isArray(extra) ? extra : [])] }, say);
+  checkCopying(sheet, say);
   checkItems(sheet, { armourWords, weaponWords, trainedSuit, multi, who }, say);
 
   // Armour and weapons.
@@ -987,8 +988,7 @@ export function validate(sheet) {
     checkSpellsAt(k.spellsAt, chosen, level, `${cc.name} spells`, say);
     if (k.book !== undefined && !BOOKS[cc.id]) say(`A ${cc.name} keeps no spellbook.`);
     if (!cast) continue;
-    const lists = new Set([cc.id]);
-    for (const g of mine) for (const l of g.spellLists ?? []) lists.add(l);
+    const lists = listsOf(cc, mine);
     const top = cast.kind === 'pact' ? cast.slotLevel[at - 1] : cast.slots[at - 1].length;
     let cantrips = 0, prepared = 0;
     for (const id of chosen) {
@@ -1034,12 +1034,53 @@ function checkSpellsAt(at, list, level, what, say) {
 const BOOKS = { wizard: { start: 6, each: 2, savant: { feature: 'evocation-savant', school: 'evocation' } } };
 const bookIds = (k) => (k.c && BOOKS[k.c.id] && Array.isArray(k.book) ? new Set(k.book.map((x) => x?.id)) : null);
 const topSlot = (c, level) => (c.casting.kind === 'pact' ? c.casting.slotLevel[level - 1] : c.casting.slots[level - 1].length);
+// The spell lists a class may choose from: its own, and any its subclass (or another grant of that class) opens.
+const listsOf = (c, grants) => new Set([c.id, ...grants.flatMap((g) => g.spellLists ?? [])]);
 // How many spells a class's book may hold by its level, those copied into it aside: { own, free, school }, or null for a class that keeps none.
 export function bookRoom(k) {
   const b = k.c ? BOOKS[k.c.id] : null;
   if (!b || !(k.level >= 1 && k.level <= 20)) return null;
   const savant = subclassOf(k)?.features?.find((f) => f.id === b.savant.feature && f.level <= k.level);
   return { own: b.start + b.each * (k.level - 1), free: savant ? topSlot(k.c, k.level) : 0, school: b.savant.school };
+}
+// ---------- copying a found spell into the book (SRD "Copying a Spell into the Book"; build notes SS5) ----------
+// "For each level of the spell, the transcription takes 2 hours and costs 50 GP."
+export function copyCost(id) { const level = inTable(CONTENT.spells, id)?.level ?? 0; return { level, minutes: 120 * level, gp: 50 * level }; }
+const scribe = (sheet) => classesOf(sheet).find((k) => k.c && BOOKS[k.c.id]) ?? null;
+// Why this sheet cannot copy the spell into its book, in words; null when it can. A level 1+ Wizard spell "of a level you can prepare" (by the Wizard's own level), not already there.
+export function copyProblem(sheet, id) {
+  const k = scribe(sheet);
+  if (!k) return 'Only a Wizard keeps a spellbook.';
+  const sp = typeof id === 'string' ? inTable(CONTENT.spells, id) : null;
+  if (!sp) return 'No such spell.';
+  if (!sp.level) return `${sp.name} is a cantrip; a spellbook holds spells of level 1 and up.`;
+  const grants = () => gather(sheet).feats.filter((x) => x.cls?.i === k.i).map((x) => x.f.grants).filter(Boolean);
+  if (!sp.classes.includes(k.c.id) && !sp.classes.some((x) => listsOf(k.c, grants()).has(x))) return `${sp.name} is not a ${k.c.name} spell.`;
+  if (sp.level > topSlot(k.c, k.level)) return `${sp.name} is level ${sp.level}; a level ${k.level} ${k.c.name} can prepare spells up to level ${topSlot(k.c, k.level)}.`;
+  if (bookOf(k).some((x) => x.id === id)) return `${sp.name} is already in the spellbook.`;
+  return null;
+}
+// The sheet with the spell copied into its book (the caller has asked `copyProblem`): `copied`, so it counts against none of the book's own picks.
+export function copyInto(sheet, id) {
+  const out = structuredClone(sheet), k = scribe(out), to = multiclassed(out) ? out.classes[k.i] : out;
+  to.book = [...bookOf(k), { id, at: levelOf(out), copied: true }];
+  if (out.copying?.spell === id) delete out.copying;
+  return out;
+}
+// A level-up sent without a spell copied into the book (a build sheet opened before the copy) keeps it.
+export function keepCopied(before, after) {
+  const was = scribe(before), out = structuredClone(after), now = scribe(out);
+  const to = now && (multiclassed(out) ? out.classes[now.i] : out);
+  if (!was || !Array.isArray(to?.book)) return after;
+  const have = new Set(to.book.map((x) => x?.id)), lost = bookOf(was).filter((x) => x.copied && !have.has(x.id));
+  if (!lost.length) return after;
+  to.book = [...to.book, ...structuredClone(lost)];
+  return out;
+}
+function checkCopying(sheet, say) {
+  const c = sheet.copying;
+  if (c === undefined) return;
+  if (!isRec(c) || !Object.keys(c).every((f) => f === 'spell' || f === 'scroll') || (c.scroll !== undefined && c.scroll !== true) || !scribe(sheet) || !inTable(CONTENT.spells, c.spell)?.level) say('copying is { spell, scroll? }: a spell of level 1 and up a Wizard has asked to copy into the spellbook.');
 }
 // `lists`: the spell lists the class may choose from (its own, and any a subclass opens), as the prepared spells are held to.
 function checkBook(k, chosen, level, lists, say) {

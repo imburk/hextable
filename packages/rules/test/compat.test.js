@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { characterFile, entryHash } from "../src/characterfile.js";
-import { compat, gateBundle, guestPacks, playingCopy, settlePieces, splitCoins, STAND_IN_MARK } from "../src/compat.js";
+import { compat, gainedSince, gateBundle, guestPacks, leavingCopy, playingCopy, takeTicks, settlePieces, splitCoins, STAND_IN_MARK } from "../src/compat.js";
 import { CONTENT, PREGEN_SHEETS } from "../src/content/index.js";
 import { loadPack, overlayOf, using } from "../src/content/registry.js";
 import { derive, validate } from "../src/derive.js";
@@ -420,4 +420,24 @@ test("a multiclass sheet: each class's stand-in is offered on its own, and skill
   assert.deepEqual([r.ok, r.sheet?.classes.map((c) => c.subclass), r.sheet?.skills, r.sheet?.extraSkills], [true, ["hb-tin-oath-of-the-tin-cup", "hb-tin-college-of-pans"], ["athletics", "persuasion", "stealth"], ["arcana", "history", "nature"]], r.problems.join(" "));
   const one = playingCopy(f, has(TIN), { choices: { "standin:subclass:bard": "use" } });
   assert.deepEqual([one.ok, one.sheet?.classes.map((c) => c.subclass)], [true, ["devotion", "hb-tin-college-of-pans"]], one.problems.join(" "));
+});
+
+test('leaving: a request on the sheet stays, a bare bundle brought is not a gain, and two of a weapon stay two', () => {
+  const sheet = structuredClone(PREGEN_SHEETS.fighter), came = { sheet: { ...sheet, gear: [] }, gear: ['Iron Spikes'], coins: {}, xp: 0 };
+  const now = { sheet: { ...structuredClone(sheet), copying: { copy: 'misty-step' }, gear: [] }, gear: ['Iron Spikes (9)', 'Longsword'], coins: {}, xp: 0 };
+  const gained = gainedSince(came, now);
+  assert.deepEqual(gained.items.map((x) => x.name), ['Longsword'], 'nine of the ten brought are no gain');
+  const out = leavingCopy(came, now, takeTicks('everything', gained));
+  assert.equal(out.ok, true, out.problems.join(' '));
+  assert.equal(out.sheet.copying, undefined);
+  assert.deepEqual(out.sheet.gear, ['Iron Spikes (9)', 'Longsword x2'], 'the one readied and the one listed, as the next table reads the list');
+});
+
+test('leaving with the coins unticked: what is held is kept whole when worth no more than what was brought, else as much as was brought', () => {
+  const sheet = structuredClone(PREGEN_SHEETS.fighter), came = { sheet, gear: [], coins: { pp: 10 }, xp: 0 };
+  const out = (coins) => leavingCopy(came, { sheet: structuredClone(sheet), gear: [], coins, xp: 0 }, takeTicks('level-only', gainedSince(came, { sheet, gear: [], coins, xp: 0 })));
+  assert.deepEqual(out({ pp: 9, gp: 9 }).coins, { pp: 9, gp: 9 }, 'bought a rope for 1 GP: the change goes home');
+  assert.equal(out({ pp: 9, gp: 9 }).coinsStay, undefined);
+  assert.deepEqual(out({ pp: 10 }).coins, { pp: 10 });
+  assert.deepEqual([out({ pp: 9, gp: 60 }).coins, out({ pp: 9, gp: 60 }).coinsStay], [{ pp: 10 }, { pp: 5 }]);
 });

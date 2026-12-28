@@ -616,14 +616,14 @@ changes how a fight plays.
   **with the DM's sign-off at send-off**.
 - `level-only`: the sheet with the items it gained at this table taken off
   (the record knows them: `item` entries). They are listed in `stayed` and
-  stay on the table's record, not in the file. **The coins** leave as the
-  character arrived: for each kind, the lesser of what it carries now and what was
+  stay on the table's record, not in the file. **The coins**: what it holds leaves
+  whole when it is worth no more than what was admitted, and else as much as was
   admitted, so what it earned at this table stays (the record does not follow coins
   one by one, so this is the one rule that needs no history) **(design choice,
-  lead's proposal)**.
+  lead's proposal; amended 28 December: "per-kind rule lost a player's change")**.
 - `nothing`: the file leaves with the sheet it arrived with plus the history
   of what happened (`left` with the original sheet), no gains, and the coins it
-  arrived with (the lesser of then and now, as above). A table that
+  arrived with (by worth, as above). A table that
   wants a character to be "a guest" says this.
 
 Whatever the setting, **the DM decides at the moment of leaving**. The
@@ -773,7 +773,9 @@ nothing about a person beyond the name the player gave the character.**
   characters.
 - The DM's export of a table (`export` in `tables.js`) holds the state. The
   records are not in the state and are not in the export, so exporting a table
-  does not hand its players' histories around.
+  does not hand its players' histories around. Nor does the export carry a
+  player's arriving file, its history, what was left aside or their name (stage
+  P9's build notes; the lead's ruling, 28 December).
 - Test data and examples in the repo use invented names.
 - A table's records stay with the table's file until the table is deleted;
   there is no deletion path for a table today, which is a gap this spec does
@@ -1352,6 +1354,61 @@ choice the real one asks, fits the ticked skills to the room the sheet now has (
 dropped size, and names what it took in `used`; a piece the sheet
 would not load with leaves the stand-in, with the reason. The owner is told what they were admitted with only once admitted. The DM's summary also carries
 `same: [{ name, player }]` when the table has a hero of that name, and is sent again when heroes or their players change.
+
+## Build notes: P9, the send-off (#2283)
+
+`compat.js` (`gainedSince`, `takeTicks`, `leavingCopy`, `standInsMade`), `tables.js` (`take`, `takeResult`), `packages/client/sendoff.js`; `scripts/smoke/joinchar.mjs`
+walks it. Settled where Decisions 5 and 6 were silent:
+
+- **What arrived** is kept by the server beside the game (`t.came`): each hero's sheet, gear, coins and XP as it was made, or as first seen with a sheet, with the file
+  it came in where it was admitted. What the send-off can untick is what differs from that, never anything in it. A table saved before this counts what a hero held at
+  its next action as arrived.
+- **The DM's default** is the table rule: after 60 seconds with no answer, or with no DM connected, the player may confirm what the rule gives. No timer runs.
+- **Level and XP** have one tick, offered only when something was gained. Unticked, the sheet is the one it arrived with (the kept items and things on it), and the
+  history gains a `reset` before `left`. **Plain weapons, armour and gear** gained here have ticks as magic items do.
+- **The player confirms what they saw** (`seen`); a change since is shown again first.
+- **The file** carries the arriving file's homebrew bundle, `needs.homebrew`, `parked`, edits and stand-ins (those made at admission added); nothing from the table's
+  guest store or packs. A homebrew piece of the table's own that the sheet names is listed in `needs.homebrew` (id, pack, hash, never the entry), so another table
+  can say what it lacks. A request on the sheet (`copying`) does not leave.
+- **The file is the end of it.** In the step that makes the file the hero leaves the game (`remove`, by the server), with what they carry, and the DM's undo and
+  rewind history is cleared, so nothing brings a second copy back. Where `remove` is refused (a fight, a question waiting, the hero not on the map in play) nothing is
+  signed and the player is asked to confirm again later. The file stays on the member, saved with the table, and is sent again whenever they sit down; `ok: false`
+  does not take it back. The seat lets the file go only when the client says it has it, which it does once the file is in My characters or saved as a file:
+  `leave` with `kept: true`, or, for a player who stays (given another hero, say), `take` with `close: true`, after which a reload does not show it again. A
+  `leave` without `kept`, or a lost connection or restart, keeps the seat and the file (the DM's reseat code reaches it from another device). The DM's `lobby`
+  lists such seats (`unkept`) and the DM may remove one, after a second tap that says the file is lost.
+- **Written before it is handed out.** The table without the hero, with the file on the member, is written to disk first (`writeNow`); only then is the player
+  sent the file, and only then are the histories' heads noted. Where the write fails, the hero stays, nothing is signed away and the player is told. The table is
+  numbered past the undo history already on disk, so a crash after the write cannot bring the hero back by Undo.
+- **The DM is told.** The sheet of ticks says the hero will leave the table and that earlier steps then cannot be undone; when it happens the DM gets a line in
+  the log and a toast (a `manual` event with `partial` and `sentHome`, which no player is sent, so there is a to-do card too): who took whom, and that Undo
+  starts again from there.
+- **The DM's answer is for what the DM saw.** The DM's row carries `seen`, a hash of everything gained (level, XP, coins, each item and count), and the answer names
+  it. When that changes after the answer, the answer is void: the DM is asked again, the wait starts over, and the table's rule stands without a new one.
+- **Things counted by name** ("20 Arrows", "Iron Spikes (9)") are compared by kind and count: what is left of what was brought goes home, and only what was added can
+  stay. A weapon, suit or Shield that the sheet's gear list and the creature's both name is that listing, and is counted once.
+- **What came in a file is that player's.** A hero brought by one player and taken home by another leaves with neither the first file's history, edits, homebrew
+  bundle nor what it left aside: the file has a new `cid` and a chain of its own, and a stand-in is still marked, without the old name. A moved table has no seats,
+  so there the player is matched by name.
+- **The history goes on.** A character admitted from a file keeps its `cid`, its blocks and their keys (`chars.js` `bring`); this server's `joined` follows the
+  last block by number and hash and says what the table made of the history (`from`: `unsigned` for a file with no signed block) and how many stand-ins. Carried
+  blocks are never changed or taken back: an undo takes back only this server's. A signature by another server's key is carried and vouches for nothing here.
+  This server signs only what it saw: the level and XP at joining, what its actions did, the leaving copy.
+- **What an arriving file may be.** A chain that does not verify (forged, a block spliced in, another character's) is `broken` and refused, and one over the
+  file's limits is no file. A chain cut short (the last blocks left off), one that does not add up and one edited since are carried as they are, for the DM's
+  review and the next reader to judge: cutting cannot be seen except by a server that signed what is missing ("continued here by another copy", not yet shown: P10).
+  One with no room left (90 blocks, 360 entries, 8 keys or 76,000 characters) is carried unchanged and nothing is added: the file reads as changed since its last block.
+- **One `cid`, two seats.** While a player at the table already plays that `cid`, the arrival is a fork (Decision 8): a new `cid`, a chain of its own, `joined.fork`
+  naming the old one. When nobody plays the hero holding it (left at the table when its player went), the arrival is that character coming back: it keeps the `cid`, and no
+  file is made from the hero left behind (one made for it later has a new id and no history). A player whose old seat still holds the hero counts as playing it.
+  On two tables of one server each keeps the `cid` and goes on: an unofficial server only notices (Decision 4).
+- **A moved table** (amended 28 December). The export carries `came`, only for heroes who gained something or had a stand-in: the sheet, gear, coins and XP each
+  arrived with and the stand-ins. Never the player's file, its history, what was left aside, their name or their seat (Decision 7); such keys in an uploaded file
+  are dropped, and each entry is read as untrusted (one for no hero or misshapen is dropped). So after a move a hero goes home with a chain that begins at the new
+  table, under a new `cid`, with the level and XP it has there as the player's word, and without the arriving file's homebrew bundle (its pieces are only named in
+  `needs.homebrew`), edits or what was left aside. The stand-ins' names go with whoever takes the hero home (T499).
+- My characters does not put a file over a record it does not carry on (an older file, or the same character played elsewhere since).
+- **Not built:** the DM producing the file for a player who has gone (T499).
 
 ## Adventure modules
 

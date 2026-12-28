@@ -1702,7 +1702,7 @@ What was settled while building A13. Each is the build's choice, open to the own
 - **The level warning** reads the levels of the party in play, which are the server's own (a travelling character's history follows them after every action), never a
   level a file claims. It was already in the import dialog and on the panel (A5, A6); adding a module changes no setting, so it admits and refuses nobody differently.
 - **The tick** says what `level` and `characters` do: they count for characters who come later, and nobody already in the party is changed, rebuilt or removed. Beside an unticked box it begins "With this ticked, …".
-- **`takeaway` is not applied.** It waits for portable-characters P9; the dialog names it as left out.
+- ~~**`takeaway` is not applied.** It waits for portable-characters P9; the dialog names it as left out.~~ Since P9 (#2283) it is a table setting and is applied on the DM's tick like the others.
 
 ### Build notes: A18 (a module's packs, starting objects and clock, and Begin with its heroes, #1727)
 

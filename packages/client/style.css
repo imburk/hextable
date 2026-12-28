@@ -816,3 +816,15 @@ body.in-scene:not(.drawer-pretable) #scene { padding-bottom: calc(max(16px, var(
 .ai-data > summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; } .ai-data > summary::before { content: '\25B8'; color: var(--muted); } .ai-data[open] > summary::before { content: '\25BE'; }
 .ai-data[open] { display: grid; gap: 8px; }
 .ai-title { margin: 0; font-size: 17px; } .ai-asked { margin: 0; border-left: 3px solid var(--accent); padding-left: 10px; overflow-wrap: anywhere; } .ai-void { color: var(--accent); }
+
+/* Copying a spell into the spellbook (#2284; spellpicks.js): under the sheet's list, and on the DM's to-do card. */
+.sp-copy { display: grid; gap: 8px; margin: 10px 0; min-width: 0; }
+.sp-copy p { margin: 0; }
+.sp-copy .rule { color: var(--muted); font-size: 13px; }
+.sp-copy .why { color: var(--bad); font-size: 13px; }
+.sp-copy button, .sp-copy select { min-height: 44px; }
+.sp-copy select { width: 100%; min-width: 0; font-size: 16px; }
+.sp-copy .sp-answer { display: flex; gap: 8px; flex-wrap: wrap; }
+.sp-copy .sp-answer button { flex: 1; }
+.sp-copy .sp-tick { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-right: 12px; }
+.sp-copy .sp-tick input { width: 20px; height: 20px; flex: none; }

@@ -124,8 +124,9 @@ import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui
 import { objectDef } from './shared/walls.js';
 import { refreshReport } from './refresh.js';
 import { classTitle } from './buildsheet.js';
-import { initTableControls, loadStock, gridWords, aimedWords, settingChangeWords, regionAbove, WAITS_WORDS } from './tablecontrols.js';
+import { initTableControls, loadStock, gridWords, aimedWords, settingChangeWords, regionAbove, WAITS_WORDS, TAKEAWAY_NAMES } from './tablecontrols.js';
 import { initReviewChar, offerLine } from './reviewchar.js';
+import { initSendOff } from './sendoff.js';
 import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames, makeFile } from './mycharacters.js';
 import { itemName, levelOf } from './shared/derive.js';
 import { levelOfPos, onLevelShown, cutFor, ownCut } from './floors.js';
@@ -356,10 +357,10 @@ const TL = createTimeline({
   gridOf: (st) => gridOf(st?.map),
   timesOf: (ev, st) => (reducedMotion() ? null : attackTimes(ev, st)),       // #2245: a model pack's hit times; with reduced motion nothing waits for one
   onBeat: (ev, ctx) => beat(ev, ctx),
-  onShow: (state, events, land) => {
+  onShow: (state, events, land, spans) => {
     if (!S) return;
     const shown = shownState(state);
-    R.setState(shown, events, { land, instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
+    R.setState(shown, events, { land, spans, instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
     // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
     if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) R.focus(partyFocus(shown), true);
     // #2268: on a phone, a monster's walk in its own turn ends with the monster in the middle of the free screen (`walkedFoe`).
@@ -1405,6 +1406,7 @@ function onUpdate(state, events, fresh) {
     if (!e?.pos || e.pos.q !== placeAsk.hex.q || e.pos.r !== placeAsk.hex.r || Date.now() - placeAsk.at > 8000) continue;
     placeAsk = null; toast(placedWords(shownName(S, e), under(S.map, e.pos)?.level, e.pos.z ?? 0, ev.type === 'spawned' ? 'added' : 'placed'), true, 6000); break;
   }
+  for (const ev of events) if (ev.type === 'manual' && ev.sentHome !== undefined) toast(String(ev.text), false, 9000);       // a hero gone home (the send-off): the DM's alone
   for (const ev of events) if (ev.type === 'note' && ev.why === 'joinFight') { toast(String(ev.text), true, 6000); if (typeof ev.id === 'string' && S.encounter) stoodOut.set(ev.id, { enc: S.encounter.id, text: String(ev.text) }); }      // a hero who could not get into the fight (`joinFight`): said to every screen, and kept as a line on the hero's owner's screen while it stands outside (#2051: a phone showed no turn and no hint)
   { const ch = leadChange(first ? null : leadsSeen, S, events); leadsSeen = leaderIds(S);       // #1945 (T3b): a new leader is in the log, and the player who led before is told (not the one who took it, who knows)
     for (const t of ch.takes) { takesLead.add(t.ev); const l = S.entities[t.id]; if (l && !mine(l) && ch.left.some((id) => S.entities[id] && mine(S.entities[id]))) toast(takesLeadWords(shownName(S, l)), true, 4500); } }
@@ -2111,7 +2113,7 @@ function hpNote() {
 }
 // Waiting for you: what the token's badge counts, in words, at the top of the first level, each with its way in. A player's: handouts not opened yet, a level their
 // character can take (the DM's to give). The DM's: players waiting to join, rewards not settled, and under them the cards of the to-do tray (todo.js draws those).
-const offersWait = () => (T.solo ? [] : [...offerItems(S.offers, (id) => T.lobby?.members?.find((m) => m.id === id)?.name, (sheet) => `level ${levelOf(sheet)} ${classNames(sheet)}`), ...(T.lobby?.offers ?? []).map((o) => ({ text: `${o.player} offers a character: ${offerLine(o)}`, short: `${o.player} offers ${o.name}`, label: 'Review', act: `review:${o.userId}` }))]);       // #2109: the characters offered (the DM's alone), firststeps.js
+const offersWait = () => (T.solo ? [] : [...offerItems(S.offers, (id) => T.lobby?.members?.find((m) => m.id === id)?.name, (sheet) => `level ${levelOf(sheet)} ${classNames(sheet)}`), ...(T.lobby?.offers ?? []).map((o) => ({ text: `${o.player} offers a character: ${offerLine(o)}`, short: `${o.player} offers ${o.name}`, label: 'Review', act: `review:${o.userId}` })), ...SO.waitItems()]);       // #2109: the characters offered (the DM's alone), firststeps.js
 // The offer's own row in DM tools, with its sheet open to read.
 function openOffer(user) {
   offerUi.set(user, { ...(offerUi.get(user) ?? {}), open: true }); D.open('dm'); refresh();
@@ -2754,7 +2756,7 @@ function renderSheet() {
   drawSheet($('sheet-body'), e, {
     S, dm: isDM(), solo: !!T.solo, mine, act, dry, spells: SPL, chron: () => (T.solo ? soloRecall(['chronicle']) : chron),
     levelUp: levelUpHtml(S, e, { dm: isDM(), tag: 'sheet', me: T?.you?.userId ?? null }), onLevelUp: (id) => QE.levelUp(id),
-    banner: () => CLS.sheetBanner(e), bindBanner: (root) => CLS.bindSheet(root, e), popOut: POP.can() ? () => POP.open('character') : null,
+    banner: () => CLS.sheetBanner(e), bindBanner: (root) => CLS.bindSheet(root, e), takeHome: SO.can() && mine(e) && e.sheet ? () => SO.ask() : null, popOut: POP.can() ? () => POP.open('character') : null,
     isHomebrew: (id) => PK.isHomebrew(id), packOf: (id) => PK.packOf(id), reading: (id) => PK.reading(id),
     refresh: () => { refreshAsk = { party: false, block: e.kind === 'npc', at: Date.now() }; act({ type: 'refresh', actor: e.id }); },
   });
@@ -2871,6 +2873,7 @@ function renderDM() {
     }
     offerRows(table, lb);
     serverOfferRows(table, lb);
+    SO.rows(table, lb);
   }
   // Places: the map's regions, whether the players have been shown each, and the foes standing in each (#1738, read from the state; the foes in no region come last).
   const places = $('dm-places'); places.textContent = '';
@@ -2908,6 +2911,7 @@ function renderDM() {
 }
 
 // A character offered to the table server (portable characters, P8): the player's choice and report, and the DM's review.
+const SO = initSendOff({ getT: () => T, getState: () => S, leave: (kept) => reallyLeave(kept), toast: (text) => toast(text, false, 6000), twoTap });       // a character taken home (sendoff.js)
 const RC = initReviewChar({ getT: () => T, levelControl: () => levelControl('setup'), toast: (text) => toast(text, false, 6000) });
 
 // Characters people bring (#757). The offers wait in `S.offers` (the DM's alone). Each is a row under the player's "has no character" line: who offered what, a way to
@@ -2967,12 +2971,18 @@ function serverOfferRows(table, lb) {
 const ruleSel = $('dm-characters');
 ruleSel.innerHTML = SETTINGS.characters.map((v) => `<option value="${esc(v)}">${esc(NAMES_RULE[v] ?? v)}</option>`).join('');
 ruleSel.onchange = (ev) => held('characters', ev.target.value);
+const takeSel = $('dm-takeaway');
+takeSel.innerHTML = SETTINGS.takeaway.map((v) => `<option value="${esc(v)}">${esc(TAKEAWAY_NAMES[v] ?? v)}</option>`).join('');
+takeSel.onchange = (ev) => held('takeaway', ev.target.value);
 function bringSetup() {
   $('dm-bring-box').hidden = T.solo;
   if (T.solo) return;
   const v = S.settings.characters ?? SETTINGS.characters[0];
   if (document.activeElement !== ruleSel) ruleSel.value = v;
   $('dm-characters-text').textContent = SETTING_TEXT.characters[v] ?? '';
+  const leaves = S.settings.takeaway ?? SETTINGS.takeaway[0];
+  if (document.activeElement !== takeSel) takeSel.value = leaves;
+  $('dm-takeaway-text').textContent = SETTING_TEXT.takeaway[leaves] ?? '';
   const r = LEVEL_RANGE(S), sig = r ? `${r.min}-${r.max}` : '-', box = $('dm-level-set');
   if (box.dataset.sig !== sig || !box.firstChild) {
     if (!box.contains(document.activeElement)) {
@@ -3953,6 +3963,7 @@ $('waiting-list').addEventListener('click', (ev) => {
   if (kind === 'in') T.approve?.(id, true);
   else if (kind === 'offer') openOffer(id);
   else if (kind === 'review') RC.open(id);
+  else if (kind === 'takehome') SO.openDM(id);
   else if (kind === 'rewards') { foldMenu(); $('dm-rewards-open').click(); }
   else if (kind === 'reveal') { const a = revealAction(S, id); if (a) act(a); }       // #2035: the Rooms and foes list's own action
   else if (kind === 'ho') { foldMenu(); HO.open(id); }
@@ -4112,13 +4123,13 @@ function disarm(btn) {
 const SOLO_LEAVE_NOTE = 'Your game stays saved on this device. Start a new one from the starting screen.';
 const LEAVE_NOTE = 'Leaving forgets this table on this device.';
 const leaveNote = () => (T?.solo ? SOLO_LEAVE_NOTE : isDM() ? `${LEAVE_NOTE} Your players stay, but nobody can let new players in.` : LEAVE_NOTE);
-function leaveTable(btn) { twoTap(btn, 'Tap again to leave', leaveNote(), reallyLeave); }
-function reallyLeave() {
-  POP.leave(); TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); DI.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
+function leaveTable(btn) { if (SO.ask()) return; twoTap(btn, 'Tap again to leave', leaveNote(), reallyLeave); }
+function reallyLeave(kept) {      // `kept`: this device has the character's file (sendoff.js), so the seat may go with it
+  POP.leave(); TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(kept === true); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); DI.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
   $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turn-chip').hidden = $('turn-end').hidden = true; document.body.classList.remove('menu-on', 'end-on'); turnChipSig = '';
-  D.sync(null); MILL.sync();
+  D.sync(null); MILL.sync(); SO.reset();
   lobbyBusy(false); showLobby('You left the table.');
 }
 $('btn-leave').onclick = (ev) => leaveTable(ev.currentTarget);
@@ -4582,6 +4593,7 @@ function start(transport, map = null) {
   T.on.update = received;
   closeTray?.(); armed = null; DICE.skip();
   T.on.offerResult = (msg) => { RC.result(msg); if (S) refresh(); };
+  T.on.takeResult = (msg) => SO.result(msg);
   T.on.error = (msg, expired) => {
     if (!expired && T.you && RC.refused(msg)) return;       // a refused offer or answer is said where it was made (reviewchar.js)
     if ((msg === QUESTION_ENGINE || msg === 'The table is waiting for dice to be rolled.') && askedWords()) msg = askedWords();       // #1784: the engine's words say a reaction is awaited; they do not say it is the player's to answer
@@ -4611,7 +4623,7 @@ function start(transport, map = null) {
     walkRearm = null; lastMove = null; };       // #1856: a refused move puts the re-arming away at once
   T.on.lobby = (msg) => {
     for (const m of msg?.members ?? []) { if (seatWas.get(m.id) === false && m.online) seatBackAt.set(m.id, Date.now()); seatWas.set(m.id, m.online); }      // #2031: a seat's socket is back
-    RC.lobby();
+    RC.lobby(); SO.lobby();
     if (S) refresh();
   };
   T.on.link = () => { DOT.render(); if (S) { showOffline(); D.paint(); } POP.ui(); };
