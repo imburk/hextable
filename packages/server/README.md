@@ -416,6 +416,10 @@ module). The module's text, maps and pictures are kept beside the table, never i
   with nothing kept; sent again with `accept=drop`, the update is made and those entries dropped (`201`, `op: "updated"`, `dropped`).
   The same edition with another hash, or a lower one, is `409` ("an older edition cannot replace it"), with a free alias proposed: under
   that alias it is another module beside it.
+- **A module the table lacks the file of** (a saved table opened as a new one, or a lost file) is taken back under its own alias, found by
+  id and hash when no alias is given. Another file of the same edition, or an older one, is `409` with what was played (edition, file) and no
+  alias proposed. A newer edition is `409 {error, conflicts, gone, without}` even with nothing to drop; `accept=drop` rebases it two ways.
+  The notes of an opened table name each missing module's edition and file (the first eight letters of its hash).
 - **What is kept.** Each picture the zip holds and some section names goes into the table's file store in its **module room**
   (`LIMIT_TABLE_MODULE_BYTES`, `LIMIT_TABLE_MODULE_FILES`, inside the server's total; refused with the room left if the new pictures do not
   fit): a file the table already has with the same SHA-256 is used again (this table's files only), so an edition keeps only the pictures that

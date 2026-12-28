@@ -1821,6 +1821,19 @@ What was settled while building A16, where the spec was silent or two parts disa
 - **Not checked:** who wrote the words or drew the pictures, the names used, `module.by` (the moniker is the service's), missing pictures of a lean copy (the service's, at upload).
 - **The dialog** is the import dialog, where Decision 9 puts it (`sharingOf`, `adventureimport.js`): under the module's counts, "This module could be shared.", or "Could not be shared as it is" with the reasons folded under it. It refuses nothing and sends nothing. Save as module says nothing about sharing: it always writes `private` and `all-rights-reserved`, so it would only ever say no (DEBT T466).
 
+### Build notes: A14 (moving progress, #2281)
+
+The import a DEBT P12 row waited for is **Opening a saved table** (`dm-desks.md`, #1818). Tests: `packages/server/test/adventure-moving.test.js`.
+
+- **Restoring** is two steps: open the export (the modules are marked `missing`), then add each zip. There is no one upload of both.
+- **The same game.** Compared canonically: all but the dice (new by design) and the log's lines about the module coming back. An export
+  carries a parked module map whole, where the table kept it as changes; and it adds the delta of the map in play, which stays in the record.
+- **Refusals** for a missing module name the edition and file played, and propose no alias. **A newer edition** waits for the DM's tick
+  even when nothing is dropped.
+- **Where the DM looks:** the note on opening, then the module's row under Scenes and handouts, with **Add its zip**.
+- **A world that is only the modules' atlases** is no longer reported as a world pack missing from the file.
+- **Not built** (DEBT T498): a module's picture that the game shows.
+
 ## Hostile file tests
 
 Each is a test in `modulezip.test.js`, `adventure.test.js` or the server's tests.
