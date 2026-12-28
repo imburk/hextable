@@ -17,7 +17,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
 const { METHODS, PROPS, KINDS, LazyThree, createRenderer, rendererKind } = await load('renderer.js');
 const B = await load('three-build.js');
-const { ThreeRenderer, levelChanged, belowLand, walkEnd, restOf, underCover, keepMiddle, shellMistBase, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
+const { ThreeRenderer, levelChanged, newLevel, belowLand, walkEnd, restOf, underCover, keepMiddle, shellMistBase, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
 const { createGovernor, shadowLevels, chooseLights, fadeStep, lightCap, LIGHT_CAP } = await load('governor.js');
 const { newGame } = await load('shared/scenario.js');
 const { STOCK_MAPS } = await load('shared/content/maps/index.js');
@@ -534,6 +534,17 @@ test('a change of level is 5 ft or more up or down; below the land is under the 
   assert.equal(levelChanged({ q: 0, r: 0, z: -30 }, { q: 0, r: 1, z: -17.5 }), true, 'halfway up a stair');
   assert.equal(levelChanged({ q: 0, r: 0 }, { q: 1, r: 0, z: 2.5 }), false, 'a step onto a raised tile');
   assert.equal(levelChanged(undefined, { q: 0, r: 0, z: -30 }), false, 'a creature just placed has no level to change from');
+  // #2247: a hosted table patches its state in place, so the state drawn before already holds the new place: the figure keeps the level it was drawn on.
+  const state = { entities: { h: { pos: { q: 0, r: 0, z: 0 } } } }, figure = {};
+  assert.equal(newLevel(figure, state.entities.h.pos), false, 'the first look is no climb');
+  state.entities.h.pos = { q: -3, r: -7, z: -30 };
+  assert.equal(newLevel(figure, state.entities.h.pos), true, 'a climb down, or a place in the cellars');
+  assert.equal(newLevel(figure, state.entities.h.pos), false, 'told once');
+  assert.equal(newLevel(figure, { q: 1, r: 0, z: -28 }), false, 'a step onto a raised tile');
+  const drawn = readFileSync(join(here, '..', 'render-three.js'), 'utf8');
+  assert.match(drawn, /if \(newLevel\(a, e\.pos\) && e\.id === this\.hl\?\.selected\) climbed = true;/);
+  assert.match(drawn, /if \(climbed && [^\n]*this\.focus\(sel, this\.reduced \|\| snap\)\)/, 'the view goes to it');
+  assert.match(readFileSync(join(here, '..', 'app.js'), 'utf8'), /else if \(\(T\.solo \|\| !isDM\(\)\) && events\?\.some\(\(ev\) => ev\.type === 'placed' && ev\.id === selId[^\n]*R\.focus\(selId\);/, 'a player\'s selected hero placed by the DM is looked at');
   assert.equal(belowLand({ q: 0, r: 0, z: -30 }, { backdrop: { land: { z: 0 } } }), true);
   assert.equal(belowLand({ q: 0, r: 0, z: -30 }, { backdrop: { land: { z: -40 } } }), false, 'land lower than the cellar');
   assert.equal(belowLand({ q: 0, r: 0, z: -10 }, {}), true, 'no backdrop: under z 0');

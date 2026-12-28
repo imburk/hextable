@@ -275,6 +275,9 @@ export function levelTag({ lvl, here, selected = false, phone = false }) {
 
 // #2072: whether a creature's place changed level (5 ft or more up or down: a fall, a stair, a place), for the view to follow it; and whether a place is below the land of the map (its backdrop's, else z 0).
 export const levelChanged = (was, is) => !!was && !!is && Math.abs((is.z ?? 0) - (was.z ?? 0)) >= 5;
+// #2247: whether a figure's creature is on another level than when it was last drawn, and notes the one it is on now. The figure's own record, not the state drawn before: a hosted table's client
+// patches its state in place (patch.js), so that one already holds the new place and a climb or a place by the DM went unseen.
+export function newLevel(a, pos) { const was = a.feet; a.feet = pos?.z ?? 0; return was !== undefined && levelChanged({ z: was }, pos); }
 export const belowLand = (pos, map) => !!pos && (pos.z ?? 0) < (map?.backdrop?.land?.z ?? 0);
 // #2079 (KT53 finding 1): a walk's steps are drawn where each step was taken, so a walk that ends in a fall (onto the rim of a pit) ends at the old height while the creature is already on the floor below.
 // `walkEnd(end, w)`: where a creature still walking must be put once its walk is done (`end`, the walk's last step; `w`, its true place), or null when the walk ends there. `drop`: it comes down.
@@ -484,6 +487,7 @@ export class ThreeRenderer {
       this.actors.delete(id);
     }
     const leaders = leaderIds(state);       // #1945: who leads the party, once for all the labels
+    let climbed = false;                    // #2247: the creature looked at is on another level than it was drawn on
     for (const e of Object.values(state.entities)) {
       let a = this.actors.get(e.id);
       const w = e.melded ? this.#sunk(e, state.map) : spot(state.map, e, e.pos), calm = snap || !!e.hidden;
@@ -499,6 +503,7 @@ export class ThreeRenderer {
         else if (!calm) { a.fade = 0; a.hold = true; a.holdAt = now; }
         this.actors.set(e.id, a);
       }
+      if (newLevel(a, e.pos) && e.id === this.hl?.selected) climbed = true;
       a.above = aboveCeiling(state.map, e, this.ceiling) || this.#shut(e);       // on a floor the ceiling lifts away, or in a closed building or a part nobody has explored: not drawn, not named, not picked
       a.unseen = !!e.hidden; a.melded = !!e.melded; a.party = e.side === 'party' && !e.dead && !e.hidden && !e.melded; a.lvl = state.map.levels.length > 1 && !e.dead && !a.above ? levelOfPos(state.map, e.pos) : null; a.roofed = state.map.levels.length > 1 && !a.party && roofedOver(state.map, e, this.ceiling);       // #1792: a party creature is shown through what hides it; a creature on a level of a many-levelled map knows which
       if (snap) a.lift = undefined;
@@ -578,9 +583,9 @@ export class ThreeRenderer {
       }
     }
     // #2072 (KT52 finding 2): the view follows the creature looked at (a player's own hero) to another level, a fall through a pit, a stair or a place, so it is not left off the screen.
-    const sel = this.hl?.selected, was = prev?.entities?.[sel]?.pos, is = state.entities?.[sel]?.pos;
-    if (!snap && levelChanged(was, is) && this.focus(sel, this.reduced)) {
-      const w = spot(state.map, state.entities[sel], is);
+    const sel = this.hl?.selected;
+    if (climbed && prev?.map.id === state.map.id && !events.some((e) => e.type === 'mapEdit') && this.focus(sel, this.reduced || snap)) {       // at pace instant too: nothing is animated, and it is still looked at
+      const is = state.entities[sel].pos, w = spot(state.map, state.entities[sel], is);
       if (this.cam.goal) this.cam.goal = { x: w.x, y: w.y, z: w.z }; else Object.assign(this.cam, { x: w.x, y: w.y, z: w.z });       // where it lands, not where a fall starts
     }
     this.#buildMist();
