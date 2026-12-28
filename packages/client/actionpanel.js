@@ -152,7 +152,9 @@ export const FIND = {
   study: { label: 'Study', skill: 'investigation', name: 'Intelligence (Investigation)', what: 'pits, lids and catches in the floor', feet: 5 },
 };
 // How the log words a find (the check event carries `search: true`, and `study: true` for a Study, with `found` the count): { verb, end } or null for any other check.
-export const findWords = (ev) => (ev?.search ? { verb: ev.study ? 'studies (Investigation)' : 'searches', end: ev.found ? ` and finds ${ev.found === 1 ? 'something' : `${ev.found} things`}.` : ' and finds nothing.' } : null);
+// #2028 (the 20 Dec rehearsal): a Search rolled 27 beside a pit that only a Study finds. Every Search that finds nothing ends with the same hint, whatever is near, so it tells nothing.
+export const LOOK_HINT = 'A careful Study might find what a look cannot.';
+export const findWords = (ev) => (ev?.search ? { verb: ev.study ? 'studies (Investigation)' : 'searches', end: ev.found ? ` and finds ${ev.found === 1 ? 'something' : `${ev.found} things`}.` : ` and finds nothing.${ev.study ? '' : ` ${LOOK_HINT}`}` } : null);
 export const findRow = (S, e, how, { lead = '', ...rest } = {}) => {
   const f = FIND[how];
   return { id: how, kind: 'send', label: f.label, ...rest, sub: `${lead}${f.name}${skillShown(S, e, f.skill)} · ${f.what} · ${f.feet} ft`,
