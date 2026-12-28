@@ -77,7 +77,9 @@ export default async function (browser, url) {
         pop = page; run.watch(pop, ' (pop-out)');
         await pop.setViewportSize({ width: 420, height: 620 });
         await wait(pop, () => document.querySelector('#tr-list li[data-id]'), null, 30000);
-        if (!/#popout=[0-9a-f]{32}&panel=turns$/.test(pop.url())) throw new Error(`the pop-out is at ${pop.url()}`);
+        if (!/\/popout\.html#popout=[0-9a-f]{32}&panel=turns$/.test(pop.url())) throw new Error(`the pop-out is at ${pop.url()}`);
+        const sent = (await pop.request.get(pop.url().split('#')[0])).headers()['content-security-policy'];
+        if (!/script-src 'self'/.test(sent ?? '')) throw new Error(`popout.html is served without the game page's CSP: ${sent}`);
         if (await pop.evaluate(() => !!window.opener || !!window.hextable || sessionStorage.length > 0)) throw new Error('the pop-out has an opener, the game or a seat');
         const loaded = await pop.evaluate(() => performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname));
         const game = loaded.filter((p) => /\/(app|transport|renderer|render-three)\.js$|\/vendor\//.test(p));
@@ -183,6 +185,15 @@ export default async function (browser, url) {
         await owner.close();
         await wait(pop, () => !document.querySelector('#pop-gone').hidden && document.body.classList.contains('pop-grey') && document.querySelector('#tracker').inert, null, 30000);
         await shot(pop, 'popout-gone');
+      });
+
+      await run.do('its "Open the game here" leads to the game, and a pop-out address on the game page is the game', async () => {
+        await pop.click('#pop-open');
+        await wait(pop, () => window.hextable && document.querySelector('#lobby-solo'), null, 30000);
+        if (/popout\.html/.test(pop.url())) throw new Error(`the link stayed at ${pop.url()}`);
+        await pop.goto(`${url}#popout=${'0'.repeat(32)}&panel=turns`);
+        await pop.reload();
+        await wait(pop, () => window.hextable && document.querySelector('#lobby-solo') && !document.body.classList.contains('popout'), null, 30000);
       });
     } finally { await ctx.close(); }
   });

@@ -2363,6 +2363,7 @@
     "when": [
       "packages/client/popchannel.js",
       "packages/client/popowner.js",
+      "packages/client/popout.html",
       "packages/client/popout.js",
       "packages/client/popout.css",
       "packages/client/popout-panels.js",
