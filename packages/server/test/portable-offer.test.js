@@ -51,6 +51,7 @@ test("a pending member's offer: the DM gets a summary and the report, the owner 
   assert.equal(sam.got.length, before, "another player is sent nothing");
   range(w);
   assert.equal(w.dm.last("lobby").offers[0].report.some((d) => d.key === "level"), false, "the report follows the settings");
+  assert.equal(w.dm.last("lobby").offers[0].file, o.file, "and names the same file");
   assert.equal(JSON.stringify(sam.got).includes("Zorblax"), false);
   assert.ok(pat.frames.includes(OFFER_FRAME_BYTES), "the frame is raised for a player");
   w.act({ type: "setting", key: "characters", value: "new" });

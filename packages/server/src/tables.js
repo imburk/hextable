@@ -1010,7 +1010,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   const told = (o) => o.own.map(({ piece, ...d }) => ({ ...d, ...(piece && { choice: o.allow.includes(d.key) ? "allow" : "deny" }) }));
   function summaryOf(t, m) {
     const o = m.offer, report = reportOf(t, o), sheet = o.file.sheet;
-    return { userId: m.id, player: m.name, name: sheet.name, level: levelOf(sheet), classes: classesOf(sheet).map((c) => c.c?.id).filter(Boolean), verdict: o.history?.verdict ?? null, sheet,
+    return { userId: m.id, player: m.name, file: entryHash(o.file), name: sheet.name, level: levelOf(sheet), classes: classesOf(sheet).map((c) => c.c?.id).filter(Boolean), verdict: o.history?.verdict ?? null, sheet,
       differences: report.filter((d) => !["history", "customs", "tier"].includes(d.kind)).length, customs: report.filter((d) => d.kind === "customs").map((d) => d.what), report };
   }
   const takesOffers = (t) => charactersRule(t.state) !== "new";

@@ -253,7 +253,7 @@ than a character has (`SHEET_SHAPE`), or a fourth unanswered offer at the table.
 The server parses the file, verifies its history and keeps it on the member. The offerer is answered
 `{t:"offerResult",status:"waiting",report}` (again on `resume`): only things from their own file, weighed against the SRD
 alone, so nothing in it tells what the table's homebrew holds. The DM's `lobby` carries
-`offers: [{userId,player,name,level,classes,verdict,differences,customs,report,sheet}]` while there are any (`classes` are class ids, `sheet` the file's sheet). The DM answers with
+`offers: [{userId,player,file,name,level,classes,verdict,differences,customs,report,sheet}]` while there are any (`file` is the offered file's hash, `classes` are class ids, `sheet` the file's sheet). The DM answers with
 `{t:"offerResult",userId,ok,choices?,coins?,hold?,ack?,allow?,note?}`: without `ok`, only `allow` (the carried pieces
 allowed, by report key; the rest are denied) is kept; `ok:false` declines; `ok:true` sends the engine `admit`, lets a waiting
 member in and gives them the character. `choices`, `coins` (copper) and `hold` are `compat.js` `playingCopy`'s. The offerer

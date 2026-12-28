@@ -56,6 +56,13 @@ export function acceptMessage(userId, report, state = {}, note = '') {
   if (note.trim()) msg.note = note.trim();
   return msg;
 }
+// The DM's choices for an offer ({ file, choices, coinsGp, holdItems, ack, note }), kept while it is the same file (`offer.file` is its hash): the report changes
+// with the table's settings, and then only a choice no longer offered is dropped. Another file starts again; the note stays.
+export function carried(prev, offer) {
+  if (!prev || prev.file !== offer.file) return { file: offer.file, choices: {}, holdItems: {}, note: prev?.note ?? '' };
+  for (const [key, c] of Object.entries(prev.choices)) if (!offer.report.find((d) => d.key === key)?.can.includes(c)) delete prev.choices[key];
+  return prev;
+}
 // What a player is told of their own file, one sentence for the outcome.
 export function outcomeWords(status, name, note = '') {
   const who = name || 'your character';
@@ -146,17 +153,11 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
   }
 
   // ----- the DM -----
-  const state = new Map();          // player id -> { sig, choices, coinsGp, holdItems, ack, note }
+  const state = new Map();          // player id -> what `carried` keeps
   let open = null, error = '', drawn = '', answered = 0;      // `answered`: when the DM last pressed Accept or Decline, so only an error that answers it is shown here
   const answer = (msg) => { answered = Date.now(); getT().offerResult(msg); };
   const offers = () => getT()?.lobby?.offers ?? [];
-  const stateFor = (o) => {
-    const sig = JSON.stringify([o.name, o.level, o.classes, o.report]);
-    let s = state.get(o.userId);
-    // Another file, or another report of it: what was ticked or chosen was about the old one. The note stays.
-    if (s?.sig !== sig) state.set(o.userId, (s = { sig, choices: {}, holdItems: {}, note: s?.note ?? '' }));
-    return s;
-  };
+  const stateFor = (o) => { const s = carried(state.get(o.userId), o); state.set(o.userId, s); return s; };
   const radios = (s, d, options, dflt, onpick) => el('div', { class: 'rc-choices', role: 'radiogroup', 'aria-label': d.what }, ...options.map(([v, words]) => el('label', {},
     el('input', { type: 'radio', name: `rc-${d.key}`, value: v, checked: (s.choices[d.key] ?? dflt) === v, onchange: () => { s.choices[d.key] = v; onpick(); } }), el('span', { text: words }))));
   function drawReview() {
@@ -166,13 +167,15 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     const why = el('p', { class: 'note', id: 'rc-why' });
     const yes = el('button', { type: 'button', id: 'rc-accept', text: 'Accept' });
     const gate = () => { const w = blockedWhy(o.report, s); yes.disabled = !!w; why.textContent = w; why.hidden = !w; };
+    // Typing a limit or ticking an item is choosing to hold back.
+    const chooseHold = (key) => { s.choices[key] = 'hold'; const r = card(review).querySelector(`input[name="rc-${key}"][value="hold"]`); if (r) r.checked = true; gate(); };
     const customsRow = (d) => {
       if (d.key === 'customs:coins') {
-        const gp = el('input', { type: 'number', id: 'rc-coins', min: '0', step: '1', inputMode: 'numeric', value: String(s.coinsGp ?? Math.floor(d.limit / 100)), oninput: () => { s.coinsGp = gp.value; s.choices[d.key] = 'hold'; const r = card(review).querySelector('input[name="rc-customs:coins"][value="hold"]'); if (r) r.checked = true; gate(); } });
+        const gp = el('input', { type: 'number', id: 'rc-coins', min: '0', step: '1', inputMode: 'numeric', value: String(s.coinsGp ?? Math.floor(d.limit / 100)), oninput: () => { s.coinsGp = gp.value; chooseHold(d.key); } });
         return row(d, radios(s, d, [['accept', 'Accept the coins'], ['hold', 'Hold back above the limit'], ['without', 'Accept without the coins']], 'accept', gate), el('label', { class: 'rc-limit' }, el('span', { text: 'Limit, in GP' }), gp));
       }
       return row(d, radios(s, d, [['accept', 'Accept the items'], ['hold', 'Hold back the ticked items']], 'accept', gate),
-        el('div', { class: 'rc-choices' }, ...(d.items ?? []).map((i) => el('label', {}, el('input', { type: 'checkbox', checked: s.holdItems[i.id] !== false, onchange: (ev) => { s.holdItems[i.id] = ev.target.checked; } }), el('span', { text: i.name })))));
+        el('div', { class: 'rc-choices' }, ...(d.items ?? []).map((i) => el('label', {}, el('input', { type: 'checkbox', checked: s.holdItems[i.id] !== false, onchange: (ev) => { s.holdItems[i.id] = ev.target.checked; chooseHold(d.key); } }), el('span', { text: i.name })))));
     };
     const decideRow = (d) => {
       if (d.kind === 'history' && d.tick) return row(d, el('label', { class: 'rc-tick' }, el('input', { type: 'checkbox', id: 'rc-ack', checked: !!s.ack, onchange: (ev) => { s.ack = ev.target.checked; gate(); } }), el('span', { text: "I've looked at its history" })));
@@ -184,8 +187,11 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
       d.kind === 'version' ? el('p', { class: 'rc-piece', text: 'The table\'s own entry plays.' }) : d.can.includes('allow') || d.kind === 'missing' ? el('p', { class: 'rc-piece', text: 'Deny: the character plays without it.' }) : null);
     const section = (id, title, list, draw) => (list.length ? el('section', { id }, el('h3', { text: title }), el('ul', { class: 'rc-rows' }, ...list.map(draw))) : null);
     const note = el('input', { type: 'text', id: 'rc-note', maxLength: 80, value: s.note, placeholder: 'Optional; the player reads it', oninput: () => { s.note = note.value; } });
-    yes.onclick = () => { error = ''; yes.disabled = true; answer(acceptMessage(o.userId, o.report, s, s.note)); setTimeout(gate, 3000); };
-    const no = el('button', { type: 'button', class: 'quiet', id: 'rc-decline', text: 'Decline', onclick: () => answer({ userId: o.userId, ok: false, ...(s.note.trim() && { note: s.note.trim() }) }) });
+    const no = el('button', { type: 'button', class: 'quiet', id: 'rc-decline', text: 'Decline' });
+    // One press: both wait for the table's answer (and come back if none comes).
+    const press = (msg) => { error = ''; yes.disabled = no.disabled = true; answer(msg); setTimeout(() => { no.disabled = false; gate(); }, 3000); };
+    yes.onclick = () => press(acceptMessage(o.userId, o.report, s, s.note));
+    no.onclick = () => press({ userId: o.userId, ok: false, ...(s.note.trim() && { note: s.note.trim() }) });
     const scroll = card(review).scrollTop;
     // The short sheet. Its "History" line is left out: the report says what the history is worth.
     const sheetBox = o.sheet ? el('details', { class: 'rc-reading', id: 'rc-sheet', open: !!s.sheetOpen, ontoggle: (ev) => { s.sheetOpen = ev.target.open; } }, el('summary', { text: 'Read the sheet' }),
@@ -219,7 +225,7 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     // The server refused something while an offer or a review was in hand: say it there. True when it was said.
     refused(text) {
       if (open && Date.now() - answered < 5000) { answered = 0; error = String(text); drawReview(); return true; }
-      if (inFlight) { problem = String(text); inFlight = false; if (!mine) sent = null; drawMine(); return true; }
+      if (inFlight) { problem = String(text); inFlight = false; sent = null; drawMine(); return true; }       // what was offered before still stands, under its own name
       return false;
     },
     // Another table, or back to the lobby: nothing of the last one is kept.

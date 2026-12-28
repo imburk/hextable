@@ -32,20 +32,18 @@ export default async function joinchar(browser, url) {
         await page.tap('#lobby-join-mine'); await waitShown(page, '#rc-pick');
       };
 
-      await run.do('the DM hosts and sets the levels 1 to 20', async () => {
+      await run.do('the DM hosts, with no level range yet', async () => {
         await open(dm, url); await dm.fill('#lobby-name', 'Smoke DM'); await dm.click('#lobby-host');
         await wait(dm, () => window.hextable?.state?.entities);
         await wait(dm, () => document.querySelector('#dm-table code')?.textContent.length === 6);
         code = await dm.evaluate(() => document.querySelector('#dm-table code').textContent);
-        await dm.evaluate(() => window.hextable.act({ type: 'setting', key: 'level', value: { min: 1, max: 20 } }));
-        await wait(dm, () => window.hextable.state.settings.level?.max === 20);
       });
 
       await run.do('the player joins with a file from the device and waits, shown a report on their own file and no table setting', async () => {
         await joinWith(pl, 'Smoke Player');
         await shot(pl, 'joinchar-pick-phone');
         const [chooser] = await Promise.all([pl.waitForEvent('filechooser'), pl.tap('#rc-from-file')]);
-        const file = fileFor('Kerrin', { level: 12, subclass: 'champion', choices: { 'fighting-style': 'archery', 'additional-fighting-style': 'defense' } }, { coins: { gp: 7000 } });
+        const file = fileFor('Kerrin', { level: 12, subclass: 'champion', choices: { 'fighting-style': 'archery', 'additional-fighting-style': 'defense' }, items: [{ id: 'ring', item: 'ring-of-protection' }] }, { coins: { gp: 7000 } });
         await chooser.setFiles({ name: 'kerrin.hextable-character.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
         await wait(pl, () => document.querySelector('#rc-mine')?.dataset.status === 'waiting');
         const t = await pl.textContent('#lobby-waiting');
@@ -56,10 +54,18 @@ export default async function joinchar(browser, url) {
         await shot(pl, 'joinchar-waiting-phone');
       });
 
+      await run.do('a second offer too soon is refused, and says so', async () => {
+        await pl.tap('#rc-choose'); await waitShown(pl, '#rc-pick');
+        const [chooser] = await Promise.all([pl.waitForEvent('filechooser'), pl.tap('#rc-from-file')]);
+        await chooser.setFiles({ name: 'zed.hextable-character.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fileFor('Zed'))) });
+        await waitShown(pl, '#rc-problem');
+        if (!/Waiting for the DM to read Kerrin/.test(await pl.textContent('#rc-mine'))) throw new Error('the first offer lost its name');
+      });
+
       await run.do('the DM is told: the waiting list and the table row have the summary line with customs, and Review', async () => {
         await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .rc-offer');
         const line = await dm.textContent('#dm-table .rc-offer');
-        if (!/Smoke Player offers a character/.test(line) || !/Kerrin, level 12 Fighter, no history, .*customs: coins/.test(line)) throw new Error(`the row says ${line}`);
+        if (!/Smoke Player offers a character/.test(line) || !/Kerrin, level 12 Fighter, no history, .*customs: coins and magic items/.test(line)) throw new Error(`the row says ${line}`);
         await shot(dm, 'joinchar-dm-row-wide');
         await dm.click('#dm-table .rc-offer button'); await waitShown(dm, '#rc-review');
       });
@@ -80,10 +86,21 @@ export default async function joinchar(browser, url) {
         await dm.setViewportSize({ width: 1280, height: 800 });
       });
 
-      await run.do('hold the coins above 6,000 GP and accept: the character is the player\'s, with 6,000 GP, and the player is told of the change', async () => {
+      await run.do('tick the items and the coins, then set the levels inside the review: every choice stays', async () => {
         await dm.check('#rc-review input[name="rc-customs:coins"][value="hold"]');
-        await dm.check('#rc-ack'); await dm.fill('#rc-note', 'Welcome');
-        await dm.click('#rc-accept');
+        const item = '#rc-customs input[type="checkbox"]', hold = '#rc-review input[name="rc-customs:items"][value="hold"]';
+        await dm.uncheck(item);
+        if (!(await dm.isChecked(hold))) throw new Error('unticking an item did not choose Hold back');
+        await dm.check(item); await dm.check('#rc-ack');
+        await dm.click('#rc-review [data-set-level]');
+        await wait(dm, () => window.hextable.state.settings.level?.max === 20 && !document.querySelector('#rc-review [data-set-level]'));
+        if (!(await dm.isChecked(hold)) || !(await dm.isChecked('#rc-review input[name="rc-customs:coins"][value="hold"]')) || !(await dm.isChecked('#rc-ack'))) throw new Error('setting the levels lost a choice or the tick');
+      });
+
+      await run.do('hold the coins above 6,000 GP and accept: the character is the player\'s, with 6,000 GP, and the player is told of the change', async () => {
+        await dm.fill('#rc-note', 'Welcome');
+        const off = await dm.evaluate(() => { document.querySelector('#rc-accept').click(); return document.querySelector('#rc-decline').disabled; });
+        if (!off) throw new Error('Decline is still on after a press');
         await waitShown(dm, '#rc-review', false);
         await waitShown(pl, '#lobby', false); await waitShown(pl, '#rc-outcome');
         await wait(pl, () => Object.values(window.hextable.state?.entities ?? {}).some((e) => e.name === 'Kerrin' && e.owner));
@@ -92,7 +109,7 @@ export default async function joinchar(browser, url) {
         if (got.coins?.gp !== 6000 || Object.keys(got.coins).length !== 1 || got.owner !== me) throw new Error(`admitted as ${JSON.stringify(got)}, player ${me}`);
         const t = await pl.textContent('#rc-outcome');
         if (!/accepted Kerrin, with changes\. Note: Welcome/.test(t)) throw new Error(`the outcome says ${t}`);
-        if (!/Held back[^]*1,?000 GP/.test(t)) throw new Error(`what was held back is not listed: ${t}`);
+        if (!/Held back[^]*Ring of Protection[^]*1,?000 GP|Held back[^]*1,?000 GP[^]*Ring of Protection/.test(t)) throw new Error(`what was held back is not listed: ${t}`);
         await fits(pl, '#rc-outcome');
         await shot(pl, 'joinchar-accepted-phone');
         await pl.tap('#rc-ok'); await waitShown(pl, '#rc-outcome', false);

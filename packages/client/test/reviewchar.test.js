@@ -14,7 +14,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { acceptMessage, blockedWhy, offerLine, outcomeWords, parkedWords, reviewRows, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
+const { acceptMessage, blockedWhy, carried, offerLine, outcomeWords, parkedWords, reviewRows, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
 
 const file = (over = {}, extra = {}) => {
   const r = characterFile({ cid: 'c'.repeat(22), sheet: { ...structuredClone(pregens[0].sheet), name: 'Kerrin', ...over }, born: { level: 1, how: 'built', by: 'self' }, ...extra });
@@ -58,4 +58,15 @@ test('the outcome, and the wiring the lobby and the transport need', () => {
   assert.match(read('../transport.js'), /msg\.t === 'offerResult'\) t\.on\.offerResult/);
   assert.match(read('../index.html'), /id="lobby-join-mine"[^]*|id="lobby-offer"/);
   assert.match(read('../app.js'), /if \(offerToSend\) \{ const file = offerToSend; offerToSend = null; RC\.send\(file\); \}/);
+});
+
+test('levels set during a review keep the choices and the tick; another file starts again', () => {
+  const f = file({}, { coins: { gp: 7000 } }), offer = (settings, hash = 'a') => ({ file: hash, report: compat(f, { ...table, settings }) });
+  const s = carried(undefined, offer({}));
+  Object.assign(s.choices, { 'customs:coins': 'hold', level: 'accept' }); s.ack = true; s.note = 'hi';
+  const after = carried(s, offer(table.settings));
+  assert.deepEqual([after.choices, after.ack], [{ 'customs:coins': 'hold' }, true], 'the level row is gone, and only its choice with it');
+  assert.equal(acceptMessage('u1', offer(table.settings).report, after).coins, 50000, 'held at the level 1 threshold, not let in whole');
+  const other = carried(after, offer(table.settings, 'b'));
+  assert.deepEqual([other.choices, other.ack, other.note], [{}, undefined, 'hi']);
 });
