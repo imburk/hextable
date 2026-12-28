@@ -411,8 +411,14 @@ export const asksFor = (s, roller, kind) => !!roller && !SCOPE && !!RUN?.canPaus
   && ((RUN.i < RUN.answers.length && RUN.answers[RUN.i].dice?.roller === roller.id) || (diceAskedOf(s, roller) !== null && roller.dice.kinds.includes(kind)));
 Object.assign(OUTSIDE, { rollFor, contingent, tagged, redraw, asks: asksFor });      // lent to effects.js through rng.js (see there)
 
+// Set aside in the turn order while its player is away (dm.js, `stepAway`); a break only asked for is not that.
+export const setAside = (e) => !!e?.away && !e.away.asked;
+// A creature set aside is never asked (docs/specs/prompts.md, Q6): an instruction of `ask` reads as `never`, and the DM is told what could have been used. An answer already recorded for it at this
+// point of the action is still read (a game saved with its question waiting, from before this rule), so that no answer is lost or read by a later question.
+export const notAsked = (t) => setAside(t) && !(RUN && RUN.i < RUN.answers.length && RUN.answers[RUN.i].reactor === t.id);
+
 // The answer at this point of the action, { reactor, take, slot? } (`take` null: declined), or
-// null where nobody can be asked (the caller tells the DM, or falls back, and nothing waits): a creature no player controls, or an action that cannot stop (no copy of the game was taken).
+// null where nobody can be asked (the caller tells the DM, or falls back, and nothing waits): a creature no player controls, one set aside (`notAsked`), or an action that cannot stop (no copy of the game was taken).
 // Otherwise stops the action to ask. `q` is what the asked player is told; `options` what they may take.
 // `dm` (#1527): the question is put to the DM where no player controls the creature, instead of returning null: a party character nobody has claimed is asked at its own
 // hit so (hitchoices.js `heroOfNobody`; resolve.js `hitStage`). `apply` numbers such a question from `askedDM` and sends it to no player (engine.js), and the DM answers with
@@ -421,6 +427,7 @@ Object.assign(OUTSIDE, { rollFor, contingent, tagged, redraw, asks: asksFor }); 
 // `ask` (the caster's light of Conjure Celestial, zones.js `lightFor`) it is null for such a hero as it is for any creature no player controls, so nothing waits that `mayAsk` did not expect.
 export function ask(s, t, q, options, dm = false, instructed = true) {
   if (!instructed && !dm && !ownerOf(s, t)) return null;
+  if (notAsked(t)) return null;      // set aside: before the recorded answers are read, so that it takes none that is another creature's
   if (RUN && RUN.i < RUN.answers.length) {
     const a = RUN.answers[RUN.i++];
     // An answer that does not fit what is asked here (the same state asks the same, so it never
@@ -429,8 +436,8 @@ export function ask(s, t, q, options, dm = false, instructed = true) {
     return o && (a.slot === undefined || o.slots?.includes(a.slot)) ? a : { reactor: t.id, take: null };
   }
   // A party character nobody has claimed is asked at every question a claimed hero's player is (#1635, DEBT T278 (2)): its Reaction spells and Opportunity Attack as at its hit. The DM
-  // answers. One set aside under `standIn` is played by the DM's auto-play, which must never wait on itself: it returns null, and the caller tells the DM in a note as it did before.
-  const nobody = !ownerOf(s, t) && heroOfNobody(s, t) && !(t.away && !t.away.asked && t.away.how === 'standIn');
+  // answers.
+  const nobody = !ownerOf(s, t) && heroOfNobody(s, t);
   if ((!dm && !ownerOf(s, t) && !nobody) || !RUN?.canPause) return null;
   throw new Pause({ reactor: t.id, ...q, options });
 }
@@ -449,7 +456,7 @@ export function askDM(s, t, q, options) {
 // A DM's creature whose instruction is to ask: the DM alone is told, and decides by hand.
 export function tellDM(t, r, what, ev) {
   ev.push({ type: 'manual', actor: t.id, name: r.name, partial: true,
-    text: `${what} ${t.name}'s instruction for ${r.name} is to ask the DM: if it takes it, the DM applies it and marks its Reaction used.` });
+    text: `${what}${setAside(t) ? ` ${t.name} is set aside, so no player was asked.` : ''} ${t.name}'s instruction for ${r.name} is to ask the DM: if it takes it, the DM applies it and marks its Reaction used.` });
 }
 
 // ---------- whether a creature can act ----------
