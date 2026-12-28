@@ -413,11 +413,11 @@ export const asksFor = (s, roller, kind) => !!roller && !SCOPE && !!RUN?.canPaus
 Object.assign(OUTSIDE, { rollFor, contingent, tagged, redraw, asks: asksFor });      // lent to effects.js through rng.js (see there)
 
 // The creature whose being set aside in the turn order (dm.js, `stepAway`; a break only asked for is not that) means `e` is not asked: `e` itself, or, for a companion
-// that has no player of its own, its master, whose player `ownerOf` would put the question to. Else null.
+// that the same player runs (`ownerOf`), its master, since the question would go to the player who is away. Else null.
 export const setAside = (s, e) => {
   if (e?.away && !e.away.asked) return e;
-  const to = !e?.owner && e?.bond?.to, m = typeof to === 'string' && Object.hasOwn(s?.entities ?? {}, to) ? s.entities[to] : null;
-  return m?.away && !m.away.asked ? m : null;
+  const to = e?.bond?.to, m = typeof to === 'string' && Object.hasOwn(s?.entities ?? {}, to) ? s.entities[to] : null;
+  return m?.away && !m.away.asked && ownerOf(s, e) === ownerOf(s, m) ? m : null;
 };
 
 // ---------- which recorded answer is a question's ----------
