@@ -141,8 +141,8 @@ export function underEffect(s, holder, of, c) {
 // Every reaction this creature has, in the order the engine considers them at a trigger:
 // { id, name, kind: 'attack' | 'spell' | 'feature' | 'trait', on, options, dflt, ... }. The default
 // for a reaction that spends a spell slot is `never`, so nothing is spent that nobody chose to
-// spend (a pack monster's Shield cast for a use of its stat block's line is `miss`: below); one that costs only the Reaction is `always`, as the Opportunity Attack always was, but
-// one that only adds to Armor Class (Parry) is `miss`, so the Reaction is not thrown away on a hit
+// spend (a pack monster's Shield cast for a use of its stat block's line is `miss`: below); one that costs only the Reaction is `always`, as the Opportunity Attack is (`ask` for
+// a player's creature that holds a Reaction spell, #2288), but one that only adds to Armor Class (Parry) is `miss`, so the Reaction is not thrown away on a hit
 // it cannot turn. Reactions that add to Armor Class come before those that cut damage.
 export function reactionsOf(e) {
   const out = [];
@@ -165,6 +165,8 @@ export function reactionsOf(e) {
     const cast = r.on === 'cast';
     out.push({ id, name: sp.name, kind: 'spell', on: r.on, options: ['never', ...(ac ? ['miss'] : []), ...(cast ? ['leveled'] : []), 'always', 'ask'], dflt: ac && byBlock.has(id) ? 'miss' : cast && byBlock.has(id) ? 'leveled' : 'never', dfltPlayer: 'ask', ac, ...(r.blocks ? { blocks: [...r.blocks] } : {}), ...(r.of ? { of: [...r.of] } : {}) });
   }
+  // A creature a player runs that holds a Reaction spell is asked before its Opportunity Attack (#2288): taking it unasked spends the Reaction the spell needs.
+  if (out[0]?.id === OPPORTUNITY && out.some((r) => r.kind === 'spell')) out[0].dfltPlayer = 'ask';
   for (const t of CONTENT.monsters[e.tpl]?.traits ?? []) {
     const r = t.reaction;
     if (!r || (r.attack && !strikes)) continue;
