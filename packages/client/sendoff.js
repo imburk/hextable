@@ -1,5 +1,5 @@
 // The send-off (issue #2283; docs/specs/portable-characters.md, stage P9): a player takes their character home. The table server makes the file (`take`, and the DM's
-// ticks `takeResult`: packages/server/README.md, "Taking a character home"); this draws what it says, keeps the file on the player's device and then leaves. It decides
+// ticks `takeResult`: packages/server/README.md, "Taking a character home"); this draws what it says, keeps the file on the player's device and then leaves or stays. It decides
 // no rule. Names are only ever set as text. The top half is pure, so a test can run it; `initSendOff` draws.
 import { fileName, loadList, parseFile, saveList, addFile, removeFile } from './mycharacters.js';
 
@@ -9,7 +9,8 @@ export const coinWords = (coins) => COINS.filter((k) => coins?.[k]).map((k) => `
 export function takeLines(take) {
   const lines = [['Level', `${take.level}${take.level < take.reached ? ` (the levels gained here, up to ${take.reached}, stay)` : take.reached > take.from ? ` (up from ${take.from})` : ''}`], ['Coins', coinWords(take.coins)]];
   if (take.takes.length) lines.push(['Gained here, going with you', take.takes.join(', ')]);
-  if (take.stays.length) lines.push(['Gained here, staying', take.stays.join(', ')]);
+  const stays = [...take.stays, ...(take.stayCoins ? [coinWords(take.stayCoins)] : [])];
+  if (stays.length) lines.push(['Gained here, staying', stays.join(', ')]);
   return lines;
 }
 // Keeps a file in My characters, in place of an older one of the same id: '' when kept, else why not. One here whose history the new file does not carry on
@@ -32,7 +33,7 @@ const el = (tag, props = {}, ...kids) => {
   return n;
 };
 
-export function initSendOff({ getT, getState, leave, toast }) {
+export function initSendOff({ getT, getState, leave, toast, twoTap }) {
   const box = el('div', { id: 'sendoff', class: 'rc-overlay so-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'so-title' });
   box.hidden = true;
   document.body.append(box);
@@ -48,20 +49,29 @@ export function initSendOff({ getT, getState, leave, toast }) {
   }
   const button = (id, text, onclick, cls = '') => el('button', { type: 'button', id, text, onclick, ...(cls && { class: cls }) });
   const lines = (take) => el('dl', { class: 'so-lines' }, ...takeLines(take).flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })]));
-  // Closing before the file is made changes nothing, at either end.
-  const stay = () => { if (view === 'player' && last?.status !== 'taken') { closed = true; getT()?.take?.({ ok: false }); } close(); };
+  // This device has the file: kept in My characters, or saved as a file.
+  const held = () => !kept || saved;
+  // Closing before the file is made changes nothing, at either end. After, once this device has the file, the seat lets it go and a reload does not show it again.
+  const stay = () => {
+    if (view === 'player') {
+      if (last?.status !== 'taken') { closed = true; getT()?.take?.({ ok: false }); }
+      else if (held()) getT()?.take?.({ close: true });
+    }
+    close();
+  };
 
   // Leave, or the sheet's button: first the offer of the file. False when there is nothing to offer (the caller leaves as it always has).
   function ask() {
     // The file is made and the hero has gone with it: leaving goes through the screen that holds it, unless the player plays another since and has the old one.
-    if (last?.status === 'taken' && (!can() || (kept && !saved))) { drawPlayer(); return true; }
+    if (last?.status === 'taken' && (!can() || !held())) { drawPlayer(); return true; }
     if (!can()) return false;
     view = 'ask'; closed = false;
     const name = hero().name;
     show(`Take ${name} home?`,
       el('p', { text: `${name} can go with you as a character file, to play at another table. Your DM can change what goes.` }),
       el('div', { class: 'rc-actions so-actions' }, button('so-take', `Take ${name} with you`, () => { getT().take(last?.status === 'taken' ? { kept: true } : {}); }),
-        button('so-plain', 'Leave without the file', () => { close(); leave(); }, 'leave'), button('so-stay', 'Stay at the table', close, 'quiet')));
+        // With an old file safe on this device, leaving says so, and the seat goes (with the hero played now).
+        button('so-plain', 'Leave without the file', () => { close(); leave(last?.status === 'taken'); }, 'leave'), button('so-stay', 'Stay at the table', close, 'quiet')));
     box.querySelector('#so-take')?.focus({ preventScroll: true });
     return true;
   }
@@ -77,12 +87,12 @@ export function initSendOff({ getT, getState, leave, toast }) {
     view = 'player';
     if (last.status === 'taken') {
       clearInterval(timer); timer = null;
-      // The seat is given up only once this device has the file: kept here, or saved as a file.
-      const go = button('so-leave', 'Leave the table', () => { close(); leave(true); }, 'leave');
-      go.disabled = !!kept && !saved;
+      // The seat gives the file up only once this device has it, whether the player leaves or stays.
+      const go = button('so-leave', 'Leave the table', () => { close(); leave(true); }, 'leave'), shut = button('so-shut', 'Close and stay', stay, 'quiet');
+      go.disabled = shut.disabled = !held();
       return show(`${last.name} is ready to go`,
         el('p', { id: 'so-kept', text: kept ? `Not kept on this device: ${kept} Save the file before you leave.` : `${last.name} is saved in My characters on this device.` }),
-        el('div', { class: 'rc-actions so-actions' }, button('so-file', 'Save a copy as a file', () => { download(); go.disabled = false; }, 'quiet'), go));
+        el('div', { class: 'rc-actions so-actions' }, button('so-file', 'Save a copy as a file', () => { download(); go.disabled = shut.disabled = false; }, 'quiet'), go, shut));
     }
     const waiting = () => Math.max(0, Math.ceil((until - Date.now()) / 1000));
     const note = el('p', { id: 'so-wait', class: 'note' }), go = button('so-confirm', 'Confirm and take', () => getT().take({ ok: true, seen: last.seen }));
@@ -126,6 +136,7 @@ export function initSendOff({ getT, getState, leave, toast }) {
       el('p', { class: 'note', text: t.answered ? 'Sent. You can change it until they confirm.' : 'Ticked as the table rule says. With no answer in a minute, the rule stands.' }),
       levelRow, coinRow, ...items, items.length ? null : el('p', { class: 'note', text: 'No item was gained here.' }), t.problem ? el('p', { class: 'rc-problem', text: t.problem }) : null,
       el('p', { class: 'note', text: 'What they arrived with always goes with them.' }),
+      el('p', { class: 'note', id: 'so-final', text: `When ${t.player} confirms, ${t.name} leaves the table, and earlier steps can then not be undone.` }),
       el('div', { class: 'rc-actions so-actions' }, button('so-send', 'Let them take this', () => { send(); close(); }), button('so-close', 'Close', close, 'quiet')));
     return true;
   }
@@ -134,6 +145,10 @@ export function initSendOff({ getT, getState, leave, toast }) {
     for (const t of lb?.takes ?? []) {
       const b = button(`so-row-${t.userId}`, t.answered ? 'Change' : 'Choose what leaves', () => openDM(t.userId));
       table.append(el('div', { class: 'req so-row' }, el('span', { text: who(t) }), b));
+    }
+    for (const u of lb?.unkept ?? []) {
+      const b = button(`so-drop-${u.userId}`, 'Remove seat', () => twoTap(b, 'Tap again: the file is lost', '', () => getT().takeResult({ userId: u.userId, remove: true })));
+      table.append(el('div', { class: 'req so-row' }, el('span', { text: `${u.player}'s seat still holds ${u.name}'s file` }), b));
     }
   }
   const told = new Map();      // userId -> whether the DM had answered

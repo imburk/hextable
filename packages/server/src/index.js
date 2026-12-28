@@ -196,6 +196,13 @@ function retryLater(code) {
   r.timer = setTimeout(() => { r.timer = null; r.n++; try { flushOne(code); } catch (err) { console.error(`Retrying the save of table ${code} failed: ${err?.message ?? err}`); } }, SAVE_RETRY_MS * 2 ** r.n);
   r.timer.unref();
 }
+// The table's own file, written beside itself and renamed over, so that it is the old one or the new one. Throws when it cannot be.
+function writeTable(t) { writeFileSync(file(t.code) + ".tmp", JSON.stringify(t)); renameSync(file(t.code) + ".tmp", file(t.code)); }
+// For the send-off, which hands a character's file out only once the table without the hero is on disk (tables.js, `writeNow`).
+function writeNow(t) {
+  try { writeTable(t); return true; }
+  catch (err) { console.error(`Could not save table ${t.code}: ${err.message}`); return false; }
+}
 // Write one table's save and undo history now. False if the save itself could not be written (the table must then stay in memory).
 function flushOne(code) {
   const t = dirty.get(code);
@@ -203,7 +210,7 @@ function flushOne(code) {
   dirty.delete(code);
   const again = retrying.has(code);         // a failure that has already been logged and is being retried is not logged again
   let ok = true;
-  try { writeFileSync(file(code) + ".tmp", JSON.stringify(t)); renameSync(file(code) + ".tmp", file(code)); }
+  try { writeTable(t); }
   catch (err) { ok = false; if (!again) console.error(`Could not save table ${code}: ${err.message} (trying again shortly)`); }
   try {
     const h = tables.exportHistory(code);
@@ -257,7 +264,7 @@ function dropJournals(code, asked) {
 // Who this server is (identity.js), made after the data folder is known to be writable, and the histories of characters it signs (chars.js).
 const identity = loadIdentity({ dir: DATA });
 const records = createCharRecords({ identity, heads: createHeads({ dir: DATA }) });
-const tables = createTables({ records, journal, takedowns, crashes: crashReports, crashTest, save, loadHistory, index: () => store.list(), loadOne: (code) => store.read(code), archived: () => store.archived(), flushNow: flushOne,
+const tables = createTables({ records, journal, takedowns, crashes: crashReports, crashTest, save, loadHistory, index: () => store.list(), loadOne: (code) => store.read(code), archived: () => store.archived(), flushNow: flushOne, writeNow,
   evictMs: evictMinutes > 0 ? evictMinutes * 60_000 : Infinity, archiveMs: archiveDays > 0 ? archiveDays * 86_400_000 : Infinity,
   // A table's files and journals leave the counts before they move, and come back after they return.
   archive: (code) => { if (backupRunning()) return false; assets.release(code); models.release(code); const ok = store.archive(code); if (ok) journal.forget(code); else { assets.adopt(code); models.adopt(code); } return ok; },

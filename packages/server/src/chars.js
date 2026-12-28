@@ -101,6 +101,13 @@ const joinedOf = (r, at) => ({ kind: "joined", level: at.level, xp: at.xp, from:
 const owed = (r) => { const standing = new Set(pathOf(r).map((p) => p.i)); return liveOf(r).filter((n) => r.in[n - 1].some((i) => !standing.has(i))); };
 
 export function createCharRecords({ identity, heads = null, now = Date.now, log = (line) => console.error(line) }) {
+  let held = null;                                  // the heads noted since `holdHeads`, not yet told
+  const note = (...block) => { if (held) held.push(block); else heads?.note(...block); };
+  // For a step that may be taken back (the send-off, whose table may fail to be written): call the answer with true to keep the heads noted since, false to drop them.
+  function holdHeads() {
+    held = [];
+    return (ok) => { const blocks = held ?? []; held = null; if (ok) for (const b of blocks) heads?.note(...b); };
+  }
   const said = new Set();                           // one line for each thing that goes wrong, not one for every action
   const once = (what) => { if (said.size < 200 && !said.has(what)) { said.add(what); log(`Character history: ${what}`); } };
   const safely = (t, fn) => { try { fn(); } catch (err) { once(`table ${t?.code}: not recorded (${String(err?.name)}: ${String(err?.message).slice(0, 160)})`); } };
@@ -172,7 +179,7 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
     const signed = withSignature(block, identity.sign(blockText(block)));
     if (JSON.stringify([...r.blocks, signed]).length > (revoking ? REVOKE_BYTES : HISTORY_BYTES)) return false;
     r.blocks.push(signed); r.in.push(ids); r.keys[identity.keyId] = identity.publicKey;
-    heads?.note(r.cid, signed.n, blockHash(signed), identity.keyId);
+    note(r.cid, signed.n, blockHash(signed), identity.keyId);
     return true;
   }
   // Bring the signed blocks up to what stands: first take back what no longer does, then sign what is waiting for a block. Without a key both wait.
@@ -336,22 +343,11 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
     const blocks = sound ? r.blocks : r.blocks.slice(0, r.carried ?? 0);
     return structuredClone({ cid: r.cid, blocks, keys: keysOf(blocks, r.keys) });
   }
-  // A table opened from a saved file has no records: a hero who had come in a file goes on from that file. `file` is checked by the caller as at admission.
-  function restore(t, id, arrival) {
-    safely(t, () => {
-      const c = pcsOf(t.state).get(id);
-      if (!c?.sheet || own(t.chars, id)) return;
-      const f = factsOf(c), r = open(t, id, f.key, f.level);
-      if (!r) return;
-      bring(t, id, r, arrival);
-      r.last = headOf(c);
-    });
-  }
   // What this server makes of an arriving file: `verifyChain` with its own key and the official one, and whether another copy went on from here.
   async function judge(file, { trusted = [], content = null } = {}) {
     const r = await verifyChain(file, { trusted, content, own: identity?.keyId ?? null, official: OFFICIAL_PUBLIC_KEY || null });
     return { ...r, continued: r.verdict !== "broken" && heads?.check(file) === "elsewhere" };
   }
 
-  return { at, keep, acted, moved, left, standing, fileFields, restore, judge };
+  return { at, keep, acted, moved, left, standing, fileFields, holdHeads, judge };
 }

@@ -20,7 +20,7 @@ import { CARRY_KINDS, entryHash, HOMEBREW_CARRY, isName, standInName } from './c
 import { derive, featuresOf, fixedSkills, heldItems, itemName, levelOf, speciesFeatures, validate } from './derive.js';
 import { BLOCK_RULES } from './lineage.js';
 import { gearWeapon } from './weapons.js';
-import { COIN_CP, COINS, purseCp } from './market.js';
+import { change, COIN_CP, COINS, purseCp } from './market.js';
 
 // When a character's coins and magic items are brought to the DM's eye. A highlight, never a block; the numbers are the lead's proposal (question 15).
 export const CUSTOMS = Object.freeze({ coinsPerLevel: 50000, rare: 'rare', many: { of: 'uncommon', over: 3 }, overLeft: 10000 });      // coins in copper pieces
@@ -638,10 +638,11 @@ export function leavingCopy(came, creature, ticks) {
   delete sheet.copying;      // a request waiting on this table's DM (stage SS5), no part of the character
   // Training in armour is a DM's grant at this table.
   if (came.sheet.trainedArmour === undefined) delete sheet.trainedArmour;
-  const coins = {};
-  for (const k of COINS) { const n = ticks.coins ? creature.coins?.[k] ?? 0 : Math.min(creature.coins?.[k] ?? 0, came.coins?.[k] ?? 0); if (n > 0) coins[k] = n; }
+  // Unticked: what is held goes whole when it is worth no more than what was brought (change in smaller coins is not lost), else as much as was brought.
+  const coins = {}, over = ticks.coins ? 0 : purseCp(creature.coins) - purseCp(came.coins), from = over > 0 ? came.coins : creature.coins;
+  for (const k of COINS) if (from?.[k] > 0) coins[k] = from[k];
   const problems = validate(sheet);
-  return { ok: !problems.length, problems, sheet, coins, xp: (ticks.level ? creature.xp : came.xp) ?? 0, stayed: stays.filter((x) => x.pack).map((x) => x.pack) };
+  return { ok: !problems.length, problems, sheet, coins, ...(over > 0 && { coinsStay: change(over) }), xp: (ticks.level ? creature.xp : came.xp) ?? 0, stayed: stays.filter((x) => x.pack).map((x) => x.pack) };
 }
 // What of a file was stood in for when it was admitted (the playing copy), for the file it goes home in: the subclass or species a table did not have.
 export function standInsMade(file, played) {
