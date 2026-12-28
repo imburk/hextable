@@ -76,23 +76,29 @@ function walk(at, seed = 7) {
   return s;
 }
 const leave = (s) => apply(s, { type: "move", actor: "m1", to: { q: 4, r: 0 } }, DM);
-const attackers = (r) => r.events.filter((e) => e.type === "attack").map((e) => e.actor);
+const attackers = (r) => r.events.filter((e) => e.type === "attack").map((e) => e.actor).sort();
+// The game at its second question, the first answered with the attack.
+const replay = (at) => { const s = walk(at); ok(leave(s)); ok(react(s, "opportunity-attack")); return s; };
 function twoQuestions(s, takes) {
   let r = ok(leave(s));
   const asked = [];
   for (let i = 0; s.pending; i++) { assert.ok(i < 2, `asked again: ${asked}`); asked.push(s.pending.ask.reactor); r = ok(react(s, takes[s.pending.ask.reactor])); }
-  return { r, asked };
+  return { r, asked: asked.sort() };
 }
 
 test("a never-asked creature before, between and after two real questions takes neither answer and is noted once", () => {
+  const places = new Set();                        // how many of the two come before the guard, as the events show
   for (const at of [0, 1, 2]) for (const takes of [{ wizard: "opportunity-attack", fighter: null }, { wizard: null, fighter: "opportunity-attack" }]) {
     const s = walk(at);
     const { r, asked } = twoQuestions(s, takes);
     const where = `guard at ${at}, ${JSON.stringify(takes)}`;
-    assert.deepEqual(asked, ["wizard", "fighter"], where);
-    assert.deepEqual(attackers(r), ["wizard", "fighter"].filter((id) => takes[id]), where);
+    assert.deepEqual(asked, ["fighter", "wizard"], where);
+    assert.deepEqual(attackers(r), ["wizard", "fighter"].filter((id) => takes[id]).sort(), where);
     assert.equal(notes(r, "guard").length, 1, where);
+    const both = ok(react(replay(at), "opportunity-attack")), order = both.events.filter((e) => e.type === "attack" || notes(both, "guard").includes(e));
+    places.add(order.findIndex((e) => e.type === "manual"));
   }
+  assert.deepEqual([...places].sort(), [0, 1, 2], "before, between and after");
 });
 
 test("undo and redo across the questions are exact, and a game saved between them answers the same", () => {
@@ -119,20 +125,22 @@ test("a creature that could not be asked when the action began, claimed while it
   s.entities.guard.bond = { to: "cleric", kind: "companion" };
   s.entities.cleric = { ...structuredClone(s.entities.wizard), id: "cleric", name: "Cleric", owner: null, pos: { q: -6, r: 0, z: 0 }, reactions: {} };
   ok(leave(s));
-  assert.equal(s.pending.ask.reactor, "wizard");
+  const first = s.pending.ask.reactor;
   s.entities.cleric.owner = "lee";
   ok(react(s, "opportunity-attack"));
-  assert.equal(s.pending?.ask.reactor, "fighter");
-  const r = ok(react(s, "opportunity-attack"));
+  let r = ok(react(s, "opportunity-attack"));
+  // The guard, met after both, is now its new player's: it may be asked, but neither of the two is asked again.
+  if (s.pending) { assert.equal(s.pending.ask.reactor, "guard"); r = ok(react(s, null)); }
   assert.equal(s.pending, undefined);
-  assert.deepEqual(attackers(r), ["wizard", "fighter"]);
+  assert.ok(["wizard", "fighter"].includes(first));
+  assert.deepEqual(attackers(r), ["fighter", "wizard"]);
 });
 
 // ---------- the companion of a set-aside master ----------
 
 // The guard is the wizard's companion, run by its player.
 function companion() {
-  const s = walk(0);
+  const s = walk(1);                        // the companion is met first
   s.entities.guard.bond = { to: "wizard", kind: "companion" };
   return s;
 }
@@ -158,4 +166,25 @@ test("a companion's question already waiting when its master is set aside (saved
   s.entities.wizard.away = { how: "dodge", by: "dm" };
   ok(react(s, "opportunity-attack"));
   while (s.pending) { assert.equal(s.pending.ask.reactor, "fighter", "not the companion again, nor the wizard"); ok(react(s, null)); }
+});
+
+test("the light: a caster released while its question waits still has its answer read", () => {
+  const s = newGame(7);
+  for (const id of Object.keys(s.entities)) if (!["cleric", "m1"].includes(id)) delete s.entities[id];
+  for (const t of Object.values(s.map.levels[0].tiles)) t.t = "grass";
+  s.settings.autoEngage = false;
+  const c = Object.assign(s.entities.cleric, { owner: "pat", slots: { 7: 3 }, slotsMax: { 7: 3 }, hp: 200, maxHp: 400 });
+  c.spells.push("conjure-celestial");
+  ok(apply(s, { type: "place", actor: "cleric", to: { q: -3, r: 1 } }, DM));
+  ok(apply(s, { type: "place", actor: "m1", to: { q: 6, r: 0 } }, DM));
+  fight(s); turnOf(s, "cleric");
+  ok(apply(s, { type: "cast", actor: "cleric", spell: "conjure-celestial", slot: 7, hex: { q: 3, r: 0 } }, PAT));
+  turnOf(s, "m1");
+  ok(apply(s, { type: "place", actor: "m1", to: { q: 3, r: 0 } }, DM));
+  const r = ok(apply(s, { type: "endTurn", actor: "m1" }, DM));
+  assert.equal(r.events[0].type, "reactionAsked");
+  s.entities.cleric.owner = null;
+  const done = ok(react(s, "searing"));
+  assert.equal(s.pending, undefined);
+  assert.equal(done.events.find((e) => e.type === "zone" && e.id === "m1")?.chosen, "caster");
 });

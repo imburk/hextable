@@ -247,9 +247,10 @@ export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = t
     const said = pair ? [' (the check\'s own d20)', ` (the second d20, for ${pair.why.join(', ')}: it counts to find the marked creature)`] : ['', ''];
     const options = two ? [0, 1].map((i) => ({ reaction: `${INSPIRATION}:${i}`, name: `Reroll the ${r[i]}${said[i]}` })) : [{ reaction: INSPIRATION, name: `Reroll the ${r[0]}` }];
     const q = { trigger: 'reroll', roll: kind, rolled: counted, total, ...(hush ? { hush: true } : {}) };
-    const a = notAsked(e) ? null : ownerOf(s, e) ? ask(s, e, q, options) : askDM(s, e, q, options);      // set aside: not even the DM is asked (`askDM` itself is left as it is for Legendary Resistance)
+    const a = notAsked(s, e, q.trigger) ? null : ownerOf(s, e) ? ask(s, e, q, options) : askDM(s, e, q, options);      // set aside: not even the DM is asked (`askDM` itself is left as it is for Legendary Resistance)
     if (!a) {
-      ev.push({ type: 'manual', actor: e.id, name: 'Heroic Inspiration', partial: true, text: `${e.name} has Heroic Inspiration and its instruction is to ask, but ${setAside(e) ? `${e.name} is set aside, so nobody was asked` : 'this roll cannot stop to ask'}. The roll stands; if it rerolls the die, the DM does it by hand and takes Heroic Inspiration off with inspire.` });
+      const aside = setAside(s, e);
+      ev.push({ type: 'manual', actor: e.id, name: 'Heroic Inspiration', partial: true, text: `${e.name} has Heroic Inspiration and its instruction is to ask, but ${!aside ? 'this roll cannot stop to ask' : `${aside === e ? `${e.name} is set aside` : `${aside.name}, its master, is set aside`}, so nobody was asked`}. The roll stands; if it rerolls the die, the DM does it by hand and takes Heroic Inspiration off with inspire.` });
       return null;
     }
     if (!a.take) return null;
