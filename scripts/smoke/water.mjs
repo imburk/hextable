@@ -324,14 +324,9 @@ export default async function water(browser, url) {
           await calm(page); await sleep(600);
           await shot(page, `water-${tag}-risen`);
         });
-        await run.do('after the fight a tide still running says it moves again in the next one, with Stop beside it (a new tide on the same cells if the first has ended)', async () => {
+        await run.do('after the fight a tide still running says it moves again in the next one, with Stop beside it (a new one on the cells still chosen if the first has ended)', async () => {
           await openMenu(page, 'dm/map'); await openAdvanced(page);
           if (!(await tides(page)).length) {
-            // #2210: a tide started has let go of its cells, so they are chosen again
-            await page.click('#water-pick'); await closeMenu(page); await sleep(400);
-            for (const h of cells) { const p = await page.evaluate((c) => window.hextable.R.screenOf(c), h); await tapAt(page, touch, p.x, p.y); await sleep(250); }
-            await openMenu(page, 'dm/map'); await openAdvanced(page);
-            await wait(page, () => /3 cells chosen/.test(document.getElementById('water-count').textContent));
             await page.fill('#water-to', '15'); await page.fill('#water-from', '5');
             await page.click('#water-tide');
             await wait(page, () => window.hextable.state.tides?.length === 1);
