@@ -25,6 +25,7 @@
 <link rel="stylesheet" href="./linkdot.css">
 <link rel="stylesheet" href="./mycharacters.css">
 <link rel="stylesheet" href="./levelmeter.css">
+<link rel="stylesheet" href="./reviewchar.css">
 <link rel="stylesheet" href="./adventureimport.css">
 <link rel="stylesheet" href="./adventurepanel.css">
 <link rel="stylesheet" href="./feedback.css">
@@ -455,6 +456,8 @@
       <p id="lobby-waiting-homebrew" class="note" hidden></p>
       <p class="note">Stay on this page. The game opens by itself as soon as the DM lets you in. Cancel gives up and leaves.</p>
       <p id="lobby-waiting-still" class="note" hidden></p>
+      <!-- A character offered to the table (reviewchar.js): the report on the player's own file, and what the DM answered. -->
+      <div id="lobby-offer"></div>
       <div class="row"><button type="button" id="lobby-cancel" class="quiet">Cancel</button></div>
     </div>
     <!-- #1889: the request was withdrawn when the connection dropped. The code and the name are filled in below; one button asks again. -->
@@ -481,6 +484,7 @@
           <div id="start-name"><label for="lobby-name">Your name</label><input id="lobby-name" maxlength="24" placeholder="Name" aria-describedby="start-name-help lobby-name-err"><p class="note" id="start-name-help">What the others at the table see. Kept on this device.</p><p class="start-err" id="lobby-name-err" role="alert" hidden>Type the name the others will see.</p></div>
           <div class="code-head"><label for="lobby-code">Table code</label><button type="button" id="seat-open" aria-expanded="false" aria-controls="seat-form">I have a seat code</button></div>
           <div class="row"><input id="lobby-code" maxlength="6" placeholder="ABC123"><button type="button" id="lobby-join">Join</button></div>
+          <div class="row"><button type="button" id="lobby-join-mine" class="quiet">Join with a character from this device</button></div>
           <div id="start-code-err"></div>
           <section id="lobby-seat" aria-label="I have a seat code">
             <div id="seat-form" hidden>

@@ -1029,6 +1029,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
       else if (msg.t === 'history') t.on.history?.(msg);
       else if (msg.t === 'undoable') { t.undoInfo = { undo: msg.undo, redo: msg.redo, ...(msg.pins && { pins: msg.pins }) }; t.on.undoable?.(t.undoInfo); }
       else if (msg.t === 'lobby') { t.lobby = msg; t.on.lobby?.(msg); }
+      else if (msg.t === 'offerResult') t.on.offerResult?.(msg);       // a character offered to the table: what became of this member's own
       else if (msg.t === 'error' && pendingPack && !msg.expired && answersPack(msg)) { clearTimeout(pendingPack.timer); const p = pendingPack; pendingPack = null; p.reject(msg); }
       else if (msg.t === 'error') { if (msg.expired) seatRefused(msg); else t.on.error(msg.error, msg.expired); }
     };
@@ -1091,6 +1092,9 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   // with a whole update, or with its own refusal ("No fight to go back to.") on on.error.
   t.rewind = (to) => (ws?.readyState === 1 ? ws.send(JSON.stringify({ t: 'rewind', to })) : t.on.error('Reconnecting to the table…'));
   t.approve = (userId, ok) => ws.send(JSON.stringify({ t: 'approve', userId, ok }));
+  // A character offered to the table (docs/specs/portable-characters.md, P8): the player's file (its text), and the DM's answer to one.
+  t.offer = (character) => (ws?.readyState === 1 ? ws.send(JSON.stringify({ t: 'offer', character })) : t.on.error('Reconnecting to the table…'));
+  t.offerResult = (msg) => (ws?.readyState === 1 ? ws.send(JSON.stringify({ ...msg, t: 'offerResult' })) : t.on.error('Reconnecting to the table…'));
   return t;
 }
 // The table this WINDOW sits at (sessionStorage: a reload keeps it, another window has its own, #625) and, for a window with none, the one the device used last.

@@ -582,6 +582,23 @@
   },
   {
     "when": [
+      "packages/client/reviewchar.js",
+      "packages/client/reviewchar.css",
+      "packages/client/transport.js",
+      "packages/rules/src/compat.js",
+      "scripts/smoke/joinchar.mjs"
+    ],
+    "tests": [
+      "packages/client/test/reviewchar.test.js",
+      "packages/server/test/portable-offer.test.js"
+    ],
+    "smoke": [
+      "joinchar"
+    ],
+    "why": "#2262: joining with a character and the DM's review are drawn from the server's report (compat.js) and walked in two windows by scripts/smoke/joinchar.mjs"
+  },
+  {
+    "when": [
       "packages/client/conclusion.js",
       "packages/rules/src/rewards.js"
     ],

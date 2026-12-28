@@ -141,6 +141,7 @@ const REGISTRY = {
   outsidedice: ['outsidedice'],       // #2239 (docs/specs/outside-dice.md, O3): typed dice
   markets: ['markets'],       // #2134
   travel: ['travel'],       // #2153
+  joinchar: ['joinchar'],       // #2262: join with a character, and the DM's review
 };
 
 const only = (process.env.SMOKE_ONLY ?? '').split(/[,\s]+/).filter(Boolean);

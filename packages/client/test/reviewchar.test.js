@@ -1,0 +1,72 @@
+// Join with a character and the DM's review (#2262, portable characters P8): what the screen says and sends, from the server's own report.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pregens } from '../../rules/src/content/srd52/pregens.js';
+import { characterFile } from '../../rules/src/characterfile.js';
+import { compat, playingCopy } from '../../rules/src/compat.js';
+
+// The client imports the rules as ./shared, so the two are laid side by side in a temporary folder (as mycharacters.test.js does).
+const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'reviewchar-'));
+cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
+cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
+after(() => rmSync(tmp, { recursive: true, force: true }));
+const { acceptMessage, blockedWhy, carried, offerLine, outcomeWords, parkedWords, reviewRows, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
+
+const file = (over = {}, extra = {}) => {
+  const r = characterFile({ cid: 'c'.repeat(22), sheet: { ...structuredClone(pregens[0].sheet), name: 'Kerrin', ...over }, born: { level: 1, how: 'built', by: 'self' }, ...extra });
+  return r.file ?? assert.fail(r.problems.join(' '));
+};
+const table = { settings: { level: { min: 1, max: 5 } }, packs: [], homebrew: {}, history: { verdict: 'none', consistent: true } };
+
+test('the pending line says who, the history, the differences and customs only when highlighted', () => {
+  const o = { name: 'Kerrin', level: 12, classes: ['wizard'], verdict: 'signed-unknown', differences: 3, customs: ['Coins', 'Magic items'] };
+  assert.equal(offerLine(o), 'Kerrin, level 12 Wizard, signed by a server nobody here knows, 3 differences, customs: coins and magic items');
+  assert.equal(offerLine({ ...o, verdict: 'none', differences: 1, customs: [] }), 'Kerrin, level 12 Wizard, no history, 1 difference');
+  assert.equal(offerLine({ ...o, classes: [null], verdict: 'none', differences: 0, customs: [] }), 'Kerrin, level 12, no history, 0 differences');
+});
+
+test('7,000 GP: customs first, and holding back above the limit admits with the limit and parks the rest', () => {
+  const f = file({}, { coins: { gp: 7000 } });
+  const report = compat(f, table), rows = reviewRows(report);
+  assert.equal(rows.customs[0].key, 'customs:coins');
+  assert.equal(blockedWhy(report, {}), 'Tick that you have looked at its history first.');
+  const msg = acceptMessage('u1', report, { ack: true, choices: { 'customs:coins': 'hold' } }, ' hello ');
+  assert.deepEqual(msg, { userId: 'u1', ok: true, choices: { 'customs:coins': 'hold' }, coins: 50000, ack: true, note: 'hello' });
+  const copy = playingCopy(f, table, { choices: { ...msg.choices, history: 'accept' }, coins: msg.coins });
+  assert.deepEqual([copy.ok, copy.coins, copy.parked], [true, { gp: 500 }, [{ kind: 'coins', coins: { gp: 6500 } }]]);
+  assert.equal(acceptMessage('u1', report, { ack: true }).coins, undefined, 'accepting as it is sends no limit');
+});
+
+test('a homebrew piece is never offered an Allow; a level above the range blocks Accept', () => {
+  assert.deepEqual(usable({ can: ['refuse', 'without', 'stand-in', 'allow'] }), ['without', 'stand-in']);
+  const report = [{ key: 'spell:hb-x-bolt', kind: 'missing', what: 'Spell: Bolt', detail: '', can: ['refuse', 'without', 'stand-in', 'allow'], thing: { id: 'hb-x-bolt' } }, { key: 'piece:hb-x-dog', kind: 'piece', what: 'Companion: Dog', detail: '', can: ['deny', 'allow'] }];
+  assert.equal(reviewRows(report).pieces.length, 2);
+  assert.deepEqual(acceptMessage('u1', report), { userId: 'u1', ok: true, choices: {} }, 'the server takes a denied piece off itself');
+  const above = [{ key: 'level', kind: 'level', what: 'Level', detail: 'Level 9; too high.', can: ['refuse', 'fork'] }];
+  assert.equal(blockedWhy(above), 'Level: Level 9; too high.');
+});
+
+test('the outcome, and the wiring the lobby and the transport need', () => {
+  assert.equal(outcomeWords('refused', 'Kerrin', 'Too shiny'), 'The DM declined Kerrin. Why: Too shiny');
+  assert.equal(outcomeWords('changed', ''), 'The DM accepted your character, with changes.');
+  assert.deepEqual(parkedWords([{ kind: 'coins', coins: { gp: 1000 } }, { kind: 'item', name: 'Ring' }]), ['1000 GP', 'Ring (item)']);
+  const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  assert.match(read('../transport.js'), /msg\.t === 'offerResult'\) t\.on\.offerResult/);
+  assert.match(read('../index.html'), /id="lobby-join-mine"[^]*|id="lobby-offer"/);
+  assert.match(read('../app.js'), /if \(offerToSend\) \{ const file = offerToSend; offerToSend = null; RC\.send\(file\); \}/);
+});
+
+test('levels set during a review keep the choices and the tick; another file starts again', () => {
+  const f = file({}, { coins: { gp: 7000 } }), offer = (settings, hash = 'a') => ({ file: hash, report: compat(f, { ...table, settings }) });
+  const s = carried(undefined, offer({}));
+  Object.assign(s.choices, { 'customs:coins': 'hold', level: 'accept' }); s.ack = true; s.note = 'hi';
+  const after = carried(s, offer(table.settings));
+  assert.deepEqual([after.choices, after.ack], [{ 'customs:coins': 'hold' }, true], 'the level row is gone, and only its choice with it');
+  assert.equal(acceptMessage('u1', offer(table.settings).report, after).coins, 50000, 'held at the level 1 threshold, not let in whole');
+  const other = carried(after, offer(table.settings, 'b'));
+  assert.deepEqual([other.choices, other.ack, other.note], [{}, undefined, 'hi']);
+});

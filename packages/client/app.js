@@ -127,6 +127,7 @@ import { classTitle, missingText } from './buildsheet.js';
 import { dmArmourLine } from './buildparts.js';
 import { dmLine, tableRule } from './shared/scores.js';
 import { initTableControls, loadStock, importLine, gridWords, aimedWords, settingChangeWords, regionAbove, WAITS_WORDS } from './tablecontrols.js';
+import { initReviewChar, offerLine } from './reviewchar.js';
 import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames } from './mycharacters.js';
 import { itemName, levelOf } from './shared/derive.js';
 import { levelOfPos, onLevelShown } from './floors.js';
@@ -2098,7 +2099,7 @@ function hpNote() {
 }
 // Waiting for you: what the token's badge counts, in words, at the top of the first level, each with its way in. A player's: handouts not opened yet, a level their
 // character can take (the DM's to give). The DM's: players waiting to join, rewards not settled, and under them the cards of the to-do tray (todo.js draws those).
-const offersWait = () => (T.solo ? [] : offerItems(S.offers, (id) => T.lobby?.members?.find((m) => m.id === id)?.name, (sheet) => `level ${levelOf(sheet)} ${classNames(sheet)}`));       // #2109: the characters offered (the DM's alone), firststeps.js
+const offersWait = () => (T.solo ? [] : [...offerItems(S.offers, (id) => T.lobby?.members?.find((m) => m.id === id)?.name, (sheet) => `level ${levelOf(sheet)} ${classNames(sheet)}`), ...(T.lobby?.offers ?? []).map((o) => ({ text: `${o.player} offers a character: ${offerLine(o)}`, short: `${o.player} offers ${o.name}`, label: 'Review', act: `review:${o.userId}` }))]);       // #2109: the characters offered (the DM's alone), firststeps.js
 // The offer's own row in DM tools, with its sheet open to read.
 function openOffer(user) {
   offerUi.set(user, { ...(offerUi.get(user) ?? {}), open: true }); D.open('dm'); refresh();
@@ -2207,10 +2208,12 @@ function bringOffer(sheet) {
   renderPick(); D.open();
 }
 function bringHtml(on) {
-  const box = $('pick-bring'), w = on ? offerWaiting() : null, r = on ? S.settings.level : null;
+  const box = $('pick-bring'), sent = on ? RC.waiting() : null, w = on && !sent ? offerWaiting() : null, r = on ? S.settings.level : null;
   box.hidden = !on;
   const range = r && Number.isInteger(r.min) && Number.isInteger(r.max) ? (r.min === r.max ? `level ${r.min}` : `levels ${r.min} to ${r.max}`) : '';
-  const html = !on ? '' : w
+  const html = !on ? '' : sent
+    ? `<p class="bring-text" id="bring-wait" role="status"><b>Waiting for the DM</b> to read ${esc(sent.name || 'your character')}.</p>`
+    : w
     ? `<p class="bring-text" id="bring-wait" role="status"><b>Waiting for the DM</b> to read ${esc(w.name)}, level ${esc(w.level)} ${esc(w.cls)}.</p><button type="button" id="bring-again" data-bring>Offer a different character</button>`
     : `<button type="button" id="bring-open" data-bring>Bring a character</button><p class="bring-text">From My characters on this device, or built now. The DM reads it and lets it in or not.${range ? ` This adventure is for ${esc(range)}.` : ''}</p>`;
   if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
@@ -2940,6 +2943,7 @@ function renderDM() {
       row.lastChild.append(give); table.append(row);
     }
     offerRows(table, lb);
+    serverOfferRows(table, lb);
   }
   // Places: the map's regions, whether the players have been shown each, and the foes standing in each (#1738, read from the state; the foes in no region come last).
   const places = $('dm-places'); places.textContent = '';
@@ -2975,6 +2979,9 @@ function renderDM() {
   TC.showHeld();       // #2016: a setting still held keeps the value chosen, not the table's old one
   $('chron-list').innerHTML = (T.solo ? soloRecall(['chronicle']) : chron).slice().reverse().map((c) => `<li><time>${clockText(c.t)}</time>${esc(c.title)}</li>`).join('');
 }
+
+// A character offered to the table server (portable characters, P8): the player's choice and report, and the DM's review.
+const RC = initReviewChar({ getT: () => T, levelControl: () => levelControl('setup'), toast: (text) => toast(text, false, 6000) });
 
 // Characters people bring (#757). The offers wait in `S.offers` (the DM's alone). Each is a row under the player's "has no character" line: who offered what, a way to
 // read the sheet, the tick for a history nobody vouches for (under `own-trusted`, the default), a note, and Admit or Decline. What the DM has typed or ticked is kept in
@@ -3017,6 +3024,16 @@ function offerRows(table, lb) {
     row.querySelector('[data-decline]').onclick = () => { const note = row.querySelector('[data-note]').value.trim(); act({ type: 'decline', user: o.user, ...(note ? { note } : {}) }); };
     if (!range) row.insertBefore(levelControl(o.user), row.querySelector('.assign'));
     table.append(row);
+  }
+}
+// The characters offered through the server (lobby.offers, the DM's alone): under its player, the summary line and the way into the review.
+function serverOfferRows(table, lb) {
+  for (const o of lb.offers ?? []) {
+    const row = document.createElement('div'); row.className = 'req rc-offer'; row.dataset.user = o.userId;
+    row.innerHTML = `<span><b>${esc(o.player)}</b> offers a character<small class="rc-offer-line">${esc(offerLine(o))}</small></span>`;
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Review'; b.setAttribute('aria-label', `Review ${o.name}, offered by ${o.player}`);
+    b.onclick = () => RC.open(o.userId);
+    row.append(b); table.append(row);
   }
 }
 // Setup: whether players may bring characters, and the adventure's levels.
@@ -3982,6 +3999,7 @@ $('waiting-list').addEventListener('click', (ev) => {
   const [kind, id] = [b.dataset.wait.split(':')[0], b.dataset.wait.split(':').slice(1).join(':')];
   if (kind === 'in') T.approve?.(id, true);
   else if (kind === 'offer') openOffer(id);
+  else if (kind === 'review') RC.open(id);
   else if (kind === 'rewards') { foldMenu(); $('dm-rewards-open').click(); }
   else if (kind === 'reveal') { const a = revealAction(S, id); if (a) act(a); }       // #2035: the Rooms and foes list's own action
   else if (kind === 'ho') { foldMenu(); HO.open(id); }
@@ -4554,9 +4572,9 @@ setTimeout(splashDone, 10000);
 // ---------- joining a table ----------
 // While a host or join request is in flight, the buttons are off so a second tap can't send a second request.
 const seatCodes = new Map(), seatNote = new Map();      // the DM's seat codes by player id, shown on this screen only (never saved, never sent on); cleared with the table
-const lobbyBusy = (on) => { $('lobby-host').disabled = $('lobby-join').disabled = on || SP.server() === 'down'; };
+const lobbyBusy = (on) => { $('lobby-host').disabled = $('lobby-join').disabled = $('lobby-join-mine').disabled = on || SP.server() === 'down'; };
 // Waiting to be let in: a card says so in place of the choices (and the join form among them); `lobbyWaiting(null)` gives them back. Its text sits beside #lobby-msg, which keeps saying it too.
-const lobbyWaiting = (code) => { $('lobby-waiting').hidden = !code; $('start-choices').hidden = !!code; $('lobby-withdrawn').hidden = true; if (code) $('lobby-waiting-code').textContent = `Table ${code}`; stillWatch(code); };
+const lobbyWaiting = (code) => { $('lobby-waiting').hidden = !code; $('start-choices').hidden = !!code; $('lobby-withdrawn').hidden = true; if (code) $('lobby-waiting-code').textContent = `Table ${code}`; stillWatch(code); if (code) RC.drawMine(); };
 // #1889: a request to join, as asked (`waiting` once the server has answered that the DM must let this device in). The server withdraws it when the socket closes; showLobby then offers to ask again.
 let asked = null, stillSince = null, stillTimer = 0;
 // After a while "Waiting for the DM" adds a line saying where the DM looks. The clock runs from the first answer for this table (a reconnect that is still waiting does not start it again).
@@ -4581,7 +4599,7 @@ function lobbyWithdrawn() {
 }
 let pendingMap = null, pendingModule = null, moduleWait = null, coverTimer = 0;
 function start(transport, map = null) {
-  pendingModule = null; pendingMap = map; asked = null;       // #1889: a request is one this start was made for (askToJoin, rejoinAtLoad and lobby-rejoin say so after it)
+  pendingModule = null; pendingMap = map; asked = null; offerToSend = null; RC.reset();       // #1889: a request is one this start was made for (askToJoin, rejoinAtLoad and lobby-rejoin say so after it)
   soloGo++; endAsked = null; FS.fresh();       // #2112: whatever is started wins over an adventure still being fetched; #2109: a new game has had no question and no walk
   bannerKey = undefined; hpSeen = null; $('turn-banner').hidden = true; $('hp-note').hidden = true;      // a new table: its first turn seen is not news
   TL.skip();                    // what is still playing belongs to the old table
@@ -4610,7 +4628,9 @@ function start(transport, map = null) {
   lobbyBusy(!T.solo);
   T.on.update = received;
   closeTray?.(); armed = null; DICE.skip();
+  T.on.offerResult = (msg) => { RC.result(msg); if (S) refresh(); };
   T.on.error = (msg, expired) => {
+    if (!expired && T.you && RC.refused(msg)) return;       // a refused offer or answer is said where it was made (reviewchar.js)
     if ((msg === QUESTION_ENGINE || msg === 'The table is waiting for dice to be rolled.') && askedWords()) msg = askedWords();       // #1784: the engine's words say a reaction is awaited; they do not say it is the player's to answer
     // The engine refused a step the monster AI chose: end its turn rather than ask again.
     flick = null; refreshAsk = null;
@@ -4625,7 +4645,7 @@ function start(transport, map = null) {
       T.close(); lobbyBusy(false); if (deskRefusal(msg) === 'forget') deskKey.clear();
       showLobby(msg); checkServer(); return;       // #2146: a server that has stopped since the page loaded is said, with Try again
     }
-    if (expired) { if (rejoinedLast) forgetLastSession(); rejoinedLast = false; TL.skip(); S = null; PK.clear(); HB.clear(); lobbyBusy(false); showLobby(msg); if (seatGone(msg)) lobbyWithdrawn(); else { asked = null; dropAsk(); } }
+    if (expired) { if (rejoinedLast) forgetLastSession(); rejoinedLast = false; TL.skip(); S = null; PK.clear(); HB.clear(); RC.reset(); lobbyBusy(false); showLobby(msg); if (seatGone(msg)) lobbyWithdrawn(); else { asked = null; dropAsk(); } }
     else if (/arena is locked/i.test(msg)) {       // the fight's rule, said in words, and the edge nearest the tap lights up (three-build.js, arenaFlashCells)
       toast(`${msg} Nobody leaves the lit area of the fight before then.`);
       if (lastMove && Date.now() - lastMove.at < 4000) window.dispatchEvent(new CustomEvent('hextable-arena-flash', { detail: lastMove.hex }));
@@ -4639,6 +4659,7 @@ function start(transport, map = null) {
     walkRearm = null; lastMove = null; };       // #1856: a refused move puts the re-arming away at once
   T.on.lobby = (msg) => {
     for (const m of msg?.members ?? []) { if (seatWas.get(m.id) === false && m.online) seatBackAt.set(m.id, Date.now()); seatWas.set(m.id, m.online); }      // #2031: a seat's socket is back
+    RC.lobby();
     if (S) refresh();
   };
   T.on.link = () => { DOT.render(); if (S) { showOffline(); D.paint(); } };
@@ -4673,6 +4694,7 @@ function start(transport, map = null) {
     $('lobby-code').value = ''; saveFront();                    // the code did its job
     if (you.approved) { asked = null; dropAsk(); } else { asked ??= { code: you.code, name: you.name }; asked.waiting = true; const s = savedSession(); if (s) keepAsk({ code: s.code, token: s.token, name: asked.name }); }       // #1889: noted for a reload (startflow.js keepAsk)
     if (!you.approved) { $('lobby-remember').hidden = true; lobbyAt(['Join a table', `Table ${you.code}`, 'Waiting for the DM'], leaveWaiting); $('lobby-msg').textContent = `Table ${you.code}: waiting for the DM to let you in…`; lobbyWaiting(you.code); homebrewSay(you.packCount); }
+    if (offerToSend) { const file = offerToSend; offerToSend = null; RC.send(file); }       // Join with a character: it goes as soon as there is a seat
   };
   T.on.packCount = (n) => { if (!$('lobby-waiting').hidden) homebrewSay(n); };
   FB.attach(T);                 // feedback.js notes the actions sent and the answers (nothing else is read from the transport)
@@ -5007,6 +5029,16 @@ $('lobby-join').onclick = (ev) => {
   const held = heldSeat(savedSession(), lastSession(), code);       // #2109: joining replaces a seat this window holds at another table, or the one this device's DM comes back by: said, and asked with a second tap
   if (!held) { disarm(ev.currentTarget); return askToJoin(code, lobbyName()); }
   $('lobby-msg').textContent = heldWords(held); twoTap(ev.currentTarget, 'Tap again to join', '', () => askToJoin($('lobby-code').value.trim(), lobbyName()));
+};
+// Join with a character from this device (portable characters, P8): the same join, and the character chosen first is offered to the DM once seated.
+let offerToSend = null;
+const joinWith = (code) => RC.pick((file) => { askToJoin(code, lobbyName()); offerToSend = file; });
+$('lobby-join-mine').onclick = (ev) => {
+  const code = $('lobby-code').value.trim(); if (!code) return void (SP.placeMsg(true), $('lobby-msg').textContent = 'Enter the table code your DM gave you.');
+  if (!SP.needName()) return;
+  const held = heldSeat(savedSession(), lastSession(), code);
+  if (!held) { disarm(ev.currentTarget); return joinWith(code); }
+  $('lobby-msg').textContent = heldWords(held); twoTap(ev.currentTarget, 'Tap again to join', '', () => joinWith($('lobby-code').value.trim()));
 };
 $('lobby-code').addEventListener('input', () => disarm($('lobby-join')));       // another code is another question
 $('lobby-code').onkeydown = (ev) => { if (ev.key === 'Enter' && !ev.repeat) { ev.preventDefault(); $('lobby-join').click(); } };      // #2227: Enter joins; a held seat is asked about first, as with the button
