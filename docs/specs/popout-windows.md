@@ -80,6 +80,8 @@ matching `re`, and the pop-out can show "Pending", then a result or the refusal 
 Actions that need the map (aiming, choosing a hex) are not made in a pop-out: its button says "Aim on the map window" and
 sends `focus`; the owner arms the action as if pressed there and tries `window.focus()` (a browser may refuse; Alt-Tab is
 the player's). Plain actions (a rest, a feature, an item, ending a turn, a roll) work in the pop-out.
+On the sheet, a feature that opens a choice ("Use Divine Spark…", "Cast a spell with Metamagic…") is made in the main window: its button sends `focus` for that
+creature's sheet and the pop-out says so. A tick or a select the table refuses goes back to what the state says.
 
 The owner accepts only: a closed list of message types, `action.type` as a string already known to the engine's table (the
 same test `apply()` makes), a size under the transport's action cap, and no more than 20 messages per second per `pid`.

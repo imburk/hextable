@@ -64,6 +64,15 @@ test("the DM adds a hero at any time: offered to anyone, or given to a player, o
   assert.equal(named(fresh.s, "Brannoch").length, 0);
 });
 
+test("a hero left behind in a parked place is still in play: the stable adds no second", () => {
+  const t = table();
+  must(apply(t.s, stable(t, "brannoch"), DM));
+  const [b] = named(t.s, "Brannoch");
+  delete t.s.entities[b.id];
+  t.s.parked = { old: { entities: { [b.id]: b } } };
+  no(t.s, stable(t, "brannoch"), /already in the party/);
+});
+
 test("a retired or removed module's heroes leave the stable; heroes already in play stay", () => {
   const t = table();
   must(apply(t.s, stable(t, "brannoch"), DM));

@@ -115,7 +115,8 @@ export function mountSheet(root, ctx) {
     + '<h2 id="sheet-name"></h2><p class="note" id="sheet-sub"></p><div id="sheet-body"></div>'
     + '<p class="note" id="sheet-map">Attacks and spells are made on the map: <button type="button" id="sheet-aim">Aim on the map window</button></p>';
   const q = (id) => root.querySelector(`#${id}`);
-  const send = (action) => { ctx.send(action); return true; };
+  // A tick or a select the table refused goes back to what the state says: the page is drawn again.
+  const send = (action) => { ctx.send(action)?.then((a) => { if (a && !a.ok) render(); }); return true; };
   const spells = sheetSpells({ act: send });
   if (!ctx.draw) initSpellCards();
   const mine = (e) => (ui.mine ?? []).includes(e?.id);
@@ -141,7 +142,7 @@ export function mountSheet(root, ctx) {
     (ctx.draw ?? drawSheet)(q('sheet-body'), full, {
       S, dm, solo: !!ui.solo, mine, act: send, dry: () => '', spells, chron: () => [],
       levelUp: levelUpHtml(S, full, { dm, tag: 'sheet', me: view.you.userId ?? null }), onLevelUp: onMap,
-      banner: () => '', bindBanner() {}, isHomebrew: () => false, packOf: () => null, reading: onMap, refresh: () => send({ type: 'refresh', actor: full.id }),
+      banner: () => '', bindBanner: (root) => { for (const b of root.querySelectorAll?.('[data-feat-use], [data-meta-open]') ?? []) b.onclick = onMap; }, isHomebrew: () => false, packOf: () => null, reading: onMap, refresh: () => send({ type: 'refresh', actor: full.id }),
     });
     // A player's "Ask the DM to level up": levelup.js's own tap sends through the game's page, which is not here, so the note goes by the owner.
     for (const b of q('sheet-body').querySelectorAll?.('[data-asklevel]') ?? []) b.onclick = (ev) => { ev.stopPropagation(); b.disabled = true; send({ type: 'note', to: 'dm', text: askText(full) }); };

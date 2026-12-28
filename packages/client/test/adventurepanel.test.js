@@ -924,6 +924,8 @@ test('the stable (A13): the heroes of every active module, none of a retired or 
   const got = P.stableOf(s, copies);
   assert.deepEqual(got.map((h) => [h.key, h.name, h.inParty, h.title]), [['mill/brannoch', 'Brannoch', false, 'The mill'], ['mill/isolt', 'Isolt', true, 'The mill'], ['chapel/oda', 'Oda', false, 'The chapel']]);
   assert.match(got[0].what, /^level 1 /);
+  s.parked = { old: { entities: { pc3: { kind: 'pc', side: 'party', name: 'Brannoch' }, pc4: { kind: 'pc', side: 'party', name: 'Oda', dead: true } } } };
+  assert.deepEqual(P.stableOf(s, copies).map((h) => h.inParty), [true, true, false], 'one left behind in a parked place is still in play');
   assert.deepEqual(P.heroStep('mill/brannoch'), { type: 'addCharacter', stable: 'mill/brannoch' });
   assert.deepEqual(P.heroStep('mill/brannoch', { id: 'u1', name: 'Pia' }), { type: 'addCharacter', stable: 'mill/brannoch', user: 'u1', userName: 'Pia' });
   const state = startAdventure({ manifest: read.manifest, data: read.data }, 3, { hash });

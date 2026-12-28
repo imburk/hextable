@@ -240,6 +240,20 @@ test('the sheet window follows the selection or stays pinned, sends through the 
   ask.onclick({ stopPropagation() {} });
   await later();
   assert.deepEqual([b.acts[0]?.type, b.acts[0]?.to], ['note', 'dm'], 'asking to level up is sent to the DM through the owner');
+  // the feature buttons the page draws need the map: each brings the main window's sheet up
+  const use = {}, meta = {};
+  drawn.at(-1).env.bindBanner({ querySelectorAll: (s) => [...(s.includes('[data-feat-use]') ? [use] : []), ...(s.includes('[data-meta-open]') ? [meta] : [])] });
+  b.focus.length = 0; win.el('pop-note').textContent = '';
+  for (const button of [use, meta]) button.onclick?.();
+  assert.deepEqual(b.focus, [['fighter', true], ['fighter', true]]);
+  assert.match(win.el('pop-note').textContent, /sheet is open in the main window/);
+  // a refused tick or select is drawn again from what the state says
+  b.answer = { ok: false, code: 'refused', error: 'Not now.' };
+  const before = drawn.length;
+  drawn.at(-1).env.act({ type: 'diceFrom', actor: 'fighter', kinds: ['attack'] });
+  await later();
+  assert.equal(drawn.length, before + 1);
+  assert.equal(win.el('pop-note').textContent, 'Not now.');
   page.stop();
 });
 

@@ -55,7 +55,8 @@ function fromStable(s, a, ctx, ev) {
   const name = typeof a.sheet.name === 'string' && a.sheet.name.trim() ? a.sheet.name : id;
   const missing = unresolvedHomebrew(a.sheet);
   missing.length === 0 || fail(`${name} needs ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ' and more' : ''}, which this table's rules do not have. Add the module's homebrew pack first. No hero was made.`);
-  !Object.values(s.entities).some((e) => e.kind === 'pc' && e.side === 'party' && !e.dead && e.name === name) || fail(`${name} is already in the party.`);
+  // Still up anywhere: here, or left behind in a parked place.
+  ![s, ...Object.values(s.parked ?? {})].some((p) => Object.values(p.entities ?? {}).some((e) => e.kind === 'pc' && e.side === 'party' && !e.dead && e.name === name)) || fail(`${name} is already in the party.`);
   handlers.setSheet(s, { type: 'setSheet', sheet: a.sheet }, ctx, ev);
   if (a.user !== undefined) seat(s.entities[ev.findLast((x) => x.type === 'spawned').id], a, ev);
 }
