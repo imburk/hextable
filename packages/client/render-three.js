@@ -486,9 +486,10 @@ export class ThreeRenderer {
     this.#keep(); this.#buildShell();
     this.#syncGrounds();
     this.#planObjects();
-    const tk = `${state.encounter?.id ?? 0}:${state.map.id}:${state.map.levels.map((l) => Object.keys(l.tiles).length).join()}:${tileSig(state.map)}:${barriers(state.map).sig}:${state.map.regions.map((r) => (r.revealed ? 1 : 0)).join('')}:${this.ceiling}:${this.greySig}:${this.#pictureSig()}:${sightSig(state.sight)}:${sourceSig(state.map, state.sight, state.entities)}:${outlineSig(state.map)}:${GD && state.map.backdrop ? `rock${wellsOf(state.map, state.entities, this.ceiling).map((p) => `;${p.q},${p.r},${p.z}`).join('')}` : ''}`;
+    const tk = `${state.encounter?.id ?? 0}:${state.map.id}:${state.map.levels.map((l) => Object.keys(l.tiles).length).join()}:${tileSig(state.map)}:${barriers(state.map).sig}:${state.map.regions.map((r) => (r.revealed ? 1 : 0)).join('')}:${this.ceiling}:${this.greySig}:${this.#pictureSig()}:${sightSig(state.sight)}:${sourceSig(state.map, state.sight, state.entities)}:${outlineSig(state.map)}:${GD && state.map.backdrop ? 'rock' : ''}`;
     this.#fetchPictures();
-    if (tk !== this.terrainKey) { this.terrainKey = tk; this.#buildTerrain(); }
+    const wk = wellsOf(state.map, state.entities, this.ceiling).map((p) => `;${p.q},${p.r},${p.z}`).join('');       // #2289: whoever is down a stair shapes the rock too
+    if (tk + wk !== this.terrainKey) { this.terrainKey = tk + wk; this.#buildTerrain(); }
     else if (this.wallsDirty) { this.wallsDirty = false; this.#buildWalls(true); }
     const fk = `${flameSig(state.map)}|${this.ceiling}|${this.greySig}|${this.things?.sig ?? ''}`;
     if (fk !== this.flameKey) { this.flameKey = fk; this.flames.set(buildFlames({ map: state.map, ceiling: this.ceiling, mist: this.grey, models: this.#modelled() })); }

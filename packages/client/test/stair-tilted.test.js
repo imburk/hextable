@@ -62,5 +62,5 @@ for (const [q, z] of [[7, -120], [10, -135]]) {
 test('#2289: the renderer hands the rock who is down the stair, and builds again as they move', () => {
   const r = readFileSync(join(client, 'render-three.js'), 'utf8');
   assert.match(r, /wells: wellsOf\(this\.state\.map, this\.state\.entities, this\.ceiling\)/);
-  assert.match(r, /`rock\$\{wellsOf\(state\.map, state\.entities, this\.ceiling\)/);
+  assert.match(r, /const wk = wellsOf\(state\.map, state\.entities, this\.ceiling\)[\s\S]{0,200}this\.terrainKey = tk \+ wk; this\.#buildTerrain\(\)/);
 });
