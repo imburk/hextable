@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { characterFile, entryHash } from "../src/characterfile.js";
-import { compat, gateBundle, playingCopy, settlePieces, splitCoins, STAND_IN_MARK } from "../src/compat.js";
+import { compat, gateBundle, guestPacks, playingCopy, settlePieces, splitCoins, STAND_IN_MARK } from "../src/compat.js";
 import { CONTENT, PREGEN_SHEETS } from "../src/content/index.js";
-import { overlayOf } from "../src/content/registry.js";
-import { validate } from "../src/derive.js";
+import { overlayOf, using } from "../src/content/registry.js";
+import { derive, validate } from "../src/derive.js";
 import { keyIdOf, makeBlock, sheetHash, signBlock, verifyChain } from "../src/lineage.js";
 
 const fixture = (n) => JSON.parse(readFileSync(new URL(`./fixtures/${n}.json`, import.meta.url), "utf8"));
@@ -259,9 +259,54 @@ test("pieces that need each other: a companion comes by the spell that summons i
   assert.deepEqual(settlePieces(pieces, []).allowed, []);                    // denied by default
 });
 
+test("a piece that passed has its reading, one that did not has none, and another of the same name shows the table's", () => {
+  const d = find(compat(carrying(), table()), `spell:${DART}`);
+  assert.deepEqual([d.reading.title, d.reading.refused], ["Ember Dart", false], d.reading.refusals.join(" "));
+  const bad = find(compat(carrying({}, { spells: [{ ...SAMPLE.spells[0], level: 99 }] }), table()), `spell:${DART}`);
+  assert.deepEqual([bad.reading, bad.can.includes("allow")], [undefined, false]);
+  const mine = { ...structuredClone(SAMPLE), spells: [{ ...SAMPLE.spells[0], name: "Table Dart" }] };
+  const other = find(compat(carrying(), table({ overlay: overlayOf([mine]), homebrew: { [DART]: entryHash(mine.spells[0]) } })), `version:${DART}`);
+  assert.equal(other.reading.title, "Table Dart");
+  // An item that names a spell beside it in the file is not read as refused.
+  const item = RK.items.find((i) => !i.base && !i.variant), f = carrying({ sheet: fighter(4, { items: [{ id: "i1", item: item.id }] }) }, { items: [item] });
+  assert.equal(find(compat(f, table()), `item:${item.id}`).reading.refused, false);
+});
+
+test("Allow: the pieces come as guest packs that load and play; nothing comes by default, and the table is not touched", () => {
+  const f = carrying(), t = table({ homebrew: {} }), was = JSON.stringify([f, t]);
+  assert.deepEqual(guestPacks(f, t).packs, []);
+  const got = guestPacks(f, t, [DART]);
+  assert.deepEqual([got.allowed, got.denied, got.companions, got.packs.map((p) => p.pack.id)], [[DART], [], [], ["sample"]]);
+  const overlay = overlayOf(got.packs), here = table({ overlay, homebrew: { [DART]: entryHash(SAMPLE.spells[0]) } }), r = playingCopy(f, here);
+  assert.deepEqual([r.ok, r.sheet.spells, r.parked], [true, spells, []], r.problems.join(" "));
+  using(overlay, () => assert.ok(derive(r.sheet).record.spells.includes(DART)));
+  assert.equal(JSON.stringify([f, t]), was);
+});
+
+test("a companion comes only with the spell that names it, and is marked", () => {
+  const beast = RK.monsters[0], call = { ...structuredClone(SAMPLE.spells.find((x) => x.id === "hb-sample-call-wisp")), id: "hb-rk-call-jaw", name: "Call Jaw", source: "homebrew:rk" };
+  call.effects = [{ summon: beast.id, bond: call.effects[0].bond }];
+  const f = carrying({ sheet: wizard({ spells: [call.id] }) }, { spells: [call], companions: [beast] });
+  assert.equal(find(compat(f, table()), `piece:${beast.id}`).reading.refused, false);
+  assert.deepEqual(guestPacks(f, table(), [call.id]).packs, []);
+  const got = guestPacks(f, table(), [call.id, beast.id]);
+  assert.deepEqual(got.companions, [beast.id]);
+  assert.doesNotThrow(() => overlayOf(got.packs));
+});
+
 test("a bundle at the limits is judged in bounded time", () => {
   const big = Array.from({ length: 48 }, (_, i) => ({ ...structuredClone(SAMPLE.spells[0]), id: `hb-sample-dart-${i}`, name: `Dart ${i}`, text: "word ".repeat(200).trim() }));
   const f = carrying({ sheet: wizard({ spells: big.map((e) => e.id) }) }, { spells: big }), t0 = performance.now(), r = gateBundle(f), ms = performance.now() - t0;
   assert.equal(r.filter((p) => p.ok).length, 48, r.find((p) => !p.ok)?.why);
   assert.ok(ms < 1500, `${ms} ms`);
+});
+
+test("a sheet naming more things than a table could lack is refused without going through each (#2260)", () => {
+  const spellsOf = (i) => Array.from({ length: 90 }, (_, j) => `hb-a-s${i}-${j}`);
+  const many = { ...fileOf(wizard()), sheet: wizard({ classes: Array.from({ length: 12 }, (_, i) => ({ class: "wizard", level: 1, spells: spellsOf(i) })), choices: { a: ["hb-a-b"] } }) };
+  const from = performance.now(), diffs = compat(many, table());
+  assert.ok(performance.now() - from < 2000);
+  assert.ok(diffs.length < 20, `${diffs.length} rows`);
+  assert.deepEqual(find(diffs, "sheet:0").can, ["refuse"]);
+  assert.equal(playingCopy(many, table()).ok, false);
 });

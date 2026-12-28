@@ -19,6 +19,9 @@ export const HOMEBREW_CARRY = Object.freeze({ fileBytes: 192 * 1024, bundleBytes
 // `bytes` is everything but the bundle. `coin` is the most of one kind of coin.
 export const FILE_LIMITS = Object.freeze({ bytes: 96 * 1024, sheet: 20000, edits: 200, editFields: 30, packs: 8, homebrew: 200, parked: 200, coin: 10000000 });
 export const PARKED_KINDS = Object.freeze(['spell', 'item', 'weapon', 'armour', 'feat', 'subclass', 'species', 'companion', 'coins']);
+// How long a sheet's lists may be, checked before anything works through the sheet: no character needs more, and what a table works out about a sheet costs
+// more than its length. `nodes` counts every field and list entry there is in it.
+export const SHEET_SHAPE = Object.freeze({ classes: 12, list: 100, book: 300, nodes: 1500 });
 export const TABLE_PACK_ONLY = 'that belongs in a table pack, ask the DM to add it';
 
 const TOP = ['format', 'v', 'cid', 'sheet', 'born', 'blocks', 'edits', 'keys', 'needs', 'parked', 'coins', 'homebrew'];
@@ -44,6 +47,20 @@ export function coinsProblem(c) {
 }
 const isParked = (p) => isRec(p) && (p.kind === 'coins' ? only(p, ['kind', 'coins']) && coinsProblem(p.coins) === null
   : PARKED_KINDS.includes(p.kind) && only(p, ['kind', 'id', 'name']) && kebab(p.id, 120) && isName(p.name));
+
+function shapeProblem(sheet) {
+  const stack = [['', sheet]];
+  let nodes = 0;
+  while (stack.length) {
+    const [name, v] = stack.pop();
+    if (v === null || typeof v !== 'object') continue;
+    const kids = Object.entries(v);
+    nodes += kids.length;
+    if (nodes > SHEET_SHAPE.nodes || (Array.isArray(v) && v.length > (name === 'classes' ? SHEET_SHAPE.classes : name === 'book' ? SHEET_SHAPE.book : SHEET_SHAPE.list))) return 'Its sheet lists more than a character can have.';
+    stack.push(...kids);
+  }
+  return null;
+}
 
 function bundleProblems(homebrew) {
   if (!only(homebrew, ['bundle']) || !isRec(homebrew.bundle)) return ['Its homebrew is not { bundle }.'];
@@ -80,6 +97,7 @@ function fileProblems(o) {
   if (!isCid(o.cid)) say('Its id (cid) is missing or is not 16 to 32 letters, digits, - or _.');
   if (!isRec(o.sheet)) say('It has no sheet.');
   else if (JSON.stringify(o.sheet).length > FILE_LIMITS.sheet) say(`Its sheet is over ${thousands(FILE_LIMITS.sheet)} letters.`);
+  else if (shapeProblem(o.sheet)) say(shapeProblem(o.sheet));
   else {
     // Only the sheet's fields are judged here (`validate` names a stranger first); what the sheet says is for the table to weigh.
     let said = []; try { said = validate(o.sheet); } catch { say('Its sheet cannot be read.'); }

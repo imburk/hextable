@@ -5,12 +5,16 @@
 // is changed without being told. The file itself is never touched. `gateBundle` judges the homebrew a file carries, piece by piece; `settlePieces` says what the
 // DM's Allow comes to when pieces need each other.
 //
+// Each difference about homebrew carries a `reading` (content/reader.js, `readEntry`): of the file's piece when it passed the gate, of the table's own entry when
+// that is the one that plays. Its `title` and `text` are the author's words. `guestPacks` puts the pieces the DM allowed into pack documents.
+//
 // The file is one `parseCharacterFile` passed. The table is told by its caller (the server):
 //   settings: the game's settings, with the values in force; packs: [{ id, version }]; overlay: its homebrew (registry.js, `overlayOf`), the pieces the DM has
 //   allowed included; homebrew: { entry id: hash } of the same entries; history: what `verifyChain` said of this file, on the server.
 // Pure: nothing here reads a verdict or a total the file claims without saying whose word it is.
 import { CONTENT } from './content/index.js';
-import { installed, using } from './content/registry.js';
+import { readEntry } from './content/reader.js';
+import { installed, installedPacks, using } from './content/registry.js';
 import { lintEntry } from './content/schema.js';
 import { CARRY_KINDS, entryHash, HOMEBREW_CARRY, isName } from './characterfile.js';
 import { derive, featuresOf, heldItems, itemName, levelOf, validate } from './derive.js';
@@ -23,6 +27,7 @@ export const RULES_COMPARED = BLOCK_RULES;
 const RARITY = ['common', 'uncommon', 'rare', 'very-rare', 'legendary', 'artifact'];
 export const STAND_IN_MARK = "Subclass is a stand-in; its features are NOT this character's.";
 export const NOT_THIS_CHARACTERS = 'not part of this character';
+export const MISSING_MOST = 100;                        // things a sheet may name that a table lacks before the report stops listing them and only refuses
 
 const isRec = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const list = (x) => (Array.isArray(x) ? x : []);
@@ -95,14 +100,15 @@ function namesIn(entry) {
   return [...out];
 }
 // Judges each piece of `file.homebrew.bundle`, in the order of homebrew.md, Decision 4: budget and lint, the hash, the kind, and whether it is this character's own.
-// [{ kind, id, name, hash, needs, ok, why, entry }]: `kind` as `parked` has it, `needs` the other homebrew it names; `why` is the sentence a refused one gets, and
-// `entry` and `name` are given only for one that passed. It never throws.
+// [{ kind, id, name, hash, needs, ok, why, entry, reading, pack, section }]: `kind` as `parked` has it, `needs` the other homebrew it names, `section` the list of
+// a pack it belongs in; `why` is the sentence a refused one gets, and `entry`, `name` and `reading` are given only for one that passed. It never throws.
 export function gateBundle(file) {
   const bundle = file.homebrew?.bundle ?? {}, need = new Map(list(file.needs?.homebrew).map((x) => [x.id, x])), out = [];
   const all = Object.keys(CARRY_KINDS).flatMap((k) => list(bundle[k]).map((e) => [k, e]));
   const of = (pack, k) => list(bundle[k]).filter((e) => typeof e?.id === 'string' && e.id.startsWith(`hb-${pack}-`));
+  const contexts = new Map();
   for (const [k, entry] of all.slice(0, HOMEBREW_CARRY.entries)) {
-    const n = need.get(entry.id), p = { kind: PARK_KIND[k], id: entry.id, name: null, hash: null, needs: [], ok: false, why: null, entry: null };
+    const n = need.get(entry.id), p = { kind: PARK_KIND[k], id: entry.id, name: null, hash: null, needs: [], ok: false, why: null, entry: null, reading: null, pack: n?.pack ?? null, section: CARRY_KINDS[k] };
     out.push(p);
     if (!n) { p.why = 'the file does not list it among what it needs'; continue; }
     const ids = (kind) => of(n.pack, kind).map((e) => e.id);
@@ -114,6 +120,7 @@ export function gateBundle(file) {
     p.hash = entryHash(entry);
     if (p.hash !== n.hash) { p.why = 'it is not the piece the file says it is (its hash differs)'; continue; }
     Object.assign(p, { ok: true, name: entry.name, entry, needs: namesIn(entry) });
+    contexts.set(p, { pack: n.pack, ...ctx });
   }
   // Own-ness: what the sheet names, then what a piece that passed names, and so on. A companion is only ever named by a piece.
   const mine = new Set(namedBy(file.sheet).map((x) => `${x.kind}:${x.id}`)), byId = new Map(out.map((p) => [p.id, p])), reached = new Set();
@@ -121,7 +128,16 @@ export function gateBundle(file) {
   for (const p of queue) reached.add(p);
   while (queue.length) for (const id of queue.pop().needs) { const q = byId.get(id); if (q?.ok && !reached.has(q)) { reached.add(q); queue.push(q); } }
   for (const p of out) if (p.ok && !reached.has(p)) Object.assign(p, { ok: false, why: NOT_THIS_CHARACTERS, entry: null, name: null });
+  for (const p of out) if (p.ok) p.reading = readEntry(p.section, p.entry, contexts.get(p));
   return out;
+}
+// The reading of the entry the table has under `id`, or null.
+function tableReading(id) {
+  for (const { id: pack, data } of installedPacks()) for (const [section, entries] of Object.entries(data)) {
+    const e = Array.isArray(entries) ? entries.find((x) => x?.id === id) : undefined;
+    if (e) return readEntry(section, e, { pack, strict: false });
+  }
+  return null;
 }
 // What the DM's Allow comes to. `allow`: the ids ticked; `held`: { id: hash } the table has already. A piece is let in only with every piece it needs.
 export function settlePieces(pieces, allow, held = {}) {
@@ -136,12 +152,25 @@ export function settlePieces(pieces, allow, held = {}) {
   }
   return { allowed: [...inn.keys()], denied: [...denied].map(([id, why]) => ({ id, why })) };
 }
+// The DM's Allow as packs, one for each pack id the allowed pieces name: { packs, companions, allowed, denied }. The bundle is judged again here: nothing the
+// caller says of a piece is taken, only the ids ticked. `companions` are the monster ids among them, which only their master may make (Decision 4; the engine does
+// not check that yet). Nothing is added to `table`: the caller keeps the packs.
+export const guestPacks = (file, table = {}, allow = []) => lend(table, () => {
+  const pieces = gateBundle(file), { allowed, denied } = settlePieces(pieces, allow, table.homebrew ?? {}), packs = new Map(), companions = [];
+  for (const p of pieces) {
+    if (!allowed.includes(p.id)) continue;
+    if (!packs.has(p.pack)) packs.set(p.pack, { format: 'hextable-pack', v: 1, pack: { id: p.pack, name: `Guest: ${p.pack}`, version: 1, license: 'Carried by a character', attribution: 'Carried by a character' } });
+    (packs.get(p.pack)[p.section] ??= []).push(structuredClone(p.entry));
+    if (p.kind === 'companion') companions.push(p.id);
+  }
+  return { packs: [...packs.values()], companions, allowed, denied };
+});
 
 // ---------- taking a thing off a sheet ----------
 // Changes `sheet` (a copy). Returns the magic items that went because of it, beyond the thing itself.
 function takeOff(sheet, kind, id) {
   const gone = [], keep = (x, k, f) => { if (Array.isArray(x[k])) { x[k] = x[k].filter(f); if (!x[k].length) delete x[k]; } };
-  for (const c of homebrewPicks(sheet)) if (c.kind === kind && c.id === id) {
+  if (isHb(id)) for (const c of homebrewPicks(sheet)) if (c.kind === kind && c.id === id) {
     const left = [sheet.choices[c.key]].flat().filter((x) => x !== id);
     if (left.length) sheet.choices[c.key] = left; else delete sheet.choices[c.key];
   }
@@ -169,11 +198,11 @@ function takeOff(sheet, kind, id) {
 }
 // What the DM may do about a thing the table lacks. A homebrew subclass or species may stay on the sheet unplayed (homebrew-subclasses.md, species.md); any other
 // subclass needs the stand-in from level 3, and there is nothing to stand in for a class.
-function canMissing(sheet, kind, id) {
+function canMissing(sheet, kind, id, wanted = isHb(id) && wanting(sheet, id).length > 0) {
   if (kind === 'class') return ['refuse'];
   if (kind === 'subclass') return isHb(id) || holders(sheet).every((h) => h.subclass !== id || !(h.level >= 3)) ? ['refuse', 'without', 'stand-in'] : ['refuse', 'stand-in'];
   if (kind === 'species') return ['refuse', 'without'];
-  if (kind === 'feat' && wanting(sheet, id).length) return ['refuse', 'stand-in'];      // the feature must have an option: it cannot go without
+  if (kind === 'feat' && wanted) return ['refuse', 'stand-in'];      // the feature must have an option: it cannot go without
   return ['refuse', 'without', 'stand-in'];
 }
 // Does `way` for one missing thing to `sheet` (a copy), writing what it did in `log` ({ parked, adjustments, marks }).
@@ -210,7 +239,6 @@ function settle(sheet, kind, id, name, way, log) {
   log.parked.push({ kind, id, name });
 }
 const parkName = (name, id) => (isName(name) ? name : String(id).slice(0, 60));
-const missingOn = (sheet) => namedBy(sheet).filter((x) => !entryOf(x.kind, x.id));
 
 // ---------- customs ----------
 const rank = (id) => RARITY.indexOf(own(CONTENT.items, id) ? CONTENT.items[id].rarity : '');
@@ -263,32 +291,36 @@ export const compat = (file, table = {}) => lend(table, () => {
   out.push(...customs(file, table.history, level));
 
   const nameFor = (id) => parkName(byId.get(id)?.name, id), log = () => ({ parked: [], adjustments: [], marks: [] });
-  const trial = structuredClone(sheet), lacks = missingOn(sheet);
-  for (const { kind, id } of lacks) {
-    const can = canMissing(sheet, kind, id), piece = byId.get(id), name = nameFor(id);
-    const letIn = piece?.ok && !(kind === 'feat' && wanting(sheet, id).length);            // having the feat does not make the feature offer it
+  // What the sheet names, and the features that want another option, are each worked out once: the report's cost grows with the sheet, not its square.
+  const named = namedBy(sheet), lacks = named.filter((x) => !entryOf(x.kind, x.id)), many = lacks.length > MISSING_MOST;
+  if (many) out.push({ key: 'sheet:0', kind: 'sheet', what: 'The sheet', detail: `It names more than ${MISSING_MOST} things this table does not have.`, can: ['refuse'] });
+  const trial = structuredClone(sheet), wants = new Set(many ? [] : homebrewPicks(sheet).filter((c) => c.f && !c.f.pick).map((c) => c.id));
+  for (const { kind, id } of many ? [] : lacks) {
+    const can = canMissing(sheet, kind, id, wants.has(id)), piece = byId.get(id), name = nameFor(id);
+    const letIn = piece?.ok && !(kind === 'feat' && wants.has(id));            // having the feat does not make the feature offer it
     const carried = !isHb(id) ? '' : piece?.ok ? !letIn ? ' The file carries it, but the feature that picked it does not offer it.' : ' The file carries it: read it, and allow it if you want it here.' : piece ? ` The file carries it, and it was refused: ${piece.why}.` : ' The file does not carry it.';
-    out.push({ key: `${kind}:${id}`, kind: 'missing', what: `${words(kind)}: ${name}`, detail: `Not in this table's rules.${carried}`, can: letIn ? [...can, 'allow'] : can, thing: { kind, id, name }, ...(piece?.needs.length ? { needs: piece.needs } : {}) });
+    out.push({ key: `${kind}:${id}`, kind: 'missing', what: `${words(kind)}: ${name}`, detail: `Not in this table's rules.${carried}`, can: letIn ? [...can, 'allow'] : can, thing: { kind, id, name }, ...(piece?.reading ? { reading: piece.reading } : {}), ...(piece?.needs.length ? { needs: piece.needs } : {}) });
     if (can.length > 1) settle(trial, kind, id, name, can.includes('without') ? 'without' : 'stand-in', log());
   }
   // The rest of the bundle: refused pieces are told, and one that passed and is named only by another piece (a companion) has its own Allow.
-  for (const p of pieces) if (!lacks.some((x) => x.id === p.id) && !own(has, p.id)) out.push({ key: `piece:${p.id}`, kind: 'piece', what: `${words(p.kind)}: ${nameFor(p.id)}`, detail: p.ok ? 'Homebrew the file carries for this character. It is not let in unless you allow it.' : `Refused: ${p.why}.`, can: p.ok ? ['deny', 'allow'] : [], ...(p.needs.length ? { needs: p.needs } : {}) });
+  const lacking = new Set(lacks.map((x) => x.id)), naming = new Set(named.map((x) => x.id));
+  for (const p of pieces) if (!lacking.has(p.id) && !own(has, p.id)) out.push({ key: `piece:${p.id}`, kind: 'piece', what: `${words(p.kind)}: ${nameFor(p.id)}`, detail: p.ok ? 'Homebrew the file carries for this character. It is not let in unless you allow it.' : `Refused: ${p.why}.`, can: p.ok ? ['deny', 'allow'] : [], ...(p.reading ? { reading: p.reading } : {}), ...(p.needs.length ? { needs: p.needs } : {}) });
 
   for (const p of file.needs.packs) {
     const here = list(table.packs).find((x) => x.id === p.id);
     if (here && here.version !== p.version) out.push({ key: `version:${p.id}`, kind: 'version', what: `Rules: ${p.id}`, detail: `Made with version ${p.version}; this table has version ${here.version}, and the table's plays.`, can: ['accept', 'refuse'] });
   }
-  const lacking = new Set(lacks.map((x) => x.id));
-  for (const id of new Set([...namedBy(sheet).map((x) => x.id), ...need.keys()].filter(isHb))) {
-    if (lacking.has(id) || !(own(has, id) || namedBy(sheet).some((x) => x.id === id))) continue;
+  for (const id of many ? [] : new Set([...naming, ...need.keys()].filter(isHb))) {
+    if (lacking.has(id) || !(own(has, id) || naming.has(id))) continue;
     const theirs = need.get(id)?.hash;
     if (theirs !== undefined && theirs === has[id]) continue;
-    out.push({ key: `version:${id}`, kind: 'version', homebrew: true, what: `Homebrew: ${id}`, detail: theirs === undefined || has[id] === undefined ? 'It cannot be told whether this table\'s entry is the one the character was made with. The table\'s plays.' : 'This table has a different thing with the same name. The table\'s plays.', can: ['accept', 'refuse'] });
+    const reading = tableReading(id);
+    out.push({ key: `version:${id}`, kind: 'version', homebrew: true, ...(reading ? { reading } : {}), what: `Homebrew: ${id}`, detail: theirs === undefined || has[id] === undefined ? 'It cannot be told whether this table\'s entry is the one the character was made with. The table\'s plays.' : 'This table has a different thing with the same name. The table\'s plays.', can: ['accept', 'refuse'] });
   }
 
-  let bad = []; try { bad = validate(trial); } catch { bad = ['The sheet cannot be read.']; }
+  let bad = []; if (!many) try { bad = validate(trial); } catch { bad = ['The sheet cannot be read.']; }
   for (const [i, m] of bad.slice(0, 5).entries()) out.push({ key: `sheet:${i}`, kind: 'sheet', what: 'The sheet', detail: m, can: ['refuse'] });
-  if (!bad.length) {
+  if (!many && !bad.length) {
     const r = derive(trial).record, tiers = [...list(r.feats).map((f) => f.tier), ...heldItems(trial).map((y) => y.def.tier)], n = (t) => tiers.filter((x) => x === t).length;
     if (n('manual') + n('assist')) out.push({ key: 'tiers', kind: 'tier', what: 'Played by hand', detail: `Of this character's ${tiers.length} features and magic items, ${n('manual')} are for the DM to apply by hand and ${n('assist')} need some help.`, can: ['accept'] });
   }
