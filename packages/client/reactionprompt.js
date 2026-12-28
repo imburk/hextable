@@ -152,6 +152,11 @@ export function turnWords(o, q, whom) {
   return `With ${o.name} ${whom ? `${whom}'s` : 'your'} Armor Class is ${ac}: this attack ${q.total < ac ? 'misses' : 'still hits'}.`;
 }
 
+// #2268: the option that would not change this attack (`turnWords` says it still hits) is not the card's main answer: neither button is highlighted. The choice stays: what it adds can turn the next one.
+export function stillHits(o, q) {
+  return turnWords(o, q) !== '' && q.total >= q.ac + o.ac;
+}
+
 // #1908 (KT28): where the card knows that no option it offers can turn this hit (every one only adds to Armor Class and the hit is a critical hit), "Do not react" is the main answer, each option a plain "Use ... anyway" (it may still be wanted:
 // what it adds lasts), and the reason is said above them in ordinary text, not in the small print of an option. `critWords` is that reason; '' where the card knows no such thing.
 export const critCard = (q) => q?.trigger === 'hit' && !!q.crit && (q.options ?? []).length > 0 && q.options.every((o) => critNote(o, q));
@@ -265,7 +270,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
         <div class="rp-levels" role="group" aria-label="Use ${esc(o.name)} with a spell slot of level">${slots.map((l) => `<button type="button" class="rp-take" data-take="${esc(o.reaction)}" data-slot-now="${l}" aria-label="Use ${esc(o.name)} (${l === 0 ? 'free use' : `level ${l}`})"${sent ? ' disabled' : ''}>${lv(l)}</button>`).join('')}</div></div>`;
       const turns = turnWords(o, q, dm ? who : null);
       return `<div class="rp-opt" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>${o.diff ? `<div class="rp-cost rp-diff">${esc(o.diff)}</div>` : ''}${turns ? `<div class="rp-cost rp-diff rp-turns">${esc(turns)}</div>` : ''}${pickers}
-        <button type="button" class="rp-take${critNote(o, q) ? ' rp-plain' : ''}" data-take="${esc(o.reaction)}"${pick !== undefined ? ` data-slot-now="${pick}"` : ''}${q.trigger === 'ownHit' ? ` aria-label="Use ${esc(o.name)}"` : ''}${sent ? ' disabled' : ''}>${q.trigger === 'ownHit' ? 'Use' : `Use ${esc(o.name)}${critNote(o, q) ? ' anyway' : ''}`}${pick !== undefined && slots.length ? ` (${pick === 0 ? 'free use' : `level ${pick}`})` : ''}</button></div>`;
+        <button type="button" class="rp-take${critNote(o, q) ? ' rp-plain' : ''}"${stillHits(o, q) ? ' data-still="1"' : ''} data-take="${esc(o.reaction)}"${pick !== undefined ? ` data-slot-now="${pick}"` : ''}${q.trigger === 'ownHit' ? ` aria-label="Use ${esc(o.name)}"` : ''}${sent ? ' disabled' : ''}>${q.trigger === 'ownHit' ? 'Use' : `Use ${esc(o.name)}${critNote(o, q) ? ' anyway' : ''}`}${pick !== undefined && slots.length ? ` (${pick === 0 ? 'free use' : `level ${pick}`})` : ''}</button></div>`;
     }).join('');
     const dmLine = dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : '';
     // The question after a hit (#1819): a compact card at the foot of the screen, the map left in view. Not now puts off this hit; Not this turn this creature's hits until its turn ends (on this device);
