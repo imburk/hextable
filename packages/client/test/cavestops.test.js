@@ -35,3 +35,21 @@ test('#2254: the DM is told in the DM\'s words, and nobody is told of a light wh
   assert.equal(said(healer([]), { ...dark, entities: { b: { name: 'Bim', cond: { invisible: true } } } }), '');
   assert.match(src, /sightHelp\(msg, \{ e: S\?\.entities\[selId\], S, spells: SPELLS, dm: isDM\(\) \}\)/);
 });
+
+const { noStartWords, stagedFight } = await imp('adventurepanel.js');
+const { newMap } = await imp('shared/map.js');
+
+const floor = Object.fromEntries(Array.from({ length: 40 }, (_, q) => [`${q},0`, { t: 'stone' }]));
+const table = (heroAt) => ({ map: newMap({ id: 'm', name: 'Made up', starts: [{ q: 0, r: 0 }], levels: [{ id: 'g', name: 'Ground', z: 0, tiles: floor }] }),
+  entities: { f: { id: 'f', side: 'foe', pos: { q: 30, r: 0, z: 0 } }, h: { id: 'h', side: 'party', pos: { q: heroAt, r: 0, z: 0 } } } });
+const fights = [{ key: 'a/e', rooms: [], ids: ['f'] }];
+
+test('#2254: a staged fight with no hero near says why there is no Start the fight', () => {
+  assert.equal(stagedFight(table(0), fights).plan, null);
+  assert.equal(noStartWords(table(0), fights), "Start the fight shows when a hero on the foes' level is within 50 ft of a foe.");
+  assert.equal(noStartWords(table(0), [{ ...fights[0], rooms: ['r'] }]), "Start the fight shows when a hero on the foes' level is within 50 ft of a foe or in their room.");
+  assert.equal(noStartWords(table(20), fights), '', 'a hero 50 ft away: the button shows');
+  assert.equal(noStartWords({ ...table(0), encounter: { round: 1 } }, fights), '', 'a fight is on');
+  const dead = table(0); dead.entities.f.dead = true;
+  assert.equal(noStartWords(dead, fights), '');
+});
