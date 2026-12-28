@@ -193,6 +193,9 @@ test("frames: players are held to a small frame, the DM may send a map-sized one
   const dm = await open(port);
   dm.ws.send(JSON.stringify({ t: "host", name: "Dana" }));
   const code = (await until(() => dm.got.find((m) => m.t === "welcome"))).code;
+  // At a table that takes characters people bring (the default), a player's frame holds a character file (#2260, portable-offer.test.js).
+  dm.ws.send(JSON.stringify({ t: "act", action: { type: "setting", key: "characters", value: "new" } }));
+  await until(() => dm.got.some((m) => m.t === "undoable" && m.undo?.length));
   const player = await open(port);
   player.ws.send(JSON.stringify({ t: "join", code, name: "Pip" }));
   await until(() => player.got.some((m) => m.t === "welcome"));

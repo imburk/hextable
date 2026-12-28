@@ -9,6 +9,7 @@ import { characterFile } from "../../rules/src/characterfile.js";
 import { createCharRecords, createHeads } from "../src/chars.js";
 import { loadIdentity } from "../src/identity.js";
 import { createTables, OFFER_FRAME_BYTES } from "../src/tables.js";
+import { startServer, stopAll, within } from "./helpers.js";
 import { twin } from "./twin.js";
 
 const file = (over = {}, extra = {}) => {
@@ -139,4 +140,29 @@ test("a signed history is verified by the server before the offer is kept", asyn
   for (let i = 0; i < 100 && !other.last("offerResult"); i++) await new Promise((r) => setTimeout(r, 10));
   assert.equal(other.last("offerResult")?.status, "waiting");
   assert.equal(w.dm.last("lobby").offers[0].verdict, "signed-here");
+});
+
+test("over a real WebSocket a player's frame holds a large offer while the table takes them, and not otherwise", async () => {
+  const { port } = await startServer();
+  after(stopAll);
+  const open = (first) => within(new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://localhost:${port}/ws`), got = [], c = { ws, got };
+    c.closed = new Promise((r) => { ws.onclose = (ev) => r(ev.code); });
+    c.next = (t) => within(new Promise((r) => { const look = () => { const m = got.find((x) => x.t === t); if (m) r(m); else setTimeout(look, 10); }; look(); }), 10_000, t);
+    ws.onopen = () => ws.send(JSON.stringify(first));
+    ws.onmessage = (ev) => { got.push(JSON.parse(ev.data)); if (got.length === 1) resolve(c); };
+    ws.onerror = () => reject(new Error("socket error"));
+  }));
+  const dm = await open({ t: "host", name: "Dana" }), { code } = await dm.next("welcome");
+  const big = `${JSON.stringify(file())}${" ".repeat(60 * 1024)}`;
+  const pat = await open({ t: "join", code, name: "Pat" });
+  pat.ws.send(JSON.stringify({ t: "offer", character: big }));
+  assert.equal((await pat.next("offerResult")).status, "waiting");
+  dm.ws.send(JSON.stringify({ t: "act", action: { type: "setting", key: "characters", value: "new" } }));
+  await dm.next("undoable");
+  await new Promise((r) => setTimeout(r, 200));
+  const ash = await open({ t: "join", code, name: "Ash" });
+  ash.ws.send(JSON.stringify({ t: "offer", character: big }));
+  assert.equal(await within(ash.closed, 10_000, "close"), 1009);
+  pat.ws.close(); dm.ws.close();
 });
