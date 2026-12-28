@@ -10,6 +10,7 @@ import { landing } from './shared/space.js';
 import { objectDef } from './shared/walls.js';
 import { SPELLS } from './shared/content/index.js';
 import { aimArea } from './shared/engine.js';
+import { DAMAGE_TYPES } from './shared/content/schema.js';
 
 export const SHAPES = ['cone', 'line', 'sphere', 'cylinder', 'cube', 'emanation'];
 export const STILL_SECS = 0.9;          // reduced motion and pace `instant`: one still flash this long
@@ -23,15 +24,15 @@ export function typeOfSteps(v) {
   const walk = (x) => {
     if (Array.isArray(x)) { for (const y of x) { const t = walk(y); if (t) return t; } return null; }
     if (!x || typeof x !== 'object') return null;
-    if ('damage' in x && typeof x.type === 'string') return x.type;
+    if ('damage' in x && DAMAGE_TYPES.includes(x.type)) return x.type;       // not `chosen`: the caster picks that one
     if ('heal' in x) heals = true;
     for (const y of Object.values(x)) { const t = walk(y); if (t) return t; }
     return null;
   };
   return walk(v) ?? (heals ? 'heal' : null);
 }
-// The damage the beat's own events dealt comes first (a chosen or changed type), then the entry's.
-const typeFrom = (after, steps) => after.find((x) => x.type === 'damage' && typeof x.dtype === 'string')?.dtype ?? typeOfSteps(steps) ?? (after.some((x) => x.type === 'heal') ? 'heal' : 'arcane');
+// The damage the beat's own events dealt comes first (a chosen or changed type), then the type the caster chose (the DM and a solo table are told it), then the entry's.
+const typeFrom = (after, steps, choice) => after.find((x) => x.type === 'damage' && DAMAGE_TYPES.includes(x.dtype))?.dtype ?? (DAMAGE_TYPES.includes(choice) ? choice : null) ?? typeOfSteps(steps) ?? (after.some((x) => x.type === 'heal') ? 'heal' : 'arcane');
 
 // Each cell at the surface of its column nearest `z`, once. A column with no surface (off the map, or not sent) is left out, and so is one above the ceiling.
 export function cellsAt(map, hexes, z, ceiling = Infinity) {
@@ -56,7 +57,7 @@ export function spellPlan(state, ev, after = [], { spells = SPELLS, ceiling = In
   if (!cells.length) return null;
   const G = gridOf(state.map), mid = middle(G, cells);
   const from = e?.pos && AT_CASTER.has(shape) ? G.toWorld(e.pos) : mid;       // a caster the viewer is not sent: from the cells' own middle
-  return { kind: 'area', G, shape, type: typeFrom(after, entry?.effects ?? entry), cells, origin: { x: from.x, z: from.z }, mid };
+  return { kind: 'area', G, shape, type: typeFrom(after, entry?.effects ?? entry, ev.choice), cells, origin: { x: from.x, z: from.z }, mid };
 }
 
 // The nearest point of a wall the viewer's map holds to a point, within `reach` drawing units, or null.
@@ -114,7 +115,7 @@ const bar = (ax, az, bx, bz, w = 0.05) => { const l = Math.hypot(bx - ax, bz - a
 const poly = (cx, cz, r, n, rot = 0) => Array.from({ length: n }, (_, i) => [cx + r * Math.cos(rot + (i * 2 * Math.PI) / n), cz + r * Math.sin(rot + (i * 2 * Math.PI) / n)]);
 const hoop = (cx, cz, r, n, w = 0.045) => poly(cx, cz, r, n).map((p, i, all) => bar(...p, ...all[(i + 1) % n], w));
 export const MARKS = {
-  flame: [[[0, -0.46], [0.24, 0.2], [0, 0.34], [-0.24, 0.2]]],
+  flame: [[[0, -0.48], [0.22, -0.04], [0.2, 0.22], [0, 0.34], [-0.2, 0.22], [-0.22, -0.04]], [[-0.22, -0.04], [-0.3, -0.34], [-0.06, -0.18]], [[0.22, -0.04], [0.32, -0.24], [0.21, 0.12]]],
   flake: [0, 1, 2].map((i) => bar(...poly(0, 0, 0.42, 6)[i], ...poly(0, 0, 0.42, 6)[i + 3])),
   bolt: [bar(0.14, -0.44, -0.16, 0.02, 0.07), bar(-0.16, 0.02, 0.16, -0.02, 0.07), bar(0.16, -0.02, -0.14, 0.44, 0.07)],
   ring: [...hoop(0, 0, 0.4, 8), ...hoop(0, 0, 0.18, 8)],
@@ -169,7 +170,7 @@ export function buildShape({ G, shape, cells, origin, mid = origin, look, still 
   }
   order.forEach(({ c, at }, i) => {
     const w = G.toWorld(c), y = c.y, ring = fill.cellRing(w.x, w.z, 0.98, y + 0.006), inner = fill.cellRing(w.x, w.z, 0.86, y + 0.006), thin = fill.cellRing(w.x, w.z, 0.92, y + 0.012);
-    fill.flatHex(w.x, w.z, y, 0, 0.98, [...rgb, 0.45]);
+    fill.flatHex(w.x, w.z, y, 0, 0.98, [...rgb, 0.58]);
     for (let k = 0; k < n; k++) {       // the area's outline: the sides with no counted cell beyond them
       const j = (k + 1) % n, sx = sh[k][0] + sh[j][0], sz = sh[k][1] + sh[j][1], l = Math.hypot(sx, sz);
       if (keys.has(col(G.fromWorld(w.x + (sx / l) * 1.8, w.z + (sz / l) * 1.8)))) continue;
@@ -186,9 +187,9 @@ export function buildShape({ G, shape, cells, origin, mid = origin, look, still 
       const dx = w.x - origin.x, dz = w.z - origin.z, d = Math.hypot(dx, dz);
       const u = shape === 'line' ? [ahead[0] / al, ahead[1] / al] : d > 0.01 ? [dx / d, dz / d] : [1, 0];
       const streak = (half, wide, h, colour) => flat(fill, bar(-u[0] * half, -u[1] * half, u[0] * half, u[1] * half, wide), w, y + h, colour);
-      if (shape === 'line') { streak(0.66, 0.2, 0.9, [...rgb, 0.75]); streak(0.66, 0.07, 0.91, [...core, 0.95]); }       // a beam
+      if (shape === 'line') { streak(0.66, 0.2, 0.45, [...rgb, 0.75]); streak(0.66, 0.07, 0.46, [...core, 0.95]); }       // a beam
       if (shape === 'cone') { streak(0.5, 0.09, 0.3, [...core, 0.6]); }                                                    // spray, away from the caster
-      if (shape === 'sphere') { const h = tall * Math.sqrt(Math.max(0, 1 - (d / (reach + 1)) ** 2)); fill.flatHex(w.x, w.z, y + h, 0.55, 0.86, [...rgb, 0.45]); }       // a dome
+      if (shape === 'sphere') { const h = tall * 0.45 * Math.max(0, 1 - (d / reach) ** 2) + 0.03; fill.flatHex(w.x, w.z, y + h, 0.55, 0.86, [...rgb, 0.5]); }       // a low dome, flat at its rim so it never seems to cover a cell beyond it
       if (shape === 'cube') fill.flatHex(w.x, w.z, y + tall, 0, 0.98, [...rgb, 0.12]);                                      // the box's lid
       if (shape === 'emanation') fill.flatHex(w.x, w.z, y + 0.3, 0.5, 0.72, [...rgb, 0.7]);
     }

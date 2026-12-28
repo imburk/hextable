@@ -122,7 +122,7 @@ const FX = {
 };
 // A light theme's floors are pale, so its hues are deeper. A theme may give its own `fx` entries.
 const deeper = (k) => Object.fromEntries(Object.entries(FX).map(([t, v]) => [t, { ...v, rgb: v.rgb.map((c) => c * k) }]));
-for (const t of Object.values(THEMES)) t.fx ??= t === THEMES.classic ? FX : deeper(0.78);
+for (const t of Object.values(THEMES)) t.fx ??= t === THEMES.classic ? FX : deeper(0.9);
 
 // Shading the reach by cost (docs/specs/fly-swim-control.md, C3): three tints of a theme's own move colour, for the nearest third of a
 // creature's reach, the middle third and the farthest. The same family, lighter to stronger: the nearest is paler and thinner, the

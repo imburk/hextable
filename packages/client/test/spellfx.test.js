@@ -120,6 +120,9 @@ test('a spell\'s plan takes its shape from the entry, its type from the damage d
   assert.equal(p.shape, 'sphere'); assert.equal(p.type, 'fire'); assert.equal(p.cells.length, ev.hexes.length);
   assert.equal(FX.spellPlan(st, ev, [{ type: 'damage', dtype: 'cold' }], { spells }).type, 'cold', 'what was dealt comes first');
   assert.equal(FX.spellPlan(st, { ...ev, spell: 'mend' }, [], { spells }).type, 'heal');
+  const pick = { boom: { def: { target: { area: { shape: 'sphere', size: 10 } }, effects: [{ damage: '1d6', type: 'chosen' }] } } };
+  assert.equal(FX.spellPlan(st, { ...ev, choice: 'radiant' }, [], { spells: pick }).type, 'radiant');
+  assert.equal(FX.spellPlan(st, ev, [], { spells: pick }).type, 'arcane', 'a player is not sent the choice');
   assert.equal(FX.spellPlan(st, { ...ev, hexes: null }, [], { spells }), null);
 });
 test('an entry or an actor the viewer has not: a flash of the cells sent, from their own middle', () => {
