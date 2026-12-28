@@ -8,13 +8,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pregens } from '../../rules/src/content/srd52/pregens.js';
 import { characterFile } from '../../rules/src/characterfile.js';
 import { compat, playingCopy } from '../../rules/src/compat.js';
+import { OFFER_FRAME_BYTES } from '../../server/src/tables.js';
 
 // The client imports the rules as ./shared, so the two are laid side by side in a temporary folder (as mycharacters.test.js does).
 const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'reviewchar-'));
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { acceptMessage, blocked, blockedWhy, carried, choiceWords, fgWords, offerLine, offerMeter, outcomeWords, parkedWords, reviewRows, sameWords, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
+const { acceptMessage, blocked, blockedWhy, carried, choiceWords, fgWords, offerLine, answeredName, offerMeter, offerPayload, outcomeWords, parkedWords, reviewRows, sameWords, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
 
 const file = (over = {}, extra = {}) => {
   const r = characterFile({ cid: 'c'.repeat(22), sheet: { ...structuredClone(pregens[0].sheet), name: 'Kerrin', ...over }, born: { level: 1, how: 'built', by: 'self' }, ...extra });
@@ -110,4 +111,20 @@ test('a Fantasy Grounds file is said to be one, with the way to import it, whate
   assert.match(fgWords('Odo.xml'), /^Odo\.xml is a Fantasy Grounds file \(\.xml\).*My characters.*Import a Fantasy Grounds file/);
   assert.match(fgWords('odo', '\uFEFF<?xml version="1.0"?>'), /Fantasy Grounds file/);
   assert.equal(fgWords('odo.hextable-character.json', '{"format":'), '');
+});
+
+test('the file is sent as an object, so escaping never makes the message larger than the server takes; too large is said in words', () => {
+  // Full of quotes: as a string inside JSON it doubles, past the frame; as an object it does not.
+  const text = JSON.stringify({ ...file(), pad: '"'.repeat(80 * 1024) });
+  assert.ok(Buffer.byteLength(JSON.stringify({ t: 'offer', character: text })) > OFFER_FRAME_BYTES, 'the case');
+  const sent = offerPayload(text);
+  assert.ok(Buffer.byteLength(JSON.stringify({ t: 'offer', character: sent.character })) <= OFFER_FRAME_BYTES);
+  assert.match(offerPayload(JSON.stringify({ pad: 'x'.repeat(200 * 1024) })).problem, /over 192 KB/);
+  assert.match(offerPayload('"'.repeat(150 * 1024)).problem, /over 192 KB/);
+  assert.equal(offerPayload('not json').character, 'not json');
+});
+
+test('an outcome names the offer it answers, not one still being checked; a let-go offer says why', () => {
+  assert.equal(answeredName({ name: 'Old' }, { name: 'Newer' }, { name: 'Older' }), 'Old');
+  assert.equal(outcomeWords('dropped', 'Kerrin'), 'Your offer of Kerrin was let go: you have a character now.');
 });

@@ -93,7 +93,11 @@ const held = (f) => structuredClone({ ...(f.coins !== undefined && { coins: f.co
 export const meterApart = (file) => verifyChain(file).then((r) => meterModel(file, { ...r, consistent: r.consistent || r.problems.every((p) => p.startsWith('The sheet cannot be played here')) }));
 
 export const fileName = (f) => `${(f.sheet.name || 'character').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'character'}${FILE_EXT}`;
-export const fileText = (f) => JSON.stringify(f, null, f.homebrew ? 0 : 1);       // indented, a file at its size limit would not come back in
+// Indented to be read, unless that would make a file too large to come back in (a long history, or carried homebrew at its limit).
+export function fileText(f) {
+  const text = JSON.stringify(f, null, 1);
+  return f.homebrew || new TextEncoder().encode(text).length > LIMITS.fileBytes ? JSON.stringify(f) : text;
+}
 
 // Read the text of a file the player chose. Never throws. { ok, problems, notes, file }: `file` is rebuilt from the parts that were checked, so
 // nothing else in the text is carried along. Signed blocks and keys of the shape lineage.js writes are kept, for the level meter to read; anything
