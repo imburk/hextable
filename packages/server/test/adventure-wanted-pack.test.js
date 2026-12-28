@@ -10,6 +10,7 @@ import { after, test } from "node:test";
 import { readModuleZip, writeModuleZip } from "../../client/modulezip.js";
 import { CONTENT } from "../../rules/src/content/index.js";
 import { installed } from "../../rules/src/content/registry.js";
+import { newGame } from "../../rules/src/scenario.js";
 import { assemble } from "../../../scripts/adventure.mjs";
 import { adventureRoute, createModuleFiles, handleAdventure, moduleAssets } from "../src/adventure-http.js";
 import { createAssets } from "../src/assets.js";
@@ -132,4 +133,61 @@ test("a table with another version of the pack takes the module and the DM is to
   const p = await post(plain, Buffer.from(await writeModuleZip(m)));
   assert.equal(p.status, 201, JSON.stringify(p.body));
   assert.equal(p.body.unsupported.filter((u) => u.section === "needs").length, 1);
+});
+
+// #2253 (review): a pack the module only names is asked of what the Begin fills, not of the whole module.
+async function laterZip(edit) {
+  const m = assemble(FOLDER);
+  m.manifest.module = { ...m.manifest.module, content: "private" };
+  edit(m);
+  const bytes = Buffer.from(JSON.stringify(m.data, null, 2) + "\n", "utf8");
+  m.manifest.data = { file: "adventure.json", bytes: bytes.length, sha256: sha(bytes) };
+  return Buffer.from(await writeModuleZip(m));
+}
+const errorOf = (w) => w.sent.findLast((m) => m.t === "error")?.error ?? w.sent.findLast((m) => m.t === "error")?.message;
+async function added(edit, pack = EMBER) {
+  const w = table();
+  w.say({ t: "pack", op: "add", pack });
+  const r = await post(w, await laterZip(edit));
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  return { w, begin: { type: "stage", begin: r.body.module.alias }, alias: r.body.module.alias };
+}
+const OFF = { t: "pack", op: "switch", id: "ember-folk", on: false };
+const later = (m) => { m.manifest.needs.homebrew = [{ id: "ember-folk", version: 1 }]; const e = m.data.encounters.find((x) => x.id === "loft-goblins"); assert.notEqual(e.stage, "start"); e.creatures[0].monster = WRAITH; };
+
+test("a needed pack that only a later encounter uses stops neither Begin nor going back to the start map (#2253)", async () => {
+  const first = await added(later);
+  first.w.say(OFF);
+  first.w.say({ t: "act", action: first.begin });
+  assert.equal(errorOf(first.w), undefined);
+  assert.ok(first.w.t.state.map.from.startsWith(first.alias));
+  // Gone back to: the start's creatures are staged already, so nothing of the pack is placed by it.
+  const back = await added((m) => { m.manifest.needs.homebrew = [{ id: "ember-folk", version: 1 }]; m.data.encounters[0].creatures[0].monster = WRAITH; });
+  back.w.say({ t: "act", action: back.begin });
+  back.w.say({ t: "act", action: { type: "loadMap", map: newGame(5).map } });       // the party is somewhere else
+  assert.ok(!back.w.t.state.map.from);
+  back.w.say(OFF);
+  back.w.sent.length = 0;
+  back.w.say({ t: "act", action: back.begin });
+  assert.equal(errorOf(back.w), undefined);
+  assert.ok(back.w.t.state.map.from.startsWith(back.alias));
+});
+
+test("a pack the module never listed, switched off afterwards, is still named (#2253)", async () => {
+  const { w, begin } = await added((m) => { m.data.encounters[0].creatures[0].monster = WRAITH; });
+  w.say(OFF);
+  w.say({ t: "act", action: begin });
+  assert.match(errorOf(w), /^This module needs the pack "Ember folk" and the table does not have it on\./);
+});
+
+test("a longer pack id's creature is not the shorter pack's (#2253)", async () => {
+  const TWO = "hb-ember-folk-two-quillwraith";
+  const two = { ...EMBER, pack: { ...EMBER.pack, id: "ember-folk-two", name: "Ember folk too" }, monsters: [{ ...EMBER.monsters[0], id: TWO, source: "homebrew:ember-folk-two" }] };
+  const w = table();
+  w.say({ t: "pack", op: "add", pack: two });       // "ember-folk" is named by the module and is not at the table (a table cannot hold both)
+  const r = await post(w, await laterZip((m) => { m.manifest.needs.homebrew = [{ id: "ember-folk", version: 1 }]; m.data.encounters[0].creatures[0].monster = TWO; }));
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  w.say({ t: "act", action: { type: "stage", begin: r.body.module.alias } });
+  assert.equal(errorOf(w), undefined);
+  assert.ok(Object.values(w.t.state.entities).some((e) => e.tpl === TWO));
 });

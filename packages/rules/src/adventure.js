@@ -1233,13 +1233,18 @@ const creaturesOf = (e) => (Array.isArray(e.creatures) ? e.creatures : []).map((
 const preparedMap = (module, id) => (isRec(module?.data?.maps?.[id]) ? migrateMap(structuredClone(module.data.maps[id])) : null);
 
 // The sentence for a `stage` that uses a pack the game does not have on: removed or switched off after the module was added (#2253), or null.
-// `uses` is what is to be placed; a pack nothing in it names stops nothing. `held`: the table's packs, switched off ones too (for the name).
-// `skip(id)`: a pack another refusal speaks for.
-function packOff(mod, state, uses, held, then, skip = () => false) {
-  const carried = Array.isArray(mod.data.homebrew) ? mod.data.homebrew : [], needs = mod.manifest?.needs?.homebrew;
-  const have = new Set((Array.isArray(state?.packs) ? state.packs : []).map((p) => p?.id)), text = JSON.stringify(uses);
-  for (const id of new Set([...(Array.isArray(needs) ? needs : []).map((p) => p?.id), ...carried.map((p) => p?.pack?.id)])) {
-    if (typeof id !== 'string' || have.has(id) || !text.includes(`"hb-${id}-`) || skip(id)) continue;
+// `uses` is what is to be placed; a pack nothing in it names stops nothing. An id is the pack's of the longest pack id it starts with (`hb-foes-two-x`
+// is "foes-two"'s, not "foes"'s). `held`: the table's packs, switched off ones too. `asked`: the pack ids this refusal speaks for.
+const carriedOf = (mod) => (Array.isArray(mod.data.homebrew) ? mod.data.homebrew : []);
+const needsOf = (mod) => (Array.isArray(mod.manifest?.needs?.homebrew) ? mod.manifest.needs.homebrew : []).map((p) => p?.id);
+function packOff(mod, state, uses, held, then, asked) {
+  const carried = carriedOf(mod), games = Array.isArray(state?.packs) ? state.packs : [];
+  const known = [...new Set([...needsOf(mod), ...carried.map((p) => p?.pack?.id), ...(Array.isArray(held) ? held : []).map((p) => p?.id), ...games.map((p) => p?.id)])]
+    .filter((id) => typeof id === 'string').sort((a, b) => b.length - a.length);
+  const have = new Set(games.map((p) => p?.id));
+  for (const [, ref] of JSON.stringify(uses).matchAll(/"hb-([a-z0-9-]+)"/g)) {
+    const id = known.find((k) => ref.startsWith(`${k}-`));
+    if (id === undefined || have.has(id) || !asked(id)) continue;
     const name = (Array.isArray(held) ? held.find((p) => p?.id === id)?.data?.pack?.name : undefined) ?? carried.find((p) => p?.pack?.id === id)?.pack.name ?? id;
     return `This module needs the pack "${String(name).slice(0, 60)}" and the table does not have it on. Add it or switch it on in Homebrew packs, then ${then}.`;
   }
@@ -1265,7 +1270,7 @@ export function fillStage(state, modules, action, packs) {
     if (!rec) return action;                                               // the engine refuses it in its own words
     if (!mod) fillError(`${rec.title} is not on this table; add it again.`);
     const e = itemOf(mod, rec, 'encounters', id) ?? fillError(`${rec.title} has no encounter "${String(id).slice(0, 40)}".`);
-    const off = packOff(mod, state, creaturesOf(e), packs, 'stage it');
+    const off = packOff(mod, state, creaturesOf(e), packs, 'stage it', () => true);
     if (off) fillError(off);
     return { type: 'stage', encounter: action.encounter, name: e.name, map: `${alias}/${e.map}`, creatures: creaturesOf(e), ...(action.again !== undefined ? { again: action.again } : {}) };
   }
@@ -1282,9 +1287,9 @@ export function fillStage(state, modules, action, packs) {
   const kept = rec.delta?.maps?.[mapId];
   const doc = kept ? applyMapDelta(prepared, kept) : prepared;
   const first = !(Array.isArray(rec.entered) && rec.entered.includes(mapId)), startMap = mapId === start.map;
-  // A carried pack the table no longer holds at all has its own words below.
-  const { homebrew: _own, ...uses } = mod.data;
-  const off = packOff(mod, state, uses, packs, 'Begin', (id) => (mod.data.homebrew ?? []).some((p) => p?.pack?.id === id) && !packs?.some((p) => p?.id === id));
+  // A pack the module carries is asked of the whole module; one it holds at the table but has switched off is named here, one it holds no longer has its own words below.
+  const { homebrew: _own, ...whole } = mod.data, own = new Set(carriedOf(mod).map((p) => p?.pack?.id));
+  const off = packOff(mod, state, whole, packs, 'Begin', (id) => own.has(id) && !!packs?.some((p) => p?.id === id));
   if (off) fillError(off);
   // The packs the module carries must be the table's (the server adds them with the module): a hero or an object of one would be made without it.
   for (const pk of Array.isArray(mod.data.homebrew) ? mod.data.homebrew : []) {
@@ -1335,6 +1340,9 @@ export function fillStage(state, modules, action, packs) {
       out.left = { map: state.map.from, edition: frec.version, ...diffMap(was, state.map) };
     }
   }
+  // A pack the module does not carry is asked only of what this Begin fills: a later encounter's, or a start already staged, stops nothing.
+  const needed = packOff(mod, state, [out.doc, out.encounters, out.pregens], packs, 'Begin', (id) => !own.has(id));
+  if (needed) fillError(needed);
   return out;
 }
 
