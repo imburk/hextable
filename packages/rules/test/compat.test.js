@@ -432,3 +432,12 @@ test('leaving: a request on the sheet stays, a bare bundle brought is not a gain
   assert.equal(out.sheet.copying, undefined);
   assert.deepEqual(out.sheet.gear, ['Iron Spikes (9)', 'Longsword x2'], 'the one readied and the one listed, as the next table reads the list');
 });
+
+test('leaving with the coins unticked: what is held is kept whole when worth no more than what was brought, else as much as was brought', () => {
+  const sheet = structuredClone(PREGEN_SHEETS.fighter), came = { sheet, gear: [], coins: { pp: 10 }, xp: 0 };
+  const out = (coins) => leavingCopy(came, { sheet: structuredClone(sheet), gear: [], coins, xp: 0 }, takeTicks('level-only', gainedSince(came, { sheet, gear: [], coins, xp: 0 })));
+  assert.deepEqual(out({ pp: 9, gp: 9 }).coins, { pp: 9, gp: 9 }, 'bought a rope for 1 GP: the change goes home');
+  assert.equal(out({ pp: 9, gp: 9 }).coinsStay, undefined);
+  assert.deepEqual(out({ pp: 10 }).coins, { pp: 10 });
+  assert.deepEqual([out({ pp: 9, gp: 60 }).coins, out({ pp: 9, gp: 60 }).coinsStay], [{ pp: 10 }, { pp: 5 }]);
+});

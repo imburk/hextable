@@ -1406,6 +1406,7 @@ function onUpdate(state, events, fresh) {
     if (!e?.pos || e.pos.q !== placeAsk.hex.q || e.pos.r !== placeAsk.hex.r || Date.now() - placeAsk.at > 8000) continue;
     placeAsk = null; toast(placedWords(shownName(S, e), under(S.map, e.pos)?.level, e.pos.z ?? 0, ev.type === 'spawned' ? 'added' : 'placed'), true, 6000); break;
   }
+  for (const ev of events) if (ev.type === 'manual' && ev.sentHome !== undefined) toast(String(ev.text), false, 9000);       // a hero gone home (the send-off): the DM's alone
   for (const ev of events) if (ev.type === 'note' && ev.why === 'joinFight') { toast(String(ev.text), true, 6000); if (typeof ev.id === 'string' && S.encounter) stoodOut.set(ev.id, { enc: S.encounter.id, text: String(ev.text) }); }      // a hero who could not get into the fight (`joinFight`): said to every screen, and kept as a line on the hero's owner's screen while it stands outside (#2051: a phone showed no turn and no hint)
   { const ch = leadChange(first ? null : leadsSeen, S, events); leadsSeen = leaderIds(S);       // #1945 (T3b): a new leader is in the log, and the player who led before is told (not the one who took it, who knows)
     for (const t of ch.takes) { takesLead.add(t.ev); const l = S.entities[t.id]; if (l && !mine(l) && ch.left.some((id) => S.entities[id] && mine(S.entities[id]))) toast(takesLeadWords(shownName(S, l)), true, 4500); } }
@@ -2910,7 +2911,7 @@ function renderDM() {
 }
 
 // A character offered to the table server (portable characters, P8): the player's choice and report, and the DM's review.
-const SO = initSendOff({ getT: () => T, getState: () => S, leave: (kept) => reallyLeave(kept), toast: (text) => toast(text, false, 6000) });       // a character taken home (sendoff.js)
+const SO = initSendOff({ getT: () => T, getState: () => S, leave: (kept) => reallyLeave(kept), toast: (text) => toast(text, false, 6000), twoTap });       // a character taken home (sendoff.js)
 const RC = initReviewChar({ getT: () => T, levelControl: () => levelControl('setup'), toast: (text) => toast(text, false, 6000) });
 
 // Characters people bring (#757). The offers wait in `S.offers` (the DM's alone). Each is a row under the player's "has no character" line: who offered what, a way to

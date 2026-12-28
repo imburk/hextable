@@ -383,16 +383,25 @@ const moved = (w, change = (x) => x) => {
   return { table, chars, t: tables.get(res.body.code), code: res.body.code, tables };
 };
 
-test("a moved table still knows what was gained, keeps the bundle and goes on from the arriving history", async () => {
+// Decision 7 (the lead's ruling, 28 December): an export holds what a hero arrived with, never the player's file, its history, what was left aside or their name.
+test("a moved table still knows what was gained; the export carries no file, and the hero goes home with a chain that begins there", async () => {
   const own = { id: "hb-kit-duelist", name: "Duelist", class: "fighter", features: [], text: "Our own words." };
   const { file } = firstHome();
-  const brought = arriving({ sheet: { ...file.sheet, level: 3, subclass: "champion" }, born: file.born, blocks: file.blocks, keys: file.keys, coins: file.coins, bundle: { subclasses: [own] } });
-  const b = tableOf(), hero = await admit(b.w, b.pat, brought);
+  const brought = arriving({ sheet: { ...file.sheet, level: 3, subclass: own.id }, born: file.born, blocks: file.blocks, keys: file.keys, coins: file.coins, bundle: { subclasses: [own] }, needs: { packs: [], homebrew: [{ id: own.id, pack: "kit", hash: "a".repeat(64) }] } });
+  const b = tableOf();
+  offerIt(b.w, b.pat, brought);
+  for (let i = 0; i < 200 && !b.w.dm.last("lobby").offers?.length; i++) await new Promise((r) => setTimeout(r, 5));
+  const sub = b.w.dm.last("lobby").offers[0].report.find((d) => d.kind === "missing");
+  b.w.dm.say({ t: "offerResult", userId: b.pat.id, file: entryHash(brought), ok: true, ack: true, choices: { [sub.key]: "stand-in" } });
+  const hero = b.w.hero();
+  assert.ok(hero, b.w.dm.last("error")?.error);
   b.w.act({ type: "give", actor: hero.id, item: "Silver Mirror" });
   b.w.act({ type: "give", actor: hero.id, coins: { gp: 7 } });
+  assert.ok(b.w.t.came[hero.id].file, "the table itself keeps the arriving file");
   const m = moved(b.w);
   assert.deepEqual(Object.keys(m.table.came), [hero.id]);
-  for (let i = 0; i < 200 && !m.t.chars?.[hero.id]; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(Object.keys(m.table.came[hero.id]).sort(), ["coins", "gear", "sheet", "standIns", "xp"]);
+  assert.deepEqual(m.t.came[hero.id].standIns, b.w.t.came[hero.id].standIns);
   const got = [], session = m.tables.connect({ send: (x) => got.push(JSON.parse(JSON.stringify(x))) });
   session.receive({ t: "join", code: m.code, name: "Pat" });
   const id = got.find((x) => x.t === "welcome").userId;
@@ -403,13 +412,13 @@ test("a moved table still knows what was gained, keeps the bundle and goes on fr
   assert.deepEqual(say().take.takes, ["Silver Mirror"], "what was gained before the move is still known as gained");
   session.receive({ t: "take", ok: true, seen: say().seen });
   const home = parseCharacterFile(say().file).file;
-  assert.equal(home.cid, file.cid);
-  extends_(home, brought);
-  assert.deepEqual(home.homebrew.bundle, brought.homebrew.bundle);
-  await clean(m.chars, home, { trusted: Object.keys(file.keys) });
+  assert.notEqual(home.cid, file.cid);
+  assert.deepEqual([home.blocks[0].n, Object.keys(home.keys).length, home.homebrew], [1, 1, undefined]);
+  assert.deepEqual(home.standIns.map((x) => x.name), ["Duelist"]);
+  await clean(m.chars, home);
 });
 
-test("came in a saved file is untrusted: what is misshapen is dropped, a broken chain with its file", async () => {
+test("came in a saved file is untrusted: what is misshapen is dropped, and a file, a history, a name or what was left aside is not read", async () => {
   const { file } = firstHome();
   const b = tableOf(), hero = await admit(b.w, b.pat, file);
   b.w.act({ type: "give", actor: hero.id, item: "Silver Mirror" });
@@ -418,9 +427,9 @@ test("came in a saved file is untrusted: what is misshapen is dropped, a broken 
     assert.equal(m.t.came, undefined, JSON.stringify(junk));
   }
   assert.equal(moved(b.w, (t) => ({ ...t, came: "x" })).t.came, undefined);
-  const m = moved(b.w, (t) => { t.came[hero.id].file.blocks[0].head.xp += 1; t.came[hero.id].parked = [{ kind: "nonsense" }]; return t; });
-  for (let i = 0; i < 200 && m.t.came[hero.id].file; i++) await new Promise((r) => setTimeout(r, 5));
-  assert.deepEqual([m.t.came[hero.id].file, m.t.came[hero.id].parked, m.t.came[hero.id].sheet.level, m.t.chars], [undefined, undefined, 2, undefined]);
+  const m = moved(b.w, (t) => { Object.assign(t.came[hero.id], { file, player: "Pat", parked: [{ kind: "item", id: "bag-of-holding", name: "Bag of Holding" }], history: file.blocks, user: "u1" }); return t; });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual([Object.keys(m.t.came[hero.id]).sort(), m.t.chars], [["coins", "gear", "sheet", "xp"], undefined]);
 });
 
 // ---------- what the independent review reproduced ----------
@@ -557,4 +566,96 @@ test("a homebrew item of the table's own that leaves is named in needs, and a re
   const file = take(w, pat);
   assert.deepEqual(file.needs.homebrew, [{ id: item.id, pack: "kit", hash: entryHash(item) }]);
   assert.equal(file.homebrew, undefined);
+});
+
+// ---------- the second review ----------
+const toTake = (w, pat) => { pat.say({ t: "take" }); w.clock.time += TAKE_WAIT_MS; pat.say({ t: "take" }); return pat.last("takeResult").seen; };
+const eventsOf = (c) => c.got.filter((m) => m.t === "update").flatMap((m) => m.events);
+
+test("the file is handed out only once the table is written; a write that fails changes nothing and is said", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hextable-sendoff-"));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  const noted = [], writes = [];
+  const chars = createCharRecords({ identity: loadIdentity({ dir }), heads: { note: (...x) => noted.push(x), check: () => "unknown" } });
+  let ok = false, pat0 = null;
+  const writeNow = (t) => { writes.push({ record: JSON.parse(JSON.stringify(t)), told: pat0.got.some((m) => m.status === "taken") }); return ok; };
+  const { w, pat, id } = played({ records: chars, writeNow });
+  pat0 = pat;
+  const seen = toTake(w, pat);
+  const all = () => JSON.stringify([w.t.state, w.t.chars, w.t.came, w.t.members.find((m) => m.id === pat.id).take, w.t.seq]);
+  const before = all(), notes = noted.length, undo = w.dm.last("undoable").undo;
+  pat.say({ t: "take", ok: true, seen });
+  assert.match(pat.last("error").error, /could not be saved.*nothing has changed/);
+  assert.equal(pat.last("takeResult").status, "ready");
+  assert.equal(writes.length, 1);
+  assert.equal(all(), before);
+  assert.equal(noted.length, notes, "no head is noted for a block that was taken back");
+  assert.deepEqual(w.dm.last("undoable").undo, undo);
+  assert.equal(eventsOf(w.dm).some((e) => e.sentHome !== undefined || e.type === "removed"), false);
+  ok = true;
+  const seq = w.t.seq;
+  pat.say({ t: "take", ok: true, seen });
+  const made = pat.last("takeResult"), { record, told } = writes.at(-1);
+  assert.equal(made.status, "taken");
+  assert.equal(told, false, "written before the player has it");
+  assert.equal(record.state.entities[id], undefined);
+  assert.equal(record.members.find((m) => m.id === pat.id).take.done.file, made.file);
+  assert.ok(record.seq > seq, "the undo history written before no longer matches the table");
+  assert.ok(noted.length > notes);
+});
+
+test("the DM is told who left and with whom, in the log, and no player is", () => {
+  const { w, pat, id } = played();
+  const sam = w.join("Sam");
+  take(w, pat);
+  const told = eventsOf(w.dm).filter((e) => e.sentHome !== undefined);
+  assert.deepEqual(told.map((e) => [e.type, e.partial, e.sentHome, e.text]), [["manual", true, id, "Pat took Kerrin home. Undo starts again from here."]]);
+  assert.ok(w.t.state.timeline.some((e) => e.sentHome === id), "kept in the record");
+  for (const c of [sam, pat]) assert.equal(c.got.some((m) => JSON.stringify(m).includes("took Kerrin home")), false);
+});
+
+test("a familiar in its pocket is what blocks leaving, and the player is told so", () => {
+  const { w, pat } = played();
+  const seen = toTake(w, pat);
+  w.hero().pocket = { f1: { id: "f1", name: "Whisker", kind: "monster" } };
+  pat.say({ t: "take", ok: true, seen });
+  assert.match(pat.last("error").error, /Whisker is in a pocket dimension\. Recall/);
+});
+
+test("coins that are unticked are listed under what stays, and change in smaller coins is not lost", () => {
+  const w = world({ records: records() }), { pat, id } = seated(w, 0, "Kerrin");
+  rule(w, "level-only");
+  w.act({ type: "give", actor: id, coins: { gp: 30 } });
+  pat.say({ t: "take" });
+  assert.deepEqual([pat.last("takeResult").take.coins, pat.last("takeResult").take.stayCoins], [{ gp: 20 }, { pp: 3 }]);
+});
+
+test("the DM can remove a seat that still holds a file; nobody else can, and no other seat", () => {
+  const { w, pat } = played();
+  const sam = w.join("Sam");
+  w.dm.say({ t: "takeResult", userId: pat.id, remove: true });
+  assert.match(w.dm.last("error").error, /holds no file/);
+  take(w, pat);
+  assert.deepEqual(w.dm.last("lobby").unkept, [{ userId: pat.id, player: "Pat", name: "Kerrin" }]);
+  assert.equal(sam.last("lobby").unkept, undefined);
+  sam.say({ t: "takeResult", userId: pat.id, remove: true });
+  assert.match(sam.last("error").error, /Only the DM/);
+  w.dm.say({ t: "takeResult", userId: pat.id, remove: true });
+  assert.equal(w.t.members.some((m) => m.id === pat.id), false);
+  assert.match(pat.last("error").error, /DM removed your seat/);
+  assert.equal(w.dm.last("lobby").unkept, undefined);
+});
+
+test("the player who has the file can close it and stay: it is not sent again, and a new hero can go home too", () => {
+  const { w, pat } = played();
+  pat.say({ t: "take", close: true });      // nothing taken yet: nothing happens
+  take(w, pat);
+  pat.say({ t: "take", close: true });
+  assert.equal(w.t.members.find((m) => m.id === pat.id).take, undefined);
+  assert.equal(w.dm.last("lobby").unkept, undefined);
+  const back = w.restart(pat);
+  assert.equal(back.last("takeResult"), undefined);
+  back.say({ t: "act", action: { type: "claim", entity: Object.values(w.t.state.entities).find((e) => e.kind === "pc" && e.sheet).id } });
+  back.say({ t: "take" });
+  assert.equal(back.last("takeResult").status, "waiting");
 });

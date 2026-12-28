@@ -494,15 +494,18 @@ could see it (`trigger`: `leave`, `hit`, `targeted`, `cast`, `damaged`, `saveFai
 `always` or `never` only).
 
 **Taking a character home** (`docs/specs/portable-characters.md`, P9). A player who plays a character sends `{t:"take",actor?}` and is answered
-`{t:"takeResult",status,name,wait,take,seen}`: `take` is what would leave ({level, from, reached, xp, coins, takes, stays, byDm}, names only), `status` `waiting`
+`{t:"takeResult",status,name,wait,take,seen}`: `take` is what would leave ({level, from, reached, xp, coins, takes, stays, stayCoins?, byDm}, names only), `status` `waiting`
 for `wait` seconds or `ready`. The DM's `lobby` gains `takes`: for each, what was gained here (level, coins, items with a key), a `seen` of all of it and the ticks
 as the table setting `takeaway` sets them. The DM may send `{t:"takeResult",userId,seen,level,coins,items:[keys]}`, naming the row's `seen`; when what was gained
 changes, an earlier answer is void and the wait starts over. With no answer in 60 seconds, or with no DM connected, the rule stands. The player's
-`{t:"take",ok:true,seen}` then makes the file on the server, seals a `left` block, takes the hero out of the game, clears the DM's undo history and answers
-`status:"taken"` with `file` (its text). `seen` of an older answer is answered again with `changed:true` and nothing is made. Where the hero cannot be removed (a
-fight, a question waiting, away from the map in play) it is an error and nothing is signed. `{t:"take",ok:false}` closes a send-off not yet taken. The seat stays
-until the client, holding the file, sends `{t:"leave",kept:true}`; a `leave` without `kept` only drops that connection. Until then the file is sent again whenever
-the player sits down, a restart included (`{t:"take",kept:true}` sends home another hero given to them since). `status:"dropped"`: the character is no longer
+`{t:"take",ok:true,seen}` then makes the file on the server, seals a `left` block, takes the hero out of the game, writes the table (a failed write is an
+error and nothing is changed), clears the DM's undo history and answers `status:"taken"` with `file` (its text); the DM's update carries a `manual` event with `sentHome`.
+A `seen` of an older answer is answered again with `changed:true` and nothing is made. Where the hero cannot be removed (a fight, a question waiting, a
+companion in its pocket dimension, away from the map in play) it is an error and nothing is signed. `{t:"take",ok:false}` closes a send-off not yet taken.
+The seat holds the file, and sends it again whenever the player sits down, a restart included, until the client has it and says so: `{t:"leave",kept:true}`,
+or `{t:"take",close:true}` for a player who stays (`{t:"take",kept:true}` sends home another hero given to them meanwhile). A `leave` without `kept` only drops
+that connection. The DM's `lobby` lists seats still holding a file as `unkept` ([{userId,player,name}]), and `{t:"takeResult",userId,remove:true}` removes
+such a seat, file and all. `status:"dropped"`: the character is no longer
 theirs. Nobody else is told of any of it.
 
 **Class features (#154).** More fields on actions the engine already takes, all checked there:
