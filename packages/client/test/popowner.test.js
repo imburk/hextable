@@ -137,6 +137,6 @@ test('app.js: received() hands the update on first, and a pop-out\'s action goes
   const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
   assert.match(app, /function received\(state, events, fresh\) \{\n {2}POP\.update\(T\.you, state, events, fresh\);/);
   const popAct = /function popAct\(action, reply\) \{[\s\S]*?\n\}/.exec(app)[0];
-  assert.match(popAct, /act\(action, false, \(a\) => T\.ask\(a\)\.then\(reply\)\)/);
+  assert.match(popAct, /T\.ask\(action, \(\) => \{ went = act\(action\); \}\)/);
   assert.doesNotMatch(popAct, /T\.send\(/);
 });

@@ -1,6 +1,6 @@
 // How the client reaches a game. Both transports expose the same shape, so the UI
 // doesn't know whether the rules engine is running in this tab or on a server.
-//   { you, send(action), ask(action), undo(), redo(), undoInfo: { undo, redo, pins }, rewind(to) (solo; online, the DM sends {t:'rewind'}),
+//   { you, send(action), ask(action, run?), undo(), redo(), undoInfo: { undo, redo, pins }, rewind(to) (solo; online, the DM sends {t:'rewind'}),
 //   `ask` (#2278, message ids) sends as `send` does and resolves with the answer to that action alone, { ok } or { ok: false, code, error };
 //   what `ask` sends is not told to `on.error`. At a table it goes with an `id` on its frame; `send` sends the bytes it always did.
 //     on: { update(state, events), error(msg), lobby(info), welcome(you), undoable(info) } }
@@ -39,15 +39,16 @@ export function reconnectDelay(retry, rand = Math.random(), base = 500, cap = 80
   return Math.floor(top / 2 + rand * (top / 2));
 }
 // `ask` over `send` (#2278): `t.send` takes, first thing, the answer's taker (`take()`); a send that goes later puts it back (`give`). It goes through
-// `t.send` as it is at the call, so whatever watches `send` (feedback.js) sees these actions too.
+// `t.send` as it is at the call, so whatever watches `send` (feedback.js) sees these actions too. `run` is how it is sent, when that is not `t.send`
+// itself: a pop-out's action goes through the page's `act()`, which sends it (or does not: `not-sent`).
 export function asking(t, waitMs = 15000) {
   let next = null;
-  t.ask = (action) => new Promise((resolve) => {
+  t.ask = (action, run = () => t.send(action)) => new Promise((resolve) => {
     const timer = setTimeout(() => done({ ok: false, code: 'no-answer', error: 'The table did not answer.' }), waitMs);
     timer.unref?.();
     const done = (a) => { clearTimeout(timer); resolve(a); };
     next = done;
-    try { t.send(action); } catch { done({ ok: false, code: 'failed', error: "The game couldn't make sense of that action." }); }
+    try { run(); } catch { done({ ok: false, code: 'failed', error: "The game couldn't make sense of that action." }); }
     if (next === done) { next = null; done({ ok: false, code: 'not-sent', error: 'That was not sent.' }); }
   });
   return { take() { const r = next; next = null; return r; }, give(r) { next = r; } };

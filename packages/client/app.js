@@ -760,18 +760,18 @@ let placeAsk = null;     // #2157: set when the DM taps to add or place a creatu
 let refreshAsk = null;   // set when the DM taps Refresh from sheet or Refresh the party: the next update says what was remade (refresh.js)
 let acted = 0;           // actions sent or armed, so a key's step can tell whether its tap sent one
 const dieAsked = new Map();      // #1255: the creatures a Hit Die was asked for just now: the roll is told when it comes back (the events say neither who asked nor by whom)
-function act(action, byAI = false, via = (a) => T.send(a)) {       // truthy when the action went out (or is armed to), falsy when it was dropped; `via` sends it (a pop-out's asks for the answer)
+function act(action, byAI = false) {       // truthy when the action went out (or is armed to), falsy when it was dropped
   if (byAI ? skipping() : skippedBy()) return;
   if (isOffline()) { if (!byAI) toast(OFFLINE_WHY); return false; }      // M6: said, not sent; the table has the last word when the link is back
   acted++;
   if (action.type === 'spendHitDie') dieAsked.set(String(action.id), Date.now());
   action = CLS.decorate(action);
-  if (!toThrow(action, byAI)) { via(action); return true; }
+  if (!toThrow(action, byAI)) { T.send(action); return true; }
   closeTray?.();
   const e = S.entities[action.actor], p = preview(e, action);
   armed = action;
   closeTray = DICE.tray({ dice: p.dice, label: `${e.name}: ${p.what}`, sub: [p.sub, 'flick, tap or click the dice to throw'].filter(Boolean).join(' · '), color: colorOf(S, e.id),
-    onThrow: (f) => { closeTray = null; armed = null; flick = f ?? { x: 0, y: -1 }; via(action); },
+    onThrow: (f) => { closeTray = null; armed = null; flick = f ?? { x: 0, y: -1 }; T.send(action); },
     onCancel: () => { closeTray = null; armed = null; if (aiSent === action.actor) aiSent = null; } });
   return true;
 }
@@ -3893,8 +3893,6 @@ const linkOf = (e, st = S) => {
   const seen = afterReturn(seenState(T.links?.get(who), m?.online, now, T.linkCfg), { online: m?.online, since: Math.max(seatBackAt.get(who) ?? 0, dmBackAt), now, staleMs: T.linkCfg?.staleMs });
   return { ...seen, who: m?.name };
 };
-// A tap on a row of Turns, here or in a pop-out: picks that creature and looks at it; on the row that is up it is Go to active (#1802: an aim that selecting another creature lost is armed again), which the lit chip of the strip was.
-function pickTurn(id) { if (!(S?.encounter && !S.encounter.between && id === current(S) && goToActive())) { select(id); R.focus(id); refresh(); } if (!D.wide) D.close(); }      // on a phone the map is what was asked for
 // ---------- pop-out windows (#626, docs/specs/popout-windows.md) ----------
 // What a panel follows besides the view: the look, and what this screen knows of who plays whom (the DM's dots and the second tap on another player's turn).
 function popUi(state) {
@@ -3908,17 +3906,21 @@ function popUi(state) {
 function popAct(action, reply) {
   if (!S || !T) return reply({ ok: false, code: 'not-ready', error: 'The main window is not in a game.' });
   settle(TL);
-  if (!act(action, false, (a) => T.ask(a).then(reply))) reply({ ok: false, code: isOffline() ? 'offline' : 'not-sent', error: isOffline() ? OFFLINE_WHY : askedWords() || 'The main window did not send that. Try again.' });
+  let went;
+  const unsent = () => (went ? 'The dice wait to be thrown in the main window.' : isOffline() ? OFFLINE_WHY : askedWords() || 'The main window did not send that. Try again.');
+  T.ask(action, () => { went = act(action); }).then((a) => reply(a.code === 'not-sent' ? { ...a, error: unsent() } : a));
 }
 const POP = createPopOwner({ ui: popUi, known: (type) => ACTION_TYPES.includes(type), act: popAct, told: (words) => toast(words, true, 6000),
   packs: () => (PK.store.info().off ? [] : PK.store.list().filter((p) => p.doc && !p.off).map((p) => p.doc)),
-  focus: (id, sheet) => { if (!S?.entities[id]) return; if (sheet) { select(id); D.open('sheet'); refresh(); } else pickTurn(id); window.focus(); } });
-const tracker = createTracker({ root: $('tracker'), state: () => S, isDM, mine, act, toast, link: linkOf, lost: () => AS.lost,
-  pick: (id) => pickTurn(id),
+  focus: (id, sheet) => { if (!S?.entities[id]) return; if (sheet) TRACKER.openSheet(id); else TRACKER.pick(id); window.focus(); } });
+const TRACKER = { root: $('tracker'), state: () => S, isDM, mine, act, toast, link: linkOf, lost: () => AS.lost,
+  // A tap on a row's name picks that creature and looks at it; on the row that is up it is Go to active (#1802: an aim that selecting another creature lost is armed again), which the lit chip of the strip was.
+  pick: (id) => { if (!(S?.encounter && !S.encounter.between && id === current(S) && goToActive())) { select(id); R.focus(id); refresh(); } if (!D.wide) D.close(); },      // on a phone the map is what was asked for
   popOut: { can: () => POP.can(), open: () => POP.open('turns') },
   // Skip turn on a row (menu.md, Decision 3): a hero another player plays asks for a second tap (#1809, `endOrSkip`); the DM's own creature is skipped at once, as before.
   skip: (id) => { const e = S?.entities[id]; if (!e) return; if (playedByOther(e)) endOrSkip(id); else act({ type: 'endTurn', actor: id, skip: true }); }, skipAsked: () => skipAsked(),
-  openSheet: (id) => { select(id); D.open('sheet'); refresh(); } });
+  openSheet: (id) => { select(id); D.open('sheet'); refresh(); } };
+const tracker = createTracker(TRACKER);
 // The drawer holds every panel (drawer.js); what it shows is rendered here once its tab is the one open.
 // The feedback button (feedback.js): a report is built only from what was shown or sent here.
 // A new build on the server (newversion.js, #646): checked on load, when a table's socket opens again, and (solo) when the tab is shown again.

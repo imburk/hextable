@@ -43,6 +43,8 @@ test('solo: a watcher that wraps send (feedback.js) sees an asked action, and it
   t.send = (action) => { saw.push(action.type); return send0(action); };
   assert.deepEqual(await t.ask({ type: 'setHp', actor: 'fighter', hp: 4 }), { ok: true });
   assert.deepEqual(saw, ['setHp']);
+  assert.deepEqual(await t.ask(null, () => t.send({ type: 'setHp', actor: 'fighter', hp: 5 })), { ok: true }, 'sent by a caller of its own, as the page\'s act() does');
+  assert.equal((await t.ask(null, () => {})).code, 'not-sent', 'and said when that caller sent nothing');
 });
 
 test('at a table: send is the frame it always was; ask adds an id to the frame and is answered by re', async () => {
