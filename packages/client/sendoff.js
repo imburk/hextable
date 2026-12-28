@@ -109,7 +109,7 @@ export function initSendOff({ getT, getState, leave, toast }) {
     const gainedLevel = level.to !== level.from || level.xp !== level.xpFrom;
     const coinRow = tickRow('so-coins', `Coins: ${coinWords(coins.now)} (arrived with ${coinWords(coins.came)})`, t.ticks.coins);
     const levelRow = gainedLevel ? tickRow('so-level', level.to === level.from ? `The XP earned here: ${level.xp}` : `Level ${level.to}, gained here (arrived at ${level.from})`, t.ticks.level) : null;
-    const send = () => getT().takeResult({ userId, level: levelRow ? levelRow.querySelector('input').checked : true, coins: coinRow.querySelector('input').checked,
+    const send = () => getT().takeResult({ userId, level: levelRow ? levelRow.querySelector('input').checked : t.ticks.level, coins: coinRow.querySelector('input').checked,
       items: items.filter((r) => r.querySelector('input').checked).map((r) => r.dataset.key) });
     show(who(t),
       el('p', { class: 'note', text: t.answered ? 'Sent. You can change it until they confirm.' : 'Ticked as the table rule says. With no answer in a minute, the rule stands.' }),

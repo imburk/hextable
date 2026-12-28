@@ -1353,6 +1353,23 @@ dropped size, and names what it took in `used`; a piece the sheet
 would not load with leaves the stand-in, with the reason. The owner is told what they were admitted with only once admitted. The DM's summary also carries
 `same: [{ name, player }]` when the table has a hero of that name, and is sent again when heroes or their players change.
 
+## Build notes: P9, the send-off (#2283)
+
+`compat.js` (`gainedSince`, `takeTicks`, `leavingCopy`, `standInsMade`), `tables.js` (`take`, `takeResult`), `packages/client/sendoff.js`; `scripts/smoke/joinchar.mjs`
+walks it. Settled where Decisions 5 and 6 were silent:
+
+- **What arrived** is kept by the server beside the game (`t.came`): each hero's sheet, gear, coins and XP as it was made, or as first seen with a sheet, with the file
+  it came in where it was admitted. What the send-off can untick is what differs from that, never anything in it. A table saved before this counts what a hero held at
+  its next action as arrived.
+- **The DM's default** is the table rule: after 60 seconds with no answer, or with no DM connected, the player may confirm what the rule gives. No timer runs.
+- **Level and XP** have one tick, offered only when something was gained. Unticked, the sheet is the one it arrived with (the kept items and things on it), and the
+  history gains a `reset` before `left`. **Plain weapons, armour and gear** gained here have ticks as magic items do.
+- **The player confirms what they saw** (`seen`); a change since is shown again first. The seat is given up only after the file is on the player's device.
+- **The file** carries the arriving file's homebrew bundle, `needs.homebrew`, `parked`, edits and stand-ins (those made at admission added); nothing from the table's
+  guest store or packs. A send-off leaves the character at the table as it was, unowned once the player goes.
+- **Not built:** the file carries this table's history under this server's id for the character, not the arriving file's `cid` and blocks (`chars.js` begins a new
+  chain: T499); the DM producing the file for a player who has gone; a table moved by export and import forgets what heroes arrived with and their files (T499).
+
 ## Adventure modules
 
 An adventure module presets `characters`, `level` and `takeaway` and offers its pregens as the DM's stable: see [adventure-module.md](adventure-module.md) (Decision 3, and item 5 of "Where this spec changes or meets existing specs").

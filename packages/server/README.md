@@ -491,6 +491,15 @@ only what differs from the default; the shared part of the view never has a crea
 could see it (`trigger`: `leave`, `hit`, `targeted`, `cast`, `damaged`, `saveFailed`: Countercharm,
 `always` or `never` only).
 
+**Taking a character home** (`docs/specs/portable-characters.md`, P9). A player who plays a character sends `{t:"take",actor?}` and is answered
+`{t:"takeResult",status,name,wait,take,seen}`: `take` is what would leave ({level, from, reached, xp, coins, takes, stays, byDm}, names only), `status` `waiting`
+for `wait` seconds or `ready`. The DM's `lobby` gains `takes`: for each, what was gained here (level, coins, items with a key) and the ticks as the table setting
+`takeaway` sets them. The DM may send `{t:"takeResult",userId,level,coins,items:[keys]}`; with no answer in 60 seconds, or with no DM connected, the rule stands.
+The player's `{t:"take",ok:true,seen}` then makes the file on the server, seals a `left` block and answers `status:"taken"` with `file` (its text). `seen` of an
+older answer is answered again with `changed:true` and nothing is made. `{t:"take",ok:false}` closes it and changes nothing. The seat stays until the client sends
+`leave`; until then the file is sent again when the player sits down, a restart included. `status:"dropped"`: the character is no longer theirs. Nobody else is
+told of any of it.
+
 **Class features (#154).** More fields on actions the engine already takes, all checked there:
 `feature` takes `mode` (Divine Spark: `heal`, `radiant`, `necrotic`), `form` (Wild Shape: a pack
 Beast's id; none leaves the form), `make` or `spend` (Font of Magic: a slot level), and `cure`

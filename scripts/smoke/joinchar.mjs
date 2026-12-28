@@ -245,7 +245,7 @@ export default async function joinchar(browser, url) {
         await dm.selectOption('#dm-takeaway', 'level-only').catch(() => dm.evaluate(() => window.hextable.act({ type: 'setting', key: 'takeaway', value: 'level-only' })));
         const hero = await dm.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.name === 'Kerrin' && e.sheet?.class === 'fighter').id);
         await dm.evaluate((id) => window.hextable.act({ type: 'give', actor: id, item: 'bag-of-holding' }), hero);
-        await wait(pl, (id) => window.hextable.state.entities[id]?.sheet?.items?.length === 2, hero);
+        await wait(pl, (id) => window.hextable.state.entities[id]?.sheet?.items?.some((i) => i.item === 'bag-of-holding'), hero);
         await pl.evaluate(() => document.getElementById('btn-leave').click());
         await waitShown(pl, '#so-take');
         await fits(pl, '#sendoff'); await shot(pl, 'joinchar-leave-phone');
