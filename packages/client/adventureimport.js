@@ -24,7 +24,7 @@ if (inWorker) {
 // The wrapper is loaded here, by a dynamic import, as everything else of it is (nothing on the default page load names it); this file is itself loaded only when a module is opened.
 const { ZIP_LIMITS, loadZipLibrary, readModuleZip, sniff } = inWorker ? {} : await import('./modulezip.js');
 const heavy = inWorker ? [] : await Promise.all([import('./shared/adventure.js'), import('./shared/engine.js'), import('./shared/derive.js'), import('./shared/content/index.js'), import('./startflow.js')]);
-const { canonical, libraryProblems, lintAdventure, refusal } = heavy[0] ?? {};
+const { canonical, fileCode, libraryProblems, lintAdventure, refusal } = heavy[0] ?? {};
 const { SETTINGS } = heavy[1] ?? {};
 const { levelOf } = heavy[2] ?? {};
 const { startBar } = heavy[4] ?? {};
@@ -88,7 +88,15 @@ export function clashOf(campaign, mod, hash) {
   const same = Object.entries(mods).filter(([, r]) => r?.id === mod.id);
   if (!same.length) return null;
   const [alias, here] = same.find(([, r]) => r.hash === hash) ?? same[0];
-  return { alias, here, same: here.hash === hash, newer: mod.version > here.version, free: freeAlias(mods, mod.id) };
+  return { alias, here, same: here.hash === hash, newer: mod.version > here.version, free: freeAlias(mods, mod.id), ...(here.missing && { missing: true }) };
+}
+
+/** What the report says of a module the table was played with and lacks the file of (a saved table opened elsewhere): { tone, text }. */
+export function restoreNote(clash, edition) {
+  const played = `This table was played with edition ${clash.here.version} (file ${fileCode(clash.here.hash)})`;
+  if (clash.same) return { tone: 'ok', text: 'This is the file the table was played with. It gives back the module\'s notes, scenes and encounters; nothing in play changes.' };
+  if (clash.newer) return { tone: 'warn', text: `${played}; this is edition ${edition}. Edition ${clash.here.version} gives everything back as it was.` };
+  return { tone: 'bad', text: `${played}, and this zip is not that file. Add the zip you used before.` };
 }
 
 // ---------- pure: the summary ----------
@@ -219,7 +227,8 @@ export function reportOf({ manifest, data, lint, how, campaign, levels, clash, p
   for (const t of heroFindings(data, how)) say('info', t);
   for (const f of packFindings(data, lint, how, packs)) say(f.tone, f.text);
   const mods = Object.values(campaign?.modules ?? {}).filter(Boolean);
-  if (how === 'host') say('info', 'A new table: it opens on the module\'s map and party, never on the starter valley, and the module\'s settings are used. The players are told only its title, author and licence.');
+  if (clash?.missing) say(...Object.values(restoreNote(clash, manifest?.module?.version)));
+  else if (how === 'host') say('info', 'A new table: it opens on the module\'s map and party, never on the starter valley, and the module\'s settings are used. The players are told only its title, author and licence.');
   else if (how !== 'start') {
     if (clash?.same) say('bad', `${clash.here.title}, edition ${clash.here.version}, is already in this campaign.`);
     else if (clash) say('info', `${clash.here.title} is already here, as edition ${clash.here.version}.`);
@@ -301,7 +310,7 @@ export function answerOf(status, body) {
     for (const g of b.gone ?? []) notes.push(g);
     return { done: true, op: b.module?.op ?? 'added', title: b.module?.title, alias: b.module?.alias, notes, settings: isRec(b.settings) ? b.settings : null };
   }
-  if (status === 409 && Array.isArray(b.conflicts)) return { conflicts: b.conflicts, gone: b.gone ?? [], text: String(b.error ?? '') };
+  if (status === 409 && Array.isArray(b.conflicts)) return { conflicts: b.conflicts, gone: b.gone ?? [], text: String(b.error ?? ''), ...(Number.isInteger(b.without) && { without: b.without }) };
   if (status === 409 && typeof b.alias === 'string') return { alias: b.alias, text: String(b.error ?? '') };
   if (status === 422 && Array.isArray(b.problems)) return { refused: b.problems.slice(0, 10).map(String) };
   return { refused: [String(b.error ?? `The table answered ${status}.`)] };
@@ -387,7 +396,7 @@ export function importer() {
     if (mine !== run) return;
     M = { f, read, lint, hash, game, extra: {}, extraMsg: '', shareOpen: false, who: 'mine', ticked: fresh(), heroes: true, alias: null, mode: null, accept: false, msg: [], free: [], held: new Set() };
     const clash = clashOf(game?.campaign, read.manifest.module, hash);
-    if (clash) { M.mode = clash.same ? 'none' : clash.newer ? 'edition' : 'alias'; M.alias = clash.free; }
+    if (clash) { M.mode = clash.same ? (clash.missing ? 'restore' : 'none') : clash.newer ? 'edition' : clash.missing ? 'none' : 'alias'; M.alias = clash.free; }
     if (!tabled()) { try { const { localAssets } = await import('./assets.js'); for (const a of (await localAssets().list({ room: 'module' })).assets) if (a.sha256) M.held.add(a.sha256); } catch { /* none kept yet */ } }
     if (mine !== run) return;
     draw();
@@ -409,9 +418,10 @@ export function importer() {
     const clash = clashOf(game?.campaign, mod, M.hash);
     const items = reportOf({ manifest: read.manifest, data: read.data, lint, how: ctx.how, campaign: game?.campaign, levels: levelsOf(), clash, packs: game?.packs });
     const settings = settingsOf(read.data, fresh() ? {} : game?.settings);
-    const edition = M.mode === 'edition', needAlias = clash && !clash.same && !edition;
+    const edition = M.mode === 'edition', needAlias = M.mode === 'alias';
+    const restore = M.mode === 'restore';
     const aliasBad = needAlias ? aliasProblem(M.alias, game?.campaign?.modules) : '';
-    const blocked = !lint.ok || clash?.same || (ctx.how === 'start' && !who().party) || !!aliasBad;
+    const blocked = !lint.ok || (!!clash && M.mode === 'none') || (ctx.how === 'start' && !who().party) || !!aliasBad;
     const list = el('ul', { id: 'mi-report', class: 'mi-report' }, ...items.map((x) => el('li', { class: `mi-${x.tone}` }, el('span', { class: 'mi-mark', 'aria-hidden': 'true', text: MARK[x.tone][0] }), el('span', { class: 'mi-sr', text: `${MARK[x.tone][1]}: ` }), x.text)));
     const parts = [bar(heading()),
       el('h3', { id: 'mi-name', text: `${sum.title}${sum.edition > 1 ? ` · edition ${sum.edition}` : ''}` }),
@@ -426,7 +436,7 @@ export function importer() {
     if (ctx.how === 'start') parts.push(whoBox());
     if (ctx.how === 'host') { const h = heroBox(); if (h) parts.push(h); }
     if (clash && !clash.same) parts.push(clashBox(clash, aliasBad));
-    if (settings.lines.length || settings.left.length) parts.push(settingsBox(settings));
+    if (!restore && (settings.lines.length || settings.left.length)) parts.push(settingsBox(settings));       // a restored table has its settings already
     if (lint.missing?.length || Object.keys(M.extra).length) parts.push(picturesBox(lint));
     const dev = deviceNote(lint);
     if (dev) parts.push(el('p', { class: 'note', id: 'mi-device', text: dev }));
@@ -447,7 +457,7 @@ export function importer() {
       el('summary', { text: s.line, style: 'cursor:pointer;min-height:44px;align-content:center' }),
       el('ul', { class: 'mi-settings' }, ...s.reasons.map((r) => el('li', { text: r }))));
   }
-  const goText = (clash, edition) => (ctx.how === 'start' ? 'Start this module' : ctx.how === 'host' ? 'Host this module' : edition ? `Replace edition ${clash.here.version} with edition ${M.read.manifest.module.version}` : 'Add this module');
+  const goText = (clash, edition) => (ctx.how === 'start' ? 'Start this module' : ctx.how === 'host' ? 'Host this module' : M.mode === 'restore' ? 'Give the table its module back' : edition ? (clash.missing ? `Use edition ${M.read.manifest.module.version}…` : `Replace edition ${clash.here.version} with edition ${M.read.manifest.module.version}`) : 'Add this module');
   const who = () => (M.who === 'module' ? ctx.heroes?.(M.read.data) : ctx.mine?.()) ?? { party: null, problems: [] };
 
   const heroesOf = () => ctx.heroes?.(M.read.data) ?? { names: [], party: null, problems: [] };
@@ -474,10 +484,10 @@ export function importer() {
     const input = el('input', { type: 'text', id: 'mi-alias', value: M.alias ?? '', maxLength: 40, autocomplete: 'off', autocapitalize: 'none', spellcheck: false, 'aria-label': 'The new module\'s alias', 'aria-describedby': 'mi-alias-why' });
     input.oninput = () => { M.alias = input.value.trim(); const why = aliasProblem(M.alias, mods); $('mi-alias-why').textContent = why; $('mi-go').disabled = !!why || busy; };
     return el('fieldset', { id: 'mi-clash' }, el('legend', { text: `${clash.here.title} is already here` }),
-      radio('edition', ` A new edition of it: replaces edition ${clash.here.version} with edition ${M.read.manifest.module.version}. What the table changed in it is kept where it still fits.`, !clash.newer),
+      clash.missing && !clash.newer ? null : radio('edition', ` A new edition of it: replaces edition ${clash.here.version} with edition ${M.read.manifest.module.version}. What the table changed in it is kept where it still fits.`, !clash.newer),
       radio('alias', ' Another module, beside it, under an alias', false),
       M.mode === 'alias' ? el('div', { class: 'mi-alias' }, el('label', { for: 'mi-alias', text: 'Alias' }), input, el('p', { class: 'note mi-bad', id: 'mi-alias-why', text: aliasBad })) : null,
-      !clash.newer ? el('p', { class: 'note', text: `This is edition ${M.read.manifest.module.version}; the campaign holds edition ${clash.here.version}, so it can only be added as another module.` }) : null);
+      !clash.newer ? el('p', { class: 'note', text: clash.missing ? 'Add it under an alias only if you want it beside the one the table was played with.' : `This is edition ${M.read.manifest.module.version}; the campaign holds edition ${clash.here.version}, so it can only be added as another module.` }) : null);
   }
   function settingsBox(s) {
     const line = (t) => el('li', { text: t });
@@ -572,7 +582,7 @@ export function importer() {
       return say('The module was not added.', (r.problems ?? []).slice(0, 4));
     } catch (err) { say(`That did not work: ${String(err?.message ?? err).slice(0, 200)}`); }
   }
-  const clashAlias = () => (M.mode === 'alias' ? M.alias : M.mode === 'edition' ? clashOf(M.game?.campaign, M.read.manifest.module, M.hash)?.alias : undefined);
+  const clashAlias = () => (M.mode === 'alias' ? M.alias : M.mode === 'edition' || M.mode === 'restore' ? clashOf(M.game?.campaign, M.read.manifest.module, M.hash)?.alias : undefined);
 
   // What the table answered, as the next screen.
   function after(a, tr, settings) {
@@ -580,8 +590,9 @@ export function importer() {
     if (a.done) {
       if (M.ticked) for (const act of (a.settings ? settingsOf({ settings: a.settings }, M.game?.settings) : settings).actions) tr.send?.(act);
       ctx.last = { done: a };
-      show(bar(heading()), el('h3', { id: 'mi-added', text: `${a.title ?? M.read.manifest.module.title} was ${a.op === 'updated' ? 'updated' : 'added'}.` }),
-        el('p', { class: 'note', text: ctx.how === 'table' ? 'The players are told only its title, author and licence. Begin it from Scenes and handouts.' : 'You can begin it from Scenes and handouts.' }),
+      const back = a.op === 'found', title = a.title ?? M.read.manifest.module.title;
+      show(bar(heading()), el('h3', { id: 'mi-added', text: back ? `${title} is back on this table.` : `${title} was ${a.op === 'updated' ? 'updated' : 'added'}.` }),
+        el('p', { class: 'note', text: back ? 'The game is as it was. Its notes, scenes and encounters are under Scenes and handouts again.' : ctx.how === 'table' ? 'The players are told only its title, author and licence. Begin it from Scenes and handouts.' : 'You can begin it from Scenes and handouts.' }),
         a.notes.length ? el('ul', { id: 'mi-notes' }, ...a.notes.map((n) => el('li', { text: n }))) : null,
         M.ticked && settings.actions.length ? el('p', { class: 'note', text: `${plural(settings.actions.length, 'setting')} of the module ${settings.actions.length === 1 ? 'was' : 'were'} sent.` }) : null,
         el('div', { class: 'row mi-actions' }, el('button', { type: 'button', id: 'mi-done', text: 'Done', onclick: close })));
@@ -589,6 +600,7 @@ export function importer() {
       ctx.added?.(a);
       return;
     }
+    if (a.conflicts && a.without !== undefined) return withoutEdition(a, settings);
     if (a.conflicts) {
       M.accept = false;
       show(bar(heading()), el('h3', { id: 'mi-conflicts-title', text: `Edition ${M.read.manifest.module.version} changes what you changed` }), el('p', { class: 'note', text: a.text }),
@@ -602,6 +614,20 @@ export function importer() {
     }
     if (a.alias) { M.mode = 'alias'; M.alias = a.alias; M.msg = [a.text]; draw('mi-alias'); return; }
     refused(M.f.name, a.refused ?? ['The module was not added.'], 'The module was not added');
+  }
+
+  // A newer edition of a module the table has lost the file of (Decision 11, "Restoring an export"): taken only on the DM's tick, with what it drops listed first.
+  function withoutEdition(a, settings) {
+    const version = M.read.manifest.module.version, n = a.conflicts.length;
+    M.accept = false;
+    const go = el('button', { type: 'button', id: 'mi-drop', disabled: true, text: n ? `Use edition ${version}, and drop ${plural(n, 'change')}` : `Use edition ${version}`, onclick: () => { M.accept = true; confirm(settings); } });
+    show(bar(heading()), el('h3', { id: 'mi-conflicts-title', text: `This table was played with edition ${a.without}` }), el('p', { class: 'note', text: a.text }),
+      n ? el('ul', { id: 'mi-conflicts' }, ...a.conflicts.map((c) => el('li', { text: c.sentence ?? String(c) }))) : null,
+      a.gone.length ? el('ul', { id: 'mi-gone' }, ...a.gone.map((g) => el('li', { text: g }))) : null,
+      el('label', { class: 'check' }, el('input', { type: 'checkbox', id: 'mi-rebase', onchange: (ev) => { go.disabled = !ev.target.checked; } }), ` Rebase onto edition ${version} without edition ${a.without}`),
+      el('p', { class: 'note', text: 'Nothing has changed yet.' }),
+      el('div', { class: 'row mi-actions' }, el('button', { type: 'button', id: 'mi-cancel', class: 'quiet', text: 'Cancel', onclick: close }), go));
+    panel.querySelector('#mi-cancel').focus({ preventScroll: true });
   }
 
   // A device keeps a module's pictures in a room of its own; what does not fit is made smaller (the way the UVTT import does it: WebP, a smaller size), and named.

@@ -31,7 +31,7 @@ import { CONTENT } from "../../rules/src/content/index.js";
 import { HOMEBREW_LIMITS, nameKey } from "../../rules/src/content/schema.js";
 import { assetRefs } from "../../rules/src/handouts.js";
 import { exportFirst, fillMap, indexOf, nodeMapOf, loadWorld, picturesShown, storedWorld, WORLD_LIMITS, worldPictures, worldSummary } from "../../rules/src/worldpack.js";
-import { atlasFor, atlasJoin, budget, canonical, fillStage, lintAdventure, moduleRecord, packVersionNotes, rebase, rebaseOnto, refusal, rewriteAssets, tableFills } from "../../rules/src/adventure.js";
+import { atlasFor, atlasJoin, budget, canonical, fileCode, fillStage, lintAdventure, moduleRecord, packVersionNotes, rebase, rebaseOnto, refusal, rewriteAssets, tableFills } from "../../rules/src/adventure.js";
 import { diffMap, lintMap, MAP_LIMITS, mapDeltaShape, migrateMap } from "../../rules/src/map.js";
 import { isFolded, unfold, ROAD, TRAVEL_LIMITS } from "../../rules/src/places.js";
 import { SIZES } from "../../rules/src/content/sizes.js";
@@ -2082,7 +2082,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       if (Reflect.has(Object.prototype, r.pack.world?.id)) return no(422, "The world in this file has an id every object has. Nothing was made.");
       if (r.pack.world.id !== file.world.id || r.pack.world.version !== file.world.version || (isRecord(state.world) && state.world.id !== r.pack.world.id)) return no(422, "The world in this file is not the one the game was played in. Nothing was made.");
       loaded = { r, wp };
-    } else if (isRecord(state.world)) worldMissing = true;
+    } else if (typeof state.world?.id === "string") worldMissing = true;       // a world that is only the modules' atlases has no id of its own: its zips bring it
     // The game on a copy: nothing of the file is kept if this throws.
     const bad = carries({ code, state: structuredClone(state), packs: cleaned.packs, members: [], homebrew: t.homebrew });
     if (bad) return no(422, bad);
@@ -2095,7 +2095,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const idMap = new Map(Object.entries(stored.assets).map(([old, a]) => [old, a.id]));
     rewriteIds(state, idMap);
     // A picture the game names that the file did not hold (or this server did not keep) is a name of nothing: taken out and told, never left to point at an id of the file's choosing.
-    for (const id of dropDangling(state, new Set(idMap.values()))) if (!left.some((l) => l.id === id)) left.push({ id, name: "a picture of the game", why: "the file did not hold it" });
+    const unheld = state.campaign?.order?.length ? "the file does not carry an adventure module's pictures; if it was one, add the zip and show it again" : "the file did not hold it";
+    for (const id of dropDangling(state, new Set(idMap.values()))) if (!left.some((l) => l.id === id)) left.push({ id, name: "a picture of the game", why: unheld });
     if (loaded) {
       const ids = {}, assets = {};
       for (const [oldId, k] of Object.entries(loaded.wp.keys)) {
@@ -2127,7 +2128,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     }
     save(t);
     const c = campaignOf(t);
-    const modules = c ? c.order.filter((a) => c.modules[a]?.missing).map((a) => cleanLabel(c.modules[a]?.title, 60, a)) : [];
+    // What each zip must be (Decision 11): title, edition and file.
+    const modules = c ? c.order.filter((a) => c.modules[a]?.missing).map((a) => `${cleanLabel(c.modules[a]?.title, 60, a)} (edition ${Number(c.modules[a]?.version)}, file ${cleanLabel(fileCode(c.modules[a]?.hash), 8, "?")})`) : [];
     const words = sentences({ from, savedOn: file.savedOn, code, left, skipped: file.skipped, modules, worldMissing, edited: file.edited, gone });
     return { status: 201, body: { code, token: m.token, userId: m.id, name: m.name, ...(enrolled?.deskKey && { deskKey: enrolled.deskKey }), from, savedOn: file.savedOn, ...(file.modelPack && { modelPack: file.modelPack }), ...words, left: left.slice(0, 20).map(({ name: n, why }) => ({ name: n, why })) } };
   }
@@ -2187,15 +2189,23 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   function addModuleTo(t, me, prepared, asked, accept, lent) {
     const { unpacked, read, lint, hash } = prepared;
     const mod = unpacked.manifest.module, c = campaignOf(t) ?? { order: [], modules: {} }, copies = modulesOf(t);
-    const alias = asked ?? mod.id;
+    // A module the table lacks the file of (a saved table opened here, or a lost file) is taken back under its own alias, whatever that is: by id and
+    // hash, and a newer edition by the id when no module has the id as its alias (Decision 11, "Restoring an export").
+    const lostOnes = Object.values(c.modules).filter((r) => r?.id === mod.id && r.missing);
+    const alias = asked ?? lostOnes.find((r) => r.hash === hash)?.alias ?? (Object.hasOwn(c.modules, mod.id) ? mod.id : lostOnes[0]?.alias ?? mod.id);
     const no = (status, error, extra = {}) => ({ status, body: { error, ...extra } });
     const here = Object.hasOwn(c.modules, alias) ? c.modules[alias] : null;
     let op;
+    const lost = !!here && (here.missing || !copies.has(alias));
+    const played = lost ? `This table was played with ${here.title}, edition ${here.version} (file ${fileCode(here.hash)})` : "";
     if (here) {
       const other = `Give it another alias to add it beside it, such as "${freeAlias(c, mod.id)}".`;
       if (here.id !== mod.id) return no(409, `The alias "${alias}" is ${here.title}'s in this campaign. Choose another, such as "${freeAlias(c, mod.id)}".`, { alias: freeAlias(c, mod.id) });
       if (here.hash === hash) { if (copies.has(alias) && !here.missing) return no(409, `${here.title}, edition ${here.version}, is already in this campaign.`); op = "found"; }
       else if (mod.version > here.version) op = "updated";
+      // For a lost module another alias is not offered: the DM is after the module the game was played with.
+      else if (lost && mod.version === here.version) return no(409, `${played}. This zip is edition ${mod.version} too, but not the same file (${fileCode(hash)}): it was changed since. Add the zip you used before. Nothing was changed.`);
+      else if (lost) return no(409, `${played}. This zip is edition ${mod.version}, which is older. Add edition ${here.version}. Nothing was changed.`);
       else if (mod.version === here.version) return no(409, `This is not the edition this campaign holds (${here.title}, edition ${here.version}). ${other}`, { alias: freeAlias(c, mod.id) });
       else return no(409, `This campaign holds edition ${here.version} of ${here.title}; an older edition cannot replace it. ${other}`, { alias: freeAlias(c, mod.id) });
     } else {
@@ -2220,6 +2230,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     else {
       const old = copies.get(alias);
       rb = old ? rebase(old, stored, here.delta, here) : rebaseOnto(stored, here.delta, here);
+      // Without the edition the changes were made on, the newer one is taken only when the DM says so, changes to drop or none.
+      if (!old && !accept) return back(409, `${played}. This zip is edition ${mod.version}. Add edition ${here.version} to have it all as it was, and update at the table. Or rebase onto edition ${mod.version} without edition ${here.version}: ${rb.conflicts.length === 0 ? "each change of yours still has its place" : rb.conflicts.length === 1 ? "1 change of yours has no place in it and is dropped" : `${rb.conflicts.length} changes of yours have no place in it and are dropped`}.`, { conflicts: rb.conflicts, gone: rb.gone, without: here.version });
       if (rb.conflicts.length && !accept) return back(409, `Edition ${mod.version} of ${here.title} changes what this table changed: ${rb.conflicts.length === 1 ? "1 change" : `${rb.conflicts.length} changes`} cannot be kept. Send it again with accept=drop to update and drop them.`, { conflicts: rb.conflicts, gone: rb.gone });
       action = { type: "campaign", update: { ...moduleRecord(alias, unpacked, hash), delta: rb.delta } };
     }

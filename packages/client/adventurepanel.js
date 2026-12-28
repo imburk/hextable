@@ -11,7 +11,7 @@
 // the server sends the DM ({t:"modules"} on sitting down, {t:"module"} on a change), which the transport hands on (`t.on.modules`, `t.on.module`) and app.js gives to `feed`.
 //
 // The helpers above `initAdventurePanel` are pure (adventurepanel.test.js).
-import { byPlace, itemOf, whereOf } from './shared/adventure.js';
+import { byPlace, fileCode, itemOf, whereOf } from './shared/adventure.js';
 import { untouchedStarters } from './shared/engine/dm.js';
 import { derive } from './shared/derive.js';
 import { standingOut } from './shared/engine/encounter.js';
@@ -763,7 +763,8 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
       <div class="ap-head"><b>${esc(x.title)}</b> <small>edition ${esc(x.version)}</small> ${chip(x.status, `ap-${x.status}`)}${x.current ? chip('in play', 'ap-play') : ''}</div>
       ${x.level ? `<p class="note ap-warn">${esc(x.level)}</p>` : ''}
       ${x.status === 'added' && x.offer ? `<p class="note ap-heroes">The module's ${x.offer.n === 1 ? 'hero' : 'heroes'}: ${esc(x.offer.names.join(', '))}.</p>` : ''}
-      <div class="row ap-btns">${x.status === 'missing' ? '' : x.status === 'retired' ? btn('Bring back', 'data-do="back"') : `${beginButtons(x)}${btn('Retire', 'data-do="retire"', 'quiet')}`}${x.alias === shown ? '' : btn('Show this one', 'data-do="pick"', 'quiet')}</div></li>`).join('');
+      ${x.status === 'missing' ? `<p class="note ap-needs">The game plays on without its file. To get its notes, scenes and encounters back, add its zip: edition ${esc(x.version)}, file ${esc(fileCode(x.rec.hash))}.</p>` : ''}
+      <div class="row ap-btns">${x.status === 'missing' ? btn('Add its zip…', 'data-do="add"') : x.status === 'retired' ? btn('Bring back', 'data-do="back"') : `${beginButtons(x)}${btn('Retire', 'data-do="retire"', 'quiet')}`}${x.alias === shown ? '' : btn('Show this one', 'data-do="pick"', 'quiet')}</div></li>`).join('');
     mount.innerHTML = `<h3>Adventure</h3><p class="note">What the modules of this game prepared. Players are sent none of it until you show it.</p><label class="ap-switch"><input type="checkbox" id="ap-marks" ${marksOn() ? 'checked' : ''}> Marks on the map</label>
       <ol class="ap-mods" id="ap-mods">${mods}</ol><div class="row">${btn('Add a module…', 'data-do="add"', 'quiet')}</div>
       <div id="ap-shown" data-alias="${esc(shown ?? '')}"><h4>${esc(rec(shown)?.title ?? '')}</h4>${body(shown)}</div>`;

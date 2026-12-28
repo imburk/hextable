@@ -1082,6 +1082,9 @@ export function moduleRecord(alias, unpacked, hash) {
     ...Object.fromEntries(['markets', 'shops'].filter((k) => unpacked?.data?.[k]?.length).map((k) => [k, structuredClone(unpacked.data[k])])) };
 }
 
+// A module's file as a DM is told of it: the first eight letters of its hash, enough to tell one zip of an edition from another.
+export const fileCode = (hash) => String(hash ?? '').replace(/^sha256:/, '').slice(0, 8);
+
 // The module's sections name pictures by the module's own ids (`a-gate`); the table keeps each picture in its store under an id of its
 // own. Returns { data, dropped }: a copy of the data with every reference turned into the table's id, and the ids of the pictures the
 // table does not have (a lean copy's), whose references are taken out (a level's background, a scene's picture, a portrait, a handout's

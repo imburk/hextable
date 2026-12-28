@@ -239,3 +239,14 @@ test('the tick\'s warning says who the module\'s level and characters settings c
   assert.deepEqual(sent.left, ['takeaway']);
   assert.equal(I.levelWarning([4], { start: 1, min: 1, max: 1 }), 'The party is level 4; this module expects level 1.');
 });
+
+test('a module the table lacks the file of is offered back, and another file of it is not added as a second module by itself (#2281)', () => {
+  const hash = `sha256:${'a'.repeat(64)}`, other = `sha256:${'b'.repeat(64)}`;
+  const campaign = { modules: { 'mill-two': { id: 'flooded-mill', title: 'The Flooded Mill', version: 2, hash, missing: true } } };
+  const same = I.clashOf(campaign, { id: 'flooded-mill', version: 2 }, hash);
+  assert.deepEqual([same.alias, same.same, same.missing], ['mill-two', true, true]);
+  assert.equal(I.restoreNote(same, 2).tone, 'ok');
+  assert.equal(I.restoreNote(I.clashOf(campaign, { id: 'flooded-mill', version: 2 }, other), 2).tone, 'bad');
+  assert.match(I.restoreNote(I.clashOf(campaign, { id: 'flooded-mill', version: 3 }, other), 3).text, /edition 2 \(file aaaaaaaa\); this is edition 3/);
+  assert.equal(I.answerOf(409, { error: 'e', conflicts: [], gone: [], without: 2 }).without, 2);
+});
