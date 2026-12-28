@@ -2642,7 +2642,7 @@ function refresh() {
   flyBar(S.entities[selId]);
   { const b = coverButton(), on = !!coverSaid && hint.startsWith(coverSaid);       // #2290: only while the line that folded it is the one said
     b.hidden = !on; if (on) { b.textContent = mode.coverOpen ? 'Hide cover' : 'Cover'; b.setAttribute('aria-expanded', String(!!mode.coverOpen)); } }
-  document.body.classList.toggle('spell-aim', !ED.on && mode.kind === 'spell' && !!SPELLS[mode.id] && !!S.entities[selId] && !unaimed(aimOf()));       // #2290: style.css keeps a strip of map over a phone's sheet
+  document.body.classList.toggle('spell-aim', !ED.on && mode.kind === 'spell' && !!SPELLS[mode.id] && !!S.entities[selId] && !aimOf().area && !unaimed(aimOf()));       // #2290: a spell tapped onto creatures keeps the sheet up: style.css leaves a strip of map over it (an area folds it, #2049, and the die brings it back whole)
   if ((mode.kind === 'fly') !== flyWas) { flyWas = mode.kind === 'fly'; flyCamera(flyWas); }
   hintWords(offer, waits);
   $('cam-top').hidden = ED.on || !S.map;       // #2179

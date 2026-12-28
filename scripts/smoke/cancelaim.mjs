@@ -86,10 +86,10 @@ export default async function cancelaim(browser, url) {
     const ctx = await browser.newContext(PHONE);
     try {
       const page = await ctx.newPage(); run.watch(page);
-      await run.do('a wizard, and two skeletons in a row', async () => {
+      await run.do('a wizard, and three skeletons in a row', async () => {
         await open(page, url); await playSolo(page); await meadow(page, 'Ria', 9);
-        await page.evaluate(() => { for (const q of [2, 3]) window.hextable.act({ type: 'spawn', monster: 'skeleton', at: { q, r: 0, z: 0 } }); });
-        await wait(page, () => Object.values(window.hextable.state.entities).filter((e) => /^Skeleton/.test(e.name)).length >= 2);
+        await page.evaluate(() => { for (const q of [2, 3, 4]) window.hextable.act({ type: 'spawn', monster: 'skeleton', at: { q, r: 0, z: 0 } }); });
+        await wait(page, () => Object.values(window.hextable.state.entities).filter((e) => /^Skeleton/.test(e.name)).length >= 3);
         await closePanels(page); await chip(page, 'Ria');
       });
       await run.do('Fire Bolt armed says the spell and what to tap; Cover opens the list and shuts it', async () => {
