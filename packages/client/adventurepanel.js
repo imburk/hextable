@@ -797,7 +797,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
       const m = copies.get(alias), from = String(S.scene?.from ?? '');
       if (begunSeen.has(alias) || !m) continue;       // without its file yet: asked again when it is in (`feed`)
       begunSeen.add(alias);
-      if (!S.scene?.open || S.scene.said > 0 || !from.startsWith(`${alias}/`) || quiet()) continue;
+      if (!S.scene?.open || (S.scene.said > 0 && !said) || !from.startsWith(`${alias}/`) || quiet()) continue;       // lines said already: a game taken up again, not a Begin
       opened(alias, itemOf(m, rec(alias), 'scenes', from.slice(alias.length + 1)));
       if (follow && said) { follow.read = true; drawAsk(); }
       said = false;

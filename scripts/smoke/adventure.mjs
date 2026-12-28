@@ -390,6 +390,7 @@ async function panelPass(browser, url, label, opts) {
         await wait(dm, () => window.hextable.state.map.from === 'flooded-mill/mill' && window.hextable.state.scene?.from === 'flooded-mill/gate', null, 15000);
         await calmed();
         // #2253: the scene Begin opened shows the DM its "Read aloud" card; the players are shown none.
+        await closeMenu(dm);       // the card stands aside while a menu is open
         await waitShown(dm, '#ap-ask [data-do="after-aloud"]');
         if (await shown(pia, '#ap-ask') || await shown(quin, '#ap-ask')) throw new Error('a player is shown the DM\'s card');
         await shot('2a-begin-card');
