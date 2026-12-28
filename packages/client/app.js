@@ -931,6 +931,9 @@ function coverHint(e, ids, spellId) {
   return tags.length ? ` (${tags.join(', ')})` : '';
 }
 const COVER_NAME = { half: 'half cover', threeQuarters: 'three-quarters cover' };
+// #2290: on a phone (upright or on its side) the aiming card is short: a spell's cover list is folded behind one tap (`#hint-cover`, kept open in `mode.coverOpen`). A desk reads it in the line.
+const shortCard = () => typeof matchMedia === 'function' && matchMedia('(max-width: 480px), (max-height: 500px) and (pointer: coarse)').matches;
+const coverButton = () => $('hint-cover') ?? (() => { const el = Object.assign(document.createElement('button'), { type: 'button', id: 'hint-cover', hidden: true }); el.onclick = () => { mode.coverOpen = !mode.coverOpen; refresh(); }; $('aim-note').before(el); return el; })();
 // #1966: what light and sight do to the roll against each of these targets, in the engine's own words (aimlight.js); a player is told only from the state they were sent.
 const sightOf = (e, ids, spellId) => (mode.kind === 'attack' || spellId ? aimLight(S, e, ids, { kind: spellId ? 'spell' : 'attack', sp: spellId ? SPELLS[spellId] : null, dm: isDM() }) : new Map());
 // #1750: the cover each of these targets stands behind, as words, for the ones that have any (the aim line names a foe with its cover beside it).
@@ -2324,6 +2327,7 @@ function refresh() {
   const hl = { selected: selId, turn: enc ? cur : null };
   reachMemo = null;
   let hint = '', go = false, multi = null;
+  let coverSaid = '';       // #2290: the spell's line whose cover list a phone folds
   let tapLit = false;       // #1765: the aim waits for a tap on a creature
   let featLit = [];       // #1799: a class feature aimed at a creature (Divine Spark) lights none on the map; the creatures it may reach stand for them
   let spotLit = [];       // #1789: a harmful spell aimed at a spot has no lit creature; the foes within its reach stand for them, so Next target can bring one in
@@ -2538,7 +2542,11 @@ function refresh() {
             const who = (x) => name(x) + (sp.harmful && S.entities[x] && !hostile(S.entities[x], e) ? ' (a friend)' : '');
             hint = sp.repeat && most > 1 ? `${sp.name}: ${dartWords(picked, most, who)}, then tap the die` : `${sp.name}: ${picked.map(who).join(', ')}. ${most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;       // #2139: the darts not tapped are said before the die
           }
-          else hint = (hl.allies || hl.targets).length ? `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${coverHint(e, hl.targets ?? [], sp.id)}` : spellNobody(e, sp);
+          else if ((hl.allies || hl.targets).length) {
+            const cover = coverHint(e, hl.targets ?? [], sp.id), folds = !!cover && shortCard();       // #2290
+            hint = `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${folds && !mode.coverOpen ? '' : cover}`;
+            if (folds) coverSaid = hint;
+          } else hint = spellNobody(e, sp);
         }
         // #1097 (placeaim.js): Dispel Magic aimed at a place: the place is marked, the lasting spells that cover it are lit, and the die waits.
         if (isPlaceSpell(sp)) {
@@ -2632,6 +2640,9 @@ function refresh() {
     const dmw = dmo ? dmStrikeWords(dmo.attack, shownName(S, dmo.e), dmo.walk, dmo.arms) : '';
     t.hidden = !tapNow && !sk && !dmo; t.textContent = sk ? sk.name : tapNow ? tapNow.words : dmw; t.disabled = !!dmo?.why; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `${tapNow.words} instead` : dmw); }
   flyBar(S.entities[selId]);
+  { const b = coverButton(), on = !!coverSaid && hint.startsWith(coverSaid);       // #2290: only while the line that folded it is the one said
+    b.hidden = !on; if (on) { b.textContent = mode.coverOpen ? 'Hide cover' : 'Cover'; b.setAttribute('aria-expanded', String(!!mode.coverOpen)); } }
+  document.body.classList.toggle('spell-aim', !ED.on && mode.kind === 'spell' && !!SPELLS[mode.id] && !!S.entities[selId] && !unaimed(aimOf()));       // #2290: style.css keeps a strip of map over a phone's sheet
   if ((mode.kind === 'fly') !== flyWas) { flyWas = mode.kind === 'fly'; flyCamera(flyWas); }
   hintWords(offer, waits);
   $('cam-top').hidden = ED.on || !S.map;       // #2179

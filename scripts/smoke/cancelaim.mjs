@@ -63,7 +63,7 @@ const meadow = (page, n, l) => page.evaluate(async ([name, level]) => {
   for (let q = -N; q <= N; q++) for (let r = Math.max(-N, -q - N); r <= Math.min(N, -q + N); r++) o[`${q},${r}`] = { t: 'grass' };
   const { newMap } = await import('./shared/map.js');
   await h.act({ type: 'loadMap', map: newMap({ id: 'meadow', name: 'Meadow', starts: [{ q: 0, r: 0 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: o }] }) });
-  h.act({ type: 'addCharacter', record: D.derive({ name, class: 'wizard', level, abilities: { str: 8, dex: 14, con: 14, int: 20, wis: 12, cha: 10 }, skills: [], spells: ['fireball', 'cone-of-cold'] }).record, at: { q: 0, r: 0, z: 0 } });
+  h.act({ type: 'addCharacter', record: D.derive({ name, class: 'wizard', level, abilities: { str: 8, dex: 14, con: 14, int: 20, wis: 12, cha: 10 }, skills: [], spells: ['fire-bolt', 'fireball', 'cone-of-cold'] }).record, at: { q: 0, r: 0, z: 0 } });
 }, [n, l]);
 
 export default async function cancelaim(browser, url) {
@@ -81,6 +81,27 @@ export default async function cancelaim(browser, url) {
       } finally { await ctx.close(); }
     });
   }
+  // #2290: a phone's aiming card is short: the cover list is behind one tap, and the sheet leaves a strip of map above it.
+  await scenario('the aiming card at 390x844 with touch: cover behind one tap', async (run) => {
+    const ctx = await browser.newContext(PHONE);
+    try {
+      const page = await ctx.newPage(); run.watch(page);
+      await run.do('a wizard, and two skeletons in a row', async () => {
+        await open(page, url); await playSolo(page); await meadow(page, 'Ria', 9);
+        await page.evaluate(() => { for (const q of [2, 3]) window.hextable.act({ type: 'spawn', monster: 'skeleton', at: { q, r: 0, z: 0 } }); });
+        await wait(page, () => Object.values(window.hextable.state.entities).filter((e) => /^Skeleton/.test(e.name)).length >= 2);
+        await closePanels(page); await chip(page, 'Ria');
+      });
+      await run.do('Fire Bolt armed says the spell and what to tap; Cover opens the list and shuts it', async () => {
+        await panelTab(page, 'spells'); await page.tap('#ap-spells [data-row="spell:fire-bolt"]'); await wait(page, () => window.hextable.mode.id === 'fire-bolt'); await sleep(700);
+        const said = () => page.textContent('#hint-text');
+        if (/cover/.test(await said())) throw new Error(`the cover is listed unasked: ${await said()}`);
+        await page.tap('#hint-cover'); await wait(page, () => /half cover/.test(document.querySelector('#hint-text').textContent), null, 3000);
+        await page.tap('#hint-cover'); await wait(page, () => !/cover/.test(document.querySelector('#hint-text').textContent), null, 3000);
+        await page.tap('#hint-cancel'); await wait(page, () => window.hextable.mode.kind === 'move' && document.getElementById('hint-cover').hidden);
+      });
+    } finally { await ctx.close(); }
+  });
   await scenario('cancelling an aim on a phone at a hosted table', async (run) => {
     const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } }), phoneCtx = await browser.newContext(PHONE);
     try {
