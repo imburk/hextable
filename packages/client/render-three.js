@@ -27,7 +27,7 @@ const blockOf = (id) => (Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, attackTiming, clipFor, emptyPack, fit, handShape, letGo, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel, sheetUse, usedSide } from './models.js';
 import { ObjectModels, objectBudget } from './objectmodels.js';       // #2213, #2220
-import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeShot, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, outsideStone, jitter, roofedOver } from './three-build.js';
+import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, wellsOf, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeShot, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, outsideStone, jitter, roofedOver } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
@@ -486,7 +486,7 @@ export class ThreeRenderer {
     this.#keep(); this.#buildShell();
     this.#syncGrounds();
     this.#planObjects();
-    const tk = `${state.encounter?.id ?? 0}:${state.map.id}:${state.map.levels.map((l) => Object.keys(l.tiles).length).join()}:${tileSig(state.map)}:${barriers(state.map).sig}:${state.map.regions.map((r) => (r.revealed ? 1 : 0)).join('')}:${this.ceiling}:${this.greySig}:${this.#pictureSig()}:${sightSig(state.sight)}:${sourceSig(state.map, state.sight, state.entities)}:${outlineSig(state.map)}:${GD && state.map.backdrop ? 'rock' : ''}`;
+    const tk = `${state.encounter?.id ?? 0}:${state.map.id}:${state.map.levels.map((l) => Object.keys(l.tiles).length).join()}:${tileSig(state.map)}:${barriers(state.map).sig}:${state.map.regions.map((r) => (r.revealed ? 1 : 0)).join('')}:${this.ceiling}:${this.greySig}:${this.#pictureSig()}:${sightSig(state.sight)}:${sourceSig(state.map, state.sight, state.entities)}:${outlineSig(state.map)}:${GD && state.map.backdrop ? `rock${wellsOf(state.map, state.entities, this.ceiling).map((p) => `;${p.q},${p.r},${p.z}`).join('')}` : ''}`;
     this.#fetchPictures();
     if (tk !== this.terrainKey) { this.terrainKey = tk; this.#buildTerrain(); }
     else if (this.wallsDirty) { this.wallsDirty = false; this.#buildWalls(true); }
@@ -1511,7 +1511,7 @@ export class ThreeRenderer {
   // #2072 (KT52 finding 2): below the land of a backdrop, the rock round the level looked at (grounds.js rockAround), for buildTerrain; null otherwise or before grounds.js is loaded.
   #rock() {
     const r = GD && this.state?.map.backdrop ? GD.rockAround(this.state.map, this.ceiling) : null;
-    return r && { ...r, colour: (i) => GD.rockColour(i, r.rings) };
+    return r && { ...r, wells: wellsOf(this.state.map, this.state.entities, this.ceiling), colour: (i) => GD.rockColour(i, r.rings) };       // #2289: and the bowl round whoever is down a stair
   }
   #buildTerrain() {
     const s = this.state, built = buildTerrain({ map: s.map, enc: s.encounter, sight: s.sight, entities: s.entities, theme: this.theme, ceiling: this.ceiling, rock: this.#rock(), hasPicture: (id) => this.hasPicture(id), mist: this.grey, closed: this.bld?.count ? (k) => { const b = this.bld.at(k); return b !== null && !this.open.has(b); } : null });
