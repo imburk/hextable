@@ -917,7 +917,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
       case 'fight-cancel': ui.asking = null; return render(true);
       case 'aloud': return sec === 'scenes' ? readScene(alias, it) : go(sayActions(it?.readAloud));
       case 'notehandout': return go([{ type: 'handout', handout: { title: String(it?.title ?? 'A note').slice(0, 80), text: String(it?.readAloud ?? '').slice(0, 2000) } }]);
-      case 'sceneopen': if (go(sceneSteps(alias, it, itemsOf(m, r, 'npcs'), S.scene))) opened(alias, it); return;
+      case 'sceneopen': return go(sceneSteps(alias, it, itemsOf(m, r, 'npcs'), S.scene));       // the row has its own Read aloud: no card
       case 'sceneprep': return go(prepareSteps(alias, it, itemsOf(m, r, 'npcs'), S.scene));
       case 'npc': return go([npcStep(it)]);
       case 'handout': return go([handoutSteps(alias, it, S.handouts, null).make]);
