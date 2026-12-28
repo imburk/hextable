@@ -240,6 +240,14 @@ It is in the image. A scheduler outside the server (a Railway cron service) can 
 
 JSON messages over the WebSocket at `/ws`.
 
+**Message ids** (#2278, `docs/specs/popout-windows.md` row 0). An `act` frame may carry `id` beside the action,
+`{t:"act", id, action}`: a string of 1 to 64 characters or a whole number from 0. The connection that sent it, and no other,
+is then answered `{t:"ack", re: id}` after the update the action made, or the refusal as `{t:"error", error, re: id, code}`:
+`refused` (the table or the rules said no), `invalid` (not an action), `too-large`, `not-seated` or `failed` (the server
+could not make sense of it). A frame with any other `id` is answered `{t:"error", error, code:"bad-id"}` and nothing is
+done. With no `id` there is no `ack`, and a refusal is `{t:"error", error}` as before. The id never reaches the rules, the
+save, the journal or another member. The message limit (below) is not answered with a `re`.
+
 Notes to one player and handouts are ordinary actions (`note`, `handout`, `showHandout`,
 `hideHandout`, `removeHandout`). Before a DM's `note` reaches the engine the server checks that its
 `to` is a player let in at this table.

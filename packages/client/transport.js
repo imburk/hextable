@@ -1,6 +1,8 @@
 // How the client reaches a game. Both transports expose the same shape, so the UI
 // doesn't know whether the rules engine is running in this tab or on a server.
-//   { you, send(action), undo(), redo(), undoInfo: { undo, redo, pins }, rewind(to) (solo; online, the DM sends {t:'rewind'}),
+//   { you, send(action), ask(action), undo(), redo(), undoInfo: { undo, redo, pins }, rewind(to) (solo; online, the DM sends {t:'rewind'}),
+//   `ask` (#2278, message ids) sends as `send` does and resolves with the answer to that action alone, { ok } or { ok: false, code, error };
+//   what `ask` sends is not told to `on.error`. At a table it goes with an `id` on its frame; `send` sends the bytes it always did.
 //     on: { update(state, events), error(msg), lobby(info), welcome(you), undoable(info) } }
 //   Online only: homebrew packs (docs/specs/homebrew.md, packages/server/README.md "Homebrew packs"): `on.packs(msg)` and `on.packData(msg)` pass the
 //   table's messages on as they come (packmanager.js keeps what they carry); `packData(id)` asks for one pack's data; `packOp(msg)` sends a DM's
@@ -36,6 +38,21 @@ export function reconnectDelay(retry, rand = Math.random(), base = 500, cap = 80
   const top = Math.min(cap, base * 2 ** Math.min(retry, 30));
   return Math.floor(top / 2 + rand * (top / 2));
 }
+// `ask` over `send` (#2278): `t.send` takes, first thing, the answer's taker (`take()`); a send that goes later puts it back (`give`). It goes through
+// `t.send` as it is at the call, so whatever watches `send` (feedback.js) sees these actions too.
+export function asking(t, waitMs = 15000) {
+  let next = null;
+  t.ask = (action) => new Promise((resolve) => {
+    const timer = setTimeout(() => done({ ok: false, code: 'no-answer', error: 'The table did not answer.' }), waitMs);
+    timer.unref?.();
+    const done = (a) => { clearTimeout(timer); resolve(a); };
+    next = done;
+    try { t.send(action); } catch { done({ ok: false, code: 'failed', error: "The game couldn't make sense of that action." }); }
+    if (next === done) { next = null; done({ ok: false, code: 'not-sent', error: 'That was not sent.' }); }
+  });
+  return { take() { const r = next; next = null; return r; }, give(r) { next = r; } };
+}
+
 // Run `fn` once when the browser is idle (a timer where there is no idle callback; never later than a second).
 function whenIdle(fn) {
   const g = globalThis;
@@ -481,6 +498,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
   const packsMsg = (changed) => ({ t: 'packs', packs: records.map((p) => ({ id: p.id, name: p.data.pack.name, version: p.version, hash: p.hash })), ...(dropped.length && { dropped }), ...(changed && { changed }) });
   const dataMsg = (p) => ({ t: 'packData', id: p.id, version: p.version, hash: p.hash, data: p.data });
   const announce = (msg = packsMsg(), only = null, data = true) => { t.on.packs?.(msg); if (data) for (const p of only ? [only] : records) t.on.packData?.(dataMsg(p)); };
+  let answers;
   const t = {
     solo: true, you: { role: 'dm', userId: 'local', name: 'You' }, on: {}, undoInfo: { undo: [], redo: [] }, assets: localAssets(),
     // The first update waits for the timeline (a moment, from this browser): the page builds its log and groups from what it is first given.
@@ -548,18 +566,19 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
       });
     },
     send(sent) {
-      if (sent?.type === 'setPacks') return t.on.error("A game's packs are changed with the pack message.");     // which packs there are is the browser's to say, not an action's
-      if (sent?.type === 'worldIndex') return t.on.error("A game's world is loaded with the world message.");
-      if (sent?.type === 'campaign') return t.on.error('Modules are added with Add a module.');         // the table's own action: only the transport sends it (ctx.server)
-      if (sent?.type === 'stage' && !modulesRead && Object.keys(state.campaign?.modules ?? {}).length) return void modulesReady.then(() => t.send(sent));      // the modules are still being read from this browser: the action goes when they are
+      const reply = answers.take(), no = (words) => (reply ? reply({ ok: false, code: 'refused', error: words }) : t.on.error(words));      // #2278: an asked action is answered to its asker alone
+      if (sent?.type === 'setPacks') return no("A game's packs are changed with the pack message.");     // which packs there are is the browser's to say, not an action's
+      if (sent?.type === 'worldIndex') return no("A game's world is loaded with the world message.");
+      if (sent?.type === 'campaign') return no('Modules are added with Add a module.');         // the table's own action: only the transport sends it (ctx.server)
+      if (sent?.type === 'stage' && !modulesRead && Object.keys(state.campaign?.modules ?? {}).length) return void modulesReady.then(() => { answers.give(reply); t.send(sent); });      // the modules are still being read from this browser: the action goes when they are
       // The fill (as the table server does it): a map put in an action that may enter a place of the world is dropped, and the pack's put in.
-      if (!worldRead && state.world && (needsMap(state, sent, null).touch || (state.effects ?? []).some((x) => x?.portal))) return t.on.error('The world is still being read from this browser. Try again in a moment.');
+      if (!worldRead && state.world && (needsMap(state, sent, null).touch || (state.effects ?? []).some((x) => x?.portal))) return no('The world is still being read from this browser. Try again in a moment.');
       let action;
-      try { action = fillMap(state, sent, world?.data ?? null); } catch { return t.on.error("The game couldn't make sense of that action."); }
-      if (action?.type === 'stage') { try { action = fillStage(state, aliasData(), action); } catch (err) { return t.on.error(String(err?.message ?? err)); } }      // the module's maps, encounters and scene are the table's to put in, never the client's
+      try { action = fillMap(state, sent, world?.data ?? null); } catch { return no("The game couldn't make sense of that action."); }
+      if (action?.type === 'stage') { try { action = fillStage(state, aliasData(), action); } catch (err) { return no(String(err?.message ?? err)); } }      // the module's maps, encounters and scene are the table's to put in, never the client's
       const before = undoable(action) ? mark(state) : null;
       const res = apply(state, action, { role: 'dm', userId: 'local', nodeMap: (id) => nodeMapOf(state, id, world?.data ?? null) });   // a crossing into a place nobody has visited reads the pack's map (spec C4, decision 7)
-      if (!res.ok) return t.on.error(res.error);
+      if (!res.ok) return no(res.error);
       if (before) {
         history.record(before, state, describeStep(action, res.events, before, state), capTimeline(state.timeline, timelineCap));
         if (history.track(action, res.events, before, state)) keepPins();
@@ -567,6 +586,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
       }
       keep();
       t.on.update(state, res.events);
+      reply?.({ ok: true });
     },
     // Adds a module (the result of `readModuleZip`) to the game in play, without touching the party (Decision 7, 11): checked and kept, then the table's `campaign { add }`,
     // or `campaign { update }` for a higher edition of a module the game has (the delta rebased as the table server does it). `alias` is the DM's choice when the id is
@@ -711,10 +731,15 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
     for (const a of Object.values(was.assets ?? {})) if (a?.id && !shown.has(a.id)) { try { await t.assets.remove(a.id); } catch { /* best effort */ } }
   }
   t.readOnly = readOnly; t.saveKey = saveKey; t.flushSaves = writeNow;
+  answers = asking(t);
   // Until the timeline has joined the game, nothing that changes the game is applied: the call waits, in order, and runs once it has (a game that has no timeline to wait for is not held).
   if (!joined) for (const k of ['send', 'undo', 'redo', 'rewind', 'reset', 'packOp', 'worldOp', 'addModule']) {
     const run = t[k];
-    t[k] = (...a) => (joined ? run(...a) : timelineReady.then(() => run(...a)));
+    t[k] = (...a) => {
+      if (joined) return run(...a);
+      const reply = k === 'send' ? answers.take() : null;
+      return timelineReady.then(() => { if (reply) answers.give(reply); return run(...a); });
+    };
   }
   if (!readOnly) soloNow = t;
   if (fresh) { queueMicrotask(keep); worldChain = worldChain.then(dropWorld).catch(() => {}); }       // a new game from a module is kept from the start, and has no world but its own
@@ -722,7 +747,8 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
   if (readOnly) {
     // A window that only looks: nothing it is asked to change is changed, and it follows the save as the playing window writes it.
     const say = 'This window is read-only: another window is playing this game. Make a copy to play here.';
-    for (const k of ['send', 'undo', 'redo', 'rewind', 'reset']) t[k] = () => t.on.error?.(say);
+    for (const k of ['undo', 'redo', 'rewind', 'reset']) t[k] = () => t.on.error?.(say);
+    t.send = () => { const reply = answers.take(); return reply ? reply({ ok: false, code: 'refused', error: say }) : t.on.error?.(say); };
     for (const k of ['packOp', 'worldOp', 'addModule']) t[k] = () => Promise.reject({ error: say });
     globalThis.addEventListener?.('storage', (e) => {
       if (e.key !== saveKey || !e.newValue) return;
@@ -1012,6 +1038,8 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
         if (pendingPack && msg.changed) { clearTimeout(pendingPack.timer); const p = pendingPack; pendingPack = null; p.resolve(msg); }
       }
       else if (msg.t === 'packData') t.on.packData?.(msg);
+      else if (msg.t === 'ack') answered(msg.re, { ok: true });
+      else if (msg.t === 'error' && msg.re !== undefined) answered(msg.re, { ok: false, code: String(msg.code ?? 'refused'), error: String(msg.error ?? '') });       // before the others: it answers one action and nothing else
       else if (msg.t === 'diceClock') t.on.diceClock?.(msg);       // the time left for a question about dice (outside dice, stage O2); outside the numbering of updates
       else if (msg.t === 'packCount') t.on.packCount?.(msg.packs);       // sent only to someone waiting to be let in (B15)
       else if (msg.t === 'models') t.on.models?.(msg);       // this member's own sheet of models (modelpack, Decision 4); outside the numbering of updates
@@ -1035,6 +1063,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
     };
     const over = () => {
       clearTimeout(answerTimer); waitingPong = null;
+      for (const id of [...asked.keys()]) answered(id, { ok: false, code: 'no-answer', error: 'The connection dropped before the table answered.' });
       if (closed) return;
       if (pinger) down();
       if (!welcomed) firstClosed(opened);
@@ -1047,7 +1076,18 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   t.start = open;
   // Drop this connection for good (used when the player starts over with a different table).
   t.close = () => { if (tableNow === t) tableNow = null; hello = null; closed = true; clearTimeout(retryTimer); clearTimeout(answerTimer); stopLink(); clearTimeout(pendingSeat?.timer); pendingSeat = null; clearTimeout(heldTimer); held.length = 0; clearTimeout(pendingPack?.timer); pendingPack = null; clearTimeout(pendingWorld?.timer); pendingWorld = null; if (ws) { ws.onmessage = null; ws.close(); } };
-  t.send = (action) => ws?.readyState === 1 ? ws.send(JSON.stringify({ t: 'act', action })) : t.on.error('Reconnecting to the table…');
+  // #2278: an asked action carries a message id on its frame; the table's `ack`, or its error with `re`, answers it (onmessage).
+  const answers = asking(t), asked = new Map();
+  let messageNo = 0;
+  t.send = (action) => {
+    const reply = answers.take();
+    if (ws?.readyState !== 1) return reply ? reply({ ok: false, code: 'offline', error: 'Reconnecting to the table…' }) : t.on.error('Reconnecting to the table…');
+    if (!reply) return ws.send(JSON.stringify({ t: 'act', action }));
+    const id = ++messageNo;
+    asked.set(id, reply);
+    ws.send(JSON.stringify({ t: 'act', id, action }));
+  };
+  const answered = (id, answer) => { const r = asked.get(id); asked.delete(id); r?.(answer); };
   // A report of an error the page raised (errorreport.js, #689). Nothing comes back and nothing waits; false when there is no open socket.
   t.reportError = (report) => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify({ t: 'clientError', report })); return true; };
   // Leave the table for good and forget it on this device.
