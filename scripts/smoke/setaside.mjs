@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, open, closeMenu, openTab, calm, spawnNear, chipPick, waitShown, shown } from './lib.mjs';
+import { sleep, scenario, wait, open, closeMenu, openTab, playSolo, calm, spawnNear, chipPick, waitShown, shown } from './lib.mjs';
 
 // ---------- setting a hero aside from the screen (issue #2272; docs/specs/table-ui.md, E20) ----------
 // A hosted table: a DM on a desktop and a phone player who plays Tavin, in a fight. The player takes a break from Turns (the turn chip, then one button, nowhere near End turn) and comes back; the DM sets
@@ -98,10 +98,32 @@ export default async function setaside(browser, url) {
         if ((await away(host)).by !== 'player') throw new Error('a granted break is not the player\'s');
         await meSays(phone, /Tavin: Set aside/);
       });
-      await run.do('the phone is gone in the fight: the DM is asked, nothing is done until the button is pressed, and the rows are in reach on a narrow screen', async () => {
+      await run.do('the DM chooses both rules under Table rules: the row offers that way first, and the player\'s line says what a press does', async () => {
         await calm(host);
         await host.click(`${ROW} button[data-do="back"]`);
         await awayIs(host, null);
+        await openTab(host, 'dm');
+        await host.selectOption('#dm-away', 'standIn');
+        await wait(host, () => window.hextable.state.settings.away === 'standIn');
+        await host.selectOption('#dm-breaks', 'off');
+        await wait(phone, () => window.hextable.state.settings.breaks === 'off');
+        await wait(phone, () => !document.querySelector('#tr-me button'));
+        await host.selectOption('#dm-breaks', 'on');
+        await meSays(phone, /Sets Tavin aside at once/);
+        await host.locator('#dm-away').scrollIntoViewIfNeeded();
+        await shot(host, 'setaside-dm-rules');
+        await openTab(host, 'turns'); await calm(host);
+        await host.click(`${ROW} button[data-do="away"]`);
+        const first = await host.textContent(`${ROW} .tr-away button`);
+        if (first !== 'Played by the engine (table rule)') throw new Error(`"Set aside" offers "${first}" first`);
+        await host.click(`${ROW} button[data-do="awayno"]`);
+        await openTab(host, 'dm');
+        await host.selectOption('#dm-away', 'dodge');
+        await wait(host, () => window.hextable.state.settings.away === 'dodge');
+        await openTab(host, 'turns'); await calm(host);
+      });
+      await run.do('the phone is gone in the fight: the DM is asked, nothing is done until the button is pressed, and the rows are in reach on a narrow screen', async () => {
+        await calm(host);
         await closeMenu(host);
         await phoneCtx.close();
         await waitShown(host, '#aside-card', true, 15000);
@@ -124,5 +146,35 @@ export default async function setaside(browser, url) {
         await waitShown(host, '#aside-card', false);
       });
     } finally { await hostCtx.close(); await phoneCtx.close(); }
+  });
+
+  await scenario('the stepping-away rules chosen on a phone by touch (#2275)', async (run) => {
+    const ctx = await browser.newContext(PHONE);
+    try {
+      const page = await ctx.newPage(); run.watch(page);
+      await run.do('the two choices are a finger\'s size under Table rules, with the engine\'s line under each, and the row follows', async () => {
+        await open(page, url);
+        await playSolo(page);
+        await openTab(page, 'dm');
+        for (const [sel, value] of [['#dm-away', 'endKeep'], ['#dm-breaks', 'ask']]) {
+          await page.selectOption(sel, value);
+          await wait(page, (s) => window.hextable.state.settings[s.slice(4)] !== undefined, sel);
+          await inReach(page, sel, sel);
+          if (!(await page.textContent(`${sel}-text`)).trim()) throw new Error(`no line under ${sel}`);
+        }
+        await shot(page, 'setaside-phone-rules');
+        await closeMenu(page);
+        await spawnNear(page, 'zombie', { near: 'wizard', min: 3, radius: 8, name: 'Smoke Zombie' });
+        await page.evaluate(() => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities.wizard.pos }));
+        await wait(page, () => !!window.hextable.state.encounter);
+        await calm(page);
+        await openTab(page, 'turns');
+        await inReach(page, `${ROW} button[data-do="away"]`, 'the row\'s "Set aside"');
+        await page.tap(`${ROW} button[data-do="away"]`);
+        const first = await page.textContent(`${ROW} .tr-away button`);
+        if (first !== 'Goes last from now on (table rule)') throw new Error(`"Set aside" offers "${first}" first`);
+        await shot(page, 'setaside-phone-ways');
+      });
+    } finally { await ctx.close(); }
   });
 }

@@ -205,6 +205,8 @@ body > #turn-banner[hidden] { display: none; }
 #dm-square-rules .assign select { width: 100%; }
 #dm-scores .assign, #dm-hp .assign { flex-direction: column; align-items: stretch; gap: 4px; }
 #dm-scores .assign select, #dm-hp .assign select { width: 100%; min-height: 44px; }
+#dm-rules .assign.stacked { flex-direction: column; align-items: stretch; gap: 4px; }
+#dm-rules .assign.stacked select { width: 100%; }
 #dm-square-rules .note { margin-top: 0; }
 button.leave.sure { outline: 2px solid currentColor; }
 

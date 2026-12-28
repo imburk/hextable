@@ -183,3 +183,29 @@ test('#2016: a refused setting from an app.js control lets go of what was held a
   assert.equal(sent.length, 1);
   assert.equal(tc.refused(), true);
 });
+
+// ---- #2275: the stepping-away rules under Table rules ----
+const { awayRule, breaksRule, BREAKS_NAMES, settingChangeWords } = await import(pathToFileURL(join(tmp, 'tablecontrols.js')));
+const { WAY_WORDS, asideWays, breakHTML } = await import(pathToFileURL(join(tmp, 'tracker.js')));
+const RULES = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
+
+test('#2275: away and breaks are chosen in the Turns list\u2019s words, sent as settings, and change what Set aside offers first and what a break says', () => {
+  const $ = fakePage();
+  const sent = []; let state = { settings: {} };
+  const tc = initTableControls({ act: (a) => sent.push(a), getState: () => state, isDM: () => true, toast() {} });
+  tc.sync(state);
+  assert.equal($('dm-away').value, 'dodge'); assert.equal($('dm-breaks').value, 'on');
+  assert.equal($('dm-away-text').textContent, RULES.SETTING_TEXT.away.dodge);
+  assert.deepEqual(Object.keys(WAY_WORDS).sort(), [...RULES.SETTINGS.away].sort(), 'every way has a name');
+  assert.deepEqual(Object.keys(BREAKS_NAMES).sort(), [...RULES.SETTINGS.breaks].sort());
+  $('dm-away').onchange({ target: { value: 'hold' } });
+  $('dm-breaks').onchange({ target: { value: 'ask' } });
+  assert.deepEqual(sent, [{ type: 'setting', key: 'away', value: 'hold' }, { type: 'setting', key: 'breaks', value: 'ask' }]);
+  state = { settings: { away: 'hold', breaks: 'ask' } }; tc.sync(state);
+  assert.equal($('dm-away').value, 'hold');
+  assert.equal($('dm-breaks-text').textContent, RULES.SETTING_TEXT.breaks.ask);
+  assert.equal(asideWays(state)[0], 'hold');
+  assert.equal(awayRule({ away: 'nonsense' }).value, 'dodge'); assert.equal(breaksRule().value, 'on');
+  assert.equal(settingChangeWords({}, { away: 'hold' }), 'The DM set what a hero set aside does: turns held');
+  assert.equal(settingChangeWords({ breaks: 'on' }, { breaks: 'ask' }), 'The DM set stepping away for players: they ask the DM first');
+});
