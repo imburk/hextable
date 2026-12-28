@@ -53,3 +53,22 @@ test('#2254: a staged fight with no hero near says why there is no Start the fig
   const dead = table(0); dead.entities.f.dead = true;
   assert.equal(noStartWords(dead, fights), '');
 });
+
+const { initTodo } = await imp('todo.js');
+
+test('#2254: a note about a place on the map in play has Show on the map', () => {
+  const heard = {}, went = [];
+  const mount = { innerHTML: '', hidden: true, addEventListener: (k, f) => { heard[k] = f; }, querySelector: () => null, contains: () => true };
+  const card = { n: 1, up: 1, t: 0, kind: 'manual', actor: null, name: 'Water', text: 'The water on Cave stands high (2 hexes).', ids: [], partial: true, at: { map: 'm', level: 'g', q: 1, r: 0, hexes: ['1,0'] } };
+  const s = { map: table(0).map, entities: {}, todo: { n: 1, cards: [card] }, settings: {} };
+  globalThis.document ??= { body: { classList: { contains: () => false } } };
+  const td = initTodo({ mount, state: () => s, isDM: () => true, act: () => {}, toast: () => {}, place: () => {}, show: (at) => went.push(at) });
+  td.sync();
+  assert.match(mount.innerHTML, />Show on the map</);
+  const el = { dataset: { n: '1' } }, b = { dataset: { where: '1' }, closest: (q) => (q === '.todo-card' ? el : null) };
+  heard.click({ target: { closest: () => b } });
+  assert.deepEqual(went, [card.at]);
+  s.map = { ...s.map, id: 'other' };
+  td.sync();
+  assert.doesNotMatch(mount.innerHTML, /Show on the map/, 'its map is not in play');
+});
