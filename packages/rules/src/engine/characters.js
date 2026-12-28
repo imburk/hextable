@@ -666,6 +666,8 @@ export const handlers = {
   },
   // The DM lets an offered character in: { type: 'admit', user, userName?, ack?, at? }, or, as the server composes it where it holds the offer itself,
   // { type: 'admit', sheet, user, ... }. It does what `setSheet` without an actor does, then gives the character to that player, who then has exactly one.
+  // `coins` is what the DM let in at customs: it becomes the character's purse (shops.md, Decision 5). `standIns` is a list of sentences, what the playing copy
+  // changes (compat.js, `playingCopy`): the DM is told of them by a `manual` note, so no stand-in is silent. Both come from the server's review or the DM.
   // `ack: true` is the DM's tick that this character's history is not vouched for: `own-trusted` needs it for every offered character at present. Every
   // check is made before anything changes. A level above the range is refused (a fork is the official server's, Decision 8); one below is let in and the DM told.
   admit(s, a, ctx, ev) {
@@ -685,12 +687,18 @@ export const handlers = {
     level <= range.max || fail(`${given.name} is level ${level}, above this adventure's levels ${range.min} to ${range.max}. Raise the range or ask for a lower-level sheet.`);
     rule === 'own' || a.ack === true || fail(`${given.name}'s history is not vouched for. Tick that you have looked at it to admit the character.`);
     Object.values(s.entities).filter((e) => e.kind === 'pc').length < 12 || fail('A table holds twelve characters at most.');
+    const coins = cleanPurse(a.coins);
+    (coins && COINS.every((k) => (coins[k] ?? 0) <= COIN_MOST)) || fail(`The coins are up to ${COIN_MOST.toLocaleString('en')} of each of cp, sp, ep, gp and pp.`);
+    const changed = a.standIns ?? [];
+    (Array.isArray(changed) && changed.length <= 60 && changed.every((x) => typeof x === 'string' && x.length <= 300)) || fail('The stand-ins are a short list of sentences.');
     handlers.setSheet(s, { sheet: given, ...(a.at ? { at: a.at } : {}) }, ctx, ev);
     const id = ev.findLast((x) => x.type === 'spawned').id, e = s.entities[id];
     e.owner = a.user; e.ownerName = typeof a.userName === 'string' && a.userName ? a.userName.slice(0, 40) : null;
     s.offers = offersOf(s).filter((o) => o.user !== a.user);
     ev.push({ type: 'claimed', id, userName: e.ownerName });
+    if (Object.keys(coins).length) e.coins = coins;
     ev.push({ type: 'admitted', user: a.user, id, level, ...(level < range.min ? { below: range.min } : {}) });
+    if (changed.length) ev.push({ type: 'manual', actor: null, name: given.name, partial: true, text: `${given.name} was let in with changes. ${changed.join(' ')}` });
     if (level < range.min) ev.push({ type: 'manual', actor: null, name: given.name, partial: true, text: `${given.name} is level ${level}, below this adventure's levels ${range.min} to ${range.max}. It was let in as it is; raise it with levelUp if you want.` });
   },
   // The DM turns an offer down: { type: 'decline', user, note? }. The note (80 letters at most) is for that player.

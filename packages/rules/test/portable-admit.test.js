@@ -207,3 +207,14 @@ test("decline, three players: a third player who never offered is sent no declin
   assert.equal(viewEvents(r.events, s, SAM).filter((e) => e.type === "declined").length, 1);
   for (const who of [PAT, LEE]) assert.deepEqual(viewEvents(r.events, s, who), []);
 });
+
+test("admit takes the coins customs let in as the purse, and tells the DM of every stand-in; a bad one changes nothing", () => {
+  const s = fresh();
+  open(s);
+  const a = { type: "admit", user: "pat", sheet: sheet("Kerrin"), ack: true };
+  for (const coins of [{ gp: -1 }, { gp: 1.5 }, { gems: 1 }, { gp: 10_000_001 }, 7]) refused(s, DM, { ...a, coins }, /coins/);
+  for (const standIns of ["x", [1], ["x".repeat(301)]]) refused(s, DM, { ...a, standIns }, /stand-ins/);
+  const r = ok(s, DM, { ...a, coins: { gp: 500, sp: 0 }, standIns: ["item: Ring to (held back)."] });
+  assert.deepEqual(mine(s, "pat")[0].coins, { gp: 500 });
+  assert.match(r.events.find((e) => e.type === "manual").text, /let in with changes.*held back/);
+});
