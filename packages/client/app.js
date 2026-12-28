@@ -114,6 +114,7 @@ import { initDiceIn, diceFromHTML, bindDiceFrom, diceLine, rolledHTML, rolledWor
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, rememberForm, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
+import { createDiceWait, aimSpent } from './dicewait.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays, hitRollSource } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent, manualLine, setOffWords } from './logview.js';
@@ -382,7 +383,7 @@ setInterval(() => {
   const key = Object.values(S.entities).map((e) => linkOf(e)?.state ?? '').join();
   if (key !== linkKey) { linkKey = key; tracker.render(); }
 }, 1000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) TL.skip(); });      // a tab that was hidden shows everything at once on its return
+document.addEventListener('visibilitychange', () => { if (!document.hidden) DW.shed(); });      // a tab that was hidden shows everything at once on its return, the dice it owes too (#2029 item 7)
 // A tap on a control or the map, while beats play in `wait`, skips them instead of acting.
 // #1860: a skip during a foe's turn hurries the foes' turns that follow. #1870: also during the dice of a foe's attack: they end, and the hurry starts. `dicing` is the state of the update whose dice
 // fly, and that is the one that says whose turn it is: `S` is the state BEFORE that update (onUpdate has not run for it yet), so it can still be the previous turn. With no dice in the air `S` is current.
@@ -813,7 +814,7 @@ function throwsOf(state, events, from = 0) {
 }
 // Updates wait while dice are in the air on this client, so the log, hit points and floaters do
 // not give the roll away early. The server never waits; with dice off nothing does.
-let waiting = 0, chain = Promise.resolve();
+const DW = createDiceWait({ idle: () => TL.whenIdle(), flush: () => TL.skip(), end: () => DICE.skip() });      // #2029 items 7 and 12 (dicewait.js)
 // #1870: while these dice fly, `dicing` is the state they belong to, so the skip is offered, and decided, by that turn (see `skipRun`).
 const throwFor = (state, groups) => { dicing = state; syncPlaying(); return DICE.play(groups).finally(() => { dicing = null; syncPlaying(); }); };
 const thrown = [];          // the last rolls thrown on this device, for tests: window.hextable.thrown
@@ -824,17 +825,14 @@ function received(state, events, fresh) {
   if (groups[0] && flick) groups[0].flick = flick;
   flick = null;
   if (groups.length && DI.up() && !(isDM() ? state.pending?.ask?.kind === 'dice' : state.prompt?.kind === 'dice')) DI.done();       // outside dice: the typed dice are shown with no card over them
-  if (!groups.length && !waiting) return onUpdate(state, events, fresh);
-  waiting++;
+  if (!groups.length && !DW.waiting) return onUpdate(state, events, fresh);
+  if (aimSpent(mode, confirming)) { confirming = 0; mode = MOVE; refresh(); }      // the cast is answered: its bar does not stand while its dice fly
   const broken = fresh || events.some((e) => e.type === 'undone' || e.type === 'redone');
-  chain = chain.then(() => (groups.length ? TL.whenIdle().then(() => {      // the dice of an update are thrown once the beats before it are done, but not in a run of foe turns that a skip hurries (#1867: they took 3.8 s a foe attack after the skip; the rolls are in the log)
+  DW.add(groups.length ? () => {      // the dice of an update are thrown once the beats before it are done, but not in a run of foe turns that a skip hurries (#1867: they took 3.8 s a foe attack after the skip; the rolls are in the log)
     const from = diceFrom(state, hurry, events, { broken });      // judged now, with the hurry as it is now (a Skip pressed while earlier dice flew counts), not when the update arrived; #1905: in the update that ends the run, only the hero's own dice are thrown
     const mine = from ? throwsOf(state, events, from) : groups;
     return mine.length ? throwFor(state, mine) : null;
-  }) : null)).then(() => {
-    waiting--;
-    try { onUpdate(state, events, fresh); } catch (e) { setTimeout(() => { throw e; }); }
-  });
+  } : null, () => onUpdate(state, events, fresh));
 }
 
 // Press and hold on the map for a second to point out the cell to everyone (#599; docs/specs/table-ui.md, "Ping"). The hold is hold.js's, the marks ping.js's.
@@ -4604,7 +4602,7 @@ function start(transport, map = null) {
   T.on.models = (msg) => MODELS.frame(msg);       // this member's own sheet of models, outside the updates (modelpack, Decision 4)
   T.on.modules = T.on.module = (msg) => ADV.feed(msg);       // the DM's copies of the modules, for the panel (adventurepanel.js)
   T.on.world = (msg) => { const w = isDM() ? worldWarningText(msg) : null; if (w) toast(w, false, 12000); };       // #974: the pack's warnings, once, to the DM that loaded it
-  T.on.reconnected = () => { dmBackAt = Date.now(); NV.onReconnect(); tracker.render(); DI.reconnected(); };       // a table that comes back may have been redeployed meanwhile; the seats' reports held here are about the old connections (#2031)
+  T.on.reconnected = () => { dmBackAt = Date.now(); DW.shed(); NV.onReconnect(); tracker.render(); DI.reconnected(); };       // a table that comes back may have been redeployed meanwhile; the seats' reports held here are about the old connections (#2031)
   T.on.diceClock = (msg) => DI.clock(msg);       // outside dice: the time left for a question (stage O2), for the card's countdown
   T.on.older = (entries) => {      // T196: the solo timeline answered after the read's deadline
     olderTl = entries.slice();
