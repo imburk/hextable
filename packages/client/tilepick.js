@@ -316,3 +316,7 @@ export function wayStep(G, from, to, cells) {
   }
   return best;
 }
+
+// #2248: the height the drawing is cut at while the DM picks a door, gate or trap on the map: 9 ft over the floor in view (the selected creature's, `pos`, else `level`, the one the party is on), so
+// that a roof stands between the tap and nothing on it, as when a creature walks under one. null when no floor is known (nothing is cut).
+export const pickCut = (pos, level) => (pos ? (pos.z ?? 0) + 9 : level ? level.z + 9 : null);
