@@ -16,9 +16,9 @@ import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } 
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
-import { initNextTarget, visibleRect, inView, nextTake } from './nexttarget.js';       // #1765, #1823; #2084
+import { initNextTarget, visibleRect, inView, outOfView, nextTake, fightLookIds } from './nexttarget.js';       // #1765, #1823; #2084; #2249
 import { floatDelay } from './labels.js';       // #2084: numbers over one creature spaced out
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords, dmTurnWords, dmStrikeWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137, #2249
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit, meleeInstead, memoFor, askStamp, askStands } from './armedtap.js';       // #1897
@@ -543,6 +543,69 @@ function meleeOver(e, foe, d, id) {
     },
   });
 }
+// What a tap on a foe does on its tap-er's own turn: attack with whatever reaches. The map's tap, and (#2249) the DM's button beside a foe it has selected: `button` marks the question as the button's own.
+const formAction = (e, tapped) => {       // a monster's form: the first of its attacks that reaches, from what a Multiattack left if it did
+  const b = S.encounter.budget;
+  return e.actions.map(actionProfile).filter((p) => p.roll && p.roll !== 'save' && p.aim === 'creature' && !actionSpent(e, p) && (!b.attacks || fromPool(b, p.id)) && targetsFor(S, e, { action: p.id }).includes(tapped.id))[0];
+};
+function tapFoe(e, tapped, pointer, asked, button = false) {
+  const d = gap(S, e.pos, tapped.pos) * FT;
+  if (e.actions) {             // a monster: the first of its attacks that reaches, from what a Multiattack left if it did
+    const x = formAction(e, tapped);
+    if (x) return act({ type: 'act', actor: e.id, action: x.id, target: tapped.id });
+    return toast(`${tapped.name} is ${d} ft away. Move closer, or pick an action.`);
+  }
+  { const pl = tapPlan(S, e, d, tapped);       // #1388, #2202: where an attack cantrip does more than the weapon: arm the cantrip, the strike one tap away in the hint bar
+    if (pl.cantrip && pl.weapon) {
+      toast(`${pl.cantrip.name} is ready. Tap the die to cast it, or tap ${pl.weapon.name} in the bar to strike.`, true, 4200);
+      return setMode({ kind: 'spell', id: pl.cantrip.id, aim: null, keep: false, picked: [tapped.id], strike: { foe: tapped.id, attack: pl.weapon.id, name: pl.weapon.name } });
+    } }
+  let a = tapAttack(S, e, d, null, tapped);      // a granted attack (Flurry of Blows) first, then one the Attack action allows, then the first that reaches
+  const over = a ? meleeOver(e, tapped, d, a) : null;       // #2080: not a ranged attack at Disadvantage while a melee one reaches or can be walked to
+  if (over) a = over.id;
+  if (a) {
+    // #1812 (item 7): nothing is armed, so the tap is a guess at what was meant. Not within half a second of the menu opening or closing (the tap that shut it may have been this one's twin); on a touch screen the
+    // first tap says which attack at whom and the same foe tapped again within MOVE_ASK_MS sends it (a mouse, whose click is deliberate, sends at once).
+    if (performance.now() - D.changedAt < DRAWER_QUIET_MS) return toast(TAP_WORDS.menuShut, true, 1200);       // #1820: said, not silent
+    if (over?.walk) { setMode({ kind: 'attack', id: over.id }); walkTap(e, tapped, null); return; }       // #2080: the melee attack armed, the walk lit: the tap again walks
+    const touch = (pointer === 'touch' || pointer === 'pen') && !S.pending && !S.prompt, k = `foe:${tapped.id}`;       // while a question waits nothing is asked: the table answers that the question comes first
+    if (touch) {
+      if (!(asked && asked.id === e.id && asked.k === k && asked.a === a && askStands(asked, S))) {       // #2109: no clock: it stands until something it was about changes, or a tap elsewhere
+        const say = `${e.attacks.find((x) => x.id === a)?.name ?? 'Attack'} at ${name(tapped.id)}: tap again to attack`;
+        moveAsk = { id: e.id, k, a, foe: tapped.id, stamp: askStamp(S, e.id, tapped.id), at: Date.now(), say, button }; refresh(); return toast(say, true, 4500);
+      }
+      liftAsk();
+    }
+    return act({ type: 'attack', actor: e.id, target: tapped.id, attack: a });
+  }
+  { const c = tapPlan(S, e, d, tapped).cantrip; if (c) return setMode({ kind: 'spell', id: c.id, aim: null, keep: false, picked: [tapped.id] }); }       // #1244: nothing in hand reaches but an attack cantrip does: the tap chooses the foe, the die casts
+  return toast(`${tapped.name} is ${d} ft away. Move closer, or pick a spell.`);
+}
+// #2249: the DM's tap on a foe selects it (#1227), also on the turn of a hero no connected player plays, so the tap meant as an attack made none. The hint bar then says whose turn it is and offers that attack on a button:
+// what the hero's own player's tap would do (`tapFoe`), greyed with the reason where it cannot be done. After a first press that asked (a touch screen) the hero is selected and the button still stands.
+let dmStrikeShown = false;
+function dmOffer() {
+  if (!S?.encounter || S.encounter.between || !T || !isDM() || T.solo || T.readOnly || ED.on || mode !== MOVE) return null;
+  const e = S.entities[current(S)], f = e && S.entities[moveAsk?.button && selId === e.id ? moveAsk.foe : selId];
+  if (!e || e.kind !== 'pc' || e.side !== 'party' || !e.pos || !up(e) || (playedByOther(e) && playerHere(e.id)) || !f?.pos || !tapsAt(e, f) || !ofThisFight(S, f.id)) return null;
+  const d = gap(S, e.pos, f.pos) * FT, far = `${name(f.id)} is ${d} ft away. Move closer, or pick ${e.actions ? 'an action' : 'a spell'}.`, out = { e, f, attack: '', walk: null, why: '' };
+  if (e.actions) { const x = formAction(e, f); return x ? { ...out, attack: e.actions.find((a) => a.id === x.id)?.name ?? 'Attack' } : { ...out, why: far }; }
+  const pl = tapPlan(S, e, d, f);
+  if (pl.cantrip && pl.weapon) return { ...out, attack: pl.cantrip.name };
+  let a = tapAttack(S, e, d, null, f);
+  const over = a ? meleeOver(e, f, d, a) : null;
+  if (over) a = over.id;
+  if (!a) return pl.cantrip ? { ...out, attack: pl.cantrip.name } : { ...out, why: far };
+  const walk = over?.walk ? Math.round(over.walk.cost) : null;
+  return { ...out, attack: e.attacks.find((x) => x.id === a)?.name ?? 'Attack', walk, why: walk === null ? dry({ type: 'attack', actor: e.id, target: f.id, attack: a }) : '' };
+}
+function dmStrike() {
+  const o = dmOffer(); if (!o || o.why || skipping()) return;
+  const asked = moveAsk?.button ? moveAsk : null;
+  liftAsk(); moveAsk = null; select(o.e.id);
+  tapFoe(o.e, o.f, fingerNow() ? 'touch' : 'mouse', asked, true);
+  refresh();
+}
 let tapNow = null, tapOver = null, tapUi = false;       // the foe and attack cantrip the hint bar offers; the foe the pointer is over
 function tapHint(e) {
   tapNow = null;
@@ -810,7 +873,7 @@ function foeAsk() {
   liftAsk(); moveAsk = null; return null;
 }
 // A tap anywhere but the map puts it away too (the map's own taps do so in `onTap`); turning or zooming the camera to look at the foe does not.
-document.addEventListener('click', (ev) => { if (moveAsk?.foe && ev.target?.id !== 'gl' && !ev.target?.closest?.('#cam, #cam-top, #toast')) { liftAsk(); moveAsk = null; setTimeout(() => { if (S && T) refresh(); }); } }, true);       // drawn after the click has done its work: a redraw under it would lose it
+document.addEventListener('click', (ev) => { if (moveAsk?.foe && ev.target?.id !== 'gl' && !ev.target?.closest?.('#cam, #cam-top, #toast') && !(moveAsk.button && ev.target?.closest?.('#hint-tap'))) { liftAsk(); moveAsk = null; setTimeout(() => { if (S && T) refresh(); }); } }, true);       // drawn after the click has done its work: a redraw under it would lose it
 function liftAsk() { const t = $('toast'); if (moveAsk?.say && !t.hidden && t.textContent === moveAsk.say) t.hidden = true; }
 // Nobody is selected: said, and every question armed for the one before is put away (the DM tools' Creature list, "Nobody").
 function deselect() { liftAsk(); moveAsk = null; friendAsk = null; selId = null; mode = MOVE; toast('Nobody is selected.', true); }
@@ -1235,11 +1298,17 @@ function turnFrame(id, refit = false) {
   return got;
 }
 // #2103: at a fight's start the DM's camera goes to the fight. A creature left selected on another storey would keep its ceiling over (or under) it: the creature up is selected then, as "Go to active" does.
+// #2249: and it takes in the fight's creatures, as a phone's turn look does (`turnFrame`, the renderer's `frame`): it comes in or pulls back as far as it must. Once: the first turn's own event leaves this look alone
+// (`fightOpened`), and nothing asks for it again, so a view the DM has moved since stays. Where all show already and none can be fitted better, the view is left as it is.
+let fightOpened = null;
 function lookAtFight() {
   const up = S.entities[current(S)];
   if (!up?.pos) return;
   if (otherStorey(S.entities[selId], up) && !placingStays(mode, S, selId)) select(up.id);
-  placeLook = null; refresh(); R.focus(up.id, reducedMotion());
+  placeLook = null; refresh();
+  const G = gridOf(S.map), ids = fightLookIds(S, up.id, (a, b) => G.dist(a, b)), rect = clearMap();
+  fightOpened = up.id; turnFramed = null;
+  if (!R.frame(ids, rect, { snap: reducedMotion(), near: true }) && outOfView(ids, Object.fromEntries(ids.map((id) => [id, R.bodyOf(id)])), rect).length) R.focus(up.id, reducedMotion());
 }
 // #2137: the dark under sight `rooms` and `los`, told to the players whose hero it hurts (hints.js): once for each hero and fight, and again after the light outdoors changes.
 const darkTold = new Set();
@@ -1281,7 +1350,7 @@ function beat(ev, ctx) {
   if (ev.type === 'commandedTurn' && S.entities[ev.id] && (mine(S.entities[ev.id]) || !isDM())) { select(ev.id); R.focus(ev.id); toast(String(ev.text ?? 'Its turn is yours.'), true); }
   else if (['pocketed', 'recalled', 'mounted', 'dismounted'].includes(ev.type) && line && S.entities[ev.by ?? ev.id] && mine(S.entities[ev.by ?? ev.id])) toast(line[0], true);
   if (ev.type === 'claimed' && S.entities[ev.id] && S.entities[ev.id].owner === T.you?.userId && !isDM()) { select(ev.id); R.focus(ev.id, true); }       // #1731: a player who takes a hero is shown it, never a bare dark map
-  else if (ev.type === 'turn' && ev.id) { if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc' && !placingStays(mode, S, selId)) select(ev.id); if (!isDM()) { if (!turnFrame(ev.id)) R.focus(ev.id); } else if (followTurn() && !turnFrame(ev.id)) R.focus(ev.id, reducedMotion()); }      // #1802: the DM's view follows a turn change unless the setting is off (Go to active and G always work); a player's is as before
+  else if (ev.type === 'turn' && ev.id) { const opened = fightOpened === ev.id; fightOpened = null; if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc' && !placingStays(mode, S, selId)) select(ev.id); if (!isDM()) { if (!turnFrame(ev.id)) R.focus(ev.id); } else if (followTurn() && !opened && !turnFrame(ev.id)) R.focus(ev.id, reducedMotion()); }      // #1802: the DM's view follows a turn change unless the setting is off (Go to active and G always work); a player's is as before
   else if (ev.type === 'moved' && ev.id === selId) R.focus(selId);
   else if (ev.type === 'encounterStart' && isDM() && followTurn()) lookAtFight();
   else if (ev.type === 'map' || ev.type === 'begun') R.focus(partyFocus(S), true);     // a new place: look at the party
@@ -2008,7 +2077,8 @@ function tokenState() {
   const e = S.entities[selId], known = !!e?.abil && typeof e.maxHp === 'number' && (mine(e) || e.side === 'party');
   const turn = turnHomeNow() === 'sheet';       // #2020: the ring is lit exactly when the die is this turn's sheet
   const frac = known ? Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp))) : null;
-  const words = [turn ? 'Your turn' : '', known ? (e.dead ? `${shownName(S, e)} has died` : `${shownName(S, e)}, ${e.hp} of ${e.maxHp} Hit Points`) : '', waitFor ? (waitFor.most && !waitFor.n ? 'No target yet: tap one, then the die' : 'Tap to confirm') : '', isOffline() ? 'The link to the table is lost' : ''].filter(Boolean);
+  const now = turn ? S.entities[current(S)] : null, theirs = !!now && isDM() && !T.solo && !!e && e.id !== now.id && now.kind === 'pc' && hostile(e, now);       // #2249: the DM looks at a foe on a hero's turn: the words say whose turn it is
+  const words = [turn ? (theirs ? `${shownName(S, now)}'s turn` : 'Your turn') : '', known ? (e.dead ? `${shownName(S, e)} has died` : `${shownName(S, e)}, ${e.hp} of ${e.maxHp} Hit Points`) : '', waitFor ? (waitFor.most && !waitFor.n ? 'No target yet: tap one, then the die' : 'Tap to confirm') : '', isOffline() ? 'The link to the table is lost' : ''].filter(Boolean);
   return { wait: waitFor?.name ?? null, hp: frac, low: known && e.hp <= e.maxHp / 2, down: known && !e.dead && e.hp <= 0, dead: known && !!e.dead, turn, offline: isOffline(), says: words.length ? `${words.join('. ')}.` : '' };
 }
 // The health label: "Wren 3 / 8 HP" beside the token for 3 s whenever the selected character's Hit Points change.
@@ -2505,6 +2575,8 @@ function refresh() {
   if (lapse) document.getElementById('hint').style.setProperty('--lapse', String(lapse.left / LAPSE_MS));
   if (!hint && !ED.on && !owedUi && mode === MOVE && S.entities[selId] && mine(S.entities[selId])) { hint = tapHint(S.entities[selId]) || outsideHint(S.entities[selId]); tapUi = !!hint; }       // #1244; #2051
   else { tapNow = null; tapUi = false; }
+  const dmo = !hint && !owedUi ? dmOffer() : null; dmStrikeShown = !!dmo;       // #2249
+  if (dmo) { hint = dmTurnWords(shownName(S, dmo.e), name(dmo.f.id), dmo.why); tapUi = true; }
   if (hint && mode.kind === 'spell' && S.entities[selId]) hint += CLS.hint(S.entities[selId], mode.id);
   if (hint && mode.kind === 'spell' && mode.again && againChoiceWhy(SPELLS[mode.id], mode.choice)) hint += ` (choose an option on the sheet first)`;       // #1052
   if (WT.picking() && isDM()) hint = WT.hint();
@@ -2544,7 +2616,8 @@ function refresh() {
   firstTip(tip);
   $('hint').hidden = !hint || questionUp(); if (tip && !questionUp()) $('hint').hidden = false; $('hint-text').textContent = hint; $('hint-text').hidden = !hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = liveStrike(S.entities[selId]);       // #1388: the strike beside an armed cantrip; #1910: as the hero holds now, not as it did when the cantrip was armed
-    t.hidden = !tapNow && !sk; t.textContent = sk ? sk.name : tapNow ? tapNow.words : ''; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `${tapNow.words} instead` : ''); }
+    const dmw = dmo ? dmStrikeWords(dmo.attack, shownName(S, dmo.e), dmo.walk) : '';
+    t.hidden = !tapNow && !sk && !dmo; t.textContent = sk ? sk.name : tapNow ? tapNow.words : dmw; t.disabled = !!dmo?.why; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `${tapNow.words} instead` : dmw); }
   flyBar(S.entities[selId]);
   if ((mode.kind === 'fly') !== flyWas) { flyWas = mode.kind === 'fly'; flyCamera(flyWas); }
   hintWords(offer, waits);
@@ -3475,40 +3548,7 @@ R.onTap = (raw0) => {
   if (tapped && !stray) {
     // #1227: at an online table the DM's tap on a creature selects it, when the one up is another player's or nobody's hero: the DM's tools (a condition, damage) read the selection, and the DM attacks with the Attacks tab
     const myTurn = tapsFoes(e);
-    if (myTurn && tapped.id !== e.id && tapsAt(e, tapped)) {         // tap an enemy on your turn: attack with whatever reaches
-      const d = gap(S, e.pos, tapped.pos) * FT;
-      if (e.actions) {             // a monster: the first of its attacks that reaches, from what a Multiattack left if it did
-        const b = S.encounter.budget;
-        const x = e.actions.map(actionProfile).filter((p) => p.roll && p.roll !== 'save' && p.aim === 'creature' && !actionSpent(e, p) && (!b.attacks || fromPool(b, p.id)) && targetsFor(S, e, { action: p.id }).includes(tapped.id))[0];
-        if (x) return act({ type: 'act', actor: e.id, action: x.id, target: tapped.id });
-        return toast(`${tapped.name} is ${d} ft away. Move closer, or pick an action.`);
-      }
-      { const pl = tapPlan(S, e, d, tapped);       // #1388, #2202: where an attack cantrip does more than the weapon: arm the cantrip, the strike one tap away in the hint bar
-        if (pl.cantrip && pl.weapon) {
-          toast(`${pl.cantrip.name} is ready. Tap the die to cast it, or tap ${pl.weapon.name} in the bar to strike.`, true, 4200);
-          return setMode({ kind: 'spell', id: pl.cantrip.id, aim: null, keep: false, picked: [tapped.id], strike: { foe: tapped.id, attack: pl.weapon.id, name: pl.weapon.name } });
-        } }
-      let a = tapAttack(S, e, d, null, tapped);      // a granted attack (Flurry of Blows) first, then one the Attack action allows, then the first that reaches
-      const over = a ? meleeOver(e, tapped, d, a) : null;       // #2080: not a ranged attack at Disadvantage while a melee one reaches or can be walked to
-      if (over) a = over.id;
-      if (a) {
-        // #1812 (item 7): nothing is armed, so the tap is a guess at what was meant. Not within half a second of the menu opening or closing (the tap that shut it may have been this one's twin); on a touch screen the
-        // first tap says which attack at whom and the same foe tapped again within MOVE_ASK_MS sends it (a mouse, whose click is deliberate, sends at once).
-        if (performance.now() - D.changedAt < DRAWER_QUIET_MS) return toast(TAP_WORDS.menuShut, true, 1200);       // #1820: said, not silent
-        if (over?.walk) { setMode({ kind: 'attack', id: over.id }); walkTap(e, tapped, null); return; }       // #2080: the melee attack armed, the walk lit: the tap again walks
-        const touch = (hit.pointer === 'touch' || hit.pointer === 'pen') && !S.pending && !S.prompt, k = `foe:${tapped.id}`;       // while a question waits nothing is asked: the table answers that the question comes first
-        if (touch) {
-          if (!(asked && asked.id === e.id && asked.k === k && asked.a === a && askStands(asked, S))) {       // #2109: no clock: it stands until something it was about changes, or a tap elsewhere
-            const say = `${e.attacks.find((x) => x.id === a)?.name ?? 'Attack'} at ${name(tapped.id)}: tap again to attack`;
-            moveAsk = { id: e.id, k, a, foe: tapped.id, stamp: askStamp(S, e.id, tapped.id), at: Date.now(), say }; refresh(); return toast(say, true, 4500);
-          }
-          liftAsk();
-        }
-        return act({ type: 'attack', actor: e.id, target: tapped.id, attack: a });
-      }
-      { const c = tapPlan(S, e, d, tapped).cantrip; if (c) return setMode({ kind: 'spell', id: c.id, aim: null, keep: false, picked: [tapped.id] }); }       // #1244: nothing in hand reaches but an attack cantrip does: the tap chooses the foe, the die casts
-      return toast(`${tapped.name} is ${d} ft away. Move closer, or pick a spell.`);
-    }
+    if (myTurn && tapped.id !== e.id && tapsAt(e, tapped)) return tapFoe(e, tapped, hit.pointer, asked);         // tap an enemy on your turn: attack with whatever reaches
     // #2198: the DM running a hero no one at the table plays taps a foe nothing reaches: said as the player's screen says it, and the hero stays selected (the foe selected took the next hex tap as its own walk). The same foe tapped again selects it.
     if (!myTurn && mode.kind === 'move' && isDM() && e && e.kind === 'pc' && S.encounter && current(S) === e.id && !playerHere(e.id) && tapsAt(e, tapped) && !(farQ?.id === tapped.id && farQ.stamp === turnStamp())) {
       const d = gap(S, e.pos, tapped.pos) * FT;
@@ -3675,6 +3715,7 @@ $('join-yes').onclick = () => {
 $('join-no').onclick = () => { joinNo = S?.encounter?.id ?? null; refresh(); };
 $('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : owedUi === 'wait' && owedDesk.length ? owedDesk.forEach((id) => act({ type: 'forgoMove', actor: id })) : cancelAim());
 $('hint-tap').onclick = () => {       // #1244: the foe the hint names, the attack cantrip beside the weapon: armed with the foe chosen, so the die casts
+  if (dmStrikeShown) return void dmStrike();       // #2249
   const t = tapNow, e = S?.entities[selId];
   if (mode.kind === 'spell' && mode.strike && e) {       // #1388: the Unarmed Strike instead of the armed cantrip
     const k = liveStrike(e); if (skipping() || !k) return;

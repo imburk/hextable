@@ -93,6 +93,14 @@ export function initNextTarget({ button, lit, screenOf, covers, size, focus, dra
   return { sync, off: () => shown.slice() };
 }
 
+// #2249: the creatures the DM's look at a fight's start takes in: the one up first (the renderer's `frame` always keeps the first), then the others of the order that stand on the map, the nearest to it first, so that
+// where they do not all fit it is the farthest that are let go (`fitCamera`). The dead and the still hidden are no part of the look. `dist(a, b)` is the grid's, between two places.
+export function fightLookIds(S, upId, dist) {
+  const up = S.entities[upId];
+  return [upId, ...S.encounter.order.map((o) => S.entities[o.id]).filter((x) => x && x.id !== upId && x.pos && !x.dead && !x.hidden && !x.melded)
+    .sort((a, b) => dist(up.pos, a.pos) - dist(up.pos, b.pos)).map((x) => x.id)];
+}
+
 // ---------- #1823: framing the hero with the foes nearest it ----------
 // How near and how far the camera may stand from what it looks at: the renderer's zoom stops, the most a player may pull back being the most this pulls back.
 export const ZOOM = { min: 7, max: 48 };
