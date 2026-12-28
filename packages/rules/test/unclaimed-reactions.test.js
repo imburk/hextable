@@ -144,6 +144,7 @@ test("a claimed hero: its player is asked, as before", () => {
   assert.equal(s.entities.wizard.slots[1], 1);
 
   const t = field({ claimed: true });
+  t.entities.wizard.reactions["opportunity-attack"] = "always";   // #2288: it holds Shield, so it would be asked first; this is about the fighter's question
   ok(apply(t, { type: "place", actor: "fighter", to: { q: 1, r: 1 } }, DM));
   ok(apply(t, { type: "reactions", actor: "fighter", set: { "opportunity-attack": "ask" } }, KIM));
   fight(t); turnOf(t, "m1");
