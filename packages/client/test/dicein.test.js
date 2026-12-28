@@ -216,7 +216,7 @@ test('with the rule off the other screens say what they said before; with it on,
   assert.equal(rulesLines({ outsideDice: 'players' }).filter((l) => /^Own dice/.test(l)).length, 1);
   const S = { encounter: { round: 1, turn: 0, order: [{ id: 'a' }] }, entities: { a: { id: 'a', name: 'Brenna' } }, prompt: { waiting: true, on: 'a' } };
   assert.equal(screenTurnLine(S).text, 'Waiting for Brenna\'s dice\u2026');
-  assert.equal(screenTurnLine({ ...S, prompt: { waiting: true } }).text, 'Waiting for a reaction\u2026');
+  assert.equal(screenTurnLine({ ...S, prompt: { waiting: true } }).text, 'Waiting for a choice\u2026');
   assert.equal(D.diceLine({ type: 'diceFrom', id: 'a', kinds: ['attack', 'damage'] }, () => 'Brenna'), 'Brenna rolls their own dice: attacks, damage.');
   assert.equal(D.diceLine({ type: 'attack' }, () => 'x'), null);
   const log = createLog();

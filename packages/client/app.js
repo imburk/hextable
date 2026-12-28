@@ -55,7 +55,7 @@ import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAbove
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords, walkedFoe } from './tracker.js';
 import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
@@ -363,6 +363,8 @@ const TL = createTimeline({
     R.setState(shown, events, { land, instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
     // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
     if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) R.focus(partyFocus(shown), true);
+    // #2268: on a phone, a monster's walk in its own turn ends with the monster in the middle of the free screen (`walkedFoe`).
+    else if (innerWidth <= NARROW_PX && (!isDM() || followTurn()) && walkedFoe(shown, events)) bringIn(walkedFoe(shown, events));
     // #2253 (T484): the selected creature's walk is looked at where it ends, once the picture has it. Once, here: a view moved since is left alone. A turn's look that came after the walk stands.
     else if (events?.findLastIndex((ev) => ev.type === 'moved' && ev.id === selId) > events?.findLastIndex((ev) => ev.type === 'commandedTurn' || ((ev.type === 'turn' || ev.type === 'encounterStart') && (!isDM() || followTurn())))) R.focus(selId);
     // #2247: the hero this player has selected, put somewhere by the DM (Move...), is looked at once the picture has it there (at the beat the figure still stands where it was).
@@ -4311,7 +4313,7 @@ const UC = initObjectCard({ state: () => S, selected: () => selId, mine, act, to
   options: (e) => moveOptions(previewState(S, e), e), provokes: (e, h, opts) => provokers(S, e, [e.pos, ...pathTo(opts, cellKey(h))]).map((o) => name(o.id)), ttl: MOVE_ASK_MS,
   drop: (e, h, opts) => (aloft(S, e) ? null : tapAsk(S, e, h, () => opts)), gate: (e) => (offerOf(S, e) && mode.kind !== 'owed' ? `Press Move up to ${offerOf(S, e).feet} ft first, or Don't move.` : null),
   question: (e, h) => { const ask = aloft(S, e) ? null : tapAsk(S, e, h, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, h), theirs = playedByOther(e) ? `${playerName(e) || 'Another player'} plays ${shownName(S, e)}.` : ''; return theirs ? (ask ? `${theirs} ${ask}` : `${theirs} Tap again to move them.`) : ask; } });
-const OS = initObjectState({ act, toast: (m, q) => toast(m, q), getState: () => S, closeMenu: () => closeDM(), reopen: () => setTimeout(() => D.open('dm/map'), 350), refresh: () => refresh(), selected: () => selId });      // the DM's object states (objectstate.js)
+const OS = initObjectState({ act, toast: (m, q) => toast(m, q), getState: () => S, closeMenu: () => closeDM(), reopen: () => setTimeout(() => { D.open('dm/map'); requestAnimationFrame(() => requestAnimationFrame(() => OS.show())); }, 350), refresh: () => refresh(), selected: () => selId });      // the DM's object states (objectstate.js)
 const QE = initQuickEntry({ act, toast, getState: () => S, getSelected: () => selId, me: () => T?.you?.userId });
 // Homebrew packs (packmanager.js): kept installed while a table is open. When they change, what names a pack's entry is dropped or drawn again.
 const PK = initPacks({ transport: () => T, isDM, toast, world: () => (isDM() ? S?.world ?? null : null), changed: () => {

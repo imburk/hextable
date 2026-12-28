@@ -29,8 +29,8 @@ export function whoseTurn(S) {
   return e ? { id: e.id, name: shownName(S, e) } : null;
 }
 
-// The turn line's words while the table waits for a reaction (`S.prompt.waiting`, which a player is sent in place of the question): whose turn it is is added, because
-// the reaction is part of that turn. Any other line is returned as it was. `tl` is `screenTurnLine`'s answer; a table that says nothing of an unseen turn keeps saying nothing.
+// The turn line's words while the table waits for another's answer (`S.prompt.waiting`, which a player is sent in place of the question): whose turn it is is added, because
+// the question is part of that turn. Any other line is returned as it was. `tl` is `screenTurnLine`'s answer; a table that says nothing of an unseen turn keeps saying nothing.
 export function turnLineWords(S, tl) {
   if (!tl || !tl.waiting || S?.prompt?.waiting !== true) return tl;
   const who = whoseTurn(S);
@@ -39,8 +39,8 @@ export function turnLineWords(S, tl) {
 }
 
 // #2020 (T1a; docs/specs/turn-from-sheet.md, Decision 2): the one line over the die that says what the order strip does not. The strip says whose turn it is, which round and who is "You", so none of that is
-// repeated; what is left is the words of a wait or a state: "Waiting for a reaction…", "Waiting for the DM" (the pause between two turns, for a player; the DM is told "Legendary actions"), "You are down · Death saves ✓ ○ ○", and
-// `why` (allowance.js `turnLineWhy`: why a foe's turn is held). `tl` is `screenTurnLine`'s own answer, not `turnLineWords`' (the reaction's wait does not name the turn). '' when there is nothing to say.
+// repeated; what is left is the words of a wait or a state: "Waiting for a choice…", "Waiting for the DM" (the pause between two turns, for a player; the DM is told "Legendary actions"), "You are down · Death saves ✓ ○ ○", and
+// `why` (allowance.js `turnLineWhy`: why a foe's turn is held). `tl` is `screenTurnLine`'s own answer, not `turnLineWords`' (a question's wait does not name the turn). '' when there is nothing to say.
 export function noteWords(S, tl, why = '') {
   if (!tl) return '';
   if (tl.waiting || tl.down || S?.encounter?.between) return String(tl.text ?? '').replace(/^Round \d+ \u00b7 /, '');

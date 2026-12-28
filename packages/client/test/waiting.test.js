@@ -45,8 +45,8 @@ test('a reaction the table waits for is put with the turn it belongs to; no othe
   const cur = s.entities[s.encounter.order[s.encounter.turn].id];
   s.prompt = { waiting: true };
   const tl = screenTurnLine(s, nobody);
-  assert.equal(tl.text, 'Waiting for a reaction…');
-  assert.equal(W.turnLineWords(s, tl).text, `Waiting for a reaction · ${cur.name}'s turn`);
+  assert.equal(tl.text, 'Waiting for a choice…');
+  assert.equal(W.turnLineWords(s, tl).text, `Waiting for a choice · ${cur.name}'s turn`);
   delete s.prompt;
   const plain = screenTurnLine(s, nobody);
   assert.equal(W.turnLineWords(s, plain), plain);
@@ -175,7 +175,7 @@ test('the note says the words of a wait and none the strip already says (turn-fr
   assert.equal(W.noteWords(s, screenTurnLine(s, nobody), 'Waiting for Zaarth to move'), 'Waiting for Zaarth to move', 'why a foe\'s turn is held is said');
   s.prompt = { waiting: true };
   const tl = screenTurnLine(s, nobody);
-  assert.equal(W.noteWords(s, tl, 'ignored'), 'Waiting for a reaction…', 'the wait is said, without the round or whose turn (the strip has them)');
+  assert.equal(W.noteWords(s, tl, 'ignored'), 'Waiting for a choice…', 'the wait is said, without the round or whose turn (the strip has them)');
   assert.ok(!/Round|turn/.test(W.noteWords(s, tl)));
   delete s.prompt;
   s.encounter.between = true;

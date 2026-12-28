@@ -1,7 +1,7 @@
 // #1996: which form the DM's desk gets for a question: a bar for a player who is connected and answering, the card otherwise.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -145,4 +145,24 @@ test('#2247: the card says whether +5 turns this hit, from the numbers the quest
   initReactionPrompt({ act: () => {}, state: () => st, isDM: () => false }).refresh();
   assert.match(made[0].innerHTML, /class="rp-cost rp-diff rp-turns">With Shield your Armor Class is 23: this attack still hits\.</);
   delete globalThis.document; delete globalThis.window;
+});
+
+test('#2268: an option that would not change the attack is not the highlighted button, and neither is "Do not react"; one that turns it stays highlighted', async () => {
+  const { initReactionPrompt } = await import(pathToFileURL(join(tmp, 'reactionprompt.js')));
+  const shield = { reaction: 'shield', name: 'Shield', ac: 5, slots: [1] };
+  const draw = (total) => {
+    const made = [], el = () => ({ hidden: false, innerHTML: '', textContent: '', dataset: {}, listeners: {}, classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, addEventListener() {}, querySelector: () => null });
+    globalThis.document = { createElement: () => { const e = el(); made.push(e); return e; }, body: { append() {}, classList: { toggle() {}, remove() {}, add() {} } }, activeElement: null };
+    globalThis.window = { hextable: {} };
+    const st = { entities: { j: { id: 'j', name: 'Jed', owner: 'u1', kind: 'pc', side: 'party' } }, prompt: { n: 1, reactor: 'j', trigger: 'hit', total, ac: 18, options: [shield] } };
+    initReactionPrompt({ act: () => {}, state: () => st, isDM: () => false }).refresh();
+    delete globalThis.document; delete globalThis.window;
+    return made[0].innerHTML;
+  };
+  const take = (html) => /<button[^>]*data-take="shield"[^>]*>/.exec(html)[0];
+  assert.match(take(draw(23)), / data-still="1"/);
+  assert.doesNotMatch(draw(23), /rp-main/);
+  assert.match(readFileSync(join(here, '../reactionprompt.js'), 'utf8'), /querySelector\('\.rp-take\[data-still\]'\) \? '\.rp-card' : '\.rp-take, \.rp-no'/, 'and neither is given the focus ring');
+  assert.doesNotMatch(take(draw(22)), /data-still|rp-plain/);
+  assert.match(readFileSync(join(here, '../reactionprompt.css'), 'utf8'), /\.rp-take\[data-still\] \{ background: transparent;/);
 });

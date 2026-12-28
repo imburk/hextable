@@ -3,7 +3,7 @@
 // folder and loads that copy, as floors.test.js does.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -244,7 +244,7 @@ test('the turn line says the table waits for a reaction, and a downed player rea
   const { s } = fight();
   const mineOnly = (e) => e.owner === 'pat';
   const V = view(s, PAT);
-  assert.deepEqual(screenTurnLine({ ...V, prompt: { waiting: true } }, mineOnly).text, 'Waiting for a reaction\u2026');
+  assert.deepEqual(screenTurnLine({ ...V, prompt: { waiting: true } }, mineOnly).text, 'Waiting for a choice\u2026');
   assert.equal(deathMarks({ death: { s: 2, f: 1 } }), '\u2713 \u2713 \u25cb \u2717 \u25cb \u25cb');
   assert.equal(deathMarks({}), '\u25cb \u25cb \u25cb \u25cb \u25cb \u25cb');
   ok(apply(s, { type: 'harm', actor: 'fighter', amount: s.entities.fighter.hp }, DM));
@@ -311,4 +311,18 @@ test("#1809: the DM's turn line names the player whose hero it is, and says Your
   // a hero nobody plays keeps Your turn
   const other = Object.values(s.entities).find((e) => e.side === 'party' && e.kind === 'pc' && e.id !== 'fighter' && s.encounter.order.some((o) => o.id === e.id));
   if (other) { s.encounter.turn = s.encounter.order.findIndex((o) => o.id === other.id); assert.equal(screenTurnLine(s, dmPlays, { dm: true, player: named }).text.endsWith('Your turn'), true); }
+});
+
+test('#2268: a walk in a monster\'s own turn is one to look after; a party walk, another creature\'s, or a turn begun since is not', async () => {
+  const { walkedFoe } = await import(pathToFileURL(join(tmp, 'tracker.js')));
+  const S = { entities: { g: { id: 'g', side: 'foe', pos: { q: 0, r: 0 } }, h: { id: 'h', side: 'party', pos: { q: 1, r: 0 } } }, encounter: { turn: 0, order: [{ id: 'g' }, { id: 'h' }] } };
+  const moved = (id) => ({ type: 'moved', id });
+  assert.equal(walkedFoe(S, [{ type: 'turn', id: 'g' }, moved('g')]), 'g');
+  assert.equal(walkedFoe(S, [moved('g'), { type: 'turn', id: 'h' }]), null, 'a turn begun since');
+  assert.equal(walkedFoe(S, [moved('h')]), null, 'not the creature up');
+  assert.equal(walkedFoe({ ...S, encounter: { ...S.encounter, turn: 1 } }, [moved('h')]), null, 'the party\'s');
+  assert.equal(walkedFoe({ ...S, encounter: null }, [moved('g')]), null);
+  assert.equal(walkedFoe(S, []), null);
+  const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(app, /innerWidth <= NARROW_PX && \(!isDM\(\) \|\| followTurn\(\)\) && walkedFoe\(shown, events\)\) bringIn\(walkedFoe\(shown, events\)\)/);
 });

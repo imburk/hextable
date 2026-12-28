@@ -70,6 +70,11 @@ async function pass(browser, url, label, opts) {
         if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`the door is not on screen where a tap can reach it: ${JSON.stringify(pt)}`);
         await tapAt(page, touch, pt.x, pt.y);
         await wait(page, () => window.hextable.drawer.isOpen && document.querySelector('#objs-list .objs-row')?.id === 'objs-door');
+        // #2268: the picked card is in view and has the focus
+        await wait(page, () => { const r = document.getElementById('objs-door'), b = r?.getBoundingClientRect(); return !!b && document.activeElement === r && b.top >= 0 && b.bottom <= innerHeight + 1; });
+        await sleep(900);       // the drawer's slide is over
+        const off = await page.evaluate(() => { const r = document.getElementById('objs-door').getBoundingClientRect(); const moved = []; for (let e = document.getElementById('objs-door'); e; e = e.parentElement) if (e.scrollLeft) moved.push(`${e.id || e.className}:${e.scrollLeft}`); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, moved }; });
+        if (off.moved.length || off.left < 0 || off.right > opts.viewport.width || off.top < 0 || off.bottom > opts.viewport.height) throw new Error(`the picked card is not whole on screen: ${JSON.stringify(off)}`);
         await shot('2-picked');
         await press('#objs-list [data-object="door"][data-state="open"]');
         await wait(page, () => window.hextable.state.map.objects.find((o) => o.id === 'door').state === 'open');

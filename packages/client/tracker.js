@@ -93,7 +93,7 @@ export function turnLine(S) {
 // The turn line of the clean screen (docs/specs/one-token-menu.md, Decision 1): one line, in a fight only. "Round 2 · Goblin's turn · you in 3", "Round 2 · Your turn",
 // "Round 2 · Something moves unseen" (just "Round 2" when the table says nothing of an unseen turn). `mine(e)` says whether the viewer plays e.
 // Returns { text, mine } or null outside a fight; `mine` is true on the viewer's own turn.
-// M6 (Decision 7): `waiting` (the table waits for someone else's reaction: a player's view says only that, `prompt.waiting`) puts "Waiting for a reaction…" in the
+// M6 (Decision 7): `waiting` (the table waits for someone else's reaction: a player's view says only that, `prompt.waiting`) puts "Waiting for a choice…" (#2268: the view does not say whether the question is a reaction or a choice after a hit, so the words fit both) in the
 // line's place; a player whose one character is down and dying reads "You are down · Death saves ✓ ✓ ○ ✗ ○ ○" there (the round and whose turn it is are in Turns).
 // The count to the viewer's turn steps over the turns that will be taken: an unseen creature's slot is one, a dead creature's is none.
 // `mine` stays true on the viewer's own turn whatever the words, so End turn stays.
@@ -127,7 +127,7 @@ export function screenTurnLine(S, mine = () => false, { dm = false, player = () 
   if (enc.between) return { text: dm ? `${round} \u00b7 Legendary actions` : 'Waiting for the DM', mine: false, waiting: !dm };
   const cur = o && !o.someone ? S.entities[o.id] : null, myTurn = !!cur && mine(cur);
   // `on`: the table waits for that creature's dice (outside dice); without it, for a reaction.
-  if (S.prompt?.waiting === true) { const on = S.entities[S.prompt.on]; return { text: on ? `Waiting for ${shownName(S, on)}'s dice\u2026` : 'Waiting for a reaction\u2026', mine: myTurn, waiting: true }; }
+  if (S.prompt?.waiting === true) { const on = S.entities[S.prompt.on]; return { text: on ? `Waiting for ${shownName(S, on)}'s dice\u2026` : 'Waiting for a choice\u2026', mine: myTurn, waiting: true }; }
   const played = Object.values(S.entities).filter((e) => e.kind === 'pc' && mine(e));
   if (played.length === 1 && !played[0].dead && played[0].hp <= 0 && played[0].death) return { text: played[0].cond?.stable ? 'You are down \u00b7 Stable' : `You are down \u00b7 Death saves ${deathMarks(played[0])}`, mine: myTurn, down: true };
   if (!o) return { text: round, mine: false };
@@ -155,6 +155,15 @@ export function turnMine(S, { plays = () => false, dm = false, auto = true, byAI
   if (!e) return false;
   if (!dm) return !!plays(e);
   return !!(e.side === 'party' ? plays(e) && !byAI(e) : !(auto && byAI(e)));
+}
+
+// #2268: the monster whose turn it is, when these events end with a walk of its own (no later turn begun): a phone's view then looks at it where it ends (app.js `onShow`), which the look at
+// the turn's start, taken before the walk, leaves at the screen's edge or off it. `S` is the state as the picture shows it. Null otherwise, and for any of the party's.
+export function walkedFoe(S, events) {
+  const enc = S?.encounter, o = enc && !enc.between ? enc.order?.[enc.turn] : null, e = o && !o.someone ? S.entities?.[o.id] : null;
+  if (!e?.pos || e.side === 'party' || !events?.length) return null;
+  const at = events.findLastIndex((ev) => ev.type === 'moved' && ev.id === e.id);
+  return at >= 0 && at > events.findLastIndex((ev) => ev.type === 'turn' || ev.type === 'encounterStart') ? e.id : null;
 }
 
 // #1806: "your turn" alert. The id of the creature whose turn it is when the viewer must act for it, else null. `waits(e)` says whether this viewer is the one the table
