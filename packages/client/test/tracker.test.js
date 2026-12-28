@@ -244,7 +244,7 @@ test('the turn line says the table waits for a reaction, and a downed player rea
   const { s } = fight();
   const mineOnly = (e) => e.owner === 'pat';
   const V = view(s, PAT);
-  assert.deepEqual(screenTurnLine({ ...V, prompt: { waiting: true } }, mineOnly).text, 'Waiting for a reaction\u2026');
+  assert.deepEqual(screenTurnLine({ ...V, prompt: { waiting: true } }, mineOnly).text, 'Waiting for a choice\u2026');
   assert.equal(deathMarks({ death: { s: 2, f: 1 } }), '\u2713 \u2713 \u25cb \u2717 \u25cb \u25cb');
   assert.equal(deathMarks({}), '\u25cb \u25cb \u25cb \u25cb \u25cb \u25cb');
   ok(apply(s, { type: 'harm', actor: 'fighter', amount: s.entities.fighter.hp }, DM));
