@@ -10,11 +10,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url)), client = join(here, '..'), tmp = mkdtempSync(join(tmpdir(), 'closedkeep-'));
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
-for (const f of ['floors.js', 'three-build.js']) cpSync(join(client, f), join(tmp, f));
+for (const f of ['floors.js', 'three-build.js', 'tilepick.js']) cpSync(join(client, f), join(tmp, f));
 writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
-const F = await load('floors.js'), B = await load('three-build.js');
+const F = await load('floors.js'), B = await load('three-build.js'), { pickCut } = await load('tilepick.js');
 const { newMap } = await load('shared/map.js');
 const theme = (await import(pathToFileURL(join(client, 'themes.js')).href)).THEMES.classic;
 
@@ -82,6 +82,17 @@ test('nobody inside: every level is drawn, closed; a hero under the roof opens i
   assert.ok(tShut.terrain.count > tB.terrain.count, 'and the closed one keeps a lid where the ceiling lifts its floor above away');
   const valley = newMap(); valley.levels[0].tiles['0,0'] = { t: 'grass' };
   assert.equal(B.keepOf({ state: game(valley, {}), bl: F.buildings(valley), appCeiling: 9 }).ceiling, 9, 'a map with no building is drawn as before');
+});
+
+test('#2248: while the DM picks a thing on the map from outside, the building is opened and cut at the floor in view, so no roof covers a pit\'s ring', () => {
+  const m = keep(), bl = F.buildings(m), outside = game(m, { hero: party(-2, 1, 0) });
+  assert.equal(B.keepOf({ state: outside, bl, appCeiling: 9 }).open.size, 0, 'not picking: closed');
+  for (const top of [pickCut({ q: -2, r: 1, z: 0 }, null), pickCut(undefined, m.levels[0])]) {       // a creature selected, or none
+    const k = B.keepOf({ state: outside, bl, appCeiling: top, cut: top !== null });
+    assert.equal(k.ceiling, 9);
+    assert.equal(k.open.size, bl.count);
+  }
+  assert.equal(pickCut(undefined, undefined), null, 'no floor known: nothing is cut');
 });
 
 test('a closed building is not cut; an open one is cut as before', () => {
