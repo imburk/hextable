@@ -60,7 +60,7 @@ export function questionWords(S, dm) {
 // The note over the die while beats play and the player's controls skip instead of acting (`pace: wait`). `who` is the turn the last beat started.
 export function playingWords(S, who) {
   const turn = who?.unseen ? (S?.settings?.unseenTurns === 'quiet' ? '' : 'Something moves unseen') : who?.name ? (who.acts ? `${who.name} acts` : `${who.name}'s turn`) : '';
-  return { text: `${turn || 'Playing'} · tap to skip`, label: `Playing${turn ? `: ${turn}` : ''}. Tap to skip` };
+  return { text: `${turn || 'Playing'} · tap to hurry`, label: `Playing${turn ? `: ${turn}` : ''}. Tap to hurry` };
 }
 
 // #1907: a Skip has been pressed and the run of monsters' turns is being shown at once. The note is no button then (there is nothing left to skip to); it says what is going on for the
@@ -190,7 +190,7 @@ export function initWaiting(ctx) {
         if (explaining) { why = TIMER_WHY; label = `${slow.text}. ${TIMER_WHY}`; }
       } else { explaining = false; text = ctx.said?.() ?? ''; label = text; }      // #2020: with no timer to show, the words of a wait
     }
-    if (chip) chip.setAttribute('aria-label', on ? label : 'Playing: tap to skip');
+    if (chip) chip.setAttribute('aria-label', on ? label : 'Playing: tap to hurry');
     el.hidden = !text;
     el.classList.toggle('nudge', cls === 'nudge');
     el.classList.toggle('skip', go);

@@ -80,11 +80,13 @@ export function whereWords(G, e, h) {
   return `${windOf(w.x - o.x, w.z - o.z)}, ${ft} ft`;
 }
 const list = (xs) => (xs.length < 3 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
-// The words after the catch: who is a friend (the first three by name), what to do, and the spot that spares them (or that there is none).
+// #2249: where a friend is caught the catch itself counts the foes (the friends are named after it), so that a phone's warning stays short: "Fireball catches 9 foes".
+export const catchWords = (name, foes) => `${name} catches ${foes ? `${foes} ${foes === 1 ? 'foe' : 'foes'}` : 'no foe'}`;
+// The words after the catch: who is a friend (up to four by name), what to do, and the spot that spares them (or that there is none).
 // { friends: names, fromSelf, alt: { where, foes: names } | null, cut }. `cut`: the search was cut short, so "none" is not claimed. The caller passes the words through `gridWords` for a square map.
 export const CAST_HERE = 'Tap the die to cast here';
 export function friendWords(name, { friends, fromSelf, alt, cut = false, walk = null, noWalk = false, tap = true }) {
-  const shown = friends.length > 3 ? [...friends.slice(0, 3), `${friends.length - 3} more`] : friends;
+  const shown = friends.length > 4 ? [...friends.slice(0, 4), `${friends.length - 4} more`] : friends;
   const who = friends.length === 1 ? `${friends[0]} is a friend` : `${list(shown)} are friends`;
   // #1879: short on a phone. The button beside the line says what it does and how many foes the hex catches (its names are in `aimClearFull`, for a screen reader), so the line says only where the hex is.
   // `tap`: false when the hex is aimed. The caller then leaves out its own "Aimed: tap another hex to move it, or tap the die" wherever these words carry `CAST_HERE`, which says it shorter.

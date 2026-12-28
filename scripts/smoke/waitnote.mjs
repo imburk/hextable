@@ -1,7 +1,7 @@
 import { scenario, wait, calm, state, shown, open, playSolo, closeMenu, openMenu, waitShown, sleep, spawnNear, setPace, panelTab } from './lib.mjs';
 
 // ---------- waiting at the table (#1756) and a question that waits (#1784) ----------
-// While beats play in pace `wait` a note over the die names whose turn it is and says how to skip; a turn that has gone long shows its timer, and the viewer's own is
+// While beats play in pace `wait` a note over the die names whose turn it is and says how to hurry it; a turn that has gone long shows its timer, and the viewer's own is
 // nudged; a foe's health word is said when its band changes; the log words a turn the engine passes over; the DM's tray folds routine "You run" cards and keeps each reachable.
 // At 390x844 with touch and at 1280x800. SMOKE_SHOTS=<dir> saves a screenshot of each.
 const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }).catch(() => {}) : null);
@@ -16,21 +16,21 @@ async function solo(browser, url, label, opts) {
       const pn = performance.now.bind(performance); let at = null, lost = 0; performance.now = () => { const t = pn(); if (window.__hold === null) { if (at !== null) { lost += t - at; at = null; } return t - lost; } if (at === null) at = t; return at - lost; }; });
     try {
       const page = await ctx.newPage(); run.watch(page);
-      await run.do('a monster\'s turn plays: the note names it and says how to skip, the chip says it too, and the note is on screen', async () => {
+      await run.do('a monster\'s turn plays: the note names it and says how to hurry it, the chip says it too, and the note is on screen', async () => {
         await open(page, url); await playSolo(page); await closeMenu(page); await calm(page);
         await page.evaluate(() => { const h = window.hextable; h.act({ type: 'startEncounter', center: h.state.entities.m1.pos, radius: 14 }); });
         let got = null;
         for (let i = 0; i < 80 && !got; i++) {
           const s = await page.evaluate(() => { const n = document.getElementById('wait-note'), h = window.hextable, e = h.state.encounter;
             // Freeze the page's clock in the same breath as the read, so the monster's turn cannot end before the check, the shot and the tap (#1804).
-            if (!n.hidden && /'s turn · tap to skip$/.test(n.textContent)) window.__hold = Date.now() - window.__skew;
+            if (!n.hidden && /'s turn · tap to hurry$/.test(n.textContent)) window.__hold = Date.now() - window.__skew;
             return { text: n.hidden ? null : n.textContent, chip: document.getElementById('pace-wait').getAttribute('aria-label'), cur: e?.order[e.turn].id, busy: h.timeline.busy() }; });
-          if (s.text && /'s turn · tap to skip$/.test(s.text)) got = s;
+          if (s.text && /'s turn · tap to hurry$/.test(s.text)) got = s;
           else if (s.cur && PARTY.includes(s.cur) && !s.busy) await page.evaluate((id) => window.hextable.act({ type: 'endTurn', actor: id }), s.cur);
           else await sleep(120);
         }
         if (!got) throw new Error('the note never named a turn');
-        if (!/^Playing: .+'s turn\. Tap to skip$/.test(got.chip)) throw new Error(`the chip says: ${got.chip}`);
+        if (!/^Playing: .+'s turn\. Tap to hurry$/.test(got.chip)) throw new Error(`the chip says: ${got.chip}`);
         if (!(await inside(page, '#wait-note'))) throw new Error('the note is off the screen');
         await shot(page, `waitnote-${tag}-playing`);
         if (!(await page.evaluate(() => !document.getElementById('wait-note').hidden))) throw new Error('the note went while the clock was held');
@@ -39,7 +39,7 @@ async function solo(browser, url, label, opts) {
         // #1907: after the press the hurry is on: the note says so and is no button (there is nothing left to skip to); it is gone, or a hero's words, once a hero is up. The monsters' turns may all be over already.
         const hurried = await page.evaluate(() => { const n = document.getElementById('wait-note'); return n.hidden ? null : { text: n.textContent, disabled: n.disabled, skip: n.classList.contains('skip') }; });
         if (hurried && /^Skipping/.test(hurried.text) && (hurried.text !== "Skipping the monsters' turns" || !hurried.disabled || hurried.skip)) throw new Error(`the note during the hurry: ${JSON.stringify(hurried)}`);
-        if (hurried && !/^Skipping/.test(hurried.text) && !/tap to skip$/.test(hurried.text)) throw new Error(`the note after the press says: ${JSON.stringify(hurried)}`);
+        if (hurried && !/^Skipping/.test(hurried.text) && !/tap to hurry$/.test(hurried.text)) throw new Error(`the note after the press says: ${JSON.stringify(hurried)}`);
         await wait(page, () => { const h = window.hextable, e = h.state.encounter, cur = e?.order[e.turn]?.id, n = document.getElementById('wait-note'); return !e || (['fighter', 'rogue', 'cleric', 'wizard'].includes(cur) && !h.timeline.busy() && (n.hidden || /^Your turn/.test(n.textContent))); }, null, 20000)
           .catch(async (err) => { throw new Error(`once a hero is up the note should be gone or a hero's words; ${err.message}: ${JSON.stringify(await page.evaluate(() => ({ note: document.getElementById('wait-note').hidden ? null : document.getElementById('wait-note').textContent, busy: window.hextable.timeline.busy() })))}`); });
       });
