@@ -13,6 +13,8 @@
 .rc-banner h3 { margin-top: 8px; }
 .rc-warn { border-left: 3px solid var(--accent); padding-left: 8px; margin: 6px 0; font-size: 13px; font-weight: 600; }
 .rc-warn p { margin: 2px 0; }
+#rc-why { display: block; width: 100%; text-align: left; margin: 6px 0; border-color: var(--accent); }
+#rc-why[hidden] { display: none; }
 .rc-choices { display: grid; gap: 2px; }
 .rc-choices label, .rc-tick { display: flex; gap: 8px; align-items: center; min-height: 44px; }
 .rc-limit, .rc-note { display: grid; gap: 2px; margin: 4px 0 8px; }
