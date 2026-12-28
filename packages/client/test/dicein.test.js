@@ -174,6 +174,8 @@ test('the DM\'s card for entered dice: Accept, the game\'s dice, Ask again', () 
   di.refresh();
   for (const what of ['data-do="accept"', 'data-do="game"', 'data-do="again"', '<b>14</b>', 'rolled at the table, typed']) assert.ok(box.innerHTML.includes(what), what);
   assert.doesNotMatch(box.innerHTML, /data-face/);
+  assert.match(box.innerHTML, /Total 19\./);
+  assert.equal(D.totalWords({ parts: [d(2, 20)], keep: 'low', bonus: 5, answer: { faces: [14, 3] } }, { name: 'Goblin', ac: 15 }), 'Total 8 against Goblin, AC 15 (cover not counted).');
 });
 
 test('the DM\'s Undo says what it takes back; a player whose roll is taken back is told', async () => {

@@ -61,6 +61,15 @@ export function rollWords(q) {
   });
   return `Roll ${bits.join(' ')}${q.bonus ? ` ${signedWords(q.bonus)}` : ''}.${q.crit ? ' Critical hit: the dice are doubled.' : ''}`;
 }
+// #2244: what the faces sent come to, and for an attack what against: the DM who accepts a roll may know both. The AC is the creature's own; cover is the engine's to count.
+export function totalWords(q, against) {
+  let i = 0, total = q.bonus ?? 0;
+  for (const [k, p] of (q.parts ?? []).entries()) {
+    const faces = q.answer.faces.slice(i, i += p.n);
+    total += (p.neg ? -1 : 1) * (paired(q, p, k) ? Math[q.keep === 'high' ? 'max' : 'min'](...faces) : faces.reduce((a, b) => a + b, 0));
+  }
+  return `Total ${total}${against ? ` against ${against.name}, AC ${against.ac} (cover not counted)` : ''}.`;
+}
 export const bonusWords = (q) => (q.bonus ? `The game ${q.bonus < 0 ? `takes off ${-q.bonus}` : `adds +${q.bonus}`} itself. Enter only what the dice show.` : 'Enter only what the dice show. The game does the sums.');
 export const partCaption = (q, p, i) => (paired(q, p, i) ? `two d20s, the ${q.keep === 'high' ? 'higher' : 'lower'} counts` : `${p.n}d${p.sides}${p.name ? ` ${p.name}` : ''}${p.neg ? ' (taken off)' : ''}`);
 // The pad's keys for a die: one key to a face, so a die is one tap. A larger die (a d100) is typed digit by digit: null.
@@ -244,7 +253,7 @@ export function initDiceIn(ctx) {
     if (form === 'check') {
       const faces = dieSlots(q.parts).map((s, i) => `<span class="di-sent"><small>d${s.sides}${s.name ? ` ${esc(s.name)}` : ''}${s.neg ? ' (taken off)' : ''}</small><b>${esc(q.answer.faces[i])}</b></span>`).join('');
       return card('di-check', q, `<p id="di-why" class="di-why">${esc(rollWords(q))}</p>${soFar(q)}
-        <p class="di-note">Sent, ${esc(rolledWords({ from: q.answer.from }))}:</p><div class="di-faces">${faces}</div>`,
+        <p class="di-note">Sent, ${esc(rolledWords({ from: q.answer.from }))}:</p><div class="di-faces">${faces}</div><p class="di-total">${esc(totalWords(q, q.rollKind === 'attack' && q.against ? ctx.against?.(q.against) : null))}</p>`,
       `<button type="button" class="di-main" data-do="accept"${sent ? ' disabled' : ''}>Accept</button><div class="di-row"><button type="button" class="di-redo" data-do="again"${sent ? ' disabled' : ''}>Ask again<small>a wrong die</small></button><button type="button" data-do="game"${sent ? ' disabled' : ''}>Use the game's dice</button></div>${undoButton(q)}`);
     }
     const desk = q.desk ? `<p class="di-note">${ctx.solo?.() ? '' : esc(ownerNow(q) ? `You are answering for ${who(q)}. Enter what their dice show.` : 'Only you see this question.')}</p>` : '';
@@ -262,11 +271,18 @@ export function initDiceIn(ctx) {
     document.body.classList.toggle('rp-open', up);
     document.body.classList.toggle('rp-compact', up);
   }
+  // #2244: the DM's bar stands where the page's own question stands (the module's scene card, "Not yet"): how much of the foot it takes, for that card to stand above it.
+  function barRoom() {
+    const r = box.hidden || !isDM() ? null : box.querySelector('.di-bar')?.getBoundingClientRect?.();
+    document.body.classList.toggle('di-barred', !!r);
+    if (r) document.body.style?.setProperty('--di-bar-room', `${Math.round(innerHeight - r.top)}px`);
+  }
   function close() {
     hold();
     box.hidden = true; box.textContent = ''; key = entryKey = form = ''; entry = null; sent = false; error = ''; clearTimeout(typeTimer);
     if (broughtFor) { broughtFor = ''; ctx.bring?.(null); }
     mark(false);
+    barRoom();
   }
 
   // How much of the foot of the screen the card (and, on a phone, the dock under it) takes, so that the map's middle is the clear part above.
@@ -302,6 +318,7 @@ export function initDiceIn(ctx) {
     const body = box.querySelector('.di-body'); if (body) body.scrollTop = scrolled;
     if (was) { const sel = ['face', 'slot', 'digit', 'do'].find((a) => was[a] !== undefined); if (sel) box.querySelector(`[data-${sel}="${CSS.escape(was[sel])}"]`)?.focus({ preventScroll: true }); }
     mark(!q.desk);
+    barRoom();
     if (form !== 'bar') ctx.hush?.();
     const at = q.against ?? q.roller, spot = `${k}|${form}`;
     if (form === 'pad' && spot !== broughtFor) { broughtFor = spot; ctx.bring?.(state()?.entities?.[at]?.pos ? at : q.roller, cardInset()); }

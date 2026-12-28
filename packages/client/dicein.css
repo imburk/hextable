@@ -78,3 +78,8 @@
 #toast.di-tap { pointer-events: auto; cursor: pointer; min-height: 44px; text-decoration: underline; }
 #c-dice { display: block; width: 100%; min-height: 44px; margin: 4px 0; font-size: 14px; font-weight: 600; }
 #c-dice[hidden] { display: none; }
+#di .di-total { margin: 4px 0; font-size: 16px; font-weight: 700; }
+/* #2244: the page's own question (the module's scene card, the fight's) stands above the DM's bar, its "Not yet" clear. */
+body.di-barred .ap-ask { bottom: calc((var(--di-bar-room) + 8px) / var(--ui, 1)); }
+/* #2244: the DM's line on a phone: the words over the buttons, which say what Undo takes back. */
+@media (max-width: 599px) { #di .di-bar { flex-wrap: wrap; } #di .di-bar-text { flex-basis: calc(100% - 90px); } #di .di-bar button { flex: 1 1 140px; } }

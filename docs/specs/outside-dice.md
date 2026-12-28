@@ -1123,6 +1123,11 @@ Throws and initiative join it with O1b and O1c. A solo game is asked off or on o
 
 Left open: DEBT T480.
 
+**After the first play (#2244).** While the rule is on, the head of the character's page has a button to the ticks, and the message that it was turned on is tapped to reach
+them. The DM's Undo says what it takes back ("the last roll", "the whole attack", "what was sent"), and the player whose card it withdraws or moves back is told the DM took
+the roll back. On held dice **Ask again** stands first, and the card shows the total and, for an attack, the target's AC (cover not counted). The page's own question (a
+module's scene card) stands above the DM's line.
+
 ## What stays manual
 
 - Rolls the engine does not make: whatever a `manual` event hands the DM, a
