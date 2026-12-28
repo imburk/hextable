@@ -235,3 +235,32 @@ test('a ladder remembered but out of view is sent with no way it leads, so that 
   assert.ok(far, 'the rungs are remembered');
   assert.deepEqual([far.to, far.leads], [undefined, undefined]);
 });
+
+// #2248: a map may hold two things for one stair, one drawn at each end, each coming out beside the other's foot. To the same place the same way is one row, with the name that says more.
+test('#2248: two things for one stair are one row, named for the way taken; two that go to different places stay two', () => {
+  const made = (far) => {
+    const s = game();
+    s.map.levels.find((l) => l.id === 'cellar').tiles['5,2'] = { t: 'stone' };
+    s.map.objects = [
+      { id: 'from-above', def: 'ladder', name: 'Stair down to the vault', level: 'ground', at: { q: 2, r: 2 }, state: 'there', to: { q: 3, r: 2, z: -20 } },
+      { id: 'from-below', def: 'ladder', name: 'Stair up to the yard', level: 'cellar', at: { q: 3, r: far }, state: 'there', to: { q: 1, r: 2, z: 0 } }];
+    return s;
+  };
+  const at = (s, pos) => { s.entities.fighter.pos = pos; return climbRows(s, s.entities.fighter); };
+  // At the foot: one row, up, named for the way up, and the engine takes it.
+  let s = made(3);
+  const up = at(s, { q: 3, r: 2, z: -20 });
+  assert.deepEqual(up.map((r) => [r.label, r.sub.split(' · ').slice(0, 2).join(' · ')]), [['Take the stair', 'Stair up to the yard · Up 20 ft']]);
+  ok(apply(s, up[0].send, DM));
+  assert.equal(s.entities.fighter.pos.z, 0);
+  // At the head: one row, down.
+  s = made(3);
+  const down = at(s, { q: 2, r: 2, z: 0 });
+  assert.equal(down.length, 1);
+  assert.match(down[0].sub, /^Stair down to the vault · Down 20 ft/);
+  // Coming out two hexes apart is another place: two rows.
+  s = made(2);
+  s.map.objects[1].at = { q: 5, r: 2 };
+  s.map.objects[1].to = { q: 3, r: 2, z: 0 };
+  assert.equal(at(s, { q: 2, r: 2, z: 0 }).length, 2);
+});
