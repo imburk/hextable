@@ -8,7 +8,7 @@
 // The DM's Edit mode (Decision 13; stage W9b) is `ed` below: a tap drops a pin, a drag moves one, and the card is a form. It sends `atlasEdit`, and `worldFile` writes the atlas out.
 // One screen, one card: the map, and a card (a sheet at the bottom of a phone, a column on a wide screen) for the pin, the group or the way tapped. With nothing tapped the card says where the party is and what can be done from there.
 import { apply, fightChoices } from './shared/engine.js';
-import { overlayOf, using } from './shared/content/registry.js';
+import { loadPack, overlayOf, using } from './shared/content/registry.js';
 import { leftFor, parkedOf, ROAD } from './shared/places.js';
 import { routeMiles } from './shared/travelrules.js';
 import { NAV_SCALES, ROUTE_MODES, TRAVEL_TERRAIN, worldFile, WORLD_LIMITS } from './shared/worldpack.js';
@@ -42,6 +42,8 @@ async function fitPicture(file, limit) {
   throw new Error('That picture is too big to keep, even shrunk.');
 }
 
+// What an export's packs are lent as: a characters' pack with its guest mark, for it may share its id with one of the table's own.
+export const savedLends = (packs = []) => overlayOf(packs.map((p) => (p.guest ? loadPack(p.data, { guest: true }).pack ?? p.data : p.data)));
 export function initAtlas({ state, isDM, act, busy = () => false, toast, transport, mine, setting, closeMenu = () => {}, toStart = () => {}, drawing = null }) {
   const S = () => state(), T = () => transport();
   let shown = false, at = null, view = null;                 // the screen is up; the atlas as last read; the navigation map looked at
@@ -494,7 +496,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   // The pack and what was drawn, together as a new world file, from what the table exports.
   async function saveAtlas() {
     const t = await T().export(), files = Object.fromEntries((t.assets ?? []).map((a) => [a.record.id, { data: a.data, name: a.record.name }]));
-    const r = using(overlayOf((t.packs ?? []).map((p) => p.data)), () => worldFile(t.state, t.world, files));      // its encounter tables may name the table's own monsters
+    const r = using(savedLends(t.packs), () => worldFile(t.state, t.world, files));      // its encounter tables may name the table's own monsters
     if (!r.ok) return { wrong: `The atlas could not be saved. ${r.problems.slice(0, 4).join(' ')}` };
     const url = URL.createObjectURL(new Blob([JSON.stringify(r.pack)], { type: 'application/json' })), a = Object.assign(document.createElement('a'), { href: url, download: `${r.pack.world.id}.hextable-world.json` });
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
