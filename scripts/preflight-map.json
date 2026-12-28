@@ -2367,6 +2367,9 @@
       "packages/client/popout.css",
       "packages/client/popout-panels.js",
       "packages/client/tracker.js",
+      "packages/client/logview.js",
+      "packages/client/dice.js",
+      "packages/client/sheetpage.js",
       "packages/client/index.html",
       "scripts/smoke/popout.mjs"
     ],
@@ -2377,8 +2380,8 @@
       "packages/client/test/asking.test.js"
     ],
     "smoke": [
-      "windows"
+      "popout"
     ],
-    "why": "#2278: the pop-out turn order draws tracker.js in a page of its own, which may load nothing of the game (popout.test.js follows its imports); popout.mjs, run with `windows`, opens it from its button"
+    "why": "#2278, #2279: the pop-out windows draw tracker.js, logview.js and dice.js in pages of their own, which may load nothing of the game (popout.test.js follows their imports); the popout smoke pass opens them from their buttons, solo and at a table"
   }
 ]
