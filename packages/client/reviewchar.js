@@ -231,14 +231,16 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
   return {
     pick, send, result, drawMine,
     // My offer while the DM has not answered, for the in-game line ('' when the name is not known).
-    waiting: () => (mine?.status === 'waiting' ? { name: mine.name } : null),
+    waiting: () => (mine?.status === 'waiting' ? { name: mine.name, report: mine.report } : null),
+    ownReport: () => ownList(),
     open(userId) { open = userId; error = ''; drawn = ''; drawReview(); if (open) show(review); },
     // A new lobby frame: redraw the review only if its offer changed, and close it if the offer is gone.
     lobby() { if (open && JSON.stringify(offers().find((x) => x.userId === open)) !== drawn) drawReview(); },
     // The server refused something while an offer or a review was in hand: say it there. True when it was said.
     refused(text) {
       if (open && Date.now() - answered < 5000) { answered = 0; error = String(text); drawReview(); return true; }
-      if (inFlight) { problem = String(text); inFlight = false; sent = null; drawMine(); return true; }       // what was offered before still stands, under its own name
+      // What was offered before still stands, under its own name. A player already at the table is not on the waiting card, so the app's own notice says it (false).
+      if (inFlight) { problem = String(text); inFlight = false; sent = null; drawMine(); return !document.getElementById('lobby').hidden; }
       return false;
     },
     // Another table, or back to the lobby: nothing of the last one is kept.

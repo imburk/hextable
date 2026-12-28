@@ -310,3 +310,18 @@ test("an answer names the offer it saw: one replaced since is refused, and the D
   w.dm.say({ t: "offerResult", userId: pat.id, file: w.dm.last("lobby").offers[0].file, ok: true, ack: true });
   assert.ok(Object.values(w.t.state.entities).some((e) => e.name === "Zorblax"));
 });
+
+test("a seated player offers as a joining one does, and hears the DM's answer on coming back if they were away", () => {
+  const w = world(), pat = w.join("Pat", true), sam = w.join("Sam", true);
+  const { token } = pat.last("welcome"), code = pat.last("welcome").code;
+  pat.say({ t: "offer", character: rich() });
+  assert.equal(pat.last("offerResult").status, "waiting");
+  assert.ok(pat.last("offerResult").report.some((d) => d.key === "customs:coins"), "customs, as for a joining player");
+  pat.leave();
+  const n = sam.got.length;
+  w.dm.say({ t: "offerResult", userId: pat.id, file: named(rich()), ok: false, note: "Too shiny" });
+  assert.doesNotMatch(JSON.stringify(sam.got.slice(n)), /Zorblax|Too shiny|offerResult/);
+  const back = () => { const got = []; w.tables.connect({ send: (m) => got.push(m) }).receive({ t: "resume", code, token }); return got.filter((m) => m.t === "offerResult"); };
+  assert.deepEqual(back().map((m) => [m.status, m.note]), [["refused", "Too shiny"]]);
+  assert.deepEqual(back(), [], "told once");
+});

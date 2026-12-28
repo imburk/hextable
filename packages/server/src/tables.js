@@ -1025,6 +1025,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // A player's frame holds a whole character file only while the table takes them (index.js, `frameMax`).
   const frames = (t) => { for (const m of t.members) if (m.role === "player") for (const c of conns(m)) c.frameMax?.(takesOffers(t) ? OFFER_FRAME_BYTES : 0); };
   const waiting = (m) => ({ t: "offerResult", status: "waiting", report: told(m.offer) });
+  // The DM's answer to an offer, told to its owner: now, or (nobody of theirs connected) kept on the member for when they are back.
+  const answered = (m, msg) => { if (!online.has(m.id)) m.answer = msg; tell(m, msg); };
 
   function connect(conn) {
     let table = null, me = null;
@@ -1047,6 +1049,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       timeDice(t);              // a table read in again has no clock until somebody sits down: a full wait from then
       if (m.role === "player") conn.frameMax?.(takesOffers(t) ? OFFER_FRAME_BYTES : 0);
       if (m.offer) conn.send(waiting(m));
+      if (m.answer) { conn.send(m.answer); delete m.answer; save(t); }     // what the DM answered while its owner was away
       if (m.approved) {
         sendPacks(t, m, conn);
         sendFull(t, m, conn);
@@ -1421,6 +1424,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
           if (full()) return tell(m, { t: "error", error: "The DM can't take an offer right now." });
           try { offer.own = ownReport(file, offer.history); } catch { return tell(m, { t: "error", error: "That character could not be checked." }); }
           m.offer = offer;
+          delete m.answer;
           save(t);
           tell(m, waiting(m));
           lobby(t, true);
@@ -1451,8 +1455,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (msg.ok !== true) {
           const report = told(o);
           delete m.offer;
+          answered(m, { t: "offerResult", status: "refused", report, note: note || "The DM declined this character." });
           save(t);
-          tell(m, { t: "offerResult", status: "refused", report, note: note || "The DM declined this character." });
           return lobby(t, true);
         }
         if (!takesOffers(t)) return error("This table is set to new characters only.");
@@ -1479,10 +1483,12 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         delete m.offer;
         latestOffer.delete(m);      // one still being verified is dropped: the player now has a character
         touch(t);
+        const answer = { t: "offerResult", status: copy.adjustments.length ? "changed" : "accepted", report: own, ...(parked.length && { parked }), ...(note && { note }) };
+        if (!online.has(m.id)) m.answer = answer;
         save(t);
         tellUndo(t);
         broadcast(t, res.events);
-        tell(m, { t: "offerResult", status: copy.adjustments.length ? "changed" : "accepted", report: own, ...(parked.length && { parked }), ...(note && { note }) });
+        tell(m, answer);
         if (!m.approved) handlers.approve({ userId: m.id, ok: true });
         else lobby(t, true);
       },

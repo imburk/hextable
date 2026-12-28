@@ -128,7 +128,7 @@ import { dmArmourLine } from './buildparts.js';
 import { dmLine, tableRule } from './shared/scores.js';
 import { initTableControls, loadStock, importLine, gridWords, aimedWords, settingChangeWords, regionAbove, WAITS_WORDS } from './tablecontrols.js';
 import { initReviewChar, offerLine } from './reviewchar.js';
-import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames } from './mycharacters.js';
+import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames, makeFile } from './mycharacters.js';
 import { itemName, levelOf } from './shared/derive.js';
 import { levelOfPos, onLevelShown } from './floors.js';
 import { breathView } from './breath.js';
@@ -2176,7 +2176,6 @@ function renderPick() {
   if (hasChar && pickMenu >= 0) { const was = pickMenu; pickMenu = -1; if (was === menuCloses && D.arc) D.close(false); }
   const free = !S || T.solo || isDM() || hasChar ? [] : Object.values(S.entities).filter((x) => x.kind === 'pc' && !x.owner && !x.dead);
   const bring = !!S && !T.solo && !isDM() && !hasChar && (S.settings.characters ?? 'own-trusted') !== 'new';      // #757: a table that takes characters people bring
-  if (hasChar || !S) offerForget();
   const rows = pickList(free, !!S && !T.solo && !isDM() && !hasChar);
   box.hidden = !rows && !bring;
   // #1737: a section that is not shown says nothing either, so no read of the page still says "Pick who you play" to a player who has a hero.
@@ -2190,33 +2189,22 @@ function renderPick() {
   pickSeen.clear(); for (const x of free) pickSeen.add(x.id);
   if (fresh.length && !D.isOpen) { D.open(); pickMenu = menuCloses; }
 }
-// Bring a character (#757): "Bring a character" opens My characters (or the build sheet) to choose or make a sheet, which is sent as `offer`. The player is not told
-// when the DM declines (the engine tells only the DM: DEBT D-bring), so what they see is "Waiting for the DM" until the DM admits it (they then have a character, and
-// this goes) or they offer another. A refusal of the offer itself (a level, a table that takes none) is the toast, and the waiting goes.
-let offerSent = null;
-const offerKey = () => `hextable.offered.${T?.you?.code ?? ''}.${T?.you?.userId}`;
-function offerWaiting() {
-  if (!T?.you) return null;
-  if (offerSent?.key === offerKey()) return offerSent;
-  try { const w = JSON.parse(sessionStorage.getItem(offerKey())); return w && typeof w.name === 'string' ? w : null; } catch { return null; }
-}
-function offerForget() { const k = T?.you ? offerKey() : null; offerSent = null; if (k) try { sessionStorage.removeItem(k); } catch { /* storage unavailable */ } }
-function bringOffer(sheet) {
-  offerSent = { key: offerKey(), name: String(sheet.name ?? ''), level: levelOf(sheet), cls: classNames(sheet), at: Date.now() };
-  try { sessionStorage.setItem(offerKey(), JSON.stringify(offerSent)); } catch { /* storage unavailable */ }
-  act({ type: 'offer', sheet });
+// Bring a character (#757, #2264): "Bring a character" opens My characters (or the build sheet) to choose or make a character, whose whole file goes to the table server
+// as a joining player's does (reviewchar.js, `offer`): the server makes the report, and this player is told what the DM answers. The engine's own `offer` action is no
+// longer sent from here; a saved game that holds one still shows it to the DM (`offerRows`).
+function bringOffer(sheet, file = makeFile(sheet)) {
+  RC.send({ text: JSON.stringify(file), name: String(sheet.name ?? '') });
   renderPick(); D.open();
 }
 function bringHtml(on) {
-  const box = $('pick-bring'), sent = on ? RC.waiting() : null, w = on && !sent ? offerWaiting() : null, r = on ? S.settings.level : null;
+  const box = $('pick-bring'), sent = on ? RC.waiting() : null, r = on ? S.settings.level : null;
   box.hidden = !on;
   const range = r && Number.isInteger(r.min) && Number.isInteger(r.max) ? (r.min === r.max ? `level ${r.min}` : `levels ${r.min} to ${r.max}`) : '';
   const html = !on ? '' : sent
-    ? `<p class="bring-text" id="bring-wait" role="status"><b>Waiting for the DM</b> to read ${esc(sent.name || 'your character')}.</p>`
-    : w
-    ? `<p class="bring-text" id="bring-wait" role="status"><b>Waiting for the DM</b> to read ${esc(w.name)}, level ${esc(w.level)} ${esc(w.cls)}.</p><button type="button" id="bring-again" data-bring>Offer a different character</button>`
+    ? `<p class="bring-text" id="bring-wait" role="status"><b>Waiting for the DM</b> to read ${esc(sent.name || 'your character')}.</p><button type="button" id="bring-again" data-bring>Offer a different character</button>`
     : `<button type="button" id="bring-open" data-bring>Bring a character</button><p class="bring-text">From My characters on this device, or built now. The DM reads it and lets it in or not.${range ? ` This adventure is for ${esc(range)}.` : ''}</p>`;
-  if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
+  const sig = `${html}${JSON.stringify(sent?.report ?? null)}`;
+  if (box.dataset.sig !== sig) { box.dataset.sig = sig; box.innerHTML = html; const report = sent && RC.ownReport(); if (report) box.append(report); }       // the report on their own file, as the waiting card shows it
 }
 // Dead: the character's page says so, with the way to what happened.
 function deadLine(e) {
@@ -4638,7 +4626,6 @@ function start(transport, map = null) {
     if (!T.you) pendingModule = null;
     if (confirming) { confirming = 0; aimRefusal = String(msg).replace(/\.?$/, '.'); if (S) refresh(); }       // #750: a refused confirm changes nothing: the choices stay, with the reason
     if (aiSent && S && current(S) === aiSent && !expired) { const id = aiSent; aiSent = null; act({ type: 'endTurn', actor: id }); }
-    if (offerSent && Date.now() - offerSent.at < 5000) { offerForget(); if (S) renderPick(); }      // the offer itself was refused: nothing is waiting
     if (TC.refused() && S && isDM()) renderDM();       // #2016: the desk's own controls go back to the table's values too
     WT.refused(msg); OS.refused(msg); KB.refused(); CLS.refused(msg); DF.refused(msg); CC.refused(msg); SC.refused(); RP.refused(msg); DI.refused(msg); QE.refused(msg); UC.refused();
     if (!T.solo && !T.you && !expired) {                // refused before a seat: nothing is open, so the lobby is as it was (a desk's refusals come this way)

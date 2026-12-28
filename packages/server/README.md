@@ -260,7 +260,7 @@ an older offer (or none) is refused in words, nothing changes and the DM is sent
 allowed, by report key; the rest are denied) is kept; `ok:false` declines; `ok:true` sends the engine `admit`, lets a waiting
 member in and gives them the character. `choices`, `coins` (copper) and `hold` are `compat.js` `playingCopy`'s. The offerer
 is sent `status` `accepted`, `changed` or `refused`, with `note` (80 letters) and, when something of their file was not brought in,
-`parked: [{kind,name} | {kind:"coins",coins}]`. No other player is sent anything of an offer.
+`parked: [{kind,name} | {kind:"coins",coins}]`. An owner who is away is sent the answer when they next sit down. No other player is sent anything of an offer.
 Admitting with a homebrew piece allowed is refused: the guest store is not built.
 
 Scenes are ordinary actions too (`scene`, `endScene`, `sceneNpc`, `say`, `askCheck`,

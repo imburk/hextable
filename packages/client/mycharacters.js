@@ -298,12 +298,12 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
   function keepAndOffer(sheet) {
     const bad = sheetProblems(sheet)[0];
     if (bad) return `This sheet cannot be played here: ${bad}`;
+    const file = makeFile(sheet, { how: 'imported-fgxml' });
     if (list.length < LIMITS.saved) {
-      const r = addFile(list, makeFile(sheet, { how: 'imported-fgxml' }));
-      if (!commit(r)) return msg;
+      if (!commit(addFile(list, file))) return msg;
       drawParty();
     }
-    offer(sheet);
+    offer(sheet, file);
     return '';
   }
   // With no table (#1943): the same importer, and the character lands in the list as one made here does; nothing is offered.
@@ -348,7 +348,7 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
         : el('strong', { text: f.sheet.name });
       return el('li', { class: 'mc-row', 'data-cid': f.cid }, title, el('small', { class: 'note', text: levelLine(f) }), scoresLine(f.sheet) ? el('small', { class: 'note mc-scores', text: `Scores: ${scoresLine(f.sheet)}` }) : null, bad(f) ? el('small', { class: 'note mc-bad', text: `Cannot be played: ${bad(f)}` }) : null, levelMeter(el, f),
         el('div', { class: 'row' },
-          ...(chooser ? [b('offer', 'Offer to the DM', () => offer(f.sheet), bad(f) ? `Cannot be played: ${bad(f)}` : '')] : []),
+          ...(chooser ? [b('offer', 'Offer to the DM', () => offer(f.sheet, f), bad(f) ? `Cannot be played: ${bad(f)}` : '')] : []),
           b('edit', 'Edit', () => openBuild({ mode: 'mine', sheet: f.sheet, cid: f.cid, trail: [chooser ? 'Bring a character' : ROOT, 'Characters', `Edit ${f.sheet.name}`], onSave: (sheet) => { const r = editFile(list, f.cid, sheet); if (!commit(r)) return msg; msg = `${sheet.name} was saved.`; notes = []; drawParty(); drawManager(); return ''; } }), edit),
           b('rename', 'Rename', () => { renaming = f.cid; drawManager(); panel.querySelector('.mc-rename input')?.focus(); }),
           b('dup', 'Duplicate', () => { if (commit(duplicateFile(list, f.cid))) { msg = `A copy of ${f.sheet.name} was made.`; notes = []; } drawParty(); drawManager(); }, list.length >= LIMITS.saved ? full() : ''),
@@ -359,7 +359,7 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
       if (chooser && list.length >= LIMITS.saved) { offer(sheet); return ''; }
       const r = addFile(list, makeFile(sheet, { how: 'built' })); if (!commit(r)) return msg;
       msg = `${sheet.name} was saved.`; notes = []; drawParty();
-      if (chooser) offer(sheet); else drawManager();
+      if (chooser) offer(sheet, list.at(-1)); else drawManager();
       return ''; } }) });
     const imp = el('button', { type: 'button', id: 'mc-import', text: 'Import a file', disabled: list.length >= LIMITS.saved, onclick: () => fileInput.click() });
     const fg = FG.button('Import a Fantasy Grounds file', { use: chooser ? keepAndOffer : keepOnly, offer: !!chooser });
@@ -372,8 +372,8 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
       el('div', { id: 'mc-msg', role: 'status', 'aria-live': 'polite' }, msg ? el('p', { text: msg }) : null, notes.length ? el('ul', {}, ...notes.map((n) => el('li', { text: n }))) : null),
       list.length ? el('ul', { class: 'mc-list', id: 'mc-list' }, ...list.map(row)) : el('p', { class: 'note', id: 'mc-empty', text: 'Nothing here yet. Make a character with New character, or import a character file.' })].filter(Boolean));
   }
-  // Hand the sheet to whoever opened the screen to choose, and close it.
-  function offer(sheet) { const go = chooser; chooser = null; panel.hidden = true; go?.(structuredClone(sheet)); }
+  // Hand the sheet, and the file it is in, to whoever opened the screen to choose, and close it.
+  function offer(sheet, file = makeFile(sheet)) { const go = chooser; chooser = null; panel.hidden = true; go?.(structuredClone(sheet), structuredClone(file)); }
   function openManager() { msg = ''; notes = []; renaming = null; drawManager(); panel.hidden = false; panel.scrollTop = 0; $('mc-close').focus({ preventScroll: true }); }
   $('lobby-mychars').onclick = () => { msg = ''; notes = []; renaming = null; drawManager(); panel.hidden = false; panel.scrollTop = 0; $('mc-close').focus({ preventScroll: true }); };
 
@@ -392,7 +392,7 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
     // The party the lobby has chosen, for newGame: { party, problems }.
     party: () => buildParty(shown(), list),
     list: () => list,
-    // At a table: open My characters to choose a sheet (or build one); `onOffer(sheet)` is called with it, and the screen closes.
+    // At a table: open My characters to choose a sheet (or build one); `onOffer(sheet, file)` is called with it, and the screen closes.
     bring: (onOffer) => { chooser = onOffer; openManager(); },
     refresh: () => { drawParty(); },
     // Start over: the party goes back to the usual starters and the device forgets the one it remembered.
