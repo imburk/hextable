@@ -47,6 +47,10 @@ export function documentOf(data, dm) {
   return doc;
 }
 
+// The monsters of the guest packs this page holds: a character's companions, which the DM's spawn list does not offer (homebrew.md, Decision 4).
+const BROUGHT = new Set();
+export const broughtMonster = (id) => BROUGHT.has(id);
+
 // ---------- the store ----------
 // `ask(id)` sends `{t:'packData', id}`; `changed()` is called when the installed overlay changed; `isDM()` says whose data this is.
 export function createPackStore({ ask, changed = () => {}, isDM = () => false, now = () => Date.now() }) {
@@ -72,6 +76,8 @@ export function createPackStore({ ask, changed = () => {}, isDM = () => false, n
         else trouble.set(p.hash, r.problems[0] ?? 'The pack could not be loaded.');
       } else if (!asked.has(p.hash)) { asked.set(p.hash, now()); ask(p.id, p.guest); }
     }
+    BROUGHT.clear();
+    for (const p of list) if (p.guest) for (const e of built.get(p.hash)?.doc.monsters ?? []) BROUGHT.add(e.id);
     // the overlay is what the list names, has switched on (B15) and the page has, in the list's order
     const have = list.filter((p) => on(p) && built.has(p.hash));
     const want = have.map((p) => p.hash).join(',');
@@ -114,6 +120,7 @@ export function createPackStore({ ask, changed = () => {}, isDM = () => false, n
     },
     // Everything is let go: the table is left (or a new one is started).
     clear() {
+      BROUGHT.clear();
       list = []; retried.clear(); data.clear(); built.clear(); asked.clear(); trouble.clear(); info = { dropped: [], changed: null, off: false, notice: '' };
       if (overlay) { try { uninstall(overlay); } catch (err) { console.warn(err); } overlay = null; }
       key = '';

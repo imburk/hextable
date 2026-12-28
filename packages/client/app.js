@@ -99,7 +99,7 @@ import { middleOf, outlines } from './shopareas.js';
 import { initAdventurePanel } from './adventurepanel.js';
 import { hostMill, initMill, millAt, soloMill } from './millstart.js';       // #2112: The Flooded Mill in one tap, and its guide for one player
 import { initTodo, waitingWords } from './todo.js';
-import { initPacks } from './packmanager.js';
+import { broughtMonster, initPacks } from './packmanager.js';
 import { initHomebrew } from './homebrew.js';
 import { itemForm } from './homebrewitem.js';
 import { monsterForm } from './homebrewmonster.js';
@@ -4176,7 +4176,7 @@ $('dm-new').onclick = newWorld;
 // A player's page is never given one, and the DM's drawer is not theirs.
 // A search box, a CR filter and a "recent" row sit above the buttons (spawnfind.js, #673); the recent list is kept per table on this device.
 const FIND = initSpawnFind({ list: $('dm-spawn'), store: prefs, key: () => `hextable.recent.monsters.${T?.you?.code ?? 'solo'}`, pick: (id, name) => { closeDM(); setMode({ kind: 'spawn', monster: id, name }); } });
-function buildSpawn() { FIND.set(Object.entries(MONSTERS), CONTENT.monsters); }
+function buildSpawn() { FIND.set(Object.entries(MONSTERS).filter(([id]) => !broughtMonster(id)), CONTENT.monsters); }
 buildSpawn();
 // DM tools > Creatures is seven bars (#1735). DM tools is one page with one scroll (#2021): a bar opens or shuts its own section in place, any number at once (the
 // colour band and indent of what sits under a section are in style.css). The ways in that name a section open it and bring it to the top: "Give a character" (Who plays whom) and Setup's row of the same name.

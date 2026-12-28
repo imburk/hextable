@@ -266,7 +266,8 @@ is sent `status` `accepted`, `changed` or `refused` (where the table's own subcl
 Every `offerResult` to its owner carries `name`, the name in the offer it answers. An offer whose owner gets a hero another way (a claim, the DM's gift, an undo)
 is let go: `status: "dropped"`, and its place is free. A player with an older engine `offer` (a saved game) has it declined by the server when this offer is kept;
 nobody is sent that `declined`, live or in `history`. No other player is sent anything of an offer.
-Admitting with a homebrew piece allowed is refused: the guest store is not built.
+**Allow** (B8): with `ok:true`, the allowed rows' pieces are judged again from the offered file and added to the table's guest store before the character is
+admitted; a refusal takes them out again. A piece that needs one not allowed is not let in.
 
 Scenes are ordinary actions too (`scene`, `endScene`, `sceneNpc`, `say`, `askCheck`,
 `sceneChronicle`; their shapes are below). For a `say`, the server overwrites `userName` with the
@@ -317,7 +318,11 @@ as an action: it is refused, and the server keeps `state.packs` in step with the
   sitting down until the DM next changes a pack; the table plays without them and `state.packs` is set to what is installed. One table's bad file does not
   stop the server or another table.
 - A handler that throws costs that message an error frame (`The server could not handle that message.`) and a log line with the stack; the socket and the process carry on.
-- `export` carries `packs` (`[{id, version, hash, data}]`) beside `state`; a switched-off pack has `enabled: false`, and a table whose
+- **The guest store** (#2258; `docs/specs/homebrew.md`, Decision 4). `table.packs` also holds the homebrew the DM allowed from characters, each record marked
+  `guest: {from, companions}`; such a record may have the id of one of the table's own, does not count among the four and is not named in `state.packs`. In
+  `packs` and `packData` it has `guest: true` (the DM's `packs` also `from`); `packData`, `remove` and `switch` take `guest: true` to mean it. Players are sent
+  it as any pack (never its monsters). An action that would make one of its monsters for anyone but the character it came with is refused and changes nothing.
+- `export` carries `packs` (`[{id, version, hash, data}]`, a guest's with `guest`) beside `state`; a switched-off pack has `enabled: false`, and a table whose
   Homebrew setting is off has `homebrew: false` beside them. A saved table opened as a new one keeps both.
 - **Switches (#2206, B15).** `{t:"pack", op:"switch", id, on}` switches one pack; `{t:"pack", op:"homebrew", on}` the table's Homebrew
   setting, over all packs (off with none; on when the first pack is added). The DM only; `on` is `true` or `false`. A pack that is off, and

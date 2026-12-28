@@ -14,7 +14,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 // a small stand-in for the page: enough of a node to see what text and which classes the manager builds
 globalThis.document = { createElement: (tag) => { const n = { tag, className: '', textContent: '', children: [], style: {}, dataset: {}, attrs: {}, append(...k) { for (const c of k) this.children.push(typeof c === 'string' ? { tag: '#text', textContent: c, children: [] } : c); }, setAttribute(k, v) { this.attrs[k] = v; } }; return n; } };
 const textOf = (n) => (n.children.length ? n.children.map(textOf).join(' ') : n.textContent);
-const { createPackStore, documentOf, countWords, isRead, UNREAD_SAY, readingNode, refusalNode, unreadBody, tierChip, subclassBrief } = await import(pathToFileURL(join(tmp, 'packmanager.js')));
+const { broughtMonster, createPackStore, documentOf, countWords, isRead, UNREAD_SAY, readingNode, refusalNode, unreadBody, tierChip, subclassBrief } = await import(pathToFileURL(join(tmp, 'packmanager.js')));
 const { answersPack } = await import(pathToFileURL(join(tmp, 'transport.js')));
 const { SPELLS, MONSTERS, CONTENT } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
 const { hashOf, forPlayers } = await import(pathToFileURL(join(tmp, 'shared/content/packs.js')));
@@ -237,4 +237,19 @@ test('a subclass is read by the reader, and listed with one line of its own data
   assert.equal(subclassBrief({ name: 'x' }), '0 features', 'an entry that is not a subclass\'s shape says no more than it can');
   assert.equal(subclassBrief(null), '0 features');
   assert.equal(subclassBrief({ class: 'nonsense', features: [{ tier: 'auto' }, 5] }), 'nonsense subclass \u00b7 1 feature: 1 auto');
+});
+
+test('a guest pack loads beside the table\'s own of the same id, is listed apart, and its monsters are not offered to spawn (B8)', () => {
+  const asks = [], store = createPackStore({ ask: (id, guest) => asks.push([id, !!guest]), isDM: () => true });
+  const own = structuredClone(SAMPLE), guest = withMonster();
+  own.spells = own.spells.slice(1); guest.spells = guest.spells.slice(0, 1); guest.pack.name = 'Guest: sample';
+  const row = (d, more = {}) => ({ id: d.pack.id, name: d.pack.name, version: d.pack.version, hash: hashOf(d), ...more });
+  store.packs({ packs: [row(own), row(guest, { guest: true, from: ['Kerrin'] })] });
+  assert.deepEqual(asks, [['sample', false], ['sample', true]]);
+  for (const d of [own, guest]) assert.equal(store.packData({ id: d.pack.id, hash: hashOf(d), data: d }), true);
+  assert.deepEqual([store.list().length, store.guests().map((p) => p.from), store.docOf('sample').spells.length === own.spells.length], [1, [['Kerrin']], true]);
+  assert.ok(Object.hasOwn(SPELLS, SPELL) && Object.hasOwn(SPELLS, own.spells[0].id), 'both play');
+  assert.equal(broughtMonster(guest.monsters[0].id), true);
+  store.clear();
+  assert.equal(broughtMonster(guest.monsters[0].id), false);
 });
