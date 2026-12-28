@@ -15,7 +15,7 @@ import { canSee, COVER, coverOf, sees } from '../sight.js';
 import { canReact, INSPIRATION, instruction, reactionsOf, RESISTANCE } from '../reactions.js';
 import { bounded, breathOf, conditionDef, conditionName, conditionPhrase, finds, gathering, countsFor, healBarred, healsMax, immuneTo, incapacitated, lendCounted, modifiers, realState, speedOf, untrainedGear, wardName } from '../modifiers.js';
 import { derive } from '../derive.js';
-import { ask, askDM, castAbilOf, contingent, ownerOf, current, dying, fail, hostile, inFight, living, mod, resistLeft, rollDice, rolledOf, rollFor, tagged, up } from './shared.js';
+import { ask, askDM, castAbilOf, contingent, ownerOf, current, dying, fail, hostile, inFight, living, mod, notAsked, resistLeft, rollDice, rolledOf, rollFor, setAside, tagged, up } from './shared.js';
 import { baked, weaponKey } from '../imbue.js';
 import { srcOf } from '../homebrew.js';
 import { inHand } from '../weapons.js';
@@ -247,9 +247,9 @@ export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = t
     const said = pair ? [' (the check\'s own d20)', ` (the second d20, for ${pair.why.join(', ')}: it counts to find the marked creature)`] : ['', ''];
     const options = two ? [0, 1].map((i) => ({ reaction: `${INSPIRATION}:${i}`, name: `Reroll the ${r[i]}${said[i]}` })) : [{ reaction: INSPIRATION, name: `Reroll the ${r[0]}` }];
     const q = { trigger: 'reroll', roll: kind, rolled: counted, total, ...(hush ? { hush: true } : {}) };
-    const a = ownerOf(s, e) ? ask(s, e, q, options) : askDM(s, e, q, options);
+    const a = notAsked(e) ? null : ownerOf(s, e) ? ask(s, e, q, options) : askDM(s, e, q, options);      // set aside: not even the DM is asked (`askDM` itself is left as it is for Legendary Resistance)
     if (!a) {
-      ev.push({ type: 'manual', actor: e.id, name: 'Heroic Inspiration', partial: true, text: `${e.name} has Heroic Inspiration and its instruction is to ask, but this roll cannot stop to ask. The roll stands; if it rerolls the die, the DM does it by hand and takes Heroic Inspiration off with inspire.` });
+      ev.push({ type: 'manual', actor: e.id, name: 'Heroic Inspiration', partial: true, text: `${e.name} has Heroic Inspiration and its instruction is to ask, but ${setAside(e) ? `${e.name} is set aside, so nobody was asked` : 'this roll cannot stop to ask'}. The roll stands; if it rerolls the die, the DM does it by hand and takes Heroic Inspiration off with inspire.` });
       return null;
     }
     if (!a.take) return null;

@@ -20,7 +20,7 @@ import { SIZES } from '../content/sizes.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
 import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction, hitMoment, previewable, strikeAlone } from '../hitchoices.js';
-import { ARENA_RADIUS, ask, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, rollFor, RuleError, RUN, spellStats, steering, tagged, tellDM, together, up } from './shared.js';
+import { ARENA_RADIUS, ask, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, notAsked, riderOf, rollDice, rolledOf, rollFor, RuleError, RUN, spellStats, steering, tagged, tellDM, together, up } from './shared.js';
 import { bottomHolds, STRANDED, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, pushStopped, pullFeet, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, dropHeld, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
@@ -1920,15 +1920,16 @@ function hitStage(s, e, t, atk, crit, ev, plan, moment, preview = null, offTurn 
     const asks = cands.filter((x) => x.w === 'ask');
     if (!asks.length) break;
     const how = (x) => (x.sp ? 'casts' : 'uses'), owed = (x) => (x.sp ? 'its Bonus Action and slot' : 'what it costs');
-    // A creature set aside under `standIn` is played by the DM's auto-play, which must not wait on itself: its `ask` is read as `never` (Decision 10), and the DM is told which choice it did not make (DEBT T367 (1)), as a Reaction question is told in a note (shared.js `ask`).
+    // A creature set aside is never asked (shared.js `notAsked`; under `standIn` the DM's auto-play plays it, and must not wait on itself): its `ask` is read as `never` (Decision 10), and the DM is told which choice it did not make (DEBT T367 (1)), as a Reaction question is told in a note (shared.js `ask`).
     // Said once for each hero and choice in a fight, at the first hit (DEBT T370 (4)): the mark is `enc.told` (the DM's alone: `view.js` sends an encounter's named fields, and this is none; it goes with the fight, and a hit that asks is always in one, as `hitStage` returns out of any other).
-    if (awayHow(s, e) === 'standIn') {
+    if (notAsked(e)) {
+      const played = awayHow(s, e) === 'standIn';
       const told = (s.encounter.told ??= {});
       for (const x of asks) {
         const k = `${e.id}:${x.c.id}`;
         if (told[k]) continue;
         told[k] = true;
-        ev.push({ type: 'manual', actor: e.id, name: x.name, partial: true, text: `${e.name} hit ${t.name} while set aside, played by the engine. Its instruction for ${x.name} is to ask, which the engine does not do for a creature it plays, so it was not ${x.sp ? 'cast' : 'used'}, and it will not be offered again this fight (the DM is not told at each hit). If ${e.name} ${how(x)} it now, the DM applies it and marks ${owed(x)} used.` });
+        ev.push({ type: 'manual', actor: e.id, name: x.name, partial: true, text: `${e.name} hit ${t.name} while set aside${played ? ', played by the engine' : ''}. Its instruction for ${x.name} is to ask, which the engine does not do for a creature ${played ? 'it plays' : 'set aside'}, so it was not ${x.sp ? 'cast' : 'used'}, and it will not be offered again this fight (the DM is not told at each hit). If ${e.name} ${how(x)} it now, the DM applies it and marks ${owed(x)} used.` });
       }
       break;
     }
