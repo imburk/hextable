@@ -1687,6 +1687,23 @@ What was settled while building A8, where the spec was silent. Each is the build
 - **The authoring guide** is `docs/adventures.md`. It carries the agent brief of Decision 10 and the wording rule of Decision 9. The trademark words appear in it
   nowhere, not even to forbid them.
 
+### Build notes: A13 (admission and the DM's stable, #2280)
+
+What was settled while building A13. Each is the build's choice, open to the owner.
+
+- **The stable is not state.** It is read from the DM's own copies of the modules: every module that is not retired and whose file is at hand. Retiring a module takes
+  its heroes out of the stable; bringing it back returns them; a hero already in play is an ordinary character and stays. (The panel has no Remove yet, DEBT T304; the
+  engine's `campaign { remove }` takes the record, and the stable with it.)
+- **One action.** `addCharacter { stable: 'alias/id', user?, userName? }`, the DM's. The table fills `sheet` from its copy (`fillStage`, never trusted from the client); the
+  engine makes the character as `setSheet` does, one undo step ("Brannoch joined the party"), and gives it to `user` when one is named. Without one, any player may take
+  it, as any free hero. A second hero of the same name still up in the party is refused; a hero that names homebrew the table lacks is refused.
+- **Where.** Under DM tools, Creatures, with the other ways to add a character ("Module heroes"), and as the **Heroes** part of the module's box. Solo: **Add to the
+  party**. At a table: **Offer to players** (one tap) or **Give to…** a player.
+- **The level warning** reads the levels of the party in play, which are the server's own (a travelling character's history follows them after every action), never a
+  level a file claims. It was already in the import dialog and on the panel (A5, A6); adding a module changes no setting, so it admits and refuses nobody differently.
+- **The tick** says what `level` and `characters` do: they count for characters who come later, and nobody already in the party is changed, rebuilt or removed.
+- **`takeaway` is not applied.** It waits for portable-characters P9; the dialog names it as left out.
+
 ### Build notes: A18 (a module's packs, starting objects and clock, and Begin with its heroes, #1727)
 
 What was settled while building A18, where the spec was silent or two parts disagreed. Each is the build's choice, open to the owner.

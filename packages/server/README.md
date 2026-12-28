@@ -434,6 +434,9 @@ module). The module's text, maps and pictures are kept beside the table, never i
 - **`stage`** (the DM's) is filled from the table's copy (`fillStage`): an encounter's creatures and map, and for `begin` the map document
   with its delta, the start light, scene and encounters, and how the map in play is left. What the client put in those fields is replaced.
   A module whose file the table lacks is the filler's sentence ("... is not on this table; add it again.").
+- **A hero from the stable** (`{type:"addCharacter", stable:"alias/id", user?, userName?}`, the DM's): the sheet is filled from the table's
+  copy of that module's `pregens`, whatever the client put there. A retired or missing module has none to add.
+  `packages/server/test/twin-stable.test.js` holds that a player is sent nothing of a hero not offered or given.
 - **A restart** (or a table read in again) reads each module's file. One that is gone, unreadable, or of another hash leaves the table
   playing with the module marked `missing` (`campaign {missing: true}`); `stage` into it is refused. The same zip sent again takes it back.
 - **Export** of a table with modules: `state` has the delta of the map in play put in its module's record (as leaving it would), and
