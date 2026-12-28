@@ -237,13 +237,13 @@ async function table(browser, url, label, dmOpts, plOpts) {
         await dm.waitForFunction(() => !window.hextable.timeline.busy());
         const n = sent.length, attacks = () => sent.slice(n).filter((a) => a.type === 'attack');
         await dm.evaluate((f) => window.hextable.R.onTap({ hex: window.hextable.state.entities[f].pos, id: f, along: [f] }), foe);
-        await wait(dm, () => { const b = document.getElementById('hint-tap'); return !!b.getClientRects().length && !b.disabled && b.textContent === "Attack it with Longsword (Blade's turn)" && document.getElementById('hint-text').textContent === "Blade's turn. Butt is selected."; });
+        await wait(dm, () => { const b = document.getElementById('hint-tap'); return !!b.getClientRects().length && !b.disabled && /^Attack it with Longsword( \(two hands\))? \(Blade's turn\)$/.test(b.textContent) && document.getElementById('hint-text').textContent === "Blade's turn. Butt is selected."; });
         await wait(dm, () => /^Blade's turn\. Butt, \d+ of \d+ Hit Points\./.test(document.getElementById('token-says').textContent));
         await shot(dm, `dmhero-${tag}-offer`);
         await sleep(600);
         await press(dm, touch, '#hint-tap');
         if (touch) {
-          await wait(dm, () => /Longsword at Butt: tap again to attack/.test(document.getElementById('hint-text').textContent) && !!document.getElementById('hint-tap').getClientRects().length);
+          await wait(dm, () => /Longsword( \(two hands\))? at Butt: tap again to attack/.test(document.getElementById('hint-text').textContent) && !!document.getElementById('hint-tap').getClientRects().length);
           if (attacks().length) throw new Error('the first tap attacked');
           await shot(dm, `dmhero-${tag}-asked-attack`);
           await sleep(400);
