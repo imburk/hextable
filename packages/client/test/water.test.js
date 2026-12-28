@@ -263,9 +263,9 @@ test('the water is taken in, then the low ground; each is one press and Clear le
     const r = find('water-region'); r.value = 'way'; r.onchange();
     assert.deepEqual([find('water-take').hidden, find('water-low').hidden], [false, true], 'the water first');
     find('water-take').onclick();
-    assert.deepEqual([find('water-take').hidden, find('water-low').hidden, WT.marks().length], [true, false, 2]);
-    find('water-low').onclick();
-    assert.deepEqual([find('water-low').hidden, WT.marks().length], [true, 3]);
+    assert.deepEqual([find('water-take').hidden, find('water-low').hidden, WT.marks().length, find('water-take').textContent], [false, true, 2, 'Take the rest in too']);      // #2272: one button from here on
+    find('water-take').onclick();
+    assert.deepEqual([find('water-take').hidden, find('water-low').hidden, WT.marks().length], [true, true, 3]);
     assert.equal(find('water-beside').textContent, 'The water beside them is taken in: 1 cell. The low ground is taken in: 1 cell.');
     find('water-clear').onclick();
     assert.deepEqual([WT.marks(), find('water-beside').hidden, find('water-low').hidden], [[], true, true]);
@@ -290,4 +290,13 @@ test('a tide on a causeway, its sea and two ledges floods each ledge as the wate
   ok(apply(g, waterAction(pick(cells), { rise: { by: -5, to: -140 } }), DM));
   assert.deepEqual(run(), [[10, 20, 5, 0], [5, 15, 0, 0], [0, 10, 0, 0]]);
   for (const k of ['0,0', '1,0', '2,0']) assert.deepEqual(now()[k], before[k], `${k} is given back as it was`);
+});
+
+test('#2272: after the first press, one takes the low ground and the water beyond it, until nothing joined is left', async () => {
+  const { takeRest } = await imp('water.js');
+  const map = cove({ '0,0': stone, '1,0': sea(), '2,0': stone, '3,0': sea(), '4,0': stone });
+  const one = waterBeside(map, pick(['0,0']), -130);
+  const r = takeRest(map, pick([...one.chosen, ...one.keys]), -130);
+  assert.deepEqual([r.sel.cells.slice().sort(), r.took, r.lowTook], [['0,0', '1,0', '2,0', '3,0', '4,0'], 1, 2]);
+  assert.deepEqual([waterBeside(map, r.sel, -130).keys, waterBeside(map, r.sel, -130).low], [[], []]);
 });

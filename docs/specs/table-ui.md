@@ -1748,6 +1748,10 @@ same choices; a stand-in may play the character until the player is back. The SR
 
 #### For the client job (tracker, break button, rule controls)
 
+**Built (#2272)**, with these differences from the list below. The DM's "Set aside" and "Back" stay outside the phone's Edit fold, so it is two taps; "Set aside" opens the ways, the table's first. A player's
+"I need a break" / "I'm back" is a line over the Turns list, not on the card. The DM is also asked by a card on the map, about a link lost for `LINK.asideMs` (15 s) in a fight or a request under
+`breaks: 'ask'`; "Not now" holds until the link is back or the request is gone. Nothing is sent without a tap. Not built: the two rule selects in Table rules.
+
 - **The tracker row (DM).** On every row in a fight: "Set aside" (`{ type: 'stepAway', actor }`), with a small choice
   of how (`SETTINGS.away`, words from `SETTING_TEXT.away`; sends `how`); on a row with `e.away`: a tag "Away (Dodge)"
   etc. and "Back" (`{ type: 'stepBack', actor }`). A request (`e.away.asked`): "Pip asks to step away" with Grant
