@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
 import { characterName, importFgxml, parseXml } from "../src/import-fgxml.js";
+import { standInsProblem } from "../src/characterfile.js";
 import { newGame } from "../src/scenario.js";
 import { derive, validate } from "../src/derive.js";
 import { loadPack, overlayOf, using } from "../src/content/registry.js";
@@ -603,4 +604,16 @@ test("a homebrew species that gives a fixed skill takes it off the sheet's list 
   assert.deepEqual([...character.skills, ...character.extraSkills].sort(), ["history", "medicine", "religion"]);
   assert.ok(!report.adjustments.some((a) => a.what === "Menace"), "no 'choose' adjustment for it");
   using(ON, () => { assert.deepEqual(validate(character), []); assert.ok(derive(character).record.skills.includes("insight")); });
+});
+
+// ---------- what stood in, kept for the character file (#2267) ----------
+test("`standIns` names the subclass, species and lineage that something else stands in for, and is absent otherwise (#2267)", () => {
+  assert.equal(importFgxml(fixture("cleric")).report.standIns, undefined);
+  const sub = importFgxml(fixture("cleric").replace("Life Domain", "Invented\u202E   Domain"));
+  assert.deepEqual(sub.report.standIns, [{ what: "subclass", name: "Invented Domain", id: "life", class: "cleric" }], "direction characters and runs of space go");
+  assert.deepEqual(importFgxml(asRace("Half-Elf", { speed: 25 })).report.standIns, [{ what: "species", name: "Half-Elf" }], "nothing stands in");
+  assert.deepEqual(importFgxml(asRace("Hill Dwarf", { speed: 25 })).report.standIns, [{ what: "species", name: "Hill Dwarf", id: "dwarf" }]);
+  const tiefling = importFgxml(asRace("Tiefling", { speed: 30 })).report.standIns;
+  assert.deepEqual(tiefling.map((x) => [x.what, x.name]), [["lineage", ""]]);
+  for (const list of [sub.report.standIns, tiefling]) assert.equal(standInsProblem(list), null);
 });

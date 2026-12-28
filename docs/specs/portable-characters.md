@@ -1341,6 +1341,15 @@ the review draws the level meter from it; no player is sent it. A seated player'
 offer the DM saw (`file`), and an answer to an older one is refused. My characters keeps `coins` and carried homebrew: a file with a bundle is checked as the server checks
 it (`parseCharacterFile`), can be offered and is not playable solo.
 
+**Stand-ins an import made (#2267).** A character file may hold `standIns: [{ what: 'subclass'|'species'|'lineage', name, id?, class? }]` (16 at most, `name` 60
+characters, no control or direction characters; absent from a file with none): what the Fantasy Grounds sheet names that the importer could not use, and the stand-in's
+id (none for a species nothing stands in for). It is the file's word. `compat` says a line only where the sheet itself bears it out and the stand-in is the SRD's, to the
+DM and to the owner alike (`kind: 'standin'`). For the DM alone, a subclass or species the table holds with that name (`nameKey`, and the same class), and only one, is
+offered: `can: ['use','accept']` with `offer: { id, name }`, `use` when no choice is sent. `playingCopy` then drops the stand-in's choices, takes the first option of each
+choice the real one asks, keeps as `extraSkills` the skills the stand-in gave room for and the real one does not, and names what it took in `used`; a piece the sheet
+would not load with leaves the stand-in, with the reason. The owner is told what they were admitted with only once admitted. The DM's summary also carries
+`same: [{ name, player }]` when the table has a hero of that name, and is sent again when heroes or their players change.
+
 ## Adventure modules
 
 An adventure module presets `characters`, `level` and `takeaway` and offers its pregens as the DM's stable: see [adventure-module.md](adventure-module.md) (Decision 3, and item 5 of "Where this spec changes or meets existing specs").
