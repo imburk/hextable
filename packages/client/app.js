@@ -626,7 +626,7 @@ function dmStrike() {
 let tapNow = null, tapOver = null, tapUi = false;       // the foe and attack cantrip the hint bar offers; the foe the pointer is over
 function tapHint(e) {
   tapNow = null;
-  if (!e || e.actions || !tapsFoes(e) || !up(e) || mode !== MOVE || T.readOnly) return '';
+  if (!e || e.actions || !tapsFoes(e) || !up(e) || mode !== MOVE || T.readOnly || S.prompt || S.pending) return '';       // #2290: no tap hint while the table waits for an answer
   let best = null;
   for (const f of Object.values(S.entities)) {
     if (!tapsAt(e, f) || !ofThisFight(S, f.id)) continue;       // #2108: not a creature that stands apart from the fight
@@ -2588,7 +2588,7 @@ function refresh() {
   if (lapse) document.getElementById('hint').style.setProperty('--lapse', String(lapse.left / LAPSE_MS));
   if (!hint && !ED.on && !owedUi && mode === MOVE && S.entities[selId] && mine(S.entities[selId])) { hint = tapHint(S.entities[selId]) || outsideHint(S.entities[selId]); tapUi = !!hint; }       // #1244; #2051
   else { tapNow = null; tapUi = false; }
-  const dmo = !hint && !owedUi ? dmOffer() : null; dmStrikeShown = !!dmo;       // #2249
+  const dmo = !hint && !owedUi && !S.prompt && !S.pending ? dmOffer() : null; dmStrikeShown = !!dmo;       // #2249
   if (dmo) { hint = dmTurnWords(shownName(S, dmo.e), name(dmo.f.id), dmo.why); tapUi = true; }
   if (hint && mode.kind === 'spell' && S.entities[selId]) hint += CLS.hint(S.entities[selId], mode.id);
   if (hint && mode.kind === 'spell' && mode.again && againChoiceWhy(SPELLS[mode.id], mode.choice)) hint += ` (choose an option on the sheet first)`;       // #1052
@@ -2625,7 +2625,7 @@ function refresh() {
   const stands = ED.on ? null : foeAsk(); if (stands && tapUi) hint = stands.say;       // #2109: a cantrip offered beside the weapon stays offered
   keyMark = keepMark(keyMark, { lit: walkPool(), aim: aimKey(mode), turn: turnKeyNow(), sel: selId });       // #1856: with a melee attack armed the foes that need a walk are marked by V too
   if (keyMark && hint && e && !friendUi && !walkShow) hint = `${hint}. ${walkMarkLine(e, keyMark.id) ?? markWords({ ...markInfo(e, keyMark.id), taken: keyMark.taken, touch: fingerNow() })}`;
-  const step = FS.see(S, { on: T.solo && !T.readOnly && !ED.on, mine: endsTurn() }), tip = step && (!hint || tapUi) && mode === MOVE && !owedUi && !llBlocked() && !(S.conclusion && S.conclusion.published !== true) && !(MILL.on() && step !== 'turn') ? stepNow(step) : '';       // #2109: a first-steps line, under the hint or alone; not while a fight's rewards wait (their button stands there), and in the guided mill the goal says where to go: only the turn's line is said
+  const step = FS.see(S, { on: T.solo && !T.readOnly && !ED.on, mine: endsTurn() }), tip = step && (!hint || tapUi) && mode === MOVE && !owedUi && !S.prompt && !S.pending && !llBlocked() && !(S.conclusion && S.conclusion.published !== true) && !(MILL.on() && step !== 'turn') ? stepNow(step) : '';       // #2109: a first-steps line, under the hint or alone; not while a fight's rewards wait (their button stands there), and in the guided mill the goal says where to go: only the turn's line is said
   firstTip(tip);
   $('hint').hidden = !hint || questionUp(); if (tip && !questionUp()) $('hint').hidden = false; $('hint-text').textContent = hint; $('hint-text').hidden = !hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = liveStrike(S.entities[selId]);       // #1388: the strike beside an armed cantrip; #1910: as the hero holds now, not as it did when the cantrip was armed
