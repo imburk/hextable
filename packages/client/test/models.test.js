@@ -471,3 +471,28 @@ test('a thrown weapon leaves the hand, and what it wore is freed when it has lan
   assert.ok(p.held.r, 'and it is back when the hand is told again');
   p.dispose();
 });
+
+// #2251: a held item's shape in use (a flail with its chain out) is another file, in the hand while the swing plays.
+test('the shape in use of the item the sheet names, and none for any other line', () => {
+  const sheet = { models: [{ ref: 'a', inUse: 2 }, { ref: 'b' }, { ref: 'c' }, { ref: 'd', inUse: 7 }], items: { flail: 0, mace: 1, whip: 3 } }, p = { models: { a: {}, b: {}, c: {}, d: {} } };
+  assert.equal(M.sheetUse(p, sheet, ['flail']), 'c');
+  assert.equal(M.sheetUse(p, sheet, ['item-x', 'flail']), 'c', 'of the line the item itself is drawn from');
+  assert.equal(M.sheetUse(p, sheet, ['mace', 'flail']), null, 'an item with a line of its own and no shape borrows none');
+  assert.equal(M.sheetUse(p, sheet, ['whip']), null); assert.equal(M.sheetUse(p, sheet, ['constructor']), null);
+  assert.equal(M.sheetUse({ models: { a: {} } }, sheet, ['flail']), null); assert.equal(M.sheetUse(p, null, ['flail']), null);
+});
+
+test('the hand changes to the shape in use and back: each file counted once, and no material of a shape still drawn is let go', async () => {
+  const { m } = await hall({ hero: F.withHands(F.KNIGHT), sword: F.SWORD, shield: F.SHIELD });
+  const p = m.spawn('hero'), mat = () => p.held.r.grip.getObjectByProperty('isMesh', true).material;
+  p.hold('r', true, m.item('sword')); p.hold('l', true, m.item('sword', true));
+  p.hold('r', true, m.item('shield'));                                   // the swing: the other shape
+  assert.ok([...p.mats.values()].includes(p.held.l.grip.getObjectByProperty('isMesh', true).material), 'the other hand keeps its material');
+  assert.deepEqual([m.entries.get('sword').users, m.entries.get('shield').users], [1, 1]);
+  p.hold('r', true, m.item('sword'));                                    // and back
+  assert.ok([...p.mats.values()].includes(mat()));
+  assert.deepEqual([m.entries.get('sword').users, m.entries.get('shield').users], [2, 0]);
+  p.tint(1, 1, 1, 0.5); assert.equal(mat().transparent, true, 'and it is still tinted with the figure');
+  p.dispose();
+  assert.deepEqual([m.entries.get('sword').users, m.entries.get('shield').users], [0, 0]);
+});
