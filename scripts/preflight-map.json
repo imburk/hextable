@@ -1618,12 +1618,13 @@
     "tests": [
       "packages/rules/test/tide-view.test.js",
       "packages/rules/test/tides.test.js",
+      "packages/rules/test/swim-e2.test.js",
       "packages/client/test/tide-words.test.js",
       "packages/client/test/water.test.js",
       "packages/server/test/twin-worlds.test.js"
     ],
     "smoke": [],
-    "why": "#1887: players are told that the water they can see moved, and by how much, from the water event's own `by` and `keys` (view-events.js tideStep): a change of the `water` event or of the tide record (tides.js) changes what they are sent, and twin-worlds.test.js (the `tides:` twins) fails if a tide in a region they are not shown is told of; the words are water.js `tideWords`"
+    "why": "#1887: players are told that the water they can see moved, and by how much, from the water event's own `by` and `keys` (view-events.js tideStep): a change of the `water` event or of the tide record (tides.js) changes what they are sent, and twin-worlds.test.js (the `tides:` twins) fails if a tide in a region they are not shown is told of; the words are water.js `tideWords`; swim-e2.test.js pins what is told of creatures under water (missed by preflight on #2271)"
   },
   {
     "when": [
