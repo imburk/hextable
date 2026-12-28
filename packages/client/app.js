@@ -1262,7 +1262,7 @@ function beat(ev, ctx) {
   WAIT.beat(ev);
   const line = describe(ev);
   const logged = LV.add(ev, line, S.clock); FB.shown(line, ev.type);
-  if (ev.type === 'undone' && !T.solo && !isDM() && line) toast(line[0], true, 4500);      // KT50: a phone is told that the DM took a step back
+  if (ev.type === 'undone' && !T.solo && !isDM() && line) toast(rollTaken ? `The DM took your roll back${ev.label === 'the last step' ? '' : `: ${ev.label}`}.` : line[0], true, rollTaken ? 6000 : 4500);      // KT50: a phone is told that the DM took a step back; #2244: and that it was their roll
   if (T.solo || !isDM()) { LL.feed(LLS, farNews(lastLineEvent(ev, T.solo || isDM())), line, { owns: lastLineOwns(ev, llOwns), now: Date.now(), entry: logged ?? null }); lastLineSync(); }
   if (ev.type === 'deathSave' && (T.solo || !isDM()) && S.entities[ev.id] && mine(S.entities[ev.id])) toast(`${shownName(S, S.entities[ev.id])}, Death Save: ${deathRollWords(ev)}`, true, 6000);       // #2090: the engine rolls it, so the hero's player is told the number, with dice off too
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
@@ -1288,6 +1288,7 @@ function beat(ev, ctx) {
 }
 
 // ---------- state updates ----------
+let rollTaken = false;      // #2244: the player's dice card was up when the DM's Undo came
 let settingsSeen = null, heldAim = null;       // #2161: the weapon that was armed when an update put it down (flurry.js `stillArmed`)
 function onUpdate(state, events, fresh) {
   const first = !S || fresh;
@@ -1301,6 +1302,7 @@ function onUpdate(state, events, fresh) {
   settingsSeen = { ...state.settings };
   S = state; stamp++; dryCache.clear();
   if (diceSay) LV.add({ type: 'settingSaid' }, [diceSay, 'head', 'explore'], S.clock);       // outside dice turned on or off: every seat's log says it
+  if (events?.length) rollTaken = !first && !isDM() && DI.up() && events.some((e) => e.type === 'undone');
   DI.heard(events);
   if (!first && !isDM() && DI.up() && events.some((e) => e.type === 'rewound')) { DI.refresh(); toast('The DM took the table back.', true, 4000); }      // the question is withdrawn with the fight (Decision 7)
   hearFalls(fellHeard, S.map?.id, events);
@@ -4361,7 +4363,7 @@ const RP = initReactionPrompt({ act, state: () => shownState(S), isDM, undo: () 
   bring: (id, px) => { rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // #1824: on a phone the creature a question speaks of is brought into the map above its card
   hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });       // #1824: a toast left from the aim does not stand over a question; #2026: `undo` is the desk bar's Undo, the one control left while a question waits
 // The card for typed dice (dicein.js; outside dice, stage O3): beside the reaction card, which leaves a question for dice alone.
-const DI = initDiceIn({ act, state: () => shownState(S), isDM, solo: () => !!T?.solo, deskForm, links: () => window.hextable?.links, undo: () => T?.undo?.(), undoWords: askUndoWords,
+const DI = initDiceIn({ act, state: () => shownState(S), isDM, solo: () => !!T?.solo, deskForm, links: () => window.hextable?.links, undo: () => T?.undo?.(), told: (words) => toast(words, true, 6000),
   name: (id) => (S?.entities[id] ? shownName(S, S.entities[id]) : undefined), line: (ev) => describe(ev)?.[0],
   bring: (id, px) => { if (innerWidth > 600 && id) return; rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // on a phone the creature the roll is about is brought into the map above the card; a desk's card stands aside
   hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });

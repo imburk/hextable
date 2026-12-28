@@ -111,6 +111,16 @@ export function secondsLeft(frame, q, now = Date.now()) {
 }
 export const clockWords = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
+// What the DM's Undo takes back while a question for dice waits (rules history.js): dice a player sent and the DM has not accepted are taken back alone; after an earlier
+// roll of the same action it is that roll; otherwise (the first roll, or a choice made since, as a smite) it is the whole action. #2244.
+const ACTION_WORDS = { attack: 'attack', cast: 'spell', check: 'check', search: 'search', hide: 'hiding', move: 'move' };
+export function takesBack(pending, askedAgain) {
+  if (askedAgain) return 'Undo "Ask again"';
+  if (pending?.ask?.answer) return 'Take back what was sent';
+  if (pending?.answers?.at(-1)?.dice) return 'Take back the last roll';
+  return `Take back the whole ${ACTION_WORDS[pending?.action?.type] ?? 'action'}`;
+}
+
 // ---------- the control: which rolls a creature's controller makes (on the character's sheet) ----------
 // `mine`: the viewer plays it. Nothing while the table's rule is off. Another's creature says only whose numbers are its own.
 export function diceFromHTML(S, e, { mine = false, dm = false } = {}) {
@@ -142,7 +152,7 @@ const ARM_MS = 600;       // a tap meant for the map, a moment before the questi
 const GUARD_MS = 600;     // and a tap meant for the card, a moment after it went, must not reach the map
 const TYPE_MS = 900;      // a typed digit that could still grow ("1" on a d20) is taken after this
 
-// ctx: act(a) (truthy when sent), state(), isDM(), solo(), name(id), line(event) (the log's words for it), undo(), undoWords(action), deskForm (reactionprompt.js), links(),
+// ctx: act(a) (truthy when sent), state(), isDM(), solo(), name(id), line(event) (the log's words for it), undo(), told(words) (a toast), deskForm (reactionprompt.js), links(),
 // bring(id, px) (show a creature in the map above the card; bring(null) lets it go), hush() (put away a toast that would stand over the card).
 export function initDiceIn(ctx) {
   const { act, state, isDM } = ctx;
@@ -153,6 +163,9 @@ export function initDiceIn(ctx) {
   let gone = '';      // a question whose dice are on their way: the answer has arrived and the screen still shows the state before it
   const again = new Set();      // the questions the DM asked to have rolled again
   let sending = false, guard = null, guardTimer = 0;
+  // #2244: the DM's Undo, as a player's screen can tell it: often no event comes with it. An earlier question is back (a lower number), or the card's question went unanswered
+  // with nothing in the update to say why (an answer, a lapse or a rewind says so). `askedN` is the number of the question on the card, `takenN` of the one that came back.
+  let explained = false, askedN = null, takenN = null;
   const unhold = () => { clearTimeout(guardTimer); guard?.remove(); guard = null; };
   // The card is about to go from under a finger (answered, the DM answered, a lapse, the next question's smaller pad): for a moment a tap where it stood goes nowhere.
   function hold() {
@@ -201,7 +214,7 @@ export function initDiceIn(ctx) {
   const head = (q) => `<div class="di-head"><h2 id="di-title">${esc(who(q))}: ${esc(q.label)}</h2><span class="di-time" role="timer">${timeHTML()}</span></div>`;
   const card = (cls, q, body, foot) => `<div class="di-card ${cls}" role="alertdialog" aria-modal="false" aria-labelledby="di-title" aria-describedby="di-why">${head(q)}<div class="di-body">${body}</div>
     <div class="di-foot"><p class="di-err" role="alert"${error || entry?.error ? '' : ' hidden'}>${esc(entry?.error || error)}</p>${foot}</div></div>`;
-  const undoButton = (q) => (q.desk ? `<button type="button" class="di-undo" data-do="undo">${esc(ctx.undoWords?.(q.action) ?? 'Undo this')}</button>` : '');
+  const undoButton = (q) => (q.desk ? `<button type="button" class="di-undo" data-do="undo">${esc(takesBack(state()?.pending, again.has(q.n) && !q.answer))}</button>` : '');
   const bar = (words, buttons = '') => `<div class="di-bar" role="status"><span class="di-bar-text">${esc(words)}</span><span class="di-time" role="timer">${timeHTML()}</span>${buttons}</div>`;
 
   // What the action had done before this roll, in the log's own words: the last two lines that say something.
@@ -232,10 +245,10 @@ export function initDiceIn(ctx) {
       const faces = dieSlots(q.parts).map((s, i) => `<span class="di-sent"><small>d${s.sides}${s.name ? ` ${esc(s.name)}` : ''}${s.neg ? ' (taken off)' : ''}</small><b>${esc(q.answer.faces[i])}</b></span>`).join('');
       return card('di-check', q, `<p id="di-why" class="di-why">${esc(rollWords(q))}</p>${soFar(q)}
         <p class="di-note">Sent, ${esc(rolledWords({ from: q.answer.from }))}:</p><div class="di-faces">${faces}</div>`,
-      `<button type="button" class="di-main" data-do="accept"${sent ? ' disabled' : ''}>Accept</button><div class="di-row"><button type="button" data-do="game"${sent ? ' disabled' : ''}>Use the game's dice</button><button type="button" data-do="again"${sent ? ' disabled' : ''}>Ask again</button></div>${undoButton(q)}`);
+      `<button type="button" class="di-main" data-do="accept"${sent ? ' disabled' : ''}>Accept</button><div class="di-row"><button type="button" class="di-redo" data-do="again"${sent ? ' disabled' : ''}>Ask again<small>a wrong die</small></button><button type="button" data-do="game"${sent ? ' disabled' : ''}>Use the game's dice</button></div>${undoButton(q)}`);
     }
     const desk = q.desk ? `<p class="di-note">${ctx.solo?.() ? '' : esc(ownerNow(q) ? `You are answering for ${who(q)}. Enter what their dice show.` : 'Only you see this question.')}</p>` : '';
-    return card('di-entry', q, `<p id="di-why" class="di-why">${esc(rollWords(q))}</p>${again.has(q.n) ? '<p class="di-again">The DM asks you to roll again.</p>' : ''}${soFar(q)}${desk}
+    return card('di-entry', q, `<p id="di-why" class="di-why">${esc(rollWords(q))}</p>${q.desk ? '' : takenN === q.n ? '<p class="di-again">The DM took your roll back. Enter this one again.</p>' : again.has(q.n) ? '<p class="di-again">The DM asks you to roll again.</p>' : ''}${soFar(q)}${desk}
       ${slotsHTML(q)}<p class="di-bonus">${esc(bonusWords(q))}</p>${padHTML()}`,
     `<div class="di-row"><button type="button" class="di-game" data-do="game"${sent ? ' disabled' : ''}>Use the game's dice</button><button type="button" class="di-send di-main" data-do="send"${sent || !entry.full() ? ' disabled' : ''}>${sent ? 'Sent' : 'Send'}</button></div>${undoButton(q)}`);
   }
@@ -261,14 +274,20 @@ export function initDiceIn(ctx) {
 
   function draw(redraw) {
     const q = question();
-    if (!q) { gone = ''; if (key) close(); return; }
+    if (!q) {
+      const taken = !!key && !isDM() && form === 'pad' && !sent && !explained;
+      gone = ''; takenN = null; if (key) close();
+      if (taken) ctx.told?.('The DM took your roll back.');
+      return;
+    }
+    if (!q.desk && key && q.n < askedN && !explained) takenN = q.n;
     const k = keyOf(q);
     if (k === gone) return;
     const next = formOf(q, k), full = `${k}|${next}|${JSON.stringify(q.answer ?? null)}`;
     if (!redraw && full === key) { mark(!q.desk); return; }
     if (full !== key) {
       hold();
-      key = full; sent = false; error = '';
+      askedN = q.n; key = full; sent = false; error = '';
       armedAt = performance.now() + ARM_MS;
       // The faces typed are kept while the same question is asked; a question asked again (or opened from the bar) starts empty.
       if (next === 'pad' && (k !== entryKey || form !== 'pad')) entry = createEntry(dieSlots(q.parts));
@@ -333,7 +352,7 @@ export function initDiceIn(ctx) {
     refused(msg) { if (box.hidden || !sent || !(sending || diceRefusal(msg))) return; sent = false; error = msg; draw(true); },
     // The link came back: what was sent may have gone down with it. The same question, if it still waits, can be answered again (a second answer to one that did arrive is refused).
     reconnected() { if (box.hidden || !sent) return; sent = false; error = ''; draw(true); },
-    heard(events) { for (const ev of events ?? []) if (ev?.type === 'diceAsked' && ev.again) again.add(ev.n); },
-    fresh() { opened = ''; gone = ''; frame = null; again.clear(); close(); unhold(); },
+    heard(events) { explained = !!events?.some((ev) => ev?.outside || ['diceAnswered', 'diceLapsed', 'rewound'].includes(ev?.type) || (ev?.type === 'diceAsked' && ev.again)); for (const ev of events ?? []) if (ev?.type === 'diceAsked' && ev.again) again.add(ev.n); },
+    fresh() { opened = ''; gone = ''; frame = null; takenN = null; explained = false; again.clear(); close(); unhold(); },
   };
 }

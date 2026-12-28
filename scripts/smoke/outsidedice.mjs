@@ -151,6 +151,25 @@ async function table(browser, url) {
         await cardFits(phone);
       });
 
+      // #2244: the DM's Undo says what it takes back, and the player whose roll goes is told.
+      await run.do('the DM takes back the last roll, then the whole attack: the button says which, the phone says the DM did', async () => {
+        const undo = '#di .di-bar-undo', says = (re) => wait(host, ([q, r]) => new RegExp(r).test(document.querySelector(q)?.textContent ?? ''), [undo, re], 15000);
+        await says('^Take back the last roll$');
+        await shot(host, 'desk-undo-roll');
+        await host.click(undo);
+        await wait(phone, () => /The DM took your roll back\. Enter this one again\./.test(document.querySelector('#di .di-again')?.textContent ?? ''), null, 15000);
+        await shot(phone, 'phone-taken-back');
+        await says('^Take back the whole attack$');
+        await host.click(undo);
+        await waitShown(phone, '#di', false, 15000);
+        await wait(phone, () => /^The DM took your roll back/.test(document.querySelector('#toast:not([hidden])')?.textContent ?? ''), null, 15000);
+        await shot(phone, 'phone-taken-whole');
+        await idle(host); await idle(phone);
+        for (let i = 0; i < 2; i++) { await host.evaluate(() => document.getElementById('dm-redo').click()); await idle(host); await sleep(300); }
+        await wait(phone, () => /damage/i.test(document.querySelector('#di h2')?.textContent ?? ''), null, 15000);
+        await idle(phone);
+      });
+
       let typed;
       await run.do('each tap goes to the next die, one is put right, and the result is the same on both screens, marked', async () => {
         await sleep(ARMED);
@@ -212,6 +231,7 @@ async function table(browser, url) {
         await waitShown(host, '#di .di-check', true, 10000);
         if (await host.textContent('#di .di-faces b') !== '14') throw new Error('the desk does not show the face sent');
         await cardFits(host, { words: "the DM's card" });
+        if (!/^Take back what was sent$/.test(await host.textContent('#di .di-undo')) || !/^Ask again/.test(await host.textContent('#di .di-row button'))) throw new Error('the DM\'s card does not offer Ask again first, or Undo says otherwise');
         await shot(host, 'desk-accept');
         await sleep(ARMED);
         await host.click('#di [data-do="accept"]');

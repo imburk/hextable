@@ -111,11 +111,11 @@ function page() {
   globalThis.innerHeight = 844;
   return { made, up };
 }
-function card(S, { dm = false, solo = false, act = () => true } = {}) {
+function card(S, { dm = false, solo = false, act = () => true, told } = {}) {
   const at = page(), real = globalThis.setInterval;
   globalThis.setInterval = () => 0;
   const sent = [];
-  const di = D.initDiceIn({ act: (a) => { sent.push(a); return act(a); }, state: () => S.now, isDM: () => dm, solo: () => solo, name: () => '<img src=x>', deskForm: () => 'card', line: () => null });
+  const di = D.initDiceIn({ act: (a) => { sent.push(a); return act(a); }, state: () => S.now, isDM: () => dm, solo: () => solo, name: () => '<img src=x>', deskForm: () => 'card', line: () => null, told });
   globalThis.setInterval = real;
   const box = at.made[0];
   const tap = (dataset) => box.on.click({ target: { closest: () => ({ disabled: false, dataset }) } });
@@ -174,6 +174,26 @@ test('the DM\'s card for entered dice: Accept, the game\'s dice, Ask again', () 
   di.refresh();
   for (const what of ['data-do="accept"', 'data-do="game"', 'data-do="again"', '<b>14</b>', 'rolled at the table, typed']) assert.ok(box.innerHTML.includes(what), what);
   assert.doesNotMatch(box.innerHTML, /data-face/);
+});
+
+test('the DM\'s Undo says what it takes back; a player whose roll is taken back is told', async () => {
+  const at = (over) => ({ action: { type: 'attack' }, ask: {}, answers: [], ...over });
+  assert.equal(D.takesBack(at({})), 'Take back the whole attack');
+  assert.equal(D.takesBack(at({ answers: [{ dice: {} }] })), 'Take back the last roll');
+  assert.equal(D.takesBack(at({ answers: [{ dice: {} }, { take: 'smite' }] })), 'Take back the whole attack');
+  assert.equal(D.takesBack(at({ ask: { answer: {} } })), 'Take back what was sent');
+  assert.equal(D.takesBack(at({}), true), 'Undo "Ask again"');
+  const S = { now: { prompt: asked, settings: { outsideDice: 'players' }, entities: {} } }, told = [];
+  const { box, di } = card(S, { told: (w) => told.push(w) });
+  di.refresh();
+  S.now = { ...S.now, prompt: { ...asked, n: 1 } };      // an earlier question is back, with no event
+  di.heard([]);
+  di.refresh();
+  assert.match(box.innerHTML, /The DM took your roll back\. Enter this one again\./);
+  di.heard([]);
+  S.now = { ...S.now, prompt: null };
+  di.refresh();
+  assert.deepEqual(told, ['The DM took your roll back.']);
 });
 
 test('the four rules in the drawer: the other three appear with the first; a solo game is asked off or on', () => {
