@@ -99,7 +99,8 @@ const REGISTRY = {
   modelhost: ['modelhost'],
   allowance: ['allowance'],
   rolledhp: ['rolledhp'],
-  windows: ['windows', 'popout'],       // popout (#2278): the turn order in a window of its own
+  windows: ['windows'],
+  popout: ['popout'],       // #2278, #2279: the turn order, the log and the dice in windows of their own
   newversion: ['newversion'],
   strikefirst: ['strikefirst'],
   undobar: ['undobar', 'dmoverride'],

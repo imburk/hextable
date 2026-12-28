@@ -30,14 +30,16 @@ export function popSize(storage, panel) {
   return { w: fit(s?.w, 320, 1200, 440), h: fit(s?.h, 320, 1600, 640) };
 }
 
-// `ui(state)` is what a panel follows besides the view; `packs()` the owner's homebrew documents; `known`, `act`, `focus` as `ownerEnd`; `told(words)` says one thing.
-export function createPopOwner({ win = globalThis, ui, packs, known, act, focus, told = () => {}, waitMs = 3000 }) {
-  let id = takeId(win.sessionStorage), end = null, last = null;
+// `ui(state)` is what a panel follows besides the view; `packs()` the owner's homebrew documents; `known`, `act`, `focus`, `older` as `ownerEnd`; `log()` the owner's own
+// log as it stands; `told(words)` says one thing.
+export function createPopOwner({ win = globalThis, ui, packs, known, act, focus, log = () => null, older = () => {}, told = () => {}, waitMs = 3000 }) {
+  let id = takeId(win.sessionStorage), end = null, last = null, logDue = false;
   const current = () => (last ? { you: last.you, state: forwarded(last.state), packs: packs() } : null);
   const channel = () => {
     if (end) return end;
     id ??= newId(win.crypto);
-    return (end = ownerEnd({ BC: win.BroadcastChannel, id, known, current, ui: () => (last ? ui(last.state) : {}), act, focus }));
+    return (end = ownerEnd({ BC: win.BroadcastChannel, id, known, current, ui: () => (last ? ui(last.state) : {}), act, focus, older,
+      log: () => (last ? log() : null) }));
   };
   if (id && typeof win.BroadcastChannel === 'function') channel();       // a reload: the pop-outs of before are waiting
   win.addEventListener?.('pagehide', () => { if (end) { end.bye(false); keepId(win.sessionStorage, id); } });
@@ -46,6 +48,10 @@ export function createPopOwner({ win = globalThis, ui, packs, known, act, focus,
     can: () => canPopOut(win),
     // What `received()` was given, whole.
     update(you, state, events, fresh = false) { last = { you: youOf(you), state }; end?.update(events, fresh); },
+    throws(groups) { end?.throws(groups); },
+    has: (panel) => !!end?.has(panel),
+    // The log has changed: it is sent once, however many lines this turn of the event loop wrote.
+    log() { if (logDue || !end?.has('log')) return; logDue = true; queueMicrotask(() => { logDue = false; end.log(); }); },
     ui() { if (last) end?.ui(); },
     // The table is left: the pop-outs close, and nothing of it is served again.
     leave() { last = null; end?.bye(true); },
