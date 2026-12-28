@@ -12,11 +12,14 @@ export function takeLines(take) {
   if (take.stays.length) lines.push(['Gained here, staying', take.stays.join(', ')]);
   return lines;
 }
-// Keeps a file in My characters, in place of an older one of the same id: '' when kept, else why not.
+// Keeps a file in My characters, in place of an older one of the same id: '' when kept, else why not. One here whose history the new file does not carry on
+// (played at another table since, or a longer record) is not overwritten.
 export function keepFile(text, storage) {
   const r = parseFile(text);
   if (!r.ok) return r.problems[0];
-  const added = addFile(removeFile(loadList(storage).list, r.file.cid).list, r.file);
+  const list = loadList(storage).list, had = list.find((f) => f.cid === r.file.cid);
+  if (had?.blocks?.some((b, i) => b.sig !== r.file.blocks[i]?.sig)) return 'This device has another record of this character, which is kept. Save this one as a file.';
+  const added = addFile(removeFile(list, r.file.cid).list, r.file);
   if (!added.ok) return added.error;
   const saved = saveList(added.list, storage);
   return saved.ok ? '' : saved.error;

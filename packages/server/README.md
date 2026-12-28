@@ -102,6 +102,8 @@ What a table records of its characters (`docs/specs/portable-characters.md`, Dec
   the disk, copy `server-key.json` yourself to somewhere only you can read, and put it back before the first start on the new disk. A leaked key lets
   anyone sign histories as this server: delete the file, and the next start makes a new one. A table's character whose history was signed with the old key
   cannot have those blocks taken back by the new one; no file is made from such a record once it needs to.
+- **A character who arrives in a file** keeps its id, its blocks and their keys, and this server signs the blocks that follow; blocks it came with are never
+  changed or taken back. While a player already plays that id at the table, the arrival gets a new id and a chain of its own.
 - **The record.** `chars` in a table's save, beside the game (never in the game state, so in no view, export, undo file or journal): for each character the
   entries of what happened (levels, XP, items by pack id, joining and leaving; never a typed word, a member's name or the join code) and signed blocks of them.
   Blocks are sealed when a character is admitted, gains a level, gets XP or items from a published conclusion, or is removed or leaves with its player.
@@ -497,7 +499,7 @@ for `wait` seconds or `ready`. The DM's `lobby` gains `takes`: for each, what wa
 `takeaway` sets them. The DM may send `{t:"takeResult",userId,level,coins,items:[keys]}`; with no answer in 60 seconds, or with no DM connected, the rule stands.
 The player's `{t:"take",ok:true,seen}` then makes the file on the server, seals a `left` block and answers `status:"taken"` with `file` (its text). `seen` of an
 older answer is answered again with `changed:true` and nothing is made. `{t:"take",ok:false}` closes it and changes nothing. The seat stays until the client sends
-`leave`; until then the file is sent again when the player sits down, a restart included. `status:"dropped"`: the character is no longer theirs. Nobody else is
+`leave`; until then the file is sent again when the player sits down, a restart included, unless the character has changed since (then `take` makes it again). `status:"dropped"`: the character is no longer theirs. Nobody else is
 told of any of it.
 
 **Class features (#154).** More fields on actions the engine already takes, all checked there:
@@ -925,7 +927,8 @@ sends `{t:"export"}`; the reply is `{t:"export", table:{code, exportedAt, state,
 browser saves it as `hextable-<code>-<yyyy-mm-dd>.json`. Only the DM gets it; a player (or
 anyone not yet let in) is answered with an error. `state` is the whole game state, including
 the dice seed, hidden creatures and the timeline, which is why it is DM only. It holds no
-`members` and no tokens. `assets` is the table's files, `[{record, data}]` with `data` the file's
+`members` and no tokens. `came`, when a hero has gained something here or came in a character file, holds what each arrived with and that file (the send-off
+needs them after a move; opening the file reads them as untrusted and drops what is misshapen). `assets` is the table's files, `[{record, data}]` with `data` the file's
 bytes in base64 and `record` as the store keeps it (`id, kind, mime, bytes, name, when`): the
 files the game refers to first (handouts, level pictures), then the rest oldest first, up to
 `assetLimit` bytes of files (24 MB, `EXPORT_ASSET_BYTES` in `handouts.js`; a table may keep 50 MB

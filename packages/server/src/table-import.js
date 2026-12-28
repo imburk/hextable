@@ -41,7 +41,7 @@ export const DESK_HEADER = "x-hextable-desk";
 export const NAME_HEADER = "x-hextable-name";
 export const FILE_HEADER = "x-hextable-file";
 // What the file may have at its top: the export's own parts (tables.js `export`).
-export const TOP_KEYS = Object.freeze(["code", "exportedAt", "state", "integrity", "packs", "homebrew", "world", "assets", "assetsSkipped", "assetLimit", "modelPack"]);
+export const TOP_KEYS = Object.freeze(["code", "exportedAt", "state", "integrity", "packs", "homebrew", "world", "assets", "assetsSkipped", "assetLimit", "modelPack", "came"]);
 // 24 MiB of pictures as base64 (32 MiB), a 4 MiB world pack, four packs of 256 KB, the game (IMPORT_STATE_BYTES) and the notes: under 64 MiB.
 export const IMPORT_BYTES = 64 * 1024 * 1024;
 export const IMPORT_STATE_BYTES = 6 * 1024 * 1024;
@@ -178,7 +178,8 @@ export function readSaved(bytes, { stateBytes = IMPORT_STATE_BYTES } = {}) {
   const shown = (isRec(note) && Array.isArray(note.shown) ? note.shown.slice(0, MAX_SHOWN) : [])
     .filter((p) => isRec(p) && typeof p.id === "string" && ID.test(p.id) && typeof p.sha256 === "string" && /^[0-9a-f]{64}$/.test(p.sha256)).map(({ id, sha256: sha }) => ({ id, sha256: sha }));
   // The table's Homebrew setting is in the file only when it is off (tables.js).
-  return { ok: true, file: { state, packs, ...(top.homebrew === false && { homebrew: false }), world, assets, modelPack: modelOf, shown, skipped: assetsSkipped.length, exportedAt: typeof top.exportedAt === "string" ? top.exportedAt : null, savedOn: savedOn(top.exportedAt), edited, stateBytes: size } };
+  // What heroes arrived with (the send-off): passed on only as a record; tables.js reads it entry by entry.
+  return { ok: true, file: { state, packs, ...(isRec(top.came) && { came: top.came }), ...(top.homebrew === false && { homebrew: false }), world, assets, modelPack: modelOf, shown, skipped: assetsSkipped.length, exportedAt: typeof top.exportedAt === "string" ? top.exportedAt : null, savedOn: savedOn(top.exportedAt), edited, stateBytes: size } };
 }
 
 // ---------- step 3b: the game's weight, before anything of the rules runs on it ----------

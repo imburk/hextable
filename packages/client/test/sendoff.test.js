@@ -31,3 +31,16 @@ test('the file is kept in My characters, replacing the copy of the same id; one 
   assert.deepEqual(loadList(storage).list.map((f) => f.coins), [{ gp: 3 }]);
   assert.match(keepFile('not json', storage), /not JSON/);
 });
+
+test('a record here that the new file does not carry on is not overwritten', () => {
+  const data = new Map(), storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
+  const block = (n, c) => ({ cid: 'a'.repeat(22), n, prev: null, tid: 't'.repeat(12), dm: null, at: '2026-12-01', key: 'ab'.repeat(8), entries: [], head: { level: 1, xp: 0, sheetHash: '0'.repeat(64) }, sig: Buffer.alloc(64, c).toString('base64') });
+  const file = makeFile(structuredClone(pregens[0].sheet), { cid: 'a'.repeat(22) });
+  const of = (...marks) => JSON.stringify({ ...file, blocks: marks.map((c, i) => block(i + 1, c)), keys: { ['ab'.repeat(8)]: Buffer.alloc(32, 1).toString('base64') } });
+  const kept = () => loadList(storage).list[0].blocks?.length ?? 0;
+  assert.equal(keepFile(of(1), storage), '');
+  assert.equal(keepFile(of(1, 2), storage), '');
+  assert.match(keepFile(of(1), storage), /another record/, 'older');
+  assert.match(keepFile(of(1, 3), storage), /another record/, 'diverged');
+  assert.equal(kept(), 2);
+});

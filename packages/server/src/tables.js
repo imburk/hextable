@@ -22,7 +22,7 @@ import { forViewer as rawForViewer, playerView as rawPlayerView, view as rawView
 import { CARRY_KINDS, characterFile, characterFileText, entryHash, HOMEBREW_CARRY, parseCharacterFile } from "../../rules/src/characterfile.js";
 import { compat, gainedSince, gateBundle, guestPacks, leavingCopy, playingCopy, standInsMade, takeTicks } from "../../rules/src/compat.js";
 import { madeByStranger, mastersIn, madeOf } from "../../rules/src/homebrew.js";
-import { classesOf, levelOf } from "../../rules/src/derive.js";
+import { classesOf, levelOf, validate } from "../../rules/src/derive.js";
 import { charactersRule } from "../../rules/src/engine/characters.js";
 import { pack as SRD } from "../../rules/src/content/srd52/pack.js";
 import { addCarried, forPlayers as packFilteredCopy, packForPlayer, packsMatch, PLAYER_PACK_KINDS, addGuests, cleanPacks, entryIds, shadowGuests, usesIn, vetAdd, vetCarried, vetPacks, vetUpdate, GUEST_LIMITS } from "../../rules/src/content/packs.js";
@@ -630,9 +630,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // What follows an accepted action, a member's or the clock's (`lapseRoll`): the characters' histories (chars.js, portable-characters.md), kept beside the game in the table's
   // save and sent to nobody, and then the undo history, which keeps where they stood before the action (`at`) and, for a rest's pin, where they stand after it. One place for
   // both: a step recorded without `at` would, when undone, take every history back to its beginning. `was`: the mark of the game before; `step`: whether an undo takes it back.
-  function noteAccepted(t, action, events, { was, at, step }) {
+  function noteAccepted(t, action, events, { was, at, step, arrival }) {
     noteCame(t, was.tree);
-    records?.acted(t, was.tree, events);
+    records?.acted(t, was.tree, events, arrival);
     if (!step) return;
     // The timeline is capped here, not in apply(); what is dropped goes in the undo step so undo is exact.
     const dropped = capTimeline(t.state.timeline, timelineCap);
@@ -1053,6 +1053,53 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     return out;
   }
   const cameOf = (e) => structuredClone({ sheet: e.sheet, gear: e.gear ?? [], coins: e.coins ?? {}, xp: e.xp ?? 0 });
+  const cameHash = (e) => entryHash(JSON.parse(JSON.stringify(cameOf(e))));
+  // The verdict on an arriving history, in `joined`'s words.
+  const joinedFrom = (h) => (h?.verdict === "self-reported" ? "unsigned" : h?.verdict ?? "none");
+  // A file made and not yet left with, of a character who has since changed (the player stayed and played on): it is not handed out again.
+  const staleTake = (t, m) => {
+    const e = m.take?.done && heldBy(t, m).find((x) => x.id === m.take.id);
+    return !!e && m.take.of !== cameHash(e);
+  };
+  // What a table export carries of `came`: the heroes of the exported game who have gained something or came in a file. No key when there is none.
+  function exportCame(t, state) {
+    const out = [...heroesIn(state)].flatMap(([id, e]) => {
+      const c = t.came?.[id];
+      return c && (c.file || cameHash(c) !== cameHash(e)) ? [[id, c]] : [];
+    });
+    return out.length ? Object.fromEntries(out) : undefined;
+  }
+  // `came` out of a saved file, which is never trusted: an entry for no hero of the game, or misshapen, is dropped; a misshapen file or list inside one is too.
+  // Run it with the file's packs lent. The chain of a kept file is checked afterwards (`restoreCame`).
+  function readCame(raw, state) {
+    if (!isRecord(raw)) return null;
+    const heroes = heroesIn(state), out = {};
+    for (const [id, c] of Object.entries(raw)) {
+      if (!heroes.has(id) || !isRecord(c) || !isRecord(c.sheet) || !Array.isArray(c.gear) || c.gear.length > 100 || !c.gear.every((g) => typeof g === "string" && g.length <= 200)
+        || !isRecord(c.coins) || !Number.isSafeInteger(c.xp) || c.xp < 0 || c.xp > 1e9) continue;
+      const { sheet, gear, coins, xp, parked = [], standIns = [] } = c;
+      try {
+        const probe = (more) => characterFile({ cid: "0".repeat(22), sheet, born: { level: 1, how: "built", by: "self" }, coins, ...more }).ok;
+        if (!probe({}) || validate(sheet).length) continue;
+        const kept = c.file === undefined ? null : parseCharacterFile(JSON.stringify(c.file));
+        out[id] = { sheet, gear, coins, xp, ...(kept?.ok && { file: kept.file, ...(probe({ parked }) && { parked }), ...(probe({ standIns }) && { standIns }) }) };
+      } catch { /* not a record of anybody */ }
+    }
+    return Object.keys(out).length ? out : null;
+  }
+  // The histories of a table opened from a saved file: each kept file's chain is checked as at admission; one that is broken is dropped with its file.
+  function restoreCame(t) {
+    for (const [id, c] of Object.entries(t.came ?? {})) {
+      if (!c.file || !records) continue;
+      Promise.resolve(records.judge(c.file, { content: cacheOf(t).overlay }))
+        .then((h) => {
+          if (h.verdict === "broken") delete c.file;
+          else records.restore(t, id, { file: c.file, from: joinedFrom(h) });
+          save(t);
+        })
+        .catch((err) => console.error(`Table ${t.code}: a saved character's history could not be checked: ${String(err?.message ?? err).slice(0, 200)}`));
+    }
+  }
   function noteCame(t, before) {
     const was = heroesIn(before), is = heroesIn(t.state);
     for (const [id, e] of was) if (!t.came?.[id]) (t.came ??= {})[id] = cameOf(e);
@@ -1126,13 +1173,15 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const leaving = { ...structuredClone(e), sheet, coins: copy.coins, xp: copy.xp, leaving: { stayed: copy.stayed, standIn: standIns.some((x) => x.what === "subclass") } };
     const parts = (history) => {
       const all = history?.blocks.flatMap((b) => b.entries) ?? [], first = all[0], joined = all.find((x) => x.kind === "joined");
+      // A file that came in says how it was made, as it said it; under another id (a fork) no table's word goes with it.
       const born = first?.kind === "born" ? { level: first.level, how: first.how, by: first.by }
-        : { level: Math.min(was?.born.level ?? 20, joined?.level ?? levelOf(came.sheet), level), how: was?.born.how ?? "pregen", by: "self" };
+        : was ? { ...was.born, ...(history && history.cid !== was.cid && { by: "self" }) }
+          : { level: Math.min(joined?.level ?? levelOf(came.sheet), level), how: "pregen", by: "self" };
       return { cid: history?.cid ?? randomBytes(16).toString("base64url"), sheet, born, blocks: history?.blocks ?? [], keys: history?.keys ?? {}, edits: was?.edits ?? [],
         needs: { packs: [{ id: SRD.id, version: SRD.version }], homebrew: was?.needs.homebrew ?? [] }, parked, ...(Object.keys(copy.coins).length && { coins: copy.coins }),
         ...(was?.homebrew && { bundle: was.homebrew.bundle }), ...(standIns.length && { standIns }) };
     };
-    const dry = characterFile(parts(null));
+    const dry = characterFile(parts(records?.fileFields(t, e.id) ?? null));
     if (!dry.ok) return dry;      // before anything is signed
     return characterFile(parts(sealLeft(t, m.id, e, leaving)));
   }
@@ -1243,7 +1292,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       if (m.role === "player") conn.frameMax?.(takesOffers(t) ? OFFER_FRAME_BYTES : 0);
       if (m.offer) conn.send(waiting(m));
       // A send-off under way, or its file not yet taken home (a closed browser, a server restarted).
-      if (m.take) scoped(t, () => { const v = m.take.done ? null : takeView(t, m); if (m.take.done || v) conn.send(takeMessage(t, m, v)); else delete m.take; });
+      if (m.take) scoped(t, () => { const v = m.take.done ? null : takeView(t, m); if (!staleTake(t, m) && (m.take.done || v)) conn.send(takeMessage(t, m, v)); else delete m.take; });
       if (m.answer) { conn.send(m.answer); delete m.answer; save(t); }     // what the DM answered while its owner was away
       if (m.approved) {
         sendPacks(t, m, conn);
@@ -1493,7 +1542,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const { state: exported, integrity } = exportCampaign(table);
         let modelPack = null;                // the model pack's name, never its files: a table with none has no key (docs/specs/model-packs.md, Decision 2)
         try { modelPack = modelHooks?.saved?.(table.code) ?? null; } catch { /* the export goes without it */ }
-        conn.send({ t: "export", table: { code: table.code, exportedAt: new Date().toISOString(), state: exported, ...(integrity && { integrity }), ...(modelPack && { modelPack }), packs: table.packs.map((p) => ({ id: p.id, version: p.version, hash: p.hash, data: p.data, ...(!packOn(p) && { enabled: false }), ...(p.guest && { guest: p.guest }) })), ...(table.homebrew === false && { homebrew: false }), world: table.world ? { id: table.world.id, version: table.world.version, hash: table.world.hash, data: table.world.data, assets: table.world.assets } : null, assets: files.assets, assetsSkipped: files.skipped, assetLimit: files.limit } });
+        const came = exportCame(table, exported);
+        conn.send({ t: "export", table: { code: table.code, exportedAt: new Date().toISOString(), ...(came && { came }), state: exported, ...(integrity && { integrity }), ...(modelPack && { modelPack }), packs: table.packs.map((p) => ({ id: p.id, version: p.version, hash: p.hash, data: p.data, ...(!packOn(p) && { enabled: false }), ...(p.guest && { guest: p.guest }) })), ...(table.homebrew === false && { homebrew: false }), world: table.world ? { id: table.world.id, version: table.world.version, hash: table.world.hash, data: table.world.data, assets: table.world.assets } : null, assets: files.assets, assetsSkipped: files.skipped, assetLimit: files.limit } });
         // Its place is held until the connection has taken the frame (or is gone, or is closed at the deadline). No `drained`: no place held.
         const read = conn.drained?.(exportDrainMs);
         if (typeof read?.then === "function") {
@@ -1698,7 +1748,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         try { res = engine.apply(t, t.state, action, { role: me.role, userId: me.id }); }
         catch (err) { putBack(t.state, was); crashed(t.code, "admit", me.role, err, { table: t, me, action }); error("The table couldn't make sense of that character."); return false; }
         if (!res.ok) { error(res.error); return false; }
-        noteAccepted(t, action, res.events, { was, at, step: true });
+        // The history goes on from the file's (chars.js `bring`). A broken chain is refused by `playingCopy` before this.
+        const arrival = o.history?.verdict === "broken" ? null : { file: o.file, from: joinedFrom(o.history), adjusted: Math.min(copy.adjustments.length, 999) };
+        noteAccepted(t, action, res.events, { was, at, step: true, arrival });
         journal.accepted(ticket, { role: me.role, uid: me.id, action });
         // Now that they are in, the owner is told which of the table's own pieces took a stand-in's place (#2267).
         const own = told(o).map((d) => { const u = copy.used?.find((x) => x.key === d.key); return u ? { ...d, detail: `${d.detail} You were admitted with ${u.name}.` } : d; });
@@ -1952,6 +2004,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (m.take) { dropTake(m); save(t); lobby(t, true); }
         return;
       }
+      if (staleTake(t, m) && msg.ok !== true) delete m.take;      // played on since: asked again, it is made again
       if (m.take?.done && msg.ok !== true) return conn.send(takeMessage(t, m));
       if (msg.ok !== true) {
         const heroes = heldBy(t, m), e = msg.actor === undefined ? heroes[0] : heroes.find((x) => x.id === msg.actor);
@@ -1974,6 +2027,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       const made = takeFile(t, m, v);
       if (!made.ok) return error(`The file could not be made. ${made.problems[0]}`.slice(0, 300));
       m.take.done = { name: made.file.sheet.name, file: characterFileText(made.file) };
+      m.take.of = cameHash(v.e);
       save(t);
       tell(m, takeMessage(t, m, v));
       lobby(t, true);
@@ -2005,8 +2059,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       // Their heroes are released as the DM. One whose own action waits for an answer is refused (the answer runs the action again as the seat
       // that sent it): it stays, and is released by `settle` when the question is answered or undone. The DM alone is told, by a note from the engine
       // (`release` with `gone`: a `manual` event with `partial`, which players are never sent), so it is a card in the to-do tray and in the timeline (#1592, DEBT T329, T330).
-      // A character already sent home has its `left` block, for what left with it; any other says so now, with all it holds.
-      const real = t.state, sent = gone.take?.done ? gone.take.id : null;
+      // A character already sent home has its `left` block, for what left with it; any other, one that has changed since its file was made included, says so now, with all it holds.
+      const real = t.state, sent = gone.take?.done && !staleTake(t, gone) ? gone.take.id : null;
       if (sent) t.state = { entities: Object.fromEntries(heldBy(t, gone).filter((e) => e.id !== sent).map((e) => [e.id, e])), settings: real.settings };
       try { records?.left(t, gone.id); } finally { t.state = real; }
       const events = releaseSeatless(t, { note: true }).events;
@@ -2249,6 +2303,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       if (r.pack.world.id !== file.world.id || r.pack.world.version !== file.world.version || (isRecord(state.world) && state.world.id !== r.pack.world.id)) return no(422, "The world in this file is not the one the game was played in. Nothing was made.");
       loaded = { r, wp };
     } else if (typeof state.world?.id === "string") worldMissing = true;       // a world that is only the modules' atlases has no id of its own: its zips bring it
+    const came = scoped(every, () => readCame(file.came, state));
+    if (came) t.came = came;
     // The game on a copy: nothing of the file is kept if this throws.
     const bad = carries({ code, state: structuredClone(state), packs: cleaned.packs, members: [], homebrew: t.homebrew });
     if (bad) return no(422, bad);
@@ -2301,6 +2357,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       return no(422, SAVED_NOT_CARRIED);
     }
     save(t);
+    restoreCame(t);
     const c = campaignOf(t);
     // What each zip must be (Decision 11): title, edition and file.
     const modules = c ? c.order.filter((a) => c.modules[a]?.missing).map((a) => `${cleanLabel(c.modules[a]?.title, 60, a)} (edition ${Number(c.modules[a]?.version)}, file ${cleanLabel(fileCode(c.modules[a]?.hash), 8, "?")})`) : [];

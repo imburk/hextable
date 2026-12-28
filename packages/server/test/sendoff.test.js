@@ -5,9 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { pregens } from "../../rules/src/content/srd52/pregens.js";
+import { blockText, makeBlock, sheetHash, withSignature } from "../../rules/src/lineage.js";
 import { characterFile, entryHash, parseCharacterFile } from "../../rules/src/characterfile.js";
 import { createCharRecords, createHeads } from "../src/chars.js";
 import { loadIdentity } from "../src/identity.js";
+import { readSaved } from "../src/table-import.js";
 import { createTables, TAKE_WAIT_MS } from "../src/tables.js";
 import { twin } from "./twin.js";
 
@@ -222,4 +224,207 @@ test("twin: another player is told nothing of what leaves", () => {
     w.pat.say({ t: "take", ok: true, seen: w.pat.got.findLast((m) => m.t === "takeResult").seen });
     assert.equal(w.pat.got.findLast((m) => m.t === "takeResult").status, "taken", "the hidden case happened");
   });
+});
+
+// ---------- the history goes on (Decisions 3 and 4; review point 9) ----------
+const offerIt = (w, who, file) => {
+  w.clock.time += 60_000;
+  w.act({ type: "setting", key: "level", value: { min: 1, max: 5 } });
+  who.say({ t: "offer", character: file });
+};
+const answer = async (w, who, file) => {
+  for (let i = 0; i < 200 && !w.dm.last("lobby").offers?.some((o) => o.userId === who.id && o.file === entryHash(file)); i++) await new Promise((r) => setTimeout(r, 5));
+  const n = w.dm.got.length;
+  w.dm.say({ t: "offerResult", userId: who.id, file: entryHash(file), ok: true, ack: true });
+  return w.dm.got.slice(n).find((m) => m.t === "error")?.error ?? "";
+};
+const admit = async (w, who, file) => { offerIt(w, who, file); assert.equal(await answer(w, who, file), ""); return Object.values(w.t.state.entities).find((e) => e.owner === who.id); };
+const tableOf = (chars = records()) => { const w = world({ records: chars }); return { w, chars, pat: w.join("Pat") }; };
+const up = (w, id) => w.act({ type: "levelUp", actor: id, sheet: { ...w.t.state.entities[id].sheet, level: w.t.state.entities[id].sheet.level + 1, ...(w.t.state.entities[id].sheet.level === 2 && { subclass: "champion" }) } });
+const extends_ = (longer, shorter) => assert.deepEqual(longer.blocks.slice(0, shorter.blocks.length), shorter.blocks);
+const clean = async (chars, file, more) => {
+  const r = await chars.judge(file, more);
+  assert.deepEqual([r.consistent, r.problems, r.editedSinceLastBlock], [true, [], false]);
+  return r;
+};
+const firstHome = () => { const a = played(); rule(a.w, "everything"); return { ...a, file: take(a.w, a.pat) }; };
+
+test("the history continues: the same id, the earlier blocks and keys, then this table's, and one meter over both", async () => {
+  const { w: a, pat: first, file } = firstHome();
+  assert.equal(file.cid, "c".repeat(22), "the id it arrived with");
+  const b = tableOf(), hero = await admit(b.w, b.pat, file);
+  up(b.w, hero.id);
+  const home = take(b.w, b.pat);
+  assert.equal(home.cid, file.cid);
+  extends_(home, file);
+  assert.deepEqual(home.blocks.map((x) => x.n), home.blocks.map((x, i) => i + 1));
+  assert.equal(Object.keys(home.keys).length, 2);
+  assert.deepEqual(home.born, file.born);
+  const joined = home.blocks[file.blocks.length].entries[0];
+  assert.deepEqual([joined.kind, joined.from, joined.level], ["joined", "signed-unknown", 2], "what this table made of it");
+  const unknown = await clean(b.chars, home);
+  assert.equal(unknown.verdict, "signed-unknown", "another server's signature is carried, not vouched for");
+  const trusted = await clean(b.chars, home, { trusted: [file.blocks[0].key] });
+  assert.equal(trusted.verdict, "signed-trusted");
+  assert.deepEqual(trusted.meter.slice(0, 3).map((s) => [s.kind, s.signer]), [["arrived", null], ["granted", "trusted"], ["granted", "here"]]);
+  // Back to the first table, where the hero they left still stands: the same character, and the one left behind no longer speaks for it.
+  first.say({ t: "leave" });
+  const back = a.join("Pat"), old = a.hero().id;
+  const again = await admit(a, back, home);
+  assert.notEqual(again.id, old);
+  assert.equal(a.records.fileFields(a.t, old), null);
+  const third = take(a, back);
+  assert.equal(third.cid, file.cid);
+  extends_(third, home);
+  await clean(a.records, third, { trusted: [home.blocks.at(-1).key] });
+});
+
+test("an undo on a continued history takes back only this table's blocks", async () => {
+  const { file } = firstHome();
+  const b = tableOf(), hero = await admit(b.w, b.pat, file);
+  up(b.w, hero.id);
+  b.w.dm.say({ t: "undo" });
+  const home = take(b.w, b.pat);
+  extends_(home, file);
+  const took = home.blocks.flatMap((x) => x.entries).filter((e) => e.kind === "revoked").map((e) => e.n);
+  assert.ok(took.length && took.every((n) => n > file.blocks.length), String(took));
+  await clean(b.chars, home);
+});
+
+test("untrusted chains: forged, spliced and another's blocks are refused; over the limits is no file; a cut chain is carried as it is", async () => {
+  const { file } = firstHome(), other = firstHome().file;
+  const b = tableOf();
+  const copy = () => structuredClone(file);
+  const forged = copy(); forged.blocks[0].head.xp += 1;
+  const resigned = copy(); resigned.blocks.at(-1).sig = other.blocks.at(-1).sig;
+  const spliced = copy(); spliced.blocks[1] = { ...other.blocks[1], cid: file.cid };
+  const theirs = { ...copy(), cid: "d".repeat(22) };
+  for (const bad of [forged, resigned, spliced, theirs]) {
+    offerIt(b.w, b.pat, bad);
+    assert.match(await answer(b.w, b.pat, bad), /./);
+    assert.equal(b.w.hero(), undefined);
+    assert.equal(b.w.t.chars, undefined, "nothing is signed");
+  }
+  offerIt(b.w, b.pat, { ...copy(), blocks: Array.from({ length: 101 }, () => file.blocks[0]) });
+  assert.match(b.pat.last("error").error, /more than 100 blocks/);
+  const cut = { ...copy(), blocks: file.blocks.slice(0, 1) };
+  const hero = await admit(b.w, b.pat, cut);
+  const home = take(b.w, b.pat);
+  assert.equal(b.w.t.chars[hero.id].blocks[1].prev, home.blocks[1].prev);
+  extends_(home, cut);
+  await clean(b.chars, home);
+});
+
+test("a chain with no room left is carried unchanged, and nothing more is signed into it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hextable-sendoff-"));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  const id = loadIdentity({ dir }), cid = "e".repeat(22), head = { level: 1, xp: 0, sheetHash: sheetHash(fighter()) };
+  const blocks = [];
+  for (let n = 0; n < 92; n++) {
+    const block = makeBlock({ cid, prev: blocks.at(-1) ?? null, tid: "t".repeat(12), at: "2026-12-01", keyId: id.keyId, entries: [n ? { kind: "xp", n: 1, foes: 1 } : { kind: "joined", level: 1, xp: 0, from: "none", adjusted: 0 }], head });
+    blocks.push(withSignature(block, id.sign(blockText(block))));
+  }
+  const full = arriving({ cid, blocks, keys: { [id.keyId]: id.publicKey } });
+  const b = tableOf(), hero = await admit(b.w, b.pat, full);
+  up(b.w, hero.id);
+  const home = take(b.w, b.pat);
+  assert.deepEqual([home.cid, home.blocks.length, home.sheet.level], [cid, 92, 2]);
+  extends_(home, full);
+  assert.equal((await b.chars.judge(home)).editedSinceLastBlock, true);
+});
+
+test("one id twice at a table: the second is a fork with a chain of its own; on two tables of a server each goes on", async () => {
+  const chars = records(), { file } = firstHome();
+  const one = tableOf(chars);
+  await admit(one.w, one.pat, file);
+  const sam = one.w.join("Sam");
+  const second = await admit(one.w, sam, file);
+  const fork = take(one.w, sam);
+  assert.notEqual(fork.cid, file.cid);
+  assert.equal(fork.blocks[0].entries[0].fork, file.cid);
+  assert.equal(fork.blocks[0].n, 1);
+  assert.equal((await clean(chars, fork)).forked, true);
+  assert.equal(second.owner, sam.id);
+  const first = take(one.w, one.pat);
+  assert.equal(first.cid, file.cid, "the one already seated keeps it");
+  const two = tableOf(chars);
+  await admit(two.w, two.pat, file);
+  const elsewhere = take(two.w, two.pat);
+  assert.equal(elsewhere.cid, file.cid);
+  extends_(elsewhere, file);
+  await clean(chars, elsewhere, { trusted: [file.blocks[0].key] });
+  assert.equal((await chars.judge(first)).continued, true, "the older branch is noticed, neutrally");
+});
+
+test("a file made and not left with is not handed out again once the character has changed", () => {
+  const { w, pat, id } = played();
+  const first = take(w, pat);
+  pat.say({ t: "take" });
+  assert.equal(pat.last("takeResult").status, "taken", "unchanged: the same file");
+  w.act({ type: "give", actor: id, coins: { gp: 5 } });
+  const second = take(w, pat);
+  assert.deepEqual([second.cid, second.coins.gp], [first.cid, 125]);
+  extends_(second, first);
+  // A restart after a change: nothing stale is sent.
+  w.act({ type: "give", actor: id, coins: { gp: 1 } });
+  const back = w.restart(pat);
+  assert.equal(back.last("takeResult"), undefined);
+  // Leaving now says what they hold now, not what the older file left with.
+  back.say({ t: "leave" });
+  const last = w.t.chars[id].blocks.flatMap((b) => b.entries).findLast((e) => e.kind === "left");
+  assert.equal(last.coins, 12_600);
+});
+
+// ---------- a moved table ----------
+const LIMITS = { assetBytes: 1e6, tableAssetBytes: 1e7, tableAssets: 10 };
+const moved = (w, change = (x) => x) => {
+  w.dm.say({ t: "export" });
+  const table = change(structuredClone(w.dm.last("export").table));
+  const read = readSaved(Buffer.from(JSON.stringify(table)));
+  assert.equal(read.ok, true, read.error);
+  const chars = records(), saved = [];
+  const tables = createTables({ seed: () => 5, records: chars, save: (t) => saved.push(t) });
+  const res = tables.openSaved(read.file, { name: "Dana", limits: LIMITS });
+  assert.equal(res.status, 201, res.body.error);
+  return { table, chars, t: tables.get(res.body.code), code: res.body.code, tables };
+};
+
+test("a moved table still knows what was gained, keeps the bundle and goes on from the arriving history", async () => {
+  const own = { id: "hb-kit-duelist", name: "Duelist", class: "fighter", features: [], text: "Our own words." };
+  const { file } = firstHome();
+  const brought = arriving({ sheet: { ...file.sheet, level: 3, subclass: "champion" }, born: file.born, blocks: file.blocks, keys: file.keys, coins: file.coins, bundle: { subclasses: [own] } });
+  const b = tableOf(), hero = await admit(b.w, b.pat, brought);
+  b.w.act({ type: "give", actor: hero.id, item: "Silver Mirror" });
+  b.w.act({ type: "give", actor: hero.id, coins: { gp: 7 } });
+  const m = moved(b.w);
+  assert.deepEqual(Object.keys(m.table.came), [hero.id]);
+  for (let i = 0; i < 200 && !m.t.chars?.[hero.id]; i++) await new Promise((r) => setTimeout(r, 5));
+  const got = [], session = m.tables.connect({ send: (x) => got.push(JSON.parse(JSON.stringify(x))) });
+  session.receive({ t: "join", code: m.code, name: "Pat" });
+  const id = got.find((x) => x.t === "welcome").userId;
+  m.tables.get(m.code).state.entities[hero.id].owner = id;
+  m.t.members.find((x) => x.id === id).approved = true;
+  session.receive({ t: "take" });
+  const say = () => got.findLast((x) => x.t === "takeResult");
+  assert.deepEqual(say().take.takes, ["Silver Mirror"], "what was gained before the move is still known as gained");
+  session.receive({ t: "take", ok: true, seen: say().seen });
+  const home = parseCharacterFile(say().file).file;
+  assert.equal(home.cid, file.cid);
+  extends_(home, brought);
+  assert.deepEqual(home.homebrew.bundle, brought.homebrew.bundle);
+  await clean(m.chars, home, { trusted: Object.keys(file.keys) });
+});
+
+test("came in a saved file is untrusted: what is misshapen is dropped, a broken chain with its file", async () => {
+  const { file } = firstHome();
+  const b = tableOf(), hero = await admit(b.w, b.pat, file);
+  b.w.act({ type: "give", actor: hero.id, item: "Silver Mirror" });
+  for (const junk of [7, [1], { sheet: null }, { sheet: { items: [null] }, gear: [], coins: {}, xp: 0 }, { gear: "x" }]) {
+    const m = moved(b.w, (t) => ({ ...t, came: { [hero.id]: junk, nobody: junk } }));
+    assert.equal(m.t.came, undefined, JSON.stringify(junk));
+  }
+  assert.equal(moved(b.w, (t) => ({ ...t, came: "x" })).t.came, undefined);
+  const m = moved(b.w, (t) => { t.came[hero.id].file.blocks[0].head.xp += 1; t.came[hero.id].parked = [{ kind: "nonsense" }]; return t; });
+  for (let i = 0; i < 200 && m.t.came[hero.id].file; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual([m.t.came[hero.id].file, m.t.came[hero.id].parked, m.t.came[hero.id].sheet.level, m.t.chars], [undefined, undefined, 2, undefined]);
 });
