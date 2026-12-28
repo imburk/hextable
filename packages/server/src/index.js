@@ -427,10 +427,12 @@ server.on("upgrade", (req, socket) => {
   // A peer that stopped reading is closed by ws.js once too much is waiting for it; say so, without saying who (no address, no name).
   ws.onbacklog = (waiting, limit) => console.error(JSON.stringify({ event: "ws-backlog", at: new Date().toISOString(), table: peer.code, role: peer.role, waiting, limit }));
   let seat = null;                                         // this connection's seat, for `online`
+  let wide = 0;                                            // a player's larger frame while their table takes offered characters (tables.js)
   const peer = { send: (text) => ws.send(text), code: null, role: null, userId: null, approved: false, report: null, at: 0 };
   const session = tables.connect({
     addr,
     close() { try { ws.close(); } catch { /* already closed */ } },      // the table closes an old seat's socket (a reseat, a sign-out)
+    frameMax(bytes) { wide = bytes; if (peer.role !== "dm") ws.maxPayload = Math.max(FRAME_MAX, wide); },
     drained: (ms) => ws.drained(ms),               // settles when the kernel has taken what was sent: an export holds its place until then (#1426)
     rescue: rescueAllowed(req, process.env),       // the localhost last resort (dm-desks.md): decided here, from this request alone
     send(msg) {
@@ -439,7 +441,7 @@ server.on("upgrade", (req, socket) => {
         seat = seatKey(msg.code, msg.token); sit(seat, 1);
       }
       // Only a seated DM's frame is large; any other welcome puts it back (travel W3: the DM's frame holds a 4 MB world pack).
-      if (msg.t === "welcome") ws.maxPayload = msg.role === "dm" ? DM_FRAME_MAX : FRAME_MAX;
+      if (msg.t === "welcome") ws.maxPayload = msg.role === "dm" ? DM_FRAME_MAX : Math.max(FRAME_MAX, wide);
       ws.send(JSON.stringify(msg));
       if (msg.t === "welcome") {
         if (peer.code && peer.code !== msg.code) peers.get(peer.code)?.delete(peer);
@@ -472,7 +474,7 @@ server.on("upgrade", (req, socket) => {
     // A handler that throws (a damaged table file, a bug) costs that message an error frame, not the process: the failure is logged
     // with its stack so it is not hidden, and the socket carries on.
     // Leaving puts the socket back to the small frame before anything else runs, so a failure on the way cannot skip it.
-    if (msg?.t === "leave") ws.maxPayload = FRAME_MAX;
+    if (msg?.t === "leave") { wide = 0; ws.maxPayload = FRAME_MAX; }
     try { session.receive(msg); }
     catch (err) {
       console.error(`A "${String(msg?.t).slice(0, 20)}" message failed: ${err?.stack ?? err}`);
