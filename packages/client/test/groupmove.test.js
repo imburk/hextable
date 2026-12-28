@@ -320,7 +320,7 @@ const passage = (def, state, leaderAt) => {
 test('a spotted pit on the only way refuses the walk, and the refusal says what helps', () => {
   const s = passage('hidden-pit', 'found', 4), p = G.plan(s, s.entities.fighter, { q: 9, r: 0, z: 0 }, DM);
   assert.deepEqual(p.actions, []);
-  assert.match(p.why, /^Can't get there\..*set the Hidden Pit wedged shut \(DM tools > Map, sight and light > Doors, gates and traps\), or each hero walks alone\.$/);
+  assert.match(p.why, /^Can't get there\..*set the Hidden Pit wedged shut \(DM tools > Map, sight and light > Doors, gates and traps\)\.$/);       // #2247: one hex wide, nobody passes it alone either
   assert.equal(s.map.objects[0].state, 'found', 'asked on a copy');
   s.map.objects = [];
   const no = G.plan(s, s.entities.fighter, { q: 40, r: 0, z: 0 }, DM);
@@ -333,7 +333,7 @@ test('followers stopped by a dart plate are told once what helps', () => {
   const r = apply(s, { type: 'move', actor: 'fighter', to: { q: 11, r: 0, z: 0 } }, DM);
   ok(r);
   assert.ok(r.events.filter((e) => e.type === 'follow' && !e.leader && e.why === 'the way is perilous').length > 1);
-  assert.equal(G.helpWords(s, r.events), 'To get past: the DM can set the Poisoned Darts disarmed (DM tools > Map, sight and light > Doors, gates and traps), or each hero walks alone.');
+  assert.equal(G.helpWords(s, r.events), 'To get past: the DM can set the Poisoned Darts disarmed (DM tools > Map, sight and light > Doors, gates and traps).');       // #2247: one hex wide, a hero alone cannot pass either
   assert.equal(G.helpWords(s, []), '');
   assert.deepEqual(G.trapsNamed(s, 'Poisoned Darts').map((o) => o.id), ['trap']);
   s.map.objects[0].state = 'safe';
@@ -352,4 +352,16 @@ test('of several traps the words name one that does bar the way, not the first o
   assert.match(p.why, /set the Hidden Pit wedged shut \(/);
   assert.equal(G.trapWords(s, 'Hidden Pit', 'Hidden Pit').split(' (DM')[0], 'To get past: the DM can set the Hidden Pit wedged shut (2 of them)');
   assert.equal(G.trapWords(s, 'Hidden Pit', 'Fire statue').split(' (')[0], 'To get past: the DM can set the Hidden Pit wedged shut and the Fire statue disarmed');
+});
+
+test('#2247: "or each hero walks alone" is said only where the hero could go that way alone', () => {
+  // Two hexes wide, one dart plate in one of them: a hero alone goes round it.
+  const s = floor([...run(0, 12, 0), ...run(0, 12, 1)], [['fighter', 8, 0], ['rogue', 3, 0], ['cleric', 2, 0], ['wizard', 1, 0]]);
+  s.map.objects = [{ id: 'trap', def: 'poisoned-darts', level: 'ground', at: { q: 5, r: 0 }, state: 'found' }];
+  const stopped = [{ type: 'follow', id: 'rogue', was: 'fighter', leader: null, why: 'the way is perilous', hazard: 'Poisoned Darts' }];
+  assert.match(G.helpWords(s, stopped), /disarmed \(.*\), or each hero walks alone\.$/);
+  // The same plate in a passage one hex wide: no way round, for one or for all.
+  const narrow = passage('poisoned-darts', 'found', 8);
+  assert.match(G.helpWords(narrow, stopped), /Doors, gates and traps\)\.$/);
+  assert.equal(narrow.map.objects[0].state, 'found', 'nothing is changed by asking');
 });
