@@ -479,9 +479,11 @@ body.readonly #sheet button, body.readonly #sheet input, body.readonly #sheet se
 #dm-water .water-num { display: inline-flex; align-items: center; gap: 6px; }
 #dm-water .water-num input { width: 5.5em; }
 #dm-water .req { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; }
+#dm-water .req small { display: block; color: var(--muted); }
+#dm-water .req button { flex: none; }
 #dm-water h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 #dm-water #water-says { color: var(--bad, #c0392b); }
-#dm-water #water-take { margin: 0 0 10px; }
+#dm-water #water-take, #dm-water #water-low { margin: 0 0 10px; }
 
 /* My tables (dm-desks.md, step 3): the desk's tables on the start screen. Each row is one 44px-or-taller tap. */
 #lobby-desk { display: grid; gap: 6px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; } #lobby-desk[hidden] { display: none; }

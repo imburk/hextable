@@ -35,8 +35,9 @@ export const tideText = (t, map) => {
   const lvl = map?.levels?.find((l) => l.id === t.level)?.name ?? t.level;
   return `${t.id}: ${t.cells.length} cell${t.cells.length === 1 ? '' : 's'} on ${lvl}, now at ${t.at} ft, ${sgn(t.by)} ft each round to ${t.to} ft`;
 };
-// The tides to list: those set on the map in play (the others wait, and are said so).
-export const tideRows = (S) => (S?.tides ?? []).map((t) => ({ id: t.id, text: tideText(t, S.map), waits: t.map !== S.map?.id }));
+// The tides to list, each with why it is not moving now (`note`, '' in a fight on its own map): one on another map waits for that map, and outside a fight every one waits for the next (#2265).
+export const tideNote = (t, S) => (t.map !== S.map?.id ? 'Waiting, on another map: it moves again in the next fight on that map.' : S.encounter ? '' : 'No fight now: it moves again in the next fight on this map.');
+export const tideRows = (S) => (S?.tides ?? []).map((t) => ({ id: t.id, text: tideText(t, S.map), waits: t.map !== S.map?.id, note: tideNote(t, S) }));
 
 // Where the chosen cells stand now, read as the engine reads them for a tide with no start height (rules tides.js `waterChange`): `floor` is their lowest floor and `high` their highest,
 // `water` the highest water standing on them (null: none), `start` where such a tide begins (the water, else the lowest floor). -> null when nothing on the map is chosen.
@@ -67,8 +68,9 @@ export function planText(lv, { by, to, from = null }) {
 // asks for (null: none typed). Water counts when the change would leave it lower or higher than the chosen cells: rising, its surface is below the new one, or at or below where they stand now (a
 // "Raise 5 ft" leaves it behind); falling, it stands above the new one and no higher than where they are. From each such cell that touches them, all the water joined to it at the same surface is
 // found, through cells joined side to side (never corner to corner). `keys` is what fits in one change beside the chosen cells (the engine's MAX_CELLS), nearest first; `total` all of it; `surfaces`
-// theirs, lowest first; `dry` the cells of dry ground beside all of that (chosen and `keys`) whose floor is below `to`: they are not chosen, and would stand dry behind the water. -> null when nothing
-// on the map is chosen.
+// theirs, lowest first; `wet` whether water stands on a chosen cell. `dry` counts the dry ground joined to all of that (chosen and `keys`) whose floor is below `to`, followed onward through such ground
+// only, never through a wall-like tile or ground at or above `to` (#2265): it is not chosen, and would stand dry behind the water. `low` is what of it fits in one change too, nearest first.
+// -> null when nothing on the map is chosen.
 export function waterBeside(map, sel, to = null) {
   const lv = levelOf(map, sel);
   if (!lv) return null;
@@ -83,26 +85,33 @@ export function waterBeside(map, sel, to = null) {
   for (const k of chosen) for (const n of sides(k)) if (!mine.has(n) && !seen.has(n) && surfaceOf(n) !== null && left(surfaceOf(n))) take(n);
   for (let i = 0; i < water.length; i++) for (const n of sides(water[i])) if (!mine.has(n) && !seen.has(n) && surfaceOf(n) === surfaceOf(water[i])) take(n);      // `water` grows as it is walked
   const keys = water.slice(0, Math.max(0, MAX_CELLS - chosen.length));
-  const all = new Set([...chosen, ...keys]), dry = new Set();
-  if (to !== null) for (const k of all) for (const n of sides(k)) {
+  const walk = [...chosen, ...keys], all = new Set(walk), low = [];
+  if (to !== null) for (let i = 0; i < walk.length; i++) for (const n of sides(walk[i])) {      // `walk` grows as it is walked
     const t = level.tiles[n];
-    if (!all.has(n) && !seen.has(n) && t.t !== 'water' && TILES[t.t]?.cost !== Infinity && floorOf(level, t) < to) dry.add(n);
+    if (all.has(n) || t.t === 'water' || TILES[t.t]?.cost === Infinity || floorOf(level, t) >= to) continue;
+    all.add(n); walk.push(n); low.push(n);
   }
-  return { level: level.id, chosen, keys, total: water.length, surfaces: [...new Set(water.map(surfaceOf))].sort((a, b) => a - b), dry: dry.size };
+  return { level: level.id, chosen, keys, total: water.length, surfaces: [...new Set(water.map(surfaceOf))].sort((a, b) => a - b), wet: lv.water !== null,
+    dry: low.length, low: low.slice(0, Math.max(0, MAX_CELLS - chosen.length - keys.length)) };
 }
 const many = (n) => `${n.toLocaleString('en-US')} cell${n === 1 ? '' : 's'}`;
 const listed = (words) => (words.length < 2 ? String(words[0]) : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
-// The same in words, for the line under the choice. `took` is how many cells of water the button has added to the choice. '' when there is nothing to say: no water beside, and none taken in.
-export function besideWords(found, { to = null, took = 0 } = {}) {
-  if (!found || (!found.total && !took)) return '';
+// The same in words, for the line under the choice. `took` is how many cells of water its button has added to the choice, `lowTook` how many of low ground the other has. '' when there is nothing
+// to say: no water beside, none taken in, and no low ground beside chosen water.
+export function besideWords(found, { to = null, took = 0, lowTook = 0 } = {}) {
+  if (!found || (!found.total && !took && !lowTook && !(found.wet && found.dry))) return '';
   const out = [];
-  if (!found.total) out.push(`The water beside them is taken in: ${many(took)}.`);
-  else {
+  if (found.total) {
     out.push(`The water beside them (${many(found.total)}) stays at ${listed(found.surfaces)} ft.`);
     if (!found.keys.length) out.push(`No more of it fits: one change takes ${many(MAX_CELLS)} at most.`);
     else if (found.keys.length < found.total) out.push(`One change takes ${many(MAX_CELLS)} at most: the button adds the nearest ${many(found.keys.length)} of it.`);
+  } else if (took) out.push(`The water beside them is taken in: ${many(took)}.`);
+  if (lowTook) out.push(`The low ground is taken in: ${many(lowTook)}.`);
+  if (found.dry) {
+    out.push(`${many(found.dry)} of dry ground beside ${found.total || took ? 'it' : 'them'} ${found.dry === 1 ? 'lies' : 'lie'} lower than ${to} ft and would stand dry behind the water.`);
+    // (while there is water still to take, its own sentence says the limit)
+    if (!found.total && found.low.length < found.dry) out.push(found.low.length ? `One change takes ${many(MAX_CELLS)} at most: the button adds the nearest ${many(found.low.length)} of that ground.` : `None of that ground fits: one change takes ${many(MAX_CELLS)} at most.`);
   }
-  if (found.dry) out.push(`${many(found.dry)} of dry ground beside it ${found.dry === 1 ? 'lies' : 'lie'} lower than ${to} ft and would stand dry behind the water.`);
   return out.join(' ');
 }
 // A hosted table takes a player's or a DM's action up to a few kilobytes (the server's MAX_ACTION_BYTES), which a few hundred cells fill: its refusal is said as that, with the count. Any other
@@ -160,15 +169,22 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
   const takeBtn = btn('water-take', 'Take that water in too', () => {
     const f = found(getState());
     if (!f?.keys.length) return;
-    sel = { level: f.level, cells: [...f.chosen, ...f.keys], region: '', took: (sel.took ?? 0) + f.keys.length }; say(''); refresh();
+    sel = { level: f.level, cells: [...f.chosen, ...f.keys], region: '', took: (sel.took ?? 0) + f.keys.length, lowTook: sel.lowTook }; say(''); refresh();
   });
   takeBtn.hidden = true;
+  // #2265: then the low dry ground joined to the choice, which would else stand as holes in the water. Offered once no water beside is left to take, since that ground may lie beyond it.
+  const lowBtn = btn('water-low', 'Take that low ground in too', () => {
+    const f = found(getState());
+    if (!f?.low.length || f.keys.length) return;
+    sel = { level: f.level, cells: [...f.chosen, ...f.low], region: '', took: sel.took, lowTook: (sel.lowTook ?? 0) + f.low.length }; say(''); refresh();
+  });
+  lowBtn.hidden = true;
   const by = mk('select', { id: 'water-by', ariaLabel: 'Tide: feet each round' }, ...[5, 10, -5, -10].map((n) => mk('option', { value: n, textContent: `${sgn(n)} ft` })));
   const from = num('water-from', 'Start at height (ft)', '', 5), to = num('water-to', 'to height (ft)', 5, 5), surf = num('water-surf', 'Surface height (ft)', 0, 5);
   const tides = mk('div', { id: 'water-tides' });
   host.replaceChildren(mk('h3', { textContent: 'Water and tides' }),
     mk('p', { className: 'note', textContent: 'Choose the cells, then change their water. A height is feet on the map\'s own scale, as a floor\'s is: not a depth of water. A tide moves each round of a fight; outside a fight it waits.' }),
-    mk('div', { className: 'row' }, regionSel, pickBtn, clearBtn), count, level, beside, takeBtn,
+    mk('div', { className: 'row' }, regionSel, pickBtn, clearBtn), count, level, beside, takeBtn, lowBtn,
     mk('div', { className: 'row' }, btn('water-up', 'Raise 5 ft', () => send({ by: 5 })), btn('water-down', 'Lower 5 ft', () => send({ by: -5 }))),
     mk('div', { className: 'row' }, surf, btn('water-set', 'Set surface', () => { const v = feetOf(surf.querySelector('input').value); if (v === null) return say('A surface is a height in feet, a multiple of 5.'); send({ surface: v }); })),
     mk('div', { className: 'row' }, mk('label', { className: 'water-num' }, 'Rise each round by', by), to, from,
@@ -188,9 +204,10 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
     const lv = S?.map && !S.map.holding ? levelOf(S.map, sel) : null, f = from.querySelector('input').value.trim();
     const words = levelText(lv), tide = planText(lv, { by: Number(by.value), to: feetOf(to.querySelector('input').value), from: f === '' ? null : feetOf(f) });
     level.hidden = !words; level.textContent = words;
-    const near = found(S), line = besideWords(near, { to: asked(), took: sel.took });
+    const near = found(S), line = besideWords(near, { to: asked(), took: sel.took, lowTook: sel.lowTook });
     if (beside.textContent !== line) beside.textContent = line;      // a status line is read out when it changes: not written again when it has not
     beside.hidden = !line; takeBtn.hidden = !near?.keys.length;
+    lowBtn.hidden = !line || !near.low.length || near.keys.length > 0;
     plan.hidden = !tide || (f !== '' && feetOf(f) === null); plan.textContent = plan.hidden ? '' : tide;
   }
   const typing = (field) => () => { typed = field; explain(); };
@@ -267,7 +284,7 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
       clearBtn.disabled = !n && !picking;
       explain(S);
       const rows = tideRows(S);
-      tides.replaceChildren(...(rows.length ? rows.map((t) => mk('div', { className: 'req', id: `water-tide-${t.id}` }, mk('span', { textContent: t.text + (t.waits ? ' (waiting: another map)' : '') }),
+      tides.replaceChildren(...(rows.length ? rows.map((t) => mk('div', { className: 'req', id: `water-tide-${t.id}` }, mk('span', { textContent: t.text }, ...(t.note ? [mk('small', { textContent: t.note })] : [])),
         mk('button', { type: 'button', textContent: 'Stop', className: 'water-stop', ariaLabel: `Stop tide ${t.id}` }))) : [mk('p', { className: 'note', textContent: 'No tide is running.' })]));
       tides.querySelectorAll('.water-stop').forEach((b, i) => { b.dataset.stop = rows[i].id; });
     },

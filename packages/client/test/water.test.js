@@ -1,7 +1,7 @@
 // water.js is pure in its helpers but imports the rules as ./shared (where the build puts them), so the test lays the two side by side in a temporary folder, as heights.test.js does.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, cpSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,7 +12,7 @@ cpSync(join(here, '..', 'water.js'), join(tmp, 'water.js'));
 writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)).href);
-const { levelAt, toggle, feetOf, where, waterAction, stopAction, tideText, tideRows, levelOf, levelText, planText, waterBeside, besideWords, refusalWords } = await imp('water.js');
+const { levelAt, toggle, feetOf, where, waterAction, stopAction, tideText, tideRows, levelOf, levelText, planText, waterBeside, besideWords, refusalWords, tideNote } = await imp('water.js');
 
 const map = { id: 'm', levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: { '0,0': { t: 'stone' }, '1,0': { t: 'stone' } } }, { id: 'up', name: 'Upper', z: 10, tiles: { '1,0': { t: 'stone' } } }], regions: [] };
 const none = { level: null, cells: [], region: '' };
@@ -46,6 +46,13 @@ test('a running tide is said in words; one from another map waits', () => {
   assert.equal(tideText(t, map), 'T1: 2 cells on Ground, now at -5 ft, +5 ft each round to 5 ft');
   assert.deepEqual(tideRows({ map, tides: [t, { ...t, id: 'T2', map: 'other', by: -5 }] }).map((r) => [r.id, r.waits]), [['T1', false], ['T2', true]]);
   assert.deepEqual(tideRows({ map }), []);
+});
+test('a tide listed outside a fight says it moves again in the next fight on its map (#2265)', () => {
+  const t = { id: 'T1', map: 'm', level: 'ground', cells: ['0,0'], by: 5, to: 5, at: -5 };
+  assert.equal(tideNote(t, { map }), 'No fight now: it moves again in the next fight on this map.');
+  assert.equal(tideNote(t, { map, encounter: { round: 2 } }), '');
+  assert.equal(tideNote({ ...t, map: 'other' }, { map, encounter: { round: 2 } }), 'Waiting, on another map: it moves again in the next fight on that map.');
+  assert.equal(tideRows({ map, tides: [t] })[0].note, tideNote(t, { map }));
 });
 
 test('the actions the buttons build are ones the engine takes: raise, a tide, stop', async () => {
@@ -204,4 +211,83 @@ test('a room with the sea taken in is a change the engine takes, and its tide mo
 test('a hosted table\'s refusal of too large a change is said with the count; other refusals are the engine\'s words', () => {
   assert.equal(refusalWords('That action is too large.', 1200), '1,200 cells are more than a hosted table takes in one change (a few hundred). Nothing changed: Clear, then choose fewer.');
   assert.equal(refusalWords('The water is already there.', 3), 'The water is already there.');
+});
+
+// ---- the low dry ground (#2265): holes left in the risen water ----
+test('low dry ground is followed onward from the choice, never through a wall-like tile or ground at or above the surface', () => {
+  const tiles = { '0,0': stone, '1,0': sea(),
+    '2,0': { t: 'stone', h: -5 }, '3,0': { t: 'stone' }, '4,0': { t: 'grass', h: 5 },      // two ledges, one beyond the other, under -130
+    '5,0': { t: 'stone', h: 10 } /* at the surface */, '6,0': stone /* low, but behind it */,
+    '-1,0': { t: 'rock' }, '-2,0': stone /* behind the rock */ };
+  const f = waterBeside(cove(tiles), pick(['0,0', '1,0']), -130);
+  assert.deepEqual([f.low, f.dry, f.wet, f.total], [['2,0', '3,0', '4,0'], 3, true, 0]);
+  assert.equal(besideWords(f, { to: -130 }), '3 cells of dry ground beside them lie lower than -130 ft and would stand dry behind the water.');
+  assert.deepEqual(waterBeside(cove(tiles), pick(['0,0', '1,0']), -140).low, ['2,0'], 'only what is below the surface asked for');
+  assert.deepEqual(waterBeside(cove(tiles), pick(['0,0', '1,0'])).low, [], 'no height typed: none');
+  assert.equal(besideWords(waterBeside(cove(tiles), pick(['0,0']), -130), { to: -130 }).startsWith('The water beside them (1 cell)'), true);
+  assert.equal(besideWords(waterBeside(cove(tiles), pick(['3,0']), -130), { to: -130 }), '', 'no water chosen, beside or taken in: nothing new shows');
+});
+test('low ground beyond the water beside is counted with it, and the limit of one change is said', () => {
+  const tiles = { '0,0': stone, '1,0': sea(), '2,0': stone };
+  const f = waterBeside(cove(tiles), pick(['0,0']), -130);
+  assert.deepEqual([f.keys, f.low, f.dry], [['1,0'], ['2,0'], 1]);
+  const long = { '0,0': sea() };
+  for (let q = 1; q <= 5200; q++) long[`${q},0`] = stone;
+  const g = waterBeside(cove(long), pick(['0,0']), -130);
+  assert.deepEqual([g.dry, g.low.length, g.low[0], g.low.at(-1)], [5200, 4999, '1,0', '4999,0']);
+  assert.equal(besideWords(g, { to: -130 }), '5,200 cells of dry ground beside them lie lower than -130 ft and would stand dry behind the water. One change takes 5,000 cells at most: the button adds the nearest 4,999 cells of that ground.');
+  const full = waterBeside(cove(long), pick([...g.chosen, ...g.low]), -130);
+  assert.match(besideWords(full, { to: -130, lowTook: 4999 }), /^The low ground is taken in: 4,999 cells\. 201 cells of dry ground beside them .* None of that ground fits/);
+});
+test('the whole 5,000 cells are under what a hosted table takes of a water change', async () => {
+  const { MAX_CELLS } = await imp('shared/tides.js');
+  const a = waterAction(pick(Array.from({ length: MAX_CELLS }, (_, i) => `-${1000 + i},-1000`)), { surface: -135, rise: { by: 5, to: -130 } });
+  const src = readFileSync(join(here, '../../server/src/tables.js'), 'utf8');
+  assert.match(src, /MAX_MAP_ACTION_BYTES = 1024 \* 1024;/);
+  assert.match(src, /MAP_ACTIONS = new Set\(\[[^\]]*"water"/);
+  assert.ok(Buffer.byteLength(JSON.stringify(a)) < 1024 * 1024);
+});
+
+// The two buttons over a page of stand-in elements.
+test('the water is taken in, then the low ground; each is one press and Clear lets it all go', async () => {
+  const el = () => { const kids = [], n = { value: '', children: kids, dataset: {}, style: {}, listeners: {}, append: (...k) => kids.push(...k), replaceChildren: (...k) => kids.splice(0, kids.length, ...k), setAttribute() {}, addEventListener(t, f) { n.listeners[t] = f; }, querySelector: () => kids.find((k) => typeof k === 'object') ?? null, querySelectorAll: () => [] }; return n; };
+  const host = el(), was = globalThis.document;
+  globalThis.document = { getElementById: () => host, createElement: el };
+  try {
+    const { initWater } = await imp('water.js');
+    const S = { map: { ...cove({ '0,0': stone, '1,0': sea(), '2,0': stone }), regions: [{ id: 'way', name: 'Way', level: 'cave', hexes: ['0,0'] }] } };
+    const WT = initWater({ act() {}, toast() {}, getState: () => S, closeMenu() {}, refresh: () => WT.sync(S), tileHex: () => null, dmLevel: () => S.map.levels[0] });
+    const all = (n) => [n, ...(n.children ?? []).filter((k) => typeof k === 'object').flatMap(all)], find = (id) => all(host).find((n) => n.id === id);
+    WT.sync(S);
+    find('water-to').value = '-130';
+    const r = find('water-region'); r.value = 'way'; r.onchange();
+    assert.deepEqual([find('water-take').hidden, find('water-low').hidden], [false, true], 'the water first');
+    find('water-take').onclick();
+    assert.deepEqual([find('water-take').hidden, find('water-low').hidden, WT.marks().length], [true, false, 2]);
+    find('water-low').onclick();
+    assert.deepEqual([find('water-low').hidden, WT.marks().length], [true, 3]);
+    assert.equal(find('water-beside').textContent, 'The water beside them is taken in: 1 cell. The low ground is taken in: 1 cell.');
+    find('water-clear').onclick();
+    assert.deepEqual([WT.marks(), find('water-beside').hidden, find('water-low').hidden], [[], true, true]);
+  } finally { globalThis.document = was; }
+});
+
+// Point 2 of #2265: the engine floods each cell of a tide when the water reaches its floor and gives it back when it falls, whatever the floors are.
+test('a tide on a causeway, its sea and two ledges floods each ledge as the water reaches it and gives it back as it falls', async () => {
+  const { apply } = await imp('shared/engine.js'), { newGame } = await imp('shared/scenario.js'), { newMap } = await imp('shared/map.js'), { stepTides } = await imp('shared/tides.js');
+  // causeway at -140, the sea beside it (surface -140), a ledge 5 feet up and one 10 feet up beyond it
+  const tiles = { '0,0': { t: 'stone' }, '0,1': { t: 'water', depth: 10 }, '1,0': { t: 'stone', h: 5 }, '2,0': { t: 'grass', h: 10 } };
+  const g = newGame(7), DM = { role: 'dm', userId: 'dm' }, ok = (r) => { assert.ok(r.ok, r.error); return r; };
+  for (const id of Object.keys(g.entities)) delete g.entities[id];
+  ok(apply(g, { type: 'loadMap', map: newMap({ id: 'w', name: 'W', starts: [{ q: 0, r: 0 }], levels: [{ id: 'cave', name: 'Cave', z: -140, tiles }] }) }, DM));
+  const f = waterBeside(g.map, pick(['0,0']), -125);
+  assert.deepEqual([f.keys, f.low], [['0,1'], ['1,0', '2,0']]);
+  const cells = [...f.chosen, ...f.keys, ...f.low], now = () => g.map.levels[0].tiles;
+  const depths = () => ['0,0', '0,1', '1,0', '2,0'].map((k) => (now()[k].t === 'water' ? now()[k].depth : 0));
+  const before = structuredClone(now()), run = () => { const seen = []; while (g.tides) { stepTides(g, []); seen.push(depths()); } return seen; };
+  ok(apply(g, waterAction(pick(cells), { rise: { by: 5, to: -125 } }), DM));
+  assert.deepEqual(run(), [[5, 15, 0, 0], [10, 20, 5, 0], [15, 25, 10, 5]]);
+  ok(apply(g, waterAction(pick(cells), { rise: { by: -5, to: -140 } }), DM));
+  assert.deepEqual(run(), [[10, 20, 5, 0], [5, 15, 0, 0], [0, 10, 0, 0]]);
+  for (const k of ['0,0', '1,0', '2,0']) assert.deepEqual(now()[k], before[k], `${k} is given back as it was`);
 });
