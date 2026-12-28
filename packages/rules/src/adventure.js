@@ -1457,10 +1457,12 @@ export function atlasJoin(alias, modules, campaign) {
 export function atlasFor(world, modules, campaign, opts = {}) {
   const parts = Object.keys(isRec(modules) ? modules : {}).filter((a) => worldOf(modules[a]) && own(campaign?.modules, a));
   if (!parts.length) return world ?? null;
-  const out = { ...(isRec(world) ? world : {}), nodes: [...(Array.isArray(world?.nodes) ? world.nodes : [])], maps: { ...(isRec(world?.maps) ? world.maps : {}) } };
+  const out = { ...(isRec(world) ? world : {}), nodes: [...(Array.isArray(world?.nodes) ? world.nodes : [])], maps: { ...(isRec(world?.maps) ? world.maps : {}) }, prepared: {} };
   for (const a of parts) {
     for (const n of modules[a].data.world.nodes) if (isRec(n)) out.nodes.push({ id: `${a}/${n.id}`, kind: n.kind, ...(n.map !== undefined ? { map: `${a}/${n.map}` } : {}) });
     Object.defineProperties(out.maps, Object.getOwnPropertyDescriptors(moduleMaps(a, modules[a], campaign.modules[a], opts)));
+    // Each map as the module prepared it, untouched by the table: what a parked place's changes are taken against (places.js `foldParked`).
+    for (const id of Object.keys(isRec(modules[a].data.maps) ? modules[a].data.maps : {})) Object.defineProperty(out.prepared, `${a}/${id}`, { enumerable: true, get: () => preparedMap(modules[a], id) });
   }
   return out;
 }

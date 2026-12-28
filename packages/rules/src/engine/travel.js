@@ -14,7 +14,7 @@ import { noteRuns } from '../todo.js';
 import { concealed, regionAt, under } from '../space.js';
 import {
   arrivalSpots, battleRecord, CAP_TEXT, crossedBattles, crossedRecord, depthOf, effectFate, emptyWorld, goingWith, idFrom, isBattle, marchOrder, moduleOfId, NODE_KINDS, nodeIdFor,
-  nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, ROAD, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS,
+  nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, ROAD, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS, foldParked, isFolded, PREPARED, unfold,
 } from '../places.js';
 import { FOE_COUNT, indexProblem, lintRoute, WORLD_LIMITS } from '../worldpack.js';
 import { knownOf, NO_SUCH_PLACE, playerNode, playerPin, showPlace as makeKnown, showRoute as routeKnown, sigilsOf, sigilText } from '../known.js';
@@ -107,13 +107,13 @@ function ownMovers(s, ctx, who) {
 // A player's move into or out of a place. What stands in the way there (a map with no room, too many places kept) is the DM's to know: the player is told one sentence. A place gone stale is
 // kept as left and the DM told, as for a portal: a player is told nothing of it (Decision 12), and nothing is chosen for the DM.
 function arriveAs(s, a, ctx, ev, how) {
-  if (ctx.role === 'dm') return arrive(s, a, ev, how);
+  if (ctx.role === 'dm') return arrive(s, a, ev, { ...how, ctx });
   a.stale === undefined || fail('Only the DM can say what becomes of a place.');
   !s.journey || fail('The party is on a journey.');
   // The table goes where they go: a player never takes it away from others of the party, who would be left in a place not in play. With everyone along, they may.
   const going = movers(s.entities, how.ids);
   partyIn(s.entities).every((x) => going.has(x)) || fail('That would leave others of the party behind. Ask the DM.');
-  try { arrive(s, a, ev, { ...how, portal: true }); } catch (err) {
+  try { arrive(s, a, ev, { ...how, portal: true, ctx }); } catch (err) {
     throw err instanceof RuleError ? new RuleError("You can't go there just now. Ask the DM.") : err;
   }
 }
@@ -223,6 +223,16 @@ function sinceInto(s, into, from, ids) {
   }
 }
 
+// A module's maps as the table lends them (A11, places.js `foldParked`): nothing where the caller lends none, and then nothing is folded.
+const lender = (ctx) => (typeof ctx?.nodeMap === 'function' ? (from) => ctx.nodeMap(PREPARED + from) : null);
+// The whole map of a parked record: its own, or the module's with the changes kept. Nothing is changed: the caller puts it in the record once every check is made.
+function wholeMap(s, id, rec, ctx) {
+  if (!isFolded(rec.map)) return rec.map;
+  const alias = moduleOfId(rec.map.from), current = own(s.campaign?.modules, alias) && s.campaign.modules[alias].version === rec.map.edition;
+  return (current ? unfold(rec.map, lender(ctx)?.(rec.map.from)) : null)
+    ?? fail(`${placeName(s, id)} is kept as the changes to its module's map, and that map is not at hand. Go there from the atlas; if the table has lost the module's file, add the module again first.`);
+}
+
 // Parks the place in play (Decision 5: "leaving parks"), as it is now, with whoever is still in it.
 function park(s, from, ev) {
   (s.parked ??= {})[from] = newRecord(s.map, s.clock, { entities: s.entities, effects: effectsOf(s), scene: s.scene ?? null });
@@ -306,7 +316,7 @@ function answerStale(s, id, rec, answer, plan, ev) {
 // left behind, with the DM told.
 // `at`: a spot of the map to arrive at instead of an entry (a sanctuary). `leaving`: they teleport away (engine/teleports.js) out of a fight none of the party stays in, or off a journey they are all on: either ends as they go.
 // `wayside`: off the road to a fight on the way, or back from it (journeys.js): the journey is still under way. `drop`: the place they leave is a site made for a fight, thrown away with whatever is left there, unless someone of the party stays.
-export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = false, road = false, wayside = false, drop = false, named = null, at = null, leaving = false }) {
+export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = false, road = false, wayside = false, drop = false, named = null, at = null, leaving = false, ctx = null }) {
   leaving || noFight(s);
   !s.journey || wayside || leaving || fail('The party is on a journey: end it first.');
   const node = road ? nodeOf(s, to) : nodeNamed(s, to), name = placeName(s, to), from = s.place ?? null;
@@ -319,6 +329,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   // place kept as left, the mark cleared and the DM told: the engine may not choose to reset for them.
   const answer = portal && t.rec?.stale !== null && t.rec?.stale !== undefined ? 'portal' : staleGate(s, to, t.rec, a);
   const plan = answer === 'reset' ? resetPlan(s, to, t.rec, a.map) : null;
+  if (t.rec && !plan) t.map = wholeMap(s, to, t.rec, ctx);
   // Where they are set down.
   const battle = isBattle(node);
   entry === null || typeof entry === 'string' || fail('Name an entry by its id.');
@@ -354,6 +365,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   }
   // the stale answer, the place parked and the target brought into play (a parked one catches up),
   const rec = t.rec;
+  if (rec && !plan) rec.map = t.map;
   if (answer) answerStale(s, to, rec, answer, plan, ev);
   if (rec) delete s.parked[to];
   if (parking) park(s, from, ev);
@@ -377,6 +389,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   if (shared.length) ev.push({ type: 'manual', actor: order[0].id, name: 'Arrival', partial: true, text: `${shared.join(', ')} stands where the party was set down at ${name}: the party did not know of ${shared.length === 1 ? 'it' : 'them'}, so they share a cell. Move ${shared.length === 1 ? 'it' : 'them'} or the party as you judge.` });
   if (lone.length) ev.push({ type: 'manual', actor: null, name: 'Left on the road', partial: true, text: `${lone.join(', ')} did not set out with the travellers, and stayed on the road: the engine keeps nobody there. Add ${lone.length === 1 ? 'it' : 'them'} again at ${name} if you want ${lone.length === 1 ? 'it' : 'them'}.` });
   lookAround(s, ev);
+  foldParked(s, lender(ctx));
 }
 
 // ---------- the end of a journey (Decision 6, W6) ----------
@@ -402,7 +415,7 @@ export function loadNode(s, a, ctx, ev) {
     if (playerNode(s, node) && (!pin || playerPin(s, node, pin))) routeKnown(s, { route: j.route });
     ev.push({ type: 'journeyEnded', route: j.route, how: 'left' });
   }
-  arrive(s, a, ev, { to: a.node, ids, entry: a.entry ?? null });
+  arrive(s, a, ev, { to: a.node, ids, entry: a.entry ?? null, ctx });
 }
 
 // `place { who | actor, node, pin?, entry? }` (engine/dm.js sends it here): creatures put anywhere in the atlas, from the
@@ -447,13 +460,15 @@ export function placeIn(s, a, ctx, ev, opts = {}) {
   const dst = inPlay ? s : rec;                                           // null: a navigation or scene node not yet held
   const same = (fromKey === null && inPlay) || (fromKey !== null && fromKey === to);
   const order = marchOrder([...going].map((x) => src.entities[x]), Object.values(src.entities));
-  const map = dst?.map ?? fresh ?? holdingMap();
+  const map = rec ? wholeMap(s, to, rec, ctx) : dst?.map ?? fresh ?? holdingMap();
   const spots = spotsFor(map, order, entry, Object.values(dst?.entities ?? {}).filter((e) => !(same && going.has(e.id))), battle ? opts.at ?? null : null);
   opts.leave?.([...going]);
+  if (rec) rec.map = map;
   if (same) {
     order.forEach((e, i) => { e.pos = spots[i]; setPin(s, e.id, pin); });
     ev.push({ type: 'relocated', node: to, name, ids: [...going], ...(entry !== null ? { entry } : {}), ...(pin !== null ? { pin } : {}) });
     if (inPlay) { for (const e of order) ev.push({ type: 'placed', id: e.id, to: e.pos }); lookAround(s, ev); }
+    foldParked(s, lender(ctx));
     return;
   }
   // From one place to another. What is left of a parked navigation or scene node that holds nobody and no scene is let go.
@@ -471,6 +486,7 @@ export function placeIn(s, a, ctx, ev, opts = {}) {
   }
   ev.push({ type: 'relocated', node: to, name, from: fromNode, ids: [...going], ...(entry !== null ? { entry } : {}), ...(pin !== null ? { pin } : {}) });
   if (inPlay) { for (const e of out.creatures) ev.push({ type: 'placed', id: e.id, to: e.pos }); lookAround(s, ev); }
+  foldParked(s, lender(ctx));
 }
 
 // ---------- the index of an imported world (W3) ----------
@@ -865,7 +881,7 @@ export const handlers = {
     }
     const at = Object.values(s.entities).filter((e) => e.side === 'party' && [p.id, null].includes(pinOf(s, e.id))).map((e) => e.id);
     const ids = named(s.entities, a.who, at.length ? at : partyIn(s.entities));
-    arrive(s, a, ev, { to: p.to, ids, entry: isBattle(nodeOf(s, p.to)) ? p.entry ?? null : null });
+    arrive(s, a, ev, { to: p.to, ids, entry: isBattle(nodeOf(s, p.to)) ? p.entry ?? null : null, ctx });
   },
   // { type: 'leave', who?, keep?, map?, stale? }: from the place in play up to the place above it, at the pin there that leads
   // back (on a navigation node), or that place's default. `who` defaults to the whole party. Out of a site made for a fight (`nodeAdd` with `site`) they come back to the pin they stood at, and the site is
@@ -945,8 +961,10 @@ export const handlers = {
     const rec = parkedOf(s, to) || fail(`Nobody and nothing is kept at ${name}.`);
     const answer = staleGate(s, to, rec, a);
     const plan = answer === 'reset' ? resetPlan(s, to, rec, a.map) : null;
+    const map = plan ? null : wholeMap(s, to, rec, ctx);
     const parking = holdsAnything(s);
     capCheck(s, { parkingFrom: parking && !s.map.holding, unparking: battleRecord(rec) && !crossedRecord(rec), adding: false });
+    if (map) rec.map = map;
     if (answer) answerStale(s, to, rec, answer, plan, ev);
     delete s.parked[to];
     if (parking) park(s, from, ev);
@@ -956,6 +974,7 @@ export const handlers = {
     ev.push({ type: 'map', map: s.map.id, name: s.map.name });
     ev.push({ type: 'cut', node: to, name, from });
     lookAround(s, ev);
+    foldParked(s, lender(ctx));
   },
   // { type: 'forgetPlace', node }: a parked place's changes are let go (it will be built from the world pack, or the map
   // the DM gives, next time). Refused while anyone of the party is there.

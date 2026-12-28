@@ -11,7 +11,7 @@ import { NIGHTS } from '../daylight.js';
 import { copyPacks, packsProblem } from '../content/packs.js';
 import { lintMap, mapDeltaShape, migrateMap } from '../map.js';
 import { waterChange } from '../tides.js';
-import { arrivalSpots, marchOrder, setPin } from '../places.js';
+import { arrivalSpots, marchOrder, setPin, isFolded, moduleOfId, PREPARED, unfold } from '../places.js';
 import { loadNode, placeIn, putCreature } from './travel.js';
 import { pruneKnowing } from './knowing.js';
 import { campaignRef, handoutActions } from '../handouts.js';
@@ -1212,6 +1212,10 @@ const campaignHandlers = {
       who.version !== rec.version || fail(`${rec.title}, edition ${rec.version}, is already in this campaign.`);
       const d = u.delta === undefined ? rec.delta : u.delta, bad = deltaProblem(d);
       bad === null || fail(bad);
+      // A place parked as changes to this edition's map (A11) is made whole before the edition goes: only this edition's maps can read them.
+      const folded = Object.values(s.parked ?? {}).filter((p) => isFolded(p.map) && moduleOfId(p.map.from) === rec.alias);
+      const whole = folded.map((p) => unfold(p.map, ctx.nodeMap?.(PREPARED + p.map.from)) ?? fail(`${p.map.name} is kept as changes to edition ${rec.version} of ${rec.title}, whose file this table has lost: add that edition again first, then this one.`));
+      folded.forEach((p, i) => { p.map = whole[i]; });
       Object.assign(rec, who, { delta: structuredClone(d), missing: false });
       if (!who.level) delete rec.level;
       bringGoods(s, rec, u, ctx, ev);

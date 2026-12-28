@@ -14,6 +14,7 @@
 //             index under `<alias>/<id>` (docs/specs/adventure-module.md, A11; engine/travel.js `worldIndex`), and a route between two modules' places carries `link: true`.
 //   s.place:  null | the id of the node in play (null: the map in play is not a place of a world)
 //   s.parked: { [id]: { map, entities, effects, scene, encounter: null, pending: null, since, kept, stale } }
+//             (a module's map may be kept as its changes, `map: { folded: true, from, name, edition, ops, levels: [] }`; see `foldParked`)
 //             (and `sinceOf: { [creature id]: clock }` for a creature there that was parked from another time than `since`)
 //   s.journey: null | a journey under way (W6; engine/journeys.js says its fields). While one is, the place in play is the vessel it is aboard, or the road: `ROAD`, a scene node of the
 //             engine's own that is in no world's index, so that nothing numbers it, names it to a player or saves it with the world.
@@ -26,6 +27,7 @@ import { gridOf, key, parse } from './grid.js';
 import { ground, landing, STEP_MAX } from './space.js';
 import { TILES } from './content/terrain.js';
 import { barriers } from './walls.js';
+import { applyMapDelta, diffMap, lintMap, migrateMap } from './map.js';
 
 // staleDays: a parked battle place goes stale this long after it was parked or last kept (the owner, 15 November);
 // parked: how many battle places may be parked at once; nodes, depth, name: the limits of a node made in play, the
@@ -78,6 +80,49 @@ export function settlePlace(s) {
   const at = Object.values(s.world.nodes).filter((x) => isBattle(x) && !x.gone && x.map === s.map.from && moduleOfId(x.id) === alias && !parkedOf(s, x.id));
   if (at.length === 1) s.place = at[0].id;
 }
+// ---------- a module's map parked as its changes (docs/specs/adventure-module.md, Decision 11; A11) ----------
+// The parked record of a module's own place holds `map: { folded: true, from: '<alias>/<map>', name, edition, ops, levels: [] }`, the changes against the module's prepared
+// map (`diffMap`), where nothing would read or change the map while it lies there. The engine holds no module: the prepared map is lent as `ctx.nodeMap(PREPARED + from)`
+// (worldpack.js `nodeMapOf`). `levels` is empty so that what walks every map's levels needs no case of its own. A map that cannot be kept so is kept whole.
+export const PREPARED = 'prepared:';
+export const isFolded = (map) => map?.folded === true;
+// The whole map a folded one stands for, on `base` (the module's prepared map): null where it cannot be made.
+export function unfold(folded, base) {
+  if (!base) return null;
+  try { const map = migrateMap(applyMapDelta(base, { ops: folded.ops })); return lintMap(map).length ? null : map; } catch { return null; }
+}
+// Is anything on this parked map, or about it, one that is read or changed while the party is away: a lasting effect, a portal or what a spell made, a circle or a
+// sanctuary (a portal or a spell brings the party there with no map lent: engine/crossing.js, engine/teleports.js), or a homebrew object (its pack can be taken away).
+function heldWhole(s, id, rec) {
+  const map = rec.map, homebrew = (m) => (m.objects ?? []).some((o) => typeof o?.def === 'string' && o.def.startsWith('hb-'));
+  return !!rec.effects?.length || homebrew(map) || (map.objects ?? []).some((o) => o.portal || (o.contents ?? []).some((x) => x?.from)) || (map.walls ?? []).some((w) => w.from)
+    || (map.entries ?? []).some((en) => en.kind === 'circle') || Object.values(s.world?.sanctuary ?? {}).some((x) => x?.node === id);
+}
+// Folds every parked module place that may be. `lend(from)` gives a module's prepared map, or nothing where the table does not have the module's file: kept whole then.
+export function foldParked(s, lend) {
+  if (!lend) return;
+  for (const [id, rec] of Object.entries(s.parked ?? {})) {
+    const map = rec?.map, from = map?.from, alias = moduleOfId(from);
+    if (alias === null || moduleOfId(id) !== alias || map.holding || isFolded(map) || !own(s.campaign?.modules, alias) || heldWhole(s, id, rec)) continue;
+    const base = lend(from);
+    // A picture the module's map does not have is the table's own: it stays where the pictures of parked places are looked for.
+    if (!base || (base.objects ?? []).some((o) => typeof o?.def === 'string' && o.def.startsWith('hb-'))
+      || (map.levels ?? []).some((l) => l.image?.asset !== undefined && l.image.asset !== (base.levels ?? []).find((x) => x.id === l.id)?.image?.asset)) continue;
+    const folded = { folded: true, from, name: map.name, edition: s.campaign.modules[alias].version, ...diffMap(base, map), levels: [] };
+    const whole = JSON.stringify(map), back = unfold(folded, base);
+    if (back && JSON.stringify(back) === whole && JSON.stringify(folded).length < whole.length) rec.map = folded;
+  }
+}
+// What a Begin kept of a map is let go once the atlas keeps its place (DEBT T465 (2)): a later Begin, after `forgetPlace`, starts from the module's own.
+function dropKeptDeltas(s) {
+  for (const [id, rec] of Object.entries(s.parked ?? {})) {
+    const from = rec?.map?.from, alias = moduleOfId(from);
+    if (alias === null || moduleOfId(id) !== alias) continue;
+    const maps = s.campaign?.modules?.[alias]?.delta?.maps;
+    if (own(maps, from.slice(alias.length + 1))) delete maps[from.slice(alias.length + 1)];
+  }
+}
+
 // A parked record, in the shape V2 will need (Decision 5).
 export const newRecord = (map, since, { entities = {}, effects = [], scene = null } = {}) =>
   ({ map, entities, effects, scene, encounter: null, pending: null, since, kept: null, stale: null });
@@ -111,6 +156,7 @@ export const daysLeft = (s, rec) => Math.floor((leftFor(s, rec) + EPS) / 1440);
 // event). Nothing resets by itself: the DM chooses (keepPlace, resetPlace, or `stale` on going there).
 export function staleCheck(s, ev) {
   settlePlace(s);
+  dropKeptDeltas(s);
   for (const [id, rec] of Object.entries(s.parked ?? {})) {
     if (!battleRecord(rec) || (rec.stale !== null && rec.stale !== undefined)) continue;
     if (leftFor(s, rec) + EPS < TRAVEL_LIMITS.staleMinutes) continue;

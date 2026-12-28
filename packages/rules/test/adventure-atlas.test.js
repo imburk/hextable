@@ -9,6 +9,8 @@ import { atlasFor, atlasJoin, fillStage, linkRoutes, lintAdventure, moduleRecord
 import { apply } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
 import { view } from "../src/view.js";
+import { migrate } from "../src/migrate.js";
+import { foldParked, PREPARED, unfold } from "../src/places.js";
 import { fillMap, indexOf, indexProblem, loadWorld, nodeMapOf, storedWorld, worldFile } from "../src/worldpack.js";
 import { riverPack } from "./fixtures/world-pack.js";
 
@@ -289,4 +291,90 @@ test("a game with no module's world is as it was", () => {
   const plain = startAdventure(mill(), 3, { hash: HASH });
   assert.equal(plain.world ?? null, null, "a game that is not given the atlas does not join it");
   assert.equal(plain.place ?? null, null);
+});
+
+// DEBT T465 (1): a parked module map is kept as the table's changes to the module's map.
+const YARD = "flooded-mill/mill-yard";
+const lent = (t) => (id) => nodeMapOf(t.s, id, atlasFor(null, t.mods, t.s.campaign));
+function left(how = () => {}) {
+  const t = table();
+  t.add("drowned-chapel", chapel(), HASH2);
+  how(t);
+  const was = JSON.stringify(t.s.map);
+  t.must({ type: "loadMap", node: "drowned-chapel/chapel-steps" });
+  return { ...t, was, base: () => lent(t)(`${PREPARED}flooded-mill/mill`) };
+}
+
+test("a parked module map is kept as the table's changes, and comes back exactly as it was left", () => {
+  const t = left(({ s }) => { s.map.regions[0].revealed = !s.map.regions[0].revealed; });
+  const map = t.s.parked[YARD].map;
+  assert.deepEqual([map.folded, map.from, map.name, map.edition, map.levels], [true, "flooded-mill/mill", JSON.parse(t.was).name, 1, []]);
+  assert.ok(JSON.stringify(map).length < t.was.length / 2);
+  assert.equal(JSON.stringify(unfold(map, t.base())), t.was);
+  assert.equal(t.base().from, undefined, "what is lent is the module's own, without the table's changes");
+  for (const who of [DM, { role: "player", userId: "pat" }]) assert.ok(who.role === "dm" || !JSON.stringify(view(t.s, who)).includes("folded"));
+  // The place cap and the party's way back are as for a whole map.
+  t.must({ type: "goTo", node: YARD });
+  assert.deepEqual(t.s.map.levels.map((l) => Object.keys(l.tiles).length), JSON.parse(t.was).levels.map((l) => Object.keys(l.tiles).length));
+  assert.equal(t.s.map.regions[0].revealed, JSON.parse(t.was).regions[0].revealed);
+  assert.equal(t.s.parked["drowned-chapel/chapel-steps"].map.folded, true);
+});
+
+test("a module whose file is not at hand does not lose the place", () => {
+  // Lost before the party leaves: the whole map is kept.
+  const whole = table();
+  whole.add("drowned-chapel", chapel(), HASH2);
+  delete whole.mods["flooded-mill"];
+  whole.must({ type: "loadMap", node: "drowned-chapel/chapel-steps" });
+  assert.ok(whole.s.parked[YARD].map.levels.length > 0 && !whole.s.parked[YARD].map.folded);
+  // Lost after: the changes stay, going there is refused and changes nothing, and the file back is the map back.
+  const t = left(), mine = t.mods["flooded-mill"];
+  delete t.mods["flooded-mill"];
+  const was = JSON.stringify(t.s), r = t.act({ type: "goTo", node: YARD });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /add the module again first/);
+  assert.equal(JSON.stringify(t.s), was);
+  // A saved game keeps the folded map as it is through migrate().
+  const saved = migrate(structuredClone({ ...t.s, version: 39 }));
+  assert.deepEqual(saved.parked[YARD].map, t.s.parked[YARD].map);
+  t.mods["flooded-mill"] = mine;
+  t.must({ type: "goTo", node: YARD });
+});
+
+test("a saved game with a whole parked map still loads, and is folded when the party next travels", () => {
+  const t = left();
+  t.s.parked[YARD].map = unfold(t.s.parked[YARD].map, t.base());
+  t.s.version = 39;
+  migrate(t.s);
+  assert.equal(JSON.stringify(t.s.parked[YARD].map.levels.length > 0), "true");
+  t.must({ type: "loadMap", node: "flooded-mill/smugglers-cave" });
+  assert.equal(t.s.parked[YARD].map.folded, true);
+});
+
+test("a map something is read from or changed on while it lies there is kept whole", () => {
+  const t = left(), map = unfold(t.s.parked[YARD].map, t.base());
+  for (const [what, hold] of [["a lasting effect", (rec) => { rec.effects = [{ id: "fx1", parts: [] }]; }], ["a portal", (rec) => { rec.map.objects[0].portal = { fx: "fx1" }; }],
+    ["a circle", (rec) => { rec.map.entries = [...(rec.map.entries ?? []), { id: "ring", name: "Ring", kind: "circle", object: "x" }]; }], ["a sanctuary", (_rec, s) => { s.world.sanctuary = { pc1: { node: YARD } }; }]]) {
+    const s = structuredClone(t.s);
+    s.parked[YARD].map = structuredClone(map);
+    hold(s.parked[YARD], s);
+    foldParked(s, () => t.base());
+    assert.ok(!s.parked[YARD].map.folded, what);
+  }
+});
+
+test("an edition update makes the folded places whole first, and is refused without the old edition's maps", () => {
+  const t = left(), update = { type: "campaign", update: { ...moduleRecord("flooded-mill", mill((_d, m) => { m.module.version = 2; }), "c".repeat(64)) } };
+  assert.match(no(t.s, update, TABLE), /add that edition again first/);
+  ok(t.s, update, { ...TABLE, nodeMap: lent(t) });
+  assert.equal(JSON.stringify(t.s.parked[YARD].map), t.was);
+});
+
+test("what a Begin kept of a map is let go once the atlas keeps the place", () => {
+  const t = table(), { s } = t;
+  s.campaign.modules["flooded-mill"].delta.maps.mill = { edition: 1, ops: [] };
+  t.add("drowned-chapel", chapel(), HASH2);
+  assert.ok(s.campaign.modules["flooded-mill"].delta.maps.mill, "kept while the map is in play");
+  t.must({ type: "loadMap", node: "drowned-chapel/chapel-steps" });
+  assert.deepEqual(s.campaign.modules["flooded-mill"].delta.maps, {});
 });
