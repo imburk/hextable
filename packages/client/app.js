@@ -346,11 +346,13 @@ let dicing = null;          // #1870: the state of the update whose dice are fly
 let tookBack = false, snapping = false, floatRun = { id: 0, n: 0 }; const floatFree = new Map();      // snapping: the update being pushed is shown at once (R4: the renderer then animates nothing)
 const played = [];          // the last beats played on this device with their times, for tests: window.hextable.played
 const LASTSEEN = newLastSeen(), lastSeen = (st, ev, o) => lastSeen_(LASTSEEN, st, ev, o);
+// Only the renderer knows the figure that is drawn: it is asked by a page event, answered at once (or not at all).
+const attackTimes = (ev, state) => { const detail = { ev, state, times: null }; window.dispatchEvent(new CustomEvent('hextable-attack-times', { detail })); return detail.times; };
 const TL = createTimeline({
   clock: () => performance.now() / 1000,
   pace: pace(),
   gridOf: (st) => gridOf(st?.map),
-  timesOf: (ev, st) => (reducedMotion() ? null : R.attackTimes?.(ev, st) ?? null),       // #2245: a model pack's hit times; with reduced motion nothing waits for one
+  timesOf: (ev, st) => (reducedMotion() ? null : attackTimes(ev, st)),       // #2245: a model pack's hit times; with reduced motion nothing waits for one
   onBeat: (ev, ctx) => beat(ev, ctx),
   onShow: (state, events, land) => {
     if (!S) return;
@@ -361,7 +363,7 @@ const TL = createTimeline({
   },
   // The first look at a table is at the player's hero; a player with none yet (they have still to pick) is shown the party, never the bare map's middle (#1737).
   onDone: (u) => { if (S && u.meta.first) lookWhenDrawn(selId || partyFocus(S)); },
-  onIdle: (skipped) => { if (skipped) R.unwait?.(); R.settle(); idled(); },        // whatever the renderer is still easing (a door, a fall) is brought to its end state
+  onIdle: (skipped) => { if (skipped) window.dispatchEvent(new CustomEvent('hextable-unwait')); R.settle(); idled(); },        // whatever the renderer is still easing (a door, a fall) is brought to its end state
 });
 setInterval(() => TL.tick(), 33);
 // A player who goes quiet becomes lost in the DM's tracker with no message to say so (linkquality.js, seenState): look now and then.

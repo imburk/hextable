@@ -384,6 +384,9 @@ export class ThreeRenderer {
     this.flash = new Piece(this, { flat: true, lit: 0, blend: true, order: 15 }); this.flashAt = null;       // a refused move lights the border cells nearest it (the page event `hextable-arena-flash`, from app.js)
     this.placeLight = new Piece(this, { flat: true, lit: 0, blend: true, order: 16 }); this.placeLight.mat.depthTest = false; this.placeAt = null; this.placeLit = null;       // #2055: the place `lookAt` shows: its light ({ map, t0 }) and, while the app's ceiling is its, { col, z }
     this.onFlash = (ev) => this.#flashEdge(ev.detail); window.addEventListener('hextable-arena-flash', this.onFlash);
+    // #2245: the app asks when an attack's blow lands, and says that waiting is over, by page events: a renderer that does not listen answers nothing.
+    this.onTimes = (ev) => { ev.detail.times = this.attackTimes(ev.detail.ev, ev.detail.state); }; window.addEventListener('hextable-attack-times', this.onTimes);
+    this.onUnwait = () => this.unwait(); window.addEventListener('hextable-unwait', this.onUnwait);
     this.figs = new Map();       // #2111: the shapes drawn now, one geometry for all creatures that look alike
     this.actors = new Map(); this.models = null; this.tbl = null; this.capSet = new Set(); this.capAt = 0; this.modelMode = modelsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.models')); } catch { return null; } })());
     this.floorData = []; this.cutSig = ''; this.cutYaw = null; this.wallsDirty = false; this.cutLookKey = null; this.cutLook = null; this.cutState = null;       // B4: the selected creature's room, and each run's cut state (hysteresis)
@@ -1316,7 +1319,7 @@ export class ThreeRenderer {
   }
   dispose() {
     if (this.dead) return;
-    this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-models', this.onModels); window.removeEventListener('hextable-scenery', this.onScenery); this.#groundsFree(); window.removeEventListener('hextable-ui', this.onUi); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
+    this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-models', this.onModels); window.removeEventListener('hextable-scenery', this.onScenery); this.#groundsFree(); window.removeEventListener('hextable-ui', this.onUi); window.removeEventListener('hextable-arena-flash', this.onFlash); window.removeEventListener('hextable-attack-times', this.onTimes); window.removeEventListener('hextable-unwait', this.onUnwait); this.#shadowFree();
     this.#landAll();
     for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.xray.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
     for (const m of [...(this.markEls ?? []), ...this.areaEls]) m.el.remove();
