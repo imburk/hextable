@@ -1,0 +1,177 @@
+// The pop-out page and its turn order (#2278, docs/specs/popout-windows.md rows 3 and 4, and Decision 9), with a fake window, DOM and channel: nothing opens.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, cpSync, rmSync, readFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname, relative } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'popout-'));
+cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
+cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
+after(() => rmSync(tmp, { recursive: true, force: true }));
+const imp = (p) => import(pathToFileURL(join(tmp, p)).href);
+const { createTracker } = await imp('tracker.js');
+const { createPopOwner } = await imp('popowner.js');
+const { shell } = await imp('popout.js');
+const panels = await imp('popout-panels.js');
+const { apply } = await imp('shared/engine.js');
+const { view } = await imp('shared/view.js');
+const { newGame } = await imp('shared/scenario.js');
+
+function fakeBC() {
+  const all = [];
+  return class BC {
+    constructor(name) { this.name = name; all.push(this); }
+    postMessage(data) { for (const c of all) if (c !== this && c.name === this.name) c.onmessage?.({ data: structuredClone(data) }); }
+    close() { all.splice(all.indexOf(this), 1); }
+  };
+}
+// Just enough DOM: elements by id, made when asked for, that keep their listeners and classes.
+function fakeEl(id) {
+  const classes = new Set();
+  return { id, textContent: '', innerHTML: '', hidden: false, scrollTop: 0, value: '', inert: false, ls: {},
+    classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c), toggle: (c, on = !classes.has(c)) => (on ? classes.add(c) : classes.delete(c)) },
+    setAttribute() {}, querySelector: () => null, addEventListener(t, f) { (this.ls[t] ??= []).push(f); }, fire(t, ev = {}) { for (const f of this.ls[t] ?? []) f(ev); } };
+}
+function fakeRoot() {
+  const els = {}, el = (id) => (els[id] ??= fakeEl(id));
+  return { ...fakeEl('root'), querySelector: (sel) => el(sel.slice(1)), el };
+}
+const SECRET_KEYS = ['hextable.session', 'hextable.lastSession', 'hextable.solo'];
+function fakeWin(BC, hash) {
+  const els = {}, el = (id) => (els[id] ??= id === 'tracker' ? fakeRoot() : fakeEl(id)), touched = [], timers = [];
+  const storage = { getItem: (k) => (touched.push(k), null), setItem: (k) => { touched.push(k); }, removeItem: (k) => { touched.push(k); } };
+  const style = {};
+  const document = { title: '', hidden: false, body: fakeEl('body'), documentElement: { style: { setProperty: (k, v) => { style[k] = v; } } }, getElementById: el, addEventListener() {} };
+  return { document, BroadcastChannel: BC, localStorage: storage, sessionStorage: storage, crypto: globalThis.crypto, location: { pathname: '/', hash },
+    matchMedia: () => ({ matches: true }), opened: [], open(url) { this.opened.push(url); return null; }, closed: false, close() { this.closed = true; }, focus() {},
+    setTimeout: () => 0, setInterval: (fn) => timers.push(fn), clearInterval() {}, addEventListener() {}, innerWidth: 400, innerHeight: 500, el, style, touched, timers };
+}
+const owner = (BC, box, over = {}) => {
+  const win = fakeWin(BC, '');
+  const o = createPopOwner({ win, ui: () => box.ui, packs: () => [], known: () => true, act: (a, reply) => { box.acts.push(a); reply(box.answer); }, focus: (...a) => box.focus.push(a), ...over });
+  o.open('turns');
+  return { o, hash: win.opened[0].slice(win.opened[0].indexOf('#')) };
+};
+const box = (ui = {}) => ({ ui, acts: [], focus: [], answer: { ok: true } });
+const later = () => new Promise((r) => setTimeout(r, 5));
+const DM = { role: 'dm', userId: 'u1' };
+
+function fight() {
+  const s = newGame(7), ok = (r) => assert.ok(r.ok, r.error);
+  ok(apply(s, { type: 'claim', entity: 'rogue', user: 'pat', userName: 'pat' }, { role: 'player', userId: 'pat' }));
+  ok(apply(s, { type: 'startEncounter', center: s.entities.fighter.pos, radius: 30 }, DM));
+  ok(apply(s, { type: 'harm', actor: 'fighter', amount: 3 }, DM));
+  return s;
+}
+
+test('a page loaded with the fragment mounts its panel, shows the owner\'s state, greys when the owner goes and wakes when it returns', async () => {
+  const BC = fakeBC(), b = box({ theme: 'classic', mine: [] }), { o, hash } = owner(BC, b), shown = [];
+  const win = fakeWin(BC, hash);
+  const stub = { PANELS: { turns: { title: 'Stub', mount: () => ({ update: (v) => shown.push(v.state.clock), destroy() {} }) } }, THEMES: { classic: { ui: { '--bg': '#000' } } }, installPacks() {} };
+  o.update(DM, { clock: 5, entities: {} }, []);
+  const page = await shell({ win, hash, load: async () => stub });
+  assert.equal(win.document.title, 'Hextable: Stub');
+  assert.equal(win.document.body.className, 'popout');
+  assert.deepEqual(shown, [5]);
+  assert.equal(win.style['--bg'], '#000', 'the owner\'s look');
+  o.update(DM, { clock: 6, entities: {} }, []);
+  assert.deepEqual(shown, [5, 6]);
+  o.leave();
+  assert.ok(win.closed, 'left for good: it closes');
+  o.update(DM, { clock: 7, entities: {} }, []);       // a new table in the same window: heard again at the next hello
+  win.timers[0]();
+  assert.equal(shown.at(-1), 7);
+  assert.equal(win.el('pop-gone').hidden, true);
+  page.stop();
+});
+
+test('an owner that closes greys it, with the link to open the game, and it sends nothing', async () => {
+  const BC = fakeBC(), b = box(), win0 = fakeWin(BC, '');
+  let ch;
+  win0.BroadcastChannel = class extends BC { constructor(n) { super(n); ch = this; } };
+  let hide; win0.addEventListener = (k, fn) => { if (k === 'pagehide') hide = fn; };
+  const o = createPopOwner({ win: win0, ui: () => ({}), packs: () => [], known: () => true, act: (a) => b.acts.push(a), focus() {} });
+  o.open('turns');
+  const hash = win0.opened[0].slice(1), win = fakeWin(BC, hash);
+  o.update(DM, fight(), []);
+  const page = await shell({ win, hash, load: async () => panels });
+  hide(); ch.close();
+  assert.equal(win.el('pop-gone').hidden, false);
+  assert.equal(win.el('pop-gone-words').textContent, 'The main window closed.');
+  assert.equal(win.el('tracker').inert, true);
+  assert.ok(win.document.body.classList.contains('pop-grey'));
+  assert.ok(!win.closed);
+  assert.equal((await page.end.send({ type: 'harm' })).code, 'closed');
+  assert.match(readFileSync(join(tmp, 'popout.js'), 'utf8'), /<a id="pop-open" href="\.\/">Open the game here<\/a>/);
+  page.stop();
+});
+
+for (const [who, you] of [['the DM', DM], ['a player', { role: 'player', userId: 'pat' }]]) {
+  test(`the turn order draws the main window's rows for ${who}`, async () => {
+    const full = fight(), S = you.role === 'dm' ? full : view(full, you);
+    const dm = you.role === 'dm', mine = (e) => dm || e.owner === you.userId;
+    const link = (e) => (e.id === 'rogue' ? { state: 'good', who: 'Pat', text: 'Connected' } : null);
+    const main = fakeRoot();
+    createTracker({ root: main, state: () => S, isDM: () => dm, mine, act() {}, pick() {}, openSheet() {}, toast() {}, link, popOut: { can: () => true, open() {} } }).render();
+
+    const BC = fakeBC(), ids = Object.values(S.entities).filter(mine).map((e) => e.id);
+    const b = box({ mine: ids, others: [], link: dm ? { rogue: link(S.entities.rogue) } : {}, lost: [] }), { o, hash } = owner(BC, b);
+    o.update(you, S, []);
+    const win = fakeWin(BC, hash), page = await shell({ win, hash, load: async () => panels });
+    const tr = win.el('tracker');
+    assert.match(main.el('tr-list').innerHTML, /data-id="fighter"/);
+    assert.equal(tr.el('tr-list').innerHTML, main.el('tr-list').innerHTML);
+    for (const id of ['tr-title', 'tr-turn', 'tr-clock']) assert.equal(tr.el(id).textContent, main.el(id).textContent, id);
+    assert.equal(tr.el('tr-me').innerHTML, main.el('tr-me').innerHTML);
+    assert.equal(tr.el('tr-dm').hidden, !dm);
+    assert.doesNotMatch(tr.innerHTML, /tr-popout/, 'no button for a window in a window');
+    assert.deepEqual(win.touched.filter((k) => SECRET_KEYS.some((s) => k.startsWith(s))), [], 'neither the seat nor the solo save is read or written');
+    page.stop();
+  });
+}
+
+const tap = (root, id, what) => root.el('tr-list').fire('click', { target: { closest: (sel) => (sel === 'button[data-do]' ? { dataset: { do: what }, closest: () => ({ dataset: { id } }) } : sel === 'li' ? { dataset: { id } } : null) } });
+
+test('a row\'s action goes through the owner, a refusal shows in the owner\'s words, a name is shown on the map window, and another player\'s turn is skipped at the second tap', async () => {
+  const S = fight(), BC = fakeBC(), b = box({ mine: Object.keys(S.entities), others: ['rogue'] }), { o, hash } = owner(BC, b);
+  o.update(DM, S, []);
+  const win = fakeWin(BC, hash), page = await shell({ win, hash, load: async () => panels }), tr = win.el('tracker');
+  tap(tr, 'fighter', 'inspire');
+  await later();
+  assert.deepEqual(b.acts, [{ type: 'inspire', actor: 'fighter', on: true }]);
+  b.answer = { ok: false, code: 'refused', error: 'No such creature.' };
+  tap(tr, 'fighter', 'reveal');
+  await later();
+  assert.equal(win.el('pop-note').textContent, 'No such creature.');
+  tap(tr, 'fighter', 'pick'); tap(tr, 'fighter', 'sheet');
+  assert.deepEqual(b.focus, [['fighter', false], ['fighter', true]]);
+  b.acts.length = 0;
+  tap(tr, 'rogue', 'skip');
+  assert.deepEqual(b.acts, [], 'the first tap only asks');
+  tap(tr, 'rogue', 'skip'); tap(tr, 'fighter', 'skip');
+  assert.deepEqual(b.acts, [{ type: 'endTurn', actor: 'rogue', skip: true }, { type: 'endTurn', actor: 'fighter', skip: true }]);
+  assert.ok(tr.classList.contains('edit'), 'the DM\'s controls are not folded away in a narrow window');
+  page.stop();
+});
+
+// The pop-out's code, followed import by import from the page's script (the rules under ./shared are pure and left out).
+test('a pop-out imports no transport, app or renderer, and none of its files names the seat or the solo save', () => {
+  const src = (f) => readFileSync(join(here, '..', f), 'utf8'), seen = new Set();
+  const walk = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    for (const m of src(file).matchAll(/(?:^\s*(?:import|export)\s[^;'"]*?from\s+|^\s*import\s+)['"](\.[^'"]+)['"]/gm)) if (!m[1].startsWith('./shared/')) walk(relative('/', join('/', dirname(file), m[1])));
+  };
+  walk('popout.js'); walk('popout-panels.js');
+  assert.ok(seen.has('tracker.js') && seen.has('popchannel.js'), [...seen].join());
+  for (const f of ['transport.js', 'app.js', 'renderer.js', 'render-three.js', 'windowseat.js', 'solowriter.js', 'popowner.js']) assert.ok(!seen.has(f), `${f} is imported`);
+  for (const f of seen) { assert.ok(!f.startsWith('vendor'), f); assert.ok(existsSync(join(here, '..', f)), f); assert.doesNotMatch(src(f), /hextable\.(session|lastSession|solo)\b/, f); }
+  const shellSrc = src('popout.js');
+  assert.deepEqual([...shellSrc.matchAll(/import\('([^']+)'\)/g)].map((m) => m[1]).sort(), ['./app.js', './popout-panels.js']);
+  assert.match(shellSrc, /if \(location\.hash\.startsWith\('#popout='\)\) shell\([^\n]*\);\n {2}else import\('\.\/app\.js'\);/);
+  const html = src('index.html');
+  assert.match(html, /<script type="module" src="\.\/popout\.js"><\/script>/);
+  assert.doesNotMatch(html, /src="\.\/app\.js"/);
+});
