@@ -14,7 +14,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { acceptMessage, blockedWhy, carried, offerLine, outcomeWords, parkedWords, reviewRows, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
+const { acceptMessage, blockedWhy, carried, offerLine, offerMeter, outcomeWords, parkedWords, reviewRows, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
 
 const file = (over = {}, extra = {}) => {
   const r = characterFile({ cid: 'c'.repeat(22), sheet: { ...structuredClone(pregens[0].sheet), name: 'Kerrin', ...over }, born: { level: 1, how: 'built', by: 'self' }, ...extra });
@@ -69,4 +69,17 @@ test('levels set during a review keep the choices and the tick; another file sta
   assert.equal(acceptMessage('u1', offer(table.settings).report, after).coins, 50000, 'held at the level 1 threshold, not let in whole');
   const other = carried(after, offer(table.settings, 'b'));
   assert.deepEqual([other.choices, other.ack, other.note], [{}, undefined, 'hi']);
+});
+
+test('the level meter is drawn from what the server sends the DM: the file\'s word with no record, the server\'s verdict with one', async () => {
+  const sheet = file().sheet, born = { level: 1, how: 'built', by: 'self' };
+  assert.equal(offerMeter({ sheet }), null);
+  const self = await offerMeter({ sheet, meter: { born } });
+  assert.deepEqual([self.verdict, self.segments.length, self.notes], ['self-reported', 20, []]);
+  const homebrew = await offerMeter({ sheet: { ...sheet, spells: ['hb-xx-nothing'] }, meter: { born } });
+  assert.deepEqual(homebrew.notes, [], 'what the sheet has wrong is not said as the history not adding up');
+  const result = { verdict: 'signed-here', born: { level: 1, by: 'table' }, level: 2, consistent: true, forked: false, unchecked: false, editedSinceLastBlock: false,
+    meter: [{ level: 1, kind: 'arrived' }, { level: 2, kind: 'here' }], blocks: [{ n: 1, tid: 't', signer: 'here', key: 'abcd', at: '2026-12-01', level: 2 }] };
+  const signed = await offerMeter({ sheet, meter: { result, blocks: [{ entries: [{ kind: 'levelUp', basis: 'xp', to: 2 }] }] } });
+  assert.deepEqual([signed.verdict, signed.details[0].signer, signed.details[0].basis], ['signed-here', 'this server', 'earned with XP']);
 });

@@ -1008,9 +1008,17 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     .filter((d) => d.kind !== "rules" && d.kind !== "level")
     .map((d) => ({ key: d.key, kind: d.kind, what: d.what, detail: d.kind === "missing" && d.thing.id.startsWith("hb-") ? "Homebrew: the DM decides whether it plays here." : d.detail, ...(d.reading && { reading: d.reading }), ...(d.can.includes("allow") && { piece: true }) }));
   const told = (o) => o.own.map(({ piece, ...d }) => ({ ...d, ...(piece && { choice: o.allow.includes(d.key) ? "allow" : "deny" }) }));
+  // What the DM's level meter needs (client levelmeter.js), the DM's alone: what this server found of the history (only it knows its own key) and, of each block,
+  // how its levels were earned. With no signed record, only how the file says it was made. Never put in anything a player is sent.
+  function meterOf({ file, history: h }) {
+    if (!h?.meter) return file.blocks?.length ? undefined : { born: file.born };
+    const { verdict, born, level, meter, editedSinceLastBlock, consistent, forked, unchecked } = h;
+    return { result: { verdict, born, level, meter, editedSinceLastBlock, consistent, forked, unchecked, blocks: h.blocks.map(({ dm, ...b }) => b) },
+      blocks: (file.blocks ?? []).map((b) => ({ entries: b.entries.filter((e) => e.kind === "levelUp" || e.kind === "reset").map(({ kind, basis, to }) => ({ kind, basis, to })) })) };
+  }
   function summaryOf(t, m) {
-    const o = m.offer, report = reportOf(t, o), sheet = o.file.sheet;
-    return { userId: m.id, player: m.name, file: entryHash(o.file), name: sheet.name, level: levelOf(sheet), classes: classesOf(sheet).map((c) => c.c?.id).filter(Boolean), verdict: o.history?.verdict ?? null, sheet,
+    const o = m.offer, report = reportOf(t, o), sheet = o.file.sheet, meter = meterOf(o);
+    return { userId: m.id, player: m.name, file: entryHash(o.file), name: sheet.name, level: levelOf(sheet), classes: classesOf(sheet).map((c) => c.c?.id).filter(Boolean), verdict: o.history?.verdict ?? null, sheet, ...(meter && { meter }),
       differences: report.filter((d) => !["history", "customs", "tier"].includes(d.kind)).length, customs: report.filter((d) => d.kind === "customs").map((d) => d.what), report };
   }
   const takesOffers = (t) => charactersRule(t.state) !== "new";

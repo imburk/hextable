@@ -3,7 +3,8 @@
 // server says, to the DM (the review: Accept or Decline, `offerResult`) and to the player (the report on their own file and the outcome). It decides no rule.
 // Text from a file or a report is only ever set as text. The top half is pure (no page), so a test can run it; `initReviewChar` draws.
 import { loadList, classLine, readSheet } from './mycharacters.js';
-import { WORDS as METER } from './levelmeter.js';
+import { WORDS as METER, meterModel, drawModel } from './levelmeter.js';
+import { verifyChain } from './shared/lineage.js';
 import { HOMEBREW_CARRY } from './shared/characterfile.js';
 import { CONTENT } from './shared/content/index.js';
 
@@ -16,6 +17,15 @@ export const verdictWords = (v) => (v ? METER.verdicts[v] ?? METER.verdicts.brok
 const isHomebrew = (d) => d.kind === 'piece' || (d.kind === 'version' && !!d.homebrew) || (d.kind === 'missing' && String(d.thing?.id ?? d.key.slice(d.key.indexOf(':') + 1)).startsWith('hb-'));
 const className = (id) => CONTENT.classes[id]?.name ?? id;
 export const offerWho = (o) => { const cls = (o.classes ?? []).filter(Boolean).map(className).join(' / '); return `${o.name}, level ${o.level}${cls ? ` ${cls}` : ''}`; };
+// The level meter of an offer, from what the server sends the DM (`offer.meter`): a promise of its model, or null when nothing was sent. With a signed record the
+// server's own verdict is drawn (this device cannot know the server's key); with none, the file's word is read here, and what the sheet has wrong is the report's to say.
+export function offerMeter(o) {
+  const m = o.meter;
+  if (m?.result) return Promise.resolve(meterModel({ blocks: m.blocks }, m.result));
+  if (!m?.born) return null;
+  const file = { cid: 'x'.repeat(22), born: m.born, sheet: o.sheet, blocks: [], keys: {} };
+  return verifyChain(file).then((r) => meterModel(file, { ...r, consistent: r.consistent || r.problems.every((p) => p.startsWith('The sheet cannot be played here')) }));
+}
 // The pending line: "Kerrin, level 12 Wizard, signed by an unknown server, 3 differences, customs: coins and magic items". Customs only when the file is highlighted.
 export function offerLine(o) {
   const history = verdictWords(o.verdict).replace(/\.$/, '');
@@ -192,6 +202,8 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     const press = (msg) => { error = ''; yes.disabled = no.disabled = true; answer(msg); setTimeout(() => { no.disabled = false; gate(); }, 3000); };
     yes.onclick = () => press({ ...acceptMessage(o.userId, o.report, s, s.note), file: o.file });
     no.onclick = () => press({ userId: o.userId, file: o.file, ok: false, ...(s.note.trim() && { note: s.note.trim() }) });
+    const model = offerMeter(o), meter = model && el('section', { id: 'rc-meter', class: 'lm' }, el('h3', { text: 'Levels' }));
+    model?.then((m) => meter.append(...drawModel(el, m))).catch(() => {});       // anything wrong leaves the heading alone, not the review
     const scroll = card(review).scrollTop;
     // The short sheet. Its "History" line is left out: the report says what the history is worth.
     const sheetBox = o.sheet ? el('details', { class: 'rc-reading', id: 'rc-sheet', open: !!s.sheetOpen, ontoggle: (ev) => { s.sheetOpen = ev.target.open; } }, el('summary', { text: 'Read the sheet' }),
@@ -200,6 +212,7 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
       el('div', { class: 'rc-head' }, el('h2', { text: offerWho(o) }), el('button', { type: 'button', class: 'quiet', id: 'rc-close', text: 'Close', onclick: () => { review.hidden = true; open = null; } })),
       el('p', { class: 'note', id: 'rc-from', text: `Offered by ${o.player}. ${verdictWords(o.verdict)}` }),
       customs.length ? el('section', { id: 'rc-customs', class: 'rc-banner' }, el('h3', { text: `Customs: ${customs.map((d) => d.what.toLowerCase()).join(' and ')}` }), el('ul', { class: 'rc-rows' }, ...customs.map(customsRow))) : null,
+      meter,
       sheetBox,
       section('rc-decide', 'For you to decide', decide, decideRow),
       section('rc-pieces', 'Homebrew pieces', pieces, pieceRow),

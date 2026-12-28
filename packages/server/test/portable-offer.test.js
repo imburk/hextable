@@ -46,6 +46,8 @@ test("a pending member's offer: the DM gets a summary and the report, the owner 
   assert.deepEqual([o.userId, o.name, o.level, o.verdict, o.customs], [pat.id, "Zorblax", 1, "none", ["Coins"]]);
   assert.deepEqual([o.classes, o.sheet.name], [["fighter"], "Zorblax"], "the DM is told the class and sent the sheet");
   assert.ok(o.report.some((d) => d.key === "level" && /Set a level range/.test(d.detail)));
+  assert.deepEqual(o.meter, { born: { level: 1, how: "built", by: "self" } }, "with no signed record, how the file says it was made");
+  assert.doesNotMatch(JSON.stringify([pat.got, sam.got]), /"(offers|meter|born|differences)":/, "no player is sent the DM's summary");
   const mine = pat.last("offerResult");
   assert.equal(mine.status, "waiting");
   assert.ok(mine.report.some((d) => d.key === "customs:coins"));
@@ -145,6 +147,10 @@ test("a signed history is verified by the server before the offer is kept", asyn
   for (let i = 0; i < 100 && !other.last("offerResult"); i++) await new Promise((r) => setTimeout(r, 10));
   assert.equal(other.last("offerResult")?.status, "waiting");
   assert.equal(w.dm.last("lobby").offers[0].verdict, "signed-here");
+  const { meter } = w.dm.last("lobby").offers[0];
+  assert.deepEqual([meter.result.verdict, meter.result.meter.length, meter.result.blocks[0].signer, meter.blocks.length], ["signed-here", 20, "here", meter.result.blocks.length], "the DM is sent what the level meter needs");
+  // Its owner is told only of their own file: none of the DM's summary, the meter and the sheet's `born` among it. The other player is sent nothing of the offer.
+  for (const got of [other.got, pat.got]) assert.doesNotMatch(JSON.stringify(got), /"(offers|meter|signer|born|differences)":/);
 });
 
 test("over a real WebSocket a player's frame holds a large offer while the table takes them, and not otherwise", async () => {
