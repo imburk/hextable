@@ -55,10 +55,12 @@ function fromStable(s, a, ctx, ev) {
   missing.length === 0 || fail(`${name} needs ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ' and more' : ''}, which this table's rules do not have. Add the module's homebrew pack first. No hero was made.`);
   !Object.values(s.entities).some((e) => e.kind === 'pc' && e.side === 'party' && !e.dead && e.name === name) || fail(`${name} is already in the party.`);
   handlers.setSheet(s, { type: 'setSheet', sheet: a.sheet }, ctx, ev);
-  if (a.user === undefined) return;
-  const made = s.entities[ev.findLast((x) => x.type === 'spawned').id];
-  made.owner = a.user; made.ownerName = typeof a.userName === 'string' && a.userName ? a.userName.slice(0, 40) : null;
-  ev.push({ type: 'claimed', id: made.id, userName: made.ownerName });
+  if (a.user !== undefined) seat(s.entities[ev.findLast((x) => x.type === 'spawned').id], a, ev);
+}
+// A character just made is given to the player named in the action (`admit`, and a hero from the stable), as `claim` gives one.
+function seat(e, a, ev) {
+  e.owner = a.user; e.ownerName = typeof a.userName === 'string' && a.userName ? a.userName.slice(0, 40) : null;
+  ev.push({ type: 'claimed', id: e.id, userName: e.ownerName });
 }
 
 // A Shield needs a hand: one holding a creature in each (docs/specs/grapple-shove.md, Decision 4) has none, and at a table that holds attacks to the hands (the rule `weaponsInHand`)
@@ -731,9 +733,8 @@ export const handlers = {
     (Array.isArray(changed) && changed.length <= 60 && changed.every((x) => typeof x === 'string' && x.length <= 300)) || fail('The stand-ins are a short list of sentences.');
     handlers.setSheet(s, { sheet: given, ...(a.at ? { at: a.at } : {}) }, ctx, ev);
     const id = ev.findLast((x) => x.type === 'spawned').id, e = s.entities[id];
-    e.owner = a.user; e.ownerName = typeof a.userName === 'string' && a.userName ? a.userName.slice(0, 40) : null;
     s.offers = offersOf(s).filter((o) => o.user !== a.user);
-    ev.push({ type: 'claimed', id, userName: e.ownerName });
+    seat(e, a, ev);
     if (Object.keys(coins).length) e.coins = coins;
     ev.push({ type: 'admitted', user: a.user, id, level, ...(level < range.min ? { below: range.min } : {}) });
     if (changed.length) ev.push({ type: 'manual', actor: null, name: given.name, partial: true, text: `${given.name} was let in with changes. ${changed.join(' ')}` });
