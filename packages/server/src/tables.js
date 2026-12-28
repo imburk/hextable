@@ -1008,15 +1008,25 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     .filter((d) => d.kind !== "rules" && d.kind !== "level")
     .map((d) => ({ key: d.key, kind: d.kind, what: d.what, detail: d.kind === "missing" && d.thing.id.startsWith("hb-") ? "Homebrew: the DM decides whether it plays here." : d.detail, ...(d.reading && { reading: d.reading }), ...(d.can.includes("allow") && { piece: true }) }));
   const told = (o) => o.own.map(({ piece, ...d }) => ({ ...d, ...(piece && { choice: o.allow.includes(d.key) ? "allow" : "deny" }) }));
+  // What the DM's level meter needs (client levelmeter.js), the DM's alone: what this server found of the history (only it knows its own key) and, of each block,
+  // how its levels were earned. With no signed record, only how the file says it was made. Never put in anything a player is sent.
+  function meterOf({ file, history: h }) {
+    if (!h?.meter) return file.blocks?.length ? undefined : { born: file.born };
+    const { verdict, born, level, meter, editedSinceLastBlock, consistent, forked, unchecked } = h;
+    return { result: { verdict, born, level, meter, editedSinceLastBlock, consistent, forked, unchecked, blocks: h.blocks.map(({ dm, ...b }) => b) },
+      blocks: (file.blocks ?? []).map((b) => ({ entries: b.entries.filter((e) => e.kind === "levelUp" || e.kind === "reset").map(({ kind, basis, to }) => ({ kind, basis, to })) })) };
+  }
   function summaryOf(t, m) {
-    const o = m.offer, report = reportOf(t, o), sheet = o.file.sheet;
-    return { userId: m.id, player: m.name, file: entryHash(o.file), name: sheet.name, level: levelOf(sheet), classes: classesOf(sheet).map((c) => c.c?.id).filter(Boolean), verdict: o.history?.verdict ?? null, sheet,
+    const o = m.offer, report = reportOf(t, o), sheet = o.file.sheet, meter = meterOf(o);
+    return { userId: m.id, player: m.name, file: entryHash(o.file), name: sheet.name, level: levelOf(sheet), classes: classesOf(sheet).map((c) => c.c?.id).filter(Boolean), verdict: o.history?.verdict ?? null, sheet, ...(meter && { meter }),
       differences: report.filter((d) => !["history", "customs", "tier"].includes(d.kind)).length, customs: report.filter((d) => d.kind === "customs").map((d) => d.what), report };
   }
   const takesOffers = (t) => charactersRule(t.state) !== "new";
   // A player's frame holds a whole character file only while the table takes them (index.js, `frameMax`).
   const frames = (t) => { for (const m of t.members) if (m.role === "player") for (const c of conns(m)) c.frameMax?.(takesOffers(t) ? OFFER_FRAME_BYTES : 0); };
   const waiting = (m) => ({ t: "offerResult", status: "waiting", report: told(m.offer) });
+  // The DM's answer to an offer, told to its owner: now, or (nobody of theirs connected) kept on the member for when they are back.
+  const answered = (m, msg) => { if (!online.has(m.id)) m.answer = msg; tell(m, msg); };
 
   function connect(conn) {
     let table = null, me = null;
@@ -1039,6 +1049,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       timeDice(t);              // a table read in again has no clock until somebody sits down: a full wait from then
       if (m.role === "player") conn.frameMax?.(takesOffers(t) ? OFFER_FRAME_BYTES : 0);
       if (m.offer) conn.send(waiting(m));
+      if (m.answer) { conn.send(m.answer); delete m.answer; save(t); }     // what the DM answered while its owner was away
       if (m.approved) {
         sendPacks(t, m, conn);
         sendFull(t, m, conn);
@@ -1413,6 +1424,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
           if (full()) return tell(m, { t: "error", error: "The DM can't take an offer right now." });
           try { offer.own = ownReport(file, offer.history); } catch { return tell(m, { t: "error", error: "That character could not be checked." }); }
           m.offer = offer;
+          delete m.answer;
           save(t);
           tell(m, waiting(m));
           lobby(t, true);
@@ -1423,7 +1435,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
           .then((history) => { if (t.members.includes(m) && latestOffer.get(m) === offer) { offer.history = history; keep(); } })
           .catch((err) => console.error(`Table ${t.code}: an offer could not be checked: ${String(err?.message ?? err).slice(0, 200)}`));
       },
-      // The DM's review of one offer: { t: "offerResult", userId, ok?, allow?, choices?, coins?, hold?, ack?, note? }. With no `ok` it only keeps the
+      // The DM's review of one offer: { t: "offerResult", userId, file, ok?, allow?, choices?, coins?, hold?, ack?, note? }. `file` names the offer the DM saw (the
+      // summary's hash): an answer to an offer since replaced changes nothing. With no `ok` it only keeps the
       // Allow or Deny of each carried piece (`allow`: the report's keys that are allowed; every other piece is denied). `ok: false` declines, with a note of
       // 80 letters. `ok: true` admits: `choices`, `coins` (copper pieces) and `hold` as compat.js `playingCopy` takes them, `ack` the tick on the history.
       offerResult(msg) {
@@ -1431,6 +1444,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const t = table, m = t.members.find((x) => x.id === msg.userId && x.offer);
         if (!m) return error("Nothing has been offered by that player.");
         const o = m.offer;
+        if (msg.file !== entryHash(o.file)) { lobby(t, true); return error("That player has offered another character since. Read the new one and answer again."); }
         if (msg.allow !== undefined) {
           const can = reportOf(t, o).filter((d) => d.can.includes("allow")).map((d) => d.key);
           if (!Array.isArray(msg.allow) || !msg.allow.every((k) => can.includes(k))) return error("Allow names pieces this character carries.");
@@ -1441,8 +1455,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (msg.ok !== true) {
           const report = told(o);
           delete m.offer;
+          answered(m, { t: "offerResult", status: "refused", report, note: note || "The DM declined this character." });
           save(t);
-          tell(m, { t: "offerResult", status: "refused", report, note: note || "The DM declined this character." });
           return lobby(t, true);
         }
         if (!takesOffers(t)) return error("This table is set to new characters only.");
@@ -1467,11 +1481,14 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // What of their own file was not brought in (coins and items held back at customs, things the table lacks): told to its owner alone.
         const parked = copy.parked.map(({ kind, name, coins }) => (kind === "coins" ? { kind, coins } : { kind, name }));
         delete m.offer;
+        latestOffer.delete(m);      // one still being verified is dropped: the player now has a character
         touch(t);
+        const answer = { t: "offerResult", status: copy.adjustments.length ? "changed" : "accepted", report: own, ...(parked.length && { parked }), ...(note && { note }) };
+        if (!online.has(m.id)) m.answer = answer;
         save(t);
         tellUndo(t);
         broadcast(t, res.events);
-        tell(m, { t: "offerResult", status: copy.adjustments.length ? "changed" : "accepted", report: own, ...(parked.length && { parked }), ...(note && { note }) });
+        tell(m, answer);
         if (!m.approved) handlers.approve({ userId: m.id, ok: true });
         else lobby(t, true);
       },

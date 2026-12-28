@@ -1,5 +1,6 @@
-// Bring a character (#757 part 2): a player at a hosted table brings a character (built now, then one kept in My characters) and the DM reads it, sets the level range,
-// ticks that the history was looked at and admits it; the second offer is declined. 1280x800 DM, 390x844 touch player. Screenshots go to SMOKE_SHOTS when it is set.
+// Bring a character (#757, #2264): a player already at a hosted table brings a character (built now, then one kept in My characters, then a Fantasy Grounds file). It goes to
+// the server as a joining player's does: the DM reviews it (sheet, level meter, range, tick), accepts one and declines one, and the player is told. 1280x800 DM, 390x844 touch
+// player. Screenshots go to SMOKE_SHOTS when it is set.
 import { fileURLToPath } from 'node:url';
 import { sleep, scenario, wait, waitShown, open, openMenu, fighterBasics } from './lib.mjs';
 
@@ -35,7 +36,7 @@ export default async function bringchar(browser, url) {
         if (!/No level range/.test(await dm.textContent('#dm-level-set'))) throw new Error('setup does not say there is no range');
       });
 
-      await run.do('the player sees Bring a character and builds one from My characters; it is sent as an offer and the menu says Waiting for the DM', async () => {
+      await run.do('the player sees Bring a character and builds one from My characters; it goes to the server and the menu says Waiting for the DM, with the report on their own file', async () => {
         await wait(pl, () => window.hextable.drawer.isOpen && window.hextable.drawer.arc);
         await waitShown(pl, '#pick-bring');
         if ((await pl.textContent('#bring-open')) !== 'Bring a character') throw new Error('no Bring a character');
@@ -47,72 +48,73 @@ export default async function bringchar(browser, url) {
         await wait(pl, () => document.querySelector('#qb-save') && !document.querySelector('#qb-save').disabled && document.querySelectorAll('#qb-problems li').length === 0);
         await pl.tap('#qb-save');
         await waitShown(pl, '#bring-wait');
-        const t = await pl.textContent('#bring-wait');
-        if (!/Waiting for the DM/.test(t) || !/Brought Bran, level 3 Fighter\./.test(t)) throw new Error(`waiting says ${t}`);
+        const t = await pl.textContent('#pick-bring');
+        if (!/Waiting for the DM to read Brought Bran\./.test(t) || !/No table has signed|no history/i.test(t)) throw new Error(`waiting says ${t}`);
+        if (/level range|tick that/i.test(t)) throw new Error(`a table setting is shown: ${t}`);
+        if (await dm.evaluate(() => (window.hextable.state.offers ?? []).length)) throw new Error('the engine was sent an offer');
         await shot(pl, 'bringchar-waiting-phone');
       });
 
-      await run.do('the DM sees the offer: name, level and class, Read the sheet, no Admit until a range is set and the tick is made', async () => {
-        await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .offer');
-        const row = await dm.textContent('#dm-table .offer .offer-head');
-        if (!/Smoke Player offered Brought Bran, level 3 Fighter$/.test(row)) throw new Error(`the offer says ${row}`);
-        await dm.click('#dm-table .offer summary');
-        const sheet = await dm.textContent('#dm-table .offer-sheet dl');
-        if (!/\d+ Hit Points/.test(sheet) || !/History/.test(sheet)) throw new Error(`the sheet reads ${sheet}`);
-        if (!/Set a level range/.test(await dm.textContent('#dm-table .offer-held'))) throw new Error('the held message is not shown');
-        if (!(await dm.isDisabled('#dm-table .offer [data-admit]'))) throw new Error('Admit is on with no range');
+      await run.do('the DM reviews it: the sheet and the level meter are there; Accept is off until a range is set and the tick is made', async () => {
+        await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .rc-offer');
+        const row = await dm.textContent('#dm-table .rc-offer');
+        if (!/Smoke Player offers a character/.test(row) || !/Brought Bran, level 3 Fighter, no history/.test(row)) throw new Error(`the offer says ${row}`);
+        await dm.click('#dm-table .rc-offer button'); await waitShown(dm, '#rc-review');
+        await waitShown(dm, '#rc-meter .lm-bar');
+        await dm.click('#rc-sheet summary');
+        if (!/\d+ Hit Points/.test(await dm.textContent('#rc-sheet'))) throw new Error('the sheet is not shown');
+        if (!(await dm.isDisabled('#rc-accept'))) throw new Error('Accept is on with no range');
+        await dm.selectOption('#rc-review [data-end="max"]', '5');
+        await dm.click('#rc-review [data-set-level]');
+        await wait(dm, () => window.hextable.state.settings.level?.max === 5 && !document.querySelector('#rc-review [data-set-level]'));
+        if (!(await dm.isDisabled('#rc-accept'))) throw new Error('Accept is on without the tick');
+        await dm.fill('#rc-note', 'welcome');
+        await dm.check('#rc-ack');
+        await wait(dm, () => !document.querySelector('#rc-accept').disabled);
         await shot(dm, 'bringchar-dm-offer-wide');
       });
 
-      await run.do('the DM sets the levels 1 to 5; Admit stays off until "I\'ve looked at its history" is ticked', async () => {
-        await dm.selectOption('#dm-table .offer [data-end="max"]', '5');
-        await dm.click('#dm-table .offer [data-set-level]');
-        await wait(dm, () => window.hextable.state.settings.level?.max === 5);
-        await wait(dm, () => !document.querySelector('#dm-table .offer-held'));
-        if (!(await dm.isDisabled('#dm-table .offer [data-admit]'))) throw new Error('Admit is on without the tick');
-        if (!(await dm.isChecked('#dm-table .offer [data-tick]').then((c) => !c))) throw new Error('the tick is already on');
-        await dm.fill('#dm-table .offer [data-note]', 'welcome');
-        await dm.check('#dm-table .offer [data-tick]');
-        await wait(dm, () => !document.querySelector('#dm-table .offer [data-admit]').disabled);
-        // an update of the table does not take the tick or the note away
-        await dm.evaluate(() => window.hextable.act({ type: 'setClock', t: 2 })).catch(() => {});
-        await sleep(500);
-        if (!(await dm.isChecked('#dm-table .offer [data-tick]')) || (await dm.inputValue('#dm-table .offer [data-note]')) !== 'welcome') throw new Error('the tick or the note was lost on an update');
-      });
-
-      await run.do('Admit: the player controls the character, the DM\'s row goes, the player\'s section goes', async () => {
-        await dm.click('#dm-table .offer [data-admit]');
+      await run.do('Accept: the player controls the character and is told; the DM\'s row goes, the player\'s section goes', async () => {
+        await dm.click('#rc-accept');
         await wait(pl, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Brought Bran' && e.owner));
-        await wait(dm, () => !document.querySelector('#dm-table .offer') && !document.querySelector('#dm-table .nochar'));
+        await wait(dm, () => !document.querySelector('#dm-table .rc-offer') && !document.querySelector('#dm-table .nochar'));
+        await waitShown(pl, '#rc-outcome');
+        const t = await pl.textContent('#rc-outcome');
+        if (!/accepted Brought Bran.*welcome/.test(t)) throw new Error(`the outcome says ${t}`);
+        await pl.tap('#rc-ok'); await waitShown(pl, '#rc-outcome', false);
         await waitShown(pl, '#menu-pick', false);
         const lvl = await pl.evaluate(() => Object.values(window.hextable.state.entities).find((x) => x.name === 'Brought Bran').level);
         if (lvl !== 3) throw new Error(`level ${lvl}`);
-        const n = await dm.evaluate(() => (window.hextable.state.offers ?? []).length);
-        if (n) throw new Error('the offer is still held');
       });
 
-      await run.do('a second offer, from My characters: the DM declines it with a note; the row goes and the player still sees Waiting', async () => {
+      await run.do('a second offer, from My characters: the DM declines it with a note and the player is told why', async () => {
         const id = await dm.evaluate(() => Object.values(window.hextable.state.entities).find((x) => x.name === 'Brought Bran').id);
         await dm.evaluate((i) => window.hextable.act({ type: 'release', entity: i }), id);
         await wait(pl, () => !Object.values(window.hextable.state.entities).some((e) => e.name === 'Brought Bran' && e.owner));
         await wait(pl, () => window.hextable.drawer.isOpen);
         await waitShown(pl, '#bring-open');
+        await sleep(10500);       // the server takes one offer from an address every ten seconds
         await pl.tap('#bring-open'); await waitShown(pl, '#mc-list');
         await pl.tap('#mychars .mc-row button:has-text("Offer to the DM")');
         await waitShown(pl, '#bring-wait');
-        await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .offer');
-        await dm.fill('#dm-table .offer [data-note]', 'not this one');
-        await dm.click('#dm-table .offer [data-decline]');
-        await wait(dm, () => !document.querySelector('#dm-table .offer'));
-        if ((await dm.evaluate(() => (window.hextable.state.offers ?? []).length)) !== 0) throw new Error('the offer is still held');
+        await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .rc-offer');
+        await dm.click('#dm-table .rc-offer button'); await waitShown(dm, '#rc-review');
+        await dm.fill('#rc-note', 'not this one');
+        await dm.click('#rc-decline');
+        await wait(dm, () => !document.querySelector('#dm-table .rc-offer'));
         if (await dm.evaluate(() => Object.values(window.hextable.state.entities).some((e) => e.name === 'Brought Bran' && e.owner))) throw new Error('a declined character was seated');
-        await sleep(500);
-        await waitShown(pl, '#bring-wait');
+        await waitShown(pl, '#rc-outcome');
+        const t = await pl.textContent('#rc-outcome');
+        if (!/declined Brought Bran\. Why: not this one/.test(t)) throw new Error(`the outcome says ${t}`);
+        await shot(pl, 'bringchar-declined-phone');
+        await pl.tap('#rc-ok'); await waitShown(pl, '#rc-outcome', false);
+        await waitShown(pl, '#bring-open');
       });
 
       await run.do('a third offer, from a Fantasy Grounds file: the player reads it, sees the review, saves and offers it; the DM sees the offer', async () => {
-        await wait(pl, () => window.hextable.drawer.isOpen); await waitShown(pl, '#bring-again');
-        await pl.tap('#bring-again'); await waitShown(pl, '#mc-list'); await waitShown(pl, '#mc-fg');
+        await wait(pl, () => window.hextable.drawer.isOpen); await waitShown(pl, '#bring-open');
+        await sleep(10500);
+        await pl.tap('#bring-open'); await waitShown(pl, '#mc-list'); await waitShown(pl, '#mc-fg');
         const before = await pl.evaluate(() => JSON.parse(localStorage.getItem('hextable.characters')).length);
         const [chooser] = await Promise.all([pl.waitForEvent('filechooser'), pl.tap('#mc-fg')]);
         await chooser.setFiles(fileURLToPath(new URL('../../packages/rules/test/fixtures/fgxml-cleric.xml', import.meta.url)));
@@ -128,9 +130,9 @@ export default async function bringchar(browser, url) {
         await waitShown(pl, '#bring-wait'); await waitShown(pl, '#fgi-bring', false);
         const kept = await pl.evaluate(() => JSON.parse(localStorage.getItem('hextable.characters')).map((f) => [f.sheet.name, f.born.how]));
         if (kept.length !== before + 1 || !kept.some(([, how]) => how === 'imported-fgxml')) throw new Error(`My characters holds ${JSON.stringify(kept)}`);
-        await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .offer');
-        const row = await dm.textContent('#dm-table .offer .offer-head');
-        if (!/Smoke Player offered .+, level \d+ Cleric$/.test(row)) throw new Error(`the offer says ${row}`);
+        await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .rc-offer');
+        const row = await dm.textContent('#dm-table .rc-offer');
+        if (!/Smoke Player offers a character.+, level \d+ Cleric/.test(row)) throw new Error(`the offer says ${row}`);
         await shot(dm, 'bringchar-dm-offer-import');
       });
     } finally { await dmCtx.close(); await plCtx.close(); }

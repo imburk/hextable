@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { pregens } from "../../rules/src/content/srd52/pregens.js";
-import { characterFile } from "../../rules/src/characterfile.js";
+import { characterFile, entryHash } from "../../rules/src/characterfile.js";
 import { createCharRecords, createHeads } from "../src/chars.js";
 import { loadIdentity } from "../src/identity.js";
 import { createTables, OFFER_FRAME_BYTES } from "../src/tables.js";
@@ -17,6 +17,8 @@ const file = (over = {}, extra = {}) => {
   return r.file ?? assert.fail(r.problems.join(" "));
 };
 const rich = () => file({ name: "Zorblax" }, { coins: { gp: 7000 } });
+// The offer a DM's answer names: the summary's `file`.
+const named = (f) => entryHash(JSON.parse(JSON.stringify(f)));
 
 function world(options = {}) {
   let time = 1_000_000;
@@ -44,6 +46,8 @@ test("a pending member's offer: the DM gets a summary and the report, the owner 
   assert.deepEqual([o.userId, o.name, o.level, o.verdict, o.customs], [pat.id, "Zorblax", 1, "none", ["Coins"]]);
   assert.deepEqual([o.classes, o.sheet.name], [["fighter"], "Zorblax"], "the DM is told the class and sent the sheet");
   assert.ok(o.report.some((d) => d.key === "level" && /Set a level range/.test(d.detail)));
+  assert.deepEqual(o.meter, { born: { level: 1, how: "built", by: "self" } }, "with no signed record, how the file says it was made");
+  assert.doesNotMatch(JSON.stringify([pat.got, sam.got]), /"(offers|meter|born|differences)":/, "no player is sent the DM's summary");
   const mine = pat.last("offerResult");
   assert.equal(mine.status, "waiting");
   assert.ok(mine.report.some((d) => d.key === "customs:coins"));
@@ -79,10 +83,10 @@ test("accepting sends admit: the pending member is let in with the character, co
   const w = world(), pat = w.join("Pat");
   range(w);
   pat.say({ t: "offer", character: rich() });
-  w.dm.say({ t: "offerResult", userId: pat.id, ok: true });
+  w.dm.say({ t: "offerResult", userId: pat.id, file: named(rich()), ok: true });
   assert.match(w.dm.last("error").error, /History/, "own-trusted wants the tick");
   assert.equal(pat.last("welcome").approved, false, "a refusal lets nobody in");
-  w.dm.say({ t: "offerResult", userId: pat.id, ok: true, ack: true, choices: { "customs:coins": "hold" }, note: "Welcome" });
+  w.dm.say({ t: "offerResult", userId: pat.id, file: named(rich()), ok: true, ack: true, choices: { "customs:coins": "hold" }, note: "Welcome" });
   const e = Object.values(w.t.state.entities).find((x) => x.name === "Zorblax");
   assert.deepEqual([e.owner, e.coins], [pat.id, { gp: 500 }]);
   assert.deepEqual([pat.last("offerResult").status, pat.last("offerResult").note], ["changed", "Welcome"]);
@@ -101,7 +105,7 @@ test("declining says why and leaves the game as it was; a reconnect is told of t
   w.tables.connect({ send: (m) => got.push(m) }).receive({ t: "resume", code, token });
   assert.equal(got.find((m) => m.t === "offerResult")?.status, "waiting");
   const before = JSON.stringify(w.t.state);
-  w.dm.say({ t: "offerResult", userId: pat.id, ok: false, note: "Too shiny" });
+  w.dm.say({ t: "offerResult", userId: pat.id, file: named(file()), ok: false, note: "Too shiny" });
   assert.deepEqual([pat.last("offerResult").status, pat.last("offerResult").note], ["refused", "Too shiny"]);
   assert.equal(JSON.stringify(w.t.state), before);
 });
@@ -122,7 +126,7 @@ for (const [name, answer] of [["waiting", null], ["declined", { ok: false }]]) {
     }, (w) => {
       w.pat.say({ t: "offer", character: rich() });
       assert.equal(w.pat.got.findLast((m) => m.t === "offerResult").status, "waiting", "the hidden case happened");
-      if (answer) w.dm.say({ t: "offerResult", userId: w.pat.id, ...answer });
+      if (answer) w.dm.say({ t: "offerResult", userId: w.pat.id, file: named(rich()), ...answer });
     });
   });
 }
@@ -135,7 +139,7 @@ test("a signed history is verified by the server before the offer is kept", asyn
   // The first table makes a signed file of its own fighter: admitted, so the record is sealed.
   range(w);
   pat.say({ t: "offer", character: file() });
-  w.dm.say({ t: "offerResult", userId: pat.id, ok: true, ack: true });
+  w.dm.say({ t: "offerResult", userId: pat.id, file: named(file()), ok: true, ack: true });
   const e = Object.values(w.t.state.entities).find((x) => x.name === "Kerrin"), signed = records.fileFields(w.t, e.id);
   assert.ok(signed, "the record was sealed");
   const other = w.join("Ash");
@@ -143,6 +147,10 @@ test("a signed history is verified by the server before the offer is kept", asyn
   for (let i = 0; i < 100 && !other.last("offerResult"); i++) await new Promise((r) => setTimeout(r, 10));
   assert.equal(other.last("offerResult")?.status, "waiting");
   assert.equal(w.dm.last("lobby").offers[0].verdict, "signed-here");
+  const { meter } = w.dm.last("lobby").offers[0];
+  assert.deepEqual([meter.result.verdict, meter.result.meter.length, meter.result.blocks[0].signer, meter.blocks.length], ["signed-here", 20, "here", meter.result.blocks.length], "the DM is sent what the level meter needs");
+  // Its owner is told only of their own file: none of the DM's summary, the meter and the sheet's `born` among it. The other player is sent nothing of the offer.
+  for (const got of [other.got, pat.got]) assert.doesNotMatch(JSON.stringify(got), /"(offers|meter|signer|born|differences)":/);
 });
 
 test("over a real WebSocket a player's frame holds a large offer while the table takes them, and not otherwise", async () => {
@@ -222,7 +230,7 @@ test("signed offers verified at once are still held to three", async () => {
   range(w);
   const first = w.join("Pat");
   first.say({ t: "offer", character: file() });
-  w.dm.say({ t: "offerResult", userId: first.id, ok: true, ack: true });
+  w.dm.say({ t: "offerResult", userId: first.id, file: named(file()), ok: true, ack: true });
   const signed = real.fileFields(w.t, Object.values(w.t.state.entities).find((x) => x.name === "Kerrin").id);
   const four = ["A", "B", "C", "D"].map((n) => w.join(n));
   for (const c of four) c.say({ t: "offer", character: file({}, signed) });
@@ -266,7 +274,7 @@ test("the large frame is for an offer alone", async () => {
 test("twin: what was parked from another member's file", () => {
   const offer = (gp) => (w) => {
     w.pat.say({ t: "offer", character: file({ name: "Zorblax" }, { coins: { gp } }) });
-    w.dm.say({ t: "offerResult", userId: w.pat.id, ok: true, ack: true, choices: { "customs:coins": "hold" } });
+    w.dm.say({ t: "offerResult", userId: w.pat.id, file: named(file({ name: "Zorblax" }, { coins: { gp } })), ok: true, ack: true, choices: { "customs:coins": "hold" } });
     assert.deepEqual(w.pat.got.findLast((m) => m.t === "offerResult").parked, [{ kind: "coins", coins: { gp: gp - 500 } }], "the hidden case happened");
   };
   twin({
@@ -280,4 +288,40 @@ test("twin: what was parked from another member's file", () => {
     steps: [{ by: "dm", act: { type: "setting", key: "level", value: { min: 1, max: 5 } } }],
     mask: (w) => [w.pat.id],
   }, { hide: offer(9000), plain: offer(7000), at: 1 });
+});
+
+test("an answer names the offer it saw: one replaced since is refused, and the DM is sent the new one", () => {
+  const w = world(), pat = w.join("Pat");
+  range(w);
+  pat.say({ t: "offer", character: file() });
+  const seen = w.dm.last("lobby").offers[0].file;
+  w.wait();
+  pat.say({ t: "offer", character: rich() });
+  for (const answer of [{ ok: true, ack: true }, { ok: false }, { allow: [] }]) {
+    for (const stale of [seen, undefined]) {
+      const n = w.dm.got.length, mine = pat.got.length;
+      w.dm.say({ t: "offerResult", userId: pat.id, file: stale, ...answer });
+      assert.match(w.dm.got.slice(n).find((m) => m.t === "error").error, /offered another character since/);
+      assert.equal(w.dm.got.slice(n).find((m) => m.t === "lobby").offers[0].name, "Zorblax");
+      assert.equal(pat.got.length, mine, "its owner is sent nothing");
+    }
+  }
+  assert.equal(pat.last("welcome").approved, false);
+  w.dm.say({ t: "offerResult", userId: pat.id, file: w.dm.last("lobby").offers[0].file, ok: true, ack: true });
+  assert.ok(Object.values(w.t.state.entities).some((e) => e.name === "Zorblax"));
+});
+
+test("a seated player offers as a joining one does, and hears the DM's answer on coming back if they were away", () => {
+  const w = world(), pat = w.join("Pat", true), sam = w.join("Sam", true);
+  const { token } = pat.last("welcome"), code = pat.last("welcome").code;
+  pat.say({ t: "offer", character: rich() });
+  assert.equal(pat.last("offerResult").status, "waiting");
+  assert.ok(pat.last("offerResult").report.some((d) => d.key === "customs:coins"), "customs, as for a joining player");
+  pat.leave();
+  const n = sam.got.length;
+  w.dm.say({ t: "offerResult", userId: pat.id, file: named(rich()), ok: false, note: "Too shiny" });
+  assert.doesNotMatch(JSON.stringify(sam.got.slice(n)), /Zorblax|Too shiny|offerResult/);
+  const back = () => { const got = []; w.tables.connect({ send: (m) => got.push(m) }).receive({ t: "resume", code, token }); return got.filter((m) => m.t === "offerResult"); };
+  assert.deepEqual(back().map((m) => [m.status, m.note]), [["refused", "Too shiny"]]);
+  assert.deepEqual(back(), [], "told once");
 });

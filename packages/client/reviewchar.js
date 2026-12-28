@@ -2,8 +2,8 @@
 // sent to the table server as `offer`; the server alone reads it and makes the report (packages/server/README.md, "Characters people bring"). This file draws what the
 // server says, to the DM (the review: Accept or Decline, `offerResult`) and to the player (the report on their own file and the outcome). It decides no rule.
 // Text from a file or a report is only ever set as text. The top half is pure (no page), so a test can run it; `initReviewChar` draws.
-import { loadList, classLine, readSheet } from './mycharacters.js';
-import { WORDS as METER } from './levelmeter.js';
+import { loadList, classLine, readSheet, meterApart } from './mycharacters.js';
+import { WORDS as METER, meterModel, drawModel } from './levelmeter.js';
 import { HOMEBREW_CARRY } from './shared/characterfile.js';
 import { CONTENT } from './shared/content/index.js';
 
@@ -16,6 +16,14 @@ export const verdictWords = (v) => (v ? METER.verdicts[v] ?? METER.verdicts.brok
 const isHomebrew = (d) => d.kind === 'piece' || (d.kind === 'version' && !!d.homebrew) || (d.kind === 'missing' && String(d.thing?.id ?? d.key.slice(d.key.indexOf(':') + 1)).startsWith('hb-'));
 const className = (id) => CONTENT.classes[id]?.name ?? id;
 export const offerWho = (o) => { const cls = (o.classes ?? []).filter(Boolean).map(className).join(' / '); return `${o.name}, level ${o.level}${cls ? ` ${cls}` : ''}`; };
+// The level meter of an offer, from what the server sends the DM (`offer.meter`): a promise of its model, or null when nothing was sent. With a signed record the
+// server's own verdict is drawn (this device cannot know the server's key); with none, the file's word is read here, and what the sheet has wrong is the report's to say.
+export function offerMeter(o) {
+  const m = o.meter;
+  if (m?.result) return Promise.resolve(meterModel({ blocks: m.blocks }, m.result));
+  if (!m?.born) return null;
+  return meterApart({ cid: 'x'.repeat(22), born: m.born, sheet: o.sheet, blocks: [], keys: {} });
+}
 // The pending line: "Kerrin, level 12 Wizard, signed by an unknown server, 3 differences, customs: coins and magic items". Customs only when the file is highlighted.
 export function offerLine(o) {
   const history = verdictWords(o.verdict).replace(/\.$/, '');
@@ -190,8 +198,10 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     const no = el('button', { type: 'button', class: 'quiet', id: 'rc-decline', text: 'Decline' });
     // One press: both wait for the table's answer (and come back if none comes).
     const press = (msg) => { error = ''; yes.disabled = no.disabled = true; answer(msg); setTimeout(() => { no.disabled = false; gate(); }, 3000); };
-    yes.onclick = () => press(acceptMessage(o.userId, o.report, s, s.note));
-    no.onclick = () => press({ userId: o.userId, ok: false, ...(s.note.trim() && { note: s.note.trim() }) });
+    yes.onclick = () => press({ ...acceptMessage(o.userId, o.report, s, s.note), file: o.file });
+    no.onclick = () => press({ userId: o.userId, file: o.file, ok: false, ...(s.note.trim() && { note: s.note.trim() }) });
+    const model = offerMeter(o), meter = model && el('section', { id: 'rc-meter', class: 'lm' }, el('h3', { text: 'Levels' }));
+    model?.then((m) => meter.append(...drawModel(el, m))).catch(() => {});       // anything wrong leaves the heading alone, not the review
     const scroll = card(review).scrollTop;
     // The short sheet. Its "History" line is left out: the report says what the history is worth.
     const sheetBox = o.sheet ? el('details', { class: 'rc-reading', id: 'rc-sheet', open: !!s.sheetOpen, ontoggle: (ev) => { s.sheetOpen = ev.target.open; } }, el('summary', { text: 'Read the sheet' }),
@@ -200,6 +210,7 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
       el('div', { class: 'rc-head' }, el('h2', { text: offerWho(o) }), el('button', { type: 'button', class: 'quiet', id: 'rc-close', text: 'Close', onclick: () => { review.hidden = true; open = null; } })),
       el('p', { class: 'note', id: 'rc-from', text: `Offered by ${o.player}. ${verdictWords(o.verdict)}` }),
       customs.length ? el('section', { id: 'rc-customs', class: 'rc-banner' }, el('h3', { text: `Customs: ${customs.map((d) => d.what.toLowerCase()).join(' and ')}` }), el('ul', { class: 'rc-rows' }, ...customs.map(customsRow))) : null,
+      meter,
       sheetBox,
       section('rc-decide', 'For you to decide', decide, decideRow),
       section('rc-pieces', 'Homebrew pieces', pieces, pieceRow),
@@ -218,14 +229,16 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
   return {
     pick, send, result, drawMine,
     // My offer while the DM has not answered, for the in-game line ('' when the name is not known).
-    waiting: () => (mine?.status === 'waiting' ? { name: mine.name } : null),
+    waiting: () => (mine?.status === 'waiting' ? { name: mine.name, report: mine.report } : null),
+    ownReport: () => ownList(),
     open(userId) { open = userId; error = ''; drawn = ''; drawReview(); if (open) show(review); },
     // A new lobby frame: redraw the review only if its offer changed, and close it if the offer is gone.
     lobby() { if (open && JSON.stringify(offers().find((x) => x.userId === open)) !== drawn) drawReview(); },
     // The server refused something while an offer or a review was in hand: say it there. True when it was said.
     refused(text) {
       if (open && Date.now() - answered < 5000) { answered = 0; error = String(text); drawReview(); return true; }
-      if (inFlight) { problem = String(text); inFlight = false; sent = null; drawMine(); return true; }       // what was offered before still stands, under its own name
+      // What was offered before still stands, under its own name. A player already at the table is not on the waiting card, so the app's own notice says it (false).
+      if (inFlight) { problem = String(text); inFlight = false; sent = null; drawMine(); return !document.getElementById('lobby').hidden; }
       return false;
     },
     // Another table, or back to the lobby: nothing of the last one is kept.

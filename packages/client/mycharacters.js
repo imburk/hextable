@@ -10,8 +10,9 @@ import { pack } from './shared/content/srd52/pack.js';
 import { openBuild } from './buildsheet.js';
 import { startBar } from './startflow.js';
 import { initImport } from './importfg.js';
-import { historyProblem } from './shared/lineage.js';
-import { levelMeter } from './levelmeter.js';
+import { historyProblem, verifyChain } from './shared/lineage.js';
+import { parseCharacterFile, coinsProblem, HOMEBREW_CARRY } from './shared/characterfile.js';
+import { levelMeter, meterModel, drawModel } from './levelmeter.js';
 
 // Where My characters is reached from in the lobby (the party step of a new solo game): the first name of every trail on these pages.
 export const ROOT = 'New solo game';
@@ -22,7 +23,7 @@ export const KEY = 'hextable.characters';          // the list, in localStorage
 export const PARTY_KEY = 'hextable.party';          // the lobby's last party: { count, picks }
 export const FORMAT = 'hextable-character';
 export const FILE_EXT = '.hextable-character.json';
-const TOP = ['format', 'v', 'cid', 'sheet', 'born', 'blocks', 'edits', 'keys', 'needs', 'parked'];
+const TOP = ['format', 'v', 'cid', 'sheet', 'born', 'blocks', 'edits', 'keys', 'needs', 'parked', 'coins', 'homebrew'];
 const HOW = ['built', 'imported-fgxml', 'typed', 'pregen', 'table'];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const CID = /^[A-Za-z0-9_-]{16,32}$/;
@@ -48,7 +49,6 @@ export const classNames = (sheet) => classesOf(sheet).map((k) => k.c?.name ?? '?
 export const classLine = (sheet) => classesOf(sheet).map((k) => `${k.c?.name ?? '?'} ${k.level}`).join(' / ');
 export const levelLine = (f) => `${classLine(f.sheet)}${f.born.level === levelOf(f.sheet) ? `, created at level ${f.born.level}` : `, created at level ${f.born.level}, now ${levelOf(f.sheet)}`}`;
 
-// A character file for a sheet. `how` is how it came to be; `level` is the level it was created at.
 // A sheet read in plain words, for a DM who is asked to let it in (#757): [label, text] lines, from the sheet and what `derive` says of it. Nothing is decided here.
 export function readSheet(sheet) {
   const lines = [['Class', classLine(sheet) || '?']];
@@ -69,11 +69,31 @@ export function readSheet(sheet) {
   lines.push(['History', 'None. This is a character from the player\'s own device; nothing vouches for how it was made.']);
   return lines;
 }
+// A character file for a sheet. `how` is how it came to be; `level` is the level it was created at.
 export function makeFile(sheet, { how = 'built', cid = newCid(), level = levelOf(sheet) } = {}) {
   return { format: FORMAT, v: 1, cid, sheet: structuredClone(sheet), born: { level, how, by: 'self' }, blocks: [], edits: [], keys: {}, needs: { packs: [{ id: pack.id, version: pack.version }], homebrew: [] }, parked: [] };
 }
+// A file that carries homebrew is checked as the server checks one (`parseCharacterFile`): this device's rules do not hold its pieces, so the sheet is not asked
+// to be playable here, only to be a sheet these screens can read. The table it is offered to judges it.
+function carriedProblems(file) {
+  const r = parseCharacterFile(JSON.stringify(file));
+  if (!r.ok) return r.problems;
+  const { sheet } = file;
+  try {
+    const n = levelOf(sheet); classLine(sheet); readSheet(sheet);
+    if (typeof sheet.name === 'string' && sheet.name.trim() && sheet.name.length <= 40 && n >= LIMITS.levelMin && n <= LIMITS.levelMax) return [];
+  } catch { /* said below */ }
+  return ['Its name or its level cannot be read.'];
+}
+// Why a file cannot be kept here or offered to a DM ([] if it can).
+export const fileProblems = (f) => (f.homebrew ? carriedProblems(f) : sheetProblems(f.sheet));
+// What a file holds besides the sheet and its record, which every copy of it keeps.
+const held = (f) => structuredClone({ ...(f.coins !== undefined && { coins: f.coins }), ...(f.homebrew !== undefined && { homebrew: f.homebrew, needs: f.needs }) });
+// The level meter's model of a file whose sheet may not be judged by these rules: what the sheet has wrong is not said as the history not adding up.
+export const meterApart = (file) => verifyChain(file).then((r) => meterModel(file, { ...r, consistent: r.consistent || r.problems.every((p) => p.startsWith('The sheet cannot be played here')) }));
+
 export const fileName = (f) => `${(f.sheet.name || 'character').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'character'}${FILE_EXT}`;
-export const fileText = (f) => JSON.stringify(f, null, 1);
+export const fileText = (f) => JSON.stringify(f, null, f.homebrew ? 0 : 1);       // indented, a file at its size limit would not come back in
 
 // Read the text of a file the player chose. Never throws. { ok, problems, notes, file }: `file` is rebuilt from the parts that were checked, so
 // nothing else in the text is carried along. Signed blocks and keys of the shape lineage.js writes are kept, for the level meter to read; anything
@@ -81,16 +101,19 @@ export const fileText = (f) => JSON.stringify(f, null, 1);
 export function parseFile(text) {
   const bad = [], notes = [];
   if (typeof text !== 'string') return { ok: false, problems: ['That is not a text file.'], notes, file: null };
-  if (new TextEncoder().encode(text).length > LIMITS.fileBytes) return { ok: false, problems: [`That file is over ${LIMITS.fileBytes / 1024} KB, more than a character file can be.`], notes, file: null };
+  const size = new TextEncoder().encode(text).length, tooBig = (most) => ({ ok: false, problems: [`That file is over ${most / 1024} KB, more than a character file can be.`], notes, file: null });
+  if (size > HOMEBREW_CARRY.fileBytes) return tooBig(HOMEBREW_CARRY.fileBytes);
   let o;
   try { o = JSON.parse(text); } catch { return { ok: false, problems: ['That is not a character file: it is not JSON.'], notes, file: null }; }
   if (!isObj(o)) return { ok: false, problems: ['That is not a character file: it should hold one record.'], notes, file: null };
+  if (o.homebrew === undefined && size > LIMITS.fileBytes) return tooBig(LIMITS.fileBytes);       // only carried homebrew makes a file larger
   if (o.format !== FORMAT) return { ok: false, problems: [`That is not a Hextable character file (its format is not "${FORMAT}").`], notes, file: null };
   if (o.v !== 1) return { ok: false, problems: [`This version reads character files of version 1; this one says ${JSON.stringify(o.v)}.`], notes, file: null };
   for (const k of Object.keys(o)) if (!TOP.includes(k)) bad.push(`The file has a field it should not: "${k.slice(0, 30)}".`);
   if (typeof o.cid !== 'string' || !CID.test(o.cid)) bad.push('Its id (cid) is missing or is not 16 to 32 letters, digits, - or _.');
   if (!isObj(o.sheet)) bad.push('It has no sheet.');
-  else for (const p of sheetProblems(o.sheet).slice(0, 4)) bad.push(`The sheet cannot be played: ${p}`);
+  else if (o.homebrew === undefined) for (const p of sheetProblems(o.sheet).slice(0, 4)) bad.push(`The sheet cannot be played: ${p}`);
+  if (o.coins !== undefined && coinsProblem(o.coins)) bad.push(coinsProblem(o.coins));
   const b = o.born;
   if (!isObj(b) || !Number.isInteger(b.level) || b.level < LIMITS.levelMin || b.level > LIMITS.levelMax || !HOW.includes(b.how) || !['self', 'table'].includes(b.by)) bad.push('Its "born" record (the level it was created at, and how) is missing or wrong.');
   const edits = [];
@@ -109,6 +132,12 @@ export function parseFile(text) {
   const file = makeFile(o.sheet, { how: b.how, cid: o.cid, level: b.level });
   if (signed) { file.blocks = structuredClone(blocks); file.keys = structuredClone(keys); file.born.by = b.by; }
   file.edits = edits.slice(-LIMITS.edits);
+  if (o.coins !== undefined) file.coins = structuredClone(o.coins);
+  if (o.homebrew !== undefined) {
+    Object.assign(file, structuredClone({ homebrew: o.homebrew, needs: o.needs }));
+    const why = carriedProblems(file);
+    if (why.length) return { ok: false, problems: why, notes, file: null };
+  }
   return { ok: true, problems: [], notes, file };
 }
 
@@ -126,7 +155,7 @@ export const removeFile = (list, cid) => ({ ok: true, list: list.filter((f) => f
 export function renameFile(list, cid, name, day = today()) {
   const n = String(name ?? '').trim(), f = list.find((x) => x.cid === cid);
   if (!f) return { ok: false, error: 'That character is not in the list.' };
-  const sheet = { ...f.sheet, name: n }, bad = sheetProblems(sheet);
+  const sheet = { ...f.sheet, name: n }, bad = fileProblems({ ...f, sheet });
   if (bad.length) return { ok: false, error: bad[0] };
   return n === f.sheet.name ? { ok: true, list } : { ok: true, list: list.map((x) => (x === f ? { ...f, sheet, edits: [...f.edits, { at: day, fields: ['name'] }].slice(-LIMITS.edits) } : x)) };
 }
@@ -143,7 +172,7 @@ export function duplicateFile(list, cid, mk = newCid) {
   const f = list.find((x) => x.cid === cid);
   if (!f) return { ok: false, error: 'That character is not in the list.' };
   const name = `${f.sheet.name.slice(0, 33)} (copy)`.slice(0, 40);
-  return addFile(list, { ...makeFile({ ...f.sheet, name }, { how: f.born.how, cid: mk(), level: f.born.level }) });
+  return addFile(list, { ...makeFile({ ...f.sheet, name }, { how: f.born.how, cid: mk(), level: f.born.level }), ...held(f) });
 }
 
 // ---------- storage: every access may be empty or throw ----------
@@ -298,12 +327,12 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
   function keepAndOffer(sheet) {
     const bad = sheetProblems(sheet)[0];
     if (bad) return `This sheet cannot be played here: ${bad}`;
+    const file = makeFile(sheet, { how: 'imported-fgxml' });
     if (list.length < LIMITS.saved) {
-      const r = addFile(list, makeFile(sheet, { how: 'imported-fgxml' }));
-      if (!commit(r)) return msg;
+      if (!commit(addFile(list, file))) return msg;
       drawParty();
     }
-    offer(sheet);
+    offer(sheet, file);
     return '';
   }
   // With no table (#1943): the same importer, and the character lands in the list as one made here does; nothing is offered.
@@ -325,7 +354,7 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
   fileInput.onchange = async () => {
     const f = fileInput.files?.[0]; fileInput.value = '';
     if (!f) return;
-    if (f.size > LIMITS.fileBytes) return say(`${f.name} is over ${LIMITS.fileBytes / 1024} KB, more than a character file can be.`);
+    if (f.size > HOMEBREW_CARRY.fileBytes) return say(`${f.name} is over ${HOMEBREW_CARRY.fileBytes / 1024} KB, more than a character file can be.`);
     let text; try { text = await f.text(); } catch { return say(`${f.name} could not be read.`); }
     const r = parseFile(text);
     if (!r.ok) return say(`${f.name} was not imported.`, ...r.problems);
@@ -333,12 +362,20 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
     say(`${r.file.sheet.name} was imported.`, ...r.notes); drawParty();
   };
   function drawManager() {
-    const bad = (f) => sheetProblems(f.sheet)[0];
+    const bad = (f) => fileProblems(f)[0];
+    // Carried homebrew this device does not hold: the file can be offered to a DM, and not played or built on here.
+    const away = (f) => !!f.homebrew && sheetProblems(f.sheet).length > 0;
+    const meter = (f) => {
+      if (!away(f)) return levelMeter(el, f);
+      const box = el('div', { class: 'lm' });
+      meterApart(f).then((m) => box.replaceChildren(...drawModel(el, m))).catch(() => {});
+      return box;
+    };
     const bar = startBar(el, { backId: 'mc-close', titleId: 'mc-title', onBack: () => { panel.hidden = true; chooser = null; $('lobby-mychars').focus?.({ preventScroll: true }); } });
     bar.show(chooser ? ['Bring a character', 'Characters'] : [ROOT, 'Characters']);
     const head = bar.bar;
     const row = (f) => {
-      const edit = f.sheet.classes ? 'Several classes: the build screen cannot open this one yet.' : '';
+      const edit = away(f) ? 'It carries homebrew: the build screen cannot open it here.' : f.sheet.classes ? 'Several classes: the build screen cannot open this one yet.' : '';
       const b = (id, text, on, off) => el('button', { type: 'button', id: `mc-${id}-${f.cid}`, class: 'quiet', text, onclick: on, disabled: !!off, title: off || undefined });
       const del = b('del', 'Delete', null);
       del.onclick = () => twoTap(del, 'Tap again to delete', '', () => { if (commit(removeFile(list, f.cid))) { msg = `${f.sheet.name} was deleted.`; notes = []; } drawParty(); drawManager(); });
@@ -346,9 +383,9 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
         ? el('form', { class: 'mc-rename', onsubmit: (ev) => { ev.preventDefault(); const r = renameFile(list, f.cid, ev.target.elements.name.value); renaming = null; if (commit(r)) { msg = ''; notes = []; } drawParty(); drawManager(); } },
           el('input', { type: 'text', name: 'name', value: f.sheet.name, maxLength: 40, 'aria-label': `New name for ${f.sheet.name}`, autocomplete: 'off' }), el('button', { type: 'submit', text: 'Save name' }), el('button', { type: 'button', class: 'quiet', text: 'Cancel', onclick: () => { renaming = null; drawManager(); } }))
         : el('strong', { text: f.sheet.name });
-      return el('li', { class: 'mc-row', 'data-cid': f.cid }, title, el('small', { class: 'note', text: levelLine(f) }), scoresLine(f.sheet) ? el('small', { class: 'note mc-scores', text: `Scores: ${scoresLine(f.sheet)}` }) : null, bad(f) ? el('small', { class: 'note mc-bad', text: `Cannot be played: ${bad(f)}` }) : null, levelMeter(el, f),
+      return el('li', { class: 'mc-row', 'data-cid': f.cid }, title, el('small', { class: 'note', text: levelLine(f) }), scoresLine(f.sheet) ? el('small', { class: 'note mc-scores', text: `Scores: ${scoresLine(f.sheet)}` }) : null, bad(f) ? el('small', { class: 'note mc-bad', text: `Cannot be played: ${bad(f)}` }) : null, away(f) && !bad(f) ? el('small', { class: 'note mc-carried', text: 'It carries homebrew: it can be offered to a DM, not played solo.' }) : null, meter(f),
         el('div', { class: 'row' },
-          ...(chooser ? [b('offer', 'Offer to the DM', () => offer(f.sheet), bad(f) ? `Cannot be played: ${bad(f)}` : '')] : []),
+          ...(chooser ? [b('offer', 'Offer to the DM', () => offer(f.sheet, f), bad(f) ? `Cannot be played: ${bad(f)}` : '')] : []),
           b('edit', 'Edit', () => openBuild({ mode: 'mine', sheet: f.sheet, cid: f.cid, trail: [chooser ? 'Bring a character' : ROOT, 'Characters', `Edit ${f.sheet.name}`], onSave: (sheet) => { const r = editFile(list, f.cid, sheet); if (!commit(r)) return msg; msg = `${sheet.name} was saved.`; notes = []; drawParty(); drawManager(); return ''; } }), edit),
           b('rename', 'Rename', () => { renaming = f.cid; drawManager(); panel.querySelector('.mc-rename input')?.focus(); }),
           b('dup', 'Duplicate', () => { if (commit(duplicateFile(list, f.cid))) { msg = `A copy of ${f.sheet.name} was made.`; notes = []; } drawParty(); drawManager(); }, list.length >= LIMITS.saved ? full() : ''),
@@ -359,7 +396,7 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
       if (chooser && list.length >= LIMITS.saved) { offer(sheet); return ''; }
       const r = addFile(list, makeFile(sheet, { how: 'built' })); if (!commit(r)) return msg;
       msg = `${sheet.name} was saved.`; notes = []; drawParty();
-      if (chooser) offer(sheet); else drawManager();
+      if (chooser) offer(sheet, list.at(-1)); else drawManager();
       return ''; } }) });
     const imp = el('button', { type: 'button', id: 'mc-import', text: 'Import a file', disabled: list.length >= LIMITS.saved, onclick: () => fileInput.click() });
     const fg = FG.button('Import a Fantasy Grounds file', { use: chooser ? keepAndOffer : keepOnly, offer: !!chooser });
@@ -372,8 +409,8 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
       el('div', { id: 'mc-msg', role: 'status', 'aria-live': 'polite' }, msg ? el('p', { text: msg }) : null, notes.length ? el('ul', {}, ...notes.map((n) => el('li', { text: n }))) : null),
       list.length ? el('ul', { class: 'mc-list', id: 'mc-list' }, ...list.map(row)) : el('p', { class: 'note', id: 'mc-empty', text: 'Nothing here yet. Make a character with New character, or import a character file.' })].filter(Boolean));
   }
-  // Hand the sheet to whoever opened the screen to choose, and close it.
-  function offer(sheet) { const go = chooser; chooser = null; panel.hidden = true; go?.(structuredClone(sheet)); }
+  // Hand the sheet, and the file it is in, to whoever opened the screen to choose, and close it.
+  function offer(sheet, file = makeFile(sheet)) { const go = chooser; chooser = null; panel.hidden = true; go?.(structuredClone(sheet), structuredClone(file)); }
   function openManager() { msg = ''; notes = []; renaming = null; drawManager(); panel.hidden = false; panel.scrollTop = 0; $('mc-close').focus({ preventScroll: true }); }
   $('lobby-mychars').onclick = () => { msg = ''; notes = []; renaming = null; drawManager(); panel.hidden = false; panel.scrollTop = 0; $('mc-close').focus({ preventScroll: true }); };
 
@@ -392,7 +429,7 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
     // The party the lobby has chosen, for newGame: { party, problems }.
     party: () => buildParty(shown(), list),
     list: () => list,
-    // At a table: open My characters to choose a sheet (or build one); `onOffer(sheet)` is called with it, and the screen closes.
+    // At a table: open My characters to choose a sheet (or build one); `onOffer(sheet, file)` is called with it, and the screen closes.
     bring: (onOffer) => { chooser = onOffer; openManager(); },
     refresh: () => { drawParty(); },
     // Start over: the party goes back to the usual starters and the device forgets the one it remembered.

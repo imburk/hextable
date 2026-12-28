@@ -73,6 +73,7 @@ export default async function joinchar(browser, url) {
       await run.do('the review: customs first with its choices, Accept off until the history tick; at both sizes', async () => {
         const first = await dm.evaluate(() => document.querySelector('#rc-review section')?.id);
         if (first !== 'rc-customs') throw new Error(`the first section is ${first}`);
+        await waitShown(dm, '#rc-meter .lm-bar');
         if ((await dm.inputValue('#rc-coins')) !== '6000') throw new Error(`the limit is ${await dm.inputValue('#rc-coins')}`);
         if (!(await dm.isDisabled('#rc-accept'))) throw new Error('Accept is on without the tick');
         if (await dm.evaluate(() => /allow/i.test([...document.querySelectorAll('#rc-review button')].map((b) => b.textContent).join(' ')))) throw new Error('an Allow is shown');
@@ -116,7 +117,7 @@ export default async function joinchar(browser, url) {
       });
 
       await run.do('a second player offers one from My characters; the DM declines it and the player is told why', async () => {
-        const mine = fileFor('Zorblax');
+        const mine = fileFor('Zorblax', {}, { coins: { gp: 40 } });
         await ctxs[2].addInitScript((list) => { try { localStorage.setItem('hextable.characters', list); } catch { /* storage unavailable */ } }, JSON.stringify([mine]));
         await sleep(10500);       // the server takes one offer from an address every ten seconds, and both players are this machine
         await joinWith(two, 'Second');

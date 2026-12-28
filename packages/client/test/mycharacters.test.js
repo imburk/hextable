@@ -3,7 +3,8 @@
 // temporary folder, as actionpanel.test.js does. The characters are invented and use only SRD content.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
+import { entryHash, parseCharacterFile } from '../../rules/src/characterfile.js';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -143,4 +144,29 @@ test('a sheet that says how its scores were made travels in the file; one whose 
   const bad = M.parseFile(M.fileText({ ...f, sheet: { ...good, abilities: { ...good.abilities, str: 18 } } }));
   assert.equal(bad.ok, false);
   assert.match(bad.problems.join(' '), /no longer match how they were made/);
+});
+
+test('a file with coins or carried homebrew comes in, is kept, copied and exported with them', () => {
+  const coins = { ...M.makeFile(base), coins: { gp: 7000 } };
+  const spell = JSON.parse(readFileSync(join(here, '../../rules/test/fixtures/sample-pack.json'), 'utf8')).spells[0];
+  const carried = { ...M.makeFile(fighter('Hester', { class: 'wizard', subclass: 'evoker', skills: ['arcana', 'history'], choices: undefined, spells: [spell.id] })), coins: { sp: 4 },
+    needs: { packs: [], homebrew: [{ id: spell.id, pack: 'sample', hash: 'sha256:' + '0'.repeat(64) }] }, homebrew: { bundle: { spells: [spell] } } };
+  carried.needs.homebrew[0].hash = entryHash(spell);
+  assert.ok(M.sheetProblems(carried.sheet).length, 'the hidden case: these rules do not hold the spell');
+  for (const f of [coins, carried]) {
+    const r = M.parseFile(JSON.stringify(f));
+    assert.ok(r.ok, r.problems.join());
+    assert.deepEqual([r.file.coins, r.file.homebrew, r.file.needs], [f.coins, f.homebrew, f.needs]);
+    assert.ok(parseCharacterFile(M.fileText(r.file)).ok, 'the server reads what is offered');
+    assert.deepEqual(M.parseFile(M.fileText(r.file)).file, r.file, 'export and import again');
+    const store = mem(); M.saveList([r.file], store);
+    assert.deepEqual(M.loadList(store).list, [r.file]);
+    assert.deepEqual(M.fileProblems(r.file), []);
+    const copy = M.duplicateFile([r.file], r.file.cid).list[1], renamed = M.renameFile([r.file], r.file.cid, 'Other').list[0];
+    for (const g of [copy, renamed]) assert.deepEqual([g.coins, g.homebrew], [f.coins, f.homebrew]);
+  }
+  assert.match(M.parseFile(JSON.stringify({ ...coins, coins: { gp: -1 } })).problems.join(), /GP is not a whole number/);
+  assert.equal(M.parseFile(JSON.stringify({ ...carried, homebrew: { bundle: { monsterz: [] } } })).ok, false);
+  assert.equal(M.parseFile(JSON.stringify({ ...carried, sheet: { ...carried.sheet, name: '' } })).ok, false);
+  assert.equal(M.pickProblem(`mine:${carried.cid}`, [carried]) === '', false, 'not for a solo party');
 });
