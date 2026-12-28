@@ -145,7 +145,8 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
 
   // ----- the DM -----
   const state = new Map();          // player id -> { sig, choices, coinsGp, holdItems, ack, note }
-  let open = null, error = '', drawn = '';
+  let open = null, error = '', drawn = '', answered = 0;      // `answered`: when the DM last pressed Accept or Decline, so only an error that answers it is shown here
+  const answer = (msg) => { answered = Date.now(); getT().offerResult(msg); };
   const offers = () => getT()?.lobby?.offers ?? [];
   const stateFor = (o) => {
     const sig = JSON.stringify([o.name, o.level, o.classes, o.report]);
@@ -181,8 +182,8 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
       d.kind === 'version' ? el('p', { class: 'rc-piece', text: 'The table\'s own entry plays.' }) : d.can.includes('allow') || d.kind === 'missing' ? el('p', { class: 'rc-piece', text: 'Deny: the character plays without it.' }) : null);
     const section = (id, title, list, draw) => (list.length ? el('section', { id }, el('h3', { text: title }), el('ul', { class: 'rc-rows' }, ...list.map(draw))) : null);
     const note = el('input', { type: 'text', id: 'rc-note', maxLength: 80, value: s.note, placeholder: 'Optional; the player reads it', oninput: () => { s.note = note.value; } });
-    yes.onclick = () => { error = ''; yes.disabled = true; getT().offerResult(acceptMessage(o.userId, o.report, s, s.note)); setTimeout(gate, 3000); };
-    const no = el('button', { type: 'button', class: 'quiet', id: 'rc-decline', text: 'Decline', onclick: () => getT().offerResult({ userId: o.userId, ok: false, ...(s.note.trim() && { note: s.note.trim() }) }) });
+    yes.onclick = () => { error = ''; yes.disabled = true; answer(acceptMessage(o.userId, o.report, s, s.note)); setTimeout(gate, 3000); };
+    const no = el('button', { type: 'button', class: 'quiet', id: 'rc-decline', text: 'Decline', onclick: () => answer({ userId: o.userId, ok: false, ...(s.note.trim() && { note: s.note.trim() }) }) });
     const scroll = card(review).scrollTop;
     card(review).replaceChildren(...[
       el('div', { class: 'rc-head' }, el('h2', { text: offerWho(o) }), el('button', { type: 'button', class: 'quiet', id: 'rc-close', text: 'Close', onclick: () => { review.hidden = true; open = null; } })),
@@ -211,11 +212,11 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     lobby() { if (open && JSON.stringify(offers().find((x) => x.userId === open)) !== drawn) drawReview(); },
     // The server refused something while an offer or a review was in hand: say it there. True when it was said.
     refused(text) {
-      if (open) { error = String(text); drawReview(); return true; }
+      if (open && Date.now() - answered < 5000) { answered = 0; error = String(text); drawReview(); return true; }
       if (inFlight) { problem = String(text); inFlight = false; if (!mine) sent = null; drawMine(); return true; }
       return false;
     },
     // Another table, or back to the lobby: nothing of the last one is kept.
-    reset() { mine = sent = null; inFlight = false; problem = error = drawn = ''; open = null; state.clear(); picker.hidden = review.hidden = outcome.hidden = true; document.getElementById('lobby-offer')?.replaceChildren(); },
+    reset() { mine = sent = null; inFlight = false; problem = error = drawn = ''; answered = 0; open = null; state.clear(); picker.hidden = review.hidden = outcome.hidden = true; document.getElementById('lobby-offer')?.replaceChildren(); },
   };
 }
