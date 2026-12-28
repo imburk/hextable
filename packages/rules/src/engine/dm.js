@@ -348,8 +348,8 @@ export const handlers = {
     if (e.loose?.length) ev.push({ type: 'manual', actor: e.id, name: 'Dropped weapons', partial: true, text: `${e.name} left the game with ${e.loose.length === 1 ? 'a weapon' : `${e.loose.length} weapons`} lying where ${e.loose.length === 1 ? 'it' : 'they'} fell or ${e.loose.length === 1 ? 'was' : 'were'} dropped. They are gone with ${e.name}'s record: the DM puts ${e.loose.length === 1 ? 'it' : 'them'} on the map (a pile) if ${e.loose.length === 1 ? 'it' : 'they'} should be found.` });
     // Whether the party knew of it, for view.js, which can no longer look it up (as `vanished`; review of #313).
     ev.push({ type: 'removed', id: e.id, name: e.name, ...(!unknown(s, e) ? { seen: true } : {}), ...(e.side === 'party' ? { party: true } : {}) });
-    // The DM's line in the log: a type view-events.js does not name, so no player is sent it.
-    if (ctx.host === true && typeof a.sentTo === 'string') ev.push({ type: 'sentHome', id: e.id, name: e.name, player: a.sentTo });
+    // The DM's line in the log, and card (`partial`, which no player is sent); `sentHome` is what the DM's screen toasts.
+    if (ctx.host === true && typeof a.sentTo === 'string') ev.push({ type: 'manual', actor: null, name: 'Gone home', partial: true, sentHome: e.id, text: `${a.sentTo} took ${e.name} home. Undo starts again from here.` });
     for (const x of Object.values(s.entities)) if (x.follow === e.id) unfollow(s, x, ev);
     delete s.entities[e.id];
     pruneKnowing(s);

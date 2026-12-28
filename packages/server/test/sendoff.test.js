@@ -591,7 +591,7 @@ test("the file is handed out only once the table is written; a write that fails 
   assert.equal(all(), before);
   assert.equal(noted.length, notes, "no head is noted for a block that was taken back");
   assert.deepEqual(w.dm.last("undoable").undo, undo);
-  assert.equal(eventsOf(w.dm).some((e) => e.type === "sentHome" || e.type === "removed"), false);
+  assert.equal(eventsOf(w.dm).some((e) => e.sentHome !== undefined || e.type === "removed"), false);
   ok = true;
   const seq = w.t.seq;
   pat.say({ t: "take", ok: true, seen });
@@ -608,10 +608,10 @@ test("the DM is told who left and with whom, in the log, and no player is", () =
   const { w, pat, id } = played();
   const sam = w.join("Sam");
   take(w, pat);
-  const told = eventsOf(w.dm).filter((e) => e.type === "sentHome");
-  assert.deepEqual(told.map((e) => [e.id, e.name, e.player]), [[id, "Kerrin", "Pat"]]);
-  assert.ok(w.t.state.timeline.some((e) => e.type === "sentHome"), "kept in the record");
-  for (const c of [sam, pat]) assert.equal(c.got.some((m) => JSON.stringify(m).includes("sentHome")), false);
+  const told = eventsOf(w.dm).filter((e) => e.sentHome !== undefined);
+  assert.deepEqual(told.map((e) => [e.type, e.partial, e.sentHome, e.text]), [["manual", true, id, "Pat took Kerrin home. Undo starts again from here."]]);
+  assert.ok(w.t.state.timeline.some((e) => e.sentHome === id), "kept in the record");
+  for (const c of [sam, pat]) assert.equal(c.got.some((m) => JSON.stringify(m).includes("took Kerrin home")), false);
 });
 
 test("a familiar in its pocket is what blocks leaving, and the player is told so", () => {

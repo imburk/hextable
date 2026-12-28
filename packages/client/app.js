@@ -1093,8 +1093,6 @@ let leadsSeen = new Set();       // who led after the last update: a solo table'
 // #2120: the `gear` events a trade's own line already told (shop.js `echoesOf`), marked as a run of events arrives; and a run of them with their words, for the log.
 const saidByTrade = new WeakSet(), markTrades = (events) => { for (const ev of echoesOf(events)) saidByTrade.add(ev); };
 const toLines = (events) => { markTrades(events); return events.map((e) => [e, describe(e)]); };
-// The DM's line, and toast, for a hero gone home (the send-off): no player is sent the event.
-const sentHomeWords = (ev) => `${ev.player} took ${ev.name} home. Undo starts again from here.`;
 function describe(ev) {
   const t = tideSay(ev);
   if (t) return withLuck([t.line, '', kindOf(ev)], ev);
@@ -1169,7 +1167,6 @@ function words(ev) {
     case 'tempHp': return ev.kept ? [`${n(ev.id)} keeps ${ev.tempHp} Temporary Hit Points.`, ''] : ev.amount > 0 ? [`${n(ev.id)} gains ${ev.amount} Temporary Hit Points.`, 'good'] : [`${n(ev.id)} loses their Temporary Hit Points.`, ''];
     case 'claimed': return [`${ev.userName || 'The DM'} now plays ${n(ev.id)}.`];
     case 'released': return [`${n(ev.id)} is free for someone to play.`];
-    case 'sentHome': return [sentHomeWords(ev)];
     case 'spawned': return ev.quiet ? null : [`${n(ev.id)} appears.`];
     case 'summoned': { const e = S.entities[ev.id], w = e ? summonedName(S, e) : 'creature'; return [`${n(ev.by)} summons ${/^[aeiou]/i.test(w) ? 'an' : 'a'} ${w}.`]; }
     case 'bonded': return [`${n(ev.id)} is now ${n(ev.to)}'s ${ev.kind}${ev.side ? ` and fights on the ${ev.side}'s side` : ''}.`];
@@ -1409,7 +1406,7 @@ function onUpdate(state, events, fresh) {
     if (!e?.pos || e.pos.q !== placeAsk.hex.q || e.pos.r !== placeAsk.hex.r || Date.now() - placeAsk.at > 8000) continue;
     placeAsk = null; toast(placedWords(shownName(S, e), under(S.map, e.pos)?.level, e.pos.z ?? 0, ev.type === 'spawned' ? 'added' : 'placed'), true, 6000); break;
   }
-  for (const ev of events) if (ev.type === 'sentHome') toast(sentHomeWords(ev), false, 9000);       // the DM's alone
+  for (const ev of events) if (ev.type === 'manual' && ev.sentHome !== undefined) toast(String(ev.text), false, 9000);       // a hero gone home (the send-off): the DM's alone
   for (const ev of events) if (ev.type === 'note' && ev.why === 'joinFight') { toast(String(ev.text), true, 6000); if (typeof ev.id === 'string' && S.encounter) stoodOut.set(ev.id, { enc: S.encounter.id, text: String(ev.text) }); }      // a hero who could not get into the fight (`joinFight`): said to every screen, and kept as a line on the hero's owner's screen while it stands outside (#2051: a phone showed no turn and no hint)
   { const ch = leadChange(first ? null : leadsSeen, S, events); leadsSeen = leaderIds(S);       // #1945 (T3b): a new leader is in the log, and the player who led before is told (not the one who took it, who knows)
     for (const t of ch.takes) { takesLead.add(t.ev); const l = S.entities[t.id]; if (l && !mine(l) && ch.left.some((id) => S.entities[id] && mine(S.entities[id]))) toast(takesLeadWords(shownName(S, l)), true, 4500); } }

@@ -1381,7 +1381,8 @@ walks it. Settled where Decisions 5 and 6 were silent:
   sent the file, and only then are the histories' heads noted. Where the write fails, the hero stays, nothing is signed away and the player is told. The table is
   numbered past the undo history already on disk, so a crash after the write cannot bring the hero back by Undo.
 - **The DM is told.** The sheet of ticks says the hero will leave the table and that earlier steps then cannot be undone; when it happens the DM gets a line in
-  the log and a toast (`sentHome`, which no player is sent): who took whom, and that Undo starts again from there.
+  the log and a toast (a `manual` event with `partial` and `sentHome`, which no player is sent, so there is a to-do card too): who took whom, and that Undo
+  starts again from there.
 - **The DM's answer is for what the DM saw.** The DM's row carries `seen`, a hash of everything gained (level, XP, coins, each item and count), and the answer names
   it. When that changes after the answer, the answer is void: the DM is asked again, the wait starts over, and the table's rule stands without a new one.
 - **Things counted by name** ("20 Arrows", "Iron Spikes (9)") are compared by kind and count: what is left of what was brought goes home, and only what was added can

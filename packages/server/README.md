@@ -499,7 +499,7 @@ for `wait` seconds or `ready`. The DM's `lobby` gains `takes`: for each, what wa
 as the table setting `takeaway` sets them. The DM may send `{t:"takeResult",userId,seen,level,coins,items:[keys]}`, naming the row's `seen`; when what was gained
 changes, an earlier answer is void and the wait starts over. With no answer in 60 seconds, or with no DM connected, the rule stands. The player's
 `{t:"take",ok:true,seen}` then makes the file on the server, seals a `left` block, takes the hero out of the game, writes the table (a failed write is an
-error and nothing is changed), clears the DM's undo history and answers `status:"taken"` with `file` (its text); the DM's update carries a `sentHome` event.
+error and nothing is changed), clears the DM's undo history and answers `status:"taken"` with `file` (its text); the DM's update carries a `manual` event with `sentHome`.
 A `seen` of an older answer is answered again with `changed:true` and nothing is made. Where the hero cannot be removed (a fight, a question waiting, a
 companion in its pocket dimension, away from the map in play) it is an error and nothing is signed. `{t:"take",ok:false}` closes a send-off not yet taken.
 The seat holds the file, and sends it again whenever the player sits down, a restart included, until the client has it and says so: `{t:"leave",kept:true}`,
