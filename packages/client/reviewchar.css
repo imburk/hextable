@@ -1,0 +1,31 @@
+/* Join with a character and the DM's review (reviewchar.js): three overlays above the lobby and My characters. One column; every control at least 44 px high. */
+.rc-overlay { position: fixed; inset: 0; z-index: 15; display: flex; align-items: center; justify-content: center; padding: 8px; background: #000a; }
+.rc-overlay[hidden] { display: none; }
+.rc-card { width: min(560px, 100%); max-height: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; box-sizing: border-box; padding: 14px 16px; background: var(--panel-solid, var(--panel)); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 40px #000a; overflow-wrap: anywhere; }
+.rc-card h2 { margin: 0 0 6px; font-size: 18px; }
+.rc-card h3 { margin: 12px 0 4px; font-size: 14px; }
+.rc-head { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
+.rc-card button, .rc-card input[type="text"], .rc-card input[type="number"], #lobby-offer button { min-height: 44px; }
+.rc-rows, .rc-list { list-style: none; margin: 0; padding: 0; }
+.rc-row { border-top: 1px solid var(--line); padding: 6px 0; }
+.rc-row p { margin: 2px 0; font-size: 13px; }
+.rc-banner { border: 2px solid var(--accent); border-radius: var(--radius); padding: 0 10px; margin: 8px 0; }
+.rc-banner h3 { margin-top: 8px; }
+.rc-choices { display: grid; gap: 2px; }
+.rc-choices label, .rc-tick { display: flex; gap: 8px; align-items: center; min-height: 44px; }
+.rc-limit, .rc-note { display: grid; gap: 2px; margin: 4px 0 8px; }
+.rc-reading summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.rc-reading ul { margin: 0; font-size: 13px; }
+.rc-piece { font-weight: 600; }
+.rc-problem { color: var(--bad, #e06c6c); font-weight: 600; }
+.rc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.rc-actions button { flex: 1 1 140px; }
+.rc-sticky { position: sticky; bottom: -14px; background: var(--panel-solid, var(--panel)); padding: 8px 0 14px; margin-bottom: -14px; border-top: 1px solid var(--line); }
+.rc-list li { display: flex; gap: 8px; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding: 6px 0; }
+.rc-list small { display: block; color: var(--muted); }
+#lobby-offer { display: grid; gap: 8px; text-align: left; }
+#lobby-offer:empty { display: none; }
+#lobby-offer p { margin: 0; }
+#dm-table .rc-offer-line { display: block; font-size: 13px; overflow-wrap: anywhere; }
+/* The page's inputs are as wide as their row; a radio or tick here is a small mark at the start of a 44 px line. */
+.rc-choices input, .rc-tick input { width: 22px; height: 22px; min-height: 0; flex: none; margin: 0; }
