@@ -38,6 +38,7 @@
 <link rel="stylesheet" href="./markets.css">
 <link rel="stylesheet" href="./start.css">
 <link rel="stylesheet" href="./atlas.css">
+<link rel="stylesheet" href="./popout.css">
 </head>
 <body>
 <canvas id="gl" aria-label="Game world"></canvas>
@@ -638,6 +639,7 @@
 </div>
 <div id="readonly-frame" aria-hidden="true" hidden></div>
 <div id="readonly-bar" role="status" hidden><span>Read-only: another window is playing this game.</span> <button type="button" id="readonly-copy" class="quiet">Make a copy</button></div>
-<script type="module" src="./app.js"></script>
+<!-- popout.js loads the game (app.js), or, in a window opened with #popout=, one panel of it (#626). -->
+<script type="module" src="./popout.js"></script>
 </body>
 </html>

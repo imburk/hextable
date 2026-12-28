@@ -123,6 +123,9 @@ const SAVE_STALE_MS = 3600 * 1000;      // sitting down only rewrites the file w
 // a reset, and a battle place added at the table. So is `market`, whose document may carry pictures (docs/specs/shops.md, Decision 2; P4),
 // and `water`, which names up to tides.js `MAX_CELLS` cells (#2253).
 export const MAX_ACTION_BYTES = 4 * 1024;
+// Message ids (#2278, R7): an `act` frame may carry `id`, beside the action and never in it. Its sender alone is answered `{t:'ack', re}`, or the error
+// frame with `re` and `code`. The id goes no further than this answer: not to the engine, the save, the journal or another member.
+export const messageId = (v) => (v === undefined ? undefined : (typeof v === "string" && v.length > 0 && v.length <= 64) || (Number.isSafeInteger(v) && v >= 0) ? v : null);
 // A character offered to a table (docs/specs/portable-characters.md, review points 1 and 8): the frame it travels in, one offer a member in this long, and
 // how many offers a table holds unanswered at once (each is up to 192 KB, saved with the table).
 export const OFFER_FRAME_BYTES = HOMEBREW_CARRY.fileBytes + 4096;
@@ -1411,15 +1414,19 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         conn.send({ t: "history", entries: history(table, me, msg), ...(types && { types }) });
       },
       act(msg) {
-        if (!me.approved) return error("Waiting for the DM to let you in.");
+        const re = messageId(msg.id);
+        if (re === null) return conn.send({ t: "error", error: "That message id cannot be used.", code: "bad-id" });
+        // With no id this is `error`, byte for byte.
+        const no = (text, code = "refused") => (re === undefined ? error(text) : conn.send({ t: "error", error: text, re, code }));
+        if (!me.approved) return no("Waiting for the DM to let you in.", "not-seated");
         const action = msg.action;
-        if (!action || typeof action !== "object" || typeof action.type !== "string") return error("That isn't an action.");
+        if (!action || typeof action !== "object" || typeof action.type !== "string") return no("That isn't an action.", "invalid");
         const cap = me.role === "dm" && MAP_ACTIONS.has(action.type) ? MAX_MAP_ACTION_BYTES : MAX_ACTION_BYTES;
-        if (Buffer.byteLength(JSON.stringify(action)) > cap) return error("That action is too large.");
+        if (Buffer.byteLength(JSON.stringify(action)) > cap) return no("That action is too large.", "too-large");
         // Which packs the table holds is the server's to say: `state.packs` follows the `pack` message, never an action.
-        if (action.type === "setPacks") return error("A table's packs are changed with the pack message.");
+        if (action.type === "setPacks") return no("A table's packs are changed with the pack message.");
         // The index of the table's world is the server's to record, from a pack the DM sent with the world message (docs/specs/travel.md, Decision 2).
-        if (action.type === "worldIndex") return error("A table's world is loaded with the world message.");
+        if (action.type === "worldIndex") return no("A table's world is loaded with the world message.");
         // Players can only ever claim a character for themselves, under their own name.
         if (action.type === "claim" && me.role !== "dm") { action.user = me.id; action.userName = me.name; }
         // Out of character, a player's line is signed with the name they joined by, never one they send.
@@ -1427,31 +1434,31 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
           if (me.role === "dm") delete action.userName; else action.userName = me.name;
           const t0 = now(), times = (saidAt.get(me) ?? []).filter((t) => t > t0 - 60_000);
           saidAt.set(me, times);                   // kept beside the member, never saved or sent
-          if (times.length >= MAX_SAYS_PER_MINUTE) return error("You are speaking too fast. Wait a moment.");
+          if (times.length >= MAX_SAYS_PER_MINUTE) return no("You are speaking too fast. Wait a moment.");
           times.push(t0);
         }
         // A ping is signed with the name the member joined by, and at most one a second each: nothing is saved of it, so only the link is guarded.
         if (action.type === "ping") {
           if (me.role === "dm") delete action.userName; else action.userName = me.name;
           const t0 = now();
-          if (pingedAt.has(me) && t0 - pingedAt.get(me) < PING_GAP_MS) return error("You are pinging too fast. Wait a moment.");
+          if (pingedAt.has(me) && t0 - pingedAt.get(me) < PING_GAP_MS) return no("You are pinging too fast. Wait a moment.");
           pingedAt.set(me, t0);
         }
         // A note from the DM goes to someone sitting at this table as a player. The engine knows only ids.
-        if (action.type === "note" && me.role === "dm" && !table.members.some((m) => m.approved && m.role === "player" && m.id === action.to)) return error("That player isn't at this table.");
+        if (action.type === "note" && me.role === "dm" && !table.members.some((m) => m.approved && m.role === "player" && m.id === action.to)) return no("That player isn't at this table.");
         // A map drawn in the atlas shows a picture the table has: the engine cannot look, the store can (travel.md, W5b).
-        if (action.type === "atlasEdit" && me.role === "dm" && action.op === "node" && action.do === "add" && typeof action.image === "string" && hasAsset && !hasAsset(table.code, action.image)) return error("That picture isn't a file of this table.");
+        if (action.type === "atlasEdit" && me.role === "dm" && action.op === "node" && action.do === "add" && typeof action.image === "string" && hasAsset && !hasAsset(table.code, action.image)) return no("That picture isn't a file of this table.");
         let res;
         // The fill (docs/specs/travel.md, Decision 2): an action that enters a battle place for the first time, or puts one
         // back as prepared, carries the world pack's map of it, put in here. A `map` the client put in such an action is
         // dropped first: the server never plays a client's map where the pack has one. The size above was checked on what
         // the client sent; what is applied and recorded is the action as filled.
         let filled;
-        try { filled = fillMap(table.state, action, atlasOf(table, action?.type === "resetPlace" || action?.stale === "reset"), me.role); } catch (err) { crashed(table.code, action?.type, me.role, err, { table, me, action }); return error("The table couldn't make sense of that action."); }
+        try { filled = fillMap(table.state, action, atlasOf(table, action?.type === "resetPlace" || action?.stale === "reset"), me.role); } catch (err) { crashed(table.code, action?.type, me.role, err, { table, me, action }); return no("The table couldn't make sense of that action.", "failed"); }
         // A module's maps, encounters and start scene are the table's to put in a `stage`, from its own copies (adventure.js, `fillStage`): what
         // the client put in the fields the table fills is replaced. A module the table has no file of is the filler's sentence.
         // A table server that keeps no module files (a test's createTables) does not fill: the DM's own `stage` goes to the engine as sent.
-        if (filled?.type === "stage" && me.role === "dm" && moduleFiles) { try { filled = fillStage(table.state, moduleData(table), filled, ownPacks(table.packs)); } catch (err) { return error(String(err?.message ?? err).slice(0, 300)); } }
+        if (filled?.type === "stage" && me.role === "dm" && moduleFiles) { try { filled = fillStage(table.state, moduleData(table), filled, ownPacks(table.packs)); } catch (err) { return no(String(err?.message ?? err).slice(0, 300)); } }
         // Taken before every action: for the undo history (claiming a seat is not undone), and to
         // put the game back if the engine throws part way through (review #132, L6).
         const ticket = journal.before(table);        // never throws, never waits for the disk
@@ -1467,9 +1474,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         } catch (err) {
           putBack(table.state, was);
           crashed(table.code, filled?.type, me.role, err, { table, me, action: filled });
-          return error("The table couldn't make sense of that action.");   // malformed input, not a rules refusal
+          return no("The table couldn't make sense of that action.", "failed");   // malformed input, not a rules refusal
         }
-        if (!res.ok) { bump(refusalCount, filled?.type); return error(res.error); }
+        if (!res.ok) { bump(refusalCount, filled?.type); return no(res.error); }
         if (action.type !== "ping") noteAccepted(table, filled, res.events, { was, at, step: !!before });
         // Journalled after the timeline is capped, so its hash is of the state the table now holds. A ping that changed nothing is not journalled.
         if (action.type !== "ping" || JSON.stringify(mark(table.state).tree) !== pingWas) journal.accepted(ticket, { role: me.role, uid: me.id, action: filled, ...(Object.keys(lent).length && { maps: lent }) });
@@ -1483,6 +1490,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         broadcast(table, res.events);
         // The level range and the other rules change what an offer's report says.
         if (filled.type === "setting") { frames(table); if (table.members.some((m) => m.offer)) lobby(table, true); }
+        if (re !== undefined) conn.send({ t: "ack", re });      // after the update, so the sender has what it did when it reads this
       },
       // A player, seated or still waiting, offers a character from their device: { t: "offer", character: <the character file, or its text> }.
       // Nothing the file says of itself is trusted: it is parsed here, its history is verified here and the report is made here.
@@ -1845,9 +1853,10 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (!msg || typeof msg !== "object" || ended.has(conn)) return;
         if (msg.t === "claim" || msg.t === "pair" || msg.t === "devices" || msg.t === "signOut" || msg.t === "removeDevice") return handlers[msg.t](msg);     // sent seated or not: each is answered to the asker alone, proved by a desk key, and seats nobody
         const seated = ["offer", "offerResult", "approve", "reseatCode", "act", "undo", "redo", "rewind", "leave", "history", "sync", "export", "pack", "packData", "world"].includes(msg.t);
-        if (seated ? !me : me) return error(seated ? "Join a table first." : "You are already at a table.");
+        const unseated = () => (msg.t === "act" && messageId(msg.id) != null ? conn.send({ t: "error", error: "Join a table first.", re: msg.id, code: "not-seated" }) : error("Join a table first."));
+        if (seated ? !me : me) return seated ? unseated() : error("You are already at a table.");
         // A seat that is no longer one of the table's members (it left from another connection, or was declined) acts and reads nothing (#1379).
-        if (seated && !table.members.includes(me)) return error("Join a table first.");
+        if (seated && !table.members.includes(me)) return unseated();
         // Only the table's own handlers: a name of Object.prototype (`hasOwnProperty`, `__defineGetter__`) is an unknown message like any other.
         const handle = Object.hasOwn(handlers, msg.t) ? handlers[msg.t] : undefined;
         if (typeof handle !== "function") return;

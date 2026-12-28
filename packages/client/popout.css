@@ -1,0 +1,11 @@
+/* A pop-out window (#626, popout.js): one panel and nothing of the map. The panel keeps its own styles (style.css and the sheets index.html links). */
+body.popout { overflow: auto; height: auto; min-height: 100%; }
+body.popout #pop-head { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; justify-content: space-between; padding: 8px 10px; background: var(--panel-solid, var(--bg)); border-bottom: 1px solid var(--line); }
+body.popout #pop-title { font-family: var(--display); }
+body.popout #pop-note { color: var(--muted); font-size: 13px; }
+body.popout #pop-gone { margin: 8px 10px 0; padding: 10px; border: 2px solid var(--accent); border-radius: var(--radius, 6px); background: var(--panel-2); }
+body.popout #pop-gone[hidden] { display: none; }
+body.popout #pop-gone a { color: var(--accent); font-weight: 700; display: inline-block; min-height: 24px; }
+body.popout #tracker { padding: 8px 10px 16px; }
+body.popout #tr-edit { display: none; }
+body.popout.pop-grey #tracker { opacity: .45; filter: grayscale(1); }
