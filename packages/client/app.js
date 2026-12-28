@@ -131,7 +131,7 @@ import { initTableControls, loadStock, importLine, gridWords, aimedWords, settin
 import { initReviewChar, offerLine } from './reviewchar.js';
 import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames, makeFile } from './mycharacters.js';
 import { itemName, levelOf } from './shared/derive.js';
-import { levelOfPos, onLevelShown } from './floors.js';
+import { levelOfPos, onLevelShown, cutFor, ownCut } from './floors.js';
 import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
 import { initStartScreen } from './startscreen.js';
@@ -287,7 +287,7 @@ function flyCamera(open) {
 // The aim bar while the column is open: the stepper (the sure way on a phone), the list of places in words, and Go once a place is marked.
 let flyListSig = '';
 // #2084 (#2029 item 3): the floor a DM's placing tap lands on (placeaim.js `placeFloor`), from the height the drawing is cut at (as `R.setCeiling` is given it).
-const placeFloorNow = () => placeFloor(S?.map.levels, lookZ() ?? (S?.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity));
+const placeFloorNow = () => placeFloor(S?.map.levels, lookZ() ?? (S?.entities[selId] ? ownCut(S.map, S.entities[selId].pos) : Infinity));
 function placeStep(dir) {       // ▲ / ▼ while placing: the drawing is cut over the next floor up or down, so the tap lands there (the look `showPlace` uses)
   const f = placeFloorNow(), to = f && (dir > 0 ? f.up : f.down);
   if (!to) return;
@@ -2623,9 +2623,9 @@ function refresh() {
   { const fe = S.entities[selId], st = fe && mine(fe) && !ED.on ? flyState(S, fe) : null, b = $('cam-fly'), verb = st?.verb ?? 'Fly'; b.hidden = !st?.has;
     if (b.lastChild.textContent !== ` ${verb}`) { b.lastChild.textContent = ` ${verb}`; b.setAttribute('aria-label', `${verb}: choose a height`); b.title = `${verb}: choose a height (Page Up)`; } b.setAttribute('aria-pressed', String(mode.kind === 'fly')); b.classList.toggle('off', !!st && !st.can); }
   openChoices();
-  const pick = !ED.on && isDM() && OS.picking() ? lookZ() ?? pickCut(S.entities[selId]?.pos, S.map?.levels.find((l) => l.id === levelInView(S, selId))) : null;       // #2248: picking a thing: no roof between the tap and it
+  const pick = !ED.on && isDM() && OS.picking() ? lookZ() ?? (S.entities[selId]?.pos ? cutFor(S.map, S.entities[selId].pos) : pickCut(null, S.map?.levels.find((l) => l.id === levelInView(S, selId)))) : null;       // #2248: picking a thing: no roof between the tap and it
   const pf = !ED.on && mode.kind === 'place' && S.entities[selId] ? placeFloorNow() : null, cut = !!pf?.many || pick !== null;       // #2198: placing on a map of floors, the drawing, the banner and the landing are the one floor
-  const top = ED.on ? ED.ceiling() : pick ?? (cut ? placeCut(pf) : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity));
+  const top = ED.on ? ED.ceiling() : pick ?? (cut ? placeCut(pf) : lookZ() ?? (S.entities[selId] ? cutFor(S.map, S.entities[selId].pos) : Infinity));       // #2273: a creature on a stair is drawn with it
   R.setCeiling(top, cut);     // floors above whoever is selected (or the place Show on the map looks at, or the floor being placed on) are lifted out of the way
   if (!ED.on && hl.move) hl.move = tappable(hl.move, (k) => under(S.map, parseKey(k))?.level.z, top);       // #2139: nothing is lit that a tap refuses
   placeMarks(); shopAreas();
