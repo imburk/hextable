@@ -53,6 +53,12 @@ function shield({ set = "ask", how = null, claimed = true, seed = 7 } = {}) {
   fight(s);
   if (how) aside(s, "wizard", how);
   turnOf(s, "m1");
+  // A total that Shield would turn: where it would not, a set-aside hero's hit makes no note (#2271). A swing on a copy tells the die.
+  if (how) {
+    const probe = structuredClone(s);
+    const seen = ok(swing(probe)).events.find((e) => e.type === "attack");
+    s.entities.m1.actions.find((a) => a.id === "scimitar").effects[0].bonus = seen.ac - seen.nat + 1;
+  }
   return s;
 }
 

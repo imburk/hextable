@@ -20,7 +20,7 @@ import { SIZES } from '../content/sizes.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
 import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction, hitMoment, previewable, strikeAlone } from '../hitchoices.js';
-import { ARENA_RADIUS, ask, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, notAsked, riderOf, rollDice, rolledOf, rollFor, RuleError, RUN, setAside as absentFor, spellStats, steering, tagged, tellDM, together, up } from './shared.js';
+import { ARENA_RADIUS, ask, asideHero, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, notAsked, riderOf, rollDice, rolledOf, rollFor, RuleError, RUN, setAside as absentFor, spellStats, steering, tagged, tellDM, together, up } from './shared.js';
 import { bottomHolds, STRANDED, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, pushStopped, pullFeet, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, dropHeld, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
@@ -1705,7 +1705,7 @@ function reactToHit(s, t, e, atk, roll_, ev) {
     // An attacker the party does not know of is not named, nor is its weapon (#374, B2; the re-review of #373, L2): the
     // total and the Armor Class are what the answer turns on.
     const a = ask(s, t, { trigger: 'hit', ...(seen ? { by: e.id, attack: atk.name } : {}), total: roll_.total, ac: roll_.ac, ...(roll_.critRoll ? { crit: true } : {}) }, offers.map((x) => x.o));
-    if (a === null) for (const x of offers) { if (x.w === 'ask') tellDM(t, x.r, `${t.name} is hit by ${e.object ? 'a trap' : e.name}'s attack.`, ev); }
+    if (a === null) for (const x of offers) { if (x.w === 'ask') tellHit(s, t, e, atk, roll_, x, ev); }
     else { chosen = offers.find((x) => x.r.id === a.take) ?? null; slot = a.slot; }
   }
   if (!chosen) return null;
@@ -1728,6 +1728,24 @@ function reactToHit(s, t, e, atk, roll_, ev) {
   ev.push({ type: 'reaction', id: t.id, reaction: r.id, name: r.name, trigger: 'hit', ...against, ...(cut.less !== undefined ? { amount: cut.less, dice: cut.dice, bonus: cut.bonus, by: t.id } : {}) });
   if (r.tier !== 'auto') ev.push({ type: 'manual', actor: t.id, name: r.name, text: r.text, partial: true });
   return { cut: cut.half ? { half: true, name: r.name } : { less: cut.less, name: r.name } };
+}
+
+// The DM's note for a reaction to a hit that nobody was asked about (`x`: the offer). For a hero who is set aside (#2271) it says what the reaction would have done to this hit where the engine
+// knows: one that adds to Armor Class and would not have turned it is not noted at all.
+function tellHit(s, t, e, atk, roll_, x, ev) {
+  const { r } = x;
+  if (!asideHero(s, t)) return tellDM(t, r, `${t.name} is hit by ${e.object ? 'a trap' : e.name}'s attack.`, ev);
+  const what = `${t.name} is hit by ${e.object ? 'a trap' : `${e.name}'s ${atk.name}`} (${roll_.total} against Armor Class ${roll_.ac}).`;
+  let hit = { slot: x.slots?.[0] };
+  if (r.ac) {
+    if (roll_.critRoll || roll_.total >= roll_.ac + r.ac) return;
+    hit = { ...hit, would: ` ${r.name} would turn it: ${roll_.total} misses Armor Class ${roll_.ac + r.ac} (${roll_.ac} + ${r.ac}).`, undo: 'take back this hit (its damage and whatever came with it)',
+      ...(r.kind === 'spell' ? { after: ` ${r.name}'s +${r.ac} then lasts until the start of ${t.name}'s next turn.` } : {}) };
+  } else if (r.reaction?.cut) {
+    const half = r.reaction.cut === 'half';
+    hit = { ...hit, would: ` ${r.name} would ${half ? 'halve the damage' : `take ${r.reaction.cut.dice} off the damage`}.`, undo: half ? 'give back half the damage' : `roll ${r.reaction.cut.dice} and give that much damage back` };
+  }
+  tellDM(t, r, what, ev, hit);
 }
 
 // A reaction spell whose trigger is another creature (`cast`: Counterspell; `damaged`: Hellish

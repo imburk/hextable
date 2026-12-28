@@ -491,13 +491,22 @@ export function askDM(s, t, q, options) {
   if (a === null || !RUN?.canPause) return null;
   throw new Pause({ reactor: t.id, ...q, options });
 }
-// A DM's creature whose instruction is to ask: the DM alone is told, and decides by hand.
-export function tellDM(t, r, what, ev) {
-  const aside = setAside(FOUND, t);      // (the game as the action found it, for a companion's master: nothing an action does sets anyone aside before it asks)
-  const why = !aside ? '' : ` ${aside.id === t.id ? `${t.name} is set aside` : `${aside.name}, its master, is set aside`}, so no player was asked.`;
-  ev.push({ type: 'manual', actor: t.id, name: r.name, partial: true,
-    text: `${what}${why} ${t.name}'s instruction for ${r.name} is to ask the DM: if it takes it, the DM applies it and marks its Reaction used.` });
+// A creature whose instruction is to ask, where nothing can be asked: the DM alone is told, and decides by hand. A hero, or a hero's companion, not asked because someone is set aside is
+// told as the DM needs it (#2271): who was not asked and why, and what to do by hand. `hit` (resolve.js `reactToHit`): what it would have done to this hit (`would`), what to take back
+// (`undo`), the slot it would have been cast with (`slot`, 0 a free use) and what lasts after (`after`).
+export function tellDM(t, r, what, ev, hit = null) {
+  const aside = asideHero(FOUND, t);      // (the game as the action found it, for a companion's master: nothing an action does sets anyone aside before it asks)
+  let text = `${what} ${t.name}'s instruction for ${r.name} is to ask the DM: if you want it taken, apply it by hand and mark ${t.name}'s Reaction used.`;
+  if (aside) {
+    const why = aside.id === t.id ? `${t.name} is set aside` : `${aside.name}, ${t.name}'s master, is set aside`;
+    const spends = r.kind === 'spell' ? (hit?.slot === 0 ? `a free use of ${r.name}` : hit?.slot ? `a level ${hit.slot} spell slot` : 'a spell slot')
+      : r.on === 'damaged' && (r.reaction?.cut !== undefined || r.reaction?.effects !== undefined) ? `a use of ${r.name}` : null;
+    text = `${what} Nobody was asked about ${r.name}: ${why}.${hit?.would ?? ''} To use it by hand, ${hit?.undo ?? 'apply what it does'}, and count ${spends ? `${spends} and ` : ''}${t.name}'s Reaction as spent.${hit?.after ?? ''}`;
+  }
+  ev.push({ type: 'manual', actor: t.id, name: r.name, partial: true, text });
 }
+// The hero whose being set aside means `t` is not asked (`setAside`): `t`, or its master; a creature a player runs, or a party character nobody has claimed. Else null (the DM's own).
+export const asideHero = (s, t) => { const a = setAside(s, t); return a && (ownerOf(s, a) || heroOfNobody(s, a)) ? a : null; };
 
 // ---------- whether a creature can act ----------
 

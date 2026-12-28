@@ -176,10 +176,13 @@ test("a hero set aside under standIn is played by the DM's auto-play, which neve
   const s = shieldUp("ask");
   ok(apply(s, { type: "stepAway", actor: "wizard", how: "standIn" }, DM));
   assert.equal(s.entities.wizard.away.how, "standIn");
+  // A total Shield would turn: where it would not, a set-aside hero's hit makes no note (#2271). A swing on a copy tells the die.
+  const seen = ok(swing(structuredClone(s))).events.find((e) => e.type === "attack");
+  scimitar(s).bonus = seen.ac - seen.nat + 1;
   const r = ok(swing(s));
   assert.equal(s.pending, undefined);
   assert.equal(r.events.some((e) => e.type === "reactionAsked"), false);
-  assert.ok(r.events.some((e) => e.type === "manual" && e.actor === "wizard" && /ask the DM/.test(e.text)));
+  assert.ok(r.events.some((e) => e.type === "manual" && e.actor === "wizard" && /Nobody was asked about Shield: .* is set aside/.test(e.text)));
 });
 
 test("the brain plays on: a goblin's turn against an unclaimed hero set to ask stops once for the DM and goes on with the answer", () => {

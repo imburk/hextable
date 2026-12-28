@@ -129,6 +129,9 @@ function walls(from, to, levelId, changed) {
   return out;
 }
 
+// What the engine does once water has changed (engine/rolls.js sets it: whom it cannot judge for breath is said then, in one note).
+export const WATER = {};
+
 // Put new tiles in some cells of a level ({ key: tile }), the map whole as `mapEdit` does, and carry the creatures with the water. Returns the number of cells that changed.
 function put(s, levelId, next, ev, extra = {}) {
   const level = s.map.levels.find((l) => l.id === levelId);
@@ -141,6 +144,7 @@ function put(s, levelId, next, ev, extra = {}) {
   // A tide's step also says which cells it changed (`keys`), for what players are sent of it (view-events.js `tideStep`, #1887); the rest of what changes water does not.
   ev.push({ type: 'water', level: levelId, cells: changed.size, ...extra, ...(extra.tide !== undefined && extra.surface !== undefined ? { keys: [...changed] } : {}) });
   carry(s, from, s.map, levelId, changed, ev);
+  WATER.changed?.(s, ev);
   // The DM alone is told (a `partial` manual line is for the DM only, view-events.js): what the party cannot step into is a place they cannot walk to, whatever the table sees of the water.
   const high = walls(from, s.map, levelId, changed);
   if (high.length) {
