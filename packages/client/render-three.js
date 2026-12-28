@@ -885,8 +885,8 @@ export class ThreeRenderer {
     const len = move?.clip ? p.strike(move.clip) : p.once(move?.beat ?? (ev.type === 'cast' ? 'cast' : far ? 'shoot' : 'attack'));
     // The weapon the event names is in the hand for the swing (handslots.js `swingSides`); `#puppets` puts the hands back when it is over.
     if (len > 0 && ev.type === 'attack' && me) { who.swing = { ev, shot: p.shot, drew: events.find((x) => x.type === 'hands' && x.id === ev.actor && typeof x.drew === 'string')?.drew ?? null }; this.#hands(who, me); }
-    // #2245: what leaves the hand does so at the clip's `release`, by the figure's own clock, so it keeps step with the animation.
-    if (len > 0 && timing?.flies && t && t !== who && !t.above) this.shots.push({ who, t, pup: p, shot: p.shot, at: p.time + timing.release, dur: Math.max(0.05, timing.flight), kind: timing.flies, ev, thing: null, t0: null });
+    // #2245: what leaves the hand does so at the clip's `release`, by the clock the timeline counts the hit time on, so a number never comes before the thing arrives.
+    if (len > 0 && timing?.flies && t && t !== who && !t.above) this.shots.push({ who, t, pup: p, shot: p.shot, at: now + timing.release, dur: Math.max(0.05, timing.flight), kind: timing.flies, ev, thing: null, t0: null });
     if (len > 0 && ev.type === 'attack' && !far && d > 0.01 && !(move?.clip && ev.use === 'thrown')) who.lunge = { x: dx / d, z: dz / d, t0: now, dur: len };
   }
   // What an attack plays on a figure (rules modelpack.js `strikeOf`), or null before the rules' pack module is there.
@@ -912,7 +912,7 @@ export class ThreeRenderer {
     this.shots = this.shots.filter((s) => {
       if (s.t0 === null) {
         if (s.pup !== s.who.pup || s.pup.shot !== s.shot) return false;       // the swing was broken off before it let go
-        if (s.pup.time < s.at) return true;
+        if (this.now < s.at) return true;
         this.#launch(s);
       }
       const k = (this.now - s.t0) / s.dur;

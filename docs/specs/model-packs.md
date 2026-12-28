@@ -265,6 +265,17 @@ The rest of the body follows the weapon. It is drawing only: the rules and the s
   hands asks for the files of every weapon it carries ahead (`Models.ahead`), so a drawn one is not late.
 - **The sheet** carries a model's `stances` as written, with `except` cut to the weapons a viewer's `attacks` may name. **The checker** lists the stance clips each figure lacks and what plays instead.
 
+## Build notes (#2245: hit and release times, point 5 of the weapon attacks)
+
+- **The format.** `times`, an optional key of the manifest and of a model: `{ "<clip name>": { "hit"?: s, "release"?: s } }`, seconds from the start of the clip at normal speed, 0 to 10 (`timeSeconds`), at least one of the two, 200 lines at most. A model's line for a clip replaces the pack's whole line. The checker (`scripts/modelpack.mjs`) counts the clips that have times and names those no file holds. A pack without `times` has the same hash, sheet and playback as before.
+- **The sheet.** A model's line has `times` for the clips that line already names for an attack: `clips.attack`, `clips.shoot`, `phone.attack` and the moves of its `attacks`. So a time adds no clip name a viewer did not have. A figure that plays a closest move it was not asked for by name (`ATTACK_MOVES`) has no time for it unless the line names it too: that attack plays as without times.
+- **What flies** (`fliesOf`): the weapon itself when the use is `thrown`; an arrow (bows), a bolt (crossbows), a stone (sling), a needle (blowgun) or a bullet (musket, pistol). A spell attack and an unknown name send nothing. It flies only if the clip has a `release`; the flight takes 0.08 s and 0.03 s a space, 0.45 s at most. The number then comes on arrival, else at `hit`. Nothing is past the end of the clip.
+- **The timeline.** `timesOf(ev, state)` (the renderer's `attackTimes`, from the figure that is drawn) gives `{ land, len }`. What follows the attack plays at `land`, and "Miss", "Critical!" and the critical shake wait as long. The slot is never shorter than before (a swing is not cut sooner) and never longer than the clip unless it already was.
+- **When times are not used** (the update plays exactly as before): reduced motion, pace `instant`, speed 2, a backlog that is being caught up, or an update that would not fit the 3 s limit with them (several attacks in one update). A skip shows every waiting number at once and puts away what is in the air.
+- **Drawing.** A thrown weapon is the held model itself, taken off the hand (`Puppet.take`) and drawn in the air; the hand is empty until the clip ends. A spear, javelin, trident or dart goes point first, anything else turns end over end. Arrows and the rest are shapes made in code (`makeShot`), not pack models; so is a thrown thing no hand model is told for (a pawn's, a foe's on a player's screen). They leave the right-hand bone. A figure drawn as a pawn or a shape has no times.
+- **Sound:** the game has no attack sound, so there is nothing to time.
+- **Phones** play their one plain attack, with that clip's times; nothing flies unless that clip has a `release`.
+
 ## Stages (three jobs; each file list is the job's `**Files:**`)
 
 | Stage | What | Files | Done when |

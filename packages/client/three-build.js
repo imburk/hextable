@@ -169,7 +169,7 @@ const shapeOf = (G) => { let o = SHAPES.get(G); if (!o) SHAPES.set(G, (o = G.cor
 const sideAt = (shape, i) => { const a = shape[i], b = shape[(i + 1) % shape.length], x = a[0] + b[0], z = a[1] + b[1], n = Math.hypot(x, z); return [x / n, z / n]; };
 // A thing in the air for an attack with a release time (#2245): an arrow, a bolt, a needle, a sling stone or a bullet, and 'thrown' for a thrown weapon no model
 // draws. It lies along +y with its middle at the origin, as a held item's model does, and is small and pale enough to be followed from above.
-const SHOTS = { arrow: [0.9, 0.028, [0.55, 0.4, 0.22]], bolt: [0.6, 0.038, [0.45, 0.33, 0.2]], needle: [0.34, 0.018, [0.85, 0.85, 0.8]], thrown: [1.1, 0.045, [0.55, 0.45, 0.3]], stone: [0.14, 0.07, [0.6, 0.6, 0.62]], bullet: [0.11, 0.055, [0.3, 0.3, 0.34]] };
+const SHOTS = { arrow: [0.95, 0.045, [0.72, 0.55, 0.3]], bolt: [0.65, 0.055, [0.6, 0.45, 0.28]], needle: [0.4, 0.028, [0.85, 0.85, 0.8]], thrown: [1.1, 0.045, [0.55, 0.45, 0.3]], stone: [0.14, 0.07, [0.6, 0.6, 0.62]], bullet: [0.11, 0.055, [0.3, 0.3, 0.34]] };
 export function makeShot(kind) {
   const [len, r, col] = SHOTS[kind] ?? SHOTS.arrow, b = new Builder(), h = len / 2, c = [...col, 1];
   const ring = (y, w) => [[w, y, 0], [0, y, w], [-w, y, 0], [0, y, -w]];
