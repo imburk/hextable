@@ -11,7 +11,7 @@ import { CONTENT } from './shared/content/index.js';
 export const fgWords = (name, head = '') => (/\.xml$/i.test(name) || /^\uFEFF?\s*<(\?xml|root\b)/.test(head)
   ? `${name} is a Fantasy Grounds file (.xml), not a character file. To import it, go back to the start page: My characters (under Tools), then Import a Fantasy Grounds file. Then join and offer that character.` : '');
 
-// A choice the screen never offers: `refuse` is Decline, `fork` is not made yet, and a homebrew piece cannot be let in yet (no guest store, homebrew B8).
+// Not offered among a row's choices: `refuse` is Decline, `fork` is not made yet, and a homebrew piece's Deny or Allow is its own pair (homebrew.md, B8).
 const NOT_OFFERED = ['refuse', 'fork', 'allow', 'deny'];
 export const usable = (d) => d.can.filter((c) => !NOT_OFFERED.includes(c));
 export const CHOICE_WORDS = Object.freeze({ without: 'Accept without it', 'stand-in': 'Use a stand-in', accept: 'Accept', raise: 'Accept; I raise it with Level up', hold: 'Hold it back' });
@@ -46,6 +46,27 @@ export function reviewRows(report = []) {
   const decide = report.filter((d) => !isHomebrew(d) && (d.kind === 'missing' || d.kind === 'level' || d.kind === 'sheet' || (d.kind === 'history' && (d.tick || !usable(d).length)) || (d.kind === 'standin' && !!d.offer)));
   return { customs, pieces, decide, info: report.filter((d) => !customs.includes(d) && !pieces.includes(d) && !decide.includes(d)) };
 }
+// ---------- Allow or Deny of a carried piece (homebrew.md, Decision 4) ----------
+const pieceId = (d) => d.thing?.id ?? d.key.slice(d.key.indexOf(':') + 1);
+export const allowable = (report = []) => report.filter((d) => d.can.includes('allow'));
+// The rows `d` cannot come without: the other carried pieces it names that the report has (one the table holds has no row to wait for).
+const needsOf = (report, d) => (d.needs ?? []).map((id) => report.find((x) => x !== d && isHomebrew(x) && x.kind !== 'version' && pieceId(x) === id)).filter(Boolean);
+// The first thing `d` needs that can never be let in here, or undefined: then `d` cannot be either.
+export const blockedBy = (report, d, seen = new Set()) => (seen.has(d.key) ? undefined : (seen.add(d.key), needsOf(report, d).find((x) => !x.can.includes('allow') || blockedBy(report, x, seen))));
+// Ticks or unticks one piece in `state.allow`, tied to the pieces it goes with: allowing it allows what it needs, denying it denies what needs it (and
+// `state.because` says why). Only the screen changes; nothing is let in until Accept.
+export function setAllow(report, state, key, on) {
+  state.allow ??= {}; state.because ??= {};
+  const d = report.find((x) => x.key === key);
+  if (!d || !d.can.includes('allow') || (on && blockedBy(report, d))) return state;
+  state.allow[key] = on;
+  delete state.because[key];
+  if (on) { for (const x of needsOf(report, d)) if (!state.allow[x.key]) setAllow(report, state, x.key, true); }
+  else for (const x of allowable(report)) if (state.allow[x.key] && needsOf(report, x).includes(d)) { setAllow(report, state, x.key, false); state.because[x.key] = d.what; }
+  return state;
+}
+// "Allow all of this character's pieces": every piece that can be, on the screen only.
+export function allowAll(report, state) { for (const d of allowable(report)) setAllow(report, state, d.key, true); return state; }
 // What keeps Accept from being sent now: { why, key }, `key` the report's row where it is decided; null when it can. `state` is what the DM has chosen:
 // { choices, coinsGp, holdItems, ack }.
 export function blocked(report, state = {}) {
@@ -58,7 +79,8 @@ export function blocked(report, state = {}) {
   return null;
 }
 export const blockedWhy = (report, state) => blocked(report, state)?.why ?? '';
-// The `offerResult` that accepts, from the DM's choices. A homebrew piece that is missing is not named: the server takes it off (denied unless allowed).
+// The `offerResult` that accepts, from the DM's choices. `allow` names the pieces to let in; a missing one that is not named the server takes off (denied
+// unless allowed).
 export function acceptMessage(userId, report, state = {}, note = '') {
   const choices = {}, msg = { userId, ok: true };
   for (const d of report) {
@@ -70,6 +92,7 @@ export function acceptMessage(userId, report, state = {}, note = '') {
     } else if ((d.kind === 'missing' && !isHomebrew(d)) || d.kind === 'level' || (d.kind === 'standin' && d.offer)) choices[d.key] = picked ?? usable(d)[0];
   }
   msg.choices = choices;
+  if (state.allow) msg.allow = allowable(report).filter((d) => state.allow[d.key]).map((d) => d.key);
   if (state.ack && report.some((d) => d.key === 'history' && d.tick)) msg.ack = true;
   if (note.trim()) msg.note = note.trim();
   return msg;
@@ -78,6 +101,7 @@ export function acceptMessage(userId, report, state = {}, note = '') {
 // with the table's settings, and then only a choice no longer offered is dropped. Another file starts again; the note stays.
 export function carried(prev, offer) {
   if (!prev || prev.file !== offer.file) return { file: offer.file, choices: {}, holdItems: {}, note: prev?.note ?? '' };
+  for (const key of Object.keys(prev.allow ?? {})) if (!offer.report.find((d) => d.key === key)?.can.includes('allow')) { delete prev.allow[key]; delete prev.because?.[key]; }
   for (const [key, c] of Object.entries(prev.choices)) if (!offer.report.find((d) => d.key === key)?.can.includes(c)) delete prev.choices[key];
   return prev;
 }
@@ -104,8 +128,9 @@ export function offerPayload(text) {
 }
 // What of the player's own file was not brought in, a line each.
 export const parkedWords = (parked = []) => parked.map((p) => (p.kind === 'coins' ? Object.entries(p.coins).map(([k, n]) => `${n} ${k.toUpperCase()}`).join(', ') : `${p.name} (${p.kind})`));
-// A homebrew piece's line for its owner and the DM. Nothing is allowed in yet, so a piece is denied, and once the DM has accepted it is removed.
-export const pieceWords = (status) => (status === 'changed' || status === 'accepted' ? 'Removed: the character plays without it.' : 'Not let in: the character plays without it.');
+// A homebrew piece's line for its owner: let in, or (the default) denied, and once the DM has accepted the character it is removed.
+export const pieceWords = (status, choice) => (choice === 'allow' && status !== 'refused' ? (status === 'waiting' ? 'The DM means to let it in.' : 'Let in: it plays here.')
+  : status === 'changed' || status === 'accepted' ? 'Removed: the character plays without it.' : 'Not let in: the character plays without it.');
 
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
@@ -166,7 +191,7 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     getT()?.offer?.(character);
     drawMine();
   }
-  const ownList = () => (mine?.report?.length ? el('ul', { class: 'rc-rows' }, ...mine.report.map((d) => row(d, reading(d.reading), d.choice ? el('p', { class: 'rc-piece', text: pieceWords(mine.status) }) : null))) : null);
+  const ownList = () => (mine?.report?.length ? el('ul', { class: 'rc-rows' }, ...mine.report.map((d) => row(d, reading(d.reading), d.choice ? el('p', { class: 'rc-piece', text: pieceWords(mine.status, d.choice) }) : null))) : null);
   // The box on the waiting card: the offer, what became of it and the report on the player's own file.
   function drawMine() {
     const box = document.getElementById('lobby-offer'); if (!box) return;
@@ -225,8 +250,16 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
       if (d.kind === 'level' && !can.length && /level range/i.test(d.detail)) return row(d, levelControl());
       return row(d, can.length ? radios(s, d, can.map((c) => [c, choiceWords(d, c)]), can[0], gate) : el('p', { class: 'rc-piece', text: 'This cannot be admitted here. Decline it, or change the table and look again.' }));
     };
-    const pieceRow = (d) => row(d, reading(d.reading), d.needs?.length ? el('p', { class: 'note', text: `Goes with: ${d.needs.join(', ')}` }) : null,
-      d.kind === 'version' ? el('p', { class: 'rc-piece', text: 'The table\'s own entry plays.' }) : d.can.includes('allow') || d.kind === 'missing' ? el('p', { class: 'rc-piece', text: 'Deny: the character plays without it.' }) : null);
+    // A carried piece: its reading, what it goes with, and its own Deny (chosen already) or Allow.
+    const nameOf = (id) => pieces.find((x) => pieceId(x) === id)?.what ?? id;
+    const allowRow = (d) => {
+      const stop = blockedBy(o.report, d);
+      return el('div', { class: 'rc-choices', role: 'radiogroup', 'aria-label': d.what }, ...[[false, 'Deny: the character plays without it'], [true, 'Allow']].map(([v, words]) => el('label', {},
+        el('input', { type: 'radio', name: `rc-allow-${d.key}`, value: v ? 'allow' : 'deny', checked: !!s.allow?.[d.key] === v, disabled: v && !!stop, onchange: () => { setAllow(o.report, s, d.key, v); drawReview(); card(review).querySelector(`input[name="rc-allow-${d.key}"]:checked`)?.focus({ preventScroll: true }); } }), el('span', { text: words }))),
+      stop || s.because?.[d.key] ? el('p', { class: 'rc-piece rc-because', text: `Denied because it needs ${stop ? stop.what : s.because[d.key]}.` }) : null);
+    };
+    const pieceRow = (d) => row(d, reading(d.reading), d.needs?.length ? el('p', { class: 'note', text: `Goes with: ${d.needs.map(nameOf).join(', ')}` }) : null,
+      d.kind === 'version' ? el('p', { class: 'rc-piece', text: 'The table\'s own entry plays.' }) : d.can.includes('allow') ? allowRow(d) : d.kind === 'missing' ? el('p', { class: 'rc-piece', text: 'The character plays without it.' }) : null);
     const section = (id, title, list, draw) => (list.length ? el('section', { id }, el('h3', { text: title }), el('ul', { class: 'rc-rows' }, ...list.map(draw))) : null);
     const note = el('input', { type: 'text', id: 'rc-note', maxLength: 80, value: s.note, placeholder: 'Optional; the player reads it', oninput: () => { s.note = note.value; } });
     const no = el('button', { type: 'button', class: 'quiet', id: 'rc-decline', text: 'Decline' });
@@ -250,7 +283,8 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
       sheetBox,
       section('rc-decide', 'For you to decide', decide, decideRow),
       section('rc-pieces', 'Homebrew pieces', pieces, pieceRow),
-      pieces.length ? el('p', { class: 'note', text: 'A carried piece cannot be let in yet, so each is denied.' }) : null,
+      allowable(o.report).length ? el('button', { type: 'button', class: 'quiet', id: 'rc-allow-all', text: 'Allow all of this character\'s pieces', onclick: () => { allowAll(o.report, s); drawReview(); } }) : null,
+      allowable(o.report).length ? el('p', { class: 'note', text: 'Nothing is let in until you press Accept. An allowed piece joins this table for this character.' }) : null,
       section('rc-info', 'Also in the report', info, (d) => row(d)),
       el('label', { class: 'rc-note' }, el('span', { text: 'Note' }), note),
       error ? el('p', { class: 'rc-problem', id: 'rc-error', role: 'alert', text: error }) : null,

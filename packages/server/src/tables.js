@@ -20,11 +20,12 @@ import { isKeyed, keyedRng } from "../../rules/src/rng.js";
 import { newGame } from "../../rules/src/scenario.js";
 import { forViewer as rawForViewer, playerView as rawPlayerView, view as rawView, viewEvents as rawViewEvents, viewOwn as rawViewOwn } from "../../rules/src/view.js";
 import { CARRY_KINDS, entryHash, HOMEBREW_CARRY, parseCharacterFile } from "../../rules/src/characterfile.js";
-import { compat, playingCopy } from "../../rules/src/compat.js";
+import { compat, gateBundle, guestPacks, playingCopy } from "../../rules/src/compat.js";
+import { madeByStranger, madeOf } from "../../rules/src/homebrew.js";
 import { classesOf, levelOf } from "../../rules/src/derive.js";
 import { charactersRule } from "../../rules/src/engine/characters.js";
 import { pack as SRD } from "../../rules/src/content/srd52/pack.js";
-import { addCarried, forPlayers as packFilteredCopy, packForPlayer, packsMatch, PLAYER_PACK_KINDS, cleanPacks, usesIn, inUse, vetAdd, vetCarried, vetPacks, vetUpdate } from "../../rules/src/content/packs.js";
+import { addCarried, forPlayers as packFilteredCopy, packForPlayer, packsMatch, PLAYER_PACK_KINDS, addGuests, cleanPacks, entryIds, shadowGuests, usesIn, vetAdd, vetCarried, vetPacks, vetUpdate, GUEST_LIMITS } from "../../rules/src/content/packs.js";
 import { installed, overlayOf, PackError, using, usingBeside } from "../../rules/src/content/registry.js";
 import { CONTENT } from "../../rules/src/content/index.js";
 import { HOMEBREW_LIMITS, nameKey } from "../../rules/src/content/schema.js";
@@ -169,19 +170,35 @@ const PACK_PROBLEMS_SHOWN = 20;
 // `false` means off, so a table saved before the flags reads as on.
 const packOn = (p) => p.enabled !== false;
 const inUsePacks = (t) => (t.homebrew === false ? [] : (t.packs ?? []).filter(packOn));
+// The list holds the table's own packs and, marked `guest`, the homebrew the DM allowed from characters (packs.js, the guest store). `state.packs` names the
+// table's own only: a guest pack may have the id of one of them.
+const ownPacks = (list) => list.filter((p) => !p.guest);
+const named = (list) => ownPacks(list).map(({ id, version, hash }) => ({ id, version, hash }));
+// Where the game still uses a pack: a guest pack by its entries, a table's own by its ids' prefix, less the guest entries that share it.
+function usedBy(t, pack) {
+  const ids = new Set(pack.guest ? entryIds(pack.data) : t.packs.filter((p) => p.guest).flatMap((p) => entryIds(p.data)));
+  return usesIn(t.state, (x) => (pack.guest ? ids.has(x) : x.startsWith(`hb-${pack.id}-`) && !ids.has(x)));
+}
+// Every monster of the guest store is a character's companion: { monster id: [the entity ids of the characters it came with] }, or null when there is none.
+function mastersOf(t) {
+  let out = null;
+  for (const p of t.packs ?? []) if (p.guest) for (const e of p.data?.monsters ?? []) (out ??= {})[e.id] = p.guest.companions[e.id] ?? [];
+  return out;
+}
 const switched = (p, on) => { const { enabled, ...rest } = p; return on ? rest : { ...rest, enabled: false }; };
 // The stored packs of a file, checked by the rules as uploaded ones are: the switch is set aside while they are checked and put back on
 // those that pass (the rules know a record of four fields).
 function cleanStored(records) {
   if (!Array.isArray(records)) return cleanPacks(records);
   const off = new Set();
+  const key = (p) => `${!!p.guest} ${p.id}`;
   const s = cleanPacks(records.map((p) => {
     if (!p || typeof p !== "object" || Array.isArray(p) || !Object.hasOwn(p, "enabled")) return p;
     const rest = switched(p, true);
-    if (p.enabled === false) off.add(rest.id);
+    if (p.enabled === false) off.add(key(rest));
     return rest;
   }));
-  return { ...s, packs: s.packs.map((p) => (off.has(p.id) ? switched(p, false) : p)) };
+  return { ...s, packs: s.packs.map((p) => (off.has(key(p)) ? switched(p, false) : p)) };
 }
 // The objects of a homebrew kind that no pack at hand holds are taken off a map, with the links that led to them. Called with the packs lent.
 function leaveOffObjects(map, gone) {
@@ -303,7 +320,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   const overlays = new WeakMap();       // table -> { sig, overlay, loaded: [pack], problems: [sentences] }
   const cacheOf = (t) => {
     const use = inUsePacks(t);
-    const sig = use.map((p) => `${p.id}@${p.version}#${p.hash}`).join(" ");
+    const sig = use.map((p) => `${p.guest ? "*" : ""}${p.id}@${p.version}#${p.hash}`).join(" ");
     const had = overlays.get(t);
     if (had && had.sig === sig) return had;
     let v;
@@ -318,7 +335,15 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     // `crashTest` (tests only; index.js sets it from HEXTABLE_TEST_CRASH): called with each action before the rules run, so a test can make the engine
     // throw to see the crash path (bundle, log line, issue) now that no malformed action does (#691). It is never set in a real server.
     // `lent`: a module's own packs, beside the table's for this one action (`addModule`, before the packs are the table's).
-    apply: (t, state, action, ctx, lent) => scoped(t, () => { const run = () => { crashTest?.(action); return rawApply(state, action, ctx); }; return lent ? usingBeside(lent, run) : run(); }),
+    apply: (t, state, action, ctx, lent) => scoped(t, () => {
+      const run = () => { crashTest?.(action); return rawApply(state, action, ctx); };
+      // A companion a character brought is made by that character alone, whatever made it (homebrew.md, Decision 4): an action that did is put back whole.
+      const masters = mastersOf(t), had = masters && madeOf(state, masters), was = masters && mark(state);
+      const res = lent ? usingBeside(lent, run) : run();
+      if (!masters || !res.ok || !madeByStranger(state, masters, had)) return res;
+      putBack(state, was);
+      return { ok: false, error: "That creature came with a character: only that character can bring it.", events: [] };
+    }),
     recall: (t, state, opts) => scoped(t, () => rawRecall(state, opts)),
     migrate: (t) => scoped(t, () => rawMigrate(t.state)),
     describeStep: (t, action, events, before, state) => scoped(t, () => rawDescribeStep(action, events, before, state)),
@@ -845,10 +870,11 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const dm = m.role === "dm";
     const dropped = dm && t.packsDropped?.length ? { dropped: t.packsDropped } : {};
     const notice = dm ? t.takenDown?.dm : toldPlayer(t, m);
-    const list = (dm ? t.packs : inUsePacks(t)).map((p) => ({ id: p.id, name: p.data.pack.name, version: p.version, hash: hashFor(m, p), ...(!packOn(p) && { enabled: false }) }));
+    const list = (dm ? t.packs : inUsePacks(t)).map((p) => ({ id: p.id, name: p.data.pack.name, version: p.version, hash: hashFor(m, p), ...(!packOn(p) && { enabled: false }), ...(p.guest && { guest: true, ...(dm && { from: p.guest.from }) }) }));
     return { t: "packs", packs: list, ...(dm && t.homebrew === false && { homebrew: false }), ...dropped, ...(notice && { notice }) };
   };
-  const packDataMessage = (m, p) => ({ t: "packData", id: p.id, version: p.version, hash: hashFor(m, p), data: m.role === "dm" ? p.data : playerPack(p).data });
+  const packDataMessage = (m, p) => ({ t: "packData", id: p.id, version: p.version, hash: hashFor(m, p), ...(p.guest && { guest: true }), data: m.role === "dm" ? p.data : playerPack(p).data });
+  const packOf = (list, id, guest) => list.find((p) => p.id === id && !!p.guest === (guest === true));
   // What people other than the DM can see of the packs, taken before a change so that one they cannot see is not sent to them.
   const packsSeen = (t) => ({ list: inUsePacks(t).map((p) => `${p.id}@${playerPack(p).hash}`).join(" "), count: inUsePacks(t).length });
   const tellPacks = (t, changed, before) => {
@@ -860,7 +886,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       const msg = packsMessage(t, m);
       tell(m, m.role === "dm" && changed ? { ...msg, changed } : msg);
       if (changed && changed.op !== "remove" && !(changed.op === "switch" && !changed.on)) {
-        const p = (m.role === "dm" ? t.packs : inUsePacks(t)).find((x) => x.id === changed.id);
+        const p = packOf(m.role === "dm" ? t.packs : inUsePacks(t), changed.id, changed.guest);
         if (p) tell(m, packDataMessage(m, p));
       }
     }
@@ -870,7 +896,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // `state.packs` names what the table holds. The DM's undo, redo and rewind put whole trees back, so after each it is made to say
   // so again, through the engine and outside the undo history (the server composes `setPacks`; the DM cannot send it).
   function resyncPacks(t) {
-    const want = inUsePacks(t).map(({ id, version, hash }) => ({ id, version, hash }));
+    const want = named(inUsePacks(t));
     if (packsMatch(t.state.packs ?? [], want) === true && JSON.stringify(t.state.packs) === JSON.stringify(want)) return;
     const r = engine.apply(t, t.state, { type: "setPacks", packs: want }, { role: "dm", userId: "server" });
     if (!r.ok) console.error(`Table ${t.code}: could not set its packs in the game (${r.error})`);
@@ -1021,8 +1047,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   const latestOffer = new WeakMap();                     // member -> the offer being checked
   const dmReports = new WeakMap();                       // offer -> { key, report }
   let reportsBuilt = 0;
-  // What the table holds of the pieces a character can carry, by hash. Never its monsters: whether a table holds a homebrew monster is not told by a report.
-  const heldHashes = (t) => Object.fromEntries(inUsePacks(t).flatMap((p) => Object.values(CARRY_KINDS).filter((k) => k !== "monsters").flatMap((k) => (p.data?.[k] ?? []).map((e) => [e.id, entryHash(e)]))));
+  // What the table holds of the pieces a character can carry, by hash, its monsters too: a carried companion may be one. Only the DM's report is made with it
+  // (`ownReport` is made with nothing held), so no player learns whether a table holds a homebrew monster.
+  const heldHashes = (t) => Object.fromEntries(inUsePacks(t).flatMap((p) => Object.values(CARRY_KINDS).flatMap((k) => (p.data?.[k] ?? []).map((e) => [e.id, entryHash(e)]))));
   const tableSide = (t, o) => ({ settings: t.state.settings ?? {}, packs: [{ id: SRD.id, version: SRD.version }], homebrew: heldHashes(t), history: o.history });
   const choiceOf = (o, d) => (d.can.includes("allow") ? { choice: o.allow.includes(d.key) ? "allow" : "deny" } : {});
   function reportOf(t, o) {
@@ -1056,6 +1083,29 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const same = heroesOf(t).filter((e) => nameKey(String(e.name)) === nameKey(sheet.name)).map((e) => ({ name: e.name, player: t.members.find((x) => x.id === e.owner)?.name ?? null }));
     return { userId: m.id, player: m.name, file: entryHash(o.file), name: sheet.name, level: levelOf(sheet), classes: classesOf(sheet).map((c) => c.c?.id).filter(Boolean), verdict: o.history?.verdict ?? null, sheet, ...(meter && { meter }),
       ...(same.length && { same }), differences: report.filter((d) => !["history", "customs", "tier"].includes(d.kind)).length, customs: report.filter((d) => d.kind === "customs").map((d) => d.what), report };
+  }
+  // ---------- the DM's Allow (homebrew.md, Decision 4; B8) ----------
+  // What the table's list would be with the pieces the DM allowed of this offer. The bundle is judged again here (compat.js `guestPacks`): the client's word is
+  // only which rows are ticked, and `reportOf` has said which those may be. { packs, added: [guest pack ids], keys: the rows let in } or { problem }. Nothing changes.
+  const pieceId = (d) => d.thing?.id ?? d.key.slice(d.key.indexOf(":") + 1);
+  function guestPlan(t, o) {
+    if (t.homebrew === false && t.packs.length) return { problem: "Homebrew is switched off at this table, so no piece can be let in. Deny them, or switch it on in Homebrew packs." };
+    return withPacks(t, () => {
+      const rows = reportOf(t, o).filter((d) => o.allow.includes(d.key));
+      const got = guestPacks(o.file, tableSide(t, o), rows.map(pieceId));
+      const keys = rows.filter((d) => got.allowed.includes(pieceId(d))).map((d) => d.key);
+      const r = addGuests(t.packs, got, o.file.sheet.name);
+      return r.ok ? { packs: r.packs, added: r.added, keys } : { problem: r.problem };
+    });
+  }
+  // The character just admitted is a master of every guest companion its file carries, byte for byte: allowed now, or already let in from another file.
+  function takeCompanions(t, file, hero) {
+    const theirs = gateBundle(file).filter((x) => x.ok && x.kind === "companion");
+    for (const p of t.packs) if (p.guest) for (const e of p.data.monsters ?? []) {
+      if (!theirs.some((x) => x.id === e.id && x.hash === entryHash(e))) continue;
+      const ids = (p.guest.companions[e.id] ??= []);
+      if (!ids.includes(hero)) ids.push(hero);
+    }
   }
   const takesOffers = (t) => charactersRule(t.state) !== "new";
   // A player's frame holds a whole character file only while the table takes them (index.js, `frameMax`).
@@ -1334,7 +1384,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const { state: exported, integrity } = exportCampaign(table);
         let modelPack = null;                // the model pack's name, never its files: a table with none has no key (docs/specs/model-packs.md, Decision 2)
         try { modelPack = modelHooks?.saved?.(table.code) ?? null; } catch { /* the export goes without it */ }
-        conn.send({ t: "export", table: { code: table.code, exportedAt: new Date().toISOString(), state: exported, ...(integrity && { integrity }), ...(modelPack && { modelPack }), packs: table.packs.map((p) => ({ id: p.id, version: p.version, hash: p.hash, data: p.data, ...(!packOn(p) && { enabled: false }) })), ...(table.homebrew === false && { homebrew: false }), world: table.world ? { id: table.world.id, version: table.world.version, hash: table.world.hash, data: table.world.data, assets: table.world.assets } : null, assets: files.assets, assetsSkipped: files.skipped, assetLimit: files.limit } });
+        conn.send({ t: "export", table: { code: table.code, exportedAt: new Date().toISOString(), state: exported, ...(integrity && { integrity }), ...(modelPack && { modelPack }), packs: table.packs.map((p) => ({ id: p.id, version: p.version, hash: p.hash, data: p.data, ...(!packOn(p) && { enabled: false }), ...(p.guest && { guest: p.guest }) })), ...(table.homebrew === false && { homebrew: false }), world: table.world ? { id: table.world.id, version: table.world.version, hash: table.world.hash, data: table.world.data, assets: table.world.assets } : null, assets: files.assets, assetsSkipped: files.skipped, assetLimit: files.limit } });
         // Its place is held until the connection has taken the frame (or is gone, or is closed at the deadline). No `drained`: no place held.
         const read = conn.drained?.(exportDrainMs);
         if (typeof read?.then === "function") {
@@ -1401,7 +1451,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // A module's maps, encounters and start scene are the table's to put in a `stage`, from its own copies (adventure.js, `fillStage`): what
         // the client put in the fields the table fills is replaced. A module the table has no file of is the filler's sentence.
         // A table server that keeps no module files (a test's createTables) does not fill: the DM's own `stage` goes to the engine as sent.
-        if (filled?.type === "stage" && me.role === "dm" && moduleFiles) { try { filled = fillStage(table.state, moduleData(table), filled, table.packs); } catch (err) { return error(String(err?.message ?? err).slice(0, 300)); } }
+        if (filled?.type === "stage" && me.role === "dm" && moduleFiles) { try { filled = fillStage(table.state, moduleData(table), filled, ownPacks(table.packs)); } catch (err) { return error(String(err?.message ?? err).slice(0, 300)); } }
         // Taken before every action: for the undo history (claiming a seat is not undone), and to
         // put the game back if the engine throws part way through (review #132, L6).
         const ticket = journal.before(table);        // never throws, never waits for the disk
@@ -1484,7 +1534,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const o = m.offer;
         if (msg.file !== entryHash(o.file)) { lobby(t, true); return error("That player has offered another character since. Read the new one and answer again."); }
         if (msg.allow !== undefined) {
-          const can = reportOf(t, o).filter((d) => d.can.includes("allow")).map((d) => d.key);
+          const can = withPacks(t, () => reportOf(t, o)).filter((d) => d.can.includes("allow")).map((d) => d.key);
           if (!Array.isArray(msg.allow) || !msg.allow.every((k) => can.includes(k))) return error("Allow names pieces this character carries.");
           o.allow = [...new Set(msg.allow)];
         }
@@ -1498,23 +1548,38 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
           return lobby(t, true);
         }
         if (!takesOffers(t)) return error("This table is set to new characters only.");
-        if (o.allow.length) return error("Letting in a carried homebrew piece is not built yet. Set it to Deny to admit the character without it.");
+        // The allowed pieces join the list before the character does, so its sheet is made and admitted with them; a refusal takes them out again.
+        const plan = o.allow.length ? guestPlan(t, o) : null;
+        if (plan?.problem) return error(plan.problem);
+        const had = t.packs, before = plan && packsSeen(t);
+        if (plan) { t.packs = plan.packs; o.allow = plan.keys; }
+        let done = false;
+        try { done = scoped(t, () => admitOffer(msg, t, m, o, note, plan, before)); } finally { if (!done) t.packs = had; }
+        if (!done) lobby(t, true);      // the DM is sent the offers as they stand
+      },
+    };
+    // The rest of an accepting `offerResult`, run with the table's packs lent, the newly allowed ones included. True once the character is in.
+    function admitOffer(msg, t, m, o, note, plan, before) {
         const report = reportOf(t, o), choices = isRecord(msg.choices) ? { ...msg.choices } : {};
+        for (const k of plan?.keys ?? []) delete choices[k];      // let in: nothing is left to decide of it
         // A homebrew piece is denied unless allowed (the owner, 15 November 2026): it is taken off, or stood in for, without the DM saying so for each.
         for (const d of report) if (d.kind === "missing" && d.thing.id.startsWith("hb-") && choices[d.key] === undefined) choices[d.key] = d.can.includes("without") ? "without" : "stand-in";
         if (msg.ack === true && report.some((d) => d.key === "history" && d.tick)) choices.history = "accept";
         const copy = playingCopy(o.file, tableSide(t, o), { choices, coins: msg.coins, hold: msg.hold });
         // A choice that no longer fits: the DM is sent the offers as they stand, then told in words.
-        if (!copy.ok) { lobby(t, true); return error(copy.problems.slice(0, 3).join(" ").slice(0, 600)); }
+        if (!copy.ok) { error(copy.problems.slice(0, 3).join(" ").slice(0, 600)); return false; }
         const action = { type: "admit", user: m.id, userName: m.name, sheet: copy.sheet, ack: true, coins: copy.coins,
           standIns: copy.adjustments.slice(0, 60).map((a) => `${a.what}: ${a.from} to ${a.to}. ${a.why}`.slice(0, 300)) };
         dropEngineOffer(t, m);      // in a game saved with both, before this server took the older one off
         // As `act` does for any action; the server built this one, so the cap on a client's action does not apply to it.
+        if (plan?.added.length) journal.reset(t, "packs");
         const ticket = journal.before(t), was = mark(t.state), at = records?.at(t);
         let res;
         try { res = engine.apply(t, t.state, action, { role: me.role, userId: me.id }); }
-        catch (err) { putBack(t.state, was); crashed(t.code, "admit", me.role, err, { table: t, me, action }); return error("The table couldn't make sense of that character."); }
-        if (!res.ok) return error(res.error);
+        catch (err) { putBack(t.state, was); crashed(t.code, "admit", me.role, err, { table: t, me, action }); error("The table couldn't make sense of that character."); return false; }
+        if (!res.ok) { error(res.error); return false; }
+        const hero = Object.values(t.state.entities).find((e) => e.kind === "pc" && e.owner === m.id);
+        if (hero) takeCompanions(t, o.file, hero.id);
         noteAccepted(t, action, res.events, { was, at, step: true });
         journal.accepted(ticket, { role: me.role, uid: me.id, action });
         // Now that they are in, the owner is told which of the table's own pieces took a stand-in's place (#2267).
@@ -1528,12 +1593,13 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (!online.has(m.id)) m.answer = answer;
         save(t);
         tellUndo(t);
+        for (const id of plan?.added ?? []) tellPacks(t, { op: "add", id, guest: true }, before);      // before the game that names what is in them
         broadcast(t, res.events);
         tell(m, answer);
         if (!m.approved) handlers.approve({ userId: m.id, ok: true });
         else lobby(t, true);
-      },
-    };
+        return true;
+    }
     // The DM takes back the last action, or takes it again. Everything returns as it was,
     // the dice seed too, so a redo gives exactly the same result.
     for (const [kind, done] of [["undo", "undone"], ["redo", "redone"]]) {
@@ -1602,7 +1668,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       const setPacks = (use) => {
         const was = mark(t.state);
         let res;
-        try { res = engine.apply(t, t.state, { type: "setPacks", packs: use.map((p) => ({ id: p.id, version: p.version, hash: p.hash })) }, { role: me.role, userId: me.id }); }
+        try { res = engine.apply(t, t.state, { type: "setPacks", packs: named(use) }, { role: me.role, userId: me.id }); }
         catch (err) { putBack(t.state, was); crashed(t.code, "setPacks", me.role, err, { table: t, me, action: { type: "setPacks" } }); res = { ok: false, error: "The table couldn't make sense of that pack message." }; }
         if (!res.ok) error(res.error);
         return res.ok;
@@ -1612,15 +1678,16 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       if (toggle) {
         let packs = t.packs, homebrewOff = t.homebrew === false;
         if (op === "switch") {
-          if (typeof msg.id !== "string" || !t.packs.some((p) => p.id === msg.id)) return error("That pack is not on this table.");
-          packs = t.packs.map((p) => (p.id === msg.id ? switched(p, msg.on) : p));
+          const found = packOf(t.packs, msg.id, msg.guest);
+          if (!found) return error("That pack is not on this table.");
+          packs = t.packs.map((p) => (p === found ? switched(p, msg.on) : p));
         } else {
           if (!t.packs.length) return error("This table has no homebrew packs to switch.");
           homebrewOff = !msg.on;
         }
         const next = { packs, ...(homebrewOff && { homebrew: false }) };
-        const use = inUsePacks(next), going = inUsePacks(t).filter((p) => !use.some((x) => x.id === p.id));
-        const uses = going.flatMap((p) => inUse(t.state, p.id)).slice(0, 8);
+        const use = inUsePacks(next), going = inUsePacks(t).filter((p) => !packOf(use, p.id, !!p.guest));
+        const uses = going.flatMap((p) => usedBy(t, p)).slice(0, 8);
         if (uses.length) return refuse([`${op === "switch" ? `The pack "${msg.id}" is in use and cannot be switched off yet` : "Homebrew is in use and cannot be switched off yet"}: ${uses.join("; ")}.`], { blockers: uses });
         if (!vetPacks(use).ok) return error("Those packs could not be switched on together.");
         const before = packsSeen(t);
@@ -1634,14 +1701,16 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         save(t);
         if (going.length) tellUndo(t);
         broadcast(t, []);
-        return tellPacks(t, op === "switch" ? { op, id: msg.id, on: msg.on } : { op, on: msg.on }, before);
+        return tellPacks(t, op === "switch" ? { op, id: msg.id, on: msg.on, ...(msg.guest === true && { guest: true }) } : { op, on: msg.on }, before);
       }
       // The checks against the other packs take all of them, switched off or not, so that switching one on can never fail.
-      const loadedAll = inUsePacks(t).length === t.packs.length ? cacheOf(t).loaded : undefined;
-      let id, record = null;
+      // An add or an update is weighed against the table's own packs; the guest store gives way to it (below).
+      const mine = ownPacks(t.packs), loadedAll = inUsePacks(t).length === t.packs.length ? cacheOf(t).loaded.filter((p) => !p.guest) : undefined;
+      let id, record = null, gone = null;
       if (op === "remove") {
         id = msg.id;
-        if (typeof id !== "string" || !t.packs.some((p) => p.id === id)) return error("That pack is not on this table.");
+        gone = packOf(t.packs, id, msg.guest);
+        if (!gone) return error("That pack is not on this table.");
       } else {
         let data = msg.pack;
         if (typeof data === "string") {
@@ -1649,7 +1718,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
           try { data = JSON.parse(data); } catch (err) { return refuse([`pack: is not JSON (${err.message})`]); }
         } else if (data === null || typeof data !== "object") return error("Send the pack as a JSON document.");
         // The checks themselves are the rules package's (content/packs.js vetAdd / vetUpdate); how a refusal is sent is the server's.
-        const v = (op === "add" ? vetAdd : vetUpdate)(t.packs, data, { loaded: loadedAll });
+        const v = (op === "add" ? vetAdd : vetUpdate)(mine, data, { loaded: loadedAll });
         if (!v.ok) {
           if (v.form === "error") return error(v.problems[0]);
           return refuse(v.problems);
@@ -1659,11 +1728,16 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       }
       // A removal is refused while anything in the game uses the pack (an update cannot drop entries, so it takes nothing away).
       if (op === "remove") {
-        const uses = inUse(t.state, id);
+        const uses = usedBy(t, gone);
         if (uses.length) return refuse([`The pack "${id}" is in use and cannot be removed yet: ${uses.join("; ")}.`], { blockers: uses });
       }
       const first = !t.packs.length;                                  // the first pack turns the table's Homebrew setting on
-      const next = op === "remove" ? t.packs.filter((p) => p.id !== id) : op === "update" ? t.packs.map((p) => (p.id === id ? switched(record, packOn(p)) : p)) : [...t.packs, record];
+      let next = op === "remove" ? t.packs.filter((p) => p !== gone) : op === "update" ? t.packs.map((p) => (p.id === id && !p.guest ? switched(record, packOn(p)) : p)) : [...t.packs, record];
+      // Where the table's new pack holds a piece a character brought, the table's version plays.
+      if (record) {
+        next = shadowGuests(next, new Set(entryIds(record.data)));
+        if (!vetPacks(next.map((p) => switched(p, true))).ok) return refuse([`The pack "${id}" cannot be on this table beside the characters' homebrew. Remove the characters' pack it repeats, then add it again.`]);
+      }
       const before = packsSeen(t);
       if (!setPacks(inUsePacks({ packs: next, homebrew: first ? undefined : t.homebrew }))) return;
       t.packs = next;                                                // the record changes only now: the table is told next
@@ -1677,7 +1751,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       save(t);
       if (op === "remove") tellUndo(t);
       broadcast(t, []);
-      tellPacks(t, { op, id, ...(record && { version: record.version }) }, before);
+      tellPacks(t, { op, id, ...(record && { version: record.version }), ...(gone?.guest && { guest: true }) }, before);
     };
 
     // The DM loads or replaces the table's world (docs/specs/travel.md, Decision 2): { t: "world", pack: <the world pack, or its JSON text> }.
@@ -1741,7 +1815,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     handlers.packData = (msg) => {
       if (!me.approved) return error("Waiting for the DM to let you in.");
       if (!allowPackData(me.id)) return error(LIMIT_MESSAGE);
-      const p = typeof msg.id === "string" ? (me.role === "dm" ? table.packs : inUsePacks(table)).find((x) => x.id === msg.id) : undefined;
+      const p = typeof msg.id === "string" ? packOf(me.role === "dm" ? table.packs : inUsePacks(table), msg.id, msg.guest) : undefined;
       if (!p) return error("That pack is not on this table.");
       conn.send(packDataMessage(me, p));
     };
@@ -1780,7 +1854,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // Everything a seated member's message does runs with the table's homebrew lent to the content lookups. `pack` alone
         // runs outside, because it changes which packs there are (it scopes each of its own engine calls).
         // `offer` runs outside too: its owner's report must be made with no homebrew lent (it lends it itself for the DM's).
-        if (msg.t === "pack" || msg.t === "packData" || msg.t === "offer") handle(msg); else scoped(table, () => { handle(msg); });
+        // `offerResult` too: letting a piece in changes which packs there are (it lends them itself).
+        if (msg.t === "pack" || msg.t === "packData" || msg.t === "offer" || msg.t === "offerResult") handle(msg); else scoped(table, () => { handle(msg); });
       },
       disconnect() {
         if (!me) return;
@@ -1919,7 +1994,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const problems = step(() => scoped(t, () => lintMap(map)));
         if (problems.length) return `The map in this file is not one this game can play (${where}): ${cleanLabel(problems[0], 200)} Nothing was made.`;
       }
-      const sp = engine.apply(t, t.state, { type: "setPacks", packs: inUsePacks(t).map(({ id, version, hash }) => ({ id, version, hash })) }, SERVER_CTX);
+      const sp = engine.apply(t, t.state, { type: "setPacks", packs: named(inUsePacks(t)) }, SERVER_CTX);
       if (!sp.ok) return SAVED_NOT_CARRIED;
       const dm = { role: "dm", userId: "trial-dm" }, player = { role: "player", userId: "trial-player" };
       const views = () => {
@@ -1958,7 +2033,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const heavy = weigh(state, { levels: MAP_LIMITS.levels, nodes: WORLD_LIMITS.nodes, parked: TRAVEL_LIMITS.parked + TRAVEL_LIMITS.crossed + WORLD_LIMITS.nodes, sizes: Object.keys(SIZES), road: ROAD, timeline: Math.max(timelineCap, TIMELINE_CAP) * 2 });
     if (heavy) return no(422, `${heavy} Nothing was made.`);
     // The packs, through the loader a DM's upload goes through. One that fails refuses the file: a game without its homebrew is not the game that was saved.
-    if (file.packs.length > HOMEBREW_LIMITS.packs) return no(422, `This file holds ${file.packs.length} homebrew packs; a table holds at most ${HOMEBREW_LIMITS.packs}. Nothing was made.`);
+    const owned = file.packs.filter((p) => !p?.guest).length;
+    if (owned > HOMEBREW_LIMITS.packs) return no(422, `This file holds ${owned} homebrew packs; a table holds at most ${HOMEBREW_LIMITS.packs}. Nothing was made.`);
+    if (file.packs.length - owned > GUEST_LIMITS.entries) return no(422, "This file holds more characters' homebrew than a table can. Nothing was made.");
     const cleaned = cleanStored(file.packs);
     if (cleaned.dropped.length) { const d = cleaned.dropped[0]; return no(422, `The homebrew pack "${cleanLabel(d.id, 60, "?")}" in this file was refused (${cleanLabel(d.reason, 200)}). Nothing was made.`); }
     // The pictures: kept, or left out and named. Nothing is stored yet.
@@ -2056,12 +2133,17 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     // taken after the module is, and outside `scoped` (the table's packs change only while no overlay is installed). Until then they are lent to the
     // `campaign` action, which lints the module's markets against them.
     const { records: carried, overlay: lent } = vetCarried(prepared.unpacked.data?.homebrew ?? []);
-    const plan = carried.length ? addCarried(t.packs, carried, { loaded: inUsePacks(t).length === t.packs.length ? cacheOf(t).loaded : undefined }) : null;
+    const plan = carried.length ? addCarried(ownPacks(t.packs), carried, { loaded: inUsePacks(t).length === t.packs.length ? cacheOf(t).loaded.filter((p) => !p.guest) : undefined }) : null;
+    if (plan?.ok) {
+      const brought = t.packs.filter((p) => p.guest), ids = new Set(carried.flatMap((r) => entryIds(r.data)));
+      if (brought.some((p) => entryIds(p.data).some((x) => ids.has(x)))) return { status: 409, body: { error: "A character's homebrew at this table holds a piece of the module's pack. Remove that characters' pack in Homebrew packs, then add the module again.", problems: [] } };
+      plan.packs = [...plan.packs, ...brought];
+    }
     if (plan && !plan.ok) return { status: 409, body: { error: plan.problems[0], problems: plan.problems } };
     // A module that uses homebrew cannot come in while its pack, or the table's Homebrew, is switched off: the game would use what is off.
     if (plan) {
       const shut = t.homebrew === false && t.packs.length ? "Homebrew is switched off at this table. Switch it on in Homebrew packs, then add the module again."
-        : carried.map((r) => t.packs.find((p) => p.id === r.id)).filter((p) => p && !packOn(p)).map((p) => `This table has the module's pack "${p.id}" switched off. Switch it on in Homebrew packs, then add the module again.`)[0];
+        : carried.map((r) => packOf(t.packs, r.id)).filter((p) => p && !packOn(p)).map((p) => `This table has the module's pack "${p.id}" switched off. Switch it on in Homebrew packs, then add the module again.`)[0];
       if (shut) return { status: 409, body: { error: shut, problems: [shut] } };
     }
     const res = scoped(t, () => addModuleTo(t, m, prepared, asked, accept, carried.length ? lent : null));
@@ -2074,7 +2156,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   function takeModulePacks(t, me, plan) {
     const was = mark(t.state), before = packsSeen(t);
     let r;
-    try { r = engine.apply(t, t.state, { type: "setPacks", packs: inUsePacks({ packs: plan.packs }).map((p) => ({ id: p.id, version: p.version, hash: p.hash })) }, { role: me.role, userId: me.id }); }
+    try { r = engine.apply(t, t.state, { type: "setPacks", packs: named(inUsePacks({ packs: plan.packs })) }, { role: me.role, userId: me.id }); }
     catch (err) { putBack(t.state, was); crashed(t.code, "setPacks", me.role, err, { table: t, me, action: { type: "setPacks" } }); return; }
     if (!r.ok) { console.error(`Table ${t.code}: a module's packs could not be set in the game (${r.error})`); return; }
     t.packs = plan.packs;

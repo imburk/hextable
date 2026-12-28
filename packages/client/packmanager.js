@@ -66,11 +66,11 @@ export function createPackStore({ ask, changed = () => {}, isDM = () => false, n
     for (const p of list) {
       if (built.has(p.hash) || trouble.has(p.hash)) continue;
       if (data.has(p.hash)) {
-        const doc = documentOf(data.get(p.hash), isDM()), r = doc ? loadPack(doc) : { ok: false, problems: ['pack: is not a pack document'] };
+        const doc = documentOf(data.get(p.hash), isDM()), r = doc ? loadPack(doc, { guest: p.guest }) : { ok: false, problems: ['pack: is not a pack document'] };
         if (r.ok && (r.pack.id !== p.id || r.pack.version !== p.version)) trouble.set(p.hash, `The table's list and its data disagree about the pack "${p.id}".`);
         else if (r.ok) built.set(p.hash, { pack: r.pack, doc });
         else trouble.set(p.hash, r.problems[0] ?? 'The pack could not be loaded.');
-      } else if (!asked.has(p.hash)) { asked.set(p.hash, now()); ask(p.id); }
+      } else if (!asked.has(p.hash)) { asked.set(p.hash, now()); ask(p.id, p.guest); }
     }
     // the overlay is what the list names, has switched on (B15) and the page has, in the list's order
     const have = list.filter((p) => on(p) && built.has(p.hash));
@@ -87,7 +87,7 @@ export function createPackStore({ ask, changed = () => {}, isDM = () => false, n
   return {
     // The table's list: it replaces what was known. Data for a pack that is no longer listed is let go.
     packs(msg) {
-      list = (Array.isArray(msg.packs) ? msg.packs : []).filter((p) => plain(p) && typeof p.id === 'string' && typeof p.hash === 'string').map((p) => ({ id: p.id, name: String(p.name ?? p.id), version: p.version, hash: p.hash, ...(p.enabled === false && { off: true }) }));
+      list = (Array.isArray(msg.packs) ? msg.packs : []).filter((p) => plain(p) && typeof p.id === 'string' && typeof p.hash === 'string').map((p) => ({ id: p.id, name: String(p.name ?? p.id), version: p.version, hash: p.hash, ...(p.enabled === false && { off: true }), ...(p.guest === true && { guest: true, from: Array.isArray(p.from) ? p.from.map(String) : [] }) }));
       info = { dropped: Array.isArray(msg.dropped) ? msg.dropped.filter(plain).map((d) => ({ id: d.id === null || d.id === undefined ? '' : String(d.id).slice(0, 60), reason: String(d.reason).slice(0, 400), held: d.held === true })) : [], changed: plain(msg.changed) ? msg.changed : null, off: msg.homebrew === false, notice: typeof msg.notice === 'string' ? msg.notice.slice(0, 400) : '' };
       const keep = new Set(list.map((p) => p.hash));
       for (const h of [...data.keys(), ...built.keys(), ...asked.keys(), ...trouble.keys()]) if (!keep.has(h)) forget(h);
@@ -99,7 +99,7 @@ export function createPackStore({ ask, changed = () => {}, isDM = () => false, n
     // sent and nothing else) is THAT hash. Anything else is dropped; a listed hash whose data failed the check is asked for once more.
     packData(msg) {
       if (!plain(msg) || typeof msg.id !== 'string' || typeof msg.hash !== 'string' || !plain(msg.data)) return false;
-      const listed = list.find((p) => p.id === msg.id && p.hash === msg.hash);
+      const listed = list.find((p) => p.id === msg.id && p.hash === msg.hash);      // a guest pack and the table's own of one id differ in hash
       if (!listed) return false;
       const kept = isDM() ? msg.data : Object.fromEntries(['id', 'name', 'version', ...PLAYER_KINDS].filter((k) => msg.data[k] !== undefined).map((k) => [k, msg.data[k]]));
       let ok = false;
@@ -121,9 +121,11 @@ export function createPackStore({ ask, changed = () => {}, isDM = () => false, n
     },
     // True while the data of a listed pack was asked for and has not come (and not for long): updates wait for it.
     waiting() { const t = now(); return list.some((p) => !built.has(p.hash) && !trouble.has(p.hash) && (!asked.has(p.hash) || t - asked.get(p.hash) < ASK_WAIT_MS)); },
-    list: () => list.map((p) => ({ ...p, doc: built.get(p.hash)?.doc ?? null, trouble: trouble.get(p.hash) ?? null })),
+    // The table's own packs; `guests` are the ones characters brought (homebrew.md, B8), which nobody adds to or counts among the four.
+    list: () => list.filter((p) => !p.guest).map((p) => ({ ...p, doc: built.get(p.hash)?.doc ?? null, trouble: trouble.get(p.hash) ?? null })),
+    guests: () => list.filter((p) => p.guest).map((p) => ({ ...p, doc: built.get(p.hash)?.doc ?? null, trouble: trouble.get(p.hash) ?? null })),
     info: () => info,
-    docOf: (id) => { const p = list.find((x) => x.id === id); return (p && built.get(p.hash)?.doc) ?? null; },
+    docOf: (id) => { const p = list.find((x) => x.id === id && !x.guest); return (p && built.get(p.hash)?.doc) ?? null; },
     // Which pack an entry id belongs to ("hb-<pack id>-..."), by the packs the page holds.
     entryOf(entryId) {
       for (const p of list) { const b = built.get(p.hash); if (!b || !b.pack.ids.includes(entryId)) continue; for (const k of KINDS) { const e = b.doc[k]?.find((x) => x.id === entryId); if (e) return { kind: k, entry: e, pack: p }; } }
@@ -202,7 +204,7 @@ export function initPacks({ transport, isDM, toast, changed = () => {}, world = 
   const solo = () => !!T()?.solo;                              // a solo game: the packs are this browser's, and the player is the DM
   const where = () => (solo() ? 'game' : 'table');
   let toldDrops = '';
-  const store = createPackStore({ ask: (id) => T()?.packData?.(id), changed: () => { summary(); if (open) render(); changed(); }, isDM });
+  const store = createPackStore({ ask: (id, guest) => T()?.packData?.(id, guest), changed: () => { summary(); if (open) render(); changed(); }, isDM });
   let open = false, review = null, message = null, busy = false, armed = null, armTimer = null;
   const tries = new Map(), keep = new Set();                  // Try it's results by spell id; the readings left open
   let overlayEl = null, host = null;
@@ -227,8 +229,8 @@ export function initPacks({ transport, isDM, toast, changed = () => {}, world = 
     if (intro) intro.textContent = solo() ? 'Spells, items and more that this game adds to the rules, from a file. They are kept in this browser, beside the saved game, and checked again each time the game opens.' : 'Spells, items and more that this table adds to the rules, from a file. Players are sent the spells, items, feats, weapons, armour, objects and subclasses, never a monster.';
     const s = $('pm-summary'); if (!s) return;
     const l = store.list();
-    const gone = store.info().dropped.length, w = isDM() ? worldHolds(world()) : null;
-    s.textContent = (l.length ? `${l.length} of ${HOMEBREW_LIMITS.packs}: ${l.map((p) => `${p.name} (version ${p.version}${p.off ? ', switched off' : ''})`).join(', ')}.${store.info().off ? ' Homebrew is off at this table.' : ''}` : `None in this ${where()} yet.`) + (gone ? ` ${gone} could not be loaded.` : '') + (w ? ` World atlas: ${w.name}.` : '');
+    const gone = store.info().dropped.length, w = isDM() ? worldHolds(world()) : null, brought = store.guests().length;
+    s.textContent = (l.length ? `${l.length} of ${HOMEBREW_LIMITS.packs}: ${l.map((p) => `${p.name} (version ${p.version}${p.off ? ', switched off' : ''})`).join(', ')}.${store.info().off ? ' Homebrew is off at this table.' : ''}` : `None in this ${where()} yet.`) + (brought ? ` ${brought} brought by characters.` : '') + (gone ? ` ${gone} could not be loaded.` : '') + (w ? ` World atlas: ${w.name}.` : '');
   }
   function shell() {
     if (overlayEl) return overlayEl;
@@ -274,7 +276,7 @@ export function initPacks({ transport, isDM, toast, changed = () => {}, world = 
     const kids = [];
     const st = store.info();
     for (const d of st.dropped) kids.push(droppedNode(d));
-    for (const p of store.list()) if (p.trouble) kids.push(refusalNode({ error: `This page could not use the pack “${p.name}”: ${p.trouble}` }));
+    for (const p of [...store.list(), ...store.guests()]) if (p.trouble) kids.push(refusalNode({ error: `This page could not use the pack “${p.name}”: ${p.trouble}` }));
     if (message) kids.push(message.ok ? Object.assign(el('p', 'pm-done', message.ok), { role: 'status' }) : refusalNode(message));
     // the list
     const list = el('section'); list.append(el('h3', '', `This ${where()}'s packs (${store.list().length} of ${HOMEBREW_LIMITS.packs})`));
@@ -284,6 +286,12 @@ export function initPacks({ transport, isDM, toast, changed = () => {}, world = 
     if (!solo() && isDM() && store.list().length) list.append(switchRow('Homebrew at this table', !st.off, 'pm-homebrew', (to) => send({ op: 'homebrew', on: to }, to ? 'Homebrew is on at this table.' : 'Homebrew is off at this table. The packs are kept.')), el('p', 'note', st.off ? 'Off: the table plays without any of these packs. They are kept, and players are told nothing of them.' : 'Switching off keeps the packs and takes them out of play. It waits until nothing in the game uses them.'));
     for (const p of store.list()) list.append(packCard(p));
     kids.push(list);
+    if (store.guests().length) {
+      const theirs = el('section'); theirs.id = 'pm-guests';
+      theirs.append(el('h3', '', 'Brought by characters'), el('p', 'note', 'Pieces the DM let in with a character. They stay until the DM removes them here, once nothing in the game uses them.'));
+      for (const p of store.guests()) theirs.append(packCard(p));
+      kids.push(theirs);
+    }
     // add
     const add = el('section'); add.append(el('h3', '', 'Add a pack from a file'));
     add.append(el('p', 'note', solo() ? 'The file is read here first and nothing is kept until you have looked at what it holds. A new version of a pack in this game is an update.' : 'The file is read here first and nothing is sent until you have looked at what it holds. A new version of a pack on the table is an update.'));
@@ -349,11 +357,13 @@ export function initPacks({ transport, isDM, toast, changed = () => {}, world = 
 
   function packCard(p) {
     const card = el('article', 'pm-pack'); card.dataset.pack = p.id;
+    const which = p.guest ? { guest: true } : {}, key = p.guest ? `guest:${p.id}` : p.id;
+    if (p.guest) card.dataset.guest = 'true';
     const head = el('div', 'pm-pack-head');
-    const t = el('div'); t.append(el('strong', '', p.name), el('span', 'note', ` version ${p.version} · ${p.id}`));
+    const t = el('div'); t.append(el('strong', '', p.name), el('span', 'note', ` version ${p.version} · ${p.id}${p.from?.length ? ` · with ${p.from.join(', ')}` : ''}`));
     head.append(t);
     card.append(head);
-    if (!solo() && isDM()) card.append(switchRow(`Use in play: ${p.name}`, !p.off, 'pm-switch', (to) => send({ op: 'switch', id: p.id, on: to }, to ? `“${p.name}” is switched on.${store.info().off ? ' Homebrew is still off at this table.' : ''}` : `“${p.name}” is switched off. It is kept.`), 'Use in play'));
+    if (!solo() && isDM()) card.append(switchRow(`Use in play: ${p.name}`, !p.off, 'pm-switch', (to) => send({ op: 'switch', id: p.id, on: to, ...which }, to ? `“${p.name}” is switched on.${store.info().off ? ' Homebrew is still off at this table.' : ''}` : `“${p.name}” is switched off. It is kept.`), 'Use in play'));
     if (!p.doc) { card.append(el('p', 'note', p.trouble ? 'This page could not use it.' : `Loading its data from the ${where()}…`)); }
     else {
       card.append(el('p', 'note', `${counts(p.doc)}. Licence: ${p.doc.pack.license}.`));
@@ -363,9 +373,9 @@ export function initPacks({ transport, isDM, toast, changed = () => {}, world = 
       if (isDM()) for (const kind of KINDS) if (!isRead(kind) && p.doc[kind]?.length) card.append(unreadList(kind, p.doc[kind], `${p.id}`));
     }
     const row = el('div', 'row');
-    row.append(button('Update…', () => $('pm-file')?.click(), 'pm-update'));
-    const rm = button(armed === p.id ? 'Tap again to remove' : 'Remove', () => remove(p), `pm-remove${armed === p.id ? ' sure' : ''}`);
-    row.append(rm);
+    if (!p.guest) row.append(button('Update…', () => $('pm-file')?.click(), 'pm-update'));
+    const rm = button(armed === key ? 'Tap again to remove' : 'Remove', () => remove(p), `pm-remove${armed === key ? ' sure' : ''}`);
+    if (!p.guest || isDM()) row.append(rm);
     card.append(row);
     return card;
   }
@@ -376,9 +386,10 @@ export function initPacks({ transport, isDM, toast, changed = () => {}, world = 
     return b;
   }
   async function remove(p) {
-    if (armed !== p.id) { armed = p.id; clearTimeout(armTimer); armTimer = setTimeout(() => { armed = null; render(); }, 5000); message = null; return render(); }
+    const key = p.guest ? `guest:${p.id}` : p.id;
+    if (armed !== key) { armed = key; clearTimeout(armTimer); armTimer = setTimeout(() => { armed = null; render(); }, 5000); message = null; return render(); }
     armed = null; clearTimeout(armTimer);
-    await send({ op: 'remove', id: p.id }, `Removed “${p.name}” from the ${where()}.`);
+    await send({ op: 'remove', id: p.id, ...(p.guest && { guest: true }) }, `Removed “${p.name}” from the ${where()}.`);
   }
   // One spell: its name and tier, the reading, and Try it.
   function spellList(doc, scope) {
