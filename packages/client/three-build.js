@@ -6,7 +6,7 @@ import { HEX, gridOf, col as cellCol, key as cellKey, parse as cellParse } from 
 import { allTiles, footprint, ground, landing, regionAt, shown, surfaces, under } from './shared/space.js';
 import { objectBlocks, objectDef, objectSegment } from './shared/walls.js';
 import { ambientAt, inView } from './shared/sight.js';
-import { buildFloors, caveLevels, caveOf, cellParts, cutaway, cutRuns, hexAt, insideOf } from './floors.js';
+import { buildFloors, caveLevels, caveOf, cellParts, cutaway, cutRuns, hexAt, insideOf, ownCut, CUT_ABOVE } from './floors.js';
 
 export const UNIT = Math.sqrt(3) / 5;                       // drawing units per foot: a hex is 5 ft across
 export const surfY = (z, tile) => z * UNIT + (tile?.lift ?? 0.6);
@@ -666,7 +666,7 @@ export function keepOf({ state, bl, appCeiling = Infinity, selected = null, eyes
     if (col) top = Math.max(top, e.pos.z ?? 0);       // #2034: whoever stands in the yard sets the ceiling with the heroes, so a foe on the rampart is not lifted away
     if (!(e.side === 'party' || e.id === selected)) continue;
     const b = insideOf(m, bl, e.pos);
-    if (b !== null) { open.add(b); top = Math.max(top, e.pos.z); } else if (col && e.side === 'party') courtyard = true;       // #2034: a hero in the yard of a keep is inside its outline: the building is open to him
+    if (b !== null) { open.add(b); top = Math.max(top, ownCut(m, e.pos) - CUT_ABOVE); } else if (col && e.side === 'party') courtyard = true;       // #2034: a hero in the yard of a keep is inside its outline: the building is open to him
   }
   if (courtyard && !open.size) for (let i = 0; i < bl.count; i++) open.add(i);
   // B4 (buildings-look.md, Decision 2): only a building someone is in opens; the others stay closed, their walls risen to the floor above and that floor drawn as
@@ -717,8 +717,13 @@ export function buildRock(b, G, map, rock) {
       let l = near.get(k); if (!l) near.set(k, (l = [])); if (l[l.length - 1] !== wl) l.push(wl);
     }
   }
+  // #2273: a column where a stair goes on down (a floor below, a step from a tile of this level) is left open, or the rock would lie over the next step.
+  const feet = (l, k) => l.z + (l.tiles[k].h ?? 0);
+  const open = new Set(rock.cells.map(([k]) => k).filter((k) => map.levels.some((l) => l.z < lv.z && l.tiles[k] && l.tiles[k].t !== 'rock' &&
+    G.neighbors(cellParse(k)).some((m) => { const mk = cellCol(m); return lv.tiles[mk] && Math.abs(feet(lv, mk) - feet(l, k)) <= 5; }))));
   let n = 0;
   for (const [k, ring] of rock.cells) {
+    if (open.has(k)) continue;
     const h = cellParse(k), w = G.toWorld(h), j = 0.9 + 0.2 * jitter(h.q, h.r), c = rock.colour(ring).map((v) => v * (ring === 1 ? j : 1)), col = [...c, 1];
     n++;
     if (ring !== 1) { b.flatHex(w.x, w.z, top, 0, 1, col); continue; }
@@ -741,7 +746,7 @@ export function buildRock(b, G, map, rock) {
       const l = poly.lab[i];
       let t = null;
       if (l === 'clip') t = true;
-      else { const [sx, sz] = sideAt(b.shape, l); t = lv.tiles[cellCol(G.fromWorld(w.x + sx * 1.8, w.z + sz * 1.8))] ?? null; }
+      else { const [sx, sz] = sideAt(b.shape, l), next = cellCol(G.fromWorld(w.x + sx * 1.8, w.z + sz * 1.8)); t = lv.tiles[next] ?? (open.has(next) || null); }
       if (!t) continue;
       const p = poly.pts[i], q = poly.pts[(i + 1) % poly.pts.length], lo = (t === true ? y0 : Math.min(y0, surfY(lv.z, t))) - SLAB, face = shade(c, 0.72 + 0.12 * jitter(h.q + i, h.r - i));
       b.quad([p[0], top, p[1]], [q[0], top, q[1]], [q[0], lo, q[1]], [p[0], lo, p[1]], face);

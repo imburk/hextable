@@ -719,6 +719,31 @@ export function levelOfPos(map, pos) {
   return { id: lv.id, z, words: /\bft\b/.test(name) ? name : `${name} (${z > 0 ? '+' : ''}${z} ft)` };
 }
 
+// #2273: the height the drawing is cut at for a creature (app.js, `R.setCeiling`): CUT_ABOVE ft over its feet. A level is drawn whole or not at all (its z at or below the cut), and a stair, ladder or slope
+// is tiles of one level that stand far under that level's own height: a creature halfway down was cut away with the floor it stood on. `ownCut` raises the cut to the level of the floor under it.
+// `cutFor` also raises it for a step beside the creature (a floor within STEP of its height) that belongs to a level above the cut, so the way on is drawn and can be tapped, unless a floor of those levels
+// would then stand over a floor within two cells of it (a ground floor over the cellar he is in).
+export const CUT_ABOVE = 9;
+const STEP = 5;
+export function ownCut(map, pos) {
+  const sf = map && pos && under(map, pos);
+  return Math.max((pos?.z ?? 0) + CUT_ABOVE, sf?.level.z ?? -Infinity);
+}
+export function cutFor(map, pos) {
+  let top = ownCut(map, pos);
+  if (!map || !pos) return top;
+  const G = gridOf(map), z = pos.z ?? 0, ring = G.neighbors(pos);
+  const above = [...new Set(ring.flatMap((n) => surfaces(map, n).filter((s) => Math.abs(s.z - z) <= STEP && s.level.z > top).map((s) => s.level.z)))].sort((a, b) => a - b);
+  if (!above.length) return top;
+  const near = [pos, ...ring, ...ring.flatMap((n) => G.neighbors(n))].map((c) => surfaces(map, c));
+  for (const c of above) {
+    const roofs = near.some((col) => col.some((lo) => lo.level.z <= top && lo.z <= z + STEP && col.some((hi) => hi.level.z > top && hi.level.z <= c && hi.z - lo.z > STEP)));
+    if (roofs) break;
+    top = c;
+  }
+  return top;
+}
+
 // #1820: what a tap may speak of is what is on the level it was made on. The game as the tap's words are read from it: its map's objects cut to those of the level under the tapped hex (else under the creature's own feet).
 // A cellar door 30 ft below is no answer to a tap on the grass above it. An object with no level, or a map of one level, is left in; the game itself is returned as it was where nothing is cut.
 export function onLevelShown(S, e, hex) {
