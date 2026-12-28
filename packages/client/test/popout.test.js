@@ -213,6 +213,46 @@ test('a dice window throws what the owner was given to throw, each once, and wri
   assert.match(root.el('dice-list').innerHTML, /Initiative[^]*Save/, 'newest first');
 });
 
+// ---------- row 7 (#2279): the sheet ----------
+test('the sheet window follows the selection or stays pinned, sends through the owner, shows a refusal and sends what needs the map there', async () => {
+  const S = fight(), BC = fakeBC(), b = box({ selId: 'fighter', mine: Object.keys(S.entities) }), { o, hash } = owner(BC, b);
+  o.update(DM, S, []);
+  const drawn = [], sheet = fakeRoot(), stub = { ...panels, PANELS: { ...panels.PANELS, character: { title: 'Sheet', mount: (root, ctx) => panels.mountSheet(sheet, { ...ctx, draw: (el, e, env) => drawn.push({ id: e.id, env }) }) } } };
+  const win = fakeWin(BC, hash.replace('panel=turns', 'panel=character')), page = await shell({ win, hash: win.location.hash, load: async () => stub });
+  assert.equal(drawn.at(-1).id, 'fighter');
+  assert.equal(win.document.title, `Hextable: Sheet, ${S.entities.fighter.name}`);
+  b.ui = { ...b.ui, selId: 'rogue' }; o.ui();
+  assert.equal(drawn.at(-1).id, 'rogue', 'it follows');
+  sheet.el('sheet-pin').onclick();
+  b.ui = { ...b.ui, selId: 'fighter' }; o.ui();
+  assert.equal(drawn.at(-1).id, 'rogue', 'pinned');
+  sheet.el('sheet-pin').onclick();
+  assert.equal(drawn.at(-1).id, 'fighter');
+  b.answer = { ok: false, code: 'refused', error: 'Not now.' };
+  drawn.at(-1).env.act({ type: 'check', actor: 'fighter', skill: 'perception' });
+  await later();
+  assert.deepEqual(b.acts, [{ type: 'check', actor: 'fighter', skill: 'perception' }]);
+  assert.equal(win.el('pop-note').textContent, 'Not now.');
+  sheet.el('sheet-aim').onclick();
+  assert.deepEqual(b.focus, [['fighter', true]]);
+  page.stop();
+});
+
+test('the sheet drawn from a player\'s view in a pop-out is the player\'s own page, and only that', async () => {
+  const { drawSheet } = await imp('sheetpage.js');
+  const you = { role: 'player', userId: 'pat' }, full = fight(), S = view(full, you);
+  const draw = (e) => {
+    const root = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+    drawSheet(root, e, { S, dm: false, mine: (x) => x.owner === 'pat', act() {}, dry: () => '', spells: { shown: () => null, mount() {} }, chron: () => [], levelUp: '', banner: () => '', bindBanner() {}, isHomebrew: () => false, packOf: () => null });
+    return root.innerHTML;
+  };
+  for (const e of Object.values(S.entities).filter((x) => x.abil)) {
+    const html = draw(e);
+    assert.match(html, /data-sh="abilities"/);
+    assert.doesNotMatch(html, /sheet-popout|sheet-inspire|sheet-refresh/, 'no DM control, and no window from a window');
+  }
+});
+
 // The pop-out's code, followed import by import from the page's script (the rules under ./shared are pure and left out).
 test('a pop-out imports no transport, app or renderer, and none of its files names the seat or the solo save', () => {
   const src = (f) => readFileSync(join(here, '..', f), 'utf8'), seen = new Set();

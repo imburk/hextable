@@ -6,6 +6,11 @@ import { initLogView, lineHTML } from './logview.js';
 import { createDice } from './dice.js';
 import { outsideOn } from './dicein.js';
 import { escStrict as esc } from './esc.js';
+import { drawSheet } from './sheetpage.js';
+import { sheetSpells } from './spellpicks.js';
+import { levelUpHtml } from './levelup.js';
+import { initSpellCards } from './spellcard.js';
+import { classTitle } from './buildsheet.js';
 import { clockText } from './shared/engine.js';
 import { THEMES } from './themes.js';
 import { overlayOf, install, uninstall } from './shared/content/registry.js';
@@ -102,7 +107,54 @@ export function mountDice(root, ctx) {
   };
 }
 
+// The sheet: sheetpage.js itself, the page the main window draws, for the creature selected there, or one kept with Pin. What needs the map (attacks, casting, forms,
+// levelling up, a homebrew reading) is done on the map window. `ctx.draw` is a test's stand-in for sheetpage.js.
+export function mountSheet(root, ctx) {
+  let view = null, ui = {}, pinned = null, shown = null, names = '';
+  root.innerHTML = '<div class="row"><select id="sheet-who" aria-label="Whose sheet"></select><button type="button" id="sheet-pin" aria-pressed="false">Pin</button></div>'
+    + '<h2 id="sheet-name"></h2><p class="note" id="sheet-sub"></p><div id="sheet-body"></div>'
+    + '<p class="note" id="sheet-map">Attacks and spells are made on the map: <button type="button" id="sheet-aim">Aim on the map window</button></p>';
+  const q = (id) => root.querySelector(`#${id}`);
+  const send = (action) => { ctx.send(action); return true; };
+  const spells = sheetSpells({ act: send });
+  if (!ctx.draw) initSpellCards();
+  const mine = (e) => (ui.mine ?? []).includes(e?.id);
+  const onMap = () => { if (shown) ctx.focus(shown, true); };
+  function render() {
+    if (!view) return;
+    const S = view.state, dm = view.you.role === 'dm';
+    const choices = Object.values(S.entities ?? {}).filter((e) => e.abil && (mine(e) && (e.side === 'party' || e.id === ui.selId) || e.id === ui.selId || e.id === pinned));
+    if (pinned && !S.entities?.[pinned]) pinned = null;
+    const e = S.entities?.[pinned ?? ui.selId] ?? null, full = e?.abil ? e : null;
+    shown = full?.id ?? null;
+    const list = choices.map((x) => `<option value="${esc(x.id)}">${esc(shownName(S, x))}</option>`).join('');
+    if (list !== names) q('sheet-who').innerHTML = names = list;
+    q('sheet-who').value = shown ?? '';
+    q('sheet-pin').setAttribute('aria-pressed', String(!!pinned));
+    q('sheet-pin').textContent = pinned ? 'Pinned' : 'Pin';
+    q('sheet-name').textContent = full ? shownName(S, full) : '';
+    q('sheet-sub').textContent = full?.kind === 'pc' ? `Level ${full.level} ${classTitle(full)}` : '';
+    q('sheet-map').hidden = !full || !mine(full);
+    ctx.title?.(full ? `Sheet, ${shownName(S, full)}` : 'Sheet');
+    if (!full) { q('sheet-body').innerHTML = '<p class="note">Select one of the characters to see its sheet.</p>'; return; }
+    spells.sync(S);
+    (ctx.draw ?? drawSheet)(q('sheet-body'), full, {
+      S, dm, solo: !!ui.solo, mine, act: send, dry: () => '', spells, chron: () => [],
+      levelUp: levelUpHtml(S, full, { dm, tag: 'sheet', me: view.you.userId ?? null }), onLevelUp: onMap,
+      banner: () => '', bindBanner() {}, isHomebrew: () => false, packOf: () => null, reading: onMap, refresh: () => send({ type: 'refresh', actor: full.id }),
+    });
+  }
+  q('sheet-aim').onclick = onMap;
+  q('sheet-pin').onclick = () => { pinned = pinned ? null : shown; render(); };
+  q('sheet-who').onchange = () => { pinned = q('sheet-who').value || null; render(); };      // one picked here stays until Pin is taken off
+  return {
+    update(v, u) { view = v; ui = u ?? {}; render(); },
+    destroy() { root.replaceChildren?.(); },
+  };
+}
+
 export const PANELS = {
+  character: { title: 'Sheet', mount: mountSheet },
   turns: { title: 'Turn order', mount: mountTurns },
   log: { title: 'Log', mount: mountLog },
   dice: { title: 'Dice', mount: mountDice },

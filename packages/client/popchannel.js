@@ -8,7 +8,7 @@
 // pop-out. Anything else is dropped and counted, not answered. The pop-out drives the liveness (`hello` every `ping`), since a hidden owner window's timers are slowed
 // by the browser and its message handlers are not.
 export const PROTOCOL = 1;
-export const PANELS = ['turns', 'log', 'dice'];
+export const PANELS = ['turns', 'log', 'dice', 'character'];       // `character` is the sheet
 export const LIMITS = { bytes: 6 * 1024, action: 4 * 1024, perSecond: 20, pops: 16, ping: 3000, silence: 10000, expire: 15000, answer: 20000 };
 export const channelName = (id) => `hextable.pop.${id}`;
 export const isChannelId = (v) => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v);
