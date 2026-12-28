@@ -362,6 +362,8 @@ const TL = createTimeline({
     R.setState(shown, events, { land, instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
     // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
     if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) R.focus(partyFocus(shown), true);
+    // #2253 (T484): the selected creature's walk is looked at where it ends, once the picture has it. Once, here: a view moved since is left alone. A turn's look that came after the walk stands.
+    else if (events?.findLastIndex((ev) => ev.type === 'moved' && ev.id === selId) > events?.findLastIndex((ev) => ev.type === 'commandedTurn' || ((ev.type === 'turn' || ev.type === 'encounterStart') && (!isDM() || followTurn())))) R.focus(selId);
     // #2247: the hero this player has selected, put somewhere by the DM (Move...), is looked at once the picture has it there (at the beat the figure still stands where it was).
     else if ((T.solo || !isDM()) && events?.some((ev) => ev.type === 'placed' && ev.id === selId && !ev.quiet) && S.entities[selId] && mine(S.entities[selId])) R.focus(selId);
   },
@@ -1352,7 +1354,6 @@ function beat(ev, ctx) {
   else if (['pocketed', 'recalled', 'mounted', 'dismounted'].includes(ev.type) && line && S.entities[ev.by ?? ev.id] && mine(S.entities[ev.by ?? ev.id])) toast(line[0], true);
   if (ev.type === 'claimed' && S.entities[ev.id] && S.entities[ev.id].owner === T.you?.userId && !isDM()) { select(ev.id); R.focus(ev.id, true); }       // #1731: a player who takes a hero is shown it, never a bare dark map
   else if (ev.type === 'turn' && ev.id) { const opened = fightOpened === ev.id; fightOpened = null; if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc' && !placingStays(mode, S, selId)) select(ev.id); if (!isDM()) { if (!turnFrame(ev.id)) R.focus(ev.id); } else if (followTurn() && !opened && !turnFrame(ev.id)) R.focus(ev.id, reducedMotion()); }      // #1802: the DM's view follows a turn change unless the setting is off (Go to active and G always work); a player's is as before
-  else if (ev.type === 'moved' && ev.id === selId) R.focus(selId);
   else if (ev.type === 'encounterStart' && isDM() && followTurn()) lookAtFight();
   else if (ev.type === 'map' || ev.type === 'begun') R.focus(partyFocus(S), true);     // a new place: look at the party
 }
@@ -4951,7 +4952,7 @@ async function runHostModule() {
     });
   } catch (err) { out = { ok: false, text: `${pick.title} could not be hosted: ${String(err?.message ?? err).slice(0, 200)}` }; }
   moduleWait = null; uncoverTable();
-  if (out.ok) { for (const a of pick.opening ?? []) T.send(a); keepHostLast(out.title); syncHost(); if (out.notes.length) toast(out.notes.join(' '), true, 12000); }
+  if (out.ok) { if (pick.opening?.length) ADV.saidAloud(); for (const a of pick.opening ?? []) T.send(a); keepHostLast(out.title); syncHost(); if (out.notes.length) toast(out.notes.join(' '), true, 12000); }
   else toast(out.text, false, 15000);
 }
 // The Host choices lead with the module, always, as the filled button (#2039); once this device has hosted one the starter valley's button goes quiet. The valley and a saved table are still there, one tap each.

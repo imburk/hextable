@@ -5,7 +5,7 @@
 //
 //   const AP = initAdventurePanel({ mount, state, isDM, act, busy, toast, transport, monsters, show });
 //   show(spot, id)   look at a place of the map in play (`spot` from `rowPlaces`), selecting creature `id` if given      AP.back()   the row Show on the map was tapped on, again
-//   AP.sync(S)       after every update       AP.describe(ev)   a log line for the events of a module, or null       AP.feed(msg)   a {t:'modules'} or {t:'module'} frame
+//   AP.sync(S)       after every update       AP.saidAloud()   the opening is being said by the host       AP.describe(ev)   a log line for the events of a module, or null       AP.feed(msg)   a {t:'modules'} or {t:'module'} frame
 //
 // Where the module's text comes from: solo, the device's own store (IndexedDB `hextable-modules`, read by the hash the campaign record names); at a table, the frames
 // the server sends the DM ({t:"modules"} on sitting down, {t:"module"} on a change), which the transport hands on (`t.on.modules`, `t.on.module`) and app.js gives to `feed`.
@@ -565,6 +565,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     else return;
     render(true);
     look();
+    if (S) atBegin();
     marksNow = marks(); onMarks();
   }
   // ---- sending: one action at a time, each after the beats of the one before have played ----
@@ -786,6 +787,24 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     if (!go(sayActions(sc?.readAloud))) return;
     if (follow?.from === `${alias}/${sc.id}`) { follow.read = true; drawAsk(); }
   }
+  // #2253: the scene a module's first Begin opens gets the same card. `begunSeen`: the modules seen begun (null until the first state), so a page opened on a game already under way asks nothing.
+  let begunSeen = null, said = false;
+  function atBegin() {
+    const now = Object.entries(S?.campaign?.modules ?? {}).filter(([, r]) => isRec(r) && (r.begun ?? null) !== null).map(([a]) => a);
+    if (begunSeen === null) { begunSeen = new Set(now); return; }
+    for (const a of begunSeen) if (!now.includes(a)) begunSeen.delete(a);
+    for (const alias of now) {
+      const m = copies.get(alias), from = String(S.scene?.from ?? '');
+      if (begunSeen.has(alias) || !m) continue;       // without its file yet: asked again when it is in (`feed`)
+      begunSeen.add(alias);
+      if (!S.scene?.open || S.scene.said > 0 || !from.startsWith(`${alias}/`) || quiet()) continue;
+      opened(alias, itemOf(m, rec(alias), 'scenes', from.slice(alias.length + 1)));
+      if (follow && said) { follow.read = true; drawAsk(); }
+      said = false;
+    }
+  }
+  // The table's host says the opening itself as the module opens (millstart.js): its card does not offer to read it again.
+  function saidAloud() { if (follow) { follow.read = true; drawAsk(); } else said = true; }
   function followNow() {
     if (!follow || !S || !isDM() || quiet()) return null;
     if (S.scene?.from === follow.from && S.scene.open) { follow.seen = true; return follow; }
@@ -962,6 +981,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     load(s);
     render();
     look();
+    atBegin();       // after `look`: what the party walked into at the start waits behind the scene's card
     const mk = marks();
     if (JSON.stringify(mk) !== JSON.stringify(marksNow)) { marksNow = mk; onMarks(); }
   }
@@ -994,5 +1014,5 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   }
   // The words a map object adds for the DM where a cell place is its cell (Decision 5): "A torn ledger page is found here", or null.
   const foundAt = (level, q, r) => marksNow.find((x) => x.cell && x.level === level && x.q === q && x.r === r)?.found ?? null;
-  return { sync, describe, feed, back, copies, openPlace, marks: () => marksNow.filter((x) => !x.far), foundAt };       // `foundAt` reads every level's: a thing may be seen further off than a mark is drawn
+  return { sync, describe, feed, saidAloud, back, copies, openPlace, marks: () => marksNow.filter((x) => !x.far), foundAt };       // `foundAt` reads every level's: a thing may be seen further off than a mark is drawn
 }
