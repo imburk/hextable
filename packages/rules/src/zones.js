@@ -554,7 +554,8 @@ function trigger(s, ev, kit, fx, t, why, pre = () => {}) {
   const light = picks(fx) ? lightFor(s, fx, t) : null;
   if (light?.side === 'none') return false;
   const caster = light?.by === 'side' ? s.entities[fx.source] : null;
-  if (setAside(caster) && ownerOf(s, caster)) ev.push({ type: 'manual', actor: caster.id, name: fx.name, partial: true, text: `${caster.name} is set aside, so was not asked which light of ${fx.name} bathes ${t.name}: the engine chose by its side (${LIGHT_NAMES[lightOf(light.side)]}). The DM changes it by hand if another was wanted.` });
+  const aside = caster && setAside(s, caster);
+  if (aside && ownerOf(s, caster)) ev.push({ type: 'manual', actor: caster.id, name: fx.name, partial: true, text: `${aside === caster ? `${caster.name} is set aside, so` : `${aside.name}, its master, is set aside, so ${caster.name}`} was not asked which light of ${fx.name} bathes ${t.name}: the engine chose by its side (${LIGHT_NAMES[lightOf(light.side)]}). The DM changes it by hand if another was wanted.` });
   if (round !== null) z.last[`${t.id}/round`] = round;
   if (entering) { if (now !== null) z.last[`${t.id}/enter`] = now; }
   else if (now !== null && z.once !== 'enter' && z.once !== 'round') z.last[t.id] = now;
