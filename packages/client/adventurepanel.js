@@ -95,9 +95,9 @@ export function moduleRows(s) {
   });
 }
 // The DM's stable (A13; Decision 3): the ready-made heroes of every active module (not retired, its file at hand), in the order the modules were added and each module
-// lists them. `inParty`: a hero of that name is up in the party (what the engine refuses a second of). -> [{ alias, id, key, name, what, title, inParty }]
+// lists them. `inParty`: a hero of that name is up in the party, here or in a parked place (what the engine refuses a second of). -> [{ alias, id, key, name, what, title, inParty }]
 export function stableOf(s, copies) {
-  const up = new Set(Object.values(s?.entities ?? {}).filter((e) => e?.kind === 'pc' && e.side === 'party' && !e.dead).map((e) => e.name));
+  const up = new Set([s, ...Object.values(s?.parked ?? {})].flatMap((p) => Object.values(p?.entities ?? {})).filter((e) => e?.kind === 'pc' && e.side === 'party' && !e.dead).map((e) => e.name));
   const what = (sheet) => { try { const r = derive(sheet).record; return `level ${r.level}${r.cls ? ` ${r.cls}` : ''}`; } catch { return ''; } };
   return moduleRows(s).filter((x) => x.status !== 'retired' && x.status !== 'missing').flatMap(({ alias, title }) => list(copies.get(alias)?.data?.pregens)
     .filter((h) => isRec(h) && typeof h.id === 'string' && isRec(h.sheet)).map((h) => {

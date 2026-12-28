@@ -210,6 +210,9 @@ test('the report names the heroes the module brings and the packs it carries, an
   assert.match(start.find((x) => /homebrew pack/.test(x.text)).text, /this game's own rules/);
   // No heroes, no packs: no such lines.
   assert.deepEqual(I.heroFindings(read.data, 'table'), []);
+  const brought = { pregens: [{ id: 'brannoch' }] };
+  assert.match(I.heroFindings(brought, 'add')[0], /You can add one at any time/);
+  assert.match(I.heroFindings(brought, 'table')[0], /You can offer or give one at any time/);
   assert.deepEqual(I.packFindings(read.data, { packs: { carried: [], wanted: [] } }, 'table', []), []);
   // A pack wanted and not carried: the table must have it; one it has is fine, one it lacks is a warning that names its id.
   const wants = { packs: { carried: [], wanted: [{ id: 'saltmarsh' }, { id: 'gatehouse' }] } };
@@ -232,6 +235,9 @@ test('the tick\'s warning says who the module\'s level and characters settings c
   const data = { settings: { level: 1, characters: 'own', takeaway: 'nothing' } };
   assert.equal(I.admissionNote(data), 'Characters who come later are admitted for level 1: one above is not let in as it is. For those who come later, players may bring their own. Nobody already in the party is changed, rebuilt or removed.');
   assert.match(I.admissionNote({ settings: { level: { min: 1, max: 2 } } }), /for levels 1 to 2:/);
+  // beside an unticked box it does not read as already true
+  assert.match(I.admissionNote(data, true), /^With this ticked, characters who come later are admitted for level 1:/);
+  assert.match(I.admissionNote({ settings: { characters: 'own' } }, true), /^With this ticked, for those who come later, players may bring their own\./);
   assert.equal(I.admissionNote({ settings: { cover: 'on' } }), null);
   assert.equal(I.admissionNote({}), null);
   const sent = I.settingsOf(data, {});
