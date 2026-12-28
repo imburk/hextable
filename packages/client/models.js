@@ -112,6 +112,17 @@ export function sheetItem(pack, sheet, keys) {
   return null;
 }
 
+// The shape in the hand while an attack with that item plays (rules `sheetOf`'s `inUse`, #2251): of the same line `sheetItem` answers from, as a ref; null where it has none.
+export function sheetUse(pack, sheet, keys) {
+  for (const k of keys) {
+    const item = sheet?.items && Object.hasOwn(sheet.items, k) ? sheet.models?.[sheet.items[k]] : null;
+    if (!item || !Object.hasOwn(pack.models, item.ref)) continue;
+    const use = sheet.models[item.inUse];
+    return use && Object.hasOwn(pack.models, use.ref) ? use.ref : null;
+  }
+  return null;
+}
+
 // How much a model may hold in memory before one nobody uses is freed (Decision 5): three quarters of renderer.md's 64 and 256 MB.
 export const modelBudget = (phone) => (phone ? 48 : 192) * 1024 * 1024;
 // Every texture a material holds (any property that is a texture: map, normal, emissive, roughness, occlusion, and what the KHR_materials_* extensions add), once each.

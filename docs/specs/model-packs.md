@@ -276,6 +276,14 @@ The rest of the body follows the weapon. It is drawing only: the rules and the s
 - **Sound:** the game has no attack sound, so there is nothing to time.
 - **Phones** play their one plain attack, with that clip's times; nothing flies unless that clip has a `release`.
 
+## Build notes (#2251: the shape in use, point 6 of the weapon attacks)
+
+A held item is one stiff shape, so a flail's chain, a whip, a sling and a bow's string have a second shape for the swing.
+
+- **The format.** An item's entry in `models` (one a `byItem` line names) may have `"inUse": "<model id>"`, another model of the pack: `"flail": { "file": "flail.glb", "inUse": "flail-in-use" }`. The shape is an item file like any other (same origin and axes, its own `scale`). The checker refuses a name the pack does not have, a shape with an `inUse` of its own, `inUse` on a model no `byItem` line names, and a shape that is a creature's or a thing's model (named by a `by...` table, or with a `rig` or `moves`). A shape that is left out (a refused or missing file) leaves the item without it (`packReport`'s `noUse`; the checker script says so). A pack without `inUse` has the same hash, sheet and playback as before.
+- **The sheet.** The item's line gains `inUse`, the index of the shape in `models`, only where the item is in this viewer's `items`. So a player is never sent a shape without its item, and the server's file permission follows from `sheet.models` as before. The shape counts in the same limits as any model.
+- **Drawing.** While the swing plays, the hand that swings the weapon the event names (`handslots.js`, `swingHand`) holds the shape; the ordinary one while its file has not come. It goes back when the clip ends, when the clip is broken off, and at once on an undo, a redo or an urgent update. A thrown weapon is the ordinary shape in the air. A phone never asks for a shape.
+
 ## Stages (three jobs; each file list is the job's `**Files:**`)
 
 | Stage | What | Files | Done when |

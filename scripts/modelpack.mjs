@@ -228,6 +228,9 @@ async function run(cmd, input, opts) {
     }
     if (clipNotes > 5) say(`  note: ${plural(clipNotes - 5, 'more model')} ${clipNotes - 5 === 1 ? 'asks' : 'ask'} for clips ${clipNotes - 5 === 1 ? 'its file does' : 'their files do'} not hold.\n`);
     for (const x of report.noMoves ?? []) say(`  note: ${x.id} loads without its moves file ${x.file}: ${x.why[0]}\n`);
+    for (const x of report.noUse ?? []) say(`  note: ${x.id} loads without its shape in use ${x.shape}: ${x.why[0]}\n`);
+    const shapes = report.kept.filter((id) => report.manifest.models[id].inUse !== undefined).length;
+    if (shapes) say(`  ${plural(shapes, 'item')} ${shapes === 1 ? 'has' : 'have'} a shape in use.\n`);
     for (const l of [...attackLines(report.manifest, reports), ...stanceLines(report.manifest, reports), ...timeLines(report.manifest, reports)]) say(`  ${l}\n`);
     const hashes = new Map([...bytesOf].map(([n, b]) => [n, sha256(b)]));
     const edition = packHash(withHashes(report.manifest, (f) => hashes.get(f) ?? null));
