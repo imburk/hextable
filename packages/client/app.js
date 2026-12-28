@@ -4249,7 +4249,7 @@ const KB = createWalker({
   turns: () => R.cameraAngles().turns ?? 0,
   turnKey: turnKeyNow,
   grid: () => gridOf(S.map),
-  busy: () => (TL.pace === 'wait' && TL.busy()) || waiting > 0 || !!armed,
+  busy: () => (TL.pace === 'wait' && TL.busy()) || DW.waiting > 0 || !!armed,
   send(id, d) { const e = S.entities[id], n = acted; R.onTap({ hex: { q: e.pos.q + d.dq, r: e.pos.r + d.dr }, id: null }); return acted > n; },
   look(dy, dp) { if (dy) R.rotate(dy); if (dp) R.tilt(dp); },
   pan(dx, dy) { R.pan(dx, dy); },       // #1840: the view slides as a drag would slide it; counted as a manual turn, so following stops
@@ -4548,7 +4548,7 @@ let MP = null;
   new MutationObserver(open).observe(host, { attributes: true, attributeFilter: ['hidden'] }); open(); }
 
 // For the browser console, tests and future automation.
-window.hextable = { R /* the smoke script's test surface: it may read the default renderer's insides; the app may not */, ui: UI /* the size of text and panels and the edge margin (uiscale.js), for the smoke pass */, models: MODELS /* load(zip bytes or Blob) -> the report; remove(); report(): the DM's model pack, for the smoke pass */, describe: (ev) => describe(ev)?.[0] ?? null /* the log's words for an event, for the smoke passes */, get home() { return turnHomeNow(); } /* where the die goes now: 'sheet' or 'arc' (#2020), for the smoke pass */, get packs() { return PK.peek(); }, get link() { return T?.link; }, get links() { return T?.links; }, dropSocket: () => T?.dropSocket?.(), drawer: D, ED, act: (action, byAI) => { settle(TL); return act(action, byAI); } /* programmatic: the beats finish first, then it is sent, never dropped (#705); the UI's own controls skip instead (renderer.md Decision 3) */, timeline: TL, pace, played, dice: DICE, thrown, get armed() { return armed; }, get waiting() { return waiting; }, get assets() { return T?.assets; }, select: (id) => { select(id); refresh(); }, get state() { return S; }, get mode() { return mode; }, get keys() { return KB; } /* the keyboard walker, for the smoke pass */ };
+window.hextable = { R /* the smoke script's test surface: it may read the default renderer's insides; the app may not */, ui: UI /* the size of text and panels and the edge margin (uiscale.js), for the smoke pass */, models: MODELS /* load(zip bytes or Blob) -> the report; remove(); report(): the DM's model pack, for the smoke pass */, describe: (ev) => describe(ev)?.[0] ?? null /* the log's words for an event, for the smoke passes */, get home() { return turnHomeNow(); } /* where the die goes now: 'sheet' or 'arc' (#2020), for the smoke pass */, get packs() { return PK.peek(); }, get link() { return T?.link; }, get links() { return T?.links; }, dropSocket: () => T?.dropSocket?.(), drawer: D, ED, act: (action, byAI) => { settle(TL); return act(action, byAI); } /* programmatic: the beats finish first, then it is sent, never dropped (#705); the UI's own controls skip instead (renderer.md Decision 3) */, timeline: TL, pace, played, dice: DICE, thrown, get armed() { return armed; }, get waiting() { return DW.waiting; }, get assets() { return T?.assets; }, select: (id) => { select(id); refresh(); }, get state() { return S; }, get mode() { return mode; }, get keys() { return KB; } /* the keyboard walker, for the smoke pass */ };
 
 // ---------- the splash ----------
 // The page shows its name and a line at once (index.html, drawer.css); it goes when there is a table to look at or a lobby to
