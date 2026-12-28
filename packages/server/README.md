@@ -247,9 +247,12 @@ Notes to one player and handouts are ordinary actions (`note`, `handout`, `showH
 **Characters people bring** (`docs/specs/portable-characters.md`, P5). A player, seated or still waiting, sends
 `{t:"offer",character}` (the character file, or its text; at most 192 KB). While the table setting `characters` is not `new`
 (and only then) a player's frame limit is that plus 4 KB. Refused: from the DM, at a `new` table, from a player who has a
-character, within ten seconds of the member's last offer, a file that does not parse, or a fourth unanswered offer at the table.
+character, within ten seconds of the last offer from that address (or member), a file that does not parse, a sheet with lists longer
+than a character has (`SHEET_SHAPE`), or a fourth unanswered offer at the table. A player's larger frame is taken for
+`offer` only; any other large one closes the socket.
 The server parses the file, verifies its history and keeps it on the member. The offerer is answered
-`{t:"offerResult",status:"waiting",report}` (again on `resume`): only things from their own file. The DM's `lobby` carries
+`{t:"offerResult",status:"waiting",report}` (again on `resume`): only things from their own file, weighed against the SRD
+alone, so nothing in it tells what the table's homebrew holds. The DM's `lobby` carries
 `offers: [{userId,player,name,level,classes,verdict,differences,customs,report}]` while there are any. The DM answers with
 `{t:"offerResult",userId,ok,choices?,coins?,hold?,ack?,allow?,note?}`: without `ok`, only `allow` (the carried pieces
 allowed, by report key; the rest are denied) is kept; `ok:false` declines; `ok:true` sends the engine `admit`, lets a waiting

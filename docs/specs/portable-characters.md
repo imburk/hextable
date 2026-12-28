@@ -1310,7 +1310,10 @@ change. What was settled where the spec was silent, or where the game has moved 
 - **"Three stored"** (review point 8) is read as three unanswered offers at a table.
 - **The messages** are in `packages/server/README.md`. The DM's answer is a message of the same name, `offerResult`. A lobby frame that only the offers changed
   is sent to the DM alone.
-- **The owner's report** leaves out table rules and the level range, the history tick, what the DM may do, and anything read from the table's own entry.
+- **The owner's report** is made once, when the offer is taken, against the SRD alone (no table homebrew is lent), and leaves out table rules and the level
+  range, the history tick, what the DM may do and what the history check said of the sheet. The DM's report is kept until the settings or packs change.
+- **Bounds.** A sheet's lists are bounded before anything works through it (`SHEET_SHAPE` in `characterfile.js`), and past 100 things a table lacks the
+  report only refuses (`MISSING_MOST` in `compat.js`). Ten seconds between offers is counted by table and address.
 - **Homebrew.** Each carried piece has its reading and its Allow or Deny (deny by default). A missing homebrew thing is taken off or stood in for without the DM
   choosing it. A table's homebrew monsters are never counted as held, so a report does not tell that one exists.
 - **Admit** takes `coins` (the purse) and `standIns` (told to the DM by a `manual` note). The server's `admit` sends `ack: true` once `playingCopy` has passed.

@@ -459,7 +459,14 @@ server.on("upgrade", (req, socket) => {
       return;
     }
     let msg;
-    try { msg = JSON.parse(text); } catch { return; }
+    try { msg = JSON.parse(text); } catch { msg = undefined; }
+    // A player's larger frame (`wide`) is for an offered character and nothing else.
+    if (peer.role !== "dm" && msg?.t !== "offer" && Buffer.byteLength(text) > FRAME_MAX) {
+      ws.send(JSON.stringify({ t: "error", error: "That message is too large." }));
+      ws.close();
+      return;
+    }
+    if (msg === undefined) return;
     // A ping costs one bucket token like any message (taken above), so a flood of pings is limited and closed like any other flood.
     // It is not exempt: a free message type would be a free way to keep a connection busy. At one every few seconds it costs a
     // legitimate client nothing.

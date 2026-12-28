@@ -300,3 +300,13 @@ test("a bundle at the limits is judged in bounded time", () => {
   assert.equal(r.filter((p) => p.ok).length, 48, r.find((p) => !p.ok)?.why);
   assert.ok(ms < 1500, `${ms} ms`);
 });
+
+test("a sheet naming more things than a table could lack is refused without going through each (#2260)", () => {
+  const spellsOf = (i) => Array.from({ length: 90 }, (_, j) => `hb-a-s${i}-${j}`);
+  const many = { ...fileOf(wizard()), sheet: wizard({ classes: Array.from({ length: 12 }, (_, i) => ({ class: "wizard", level: 1, spells: spellsOf(i) })), choices: { a: ["hb-a-b"] } }) };
+  const from = performance.now(), diffs = compat(many, table());
+  assert.ok(performance.now() - from < 2000);
+  assert.ok(diffs.length < 20, `${diffs.length} rows`);
+  assert.deepEqual(find(diffs, "sheet:0").can, ["refuse"]);
+  assert.equal(playingCopy(many, table()).ok, false);
+});

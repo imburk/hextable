@@ -27,6 +27,7 @@ export const RULES_COMPARED = BLOCK_RULES;
 const RARITY = ['common', 'uncommon', 'rare', 'very-rare', 'legendary', 'artifact'];
 export const STAND_IN_MARK = "Subclass is a stand-in; its features are NOT this character's.";
 export const NOT_THIS_CHARACTERS = 'not part of this character';
+export const MISSING_MOST = 100;                        // things a sheet may name that a table lacks before the report stops listing them and only refuses
 
 const isRec = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const list = (x) => (Array.isArray(x) ? x : []);
@@ -169,7 +170,7 @@ export const guestPacks = (file, table = {}, allow = []) => lend(table, () => {
 // Changes `sheet` (a copy). Returns the magic items that went because of it, beyond the thing itself.
 function takeOff(sheet, kind, id) {
   const gone = [], keep = (x, k, f) => { if (Array.isArray(x[k])) { x[k] = x[k].filter(f); if (!x[k].length) delete x[k]; } };
-  for (const c of homebrewPicks(sheet)) if (c.kind === kind && c.id === id) {
+  if (isHb(id)) for (const c of homebrewPicks(sheet)) if (c.kind === kind && c.id === id) {
     const left = [sheet.choices[c.key]].flat().filter((x) => x !== id);
     if (left.length) sheet.choices[c.key] = left; else delete sheet.choices[c.key];
   }
@@ -197,11 +198,11 @@ function takeOff(sheet, kind, id) {
 }
 // What the DM may do about a thing the table lacks. A homebrew subclass or species may stay on the sheet unplayed (homebrew-subclasses.md, species.md); any other
 // subclass needs the stand-in from level 3, and there is nothing to stand in for a class.
-function canMissing(sheet, kind, id) {
+function canMissing(sheet, kind, id, wanted = isHb(id) && wanting(sheet, id).length > 0) {
   if (kind === 'class') return ['refuse'];
   if (kind === 'subclass') return isHb(id) || holders(sheet).every((h) => h.subclass !== id || !(h.level >= 3)) ? ['refuse', 'without', 'stand-in'] : ['refuse', 'stand-in'];
   if (kind === 'species') return ['refuse', 'without'];
-  if (kind === 'feat' && wanting(sheet, id).length) return ['refuse', 'stand-in'];      // the feature must have an option: it cannot go without
+  if (kind === 'feat' && wanted) return ['refuse', 'stand-in'];      // the feature must have an option: it cannot go without
   return ['refuse', 'without', 'stand-in'];
 }
 // Does `way` for one missing thing to `sheet` (a copy), writing what it did in `log` ({ parked, adjustments, marks }).
@@ -238,7 +239,6 @@ function settle(sheet, kind, id, name, way, log) {
   log.parked.push({ kind, id, name });
 }
 const parkName = (name, id) => (isName(name) ? name : String(id).slice(0, 60));
-const missingOn = (sheet) => namedBy(sheet).filter((x) => !entryOf(x.kind, x.id));
 
 // ---------- customs ----------
 const rank = (id) => RARITY.indexOf(own(CONTENT.items, id) ? CONTENT.items[id].rarity : '');
@@ -291,33 +291,36 @@ export const compat = (file, table = {}) => lend(table, () => {
   out.push(...customs(file, table.history, level));
 
   const nameFor = (id) => parkName(byId.get(id)?.name, id), log = () => ({ parked: [], adjustments: [], marks: [] });
-  const trial = structuredClone(sheet), lacks = missingOn(sheet);
-  for (const { kind, id } of lacks) {
-    const can = canMissing(sheet, kind, id), piece = byId.get(id), name = nameFor(id);
-    const letIn = piece?.ok && !(kind === 'feat' && wanting(sheet, id).length);            // having the feat does not make the feature offer it
+  // What the sheet names, and the features that want another option, are each worked out once: the report's cost grows with the sheet, not its square.
+  const named = namedBy(sheet), lacks = named.filter((x) => !entryOf(x.kind, x.id)), many = lacks.length > MISSING_MOST;
+  if (many) out.push({ key: 'sheet:0', kind: 'sheet', what: 'The sheet', detail: `It names more than ${MISSING_MOST} things this table does not have.`, can: ['refuse'] });
+  const trial = structuredClone(sheet), wants = new Set(many ? [] : homebrewPicks(sheet).filter((c) => c.f && !c.f.pick).map((c) => c.id));
+  for (const { kind, id } of many ? [] : lacks) {
+    const can = canMissing(sheet, kind, id, wants.has(id)), piece = byId.get(id), name = nameFor(id);
+    const letIn = piece?.ok && !(kind === 'feat' && wants.has(id));            // having the feat does not make the feature offer it
     const carried = !isHb(id) ? '' : piece?.ok ? !letIn ? ' The file carries it, but the feature that picked it does not offer it.' : ' The file carries it: read it, and allow it if you want it here.' : piece ? ` The file carries it, and it was refused: ${piece.why}.` : ' The file does not carry it.';
     out.push({ key: `${kind}:${id}`, kind: 'missing', what: `${words(kind)}: ${name}`, detail: `Not in this table's rules.${carried}`, can: letIn ? [...can, 'allow'] : can, thing: { kind, id, name }, ...(piece?.reading ? { reading: piece.reading } : {}), ...(piece?.needs.length ? { needs: piece.needs } : {}) });
     if (can.length > 1) settle(trial, kind, id, name, can.includes('without') ? 'without' : 'stand-in', log());
   }
   // The rest of the bundle: refused pieces are told, and one that passed and is named only by another piece (a companion) has its own Allow.
-  for (const p of pieces) if (!lacks.some((x) => x.id === p.id) && !own(has, p.id)) out.push({ key: `piece:${p.id}`, kind: 'piece', what: `${words(p.kind)}: ${nameFor(p.id)}`, detail: p.ok ? 'Homebrew the file carries for this character. It is not let in unless you allow it.' : `Refused: ${p.why}.`, can: p.ok ? ['deny', 'allow'] : [], ...(p.reading ? { reading: p.reading } : {}), ...(p.needs.length ? { needs: p.needs } : {}) });
+  const lacking = new Set(lacks.map((x) => x.id)), naming = new Set(named.map((x) => x.id));
+  for (const p of pieces) if (!lacking.has(p.id) && !own(has, p.id)) out.push({ key: `piece:${p.id}`, kind: 'piece', what: `${words(p.kind)}: ${nameFor(p.id)}`, detail: p.ok ? 'Homebrew the file carries for this character. It is not let in unless you allow it.' : `Refused: ${p.why}.`, can: p.ok ? ['deny', 'allow'] : [], ...(p.reading ? { reading: p.reading } : {}), ...(p.needs.length ? { needs: p.needs } : {}) });
 
   for (const p of file.needs.packs) {
     const here = list(table.packs).find((x) => x.id === p.id);
     if (here && here.version !== p.version) out.push({ key: `version:${p.id}`, kind: 'version', what: `Rules: ${p.id}`, detail: `Made with version ${p.version}; this table has version ${here.version}, and the table's plays.`, can: ['accept', 'refuse'] });
   }
-  const lacking = new Set(lacks.map((x) => x.id));
-  for (const id of new Set([...namedBy(sheet).map((x) => x.id), ...need.keys()].filter(isHb))) {
-    if (lacking.has(id) || !(own(has, id) || namedBy(sheet).some((x) => x.id === id))) continue;
+  for (const id of many ? [] : new Set([...naming, ...need.keys()].filter(isHb))) {
+    if (lacking.has(id) || !(own(has, id) || naming.has(id))) continue;
     const theirs = need.get(id)?.hash;
     if (theirs !== undefined && theirs === has[id]) continue;
     const reading = tableReading(id);
     out.push({ key: `version:${id}`, kind: 'version', homebrew: true, ...(reading ? { reading } : {}), what: `Homebrew: ${id}`, detail: theirs === undefined || has[id] === undefined ? 'It cannot be told whether this table\'s entry is the one the character was made with. The table\'s plays.' : 'This table has a different thing with the same name. The table\'s plays.', can: ['accept', 'refuse'] });
   }
 
-  let bad = []; try { bad = validate(trial); } catch { bad = ['The sheet cannot be read.']; }
+  let bad = []; if (!many) try { bad = validate(trial); } catch { bad = ['The sheet cannot be read.']; }
   for (const [i, m] of bad.slice(0, 5).entries()) out.push({ key: `sheet:${i}`, kind: 'sheet', what: 'The sheet', detail: m, can: ['refuse'] });
-  if (!bad.length) {
+  if (!many && !bad.length) {
     const r = derive(trial).record, tiers = [...list(r.feats).map((f) => f.tier), ...heldItems(trial).map((y) => y.def.tier)], n = (t) => tiers.filter((x) => x === t).length;
     if (n('manual') + n('assist')) out.push({ key: 'tiers', kind: 'tier', what: 'Played by hand', detail: `Of this character's ${tiers.length} features and magic items, ${n('manual')} are for the DM to apply by hand and ${n('assist')} need some help.`, can: ['accept'] });
   }
