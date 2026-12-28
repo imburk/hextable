@@ -1963,7 +1963,7 @@ const endsTurn = () => !!S && !!T && !T.readOnly && turnMine(S, turnWho());     
 // sheet stays shut for it (an armed action folds the menu: the aim is on the map), and false is returned so the die falls through (`dieSheet`) rather than doing nothing. Returns whether the sheet opened.
 // `cancel`: the long-turn nudge's tap (a live button that must do something): the armed aim is put down and the sheet opens, with End turn outlined (style.css `body.turn-nudge #turn-end`).
 function openTurnSheet({ cancel = false } = {}) {
-  const e = S?.encounter && S.entities[current(S)]; if (!e || !goToActive()) return false;
+  const e = S?.encounter && S.entities[current(S)]; if (!e || !goToActive({ keep: true })) return false;
   if (mode.kind !== 'move') {
     if (!cancel) return false;       // an aim is armed (no target chosen yet): this does not open the sheet
     setMode(MOVE);
@@ -2018,7 +2018,7 @@ function showTurn() {
 }
 $('turn-chip').onclick = (ev) => D.open('turns', ev.currentTarget);
 // Go to active (#1802): select the creature up and frame it as a tap on it in Turns does (its level is the one shown, as the selected creature's always is). Nothing if it is gone.
-function goToActive() {
+function goToActive({ keep = false } = {}) {
   if (!S?.encounter) return false;
   const e = S.entities[current(S)]; if (!e) return false;
   if (!isDM() && !(mine(e) && plays(e))) return false;
@@ -2026,7 +2026,10 @@ function goToActive() {
   placeLook = null;
   const l = lostAimNow(e); lostAim = null;
   if (l && mode === MOVE && !S.encounter.between) { const m = l.mode; setMode({ ...m, ...(Array.isArray(m.picked) ? { picked: [] } : {}) }); }       // #1897: the attack still to be made is armed again, with nothing chosen yet
-  refresh(); R.focus(e.id, reducedMotion());
+  refresh();
+  // #2249: the die's sheet on a phone (`keep`) does not throw away the turn's look, which shows the hero with the foes: it centred on the hero alone, and stayed there when the sheet shut over an armed area. A hero who is not on the map is still looked at.
+  const coming = turnFramed === e.id && !!R.cam?.goal;       // the turn's look is still on its way: what is drawn now is not where the camera is going
+  if (!(keep && innerWidth <= NARROW_PX && (coming || inView(R.bodyOf(e.id), clearMap())))) R.focus(e.id, reducedMotion());
   return true;
 }
 // ---------- M6: the states of Decision 7 (docs/specs/one-token-menu.md) ----------

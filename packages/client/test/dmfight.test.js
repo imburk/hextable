@@ -42,3 +42,8 @@ test('the DM\'s screen frames the fight once, and the first turn\'s own event le
   assert.match(src, /const opened = fightOpened === ev\.id; fightOpened = null;/);
   assert.match(src, /followTurn\(\) && !opened && !turnFrame\(ev\.id\)/);
 });
+
+test('the die\'s sheet on a phone keeps the view while the hero is on the map (Fireball left foes off it)', () => {
+  assert.match(src, /goToActive\(\{ keep: true \}\)/);
+  assert.match(src, /if \(!\(keep && innerWidth <= NARROW_PX && \(coming \|\| inView\(R\.bodyOf\(e\.id\), clearMap\(\)\)\)\)\) R\.focus\(e\.id, reducedMotion\(\)\);/);
+});
