@@ -20,18 +20,19 @@ function toNobody(s, r, words) {
 // ---------- a hero set aside is hit ----------
 
 // Pat's wizard beside a goblin whose Scimitar bonus is set so that the total is `over` above the wizard's Armor Class, whatever the die shows bar a 1 and a 20.
-function hit(over, { seed = 7, how = "dodge", claimed = true } = {}) {
+function hit(over, { seed = 7, how = "dodge", claimed = true, companion = false } = {}) {
   const s = newGame(seed);
   for (const id of Object.keys(s.entities)) if (!["wizard", "fighter", "m1"].includes(id)) delete s.entities[id];
   for (const t of Object.values(s.map.levels[0].tiles)) t.t = "grass";
   s.settings.autoEngage = false;
   s.entities.wizard.spells.push("shield");
-  if (claimed) ok(apply(s, { type: "claim", entity: "wizard", user: "pat", userName: "Pat" }, PAT));
+  if (claimed) ok(apply(s, { type: "claim", entity: companion ? "fighter" : "wizard", user: "pat", userName: "Pat" }, PAT));
   s.entities.wizard.reactions = { shield: "ask" };
   for (const [actor, q] of [["wizard", 0], ["m1", 1], ["fighter", -3]]) ok(apply(s, { type: "place", actor, to: { q, r: 0 } }, DM));
   for (const e of Object.values(s.entities)) e.hp = e.maxHp = 500;
   ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 }, DM));
-  ok(apply(s, { type: "stepAway", actor: "wizard", how }, DM));
+  ok(apply(s, { type: "stepAway", actor: companion ? "fighter" : "wizard", how }, DM));
+  if (companion) s.entities.wizard.bond = { to: "fighter", kind: "companion" };
   for (let i = 0; i < 20 && current(s) !== "m1"; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
   const strike = s.entities.m1.actions.find((a) => a.id === "scimitar").effects[0];
   // One swing on a copy tells the die and the Armor Class it is judged against; the bonus then puts the total where the test wants it.
@@ -55,6 +56,14 @@ test("a set-aside hero is hit and Shield would have turned it: the note says who
     assert.equal(s.pending, undefined);
     toNobody(s, r, /Nobody was asked/);
   }
+});
+
+test("a companion of a set-aside master gets the same words, naming the master", () => {
+  const { s, r } = hit(0, { companion: true });
+  const n = manual(r, "Shield"), w = s.entities.wizard.name;
+  assert.equal(n.length, 1);
+  assert.ok(n[0].text.includes(`Nobody was asked about Shield: ${s.entities.fighter.name}, ${w}'s master, is set aside. Shield would turn it:`), n[0].text);
+  assert.deepEqual(manual(hit(8, { companion: true }).r, "Shield"), []);
 });
 
 test("a set-aside hero is hit and Shield would not have changed it: no card", () => {
