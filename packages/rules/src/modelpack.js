@@ -514,7 +514,7 @@ function pictureOf(b) {
 
 export const CLIP_BEATS = Object.freeze(['idle', 'walk', 'run', 'attack', 'cast', 'shoot', 'hit', 'die', 'fall', 'fly', 'dodge', 'stand', 'prone']);
 const MANIFEST_KEYS = new Set(['format', 'v', 'id', 'name', 'version', 'defaults', 'rigs', 'models', 'byId', 'byType', 'byName', 'byObject', 'byObjectName', 'byClass', 'byItem', 'rigHashes', 'attacks', 'phoneItem', 'times']);
-const MODEL_KEYS = new Set(['file', 'scale', 'turn', 'height', 'clips', 'speeds', 'rig', 'sha256', 'attacks', 'moves', 'phone', 'stances', 'times']);
+const MODEL_KEYS = new Set(['file', 'scale', 'turn', 'height', 'clips', 'speeds', 'rig', 'sha256', 'attacks', 'moves', 'phone', 'stances', 'times', 'inUse']);
 const USES = ['one', 'two', 'thrown'];
 // The closest move to play when a figure lacks the one asked for, read across until it has one. Every line ends in the figure's own `attack` clip (the caller's: it is not written here).
 export const ATTACK_MOVES = Object.freeze({
@@ -752,16 +752,37 @@ function checkManifest(m, L, bad) {
   things('byObject', id, 'an id');
   things('byObjectName', (k) => goodName(k, L.idChars) && !BAD_KEYS.has(k), 'a name of 1 to 80 characters', nameWord);
   by('byItem', id, 'an id');
+  checkInUse(m, modelIds.length > L.models ? [] : modelIds, bad);
   by('byType', (k) => goodName(k, 40) && !BAD_KEYS.has(k), 'a short creature type');
   by('byClass', (k) => /^[a-z]{1,40}$/.test(k), 'a class word in lower case');
   by('byName', (k) => goodName(k, L.idChars) && !BAD_KEYS.has(k), 'a name of 1 to 80 characters', true);
+}
+
+// The shape that is in the hand while an attack with an item plays ("The shape in use", #2251): `inUse` on the item's own entry names another model of the pack. The entry is one a
+// `byItem` line names, the shape is no creature's or thing's model, and a shape has no `inUse` of its own.
+function checkInUse(m, ids, bad) {
+  const values = (t) => (isObj(m[t]) ? Object.values(m[t]) : []);
+  const items = new Set(values('byItem'));
+  const others = new Set(['byId', 'byType', 'byName', 'byClass', 'byObject', 'byObjectName'].flatMap((t) => values(t).flatMap((v) => (isObj(v) ? Object.values(v) : [v]))));
+  for (const id of ids) {
+    const e = m.models[id];
+    if (!isObj(e) || !hasOwn(e, 'inUse')) continue;
+    const use = e.inUse, at = `The model ${shown(id)}: "inUse"`;
+    if (typeof use !== 'string' || !hasOwn(m.models, use)) { bad(`${at} names ${shown(use)}, a model the pack does not have.`); continue; }
+    if (!items.has(id)) bad(`${at} is only for a held item, and no line of "byItem" names this model.`);
+    const shape = m.models[use];
+    if (!isObj(shape)) continue;      // said above, as a model
+    if (hasOwn(shape, 'inUse')) bad(`${at} names ${shown(use)}, which has an "inUse" of its own; a shape in use has no other.`);
+    else if (others.has(use) || hasOwn(shape, 'rig') || hasOwn(shape, 'moves')) bad(`${at} names ${shown(use)}, which is a creature's or a thing's model, not an item's shape.`);
+  }
 }
 
 /**
  * The pack as it loads. `reports` maps a file name to its `lintGlb` result (`undefined`/`null` for a file the zip does not hold). Returns
  * { manifest: a copy with each model that fails left out (and the lines of the tables that named it), kept: [id], leftOut: [{ id, file, why: [sentence] }],
  * heavy: [{ id, file, why: [sentence] }], unnamed: [file names no model or rig names] } where `files` is the list of every .glb the zip holds.
- * A model whose shared rig fails is left out with it; one whose `moves` rig fails loads without it and is named in `noMoves` (the key is there only when there is one).
+ * A model whose shared rig fails is left out with it; one whose `moves` rig fails loads without it and is named in `noMoves` (the key is there only when there is one), as is one whose `inUse`
+ * shape is left out, in `noUse`.
  * The manifest must have passed `lintManifest`.
  */
 export function packReport(manifest, reports, files = []) {
@@ -783,6 +804,13 @@ export function packReport(manifest, reports, files = []) {
     const h = get(e.file)?.heavy ?? [];
     if (h.length) heavy.push({ id, file: e.file, why: h });
   }
+  const noUse = [];
+  for (const id of kept) {
+    const e = models[id];
+    if (!hasOwn(e, 'inUse') || hasOwn(models, e.inUse)) continue;
+    noUse.push({ id, shape: e.inUse, why: leftOut.find((x) => x.id === e.inUse)?.why ?? ['The pack does not have it.'] });
+    delete e.inUse;
+  }
   const out = { ...manifest, models };
   const rigs = Object.fromEntries(Object.entries(manifest.rigs ?? {}).filter(([r]) => !rigWhy.get(r).length));
   if (hasOwn(manifest, 'rigs')) out.rigs = rigs;
@@ -798,7 +826,7 @@ export function packReport(manifest, reports, files = []) {
     }));
   }
   if (hasOwn(out, 'phoneItem') && !hasOwn(models, out.phoneItem)) delete out.phoneItem;
-  return { manifest: out, kept, leftOut, heavy, unnamed: files.filter((f) => !used.has(f)), ...(noMoves.length ? { noMoves } : {}) };
+  return { manifest: out, kept, leftOut, heavy, unnamed: files.filter((f) => !used.has(f)), ...(noMoves.length ? { noMoves } : {}), ...(noUse.length ? { noUse } : {}) };
 }
 
 // ---------- hashes ----------
@@ -846,6 +874,7 @@ const NOT_WEAPON = new Set(['shield', 'torch', 'lamp', 'hooded-lantern']);
  * it; `moves` is the index in `rigs` of its second file of clips (a phone never asks for it); `phone: { attack }` is the clip a phone plays. A player's `attacks` has only the lines of
  * the rules' own weapons, `unarmed-strike` and what the party carries, so a line for a homebrew weapon nobody in the party holds is not told. `phoneItem` is `items['*']` (the one model
  * a phone puts in a hand for any weapon), there when a creature whose hands are told carries a weapon. A model's `stances` goes as it is written, its `except` cut to the weapons above.
+ * An item's line has `inUse`, the index of the shape that is in the hand while an attack with it plays, only when the pack names one: an in-use shape is in no sheet without its item.
  * A model's `times` (the pack's table with the model's own lines over it) has only the clips its line of the sheet names for an attack (`clips.attack`, `clips.shoot`, `phone.attack`
  * and the moves of its `attacks`), and is there only when the pack says a time for one.
  * Deterministic: the same manifest and view give the same bytes (creatures are taken in id order).
@@ -935,8 +964,12 @@ export function sheetOf(manifest, view, typeOf = () => null, { foes = false } = 
   for (const lines of held) {
     const line = lines.find((k) => lookup('byItem', k) !== null);
     if (line === undefined || items.has(line)) continue;
-    const at = place(lookup('byItem', line));
-    if (at !== null) items.set(line, at);
+    const item = lookup('byItem', line), at = place(item);
+    if (at === null) continue;
+    items.set(line, at);
+    // Its shape in use goes with the item and no other way: `inUse` is the index of that model in `models`, only on an item this viewer is told of.
+    const shape = own(manifest.models[item], 'inUse'), use = typeof shape === 'string' && shape !== item && hasOwn(manifest.models, shape) ? place(shape) : null;
+    if (use !== null) sheet.models[at].inUse = use;
   }
   // The phone's one weapon, under a key no `byItem` line can have (the `models` frame passes `items` through as it is).
   const phoneItem = own(manifest, 'phoneItem');

@@ -25,7 +25,7 @@ let GD = null;
 let FG = null;
 const blockOf = (id) => (Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[id] : Object.hasOwn(CONTENT.summons, id) ? CONTENT.summons[id] : undefined);
 import { CONTENT } from './shared/content/index.js';
-import { Models, addSheet, attackTiming, clipFor, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel } from './models.js';
+import { Models, addSheet, attackTiming, clipFor, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel, sheetUse } from './models.js';
 import { ObjectModels, objectBudget } from './objectmodels.js';       // #2213, #2220
 import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeShot, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, outsideStone, jitter, roofedOver } from './three-build.js';
 
@@ -464,6 +464,7 @@ export class ThreeRenderer {
     const snap = !!opt.instant || !prev || prev.map.id !== state.map.id || events.some((e) => e.type === 'map' || e.type === 'mapEdit' || e.type === 'undone' || e.type === 'redone');
     const idsOf = (type) => new Set(events.filter((e) => e.type === type && e.id !== undefined).map((e) => e.id));
     if (snap) { this.#finish(false); this.unwait(); }       // an undo or an urgent update: nothing keeps waiting for a blow
+    if (snap) for (const a of this.actors.values()) a.swing = null;       // #2251: and the hands are as the state says, not as the swing had them
     this.state = state; this.G = gridOf(state.map);
     this.#recap();
     const want = lightAt(state.clock ?? 480);
@@ -721,10 +722,12 @@ export class ThreeRenderer {
     a.hands = this.HS.sidesOf(e, a.hands, { eyes: this.#eyes() });
     if (!a.pup) return;
     let shown = a.swing ? this.HS.swingSides(e, a.hands, a.swing.ev, a.swing.drew) : a.hands;       // while a swing plays, the weapon it names
-    if (shown && a.swing?.gone) shown = { ...shown, r: null };       // #2245: thrown: the hand is empty until the clip is over
+    if (shown && a.swing?.gone) shown = { ...shown, [a.swing.gone]: null };       // #2245: thrown: the hand is empty until the clip is over
+    // #2251: the hand that swings holds the item's shape in use; the ordinary one until that file has come. A phone never asks for it.
+    const used = a.swing && !this.phone ? this.HS.swingHand(e, shown, a.swing.ev) : null;
     for (const side of ['l', 'r']) {
-      const h = shown?.[side] ?? null;
-      a.pup.hold(side, !!h, h ? this.#item(e, h, side === 'l' && h.kind !== 'shield') : null);
+      const h = shown?.[side] ?? null, half = side === 'l' && h?.kind !== 'shield';
+      a.pup.hold(side, !!h, h ? (side === used ? this.#item(e, h, half, true) : null) ?? this.#item(e, h, half) : null);
     }
     a.pup.stand(this.phone ? null : this.HS.stanceOf(a.pup.def.stances, e, a.hands));       // a phone keeps the ordinary three
     if (a.hands) this.#fetchCarried(e);
@@ -734,18 +737,18 @@ export class ThreeRenderer {
     const t = this.tbl;
     if (!t?.sheet?.items) return;
     for (const slot of this.HS.carriedWeapons(e)) {
-      const ref = sheetItem(t.pack, t.sheet, this.phone && Object.hasOwn(t.sheet.items, '*') ? ['*'] : this.HS.itemKeys(e, slot));
-      if (ref) this.#tableModels().ahead(ref);
+      const keys = this.phone && Object.hasOwn(t.sheet.items, '*') ? ['*'] : this.HS.itemKeys(e, slot);
+      for (const ref of [sheetItem(t.pack, t.sheet, keys), this.phone ? null : sheetUse(t.pack, t.sheet, keys)]) if (ref) this.#tableModels().ahead(ref);
     }
   }
-  // The loaded model of a held item, from the table's pack (a pack's items serve the theme's figures too), or null.
-  #item(e, h, half) {
+  // The loaded model of a held item, or of its shape in use, from the table's pack (a pack's items serve the theme's figures too), or null.
+  #item(e, h, half, use = false) {
     const t = this.tbl;
     if (!t || (t.fixed && !t.sheet?.items)) return null;
     this.#choice(e);       // the sheet is that of this state
     // A phone puts the pack's one phone weapon (`items['*']`, `phoneItem`) in a hand for any weapon, and never loads the others' files. Shields and lights keep their own lines.
     const one = this.phone && h.kind === 'weapon' && t.sheet?.items && Object.hasOwn(t.sheet.items, '*');
-    const ref = sheetItem(t.pack, t.sheet, one ? ['*'] : this.HS.itemKeys(e, h));
+    const ref = (use ? sheetUse : sheetItem)(t.pack, t.sheet, one ? ['*'] : this.HS.itemKeys(e, h));
     return ref ? this.#tableModels().item(ref, half) : null;
   }
   #tableModels() { const t = this.tbl; return (t.models ??= new Models(THREE, t.pack, this.u, { onReady: () => this.#modelsReady(), source: t.source, budget: modelBudget(this.phone), phone: this.phone })); }
@@ -944,9 +947,10 @@ export class ThreeRenderer {
     if (s.kind === 'thrown') {
       const e = this.state?.entities[s.ev.actor], named = s.who.swing && typeof s.ev.weapon === 'string' && e;
       if (named && s.who.hands && this.HS) {
-        const want = this.HS.swingSides(e, s.who.hands, s.ev, s.who.swing.drew)?.r;
-        if (want?.kind === 'weapon') {
-          thing = s.pup.take('r'); s.who.swing.gone = true;
+        const shown = this.HS.swingSides(e, s.who.hands, s.ev, s.who.swing.drew), side = this.HS.swingHand(e, shown, s.ev);
+        if (side) {
+          s.pup.hold(side, true, this.#item(e, shown[side], side === 'l'));       // #2251: what flies is the ordinary shape
+          thing = s.pup.take(side); s.who.swing.gone = side;
           if (thing) { const n = thing.node, size = new THREE.Vector3(), p = new THREE.Vector3(), q = new THREE.Quaternion(); n.matrixWorld.decompose(p, q, size); this.scene.add(n); n.position.copy(p); n.quaternion.copy(q); n.scale.copy(size); }
           s.spin = !/^(javelin|spear|trident|dart)$/.test(s.ev.weapon);
         }

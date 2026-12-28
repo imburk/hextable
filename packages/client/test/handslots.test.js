@@ -12,7 +12,7 @@ cpSync(join(here, '../handslots.js'), join(tmp, 'handslots.js'));
 writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
-const { sidesOf, itemKeys, sameSides } = await load('handslots.js');
+const { sidesOf, swingHand, swingSides, itemKeys, sameSides } = await load('handslots.js');
 const { carriedLines } = await load('shared/modelpack.js');
 const { derive } = await load('shared/derive.js');
 const { makeEntity } = await load('shared/engine.js');
@@ -85,4 +85,14 @@ test('the lines that may draw an item: a magic item\'s own by its id in the game
   assert.deepEqual(itemKeys(e, null), []);
   const lines = carriedLines(e).map((l) => l.join());
   for (const k of [key, 'dagger']) assert.ok(lines.includes(itemKeys(e, { kind: 'weapon', key: k }).join()), `the sheet has the lines of ${k}`);
+});
+
+test('the hand that swings the weapon an attack names (#2251)', () => {
+  const rec = (weapon, id = weapon) => ({ id, weapon, name: weapon }), e = { side: 'party', hands: ['shortsword', 'dagger'], attacks: [rec('shortsword'), rec('dagger'), rec('flail')] };
+  const of = (weapon, hands = e.hands) => { const x = { ...e, hands }, ev = { weapon, use: 'one', name: weapon }; return swingHand(x, swingSides(x, sidesOf(x), ev), ev); };
+  assert.equal(of('shortsword'), 'r');
+  assert.equal(of('dagger'), 'l', 'the second weapon stays in the left hand, and it is that hand');
+  assert.equal(of('flail'), 'r', 'one not held is shown in the right');
+  assert.equal(of('unarmed-strike'), null); assert.equal(of('maul'), null, 'a weapon it no longer has');
+  assert.equal(swingHand(e, null, { weapon: 'flail' }), null);
 });

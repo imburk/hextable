@@ -783,6 +783,47 @@ test("a foe's items are never in the players' answer, not even from a record sen
   for (const evil of [{ hands: 5 }, { attacks: { length: 9 } }, { attacks: [null, { id: {}, weapon: "__proto__" }] }, { sheet: { items: [null, 3] } }, { light: { item: {} } }, { form: { kept: 3 } }]) assert.doesNotThrow(() => sheetOf(ITEMS(), view([armed(evil)]), typeOf));
 });
 
+// ---- the shape in use (#2251) ----
+const BENDS = () => ({ ...ITEMS(), models: { ...ITEMS().models, out: { file: "out.glb", sha256: H("9") }, wolf: { ...ITEMS().models.wolf, inUse: "out" } }, byId: {} });
+test("inUse: the checker refuses a name the pack does not have, a chain and a model that is not an item's, in plain words", () => {
+  const of = (models, more) => problems({ ...MANIFEST(), byId: {}, byItem: { longsword: "wolf" }, ...more, models: { ...MANIFEST().models, out: { file: "out.glb" }, ...models } }).join(" ");
+  const wolf = (inUse, more) => ({ wolf: { file: "wolf.glb", inUse, ...more } });
+  assert.equal(of(wolf("out")), "");
+  assert.match(of(wolf("nothing")), /The model "wolf": "inUse" names "nothing", a model the pack does not have\./);
+  for (const bad of ["constructor", 3, null]) assert.match(of(wolf(bad)), /a model the pack does not have/);
+  assert.match(of({ ...wolf("out"), out: { file: "out.glb", inUse: "chest" } }), /which has an "inUse" of its own; a shape in use has no other\./);
+  assert.match(of(wolf("wolf")), /has an "inUse" of its own/);
+  assert.match(of(wolf("out"), { byItem: {} }), /"inUse" is only for a held item, and no line of "byItem" names this model\./);
+  for (const more of [{ byId: { wolf: "out" } }, { byObject: { chest: { open: "out" } } }]) assert.match(of(wolf("out"), more), /which is a creature's or a thing's model, not an item's shape\./);
+});
+test("inUse: a shape that is left out takes the line with it, and the pack still passes", () => {
+  const m = { ...MANIFEST(), byId: {}, byItem: { longsword: "wolf" }, models: { wolf: { file: "wolf.glb", inUse: "out" }, out: { file: "out.glb" } } };
+  const ok = { ok: true, problems: [], heavy: [] };
+  const r = packReport(m, { "wolf.glb": ok });
+  assert.equal(r.manifest.models.wolf.inUse, undefined);
+  assert.deepEqual(r.noUse.map((x) => [x.id, x.shape]), [["wolf", "out"]]);
+  assert.deepEqual(problems(r.manifest), []);
+  assert.equal(m.models.wolf.inUse, "out", "the input is not changed");
+  const all = packReport(m, { "wolf.glb": ok, "out.glb": ok });
+  assert.equal(all.manifest.models.wolf.inUse, "out"); assert.equal("noUse" in all, false);
+});
+test("inUse: the sheet names an item's shape only with the item itself; a pack without it makes the sheet it always made", () => {
+  const files = (s) => s.models.map((m) => m.ref);
+  const s = sheetOf(BENDS(), view([armed()]), typeOf), item = s.models[s.items.longsword];
+  assert.equal(s.models[item.inUse].ref, H("9"));
+  // A foe's, to a player: neither the item nor its shape. The DM's own screen is told both.
+  const foe = view([armed({ side: "foe" })]);
+  assert.ok(!files(sheetOf(BENDS(), foe, typeOf)).includes(H("9")));
+  assert.ok(files(sheetOf(BENDS(), foe, typeOf, { foes: true })).includes(H("9")));
+  assert.ok(!files(sheetOf(BENDS(), view([armed({ attacks: [] })]), typeOf)).includes(H("9")), "a party that carries no longsword");
+  // A creature or a thing drawn with the same file is not an item: no shape.
+  const worn = sheetOf({ ...BENDS(), byId: { wolf: "wolf" } }, view([{ id: "w", tpl: "wolf" }]), typeOf);
+  assert.ok(!files(worn).includes(H("9")) && worn.models.every((m) => !("inUse" in m)));
+  const plain = sheetOf(ITEMS(), view([armed()]), typeOf), without = structuredClone(s);
+  delete without.models[without.items.longsword].inUse; without.models.pop();
+  assert.equal(JSON.stringify(plain), JSON.stringify(without));
+});
+
 // ---- things on the map: a line by name, and a line with states (M4) ----
 
 const THINGS = () => ({ format: "hextable-models", v: 1, id: "things", name: "Things", version: 1,

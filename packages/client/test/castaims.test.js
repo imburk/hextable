@@ -12,7 +12,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { warnsFriends, friendsIn, candidates, spotSearch, clearAim, aimReach, aimClearWords, aimClearFull, AIM_CAP, safeAim, whereWords, friendWords, windOf, spareList, unspared } = await imp('castaims.js');
+const { warnsFriends, friendsIn, candidates, spotSearch, clearAim, aimReach, aimClearWords, aimClearFull, AIM_CAP, safeAim, whereWords, friendWords, windOf, spareList, unspared, catchWords } = await imp('castaims.js');
 const { view } = await imp('shared/view.js');
 const { newMap } = await imp('shared/map.js');
 const { newGame } = await imp('shared/scenario.js');
@@ -85,8 +85,16 @@ test('the words say who is a friend, what to do, and where to aim instead', () =
   assert.match(friendWords('Fireball', { friends: ['A', 'B'], fromSelf: false, alt: null }), /A and B are friends\. Tap another hex .*, or move: no hex in reach catches a foe and spares them/);
 });
 
-test('a long list of friends is cut to three names and a count', () => {
-  assert.match(friendWords('Cone of Cold', { friends: ['A', 'B', 'C', 'D', 'E', 'F'], fromSelf: true, alt: null }), /^A, B, C and 3 more are friends\./);
+test('a long list of friends is cut to four names and a count', () => {
+  assert.match(friendWords('Cone of Cold', { friends: ['A', 'B', 'C', 'D', 'E', 'F'], fromSelf: true, alt: null }), /^A, B, C, D and 2 more are friends\./);
+  assert.match(friendWords('Cone of Cold', { friends: ['A', 'B', 'C', 'D'], fromSelf: true, alt: null }), /^A, B, C and D are friends\./);
+});
+
+test('#2249: the warning counts the foes and names the friends once', () => {
+  assert.equal(catchWords('Fireball', 9), 'Fireball catches 9 foes');
+  assert.equal(catchWords('Fireball', 1), 'Fireball catches 1 foe');
+  assert.equal(catchWords('Fireball', 0), 'Fireball catches no foe');
+  assert.match(src, /if \(warn\) hint = `\$\{catchWords\(sp\.name, caught\.length - friendsIn\(caught, e, hostile\)\.length\)\}/);
 });
 
 test('app.js shows the words for a plain aimed area, after the reach check', () => {

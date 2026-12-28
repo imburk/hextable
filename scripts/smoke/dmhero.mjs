@@ -97,6 +97,12 @@ async function table(browser, url, label, dmOpts, plOpts) {
         await wait(dm, () => /^Round \d+ \u00b7 .+ \(Cal\)$/.test(document.getElementById('turn-chip').dataset.text ?? ''));
         const lit = await dm.evaluate(() => { const c = document.getElementById('turn-chip'); return { mine: c.classList.contains('mine'), text: c.dataset.text, end: !document.getElementById('turn-end').hidden, line: !!document.getElementById('turnline'), strip: !!document.getElementById('order'), sheetEnd: !!document.getElementById('c-end') }; });
         if (lit.mine || lit.end || lit.line || lit.strip || lit.sheetEnd) throw new Error(`the DM's chip says the turn is the DM's on the player's turn, End turn stands beside the DM's die, or an old part is back: ${JSON.stringify(lit)}`);
+        // #2249: a foe the DM taps on the player's turn gets no attack button.
+        const some = await state(dm, (S) => Object.values(S.entities).find((e) => e.side === 'foe' && !e.dead && !e.hidden && S.encounter.order.some((o) => o.id === e.id)).id);
+        await dm.evaluate((f) => window.hextable.R.onTap({ hex: window.hextable.state.entities[f].pos, id: f, along: [f] }), some);
+        await sleep(500);
+        const offered = await dm.evaluate(() => (document.getElementById('hint-tap').getClientRects().length ? document.getElementById('hint-tap').textContent : ''));
+        if (/Attack it/.test(offered)) throw new Error(`a button for a player's hero: ${offered}`);
         await turnsOf(dm, touch, hero);
         const t = await dm.evaluate((sel) => { const b = document.querySelector(sel), r = b.getBoundingClientRect();
           return { btn: b.textContent, h: r.height, w: r.width, inView: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1, scroll: document.documentElement.scrollWidth > innerWidth + 1 }; }, SKIP(hero));
@@ -200,6 +206,52 @@ async function table(browser, url, label, dmOpts, plOpts) {
         await shot(dm, `dmhero-${tag}-far`);
         await tapFoe();
         await wait(dm, ([f]) => (window.hextable.R.inner?.hl?.selected ?? window.hextable.R.hl?.selected) === f, [foe]);
+        // #2249: selected, the far foe has the button greyed, with why in the line beside it.
+        await wait(dm, () => { const b = document.getElementById('hint-tap'); return !!b.getClientRects().length && b.disabled && b.textContent === "Attack it (Near's turn)" && /^Near's turn\. .+ is selected\. .+ is \d+ ft away\. Move closer/.test(document.getElementById('hint-text').textContent); });
+        await shot(dm, `dmhero-${tag}-greyed`);
+      });
+
+      // #2249: the DM's tap on a foe selects it; on the turn of a hero nobody plays the bar says whose turn it is and its button makes the attack that was meant.
+      await run.do('#2249: a foe tapped on an unplayed hero\'s turn: "Attack it with Longsword" makes that attack, asking first on a touch screen', async () => {
+        await closeMenu(dm);
+        await dm.evaluate(() => window.hextable.act({ type: 'endEncounter' }));
+        await wait(dm, () => !window.hextable.state.encounter);
+        const old = await state(dm, (S) => Object.values(S.entities).find((e) => e.side === 'foe' && !e.dead).id);
+        const open = await spotsFor(dm, 'goblin-warrior', { near: old, min: 2, radius: 6 });
+        await dm.evaluate(async (at) => {
+          const { derive } = await import('./shared/derive.js');
+          const rec = derive({ name: 'Blade', class: 'fighter', level: 5, subclass: 'champion', abilities: { str: 16, dex: 14, con: 16, int: 10, wis: 12, cha: 10 }, skills: ['athletics', 'perception'], weapons: ['longsword'] }).record;
+          window.hextable.act({ type: 'addCharacter', record: rec, at: { ...at, z: 0 } });
+        }, open.spots[0]);
+        await wait(dm, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Blade'));
+        const me = await state(dm, (S) => Object.values(S.entities).find((e) => e.name === 'Blade').id);
+        const by = await spotsFor(dm, 'bandit-captain', { near: me, min: 1, radius: 1 });
+        await dm.evaluate((at) => window.hextable.act({ type: 'spawn', monster: 'bandit-captain', at, name: 'Butt' }), by.spots[0]);
+        await wait(dm, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Butt'));
+        const foe = await state(dm, (S) => Object.values(S.entities).find((e) => e.name === 'Butt').id);
+        await dm.evaluate((i) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[i].pos, radius: 14 }), me);
+        await wait(dm, () => !!window.hextable.state.encounter);
+        await passTo(dm, me, { also: [pl] });
+        await calm(dm); await closeMenu(dm);
+        await dm.evaluate((i) => window.hextable.select(i), me);
+        await dm.waitForFunction(() => !window.hextable.timeline.busy());
+        const n = sent.length, attacks = () => sent.slice(n).filter((a) => a.type === 'attack');
+        await dm.evaluate((f) => window.hextable.R.onTap({ hex: window.hextable.state.entities[f].pos, id: f, along: [f] }), foe);
+        await wait(dm, () => { const b = document.getElementById('hint-tap'); return !!b.getClientRects().length && !b.disabled && /^Attack it with Longsword( \(two hands\))? \(Blade's turn\)$/.test(b.textContent) && document.getElementById('hint-text').textContent === "Blade's turn. Butt is selected."; });
+        await wait(dm, () => /^Blade's turn\. Butt, \d+ of \d+ Hit Points\./.test(document.getElementById('token-says').textContent));
+        await shot(dm, `dmhero-${tag}-offer`);
+        await sleep(600);
+        await press(dm, touch, '#hint-tap');
+        if (touch) {
+          await wait(dm, () => /Longsword( \(two hands\))? at Butt: tap again to attack/.test(document.getElementById('hint-text').textContent) && !!document.getElementById('hint-tap').getClientRects().length);
+          if (attacks().length) throw new Error('the first tap attacked');
+          await shot(dm, `dmhero-${tag}-asked-attack`);
+          await sleep(400);
+          await press(dm, touch, '#hint-tap');
+        }
+        await wait(dm, () => window.hextable.state.encounter?.budget.attacks?.length === 1);
+        const got = attacks();
+        if (got.length !== 1 || got[0].actor !== me || got[0].target !== foe) throw new Error(`sent ${JSON.stringify(got)}`);
       });
     } finally { await dmCtx.close(); await plCtx.close(); }
   });

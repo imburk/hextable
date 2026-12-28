@@ -193,3 +193,9 @@ export function dartWords(picked, most, name) {
 
 // The reach lit on the map holds no space of a floor the ceiling lifts out of the drawing: a tap there says that floor is hidden. `levelZ(key)`: the height of the level that space stands on.
 export const tappable = (keys, levelZ, ceiling = Infinity) => keys.filter((k) => !(levelZ(k) > ceiling));
+
+// ---------- #2249 ----------
+// The DM has a foe selected on the turn of a hero nobody at the table plays: the line says whose turn it is (and why the attack cannot be made), the button makes the attack the tap was meant for.
+export const dmTurnWords = (hero, foe, why = '') => `${hero}'s turn. ${foe} is selected.${why ? ` ${why.replace(/\.?$/, '.')}` : ''}`;
+// `attack` is '' where there is none to name (nothing reaches); `walk` is the feet walked first, or null.
+export const dmStrikeWords = (attack, hero, walk = null) => `${walk === null ? 'Attack it' : `Walk ${walk} ft and attack it`}${attack ? ` with ${attack}` : ''} (${hero}'s turn)`;

@@ -31,13 +31,13 @@ test('a clock reads minutes and seconds', () => {
   assert.equal(W.clockWords(0), '0:00'); assert.equal(W.clockWords(65000), '1:05'); assert.equal(W.clockWords(-5), '0:00'); assert.equal(W.clockWords('x'), '0:00');
 });
 
-test('the note while beats play names whose turn it is and says how to skip; with none known it still says how', () => {
+test('the note while beats play names whose turn it is and says how to hurry it; with none known it still says how', () => {
   const S = { settings: {} };
-  assert.deepEqual(W.playingWords(S, { id: 'm1', name: 'Wolf 1' }), { text: "Wolf 1's turn · tap to skip", label: "Playing: Wolf 1's turn. Tap to skip" });
-  assert.equal(W.playingWords(S, { id: 'm1', name: 'Wolf 1', acts: true }).text, 'Wolf 1 acts · tap to skip');
-  assert.equal(W.playingWords(S, null).text, 'Playing · tap to skip');
-  assert.equal(W.playingWords(S, { unseen: true }).text, 'Something moves unseen · tap to skip');
-  assert.equal(W.playingWords({ settings: { unseenTurns: 'quiet' } }, { unseen: true }).text, 'Playing · tap to skip', 'a table that says nothing of an unseen turn says nothing here');
+  assert.deepEqual(W.playingWords(S, { id: 'm1', name: 'Wolf 1' }), { text: "Wolf 1's turn · tap to hurry", label: "Playing: Wolf 1's turn. Tap to hurry" });
+  assert.equal(W.playingWords(S, { id: 'm1', name: 'Wolf 1', acts: true }).text, 'Wolf 1 acts · tap to hurry');
+  assert.equal(W.playingWords(S, null).text, 'Playing · tap to hurry');
+  assert.equal(W.playingWords(S, { unseen: true }).text, 'Something moves unseen · tap to hurry');
+  assert.equal(W.playingWords({ settings: { unseenTurns: 'quiet' } }, { unseen: true }).text, 'Playing · tap to hurry', 'a table that says nothing of an unseen turn says nothing here');
 });
 
 test('a reaction the table waits for is put with the turn it belongs to; no other line changes; a legendary pause names no one', () => {

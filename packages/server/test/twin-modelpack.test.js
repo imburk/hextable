@@ -220,7 +220,9 @@ test("a creature shown to the party gives its model, hidden again or removed tak
 
 // ---- held items (#2128; Decision 6): what a foe holds, and that someone unknown draws and stows ----
 const bar = (n) => itemGlb([{ lo: [-0.02, -0.1, -0.02], hi: [0.02, n, 0.02], colour: [1, 1, 1] }]);
-const ARMS = makePack({ models: { "wolf-m": { bytes: KNIGHT, ids: ["wolf"] }, sword: { bytes: SWORD, items: ["longsword"] }, shield: { bytes: SHIELD, items: ["shield"] }, torch: { bytes: TORCH, items: ["torch"] }, maul: { bytes: bar(0.8), items: ["maul"] }, whip: { bytes: bar(0.5), items: ["whip"] }, trident: { bytes: bar(1.2), items: ["trident"] } } });
+const ARMS = makePack({ models: { "wolf-m": { bytes: KNIGHT, ids: ["wolf"] }, sword: { bytes: SWORD, items: ["longsword"] }, shield: { bytes: SHIELD, items: ["shield"] }, torch: { bytes: TORCH, items: ["torch"] }, maul: { bytes: bar(0.8), items: ["maul"] }, whip: { bytes: bar(0.5), items: ["whip"] }, trident: { bytes: bar(1.2), items: ["trident"] },
+  "sword-out": { bytes: bar(1.3) }, "maul-out": { bytes: bar(1.4) }, "whip-out": { bytes: bar(1.5) }, "trident-out": { bytes: bar(1.6) } } });
+for (const id of ["sword", "maul", "whip", "trident"]) ARMS.manifest.models[id].inUse = `${id}-out`;      // #2251: each weapon has a shape in use
 // A foe built from a sheet, so it keeps its hands: put in the state as it is, under the same id in both worlds.
 function soldier(w, id, name, weapons, pos, more = {}) {
   const sheet = { name, class: "fighter", level: 5, subclass: "champion", abilities: { str: 16, dex: 14, con: 14, int: 10, wis: 12, cha: 8 }, skills: ["athletics", "perception"], choices: { "fighting-style": "defense" }, weapons };
@@ -280,12 +282,14 @@ test("what a foe holds, and an unknown creature that draws and stows: every play
   for (const who of ["Pat", "Sam"]) {
     assert.equal(got.plain[`${who} sword`].status, 200, "the party's own weapon may be fetched");
     assert.ok(got.plain[`${who} sheet`].items.longsword !== undefined);
-    for (const id of ["maul", "whip", "trident"]) assert.deepEqual(got.plain[`${who} ${id}`], got.plain[`${who} nobody`], `${id}: the 404 of a file that is not there`);
+    assert.equal(got.plain[`${who} sword-out`].status, 200, "with its shape in use");
+    for (const id of ["maul", "whip", "trident", "maul-out", "whip-out", "trident-out"]) assert.deepEqual(got.plain[`${who} ${id}`], got.plain[`${who} nobody`], `${id}: the 404 of a file that is not there`);
   }
 });
 test("control: with the guard out, the foe's weapon is told: the frames and the answers differ", async () => {
   const { res, got } = await twinArms({ leak: true });
   const told = (w) => w.raw.Pat.filter((m) => m.t === "models").at(-1).models.map((m) => m.ref);
+  assert.ok(told(res.plain.w).includes(ARMS.shaOf["maul-out"]) && !told(res.hidden.w).includes(ARMS.shaOf["maul-out"]), "and the shape in use goes with the item");
   assert.ok(told(res.plain.w).includes(ARMS.shaOf.maul) && !told(res.hidden.w).includes(ARMS.shaOf.maul) && told(res.hidden.w).includes(ARMS.shaOf.trident), "the models frames tell the two worlds apart");
   assert.notDeepEqual(res.diffs, []);
   assert.notDeepEqual(got.hidden, got.plain);
