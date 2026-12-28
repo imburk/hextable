@@ -1,0 +1,37 @@
+// #2254: the sea cave stops of the Cliff Keep playtest. Made-up creatures and maps; the pure parts are imported as they are, with the rules laid beside the client as ./shared.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { cpSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const dir = mkdtempSync(join(tmpdir(), 'cave-'));
+cpSync(join(root, 'client'), dir, { recursive: true });
+cpSync(join(root, 'rules', 'src'), join(dir, 'shared'), { recursive: true });
+const imp = (f) => import(pathToFileURL(join(dir, f)));
+const src = readFileSync(join(root, 'client', 'app.js'), 'utf8');
+
+const { sightHelp } = await imp('sightwords.js');
+const { SPELLS } = await imp('shared/content/index.js');
+
+const no = "Ora can't see Bim: Healing Word needs a creature the caster can see.";
+const healer = (spells, extra = {}) => ({ name: 'Ora', spells: ['healing-word', ...spells], ...extra });
+const dark = { settings: { sight: 'light' }, encounter: { round: 1 }, entities: {} };
+const said = (e, S = dark, dm = false) => sightHelp(no, { e, S, spells: SPELLS, dm }).slice(no.length);
+
+test('#2254: in a fight no spell that takes a minute is named, and the dark is said beside a touch spell', () => {
+  assert.equal(said(healer(['regenerate'])), ' Bring a light.');
+  assert.equal(said(healer(['regenerate', 'cure-wounds'])), ' Cure Wounds works by touch. Bring a light.');
+  assert.equal(said(healer(['regenerate']), { ...dark, encounter: null }), ' Regenerate works by touch. Bring a light.', 'out of a fight there is a minute');
+  assert.equal(said(healer(['cure-wounds']), { ...dark, settings: { sight: 'rooms' } }), ' Cure Wounds works by touch.', 'no light words where light is not the rule');
+});
+
+test('#2254: the DM is told in the DM\'s words, and nobody is told of a light where it would not help', () => {
+  assert.equal(said(healer(['regenerate']), dark, true), ' Give Ora a torch (DM tools).');
+  assert.equal(said(healer([], { light: { item: 'torch' } }), dark, true), ' Give Bim a torch (DM tools).', 'the caster has a light: the target is in the dark');
+  assert.equal(said(healer([], { cond: { blinded: true } })), '');
+  assert.equal(said(healer([]), { ...dark, entities: { b: { name: 'Bim', cond: { invisible: true } } } }), '');
+  assert.match(src, /sightHelp\(msg, \{ e: S\?\.entities\[selId\], S, spells: SPELLS, dm: isDM\(\) \}\)/);
+});

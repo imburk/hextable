@@ -892,7 +892,7 @@ const lookZ = () => { if (placeLook && (placeLook.sel !== selId || placeLook.fro
 // #1897: the aim of the hero whose turn it is, when the selection leaves that hero: the die (its ring is lit on that hero's turn) brings the selection back and arms it again, on the same turn only.
 let lostAim = null;       // { id, mode, stamp }
 // #1900: the engine's refusal for a spell that needs a creature the caster can see, with what would do (sightwords.js)
-const sightSay = (msg) => sightHelp(msg, { e: S?.entities[selId], S, spells: SPELLS });
+const sightSay = (msg) => sightHelp(msg, { e: S?.entities[selId], S, spells: SPELLS, dm: isDM() });
 const turnStamp = () => (S?.encounter ? `${S.encounter.round}:${S.encounter.turn}:${current(S)}` : '');
 function keepAim() {
   const e = S && selId ? S.entities[selId] : null;
