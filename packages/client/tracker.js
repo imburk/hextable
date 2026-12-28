@@ -212,6 +212,37 @@ export function asideWays(S) {
   return [rule, ...Object.keys(WAY_WORDS).filter((w) => w !== rule && SETTINGS.away.includes(w))];
 }
 
+// #2272: what the DM is asked about, and never more than asked: a hero whose player asked to step away (`breaks: 'ask'`), or whose link has been lost for `ms` in a fight. `link(e)` is the tracker's own
+// (linkdot.js). `see` returns the one to ask about now, { id, text } or null; `lost` holds those lost long enough, for their rows. `dismiss(id)` is "Not now": not asked again until the link is back or
+// the request is gone. It only reads: nothing is sent from here.
+export const lostWords = (name) => `${name}\u2019s connection is lost: step them aside?`;
+export function asideWatch() {
+  const since = new Map(), no = new Set(), lost = new Set();
+  let asks = null;
+  return {
+    lost,
+    see(S, { link = () => null, now = Date.now(), ms = 15000 } = {}) {
+      let out = null;
+      const still = new Set();
+      lost.clear();
+      for (const e of Object.values(S?.entities ?? {})) {
+        if (!canSetAside(S, e)) continue;
+        const asked = !!e.away?.asked, gone = link(e)?.state === 'lost';
+        if (gone) { still.add(e.id); if (!since.has(e.id)) since.set(e.id, now); }
+        if (asked) still.add(e.id);
+        if (e.away && !asked) continue;
+        if (gone && now - since.get(e.id) >= ms) lost.add(e.id);
+        if (!(asked || lost.has(e.id)) || no.has(e.id) || out) continue;
+        out = { id: e.id, text: asked ? `${shownName(S, e)} asks to step away.` : lostWords(shownName(S, e)) };
+      }
+      for (const id of [...since.keys()]) if (!still.has(id) || link(S.entities[id])?.state !== 'lost') since.delete(id);
+      for (const id of [...no]) if (!still.has(id)) no.delete(id);
+      return (asks = out);
+    },
+    dismiss(id = asks?.id) { if (id) no.add(id); },
+  };
+}
+
 // The lasting effects a row shows: the ones the creature casts or is under, as { id, name, conc, text, time } (`text`: the tag, with " 3r" or " until 06:00" left; `time`: `timeOffer`, for the DM's row).
 export function effectsOn(S, e, dm = false) {
   const enc = S.encounter;
@@ -223,7 +254,7 @@ export function effectsOn(S, e, dm = false) {
 
 // One row. `opts`: { dm, mine(e), ticked: Set, ask } . The same function draws every viewer's row; what differs is what the state holds.
 // `ask`: the id of the Concentration effect whose End waits for its confirm (#1958). `edit`: { id, on, val } for the effect whose Time editor is open, in the row of the creature `on` (#1977). The End and Time controls are the DM's alone.
-export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new Set(), link = () => null, ask = null, edit = null, skipAsked = null, aside = null } = {}) {       // `skipAsked`: the id of the creature whose Skip turn was tapped once and asks for the second tap (menu.md, Decision 3; #1809)
+export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new Set(), link = () => null, ask = null, edit = null, skipAsked = null, aside = null, lost = null } = {}) {       // `skipAsked`: the id of the creature whose Skip turn was tapped once and asks for the second tap (menu.md, Decision 3; #1809)
   if (item.unseen) return `<li class="tr-ghost${item.now ? ' now' : ''}" data-side="unseen"${item.now ? ' aria-current="step"' : ''}><span class="tr-init"></span><span class="tr-main"><span class="tr-name">Something moves unseen</span></span></li>`;
   const { e, now, init } = item, enc = S.encounter, nm = shownName(S, e);
   const full = !!e.abil && typeof e.maxHp === 'number', numbers = full && (mine(e) || e.side === 'party');
@@ -277,12 +308,13 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
     : canSetAside(S, e) ? `<button type="button" data-do="away" aria-expanded="${aside === e.id}" aria-label="Set aside: ${esc(nm)}">Set aside</button>${e.away?.asked ? `<button type="button" data-do="back" aria-label="Decline: ${esc(nm)} asks to step away">Decline</button>` : ''}` : '';
   const ways = step && aside === e.id && canSetAside(S, e) && (!e.away || e.away.asked)
     ? `<span class="tr-away" role="group" aria-label="What happens on ${esc(nm)}'s turns?">${asideWays(S).map((w, i) => `<button type="button" data-do="awayhow" data-how="${w}">${WAY_WORDS[w]}${i ? '' : ' (table rule)'}</button>`).join('')}<button type="button" data-do="awayno">Cancel</button></span>` : '';
+  const hint = step && lost?.has(e.id) && !e.away ? `<span class="tr-lost" role="status">${esc(lostWords(nm))}</span>` : '';
   return `<li data-id="${esc(e.id)}" data-side="${esc(e.side)}" class="${now ? 'now' : ''} ${out ? 'out' : ''}${e.bond && !item.carried ? ' tr-comp' : ''}${item.carried ? ' tr-carried' : ''}"${now ? ' aria-current="step"' : ''}>
       ${dm && typeof e.maxHp === 'number' ? `<input type="checkbox" class="tr-tick" aria-label="Select ${esc(nm)}" ${ticked.has(e.id) ? 'checked' : ''}>` : '<span class="tr-nobox"></span>'}
       <span class="tr-init">${init !== undefined ? init : ''}</span>
       <button type="button" class="tr-main" data-do="pick"><span class="tr-name">${now ? '<b class="tr-turn" aria-hidden="true">\u25B6</b>' : ''}${esc(nm)}${now ? '<span class="sr-only"> (current turn)</span>' : ''}${dm && link(e) ? `<span class="tr-link">${rowDotHTML(link(e).state, link(e).who ?? e.name, link(e).text)}</span>` : ''}</span>
         ${bar.show ? `<span class="tr-hp"><span class="bar${bar.notch ? ' notch' : ''}"><i style="width:${bar.frac * 100}%"></i></span><span>${esc(hp)}</span></span>` : ''}
-        ${tags.length || conds.length || fx.length || heldW ? `<span class="tr-tags">${[...tags, ...conds, ...fx].map((t) => `<span${t === LEAD_TAG ? ' class="tr-lead"' : t === ownWords ? ' class="tr-own"' : ''}>${t === ownWords ? DIE_ICON : ''}${esc(t)}</span>`).join('')}${heldW ? `<span class="tr-held">${esc(heldW)}</span>` : ''}</span>` : ''}${dm && !e.dead && countsText(e) ? `<span class="tr-leg">${esc(countsText(e))}</span>` : ''}</button>${ctl || step ? `<span class="tr-ctl">${step}${ctl}</span>` : ''}${ways}${fxRow}</li>`;
+        ${tags.length || conds.length || fx.length || heldW ? `<span class="tr-tags">${[...tags, ...conds, ...fx].map((t) => `<span${t === LEAD_TAG ? ' class="tr-lead"' : t === ownWords ? ' class="tr-own"' : ''}>${t === ownWords ? DIE_ICON : ''}${esc(t)}</span>`).join('')}${heldW ? `<span class="tr-held">${esc(heldW)}</span>` : ''}</span>` : ''}${dm && !e.dead && countsText(e) ? `<span class="tr-leg">${esc(countsText(e))}</span>` : ''}</button>${ctl || step ? `<span class="tr-ctl">${step}${ctl}</span>` : ''}${hint}${ways}${fxRow}</li>`;
 }
 
 // #2272: a player's own "I need a break" and "I'm back", over the list (nowhere near End turn): a line for each hero of theirs in the fight, saying what the table's `breaks` rule does with the press.
@@ -347,7 +379,7 @@ export function createTracker(ctx) {
     // The Time editor stays until Set was taken (the effect's time is no longer the one it opened with), Cancel, or the effect can no longer be retimed, so a Set the table dropped or the engine refused can be made again.
     if (edit) { const f = dm ? (S.effects || []).find((x) => x.id === edit.id) : null; if (!f || !timeOffer(S, f) || JSON.stringify(f.until) !== edit.until) edit = null; }
     const typing = edit && typeof document !== 'undefined' && document.activeElement?.classList?.contains('tr-time-n');      // a state update must not take the field from under the DM's thumb
-    const keep = list.scrollTop, opts = { dm, mine: ctx.mine, ticked, link: ctx.link, ask, edit, skipAsked: ctx.skipAsked?.() ?? null, aside };
+    const keep = list.scrollTop, opts = { dm, mine: ctx.mine, ticked, link: ctx.link, ask, edit, skipAsked: ctx.skipAsked?.() ?? null, aside, lost: ctx.lost?.() ?? null };
     list.innerHTML = rs.map((r) => rowHTML(S, r, opts)).join('') || '<li class="tr-empty">Nobody yet.</li>';
     list.scrollTop = keep;
     if (typing || edit?.focus) { const n = list.querySelector?.('.tr-time-n'); n?.focus?.(); if (edit?.focus) { n?.select?.(); edit.focus = false; } }      // a freshly opened editor takes the cursor (and the phone's keyboard), once

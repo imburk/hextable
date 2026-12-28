@@ -12,7 +12,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
-const { trackerRows, rowHTML, breakHTML, asideWays } = await load('tracker.js');
+const { trackerRows, rowHTML, breakHTML, asideWays, asideWatch } = await load('tracker.js');
 const { apply } = await load('shared/engine.js');
 const { newGame } = await load('shared/scenario.js');
 const { view } = await load('shared/view.js');
@@ -79,4 +79,25 @@ test("point 2: a player's break, under each of the table's rules, and I'm back",
   assert.deepEqual(buttons(mineBlock(dms)), [], "the DM's is not the player's to undo");
   assert.match(mineBlock(dms), /only the DM can bring them back/);
   assert.equal(breakHTML(newGame(7), { mine: () => true }), '', 'outside a fight there is nothing to step away from');
+});
+
+test('point 3: a link lost a while in a fight is asked about, never acted on; Not now holds until the link is back', () => {
+  const s = fight(), was = structuredClone(s), w = asideWatch();
+  let state = 'lost';
+  const see = (now) => w.see(s, { link: (e) => (e.id === 'fighter' ? { state } : null), now, ms: 15000 });
+  assert.equal(see(0), null, 'not yet a while');
+  assert.match(see(15000).text, /\u2019s connection is lost: step them aside\?$/);
+  assert.ok(w.lost.has('fighter'));
+  assert.match(row(s, 'fighter', { lost: w.lost }), /connection is lost: step them aside\?/);
+  assert.deepEqual(s, was, 'nothing was done');
+  w.dismiss('fighter');
+  assert.equal(see(20000), null);
+  assert.ok(w.lost.has('fighter'), 'the row still says it');
+  state = 'good'; assert.equal(see(21000), null); assert.equal(w.lost.size, 0);
+  state = 'lost'; see(22000); assert.equal(see(36000), null, 'the while is counted again'); assert.equal(see(37000).id, 'fighter');
+  ok(apply(s, { type: 'stepAway', actor: 'fighter' }, DM));
+  assert.equal(see(60000), null, 'already aside');
+  const asked = fight({ breaks: 'ask' });
+  ok(apply(asked, { type: 'stepAway', actor: 'fighter' }, PAT));
+  assert.match(asideWatch().see(asked).text, /asks to step away\.$/);
 });
