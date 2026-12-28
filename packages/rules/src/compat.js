@@ -610,13 +610,14 @@ export function leavingCopy(came, creature, ticks) {
   return { ok: !problems.length, problems, sheet, coins, xp: (ticks.level ? creature.xp : came.xp) ?? 0, stayed: stays.filter((x) => x.pack).map((x) => x.pack) };
 }
 // What of a file was stood in for when it was admitted (the playing copy), for the file it goes home in: the subclass or species a table did not have.
-export function standInsMade(filed, played, parked = []) {
-  const out = [], said = (kind, id) => standInName(parked.find((p) => p.kind === kind && p.id === id)?.name ?? id);
+export function standInsMade(file, played) {
+  const filed = file.sheet, carried = Object.values(file.homebrew?.bundle ?? {}).flat();
+  const out = [], said = (id) => standInName(carried.find((e) => e.id === id)?.name ?? id);
   for (const h of holders(played)) {
     const was = holders(filed).find((x) => x.class === h.class);
-    if (was?.subclass && h.subclass && was.subclass !== h.subclass) out.push({ what: 'subclass', name: said('subclass', was.subclass), id: h.subclass, class: h.class });
+    if (was?.subclass && h.subclass && was.subclass !== h.subclass) out.push({ what: 'subclass', name: said(was.subclass), id: h.subclass, class: h.class });
   }
   const a = filed.species?.id, z = played.species?.id;
-  if (a && a !== z) out.push({ what: 'species', name: said('species', a), ...(z && { id: z }) });
+  if (a && a !== z) out.push({ what: 'species', name: said(a), ...(z && { id: z }) });
   return out;
 }

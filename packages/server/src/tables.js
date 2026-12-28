@@ -1704,7 +1704,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const own = told(o).map((d) => { const u = copy.used?.find((x) => x.key === d.key); return u ? { ...d, detail: `${d.detail} You were admitted with ${u.name}.` } : d; });
         // What the send-off needs of the file it came in: its own homebrew, what was left aside and what was stood in for.
         const inNow = [...heroesIn(t.state).values()].find((e) => e.owner === m.id);
-        if (inNow) (t.came ??= {})[inNow.id] = { ...cameOf(inNow), file: o.file, parked: copy.parked.map(({ kind, id, name, coins }) => (kind === "coins" ? { kind, coins } : { kind, id, name })), standIns: standInsMade(o.file.sheet, copy.sheet, copy.parked) };
+        if (inNow) (t.came ??= {})[inNow.id] = { ...cameOf(inNow), file: o.file, parked: copy.parked.map(({ kind, id, name, coins }) => (kind === "coins" ? { kind, coins } : { kind, id, name })), standIns: standInsMade(o.file, copy.sheet) };
         // What of their own file was not brought in (coins and items held back at customs, things the table lacks): told to its owner alone.
         const parked = copy.parked.map(({ kind, name, coins }) => (kind === "coins" ? { kind, coins } : { kind, name }));
         delete m.offer;
