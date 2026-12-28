@@ -1317,7 +1317,7 @@ change. What was settled where the spec was silent, or where the game has moved 
 - **Homebrew.** Each carried piece has its reading and its Allow or Deny (deny by default). A missing homebrew thing is taken off or stood in for without the DM
   choosing it. A table's homebrew monsters are never counted as held, so a report does not tell that one exists.
 - **Admit** takes `coins` (the purse) and `standIns` (told to the DM by a `manual` note). The server's `admit` sends `ack: true` once `playingCopy` has passed.
-- **Not built:** letting an allowed piece in (the guest store; admitting with one allowed is refused); the verdict and the stand-in count in the `joined` entry
+- **Not built:** the verdict and the stand-in count in the `joined` entry
   (`chars.js` still writes `from: 'none'`, `adjusted: 0`, and the arriving file's blocks are not carried on); the file's `parked` and the stand-in mark in the
   sheet header; `take`; `takeaway` (P9); fork and raise; the DM's trust list; the client (P8).
 
@@ -1333,7 +1333,8 @@ change. What was settled where the spec was silent, or where the game has moved 
   What was ticked is forgotten when the report changes. The level range is set in the review when there is none. The DM can read a short sheet there (the server's
   summary carries it), and the player's card lists what was held back from their own file (`parked` in `offerResult`).
 - **Table settings** were already there (#757: `characters`, the level range). `takeaway` is P9 and the trust list P10.
-- **Not met.** A carried piece cannot be let in (no guest store), so there is no Allow and no "Allow all of this character's pieces". The file's own `parked` is not written (T491).
+- **Allow** (#2258, homebrew.md "Build notes: B8, the guest store"): each carried piece has Deny (chosen already) or Allow, linked pieces are tied on the screen, and
+  "Allow all of this character's pieces" only sets the screen. The file's own `parked` is not written (T491).
 
 **Since #2264.** The DM's summary carries `meter` (the server's verdict and how each block's levels were earned, or the file's `born` record when nothing is signed), and
 the review draws the level meter from it; no player is sent it. A seated player's "Bring a character" sends the whole file as `offer`, like a joining player's; the engine's

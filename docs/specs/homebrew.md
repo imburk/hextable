@@ -1756,7 +1756,23 @@ re-exports the old names, so no import moved.
   Allow. A "version" difference carries the reading of the table's own entry. `guestPacks(file, table, allow)` judges the bundle again and returns one pack
   document per pack id of the allowed pieces, with the companions' ids named apart. Deny is what `allow` does not tick: `playingCopy` then takes the piece off
   or stands in for it, and parks its name.
-- **Not built, so no table lets a piece in yet.** The offer and its messages are built (#2260: the reading and Allow or Deny are kept in the review). The review screen with its Deny, Allow and "Allow
-  all" (P8, `reviewchar.js`), both #757; the guest store on the table record, with its ceiling and its removal with the character; a companion kept out of the
-  DM's lists and `spawn`. The store must also settle that a table's own pack and a guest pack of one id cannot both go into one overlay (`overlayOf` refuses
-  "on the table twice"), and that a guest pack must not count among the DM's four.
+- **The rest** is in the next section.
+
+## Build notes: B8, the guest store and Allow (#2258)
+
+- **Where the store is.** In the table record's `packs` list, beside the table's own, each record marked `guest: { from, companions }` (`content/packs.js`): `from`
+  is the characters' names (a label, never a seat or a person), `companions` is `{ monster id: [entity ids of the characters it came with] }`. So it is saved,
+  restored, exported, opened again and journalled as packs are. One record per pack id, however many characters brought pieces of it. Ceiling: `GUEST_LIMITS`
+  (1 MB, 400 entries), apart from the four packs. `overlayOf` takes a table pack and a guest pack of one id; two entries of one id are still refused.
+- **Not in `state.packs`** (a departure from Decision 4): it names the table's own packs only, so the state's shape is as it was.
+- **Allow** is the accepting `offerResult` with `allow`. The server makes the report again, takes from the client only which rows are ticked, and builds the
+  packs from the offered file (`guestPacks`, `addGuests`). The store changes before the character is admitted and is put back if the admit is refused. With
+  Homebrew switched off, no piece can be let in.
+- **A table pack added afterwards** that holds an id of the store takes it (the table's version plays). A module whose pack shares an id with the store is refused.
+- **A companion is made by its master only.** The table server, not the engine, holds this: after any action, a creature newly made of a guest monster (or newly
+  in its form) that is neither a master nor bonded to one puts the whole action back (`madeByStranger`, homebrew.js; every apply at a table goes through it).
+  So `spawn`, staging, another character's cast, Wild Shape and Polymorph are all covered. One already made may be released, re-bonded or moved. The DM's spawn
+  list leaves guest monsters out. A second character whose file carries the same companion, byte for byte, is a master too.
+- **When the character leaves, its pieces stay.** Nothing is removed by itself (a departure from the default of question 12): an undo could bring back a sheet
+  that names them. The DM removes a characters' pack in Homebrew packs ("Brought by characters"), which is refused while anything in the game uses it. It is
+  removed whole, not piece by piece.

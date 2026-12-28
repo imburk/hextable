@@ -133,7 +133,7 @@ export function gateBundle(file) {
 }
 // The reading of the entry the table has under `id`, or null.
 function tableReading(id) {
-  for (const { id: pack, data } of installedPacks()) for (const [section, entries] of Object.entries(data)) {
+  for (const { id: pack, data } of installedPacks(true)) for (const [section, entries] of Object.entries(data)) {
     const e = Array.isArray(entries) ? entries.find((x) => x?.id === id) : undefined;
     if (e) return readEntry(section, e, { pack, strict: false });
   }

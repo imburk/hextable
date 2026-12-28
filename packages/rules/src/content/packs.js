@@ -146,7 +146,7 @@ export function vetPacks(list) {
   for (const [i, p] of list.entries()) {
     const at = `Pack ${i + 1}`;
     if (!p || typeof p !== 'object' || typeof p.hash !== 'string') { problems.push(`${at} is not a stored pack.`); continue; }
-    const r = loadPack(p.data);
+    const r = loadPack(p.data, { guest: !!p.guest });
     if (!r.ok) { problems.push(...r.problems.map((x) => `${p.id}: ${x}`)); continue; }
     let hash = null;
     try { hash = hashOf(p.data); } catch { /* not plain data: the hash below differs */ }
@@ -155,6 +155,8 @@ export function vetPacks(list) {
     else if (hash !== p.hash) problems.push(`${p.id}: its hash does not match its contents.`);
     else loaded.push(r.pack);
   }
+  const full = guestProblem(list.filter((p) => p?.guest));
+  if (full) problems.push(full);
   if (problems.length) return { ok: false, problems };
   try { return { ok: true, loaded, overlay: overlayOf(loaded) }; }
   catch (err) { return { ok: false, problems: err instanceof PackError ? err.problems : [`The packs could not be put together (${err.message}).`] }; }
@@ -254,9 +256,9 @@ export function cleanPacks(records) {
     records.forEach((p, i) => {
       const id = typeof p?.id === 'string' ? p.id.slice(0, 60) : `pack ${i + 1}`;
       const keys = p && typeof p === 'object' && !Array.isArray(p) ? Object.keys(p).sort().join() : '';
-      if (keys !== 'data,hash,id,version') return dropped.push({ id, reason: 'it is not a record of an id, a version, a hash and the pack' });
+      if (keys !== 'data,hash,id,version' && !(keys === 'data,guest,hash,id,version' && guestShape(p.guest))) return dropped.push({ id, reason: 'it is not a record of an id, a version, a hash and the pack' });
       const v = vetPacks([p]);
-      if (v.ok) good.push({ id: p.id, version: p.version, hash: p.hash, data: p.data });
+      if (v.ok) good.push({ id: p.id, version: p.version, hash: p.hash, data: p.data, ...(p.guest && { guest: p.guest }) });
       else dropped.push({ id, reason: v.problems.slice(0, 3).map((x) => String(x).slice(0, 200)).join('; ') });
     });
     const set = vetPacks(good);
@@ -316,4 +318,58 @@ export function addCarried(tablePacks, records, opts = {}) {
     added.push(v.record);
   }
   return { ok: true, packs: have, added, reused };
+}
+
+// ---------- the guest store (docs/specs/homebrew.md, Decision 4; B8) ----------
+// The homebrew the DM allowed from characters. It is kept beside the table's packs, in the same list, each record marked
+// `guest: { from: [character names], companions: { monster id: [entity ids of the characters it came with] } }`. A guest pack holds the pieces of one pack id.
+export const GUEST_LIMITS = Object.freeze({ bytes: 1024 * 1024, entries: 400 });   // across all characters, apart from the table's four packs
+const isRecordOfNames = (x) => Array.isArray(x) && x.length <= 100 && x.every((v) => typeof v === 'string' && v.length <= 60);
+const guestShape = (g) => plain(g) && Object.keys(g).sort().join() === 'companions,from' && isRecordOfNames(g.from) && plain(g.companions) && Object.values(g.companions).every(isRecordOfNames);
+const SECTIONS = (data) => Object.keys(data).filter((k) => Array.isArray(data[k]));
+export const entryIds = (data) => SECTIONS(data).flatMap((k) => data[k].map((e) => e.id));
+
+// The sentence a set of guest records is refused with for being too large, or null.
+export function guestProblem(records) {
+  const entries = records.reduce((n, p) => n + (plain(p.data) ? entryIds(p.data).length : 0), 0);
+  const size = records.reduce((n, p) => n + new TextEncoder().encode(JSON.stringify(p.data ?? null)).length, 0);
+  return entries > GUEST_LIMITS.entries || size > GUEST_LIMITS.bytes
+    ? `The table's store of characters' homebrew is full (${GUEST_LIMITS.bytes / (1024 * 1024)} MB, ${GUEST_LIMITS.entries} pieces for all characters).` : null;
+}
+const guestRecord = (data, guest) => ({ id: data.pack.id, version: data.pack.version, hash: hashOf(data), data, guest });
+
+// The table's records with the pieces one character brought (compat.js `guestPacks`: `packs`, `companions`) added to the store: { ok, packs, added: [pack ids] } or
+// { ok: false, problem }. An entry the store has already is left as it is. Nothing is changed in `records`. `from` is the character's name.
+export function addGuests(records, { packs = [], companions = [] }, from) {
+  let next = [...records];
+  const added = [];
+  for (const doc of packs) {
+    const cur = next.find((p) => p.guest && p.id === doc.pack.id);
+    if (cur && cur.enabled === false) return { ok: false, problem: `The characters' pack "${cur.id}" is switched off. Switch it on first, or deny these pieces.` };
+    const data = structuredClone(cur?.data ?? doc), have = new Set(entryIds(data));
+    if (cur) { data.pack.version = cur.version + 1; for (const k of SECTIONS(doc)) for (const e of doc[k]) if (!have.has(e.id)) (data[k] ??= []).push(e); }
+    const guest = structuredClone(cur?.guest ?? { from: [], companions: {} });
+    if (!guest.from.includes(from) && guest.from.length < 100) guest.from.push(String(from).slice(0, 60));
+    for (const id of companions) if (doc.monsters?.some((e) => e.id === id)) guest.companions[id] ??= [];
+    const rec = guestRecord(data, guest);
+    next = cur ? next.map((p) => (p === cur ? rec : p)) : [...next, rec];
+    added.push(rec.id);
+  }
+  const problem = guestProblem(next.filter((p) => p.guest));
+  if (problem) return { ok: false, problem };
+  const v = vetPacks(next.filter((p) => p.enabled === undefined || p.enabled !== false).map(({ enabled, ...p }) => p));
+  return v.ok ? { ok: true, packs: next, added } : { ok: false, problem: `These pieces cannot be let in: ${v.problems.slice(0, 2).join('; ')}` };
+}
+// A table's own entry takes the place of a guest entry of its id (the table's version plays): the store without the ids `taken`, a pack with nothing left
+// dropped. The records that lose nothing are the same objects.
+export function shadowGuests(records, taken) {
+  return records.flatMap((p) => {
+    if (!p.guest || !entryIds(p.data).some((id) => taken.has(id))) return [p];
+    const data = structuredClone(p.data), guest = structuredClone(p.guest);
+    for (const k of SECTIONS(data)) { data[k] = data[k].filter((e) => !taken.has(e.id)); if (!data[k].length) delete data[k]; }
+    if (!SECTIONS(data).length) return [];
+    for (const id of Object.keys(guest.companions)) if (taken.has(id)) delete guest.companions[id];
+    data.pack.version = p.version + 1;
+    return [{ ...guestRecord(data, guest), ...(p.enabled === false && { enabled: false }) }];
+  });
 }

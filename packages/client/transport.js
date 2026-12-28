@@ -1055,7 +1055,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   // Ask for past entries from the table's record: { types, since, limit }. The answer arrives on on.history.
   t.history = (query) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'history', ...query })); };
   // A pack's data, once, by its id (the table sends it unasked when a pack is added or updated). The answer arrives on on.packData.
-  t.packData = (id) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'packData', id })); };
+  t.packData = (id, guest) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'packData', id, ...(guest && { guest: true }) })); };
   // The DM's pack message: { t:'pack', op:'add'|'update', pack } or { t:'pack', op:'remove', id }. One at a time.
   t.packOp = (msg) => new Promise((resolve, reject) => {
     if (ws?.readyState !== 1) return reject({ error: 'Reconnecting to the table…' });
