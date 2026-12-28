@@ -446,6 +446,9 @@ module). The module's text, maps and pictures are kept beside the table, never i
 - **Export** of a table with modules: `state` has the delta of the map in play put in its module's record (as leaving it would), and
   `integrity: {modules: [{alias, id, version, hash, pictures: [sha256...]}], state: <SHA-256 of the exported state as JSON>}`; module
   pictures are not among `assets` (they are named by SHA-256). A table with no module is exported as before.
+  `integrity.shown: [{id, sha256}]` names each module picture the game refers to. A table opened from the file keeps those names, sends none
+  of them to anyone, and tells the DM which wait; adding the zip stores each picture under its name, only if the bytes have that hash
+  (`<assets>/<code>/awaited.json`).
 - `DELETE /assets/<code>/<id>` of a module's picture is refused with `409` (`That picture belongs to an adventure module of this table.`).
   `GET /assets/<code>` lists the files for play only.
 - Measured (#1525): an 88 MB module of 300 stored pictures unpacks and lints in about half a second in Node 22, the event loop never held

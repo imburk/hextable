@@ -36,7 +36,7 @@ import { diffMap, lintMap, MAP_LIMITS, mapDeltaShape, migrateMap } from "../../r
 import { isFolded, unfold, ROAD, TRAVEL_LIMITS } from "../../rules/src/places.js";
 import { SIZES } from "../../rules/src/content/sizes.js";
 import { LIMIT_MESSAGE } from "./limits.js";
-import { cleanLabel, dropDangling, readPictures, rewriteIds, sentences, weigh, worldPack } from "./table-import.js";
+import { cleanLabel, dropDangling, picturesNamed, readPictures, rewriteIds, sentences, waitingFor, weigh, withoutPictures, worldPack } from "./table-import.js";
 
 // A table's world as the server writes it beside the state: { id, version, hash, data, assets }, `data` the pack with its
 // pictures' bytes taken out (they are in the asset store) and `assets` the store's ids by the pack's picture keys.
@@ -695,17 +695,19 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // instructions of their own creatures' reactions. The costly part inside it,
   // what the party can see, is itself kept until something it depends on moves (rules vision.js).
   const shared = new WeakMap();
+  // A module's picture that has not arrived (a saved table opened here; table-import.js) is named in the game and sent to nobody.
+  const unseen = (t, v) => { const w = moduleAssets?.awaited?.(t.code); return w?.size ? withoutPictures(v, w) : v; };
   const forPlayers = (t) => {
     const had = shared.get(t);
     if (had && had.seq === (t.seq ?? 0) && had.state === t.state) return had;
-    const base = engine.playerView(t, t.state), out = { seq: t.seq ?? 0, state: t.state, base, snap: snapshot(base) };
+    const base = unseen(t, engine.playerView(t, t.state)), out = { seq: t.seq ?? 0, state: t.state, base, snap: snapshot(base) };
     shared.set(t, out);
     return out;
   };
   // The shared view made one player's: a creature of the party that carries a homebrew monster's block is theirs alone to be sent whole
   // (rules view.js, forViewer; #457). The shared base itself when nothing changes, which is every table with no such creature.
   const baseFor = (t, m) => engine.forViewer(t, forPlayers(t).base, t.state, { role: m.role, userId: m.id });
-  const stateFor = (t, m) => (m.role === "dm" ? { ...engine.view(t, t.state, { role: m.role, userId: m.id }), timeline: undefined }
+  const stateFor = (t, m) => unseen(t, m.role === "dm" ? { ...engine.view(t, t.state, { role: m.role, userId: m.id }), timeline: undefined }
     : { ...baseFor(t, m), ...engine.viewOwn(t, t.state, { role: m.role, userId: m.id }) });
   // What was sent, for the next difference: a player's is the shared one with their handouts, the shops shown to them, their
   // own creatures' standing instructions for reactions, and a reaction they are asked about (or
@@ -733,7 +735,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     for (const k of ["away", "watching", "waiting"]) if (state[k] !== undefined) places[k] = JSON.stringify(state[k]);
     return { ...snap, top: { ...snap.top, handouts: JSON.stringify(state.handouts), shops: JSON.stringify(state.shops), reactions: JSON.stringify(state.reactions), prompt: JSON.stringify(state.prompt), ...places } };
   };
-  const eventsFor = (t, m, events) => engine.viewEvents(t, events, t.state, { role: m.role, userId: m.id });
+  const eventsFor = (t, m, events) => unseen(t, engine.viewEvents(t, events, t.state, { role: m.role, userId: m.id }));
 
   // The DM's undo history is not part of the game state and is never sent to a player or put in an
   // export. It is saved beside the table (see exportHistory) so that it survives a restart.
@@ -838,7 +840,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const wanted = Array.isArray(types) ? types.filter((x) => typeof x === "string").slice(0, 20) : undefined;
     const from = typeof since === "number" && Number.isFinite(since) ? since : undefined;
     const all = engine.recall(t, t.state, { types: wanted?.length ? wanted : undefined, since: from, limit: Infinity }).filter((e) => !replaced(e));
-    return engine.viewEvents(t, all, t.state, { role: m.role, userId: m.id }).slice(-max);
+    return unseen(t, engine.viewEvents(t, all, t.state, { role: m.role, userId: m.id }).slice(-max));
   };
   // One fight's record, from its encounterStart to its encounterEnd (or to now, while it goes on), as
   // this member may see it: at most FIGHT_ENTRIES, from the start; `cut` says the rest was left out.
@@ -849,7 +851,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     let to = tl.findIndex((e, i) => i > from && e.type === "encounterEnd" && e.fight === fight);
     if (to < 0) to = tl.length - 1;
     const seen = engine.viewEvents(t, tl.slice(from, to + 1).filter((e) => !replaced(e)), t.state, { role: m.role, userId: m.id });
-    return { entries: seen.slice(0, FIGHT_ENTRIES), cut: seen.length > FIGHT_ENTRIES };
+    return { entries: unseen(t, seen.slice(0, FIGHT_ENTRIES)), cut: seen.length > FIGHT_ENTRIES };
   };
   // What a member is told of the table's packs (docs/specs/homebrew.md, Decision 5). `packs` is only the list, `[{ id, name, version, hash }]`,
   // so a `sync`, a sit-down or a let-in costs a few hundred bytes. The pack itself comes as `packData` for one pack: to every member let in
@@ -1959,7 +1961,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       const r = c.modules[alias], f = copies.get(alias);
       return { alias, id: r?.id, version: r?.version, hash: r?.hash, pictures: f ? Object.values(f.manifest.pictures ?? {}).map((l) => l?.sha256).filter((x) => typeof x === "string") : null };
     });
-    return { state, integrity: { modules, state: createHash("sha256").update(JSON.stringify(state)).digest("hex") } };
+    // `shown`: the module pictures the game names, by id and hash, so that the table that opens the file can take each back under its own name.
+    const shown = picturesNamed(state, moduleAssets?.held?.(t.code) ?? new Map());
+    return { state, integrity: { modules, ...(shown.length && { shown }), state: createHash("sha256").update(JSON.stringify(state)).digest("hex") } };
   }
 
   // The table joins a desk: the one given, or (none) a desk made for it alone, whose key is returned once. `host` and a saved table's opening both use it.
@@ -2094,9 +2098,17 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     }
     const idMap = new Map(Object.entries(stored.assets).map(([old, a]) => [old, a.id]));
     rewriteIds(state, idMap);
+    // A module's picture the game shows waits for the zip under the name it has: only bytes with its hash may take that name (assets.js). Not one of the names just made.
+    let waiting = [];
+    if (state.campaign?.order?.length && file.shown?.length && moduleAssets?.expect) {
+      const made = new Set(idMap.values());
+      waiting = picturesNamed(state, new Map(file.shown.map((p) => [p.id, p.sha256]))).filter((p) => !made.has(p.id));
+      if (waiting.length && !moduleAssets.expect(code, waiting)) waiting = [];
+    }
+    const awaitedIds = new Set(waiting.map((p) => p.id));
     // A picture the game names that the file did not hold (or this server did not keep) is a name of nothing: taken out and told, never left to point at an id of the file's choosing.
     const unheld = state.campaign?.order?.length ? "the file does not carry an adventure module's pictures; if it was one, add the zip and show it again" : "the file did not hold it";
-    for (const id of dropDangling(state, new Set(idMap.values()))) if (!left.some((l) => l.id === id)) left.push({ id, name: "a picture of the game", why: unheld });
+    for (const id of dropDangling(state, new Set([...idMap.values(), ...awaitedIds]))) if (!left.some((l) => l.id === id)) left.push({ id, name: "a picture of the game", why: unheld });
     if (loaded) {
       const ids = {}, assets = {};
       for (const [oldId, k] of Object.entries(loaded.wp.keys)) {
@@ -2130,7 +2142,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const c = campaignOf(t);
     // What each zip must be (Decision 11): title, edition and file.
     const modules = c ? c.order.filter((a) => c.modules[a]?.missing).map((a) => `${cleanLabel(c.modules[a]?.title, 60, a)} (edition ${Number(c.modules[a]?.version)}, file ${cleanLabel(fileCode(c.modules[a]?.hash), 8, "?")})`) : [];
-    const words = sentences({ from, savedOn: file.savedOn, code, left, skipped: file.skipped, modules, worldMissing, edited: file.edited, gone });
+    const words = sentences({ from, savedOn: file.savedOn, code, left, skipped: file.skipped, modules, waiting: waitingFor(state, awaitedIds), worldMissing, edited: file.edited, gone });
     return { status: 201, body: { code, token: m.token, userId: m.id, name: m.name, ...(enrolled?.deskKey && { deskKey: enrolled.deskKey }), from, savedOn: file.savedOn, ...(file.modelPack && { modelPack: file.modelPack }), ...words, left: left.slice(0, 20).map(({ name: n, why }) => ({ name: n, why })) } };
   }
 

@@ -4929,7 +4929,7 @@ async function runHostModule() {
     });
   } catch (err) { out = { ok: false, text: `${pick.title} could not be hosted: ${String(err?.message ?? err).slice(0, 200)}` }; }
   moduleWait = null; uncoverTable();
-  if (out.ok) { for (const a of pick.opening ?? []) T.send(a); if (pick.opening?.length) ADV.saidAloud(); keepHostLast(out.title); syncHost(); if (out.notes.length) toast(out.notes.join(' '), true, 12000); }
+  if (out.ok) { for (const a of pick.opening ?? []) T.send(a); if (pick.opening?.length) ADV.saidAloud(); keepHostLast(out.title); syncHost(); if (out.notes.length) toast(out.notes.map((n) => (/[.!?]$/.test(n) ? n : `${n}.`)).join(' '), true, 12000); }
   else toast(out.text, false, 15000);
 }
 // The Host choices lead with the module, always, as the filled button (#2039); once this device has hosted one the starter valley's button goes quiet. The valley and a saved table are still there, one tap each.

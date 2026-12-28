@@ -76,25 +76,33 @@ export function createModuleFiles({ dir }) {
 // `keep(code, list)`: list is [{ pid, bytes, sha256, name }]. A picture the table already holds, byte for byte (by SHA-256, this table's files only:
 // hostile case 29), is used again, so a new edition keeps only what changed. All or nothing: room is checked for the whole set first, and if one is
 // refused those this call stored are removed. -> { ok: true, ids: { pid: table id }, added: [ids], reused } | { ok: false, status, error }.
+// A picture the table waits for (a saved table opened here: assets.js `expect`) is stored under the id the game already names, so every
+// place that showed it shows it again.
 // `find(code, sha)`: the table's file with those bytes, for a lean copy's picture. `drop(code, ids)`: removes module pictures only (never a file for play).
 export function moduleAssets(store) {
   return {
     keep(code, list) {
       const assets = store(), ids = {}, added = [];
       let reused = 0, need = 0;
-      for (const p of list) if (!assets.findSha(code, p.sha256)) need += p.bytes.length;
+      const waiting = (sha) => [...assets.awaited(code)].filter(([, s]) => s === sha).map(([id]) => id);
+      for (const p of list) need += p.bytes.length * (waiting(p.sha256).length || (assets.findSha(code, p.sha256) ? 0 : 1));
       const room = assets.room(code, { room: "module" });
       if (need > room.bytes) return { ok: false, status: room.reason === "server" ? 507 : 413, error: room.reason === "server" ? "The server has no room left for this module's pictures. Ask whoever runs it." : `This module's new pictures are ${mb(need)}; the table has ${mb(room.bytes)} left for adventure modules' pictures.` };
       for (const p of list) {
-        const had = assets.findSha(code, p.sha256);
-        if (had) { ids[p.pid] = had; reused++; continue; }
-        const r = assets.put(code, Buffer.from(p.bytes.buffer, p.bytes.byteOffset, p.bytes.byteLength), { name: p.name, room: "module" });
-        if (!r.ok) { for (const id of added) assets.remove(code, id); return { ok: false, status: r.status, error: `pictures/${p.pid}: ${r.error}` }; }
-        added.push(r.record.id); ids[p.pid] = r.record.id;
+        const wanted = waiting(p.sha256), had = assets.findSha(code, p.sha256);
+        if (!wanted.length && had) { ids[p.pid] = had; reused++; continue; }
+        for (const id of wanted.length ? wanted : [undefined]) {
+          const r = assets.put(code, Buffer.from(p.bytes.buffer, p.bytes.byteOffset, p.bytes.byteLength), { name: p.name, room: "module", id });
+          if (!r.ok) { for (const x of added) assets.remove(code, x); return { ok: false, status: r.status, error: `pictures/${p.pid}: ${r.error}` }; }
+          added.push(r.record.id); ids[p.pid] ??= r.record.id;
+        }
       }
       return { ok: true, ids, added, reused };
     },
     find: (code, sha) => store().findSha(code, sha),
+    expect: (code, list) => store().expect(code, list),
+    awaited: (code) => store().awaited(code),
+    held: (code) => store().held(code),
     drop(code, ids) { const assets = store(); for (const id of ids) if (assets.get(code, id)?.record?.room === "module") assets.remove(code, id); },
   };
 }
