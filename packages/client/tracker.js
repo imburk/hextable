@@ -157,6 +157,15 @@ export function turnMine(S, { plays = () => false, dm = false, auto = true, byAI
   return !!(e.side === 'party' ? plays(e) && !byAI(e) : !(auto && byAI(e)));
 }
 
+// #2268: the monster whose turn it is, when these events end with a walk of its own (no later turn begun): a phone's view then looks at it where it ends (app.js `onShow`), which the look at
+// the turn's start, taken before the walk, leaves at the screen's edge or off it. `S` is the state as the picture shows it. Null otherwise, and for any of the party's.
+export function walkedFoe(S, events) {
+  const enc = S?.encounter, o = enc && !enc.between ? enc.order?.[enc.turn] : null, e = o && !o.someone ? S.entities?.[o.id] : null;
+  if (!e?.pos || e.side === 'party' || !events?.length) return null;
+  const at = events.findLastIndex((ev) => ev.type === 'moved' && ev.id === e.id);
+  return at >= 0 && at > events.findLastIndex((ev) => ev.type === 'turn' || ev.type === 'encounterStart') ? e.id : null;
+}
+
 // #1806: "your turn" alert. The id of the creature whose turn it is when the viewer must act for it, else null. `waits(e)` says whether this viewer is the one the table
 // waits on for e (a player's own hero; for the DM a monster the engine does not play by itself). Never a turn between turns, an unseen creature, or one that cannot act.
 export function yourTurnId(S, waits = () => false) {
