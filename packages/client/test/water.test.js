@@ -12,7 +12,7 @@ cpSync(join(here, '..', 'water.js'), join(tmp, 'water.js'));
 writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)).href);
-const { levelAt, toggle, feetOf, where, waterAction, stopAction, tideText, tideRows, levelOf, levelText, planText, waterBeside, besideWords, refusalWords } = await imp('water.js');
+const { levelAt, toggle, feetOf, where, waterAction, stopAction, tideText, tideRows, levelOf, levelText, planText, waterBeside, besideWords, refusalWords, tideNote } = await imp('water.js');
 
 const map = { id: 'm', levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: { '0,0': { t: 'stone' }, '1,0': { t: 'stone' } } }, { id: 'up', name: 'Upper', z: 10, tiles: { '1,0': { t: 'stone' } } }], regions: [] };
 const none = { level: null, cells: [], region: '' };
@@ -46,6 +46,13 @@ test('a running tide is said in words; one from another map waits', () => {
   assert.equal(tideText(t, map), 'T1: 2 cells on Ground, now at -5 ft, +5 ft each round to 5 ft');
   assert.deepEqual(tideRows({ map, tides: [t, { ...t, id: 'T2', map: 'other', by: -5 }] }).map((r) => [r.id, r.waits]), [['T1', false], ['T2', true]]);
   assert.deepEqual(tideRows({ map }), []);
+});
+test('a tide listed outside a fight says it moves again in the next fight on its map (#2265)', () => {
+  const t = { id: 'T1', map: 'm', level: 'ground', cells: ['0,0'], by: 5, to: 5, at: -5 };
+  assert.equal(tideNote(t, { map }), 'No fight now: it moves again in the next fight on this map.');
+  assert.equal(tideNote(t, { map, encounter: { round: 2 } }), '');
+  assert.equal(tideNote({ ...t, map: 'other' }, { map, encounter: { round: 2 } }), 'Waiting, on another map: it moves again in the next fight on that map.');
+  assert.equal(tideRows({ map, tides: [t] })[0].note, tideNote(t, { map }));
 });
 
 test('the actions the buttons build are ones the engine takes: raise, a tide, stop', async () => {

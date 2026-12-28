@@ -35,8 +35,9 @@ export const tideText = (t, map) => {
   const lvl = map?.levels?.find((l) => l.id === t.level)?.name ?? t.level;
   return `${t.id}: ${t.cells.length} cell${t.cells.length === 1 ? '' : 's'} on ${lvl}, now at ${t.at} ft, ${sgn(t.by)} ft each round to ${t.to} ft`;
 };
-// The tides to list: those set on the map in play (the others wait, and are said so).
-export const tideRows = (S) => (S?.tides ?? []).map((t) => ({ id: t.id, text: tideText(t, S.map), waits: t.map !== S.map?.id }));
+// The tides to list, each with why it is not moving now (`note`, '' in a fight on its own map): one on another map waits for that map, and outside a fight every one waits for the next (#2265).
+export const tideNote = (t, S) => (t.map !== S.map?.id ? 'Waiting, on another map: it moves again in the next fight on that map.' : S.encounter ? '' : 'No fight now: it moves again in the next fight on this map.');
+export const tideRows = (S) => (S?.tides ?? []).map((t) => ({ id: t.id, text: tideText(t, S.map), waits: t.map !== S.map?.id, note: tideNote(t, S) }));
 
 // Where the chosen cells stand now, read as the engine reads them for a tide with no start height (rules tides.js `waterChange`): `floor` is their lowest floor and `high` their highest,
 // `water` the highest water standing on them (null: none), `start` where such a tide begins (the water, else the lowest floor). -> null when nothing on the map is chosen.
@@ -283,7 +284,7 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
       clearBtn.disabled = !n && !picking;
       explain(S);
       const rows = tideRows(S);
-      tides.replaceChildren(...(rows.length ? rows.map((t) => mk('div', { className: 'req', id: `water-tide-${t.id}` }, mk('span', { textContent: t.text + (t.waits ? ' (waiting: another map)' : '') }),
+      tides.replaceChildren(...(rows.length ? rows.map((t) => mk('div', { className: 'req', id: `water-tide-${t.id}` }, mk('span', { textContent: t.text }, ...(t.note ? [mk('small', { textContent: t.note })] : [])),
         mk('button', { type: 'button', textContent: 'Stop', className: 'water-stop', ariaLabel: `Stop tide ${t.id}` }))) : [mk('p', { className: 'note', textContent: 'No tide is running.' })]));
       tides.querySelectorAll('.water-stop').forEach((b, i) => { b.dataset.stop = rows[i].id; });
     },
