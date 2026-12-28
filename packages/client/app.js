@@ -3837,7 +3837,7 @@ function popAct(action, reply) {
 }
 const POP = createPopOwner({ ui: popUi, known: (type) => ACTION_TYPES.includes(type), act: popAct, told: (words) => toast(words, true, 6000),
   log: () => LV.shared(), older: (fight) => LV.open(fight),
-  packs: () => (PK.store.info().off ? [] : PK.store.list().filter((p) => p.doc && !p.off).map((p) => p.doc)),
+  packs: () => PK.store.lent(),
   focus: (id, sheet) => { if (!S?.entities[id]) return; if (sheet) TRACKER.openSheet(id); else TRACKER.pick(id); window.focus(); } });
 // The Log section's own buttons (the turn order's is in its head, tracker.js): not offered on a phone (Decision 7), and shown or hidden as the window crosses that width.
 for (const b of $('log-pops').querySelectorAll('[data-pop]')) b.onclick = () => POP.open(b.dataset.pop);

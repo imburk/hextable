@@ -131,6 +131,8 @@ export function createPackStore({ ask, changed = () => {}, isDM = () => false, n
     // The table's own packs; `guests` are the ones characters brought (homebrew.md, B8), which nobody adds to or counts among the four.
     list: () => list.filter((p) => !p.guest).map((p) => ({ ...p, doc: built.get(p.hash)?.doc ?? null, trouble: trouble.get(p.hash) ?? null })),
     guests: () => list.filter((p) => p.guest).map((p) => ({ ...p, doc: built.get(p.hash)?.doc ?? null, trouble: trouble.get(p.hash) ?? null })),
+    // What a pop-out window is lent (popout-panels.js `installPacks`): every document in the game, a characters' one marked, for its id may be a table pack's too.
+    lent: () => (info.off ? [] : list.filter((p) => !p.off && built.has(p.hash)).map((p) => (p.guest ? { guest: true, doc: built.get(p.hash).doc } : built.get(p.hash).doc))),
     info: () => info,
     docOf: (id) => { const p = list.find((x) => x.id === id && !x.guest); return (p && built.get(p.hash)?.doc) ?? null; },
     // Which pack an entry id belongs to ("hb-<pack id>-..."), by the packs the page holds.

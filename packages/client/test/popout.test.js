@@ -18,6 +18,7 @@ const panels = await imp('popout-panels.js');
 const { apply } = await imp('shared/engine.js');
 const { view } = await imp('shared/view.js');
 const { newGame } = await imp('shared/scenario.js');
+const { CONTENT } = await imp('shared/content/index.js');
 
 function fakeBC() {
   const all = [];
@@ -275,4 +276,13 @@ test('a pop-out imports no transport, app or renderer, and none of its files nam
   const html = src('index.html');
   assert.match(html, /<script type="module" src="\.\/popout\.js"><\/script>/);
   assert.doesNotMatch(html, /src="\.\/app\.js"/);
+});
+
+test('a guest pack is lent with its mark, so it sits beside the table\'s own pack of that id', () => {
+  const own = JSON.parse(readFileSync(join(here, '../../rules/test/fixtures/sample-pack.json'), 'utf8'));
+  const guest = { ...structuredClone(own), spells: [{ ...structuredClone(own.spells[0]), id: 'hb-sample-guest-dart', name: 'Guest Dart' }] };
+  for (const k of Object.keys(guest)) if (Array.isArray(guest[k]) && k !== 'spells') delete guest[k];
+  panels.installPacks([own, { guest: true, doc: guest }]);
+  assert.equal(CONTENT.spells['hb-sample-guest-dart']?.name, 'Guest Dart');
+  panels.installPacks([]);
 });

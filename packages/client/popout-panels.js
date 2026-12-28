@@ -13,11 +13,11 @@ import { initSpellCards } from './spellcard.js';
 import { classTitle } from './buildsheet.js';
 import { clockText } from './shared/engine.js';
 import { THEMES } from './themes.js';
-import { overlayOf, install, uninstall } from './shared/content/registry.js';
+import { loadPack, overlayOf, install, uninstall } from './shared/content/registry.js';
 
 export { THEMES };
 
-// The table's homebrew, so a homebrew creature or spell shows by name. The documents are the ones the owner holds.
+// The table's homebrew, so a homebrew creature or spell shows by name. The documents are the ones the owner holds; a characters' one comes as `{ guest: true, doc }`.
 let overlay = null, held = '';
 export function installPacks(docs) {
   const key = JSON.stringify(docs ?? []);
@@ -26,7 +26,7 @@ export function installPacks(docs) {
   try {
     if (overlay) uninstall(overlay);
     overlay = null;
-    if (docs?.length) { const next = overlayOf(docs); install(next); overlay = next; }
+    if (docs?.length) { const next = overlayOf(docs.map((d) => (d?.guest ? loadPack(d.doc, { guest: true }).pack ?? d.doc : d))); install(next); overlay = next; }
   } catch (err) { console.warn(`pop-out: the table's packs were not used: ${err.message}`); }
 }
 

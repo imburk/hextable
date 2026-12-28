@@ -21,7 +21,7 @@ import { newGame } from "../../rules/src/scenario.js";
 import { forViewer as rawForViewer, playerView as rawPlayerView, view as rawView, viewEvents as rawViewEvents, viewOwn as rawViewOwn } from "../../rules/src/view.js";
 import { CARRY_KINDS, entryHash, HOMEBREW_CARRY, parseCharacterFile } from "../../rules/src/characterfile.js";
 import { compat, gateBundle, guestPacks, playingCopy } from "../../rules/src/compat.js";
-import { madeByStranger, madeOf } from "../../rules/src/homebrew.js";
+import { madeByStranger, mastersIn, madeOf } from "../../rules/src/homebrew.js";
 import { classesOf, levelOf } from "../../rules/src/derive.js";
 import { charactersRule } from "../../rules/src/engine/characters.js";
 import { pack as SRD } from "../../rules/src/content/srd52/pack.js";
@@ -182,12 +182,8 @@ function usedBy(t, pack) {
   const ids = new Set(pack.guest ? entryIds(pack.data) : t.packs.filter((p) => p.guest).flatMap((p) => entryIds(p.data)));
   return usesIn(t.state, (x) => (pack.guest ? ids.has(x) : x.startsWith(`hb-${pack.id}-`) && !ids.has(x)));
 }
-// Every monster of the guest store is a character's companion: { monster id: [the entity ids of the characters it came with] }, or null when there is none.
-function mastersOf(t) {
-  let out = null;
-  for (const p of t.packs ?? []) if (p.guest) for (const e of p.data?.monsters ?? []) (out ??= {})[e.id] = p.guest.companions[e.id] ?? [];
-  return out;
-}
+// Every monster of the guest store is a character's companion: who the masters of each are is in the game state (homebrew.js `mastersIn`).
+const guestMonsters = (packs) => (packs ?? []).flatMap((p) => (p.guest ? (p.data?.monsters ?? []).map((e) => e.id) : []));
 const switched = (p, on) => { const { enabled, ...rest } = p; return on ? rest : { ...rest, enabled: false }; };
 // The stored packs of a file, checked by the rules as uploaded ones are: the switch is set aside while they are checked and put back on
 // those that pass (the rules know a record of four fields).
@@ -341,9 +337,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     apply: (t, state, action, ctx, lent) => scoped(t, () => {
       const run = () => { crashTest?.(action); return rawApply(state, action, ctx); };
       // A companion a character brought is made by that character alone, whatever made it (homebrew.md, Decision 4): an action that did is put back whole.
-      const masters = mastersOf(t), had = masters && madeOf(state, masters), was = masters && mark(state);
+      const theirs = guestMonsters(t.packs), masters = mastersIn(state, theirs), had = masters && madeOf(state, masters), was = masters && mark(state);
       const res = lent ? usingBeside(lent, run) : run();
-      if (!masters || !res.ok || !madeByStranger(state, masters, had)) return res;
+      if (!masters || !res.ok || !madeByStranger(state, mastersIn(state, theirs), had)) return res;      // the masters as they are after the action
       putBack(state, was);
       return { ok: false, error: "That creature came with a character: only that character can bring it.", events: [] };
     }),
@@ -1002,7 +998,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // use. The summary is sent again when either changes.
   const offersTold = new WeakMap();
   const heroesOf = (t) => Object.values(t.state.entities).filter((e) => e.kind === "pc");
-  const offersSig = (t) => JSON.stringify([heroesOf(t).map((e) => [e.name, e.owner ?? null]), inUsePacks(t).map((p) => p.hash)]);
+  const offersSig = (t) => JSON.stringify([heroesOf(t).map((e) => [e.name, e.owner ?? null]), inUsePacks(t).map((p) => p.hash), (t.packs ?? []).filter((p) => !packOn(p)).map((p) => p.hash)]);      // the switched-off ones too: they bar an Allow
   const retellOffers = (t) => { letGo(t); if (t.members.some((m) => m.offer) && offersTold.get(t) !== offersSig(t)) lobby(t, true); };
   const hasHero = (t, m) => heroesOf(t).some((e) => e.owner === m.id);
   // An offer whose owner has a hero some other way (a claim from the pick list, the DM's gift, an undo) is let go, its place freed and its owner told why.
@@ -1064,7 +1060,17 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       try { report = compat(o.file, tableSide(t, o)); } catch { report = [{ key: "sheet:0", kind: "sheet", what: "The sheet", detail: "It could not be checked.", can: ["refuse"] }]; }
       dmReports.set(o, (had = { key, report }));
     }
-    return had.report.map((d) => ({ ...d, ...choiceOf(o, d) }));
+    // No Allow for an id a switched-off pack holds: the two could never be on together.
+    const off = new Map(), use = inUsePacks(t);
+    for (const p of t.packs) if (!use.includes(p)) for (const id of entryIds(p.data)) off.set(id, p.data.pack.name);
+    const shut = (d) => {
+      const name = d.can.includes("allow") ? off.get(pieceId(d)) : undefined;
+      if (name === undefined) return d;
+      const why = t.homebrew === false ? "Homebrew is switched off at this table" : `It is in the pack "${name}", which is switched off at this table`;
+      const lead = d.kind === "missing" ? "Not in this table's rules." : "Homebrew the file carries for this character.";
+      return { ...d, can: d.can.filter((c) => c !== "allow"), detail: `${lead} ${why}, so it cannot be allowed. Switch it on in Homebrew packs to have the table's version play.` };
+    };
+    return had.report.map(shut).map((d) => ({ ...d, ...choiceOf(o, d) }));
   }
   // What its owner is told: only things from their own file, weighed against the SRD alone. Never call this with a table's homebrew lent. No table setting, so no
   // table rule, level range or tick; and nothing of what the history check said of the sheet, which was made with the table's content.
@@ -1101,14 +1107,11 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       return r.ok ? { packs: r.packs, added: r.added, keys } : { problem: r.problem };
     });
   }
-  // The character just admitted is a master of every guest companion its file carries, byte for byte: allowed now, or already let in from another file.
-  function takeCompanions(t, file, hero) {
-    const theirs = gateBundle(file).filter((x) => x.ok && x.kind === "companion");
-    for (const p of t.packs) if (p.guest) for (const e of p.data.monsters ?? []) {
-      if (!theirs.some((x) => x.id === e.id && x.hash === entryHash(e))) continue;
-      const ids = (p.guest.companions[e.id] ??= []);
-      if (!ids.includes(hero)) ids.push(hero);
-    }
+  // The guest companions a character is a master of: every one its file carries by id, where the store's entry of that id plays. It need not be byte for byte
+  // the store's: the table's version plays, for them too.
+  function broughtBy(t, file) {
+    const theirs = new Set(gateBundle(file).filter((x) => x.ok && x.kind === "companion").map((x) => x.id));
+    return guestMonsters(inUsePacks(t)).filter((id) => theirs.has(id));
   }
   const takesOffers = (t) => charactersRule(t.state) !== "new";
   // A player's frame holds a whole character file only while the table takes them (index.js, `frameMax`).
@@ -1541,11 +1544,13 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (!m) return error("Nothing has been offered by that player.");
         const o = m.offer;
         if (msg.file !== entryHash(o.file)) { lobby(t, true); return error("That player has offered another character since. Read the new one and answer again."); }
+        let ticked = null;
         if (msg.allow !== undefined) {
           const can = withPacks(t, () => reportOf(t, o)).filter((d) => d.can.includes("allow")).map((d) => d.key);
-          if (!Array.isArray(msg.allow) || !msg.allow.every((k) => can.includes(k))) return error("Allow names pieces this character carries.");
-          o.allow = [...new Set(msg.allow)];
+          if (!Array.isArray(msg.allow) || !msg.allow.every((k) => can.includes(k))) { lobby(t, true); return error("Allow names pieces this character carries."); }
+          ticked = [...new Set(msg.allow)];
         }
+        if (ticked && msg.ok !== true) o.allow = ticked;      // kept for the review; an Accept stores it only when the character is in
         const note = typeof msg.note === "string" ? msg.note.trim().slice(0, 80) : "";
         if (msg.ok === undefined) { save(t); tell(m, waiting(m)); return lobby(t, true); }
         if (msg.ok !== true) {
@@ -1557,12 +1562,15 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         }
         if (!takesOffers(t)) return error("This table is set to new characters only.");
         // The allowed pieces join the list before the character does, so its sheet is made and admitted with them; a refusal takes them out again.
+        // An Accept lets in exactly what its own message ticks: what was ticked before counts for nothing, and no `allow` means none.
+        const kept = o.allow;
+        o.allow = ticked ?? [];
         const plan = o.allow.length ? guestPlan(t, o) : null;
-        if (plan?.problem) return error(plan.problem);
+        if (plan?.problem) { o.allow = kept; return error(plan.problem); }
         const had = t.packs, before = plan && packsSeen(t);
         if (plan) { t.packs = plan.packs; o.allow = plan.keys; }
         let done = false;
-        try { done = scoped(t, () => admitOffer(msg, t, m, o, note, plan, before)); } finally { if (!done) t.packs = had; }
+        try { done = scoped(t, () => admitOffer(msg, t, m, o, note, plan, before)); } finally { if (!done) { t.packs = had; o.allow = kept; } }
         if (!done) lobby(t, true);      // the DM is sent the offers as they stand
       },
     };
@@ -1576,7 +1584,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const copy = playingCopy(o.file, tableSide(t, o), { choices, coins: msg.coins, hold: msg.hold });
         // A choice that no longer fits: the DM is sent the offers as they stand, then told in words.
         if (!copy.ok) { error(copy.problems.slice(0, 3).join(" ").slice(0, 600)); return false; }
-        const action = { type: "admit", user: m.id, userName: m.name, sheet: copy.sheet, ack: true, coins: copy.coins,
+        const theirs = broughtBy(t, o.file);
+        const action = { type: "admit", user: m.id, userName: m.name, sheet: copy.sheet, ack: true, coins: copy.coins, ...(theirs.length && { companions: theirs }),
           standIns: copy.adjustments.slice(0, 60).map((a) => `${a.what}: ${a.from} to ${a.to}. ${a.why}`.slice(0, 300)) };
         dropEngineOffer(t, m);      // in a game saved with both, before this server took the older one off
         // As `act` does for any action; the server built this one, so the cap on a client's action does not apply to it.
@@ -1586,8 +1595,6 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         try { res = engine.apply(t, t.state, action, { role: me.role, userId: me.id }); }
         catch (err) { putBack(t.state, was); crashed(t.code, "admit", me.role, err, { table: t, me, action }); error("The table couldn't make sense of that character."); return false; }
         if (!res.ok) { error(res.error); return false; }
-        const hero = Object.values(t.state.entities).find((e) => e.kind === "pc" && e.owner === m.id);
-        if (hero) takeCompanions(t, o.file, hero.id);
         noteAccepted(t, action, res.events, { was, at, step: true });
         journal.accepted(ticket, { role: me.role, uid: me.id, action });
         // Now that they are in, the owner is told which of the table's own pieces took a stand-in's place (#2267).

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { characterFile, entryHash } from "../../rules/src/characterfile.js";
 import { PREGEN_SHEETS } from "../../rules/src/content/index.js";
 import { createTables } from "../src/tables.js";
+import { cleanPacks } from "../../rules/src/content/packs.js";
 import { twin } from "./twin.js";
 
 const fixture = (n) => JSON.parse(readFileSync(new URL(`../../rules/test/fixtures/${n}.json`, import.meta.url), "utf8"));
@@ -92,7 +93,7 @@ test("a companion is made by the character it came with, and by nothing else", (
   const w = world(), pat = w.join("Pat"), lee = w.join("Lee");
   assert.equal(w.admit(pat, file("Kerrin", [CALL.id], [CALL], [HOUND]), keys(CALL.id, HOUND.id)), undefined);
   const kerrin = w.hero("Kerrin");
-  assert.deepEqual(w.t.packs[0].guest.companions, { [HOUND.id]: [kerrin.id] });
+  assert.deepEqual([w.t.state.brought, w.t.packs[0].guest.companions], [{ [kerrin.id]: [HOUND.id] }, { [HOUND.id]: [] }]);
   // A free cell near a hero, found by placing an SRD creature there and taking it back.
   const free = (e) => [2, -2, 3, -3, 1, -1].map((d) => ({ q: e.pos.q + d, r: e.pos.r })).find((x) => {
     if (w.act(w.dm, { type: "spawn", monster: "goblin-warrior", at: x })) return false;
@@ -157,3 +158,77 @@ for (const [name, plain, hidden] of [
     }, () => {});
   });
 }
+
+// ---------- the review's findings (#2258) ----------
+const rowOf = (w, id) => w.dm.last("lobby").offers[0].report.find((d) => d.key === `spell:${id}` || d.key === `piece:${id}`);
+const offer = (p, f) => { p.say({ t: "offer", character: f }); };
+// A free cell near a hero, found by placing an SRD creature there and taking it back.
+const freeBy = (w, e) => [2, -2, 3, -3, 1, -1, 4, -4].map((d) => ({ q: e.pos.q + d, r: e.pos.r })).find((x) => {
+  if (w.act(w.dm, { type: "spawn", monster: "goblin-warrior", at: x })) return false;
+  w.dm.say({ t: "undo" });
+  return true;
+});
+const calls = (w, c, hero) => w.act(c, { type: "cast", actor: hero.id, spell: CALL.id, summon: { at: [freeBy(w, hero)] } });
+
+test("an id of a switched-off pack is offered no Allow, and the pack can be switched on again", () => {
+  for (const mine of [DART, { ...structuredClone(DART), range: 30 }]) {
+    const w = world(), pat = w.join("Pat");
+    w.dm.say({ t: "pack", op: "add", pack: SAMPLE });
+    w.dm.say({ t: "pack", op: "switch", id: "sample", on: false });
+    const f = file("Kerrin", [mine.id], [mine]);
+    offer(pat, f);
+    const row = rowOf(w, DART.id);
+    assert.equal(row.can.includes("allow"), false);
+    assert.match(row.detail, /switched off/);
+    assert.match(w.error(w.dm, { t: "offerResult", userId: pat.id, file: named(f), ok: true, ack: true, allow: keys(DART.id) }), /Allow names pieces/);
+    assert.equal(w.error(w.dm, { t: "offerResult", userId: pat.id, file: named(f), ok: true, ack: true, allow: [] }), undefined);
+    assert.equal(w.error(w.dm, { t: "pack", op: "switch", id: "sample", on: true }), undefined);
+    assert.equal(w.t.packs.length, 1);
+  }
+});
+
+test("an Accept lets in exactly what it ticks: a refused one stores nothing, and no allow means none", () => {
+  const w = world(), pat = w.join("Pat"), f = file("Kerrin", [DART.id], [DART]), answer = { t: "offerResult", file: named(f), ok: true, ack: true };
+  offer(pat, f);
+  w.act(w.dm, { type: "setting", key: "level", value: { min: 1, max: 3 } });
+  assert.ok(w.error(w.dm, { ...answer, userId: pat.id, allow: keys(DART.id) }), "level 5 is above the range");
+  w.act(w.dm, { type: "setting", key: "level", value: { min: 1, max: 5 } });
+  assert.equal(rowOf(w, DART.id).choice, "deny", "the refused Accept stored no Allow");
+  w.dm.say({ t: "offerResult", userId: pat.id, file: named(f), allow: keys(DART.id) });      // the choice is kept, no answer
+  assert.equal(w.error(w.dm, { ...answer, userId: pat.id }), undefined);
+  assert.deepEqual([w.t.packs.length, spellsOf(w.hero("Kerrin")).includes(DART.id)], [0, false]);
+});
+
+test("a companion's master is marked in the game: an undo takes the mark back with the hero", () => {
+  const w = world(), pat = w.join("Pat"), lee = w.join("Lee"), max = w.join("Max");
+  assert.equal(w.admit(pat, file("Kerrin", [CALL.id], [CALL], [HOUND]), keys(CALL.id, HOUND.id)), undefined);
+  assert.equal(w.admit(lee, file("Odo", [CALL.id], [CALL], [HOUND], "d")), undefined);
+  const odo = w.hero("Odo").id;
+  w.dm.say({ t: "undo" });
+  assert.equal(w.admit(max, file("Vex", [CALL.id], [CALL], [], "e")), undefined);
+  const vex = w.hero("Vex");
+  assert.equal(vex.id, odo, "the undo gave the id out again");
+  assert.match(calls(w, max, vex), /came with a character/);
+  assert.equal(calls(w, pat, w.hero("Kerrin")), undefined);
+  // The mark is the DM's: it is saved and exported with the game, and no player is sent it.
+  w.dm.say({ t: "export" });
+  assert.deepEqual(w.dm.last("export").table.state.brought, { [w.hero("Kerrin").id]: [HOUND.id] });
+  for (const c of [pat, lee, max]) assert.equal(JSON.stringify(c.got).includes('"brought"'), false);
+});
+
+test("a character whose companion differs by a byte summons the table's version", () => {
+  const w = world(), pat = w.join("Pat"), lee = w.join("Lee");
+  assert.equal(w.admit(pat, file("Kerrin", [CALL.id], [CALL], [HOUND]), keys(CALL.id, HOUND.id)), undefined);
+  assert.equal(w.admit(lee, file("Odo", [CALL.id], [CALL], [{ ...HOUND, hp: HOUND.hp + 1 }], "d")), undefined);
+  assert.equal(calls(w, lee, w.hero("Odo")), undefined);
+  assert.equal(Object.values(w.t.state.entities).find((e) => e.tpl === HOUND.id)?.maxHp, HOUND.hp);
+});
+
+test("more than 100 characters can have brought one companion, and the store still loads", () => {
+  const w = world(), pat = w.join("Pat"), f = file("Kerrin", [CALL.id], [CALL], [HOUND]);
+  for (let i = 0; i < 101; i++) {
+    assert.equal(w.admit(pat, f, i ? [] : keys(CALL.id, HOUND.id)), undefined, `admit ${i}`);
+    assert.equal(w.act(w.dm, { type: "remove", actor: w.hero("Kerrin").id }), undefined, `remove ${i}`);
+  }
+  assert.deepEqual(cleanPacks(JSON.parse(JSON.stringify(w.t.packs))).dropped, []);
+});

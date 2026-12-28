@@ -253,3 +253,21 @@ test('a guest pack loads beside the table\'s own of the same id, is listed apart
   store.clear();
   assert.equal(broughtMonster(guest.monsters[0].id), false);
 });
+
+test("what a pop-out is lent: the table's own documents and the guests', each guest marked", () => {
+  const own = structuredClone(SAMPLE), guest = structuredClone(SAMPLE);
+  guest.spells = [{ ...guest.spells[0], id: 'hb-sample-guest-dart', name: 'Guest Dart' }];
+  guest.spells.length = 1;
+  const listed = (d, extra) => ({ id: d.pack.id, name: d.pack.name, version: d.pack.version, hash: hashOf(d), ...extra });
+  const store = createPackStore({ ask: () => {}, isDM: () => true });
+  store.packs({ packs: [listed(own), listed(guest, { guest: true })] });
+  for (const d of [own, guest]) store.packData({ id: d.pack.id, version: d.pack.version, hash: hashOf(d), data: d });
+  assert.deepEqual(store.lent(), [own, { guest: true, doc: guest }]);
+});
+
+test('saving the atlas lends an exported characters\' pack with its mark, beside the table\'s own of that id', async () => {
+  const { savedLends } = await import(pathToFileURL(join(tmp, 'atlas.js')));
+  const guest = structuredClone(SAMPLE);
+  guest.spells = [{ ...guest.spells[0], id: 'hb-sample-guest-dart', name: 'Guest Dart' }];
+  assert.doesNotThrow(() => savedLends([{ data: SAMPLE }, { data: guest, guest: { from: ['Kerrin'], companions: {} } }]));
+});

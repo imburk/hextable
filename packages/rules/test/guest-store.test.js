@@ -69,3 +69,14 @@ test("a companion is made by its master: as a form of its own, or bonded to it; 
     assert.equal(madeByStranger(state(bad), masters, madeOf(state({}, { p: { entities: bad } }), masters)), false, "one already there, moved from a parked place, is not made");
   }
 });
+
+test("a guest record that cannot sit beside the table's packs is dropped alone: the table's own are kept", () => {
+  const own = record(doc([DART])), guest = { ...record(doc([DART])), guest: { from: ["Kerrin"], companions: {} } };
+  const got = cleanPacks([own, guest]);
+  assert.deepEqual([got.packs, got.dropped.map((d) => d.id)], [[own], ["sample"]]);
+});
+
+test("the store is judged with every pack on: an entry of a switched-off table pack is not let in", () => {
+  const r = addGuests([{ ...record(doc([DART])), enabled: false }], { packs: [doc([DART])] }, "Kerrin");
+  assert.equal(r.ok, false);
+});

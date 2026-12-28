@@ -36,7 +36,7 @@ test('7,000 GP: customs first, and holding back above the limit admits with the 
   assert.equal(rows.customs[0].key, 'customs:coins');
   assert.equal(blockedWhy(report, {}), 'Tick that you have looked at its history first.');
   const msg = acceptMessage('u1', report, { ack: true, choices: { 'customs:coins': 'hold' } }, ' hello ');
-  assert.deepEqual(msg, { userId: 'u1', ok: true, choices: { 'customs:coins': 'hold' }, coins: 50000, ack: true, note: 'hello' });
+  assert.deepEqual(msg, { userId: 'u1', ok: true, choices: { 'customs:coins': 'hold' }, coins: 50000, ack: true, note: 'hello', allow: [] });
   const copy = playingCopy(f, table, { choices: { ...msg.choices, history: 'accept' }, coins: msg.coins });
   assert.deepEqual([copy.ok, copy.coins, copy.parked], [true, { gp: 500 }, [{ kind: 'coins', coins: { gp: 6500 } }]]);
   assert.equal(acceptMessage('u1', report, { ack: true }).coins, undefined, 'accepting as it is sends no limit');
@@ -46,7 +46,7 @@ test('a homebrew piece is never offered an Allow; a level above the range blocks
   assert.deepEqual(usable({ can: ['refuse', 'without', 'stand-in', 'allow'] }), ['without', 'stand-in']);
   const report = [{ key: 'spell:hb-x-bolt', kind: 'missing', what: 'Spell: Bolt', detail: '', can: ['refuse', 'without', 'stand-in', 'allow'], thing: { id: 'hb-x-bolt' } }, { key: 'piece:hb-x-dog', kind: 'piece', what: 'Companion: Dog', detail: '', can: ['deny', 'allow'] }];
   assert.equal(reviewRows(report).pieces.length, 2);
-  assert.deepEqual(acceptMessage('u1', report), { userId: 'u1', ok: true, choices: {} }, 'the server takes a denied piece off itself');
+  assert.deepEqual(acceptMessage('u1', report), { userId: 'u1', ok: true, choices: {}, allow: [] }, 'the server takes a denied piece off itself');
   const above = [{ key: 'level', kind: 'level', what: 'Level', detail: 'Level 9; too high.', can: ['refuse', 'fork'] }];
   assert.equal(blockedWhy(above), 'Level: Level 9; too high.');
 });
@@ -136,7 +136,7 @@ test('Allow and Deny of carried pieces (B8): Deny until ticked, linked pieces ti
     { key: 'spell:hb-x-bad', kind: 'missing', what: 'Spell: Bad', detail: '', can: ['refuse', 'without', 'stand-in'], thing: { id: 'hb-x-bad' } },
     { key: 'piece:hb-x-rod', kind: 'piece', what: 'Item: Rod', detail: '', can: ['deny', 'allow'], needs: ['hb-x-bad'] },
   ];
-  assert.equal(acceptMessage('u1', report, carried(null, { file: 'f', report })).allow, undefined, 'nothing is ticked at first');
+  assert.deepEqual(acceptMessage('u1', report, carried(null, { file: 'f', report })).allow, [], 'nothing is ticked at first, and the message says so');
   const s = carried(null, { file: 'f', report });
   setAllow(report, s, 'spell:hb-x-call', true);
   assert.deepEqual(acceptMessage('u1', report, s).allow, ['spell:hb-x-call', 'piece:hb-x-dog'], 'it brings what it needs');

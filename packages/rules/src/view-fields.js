@@ -188,6 +188,7 @@ export const STATE_FIELDS = {
   'world.sanctuary': 'withheld',    // where Word of Recall takes each: raw, pack ids
   'world.falsePlaces': 'withheld',  // the places that are not what they seem: never told, nor that a roll was made on that row
   restOpen: 'sent',            // an open Short Rest (engine/rests.js): who may still spend Hit Point Dice; view.js sends only the creatures the party knows of
+  brought: 'withheld',         // which character came with which homebrew companion (homebrew.js `mastersIn`): the table server judges by it, and a player is not told whose it is
   offers: 'withheld',          // characters players have offered and the DM has not answered (engine/characters.js, offer): a sheet is the player's and the DM's until it is admitted
 };
 
