@@ -268,7 +268,10 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     ownReport: () => ownList(),
     open(userId) { open = userId; error = ''; drawn = ''; drawReview(); if (open) show(review); },
     // A new lobby frame: redraw the review only if its offer changed, and close it if the offer is gone.
-    lobby() { if (open && JSON.stringify(offers().find((x) => x.userId === open)) !== drawn) drawReview(); },
+    lobby() {
+      for (const id of state.keys()) if (!offers().some((o) => o.userId === id)) state.delete(id);       // an offer answered or gone takes its note with it
+      if (open && JSON.stringify(offers().find((x) => x.userId === open)) !== drawn) drawReview();
+    },
     // The server refused something while an offer or a review was in hand: say it there. True when it was said.
     refused(text) {
       if (open && Date.now() - answered < 5000) { answered = 0; error = String(text); drawReview(); return true; }

@@ -179,6 +179,7 @@ export default async function joinchar(browser, url) {
         await shot(dm, 'joinchar-standin-top-phone');
         await dm.click('#rc-why'); await wait(dm, () => document.activeElement?.id === 'rc-ack');
         if (!(await seen('#rc-ack'))) throw new Error('the tap did not show what is undecided');
+        if ((await dm.inputValue('#rc-note')) !== '') throw new Error(`the note of the offer declined before is still in the box: ${await dm.inputValue('#rc-note')}`);
         const use = '#rc-review input[name="rc-standin:subclass:paladin"][value="use"]';
         if (!(await dm.isChecked(use))) throw new Error('the table\'s own oath is not chosen already');
         if (!/This table has Oath of the Tin Cup: use it/.test(await dm.textContent('#rc-decide'))) throw new Error('the offer is not worded');
