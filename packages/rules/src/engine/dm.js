@@ -640,6 +640,8 @@ export const SETTINGS = { sight: SIGHT_RULES,
   diagonals: DIAGONALS, squareRange: SQUARE_RANGES, areaFill: AREA_FILLS, autoEngage: [true, false], passiveFind: ['off', 'traps', 'all'], vertical: ['max', 'sum', 'true'], climbing: ['on', 'off'], cover: ['on', 'off'], creatureCover: ['on', 'off'], engageRange: [10, 30, 60], unseenTurns: ['say', 'quiet'], foeHealth: ['rough', 'hidden'], diceThrow: ['auto', 'throw'], pace: ['wait', 'flow', 'instant'],
   // Who reviews the rewards of a fight (rewards.js): the DM first, nobody (published at once), or none are made.
   conclusion: ['dm', 'auto', 'off'], xpShare: ['split', 'full'],
+  // What a character a player brought or played leaves the table with (docs/specs/portable-characters.md, Decision 5): the send-off's ticks as they start. Words in SETTING_TEXT.
+  takeaway: ['everything', 'level-only', 'nothing'],
   // Travel (docs/specs/travel.md, Decision 5, W4): whether a player whose characters are in a place that is not in play watches the place that is, live (the
   // first value, and the default when absent), or is sent the band and the table's talk only.
   watching: ['live', 'off'],
@@ -712,6 +714,11 @@ export const SETTING_TEXT = {
   loadBesideShield: {
     off: 'A Sling, Blowgun, Hand Crossbow or other one-handed Ammunition weapon needs a hand free of a Shield to load it: the SRD\'s rule (the default). Matters only while attacks need their weapon in hand.',
     on: 'A one-handed Ammunition weapon may be loaded with a Shield on the other arm, but gives one shot: loading it again is Reload, which takes the creature\'s Action on its turn, and it shoots from the next. A fight starts with it loaded; outside a fight it reloads freely. A second weapon or a held creature still takes the hand. A house rule; it is not in the SRD. Matters only while attacks need their weapon in hand.',
+  },
+  takeaway: {
+    everything: 'A player who leaves takes the character as it stands: its level, its coins and what it gained here. You can change the ticks when they go (the default).',
+    'level-only': 'A player who leaves takes the levels earned here. The items and coins gained here stay at this table, unless you tick them.',
+    nothing: 'A player who leaves takes the character as it arrived, unless you tick what else goes.',
   },
   characters: {
     'own-trusted': 'Players may offer a character from their own device. You review each one, and tick that you have looked at its history before it is let in (the default).',

@@ -72,7 +72,7 @@ const SECTIONS = ['settings', 'start', 'links', 'maps', 'world', 'markets', 'sho
 // not (a solo game, until its transport joins it), the report names it: never dropped quietly.
 const NO_ATLAS = 'world: a module\'s atlas joins the atlas of a table on a server; a solo game is not given it yet, and the module is added there without it.';
 // Settings a module may preset that `SETTINGS` does not hold yet (docs/specs/portable-characters.md, Decision 5).
-const MODULE_SETTINGS = { characters: ['new', 'own-trusted', 'own'], takeaway: ['everything', 'level-only', 'nothing'] };
+const MODULE_SETTINGS = { characters: ['new', 'own-trusted', 'own'] };
 const KEYS = {
   manifest: ['format', 'v', 'module', 'needs', 'data', 'pictures'],
   module: ['id', 'title', 'version', 'by', 'blurb', 'kind', 'level', 'party', 'length', 'content', 'licence', 'made'],
@@ -1368,7 +1368,7 @@ export function fillStage(state, modules, action, packs) {
 // A new game from a module (Decision 7): an empty game, the module added, then the party taken to its start, in one pure step. `opts`:
 // `hash` (64 hex digits, or "sha256:" and them: the caller hashes `canonical`), `party` (as `newGame` takes it; the four starters without
 // it; or the string `'pregens'`: the module's own heroes, #1727), `alias` (the module's id without it), `assets` (the module's picture ids -> the table's; pictures not in it are left out). The
-// module's settings are the game's (`takeaway` is not in this game yet and is left out); its clock is the game's. Throws an Error with the
+// module's settings are the game's; its clock is the game's. Throws an Error with the
 // first refusal sentence when the module is refused, as `newGame` throws on a bad party. Replaying the game's history starts from here.
 export function startAdventure(unpacked, seed = 7, opts = {}) {
   const r = lintAdventure(unpacked, { ...(opts.lint ?? {}), ...(opts.atlas === true ? { atlas: true } : {}) });

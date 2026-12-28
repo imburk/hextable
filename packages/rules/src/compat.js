@@ -16,9 +16,10 @@ import { CONTENT } from './content/index.js';
 import { readEntry } from './content/reader.js';
 import { installed, installedPacks, using } from './content/registry.js';
 import { lintEntry, nameKey, SKILLS } from './content/schema.js';
-import { CARRY_KINDS, entryHash, HOMEBREW_CARRY, isName } from './characterfile.js';
+import { CARRY_KINDS, entryHash, HOMEBREW_CARRY, isName, standInName } from './characterfile.js';
 import { derive, featuresOf, fixedSkills, heldItems, itemName, levelOf, speciesFeatures, validate } from './derive.js';
 import { BLOCK_RULES } from './lineage.js';
+import { gearWeapon } from './weapons.js';
 import { COIN_CP, COINS, purseCp } from './market.js';
 
 // When a character's coins and magic items are brought to the DM's eye. A highlight, never a block; the numbers are the lead's proposal (question 15).
@@ -530,3 +531,92 @@ export const playingCopy = (file, table = {}, { choices = {}, coins: most, hold 
   const still = validate(sheet);
   return still.length ? refuse(still.slice(0, 5).map((m) => `The sheet can't be played here: ${m}`)) : { ok: true, problems: [], sheet, coins, ...log, ...(used.length && { used }) };
 });
+
+// ---------- the send-off (Decision 5, "What changes in play, and what leaves"; stage P9) ----------
+// What leaves a table is the character as it stands less what the DM leaves unticked, and only what was gained here can be unticked. `came` is the server's
+// record of the character as it arrived: { sheet, gear, coins, xp }. Pure; run it with the table's homebrew lent.
+const sameItem = (x) => JSON.stringify([x.item, x.base ?? null, x.type ?? null, x.spell ?? null]);
+const token = (name) => String(name).trim().toLowerCase().replace(/\s+/g, '-');
+// Every plain thing a character holds, one record each: readied weapons, gear by name (a counted weapon once for each), armour and Shield.
+function thingsOf(sheet, gear) {
+  const out = list(sheet.weapons).map((w) => ({ t: w, where: 'weapons' }));
+  list(gear).forEach((g, at) => {
+    const w = gearWeapon(g);
+    for (let i = 0; i < Math.min(w?.count ?? 1, 100); i++) out.push({ t: w?.id ?? token(g), where: 'gear', at, name: String(g), count: w?.count ?? 1 });
+  });
+  for (const k of ['armour', 'armourCarried']) if (typeof sheet[k] === 'string') out.push({ t: sheet[k], where: k });
+  if (sheet.shield) out.push({ t: sheet.shield === true ? 'shield' : String(sheet.shield), where: 'shield' });
+  return out;
+}
+const thingName = (x) => x.name && x.count === 1 ? x.name : own(CONTENT.weapons, x.t) ? CONTENT.weapons[x.t].name : own(CONTENT.armour, x.t) ? CONTENT.armour[x.t].name : x.name ?? x.t;
+const tally = (xs, key) => xs.reduce((m, x) => m.set(key(x), (m.get(key(x)) ?? 0) + 1), new Map());
+// What was gained here: { level: { from, to, xpFrom, xp }, coins: { now, came }, items: [{ key, name, pack? }] }.
+export function gainedSince(came, creature) {
+  const items = [], had = tally(list(came.sheet.items), sameItem), now = list(creature.sheet.items), first = new Set(list(came.sheet.items).map((x) => `${x.id} ${sameItem(x)}`));
+  for (const x of now) if (first.has(`${x.id} ${sameItem(x)}`) && had.get(sameItem(x)) > 0) had.set(sameItem(x), had.get(sameItem(x)) - 1);
+  for (const x of now) {
+    if (first.has(`${x.id} ${sameItem(x)}`)) continue;
+    const k = sameItem(x);
+    if (had.get(k) > 0) had.set(k, had.get(k) - 1);
+    else items.push({ key: `item:${x.id}`, name: (own(CONTENT.items, x.item) && itemName(CONTENT.items[x.item], x)) || x.item, pack: x.item });
+  }
+  const old = tally(thingsOf(came.sheet, came.gear), (x) => x.t), seen = new Map();
+  // What is put away is counted before what is in hand, so a thing bought and then readied is still the one gained.
+  const held = thingsOf(creature.sheet, creature.gear).sort((a, b) => (a.where === 'gear') - (b.where === 'gear'));
+  for (const x of held) {
+    if (old.get(x.t) > 0) { old.set(x.t, old.get(x.t) - 1); continue; }
+    const n = (seen.get(x.t) ?? 0) + 1; seen.set(x.t, n);
+    items.push({ key: `thing:${x.t}#${n}`, name: thingName(x), ...(isName(x.t) && /^[a-z0-9-]+$/.test(x.t) && { pack: x.t }) });
+  }
+  return {
+    level: { from: levelOf(came.sheet), to: levelOf(creature.sheet), xpFrom: came.xp ?? 0, xp: creature.xp ?? 0 },
+    coins: { now: { ...creature.coins }, came: { ...came.coins } },
+    items,
+  };
+}
+// The ticks the table's rule sets (`takeaway`), or the DM's own where given. A tick that names nothing gained is dropped.
+export function takeTicks(rule, gained, given = null) {
+  const all = rule !== 'level-only' && rule !== 'nothing', keys = gained.items.map((x) => x.key);
+  if (!given) return { level: rule !== 'nothing', coins: all, items: all ? keys : [] };
+  return { level: given.level === true, coins: given.coins === true, items: keys.filter((k) => list(given.items).includes(k)) };
+}
+// The copy that leaves: { ok, problems, sheet, coins, xp, stayed }. `stayed` names (pack ids) what was gained here and stays.
+export function leavingCopy(came, creature, ticks) {
+  const gained = gainedSince(came, creature), ticked = new Set(ticks.items), stays = gained.items.filter((x) => !ticked.has(x.key));
+  const sheet = structuredClone(ticks.level ? creature.sheet : came.sheet);
+  const gone = new Set(stays.map((x) => x.key));
+  const items = list(creature.sheet.items).filter((x) => !gone.has(`item:${x.id}`)).map((x) => structuredClone(x));
+  delete sheet.items; delete sheet.attuning;
+  if (items.length) sheet.items = items;
+  // Plain things: take out as many of each kind as stay, from what is put away first.
+  const drop = tally(stays.filter((x) => x.key.startsWith('thing:')), (x) => x.key.slice(6, x.key.lastIndexOf('#')));
+  const things = thingsOf(creature.sheet, creature.gear), removed = new Set();
+  for (const where of ['gear', 'armourCarried', 'weapons', 'armour', 'shield']) for (const x of things) if (x.where === where && drop.get(x.t) > 0) { drop.set(x.t, drop.get(x.t) - 1); removed.add(x); }
+  const weapons = things.filter((x) => x.where === 'weapons' && !removed.has(x)).map((x) => x.t);
+  const gear = list(creature.gear).map((g, at) => {
+    const mine = things.filter((x) => x.where === 'gear' && x.at === at), left = mine.filter((x) => !removed.has(x)).length;
+    return !left ? null : left === mine.length ? String(g) : String(g).replace(String(mine[0].count), String(left));
+  }).filter((g) => g !== null);
+  for (const [k, v] of [['weapons', weapons], ['gear', gear]]) { delete sheet[k]; if (v.length || Array.isArray(creature.sheet[k])) sheet[k] = v; }
+  for (const k of ['armour', 'armourCarried', 'shield', 'shieldStowed']) {
+    delete sheet[k];
+    if (creature.sheet[k] !== undefined && !things.some((x) => x.where === (k === 'shieldStowed' ? 'shield' : k) && removed.has(x))) sheet[k] = creature.sheet[k];
+  }
+  // Training in armour is a DM's grant at this table.
+  if (came.sheet.trainedArmour === undefined) delete sheet.trainedArmour;
+  const coins = {};
+  for (const k of COINS) { const n = ticks.coins ? creature.coins?.[k] ?? 0 : Math.min(creature.coins?.[k] ?? 0, came.coins?.[k] ?? 0); if (n > 0) coins[k] = n; }
+  const problems = validate(sheet);
+  return { ok: !problems.length, problems, sheet, coins, xp: (ticks.level ? creature.xp : came.xp) ?? 0, stayed: stays.filter((x) => x.pack).map((x) => x.pack) };
+}
+// What of a file was stood in for when it was admitted (the playing copy), for the file it goes home in: the subclass or species a table did not have.
+export function standInsMade(filed, played, parked = []) {
+  const out = [], said = (kind, id) => standInName(parked.find((p) => p.kind === kind && p.id === id)?.name ?? id);
+  for (const h of holders(played)) {
+    const was = holders(filed).find((x) => x.class === h.class);
+    if (was?.subclass && h.subclass && was.subclass !== h.subclass) out.push({ what: 'subclass', name: said('subclass', was.subclass), id: h.subclass, class: h.class });
+  }
+  const a = filed.species?.id, z = played.species?.id;
+  if (a && a !== z) out.push({ what: 'species', name: said('species', a), ...(z && { id: z }) });
+  return out;
+}

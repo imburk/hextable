@@ -19,8 +19,8 @@ import { migrate as rawMigrate, VERSION } from "../../rules/src/migrate.js";
 import { isKeyed, keyedRng } from "../../rules/src/rng.js";
 import { newGame } from "../../rules/src/scenario.js";
 import { forViewer as rawForViewer, playerView as rawPlayerView, view as rawView, viewEvents as rawViewEvents, viewOwn as rawViewOwn } from "../../rules/src/view.js";
-import { CARRY_KINDS, entryHash, HOMEBREW_CARRY, parseCharacterFile } from "../../rules/src/characterfile.js";
-import { compat, gateBundle, guestPacks, playingCopy } from "../../rules/src/compat.js";
+import { CARRY_KINDS, characterFile, characterFileText, entryHash, HOMEBREW_CARRY, parseCharacterFile } from "../../rules/src/characterfile.js";
+import { compat, gainedSince, gateBundle, guestPacks, leavingCopy, playingCopy, standInsMade, takeTicks } from "../../rules/src/compat.js";
 import { madeByStranger, mastersIn, madeOf } from "../../rules/src/homebrew.js";
 import { classesOf, levelOf } from "../../rules/src/derive.js";
 import { charactersRule } from "../../rules/src/engine/characters.js";
@@ -173,6 +173,8 @@ const PACK_PROBLEMS_SHOWN = 20;
 // `false` means off, so a table saved before the flags reads as on.
 const packOn = (p) => p.enabled !== false;
 const inUsePacks = (t) => (t.homebrew === false ? [] : (t.packs ?? []).filter(packOn));
+// The send-off (stage P9): how long the DM has to change the ticks before the table's rule stands.
+export const TAKE_WAIT_MS = 60_000;
 // The list holds the table's own packs and, marked `guest`, the homebrew the DM allowed from characters (packs.js, the guest store). `state.packs` names the
 // table's own only: a guest pack may have the id of one of them.
 const ownPacks = (list) => list.filter((p) => !p.guest);
@@ -629,6 +631,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // save and sent to nobody, and then the undo history, which keeps where they stood before the action (`at`) and, for a rest's pin, where they stand after it. One place for
   // both: a step recorded without `at` would, when undone, take every history back to its beginning. `was`: the mark of the game before; `step`: whether an undo takes it back.
   function noteAccepted(t, action, events, { was, at, step }) {
+    noteCame(t, was.tree);
     records?.acted(t, was.tree, events);
     if (!step) return;
     // The timeline is capped here, not in apply(); what is dropped goes in the undo step so undo is exact.
@@ -1001,7 +1004,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   const offersTold = new WeakMap();
   const heroesOf = (t) => Object.values(t.state.entities).filter((e) => e.kind === "pc");
   const offersSig = (t) => JSON.stringify([heroesOf(t).map((e) => [e.name, e.owner ?? null]), inUsePacks(t).map((p) => p.hash), (t.packs ?? []).filter((p) => !packOn(p)).map((p) => p.hash)]);      // the switched-off ones too: they bar an Allow
-  const retellOffers = (t) => { letGo(t); if (t.members.some((m) => m.offer) && offersTold.get(t) !== offersSig(t)) lobby(t, true); };
+  const retellOffers = (t) => { letGo(t); if (t.members.some((m) => m.offer) && offersTold.get(t) !== offersSig(t)) lobby(t, true); retellTakes(t); };
   const hasHero = (t, m) => heroesOf(t).some((e) => e.owner === m.id);
   // An offer whose owner has a hero some other way (a claim from the pick list, the DM's gift, an undo) is let go, its place freed and its owner told why.
   const dropped = (m, offer) => answered(m, { t: "offerResult", status: "dropped", name: offer.file.sheet.name, report: [] });
@@ -1030,12 +1033,108 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   function lobby(t, dmOnly = false) {
     const members = t.members.filter((m) => m.approved).map((m) => ({ id: m.id, name: m.name, role: m.role, online: conns(m).size > 0 }));
     const pending = t.members.filter((m) => !m.approved).map((m) => ({ id: m.id, name: m.name }));
+    const takes = t.members.some((m) => m.take) ? takeRows(t) : [];
     // The characters offered and not yet answered (`offer`), each with its summary and the whole report: the DM's alone. No key when there is none.
     const offers = t.members.some((m) => m.offer) ? withPacks(t, () => t.members.filter((m) => m.offer).map((m) => summaryOf(t, m))) : [];
     if (offers.length) offersTold.set(t, offersSig(t));
     for (const m of t.members) {
-      if (m.approved && (!dmOnly || m.role === "dm")) tell(m, { t: "lobby", members, pending: m.role === "dm" ? pending : [], ...(m.role === "dm" && offers.length && { offers }) });
+      if (m.approved && (!dmOnly || m.role === "dm")) tell(m, { t: "lobby", members, pending: m.role === "dm" ? pending : [], ...(m.role === "dm" && offers.length && { offers }), ...(m.role === "dm" && takes.length && { takes }) });
     }
+  }
+
+  // ---------- the send-off: a character taken home (docs/specs/portable-characters.md, Decisions 5 and 6; stage P9) ----------
+  // `t.came[entityId]` is each hero as it arrived at this table (made, or first seen with a sheet): what the send-off never takes from it. A send-off under way is kept
+  // on its member (`m.take = { id, at, ticks?, done? }`), saved with the table. Neither is in the game state, and only that player and the DM are told of them.
+  function heroesIn(state) {
+    const out = new Map();
+    for (const place of [state, ...Object.values(state?.parked ?? {})]) for (const e of Object.values(place?.entities ?? {})) {
+      for (const x of [e, ...Object.values(e?.pocket ?? {})]) if (x?.kind === "pc" && x.sheet && !out.has(x.id)) out.set(x.id, x);
+    }
+    return out;
+  }
+  const cameOf = (e) => structuredClone({ sheet: e.sheet, gear: e.gear ?? [], coins: e.coins ?? {}, xp: e.xp ?? 0 });
+  function noteCame(t, before) {
+    const was = heroesIn(before), is = heroesIn(t.state);
+    for (const [id, e] of was) if (!t.came?.[id]) (t.came ??= {})[id] = cameOf(e);
+    for (const [id, e] of is) if (!was.has(id) || !t.came?.[id]) (t.came ??= {})[id] = cameOf(e);      // a new one under an old id arrives anew
+  }
+  const heldBy = (t, m) => [...heroesIn(t.state).values()].filter((e) => e.owner === m.id);
+  const dmHere = (t) => t.members.some((x) => x.role === "dm" && conns(x).size > 0);
+  // Where one send-off stands, or null when its character is no longer the player's.
+  function takeView(t, m) {
+    const e = heldBy(t, m).find((x) => x.id === m.take.id);
+    if (!e) return null;
+    return withPacks(t, () => {
+      const came = t.came?.[e.id] ?? cameOf(e), gained = gainedSince(came, e), ticks = takeTicks(t.state.settings?.takeaway, gained, m.take.ticks);
+      const copy = leavingCopy(came, e, ticks), taken = new Set(ticks.items);
+      const preview = { level: levelOf(copy.sheet), from: gained.level.from, reached: gained.level.to, xp: copy.xp, coins: copy.coins,
+        takes: gained.items.filter((x) => taken.has(x.key)).map((x) => x.name), stays: gained.items.filter((x) => !taken.has(x.key)).map((x) => x.name), byDm: !!m.take.ticks };
+      return { e, came, gained, ticks, copy, preview, seen: entryHash(JSON.parse(JSON.stringify({ sheet: copy.sheet, coins: copy.coins, xp: copy.xp }))) };
+    });
+  }
+  function takeMessage(t, m, v = takeView(t, m)) {
+    if (m.take.done) return { t: "takeResult", status: "taken", ...m.take.done };
+    const left = m.take.ticks || !dmHere(t) ? 0 : Math.max(0, TAKE_WAIT_MS - (now() - m.take.at));
+    return { t: "takeResult", status: left ? "waiting" : "ready", name: v.e.sheet.name, wait: Math.ceil(left / 1000), take: v.preview, seen: v.seen };
+  }
+  // The DM's rows: every send-off still open, with what was gained and how it is ticked. No player is sent this.
+  function takeRows(t) {
+    return t.members.filter((m) => m.take && !m.take.done).map((m) => {
+      const v = takeView(t, m);
+      return v && { userId: m.id, player: m.name, name: v.e.sheet.name, answered: !!m.take.ticks, level: v.gained.level, coins: v.gained.coins, items: v.gained.items.map(({ key, name }) => ({ key, name })), ticks: v.ticks, ...(!v.copy.ok && { problem: v.copy.problems[0] }) };
+    }).filter(Boolean);
+  }
+  function dropTake(m) {
+    const name = m.take.name;
+    delete m.take;
+    tell(m, { t: "takeResult", status: "dropped", name });
+  }
+  const takesTold = new WeakMap();
+  // After any change: a send-off whose character is gone is let go, and the DM and its player are told of one that now reads differently.
+  function retellTakes(t) {
+    if (!t.members.some((m) => m.take && !m.take.done)) return;
+    let changed = false;
+    for (const m of t.members) {
+      if (!m.take || m.take.done) continue;
+      const v = takeView(t, m);
+      if (!v) { dropTake(m); changed = true; continue; }
+      if (takesTold.get(m.take) !== v.seen) { const first = !takesTold.has(m.take); takesTold.set(m.take, v.seen); if (!first) { tell(m, takeMessage(t, m, v)); changed = true; } }
+    }
+    if (changed) { save(t); lobby(t, true); }
+  }
+  // The history's blocks of this table with a `left` for the leaving copy, or null. chars.js is told over a game holding this one creature, so it writes of no other.
+  function sealLeft(t, user, e, leaving) {
+    if (!records) return null;
+    const real = t.state, only = (c) => ({ entities: { [c.id]: c }, settings: real.settings });
+    try {
+      if (!t.chars?.[e.id]) { t.state = only(e); records.acted(t, { entities: {} }, [{ type: "admitted", id: e.id }]); }      // never recorded: it joined at the level it has
+      t.state = only(leaving);
+      records.left(t, user);
+    } finally { t.state = real; }
+    return records.fileFields(t, e.id);
+  }
+  // The file a character goes home in, made here and nowhere else: { ok, problems, file }. A guest pack stays at the table: the only homebrew in it is what the
+  // character brought.
+  function takeFile(t, m, v) {
+    const { e, came, copy } = v, was = came.file;
+    const sheet = JSON.parse(JSON.stringify(copy.sheet)), level = levelOf(sheet);
+    const holds = (x) => (x.what === "subclass" ? [sheet, ...(sheet.classes ?? [])].some((h) => h.subclass === x.id)
+      : x.what === "lineage" ? sheet.species?.lineage === x.id : sheet.species?.id === x.id);
+    const made = came.standIns ?? [];
+    const standIns = [...(was?.standIns ?? []).filter((x) => !made.some((y) => y.what === x.what && y.class === x.class)), ...made].filter(holds).slice(0, 16);
+    const parked = [...new Map([...(was?.parked ?? []), ...(came.parked ?? [])].map((p) => [JSON.stringify(p), p])).values()].slice(0, 200);
+    const leaving = { ...structuredClone(e), sheet, coins: copy.coins, xp: copy.xp, leaving: { stayed: copy.stayed, standIn: standIns.some((x) => x.what === "subclass") } };
+    const parts = (history) => {
+      const all = history?.blocks.flatMap((b) => b.entries) ?? [], first = all[0], joined = all.find((x) => x.kind === "joined");
+      const born = first?.kind === "born" ? { level: first.level, how: first.how, by: first.by }
+        : { level: Math.min(was?.born.level ?? 20, joined?.level ?? levelOf(came.sheet), level), how: was?.born.how ?? "pregen", by: "self" };
+      return { cid: history?.cid ?? randomBytes(16).toString("base64url"), sheet, born, blocks: history?.blocks ?? [], keys: history?.keys ?? {}, edits: was?.edits ?? [],
+        needs: { packs: [{ id: SRD.id, version: SRD.version }], homebrew: was?.needs.homebrew ?? [] }, parked, ...(Object.keys(copy.coins).length && { coins: copy.coins }),
+        ...(was?.homebrew && { bundle: was.homebrew.bundle }), ...(standIns.length && { standIns }) };
+    };
+    const dry = characterFile(parts(null));
+    if (!dry.ok) return dry;      // before anything is signed
+    return characterFile(parts(sealLeft(t, m.id, e, leaving)));
   }
 
   // ---------- characters people bring (docs/specs/portable-characters.md, Decision 5; stage P5) ----------
@@ -1143,6 +1242,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       timeDice(t);              // a table read in again has no clock until somebody sits down: a full wait from then
       if (m.role === "player") conn.frameMax?.(takesOffers(t) ? OFFER_FRAME_BYTES : 0);
       if (m.offer) conn.send(waiting(m));
+      // A send-off under way, or its file not yet taken home (a closed browser, a server restarted).
+      if (m.take) scoped(t, () => { const v = m.take.done ? null : takeView(t, m); if (m.take.done || v) conn.send(takeMessage(t, m, v)); else delete m.take; });
       if (m.answer) { conn.send(m.answer); delete m.answer; save(t); }     // what the DM answered while its owner was away
       if (m.approved) {
         sendPacks(t, m, conn);
@@ -1601,6 +1702,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         journal.accepted(ticket, { role: me.role, uid: me.id, action });
         // Now that they are in, the owner is told which of the table's own pieces took a stand-in's place (#2267).
         const own = told(o).map((d) => { const u = copy.used?.find((x) => x.key === d.key); return u ? { ...d, detail: `${d.detail} You were admitted with ${u.name}.` } : d; });
+        // What the send-off needs of the file it came in: its own homebrew, what was left aside and what was stood in for.
+        const inNow = [...heroesIn(t.state).values()].find((e) => e.owner === m.id);
+        if (inNow) (t.came ??= {})[inNow.id] = { ...cameOf(inNow), file: o.file, parked: copy.parked.map(({ kind, id, name, coins }) => (kind === "coins" ? { kind, coins } : { kind, id, name })), standIns: standInsMade(o.file.sheet, copy.sheet, copy.parked) };
         // What of their own file was not brought in (coins and items held back at customs, things the table lacks): told to its owner alone.
         const parked = copy.parked.map(({ kind, name, coins }) => (kind === "coins" ? { kind, coins } : { kind, name }));
         delete m.offer;
@@ -1837,6 +1941,61 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       conn.send(packDataMessage(me, p));
     };
 
+    // A player takes their character home: { t: "take", actor?, ok?, seen? }. With no `ok` it opens the send-off (or says where it stands); `ok: false` closes it
+    // and changes nothing; `ok: true` with `seen` (of the last `takeResult`) makes the file, once the DM has ticked, the wait has run out or no DM is at the table.
+    // The seat stays until the client, with the file kept, sends `leave`.
+    handlers.take = (msg) => {
+      const t = table, m = me;
+      if (m.role === "dm") return error("A character is taken home by the player who plays it.");
+      if (!m.approved) return error("Waiting for the DM to let you in.");
+      if (msg.ok === false) {
+        if (m.take) { dropTake(m); save(t); lobby(t, true); }
+        return;
+      }
+      if (m.take?.done && msg.ok !== true) return conn.send(takeMessage(t, m));
+      if (msg.ok !== true) {
+        const heroes = heldBy(t, m), e = msg.actor === undefined ? heroes[0] : heroes.find((x) => x.id === msg.actor);
+        if (!e) return error("You have no character here to take home.");
+        if (!m.take || m.take.id !== e.id) m.take = { id: e.id, at: now(), name: e.sheet.name };
+        const v = takeView(t, m);
+        takesTold.set(m.take, v.seen);
+        save(t);
+        tell(m, takeMessage(t, m, v));
+        return lobby(t, true);
+      }
+      if (!m.take) return error("Ask to take your character home first.");
+      if (m.take.done) return conn.send(takeMessage(t, m));
+      const v = takeView(t, m);
+      if (!v) { dropTake(m); save(t); lobby(t, true); return; }
+      const said = takeMessage(t, m, v);
+      if (said.status === "waiting") return error(`Your DM has ${said.wait} seconds to answer.`);
+      if (msg.seen !== v.seen) return tell(m, { ...said, changed: true });
+      if (!v.copy.ok) return error(`That can't be taken home as it is ticked. ${v.copy.problems[0]}`.slice(0, 300));
+      const made = takeFile(t, m, v);
+      if (!made.ok) return error(`The file could not be made. ${made.problems[0]}`.slice(0, 300));
+      m.take.done = { name: made.file.sheet.name, file: characterFileText(made.file) };
+      save(t);
+      tell(m, takeMessage(t, m, v));
+      lobby(t, true);
+    };
+    // The DM's ticks for one send-off: { t: "takeResult", userId, level, coins, items: [keys] }. Only what was gained here has a tick.
+    handlers.takeResult = (msg) => {
+      if (me.role !== "dm") return error("Only the DM can change what leaves the table.");
+      const t = table, m = t.members.find((x) => x.id === msg.userId && x.take && !x.take.done);
+      if (!m) { lobby(t, true); return error("That player is not taking a character home now."); }
+      if (typeof msg.level !== "boolean" || typeof msg.coins !== "boolean" || !Array.isArray(msg.items)) return error("Say what leaves: level, coins and items.");
+      const v = takeView(t, m);
+      if (!v) { dropTake(m); save(t); return lobby(t, true); }
+      if (!msg.items.every((k) => v.gained.items.some((x) => x.key === k))) { lobby(t, true); return error("That is not something gained at this table. Look again."); }
+      const ticks = { level: msg.level, coins: msg.coins, items: [...new Set(msg.items)] }, next = takeView(t, { ...m, take: { ...m.take, ticks } });
+      if (!next.copy.ok) return error(`The character can't leave like that. ${next.copy.problems[0]}`.slice(0, 300));
+      m.take.ticks = ticks;
+      takesTold.set(m.take, next.seen);
+      save(t);
+      tell(m, takeMessage(t, m, next));
+      lobby(t, true);
+    };
+
     // Leaving for good: a player's character is freed for someone else and their seat is removed.
     // The DM's seat is kept, since a table with no DM cannot let anyone in.
     handlers.leave = () => {
@@ -1846,7 +2005,10 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       // Their heroes are released as the DM. One whose own action waits for an answer is refused (the answer runs the action again as the seat
       // that sent it): it stays, and is released by `settle` when the question is answered or undone. The DM alone is told, by a note from the engine
       // (`release` with `gone`: a `manual` event with `partial`, which players are never sent), so it is a card in the to-do tray and in the timeline (#1592, DEBT T329, T330).
-      records?.left(t, gone.id);
+      // A character already sent home has its `left` block, for what left with it; any other says so now, with all it holds.
+      const real = t.state, sent = gone.take?.done ? gone.take.id : null;
+      if (sent) t.state = { entities: Object.fromEntries(heldBy(t, gone).filter((e) => e.id !== sent).map((e) => [e.id, e])), settings: real.settings };
+      try { records?.left(t, gone.id); } finally { t.state = real; }
       const events = releaseSeatless(t, { note: true }).events;
       // The member's other connections (another tab) are closed and ended, so none of them reads or acts as a seat that is gone (#1379).
       dropConns(gone, [...conns(gone)].filter((c) => c !== conn), "You left the table.");
@@ -1861,7 +2023,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       receive(msg) {
         if (!msg || typeof msg !== "object" || ended.has(conn)) return;
         if (msg.t === "claim" || msg.t === "pair" || msg.t === "devices" || msg.t === "signOut" || msg.t === "removeDevice") return handlers[msg.t](msg);     // sent seated or not: each is answered to the asker alone, proved by a desk key, and seats nobody
-        const seated = ["offer", "offerResult", "approve", "reseatCode", "act", "undo", "redo", "rewind", "leave", "history", "sync", "export", "pack", "packData", "world"].includes(msg.t);
+        const seated = ["offer", "offerResult", "take", "takeResult", "approve", "reseatCode", "act", "undo", "redo", "rewind", "leave", "history", "sync", "export", "pack", "packData", "world"].includes(msg.t);
         const unseated = () => (msg.t === "act" && messageId(msg.id) != null ? conn.send({ t: "error", error: "Join a table first.", re: msg.id, code: "not-seated" }) : error("Join a table first."));
         if (seated ? !me : me) return seated ? unseated() : error("You are already at a table.");
         // A seat that is no longer one of the table's members (it left from another connection, or was declined) acts and reads nothing (#1379).
