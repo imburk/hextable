@@ -206,6 +206,7 @@ listed play nothing and take no time.
 | `damage` | flash, health bar drains, the number floats | 0.4 s, starts with the end of the strike |
 | `heal` | glow, bar fills, number floats | 0.5 s |
 | `cast` | caster gesture, then the area's shape (decision 5) | 0.4 s + up to 0.8 s |
+| `act` with cells | the area's shape (decision 5) | 0.4 s + up to 0.8 s |
 | `save` | "Saved" floats, or nothing | 0.3 s |
 | `down`, `died` | falls over | 0.6 s |
 | `deathSave` | the roll floats | 0.6 s |
@@ -637,7 +638,7 @@ Ordered so that the first three each give a visible improvement on their own.
 | R6 | Outdoors: height field, blended colours, scattered trees, boulders, banks at rules steps; behind a theme flag until the owner approves | any agent, look approved by the design owner | `floors.js`, `render.js` | The valley reads as a valley with no hex rims, and its picking is unchanged |
 | R7 | Caves: rock edges with seeded noise, open floor as patches | any agent | `floors.js` | A cave painted as rock with open hexes looks like a cave |
 | R8 | `level.image`: stored in the map document, linted, kept with exports; the UVTT import fills it; floors textured by it | design owner (map format), then any agent (drawing) | `map.js`, `import-uvtt.js`, assets (M9), `render.js` | An imported map shows its picture as the floor with walls on its painted walls |
-| R9 | Spell shapes and trap effects from data | any agent | `render.js` or the Three renderer | Each of the six shapes and the three generic traps play; unknown ones flash |
+| R9 | (built, see build notes) Spell shapes and trap effects from data | any agent | `render.js` or the Three renderer | Each of the six shapes and the three generic traps play; unknown ones flash |
 | R10 | Vendor Three.js: pinned release, imports rewritten, hashes, `vendor/README`, build copies it; gzip in the server; the reason added to `DESIGN.md` | design owner (needs network) | `packages/client/vendor/`, `scripts/build.mjs`, `packages/server`, `docs/DESIGN.md` | The built game loads the module; sizes are recorded in the README |
 | R11 | The Three.js renderer at parity, behind the interface, selectable as a preference | any agent | new `client/render-three.js` | Every check of R1 to R9 passes on a phone and a desktop within the frame budget |
 | R12 | Models: theme model packs, glTF loading, size scaling, clips mapped to beats, fallbacks; a starter pack after the owner verifies licences | any agent; licences by the design owner | `render-three.js`, `themes.js`, `assets/models/` | A goblin, a skeleton and the four heroes walk, strike and fall; a Large ogre fills three hexes. **Built**: PR #531 (build notes below) |
@@ -963,6 +964,10 @@ software-GL screenshot is slower than, so the shots hold it at its brightest by 
 
 *Left out.* The lighting is the existing one (not made stronger or given its own preference). The dim does not reach walls, doors, pawns or the
 sky, only floors, trees and rock.
+
+### R9 (#2285): spell shapes and trap effects
+
+`client/spellfx.js`, fetched once the table is up. It is drawn from the events a viewer was sent: the cells are the event's own, each on the surface of its column nearest the caster's (from-caster shapes) or the first target's height (the others; an event carries no height); a column the viewer's map has no tile for is left out. The shape is the spell's or action's `target.area.shape`; where the viewer has no such entry (a player is sent no monster's actions) the cells flash. The type is the damage the beat dealt, else the caster's `choice`, else the entry's. A sphere or cylinder starts at the middle of its cells (the event carries no point). Traps: a `fall` step is a pit; a trigger with `area` or `cone` fills it (`cone` only where the viewer is sent the object's `aim`: the DM; a player sees the object's cell flash); a ranged attack is a shot from the nearest wall; the rest flash and float their name. Each type has a sign and a motion of its own (`themes.js`, `fx`), drawn light on dark so it reads on any floor. The timeline gives each effect the whole time of its beat (`onShow`'s `spans`); a beat skipped or caught up past gets none, and a skip frees what is up. Reduced motion and pace `instant`: one still flash (0.9 s). On a phone and at the governor's last step: flat cells and half the signs. An `act` with cells now takes a cast's time (0.4 + 0.5 s, plus what follows it). Not built: the bolt or glow of a spell with no area. Lasting zones are the tinted floor as before.
 
 ### R14 step 1 (#348, render agent): Three.js is the default
 

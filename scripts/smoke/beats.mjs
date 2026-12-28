@@ -86,6 +86,26 @@ export async function beats(browser, url, label, opts) {
         }, [door]);
         if (!f.dead || f.tw || f.dying || Math.abs(f.tilt - 1.45) > 0.01) throw new Error(`at instant the goblin did not fall at once: ${JSON.stringify(f)}`);
       });
+      // R9 (#2285): an area spell's shape comes while its beat plays and is gone after it, with nothing made for it left behind; a skipped beat leaves nothing.
+      await run.do('a cone of fire is drawn over its cells and goes, and a skip takes it at once', async () => {
+        await calm(page); await setPace(page, 'wait');
+        await wait(page, () => !!(window.hextable.R.inner ?? window.hextable.R).fx, null, 20000);
+        const cast = () => page.evaluate(() => {
+          const h = window.hextable, S = h.state, R = h.R.inner ?? h.R, t = Object.values(S.entities).find((e) => e.name.startsWith('Tavin'));
+          const before = R.scene.children.length, ok = h.act({ type: 'cast', actor: t.id, spell: 'burning-hands', hex: { q: t.pos.q + 1, r: t.pos.r } });
+          return { ok, before, up: R.fx.size, drawn: R.scene.children.length - before };
+        });
+        const one = await cast();
+        if (one.up !== 1 || one.drawn < 1) throw new Error(`no shape for the cast: ${JSON.stringify(one)}`);
+        await wait(page, () => (window.hextable.R.inner ?? window.hextable.R).fx.size === 0, null, 8000);
+        await calm(page);
+        const left = await page.evaluate(() => (window.hextable.R.inner ?? window.hextable.R).scene.children.length);
+        if (left > one.before) throw new Error(`drawables left after the shape: ${left} over ${one.before}`);
+        const two = await cast();
+        if (two.up !== 1) throw new Error(`no shape for the second cast: ${JSON.stringify(two)}`);
+        const skipped = await page.evaluate(() => { const h = window.hextable; h.timeline.skip(); return (h.R.inner ?? h.R).fx.size; });
+        if (skipped !== 0) throw new Error(`a skip left ${skipped} shape(s) on the map`);
+      });
     } finally { await ctx.close(); }
   });
 }

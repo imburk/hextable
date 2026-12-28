@@ -357,10 +357,10 @@ const TL = createTimeline({
   gridOf: (st) => gridOf(st?.map),
   timesOf: (ev, st) => (reducedMotion() ? null : attackTimes(ev, st)),       // #2245: a model pack's hit times; with reduced motion nothing waits for one
   onBeat: (ev, ctx) => beat(ev, ctx),
-  onShow: (state, events, land) => {
+  onShow: (state, events, land, spans) => {
     if (!S) return;
     const shown = shownState(state);
-    R.setState(shown, events, { land, instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
+    R.setState(shown, events, { land, spans, instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
     // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
     if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) R.focus(partyFocus(shown), true);
     // #2268: on a phone, a monster's walk in its own turn ends with the monster in the middle of the free screen (`walkedFoe`).
