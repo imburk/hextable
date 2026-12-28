@@ -1288,8 +1288,8 @@ export function fillStage(state, modules, action, packs) {
   const doc = kept ? applyMapDelta(prepared, kept) : prepared;
   const first = !(Array.isArray(rec.entered) && rec.entered.includes(mapId)), startMap = mapId === start.map;
   // A pack the module carries is asked of the whole module; one it holds at the table but has switched off is named here, one it holds no longer has its own words below.
-  const { homebrew: _own, ...whole } = mod.data, own = new Set(carriedOf(mod).map((p) => p?.pack?.id));
-  const off = packOff(mod, state, whole, packs, 'Begin', (id) => own.has(id) && !!packs?.some((p) => p?.id === id));
+  const { homebrew: _own, ...whole } = mod.data, theirs = new Set(carriedOf(mod).map((p) => p?.pack?.id));
+  const off = packOff(mod, state, whole, packs, 'Begin', (id) => theirs.has(id) && !!packs?.some((p) => p?.id === id));
   if (off) fillError(off);
   // The packs the module carries must be the table's (the server adds them with the module): a hero or an object of one would be made without it.
   for (const pk of Array.isArray(mod.data.homebrew) ? mod.data.homebrew : []) {
@@ -1341,7 +1341,7 @@ export function fillStage(state, modules, action, packs) {
     }
   }
   // A pack the module does not carry is asked only of what this Begin fills: a later encounter's, or a start already staged, stops nothing.
-  const needed = packOff(mod, state, [out.doc, out.encounters, out.pregens], packs, 'Begin', (id) => !own.has(id));
+  const needed = packOff(mod, state, [out.doc, out.encounters, out.pregens], packs, 'Begin', (id) => !theirs.has(id));
   if (needed) fillError(needed);
   return out;
 }
