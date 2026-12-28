@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readModuleZip } from "../../client/modulezip.js";
-import { CLIP_BEATS, MODEL_LIMITS, lintGlb, lintManifest, packHash, packReport, sheetOf, withHashes } from "../src/modelpack.js";
+import { CLIP_BEATS, MODEL_LIMITS, fliesOf, lintGlb, lintManifest, packHash, packReport, sheetOf, withHashes } from "../src/modelpack.js";
 
 const shipped = (p) => new Uint8Array(readFileSync(fileURLToPath(new URL(`../../../assets/models/${p}`, import.meta.url))));
 const BARBARIAN = shipped("kaykit-adventurers/Barbarian.glb");
@@ -824,4 +824,56 @@ test("the report takes a left-out model out of state lines and drops a line left
   const ok = { ok: true, heavy: [] }, rep = packReport(THINGS(), { "plain.glb": ok, "named.glb": ok, "shut.glb": ok });
   assert.deepEqual(rep.manifest.byObject, { "door-wooden": "plain", chest: { closed: "shut" } });
   assert.deepEqual(rep.manifest.byObjectName, { "Green Door": "named" });
+});
+
+// ---------- hit and release times (#2245) ----------
+const timed = (more = {}) => ({
+  format: "hextable-models", v: 1, id: "timed", name: "Timed", version: 1, defaults: { clips: { attack: "Attack" } },
+  rigs: { moves: "moves.glb" }, attacks: { longbow: "Bow", dagger: { one: "Stab", thrown: "Throw" }, "hb-x-ripper": "Ripper" },
+  times: { Attack: { hit: 0.5 }, Bow: { hit: 1.125, release: 1.125 }, Stab: { hit: 0.4167 }, Throw: { hit: 0.5417, release: 0.5417 }, Ripper: { hit: 2 }, Gloom: { hit: 1 }, Idle: { hit: 0 } },
+  models: { hero: { file: "hero.glb", moves: "moves", times: { Bow: { release: 1 } } }, gloom: { file: "gloom.glb", clips: { attack: "Gloom" } } },
+  byId: { wolf: "gloom" }, byClass: { fighter: "hero" }, ...more,
+});
+const sha = (f) => packHash({ f });
+const archer = { id: "p", side: "party", kind: "pc", cls: "Fighter 1", name: "Ann" };
+
+test("`times` is checked: clip names, hit and release only, seconds from 0 to 10, told in plain words", () => {
+  assert.deepEqual(lintManifest(timed()), { ok: true, problems: [] });
+  const why = (times, at = "pack") => lintManifest(timed(at === "pack" ? { times } : { models: { hero: { file: "hero.glb", times } }, byId: {}, byClass: {} })).problems.join(" ");
+  for (const at of ["pack", "model"]) {
+    assert.match(why([], at), /"times" must be an object/);
+    assert.match(why({ Bow: 1 }, at), /"Bow" must be \{ "hit": seconds \}/);
+    assert.match(why({ Bow: {} }, at), /"Bow" must be \{ "hit": seconds \}/);
+    assert.match(why({ Bow: { hit: -0.1 } }, at), /"hit" must be a number of seconds from 0 to 10/);
+    assert.match(why({ Bow: { release: 11 } }, at), /"release" must be a number of seconds from 0 to 10/);
+    assert.match(why({ Bow: { hit: "1" } }, at), /"hit" must be a number/);
+    assert.match(why({ Bow: { land: 1 } }, at), /only hit and release are read/);
+    assert.match(why({ ["x".repeat(81)]: { hit: 1 } }, at), /is not a clip name/);
+  }
+  assert.equal(lintManifest(timed({ times: { Bow: { hit: 0 }, Slash: { release: 10 } } })).ok, true);
+});
+
+test("a viewer's sheet carries the times of the clips that model's line names for an attack, the model's own line winning, and no other", () => {
+  const m = withHashes(timed(), sha);
+  const s = sheetOf(m, view([archer]), typeOf);
+  assert.deepEqual(s.models[0].times, { Attack: { hit: 0.5 }, Bow: { release: 1 }, Stab: { hit: 0.4167 }, Throw: { hit: 0.5417, release: 0.5417 } });
+  // Not the homebrew weapon's clip that only a foe's line would name, nor the hidden foe's own clip, nor one that no attack plays.
+  assert.doesNotMatch(JSON.stringify(s), /Ripper|Gloom|"Idle"/);
+  // A time adds no name: without the table the sheet names every clip it named with it.
+  const bare = sheetOf(withHashes(timed({ times: undefined, models: { hero: { file: "hero.glb", moves: "moves" }, gloom: timed().models.gloom } }), sha), view([archer]), typeOf);
+  const { times, ...rest } = s.models[0];
+  assert.deepEqual(rest, bare.models[0], "a pack with no times makes the sheet it always made");
+});
+
+test("what leaves the hand: a thrown weapon, what a ranged weapon looses, and nothing for any other attack", () => {
+  assert.equal(fliesOf({ weapon: "longbow", use: "two" }), "arrow");
+  assert.equal(fliesOf({ weapon: "hand-crossbow", use: "one" }), "bolt");
+  assert.equal(fliesOf({ weapon: "sling", use: "one" }), "stone");
+  assert.equal(fliesOf({ weapon: "blowgun", use: "one" }), "needle");
+  assert.equal(fliesOf({ weapon: "javelin", use: "thrown" }), "thrown");
+  assert.equal(fliesOf({ weapon: "javelin", use: "one" }), null);
+  assert.equal(fliesOf({ name: "Shortbow" }, true), "arrow");       // a stat block's attack: by its name, as strikeOf reads it
+  assert.equal(fliesOf({ name: "Javelin" }, true), "thrown");
+  assert.equal(fliesOf({ name: "Fire Bolt" }, true), null);
+  assert.equal(fliesOf({ name: "Sun Blade" }), null);
 });

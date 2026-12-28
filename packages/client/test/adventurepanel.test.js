@@ -820,3 +820,81 @@ test('#2093 (review): the card names the rooms a staged start will show, with or
   delete s.entities[rats[0]].hidden;
   assert.equal(P.startAsk(s, f), '', 'nothing new to show: no question');
 });
+
+// #2248: after Open the DM's card offers the next step, Read aloud and ending the scene; a scene with no text offers nothing new.
+// the steps of Open go one at a time (the panel's own queue): time for them all to land.
+const landed = () => new Promise((r) => setTimeout(r, 600));
+test('#2248: after Open on the arrival card, the card offers Read aloud and ending the scene; nothing is said until Read aloud', async (t) => {
+  const quiet = structuredClone(mod), sc = quiet.data.scenes.find((x) => x.id === 'ending');
+  sc.readAloud = 'The wheel is still. Water laps at the door.';
+  for (const text of [sc.readAloud, '']) {
+    const copy = structuredClone(quiet);
+    copy.data.scenes.find((x) => x.id === 'ending').readAloud = text;
+    const page = panelPage(t, { module: copy });
+    page.s = send(page.s, { type: 'endScene' });       // the gate's scene, on at the start
+    page.sync();
+    withParty(page.s, 'loft');
+    page.sync();
+    page.tap('ask-open', { k: `scenes/${sc.id}`, alias: 'flooded-mill' });
+    await landed();
+    assert.equal(page.s.scene?.from, `flooded-mill/${sc.id}`, 'the scene is open');
+    assert.ok(!page.sent.some((a) => a.type === 'say'), 'Open reads nothing');
+    page.sync();
+    if (!text) { assert.doesNotMatch(page.card(), /after-|Scene open/, 'no text, nothing new'); continue; }
+    assert.match(page.card(), /Scene open: [\s\S]*data-do="after-aloud"[^>]*>Read aloud<[\s\S]*>End the scene<[\s\S]*>Not now</);
+  }
+});
+
+test('#2248: Read aloud on the card says the scene\'s own text; ending takes a second tap; Not now and a scene ended elsewhere take the card away', async (t) => {
+  const copy = structuredClone(mod), sc = copy.data.scenes.find((x) => x.id === 'ending');
+  sc.readAloud = 'The wheel is still. Water laps at the door.';
+  const open = async () => {
+    const page = panelPage(t, { module: copy });
+    page.s = send(page.s, { type: 'endScene' });       // the gate's scene, on at the start
+    page.sync();
+    withParty(page.s, 'loft');
+    page.sync();
+    page.tap('ask-open', { k: `scenes/${sc.id}`, alias: 'flooded-mill' });
+    await landed();
+    page.sync();
+    page.sent.length = 0;
+    return page;
+  };
+  let page = await open();
+  page.tap('after-aloud', {});
+  assert.deepEqual(page.sent, P.sayActions(sc.readAloud));
+  assert.doesNotMatch(page.card(), /after-aloud/, 'read once');
+  assert.match(page.card(), /End the scene<[\s\S]*Keep it open</);
+  page.tap('after-end', {});
+  assert.equal(page.sent.length, 1, 'the first tap only arms it');
+  assert.match(page.card(), /Tap again to end it/);
+  page.tap('after-end', {});
+  assert.equal(page.sent.at(-1).type, 'endScene');
+  assert.equal(page.s.scene, null);
+  page.sync();
+  assert.doesNotMatch(page.card(), /Scene open/);
+  page = await open();
+  page.tap('after-no', {});
+  assert.doesNotMatch(page.card(), /Scene open/);
+  assert.deepEqual(page.sent, []);
+  page = await open();
+  page.s = send(page.s, { type: 'endScene' });
+  page.sync();
+  assert.doesNotMatch(page.card(), /Scene open/);
+});
+
+test('#2248: the scene card gives way when the party walks into something new: the staged fight is not hidden behind it', async (t) => {
+  const page = panelPage(t);
+  page.s = send(page.s, { type: 'endScene' });
+  page.sync();
+  withParty(page.s, 'loft');
+  page.sync();
+  page.tap('ask-open', { k: 'scenes/ending', alias: 'flooded-mill' });
+  await landed();
+  page.sync();
+  assert.match(page.card(), /Scene open/);
+  withParty(page.s, 'cellar');
+  page.sync();
+  assert.match(page.card(), /The party is in Cellar\./);
+  assert.doesNotMatch(page.card(), /Scene open/);
+});

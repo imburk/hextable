@@ -25,9 +25,9 @@ let GD = null;
 let FG = null;
 const blockOf = (id) => (Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[id] : Object.hasOwn(CONTENT.summons, id) ? CONTENT.summons[id] : undefined);
 import { CONTENT } from './shared/content/index.js';
-import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel } from './models.js';
+import { Models, addSheet, attackTiming, clipFor, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel } from './models.js';
 import { ObjectModels, objectBudget } from './objectmodels.js';       // #2213, #2220
-import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, outsideStone, jitter, roofedOver } from './three-build.js';
+import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeShot, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, outsideStone, jitter, roofedOver } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
@@ -275,6 +275,9 @@ export function levelTag({ lvl, here, selected = false, phone = false }) {
 
 // #2072: whether a creature's place changed level (5 ft or more up or down: a fall, a stair, a place), for the view to follow it; and whether a place is below the land of the map (its backdrop's, else z 0).
 export const levelChanged = (was, is) => !!was && !!is && Math.abs((is.z ?? 0) - (was.z ?? 0)) >= 5;
+// #2247: whether a figure's creature is on another level than when it was last drawn, and notes the one it is on now. The figure's own record, not the state drawn before: a hosted table's client
+// patches its state in place (patch.js), so that one already holds the new place and a climb or a place by the DM went unseen.
+export function newLevel(a, pos) { const was = a.feet; a.feet = pos?.z ?? 0; return was !== undefined && levelChanged({ z: was }, pos); }
 export const belowLand = (pos, map) => !!pos && (pos.z ?? 0) < (map?.backdrop?.land?.z ?? 0);
 // #2079 (KT53 finding 1): a walk's steps are drawn where each step was taken, so a walk that ends in a fall (onto the rim of a pit) ends at the old height while the creature is already on the floor below.
 // `walkEnd(end, w)`: where a creature still walking must be put once its walk is done (`end`, the walk's last step; `w`, its true place), or null when the walk ends there. `drop`: it comes down.
@@ -384,6 +387,9 @@ export class ThreeRenderer {
     this.flash = new Piece(this, { flat: true, lit: 0, blend: true, order: 15 }); this.flashAt = null;       // a refused move lights the border cells nearest it (the page event `hextable-arena-flash`, from app.js)
     this.placeLight = new Piece(this, { flat: true, lit: 0, blend: true, order: 16 }); this.placeLight.mat.depthTest = false; this.placeAt = null; this.placeLit = null;       // #2055: the place `lookAt` shows: its light ({ map, t0 }) and, while the app's ceiling is its, { col, z }
     this.onFlash = (ev) => this.#flashEdge(ev.detail); window.addEventListener('hextable-arena-flash', this.onFlash);
+    // #2245: the app asks when an attack's blow lands, and says that waiting is over, by page events: a renderer that does not listen answers nothing.
+    this.onTimes = (ev) => { ev.detail.times = this.attackTimes(ev.detail.ev, ev.detail.state); }; window.addEventListener('hextable-attack-times', this.onTimes);
+    this.onUnwait = () => this.unwait(); window.addEventListener('hextable-unwait', this.onUnwait);
     this.figs = new Map();       // #2111: the shapes drawn now, one geometry for all creatures that look alike
     this.actors = new Map(); this.models = null; this.tbl = null; this.capSet = new Set(); this.capAt = 0; this.modelMode = modelsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.models')); } catch { return null; } })());
     this.floorData = []; this.cutSig = ''; this.cutYaw = null; this.wallsDirty = false; this.cutLookKey = null; this.cutLook = null; this.cutState = null;       // B4: the selected creature's room, and each run's cut state (hysteresis)
@@ -400,7 +406,7 @@ export class ThreeRenderer {
     this.cam = { x: 0, y: 0.6, z: 0, yaw: 0.5, pitch: USUAL_PITCH, dist: 22, goal: null, yawGoal: null }; this.turns = 0; this.hand = 0; this.handAt = 0; this.look = null;      // turns: manual turns of the view so far (keyboard.md: a manual turn suspends following); hand: the player's own pans, zooms and turns so far, handAt: where it stood at the last look the app chose (`frame`, `focus`: #1837); look: the middle that look went to
     this.hl = { move: [], path: [], area: [], range: [], areaBad: false, targets: [], allies: [], selected: null, turn: null, column: null, plane: null };
     this.G = HEX;                             // the grid the map is drawn on (gridOf(map) once there is one)
-    this.state = null; this.terrainKey = ''; this.floaters = []; this.inset = 0;
+    this.state = null; this.terrainKey = ''; this.floaters = []; this.shots = []; this.inset = 0;
     this.onTap = () => {}; this.onHover = () => {}; this.onPoint = null; this.onDrag = null;
     this.#input();
     this.phone = isPhone({ coarse: window.matchMedia?.('(pointer: coarse)').matches, w: screen.width, h: screen.height });
@@ -457,7 +463,7 @@ export class ThreeRenderer {
     const prev = this.state, now = (this.now = clock());
     const snap = !!opt.instant || !prev || prev.map.id !== state.map.id || events.some((e) => e.type === 'map' || e.type === 'mapEdit' || e.type === 'undone' || e.type === 'redone');
     const idsOf = (type) => new Set(events.filter((e) => e.type === type && e.id !== undefined).map((e) => e.id));
-    if (snap) this.#finish(false);
+    if (snap) { this.#finish(false); this.unwait(); }       // an undo or an urgent update: nothing keeps waiting for a blow
     this.state = state; this.G = gridOf(state.map);
     this.#recap();
     const want = lightAt(state.clock ?? 480);
@@ -480,10 +486,11 @@ export class ThreeRenderer {
     for (const [id, a] of this.actors) if (!state.entities[id]) {
       if (!snap && removed.has(id) && !a.unseen) { this.#ghost(a, { t0: now, dur: SECS.vanish, el: a.el, label: true }); a.piece.show(false); }      // a removed creature fades out
       else { a.el.remove(); a.piece.free(); }
-      a.blob.free(); a.xray.free(); a.dying?.piece.free(); a.pup?.dispose();
+      a.blob.free(); a.xray.free(); a.dying?.piece.free(); this.#landAll(a); a.pup?.dispose();
       this.actors.delete(id);
     }
     const leaders = leaderIds(state);       // #1945: who leads the party, once for all the labels
+    let climbed = false;                    // #2247: the creature looked at is on another level than it was drawn on
     for (const e of Object.values(state.entities)) {
       let a = this.actors.get(e.id);
       const w = e.melded ? this.#sunk(e, state.map) : spot(state.map, e, e.pos), calm = snap || !!e.hidden;
@@ -499,13 +506,14 @@ export class ThreeRenderer {
         else if (!calm) { a.fade = 0; a.hold = true; a.holdAt = now; }
         this.actors.set(e.id, a);
       }
+      if (newLevel(a, e.pos) && e.id === this.hl?.selected) climbed = true;
       a.above = aboveCeiling(state.map, e, this.ceiling) || this.#shut(e);       // on a floor the ceiling lifts away, or in a closed building or a part nobody has explored: not drawn, not named, not picked
       a.unseen = !!e.hidden; a.melded = !!e.melded; a.party = e.side === 'party' && !e.dead && !e.hidden && !e.melded; a.lvl = state.map.levels.length > 1 && !e.dead && !a.above ? levelOfPos(state.map, e.pos) : null; a.roofed = state.map.levels.length > 1 && !a.party && roofedOver(state.map, e, this.ceiling);       // #1792: a party creature is shown through what hides it; a creature on a level of a many-levelled map knows which
       if (snap) a.lift = undefined;
       if (a.hold && (calm || appeared.has(e.id))) { a.hold = false; if (calm) a.fade = 1; else a.fadeTw = { from: 0, to: 1, t0: now, dur: SECS.appear }; }
       const mid = this.#modelOf(e);
       if (mid !== (a.pup?.id ?? null)) {
-        a.pup?.dispose(); a.pup = null;
+        this.#landAll(a); a.pup?.dispose(); a.pup = null;
         if (mid) { a.pup = (mid.startsWith(TABLE) ? this.tbl.models : this.models).spawn(mid.slice(mid.startsWith(TABLE) ? TABLE.length : 0)); a.pup.id = mid; this.scene.add(a.pup.root); a.pup.root.traverse((o) => { o.renderOrder = 6; }); a.pup.setBase(this.#base(a, e, a.pup), true); a.pup.update(0); }       // order 6: after the see-through silhouettes (4), so a model is never painted over by one
         a.key = '';
       }
@@ -561,8 +569,9 @@ export class ThreeRenderer {
       }
       const hurt = this.actors.get(ev.target);
       if (ev.type === 'damage' && hurt && ev.amount > 0) { hurt.flash = FLASH; if (!snap) hurt.pup?.once('hit'); }
-      if ((ev.type === 'attack' || ev.type === 'cast') && !snap) this.#strike(ev, state, now, events);
-      if (ev.type === 'attack' && hurt && ev.hit && ev.crit) { hurt.shake = SHAKE; hurt.flash = FLASH; }
+      const land = ev.type === 'attack' ? opt.land?.get(ev) ?? 0 : 0;       // #2245: the timeline's hit time for this attack, 0 for one that plays as it always did
+      if ((ev.type === 'attack' || ev.type === 'cast') && !snap) this.#strike(ev, state, now, events, land > 0);
+      if (ev.type === 'attack' && hurt && ev.hit && ev.crit) { if (land > 0) hurt.critAt = now + land; else { hurt.shake = SHAKE; hurt.flash = FLASH; } }
     }
     for (const e of Object.values(state.entities)) {
       const a = this.actors.get(e.id), w = e.melded ? this.#sunk(e, state.map) : spot(state.map, e, e.pos);
@@ -578,9 +587,9 @@ export class ThreeRenderer {
       }
     }
     // #2072 (KT52 finding 2): the view follows the creature looked at (a player's own hero) to another level, a fall through a pit, a stair or a place, so it is not left off the screen.
-    const sel = this.hl?.selected, was = prev?.entities?.[sel]?.pos, is = state.entities?.[sel]?.pos;
-    if (!snap && levelChanged(was, is) && this.focus(sel, this.reduced)) {
-      const w = spot(state.map, state.entities[sel], is);
+    const sel = this.hl?.selected;
+    if (climbed && prev?.map.id === state.map.id && !events.some((e) => e.type === 'mapEdit') && this.focus(sel, this.reduced || snap)) {       // at pace instant too: nothing is animated, and it is still looked at
+      const is = state.entities[sel].pos, w = spot(state.map, state.entities[sel], is);
       if (this.cam.goal) this.cam.goal = { x: w.x, y: w.y, z: w.z }; else Object.assign(this.cam, { x: w.x, y: w.y, z: w.z });       // where it lands, not where a fall starts
     }
     this.#buildMist();
@@ -711,7 +720,8 @@ export class ThreeRenderer {
     }
     a.hands = this.HS.sidesOf(e, a.hands, { eyes: this.#eyes() });
     if (!a.pup) return;
-    const shown = a.swing ? this.HS.swingSides(e, a.hands, a.swing.ev, a.swing.drew) : a.hands;       // while a swing plays, the weapon it names
+    let shown = a.swing ? this.HS.swingSides(e, a.hands, a.swing.ev, a.swing.drew) : a.hands;       // while a swing plays, the weapon it names
+    if (shown && a.swing?.gone) shown = { ...shown, r: null };       // #2245: thrown: the hand is empty until the clip is over
     for (const side of ['l', 'r']) {
       const h = shown?.[side] ?? null;
       a.pup.hold(side, !!h, h ? this.#item(e, h, side === 'l' && h.kind !== 'shield') : null);
@@ -818,7 +828,7 @@ export class ThreeRenderer {
     const m = mode === 'off' ? 'off' : 'on';
     if (m === this.modelMode) return;
     this.modelMode = m;
-    for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
+    this.#landAll(); for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
     this.dirty = true;
     if (this.state && !this.dead) this.setState(this.state, [], { instant: true });
   }
@@ -826,7 +836,7 @@ export class ThreeRenderer {
   async setModelPack(manifest, source) {
     if (manifest && !this.sheetOf) this.sheetOf = (await import('./shared/modelpack.js')).sheetOf;       // the checks and the sheet are fetched only by a table that has a pack
     if (this.dead) return;
-    for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
+    this.#landAll(); for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
     this.tbl?.models?.dispose();
     this.tbl = manifest ? { manifest, source, pack: emptyPack(), models: null, state: null, sheet: null } : null;
     this.dirty = true;
@@ -840,7 +850,7 @@ export class ThreeRenderer {
     const has = !!sheet && Array.isArray(sheet.models) && sheet.models.length > 0;
     if (!has) {
       if (!this.tbl) return;
-      for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
+      this.#landAll(); for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
       this.tbl.models?.dispose(); this.tbl = null; this.dirty = true;
       if (this.state) this.setState(this.state, [], { instant: true });
       return;
@@ -859,7 +869,7 @@ export class ThreeRenderer {
     this.setState(this.state, []);
   }
   #dropModels() {
-    for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
+    this.#landAll(); for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
     this.models?.dispose(); this.models = null;
   }
   // What a model does while nothing else is asked of it.
@@ -869,7 +879,7 @@ export class ThreeRenderer {
     return a.way.length ? (air ? 'fly' : p.has('run') ? 'run' : 'walk') : air ? 'fly' : 'idle';
   }
   // An attack or a spell: its maker turns to the target and plays the clip (a far target is shot at); a melee blow also steps in.
-  #strike(ev, state, now, events) {
+  #strike(ev, state, now, events, timed = false) {
     const who = this.actors.get(ev.actor), p = who?.pup;
     if (!p && !who?.fig) return;
     const tid = ev.type === 'attack' ? ev.target : ev.targets?.[0], t = this.actors.get(tid), te = state.entities[tid], me = state.entities[ev.actor];
@@ -878,12 +888,76 @@ export class ThreeRenderer {
     const far = ev.type === 'attack' && me && te && this.G.dist(me.pos, te.pos) > 1;
     if (!p) { if (!far && ev.type === 'attack' && d > 0.01 && !this.reduced) who.lunge = { x: dx / d, z: dz / d, t0: now, dur: 0.35 }; return; }       // a shape has no clip: it turns and steps in
     // A table's figure may have a move for the weapon (rules modelpack.js `strikeOf`); any other plays as it always did.
-    const move = ev.type === 'attack' ? packRules?.strikeOf(p.def, ev, { phone: this.phone, far, has: (c) => p.hasClip(c) }) : null;
+    const move = ev.type === 'attack' ? this.#move(p, ev, far) : null;
+    const timing = timed && move ? this.#timing(p, ev, move, far, me && te ? this.G.dist(me.pos, te.pos) : 0) : null;       // before the clip starts: it asks what the figure has
     const len = move?.clip ? p.strike(move.clip) : p.once(move?.beat ?? (ev.type === 'cast' ? 'cast' : far ? 'shoot' : 'attack'));
     // The weapon the event names is in the hand for the swing (handslots.js `swingSides`); `#puppets` puts the hands back when it is over.
     if (len > 0 && ev.type === 'attack' && me) { who.swing = { ev, shot: p.shot, drew: events.find((x) => x.type === 'hands' && x.id === ev.actor && typeof x.drew === 'string')?.drew ?? null }; this.#hands(who, me); }
+    // #2245: what leaves the hand does so at the clip's `release`, by the clock the timeline counts the hit time on, so a number never comes before the thing arrives.
+    if (len > 0 && timing?.flies && t && t !== who && !t.above) this.shots.push({ who, t, pup: p, shot: p.shot, at: now + timing.release, dur: Math.max(0.05, timing.flight), kind: timing.flies, ev, thing: null, t0: null });
     if (len > 0 && ev.type === 'attack' && !far && d > 0.01 && !(move?.clip && ev.use === 'thrown')) who.lunge = { x: dx / d, z: dz / d, t0: now, dur: len };
   }
+  // What an attack plays on a figure (rules modelpack.js `strikeOf`), or null before the rules' pack module is there.
+  #move(p, ev, far) { return packRules?.strikeOf(p.def, ev, { phone: this.phone, far, has: (c) => p.hasClip(c) }) ?? null; }
+  // The hit and release times of the clip that move is (#2245; models.js `attackTiming`), or null where the pack says none.
+  #timing(p, ev, move, far, cells) {
+    if (!p.def.times || p.base === 'die') return null;
+    const name = move.clip ?? clipFor(p.def.clips, move.beat)?.name, clip = name === undefined ? null : p.entry.clips.get(name);
+    if (!clip || !Object.hasOwn(p.def.times, name)) return null;
+    const speed = p.def.speeds?.[move.clip ? 'attack' : move.beat] ?? 1;
+    return attackTiming(p.def.times[name], { speed, len: clip.duration / speed, flies: packRules.fliesOf(ev, far), cells });
+  }
+  // For the timeline (`timesOf`): when an attack's blow lands on the figure that is drawn now, or null (a pawn, no times, a creature not on screen).
+  attackTimes(ev, state) {
+    const p = this.actors.get(ev.actor)?.pup, me = state?.entities?.[ev.actor], te = state?.entities?.[ev.target];
+    if (!p || !me?.pos || !te?.pos) return null;
+    const cells = this.G.dist(me.pos, te.pos), far = cells > 1, move = this.#move(p, ev, far);
+    return move ? this.#timing(p, ev, move, far, cells) : null;
+  }
+  // The things on their way: each waits for its release, leaves the right hand, and is gone when it arrives. A thrown weapon is the one that was held, when a
+  // model of it was; anything else is a shape made here (three-build.js `makeShot`).
+  #fly() {
+    this.shots = this.shots.filter((s) => {
+      if (s.t0 === null) {
+        if (s.pup !== s.who.pup || s.pup.shot !== s.shot) return false;       // the swing was broken off before it let go
+        if (this.now < s.at) return true;
+        this.#launch(s);
+      }
+      const k = (this.now - s.t0) / s.dur;
+      if (k >= 1 || (s.kind === 'thrown' && (s.pup !== s.who.pup || s.pup.shot !== s.shot))) { this.#land(s); return false; }
+      const to = [s.t.x, s.t.y + (s.t.lift ?? 0) + 1.1, s.t.z], at = s.from.map((v, i) => v + (to[i] - v) * Math.max(0, k));
+      at[1] += Math.sin(Math.PI * Math.max(0, k)) * Math.min(0.9, Math.hypot(to[0] - s.from[0], to[2] - s.from[2]) * 0.08);       // a low arc
+      const dir = new THREE.Vector3(to[0] - s.from[0], to[1] - s.from[1], to[2] - s.from[2]).normalize(), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      // A spear, a javelin, a trident or a dart goes point first; any other weapon thrown turns end over end.
+      if (s.spin) q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(dir.z, 0, -dir.x).normalize(), k * Math.PI * 4));
+      const pos = new THREE.Vector3(...at);
+      if (s.thing.node) { s.thing.node.position.copy(pos); s.thing.node.quaternion.copy(q); s.thing.node.updateMatrixWorld(true); }
+      else s.thing.piece.place(new THREE.Matrix4().compose(pos, q, new THREE.Vector3(1, 1, 1)).elements);
+      this.dirty = true;
+      return true;
+    });
+  }
+  #launch(s) {
+    const slot = s.pup.hands.r.slot, v = slot ? slot.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(s.who.x, s.who.y + 1.3, s.who.z);
+    s.from = [v.x, v.y, v.z]; s.t0 = this.now;
+    let thing = null;
+    if (s.kind === 'thrown') {
+      const e = this.state?.entities[s.ev.actor], named = s.who.swing && typeof s.ev.weapon === 'string' && e;
+      if (named && s.who.hands && this.HS) {
+        const want = this.HS.swingSides(e, s.who.hands, s.ev, s.who.swing.drew)?.r;
+        if (want?.kind === 'weapon') {
+          thing = s.pup.take('r'); s.who.swing.gone = true;
+          if (thing) { const n = thing.node, size = new THREE.Vector3(), p = new THREE.Vector3(), q = new THREE.Quaternion(); n.matrixWorld.decompose(p, q, size); this.scene.add(n); n.position.copy(p); n.quaternion.copy(q); n.scale.copy(size); }
+          s.spin = !/^(javelin|spear|trident|dart)$/.test(s.ev.weapon);
+        }
+      }
+    }
+    s.thing = thing ?? { piece: new Piece(this, { order: 6 }).set(makeShot(s.kind)) };
+    this.dirty = true;
+  }
+  #land(s) { if (s.thing?.done) s.thing.done(); else s.thing?.piece.free(); s.thing = null; this.dirty = true; }
+  // Every thing in the air (or those of one creature) is put away at once.
+  #landAll(a = null) { if (!this.shots?.length) return; this.shots = this.shots.filter((s) => { if (a && s.who !== a && s.t !== a) return true; this.#land(s); return false; }); }
   // A creature that stays on screen a moment after it is gone from where it was: it fades out as a copy of its pawn (its geometry is shared).
   #ghost(a, g) {
     const piece = new Piece(this, { order: 5, cast: true, lights: true }).share(a.piece);
@@ -939,6 +1013,12 @@ export class ThreeRenderer {
   }
 
   settle() { this.dirty = true; this.now = clock(); this.#finish(true); }
+  // #2245: the beats were skipped, so nothing waits for a blow: a waiting number shows (keeping its place behind another over the same creature), and what is in the air is put away.
+  unwait() {
+    for (const f of this.floaters) if (f.blow && f.t < 0) { f.t = Math.min(0, f.t + f.blow); f.blow = 0; }
+    for (const a of this.actors.values()) a.critAt = null;
+    this.#landAll(); this.dirty = true;
+  }
   #finish(build) {
     for (const a of this.actors.values()) {
       a.tiltTw = null; a.tiltNow = a.tilt; a.fadeTw = null; a.hold = false; a.fade = 1;
@@ -1244,7 +1324,8 @@ export class ThreeRenderer {
   }
   dispose() {
     if (this.dead) return;
-    this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-models', this.onModels); window.removeEventListener('hextable-scenery', this.onScenery); this.#groundsFree(); window.removeEventListener('hextable-ui', this.onUi); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
+    this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-models', this.onModels); window.removeEventListener('hextable-scenery', this.onScenery); this.#groundsFree(); window.removeEventListener('hextable-ui', this.onUi); window.removeEventListener('hextable-arena-flash', this.onFlash); window.removeEventListener('hextable-attack-times', this.onTimes); window.removeEventListener('hextable-unwait', this.onUnwait); this.#shadowFree();
+    this.#landAll();
     for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.xray.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
     for (const m of [...(this.markEls ?? []), ...this.areaEls]) m.el.remove();
     this.things?.clear(); this.models?.dispose(); this.tbl?.models?.dispose(); this.models = null; this.tbl = null;
@@ -1264,11 +1345,11 @@ export class ThreeRenderer {
     this.drawCalls = this.three.info.render.calls;
     if (this.gov.sample(ms, now) !== null) { this.#applyLevel(); this.#resize(); this.#recapLights(); if (this.#recap()) this.#modelsReady(); }       // the last step halves the cap
   }
-  floater(id, text, cls = '', delay = 0) {
+  floater(id, text, cls = '', delay = 0, blow = 0) {       // blow: how much of the delay waits for a hit time (#2245)
     const el = document.createElement('div');
     el.className = `floater ${cls}`; el.textContent = text; el.style.visibility = 'hidden';
     this.labels.append(el);
-    this.floaters.push({ id, el, t: -delay, life: 1.5, once: text === 'Spotted!' });
+    this.floaters.push({ id, el, t: -delay, blow, life: 1.5, once: text === 'Spotted!' });
   }
 
   // ---------- building ----------
@@ -1691,11 +1772,13 @@ export class ThreeRenderer {
       if (!a.way.length && a.land) { const l = a.land; a.land = null; a.x = l.x; a.z = l.z; if (l.fall && l.drop) a.fall = { from: a.y, to: l.y, t0: this.now, dur: SECS.drop, ease: accel }; else a.y = l.y; }       // #2079: the walk is done: down to the floor it fell to (or where the state has it)
       if (a.face !== undefined) { const turn = Math.atan2(Math.sin(a.face - a.yaw), Math.cos(a.face - a.yaw)); a.yaw += Math.abs(turn) < 0.0005 ? turn : turn * Math.min(1, dt * 16); }
       a.walk = a.way.length ? (a.walk ?? 0) + walked : 0;
+      if (a.critAt && this.now >= a.critAt) { a.critAt = null; a.shake = SHAKE; a.flash = FLASH; }
       a.flash = Math.max(0, (a.flash ?? 0) - dt); a.shake = Math.max(0, (a.shake ?? 0) - dt);
       a.hop = a.way.length && !a.air ? 0.13 * Math.abs(Math.sin((Math.PI * a.walk) / 1.732)) : 0;
     }
     this.#ride(dt);
     this.#puppets(dt);
+    this.#fly();
     const C = (this.C = this.#camera());
     const td = this.tod, k = Math.min(1, dt * 1.5);
     if (td) {

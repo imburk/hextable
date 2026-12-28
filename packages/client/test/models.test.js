@@ -436,3 +436,38 @@ test('a model whose moves file is replaced plays the new clips; what the model i
   assert.equal(e.clips.get('Idle_A'), own);
   p.dispose(); m.dispose();
 });
+
+test('what a clip\'s hit and release times mean for one attack (#2245)', () => {
+  assert.deepEqual(M.attackTiming({ hit: 0.5 }, { len: 1.2 }), { len: 1.2, land: 0.5 });
+  assert.deepEqual(M.attackTiming({ hit: 1, release: 1 }, { len: 2, flies: 'arrow', cells: 4 }), { len: 2, release: 1, flight: M.flightSecs(4), flies: 'arrow', land: 1 + M.flightSecs(4) });
+  assert.equal(M.attackTiming({ hit: 0.5, release: 0.5 }, { len: 1.2 }).land, 0.5, 'nothing flies: the number comes at hit');
+  assert.equal(M.attackTiming({ hit: 0.5 }, { len: 1.2, flies: 'thrown' }).release, undefined, 'no release time: the thing stays in the hand');
+  assert.deepEqual(M.attackTiming({ hit: 1, release: 1 }, { speed: 2, len: 1, flies: 'bolt' }), { len: 1, release: 0.5, flight: M.flightSecs(0), flies: 'bolt', land: 0.5 + M.flightSecs(0) });
+  assert.equal(M.attackTiming({ release: 1.19 }, { len: 1.2, flies: 'arrow', cells: 40 }).land, 1.2, 'nothing is past the clip');
+  for (const [line, o] of [[undefined, { len: 1 }], [{ hit: 0.5 }, { len: 0 }], [{ release: 0.5 }, { len: 1 }]]) assert.equal(M.attackTiming(line, o), null);
+});
+
+test('the sheet\'s times reach the table\'s model and go again with a sheet that has none', () => {
+  const p = M.emptyPack(), line = { ref: hex('a'), clips: {}, speeds: {}, scale: 1, turn: 0, height: 0, rig: null };
+  M.addSheet(p, { models: [{ ...line, times: { Bow: { hit: 1 } } }], rigs: [] });
+  assert.deepEqual(p.models[hex('a')].times, { Bow: { hit: 1 } });
+  M.addSheet(p, { models: [line], rigs: [] });
+  assert.equal('times' in p.models[hex('a')], false);
+});
+
+test('a thrown weapon leaves the hand, and what it wore is freed when it has landed (#2245)', async () => {
+  const { m } = await hall({ hero: F.withHands(F.KNIGHT), sword: F.SWORD });
+  const p = m.spawn('hero');
+  p.hold('r', true, m.item('sword'));
+  const users = m.entries.get('sword').users, thrown = p.take('r');
+  assert.equal(p.held.r, null);
+  assert.equal(p.hands.r.open.visible, true, 'the hand is open');
+  assert.equal(m.entries.get('sword').users, users, 'the file is still in use while it flies');
+  thrown.done();
+  assert.equal(m.entries.get('sword').users, users - 1);
+  assert.equal(thrown.node.parent, null);
+  assert.equal(p.take('r'), null);
+  p.hold('r', true, m.item('sword'));
+  assert.ok(p.held.r, 'and it is back when the hand is told again');
+  p.dispose();
+});

@@ -85,8 +85,20 @@ async function table(browser, url) {
         await wait(phone, () => window.hextable.state.settings.outsideDice === 'players');
         await waitShown(host, '#dm-outside-wait');
         await shot(host, 'dm-rules');
-        await openMenu(phone, 'sheet');
+        // #2244: the message is tapped to reach the ticks, and the head of the character's page has a button there too.
+        await wait(phone, () => /Tap here to choose your rolls/.test(document.querySelector('#toast.di-tap:not([hidden])')?.textContent ?? ''));
+        await shot(phone, 'phone-told');
+        await phone.locator('#toast').tap();
         await waitShown(phone, '#sheet-dice');
+        const inView = () => { const r = document.querySelector('#sheet-dice')?.getBoundingClientRect(); return !!r && r.top >= 0 && r.top < innerHeight - 100; };
+        await wait(phone, inView);
+        await closeMenu(phone);
+        await openMenu(phone, 'sheet');
+        await phone.evaluate(() => { document.getElementById('ap-list').scrollTop = 0; });
+        await waitShown(phone, '#c-dice');
+        await shot(phone, 'phone-head');
+        await phone.locator('#c-dice').tap();
+        await wait(phone, inView);
         for (const k of ['attack', 'damage', 'check']) {
           await phone.locator(`#sheet-dice [data-dice-kind="${k}"]`).tap();
           await wait(phone, ([h, kind]) => window.hextable.state.entities[h].dice?.kinds.includes(kind), [hero, k]);
@@ -137,6 +149,25 @@ async function table(browser, url) {
         if (!/Hit|hit/.test(await phone.textContent('#di .di-sofar'))) throw new Error('the card does not say the attack hit');
         await idle(phone);
         await cardFits(phone);
+      });
+
+      // #2244: the DM's Undo says what it takes back, and the player whose roll goes is told.
+      await run.do('the DM takes back the last roll, then the whole attack: the button says which, the phone says the DM did', async () => {
+        const undo = '#di .di-bar-undo', says = (re) => wait(host, ([q, r]) => new RegExp(r).test(document.querySelector(q)?.textContent ?? ''), [undo, re], 15000);
+        await says('^Take back the last roll$');
+        await shot(host, 'desk-undo-roll');
+        await host.click(undo);
+        await wait(phone, () => /The DM took your roll back\. Enter this one again\./.test(document.querySelector('#di .di-again')?.textContent ?? ''), null, 15000);
+        await shot(phone, 'phone-taken-back');
+        await says('^Take back the whole attack$');
+        await host.click(undo);
+        await waitShown(phone, '#di', false, 15000);
+        await wait(phone, () => /^The DM took your roll back/.test(document.querySelector('#toast:not([hidden])')?.textContent ?? ''), null, 15000);
+        await shot(phone, 'phone-taken-whole');
+        await idle(host); await idle(phone);
+        for (let i = 0; i < 2; i++) { await host.evaluate(() => document.getElementById('dm-redo').click()); await idle(host); await sleep(300); }
+        await wait(phone, () => /damage/i.test(document.querySelector('#di h2')?.textContent ?? ''), null, 15000);
+        await idle(phone);
       });
 
       let typed;
@@ -200,6 +231,7 @@ async function table(browser, url) {
         await waitShown(host, '#di .di-check', true, 10000);
         if (await host.textContent('#di .di-faces b') !== '14') throw new Error('the desk does not show the face sent');
         await cardFits(host, { words: "the DM's card" });
+        if (!/^Take back what was sent$/.test(await host.textContent('#di .di-undo')) || !/^Ask again/.test(await host.textContent('#di .di-row button'))) throw new Error('the DM\'s card does not offer Ask again first, or Undo says otherwise');
         await shot(host, 'desk-accept');
         await sleep(ARMED);
         await host.click('#di [data-do="accept"]');

@@ -2,6 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTimeline, planBeats, paceFor, durationOf, settle } from '../timeline.js';
+import { newGame } from '../../rules/src/scenario.js';
+import { apply } from '../../rules/src/engine.js';
 
 const ent = (id, q, hp = 10) => ({ id, hp, tempHp: 0, dead: false, pos: { q, r: 0, z: 0 }, cond: {} });
 const world = (...es) => ({ entities: Object.fromEntries(es.map((e) => [e.id, e])) });
@@ -225,4 +227,103 @@ test('the party walking in lockstep: moved events of one tick play together, so 
   // Untagged events play as before: one slot each.
   const old = planBeats([{ type: 'moved', id: 'a', path: [1, 2] }, { type: 'moved', id: 'b', path: [1, 2] }], world());
   assert.ok(Math.abs(old.total - 0.72) < 1e-9);
+});
+
+// ---------- hit times (#2245) ----------
+const bow = () => [{ type: 'attack', actor: 'a', target: 'b', hit: true }, { type: 'damage', target: 'b', amount: 3, hp: 7 }];
+const miss = () => [{ type: 'attack', actor: 'a', target: 'b', hit: false }];
+const pair = () => world(ent('a', 0), ent('b', 5));
+
+test('with no hit times the plan is the one it always was', () => {
+  for (const evs of [bow(), miss(), hit()]) assert.deepEqual(planBeats(evs, pair(), undefined, () => null), planBeats(evs, pair()));
+});
+
+test('what follows a timed attack plays when the blow lands, and the slot is no shorter than before and no longer than the clip', () => {
+  const plan = (events, land, len) => planBeats(events, pair(), undefined, () => ({ land, len }));
+  const late = plan(bow(), 1.4, 1.6);
+  assert.deepEqual(late.items.map((i) => i.at), [0, 1.4]);
+  assert.equal(late.items[0].land, 1.4);
+  assert.ok(Math.abs(late.total - 1.6) < 1e-9, 'held to the end of the clip, not past it');
+  const early = plan(bow(), 0.4, 1);
+  assert.deepEqual(early.items.map((i) => i.at), [0, 0.4]);
+  assert.equal(early.total, planBeats(bow(), pair()).total, 'an early blow does not cut the swing shorter');
+  assert.equal(plan(bow(), 3, 1.6).items[1].at, 1.6, 'nothing lands after the clip');
+  assert.equal(plan(miss(), 1.4, 1.6).total, 1.4, 'a miss follows the same times');
+});
+
+const timedRig = (opts = {}) => {
+  let now = 0;
+  const beats = [], shows = [], idles = [];
+  const tl = createTimeline({ clock: () => now, timesOf: () => ({ land: 1.4, len: 1.6 }), onBeat: (ev, ctx) => beats.push([ev.type, Math.round(now * 10) / 10, ctx.land]), onShow: (s, evs, land) => shows.push([...land.values()]), onIdle: (skipped) => idles.push(skipped), ...opts });
+  return { tl, beats, shows, idles, run: (secs) => { for (let i = 0; i < Math.round(secs * 20); i++) { now += 0.05; tl.tick(); } } };
+};
+
+test('on the clock: the number comes at the hit time, and the attack is told how long that is', () => {
+  const r = timedRig();
+  r.tl.push(pair(), [], { fresh: true });
+  r.tl.push(pair(), bow());
+  assert.deepEqual(r.beats, [['attack', 0, 1.4]]);
+  assert.deepEqual(r.shows.at(-1), [1.4]);
+  r.run(1.3);
+  assert.equal(r.beats.length, 1, 'not before the blow');
+  r.run(0.2);
+  assert.deepEqual(r.beats[1], ['damage', 1.4, 0]);
+  r.run(0.2);
+  assert.equal(r.tl.busy(), false);
+  assert.deepEqual(r.idles.at(-1), false);
+});
+
+test('skipped, sped up, at pace instant or behind, nothing waits for a hit time', () => {
+  const skipped = timedRig();
+  skipped.tl.push(pair(), [], { fresh: true });
+  skipped.tl.push(pair(), bow()); skipped.tl.push(pair(), bow());
+  skipped.tl.skip();
+  assert.equal(skipped.beats.length, 4);
+  assert.equal(skipped.beats[2][2], 0, 'a flushed attack has no wait');
+  assert.equal(skipped.idles.at(-1), true);
+  for (const opts of [{ speed: 2 }, { pace: 'instant' }]) {
+    const r = timedRig(opts);
+    r.tl.push(pair(), [], { fresh: true });
+    r.tl.push(pair(), bow());
+    r.run(0.5);
+    assert.ok(r.beats.every((b) => b[2] === 0), JSON.stringify(opts));
+    assert.equal(r.beats.length, 2, 'as soon as it ever was');
+  }
+  // Already behind, or too much in one update to fit: the plan without times.
+  const many = timedRig();
+  many.tl.push(pair(), [], { fresh: true });
+  many.tl.push(pair(), [...bow(), ...bow(), ...bow()]);
+  assert.equal(many.beats[0][2], 0);
+});
+
+test('a time is asked for where the two stood when the attack was made, not where the update left them (#2245)', () => {
+  // The engine's own order for an Opportunity Attack: reaction, attack, damage, then the walk it answers.
+  let S = newGame(1);
+  const run = (a) => { const r = apply(S, a, { role: 'dm', userId: 'dm' }); assert.ok(r.ok, r.error); S = r.state ?? S; return r; };
+  const f = { ...S.entities.fighter.pos };
+  run({ type: 'place', actor: 'm1', to: { q: f.q + 1, r: f.r } });
+  run({ type: 'startEncounter', center: { q: f.q, r: f.r }, radius: 8 });
+  for (let i = 0; i < 20 && S.encounter.order[S.encounter.turn].id !== 'fighter'; i++) run({ type: 'endTurn', actor: S.encounter.order[S.encounter.turn].id });
+  const asked = [];
+  const tl = createTimeline({ clock: () => 0, timesOf: (ev, st) => { asked.push([st.entities.m1.pos.q - f.q, st.entities.fighter.pos.q - f.q]); return { land: 0.5, len: 1 }; } });
+  tl.push(S, [], { fresh: true });
+  const { events } = run({ type: 'move', actor: 'fighter', to: { q: f.q - 3, r: f.r } });
+  const types = events.map((e) => e.type);
+  assert.ok(types.indexOf('attack') >= 0 && types.indexOf('attack') < types.lastIndexOf('moved'), types.join());
+  tl.push(S, events);
+  assert.deepEqual(asked, [[1, 0]], 'next to each other, though the walk ends four spaces apart');
+  // A hit that pushes: the attack and its damage, then the forced move. And a walk that comes first counts.
+  const at = (events, state) => { const seen = []; planBeats(events, state, undefined, (ev, st) => { seen.push(st.entities.b.pos.q); return null; }, { a: { pos: { q: 0, r: 0 } }, b: { pos: { q: 1, r: 0 } } }); return seen; };
+  const push = { type: 'moved', id: 'b', path: [{ q: 3, r: 0 }], forced: true };
+  assert.deepEqual(at([...bow(), push], world(ent('a', 0), ent('b', 3))), [1]);
+  assert.deepEqual(at([push, ...bow()], world(ent('a', 0), ent('b', 3))), [3]);
+});
+
+test('a walk and a longer attack that would together be caught up play as without times (#2245)', () => {
+  const r = timedRig();
+  const near = () => world(ent('a', 0), ent('b', 1));       // next to each other: walk 1.98 s and attack 1 s fit 3 s, the timed attack does not
+  r.tl.push(near(), [], { fresh: true });
+  r.tl.push(near(), [{ type: 'moved', id: 'a', path: Array.from({ length: 11 }, () => ({ q: 0, r: 0 })) }, ...bow()]);
+  r.run(4);
+  assert.deepEqual(r.beats.map((b) => b[2]), [0, 0, 0]);
 });

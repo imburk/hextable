@@ -30,6 +30,8 @@
 #di .di-foot { flex: none; padding-top: 6px; }
 #di .di-row { display: flex; gap: 8px; }
 #di .di-row button { flex: 1 1 0; min-height: 52px; font-size: 15px; }
+#di .di-row .di-redo { font-weight: 700; border-color: var(--accent); }
+#di .di-redo small { display: block; font-size: 11px; font-weight: 500; }
 #di .di-main { width: 100%; min-height: 52px; font-size: 17px; font-weight: 700; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 #di .di-check .di-main { margin-bottom: 8px; }
 #di .di-main:disabled { background: transparent; color: var(--muted); border-color: var(--line); }
@@ -71,3 +73,13 @@
 .di-mark { display: inline-block; font-size: .85em; font-weight: 600; white-space: normal; }
 .di-own { display: flex; align-items: center; }
 .di-kind { min-height: 44px; }
+
+/* #2244: the ways to the ticks. The message that the rule is on is tapped; the head of the character's page has a button. */
+#toast.di-tap { pointer-events: auto; cursor: pointer; min-height: 44px; text-decoration: underline; }
+#c-dice { display: block; width: 100%; min-height: 44px; margin: 4px 0; font-size: 14px; font-weight: 600; }
+#c-dice[hidden] { display: none; }
+#di .di-total { margin: 4px 0; font-size: 16px; font-weight: 700; }
+/* #2244: the page's own question (the module's scene card, the fight's) stands above the DM's bar, its "Not yet" clear. */
+body.di-barred .ap-ask { bottom: calc((var(--di-bar-room) + 8px) / var(--ui, 1)); }
+/* #2244: the DM's line on a phone: the words over the buttons, which say what Undo takes back. */
+@media (max-width: 599px) { #di .di-bar { flex-wrap: wrap; } #di .di-bar-text { flex-basis: calc(100% - 90px); } #di .di-bar button { flex: 1 1 140px; } }

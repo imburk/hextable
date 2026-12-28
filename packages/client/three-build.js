@@ -167,6 +167,17 @@ const SHAPES = new WeakMap();
 const shapeOf = (G) => { let o = SHAPES.get(G); if (!o) SHAPES.set(G, (o = G.corners({ q: 0, r: 0 }).map(([x, y]) => [x * UNIT, y * UNIT]))); return o; };
 // The unit vector from a cell's centre through the middle of its side `i` (side i runs from corner i to corner i + 1).
 const sideAt = (shape, i) => { const a = shape[i], b = shape[(i + 1) % shape.length], x = a[0] + b[0], z = a[1] + b[1], n = Math.hypot(x, z); return [x / n, z / n]; };
+// A thing in the air for an attack with a release time (#2245): an arrow, a bolt, a needle, a sling stone or a bullet, and 'thrown' for a thrown weapon no model
+// draws. It lies along +y with its middle at the origin, as a held item's model does, and is small and pale enough to be followed from above.
+const SHOTS = { arrow: [0.95, 0.045, [0.72, 0.55, 0.3]], bolt: [0.65, 0.055, [0.6, 0.45, 0.28]], needle: [0.4, 0.028, [0.85, 0.85, 0.8]], thrown: [1.1, 0.045, [0.55, 0.45, 0.3]], stone: [0.14, 0.07, [0.6, 0.6, 0.62]], bullet: [0.11, 0.055, [0.3, 0.3, 0.34]] };
+export function makeShot(kind) {
+  const [len, r, col] = SHOTS[kind] ?? SHOTS.arrow, b = new Builder(), h = len / 2, c = [...col, 1];
+  const ring = (y, w) => [[w, y, 0], [0, y, w], [-w, y, 0], [0, y, -w]];
+  const spindle = (y0, ym, y1, w, colour) => { const m = ring(ym, w); for (let i = 0; i < 4; i++) { const n = m[(i + 1) % 4]; b.tri([0, y1, 0], n, m[i], colour); b.tri([0, y0, 0], m[i], n, colour); } };
+  spindle(-h, 0, h, r, c);
+  if (kind === 'arrow' || kind === 'bolt') { spindle(h * 0.7, h * 0.8, h * 1.12, r * 2.4, [0.82, 0.84, 0.88, 1]); spindle(-h, -h * 0.85, -h * 0.55, r * 3, [0.92, 0.9, 0.85, 1]); }       // the head and the fletching
+  return b;
+}
 export class Builder {
   constructor(G = HEX) { this.d = []; this.shape = shapeOf(G); this.marks = []; }
   get count() { return this.d.length / 10; }

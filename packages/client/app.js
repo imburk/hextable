@@ -87,6 +87,8 @@ import { waysIntoUnseen } from './objectstate.js';       // #2009
 import { roomsNearParty, unsentBeside, revealAction } from './objectstate.js';       // #2035
 import { marginTap, walkSpot } from './tilepick.js';       // #2090
 import { pastEdge } from './tilepick.js';       // #2035
+import { pickCut } from './tilepick.js';       // #2248
+import { levelInView } from './objectstate.js';       // #2248
 import { foeFigure, pastWayWords, otherStorey, wayStep, STEP_CLOSER_WORDS, PAST_FAR_WORDS } from './tilepick.js';       // #2009, #2103, #2108
 import { crosses, distToSegment, objectHexes, objectSegment } from './shared/walls.js';       // #2103
 import { initHandouts } from './handouts.js';
@@ -108,7 +110,7 @@ import { initAtlas } from './atlas.js';
 import { awayList, initAwaySheet, watchingIds } from './awayparty.js';
 import { travelWords } from './travel.js';
 import { initReactionPrompt, questionUp as askUp, deskForm, undoWords as askUndoWords } from './reactionprompt.js';
-import { initDiceIn, diceFromHTML, bindDiceFrom, diceLine, rolledHTML, rolledWords, rollsOwn, outsideOn, JOIN_LINE } from './dicein.js';
+import { initDiceIn, diceFromHTML, bindDiceFrom, diceLine, rolledHTML, rolledWords, rollsOwn, outsideOn, JOIN_LINE, kindsWords } from './dicein.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, rememberForm, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
@@ -346,21 +348,26 @@ let dicing = null;          // #1870: the state of the update whose dice are fly
 let tookBack = false, snapping = false, floatRun = { id: 0, n: 0 }; const floatFree = new Map();      // snapping: the update being pushed is shown at once (R4: the renderer then animates nothing)
 const played = [];          // the last beats played on this device with their times, for tests: window.hextable.played
 const LASTSEEN = newLastSeen(), lastSeen = (st, ev, o) => lastSeen_(LASTSEEN, st, ev, o);
+// Only the renderer knows the figure that is drawn: it is asked by a page event, answered at once (or not at all).
+const attackTimes = (ev, state) => { const detail = { ev, state, times: null }; window.dispatchEvent(new CustomEvent('hextable-attack-times', { detail })); return detail.times; };
 const TL = createTimeline({
   clock: () => performance.now() / 1000,
   pace: pace(),
   gridOf: (st) => gridOf(st?.map),
+  timesOf: (ev, st) => (reducedMotion() ? null : attackTimes(ev, st)),       // #2245: a model pack's hit times; with reduced motion nothing waits for one
   onBeat: (ev, ctx) => beat(ev, ctx),
-  onShow: (state, events) => {
+  onShow: (state, events, land) => {
     if (!S) return;
     const shown = shownState(state);
-    R.setState(shown, events, { instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
+    R.setState(shown, events, { land, instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
     // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
     if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) R.focus(partyFocus(shown), true);
+    // #2247: the hero this player has selected, put somewhere by the DM (Move...), is looked at once the picture has it there (at the beat the figure still stands where it was).
+    else if ((T.solo || !isDM()) && events?.some((ev) => ev.type === 'placed' && ev.id === selId && !ev.quiet) && S.entities[selId] && mine(S.entities[selId])) R.focus(selId);
   },
   // The first look at a table is at the player's hero; a player with none yet (they have still to pick) is shown the party, never the bare map's middle (#1737).
   onDone: (u) => { if (S && u.meta.first) lookWhenDrawn(selId || partyFocus(S)); },
-  onIdle: () => { R.settle(); idled(); },        // whatever the renderer is still easing (a door, a fall) is brought to its end state
+  onIdle: (skipped) => { if (skipped) window.dispatchEvent(new CustomEvent('hextable-unwait')); R.settle(); idled(); },        // whatever the renderer is still easing (a door, a fall) is brought to its end state
 });
 setInterval(() => TL.tick(), 33);
 // A player who goes quiet becomes lost in the DM's tracker with no message to say so (linkquality.js, seenState): look now and then.
@@ -454,6 +461,7 @@ function toast(msg, info = false, ms = info ? 1600 : 3200) {
   if (answersAsk() && (($('rp') && !$('rp').hidden) || ($('di') && !$('di').hidden)) && msg !== askedWords()) return;       // #1824: a question waits for this player: its card is the one thing said (a refusal of the answer shows in the card); the one line that says a question waits (#1784) is the exception
   const el = $('toast');
   el.textContent = msg; el.classList.toggle('info', info); el.hidden = false;
+  el.onclick = null; el.classList.remove('di-tap');       // #2244: only the own-dice message is tapped (diceOffer)
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (el.hidden = true), ms);
   toastClear(); setTimeout(toastClear, 400);       // #1902: the menu may still be sliding open
 }
@@ -1254,7 +1262,7 @@ function beat(ev, ctx) {
   WAIT.beat(ev);
   const line = describe(ev);
   const logged = LV.add(ev, line, S.clock); FB.shown(line, ev.type);
-  if (ev.type === 'undone' && !T.solo && !isDM() && line) toast(line[0], true, 4500);      // KT50: a phone is told that the DM took a step back
+  if (ev.type === 'undone' && !T.solo && !isDM() && line) toast(rollTaken ? `The DM took your roll back${ev.label === 'the last step' ? '' : `: ${ev.label}`}.` : line[0], true, rollTaken ? 6000 : 4500);      // KT50: a phone is told that the DM took a step back; #2244: and that it was their roll
   if (T.solo || !isDM()) { LL.feed(LLS, farNews(lastLineEvent(ev, T.solo || isDM())), line, { owns: lastLineOwns(ev, llOwns), now: Date.now(), entry: logged ?? null }); lastLineSync(); }
   if (ev.type === 'deathSave' && (T.solo || !isDM()) && S.entities[ev.id] && mine(S.entities[ev.id])) toast(`${shownName(S, S.entities[ev.id])}, Death Save: ${deathRollWords(ev)}`, true, 6000);       // #2090: the engine rolls it, so the hero's player is told the number, with dice off too
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
@@ -1266,7 +1274,7 @@ function beat(ev, ctx) {
   const f = floatOf(ev);
   if (f) {
     if (floatRun.id !== ctx.update.id) floatRun = { id: ctx.update.id, n: 0 };
-    R.floater(f[0], f[1], f[2], floatDelay(floatFree, f[0], performance.now() / 1000, ctx.instant ? floatRun.n++ * 0.28 : 0));       // #2084: two numbers over one creature do not overlap
+    R.floater(f[0], f[1], f[2], floatDelay(floatFree, f[0], performance.now() / 1000, ctx.instant ? floatRun.n++ * 0.28 : ctx.land ?? 0), ctx.land ?? 0);       // #2084: two numbers over one creature do not overlap; #2245: "Miss" and "Critical!" wait for the blow
   }
   // A commanded creature's turn is its player's (A2): say so, and hand the card to them. `commandedTurn` is sent to that player alone.
   // A foe the party's caster holds by a Dominate spell (#1703): the prompt may come before the view marks it theirs (`commanded`), so it is said and the creature selected either way.
@@ -1280,6 +1288,7 @@ function beat(ev, ctx) {
 }
 
 // ---------- state updates ----------
+let rollTaken = false;      // #2244: the player's dice card was up when the DM's Undo came
 let settingsSeen = null, heldAim = null;       // #2161: the weapon that was armed when an update put it down (flurry.js `stillArmed`)
 function onUpdate(state, events, fresh) {
   const first = !S || fresh;
@@ -1289,9 +1298,11 @@ function onUpdate(state, events, fresh) {
   const hadAsk = !first && askUp(S, isDM());
   const setSay = first ? '' : settingChangeWords(settingsSeen, state.settings);       // #2012: a table rule that changed is told to every screen, in the words the desk shows for it (a solo table hands over the one state it changes in place, so the last settings seen are kept as a copy)
   const diceSay = first || (settingsSeen?.outsideDice ?? 'off') === (state.settings.outsideDice ?? 'off') ? '' : settingChangeWords({ outsideDice: settingsSeen?.outsideDice }, { outsideDice: state.settings.outsideDice });
+  const diceOn = !!diceSay && outsideOn(state.settings) && !outsideOn(settingsSeen);
   settingsSeen = { ...state.settings };
   S = state; stamp++; dryCache.clear();
   if (diceSay) LV.add({ type: 'settingSaid' }, [diceSay, 'head', 'explore'], S.clock);       // outside dice turned on or off: every seat's log says it
+  if (events?.length) rollTaken = !first && !isDM() && DI.up() && events.some((e) => e.type === 'undone');
   DI.heard(events);
   if (!first && !isDM() && DI.up() && events.some((e) => e.type === 'rewound')) { DI.refresh(); toast('The DM took the table back.', true, 4000); }      // the question is withdrawn with the fight (Decision 7)
   hearFalls(fellHeard, S.map?.id, events);
@@ -1318,6 +1329,7 @@ function onUpdate(state, events, fresh) {
     const gone = walked ? GM.toldStops(events, (id) => !!S.entities[id] && mine(S.entities[id]), solo) : [];
     if (gone.length) sayWalk([...gone.map((ev) => describe(ev)?.[0]).filter(Boolean), GM.helpWords(S, gone)].filter(Boolean).join(' ')); }      // #2210: and once, what gets them past a trap
   if (setSay) toast(setSay, true, 4500);
+  if (diceOn) diceOffer(setSay);
   TL.setPace(pace());
   if (first) {
     TC.fresh();
@@ -2540,8 +2552,9 @@ function refresh() {
   { const fe = S.entities[selId], st = fe && mine(fe) && !ED.on ? flyState(S, fe) : null, b = $('cam-fly'), verb = st?.verb ?? 'Fly'; b.hidden = !st?.has;
     if (b.lastChild.textContent !== ` ${verb}`) { b.lastChild.textContent = ` ${verb}`; b.setAttribute('aria-label', `${verb}: choose a height`); b.title = `${verb}: choose a height (Page Up)`; } b.setAttribute('aria-pressed', String(mode.kind === 'fly')); b.classList.toggle('off', !!st && !st.can); }
   openChoices();
-  const pf = !ED.on && mode.kind === 'place' && S.entities[selId] ? placeFloorNow() : null, cut = !!pf?.many;       // #2198: placing on a map of floors, the drawing, the banner and the landing are the one floor
-  const top = ED.on ? ED.ceiling() : cut ? placeCut(pf) : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity);
+  const pick = !ED.on && isDM() && OS.picking() ? lookZ() ?? pickCut(S.entities[selId]?.pos, S.map?.levels.find((l) => l.id === levelInView(S, selId))) : null;       // #2248: picking a thing: no roof between the tap and it
+  const pf = !ED.on && mode.kind === 'place' && S.entities[selId] ? placeFloorNow() : null, cut = !!pf?.many || pick !== null;       // #2198: placing on a map of floors, the drawing, the banner and the landing are the one floor
+  const top = ED.on ? ED.ceiling() : pick ?? (cut ? placeCut(pf) : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity));
   R.setCeiling(top, cut);     // floors above whoever is selected (or the place Show on the map looks at, or the floor being placed on) are lifted out of the way
   if (!ED.on && hl.move) hl.move = tappable(hl.move, (k) => under(S.map, parseKey(k))?.level.z, top);       // #2139: nothing is lit that a tap refuses
   placeMarks(); shopAreas();
@@ -2653,8 +2666,32 @@ function spellTable(e, st, ids, rest) {
       <table><tr><th>Spell</th><th>Level</th><th>Casting</th><th>Range</th><th>Effect</th></tr>
       ${ids.map((id) => { const sp = SPELLS[id]; if (!sp) return `<tr class="hb-missing"><td colspan="5">${PK.isHomebrew(id) ? 'A homebrew spell this page does not have yet' : 'A spell this page does not know'}: <code>${esc(id)}</code>. It shows here when its pack arrives.</td></tr>`; return `<tr${spellAttrs(id)} tabindex="0"><td>${esc(sp.name)}${PK.isHomebrew(id) ? ` <small class="hb-tag">homebrew${PK.packOf(id) ? `: ${esc(PK.packOf(id).name)}` : ''}</small> <button type="button" class="hb-read" data-hb="${esc(id)}">Reading</button>` : ''}</td><td>${sp.level || 'Cantrip'}</td><td>${sp.time === 'bonus' ? 'Bonus Action' : sp.time === 'action' ? 'Action' : esc(sp.time)}</td><td>${sp.area ? `${sp.area.size} ft ${sp.area.shape}` : rangeAt(sp.def, e.level) === 5 ? 'Touch' : sp.range === 0 ? 'Self' : `${rangeAt(sp.def, e.level)} ft`}</td><td>${sp.heal ? `Heal ${sp.heal.dice}${sp.heal.addMod ? signed(mod(e.abil[e.castAbil])) : ''}` : esc(sp.long)}</td></tr>`; }).join('')}</table></section>`;
 }
+// #2244: the ticks for one's own dice are far down the character's page. While the table's rule is on, the head of the page (what the die opens) has a button to them, and the message
+// that the rule was turned on is tapped to get there.
+const choosesDice = (e) => !!e && (!!T.solo || (!isDM() && mine(e))) && !!diceFromHTML(S, e, { mine: true });
+function openOwnDice(id) {
+  select(id); D.open('sheet'); refresh(); AP.openGroup('sheet');
+  const l = $('ap-list'), at = $('sheet-dice'); if (l && at) l.scrollTop += at.getBoundingClientRect().top - l.getBoundingClientRect().top;       // the list alone, as openSpells
+}
+function diceOffer(said) {
+  const e = [S.entities[selId], ...Object.values(S.entities).filter((x) => x.side === 'party')].find(choosesDice), el = $('toast');
+  if (!e) return;
+  toast(`${said}. Tap here to choose your rolls.`, true, 9000);
+  if (el.hidden || !el.textContent.endsWith('choose your rolls.')) return;       // a question's card is the one thing said
+  el.classList.add('di-tap');
+  el.onclick = () => { el.hidden = true; openOwnDice(e.id); };
+}
+function diceHead(e) {
+  let b = $('c-dice');
+  if (!b) { b = document.createElement('button'); b.type = 'button'; b.id = 'c-dice'; $('c-level').after(b); }
+  b.hidden = !choosesDice(e);
+  if (b.hidden) return;
+  const kinds = rollsOwn(S, e);
+  b.textContent = kinds.length ? `Your own dice: ${kindsWords(kinds)}. Change` : 'Roll your own dice: choose which';
+  b.onclick = () => openOwnDice(e.id);
+}
 function renderSheet() {
-  const e = S.entities[selId]; if (!e) return;
+  const e = S.entities[selId]; diceHead(e); if (!e) return;
   const st = e.castAbil ? spellStats(e, S) : null;
   const abil = Object.entries(e.abil).map(([k, v]) => `<div><small>${k}</small><b>${signed(mod(v))}</b><small>${v}</small></div>`).join('');
   const saves = Object.keys(e.abil).map((k) => `${k.toUpperCase()} ${signed(e.saveBonus?.[k] ?? mod(e.abil[k]) + (e.saveProf.includes(k) ? e.prof : 0))}`).join(' · ');
@@ -4326,7 +4363,8 @@ const RP = initReactionPrompt({ act, state: () => shownState(S), isDM, undo: () 
   bring: (id, px) => { rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // #1824: on a phone the creature a question speaks of is brought into the map above its card
   hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });       // #1824: a toast left from the aim does not stand over a question; #2026: `undo` is the desk bar's Undo, the one control left while a question waits
 // The card for typed dice (dicein.js; outside dice, stage O3): beside the reaction card, which leaves a question for dice alone.
-const DI = initDiceIn({ act, state: () => shownState(S), isDM, solo: () => !!T?.solo, deskForm, links: () => window.hextable?.links, undo: () => T?.undo?.(), undoWords: askUndoWords,
+const DI = initDiceIn({ act, state: () => shownState(S), isDM, solo: () => !!T?.solo, deskForm, links: () => window.hextable?.links, undo: () => T?.undo?.(), told: (words) => toast(words, true, 6000),
+  against: (id) => (S?.entities[id] ? { name: shownName(S, S.entities[id]), ac: acShown(S, S.entities[id], isDM()).ac } : null),
   name: (id) => (S?.entities[id] ? shownName(S, S.entities[id]) : undefined), line: (ev) => describe(ev)?.[0],
   bring: (id, px) => { if (innerWidth > 600 && id) return; rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // on a phone the creature the roll is about is brought into the map above the card; a desk's card stands aside
   hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });

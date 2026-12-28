@@ -12,7 +12,7 @@ cpSync(join(here, '..', 'water.js'), join(tmp, 'water.js'));
 writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)).href);
-const { levelAt, toggle, feetOf, where, waterAction, stopAction, tideText, tideRows, levelOf, levelText, planText } = await imp('water.js');
+const { levelAt, toggle, feetOf, where, waterAction, stopAction, tideText, tideRows, levelOf, levelText, planText, waterBeside, besideWords, refusalWords } = await imp('water.js');
 
 const map = { id: 'm', levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: { '0,0': { t: 'stone' }, '1,0': { t: 'stone' } } }, { id: 'up', name: 'Upper', z: 10, tiles: { '1,0': { t: 'stone' } } }], regions: [] };
 const none = { level: null, cells: [], region: '' };
@@ -132,4 +132,76 @@ test('Start a tide unlights the chosen cells; a refusal gives them back', async 
     assert.equal(find('water-says').style.color, '', 'a refusal keeps the red of the style sheet');
     assert.equal(WT.marks().length, 2, 'refused: chosen again');
   } finally { globalThis.document = was; }
+});
+
+// ---- the water beside the chosen cells (#2246) ----
+// A made-up cove: a row of four stone cells (the causeway) with sea on both sides of it at the same level.
+const stone = { t: 'stone' }, sea = (depth = 10, h) => ({ t: 'water', depth, ...(h !== undefined ? { h } : {}) });
+const cove = (tiles, extra = {}) => ({ id: 'c', levels: [{ id: 'cave', name: 'Cave', z: -140, tiles }], regions: [], ...extra });
+const pick = (cells) => ({ level: 'cave', cells, region: '' });
+const sorted = (a) => [...a].sort();
+
+test('hexes: all the water joined to what touches the choice, at its own surface; a hole in the water, two pools not joined, and dry ground are left alone', () => {
+  const tiles = { '0,0': stone, '1,0': stone,
+    '0,1': sea(), '1,1': sea(), '2,1': sea(), '1,2': stone /* a rock in the water */, '0,2': sea(), '0,3': sea(), '1,3': sea(),
+    '6,0': sea(), '7,0': sea(), '5,0': stone };                                       // a second pool that nothing joins to the choice
+  const f = waterBeside(cove(tiles), pick(['0,0', '1,0']), -130);
+  assert.deepEqual(sorted(f.keys), sorted(['0,1', '1,1', '2,1', '0,2', '0,3', '1,3']));
+  assert.deepEqual([f.total, f.surfaces, f.level], [6, [-140], 'cave']);
+  assert.equal(f.dry, 1);                                                             // the rock at -140, under a surface of -130
+  assert.equal(besideWords(f, { to: -130 }), 'The water beside them (6 cells) stays at -140 ft. 1 cell of dry ground beside it lies lower than -130 ft and would stand dry behind the water.');
+  assert.equal(waterBeside(cove(tiles), pick(['0,0', '1,0']), -140).dry, 0);
+  assert.equal(besideWords(waterBeside(cove(tiles), pick(['0,0', '1,0'])), {}), 'The water beside them (6 cells) stays at -140 ft.');
+});
+test('squares: joined side to side, never corner to corner', () => {
+  const tiles = { '0,0': stone, '1,0': sea(), '2,1': sea() /* corner to corner with 1,0 */, '0,1': stone, '-1,-1': sea() /* corner of the choice */ };
+  assert.deepEqual(waterBeside(cove(tiles, { grid: 'square' }), pick(['0,0']), -130).keys, ['1,0']);
+  assert.deepEqual(sorted(waterBeside(cove({ ...tiles, '2,0': sea() }, { grid: 'square' }), pick(['0,0']), -130).keys), ['1,0', '2,0', '2,1']);
+});
+test('which water counts: left lower when it rises, at the old surface or above the new one when it falls', () => {
+  // chosen water at -130; a low pool at -140, a pool at -130 and one above at -120, none joined to another
+  const tiles = { '0,0': sea(20, 10), '1,0': sea(10, 0), '-1,0': sea(20, 10), '0,-1': sea(30, 20) };
+  const m = cove(tiles), at = (to) => sorted(waterBeside(m, pick(['0,0']), to).keys);
+  assert.deepEqual(at(-125), ['-1,0', '1,0']);                      // rising: the low pool and the level one stay behind; the high one is not left lower
+  assert.deepEqual(at(-115), ['-1,0', '0,-1', '1,0']);              // rising past the high pool: it is left lower too
+  assert.deepEqual(at(-135), ['-1,0']);                             // falling: the water at the old surface is left higher; the low pool is not
+  assert.deepEqual(at(-150), ['-1,0', '1,0']);                      // falling below the low pool: it would be left higher as well
+  assert.equal(besideWords(waterBeside(m, pick(['0,0']), -125), { to: -125 }), 'The water beside them (2 cells) stays at -140 and -130 ft.');
+});
+test('nothing beside: nothing is said; once taken in, the count is said, and the dry ground still', () => {
+  const m = cove({ '0,0': stone, '1,0': stone });
+  assert.equal(besideWords(waterBeside(m, pick(['0,0']), 0), { to: 0 }), '');
+  assert.equal(waterBeside(m, { level: null, cells: [], region: '' }, 0), null);
+  assert.equal(besideWords(null), '');
+  const taken = cove({ '0,0': stone, '1,0': sea(), '2,0': stone });
+  assert.equal(besideWords(waterBeside(taken, pick(['0,0', '1,0']), -130), { to: -130, took: 1 }), 'The water beside them is taken in: 1 cell. 1 cell of dry ground beside it lies lower than -130 ft and would stand dry behind the water.');
+});
+test('the limit of one change: the nearest water that fits, said in words', () => {
+  const tiles = { '0,0': stone };
+  for (let q = 1; q <= 5200; q++) tiles[`${q},0`] = sea();
+  const f = waterBeside(cove(tiles), pick(['0,0']), -130);
+  assert.deepEqual([f.keys.length, f.total, f.keys[0], f.keys.at(-1)], [4999, 5200, '1,0', '4999,0']);
+  assert.equal(besideWords(f, { to: -130 }), 'The water beside them (5,200 cells) stays at -140 ft. One change takes 5,000 cells at most: the button adds the nearest 4,999 cells of it.');
+  const full = waterBeside(cove(tiles), pick([...f.chosen, ...f.keys]), -130);
+  assert.equal(full.keys.length, 0);
+  assert.match(besideWords(full, { to: -130, took: 4999 }), /^The water beside them \(201 cells\) stays at -140 ft\. No more of it fits/);
+});
+test('a room with the sea taken in is a change the engine takes, and its tide moves both; its size is under what a hosted table takes', async () => {
+  const { apply } = await imp('shared/engine.js'), { newGame } = await imp('shared/scenario.js'), { newMap } = await imp('shared/map.js');
+  const tiles = {}; for (let q = 0; q < 12; q++) { tiles[`${q},0`] = { t: 'stone' }; for (let r = 1; r <= 12; r++) tiles[`${q},${r}`] = { t: 'water', depth: 10 }; }
+  const g = newGame(7), DM = { role: 'dm', userId: 'dm' };
+  for (const id of Object.keys(g.entities)) delete g.entities[id];
+  const ok = (r) => { assert.ok(r.ok, r.error); return r; };
+  ok(apply(g, { type: 'loadMap', map: newMap({ id: 'w', name: 'W', starts: [{ q: 0, r: 0 }], levels: [{ id: 'cave', name: 'Cave', z: -140, tiles }], regions: [{ id: 'way', name: 'Way', level: 'cave', hexes: Array.from({ length: 12 }, (_, q) => `${q},0`), revealed: true }] }) }, DM));
+  const room = { level: null, cells: [], region: 'way' }, f = waterBeside(g.map, room, -130);
+  assert.deepEqual([f.chosen.length, f.total, f.dry], [12, 144, 0]);
+  const a = waterAction(pick([...f.chosen, ...f.keys]), { surface: -135, rise: { by: 5, to: -130 } });
+  assert.ok(Buffer.byteLength(JSON.stringify(a)) < 4 * 1024);
+  ok(apply(g, a, DM));
+  assert.equal(g.tides[0].cells.length, 156);
+  assert.ok(Object.values(g.map.levels[0].tiles).every((t) => t.t === 'water' && g.map.levels[0].z + (t.h ?? 0) === -135));
+});
+test('a hosted table\'s refusal of too large a change is said with the count; other refusals are the engine\'s words', () => {
+  assert.equal(refusalWords('That action is too large.', 1200), '1,200 cells are more than a hosted table takes in one change (a few hundred). Nothing changed: Clear, then choose fewer.');
+  assert.equal(refusalWords('The water is already there.', 3), 'The water is already there.');
 });

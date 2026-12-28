@@ -73,16 +73,33 @@ export function addSheet(pack, sheet) {
     if (seen.has(m.ref)) continue;
     seen.add(m.ref);
     const rig = m.rig === null || m.rig === undefined ? null : sheet.rigs[m.rig], moves = m.moves === null || m.moves === undefined ? null : sheet.rigs[m.moves];
-    const lines = { ...(moves ? { moves } : {}), ...(m.attacks ? { attacks: m.attacks } : {}), ...(m.phone ? { phone: m.phone } : {}), ...(m.stances ? { stances: m.stances } : {}) };
+    const lines = { ...(moves ? { moves } : {}), ...(m.attacks ? { attacks: m.attacks } : {}), ...(m.phone ? { phone: m.phone } : {}), ...(m.stances ? { stances: m.stances } : {}), ...(m.times ? { times: m.times } : {}) };
     if (rig) pack.rigs[rig] = rig;
     if (moves) pack.rigs[moves] = moves;
     if (!Object.hasOwn(pack.models, m.ref)) { pack.models[m.ref] = { file: m.ref, ...(rig ? { rig } : {}), clips: m.clips, speeds: m.speeds, scale: m.scale, turn: m.turn, height: m.height, ...lines }; continue; }
     const was = pack.models[m.ref];
-    for (const k of ['moves', 'attacks', 'phone', 'stances']) delete was[k];
+    for (const k of ['moves', 'attacks', 'phone', 'stances', 'times']) delete was[k];
     Object.assign(was, lines);
   }
   return pack;
 }
+// How long a thing is in the air, in seconds, over `cells` spaces of the map.
+export const flightSecs = (cells) => Math.min(0.45, 0.08 + 0.03 * Math.max(0, cells || 0));
+// What a clip's times mean for one attack ("Weapon attacks", point 5). `line`: the clip's { hit?, release? } at normal speed; `speed` and `len`: how fast it is
+// played and how long that takes; `flies`: what leaves the hand (rules modelpack.js `fliesOf`) or null; `cells`: how far the target is. Returns
+// { len, land, release?, flight?, flies? }: `land` is when the number and the hit reaction come, `release` when the thing leaves the hand. null when the
+// times say nothing about this attack, which then plays as it did without them. Nothing is past the end of the clip.
+export function attackTiming(line, { speed = 1, len = 0, flies = null, cells = 0 } = {}) {
+  if (!line || !(len > 0)) return null;
+  const at = (v) => (Number.isFinite(v) && v >= 0 ? Math.min(len, v / (speed || 1)) : undefined);
+  const hit = at(line.hit), release = at(line.release);
+  if (flies && release !== undefined) {
+    const flight = Math.min(flightSecs(cells), len - release);
+    return { len, release, flight, flies, land: release + flight };
+  }
+  return hit === undefined ? null : { len, land: hit };
+}
+
 // The model the sheet gives a creature: its ref, or null (the theme's pack, then the pawn, decide). Only a model the pack holds is answered.
 export const sheetModel = (pack, sheet, id) => { const m = sheet?.models?.[sheet.by?.[id]]; return m && Object.hasOwn(pack.models, m.ref) ? m.ref : null; };
 
@@ -321,8 +338,13 @@ export class Puppet {
     if (!h) return;
     this.held[side] = null;
     h.grip.removeFromParent();
+    this.#release(h, other);
+  }
+  // What an item no longer drawn held: its file is used once less, and a material nothing else wears is freed.
+  #release(h, other = null) {
     h.entry.users = Math.max(0, (h.entry.users ?? 1) - 1);
-    for (const m of h.srcs) if (!other?.srcs.has(m) && !this.meshes.some((o) => o.material === this.mats.get(m))) { this.mats.get(m)?.dispose(); this.mats.delete(m); }       // two of one weapon share their materials, and a pack may name the figure's own file
+    const held = [other, this.held.l, this.held.r];
+    for (const m of h.srcs) if (!held.some((x) => x?.srcs.has(m)) && !this.meshes.some((o) => o.material === this.mats.get(m))) { this.mats.get(m)?.dispose(); this.mats.delete(m); }       // two of one weapon share their materials, and a pack may name the figure's own file
   }
   has(beat) { return !!clipFor(this.def.clips, beat); }
   hasClip(name) { return this.entry.clips.has(name); }
@@ -357,6 +379,17 @@ export class Puppet {
     const len = this.go('attack', { once: true, named: name });
     if (len > 0) this.shot = { beat: 'attack', until: this.time + len };
     return len;
+  }
+  // A thrown thing leaves this hand (#2245): the held item's node is taken off the bone and handed to the caller, who draws it in the air and calls `done` when it has
+  // landed. The hand then holds nothing until `hold` is told again. null when nothing is held there.
+  take(side) {
+    const h = this.held[side];
+    if (!h) return null;
+    this.held[side] = null; this.handRev++;
+    this.grasp[side] = false; this.#close(side, false);
+    h.grip.updateWorldMatrix(true, true);
+    const node = h.grip;
+    return { node, done: () => { node.removeFromParent(); this.#release(h); } };
   }
   // Starts a clip for a beat, crossing over from the one that plays. `hold`: stay on the last frame. Returns how long it plays, in seconds.
   go(beat, { once = false, hold = false, instant = false, named = null } = {}) {

@@ -128,3 +128,21 @@ test('#2074: "Not this round" is offered after two "Do not react", answers by it
   assert.equal(offered(), false, 'and the count starts again');
   delete globalThis.document; delete globalThis.window;
 });
+
+test('#2247: the card says whether +5 turns this hit, from the numbers the question gives, and nothing where it gives none', async () => {
+  const { turnWords, initReactionPrompt } = await import(pathToFileURL(join(tmp, 'reactionprompt.js')));
+  const shield = { reaction: 'shield', name: 'Shield', ac: 5, slots: [1] }, q = { trigger: 'hit', total: 23, ac: 18, options: [shield] };
+  assert.equal(turnWords(shield, q), 'With Shield your Armor Class is 23: this attack still hits.');
+  assert.equal(turnWords(shield, { ...q, total: 22 }), 'With Shield your Armor Class is 23: this attack misses.');
+  assert.equal(turnWords(shield, q, 'Jed'), 'With Shield Jed\'s Armor Class is 23: this attack still hits.');
+  for (const none of [{ ...q, total: undefined }, { ...q, ac: undefined }, { ...q, crit: true }, { ...q, trigger: 'targeted' }]) assert.equal(turnWords(shield, none), '', JSON.stringify(none));
+  assert.equal(turnWords({ reaction: 'hellish-rebuke', name: 'Hellish Rebuke' }, q), '', 'an option that adds no Armor Class');
+  const el = () => ({ hidden: false, innerHTML: '', textContent: '', dataset: {}, listeners: {}, classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, addEventListener(t, f) { this.listeners[t] = f; }, querySelector: () => null });
+  const made = [];
+  globalThis.document = { createElement: () => { const e = el(); made.push(e); return e; }, body: { append() {}, classList: { toggle() {}, remove() {}, add() {} } }, activeElement: null };
+  globalThis.window = { hextable: {} };
+  const st = { entities: { j: { id: 'j', name: 'Jed', owner: 'u1', kind: 'pc', side: 'party' } }, prompt: { n: 1, reactor: 'j', ...q } };
+  initReactionPrompt({ act: () => {}, state: () => st, isDM: () => false }).refresh();
+  assert.match(made[0].innerHTML, /class="rp-cost rp-diff rp-turns">With Shield your Armor Class is 23: this attack still hits\.</);
+  delete globalThis.document; delete globalThis.window;
+});

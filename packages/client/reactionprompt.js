@@ -145,6 +145,13 @@ export function lightText(q, whom, nameOf = () => undefined) {
 // A critical hit always hits (#1390): an option that only adds to Armor Class cannot turn it, though what it adds still lasts (Shield: to the start of the next turn; Parry and the like: this attack only, so the note does not promise more). `q` as the view sends it.
 export const critNote = (o, q) => (o.ac !== undefined && q?.trigger === 'hit' && q.crit ? 'will not turn this hit, which is a critical hit (what it adds still lasts as long as it says)' : '');
 
+// #2247: whether what an option adds to Armor Class turns this hit (Shield: +5), from the roll and the Armor Class the question gave this viewer; '' where it gives neither, and on a critical hit (said by `critNote`).
+export function turnWords(o, q, whom) {
+  if (q?.trigger !== 'hit' || q.crit || !(o.ac > 0) || typeof q.total !== 'number' || typeof q.ac !== 'number') return '';
+  const ac = q.ac + o.ac;
+  return `With ${o.name} ${whom ? `${whom}'s` : 'your'} Armor Class is ${ac}: this attack ${q.total < ac ? 'misses' : 'still hits'}.`;
+}
+
 // #1908 (KT28): where the card knows that no option it offers can turn this hit (every one only adds to Armor Class and the hit is a critical hit), "Do not react" is the main answer, each option a plain "Use ... anyway" (it may still be wanted:
 // what it adds lasts), and the reason is said above them in ordinary text, not in the small print of an option. `critWords` is that reason; '' where the card knows no such thing.
 export const critCard = (q) => q?.trigger === 'hit' && !!q.crit && (q.options ?? []).length > 0 && q.options.every((o) => critNote(o, q));
@@ -256,7 +263,8 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       // The question after a hit: the level buttons are the answers (#1927), one tap, one way to choose the level.
       if (levelButtons(q, slots, gains)) return `<div class="rp-opt rp-lv${slots.length > 3 ? ` rp-lv-many rp-cols-${levelColumns(slots.length)}` : ''}" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>${o.diff ? `<div class="rp-cost rp-diff">${esc(o.diff)}</div>` : ''}
         <div class="rp-levels" role="group" aria-label="Use ${esc(o.name)} with a spell slot of level">${slots.map((l) => `<button type="button" class="rp-take" data-take="${esc(o.reaction)}" data-slot-now="${l}" aria-label="Use ${esc(o.name)} (${l === 0 ? 'free use' : `level ${l}`})"${sent ? ' disabled' : ''}>${lv(l)}</button>`).join('')}</div></div>`;
-      return `<div class="rp-opt" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>${o.diff ? `<div class="rp-cost rp-diff">${esc(o.diff)}</div>` : ''}${pickers}
+      const turns = turnWords(o, q, dm ? who : null);
+      return `<div class="rp-opt" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>${o.diff ? `<div class="rp-cost rp-diff">${esc(o.diff)}</div>` : ''}${turns ? `<div class="rp-cost rp-diff rp-turns">${esc(turns)}</div>` : ''}${pickers}
         <button type="button" class="rp-take${critNote(o, q) ? ' rp-plain' : ''}" data-take="${esc(o.reaction)}"${pick !== undefined ? ` data-slot-now="${pick}"` : ''}${q.trigger === 'ownHit' ? ` aria-label="Use ${esc(o.name)}"` : ''}${sent ? ' disabled' : ''}>${q.trigger === 'ownHit' ? 'Use' : `Use ${esc(o.name)}${critNote(o, q) ? ' anyway' : ''}`}${pick !== undefined && slots.length ? ` (${pick === 0 ? 'free use' : `level ${pick}`})` : ''}</button></div>`;
     }).join('');
     const dmLine = dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : '';

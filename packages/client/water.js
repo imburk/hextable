@@ -4,10 +4,10 @@
 // test/water.test.js), then the screen.
 // Every height typed here is feet on the map's own scale, as a floor's is, never a depth of water (#1755: in a cave whose floor is at -140, "to 15" is 155 feet of water, not 15). The section
 // says so, says where the chosen cells stand now (`levelOf`), and says what the tide as typed would do before it is sent (`planText`).
-import { key as cellKey, col as cellCol } from './shared/grid.js';
-import { topOf, floorOf } from './shared/tides.js';
+import { key as cellKey, col as cellCol, gridOf } from './shared/grid.js';
+import { topOf, floorOf, MAX_CELLS } from './shared/tides.js';
 import { inWater } from './shared/space.js';
-import { WATER_DEPTH, depthOk } from './shared/content/terrain.js';
+import { TILES, WATER_DEPTH, depthOk } from './shared/content/terrain.js';
 
 // The level a tapped hex is on: the one whose tile there has its top at the hex's height, else the first level with a tile there.
 export function levelAt(map, hex) {
@@ -63,6 +63,52 @@ export function planText(lv, { by, to, from = null }) {
   return `As typed: the water is set to ${from} ft at once${deep(from) > 0 ? ` (${deep(from)} ft deep over the lowest floor)` : ''}, then to ${to} ft, ${run}. The tide first moves when a round of a fight ends.`;
 }
 
+// The water beside the chosen cells (#2246: a causeway is one room and the sea it lies in another, and a tide on the room alone left a block of water standing over the sea). `to` is the surface the DM
+// asks for (null: none typed). Water counts when the change would leave it lower or higher than the chosen cells: rising, its surface is below the new one, or at or below where they stand now (a
+// "Raise 5 ft" leaves it behind); falling, it stands above the new one and no higher than where they are. From each such cell that touches them, all the water joined to it at the same surface is
+// found, through cells joined side to side (never corner to corner). `keys` is what fits in one change beside the chosen cells (the engine's MAX_CELLS), nearest first; `total` all of it; `surfaces`
+// theirs, lowest first; `dry` the cells of dry ground beside all of that (chosen and `keys`) whose floor is below `to`: they are not chosen, and would stand dry behind the water. -> null when nothing
+// on the map is chosen.
+export function waterBeside(map, sel, to = null) {
+  const lv = levelOf(map, sel);
+  if (!lv) return null;
+  const room = sel.region ? map.regions.find((r) => r.id === sel.region) : null;
+  const level = map.levels.find((l) => l.id === (room ? room.level : sel.level)), G = gridOf(map), now = lv.start;
+  const chosen = (room ? room.hexes : sel.cells).filter((k) => level.tiles[k]), mine = new Set(chosen);
+  const sides = (k) => { const [q, r] = k.split(',').map(Number), at = { q, r }; return G.neighbors(at).filter((n) => G.edgeOf(at, n) >= 0).map(cellCol).filter((n) => level.tiles[n]); };
+  const surfaceOf = (k) => { const t = level.tiles[k]; return t.t === 'water' && depthOk(t.depth) ? topOf(level, t) : null; };
+  const left = (z) => (to !== null && to < now ? z > to && z <= now : z <= now || (to !== null && z < to));
+  const seen = new Set(), water = [];
+  const take = (k) => { seen.add(k); water.push(k); };
+  for (const k of chosen) for (const n of sides(k)) if (!mine.has(n) && !seen.has(n) && surfaceOf(n) !== null && left(surfaceOf(n))) take(n);
+  for (let i = 0; i < water.length; i++) for (const n of sides(water[i])) if (!mine.has(n) && !seen.has(n) && surfaceOf(n) === surfaceOf(water[i])) take(n);      // `water` grows as it is walked
+  const keys = water.slice(0, Math.max(0, MAX_CELLS - chosen.length));
+  const all = new Set([...chosen, ...keys]), dry = new Set();
+  if (to !== null) for (const k of all) for (const n of sides(k)) {
+    const t = level.tiles[n];
+    if (!all.has(n) && !seen.has(n) && t.t !== 'water' && TILES[t.t]?.cost !== Infinity && floorOf(level, t) < to) dry.add(n);
+  }
+  return { level: level.id, chosen, keys, total: water.length, surfaces: [...new Set(water.map(surfaceOf))].sort((a, b) => a - b), dry: dry.size };
+}
+const many = (n) => `${n.toLocaleString('en-US')} cell${n === 1 ? '' : 's'}`;
+const listed = (words) => (words.length < 2 ? String(words[0]) : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+// The same in words, for the line under the choice. `took` is how many cells of water the button has added to the choice. '' when there is nothing to say: no water beside, and none taken in.
+export function besideWords(found, { to = null, took = 0 } = {}) {
+  if (!found || (!found.total && !took)) return '';
+  const out = [];
+  if (!found.total) out.push(`The water beside them is taken in: ${many(took)}.`);
+  else {
+    out.push(`The water beside them (${many(found.total)}) stays at ${listed(found.surfaces)} ft.`);
+    if (!found.keys.length) out.push(`No more of it fits: one change takes ${many(MAX_CELLS)} at most.`);
+    else if (found.keys.length < found.total) out.push(`One change takes ${many(MAX_CELLS)} at most: the button adds the nearest ${many(found.keys.length)} of it.`);
+  }
+  if (found.dry) out.push(`${many(found.dry)} of dry ground beside it ${found.dry === 1 ? 'lies' : 'lie'} lower than ${to} ft and would stand dry behind the water.`);
+  return out.join(' ');
+}
+// A hosted table takes a player's or a DM's action up to a few kilobytes (the server's MAX_ACTION_BYTES), which a few hundred cells fill: its refusal is said as that, with the count. Any other
+// refusal is the engine's own words.
+export const refusalWords = (msg, n) => (msg === 'That action is too large.' && n ? `${many(n)} are more than a hosted table takes in one change (a few hundred). Nothing changed: Clear, then choose fewer.` : msg);
+
 // What a sent water action does, in words: "10 cells lowered 5 ft", "3 cells set to a surface of 0 ft", "a tide started on 4 cells".
 export const doneText = (a, n) => {
   const cells = `${n} cell${n === 1 ? '' : 's'}`;
@@ -98,7 +144,7 @@ export function tideWords(ev, { S, heroes = [], dm = false }) {
 }
 
 export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, dmLevel }) {
-  let sel = { level: null, cells: [], region: '' }, picking = false, said = '', sentAt = 0;
+  let sel = { level: null, cells: [], region: '' }, picking = false, said = '', sentAt = 0, sentCells = 0, typed = 'to';
   const host = document.getElementById('dm-water');
   const mk = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.assign(e, props); e.append(...kids); return e; };
   const btn = (id, text, onclick) => mk('button', { type: 'button', id, textContent: text, onclick });
@@ -109,12 +155,20 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
   const count = mk('p', { id: 'water-count', className: 'note' });
   const level = mk('p', { id: 'water-level', className: 'note', hidden: true }), plan = mk('p', { id: 'water-plan', className: 'note', hidden: true });
   const says = mk('p', { id: 'water-says', className: 'note', role: 'status', hidden: true });
+  // #2246: the water beside the choice, under it, with the one button that takes it in.
+  const beside = mk('p', { id: 'water-beside', className: 'note', role: 'status', hidden: true });
+  const takeBtn = btn('water-take', 'Take that water in too', () => {
+    const f = found(getState());
+    if (!f?.keys.length) return;
+    sel = { level: f.level, cells: [...f.chosen, ...f.keys], region: '', took: (sel.took ?? 0) + f.keys.length }; say(''); refresh();
+  });
+  takeBtn.hidden = true;
   const by = mk('select', { id: 'water-by', ariaLabel: 'Tide: feet each round' }, ...[5, 10, -5, -10].map((n) => mk('option', { value: n, textContent: `${sgn(n)} ft` })));
   const from = num('water-from', 'Start at height (ft)', '', 5), to = num('water-to', 'to height (ft)', 5, 5), surf = num('water-surf', 'Surface height (ft)', 0, 5);
   const tides = mk('div', { id: 'water-tides' });
   host.replaceChildren(mk('h3', { textContent: 'Water and tides' }),
     mk('p', { className: 'note', textContent: 'Choose the cells, then change their water. A height is feet on the map\'s own scale, as a floor\'s is: not a depth of water. A tide moves each round of a fight; outside a fight it waits.' }),
-    mk('div', { className: 'row' }, regionSel, pickBtn, clearBtn), count, level,
+    mk('div', { className: 'row' }, regionSel, pickBtn, clearBtn), count, level, beside, takeBtn,
     mk('div', { className: 'row' }, btn('water-up', 'Raise 5 ft', () => send({ by: 5 })), btn('water-down', 'Lower 5 ft', () => send({ by: -5 }))),
     mk('div', { className: 'row' }, surf, btn('water-set', 'Set surface', () => { const v = feetOf(surf.querySelector('input').value); if (v === null) return say('A surface is a height in feet, a multiple of 5.'); send({ surface: v }); })),
     mk('div', { className: 'row' }, mk('label', { className: 'water-num' }, 'Rise each round by', by), to, from,
@@ -126,14 +180,21 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
       })),
     plan, says, mk('h4', { textContent: 'Running tides' }), tides);
   regionSel.onchange = () => { sel = { level: null, cells: [], region: regionSel.value }; picking = false; say(''); refresh(); };
-  // The two lines that say what the numbers mean: where the chosen cells stand, and what the tide as typed would do. Written again on every refresh and as the DM types.
+  // The surface the DM asks for, for the water beside: the one typed last, "to height" of the tide (as it starts) or the surface to set.
+  const asked = () => feetOf((typed === 'surf' ? surf : to).querySelector('input').value);
+  const found = (S) => (S?.map && !S.map.holding ? waterBeside(S.map, sel, asked()) : null);
+  // The lines that say what the numbers mean: where the chosen cells stand, the water beside them, and what the tide as typed would do. Written again on every refresh and as the DM types.
   function explain(S = getState()) {
     const lv = S?.map && !S.map.holding ? levelOf(S.map, sel) : null, f = from.querySelector('input').value.trim();
     const words = levelText(lv), tide = planText(lv, { by: Number(by.value), to: feetOf(to.querySelector('input').value), from: f === '' ? null : feetOf(f) });
     level.hidden = !words; level.textContent = words;
+    const near = found(S), line = besideWords(near, { to: asked(), took: sel.took });
+    if (beside.textContent !== line) beside.textContent = line;      // a status line is read out when it changes: not written again when it has not
+    beside.hidden = !line; takeBtn.hidden = !near?.keys.length;
     plan.hidden = !tide || (f !== '' && feetOf(f) === null); plan.textContent = plan.hidden ? '' : tide;
   }
-  by.onchange = () => explain(); to.querySelector('input').oninput = () => explain(); from.querySelector('input').oninput = () => explain();
+  const typing = (field) => () => { typed = field; explain(); };
+  by.onchange = typing('to'); to.querySelector('input').oninput = typing('to'); from.querySelector('input').oninput = typing('to'); surf.querySelector('input').oninput = typing('surf');
 
   // #2214: a line that says what was done is in the text's own colour; only a refusal is the red of the section's style.
   function say(text, done = false) { said = text; says.hidden = !text; says.textContent = text; says.style.color = done ? 'inherit' : ''; }
@@ -141,14 +202,15 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
     const a = waterAction(sel, what);
     if (!a) return say('Choose cells first: pick them on the map, or a room by name.');
     const S = getState(), room = a.region ? S?.map.regions.find((r) => r.id === a.region) : null;
-    say(doneText(a, room ? room.hexes.length : a.cells.length), true); sentAt = Date.now();      // said first: a refusal, if one comes, replaces it (refused)
+    sentCells = room ? room.hexes.length : a.cells.length;
+    say(doneText(a, sentCells), true); sentAt = Date.now();      // said first: a refusal, if one comes, replaces it (refused)
     started = a.rise ? sel : null;
     if (a.rise) { sel = { level: null, cells: [], region: '' }; picking = false; }      // #2210: a tide started is done with its cells: they are lit no longer (a refusal gives them back)
     act(a);
     if (a.rise) refresh();
   }
   let started = null;      // the cells of the tide just sent, until the table has taken it
-  host.addEventListener('click', (ev) => { const b = ev.target.closest('[data-stop]'); if (b) { sentAt = Date.now(); act(stopAction(b.dataset.stop)); } });
+  host.addEventListener('click', (ev) => { const b = ev.target.closest('[data-stop]'); if (b) { sentAt = Date.now(); sentCells = 0; act(stopAction(b.dataset.stop)); } });
 
   // Dragging over hexes while picking: the first hex says whether the stroke adds or takes out; each hex crossed (the stroke is sampled every few pixels) does it.
   let stroke = null;
@@ -210,6 +272,6 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
       tides.querySelectorAll('.water-stop').forEach((b, i) => { b.dataset.stop = rows[i].id; });
     },
     // The table refused something: if it was ours (just sent), say why in the section.
-    refused(msg) { if (Date.now() - sentAt < 5000) { say(msg); sentAt = 0; if (started) { sel = started; started = null; refresh(); } } },
+    refused(msg) { if (Date.now() - sentAt < 5000) { say(refusalWords(msg, sentCells)); sentAt = 0; if (started) { sel = started; started = null; refresh(); } } },
   };
 }

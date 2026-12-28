@@ -32,6 +32,8 @@ export const MODEL_LIMITS = Object.freeze({
   manifestBytes: 256 * KB, models: 450, idChars: 80, clipNames: 20, tableEntries: 2000, manifestDepth: 8,
   // Weapon attacks: the lines of one `attacks` table (the pack's, or a model's).
   attackLines: 200,
+  // Hit and release times ("Weapon attacks", point 5): no time in a `times` table is past this many seconds.
+  timeSeconds: 10,
 });
 
 // ---------- small helpers ----------
@@ -511,8 +513,8 @@ function pictureOf(b) {
 // ---------- the manifest ----------
 
 export const CLIP_BEATS = Object.freeze(['idle', 'walk', 'run', 'attack', 'cast', 'shoot', 'hit', 'die', 'fall', 'fly', 'dodge', 'stand', 'prone']);
-const MANIFEST_KEYS = new Set(['format', 'v', 'id', 'name', 'version', 'defaults', 'rigs', 'models', 'byId', 'byType', 'byName', 'byObject', 'byObjectName', 'byClass', 'byItem', 'rigHashes', 'attacks', 'phoneItem']);
-const MODEL_KEYS = new Set(['file', 'scale', 'turn', 'height', 'clips', 'speeds', 'rig', 'sha256', 'attacks', 'moves', 'phone', 'stances']);
+const MANIFEST_KEYS = new Set(['format', 'v', 'id', 'name', 'version', 'defaults', 'rigs', 'models', 'byId', 'byType', 'byName', 'byObject', 'byObjectName', 'byClass', 'byItem', 'rigHashes', 'attacks', 'phoneItem', 'times']);
+const MODEL_KEYS = new Set(['file', 'scale', 'turn', 'height', 'clips', 'speeds', 'rig', 'sha256', 'attacks', 'moves', 'phone', 'stances', 'times']);
 const USES = ['one', 'two', 'thrown'];
 // The closest move to play when a figure lacks the one asked for, read across until it has one. Every line ends in the figure's own `attack` clip (the caller's: it is not written here).
 export const ATTACK_MOVES = Object.freeze({
@@ -585,6 +587,29 @@ export function strikeOf(def, ev, { phone = false, far = false, has = () => fals
   return clip ? { clip } : { beat: 'attack' };
 }
 const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+// Hit and release times ("Weapon attacks", point 5): `times` is a table by clip name of { hit?, release? }, seconds from the start of the clip at normal speed.
+// `hit`: when a blow lands. `release`: when a thing leaves the hand.
+export const TIME_KEYS = Object.freeze(['hit', 'release']);
+// What leaves the hand for an `attack` event: 'thrown' (the weapon itself), what a ranged weapon looses ('arrow', 'bolt', 'stone', 'needle', 'bullet'), or null.
+// It reads only what the viewer's event says (its weapon and use, else its name), as `strikeOf` does.
+const LOOSED = Object.freeze({ shortbow: 'arrow', longbow: 'arrow', 'light-crossbow': 'bolt', 'heavy-crossbow': 'bolt', 'hand-crossbow': 'bolt', sling: 'stone', blowgun: 'needle', musket: 'bullet', pistol: 'bullet' });
+export function fliesOf(ev, far = false) {
+  const said = typeof ev?.weapon === 'string' ? { weapon: ev.weapon, use: ev.use } : weaponNamed(ev?.name, far);
+  if (!said) return null;
+  return said.use === 'thrown' ? 'thrown' : own(LOOSED, said.weapon) ?? null;
+}
+// The times of the clips `names` for one model, the model's own lines over the pack's, or null when there are none. Only the names given are read.
+function timesTold(pack, model, names) {
+  const out = [];
+  for (const name of [...new Set(names)].filter((n) => typeof n === 'string').sort()) {
+    const line = own(model, name) ?? own(pack, name);
+    if (!isObj(line)) continue;
+    const told = Object.fromEntries(TIME_KEYS.filter((k) => isNum(own(line, k), 0, MODEL_LIMITS.timeSeconds)).map((k) => [k, line[k]]));
+    if (Object.keys(told).length) out.push([name, told]);
+  }
+  return out.length ? Object.fromEntries(out) : null;
+}
 const FILE = /^[a-z0-9][a-z0-9._-]{0,95}\.glb$/;
 export const MODEL_FORMAT = 'hextable-models';
 // How a thing's name is compared with a line of `byObjectName`: as players are told it (without a part in brackets), without capitals.
@@ -647,6 +672,21 @@ function checkManifest(m, L, bad) {
       }
     }
   };
+  const timeTable = (o, where) => {      // clip name -> { hit?, release? } in seconds
+    if (!isObj(o)) return bad(`${where} must be an object.`);
+    const ks = Object.keys(o);
+    if (ks.length > L.attackLines) return bad(`${where} has ${num(ks.length)} lines; at most ${L.attackLines} are read.`);
+    for (const k of ks) {
+      const v = o[k];
+      if (!goodName(k, L.nameChars)) { bad(`${where} has a key ${shown(k)} that is not a clip name of up to ${L.nameChars} characters.`); continue; }
+      if (!isObj(v) || !Object.keys(v).length) { bad(`${where}: "${k}" must be { "hit": seconds }, { "release": seconds } or both.`); continue; }
+      for (const t of Object.keys(v)) {
+        if (!TIME_KEYS.includes(t)) bad(`${where}: "${k}" has a key ${shown(t)}; only ${TIME_KEYS.join(' and ')} are read.`);
+        else if (!isNum(v[t], 0, L.timeSeconds)) bad(`${where}: "${k}": "${t}" must be a number of seconds from 0 to ${L.timeSeconds}.`);
+      }
+    }
+  };
+  if (hasOwn(m, 'times')) timeTable(m.times, '"times"');
   if (hasOwn(m, 'attacks')) attackTable(m.attacks, '"attacks"');
   if (hasOwn(m, 'phoneItem') && !(typeof m.phoneItem === 'string' && hasOwn(isObj(m.models) ? m.models : {}, m.phoneItem))) bad(`"phoneItem": ${shown(m.phoneItem)} names a model the pack does not have.`);
   const rigIds = table('rigs');
@@ -671,6 +711,7 @@ function checkManifest(m, L, bad) {
     if (hasOwn(e, 'rig') && !(typeof e.rig === 'string' && hasOwn(m.rigs ?? {}, e.rig))) bad(`${at} names a rig ${shown(e.rig)} that the pack's rigs do not list.`);
     if (hasOwn(e, 'moves') && !(typeof e.moves === 'string' && hasOwn(m.rigs ?? {}, e.moves))) bad(`${at}: "moves" names ${shown(e.moves)}, which the pack's rigs do not list.`);
     if (hasOwn(e, 'attacks')) attackTable(e.attacks, `${at}: "attacks"`, true);
+    if (hasOwn(e, 'times')) timeTable(e.times, `${at}: "times"`);
     if (hasOwn(e, 'stances')) lintStances(e.stances, at, L, bad);
     if (hasOwn(e, 'phone') && !(isObj(e.phone) && Object.keys(e.phone).every((k) => k === 'attack') && goodName(e.phone.attack, L.nameChars))) bad(`${at}: "phone" must be { "attack": "a clip name" }.`);
     if (hasOwn(e, 'sha256') && !(typeof e.sha256 === 'string' && HEX64.test(e.sha256))) bad(`${at}: "sha256" is not 64 hex letters.`);
@@ -805,6 +846,8 @@ const NOT_WEAPON = new Set(['shield', 'torch', 'lamp', 'hooded-lantern']);
  * it; `moves` is the index in `rigs` of its second file of clips (a phone never asks for it); `phone: { attack }` is the clip a phone plays. A player's `attacks` has only the lines of
  * the rules' own weapons, `unarmed-strike` and what the party carries, so a line for a homebrew weapon nobody in the party holds is not told. `phoneItem` is `items['*']` (the one model
  * a phone puts in a hand for any weapon), there when a creature whose hands are told carries a weapon. A model's `stances` goes as it is written, its `except` cut to the weapons above.
+ * A model's `times` (the pack's table with the model's own lines over it) has only the clips its line of the sheet names for an attack (`clips.attack`, `clips.shoot`, `phone.attack`
+ * and the moves of its `attacks`), and is there only when the pack says a time for one.
  * Deterministic: the same manifest and view give the same bytes (creatures are taken in id order).
  */
 export function sheetOf(manifest, view, typeOf = () => null, { foes = false } = {}) {
@@ -845,9 +888,12 @@ export function sheetOf(manifest, view, typeOf = () => null, { foes = false } = 
       if (!hasOwn(e, 'rig') || rig !== null) {
         at = sheet.models.length;
         const attacks = movesOf(e), moves = hasOwn(e, 'moves') ? slotOfRig(e.moves) : null, phone = own(e.phone, 'attack'), stances = stancesTold(own(e, 'stances'), told);
+        const clips = pairs(dClips, e.clips);
+        // Only the clips this line already names for an attack: a time is never told under a name the sheet did not have.
+        const times = timesTold(own(manifest, 'times'), own(e, 'times'), [clips.attack, clips.shoot, phone, ...Object.values(attacks).flatMap((l) => (typeof l === 'string' ? [l] : Object.values(l)))]);
         sheet.models.push({ ref: e.sha256, scale: isNum(e.scale, 0.5, 1.5) ? e.scale : 1, turn: isNum(e.turn, -180, 180) ? e.turn : 0, height: isNum(e.height, 0, 30) ? e.height : 0,
-          clips: pairs(dClips, e.clips), speeds: pairs(dSpeeds, e.speeds), rig,
-          ...(Object.keys(attacks).length ? { attacks } : {}), ...(moves !== null ? { moves } : {}), ...(typeof phone === 'string' ? { phone: { attack: phone } } : {}), ...(stances ? { stances } : {}) });
+          clips, speeds: pairs(dSpeeds, e.speeds), rig,
+          ...(Object.keys(attacks).length ? { attacks } : {}), ...(moves !== null ? { moves } : {}), ...(typeof phone === 'string' ? { phone: { attack: phone } } : {}), ...(stances ? { stances } : {}), ...(times ? { times } : {}) });
       }
     }
     slot.set(id, at);

@@ -503,7 +503,7 @@ export function waterWalkRows(S, e, row = (r) => ({ sub: '', why: '', armed: fal
 // the row is greyed with its reason unless `moveOptions` (the same search `move` uses) lists the far end as a place to stop. The client never works out the outcome.
 export function climbRows(S, e, row = (r) => ({ sub: '', why: '', armed: false, std: true, ...r })) {
   if (!e?.pos || e.dead || !S.map?.objects?.length) return [];
-  const G = gridOf(S.map), z = e.pos.z ?? 0, out = [];
+  const G = gridOf(S.map), z = e.pos.z ?? 0, out = [], ways = [];       // `ways`: the rows whose far end is known, made into rows at the end
   let reach;
   for (const o of S.map.objects) {
     const def = o.to || o.leads ? objectDef(o) : null;
@@ -522,6 +522,7 @@ export function climbRows(S, e, row = (r) => ({ sub: '', why: '', armed: false, 
     const da = gap(here), db = gap(far);
     if (da === Infinity && db === Infinity) continue;
     let to = da <= db ? far : here;
+    const end = to;       // where the thing itself comes out, before a taken landing sends the move beside it
     let why = blocked(S, e, null) || '', place = null;
     const dir = to.z > z ? 'up' : to.z < z ? 'down' : '';
     if (!why) {
@@ -542,10 +543,24 @@ export function climbRows(S, e, row = (r) => ({ sub: '', why: '', armed: false, 
       }
     }
     const name = objectName(o), stair = /stair/i.test(`${def.id} ${def.name} ${name}`);
-    out.push(row({ id: `climb:${o.id}`, kind: 'send', label: stair ? 'Take the stair' : `Climb ${dir ? `${dir} ` : ''}${name}`, sub: [stair ? name : '', dir ? `${dir === 'up' ? 'Up' : 'Down'} ${Math.abs(to.z - z)} ft` : '', place?.canStop ? `${feetShown(S, place.cost)} ft of movement` : ''].filter(Boolean).join(' · '),
-      chip: 'Move', time: null, why, send: { type: 'move', actor: e.id, to: { q: to.q, r: to.r, z: to.z } }, std: true, keep: true }));
+    const way = { o, name, stair, dir, end, rise: Math.abs(to.z - z), why, cost: place?.canStop ? place.cost : null, to };
+    // #2248: a map may hold two things for one stair (one drawn at each end). The same kind of thing to the same place (within a step of each other, on the same floor) the same way is one row.
+    const twin = ways.find((w) => w.o.def === o.def && w.stair === stair && w.dir === dir && w.end.z === end.z && G.dist(w.end, end) <= 1);
+    if (!twin) { ways.push({ ...way, at: out.length }); out.push(null); continue; }
+    if (saysMore(way, o) > saysMore(twin, twin.o)) { twin.o = o; twin.name = name; }       // the row takes the name that says more,
+    if (twin.why ? !why : !why && way.cost < twin.cost) Object.assign(twin, { rise: way.rise, why, cost: way.cost, to });       // and the way of the two that can be gone, the shorter first
+  }
+  for (const w of ways) {
+    out[w.at] = row({ id: `climb:${w.o.id}`, kind: 'send', label: w.stair ? 'Take the stair' : `Climb ${w.dir ? `${w.dir} ` : ''}${w.name}`, sub: [w.stair ? w.name : '', w.dir ? `${w.dir === 'up' ? 'Up' : 'Down'} ${w.rise} ft` : '', w.cost === null ? '' : `${feetShown(S, w.cost)} ft of movement`].filter(Boolean).join(' · '),
+      chip: 'Move', time: null, why: w.why, send: { type: 'move', actor: e.id, to: { q: w.to.q, r: w.to.r, z: w.to.z } }, std: true, keep: true });
   }
   return out;
+}
+// How much a ladder or stair's name says of the way taken (#2248): a name of its own over its kind's, one that does not speak of the other way ("down" on the way up) over one that does, then the longer.
+function saysMore({ dir }, o) {
+  if (!o.name) return 0;
+  const other = dir === 'up' ? /\bdown\b/i : dir === 'down' ? /\bup\b/i : null;
+  return (other?.test(o.name) ? 1000 : 2000) + o.name.length;
 }
 // Put a Shield away or take it up (the `shield` action): one row for a built creature that carries a Shield, the sheet's own or a magic one. In a fight it costs the
 // action and is greyed with the engine's reason when that is spent or it is not the creature's turn; outside one it is free. The outcome is the engine's: a refusal is shown as it says it.

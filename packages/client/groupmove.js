@@ -107,6 +107,7 @@ export function stayWords(stays, name, leader) {
 }
 
 // #2210: a trap everyone knows of strands the party, and these say what helps: the DM sets it safe ("disarmed", a pit "wedged shut"), or each hero walks alone.
+// #2247: the second only where it is so (`alongToo`): in a corridor one hex wide a hero alone cannot pass either.
 export const TRAP_PANEL = 'DM tools > Map, sight and light > Doors, gates and traps';
 // The traps the party knows of that can still be set safe: a thing with a `safe` state that is in neither that nor a hidden one (a player's view holds no hidden one).
 export const knownTraps = (S) => (S?.map?.objects ?? []).filter((o) => { const d = objectDef(o); return !!d?.states.safe && !!d.triggers?.length && o.state !== 'safe' && !d.states[o.state]?.hidden; });
@@ -117,15 +118,28 @@ export function trapWords(S, ...names) {
     return `${name ? `the ${name}` : 'the trap'} ${state}${n > 1 ? ` (${n} of them)` : ''}`;
   });
   const list = each.length > 1 ? `${each.slice(0, -1).join(', ')} and ${each.at(-1)}` : each[0];
-  return `To get past: the DM can set ${list} (${TRAP_PANEL}), or each hero walks alone.`;
+  return `To get past: the DM can set ${list} (${TRAP_PANEL}).`;
+}
+const orAlone = (words, can) => (can ? words.replace(/\.$/, ', or each hero walks alone.') : words);
+// Whether `x` alone has a way, by the engine's own search on the state the screen holds, to a place `goal` accepts and can stop there. A known trap's own hex is listed as a stop and is no way past it.
+function goesAlone(S, x, goal) {
+  const onTrap = (h) => knownTraps(S).some((o) => o.at?.q === h.q && o.at?.r === h.r);
+  try { return [...moveOptions(S, x).values()].some((v) => v.canStop && goal(v.h) && !onTrap(v.h)); } catch { return false; }
 }
 // Once for the followers of an update that stopped because the way is perilous or dangerous; '' for none, or where what bars the way is a spell's area.
 export function helpWords(S, events) {
   const stopped = (events ?? []).filter((ev) => ev?.type === 'follow' && !ev.leader && (ev.why === 'the way is perilous' || ev.why === 'the way is dangerous') && ev.hazard !== 'a lasting effect');
-  return stopped.length ? trapWords(S, stopped.find((ev) => ev.hazard)?.hazard) : '';
+  if (!stopped.length) return '';
+  // "Alone" only where every one of them has a way of their own up to whoever they followed.
+  const G = S.map && gridOf(S.map);
+  const can = stopped.every((ev) => {
+    const x = S.entities?.[ev.id], lead = S.entities?.[ev.was];
+    return !!x?.pos && !!lead?.pos && goesAlone(S, x, (h) => G.dist(h, lead.pos) <= 1 && Math.abs((h.z ?? 0) - (lead.pos.z ?? 0)) <= 5);
+  });
+  return orAlone(trapWords(S, stopped.find((ev) => ev.hazard)?.hazard), can);
 }
 // A walk refused that would go with the known traps set safe is refused for them: the engine's words and then what helps. Asked on copies; nothing is sent.
-function barredBy(S, actions, who) {
+function barredBy(S, actions, who, leader, to) {
   const traps = knownTraps(S);
   if (!traps.length) return '';
   const goes = (safe) => {
@@ -139,7 +153,8 @@ function barredBy(S, actions, who) {
     const one = traps.find((t) => goes([t]));
     let bar = one ? [one] : traps;
     if (!one) for (const t of traps) { const less = bar.filter((x) => x !== t); if (goes(less)) bar = less; }
-    return trapWords(S, ...bar.map((t) => plainName(t, t.name)));
+    const alone = goesAlone(S, leader, (h) => h.q === to.q && h.r === to.r && (h.z ?? 0) === (to.z ?? 0));
+    return orAlone(trapWords(S, ...bar.map((t) => plainName(t, t.name))), alone);
   } catch { return ''; }
 }
 
@@ -180,7 +195,7 @@ export function plan(S, leader, to, who, asked = null) {
   }
   add({ type: 'move', actor: leader.id, to: at });
   if (!why) return { actions, why, stays };
-  const help = barredBy(S, actions, who);
+  const help = barredBy(S, actions, who, leader, at);
   // #2214: where setting traps safe lets the walk go, it is a trap in the way, not the wall the engine's search makes of it.
   return { actions: [], why: help ? `${why.replace(/(A wall and a door are|A wall is) in the way/, 'A trap is in the way')} ${help}` : why, stays: [] };
 }

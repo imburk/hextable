@@ -146,6 +146,15 @@ function attackLines(m, reports) {
   return out;
 }
 
+// Hit and release times ("Weapon attacks", point 5): a clip name in a `times` table that no file of the pack holds (a time nobody will ever use, often a misspelt name).
+function timeLines(m, reports) {
+  const held = new Set([...reports.values()].flatMap((r) => r?.stats.clipNames ?? []));
+  const named = new Set([...Object.keys(m.times ?? {}), ...Object.values(m.models).flatMap((e) => Object.keys(e.times ?? {}))]);
+  const lost = [...named].filter((n) => !held.has(n));
+  if (lost.length) return [`note: "times" names ${plural(lost.length, 'clip')} that no file of the pack holds: ${lost.join(', ')}.`];
+  return named.size ? [`hit and release times for ${plural(named.size, 'clip')}.`] : [];
+}
+
 // Stances (docs/specs/model-packs.md, "Stances and hands"): for each figure, the clips its `stances` lines name that neither of its files holds; the ordinary clip plays instead.
 function stanceLines(m, reports) {
   const out = [], clips = (f) => reports.get(f)?.stats.clipNames ?? [];
@@ -219,7 +228,7 @@ async function run(cmd, input, opts) {
     }
     if (clipNotes > 5) say(`  note: ${plural(clipNotes - 5, 'more model')} ${clipNotes - 5 === 1 ? 'asks' : 'ask'} for clips ${clipNotes - 5 === 1 ? 'its file does' : 'their files do'} not hold.\n`);
     for (const x of report.noMoves ?? []) say(`  note: ${x.id} loads without its moves file ${x.file}: ${x.why[0]}\n`);
-    for (const l of [...attackLines(report.manifest, reports), ...stanceLines(report.manifest, reports)]) say(`  ${l}\n`);
+    for (const l of [...attackLines(report.manifest, reports), ...stanceLines(report.manifest, reports), ...timeLines(report.manifest, reports)]) say(`  ${l}\n`);
     const hashes = new Map([...bytesOf].map(([n, b]) => [n, sha256(b)]));
     const edition = packHash(withHashes(report.manifest, (f) => hashes.get(f) ?? null));
     if (edition) say(`  edition: ${edition.slice(0, 12)} (changes when any model or the manifest changes)\n`);
