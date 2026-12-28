@@ -151,7 +151,7 @@ test('#1907: app.js hands the hurry to the waiting note, and the note is no butt
   const app = readFileSync(join(here, '../app.js'), 'utf8'), wait = readFileSync(join(here, '../waiting.js'), 'utf8');
   assert.match(app, /WAIT\.playing\(offered, hurrying\(hurry\)\)/);
   assert.match(wait, /if \(hurried\) \{ const p = skippingWords/);
-  assert.match(wait, /el\.disabled = !\(go \|\| cls === 'nudge'\);/, 'only the playing note and the nudge are buttons');
+  assert.match(wait, /el\.disabled = !\(go \|\| cls === 'nudge' \|\| cls === 'imback'\);/, 'only the playing note, the nudge and "I\\u2019m back" (#2276) are buttons');
   assert.doesNotMatch(wait, /if \(hurried\) \{[^}]*go = true/);
 });
 

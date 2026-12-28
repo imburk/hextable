@@ -6,6 +6,7 @@ import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
 import { gridOf } from './shared/grid.js';
 import { under } from './shared/space.js';
 import { esc } from './esc.js';
+import { WAY_WORDS } from './tracker.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -103,6 +104,17 @@ export const loadRule = (settings) => {
   return { value: v, text: LOAD_LINE[v] };
 };
 
+// The stepping-away rules `away` and `breaks` (engine/dm.js SETTINGS; table-ui.md E20; #2275). A way is named as the Turns list's own button names it (tracker.js `WAY_WORDS`); the line under each is SETTING_TEXT.
+export const AWAY_ASK = 'A hero set aside: what happens on their turns?';
+export const BREAKS_ASK = 'May a player step away (\u201cI need a break\u201d)?';
+export const BREAKS_NAMES = { on: 'Yes, at once', ask: 'They ask the DM first', off: 'No: only the DM sets a hero aside' };
+const steppingRule = (key) => (settings) => {
+  const v = SETTINGS[key].includes(settings?.[key]) ? settings[key] : SETTINGS[key][0];
+  return { value: v, text: SETTING_TEXT[key][v] };
+};
+export const awayRule = steppingRule('away'), breaksRule = steppingRule('breaks');
+const STEPPING = [{ key: 'away', id: 'dm-away', ask: AWAY_ASK, names: WAY_WORDS, read: awayRule }, { key: 'breaks', id: 'dm-breaks', ask: BREAKS_ASK, names: BREAKS_NAMES, read: breaksRule }];
+
 // Turning on 'Spells and attacks' ('all') asks first (#649); turning it off, or choosing the other values, does not. Plain words on what changes in play.
 export const STRIKE_FIRST_WARNING = 'From now on, an attack, a hostile spell or a monster\'s action at the other side lands first, before anyone rolls Initiative, whether you or a player makes it. This is a table rule that is not in the SRD, and it changes who gets the first blow in every fight.';
 export const strikeFirstNeedsAsk = (from, to) => to === 'all' && strikeFirstRule({ strikeFirst: from }).value !== 'all';
@@ -162,6 +174,8 @@ export const SETTING_WORDS = {
   night: { label: 'nights outdoors', value: (v) => (v === 'moon' ? 'moonlit, dim' : 'full darkness') },
   strikeFirst: { label: 'Strike first', value: (v) => lower(STRIKE_FIRST_NAMES[v] ?? v) },
   pace: { label: 'the pace', value: (v) => PACE_NAME[v] ?? v },
+  away: { label: 'what a hero set aside does', value: (v) => lower(WAY_WORDS[v] ?? v) },
+  breaks: { label: 'stepping away for players', value: (v) => lower(BREAKS_NAMES[v] ?? v) },
   ...Object.fromEntries(OUTSIDE_RULES.map((r) => [r.key, { label: lower(r.ask), value: (v) => lower(r.names[v] ?? v) }])),
   ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, { label: lower(r.ask), value: (v) => lower(r.names[v] ?? v) }])),
 };
@@ -194,7 +208,7 @@ export function regionAbove(map, entities, regionId) {
 
 export function initTableControls({ act, getState, isDM, toast, busy = () => false, onStill = (cb) => cb(), isSolo = () => false }) {
   // Where each setting's control is, for the held value and the note under it (#2012).
-  const CONTROL = { pace: 'dm-pace', conclusion: 'dm-conclusion', xpShare: 'dm-xpshare', strikeFirst: 'dm-strike-first', weaponsInHand: 'dm-hands', loadBesideShield: 'dm-load',
+  const CONTROL = { pace: 'dm-pace', conclusion: 'dm-conclusion', xpShare: 'dm-xpshare', strikeFirst: 'dm-strike-first', weaponsInHand: 'dm-hands', loadBesideShield: 'dm-load', away: 'dm-away', breaks: 'dm-breaks',
     scoreReroll: 'dm-score-reroll', scoreRerollBelow: 'dm-score-below', scoreRerollResult: 'dm-score-result', hpMethod: 'dm-hp-method', hpRollLow: 'dm-hp-low', ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, `dm-${r.key}`])), ...Object.fromEntries(OUTSIDE_RULES.map((r) => [r.key, r.id])), ...APP_CONTROL };
   const note = (key, on) => {
     const el = $(CONTROL[key]); if (!el) return;
@@ -286,6 +300,11 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
     <p class="note" id="dm-load-text"></p>`);
   $('dm-load').onchange = (ev) => { if (!isDM()) { $('dm-load').value = loadRule(getState()?.settings).value; return; } setting('loadBesideShield', ev.target.value); };
 
+  // Stepping away (#2275): under the hands rules, what a hero set aside does and whether a player may ask for it.
+  $('dm-load-text').insertAdjacentHTML('afterend', STEPPING.map((r) => `<label class="assign stacked">${esc(r.ask)} <select id="${r.id}" style="min-height:44px">${SETTINGS[r.key].map((v) => `<option value="${esc(v)}">${esc(r.names[v] ?? v)}</option>`).join('')}</select></label>
+    <p class="note" id="${r.id}-text"></p>`).join(''));
+  for (const r of STEPPING) $(r.id).onchange = (ev) => { if (!isDM()) { $(r.id).value = r.read(getState()?.settings).value; return; } setting(r.key, ev.target.value); };
+
   // Rolled ability scores (docs/specs/ability-scores.md): may a score be rolled again, below what number, and which result stands. A section of its own after the one that
   // holds the XP choice (it is not a fight rule). Each choice is a label over a select the whole width and at least 44 px high (a thumb), as the square rules are (`#dm-scores` in style.css).
   $('dm-xpshare').closest('section').insertAdjacentHTML('afterend', `<section id="dm-scores"><h3>Rolled ability scores</h3>
@@ -368,6 +387,7 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
       const sf = strikeFirstRule(S?.settings);
       const hr = handsRule(S?.settings); $('dm-hands').value = hr.value; $('dm-hands-text').textContent = hr.text;
       const lr = loadRule(S?.settings); $('dm-load').value = lr.value; $('dm-load-text').textContent = lr.text;
+      for (const r of STEPPING) { const x = r.read(S?.settings); $(r.id).value = x.value; $(`${r.id}-text`).textContent = x.text; }
       $('dm-strike-first').value = sf.value; $('dm-strike-first-text').textContent = sf.text;
       $('pace-table').textContent = `The DM has set the table to: ${PACE_NAME[pace] ?? pace}. ${dm ? '' : 'Only the DM can change this.'}`;
       btn.disabled = !!S?.encounter;

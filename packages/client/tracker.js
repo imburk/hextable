@@ -212,34 +212,50 @@ export function asideWays(S) {
   return [rule, ...Object.keys(WAY_WORDS).filter((w) => w !== rule && SETTINGS.away.includes(w))];
 }
 
-// #2272: what the DM is asked about, and never more than asked: a hero whose player asked to step away (`breaks: 'ask'`), or whose link has been lost for `ms` in a fight. `link(e)` is the tracker's own
-// (linkdot.js). `see` returns the one to ask about now, { id, text } or null; `lost` holds those lost long enough, for their rows. `dismiss(id)` is "Not now": not asked again until the link is back or
-// the request is gone. It only reads: nothing is sent from here.
+// #2272, #2276: what the DM is asked about, and never more than asked: a hero whose player asked to step away (`breaks: 'ask'`), whose link has been lost for `ms` in a fight, or who the DM set aside
+// and whose player, gone that long (or gone as the DM did it), is back. `link(e)` is the tracker's own (linkdot.js). `see` returns the one to ask about now, { id, kind, text, yes, send } or null
+// (`yes` the button's word, `send` the action its tap sends); `lost` holds those lost long enough, for their rows. It only reads: nothing is sent from here. A link that flaps: "Not now" to a lost
+// link, and "is back", both wait for the link to have held for a few seconds. `dismiss(id)` is "Not now": not asked again until the link has held again (lost), the request is gone (asked) or the
+// player is lost a while once more (back). `pause()` is for the DM's own link dropping: nothing is timed across it. `reset()` is for another table.
 export const lostWords = (name) => `${name}\u2019s connection is lost: step them aside?`;
+export const backWords = (who, hero) => `${who || `${hero}\u2019s player`} is back: bring ${hero} in?`;
 export function asideWatch() {
-  const since = new Map(), no = new Set(), lost = new Set();
+  const seen = new Map(), lost = new Set();
   let asks = null;
   return {
     lost,
+    reset() { seen.clear(); lost.clear(); asks = null; },
+    pause() { for (const r of seen.values()) r.lostAt = r.upAt = null; lost.clear(); asks = null; },
     see(S, { link = () => null, now = Date.now(), ms = 15000 } = {}) {
+      const settle = Math.min(3000, ms), still = new Set();
       let out = null;
-      const still = new Set();
       lost.clear();
       for (const e of Object.values(S?.entities ?? {})) {
         if (!canSetAside(S, e)) continue;
-        const asked = !!e.away?.asked, gone = link(e)?.state === 'lost';
-        if (gone) { still.add(e.id); if (!since.has(e.id)) since.set(e.id, now); }
-        if (asked) still.add(e.id);
-        if (e.away && !asked) continue;
-        if (gone && now - since.get(e.id) >= ms) lost.add(e.id);
-        if (!(asked || lost.has(e.id)) || no.has(e.id) || out) continue;
-        out = { id: e.id, text: asked ? `${shownName(S, e)} asks to step away.` : lostWords(shownName(S, e)) };
+        still.add(e.id);
+        if (!seen.has(e.id)) seen.set(e.id, { no: new Set() });
+        const r = seen.get(e.id), l = link(e), down = l?.state === 'lost';
+        const asked = !!e.away?.asked, aside = !!e.away && !asked, dms = aside && e.away.by === 'dm';
+        if (down) {
+          r.upAt = null; r.lostAt ??= now;
+          if (now - r.lostAt >= ms) { r.gone = true; r.no.delete('back'); if (!aside) lost.add(e.id); }
+          else if (dms && r.aside === false) r.gone = true;      // set aside from the row before the while was out: gone all the same
+        } else {
+          r.lostAt = null; r.upAt ??= now;
+          if (now - r.upAt >= settle) { r.no.delete('lost'); if (!dms) r.gone = false; }      // held: nothing is owed for a hero the DM has not set aside
+        }
+        r.aside = aside;
+        if (!asked) r.no.delete('asked');
+        const back = dms && r.gone && !!l && !down && now - r.upAt >= settle;
+        const kind = [asked && 'asked', lost.has(e.id) && 'lost', back && 'back'].find((k) => k && !r.no.has(k));
+        if (!kind || out) continue;
+        const name = shownName(S, e);
+        out = { id: e.id, kind, text: kind === 'asked' ? `${name} asks to step away.` : kind === 'lost' ? lostWords(name) : backWords(l.who, name), yes: kind === 'back' ? 'Back' : 'Set aside', send: kind === 'back' ? 'stepBack' : 'stepAway' };
       }
-      for (const id of [...since.keys()]) if (!still.has(id) || link(S.entities[id])?.state !== 'lost') since.delete(id);
-      for (const id of [...no]) if (!still.has(id)) no.delete(id);
+      for (const id of [...seen.keys()]) if (!still.has(id)) seen.delete(id);
       return (asks = out);
     },
-    dismiss(id = asks?.id) { if (id) no.add(id); },
+    dismiss(id = asks?.id) { if (id && asks?.id === id) seen.get(id)?.no.add(asks.kind); },
   };
 }
 

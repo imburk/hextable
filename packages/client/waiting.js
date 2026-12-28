@@ -154,17 +154,29 @@ export function homebrewLine(n) {
   return Number.isInteger(n) && n > 0 ? `This table uses homebrew: ${n} ${n === 1 ? 'pack' : 'packs'}` : '';
 }
 
+// #2276: what a player reads over the die while a hero of theirs is set aside in a fight, and who can bring them back: { id, back, text } (`back`: the player may do it themselves, a break of
+// their own, which is said first) or null. A break only asked for is not one yet.
+export function awayNote(S, mine = () => false) {
+  if (!S?.encounter) return null;
+  const aside = Object.values(S.entities ?? {}).filter((e) => e.kind === 'pc' && !e.dead && e.away && !e.away.asked && mine(e));
+  const e = aside.find((x) => x.away.by === 'player') ?? aside[0];
+  if (!e) return null;
+  const n = shownName(S, e), own = e.away.by === 'player';
+  return { id: e.id, back: own, text: own ? `${n} is set aside` : `${n} is set aside \u00b7 only the DM can bring them back` };
+}
+
 // ---------- the page ----------
 
-// ctx: { state(), isDM(), mine(e), plays(e), skip(), sheet() (opens the sheet of the creature up: the nudge's tap), note (the element of the health note, #hp-note), now(), said() (the words `noteWords` gives, drawn when nothing else is) }
+// ctx: { state(), isDM(), mine(e), plays(e), skip(), sheet() (opens the sheet of the creature up: the nudge's tap), note (the element of the health note, #hp-note), now(), said() (the words `noteWords` gives, drawn when nothing else is),
+// mine(e) (the viewer's own creature; the DM has none here), back(id) ("I'm back") }
 export function initWaiting(ctx) {
   const now = ctx.now ?? (() => Date.now());
   const clock = createTurnClock(now);
   const seen = new Map();
-  let who = null, turn = null, on = false, hurried = false, hpTimer = 0, first = true;
+  let who = null, turn = null, on = false, hurried = false, hpTimer = 0, first = true, awayId = null;
   const el = document.createElement('button');
   el.type = 'button'; el.id = 'wait-note'; el.hidden = true;
-  el.addEventListener('click', () => { if (el.classList.contains('skip')) ctx.skip(); else if (el.classList.contains('nudge')) ctx.sheet?.(); });      // #2020: a tap on the nudge opens the sheet, where End turn is outlined
+  el.addEventListener('click', () => { if (el.classList.contains('skip')) ctx.skip(); else if (el.classList.contains('nudge')) ctx.sheet?.(); else if (el.classList.contains('imback')) ctx.back?.(awayId); });      // #2020: a tap on the nudge opens the sheet, where End turn is outlined
   const whyEl = document.createElement('p');
   whyEl.id = 'wait-why'; whyEl.hidden = true; whyEl.textContent = TIMER_WHY; whyEl.setAttribute('role', 'note');
   document.body.append(el, whyEl);
@@ -183,7 +195,11 @@ export function initWaiting(ctx) {
     else if (on) { const p = playingWords(S, who ?? turn ?? whoseTurn(S)); text = p.text; label = p.label; go = true; }
     else {
       const ms = clock.see(S), slow = timerOn() ? slowTurnWords(S, ms, ctx.plays, { dm: ctx.isDM() }) : null;
-      if (slow) {
+      const away = ctx.isDM() || !ctx.mine ? null : awayNote(S, ctx.mine);      // #2276: said before the timer and the words of a wait
+      if (away) {
+        awayId = away.id; cls = away.back ? 'imback' : '';
+        text = away.back ? `${away.text} \u00b7 I\u2019m back` : away.text; label = away.back ? `${away.text}. I\u2019m back` : text;
+      } else if (slow) {
         text = slow.text; cls = slow.nudge ? 'nudge' : ''; label = slow.text;
         // The first time it shows on this device it says what it is, for as long as it stays up; it is not said again.
         if (!explained) { explaining = true; explained = true; try { ctx.prefs?.set(TIMER_TOLD, true); } catch { /* no storage: said once this visit */ } }
@@ -194,7 +210,8 @@ export function initWaiting(ctx) {
     el.hidden = !text;
     el.classList.toggle('nudge', cls === 'nudge');
     el.classList.toggle('skip', go);
-    el.disabled = !(go || cls === 'nudge');                    // the playing note skips on a tap, the nudge opens the sheet; the rest is words
+    el.classList.toggle('imback', cls === 'imback');
+    el.disabled = !(go || cls === 'nudge' || cls === 'imback');                    // the playing note skips on a tap, the nudge opens the sheet; the rest is words
     if (text && el.textContent !== text) el.textContent = text;
     if (text) el.setAttribute('aria-label', label || text);
     whyEl.hidden = !(text && why);                    // what the timer is, in a line of its own above it: the first time it shows on this device
