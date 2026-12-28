@@ -1,5 +1,5 @@
-// The one script index.html loads (#626, docs/specs/popout-windows.md). A window opened with `#popout=` is a pop-out and never an owner: it loads this, the channel,
-// its panel and nothing of the game (no transport, no app.js, no renderer), and reads and writes neither the seat nor the solo save. Any other window is the game.
+// The one script of popout.html (#626, docs/specs/popout-windows.md), the page a pop-out window opens with `#popout=`. A pop-out is never an owner: it loads this, the
+// channel, its panel and nothing of the game (no transport, no app.js, no renderer), and reads and writes neither the seat nor the solo save.
 import { LIMITS, newId, popEnd, readHash } from './popchannel.js';
 
 const HOSTS = { turns: 'tracker', log: 'log', dice: 'dicepanel', character: 'sheet' };      // the panel's element, by the id the main window's style sheets know it by
@@ -67,7 +67,4 @@ export async function shell({ win, hash, load, BC = win.BroadcastChannel }) {
   return { end, stop() { win.clearInterval(timer); end.close(); panel.destroy(); } };
 }
 
-if (globalThis.document && globalThis.location) {
-  if (location.hash.startsWith('#popout=')) shell({ win: window, hash: location.hash, load: () => import('./popout-panels.js') });
-  else import('./app.js');
-}
+if (globalThis.document && globalThis.location) shell({ win: window, hash: location.hash, load: () => import('./popout-panels.js') });

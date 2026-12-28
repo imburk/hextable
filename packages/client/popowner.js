@@ -63,7 +63,8 @@ export function createPopOwner({ win = globalThis, ui, packs, known, act, focus,
       const { w, h } = popSize(win.localStorage, panel);
       // `noopener`: neither window has a handle on the other, and this one's sessionStorage (its seat) is not copied in. It also returns null either way, so a
       // blocked window is known by its silence.
-      win.open(`${win.location.pathname}${popHash(id, panel)}`, `hextable-pop-${panel}`, `popup,noopener,width=${w},height=${h}`);
+      // popout.html beside this page, wherever the site is served from (a sub-path on GitHub Pages).
+      win.open(`${win.location.pathname.replace(/[^/]*$/, '')}popout.html${popHash(id, panel)}`, `hextable-pop-${panel}`, `popup,noopener,width=${w},height=${h}`);
       win.setTimeout(() => { if (!e.has(panel)) told(BLOCKED); }, waitMs);
       return true;
     },

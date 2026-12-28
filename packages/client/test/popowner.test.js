@@ -34,11 +34,19 @@ test('the window is opened with a random id in the fragment and no handle on eit
   const win = fakeWin(), o = owner(win);
   o.open('turns');
   const [url, name, features] = win.opened[0];
-  assert.match(url, /^\/game\/#popout=[0-9a-f]{32}&panel=turns$/);
+  assert.match(url, /^\/game\/popout\.html#popout=[0-9a-f]{32}&panel=turns$/);
   assert.equal(name, 'hextable-pop-turns');
   assert.match(features, /(^|,)noopener(,|$)/);
   const other = fakeWin(); owner(other).open('turns');
   assert.notEqual(other.opened[0][0], url);
+});
+
+test('popout.html is opened beside the game page, at a root, in a sub-path and from index.html', () => {
+  for (const [pathname, page] of [['/', '/popout.html'], ['/index.html', '/popout.html'], ['/hextable/', '/hextable/popout.html'], ['/hextable/index.html', '/hextable/popout.html']]) {
+    const win = fakeWin(); win.location.pathname = pathname;
+    owner(win).open('turns');
+    assert.equal(win.opened[0][0].split('#')[0], page, pathname);
+  }
 });
 
 test('an update reaches the pop-out as it was given, without the seed, the timeline, the token or the code', () => {

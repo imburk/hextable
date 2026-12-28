@@ -204,6 +204,7 @@ Each has a default; if you say nothing, the default is what gets built.
   is `send` with a promise of that answer; `ask(action, run)` wraps a caller of its own, which is how a pop-out's action goes
   through the page's `act()` unchanged.
 - **One script.** `index.html` loads `popout.js`, which loads `app.js`, or in a `#popout=` window one panel and nothing of the game.
+  Replaced in #2279 (below).
 - **What crosses** is the view without `rng` (the dice seed) and `timeline`; `you` is the role, user id and name only.
 - **`ui`** also carries what the main window knows of who plays whom (`mine`, `others`, the DM's connection dots and who is
   lost), and `waiting`. It is sent on each update and answers each `hello`.
@@ -229,3 +230,8 @@ Each has a default; if you say nothing, the default is what gets built.
 - **Buttons.** Turns has "Own window"; the Log section "Log window" and "Dice window"; the sheet "Sheet window". None on a phone.
 - The smoke pass, `scripts/smoke/popout.mjs`, has its own name, `popout`: solo, a table with a DM and a player, and a phone. A screenshot in a pass that
   compares two pages uses `caret: 'initial'`: by default Playwright leaves `style=""` on every input, which once read as "the rows differ" (90 characters).
+- **A departure from "The pop-out page is `index.html`" (Decision 6, and row 0's "One script" note).** A pop-out has a small page of its own, `popout.html`: the game
+  page's style sheets and `popout.css`, `popout.js`, and nothing of the game. It is opened beside the game page as `popout.html#popout=<id>&panel=<panel>`, by a
+  relative address, so a sub-path serves it too; the table server sends it the same headers, CSP included. `index.html` loads `app.js` itself again: through
+  `popout.js`'s dynamic `import` the page's `load` came before the game had run, so right after a reload `window.hextable` did not exist yet. A `#popout=`
+  address on `index.html` is ignored: it is the game.

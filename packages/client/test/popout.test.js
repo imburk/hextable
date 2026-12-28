@@ -95,7 +95,7 @@ test('an owner that closes greys it, with the link to open the game, and it send
   let hide; win0.addEventListener = (k, fn) => { if (k === 'pagehide') hide = fn; };
   const o = createPopOwner({ win: win0, ui: () => ({}), packs: () => [], known: () => true, act: (a) => b.acts.push(a), focus() {} });
   o.open('turns');
-  const hash = win0.opened[0].slice(1), win = fakeWin(BC, hash);
+  const hash = win0.opened[0].slice(win0.opened[0].indexOf('#')), win = fakeWin(BC, hash);
   o.update(DM, fight(), []);
   const page = await shell({ win, hash, load: async () => panels });
   hide(); ch.close();
@@ -285,11 +285,19 @@ test('a pop-out imports no transport, app or renderer, and none of its files nam
   for (const f of ['transport.js', 'app.js', 'renderer.js', 'render-three.js', 'windowseat.js', 'solowriter.js', 'popowner.js']) assert.ok(!seen.has(f), `${f} is imported`);
   for (const f of seen) { assert.ok(!f.startsWith('vendor'), f); assert.ok(existsSync(join(here, '..', f)), f); assert.doesNotMatch(src(f), /hextable\.(session|lastSession|solo)\b/, f); }
   const shellSrc = src('popout.js');
-  assert.deepEqual([...shellSrc.matchAll(/import\('([^']+)'\)/g)].map((m) => m[1]).sort(), ['./app.js', './popout-panels.js']);
-  assert.match(shellSrc, /if \(location\.hash\.startsWith\('#popout='\)\) shell\([^\n]*\);\n {2}else import\('\.\/app\.js'\);/);
-  const html = src('index.html');
-  assert.match(html, /<script type="module" src="\.\/popout\.js"><\/script>/);
-  assert.doesNotMatch(html, /src="\.\/app\.js"/);
+  assert.deepEqual([...shellSrc.matchAll(/import\('([^']+)'\)/g)].map((m) => m[1]), ['./popout-panels.js']);
+});
+
+// The game page loads the game itself, so that its `load` comes after the game has run; a pop-out has a page of its own.
+test('index.html loads app.js; popout.html loads popout.js alone, with the game page\'s style sheets and its own, by relative addresses', () => {
+  const src = (f) => readFileSync(join(here, '..', f), 'utf8'), game = src('index.html'), pop = src('popout.html');
+  const scripts = (html) => [...html.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
+  const sheets = (html) => [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map((m) => m[1]);
+  assert.deepEqual(scripts(game), ['<script type="module" src="./app.js">']);
+  assert.deepEqual(scripts(pop), ['<script type="module" src="./popout.js">']);
+  assert.deepEqual(sheets(pop), [...sheets(game), './popout.css']);
+  assert.doesNotMatch(pop, /<canvas|modulepreload|app\.js"/);
+  for (const m of pop.matchAll(/(?:src|href)="([^"]+)"/g)) assert.match(m[1], /^\.\//, `${m[1]} would miss in a sub-path`);
 });
 
 test('a guest pack is lent with its mark, so it sits beside the table\'s own pack of that id', () => {
