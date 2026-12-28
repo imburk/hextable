@@ -60,7 +60,7 @@ import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
 import { menuPlan } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
 import { seenState } from './linkquality.js';
-import { copyCardButtons, sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
+import { sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
 import { faceSum } from './shared/rng.js';
 import { initActionPanel, restOpenFor, findWords, playsIt, reachWords, blockedDoor, imbuedAttack, lightRow, shortNow } from './actionpanel.js';
 import { partsEndWords } from './shared/durations.js';
@@ -4289,7 +4289,6 @@ const PK = initPacks({ transport: () => T, isDM, toast, world: () => (isDM() ? S
 } });
 const HB = initHomebrew({ transport: () => T, isDM, packs: PK, item: itemForm, monster: monsterForm, feat: featForm, object: objectForm });      // the builders: spell (homebrew.js), magic item (homebrewitem.js), monster, feat, map object
 const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), show: (at) => { showPlace(at, null); $('adv-chip').hidden = true; }, place: (id) => { select(id); closeDM(); armPlace(); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
-new MutationObserver(() => copyCardButtons($('todo-mount'), S, act)).observe($('todo-mount'), { childList: true, subtree: true });      // a request to copy a spell is answered on its card (#2284)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
 const SHOP = initShop({ act, state: () => S, me: () => T?.you?.userId, isPlayer: () => !!T && !isDM(), isDM: () => !!T && isDM(), toast: (m) => toast(m), name: (id) => name(id), selected: () => selId, foldMenu: () => foldMenu(), busy: () => skippedBy(), assetUrl: (id) => Promise.resolve(T.assets.url(id)), pan: (area) => showArea(area) });      // the storefront (#2120)
 const MK = initMarkets({ twoTap });      // My markets, on the start page (#2134)

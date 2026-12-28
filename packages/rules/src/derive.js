@@ -988,8 +988,7 @@ export function validate(sheet) {
     checkSpellsAt(k.spellsAt, chosen, level, `${cc.name} spells`, say);
     if (k.book !== undefined && !BOOKS[cc.id]) say(`A ${cc.name} keeps no spellbook.`);
     if (!cast) continue;
-    const lists = new Set([cc.id]);
-    for (const g of mine) for (const l of g.spellLists ?? []) lists.add(l);
+    const lists = listsOf(cc, mine);
     const top = cast.kind === 'pact' ? cast.slotLevel[at - 1] : cast.slots[at - 1].length;
     let cantrips = 0, prepared = 0;
     for (const id of chosen) {
@@ -1035,6 +1034,8 @@ function checkSpellsAt(at, list, level, what, say) {
 const BOOKS = { wizard: { start: 6, each: 2, savant: { feature: 'evocation-savant', school: 'evocation' } } };
 const bookIds = (k) => (k.c && BOOKS[k.c.id] && Array.isArray(k.book) ? new Set(k.book.map((x) => x?.id)) : null);
 const topSlot = (c, level) => (c.casting.kind === 'pact' ? c.casting.slotLevel[level - 1] : c.casting.slots[level - 1].length);
+// The spell lists a class may choose from: its own, and any its subclass (or another grant of that class) opens.
+const listsOf = (c, grants) => new Set([c.id, ...grants.flatMap((g) => g.spellLists ?? [])]);
 // How many spells a class's book may hold by its level, those copied into it aside: { own, free, school }, or null for a class that keeps none.
 export function bookRoom(k) {
   const b = k.c ? BOOKS[k.c.id] : null;
@@ -1053,7 +1054,8 @@ export function copyProblem(sheet, id) {
   const sp = typeof id === 'string' ? inTable(CONTENT.spells, id) : null;
   if (!sp) return 'No such spell.';
   if (!sp.level) return `${sp.name} is a cantrip; a spellbook holds spells of level 1 and up.`;
-  if (!sp.classes.includes(k.c.id)) return `${sp.name} is not a ${k.c.name} spell.`;
+  const grants = () => gather(sheet).feats.filter((x) => x.cls?.i === k.i).map((x) => x.f.grants).filter(Boolean);
+  if (!sp.classes.includes(k.c.id) && !sp.classes.some((x) => listsOf(k.c, grants()).has(x))) return `${sp.name} is not a ${k.c.name} spell.`;
   if (sp.level > topSlot(k.c, k.level)) return `${sp.name} is level ${sp.level}; a level ${k.level} ${k.c.name} can prepare spells up to level ${topSlot(k.c, k.level)}.`;
   if (bookOf(k).some((x) => x.id === id)) return `${sp.name} is already in the spellbook.`;
   return null;

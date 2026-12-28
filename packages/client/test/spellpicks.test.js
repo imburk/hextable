@@ -287,7 +287,9 @@ test('copy a spell: the rows are the Wizard spells she can prepare and lacks, ea
   ui.spell = 'flaming-sphere'; ui.free = true;
   node = draw({ dm: true });
   click(node.querySelector('#cs-copy-go'));
-  assert.deepEqual(sent.at(-1), { type: 'respell', actor: 'w', copy: 'flaming-sphere', allow: true, free: true });
+  assert.deepEqual(sent.at(-1), { type: 'respell', actor: 'w', copy: 'flaming-sphere', allow: true, unasked: true, free: true });
+  assert.equal(node.querySelector('#cs-copy-go').disabled, true, 'a second tap sends nothing: the pick is cleared');
+  assert.equal(ui.spell, undefined);
 }));
 
 test('copy a spell: the request waits on the sheet; the DM answers it there or on the to-do card', () => withPage(() => {
@@ -311,3 +313,14 @@ test('a spell copied into the book is not one of the picks a level brings', () =
   const was = { ...wren, book: [...wren.book, { id: 'grease', at: 4, copied: true }] };
   assert.equal(spellModel({ before: was, moment: 'level' }, up(was)).open.book, spellModel({ before: wren, moment: 'level' }, up(wren)).open.book);
 });
+
+const { initTodo } = await load('todo.js');
+test('the to-do tray draws Allow and Refuse on the card of a request to copy a spell', () => withPage(() => {
+  const e = mage(); e.sheet.copying = { spell: 'grease' };
+  const card = new Node('article'), sent = [];
+  const mount = { hidden: true, innerHTML: '', addEventListener() {}, querySelector: (s) => (s === '.todo-card[data-n="7"]' ? card : null) };
+  const s = { todo: { cards: [{ n: 7, kind: 'manual', name: 'Copy a spell', actor: 'w', text: 'Wren asks to copy Grease.', ids: [] }] }, entities: { w: e } };
+  initTodo({ mount, state: () => s, isDM: () => true, act: (a) => sent.push(a), toast() {}, place() {} }).sync();
+  click(card.querySelector('#todo-copy-7-allow'));
+  assert.deepEqual(sent, [{ type: 'respell', actor: 'w', copy: 'grease', allow: true }]);
+}));

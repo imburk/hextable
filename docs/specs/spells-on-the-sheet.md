@@ -870,10 +870,10 @@ What the build settled, where the design left it open or the code had moved on:
 SRD 5.2.1 (reference/srd52, "Expanding and Replacing a Spellbook"): a level 1+ Wizard spell of a level the Wizard can prepare; 2 hours and 50 GP for each level of the spell; then it is prepared like the
 others. From a Spell Scroll ("Copying a Scroll into a Spellbook"): an Intelligence (Arcana) check, DC 10 + the spell's level; the scroll is destroyed whether it succeeds or not. Question 7 is answered by this stage.
 
-- **One action, `respell`, with `copy`** (no new action type): `{ type: 'respell', actor, copy: spellId | null, scroll?, allow?, free?, noTime? }`. A player asks (`copy`), or takes the ask back (`copy: null`).
-  The DM allows (`allow: true`) or refuses (`allow: false`), may allow one nobody asked for, and may waive the gold (`free`) or the hours (`noTime`). Refused in a fight; a player's ask is refused with too little gold.
+- **One action, `respell`, with `copy`** (no new action type): `{ type: 'respell', actor, copy: spellId | null, scroll?, allow?, unasked?, free?, noTime? }`. A player asks (`copy`), or takes the ask back (`copy: null`).
+  The DM allows (`allow: true`) or refuses (`allow: false`), may copy one nobody asked for (`allow: true, unasked: true`; without `unasked` an allow needs the request still waiting, so a second tap copies nothing), and may waive the gold (`free`) or the hours (`noTime`). Refused in a fight; a player's ask is refused with too little gold.
 - **The request** waits on the sheet, `copying: { spell, scroll? }` (beside `attuning`, so a remade creature keeps it), one at a time. It reaches the DM as every note of the engine does: a `manual` for the DM alone,
-  which makes the card in the to-do tray. The card has Allow and Refuse (`spellpicks.js` adds them to the tray's card; `todo.js` is not changed), and the sheet has the same two with the waivers. The card goes when answered.
+  which makes the card in the to-do tray. The card has Allow and Refuse (`todo.js` draws them with `spellpicks.js`'s `copyCardButtons`), and the sheet has the same two with the waivers. The card goes when answered.
 - **On yes**, in one step (one undo): the gold leaves the purse, the clock moves as `timePasses` moves it, and the book gains `{ id, at, copied: true }`, which counts against none of the book's own picks
   (`bookRoom`). The table has one clock, so the hours pass for everyone: the card and the DM's buttons say so, and the DM may waive them.
 - **A scroll**: the game rolls the check; a scroll on the sheet is destroyed, else the DM is told to destroy it. The SRD does not say whether a failed copy costs its hours and gold: the game takes neither and tells the DM.

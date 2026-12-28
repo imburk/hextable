@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { apply } from "../src/engine.js";
 import { copyCost, copyProblem, validate } from "../src/derive.js";
 import { createHistory, describeStep } from "../src/history.js";
+import { CONTENT } from "../src/content/index.js";
 import { newGame } from "../src/scenario.js";
 import { viewEvents } from "../src/view.js";
 
@@ -25,6 +26,8 @@ function table(sheet = wizard(), gp = 500) {
 }
 const ask = (id, spell, more = {}) => ({ type: "respell", actor: id, copy: spell, ...more });
 const allow = (id, spell, more = {}) => ask(id, spell, { allow: true, ...more });
+// The DM's own act, with no request behind it.
+const unasked = (id, spell, more = {}) => allow(id, spell, { unasked: true, ...more });
 const inBook = (s, id, spell) => s.entities[id].sheet.book.filter((x) => x.id === spell);
 const cards = (s, name = "Copy a spell") => (s.todo?.cards ?? []).filter((c) => c.name === name);
 
@@ -82,12 +85,12 @@ test("the DM allows: gold, hours and book in one step, and one undo takes all of
 test("the DM refuses; and may do it unasked, waiving the gold or the hours", () => {
   const { s, id } = table(wizard(), 40), clock = s.clock;
   no(s, ask(id, "misty-step"), PAT, /Wren has 40 GP; copying Misty Step costs 100 GP\./);      // said before asking
-  no(s, allow(id, "misty-step"), DM, /Wren has 40 GP/);
+  no(s, unasked(id, "misty-step"), DM, /Wren has 40 GP/);
   no(s, ask(id, "misty-step", { allow: false }), DM, /has not asked/);
-  ok(apply(s, allow(id, "misty-step", { free: true }), DM));
+  ok(apply(s, unasked(id, "misty-step", { free: true }), DM));
   assert.equal(s.entities[id].coins.gp, 40);
   assert.equal(s.clock, clock + 240);
-  ok(apply(s, allow(id, "web", { free: true, noTime: true }), DM));
+  ok(apply(s, unasked(id, "web", { free: true, noTime: true }), DM));
   assert.equal(s.clock, clock + 240);
   assert.equal(inBook(s, id, "web").length, 1);
   const t = table();
@@ -105,22 +108,22 @@ test("refusals: not a Wizard, not a Wizard spell, a level too high, a cantrip, a
   no(s, ask(id, "fireball"), PAT, /Fireball is level 3; a level 3 Wizard can prepare spells up to level 2/);
   no(s, ask(id, "fire-bolt"), PAT, /is a cantrip/);
   no(s, ask(id, "sleep"), PAT, /Sleep is already in the spellbook/);
-  no(s, allow(id, "sleep"), DM, /already in the spellbook/);
+  no(s, unasked(id, "sleep"), DM, /already in the spellbook/);
   no(s, ask(id, "no-such"), PAT, /No such spell/);
   no(s, ask(id, "web"), SAM, /./);
-  no(s, allow(id, "web"), PAT, /Only the DM allows/);
+  no(s, unasked(id, "web"), PAT, /Only the DM allows/);
   no(s, ask(id, "web", { free: true }), PAT, /Only the DM/);
   const cleric = table({ name: "Bryn", class: "cleric", level: 3, subclass: "life", abilities: SCORES, skills: ["history", "medicine"], choices: { "divine-order": "protector" }, spells: ["light", "bane"] });
   no(cleric.s, ask(cleric.id, "web"), PAT, /Only a Wizard keeps a spellbook/);
   assert.equal(copyProblem(cleric.s.entities[cleric.id].sheet, "web"), "Only a Wizard keeps a spellbook.");
   s.encounter = { order: [], turn: 0, round: 1, budget: {} };
   no(s, ask(id, "web"), PAT, /middle of a fight/);
-  no(s, allow(id, "web"), DM, /middle of a fight/);
+  no(s, unasked(id, "web"), DM, /middle of a fight/);
 });
 
 test("a copied spell counts against none of the book's picks, and survives levelling, a refresh and the DM's correction without doubling", () => {
   const { s, id } = table();
-  ok(apply(s, allow(id, "misty-step"), DM));
+  ok(apply(s, unasked(id, "misty-step"), DM));
   const sheet = () => structuredClone(s.entities[id].sheet);
   // a level up sent with the book as it was before the copy (a build sheet opened earlier) keeps it, and the level still brings its two picks
   const up = { ...sheet(), level: 4, book: [...BOOK.map((x) => ({ id: x, at: 1 })), { id: "web", at: 4 }, { id: "feather-fall", at: 4 }] };
@@ -141,7 +144,7 @@ test("a copied spell counts against none of the book's picks, and survives level
   ok(apply(s, { type: "setSheet", actor: id, sheet: d }, DM));
   assert.equal(inBook(s, id, "invisibility").length, 1);
   assert.equal(inBook(s, id, "misty-step").length, 1);
-  no(s, allow(id, "invisibility"), DM, /already in the spellbook/);
+  no(s, unasked(id, "invisibility"), DM, /already in the spellbook/);
 });
 
 test("a request waits through a correction, and goes when the correction writes the spell in", () => {
@@ -161,7 +164,7 @@ test("a request waits through a correction, and goes when the correction writes 
 test("a window after a rest already open does not offer the new spell; the next Long Rest does", () => {
   const { s, id } = table();
   ok(apply(s, { type: "rest" }, DM));
-  ok(apply(s, allow(id, "web"), DM));
+  ok(apply(s, unasked(id, "web"), DM));
   const sheet = structuredClone(s.entities[id].sheet);
   sheet.spells = ["light", "mending", "message", "web"];
   no(s, { type: "respell", actor: id, sheet }, PAT, /Web was copied after this rest/);
@@ -191,6 +194,45 @@ test("from a Spell Scroll: Arcana against 10 + the level is rolled; the scroll g
   }
   assert.equal(seen.size, 2, "both a success and a failure were seen");
   const { s, id } = table();      // a scroll the sheet does not carry is the DM's to destroy
-  ok(apply(s, allow(id, "web", { scroll: true }), DM));
+  ok(apply(s, unasked(id, "web", { scroll: true }), DM));
   assert.match(cards(s, "Spell Scroll")[0].text, /Destroy the Spell Scroll of Web/);
+});
+
+test("a second Allow of the same request is refused: after a failed scroll check it copies nothing and takes no gold", () => {
+  let failed = false;
+  for (let seed = 1; seed < 60 && !failed; seed++) {
+    const { s, id } = table(wizard({ items: [{ id: "i1", item: "spell-scroll", spell: "web" }] }));
+    s.rng = newGame(seed).rng;
+    ok(apply(s, ask(id, "web", { scroll: true }), PAT));
+    const r = ok(apply(s, allow(id, "web"), DM));
+    if (r.events.find((e) => e.type === "check").success) continue;
+    failed = true;
+    no(s, allow(id, "web"), DM, /Wren is not asking to copy Web now: that request was answered or taken back/);
+    no(s, ask(id, "web", { unasked: true }), PAT, /Only the DM/);
+    ok(apply(s, unasked(id, "web"), DM));      // the DM's own act is still open
+  }
+  assert.ok(failed, "a failed check was seen");
+});
+
+test("a spell list the subclass opens can be copied from, as it can stand in the book", () => {
+  const f = CONTENT.classes.wizard.subclass.features[0], had = f.grants;
+  const { s, id } = table();
+  assert.match(copyProblem(s.entities[id].sheet, "bless"), /Bless is not a Wizard spell/);
+  try {
+    f.grants = { ...had, spellLists: ["cleric"] };
+    assert.equal(copyProblem(s.entities[id].sheet, "bless"), null);
+    ok(apply(s, unasked(id, "bless"), DM));
+    assert.equal(inBook(s, id, "bless").length, 1);
+    assert.deepEqual(validate(s.entities[id].sheet), []);
+  } finally { if (had === undefined) delete f.grants; else f.grants = had; }
+});
+
+test("the DM's card says when the sheet holds a scroll of the spell that the player did not tick", () => {
+  const { s, id } = table(wizard({ items: [{ id: "i1", item: "spell-scroll", spell: "web" }] }));
+  ok(apply(s, ask(id, "web"), PAT));
+  assert.match(cards(s)[0].text, /Wren's sheet holds a Spell Scroll of Web, not ticked: allowed as asked, no check is rolled and the scroll stays\./);
+  ok(apply(s, ask(id, "web", { scroll: true }), PAT));
+  assert.doesNotMatch(cards(s)[0].text, /not ticked/);
+  ok(apply(s, ask(id, "misty-step"), PAT));
+  assert.doesNotMatch(cards(s)[0].text, /not ticked/);
 });

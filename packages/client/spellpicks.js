@@ -352,7 +352,7 @@ function answers(e, spell, act, pre) {
   return [el('div', { class: 'sp-answer' }, button(`${pre}-allow`, 'Allow', (ev) => { ev.stopPropagation(); send(true); }, 'primary'), button(`${pre}-refuse`, 'Refuse', (ev) => { ev.stopPropagation(); send(false); })),
     el('div', { class: 'sp-answer' }, tick(`${pre}-free`, 'No gold', false, (v) => { waive.free = v; }), tick(`${pre}-notime`, 'No time', false, (v) => { waive.noTime = v; }))];
 }
-// The tray's card for a request gets Allow and Refuse (todo.js draws the card; the page calls this whenever it was drawn again).
+// The tray's card for a request gets Allow and Refuse (todo.js calls this each time it draws its cards).
 export function copyCardButtons(mount, S, act) {
   for (const c of S?.todo?.cards ?? []) {
     const e = c.kind === 'manual' && c.name === COPY_CARD ? S.entities[c.actor] : null, spell = e?.sheet?.copying?.spell;
@@ -388,8 +388,15 @@ export function copyBlock(e, o, ui, act) {
       if (o.dm) out.push(el('div', { class: 'sp-answer' }, tick('cs-copy-free', 'No gold', !!ui.free, (v) => { ui.free = v; draw(); }), tick('cs-copy-notime', 'No time', !!ui.noTime, (v) => { ui.noTime = v; })),
         el('p', { class: 'rule', text: 'The table has one clock: the hours pass for the whole party.' }));
       if (why) out.push(el('p', { class: 'why', id: 'cs-copy-why', text: why }));
-      const go = button('cs-copy-go', o.dm ? 'Copy into the book' : 'Ask the DM', () => act({ type: 'respell', actor: e.id, copy: id, ...(node.querySelector('#cs-copy-scroll').checked ? { scroll: true } : {}),
-        ...(o.dm ? { allow: true, ...(ui.free ? { free: true } : {}), ...(ui.noTime ? { noTime: true } : {}) } : {}) }), 'primary');
+      const go = button('cs-copy-go', o.dm ? 'Copy into the book' : 'Ask the DM', () => {
+        const msg = { type: 'respell', actor: e.id, copy: id, ...(node.querySelector('#cs-copy-scroll').checked ? { scroll: true } : {}),
+          ...(o.dm ? { allow: true, unasked: true, ...(ui.free ? { free: true } : {}), ...(ui.noTime ? { noTime: true } : {}) } : {}) };
+        if (!o.dm) return void act(msg);
+        const picked = { spell: ui.spell, scroll: ui.scroll };
+        delete ui.spell; delete ui.scroll;      // the DM's own copy needs a fresh pick: a second tap after a failed check would copy with none
+        if (act(msg) === false) Object.assign(ui, picked);
+        draw();
+      }, 'primary');
       go.disabled = !id || !!why;
       out.push(go);
     }

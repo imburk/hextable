@@ -152,13 +152,14 @@ function keepCopying(s, id, was, sheet) {
   if (sheet.copying !== undefined && copyProblem(sheet, sheet.copying.spell)) delete sheet.copying;
   if (was?.copying !== undefined && sheet.copying === undefined) dropCopyCards(s, id);
 }
-// `respell` with `copy`: { actor, copy: spellId | null, scroll?, allow?, free?, noTime? }. A player asks (the request waits on the sheet and makes the DM's card) or takes it back
-// (`copy: null`); the DM allows or refuses, asked or not, and may waive the gold or the hours. Everything is checked before anything changes.
+// `respell` with `copy`: { actor, copy: spellId | null, scroll?, allow?, unasked?, free?, noTime? }. A player asks (the request waits on the sheet and makes the DM's card) or takes it back
+// (`copy: null`); the DM allows or refuses, and may waive the gold or the hours. An `allow` answers the request that waits and is
+// refused when it is gone (a second tap would copy with no check); a copy nobody asked for is the DM's own act, said with `unasked: true`. Everything is checked before anything changes.
 function copySpell(s, e, a, ctx, ev) {
   const dm = ctx.role === 'dm', told = (text, more = {}) => ev.push({ type: 'respell', id: e.id, name: e.name, after: 'copy', changes: [], text, ...more });
   (a.sheet === undefined && a.done === undefined && e.sheet) || fail(`${e.name} can't copy a spell: that takes a built Wizard and nothing else with it.`);
-  for (const k of ['scroll', 'allow', 'free', 'noTime']) (a[k] === undefined || typeof a[k] === 'boolean') || fail(`Say yes or no for ${k}.`);
-  dm || (a.allow === undefined && a.free === undefined && a.noTime === undefined) || fail('Only the DM allows a copy, or waives its cost or time.');
+  for (const k of ['scroll', 'allow', 'unasked', 'free', 'noTime']) (a[k] === undefined || typeof a[k] === 'boolean') || fail(`Say yes or no for ${k}.`);
+  dm || (a.allow === undefined && a.unasked === undefined && a.free === undefined && a.noTime === undefined) || fail('Only the DM allows a copy, or waives its cost or time.');
   const waiting = e.sheet.copying;
   if (a.copy === null) {
     waiting || fail(`${e.name} has not asked to copy a spell.`);
@@ -174,6 +175,7 @@ function copySpell(s, e, a, ctx, ev) {
     dropCopyCards(s, e.id);
     return told(`The DM refused: ${e.name} does not copy ${CONTENT.spells[id]?.name ?? id}.`);
   }
+  a.allow === undefined || a.unasked || waiting?.spell === id || fail(`${e.name} is not asking to copy ${CONTENT.spells[id]?.name ?? id} now: that request was answered or taken back.`);
   !s.encounter || fail("A spell can't be copied in the middle of a fight.");
   const wrong = copyProblem(e.sheet, id);
   !wrong || fail(wrong);
@@ -185,7 +187,8 @@ function copySpell(s, e, a, ctx, ev) {
     e.sheet.copying = { spell: id, ...(scroll ? { scroll: true } : {}) };
     dropCopyCards(s, e.id);
     told(`${e.name} asks to copy ${name} into the spellbook: ${hoursAndGold(cost)}.`);
-    ev.push({ type: 'manual', actor: e.id, name: COPY_CARD, partial: true, text: `${e.name} asks to copy ${name} into the spellbook: ${hoursAndGold(cost)}.${scroll ? ` From a Spell Scroll: the game rolls Arcana against ${dc} when you allow it, and the scroll is destroyed.` : ''} Allow or refuse. The table has one clock, so the hours pass for everyone: waive the time if the party played on.` });
+    const held = !scroll && (e.sheet.items ?? []).some((x) => x.item === 'spell-scroll' && x.spell === id);
+    ev.push({ type: 'manual', actor: e.id, name: COPY_CARD, partial: true, text: `${e.name} asks to copy ${name} into the spellbook: ${hoursAndGold(cost)}.${scroll ? ` From a Spell Scroll: the game rolls Arcana against ${dc} when you allow it, and the scroll is destroyed.` : ''}${held ? ` ${e.name}'s sheet holds a Spell Scroll of ${name}, not ticked: allowed as asked, no check is rolled and the scroll stays.` : ''} Allow or refuse. The table has one clock, so the hours pass for everyone: waive the time if the party played on.` });
     return;
   }
   up(e) || fail(`${e.name} is down.`);
