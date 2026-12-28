@@ -2,7 +2,7 @@
 // sent to the table server as `offer`; the server alone reads it and makes the report (packages/server/README.md, "Characters people bring"). This file draws what the
 // server says, to the DM (the review: Accept or Decline, `offerResult`) and to the player (the report on their own file and the outcome). It decides no rule.
 // Text from a file or a report is only ever set as text. The top half is pure (no page), so a test can run it; `initReviewChar` draws.
-import { loadList, classLine } from './mycharacters.js';
+import { loadList, classLine, readSheet } from './mycharacters.js';
 import { WORDS as METER } from './levelmeter.js';
 import { HOMEBREW_CARRY } from './shared/characterfile.js';
 import { CONTENT } from './shared/content/index.js';
@@ -15,7 +15,6 @@ export const CHOICE_WORDS = Object.freeze({ without: 'Accept without it', 'stand
 export const verdictWords = (v) => (v ? METER.verdicts[v] ?? METER.verdicts.broken : 'The history has not been checked.');
 const isHomebrew = (d) => d.kind === 'piece' || (d.kind === 'version' && !!d.homebrew) || (d.kind === 'missing' && String(d.thing?.id ?? d.key.slice(d.key.indexOf(':') + 1)).startsWith('hb-'));
 const className = (id) => CONTENT.classes[id]?.name ?? id;
-// (#2262: the server's summary sends no class ids today, so a class it does not name is left out rather than drawn as "null".)
 export const offerWho = (o) => { const cls = (o.classes ?? []).filter(Boolean).map(className).join(' / '); return `${o.name}, level ${o.level}${cls ? ` ${cls}` : ''}`; };
 // The pending line: "Kerrin, level 12 Wizard, signed by an unknown server, 3 differences, customs: coins and magic items". Customs only when the file is highlighted.
 export function offerLine(o) {
@@ -65,6 +64,8 @@ export function outcomeWords(status, name, note = '') {
       : status === 'changed' ? `The DM accepted ${who}, with changes.` : `The DM accepted ${who}.`;
   return note ? `${head} ${status === 'refused' ? 'Why' : 'Note'}: ${note}` : head;
 }
+// What of the player's own file was not brought in, a line each.
+export const parkedWords = (parked = []) => parked.map((p) => (p.kind === 'coins' ? Object.entries(p.coins).map(([k, n]) => `${n} ${k.toUpperCase()}`).join(', ') : `${p.name} (${p.kind})`));
 // A homebrew piece's line for its owner and the DM. Nothing is allowed in yet, so a piece is denied, and once the DM has accepted it is removed.
 export const pieceWords = (status) => (status === 'changed' || status === 'accepted' ? 'Removed: the character plays without it.' : 'Not let in: the character plays without it.');
 
@@ -134,11 +135,12 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     ].filter(Boolean));
   }
   function result(msg) {
-    mine = { status: msg.status, report: msg.report ?? [], note: msg.note ?? '', name: sent?.name ?? mine?.name ?? '' };
+    mine = { status: msg.status, report: msg.report ?? [], parked: msg.parked ?? [], note: msg.note ?? '', name: sent?.name ?? mine?.name ?? '' };
     problem = ''; inFlight = false; if (msg.status !== 'waiting') sent = null;
     drawMine();
     if (msg.status === 'waiting') return;
-    card(outcome).replaceChildren(el('h2', { id: 'rc-outcome-title', text: outcomeWords(mine.status, mine.name, mine.note) }), ...[ownList()].filter(Boolean),
+    card(outcome).replaceChildren(el('h2', { id: 'rc-outcome-title', text: outcomeWords(mine.status, mine.name, mine.note) }), ...[
+      mine.parked.length ? el('section', { id: 'rc-parked' }, el('h3', { text: 'Held back, not brought to this table' }), el('ul', {}, ...parkedWords(mine.parked).map((t) => el('li', { text: t })))) : null, ownList()].filter(Boolean),
       el('div', { class: 'rc-actions' }, el('button', { type: 'button', id: 'rc-ok', text: 'OK', onclick: () => { outcome.hidden = true; } })));
     show(outcome);
   }
@@ -185,9 +187,13 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     yes.onclick = () => { error = ''; yes.disabled = true; answer(acceptMessage(o.userId, o.report, s, s.note)); setTimeout(gate, 3000); };
     const no = el('button', { type: 'button', class: 'quiet', id: 'rc-decline', text: 'Decline', onclick: () => answer({ userId: o.userId, ok: false, ...(s.note.trim() && { note: s.note.trim() }) }) });
     const scroll = card(review).scrollTop;
+    // The short sheet. Its "History" line is left out: the report says what the history is worth.
+    const sheetBox = o.sheet ? el('details', { class: 'rc-reading', id: 'rc-sheet', open: !!s.sheetOpen, ontoggle: (ev) => { s.sheetOpen = ev.target.open; } }, el('summary', { text: 'Read the sheet' }),
+      el('dl', {}, ...readSheet(o.sheet).filter(([k]) => k !== 'History').flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })]))) : null;
     card(review).replaceChildren(...[
       el('div', { class: 'rc-head' }, el('h2', { text: offerWho(o) }), el('button', { type: 'button', class: 'quiet', id: 'rc-close', text: 'Close', onclick: () => { review.hidden = true; open = null; } })),
       el('p', { class: 'note', id: 'rc-from', text: `Offered by ${o.player}. ${verdictWords(o.verdict)}` }),
+      sheetBox,
       customs.length ? el('section', { id: 'rc-customs', class: 'rc-banner' }, el('h3', { text: `Customs: ${customs.map((d) => d.what.toLowerCase()).join(' and ')}` }), el('ul', { class: 'rc-rows' }, ...customs.map(customsRow))) : null,
       section('rc-decide', 'For you to decide', decide, decideRow),
       section('rc-pieces', 'Homebrew pieces', pieces, pieceRow),

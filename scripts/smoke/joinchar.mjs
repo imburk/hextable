@@ -59,7 +59,7 @@ export default async function joinchar(browser, url) {
       await run.do('the DM is told: the waiting list and the table row have the summary line with customs, and Review', async () => {
         await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .rc-offer');
         const line = await dm.textContent('#dm-table .rc-offer');
-        if (!/Smoke Player offers a character/.test(line) || !/Kerrin, level 12( Fighter)?, no history, .*customs: coins/.test(line)) throw new Error(`the row says ${line}`);
+        if (!/Smoke Player offers a character/.test(line) || !/Kerrin, level 12 Fighter, no history, .*customs: coins/.test(line)) throw new Error(`the row says ${line}`);
         await shot(dm, 'joinchar-dm-row-wide');
         await dm.click('#dm-table .rc-offer button'); await waitShown(dm, '#rc-review');
       });
@@ -70,6 +70,8 @@ export default async function joinchar(browser, url) {
         if ((await dm.inputValue('#rc-coins')) !== '6000') throw new Error(`the limit is ${await dm.inputValue('#rc-coins')}`);
         if (!(await dm.isDisabled('#rc-accept'))) throw new Error('Accept is on without the tick');
         if (await dm.evaluate(() => /allow/i.test([...document.querySelectorAll('#rc-review button')].map((b) => b.textContent).join(' ')))) throw new Error('an Allow is shown');
+        await dm.click('#rc-sheet summary');
+        if (!/Hit Points/.test(await dm.textContent('#rc-sheet'))) throw new Error('the short sheet is not shown');
         await fits(dm, '#rc-review');
         await shot(dm, 'joinchar-review-wide');
         await dm.setViewportSize({ width: 390, height: 844 });
@@ -90,6 +92,7 @@ export default async function joinchar(browser, url) {
         if (got.coins?.gp !== 6000 || Object.keys(got.coins).length !== 1 || got.owner !== me) throw new Error(`admitted as ${JSON.stringify(got)}, player ${me}`);
         const t = await pl.textContent('#rc-outcome');
         if (!/accepted Kerrin, with changes\. Note: Welcome/.test(t)) throw new Error(`the outcome says ${t}`);
+        if (!/Held back[^]*1,?000 GP/.test(t)) throw new Error(`what was held back is not listed: ${t}`);
         await fits(pl, '#rc-outcome');
         await shot(pl, 'joinchar-accepted-phone');
         await pl.tap('#rc-ok'); await waitShown(pl, '#rc-outcome', false);

@@ -42,6 +42,7 @@ test("a pending member's offer: the DM gets a summary and the report, the owner 
   pat.say({ t: "offer", character: rich() });
   const [o] = w.dm.last("lobby").offers;
   assert.deepEqual([o.userId, o.name, o.level, o.verdict, o.customs], [pat.id, "Zorblax", 1, "none", ["Coins"]]);
+  assert.deepEqual([o.classes, o.sheet.name], [["fighter"], "Zorblax"], "the DM is told the class and sent the sheet");
   assert.ok(o.report.some((d) => d.key === "level" && /Set a level range/.test(d.detail)));
   const mine = pat.last("offerResult");
   assert.equal(mine.status, "waiting");
@@ -84,6 +85,7 @@ test("accepting sends admit: the pending member is let in with the character, co
   const e = Object.values(w.t.state.entities).find((x) => x.name === "Zorblax");
   assert.deepEqual([e.owner, e.coins], [pat.id, { gp: 500 }]);
   assert.deepEqual([pat.last("offerResult").status, pat.last("offerResult").note], ["changed", "Welcome"]);
+  assert.deepEqual(pat.last("offerResult").parked, [{ kind: "coins", coins: { gp: 6500 } }], "the owner is told what was held back");
   assert.equal(pat.last("welcome").approved, true);
   assert.match(JSON.stringify(pat.got), /Zorblax[^]*"owner"|"owner"[^]*Zorblax/, "and is sent the game");
   assert.equal(w.t.members.some((m) => m.offer), false);
@@ -257,4 +259,24 @@ test("the large frame is for an offer alone", async () => {
   await within(pat.closed, 5000, "close");
   assert.ok(pat.got.some((m) => m.error === "That message is too large."));
   dm.ws.close();
+});
+
+// What was held back is its owner's alone. Both worlds admit the same character with the same 500 GP; only what was left behind differs.
+test("twin: what was parked from another member's file", () => {
+  const offer = (gp) => (w) => {
+    w.pat.say({ t: "offer", character: file({ name: "Zorblax" }, { coins: { gp } }) });
+    w.dm.say({ t: "offerResult", userId: w.pat.id, ok: true, ack: true, choices: { "customs:coins": "hold" } });
+    assert.deepEqual(w.pat.got.findLast((m) => m.t === "offerResult").parked, [{ kind: "coins", coins: { gp: gp - 500 } }], "the hidden case happened");
+  };
+  twin({
+    players: ["Sam"],
+    setup(w) {
+      const got = [];
+      const session = w.tables.connect({ send: (m) => got.push(m) });
+      session.receive({ t: "join", code: w.code, name: "Pat" });
+      w.pat = { got, say: (m) => session.receive(m), id: got.find((m) => m.t === "welcome").userId };
+    },
+    steps: [{ by: "dm", act: { type: "setting", key: "level", value: { min: 1, max: 5 } } }],
+    mask: (w) => [w.pat.id],
+  }, { hide: offer(9000), plain: offer(7000), at: 1 });
 });

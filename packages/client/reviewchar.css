@@ -17,6 +17,9 @@
 .rc-reading summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
 .rc-reading ul { margin: 0; font-size: 13px; }
 .rc-piece { font-weight: 600; }
+#rc-sheet dl { margin: 0 0 6px; font-size: 13px; }
+#rc-sheet dt { font-weight: 600; margin-top: 4px; }
+#rc-sheet dd { margin: 0; }
 .rc-problem { color: var(--bad, #e06c6c); font-weight: 600; }
 .rc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .rc-actions button { flex: 1 1 140px; }

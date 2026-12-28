@@ -1010,7 +1010,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   const told = (o) => o.own.map(({ piece, ...d }) => ({ ...d, ...(piece && { choice: o.allow.includes(d.key) ? "allow" : "deny" }) }));
   function summaryOf(t, m) {
     const o = m.offer, report = reportOf(t, o), sheet = o.file.sheet;
-    return { userId: m.id, player: m.name, name: sheet.name, level: levelOf(sheet), classes: classesOf(sheet).map((c) => c.class), verdict: o.history?.verdict ?? null,
+    return { userId: m.id, player: m.name, name: sheet.name, level: levelOf(sheet), classes: classesOf(sheet).map((c) => c.c?.id).filter(Boolean), verdict: o.history?.verdict ?? null, sheet,
       differences: report.filter((d) => !["history", "customs", "tier"].includes(d.kind)).length, customs: report.filter((d) => d.kind === "customs").map((d) => d.what), report };
   }
   const takesOffers = (t) => charactersRule(t.state) !== "new";
@@ -1464,12 +1464,14 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         noteAccepted(t, action, res.events, { was, at, step: true });
         journal.accepted(ticket, { role: me.role, uid: me.id, action });
         const own = told(o);
+        // What of their own file was not brought in (coins and items held back at customs, things the table lacks): told to its owner alone.
+        const parked = copy.parked.map(({ kind, name, coins }) => (kind === "coins" ? { kind, coins } : { kind, name }));
         delete m.offer;
         touch(t);
         save(t);
         tellUndo(t);
         broadcast(t, res.events);
-        tell(m, { t: "offerResult", status: copy.adjustments.length ? "changed" : "accepted", report: own, ...(note && { note }) });
+        tell(m, { t: "offerResult", status: copy.adjustments.length ? "changed" : "accepted", report: own, ...(parked.length && { parked }), ...(note && { note }) });
         if (!m.approved) handlers.approve({ userId: m.id, ok: true });
         else lobby(t, true);
       },

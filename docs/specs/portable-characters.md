@@ -1330,10 +1330,11 @@ change. What was settled where the spec was silent, or where the game has moved 
   note) is a card over whatever screen they are on. A file is sent as its text; the server alone judges it.
 - **The DM.** A row under DM tools' table (and under "Waiting for you") with the summary line and Review. The review: customs first (coins: accept, hold above a limit in GP,
   or without; items: accept or hold back the ticked ones), then what must be decided, homebrew pieces one by one with their reading, the rest, a note, Accept and Decline.
-  What was ticked is forgotten when the report changes. The level range is set in the review when there is none.
+  What was ticked is forgotten when the report changes. The level range is set in the review when there is none. The DM can read a short sheet there (the server's
+  summary carries it), and the player's card lists what was held back from their own file (`parked` in `offerResult`).
 - **Table settings** were already there (#757: `characters`, the level range). `takeaway` is P9 and the trust list P10.
-- **Not met.** A carried piece cannot be let in (no guest store), so there is no Allow and no "Allow all of this character's pieces". The review has no level meter and the
-  player's sheet cannot be read there: the server's summary carries neither. It names no class (DEBT T492).
+- **Not met.** A carried piece cannot be let in (no guest store), so there is no Allow and no "Allow all of this character's pieces". The review has no level meter: the
+  server's summary carries no history blocks (DEBT T492). The file's own `parked` is not written (T491).
 - **Not moved.** "Bring a character" for a player already seated still sends the engine's `offer` (#757): a sheet with no report and no customs.
 
 ## Adventure modules
