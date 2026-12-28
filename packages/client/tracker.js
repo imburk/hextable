@@ -351,13 +351,13 @@ export function breakHTML(S, { mine = () => false } = {}) {
 }
 
 // `skip(id)`: the DM's Skip turn on a row; when given, it is the app's (a hero another player plays asks for a second tap, #1809), and `skipAsked()` is the id that waits for it. Without it the skip is sent at once.
-// ctx: { root, state(), isDM(), mine(e), act(a), pick(id), openSheet(id), toast(msg), link(e), skip(id), skipAsked() } where link(e) is the connection state of the
+// ctx: { root, state(), isDM(), mine(e), act(a), pick(id), openSheet(id), toast(msg), link(e), skip(id), skipAsked(), popOut?: { can(), open() } } where link(e) is the connection state of the
 // player who plays e, { state, text } (the DM's tracker only; see linkdot.js), or null.
 export function createTracker(ctx) {
   const { root } = ctx;
   const ticked = new Set();
   let lastKey = '', held = false, stale = false, heldTimer = 0, ask = null, edit = null, aside = null;      // aside: the hero whose ways are open (#2272)      // ask: the Concentration effect whose End waits for its confirm (#1958); edit: { id, on, val, until }, the effect whose Time editor is open, the number typed so far, and its `until` when it opened (#1977)
-  root.innerHTML = `<div class="tr-head"><div><strong id="tr-title"></strong><span id="tr-turn"></span> <span id="tr-clock"></span></div><button type="button" id="tr-edit" aria-pressed="false" hidden>Edit</button></div>
+  root.innerHTML = `<div class="tr-head"><div><strong id="tr-title"></strong><span id="tr-turn"></span> <span id="tr-clock"></span></div>${ctx.popOut ? '<button type="button" id="tr-popout" hidden aria-label="Open the turn order in its own window">Own window</button>' : ''}<button type="button" id="tr-edit" aria-pressed="false" hidden>Edit</button></div>
     <p class="tr-split" id="tr-split" hidden></p>
     <div class="tr-dm" id="tr-dm" hidden><input id="tr-amt" type="number" inputmode="numeric" min="0" placeholder="Amount" aria-label="Hit Points amount">
       <button type="button" data-all="dmg">Damage ticked</button><button type="button" data-all="heal">Heal ticked</button></div>
@@ -387,6 +387,7 @@ export function createTracker(ctx) {
     q('tr-turn').textContent = turnLine(S);
     { const sp = splitLine(S); q('tr-split').textContent = sp ?? ''; q('tr-split').hidden = !sp; }      // #967: the party is split across places (what this viewer was sent: the atlas's markers, the DM's parked places)
     q('tr-clock').textContent = clockText(S.clock);      // the clock left the top bar: it is the header of Turns now
+    if (ctx.popOut) q('tr-popout').hidden = !ctx.popOut.can();      // pop-out windows (#626, Decision 7): not on a phone
     q('tr-dm').hidden = !dm; q('tr-edit').hidden = !dm;      // the button shows on a phone only (style.css)
     for (const id of [...ticked]) if (!S.entities[id]) ticked.delete(id);
     if (aside && !(dm && canSetAside(S, S.entities[aside]) && (!S.entities[aside].away || S.entities[aside].away.asked))) aside = null;
@@ -467,6 +468,10 @@ export function createTracker(ctx) {
     if (!ticked.size) return ctx.toast('Tick the creatures first.');
     for (const id of ticked) setHp(id, w === 'dmg' ? -1 : 1);
   });
+  if (ctx.popOut) {
+    q('tr-popout').onclick = () => ctx.popOut.open();
+    globalThis.addEventListener?.('resize', render);       // the window may cross the width a pop-out is offered at
+  }
   // On a phone the DM's controls fold away so the list has the room; Edit brings them back.
   q('tr-edit').onclick = (ev) => { const on = !root.classList.contains('edit'); root.classList.toggle('edit', on); ev.currentTarget.setAttribute('aria-pressed', String(on)); };
 
