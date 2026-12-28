@@ -49,7 +49,7 @@ import { conditionName, conditionPhrase } from './shared/modifiers.js';
 import { holdWords, heldEndText, noteText, previewState, targetRefusals } from './grapple.js';
 import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords, inTheWay, coverWhy } from './aimrange.js';
-import { warnsFriends, friendsIn, tapAgainCasts, wallFriendWords, clearAim, aimReach, whereWords, friendWords, aimClearWords, aimClearFull, CAST_HERE, chooseAimWalk, spanOf, newAimWalkMemo, spareList, unspared } from './castaims.js';       // #1869: chooseAimWalk, spanOf
+import { warnsFriends, friendsIn, tapAgainCasts, wallFriendWords, clearAim, aimReach, whereWords, friendWords, aimClearWords, aimClearFull, CAST_HERE, chooseAimWalk, spanOf, newAimWalkMemo, spareList, unspared, catchWords } from './castaims.js';       // #1869: chooseAimWalk, spanOf
 import { offerOf, offers, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel, unclaimed, deskWaits, turnLineWhy, lapseStep, deskWaitWords, LAPSE_MS } from './allowance.js';
 import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
@@ -2428,7 +2428,7 @@ function refresh() {
           const far = reachAim(e, hl, sp.name, sp.area, sp.range);
           if (sp.harmful && atSpot(sp.area, sp.range) && !cubes && !path && !ring && !wall) spotLit = Object.values(S.entities).filter((x) => x.pos && up(x) && hostile(x, e) && inReach(S, e, x.pos, sp.range)).map((x) => x.id);
           if (far) { hint = far; go = false; }
-          else if (warnsFriends(sp) && aimed && !!mode.aim && !cubes && !path && !ring && !wall) { const warn = friendHint(e, sp, caught, hl); if (warn) hint = `${warn.includes(CAST_HERE) ? hint.replace(`. ${aimedWords(gridOf(S.map))}`, '') : hint}. ${gridWords(warn, gridOf(S.map))}`; }       // #1771
+          else if (warnsFriends(sp) && aimed && !!mode.aim && !cubes && !path && !ring && !wall) { const warn = friendHint(e, sp, caught, hl); if (warn) hint = `${catchWords(sp.name, caught.length - friendsIn(caught, e, hostile).length)}${shelter}${mode.pinned && !warn.includes(CAST_HERE) ? `. ${aimedWords(gridOf(S.map), mode.tapCasts)}` : ''}. ${gridWords(warn, gridOf(S.map))}`; }       // #1771; #2249: the foes are counted, the friends named once
           if (mode.again && laterSpell(SPELLS[mode.id], !!mode.other) && sp.area.shape !== 'emanation') {       // #1034: a player is offered only cells the party has seen for a point aim, as the engine holds them to
             const player = !isDM(), why = laterWhy(S, e, sp, mode.aim, { player });
             if (player && hl.range) hl.range = exploredOnly(S, e, hl.range);
