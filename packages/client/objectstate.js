@@ -178,6 +178,12 @@ export function initObjectState({ act, toast, getState, closeMenu, reopen, refre
       if (!id) { toast('No object there. Tap a door, gate or trap.', true); return true; }
       picking = false; chosen = id; say(''); refresh(); reopen(); return true;
     },
+    // #2268: the picked object's row, brought into view in DM tools and given the focus: it sits far down "Map, sight and light", so reopening the menu alone showed nothing of the pick.
+    show() {
+      const row = chosen && document.getElementById(`objs-${chosen}`);
+      if (!row) return;
+      row.scrollIntoView({ block: 'center' }); row.focus({ preventScroll: true });
+    },
     marks() { const r = chosen && objectRows(getState()).find((x) => x.id === chosen); return r && (picking || host.offsetParent) ? r.hexes : []; },
     sync(S) {
       host.hidden = !!S.map.holding || !S.map.objects?.length;
@@ -187,10 +193,12 @@ export function initObjectState({ act, toast, getState, closeMenu, reopen, refre
       const ordered = [...rows.filter((r) => r.id === chosen), ...rows.filter((r) => r.id !== chosen)], view = levelInView(S, selected()), shown = foldRows(ordered, { view, all, chosen });
       const fold = shown.length < ordered.length || (all && view) ? [mk('p', { className: 'note', id: 'objs-fold-note' }, `${all ? `All ${ordered.length} objects. ` : `${shown.length} of ${ordered.length}, on ${ordered.find((r) => r.levelId === view)?.level ?? 'the level in view'}. `}`,
         (() => { const b = mk('button', { type: 'button', id: 'objs-fold', textContent: all ? 'Only this level' : `Show all ${ordered.length}` }); b.dataset.fold = '1'; return b; })())] : [];
-      list.replaceChildren(...fold, ...shown.map((r) => mk('div', { className: `objs-row${r.id === chosen ? ' on' : ''}`, id: `objs-${r.id}` },
+      const held = list.contains(document.activeElement) && document.activeElement.classList.contains('objs-row') ? document.activeElement.id : null;       // a redraw keeps the focus on the row that has it
+      list.replaceChildren(...fold, ...shown.map((r) => mk('div', { className: `objs-row${r.id === chosen ? ' on' : ''}`, id: `objs-${r.id}`, ...(r.id === chosen ? { tabIndex: -1 } : {}) },
         mk('p', { className: 'objs-name' }, mk('b', { textContent: r.name }), mk('span', { className: 'objs-now', textContent: ` ${r.stateName}` }), mk('small', { textContent: ` ${r.level}` })),
         mk('div', { className: 'row' }, ...r.states.map((s) => { const b = mk('button', { type: 'button', textContent: s.current ? `${s.name} (now)` : s.name, disabled: s.current, ariaLabel: `${r.name}: ${s.current ? 'is' : 'make it'} ${s.name}` }); b.dataset.object = r.id; b.dataset.state = s.id; return b; })),
         ...(r.behind.length ? [mk('div', { className: 'row objs-reveal' }, ...r.behind.map((room) => { const b = mk('button', { type: 'button', className: 'go', textContent: `Reveal ${room.name}`, ariaLabel: `Reveal ${room.name}, behind the ${r.name.toLowerCase()}` }); b.dataset.reveal = room.id; return b; }))] : []))));
+      if (held) document.getElementById(held)?.focus({ preventScroll: true });
     },
     refused(msg) { if (Date.now() - sentAt < 5000) { say(msg); sentAt = 0; } },
   };

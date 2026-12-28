@@ -193,7 +193,8 @@ async function beside(browser, url) {
           if (touch) await page.tap('#water-take'); else await page.click('#water-take');
           await wait(page, () => /^19 cells chosen on Cave\.$/.test(document.getElementById('water-count').textContent));
           await until(/^The water beside them is taken in: 16 cells\./);
-          if (await takeShown()) throw new Error('the button stays with nothing left to take');
+          const next = await page.evaluate(() => document.getElementById('water-take').textContent);
+          if (!(await takeShown()) || next !== 'Take the rest in too') throw new Error(`low ground is left, and the one button says "${next}"`);      // #2272
           await shot(page, `water-${tag}-beside-taken`);
           await closeMenu(page); await calm(page); await sleep(400);
           await shot(page, `water-${tag}-beside-lit`);
@@ -207,6 +208,31 @@ async function beside(browser, url) {
           if (t.n !== 19 || t.at !== -135) throw new Error(JSON.stringify(t));
           const wet = await state(page, (S) => Object.values(S.map.levels[0].tiles).filter((x) => x.t === 'water' && S.map.levels[0].z + (x.h ?? 0) === -135).length);
           if (wet !== 19) throw new Error(`${wet} cells at -135`);
+        });
+        // #2265: the low ground round the sea, after the water beside: one more press, and the next tide floods it too
+        await run.do('the water taken in again, one press of "Take the rest in too" adds the 11 dry cells that would stand as holes, and a tide floods them', async () => {
+          await page.click('#water-tides .water-stop');
+          await wait(page, () => !window.hextable.state.tides?.length);
+          await page.selectOption('#water-region', 'causeway');
+          await page.fill('#water-from', ''); await page.fill('#water-to', '-130');
+          await until(/11 cells of dry ground beside it lie lower than -130 ft/);
+          if (await page.evaluate(() => document.getElementById('water-low').getClientRects().length > 0)) throw new Error('the low ground offered before the water beside');
+          await page.click('#water-take');
+          await wait(page, () => document.getElementById('water-take').textContent === 'Take the rest in too');
+          if (await page.evaluate(() => document.getElementById('water-low').getClientRects().length > 0)) throw new Error('a second button after the first press (#2272)');
+          await page.locator('#water-take').scrollIntoViewIfNeeded();
+          const r = await page.evaluate(() => { const b = document.getElementById('water-take').getBoundingClientRect(); return { l: b.left, r: b.right, h: b.height, w: innerWidth }; });
+          if (r.l < 0 || r.r > r.w + 1 || r.h < 44) throw new Error(`the button: ${JSON.stringify(r)}`);
+          await shot(page, `water-${tag}-low`);
+          if (touch) await page.tap('#water-take'); else await page.click('#water-take');
+          await wait(page, () => /^30 cells chosen on Cave\.$/.test(document.getElementById('water-count').textContent));
+          await until(/^The water beside them is taken in: 16 cells\. The low ground is taken in: 11 cells\.$/);
+          await shot(page, `water-${tag}-low-taken`);
+          await page.fill('#water-from', '-135');
+          await page.click('#water-tide');
+          await wait(page, () => window.hextable.state.tides?.length === 1);
+          const wet = await state(page, (S) => Object.values(S.map.levels[0].tiles).filter((x) => x.t === 'water' && S.map.levels[0].z + (x.h ?? 0) === -135).length);
+          if (wet !== 30) throw new Error(`${wet} cells at -135`);
         });
       } finally { await ctx.close(); }
     });
@@ -301,13 +327,21 @@ export default async function water(browser, url) {
           await calm(page); await sleep(600);
           await shot(page, `water-${tag}-risen`);
         });
-        await run.do('Stop ends a tide that is still running (a new one on the same cells if it has ended)', async () => {
+        await run.do('after the fight a tide still running says it moves again in the next one, with Stop beside it (a new one on the cells still chosen if the first has ended)', async () => {
           await openMenu(page, 'dm/map'); await openAdvanced(page);
           if (!(await tides(page)).length) {
             await page.fill('#water-to', '15'); await page.fill('#water-from', '5');
             await page.click('#water-tide');
             await wait(page, () => window.hextable.state.tides?.length === 1);
           }
+          await page.evaluate(() => window.hextable.act({ type: 'endEncounter' }));
+          await wait(page, () => !window.hextable.state.encounter && /No fight now: it moves again in the next fight on this map\./.test(document.getElementById('water-tides').textContent));
+          await page.locator('#water-tides .water-stop').scrollIntoViewIfNeeded();
+          const r = await page.evaluate(() => { const b = document.querySelector('#water-tides .water-stop').getBoundingClientRect(); return { l: b.left, r: b.right, h: b.height, w: innerWidth }; });
+          if (r.l < 0 || r.r > r.w + 1 || r.h < 44) throw new Error(`Stop: ${JSON.stringify(r)}`);
+          await shot(page, `water-${tag}-after-fight`);
+        });
+        await run.do('Stop ends it', async () => {
           await page.click('#water-tides .water-stop');
           await wait(page, () => !window.hextable.state.tides?.length);
           await wait(page, () => /No tide is running/.test(document.getElementById('water-tides').textContent));

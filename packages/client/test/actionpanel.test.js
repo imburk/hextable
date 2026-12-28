@@ -1202,7 +1202,9 @@ test('Study: the row\'s action is the engine\'s Study, and the log and the dice 
   assert.deepEqual(findWords({ ...ev, found: 0 }), { verb: 'studies (Investigation)', end: ' and finds nothing.' });
   assert.deepEqual(findWords({ ...ev, found: 1 }), { verb: 'studies (Investigation)', end: ' and finds something.' });
   assert.equal(findWords({ search: true, found: 2 }).end, ' and finds 2 things.');
-  assert.deepEqual(findWords({ search: true, found: 0 }), { verb: 'searches', end: ' and finds nothing.' }, 'a Search is worded as before');
+  // #2028: an empty Search ends with the hint, the same words whatever the event holds; a Search that finds something and a Study do not.
+  assert.deepEqual(findWords({ search: true, found: 0 }), { verb: 'searches', end: ' and finds nothing. A careful Study might find what a look cannot.' });
+  assert.equal(findWords({ search: true, found: 0, total: 27, id: 'x' }).end, findWords({ search: true, found: 0 }).end);
   assert.equal(findWords({ type: 'check', skill: 'athletics' }), null);
   assert.equal(titleOf(ev, s), `${e.name}: Study (Investigation)`);
   assert.equal(titleOf({ ...ev, study: undefined }, s), `${e.name}: Search`);

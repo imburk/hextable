@@ -25,7 +25,7 @@ import { effectsOf, endEffect, endPart, thisTurn, turnKey } from './durations.js
 import { unknown } from './vision.js';
 import { FT, STEP_MAX, allSent, areaCut, cutOff, floorBetween, footprint, gap, ground, hasColumn, landing, rise, sentCounts, sentTile, settled, sizeOf, surfaces } from './space.js';
 import { dispersesGas, gasTerrain, gasWalls, terrainsOf, windCell, windGauges } from './terrain.js';
-import { ask, ownerOf } from './engine/shared.js';
+import { ask, ownerOf, setAside } from './engine/shared.js';
 
 export const zonesOf = (s) => effectsOf(s).filter((fx) => fx.zone);
 
@@ -553,6 +553,9 @@ function trigger(s, ev, kit, fx, t, why, pre = () => {}) {
   // off, nothing is said, and no go is used ("only once per turn" counts a creature the spell affected), so the caster may still bathe it at the next moment the rules give.
   const light = picks(fx) ? lightFor(s, fx, t) : null;
   if (light?.side === 'none') return false;
+  const caster = light?.by === 'side' ? s.entities[fx.source] : null;
+  const aside = caster && setAside(s, caster);
+  if (aside && ownerOf(s, caster)) ev.push({ type: 'manual', actor: caster.id, name: fx.name, partial: true, text: `${aside === caster ? `${caster.name} is set aside, so` : `${aside.name}, its master, is set aside, so ${caster.name}`} was not asked which light of ${fx.name} bathes ${t.name}: the engine chose by its side (${LIGHT_NAMES[lightOf(light.side)]}). The DM changes it by hand if another was wanted.` });
   if (round !== null) z.last[`${t.id}/round`] = round;
   if (entering) { if (now !== null) z.last[`${t.id}/enter`] = now; }
   else if (now !== null && z.once !== 'enter' && z.once !== 'round') z.last[t.id] = now;

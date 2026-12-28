@@ -263,7 +263,7 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
     const go = (actor) => {
       if (busy) return;
       if (mode) {
-        const why = mode.use(structuredClone(cur.character));
+        const why = mode.use(structuredClone(cur.character), structuredClone(cur.report.standIns ?? []));      // the stand-ins go in the character file (#2267)
         if (!why) { close(); return; }
         q('fgi-refused').textContent = why; q('fgi-refused').hidden = false; return;
       }

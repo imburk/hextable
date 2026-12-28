@@ -12,6 +12,7 @@
 // subclass at level 3, an option of a feature), the stand-in is listed under `adjustments`.
 import { CONTENT, SPELLS } from './content/index.js';
 import { ABILITIES, SKILLS, lintRecord, nameKey } from './content/schema.js';
+import { STAND_IN_LIMITS, standInName } from './characterfile.js';
 import { derive, featSlots, featuresOf, fixedSkills, itemName, mod, proficiencyFor, speciesFeatures, validate } from './derive.js';
 
 // ---------- a small XML reader ----------
@@ -271,6 +272,7 @@ function build(root, ch, options) {
   const sheet = multi ? { name, classes: order.map((o) => ({ class: o.def.id, level: o.level })), abilities: {}, skills: [] } : { name, class: c.id, level, abilities: {}, skills: [] };
   const hbTaken = [];                     // homebrew subclasses of the table that the sheet's names matched, for `imported`
   const standIns = new Set();             // classes whose subclass is a stand-in, so what it always prepares is not the character's
+  const stoodIn = [];                     // what the sheet names that something else (or nothing) stands in for: `report.standIns`, kept in the character file (#2267)
 
   // Subclass, for each class
   const SUB_ALIAS = { evoker: ['evocation'], fiend: ['fiend'], 'open-hand': ['open hand'] };
@@ -296,6 +298,7 @@ function build(root, ch, options) {
         delete at.subclass;
       } else {
         standIns.add(cd.id);
+        stoodIn.push({ what: 'subclass', name: standInName(o.spec), id: sub.id, class: cd.id });
         note('subclass', o.spec || '(none named)', `Not an SRD 5.2 subclass, so none of its features exist in the pack. ${o.name} subclass features are not built.`);
         if (hbMatches.length > 1) note('subclass', o.spec, `More than one homebrew subclass of this table matches it (${hbMatches.map((h) => `${h.name}, pack ${packOf(h)}`).join('; ')}), so none was taken: the DM edits the sheet's subclass to name one.`);
         adjust('subclass', o.spec || '(none named)', sub.name, `A level ${lv} ${multi ? `${cd.name} ` : ''}sheet cannot load without the SRD subclass. ${sub.name} is a stand-in: its features are NOT this character's.`);
@@ -350,6 +353,7 @@ function build(root, ch, options) {
         const ranked = opts.map((o) => [score(o), o]).sort((a, b) => b[0] - a[0]);
         const bySpell = ranked[0][0] > 0 && ranked[0][0] > (ranked[1]?.[0] ?? 0) ? ranked[0][1] : null;
         spLineage = bySpell ?? opts[0];
+        if (!bySpell) stoodIn.push({ what: 'lineage', name: '', id: spLineage.id });
         adjust(sp.lineage.name, undefined, spLineage.name, bySpell ? `The sheet names no ${sp.lineage.name} in its race; its innate spells are the ones the ${spLineage.name} gives, so that was taken. The DM should check.`
           : `The sheet names no ${sp.lineage.name} that 5.2 has (a 2014 sheet does not have the choice): ${spLineage.name} is a stand-in so the sheet loads. The DM should choose.`);
       }
@@ -362,10 +366,15 @@ function build(root, ch, options) {
     // Words of the name that are neither the species' nor its lineage's: a 2014 subrace or variant that 5.2 does not have.
     const known = new Set([...norm(sp.name).split(' '), ...(spLineage ? [...norm(spLineage.name).split(' '), ...norm(spLineage.id).split(' ')] : []), 'of', 'the']);
     const dropped = [...rWords].filter((w) => !known.has(w));
-    if (dropped.length && !spLineage) note('species', race, `"${dropped.join(' ')}" is a 2014 subrace or variant that 5.2 does not have for the ${sp.name}; it was dropped.`);
+    if (dropped.length && !spLineage) {
+      note('species', race, `"${dropped.join(' ')}" is a 2014 subrace or variant that 5.2 does not have for the ${sp.name}; it was dropped.`);
+      stoodIn.push({ what: 'species', name: standInName(race), id: sp.id });
+    }
     const out = speciesFeatures({ ...sheet, species: at });
     for (const x of out) for (const [k, v] of Object.entries(x.f.grants?.senses ?? {})) spSenses[k] = Math.max(spSenses[k] ?? 0, v);
   }
+
+  if (!sp && standInName(race)) stoodIn.push({ what: 'species', name: standInName(race) });
 
   // Skills. A sheet lists the class's picks in `skills` (the exact number the class and its features allow) and any other
   // proficiency in `extraSkills`; their union is what the character is proficient in.
@@ -946,5 +955,6 @@ function build(root, ch, options) {
     ...(hbTaken.length ? { homebrewSubclasses: hbTaken } : {}),
     ...(sheet.species ? { species: { id: sheet.species.id, name: sp.name, lineage: sheet.species.lineage ?? null, homebrew: String(sp.id).startsWith('hb-') } } : {}),
   };
+  if (stoodIn.length) R.standIns = stoodIn.slice(0, STAND_IN_LIMITS.count);
   return { character: sheet, report: count(R) };
 }

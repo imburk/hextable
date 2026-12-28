@@ -1,7 +1,7 @@
 // The DM's object states (issue #1221): the rows and buttons offered, a tap's meaning, the action sent, and the words a hero is told at a closed way.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -223,4 +223,11 @@ test('a player is told what was not sent beside the shown floor: the same hexes 
   assert.deepEqual(got, unsentBeside(b.v, b.e), 'a room, a foe and a yard change nothing a player can be told');
   assert.deepEqual(unsentBeside({ map: { levels: [{ id: 'g', tiles: { '0,0': {} } }], regions: [] } }, { pos: { q: 0, r: 0 } }), [], 'a map the table sent no room of: "Nothing there" stays true');
   assert.deepEqual(unsentBeside(null, null), []);
+});
+
+test('#2268: a pick on the map reopens DM tools and then shows the picked row, which can take the focus', () => {
+  const app = readFileSync(join(here, '../app.js'), 'utf8'), src = readFileSync(join(here, '../objectstate.js'), 'utf8');
+  assert.match(app, /reopen: \(\) => setTimeout\(\(\) => \{ D\.open\('dm\/map'\);.{0,80}OS\.show\(\)/);
+  assert.match(src, /r\.id === chosen \? \{ tabIndex: -1 \}/);
+  assert.match(src, /row\.scrollIntoView\(\{ block: 'center' \}\); row\.focus\(\{ preventScroll: true \}\)/);
 });

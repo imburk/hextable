@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { characterFile, characterFileText, entryHash, FILE_LIMITS, HOMEBREW_CARRY, parseCharacterFile } from "../src/characterfile.js";
+import { characterFile, characterFileText, entryHash, FILE_LIMITS, HOMEBREW_CARRY, parseCharacterFile, STAND_IN_LIMITS } from "../src/characterfile.js";
 import { PREGEN_SHEETS } from "../src/content/index.js";
 
 const SAMPLE = JSON.parse(readFileSync(new URL("./fixtures/sample-pack.json", import.meta.url), "utf8"));
@@ -72,4 +72,15 @@ test("a hostile text is refused in bounded time and never throws", () => {
   assert.ok(performance.now() - t0 < 2000, `${performance.now() - t0} ms`);
   assert.equal({}.x, undefined);
   assert.equal(entryHash({ b: 1, a: 0.25 }), entryHash({ a: 0.25, b: 1 }));
+});
+
+test("what a Fantasy Grounds import stood in for travels with the file, checked and capped (#2267)", () => {
+  const standIns = [{ what: "subclass", name: "Court of Tin", id: "champion", class: "fighter" }, { what: "species", name: "Tinfolk" }, { what: "lineage", name: "", id: "infernal" }];
+  const f = good({ standIns }), r = parse(characterFileText(f));
+  assert.deepEqual([r.ok, r.file.standIns], [true, standIns]);
+  assert.equal("standIns" in good(), false);
+  const one = { what: "species", name: "Tinfolk" };
+  for (const bad of ["x", [null], Array(STAND_IN_LIMITS.count + 1).fill(one), [{ ...one, note: "hi" }], [{ ...one, what: "feat" }], [{ what: "species" }],
+    [{ ...one, name: "x".repeat(STAND_IN_LIMITS.name + 1) }], [{ ...one, name: "a\u202Eb" }], [{ ...one, name: "a\nb" }], [{ ...one, name: 3 }], [{ ...one, id: "<b>" }],
+    [{ ...one, class: "fighter" }], [{ what: "subclass", name: "T", class: "fighter" }], [{ what: "subclass", name: "T", id: "champion" }], [{ what: "lineage", name: "" }]]) refusedFor((x) => { x.standIns = bad; }, /stands in for/);
 });

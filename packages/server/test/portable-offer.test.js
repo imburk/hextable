@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { pregens } from "../../rules/src/content/srd52/pregens.js";
-import { characterFile } from "../../rules/src/characterfile.js";
+import { characterFile, entryHash } from "../../rules/src/characterfile.js";
 import { createCharRecords, createHeads } from "../src/chars.js";
 import { loadIdentity } from "../src/identity.js";
 import { createTables, OFFER_FRAME_BYTES } from "../src/tables.js";
@@ -17,6 +17,8 @@ const file = (over = {}, extra = {}) => {
   return r.file ?? assert.fail(r.problems.join(" "));
 };
 const rich = () => file({ name: "Zorblax" }, { coins: { gp: 7000 } });
+// The offer a DM's answer names: the summary's `file`.
+const named = (f) => entryHash(JSON.parse(JSON.stringify(f)));
 
 function world(options = {}) {
   let time = 1_000_000;
@@ -44,6 +46,8 @@ test("a pending member's offer: the DM gets a summary and the report, the owner 
   assert.deepEqual([o.userId, o.name, o.level, o.verdict, o.customs], [pat.id, "Zorblax", 1, "none", ["Coins"]]);
   assert.deepEqual([o.classes, o.sheet.name], [["fighter"], "Zorblax"], "the DM is told the class and sent the sheet");
   assert.ok(o.report.some((d) => d.key === "level" && /Set a level range/.test(d.detail)));
+  assert.deepEqual(o.meter, { born: { level: 1, how: "built", by: "self" } }, "with no signed record, how the file says it was made");
+  assert.doesNotMatch(JSON.stringify([pat.got, sam.got]), /"(offers|meter|born|differences)":/, "no player is sent the DM's summary");
   const mine = pat.last("offerResult");
   assert.equal(mine.status, "waiting");
   assert.ok(mine.report.some((d) => d.key === "customs:coins"));
@@ -79,10 +83,10 @@ test("accepting sends admit: the pending member is let in with the character, co
   const w = world(), pat = w.join("Pat");
   range(w);
   pat.say({ t: "offer", character: rich() });
-  w.dm.say({ t: "offerResult", userId: pat.id, ok: true });
+  w.dm.say({ t: "offerResult", userId: pat.id, file: named(rich()), ok: true });
   assert.match(w.dm.last("error").error, /History/, "own-trusted wants the tick");
   assert.equal(pat.last("welcome").approved, false, "a refusal lets nobody in");
-  w.dm.say({ t: "offerResult", userId: pat.id, ok: true, ack: true, choices: { "customs:coins": "hold" }, note: "Welcome" });
+  w.dm.say({ t: "offerResult", userId: pat.id, file: named(rich()), ok: true, ack: true, choices: { "customs:coins": "hold" }, note: "Welcome" });
   const e = Object.values(w.t.state.entities).find((x) => x.name === "Zorblax");
   assert.deepEqual([e.owner, e.coins], [pat.id, { gp: 500 }]);
   assert.deepEqual([pat.last("offerResult").status, pat.last("offerResult").note], ["changed", "Welcome"]);
@@ -101,7 +105,7 @@ test("declining says why and leaves the game as it was; a reconnect is told of t
   w.tables.connect({ send: (m) => got.push(m) }).receive({ t: "resume", code, token });
   assert.equal(got.find((m) => m.t === "offerResult")?.status, "waiting");
   const before = JSON.stringify(w.t.state);
-  w.dm.say({ t: "offerResult", userId: pat.id, ok: false, note: "Too shiny" });
+  w.dm.say({ t: "offerResult", userId: pat.id, file: named(file()), ok: false, note: "Too shiny" });
   assert.deepEqual([pat.last("offerResult").status, pat.last("offerResult").note], ["refused", "Too shiny"]);
   assert.equal(JSON.stringify(w.t.state), before);
 });
@@ -122,7 +126,7 @@ for (const [name, answer] of [["waiting", null], ["declined", { ok: false }]]) {
     }, (w) => {
       w.pat.say({ t: "offer", character: rich() });
       assert.equal(w.pat.got.findLast((m) => m.t === "offerResult").status, "waiting", "the hidden case happened");
-      if (answer) w.dm.say({ t: "offerResult", userId: w.pat.id, ...answer });
+      if (answer) w.dm.say({ t: "offerResult", userId: w.pat.id, file: named(rich()), ...answer });
     });
   });
 }
@@ -135,7 +139,7 @@ test("a signed history is verified by the server before the offer is kept", asyn
   // The first table makes a signed file of its own fighter: admitted, so the record is sealed.
   range(w);
   pat.say({ t: "offer", character: file() });
-  w.dm.say({ t: "offerResult", userId: pat.id, ok: true, ack: true });
+  w.dm.say({ t: "offerResult", userId: pat.id, file: named(file()), ok: true, ack: true });
   const e = Object.values(w.t.state.entities).find((x) => x.name === "Kerrin"), signed = records.fileFields(w.t, e.id);
   assert.ok(signed, "the record was sealed");
   const other = w.join("Ash");
@@ -143,6 +147,10 @@ test("a signed history is verified by the server before the offer is kept", asyn
   for (let i = 0; i < 100 && !other.last("offerResult"); i++) await new Promise((r) => setTimeout(r, 10));
   assert.equal(other.last("offerResult")?.status, "waiting");
   assert.equal(w.dm.last("lobby").offers[0].verdict, "signed-here");
+  const { meter } = w.dm.last("lobby").offers[0];
+  assert.deepEqual([meter.result.verdict, meter.result.meter.length, meter.result.blocks[0].signer, meter.blocks.length], ["signed-here", 20, "here", meter.result.blocks.length], "the DM is sent what the level meter needs");
+  // Its owner is told only of their own file: none of the DM's summary, the meter and the sheet's `born` among it. The other player is sent nothing of the offer.
+  for (const got of [other.got, pat.got]) assert.doesNotMatch(JSON.stringify(got), /"(offers|meter|signer|born|differences)":/);
 });
 
 test("over a real WebSocket a player's frame holds a large offer while the table takes them, and not otherwise", async () => {
@@ -222,7 +230,7 @@ test("signed offers verified at once are still held to three", async () => {
   range(w);
   const first = w.join("Pat");
   first.say({ t: "offer", character: file() });
-  w.dm.say({ t: "offerResult", userId: first.id, ok: true, ack: true });
+  w.dm.say({ t: "offerResult", userId: first.id, file: named(file()), ok: true, ack: true });
   const signed = real.fileFields(w.t, Object.values(w.t.state.entities).find((x) => x.name === "Kerrin").id);
   const four = ["A", "B", "C", "D"].map((n) => w.join(n));
   for (const c of four) c.say({ t: "offer", character: file({}, signed) });
@@ -266,7 +274,7 @@ test("the large frame is for an offer alone", async () => {
 test("twin: what was parked from another member's file", () => {
   const offer = (gp) => (w) => {
     w.pat.say({ t: "offer", character: file({ name: "Zorblax" }, { coins: { gp } }) });
-    w.dm.say({ t: "offerResult", userId: w.pat.id, ok: true, ack: true, choices: { "customs:coins": "hold" } });
+    w.dm.say({ t: "offerResult", userId: w.pat.id, file: named(file({ name: "Zorblax" }, { coins: { gp } })), ok: true, ack: true, choices: { "customs:coins": "hold" } });
     assert.deepEqual(w.pat.got.findLast((m) => m.t === "offerResult").parked, [{ kind: "coins", coins: { gp: gp - 500 } }], "the hidden case happened");
   };
   twin({
@@ -280,4 +288,166 @@ test("twin: what was parked from another member's file", () => {
     steps: [{ by: "dm", act: { type: "setting", key: "level", value: { min: 1, max: 5 } } }],
     mask: (w) => [w.pat.id],
   }, { hide: offer(9000), plain: offer(7000), at: 1 });
+});
+
+test("an answer names the offer it saw: one replaced since is refused, and the DM is sent the new one", () => {
+  const w = world(), pat = w.join("Pat");
+  range(w);
+  pat.say({ t: "offer", character: file() });
+  const seen = w.dm.last("lobby").offers[0].file;
+  w.wait();
+  pat.say({ t: "offer", character: rich() });
+  for (const answer of [{ ok: true, ack: true }, { ok: false }, { allow: [] }]) {
+    for (const stale of [seen, undefined]) {
+      const n = w.dm.got.length, mine = pat.got.length;
+      w.dm.say({ t: "offerResult", userId: pat.id, file: stale, ...answer });
+      assert.match(w.dm.got.slice(n).find((m) => m.t === "error").error, /offered another character since/);
+      assert.equal(w.dm.got.slice(n).find((m) => m.t === "lobby").offers[0].name, "Zorblax");
+      assert.equal(pat.got.length, mine, "its owner is sent nothing");
+    }
+  }
+  assert.equal(pat.last("welcome").approved, false);
+  w.dm.say({ t: "offerResult", userId: pat.id, file: w.dm.last("lobby").offers[0].file, ok: true, ack: true });
+  assert.ok(Object.values(w.t.state.entities).some((e) => e.name === "Zorblax"));
+});
+
+test("a seated player offers as a joining one does, and hears the DM's answer on coming back if they were away", () => {
+  const w = world(), pat = w.join("Pat", true), sam = w.join("Sam", true);
+  const { token } = pat.last("welcome"), code = pat.last("welcome").code;
+  pat.say({ t: "offer", character: rich() });
+  assert.equal(pat.last("offerResult").status, "waiting");
+  assert.ok(pat.last("offerResult").report.some((d) => d.key === "customs:coins"), "customs, as for a joining player");
+  pat.leave();
+  const n = sam.got.length;
+  w.dm.say({ t: "offerResult", userId: pat.id, file: named(rich()), ok: false, note: "Too shiny" });
+  assert.doesNotMatch(JSON.stringify(sam.got.slice(n)), /Zorblax|Too shiny|offerResult/);
+  const back = () => { const got = []; w.tables.connect({ send: (m) => got.push(m) }).receive({ t: "resume", code, token }); return got.filter((m) => m.t === "offerResult"); };
+  assert.deepEqual(back().map((m) => [m.status, m.note]), [["refused", "Too shiny"]]);
+  assert.deepEqual(back(), [], "told once");
+});
+
+// An invented oath in a table's pack, and a character file whose import had Oath of Devotion stand in for it (#2267).
+const tinOath = { id: "hb-tin-oath-of-the-tin-cup", name: "Oath of the Tin Cup", class: "paladin", source: "homebrew:tin", checked: false, text: "An oath sworn over tin.",
+  features: [{ id: "hb-tin-cup-rite", name: "Cup Rite", level: 3, tier: "manual", checked: false, text: "A rite of tin." }] };
+const tinPack = { format: "hextable-pack", v: 1, pack: { id: "tin", name: "Tin", version: 1, license: "CC0, by the author", attribution: "Written for a test." }, subclasses: [tinOath] };
+const sworn = () => file({ name: "Odo", class: "paladin", level: 3, subclass: "devotion", abilities: { str: 16, dex: 10, con: 14, int: 8, wis: 10, cha: 16 }, skills: ["athletics", "persuasion"], choices: { "fighting-style": "defense" }, weapons: ["longsword"], spells: [], armour: undefined, shield: undefined, expertise: undefined, extraSkills: undefined, feats: undefined, background: undefined, species: undefined },
+  { born: { level: 3, how: "imported-fgxml", by: "self" }, standIns: [{ what: "subclass", name: "Oath of the Tin Cup", id: "devotion", class: "paladin" }] });
+
+test("a stand-in the file names: the DM is offered the table's piece, the player learns of it only once admitted", () => {
+  const run = (hold) => {
+    const w = world();
+    if (hold) { w.dm.say({ t: "pack", op: "add", pack: tinPack }); assert.equal(w.dm.last("error"), undefined); }
+    range(w);
+    const pat = w.join("Pat");
+    pat.say({ t: "offer", character: sworn() });
+    assert.equal(pat.last("error"), undefined);
+    return { w, pat, o: w.dm.last("lobby").offers[0], waited: JSON.stringify(pat.got.filter((m) => m.t !== "welcome")) };      // the welcome counts the packs, as before
+  };
+  const holds = run(true), lacks = run(false);
+  const row = (r) => r.o.report.find((d) => d.key === "standin:subclass:paladin");
+  assert.deepEqual([row(holds).can, row(holds).offer.name, row(lacks).can], [["use", "accept"], "Oath of the Tin Cup", ["accept"]]);
+  assert.equal(holds.waited, lacks.waited, "the waiting player is sent the same bytes whether the table holds it or not");
+  assert.equal(holds.pat.last("offerResult").report.find((d) => d.kind === "standin").detail, "Oath of the Tin Cup on the sheet; Oath of Devotion stands in.");
+  holds.w.dm.say({ t: "offerResult", userId: holds.pat.id, file: holds.o.file, ok: true, ack: true, choices: { "standin:subclass:paladin": "use" } });
+  lacks.w.dm.say({ t: "offerResult", userId: lacks.pat.id, file: lacks.o.file, ok: true, ack: true });
+  const sub = (r) => Object.values(r.w.t.state.entities).find((e) => e.name === "Odo")?.sheet.subclass;
+  assert.deepEqual([sub(holds), sub(lacks)], ["hb-tin-oath-of-the-tin-cup", "devotion"], holds.w.dm.last("error")?.error);
+  const told = holds.pat.last("offerResult"), plain = lacks.pat.last("offerResult");
+  assert.deepEqual([told.status, plain.status], ["changed", "accepted"]);
+  assert.match(told.report.find((d) => d.kind === "standin").detail, /You were admitted with Oath of the Tin Cup\.$/);
+  assert.doesNotMatch(JSON.stringify(plain), /admitted with/);
+});
+
+test("an offer under a name the table already has says so, with who plays that hero, and follows the table", () => {
+  const w = world(), sam = w.join("Sam", true), pat = w.join("Pat");
+  pat.say({ t: "offer", character: file({ name: "Odo" }) });
+  const same = () => w.dm.last("lobby").offers[0].same;
+  assert.equal(same(), undefined);
+  w.act({ type: "setSheet", sheet: { ...structuredClone(pregens[0].sheet), name: "ODO" } });
+  assert.deepEqual(same(), [{ name: "ODO", player: null }], "added after the offer: the DM is sent the summary again");
+  const id = Object.values(w.t.state.entities).find((e) => e.name === "ODO").id;
+  w.act({ type: "claim", entity: id, user: sam.id, userName: "Sam" });
+  assert.deepEqual(same(), [{ name: "ODO", player: "Sam" }]);
+  assert.doesNotMatch(JSON.stringify([pat.got, sam.got]), /"same":/);
+});
+
+// ---------- from the review of #2264 ----------
+const oldOffer = (c) => c.say({ t: "act", action: { type: "offer", sheet: { ...structuredClone(pregens[0].sheet), name: "Oldfile" } } });
+
+test("a saved game's engine offer is taken off when its player offers through the server, and nobody reads that anyone was declined", () => {
+  const w = world(), pat = w.join("Pat", true);
+  range(w);
+  oldOffer(pat);
+  assert.equal(w.t.state.offers.length, 1, "the case");
+  pat.say({ t: "offer", character: rich() });
+  assert.deepEqual(w.t.state.offers, [], "one row for the DM");
+  assert.equal(w.dm.last("lobby").offers.length, 1);
+  pat.say({ t: "history" });
+  w.dm.say({ t: "history" });
+  assert.doesNotMatch(JSON.stringify([pat.got, w.dm.got]), /declined|Replaced by/);
+  w.dm.say({ t: "offerResult", userId: pat.id, file: named(rich()), ok: true, ack: true });
+  assert.ok(Object.values(w.t.state.entities).some((e) => e.name === "Zorblax" && e.owner === pat.id), w.dm.last("error")?.error);
+});
+
+test("an offer is let go when its player gets a hero another way: they are told why and its place is free", () => {
+  const w = world(), pat = w.join("Pat", true), sam = w.join("Sam", true);
+  pat.say({ t: "offer", character: rich() });
+  const n = sam.got.length;
+  pat.say({ t: "act", action: { type: "claim", entity: "fighter" } });
+  assert.deepEqual([pat.last("offerResult").status, pat.last("offerResult").name], ["dropped", "Zorblax"]);
+  assert.equal(w.t.members.some((m) => m.offer), false);
+  assert.equal(w.dm.last("lobby").offers, undefined);
+  assert.doesNotMatch(JSON.stringify(sam.got.slice(n)), /Zorblax|offerResult/);
+  // The DM's gift does it too.
+  sam.say({ t: "offer", character: file() });
+  w.act({ type: "claim", entity: "rogue", user: sam.id, userName: "Sam" });
+  assert.equal(sam.last("offerResult").status, "dropped");
+});
+
+test("a hero got while a signed offer is being verified drops it; an answer to an older offer keeps that offer's name", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hextable-offer-"));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  const real = createCharRecords({ identity: loadIdentity({ dir }), heads: createHeads({ dir }) });
+  const first = world({ records: real }), ash = first.join("Ash");
+  range(first);
+  ash.say({ t: "offer", character: file() });
+  first.dm.say({ t: "offerResult", userId: ash.id, file: named(file()), ok: true, ack: true });
+  const signed = real.fileFields(first.t, Object.values(first.t.state.entities).find((x) => x.name === "Kerrin").id);
+  const waits = [], w = world({ records: { ...real, judge: () => new Promise((resolve) => waits.push(resolve)) } }), pat = w.join("Pat", true);
+  pat.say({ t: "offer", character: rich() });
+  w.wait();
+  pat.say({ t: "offer", character: file({ name: "Newer" }, signed) });
+  assert.equal(waits.length, 1);
+  w.dm.say({ t: "offerResult", userId: pat.id, file: named(rich()), ok: false });
+  assert.deepEqual([pat.last("offerResult").status, pat.last("offerResult").name], ["refused", "Zorblax"]);
+  pat.say({ t: "act", action: { type: "claim", entity: "fighter" } });
+  waits[0]({ verdict: "signed-here", consistent: true, problems: [] });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual([pat.last("offerResult").status, pat.last("offerResult").name], ["dropped", "Newer"]);
+  assert.equal(w.t.members.some((m) => m.offer), false);
+});
+
+test("a pack added or removed after the offer: the DM is sent the offers again, and Accept takes only what its answer says", () => {
+  const w = world(), pat = w.join("Pat");
+  range(w);
+  pat.say({ t: "offer", character: sworn() });
+  const row = () => w.dm.last("lobby").offers[0].report.find((d) => d.key === "standin:subclass:paladin");
+  assert.equal(row().offer, undefined);
+  const before = pat.got.filter((m) => m.t === "offerResult" || m.t === "lobby").length;
+  w.dm.say({ t: "pack", op: "add", pack: tinPack });
+  assert.equal(row().offer?.name, "Oath of the Tin Cup", "resent with the offer");
+  w.dm.say({ t: "pack", op: "remove", id: "tin" });
+  assert.equal(row().offer, undefined, "and without it");
+  assert.equal(pat.got.filter((m) => m.t === "offerResult" || m.t === "lobby").length, before, "the waiting player is told nothing of it");
+  // An answer made from the row that offered it: refused in words, the new report sent, nobody admitted.
+  const answer = { t: "offerResult", userId: pat.id, file: w.dm.last("lobby").offers[0].file, ok: true, ack: true, choices: { "standin:subclass:paladin": "use" } };
+  const frames = w.dm.got.filter((m) => m.t === "lobby").length;
+  w.dm.say(answer);
+  assert.match(w.dm.last("error").error, /this table's piece cannot be used now/);
+  assert.equal(w.dm.got.filter((m) => m.t === "lobby").length, frames + 1);
+  assert.equal(Object.values(w.t.state.entities).some((e) => e.name === "Odo"), false);
+  // With the pack back, an answer that does not say `use` (the DM never saw the offer) admits with the stand-in.
+  w.dm.say({ t: "pack", op: "add", pack: tinPack });
+  w.dm.say({ ...answer, choices: {} });
+  assert.equal(Object.values(w.t.state.entities).find((e) => e.name === "Odo")?.sheet.subclass, "devotion");
 });

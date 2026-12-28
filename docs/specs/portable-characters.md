@@ -1333,9 +1333,24 @@ change. What was settled where the spec was silent, or where the game has moved 
   What was ticked is forgotten when the report changes. The level range is set in the review when there is none. The DM can read a short sheet there (the server's
   summary carries it), and the player's card lists what was held back from their own file (`parked` in `offerResult`).
 - **Table settings** were already there (#757: `characters`, the level range). `takeaway` is P9 and the trust list P10.
-- **Not met.** A carried piece cannot be let in (no guest store), so there is no Allow and no "Allow all of this character's pieces". The review has no level meter: the
-  server's summary carries no history blocks (DEBT T492). The file's own `parked` is not written (T491).
-- **Not moved.** "Bring a character" for a player already seated still sends the engine's `offer` (#757): a sheet with no report and no customs.
+- **Not met.** A carried piece cannot be let in (no guest store), so there is no Allow and no "Allow all of this character's pieces". The file's own `parked` is not written (T491).
+
+**Since #2264.** The DM's summary carries `meter` (the server's verdict and how each block's levels were earned, or the file's `born` record when nothing is signed), and
+the review draws the level meter from it; no player is sent it. A seated player's "Bring a character" sends the whole file as `offer`, like a joining player's; the engine's
+`offer` action stays for saved games and is no longer sent by the client. An answer to someone who is away is kept and told when they next sit down. `offerResult` names the
+offer the DM saw (`file`), and an answer to an older one is refused. My characters keeps `coins` and carried homebrew: a file with a bundle is checked as the server checks
+it (`parseCharacterFile`), can be offered and is not playable solo.
+
+**Stand-ins an import made (#2267).** A character file may hold `standIns: [{ what: 'subclass'|'species'|'lineage', name, id?, class? }]` (16 at most, `name` 60
+characters, no control or direction characters; absent from a file with none): what the Fantasy Grounds sheet names that the importer could not use, and the stand-in's
+id (none for a species nothing stands in for). It is the file's word. `compat` says a line only where the sheet itself bears it out and the stand-in is the SRD's, to the
+DM and to the owner alike (`kind: 'standin'`). For the DM alone, a subclass or species the table holds with that name (`nameKey`, and the same class), and only one, is
+offered: `can: ['use','accept']` with `offer: { id, name }`; two by that name are said and neither offered. The review has `use` chosen already, but `playingCopy` takes the
+piece only where the answer says `use`, and refuses a `use` that no longer fits; offers are sent the DM again when the packs in use change. It then drops the stand-in's choices, takes the first option of each
+choice the real one asks, fits the ticked skills to the room the sheet now has (the first class's list first; a skill that stops being a pick stays in `extraSkills`), says a
+dropped size, and names what it took in `used`; a piece the sheet
+would not load with leaves the stand-in, with the reason. The owner is told what they were admitted with only once admitted. The DM's summary also carries
+`same: [{ name, player }]` when the table has a hero of that name, and is sent again when heroes or their players change.
 
 ## Adventure modules
 

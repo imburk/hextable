@@ -253,12 +253,19 @@ than a character has (`SHEET_SHAPE`), or a fourth unanswered offer at the table.
 The server parses the file, verifies its history and keeps it on the member. The offerer is answered
 `{t:"offerResult",status:"waiting",report}` (again on `resume`): only things from their own file, weighed against the SRD
 alone, so nothing in it tells what the table's homebrew holds. The DM's `lobby` carries
-`offers: [{userId,player,file,name,level,classes,verdict,differences,customs,report,sheet}]` while there are any (`file` is the offered file's hash, `classes` are class ids, `sheet` the file's sheet). The DM answers with
-`{t:"offerResult",userId,ok,choices?,coins?,hold?,ack?,allow?,note?}`: without `ok`, only `allow` (the carried pieces
+`offers: [{userId,player,file,name,level,classes,verdict,differences,customs,report,sheet,meter?,same?}]` while there are any (`file` is the offered file's hash, `classes` are class ids, `sheet` the file's sheet,
+`meter` what the DM's level meter is drawn from: `{born}` for a file with no signed record, else `{result,blocks}`, the server's own verdict and how each block's levels were earned; `same` is `[{name,player}]`, the table's heroes of that name and who plays each, `null` for nobody; a report row of
+`kind` `standin` with `offer: {id,name}` takes the choice `use` or `accept`; the table's piece is used only when `use` is sent. The offers are sent again when the
+packs in use change, and after an answer whose choices no longer fit). The DM answers with
+`{t:"offerResult",userId,file,ok,choices?,coins?,hold?,ack?,allow?,note?}`. `file` is the hash of the offer the DM saw: an answer that names
+an older offer (or none) is refused in words, nothing changes and the DM is sent the offers again. Without `ok`, only `allow` (the carried pieces
 allowed, by report key; the rest are denied) is kept; `ok:false` declines; `ok:true` sends the engine `admit`, lets a waiting
 member in and gives them the character. `choices`, `coins` (copper) and `hold` are `compat.js` `playingCopy`'s. The offerer
-is sent `status` `accepted`, `changed` or `refused`, with `note` (80 letters) and, when something of their file was not brought in,
-`parked: [{kind,name} | {kind:"coins",coins}]`. No other player is sent anything of an offer.
+is sent `status` `accepted`, `changed` or `refused` (where the table's own subclass or species took a stand-in's place, that row of their report now says so), with `note` (80 letters) and, when something of their file was not brought in,
+`parked: [{kind,name} | {kind:"coins",coins}]`. An owner who is away is sent the answer when they next sit down.
+Every `offerResult` to its owner carries `name`, the name in the offer it answers. An offer whose owner gets a hero another way (a claim, the DM's gift, an undo)
+is let go: `status: "dropped"`, and its place is free. A player with an older engine `offer` (a saved game) has it declined by the server when this offer is kept;
+nobody is sent that `declined`, live or in `history`. No other player is sent anything of an offer.
 Admitting with a homebrew piece allowed is refused: the guest store is not built.
 
 Scenes are ordinary actions too (`scene`, `endScene`, `sceneNpc`, `say`, `askCheck`,

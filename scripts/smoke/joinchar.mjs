@@ -11,6 +11,10 @@ const fileFor = (name, over = {}, extra = {}) => {
   if (!r.file) throw new Error(r.problems.join(' '));
   return r.file;
 };
+// An invented oath in a pack of the DM's, for a file whose import had Oath of Devotion stand in for it (#2267).
+const TIN = { format: 'hextable-pack', v: 1, pack: { id: 'tin', name: 'Tin', version: 1, license: 'CC0, by the author', attribution: 'Written for a test.' }, subclasses: [{ id: 'hb-tin-oath-of-the-tin-cup', name: 'Oath of the Tin Cup', class: 'paladin',
+  source: 'homebrew:tin', checked: false, text: 'An oath sworn over tin.', features: [{ id: 'hb-tin-cup-rite', name: 'Cup Rite', level: 3, tier: 'manual', checked: false, text: 'A rite of tin.' }] }] };
+const SWORN = { name: 'Kerrin', class: 'paladin', level: 3, subclass: 'devotion', abilities: { str: 16, dex: 10, con: 14, int: 8, wis: 10, cha: 16 }, skills: ['athletics', 'persuasion'], choices: { 'fighting-style': 'defense' }, weapons: ['longsword'], spells: [] };
 const fits = async (page, sel) => {
   const bad = await page.evaluate((s) => [...document.querySelectorAll(`${s} button, ${s} input[type="text"], ${s} input[type="number"], ${s} .rc-choices label, ${s} .rc-tick`)]
     .filter((e) => e.getClientRects().length).map((e) => [e.id || e.textContent.trim().slice(0, 30), Math.round(e.getBoundingClientRect().height)]).filter(([, h]) => h < 44), sel);
@@ -73,6 +77,7 @@ export default async function joinchar(browser, url) {
       await run.do('the review: customs first with its choices, Accept off until the history tick; at both sizes', async () => {
         const first = await dm.evaluate(() => document.querySelector('#rc-review section')?.id);
         if (first !== 'rc-customs') throw new Error(`the first section is ${first}`);
+        await waitShown(dm, '#rc-meter .lm-bar');
         if ((await dm.inputValue('#rc-coins')) !== '6000') throw new Error(`the limit is ${await dm.inputValue('#rc-coins')}`);
         if (!(await dm.isDisabled('#rc-accept'))) throw new Error('Accept is on without the tick');
         if (await dm.evaluate(() => /allow/i.test([...document.querySelectorAll('#rc-review button')].map((b) => b.textContent).join(' ')))) throw new Error('an Allow is shown');
@@ -116,7 +121,7 @@ export default async function joinchar(browser, url) {
       });
 
       await run.do('a second player offers one from My characters; the DM declines it and the player is told why', async () => {
-        const mine = fileFor('Zorblax');
+        const mine = fileFor('Zorblax', {}, { coins: { gp: 40 } });
         await ctxs[2].addInitScript((list) => { try { localStorage.setItem('hextable.characters', list); } catch { /* storage unavailable */ } }, JSON.stringify([mine]));
         await sleep(10500);       // the server takes one offer from an address every ten seconds, and both players are this machine
         await joinWith(two, 'Second');
@@ -133,6 +138,62 @@ export default async function joinchar(browser, url) {
         await shot(two, 'joinchar-declined-phone');
         await two.tap('#rc-ok'); await waitShown(two, '#lobby-waiting');
         if (await dm.evaluate(() => Object.values(window.hextable.state.entities).some((e) => e.name === 'Zorblax'))) throw new Error('a declined character was seated');
+      });
+
+      await run.do('a Fantasy Grounds .xml picked as a character is said to be one, with the way to import it (#2267)', async () => {
+        await two.tap('#rc-choose'); await waitShown(two, '#rc-pick');
+        const [chooser] = await Promise.all([two.waitForEvent('filechooser'), two.tap('#rc-from-file')]);
+        await chooser.setFiles({ name: 'odo.xml', mimeType: 'text/xml', buffer: Buffer.from(`<?xml version="1.0"?><root>${' '.repeat(200 * 1024)}</root>`) });
+        await waitShown(two, '#rc-pick-problem');
+        const t = await two.textContent('#rc-pick-problem');
+        if (!/Fantasy Grounds file/.test(t) || !/Import a Fantasy Grounds file/.test(t) || /KB/.test(t)) throw new Error(`it says ${t}`);
+        await fits(two, '#rc-pick');
+        await shot(two, 'joinchar-xml-phone');
+        await two.tap('#rc-pick-cancel');
+      });
+
+      await run.do('a file whose import had a stand-in: the DM is warned of the same name, goes from the top line to what is undecided, and takes the table\'s own oath (#2267)', async () => {
+        await openMenu(dm, 'dm'); await dm.click('#pm-open');
+        await dm.setInputFiles('#pm-file', { name: 'tin.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(TIN)) });
+        await waitShown(dm, '#pm-review'); await dm.click('#pm-go');
+        await wait(dm, () => window.hextable.state.packs?.some((p) => p.id === 'tin'));
+        await dm.click('#pm .pm-close');
+        await sleep(10500);       // one offer from an address every ten seconds
+        const r = characterFile({ cid: 'o'.repeat(22), sheet: SWORN, born: { level: 3, how: 'imported-fgxml', by: 'self' }, standIns: [{ what: 'subclass', name: 'Oath of the Tin Cup', id: 'devotion', class: 'paladin' }] });
+        if (!r.file) throw new Error(r.problems.join(' '));
+        await two.tap('#rc-choose'); await waitShown(two, '#rc-pick');
+        const [chooser] = await Promise.all([two.waitForEvent('filechooser'), two.tap('#rc-from-file')]);
+        await chooser.setFiles({ name: 'odo.hextable-character.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(r.file)) });
+        await wait(two, () => document.querySelector('#rc-mine')?.dataset.status === 'waiting');
+        const mine = await two.textContent('#lobby-offer');
+        if (!/Oath of the Tin Cup on the sheet; Oath of Devotion stands in\./.test(mine) || /This table has/.test(mine)) throw new Error(`the player is told ${mine}`);
+        await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .rc-offer');
+        await dm.click('#dm-table .rc-offer button'); await waitShown(dm, '#rc-review');
+        await dm.setViewportSize({ width: 390, height: 844 });
+        await waitShown(dm, '#rc-same'); await waitShown(dm, '#rc-why');
+        const warn = await dm.textContent('#rc-same');
+        if (!/already has a hero named Kerrin: Smoke Player plays it/.test(warn)) throw new Error(`the warning says ${warn}`);
+        const seen = (s) => dm.evaluate((sel) => { const b = document.querySelector(sel).getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; }, s);
+        if (!(await seen('#rc-why'))) throw new Error('the line that says what is undecided is off screen');
+        if (!/Still to decide: .*history/.test(await dm.textContent('#rc-why'))) throw new Error(await dm.textContent('#rc-why'));
+        await shot(dm, 'joinchar-standin-top-phone');
+        await dm.click('#rc-why'); await wait(dm, () => document.activeElement?.id === 'rc-ack');
+        if (!(await seen('#rc-ack'))) throw new Error('the tap did not show what is undecided');
+        if ((await dm.inputValue('#rc-note')) !== '') throw new Error(`the note of the offer declined before is still in the box: ${await dm.inputValue('#rc-note')}`);
+        const use = '#rc-review input[name="rc-standin:subclass:paladin"][value="use"]';
+        if (!(await dm.isChecked(use))) throw new Error('the table\'s own oath is not chosen already');
+        if (!/This table has Oath of the Tin Cup: use it/.test(await dm.textContent('#rc-decide'))) throw new Error('the offer is not worded');
+        await fits(dm, '#rc-review');
+        await shot(dm, 'joinchar-standin-review-phone');
+        await dm.setViewportSize({ width: 1280, height: 800 });
+        await dm.check('#rc-ack');
+        await wait(dm, () => document.querySelector('#rc-why').hidden);
+        await dm.click('#rc-accept'); await waitShown(dm, '#rc-review', false);
+        await waitShown(two, '#rc-outcome');
+        const t = await two.textContent('#rc-outcome');
+        if (!/You were admitted with Oath of the Tin Cup/.test(t)) throw new Error(`the outcome says ${t}`);
+        const sub = await dm.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.name === 'Kerrin' && e.sheet?.class === 'paladin')?.sheet.subclass);
+        if (sub !== 'hb-tin-oath-of-the-tin-cup') throw new Error(`admitted with ${sub}`);
       });
     } finally { for (const c of ctxs) await c.close(); }
   });

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { characterFile, entryHash } from "../src/characterfile.js";
 import { compat, gateBundle, guestPacks, playingCopy, settlePieces, splitCoins, STAND_IN_MARK } from "../src/compat.js";
 import { CONTENT, PREGEN_SHEETS } from "../src/content/index.js";
-import { overlayOf, using } from "../src/content/registry.js";
+import { loadPack, overlayOf, using } from "../src/content/registry.js";
 import { derive, validate } from "../src/derive.js";
 import { keyIdOf, makeBlock, sheetHash, signBlock, verifyChain } from "../src/lineage.js";
 
@@ -309,4 +309,115 @@ test("a sheet naming more things than a table could lack is refused without goin
   assert.ok(diffs.length < 20, `${diffs.length} rows`);
   assert.deepEqual(find(diffs, "sheet:0").can, ["refuse"]);
   assert.equal(playingCopy(many, table()).ok, false);
+});
+
+// ---------- stand-ins the file names, and the table's own piece for them (#2267) ----------
+// An invented Oath of the Tin Cup, an invented College of Pans and invented Tinfolk.
+const tinPack = (lists) => { const r = loadPack({ format: "hextable-pack", v: 1, pack: { id: "tin", name: "tin", version: 1, license: "CC0, by the author", attribution: "Written for a test." }, ...lists }); assert.ok(r.ok, (r.problems ?? []).join("; ")); return r.pack; };
+const feat = (n) => ({ id: `hb-tin-${n}`, name: n.replace(/-/g, " "), level: 3, tier: "manual", checked: false, text: "A rite of tin." });
+const oath = (id, name) => ({ id: `hb-tin-${id}`, name, class: "paladin", source: "homebrew:tin", checked: false, text: "An oath sworn over tin.", features: [feat(`${id}-rite`)] });
+const college = { id: "hb-tin-college-of-pans", name: "College of Pans", class: "bard", source: "homebrew:tin", checked: false, text: "A college that drums.", features: [feat("drumming")] };
+const tinfolk = { id: "hb-tin-tinfolk", name: "Tinfolk", source: "homebrew:tin", type: "humanoid", tier: "manual", sizes: ["medium"], speed: 30, checked: false, text: "Small makers of pots.", features: [{ ...feat("clink"), level: 1 }] };
+const TIN_LISTS = { subclasses: [oath("oath-of-the-tin-cup", "Oath of the Tin Cup"), college], species: [tinfolk] }, TIN = tinPack(TIN_LISTS);
+const has = (pack, more = {}) => table({ overlay: overlayOf([pack]), homebrew: Object.fromEntries(Object.values(TIN_LISTS).flat().map((e) => [e.id, entryHash(e)])), ...more });
+const paladin = () => ({ name: "Odo", class: "paladin", level: 3, subclass: "devotion", abilities: { str: 16, dex: 10, con: 14, int: 8, wis: 10, cha: 16 }, skills: ["athletics", "persuasion"], choices: { "fighting-style": "defense" }, weapons: ["longsword"], spells: [] });
+const stood = { what: "subclass", name: "oath of the TIN cup", id: "devotion", class: "paladin" };
+
+test("a stand-in the file names is said; one the sheet does not bear out, or none, changes nothing", () => {
+  const plain = compat(fileOf(paladin()), table());
+  assert.deepEqual(plain.filter((d) => d.kind === "standin"), []);
+  assert.deepEqual(compat(fileOf(paladin(), { standIns: [] }), table()), plain);
+  const d = find(compat(fileOf(paladin(), { standIns: [stood] }), table()), "standin:subclass:paladin");
+  assert.deepEqual([d.can, d.detail, d.offer], [["accept"], "oath of the TIN cup on the sheet; Oath of Devotion stands in.", undefined]);
+  // A file's word the sheet does not bear out: another class, a stand-in the SRD does not have, a species where the sheet has one.
+  for (const x of [{ ...stood, class: "bard" }, { ...stood, id: "hb-tin-oath-of-the-tin-cup" }, { what: "species", name: "Tinfolk", id: "dwarf" }, { what: "lineage", name: "", id: "infernal" }]) assert.deepEqual(compat(fileOf(paladin(), { standIns: [x] }), table()), plain, JSON.stringify(x));
+});
+
+test("the table's one piece of that name is offered, taken only when the DM's answer says use, and said", () => {
+  const f = fileOf(paladin(), { standIns: [stood] }), t = has(TIN), was = JSON.stringify(f);
+  const d = find(compat(f, t), "standin:subclass:paladin");
+  assert.deepEqual([d.can, d.offer.name], [["use", "accept"], "Oath of the Tin Cup"]);
+  assert.match(d.detail, /This table has Oath of the Tin Cup\.$/);
+  const unsaid = playingCopy(f, t);
+  assert.deepEqual([unsaid.ok, unsaid.sheet?.subclass, unsaid.used], [true, "devotion", undefined], "no answer, no swap");
+  for (const choices of [{ [d.key]: "use" }]) {
+    const r = playingCopy(f, t, { choices });
+    assert.deepEqual([r.ok, r.sheet?.subclass, r.used], [true, "hb-tin-oath-of-the-tin-cup", [{ key: d.key, name: "Oath of the Tin Cup" }]], r.problems.join(" "));
+    assert.equal(r.adjustments[0].what, "subclass");
+  }
+  const kept = playingCopy(f, t, { choices: { [d.key]: "accept" } });
+  assert.deepEqual([kept.ok, kept.sheet.subclass, kept.adjustments, kept.used], [true, "devotion", [], undefined]);
+  assert.equal(JSON.stringify(f), was);
+  // The piece is gone since the DM read the report: the choice is refused in words, never swapped for the stand-in unsaid.
+  const stale = playingCopy(f, table(), { choices: { [d.key]: "use" } });
+  assert.deepEqual([stale.ok, stale.sheet], [false, null]);
+  assert.match(stale.problems.join(" "), /this table's piece cannot be used now/);
+  // Not held by the table (nothing to compare), or two of the name: nothing is offered.
+  assert.equal(find(compat(f, table({ overlay: overlayOf([TIN]) })), d.key).offer, undefined);
+  const two = tinPack({ subclasses: [oath("oath-of-the-tin-cup", "Oath of the Tin Cup"), oath("tin-cup-again", "Oath of the Tin-Cup")] });
+  const both = find(compat(f, table({ overlay: overlayOf([two]), homebrew: { "hb-tin-oath-of-the-tin-cup": "a", "hb-tin-tin-cup-again": "b" } })), d.key);
+  assert.equal(both.offer, undefined);
+  assert.match(both.detail, /This table has 2 pieces by that name, so none is offered/);
+});
+
+test("skills the stand-in gave room for stay as proficiencies when the table's subclass gives none", () => {
+  const bard = { name: "Lark", class: "bard", level: 3, subclass: "lore", abilities: { str: 8, dex: 14, con: 12, int: 10, wis: 10, cha: 16 }, skills: ["performance", "persuasion", "deception", "insight", "history", "arcana"], spells: [] };
+  assert.deepEqual(validate(bard), []);
+  const f = fileOf(bard, { standIns: [{ what: "subclass", name: "College of Pans", id: "lore", class: "bard" }] });
+  const r = playingCopy(f, has(TIN), { choices: { "standin:subclass:bard": "use" } });
+  assert.deepEqual([r.ok, r.sheet?.subclass, r.sheet?.skills.length, r.sheet?.extraSkills.length], [true, "hb-tin-college-of-pans", 3, 3], r.problems.join(" "));
+  assert.deepEqual(r.adjustments.map((a) => a.what), ["subclass", "skills"]);
+});
+
+test("a species the sheet names and nothing stands in for is offered too", () => {
+  const f = fileOf(paladin(), { standIns: [{ what: "species", name: "TINFOLK" }] });
+  const d = find(compat(f, has(TIN)), "standin:species");
+  assert.equal(d.detail, "TINFOLK on the sheet; no species stands in. This table has Tinfolk.");
+  const r = playingCopy(f, has(TIN), { choices: { "standin:species": "use" } });
+  assert.deepEqual([r.ok, r.sheet?.species], [true, { id: "hb-tin-tinfolk" }], r.problems.join(" "));
+});
+
+test("a piece the sheet would not load with leaves the stand-in, and the report says why", () => {
+  // Six more skills from the class list is more than the Paladin's list has left.
+  const sworn = oath("oath-of-the-tin-cup", "Oath of the Tin Cup");
+  Object.assign(sworn.features[0], { tier: "auto", grants: { skills: { n: 6, from: "class" } } });
+  const t = table({ overlay: overlayOf([tinPack({ subclasses: [sworn] })]), homebrew: { [sworn.id]: "a" } });
+  const f = fileOf(paladin(), { standIns: [stood] }), d = find(compat(f, t), "standin:subclass:paladin");
+  assert.deepEqual([d.can, d.offer], [["accept"], undefined]);
+  assert.match(d.detail, /would not load with it, so the stand-in stays: .*skill/);
+  assert.deepEqual([playingCopy(f, t).ok, playingCopy(f, t).sheet.subclass], [true, "devotion"]);
+});
+
+const granting = (grants) => { const o = oath("oath-of-the-tin-cup", "Oath of the Tin Cup"); Object.assign(o.features[0], { tier: "auto", grants }); const pack = tinPack({ subclasses: [o] }); return table({ overlay: overlayOf([pack]), homebrew: { [o.id]: "a" } }); };
+const useOath = { choices: { "standin:subclass:paladin": "use" } };
+
+test("a swap off a species that gave a free skill keeps the extra one as a proficiency, and says so; so is a dropped size", () => {
+  const human = { ...paladin(), species: { id: "human" }, size: "small", skills: ["athletics", "persuasion", "stealth"] };
+  assert.deepEqual(validate(human), []);
+  const f = fileOf(human, { standIns: [{ what: "species", name: "Tinfolk", id: "human" }] });
+  assert.deepEqual(find(compat(f, has(TIN)), "standin:species").can, ["use", "accept"]);
+  const r = playingCopy(f, has(TIN), { choices: { "standin:species": "use" } });
+  assert.deepEqual([r.ok, r.sheet?.species, r.sheet?.skills, r.sheet?.extraSkills, r.sheet?.size], [true, { id: "hb-tin-tinfolk" }, ["athletics", "persuasion"], ["stealth"], undefined], r.problems.join(" "));
+  assert.deepEqual(r.adjustments.map((a) => [a.what, a.from]), [["species", "Human"], ["size", "small"], ["skills", "stealth"]]);
+});
+
+test("a class-list skill the table's subclass gives is one that fits: the character's own first, else one chosen and said", () => {
+  const t = granting({ skills: { n: 1, from: "class" } });
+  for (const [spare, got, what] of [[["stealth", "religion"], "religion", "skills"], [["stealth"], "insight", "choice"]]) {
+    const f = fileOf({ ...paladin(), extraSkills: spare }, { standIns: [stood] }), r = playingCopy(f, t, useOath);
+    assert.deepEqual([r.ok, r.sheet?.skills], [true, ["athletics", "persuasion", got]], r.problems.join(" "));
+    assert.deepEqual(r.sheet.extraSkills, spare.filter((k) => k !== got));
+    assert.ok(r.adjustments.some((a) => a.what === what && a.to.includes(got)), JSON.stringify(r.adjustments));
+  }
+});
+
+test("a multiclass sheet: each class's stand-in is offered on its own, and skills are counted by the first class", () => {
+  const both = { name: "Odo", classes: [{ class: "paladin", level: 3, subclass: "devotion" }, { class: "bard", level: 3, subclass: "lore" }], abilities: { str: 16, dex: 10, con: 14, int: 8, wis: 10, cha: 16 },
+    skills: ["athletics", "persuasion", "stealth", "arcana", "history", "nature"], choices: { "fighting-style": "defense" }, weapons: ["longsword"] };
+  assert.deepEqual(validate(both), []);
+  const f = fileOf(both, { standIns: [stood, { what: "subclass", name: "College of Pans", id: "lore", class: "bard" }] });
+  const r = playingCopy(f, has(TIN), { choices: { ...useOath.choices, "standin:subclass:bard": "use" } });
+  assert.deepEqual([r.ok, r.sheet?.classes.map((c) => c.subclass), r.sheet?.skills, r.sheet?.extraSkills], [true, ["hb-tin-oath-of-the-tin-cup", "hb-tin-college-of-pans"], ["athletics", "persuasion", "stealth"], ["arcana", "history", "nature"]], r.problems.join(" "));
+  const one = playingCopy(f, has(TIN), { choices: { "standin:subclass:bard": "use" } });
+  assert.deepEqual([one.ok, one.sheet?.classes.map((c) => c.subclass)], [true, ["devotion", "hb-tin-college-of-pans"]], one.problems.join(" "));
 });

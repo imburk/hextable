@@ -55,7 +55,7 @@ import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAbove
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords, walkedFoe, asideWatch } from './tracker.js';
 import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
@@ -114,6 +114,7 @@ import { initDiceIn, diceFromHTML, bindDiceFrom, diceLine, rolledHTML, rolledWor
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, rememberForm, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
+import { createDiceWait, aimSpent } from './dicewait.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays, hitRollSource } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent, manualLine, setOffWords } from './logview.js';
@@ -128,9 +129,9 @@ import { dmArmourLine } from './buildparts.js';
 import { dmLine, tableRule } from './shared/scores.js';
 import { initTableControls, loadStock, importLine, gridWords, aimedWords, settingChangeWords, regionAbove, WAITS_WORDS } from './tablecontrols.js';
 import { initReviewChar, offerLine } from './reviewchar.js';
-import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames } from './mycharacters.js';
+import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames, makeFile } from './mycharacters.js';
 import { itemName, levelOf } from './shared/derive.js';
-import { levelOfPos, onLevelShown } from './floors.js';
+import { levelOfPos, onLevelShown, cutFor, ownCut } from './floors.js';
 import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
 import { initStartScreen } from './startscreen.js';
@@ -286,7 +287,7 @@ function flyCamera(open) {
 // The aim bar while the column is open: the stepper (the sure way on a phone), the list of places in words, and Go once a place is marked.
 let flyListSig = '';
 // #2084 (#2029 item 3): the floor a DM's placing tap lands on (placeaim.js `placeFloor`), from the height the drawing is cut at (as `R.setCeiling` is given it).
-const placeFloorNow = () => placeFloor(S?.map.levels, lookZ() ?? (S?.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity));
+const placeFloorNow = () => placeFloor(S?.map.levels, lookZ() ?? (S?.entities[selId] ? ownCut(S.map, S.entities[selId].pos) : Infinity));
 function placeStep(dir) {       // ▲ / ▼ while placing: the drawing is cut over the next floor up or down, so the tap lands there (the look `showPlace` uses)
   const f = placeFloorNow(), to = f && (dir > 0 ? f.up : f.down);
   if (!to) return;
@@ -363,6 +364,8 @@ const TL = createTimeline({
     R.setState(shown, events, { land, instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
     // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
     if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) R.focus(partyFocus(shown), true);
+    // #2268: on a phone, a monster's walk in its own turn ends with the monster in the middle of the free screen (`walkedFoe`).
+    else if (innerWidth <= NARROW_PX && (!isDM() || followTurn()) && walkedFoe(shown, events)) bringIn(walkedFoe(shown, events));
     // #2253 (T484): the selected creature's walk is looked at where it ends, once the picture has it. Once, here: a view moved since is left alone. A turn's look that came after the walk stands.
     else if (events?.findLastIndex((ev) => ev.type === 'moved' && ev.id === selId) > events?.findLastIndex((ev) => ev.type === 'commandedTurn' || ((ev.type === 'turn' || ev.type === 'encounterStart') && (!isDM() || followTurn())))) R.focus(selId);
     // #2247: the hero this player has selected, put somewhere by the DM (Move...), is looked at once the picture has it there (at the beat the figure still stands where it was).
@@ -374,13 +377,22 @@ const TL = createTimeline({
 });
 setInterval(() => TL.tick(), 33);
 // A player who goes quiet becomes lost in the DM's tracker with no message to say so (linkquality.js, seenState): look now and then.
-let linkKey = '';
-setInterval(() => {
-  if (!S || !T || T.solo || !isDM()) return;
-  const key = Object.values(S.entities).map((e) => linkOf(e)?.state ?? '').join();
+// #2272: the same look asks the DM about a hero whose player asked to step away, or whose link has been lost a while in a fight (tracker.js `asideWatch`). The card only offers: a tap sends the action.
+let linkKey = '', asideId = null;
+const AS = asideWatch();
+function lookLinks() {
+  const dm = !!S && !!T && !T.solo && isDM(), now = dm && !isOffline() ? AS.see(S, { link: linkOf, ms: T.linkCfg?.asideMs }) : null;
+  asideId = now?.id ?? null;
+  $('aside-card').hidden = !now;
+  if (now && $('aside-text').textContent !== now.text) $('aside-text').textContent = now.text;
+  if (!dm) return;
+  const key = Object.values(S.entities).map((e) => linkOf(e)?.state ?? '').join() + [...AS.lost].join();
   if (key !== linkKey) { linkKey = key; tracker.render(); }
-}, 1000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) TL.skip(); });      // a tab that was hidden shows everything at once on its return
+}
+setInterval(lookLinks, 1000);
+$('aside-yes').onclick = () => { if (asideId && act({ type: 'stepAway', actor: asideId })) $('aside-card').hidden = true; };
+$('aside-no').onclick = () => { AS.dismiss(asideId); lookLinks(); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) DW.shed(); });      // a tab that was hidden shows everything at once on its return, the dice it owes too (#2029 item 7)
 // A tap on a control or the map, while beats play in `wait`, skips them instead of acting.
 // #1860: a skip during a foe's turn hurries the foes' turns that follow. #1870: also during the dice of a foe's attack: they end, and the hurry starts. `dicing` is the state of the update whose dice
 // fly, and that is the one that says whose turn it is: `S` is the state BEFORE that update (onUpdate has not run for it yet), so it can still be the previous turn. With no dice in the air `S` is current.
@@ -811,7 +823,7 @@ function throwsOf(state, events, from = 0) {
 }
 // Updates wait while dice are in the air on this client, so the log, hit points and floaters do
 // not give the roll away early. The server never waits; with dice off nothing does.
-let waiting = 0, chain = Promise.resolve();
+const DW = createDiceWait({ idle: () => TL.whenIdle(), flush: () => TL.skip(), end: () => DICE.skip() });      // #2029 items 7 and 12 (dicewait.js)
 // #1870: while these dice fly, `dicing` is the state they belong to, so the skip is offered, and decided, by that turn (see `skipRun`).
 const throwFor = (state, groups) => { dicing = state; syncPlaying(); return DICE.play(groups).finally(() => { dicing = null; syncPlaying(); }); };
 const thrown = [];          // the last rolls thrown on this device, for tests: window.hextable.thrown
@@ -822,17 +834,14 @@ function received(state, events, fresh) {
   if (groups[0] && flick) groups[0].flick = flick;
   flick = null;
   if (groups.length && DI.up() && !(isDM() ? state.pending?.ask?.kind === 'dice' : state.prompt?.kind === 'dice')) DI.done();       // outside dice: the typed dice are shown with no card over them
-  if (!groups.length && !waiting) return onUpdate(state, events, fresh);
-  waiting++;
+  if (!groups.length && !DW.waiting) return onUpdate(state, events, fresh);
+  if (aimSpent(mode, confirming)) { confirming = 0; mode = MOVE; refresh(); }      // the cast is answered: its bar does not stand while its dice fly
   const broken = fresh || events.some((e) => e.type === 'undone' || e.type === 'redone');
-  chain = chain.then(() => (groups.length ? TL.whenIdle().then(() => {      // the dice of an update are thrown once the beats before it are done, but not in a run of foe turns that a skip hurries (#1867: they took 3.8 s a foe attack after the skip; the rolls are in the log)
+  DW.add(groups.length ? () => {      // the dice of an update are thrown once the beats before it are done, but not in a run of foe turns that a skip hurries (#1867: they took 3.8 s a foe attack after the skip; the rolls are in the log)
     const from = diceFrom(state, hurry, events, { broken });      // judged now, with the hurry as it is now (a Skip pressed while earlier dice flew counts), not when the update arrived; #1905: in the update that ends the run, only the hero's own dice are thrown
     const mine = from ? throwsOf(state, events, from) : groups;
     return mine.length ? throwFor(state, mine) : null;
-  }) : null)).then(() => {
-    waiting--;
-    try { onUpdate(state, events, fresh); } catch (e) { setTimeout(() => { throw e; }); }
-  });
+  } : null, () => onUpdate(state, events, fresh));
 }
 
 // Press and hold on the map for a second to point out the cell to everyone (#599; docs/specs/table-ui.md, "Ping"). The hold is hold.js's, the marks ping.js's.
@@ -2176,7 +2185,6 @@ function renderPick() {
   if (hasChar && pickMenu >= 0) { const was = pickMenu; pickMenu = -1; if (was === menuCloses && D.arc) D.close(false); }
   const free = !S || T.solo || isDM() || hasChar ? [] : Object.values(S.entities).filter((x) => x.kind === 'pc' && !x.owner && !x.dead);
   const bring = !!S && !T.solo && !isDM() && !hasChar && (S.settings.characters ?? 'own-trusted') !== 'new';      // #757: a table that takes characters people bring
-  if (hasChar || !S) offerForget();
   const rows = pickList(free, !!S && !T.solo && !isDM() && !hasChar);
   box.hidden = !rows && !bring;
   // #1737: a section that is not shown says nothing either, so no read of the page still says "Pick who you play" to a player who has a hero.
@@ -2190,33 +2198,22 @@ function renderPick() {
   pickSeen.clear(); for (const x of free) pickSeen.add(x.id);
   if (fresh.length && !D.isOpen) { D.open(); pickMenu = menuCloses; }
 }
-// Bring a character (#757): "Bring a character" opens My characters (or the build sheet) to choose or make a sheet, which is sent as `offer`. The player is not told
-// when the DM declines (the engine tells only the DM: DEBT D-bring), so what they see is "Waiting for the DM" until the DM admits it (they then have a character, and
-// this goes) or they offer another. A refusal of the offer itself (a level, a table that takes none) is the toast, and the waiting goes.
-let offerSent = null;
-const offerKey = () => `hextable.offered.${T?.you?.code ?? ''}.${T?.you?.userId}`;
-function offerWaiting() {
-  if (!T?.you) return null;
-  if (offerSent?.key === offerKey()) return offerSent;
-  try { const w = JSON.parse(sessionStorage.getItem(offerKey())); return w && typeof w.name === 'string' ? w : null; } catch { return null; }
-}
-function offerForget() { const k = T?.you ? offerKey() : null; offerSent = null; if (k) try { sessionStorage.removeItem(k); } catch { /* storage unavailable */ } }
-function bringOffer(sheet) {
-  offerSent = { key: offerKey(), name: String(sheet.name ?? ''), level: levelOf(sheet), cls: classNames(sheet), at: Date.now() };
-  try { sessionStorage.setItem(offerKey(), JSON.stringify(offerSent)); } catch { /* storage unavailable */ }
-  act({ type: 'offer', sheet });
+// Bring a character (#757, #2264): "Bring a character" opens My characters (or the build sheet) to choose or make a character, whose whole file goes to the table server
+// as a joining player's does (reviewchar.js, `offer`): the server makes the report, and this player is told what the DM answers. The engine's own `offer` action is no
+// longer sent from here; a saved game that holds one still shows it to the DM (`offerRows`).
+function bringOffer(sheet, file = makeFile(sheet)) {
+  RC.send({ text: JSON.stringify(file), name: String(sheet.name ?? '') });
   renderPick(); D.open();
 }
 function bringHtml(on) {
-  const box = $('pick-bring'), sent = on ? RC.waiting() : null, w = on && !sent ? offerWaiting() : null, r = on ? S.settings.level : null;
+  const box = $('pick-bring'), sent = on ? RC.waiting() : null, r = on ? S.settings.level : null;
   box.hidden = !on;
   const range = r && Number.isInteger(r.min) && Number.isInteger(r.max) ? (r.min === r.max ? `level ${r.min}` : `levels ${r.min} to ${r.max}`) : '';
   const html = !on ? '' : sent
-    ? `<p class="bring-text" id="bring-wait" role="status"><b>Waiting for the DM</b> to read ${esc(sent.name || 'your character')}.</p>`
-    : w
-    ? `<p class="bring-text" id="bring-wait" role="status"><b>Waiting for the DM</b> to read ${esc(w.name)}, level ${esc(w.level)} ${esc(w.cls)}.</p><button type="button" id="bring-again" data-bring>Offer a different character</button>`
+    ? `<p class="bring-text" id="bring-wait" role="status"><b>Waiting for the DM</b> to read ${esc(sent.name || 'your character')}.</p><button type="button" id="bring-again" data-bring>Offer a different character</button>`
     : `<button type="button" id="bring-open" data-bring>Bring a character</button><p class="bring-text">From My characters on this device, or built now. The DM reads it and lets it in or not.${range ? ` This adventure is for ${esc(range)}.` : ''}</p>`;
-  if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
+  const sig = `${html}${JSON.stringify(sent?.report ?? null)}`;
+  if (box.dataset.sig !== sig) { box.dataset.sig = sig; box.innerHTML = html; const report = sent && RC.ownReport(); if (report) box.append(report); }       // the report on their own file, as the waiting card shows it
 }
 // Dead: the character's page says so, with the way to what happened.
 function deadLine(e) {
@@ -2635,9 +2632,9 @@ function refresh() {
   { const fe = S.entities[selId], st = fe && mine(fe) && !ED.on ? flyState(S, fe) : null, b = $('cam-fly'), verb = st?.verb ?? 'Fly'; b.hidden = !st?.has;
     if (b.lastChild.textContent !== ` ${verb}`) { b.lastChild.textContent = ` ${verb}`; b.setAttribute('aria-label', `${verb}: choose a height`); b.title = `${verb}: choose a height (Page Up)`; } b.setAttribute('aria-pressed', String(mode.kind === 'fly')); b.classList.toggle('off', !!st && !st.can); }
   openChoices();
-  const pick = !ED.on && isDM() && OS.picking() ? lookZ() ?? pickCut(S.entities[selId]?.pos, S.map?.levels.find((l) => l.id === levelInView(S, selId))) : null;       // #2248: picking a thing: no roof between the tap and it
+  const pick = !ED.on && isDM() && OS.picking() ? lookZ() ?? (S.entities[selId]?.pos ? cutFor(S.map, S.entities[selId].pos) : pickCut(null, S.map?.levels.find((l) => l.id === levelInView(S, selId)))) : null;       // #2248: picking a thing: no roof between the tap and it
   const pf = !ED.on && mode.kind === 'place' && S.entities[selId] ? placeFloorNow() : null, cut = !!pf?.many || pick !== null;       // #2198: placing on a map of floors, the drawing, the banner and the landing are the one floor
-  const top = ED.on ? ED.ceiling() : pick ?? (cut ? placeCut(pf) : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity));
+  const top = ED.on ? ED.ceiling() : pick ?? (cut ? placeCut(pf) : lookZ() ?? (S.entities[selId] ? cutFor(S.map, S.entities[selId].pos) : Infinity));       // #2273: a creature on a stair is drawn with it
   R.setCeiling(top, cut);     // floors above whoever is selected (or the place Show on the map looks at, or the floor being placed on) are lifted out of the way
   if (!ED.on && hl.move) hl.move = tappable(hl.move, (k) => under(S.map, parseKey(k))?.level.z, top);       // #2139: nothing is lit that a tap refuses
   placeMarks(); shopAreas();
@@ -3891,7 +3888,7 @@ const linkOf = (e) => {
   const seen = afterReturn(seenState(T.links?.get(who), m?.online, now, T.linkCfg), { online: m?.online, since: Math.max(seatBackAt.get(who) ?? 0, dmBackAt), now, staleMs: T.linkCfg?.staleMs });
   return { ...seen, who: m?.name };
 };
-const tracker = createTracker({ root: $('tracker'), state: () => S, isDM, mine, act, toast, link: linkOf,
+const tracker = createTracker({ root: $('tracker'), state: () => S, isDM, mine, act, toast, link: linkOf, lost: () => AS.lost,
   // A tap on a row's name picks that creature and looks at it; on the row that is up it is Go to active (#1802: an aim that selecting another creature lost is armed again), which the lit chip of the strip was.
   pick: (id) => { if (!(S?.encounter && !S.encounter.between && id === current(S) && goToActive())) { select(id); R.focus(id); refresh(); } if (!D.wide) D.close(); },      // on a phone the map is what was asked for
   // Skip turn on a row (menu.md, Decision 3): a hero another player plays asks for a second tap (#1809, `endOrSkip`); the DM's own creature is skipped at once, as before.
@@ -4261,7 +4258,7 @@ const KB = createWalker({
   turns: () => R.cameraAngles().turns ?? 0,
   turnKey: turnKeyNow,
   grid: () => gridOf(S.map),
-  busy: () => (TL.pace === 'wait' && TL.busy()) || waiting > 0 || !!armed,
+  busy: () => (TL.pace === 'wait' && TL.busy()) || DW.waiting > 0 || !!armed,
   send(id, d) { const e = S.entities[id], n = acted; R.onTap({ hex: { q: e.pos.q + d.dq, r: e.pos.r + d.dr }, id: null }); return acted > n; },
   look(dy, dp) { if (dy) R.rotate(dy); if (dp) R.tilt(dp); },
   pan(dx, dy) { R.pan(dx, dy); },       // #1840: the view slides as a drag would slide it; counted as a manual turn, so following stops
@@ -4323,7 +4320,7 @@ const UC = initObjectCard({ state: () => S, selected: () => selId, mine, act, to
   options: (e) => moveOptions(previewState(S, e), e), provokes: (e, h, opts) => provokers(S, e, [e.pos, ...pathTo(opts, cellKey(h))]).map((o) => name(o.id)), ttl: MOVE_ASK_MS,
   drop: (e, h, opts) => (aloft(S, e) ? null : tapAsk(S, e, h, () => opts)), gate: (e) => (offerOf(S, e) && mode.kind !== 'owed' ? `Press Move up to ${offerOf(S, e).feet} ft first, or Don't move.` : null),
   question: (e, h) => { const ask = aloft(S, e) ? null : tapAsk(S, e, h, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, h), theirs = playedByOther(e) ? `${playerName(e) || 'Another player'} plays ${shownName(S, e)}.` : ''; return theirs ? (ask ? `${theirs} ${ask}` : `${theirs} Tap again to move them.`) : ask; } });
-const OS = initObjectState({ act, toast: (m, q) => toast(m, q), getState: () => S, closeMenu: () => closeDM(), reopen: () => setTimeout(() => D.open('dm/map'), 350), refresh: () => refresh(), selected: () => selId });      // the DM's object states (objectstate.js)
+const OS = initObjectState({ act, toast: (m, q) => toast(m, q), getState: () => S, closeMenu: () => closeDM(), reopen: () => setTimeout(() => { D.open('dm/map'); requestAnimationFrame(() => requestAnimationFrame(() => OS.show())); }, 350), refresh: () => refresh(), selected: () => selId });      // the DM's object states (objectstate.js)
 const QE = initQuickEntry({ act, toast, getState: () => S, getSelected: () => selId, me: () => T?.you?.userId });
 // Homebrew packs (packmanager.js): kept installed while a table is open. When they change, what names a pack's entry is dropped or drawn again.
 const PK = initPacks({ transport: () => T, isDM, toast, world: () => (isDM() ? S?.world ?? null : null), changed: () => {
@@ -4560,7 +4557,7 @@ let MP = null;
   new MutationObserver(open).observe(host, { attributes: true, attributeFilter: ['hidden'] }); open(); }
 
 // For the browser console, tests and future automation.
-window.hextable = { R /* the smoke script's test surface: it may read the default renderer's insides; the app may not */, ui: UI /* the size of text and panels and the edge margin (uiscale.js), for the smoke pass */, models: MODELS /* load(zip bytes or Blob) -> the report; remove(); report(): the DM's model pack, for the smoke pass */, describe: (ev) => describe(ev)?.[0] ?? null /* the log's words for an event, for the smoke passes */, get home() { return turnHomeNow(); } /* where the die goes now: 'sheet' or 'arc' (#2020), for the smoke pass */, get packs() { return PK.peek(); }, get link() { return T?.link; }, get links() { return T?.links; }, dropSocket: () => T?.dropSocket?.(), drawer: D, ED, act: (action, byAI) => { settle(TL); return act(action, byAI); } /* programmatic: the beats finish first, then it is sent, never dropped (#705); the UI's own controls skip instead (renderer.md Decision 3) */, timeline: TL, pace, played, dice: DICE, thrown, get armed() { return armed; }, get waiting() { return waiting; }, get assets() { return T?.assets; }, select: (id) => { select(id); refresh(); }, get state() { return S; }, get mode() { return mode; }, get keys() { return KB; } /* the keyboard walker, for the smoke pass */ };
+window.hextable = { R /* the smoke script's test surface: it may read the default renderer's insides; the app may not */, ui: UI /* the size of text and panels and the edge margin (uiscale.js), for the smoke pass */, models: MODELS /* load(zip bytes or Blob) -> the report; remove(); report(): the DM's model pack, for the smoke pass */, describe: (ev) => describe(ev)?.[0] ?? null /* the log's words for an event, for the smoke passes */, get home() { return turnHomeNow(); } /* where the die goes now: 'sheet' or 'arc' (#2020), for the smoke pass */, get packs() { return PK.peek(); }, get link() { return T?.link; }, get links() { return T?.links; }, dropSocket: () => T?.dropSocket?.(), drawer: D, ED, act: (action, byAI) => { settle(TL); return act(action, byAI); } /* programmatic: the beats finish first, then it is sent, never dropped (#705); the UI's own controls skip instead (renderer.md Decision 3) */, timeline: TL, pace, played, dice: DICE, thrown, get armed() { return armed; }, get waiting() { return DW.waiting; }, get assets() { return T?.assets; }, select: (id) => { select(id); refresh(); }, get state() { return S; }, get mode() { return mode; }, get keys() { return KB; } /* the keyboard walker, for the smoke pass */ };
 
 // ---------- the splash ----------
 // The page shows its name and a line at once (index.html, drawer.css); it goes when there is a table to look at or a lobby to
@@ -4614,7 +4611,7 @@ function start(transport, map = null) {
   T.on.models = (msg) => MODELS.frame(msg);       // this member's own sheet of models, outside the updates (modelpack, Decision 4)
   T.on.modules = T.on.module = (msg) => ADV.feed(msg);       // the DM's copies of the modules, for the panel (adventurepanel.js)
   T.on.world = (msg) => { const w = isDM() ? worldWarningText(msg) : null; if (w) toast(w, false, 12000); };       // #974: the pack's warnings, once, to the DM that loaded it
-  T.on.reconnected = () => { dmBackAt = Date.now(); NV.onReconnect(); tracker.render(); DI.reconnected(); };       // a table that comes back may have been redeployed meanwhile; the seats' reports held here are about the old connections (#2031)
+  T.on.reconnected = () => { dmBackAt = Date.now(); DW.shed(); NV.onReconnect(); tracker.render(); DI.reconnected(); };       // a table that comes back may have been redeployed meanwhile; the seats' reports held here are about the old connections (#2031)
   T.on.diceClock = (msg) => DI.clock(msg);       // outside dice: the time left for a question (stage O2), for the card's countdown
   T.on.older = (entries) => {      // T196: the solo timeline answered after the read's deadline
     olderTl = entries.slice();
@@ -4638,7 +4635,6 @@ function start(transport, map = null) {
     if (!T.you) pendingModule = null;
     if (confirming) { confirming = 0; aimRefusal = String(msg).replace(/\.?$/, '.'); if (S) refresh(); }       // #750: a refused confirm changes nothing: the choices stay, with the reason
     if (aiSent && S && current(S) === aiSent && !expired) { const id = aiSent; aiSent = null; act({ type: 'endTurn', actor: id }); }
-    if (offerSent && Date.now() - offerSent.at < 5000) { offerForget(); if (S) renderPick(); }      // the offer itself was refused: nothing is waiting
     if (TC.refused() && S && isDM()) renderDM();       // #2016: the desk's own controls go back to the table's values too
     WT.refused(msg); OS.refused(msg); KB.refused(); CLS.refused(msg); DF.refused(msg); CC.refused(msg); SC.refused(); RP.refused(msg); DI.refused(msg); QE.refused(msg); UC.refused();
     if (!T.solo && !T.you && !expired) {                // refused before a seat: nothing is open, so the lobby is as it was (a desk's refusals come this way)

@@ -27,7 +27,7 @@ import { pack as SRD } from "../../rules/src/content/srd52/pack.js";
 import { addCarried, forPlayers as packFilteredCopy, packForPlayer, packsMatch, PLAYER_PACK_KINDS, cleanPacks, usesIn, inUse, vetAdd, vetCarried, vetPacks, vetUpdate } from "../../rules/src/content/packs.js";
 import { installed, overlayOf, PackError, using, usingBeside } from "../../rules/src/content/registry.js";
 import { CONTENT } from "../../rules/src/content/index.js";
-import { HOMEBREW_LIMITS } from "../../rules/src/content/schema.js";
+import { HOMEBREW_LIMITS, nameKey } from "../../rules/src/content/schema.js";
 import { assetRefs } from "../../rules/src/handouts.js";
 import { exportFirst, fillMap, indexOf, nodeMapOf, loadWorld, picturesShown, storedWorld, WORLD_LIMITS, worldPictures, worldSummary } from "../../rules/src/worldpack.js";
 import { atlasFor, atlasJoin, budget, canonical, fillStage, lintAdventure, moduleRecord, packVersionNotes, rebase, rebaseOnto, refusal, rewriteAssets } from "../../rules/src/adventure.js";
@@ -772,6 +772,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   function broadcast(t, events) {
     t.seq = (t.seq ?? 0) + 1;
     timeDice(t);
+    retellOffers(t);
     for (const m of t.members) {
       if (!m.approved || !conns(m).size) continue;
       const state = stateFor(t, m), next = snapFor(t, m, state), seen = eventsFor(t, m, events);
@@ -792,6 +793,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   function resend(t, told) {
     t.seq = (t.seq ?? 0) + 1;
     timeDice(t);
+    retellOffers(t);
     for (const m of t.members) {
       if (!m.approved || !conns(m).size) continue;
       const state = stateFor(t, m), ev = m.role === "dm" ? told.dm : told.players, next = snapFor(t, m, state);
@@ -811,7 +813,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const max = Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 50));
     const wanted = Array.isArray(types) ? types.filter((x) => typeof x === "string").slice(0, 20) : undefined;
     const from = typeof since === "number" && Number.isFinite(since) ? since : undefined;
-    const all = engine.recall(t, t.state, { types: wanted?.length ? wanted : undefined, since: from, limit: Infinity });
+    const all = engine.recall(t, t.state, { types: wanted?.length ? wanted : undefined, since: from, limit: Infinity }).filter((e) => !replaced(e));
     return engine.viewEvents(t, all, t.state, { role: m.role, userId: m.id }).slice(-max);
   };
   // One fight's record, from its encounterStart to its encounterEnd (or to now, while it goes on), as
@@ -822,7 +824,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     if (from < 0) return { entries: [], cut: false };
     let to = tl.findIndex((e, i) => i > from && e.type === "encounterEnd" && e.fight === fight);
     if (to < 0) to = tl.length - 1;
-    const seen = engine.viewEvents(t, tl.slice(from, to + 1), t.state, { role: m.role, userId: m.id });
+    const seen = engine.viewEvents(t, tl.slice(from, to + 1).filter((e) => !replaced(e)), t.state, { role: m.role, userId: m.id });
     return { entries: seen.slice(0, FIGHT_ENTRIES), cut: seen.length > FIGHT_ENTRIES };
   };
   // What a member is told of the table's packs (docs/specs/homebrew.md, Decision 5). `packs` is only the list, `[{ id, name, version, hash }]`,
@@ -967,11 +969,43 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   }
 
   // `dmOnly`: only what the DM is sent has changed (an offered character), so no player is sent a frame for it.
+  // What of the table an offer's summary hangs on besides the settings, as the DM was last told it (#2267): the heroes' names and who plays them, and the packs in
+  // use. The summary is sent again when either changes.
+  const offersTold = new WeakMap();
+  const heroesOf = (t) => Object.values(t.state.entities).filter((e) => e.kind === "pc");
+  const offersSig = (t) => JSON.stringify([heroesOf(t).map((e) => [e.name, e.owner ?? null]), inUsePacks(t).map((p) => p.hash)]);
+  const retellOffers = (t) => { letGo(t); if (t.members.some((m) => m.offer) && offersTold.get(t) !== offersSig(t)) lobby(t, true); };
+  const hasHero = (t, m) => heroesOf(t).some((e) => e.owner === m.id);
+  // An offer whose owner has a hero some other way (a claim from the pick list, the DM's gift, an undo) is let go, its place freed and its owner told why.
+  const dropped = (m, offer) => answered(m, { t: "offerResult", status: "dropped", name: offer.file.sheet.name, report: [] });
+  function letGo(t) {
+    const gone = t.members.filter((m) => m.offer && hasHero(t, m));
+    if (!gone.length) return;
+    for (const m of gone) { const o = m.offer; delete m.offer; latestOffer.delete(m); dropped(m, o); }
+    save(t);
+    lobby(t, true);
+  }
+  // A saved game may hold the engine's older `offer` for a player who now offers through the server: the DM would have two rows, and `admit` would refuse the new
+  // character as not the one offered. It is declined through apply(), by the host. Nobody is sent that `declined`, nor reads it later (`replaced`): nobody
+  // declined anything.
+  const REPLACED = "Replaced by the character offered after it.";
+  const replaced = (e) => e.type === "declined" && e.note === REPLACED;
+  function dropEngineOffer(t, m) {
+    if (!(Array.isArray(t.state.offers) && t.state.offers.some((o) => o?.user === m.id))) return;
+    withPacks(t, () => {
+      const uid = t.members.find((x) => x.role === "dm")?.id, action = { type: "decline", user: m.id, note: REPLACED };
+      const ticket = journal.before(t), res = engine.apply(t, t.state, action, { role: "dm", userId: uid });
+      if (!res.ok) return console.error(`Table ${t.code}: an older offer could not be taken off (${res.error})`);
+      journal.accepted(ticket, { role: "dm", uid, action });
+      broadcast(t, res.events.filter((e) => !replaced(e)));
+    });
+  }
   function lobby(t, dmOnly = false) {
     const members = t.members.filter((m) => m.approved).map((m) => ({ id: m.id, name: m.name, role: m.role, online: conns(m).size > 0 }));
     const pending = t.members.filter((m) => !m.approved).map((m) => ({ id: m.id, name: m.name }));
     // The characters offered and not yet answered (`offer`), each with its summary and the whole report: the DM's alone. No key when there is none.
     const offers = t.members.some((m) => m.offer) ? withPacks(t, () => t.members.filter((m) => m.offer).map((m) => summaryOf(t, m))) : [];
+    if (offers.length) offersTold.set(t, offersSig(t));
     for (const m of t.members) {
       if (m.approved && (!dmOnly || m.role === "dm")) tell(m, { t: "lobby", members, pending: m.role === "dm" ? pending : [], ...(m.role === "dm" && offers.length && { offers }) });
     }
@@ -1008,15 +1042,27 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     .filter((d) => d.kind !== "rules" && d.kind !== "level")
     .map((d) => ({ key: d.key, kind: d.kind, what: d.what, detail: d.kind === "missing" && d.thing.id.startsWith("hb-") ? "Homebrew: the DM decides whether it plays here." : d.detail, ...(d.reading && { reading: d.reading }), ...(d.can.includes("allow") && { piece: true }) }));
   const told = (o) => o.own.map(({ piece, ...d }) => ({ ...d, ...(piece && { choice: o.allow.includes(d.key) ? "allow" : "deny" }) }));
+  // What the DM's level meter needs (client levelmeter.js), the DM's alone: what this server found of the history (only it knows its own key) and, of each block,
+  // how its levels were earned. With no signed record, only how the file says it was made. Never put in anything a player is sent.
+  function meterOf({ file, history: h }) {
+    if (!h?.meter) return file.blocks?.length ? undefined : { born: file.born };
+    const { verdict, born, level, meter, editedSinceLastBlock, consistent, forked, unchecked } = h;
+    return { result: { verdict, born, level, meter, editedSinceLastBlock, consistent, forked, unchecked, blocks: h.blocks.map(({ dm, ...b }) => b) },
+      blocks: (file.blocks ?? []).map((b) => ({ entries: b.entries.filter((e) => e.kind === "levelUp" || e.kind === "reset").map(({ kind, basis, to }) => ({ kind, basis, to })) })) };
+  }
   function summaryOf(t, m) {
-    const o = m.offer, report = reportOf(t, o), sheet = o.file.sheet;
-    return { userId: m.id, player: m.name, file: entryHash(o.file), name: sheet.name, level: levelOf(sheet), classes: classesOf(sheet).map((c) => c.c?.id).filter(Boolean), verdict: o.history?.verdict ?? null, sheet,
-      differences: report.filter((d) => !["history", "customs", "tier"].includes(d.kind)).length, customs: report.filter((d) => d.kind === "customs").map((d) => d.what), report };
+    const o = m.offer, report = reportOf(t, o), sheet = o.file.sheet, meter = meterOf(o);
+    // Heroes the table already has under this name, each with who plays it (null: nobody yet).
+    const same = heroesOf(t).filter((e) => nameKey(String(e.name)) === nameKey(sheet.name)).map((e) => ({ name: e.name, player: t.members.find((x) => x.id === e.owner)?.name ?? null }));
+    return { userId: m.id, player: m.name, file: entryHash(o.file), name: sheet.name, level: levelOf(sheet), classes: classesOf(sheet).map((c) => c.c?.id).filter(Boolean), verdict: o.history?.verdict ?? null, sheet, ...(meter && { meter }),
+      ...(same.length && { same }), differences: report.filter((d) => !["history", "customs", "tier"].includes(d.kind)).length, customs: report.filter((d) => d.kind === "customs").map((d) => d.what), report };
   }
   const takesOffers = (t) => charactersRule(t.state) !== "new";
   // A player's frame holds a whole character file only while the table takes them (index.js, `frameMax`).
   const frames = (t) => { for (const m of t.members) if (m.role === "player") for (const c of conns(m)) c.frameMax?.(takesOffers(t) ? OFFER_FRAME_BYTES : 0); };
-  const waiting = (m) => ({ t: "offerResult", status: "waiting", report: told(m.offer) });
+  const waiting = (m) => ({ t: "offerResult", status: "waiting", name: m.offer.file.sheet.name, report: told(m.offer) });      // `name`: of the offer this answers, in every offerResult
+  // The DM's answer to an offer, told to its owner: now, or (nobody of theirs connected) kept on the member for when they are back.
+  const answered = (m, msg) => { if (!online.has(m.id)) m.answer = msg; tell(m, msg); };
 
   function connect(conn) {
     let table = null, me = null;
@@ -1039,6 +1085,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       timeDice(t);              // a table read in again has no clock until somebody sits down: a full wait from then
       if (m.role === "player") conn.frameMax?.(takesOffers(t) ? OFFER_FRAME_BYTES : 0);
       if (m.offer) conn.send(waiting(m));
+      if (m.answer) { conn.send(m.answer); delete m.answer; save(t); }     // what the DM answered while its owner was away
       if (m.approved) {
         sendPacks(t, m, conn);
         sendFull(t, m, conn);
@@ -1409,10 +1456,13 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const offer = { file, allow: [], history: file.blocks?.length ? null : { verdict: "none", consistent: true } };
         latestOffer.set(m, offer);
         const keep = () => {
+          if (hasHero(t, m)) return dropped(m, offer);      // they got one while the history was being verified
           // Asked again here: other offers may have been kept while a history was verified.
           if (full()) return tell(m, { t: "error", error: "The DM can't take an offer right now." });
           try { offer.own = ownReport(file, offer.history); } catch { return tell(m, { t: "error", error: "That character could not be checked." }); }
+          dropEngineOffer(t, m);
           m.offer = offer;
+          delete m.answer;
           save(t);
           tell(m, waiting(m));
           lobby(t, true);
@@ -1423,7 +1473,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
           .then((history) => { if (t.members.includes(m) && latestOffer.get(m) === offer) { offer.history = history; keep(); } })
           .catch((err) => console.error(`Table ${t.code}: an offer could not be checked: ${String(err?.message ?? err).slice(0, 200)}`));
       },
-      // The DM's review of one offer: { t: "offerResult", userId, ok?, allow?, choices?, coins?, hold?, ack?, note? }. With no `ok` it only keeps the
+      // The DM's review of one offer: { t: "offerResult", userId, file, ok?, allow?, choices?, coins?, hold?, ack?, note? }. `file` names the offer the DM saw (the
+      // summary's hash): an answer to an offer since replaced changes nothing. With no `ok` it only keeps the
       // Allow or Deny of each carried piece (`allow`: the report's keys that are allowed; every other piece is denied). `ok: false` declines, with a note of
       // 80 letters. `ok: true` admits: `choices`, `coins` (copper pieces) and `hold` as compat.js `playingCopy` takes them, `ack` the tick on the history.
       offerResult(msg) {
@@ -1431,6 +1482,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const t = table, m = t.members.find((x) => x.id === msg.userId && x.offer);
         if (!m) return error("Nothing has been offered by that player.");
         const o = m.offer;
+        if (msg.file !== entryHash(o.file)) { lobby(t, true); return error("That player has offered another character since. Read the new one and answer again."); }
         if (msg.allow !== undefined) {
           const can = reportOf(t, o).filter((d) => d.can.includes("allow")).map((d) => d.key);
           if (!Array.isArray(msg.allow) || !msg.allow.every((k) => can.includes(k))) return error("Allow names pieces this character carries.");
@@ -1441,8 +1493,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (msg.ok !== true) {
           const report = told(o);
           delete m.offer;
+          answered(m, { t: "offerResult", status: "refused", name: o.file.sheet.name, report, note: note || "The DM declined this character." });
           save(t);
-          tell(m, { t: "offerResult", status: "refused", report, note: note || "The DM declined this character." });
           return lobby(t, true);
         }
         if (!takesOffers(t)) return error("This table is set to new characters only.");
@@ -1452,9 +1504,11 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         for (const d of report) if (d.kind === "missing" && d.thing.id.startsWith("hb-") && choices[d.key] === undefined) choices[d.key] = d.can.includes("without") ? "without" : "stand-in";
         if (msg.ack === true && report.some((d) => d.key === "history" && d.tick)) choices.history = "accept";
         const copy = playingCopy(o.file, tableSide(t, o), { choices, coins: msg.coins, hold: msg.hold });
-        if (!copy.ok) return error(copy.problems.slice(0, 3).join(" ").slice(0, 600));
+        // A choice that no longer fits: the DM is sent the offers as they stand, then told in words.
+        if (!copy.ok) { lobby(t, true); return error(copy.problems.slice(0, 3).join(" ").slice(0, 600)); }
         const action = { type: "admit", user: m.id, userName: m.name, sheet: copy.sheet, ack: true, coins: copy.coins,
           standIns: copy.adjustments.slice(0, 60).map((a) => `${a.what}: ${a.from} to ${a.to}. ${a.why}`.slice(0, 300)) };
+        dropEngineOffer(t, m);      // in a game saved with both, before this server took the older one off
         // As `act` does for any action; the server built this one, so the cap on a client's action does not apply to it.
         const ticket = journal.before(t), was = mark(t.state), at = records?.at(t);
         let res;
@@ -1463,15 +1517,19 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (!res.ok) return error(res.error);
         noteAccepted(t, action, res.events, { was, at, step: true });
         journal.accepted(ticket, { role: me.role, uid: me.id, action });
-        const own = told(o);
+        // Now that they are in, the owner is told which of the table's own pieces took a stand-in's place (#2267).
+        const own = told(o).map((d) => { const u = copy.used?.find((x) => x.key === d.key); return u ? { ...d, detail: `${d.detail} You were admitted with ${u.name}.` } : d; });
         // What of their own file was not brought in (coins and items held back at customs, things the table lacks): told to its owner alone.
         const parked = copy.parked.map(({ kind, name, coins }) => (kind === "coins" ? { kind, coins } : { kind, name }));
         delete m.offer;
+        latestOffer.delete(m);      // one still being verified is dropped: the player now has a character
         touch(t);
+        const answer = { t: "offerResult", status: copy.adjustments.length ? "changed" : "accepted", name: o.file.sheet.name, report: own, ...(parked.length && { parked }), ...(note && { note }) };
+        if (!online.has(m.id)) m.answer = answer;
         save(t);
         tellUndo(t);
         broadcast(t, res.events);
-        tell(m, { t: "offerResult", status: copy.adjustments.length ? "changed" : "accepted", report: own, ...(parked.length && { parked }), ...(note && { note }) });
+        tell(m, answer);
         if (!m.approved) handlers.approve({ userId: m.id, ok: true });
         else lobby(t, true);
       },

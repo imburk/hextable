@@ -25,7 +25,7 @@ test('#2254: in a fight no spell that takes a minute is named, and the dark is s
   assert.equal(said(healer(['regenerate'])), ' Bring a light.');
   assert.equal(said(healer(['regenerate', 'cure-wounds'])), ' Cure Wounds works by touch. Bring a light.');
   assert.equal(said(healer(['regenerate']), { ...dark, encounter: null }), ' Regenerate works by touch. Bring a light.', 'out of a fight there is a minute');
-  assert.equal(said(healer(['cure-wounds']), { ...dark, settings: { sight: 'rooms' } }), ' Cure Wounds works by touch.', 'no light words where light is not the rule');
+  assert.equal(said(healer(['cure-wounds']), { ...dark, settings: { sight: 'rooms' } }), ' Cure Wounds works by touch. If it is dark where they are, bring a light.', '#2272: by rooms too, as an "if"');
 });
 
 test('#2254: the DM is told in the DM\'s words, and nobody is told of a light where it would not help', () => {

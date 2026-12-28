@@ -15,7 +15,8 @@ import { canSee, COVER, coverOf, sees } from '../sight.js';
 import { canReact, INSPIRATION, instruction, reactionsOf, RESISTANCE } from '../reactions.js';
 import { bounded, breathOf, conditionDef, conditionName, conditionPhrase, finds, gathering, countsFor, healBarred, healsMax, immuneTo, incapacitated, lendCounted, modifiers, realState, speedOf, untrainedGear, wardName } from '../modifiers.js';
 import { derive } from '../derive.js';
-import { ask, askDM, castAbilOf, contingent, ownerOf, current, dying, fail, hostile, inFight, living, mod, resistLeft, rollDice, rolledOf, rollFor, tagged, up } from './shared.js';
+import { WATER } from '../tides.js';
+import { ask, askDM, castAbilOf, contingent, ownerOf, current, dying, fail, hostile, inFight, living, mod, notAsked, resistLeft, rollDice, rolledOf, rollFor, setAside, tagged, up } from './shared.js';
 import { baked, weaponKey } from '../imbue.js';
 import { srcOf } from '../homebrew.js';
 import { inHand } from '../weapons.js';
@@ -188,11 +189,7 @@ export function breathe(s, ev, e, secs = 0, turnEnd = false) {
   sync(e);
   const wet = submerged(s, e), air = wet ? breathOf(s, e) : null;
   if (!wet || air.water) return breathless(s, ev, e);
-  if (!air.judged) {
-    if (e.breath?.told) return;
-    e.breath = { held: 0, gave: 0, told: true };
-    return ev.push({ type: 'manual', actor: e.id, name: 'Breath', partial: true, text: `${e.name} is under water. The SRD does not say whether a creature of its kind breathes, so the engine does not count its breath. The DM decides, and gives it Exhaustion by hand if it needs air (once the DM says it does, once is all it is told).` });
-  }
+  if (!air.judged) return unsaid(s, e) ? tellBreath(ev, [e]) : undefined;
   const b = e.breath ??= { held: 0, gave: 0 };
   if (!turnEnd) b.held += secs;
   // In a fight the round whose turn is ending counts too (the clock moves a round at the start of the next): 30 rounds are held, the 31st is the first without breath.
@@ -205,6 +202,31 @@ export function breathe(s, ev, e, secs = 0, turnEnd = false) {
   const owed = fight ? (turnEnd ? 1 : 0) : Math.max(0, Math.floor((b.held - air.hold) / ROUND_SECONDS) - (b.paid ?? 0));
   for (let n = 0; n < owed && !e.dead; n++) suffocate(s, ev, e, b);
 }
+// Is this a creature the DM is still to be told of: under water, and the engine cannot say whether it needs air. Suffocation does nothing but give Exhaustion (SRD "Suffocation"), so there is
+// nothing to tell of a creature immune to that (most Constructs and many Undead and Elementals, by their stat blocks); the SRD says of no creature type that it needs no air.
+function unsaid(s, e) {
+  if (e.dead || e.melded || !e.pos || e.breath?.told || immuneTo(s, e, 'exhaustion') || !submerged(s, e)) return false;
+  const air = breathOf(s, e);
+  return !air.water && !air.judged;
+}
+function breathNote(who) {
+  if (who.length === 1) return { type: 'manual', actor: who[0].id, name: 'Breath', partial: true, text: `${who[0].name} is under water. The SRD does not say whether a creature of its kind breathes, so the engine does not count its breath. The DM decides, and gives it Exhaustion by hand if it needs air (once the DM says it does, once is all it is told).` };
+  const names = `${who.slice(0, -1).map((e) => e.name).join(', ')} and ${who.at(-1).name}`;
+  return { type: 'manual', actor: null, name: 'Breath', partial: true, text: `${names} are under water. The SRD does not say whether creatures of their kinds breathe, so the engine does not count their breath. The DM decides, and gives Exhaustion by hand to any that needs air (this is said once of each).` };
+}
+// One note for an action names everyone it has to be said of: a change of the water, a round of the clock, or a creature going under by itself. `SAID` keeps it by the action's events, so a later
+// look in the same action (a second tide, the next creature) joins it.
+const SAID = new WeakMap();
+function tellBreath(ev, more) {
+  for (const e of more) e.breath = { held: 0, gave: 0, told: true };
+  const said = SAID.get(ev), who = [...(said?.who ?? []), ...more], note = breathNote(who);
+  if (said) Object.assign(said.note, note); else ev.push(note);
+  SAID.set(ev, { who, note: said?.note ?? note });
+}
+WATER.changed = (s, ev) => {      // tides.js: the water has changed, and whoever it is over is said at once
+  const more = Object.values(s.entities).filter((e) => unsaid(s, e));
+  if (more.length) tellBreath(ev, more);
+};
 // The clock moved `secs` seconds: everyone under water holds its breath through it.
 ON.breath = (s, ev, e, secs, turnEnd) => { if (e) breathe(s, ev, e, secs, turnEnd); else for (const x of Object.values(s.entities)) breathe(s, ev, x, secs); };
 
@@ -247,9 +269,10 @@ export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = t
     const said = pair ? [' (the check\'s own d20)', ` (the second d20, for ${pair.why.join(', ')}: it counts to find the marked creature)`] : ['', ''];
     const options = two ? [0, 1].map((i) => ({ reaction: `${INSPIRATION}:${i}`, name: `Reroll the ${r[i]}${said[i]}` })) : [{ reaction: INSPIRATION, name: `Reroll the ${r[0]}` }];
     const q = { trigger: 'reroll', roll: kind, rolled: counted, total, ...(hush ? { hush: true } : {}) };
-    const a = ownerOf(s, e) ? ask(s, e, q, options) : askDM(s, e, q, options);
+    const a = notAsked(s, e, q.trigger) ? null : ownerOf(s, e) ? ask(s, e, q, options) : askDM(s, e, q, options);      // set aside: not even the DM is asked (`askDM` itself is left as it is for Legendary Resistance)
     if (!a) {
-      ev.push({ type: 'manual', actor: e.id, name: 'Heroic Inspiration', partial: true, text: `${e.name} has Heroic Inspiration and its instruction is to ask, but this roll cannot stop to ask. The roll stands; if it rerolls the die, the DM does it by hand and takes Heroic Inspiration off with inspire.` });
+      const aside = setAside(s, e);
+      ev.push({ type: 'manual', actor: e.id, name: 'Heroic Inspiration', partial: true, text: `${e.name} has Heroic Inspiration and its instruction is to ask, but ${!aside ? 'this roll cannot stop to ask' : `${aside === e ? `${e.name} is set aside` : `${aside.name}, its master, is set aside`}, so nobody was asked`}. The roll stands; if it rerolls the die, the DM does it by hand and takes Heroic Inspiration off with inspire.` });
       return null;
     }
     if (!a.take) return null;

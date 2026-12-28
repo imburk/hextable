@@ -137,7 +137,8 @@ test("a creature that needs no air under water is not counted: a Water Breathing
 
 test("a creature of a kind the SRD does not say breathes is the DM's: told once, never counted", () => {
   const s = pool();
-  const z = ok(apply(s, { type: "spawn", monster: "zombie", at: { q: -3, r: 0 } }, DM)).events.find((e) => e.type === "spawned").id;
+  // A Salamander (an Elemental with no word on breath). It was a Zombie until #2271: that one is immune to Exhaustion, all that suffocation gives, so nothing is told of it (below).
+  const z = ok(apply(s, { type: "spawn", monster: "salamander", at: { q: -3, r: 0 } }, DM)).events.find((e) => e.type === "spawned").id;
   const zed = s.entities[z];
   zed.pos = { q: 2, r: 0, z: -10 };
   assert.equal(breathOf(s, zed).judged, false);
@@ -151,6 +152,14 @@ test("a creature of a kind the SRD does not say breathes is the DM's: told once,
   dive(s, z, 0); wait(s, 1); dive(s, z, -10);
   assert.equal(wait(s, 5).events.filter((e) => e.type === "manual" && e.actor === z).length, 0, "once, not once a dive");
   assert.equal(zed.breath.held, 0);
+});
+
+test("a creature immune to Exhaustion (a Zombie) under water is not the DM's to judge: nothing is told, nothing counted (#2271)", () => {
+  const s = pool();
+  const z = ok(apply(s, { type: "spawn", monster: "zombie", at: { q: -3, r: 0 } }, DM)).events.find((e) => e.type === "spawned").id;
+  s.entities[z].pos = { q: 2, r: 0, z: -10 };
+  assert.equal(wait(s, 5).events.filter((e) => e.type === "manual" && e.name === "Breath").length, 0);
+  assert.equal(exh(s.entities[z]), 0);
 });
 
 // ---------- Water Breathing ----------

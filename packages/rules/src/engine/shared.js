@@ -330,7 +330,7 @@ function tapDie(sides, value) {
 // the same, so it never should be) is used up and the whole roll is the game's dice: nobody was asked for these dice, so no entered face is used for them (Risks).
 function takeAnswers(sc) {
   sc.begun = true;
-  if (RUN.i >= RUN.answers.length) return;
+  if (!answersLeft()) return;
   const first = RUN.answers[RUN.i].dice;
   if (!first || first.roller !== sc.roller.id || first.cont) { RUN.i++; sc.game = sc.misfit = true; return; }
   const at = {};
@@ -371,6 +371,7 @@ const NO_MARK = Object.freeze({});
 // `crit`, `bonus` (a number, or a function of what `fn` returned: the engine adds it, the player only rolls), `against` (the target, where the party knows of it).
 export function rollFor(s, roller, kind, opts, fn) {
   if (SCOPE || !roller || !RUN?.canPause || outsideRule(s) === 'off' || !ownAction(roller)) return [fn(), NO_MARK];
+  answersLeft();                                                    // marks the answer just given before this roll can stop the action again
   // Dice already entered for this creature are used whoever it is now: the DM may give up a hero whose own action (one the DM sent) waits for dice (`release`), and the answer was given
   // to the question as it was asked. From its next roll on such a creature is asked nothing, being nobody's.
   const answered = RUN.i < RUN.answers.length && RUN.answers[RUN.i].dice?.roller === roller.id && !RUN.trial;
@@ -411,8 +412,51 @@ export const asksFor = (s, roller, kind) => !!roller && !SCOPE && !!RUN?.canPaus
   && ((RUN.i < RUN.answers.length && RUN.answers[RUN.i].dice?.roller === roller.id) || (diceAskedOf(s, roller) !== null && roller.dice.kinds.includes(kind)));
 Object.assign(OUTSIDE, { rollFor, contingent, tagged, redraw, asks: asksFor });      // lent to effects.js through rng.js (see there)
 
+// The creature whose being set aside in the turn order (dm.js, `stepAway`; a break only asked for is not that) means `e` is not asked: `e` itself, or, for a companion
+// that the same player runs (`ownerOf`), its master, since the question would go to the player who is away. Else null.
+export const setAside = (s, e) => {
+  if (e?.away && !e.away.asked) return e;
+  const to = e?.bond?.to, m = typeof to === 'string' && Object.hasOwn(s?.entities ?? {}, to) ? s.entities[to] : null;
+  return m?.away && !m.away.asked && ownerOf(s, e) === ownerOf(s, m) ? m : null;
+};
+
+// ---------- which recorded answer is a question's ----------
+// A run again reads `RUN.answers` in order, and each question must meet the answer it was given (#2269, DEBT T493). So the creature is judged first, as the first run
+// judged it: a call that cannot be asked takes none. But who can be asked may change while the table waits (`claim`, `release`), so each answer is marked with the
+// trigger of its question (`trigger`; 'dice' for dice): the answer just given belongs to the question the game was waiting on, which the copy `apply` kept still has (FOUND).
+// It is marked at the first look, before the action can stop again and save the list. Returns whether any answer is still to be read.
+function answersLeft() {
+  if (!RUN || RUN.i >= RUN.answers.length) return false;
+  const last = RUN.answers[RUN.answers.length - 1], waited = FOUND?.pending?.ask;
+  if (last.trigger === undefined && waited) last.trigger = waited.kind === 'dice' ? 'dice' : waited.trigger;
+  return true;
+}
+// Where the answer to `t`'s question of `trigger` is among those not yet read, or -1. An unmarked answer is from a game saved by the code before #2269, which gave the
+// next answer to whatever call came: such a game is finished the way it was begun, since its answers were recorded in that order.
+function answerFor(t, trigger) {
+  if (RUN.answers.some((a) => a.trigger === undefined)) return RUN.i;
+  return RUN.answers.findIndex((a, j) => j >= RUN.i && a.reactor === t.id && a.trigger === trigger);
+}
+// Takes and returns the recorded answer for this call. null: answers are still to be read and none is this call's now, so the call did not stop the action when the
+// action was first run, and returns as it did then. undefined: every answer has been read. `can`: whether `t` could be asked now; one that could not reads only the
+// answer next in line (it was asked, and was released or set aside since).
+function recorded(t, trigger, can) {
+  if (!answersLeft()) return undefined;
+  const j = answerFor(t, trigger);
+  if (j < 0 || (j > RUN.i && !can)) return null;      // (past `i`: answers between are of questions this run no longer comes to)
+  RUN.i = j + 1;
+  return RUN.answers[j];
+}
+// A creature set aside is never asked (docs/specs/prompts.md, Q6): an instruction of `ask` reads as `never`, and the DM is told what could have been used. An answer already
+// recorded for it here is still read (a game saved with its question waiting, from before this rule), so that no answer is lost.
+export const notAsked = (s, t, trigger) => {
+  if (!setAside(s, t)) return false;
+  const j = answersLeft() ? answerFor(t, trigger) : -1;
+  return !(j >= 0 && RUN.answers[j].reactor === t.id);
+};
+
 // The answer at this point of the action, { reactor, take, slot? } (`take` null: declined), or
-// null where nobody can be asked (the caller tells the DM, or falls back, and nothing waits): a creature no player controls, or an action that cannot stop (no copy of the game was taken).
+// null where nobody can be asked (the caller tells the DM, or falls back, and nothing waits): a creature no player controls, one set aside (`setAside`), or an action that cannot stop (no copy of the game was taken).
 // Otherwise stops the action to ask. `q` is what the asked player is told; `options` what they may take.
 // `dm` (#1527): the question is put to the DM where no player controls the creature, instead of returning null: a party character nobody has claimed is asked at its own
 // hit so (hitchoices.js `heroOfNobody`; resolve.js `hitStage`). `apply` numbers such a question from `askedDM` and sends it to no player (engine.js), and the DM answers with
@@ -420,37 +464,49 @@ Object.assign(OUTSIDE, { rollFor, contingent, tagged, redraw, asks: asksFor }); 
 // `instructed` (#1635): the question comes of a standing instruction set to `ask` (every caller but one). A party character nobody has claimed is asked only then; where nobody set
 // `ask` (the caster's light of Conjure Celestial, zones.js `lightFor`) it is null for such a hero as it is for any creature no player controls, so nothing waits that `mayAsk` did not expect.
 export function ask(s, t, q, options, dm = false, instructed = true) {
-  if (!instructed && !dm && !ownerOf(s, t)) return null;
-  if (RUN && RUN.i < RUN.answers.length) {
-    const a = RUN.answers[RUN.i++];
+  // A question nobody set `ask` for reads nothing where nobody controls the creature, unless the answer next in line is its own (released while the table waited).
+  if (!instructed && !dm && !ownerOf(s, t) && !(answersLeft() && RUN.answers[RUN.i].reactor === t.id)) return null;
+  // A party character nobody has claimed is asked at every question a claimed hero's player is (#1635, DEBT T278 (2)): its Reaction spells and Opportunity Attack as at its hit. The DM
+  // answers.
+  const can = !!RUN?.canPause && !setAside(s, t) && (dm || !!ownerOf(s, t) || (instructed && heroOfNobody(s, t)));
+  const a = recorded(t, q.trigger, can);
+  if (a) {
     // An answer that does not fit what is asked here (the same state asks the same, so it never
     // should) declines rather than taking something nobody chose.
     const o = a.reactor === t.id && options.find((x) => x.reaction === a.take);
     return o && (a.slot === undefined || o.slots?.includes(a.slot)) ? a : { reactor: t.id, take: null };
   }
-  // A party character nobody has claimed is asked at every question a claimed hero's player is (#1635, DEBT T278 (2)): its Reaction spells and Opportunity Attack as at its hit. The DM
-  // answers. One set aside under `standIn` is played by the DM's auto-play, which must never wait on itself: it returns null, and the caller tells the DM in a note as it did before.
-  const nobody = !ownerOf(s, t) && heroOfNobody(s, t) && !(t.away && !t.away.asked && t.away.how === 'standIn');
-  if ((!dm && !ownerOf(s, t) && !nobody) || !RUN?.canPause) return null;
+  if (a === null || !can) return null;
   throw new Pause({ reactor: t.id, ...q, options });
 }
 // Legendary Resistance (docs/specs/legendary.md, Decision 6): the one question that is asked of the DM for the DM's own creature, because the brief asks
 // for a choice and not a note. As `ask`, but there need be no player who owns the creature: its controller answers (`react`: control), which for a monster
 // is the DM. null where the action cannot stop (no copy was taken); the caller then falls back to its note (Decision 7).
 export function askDM(s, t, q, options) {
-  if (RUN && RUN.i < RUN.answers.length) {
-    const a = RUN.answers[RUN.i++];
+  const a = recorded(t, q.trigger, !!RUN?.canPause);
+  if (a) {
     const o = a.reactor === t.id && options.find((x) => x.reaction === a.take);
     return o ? a : { reactor: t.id, take: null };
   }
-  if (!RUN?.canPause) return null;
+  if (a === null || !RUN?.canPause) return null;
   throw new Pause({ reactor: t.id, ...q, options });
 }
-// A DM's creature whose instruction is to ask: the DM alone is told, and decides by hand.
-export function tellDM(t, r, what, ev) {
-  ev.push({ type: 'manual', actor: t.id, name: r.name, partial: true,
-    text: `${what} ${t.name}'s instruction for ${r.name} is to ask the DM: if it takes it, the DM applies it and marks its Reaction used.` });
+// A creature whose instruction is to ask, where nothing can be asked: the DM alone is told, and decides by hand. A hero, or a hero's companion, not asked because someone is set aside is
+// told as the DM needs it (#2271): who was not asked and why, and what to do by hand. `hit` (resolve.js `reactToHit`): what it would have done to this hit (`would`), what to take back
+// (`undo`), the slot it would have been cast with (`slot`, 0 a free use) and what lasts after (`after`).
+export function tellDM(t, r, what, ev, hit = null) {
+  const aside = asideHero(FOUND, t);      // (the game as the action found it, for a companion's master: nothing an action does sets anyone aside before it asks)
+  let text = `${what} ${t.name}'s instruction for ${r.name} is to ask the DM: if you want it taken, apply it by hand and mark ${t.name}'s Reaction used.`;
+  if (aside) {
+    const why = aside.id === t.id ? `${t.name} is set aside` : `${aside.name}, ${t.name}'s master, is set aside`;
+    const spends = r.kind === 'spell' ? (hit?.slot === 0 ? `a free use of ${r.name}` : hit?.slot ? `a level ${hit.slot} spell slot` : 'a spell slot')
+      : r.on === 'damaged' && (r.reaction?.cut !== undefined || r.reaction?.effects !== undefined) ? `a use of ${r.name}` : null;
+    text = `${what} Nobody was asked about ${r.name}: ${why}.${hit?.would ?? ''} To use it by hand, ${hit?.undo ?? 'apply what it does'}, and count ${spends ? `${spends} and ` : ''}${t.name}'s Reaction as spent.${hit?.after ?? ''}`;
+  }
+  ev.push({ type: 'manual', actor: t.id, name: r.name, partial: true, text });
 }
+// The hero whose being set aside means `t` is not asked (`setAside`): `t`, or its master; a creature a player runs, or a party character nobody has claimed. Else null (the DM's own).
+export const asideHero = (s, t) => { const a = setAside(s, t); return a && (ownerOf(s, a) || heroOfNobody(s, a)) ? a : null; };
 
 // ---------- whether a creature can act ----------
 
