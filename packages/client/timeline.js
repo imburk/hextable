@@ -7,7 +7,10 @@
 // play, the *shown* state stays behind the true state: a creature's hit points, death, place and conditions change when the
 // beat that is about them plays, not when the update arrives. When the queue is empty the shown state is the true state.
 //
-//   const tl = createTimeline({ clock, pace, speed, gridOf, onBeat, onShow, onDone, onIdle })
+//   const tl = createTimeline({ clock, pace, speed, gridOf, timesOf, onBeat, onShow, onDone, onIdle })
+//   timesOf(ev, state)             for an `attack` event: { land, len } when the figure that makes it has hit times (seconds from the clip's start until the blow
+//                                  lands, and the clip's length), else null. What follows the attack then plays at `land`. It is used only while nothing hurries the
+//                                  beats (speed 1, no backlog that is caught up, nothing squeezed into LIMIT): else the update plays exactly as without times.
 //   gridOf(state)                  the grid of the state's map (shared/grid.js `gridOf(state.map)`); its `dist` says whether a
 //                                  target is next to the attacker. Without it distances are hex distances.
 //   tl.push(state, events, meta?)  queue an update. meta: { fresh, instant, flush } (see below), kept for onDone
@@ -18,10 +21,10 @@
 //   tl.setPace(p) / tl.setSpeed(n) 'wait' | 'flow' | 'instant'; 1 or 2 (a player's own speed)
 //   tl.shown()                     the state as the table should be drawn now
 //
-//   onBeat(ev, { update, instant, index })  an event plays now (the log line, the floating text, the camera)
-//   onShow(shownState, events)              the picture should be brought to shownState; events are those that just played
+//   onBeat(ev, { update, instant, index, land })  an event plays now (the log line, the floating text, the camera); land: see timesOf, 0 for every other beat
+//   onShow(shownState, events, land)        the picture should be brought to shownState; events are those that just played; land: a Map of the timed ones to their seconds
 //   onDone(update)                          every beat of an update has played ({ state, events, meta })
-//   onIdle()                                the queue is empty
+//   onIdle(skipped)                         the queue is empty (skipped: because skip() finished it)
 //
 // meta.fresh   a state that is not a continuation (joining, a reset): nothing plays, the state is shown at once
 // meta.instant this update shows at once (a question waiting for an answer must not sit behind queued beats)
@@ -84,19 +87,25 @@ export function durationOf(ev, state, G = HEXES) {
 
 // The beats of one update. Returns { items: [{ ev, at }], total } with `at` in seconds from the start of the update, in order.
 // Events that belong together share a beat: they start together, or the followers start as the lead's strike ends.
-export function planBeats(events, state, G = HEXES) {
+export function planBeats(events, state, G = HEXES, timesOf = null) {
   const slots = [];
+  let timed = false;
   for (let i = 0; i < events.length; i++) {
     const lead = events[i], dur = durationOf(lead, state, G), slot = { dur, fixed: lead.type === 'moved', members: [[lead, 0]] };
+    const times = lead.type === 'attack' ? timesOf?.(lead, state) : null;
+    const len = times?.len ?? 0, land = times && Number.isFinite(times.land) ? Math.max(0, Math.min(times.land, len || times.land)) : null;
+    if (land !== null) { slot.land = land; timed = true; }
+    let tail = 0;
     const follows = lead.type === 'attack' ? AFTER_ATTACK : lead.type === 'cast' ? AFTER_CAST : null;
     if (follows) {
-      let tail = 0;
       while (i + 1 < events.length && follows.has(events[i + 1].type)) {
         const f = events[++i];
-        slot.members.push([f, dur]); tail = Math.max(tail, durationOf(f, state, G));
+        slot.members.push([f, land ?? dur]); tail = Math.max(tail, durationOf(f, state, G));
       }
       slot.dur = dur + tail;
     }
+    // A timed attack is never shorter than without its times (its clip is not cut sooner) and never longer than its clip, unless the old length already was.
+    if (land !== null) slot.dur = Math.max(dur + tail, land, Math.min(land + tail, len));
     // The party walking in lockstep (#1262): consecutive one-cell `moved` events with the same `tick` are the same cell of a walk taken by the leader and its followers, and play together in one slot.
     if (lead.type === 'moved' && !lead.forced && typeof lead.tick === 'number') {
       while (i + 1 < events.length && events[i + 1].type === 'moved' && !events[i + 1].forced && events[i + 1].tick === lead.tick) {
@@ -111,10 +120,10 @@ export function planBeats(events, state, G = HEXES) {
   let t = 0;
   for (const s of slots) {
     const f = s.fixed ? 1 : k;
-    for (const [ev, off] of s.members) items.push({ ev, at: t + off * f });
+    for (const [ev, off] of s.members) items.push({ ev, at: t + off * f, ...(s.land !== undefined && ev === s.members[0][0] ? { land: s.land * f } : {}) });
     t += s.dur * f;
   }
-  return { items, total: t };
+  return { items, total: t, ...(timed ? { timed, scalable } : {}) };
 }
 
 // ---------- the shown state ----------
@@ -137,9 +146,9 @@ const aboutOf = (ev) => {
   }
 };
 
-export function createTimeline({ clock = () => Date.now() / 1000, pace = 'wait', speed = 1, gridOf = () => HEXES, onBeat, onShow, onDone, onIdle } = {}) {
+export function createTimeline({ clock = () => Date.now() / 1000, pace = 'wait', speed = 1, gridOf = () => HEXES, timesOf = null, onBeat, onShow, onDone, onIdle } = {}) {
   let queue = [], cur = null, last = clock(), serial = 0, dirty = false, lastAfter = null, lastState = null, waiters = [];
-  let fired = [];
+  let fired = [], lands = new Map(), rushing = false, hurried = false;       // rushing: beats finished at once (a skip, a flush); hurried: playing at double speed
 
   const backlog = () => (cur ? cur.total - cur.local : 0) + queue.reduce((n, u) => n + u.total, 0);
 
@@ -174,7 +183,9 @@ export function createTimeline({ clock = () => Date.now() / 1000, pace = 'wait',
       if (ev.type === 'placed' && ev.to) n.pos = { ...(u.after[who]?.pos ?? {}), ...ev.to };
     }
     fired.push(ev);
-    onBeat?.(ev, { update: u, instant: u.instant, index: u.items.indexOf(it) });
+    const land = rushing || hurried || u.instant ? 0 : it.land ?? 0;
+    if (land > 0) lands.set(ev, land);
+    onBeat?.(ev, { update: u, instant: u.instant, index: u.items.indexOf(it), land });
   }
 
   const finish = (u) => {
@@ -184,22 +195,24 @@ export function createTimeline({ clock = () => Date.now() / 1000, pace = 'wait',
   };
 
   function show() {
-    const evs = fired; fired = [];
+    const evs = fired, land = lands; fired = []; lands = new Map();
     if (!evs.length && !dirty) return;
     dirty = false;
-    onShow?.(cur ? materialize(cur) : lastState, evs);
+    onShow?.(cur ? materialize(cur) : lastState, evs, land);
   }
 
-  function idle() {
+  function idle(skipped = false) {
     const w = waiters; waiters = [];
-    onIdle?.();
+    onIdle?.(skipped);
     for (const r of w) r();
   }
 
   // Everything that is queued, shown at once, in order.
   function flushAll(keepLast = false) {
+    rushing = true;
     if (cur) finish(cur);
     while (queue.length > (keepLast ? 1 : 0)) finish(queue.shift());
+    rushing = false;
   }
 
   function advance(dt) {
@@ -220,7 +233,9 @@ export function createTimeline({ clock = () => Date.now() / 1000, pace = 'wait',
   function run(dt) {
     const had = !!(cur || queue.length);
     if (backlog() > SKIP_ALL) flushAll(true);                  // far behind: only the newest update plays
-    advance(dt * speed * (backlog() > CATCH_UP ? 2 : 1));
+    const fast = backlog() > CATCH_UP ? 2 : 1;
+    hurried = speed * fast > 1;
+    advance(dt * speed * fast);
     show();
     if (had && !cur && !queue.length) idle();
   }
@@ -228,7 +243,12 @@ export function createTimeline({ clock = () => Date.now() / 1000, pace = 'wait',
   const tl = {
     push(state, events = [], meta = {}) {
       const after = snapOf(state), instant = pace === 'instant' || !!meta.fresh || !!meta.instant;
-      const plan = instant ? { items: (events ?? []).map((ev) => ({ ev, at: 0 })), total: 0 } : planBeats(events ?? [], state, gridOf(state) ?? HEXES);
+      let plan = instant ? { items: (events ?? []).map((ev) => ({ ev, at: 0 })), total: 0 } : planBeats(events ?? [], state, gridOf(state) ?? HEXES);
+      // Hit times, only where nothing hurries the beats already: nothing may wait longer for them.
+      if (!instant && timesOf && speed === 1 && backlog() + plan.total <= CATCH_UP) {
+        const t = planBeats(events ?? [], state, gridOf(state) ?? HEXES, timesOf);
+        if (t.timed && t.scalable <= LIMIT) plan = t;
+      }
       const u = { id: ++serial, state, events, meta, instant, before: meta.fresh ? null : lastAfter, after, now: {}, items: plan.items.map((it) => ({ ...it, done: false })), total: plan.total, local: 0 };
       lastAfter = after;
       if (pace === 'instant' || meta.fresh || meta.flush) flushAll();
@@ -242,7 +262,7 @@ export function createTimeline({ clock = () => Date.now() / 1000, pace = 'wait',
       last = now;
       if (cur || queue.length) run(dt);
     },
-    skip() { if (!cur && !queue.length) return false; flushAll(); show(); idle(); return true; },
+    skip() { if (!cur && !queue.length) return false; flushAll(); show(); idle(true); return true; },
     busy: () => !!(cur || queue.length),
     whenIdle: () => (cur || queue.length ? new Promise((r) => waiters.push(r)) : Promise.resolve()),
     setPace(p) { if (p in RANK) { pace = p; if (p === 'instant') tl.skip(); } },

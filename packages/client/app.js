@@ -350,17 +350,18 @@ const TL = createTimeline({
   clock: () => performance.now() / 1000,
   pace: pace(),
   gridOf: (st) => gridOf(st?.map),
+  timesOf: (ev, st) => (reducedMotion() ? null : R.attackTimes?.(ev, st) ?? null),       // #2245: a model pack's hit times; with reduced motion nothing waits for one
   onBeat: (ev, ctx) => beat(ev, ctx),
-  onShow: (state, events) => {
+  onShow: (state, events, land) => {
     if (!S) return;
     const shown = shownState(state);
-    R.setState(shown, events, { instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
+    R.setState(shown, events, { land, instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
     // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
     if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) R.focus(partyFocus(shown), true);
   },
   // The first look at a table is at the player's hero; a player with none yet (they have still to pick) is shown the party, never the bare map's middle (#1737).
   onDone: (u) => { if (S && u.meta.first) lookWhenDrawn(selId || partyFocus(S)); },
-  onIdle: () => { R.settle(); idled(); },        // whatever the renderer is still easing (a door, a fall) is brought to its end state
+  onIdle: (skipped) => { if (skipped) R.unwait?.(); R.settle(); idled(); },        // whatever the renderer is still easing (a door, a fall) is brought to its end state
 });
 setInterval(() => TL.tick(), 33);
 // A player who goes quiet becomes lost in the DM's tracker with no message to say so (linkquality.js, seenState): look now and then.
@@ -1266,7 +1267,7 @@ function beat(ev, ctx) {
   const f = floatOf(ev);
   if (f) {
     if (floatRun.id !== ctx.update.id) floatRun = { id: ctx.update.id, n: 0 };
-    R.floater(f[0], f[1], f[2], floatDelay(floatFree, f[0], performance.now() / 1000, ctx.instant ? floatRun.n++ * 0.28 : 0));       // #2084: two numbers over one creature do not overlap
+    R.floater(f[0], f[1], f[2], floatDelay(floatFree, f[0], performance.now() / 1000, ctx.instant ? floatRun.n++ * 0.28 : ctx.land ?? 0), ctx.land ?? 0);       // #2084: two numbers over one creature do not overlap; #2245: "Miss" and "Critical!" wait for the blow
   }
   // A commanded creature's turn is its player's (A2): say so, and hand the card to them. `commandedTurn` is sent to that player alone.
   // A foe the party's caster holds by a Dominate spell (#1703): the prompt may come before the view marks it theirs (`commanded`), so it is said and the creature selected either way.
