@@ -1303,6 +1303,21 @@ change. What was settled where the spec was silent, or where the game has moved 
 - **Shapes:** arrived is a half-height fill (so it differs from "signed here" without colour), not reached is a flat line along the foot, and the notch is a point under the bar.
   The legend under the bar names each kind that is there with its levels, without a tap. Details (each block) is for the owner; at a table the summary alone is for everyone (P8).
 
+## Build notes: P4's coins and P5, the offer on the server (#2260)
+
+- **Where the offer lives.** On the member who made it (`m.offer = { file, history, allow }`), saved with the table, not in the game state, so no view, patch or
+  export holds it. A waiting member who disconnects withdraws it with their seat request. The engine's own `offer` action (#757) is left as it was.
+- **"Three stored"** (review point 8) is read as three unanswered offers at a table.
+- **The messages** are in `packages/server/README.md`. The DM's answer is a message of the same name, `offerResult`. A lobby frame that only the offers changed
+  is sent to the DM alone.
+- **The owner's report** leaves out table rules and the level range, the history tick, what the DM may do, and anything read from the table's own entry.
+- **Homebrew.** Each carried piece has its reading and its Allow or Deny (deny by default). A missing homebrew thing is taken off or stood in for without the DM
+  choosing it. A table's homebrew monsters are never counted as held, so a report does not tell that one exists.
+- **Admit** takes `coins` (the purse) and `standIns` (told to the DM by a `manual` note). The server's `admit` sends `ack: true` once `playingCopy` has passed.
+- **Not built:** letting an allowed piece in (the guest store; admitting with one allowed is refused); the verdict and the stand-in count in the `joined` entry
+  (`chars.js` still writes `from: 'none'`, `adjusted: 0`, and the arriving file's blocks are not carried on); the file's `parked` and the stand-in mark in the
+  sheet header; `take`; `takeaway` (P9); fork and raise; the DM's trust list; the client (P8).
+
 ## Adventure modules
 
 An adventure module presets `characters`, `level` and `takeaway` and offers its pregens as the DM's stable: see [adventure-module.md](adventure-module.md) (Decision 3, and item 5 of "Where this spec changes or meets existing specs").

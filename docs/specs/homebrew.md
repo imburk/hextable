@@ -1756,7 +1756,7 @@ re-exports the old names, so no import moved.
   Allow. A "version" difference carries the reading of the table's own entry. `guestPacks(file, table, allow)` judges the bundle again and returns one pack
   document per pack id of the allowed pieces, with the companions' ids named apart. Deny is what `allow` does not tick: `playingCopy` then takes the piece off
   or stands in for it, and parks its name.
-- **Not built, so no table lets a piece in yet.** The offer and its messages (portable-characters P5) and the review screen with its Deny, Allow and "Allow
+- **Not built, so no table lets a piece in yet.** The offer and its messages are built (#2260: the reading and Allow or Deny are kept in the review). The review screen with its Deny, Allow and "Allow
   all" (P8, `reviewchar.js`), both #757; the guest store on the table record, with its ceiling and its removal with the character; a companion kept out of the
   DM's lists and `spawn`. The store must also settle that a table's own pack and a guest pack of one id cannot both go into one overlay (`overlayOf` refuses
   "on the table twice"), and that a guest pack must not count among the DM's four.
