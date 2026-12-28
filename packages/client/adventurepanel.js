@@ -570,10 +570,11 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   // ---- sending: one action at a time, each after the beats of the one before have played ----
   function go(actions) {
     const todo = actions.filter(Boolean);
-    if (!todo.length) return;
-    if (queue.length || busy()) return void toast('One moment, the last step is still playing.', true);   // the tap is not lost silently
+    if (!todo.length) return false;
+    if (queue.length || busy()) { toast('One moment, the last step is still playing.', true); return false; }   // the tap is not lost silently
     queue = todo;
     next();
+    return true;
   }
   function next() {
     clearTimeout(pump);
@@ -749,6 +750,17 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   card.id = 'ap-ask'; card.className = 'ap-ask'; card.hidden = true; card.setAttribute('role', 'group'); card.setAttribute('aria-label', 'A staged fight');
   (mount.ownerDocument?.body ?? document.body).appendChild(card);
   function drawAsk() {
+    const f = followNow();
+    if (f) {
+      // #2248: the next step after Open, where the DM is looking. The card is the DM's alone, so the players hear the text only when it is read.
+      const key = `scene|${f.from}|${f.read}|${f.ending}`;
+      const html = `<p>Scene open: ${esc(S.scene.title)}</p><div class="row">${f.read ? '' : btn('Read aloud', 'data-do="after-aloud"')}${btn(f.ending ? 'Tap again to end it' : 'End the scene', 'data-do="after-end"', 'quiet')}${btn(f.read ? 'Keep it open' : 'Not now', 'data-do="after-no"', 'quiet')}</div>`;
+      if (card.dataset.key !== key || card.hidden) { card.innerHTML = html; card.dataset.key = key; }
+      card.setAttribute('aria-label', 'The open scene');
+      card.hidden = false;
+      return;
+    }
+    card.setAttribute('aria-label', 'A staged fight');
     const a = isDM() && !quiet() ? watch.asks[0] : null, w = isDM() && !a ? watch.waits : [];
     if (!a && !w.length) { if (!card.hidden) { card.hidden = true; card.innerHTML = ''; delete card.dataset.key; } return; }
     // #2022 (P3): one card for a place: the fight staged there, and what else there is not used yet ("Found here: …" with Show to…, "A scene here: …" with Open).
@@ -763,8 +775,34 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     if (card.dataset.key !== key || card.hidden) { card.innerHTML = html; card.dataset.key = key; }
     card.hidden = false;
   }
+  // #2248: a scene of a module the DM has just opened, when it has text to read: `from` names it, `seen` says it has been on (the steps of Open take a moment to land, at a table longer).
+  let follow = null;
+  function opened(alias, sc) {
+    follow = String(sc?.readAloud ?? '').trim() ? { alias, id: sc.id, from: `${alias}/${sc.id}`, seen: false, read: false, ending: false } : null;
+    drawAsk();
+  }
+  // Read aloud, on the card or on the scene's row: the scene's own text, as the narrator.
+  function readScene(alias, sc) {
+    if (!go(sayActions(sc?.readAloud))) return;
+    if (follow?.from === `${alias}/${sc.id}`) { follow.read = true; drawAsk(); }
+  }
+  function followNow() {
+    if (!follow || !S || !isDM() || quiet()) return null;
+    if (S.scene?.from === follow.from && S.scene.open) { follow.seen = true; return follow; }
+    if (follow.seen) follow = null;                 // ended, set aside or changed for another
+    return null;
+  }
   card.addEventListener('click', (ev) => {
     const b = ev.target.closest('button[data-do]'), a = watch.asks[0];
+    if (b && isDM() && S && b.dataset.do.startsWith('after-')) {
+      const f = followNow();
+      if (!f) return drawAsk();
+      if (b.dataset.do === 'after-aloud') return readScene(f.alias, find(f.alias, `scenes/${f.id}`).it);
+      if (b.dataset.do === 'after-no') follow = null;
+      else if (!f.ending) f.ending = true;                 // ending takes a second tap, as on the scene's own screen
+      else if (go([{ type: 'endScene' }])) follow = null;
+      return drawAsk();
+    }
     if (b && isDM() && S && !a && watch.waits.length) {              // the foes a fight began without (#1814)
       if (b.dataset.do === 'wait-no') { for (const g of watch.waits) watch.waived.add(g.key); watch.waits = []; return drawAsk(); }
       if (b.dataset.do === 'wait-end') return go([{ type: 'endEncounter' }]);
@@ -778,7 +816,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     if (b.dataset.do === 'ask-open' || b.dataset.do === 'handout') {
       const row = b.closest('[data-k]'), { sec, it, m } = find(row.dataset.alias, row.dataset.k);
       if (!it) return;
-      if (sec === 'scenes') return go(sceneSteps(row.dataset.alias, it, itemsOf(m, rec(row.dataset.alias), 'npcs'), S.scene));
+      if (sec === 'scenes') { if (go(sceneSteps(row.dataset.alias, it, itemsOf(m, rec(row.dataset.alias), 'npcs'), S.scene))) opened(row.dataset.alias, it); return; }
       return go([handoutSteps(row.dataset.alias, it, S.handouts, null).make]);
     }
     const fights = watch.asks.filter((x) => x.placeKey === a.placeKey && !x.found);       // one fight of all that is staged in the place
@@ -876,9 +914,9 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
         return step ? go([step]) : void toast('The fight is too spread out to start from here. Use Call for initiative.', true);
       }
       case 'fight-cancel': ui.asking = null; return render(true);
-      case 'aloud': return go(sayActions(it?.readAloud));
+      case 'aloud': return sec === 'scenes' ? readScene(alias, it) : go(sayActions(it?.readAloud));
       case 'notehandout': return go([{ type: 'handout', handout: { title: String(it?.title ?? 'A note').slice(0, 80), text: String(it?.readAloud ?? '').slice(0, 2000) } }]);
-      case 'sceneopen': return go(sceneSteps(alias, it, itemsOf(m, r, 'npcs'), S.scene));
+      case 'sceneopen': if (go(sceneSteps(alias, it, itemsOf(m, r, 'npcs'), S.scene))) opened(alias, it); return;
       case 'sceneprep': return go(prepareSteps(alias, it, itemsOf(m, r, 'npcs'), S.scene));
       case 'npc': return go([npcStep(it)]);
       case 'handout': return go([handoutSteps(alias, it, S.handouts, null).make]);
