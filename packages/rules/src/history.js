@@ -110,6 +110,8 @@ const wholeGoods = (k, a, b) => ({ p: [k], ...(b === undefined ? { d: 1 } : { v:
 // { p, o: keys } (put an object's keys back in this order). Objects are followed key by key and
 // arrays of the same length item by item; anything else is replaced whole. Values come from `b`,
 // which is always a private copy here. The timeline at the top is left to the caller.
+// A field that was `undefined` in `b` was not there (#2242): it is written as a delete, since JSON would drop a `v: undefined` and leave a step that cannot be read back.
+const put = (p, v) => (v === undefined ? { p, d: 1 } : { p, v });
 function changes(a, b, path = [], ops = []) {
   if (isObj(a) && isObj(b)) {
     const ka = Object.keys(a), kb = Object.keys(b);
@@ -117,7 +119,7 @@ function changes(a, b, path = [], ops = []) {
       if (!path.length && k === 'timeline') continue;
       if (!path.length && k === 'todo') { if (!Object.hasOwn(a, k) || !same(plain(a[k]), plain(b[k]))) ops.push(trayOp(a[k], b[k])); continue; }
       if (!path.length && k === 'offers' && Array.isArray(a[k]) && Array.isArray(b[k]) && !same(a[k], b[k])) { const by = offerOps(a[k], b[k]); if (by) { ops.push(...by); continue; } }
-      if (!Object.hasOwn(a, k)) ops.push(isGoods(path, k) ? wholeGoods(k, undefined, b[k]) : { p: [...path, k], v: b[k] });
+      if (!Object.hasOwn(a, k)) ops.push(isGoods(path, k) ? wholeGoods(k, undefined, b[k]) : put([...path, k], b[k]));
       // The market packs (`markets`) are an atom: put back whole, never edited item by item, since `mark()` and the pins share the list
       // with the state by reference and nothing may change it in place (docs/specs/shops.md, build notes P3).
       else if (!same(a[k], b[k])) { if (isGoods(path, k) && (k === 'markets' || a[k]?.length !== b[k]?.length)) ops.push(wholeGoods(k, a[k], b[k])); else changes(a[k], b[k], [...path, k], ops); }
@@ -127,7 +129,7 @@ function changes(a, b, path = [], ops = []) {
     if (after.some((k, i) => k !== kb[i])) ops.push({ p: path, o: kb });
   } else if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) {
     for (let i = 0; i < a.length; i++) if (!same(a[i], b[i])) changes(a[i], b[i], [...path, i], ops);
-  } else ops.push({ p: path, v: b });
+  } else ops.push(put(path, b));
   return ops;
 }
 
@@ -231,6 +233,9 @@ const isStep = (s) => isObj(s) && typeof s.label === 'string' && (s.shown === nu
     && ('d' in o || 'o' in o || 'v' in o || 'k' in o) && offerShape(o) && (!('had' in o) || (o.p.length === 1 && Object.hasOwn(GOODS, o.p[0]) && Array.isArray(o.had) && o.had.every((id) => typeof id === 'string') && ('d' in o || Array.isArray(o.v) || o.v === null))) && (!('k' in o) || (o.p.length === 1 && o.p[0] === 'todo' && isObj(o.k) && Array.isArray(o.k.from) && o.k.from.every(Number.isInteger) && (o.k.to === null || isObj(o.k.to)) && (!('by' in o.k) || (Array.isArray(o.k.by) && o.k.by.every((e) => isObj(e) && Number.isInteger(e.n) && typeof e.k === 'string' && Number.isInteger(e.d))))))
     && (!('o' in o) || (Array.isArray(o.o) && o.o.every((k) => typeof k === 'string' && !BAD_KEY.has(k)))))
   && splicesOf(s.tl).length > 0 && splicesOf(s.tl).every((t) => isObj(t) && Number.isInteger(t.at) && t.at >= 0 && Number.isInteger(t.remove) && t.remove >= 0 && Array.isArray(t.insert));
+// A file written before #2242 may hold `{ p }` alone for a field that was not there (`v: undefined`, dropped by JSON): read as the delete it means. Nothing else is mended.
+const dropped = (o) => isObj(o) && Object.keys(o).length === 1 && Array.isArray(o.p) && typeof o.p.at(-1) === 'string';
+const mended = (s) => (isObj(s) && Array.isArray(s.ops) && s.ops.some(dropped) ? { ...s, ops: s.ops.map((o) => (dropped(o) ? { p: o.p, d: 1 } : o)) } : s);
 const rebuild = (s) => { const step = { label: s.label, shown: s.shown, ops: s.ops, tl: Array.isArray(s.tl) ? s.tl.map((t) => ({ at: t.at, remove: t.remove, insert: t.insert })) : { at: s.tl.at, remove: s.tl.remove, insert: s.tl.insert } }; if (s.q === 1) step.q = 1; if (s.h === 1) step.h = 1; if (s.ref !== undefined) step.ref = s.ref; step.bytes = JSON.stringify(step).length; return step; };
 
 // Pins (docs/specs/table-ui.md, Decision 1): a whole copy of the state, as mark() takes it, from just
@@ -438,10 +443,11 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     restore(data) {
       undos = []; redos = []; pins = { fight: null, rest: null }; tray = null; outside = []; reg = null;
       if (!isObj(data) || (data.v !== 1 && data.v !== 2) || !Array.isArray(data.undos) || !Array.isArray(data.redos)) return false;
-      if (![...data.undos, ...data.redos].every(isStep)) return false;
+      const read = { undos: data.undos.map(mended), redos: data.redos.map(mended) };
+      if (![...read.undos, ...read.redos].every(isStep)) return false;
       const saved = data.v === 2 && isObj(data.pins) ? data.pins : {};
       if (PIN_KINDS.some((k) => saved[k] !== undefined && saved[k] !== null && !isPin(saved[k]))) return false;
-      undos = data.undos.map(rebuild); redos = data.redos.map(rebuild);
+      undos = read.undos.map(rebuild); redos = read.redos.map(rebuild);
       const t = data.v === 2 ? data.todo : null;                  // what the history read of the tray; one that is damaged is not kept (the history then finds no card made outside it)
       if (isObj(t) && [t.tray, t.outside].every((l) => Array.isArray(l) && l.every(Number.isInteger))) {
         tray = [...t.tray]; outside = [...t.outside];

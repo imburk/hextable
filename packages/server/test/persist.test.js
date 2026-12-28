@@ -54,3 +54,24 @@ test("the undo history is written beside the table and used after a restart; a c
     await s.stop();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// #2242: undoing the giving of an item left a step whose dropped key made the whole saved history unreadable.
+test("undo of a given item does not cost the undo history at a restart: undo and redo come back", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hextable-persist-"));
+  try {
+    let s = await start(dir);
+    const got = await talk(s.port, [{ t: "host", name: "Dana" }, { t: "act", action: { type: "chronicle", title: "One" } },
+      { t: "act", action: { type: "give", actor: "fighter", item: "ring-of-protection" } }, { t: "undo" }],
+    (g) => g.some((m) => m.t === "undoable" && m.redo.length === 1));
+    const { code, token } = got.find((m) => m.t === "welcome");
+    const was = got.findLast((m) => m.t === "undoable");
+    await s.stop();
+
+    s = await start(dir);
+    const back = await talk(s.port, [{ t: "resume", code, token }, { t: "redo" }],
+      (g) => g.some((m) => m.t === "undoable" && m.undo.length === 2));
+    const first = back.find((m) => m.t === "undoable");
+    assert.deepEqual([first.undo, first.redo], [was.undo, was.redo]);
+    await s.stop();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
