@@ -15,6 +15,7 @@ import { decorateLine, initSpellCards } from './spellcard.js';
 import { esc } from './esc.js';
 import { properName } from './shared/walls.js';
 import { rolledHTML } from './dicein.js';
+import { MAX_DICE } from './dice.js';
 
 export const CHIPS = [['combat', 'Fights'], ['explore', 'Exploring'], ['loot', 'Loot and trades'], ['talk', 'Talk'], ['dm', 'DM only'], ['outside', 'Rolled outside']];       // `outside` is no kind: it is a mark a line carries (outside dice)
 const FILTER = 'hextable.logFilter';
@@ -372,10 +373,15 @@ export function html(groups, { line, isOpen, filtered = false }) {
   }).join('');
 }
 
+// One line of the list as the game draws it, in the main window and in a pop-out: a roll's line ends with small glyphs of the faces this viewer was sent.
+const glyphs = (dice) => ` <span class="dgs">${dice.slice(0, MAX_DICE).map((d) => `<span class="dg${d.drop ? ' drop' : ''}${d.neg ? ' neg' : ''}" data-s="${d.sides}" title="d${d.sides}">${d.value}</span>`).join('')}</span>`;
+export const lineHTML = (e, inFight) => `<li class="lg-line ${esc(e.cls)}" data-ln="${lineId(e)}" data-kind="${placed(e.kind, inFight)}">${esc(e.text)}${e.dice ? glyphs(e.dice) : ''}${rolledHTML(e.outside)}</li>`;
+
 // ---- the page ----
 // #2025: is the reader at the newest line? `bottom` is the list's lower edge and `view` the lower edge of what shows, both in the same space; a little slack counts as at it.
 export const atNewest = (bottom, view, slack = 60) => !(bottom - view > slack);
-// ctx: { root (#log), list (#log-list), prefs, isDM(), nameOf(id), clockText(min), line(entry, inFight), outside() (are outside dice on), ask(fightId) }
+// ctx: { root (#log), list (#log-list), prefs, isDM(), nameOf(id), clockText(min), line(entry, inFight), outside() (are outside dice on), ask(fightId), changed?() (the log
+// holds something new: a pop-out's copy is stale) }
 export function initLogView(ctx) {
   initSpellCards();
   let m = createLog();
@@ -414,6 +420,9 @@ export function initLogView(ctx) {
       was = h;
     }).observe(ctx.list);
   }
+  const changed = () => ctx.changed?.();
+  // Opening a fight whose blow-by-blow was never sent asks for it: from this list, or from a pop-out's through its owner.
+  function want(b) { if (b?.type === 'fight' && !b.loaded && !b.loading) { b.loading = true; ctx.ask(b.fight); render(); changed(); } }
   function drawChips() {
     const dm = ctx.isDM(), f = new Set(chosenNow());
     chips.innerHTML = CHIPS.filter(([k]) => (dm || k !== 'dm') && offered(k)).map(([k, label]) => `<button type="button" class="lg-chip" data-kind="${k}" aria-pressed="${f.has(k)}">${label}</button>`).join('');
@@ -441,7 +450,7 @@ export function initLogView(ctx) {
     const d = ev.target; if (!(d instanceof HTMLDetailsElement) || !d.dataset.b) return;
     const id = Number(d.dataset.b), b = m.blocks.find((x) => x.id === id); if (!b) return;
     open.set(id, d.open);
-    if (d.open && b.type === 'fight' && !b.loaded && !b.loading) { b.loading = true; ctx.ask(b.fight); render(); }
+    if (d.open) want(b);
   }, true);
 
   // The log opened at one entry (the last-thing line's chevron): its block opens, a filter that hides it is cleared, the line is scrolled to the middle and marked for a moment.
@@ -460,12 +469,16 @@ export function initLogView(ctx) {
     return true;
   }
   return {
-    reset() { m = createLog(); open.clear(); here = null; follow = true; },
-    add: (ev, line, clock) => { const e = add(m, ev, line, m.cursor, { clock }); render(); return e; },
+    reset() { m = createLog(); open.clear(); here = null; follow = true; changed(); },
+    add: (ev, line, clock) => { const e = add(m, ev, line, m.cursor, { clock }); render(); changed(); return e; },
     reveal,
-    seed: (pairs, loaded) => { seed(m, pairs, loaded); render(true); },
-    merge: (pairs) => { merge(m, pairs); render(); },
-    record: (id, pairs, cut) => { if (record(m, id, pairs, cut)) render(); },
+    seed: (pairs, loaded) => { seed(m, pairs, loaded); render(true); changed(); },
+    merge: (pairs) => { merge(m, pairs); render(); changed(); },
+    record: (id, pairs, cut) => { if (record(m, id, pairs, cut)) { render(); changed(); } },
+    open: (fight) => want(m.byFight.get(fight)),
+    // What a pop-out is sent, and how it takes it: the blocks and the fights, which is all `view` reads. What the reader of that window opened stays open.
+    shared: () => ({ blocks: m.blocks, fights: m.fights }),
+    load(next) { m = { ...createLog(), blocks: next?.blocks ?? [], fights: next?.fights ?? new Map() }; m.byFight = new Map(m.blocks.filter((b) => b.type === 'fight').map((b) => [b.fight, b])); render(); },
     render,
     get model() { return m; },
   };

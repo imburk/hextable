@@ -913,3 +913,25 @@ test('#2253: a Begin shows the DM the scene\'s card; another game taken up in th
   other.sync();
   assert.doesNotMatch(other.card(), /Scene open/);
 });
+
+test('the stable (A13): the heroes of every active module, none of a retired or missing one; what a tap sends is what the table fills and the engine takes', () => {
+  const sheet = (name) => ({ ...structuredClone(PREGEN_SHEETS.fighter), name });
+  const rec = (alias, extra = {}) => ({ alias, id: alias, title: `The ${alias}`, version: 1, status: 'added', begun: null, staged: {}, delta: { maps: {}, prep: {} }, ...extra });
+  const mod = (...names) => ({ manifest: {}, data: { pregens: names.map((n) => ({ id: n.toLowerCase(), sheet: sheet(n) })) } });
+  const copies = new Map([['mill', mod('Brannoch', 'Isolt')], ['chapel', mod('Oda')], ['cave', mod('Pell')], ['gone', mod('Quin')]]);
+  const s = { campaign: { order: ['mill', 'chapel', 'cave', 'gone'], modules: { mill: rec('mill'), chapel: rec('chapel', { status: 'begun', begun: 0 }), cave: rec('cave', { status: 'retired' }), gone: rec('gone', { missing: true }) } },
+    entities: { pc1: { kind: 'pc', side: 'party', name: 'Isolt', level: 1 }, pc2: { kind: 'pc', side: 'party', name: 'Oda', dead: true } } };
+  const got = P.stableOf(s, copies);
+  assert.deepEqual(got.map((h) => [h.key, h.name, h.inParty, h.title]), [['mill/brannoch', 'Brannoch', false, 'The mill'], ['mill/isolt', 'Isolt', true, 'The mill'], ['chapel/oda', 'Oda', false, 'The chapel']]);
+  assert.match(got[0].what, /^level 1 /);
+  s.parked = { old: { entities: { pc3: { kind: 'pc', side: 'party', name: 'Brannoch' }, pc4: { kind: 'pc', side: 'party', name: 'Oda', dead: true } } } };
+  assert.deepEqual(P.stableOf(s, copies).map((h) => h.inParty), [true, true, false], 'one left behind in a parked place is still in play');
+  assert.deepEqual(P.heroStep('mill/brannoch'), { type: 'addCharacter', stable: 'mill/brannoch' });
+  assert.deepEqual(P.heroStep('mill/brannoch', { id: 'u1', name: 'Pia' }), { type: 'addCharacter', stable: 'mill/brannoch', user: 'u1', userName: 'Pia' });
+  const state = startAdventure({ manifest: read.manifest, data: read.data }, 3, { hash });
+  state.campaign.modules['flooded-mill'] ??= moduleRecord('flooded-mill', { manifest: read.manifest, data: read.data }, hash);
+  const mine = { manifest: read.manifest, data: { ...read.data, pregens: [{ id: 'brannoch', sheet: sheet('Brannoch') }] } };
+  const res = apply(state, fillStage(state, { 'flooded-mill': mine }, P.heroStep('flooded-mill/brannoch')), DM);
+  assert.ok(res.ok, res.error);
+  assert.ok(P.stableOf(state, new Map([['flooded-mill', mine]]))[0].inParty);
+});

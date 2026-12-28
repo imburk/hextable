@@ -264,7 +264,7 @@ async function pass(browser, url, label, opts) {
       run.watch(host, ' (table)');
       const sent = [];
       host.on('request', (r) => { if (/\/adventure\//.test(r.url())) sent.push(r.method()); });
-      const rules = await zipOf('rules-mill', 'The Rules Mill', { settings: { cover: 'on', conclusion: 'auto' } });
+      const rules = await zipOf('rules-mill', 'The Rules Mill', { settings: { cover: 'on', conclusion: 'auto', level: 1 } });
       const T = (fn, arg) => host.evaluate(`(${fn})(window.hextable.state, ${JSON.stringify(arg ?? null)})`);
       await run.do('the DM hosts a table and finds Add a module among the table controls', async () => {
         await open(host, url);
@@ -306,10 +306,12 @@ async function pass(browser, url, label, opts) {
         if ((await T((st) => st.settings.conclusion)) === 'auto') throw new Error('the setting was already auto');
         if (await host.isChecked('#mi-settings')) throw new Error('settings are ticked in a game with a party');
         await reachable('the settings choice', host);
+        const admit = await text(host, '#mi-admit');       // A13: what the level range does, beside the tick
+        if (!/who come later are admitted for level 1.*Nobody already in the party is changed/.test(admit)) throw new Error(`the admission warning: ${admit}`);
         await host.check('#mi-settings');
         await (touch ? host.tap('#mi-go') : host.click('#mi-go'));
         await finished(host);
-        await wait(host, () => window.hextable.state.settings.conclusion === 'auto' && window.hextable.state.campaign.modules['rules-mill'], null, 10000);
+        await wait(host, () => window.hextable.state.settings.conclusion === 'auto' && window.hextable.state.settings.level?.max === 1 && window.hextable.state.campaign.modules['rules-mill'], null, 10000);
         await (touch ? host.tap('#mi-done') : host.click('#mi-done')); await waitShown(host, '#modimport', false);
       });
       await sleep(100);
@@ -808,6 +810,28 @@ async function nightPass(browser, url, label, opts) {
         await wait(dm, (i) => !!window.hextable.state.entities[i].owner, id, 10000);
         if (await ph.evaluate(() => JSON.stringify(window.hextable.state).includes('Left behind'))) throw new Error('the phone was sent the DM\'s note');
         if (process.env.SMOKE_TAPS) console.log(`adventure night (${tag}): ${taps} taps from Host to a phone playing a hero (the DM's menu path excluded)`);
+      });
+      // A13: the module's heroes are the DM's stable. One is taken out of play and given back to the phone's player from where the DM adds a character.
+      await run.do('the DM gives a stable hero to the phone\'s player from Creatures, Characters; the Adventure box lists the same heroes', async () => {
+        const isolt = await dm.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.name === 'Isolt').id);
+        await dm.evaluate((id) => window.hextable.act({ type: 'remove', actor: id }), isolt);
+        await wait(dm, (id) => !window.hextable.state.entities[id], isolt, 10000);
+        await calmed();
+        await openMenu(dm, ['dm', 'scenes']); await waitShown(dm, '#ap-shown');
+        await tap(dm, '#ap-shown .ap-tab[data-part="heroes"]');
+        await wait(dm, () => document.querySelectorAll('#ap-part .ap-hero').length === 2 && document.querySelector('#ap-part .ap-hero [data-do="hero"]'), null, 10000);
+        await openMenu(dm, ['dm', 'creatures']);
+        await tap(dm, '#dm-fold-qe'); await waitShown(dm, '#dm-stable .ap-give');
+        const rows = await dm.$$eval('#dm-stable .ap-hero', (l) => l.map((li) => ({ name: li.querySelector('b').textContent, up: /in the party/.test(li.textContent), high: [...li.querySelectorAll('button, select')].map((b) => b.getBoundingClientRect().height) })));
+        if (rows.map((r) => `${r.name}:${r.up}`).join() !== 'Brannoch:true,Isolt:false') throw new Error(JSON.stringify(rows));
+        if (rows[1].high.length !== 2 || rows[1].high.some((h) => h < 43.5)) throw new Error(`the stable's controls are not a thumb high: ${JSON.stringify(rows)}`);
+        if (await dm.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) throw new Error('the page scrolls sideways');
+        await dm.$eval('#dm-stable', (e) => e.scrollIntoView({ block: 'center' }));
+        await shot('4-stable');
+        await dm.selectOption('#dm-stable .ap-give', { label: 'Smoke Player' });
+        await wait(ph, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Isolt' && e.owner), null, 10000);
+        await wait(dm, () => /in the party/.test(document.querySelectorAll('#dm-stable .ap-hero')[1]?.textContent ?? ''), null, 10000);
+        await closeMenu(dm);
       });
       await sleep(100);
     } finally { await ctx.close(); await pctx.close(); }

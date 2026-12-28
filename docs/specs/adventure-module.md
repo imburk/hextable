@@ -1687,6 +1687,23 @@ What was settled while building A8, where the spec was silent. Each is the build
 - **The authoring guide** is `docs/adventures.md`. It carries the agent brief of Decision 10 and the wording rule of Decision 9. The trademark words appear in it
   nowhere, not even to forbid them.
 
+### Build notes: A13 (admission and the DM's stable, #2280)
+
+What was settled while building A13. Each is the build's choice, open to the owner.
+
+- **The stable is not state.** It is read from the DM's own copies of the modules: every module that is not retired and whose file is at hand. Retiring a module takes
+  its heroes out of the stable; bringing it back returns them; a hero already in play is an ordinary character and stays. (The panel has no Remove yet, DEBT T304; the
+  engine's `campaign { remove }` takes the record, and the stable with it.)
+- **One action.** `addCharacter { stable: 'alias/id', user?, userName? }`, the DM's. The table fills `sheet` from its copy (`fillStage`, never trusted from the client); the
+  engine makes the character as `setSheet` does, one undo step ("Brannoch joined the party"), and gives it to `user` when one is named. Without one, any player may take
+  it, as any free hero. A second hero of the same name still up in the party, here or left in a parked place, is refused; a hero that names homebrew the table lacks is refused.
+- **Where.** Under DM tools, Creatures, with the other ways to add a character ("Module heroes"), and as the **Heroes** part of the module's box. Solo: **Add to the
+  party**. At a table: **Offer to players** (one tap) or **Give to…** a player.
+- **The level warning** reads the levels of the party in play, which are the server's own (a travelling character's history follows them after every action), never a
+  level a file claims. It was already in the import dialog and on the panel (A5, A6); adding a module changes no setting, so it admits and refuses nobody differently.
+- **The tick** says what `level` and `characters` do: they count for characters who come later, and nobody already in the party is changed, rebuilt or removed. Beside an unticked box it begins "With this ticked, …".
+- **`takeaway` is not applied.** It waits for portable-characters P9; the dialog names it as left out.
+
 ### Build notes: A18 (a module's packs, starting objects and clock, and Begin with its heroes, #1727)
 
 What was settled while building A18, where the spec was silent or two parts disagreed. Each is the build's choice, open to the owner.
@@ -1803,6 +1820,27 @@ What was settled while building A16, where the spec was silent or two parts disa
 - **Homebrew:** a carried pack; else a pack named in `needs.homebrew`, or an `hb-` id as a whole string anywhere in the data.
 - **Not checked:** who wrote the words or drew the pictures, the names used, `module.by` (the moniker is the service's), missing pictures of a lean copy (the service's, at upload).
 - **The dialog** is the import dialog, where Decision 9 puts it (`sharingOf`, `adventureimport.js`): under the module's counts, "This module could be shared.", or "Could not be shared as it is" with the reasons folded under it. It refuses nothing and sends nothing. Save as module says nothing about sharing: it always writes `private` and `all-rights-reserved`, so it would only ever say no (DEBT T466).
+
+### Build notes: A14 (moving progress, #2281)
+
+The import a DEBT P12 row waited for is **Opening a saved table** (`dm-desks.md`, #1818). Tests: `packages/server/test/adventure-moving.test.js`.
+
+- **Restoring** is two steps: open the export (the modules are marked `missing`), then add each zip. There is no one upload of both.
+- **The same game.** Compared canonically: all but the dice (new by design) and the log's lines about the module coming back. An export
+  carries a parked module map whole, where the table kept it as changes; and it adds the delta of the map in play, which stays in the record.
+- **Refusals** for a missing module name the edition and file played, and propose no alias. **A newer edition** waits for the DM's tick
+  even when nothing is dropped.
+- **Where the DM looks:** the note on opening, then the module's row under Scenes and handouts, with **Add its zip**.
+- **A world that is only the modules' atlases** is no longer reported as a world pack missing from the file.
+- **A module's picture that the game shows** (T498). The export's note has `shown: [{ id, sha256 }]`: each module picture the exported state
+  names. Opening keeps those references where they stand (no state version change) and writes them beside the table's files
+  (`assets.js` `expect`, `awaited.json`). Until the bytes come, the server takes the names out of everything it sends, the DM's view too, so
+  that nothing draws a broken picture and the add redraws; the opening's note says once which places wait. Adding a zip stores each
+  awaited picture **under the id the game already names**, so the map in play, parked places, scenes, handouts and history need no rewrite.
+  - The note is untrusted: an id must have the store's shape, is per table, and is taken only by bytes with the hash given, never over a
+    file that is there. A reference the note does not name is dropped as before.
+  - Left: a file exported before this note drops the pictures as before; a newer edition that changed a picture leaves its old name
+    waiting (nothing is shown for it); solo is not covered.
 
 ## Hostile file tests
 

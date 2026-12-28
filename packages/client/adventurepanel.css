@@ -2,7 +2,7 @@
 .ap h4 { margin: 14px 0 4px; overflow-wrap: anywhere; }
 .ap button, .ap select { min-height: 44px; }
 .ap input, .ap textarea, .ap select { background: var(--panel-2); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; font: inherit; font-size: 16px; width: 100%; box-sizing: border-box; }
-.ap .ap-to { width: auto; max-width: 100%; }
+.ap .ap-to, .ap .ap-give { width: auto; max-width: 100%; }
 .ap-mods, .ap-list { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 8px; }
 .ap-mod, .ap-item { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; min-width: 0; overflow-wrap: anywhere; }
 .ap-mod.shown { border-color: var(--accent); }

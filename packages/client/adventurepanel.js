@@ -11,8 +11,9 @@
 // the server sends the DM ({t:"modules"} on sitting down, {t:"module"} on a change), which the transport hands on (`t.on.modules`, `t.on.module`) and app.js gives to `feed`.
 //
 // The helpers above `initAdventurePanel` are pure (adventurepanel.test.js).
-import { byPlace, itemOf, whereOf } from './shared/adventure.js';
+import { byPlace, fileCode, itemOf, whereOf } from './shared/adventure.js';
 import { untouchedStarters } from './shared/engine/dm.js';
+import { derive } from './shared/derive.js';
 import { standingOut } from './shared/engine/encounter.js';
 import { ARENA_RADIUS } from './shared/engine/shared.js';
 import { aloft } from './shared/engine/world.js';
@@ -93,6 +94,19 @@ export function moduleRows(s) {
     return { alias, rec, title: String(rec.title ?? alias), version: rec.version, status: statusOf(rec), current: c.current === alias, level: levelNote(partyLevels(s), rec.level) };
   });
 }
+// The DM's stable (A13; Decision 3): the ready-made heroes of every active module (not retired, its file at hand), in the order the modules were added and each module
+// lists them. `inParty`: a hero of that name is up in the party, here or in a parked place (what the engine refuses a second of). -> [{ alias, id, key, name, what, title, inParty }]
+export function stableOf(s, copies) {
+  const up = new Set([s, ...Object.values(s?.parked ?? {})].flatMap((p) => Object.values(p?.entities ?? {})).filter((e) => e?.kind === 'pc' && e.side === 'party' && !e.dead).map((e) => e.name));
+  const what = (sheet) => { try { const r = derive(sheet).record; return `level ${r.level}${r.cls ? ` ${r.cls}` : ''}`; } catch { return ''; } };
+  return moduleRows(s).filter((x) => x.status !== 'retired' && x.status !== 'missing').flatMap(({ alias, title }) => list(copies.get(alias)?.data?.pregens)
+    .filter((h) => isRec(h) && typeof h.id === 'string' && isRec(h.sheet)).map((h) => {
+      const name = String(h.sheet.name ?? h.id);
+      return { alias, id: h.id, key: `${alias}/${h.id}`, name, what: what(h.sheet), title, inParty: up.has(name) };
+    }));
+}
+// What a tap sends: the hero added for anyone to take, or for one player. The table fills in the sheet from its own copy.
+export const heroStep = (key, player) => ({ type: 'addCharacter', stable: key, ...(player ? { user: player.id, userName: player.name } : {}) });
 // The module the panel shows: the one the DM picked, else the one in play, else the last added.
 export function shownAlias(s, picked) {
   const c = s?.campaign, order = list(c?.order).filter((a) => isRec(c.modules?.[a]));
@@ -517,7 +531,7 @@ export function askStep(asked, here, { silent = false, fight = false } = {}) {
 // The editor and section state is kept per module: two modules may share an item id.
 export const stateKey = (alias, k) => `${alias}/${k}`;
 
-export function initAdventurePanel({ mount, state, isDM, act, busy = () => false, toast = () => {}, transport = () => null, monsters = () => ({}), show = () => {}, prefs = null, onMarks = () => {}, quiet = () => false }) {
+export function initAdventurePanel({ mount, state, isDM, act, busy = () => false, toast = () => {}, transport = () => null, monsters = () => ({}), show = () => {}, prefs = null, onMarks = () => {}, quiet = () => false, stable: stableMount = null }) {
   const copies = new Map();            // alias -> { hash, manifest, data }
   const ui = { asking: null, picked: null, editing: new Set(), part: new Map(), armed: null, left: null, placeOpen: new Map(), finger: false, scroll: false, hereSig: null };       // placeOpen: alias/place -> the DM's own fold of a heading; finger: the DM's finger or button is on the list; scroll: the place the party is in is to be scrolled to       // part: alias -> the part of its page that is open; armed: the Go there first that waits for its second tap; left: the row Show on the map was tapped on
   let where = new Map();               // `rowPlaces` of the module shown, as last drawn
@@ -669,6 +683,8 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
       const inner = on ? `<ol class="ap-list">${row.items.map((x) => { const [all, li] = lis[x.section] ?? []; const it = all?.find((y) => y.id === x.id); return it ? li(it) : ''; }).join('') || '<li class="note">Nothing of the module is here.</li>'}</ol>` : '';
       return `<li class="${cls}" data-place="${esc(row.key)}" data-alias="${esc(alias)}">${head}${inner}</li>`;
     }).join('') || none}</ol>`, rows.filter((x) => x.stand === 'here').length || undefined));
+    const heroes = stableOf(S, copies).filter((h) => h.alias === alias);
+    if (heroes.length) parts.push(open(alias, 'heroes', 'Heroes', `<ol class="ap-list">${heroes.map((h) => heroRow(h, false)).join('')}</ol>`, heroes.length));
     parts.push(open(alias, 'encounters', 'Encounters', `<ol class="ap-list">${encs.map(encLi).join('') || none}</ol>`, encs.length));
     parts.push(open(alias, 'scenes', 'Scenes', `<ol class="ap-list">${scenes.map(sceneLi).join('') || none}</ol>${S.scene && !String(S.scene.from ?? '').startsWith(`${alias}/`) ? '<p class="note">Opening one of these ends the scene going now.</p>' : ''}`, scenes.length));
     parts.push(open(alias, 'handouts', 'Handouts', `<ol class="ap-list">${handouts.map(handoutLi).join('') || none}</ol>`, handouts.length));
@@ -701,13 +717,44 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     mount.style.setProperty('--ap-row', `${mount.querySelector('.ap-parts')?.offsetHeight ?? 0}px`);
     if (sc && !watchSize && typeof ResizeObserver === 'function') { watchSize = new ResizeObserver(() => fit()); watchSize.observe(sc); }
   }
+  // ---- the stable (A13): the same rows in the box's Heroes part and under Creatures, Characters, where the DM adds a character ----
+  const seated = () => (solo() ? [] : (T()?.lobby?.members ?? []).filter((x) => x.role === 'player' && x.approved !== false));
+  function heroRow(h, named) {
+    const players = seated();
+    const give = players.length ? `<select class="ap-give" aria-label="Give ${esc(h.name)} to a player"><option value="">Give to…</option>${players.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>` : '';
+    return `<li class="ap-item ap-hero" data-hero="${esc(h.key)}"><div class="ap-head"><b>${esc(h.name)}</b> <small>${esc(h.what)}${named ? ` · ${esc(h.title)}` : ''}</small>${h.inParty ? chip('in the party', 'ap-play') : ''}</div>${h.inParty ? '' : `<div class="row ap-btns">${btn(solo() ? 'Add to the party' : 'Offer to players', 'data-do="hero"')}${give}</div>`}</li>`;
+  }
+  let stable = null, stableSig = '';
+  if (stableMount) {
+    stable = document.createElement('div');
+    stable.id = 'dm-stable'; stable.className = 'ap'; stable.hidden = true;
+    stableMount.appendChild(stable);
+    stable.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do="hero"]'); if (b && isDM() && S) go([heroStep(b.closest('[data-hero]').dataset.hero)]); });
+    stable.addEventListener('change', (ev) => giveHero(ev.target));
+  }
+  function giveHero(sel) {
+    if (!sel.matches?.('select.ap-give') || !sel.value || !isDM() || !S) return false;
+    const player = seated().find((p) => p.id === sel.value);
+    sel.value = '';
+    if (player) go([heroStep(sel.closest('[data-hero]').dataset.hero, player)]);
+    return true;
+  }
+  function renderStable() {
+    if (!stable) return;
+    const heroes = S && isDM() ? stableOf(S, copies) : [], sig = JSON.stringify([heroes, seated().map((p) => [p.id, p.name]), solo()]);
+    if (sig === stableSig) return;
+    stableSig = sig;
+    stable.hidden = !heroes.length;
+    stable.innerHTML = heroes.length ? `<h4>Module heroes</h4><ol class="ap-list">${heroes.map((h) => heroRow(h, true)).join('')}</ol>` : '';
+  }
   function render(force = false) {
+    renderStable();
     if (!S || !isDM()) return;
     const rows = moduleRows(S).map((x) => ({ ...x, offer: x.status === 'added' ? heroesOffer(S, copies.get(x.alias)) : null }));
     mount.hidden = !rows.length;
     if (!rows.length) { if (mount.innerHTML) mount.innerHTML = ''; last = ''; return; }
     const shown = shownAlias(S, ui.picked);
-    const sig = JSON.stringify([S.campaign, S.scene, S.handouts, S.map?.from, S.map?.regions, S.map?.levels?.map((l) => l.name), ui.armed, S.clock, Object.values(S.entities).filter((e) => e.enc).map((e) => [e.id, e.enc, e.dead, e.hp]), [...ui.editing], [...ui.part], [...ui.placeOpen], marksOn(), shown, [...copies].map(([a, c]) => [a, c.hash]), (T()?.lobby?.members ?? []).map((x) => [x.id, x.name, x.role]), Object.values(S.entities).filter((e) => e.kind === 'pc').map((e) => [e.level, e.pos]), rows.map((x) => x.offer), !!S.encounter, !!S.map?.holding]);
+    const sig = JSON.stringify([S.campaign, S.scene, S.handouts, S.map?.from, S.map?.regions, S.map?.levels?.map((l) => l.name), ui.armed, S.clock, Object.values(S.entities).filter((e) => e.enc).map((e) => [e.id, e.enc, e.dead, e.hp]), [...ui.editing], [...ui.part], [...ui.placeOpen], marksOn(), shown, [...copies].map(([a, c]) => [a, c.hash]), (T()?.lobby?.members ?? []).map((x) => [x.id, x.name, x.role]), Object.values(S.entities).filter((e) => e.kind === 'pc').map((e) => [e.level, e.pos, e.name, e.dead]), rows.map((x) => x.offer), !!S.encounter, !!S.map?.holding]);
     if (!force && sig === last) return;
     const held = mount.contains(document.activeElement) ? document.activeElement : null;
     if (held && /^(INPUT|TEXTAREA|SELECT)$/.test(held.tagName) && held.type !== 'checkbox') { dirty = true; return; }     // never take the text from under a typing hand (a switch holds no text: "Marks on the map" keeps the focus after a tap)
@@ -716,7 +763,8 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
       <div class="ap-head"><b>${esc(x.title)}</b> <small>edition ${esc(x.version)}</small> ${chip(x.status, `ap-${x.status}`)}${x.current ? chip('in play', 'ap-play') : ''}</div>
       ${x.level ? `<p class="note ap-warn">${esc(x.level)}</p>` : ''}
       ${x.status === 'added' && x.offer ? `<p class="note ap-heroes">The module's ${x.offer.n === 1 ? 'hero' : 'heroes'}: ${esc(x.offer.names.join(', '))}.</p>` : ''}
-      <div class="row ap-btns">${x.status === 'missing' ? '' : x.status === 'retired' ? btn('Bring back', 'data-do="back"') : `${beginButtons(x)}${btn('Retire', 'data-do="retire"', 'quiet')}`}${x.alias === shown ? '' : btn('Show this one', 'data-do="pick"', 'quiet')}</div></li>`).join('');
+      ${x.status === 'missing' ? `<p class="note ap-needs">The game plays on without its file. To get its notes, scenes and encounters back, add its zip: edition ${esc(x.version)}, file ${esc(fileCode(x.rec.hash))}.</p>` : ''}
+      <div class="row ap-btns">${x.status === 'missing' ? btn('Add its zip…', 'data-do="add"') : x.status === 'retired' ? btn('Bring back', 'data-do="back"') : `${beginButtons(x)}${btn('Retire', 'data-do="retire"', 'quiet')}`}${x.alias === shown ? '' : btn('Show this one', 'data-do="pick"', 'quiet')}</div></li>`).join('');
     mount.innerHTML = `<h3>Adventure</h3><p class="note">What the modules of this game prepared. Players are sent none of it until you show it.</p><label class="ap-switch"><input type="checkbox" id="ap-marks" ${marksOn() ? 'checked' : ''}> Marks on the map</label>
       <ol class="ap-mods" id="ap-mods">${mods}</ol><div class="row">${btn('Add a module…', 'data-do="add"', 'quiet')}</div>
       <div id="ap-shown" data-alias="${esc(shown ?? '')}"><h4>${esc(rec(shown)?.title ?? '')}</h4>${body(shown)}</div>`;
@@ -918,6 +966,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
         render(true);
         return void mount.querySelector(`.ap-place[data-alias="${CSS.escape(alias)}"][data-place="${CSS.escape(p)}"] .ap-ph`)?.focus({ preventScroll: true });
       }
+      case 'hero': return go([heroStep(b.closest('[data-hero]').dataset.hero)]);
       case 'begin': return go([beginStep(alias, b.dataset.heroes === '1')]);
       case 'goto-map': return go([{ type: 'stage', begin: alias, map: b.dataset.map }]);
       case 'retire': return go([{ type: 'retire', module: alias }]);
@@ -966,6 +1015,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   });
   mount.addEventListener('change', (ev) => {
     if (ev.target.id === 'ap-marks') { try { prefs?.set('hextable.placeMarks', ev.target.checked); } catch { /* kept for this page only */ } marksNow = marks(); return void onMarks(); }
+    if (giveHero(ev.target)) return;
     const sel = ev.target.closest('select.ap-to');
     if (!sel || !sel.value || !isDM() || !S) return;
     const alias = shownAlias(S, ui.picked), { it } = find(alias, sel.closest('[data-k]').dataset.k);
@@ -983,7 +1033,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
 
   function sync(s) {
     S = s;
-    if (!s || !isDM()) return void drawAsk();
+    if (!s || !isDM()) { renderStable(); return void drawAsk(); }
     if (pendingShow) {
       const h = list(s.handouts).find((x) => x?.from === pendingShow.from);
       if (h) { const a = { ...pendingShow.show, handout: h.id }; pendingShow = null; setTimeout(() => go([a]), 0); }

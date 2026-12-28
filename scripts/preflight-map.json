@@ -2358,5 +2358,31 @@
       "adventure"
     ],
     "why": "Save as module (A9) builds a module with the module linter (adventure.js); its unit test and the adventure smoke pass's save scenario are the only things that run it (#2224)"
+  },
+  {
+    "when": [
+      "packages/client/popchannel.js",
+      "packages/client/popowner.js",
+      "packages/client/popout.html",
+      "packages/client/popout.js",
+      "packages/client/popout.css",
+      "packages/client/popout-panels.js",
+      "packages/client/tracker.js",
+      "packages/client/logview.js",
+      "packages/client/dice.js",
+      "packages/client/sheetpage.js",
+      "packages/client/index.html",
+      "scripts/smoke/popout.mjs"
+    ],
+    "tests": [
+      "packages/client/test/popchannel.test.js",
+      "packages/client/test/popowner.test.js",
+      "packages/client/test/popout.test.js",
+      "packages/client/test/asking.test.js"
+    ],
+    "smoke": [
+      "popout"
+    ],
+    "why": "#2278, #2279: the pop-out windows draw tracker.js, logview.js and dice.js in pages of their own, which may load nothing of the game (popout.test.js follows their imports); the popout smoke pass opens them from their buttons, solo and at a table"
   }
 ]

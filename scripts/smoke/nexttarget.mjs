@@ -308,6 +308,9 @@ async function toTurn(page, name) {
   // #2249: at a fight's start a wide screen with the DM's seat (solo too) takes in the fight's creatures (app.js `lookAtFight`). That one look is not a turn's: what is watched on a wide screen, the zoom too, is from after it.
   let after = null;
   if (page.viewportSize().width > 600) {
+    // The fight's update, and with it that look, waits for the initiative dice to land (app.js `received`), though `state.encounter` is there at once: wait for the look
+    // itself. Otherwise a machine that draws quickly is "still" before the dice are down, the list is emptied, and the fight's look is counted as the turn's.
+    await wait(page, () => window.__frames.length, null, 20000);
     await viewStill(page).catch(() => {});
     after = await page.evaluate(() => { window.__frames.length = 0; window.__looks.length = 0; return (window.hextable.R.inner ?? window.hextable.R).cam.dist; });
   }

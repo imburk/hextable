@@ -1,8 +1,9 @@
 # Spec: pop-out windows
 
-Status: agreed design (the owner's answers of 21 November, and "merge the design", 26 November); not built.
+Status: agreed design (the owner's answers of 21 November, and "merge the design", 26 November); rows 0 to 9 built (#2278, #2279): turn order, log,
+dice and sheet in windows of their own. Rows 10 (patches) and 11 (the map) are not.
 
-Issue #626. Nothing here is built. The owner, 20 November: split
+Issue #626. See "Build notes" for what is built. The owner, 20 November: split
 the game across windows (map in one, character sheet in another, log, dice and turn order in others) and Alt-Tab between
 them. Decided by the owner and not reopened here: one window holds the connection; pop-outs are `window.open` of the same
 origin and talk over a `BroadcastChannel`; they send actions back through the main window; they get the same player view and
@@ -79,6 +80,8 @@ matching `re`, and the pop-out can show "Pending", then a result or the refusal 
 Actions that need the map (aiming, choosing a hex) are not made in a pop-out: its button says "Aim on the map window" and
 sends `focus`; the owner arms the action as if pressed there and tries `window.focus()` (a browser may refuse; Alt-Tab is
 the player's). Plain actions (a rest, a feature, an item, ending a turn, a roll) work in the pop-out.
+On the sheet, a feature that opens a choice ("Use Divine Spark…", "Cast a spell with Metamagic…") is made in the main window: its button sends `focus` for that
+creature's sheet and the pop-out says so. A tick or a select the table refuses goes back to what the state says.
 
 The owner accepts only: a closed list of message types, `action.type` as a string already known to the engine's table (the
 same test `apply()` makes), a size under the transport's action cap, and no more than 20 messages per second per `pid`.
@@ -193,3 +196,42 @@ Each has a default; if you say nothing, the default is what gets built.
 6. **Should the sheet window follow the selected character or stay on one?** Default: follow, with a pin button.
 7. **May a pop-out undo and redo for the DM?** Default: no; the DM does that from the owner.
 8. **Several pop-outs of one kind?** Default: one per panel; a second request focuses the first (by window name).
+
+## Build notes (#2278: rows 0 to 4)
+
+- **Message ids** go on the frame, `{t:'act', id, action}`, not in the action: actions already use `id` for a creature. The
+  answer is `{t:'ack', re}` or the error frame with `re` and `code` (`packages/server/README.md`). In the client, `ask(action)`
+  is `send` with a promise of that answer; `ask(action, run)` wraps a caller of its own, which is how a pop-out's action goes
+  through the page's `act()` unchanged.
+- **One script.** `index.html` loads `popout.js`, which loads `app.js`, or in a `#popout=` window one panel and nothing of the game.
+  Replaced in #2279 (below).
+- **What crosses** is the view without `rng` (the dice seed) and `timeline`; `you` is the role, user id and name only.
+- **`ui`** also carries what the main window knows of who plays whom (`mine`, `others`, the DM's connection dots and who is
+  lost), and `waiting`. It is sent on each update and answers each `hello`.
+- **The pop-out drives liveness** (`hello` every 3 s), since a hidden owner's timers are slowed and its message handlers are not.
+  A pop-out sends `bye` as it closes.
+- **The channel id** is taken out of `sessionStorage` while the owner runs and put back on `pagehide`, so a reload keeps it and a
+  duplicated tab does not copy it.
+- **No row of the turn order needs the map**, so none says "Aim on the map window": a name or Sheet is shown in the main window.
+- **A second request** for a panel asks the open window to come forward and says so: with `noopener` a window name finds nothing.
+
+## Build notes (#2279: rows 5 to 9)
+
+- **Two messages from the owner were added**, `log { log }` and `throws { seq, groups }`, and one to it, `older { fight }` (closed list, exact fields, as
+  before). The pop-out writes no log line and works out no throw: it is sent the owner's log as it stands (the same entries, grouped by `logview.js`) and
+  the throws the owner made of the events it was given. So neither window can show more than the owner's.
+- **Log.** `older` asks for a fight's lines, and only for a fight the owner's log already holds. The filter and what is folded open are the pop-out's own,
+  kept in its memory.
+- **Dice.** Each update's throws are sent once, whatever the owner's own dice setting. They are thrown at once; a hidden pop-out writes them without dice.
+- **Sheet.** `renderSheet()`'s markup and taps are `sheetpage.js`, which both windows call. The panel's id is `character` (in the URL too), not `sheet`:
+  the channel's tests use `sheet` as their unknown panel and were not changed. It follows `ui.selId`, with Pin and a list of the player's own.
+- **What the sheet window leaves to the map window:** attacks, casting and forms (the action panel is not popped out), Level up, a homebrew spell's Reading.
+  It does not show the class notices, the DM's import line or the homebrew tag, and a DM is told nothing of what a Refresh from it changed.
+- **Buttons.** Turns has "Own window"; the Log section "Log window" and "Dice window"; the sheet "Sheet window". None on a phone.
+- The smoke pass, `scripts/smoke/popout.mjs`, has its own name, `popout`: solo, a table with a DM and a player, and a phone. A screenshot in a pass that
+  compares two pages uses `caret: 'initial'`: by default Playwright leaves `style=""` on every input, which once read as "the rows differ" (90 characters).
+- **A departure from "The pop-out page is `index.html`" (Decision 6, and row 0's "One script" note).** A pop-out has a small page of its own, `popout.html`: the game
+  page's style sheets and `popout.css`, `popout.js`, and nothing of the game. It is opened beside the game page as `popout.html#popout=<id>&panel=<panel>`, by a
+  relative address, so a sub-path serves it too; the table server sends it the same headers, CSP included. `index.html` loads `app.js` itself again: through
+  `popout.js`'s dynamic `import` the page's `load` came before the game had run, so right after a reload `window.hextable` did not exist yet. A `#popout=`
+  address on `index.html` is ignored: it is the game.

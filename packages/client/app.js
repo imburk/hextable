@@ -2,12 +2,11 @@
 // It asks the engine what is legal (to grey things out and explain why) and sends
 // intents through the transport. It never changes game state itself.
 import { key as cellKey, col as cellCol, gridOf, pathTo, parse as parseKey } from './shared/grid.js';
-import { reactionsHtml, bindReactions } from './reactionsheet.js';
-import { dyingHeroes as restDying, featuresHtml, foeStillUp, initShortRest, longRestAsk } from './features.js';
+import { dyingHeroes as restDying, foeStillUp, initShortRest, longRestAsk } from './features.js';
 import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
 import { bringOf, offers as bringOffers, toggled as bringToggled, bringWords, bringLabel } from './bringaim.js';
 import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
-import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText, farKind, farDests, farOptions, recallOptions, farWho, farPicked, farArgs, farNews, rowOptions, worldWords } from './portalaim.js';
+import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, worldWarningText, farKind, farDests, farOptions, recallOptions, farWho, farPicked, farArgs, farNews, rowOptions, worldWords } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { drifters, driftMode, driftAct, driftWords, driftCells } from './driftaim.js';
 import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName, placedWords, placeCut, startLook } from './placeaim.js';
@@ -33,7 +32,7 @@ import { isFissureSpell, newFissures, fissureEdge, fissureTap, fissureUndo, fiss
 import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './cubeaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing, isRing, pathMost, pathTap, ringCells, shapeArgs, pathWords, ringWords, shapeOptions, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
-import { usesFor, moveOptions, acShown, knownCover, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply, controllerOf, rollMode as attackRollMode } from './shared/engine.js';
+import { usesFor, moveOptions, acShown, knownCover, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, clockText, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply, controllerOf, rollMode as attackRollMode, ACTION_TYPES } from './shared/engine.js';
 import { shelterWords, walledOff } from './walledoff.js';
 import { actionProfile, featureProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, baked, fitting, isWeapon, weaponsFor } from './shared/imbue.js';
@@ -62,13 +61,12 @@ import { mountDot } from './linkdot.js';
 import { menuPlan } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
 import { seenState } from './linkquality.js';
 import { sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
-import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { faceSum } from './shared/rng.js';
 import { initActionPanel, restOpenFor, findWords, playsIt, reachWords, blockedDoor, imbuedAttack, lightRow, shortNow } from './actionpanel.js';
 import { partsEndWords } from './shared/durations.js';
 import { initAskRoll } from './askroll.js';
 import { initGivePanel, spawnHint, removeAsk, canRename, renameAction } from './givepanel.js';
-import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
+import { initCompanions, isSummon, orderText } from './companions.js';
 import { initFormation, initLeadAsks, formationWhy, leads, whyNoFormation, followersOf, leadAction, lastShape, rememberShape } from './formation.js';
 import * as GM from './groupmove.js';       // #1761: the party walks to a tapped hex together
 import { initDrawer } from './drawer.js';
@@ -79,6 +77,8 @@ import { VERSION } from './shared/migrate.js';
 import { THEMES, setLook } from './themes.js';
 import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, WORKSHOP_KEY, prefs, downloadTable, askDesk, askPair, usePair, askDevices, signOutOthers, removeDevice, rescueOpen, rescueDesks, rescueSignIn, openMessage, deskKey, openSavedTable } from './transport.js';
 import { claimWriter } from './solowriter.js';
+import { drawSheet } from './sheetpage.js';
+import { createPopOwner } from './popowner.js';
 import { Editor, lightEdit, lightShown, blankMap, readMapFile } from './editor.js';
 import { initQuickEntry } from './quickentry.js';
 import { initWater, tideWords } from './water.js';
@@ -92,14 +92,14 @@ import { levelInView } from './objectstate.js';       // #2248
 import { foeFigure, pastWayWords, otherStorey, wayStep, STEP_CLOSER_WORDS, PAST_FAR_WORDS } from './tilepick.js';       // #2009, #2103, #2108
 import { crosses, distToSegment, objectHexes, objectSegment } from './shared/walls.js';       // #2103
 import { initHandouts } from './handouts.js';
-import { askedToHaggle, boughtWords, dmShop, echoesOf, initShop, jointWords, purseText, quotedWords, shopWords, soldWords, tookWords } from './shop.js';
+import { askedToHaggle, boughtWords, dmShop, echoesOf, initShop, jointWords, quotedWords, shopWords, soldWords, tookWords } from './shop.js';
 import { initShopsDM } from './shops-dm.js';
 import { initMarkets } from './markets.js';
 import { middleOf, outlines } from './shopareas.js';
 import { initAdventurePanel } from './adventurepanel.js';
 import { hostMill, initMill, millAt, soloMill } from './millstart.js';       // #2112: The Flooded Mill in one tap, and its guide for one player
 import { initTodo, waitingWords } from './todo.js';
-import { initPacks } from './packmanager.js';
+import { broughtMonster, initPacks } from './packmanager.js';
 import { initHomebrew } from './homebrew.js';
 import { itemForm } from './homebrewitem.js';
 import { monsterForm } from './homebrewmonster.js';
@@ -110,24 +110,21 @@ import { initAtlas } from './atlas.js';
 import { awayList, initAwaySheet, watchingIds } from './awayparty.js';
 import { travelWords } from './travel.js';
 import { initReactionPrompt, questionUp as askUp, deskForm, undoWords as askUndoWords } from './reactionprompt.js';
-import { initDiceIn, diceFromHTML, bindDiceFrom, diceLine, rolledHTML, rolledWords, rollsOwn, outsideOn, JOIN_LINE, kindsWords } from './dicein.js';
+import { initDiceIn, diceFromHTML, diceLine, rolledHTML, rolledWords, rollsOwn, outsideOn, JOIN_LINE, kindsWords } from './dicein.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
-import { initClasses, formOf, formName, skillBonus, isLent, lentList, rememberForm, nice as niceId } from './classes.js';
+import { initClasses, formOf, formName, rememberForm } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createDiceWait, aimSpent } from './dicewait.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays, hitRollSource } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
-import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent, manualLine, setOffWords } from './logview.js';
+import { initLogView, lineHTML, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent, manualLine, setOffWords } from './logview.js';
 import { weaponName as heldName, attackRefusal, reloadRefusal, spareStrike } from './shared/weapons.js';
-import { sheetHandsHtml } from './handsrow.js';
 import * as LL from './lastline.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
-import { refreshReport, refreshNote, refreshBlockNote } from './refresh.js';
-import { classTitle, missingText } from './buildsheet.js';
-import { dmArmourLine } from './buildparts.js';
-import { dmLine, tableRule } from './shared/scores.js';
-import { initTableControls, loadStock, importLine, gridWords, aimedWords, settingChangeWords, regionAbove, WAITS_WORDS } from './tablecontrols.js';
+import { refreshReport } from './refresh.js';
+import { classTitle } from './buildsheet.js';
+import { initTableControls, loadStock, gridWords, aimedWords, settingChangeWords, regionAbove, WAITS_WORDS } from './tablecontrols.js';
 import { initReviewChar, offerLine } from './reviewchar.js';
 import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames, makeFile } from './mycharacters.js';
 import { itemName, levelOf } from './shared/derive.js';
@@ -142,7 +139,7 @@ import { stillAfter, stillLine, withdrawnWords, askAgain, seatGone, keepAsk, dro
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
 import { createFirstSteps, stepWords, foeToMeet, wayWords, asksEnd, shouldAskEnd, endWords, END_AGAIN_MS, offerItems, inviteFrom, withoutInvite, inviteWords, inviteBack, INVITE_BAD, heldSeat, heldWords } from './firststeps.js';       // #2109
-import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine, tapAsk as dropAskOf } from './conclusion.js';
+import { initConclusion, logLine, dyingHeroes, dyingLine, tapAsk as dropAskOf } from './conclusion.js';
 import { levelUpHtml, levelReady, levelNext, initLevelCard } from './levelup.js';
 import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList, columned, mostOf, rowName, takenWords } from './heights.js';
 import { aboveTap, isAbove } from './fromabove.js';
@@ -321,6 +318,7 @@ const flyRow = (e) => { if (!columned(S, e)) return null; const H = flyH(e), liv
 
 const SCORE_EVENTS = ['scoresRolled', 'scoreRerolled'];
 const soloRecall = (types, limit = 200) => [...olderTl.filter((e) => types.includes(e.type)), ...recall(S, { types, limit })].slice(-limit);       // the whole solo timeline, the late-read part first
+let popSel = null;       // the selection the pop-outs were last told of
 let T = null, S = null, selId = null, mode = MOVE, aiTimer = null, aiDue = false, toastTimer = null, aiSent = null;      // aiDue: the next step of the monsters is scheduled and not yet sent (#1873)
 // #1848: the size of text and panels and the edge margin are put on the page before anything on it is measured. What is measured here is in page pixels (innerWidth, rectangles through pageRect, clientX).
 const UI = initUiScale(prefs);
@@ -831,6 +829,8 @@ const DW = createDiceWait({ idle: () => TL.whenIdle(), flush: () => TL.skip(), e
 const throwFor = (state, groups) => { dicing = state; syncPlaying(); return DICE.play(groups).finally(() => { dicing = null; syncPlaying(); }); };
 const thrown = [];          // the last rolls thrown on this device, for tests: window.hextable.thrown
 function received(state, events, fresh) {
+  POP.update(T.you, state, events, fresh);       // pop-out windows are given what this window is given (popowner.js)
+  if (S && !fresh && POP.has('dice')) POP.throws(throwsOf(state, events));       // a dice window throws them itself, whatever this screen's own setting
   if (!fresh) for (const ev of events) if (ev.type === 'ping') PG.ping({ at: ev.at, name: ev.name, color: pingColor(state, ev.from) });      // at once, not on a beat: nobody waits to be shown where to look
   const groups = !S || fresh || DICE.show === 'off' ? [] : throwsOf(state, events);
   thrown.push(...groups); thrown.splice(0, Math.max(0, thrown.length - 60));
@@ -2258,6 +2258,7 @@ $('rest-chip').onclick = () => {
 function joinTop() { document.body.style.setProperty('--join-top', `${Math.max(0, Math.round(innerHeight - $('join').getBoundingClientRect().top))}px`); }       // #2040: where the bring-in bar's top is, for the foes' card above it
 function refresh() {
   if (!S) return;
+  if (selId !== popSel) { popSel = selId; POP.ui(); }       // a sheet pop-out follows the selection
   restChip();
   flyMemo = null;
   if (mode.kind === 'fly') { const fe = S.entities[selId]; if (!fe || fe.id !== mode.id || mode.stamp !== pickStamp(S, fe) || !flyCan(fe)) mode = MOVE; }      // the column closes after a move, a fall, a turn change, the loss of flight
@@ -2680,11 +2681,10 @@ function refresh() {
   if (!$('about').hidden) renderAbout();
 }
 
-// The log by combat (logview.js). A roll's line ends with small glyphs of the faces this viewer was sent.
-const glyphs = (dice) => ` <span class="dgs">${dice.slice(0, MAX_DICE).map((d) => `<span class="dg${d.drop ? ' drop' : ''}${d.neg ? ' neg' : ''}" data-s="${d.sides}" title="d${d.sides}">${d.value}</span>`).join('')}</span>`;
+// The log by combat (logview.js).
 const LV = initLogView({
   root: $('log'), list: $('log-list'), prefs, isDM: () => isDM(), nameOf: (id) => (S?.entities[id] ? shownName(S, S.entities[id]) : 'Someone'), clockText,
-  line: (e, inFight) => `<li class="lg-line ${esc(e.cls)}" data-ln="${lineId(e)}" data-kind="${inFight && (e.kind === 'explore' || e.kind === 'combat') ? 'combat' : e.kind}">${esc(e.text)}${e.dice ? glyphs(e.dice) : ''}${rolledHTML(e.outside)}</li>`,
+  line: lineHTML, changed: () => POP.log(),
   outside: () => outsideOn(S?.settings),
   ask: (fight) => T.history({ fight }),
 });
@@ -2720,35 +2720,10 @@ addEventListener('resize', () => { if (!$('join').hidden) joinTop(); });       /
 
 if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(lastLinePlace); ro.observe($('wait-note')); ro.observe($('wait-why')); }
 $('lastline-go').addEventListener('click', () => { const e = llEntry; D.open('log/log'); setTimeout(() => { if (!LV.reveal(e)) LV.render(); }, 0); });
-function renderLog() { const c = $('log-clock'), t = S && Number.isFinite(S.clock) ? `It is ${clockText(S.clock)}.` : ''; c.hidden = !t; if (c.textContent !== t) c.textContent = t; LV.render(); }      // the clock heads Log and chat, as it heads Turns (M5)
+function renderLog() { $('log-pops').hidden = !POP.can(); const c = $('log-clock'), t = S && Number.isFinite(S.clock) ? `It is ${clockText(S.clock)}.` : ''; c.hidden = !t; if (c.textContent !== t) c.textContent = t; LV.render(); }      // the clock heads Log and chat, as it heads Turns (M5)
 
-// What is lent to the creature for a time (a feature of a subclass: DEBT T96): the skills and tools, and what lent them. The sheet itself is not changed.
-const lentLine = (e) => { const l = lentList(S, e); return l.length ? `<p class="note" id="sheet-lent">Proficiency lent for a time: ${l.map((x) => `${esc(niceId(x.skill ?? x.tool))} (${esc(x.name)}${x.lasts ? `, ${esc(x.lasts)}` : ''})`).join('; ')}.</p>` : ''; };
-
-// The Armor Class that applies, and what changed it ("15 (Mage Armor)").
-function acLine(e) { const a = acShown(S, e, isDM()); return a.why.length ? `${a.ac} (${a.why.join(', ')})` : `${a.ac}`; }
-// What is known of a character's story: the choices its sheet records.
-function storyHtml(e) {
-  const sh = e.sheet, facts = [];
-  const sp = sh?.species?.id ? CONTENT.species?.[sh.species.id] : null;
-  const lin = sp?.lineage?.options?.find?.((o) => o.id === sh.species.lineage)?.name;
-  if (sp) facts.push(`Species: ${sp.name}${lin ? ` (${lin})` : ''}`);
-  if (typeof sh?.background === 'string' && sh.background) facts.push(`Background: ${niceId(sh.background)}`);
-  if (e.kind === 'pc') facts.push(`Level ${e.level} ${classTitle(e)}`);
-  if (e.ownerName) facts.push(`Played by ${e.ownerName}`);
-  return facts.length ? `<div class="facts">${facts.map((f) => `<span>${esc(f)}</span>`).join('')}</div>` : '';
-}
 const SPL = sheetSpells({ act: (a) => act(a) });
 const openSpells = () => { D.open('sheet'); AP.openGroup('sheet'); const l = $('ap-list'), at = $('sheet-spells'); if (l && at) l.scrollTop += at.getBoundingClientRect().top - l.getBoundingClientRect().top; };       // the list alone: scrollIntoView would move the drawer's own boxes too
-const spellLine = (st) => (st ? `Spell save DC ${st.dc} · Spell attack ${signed(st.attack)}` : '');
-// The table of a creature with no build sheet; beside the list of one that has it, the spells the list does not hold (lent by an item or a feature) and the homebrew ones, with their Reading.
-function spellTable(e, st, ids, rest) {
-  if (rest && !ids.length) return '';
-  const head = rest ? 'Other and homebrew spells' : `Spells · save DC ${st.dc} · attack ${signed(st.attack)} · ${Object.keys(e.slotsMax).map((l) => `level ${l} slots ${e.slots[l]}/${e.slotsMax[l]}`).join(', ')}`;
-  return `<section><h3>${head}</h3>
-      <table><tr><th>Spell</th><th>Level</th><th>Casting</th><th>Range</th><th>Effect</th></tr>
-      ${ids.map((id) => { const sp = SPELLS[id]; if (!sp) return `<tr class="hb-missing"><td colspan="5">${PK.isHomebrew(id) ? 'A homebrew spell this page does not have yet' : 'A spell this page does not know'}: <code>${esc(id)}</code>. It shows here when its pack arrives.</td></tr>`; return `<tr${spellAttrs(id)} tabindex="0"><td>${esc(sp.name)}${PK.isHomebrew(id) ? ` <small class="hb-tag">homebrew${PK.packOf(id) ? `: ${esc(PK.packOf(id).name)}` : ''}</small> <button type="button" class="hb-read" data-hb="${esc(id)}">Reading</button>` : ''}</td><td>${sp.level || 'Cantrip'}</td><td>${sp.time === 'bonus' ? 'Bonus Action' : sp.time === 'action' ? 'Action' : esc(sp.time)}</td><td>${sp.area ? `${sp.area.size} ft ${sp.area.shape}` : rangeAt(sp.def, e.level) === 5 ? 'Touch' : sp.range === 0 ? 'Self' : `${rangeAt(sp.def, e.level)} ft`}</td><td>${sp.heal ? `Heal ${sp.heal.dice}${sp.heal.addMod ? signed(mod(e.abil[e.castAbil])) : ''}` : esc(sp.long)}</td></tr>`; }).join('')}</table></section>`;
-}
 // #2244: the ticks for one's own dice are far down the character's page. While the table's rule is on, the head of the page (what the die opens) has a button to them, and the message
 // that the rule was turned on is tapped to get there.
 const choosesDice = (e) => !!e && (!!T.solo || (!isDM() && mine(e))) && !!diceFromHTML(S, e, { mine: true });
@@ -2773,64 +2748,16 @@ function diceHead(e) {
   b.textContent = kinds.length ? `Your own dice: ${kindsWords(kinds)}. Change` : 'Roll your own dice: choose which';
   b.onclick = () => openOwnDice(e.id);
 }
+// The sheet's page is drawn by sheetpage.js, the same for this window and a sheet pop-out; here is what this window lends it.
 function renderSheet() {
   const e = S.entities[selId]; diceHead(e); if (!e) return;
-  const st = e.castAbil ? spellStats(e, S) : null;
-  const abil = Object.entries(e.abil).map(([k, v]) => `<div><small>${k}</small><b>${signed(mod(v))}</b><small>${v}</small></div>`).join('');
-  const saves = Object.keys(e.abil).map((k) => `${k.toUpperCase()} ${signed(e.saveBonus?.[k] ?? mod(e.abil[k]) + (e.saveProf.includes(k) ? e.prof : 0))}`).join(' · ');
-  // The sheet in four parts (docs/specs/one-token-menu.md, Decision 4 and M5), each under a small heading. M10: the sheet is one section of the character's page
-  // (actionpanel.js puts `#sheet-body` in it), so its parts no longer open and shut by themselves (R21: one accordion, no folds in place). What a notice says (a level
-  // to take, a form, a missing pack) is above them. The name and the class are the status block's; the heading is kept for a screen reader.
-  const sec = (id, title, body) => (body.trim() ? `<section class="sh-sec" data-sh="${id}" aria-label="${title}"><h3 class="sh-h">${title}</h3><div class="sh-in">${body}</div></section>` : '');
-  const story = storyHtml(e), listed = SPL.shown(e);
-  $('sheet-body').innerHTML = `
-    <h2 class="sr-only">${esc(e.name)}</h2>
-    ${isDM() ? importLine(T.solo ? soloRecall(['chronicle']) : chron, e) : ''}
-    ${levelUpHtml(S, e, { dm: isDM(), tag: 'sheet', me: T?.you?.userId ?? null })}
-    ${isDM() && missingText(e) ? `<p class="note" id="sheet-subclass-missing">${esc(missingText(e))}</p>` : ''}
-    ${CLS.sheetBanner(e)}
-    ${sec('abilities', 'Abilities and skills', `
-    <div class="facts">${e.inspired ? '<span class="insp" id="sheet-inspired" title="Heroic Inspiration: reroll any die right after rolling it">\u2605 Inspired</span>' : ''}<span>HP ${e.hp} / ${e.maxHp}${e.tempHp > 0 ? ` (+${e.tempHp} temporary)` : ''}</span><span id="sheet-ac">AC ${acLine(e)}</span><span>Speed ${e.speed} ft</span><span>Initiative ${signed(e.initBonus ?? mod(e.abil.dex))}</span><span>Proficiency ${signed(e.prof)}</span>${xpFact(e)}${(mine(e) || isDM()) && (e.kind === 'pc' || e.coins) ? `<span id="sheet-coins">Coins: ${esc(e.coins ? purseText(e) : 'none')}</span>` : ''}</div>
-    <div class="stats">${abil}</div>
-    ${isDM() && e.sheet && dmLine(e.sheet, tableRule(S.settings)) ? `<p class="note" id="sheet-scores-line">${esc(dmLine(e.sheet, tableRule(S.settings)))}</p>` : ''}
-    ${e.sheet && dmArmourLine(e.sheet) ? `<p class="note" id="sheet-armour-training">${esc(dmArmourLine(e.sheet))}.</p>` : ''}
-    <p class="note">Saving throws: ${saves}</p>
-    <section><h3>Skills · passive Perception ${passive(S, e, 'perception')}</h3><div class="facts">${Object.keys(SKILLS).map((k) => `<button type="button" class="skill${e.skills?.includes(k) ? ' prof' : ''}${isLent(S, e, k) ? ' prof lent' : ''}" data-skill="${k}"${isLent(S, e, k) ? ' data-lent="1"' : ''}>${k.replace(/-/g, ' ')} ${signed(skillBonus(S, e, k))}${isLent(S, e, k) ? ' · lent' : ''}</button>`).join('')}</div>${lentLine(e)}<p class="note">Tap a skill to roll it. The DM says what comes of it.</p></section>
-    ${e.vuln.length || e.immune.length || e.resist.length ? `<section><h3>Defenses</h3><div class="facts">${e.vuln.map((v) => `<span>Vulnerable: ${v}</span>`).join('')}${e.resist.map((v) => `<span>Resistant: ${v}</span>`).join('')}${e.immune.map((v) => `<span>Immune: ${v}</span>`).join('')}</div></section>` : ''}
-    ${e.actions ? `<section><h3>Actions</h3><table><tr><th>Name</th><th>Roll</th><th>Effect</th><th>Reach</th></tr>
-      ${e.actions.map(actionProfile).map((p) => `<tr><td>${esc(p.name)}</td><td>${p.bonus !== undefined ? signed(p.bonus) : p.dc ? `${p.save.toUpperCase()} DC ${p.dc}` : ''}</td><td>${esc(p.long)}${p.recharge ? ` · recharge ${p.recharge[0]}–6` : ''}${p.uses ? ` · ${p.uses.n}/day` : ''}</td><td>${p.far ? `${p.far} ft` : p.area ? `${p.area.size} ft ${p.area.shape}` : ''}</td></tr>`).join('')}</table></section>` : `<section><h3>Attacks</h3><table><tr><th>Name</th><th>To hit</th><th>Damage</th><th>Range</th></tr>
-      ${e.attacks.map((a0) => { const a = imbued(S, e, a0); return `<tr><td>${esc(a.name)}${a.imbued?.length ? ` <small>(${esc(a.imbued.join(', '))})</small>` : ''}</td><td>${signed(a.bonus)}</td><td>${a.damage} ${[a.dtype, ...(a.alt ?? [])].join(' or ')}</td><td>${a.type === 'melee' ? `${a.reach} ft` : `${a.range[0]}/${a.range[1]} ft`}</td></tr>`; }).join('')}</table></section>${sheetHandsHtml(S, e)}`}`)}
-    ${sec('features', 'Features and traits', `
-    ${featuresHtml(e, mine(e))}
-    ${Object.keys(e.features).length && !e.feats?.length ? `<section><h3>Features</h3><div class="facts">${[e.features.sneak && `Sneak Attack ${e.features.sneak}`, e.features.secondWind && `Second Wind (${e.uses.secondWind} left)`, e.features.extraAttack && `Extra Attack (${1 + e.features.extraAttack} attacks)`, e.features.packTactics && 'Pack Tactics', e.features.nimbleEscape && 'Nimble Escape'].filter(Boolean).map((f) => `<span>${f}</span>`).join('')}</div></section>` : ''}
-    ${mine(e) ? pocketHtml(e) : ''}
-    ${mine(e) ? reactionsHtml(S, e, { dm: isDM() }) : ''}`)}
-    ${sec('owndice', 'Your own dice', diceFromHTML(S, e, { mine: !!T.solo || (!isDM() && mine(e)), dm: isDM() }))}
-    ${sec('spells', 'Spells known', `
-    ${listed ? `<div id="sheet-spells"></div>${spellTable(e, st, (e.spells ?? []).filter((id) => PK.isHomebrew(id) || !listed.has(id)), true)}` : st ? spellTable(e, st, e.spells, false) : ''}`)}
-    ${sec('story', 'Story', `${story}
-    ${e.gear.length ? `<section><h3>Gear</h3><div class="facts">${e.gear.map((g) => `<span>${esc(g)}</span>`).join('')}</div></section>` : ''}
-    ${sigilsHtml(e)}
-    ${isDM() && e.side === 'party' ? `<section id="sheet-inspire-box"><h3>Heroic Inspiration</h3><div class="row"><button type="button" id="sheet-inspire" data-inspire="${e.inspired ? 'off' : 'on'}">${e.inspired ? 'Take Heroic Inspiration' : 'Give Heroic Inspiration'}</button></div></section>` : ''}
-    ${isDM() && e.kind === 'pc' && e.side === 'party' ? `<section id="sheet-refresh-box"><h3>Sheet</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from sheet</button></div><p class="note" id="sheet-refresh-note">${esc(refreshNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}
-    ${isDM() && e.kind === 'npc' ? `<section id="sheet-refresh-box"><h3>Stat block</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from stat block</button></div><p class="note" id="sheet-refresh-note">${esc(refreshBlockNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}`)}`;
-  SPL.mount($('sheet-spells'), e, { can: mine(e), line: spellLine(st), tag: (id) => (PK.isHomebrew(id) ? 'homebrew' : '') });
-  bindReactions($('sheet-body'), e, act); CLS.bindSheet($('sheet-body'), e); bindDiceFrom($('sheet-body'), e, act);
-  for (const b of $('sheet-body').querySelectorAll('[data-levelup]')) b.onclick = () => { QE.levelUp(b.dataset.levelup); };
-  for (const b of $('sheet-body').querySelectorAll('[data-sigil]')) b.onclick = () => { const r = sigilRows[Number(b.dataset.sigil)]; if (r) act(r.send); };
-  if ($('sheet-refresh')) $('sheet-refresh').onclick = () => { refreshAsk = { party: false, block: e.kind === 'npc', at: Date.now() }; act({ type: 'refresh', actor: e.id }); };
-  for (const b of $('sheet-body').querySelectorAll('[data-hb]')) b.onclick = () => PK.reading(b.dataset.hb);
-  for (const b of $('sheet-body').querySelectorAll('[data-inspire]')) b.onclick = () => act({ type: 'inspire', actor: e.id, on: b.dataset.inspire === 'on' });
-  for (const b of $('sheet-body').querySelectorAll('[data-skill]')) b.onclick = () => act({ type: 'check', actor: e.id, skill: b.dataset.skill });
-}
-
-// #974 (portalaim.js `sigilPanel`): the DM gives a creature the sigil of a permanent circle, or takes it away, by place and circle name. Only the DM's own state (it holds the world) lists any.
-let sigilRows = [];
-function sigilsHtml(e) {
-  sigilRows = isDM() ? sigilPanel(S, e.id, dry) : [];
-  if (!sigilRows.length) return '';
-  const btn = (r, i) => `<button type="button" data-sigil="${i}"${r.why ? ` disabled title="${esc(r.why)}"` : ''}>${r.has ? 'Take' : 'Give'}: ${esc(r.circle)}, ${esc(r.place)}</button>`;
-  return `<section id="sheet-sigils"><h3>Sigils</h3><p class="note">${sigilRows.some((r) => r.has) ? `${esc(e.name)} knows ${sigilRows.filter((r) => r.has).length === 1 ? 'one circle' : `${sigilRows.filter((r) => r.has).length} circles`}. A sigil lets Teleportation Circle open to that circle.` : `${esc(e.name)} knows no circle's sigil yet. Giving one lets Teleportation Circle open to that circle.`}</p><div class="row" style="flex-wrap:wrap;gap:6px">${sigilRows.map(btn).join('')}</div></section>`;
+  drawSheet($('sheet-body'), e, {
+    S, dm: isDM(), solo: !!T.solo, mine, act, dry, spells: SPL, chron: () => (T.solo ? soloRecall(['chronicle']) : chron),
+    levelUp: levelUpHtml(S, e, { dm: isDM(), tag: 'sheet', me: T?.you?.userId ?? null }), onLevelUp: (id) => QE.levelUp(id),
+    banner: () => CLS.sheetBanner(e), bindBanner: (root) => CLS.bindSheet(root, e), popOut: POP.can() ? () => POP.open('character') : null,
+    isHomebrew: (id) => PK.isHomebrew(id), packOf: (id) => PK.packOf(id), reading: (id) => PK.reading(id),
+    refresh: () => { refreshAsk = { party: false, block: e.kind === 'npc', at: Date.now() }; act({ type: 'refresh', actor: e.id }); },
+  });
 }
 
 // DM override (#1733): the unsticking tools on the first screen of DM tools. Each sends an action that already exists (harm, mend, setHp, place, endTurn, legendary done, undo); none is new to the engine.
@@ -3883,20 +3810,46 @@ $('cam-in').onclick = () => R.zoom(0.8); $('cam-out').onclick = () => R.zoom(1.2
 const DOT = mountDot({ transport: () => T, line: $('link-line'), mark: $('menu-link') });
 const seatBackAt = new Map(), seatWas = new Map();      // #2031: when each seat's socket last came back (the lobby said it was offline, then online); and what the lobby last said of it
 let dmBackAt = 0;                                       // when the DM's own socket last came back
-const linkOf = (e) => {
-  const who = ownerOf(S, e);      // a companion shows its master's player
+const linkOf = (e, st = S) => {
+  const who = ownerOf(st, e);      // a companion shows its master's player
   if (!who || T.solo) return null;
   const m = (T.lobby?.members ?? []).find((x) => x.id === who), now = Date.now();
   // #2031: a seat whose socket is back (or the DM's own, after a restart) is not Lost while the reports held are about the old one (newversion.js, afterReturn).
   const seen = afterReturn(seenState(T.links?.get(who), m?.online, now, T.linkCfg), { online: m?.online, since: Math.max(seatBackAt.get(who) ?? 0, dmBackAt), now, staleMs: T.linkCfg?.staleMs });
   return { ...seen, who: m?.name };
 };
-const tracker = createTracker({ root: $('tracker'), state: () => S, isDM, mine, act, toast, link: linkOf, lost: () => AS.lost,
+// ---------- pop-out windows (#626, docs/specs/popout-windows.md) ----------
+// What a panel follows besides the view: the look, and what this screen knows of who plays whom (the DM's dots and the second tap on another player's turn).
+function popUi(state) {
+  const dm = isDM(), all = Object.values(state.entities ?? {}), me = T?.you?.userId;
+  const link = {};
+  if (dm) for (const e of all) { const l = linkOf(e, state); if (l) link[e.id] = { state: l.state, who: l.who, text: l.text }; }
+  return { selId, solo: !!T?.solo, theme: themeId, reducedMotion: reducedMotion(), waiting: isOffline(), mine: all.filter((e) => dm || playsIt(state, e, me)).map((e) => e.id),
+    others: dm && !T.solo ? all.filter((e) => { const o = ownerOf(state, e); return o && o !== me; }).map((e) => e.id) : [], link, lost: [...AS.lost] };
+}
+// A pop-out's action goes through `act()`, as a tap here would. It shows the table as it stands, so what still plays here finishes first: its tap is never only a skip.
+function popAct(action, reply) {
+  if (!S || !T) return reply({ ok: false, code: 'not-ready', error: 'The main window is not in a game.' });
+  settle(TL);
+  let went;
+  const unsent = () => (went ? 'The dice wait to be thrown in the main window.' : isOffline() ? OFFLINE_WHY : askedWords() || 'The main window did not send that. Try again.');
+  T.ask(action, () => { went = act(action); }).then((a) => reply(a.code === 'not-sent' ? { ...a, error: unsent() } : a));
+}
+const POP = createPopOwner({ ui: popUi, known: (type) => ACTION_TYPES.includes(type), act: popAct, told: (words) => toast(words, true, 6000),
+  log: () => LV.shared(), older: (fight) => LV.open(fight),
+  packs: () => PK.store.lent(),
+  focus: (id, sheet) => { if (!S?.entities[id]) return; if (sheet) TRACKER.openSheet(id); else TRACKER.pick(id); window.focus(); } });
+// The Log section's own buttons (the turn order's is in its head, tracker.js): not offered on a phone (Decision 7), and shown or hidden as the window crosses that width.
+for (const b of $('log-pops').querySelectorAll('[data-pop]')) b.onclick = () => POP.open(b.dataset.pop);
+addEventListener('resize', () => { $('log-pops').hidden = !POP.can(); });
+const TRACKER = { root: $('tracker'), state: () => S, isDM, mine, act, toast, link: linkOf, lost: () => AS.lost,
   // A tap on a row's name picks that creature and looks at it; on the row that is up it is Go to active (#1802: an aim that selecting another creature lost is armed again), which the lit chip of the strip was.
   pick: (id) => { if (!(S?.encounter && !S.encounter.between && id === current(S) && goToActive())) { select(id); R.focus(id); refresh(); } if (!D.wide) D.close(); },      // on a phone the map is what was asked for
+  popOut: { can: () => POP.can(), open: () => POP.open('turns') },
   // Skip turn on a row (menu.md, Decision 3): a hero another player plays asks for a second tap (#1809, `endOrSkip`); the DM's own creature is skipped at once, as before.
   skip: (id) => { const e = S?.entities[id]; if (!e) return; if (playedByOther(e)) endOrSkip(id); else act({ type: 'endTurn', actor: id, skip: true }); }, skipAsked: () => skipAsked(),
-  openSheet: (id) => { select(id); D.open('sheet'); refresh(); } });
+  openSheet: (id) => { select(id); D.open('sheet'); refresh(); } };
+const tracker = createTracker(TRACKER);
 // The drawer holds every panel (drawer.js); what it shows is rendered here once its tab is the one open.
 // The feedback button (feedback.js): a report is built only from what was shown or sent here.
 // A new build on the server (newversion.js, #646): checked on load, when a table's socket opens again, and (solo) when the tab is shown again.
@@ -4023,7 +3976,7 @@ function askContact() {
   fetch('./api/about', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => { contact = typeof j?.contact === 'string' ? j.contact : ''; renderAbout(); }).catch(() => { contactAsked = false; });
 }
 const renderAbout = () => { askContact(); const html = aboutHTML({ stateVersion: VERSION, tableVersion: S?.version, buildLine: FB.buildLine(), contact }); if ($('about').dataset.sig !== html) { $('about').dataset.sig = html; $('about').innerHTML = html; } };
-const setTheme = (id) => { if (!THEMES[id]) return; themeId = id; prefs.set('hextable.theme', themeId); applyTheme(); R.setTheme(THEMES[themeId]); };
+const setTheme = (id) => { if (!THEMES[id]) return; themeId = id; prefs.set('hextable.theme', themeId); applyTheme(); R.setTheme(THEMES[themeId]); POP.ui(); };
 const ST = initSettings({ prefs, ui: UI, themeId: () => themeId, setTheme, look: (k, v) => { if (setLook(k, v)) R.setTheme(THEMES[themeId]); }, dice: DICE, repace: () => { TL.setPace(pace()); syncPlaying(); }, drawer: D, isDM, bars: () => { const st = TL.shown(); if (st) R.setState(shownState(st), []); } });
 // Where the drawer covers the map, a DM tool that asks for a tap on the map closes it first.
 const closeDM = () => { D.close(); };
@@ -4161,7 +4114,7 @@ const LEAVE_NOTE = 'Leaving forgets this table on this device.';
 const leaveNote = () => (T?.solo ? SOLO_LEAVE_NOTE : isDM() ? `${LEAVE_NOTE} Your players stay, but nobody can let new players in.` : LEAVE_NOTE);
 function leaveTable(btn) { twoTap(btn, 'Tap again to leave', leaveNote(), reallyLeave); }
 function reallyLeave() {
-  TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); DI.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
+  POP.leave(); TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); DI.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
   $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turn-chip').hidden = $('turn-end').hidden = true; document.body.classList.remove('menu-on', 'end-on'); turnChipSig = '';
@@ -4176,7 +4129,7 @@ $('dm-new').onclick = newWorld;
 // A player's page is never given one, and the DM's drawer is not theirs.
 // A search box, a CR filter and a "recent" row sit above the buttons (spawnfind.js, #673); the recent list is kept per table on this device.
 const FIND = initSpawnFind({ list: $('dm-spawn'), store: prefs, key: () => `hextable.recent.monsters.${T?.you?.code ?? 'solo'}`, pick: (id, name) => { closeDM(); setMode({ kind: 'spawn', monster: id, name }); } });
-function buildSpawn() { FIND.set(Object.entries(MONSTERS), CONTENT.monsters); }
+function buildSpawn() { FIND.set(Object.entries(MONSTERS).filter(([id]) => !broughtMonster(id)), CONTENT.monsters); }
 buildSpawn();
 // DM tools > Creatures is seven bars (#1735). DM tools is one page with one scroll (#2021): a bar opens or shuts its own section in place, any number at once (the
 // colour band and indent of what sits under a section are in style.css). The ways in that name a section open it and bring it to the top: "Give a character" (Who plays whom) and Setup's row of the same name.
@@ -4384,7 +4337,7 @@ function chatSend() {
   $('qchat').addEventListener('focusout', (ev) => { if (!$('qchat').contains(ev.relatedTarget) && !$('qchat-text').value.trim()) setTimeout(() => { if (!$('qchat').contains(document.activeElement)) chatOpen(false); }, 0); });
   for (const sel of [$('say-as'), $('qchat-as')]) sel.addEventListener('change', () => { prefs.set(SAY_KEY, sel.value); syncSay(); });
 }
-const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, show: (spot, id) => showPlace(spot, id), prefs, onMarks: () => { placeMarks(); MILL.sync(); }, quiet: () => MILL.on() });      // the DM's module panel (adventurepanel.js, A6)
+const ADV = initAdventurePanel({ mount: $('dm-adventure'), stable: $('dm-qe'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, show: (spot, id) => showPlace(spot, id), prefs, onMarks: () => { placeMarks(); MILL.sync(); }, quiet: () => MILL.on() });      // the DM's module panel (adventurepanel.js, A6)
 placeMarksOf = () => ADV.marks();
 // #2112: the guide of the Flooded Mill played solo from Play (millstart.js): the goal beside the menu button and a card for each part of the story. In any other game it draws nothing. `busy` only asks (`skipping()` would skip the beats, and it is asked in the middle of one).
 const MILL = initMill({ state: () => S, solo: () => !!T?.solo && !T.readOnly, act, busy: () => TL.busy(), toast, module: (alias) => ADV.copies.get(alias) ?? null, look: (to) => R.lookAt(to.at, to.hexes, clearMap()), again: (btn, words) => twoTap(btn, words, '', playMill), leave: () => reallyLeave(),       // it replaces the game played: asked with a second tap, as the start screen's button is
@@ -4607,7 +4560,7 @@ function start(transport, map = null) {
   ED.stop();
   workshopUi(transport.saveKey === WORKSHOP_KEY);
   MODELS.away();       // models of the table left (a pack stays on this device)
-  T = transport; S = null; seatCodes.clear(); seatNote.clear();
+  T = transport; S = null; POP.reset(); seatCodes.clear(); seatNote.clear();
   seatBackAt.clear(); seatWas.clear(); dmBackAt = 0; AS.reset();       // #2031: a new table has no returns yet
   if (!T.solo) { soloClaim?.release(); soloClaim = null; }       // a table is not a solo save: let the claim go
   $('readonly-bar').hidden = $('readonly-frame').hidden = !T.readOnly; document.body.classList.toggle('readonly', !!T.readOnly);
@@ -4644,7 +4597,7 @@ function start(transport, map = null) {
       T.close(); lobbyBusy(false); if (deskRefusal(msg) === 'forget') deskKey.clear();
       showLobby(msg); checkServer(); return;       // #2146: a server that has stopped since the page loaded is said, with Try again
     }
-    if (expired) { if (rejoinedLast) forgetLastSession(); rejoinedLast = false; TL.skip(); S = null; PK.clear(); HB.clear(); RC.reset(); lobbyBusy(false); showLobby(msg); if (seatGone(msg)) lobbyWithdrawn(); else { asked = null; dropAsk(); } }
+    if (expired) { if (rejoinedLast) forgetLastSession(); rejoinedLast = false; TL.skip(); S = null; POP.leave(); PK.clear(); HB.clear(); RC.reset(); lobbyBusy(false); showLobby(msg); if (seatGone(msg)) lobbyWithdrawn(); else { asked = null; dropAsk(); } }
     else if (/arena is locked/i.test(msg)) {       // the fight's rule, said in words, and the edge nearest the tap lights up (three-build.js, arenaFlashCells)
       toast(`${msg} Nobody leaves the lit area of the fight before then.`);
       if (lastMove && Date.now() - lastMove.at < 4000) window.dispatchEvent(new CustomEvent('hextable-arena-flash', { detail: lastMove.hex }));
@@ -4661,8 +4614,8 @@ function start(transport, map = null) {
     RC.lobby();
     if (S) refresh();
   };
-  T.on.link = () => { DOT.render(); if (S) { showOffline(); D.paint(); } };
-  T.on.links = () => { if (S) { tracker.render(); DOT.render(); } };
+  T.on.link = () => { DOT.render(); if (S) { showOffline(); D.paint(); } POP.ui(); };
+  T.on.links = () => { if (S) { tracker.render(); DOT.render(); } POP.ui(); };
   DOT.render();
   T.on.undoable = () => { if (S) { showUndo(); syncCards(); } };
   T.on.history = (msg) => {
@@ -4976,7 +4929,7 @@ async function runHostModule() {
     });
   } catch (err) { out = { ok: false, text: `${pick.title} could not be hosted: ${String(err?.message ?? err).slice(0, 200)}` }; }
   moduleWait = null; uncoverTable();
-  if (out.ok) { for (const a of pick.opening ?? []) T.send(a); if (pick.opening?.length) ADV.saidAloud(); keepHostLast(out.title); syncHost(); if (out.notes.length) toast(out.notes.join(' '), true, 12000); }
+  if (out.ok) { for (const a of pick.opening ?? []) T.send(a); if (pick.opening?.length) ADV.saidAloud(); keepHostLast(out.title); syncHost(); if (out.notes.length) toast(out.notes.map((n) => (/[.!?]$/.test(n) ? n : `${n}.`)).join(' '), true, 12000); }
   else toast(out.text, false, 15000);
 }
 // The Host choices lead with the module, always, as the filled button (#2039); once this device has hosted one the starter valley's button goes quiet. The valley and a saved table are still there, one tap each.

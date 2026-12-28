@@ -61,7 +61,8 @@ function deepFreeze(root) {
 // Returns { ok: true, pack } with a frozen record { id, version, name, ids } to pass to `overlayOf`, or
 // { ok: false, problems: [sentences] }. The caller (B5) keeps the result, one per pack and hash, so the
 // checking and the spell profiles are done once, not on every call.
-export function loadPack(input) {
+// `opts.guest`: a pack of a table's guest store (homebrew.md, Decision 4): it may share its pack id with one of the table's own, and does not count among its four.
+export function loadPack(input, { guest = false } = {}) {
   let data;
   try { data = typeof input === 'string' ? JSON.parse(input) : input; } catch (err) { return { ok: false, problems: [`pack: is not JSON (${err.message})`] }; }
   const over = budgetHomebrew(data);
@@ -91,7 +92,7 @@ export function loadPack(input) {
   try {
     for (const kind of HOMEBREW_KINDS) for (const e of data[kind] ?? []) for (const [target, make] of HOMEBREW_LOOKUPS[kind]) ops.push([target, e.id, deepFreeze(make(e))]);
   } catch (err) { return { ok: false, problems: [`pack: an entry could not be built (${err.message})`] }; }
-  const pack = Object.freeze({ id, version: data.pack.version ?? 1, name: data.pack.name, ids: Object.freeze(HOMEBREW_KINDS.flatMap((k) => (data[k] ?? []).map((e) => e.id))) });
+  const pack = Object.freeze({ id, version: data.pack.version ?? 1, name: data.pack.name, ids: Object.freeze(HOMEBREW_KINDS.flatMap((k) => (data[k] ?? []).map((e) => e.id))), ...(guest && { guest: true }) });
   LOADED.set(pack, ops);
   DOCS.set(pack, data);
   return { ok: true, pack };
@@ -113,18 +114,20 @@ export function overlayOf(packs = []) {
     if (!r.ok) throw new PackError(r.problems);
     return r.pack;
   }).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const problems = [...budgetTable(loaded)], ids = new Set(), ops = [], owner = new Map();
+  const own = loaded.filter((p) => !p.guest);                              // guest packs have their own ceiling (packs.js)
+  const problems = [...budgetTable(own)], ids = new Set(), ops = [], owner = new Map();
   const mine = active ? OVERLAYS.get(active).ids : null;
-  for (let i = 0; i < loaded.length; i++) if (i && loaded[i].id === loaded[i - 1].id) problems.push(`pack: "${loaded[i].id}" is on the table twice`);
+  const seen = new Set();
+  for (const p of loaded) { const k = `${!!p.guest} ${p.id}`; if (seen.has(k)) problems.push(`pack: "${p.id}" is on the table twice`); seen.add(k); }
   // An id names one entry. Ids carry their pack's id as a prefix, and one pack's id may begin with another's ("a" and "a-b"
   // can both own "hb-a-b-x"), so a pack id that starts with another's followed by a hyphen is refused, and so is any
   // entry id that two packs hold, whatever their ids: the later pack must never replace an entry of the earlier.
-  for (const a of loaded) for (const b of loaded) if (a !== b && b.id.startsWith(`${a.id}-`)) problems.push(`pack: "${a.id}" and "${b.id}" cannot be on one table: the second's id begins with the first's, and their entries' ids could be the same`);
+  for (const a of own) for (const b of own) if (a !== b && b.id.startsWith(`${a.id}-`)) problems.push(`pack: "${a.id}" and "${b.id}" cannot be on one table: the second's id begins with the first's, and their entries' ids could be the same`);
   for (const p of loaded) for (const op of LOADED.get(p)) {
     const [target, id] = op;
     if (Object.hasOwn(target, id) && !mine?.has(id)) problems.push(`${id}: is already in the rules`);
-    if (owner.has(id) && owner.get(id) !== p.id) problems.push(`${id}: is an entry of both "${owner.get(id)}" and "${p.id}"; an id must name one entry`);
-    owner.set(id, p.id);
+    if (owner.has(id) && owner.get(id) !== p) problems.push(`${id}: is an entry of both "${owner.get(id).id}" and "${p.id}"; an id must name one entry`);
+    owner.set(id, p);
     ops.push(op); ids.add(id);
   }
   if (problems.length) throw new PackError([...new Set(problems)]);
@@ -175,8 +178,9 @@ export function using(overlay, fn) {
   return settle(result);
 }
 // ---------- lending beside the overlay installed (#2185: an adventure module's packs, at a table or a page that has packs of its own) ----------
-// The packs of the overlay installed now, `[{ id, version, data }]`, for a caller to compare its own with. Empty when nothing is installed.
-export const installedPacks = () => (active ? OVERLAYS.get(active).loaded.map((p) => ({ id: p.id, version: p.version, data: DOCS.get(p) })) : []);
+// The packs of the overlay installed now, `[{ id, version, data }]`, for a caller to compare its own with. Empty when nothing is installed. Guest packs are
+// left out unless `guests`: a module or a file that names a pack means the table's own.
+export const installedPacks = (guests = false) => (active ? OVERLAYS.get(active).loaded.filter((p) => guests || !p.guest).map((p) => ({ id: p.id, version: p.version, data: DOCS.get(p) })) : []);
 
 // `using`, for packs that are to be lent whether or not an overlay is installed. The packs of `overlay` that are not installed are added on top for the
 // length of `fn` and taken out again; an installed pack stands for the one of `overlay` with its id (the caller says first if the two differ).
@@ -185,7 +189,7 @@ export function usingBeside(overlay, fn) {
   const o = OVERLAYS.get(overlay);
   if (!o) throw new TypeError('usingBeside: not an overlay (make one with overlayOf)');
   if (!active) return using(overlay, fn);
-  const base = active, mine = OVERLAYS.get(base).loaded, more = o.loaded.filter((p) => !mine.some((m) => m.id === p.id));
+  const base = active, mine = OVERLAYS.get(base).loaded, more = o.loaded.filter((p) => !mine.some((m) => m.id === p.id && !m.guest));
   if (!more.length) return settle(fn());
   const both = overlayOf([...mine, ...more]), extra = overlayOf(more);
   active = null;                                                                   // `using` adds only the extra ids; the installed ones stay where they are
