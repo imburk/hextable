@@ -190,8 +190,8 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     const no = el('button', { type: 'button', class: 'quiet', id: 'rc-decline', text: 'Decline' });
     // One press: both wait for the table's answer (and come back if none comes).
     const press = (msg) => { error = ''; yes.disabled = no.disabled = true; answer(msg); setTimeout(() => { no.disabled = false; gate(); }, 3000); };
-    yes.onclick = () => press(acceptMessage(o.userId, o.report, s, s.note));
-    no.onclick = () => press({ userId: o.userId, ok: false, ...(s.note.trim() && { note: s.note.trim() }) });
+    yes.onclick = () => press({ ...acceptMessage(o.userId, o.report, s, s.note), file: o.file });
+    no.onclick = () => press({ userId: o.userId, file: o.file, ok: false, ...(s.note.trim() && { note: s.note.trim() }) });
     const scroll = card(review).scrollTop;
     // The short sheet. Its "History" line is left out: the report says what the history is worth.
     const sheetBox = o.sheet ? el('details', { class: 'rc-reading', id: 'rc-sheet', open: !!s.sheetOpen, ontoggle: (ev) => { s.sheetOpen = ev.target.open; } }, el('summary', { text: 'Read the sheet' }),

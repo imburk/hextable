@@ -1423,7 +1423,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
           .then((history) => { if (t.members.includes(m) && latestOffer.get(m) === offer) { offer.history = history; keep(); } })
           .catch((err) => console.error(`Table ${t.code}: an offer could not be checked: ${String(err?.message ?? err).slice(0, 200)}`));
       },
-      // The DM's review of one offer: { t: "offerResult", userId, ok?, allow?, choices?, coins?, hold?, ack?, note? }. With no `ok` it only keeps the
+      // The DM's review of one offer: { t: "offerResult", userId, file, ok?, allow?, choices?, coins?, hold?, ack?, note? }. `file` names the offer the DM saw (the
+      // summary's hash): an answer to an offer since replaced changes nothing. With no `ok` it only keeps the
       // Allow or Deny of each carried piece (`allow`: the report's keys that are allowed; every other piece is denied). `ok: false` declines, with a note of
       // 80 letters. `ok: true` admits: `choices`, `coins` (copper pieces) and `hold` as compat.js `playingCopy` takes them, `ack` the tick on the history.
       offerResult(msg) {
@@ -1431,6 +1432,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const t = table, m = t.members.find((x) => x.id === msg.userId && x.offer);
         if (!m) return error("Nothing has been offered by that player.");
         const o = m.offer;
+        if (msg.file !== entryHash(o.file)) { lobby(t, true); return error("That player has offered another character since. Read the new one and answer again."); }
         if (msg.allow !== undefined) {
           const can = reportOf(t, o).filter((d) => d.can.includes("allow")).map((d) => d.key);
           if (!Array.isArray(msg.allow) || !msg.allow.every((k) => can.includes(k))) return error("Allow names pieces this character carries.");
@@ -1467,6 +1469,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // What of their own file was not brought in (coins and items held back at customs, things the table lacks): told to its owner alone.
         const parked = copy.parked.map(({ kind, name, coins }) => (kind === "coins" ? { kind, coins } : { kind, name }));
         delete m.offer;
+        latestOffer.delete(m);      // one still being verified is dropped: the player now has a character
         touch(t);
         save(t);
         tellUndo(t);
