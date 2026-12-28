@@ -193,8 +193,8 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     card(review).replaceChildren(...[
       el('div', { class: 'rc-head' }, el('h2', { text: offerWho(o) }), el('button', { type: 'button', class: 'quiet', id: 'rc-close', text: 'Close', onclick: () => { review.hidden = true; open = null; } })),
       el('p', { class: 'note', id: 'rc-from', text: `Offered by ${o.player}. ${verdictWords(o.verdict)}` }),
-      sheetBox,
       customs.length ? el('section', { id: 'rc-customs', class: 'rc-banner' }, el('h3', { text: `Customs: ${customs.map((d) => d.what.toLowerCase()).join(' and ')}` }), el('ul', { class: 'rc-rows' }, ...customs.map(customsRow))) : null,
+      sheetBox,
       section('rc-decide', 'For you to decide', decide, decideRow),
       section('rc-pieces', 'Homebrew pieces', pieces, pieceRow),
       pieces.length ? el('p', { class: 'note', text: 'A carried piece cannot be let in yet, so each is denied.' }) : null,
