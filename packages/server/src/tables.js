@@ -772,7 +772,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   function broadcast(t, events) {
     t.seq = (t.seq ?? 0) + 1;
     timeDice(t);
-    retellHeroes(t);
+    retellOffers(t);
     for (const m of t.members) {
       if (!m.approved || !conns(m).size) continue;
       const state = stateFor(t, m), next = snapFor(t, m, state), seen = eventsFor(t, m, events);
@@ -793,7 +793,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   function resend(t, told) {
     t.seq = (t.seq ?? 0) + 1;
     timeDice(t);
-    retellHeroes(t);
+    retellOffers(t);
     for (const m of t.members) {
       if (!m.approved || !conns(m).size) continue;
       const state = stateFor(t, m), ev = m.role === "dm" ? told.dm : told.players, next = snapFor(t, m, state);
@@ -969,11 +969,12 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   }
 
   // `dmOnly`: only what the DM is sent has changed (an offered character), so no player is sent a frame for it.
-  // The heroes' names and who plays them, as the DM's review was last told them (#2267): an offer's summary is sent again when this changes.
-  const heroesTold = new WeakMap();
+  // What of the table an offer's summary hangs on besides the settings, as the DM was last told it (#2267): the heroes' names and who plays them, and the packs in
+  // use. The summary is sent again when either changes.
+  const offersTold = new WeakMap();
   const heroesOf = (t) => Object.values(t.state.entities).filter((e) => e.kind === "pc");
-  const heroesSig = (t) => JSON.stringify(heroesOf(t).map((e) => [e.name, e.owner ?? null]));
-  const retellHeroes = (t) => { letGo(t); if (t.members.some((m) => m.offer) && heroesTold.get(t) !== heroesSig(t)) lobby(t, true); };
+  const offersSig = (t) => JSON.stringify([heroesOf(t).map((e) => [e.name, e.owner ?? null]), inUsePacks(t).map((p) => p.hash)]);
+  const retellOffers = (t) => { letGo(t); if (t.members.some((m) => m.offer) && offersTold.get(t) !== offersSig(t)) lobby(t, true); };
   const hasHero = (t, m) => heroesOf(t).some((e) => e.owner === m.id);
   // An offer whose owner has a hero some other way (a claim from the pick list, the DM's gift, an undo) is let go, its place freed and its owner told why.
   const dropped = (m, offer) => answered(m, { t: "offerResult", status: "dropped", name: offer.file.sheet.name, report: [] });
@@ -1004,7 +1005,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const pending = t.members.filter((m) => !m.approved).map((m) => ({ id: m.id, name: m.name }));
     // The characters offered and not yet answered (`offer`), each with its summary and the whole report: the DM's alone. No key when there is none.
     const offers = t.members.some((m) => m.offer) ? withPacks(t, () => t.members.filter((m) => m.offer).map((m) => summaryOf(t, m))) : [];
-    if (offers.length) heroesTold.set(t, heroesSig(t));
+    if (offers.length) offersTold.set(t, offersSig(t));
     for (const m of t.members) {
       if (m.approved && (!dmOnly || m.role === "dm")) tell(m, { t: "lobby", members, pending: m.role === "dm" ? pending : [], ...(m.role === "dm" && offers.length && { offers }) });
     }
@@ -1503,7 +1504,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         for (const d of report) if (d.kind === "missing" && d.thing.id.startsWith("hb-") && choices[d.key] === undefined) choices[d.key] = d.can.includes("without") ? "without" : "stand-in";
         if (msg.ack === true && report.some((d) => d.key === "history" && d.tick)) choices.history = "accept";
         const copy = playingCopy(o.file, tableSide(t, o), { choices, coins: msg.coins, hold: msg.hold });
-        if (!copy.ok) return error(copy.problems.slice(0, 3).join(" ").slice(0, 600));
+        // A choice that no longer fits: the DM is sent the offers as they stand, then told in words.
+        if (!copy.ok) { lobby(t, true); return error(copy.problems.slice(0, 3).join(" ").slice(0, 600)); }
         const action = { type: "admit", user: m.id, userName: m.name, sheet: copy.sheet, ack: true, coins: copy.coins,
           standIns: copy.adjustments.slice(0, 60).map((a) => `${a.what}: ${a.from} to ${a.to}. ${a.why}`.slice(0, 300)) };
         dropEngineOffer(t, m);      // in a game saved with both, before this server took the older one off

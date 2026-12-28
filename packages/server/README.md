@@ -255,7 +255,8 @@ The server parses the file, verifies its history and keeps it on the member. The
 alone, so nothing in it tells what the table's homebrew holds. The DM's `lobby` carries
 `offers: [{userId,player,file,name,level,classes,verdict,differences,customs,report,sheet,meter?,same?}]` while there are any (`file` is the offered file's hash, `classes` are class ids, `sheet` the file's sheet,
 `meter` what the DM's level meter is drawn from: `{born}` for a file with no signed record, else `{result,blocks}`, the server's own verdict and how each block's levels were earned; `same` is `[{name,player}]`, the table's heroes of that name and who plays each, `null` for nobody; a report row of
-`kind` `standin` with `offer: {id,name}` takes the choice `use`, the default, or `accept`, which keeps the stand-in). The DM answers with
+`kind` `standin` with `offer: {id,name}` takes the choice `use` or `accept`; the table's piece is used only when `use` is sent. The offers are sent again when the
+packs in use change, and after an answer whose choices no longer fit). The DM answers with
 `{t:"offerResult",userId,file,ok,choices?,coins?,hold?,ack?,allow?,note?}`. `file` is the hash of the offer the DM saw: an answer that names
 an older offer (or none) is refused in words, nothing changes and the DM is sent the offers again. Without `ok`, only `allow` (the carried pieces
 allowed, by report key; the rest are denied) is kept; `ok:false` declines; `ok:true` sends the engine `admit`, lets a waiting

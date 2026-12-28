@@ -1345,8 +1345,10 @@ it (`parseCharacterFile`), can be offered and is not playable solo.
 characters, no control or direction characters; absent from a file with none): what the Fantasy Grounds sheet names that the importer could not use, and the stand-in's
 id (none for a species nothing stands in for). It is the file's word. `compat` says a line only where the sheet itself bears it out and the stand-in is the SRD's, to the
 DM and to the owner alike (`kind: 'standin'`). For the DM alone, a subclass or species the table holds with that name (`nameKey`, and the same class), and only one, is
-offered: `can: ['use','accept']` with `offer: { id, name }`, `use` when no choice is sent. `playingCopy` then drops the stand-in's choices, takes the first option of each
-choice the real one asks, keeps as `extraSkills` the skills the stand-in gave room for and the real one does not, and names what it took in `used`; a piece the sheet
+offered: `can: ['use','accept']` with `offer: { id, name }`; two by that name are said and neither offered. The review has `use` chosen already, but `playingCopy` takes the
+piece only where the answer says `use`, and refuses a `use` that no longer fits; offers are sent the DM again when the packs in use change. It then drops the stand-in's choices, takes the first option of each
+choice the real one asks, fits the ticked skills to the room the sheet now has (the first class's list first; a skill that stops being a pick stays in `extraSkills`), says a
+dropped size, and names what it took in `used`; a piece the sheet
 would not load with leaves the stand-in, with the reason. The owner is told what they were admitted with only once admitted. The DM's summary also carries
 `same: [{ name, player }]` when the table has a hero of that name, and is sent again when heroes or their players change.
 

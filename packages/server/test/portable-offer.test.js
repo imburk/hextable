@@ -348,7 +348,8 @@ test("a stand-in the file names: the DM is offered the table's piece, the player
   assert.deepEqual([row(holds).can, row(holds).offer.name, row(lacks).can], [["use", "accept"], "Oath of the Tin Cup", ["accept"]]);
   assert.equal(holds.waited, lacks.waited, "the waiting player is sent the same bytes whether the table holds it or not");
   assert.equal(holds.pat.last("offerResult").report.find((d) => d.kind === "standin").detail, "Oath of the Tin Cup on the sheet; Oath of Devotion stands in.");
-  for (const r of [holds, lacks]) r.w.dm.say({ t: "offerResult", userId: r.pat.id, file: r.o.file, ok: true, ack: true });
+  holds.w.dm.say({ t: "offerResult", userId: holds.pat.id, file: holds.o.file, ok: true, ack: true, choices: { "standin:subclass:paladin": "use" } });
+  lacks.w.dm.say({ t: "offerResult", userId: lacks.pat.id, file: lacks.o.file, ok: true, ack: true });
   const sub = (r) => Object.values(r.w.t.state.entities).find((e) => e.name === "Odo")?.sheet.subclass;
   assert.deepEqual([sub(holds), sub(lacks)], ["hb-tin-oath-of-the-tin-cup", "devotion"], holds.w.dm.last("error")?.error);
   const told = holds.pat.last("offerResult"), plain = lacks.pat.last("offerResult");
@@ -424,4 +425,29 @@ test("a hero got while a signed offer is being verified drops it; an answer to a
   await new Promise((r) => setImmediate(r));
   assert.deepEqual([pat.last("offerResult").status, pat.last("offerResult").name], ["dropped", "Newer"]);
   assert.equal(w.t.members.some((m) => m.offer), false);
+});
+
+test("a pack added or removed after the offer: the DM is sent the offers again, and Accept takes only what its answer says", () => {
+  const w = world(), pat = w.join("Pat");
+  range(w);
+  pat.say({ t: "offer", character: sworn() });
+  const row = () => w.dm.last("lobby").offers[0].report.find((d) => d.key === "standin:subclass:paladin");
+  assert.equal(row().offer, undefined);
+  const before = pat.got.filter((m) => m.t === "offerResult" || m.t === "lobby").length;
+  w.dm.say({ t: "pack", op: "add", pack: tinPack });
+  assert.equal(row().offer?.name, "Oath of the Tin Cup", "resent with the offer");
+  w.dm.say({ t: "pack", op: "remove", id: "tin" });
+  assert.equal(row().offer, undefined, "and without it");
+  assert.equal(pat.got.filter((m) => m.t === "offerResult" || m.t === "lobby").length, before, "the waiting player is told nothing of it");
+  // An answer made from the row that offered it: refused in words, the new report sent, nobody admitted.
+  const answer = { t: "offerResult", userId: pat.id, file: w.dm.last("lobby").offers[0].file, ok: true, ack: true, choices: { "standin:subclass:paladin": "use" } };
+  const frames = w.dm.got.filter((m) => m.t === "lobby").length;
+  w.dm.say(answer);
+  assert.match(w.dm.last("error").error, /this table's piece cannot be used now/);
+  assert.equal(w.dm.got.filter((m) => m.t === "lobby").length, frames + 1);
+  assert.equal(Object.values(w.t.state.entities).some((e) => e.name === "Odo"), false);
+  // With the pack back, an answer that does not say `use` (the DM never saw the offer) admits with the stand-in.
+  w.dm.say({ t: "pack", op: "add", pack: tinPack });
+  w.dm.say({ ...answer, choices: {} });
+  assert.equal(Object.values(w.t.state.entities).find((e) => e.name === "Odo")?.sheet.subclass, "devotion");
 });
