@@ -60,11 +60,16 @@ test('#2273: a step beside a creature on the floor below does not draw the upper
   assert.equal(F.cutFor(m, at(9)), -71);
 });
 
-test('#2273: no rock is laid over the step below a stair', async () => {
+test('#2273: no rock is laid over the floor a stair goes down to', async () => {
   const m = stairs(), r = Gd.rockAround(m, -40), G = gridOf(m), rock = { ...r, colour: (i) => Gd.rockColour(i, r.rings) };
   assert.ok(r.cells.some(([k]) => k === '9,0'), 'the foot of the stair is no tile of the gallery');
   const b = new B.Builder();
-  assert.equal(B.buildRock(b, G, m, rock), r.cells.length - 1);
+  assert.equal(B.buildRock(b, G, m, rock), r.cells.filter(([k]) => !m.levels[2].tiles[k]).length, 'the cave the stair goes down to is left open, all of it');
+  // Beside the low end of the stair no block of rock stands over the steps: tilted, they would lie at the bottom of a trench.
+  const near = G.neighbors({ q: 8, r: 0 }).find((c) => !m.levels[1].tiles[`${c.q},${c.r}`] && c.r !== 0), [x, y] = G.center(near);
+  const UNIT = Math.sqrt(3) / 5, tops = [];
+  for (let i = 0; i < b.d.length; i += 10) if (Math.hypot(b.d[i] - x * UNIT, b.d[i + 2] - y * UNIT) < 0.2) tops.push(b.d[i + 1]);
+  assert.ok(tops.length && Math.max(...tops) <= B.surfY(height(8)) + B.MIST_H, `the rock beside the step at ${height(8)} ft stands no higher than a cut wall over it`);
 });
 
 test('#2273: the app asks for this cut', () => {

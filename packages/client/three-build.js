@@ -704,7 +704,7 @@ export function clipPoly(pts, lab, f) {
 export function buildRock(b, G, map, rock) {
   const lv = map.levels.find((l) => l.id === rock.level);
   if (!lv) return 0;
-  const y0 = surfY(rock.z), top = y0 + MIST_H - ROCK_DROP;
+  const y0 = surfY(rock.z);
   // The walls of the level by the hexes their lines cross (carried ROCK_REACH past their ends), so a cell looks only at its own.
   const near = new Map();
   for (const w of map.walls) {
@@ -717,15 +717,41 @@ export function buildRock(b, G, map, rock) {
       let l = near.get(k); if (!l) near.set(k, (l = [])); if (l[l.length - 1] !== wl) l.push(wl);
     }
   }
-  // #2273: a column where a stair goes on down (a floor below, a step from a tile of this level) is left open, or the rock would lie over the next step.
-  const feet = (l, k) => l.z + (l.tiles[k].h ?? 0);
-  const open = new Set(rock.cells.map(([k]) => k).filter((k) => map.levels.some((l) => l.z < lv.z && l.tiles[k] && l.tiles[k].t !== 'rock' &&
-    G.neighbors(cellParse(k)).some((m) => { const mk = cellCol(m); return lv.tiles[mk] && Math.abs(feet(lv, mk) - feet(l, k)) <= 5; }))));
+  // #2273: a stair that goes on down from this level to a floor below (a step from a tile of it) leaves that floor open, all that is joined to it, or the rock would lie over the next steps and the creature on them.
+  const open = new Map(), cells = new Set(rock.cells.map(([k]) => k));       // column -> the height of the floor left open there, feet
+  for (const l of map.levels) {
+    if (!(l.z < lv.z)) continue;
+    const floor = (k) => (l.tiles[k] && l.tiles[k].t !== 'rock' ? l.z + (l.tiles[k].h ?? 0) : null), seen = new Set();
+    const todo = Object.keys(l.tiles).filter((k) => floor(k) !== null && G.neighbors(cellParse(k)).some((m) => { const t = lv.tiles[cellCol(m)]; return t && Math.abs(lv.z + (t.h ?? 0) - floor(k)) <= 5; }));
+    for (const k of todo) seen.add(k);
+    while (todo.length) {
+      const k = todo.pop();
+      if (cells.has(k)) open.set(k, Math.min(floor(k), open.get(k) ?? Infinity));
+      for (const m of G.neighbors(cellParse(k))) { const mk = cellCol(m); if (!seen.has(mk) && floor(mk) !== null) { seen.add(mk); todo.push(mk); } }
+    }
+  }
+  // Beside a floor sunk more than a step under the level (a stair, or the floor left open) the rock stands at that floor's height, or tilted it would be seen only from straight above: each cell takes the lowest of the floors nearest to it.
+  const low = new Map();
+  let front = new Map([...Object.entries(lv.tiles).map(([k, t]) => [k, (t.h ?? 0) < -5 ? lv.z + t.h : lv.z]), ...open]);
+  while (front.size) {
+    const next = new Map();
+    for (const [k, z] of front) for (const m of G.neighbors(cellParse(k))) { const mk = cellCol(m); if (cells.has(mk) && !low.has(mk) && !open.has(mk)) next.set(mk, Math.min(z, lv.z, next.get(mk) ?? Infinity)); }
+    for (const [k, z] of next) low.set(k, z);
+    front = next;
+  }
+  const topOf = (k) => surfY(low.get(k) ?? lv.z) + MIST_H - ROCK_DROP;
   let n = 0;
   for (const [k, ring] of rock.cells) {
     if (open.has(k)) continue;
+    const top = topOf(k);
     const h = cellParse(k), w = G.toWorld(h), j = 0.9 + 0.2 * jitter(h.q, h.r), c = rock.colour(ring).map((v) => v * (ring === 1 ? j : 1)), col = [...c, 1];
     n++;
+    for (let l = 0; l < b.shape.length; l++) {       // a step in the rock: its face down to the lower block beside it
+      const [sx, sz] = sideAt(b.shape, l), next = cellCol(G.fromWorld(w.x + sx * 1.8, w.z + sz * 1.8));
+      if (!low.has(next) || open.has(next) || topOf(next) >= top - 1e-6) continue;
+      const [ax, az] = b.shape[l], [bx, bz] = b.shape[(l + 1) % b.shape.length], lo = topOf(next), face = shade(c, 0.72 + 0.12 * jitter(h.q + l, h.r - l));
+      b.quad([w.x + ax, top, w.z + az], [w.x + bx, top, w.z + bz], [w.x + bx, lo, w.z + bz], [w.x + ax, lo, w.z + az], face);
+    }
     if (ring !== 1) { b.flatHex(w.x, w.z, top, 0, 1, col); continue; }
     let poly = { pts: b.shape.map(([dx, dz]) => [w.x + dx, w.z + dz]), lab: b.shape.map((_, i) => i) };
     for (const wl of near.get(k) ?? []) {
@@ -748,8 +774,8 @@ export function buildRock(b, G, map, rock) {
       if (l === 'clip') t = true;
       else { const [sx, sz] = sideAt(b.shape, l), next = cellCol(G.fromWorld(w.x + sx * 1.8, w.z + sz * 1.8)); t = lv.tiles[next] ?? (open.has(next) || null); }
       if (!t) continue;
-      const p = poly.pts[i], q = poly.pts[(i + 1) % poly.pts.length], lo = (t === true ? y0 : Math.min(y0, surfY(lv.z, t))) - SLAB, face = shade(c, 0.72 + 0.12 * jitter(h.q + i, h.r - i));
-      b.quad([p[0], top, p[1]], [q[0], top, q[1]], [q[0], lo, q[1]], [p[0], lo, p[1]], face);
+      const p = poly.pts[i], q = poly.pts[(i + 1) % poly.pts.length], lo = (t === true ? Math.min(y0, top) : Math.min(y0, top, surfY(lv.z, t))) - SLAB, hi = t === true ? top : Math.max(top, surfY(lv.z, t)), face = shade(c, 0.72 + 0.12 * jitter(h.q + i, h.r - i));
+      b.quad([p[0], hi, p[1]], [q[0], hi, q[1]], [q[0], lo, q[1]], [p[0], lo, p[1]], face);
     }
   }
   return n;
