@@ -32,6 +32,8 @@ export function hitOptions(options = []) {
 const ARM_MS = 600;      // a tap meant for the map, a moment before the question came, must not answer it
 
 // #2001: whether a state holds a question this viewer is to answer (a player's `prompt`, not the waiting notice others get; the DM's `pending`).
+// A question for dice, which this card does not draw (stage O3 builds its card; `draw` below).
+export const diceQuestion = (q) => !!q && !q.waiting && q.kind === 'dice';
 export const questionUp = (st, dm) => !!(dm ? st?.pending : (st?.prompt && !st.prompt.waiting));
 
 // The DM's note under a question (T279): a question with a player's number waits for that player, and the DM may answer for them; one with no player (`n < 0`: the hit of a hero
@@ -315,14 +317,17 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     const st = S();
     if (!st) { modal.hidden = bar.hidden = true; key = ''; if (broughtFor) { broughtFor = ''; bring(null); } return; }
     for (const id of calm.keys()) calmOf(st, id);      // #2074: a turn that started between two questions is seen here
-    const dm = isDM(), pend = dm ? st.pending : null, q = dm ? (pend ? { n: pend.n, ...pend.ask } : null) : st.prompt;
+    // A question for dice (docs/specs/outside-dice.md; `kind: 'dice'`: the player's `prompt`, the DM's `pending.ask`) is not this card's: it has no options to draw, and its own card is stage O3's.
+    // Until that card is built nothing is drawn for it, here or on the DM's desk; the notice other players get (`waiting`) is drawn as for any question.
+    const dm = isDM(), pend = dm ? st.pending : null, asked = dm ? (pend ? { n: pend.n, ...pend.ask } : null) : st.prompt, q = diceQuestion(asked) ? null : asked;
     const waiting = !dm && q?.waiting;
-    const k = !q ? '' : waiting ? 'w' : JSON.stringify([dm, q.n, q.reactor, q.trigger, q.options, q.by, q.total, q.ac, q.spell, q.left, q.dc, q.roll, q.rolled, q.target]);
+    const k = !q ? '' : waiting ? `w${q.on ?? ''}` : JSON.stringify([dm, q.n, q.reactor, q.trigger, q.options, q.by, q.total, q.ac, q.spell, q.left, q.dc, q.roll, q.rolled, q.target]);
     if (!again && k === key) return;
     if (k !== key) { key = k; sent = false; error = ''; slotPick = {}; slotMore = {}; armedAt = performance.now() + (q && !waiting ? ARM_MS : 0); }
     if (q && !waiting && autoDecline(st, q, dm)) { modal.hidden = true; document.body.classList.remove('rp-open', 'rp-compact'); return; }
     bar.hidden = !waiting;
-    if (waiting) bar.textContent = 'The table is waiting for a reaction to be answered…';       // the others are not told what is asked, so the words stay the same for a light question
+    // The others are not told what is asked, so the words stay the same for a light question. `on` says the table waits for that creature's dice (outside dice).
+    if (waiting) bar.textContent = q.on !== undefined && nameOf(q.on) ? `Waiting for ${nameOf(q.on)}'s dice…` : 'The table is waiting for a reaction to be answered…';
     modal.hidden = !q || waiting;
     const asBar = !!q && !waiting && deskForm(q, dm, opened === k, ownerOf(st, st.entities[q.reactor]), window.hextable?.links) === 'bar';
     modal.classList.toggle('rp-deskbar', asBar);

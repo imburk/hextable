@@ -1,6 +1,6 @@
 // The engine's basics, used by every other part of it (engine.js): constants, who a creature is
 // and who controls it, refusing an action, rolling dice, and stopping an action to ask a player.
-import { faceSum, negate, roll, RuleError } from '../rng.js';
+import { faceSum, negate, OUTSIDE, roll, RuleError, setTap } from '../rng.js';
 import { FT } from '../space.js';
 import { coverOf, inSight } from '../sight.js';
 import { bounded, incapacitatedBy, modifiers, speedOf } from '../modifiers.js';
@@ -245,7 +245,8 @@ export function rollDice(s, list) {
   let total = 0;
   const extra = [], dice = [];
   for (const d of list) {
-    const neg = d.dice.startsWith('-'), rr = roll(s, d.dice.replace(/^[+-]/, '')), r = rr.total * (neg ? -1 : 1);
+    // In a roll put to an outside roller these are dice of the kind `extra`, named and marked as taken off (outside dice, Decision 5); elsewhere `tagged` only calls.
+    const neg = d.dice.startsWith('-'), rr = tagged({ kind: 'extra', name: d.name, ...(neg ? { neg: true } : {}) }, () => roll(s, d.dice.replace(/^[+-]/, ''))), r = rr.total * (neg ? -1 : 1);
     total += r;
     extra.push({ name: d.name, dice: d.dice, roll: r });
     dice.push(...(neg ? negate(rr.dice) : rr.dice));
@@ -258,7 +259,7 @@ export function rollDice(s, list) {
 export function rolledOf(r, amount) {
   if (!r?.dice) return {};
   const rolled = faceSum(r.dice) + (r.bonus ?? 0);
-  return { dice: r.dice, bonus: r.bonus ?? 0, ...(rolled !== amount ? { rolled } : {}), ...(r.by !== undefined ? { by: r.by } : {}) };
+  return { dice: r.dice, bonus: r.bonus ?? 0, ...(rolled !== amount ? { rolled } : {}), ...(r.by !== undefined ? { by: r.by } : {}), ...(r.outside ? { outside: r.outside } : {}) };      // `outside`: the faces were entered, or the game's dice taken or lapsed to (outside dice, Decision 2)
 }
 // Several rolls that add up to one number, as one: { total, dice, bonus }.
 export function together(...rs) {
@@ -281,6 +282,134 @@ export const setRun = (run) => { RUN = run; };
 // `fall`) need not be threaded through every effect step. Read only: it is the copy a refusal puts back. Null outside `apply`, and for an action no handler exists for.
 export let FOUND = null;
 export const setFound = (copy) => { FOUND = copy; };
+
+// ---------- outside dice (docs/specs/outside-dice.md; stage O1a, the mechanism) ----------
+
+// The kinds of roll a creature's controller may roll outside (`e.dice.kinds`, the `diceFrom` action; Decision 1), and the words an answer may give for where its faces came from
+// (Decision 10; `roller:<name>` besides, DICE_ROLLER). Closed lists: anything else is refused, never rewritten.
+export const DICE_KINDS = ['attack', 'damage', 'save', 'death', 'check', 'initiative', 'heal', 'extra'];
+export const DICE_FROM = ['typed', 'camera', 'bluetooth', 'pixels', 'dm'];
+export const DICE_ROLLER = /^roller:[a-z0-9][a-z0-9-]{0,31}$/;
+export const outsideRule = (s) => (s?.settings?.outsideDice === 'players' || s?.settings?.outsideDice === 'everyone' ? s.settings.outsideDice : 'off');
+// Whom this creature's dice are asked of: its player's user id, 'dm' for a creature of the DM's at a table set to `everyone`, or null where the game rolls for it: the table's
+// rule is `off`, it chose no kinds, or a stand-in plays it (the DM's auto-play never waits on itself, as `ask` below).
+export function diceAskedOf(s, e) {
+  const rule = outsideRule(s);
+  if (rule === 'off' || !e || e.object || !Array.isArray(e.dice?.kinds) || !e.dice.kinds.length) return null;
+  if (e.away && !e.away.asked && e.away.how === 'standIn') return null;
+  return ownerOf(s, e) || (rule === 'everyone' ? 'dm' : null);
+}
+// Stage O1a asks only for a roll in the roller's own action: the action that is running names it as its `actor` (or, for a Hit Point Die, as its `id`). A roll a creature makes
+// inside someone else's action (a save, a Concentration save, a Death Saving Throw, an Opportunity Attack, a reaction's own dice, Initiative) stays on the game's dice until
+// stages O1b and O1c.
+const OWN_BY_ID = new Set(['spendHitDie']);
+const ownAction = (e) => { const a = RUN?.action; return !!a && (a.actor === e.id || (a.actor === undefined && a.id === e.id && OWN_BY_ID.has(a.type))); };
+
+// The roll being made for an outside roller, while `rollFor` runs its dice: null the rest of the time, when `die` (rng.js) is the plain draw.
+let SCOPE = null;
+// Every die drawn inside `rollFor`. The game's die was drawn first (rng.js `die`: Decision 3, the shadow die), and is what comes back unless this die was answered from outside.
+// A die is named by its generation and its place among the asked dice of that generation: generation 0 is the dice the roll always throws; a die that exists only because of
+// what an earlier die showed (`contingent`: Luck's second d20, an exploding die) is one generation later, so it is asked only once the dice before it are answered, and a
+// shadow die that happened to call for one never puts it in a question.
+function tapDie(sides, value) {
+  const sc = SCOPE, tag = sc.tag;
+  if (tag.kept || !sc.kinds.has(tag.kind ?? sc.kind)) return value;
+  if (RUN.trial) throw new Pause({ trial: true });                 // a trial run on a copy (resolve.js `previewStrike`) cannot know dice nobody has rolled yet: it gives up, and reads no answer
+  if (!sc.begun) takeAnswers(sc);
+  const gen = sc.gen;
+  sc.last = gen;
+  if (sc.game) return value;
+  const key = `${gen}:${(sc.count[gen] = (sc.count[gen] ?? 0) + 1)}`, a = sc.plan.get(key);
+  if (!a) { sc.open.push({ gen, sides, value, ...(tag.name ? { name: tag.name } : {}), ...(tag.neg ? { neg: true } : {}) }); return value; }      // `value` is read by the tests' `watchShadow` alone: it goes into no question
+  sc.plan.delete(key);
+  if (a.sides !== sides) { sc.misfit = true; return value; }
+  return a.face ?? value;                                            // no face: the game's dice were taken for it, or the wait lapsed
+}
+// The answers this roll was given, read at its first asked die and not before: a roll that turns out to throw no asked die was never asked about, and must leave the next answer
+// to whoever it is for. One answer, and after it every answer to a question that followed up on the same roll (`cont`). An answer that is not this roll's (the same state asks
+// the same, so it never should be) is used up and the whole roll is the game's dice: nobody was asked for these dice, so no entered face is used for them (Risks).
+function takeAnswers(sc) {
+  sc.begun = true;
+  if (RUN.i >= RUN.answers.length) return;
+  const first = RUN.answers[RUN.i].dice;
+  if (!first || first.roller !== sc.roller.id || first.cont) { RUN.i++; sc.game = sc.misfit = true; return; }
+  const at = {};
+  while (RUN.i < RUN.answers.length) {
+    const d = RUN.answers[RUN.i].dice;
+    if (!d || d.roller !== sc.roller.id || (sc.answers.length > 0) !== !!d.cont) break;
+    RUN.i++;
+    sc.answers.push(d);
+    d.sides.forEach((sides, j) => sc.plan.set(`${d.gen}:${(at[d.gen] = (at[d.gen] ?? 0) + 1)}`, { sides, face: d.faces ? d.faces[j] : null }));
+  }
+}
+// Dice of another kind, or with a name, inside a roll (Bless's d4 is `extra` and named; Sneak Attack is named); `kept: true` for a die that is never asked for (Search's second
+// d20 for Dim Light: asking would tell the player the light counts against them, Decision 5 rule 4). Outside `rollFor` it only calls `fn`.
+export function tagged(tag, fn) {
+  if (!SCOPE) return fn();
+  const was = SCOPE.tag;
+  SCOPE.tag = { ...was, ...tag };
+  try { return fn(); } finally { if (SCOPE) SCOPE.tag = was; }
+}
+// Dice that are thrown only because of what the dice before them showed (see `tapDie`). Outside `rollFor` it only calls `fn`.
+export function contingent(fn) {
+  if (!SCOPE) return fn();
+  const was = SCOPE.gen;
+  SCOPE.gen = SCOPE.last + 1;
+  try { return fn(); } finally { if (SCOPE) SCOPE.gen = was; }
+}
+// For the tests alone (docs/specs/outside-dice.md, Decision 3, "Cost": the twin run needs the die the game set aside): `watchShadow(fn)` has `fn` called with the game's faces for each
+// question as it is asked, in the order of its `parts`; `watchShadow(null)` stops it. Nothing in the engine, the server or the client calls this, and what it hands over is in no
+// state, event, view or message: the faces live only inside the one `rollFor` call that asks.
+let SHADOW_WATCH = null;
+export const watchShadow = (fn) => { SHADOW_WATCH = fn; };
+const NO_MARK = Object.freeze({});
+// Rolls `fn`'s dice for `roller`, a roll of `kind` (DICE_KINDS): returns [what `fn` returned, the mark for the roll's event], the mark being `{}` or
+// `{ outside: { from, by } | { took } | { lapsed } }` (Decision 2). `fn` draws the dice and nothing else: it asks no one, and what it changes besides is lost when the roll is
+// put to its roller (the game goes back to before the action, engine.js). Where the roller rolls this kind outside (`diceFrom`, the table's rule, its own action) and the dice
+// are not answered yet, the action stops with a dice question (`Pause`, Decision 4) built from the dice `fn` threw: `parts` in the order thrown, which is the order `faces`
+// answer them in. `opts`: `label` (what the roll is for), `ev` (the action's events: those before the roll are the question's `sofar`), `keep` ('high' | 'low' of two d20s),
+// `crit`, `bonus` (a number, or a function of what `fn` returned: the engine adds it, the player only rolls), `against` (the target, where the party knows of it).
+export function rollFor(s, roller, kind, opts, fn) {
+  if (SCOPE || !roller || !RUN?.canPause || outsideRule(s) === 'off' || !ownAction(roller)) return [fn(), NO_MARK];
+  // Dice already entered for this creature are used whoever it is now: the DM may give up a hero whose own action (one the DM sent) waits for dice (`release`), and the answer was given
+  // to the question as it was asked. From its next roll on such a creature is asked nothing, being nobody's.
+  const answered = RUN.i < RUN.answers.length && RUN.answers[RUN.i].dice?.roller === roller.id && !RUN.trial;
+  if (!answered && !diceAskedOf(s, roller)) return [fn(), NO_MARK];
+  const sc = SCOPE = { roller, kind, kinds: new Set(Array.isArray(roller.dice?.kinds) ? roller.dice.kinds : DICE_KINDS), tag: {}, gen: 0, last: 0, count: {}, plan: new Map(), open: [], answers: [], begun: false, game: false, misfit: false };
+  const mark = opts.ev ? opts.ev.length : 0;
+  let out;
+  setTap(tapDie);
+  try { out = fn(); } finally { SCOPE = null; setTap(null); }
+  if (sc.misfit || sc.plan.size) {
+    // The answer did not fit the dice this roll came to throw. The game's dice stand wherever a face did not fit, and the DM is told (Risks: "a question that does not match its answer").
+    opts.ev?.push({ type: 'manual', actor: roller.id, name: opts.label, partial: true, text: `The dice entered for ${roller.name}'s ${opts.label} did not fit the dice the game came to roll for it, so the game's dice were used where they did not. Nothing else changed; the DM may put the result right by hand.` });
+    if (sc.game) return [out, NO_MARK];
+  }
+  if (sc.open.length && !sc.game) {
+    const gen = Math.min(...sc.open.map((d) => d.gen)), parts = [];
+    SHADOW_WATCH?.(sc.open.filter((d) => d.gen === gen).map((d) => d.value));
+    for (const d of sc.open) {
+      if (d.gen !== gen) continue;
+      const p = parts[parts.length - 1];
+      if (p && p.sides === d.sides && p.name === d.name && !!p.neg === !!d.neg) p.n++; else parts.push({ n: 1, sides: d.sides, ...(d.name ? { name: d.name } : {}), ...(d.neg ? { neg: true } : {}) });
+    }
+    const bonus = typeof opts.bonus === 'function' ? opts.bonus(out) : opts.bonus;
+    const q = new Pause({ kind: 'dice', roller: roller.id, rollKind: kind, label: opts.label, parts, bonus: Number.isFinite(bonus) ? bonus : 0, keep: gen === 0 ? opts.keep ?? null : null, crit: !!opts.crit,
+      ...(typeof opts.against === 'string' ? { against: opts.against } : {}), gen, ...(sc.answers.length ? { cont: true } : {}) });
+    q.sofar = opts.ev ? opts.ev.slice(0, mark) : [];
+    throw q;
+  }
+  const a = sc.answers.find((d) => d.faces) ?? sc.answers[0];
+  return [out, !a ? NO_MARK : { outside: a.faces ? { from: a.from, by: a.by } : a.lapsed ? { lapsed: a.lapsed } : { took: a.took } }];
+}
+
+// A die the game threw before the roll was put to anyone (a roll shared by every target, effects.js `amount`), shown inside `rollFor` as if it were thrown now: it is asked for as any
+// die of the roll is, with the face the game threw as the one set aside. Outside `rollFor` the face is given back.
+export const redraw = (sides, value) => (SCOPE ? tapDie(sides, value) : value);
+// Would a roll of this kind be put to this creature's controller now (or has it been answered already)? What `rollFor` goes by, asked before the dice are thrown (effects.js `putShared`).
+export const asksFor = (s, roller, kind) => !!roller && !SCOPE && !!RUN?.canPause && !RUN.trial && outsideRule(s) !== 'off' && ownAction(roller)
+  && ((RUN.i < RUN.answers.length && RUN.answers[RUN.i].dice?.roller === roller.id) || (diceAskedOf(s, roller) !== null && roller.dice.kinds.includes(kind)));
+Object.assign(OUTSIDE, { rollFor, contingent, tagged, redraw, asks: asksFor });      // lent to effects.js through rng.js (see there)
 
 // The answer at this point of the action, { reactor, take, slot? } (`take` null: declined), or
 // null where nobody can be asked (the caller tells the DM, or falls back, and nothing waits): a creature no player controls, or an action that cannot stop (no copy of the game was taken).

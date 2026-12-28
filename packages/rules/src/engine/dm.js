@@ -20,7 +20,7 @@ import { SIGHT_RULES, tileSent, unknown } from '../vision.js';
 import { SQUARE_COVERS } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
 import { conditionDef, immuneTo } from '../modifiers.js';
-import { able, ARENA_RADIUS, control, controllerOf, current, ent, fail, inFight, living, need, ownerOf, payAction, pocketOf, RuleError, spot, up } from './shared.js';
+import { able, ARENA_RADIUS, control, controllerOf, current, DICE_KINDS, ent, fail, inFight, living, need, outsideRule, ownerOf, payAction, pocketOf, RuleError, spot, up } from './shared.js';
 import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, fitsOn, joinEncounter, lookAround, objectName, objectOf, leaveApart, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
 import { condition, GRANTS, grantOf, heal, letGo, resistFailure, savingThrow } from './rolls.js';
 import { ABILITIES, DAMAGE_TYPES } from '../content/schema.js';
@@ -604,6 +604,21 @@ export const handlers = {
     // Hit Points are counted when a character is built or rebuilt, so a switch changes nobody on the spot: the DM is told (and only the DM).
     if (was !== null && was !== a.value) ev.push({ type: 'manual', actor: null, name: 'Hit Points', partial: true, text: `Hit Points are now ${a.value === 'rolled' ? 'rolled' : 'fixed'}. Existing characters change the next time they are rebuilt (level up, edit, refresh); rolls already made are kept and count again if you switch back.` });
   },
+  // Outside dice (docs/specs/outside-dice.md, Decision 1): { type: 'diceFrom', actor, kinds: [...] | null }, from the creature's controller or the DM: the kinds of roll its
+  // controller rolls with their own dice (DICE_KINDS, a closed list). An empty list or null goes back to the game's dice. Refused while the table's rule is `off`, and for a
+  // creature of the DM's unless the rule is `everyone`. Turning the rule off later does not clear the choice: it sleeps, and comes back with the rule. The choice is public
+  // (`dice` is sent with the creature): the table knows whose numbers are claims. It is not sent while a question waits (reactions.js `WHILE_WAITING`).
+  diceFrom(s, a, ctx, ev) {
+    const e = ent(s, a.actor); control(s, e, ctx);
+    !e.object || fail(`${e.name} rolls no dice.`);
+    const rule = outsideRule(s);
+    rule !== 'off' || fail('This table uses the game\'s dice.');
+    ownerOf(s, e) || rule === 'everyone' || fail('This table lets players roll their own dice, not the DM\'s creatures.');
+    const kinds = a.kinds === null || a.kinds === undefined ? [] : a.kinds;
+    (Array.isArray(kinds) && kinds.length <= DICE_KINDS.length && kinds.every((k) => typeof k === 'string' && DICE_KINDS.includes(k)) && new Set(kinds).size === kinds.length) || fail(`Name the kinds of roll, each once: ${DICE_KINDS.join(', ')}.`);
+    if (kinds.length) e.dice = { kinds: DICE_KINDS.filter((k) => kinds.includes(k)) }; else delete e.dice;
+    ev.push({ type: 'diceFrom', id: e.id, kinds: e.dice ? [...e.dice.kinds] : [] });
+  },
   // Which homebrew packs the game needs: `{ packs: [{ id, version, hash }] }`, replacing the list (docs/specs/homebrew.md,
   // Decision 3, row H5). Ids, versions and hashes only: the server holds the pack data, checks it, and then sends this.
   setPacks(s, a, ctx) {
@@ -658,9 +673,33 @@ export const SETTINGS = { sight: SIGHT_RULES,
   weaponsInHand: ['off', 'on'],
   // House rule (weapons.js `loadsBesideShield`; docs/specs/hands.md, build notes of #2002): may a one-handed Ammunition weapon (Sling, Blowgun, Hand Crossbow, Pistol) be loaded beside a Shield?
   // Off (the first, and the default when absent): no, the SRD's refusal. On: one shot, then Reload as the Action (#2089; weapons.js `oneShot`). Matters only where `weaponsInHand` is on. Words in SETTING_TEXT.
-  loadBesideShield: ['off', 'on'] };
+  loadBesideShield: ['off', 'on'],
+  // Outside dice (docs/specs/outside-dice.md, Decision 1): whether players (or everyone, the DM for the DM's creatures) may roll their own dice and enter the faces; how many seconds a
+  // question for dice waits before the host lets it lapse (0: never); what a lapse does (the game's dice there, or the DM decides); whether the DM accepts each entered roll before the
+  // action goes on. Absent means the first value: off, so every die is the game's, as before. Words in SETTING_TEXT.
+  outsideDice: ['off', 'players', 'everyone'], outsideWait: [60, 30, 120, 0], outsideLapse: ['game', 'dm'], outsideCheck: ['none', 'dm'] };
 // What the square-map settings and the stepping-away rules mean, in words a DM reads beside the choice.
 export const SETTING_TEXT = {
+  // The words of Decision 8 (docs/specs/outside-dice.md): what the DM accepts by allowing outside dice, said beside the choice.
+  outsideDice: {
+    off: 'Every die is the game\'s (the default).',
+    players: 'Players may roll their own dice and enter the faces. The game cannot check a die it did not roll: a player can enter any face, roll again until they like it, take the game\'s dice when they see a bad roll, or let a roll lapse. Every such roll is marked in the log as rolled outside, with who entered it and how, or as "took the game\'s dice". You can see every question, use the game\'s dice instead, or ask again.',
+    everyone: 'As for players, and you may roll your own creatures\' dice too: a creature of yours that you set to roll outside asks you for its dice, and no player is told of the question.',
+  },
+  outsideWait: {
+    60: 'A question for dice waits 60 seconds at a table on a server, then lapses (the default). Solo play has no time limit.',
+    30: 'A question for dice waits 30 seconds, then lapses.',
+    120: 'A question for dice waits 120 seconds, then lapses.',
+    0: 'A question for dice never lapses: you answer for a player who does not.',
+  },
+  outsideLapse: {
+    game: 'A roll that lapses takes the game\'s dice: the die the game had set aside for it, which nobody has seen (the default).',
+    dm: 'A roll that lapses is handed to you: you enter the dice or use the game\'s.',
+  },
+  outsideCheck: {
+    none: 'An entered roll is used at once; you see it in the log and can undo it (the default).',
+    dm: 'Every roll a player enters waits for you to accept it, use the game\'s dice instead, or ask again.',
+  },
   night: {
     dark: 'Outdoors, on a map marked as following the hour, the night from 20:00 to 04:30 is Darkness: a party with no torch and no Darkvision sees nothing (the default). The SRD gives no hours of light; the hours are the table\'s.',
     moon: 'Outdoors, on a map marked as following the hour, the night from 20:00 to 04:30 is Dim Light, by the moon. A table rule.',

@@ -12,7 +12,7 @@ import { apart, FT, ground, overlapAt } from '../space.js';
 import { canSee, coverOf, hiddenFrom, sees } from '../sight.js';
 import { barriers, objectDef, theName } from '../walls.js';
 import { conditionName, conditionPhrase, countsFor, incapacitatedBy, modifiers, speedOf } from '../modifiers.js';
-import { able, actTime, castAbilOf, control, current, dying, ent, fail, featOf, fleetFree, hostile, inFight, living, magicBar, mod, need, ownerOf, payAction, extraLeft, rollDice, RuleError, spellStats, up, walled } from './shared.js';
+import { able, actTime, castAbilOf, control, current, dying, ent, fail, featOf, fleetFree, hostile, inFight, living, magicBar, mod, need, ownerOf, payAction, extraLeft, rollDice, rollFor, RuleError, spellStats, up, walled } from './shared.js';
 import { instruction, reactionsOf } from '../reactions.js';
 import { unknown } from '../vision.js';
 import { dawn } from './rests.js';
@@ -247,8 +247,9 @@ export const handlers = {
     if (s.encounter) s.encounter.budget.bonus--;
     e.uses.secondWind--;
     ev.push({ type: 'std', id: e.id, action: 'Second Wind' });
-    const r = roll(s, `1d10+${e.level}`);
-    heal(s, e, r.total, ev, { ...r, by: e.id });
+    // Outside dice (docs/specs/outside-dice.md, Decision 5; stage O1a): its own healing, kind `heal`.
+    const [r, outside] = rollFor(s, e, 'heal', { label: 'Second Wind', ev, bonus: e.level }, () => roll(s, `1d10+${e.level}`));
+    heal(s, e, r.total, ev, { ...r, by: e.id, ...outside });
   },
   // Use a feature of a built character (derive.js): { type: 'feature', actor, feature, target? |
   // targets? | hex?, amount? }. What it does is its data: effect steps (on the effect runner, a

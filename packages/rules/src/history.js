@@ -110,6 +110,8 @@ const wholeGoods = (k, a, b) => ({ p: [k], ...(b === undefined ? { d: 1 } : { v:
 // { p, o: keys } (put an object's keys back in this order). Objects are followed key by key and
 // arrays of the same length item by item; anything else is replaced whole. Values come from `b`,
 // which is always a private copy here. The timeline at the top is left to the caller.
+// A field that was `undefined` in `b` was not there (#2242): it is written as a delete, since JSON would drop a `v: undefined` and leave a step that cannot be read back.
+const put = (p, v) => (v === undefined ? { p, d: 1 } : { p, v });
 function changes(a, b, path = [], ops = []) {
   if (isObj(a) && isObj(b)) {
     const ka = Object.keys(a), kb = Object.keys(b);
@@ -117,7 +119,7 @@ function changes(a, b, path = [], ops = []) {
       if (!path.length && k === 'timeline') continue;
       if (!path.length && k === 'todo') { if (!Object.hasOwn(a, k) || !same(plain(a[k]), plain(b[k]))) ops.push(trayOp(a[k], b[k])); continue; }
       if (!path.length && k === 'offers' && Array.isArray(a[k]) && Array.isArray(b[k]) && !same(a[k], b[k])) { const by = offerOps(a[k], b[k]); if (by) { ops.push(...by); continue; } }
-      if (!Object.hasOwn(a, k)) ops.push(isGoods(path, k) ? wholeGoods(k, undefined, b[k]) : { p: [...path, k], v: b[k] });
+      if (!Object.hasOwn(a, k)) ops.push(isGoods(path, k) ? wholeGoods(k, undefined, b[k]) : put([...path, k], b[k]));
       // The market packs (`markets`) are an atom: put back whole, never edited item by item, since `mark()` and the pins share the list
       // with the state by reference and nothing may change it in place (docs/specs/shops.md, build notes P3).
       else if (!same(a[k], b[k])) { if (isGoods(path, k) && (k === 'markets' || a[k]?.length !== b[k]?.length)) ops.push(wholeGoods(k, a[k], b[k])); else changes(a[k], b[k], [...path, k], ops); }
@@ -127,7 +129,7 @@ function changes(a, b, path = [], ops = []) {
     if (after.some((k, i) => k !== kb[i])) ops.push({ p: path, o: kb });
   } else if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) {
     for (let i = 0; i < a.length; i++) if (!same(a[i], b[i])) changes(a[i], b[i], [...path, i], ops);
-  } else ops.push({ p: path, v: b });
+  } else ops.push(put(path, b));
   return ops;
 }
 
@@ -231,6 +233,9 @@ const isStep = (s) => isObj(s) && typeof s.label === 'string' && (s.shown === nu
     && ('d' in o || 'o' in o || 'v' in o || 'k' in o) && offerShape(o) && (!('had' in o) || (o.p.length === 1 && Object.hasOwn(GOODS, o.p[0]) && Array.isArray(o.had) && o.had.every((id) => typeof id === 'string') && ('d' in o || Array.isArray(o.v) || o.v === null))) && (!('k' in o) || (o.p.length === 1 && o.p[0] === 'todo' && isObj(o.k) && Array.isArray(o.k.from) && o.k.from.every(Number.isInteger) && (o.k.to === null || isObj(o.k.to)) && (!('by' in o.k) || (Array.isArray(o.k.by) && o.k.by.every((e) => isObj(e) && Number.isInteger(e.n) && typeof e.k === 'string' && Number.isInteger(e.d))))))
     && (!('o' in o) || (Array.isArray(o.o) && o.o.every((k) => typeof k === 'string' && !BAD_KEY.has(k)))))
   && splicesOf(s.tl).length > 0 && splicesOf(s.tl).every((t) => isObj(t) && Number.isInteger(t.at) && t.at >= 0 && Number.isInteger(t.remove) && t.remove >= 0 && Array.isArray(t.insert));
+// A file written before #2242 may hold `{ p }` alone for a field that was not there (`v: undefined`, dropped by JSON): read as the delete it means. Nothing else is mended.
+const dropped = (o) => isObj(o) && Object.keys(o).length === 1 && Array.isArray(o.p) && typeof o.p.at(-1) === 'string';
+const mended = (s) => (isObj(s) && Array.isArray(s.ops) && s.ops.some(dropped) ? { ...s, ops: s.ops.map((o) => (dropped(o) ? { p: o.p, d: 1 } : o)) } : s);
 const rebuild = (s) => { const step = { label: s.label, shown: s.shown, ops: s.ops, tl: Array.isArray(s.tl) ? s.tl.map((t) => ({ at: t.at, remove: t.remove, insert: t.insert })) : { at: s.tl.at, remove: s.tl.remove, insert: s.tl.insert } }; if (s.q === 1) step.q = 1; if (s.h === 1) step.h = 1; if (s.ref !== undefined) step.ref = s.ref; step.bytes = JSON.stringify(step).length; return step; };
 
 // Pins (docs/specs/table-ui.md, Decision 1): a whole copy of the state, as mark() takes it, from just
@@ -328,14 +333,16 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     undo(state, ref) {
       const waiting = !!state.pending, asked = !!undos.at(-1)?.q;
       let out = step(undos, redos, state, ref);
-      if (out && (asked || !waiting) && state.pending && lastAsk() >= 0) {
+      // A question for dice (docs/specs/outside-dice.md, Decisions 4 and 7) is the exception: Undo of its answer gives the question back, waiting, and stops there (Redo puts the same answer
+      // back), since that is how the DM overrules an entered roll after the fact. Undo again takes back the step that asked it.
+      if (out && (asked || !waiting) && state.pending && state.pending.ask?.kind !== 'dice' && lastAsk() >= 0) {
         // Back to before the action, through the steps made while the question waited that left it alone (a note of the DM's; they come back one at a time with Redo, as every step does).
         // They are passed only where a step that asked lies below them: with the front of the chain trimmed away, the Undo stops on the question as it always did, and leaves them.
         // The players' line is that of the newest step of the chain that has one (the step that asked has none of its own: the answer's says what happened).
         const lines = [out.shown];
         while (state.pending && lastAsk() >= 0) { const to = lastAsk(); while (undos.length > to) { out = step(undos, redos, state, out.ref); lines.push(out.shown); } }
         const shown = lines.find((x) => x && x !== UNDO_PLAIN) ?? lines.find(Boolean) ?? null;
-        out = { ...out, shown, label: out.label.replace(/ \(waiting for .*'s reaction\)$/, '') };      // the action is undone whole: it is not "waiting" any more
+        out = { ...out, shown, label: out.label.replace(/ \(waiting for .*'s (?:reaction|dice)\)$/, '') };      // the action is undone whole: it is not "waiting" any more
       }
       return out;
     },
@@ -357,7 +364,12 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
         const started = events.some((e) => e.type === 'encounterStart'), rested = events.some((e) => e.type === 'rest');
         if (!started && !rested) return false;
         pins = { ...pins };
-        if (started) pins.fight = pinOf(pinTree(before && 'tree' in before && 'tl' in before ? before : mark(before)), refs?.before);
+        if (started) {
+          // A fight that a typed die began is pinned without the question that was waiting then: a rewind withdraws it (outside-dice.md, Decision 7).
+          let m = before && 'tree' in before && 'tl' in before ? before : mark(before);
+          if (m.tree.pending?.ask?.kind === 'dice') { const { pending, ...tree } = m.tree; m = { tree, tl: m.tl }; }
+          pins.fight = pinOf(pinTree(m), refs?.before);
+        }
         if (rested) { pins.rest = pinOf(pinTree(mark(after)), refs?.after); pins.fight = null; }
       }
       trim();
@@ -431,10 +443,11 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     restore(data) {
       undos = []; redos = []; pins = { fight: null, rest: null }; tray = null; outside = []; reg = null;
       if (!isObj(data) || (data.v !== 1 && data.v !== 2) || !Array.isArray(data.undos) || !Array.isArray(data.redos)) return false;
-      if (![...data.undos, ...data.redos].every(isStep)) return false;
+      const read = { undos: data.undos.map(mended), redos: data.redos.map(mended) };
+      if (![...read.undos, ...read.redos].every(isStep)) return false;
       const saved = data.v === 2 && isObj(data.pins) ? data.pins : {};
       if (PIN_KINDS.some((k) => saved[k] !== undefined && saved[k] !== null && !isPin(saved[k]))) return false;
-      undos = data.undos.map(rebuild); redos = data.redos.map(rebuild);
+      undos = read.undos.map(rebuild); redos = read.redos.map(rebuild);
       const t = data.v === 2 ? data.todo : null;                  // what the history read of the tray; one that is damaged is not kept (the history then finds no card made outside it)
       if (isObj(t) && [t.tray, t.outside].every((l) => Array.isArray(l) && l.every(Number.isInteger))) {
         tray = [...t.tray]; outside = [...t.outside];
@@ -457,6 +470,7 @@ const ACTS = { dash: 'took the Dash action', disengage: 'took the Disengage acti
   editCharacter: 'was edited', setSize: 'changed size', give: 'had their gear changed', setHp: 'had their hit points set', harm: 'took damage', mend: 'was healed', setAc: 'had their Armor Class set', inspire: 'had Heroic Inspiration given or taken',
   condition: 'had a condition changed', place: 'was placed', remove: 'was removed', setLight: 'had their light changed', hide: 'tried to hide',
   feature: 'used a feature', stand: 'stood up', shortRest: 'took a Short Rest', setSheet: 'had their sheet set', rollHp: 'rolled Hit Points', rerollHp: 'rolled a Hit Point die again', rollAbilityScores: 'rolled ability scores', rerollAbilityScore: 'rolled an ability score again', levelUp: 'levelled up', respell: 'changed their spells', equip: 'put on or took off an item', shield: 'put a Shield away or took it up', wield: 'drew or stowed a weapon', attune: 'chose an item to attune to',
+  diceFrom: 'chose which dice they roll themselves',
   forgoMove: 'gave up their movement', drop: 'dropped something', pickUp: 'picked something up', escape: 'tried to escape a grapple', stabilize: 'tried to stabilize a creature' };
 
 // How a formation reads in a step's label (engine/world.js, SHAPES).
@@ -476,6 +490,17 @@ function describeStepOf(action, events, before, after) {
   // Players are told a creature's name as they see it: one not of the party in a form is the Beast (view.js, seenName).
   const seen = (id) => { const e = find(id); return e ? seenName(e) : 'Someone'; };
   const ev = (type) => events.find((e) => e.type === type);
+  if (action.type === 'roll' || action.type === 'diceOk') {
+    // An answer to a question for dice (docs/specs/outside-dice.md, "Actions"): named after the action that waited for it, with how the dice were got. Where the question still
+    // waits after it (the answer is held for the DM, the DM asked again, a lapse handed it to the DM), nothing has happened yet and players are told nothing.
+    const p = prior?.pending;
+    if (!p || p.ask?.kind !== 'dice') return finish('Dice were entered');
+    const who = real(p.ask.roller), what = p.ask.label, said = ev('diceAnswered'), lapsed = ev('diceLapsed');
+    if (after.pending?.n === p.n) return { label: lapsed ? `${who}'s roll for ${what} lapsed: the DM decides` : action.type === 'diceOk' ? `The DM asked ${who} to roll again for ${what}` : `${who} sent dice for ${what} (waiting for the DM)`, shown: null };
+    const inner = describeStep(p.action, events, { tree: { ...prior, pending: undefined } }, after);
+    const how = lapsed ? `${who}'s roll lapsed: the game's dice` : action.game === true || action.take === 'game' ? `${said?.by === 'dm' || action.type === 'diceOk' ? 'The DM' : who} used the game's dice for ${who}'s roll` : `${who} rolled for ${what} (outside)`;
+    return { ...inner, label: `${inner.label} (${how})` };
+  }
   if (action.type === 'react') {
     // An answer to a reaction carries on the action that waited for it, and is named after that.
     const p = prior?.pending;
@@ -702,6 +727,9 @@ function describeStepOf(action, events, before, after) {
   // An action that stopped to ask about a reaction did nothing yet: players are told nothing of it.
   const asked = events.find((e) => e.type === 'reactionAsked');
   if (asked) return { label: `${text} (waiting for ${real(asked.id)}'s reaction)`, ...told(null) };
+  // The same for an action that stopped to ask for dice (outside dice, Decision 4).
+  const dice = events.find((e) => e.type === 'diceAsked');
+  if (dice) return { label: `${text} (waiting for ${real(dice.id)}'s dice)`, ...told(null) };
   return { label: text, ...told(known && heard ? shown ?? null : null) };
   }
 }

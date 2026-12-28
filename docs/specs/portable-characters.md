@@ -1274,11 +1274,16 @@ change. What was settled where the spec was silent, or where the game has moved 
 - **Undo** follows the position in the DM's undo history, not the character's facts: the same facts can follow from different things (a ring given and taken
   back). Each step and pin of the history carries an opaque `ref` (`history.js`, additive), here the head of every record; the record is a tree of points, and an
   undo, redo, rewind or undo of a rewind moves each head to where it stood. What stands is the way to the head: a block holding anything else gets a `revoked`
-  block, and what still stands is signed again. The facts are the check only: where they disagree, the way is cut back to where they agree. A player leaving is
-  never undone, so their `left` is carried to wherever the head goes, said again with what the character then has. A step from before the record has no place in
-  it, so going back there takes everything back. `test/chars-random.test.js` plays 300 random games against a model of what stands.
+  block, and what still stands is signed again. A step from before the record has no place in it, so going back there takes everything back.
+  `test/chars-random.test.js` plays 300 random games, with admissions and reloads of the table, against a model of what stands.
+- **The facts are the check** on the position: where they disagree, the way is cut back to where they agree (the point, or the state the record began from).
+  Where they agree nowhere on the way, or the point is not in the record, the server does not know what stands: a `revoked` would be a guess, so it signs
+  nothing more for that character, gives no file (`unfit`) and logs it. No path through the table server is known to reach this; a damaged save could.
+- **Leaving** is never undone, so a player's `left` is carried to wherever the head goes, with the figures the character then has. Where the game goes back
+  past the character itself (its admission undone or rewound) there are no figures to give and nothing is said: the blocks are taken back, and a redo brings
+  the character and its `left` back.
 - **A failure** (no key, a signature that cannot be made) leaves the entries or the owed `revoked` waiting for the next action; `fileFields` gives no file while a
-  `revoked` is owed. A record whose block was signed by an earlier key and must be taken back is marked `unfit` for good.
+  `revoked` is owed. A record whose block was signed by an earlier key and must be taken back is marked `unfit` for good, as one the game no longer matches is.
 - **Bounds.** Ordinary blocks stop at 90 and 360 entries, so that a `revoked` still fits under the file's 100 and 400. Item entries stop first, at 260 (and a
   block of items alone at 30 blocks), so that things bought, sold and used never crowd out levels and XP. A point nothing can go back to and that says nothing is
   dropped. A table keeps 48 records and never drops a signed one; the list of newest blocks keeps 20,000.

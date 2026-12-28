@@ -197,7 +197,7 @@ export const headOf = (creature) => ({ level: levelOf(creature.sheet), xp: xpOf(
 // The entry for a character that leaves. What leaves with it and what stays is the send-off's to say (stage P9): here it takes what it holds.
 export function leftEntry(creature) {
   const s = creature.sheet, kept = (Array.isArray(s.items) ? s.items : []).map((x) => x?.item).filter(isId).slice(0, 60);
-  return { kind: 'left', level: levelOf(s), xp: xpOf(creature), coins: Math.min(Math.max(0, Math.trunc(purseCp(creature.purse)) || 0), CP_MOST), kept, stayed: [] };
+  return { kind: 'left', level: levelOf(s), xp: xpOf(creature), coins: Math.min(Math.max(0, Math.trunc(purseCp(creature.coins)) || 0), CP_MOST), kept, stayed: [] };
 }
 // The table settings a block records, from a game's settings; undefined when there are none.
 export function blockRules(settings) {

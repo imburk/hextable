@@ -12,6 +12,7 @@ import { MONSTERS } from './shared/content/index.js';
 import { rowDotHTML } from './linkdot.js';
 import { countsText } from './legendary.js';
 import { splitLine } from './portalaim.js';
+import { DIE_ICON, rollsOwn, kindsWords } from './dicein.js';
 import { escStrict as esc } from './esc.js';
 
 const WORD = { dead: 'Dead', down: 'Down', bloodied: 'Bloodied', healthy: 'Healthy' };
@@ -125,7 +126,8 @@ export function screenTurnLine(S, mine = () => false, { dm = false, player = () 
   // The table waits between two turns for a legendary creature (legendary.js): a player is told only that, never for whom (Decision 9).
   if (enc.between) return { text: dm ? `${round} \u00b7 Legendary actions` : 'Waiting for the DM', mine: false, waiting: !dm };
   const cur = o && !o.someone ? S.entities[o.id] : null, myTurn = !!cur && mine(cur);
-  if (S.prompt?.waiting === true) return { text: 'Waiting for a reaction\u2026', mine: myTurn, waiting: true };
+  // `on`: the table waits for that creature's dice (outside dice); without it, for a reaction.
+  if (S.prompt?.waiting === true) { const on = S.entities[S.prompt.on]; return { text: on ? `Waiting for ${shownName(S, on)}'s dice\u2026` : 'Waiting for a reaction\u2026', mine: myTurn, waiting: true }; }
   const played = Object.values(S.entities).filter((e) => e.kind === 'pc' && mine(e));
   if (played.length === 1 && !played[0].dead && played[0].hp <= 0 && played[0].death) return { text: played[0].cond?.stable ? 'You are down \u00b7 Stable' : `You are down \u00b7 Death saves ${deathMarks(played[0])}`, mine: myTurn, down: true };
   if (!o) return { text: round, mine: false };
@@ -212,6 +214,8 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
   let hp = numbers ? `${e.hp} / ${e.maxHp}${e.tempHp > 0 ? ` +${e.tempHp}` : ''}` : WORD[word] ?? '';
   if (dying) hp = stable ? 'Stable' : `Dying ${e.death.s}\u2713 ${e.death.f}\u2717`;
   const tags = [];
+  const own = rollsOwn(S, e), ownWords = own.length ? `Rolls own dice: ${kindsWords(own)}` : '';       // outside dice: the table knows whose numbers are entered by hand
+  if (ownWords) tags.push(ownWords);
   if (e.size && e.size !== 'medium') tags.push(e.size[0].toUpperCase() + e.size.slice(1));
   let sf = null; try { sf = e.pos && S.map ? under(S.map, e.pos) : null; } catch { /* no surface: say nothing */ }
   if (sf && e.pos.z - sf.z >= FT) tags.push(`\u2191 ${Math.floor((e.pos.z - sf.z) / FT) * FT} ft`);
@@ -254,7 +258,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
       <span class="tr-init">${init !== undefined ? init : ''}</span>
       <button type="button" class="tr-main" data-do="pick"><span class="tr-name">${now ? '<b class="tr-turn" aria-hidden="true">\u25B6</b>' : ''}${esc(nm)}${now ? '<span class="sr-only"> (current turn)</span>' : ''}${dm && link(e) ? `<span class="tr-link">${rowDotHTML(link(e).state, link(e).who ?? e.name, link(e).text)}</span>` : ''}</span>
         ${bar.show ? `<span class="tr-hp"><span class="bar${bar.notch ? ' notch' : ''}"><i style="width:${bar.frac * 100}%"></i></span><span>${esc(hp)}</span></span>` : ''}
-        ${tags.length || conds.length || fx.length || heldW ? `<span class="tr-tags">${[...tags, ...conds, ...fx].map((t) => `<span${t === LEAD_TAG ? ' class="tr-lead"' : ''}>${esc(t)}</span>`).join('')}${heldW ? `<span class="tr-held">${esc(heldW)}</span>` : ''}</span>` : ''}${dm && !e.dead && countsText(e) ? `<span class="tr-leg">${esc(countsText(e))}</span>` : ''}</button>${ctl ? `<span class="tr-ctl">${ctl}</span>` : ''}${fxRow}</li>`;
+        ${tags.length || conds.length || fx.length || heldW ? `<span class="tr-tags">${[...tags, ...conds, ...fx].map((t) => `<span${t === LEAD_TAG ? ' class="tr-lead"' : t === ownWords ? ' class="tr-own"' : ''}>${t === ownWords ? DIE_ICON : ''}${esc(t)}</span>`).join('')}${heldW ? `<span class="tr-held">${esc(heldW)}</span>` : ''}</span>` : ''}${dm && !e.dead && countsText(e) ? `<span class="tr-leg">${esc(countsText(e))}</span>` : ''}</button>${ctl ? `<span class="tr-ctl">${ctl}</span>` : ''}${fxRow}</li>`;
 }
 
 // `skip(id)`: the DM's Skip turn on a row; when given, it is the app's (a hero another player plays asks for a second tap, #1809), and `skipAsked()` is the id that waits for it. Without it the skip is sent at once.

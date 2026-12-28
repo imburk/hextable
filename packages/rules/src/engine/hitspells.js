@@ -10,7 +10,7 @@ import { sees } from '../sight.js';
 import { silentAt } from '../terrain.js';
 import { incapacitatedBy, judge, modifiers, untrainedGear } from '../modifiers.js';
 import { fitsHit, freeHitCasts, hitChoicesOf, hitMoment } from '../hitchoices.js';
-import { blocked, fail, rollDice, together } from './shared.js';
+import { blocked, fail, rollDice, tagged, together } from './shared.js';
 import { editMap, wallActor, unhide } from './world.js';
 import { dealt, bestType, rescue, slotsFor, underwaterWeapon, grantNow, d20, inspireReroll, closeFoes, closeNote, packNote, realMode } from './rolls.js';
 import { sightRule, tileSent, unknown, withPartyView } from '../vision.js';
@@ -122,7 +122,7 @@ export function hitParts(s, e, t, casts, crit) {
   for (const k of casts) for (const st of k.steps) {
     if (!('damage' in st) || !st.withHit) continue;
     if (st.when && !st.when.every((tag) => judge(tag, { attacker: e, target: t }, s) === true)) continue;
-    const r = roll(s, diceTimes(st.damage, k.n ?? 1), { crit });
+    const r = tagged({ name: k.sp?.name ?? k.name }, () => roll(s, diceTimes(st.damage, k.n ?? 1), { crit }));      // named in a damage question put to an outside roller (shared.js `tagged`)
     parts.push({ amount: r.total, type: st.type, dice: r.dice, bonus: r.bonus, by: e.id, from: k.sp?.name ?? k.name, spell: true });
   }
   return parts;

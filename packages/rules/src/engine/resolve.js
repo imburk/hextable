@@ -20,7 +20,7 @@ import { SIZES } from '../content/sizes.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
 import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction, hitMoment, previewable, strikeAlone } from '../hitchoices.js';
-import { ARENA_RADIUS, ask, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
+import { ARENA_RADIUS, ask, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, rollFor, RuleError, RUN, spellStats, steering, tagged, tellDM, together, up } from './shared.js';
 import { bottomHolds, STRANDED, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, pushStopped, pullFeet, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, dropHeld, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
@@ -33,7 +33,7 @@ import { trench } from '../map.js';
 import { HOOKS, awayHow, checkEnd, commandsOn, confusedOn, endEncounter, findFor, moveToEnd, newRound, placesOf, presentAfter, seesFor, sensesFor, settleFound, settleOrder, takeCommand, takeUpOrders } from './encounter.js';
 import { RIDE_DC, mountBudget, mountOwed, mountable, offEvent, rank, ridden, riderToCome, unride } from './riding.js';
 import { afterHit, bondHolds, braceAgainst, dealtHit, duplicatesTake, lessenDamage, levitate, meldInto, settleWards, studied, wardFor, warded0, windMiss } from './defences.js';
-import { objectsStep, overgrowTiles } from './objectsteps.js';
+import { objectsStep, objectsStruck, overgrowTiles } from './objectsteps.js';
 import { damageRoll, endingsTakeSaveDc, hitParts, hitWays, riderWays, spendExtras, struckKey, weaponRoll, weaponSaid } from './hitspells.js';
 import { heldCondition, hold } from './grapples.js';
 import { LEFT_IN_POCKET, corpseHandOver, invested, lapse, leaveGear, masterDc, outOfOrder, overRecord, raise, reform, settleSeen, summonHandOver, summonMade, summonSpot, vanishUnseen } from './companionsteps.js';
@@ -1519,11 +1519,17 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   if (forgo && owed === 'adv') owed = 'normal';
   if (!keepHidden) unhide(s, e, ev, 'attack');                                           // an attack roll gives away where it is, hit or miss
   // Luck (docs/specs/species.md, S11; rolls.js `d20`): a 1 on a d20 of the attack roll of a creature that has it is rolled again, and the new roll is used.
+  // Outside dice (docs/specs/outside-dice.md, Decision 5; stage O1a): the d20s and the dice a modifier adds (Bless, Bane: kind `extra`) are one question to an attacker who rolls its own, in
+  // its own action. What follows the roll (Heroic Inspiration's new d20, a die that turns a miss: `rescue`) stays on the game's dice until stage O1b and the prompts spec.
   const luck = [];
-  let r1 = d20(s, e, luck), r2 = mode === 'normal' ? null : d20(s, e, luck);
+  let r1, r2, more;
+  // Never against a target the party does not know of (a hero the DM sends at one): the question would tell its player that something is there.
+  const [, outside] = rollFor(s, unknown(s, t) ? null : e, 'attack', { label: `${atk.name} attack`, ev, keep: mode === 'adv' ? 'high' : mode === 'dis' ? 'low' : null, bonus: atk.bonus + add, against: t.id }, () => {
+    r1 = d20(s, e, luck); r2 = mode === 'normal' ? null : d20(s, e, luck);
+    more = rollDice(s, dice);
+  });
   const pick = () => (mode === 'adv' ? Math.max(r1, r2) : mode === 'dis' ? Math.min(r1, r2) : r1);
   let nat = pick();
-  const more = rollDice(s, dice);
   const bonus = atk.bonus + add + more.total;
   // Cover adds to Armor Class: 2 for half, 5 for three-quarters. A creature the party does not know of gives none where the party knows of the attacker or the target (#1462, rolls.js `knownCover`); the DM is told after the roll.
   const { cover, lost } = e.object ? { cover: 'none', lost: null } : knownCover(s, from, t, v ? living(s).filter((o) => o !== v && o !== e) : living(s), e), ac = acOf(s, t) + (COVER[cover] ?? 0);
@@ -1562,7 +1568,7 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   const crit = hit && (critRoll || sureCrit);
   ev.push({ type: 'attack', actor: e.id, target: t.id, name: atk.name, ...weaponSaid(e, atk), rolls: r2 ? [r1, r2] : [r1], nat, ...(luck.length ? { luck } : {}),
     total: nat + bonus + lifted, ac: ac2, mode, why: miss ? [miss] : mode === 'adv' ? adv : mode === 'dis' ? dis : [], hit, crit, ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(cover !== 'none' ? { cover } : {}), ...(more.extra.length ? { extra: more.extra } : {}),
-    dice: [...d20Faces(r1, r2, nat), ...more.dice], bonus: atk.bonus + add, ...(aside ? { turned: aside.name } : {}), ...(turned ? { ward: turned } : {}), ...extra });
+    dice: [...d20Faces(r1, r2, nat), ...more.dice], bonus: atk.bonus + add, ...(aside ? { turned: aside.name } : {}), ...(turned ? { ward: turned } : {}), ...outside, ...extra });
   // The DM is told of what a creature the party does not know of was not counted for, only where it could have changed the roll (#1470, T231 (2); rolls.js `coverMoot` says what `open` is).
   const open = { cannot: !!miss, spent: rerolled || !!lift, landed, crit: !!critRoll, reads: !!(e.features?.sneak || atk.bonusOnAdv) };
   // One note, with the mode by the rules counting both, where the roll lost an Advantage or Disadvantage and the close-combat Disadvantage (#1475, T245); one each where it lost only one.
@@ -2011,10 +2017,20 @@ export function wardCheck(s, e, t, ev, what = 'attack') {
 // Strike options paid for, and the Sneak Attack notes the DM is owed.
 function strikeDamage(s, e, t, atk, h, casts, ev) {
   const { crit, mode, real, cut, lurk, boost, brutal, cunning, keepHidden } = h;
+  // Outside dice (docs/specs/outside-dice.md, Decision 5; stage O1a): everything the hit rolls is one question to an attacker who rolls its own damage, in its own action: the weapon's dice,
+  // every extra part and what its features add (`dealtHit`), the dice already doubled on a Critical Hit. `strikeDice` throws them and asks no one; the damage lands after it.
+  const unarmed = isUnarmed(atk);
+  const [d, outside] = rollFor(s, unknown(s, t) ? null : e, 'damage', { label: `${atk.name} damage`, ev, crit, bonus: (x) => x.parts.reduce((n, p) => n + (p.bonus ?? 0), 0), against: t.id }, () => strikeDice(s, e, t, atk, h, casts, ev, unarmed));      // as the attack roll: not against a target the party does not know of
+  if (outside.outside) for (const p of d.parts) if (p.dice?.length) p.outside = outside.outside;
+  damage(s, t, d.parts, null, ev, { crit, ...(cut ? { cut } : {}), source: { weapon: !atk.spell && !unarmed, magical: !!atk.spell || atk.magic === true || !!atk.imbued?.length } });
+  return { paid: d.paid, sneakLost: d.sneakLost, sneakOwed: d.sneakOwed };
+}
+function strikeDice(s, e, t, atk, h, casts, ev, unarmed) {
+  const { crit, mode, real, lurk, boost, brutal, cunning, keepHidden } = h;
   const notes = [];
   const rs = [weaponRoll(s, e, atk, crit, notes)];
-  const extras = boost.used.map((x) => { const r = roll(s, x.dice, { crit }); notes.push(`${x.name}: +${x.dice} ${x.type}${x.uses !== undefined ? ` (${Math.max(0, boost.left(x))} left)` : ''}`); return { amount: r.total, type: x.type, dice: r.dice, bonus: r.bonus, by: e.id }; });
-  if (brutal) { rs.push(roll(s, brutal.dice, { crit })); notes.push(`Brutal Strike: ${brutal.name}`); }
+  const extras = boost.used.map((x) => { const r = tagged({ name: x.name }, () => roll(s, x.dice, { crit })); notes.push(`${x.name}: +${x.dice} ${x.type}${x.uses !== undefined ? ` (${Math.max(0, boost.left(x))} left)` : ''}`); return { amount: r.total, type: x.type, dice: r.dice, bonus: r.bonus, by: e.id }; });
+  if (brutal) { rs.push(tagged({ name: 'Brutal Strike' }, () => roll(s, brutal.dice, { crit }))); notes.push(`Brutal Strike: ${brutal.name}`); }
   // `critDie` (the 2014 Half-Orc's Savage Attacks): on a Critical Hit with a weapon, more of the weapon's own damage die, rolled once each (not doubled), added to the extra damage.
   if (crit && !atk.spell) {
     const more = modifiers(s, e, 'damage.dealt', { attacker: e, target: t, hit: true, weapon: !isUnarmed(atk), unarmed: isUnarmed(atk), ranged: atk.type === 'ranged', ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, 'attacker'), die_ = /(\d+)d(\d+)/.exec(atk.damage ?? '');
@@ -2030,7 +2046,7 @@ function strikeDamage(s, e, t, atk, h, casts, ev) {
     if (mode !== 'dis' && (mode === 'adv' || flank)) {
       // Cunning Strike: the dice its effects cost are taken off before the roll.
       const cost = (cunning ?? []).reduce((a, o) => a + o.cost, 0), m = /^(\d+)d(\d+)$/.exec(e.features.sneak);
-      const sneak = cost && m ? `${+m[1] - cost}d${m[2]}` : e.features.sneak, sr = damageRoll(s, sneak, crit, 'Sneak Attack');   // cunningFor leaves at least one die
+      const sneak = cost && m ? `${+m[1] - cost}d${m[2]}` : e.features.sneak, sr = tagged({ name: 'Sneak Attack' }, () => damageRoll(s, sneak, crit, 'Sneak Attack'));   // cunningFor leaves at least one die
       rs.push(sr);
       if (s.encounter) s.encounter.flags[sneakKey] = true;
       notes.push('Sneak Attack', ...(cunning ?? []).map((o) => `Cunning Strike: ${o.name}`));
@@ -2045,20 +2061,23 @@ function strikeDamage(s, e, t, atk, h, casts, ev) {
   const r = together(...rs);
   // An Unarmed Strike is a melee attack made with the body, not "an attack with a weapon" (SRD, Unarmed Strike): `weapon` is false for it, and
   // `unarmed` says so, so a rider the SRD gives to "a weapon or an Unarmed Strike" can still tell it from a spell (`attack.weaponOrUnarmed`).
-  const unarmed = isUnarmed(atk);
-  damage(s, t, dealtHit(s, e, t, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...extras, ...hitParts(s, e, t, casts, crit)], { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged: atk.type === 'ranged', ...(isWeapon(atk) ? { item: weaponKey(atk) } : {}), ...(atk.abil ? { str: atk.abil === 'str' } : {}), ...(atk.strike ? { cantrip: true, spellId: atk.strike.spell } : {}) }, crit), null, ev, { crit, ...(cut ? { cut } : {}), source: { weapon: !atk.spell && !unarmed, magical: !!atk.spell || atk.magic === true || !!atk.imbued?.length } });
-  return { paid, sneakLost, sneakOwed };
+  const parts = dealtHit(s, e, t, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...extras, ...hitParts(s, e, t, casts, crit)], { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged: atk.type === 'ranged', ...(isWeapon(atk) ? { item: weaponKey(atk) } : {}), ...(atk.abil ? { str: atk.abil === 'str' } : {}), ...(atk.strike ? { cantrip: true, spellId: atk.strike.spell } : {}) }, crit);
+  return { parts, paid, sneakLost, sneakOwed };
 }
 
 // What the hit alone would do to `t`, found by dealing it on a copy of the game (`strikeDamage` with no cast, the dice the real run will roll: nothing is rolled between the question and the
 // damage). Read by `hitStage` before it asks, and never changes the game. null where the copy cannot tell (a reaction it would have to ask, the work ceiling): the question is then asked as
 // it always was.
 function previewStrike(s, e, t, atk, h) {
+  // With outside dice the damage is not known until its roller has rolled it, which is after this question: the trial gives up at the first die it would have to ask for (`RUN.trial`,
+  // shared.js `tapDie`), reads none of the answers, and the question is asked as it always was (docs/specs/outside-dice.md, Build notes: O1a).
+  const run = RUN, was = run?.trial;
   try {
+    if (run) run.trial = true;
     const c = structuredClone({ ...s, timeline: null }), ev = [];
     strikeDamage(c, c.entities[e.id], c.entities[t.id], atk, h, [], ev);
     return strikeAlone(ev, c.entities[t.id], atk.dtype ?? null);
-  } catch { return null; }
+  } catch { return null; } finally { if (run) { if (was === undefined) delete run.trial; else run.trial = was; } }
 }
 
 export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cunning = null, onHit = null } = {}) {
@@ -2429,4 +2448,4 @@ function stepFall(s, t, feet, ev, into = null, from = null, sent = false) {
   }
   return out;
 }
-export const KIT = { nextHit: nextHitArm, endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, weaponAttack, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };
+export const KIT = { unknown, objectsStruck, nextHit: nextHitArm, endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, weaponAttack, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };
