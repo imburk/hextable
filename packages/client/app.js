@@ -593,11 +593,11 @@ function dmOffer() {
   const d = gap(S, e.pos, f.pos) * FT, far = `${name(f.id)} is ${d} ft away. Move closer, or pick ${e.actions ? 'an action' : 'a spell'}.`, out = { e, f, attack: '', walk: null, why: '' };
   if (e.actions) { const x = formAction(e, f); return x ? { ...out, attack: e.actions.find((a) => a.id === x.id)?.name ?? 'Attack' } : { ...out, why: far }; }
   const pl = tapPlan(S, e, d, f);
-  if (pl.cantrip && pl.weapon) return { ...out, attack: pl.cantrip.name };
+  if (pl.cantrip && pl.weapon) return { ...out, attack: pl.cantrip.name, arms: true };
   let a = tapAttack(S, e, d, null, f);
   const over = a ? meleeOver(e, f, d, a) : null;
   if (over) a = over.id;
-  if (!a) return pl.cantrip ? { ...out, attack: pl.cantrip.name } : { ...out, why: far };
+  if (!a) return pl.cantrip ? { ...out, attack: pl.cantrip.name, arms: true } : { ...out, why: far };
   const walk = over?.walk ? Math.round(over.walk.cost) : null;
   return { ...out, attack: e.attacks.find((x) => x.id === a)?.name ?? 'Attack', walk, why: walk === null ? dry({ type: 'attack', actor: e.id, target: f.id, attack: a }) : '' };
 }
@@ -892,7 +892,7 @@ const lookZ = () => { if (placeLook && (placeLook.sel !== selId || placeLook.fro
 // #1897: the aim of the hero whose turn it is, when the selection leaves that hero: the die (its ring is lit on that hero's turn) brings the selection back and arms it again, on the same turn only.
 let lostAim = null;       // { id, mode, stamp }
 // #1900: the engine's refusal for a spell that needs a creature the caster can see, with what would do (sightwords.js)
-const sightSay = (msg) => sightHelp(msg, { e: S?.entities[selId], S, spells: SPELLS });
+const sightSay = (msg) => sightHelp(msg, { e: S?.entities[selId], S, spells: SPELLS, dm: isDM() });
 const turnStamp = () => (S?.encounter ? `${S.encounter.round}:${S.encounter.turn}:${current(S)}` : '');
 function keepAim() {
   const e = S && selId ? S.entities[selId] : null;
@@ -2623,7 +2623,7 @@ function refresh() {
   firstTip(tip);
   $('hint').hidden = !hint || questionUp(); if (tip && !questionUp()) $('hint').hidden = false; $('hint-text').textContent = hint; $('hint-text').hidden = !hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = liveStrike(S.entities[selId]);       // #1388: the strike beside an armed cantrip; #1910: as the hero holds now, not as it did when the cantrip was armed
-    const dmw = dmo ? dmStrikeWords(dmo.attack, shownName(S, dmo.e), dmo.walk) : '';
+    const dmw = dmo ? dmStrikeWords(dmo.attack, shownName(S, dmo.e), dmo.walk, dmo.arms) : '';
     t.hidden = !tapNow && !sk && !dmo; t.textContent = sk ? sk.name : tapNow ? tapNow.words : dmw; t.disabled = !!dmo?.why; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `${tapNow.words} instead` : dmw); }
   flyBar(S.entities[selId]);
   if ((mode.kind === 'fly') !== flyWas) { flyWas = mode.kind === 'fly'; flyCamera(flyWas); }
@@ -3567,6 +3567,7 @@ R.onTap = (raw0) => {
     select(tapped.id); refresh();
     const on = S.map.levels.length > 1 && tapped.pos ? levelOfPos(S.map, tapped.pos) : null, where = on ? ` On ${on.words}.` : '';       // #1792: on a map of several levels, a creature picked says which it is on
     if (sheet) sheetAsk = { id: tapped.id, at: Date.now() };
+    if (dmStrikeShown) return void ($('toast').hidden = true);       // #2254: the bar offers the hero's attack on this foe: nothing says "Selected ... Tap a hex to move" of it
     toast(`${same ? `${name(tapped.id)} is selected.` : `Selected ${name(tapped.id)}.`}${where}${mine(tapped) ? ' Tap a hex to move.' : ''}${sheet ? ' Tap again for the sheet.' : ''}`, true, sheet ? 3000 : 1600);       // #1724: a tap that only selects says so
     return;
   }
@@ -4316,7 +4317,7 @@ const PK = initPacks({ transport: () => T, isDM, toast, world: () => (isDM() ? S
   HB.sync();
 } });
 const HB = initHomebrew({ transport: () => T, isDM, packs: PK, item: itemForm, monster: monsterForm, feat: featForm, object: objectForm });      // the builders: spell (homebrew.js), magic item (homebrewitem.js), monster, feat, map object
-const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); armPlace(); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
+const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), show: (at) => { showPlace(at, null); $('adv-chip').hidden = true; }, place: (id) => { select(id); closeDM(); armPlace(); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
 const SHOP = initShop({ act, state: () => S, me: () => T?.you?.userId, isPlayer: () => !!T && !isDM(), isDM: () => !!T && isDM(), toast: (m) => toast(m), name: (id) => name(id), selected: () => selId, foldMenu: () => foldMenu(), busy: () => skippedBy(), assetUrl: (id) => Promise.resolve(T.assets.url(id)), pan: (area) => showArea(area) });      // the storefront (#2120)
 const MK = initMarkets({ twoTap });      // My markets, on the start page (#2134)

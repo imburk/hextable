@@ -384,6 +384,12 @@ export function stagedFight(s, fights) {
   const step = plan ? fightStep(plan, fights) : null;
   return { plan, step };
 }
+// #2254: why an encounter staged on the map in play, with creatures standing, has no "Start the fight": no hero is near enough for `fightPlan`. '' when there is a plan, or nothing to fight, no hero on the map, or a fight is on.
+export function noStartWords(s, fights) {
+  if (!s?.map || s.map.holding || s.encounter || stagedFight(s, fights).plan) return '';
+  if (!fights.flatMap((f) => f.ids).some((id) => { const e = s.entities?.[id]; return e && !e.dead && e.pos; }) || !partyOf(s).length) return '';
+  return `Start the fight shows when a hero on the foes' level is within ${NEAR * 5} ft of a foe${fights.some((f) => f.rooms.length) ? ' or in their room' : ''}.`;
+}
 // The rooms an encounter of a module is in, as the module says (its `region`, and the region each of its creatures is placed in), kept to the regions of the map in play.
 export const encounterRooms = (s, e) => [...new Set([e?.region, ...list(e?.creatures).map((c) => c?.at?.region)].filter((x) => typeof x === 'string' && list(s?.map?.regions).some((r) => r?.id === x)))];
 
@@ -621,6 +627,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     if (!words) return btn('Start the fight', 'data-do="fight"', 'quiet');
     return `<span class="note ap-askhidden">${esc(words)}</span>${btn('Start the fight', 'data-do="fight-go"')}${btn('Not yet', 'data-do="fight-cancel"', 'quiet')}`;
   };
+  const noStart = (alias, e, st) => ((w) => (w ? `<span class="note ap-nostart">${esc(w)}</span>` : ''))(noStartWords(S, [rowFight(alias, e, st)]));
   const aloudBox = (t) => (t ? `<p class="ap-aloud"><small>Read aloud</small> ${esc(t)}</p>` : '');
   const dmNote = (t) => (t ? `<p class="note">${esc(t)}</p>` : '');
   const none = '<li class="note">None.</li>';
@@ -639,7 +646,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
       const st = encounterState(S, alias, e.id), xp = encounterXp(e, monsters());
       const due = st.times ? '' : ` · staged ${esc(STAGE_WORDS[e.stage] ?? 'when you stage it')}`;       // when it will be staged, until it has been: the chip says how it stands after
       return item(alias, 'encounters', e, { title: e.name ?? e.id, meta: chip(st.status, `ap-${st.status.replace(' ', '-')}`), inner: `<p class="note">${esc(creatureWords(e, monsters()))}${xp ? ` · ${xp} XP` : ''}${due}</p>${dmNote(e.tactics)}`,
-        buttons: `${btn(st.times ? 'Stage again' : 'Stage', `data-do="stage" data-again="${st.times ? 1 : 0}"`)}${st.alive && stagedFight(S, [rowFight(alias, e, st)]).plan ? fightButtons(alias, e, st) : ''}` });
+        buttons: `${btn(st.times ? 'Stage again' : 'Stage', `data-do="stage" data-again="${st.times ? 1 : 0}"`)}${!st.alive ? '' : stagedFight(S, [rowFight(alias, e, st)]).plan ? fightButtons(alias, e, st) : noStart(alias, e, st)}` });
     };
     const sceneLi = (sc) => {
       const here = S.scene?.from === `${alias}/${sc.id}`, on = here && S.scene.open;

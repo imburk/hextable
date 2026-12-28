@@ -164,7 +164,7 @@ export function fightWonStale(s, card) {
   return m[1].split(', ').every((n) => { const es = Object.values(s.entities).filter((e) => e?.side === 'foe' && e.name === n); return es.every((e) => e.dead || e.hp <= 0 || inFight.has(e.id)); });
 }
 
-export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null, levelUp = null, busy = () => false, undo = null }) {
+export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null, levelUp = null, busy = () => false, undo = null, show = null }) {
   let edit = null;                 // { n, id, tool }: the tool open under a creature of a card
   let face = null;                 // { n, tool: 'hp' | 'cond', mode, target, amount, type, cond }: the one-tap form open on a card (what is typed is kept here, so a redraw keeps it)
   const opened = new Set();        // 'n:more' / 'n:tools': the folds the DM opened
@@ -229,6 +229,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     return `<div class="todo-form todo-quick" data-quick="cond">${chips(f)}<select data-h="cond" aria-label="Condition">${named.length ? `<optgroup label="On the card">${named.map(opt).join('')}</optgroup><optgroup label="Others">${rest.map(opt).join('')}</optgroup>` : rest.map(opt).join('')}</select><button type="button" data-go="quickCond">Add condition</button><span class="todo-hp1">${esc(stat(e))}</span></div>`;
   }
 
+  const onMap = (c) => !!c.at && S().map?.id === c.at.map && S().map.levels.some((l) => l.id === c.at.level);       // #2254: a note about a place on the map in play
   function card(c) {
     const s = S(), f = facts(c);
     // The creatures the words name come first, the actor last: the tool for the target sits under the note, not under the caster.
@@ -248,7 +249,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     const body = `${line}${help}${c.kind === 'run' ? '' : f.asks.length ? `<ul class="todo-ask">${f.asks.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${more}`;
     const mine = face && face.n === c.n ? face.tool : null;
     const btn = (tool, label) => `<button type="button" class="todo-act${mine === tool ? ' on' : ''}" data-face="${tool}" aria-pressed="${mine === tool}">${label}</button>`;
-    const acts = `<div class="todo-foot">${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}${isDM() && bringNote(s, c) ? (bringing === c.n ? '<button type="button" class="todo-act todo-bring" data-bring="1" disabled aria-busy="true">Bringing them in…</button>' : '<button type="button" class="todo-act todo-bring" data-bring="1">Show it and bring them in</button>') : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;
+    const acts = `<div class="todo-foot">${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}${isDM() && bringNote(s, c) ? (bringing === c.n ? '<button type="button" class="todo-act todo-bring" data-bring="1" disabled aria-busy="true">Bringing them in…</button>' : '<button type="button" class="todo-act todo-bring" data-bring="1">Show it and bring them in</button>') : ''}${show && onMap(c) ? '<button type="button" class="todo-act" data-where="1">Show on the map</button>' : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;
     const tools = ids.length ? fold('tools', `Tools: ${ids.map((id) => esc(s.entities[id].name)).join(', ')}`, ids.map((id) => creature(c, s.entities[id])).join('')) : '';
     return `<article class="todo-card" data-n="${c.n}" data-kind="${c.kind}"><header>${head}</header>${body}${acts}${faceForm(c, f)}${tools}</article>`;
   }
@@ -305,7 +306,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
       for (const k of keys) seenReq.add(k);
       if (fresh.length && document.body.classList.contains('drawer-open') === false) toast(fresh.length === 1 ? `To do: ${fresh[0].by || 'a player'} asks to level up ${fresh[0].name}` : `${fresh.length} players ask to level up`, true);
     }
-    const next = JSON.stringify([cards, reqs.map((r) => [r.key, r.name, r.by, levelUpWhy(s, s.entities[r.id], { dm: true })]), s?.encounter ? current(s) : null, cards.flatMap((c) => [c.actor, ...(c.ids ?? [])]).filter((id) => s?.entities[id]).map((id) => { const e = s.entities[id]; return [id, e.name, e.hp, e.maxHp, e.tempHp, e.ac, e.dead, cond(e)]; }), edit, face, [...opened], cards.map((c) => bringNote(s, c)?.ids ?? null), bringing, unseen.map((a) => a.key), cards.map((c) => trapsNamed(s, c.name).map((o) => [o.id, o.state]))]);
+    const next = JSON.stringify([s?.map?.id ?? null, cards, reqs.map((r) => [r.key, r.name, r.by, levelUpWhy(s, s.entities[r.id], { dm: true })]), s?.encounter ? current(s) : null, cards.flatMap((c) => [c.actor, ...(c.ids ?? [])]).filter((id) => s?.entities[id]).map((id) => { const e = s.entities[id]; return [id, e.name, e.hp, e.maxHp, e.tempHp, e.ac, e.dead, cond(e)]; }), edit, face, [...opened], cards.map((c) => bringNote(s, c)?.ids ?? null), bringing, unseen.map((a) => a.key), cards.map((c) => trapsNamed(s, c.name).map((o) => [o.id, o.state]))]);
     const freshAreas = unseen.filter((a) => !seenArea.has(a.key));
     for (const a of unseen) seenArea.add(a.key);
     if (freshAreas.length && document.body.classList.contains('drawer-open') === false) toast(freshAreas.length === 1 ? `To do: ${freshAreas[0].spell} reached creatures the party has not seen` : `${freshAreas.length} areas reached creatures the party has not seen`, true);
@@ -408,6 +409,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     if (b.dataset.unseenUndo) return undoArea(b.dataset.unseenUndo);
     if (b.dataset.done) return act({ type: 'todoDone', ...(b.dataset.done === 'all' ? { all: true } : { n: Number(b.dataset.done) }) });
     const cardEl = b.closest('.todo-card'), crEl = b.closest('.todo-cr');
+    if (b.dataset.where && cardEl) { const c = open().find((x) => x.n === Number(cardEl.dataset.n)); return void (c && onMap(c) && show(c.at)); }
     if (b.dataset.disarm) return act({ type: 'setObject', object: b.dataset.disarm, state: 'safe' });
     if (b.dataset.bring && cardEl && !crEl) return bring(Number(cardEl.dataset.n));
     if (cardEl && !crEl) return quick(b, cardEl);
