@@ -1286,7 +1286,8 @@ const partyFocus = (st) => (st?.entities[selId]?.pos ? selId : Object.values(st?
 const NARROW_PX = 600, FRAME_FOES = 12, FRAME_REACH = 14;       // a phone's width (style.css); the foes nearest the hero it tries to fit (#1837: all of a fight's, not six: the 7th and 8th stood cut by the edge with the zoom still to give; `fitCamera` lets the farthest go where they do not fit); and how far off (hexes: 70 ft) a foe is one that belongs to the turn
 // #1837: `refit` is the same look asked again when the clear part of the map has changed (the hint bar grows when an attack is armed): the renderer does it only while the player has not panned, zoomed or turned the view since; `turnFramed` is the hero whose turn-start look is
 // still the camera's, and Next target (which brings one creature to the middle) lets it go.
-let turnFramed = null;
+let turnFramed = null, framedAt = 0;
+const FRAME_EASE_MS = 1500;       // #2249: how long the camera may still be easing to a turn's look
 function turnFrame(id, refit = false) {
   const e = S?.entities[id];
   if (innerWidth > NARROW_PX || !e?.pos || (isDM() ? !(e.side === 'party' && e.kind === 'pc') : !mine(e))) return false;
@@ -1294,7 +1295,7 @@ function turnFrame(id, refit = false) {
   if (!near.length) return false;
   near.sort((a, b) => G.dist(e.pos, a.pos) - G.dist(e.pos, b.pos));
   const got = R.frame([id, ...near.slice(0, FRAME_FOES).map((x) => x.id)], clearMap(), { snap: reducedMotion(), refit, near: true });
-  if (!refit) turnFramed = id;
+  if (!refit) { turnFramed = id; framedAt = performance.now(); }
   return got;
 }
 // #2103: at a fight's start the DM's camera goes to the fight. A creature left selected on another storey would keep its ceiling over (or under) it: the creature up is selected then, as "Go to active" does.
@@ -2028,7 +2029,7 @@ function goToActive({ keep = false } = {}) {
   if (l && mode === MOVE && !S.encounter.between) { const m = l.mode; setMode({ ...m, ...(Array.isArray(m.picked) ? { picked: [] } : {}) }); }       // #1897: the attack still to be made is armed again, with nothing chosen yet
   refresh();
   // #2249: the die's sheet on a phone (`keep`) does not throw away the turn's look, which shows the hero with the foes: it centred on the hero alone, and stayed there when the sheet shut over an armed area. A hero who is not on the map is still looked at.
-  const coming = turnFramed === e.id && !!R.cam?.goal;       // the turn's look is still on its way: what is drawn now is not where the camera is going
+  const coming = turnFramed === e.id && performance.now() - framedAt < FRAME_EASE_MS;       // the turn's look is still on its way: what is drawn now is not where the camera is going
   if (!(keep && innerWidth <= NARROW_PX && (coming || inView(R.bodyOf(e.id), clearMap())))) R.focus(e.id, reducedMotion());
   return true;
 }
