@@ -567,7 +567,7 @@ test("action size cap: players and the DM are held to 4 KB, except the DM's map 
 });
 
 test("action size cap: every action that carries a place's map (travel W2) is held to the map cap for the DM, and to 4 KB for a player", () => {
-  assert.deepEqual([...MAP_ACTIONS].sort(), ["enter", "goTo", "journeyFight", "leave", "loadMap", "mapEdit", "market", "nodeAdd", "resetPlace"]);
+  assert.deepEqual([...MAP_ACTIONS].sort(), ["enter", "goTo", "journeyFight", "leave", "loadMap", "mapEdit", "market", "nodeAdd", "resetPlace", "water"]);
   const tables = createTables({ seed: () => 5 });
   const { dm, player } = seated(tables);
   const TOO_BIG = { t: "error", error: "That action is too large." };
@@ -1559,4 +1559,27 @@ test("a refused action leaves the table's state, its saved copy and the broadcas
   assert.equal(state().encounter.flags["magic:cleric"], undefined);
   assert.equal(saved.length, writes, "nothing is saved for a refusal");
   assert.equal(dm.count("update"), updates, "nothing is broadcast for a refusal");
+});
+
+test("action size cap: the DM's large water change is taken, a player's is refused as too large (#2253)", () => {
+  const tables = createTables({ seed: () => 5 });
+  const { dm, player } = seated(tables);
+  const code = dm.last("welcome").code, map = structuredClone(dm.last("update").state.map), tile = Object.values(map.levels[0].tiles)[0];
+  for (let q = -30; q < 30; q++) for (let r = -30; r < 30; r++) map.levels[0].tiles[`${q},${r}`] ??= { ...tile };
+  dm.say({ t: "act", action: { type: "loadMap", map } });
+  const table = tables.get(code), level = table.state.map.levels[0];
+  const cells = Object.keys(level.tiles).slice(0, 2000);
+  const water = { type: "water", level: level.id, cells, surface: 10 };
+  assert.ok(JSON.stringify(water).length > MAX_ACTION_BYTES);
+  const seq = table.seq, before = JSON.stringify(table.state);
+  player.say({ t: "act", action: water });
+  assert.deepEqual(player.got.at(-1), { t: "error", error: "That action is too large." });
+  // A small one of a player's is read, and refused by the rules.
+  player.say({ t: "act", action: { ...water, cells: cells.slice(0, 2) } });
+  assert.match(player.got.at(-1).error, /Only the DM/);
+  assert.equal(table.seq, seq);
+  assert.equal(JSON.stringify(table.state), before);
+  dm.say({ t: "act", action: water });
+  assert.equal(dm.got.at(-1).t, "update", JSON.stringify(dm.got.at(-1)));
+  assert.equal(table.state.map.levels[0].tiles[cells.at(-1)].t, "water");
 });
