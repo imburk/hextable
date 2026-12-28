@@ -11,7 +11,8 @@ async function sameRows(owner, pop) {
     if (a.includes('data-id=') && a === b) return;
     await pop.waitForTimeout(250);
   }
-  throw new Error(`the rows differ: ${a.length} characters in the main window, ${b.length} in the pop-out`);
+  const at = [...a].findIndex((c, i) => c !== b[i]);
+  throw new Error(`the rows differ at ${at} (${a.length} and ${b.length} characters); main window: ${a.slice(Math.max(0, at - 160), at + 200)} | pop-out: ${b.slice(Math.max(0, at - 160), at + 200)}`.replace(/\s+/g, ' '));
 }
 
 export default async function (browser, url) {
