@@ -71,3 +71,8 @@
 .di-mark { display: inline-block; font-size: .85em; font-weight: 600; white-space: normal; }
 .di-own { display: flex; align-items: center; }
 .di-kind { min-height: 44px; }
+
+/* #2244: the ways to the ticks. The message that the rule is on is tapped; the head of the character's page has a button. */
+#toast.di-tap { pointer-events: auto; cursor: pointer; min-height: 44px; text-decoration: underline; }
+#c-dice { display: block; width: 100%; min-height: 44px; margin: 4px 0; font-size: 14px; font-weight: 600; }
+#c-dice[hidden] { display: none; }

@@ -110,7 +110,7 @@ import { initAtlas } from './atlas.js';
 import { awayList, initAwaySheet, watchingIds } from './awayparty.js';
 import { travelWords } from './travel.js';
 import { initReactionPrompt, questionUp as askUp, deskForm, undoWords as askUndoWords } from './reactionprompt.js';
-import { initDiceIn, diceFromHTML, bindDiceFrom, diceLine, rolledHTML, rolledWords, rollsOwn, outsideOn, JOIN_LINE } from './dicein.js';
+import { initDiceIn, diceFromHTML, bindDiceFrom, diceLine, rolledHTML, rolledWords, rollsOwn, outsideOn, JOIN_LINE, kindsWords } from './dicein.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, rememberForm, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
@@ -461,6 +461,7 @@ function toast(msg, info = false, ms = info ? 1600 : 3200) {
   if (answersAsk() && (($('rp') && !$('rp').hidden) || ($('di') && !$('di').hidden)) && msg !== askedWords()) return;       // #1824: a question waits for this player: its card is the one thing said (a refusal of the answer shows in the card); the one line that says a question waits (#1784) is the exception
   const el = $('toast');
   el.textContent = msg; el.classList.toggle('info', info); el.hidden = false;
+  el.onclick = null; el.classList.remove('di-tap');       // #2244: only the own-dice message is tapped (diceOffer)
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (el.hidden = true), ms);
   toastClear(); setTimeout(toastClear, 400);       // #1902: the menu may still be sliding open
 }
@@ -1296,6 +1297,7 @@ function onUpdate(state, events, fresh) {
   const hadAsk = !first && askUp(S, isDM());
   const setSay = first ? '' : settingChangeWords(settingsSeen, state.settings);       // #2012: a table rule that changed is told to every screen, in the words the desk shows for it (a solo table hands over the one state it changes in place, so the last settings seen are kept as a copy)
   const diceSay = first || (settingsSeen?.outsideDice ?? 'off') === (state.settings.outsideDice ?? 'off') ? '' : settingChangeWords({ outsideDice: settingsSeen?.outsideDice }, { outsideDice: state.settings.outsideDice });
+  const diceOn = !!diceSay && outsideOn(state.settings) && !outsideOn(settingsSeen);
   settingsSeen = { ...state.settings };
   S = state; stamp++; dryCache.clear();
   if (diceSay) LV.add({ type: 'settingSaid' }, [diceSay, 'head', 'explore'], S.clock);       // outside dice turned on or off: every seat's log says it
@@ -1325,6 +1327,7 @@ function onUpdate(state, events, fresh) {
     const gone = walked ? GM.toldStops(events, (id) => !!S.entities[id] && mine(S.entities[id]), solo) : [];
     if (gone.length) sayWalk([...gone.map((ev) => describe(ev)?.[0]).filter(Boolean), GM.helpWords(S, gone)].filter(Boolean).join(' ')); }      // #2210: and once, what gets them past a trap
   if (setSay) toast(setSay, true, 4500);
+  if (diceOn) diceOffer(setSay);
   TL.setPace(pace());
   if (first) {
     TC.fresh();
@@ -2661,8 +2664,32 @@ function spellTable(e, st, ids, rest) {
       <table><tr><th>Spell</th><th>Level</th><th>Casting</th><th>Range</th><th>Effect</th></tr>
       ${ids.map((id) => { const sp = SPELLS[id]; if (!sp) return `<tr class="hb-missing"><td colspan="5">${PK.isHomebrew(id) ? 'A homebrew spell this page does not have yet' : 'A spell this page does not know'}: <code>${esc(id)}</code>. It shows here when its pack arrives.</td></tr>`; return `<tr${spellAttrs(id)} tabindex="0"><td>${esc(sp.name)}${PK.isHomebrew(id) ? ` <small class="hb-tag">homebrew${PK.packOf(id) ? `: ${esc(PK.packOf(id).name)}` : ''}</small> <button type="button" class="hb-read" data-hb="${esc(id)}">Reading</button>` : ''}</td><td>${sp.level || 'Cantrip'}</td><td>${sp.time === 'bonus' ? 'Bonus Action' : sp.time === 'action' ? 'Action' : esc(sp.time)}</td><td>${sp.area ? `${sp.area.size} ft ${sp.area.shape}` : rangeAt(sp.def, e.level) === 5 ? 'Touch' : sp.range === 0 ? 'Self' : `${rangeAt(sp.def, e.level)} ft`}</td><td>${sp.heal ? `Heal ${sp.heal.dice}${sp.heal.addMod ? signed(mod(e.abil[e.castAbil])) : ''}` : esc(sp.long)}</td></tr>`; }).join('')}</table></section>`;
 }
+// #2244: the ticks for one's own dice are far down the character's page. While the table's rule is on, the head of the page (what the die opens) has a button to them, and the message
+// that the rule was turned on is tapped to get there.
+const choosesDice = (e) => !!e && (!!T.solo || (!isDM() && mine(e))) && !!diceFromHTML(S, e, { mine: true });
+function openOwnDice(id) {
+  select(id); D.open('sheet'); refresh(); AP.openGroup('sheet');
+  const l = $('ap-list'), at = $('sheet-dice'); if (l && at) l.scrollTop += at.getBoundingClientRect().top - l.getBoundingClientRect().top;       // the list alone, as openSpells
+}
+function diceOffer(said) {
+  const e = [S.entities[selId], ...Object.values(S.entities).filter((x) => x.side === 'party')].find(choosesDice), el = $('toast');
+  if (!e) return;
+  toast(`${said}. Tap here to choose your rolls.`, true, 9000);
+  if (el.hidden || !el.textContent.endsWith('choose your rolls.')) return;       // a question's card is the one thing said
+  el.classList.add('di-tap');
+  el.onclick = () => { el.hidden = true; openOwnDice(e.id); };
+}
+function diceHead(e) {
+  let b = $('c-dice');
+  if (!b) { b = document.createElement('button'); b.type = 'button'; b.id = 'c-dice'; $('c-level').after(b); }
+  b.hidden = !choosesDice(e);
+  if (b.hidden) return;
+  const kinds = rollsOwn(S, e);
+  b.textContent = kinds.length ? `Your own dice: ${kindsWords(kinds)}. Change` : 'Roll your own dice: choose which';
+  b.onclick = () => openOwnDice(e.id);
+}
 function renderSheet() {
-  const e = S.entities[selId]; if (!e) return;
+  const e = S.entities[selId]; diceHead(e); if (!e) return;
   const st = e.castAbil ? spellStats(e, S) : null;
   const abil = Object.entries(e.abil).map(([k, v]) => `<div><small>${k}</small><b>${signed(mod(v))}</b><small>${v}</small></div>`).join('');
   const saves = Object.keys(e.abil).map((k) => `${k.toUpperCase()} ${signed(e.saveBonus?.[k] ?? mod(e.abil[k]) + (e.saveProf.includes(k) ? e.prof : 0))}`).join(' · ');

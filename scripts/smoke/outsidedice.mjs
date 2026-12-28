@@ -85,8 +85,20 @@ async function table(browser, url) {
         await wait(phone, () => window.hextable.state.settings.outsideDice === 'players');
         await waitShown(host, '#dm-outside-wait');
         await shot(host, 'dm-rules');
-        await openMenu(phone, 'sheet');
+        // #2244: the message is tapped to reach the ticks, and the head of the character's page has a button there too.
+        await wait(phone, () => /Tap here to choose your rolls/.test(document.querySelector('#toast.di-tap:not([hidden])')?.textContent ?? ''));
+        await shot(phone, 'phone-told');
+        await phone.locator('#toast').tap();
         await waitShown(phone, '#sheet-dice');
+        const inView = () => { const r = document.querySelector('#sheet-dice')?.getBoundingClientRect(); return !!r && r.top >= 0 && r.top < innerHeight - 100; };
+        await wait(phone, inView);
+        await closeMenu(phone);
+        await openMenu(phone, 'sheet');
+        await phone.evaluate(() => { document.getElementById('ap-list').scrollTop = 0; });
+        await waitShown(phone, '#c-dice');
+        await shot(phone, 'phone-head');
+        await phone.locator('#c-dice').tap();
+        await wait(phone, inView);
         for (const k of ['attack', 'damage', 'check']) {
           await phone.locator(`#sheet-dice [data-dice-kind="${k}"]`).tap();
           await wait(phone, ([h, kind]) => window.hextable.state.entities[h].dice?.kinds.includes(kind), [hero, k]);
