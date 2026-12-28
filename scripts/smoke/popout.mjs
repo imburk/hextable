@@ -1,7 +1,9 @@
 // Pop-out windows (#626, docs/specs/popout-windows.md): the turn order in a window of its own, from its button.
 import { scenario, wait, shown, waitShown, open, playSolo, openTab } from './lib.mjs';
 
-const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }) : null);
+// `caret: 'initial'`: by default Playwright hides the caret by setting a style on every input and leaves `style=""` behind (9 characters on each row's checkbox). The
+// window that drew its rows again after the picture lost it and the other kept it, and the two read as different (#2279: 90 characters for ten rows).
+const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png`, caret: 'initial' }) : null);
 const rows = (page) => page.$eval('#tr-list', (e) => e.innerHTML);
 // The rows of both windows, once the pop-out has caught up with the owner.
 async function sameRows(owner, pop) {
