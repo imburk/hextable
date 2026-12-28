@@ -262,8 +262,13 @@ export function cleanPacks(records) {
       else dropped.push({ id, reason: v.problems.slice(0, 3).map((x) => String(x).slice(0, 200)).join('; ') });
     });
     const set = vetPacks(good);
-    if (!set.ok) return { packs: [], dropped: [...dropped, ...good.map((p) => ({ id: p.id, reason: `the packs cannot be on one table: ${set.problems.slice(0, 2).join('; ')}` }))] };
-    return { packs: good, dropped };
+    if (set.ok) return { packs: good, dropped };
+    // The table's own packs are judged alone first, then the characters' one at a time: a bad guest record never costs the DM their own.
+    const kept = [], out = (p, v) => dropped.push({ id: p.id, reason: `the packs cannot be on one table: ${v.problems.slice(0, 2).join('; ')}` });
+    const own = good.filter((p) => !p.guest), ownSet = vetPacks(own);
+    if (ownSet.ok) kept.push(...own); else for (const p of own) out(p, ownSet);
+    for (const p of good.filter((x) => x.guest)) { const v = vetPacks([...kept, p]); if (v.ok) kept.push(p); else out(p, v); }
+    return { packs: good.filter((p) => kept.includes(p)), dropped };
   } catch (err) { return { packs: [], dropped: [{ id: null, reason: `the saved packs could not be read (${String(err?.message).slice(0, 100)})` }] }; }
 }
 
@@ -322,7 +327,8 @@ export function addCarried(tablePacks, records, opts = {}) {
 
 // ---------- the guest store (docs/specs/homebrew.md, Decision 4; B8) ----------
 // The homebrew the DM allowed from characters. It is kept beside the table's packs, in the same list, each record marked
-// `guest: { from: [character names], companions: { monster id: [entity ids of the characters it came with] } }`. A guest pack holds the pieces of one pack id.
+// `guest: { from: [character names], companions: { monster id: [] } }`. A guest pack holds the pieces of one pack id. Which character is a companion's master is not
+// kept here but in the game state (`state.brought`), so that an undo takes it back with the character; the lists stay empty.
 export const GUEST_LIMITS = Object.freeze({ bytes: 1024 * 1024, entries: 400 });   // across all characters, apart from the table's four packs
 const isRecordOfNames = (x) => Array.isArray(x) && x.length <= 100 && x.every((v) => typeof v === 'string' && v.length <= 60);
 const guestShape = (g) => plain(g) && Object.keys(g).sort().join() === 'companions,from' && isRecordOfNames(g.from) && plain(g.companions) && Object.values(g.companions).every(isRecordOfNames);
@@ -357,7 +363,8 @@ export function addGuests(records, { packs = [], companions = [] }, from) {
   }
   const problem = guestProblem(next.filter((p) => p.guest));
   if (problem) return { ok: false, problem };
-  const v = vetPacks(next.filter((p) => p.enabled === undefined || p.enabled !== false).map(({ enabled, ...p }) => p));
+  // Judged as if every pack were on: a set that could not all be switched on is not one to keep.
+  const v = vetPacks(next.map(({ enabled, ...p }) => p));
   return v.ok ? { ok: true, packs: next, added } : { ok: false, problem: `These pieces cannot be let in: ${v.problems.slice(0, 2).join('; ')}` };
 }
 // A table's own entry takes the place of a guest entry of its id (the table's version plays): the store without the ids `taken`, a pack with nothing left

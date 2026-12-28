@@ -79,7 +79,7 @@ export function blocked(report, state = {}) {
   return null;
 }
 export const blockedWhy = (report, state) => blocked(report, state)?.why ?? '';
-// The `offerResult` that accepts, from the DM's choices. `allow` names the pieces to let in; a missing one that is not named the server takes off (denied
+// The `offerResult` that accepts, from the DM's choices. `allow` names the pieces to let in, and is always sent; a missing one that is not named the server takes off (denied
 // unless allowed).
 export function acceptMessage(userId, report, state = {}, note = '') {
   const choices = {}, msg = { userId, ok: true };
@@ -92,7 +92,7 @@ export function acceptMessage(userId, report, state = {}, note = '') {
     } else if ((d.kind === 'missing' && !isHomebrew(d)) || d.kind === 'level' || (d.kind === 'standin' && d.offer)) choices[d.key] = picked ?? usable(d)[0];
   }
   msg.choices = choices;
-  if (state.allow) msg.allow = allowable(report).filter((d) => state.allow[d.key]).map((d) => d.key);
+  msg.allow = allowable(report).filter((d) => state.allow?.[d.key]).map((d) => d.key);      // always: the server lets in exactly this
   if (state.ack && report.some((d) => d.key === 'history' && d.tick)) msg.ack = true;
   if (note.trim()) msg.note = note.trim();
   return msg;

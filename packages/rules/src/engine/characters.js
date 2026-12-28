@@ -3,6 +3,8 @@
 import { gridOf, col, parse } from '../grid.js';
 import { CONTENT, HOMEBREW_LOOKUPS, SPELLS, TILES } from '../content/index.js';
 import { lintRecord } from '../content/schema.js';
+import { HOMEBREW_CARRY } from '../characterfile.js';
+import { hbId } from '../homebrew.js';
 import { apart, FT, ground, landing, overlapAt, STEP_MAX, under } from '../space.js';
 import { LIGHTS } from '../content/lights.js';
 import { incapacitatedBy } from '../modifiers.js';
@@ -731,10 +733,13 @@ export const handlers = {
     (coins && COINS.every((k) => (coins[k] ?? 0) <= COIN_MOST)) || fail(`The coins are up to ${COIN_MOST.toLocaleString('en')} of each of cp, sp, ep, gp and pp.`);
     const changed = a.standIns ?? [];
     (Array.isArray(changed) && changed.length <= 60 && changed.every((x) => typeof x === 'string' && x.length <= 300)) || fail('The stand-ins are a short list of sentences.');
+    const theirs = a.companions ?? [];         // the guest monsters this character came with (homebrew.md, Decision 4), as the server found them
+    (Array.isArray(theirs) && theirs.length <= HOMEBREW_CARRY.entries && theirs.every((x) => typeof x === 'string' && hbId(x) && x.length <= 120)) || fail('The companions are a list of homebrew monster ids.');
     handlers.setSheet(s, { sheet: given, ...(a.at ? { at: a.at } : {}) }, ctx, ev);
     const id = ev.findLast((x) => x.type === 'spawned').id, e = s.entities[id];
     s.offers = offersOf(s).filter((o) => o.user !== a.user);
     seat(e, a, ev);
+    if (theirs.length) (s.brought ??= {})[id] = [...new Set(theirs)];
     if (Object.keys(coins).length) e.coins = coins;
     ev.push({ type: 'admitted', user: a.user, id, level, ...(level < range.min ? { below: range.min } : {}) });
     if (changed.length) ev.push({ type: 'manual', actor: null, name: given.name, partial: true, text: `${given.name} was let in with changes. ${changed.join(' ')}` });
