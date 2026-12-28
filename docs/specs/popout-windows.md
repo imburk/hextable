@@ -1,7 +1,7 @@
 # Spec: pop-out windows
 
-Status: agreed design (the owner's answers of 21 November, and "merge the design", 26 November); rows 0 to 4 and the turn
-order's own button built (#2278); rows 5 to 7 and the rest of rows 8 and 9 not.
+Status: agreed design (the owner's answers of 21 November, and "merge the design", 26 November); rows 0 to 9 built (#2278, #2279): turn order, log,
+dice and sheet in windows of their own. Rows 10 (patches) and 11 (the map) are not.
 
 Issue #626. See "Build notes" for what is built. The owner, 20 November: split
 the game across windows (map in one, character sheet in another, log, dice and turn order in others) and Alt-Tab between
@@ -211,4 +211,19 @@ Each has a default; if you say nothing, the default is what gets built.
   duplicated tab does not copy it.
 - **No row of the turn order needs the map**, so none says "Aim on the map window": a name or Sheet is shown in the main window.
 - **A second request** for a panel asks the open window to come forward and says so: with `noopener` a window name finds nothing.
-- The smoke pass, `scripts/smoke/popout.mjs`, runs under the `windows` name.
+
+## Build notes (#2279: rows 5 to 9)
+
+- **Two messages from the owner were added**, `log { log }` and `throws { seq, groups }`, and one to it, `older { fight }` (closed list, exact fields, as
+  before). The pop-out writes no log line and works out no throw: it is sent the owner's log as it stands (the same entries, grouped by `logview.js`) and
+  the throws the owner made of the events it was given. So neither window can show more than the owner's.
+- **Log.** `older` asks for a fight's lines, and only for a fight the owner's log already holds. The filter and what is folded open are the pop-out's own,
+  kept in its memory.
+- **Dice.** Each update's throws are sent once, whatever the owner's own dice setting. They are thrown at once; a hidden pop-out writes them without dice.
+- **Sheet.** `renderSheet()`'s markup and taps are `sheetpage.js`, which both windows call. The panel's id is `character` (in the URL too), not `sheet`:
+  the channel's tests use `sheet` as their unknown panel and were not changed. It follows `ui.selId`, with Pin and a list of the player's own.
+- **What the sheet window leaves to the map window:** attacks, casting and forms (the action panel is not popped out), Level up, a homebrew spell's Reading.
+  It does not show the class notices, the DM's import line or the homebrew tag, and a DM is told nothing of what a Refresh from it changed.
+- **Buttons.** Turns has "Own window"; the Log section "Log window" and "Dice window"; the sheet "Sheet window". None on a phone.
+- The smoke pass, `scripts/smoke/popout.mjs`, has its own name, `popout`: solo, a table with a DM and a player, and a phone. A screenshot in a pass that
+  compares two pages uses `caret: 'initial'`: by default Playwright leaves `style=""` on every input, which once read as "the rows differ" (90 characters).
