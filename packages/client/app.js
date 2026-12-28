@@ -1303,12 +1303,14 @@ function turnFrame(id, refit = false) {
 // #2103: at a fight's start the DM's camera goes to the fight. A creature left selected on another storey would keep its ceiling over (or under) it: the creature up is selected then, as "Go to active" does.
 // #2249: and it takes in the fight's creatures, as a phone's turn look does (`turnFrame`, the renderer's `frame`): it comes in or pulls back as far as it must. Once: the first turn's own event leaves this look alone
 // (`fightOpened`), and nothing asks for it again, so a view the DM has moved since stays. Where all show already and none can be fitted better, the view is left as it is.
+// A wide screen only: a phone looks at the creature up as it did, and its own turns are framed by `turnFrame`.
 let fightOpened = null;
 function lookAtFight() {
   const up = S.entities[current(S)];
   if (!up?.pos) return;
   if (otherStorey(S.entities[selId], up) && !placingStays(mode, S, selId)) select(up.id);
-  placeLook = null; refresh();
+  placeLook = null; refresh(); fightOpened = null;
+  if (innerWidth <= NARROW_PX) return void R.focus(up.id, reducedMotion());
   const G = gridOf(S.map), ids = fightLookIds(S, up.id, (a, b) => G.dist(a, b)), rect = clearMap();
   fightOpened = up.id; turnFramed = null;
   if (!R.frame(ids, rect, { snap: reducedMotion(), near: true }) && outOfView(ids, Object.fromEntries(ids.map((id) => [id, R.bodyOf(id)])), rect).length) R.focus(up.id, reducedMotion());

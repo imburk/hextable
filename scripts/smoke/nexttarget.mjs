@@ -294,7 +294,7 @@ async function lineUp(page, { flush = 3, far = 2, farAt = 5 } = {}) {
   await wait(page, (n) => Object.values(window.hextable.state.entities).filter((e) => e.side === 'foe').length === n, flush + far);
   await viewStill(page).catch(() => {}); await sleep(300);
 }
-// The fight is begun and the turns are ended (the foes' by the table) until it is `name`'s. The renderer's `frame` and `focus` are wrapped to say how it was asked (window.__frames, __looks). Returns the zoom before the fight.
+// The fight is begun and the turns are ended (the foes' by the table) until it is `name`'s. The renderer's `frame` and `focus` are wrapped to say how it was asked (window.__frames, __looks). Returns the zoom before the fight (a wide screen: after the fight's opening look).
 async function toTurn(page, name) {
   await page.evaluate(() => {
     const I = window.hextable.R.inner ?? window.hextable.R, f = I.frame.bind(I), g = I.focus.bind(I); window.__frames = []; window.__looks = [];
@@ -305,6 +305,12 @@ async function toTurn(page, name) {
   await page.evaluate(() => window.hextable.act({ type: 'startEncounter', center: { q: -2, r: 0, z: 0 } }));
   await wait(page, () => window.hextable.state.encounter, null, 8000);
   await sleep(1200);
+  // #2249: at a fight's start a wide screen with the DM's seat (solo too) takes in the fight's creatures (app.js `lookAtFight`). That one look is not a turn's: what is watched on a wide screen, the zoom too, is from after it.
+  let after = null;
+  if (page.viewportSize().width > 600) {
+    await viewStill(page).catch(() => {});
+    after = await page.evaluate(() => { window.__frames.length = 0; window.__looks.length = 0; return (window.hextable.R.inner ?? window.hextable.R).cam.dist; });
+  }
   for (let i = 0; i < 30; i++) {
     const cur = await page.evaluate(() => { const S = window.hextable.state, id = S.encounter?.order[S.encounter.turn]?.id; return { id, name: S.entities[id]?.name }; });
     if (cur.name === name) break;
@@ -314,7 +320,7 @@ async function toTurn(page, name) {
   }
   await wait(page, () => window.hextable.waiting === 0, null, 20000);
   await sleep(300);
-  return dist0;
+  return after ?? dist0;
 }
 const camOf = (page) => page.evaluate(() => { const c = (window.hextable.R.inner ?? window.hextable.R).cam; return { x: c.x, z: c.z, dist: c.dist, goal: !!c.goal, distGoal: c.distGoal ?? null }; });
 const foeIds = (page) => page.evaluate(() => Object.values(window.hextable.state.entities).filter((e) => e.side === 'foe' && e.hp > 0).map((e) => e.id));
