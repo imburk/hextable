@@ -158,7 +158,7 @@ export function takeFar(s, ev, ctx) {
       if (!here && party) ev.push({ type: 'arrived', node: f.node, name: place, from, ids });
       if (s.encounter) checkEnd(s, ev);
       if (s.encounter && turn) advanceTurn(s, ev);
-    } else arrive(s, lent, ev, { to: f.node, ids, entry: f.at ? null : f.entry, pin: f.pin, at: f.at, portal: true, leaving: true, drop: !!nodeOf(s, from)?.site });
+    } else arrive(s, lent, ev, { to: f.node, ids, entry: f.at ? null : f.entry, pin: f.pin, at: f.at, portal: true, leaving: true, drop: !!nodeOf(s, from)?.site, ctx });
   } catch (err) {
     // As for a portal's crossing (crossing.js, `through`): what stands in the way there is the DM's to know. Dice `roll` will not throw go on up, and the game is put back.
     if (!(err instanceof RuleError) || err instanceof DiceError) throw err;

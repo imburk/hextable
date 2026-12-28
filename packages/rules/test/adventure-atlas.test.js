@@ -9,6 +9,7 @@ import { atlasFor, atlasJoin, fillStage, linkRoutes, lintAdventure, moduleRecord
 import { apply } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
 import { view } from "../src/view.js";
+import { gridOf } from "../src/grid.js";
 import { migrate } from "../src/migrate.js";
 import { foldParked, PREPARED, unfold } from "../src/places.js";
 import { fillMap, indexOf, indexProblem, loadWorld, nodeMapOf, storedWorld, worldFile } from "../src/worldpack.js";
@@ -50,9 +51,9 @@ const no = (s, a, ctx = DM) => { const was = JSON.stringify(s), r = apply(s, a, 
 const lint = (u, opts = {}) => lintAdventure(u, { found: u.found, atlas: true, ...opts });
 // The table's side, as the server does it: its copies of the modules, the join, and the fill.
 const copy = (u) => ({ manifest: u.manifest, data: rewriteAssets(u.data, { "a-gate": "tablefile-gate-0001", "a-oswin": "tablefile-oswin-001" }).data });
-function table() {
-  const mods = { "flooded-mill": copy(mill()) };
-  const s = startAdventure(mill(), 3, { hash: HASH, atlas: true, assets: { "a-gate": "tablefile-gate-0001", "a-oswin": "tablefile-oswin-001" } });
+function table(f) {
+  const mods = { "flooded-mill": copy(mill(f)) };
+  const s = startAdventure(mill(f), 3, { hash: HASH, atlas: true, assets: { "a-gate": "tablefile-gate-0001", "a-oswin": "tablefile-oswin-001" } });
   const ctx = () => ({ ...DM, nodeMap: (id) => nodeMapOf(s, id, atlasFor(null, mods, s.campaign)) });
   const act = (a) => apply(s, fillStage(s, mods, fillMap(s, a, atlasFor(null, mods, s.campaign, { prepared: a.type === "resetPlace" || a.stale === "reset" }))), ctx());
   const add = (alias, u, hash) => { ok(s, { type: "campaign", add: moduleRecord(alias, u, hash) }, TABLE); mods[alias] = copy(u); return ok(s, atlasJoin(alias, mods, s.campaign), TABLE); };
@@ -353,11 +354,10 @@ test("a saved game with a whole parked map still loads, and is folded when the p
 
 test("a map something is read from or changed on while it lies there is kept whole", () => {
   const t = left(), map = unfold(t.s.parked[YARD].map, t.base());
-  for (const [what, hold] of [["a lasting effect", (rec) => { rec.effects = [{ id: "fx1", parts: [] }]; }], ["a portal", (rec) => { rec.map.objects[0].portal = { fx: "fx1" }; }],
-    ["a circle", (rec) => { rec.map.entries = [...(rec.map.entries ?? []), { id: "ring", name: "Ring", kind: "circle", object: "x" }]; }], ["a sanctuary", (_rec, s) => { s.world.sanctuary = { pc1: { node: YARD } }; }]]) {
+  for (const [what, hold] of [["a lasting effect", (rec) => { rec.effects = [{ id: "fx1", parts: [] }]; }], ["a portal", (rec) => { rec.map.objects[0].portal = { fx: "fx1" }; }]]) {
     const s = structuredClone(t.s);
     s.parked[YARD].map = structuredClone(map);
-    hold(s.parked[YARD], s);
+    hold(s.parked[YARD]);
     foldParked(s, () => t.base());
     assert.ok(!s.parked[YARD].map.folded, what);
   }
@@ -377,4 +377,42 @@ test("what a Begin kept of a map is let go once the atlas keeps the place", () =
   assert.ok(s.campaign.modules["flooded-mill"].delta.maps.mill, "kept while the map is in play");
   t.must({ type: "loadMap", node: "drowned-chapel/chapel-steps" });
   assert.deepEqual(s.campaign.modules["flooded-mill"].delta.maps, {});
+});
+
+// A mill with a permanent circle beside the party's first start, the party gone on to the chapel, and the wizard able to come back by spell.
+function circled() {
+  const t = table((d) => {
+    const m = d.maps.mill, at = m.starts[0];
+    m.objects.push({ id: "ring", def: "teleportation-circle", at: { q: at.q, r: at.r }, level: at.level ?? m.levels[0].id, state: "inscribed" });
+    m.entries = [...(m.entries ?? []), { id: "circle", name: "The circle", kind: "circle", object: "ring" }];
+    m.starts.push({ ...at, entry: "circle" });
+  });
+  // A module's map may give a circle no sigil (the map linter refuses one), so the test writes it on the atlas's own entry.
+  t.s.world.nodes[YARD].entries.find((en) => en.id === "circle").sigil = "Sun over wave";
+  t.add("drowned-chapel", chapel(), HASH2);
+  t.must({ type: "loadMap", node: "drowned-chapel/chapel-steps" });
+  assert.equal(t.s.parked[YARD].map.folded, true, "a place with a circle is folded like any other");
+  Object.assign(t.s.entities.wizard, { level: 9, slots: { 5: 2, 7: 2 }, slotsMax: { 5: 2, 7: 2 }, spells: ["teleport", "teleportation-circle"] });
+  t.must({ type: "setting", key: "autoEngage", value: false });
+  t.must({ type: "sigil", who: "wizard", node: YARD, entry: "circle" });
+  return t;
+}
+
+test("a party Teleport into a folded place is lent its map and arrives", () => {
+  const t = circled(), { s } = t;
+  const r = t.must({ type: "cast", actor: "wizard", spell: "teleport", slot: 7, node: YARD, entry: "circle", targets: Object.keys(s.entities).filter((id) => id !== "wizard" && s.entities[id].side === "party") });
+  assert.equal(s.place, YARD, JSON.stringify(r.events.filter((e) => e.type === "manual")));
+  assert.ok(s.map.levels.length > 0 && s.map.objects.some((o) => o.id === "ring"));
+  assert.equal(s.parked["drowned-chapel/chapel-steps"].map.folded, true);
+});
+
+test("a step into a Teleportation Circle portal takes the party into a folded place", () => {
+  const t = circled(), { s } = t;
+  const at = s.entities.wizard.pos;
+  const cell = gridOf(s.map).neighbors(at).find((h) => apply(structuredClone(s), { type: "cast", actor: "wizard", spell: "teleportation-circle", slot: 5, node: YARD, entry: "circle", at: { q: h.q, r: h.r } }, DM).ok
+    && !Object.values(s.entities).some((e) => e.pos.q === h.q && e.pos.r === h.r));
+  t.must({ type: "cast", actor: "wizard", spell: "teleportation-circle", slot: 5, node: YARD, entry: "circle", at: { q: cell.q, r: cell.r } });
+  const r = t.must({ type: "move", actor: "wizard", to: { q: cell.q, r: cell.r } });
+  assert.equal(s.place, YARD, JSON.stringify(r.events.filter((e) => e.type === "manual")));
+  assert.ok(s.entities.wizard && s.map.levels.length > 0);
 });

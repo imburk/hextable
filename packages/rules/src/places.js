@@ -91,19 +91,18 @@ export function unfold(folded, base) {
   if (!base) return null;
   try { const map = migrateMap(applyMapDelta(base, { ops: folded.ops })); return lintMap(map).length ? null : map; } catch { return null; }
 }
-// Is anything on this parked map, or about it, one that is read or changed while the party is away: a lasting effect, a portal or what a spell made, a circle or a
-// sanctuary (a portal or a spell brings the party there with no map lent: engine/crossing.js, engine/teleports.js), or a homebrew object (its pack can be taken away).
-function heldWhole(s, id, rec) {
+// Is anything on this parked map one that is read or changed while the party is away: a lasting effect, a portal or what a spell made, or a homebrew object (its pack can
+// be taken away).
+function heldWhole(rec) {
   const map = rec.map, homebrew = (m) => (m.objects ?? []).some((o) => typeof o?.def === 'string' && o.def.startsWith('hb-'));
-  return !!rec.effects?.length || homebrew(map) || (map.objects ?? []).some((o) => o.portal || (o.contents ?? []).some((x) => x?.from)) || (map.walls ?? []).some((w) => w.from)
-    || (map.entries ?? []).some((en) => en.kind === 'circle') || Object.values(s.world?.sanctuary ?? {}).some((x) => x?.node === id);
+  return !!rec.effects?.length || homebrew(map) || (map.objects ?? []).some((o) => o.portal || (o.contents ?? []).some((x) => x?.from)) || (map.walls ?? []).some((w) => w.from);
 }
 // Folds every parked module place that may be. `lend(from)` gives a module's prepared map, or nothing where the table does not have the module's file: kept whole then.
 export function foldParked(s, lend) {
   if (!lend) return;
   for (const [id, rec] of Object.entries(s.parked ?? {})) {
     const map = rec?.map, from = map?.from, alias = moduleOfId(from);
-    if (alias === null || moduleOfId(id) !== alias || map.holding || isFolded(map) || !own(s.campaign?.modules, alias) || heldWhole(s, id, rec)) continue;
+    if (alias === null || moduleOfId(id) !== alias || map.holding || isFolded(map) || !own(s.campaign?.modules, alias) || heldWhole(rec)) continue;
     const base = lend(from);
     // A picture the module's map does not have is the table's own: it stays where the pictures of parked places are looked for.
     if (!base || (base.objects ?? []).some((o) => typeof o?.def === 'string' && o.def.startsWith('hb-'))
