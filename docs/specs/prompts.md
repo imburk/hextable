@@ -1,6 +1,19 @@
-# Spec: prompts, starting with the DM's call for a roll
+# Spec: prompts: the DM's call for a roll, and the choices after a roll
 
-Status: draft (#676). Only the engine part of "Call for a roll" is built: the `save` action and the DM's `adv` option. The client screen for it is a later job, and the rest of the prompts system (a choice after a roll: Cutting Words, Stroke of Luck; docs/DEBT.md C7 and T6) is not written yet.
+Status: draft. **Call for a roll is built**: the engine's `save` action and the DM's `adv` option (#676), and the DM's "Ask for a roll" dialog in the client (`packages/client/askroll.js`, #1226). **Choices after a roll is designed here (#2257) and not built**: stages P1 to P5 at the end; the owner's decisions are just below, each with the default the stages build unless he says otherwise.
+
+## Decisions for the owner (choices after a roll)
+
+| | Question | Default |
+|---|---|---|
+| Q1 | Is a player asked, or does a standing instruction decide? | Both, as for reactions. Each choice has an instruction (`never`, `always`, `ask`). A creature a player runs starts at `ask`; the DM's creatures keep today's defaults (`never`), so a monster's turn never stops. |
+| Q2 | Indomitable and a Bardic Inspiration die are used without asking today. Change that for players? | Yes: `ask` becomes the player's default for them too. `always` keeps today's behaviour (taken only where it could turn the failure). |
+| Q3 | One card for a roll, or one card for each feature? | One card: the roll, and every choice that creature has for it, with "Let it stand". It comes back only if the roll still fails and something is left. |
+| Q4 | A roll whose DC or result the player is not told (a secret save, a secret check)? | The card is shown on every such roll, pass or fail, so it tells nothing (as Heroic Inspiration does since #1315). A "when you fail" feature taken on a roll that had passed is not spent; the sheet then shows the use still there, which the spec for secret saves already accepts. |
+| Q5 | How long does the table wait for a player? | 60 seconds (`askWait`: 60, 30, 120, or 0 for no limit), then the roll stands and nothing is spent. One clock for every question put to a player, reactions included. Solo play has no clock. |
+| Q6 | A player who stepped away ("need a break", or set aside by the DM)? | Not asked at all: `ask` reads as `never` and the DM gets a note. This also changes today's reactions, which still ask a set-aside creature's player. |
+| Q7 | Cutting Words can answer every damage roll in 60 feet. How often may it stop the table? | Asked for a foe's attack that hits and a foe's check that succeeds; damage rolls only if the bard's player sets `askDamage`. Used on an ally's roll, it is the DM's by hand. |
+| Q8 | Empowered Spell lets the sorcerer pick which damage dice to reroll. | The card offers "reroll the lowest 1, 2, ... dice" up to the Charisma modifier. Any other pick is the DM's, and the option stays `assist`. |
 
 ## Call for a roll
 
@@ -56,3 +69,108 @@ The damage, the conditions and the notes that follow are told as they always are
 ### Not covered
 
 A player-initiated request for a save, a roll the player throws themselves (`diceThrow: 'throw'`, docs/specs/dice.md), a duration on a called condition, repeated saves to end it, and an area picked from the map (a spell does that). The DM names the creatures.
+
+## Choices after a roll
+
+A choice after a roll is one the SRD lets a creature make once the dice are seen: spend something to roll again, to add a die, or to take a die off someone else's roll. The engine already stops an action to ask a question and runs it again with the answer. This part says which choices there are, how each becomes a question, who is sent what, and what happens when nobody answers.
+
+### What SRD 5.2.1 gives, and where each stands today
+
+| Choice | The rule (SRD 5.2.1) | Today |
+|---|---|---|
+| Heroic Inspiration | Reroll any die immediately after rolling it; the new roll stands. With Advantage or Disadvantage only one of the two d20s is rerolled or replaced, and the roller chooses which. | Built for the d20 of a D20 Test (#1312): asked on any attack roll, a failed save, check or Death Saving Throw, and Initiative (`inspireReroll`, question `trigger: 'reroll'`). |
+| Bardic Inspiration die | Once within the hour, when its holder fails a D20 Test, roll the die and add it. Spent when rolled. | `assist`: rolled unasked on the first failed attack roll or save it could turn (`rescue`). Checks are the DM's. |
+| Peerless Skill (Bard 14) | On a failed check or attack roll, a use of Bardic Inspiration: add the die. Not spent if it still fails. | `assist`: the same `rescue`, attack rolls only. |
+| Indomitable (Fighter 9), Disciplined Survivor (Monk 14) | On a failed save, reroll it (Indomitable adds the Fighter level; the Monk pays 1 Focus Point). The new roll stands. | By instruction, `never` or `always` (`reroll`), where the new roll could succeed. Never asked. |
+| Tactical Mind (Fighter 2) | On a failed check, a use of Second Wind: add 1d10. Not spent if it still fails. | `manual`. |
+| Stroke of Luck (Rogue 20) | On a failed D20 Test, turn the roll into a 20. Once per Short or Long Rest. | `manual`. |
+| Dark One's Own Luck (Fiend 6) | On a check or save, add 1d10 after seeing the roll and before its effects. Once per roll; Charisma modifier uses per Long Rest. | `manual`. |
+| Seeking Spell (Metamagic) | A spell's attack roll misses: 1 Sorcery Point, reroll the d20; the new roll stands. | `manual`. |
+| Empowered Spell (Metamagic) | A spell's damage roll: 1 Sorcery Point, reroll up to Charisma modifier dice (at least one); the new rolls stand. | `manual`. |
+| Cutting Words (Lore 3) | A Reaction when a creature the bard can see within 60 feet makes a damage roll or succeeds on a check or attack roll: a use of Bardic Inspiration, the die is subtracted. | `manual`. |
+| Boon of Fate | When its holder or another creature within 60 feet succeeds on or fails a D20 Test: 2d4 as a bonus or a penalty. Once until Initiative or a Short or Long Rest. No Reaction. | `assist`: the DM applies it. |
+| Legendary Resistance | (docs/specs/legendary.md) | Built: by instruction, or asked of the DM, after every reroll and added die (`resistFailure`). Unchanged. |
+
+Not in this spec: Savage Attacker (the engine keeps the higher roll on the first weapon hit of a turn; choosing the hit is a hit choice, docs/specs/on-hit.md), the Halfling's Luck and Great Weapon Fighting (no choice), and the Luck Blade (not in the pack).
+
+### What it rides on
+
+Everything here is built and stays as it is:
+
+- **`ask` (engine/shared.js)** stops an action by throwing `Pause`. `apply()` puts the game back as it was, keeps the action, the answers so far and the question in `state.pending`, and numbers it. The answer is the `react` action (`{ prompt, take }`, `take: null` to decline), from the asked creature's controller or the DM. The action runs again from the start on the same seed and reads the answers in order. One question waits at a time; while it waits only `WHILE_WAITING` actions are taken (reactions.js).
+- **Standing instructions** (`e.reactions`, the `reactions` action, `reactionsOf`): `reroll` features and Heroic Inspiration are already listed there as `kind: 'free'`, `on: 'reroll'`.
+- **`askDM`** puts a question to the DM for a creature of the DM's (Legendary Resistance; a hero nobody claimed). Any other creature of the DM's set to `ask` gets a `manual` note and nothing waits.
+- **Hit choices** (`hitchoices.js`, Divine Smite) are the same question at a hit (`trigger: 'ownHit'`). They are not changed; a hit choice is asked after the attack roll's own choices are settled.
+- **Outside dice** (docs/specs/outside-dice.md): a question for dice is a second kind of `pending` (`ask.kind: 'dice'`, answered by `roll`). Dice and choices take turns in the same `pending.answers`: the dice are asked for first, then the choice. The die a choice then throws (the new d20, the Bardic die, the 1d10) is that spec's stage O1b ("rerolls by instruction, rescue dice"); until it is built the game throws it.
+- **`apply()` copies the game only when something could ask** (`mayAsk`). Every new choice with an instruction of `ask` must be counted there.
+
+### The question at a roll
+
+One helper in `engine/rolls.js`, called where `inspireReroll` is called today (the attack roll in `resolve.js` and `hitspells.js`, `savingThrow`, `abilityCheck`, `deathSave`), gathers what the roller may do about this roll and asks once (Q3):
+
+```
+ask: { reactor, trigger: 'reroll', roll: 'attack' | 'save' | 'check' | 'initiative' | 'damage', rolled, total,
+       failed?: true, dc?, options: [{ reaction, name }] }
+answer: { type: 'react', prompt: n, take: <an option's reaction> | null }
+```
+
+- It is today's Heroic Inspiration question with more options, so `validPending`, `react`, the view and the client's card keep working. An option's `name` says in plain words what it does and what it costs ("Reroll with Indomitable (+9), 1 use left"); it is all the client needs to draw it.
+- **Order, by the SRD's timing.** Heroic Inspiration is "immediately after rolling", so it is on the first card only. A reroll or a replaced die (Indomitable, Disciplined Survivor, Seeking Spell, Stroke of Luck) makes a new roll; if that still fails and choices are left, the card comes again without the one taken. An added die (the Bardic die, Peerless Skill, Tactical Mind, Dark One's Own Luck) is used once on a roll. With Advantage or Disadvantage a reroll or replacement is of one d20 (two options, as Heroic Inspiration's `:0` and `:1`); Indomitable rerolls the save as it does today.
+- **After the roller**, each other creature with a choice about this roll is asked, one at a time, in turn order starting after the roller (outside a fight, by id). Legendary Resistance stays last. Reactions to the outcome (Shield at a hit) and hit choices follow as today.
+- **When `ask` asks.** At every failure its player is told of, without weighing whether the choice could turn it: the weighing would use numbers the player is not sent (a foe's Armor Class). `always` weighs, as today. Dark One's Own Luck is not tied to failing, but is asked on a failure only (and on every roll under Q4); to add it to a roll that passed is the DM's.
+- **Instructions.** `ask` joins the options of every `reroll` feature. The Bardic die its holder carries gets an instruction of its own (id `bardic-die`: `never`, `always`, `ask`), listed while the creature holds one. Defaults by Q1 and Q2, through `dfltPlayer`.
+- **Paying.** Uses, points and the die are taken when the choice is taken, in the run that reads the answer; a declined or lapsed question spends nothing. The "kept if it still fails" features give the use back in the same run.
+- **A check the engine has no DC for** cannot be told to have failed: under `ask` the card is shown on every such check, the die is added and the use spent, and a `manual` note tells the DM that the use comes back if the check fails.
+- **Where the action cannot stop** (no copy was taken) the roll stands and the DM gets the `manual` note Heroic Inspiration writes today.
+
+### Another creature's roll (Cutting Words, Boon of Fate)
+
+A new reaction trigger, `rolled`, in `REACTION_TRIGGERS`: a creature in range makes a roll of the kinds the feature names. The question is a reaction's (`trigger: 'rolled'`, `by`, `roll`, `total`, and `ac` or `dc` where the asked player is sent it), with one option; Cutting Words spends the Reaction and a use, Boon of Fate neither. For Boon of Fate the option has two `modes`, bonus and penalty (`react` already carries `mode`).
+
+- Cutting Words is offered only against a creature the bard sees (the engine's sight) and its party knows of, for a foe's roll (Q7). Its instruction: `never`, `ask`, `askDamage`.
+- Boon of Fate has no sight rule, so a creature the party does not know of could set it off. It never does: nothing is asked, and the DM alone is told with a `manual` event.
+- The die is rolled after the choice, and the outcome is worked out again from the new total: a hit may become a miss before any damage, a damage roll is cut before Resistance.
+
+### What each viewer is sent
+
+1. **The asked player** gets the question through `viewPrompt` as today. A question holds nothing the roll's own event would not tell that player: their own creature's dice and total; for another creature's attack on one of theirs, `total` and their own `ac` (as Shield's question does); a DC only where the `save` event would send it; never a foe's Armor Class, bonus or hidden modifier.
+2. **Every other player** gets `{ waiting: true }` and no more, and only where the party perceives what set the question off; a question marked `hush` tells them nothing (both as today).
+3. **Whether a question is asked must not hang on anything hidden.** A roll by a creature the party does not know of, or against a wall or creature players are not sent, asks a party creature only about its own roll. It never asks about the hidden creature's roll, and the count of questions and messages is the same in both worlds. This is the `twin()` of P1 and P5.
+4. **A secret roll** (Q4): the card on every roll, no `failed`, no `dc`; the events that say what was spent are `hush`, as a called secret save's are now.
+5. **The DM's own choices** (a monster's instruction, Legendary Resistance) are never sent to a player. A question put to the DM is numbered from `askedDM` and has no clock.
+6. **The answer.** `reactionAnswered` and the events of what was spent are told as a reaction's are today; nothing new is added to them.
+
+### A player who is away
+
+- **Set aside** (`e.away`, not only asked for): never asked (Q6). `ask` returns null for it, the instruction reads as `never`, and the DM gets a `manual` note naming what could have been used. Today only a hero nobody claimed under `standIn` is skipped, so a claimed creature that is set aside still stops the table (DEBT T489).
+- **Slow or disconnected.** The rules have no clock; the server has one for dice (`packages/server/src/diceclock.js`, stage O2 of outside dice), and it times dice questions only (DEBT T8). P3 makes it time any question put to a player: `askWait` seconds (Q5), then the server sends `{ type: 'react', prompt: n, lapse: true }` as the host, which the engine takes as "Let it stand" and records as answered by the clock. The time left goes to the DM and the asked player only, as `diceClock` does. An absent player's clock still runs, so a table never stalls on an empty seat.
+- **The DM** may answer any player's question at once, as today. A question put to the DM waits for the DM.
+
+### The vocabulary (an engine change, made in P4 and P5)
+
+The pack's `reroll` and `onFail` keys say most of it. Three additions, each with its linter and reader lines:
+
+- `reroll.on` (`'save'` when absent; `'spellAttack'` for Seeking Spell, `'d20'` for any D20 Test) and `reroll.set` (Stroke of Luck: the die becomes 20, no new roll). `reroll.dice: 'damage'` with `most: 'cha'` is Empowered Spell (Q8). A Metamagic option may carry `reroll`.
+- An `onFail` modifier on `check` (Peerless Skill's shape, paid from `cost` only if it succeeds) is Tactical Mind; `after: true` in place of `onFail` is Dark One's Own Luck (added once the roll is seen).
+- `reaction: { on: 'rolled', of: [...], when: 'success' | 'either', within, sees?, dice }` for Cutting Words and Boon of Fate.
+
+### Build stages
+
+Each is one pull request with its tests. "Model" is the size of model the job needs.
+
+| Stage | What | Files | Model |
+|---|---|---|---|
+| P1 | The one question at a roll, from what the pack already says: Heroic Inspiration, `reroll` features and the Bardic die on one card; `ask` for them and the `bardic-die` instruction; the set-aside rule (Q6). A `twin()` for point 3. No state version change. | `packages/rules/src/engine/rolls.js`, `engine/shared.js`, `reactions.js`, `view-events.js`; `packages/rules/test/`, `packages/server/test/twin-worlds.test.js`; `docs/DEBT.md` | large |
+| P2 | The card and the sheet: the roll, its options by name, "Let it stand", the waiting notice, the DM's card; instruction rows on the sheet's Reactions section. Phone and desktop. | `packages/client/reactionprompt.js`, `reactionprompt.css`, `reactionsheet.js`, `packages/client/test/`, `scripts/smoke/prompt.mjs` | medium |
+| P3 | The clock for every question put to a player: the `askWait` setting, `react` with `lapse` from the host, the time left on the card. | `packages/server/src/diceclock.js`, `packages/server/src/tables.js`, `packages/server/README.md`, `packages/server/test/`; `packages/rules/src/engine.js`, `engine/dm.js`, `view-fields.js`; `packages/client/reactionprompt.js` | large |
+| P4 | The roller's choices that are `manual` today: Stroke of Luck, Tactical Mind, Peerless Skill on checks, Dark One's Own Luck, Seeking Spell, Empowered Spell, and the Bardic die on a check. | `packages/rules/src/content/schema.js`, `content/reader.js`, `content/srd52/classes/{rogue,fighter,bard,warlock,sorcerer}.js`, `engine/rolls.js`, `engine/resolve.js`, `engine/casting.js`, `modifiers.js`; tests | large |
+| P5 | Another creature's roll: the `rolled` trigger, Cutting Words, Boon of Fate, with a `twin()` for a roller the party does not know of. | `packages/rules/src/content/schema.js`, `content/srd52/classes/bard.js`, `content/srd52/feats.js`, `reactions.js`, `engine/rolls.js`, `engine/resolve.js`, `view-events.js`; `packages/server/test/twin-worlds.test.js` | large |
+
+P1 comes first; P2 and P3 need only P1; P4 and P5 need P1 and show on P2's card with no client change, because an option is drawn from its `name`.
+
+### Left out of choices after a roll
+
+- An answer that names a creature or a place: Chromatic Orb's leap (DEBT T429), Sanctuary's new target (W47), the movement owed after an Opportunity Attack (T93). Each is its own job on the same `ask`.
+- A player throwing the dice of a roll inside someone else's action (DEBT T6, T10): outside dice, stage O1b.
+- Heroic Inspiration on a die that is not a d20, Savage Attacker's choice of hit, and a rider asked at the hit (T122): the DM's, or docs/specs/on-hit.md.
+- The monster AI weighing a choice: a DM's creature goes by its instruction.

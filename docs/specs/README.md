@@ -36,7 +36,7 @@ Last checked against the code: 2026-11-20 (tested by `packages/rules/test/guides
 | [Spells on the sheet](spells-on-the-sheet.md) | One Cantrips list, changes by SRD rule, the Wizard's spellbook | Draft |
 | [Square grid](square-grid.md) | Squares beside hexes behind one geometry interface | Agreed; S0 to S14 built |
 | [Travel](travel.md) | Atlas of nested maps, places, parking, journeys, vessels | Draft; W1 to W6, W5b, W6b and W9's moving and journeys built |
-| [Prompts](prompts.md) | The DM's call for a roll (a called save, DM-granted Advantage or Disadvantage); later, choices after a roll | Draft; the engine part of "Call for a roll" built (#676) |
+| [Prompts](prompts.md) | The DM's call for a roll (a called save, DM-granted Advantage or Disadvantage); the choices after a roll (Heroic Inspiration, Indomitable, a Bardic Inspiration die, Stroke of Luck, Cutting Words and the like) as one question at the roll, what each viewer is sent, the wait | Draft; "Call for a roll" built (#676, #1226); choices after a roll designed (#2257), nothing built (P1 to P5) |
 | [Shops and loot](shops.md) | Market pack, shops, purses, haggling | Draft; P1, P2, P3a built |
 | [Adventure modules](adventure-module.md) | A zip the DM prepares and adds to a game | Draft; A0b (the zip library) built |
 | [Model packs](model-packs.md) | The DM's own GLB models for a table: a zip kept in the DM's browser, files sent to the server only for creatures on the table, players told of a model only when its creature is in their view | Draft; nothing built (M1 to M3, M4 optional) |
@@ -47,4 +47,4 @@ Last checked against the code: 2026-11-20 (tested by `packages/rules/test/guides
 | [Adventure places](adventure-places.md) | A module's handouts, scenes, encounters and notes name a place on its map (a region, or a cell of a level); the Adventure box lists them by place in the order the party meets them and says where each is; a tap shows the place; the DM alone sees a mark on the map for each | Draft (#2022); P1 built (the format, its checks and the order; #2054); P2 to P4 not built (P5 the private module; P6 later) |
 | [How a building looks](buildings-look.md) | Straight walls along the hex axes, one cut-away rule by room, grounds round a map (land, cliff, sea, sky) and their cost on a phone | Draft (#2061); nothing built (B1 to B6) |
 
-Still to write: the rest of prompts (reactions and decisions made after a roll), persistent world and the AI DM interface.
+Still to write: persistent world and the AI DM interface.
