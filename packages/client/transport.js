@@ -1093,7 +1093,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   // A report of an error the page raised (errorreport.js, #689). Nothing comes back and nothing waits; false when there is no open socket.
   t.reportError = (report) => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify({ t: 'clientError', report })); return true; };
   // Leave the table for good and forget it on this device.
-  t.leave = () => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'leave' })); keeper.forget(); t.close(); };
+  t.leave = (kept) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'leave', ...(kept === true && { kept: true }) })); keeper.forget(); t.close(); };
   // Ask for past entries from the table's record: { types, since, limit }. The answer arrives on on.history.
   t.history = (query) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'history', ...query })); };
   // A pack's data, once, by its id (the table sends it unasked when a pack is added or updated). The answer arrives on on.packData.

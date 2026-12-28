@@ -274,7 +274,7 @@ export default async function joinchar(browser, url) {
         await wait(pl, () => /You left the table/.test(document.querySelector('#lobby-msg')?.textContent ?? ''));
         const mine = await pl.evaluate(() => JSON.parse(localStorage.getItem('hextable.characters') ?? '[]').map((f) => [f.sheet.name, (f.sheet.items ?? []).map((i) => i.item).join(), f.blocks.length > 0]));
         if (!mine.some(([n, items, signed]) => n === 'Kerrin' && items.includes('bag-of-holding') && signed)) throw new Error(`My characters holds ${JSON.stringify(mine)}`);
-        await wait(dm, (id) => !window.hextable.state.entities[id].owner, hero);
+        await wait(dm, (id) => !window.hextable.state.entities[id], hero);      // the file is the end of it: the hero left with it
       });
     } finally { for (const c of ctxs) await c.close(); }
   });

@@ -37,7 +37,7 @@ export function initSendOff({ getT, getState, leave, toast }) {
   box.hidden = true;
   document.body.append(box);
   // What this window shows: null, 'ask', 'player' (the server's last `takeResult`) or 'dm' (one row of `lobby.takes`).
-  let view = null, last = null, until = 0, kept = '', dmUser = null, timer = null, closed = false;
+  let view = null, last = null, until = 0, kept = '', saved = false, dmUser = null, dmSeen = '', timer = null, closed = false;
   const hero = () => Object.values(getState()?.entities ?? {}).find((e) => e.kind === 'pc' && e.sheet && e.owner === getT()?.you?.userId) ?? null;
   const can = () => { const T = getT(); return !!T && !T.solo && T.you?.role === 'player' && !!hero(); };
 
@@ -53,18 +53,21 @@ export function initSendOff({ getT, getState, leave, toast }) {
 
   // Leave, or the sheet's button: first the offer of the file. False when there is nothing to offer (the caller leaves as it always has).
   function ask() {
+    // The file is made and the hero has gone with it: leaving goes through the screen that holds it, unless the player plays another since and has the old one.
+    if (last?.status === 'taken' && (!can() || (kept && !saved))) { drawPlayer(); return true; }
     if (!can()) return false;
     view = 'ask'; closed = false;
     const name = hero().name;
     show(`Take ${name} home?`,
       el('p', { text: `${name} can go with you as a character file, to play at another table. Your DM can change what goes.` }),
-      el('div', { class: 'rc-actions so-actions' }, button('so-take', `Take ${name} with you`, () => { getT().take({}); }),
+      el('div', { class: 'rc-actions so-actions' }, button('so-take', `Take ${name} with you`, () => { getT().take(last?.status === 'taken' ? { kept: true } : {}); }),
         button('so-plain', 'Leave without the file', () => { close(); leave(); }, 'leave'), button('so-stay', 'Stay at the table', close, 'quiet')));
     box.querySelector('#so-take')?.focus({ preventScroll: true });
     return true;
   }
 
   function download() {
+    saved = true;
     const url = URL.createObjectURL(new Blob([last.file], { type: 'application/json' }));
     const a = el('a', { href: url, download: fileName({ sheet: { name: last.name } }) });
     document.body.append(a); a.click(); a.remove();
@@ -74,9 +77,12 @@ export function initSendOff({ getT, getState, leave, toast }) {
     view = 'player';
     if (last.status === 'taken') {
       clearInterval(timer); timer = null;
+      // The seat is given up only once this device has the file: kept here, or saved as a file.
+      const go = button('so-leave', 'Leave the table', () => { close(); leave(true); }, 'leave');
+      go.disabled = !!kept && !saved;
       return show(`${last.name} is ready to go`,
         el('p', { id: 'so-kept', text: kept ? `Not kept on this device: ${kept} Save the file before you leave.` : `${last.name} is saved in My characters on this device.` }),
-        el('div', { class: 'rc-actions so-actions' }, button('so-file', 'Save a copy as a file', download, 'quiet'), button('so-leave', 'Leave the table', () => { close(); leave(); }, 'leave')));
+        el('div', { class: 'rc-actions so-actions' }, button('so-file', 'Save a copy as a file', () => { download(); go.disabled = false; }, 'quiet'), go));
     }
     const waiting = () => Math.max(0, Math.ceil((until - Date.now()) / 1000));
     const note = el('p', { id: 'so-wait', class: 'note' }), go = button('so-confirm', 'Confirm and take', () => getT().take({ ok: true, seen: last.seen }));
@@ -87,6 +93,7 @@ export function initSendOff({ getT, getState, leave, toast }) {
     };
     clearInterval(timer); timer = setInterval(tick, 500);
     show(`Take ${last.name} home`, last.changed ? el('p', { class: 'rc-warn', text: 'It changed while you were looking. Look again.' }) : null, lines(last.take), note,
+      el('p', { class: 'note', text: `Once you confirm, ${last.name} leaves the table with the file.` }),
       el('div', { class: 'rc-actions so-actions' }, go, button('so-cancel', 'Cancel and stay', stay, 'quiet')));
     tick();
   }
@@ -94,7 +101,7 @@ export function initSendOff({ getT, getState, leave, toast }) {
   function result(msg) {
     if (msg.status === 'dropped') { if (view === 'player' || view === 'ask') { close(); if (!closed) toast('Your character can no longer be taken home.'); } last = null; return; }
     if (closed && msg.status !== 'taken') return;
-    if (msg.status === 'taken' && last?.file !== msg.file) kept = keepFile(msg.file);
+    if (msg.status === 'taken' && last?.file !== msg.file) { kept = keepFile(msg.file); saved = false; }
     last = msg; until = Date.now() + (msg.wait ?? 0) * 1000;
     drawPlayer();
   }
@@ -103,18 +110,19 @@ export function initSendOff({ getT, getState, leave, toast }) {
   const rowOf = (id) => getT()?.lobby?.takes?.find((t) => t.userId === id);
   const who = (t) => `${t.player} takes ${t.name} home`;
   const tickRow = (id, text, on) => { const c = el('input', { type: 'checkbox', id }); c.checked = on; return el('label', { class: 'rc-tick so-tick' }, c, el('span', { text })); };
-  function openDM(userId) {
+  function openDM(userId, changed = false) {
     const t = rowOf(userId);
     if (!t) return false;
-    view = 'dm'; dmUser = userId;
+    view = 'dm'; dmUser = userId; dmSeen = t.seen;
     const { level, coins } = t;
     const items = t.items.map((x, i) => { const r = tickRow(`so-item-${i}`, x.name, t.ticks.items.includes(x.key)); r.dataset.key = x.key; return r; });
     const gainedLevel = level.to !== level.from || level.xp !== level.xpFrom;
     const coinRow = tickRow('so-coins', `Coins: ${coinWords(coins.now)} (arrived with ${coinWords(coins.came)})`, t.ticks.coins);
     const levelRow = gainedLevel ? tickRow('so-level', level.to === level.from ? `The XP earned here: ${level.xp}` : `Level ${level.to}, gained here (arrived at ${level.from})`, t.ticks.level) : null;
-    const send = () => getT().takeResult({ userId, level: levelRow ? levelRow.querySelector('input').checked : t.ticks.level, coins: coinRow.querySelector('input').checked,
+    const send = () => getT().takeResult({ userId, seen: t.seen, level: levelRow ? levelRow.querySelector('input').checked : t.ticks.level, coins: coinRow.querySelector('input').checked,
       items: items.filter((r) => r.querySelector('input').checked).map((r) => r.dataset.key) });
     show(who(t),
+      changed ? el('p', { class: 'rc-warn', text: 'What was gained has changed. Choose again.' }) : null,
       el('p', { class: 'note', text: t.answered ? 'Sent. You can change it until they confirm.' : 'Ticked as the table rule says. With no answer in a minute, the rule stands.' }),
       levelRow, coinRow, ...items, items.length ? null : el('p', { class: 'note', text: 'No item was gained here.' }), t.problem ? el('p', { class: 'rc-problem', text: t.problem }) : null,
       el('p', { class: 'note', text: 'What they arrived with always goes with them.' }),
@@ -128,13 +136,18 @@ export function initSendOff({ getT, getState, leave, toast }) {
       table.append(el('div', { class: 'req so-row' }, el('span', { text: who(t) }), b));
     }
   }
-  const told = new Set();
-  // A new `lobby`: the DM is told once of each send-off, and an open sheet of ticks closes when its send-off is gone.
+  const told = new Map();      // userId -> whether the DM had answered
+  // A new `lobby`: the DM is told of each send-off, and again when an answer no longer holds; an open sheet of ticks closes when its send-off is gone.
   function lobby() {
     const takes = getT()?.lobby?.takes ?? [];
-    for (const t of takes) if (!told.has(t.userId)) { told.add(t.userId); toast(`${who(t)}. The table rule applies in a minute unless you change it.`); }
-    for (const id of told) if (!takes.some((t) => t.userId === id)) told.delete(id);
-    if (view === 'dm' && !rowOf(dmUser)) close();
+    for (const t of takes) {
+      if (!told.has(t.userId) || (told.get(t.userId) && !t.answered)) toast(`${who(t)}. The table rule applies in a minute unless you change it.`);
+      told.set(t.userId, t.answered);
+    }
+    for (const id of told.keys()) if (!takes.some((t) => t.userId === id)) told.delete(id);
+    if (view !== 'dm') return;
+    const row = rowOf(dmUser);
+    if (!row) close(); else if (row.seen !== dmSeen) openDM(dmUser, true);
   }
   const waitItems = () => (getT()?.lobby?.takes ?? []).filter((t) => !t.answered).map((t) => ({ text: `${who(t)}: choose what leaves`, short: who(t), label: 'Choose', act: `takehome:${t.userId}` }));
   const reset = () => { close(); last = null; told.clear(); closed = false; };

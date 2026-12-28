@@ -66,7 +66,7 @@ function played(options = {}, extra) {
 const rule = (w, value) => w.act({ type: "setting", key: "takeaway", value });
 const take = (w, pat, ticks) => {
   pat.say({ t: "take" });
-  if (ticks) w.dm.say({ t: "takeResult", userId: pat.id, ...ticks });
+  if (ticks) w.dm.say({ t: "takeResult", userId: pat.id, seen: w.dm.last("lobby").takes[0].seen, ...ticks });
   else w.clock.time += TAKE_WAIT_MS;
   pat.say({ t: "take" });
   pat.say({ t: "take", ok: true, seen: pat.last("takeResult").seen });
@@ -81,7 +81,7 @@ const items = (file) => (file.sheet.items ?? []).map((x) => x.item);
 
 for (const [value, level, held, gp] of [["everything", 2, true, 120], ["level-only", 2, false, 20], ["nothing", 1, false, 20]]) {
   test(`takeaway ${value}: what leaves, and the file verifies back as signed here`, async () => {
-    const { w, pat } = played();
+    const { w, pat, id } = played();
     rule(w, value);
     const file = take(w, pat);
     assert.equal(file.sheet.level, level);
@@ -94,12 +94,11 @@ for (const [value, level, held, gp] of [["everything", 2, true, 120], ["level-on
     assert.equal(left.stayed.includes("bag-of-holding"), !held);
     const verdict = await w.records.judge(file);
     assert.deepEqual([verdict.verdict, verdict.consistent, verdict.editedSinceLastBlock, verdict.problems], ["signed-here", true, false, []]);
-    // The table's own copy is untouched until the player goes, and going writes no second `left`.
-    assert.equal(w.hero().level, 2);
-    const before = w.t.chars[w.hero().id].blocks.length;
-    pat.say({ t: "leave" });
-    assert.equal(w.t.chars[w.hero().id].blocks.length, before);
-    assert.equal(w.hero().owner ?? null, null);
+    // The hero left with the file, and going writes no second `left`.
+    assert.equal(w.hero(), undefined);
+    const before = w.t.chars[id].blocks.length;
+    pat.say({ t: "leave", kept: true });
+    assert.equal(w.t.chars[id].blocks.length, before);
   });
 }
 
@@ -110,7 +109,7 @@ test("the DM's ticks change what the rule would take, and only what was gained h
   const [row] = w.dm.last("lobby").takes;
   assert.deepEqual([row.name, row.level.from, row.level.to, row.ticks], ["Kerrin", 1, 2, { level: false, coins: false, items: [] }]);
   assert.deepEqual(row.items.map((x) => x.name).sort(), ["Bag of Holding", "Silver Mirror"], "nothing they arrived with is listed");
-  const say = (m) => { w.dm.say({ t: "takeResult", userId: pat.id, level: true, coins: true, items: [], ...m }); return w.dm.last("error")?.error ?? ""; };
+  const say = (m) => { w.dm.say({ t: "takeResult", userId: pat.id, seen: w.dm.last("lobby").takes[0].seen, level: true, coins: true, items: [], ...m }); return w.dm.last("error")?.error ?? ""; };
   assert.match(say({ items: ["thing:longsword#1"] }), /not something gained/);
   assert.match(say({ items: "all" }), /Say what leaves/);
   const bag = row.items.find((x) => x.name === "Bag of Holding").key;
@@ -173,7 +172,7 @@ test("an undo in the middle of a send-off is followed; undoing the character awa
 test("a restart in the middle: the ticks and then the file are still there, and closing the browser loses nothing", async () => {
   const chars = records(), { w, pat } = played({ records: chars });
   pat.say({ t: "take" });
-  w.dm.say({ t: "takeResult", userId: pat.id, level: true, coins: false, items: [] });
+  w.dm.say({ t: "takeResult", userId: pat.id, seen: w.dm.last("lobby").takes[0].seen, level: true, coins: false, items: [] });
   const again = w.restart(pat);
   assert.deepEqual([again.last("takeResult").status, again.last("takeResult").take.coins.gp], ["ready", 20]);
   again.say({ t: "take", ok: true, seen: again.last("takeResult").seen });
@@ -215,14 +214,19 @@ test("twin: another player is told nothing of what leaves", () => {
       const hero = Object.values(w.state.entities).find((e) => e.kind === "pc" && e.sheet);
       w.pat.say({ t: "act", action: { type: "claim", entity: hero.id } });
       w.act("dm", { type: "give", actor: hero.id, item: "bag-of-holding" });
+      w.hero = hero.id;
     },
     steps: [],
     mask: (w) => [w.pat.id],
-  }, (w) => {
-    w.pat.say({ t: "take" });
-    w.say("dm", { t: "takeResult", userId: w.pat.id, level: true, coins: true, items: [] });
-    w.pat.say({ t: "take", ok: true, seen: w.pat.got.findLast((m) => m.t === "takeResult").seen });
-    assert.equal(w.pat.got.findLast((m) => m.t === "takeResult").status, "taken", "the hidden case happened");
+  }, {
+    // The hero leaves the map in both worlds, which everyone at the table sees; what leaves in the file is the hidden thing.
+    plain: (w) => w.act("dm", { type: "remove", actor: w.hero }),
+    hide: (w) => {
+      w.pat.say({ t: "take" });
+      w.say("dm", { t: "takeResult", userId: w.pat.id, seen: w.raw.dm.findLast((m) => m.t === "lobby" && m.takes).takes[0].seen, level: true, coins: true, items: [] });
+      w.pat.say({ t: "take", ok: true, seen: w.pat.got.findLast((m) => m.t === "takeResult").seen });
+      assert.equal(w.pat.got.findLast((m) => m.t === "takeResult").status, "taken", "the hidden case happened");
+    },
   });
 });
 
@@ -250,7 +254,7 @@ const clean = async (chars, file, more) => {
 const firstHome = () => { const a = played(); rule(a.w, "everything"); return { ...a, file: take(a.w, a.pat) }; };
 
 test("the history continues: the same id, the earlier blocks and keys, then this table's, and one meter over both", async () => {
-  const { w: a, pat: first, file } = firstHome();
+  const { w: a, pat: first, file, id: old } = firstHome();
   assert.equal(file.cid, "c".repeat(22), "the id it arrived with");
   const b = tableOf(), hero = await admit(b.w, b.pat, file);
   up(b.w, hero.id);
@@ -268,8 +272,8 @@ test("the history continues: the same id, the earlier blocks and keys, then this
   assert.equal(trusted.verdict, "signed-trusted");
   assert.deepEqual(trusted.meter.slice(0, 3).map((s) => [s.kind, s.signer]), [["arrived", null], ["granted", "trusted"], ["granted", "here"]]);
   // Back to the first table, where the hero they left still stands: the same character, and the one left behind no longer speaks for it.
-  first.say({ t: "leave" });
-  const back = a.join("Pat"), old = a.hero().id;
+  first.say({ t: "leave", kept: true });
+  const back = a.join("Pat");
   const again = await admit(a, back, home);
   assert.notEqual(again.id, old);
   assert.equal(a.records.fileFields(a.t, old), null);
@@ -356,23 +360,13 @@ test("one id twice at a table: the second is a fork with a chain of its own; on 
   assert.equal((await chars.judge(first)).continued, true, "the older branch is noticed, neutrally");
 });
 
-test("a file made and not left with is not handed out again once the character has changed", () => {
+test("a file made is the one there is: asked again it is the same, and leaving writes nothing more", () => {
   const { w, pat, id } = played();
-  const first = take(w, pat);
-  pat.say({ t: "take" });
-  assert.equal(pat.last("takeResult").status, "taken", "unchanged: the same file");
-  w.act({ type: "give", actor: id, coins: { gp: 5 } });
-  const second = take(w, pat);
-  assert.deepEqual([second.cid, second.coins.gp], [first.cid, 125]);
-  extends_(second, first);
-  // A restart after a change: nothing stale is sent.
-  w.act({ type: "give", actor: id, coins: { gp: 1 } });
-  const back = w.restart(pat);
-  assert.equal(back.last("takeResult"), undefined);
-  // Leaving now says what they hold now, not what the older file left with.
-  back.say({ t: "leave" });
-  const last = w.t.chars[id].blocks.flatMap((b) => b.entries).findLast((e) => e.kind === "left");
-  assert.equal(last.coins, 12_600);
+  const first = take(w, pat), blocks = w.t.chars[id].blocks.length;
+  assert.deepEqual(take(w, pat), first);
+  assert.match(act(w.dm, { type: "give", actor: id, coins: { gp: 5 } }), /./);
+  pat.say({ t: "leave", kept: true });
+  assert.equal(w.t.chars[id].blocks.length, blocks);
 });
 
 // ---------- a moved table ----------
@@ -427,4 +421,140 @@ test("came in a saved file is untrusted: what is misshapen is dropped, a broken 
   const m = moved(b.w, (t) => { t.came[hero.id].file.blocks[0].head.xp += 1; t.came[hero.id].parked = [{ kind: "nonsense" }]; return t; });
   for (let i = 0; i < 200 && m.t.came[hero.id].file; i++) await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual([m.t.came[hero.id].file, m.t.came[hero.id].parked, m.t.came[hero.id].sheet.level, m.t.chars], [undefined, undefined, 2, undefined]);
+});
+
+// ---------- what the independent review reproduced ----------
+const tick = (w, pat, ticks) => w.dm.say({ t: "takeResult", userId: pat.id, seen: w.dm.last("lobby").takes[0].seen, level: true, coins: true, items: [], ...ticks });
+const act = (c, action) => { const n = c.got.length; c.say({ t: "act", action }); return c.got.slice(n).find((m) => m.t === "error")?.error; };
+const seated = (w, i, name) => {
+  const pat = w.join("Pat");
+  w.act({ type: "setting", key: "level", value: { min: 1, max: 5 } });
+  const file = arriving({ sheet: { ...structuredClone(pregens[i].sheet), name } });
+  pat.say({ t: "offer", character: file });
+  w.dm.say({ t: "offerResult", userId: pat.id, file: entryHash(JSON.parse(JSON.stringify(file))), ok: true, ack: true });
+  return { pat, id: w.hero(name).id };
+};
+
+test("the DM's ticks hold only for what the DM saw: a key taken over, coins from an unticked sale, an unticked gain", () => {
+  const w = world({ records: records() }), { pat, id } = seated(w, 0, "Kerrin");
+  w.act({ type: "give", actor: id, item: "potion-of-healing" });
+  w.act({ type: "give", actor: id, item: "bag-of-holding" });
+  pat.say({ t: "take" });
+  const old = w.dm.last("lobby").takes[0].seen;
+  tick(w, pat, { items: ["item:i1"] });
+  assert.equal(pat.last("takeResult").take.byDm, true);
+  assert.equal(act(pat, { type: "drop", actor: id, item: "i1" }), undefined);
+  assert.equal(act(pat, { type: "drop", actor: id, item: "i2" }), undefined);
+  const pile = w.t.state.map.objects.find((o) => o.contents?.length);
+  assert.equal(act(pat, { type: "pickUp", actor: id, object: pile.id, item: pile.contents.find((x) => x.item === "bag-of-holding").id }), undefined);
+  assert.deepEqual(w.hero().sheet.items.map((x) => [x.id, x.item]), [["i1", "bag-of-holding"]]);
+  const now = pat.last("takeResult");
+  assert.deepEqual([now.status, now.wait, now.take.byDm], ["waiting", 60, false], "asked again, and the wait starts over");
+  assert.equal(w.dm.last("lobby").takes[0].answered, false);
+  // An answer to what is no longer there is refused.
+  w.dm.say({ t: "takeResult", userId: pat.id, seen: old, level: true, coins: true, items: ["item:i1"] });
+  assert.match(w.dm.last("error").error, /changed/);
+  assert.equal(w.t.members.find((m) => m.id === pat.id).take.ticks, undefined);
+  // Coins ticked, then more of them: asked again.
+  tick(w, pat, {});
+  w.act({ type: "give", actor: id, coins: { gp: 9 } });
+  assert.equal(w.dm.last("lobby").takes[0].answered, false);
+  // Only an unticked gain changes: the DM's row follows.
+  tick(w, pat, {});
+  w.act({ type: "give", actor: id, item: "Silver Mirror" });
+  const [row] = w.dm.last("lobby").takes;
+  assert.deepEqual([row.answered, row.items.some((x) => x.name === "Silver Mirror")], [false, true]);
+  // With no answer the table's rule stands.
+  w.clock.time += TAKE_WAIT_MS;
+  pat.say({ t: "take" });
+  assert.equal(pat.last("takeResult").status, "ready");
+});
+
+for (const value of ["level-only", "nothing"]) {
+  test(`takeaway ${value}: what is left of a stack that was brought goes home, and only what was added stays`, () => {
+    const rogue = pregens.findIndex((p) => p.sheet.gear?.includes("20 Arrows"));
+    for (const [held, home] of [["19 Arrows", "19 Arrows"], ["25 Arrows", "20 Arrows"]]) {
+      const w = world({ records: records() }), { pat, id } = seated(w, rogue, "Vex");
+      rule(w, value);
+      w.act({ type: "give", actor: id, item: "20 Arrows", take: true });
+      w.act({ type: "give", actor: id, item: held });
+      assert.deepEqual(take(w, pat).sheet.gear.filter((g) => /Arrow/.test(g)), [home]);
+    }
+  });
+}
+
+test("a weapon the sheet and the gear list both name is one weapon: put away, a second one gained stays", () => {
+  const w = world({ records: records() }), { pat, id } = seated(w, 0, "Kerrin");
+  rule(w, "nothing");
+  assert.equal(act(pat, { type: "equip", actor: id, item: "longsword", on: false }), undefined);
+  w.act({ type: "give", actor: id, item: "Longsword" });
+  const file = take(w, pat);
+  assert.deepEqual([...file.sheet.weapons, ...file.sheet.gear].filter((x) => /longsword/i.test(x)), ["Longsword"]);
+  assert.equal(file.sheet.gear.includes("Chain Mail"), true);
+});
+
+test("the file is the end of it: the hero leaves with it, and nothing brings them back", () => {
+  const { w, pat, id } = played();
+  const sam = w.join("Sam");
+  const file = take(w, pat);
+  assert.deepEqual([w.hero(), w.t.came?.[id]], [undefined, undefined]);
+  assert.ok(act(pat, { type: "drop", actor: id, item: "i1" }), "nothing can be handed on");
+  w.dm.say({ t: "undo" });
+  assert.equal(w.hero(), undefined);
+  w.dm.say({ t: "rewind", to: "rest" });
+  assert.equal(w.hero(), undefined);
+  pat.say({ t: "take", ok: false });
+  assert.equal(pat.last("takeResult").status, "taken");
+  assert.deepEqual(JSON.parse(pat.last("takeResult").file), JSON.parse(JSON.stringify(file)));
+  // A leave that does not say the file is kept keeps the seat, and the file waits, through a restart.
+  pat.say({ t: "leave" });
+  assert.ok(w.t.members.some((m) => m.id === pat.id));
+  const back = w.restart(pat);
+  assert.equal(back.last("takeResult").status, "taken");
+  w.dm.say({ t: "undo" });
+  assert.equal(w.hero(), undefined);
+  back.say({ t: "leave", kept: true });
+  assert.equal(w.t.members.some((m) => m.id === pat.id), false);
+  assert.ok(sam);
+});
+
+test("no file is made while the hero cannot leave: in a fight nothing is signed and the hero stays", () => {
+  const { w, pat, id } = played();
+  w.act({ type: "startEncounter", center: w.hero().pos, radius: 6 });
+  pat.say({ t: "take" });
+  w.clock.time += TAKE_WAIT_MS;
+  pat.say({ t: "take" });
+  const blocks = w.t.chars[id].blocks.length;
+  pat.say({ t: "take", ok: true, seen: pat.last("takeResult").seen });
+  assert.match(pat.last("error").error, /can't leave just now/);
+  assert.deepEqual([w.hero()?.id, w.t.chars[id].blocks.length], [id, blocks]);
+});
+
+test("what came in one player's file stays theirs when the hero is given to another", () => {
+  const own = { id: "hb-kit-duelist", name: "Duelist", class: "fighter", features: [], text: "Our own words." };
+  const w = world({ records: records() }), pat = w.join("Pat");
+  w.act({ type: "setting", key: "level", value: { min: 1, max: 5 } });
+  const offer = arriving({ bundle: { subclasses: [own] }, parked: [{ kind: "item", id: "bag-of-holding", name: "Bag of Holding" }], coins: { gp: 9000 } });
+  pat.say({ t: "offer", character: offer });
+  w.dm.say({ t: "offerResult", userId: pat.id, file: entryHash(JSON.parse(JSON.stringify(offer))), ok: true, ack: true });
+  const id = w.hero().id;
+  assert.ok(w.t.came[id].file);
+  pat.say({ t: "leave" });
+  const bo = w.join("Bo");
+  w.act({ type: "claim", entity: id, user: bo.id, userName: "Bo" });
+  const file = take(w, bo);
+  assert.deepEqual([file.parked, file.homebrew, file.standIns], [[], undefined, undefined]);
+  assert.notEqual(file.cid, offer.cid);
+  assert.equal(JSON.stringify(file.blocks).includes("duelist"), false);
+});
+
+test("a homebrew item of the table's own that leaves is named in needs, and a request on the sheet is not taken", () => {
+  const item = { id: "hb-kit-lantern-ring", name: "Lantern Ring", source: "homebrew:kit", category: "ring", rarity: "uncommon", wear: "ring", attune: true, tier: "manual", checked: false, text: "A ring of our own." };
+  const doc = { format: "hextable-pack", v: 1, pack: { id: "kit", name: "Kit", version: 1, license: "CC0, by the author", attribution: "Test." }, items: [item] };
+  const w = world({ records: records() }), { pat, id } = seated(w, 0, "Kerrin");
+  w.dm.say({ t: "pack", op: "add", pack: doc });
+  w.act({ type: "give", actor: id, item: item.id });
+  const file = take(w, pat);
+  assert.deepEqual(file.needs.homebrew, [{ id: item.id, pack: "kit", hash: entryHash(item) }]);
+  assert.equal(file.homebrew, undefined);
 });

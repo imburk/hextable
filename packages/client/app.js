@@ -2910,7 +2910,7 @@ function renderDM() {
 }
 
 // A character offered to the table server (portable characters, P8): the player's choice and report, and the DM's review.
-const SO = initSendOff({ getT: () => T, getState: () => S, leave: () => reallyLeave(), toast: (text) => toast(text, false, 6000) });       // a character taken home (sendoff.js)
+const SO = initSendOff({ getT: () => T, getState: () => S, leave: (kept) => reallyLeave(kept), toast: (text) => toast(text, false, 6000) });       // a character taken home (sendoff.js)
 const RC = initReviewChar({ getT: () => T, levelControl: () => levelControl('setup'), toast: (text) => toast(text, false, 6000) });
 
 // Characters people bring (#757). The offers wait in `S.offers` (the DM's alone). Each is a row under the player's "has no character" line: who offered what, a way to
@@ -4123,8 +4123,8 @@ const SOLO_LEAVE_NOTE = 'Your game stays saved on this device. Start a new one f
 const LEAVE_NOTE = 'Leaving forgets this table on this device.';
 const leaveNote = () => (T?.solo ? SOLO_LEAVE_NOTE : isDM() ? `${LEAVE_NOTE} Your players stay, but nobody can let new players in.` : LEAVE_NOTE);
 function leaveTable(btn) { if (SO.ask()) return; twoTap(btn, 'Tap again to leave', leaveNote(), reallyLeave); }
-function reallyLeave() {
-  POP.leave(); TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); DI.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
+function reallyLeave(kept) {      // `kept`: this device has the character's file (sendoff.js), so the seat may go with it
+  POP.leave(); TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(kept === true); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); DI.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
   $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turn-chip').hidden = $('turn-end').hidden = true; document.body.classList.remove('menu-on', 'end-on'); turnChipSig = '';
