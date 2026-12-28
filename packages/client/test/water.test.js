@@ -264,3 +264,23 @@ test('the water is taken in, then the low ground; each is one press and Clear le
     assert.deepEqual([WT.marks(), find('water-beside').hidden, find('water-low').hidden], [[], true, true]);
   } finally { globalThis.document = was; }
 });
+
+// Point 2 of #2265: the engine floods each cell of a tide when the water reaches its floor and gives it back when it falls, whatever the floors are.
+test('a tide on a causeway, its sea and two ledges floods each ledge as the water reaches it and gives it back as it falls', async () => {
+  const { apply } = await imp('shared/engine.js'), { newGame } = await imp('shared/scenario.js'), { newMap } = await imp('shared/map.js'), { stepTides } = await imp('shared/tides.js');
+  // causeway at -140, the sea beside it (surface -140), a ledge 5 feet up and one 10 feet up beyond it
+  const tiles = { '0,0': { t: 'stone' }, '0,1': { t: 'water', depth: 10 }, '1,0': { t: 'stone', h: 5 }, '2,0': { t: 'grass', h: 10 } };
+  const g = newGame(7), DM = { role: 'dm', userId: 'dm' }, ok = (r) => { assert.ok(r.ok, r.error); return r; };
+  for (const id of Object.keys(g.entities)) delete g.entities[id];
+  ok(apply(g, { type: 'loadMap', map: newMap({ id: 'w', name: 'W', starts: [{ q: 0, r: 0 }], levels: [{ id: 'cave', name: 'Cave', z: -140, tiles }] }) }, DM));
+  const f = waterBeside(g.map, pick(['0,0']), -125);
+  assert.deepEqual([f.keys, f.low], [['0,1'], ['1,0', '2,0']]);
+  const cells = [...f.chosen, ...f.keys, ...f.low], now = () => g.map.levels[0].tiles;
+  const depths = () => ['0,0', '0,1', '1,0', '2,0'].map((k) => (now()[k].t === 'water' ? now()[k].depth : 0));
+  const before = structuredClone(now()), run = () => { const seen = []; while (g.tides) { stepTides(g, []); seen.push(depths()); } return seen; };
+  ok(apply(g, waterAction(pick(cells), { rise: { by: 5, to: -125 } }), DM));
+  assert.deepEqual(run(), [[5, 15, 0, 0], [10, 20, 5, 0], [15, 25, 10, 5]]);
+  ok(apply(g, waterAction(pick(cells), { rise: { by: -5, to: -140 } }), DM));
+  assert.deepEqual(run(), [[10, 20, 5, 0], [5, 15, 0, 0], [0, 10, 0, 0]]);
+  for (const k of ['0,0', '1,0', '2,0']) assert.deepEqual(now()[k], before[k], `${k} is given back as it was`);
+});
