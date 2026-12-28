@@ -123,6 +123,14 @@ export function sheetUse(pack, sheet, keys) {
   return null;
 }
 
+// The renderer's swap (#2287). A swing is { loose?, loosed? }: `loose` is when the clip's `release` comes for something thrown or shot, on the renderer's clock.
+// Which hand holds the shape in use: the one `side()` names (handslots.js `swingHand`), while a swing plays that has not let go. A phone holds none, and does not ask.
+export const usedSide = (swing, phone, side) => (swing && !swing.loosed && !phone ? side() : null);
+// True once, at the first frame at or past the release: the plain shape goes back into the hand then, not at the clip's end. Never for a swing with no `loose`.
+export const letGo = (swing, now) => !!swing && !swing.loosed && now >= swing.loose && (swing.loosed = true);
+// What a hand holds: `get(true)`, the shape in use, in the hand that swings; `get(false)`, the plain one, elsewhere and while the shape's file has not come.
+export const handShape = (side, used, get) => (side === used ? get(true) : null) ?? get(false);
+
 // How much a model may hold in memory before one nobody uses is freed (Decision 5): three quarters of renderer.md's 64 and 256 MB.
 export const modelBudget = (phone) => (phone ? 48 : 192) * 1024 * 1024;
 // Every texture a material holds (any property that is a texture: map, normal, emissive, roughness, occlusion, and what the KHR_materials_* extensions add), once each.

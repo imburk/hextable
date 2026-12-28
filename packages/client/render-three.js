@@ -25,7 +25,7 @@ let GD = null;
 let FG = null;
 const blockOf = (id) => (Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[id] : Object.hasOwn(CONTENT.summons, id) ? CONTENT.summons[id] : undefined);
 import { CONTENT } from './shared/content/index.js';
-import { Models, addSheet, attackTiming, clipFor, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel, sheetUse } from './models.js';
+import { Models, addSheet, attackTiming, clipFor, emptyPack, fit, handShape, letGo, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel, sheetUse, usedSide } from './models.js';
 import { ObjectModels, objectBudget } from './objectmodels.js';       // #2213, #2220
 import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeShot, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, outsideStone, jitter, roofedOver } from './three-build.js';
 
@@ -735,11 +735,11 @@ export class ThreeRenderer {
     if (!a.pup) return;
     let shown = a.swing ? this.HS.swingSides(e, a.hands, a.swing.ev, a.swing.drew) : a.hands;       // while a swing plays, the weapon it names
     if (shown && a.swing?.gone) shown = { ...shown, [a.swing.gone]: null };       // #2245: thrown: the hand is empty until the clip is over
-    // #2251: the hand that swings holds the item's shape in use; the ordinary one until that file has come. A phone never asks for it.
-    const used = a.swing && !this.phone ? this.HS.swingHand(e, shown, a.swing.ev) : null;
+    // #2251: the hand that swings holds the item's shape in use; the ordinary one until that file has come, and again from the release (#2287). A phone never asks for it.
+    const used = usedSide(a.swing, this.phone, () => this.HS.swingHand(e, shown, a.swing.ev));
     for (const side of ['l', 'r']) {
       const h = shown?.[side] ?? null, half = side === 'l' && h?.kind !== 'shield';
-      a.pup.hold(side, !!h, h ? (side === used ? this.#item(e, h, half, true) : null) ?? this.#item(e, h, half) : null);
+      a.pup.hold(side, !!h, h ? handShape(side, used, (use) => this.#item(e, h, half, use)) : null);
     }
     a.pup.stand(this.phone ? null : this.HS.stanceOf(a.pup.def.stances, e, a.hands));       // a phone keeps the ordinary three
     if (a.hands) this.#fetchCarried(e);
@@ -921,7 +921,7 @@ export class ThreeRenderer {
     const timing = timed && move ? this.#timing(p, ev, move, far, me && te ? this.G.dist(me.pos, te.pos) : 0) : null;       // before the clip starts: it asks what the figure has
     const len = move?.clip ? p.strike(move.clip) : p.once(move?.beat ?? (ev.type === 'cast' ? 'cast' : far ? 'shoot' : 'attack'));
     // The weapon the event names is in the hand for the swing (handslots.js `swingSides`); `#puppets` puts the hands back when it is over.
-    if (len > 0 && ev.type === 'attack' && me) { who.swing = { ev, shot: p.shot, drew: events.find((x) => x.type === 'hands' && x.id === ev.actor && typeof x.drew === 'string')?.drew ?? null }; this.#hands(who, me); }
+    if (len > 0 && ev.type === 'attack' && me) { who.swing = { ev, shot: p.shot, loose: timing?.flies ? now + timing.release : undefined, drew: events.find((x) => x.type === 'hands' && x.id === ev.actor && typeof x.drew === 'string')?.drew ?? null }; this.#hands(who, me); }
     // #2245: what leaves the hand does so at the clip's `release`, by the clock the timeline counts the hit time on, so a number never comes before the thing arrives.
     if (len > 0 && timing?.flies && t && t !== who && !t.above) this.shots.push({ who, t, pup: p, shot: p.shot, at: now + timing.release, dur: Math.max(0.05, timing.flight), kind: timing.flies, ev, thing: null, t0: null });
     if (len > 0 && ev.type === 'attack' && !far && d > 0.01 && !(move?.clip && ev.use === 'thrown')) who.lunge = { x: dx / d, z: dz / d, t0: now, dur: len };
@@ -1861,6 +1861,7 @@ export class ThreeRenderer {
       p.setBase(this.#base(a, e, p));
       p.update(dt);
       if (a.swing && p.shot !== a.swing.shot) { a.swing = null; this.#hands(a, e); this.dirty = true; }
+      else if (letGo(a.swing, this.now)) { this.#hands(a, e); this.dirty = true; }       // #2287: a drawn bow or sling is its plain shape again
     }
   }
   // A rider is drawn on its mount (docs/specs/companions.md, C10): where the mount is drawn, so the pair moves as one with no frame between,
