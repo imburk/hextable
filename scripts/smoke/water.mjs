@@ -148,9 +148,75 @@ async function caveSmoke(browser, url) {
   }
 }
 
+// ---------- the sea a room lies in (#2246) ----------
+// Solo, a made-up cove: a causeway of three cells (a room) with sea on both sides of it at the same level, and a rock beyond. With the room chosen the section says the sea beside it stays
+// where it is; one button takes it in (the count and the words change, the cells are lit), and the tide started then runs on all of it.
+async function beside(browser, url) {
+  for (const [tag, opts] of SIZES) {
+    await scenario(`the water beside a chosen room is said and taken in at ${tag}`, async (run) => {
+      const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+      try {
+        const page = await ctx.newPage(); run.watch(page);
+        const line = () => page.evaluate(() => { const e = document.getElementById('water-beside'); return e.hidden ? '' : e.textContent; });
+        const until = async (re) => { try { await wait(page, (src) => { const e = document.getElementById('water-beside'); return !e.hidden && new RegExp(src).test(e.textContent); }, re.source); } catch { throw new Error(`the line says "${await line()}", wanted ${re}`); } };
+        const takeShown = () => page.evaluate(() => document.getElementById('water-take').getClientRects().length > 0);
+        await run.do('a causeway of three cells with sea on both sides, and a room away from the water', async () => {
+          await open(page, url); await playSolo(page); await closeMenu(page);
+          await page.evaluate(async () => {
+            const tiles = {}; for (let q = -1; q <= 4; q++) { tiles[`${q},0`] = { t: 'stone' }; for (const r of [-2, -1, 1, 2]) tiles[`${q},${r}`] = q >= 0 && q <= 3 ? { t: 'water', depth: 10 } : { t: 'stone' }; }
+            for (let q = 7; q <= 9; q++) tiles[`${q},0`] = { t: 'stone' };
+            const { newMap } = await import('./shared/map.js');
+            await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'cove', name: 'Cove', starts: [{ q: -1, r: 0 }], levels: [{ id: 'cave', name: 'Cave', z: -140, tiles }],
+              regions: [{ id: 'causeway', name: 'Causeway', level: 'cave', hexes: ['0,0', '1,0', '2,0'], revealed: true }, { id: 'far', name: 'Far ledge', level: 'cave', hexes: ['8,0'], revealed: true }] }) });
+          });
+          await wait(page, () => window.hextable.state.map.id === 'cove');
+          await page.evaluate(() => { const S = window.hextable.state; for (const id of Object.keys(S.entities)) if (id !== 'fighter') delete S.entities[id]; Object.assign(S.entities.fighter, { pos: { q: -1, r: 0, z: -140 } }); S.settings.autoEngage = false; });
+          await calm(page);
+          await openMenu(page, 'dm/map'); await openAdvanced(page);
+          await wait(page, () => !!document.querySelector('#dm-water:not([hidden]) #water-region'));
+        });
+        await run.do('a room with no water beside it: nothing new shows', async () => {
+          await page.selectOption('#water-region', 'far');
+          await wait(page, () => /1 cell chosen/.test(document.getElementById('water-count').textContent));
+          if ((await line()) || (await takeShown())) throw new Error(`"${await line()}" with no water beside`);
+        });
+        await run.do('the causeway: the sea beside it is said, with its count and height and the dry ground; the button is in reach', async () => {
+          await page.selectOption('#water-region', 'causeway');
+          await page.fill('#water-to', '-130');
+          await until(/^The water beside them \(16 cells\) stays at -140 ft\. \d+ cells of dry ground beside it lie lower than -130 ft and would stand dry behind the water\.$/);
+          await page.locator('#water-take').scrollIntoViewIfNeeded();
+          const r = await page.evaluate(() => { const b = document.getElementById('water-take').getBoundingClientRect(); return { l: b.left, r: b.right, h: b.height, w: innerWidth }; });
+          if (r.l < 0 || r.r > r.w + 1 || r.h < 44) throw new Error(`the button: ${JSON.stringify(r)}`);
+          await shot(page, `water-${tag}-beside`);
+        });
+        await run.do('"Take that water in too": 19 cells chosen, the words change, and every one of them is lit', async () => {
+          if (touch) await page.tap('#water-take'); else await page.click('#water-take');
+          await wait(page, () => /^19 cells chosen on Cave\.$/.test(document.getElementById('water-count').textContent));
+          await until(/^The water beside them is taken in: 16 cells\./);
+          if (await takeShown()) throw new Error('the button stays with nothing left to take');
+          await shot(page, `water-${tag}-beside-taken`);
+          await closeMenu(page); await calm(page); await sleep(400);
+          await shot(page, `water-${tag}-beside-lit`);
+        });
+        await run.do('the tide started then runs on all of it', async () => {
+          await openMenu(page, 'dm/map'); await openAdvanced(page);
+          await page.fill('#water-from', '-135');
+          await page.click('#water-tide');
+          await wait(page, () => window.hextable.state.tides?.length === 1);
+          const t = (await tides(page))[0];
+          if (t.n !== 19 || t.at !== -135) throw new Error(JSON.stringify(t));
+          const wet = await state(page, (S) => Object.values(S.map.levels[0].tiles).filter((x) => x.t === 'water' && S.map.levels[0].z + (x.h ?? 0) === -135).length);
+          if (wet !== 19) throw new Error(`${wet} cells at -135`);
+        });
+      } finally { await ctx.close(); }
+    });
+  }
+}
+
 export default async function water(browser, url) {
   await walkerSmoke(browser, url);
   await caveSmoke(browser, url);
+  await beside(browser, url);
   for (const [tag, opts] of SIZES) {
     await scenario(`water and tides at ${tag}`, async (run) => {
       const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
