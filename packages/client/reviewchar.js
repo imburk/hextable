@@ -11,6 +11,8 @@ import { CONTENT } from './shared/content/index.js';
 const NOT_OFFERED = ['refuse', 'fork', 'allow', 'deny'];
 export const usable = (d) => d.can.filter((c) => !NOT_OFFERED.includes(c));
 export const CHOICE_WORDS = Object.freeze({ without: 'Accept without it', 'stand-in': 'Use a stand-in', accept: 'Accept', raise: 'Accept; I raise it with Level up', hold: 'Hold it back' });
+// A stand-in the table has the real piece for (`offer`, #2267): the table's piece is the choice already made.
+export const choiceWords = (d, c) => (d.kind !== 'standin' ? CHOICE_WORDS[c] ?? c : c === 'use' ? `This table has ${d.offer?.name}: use it` : 'Keep the stand-in');
 
 export const verdictWords = (v) => (v ? METER.verdicts[v] ?? METER.verdicts.broken : 'The history has not been checked.');
 const isHomebrew = (d) => d.kind === 'piece' || (d.kind === 'version' && !!d.homebrew) || (d.kind === 'missing' && String(d.thing?.id ?? d.key.slice(d.key.indexOf(':') + 1)).startsWith('hb-'));
@@ -35,7 +37,7 @@ export function offerLine(o) {
 export function reviewRows(report = []) {
   const customs = report.filter((d) => d.kind === 'customs');
   const pieces = report.filter(isHomebrew);
-  const decide = report.filter((d) => !isHomebrew(d) && (d.kind === 'missing' || d.kind === 'level' || d.kind === 'sheet' || (d.kind === 'history' && (d.tick || !usable(d).length))));
+  const decide = report.filter((d) => !isHomebrew(d) && (d.kind === 'missing' || d.kind === 'level' || d.kind === 'sheet' || (d.kind === 'history' && (d.tick || !usable(d).length)) || (d.kind === 'standin' && !!d.offer)));
   return { customs, pieces, decide, info: report.filter((d) => !customs.includes(d) && !pieces.includes(d) && !decide.includes(d)) };
 }
 // Why Accept cannot be sent now ('' if it can). `state` is what the DM has chosen: { choices, coinsGp, holdItems, ack }.
@@ -57,7 +59,7 @@ export function acceptMessage(userId, report, state = {}, note = '') {
       if (picked && picked !== 'accept') choices[d.key] = picked;
       if (picked === 'hold' && d.key === 'customs:coins') msg.coins = Number(state.coinsGp ?? Math.floor(d.limit / 100)) * 100;
       if (picked === 'hold' && d.key === 'customs:items') msg.hold = (d.items ?? []).map((i) => i.id).filter((id) => state.holdItems?.[id] !== false);
-    } else if ((d.kind === 'missing' && !isHomebrew(d)) || d.kind === 'level') choices[d.key] = picked ?? usable(d)[0];
+    } else if ((d.kind === 'missing' && !isHomebrew(d)) || d.kind === 'level' || (d.kind === 'standin' && d.offer)) choices[d.key] = picked ?? usable(d)[0];
   }
   msg.choices = choices;
   if (state.ack && report.some((d) => d.key === 'history' && d.tick)) msg.ack = true;
@@ -189,7 +191,7 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
       if (d.kind === 'history' && d.tick) return row(d, el('label', { class: 'rc-tick' }, el('input', { type: 'checkbox', id: 'rc-ack', checked: !!s.ack, onchange: (ev) => { s.ack = ev.target.checked; gate(); } }), el('span', { text: "I've looked at its history" })));
       const can = usable(d);
       if (d.kind === 'level' && !can.length && /level range/i.test(d.detail)) return row(d, levelControl());
-      return row(d, can.length ? radios(s, d, can.map((c) => [c, CHOICE_WORDS[c] ?? c]), can[0], gate) : el('p', { class: 'rc-piece', text: 'This cannot be admitted here. Decline it, or change the table and look again.' }));
+      return row(d, can.length ? radios(s, d, can.map((c) => [c, choiceWords(d, c)]), can[0], gate) : el('p', { class: 'rc-piece', text: 'This cannot be admitted here. Decline it, or change the table and look again.' }));
     };
     const pieceRow = (d) => row(d, reading(d.reading), d.needs?.length ? el('p', { class: 'note', text: `Goes with: ${d.needs.join(', ')}` }) : null,
       d.kind === 'version' ? el('p', { class: 'rc-piece', text: 'The table\'s own entry plays.' }) : d.can.includes('allow') || d.kind === 'missing' ? el('p', { class: 'rc-piece', text: 'Deny: the character plays without it.' }) : null);

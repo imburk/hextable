@@ -325,3 +325,34 @@ test("a seated player offers as a joining one does, and hears the DM's answer on
   assert.deepEqual(back().map((m) => [m.status, m.note]), [["refused", "Too shiny"]]);
   assert.deepEqual(back(), [], "told once");
 });
+
+// An invented oath in a table's pack, and a character file whose import had Oath of Devotion stand in for it (#2267).
+const tinOath = { id: "hb-tin-oath-of-the-tin-cup", name: "Oath of the Tin Cup", class: "paladin", source: "homebrew:tin", checked: false, text: "An oath sworn over tin.",
+  features: [{ id: "hb-tin-cup-rite", name: "Cup Rite", level: 3, tier: "manual", checked: false, text: "A rite of tin." }] };
+const tinPack = { format: "hextable-pack", v: 1, pack: { id: "tin", name: "Tin", version: 1, license: "CC0, by the author", attribution: "Written for a test." }, subclasses: [tinOath] };
+const sworn = () => file({ name: "Odo", class: "paladin", level: 3, subclass: "devotion", abilities: { str: 16, dex: 10, con: 14, int: 8, wis: 10, cha: 16 }, skills: ["athletics", "persuasion"], choices: { "fighting-style": "defense" }, weapons: ["longsword"], spells: [], armour: undefined, shield: undefined, expertise: undefined, extraSkills: undefined, feats: undefined, background: undefined, species: undefined },
+  { born: { level: 3, how: "imported-fgxml", by: "self" }, standIns: [{ what: "subclass", name: "Oath of the Tin Cup", id: "devotion", class: "paladin" }] });
+
+test("a stand-in the file names: the DM is offered the table's piece, the player learns of it only once admitted", () => {
+  const run = (hold) => {
+    const w = world();
+    if (hold) { w.dm.say({ t: "pack", op: "add", pack: tinPack }); assert.equal(w.dm.last("error"), undefined); }
+    range(w);
+    const pat = w.join("Pat");
+    pat.say({ t: "offer", character: sworn() });
+    assert.equal(pat.last("error"), undefined);
+    return { w, pat, o: w.dm.last("lobby").offers[0], waited: JSON.stringify(pat.got.filter((m) => m.t !== "welcome")) };      // the welcome counts the packs, as before
+  };
+  const holds = run(true), lacks = run(false);
+  const row = (r) => r.o.report.find((d) => d.key === "standin:subclass:paladin");
+  assert.deepEqual([row(holds).can, row(holds).offer.name, row(lacks).can], [["use", "accept"], "Oath of the Tin Cup", ["accept"]]);
+  assert.equal(holds.waited, lacks.waited, "the waiting player is sent the same bytes whether the table holds it or not");
+  assert.equal(holds.pat.last("offerResult").report.find((d) => d.kind === "standin").detail, "Oath of the Tin Cup on the sheet; Oath of Devotion stands in.");
+  for (const r of [holds, lacks]) r.w.dm.say({ t: "offerResult", userId: r.pat.id, file: r.o.file, ok: true, ack: true });
+  const sub = (r) => Object.values(r.w.t.state.entities).find((e) => e.name === "Odo")?.sheet.subclass;
+  assert.deepEqual([sub(holds), sub(lacks)], ["hb-tin-oath-of-the-tin-cup", "devotion"], holds.w.dm.last("error")?.error);
+  const told = holds.pat.last("offerResult"), plain = lacks.pat.last("offerResult");
+  assert.deepEqual([told.status, plain.status], ["changed", "accepted"]);
+  assert.match(told.report.find((d) => d.kind === "standin").detail, /You were admitted with Oath of the Tin Cup\.$/);
+  assert.doesNotMatch(JSON.stringify(plain), /admitted with/);
+});

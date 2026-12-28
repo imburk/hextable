@@ -15,9 +15,9 @@
 import { CONTENT } from './content/index.js';
 import { readEntry } from './content/reader.js';
 import { installed, installedPacks, using } from './content/registry.js';
-import { lintEntry } from './content/schema.js';
+import { lintEntry, nameKey } from './content/schema.js';
 import { CARRY_KINDS, entryHash, HOMEBREW_CARRY, isName } from './characterfile.js';
-import { derive, featuresOf, heldItems, itemName, levelOf, validate } from './derive.js';
+import { derive, featuresOf, fixedSkills, heldItems, itemName, levelOf, speciesFeatures, validate } from './derive.js';
 import { BLOCK_RULES } from './lineage.js';
 import { COIN_CP, COINS, purseCp } from './market.js';
 
@@ -240,6 +240,117 @@ function settle(sheet, kind, id, name, way, log) {
 }
 const parkName = (name, id) => (isName(name) ? name : String(id).slice(0, 60));
 
+// ---------- what the file says something stands in for (#2267) ----------
+// `file.standIns` is the file's word and proves nothing. A line is said only where the sheet itself bears it out, the stand-in is the SRD's own, and the name off the
+// sheet is only ever words. [{ s, key, what, line, now }].
+function stoodIn(file) {
+  const out = new Map(), sheet = file.sheet;
+  for (const s of list(file.standIns)) {
+    let what = null, now = null, line = null, key = `standin:${s.what}`;
+    if (s.what === 'subclass') {
+      const c = own(CONTENT.classes, s.class) ? CONTENT.classes[s.class] : null;
+      if (!c || c.subclass.id !== s.id || !holders(sheet).some((h) => h.class === s.class && h.subclass === s.id)) continue;
+      key += `:${s.class}`; what = `Stand-in: ${c.name} subclass`; now = c.subclass.name;
+      line = `${s.name ? `${s.name} on the sheet` : 'The sheet names no subclass'}; ${now} stands in.`;
+    } else if (s.what === 'species') {
+      if (!s.name) continue;
+      if (s.id === undefined) { if (sheet.species !== undefined) continue; line = `${s.name} on the sheet; no species stands in.`; }
+      else { if (isHb(s.id) || !own(CONTENT.species, s.id) || sheet.species?.id !== s.id) continue; now = CONTENT.species[s.id].name; line = `${s.name} on the sheet; ${now} stands in.`; }
+      what = 'Stand-in: species';
+    } else {
+      const id = sheet.species?.id, sp = !isHb(id) && own(CONTENT.species, id) ? CONTENT.species[id] : null, o = sp?.lineage?.options.find((x) => x.id === s.id);
+      if (!o || sheet.species.lineage !== s.id) continue;
+      what = `Stand-in: ${sp.lineage.name}`; now = o.name; line = `The sheet names no ${sp.lineage.name}; ${now} stands in.`;
+    }
+    if (!out.has(key)) out.set(key, { s, key, what, line, now });
+  }
+  return [...out.values()];
+}
+// The piece of this table's packs that is what the sheet names: the same kind, the same class for a subclass, the same name (case and spacing aside), and only one.
+// `has` is what the table holds, { id: hash }: with nothing there, nothing is found.
+function tablePiece(s, has) {
+  if (s.what === 'lineage' || !nameKey(s.name)) return null;
+  const found = Object.values(s.what === 'subclass' ? CONTENT.subclasses : CONTENT.species)
+    .filter((x) => isHb(x.id) && own(has, x.id) && (s.what !== 'subclass' || x.class === s.class) && typeof x.name === 'string' && nameKey(x.name) === nameKey(s.name));
+  return found.length === 1 ? found[0] : null;
+}
+// The skills a list of features gives room for among the sheet's ticked ones.
+const skillRoom = (features) => features.reduce((n, x) => n + (['class', 'any'].includes(x.f.grants?.skills?.from) ? x.f.grants.skills.n : 0), 0);
+// Puts the table's subclass where the stand-in is. The stand-in's choices go; what the real one asks for is chosen as for any stand-in here.
+function useSubclass(sheet, classId, to, log) {
+  const c = CONTENT.classes[classId], h = holders(sheet).find((x) => x.class === classId && x.subclass === c.subclass.id);
+  const of = (sub) => { const ids = sub.features.map((f) => f.id); return featuresOf(sheet).filter((x) => !x.species && x.cls?.c?.id === c.id && ids.some((id) => x.f.id === id || x.f.id === `${c.id}-${id}`)); };
+  const gave = of(c.subclass);
+  for (const { f } of gave) delete sheet.choices?.[f.id];
+  h.subclass = to.id;
+  log.adjustments.push({ what: 'subclass', from: c.subclass.name, to: to.name, why: `The character's own file names it and this table has it.` });
+  const now = of(to), more = skillRoom(now) - skillRoom(gave), spare = sheet.extraSkills ?? [];
+  if (more < 0) {
+    // As many ticked skills as the stand-in's features gave room for stop being picks: the character keeps them, as the importer would have kept them.
+    const ticked = list(sheet.skills), from = c.skills.from, mine = ticked.filter((k) => from === 'any' || from.includes(k)).slice(0, c.skills.choose);
+    const keep = [...mine, ...ticked.filter((k) => !mine.includes(k))].slice(0, ticked.length + more);
+    const out = ticked.filter((k) => !keep.includes(k));
+    sheet.skills = ticked.filter((k) => keep.includes(k));
+    sheet.extraSkills = [...spare, ...out];
+    log.adjustments.push({ what: 'skills', from: out.join(', '), to: '(kept, not picks)', why: `${c.subclass.name} gave room for them; the character stays proficient.` });
+  } else if (more > 0) {
+    const take = spare.slice(0, more);
+    sheet.skills = [...list(sheet.skills), ...take];
+    sheet.extraSkills = spare.filter((k) => !take.includes(k));
+    if (!sheet.extraSkills.length) delete sheet.extraSkills;
+  }
+  for (const { f } of now) {
+    if (sheet.choices?.[f.id] !== undefined) continue;
+    const g = f.grants?.skills;
+    if (f.options?.length && !f.pick) firstOption(sheet, f, '(none)', `${f.name} asks for a choice; the first is taken.`, log);
+    else if (Array.isArray(g?.from) && !fixedSkills(g)) {
+      const known = [...list(sheet.skills), ...list(sheet.extraSkills)], got = [...g.from.filter((k) => known.includes(k)), ...g.from.filter((k) => !known.includes(k))].slice(0, g.n);
+      sheet.choices = { ...sheet.choices, [f.id]: got };
+      log.adjustments.push({ what: 'choice', from: '(none)', to: got.join(', '), why: `${f.name} asks for skills.` });
+    }
+  }
+  // What the subclass always has prepared is not listed a second time.
+  const always = new Set(Object.entries(to.spells ?? {}).filter(([l]) => +l <= h.level).flatMap(([, ids]) => ids));
+  if (Array.isArray(h.spells)) h.spells = h.spells.filter((id) => !always.has(id));
+}
+// Puts the table's species where the stand-in (or nothing) is: the species sets the size and the Speed, and what it asks for is chosen.
+function useSpecies(sheet, to, log) {
+  const was = sheet.species && own(CONTENT.species, sheet.species.id) ? CONTENT.species[sheet.species.id].name : '(none)';
+  const at = { id: to.id };
+  sheet.species = at;
+  delete sheet.speed;
+  if (sheet.size !== undefined && !to.sizes.includes(sheet.size)) delete sheet.size;
+  log.adjustments.push({ what: 'species', from: was, to: to.name, why: `The character's own file names it and this table has it.` });
+  const chose = (what, name, why) => log.adjustments.push({ what, from: '(none)', to: name, why });
+  if (to.lineage) { at.lineage = to.lineage.options[0].id; chose('choice', to.lineage.options[0].name, `${to.lineage.name} is a choice; the first is taken.`); }
+  if (to.ability) { at.ability = [...to.ability].sort((a, b) => sheet.abilities[b] - sheet.abilities[a])[0]; chose('choice', at.ability.toUpperCase(), `The ability ${to.name}'s spells use: the highest it may be.`); }
+  const taken = [];
+  for (const x of speciesFeatures(sheet).filter((y) => !y.option)) {
+    const f = x.f, g = f.grants?.skills;
+    if (fixedSkills(g)) { if (sheet.extraSkills) sheet.extraSkills = sheet.extraSkills.filter((k) => !g.from.includes(k)); continue; }
+    let pick = null;
+    if (Array.isArray(g?.from)) {
+      const known = [...list(sheet.skills), ...list(sheet.extraSkills), ...taken], got = [...g.from.filter((k) => !known.includes(k)), ...g.from].slice(0, g.n);
+      taken.push(...got);
+      pick = g.n === 1 ? got[0] : got;
+      chose('choice', got.join(', '), `${f.name} asks for skills.`);
+    } else if (f.options && !f.pick) { pick = f.options[0].id; chose('choice', f.options[0].name, `${f.name} asks for a choice; the first is taken.`); }
+    if (pick !== null) at.choices = { ...at.choices, [x.key]: pick };
+  }
+  if (sheet.extraSkills && !sheet.extraSkills.length) delete sheet.extraSkills;
+}
+// The sheet with the table's piece in the stand-in's place, if it loads: { sheet, adjustments }, else { why }.
+function withPiece(sheet, s, piece) {
+  const copy = structuredClone(sheet), log = { adjustments: [] };
+  try {
+    if (s.what === 'subclass') useSubclass(copy, s.class, piece, log); else useSpecies(copy, piece, log);
+    const bad = validate(copy);
+    if (bad.length) return { why: bad[0] };
+    derive(copy);
+  } catch { return { why: 'it cannot be worked out' }; }
+  return { sheet: copy, adjustments: log.adjustments };
+}
+
 // ---------- customs ----------
 const rank = (id) => RARITY.indexOf(own(CONTENT.items, id) ? CONTENT.items[id].rarity : '');
 // The coins of the last `left` entry a signature stands behind and no later block takes back, in copper pieces, or null.
@@ -319,6 +430,14 @@ export const compat = (file, table = {}) => lend(table, () => {
   }
 
   let bad = []; if (!many) try { bad = validate(trial); } catch { bad = ['The sheet cannot be read.']; }
+  // What the file says stood in (#2267). A piece of this table's that is what the sheet names is offered, where the sheet loads with it.
+  let so = trial;
+  for (const x of many ? [] : stoodIn(file)) {
+    const piece = bad.length ? null : tablePiece(x.s, has), tried = piece ? withPiece(so, x.s, piece) : null;
+    if (tried?.sheet) so = tried.sheet;
+    const said = !piece ? '' : tried.sheet ? ` This table has ${piece.name}.` : ` This table has ${piece.name}, but the sheet would not load with it, so the stand-in stays: ${tried.why}`;
+    out.push({ key: x.key, kind: 'standin', what: x.what, detail: `${x.line}${said}`, can: tried?.sheet ? ['use', 'accept'] : ['accept'], ...(tried?.sheet && { offer: { id: piece.id, name: piece.name } }) });
+  }
   for (const [i, m] of bad.slice(0, 5).entries()) out.push({ key: `sheet:${i}`, kind: 'sheet', what: 'The sheet', detail: m, can: ['refuse'] });
   if (!many && !bad.length) {
     const r = derive(trial).record, tiers = [...list(r.feats).map((f) => f.tier), ...heldItems(trial).map((y) => y.def.tier)], n = (t) => tiers.filter((x) => x === t).length;
@@ -343,7 +462,7 @@ export const compat = (file, table = {}) => lend(table, () => {
 
 // The sheet that plays, from the DM's choices: { ok, problems, sheet, coins, parked, adjustments, marks }.
 //   choices: { [a difference's key]: one of its `can` }. A missing thing, a level out of range and a history that wants the DM's tick must be chosen; the rest are
-//   accepted unless refused. `coins`: the most to let in when `customs:coins` is 'hold', in copper pieces (the threshold when left out). `hold`: the item ids to
+//   accepted unless refused. A stand-in the table has the real piece for is 'use' unless 'accept' keeps it; `used` names those taken ([{ key, name }]). `coins`: the most to let in when `customs:coins` is 'hold', in copper pieces (the threshold when left out). `hold`: the item ids to
 //   hold back when `customs:items` is 'hold' (all it names when left out).
 // `ok: false` changes nothing: `sheet` is null. `adjustments` ({ what, from, to, why }) is every change there is, for the report, the DM's chronicle and the
 // `joined` entry's count; `parked` is what to write into the player's file. `marks` are said in the sheet's header.
@@ -362,8 +481,19 @@ export const playingCopy = (file, table = {}, { choices = {}, coins: most, hold 
     else if (c === undefined && (d.kind === 'missing' || d.kind === 'level' || d.tick)) bad.push(`The DM has not decided: ${d.what}. ${d.detail}`);
   }
   if (bad.length) return refuse(bad);
-  const sheet = structuredClone(file.sheet), log = { parked: [], adjustments: [], marks: [] };
+  let sheet = structuredClone(file.sheet);
+  const log = { parked: [], adjustments: [], marks: [] }, used = [];
   for (const d of diffs) if (d.kind === 'missing') settle(sheet, d.thing.kind, d.thing.id, d.thing.name, pick(d), log);
+  // The table's own piece for a stand-in: taken unless the DM keeps the stand-in.
+  for (const x of stoodIn(file)) {
+    const d = diffs.find((y) => y.key === x.key);
+    if (!d?.offer || (pick(d) ?? 'use') !== 'use') continue;
+    const tried = withPiece(sheet, x.s, tablePiece(x.s, table.homebrew ?? {}));
+    if (!tried.sheet) continue;
+    sheet = tried.sheet;
+    log.adjustments.push(...tried.adjustments);
+    used.push({ key: x.key, name: d.offer.name });
+  }
   const bags = diffs.find((d) => d.key === 'customs:items'), purse = diffs.find((d) => d.key === 'customs:coins');
   if (bags && pick(bags) === 'hold') {
     const ids = hold ?? bags.items.map((x) => x.id), strange = ids.find((id) => !bags.items.some((x) => x.id === id));
@@ -388,5 +518,5 @@ export const playingCopy = (file, table = {}, { choices = {}, coins: most, hold 
     }
   }
   const still = validate(sheet);
-  return still.length ? refuse(still.slice(0, 5).map((m) => `The sheet can't be played here: ${m}`)) : { ok: true, problems: [], sheet, coins, ...log };
+  return still.length ? refuse(still.slice(0, 5).map((m) => `The sheet can't be played here: ${m}`)) : { ok: true, problems: [], sheet, coins, ...log, ...(used.length && { used }) };
 });

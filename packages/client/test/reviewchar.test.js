@@ -14,7 +14,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { acceptMessage, blockedWhy, carried, offerLine, offerMeter, outcomeWords, parkedWords, reviewRows, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
+const { acceptMessage, blockedWhy, carried, choiceWords, offerLine, offerMeter, outcomeWords, parkedWords, reviewRows, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
 
 const file = (over = {}, extra = {}) => {
   const r = characterFile({ cid: 'c'.repeat(22), sheet: { ...structuredClone(pregens[0].sheet), name: 'Kerrin', ...over }, born: { level: 1, how: 'built', by: 'self' }, ...extra });
@@ -82,4 +82,15 @@ test('the level meter is drawn from what the server sends the DM: the file\'s wo
     meter: [{ level: 1, kind: 'arrived' }, { level: 2, kind: 'here' }], blocks: [{ n: 1, tid: 't', signer: 'here', key: 'abcd', at: '2026-12-01', level: 2 }] };
   const signed = await offerMeter({ sheet, meter: { result, blocks: [{ entries: [{ kind: 'levelUp', basis: 'xp', to: 2 }] }] } });
   assert.deepEqual([signed.verdict, signed.details[0].signer, signed.details[0].basis], ['signed-here', 'this server', 'earned with XP']);
+});
+
+test('a stand-in with the table\'s own piece is a decision, already made for the piece; one without is only told (#2267)', () => {
+  const offered = { key: 'standin:subclass:paladin', kind: 'standin', what: 'Stand-in: Paladin subclass', detail: '', can: ['use', 'accept'], offer: { id: 'hb-tin-oath', name: 'Oath of Tin' } };
+  const plain = { key: 'standin:species', kind: 'standin', what: 'Stand-in: species', detail: '', can: ['accept'] };
+  const rows = reviewRows([offered, plain]);
+  assert.deepEqual([rows.decide, rows.info], [[offered], [plain]]);
+  assert.deepEqual(acceptMessage('u1', [offered, plain]).choices, { [offered.key]: 'use' });
+  assert.deepEqual(acceptMessage('u1', [offered], { choices: { [offered.key]: 'accept' } }).choices, { [offered.key]: 'accept' });
+  assert.deepEqual(offered.can.map((c) => choiceWords(offered, c)), ['This table has Oath of Tin: use it', 'Keep the stand-in']);
+  assert.equal(blockedWhy([offered, plain]), '');
 });

@@ -1477,7 +1477,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (!res.ok) return error(res.error);
         noteAccepted(t, action, res.events, { was, at, step: true });
         journal.accepted(ticket, { role: me.role, uid: me.id, action });
-        const own = told(o);
+        // Now that they are in, the owner is told which of the table's own pieces took a stand-in's place (#2267).
+        const own = told(o).map((d) => { const u = copy.used?.find((x) => x.key === d.key); return u ? { ...d, detail: `${d.detail} You were admitted with ${u.name}.` } : d; });
         // What of their own file was not brought in (coins and items held back at customs, things the table lacks): told to its owner alone.
         const parked = copy.parked.map(({ kind, name, coins }) => (kind === "coins" ? { kind, coins } : { kind, name }));
         delete m.offer;
