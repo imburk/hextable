@@ -1832,7 +1832,15 @@ The import a DEBT P12 row waited for is **Opening a saved table** (`dm-desks.md`
   even when nothing is dropped.
 - **Where the DM looks:** the note on opening, then the module's row under Scenes and handouts, with **Add its zip**.
 - **A world that is only the modules' atlases** is no longer reported as a world pack missing from the file.
-- **Not built** (DEBT T498): a module's picture that the game shows.
+- **A module's picture that the game shows** (T498). The export's note has `shown: [{ id, sha256 }]`: each module picture the exported state
+  names. Opening keeps those references where they stand (no state version change) and writes them beside the table's files
+  (`assets.js` `expect`, `awaited.json`). Until the bytes come, the server takes the names out of everything it sends, the DM's view too, so
+  that nothing draws a broken picture and the add redraws; the opening's note says once which places wait. Adding a zip stores each
+  awaited picture **under the id the game already names**, so the map in play, parked places, scenes, handouts and history need no rewrite.
+  - The note is untrusted: an id must have the store's shape, is per table, and is taken only by bytes with the hash given, never over a
+    file that is there. A reference the note does not name is dropped as before.
+  - Left: a file exported before this note drops the pictures as before; a newer edition that changed a picture leaves its old name
+    waiting (nothing is shown for it); solo is not covered.
 
 ## Hostile file tests
 

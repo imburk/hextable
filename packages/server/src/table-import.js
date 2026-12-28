@@ -21,6 +21,8 @@
 //   3  the bytes SCANNED first (`scanRaw`: values, fields and nesting counted outside strings, in turns of the event loop, refused before a parse), then parsed
 //      ONCE; closed top-level keys; no key anywhere that is `__proto__`, `constructor` or `prototype`; the game's own size (`importStateBytes`) taken from its JSON
 //      (`readSaved`, here); the game COUNTED (`weigh`: creatures, tiles, parked places, effects, the timeline, each creature's shape) before the rules see it;
+//   A module's picture is not in the file: the export's note names each one the game shows by id and SHA-256 (`integrity.shown`). The game keeps
+//      those names, the table waits for bytes with that hash (assets.js `expect`), and until they come nobody is sent the name (`withoutPictures`).
 //   4  the pictures (`readPictures`, here): each is decoded from base64 strictly, its type read from its bytes (`sniff`), its size and SHA-256 checked; one that is
 //      too large, over the table's count or room, damaged or not a picture is LEFT OUT and named, never stored;
 //   5  the rest (tables.js `openSaved`, where the rules are read): the state version, the packs through the loader a DM's upload goes through, the world
@@ -47,6 +49,7 @@ export const IMPORT_VALUES = 1_200_000;            // JSON values in the file, c
 export const IMPORT_KEYS = 400_000;               // fields of records (each `:` outside a string): a record of very many distinct fields is slow to parse (400,000 of them 0.3 s with the walk after, 1.5 million 1.5 s); a long campaign has about 230,000 (500 creatures of 150 fields, 40,000 tiles, 5,000 timeline entries, a world)
 export const IMPORT_DEPTH = 48;
 export const MAX_FILE_PICTURES = 1000;             // records read from the file at all; the table keeps at most `tableAssets` of them
+export const MAX_SHOWN = 2000;                     // module pictures the export's note may name (a table keeps at most `tableModuleFiles`)
 // A name every object has (`toString`, `hasOwnProperty`, `__proto__`, `constructor`, ...) is no key of a saved table: the engine looks creatures and the like up by key (#1401, DEBT T176).
 const BAD_KEYS = { has: (k) => k === "prototype" || Reflect.has(Object.prototype, k) };
 const isRec = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -171,8 +174,11 @@ export function readSaved(bytes, { stateBytes = IMPORT_STATE_BYTES } = {}) {
   // The model pack a saved table was played with: its name only (id, name, version, hash), never a file. A record that is not that shape is not kept; nothing here
   // changes the game (docs/specs/model-packs.md, Decision 2).
   const modelOf = isRec(modelPack) && typeof modelPack.id === "string" && typeof modelPack.name === "string" && Number.isInteger(modelPack.version) && /^[0-9a-f]{64}$/.test(String(modelPack.hash)) ? { id: cleanLabel(modelPack.id, 80, ""), name: cleanLabel(modelPack.name, 120, ""), version: modelPack.version, hash: modelPack.hash } : null;
+  // The module pictures the game showed: an id and a hash each, anything else passed over.
+  const shown = (isRec(note) && Array.isArray(note.shown) ? note.shown.slice(0, MAX_SHOWN) : [])
+    .filter((p) => isRec(p) && typeof p.id === "string" && ID.test(p.id) && typeof p.sha256 === "string" && /^[0-9a-f]{64}$/.test(p.sha256)).map(({ id, sha256: sha }) => ({ id, sha256: sha }));
   // The table's Homebrew setting is in the file only when it is off (tables.js).
-  return { ok: true, file: { state, packs, ...(top.homebrew === false && { homebrew: false }), world, assets, modelPack: modelOf, skipped: assetsSkipped.length, exportedAt: typeof top.exportedAt === "string" ? top.exportedAt : null, savedOn: savedOn(top.exportedAt), edited, stateBytes: size } };
+  return { ok: true, file: { state, packs, ...(top.homebrew === false && { homebrew: false }), world, assets, modelPack: modelOf, shown, skipped: assetsSkipped.length, exportedAt: typeof top.exportedAt === "string" ? top.exportedAt : null, savedOn: savedOn(top.exportedAt), edited, stateBytes: size } };
 }
 
 // ---------- step 3b: the game's weight, before anything of the rules runs on it ----------
@@ -276,6 +282,43 @@ export function dropDangling(state, have) {
   return [...dropped];
 }
 
+// ---------- a module's pictures, which a saved table does not carry ----------
+// The entries of `known` (Map id -> sha256) whose id stands somewhere in `root`: [{ id, sha256 }]. Iterative.
+export function picturesNamed(root, known) {
+  const found = new Map(), stack = [root];
+  while (stack.length && known.size) {
+    const v = stack.pop();
+    if (typeof v === "string") { if (known.has(v)) found.set(v, known.get(v)); }
+    else if (v !== null && typeof v === "object") for (const x of Object.values(v)) stack.push(x);
+  }
+  return [...found].map(([id, sha]) => ({ id, sha256: sha }));
+}
+// What to call each place the game shows one of `ids`, for the DM.
+export function waitingFor(state, ids) {
+  const out = new Set(), of = (id, what, name) => { if (ids.has(id)) out.add(`${what}${name === undefined ? "" : ` “${cleanLabel(name, 60, "?")}”`}`); };
+  const scene = (sc) => { if (!isRec(sc)) return; of(sc.image, "the scene", sc.title); for (const p of Array.isArray(sc.present) ? sc.present : []) of(p?.portrait, "the portrait of", p?.name); };
+  const map = (m) => { for (const l of Array.isArray(m?.levels) ? m.levels : []) of(l?.image?.asset, "the floor of", m.name ?? l.name); };
+  for (const h of Array.isArray(state.handouts) ? state.handouts : []) of(h?.asset, "the handout", h?.title);
+  scene(state.scene); map(state.map);
+  for (const r of Object.values(isRec(state.parked) ? state.parked : {})) { scene(r?.scene); map(r?.map); }
+  for (const n of Object.values(isRec(state.world?.nodes) ? state.world.nodes : {})) of(n?.image, "the atlas picture of", n?.name);
+  return [...out];
+}
+// A view without the names of the pictures in `waiting`, so that nobody is shown a broken one. Never changes `v`: what holds none is returned as it is.
+const PICTURE_FIELDS = new Set(["asset", "image", "portrait"]);
+export function withoutPictures(v, waiting) {
+  if (v === null || typeof v !== "object") return v;
+  let out = v;
+  for (const k of Object.keys(v)) {
+    const x = v[k], gone = PICTURE_FIELDS.has(k) && waiting.has(typeof x === "string" ? x : x?.asset);
+    const y = gone ? undefined : withoutPictures(x, waiting);
+    if (!gone && y === x) continue;
+    if (out === v) out = Array.isArray(v) ? [...v] : { ...v };
+    if (gone) delete out[k]; else out[k] = y;
+  }
+  return out;
+}
+
 // ---------- step 4: the pictures ----------
 // The pictures of the file that this table may keep: { ok: true, keep: [{ id, data, name, bytes, sha256 }], left: [{ id, name, why }] }. `lim` is the table's limits
 // (limits.config: assetBytes, tableAssetBytes, tableAssets). A record that is not shaped like the export's (an id of 22 letters, a data text), or a repeated id,
@@ -352,7 +395,7 @@ export function rewriteIds(root, map) {
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const some = (ids) => `${[...ids].slice(0, 3).map((id) => cleanLabel(id, 60)).join(", ")}${ids.size > 3 ? `, and ${ids.size - 3} more` : ""}`;
 // What the DM is told once the table is open: the sentence, then what is not as it was. `left`: pictures left out; `modules`: titles of adventure modules whose files must be added again.
-export function sentences({ from, savedOn: on, code, left = [], skipped = 0, modules = [], worldMissing = false, edited = false, gone = null }) {
+export function sentences({ from, savedOn: on, code, left = [], skipped = 0, modules = [], waiting = [], worldMissing = false, edited = false, gone = null }) {
   const notice = `Opened from ${from}${on ? `, saved on ${on}` : ""}. New code: ${code}`;
   const notes = [];
   if (left.length) {
@@ -364,6 +407,7 @@ export function sentences({ from, savedOn: on, code, left = [], skipped = 0, mod
   if (gone?.objects?.size) notes.push(`${plural(gone.objects.size, "kind of homebrew object", "kinds of homebrew object")} this file holds no pack for (${some(gone.objects)}) ${gone.objects.size === 1 ? "was" : "were"} left off the maps.`);
   if (skipped) notes.push(`${plural(skipped, "picture was", "pictures were")} not in the file when it was saved (over the size an export may hold), so ${skipped === 1 ? "it is" : "they are"} missing.`);
   if (modules.length) notes.push(`${modules.length === 1 ? "The adventure module" : "The adventure modules"} ${modules.slice(0, 3).join(", ")}${modules.length > 3 ? ` and ${modules.length - 3} more` : ""} ${modules.length === 1 ? "is" : "are"} marked missing: a saved table does not hold the module's own file. Add the zip again from the adventure panel.`);
+  if (waiting.length) notes.push(`Pictures waiting for the module's zip: ${waiting.slice(0, 5).join(", ")}${waiting.length > 5 ? `, and ${waiting.length - 5} more` : ""}. Nobody sees them until you add it; then they show again.`);
   if (worldMissing) notes.push("The saved table's world pack was not in the file. Load it again from the travel panel.");
   if (edited) notes.push("This file was changed after it was saved (it no longer matches the game's own checksum). It was opened all the same.");
   return { notice, notes };

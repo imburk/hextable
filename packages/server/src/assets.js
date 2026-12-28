@@ -4,7 +4,11 @@
 // crypto.randomBytes, and no part of a path ever comes from the client unchecked.
 //
 //   const assets = createAssets({ dir, limits });   // dir: DATA_DIR/assets; clears leftovers of a crash
-//   assets.put(code, bytes, { name, room })  -> { ok: true, record } | { ok: false, status, error }
+//   assets.put(code, bytes, { name, room, id })  -> { ok: true, record } | { ok: false, status, error }
+//     id: only one the table is waiting for, and only with the bytes that have its SHA-256 (below); otherwise the store makes the id.
+//   assets.expect(code, [{ id, sha256 }]) -> boolean, assets.awaited(code) -> Map(id -> sha256) of those not held, assets.held(code) -> the same
+//     with every module picture: the pictures a saved table named and did not carry (table-import.js; adventure-module.md, A14 build notes),
+//     kept in <dir>/<code>/awaited.json.
 //     room "module": a picture of an adventure module (adventure-http.js), counted in the table's module room (tableModuleBytes,
 //     tableModuleFiles) instead of its room for play; the server's total counts both.
 //   assets.findSha(code, sha256)       -> the id of a file of this table with those bytes, or null (a module's edition keeps only what changed)
@@ -43,6 +47,7 @@ export function sniff(buf) {
 
 // Names of what may sit in a table's folder: a file and its record.
 const FILE = /^([A-Za-z0-9_-]{22})(\.json)?$/;
+const AWAITED = "awaited.json", SHA = /^[0-9a-f]{64}$/;
 const NO_SPACE = new Set(["ENOSPC", "EDQUOT"]);
 export const SERVER_FULL = "The server has no room left for files. Delete some, or ask whoever runs it.";
 
@@ -81,6 +86,24 @@ export function createAssets({ dir, limits = {}, writeFile = writeFileSync }) {
     index.set(code, out);
     return out;
   }
+  // The pictures a saved table named and did not carry: code -> Map(id -> sha256), all of them; those with no file yet are awaited.
+  const listed = new Map(), NONE = new Map();
+  const shaped = (id, sha) => typeof id === "string" && ID.test(id) && typeof sha === "string" && SHA.test(sha);
+  function waits(code) {
+    if (listed.has(code)) return listed.get(code);
+    const d = tableDir(code);
+    let out = NONE;
+    try { if (d) out = new Map(Object.entries(JSON.parse(readFileSync(join(d, AWAITED), "utf8"))).filter(([id, sha]) => shaped(id, sha)).slice(0, lim.tableModuleFiles)); }
+    catch { /* none: nothing is awaited */ }
+    listed.set(code, out);
+    return out;
+  }
+  const awaited = (code) => {
+    const all = waits(code);
+    if (!all.size) return NONE;
+    const have = records(code);
+    return new Map([...all].filter(([id]) => !have.has(id)));
+  };
   const isModule = (r) => r.room === "module";
   // The bytes of a table's files: every one (`all`), or those of one room (for play, or "module").
   const used = (code, room = "all") => { let bytes = 0; for (const r of records(code).values()) if (room === "all" || isModule(r) === (room === "module")) bytes += r.bytes; return bytes; };
@@ -96,7 +119,7 @@ export function createAssets({ dir, limits = {}, writeFile = writeFileSync }) {
     const have = new Set(names);
     for (const name of names) {
       const m = FILE.exec(name);
-      const keep = m && (m[2] ? have.has(m[1]) : have.has(`${m[1]}.json`));
+      const keep = name === AWAITED || (m && (m[2] ? have.has(m[1]) : have.has(`${m[1]}.json`)));
       if (!keep) rmSync(join(d, name), { recursive: true, force: true });
     }
   }
@@ -108,7 +131,7 @@ export function createAssets({ dir, limits = {}, writeFile = writeFileSync }) {
   };
 
   return {
-    put(code, bytes, { name, room: which } = {}) {
+    put(code, bytes, { name, room: which, id: wanted } = {}) {
       const d = tableDir(code);
       if (!d) return { ok: false, status: 404, error: "Not found" };
       if (!Buffer.isBuffer(bytes) || bytes.length === 0) return { ok: false, status: 400, error: "The file is empty." };
@@ -124,9 +147,12 @@ export function createAssets({ dir, limits = {}, writeFile = writeFileSync }) {
         if (used(code, "play") + bytes.length > lim.tableAssetBytes) return { ok: false, status: 413, error: "This table has no room left for files. Delete some first." };
       }
       if (total + bytes.length > lim.totalAssetBytes) return { ok: false, status: 507, error: SERVER_FULL };
-      let id = makeId();
-      while (recs.has(id)) id = makeId();
-      const record = { id, kind: "image", mime, bytes: bytes.length, name: cleanName(name), when: new Date().toISOString(), sha256: createHash("sha256").update(bytes).digest("hex"), ...(mod && { room: "module" }) };
+      const sha = createHash("sha256").update(bytes).digest("hex");
+      // An id from a saved table is taken only while this table waits for it, and only by the bytes it was saved with.
+      if (wanted !== undefined && awaited(code).get(wanted) !== sha) return { ok: false, status: 409, error: "That is not the picture this table is waiting for." };
+      let id = wanted ?? makeId();
+      while (wanted === undefined && (recs.has(id) || waits(code).has(id))) id = makeId();
+      const record = { id, kind: "image", mime, bytes: bytes.length, name: cleanName(name), when: new Date().toISOString(), sha256: sha, ...(mod && { room: "module" }) };
       const file = fileOf(code, id);
       try {
         mkdirSync(d, { recursive: true });
@@ -140,6 +166,22 @@ export function createAssets({ dir, limits = {}, writeFile = writeFileSync }) {
       recs.set(id, record);
       total += record.bytes;
       return { ok: true, record };
+    },
+    awaited,
+    expect(code, list) {
+      const d = tableDir(code);
+      if (!d) return false;
+      const out = new Map(list.filter((p) => shaped(p?.id, p?.sha256) && !records(code).has(p.id)).slice(0, lim.tableModuleFiles).map((p) => [p.id, p.sha256]));
+      try { mkdirSync(d, { recursive: true }); writeFile(join(d, AWAITED), JSON.stringify(Object.fromEntries(out))); }
+      catch { try { rmSync(join(d, AWAITED), { force: true }); } catch { /* best effort */ } return false; }
+      listed.set(code, out);
+      return true;
+    },
+    held(code) {
+      if (!tableDir(code)) return new Map();
+      const out = new Map(awaited(code));
+      for (const r of records(code).values()) if (isModule(r) && r.sha256) out.set(r.id, r.sha256);
+      return out;
     },
     get(code, id) {
       const path = fileOf(code, id);
@@ -166,6 +208,7 @@ export function createAssets({ dir, limits = {}, writeFile = writeFileSync }) {
       total -= used(code);
       rmSync(d, { recursive: true, force: true });
       index.delete(code);
+      listed.delete(code);
     },
     // The table's files as base64 with their records, for the DM's export, up to `limit` bytes of
     // files. Those in `first` (the ids the game refers to) are taken first, then the rest oldest
@@ -187,8 +230,8 @@ export function createAssets({ dir, limits = {}, writeFile = writeFileSync }) {
       return { assets, skipped, limit };
     },
     // A table's folder was moved out of (release) or back into (adopt) the store by archiving (store.js, #662): the counts follow it.
-    release(code) { if (!tableDir(code)) return; total -= used(code); index.delete(code); },
-    adopt(code) { if (!tableDir(code)) return; index.delete(code); total += used(code); },
+    release(code) { if (!tableDir(code)) return; total -= used(code); index.delete(code); listed.delete(code); },
+    adopt(code) { if (!tableDir(code)) return; index.delete(code); listed.delete(code); total += used(code); },
     // Table codes that have a folder of files, for clearing away those of tables that are gone.
     codes,
     usage: (code, { room: which = "play" } = {}) => ({ files: count(code, which), bytes: used(code, which) }),

@@ -2,7 +2,7 @@
 // export"): the DM's Export table opened as a new table (table-import.js), then each module's zip added again, one test for each clause.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -51,7 +51,7 @@ function server() {
     if (token) c.say({ t: "resume", code, token });
     return c;
   };
-  return { tables, assets, seat };
+  return { tables, assets, seat, dir: join(dir, "assets") };
 }
 
 // An evening at the first server: the module added, its NPC edited, the party taken to its map, a region shown there, the party
@@ -210,13 +210,122 @@ test("a module under another alias is taken back without the DM naming it", asyn
   assert.deepEqual([r.body.module.alias, r.body.module.op], ["mill-two", "found"]);
 });
 
-// Not built (the files it needs are outside #2281): a module's picture that the game shows is not carried by the export, and openSaved drops the name.
-test("a handout shown from the module keeps its picture when the game is moved", { todo: "#2281: needs assets.js or table-import.js" }, async () => {
-  const e = await evening();
-  const asset = e.dm.last("module").module.data.handouts[0].asset;
-  e.dm.act({ type: "handout", title: "The ledger", asset, to: "all", from: "flooded-mill/ledger" });
-  e.dm.say({ t: "export" });
-  const m = moved(JSON.stringify(e.dm.last("export").table));
-  m.add(e.module);
-  assert.ok(m.state().handouts.some((h) => h.asset));
+// ---------- a module's pictures the game showed (the export names them by hash; the zip brings them back under the names the game has) ----------
+const FEET = { feet: [40, 40], origin: [-20, -20] };
+// The example with a second picture, "a-face", a floor under the mill and both used by its scene and its miller.
+const pictured = () => prepared((m) => {
+  const bytes = Buffer.concat([Buffer.from(m.pictures["a-ledger"]), Buffer.from([1])]);
+  m.pictures["a-face"] = bytes;
+  m.manifest.pictures["a-face"] = { ...m.manifest.pictures["a-ledger"], file: "pictures/face.png", bytes: bytes.length, sha256: sha(bytes) };
+  m.data.maps.mill.levels[0].image = { asset: "a-ledger", ...FEET };
+  m.data.npcs.find((n) => n.id === "miller").portrait = "a-face";
+  m.data.scenes.find((x) => x.id === "gate").image = "a-face";
+});
+
+// An evening where the game shows both pictures: the floor under the map, a handout, a scene's picture and a portrait.
+async function shown({ parked = false } = {}) {
+  const home = server(), dm = home.seat();
+  dm.say({ t: "host", name: "Dana" });
+  const { code, token } = dm.last("welcome");
+  const module = await pictured();
+  assert.equal(home.tables.addModule(code, token, module, {}).status, 201);
+  dm.act({ type: "stage", begin: "flooded-mill" });
+  const data = dm.last("module")?.module.data ?? dm.last("modules").modules[0].data;
+  const ledger = data.handouts[0].asset, face = data.npcs.find((n) => n.id === "miller").portrait;
+  assert.equal(data.maps.mill.levels[0].image.asset, ledger);
+  dm.act({ type: "handout", handout: { title: "The ledger", asset: ledger } });
+  dm.act({ type: "showHandout", handout: home.tables.get(code).state.handouts.at(-1).id, to: "all" });
+  dm.act({ type: "scene", scene: { title: "The gate", image: face, open: true } });
+  dm.act({ type: "sceneNpc", npc: { name: "Oswin", portrait: face } });
+  if (parked) dm.act({ type: "loadMap", node: "flooded-mill/cave" });
+  const save = () => { dm.say({ t: "export" }); return JSON.stringify(dm.last("export").table); };
+  return { home, dm, code, module, ledger, face, file: save(), state: () => home.tables.get(code).state };
+}
+const player = (m) => {
+  const pat = m.there.seat();
+  pat.say({ t: "join", code: m.code, name: "Pat" });
+  m.dm.say({ t: "approve", userId: pat.last("welcome").userId, ok: true });
+  return pat;
+};
+const whole = (c) => { c.say({ t: "sync" }); return c.last("update").state; };
+// The bytes behind a name at a table, by hash.
+const held = (m, id) => { const f = m.there.assets.get(m.code, id); return f ? sha(readFileSync(f.path)) : null; };
+const hashOf = (module, pid) => module.unpacked.manifest.pictures[pid].sha256;
+
+test("pictures the game showed come back with the zip: handout, scene, portrait and floor, without the DM showing them again", async () => {
+  const e = await shown(), m = moved(e.file), { ledger, face } = e;
+  const note = m.opened.notes.filter((n) => n.startsWith("Pictures waiting"));
+  assert.equal(note.length, 1);
+  for (const words of ["the handout “The ledger”", "the scene “The gate”", "the portrait of “Oswin”", "the floor of"]) assert.ok(note[0].includes(words), `${words} in ${note[0]}`);
+  assert.doesNotMatch(m.opened.notes.join(" "), /left out/);
+  // The game keeps the names; nobody is sent one before its picture is here.
+  assert.equal(m.state().handouts.at(-1).asset, ledger);
+  assert.deepEqual([held(m, ledger), held(m, face)], [null, null]);
+  const pat = player(m);
+  whole(pat); whole(m.dm);
+  for (const c of [pat, m.dm]) {
+    c.say({ t: "history", limit: 200 });
+    const all = JSON.stringify(c.sent.filter((x) => x.t === "update" || x.t === "history"));
+    assert.ok(!all.includes(ledger) && !all.includes(face), "no name of a picture that is not here");
+  }
+  assert.equal(whole(pat).handouts.at(-1).title, "The ledger");
+  assert.equal(m.state().scene.image, face, "sending a view changes nothing");
+  const had = pat.sent.length;
+  assert.equal(m.add(e.module).status, 200);
+  assert.ok(pat.sent.slice(had).some((x) => JSON.stringify(x).includes(ledger)), "the player is sent it by the update itself");
+  for (const c of [pat, m.dm]) {
+    const view = whole(c);
+    assert.deepEqual([view.handouts.at(-1).asset, view.scene.image, view.scene.present.at(-1).portrait, view.map.levels[0].image.asset], [ledger, face, face, ledger]);
+  }
+  assert.deepEqual([held(m, ledger), held(m, face)], [hashOf(e.module, "a-ledger"), hashOf(e.module, "a-face")]);
+  assert.equal(m.dm.last("module").module.data.handouts[0].asset, ledger, "the module's copy names them the same");
+});
+
+test("a floor of a parked place waits too, and a game moved twice before the zip still gets every picture", async () => {
+  const e = await shown({ parked: true }), m = moved(e.file);
+  assert.equal(m.state().parked["flooded-mill/mill-yard"].map.levels[0].image.asset, e.ledger);
+  m.dm.say({ t: "export" });
+  const again = moved(JSON.stringify(m.dm.last("export").table));
+  assert.ok(again.opened.notes.some((n) => n.startsWith("Pictures waiting")));
+  assert.equal(again.add(e.module).status, 200);
+  again.dm.act({ type: "goTo", node: "flooded-mill/mill-yard" });
+  assert.equal(whole(again.dm).map.levels[0].image.asset, e.ledger);
+  assert.deepEqual([held(again, e.ledger), held(again, e.face)], [hashOf(e.module, "a-ledger"), hashOf(e.module, "a-face")]);
+});
+
+test("a picture whose zip never comes is harmless: the table plays on, survives a restart of its files, and is sent to nobody", async () => {
+  const e = await shown(), m = moved(e.file), pat = player(m);
+  m.dm.act({ type: "advanceTime", minutes: 10 });
+  m.dm.act({ type: "handout", handout: { id: m.state().handouts.at(-1).id, title: "The ledger, again" } });
+  assert.equal(whole(pat).handouts.at(-1).asset, undefined);
+  assert.equal(m.state().handouts.at(-1).asset, e.ledger);
+  m.dm.act({ type: "removeHandout", handout: m.state().handouts.at(-1).id });
+  assert.deepEqual([...createAssets({ dir: m.there.dir }).awaited(m.code).keys()].sort(), [e.ledger, e.face].sort(), "read from disk again");
+});
+
+test("a name from an uploaded file only ever takes a picture of this table with the hash it gave", async () => {
+  const e = await shown(), there = server(), other = there.seat();
+  other.say({ t: "host", name: "Olga" });
+  const theirs = there.assets.put(other.last("welcome").code, Buffer.from(e.module.read.pictures["a-face"]), { name: "theirs" }).record.id;
+  const file = JSON.parse(e.file), ledgerSha = hashOf(e.module, "a-ledger");
+  // The handout names a path, the scene another table's picture, and the floor keeps its name but claims a hash nothing has.
+  file.state.handouts.at(-1).asset = "../../../../etc/passwd";
+  file.state.scene.image = theirs;
+  file.integrity.shown = [{ id: "../../../../etc/passwd", sha256: ledgerSha }, { id: theirs, sha256: ledgerSha }, { id: e.ledger, sha256: "0".repeat(64) }, { id: e.face, sha256: "nonsense" }, null];
+  const read = readSaved(Buffer.from(JSON.stringify(file)));
+  const r = there.tables.openSaved(read.file, { name: "Dana", limits: DEFAULT_LIMITS });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const { code, token } = r.body, state = () => there.tables.get(code).state;
+  assert.equal(state().handouts.at(-1).asset, undefined, "a path is no name");
+  assert.deepEqual([...there.assets.awaited(code).keys()].sort(), [theirs, e.ledger].sort());
+  const bytes = readFileSync(there.assets.get(other.last("welcome").code, theirs).path);
+  assert.equal(there.assets.put(code, bytes, { name: "x", id: e.ledger }).ok, false, "other bytes may not take an awaited name");
+  assert.equal(there.assets.put(code, bytes, { name: "x", id: "A".repeat(22) }).ok, false, "nor any bytes a name nobody waits for");
+  assert.equal(there.assets.put(code, bytes, { name: "x", id: "../x" }).ok, false);
+  assert.equal(there.tables.addModule(code, token, e.module, {}).status, 200);
+  // The name another table also has is, here, a file of this table with the hash the file gave; the other table's is untouched.
+  assert.equal(sha(readFileSync(there.assets.get(code, theirs).path)), ledgerSha);
+  assert.ok(there.assets.get(code, theirs).path.includes(code));
+  assert.equal(sha(readFileSync(there.assets.get(other.last("welcome").code, theirs).path)), hashOf(e.module, "a-face"));
+  assert.equal(there.assets.get(code, e.ledger), null, "no picture of the hash claimed");
 });
