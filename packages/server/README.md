@@ -261,7 +261,10 @@ an older offer (or none) is refused in words, nothing changes and the DM is sent
 allowed, by report key; the rest are denied) is kept; `ok:false` declines; `ok:true` sends the engine `admit`, lets a waiting
 member in and gives them the character. `choices`, `coins` (copper) and `hold` are `compat.js` `playingCopy`'s. The offerer
 is sent `status` `accepted`, `changed` or `refused` (where the table's own subclass or species took a stand-in's place, that row of their report now says so), with `note` (80 letters) and, when something of their file was not brought in,
-`parked: [{kind,name} | {kind:"coins",coins}]`. An owner who is away is sent the answer when they next sit down. No other player is sent anything of an offer.
+`parked: [{kind,name} | {kind:"coins",coins}]`. An owner who is away is sent the answer when they next sit down.
+Every `offerResult` to its owner carries `name`, the name in the offer it answers. An offer whose owner gets a hero another way (a claim, the DM's gift, an undo)
+is let go: `status: "dropped"`, and its place is free. A player with an older engine `offer` (a saved game) has it declined by the server when this offer is kept;
+nobody is sent that `declined`, live or in `history`. No other player is sent anything of an offer.
 Admitting with a homebrew piece allowed is refused: the guest store is not built.
 
 Scenes are ordinary actions too (`scene`, `endScene`, `sceneNpc`, `say`, `askCheck`,

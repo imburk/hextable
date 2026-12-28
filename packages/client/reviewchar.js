@@ -84,10 +84,23 @@ export function carried(prev, offer) {
 // What a player is told of their own file, one sentence for the outcome.
 export function outcomeWords(status, name, note = '') {
   const who = name || 'your character';
+  if (status === 'dropped') return `Your offer of ${who} was let go: you have a character now.`;
   const head = status === 'waiting' ? `Waiting for the DM to read ${who}.`
     : status === 'refused' ? `The DM declined ${who}.`
       : status === 'changed' ? `The DM accepted ${who}, with changes.` : `The DM accepted ${who}.`;
   return note ? `${head} ${status === 'refused' ? 'Why' : 'Note'}: ${note}` : head;
+}
+// Whose outcome this is: the server names the offer it answers, which may not be the last one sent from here (a newer one still being checked).
+export const answeredName = (msg, sent, mine) => msg.name ?? sent?.name ?? mine?.name ?? '';
+// What `offer` is sent: the file as an object, so no escaping makes the message larger than the file and the server's frame holds any file it takes. Text that
+// is not a JSON record goes as it is, for the server to say what is wrong with it. { character } or { problem }, in words, when it is too large to send.
+export function offerPayload(text) {
+  const tooBig = { problem: `That character is over ${HOMEBREW_CARRY.fileBytes / 1024} KB, more than a character file can be.` };
+  try {
+    let character = text;
+    try { const o = JSON.parse(text); if (o && typeof o === 'object') character = o; } catch { /* not JSON */ }
+    return new TextEncoder().encode(JSON.stringify(character)).length > HOMEBREW_CARRY.fileBytes ? tooBig : { character };
+  } catch { return tooBig; }
 }
 // What of the player's own file was not brought in, a line each.
 export const parkedWords = (parked = []) => parked.map((p) => (p.kind === 'coins' ? Object.entries(p.coins).map(([k, n]) => `${n} ${k.toUpperCase()}`).join(', ') : `${p.name} (${p.kind})`));
@@ -147,8 +160,10 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     show(picker);
   }
   function send({ text, name }) {
+    const { character, problem: why } = offerPayload(text);
+    if (why) { problem = why; if (document.getElementById('lobby').hidden) toast(why); return drawMine(); }
     problem = ''; sent = { name }; inFlight = true;
-    getT()?.offer?.(text);
+    getT()?.offer?.(character);
     drawMine();
   }
   const ownList = () => (mine?.report?.length ? el('ul', { class: 'rc-rows' }, ...mine.report.map((d) => row(d, reading(d.reading), d.choice ? el('p', { class: 'rc-piece', text: pieceWords(mine.status) }) : null))) : null);
@@ -163,7 +178,7 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     ].filter(Boolean));
   }
   function result(msg) {
-    mine = { status: msg.status, report: msg.report ?? [], parked: msg.parked ?? [], note: msg.note ?? '', name: sent?.name ?? mine?.name ?? '' };
+    mine = { status: msg.status, report: msg.report ?? [], parked: msg.parked ?? [], note: msg.note ?? '', name: answeredName(msg, sent, mine) };
     problem = ''; inFlight = false; if (msg.status !== 'waiting') sent = null;
     drawMine();
     if (msg.status === 'waiting') return;

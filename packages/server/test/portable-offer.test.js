@@ -369,3 +369,59 @@ test("an offer under a name the table already has says so, with who plays that h
   assert.deepEqual(same(), [{ name: "ODO", player: "Sam" }]);
   assert.doesNotMatch(JSON.stringify([pat.got, sam.got]), /"same":/);
 });
+
+// ---------- from the review of #2264 ----------
+const oldOffer = (c) => c.say({ t: "act", action: { type: "offer", sheet: { ...structuredClone(pregens[0].sheet), name: "Oldfile" } } });
+
+test("a saved game's engine offer is taken off when its player offers through the server, and nobody reads that anyone was declined", () => {
+  const w = world(), pat = w.join("Pat", true);
+  range(w);
+  oldOffer(pat);
+  assert.equal(w.t.state.offers.length, 1, "the case");
+  pat.say({ t: "offer", character: rich() });
+  assert.deepEqual(w.t.state.offers, [], "one row for the DM");
+  assert.equal(w.dm.last("lobby").offers.length, 1);
+  pat.say({ t: "history" });
+  w.dm.say({ t: "history" });
+  assert.doesNotMatch(JSON.stringify([pat.got, w.dm.got]), /declined|Replaced by/);
+  w.dm.say({ t: "offerResult", userId: pat.id, file: named(rich()), ok: true, ack: true });
+  assert.ok(Object.values(w.t.state.entities).some((e) => e.name === "Zorblax" && e.owner === pat.id), w.dm.last("error")?.error);
+});
+
+test("an offer is let go when its player gets a hero another way: they are told why and its place is free", () => {
+  const w = world(), pat = w.join("Pat", true), sam = w.join("Sam", true);
+  pat.say({ t: "offer", character: rich() });
+  const n = sam.got.length;
+  pat.say({ t: "act", action: { type: "claim", entity: "fighter" } });
+  assert.deepEqual([pat.last("offerResult").status, pat.last("offerResult").name], ["dropped", "Zorblax"]);
+  assert.equal(w.t.members.some((m) => m.offer), false);
+  assert.equal(w.dm.last("lobby").offers, undefined);
+  assert.doesNotMatch(JSON.stringify(sam.got.slice(n)), /Zorblax|offerResult/);
+  // The DM's gift does it too.
+  sam.say({ t: "offer", character: file() });
+  w.act({ type: "claim", entity: "rogue", user: sam.id, userName: "Sam" });
+  assert.equal(sam.last("offerResult").status, "dropped");
+});
+
+test("a hero got while a signed offer is being verified drops it; an answer to an older offer keeps that offer's name", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hextable-offer-"));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  const real = createCharRecords({ identity: loadIdentity({ dir }), heads: createHeads({ dir }) });
+  const first = world({ records: real }), ash = first.join("Ash");
+  range(first);
+  ash.say({ t: "offer", character: file() });
+  first.dm.say({ t: "offerResult", userId: ash.id, file: named(file()), ok: true, ack: true });
+  const signed = real.fileFields(first.t, Object.values(first.t.state.entities).find((x) => x.name === "Kerrin").id);
+  const waits = [], w = world({ records: { ...real, judge: () => new Promise((resolve) => waits.push(resolve)) } }), pat = w.join("Pat", true);
+  pat.say({ t: "offer", character: rich() });
+  w.wait();
+  pat.say({ t: "offer", character: file({ name: "Newer" }, signed) });
+  assert.equal(waits.length, 1);
+  w.dm.say({ t: "offerResult", userId: pat.id, file: named(rich()), ok: false });
+  assert.deepEqual([pat.last("offerResult").status, pat.last("offerResult").name], ["refused", "Zorblax"]);
+  pat.say({ t: "act", action: { type: "claim", entity: "fighter" } });
+  waits[0]({ verdict: "signed-here", consistent: true, problems: [] });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual([pat.last("offerResult").status, pat.last("offerResult").name], ["dropped", "Newer"]);
+  assert.equal(w.t.members.some((m) => m.offer), false);
+});

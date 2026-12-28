@@ -180,3 +180,11 @@ test('what an import stood in for is kept in the file, read back, and goes with 
   assert.equal('standIns' in M.makeFile(base), false);
   assert.equal(M.parseFile(M.fileText({ ...f, standIns: [{ what: 'feat', name: 'x' }] })).ok, false);
 });
+
+test('a long record that only fits unindented is exported so that it imports again', () => {
+  const f = { ...M.makeFile(base), edits: Array.from({ length: 100 }, () => ({ at: '2026-11-14', fields: Array(30).fill('abcdefghijklmnopqrstuvwx') })) };
+  const size = (t) => new TextEncoder().encode(t).length;
+  assert.ok(size(JSON.stringify(f, null, 1)) > M.LIMITS.fileBytes && size(JSON.stringify(f)) <= M.LIMITS.fileBytes, 'the case: only indented is it too large');
+  const r = M.parseFile(M.fileText(f));
+  assert.ok(r.ok, r.problems.join());
+});
