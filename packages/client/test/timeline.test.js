@@ -321,8 +321,9 @@ test('a time is asked for where the two stood when the attack was made, not wher
 
 test('a walk and a longer attack that would together be caught up play as without times (#2245)', () => {
   const r = timedRig();
-  r.tl.push(pair(), [], { fresh: true });
-  r.tl.push(pair(), [{ type: 'moved', id: 'a', path: Array.from({ length: 12 }, () => ({ q: 0, r: 0 })) }, ...bow()]);
+  const near = () => world(ent('a', 0), ent('b', 1));       // next to each other: walk 1.98 s and attack 1 s fit 3 s, the timed attack does not
+  r.tl.push(near(), [], { fresh: true });
+  r.tl.push(near(), [{ type: 'moved', id: 'a', path: Array.from({ length: 11 }, () => ({ q: 0, r: 0 })) }, ...bow()]);
   r.run(4);
   assert.deepEqual(r.beats.map((b) => b[2]), [0, 0, 0]);
 });
