@@ -217,7 +217,7 @@ test('a dice window throws what the owner was given to throw, each once, and wri
 test('the sheet window follows the selection or stays pinned, sends through the owner, shows a refusal and sends what needs the map there', async () => {
   const S = fight(), BC = fakeBC(), b = box({ selId: 'fighter', mine: Object.keys(S.entities) }), { o, hash } = owner(BC, b);
   o.update(DM, S, []);
-  const drawn = [], sheet = fakeRoot(), stub = { ...panels, PANELS: { ...panels.PANELS, character: { title: 'Sheet', mount: (root, ctx) => panels.mountSheet(sheet, { ...ctx, draw: (el, e, env) => drawn.push({ id: e.id, env }) }) } } };
+  const drawn = [], ask = {}, sheet = fakeRoot(), stub = { ...panels, PANELS: { ...panels.PANELS, character: { title: 'Sheet', mount: (root, ctx) => panels.mountSheet(sheet, { ...ctx, draw: (el, e, env) => { el.querySelectorAll = (s) => (s === '[data-asklevel]' ? [ask] : []); drawn.push({ id: e.id, env }); } }) } } };
   const win = fakeWin(BC, hash.replace('panel=turns', 'panel=character')), page = await shell({ win, hash: win.location.hash, load: async () => stub });
   assert.equal(drawn.at(-1).id, 'fighter');
   assert.equal(win.document.title, `Hextable: Sheet, ${S.entities.fighter.name}`);
@@ -235,6 +235,10 @@ test('the sheet window follows the selection or stays pinned, sends through the 
   assert.equal(win.el('pop-note').textContent, 'Not now.');
   sheet.el('sheet-aim').onclick();
   assert.deepEqual(b.focus, [['fighter', true]]);
+  b.acts.length = 0; b.answer = { ok: true };
+  ask.onclick({ stopPropagation() {} });
+  await later();
+  assert.deepEqual([b.acts[0]?.type, b.acts[0]?.to], ['note', 'dm'], 'asking to level up is sent to the DM through the owner');
   page.stop();
 });
 

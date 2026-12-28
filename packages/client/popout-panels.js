@@ -8,7 +8,7 @@ import { outsideOn } from './dicein.js';
 import { escStrict as esc } from './esc.js';
 import { drawSheet } from './sheetpage.js';
 import { sheetSpells } from './spellpicks.js';
-import { levelUpHtml } from './levelup.js';
+import { levelUpHtml, askText } from './levelup.js';
 import { initSpellCards } from './spellcard.js';
 import { classTitle } from './buildsheet.js';
 import { clockText } from './shared/engine.js';
@@ -143,6 +143,8 @@ export function mountSheet(root, ctx) {
       levelUp: levelUpHtml(S, full, { dm, tag: 'sheet', me: view.you.userId ?? null }), onLevelUp: onMap,
       banner: () => '', bindBanner() {}, isHomebrew: () => false, packOf: () => null, reading: onMap, refresh: () => send({ type: 'refresh', actor: full.id }),
     });
+    // A player's "Ask the DM to level up": levelup.js's own tap sends through the game's page, which is not here, so the note goes by the owner.
+    for (const b of q('sheet-body').querySelectorAll?.('[data-asklevel]') ?? []) b.onclick = (ev) => { ev.stopPropagation(); b.disabled = true; send({ type: 'note', to: 'dm', text: askText(full) }); };
   }
   q('sheet-aim').onclick = onMap;
   q('sheet-pin').onclick = () => { pinned = pinned ? null : shown; render(); };
