@@ -241,3 +241,73 @@ test('a level-up opened before the player pressed Done: the sheet in hand takes 
   const two = laySpells({ name: 'B', abilities: A, skills: [], classes: [{ class: 'cleric', level: 2, spells: brenna.spells }, { class: 'wizard', level: 1, spells: ['light'] }] }, now);
   assert.ok(two.classes[0].spells.includes('bane')); assert.deepEqual(two.classes[1].spells, ['light']);
 });
+
+// ---------- copying a found spell into the book (#2284) ----------
+// Just enough of a page for `el`, so what the block shows and what its buttons send can be read.
+class Node {
+  constructor(tag) { Object.assign(this, { tag, kids: [], id: '', className: '', text: '', type: '', value: '', checked: false, disabled: false, onclick: null, onchange: null, attrs: {} }); }
+  get textContent() { return this.text + this.kids.map((k) => k.textContent ?? k).join(''); }
+  set textContent(t) { this.text = t; this.kids = []; }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  append(...k) { this.kids.push(...k); }
+  replaceChildren(...k) { this.kids = k; }
+  insertBefore(n, at) { this.kids.splice(at ? this.kids.indexOf(at) : this.kids.length, 0, n); }
+  all() { return [this, ...this.kids.flatMap((k) => (k.all ? k.all() : []))]; }
+  querySelector(sel) { return this.all().find((n) => (sel[0] === '#' ? n.id === sel.slice(1) : n.className.split(' ').includes(sel.slice(1)))) ?? null; }
+  focus() {}
+}
+const withPage = (fn) => { globalThis.document = { createElement: (t) => new Node(t) }; try { return fn(); } finally { delete globalThis.document; } };
+const click = (n) => n.onclick({ stopPropagation() {} });
+const { copyBlock, copyCardButtons } = await load('spellpicks.js');
+const mage = (more = {}) => ({ id: 'w', name: 'Wren', coins: { gp: 80 }, sheet: structuredClone(wren), ...more });
+
+test('copy a spell: a Wizard only, and only one who may change her spells', () => withPage(() => {
+  assert.equal(copyBlock(mage({ sheet: brenna }), { can: true }, {}, () => {}), null);
+  assert.equal(copyBlock(mage(), { can: false }, {}, () => {}), null);
+  assert.ok(copyBlock(mage(), { can: true }, {}, () => {}).querySelector('#cs-copy-open'));
+}));
+
+test('copy a spell: the rows are the Wizard spells she can prepare and lacks, each with its hours and gold; too little gold is said before asking', () => withPage(() => {
+  const sent = [], ui = { open: true }, draw = (o) => copyBlock(mage(), { can: true, ...o }, ui, (a) => sent.push(a));
+  let node = draw();
+  const options = node.querySelector('#cs-copy-spell').kids.slice(1);
+  assert.ok(options.some((o) => o.value === 'grease' && o.textContent === 'Grease (lvl 1): 2 hours, 50 GP'));
+  assert.ok(!options.some((o) => ['sleep', 'cure-wounds', 'fire-bolt', 'stoneskin'].includes(o.value)), 'in the book, another class, a cantrip, too high');
+  assert.equal(node.querySelector('#cs-copy-go').disabled, true, 'nothing picked');
+  ui.spell = 'flaming-sphere';        // level 2: 100 GP, she has 80
+  node = draw();
+  assert.equal(node.querySelector('#cs-copy-why').textContent, 'Not enough gold: Wren has 80 GP; this costs 100 GP.');
+  assert.equal(node.querySelector('#cs-copy-go').disabled, true);
+  ui.spell = 'grease';
+  node = draw();
+  click(node.querySelector('#cs-copy-go'));
+  assert.deepEqual(sent, [{ type: 'respell', actor: 'w', copy: 'grease' }]);
+  assert.equal(draw({ fight: true }).querySelector('#cs-copy-why').textContent, 'Not in the middle of a fight.');
+  // the DM: may copy it unasked, waiving the gold
+  ui.spell = 'flaming-sphere'; ui.free = true;
+  node = draw({ dm: true });
+  click(node.querySelector('#cs-copy-go'));
+  assert.deepEqual(sent.at(-1), { type: 'respell', actor: 'w', copy: 'flaming-sphere', allow: true, free: true });
+}));
+
+test('copy a spell: the request waits on the sheet; the DM answers it there or on the to-do card', () => withPage(() => {
+  const e = mage(); e.sheet.copying = { spell: 'grease' };
+  const sent = [], act = (a) => sent.push(a);
+  const mine = copyBlock(e, { can: true }, {}, act);
+  assert.match(mine.querySelector('#cs-copy-waits').textContent, /Waiting for the DM: copy Grease \(2 hours, 50 GP\)/);
+  assert.equal(mine.querySelector('#cs-copy-allow'), null);
+  click(mine.querySelector('#cs-copy-back'));
+  click(copyBlock(e, { can: true, dm: true }, {}, act).querySelector('#cs-copy-refuse'));
+  const card = new Node('article'), mount = { querySelector: (s) => (s.includes('data-n="7"') ? card : null) };
+  const S = { todo: { cards: [{ n: 7, kind: 'manual', name: 'Copy a spell', actor: 'w' }, { n: 8, kind: 'manual', name: 'Web', actor: 'w' }] }, entities: { w: e } };
+  copyCardButtons(mount, S, act); copyCardButtons(mount, S, act);
+  assert.equal(card.all().filter((n) => n.id === 'todo-copy-7-allow').length, 1, 'added once however often the tray is drawn');
+  const notime = card.querySelector('#todo-copy-7-notime'); notime.onchange({ target: { checked: true } });
+  click(card.querySelector('#todo-copy-7-allow'));
+  assert.deepEqual(sent, [{ type: 'respell', actor: 'w', copy: null }, { type: 'respell', actor: 'w', copy: 'grease', allow: false }, { type: 'respell', actor: 'w', copy: 'grease', allow: true, noTime: true }]);
+}));
+
+test('a spell copied into the book is not one of the picks a level brings', () => {
+  const was = { ...wren, book: [...wren.book, { id: 'grease', at: 4, copied: true }] };
+  assert.equal(spellModel({ before: was, moment: 'level' }, up(was)).open.book, spellModel({ before: wren, moment: 'level' }, up(wren)).open.book);
+});

@@ -5,6 +5,8 @@ import { sleep, scenario, wait, state, waitShown, shown, open, chip, chipPick, o
 // spent, not the DM tools' monster list a thousand pixels above it. Solo as the DM at 1280x800 and at 390x844 with touch.
 // A level 1 Cleric, for the window a Long Rest opens (#2127).
 const LYR = { name: 'Lyr', class: 'cleric', level: 1, abilities: { str: 14, dex: 12, con: 14, int: 10, wis: 16, cha: 8 }, skills: ['insight', 'religion'], choices: { 'divine-order': 'protector' }, spells: ['guidance', 'sacred-flame', 'thaumaturgy', 'bless', 'command', 'healing-word', 'guiding-bolt'] };
+// A level 3 Wizard, for copying a spell into the book (#2284).
+const WREN = { name: 'Wren', class: 'wizard', level: 3, subclass: 'evoker', abilities: { str: 8, dex: 12, con: 14, int: 16, wis: 12, cha: 10 }, skills: ['arcana', 'history'], spells: ['light', 'mending', 'message', 'sleep'], book: ['alarm', 'sleep', 'jump', 'grease', 'shield', 'magic-missile'].map((id) => ({ id, at: 1 })) };
 const label0 = (o) => (o.hasTouch ? 'phone' : 'desk');
 async function check(browser, url, label, opts) {
   await scenario(label, async (run) => {
@@ -213,6 +215,35 @@ async function table(browser, url) {
         await waitShown(host, '#qb', false);
         await host.evaluate(() => window.hextable.drawer.open('log/log'));
         await wait(host, () => [...document.querySelectorAll('#log-list .lg-line')].some((l) => /^Lyr changes spells after a Long Rest: Sanctuary in place of Command\./.test(l.textContent)));
+      });
+      // #2284 (spells-on-the-sheet.md, SS5): a player asks to copy a found spell into the spellbook, the DM allows it on the to-do card.
+      await run.do('the player\'s Wizard asks to copy a spell from the sheet; the DM allows it on the card; the gold and the hours go and the spell is in the book', async () => {
+        await closeMenu(phone); await closeMenu(host);
+        await host.evaluate((sheet) => window.hextable.act({ type: 'setSheet', sheet }), WREN);
+        const wren = await (await wait(phone, () => Object.values(window.hextable.state.entities).find((e) => e.name === 'Wren')?.id, null, 15000)).jsonValue();
+        await host.evaluate(([id, h]) => { const x = window.hextable.state.entities[h]; window.hextable.act({ type: 'claim', entity: id, user: x.owner, userName: x.ownerName }); window.hextable.act({ type: 'give', actor: id, coins: { gp: 120 } }); }, [wren, hero]);
+        await wait(phone, (id) => !!window.hextable.state.entities[id].owner && window.hextable.state.entities[id].coins?.gp === 120, wren, 15000);
+        await calm(phone);
+        await phone.evaluate((id) => window.hextable.select(id), wren); await openChar(phone); await panelTab(phone, 'sheet');
+        const show = (sel) => phone.$eval(sel, (e) => { const l = document.getElementById('ap-list'), a = l.getBoundingClientRect(); l.scrollTop += e.getBoundingClientRect().top - a.top - a.height / 3; });
+        await waitShown(phone, '#cs-copy-open'); await show('#cs-copy-open'); await phone.tap('#cs-copy-open');
+        await show('#cs-copy-spell'); await phone.selectOption('#cs-copy-spell', 'misty-step');
+        const row = await phone.$eval('#cs-copy-spell', (x) => x.options[x.selectedIndex].textContent);
+        if (row !== 'Misty Step (lvl 2): 4 hours, 100 GP') throw new Error(`the row says "${row}"`);
+        const g = await phone.$$eval('#cs-copy button, #cs-copy select, #cs-copy .sp-tick', (l) => l.map((x) => { const r = x.getBoundingClientRect(); return { h: r.height, left: r.left, right: r.right, w: innerWidth }; }));
+        if (g.some((r) => r.h < 43.5 || r.left < 0 || r.right > r.w)) throw new Error(`the picker does not fit: ${JSON.stringify(g)}`);
+        await show('#cs-copy-go');
+        if (process.env.SMOKE_SHOTS) await phone.screenshot({ path: `${process.env.SMOKE_SHOTS}/restcard-copy-phone.png` });
+        await phone.tap('#cs-copy-go');
+        await waitShown(phone, '#cs-copy-waits');
+        await host.evaluate(() => window.hextable.drawer.open('dm'));
+        await waitShown(host, '#todo-mount .todo-card .sp-copy button.primary', true, 15000); await menuStill(host);
+        if (process.env.SMOKE_SHOTS) await host.screenshot({ path: `${process.env.SMOKE_SHOTS}/restcard-copy-card-desk.png` });
+        const clock = await state(host, (S) => S.clock);
+        await host.click('#todo-mount .todo-card .sp-copy button.primary');
+        await wait(phone, ([id, t]) => { const S = window.hextable.state, e = S.entities[id]; return e.coins?.gp === 20 && S.clock === t + 240 && e.sheet.book.some((x) => x.id === 'misty-step' && x.copied) && !e.sheet.copying; }, [wren, clock], 25000);
+        await waitShown(phone, '#cs-copy-waits', false);
+        await waitShown(host, '#todo-mount .todo-card .sp-copy', false);
       });
     } finally { await hostCtx.close(); await phoneCtx.close(); }
   });
