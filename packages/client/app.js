@@ -118,7 +118,7 @@ import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from '
 import { createDiceWait, aimSpent } from './dicewait.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays, hitRollSource } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
-import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent, manualLine, setOffWords } from './logview.js';
+import { initLogView, lineHTML, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent, manualLine, setOffWords } from './logview.js';
 import { weaponName as heldName, attackRefusal, reloadRefusal, spareStrike } from './shared/weapons.js';
 import { sheetHandsHtml } from './handsrow.js';
 import * as LL from './lastline.js';
@@ -833,6 +833,7 @@ const throwFor = (state, groups) => { dicing = state; syncPlaying(); return DICE
 const thrown = [];          // the last rolls thrown on this device, for tests: window.hextable.thrown
 function received(state, events, fresh) {
   POP.update(T.you, state, events, fresh);       // pop-out windows are given what this window is given (popowner.js)
+  if (S && !fresh && POP.has('dice')) POP.throws(throwsOf(state, events));       // a dice window throws them itself, whatever this screen's own setting
   if (!fresh) for (const ev of events) if (ev.type === 'ping') PG.ping({ at: ev.at, name: ev.name, color: pingColor(state, ev.from) });      // at once, not on a beat: nobody waits to be shown where to look
   const groups = !S || fresh || DICE.show === 'off' ? [] : throwsOf(state, events);
   thrown.push(...groups); thrown.splice(0, Math.max(0, thrown.length - 60));
@@ -2682,11 +2683,10 @@ function refresh() {
   if (!$('about').hidden) renderAbout();
 }
 
-// The log by combat (logview.js). A roll's line ends with small glyphs of the faces this viewer was sent.
-const glyphs = (dice) => ` <span class="dgs">${dice.slice(0, MAX_DICE).map((d) => `<span class="dg${d.drop ? ' drop' : ''}${d.neg ? ' neg' : ''}" data-s="${d.sides}" title="d${d.sides}">${d.value}</span>`).join('')}</span>`;
+// The log by combat (logview.js).
 const LV = initLogView({
   root: $('log'), list: $('log-list'), prefs, isDM: () => isDM(), nameOf: (id) => (S?.entities[id] ? shownName(S, S.entities[id]) : 'Someone'), clockText,
-  line: (e, inFight) => `<li class="lg-line ${esc(e.cls)}" data-ln="${lineId(e)}" data-kind="${inFight && (e.kind === 'explore' || e.kind === 'combat') ? 'combat' : e.kind}">${esc(e.text)}${e.dice ? glyphs(e.dice) : ''}${rolledHTML(e.outside)}</li>`,
+  line: lineHTML, changed: () => POP.log(),
   outside: () => outsideOn(S?.settings),
   ask: (fight) => T.history({ fight }),
 });
@@ -3911,6 +3911,7 @@ function popAct(action, reply) {
   T.ask(action, () => { went = act(action); }).then((a) => reply(a.code === 'not-sent' ? { ...a, error: unsent() } : a));
 }
 const POP = createPopOwner({ ui: popUi, known: (type) => ACTION_TYPES.includes(type), act: popAct, told: (words) => toast(words, true, 6000),
+  log: () => LV.shared(), older: (fight) => LV.open(fight),
   packs: () => (PK.store.info().off ? [] : PK.store.list().filter((p) => p.doc && !p.off).map((p) => p.doc)),
   focus: (id, sheet) => { if (!S?.entities[id]) return; if (sheet) TRACKER.openSheet(id); else TRACKER.pick(id); window.focus(); } });
 const TRACKER = { root: $('tracker'), state: () => S, isDM, mine, act, toast, link: linkOf, lost: () => AS.lost,

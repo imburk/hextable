@@ -1,6 +1,12 @@
 // The panels a pop-out window can hold (#626, docs/specs/popout-windows.md). A panel is `mount(host, ctx)` -> { update(view, ui), destroy() }: it reads only the view
-// ({ you, state }, the owner's own) and `ui`, and acts only through `ctx` ({ send(action) -> Promise<answer>, focus(what, sheet), note(words) }).
-import { createTracker } from './tracker.js';
+// ({ you, state }, the owner's own) and `ui`, and acts only through `ctx` ({ send(action) -> Promise<answer>, focus(what, sheet), note(words), older(fight) }). `log(model)`
+// and `throws(groups)` are what the owner sends the log and the dice besides.
+import { createTracker, shownName } from './tracker.js';
+import { initLogView, lineHTML } from './logview.js';
+import { createDice } from './dice.js';
+import { outsideOn } from './dicein.js';
+import { escStrict as esc } from './esc.js';
+import { clockText } from './shared/engine.js';
 import { THEMES } from './themes.js';
 import { overlayOf, install, uninstall } from './shared/content/registry.js';
 
@@ -44,4 +50,60 @@ export function mountTurns(root, ctx) {
   };
 }
 
-export const PANELS = { turns: { title: 'Turn order', mount: mountTurns } };
+// What a panel may keep of its own (the log's filter, the dice's setting): this window's memory only. A pop-out writes nothing to storage but its size.
+const memory = () => { const kept = new Map(); return { get: (k) => kept.get(k), set: (k, v) => kept.set(k, v) }; };
+
+// The log: logview.js itself, over the lines the owner wrote (`log`), so the rows and the grouping by fight are the main window's.
+export function mountLog(root, ctx) {
+  let view = null;
+  root.innerHTML = '<p id="log-clock" class="note" hidden></p><ol id="log-list"></ol>';
+  const clock = root.querySelector('#log-clock');
+  const log = initLogView({
+    root, list: root.querySelector('#log-list'), prefs: memory(), isDM: () => view?.you.role === 'dm', clockText, line: lineHTML,
+    nameOf: (id) => (view?.state.entities?.[id] ? shownName(view.state, view.state.entities[id]) : 'Someone'),
+    outside: () => outsideOn(view?.state.settings), ask: (fight) => ctx.older(fight),
+  });
+  return {
+    update(v) {
+      view = v;
+      const t = Number.isFinite(v.state.clock) ? `It is ${clockText(v.state.clock)}.` : '';
+      clock.hidden = !t; clock.textContent = t;
+      log.render();
+    },
+    log: (model) => log.load(model),
+    destroy() { root.replaceChildren?.(); },
+  };
+}
+
+const ROLLS = 30;       // the throws listed under the dice
+// The dice: each throw the owner sends, thrown here with dice.js, then written in the list below (not before, so the list does not give the roll away). A window
+// that is not being looked at draws no frames, so there the roll is only written. `ctx.dice` is a test's stand-in for dice.js.
+export function mountDice(root, ctx) {
+  const doc = ctx.document ?? globalThis.document;
+  root.innerHTML = '<canvas id="dice" aria-hidden="true" hidden></canvas><p class="note" id="dice-none">The table\u2019s rolls show here.</p><ol id="dice-list" aria-live="polite"></ol>';
+  const q = (id) => root.querySelector(`#${id}`);
+  const dice = (ctx.dice ?? createDice)(q('dice'), memory());
+  const rows = [];
+  const row = (g) => `<li><strong>${esc(g.label ?? 'The dice')}</strong><span>${esc(g.sub ?? '')}${g.out ? ` \u00b7 ${esc(g.out)}` : ''}</span><span class="dgs">${(g.dice ?? []).slice(0, 12).map((d) => `<span class="dg${d.drop ? ' drop' : ''}${d.neg ? ' neg' : ''}" data-s="${Number(d.sides)}">${Number(d.value)}</span>`).join('')}</span></li>`;
+  const write = (groups) => {
+    rows.unshift(...groups.map(row).reverse()); rows.length = Math.min(rows.length, ROLLS);
+    q('dice-none').hidden = true; q('dice-list').innerHTML = rows.join('');
+  };
+  const skip = () => { if (doc?.hidden) dice.skip(); };
+  doc?.addEventListener?.('visibilitychange', skip);
+  return {
+    update(v, u) { dice.show = u?.reducedMotion ? 'quick' : 'full'; },
+    throws(groups) {
+      if (!Array.isArray(groups) || !groups.length) return Promise.resolve();
+      if (doc?.hidden) { write(groups); return Promise.resolve(); }
+      return dice.play(groups.map((g) => ({ ...g }))).then(() => write(groups));
+    },
+    destroy() { doc?.removeEventListener?.('visibilitychange', skip); dice.skip(); root.replaceChildren?.(); },
+  };
+}
+
+export const PANELS = {
+  turns: { title: 'Turn order', mount: mountTurns },
+  log: { title: 'Log', mount: mountLog },
+  dice: { title: 'Dice', mount: mountDice },
+};

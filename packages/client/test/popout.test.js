@@ -156,6 +156,63 @@ test('a row\'s action goes through the owner, a refusal shows in the owner\'s wo
   page.stop();
 });
 
+// ---------- rows 5 and 6 (#2279): the log and the dice ----------
+const { createLog, add, view: logGroups, html, lineHTML } = await imp('logview.js');
+
+test('the log in a pop-out is the owner\'s own log: the same rows and the same grouping by fight, and an unloaded fight is asked for through the owner', async () => {
+  const BC = fakeBC(), asked = [], model = createLog();
+  const say = (ev, text) => add(model, ev, text === null ? null : [text, ''], model.cursor, { clock: 100 });
+  say({ type: 'chronicle', title: 'Set out' }, 'Set out.');
+  say({ type: 'encounterStart', fight: 3, where: 'the ford' }, 'A fight begins.');
+  say({ type: 'turn', round: 1 }, 'Brenna\'s turn.');
+  say({ type: 'damage', dice: [{ sides: 8, value: 5 }] }, '5 <slashing>');
+  say({ type: 'encounterEnd', fight: 3, result: 'victory', rounds: 1 }, 'The fight is over.');
+  const b = box(), { o, hash } = owner(BC, b, { log: () => ({ blocks: model.blocks, fights: model.fights }), older: (f) => b.focus.push(['older', f]) });
+  o.update({ role: 'player', userId: 'pat' }, { clock: 100, entities: {}, settings: {} }, []);
+  const win = fakeWin(BC, hash.replace('panel=turns', 'panel=log'));
+  const got = [];
+  const stub = { ...panels, PANELS: { ...panels.PANELS, log: { ...panels.PANELS.log, mount: (root, ctx) => ({ update() {}, log: (m) => got.push({ m, ctx }), destroy() {} }) } } };
+  const page = await shell({ win, hash: win.location.hash, load: async () => stub });
+  assert.equal(got.length, 1, 'a new log window is sent the log with its first state');
+  const rows = (m) => html(logGroups(m, { nameOf: (id) => id, clockText: String }), { line: lineHTML, isOpen: () => true }).replace(/data-ln="\d+"/g, '');
+  assert.equal(rows({ ...createLog(), ...got[0].m }), rows(model));
+  assert.match(rows(model), /data-fight="3"/);
+  o.log(); o.log();
+  await later();
+  assert.equal(got.length, 2, 'two changes in one turn of the loop are one message');
+  got[0].ctx.older(3);
+  assert.deepEqual(b.focus, [['older', 3]]);
+  page.stop();
+});
+
+test('a dice window throws what the owner was given to throw, each once, and writes it after it lands', async () => {
+  const BC = fakeBC(), b = box(), { o, hash } = owner(BC, b);
+  const win = fakeWin(BC, hash.replace('panel=turns', 'panel=dice')), played = [];
+  const stub = { ...panels, PANELS: { ...panels.PANELS, dice: { ...panels.PANELS.dice, mount: () => ({ update() {}, throws: (g) => played.push(g.map((x) => x.label)), destroy() {} }) } } };
+  const s = { clock: 1, entities: {}, settings: {} };
+  o.update(DM, s, []);
+  const page = await shell({ win, hash: win.location.hash, load: async () => stub });
+  o.update(DM, s, []); o.throws([{ label: 'Attack', dice: [] }]);
+  win.timers[0](); win.timers[0]();       // the heartbeat brings no throw again
+  o.update(DM, s, []);
+  assert.deepEqual(played, [['Attack']]);
+  o.update(DM, s, []); o.throws([{ label: 'Damage', dice: [] }]);
+  assert.deepEqual(played, [['Attack'], ['Damage']]);
+  page.stop();
+
+  // The panel itself, with dice.js stood in for: the list fills when the throw has landed, and a hidden window only writes it.
+  const root = fakeRoot(), doc = { hidden: false }; let land;
+  const dice = { show: '', skip() {}, play: () => new Promise((r) => { land = r; }) };
+  const p = panels.mountDice(root, { document: doc, dice: () => dice });
+  const done = p.throws([{ label: 'Save <b>', sub: '14 vs DC 12', dice: [{ sides: 20, value: 12 }] }]);
+  assert.equal(root.el('dice-list').innerHTML, '', 'not before the dice are down');
+  land(); await done;
+  assert.match(root.el('dice-list').innerHTML, /Save &lt;b&gt;.*14 vs DC 12.*data-s="20">12</);
+  doc.hidden = true;
+  await p.throws([{ label: 'Initiative', dice: [] }]);
+  assert.match(root.el('dice-list').innerHTML, /Initiative[^]*Save/, 'newest first');
+});
+
 // The pop-out's code, followed import by import from the page's script (the rules under ./shared are pure and left out).
 test('a pop-out imports no transport, app or renderer, and none of its files names the seat or the solo save', () => {
   const src = (f) => readFileSync(join(here, '..', f), 'utf8'), seen = new Set();
