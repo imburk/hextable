@@ -1707,8 +1707,8 @@ This is the engine half; the client half (the dialog's reading of the packs, the
   engine, the record, the journal, and `tellPacks`. The answer says `packs: { added, reused }`. A module that is refused on its own (an alias, an edition) takes no pack.
 - **The pack on a Begin.** `fillStage` refuses a Begin for a module whose pack is not on the table with the module's contents: "The Flooded Mill carries the homebrew
   pack "gatehouse", which this table does not have. Add the module again, or add the pack, before beginning."
-  A pack the module needs or carries that was switched off, or a needed one that was removed, is refused on a Begin and on a
-  stage that would use it, before anything changes: "This module needs the pack "..." and the table does not have it on. Add it
+  A pack that was switched off (or a needed one that was removed) is refused before anything changes: for a pack the module carries,
+  on a Begin of any of its maps; for one it does not carry, only when what this Begin or stage fills uses it: "This module needs the pack "..." and the table does not have it on. Add it
   or switch it on in Homebrew packs, then Begin." (#2253). The DM alone is told.
 - **Read aloud after Begin (#2253).** The scene a module's first Begin opens has the same DM card as one opened from the panel
   (#2248). A host that says the opening itself (the mill from Host) is not offered it again.

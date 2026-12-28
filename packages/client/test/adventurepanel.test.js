@@ -898,3 +898,18 @@ test('#2248: the scene card gives way when the party walks into something new: t
   assert.match(page.card(), /The party is in Cellar\./);
   assert.doesNotMatch(page.card(), /Scene open/);
 });
+
+test('#2253: a Begin shows the DM the scene\'s card; another game taken up in the same page does not', (t) => {
+  const begun = game();
+  const added = structuredClone(begun);
+  added.campaign.modules['flooded-mill'].begun = null;
+  const page = panelPage(t, { game: added });
+  page.s = begun;
+  page.sync();
+  assert.match(page.card(), /data-do="after-aloud"/, 'the module begun in this game');
+  const other = panelPage(t, { game: added });
+  other.s = begun;
+  other.AP.fresh(other.s);       // another game, loaded: its first state
+  other.sync();
+  assert.doesNotMatch(other.card(), /Scene open/);
+});

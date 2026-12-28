@@ -1405,7 +1405,7 @@ function onUpdate(state, events, fresh) {
   if (diceOn) diceOffer(setSay);
   TL.setPace(pace());
   if (first) {
-    TC.fresh();
+    ADV.fresh(state); TC.fresh();
     LV.reset(); LLS = LL.create(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); DI.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
     if (!(pendingModule && !T.solo && isDM())) splashDone();       // #2019: a table hosted with a module stays covered until the party is on the module's map
     if (T.solo) { MODELS.resume(); MP?.reload(); } else MODELS.hosted();

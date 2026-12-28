@@ -789,8 +789,11 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   }
   // #2253: the scene a module's first Begin opens gets the same card. `begunSeen`: the modules seen begun (null until the first state), so a page opened on a game already under way asks nothing.
   let begunSeen = null, said = false;
+  const begunIn = (s) => Object.entries(s?.campaign?.modules ?? {}).filter(([, r]) => isRec(r) && (r.begun ?? null) !== null).map(([a]) => a);
+  // Another table or another game in the same page (app.js, its first state): what was begun there is as it is, and nothing is asked of it.
+  function fresh(s) { S = s; begunSeen = new Set(begunIn(s)); follow = null; said = false; }
   function atBegin() {
-    const now = Object.entries(S?.campaign?.modules ?? {}).filter(([, r]) => isRec(r) && (r.begun ?? null) !== null).map(([a]) => a);
+    const now = begunIn(S);
     if (begunSeen === null) { begunSeen = new Set(now); return; }
     for (const a of begunSeen) if (!now.includes(a)) begunSeen.delete(a);
     for (const alias of now) {
@@ -1014,5 +1017,5 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   }
   // The words a map object adds for the DM where a cell place is its cell (Decision 5): "A torn ledger page is found here", or null.
   const foundAt = (level, q, r) => marksNow.find((x) => x.cell && x.level === level && x.q === q && x.r === r)?.found ?? null;
-  return { sync, describe, feed, saidAloud, back, copies, openPlace, marks: () => marksNow.filter((x) => !x.far), foundAt };       // `foundAt` reads every level's: a thing may be seen further off than a mark is drawn
+  return { sync, describe, feed, fresh, saidAloud, back, copies, openPlace, marks: () => marksNow.filter((x) => !x.far), foundAt };       // `foundAt` reads every level's: a thing may be seen further off than a mark is drawn
 }
