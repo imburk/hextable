@@ -1764,7 +1764,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // A choice that no longer fits: the DM is sent the offers as they stand, then told in words.
         if (!copy.ok) { error(copy.problems.slice(0, 3).join(" ").slice(0, 600)); return false; }
         const theirs = broughtBy(t, o.file);
-        const action = { type: "admit", user: m.id, userName: m.name, sheet: copy.sheet, ack: true, coins: copy.coins, ...(theirs.length && { companions: theirs }),
+        const removed = copy.parked.filter((p) => p.id?.startsWith("hb-")).map((p) => String(p.name).slice(0, 80));
+        const action = { type: "admit", user: m.id, userName: m.name, sheet: copy.sheet, ack: true, coins: copy.coins, ...(theirs.length && { companions: theirs }), ...(removed.length && { removed }),
           standIns: copy.adjustments.slice(0, 60).map((a) => `${a.what}: ${a.from} to ${a.to}. ${a.why}`.slice(0, 300)) };
         dropEngineOffer(t, m);      // in a game saved with both, before this server took the older one off
         // As `act` does for any action; the server built this one, so the cap on a client's action does not apply to it.

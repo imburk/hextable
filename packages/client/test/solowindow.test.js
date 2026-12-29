@@ -69,3 +69,22 @@ test('a copy starts from the save, keeps its own from the start, and leaves the 
   T.forgetSolo(key);
   assert.equal(T.hasSoloGame(key), false); assert.equal(T.hasSoloGame(), true);
 });
+
+// #2303: the Save as module form holds the DM's private notes. It goes when its game is erased or replaced, and stays while the game does.
+test('erasing or replacing a solo game drops its kept Save as module form; going on with it does not', () => {
+  mem.clear(); full = false;
+  const form = (key) => `hextable.savemodule:solo:${key}`, table = 'hextable.savemodule:table:ABC234', other = T.newCopyKey();
+  mem.set(form(T.SOLO_KEY), 'left by a game that is gone'); mem.set(form(other), 'another save\'s'); mem.set(table, 'a table\'s');
+  const { t } = open();
+  assert.equal(mem.has(form(T.SOLO_KEY)), false, 'a new game is not given it');
+  hit(t); mem.set(form(T.SOLO_KEY), 'notes');
+  const { t: again } = open();
+  assert.equal(mem.get(form(T.SOLO_KEY)), 'notes', 'the same game goes on');
+  again.reset();
+  assert.equal(mem.has(form(T.SOLO_KEY)), false, 'Start over');
+  mem.set(form(T.SOLO_KEY), 'notes');
+  T.forgetSolo();
+  assert.equal(mem.has(form(T.SOLO_KEY)), false, 'erased');
+  assert.equal(mem.get(form(other)), 'another save\'s');
+  assert.equal(mem.get(table), 'a table\'s');
+});

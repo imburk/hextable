@@ -574,6 +574,7 @@
             <h4 id="start-setup-h" tabindex="-1">Map and party</h4>
               <label for="lobby-map">Starting map</label><select id="lobby-map"></select>
               <p class="note" id="lobby-map-grid" hidden></p>
+              <p class="note" id="lobby-map-own" role="status" hidden></p>
               <div id="lobby-grid" role="radiogroup" aria-label="Which grid to play the valley on">
                 <label><input type="radio" name="lobby-grid" value="square" checked><span>Valley on squares</span></label>
                 <label><input type="radio" name="lobby-grid" value="hex"><span>Valley on hexes</span></label>
@@ -597,7 +598,7 @@
       <div class="start-tool"><button type="button" id="lobby-mychars" class="start-row">My characters</button><p class="note">Make, edit and keep characters on this device. Export one to take to any table.</p></div>
       <div class="start-tool"><button type="button" id="lobby-module" class="start-row">Start from a module&hellip;</button><p class="note">Add or check an adventure module, and start a new solo game from it.</p></div>
       <div class="start-tool"><button type="button" id="markets-open" class="start-row">My markets</button><p class="note">Stock shops and treasure on this device, and bring them into any game.</p></div>
-      <div class="start-tool"><button type="button" id="start-map" class="start-row" aria-expanded="false" aria-controls="start-map-step">Make a map</button><p class="note">Paint a map, or trace one over a picture. Export it as a file to use in your game.</p>
+      <div class="start-tool"><button type="button" id="start-map" class="start-row" aria-expanded="false" aria-controls="start-map-step">Make a map</button><p class="note">Paint a map, or trace one over a picture. It is kept on this device: host or play alone on it from Change map.</p><p class="note" id="start-map-where" role="status" hidden></p>
         <div id="start-map-step" class="start-panel" role="group" aria-labelledby="start-map-h" hidden>
           <h3 id="start-map-h" class="start-h" tabindex="-1">Make a map</h3>
           <p class="note">Maps made here are kept on this device while you work, apart from any game. Export map in the editor keeps a copy as a file.</p>

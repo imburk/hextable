@@ -503,7 +503,15 @@ export const PIT_MAX = 200;
 const falls = (def) => { let yes = false; const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') { if (Number.isInteger(v.fall)) yes = true; Object.values(v).forEach(walk); } }; walk(def.triggers); walk(def.use); return yes; };
 const put = (list, item) => { const i = list.findIndex((x) => x.id === item.id); if (i < 0) list.push(item); else list[i] = item; };
 const drop = (list, id, what) => { const i = list.findIndex((x) => x.id === id); if (i < 0) return `There is no ${what} "${id}".`; list.splice(i, 1); };
+export const MAP_NAME_MAX = 60;
 export const EDITS = {
+  // The map's own name (DEBT P8): one line, cleaned as other names are. It is what a game, a saved file and a module call the place.
+  name(map, { name }) {
+    const clean = typeof name === 'string' ? name.replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim() : '';
+    if (!clean) return 'A map needs a name.';
+    if (clean.length > MAP_NAME_MAX) return `A map's name is at most ${MAP_NAME_MAX} characters.`;
+    map.name = clean;
+  },
   tile(map, { level, at, tile }) {
     const l = map.levels.find((x) => x.id === level);
     if (!l || !at) return `A tile needs a level and a ${gridOf(map).word.one}.`;

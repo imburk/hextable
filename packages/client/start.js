@@ -27,8 +27,8 @@ export async function pingServer(fetcher = globalThis.fetch) {
   let body = null; try { body = await res.json(); } catch { /* not this server's answer */ }
   return serverState({ status: res.status, body });
 }
-/** "Map: The starter valley, on squares"; a stock map's own name already says its grid. */
-export const mapLine = (value, label, grid) => (value ? `Map: ${label}` : `Map: ${label}, on ${grid === 'hex' ? 'hexes' : 'squares'}`);
+/** "Map: The starter valley, on squares"; a stock map's own name already says its grid, and "Your map: X" (#2304) says what it is. */
+export const mapLine = (value, label, grid) => (value === 'own' ? label : value ? `Map: ${label}` : `Map: ${label}, on ${grid === 'hex' ? 'hexes' : 'squares'}`);
 
 export const rememberedName = (storage = globalThis.localStorage) => { try { return storage.getItem(NAME_KEY) ?? ''; } catch { return ''; } };
 export function keepName(name, storage = globalThis.localStorage) {

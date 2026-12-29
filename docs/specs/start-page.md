@@ -586,3 +586,11 @@ Built in `index.html`, `start.js`, `startscreen.js` and `start.css`. Where main 
 - While it is open the table's controls and the menu (the M key too) are away, and a bar says "Making a map" with **Back to the start**; the editor's **Done** goes there too.
 - The starter party stands at the map's start, as it does under any loaded map. It is not part of the exported file.
 - **Fantasy Grounds in My characters** (S4): the button and the import came with #1943. What was left was the review's words, which spoke of offering the character to a DM with no table there; with none it now says the character is kept, and that the report is shown once and not kept.
+
+## Build notes, #2304 (the workshop's map in a game)
+
+- **Change map** lists "Your map: <name>" first when the device's workshop holds a map (`workshopMap`, `transport.js`): read from the workshop's save, with no game started and its writer not claimed. It is never chosen by itself. Play alone and Host a game send it as the usual `loadMap`, so the heroes stand on its starts.
+- The map goes without the workshop's play record: what its heroes saw, and the rooms shown to them. A room the DM showed by hand in the workshop is hidden again too.
+- A map no game can start on (it does not lint, or has no room for four at its starts) is listed greyed, with the reason under the list. One over the server's limit for a map (1 MB as `loadMap`) can be played alone; hosting with it is refused with the reason.
+- Pictures under the map's levels are this device's files; at a hosted table they are uploaded to the table before the map is sent.
+- Leaving the workshop says, under Make a map, where the map can be used.

@@ -136,3 +136,15 @@ test('the DM\'s heartbeat makes a player whose own timers are slow report again'
   assert.equal(reports(), 2);
   t.close();
 });
+
+// #2303: "Leaving forgets this table on this device": the DM's private notes kept for Save as module go too.
+test('leaving a table for good drops its kept Save as module form, and no other', async () => {
+  const mine = 'hextable.savemodule:table:ABC234', theirs = 'hextable.savemodule:table:XYZ987';
+  localStorage.setItem(mine, 'notes'); localStorage.setItem(theirs, 'notes');
+  const { t } = connect({ t: 'host', name: 'Cal' });
+  sockets[0].open(); sockets[0].hear(welcome({ role: 'dm' }));
+  assert.equal(localStorage.getItem(mine), 'notes', 'kept while the DM sits at the table');
+  t.leave();
+  assert.equal(localStorage.getItem(mine), null);
+  assert.equal(localStorage.getItem(theirs), 'notes');
+});
