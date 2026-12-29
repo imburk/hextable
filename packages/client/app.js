@@ -4191,6 +4191,7 @@ const LEAVE_NOTE = 'Leaving forgets this table on this device.';
 const leaveNote = () => (T?.solo ? SOLO_LEAVE_NOTE : isDM() ? `${LEAVE_NOTE} Your players stay, but nobody can let new players in.` : LEAVE_NOTE);
 function leaveTable(btn) { if (SO.ask()) return; twoTap(btn, 'Tap again to leave', leaveNote(), reallyLeave); }
 function reallyLeave(kept) {      // `kept`: this device has the character's file (sendoff.js), so the seat may go with it
+  ED.stop();       // #2304: an editor left open (the workshop's Done, Back to the start) would stay drawn behind the start page
   POP.leave(); TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(kept === true); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); DI.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
