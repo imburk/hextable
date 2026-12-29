@@ -38,7 +38,7 @@ import { CONTENT, SPELLS } from './content/index.js';
 import { handsFull, isUnarmed, steadiest } from './weapons.js';
 import { incapacitated, modifiers } from './modifiers.js';
 import { SIZES } from './content/schema.js';
-import { diceAskedOf, heroOfNobody, outsideRule, ownerOf, resistLeft, steering } from './engine/shared.js';
+import { diceAskedOf, heroOfNobody, outsideRule, ownerOf, resistLeft, RUN, steering } from './engine/shared.js';
 import { mayAskHit } from './hitchoices.js';
 import { mayAskLight } from './zones.js';
 
@@ -62,6 +62,13 @@ export const RESISTANCE = 'legendary-resistance';
 // Heroic Inspiration spent to reroll a d20 of a D20 Test (docs/specs/rules-expansion.md, build note #1312; engine/rolls.js, `inspireReroll`). Kept in `e.reactions` as any other
 // instruction. It uses no Reaction. Listed only while the creature has Heroic Inspiration (or an instruction was set), so a creature without it has nothing to ask.
 export const INSPIRATION = 'heroic-inspiration';
+// The Bardic Inspiration die a creature carries (docs/specs/prompts.md, "The question at a roll", stage P1; engine/rolls.js `rescue`): its holder's instruction for rolling it at a failed
+// D20 Test. `always` is what the engine did before (rolled where it could turn the failure) and stays the default of the DM's creatures; a creature a player runs is asked (Q2).
+// Listed while the creature holds a die (or an instruction was set). It uses no Reaction.
+export const BARDIC_DIE = 'bardic-die';
+export const DIE_ROW = Object.freeze({ id: BARDIC_DIE, name: 'Bardic Inspiration die', kind: 'free', on: 'reroll', options: Object.freeze(['never', 'always', 'ask']), dflt: 'always', dfltPlayer: 'ask' });
+// Does `e` hold a die another creature gave it (a lasting part on it whose modifier is added only to a roll that failed and is spent when rolled)? Reads the effects without making the list.
+export const holdsDie = (s, e) => !!e && !e.object && (s?.effects ?? []).some((fx) => (fx.parts ?? []).some((p) => !p.ended && p.target === e.id && p.modifier?.onFail === true));
 
 // Actions the table may still take while an action waits for a reaction: the answer itself, and
 // what changes nothing the waiting action could depend on (talk, notes, handouts, seats).
@@ -144,8 +151,11 @@ export function underEffect(s, holder, of, c) {
 // spend (a pack monster's Shield cast for a use of its stat block's line is `miss`: below); one that costs only the Reaction is `always`, as the Opportunity Attack is (`ask` for
 // a player's creature that holds a Reaction spell, #2288), but one that only adds to Armor Class (Parry) is `miss`, so the Reaction is not thrown away on a hit
 // it cannot turn. Reactions that add to Armor Class come before those that cut damage.
-export function reactionsOf(e) {
+// `s`: the game, for what only it can say (a Bardic die held is a lasting effect, not a field of the creature). Left out inside an action, it is the game the action runs on (`RUN.s`,
+// engine.js), so that the `reactions` action and every older caller list the same; outside one (a client that hands no view) the die's row is listed only once an instruction was set.
+export function reactionsOf(e, s = null) {
   const out = [];
+  s ??= RUN?.s ?? null;
   // A companion that can't attack (a familiar) makes no Opportunity Attack and no attack as a Reaction.
   const strikes = !e.bond?.noAttack;
   if (opportunityAttack(e)) out.push({ id: OPPORTUNITY, name: 'Opportunity Attack', kind: 'attack', on: 'leave', options: ['always', 'never', 'ask'], dflt: 'always' });
@@ -180,8 +190,9 @@ export function reactionsOf(e) {
   for (const f of e.feats ?? []) if (f.initiative && f.uses) out.push({ id: f.id, name: f.name, kind: 'free', on: 'initiative', options: ['never', 'always'], dflt: 'never' });
   // A rider on a hit that deals damage (species.md, S9: Fire's Burn, Frost's Chill, Hill's Tumble), likewise: `never` until its player says otherwise (question Q7).
   for (const f of e.feats ?? []) if (f.action?.after === 'damagingHit') out.push({ id: f.id, name: f.name, kind: 'free', on: 'damagingHit', options: ['never', 'always'], dflt: 'never' });
-  // A failed save rolled again for a use (Indomitable, Disciplined Survivor), likewise.
-  for (const f of e.feats ?? []) if (f.reroll) out.push({ id: f.id, name: f.name, kind: 'free', on: 'reroll', options: ['never', 'always'], dflt: 'never' });
+  // A failed save rolled again for a use (Indomitable, Disciplined Survivor), likewise; a creature a player runs is asked at the failure (docs/specs/prompts.md, Q2; stage P1).
+  for (const f of e.feats ?? []) if (f.reroll) out.push({ id: f.id, name: f.name, kind: 'free', on: 'reroll', options: ['never', 'always', 'ask'], dflt: 'never', dfltPlayer: 'ask' });
+  if (e.reactions?.[BARDIC_DIE] !== undefined || holdsDie(s, e)) out.push({ ...DIE_ROW, options: [...DIE_ROW.options] });
   // Legendary Resistance (a creature with a `legendary.resistance` block): a choice made in advance, not a Reaction (`free`), taken at a failed save while a use is left.
   // `matters` is the starting value; `ask` is applied as `manual` note until the question is built (docs/specs/legendary.md, stage L2b).
   if (e.legendary?.resistance) out.push({ id: RESISTANCE, name: 'Legendary Resistance', kind: 'free', on: 'save', options: ['matters', 'ask', 'always', 'never'], dflt: 'matters' });
@@ -240,7 +251,7 @@ export const mayAskInspired = (s) => Object.values(s.entities).some((e) => e.ins
 // its own to ask for dice, so a copy is taken. With the rule `off` (the default) this is false at once: no extra copy, and nothing changes.
 export const mayAskDice = (s) => outsideRule(s) !== 'off' && Object.values(s.entities).some((e) => !e.dead && diceAskedOf(s, e) !== null);
 export const mayAsk = (s) => mayAskDice(s) || mayAskHit(s) || mayAskLegendary(s) || mayAskInspired(s) || mayAskLight(s) || Object.values(s.entities).some((e) => !e.dead && !e.object
-  && ((ownerOf(s, e) && ((e.reactions && Object.values(e.reactions).includes('ask')) || reactionsOf(e).some((r) => r.dfltPlayer === 'ask' && !r.options.includes(e.reactions?.[r.id]))))
+  && ((ownerOf(s, e) && ((e.reactions && Object.values(e.reactions).includes('ask')) || reactionsOf(e, s).some((r) => r.dfltPlayer === 'ask' && !r.options.includes(e.reactions?.[r.id]))))
     || (heroOfNobody(s, e) && !!e.reactions && Object.values(e.reactions).includes('ask'))));
 
 // Check a `reactions` action's settings against what the creature has. Returns an error text, or null.
