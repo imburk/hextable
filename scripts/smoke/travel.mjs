@@ -447,6 +447,7 @@ export async function editor(browser, url, label, opts) {
           await cardSays(four, 'this pin leads to it'); if (dir) await four.screenshot({ path: `${dir}/atlas-edit-9-own-maps-${tag}.png` });
           await hit('#at-edit'); await hit('#at-card [data-at="leave"]');
           await wait(four, () => !!window.hextable.state.parked?.['goblin-hollow'] && window.hextable.state.place === 'my-land', null, 10000);
+          await hit('#at-places'); await hit('#at-card [data-at="place"][data-node="my-land"]'); await hit('#at-card [data-at="ed-here"]'); await cardSays(four, 'Tap the map where it is');
         } finally { await ctx4.close(); }
       });
     } finally { await ctx.close(); }
