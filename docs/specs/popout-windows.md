@@ -223,6 +223,8 @@ Each has a default; if you say nothing, the default is what gets built.
 - **Log.** `older` asks for a fight's lines, and only for a fight the owner's log already holds. The filter and what is folded open are the pop-out's own,
   kept in its memory.
 - **Dice.** Each update's throws are sent once, whatever the owner's own dice setting. They are thrown at once; a hidden pop-out writes them without dice.
+- **The latest rolls** (#2299). The owner keeps the last 30 throws it was given since the table was joined, in memory only, and sends them to a dice window as it
+  opens (`past { seq, groups }`), to be written and not thrown. A new game or table clears them. A reload of the main window starts with an empty list.
 - **Sheet.** `renderSheet()`'s markup and taps are `sheetpage.js`, which both windows call. The panel's id is `character` (in the URL too), not `sheet`:
   the channel's tests use `sheet` as their unknown panel and were not changed. It follows `ui.selId`, with Pin and a list of the player's own.
 - **What the sheet window leaves to the map window:** attacks, casting and forms (the action panel is not popped out), Level up, a homebrew spell's Reading.

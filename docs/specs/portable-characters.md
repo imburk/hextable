@@ -1407,6 +1407,10 @@ walks it. Settled where Decisions 5 and 6 were silent:
   are dropped, and each entry is read as untrusted (one for no hero or misshapen is dropped). So after a move a hero goes home with a chain that begins at the new
   table, under a new `cid`, with the level and XP it has there as the player's word, and without the arriving file's homebrew bundle (its pieces are only named in
   `needs.homebrew`), edits or what was left aside. The stand-ins' names go with whoever takes the hero home (T499).
+- **After the 29 December play test** (#2299). The DM's row carries `wait`, the seconds left, counted down beside it and under "Waiting for you" (only the number
+  is rewritten, hidden from a screen reader), with a one-tap "Let them take it" that sends the rule's ticks. The DM's first word and the row say that once the
+  player confirms, earlier steps can no longer be undone. Both previews name the spells the leaving copy holds that the hero did not arrive with (`spells`:
+  prepared, known, in the spellbook or given by a class, species or feat; a changed preparation counts); without the level there are none.
 - My characters does not put a file over a record it does not carry on (an older file, or the same character played elsewhere since).
 - **Not built:** the DM producing the file for a player who has gone (T499).
 

@@ -878,6 +878,8 @@ others. From a Spell Scroll ("Copying a Scroll into a Spellbook"): an Intelligen
   (`bookRoom`). The table has one clock, so the hours pass for everyone: the card and the DM's buttons say so, and the DM may waive them.
 - **A scroll**: the game rolls the check; a scroll on the sheet is destroyed, else the DM is told to destroy it. The SRD does not say whether a failed copy costs its hours and gold: the game takes neither and tells the DM.
 - **A window after a rest already open** does not offer the new spell (`e.respell.copied`): it can be prepared after the next rest.
+- **The answer is said to the player** (#2299): at a hosted table, the asking player gets a toast with the engine's `respell` words when the copy is allowed,
+  refused or fails at the scroll check (`spellpicks.js`, `copyAnswers`); not for a request they took back, and nobody else.
 - A level-up sent without a copied spell (a build sheet opened before the copy) keeps it. The DM's correction is as before: it may add a copied spell itself, or take one out.
 
 ## Risks
