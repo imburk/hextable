@@ -8,10 +8,16 @@
 // What the owner is sent is untrusted (Decision 9): a closed list of types with exactly these fields, a size cap, and at most `perSecond` messages a second from one
 // pop-out. Anything else is dropped and counted, not answered. The pop-out drives the liveness (`hello` every `ping`), since a hidden owner window's timers are slowed
 // by the browser and its message handlers are not.
+// A main window that was closed and opened again has a new channel id (#2317). On one channel every window of this origin shares, a pop-out that lost its owner asks
+// for its seat (`seek { seat }`), and a main window in that seat says where it is (`here { seat, id }`), also as soon as it first has the seat. The pop-out moves
+// there only when it has lost its owner and the seat is the one it was showing, so a player's window is never handed the DM's view.
 export const PROTOCOL = 1;
 export const PANELS = ['turns', 'log', 'dice', 'character'];       // `character` is the sheet
 export const LIMITS = { bytes: 6 * 1024, action: 4 * 1024, perSecond: 20, pops: 16, ping: 3000, silence: 10000, expire: 15000, answer: 20000 };
 export const channelName = (id) => `hextable.pop.${id}`;
+export const SEATS = 'hextable.pop.seats';
+// Who a view is for: a table's `userId` is random for each seat and kept by Rejoin; solo's is always the same.
+export const seatOf = (you) => (typeof you?.userId === 'string' && you.userId ? `${you.role}:${you.userId}` : null);
 export const isChannelId = (v) => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v);
 export const newId = (crypto = globalThis.crypto) => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 export const popHash = (id, panel) => `#popout=${id}&panel=${panel}`;
@@ -37,10 +43,14 @@ function sound(m, known) {
 
 // The owner's end. `current()` is what a `state` carries ({ you, state, packs }, or null before there is one), `ui()` what a `ui` carries, `known(type)` whether the
 // engine has that action, `act(action, reply)` sends it as the owner's own UI would and answers `reply({ ok, code?, error? })`, `focus(what, sheet)` shows it, `log()` is
-// the owner's log (or null), `past()` the throws it keeps and `older(fight)` asks for one fight's lines as the owner's own log would.
-export function ownerEnd({ BC, id, now = Date.now, known, current, ui, act, focus, log = () => null, older = () => {}, past = () => [] }) {
-  const channel = new BC(channelName(id)), pops = new Map();       // pid -> { panel, at, times }
-  let seq = 0, fresh = true, dropped = 0;
+// the owner's log (or null), `past()` the throws it keeps and `older(fight)` asks for one fight's lines as the owner's own log would. `who()` is the owner's `you`.
+export function ownerEnd({ BC, id, now = Date.now, known, current, who = () => current()?.you, ui, act, focus, log = () => null, older = () => {}, past = () => [] }) {
+  const seats = new BC(SEATS), channel = new BC(channelName(id)), pops = new Map();       // pid -> { panel, at, times }
+  let seq = 0, fresh = true, dropped = 0, said = null;
+  const here = (seat) => { try { seats.postMessage({ v: PROTOCOL, type: 'here', seat, id }); } catch { /* closed */ } };
+  seats.onmessage = ({ data: m }) => { const seat = seatOf(who()); if (seat && plain(m) && m.v === PROTOCOL && m.type === 'seek' && m.seat === seat) here(seat); };
+  // The first view of a seat: pop-outs left from a window that was closed are told at once, before anyone asks for a second window.
+  const announce = () => { const seat = seatOf(who()); if (seat === said) return; said = seat; if (seat) here(seat); };
   const post = (type, body) => { try { channel.postMessage({ v: PROTOCOL, type, ...body }); } catch { /* not cloneable: nothing is sent */ } };
   const live = () => { const t = now(); for (const [pid, p] of pops) if (t - p.at > LIMITS.expire) pops.delete(pid); return pops; };
   const sendUi = (more) => post('ui', { ...ui(), ...more });
@@ -65,45 +75,50 @@ export function ownerEnd({ BC, id, now = Date.now, known, current, ui, act, focu
       act(JSON.parse(JSON.stringify(m.action)), (a) => post('ack', { pid, re, ok: a?.ok === true, ...(a?.ok !== true && { code: String(a?.code ?? 'refused').slice(0, 32), error: String(a?.error ?? '').slice(0, 300) }) }));
     }
   };
+  const fanOut = (events, isNew) => {
+    if (!live().size) return;
+    sendUi();
+    if (!sendState(fresh)) return;
+    fresh = false;
+    if (isNew && [...pops.values()].some((p) => p.panel === 'dice')) sendPast();       // a new game or table: its list, which is empty
+    post('events', { seq, events });
+  };
   return {
     // After each update of the owner's: the look first, then the whole view, then what happened `isNew`: a new game or table, to be taken whatever its number.
     update(events = [], isNew = false) {
       seq++; if (isNew) fresh = true;
-      if (!live().size) return;
-      sendUi();
-      if (!sendState(fresh)) return;
-      fresh = false;
-      if (isNew && [...pops.values()].some((p) => p.panel === 'dice')) sendPast();       // a new game or table: its list, which is empty
-      post('events', { seq, events });
+      fanOut(events, isNew);
+      announce();
     },
     ui() { if (live().size) sendUi(); },
     log() { sendLog(); },
     // The dice of the last update, sent once, after it.
     throws(groups) { if (groups.length && live().size) post('throws', { seq, groups }); },
     // `gone`: the table is left for good and the pop-outs close; without it the owner is closing or reloading, and they wait.
-    bye(gone = false) { post('bye', { gone }); if (gone) { pops.clear(); fresh = true; } },
+    bye(gone = false) { post('bye', { gone }); if (gone) { pops.clear(); fresh = true; said = null; } },
     has: (panel) => [...live().values()].some((p) => p.panel === panel),
     raise(panel) { sendUi({ raise: panel }); },
     get dropped() { return dropped; },
-    close() { channel.onmessage = null; channel.close(); },
+    close() { channel.onmessage = seats.onmessage = null; channel.close(); seats.close(); },
   };
 }
 
 // The pop-out's end. `on`: state(message), events(list), ui(message), log(model), throws(groups), past(groups), gone('closed' | 'gone' | 'silent'). The shell calls `tick()` every `LIMITS.ping`.
 export function popEnd({ BC, id, pid, panel, now = Date.now, on }) {
-  const channel = new BC(channelName(id)), waiting = new Map();
+  const seats = new BC(SEATS), waiting = new Map();
+  let channel = null, at = null, seat = null;       // the owner's channel, its id, and whose view is shown
   let seq = -1, have = false, gone = null, heard = now(), unanswered = 0, sent = 0, threw = -1;       // threw: the last update whose dice were thrown here
   const post = (type, body) => { try { channel.postMessage({ v: PROTOCOL, type, pid, ...body }); } catch { /* closed */ } };
   const answer = (re, a) => { const w = waiting.get(re); if (!w) return; waiting.delete(re); clearTimeout(w.timer); w.resolve(a); };
   const CLOSED = { ok: false, code: 'closed', error: 'The main window closed.' };
   const lose = (why) => { gone = why; for (const re of [...waiting.keys()]) answer(re, CLOSED); on.gone(why); };
-  channel.onmessage = ({ data: m }) => {
+  const hear = ({ data: m }) => {
     if (!plain(m) || m.v !== PROTOCOL || !['state', 'events', 'ui', 'log', 'throws', 'past', 'bye', 'ack'].includes(m.type)) return;      // another pop-out's words are not for this one
     heard = now(); unanswered = 0;
     if (m.type === 'state') {
       if (!Number.isInteger(m.seq) || (!m.fresh && m.seq <= seq)) return;       // older than what is shown
       if (m.fresh && m.seq < threw) threw = -1;       // a main window that was reloaded counts from the start again
-      seq = m.seq; have = true; gone = null; on.state(m);
+      seq = m.seq; have = true; gone = null; seat = seatOf(m.you); on.state(m);
     } else if (m.type === 'events') { if (!gone && m.seq === seq) on.events(m.events); }       // of a view not held (a gap): the next state says it all
     else if (m.type === 'ui') on.ui(m);
     else if (m.type === 'log') on.log?.(m.log);
@@ -113,12 +128,25 @@ export function popEnd({ BC, id, pid, panel, now = Date.now, on }) {
     else if (m.pid === pid) answer(m.re, m.ok ? { ok: true } : { ok: false, code: m.code, error: m.error });
   };
   const hello = () => { unanswered++; post('hello', { panel, need: !have || !!gone }); };
+  const listen = (to) => {
+    if (channel) { channel.onmessage = null; channel.close(); seq = threw = -1; }       // another main window counts from its own start
+    at = to; channel = new BC(channelName(to)); channel.onmessage = hear;
+  };
+  // Only a window that lost its owner moves, and only to its own seat. One that was left for good ('gone') stays so.
+  const lost = () => !!seat && (gone === 'closed' || gone === 'silent');
+  seats.onmessage = ({ data: m }) => {
+    if (!lost() || !plain(m) || m.v !== PROTOCOL || m.type !== 'here' || m.seat !== seat || !isChannelId(m.id)) return;
+    if (m.id !== at) listen(m.id);
+    hello();
+  };
+  listen(id);
   hello();
   return {
     tick() {
       // Silence alone is not enough: a hidden pop-out's own ticks come slowly. It must have asked three times and heard nothing.
       if (!gone && unanswered >= 3 && now() - heard > LIMITS.silence) lose('silent');
       hello();
+      if (lost()) { try { seats.postMessage({ v: PROTOCOL, type: 'seek', seat }); } catch { /* closed */ } }
     },
     send(action) {
       if (gone) return Promise.resolve(CLOSED);
@@ -132,6 +160,6 @@ export function popEnd({ BC, id, pid, panel, now = Date.now, on }) {
     focus(what, sheet = false) { if (!gone) post('focus', { what, sheet }); },
     older(fight) { if (!gone) post('older', { fight }); },
     bye() { post('bye', {}); },
-    close() { for (const re of [...waiting.keys()]) answer(re, CLOSED); channel.onmessage = null; channel.close(); },
+    close() { for (const re of [...waiting.keys()]) answer(re, CLOSED); channel.onmessage = seats.onmessage = null; channel.close(); seats.close(); },
   };
 }
