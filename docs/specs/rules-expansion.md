@@ -4581,3 +4581,11 @@ SRD 5.2.1 (`srd52-flow.txt`): the save again at the end of each of its turns and
 
 - **`ends.damaged: "advantage"`** on a turn-boundary repeated save: `durations.js` `damaged` rolls it too, with Advantage; `whole` ends every part on that creature.
 - **`noStand: true`** on a Prone step of a spell: the part carries it (`durations.js` `standBar`). `stand` refuses, and the places a creature gets up by itself (the start of its turn, a mount's, a walk or a heal out of a fight, the end of a fight) leave it down. The DM may still take Prone off.
+
+## Build notes: #2295, Enthrall
+
+SRD 5.2.1: creatures of the caster's choice it can see make a Wisdom save; one the caster or its companions are fighting succeeds; a failure is -10 to Wisdom (Perception) checks and Passive Perception until the spell ends.
+
+- **`succeedIf: [tags]`** on a save step: when every tag holds, the save succeeds with no die (`sure`). Enthrall's is `target.fought`.
+- **Not harmful.** A save with `succeedIf: ["target.fought"]` does not mark the spell harmful (`effects.js`): a hostile cast starting a fight would make every target one being fought, and the spell could never work. Casting it starts no fight.
+- The penalty is a `check` modifier scoped to Perception, which `engine/rolls.js` `passive` reads, so hiding and noticing feel it.

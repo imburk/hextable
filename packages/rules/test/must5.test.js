@@ -6,6 +6,7 @@ import { apply, current } from "../src/engine.js";
 import { effectsOf } from "../src/durations.js";
 import { newGame } from "../src/scenario.js";
 import { derive } from "../src/derive.js";
+import { passive } from "../src/engine/rolls.js";
 
 const DM = { role: "dm", userId: "dm" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -262,4 +263,20 @@ test("Hideous Laughter: the fight ending does not stand the target up while the 
   ok(apply(s, { type: "cast", actor: "wizard", spell: "hideous-laughter", target: a.id }, DM));
   ok(apply(s, { type: "endEncounter" }, DM));
   assert.ok(a.cond.prone, "still down");
+});
+
+test("Enthrall: -10 to Perception, passive too, for those who fail; one being fought succeeds without rolling", () => {
+  assert.equal(SPELLS.enthrall.def.tier, "auto");
+  const s = field(5, "enthrall"), a = spawn(s, -9, 0), b = spawn(s, -9, 2);
+  sink(a, "wis"); sink(b, "wis");
+  const before = passive(s, a, "perception");
+  const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "enthrall", targets: [a.id, b.id] }, DM));
+  assert.equal(r.events.filter((e) => e.type === "save").length, 2);
+  assert.equal(passive(s, a, "perception"), before - 10);
+  ok(apply(s, { type: "endEffect", effect: fxOf(s, "enthrall").id }, DM));
+  assert.equal(passive(s, a, "perception"), before);
+  fight(s); turnOf(s, "wizard");
+  const fought = ok(apply(s, { type: "cast", actor: "wizard", spell: "enthrall", targets: [a.id, b.id] }, DM)).events.filter((e) => e.type === "save");
+  assert.ok(fought.length === 2 && fought.every((e) => e.success && e.sure), "no dice against those being fought");
+  assert.equal(passive(s, a, "perception"), before);
 });
