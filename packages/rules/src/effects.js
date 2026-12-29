@@ -937,7 +937,7 @@ function exec(s, ev, kit, f, step, at) {
     kit.endActs(s, ev, e.id, `${e.name} made an attack roll`);      // after the roll: it had the Advantage Invisible gives (#1206)         // `tag` marks the attack event, as an Opportunity Attack for one
     // `cut`: a reaction cut this attack's damage (Uncanny Dodge). It holds for the damage steps
     // right under the hit, not for those under a save the hit calls for.
-    return branch(r.hit ? 'onHit' : 'onMiss', { crit: r.crit, mode: r.mode, half: false, hit: r.hit, weapon: step.kind === 'weapon', ...(r.cut ? { cut: r.cut } : {}) });
+    return branch(r.hit ? 'onHit' : 'onMiss', { crit: r.crit, mode: r.mode, half: false, hit: r.hit, weapon: step.kind === 'weapon', ...(r.cut ? { cut: r.cut } : {}), ...(step.leap ? { leap: step, leapPath: f.path } : {}) });
   }
   // `weaponAttack` (docs/specs/on-hit.md, Decision 8; stage O5, True Strike): one attack with the weapon the cast named (`src.weapon`, one of the caster's weapon attack records), read through the spellcasting ability and made as
   // the `attack` action makes one, apart from what the Attack action alone gives. A Repelling Blast the cast carries sits in `onHit` (engine/casting.js), as it does on a spell attack.
@@ -1035,6 +1035,7 @@ function exec(s, ev, kit, f, step, at) {
     // Evocation); a shared roll had it added when it was rolled (engine/casting.js).
     // May this target's roll be put to an outside roller? Only where the party knows of the target (outside dice, review points 5 and 6).
     const asks = !!e && !!kit.unknown && !kit.unknown(s, t);
+    const thrown = [];                                          // the dice these steps rolled, for a leap (Chromatic Orb)
     const amount = (st, path) => { let r0 = f.shared?.[path];
       // A roll shared only because several targets were named, with one of them known to the party (`LAZY`, `putShared`): put to its roller here, at that target's damage, as its own roll would have been.
       if (r0 !== undefined && asks && LAZY.has(f.shared)) { putRoll(s, ev, f, e, path); r0 = f.shared[path]; }
@@ -1050,6 +1051,7 @@ function exec(s, ev, kit, f, step, at) {
       // The count of darts a trap's step rolled for this creature (#1577), told on the `triggered` event of the object, as each creature rolls it: `rolled: [{ id, dice, total }]`.
       if (r.times !== undefined && f.src.object !== undefined) { const tr = ev.findLast((x) => x.type === 'triggered' && x.object === f.src.object); if (tr) (tr.rolled ??= []).push({ id: t.id, dice: st.times, total: r.times }); }
       f.rolled = r.total;                                        // `{ rolled: true }` (below): the number this roll made, before a save halves it or a Resistance cuts it
+      thrown.push(...(r.dice ?? []));
       return { amount: f.half || f.evade ? Math.floor(r.total / 2) : r.total, ...(r.dice ? { dice: r.dice, bonus: r.bonus } : {}), by: f.actor ?? null, ...(r.outside ? { outside: r.outside } : {}) }; };
     const holds = (st) => { let r = true; for (const tag of st.when ?? []) { const ok = sideTag(f, t, tag) ?? kit.judge(tag, { attacker: e, target: t, mode: f.mode, ...(tag === 'target.seesSource' ? castArea(s, ev, f, e) : {}) }, s); if (ok === null) return null; if (!ok) r = false; } return r; };
     const parts = [{ ...amount(step, at), type: step.type }], landed = [[step, at]];
@@ -1073,6 +1075,9 @@ function exec(s, ev, kit, f, step, at) {
     // The same amount by damage type (`of` on a drain or a `maxHp` step): the Vampire's Bite takes its Necrotic part, not the Piercing that lands with it.
     f.dealtBy = {};
     for (const x of ev.slice(at0)) if (x.type === 'damage' && x.target === t.id) f.dealtBy[x.dtype] = (f.dealtBy[x.dtype] ?? 0) + x.amount;
+    // `leap` (Chromatic Orb, #2295): the next attack is pushed under what this damage does to its target, so it runs after that.
+    const next = f.leap ? kit.leap(s, ev, f, e, t, thrown) : null;
+    if (next) s.stack.push(next);
     // What this damage does to a creature it brought to 0 Hit Points (`onZero`) or killed
     // (`onKill`), whatever the save did to the amount. The stack runs the last pushed first.
     for (const [name, now] of [['onKill', wasAlive && t.dead], ['onZero', wasUp && t.hp <= 0]]) {

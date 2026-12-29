@@ -46,7 +46,7 @@ export const dmNote = (q, who) => (q.n < 0 ? `You are asked for ${who}, whom no 
 // table, where the one at the desk is the one asked, and no entry until a player has reported). The bar only where that player is heard from and not lost; otherwise the card.
 export const deskForm = (q, dm, opened = false, owner = null, links = null) => (dm && q && !q.waiting && q.n >= 0 && !!owner && !opened && !!links?.get?.(owner) && links.get(owner).state !== 'lost' ? 'bar' : 'card');
 // The bar's words: who is choosing and about what, short.
-export const deskLine = (q, who) => `${who} is choosing: ${q.trigger === 'ownHit' ? 'add a smite?' : q.trigger === 'save' ? 'use Legendary Resistance?' : q.trigger === 'reroll' ? 'reroll with Heroic Inspiration?' : q.trigger === 'light' ? 'which light?' : (q.options ?? []).length ? `use ${q.options.map((o) => o.name).join(' or ')}?` : 'use a reaction?'}`;
+export const deskLine = (q, who) => `${who} is choosing: ${q.trigger === 'ownHit' ? 'add a smite?' : q.trigger === 'save' ? 'use Legendary Resistance?' : q.trigger === 'reroll' ? 'reroll with Heroic Inspiration?' : q.trigger === 'light' ? 'which light?' : q.trigger === 'leap' ? 'where does it leap?' : (q.options ?? []).length ? `use ${q.options.map((o) => o.name).join(' or ')}?` : 'use a reaction?'}`;
 
 // #2026: the desk's bar is the one control the DM has while a question waits (DM tools are held shut, the die and the Undo chip lie under it), so it carries Undo: it takes back the action that asked
 // (the engine's own Undo, which goes back past every question of it). The words name the action where it is a move, which is what a fall is.
@@ -254,11 +254,22 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       `<button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Neither</button>`);
   }
 
+  // Chromatic Orb's leap (#2295; `trigger: 'leap'`): the caster's choice of the next target, not a reaction, and it must be one of them, so there is no button to decline.
+  function leapCard(q, who, dm) {
+    const spell = (q.spell && SPELLS[q.spell]?.name) || 'The spell';
+    const opts = q.options.map((o) => `<button type="button" class="rp-take" data-take="${esc(o.reaction)}"${sent ? ' disabled' : ''}>${esc(o.name)}</button>`).join('');
+    return sheet('rp-light', `<h2 id="rp-title">${dm ? `${esc(who)}: where does it leap?` : 'Where does it leap?'}</h2>
+      <p id="rp-why" class="rp-why">${esc(`${dm ? `${who}'s ${spell}` : spell} leaps: two or more of its damage dice matched. Choose the next creature.`)}</p>
+      <p class="note">It costs no action and no Reaction. The new creature gets its own attack roll and damage.</p>
+      ${dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : ''}`, opts, '');
+  }
+
   // The sheet that asks. `q` has n, trigger, options; `dm` is whether it is the DM answering for a player.
   function card(q, who, dm) {
     if (q.trigger === 'save') return lrCard(q, who, dm);
     if (q.trigger === 'reroll') return rerollCard(q, who, dm);
     if (q.trigger === 'light') return lightCard(q, who, dm);
+    if (q.trigger === 'leap') return leapCard(q, who, dm);
     const opts = (q.trigger === 'ownHit' ? hitOptions(q.options) : q.options).map((o, i) => {       // #2084: a smite offered both ways is named by its cost
       const slots = o.slots ?? [], pick = slots.includes(slotPick[`${q.n}:${o.reaction}`]) ? slotPick[`${q.n}:${o.reaction}`] : slots[0];
       // A higher slot that gives the spell nothing more (Shield: +5 AC at any level) is not a choice: one button uses the lowest slot, and "Another slot" opens the row for a player who wants to spare the low ones.
@@ -395,7 +406,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     if (b.dataset.take === undefined) return;
     if (b.dataset.take === '' && performance.now() >= armedAt) {      // "Do not react" counts towards "Not this round"
       const full = isDM() ? { ...st.pending.ask, n: st.pending.n } : st.prompt;
-      if (!['ownHit', 'save', 'reroll', 'light'].includes(full.trigger)) calmOf(st, full.reactor)?.no.add(full.n);
+      if (!['ownHit', 'save', 'reroll', 'light', 'leap'].includes(full.trigger)) calmOf(st, full.reactor)?.no.add(full.n);
     }
     answer(q.n, b.dataset.take === '' ? null : b.dataset.take, b.dataset.slotNow !== undefined ? +b.dataset.slotNow : undefined);
   });

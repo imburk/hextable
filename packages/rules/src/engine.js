@@ -11,7 +11,7 @@ import { FT } from './space.js';
 import { fightEndsScene } from './scenes.js';
 import { bandChange } from './daylight.js';
 import { remember, sightRule, unknown } from './vision.js';
-import { BETWEEN_OK, mayAsk, opportunityAttack, WHILE_WAITING } from './reactions.js';
+import { BETWEEN_OK, mayAsk, mayAskLeap, opportunityAttack, WHILE_WAITING } from './reactions.js';
 import { DiceError } from './rng.js';
 import { control, controllerOf, current, DICE_FROM, DICE_ROLLER, fail, FOUND, homebrewBlock, homebrewCreatures, homebrewSources, ownerOf, Pause, RuleError, RUN, setFound, setRun, steering } from './engine/shared.js';
 import { lookAround, mayBeHeavy } from './engine/world.js';
@@ -407,7 +407,7 @@ function applyInner(s, action, ctx) {
   // A copy is taken only when the action could stop to ask a player (reactions.js, mayAsk), or
   // when it answers one: the rest of the time nothing can pause and this costs nothing.
   // It is also taken for one that could meet the work ceiling (effects.js, WORK), so that it can be refused cleanly.
-  const asks = !!s.pending || ANSWERS.has(action?.type) || mayAsk(s);
+  const asks = !!s.pending || ANSWERS.has(action?.type) || mayAsk(s) || mayAskLeap(action);
   const heavy = mayBeHeavy(s, action ?? {});            // true: a cast or action that may meet the ceiling; 'copy': a use whose work is not read from here
   const snap = asks || heavy ? copyFor(s, action) : null;
   // Any handler may throw something that is not a rule refusal (a TypeError, a bad dice expression met in content, a state a bug or an

@@ -239,6 +239,8 @@ export const mayAskInspired = (s) => Object.values(s.entities).some((e) => e.ins
 // Outside dice (docs/specs/outside-dice.md, Decision 2, X5): at a table that allows them, a creature whose controller rolls some kind of roll outside could stop any action of
 // its own to ask for dice, so a copy is taken. With the rule `off` (the default) this is false at once: no extra copy, and nothing changes.
 export const mayAskDice = (s) => outsideRule(s) !== 'off' && Object.values(s.entities).some((e) => !e.dead && diceAskedOf(s, e) !== null);
+// A cast that may stop to ask where it leaps (Chromatic Orb's `leap`, #2295; engine/hitspells.js `leap`): read from the action, so no copy of the game is taken for any other.
+export const mayAskLeap = (a) => a?.type === 'cast' && typeof a.spell === 'string' && Object.hasOwn(SPELLS, a.spell) && !!SPELLS[a.spell].def.effects?.some((x) => x.leap !== undefined);
 export const mayAsk = (s) => mayAskDice(s) || mayAskHit(s) || mayAskLegendary(s) || mayAskInspired(s) || mayAskLight(s) || Object.values(s.entities).some((e) => !e.dead && !e.object
   && ((ownerOf(s, e) && ((e.reactions && Object.values(e.reactions).includes('ask')) || reactionsOf(e).some((r) => r.dfltPlayer === 'ask' && !r.options.includes(e.reactions?.[r.id]))))
     || (heroOfNobody(s, e) && !!e.reactions && Object.values(e.reactions).includes('ask'))));
