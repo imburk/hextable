@@ -517,7 +517,8 @@ export async function openSaveModule(ctx) {
     } catch (err) { will.replaceChildren(el('p', err.message)); }
   };
   preview();
-  form.onchange = () => { said.replaceChildren(); preview(); };
+  // Only the tick changes what is said here. Redrawing when a field is left would move the button under the tap that left it.
+  form.elements.bring.onchange = () => { said.replaceChildren(); preview(); };
 
   form.onsubmit = async (ev) => {
     ev.preventDefault();

@@ -892,6 +892,12 @@ async function savePass(browser, url, label, opts) {
         if (thumbs.some((h) => h < 44)) throw new Error(`a button is under 44 px: ${thumbs}`);
         if (!(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))) throw new Error('the page scrolls sideways');
         if (dir) await page.screenshot({ path: `${dir}/adventure-save-${tag}.png` }).catch(() => {});
+        // Leaving a field after an edit keeps what was said: nothing redraws, so nothing moves under the tap.
+        const kept = () => page.evaluate(() => `${document.querySelector('#savemod-said').textContent}|${Math.round(document.querySelector('#savemod-close').getBoundingClientRect().top)}`);
+        await page.fill('#savemod input[name="title"]', 'The Old Cellar 2');
+        const unmoved = await kept();
+        await page.focus('#savemod input[name="by"]');
+        if (await kept() !== unmoved || !/Saved as the-old-cellar/.test(unmoved)) throw new Error(`leaving a field changed the form: ${unmoved} -> ${await kept()}`);
         await tap('#savemod-close');
         await tap('#ed-savemodule'); await waitShown(page, '#savemod-go', true, 15000);
         const again = await filled(page);
