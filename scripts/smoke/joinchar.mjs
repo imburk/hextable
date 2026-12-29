@@ -260,16 +260,16 @@ export default async function joinchar(browser, url) {
         const left = () => dm.textContent('#dm-table .so-row [data-so-left]');
         const was = await left();
         if (!/\(\d+ s left\)/.test(was)) throw new Error(`the row says ${was}`);
-        await sleep(1600);
-        if ((await left()) === was) throw new Error('the row does not count down');
+        await wait(dm, (w) => { const e = document.querySelector('#dm-table .so-row [data-so-left]'); return !!e && e.textContent !== w; }, was, 15000);      // the row counts down; a slow runner's timer is late
         if (!/earlier steps can no longer be undone/.test(await dm.textContent('#dm-table .so-row'))) throw new Error('the row does not say what confirming ends');
         await dm.locator('#dm-table .so-row').scrollIntoViewIfNeeded();
         await fits(dm, '#dm-table .so-row'); await shot(dm, 'joinchar-row-phone');
         await openMenu(dm, []); await waitShown(dm, '#waiting-list [data-wait^="takeas:"]');
         const item = await dm.$('#waiting-list [data-wait^="takeas:"]');
-        await sleep(1600);
+        const secs = (await dm.textContent('#waiting-list')).match(/\((\d+) s left\)/)?.[1];
+        if (!secs) throw new Error('the waiting item does not count down');
+        await wait(dm, (w) => { const n = document.querySelector('#waiting-list').textContent.match(/\((\d+) s left\)/)?.[1]; return !!n && n !== w; }, secs, 15000);
         if (!(await item.evaluate((n) => n.isConnected))) throw new Error('the waiting list was drawn again as the seconds went');
-        if (!/\(\d+ s left\)/.test(await dm.textContent('#waiting-list'))) throw new Error('the waiting item does not count down');
         if ((await item.boundingBox()).height < 44) throw new Error('the one tap is under 44 px');
         await shot(dm, 'joinchar-waiting-phone');
         await dm.setViewportSize({ width: 1280, height: 800 }); await shot(dm, 'joinchar-waiting-wide'); await dm.setViewportSize({ width: 390, height: 844 });

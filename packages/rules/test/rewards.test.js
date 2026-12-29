@@ -515,3 +515,40 @@ test("rewards saved before coins were read still settle, and an old line that is
   assert.equal(t.entities[a].sheet.items.at(-1).spell, "shield");
   assert.ok(t.entities[a].gear.includes("Rope"));
 });
+
+test("a pick made of anything but words is refused and changes nothing (#2305, review)", () => {
+  const { s, a, edit, publish } = held();
+  ok(edit({ add: [{ name: "+1 crossbow", to: a }, { name: "Rope", to: a }] }));
+  const [bow, rope] = s.conclusion.loot.map((l) => l.id), before = structuredClone(s);
+  for (const how of [{ item: "weapon-plus-1", base: ["longsword"] }, { item: ["defender"], base: "longsword" }, { item: "spell-scroll", spell: ["shield"] }, { item: "potion-of-resistance", type: ["fire"] }, { item: "defender", base: { toString: null } }]) {
+    no(edit({ set: { [bow]: how } }), /Keep the line as words/);
+    no(edit({ set: { [rope]: { words: true }, [bow]: how } }), /Keep the line as words/);      // the good half of a refused edit is not kept
+  }
+  assert.deepEqual(s, before);
+  ok(publish());
+  assert.ok(s.entities[a].gear.includes("+1 crossbow"));
+});
+
+test("coins held by a hero since removed are shared among the living who took part, and the plan says so (#2305, review)", () => {
+  const { s, a, edit, publish, plan } = held();
+  ok(edit({ add: [{ name: "8 gp", to: a }, { name: "Potion of Healing", to: a }] }));
+  delete s.entities[a];
+  const living = s.conclusion.party.filter((id) => s.entities[id] && !s.entities[id].dead);
+  assert.deepEqual(plan(0).shares.map((x) => x.id), living);
+  const gp = () => living.reduce((n, id) => n + (s.entities[id].coins?.gp ?? 0), 0), was = gp();
+  ok(publish());
+  assert.equal(gp(), was + 8);
+  assert.deepEqual(s.conclusion.loot.map((l) => l.to), [null, null], "the record names no holder who is gone");
+});
+
+test("a line whose name says another thing than its item is shown as what will land (#2305, review)", () => {
+  const { s, a, edit, publish, plan } = held();
+  ok(edit({ add: [{ name: "Spell Scroll of Shield", item: "spell-scroll", spell: "fireball", to: a }, { name: "+1 longsword", item: "defender", base: "greatsword", to: a },
+    { name: "20 gp", item: "potion-of-healing", to: a }, { name: "The old king's blade", item: "defender", base: "longsword", to: a }] }));
+  assert.deepEqual(s.conclusion.loot.map((l) => l.name), ["Spell Scroll (Fireball)", "Defender", "Potion of Healing", "The old king's blade"]);
+  assert.equal(plan(0).spec.spell, "fireball");
+  assert.equal(plan(3).spec.item, "defender");
+  const r = ok(publish());
+  assert.deepEqual(s.entities[a].sheet.items.slice(-4).map((x) => [x.item, x.spell ?? x.base]), [["spell-scroll", "fireball"], ["defender", "greatsword"], ["potion-of-healing", undefined], ["defender", "longsword"]]);
+  assert.deepEqual(r.events.filter((e) => e.type === "gear").map((e) => e.item), ["Spell Scroll (Fireball)", "Defender", "Potion of Healing", "The old king's blade"]);
+});

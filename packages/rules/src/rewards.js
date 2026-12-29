@@ -50,7 +50,8 @@ function finish(spec) {
 }
 // Whether `spec` is a whole item the pack can make: what `derive` asks of a sheet's item.
 export function wholeSpec(spec) {
-  if (!Object.hasOwn(CONTENT.items, spec.item)) return false;
+  // Words only: `hasOwn` and a lookup would read ['longsword'] as "longsword" and put the list itself on a sheet.
+  if (!['item', 'base', 'type', 'spell'].every((k) => spec[k] === undefined || typeof spec[k] === 'string') || !Object.hasOwn(CONTENT.items, spec.item)) return false;
   const def = CONTENT.items[spec.item];
   return (def.base ? !!itemBase(def, spec) : spec.base === undefined)
     && (def.variant === 'damageType' ? DAMAGE_TYPES.includes(spec.type) : spec.type === undefined)
@@ -119,12 +120,19 @@ const SPEC = ['item', 'base', 'type', 'spell'];
 // A line that goes by another name (or count) than the DM's words keeps those words, so that "keep as words" gives them back.
 const keepTyped = (line, was) => { if (line.name !== was.name || line.qty !== was.qty) line.typed = { name: was.name, qty: was.qty }; return line; };
 const specOf = (x) => Object.fromEntries(SPEC.filter((k) => x[k] !== undefined).map((k) => [k, x[k]]));
+// Whether a name's reading can be the item `spec`: a name the game knows nothing by is the DM's own name for it.
+function agrees(read, spec) {
+  const same = (x) => x.item === spec.item && ['base', 'type', 'spell'].every((k) => x[k] === undefined || spec[k] === undefined || x[k] === spec[k]);
+  if (parseCoins(read.name)) return false;
+  return read.item ? same(read) : !read.choices || read.choices.some(same);
+}
 // A line as publishing reads it: the quantity in its name apart and the item it names, unless the DM kept it as words. An item already
-// on the line stands. (A line saved before #2087 may still hold its quantity in its name.)
+// on the line stands, and a name that says something else is left as it is. (A line saved before #2087 may still hold its quantity in its name.)
 function lineRead(l) {
   if (l.words) return l;
   const { choices, ...read } = readLoot(l.name, l.qty);
-  return { ...l, ...read, ...(l.item ? specOf(l) : {}) };
+  if (!l.item) return { ...l, ...read };
+  return agrees({ ...read, choices }, specOf(l)) ? { ...l, ...read, ...specOf(l) } : l;
 }
 // The coins of a line as read, all of them: null when the line is not coins, { over: true } when no purse could hold them.
 function lineCoins(l) {
@@ -133,9 +141,10 @@ function lineCoins(l) {
   const coins = Object.fromEntries(Object.entries(one).map(([k, n]) => [k, n * l.qty]));
   return Object.values(coins).some((n) => n > PURSE_MOST) ? { over: true } : { coins };
 }
-// Who gets which coins: the holder all of them; with no holder, those who took part and are alive, kind by kind, the first taking the odd ones.
+// Who gets which coins: the holder all of them; with no holder (or one since removed from the game), those who took part and are alive, kind by
+// kind, the first taking the odd ones.
 function coinShares(s, c, to, coins) {
-  const ids = to ? [to].filter((id) => s.entities[id]) : c.party.filter((id) => s.entities[id] && !s.entities[id].dead);
+  const ids = to && s.entities[to] ? [to] : c.party.filter((id) => s.entities[id] && !s.entities[id].dead);
   const part = (i) => Object.fromEntries(COINS.map((k) => [k, Math.floor((coins[k] ?? 0) / ids.length) + (i < (coins[k] ?? 0) % ids.length ? 1 : 0)]).filter(([, n]) => n > 0));
   return ids.map((id, i) => ({ id, coins: part(i) })).filter((x) => Object.keys(x.coins).length);
 }
@@ -210,7 +219,8 @@ export function concludeFight(s, ev, result, enc, who, land = null) {
 // A loot line that names a magic item of the pack (`item`) lands on a built character's sheet as that item, through
 // `land` (engine/sheets.js, landItem); a character typed in by hand, or a sheet that cannot take it, gets its name in `gear`.
 function publish(s, ev, land = null) {
-  const c = s.conclusion, loot = c.loot.map(lineRead), shares = coinPayments(s, c, loot);
+  const c = s.conclusion, loot = c.loot.map(lineRead).map((l) => (l.to && !s.entities[l.to] ? { ...l, to: null } : l));      // the record names no holder who is gone
+  const shares = coinPayments(s, c, loot);
   // Who the party knew of, now: the published record names only those (view.js shapes it per viewer).
   // One the party saw vanish (`gone`: in the fight, or after the fight's end and before this) it knew of, as `shown`.
   for (const f of c.foes) f.seen = s.entities[f.id] ? !unknown(s, s.entities[f.id]) : !!f.gone;
@@ -375,7 +385,8 @@ export function rewardActions(fail, land = null) {
             const count = x.qty ?? 1;
             (isInt(count) && count >= 1 && count <= REWARD_LIMITS.qty) || fail('A quantity is a whole number, 1 or more.');
             // A quantity in the name is the line's quantity, and a pack item's name is that item (#2087). One given as `item` keeps its variant's name.
-            const got = readLoot(given, count), read = def && got.item && got.item !== x.item ? { name: given, qty: count } : got, { name, qty } = read;
+            // A name that says another thing than the item sent ("Spell Scroll of Shield" with fireball) is put as the item: the line shows what will land.
+            const got = readLoot(given, count), read = def && !agrees(got, specOf(x)) ? { name: itemName(def, x), qty: count } : got, { name, qty } = read;
             const spec = def ? specOf(x) : specOf(read);
             (from === undefined || from.length <= REWARD_LIMITS.name) || fail(`Say where it came from in at most ${REWARD_LIMITS.name} characters.`);
             next.loot.push(keepTyped({ id: `l${next.next++}`, name, qty, ...(from ? { from } : {}), to: holder(x.to), ...spec }, { name: x.name === undefined ? name : given, qty: x.name === undefined ? qty : count }));
