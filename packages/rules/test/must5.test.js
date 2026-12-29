@@ -5,6 +5,7 @@ import { SPELLS } from "../src/content/index.js";
 import { apply, current } from "../src/engine.js";
 import { effectsOf } from "../src/durations.js";
 import { newGame } from "../src/scenario.js";
+import { derive } from "../src/derive.js";
 
 const DM = { role: "dm", userId: "dm" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -82,4 +83,64 @@ test("Stinking Cloud: a success keeps the turn whole", () => {
   turnOf(s, a.id);
   assert.equal(a.cond.poisoned, undefined);
   assert.equal(s.encounter.budget.action, 1);
+});
+
+test("Hideous Laughter upcast: one target's successful save ends it on that target alone", () => {
+  const s = field(5, "hideous-laughter"), a = spawn(s, -9, 0), b = spawn(s, -9, 2);
+  sink(a, "wis"); sink(b, "wis");
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "hideous-laughter", targets: [a.id, b.id], slot: 2 }, DM));
+  assert.ok(a.cond.incapacitated && b.cond.incapacitated);
+  lift(a, "wis");
+  turnOf(s, a.id);
+  ok(apply(s, { type: "endTurn", actor: a.id }, DM));
+  assert.equal(a.cond.incapacitated, undefined);
+  assert.ok(b.cond.incapacitated, "the other goes on laughing");
+  assert.ok(fxOf(s, "hideous-laughter"), "and the spell with it");
+  lift(b, "wis");
+  turnOf(s, b.id);
+  ok(apply(s, { type: "endTurn", actor: b.id }, DM));
+  assert.equal(fxOf(s, "hideous-laughter"), undefined);
+});
+
+test("Stinking Cloud: a controlled mount that fails has no action on its rider's turn", () => {
+  const s = field(5, "stinking-cloud"), fighter = s.entities.fighter;
+  spawn(s, 8, 0);
+  fighter.pos = { q: -4, r: 0, z: 0 };
+  const horse = s.entities[ok(apply(s, { type: "spawn", monster: "warhorse", at: { q: -3, r: 0 } }, DM)).events.find((e) => e.type === "spawned").id];
+  horse.side = "party"; horse.hp = horse.maxHp = 300;
+  sink(horse, "con"); lift(fighter, "con");
+  fight(s); turnOf(s, "fighter");
+  ok(apply(s, { type: "mount", actor: "fighter", mount: horse.id }, DM));
+  turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "stinking-cloud", hex: { q: horse.pos.q, r: horse.pos.r } }, DM));
+  turnOf(s, "fighter");
+  assert.ok(horse.cond.poisoned, "it started its turn, its rider's, in the cloud");
+  assert.equal(s.encounter.budget.mount.action, 0);
+  for (const type of ["dash", "disengage", "dodge"]) {
+    const r = apply(s, { type, actor: horse.id }, DM);
+    assert.equal(r.ok, false, type);
+    assert.match(r.error, /Stinking Cloud/, type);
+  }
+  ok(apply(s, { type: "endTurn", actor: "fighter" }, DM));
+  assert.equal(horse.cond.poisoned, undefined, "gone at the end of that turn");
+});
+
+test("Stinking Cloud: Action Surge is refused under the bar, and its use is kept", () => {
+  const s = field(5, "stinking-cloud"), f = s.entities.fighter;
+  spawn(s, 8, 0);
+  f.pos = { q: -4, r: 0, z: 0 };
+  const second = derive({ name: "Brenna", class: "fighter", level: 2, abilities: { str: 15, dex: 13, con: 14, int: 8, wis: 12, cha: 10 }, skills: ["athletics", "perception"], choices: { "fighting-style": "defense" }, weapons: ["longsword"] }).record;
+  f.feats = [...(f.feats ?? []), second.feats.find((x) => x.id === "action-surge")];
+  f.uses = { ...(f.uses ?? {}), "action-surge": 1 };
+  sink(f, "con");
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "stinking-cloud", hex: { q: -4, r: 0 } }, DM));
+  turnOf(s, "fighter");
+  assert.ok(f.cond.poisoned);
+  const uses = f.uses["action-surge"];
+  const r = apply(s, { type: "feature", actor: "fighter", feature: "action-surge" }, DM);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /Stinking Cloud/);
+  assert.equal(f.uses["action-surge"], uses);
 });

@@ -1114,7 +1114,7 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
         if (ends?.stays !== undefined && !(ends.stays === true && ends.onFails !== undefined && ends.tally !== undefined)) say('`ends.stays` is true, with `onFails` and `tally`');
         // `by: 'source'` on `damaged`: only damage from the source or its allies ends it (Charm Monster).
         if (ends?.by !== undefined && !(ends.by === 'source' && ends.on === 'damaged')) say('`ends.by` is "source", on an ending `on: "damaged"`');
-        // `whole: true`: what ends this part ends the whole lasting effect: damage (Animal Friendship), or a success on the repeated save at a turn boundary (Ray of Enfeeblement, Hideous Laughter, #2295: one save ends all the parts).
+        // `whole: true`: on damage, what ends this part ends the whole lasting effect (Animal Friendship); on a success on the repeated save at a turn boundary, it ends every part on that creature (Ray of Enfeeblement, Hideous Laughter, #2295: one save ends all of them).
         if (ends?.whole !== undefined && !(ends.whole === true && (ends.on === 'damaged' || (ends.on === 'save' && ['turnStart', 'turnEnd'].includes(ends.at) && ends.tally === undefined)))) say('`ends.whole` is true, on an ending `on: "damaged"`, or `on: "save"` at a turn boundary with no `tally`');
         if (ends?.of !== undefined && !['target', 'source', 'caster', 'current'].includes(ends.of)) say('`ends.of` must be target, source, caster or current');
         // `of: 'current'` (#2295, Stinking Cloud: "until the end of the current turn"): the turn it was put on in, whosever that is; a condition step, `on: "turnEnd"`.

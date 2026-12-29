@@ -7,7 +7,7 @@ import { CONTENT, MONSTER_ACTIONS, MONSTERS, SPELLS } from '../content/index.js'
 import { ABILITIES, nearProblem, nearRun, rolledProblem, SKILLS } from '../content/schema.js';
 import { begin, scaleSteps, sharedRolls, walk as walkSteps } from '../effects.js';
 import { leaveForm, takeForm } from '../forms.js';
-import { breakConcentration, breakFree, effectsOf, escapeParts, endEffect, shakeParts, shaken, startEffect, tick, turnKey, useUp } from '../durations.js';
+import { actBar, breakConcentration, breakFree, effectsOf, escapeParts, endEffect, shakeParts, shaken, startEffect, tick, turnKey, useUp } from '../durations.js';
 import { apart, FT, ground, overlapAt } from '../space.js';
 import { canSee, coverOf, hiddenFrom, sees } from '../sight.js';
 import { barriers, objectDef, theName } from '../walls.js';
@@ -349,6 +349,8 @@ export const handlers = {
       !enc.flags[`${f.id}:${e.id}`] || fail(`${e.name} has already used ${f.name} this turn.`);
     }
     if (act.gain?.action) !enc.flags[`surge:${e.id}`] || fail(`${f.name} can be used once a turn.`);
+    const bar = act.gain?.action && actBar(s, e);      // refused, not spent: the action it gives could not be taken (#2295)
+    !bar || fail(`${e.name} can't take an action or a Bonus Action: ${bar.name}.`);
     if (act.gain?.attacks && enc.budget.bonusAttacks) fail(`${e.name} already has those attacks to make.`);
     // A pool of healing (Lay On Hands): `amount` Hit Points from what is left, to a creature in
     // reach; and with `cure`, conditions to remove from it at the pool's cost each (`a.cure`, a list).

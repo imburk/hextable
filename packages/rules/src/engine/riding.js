@@ -2,6 +2,7 @@
 import { CONTENT } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { incapacitated, speedOf } from '../modifiers.js';
+import { actBar } from '../durations.js';
 import { current, fail, inFight, mountOf, steering, turnBudget, up } from './shared.js';
 import { tieOf } from './world.js';
 
@@ -17,6 +18,8 @@ export function mountAct(s, m, a, what, ev) {
   up(m) || fail(`${m.name} is down.`);
   const by = incapacitated(m);
   !by || fail(`${m.name} is ${by} and can't act.`);
+  const bar = actBar(s, m);      // Stinking Cloud (#2295): its turn is on its rider's, whose budget `barring` does not zero for it
+  !bar || fail(`${m.name} can't take an action or a Bonus Action: ${bar.name}.`);
   bud.action >= 1 || fail(`${m.name} has already used its action this turn.`);
   bud.action--;
   if (what === 'Dash') { bud.move += speedOf(s, m); bud.dashes = (bud.dashes | 0) + 1; } else if (what === 'Dodge') m.cond.dodging = {}; else m.cond.disengaged = {};
@@ -50,7 +53,7 @@ export function mountOwed(s, r) {
 export const MOUNT_ONCE_A_ROUND = true;
 // What a controlled mount has on its rider's turn (`budget.mount`): its Speed, and one action, for Dash, Disengage
 // or Dodge ("it has only three action options during that turn"). None if it is Incapacitated.
-export const mountBudget = (s, m) => ({ move: speedOf(s, m), action: incapacitated(m) ? 0 : 1, dashes: 0 });
+export const mountBudget = (s, m) => ({ move: speedOf(s, m), action: incapacitated(m) || actBar(s, m) ? 0 : 1, dashes: 0 });
 // One turn's worth a round for a mount, however many riders it has in the round (fix round 1, M1): a mount that has had
 // its turn this round, its own (its place in the order is behind the turn going on, so it has come: settleOrder keeps
 // that true) or on a rider's (`enc.rode`), gets nothing more this round. Mounted after that it carries its rider but

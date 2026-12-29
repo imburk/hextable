@@ -517,9 +517,9 @@ function boundaryRun(s, ev, e, kit, when) {
       else if (p.ends.on === 'save' && p.ends.at === when && p.target === e.id && !p.tally?.done) {
         const success = repeatSave(s, ev, fx, p, e, kit);      // a spell's repeated save is magical; another's source is not known
         if (p.ends.tally === undefined) {
-          // `whole` (#2295): "ending the spell on a success", for a spell that put more than the part on: the one save ends it all.
-          if (success && p.ends.whole === true) { endEffect(s, ev, fx, 'the saving throw succeeded'); break; }
-          if (success) endPart(s, ev, fx, p);
+          // `whole` (#2295): "ending the spell on a success", for a spell that put more than the part on: the one save ends everything on that creature. Another target's parts stand
+          // (an upcast Hideous Laughter), and the effect ends when nothing is left (`spent`), as with a tally.
+          if (success) for (const q of p.ends.whole === true ? fx.parts.filter((x) => x.target === p.target) : [p]) endPart(s, ev, fx, q);
         }
         else tallied(s, ev, fx, p, e, success);
       }
