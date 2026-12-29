@@ -95,7 +95,7 @@ test("a feature that spends a use on a reaction asks for an owned creature; one 
   const by = (id) => reactionsOf(w).find((r) => r.id === id);
   assert.equal(instruction(w, by("t-spend"), s), "ask");
   assert.equal(instruction(w, by("t-free"), s), "always");
-  assert.equal(instruction(w, by("opportunity-attack"), s), "always");
+  assert.equal(instruction(w, by("opportunity-attack"), s), "ask");   // #2288: this wizard holds Shield, a Reaction spell, so its Opportunity Attack asks
   const foe = structuredClone(w); delete foe.owner;
   assert.equal(instruction(foe, reactionsOf(foe).find((r) => r.id === "t-spend"), s), "never");
 });

@@ -496,3 +496,25 @@ test('the hand changes to the shape in use and back: each file counted once, and
   p.dispose();
   assert.deepEqual([m.entries.get('sword').users, m.entries.get('shield').users], [0, 0]);
 });
+
+// #2287 (DEBT T488, 1): the renderer's swap, as far as it goes without a browser: which hand holds the shape in use, and until when.
+test('the shape in use is in the swinging hand until the release, and the plain one after', () => {
+  const side = () => 'r', swing = { loose: 10.5 };
+  assert.equal(M.usedSide(swing, false, side), 'r');
+  assert.equal(M.letGo(swing, 10.4), false); assert.equal(M.usedSide(swing, false, side), 'r', 'still drawn');
+  assert.equal(M.letGo(swing, 10.5), true, 'at the release'); assert.equal(M.usedSide(swing, false, side), null);
+  assert.equal(M.letGo(swing, 10.6), false, 'the hands are set again once, not every frame');
+});
+
+test('a swing with no release keeps its shape; none is held by a phone or once the swing is over', () => {
+  const never = () => assert.fail('not asked'), swing = { loose: undefined };
+  assert.equal(M.letGo(swing, 1e9), false); assert.equal(M.usedSide(swing, false, () => 'l'), 'l', 'a flail, a whip');
+  assert.equal(M.usedSide(swing, true, never), null, 'a phone');
+  assert.equal(M.usedSide(null, false, never), null, 'broken off or undone: the swing is gone'); assert.equal(M.letGo(null, 1), false);
+});
+
+test('the plain shape serves the other hand, and the swinging one while the shape in use has not come', () => {
+  const both = (use) => (use ? 'drawn' : 'plain'), late = (use) => (use ? null : 'plain');
+  assert.equal(M.handShape('r', 'r', both), 'drawn'); assert.equal(M.handShape('l', 'r', both), 'plain');
+  assert.equal(M.handShape('r', null, both), 'plain'); assert.equal(M.handShape('r', 'r', late), 'plain');
+});
