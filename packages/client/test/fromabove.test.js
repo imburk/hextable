@@ -121,4 +121,8 @@ test('a look is fitted again left of a button only where it leaves something und
   assert.deepEqual(run((g, b) => b === cam && g.right > 324), { right: 324 });
   assert.deepEqual(asked, [384, 324]);
   assert.deepEqual(run((g, b) => b === cam, (a) => a.right === 384), { right: 384 }, 'what was had before stands');
+  // The zoom is at its end: left of the button only two of the three fit, so the look with all three stands, whether it was fitted (kept: 3) or the camera had them already (null).
+  const fewer = (first) => clearOfButtons({ rect, buttons: [cam], most: 3, fit: (a) => (a.right === 384 ? first : { right: a.right, kept: 2 }), covered: () => true });
+  assert.deepEqual(fewer({ right: 384, kept: 3 }), { right: 384, kept: 3 });
+  assert.equal(fewer(null), null);
 });

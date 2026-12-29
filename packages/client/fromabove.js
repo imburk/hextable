@@ -62,12 +62,14 @@ export function turnFoes(creatures, e, { dist, hostile, reach, most }) {
 }
 // A look that keeps what it shows out from under the buttons at the map's right edge. `fit(area)` gives a camera for that part of the map, or null (stay where it is, or nothing can be done); `covered(got, button)`
 // says whether, seen by `got` (null: the camera looked from), something shown lies under `button`. Then the look is fitted again left of the button; where that cannot be done, the look had before stands.
-export function clearOfButtons({ rect, buttons = [], fit, covered }) {
+// `most` is how many bodies the look is for: a narrower look that shows fewer of them than the one had (the zoom is at its end) is not taken either, since a foe under a button is seen in part and one left out is not seen.
+export function clearOfButtons({ rect, buttons = [], fit, covered, most = 0 }) {
   let area = rect, got = fit(area);
+  const shows = (g) => g?.kept ?? most;
   for (const b of [...buttons].sort((a, c) => c.left - a.left)) {
     if (!covered(got, b)) continue;
-    area = { ...area, right: Math.min(area.right, b.left - 6) };
-    got = fit(area) ?? got;
+    const less = { ...area, right: Math.min(area.right, b.left - 6) }, next = fit(less);
+    if (next && shows(next) >= shows(got)) { area = less; got = next; }
   }
   return got;
 }

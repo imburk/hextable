@@ -1189,7 +1189,7 @@ export class ThreeRenderer {
     const fit = (area) => fitCamera({ project, cam: start, bodies, rect: area, centre, zoom, near: coming ? usual : null });
     // #2306: `rect.clear`, the boxes of the buttons over the map's edge: nothing the look takes in is left under one.
     const under = (cam, b, box) => { const f = project(cam, b.x, b.y, b.z), h = project(cam, b.x, b.y + b.up, b.z); if (!f || !h) return false; const o = bodyBox({ x: f.x, y: f.y, head: h, r: b.pad }); return o.right > box.left && o.left < box.right && o.bottom > box.top && o.top < box.bottom; };
-    try { got = clearOfButtons({ rect, buttons: rect.clear, fit, covered: (g, box) => bodies.slice(0, g?.kept ?? bodies.length).some((b) => under(g?.cam ?? start, b, box)) }); }
+    try { got = clearOfButtons({ rect, buttons: rect.clear, fit, most: bodies.length, covered: (g, box) => bodies.slice(0, g?.kept ?? bodies.length).some((b) => under(g?.cam ?? start, b, box)) }); }
     finally { this.#camera(); }       // the picking reads the lens as the camera left it: put it back
     if (!got) return false;
     const g = got.cam; this.look = { x: g.x, z: g.z };
