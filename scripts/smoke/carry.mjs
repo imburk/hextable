@@ -49,9 +49,8 @@ export default async function carry(browser, url) {
         if (!/48 of 48 pieces, 96 of 96 KB/.test(await one.textContent('#mc-room'))) throw new Error(await one.textContent('#mc-room'));
         await choose(one, '#mc-pack-choose', json('sample.json', pack));
         await waitShown(one, '#mc-pieces');
-        await one.tap('button[aria-label="Add Jaw"]'); await says(one, 'Add Call Jaw first');
-        await one.tap('button[aria-label="Add Call Jaw"]'); await says(one, 'Call Jaw was added');
-        await one.tap('button[aria-label="Add Jaw"]'); await says(one, 'Jaw was added');
+        await one.tap('button[aria-label="Add Jaw"]'); await says(one, 'Jaw comes with Call Jaw');
+        await one.tap('button[aria-label="Add Call Jaw"]'); await says(one, 'Call Jaw was added, with Jaw');
         await one.tap(`button[aria-label="Add ${dart.name}"]`); await says(one, 'was added');
         await one.tap('button[aria-label="Add Stranger"]'); await says(one, 'Stranger was not added: not part of this character');
         await one.tap('button[aria-label="Add Loose"]'); await says(one, 'Loose was not added: that belongs in a table pack, ask the DM to add it');

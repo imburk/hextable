@@ -1428,8 +1428,9 @@ An adventure module presets `characters`, `level` and `takeaway` and offers its 
 - **Where.** My characters: a character whose sheet names homebrew, or whose file carries some, has a **Homebrew** button. It shows what the file carries (with
   **Take off**), the room left, and the pieces of a pack file the player chooses, each with **Add**. The pack file is read on the device and not kept.
 - **No rules of its own.** `attachPiece` (`mycharacters.js`) asks `parseCharacterFile` for the shape and the size guard and `gateBundle` (`compat.js`) whether
-  the piece may be carried. A monster nothing carried summons or takes the form of gets "that belongs in a table pack, ask the DM to add it"; a companion whose
-  spell is not added yet is told to add that first. Taking a piece off takes what only it brought.
+  the piece may be carried. A monster nothing carried summons or takes the form of gets "that belongs in a table pack, ask the DM to add it".
+- **Pieces that need each other** are added in one step (the piece and the pieces of that pack it names, judged together), and taking one off takes the pieces
+  that name it and what only they brought, and says which. A subclass or species does not get through the gate yet (DEBT T522).
 - **The sheet must already name the piece.** Nothing here writes a piece onto a sheet (DEBT T521).
 - **A file that names homebrew and carries none** (a send-off from a table with its own pack) is now kept, to be offered or added to; before, My characters
   could not read it, for this device's rules do not hold the piece.

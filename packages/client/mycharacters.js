@@ -197,7 +197,17 @@ export function duplicateFile(list, cid, mk = newCid) {
 // `parseCharacterFile`'s, and whether a piece may be carried is `gateBundle`'s. Each gives a new file and never changes the one it was given.
 const KIND_WORDS = { spells: 'spell', items: 'magic item', weapons: 'weapon', armour: 'armor', feats: 'feat', subclasses: 'subclass', species: 'species', companions: 'companion' };
 const listOf = (x) => (Array.isArray(x) ? x : []);
-const mentions = (entry, id) => JSON.stringify(entry).includes(`"${id}"`);
+// The other ids a piece names, its own words aside. Walked without recursion: a pack file is not trusted, and may be nested past the stack.
+function refsIn(entry) {
+  const out = new Set(), stack = [entry];
+  while (stack.length) {
+    const v = stack.pop();
+    if (typeof v === 'string') out.add(v);
+    else if (v !== null && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['text', 'name', 'manual', 'source'].includes(k)) stack.push(x);
+  }
+  out.delete(entry.id);
+  return out;
+}
 const carried = (file) => Object.keys(CARRY_KINDS).flatMap((k) => listOf(file.homebrew?.bundle?.[k]).map((e) => ({ section: k, kind: KIND_WORDS[k], id: e.id, name: isName(e.name) ? e.name : e.id })));
 export const carriedPieces = carried;
 export function roomLeft(file) {
@@ -214,7 +224,7 @@ export function readPack(text) {
   for (const [key, list] of Object.entries(o)) {
     if (['format', 'v', 'pack'].includes(key) || !Array.isArray(list)) continue;
     const section = key === 'monsters' ? 'companions' : key;                      // a monster can only be carried as a companion
-    for (const entry of list) if (isObj(entry) && typeof entry.id === 'string') pieces.push({ section, kind: key === 'monsters' ? 'creature' : KIND_WORDS[section] ?? 'table rule', id: entry.id, name: isName(entry.name) ? entry.name : entry.id.slice(0, 60), entry });
+    for (const entry of list) if (isObj(entry) && typeof entry.id === 'string') pieces.push({ section, kind: key === 'monsters' ? 'creature' : Object.hasOwn(KIND_WORDS, section) ? KIND_WORDS[section] : 'table rule', id: entry.id, name: isName(entry.name) ? entry.name : entry.id.slice(0, 60), entry });
     if (pieces.length > HOMEBREW_LIMITS.entries) return no(`That pack holds more than ${HOMEBREW_LIMITS.entries} pieces.`);
   }
   return { ok: true, pack: { id: o.pack.id, name: isName(o.pack.name) ? o.pack.name : o.pack.id.slice(0, 60) }, pieces };
@@ -222,47 +232,61 @@ export function readPack(text) {
 // The ids of a pack's pieces that are this character's: named by the sheet, or by a piece that is. For the order of the list and a hint; the gate decides.
 export function ownIds(file, pieces) {
   let named = []; try { named = namedBy(file.sheet); } catch { /* none */ }
-  const mine = new Set(named.map((x) => x.id)), all = [...pieces, ...listOf(Object.values(file.homebrew?.bundle ?? {}).flat()).map((entry) => ({ id: entry.id, entry }))];
-  for (let more = true; more;) {
-    more = false;
-    for (const p of pieces) if (!mine.has(p.id) && all.some((q) => q.id !== p.id && mine.has(q.id) && mentions(q.entry, p.id))) { mine.add(p.id); more = true; }
-  }
+  const mine = new Set(named.map((x) => x.id));
+  const refs = new Map([...pieces.map((p) => p.entry), ...Object.values(file.homebrew?.bundle ?? {}).flat()].map((e) => [e.id, refsIn(e)]));
+  const byId = new Set(pieces.map((p) => p.id)), queue = [...refs.keys()].filter((id) => mine.has(id));
+  while (queue.length) for (const id of refs.get(queue.pop()) ?? []) if (byId.has(id) && !mine.has(id)) { mine.add(id); queue.push(id); }
   return mine;
 }
-// Adds one piece of a read pack to the file's bundle and lists it in what the file needs. { ok, file } or { ok: false, error } (a sentence).
+// Adds one piece of a read pack to the file's bundle, with the pieces of that pack it names (a subclass and the spells it grants are judged together, or neither
+// passes), and lists them in what the file needs. { ok, file, added: [the names that came with it] } or { ok: false, error } (a sentence).
 export function attachPiece(file, read, id) {
   const piece = read.pieces.find((p) => p.id === id), no = (why) => ({ ok: false, error: `${piece?.name ?? 'That piece'} was not added: ${why}.` });
   if (!piece) return no('it is not in that pack');
   if (!Object.hasOwn(CARRY_KINDS, piece.section)) return no(TABLE_PACK_ONLY);
-  if (carried(file).some((p) => p.id === id)) return no('the character already carries it');
+  const have = new Set(carried(file).map((p) => p.id));
+  if (have.has(id)) return no('the character already carries it');
   try {
-    const bundle = file.homebrew?.bundle ?? {}, needs = file.needs?.homebrew ?? [];
-    const need = needs.find((x) => x.id === id) ?? { id, pack: read.pack.id, hash: entryHash(piece.entry) };
-    const next = structuredClone({ ...file, homebrew: { bundle: { ...bundle, [piece.section]: [...listOf(bundle[piece.section]), piece.entry] } }, needs: { packs: file.needs?.packs ?? [], homebrew: [...needs.filter((x) => x.id !== id), need] } });
+    const byId = new Map(read.pieces.map((p) => [p.id, p])), group = [piece], taken = new Set([id]);
+    for (const p of group) for (const x of refsIn(p.entry)) {
+      const q = byId.get(x);
+      if (q && !taken.has(x) && !have.has(x) && Object.hasOwn(CARRY_KINDS, q.section)) { taken.add(x); group.push(q); }
+    }
+    const bundle = { ...file.homebrew?.bundle }, needs = file.needs?.homebrew ?? [];
+    for (const p of group) bundle[p.section] = [...listOf(bundle[p.section]), p.entry];
+    const listed = group.map((p) => needs.find((x) => x.id === p.id) ?? { id: p.id, pack: read.pack.id, hash: entryHash(p.entry) });
+    const next = structuredClone({ ...file, homebrew: { bundle }, needs: { packs: file.needs?.packs ?? [], homebrew: [...needs.filter((x) => !taken.has(x.id)), ...listed] } });
     const whole = parseCharacterFile(JSON.stringify(next));
     if (!whole.ok) return { ok: false, error: `${piece.name} was not added. ${whole.problems[0]}` };
-    const judged = gateBundle(next).find((p) => p.id === id);
-    if (judged?.ok) return { ok: true, file: next };
-    if (piece.section === 'companions' && judged?.why === NOT_THIS_CHARACTERS) {
-      const first = read.pieces.find((p) => p.id !== id && ownIds(file, read.pieces).has(p.id) && mentions(p.entry, id));
-      return first ? { ok: false, error: `Add ${first.name} first, then ${piece.name}.` } : no(TABLE_PACK_ONLY);
-    }
-    return no(judged?.why ?? 'it cannot be carried');
+    const judged = new Map(gateBundle(next).map((p) => [p.id, p]));
+    const bad = group.find((p) => !judged.get(p.id)?.ok);
+    if (!bad) return { ok: true, file: next, added: group.slice(1).map((p) => p.name) };
+    const why = judged.get(bad.id)?.why;
+    if (bad !== piece) return no(`it needs ${bad.name}, and ${why ?? 'that cannot be carried'}`);
+    if (why !== NOT_THIS_CHARACTERS) return no(why ?? 'it cannot be carried');
+    const own = ownIds(file, read.pieces), first = read.pieces.find((p) => p.id !== id && !have.has(p.id) && own.has(p.id) && refsIn(p.entry).has(id));
+    if (first) return { ok: false, error: `${piece.name} comes with ${first.name}. Add ${first.name} to add both.` };
+    return no(piece.section === 'companions' ? TABLE_PACK_ONLY : why);
   } catch { return no('it cannot be read'); }
 }
-// Takes one piece out, and with it any that was only there because of it. What the sheet itself names stays listed in what the file needs.
+// Takes one piece out, with every piece that names it (it cannot be let in without it) and any that was only there because of those. What the sheet itself names
+// stays listed in what the file needs. { ok, file, gone: [ids], also: [the names taken besides it] } or { ok: false, error }.
 export function detachPiece(file, id) {
-  if (!carried(file).some((p) => p.id === id)) return { ok: false, error: 'The character does not carry that.' };
+  const had = carried(file);
+  if (!had.some((p) => p.id === id)) return { ok: false, error: 'The character does not carry that.' };
   const next = structuredClone(file), bundle = next.homebrew.bundle, gone = new Set();
   const drop = (ids) => { for (const k of Object.keys(bundle)) { bundle[k] = bundle[k].filter((e) => !ids.includes(e.id)); if (!bundle[k].length) delete bundle[k]; } ids.forEach((x) => gone.add(x)); };
-  const stray = () => gateBundle(next).filter((p) => p.why === NOT_THIS_CHARACTERS).map((p) => p.id);
-  const before = new Set(stray());
-  drop([id]);
-  drop(stray().filter((x) => !before.has(x)));
+  const failing = () => gateBundle(next).filter((p) => !p.ok).map((p) => p.id);
+  const before = new Set(failing());
+  for (let more = [id]; more.length;) {
+    drop(more);
+    const naming = Object.values(bundle).flat().filter((e) => [...refsIn(e)].some((x) => gone.has(x))).map((e) => e.id);
+    more = [...new Set([...naming, ...failing().filter((x) => !before.has(x))])].filter((x) => !gone.has(x));
+  }
   const named = new Set(namedBy(next.sheet).map((x) => x.id));
   next.needs.homebrew = next.needs.homebrew.filter((x) => !gone.has(x.id) || named.has(x.id));
   if (!Object.keys(bundle).length) delete next.homebrew;
-  return { ok: true, file: next, gone: [...gone] };
+  return { ok: true, file: next, gone: [...gone], also: had.filter((p) => p.id !== id && gone.has(p.id)).map((p) => p.name) };
 }
 // The two as operations on the saved list, for `changeList`.
 const onFile = (list, cid, op) => {
@@ -466,14 +490,15 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
     const bar = startBar(el, { backId: 'mc-hb-back', titleId: 'mc-title', onBack: () => { const cid = carry.cid; carry = null; say(''); $(`mc-hb-${cid}`)?.focus({ preventScroll: false }); } });
     bar.show([chooser ? 'Bring a character' : ROOT, 'Characters', `Homebrew of ${f.sheet.name}`]);
     const room = roomLeft(f), have = carried(f), read = carry.read, scroll = panel.scrollTop;       // the list keeps its place; the answer is pinned in view at the foot
-    const act = (op, done) => { if (commit(op)) { msg = done; notes = []; } drawParty(); drawManager(); };
+    const act = (op, done) => { let got; if (commit((l) => (got = op(l)))) { msg = done(got); notes = []; } drawParty(); drawManager(); };
+    const withThem = (names) => (names.length ? `, with ${names.join(' and ')}` : '');
     const item = (p, tag, button) => el('li', { class: 'mc-piece', 'data-id': p.id }, el('span', {}, el('strong', { text: p.name }), el('small', { class: 'note', text: tag ? `${p.kind}, ${tag}` : p.kind })), button);
     const own = read ? ownIds(f, read.pieces) : new Set();
     panel.replaceChildren(...[bar.bar,
       el('p', { class: 'note', text: 'Homebrew is made-up rules, such as a new spell or a companion. A character file can bring its own to a table. The DM reads each piece and chooses whether to allow it.' }),
       el('p', { id: 'mc-room', text: `Room left: ${room.pieces} of ${room.most} pieces, ${room.kb} of ${room.mostKb} KB.` }),
       el('h3', { text: 'In this character file' }),
-      have.length ? el('ul', { class: 'mc-list', id: 'mc-carried' }, ...have.map((p) => item(p, '', el('button', { type: 'button', class: 'quiet', 'aria-label': `Take off ${p.name}`, text: 'Take off', onclick: () => act((l) => detachFrom(l, f.cid, p.id), `${p.name} was taken off.`) }))))
+      have.length ? el('ul', { class: 'mc-list', id: 'mc-carried' }, ...have.map((p) => item(p, '', el('button', { type: 'button', class: 'quiet', 'aria-label': `Take off ${p.name}`, text: 'Take off', onclick: () => act((l) => detachFrom(l, f.cid, p.id), (r) => `${p.name} was taken off${withThem(r.also)}.`) }))))
         : el('p', { class: 'note', text: 'Nothing yet.' }),
       el('h3', { text: 'Add from a pack file' }),
       el('p', { class: 'note', text: 'A pack file holds homebrew. Ask your DM, or whoever made it, for the file. Only pieces this character already uses can be added.' }),
@@ -481,7 +506,7 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
       read ? el('p', { class: 'note', text: `${read.pack.name}:` }) : null,
       read ? el('ul', { class: 'mc-list', id: 'mc-pieces' }, ...[...read.pieces].sort((a, b) => own.has(b.id) - own.has(a.id)).map((p) => {
         const added = have.some((x) => x.id === p.id);
-        return item(p, own.has(p.id) ? 'used by this character' : '', el('button', { type: 'button', 'aria-label': `Add ${p.name}`, text: added ? 'Added' : 'Add', disabled: added, onclick: () => act((l) => attachTo(l, f.cid, read, p.id), `${p.name} was added.`) }));
+        return item(p, own.has(p.id) ? 'used by this character' : '', el('button', { type: 'button', 'aria-label': `Add ${p.name}`, text: added ? 'Added' : 'Add', disabled: added, onclick: () => act((l) => attachTo(l, f.cid, read, p.id), (r) => `${p.name} was added${withThem(r.added)}.`) }));
       })) : null,
       el('div', { id: 'mc-msg', class: 'mc-pinned', role: 'status', 'aria-live': 'polite' }, msg ? el('p', { text: msg }) : null)].filter(Boolean));
     panel.scrollTop = scroll;
