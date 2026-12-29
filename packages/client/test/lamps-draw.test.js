@@ -1,4 +1,4 @@
-// Dancing Lights drawn (#2300): the orb hangs over head height and is wide enough to read on a phone, stands aside of a creature that shares its space, and the sheet of triangles stays small.
+// Dancing Lights drawn (#2300): the orb hangs over its space and is wide enough to read on a phone, stands aside of a creature that shares its space, and the sheet of triangles stays small.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, cpSync, writeFileSync } from 'node:fs';
@@ -24,10 +24,10 @@ function hung(s) {
 }
 const span = (list, k) => [Math.min(...list.map((v) => v[k])), Math.max(...list.map((v) => v[k]))];
 
-test('an orb is over head height, more than a third of a hex wide, and a few hundred triangles at most', () => {
+test('an orb hangs over its space, more than a third of a hex wide, and a few hundred triangles at most', () => {
   const { out, triangles } = hung(scene(false)), [x0, x1] = span(out, 'x'), [y0, y1] = span(out, 'y');
   assert.ok(x1 - x0 >= 1.1, `width ${x1 - x0}`);
-  assert.ok((y0 + y1) / 2 - B.stand(map, { q: 0, r: 0 }).y >= 6 * B.UNIT, `middle ${(y0 + y1) / 2}`);
+  assert.ok((y0 + y1) / 2 - B.stand(map, { q: 0, r: 0 }).y >= 3.5 * B.UNIT, `middle ${(y0 + y1) / 2}`);
   assert.ok(Math.abs((x0 + x1) / 2) < 1e-6, 'over the middle of an empty space');
   assert.ok(triangles < 200, `${triangles} triangles`);
 });

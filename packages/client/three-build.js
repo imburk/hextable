@@ -1344,10 +1344,10 @@ function outerSides(b, G, h, have) {
   }
   return [...out];
 }
-// A hung light (Dancing Lights, #2295, #2300): a glowing orb a little over a Medium creature's head, or the one taller, see-through form, over a gold ring on its space. It is read on a phone at the usual zoom and on
+// A hung light (Dancing Lights, #2295, #2300): a glowing orb over its space, or the one taller, see-through form, over a gold ring on its space. It is read on a phone at the usual zoom and on
 // light and dark floors: a pale core, an amber shell round it and a faint halo, and under it the ring with a dark edge inside. Where a creature stands in the space (`lampShared`) the orb or the form hangs toward
 // the space's edge, so that seen from above it does not cover the creature; the ring stays on the space. Unlit and blended (render-three.js `mist`), so the colours are as they are given.
-export const LAMP_FT = 7;       // the orb's middle over the floor, in feet
+export const LAMP_FT = 4;       // the orb's middle over the floor, in feet: higher, and on a tilted view it reads as a light over the space behind (lampaim.js `orbTap` takes a finger on it)
 const LAMP_ASIDE = 0.62;       // drawing units off the middle of a shared space (a hex's side is 1 from it)
 export const lampShared = (s, p) => Object.values(s.entities ?? {}).some((e) => !e.dead && e.pos && e.pos.q === p.q && e.pos.r === p.r);
 function lampOrb(b, G, map, p, form, shared) {

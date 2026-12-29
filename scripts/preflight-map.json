@@ -2384,5 +2384,21 @@
       "popout"
     ],
     "why": "#2278, #2279: the pop-out windows draw tracker.js, logview.js and dice.js in pages of their own, which may load nothing of the game (popout.test.js follows their imports); the popout smoke pass opens them from their buttons, solo and at a table"
+  },
+  {
+    "when": [
+      "packages/client/lampaim.js",
+      "packages/client/passtap.js",
+      "scripts/smoke/lights.mjs"
+    ],
+    "tests": [
+      "packages/client/test/lampaim.test.js",
+      "packages/client/test/lamps-draw.test.js",
+      "packages/client/test/passtap.test.js"
+    ],
+    "smoke": [
+      "cast-aims"
+    ],
+    "why": "#2300: scripts/smoke/lights.mjs (run with cast-aims) drives the Dancing Lights aim, the tap that closes the sheet and the tap on a drawn orb"
   }
 ]

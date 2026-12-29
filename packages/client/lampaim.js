@@ -26,6 +26,18 @@ export function moveTap(map, list, held, hex) {
   }
   return { list: list.map((p) => (p.n === held ? { n: p.n, ...to } : p)), held: null };
 }
+// #2300: an orb hangs over its space, so on a tilted view it is drawn partly over the space behind. While none is picked up, a finger on a drawn orb (and on no light's own space) is that light's. `screen` gives
+// where a light of the state is drawn, { x, y } or null; `at` is the tap in the same pixels. Returns the space the tap means.
+export const ORB_PX = 34;
+export function orbTap(S, effect, list, held, hex, at, screen) {
+  if ((held !== null && held !== undefined) || !at || list.some((p) => same(p, hex))) return hex;
+  let best = null, near = ORB_PX;
+  ((S?.effects ?? []).find((x) => x.id === effect)?.lamps?.list ?? []).forEach((p, i) => {
+    const s = screen(p), d = s ? Math.hypot(s.x - at[0], s.y - at[1]) : Infinity;
+    if (d < near) { best = p.n ?? i + 1; near = d; }
+  });
+  return list.find((p) => p.n === best) ?? hex;
+}
 // The lights that moved, as the `again` action carries them.
 export const movedPoints = (was, list) => list.filter((p) => !was.some((w) => w.n === p.n && same(w, p))).map((p) => ({ light: p.n, q: p.q, r: p.r }));
 export const lampAct = (actor, effect, points) => ({ type: 'again', actor, effect, points });
