@@ -43,9 +43,9 @@ export function planLamps(s, e, sp, a, ctx, range) {
   return { step, form, list };
 }
 
-export function hangLamps(fx, sp, plan) {
+export function hangLamps(s, fx, sp, plan) {
   const again = sp.def.again;
-  fx.lamps = { list: plan.list, dim: plan.step.dim, apart: plan.step.apart, range: sp.range, ...(again?.lights ? { move: again.lights } : {}), ...(plan.form ? { form: true } : {}) };
+  fx.lamps = { map: s.map.id, list: plan.list, dim: plan.step.dim, apart: plan.step.apart, range: sp.range, ...(again?.lights ? { move: again.lights } : {}), ...(plan.form ? { form: true } : {}) };
 }
 
 // `{ type: 'again', actor, effect, points: [{ light, q, r }] }`: a Bonus Action. `light` is the light's number, from 1; one not named stays where it is. Each goes up to `move` feet, to a place within range.
@@ -74,6 +74,8 @@ export function againLamps(s, a, ctx, ev, e, fx, sp) {
 export function settleLamps(s, ev) {
   for (const fx of [...effectsOf(s)]) {
     const L = fx.lamps, e = L && s.entities[fx.source];
+    if (!L) continue;
+    if (L.map !== s.map.id) { endEffect(s, ev, fx, 'the party moved on'); continue; }      // the lights stayed behind: their places are of another map
     if (!e?.pos || e.melded) continue;
     const kept = L.list.filter((p) => !(reach(s, e, p) > L.range));
     if (kept.length === L.list.length) continue;

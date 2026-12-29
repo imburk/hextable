@@ -2218,7 +2218,7 @@ function castSpell(s, a, ctx, ev, item) {
     if (fx && (fx.zone || fx.terrain)) { const floors = unsentFloors(s, fx); if (floors.length) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: unsentFloorsText(sp.name, floors) }); }
     if (plan && fx) raiseWall(s, e, sp, fx, plan, ev);
     if (portal && fx) layPortal(s, e, portal, fx, st.dc);
-    if (lamps && fx) hangLamps(fx, sp, lamps);
+    if (lamps && fx) hangLamps(s, fx, sp, lamps);
     if (glyph && fx) inscribe(s, e, sp, glyph, fx, { slot: Math.max(slot, sp.level), dc: st.dc, type: a.choice }, ev);
     const before = ev.length;
     const shared = sp.aim === 'area' || (hit.length > 1 && !sp.repeat) ? sharedRolls(s, steps, !!evo.overchannel, sp.aim !== 'area') : null;

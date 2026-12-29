@@ -4571,5 +4571,5 @@ SRD 5.2.1, "Dancing Lights". State version 41 (a lasting effect may hold `lamps`
 - **Light.** Dim Light `dim` feet round each, under `los` and `light` as any light.
 - **Players** are sent `effects[].lamps` (`{ list: [{ n, q, r, z }], dim, form? }`): the party's own all, another's only where the place is sent (`twin-lamps.test.js`).
 - **Client** (`client/lampaim.js`). Cast: a tap per light (again takes it off), then the die. Move: tap a light, then where it goes (with none picked up the nearest goes), then the die.
-- A light that lies on a place the party leaves stays there, as laid ground does.
+- When the map in play changes, the spell ends ("the party moved on").
 

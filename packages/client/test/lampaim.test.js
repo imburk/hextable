@@ -1,7 +1,16 @@
 // Aiming Dancing Lights (#2295): taps put lights down and take them off; on a later turn a light is picked up and set down.
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { hangTap, moveTap, movedPoints } from '../lampaim.js';
+import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'lampaim-'));
+cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
+cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
+after(() => rmSync(tmp, { recursive: true, force: true }));
+const { hangTap, moveTap, movedPoints } = await import(pathToFileURL(join(tmp, 'lampaim.js')).href);
 
 test('a tap puts a light down, the same again takes it off, and five is one too many', () => {
   let p = hangTap([], { q: 1, r: 0 }, 4).points;
