@@ -465,14 +465,13 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
   function drawCarry(f) {
     const bar = startBar(el, { backId: 'mc-hb-back', titleId: 'mc-title', onBack: () => { const cid = carry.cid; carry = null; say(''); $(`mc-hb-${cid}`)?.focus({ preventScroll: false }); } });
     bar.show([chooser ? 'Bring a character' : ROOT, 'Characters', `Homebrew of ${f.sheet.name}`]);
-    const room = roomLeft(f), have = carried(f), read = carry.read, scroll = panel.scrollTop;
+    const room = roomLeft(f), have = carried(f), read = carry.read, scroll = panel.scrollTop;       // the list keeps its place; the answer is pinned in view at the foot
     const act = (op, done) => { if (commit(op)) { msg = done; notes = []; } drawParty(); drawManager(); };
     const item = (p, tag, button) => el('li', { class: 'mc-piece', 'data-id': p.id }, el('span', {}, el('strong', { text: p.name }), el('small', { class: 'note', text: tag ? `${p.kind}, ${tag}` : p.kind })), button);
     const own = read ? ownIds(f, read.pieces) : new Set();
     panel.replaceChildren(...[bar.bar,
       el('p', { class: 'note', text: 'Homebrew is made-up rules, such as a new spell or a companion. A character file can bring its own to a table. The DM reads each piece and chooses whether to allow it.' }),
       el('p', { id: 'mc-room', text: `Room left: ${room.pieces} of ${room.most} pieces, ${room.kb} of ${room.mostKb} KB.` }),
-      el('div', { id: 'mc-msg', role: 'status', 'aria-live': 'polite' }, msg ? el('p', { text: msg }) : null),
       el('h3', { text: 'In this character file' }),
       have.length ? el('ul', { class: 'mc-list', id: 'mc-carried' }, ...have.map((p) => item(p, '', el('button', { type: 'button', class: 'quiet', 'aria-label': `Take off ${p.name}`, text: 'Take off', onclick: () => act((l) => detachFrom(l, f.cid, p.id), `${p.name} was taken off.`) }))))
         : el('p', { class: 'note', text: 'Nothing yet.' }),
@@ -483,9 +482,9 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
       read ? el('ul', { class: 'mc-list', id: 'mc-pieces' }, ...[...read.pieces].sort((a, b) => own.has(b.id) - own.has(a.id)).map((p) => {
         const added = have.some((x) => x.id === p.id);
         return item(p, own.has(p.id) ? 'used by this character' : '', el('button', { type: 'button', 'aria-label': `Add ${p.name}`, text: added ? 'Added' : 'Add', disabled: added, onclick: () => act((l) => attachTo(l, f.cid, read, p.id), `${p.name} was added.`) }));
-      })) : null].filter(Boolean));
+      })) : null,
+      el('div', { id: 'mc-msg', class: 'mc-pinned', role: 'status', 'aria-live': 'polite' }, msg ? el('p', { text: msg }) : null)].filter(Boolean));
     panel.scrollTop = scroll;
-    if (msg) $('mc-msg').scrollIntoView({ block: 'nearest' });
   }
   // Bring a character, route three (#783): read a Fantasy Grounds file on this device with the importer and its review; on confirm the sheet is kept here and offered.
   const FG = initImport({ act: () => {}, toast, getState: () => null, getSelected: () => null, id: 'fgi-bring' });

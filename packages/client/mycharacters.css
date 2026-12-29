@@ -22,3 +22,4 @@
 .mc-piece { display: flex; gap: 8px; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; min-width: 0; overflow-wrap: anywhere; }
 .mc-piece > span { min-width: 0; } .mc-piece small { display: block; } .mc-piece > button { min-height: 44px; min-width: 88px; flex: 0 0 auto; }
 #mc-pack-choose { min-height: 44px; }
+#mc-msg.mc-pinned { position: sticky; bottom: 0; background: var(--panel-2); padding: 8px; }
