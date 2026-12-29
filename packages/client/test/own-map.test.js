@@ -90,3 +90,17 @@ test('Continue, and a copy of a saved game, never load a starting map over it', 
   for (const line of [solo, copy]) assert.doesNotMatch(line, /lobbyChoice/);
   assert.match(solo, /else if \(!mapRefused\(false\)\) newSolo\(key\)/, 'a new game still asks about the chosen map');
 });
+
+// #2303 review: a solo party may be up to six, so the room on the map is checked for the party that will play.
+test('the room for the party is checked for as many heroes as will play', () => {
+  const five = JSON.parse(saved(own()));
+  five.map.levels[0].tiles = tiles(5);
+  const s = store(JSON.stringify(five));
+  assert.equal(workshopMap(s).problem, null, 'four fit: a hosted table begins with four');
+  assert.equal(workshopMap(s, 5).problem, null);
+  assert.match(workshopMap(s, 6).problem, /no room for the party/);
+  const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(app, /ownMap: \(size\) => workshopMap\(undefined, size\)/);
+  assert.match(app, /TC\.lobbyProblem\(hosted, hosted \? undefined : MC\.party\(\)\.party\?\.length\)/, 'a new solo game asks for its own party');
+});
+

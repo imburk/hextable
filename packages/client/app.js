@@ -4469,7 +4469,7 @@ $('adv-chip').onclick = () => {
   requestAnimationFrame(() => requestAnimationFrame(() => ADV.back()));       // after the menu's own scroll to the section
 };
 const SC = initScenes({ act, toast, transport: () => T, state: () => S, isDM, startFight: () => { if (S.encounter) return; setMode({ kind: 'encounter' }); toast('Tap where the fight is: an open scene ends when it starts.', true); } });
-const TC = initTableControls({ act, getState: () => S, isDM, toast, busy: () => TL.pace === 'wait' && TL.busy(), onStill: (cb) => { TL.whenIdle().then(cb); }, isSolo: () => !!T?.solo, ownMap: () => workshopMap(), ownKey: WORKSHOP_KEY });       // #2012: a table rule chosen while the monsters' beats play is held, not dropped, and sent when the timeline is still
+const TC = initTableControls({ act, getState: () => S, isDM, toast, busy: () => TL.pace === 'wait' && TL.busy(), onStill: (cb) => { TL.whenIdle().then(cb); }, isSolo: () => !!T?.solo, ownMap: (size) => workshopMap(undefined, size), ownKey: WORKSHOP_KEY });       // #2012: a table rule chosen while the monsters' beats play is held, not dropped, and sent when the timeline is still
 const RP = initReactionPrompt({ act, state: () => shownState(S), isDM, undo: () => T?.undo?.(),
   bring: (id, px) => { rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // #1824: on a phone the creature a question speaks of is brought into the map above its card
   hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });       // #1824: a toast left from the aim does not stand over a question; #2026: `undo` is the desk bar's Undo, the one control left while a question waits
@@ -4985,7 +4985,7 @@ function leaveWorkshop() {
   $('start-map').focus({ preventScroll: true }); where.scrollIntoView?.({ block: 'nearest' });
 }
 // #2304: a chosen map that cannot go is said, and nothing starts.
-const mapRefused = (hosted) => { const why = TC.lobbyProblem(hosted); if (why) $('lobby-msg').textContent = why; return !!why; };
+const mapRefused = (hosted) => { const why = TC.lobbyProblem(hosted, hosted ? undefined : MC.party().party?.length); if (why) $('lobby-msg').textContent = why; return !!why; };
 // A new, opened or stock map takes the place of the one being made.
 const newMapFrom = (btn, map) => (hasSoloGame(WORKSHOP_KEY) ? twoTap(btn, 'Tap again to replace your map', '', () => workshop(map)) : workshop(map));
 ED.onDone = () => (T?.saveKey === WORKSHOP_KEY ? leaveWorkshop() : ED.stop());

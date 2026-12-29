@@ -406,9 +406,9 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
     },
     refreshOwn,
     // Why the chosen map cannot go (a hosted table has a size limit too), or ''. Asked before a game is started on it.
-    lobbyProblem: (hosted) => {
+    lobbyProblem: (hosted, size) => {       // `size`: the heroes that will play; a hosted table begins with four (workshopMap's own default)
       if ($('lobby-map').value !== OWN_MAP) return '';
-      const w = ownMap();
+      const w = ownMap(size);
       if (!w) return 'Your map is no longer on this device. Choose another starting map.';
       return w.problem || (hosted && w.tooBig) ? ownMapNote(w) : '';
     },
