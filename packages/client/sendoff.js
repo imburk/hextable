@@ -5,9 +5,13 @@ import { fileName, loadList, parseFile, saveList, addFile, removeFile } from './
 
 const COINS = ['pp', 'gp', 'ep', 'sp', 'cp'];
 export const coinWords = (coins) => COINS.filter((k) => coins?.[k]).map((k) => `${coins[k].toLocaleString('en')} ${k.toUpperCase()}`).join(', ') || 'none';
+// The time the DM has left to answer, as said beside a send-off.
+export const leftWords = (seconds) => (seconds > 0 ? `${seconds} s left` : 'time is up, the rule stands');
+export const UNDO_WORDS = 'Once they confirm, earlier steps can no longer be undone.';
 // What the player takes and leaves, as [label, text] lines, from the server's preview.
 export function takeLines(take) {
   const lines = [['Level', `${take.level}${take.level < take.reached ? ` (the levels gained here, up to ${take.reached}, stay)` : take.reached > take.from ? ` (up from ${take.from})` : ''}`], ['Coins', coinWords(take.coins)]];
+  if (take.spells?.length) lines.push(['Spells learned here', take.spells.join(', ')]);
   if (take.takes.length) lines.push(['Gained here, going with you', take.takes.join(', ')]);
   const stays = [...take.stays, ...(take.stayCoins ? [coinWords(take.stayCoins)] : [])];
   if (stays.length) lines.push(['Gained here, staying', stays.join(', ')]);
@@ -119,6 +123,23 @@ export function initSendOff({ getT, getState, leave, toast, twoTap }) {
   // ---------- the DM ----------
   const rowOf = (id) => getT()?.lobby?.takes?.find((t) => t.userId === id);
   const who = (t) => `${t.player} takes ${t.name} home`;
+  // The countdown. Only the words of the `data-so-left` places change, so no list is drawn again under a finger, and they are hidden from a screen reader, which would read each second out.
+  const ends = new Map();      // userId -> when the DM's wait runs out
+  let clock = null;
+  const secondsLeft = (id) => Math.max(0, Math.ceil(((ends.get(id) ?? 0) - Date.now()) / 1000));
+  const stopClock = () => { clearInterval(clock); clock = null; };
+  function tick() {
+    for (const n of document.querySelectorAll?.('[data-so-left]') ?? []) {
+      const words = ` (${leftWords(secondsLeft(n.getAttribute('data-so-left')))})`;
+      if (n.textContent !== words) n.textContent = words;
+    }
+    if (![...ends.keys()].some((id) => secondsLeft(id))) stopClock();
+  }
+  // "Let them take it": the answer with the ticks as the table's rule sets them.
+  function letTake(userId) {
+    const t = rowOf(userId);
+    if (t && !t.answered) getT().takeResult({ userId, seen: t.seen, level: t.ticks.level, coins: t.ticks.coins, items: t.ticks.items });
+  }
   const tickRow = (id, text, on) => { const c = el('input', { type: 'checkbox', id }); c.checked = on; return el('label', { class: 'rc-tick so-tick' }, c, el('span', { text })); };
   function openDM(userId, changed = false) {
     const t = rowOf(userId);
@@ -129,12 +150,17 @@ export function initSendOff({ getT, getState, leave, toast, twoTap }) {
     const gainedLevel = level.to !== level.from || level.xp !== level.xpFrom;
     const coinRow = tickRow('so-coins', `Coins: ${coinWords(coins.now)} (arrived with ${coinWords(coins.came)})`, t.ticks.coins);
     const levelRow = gainedLevel ? tickRow('so-level', level.to === level.from ? `The XP earned here: ${level.xp}` : `Level ${level.to}, gained here (arrived at ${level.from})`, t.ticks.level) : null;
+    // The spells the hero leaves with that they did not arrive with: they go only with the level.
+    const spells = t.spells?.length ? el('p', { class: 'note', id: 'so-spells', text: `Spells learned here: ${t.spells.join(', ')}` }) : null;
+    const drawSpells = () => { if (spells) spells.hidden = !(levelRow ? levelRow.querySelector('input').checked : t.ticks.level); };
+    drawSpells();
+    if (levelRow) levelRow.querySelector('input').onchange = drawSpells;
     const send = () => getT().takeResult({ userId, seen: t.seen, level: levelRow ? levelRow.querySelector('input').checked : t.ticks.level, coins: coinRow.querySelector('input').checked,
       items: items.filter((r) => r.querySelector('input').checked).map((r) => r.dataset.key) });
     show(who(t),
       changed ? el('p', { class: 'rc-warn', text: 'What was gained has changed. Choose again.' }) : null,
       el('p', { class: 'note', text: t.answered ? 'Sent. You can change it until they confirm.' : 'Ticked as the table rule says. With no answer in a minute, the rule stands.' }),
-      levelRow, coinRow, ...items, items.length ? null : el('p', { class: 'note', text: 'No item was gained here.' }), t.problem ? el('p', { class: 'rc-problem', text: t.problem }) : null,
+      levelRow, coinRow, ...items, items.length ? null : el('p', { class: 'note', text: 'No item was gained here.' }), spells, t.problem ? el('p', { class: 'rc-problem', text: t.problem }) : null,
       el('p', { class: 'note', text: 'What they arrived with always goes with them.' }),
       el('p', { class: 'note', id: 'so-final', text: `When ${t.player} confirms, ${t.name} leaves the table, and earlier steps can then not be undone.` }),
       el('div', { class: 'rc-actions so-actions' }, button('so-send', 'Let them take this', () => { send(); close(); }), button('so-close', 'Close', close, 'quiet')));
@@ -144,7 +170,9 @@ export function initSendOff({ getT, getState, leave, toast, twoTap }) {
   function rows(table, lb) {
     for (const t of lb?.takes ?? []) {
       const b = button(`so-row-${t.userId}`, t.answered ? 'Change' : 'Choose what leaves', () => openDM(t.userId));
-      table.append(el('div', { class: 'req so-row' }, el('span', { text: who(t) }), b));
+      const all = t.answered ? null : button(`so-let-${t.userId}`, 'Let them take it', () => letTake(t.userId), 'primary');
+      const left = t.answered ? null : el('span', { 'data-so-left': t.userId, 'aria-hidden': 'true', text: ` (${leftWords(secondsLeft(t.userId))})` });
+      table.append(el('div', { class: 'req so-row' }, el('span', { class: 'so-who', text: who(t) }, left), el('small', { class: 'note so-final', text: UNDO_WORDS }), b, all));
     }
     for (const u of lb?.unkept ?? []) {
       const b = button(`so-drop-${u.userId}`, 'Remove seat', () => twoTap(b, 'Tap again: the file is lost', '', () => getT().takeResult({ userId: u.userId, remove: true })));
@@ -155,18 +183,27 @@ export function initSendOff({ getT, getState, leave, toast, twoTap }) {
   // A new `lobby`: the DM is told of each send-off, and again when an answer no longer holds; an open sheet of ticks closes when its send-off is gone.
   function lobby() {
     const takes = getT()?.lobby?.takes ?? [];
+    ends.clear();
     for (const t of takes) {
-      if (!told.has(t.userId) || (told.get(t.userId) && !t.answered)) toast(`${who(t)}. The table rule applies in a minute unless you change it.`);
+      if (!told.has(t.userId) || (told.get(t.userId) && !t.answered)) toast(`${who(t)}. The table rule applies in a minute unless you change it. ${UNDO_WORDS}`, 9000);
       told.set(t.userId, t.answered);
+      if (!t.answered && t.wait > 0) ends.set(t.userId, Date.now() + t.wait * 1000);
     }
+    if (!ends.size) stopClock(); else if (!clock) { clock = setInterval(tick, 500); clock.unref?.(); }
+    tick();
     for (const id of told.keys()) if (!takes.some((t) => t.userId === id)) told.delete(id);
     if (view !== 'dm') return;
     const row = rowOf(dmUser);
-    if (!row) close(); else if (row.seen !== dmSeen) openDM(dmUser, true);
+    if (!row) return close();
+    if (row.seen !== dmSeen) return openDM(dmUser, true);
+    // A spell learned since is not one of the ticks: its line is written where it stands, so nothing the DM has ticked is lost.
+    const line = box.querySelector('#so-spells'), words = `Spells learned here: ${(row.spells ?? []).join(', ')}`;
+    if (line ? line.textContent !== words : row.spells?.length) openDM(dmUser);
   }
-  const waitItems = () => (getT()?.lobby?.takes ?? []).filter((t) => !t.answered).map((t) => ({ text: `${who(t)}: choose what leaves`, short: who(t), label: 'Choose', act: `takehome:${t.userId}` }));
-  const reset = () => { close(); last = null; told.clear(); closed = false; };
+  const waitItems = () => (getT()?.lobby?.takes ?? []).filter((t) => !t.answered).map((t) => ({ text: `${who(t)}: choose what leaves`, short: who(t), label: 'Choose', act: `takehome:${t.userId}`,
+    left: t.userId, note: UNDO_WORDS, also: { label: 'Let them take it', act: `takeas:${t.userId}` } }));
+  const reset = () => { close(); last = null; told.clear(); closed = false; ends.clear(); stopClock(); };
 
   box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (view === 'player') stay(); else close(); } });
-  return { ask, result, rows, lobby, openDM, waitItems, reset, can };
+  return { ask, result, rows, lobby, openDM, waitItems, letTake, tick, reset, can };
 }

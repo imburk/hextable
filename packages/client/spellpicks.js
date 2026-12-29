@@ -361,6 +361,16 @@ export function copyCardButtons(mount, S, act) {
     card.insertBefore(el('div', { class: 'sp-copy' }, ...answers(e, spell, act, `todo-copy-${c.n}`)), card.querySelector('.todo-foot'));
   }
 }
+// The engine's words for a copy a player asked for, once it is answered (#2299): allowed, refused or failed at the scroll check. Not a request taken back ("no longer asks"),
+// not the asking, and not a copy nobody asked for. `asked` (entity id -> the spell that waited at the last update) is read and then brought up to date from `state`.
+const COPY_ANSWERED = /^The DM refused: | copies .+ into the spellbook: | fails to copy /;
+export function copyAnswers(asked, state, events, mine) {
+  const waits = (id) => state?.entities?.[id]?.sheet?.copying?.spell;
+  const out = (events ?? []).filter((ev) => ev.type === 'respell' && ev.after === 'copy' && asked.has(ev.id) && waits(ev.id) !== asked.get(ev.id) && COPY_ANSWERED.test(ev.text ?? '')).map((ev) => ev.text);
+  asked.clear();
+  for (const e of Object.values(state?.entities ?? {})) if (e.sheet?.copying && mine(e)) asked.set(e.id, e.sheet.copying.spell);
+  return out;
+}
 // Under the list, for a Wizard: the request that waits, and "Copy a spell into the book". `ui` is kept while the page is drawn again.
 //   o   { can, dm, fight }
 export function copyBlock(e, o, ui, act) {

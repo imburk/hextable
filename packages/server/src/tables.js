@@ -20,7 +20,7 @@ import { isKeyed, keyedRng } from "../../rules/src/rng.js";
 import { newGame } from "../../rules/src/scenario.js";
 import { forViewer as rawForViewer, playerView as rawPlayerView, view as rawView, viewEvents as rawViewEvents, viewOwn as rawViewOwn } from "../../rules/src/view.js";
 import { CARRY_KINDS, characterFile, characterFileText, entryHash, HOMEBREW_CARRY, parseCharacterFile } from "../../rules/src/characterfile.js";
-import { compat, gainedSince, gateBundle, guestPacks, leavingCopy, namedBy, playingCopy, standInsMade, takeTicks } from "../../rules/src/compat.js";
+import { compat, gainedSince, gateBundle, guestPacks, leavingCopy, namedBy, playingCopy, spellsLearned, standInsMade, takeTicks } from "../../rules/src/compat.js";
 import { madeByStranger, mastersIn, madeOf } from "../../rules/src/homebrew.js";
 import { classesOf, levelOf, validate } from "../../rules/src/derive.js";
 import { charactersRule } from "../../rules/src/engine/characters.js";
@@ -1123,20 +1123,22 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       const ticks = takeTicks(t.state.settings?.takeaway, gained, m.take.ticks);
       const copy = leavingCopy(came, e, ticks), taken = new Set(ticks.items);
       const preview = { level: levelOf(copy.sheet), from: gained.level.from, reached: gained.level.to, xp: copy.xp, coins: copy.coins,
-        takes: gained.items.filter((x) => taken.has(x.key)).map((x) => x.name), stays: gained.items.filter((x) => !taken.has(x.key)).map((x) => x.name), ...(copy.coinsStay && { stayCoins: copy.coinsStay }), byDm: !!m.take.ticks };
-      return { e, came, gained, ticks, copy, preview, of, seen: entryHash(JSON.parse(JSON.stringify({ sheet: copy.sheet, coins: copy.coins, xp: copy.xp, stays: preview.stays, stayCoins: copy.coinsStay }))) };
+        takes: gained.items.filter((x) => taken.has(x.key)).map((x) => x.name), stays: gained.items.filter((x) => !taken.has(x.key)).map((x) => x.name), ...(copy.coinsStay && { stayCoins: copy.coinsStay }), spells: spellsLearned(came, copy.sheet), byDm: !!m.take.ticks };
+      return { e, came, gained, ticks, copy, preview, spells: spellsLearned(came, e.sheet), of, seen: entryHash(JSON.parse(JSON.stringify({ sheet: copy.sheet, coins: copy.coins, xp: copy.xp, stays: preview.stays, stayCoins: copy.coinsStay }))) };
     });
   }
   function takeMessage(t, m, v = takeView(t, m)) {
     if (m.take.done) return { t: "takeResult", status: "taken", ...m.take.done };
-    const left = m.take.ticks || !dmHere(t) ? 0 : Math.max(0, TAKE_WAIT_MS - (now() - m.take.at));
-    return { t: "takeResult", status: left ? "waiting" : "ready", name: v.e.sheet.name, wait: Math.ceil(left / 1000), take: v.preview, seen: v.seen };
+    const wait = waitLeft(t, m);
+    return { t: "takeResult", status: wait ? "waiting" : "ready", name: v.e.sheet.name, wait, take: v.preview, seen: v.seen };
   }
+  // The seconds the DM still has to answer before the table's rule stands.
+  const waitLeft = (t, m) => (m.take.ticks || !dmHere(t) ? 0 : Math.ceil(Math.max(0, TAKE_WAIT_MS - (now() - m.take.at)) / 1000));
   // The DM's rows: every send-off still open, with what was gained and how it is ticked. No player is sent this.
   function takeRows(t) {
     return t.members.filter((m) => m.take && !m.take.done).map((m) => {
       const v = takeView(t, m);
-      return v && { userId: m.id, player: m.name, name: v.e.sheet.name, seen: v.of, answered: !!m.take.ticks, level: v.gained.level, coins: v.gained.coins, items: v.gained.items.map(({ key, name }) => ({ key, name })), ticks: v.ticks, ...(!v.copy.ok && { problem: v.copy.problems[0] }) };
+      return v && { userId: m.id, player: m.name, name: v.e.sheet.name, seen: v.of, answered: !!m.take.ticks, wait: waitLeft(t, m), level: v.gained.level, coins: v.gained.coins, items: v.gained.items.map(({ key, name }) => ({ key, name })), ticks: v.ticks, spells: v.spells, ...(!v.copy.ok && { problem: v.copy.problems[0] }) };
     }).filter(Boolean);
   }
   function dropTake(m) {

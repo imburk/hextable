@@ -29,7 +29,7 @@ import { initObjectCard } from './objectcard.js';       // #1918
 import { whyNot, orderByWalk, keyOrder, rearmStep, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk, newWalkMemo, walkBudgetMs, walkTakeUp, planWalk, lookingWords, byFinger, WALK_TRIES, WALK_WAIT_MS } from './walkup.js';       // #1856
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct, isDirection, directionAct, directionWhy, directionWords } from './againaim.js';
 import { isFissureSpell, newFissures, fissureEdge, fissureTap, fissureUndo, fissureBegun, fissureArgs, fissureKeys, fissureProblem, fissureWords, mountFissureBar } from './fissureaim.js';
-import { lampStep, lampsNow, hangTap, moveTap, movedPoints, lampAct, looseLamps, hangWords, shiftWords } from './lampaim.js';
+import { lampStep, lampsNow, hangTap, moveTap, movedPoints, lampAct, looseLamps, hangWords, shiftWords, orbTap } from './lampaim.js';
 import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './cubeaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing, isRing, pathMost, pathTap, ringCells, shapeArgs, pathWords, ringWords, shapeOptions, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
@@ -53,7 +53,7 @@ import { warnsFriends, friendsIn, tapAgainCasts, wallFriendWords, clearAim, aimR
 import { offerOf, offers, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel, unclaimed, deskWaits, turnLineWhy, lapseStep, deskWaitWords, LAPSE_MS } from './allowance.js';
 import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
-import { hpFraction } from './three-build.js';
+import { hpFraction, LAMP_FT } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
 import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords, walkedFoe, asideWatch } from './tracker.js';
 import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
@@ -61,7 +61,7 @@ import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
 import { menuPlan } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
 import { seenState } from './linkquality.js';
-import { sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
+import { copyAnswers, sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
 import { faceSum } from './shared/rng.js';
 import { initActionPanel, restOpenFor, findWords, playsIt, reachWords, blockedDoor, imbuedAttack, lightRow, shortNow } from './actionpanel.js';
 import { partsEndWords } from './shared/durations.js';
@@ -833,9 +833,10 @@ const throwFor = (state, groups) => { dicing = state; syncPlaying(); return DICE
 const thrown = [];          // the last rolls thrown on this device, for tests: window.hextable.thrown
 function received(state, events, fresh) {
   POP.update(T.you, state, events, fresh);       // pop-out windows are given what this window is given (popowner.js)
-  if (S && !fresh && POP.has('dice')) POP.throws(throwsOf(state, events));       // a dice window throws them itself, whatever this screen's own setting
+  const made = S && !fresh ? throwsOf(state, events) : [];
+  POP.throws(made);       // a dice window throws them itself, whatever this screen's own setting; and they are kept for one opened later (#2299)
   if (!fresh) for (const ev of events) if (ev.type === 'ping') PG.ping({ at: ev.at, name: ev.name, color: pingColor(state, ev.from) });      // at once, not on a beat: nobody waits to be shown where to look
-  const groups = !S || fresh || DICE.show === 'off' ? [] : throwsOf(state, events);
+  const groups = DICE.show === 'off' ? [] : made;
   thrown.push(...groups); thrown.splice(0, Math.max(0, thrown.length - 60));
   if (groups[0] && flick) groups[0].flick = flick;
   flick = null;
@@ -1381,6 +1382,7 @@ function beat(ev, ctx) {
 
 // ---------- state updates ----------
 let rollTaken = false;      // #2244: the player's dice card was up when the DM's Undo came
+const copyAsked = new Map();      // #2299: the copies this player waits for (spellpicks.js `copyAnswers`)
 let settingsSeen = null, heldAim = null;       // #2161: the weapon that was armed when an update put it down (flurry.js `stillArmed`)
 function onUpdate(state, events, fresh) {
   const first = !S || fresh;
@@ -1393,6 +1395,8 @@ function onUpdate(state, events, fresh) {
   const diceOn = !!diceSay && outsideOn(state.settings) && !outsideOn(settingsSeen);
   settingsSeen = { ...state.settings };
   S = state; stamp++; dryCache.clear();
+  if (first) copyAsked.clear();
+  { const said = copyAnswers(copyAsked, state, events, (e) => !T.solo && !isDM() && mine(e)); if (said.length) setTimeout(() => toast(said.join(' '), true, 6000), 0); }       // #2299: the DM's answer to a copy this player asked for
   if (diceSay) LV.add({ type: 'settingSaid' }, [diceSay, 'head', 'explore'], S.clock);       // outside dice turned on or off: every seat's log says it
   if (events?.length) rollTaken = !first && !isDM() && DI.up() && events.some((e) => e.type === 'undone');
   DI.heard(events);
@@ -2148,8 +2152,10 @@ function renderWaiting() {
   const items = waitItems();
   const n = items.length + TD.due(), box = $('menu-waiting');
   box.dataset.count = String(n); box.hidden = !n && $('todo-mount').hidden; $('waiting-title').textContent = n ? 'Waiting for you' : 'Nothing waits for you'; badgeWords(items);
-  const html = items.map((i) => `<li><span>${esc(i.text)}</span><button type="button" data-wait="${esc(i.act)}">${esc(i.label)}</button></li>`).join('');
-  if ($('waiting-list').dataset.sig !== html) { $('waiting-list').dataset.sig = html; $('waiting-list').innerHTML = html; }
+  const tap = (b) => `<button type="button" data-wait="${esc(b.act)}">${esc(b.label)}</button>`;
+  // #2299: a send-off has a countdown (filled by sendoff.js `tick`, so the list and its signature do not change each second), a note and a second button.
+  const html = items.map((i) => `<li${i.also ? ' class="so-wait-row"' : ''}><span>${esc(i.text)}${i.left ? `<span data-so-left="${esc(i.left)}" aria-hidden="true"></span>` : ''}${i.note ? `<small class="note">${esc(i.note)}</small>` : ''}</span>${tap(i)}${i.also ? tap(i.also) : ''}</li>`).join('');
+  if ($('waiting-list').dataset.sig !== html) { $('waiting-list').dataset.sig = html; $('waiting-list').innerHTML = html; SO.tick(); }
   $('waiting-list').hidden = !items.length;
 }
 // Pick who you play (#756): at a hosted table a player with no character is shown the characters nobody plays, each with "Play as <name>" (a second tap
@@ -2941,7 +2947,7 @@ function renderDM() {
 }
 
 // A character offered to the table server (portable characters, P8): the player's choice and report, and the DM's review.
-const SO = initSendOff({ getT: () => T, getState: () => S, leave: (kept) => reallyLeave(kept), toast: (text) => toast(text, false, 6000), twoTap });       // a character taken home (sendoff.js)
+const SO = initSendOff({ getT: () => T, getState: () => S, leave: (kept) => reallyLeave(kept), toast: (text, ms = 6000) => toast(text, false, ms), twoTap });       // a character taken home (sendoff.js)
 const RC = initReviewChar({ getT: () => T, levelControl: () => levelControl('setup'), toast: (text) => toast(text, false, 6000) });
 
 // Characters people bring (#757). The offers wait in `S.offers` (the DM's alone). Each is a row under the player's "has no character" line: who offered what, a way to
@@ -3172,7 +3178,7 @@ function glyphTapAt(hex) {
   mode.within = null; mode.cells = r.cells;
   refresh();
 }
-function aimTap(hex) {
+function aimTap(hex, at) {       // `at`: where the finger was, for the lights (#2300)
   if (walkRearm?.aim) walkRearm = null;       // #1869: the player has aimed it themselves while the walk was on its way: the walk's own aim is not put over theirs
   if (mode.kind === 'spell' && isStone(aimOf()) && mode.laying === 'chain') {       // #947: tap an end, then each next end; the last end again takes it off
     const r = chainTap(mode.chain ?? [], hex, panelFeet(mode), gridOf(S.map), stoneMost(aimOf()));
@@ -3188,7 +3194,7 @@ function aimTap(hex) {
   }
   if (mode.kind === 'spell' && lampStep(SPELLS[mode.id])) {       // #2295
     aimRefusal = null; mode.pinned = true;
-    if (mode.again) { const r = moveTap(S.map, mode.lamps ?? lampsNow(S, mode.again), mode.held ?? null, hex); mode.lamps = r.list; mode.held = r.held; }
+    if (mode.again) { const list = mode.lamps ?? lampsNow(S, mode.again), held = mode.held ?? null, r = moveTap(S.map, list, held, orbTap(S, mode.again, list, held, hex, at, (p) => R.screenOf(p, LAMP_FT * FOOT))); mode.lamps = r.list; mode.held = r.held; }
     else { const r = hangTap(mode.points ?? [], hex, mode.choice === 'form' ? 1 : lampStep(SPELLS[mode.id]).count); if (r.why) toast(r.why); else mode.points = r.points; }
     return refresh();
   }
@@ -3496,7 +3502,7 @@ R.onTap = (raw0) => {
     const sp = aimOf();
     if (farNow(e, sp)?.on) return;       // #2207: the sheet names the place and who goes
     if (dirAgain()) return hex ? aimTap(hex) : undefined;       // #1689: a direction is a space, whatever stands on it
-    if (lampStep(SPELLS[mode.id])) return hex ? aimTap(hex) : undefined;       // #2295: a light goes over a space, whatever stands on it
+    if (lampStep(SPELLS[mode.id])) return hex ? aimTap(hex, raw0.at) : undefined;       // #2295: a light goes over a space, whatever stands on it
     if (askNow(sp, mode.picked) && bringOf(sp) && mode.dest && tapped) return bringTap(e, sp, tapped);       // #1088: a tap on a creature names who comes
     if (askNow(sp, mode.picked) && (unaimed(sp) || !tapped)) return destTap(e, sp, hex);       // #912: the space a teleport or a chosen move goes to
     if (isPortalSpell(sp)) return portalTapAt(hex);       // #967
@@ -3920,7 +3926,8 @@ function pickChar(id) {
 // The workshop (Make a map, start-page.md S3) has no menu: M does not open it. Added before the drawer's own listener, so that it comes first.
 addEventListener('keydown', (ev) => { if (ev.key.toLowerCase() === 'm' && document.body.classList.contains('workshop') && !/^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName)) ev.stopImmediatePropagation(); }, true);
 const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, dieSheet: () => dieSheet(), hasChar: () => turnHomeNow() === 'sheet' || !!dieChar(), myTurn: () => turnHomeNow() === 'sheet', plan: () => planNow(),
-  passTap: () => !!choicesNow && D.tab === 'sheet', tapMap: (x, y, type) => R.tapAt(x, y, type),
+  passTap: () => !!choicesNow && D.tab === 'sheet' && !(mode.kind === 'spell' && lampStep(SPELLS[mode.id])),       // #2300: the lights gather places by taps, so the tap that closes the sheet only closes it
+  tapMap: (x, y, type) => R.tapAt(x, y, type),
   change: (why) => { if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); showWaiting(); } });
 const openPanel = (id) => D.open(id);
 // #2293: DM tools opened with something waiting shows the waiting rows, not the place it was left at. Run a frame after the next, so that it comes after the adventure's own
@@ -4022,6 +4029,7 @@ $('waiting-list').addEventListener('click', (ev) => {
   else if (kind === 'offer') openOffer(id);
   else if (kind === 'review') RC.open(id);
   else if (kind === 'takehome') SO.openDM(id);
+  else if (kind === 'takeas') SO.letTake(id);
   else if (kind === 'rewards') { foldMenu(); $('dm-rewards-open').click(); }
   else if (kind === 'reveal') { const a = revealAction(S, id); if (a) act(a); }       // #2035: the Rooms and foes list's own action
   else if (kind === 'ho') { foldMenu(); HO.open(id); }

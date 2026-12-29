@@ -19,5 +19,6 @@ test('both badges count it, the list has its button, and the button opens the of
   assert.match(app, /if \(isDM\(\)\) \{\n[^\n]*\n    items\.push\(\.\.\.offersWait\(\)\);/, 'under "Waiting for you", the DM\'s alone');
   assert.match(app, /const owed = lb\.pending\.length \+ [^\n]* \+ offersWait\(\)\.length \+ TD\.due\(\);/);
   assert.match(app, /else if \(kind === 'offer'\) openOffer\(id\);/);
-  assert.match(app, /<span>\$\{esc\(i\.text\)\}<\/span><button type="button" data-wait="\$\{esc\(i\.act\)\}">/, 'a player\'s words are escaped');
+  assert.match(app, /const tap = \(b\) => `<button type="button" data-wait="\$\{esc\(b\.act\)\}">\$\{esc\(b\.label\)\}<\/button>`;/, 'the way in is escaped');
+  assert.match(app, /<span>\$\{esc\(i\.text\)\}\$\{i\.left \?/, 'a player\'s words are escaped');       // #2299: a send-off's countdown follows them
 });

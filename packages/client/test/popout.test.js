@@ -214,6 +214,38 @@ test('a dice window throws what the owner was given to throw, each once, and wri
   assert.match(root.el('dice-list').innerHTML, /Initiative[^]*Save/, 'newest first');
 });
 
+// #2299: a dice window opened mid-game has the rolls made before it, written and not thrown; a new game or table has none of them.
+test('a dice window opens with the latest rolls the owner was sent, at most 30, and a new game or table clears them', async () => {
+  const BC = fakeBC(), b = box(), { o, hash } = owner(BC, b), s = { clock: 1, entities: {}, settings: {} };
+  o.update(DM, s, [], true);
+  for (let i = 1; i <= 32; i++) { o.update(DM, s, []); o.throws([{ label: `Roll ${i}.`, dice: [] }]); }      // no dice window yet
+  const win = fakeWin(BC, hash.replace('panel=turns', 'panel=dice')), played = [], lists = [];
+  const stub = { ...panels, PANELS: { ...panels.PANELS, dice: { ...panels.PANELS.dice, mount: () => ({ update() {}, throws: (g) => played.push(g.map((x) => x.label)), past: (g) => lists.push(g.map((x) => x.label)), destroy() {} }) } } };
+  const page = await shell({ win, hash: win.location.hash, load: async () => stub });
+  assert.deepEqual([lists.length, lists[0].length, lists[0][0], lists[0].at(-1), played], [1, 30, 'Roll 3.', 'Roll 32.', []]);
+  win.timers[0]();       // the heartbeat brings no list again
+  o.update(DM, s, []); o.throws([{ label: 'Attack', dice: [] }]);
+  assert.deepEqual([lists.length, played], [1, [['Attack']]]);
+  o.reset(); o.update(DM, s, [], true);
+  assert.deepEqual(lists.at(-1), [], 'a new game');
+  o.update(DM, s, []); o.throws([{ label: 'Damage', dice: [] }]);
+  assert.deepEqual(played.at(-1), ['Damage']);
+  o.leave(); o.update(DM, s, [], true);
+  assert.deepEqual(lists.at(-1), [], 'a new table');
+  page.stop();
+
+  // The panel: the list is written whole and nothing is thrown; a throw that was in the air is not written twice.
+  const root = fakeRoot(); let land; const thrown = [];
+  const p = panels.mountDice(root, { document: { hidden: false }, dice: () => ({ show: '', skip() {}, play: (g) => (thrown.push(g), new Promise((r) => { land = r; })) }) });
+  const flying = p.throws([{ label: 'Attack', dice: [] }]);
+  p.past([{ label: 'Save <b>', dice: [] }, { label: 'Attack', dice: [] }, null]);
+  land(); await flying;
+  assert.deepEqual([thrown.length, root.el('dice-list').innerHTML.match(/<li>/g).length, root.el('dice-none').hidden], [1, 2, true]);
+  assert.match(root.el('dice-list').innerHTML, /Attack[^]*Save &lt;b&gt;/, 'newest first');
+  p.past([]);
+  assert.deepEqual([root.el('dice-list').innerHTML, root.el('dice-none').hidden], ['', false]);
+});
+
 // ---------- row 7 (#2279): the sheet ----------
 test('the sheet window follows the selection or stays pinned, sends through the owner, shows a refusal and sends what needs the map there', async () => {
   const S = fight(), BC = fakeBC(), b = box({ selId: 'fighter', mine: Object.keys(S.entities) }), { o, hash } = owner(BC, b);

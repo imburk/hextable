@@ -121,7 +121,7 @@ const REGISTRY = {
   legendary: ['legendary'],
   destaim: ['destaim'],
   bring: ['bring'],
-  'cast-aims': ['castaims'],
+  'cast-aims': ['castaims', 'lights'],       // #2300: lights
   stonewall: ['stonewall'],
   glyph: ['glyph'],
   symbol: ['symbol'],

@@ -4571,5 +4571,6 @@ SRD 5.2.1, "Dancing Lights". State version 41 (a lasting effect may hold `lamps`
 - **Light.** Dim Light `dim` feet round each, under `los` and `light` as any light.
 - **Players** are sent `effects[].lamps` (`{ list: [{ n, q, r, z }], dim, form? }`): the party's own all, another's only where the place is sent (`twin-lamps.test.js`).
 - **Client** (`client/lampaim.js`). Cast: a tap per light (again takes it off), then the die. Move: tap a light, then where it goes (with none picked up the nearest goes), then the die.
+- **#2300.** The tap on the dimmed map that closes the sheet is not passed to the map for this aim (`app.js` `passTap`; other aims keep #793). The orb (4 ft up) and the form are larger, over a gold ring on the space, and hang toward the edge of a space a creature shares (`three-build.js` `lampOrb`, `lampShared`). While no light is picked up, a tap on a drawn orb picks it, unless the space tapped holds a light of its own (`orbTap`). Smoke: `scripts/smoke/lights.mjs`, with `cast-aims`.
 - When the map in play changes, the spell ends ("the party moved on").
 

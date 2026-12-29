@@ -1,6 +1,6 @@
 // The panels a pop-out window can hold (#626, docs/specs/popout-windows.md). A panel is `mount(host, ctx)` -> { update(view, ui), destroy() }: it reads only the view
-// ({ you, state }, the owner's own) and `ui`, and acts only through `ctx` ({ send(action) -> Promise<answer>, focus(what, sheet), note(words), older(fight) }). `log(model)`
-// and `throws(groups)` are what the owner sends the log and the dice besides.
+// ({ you, state }, the owner's own) and `ui`, and acts only through `ctx` ({ send(action) -> Promise<answer>, focus(what, sheet), note(words), older(fight) }). `log(model)`,
+// `throws(groups)` and `past(groups)` are what the owner sends the log and the dice besides.
 import { createTracker, shownName } from './tracker.js';
 import { initLogView, lineHTML } from './logview.js';
 import { createDice } from './dice.js';
@@ -90,9 +90,12 @@ export function mountDice(root, ctx) {
   const dice = (ctx.dice ?? createDice)(q('dice'), memory());
   const rows = [];
   const row = (g) => `<li><strong>${esc(g.label ?? 'The dice')}</strong><span>${esc(g.sub ?? '')}${g.out ? ` \u00b7 ${esc(g.out)}` : ''}</span><span class="dgs">${(g.dice ?? []).slice(0, 12).map((d) => `<span class="dg${d.drop ? ' drop' : ''}${d.neg ? ' neg' : ''}" data-s="${Number(d.sides)}">${Number(d.value)}</span>`).join('')}</span></li>`;
-  const write = (groups) => {
+  const show = () => { q('dice-none').hidden = !!rows.length; q('dice-list').innerHTML = rows.join(''); };
+  let era = 0;       // the list was given whole since: a throw still in the air is in it, or belongs to a game left
+  const write = (groups, then = era) => {
+    if (then !== era) return;
     rows.unshift(...groups.map(row).reverse()); rows.length = Math.min(rows.length, ROLLS);
-    q('dice-none').hidden = true; q('dice-list').innerHTML = rows.join('');
+    show();
   };
   const skip = () => { if (doc?.hidden) dice.skip(); };
   doc?.addEventListener?.('visibilitychange', skip);
@@ -101,7 +104,14 @@ export function mountDice(root, ctx) {
     throws(groups) {
       if (!Array.isArray(groups) || !groups.length) return Promise.resolve();
       if (doc?.hidden) { write(groups); return Promise.resolve(); }
-      return dice.play(groups.map((g) => ({ ...g }))).then(() => write(groups));
+      const then = era;
+      return dice.play(groups.map((g) => ({ ...g }))).then(() => write(groups, then));
+    },
+    // The rolls made before this window opened (#2299): the owner's list, written and not thrown. It takes the place of what was listed.
+    past(groups) {
+      if (!Array.isArray(groups)) return;
+      era++; rows.length = 0;
+      write(groups.filter((g) => g && typeof g === 'object'));
     },
     destroy() { doc?.removeEventListener?.('visibilitychange', skip); dice.skip(); root.replaceChildren?.(); },
   };
