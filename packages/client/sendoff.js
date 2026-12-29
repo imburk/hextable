@@ -172,7 +172,7 @@ export function initSendOff({ getT, getState, leave, toast, twoTap }) {
       const b = button(`so-row-${t.userId}`, t.answered ? 'Change' : 'Choose what leaves', () => openDM(t.userId));
       const all = t.answered ? null : button(`so-let-${t.userId}`, 'Let them take it', () => letTake(t.userId), 'primary');
       const left = t.answered ? null : el('span', { 'data-so-left': t.userId, 'aria-hidden': 'true', text: ` (${leftWords(secondsLeft(t.userId))})` });
-      table.append(el('div', { class: 'req so-row' }, el('span', { class: 'so-who', text: who(t) }, left), el('small', { class: 'note so-final', text: UNDO_WORDS }), all, b));
+      table.append(el('div', { class: 'req so-row' }, el('span', { class: 'so-who', text: who(t) }, left), el('small', { class: 'note so-final', text: UNDO_WORDS }), b, all));
     }
     for (const u of lb?.unkept ?? []) {
       const b = button(`so-drop-${u.userId}`, 'Remove seat', () => twoTap(b, 'Tap again: the file is lost', '', () => getT().takeResult({ userId: u.userId, remove: true })));

@@ -256,6 +256,26 @@ export default async function joinchar(browser, url) {
         if (!(await pl.isDisabled('#so-confirm'))) throw new Error('the player can confirm before the DM has had a minute');
         await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .so-row button');
         await dm.setViewportSize({ width: 390, height: 844 });
+        // #2299: the row counts the wait down, says what confirming ends, and one tap answers with the rule's ticks; "Waiting for you" has the same, and its list is not redrawn as the seconds go.
+        const left = () => dm.textContent('#dm-table .so-row [data-so-left]');
+        const was = await left();
+        if (!/\(\d+ s left\)/.test(was)) throw new Error(`the row says ${was}`);
+        await sleep(1600);
+        if ((await left()) === was) throw new Error('the row does not count down');
+        if (!/earlier steps can no longer be undone/.test(await dm.textContent('#dm-table .so-row'))) throw new Error('the row does not say what confirming ends');
+        await dm.locator('#dm-table .so-row').scrollIntoViewIfNeeded();
+        await fits(dm, '#dm-table .so-row'); await shot(dm, 'joinchar-row-phone');
+        await openMenu(dm, []); await waitShown(dm, '#waiting-list [data-wait^="takeas:"]');
+        const item = await dm.$('#waiting-list [data-wait^="takeas:"]');
+        await sleep(1600);
+        if (!(await item.evaluate((n) => n.isConnected))) throw new Error('the waiting list was drawn again as the seconds went');
+        if (!/\(\d+ s left\)/.test(await dm.textContent('#waiting-list'))) throw new Error('the waiting item does not count down');
+        if ((await item.boundingBox()).height < 44) throw new Error('the one tap is under 44 px');
+        await shot(dm, 'joinchar-waiting-phone');
+        await dm.setViewportSize({ width: 1280, height: 800 }); await shot(dm, 'joinchar-waiting-wide'); await dm.setViewportSize({ width: 390, height: 844 });
+        await item.click();
+        await wait(pl, () => document.querySelector('#so-confirm') && !document.querySelector('#so-confirm').disabled && /signed this off/.test(document.querySelector('#so-wait').textContent));
+        await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .so-row button');
         await dm.click('#dm-table .so-row button'); await waitShown(dm, '#so-send');
         if (!/leaves the table, and earlier steps can then not be undone/.test(await dm.textContent('#so-final'))) throw new Error('the sheet of ticks does not say what it ends');
         if (await dm.isChecked('#so-item-0')) throw new Error('level-only ticked an item');

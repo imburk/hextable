@@ -127,20 +127,30 @@ export default async function (browser, url) {
 
       await run.do('a roll is thrown in the dice window once, and written in both logs', async () => {
         const before = (await sameLog(owner, log)).length;
+        const past = await throws(dice);       // #2299: opened mid-fight, it lists the rolls made before it (the initiative), written and not thrown
+        if (!past.some((t) => /Initiative/.test(t)) || !(await dice.evaluate(() => document.querySelector('#dice').hidden))) throw new Error(`a dice window opened mid-fight lists ${JSON.stringify(past)}`);
         await owner.evaluate(() => window.hextable.act({ type: 'check', actor: 'fighter', skill: 'perception' }));
         await wait(dice, () => !document.querySelector('#dice').hidden, null, 10000);       // the throw itself, before it is written
         await dice.waitForTimeout(700); await shot(dice, 'popout-dice-throw');
-        await wait(dice, () => document.querySelector('#dice-list li'), null, 30000);
+        await wait(dice, (n) => document.querySelectorAll('#dice-list li').length > n, past.length, 30000);
         await dice.waitForTimeout(7000);       // two of the pop-out's heartbeats
         const got = await throws(dice);
-        if (got.length !== 1 || !/Perception/i.test(got[0])) throw new Error(`the dice window lists ${JSON.stringify(got)}`);
+        if (got.length !== past.length + 1 || !/Perception/i.test(got[0]) || got.slice(1).join() !== past.join()) throw new Error(`the dice window lists ${JSON.stringify(got)}`);
         if ((await sameLog(owner, log)).length <= before) throw new Error('the roll is not in the log');
         await shot(dice, 'popout-dice-light');
         await owner.evaluate(() => { const s = document.querySelector('#set-theme'); s.value = 'classic'; s.onchange({ target: s }); });
         await wait(log, () => document.documentElement.style.getPropertyValue('--bg') !== '');
         await dice.waitForTimeout(600);
         await shot(log, 'popout-log-dark'); await shot(dice, 'popout-dice-dark');
-        await log.close(); await dice.close();
+        await dice.close();
+        await openTab(owner, 'log/log');
+        const again = await popFrom(ctx, run, owner, diceButton, ' (dice again)');       // #2299: opened after the roll, it lists it, written and not thrown
+        await wait(again, () => document.querySelector('#dice-list li'), null, 30000);
+        const had = await throws(again);
+        if (had.join() !== got.join()) throw new Error(`a dice window opened later lists ${JSON.stringify(had)}`);
+        if (!(await again.evaluate(() => document.querySelector('#dice').hidden))) throw new Error('the roll was thrown again');
+        await shot(again, 'popout-dice-later');
+        await log.close(); await again.close();
         await openTab(owner, 'turns');
       });
 

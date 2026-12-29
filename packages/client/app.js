@@ -2154,7 +2154,7 @@ function renderWaiting() {
   box.dataset.count = String(n); box.hidden = !n && $('todo-mount').hidden; $('waiting-title').textContent = n ? 'Waiting for you' : 'Nothing waits for you'; badgeWords(items);
   const tap = (b) => `<button type="button" data-wait="${esc(b.act)}">${esc(b.label)}</button>`;
   // #2299: a send-off has a countdown (filled by sendoff.js `tick`, so the list and its signature do not change each second), a note and a second button.
-  const html = items.map((i) => `<li${i.also ? ' class="so-wait-row"' : ''}><span>${esc(i.text)}${i.left ? `<span data-so-left="${esc(i.left)}" aria-hidden="true"></span>` : ''}${i.note ? `<small class="note">${esc(i.note)}</small>` : ''}</span>${i.also ? tap(i.also) : ''}${tap(i)}</li>`).join('');
+  const html = items.map((i) => `<li${i.also ? ' class="so-wait-row"' : ''}><span>${esc(i.text)}${i.left ? `<span data-so-left="${esc(i.left)}" aria-hidden="true"></span>` : ''}${i.note ? `<small class="note">${esc(i.note)}</small>` : ''}</span>${tap(i)}${i.also ? tap(i.also) : ''}</li>`).join('');
   if ($('waiting-list').dataset.sig !== html) { $('waiting-list').dataset.sig = html; $('waiting-list').innerHTML = html; SO.tick(); }
   $('waiting-list').hidden = !items.length;
 }
