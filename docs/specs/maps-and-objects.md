@@ -448,6 +448,9 @@ Where the build settled a detail the design left open, or changed it.
 - **Editing in play** (M2). The DM action `mapEdit` takes a list of changes
   (tile, level, wall, object, starts), applies them to a copy and lints the
   copy, so a bad edit changes nothing. The editor (M8) is a UI over this action.
+  The map's name is one of these changes (`name`, #2304): one cleaned line of at
+  most 60 characters, set by the editor's Map name field (Map file) and taken by
+  the exported file.
 - **Checks on objects are handed to the DM until M5.** Picking or forcing a lock
   spends the action and tells the DM the check and DC; players are not told the DC.
 
