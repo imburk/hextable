@@ -197,6 +197,21 @@ export default async function (browser, url) {
         await shot(pop, 'popout-gone');
       });
 
+      await run.do('a main window opened again wakes it, and its button opens no second one (#2317)', async () => {
+        const again = await ctx.newPage();
+        run.watch(again, ' (main window again)');
+        await open(again, url); await playSolo(again);
+        await wait(pop, () => document.querySelector('#pop-gone').hidden && !document.body.classList.contains('pop-grey'), null, 20000);
+        await openTab(again, 'turns'); await waitShown(again, '#tr-popout');
+        await sameRows(again, pop);
+        const pages = ctx.pages().length;
+        await again.click('#tr-popout');
+        await again.waitForTimeout(1000);
+        if (ctx.pages().length !== pages) throw new Error('a second turn order window was opened beside the one left over');
+        await again.close();
+        await wait(pop, () => !document.querySelector('#pop-gone').hidden, null, 30000);
+      });
+
       await run.do('its "Open the game here" leads to the game, and a pop-out address on the game page is the game', async () => {
         await pop.click('#pop-open');
         await wait(pop, () => window.hextable && document.querySelector('#lobby-solo'), null, 30000);
@@ -271,6 +286,18 @@ export default async function (browser, url) {
         await sameSheet(pl, page);
         if (await page.$('#sheet-inspire, #sheet-refresh, #sheet-popout')) throw new Error('the player\'s sheet window has a control the player\'s own does not');
         await shot(page, 'popout-player-sheet');
+      });
+
+      await run.do('the player closes the main window and rejoins: the windows left behind wake (#2317)', async () => {
+        await pl.close();
+        await wait(turns, () => !document.querySelector('#pop-gone').hidden, null, 30000);
+        const back = await plCtx.newPage();
+        run.watch(back, ' (player again)');
+        await open(back, url); await waitShown(back, '#lobby-rejoin', true, 20000); await back.click('#lobby-rejoin');
+        await wait(back, () => window.hextable.state?.entities?.fighter, null, 30000);
+        for (const page of [turns, log, dice]) await wait(page, () => document.querySelector('#pop-gone').hidden, null, 20000);
+        await openTab(back, 'turns');
+        await sameRows(back, turns);
       });
     } finally { await dmCtx.close(); await plCtx.close(); }
   });
