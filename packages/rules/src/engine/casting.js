@@ -12,7 +12,7 @@ import { canSee, hiddenFrom, inSight, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
-import { aloft, carry, carryPlan, sentAt, sentFor, sentLanding, sentMap, offSent, standsSent, leftOutText, edgeSpot, lowFloorNote, seenBody, objectName, standingOn, targetable, armourRefusal, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, objectActor, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellRefusal, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
+import { aloft, carry, carryPlan, sentAt, sentFor, sentLanding, sentMap, offSent, standsSent, leftOutText, edgeSpot, lowFloorNote, seenBody, objectName, standingOn, targetable, armourRefusal, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, objectActor, layLine, lineGuarded, lineWay, lookAround, objectShown, isPile, panelCells, panelCuts, shellRefusal, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment, WALL_KINDS } from '../walls.js';
 import { lintMap, MAP_LIMITS, trench } from '../map.js';
 import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
@@ -1907,7 +1907,7 @@ function castSpell(s, a, ctx, ev, item) {
       if (a.object !== undefined && sp.def.terrain?.onObject === true) {
         (a.hex === undefined && a.toward === undefined) || fail(`Name an object or a place for ${sp.name}, not both.`);
         const o = aimObject(s, e, sp.name, range, a.object, ctx, 'light');
-        !(o.held || o.glyph || o.portal) || fail(`${sp.name} goes on an object that isn't worn or carried.`);
+        !(o.held || o.glyph || o.portal || isPile(o)) || fail(`${sp.name} goes on an object that isn't worn or carried.`);
         onThing = { id: o.id, at: objectActor(s, o.id).pos };
       }
       ({ targets, hexes, origin: areaOrigin, unsent: laidOff } = aimArea(s, e, sp.name, sp.area, range, onThing ? onThing.at : a.hex, a.toward, form));
