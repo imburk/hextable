@@ -833,9 +833,10 @@ const throwFor = (state, groups) => { dicing = state; syncPlaying(); return DICE
 const thrown = [];          // the last rolls thrown on this device, for tests: window.hextable.thrown
 function received(state, events, fresh) {
   POP.update(T.you, state, events, fresh);       // pop-out windows are given what this window is given (popowner.js)
-  if (S && !fresh && POP.has('dice')) POP.throws(throwsOf(state, events));       // a dice window throws them itself, whatever this screen's own setting
+  const made = S && !fresh ? throwsOf(state, events) : [];
+  POP.throws(made);       // a dice window throws them itself, whatever this screen's own setting; and they are kept for one opened later (#2299)
   if (!fresh) for (const ev of events) if (ev.type === 'ping') PG.ping({ at: ev.at, name: ev.name, color: pingColor(state, ev.from) });      // at once, not on a beat: nobody waits to be shown where to look
-  const groups = !S || fresh || DICE.show === 'off' ? [] : throwsOf(state, events);
+  const groups = DICE.show === 'off' ? [] : made;
   thrown.push(...groups); thrown.splice(0, Math.max(0, thrown.length - 60));
   if (groups[0] && flick) groups[0].flick = flick;
   flick = null;

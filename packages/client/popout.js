@@ -47,6 +47,7 @@ export async function shell({ win, hash, load, BC = win.BroadcastChannel }) {
       events() {},       // the turn order shows the state; the log and the dice are sent ready to show, below
       log(model) { panel.log?.(model); },
       throws(groups) { panel.throws?.(groups); },
+      past(groups) { panel.past?.(groups); },
       ui(m) {
         const { v, type, raise, ...next } = m;
         if (raise === params.panel) win.focus();

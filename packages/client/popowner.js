@@ -8,6 +8,7 @@ export const ID_KEY = 'hextable.popout-channel';       // sessionStorage: this w
 export const sizeKey = (panel) => `hextable.popout.${panel}`;       // localStorage: a pop-out's last size, and nothing else
 export const BLOCKED = 'Your browser may have blocked the window. Allow pop-ups for this site and try again.';
 export const OPEN_ALREADY = 'That is already open in its own window.';
+export const PAST = 30;       // the throws kept for a dice window opened later (#2299): as many as it lists
 
 export const forwarded = (state) => { const { rng, timeline, ...seen } = state; return seen; };
 const youOf = (you) => ({ role: you?.role, userId: you?.userId, name: you?.name });
@@ -34,11 +35,12 @@ export function popSize(storage, panel) {
 // log as it stands; `told(words)` says one thing.
 export function createPopOwner({ win = globalThis, ui, packs, known, act, focus, log = () => null, older = () => {}, told = () => {}, waitMs = 3000 }) {
   let id = takeId(win.sessionStorage), end = null, last = null, logDue = false;
+  const kept = [];       // the throws this window has had since the table was joined, the oldest first; in memory only, so a reload starts with none
   const current = () => (last ? { you: last.you, state: forwarded(last.state), packs: packs() } : null);
   const channel = () => {
     if (end) return end;
     id ??= newId(win.crypto);
-    return (end = ownerEnd({ BC: win.BroadcastChannel, id, known, current, ui: () => (last ? ui(last.state) : {}), act, focus, older,
+    return (end = ownerEnd({ BC: win.BroadcastChannel, id, known, current, ui: () => (last ? ui(last.state) : {}), act, focus, older, past: () => kept,
       log: () => (last ? log() : null) }));
   };
   if (id && typeof win.BroadcastChannel === 'function') channel();       // a reload: the pop-outs of before are waiting
@@ -48,14 +50,15 @@ export function createPopOwner({ win = globalThis, ui, packs, known, act, focus,
     can: () => canPopOut(win),
     // What `received()` was given, whole.
     update(you, state, events, fresh = false) { last = { you: youOf(you), state }; end?.update(events, fresh); },
-    throws(groups) { end?.throws(groups); },
+    // The dice of an update, as this window was sent them: kept for a dice window opened later, and sent to one that is open.
+    throws(groups) { kept.push(...groups.map((g) => ({ ...g }))); kept.splice(0, Math.max(0, kept.length - PAST)); end?.throws(groups); },
     has: (panel) => !!end?.has(panel),
     // The log has changed: it is sent once, however many lines this turn of the event loop wrote.
     log() { if (logDue || !end?.has('log')) return; logDue = true; queueMicrotask(() => { logDue = false; end.log(); }); },
     ui() { if (last) end?.ui(); },
     // The table is left: the pop-outs close, and nothing of it is served again.
-    leave() { last = null; end?.bye(true); },
-    reset() { last = null; },
+    leave() { last = null; kept.length = 0; end?.bye(true); },
+    reset() { last = null; kept.length = 0; },       // a new game or table
     open(panel) {
       if (!canPopOut(win)) return false;
       const e = channel();
