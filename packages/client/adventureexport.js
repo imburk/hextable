@@ -14,10 +14,10 @@
 // What the module cannot hold is said in `left`, never dropped quietly.
 import { ADVENTURE_FORMAT, ADVENTURE_V, itemOf, lintAdventure, pictureType, refusal, startAdventure } from './shared/adventure.js';
 import { CONTENT } from './shared/content/index.js';
-import { SETTINGS, marketEnv } from './shared/engine.js';
-import { col } from './shared/grid.js';
+import { SETTINGS, apply, marketEnv } from './shared/engine.js';
+import { col, gridOf } from './shared/grid.js';
 import { MARKET_FORMAT, MARKET_LIMITS, MARKET_V, lintMarket } from './shared/market.js';
-import { under } from './shared/space.js';
+import { overlapAt, under } from './shared/space.js';
 
 // The fields a module's map may have, level by level: adventure.js `mapShape` refuses any other (a test builds a module from a
 // played map and lints it). Play records (`seen`, `by`, `left`, `fired`, `hp`, `outlined`, `from`, `holding`) are not among them.
@@ -71,8 +71,8 @@ function mapOf(map, id, left) {
 // The living foes as encounters, one for each region they stand in (and one for those in none), each on its own cell, hidden or
 // not as it stands. `bring` false leaves those that are not hidden; one of them in a running fight stays out either way.
 function encountersOf(state, map, mapId, bring, left) {
-  const groups = new Map(), fighting = new Set((state.encounter?.order ?? []).map((o) => o.id));
-  let stay = 0, busy = 0, homemade = 0, hurt = 0;
+  const groups = new Map(), fighting = new Set((state.encounter?.order ?? []).map((o) => o.id)), who = new Map();       // who: each entry's creature on the table
+  let stay = 0, busy = 0, homemade = 0;
   for (const e of Object.values(state.entities ?? {})) {
     if (e.side !== 'foe' || e.dead || e.bond || !e.pos) continue;
     if (!e.hidden && fighting.has(e.id)) { busy++; continue; }
@@ -86,13 +86,13 @@ function encountersOf(state, map, mapId, bring, left) {
     const name = oneLine(e.name);
     // A name the game gave it ("Goblin Warrior 2") is left out: the game numbers them again. One the DM typed is kept.
     const given = name === tpl.name || (name.startsWith(`${tpl.name} `) && /^\d+$/.test(name.slice(tpl.name.length + 1)));
-    groups.get(key).creatures.push({ monster: e.tpl, at: { level: level.id, q: e.pos.q, r: e.pos.r }, hidden: !!e.hidden, ...(given ? {} : { name }) });
-    if (e.hp < e.maxHp) hurt++;
+    const entry = { monster: e.tpl, at: { level: level.id, q: e.pos.q, r: e.pos.r }, hidden: !!e.hidden, ...(given ? {} : { name }) };
+    groups.get(key).creatures.push(entry);
+    who.set(entry, { name, hurt: e.hp < e.maxHp });
   }
   if (stay) left.push(`${many(stay, 'creature')} the players can see ${stay === 1 ? 'is' : 'are'} not in the module: you left the foes the players can see out.`);
   if (busy) left.push(`${many(busy, 'foe')} in the fight now running ${busy === 1 ? 'is' : 'are'} not in the module.`);
   if (homemade) left.push(`${many(homemade, 'creature')} with no stat block in the SRD (homebrew, summoned or typed by hand) ${homemade === 1 ? 'is' : 'are'} not in the module.`);
-  if (hurt) left.push(`${many(hurt, 'hurt creature')} ${hurt === 1 ? 'is' : 'are'} saved at full Hit Points.`);
   const out = [], taken = new Set();
   for (const { region, creatures } of groups.values()) {
     for (let i = 0; i * CREATURES_PER_ENCOUNTER < creatures.length; i++) {
@@ -103,6 +103,39 @@ function encountersOf(state, map, mapId, bring, left) {
       out.push({ id, name: (oneLine(region?.name) || 'Elsewhere').slice(0, 60), map: mapId, ...(region ? { region: region.id } : {}), creatures: creatures.slice(i * CREATURES_PER_ENCOUNTER, (i + 1) * CREATURES_PER_ENCOUNTER), stage: 'start' });
     }
   }
+  return { encounters: out, who };
+}
+
+// Only what a Begin can set down is saved, so that what the dialog says is what the file holds. The map is begun in a game thrown away, with no
+// encounters; each foe is then set down as a Begin sets it, after the party. One that is refused (it stands where the party starts) stays out, by name.
+function placeable({ manifest, mapId, map, settings }, { encounters, who }, left) {
+  let game = null;
+  if (encounters.length) {
+    const doc = structuredClone(map);
+    for (const level of doc.levels) delete level.image;       // no picture is read for this
+    const trial = { manifest: { ...manifest, module: { ...manifest.module, id: 'trial', title: 'Trial' }, pictures: {}, data: { file: 'adventure.json', bytes: 1, sha256: '0'.repeat(64) } }, data: { settings, start: { map: mapId }, maps: { [mapId]: doc } } };
+    try { game = startAdventure(JSON.parse(JSON.stringify(trial)), 1, { hash: '0'.repeat(64) }); } catch { /* the map itself cannot be begun: saving says why */ }
+  }
+  let hurt = 0;
+  const out = encounters.flatMap((enc) => {
+    const creatures = enc.creatures.filter((c) => {
+      const { name, hurt: wounded } = who.get(c);
+      if (game) {
+        const level = map.levels.find((l) => l.id === c.at.level), at = { q: c.at.q, r: c.at.r, z: level.z + (level.tiles[col(c.at)]?.h ?? 0) };
+        const r = apply(game, { type: 'spawn', monster: c.monster, at, hidden: c.hidden }, { role: 'dm' });
+        if (!r.ok) {
+          const body = { id: 'new', size: CONTENT.monsters[c.monster].size ?? 'medium' };
+          const onStart = Object.values(game.entities).some((o) => o.side === 'party' && overlapAt(o, o.pos, body, at, gridOf(map)));
+          left.push(onStart ? `${name} stands where the party starts, so it is not in the module.` : `${name} cannot be set down again where it stands (${r.error.replace(/\.$/, '')}), so it is not in the module.`);
+          return false;
+        }
+      }
+      if (wounded) hurt++;
+      return true;
+    });
+    return creatures.length ? [{ ...enc, creatures }] : [];
+  });
+  if (hurt) left.push(`${many(hurt, 'hurt creature')} ${hurt === 1 ? 'is' : 'are'} saved at full Hit Points.`);
   return out;
 }
 
@@ -273,7 +306,7 @@ export function moduleFromTable(state, meta = {}, opts = {}) {
     else left.push('The read-aloud and notes are not in the module: they are kept at the party\'s start, and this map has none.');
   }
 
-  const encounters = encountersOf(state, state.map, mapId, opts.bring !== false, left);
+  const foes = encountersOf(state, state.map, mapId, opts.bring !== false, left);
   const goods = goodsOf(state, mapId, left);
   const others = Object.values(state.entities ?? {}).filter((e) => e.side !== 'foe' && e.kind !== 'pc' && !e.dead && !e.bond && e.pos).length;
   if (others) left.push(`${many(others, 'creature')} that ${others === 1 ? 'is' : 'are'} not a foe ${others === 1 ? 'is' : 'are'} not in the module.`);
@@ -283,8 +316,15 @@ export function moduleFromTable(state, meta = {}, opts = {}) {
   if (state.packs?.length) left.push('Your homebrew packs are not in the module.');
   // A module keeps what it has not yet brought into the game: none of that is the game's, so none of it is written.
   if (Object.keys(state.campaign?.modules ?? {}).length) left.push('Only what is in the game now is saved. What an added module still holds back (handouts not given out, scenes not opened, encounters not placed, its notes on places) is not in the module.');
+  const manifest = {
+    format: ADVENTURE_FORMAT, v: ADVENTURE_V,
+    module: { id: moduleId(title), title, version: 1, by, ...(blurb ? { blurb } : {}), kind: 'one-shot', content: 'private', licence: { name: 'all-rights-reserved', attribution: by }, made: opts.date ?? new Date().toISOString().slice(0, 10) },
+    needs: { rules: 'srd-5.2.1', grid: state.map.grid === 'square' ? 'square' : 'hex' },
+  };
+  const settings = settingsOf(state.settings);
+  const encounters = placeable({ manifest, mapId, map, settings }, foes, left);
   const data = {
-    settings: settingsOf(state.settings),
+    settings,
     start: { map: mapId, ...(Number.isInteger(state.clock) ? { clock: Math.min(Math.max(state.clock, 0), 1000000) } : {}), ...(sc?.open ? { scene: 'scene' } : {}) },
     maps: { [mapId]: map },
     ...(encounters.length ? { encounters } : {}),
@@ -294,11 +334,6 @@ export function moduleFromTable(state, meta = {}, opts = {}) {
     ...(scenes.length ? { scenes } : {}),
     ...(handouts.length ? { handouts } : {}),
     ...(notes.length ? { notes } : {}),
-  };
-  const manifest = {
-    format: ADVENTURE_FORMAT, v: ADVENTURE_V,
-    module: { id: moduleId(title), title, version: 1, by, ...(blurb ? { blurb } : {}), kind: 'one-shot', content: 'private', licence: { name: 'all-rights-reserved', attribution: by }, made: opts.date ?? new Date().toISOString().slice(0, 10) },
-    needs: { rules: 'srd-5.2.1', grid: state.map.grid === 'square' ? 'square' : 'hex' },
   };
   // As JSON holds it: what is checked is what is written.
   return JSON.parse(JSON.stringify({ manifest, data, assets: [...assets].map(([asset, id]) => ({ asset, id })), left }));

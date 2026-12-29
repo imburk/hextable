@@ -203,3 +203,31 @@ test('the form is filled from the last save of this table, else from the DM\'s o
   assert.equal(formFrom(s, undefined, kept), null, 'a game without that module is not given its words');
   assert.equal(formFrom(next, { ...copy, manifest: { ...copy.manifest, module: { ...copy.manifest.module, content: 'srd-only' } } }, null), null);
 });
+
+// #2303 review: what the dialog says is what is saved. A foe a Begin would refuse to set down stays out, by name, and the rest is saved.
+for (const grid of ['hex', 'square']) {
+  test(`a foe standing where the party starts is left out by name, and the module is still saved (${grid})`, async () => {
+    const s = table(grid);
+    act(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: 0, r: 3, z: 0 }, name: 'Snik', unique: true });
+    act(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: 0, r: -3, z: 0 } });
+    act(s, { type: 'mapEdit', ops: [{ op: 'starts', starts: [{ q: 0, r: 3, z: 0 }] }] });
+    const said = moduleFromTable(s, { title: 'X' });
+    assert.ok(said.left.includes('Snik stands where the party starts, so it is not in the module.'), said.left.join(' | '));
+    assert.equal(said.data.encounters.flatMap((e) => e.creatures).length, 4, 'three hidden and the other one seen');
+    const made = await buildModule(s, { title: 'Start' }, { sha256, date: '2026-12-29' });
+    assert.equal(made.ok, true, made.problems?.join(' '));
+    assert.ok(made.left.includes('Snik stands where the party starts, so it is not in the module.'));
+    assert.equal(goblins(startAdventure({ manifest: made.manifest, data: made.data }, 3, { hash: 'a'.repeat(64) })).length, 4);
+  });
+}
+
+test('a foe that cannot be set down again for another reason is named too', async () => {
+  const s = table();
+  const [first, second] = Object.values(s.entities).filter((e) => e.side === 'foe');
+  second.pos = { ...first.pos };              // two on one cell, as a rider and its mount are
+  const said = moduleFromTable(s, { title: 'X' });
+  assert.match(said.left.join(' '), /cannot be set down again where it stands \(.+\), so it is not in the module\./);
+  assert.equal(said.data.encounters.flatMap((e) => e.creatures).length, 2);
+  assert.equal((await buildModule(s, { title: 'Two' }, { sha256 })).ok, true);
+});
+
