@@ -4009,7 +4009,7 @@ $('dm-end').onclick = () => { if (skipping()) return; const go = () => act({ typ
 $('dm-place').onclick = () => { if (!selId) return toast('Select a creature first.'); closeDM(); armPlace(); };
 // The host card: the table code and the players waiting, shown once when a table is hosted (hostcard.js, #1240).
 let hostFresh = false;
-const HC = initHostCard({ approve: (id, yes) => T.approve(id, yes), code: () => T?.you?.code ?? '', lobby: () => T?.lobby });
+const HC = initHostCard({ approve: (id, yes) => T.approve(id, yes), review: (id) => RC.open(id), code: () => T?.you?.code ?? '', lobby: () => T?.lobby });
 const LC = initLevelCard({ state: () => S, isDM, userId: () => T?.you?.userId, levelUp: (id) => QE.levelUp(id) });
 const SR = initShortRest({ host: $('dm-rest-all'), act, getState: () => S, chip: $('sr-chip'), isDM, after: (box) => CLS.restRows(box) });       // Arcane Recovery and Natural Recovery rows (classes.js), after the box is drawn
 $('dm-short-rest').addEventListener('click', () => foldMenu());       // Arcane Recovery and Natural Recovery rows (classes.js), after the box is drawn

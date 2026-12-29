@@ -6,16 +6,36 @@ import { inviteUrl } from './firststeps.js';
 
 // What the card says, from the table's code and lobby: pure, so a test can run it.
 export function hostWords(code, lobby) {
-  const pending = lobby?.pending ?? [], members = (lobby?.members ?? []).filter((m) => m.role !== 'dm');
+  const waiting = lobby?.pending ?? [], offers = lobby?.offers ?? [], members = (lobby?.members ?? []).filter((m) => m.role !== 'dm');
+  const offerOf = (id) => offers.find((o) => o.userId === id);
+  const pending = waiting.map((p) => ({ id: p.id, name: p.name, ...(offerOf(p.id) && { offers: offerOf(p.id).name }) }));
+  // Characters offered by someone already let in (#2293): they have no hero until the DM reads the file.
+  const toReview = offers.filter((o) => !waiting.some((p) => p.id === o.userId)).map((o) => ({ id: o.userId, player: o.player, name: o.name }));
+  const says = [waiting.length && `${waiting.length} waiting to join`, toReview.length && `${toReview.length} offered character${toReview.length === 1 ? '' : 's'} to review`].filter(Boolean).join(', ');
   return {
     code: String(code ?? ''),
-    pending: pending.map((p) => ({ id: p.id, name: p.name })),
-    says: pending.length ? `${pending.length} waiting to join` : 'Nobody is waiting. Give your players this code.',
+    pending,
+    toReview,
+    says: says || 'Nobody is waiting. Give your players this code.',
     seated: members.map((m) => `${m.name}${m.online === false ? ' (away)' : ''}`),
   };
 }
 
-export function initHostCard({ approve, code, lobby }) {
+// What the DM is told once of an arrival (#2293): a player at the door, a character offered, a Wizard's copy request. `seen` is kept between calls; its first look at a
+// table is silent (a reload finds them waiting). `cards` is the to-do tray's cards, `copy` the name of a copy request's card. '' when there is nothing new.
+export function arrivals(seen, lobby, cards = [], copy = '') {
+  const offers = lobby?.offers ?? [], now = [];
+  for (const o of offers) now.push([`offer:${o.userId}:${o.file}`, `${o.player} offers a character: ${o.name}. Review it in DM tools.`, o.userId]);
+  for (const p of lobby?.pending ?? []) if (!offers.some((o) => o.userId === p.id)) now.push([`in:${p.id}`, `${p.name} is waiting to join.`, p.id]);
+  for (const c of cards) if (copy && c.name === copy) now.push([`copy:${c.actor}:${c.n}:${c.up ?? ''}`, `${c.text?.split(' into the spellbook')[0] ?? 'A player asks to copy a spell'}. Answer it in the menu.`]);
+  const first = !seen.size && !seen.started;
+  seen.started = true;
+  const fresh = now.filter(([k]) => !seen.has(k));
+  for (const [k] of now) seen.add(k);
+  return first ? '' : fresh.map(([, words]) => words).join(' ');
+}
+
+export function initHostCard({ approve, review = () => {}, code, lobby }) {
   const box = document.createElement('div'); box.id = 'host-card'; box.className = 'host-card'; box.hidden = true;
   box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Your table'); box.tabIndex = -1;
   document.body.append(box);
@@ -30,7 +50,9 @@ export function initHostCard({ approve, code, lobby }) {
       <div class="host-code-row"><code class="host-code" id="host-code" aria-label="Table code ${esc(w.code.split('').join(' '))}">${esc(w.code)}</code><button type="button" class="host-copy" data-hc="copy">Copy code</button></div>
       ${link() ? `<div class="host-link"><button type="button" class="host-copy" data-hc="link">Copy invite link</button><p class="note">It opens the game with the code filled in. You still let each player in.</p></div>` : ''}
       <h3>Waiting to join</h3><p class="note" id="host-says" role="status">${esc(w.says)}</p>
-      <ul class="host-list">${w.pending.map((p) => `<li class="host-req"><span><b>${esc(p.name)}</b> wants to join</span><button type="button" class="host-in" data-in="${esc(p.id)}">Let in</button></li>`).join('')}</ul>
+      <ul class="host-list">${w.pending.map((p) => (p.offers === undefined ? `<li class="host-req"><span><b>${esc(p.name)}</b> wants to join</span><button type="button" class="host-in" data-in="${esc(p.id)}">Let in</button></li>`
+    : `<li class="host-req host-offer"><span><b>${esc(p.name)}</b> wants to join and offers a character: ${esc(p.offers)}</span><button type="button" class="host-in" data-review="${esc(p.id)}">Review</button><button type="button" class="host-plain" data-in="${esc(p.id)}">Let in without it</button></li>`)).join('')}${
+    w.toReview.map((o) => `<li class="host-req host-offer"><span><b>${esc(o.player)}</b> offers a character: ${esc(o.name)}</span><button type="button" class="host-in" data-review="${esc(o.id)}">Review</button></li>`).join('')}</ul>
       ${w.seated.length ? `<p class="note">At the table: ${esc(w.seated.join(', '))}</p>` : ''}
       <div class="host-actions"><button type="button" data-hc="close">Close</button></div>`;
     const l = box.querySelector('.host-list'); if (l) l.scrollTop = keep;
@@ -39,6 +61,7 @@ export function initHostCard({ approve, code, lobby }) {
     const b = ev.target.closest('button'); if (!b) return;
     if (b.dataset.hc === 'close') return close();
     if (b.dataset.in) { b.disabled = true; approve(b.dataset.in, true); return; }
+    if (b.dataset.review) return review(b.dataset.review);
     if (b.dataset.hc === 'copy' || b.dataset.hc === 'link') {
       const isLink = b.dataset.hc === 'link', text = isLink ? link() : code(), label = isLink ? 'Copy invite link' : 'Copy code', done = () => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = label; }, 1500); };
       const sel = () => {       // no clipboard here: what was to be copied is shown selected (the link takes its note's place)
