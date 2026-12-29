@@ -76,7 +76,7 @@ import { initUiScale, pageRect, currentK, inRoot, edgeNow } from './uiscale.js';
 import { aboutHTML } from './about.js';
 import { VERSION } from './shared/migrate.js';
 import { THEMES, setLook } from './themes.js';
-import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, WORKSHOP_KEY, prefs, downloadTable, askDesk, askPair, usePair, askDevices, signOutOthers, removeDevice, rescueOpen, rescueDesks, rescueSignIn, openMessage, deskKey, openSavedTable, workshopMap, carryPictures } from './transport.js';
+import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, WORKSHOP_KEY, prefs, downloadTable, askDesk, askPair, usePair, askDevices, signOutOthers, removeDevice, rescueOpen, rescueDesks, rescueSignIn, openMessage, deskKey, openSavedTable, workshopMap, carryPictures, forgetTableForm } from './transport.js';
 import { claimWriter } from './solowriter.js';
 import { drawSheet } from './sheetpage.js';
 import { createPopOwner } from './popowner.js';
@@ -4925,13 +4925,12 @@ function rejoinAtLoad(own) {
 }
 $('lobby-stop').onclick = () => { MODELS.away(); T?.close?.(); T = null; S = null; PK.clear(); HB.clear(); TL.skip(); lobbyBusy(false); showLobby(); };
 $('lobby-rejoin').onclick = () => { const own = savedSession(), sess = own ?? lastSession(); if (!sess) return showLobby(); rejoinedLast = !own; $('lobby-msg').textContent = `Rejoining table ${sess.code}\u2026`; start(serverTransport({ t: 'resume', code: sess.code, token: sess.token })); askedBefore(sess); };
-$('lobby-forget').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to forget', '', () => { if (savedSession()) forgetSession(); else forgetLastSession(); dropAsk(); showLobby('Table forgotten.'); });
+$('lobby-forget').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to forget', '', () => { forgetTableForm((savedSession() ?? lastSession())?.code); if (savedSession()) forgetSession(); else forgetLastSession(); dropAsk(); showLobby('Table forgotten.'); });
 // A new solo game starts with the party chosen in the lobby (mycharacters.js); one that cannot be played is said, and nothing starts.
 const MC = initMyCharacters({ twoTap, toast, hostModule: (pick) => hostWithModule(pick) });
 function newSolo(key = windowSoloKey()) {
   const { party, problems } = MC.party();
   if (!party) { SS.open('setup'); $('lobby-party').open = true; $('lobby-msg').textContent = `The party is not ready. ${problems[0]}`; return false; }
-  prefs.del(`hextable.savemodule:solo:${key}`);       // a new game: the last one's Save as module form is not its own (adventureexport.js)
   $('lobby').hidden = true; start(localTransport({ grid: TC.lobbyGrid(), party, saveKey: key }), TC.lobbyChoice());
   return true;
 }
@@ -4977,7 +4976,7 @@ async function workshop(map = null) {
     if (!got.ok) { $('map-msg').textContent = 'The map you are making is open in another window.'; return; }
     soloClaim = { ...got, key: WORKSHOP_KEY };
   }
-  if (map) { forgetSolo(WORKSHOP_KEY); prefs.del(`hextable.savemodule:solo:${WORKSHOP_KEY}`); }
+  if (map) forgetSolo(WORKSHOP_KEY);
   $('lobby').hidden = true; start(localTransport({ saveKey: WORKSHOP_KEY, grid: map?.grid }), map && { type: 'loadMap', map });
 }
 function leaveWorkshop() {
@@ -5077,7 +5076,7 @@ async function millGo(go) {
   try { await go(still); say(''); } catch (err) { say(String(err?.message ?? err)); }
   millBusy = false; $('lobby-mill').disabled = $('lobby-try').disabled = $('host-mill').disabled = false;
 }
-const playMill = () => millGo(async (still) => { const key = await soloGuard(); if (!key || !still()) return; if (!(await soloMill({ still })) || !still()) return; prefs.del(`hextable.savemodule:solo:${key}`); $('lobby').hidden = true; start(localTransport({ saveKey: key })); });
+const playMill = () => millGo(async (still) => { const key = await soloGuard(); if (!key || !still()) return; if (!(await soloMill({ still })) || !still()) return; $('lobby').hidden = true; start(localTransport({ saveKey: key })); });
 const tapMill = (ev) => (hasSoloGame(windowSoloKey()) ? twoTap(ev.currentTarget, 'Tap again to replace the saved game', '', playMill) : playMill());
 $('lobby-mill').onclick = tapMill;
 $('lobby-try').onclick = (ev) => (millAt() ? tapMill(ev) : $('lobby-solo').click());       // #2118: the front page's one tap; a build without the mill starts (or goes on with) an ordinary solo game

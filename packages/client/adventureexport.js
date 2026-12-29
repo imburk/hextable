@@ -457,7 +457,7 @@ const FORM = `
     <div class="row"><button type="button" id="savemod-close" class="quiet" style="min-height:44px">Cancel</button><button type="submit" id="savemod-go" class="go" style="min-height:44px">Save the file</button></div>
   </form>`;
 
-const KEPT = 'hextable.savemodule:';                 // + `table:<code>` or `solo:<save key>`; app.js drops a solo save's when a new game takes its place
+const KEPT = 'hextable.savemodule:';                 // + `table:<code>` or `solo:<save key>`; transport.js drops it when its table is left for good or its solo game is erased or replaced
 const readKept = (seat) => { try { const k = JSON.parse(localStorage.getItem(KEPT + seat)); return isRec(k) ? k : null; } catch { return null; } };
 const keepForm = (seat, state, meta) => {
   try { localStorage.setItem(KEPT + seat, JSON.stringify({ ...pick(meta, FIELDS), modules: modulesOf(state), date: new Date().toISOString().slice(0, 10) })); } catch { /* storage off: the form opens blank next time */ }

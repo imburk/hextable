@@ -35,6 +35,10 @@ import { LINK, LINK_FAST, start as linkStart, back as linkBack, step as linkStep
 
 export const SOLO_KEY = 'hextable.solo';              // the browser's solo save; a window that plays a copy has its own key (#625)
 export const WORKSHOP_KEY = 'hextable.workshop';      // the map made from the start page with no game (start-page.md S3): the solo engine under another key
+// The kept Save as module form holds the DM's private notes (adventureexport.js, `table:<code>` or `solo:<save key>`): it goes with its game.
+const dropModuleForm = (seat) => { try { localStorage.removeItem(`hextable.savemodule:${seat}`); } catch { /* storage unavailable */ } };
+/** A table this device forgets for good. */
+export const forgetTableForm = (code) => { if (code) dropModuleForm(`table:${code}`); };
 // ---------- the workshop's map, offered when a game starts (#2304) ----------
 // Read from the workshop's save as it is on the device: no game is started and its writer is not claimed, so a workshop open in another tab is left alone.
 export const OWN_MAP_BYTES = 1024 * 1024;              // the most a `loadMap` may weigh at a hosted table (server tables.js MAX_MAP_ACTION_BYTES; a test pins the two)
@@ -414,6 +418,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
   if (src) delete src[TL_FLAG];
   let state = fresh ?? migrate(src);       // a saved solo game may predate the current content ids
   if (fresh) store.del(`${saveKey}.pins`);                  // the copies kept to go back to belong to the game that was there
+  if (!readOnly && (fresh || !own)) dropModuleForm(`solo:${saveKey}`);       // a new game: the last one's Save as module form is not its own
   let readsTimeline = !!tlFrom;
   if (!state || state.version !== VERSION) { state = newGame((Math.random() * 1e9) | 0, valleyOptions(grid, party)); readsTimeline = false; }
   // (a flagged string holds no timeline, or only the tail written while IndexedDB had not answered: the saved one joins in front when it answers, below)
@@ -761,7 +766,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
     },
     // A new game starts without a world: the record this browser kept and its pictures are let go (in turn with any world message).
     reset({ grid: g = grid, party: p = party } = {}) {
-      state = newGame((Math.random() * 1e9) | 0, valleyOptions(g, p)); resync(); history.clear(); store.del(PINS); pinsError = null; told(); keep(); t.on.update(state, [], true);
+      state = newGame((Math.random() * 1e9) | 0, valleyOptions(g, p)); resync(); history.clear(); store.del(PINS); dropModuleForm(`solo:${saveKey}`); pinsError = null; told(); keep(); t.on.update(state, [], true);
       worldChain = worldChain.then(dropWorld).catch(() => {});
       return worldChain;
     },
@@ -1136,7 +1141,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   // A report of an error the page raised (errorreport.js, #689). Nothing comes back and nothing waits; false when there is no open socket.
   t.reportError = (report) => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify({ t: 'clientError', report })); return true; };
   // Leave the table for good and forget it on this device.
-  t.leave = (kept) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'leave', ...(kept === true && { kept: true }) })); keeper.forget(); t.close(); };
+  t.leave = (kept) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'leave', ...(kept === true && { kept: true }) })); forgetTableForm(keeper.mine()?.code ?? t.you?.code); keeper.forget(); t.close(); };
   // Ask for past entries from the table's record: { types, since, limit }. The answer arrives on on.history.
   t.history = (query) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'history', ...query })); };
   // A pack's data, once, by its id (the table sends it unasked when a pack is added or updated). The answer arrives on on.packData.
@@ -1193,7 +1198,7 @@ export const forgetSession = () => keeper.forget();
 export const forgetLastSession = () => keeper.forgetSuggestion();
 // Does this device hold a solo game, or a table it remembers? (The lobby offers Continue / Rejoin from these.)
 export const hasSoloGame = (key = SOLO_KEY) => !!store.get(key);
-export const forgetSolo = (key = SOLO_KEY) => { for (const w of [...pendingWrites.values()]) if (w.key === key) w.drop(); store.del(key); store.del(`${key}.pins`); forgotten.set(key, forgottenCount(key) + 1); timelineStore('readwrite', (st) => st.delete(key)).catch(() => {}); };
+export const forgetSolo = (key = SOLO_KEY) => { for (const w of [...pendingWrites.values()]) if (w.key === key) w.drop(); store.del(key); store.del(`${key}.pins`); dropModuleForm(`solo:${key}`); forgotten.set(key, forgottenCount(key) + 1); timelineStore('readwrite', (st) => st.delete(key)).catch(() => {}); };
 // Which solo save this window plays: its own copy if it made one (kept for the window in sessionStorage, so a reload goes on with it), else the browser's.
 const WINDOW_SOLO = 'hextable.solo.window';
 export const windowSoloKey = () => { try { const k = sessionStorage.getItem(WINDOW_SOLO); return typeof k === 'string' && k.startsWith(`${SOLO_KEY}.copy.`) ? k : SOLO_KEY; } catch { return SOLO_KEY; } };
