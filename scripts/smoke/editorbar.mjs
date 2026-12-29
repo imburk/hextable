@@ -16,7 +16,7 @@ export default async function editorbar(browser, url) {
           await open(page, url); await playSolo(page); await closePanels(page);
           const box = (to) => page.evaluate((to) => { let b = document.getElementById('dm-table').parentElement; while (b && !(b.scrollHeight > b.clientHeight && /auto|scroll/.test(getComputedStyle(b).overflowY))) b = b.parentElement; if (b && to !== null) b.scrollTop = to; return b ? b.scrollTop : null; }, to);
           await page.evaluate(() => window.hextable.drawer.open('dm')); await waitShown(page, '#dm'); await sleep(400);
-          if (!(await box(9999))) throw new Error('DM tools has nothing to scroll');
+          if (!(await box(9999)) && opts.viewport.width < 2000) throw new Error('DM tools has nothing to scroll');       // a 1440-high screen holds it all
           await closePanels(page); await sleep(400); await page.evaluate(() => window.hextable.drawer.open('dm')); await waitShown(page, '#dm'); await sleep(600);
           const at = await box(null);
           if (at) throw new Error(`DM tools reopened ${at} px down`);
