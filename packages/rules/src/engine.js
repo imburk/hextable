@@ -6,12 +6,13 @@
 // action against the rules, mutates state, and returns events. Renderers turn events
 // into numbers or animations; the server broadcasts them; the timeline records them;
 // an AI DM or AI character is just another caller of apply().
+import { SPELLS } from './content/index.js';
 import { noteManual, tidy } from './todo.js';
 import { FT } from './space.js';
 import { fightEndsScene } from './scenes.js';
 import { bandChange } from './daylight.js';
 import { remember, sightRule, unknown } from './vision.js';
-import { BETWEEN_OK, mayAsk, mayAskLeap, opportunityAttack, WHILE_WAITING } from './reactions.js';
+import { BETWEEN_OK, mayAsk, opportunityAttack, WHILE_WAITING } from './reactions.js';
 import { DiceError } from './rng.js';
 import { control, controllerOf, current, DICE_FROM, DICE_ROLLER, fail, FOUND, homebrewBlock, homebrewCreatures, homebrewSources, ownerOf, Pause, RuleError, RUN, setFound, setRun, steering } from './engine/shared.js';
 import { lookAround, mayBeHeavy } from './engine/world.js';
@@ -346,6 +347,8 @@ function freeze(s, terrain = true) {
   return copy;
 }
 // The copy for this action: whole where the action may change the terrain (a `react` re-plays the action it answers).
+// A cast that may stop to ask where it leaps (Chromatic Orb's `leap`, #2295; engine/hitspells.js `leap`): read from the action, so no copy of the game is taken for any other.
+const mayAskLeap = (a) => a?.type === 'cast' && typeof a.spell === 'string' && Object.hasOwn(SPELLS, a.spell) && !!SPELLS[a.spell].def.effects?.some((x) => x.leap !== undefined);
 const ANSWERS = new Set(['react', 'roll', 'diceOk']);      // they run the waiting action again
 const copyFor = (s, action) => freeze(s, TERRAIN_ACTIONS.has(action?.type) || (ANSWERS.has(action?.type) && TERRAIN_ACTIONS.has(s.pending?.action?.type)));
 function thaw(s, snap) {

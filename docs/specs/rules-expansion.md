@@ -4560,4 +4560,4 @@ SRD 5.2.1 (`srd52-flow.txt`): two or more of the d8s the same, the orb leaps to 
 - **`leap: <feet>`** on a spell's `attack` step whose `onHit` begins with damage. `engine/hitspells.js` `leap` asks after the damage lands (`ask`, trigger `leap`; the options are creature ids and names), and pushes the same attack at the chosen creature. The action is run again with each answer, so the dice are the same.
 - Offered: living creatures within the feet of the target, without Total Cover from it, not the caster, none had already; for a party caster only what the party knows of. With none, nothing is asked. A caster no player controls is asked of its DM.
 - The card (`client/reactionprompt.js` `leapCard`) has no button to decline: the SRD says it leaps. A declined answer sent another way ends the leaping.
-- `mayAskLeap` (`reactions.js`) has `apply` keep its copy of the game for a `cast` of such a spell.
+- `mayAskLeap` (`engine.js`) has `apply` keep its copy of the game for a `cast` of such a spell.
