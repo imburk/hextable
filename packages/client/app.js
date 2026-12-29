@@ -2845,6 +2845,8 @@ function renderDM() {
   const lb = T.lobby || { members: [], pending: [] }, table = $('dm-table');
   const owed = lb.pending.length + (S.conclusion && S.conclusion.published === false ? 1 : 0) + offersWait().length + TD.due();       // players waiting to be let in, characters offered, and rewards waiting to be settled
   $('dm-badge').hidden = !owed; $('dm-badge').textContent = owed; badgeWords();
+  // #2293: an arrival, an offered character or a copy request is said once, after whatever else this update says of it.
+  { const news = T.solo ? '' : HC.arrivals(S.todo?.cards ?? []); if (news) setTimeout(() => toast(news, true, 6000), 0); }
   table.textContent = '';
   if (!T.solo) {
     table.innerHTML = `<p class="note">Table code</p><code>${esc(T.you.code)}</code><p class="note">At the table: ${lb.members.map((m) => `${esc(m.name)}${m.online ? '' : ' (away)'}`).join(', ')}</p>`;

@@ -23,11 +23,12 @@ export function hostWords(code, lobby) {
 
 // What the DM is told once of an arrival (#2293): a player at the door, a character offered, a Wizard's copy request. `seen` is kept between calls; its first look at a
 // table is silent (a reload finds them waiting). `cards` is the to-do tray's cards, `copy` the name of a copy request's card. '' when there is nothing new.
-export function arrivals(seen, lobby, cards = [], copy = '') {
+export const COPY_CARD = 'Copy a spell';      // the engine's name for the to-do card a request to copy a spell makes (engine/characters.js)
+export function arrivals(seen, lobby, cards = []) {
   const offers = lobby?.offers ?? [], now = [];
   for (const o of offers) now.push([`offer:${o.userId}:${o.file}`, `${o.player} offers a character: ${o.name}. Review it in DM tools.`, o.userId]);
   for (const p of lobby?.pending ?? []) if (!offers.some((o) => o.userId === p.id)) now.push([`in:${p.id}`, `${p.name} is waiting to join.`, p.id]);
-  for (const c of cards) if (copy && c.name === copy) now.push([`copy:${c.actor}:${c.n}:${c.up ?? ''}`, `${c.text?.split(' into the spellbook')[0] ?? 'A player asks to copy a spell'}. Answer it in the menu.`]);
+  for (const c of cards) if (c.kind === 'manual' && c.name === COPY_CARD) now.push([`copy:${c.actor}:${c.n}:${c.up ?? ''}`, `${c.text?.split(' into the spellbook')[0] ?? 'A player asks to copy a spell'}. Answer it in the menu.`]);
   const first = !seen.size && !seen.started;
   seen.started = true;
   const fresh = now.filter(([k]) => !seen.has(k));
@@ -39,7 +40,7 @@ export function initHostCard({ approve, review = () => {}, code, lobby }) {
   const box = document.createElement('div'); box.id = 'host-card'; box.className = 'host-card'; box.hidden = true;
   box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Your table'); box.tabIndex = -1;
   document.body.append(box);
-  let wasOpen = false;
+  let wasOpen = false, seen = new Set();
   const link = () => inviteUrl(globalThis.location?.href, code());       // #2109: the page's address with the code, and nothing else in it
   const close = () => { box.hidden = true; };
   const paint = () => {
@@ -80,7 +81,9 @@ export function initHostCard({ approve, review = () => {}, code, lobby }) {
     shown: () => !box.hidden,
     // A new state or lobby: an open card follows it; one never opens by itself here.
     sync() { if (!box.hidden) paint(); },
-    reset() { box.hidden = true; wasOpen = false; },
+    reset() { box.hidden = true; wasOpen = false; seen = new Set(); },
+    // What is new since the last look, in words; '' for nothing, and while the card is open (it says who waits itself).
+    arrivals(cards) { const words = arrivals(seen, lobby(), cards); return box.hidden || words.includes(' asks to copy ') ? words : ''; },
     wasOpened: () => wasOpen,
   };
 }
