@@ -17,6 +17,7 @@ import { DiceError } from './rng.js';
 import { control, controllerOf, current, DICE_FROM, DICE_ROLLER, fail, FOUND, homebrewBlock, homebrewCreatures, homebrewSources, ownerOf, Pause, RuleError, RUN, setFound, setRun, steering } from './engine/shared.js';
 import { lookAround, mayBeHeavy } from './engine/world.js';
 import { checkEvents, startWork, stopWork, WorkLimit } from './effects.js';
+import { settleLamps } from './engine/lamps.js';
 import { checkEnd, comeDown, fall, NotBattleMap, settleBonds, settleHolds } from './engine/resolve.js';
 import { NO_WALK, staleCheck } from './places.js';
 import { learn, translate } from './known.js';
@@ -471,7 +472,7 @@ function applyInner(s, action, ctx) {
   // A companion that has dropped to 0, lost its master or strayed past its leash leaves the map (resolve.js, settleBonds);
   // a grapple whose grappler is gone, Incapacitated or out of range ends (settleHolds).
   // A joint purchase that can no longer be paid ends (engine/trade.js, settleShops: a fight, a buyer out of the shop area, stock gone).
-  try { crossOver(s, ev, action, ctx); gravity(s, ev, net); settleBonds(s, ev); settleHolds(s, ev); settleSwitches(s, ev); watch(s, ev); nightfall(s, ev, hour); look(s, ev); staleCheck(s, ev); settleShops(s, ev); learn(s); learnShops(s); closeWindows(s); checkEvents(ev); } catch (err) {
+  try { crossOver(s, ev, action, ctx); gravity(s, ev, net); settleLamps(s, ev); settleBonds(s, ev); settleHolds(s, ev); settleSwitches(s, ev); watch(s, ev); nightfall(s, ev, hour); look(s, ev); staleCheck(s, ev); settleShops(s, ev); learn(s); learnShops(s); closeWindows(s); checkEvents(ev); } catch (err) {
     if (err instanceof NotBattleMap) { stopWork(); delete s.stack; if (net) thaw(s, net); return { ok: false, error: err.message, events: [] }; }
     if (err instanceof WorkLimit) { stopWork(); delete s.stack; return safe(() => overWork(s, snap, err, ev, action, was)); }
     // A refusal here is not a refusal of the action: the handler is done and has changed the game. Letting it pass would leave that half-applied

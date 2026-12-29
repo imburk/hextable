@@ -1324,6 +1324,7 @@ export function terrainCells(state, fx) {
 export function mistSig(state, theme) {
   const parts = [];
   for (const fx of state?.effects ?? []) {
+    if (fx.lamps) parts.push(`${fx.id}|${fx.lamps.form ? 'form' : ''}|${fx.lamps.list.map((p) => `${p.q},${p.r},${p.z ?? 0}`).join(';')}`);
     if (!fx.terrain) continue;
     const t = fx.terrain, o = t.origin, c = !t.hexes?.length && t.follows ? state.entities?.[t.follows] : null;
     parts.push([fx.id, terrainKinds(t).join('+'), (t.hexes ?? []).join(';'), o ? `${o.q},${o.r},${o.z ?? 0}` : '', t.area?.shape, t.area?.size, t.area?.height, c && !c.dead && c.pos ? `${c.pos.q},${c.pos.r},${c.pos.z ?? 0}` : ''].join('|'));
@@ -1343,9 +1344,17 @@ function outerSides(b, G, h, have) {
   }
   return [...out];
 }
+// A hung light (Dancing Lights): a glowing orb over its cell, or the one taller glowing form, with a faint pool under it.
+function lampOrb(b, G, map, p, form) {
+  const w = G.toWorld(p), y = stand(map, p).y, mid = y + (form ? 2.8 : 4) * UNIT, r = form ? 0.34 : 0.2, h = form ? 2.6 * UNIT : r;
+  const ring = b.cellRing(w.x, w.z, r, mid), n = ring.length, core = [1, 0.93, 0.62, 0.95], halo = [1, 0.85, 0.45, 0.28];
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; for (const tip of [mid + h, mid - h]) both(b, ring[i], ring[j], [w.x, tip, w.z], [w.x, tip, w.z], core); }
+  b.flatHex(w.x, w.z, y + 0.03, 0, 0.6, halo);
+}
 export function buildMist({ state: s, theme: th }) {
   const G = gridOf(s.map), b = new Builder(G), look = { ...TERRAIN_LOOK, ...(th?.terrain ?? {}) }, n = b.shape.length;
   for (const fx of s.effects ?? []) {
+    for (const p of fx.lamps?.list ?? []) lampOrb(b, G, s.map, p, !!fx.lamps.form);
     const tc = terrainCells(s, fx); if (!tc) continue;
     const dark = tc.kinds.includes('dark'), heavy = dark || tc.kinds.includes('heavy'), light = tc.kinds.includes('light');
     const veil = dark ? look.dark : look.fog, edge = dark ? [0.5, 0.3, 0.85] : veil.map((v) => v * 0.7), edgeA = dark ? 0.8 : 0.7;

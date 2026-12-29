@@ -32,6 +32,7 @@ export const STEP_WORDS = Object.freeze({
   grant: 'put items in the creature\'s gear while the spell lasts',
   stabilize: 'a creature at 0 Hit Points becomes Stable',
   light: 'the creature sheds light while the spell lasts',
+  lights: 'lights hung in the air where the caster names them, which a later Bonus Action can move',
   resize: 'one size larger or smaller while the spell lasts',
   polymorph: 'the creature takes a Beast\'s form',
   dispel: 'end ongoing spells on the creature',

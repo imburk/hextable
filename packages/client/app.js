@@ -29,6 +29,7 @@ import { initObjectCard } from './objectcard.js';       // #1918
 import { whyNot, orderByWalk, keyOrder, rearmStep, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk, newWalkMemo, walkBudgetMs, walkTakeUp, planWalk, lookingWords, byFinger, WALK_TRIES, WALK_WAIT_MS } from './walkup.js';       // #1856
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct, isDirection, directionAct, directionWhy, directionWords } from './againaim.js';
 import { isFissureSpell, newFissures, fissureEdge, fissureTap, fissureUndo, fissureBegun, fissureArgs, fissureKeys, fissureProblem, fissureWords, mountFissureBar } from './fissureaim.js';
+import { lampStep, lampsNow, hangTap, moveTap, movedPoints, lampAct, looseLamps, hangWords, shiftWords } from './lampaim.js';
 import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './cubeaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing, isRing, pathMost, pathTap, ringCells, shapeArgs, pathWords, ringWords, shapeOptions, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
@@ -507,6 +508,7 @@ let columnsNow = () => true;      // set once the menu exists: whether the menu 
 // #2049 (dress rehearsal KT50, finding 5): an aimed spell armed from the sheet on a phone, whose choices (the slot, the pick) already have an answer, has no need of the sheet over the map it asks to be tapped: it folds, and the die brings it back (drawer.js `fold`).
 function foldedAim() {
   if (!S || mode.kind !== 'spell' || columnsNow() || !S.entities[selId] || !SPELLS[mode.id]) return false;
+  if (lampStep(SPELLS[mode.id])) return true;       // #2295: the lights are tapped on the map; the form starts answered (lights), and the die brings the sheet back
   const c = choicesFor();
   const sp = aimOf();
   return !!c && foldAnswered({ groups: c.groups, aimed: !!sp.area && !unaimed(sp), columns: false });       // an area is aimed by a tap on the map, which the sheet covers; a creature is chosen as well from its list and the sheet's choices are in reach of the hint bar
@@ -1659,7 +1661,7 @@ const zoneMove = () => (mode.kind === 'spell' && mode.again && !mode.other && SP
 function startAgain(e, o, armed) {
   const sp = SPELLS[o.spell];
   if (armed) return setMode(MOVE);
-  if (o.aim !== 'new' && o.aim !== 'move' && o.aim !== 'direction') return act(againAct(e.id, o.effect, {}, false, !!o.other));
+  if (o.aim !== 'new' && o.aim !== 'move' && o.aim !== 'direction' && o.aim !== 'lights') return act(againAct(e.id, o.effect, {}, false, !!o.other));
   setMode(againMode(o, sp));       // 'move' (#1019): the same mode; the hint, the highlight and the action sent are the zone's move (`zoneMove`)
 }
 function startSpell(e, id, armed) {
@@ -1758,7 +1760,7 @@ function choicesFor() {
     if (far.rows) groups.push({ id: 'farrow', label: `How well does ${e.name} know it? (your word, for this casting)`, options: rowOptions(far.rows, far.row, (v) => choiceLabel('familiarity', v)) });
     if (far.on && !far.make && far.who.length) groups.push({ id: 'farwho', multi: true, label: `Who goes with ${e.name}? (up to ${far.count})`, options: far.who.map((c) => ({ value: c.id, label: c.name, sub: '', on: far.picked.includes(c.id), why: '' })) });
   }
-  const list = far?.on ? null : choicesOf(sp);
+  const list = far?.on || (mode.again && lampStep(SPELLS[mode.id])) ? null : choicesOf(sp);       // #2295: a move of lights picks no form
   if (list) {
     const now = list.includes(mode.choice) ? mode.choice : mode.again ? null : list[0];
     groups.push({ id: 'pick', label: pickLabel(sp), options: weaponSpell(sp) ? weaponOptions(strikePairs(S.entities[selId]), now) : imbueOf(sp) ? weaponOptions(weaponsFor(S, S.entities[holderOf(sp)], imbueOf(sp), skipOf(sp)), now) : isSymbol(sp) ? symbolOptions(now) : pickOptions(list, now, (v) => choiceLabel(sp.def.choice.of, v)) });
@@ -2432,6 +2434,21 @@ function refresh() {
           hint = lightWords(sp.name, offers, mode.object);
           go = true;
         }
+        else if (lampStep(SPELLS[mode.id])) {       // #2295: Dancing Lights: a tap for each light, or (on a later turn) a light and then where it goes
+          const step = lampStep(sp), spell = SPELLS[mode.id].def;
+          if (mode.again) {
+            const was = lampsNow(S, mode.again), list = (mode.lamps ??= was), moved = movedPoints(was, list).length, held = mode.held ?? null;
+            hl.area = list.map(cellKey); if (held !== null) hl.range = list.filter((p) => p.n === held).map(cellKey);
+            hint = shiftWords(sp.name, spell.again.lights, step.apart, { held, moved, loose: looseLamps(S.map, list, step.apart, FT) });
+            go = moved > 0;
+          } else {
+            const form = mode.choice === 'form', list = (mode.points ??= []);
+            if (form && list.length > 1) list.length = 1;
+            hl.area = list.map(cellKey);
+            hint = hangWords(sp.name, step, list.length, { form, loose: looseLamps(S.map, list, step.apart, FT), range: spell.range });
+            go = list.length > 0;
+          }
+        }
         else if (dirAgain()) {       // #1689: one tap on a space; the engine refuses the caster's own, in its words
           const why = mode.aim ? directionWhy(S, e, sp.name, mode.aim) : '';
           if (mode.aim) hl.area = [cellKey(mode.aim)];
@@ -2642,7 +2659,7 @@ function refresh() {
   flyBar(S.entities[selId]);
   { const b = coverButton(), on = !!coverSaid && hint.startsWith(coverSaid);       // #2290: only while the line that folded it is the one said
     b.hidden = !on; if (on) { b.textContent = mode.coverOpen ? 'Hide cover' : 'Cover'; b.setAttribute('aria-expanded', String(!!mode.coverOpen)); } }
-  document.body.classList.toggle('spell-aim', !ED.on && mode.kind === 'spell' && !!SPELLS[mode.id] && !!S.entities[selId] && !aimOf().area && !unaimed(aimOf()));       // #2290: a spell tapped onto creatures keeps the sheet up: style.css leaves a strip of map over it (an area folds it, #2049, and the die brings it back whole)
+  document.body.classList.toggle('spell-aim', !ED.on && mode.kind === 'spell' && !!SPELLS[mode.id] && !!S.entities[selId] && !aimOf().area && !unaimed(aimOf()) && !lampStep(aimOf()));       // #2290: a spell tapped onto creatures keeps the sheet up: style.css leaves a strip of map over it (an area folds it, #2049, and the die brings it back whole)
   if ((mode.kind === 'fly') !== flyWas) { flyWas = mode.kind === 'fly'; flyCamera(flyWas); }
   hintWords(offer, waits);
   $('cam-top').hidden = ED.on || !S.map;       // #2179
@@ -3169,6 +3186,12 @@ function aimTap(hex) {
     if (next) { mode.except = next; return refresh(); }
     mode.except = [];
   }
+  if (mode.kind === 'spell' && lampStep(SPELLS[mode.id])) {       // #2295
+    aimRefusal = null; mode.pinned = true;
+    if (mode.again) { const r = moveTap(S.map, mode.lamps ?? lampsNow(S, mode.again), mode.held ?? null, hex); mode.lamps = r.list; mode.held = r.held; }
+    else { const r = hangTap(mode.points ?? [], hex, mode.choice === 'form' ? 1 : lampStep(SPELLS[mode.id]).count); if (r.why) toast(r.why); else mode.points = r.points; }
+    return refresh();
+  }
   if (mode.kind === 'spell' && isCubes(aimOf())) {       // #1111: Fire Storm's cubes: a tap puts one down (the engine says if it is out of reach), a tap on a placed one takes it off
     const sp = aimOf(), list = mode.cubes ?? [], r = cubeTap(list, hex, cubeMost(sp));
     aimRefusal = null; mode.pinned = true;
@@ -3390,6 +3413,7 @@ function spotAimed() {
   if (!S || !S.entities[selId]) return false;
   if (mode.kind === 'feature' || mode.kind === 'action') return !!mode.area;
   if (mode.kind !== 'spell' || !SPELLS[mode.id]) return false;
+  if (lampStep(SPELLS[mode.id])) return true;       // #2295
   const sp = aimOf();
   return !!sp.area && !unaimed(sp);
 }
@@ -3472,6 +3496,7 @@ R.onTap = (raw0) => {
     const sp = aimOf();
     if (farNow(e, sp)?.on) return;       // #2207: the sheet names the place and who goes
     if (dirAgain()) return hex ? aimTap(hex) : undefined;       // #1689: a direction is a space, whatever stands on it
+    if (lampStep(SPELLS[mode.id])) return hex ? aimTap(hex) : undefined;       // #2295: a light goes over a space, whatever stands on it
     if (askNow(sp, mode.picked) && bringOf(sp) && mode.dest && tapped) return bringTap(e, sp, tapped);       // #1088: a tap on a creature names who comes
     if (askNow(sp, mode.picked) && (unaimed(sp) || !tapped)) return destTap(e, sp, hex);       // #912: the space a teleport or a chosen move goes to
     if (isPortalSpell(sp)) return portalTapAt(hex);       // #967
@@ -3636,7 +3661,7 @@ R.onHover = (hex, hit, how) => {
     return;
   }
   if (mode.kind === 'spell' && isPathWall(SPELLS[mode.id])) return;       // #1107: the path is drawn by taps
-  if (mode.kind === 'spell' && isCubes(SPELLS[mode.id])) return;       // #1111: the cubes are put down by taps
+  if (mode.kind === 'spell' && (isCubes(SPELLS[mode.id]) || lampStep(SPELLS[mode.id]))) return;       // #1111, #2295: the cubes and the lights are put down by taps
   if (mode.kind === 'spell' && isWall(SPELLS[mode.id]) && !isRing(SPELLS[mode.id], mode) && mode.pinned && mode.aim && !mode.toward && hex && (!mode.hoverTo || cellKey(mode.hoverTo) !== cellKey(hex))) { mode.hoverTo = hex; refresh(); return; }
   if (((mode.kind === 'spell' && aimOf().area) || ((mode.kind === 'action' || mode.kind === 'feature') && mode.area)) && hex && !mode.pinned && cellKey(hex) !== (mode.aim && cellKey(mode.aim))) { mode.aim = hex; refresh(); } };
 
@@ -3719,6 +3744,8 @@ function castAimed() {
   else if (farNow(S.entities[selId], SPELLS[mode.id])?.on) act(farAct(farNow(S.entities[selId], SPELLS[mode.id])));       // #2207
   else if (isPortalSpell(SPELLS[mode.id])) { const a = portalArgs(portalDest(portalDests(S, selId), mode.pdest), mode.cells); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #967
   else if (isGlyphSpell(SPELLS[mode.id])) { const a = glyphArgs(glyphSt(), !mode.item); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #958
+  else if (lampStep(SPELLS[mode.id]) && mode.again) { const moved = movedPoints(lampsNow(S, mode.again), mode.lamps ?? []); if (moved.length) act(lampAct(selId, mode.again, moved)); else confirming = 0; }       // #2295
+  else if (lampStep(SPELLS[mode.id])) { if (mode.points?.length) act(castAct({ points: mode.points, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }
   else if (unaimed(SPELLS[mode.id])) act(castAct({ ...chosen(SPELLS[mode.id]), ...destArg(), ...(lightFor(S.entities[selId], SPELLS[mode.id]).length ? lightArg(lightFor(S.entities[selId], SPELLS[mode.id]), mode.object) : {}) }));
   else if (dirAgain()) { if (mode.aim) act(directionAct(selId, mode.again, mode.aim)); else confirming = 0; }       // #1689: the space alone
   else if (zoneMove()) { if (mode.aim) act(moveAct(selId, mode.again, mode.aim)); else confirming = 0; }       // #1019: the point alone

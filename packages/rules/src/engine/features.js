@@ -1128,6 +1128,7 @@ function itemSpell(s, a, ctx, ev, p) {
   const st = scroll ? scrollStats(spell.level) : { dc: u.dc ?? own.dc, attack: own.attack };
   const base = scroll ? spell.level : u.level ?? spell.level;
   const { type: _t, item: _i, which: _w, level: _l, cast: _c, ...aim } = a;
+  if (a.points !== undefined) aim.points = a.points;       // #2295: a lights spell read from an item (a Ring's Dancing Lights) names its places
   if (a.cast?.object !== undefined) aim.object = a.cast.object;       // #1560: `object` beside `item` is refused (planItem), so a spell's object is `cast.object`
   const comps = scroll ? (spell.def.components ?? []).filter((c) => c !== 'm') : [];
   castFromItem(s, { ...aim, type: 'cast', actor: id, spell: spell.id }, ctx, ev, {

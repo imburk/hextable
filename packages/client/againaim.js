@@ -8,6 +8,7 @@ import { blocked, areaHexes, living, unblocked, FT } from './shared/engine.js';
 import { laterOf, stepKind } from './shared/effects.js';
 import { gridOf, key as cellKey } from './shared/grid.js';
 import { landing, hasColumn, unseenAt } from './shared/space.js';
+import { lampStep } from './lampaim.js';
 
 // #1019: a spell whose cast only opens its later action (`again.open`). The cast names nothing (the engine reads no aim), so the Cast group sends it at once, with the slot choice
 // as for a spell on its caster; the spell's own `target` is the later action's, which the row aims.
@@ -22,7 +23,7 @@ export const laterSpell = (sp, other = false) => (other ? (hasOther(sp) && sp.de
 export const aimSpell = (sp, again = false, other = false) => (again ? laterSpell(sp, other) ?? sp : sp);
 export const isOpen = (sp) => !!sp?.def?.again?.open;
 // Is there nothing to aim when this spell is cast (`again`: the mode is its later action's, not the cast's)?
-export const castsUnaimed = (sp, again = false, other = false) => { const a = aimSpell(sp, again, other); return !!a && (a.aim === 'self' || a.aim === 'none' || (isOpen(sp) && !again)); };
+export const castsUnaimed = (sp, again = false, other = false) => { if (lampStep(sp)) return false; const a = aimSpell(sp, again, other); return !!a && (a.aim === 'self' || a.aim === 'none' || (isOpen(sp) && !again)); };
 
 // How the later action is aimed: 'same' (the creatures the cast first caught: one tap sends it), 'self' (nothing to aim: one tap sends it), 'new' (the cast's own aim: an area or creatures;
 // an open spell's too) or 'move' (#1019: a zone's area is put somewhere else, `again.move` feet from where it is).
@@ -30,6 +31,7 @@ export function againAim(sp, other = false) {
   const again = sp?.def?.again;
   if (!again) return null;
   if (other) { const own = laterSpell(sp, true); return own ? (own.aim === 'area' || own.aim === 'creature' ? 'new' : 'self') : null; }
+  if (again.lights) return 'lights';       // #2295: Dancing Lights: taps say where the lights go
   if (again.move) return 'move';
   if (again.turn === true || again.direct === true) return 'direction';       // #1689: Gust of Wind's turn and Compulsion's direction: one tap on a space, the way from the caster to it
   const own = laterSpell(sp);
@@ -55,6 +57,7 @@ export function againOffers(S, e) {
   for (const fx of S?.effects ?? []) {
     if (fx.source !== e.id) continue;
     const sp = SPELLS[fx.spell], aim = againAim(sp);
+    if (aim === 'lights' && !fx.lamps) continue;
     if (aim === 'move' && !moveOf(S, fx.id)) continue;       // its area is not on the map the client holds (or it moves with a creature): nothing to move
     const two = hasOther(sp) && laterSpell(sp, true);          // #1121: two forms, two rows, each named by what it does
     if (aim) out.push({ effect: fx.id, spell: sp.id, name: sp.name, time: sp.def.again.time === 'bonus' ? 'bonus' : 'action', aim, ...(two ? { words: formWords(sp) } : {}) });
@@ -62,7 +65,7 @@ export function againOffers(S, e) {
   }
   return out;
 }
-const WORDS = { same: 'no aim: one tap', self: 'no aim: one tap', new: 'tap the map', move: 'tap where the area moves to', direction: 'tap a space to name a direction' };
+const WORDS = { same: 'no aim: one tap', self: 'no aim: one tap', new: 'tap the map', lights: 'tap the lights, then where they go', move: 'tap where the area moves to', direction: 'tap a space to name a direction' };
 // The rows for the Action and Bonus tabs (`time` filters to one). `mode`: the page's mode, so the row that is being aimed shows armed.
 export function againRows(S, e, { mode = null, time = null } = {}) {
   return againOffers(S, e).filter((o) => !time || o.time === time).map((o) => ({
@@ -78,7 +81,7 @@ export const againAct = (actor, effect, aim = {}, withChoice = false, other = fa
   return out;
 };
 // #1052: a choice the cast made (Eyebite's effect) is made again with each later action: `choice` on the `again` action, from the cast's own list. Null for a later action with steps of its own, a mark that moves (`again.moves`: Hex keeps the ability chosen at the cast), a ward and a spell with none.
-export const againChoice = (sp) => { const c = sp?.def?.choice; return c && !laterSpell(sp) && c.of !== 'ward' && sp.def.again?.moves !== true ? c.from ?? CHOICES[c.of] ?? null : null; };
+export const againChoice = (sp) => { const c = sp?.def?.choice; return c && !laterSpell(sp) && c.of !== 'ward' && sp.def.again?.moves !== true && !sp.def.again?.lights ? c.from ?? CHOICES[c.of] ?? null : null; };
 // Why a later action may not be sent yet ('' if it may): it asks for a choice and none is made. The cast's picker starts on its first option; this one starts on none, so a sleeper is never put under the wrong spell by a tap.
 export const againChoiceWhy = (sp, choice) => { const list = againChoice(sp); return list && !list.includes(choice) ? `Choose an option for ${sp.name} first.` : ''; };
 // ---------- a zone's move (#1019; engine `againMove`, docs/specs/rules-expansion.md, the #1017 amendment) ----------

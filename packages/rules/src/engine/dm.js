@@ -339,7 +339,7 @@ export const handlers = {
         if (!fx.parts.some((p) => p.target === e.id)) continue;
         const aimed = fx.aimed?.includes(e.id) && fx.aimed.every((id) => id === e.id || !s.entities[id]);
         release(s, ev, fx, e.id);
-        if (aimed && !fx.parts.length && !fx.zone && !fx.terrain && !fx.portal && !fx.glyph && !fx.outlined && !fx.line) endEffect(s, ev, fx, `${e.name} left`);
+        if (aimed && !fx.parts.length && !fx.zone && !fx.terrain && !fx.portal && !fx.glyph && !fx.outlined && !fx.line && !fx.lamps) endEffect(s, ev, fx, `${e.name} left`);
       }
     } finally { LEAVING.delete(e.id); }
     // Its companions stay, freed: on their side, the DM's.
@@ -402,7 +402,7 @@ export const handlers = {
     // E8 (docs/specs/square-grid.md, Decision 4): a lasting area laid on the old map's cells, a zone
     // (Moonbeam, Web) or changed ground (Grease, Fog Cloud), is left behind with them. A zone that
     // moves with a creature of the party (Spirit Guardians) goes with it.
-    for (const fx of [...effectsOf(s)]) if (fx.terrain || (fx.zone && !fx.zone.follows)) endEffect(s, ev, fx, 'the party moved on');
+    for (const fx of [...effectsOf(s)]) if (fx.terrain || fx.lamps || (fx.zone && !fx.zone.follows)) endEffect(s, ev, fx, 'the party moved on');
     } finally { for (const id of leaving) LEAVING.delete(id); }
     for (const id of leaving) delete s.entities[id];
     pruneKnowing(s);

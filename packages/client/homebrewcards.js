@@ -26,7 +26,7 @@ export const STEP_WORDS = Object.freeze({
   noCast: 'Stop it casting spells', grant: 'Create an item', stabilize: 'Stabilise a dying creature', resize: 'Enlarge or reduce', polymorph: 'Change its shape', light: 'Make light', dispel: 'Dispel magic',
   revive: 'Return the dead to life', eachTurn: 'At each of its turns', afterEnd: 'When the spell ends', extraAction: 'Give an extra action', bonusAct: 'Give a Bonus Action', endSpell: 'End this spell',
   release: 'Release a hold', arm: 'Give an attack to use later', command: 'Command it', ward: 'Ward a creature', sense: 'Give a sense', cut: 'Cut or burn away', meld: 'Meld into stone',
-  banish: 'Banish', water: 'Move water', overgrow: 'Overgrow the ground', objects: 'Act on objects', wall: 'Raise a wall', glyph: 'Inscribe a glyph', portal: 'Open a portal', upfall: 'Fall upward',
+  banish: 'Banish', water: 'Move water', overgrow: 'Overgrow the ground', objects: 'Act on objects', wall: 'Raise a wall', glyph: 'Inscribe a glyph', portal: 'Open a portal', lights: 'Hang lights', upfall: 'Fall upward',
   levitate: 'Levitate', confuse: 'Confuse',
 });
 export const stepKindOf = (step) => STEPS.find((k) => Object.hasOwn(step, k)) ?? null;
