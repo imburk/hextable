@@ -283,7 +283,9 @@ let CARD = null;
 export function inspireReroll(s, e, ev, o) {
   CARD = null;
   // An attack roll that misses offers the die its roller was given on the same card (Q3: one card for a roll).
-  const x = o.kind === 'attack' && o.fails && !o.pair && !o.any && carded(s, e) && instruction(e, DIE_ROW, s) === 'ask' ? dieHeld(s, e, 'attack.roll') : null;
+  // Never beside a natural 1, which no die turns (the attack's own code rolls none for it).
+  const nat = o.mode === 'adv' ? Math.max(...o.r) : o.mode === 'dis' ? Math.min(...o.r) : o.r[0];
+  const x = o.kind === 'attack' && o.fails && nat !== 1 && !o.pair && !o.any && carded(s, e) && instruction(e, DIE_ROW, s) === 'ask' ? dieHeld(s, e, 'attack.roll') : null;
   const h = inspireCard(s, e, ev, { ...o, more: x ? [dieOption(x)] : [] });
   if (x && (h?.took === BARDIC_DIE || h?.declined)) CARD = { id: e.id, rng: s.rng, die: !!h.took };
   return h?.r ? h : null;
@@ -1431,7 +1433,7 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
     const dieHow = instruction(t, DIE_ROW, s);
     for (let first = true; total < dc || (secret && first); first = false) {
       const asks = feats().filter((f) => howOf(f) === 'ask'), x = dieHow === 'ask' ? dieHeld(s, t, 'save') : null;
-      if (!can && (asks.length || x)) { if (first) unasked(s, t, ev, 'save', [...asks.map((f) => f.name), ...(x ? ['its Bardic Inspiration die'] : [])]); if (x) dieDone = false; }
+      if (!can && (asks.length || x)) { if (first && total < dc) unasked(s, t, ev, 'save', [...asks.map((f) => f.name), ...(x ? ['its Bardic Inspiration die'] : [])]); if (x) dieDone = false; }
       const opts = can ? [...asks.map((f) => rerollOption(t, f)), ...(x ? [dieOption(x)] : [])] : [];
       let take = null;
       // Heroic Inspiration (#1312): the d20 rerolled at once, before Indomitable or a die added to it. The new d20 stands.

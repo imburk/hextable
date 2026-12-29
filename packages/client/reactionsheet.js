@@ -57,7 +57,7 @@ export function reactionsHtml(S, e, { panel = false, dm = false, edit = false } 
   const lr = rows.find((r) => r.id === RESISTANCE), hi = rows.find((r) => r.id === INSPIRATION), real = rows.filter((r) => r.kind !== 'free'), free = rows.filter((r) => r.kind === 'free' && r.id !== RESISTANCE && r.id !== INSPIRATION);
   const status = fight && real.length ? `<p class="note rx-status" data-rx-status="${e.reactionUsed ? 'spent' : 'ready'}">Reaction this round: <b>${e.reactionUsed ? 'spent' : canReact(e) ? 'ready' : 'not available'}</b></p>` : '';
   const row = (r) => `<div class="rx${r.kind === 'free' ? ' rx-free' : ''}" data-rx="${esc(r.id)}">
-      <label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc((r.kind === 'free' ? [FREE_ON[r.on] ?? '', r.now === 'always' ? 'Spends a use when it applies.' : 'Does nothing until set to Always.'] : [TRIGGER[r.on] ?? '', costOf(e, r)]).filter(Boolean).join(' · '))}</small></label>
+      <label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc((r.kind === 'free' ? [FREE_ON[r.on] ?? '', r.now === 'always' ? 'Spends a use when it applies.' : r.now === 'ask' ? 'You are asked when it applies; it is spent only if you take it.' : 'Does nothing until set to Always.'] : [TRIGGER[r.on] ?? '', costOf(e, r)]).filter(Boolean).join(' · '))}</small></label>
       <select id="${pre}rx-${esc(r.id)}" data-rx-set="${esc(r.id)}">${r.options.map((o) => `<option value="${o}"${o === r.now ? ' selected' : ''}>${esc(WHEN[o] ?? o)}${o === r.dflt ? ' (default)' : ''}</option>`).join('')}</select>
     </div>`;
   const apart = free.length ? `<section class="rx-group" data-rx-group="free"><h4 class="rx-head">Chosen in advance, not Reactions</h4>
