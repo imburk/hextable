@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { sleep, scenario, wait, waitShown, shown, open } from './lib.mjs';
+import { sleep, scenario, wait, waitShown, shown, open, viewStill } from './lib.mjs';
 
 // ---------- The Flooded Mill in one tap (#2112; packages/client/millstart.js) ----------
 // Solo, at 1280x800 and at 390x844 with touch: Play offers it first; one tap opens the mill with the party in the yard, the opening read and the goal beside the menu button; then the guide's own buttons and
@@ -68,6 +68,7 @@ async function solo(browser, url, label, opts) {
         await tap('#mill-goal'); await card('gate');
       });
       // #2253 (T484): a walk of one beat is looked at where it ends, not where the walker set out.
+      // #2306: a phone moves its view only if it must, so there the walker ends well inside the clear part of the map with the ground ahead of the walk showing; a desk looks at the walker as before.
       await run.do('the selected hero walks, and the view goes to where the walk ends', async () => {
         await calmed(page);
         const from = await page.evaluate(() => { const h = window.hextable, e = Object.values(h.state.entities).find((x) => x.kind === 'pc'); h.select(e.id); return { id: e.id, q: e.pos.q, r: e.pos.r, z: e.pos.z }; });
@@ -75,6 +76,8 @@ async function solo(browser, url, label, opts) {
           await page.evaluate(([id, t]) => window.hextable.act({ type: 'move', actor: id, to: t }), [from.id, to]);
           return wait(page, ([id, t]) => { const e = window.hextable.state.entities[id]; return e.pos.q === t.q && e.pos.r === t.r; }, [from.id, to], 1500).then(() => true, () => false);
         };
+        const drawn = () => page.evaluate((id) => { const R = window.hextable.R, a = R.actors.get(id); return { x: a.x, z: a.z, cam: [R.cam.x, R.cam.z] }; }, from.id);
+        const before = await drawn();
         let to = null;
         for (const [dq, dr] of [[4, 0], [-4, 0], [0, 4], [0, -4], [4, -4], [-4, 4], [3, 0], [-3, 0], [0, 3], [0, -3]]) {
           const t = { q: from.q + dq, r: from.r + dr, z: from.z };
@@ -82,9 +85,23 @@ async function solo(browser, url, label, opts) {
         }
         if (!to) throw new Error('no walk was taken');
         await calmed(page);
-        const off = () => { const R = window.hextable.R, a = R.actors.get(window.hextable.state.map && Object.values(window.hextable.state.entities).find((x) => x.kind === 'pc').id); return Math.hypot(a.x - R.cam.x, a.z - R.cam.z); };
-        await wait(page, (id) => { const R = window.hextable.R, a = R.actors.get(id); return Math.hypot(a.x - R.cam.x, a.z - R.cam.z) < 0.6; }, from.id, 8000)
-          .catch(async () => { throw new Error(`the view is ${await page.evaluate(off)} from the walker`); });
+        if (touch) {
+          await viewStill(page);
+          const bad = await page.evaluate(async ([id, was]) => {
+            const [F, N] = await Promise.all([import('./fromabove.js'), import('./nexttarget.js')]), R = window.hextable.R, a = R.actors.get(id), body = R.bodyOf(id), U = Math.sqrt(3) / 5;
+            const box = (s, more) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, ...more }; };
+            const clear = N.visibleRect({ vw: innerWidth, vh: innerHeight, covers: [box('#menu-open', { solid: true }), box('#btn-menu', { edge: 'bottom' }), box('#mill-goal'), box('#mill-card')] });       // the guide's card is up over the lower half
+            const d = Math.hypot(a.x - was.x, a.z - was.z), k = F.AHEAD_FT * U / d, ahead = R.screenPoint((a.x + (a.x - was.x) * k) / U, (a.z + (a.z - was.z) * k) / U, window.hextable.state.entities[id].pos.z);
+            const moved = Math.hypot(R.cam.x - was.cam[0], R.cam.z - was.cam[1]);
+            const ok = N.bodyInView(body, F.wellInside(clear)) && ahead && document.elementFromPoint(ahead.x, ahead.y)?.id === 'gl' && moved > 1;
+            return ok ? '' : JSON.stringify({ body, ahead, moved, clear });
+          }, [from.id, before]);
+          if (bad) throw new Error(`the walker is not well inside with the ground ahead showing, or the view was left where the walk set out: ${bad}`);
+        } else {
+          const off = (id) => { const R = window.hextable.R, a = R.actors.get(id); return Math.hypot(a.x - R.cam.x, a.z - R.cam.z); };
+          await wait(page, (id) => { const R = window.hextable.R, a = R.actors.get(id); return Math.hypot(a.x - R.cam.x, a.z - R.cam.z) < 0.6; }, from.id, 8000)
+            .catch(async () => { throw new Error(`the view is ${await page.evaluate(off, from.id)} from the walker`); });
+        }
         await shot('1-walked');
         await walk({ q: from.q, r: from.r, z: from.z });
         await calmed(page);

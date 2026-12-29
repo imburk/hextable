@@ -733,7 +733,7 @@ function mapCovers() {
   const box = (sel, edge, solid) => { const el = document.querySelector(sel); if (!el || el.hidden || !el.getClientRects().length) return null; const r = pageRect(el); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, edge, solid }; };
   // #1848: the margin the picture is cut by is a band the map does not show in, on each side that has one.
   const e = UI.edge, vw = innerWidth, vh = innerHeight, bands = [e.t && { top: 0, bottom: e.t, left: 0, right: vw, edge: 'top' }, e.b && { top: vh - e.b, bottom: vh, left: 0, right: vw, edge: 'bottom' }, e.l && { top: 0, bottom: vh, left: 0, right: e.l, edge: 'left' }, e.r && { top: 0, bottom: vh, left: vw - e.r, right: vw, edge: 'right' }];
-  return [...bands, box('#hint', undefined, true), box('#menu-open', undefined, true), box('#turn-chip', undefined, true), box('#btn-menu', 'bottom'), box('#drawer'), ...edgeButtons()].filter(Boolean);
+  return [...bands, box('#hint', undefined, true), box('#menu-open', undefined, true), box('#turn-chip', undefined, true), box('#btn-menu', 'bottom'), box('#drawer'), ...edgeButtons(), ...(innerWidth <= NARROW_PX ? [box('#mill-goal'), box('#mill-card')] : [])].filter(Boolean);       // #2306: on a phone the example adventure's goal and card are bands over the map
 }
 // #2306: on a phone the camera buttons at the right edge hide what is under them too: a tap there is the button's.
 function edgeButtons() {
