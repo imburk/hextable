@@ -701,6 +701,19 @@ export function clipPoly(pts, lab, f) {
   }
   return { pts: P, lab: L };
 }
+// #2289: the creatures the viewer is shown that stand down a stair of the rock's level (on a tile of it sunk more than a step). The rock round each is cut
+// into a bowl (buildRock), or seen tilted the blocks beside higher floor stand between the camera and the steps. `ceiling` picks the level as grounds.js rockAround does.
+export const WELL_FLAT = 5;        // feet from the creature within which no rock stands higher than a cut wall over its floor
+export const WELL_RISE = 0.5;      // and beyond that, feet of height a foot of distance: under the lowest tilt the camera starts at
+export function wellsOf(map, entities, ceiling) {
+  const land = map?.backdrop?.land;
+  if (!land || !(ceiling < (land.z ?? 0))) return [];
+  let lv = null;
+  for (const l of map.levels ?? []) if (l.z <= ceiling && l.z < (land.z ?? 0) && Object.keys(l.tiles).length && (!lv || l.z > lv.z)) lv = l;
+  if (!lv) return [];
+  return Object.values(entities ?? {}).filter((e) => e.pos && (lv.tiles[cellCol(e.pos)]?.h ?? 0) < -5 && (e.pos.z ?? 0) < lv.z - 5)
+    .map((e) => ({ q: e.pos.q, r: e.pos.r, z: e.pos.z })).sort((a, c) => a.q - c.q || a.r - c.r || a.z - c.z);
+}
 export function buildRock(b, G, map, rock) {
   const lv = map.levels.find((l) => l.id === rock.level);
   if (!lv) return 0;
@@ -739,7 +752,19 @@ export function buildRock(b, G, map, rock) {
     for (const [k, z] of next) low.set(k, z);
     front = next;
   }
-  const topOf = (k) => surfY(low.get(k) ?? lv.z) + MIST_H - ROCK_DROP;
+  const wells = (rock.wells ?? []).map((p) => ({ ...G.toWorld(p), y: surfY(p.z) + MIST_H - ROCK_DROP }));       // #2289
+  const tops = new Map();
+  const topOf = (k) => {
+    let y = tops.get(k);
+    if (y !== undefined) return y;
+    y = surfY(low.get(k) ?? lv.z) + MIST_H - ROCK_DROP;
+    if (wells.length) {
+      const c = G.toWorld(cellParse(k));
+      for (const p of wells) y = Math.min(y, p.y + Math.max(0, Math.hypot(c.x - p.x, c.z - p.z) - WELL_FLAT * UNIT) * WELL_RISE);
+    }
+    tops.set(k, y);
+    return y;
+  };
   let n = 0;
   for (const [k, ring] of rock.cells) {
     if (open.has(k)) continue;

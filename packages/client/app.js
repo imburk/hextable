@@ -626,7 +626,7 @@ function dmStrike() {
 let tapNow = null, tapOver = null, tapUi = false;       // the foe and attack cantrip the hint bar offers; the foe the pointer is over
 function tapHint(e) {
   tapNow = null;
-  if (!e || e.actions || !tapsFoes(e) || !up(e) || mode !== MOVE || T.readOnly) return '';
+  if (!e || e.actions || !tapsFoes(e) || !up(e) || mode !== MOVE || T.readOnly || S.prompt || S.pending) return '';       // #2290: no tap hint while the table waits for an answer
   let best = null;
   for (const f of Object.values(S.entities)) {
     if (!tapsAt(e, f) || !ofThisFight(S, f.id)) continue;       // #2108: not a creature that stands apart from the fight
@@ -931,6 +931,9 @@ function coverHint(e, ids, spellId) {
   return tags.length ? ` (${tags.join(', ')})` : '';
 }
 const COVER_NAME = { half: 'half cover', threeQuarters: 'three-quarters cover' };
+// #2290: on a phone (upright or on its side) the aiming card is short: a spell's cover list is folded behind one tap (`#hint-cover`, kept open in `mode.coverOpen`). A desk reads it in the line.
+const shortCard = () => typeof matchMedia === 'function' && matchMedia('(max-width: 480px), (max-height: 500px) and (pointer: coarse)').matches;
+const coverButton = () => $('hint-cover') ?? (() => { const el = Object.assign(document.createElement('button'), { type: 'button', id: 'hint-cover', hidden: true }); el.onclick = () => { mode.coverOpen = !mode.coverOpen; refresh(); }; $('aim-note').before(el); return el; })();
 // #1966: what light and sight do to the roll against each of these targets, in the engine's own words (aimlight.js); a player is told only from the state they were sent.
 const sightOf = (e, ids, spellId) => (mode.kind === 'attack' || spellId ? aimLight(S, e, ids, { kind: spellId ? 'spell' : 'attack', sp: spellId ? SPELLS[spellId] : null, dm: isDM() }) : new Map());
 // #1750: the cover each of these targets stands behind, as words, for the ones that have any (the aim line names a foe with its cover beside it).
@@ -2324,6 +2327,7 @@ function refresh() {
   const hl = { selected: selId, turn: enc ? cur : null };
   reachMemo = null;
   let hint = '', go = false, multi = null;
+  let coverSaid = '';       // #2290: the spell's line whose cover list a phone folds
   let tapLit = false;       // #1765: the aim waits for a tap on a creature
   let featLit = [];       // #1799: a class feature aimed at a creature (Divine Spark) lights none on the map; the creatures it may reach stand for them
   let spotLit = [];       // #1789: a harmful spell aimed at a spot has no lit creature; the foes within its reach stand for them, so Next target can bring one in
@@ -2538,7 +2542,11 @@ function refresh() {
             const who = (x) => name(x) + (sp.harmful && S.entities[x] && !hostile(S.entities[x], e) ? ' (a friend)' : '');
             hint = sp.repeat && most > 1 ? `${sp.name}: ${dartWords(picked, most, who)}, then tap the die` : `${sp.name}: ${picked.map(who).join(', ')}. ${most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;       // #2139: the darts not tapped are said before the die
           }
-          else hint = (hl.allies || hl.targets).length ? `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${coverHint(e, hl.targets ?? [], sp.id)}` : spellNobody(e, sp);
+          else hint = (hl.allies || hl.targets).length ? ((cover) => {       // #2290
+            const folds = !!cover && shortCard(), line = `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${folds && !mode.coverOpen ? '' : cover}`;
+            if (folds) coverSaid = line;
+            return line;
+          })(coverHint(e, hl.targets ?? [], sp.id)) : spellNobody(e, sp);
         }
         // #1097 (placeaim.js): Dispel Magic aimed at a place: the place is marked, the lasting spells that cover it are lit, and the die waits.
         if (isPlaceSpell(sp)) {
@@ -2588,7 +2596,7 @@ function refresh() {
   if (lapse) document.getElementById('hint').style.setProperty('--lapse', String(lapse.left / LAPSE_MS));
   if (!hint && !ED.on && !owedUi && mode === MOVE && S.entities[selId] && mine(S.entities[selId])) { hint = tapHint(S.entities[selId]) || outsideHint(S.entities[selId]); tapUi = !!hint; }       // #1244; #2051
   else { tapNow = null; tapUi = false; }
-  const dmo = !hint && !owedUi ? dmOffer() : null; dmStrikeShown = !!dmo;       // #2249
+  const dmo = !hint && !owedUi && !S.prompt && !S.pending ? dmOffer() : null; dmStrikeShown = !!dmo;       // #2249
   if (dmo) { hint = dmTurnWords(shownName(S, dmo.e), name(dmo.f.id), dmo.why); tapUi = true; }
   if (hint && mode.kind === 'spell' && S.entities[selId]) hint += CLS.hint(S.entities[selId], mode.id);
   if (hint && mode.kind === 'spell' && mode.again && againChoiceWhy(SPELLS[mode.id], mode.choice)) hint += ` (choose an option on the sheet first)`;       // #1052
@@ -2625,13 +2633,16 @@ function refresh() {
   const stands = ED.on ? null : foeAsk(); if (stands && tapUi) hint = stands.say;       // #2109: a cantrip offered beside the weapon stays offered
   keyMark = keepMark(keyMark, { lit: walkPool(), aim: aimKey(mode), turn: turnKeyNow(), sel: selId });       // #1856: with a melee attack armed the foes that need a walk are marked by V too
   if (keyMark && hint && e && !friendUi && !walkShow) hint = `${hint}. ${walkMarkLine(e, keyMark.id) ?? markWords({ ...markInfo(e, keyMark.id), taken: keyMark.taken, touch: fingerNow() })}`;
-  const step = FS.see(S, { on: T.solo && !T.readOnly && !ED.on, mine: endsTurn() }), tip = step && (!hint || tapUi) && mode === MOVE && !owedUi && !llBlocked() && !(S.conclusion && S.conclusion.published !== true) && !(MILL.on() && step !== 'turn') ? stepNow(step) : '';       // #2109: a first-steps line, under the hint or alone; not while a fight's rewards wait (their button stands there), and in the guided mill the goal says where to go: only the turn's line is said
+  const step = FS.see(S, { on: T.solo && !T.readOnly && !ED.on, mine: endsTurn() }), tip = step && (!hint || tapUi) && mode === MOVE && !owedUi && !S.prompt && !S.pending && !llBlocked() && !(S.conclusion && S.conclusion.published !== true) && !(MILL.on() && step !== 'turn') ? stepNow(step) : '';       // #2109: a first-steps line, under the hint or alone; not while a fight's rewards wait (their button stands there), and in the guided mill the goal says where to go: only the turn's line is said
   firstTip(tip);
   $('hint').hidden = !hint || questionUp(); if (tip && !questionUp()) $('hint').hidden = false; $('hint-text').textContent = hint; $('hint-text').hidden = !hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = liveStrike(S.entities[selId]);       // #1388: the strike beside an armed cantrip; #1910: as the hero holds now, not as it did when the cantrip was armed
     const dmw = dmo ? dmStrikeWords(dmo.attack, shownName(S, dmo.e), dmo.walk, dmo.arms) : '';
     t.hidden = !tapNow && !sk && !dmo; t.textContent = sk ? sk.name : tapNow ? tapNow.words : dmw; t.disabled = !!dmo?.why; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `${tapNow.words} instead` : dmw); }
   flyBar(S.entities[selId]);
+  { const b = coverButton(), on = !!coverSaid && hint.startsWith(coverSaid);       // #2290: only while the line that folded it is the one said
+    b.hidden = !on; if (on) { b.textContent = mode.coverOpen ? 'Hide cover' : 'Cover'; b.setAttribute('aria-expanded', String(!!mode.coverOpen)); } }
+  document.body.classList.toggle('spell-aim', !ED.on && mode.kind === 'spell' && !!SPELLS[mode.id] && !!S.entities[selId] && !aimOf().area && !unaimed(aimOf()));       // #2290: a spell tapped onto creatures keeps the sheet up: style.css leaves a strip of map over it (an area folds it, #2049, and the die brings it back whole)
   if ((mode.kind === 'fly') !== flyWas) { flyWas = mode.kind === 'fly'; flyCamera(flyWas); }
   hintWords(offer, waits);
   $('cam-top').hidden = ED.on || !S.map;       // #2179

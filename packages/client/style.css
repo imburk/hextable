@@ -828,3 +828,5 @@ body.in-scene:not(.drawer-pretable) #scene { padding-bottom: calc(max(16px, var(
 .sp-copy .sp-answer button { flex: 1; }
 .sp-copy .sp-tick { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-right: 12px; }
 .sp-copy .sp-tick input { width: 20px; height: 20px; flex: none; }
+/* #2290: on a phone upright a spell aimed on the map keeps a strip of map between the hint bar and the sheet (drawer.css `#drawer`; the folded sheet keeps its own place). */
+@media (max-width: 480px) { body.spell-aim[data-menu-shape="sheet"]:not(.aim-fold) #drawer { top: max(46%, calc(var(--hint-bottom, 0px) + 8px)); } }
