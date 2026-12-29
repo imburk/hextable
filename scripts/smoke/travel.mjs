@@ -428,6 +428,27 @@ export async function editor(browser, url, label, opts) {
           if ((await nodeNamed(three, 'My land'))?.parent !== undefined) throw new Error('it has a place above it');
         } finally { await ctx3.close(); }
       });
+      await run.do('a pin leads to the map in play, which becomes the place in play, and to a ready map; going out parks the first (#2308)', async () => {
+        const ctx4 = await browser.newContext(opts);
+        try {
+          const four = await ctx4.newPage(); run.watch(four, ' (own maps)');
+          const hit = async (sel) => { const l = four.locator(sel).first(); await (touch ? l.tap({ timeout: 10000 }) : l.click({ timeout: 10000 })); };
+          const pinTo = async (x, y, to, name) => { const q = await spot(four, x, y); await (touch ? four.touchscreen.tap(q.x, q.y) : four.mouse.click(q.x, q.y)); await four.selectOption('#at-card [data-ed="to"]', to); if (name) await four.fill('#at-card [data-ed="name"]', name); if (await four.locator('#at-pins [data-pin]').count()) await solidEdit(four, `a pin to ${to}`); await hit('#at-card [data-at="ed-pin"]'); };
+          await open(four, url); await playSolo(four); await calm(four); await openTab(four, 'dm/map');
+          await four.setInputFiles('#dm-atlas-picture', PNG('my-land.png', 300, 200)); await waitShown(four, '#atlas', true, 20000);
+          await cardSays(four, 'The first map of your atlas'); await hit('#at-card [data-at="ed-home"]');
+          await wait(four, () => document.getElementById('at-pic').naturalWidth === 300 && !document.getElementById('at-pic').hidden, null, 15000);
+          await pinTo(80, 80, '@play', 'Goblin Hollow');
+          await wait(four, () => window.hextable.state.place === 'goblin-hollow', null, 10000);
+          await pinTo(220, 130, '@stock:cave');
+          await wait(four, () => !!window.hextable.state.parked?.['hollow-deep-cave']?.map, null, 10000);
+          const led = (await nodeNamed(four, 'My land')).pins.map((p) => p.to).join();
+          if (led !== 'goblin-hollow,hollow-deep-cave') throw new Error(`the pins lead to ${led}`);
+          await cardSays(four, 'this pin leads to it'); if (dir) await four.screenshot({ path: `${dir}/atlas-edit-9-own-maps-${tag}.png` });
+          await hit('#at-edit'); await hit('#at-card [data-at="leave"]');
+          await wait(four, () => !!window.hextable.state.parked?.['goblin-hollow'] && window.hextable.state.place === 'my-land', null, 10000);
+        } finally { await ctx4.close(); }
+      });
     } finally { await ctx.close(); }
   });
 }

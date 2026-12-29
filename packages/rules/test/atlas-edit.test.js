@@ -279,9 +279,11 @@ test("the map in play made a place from a pin: the party is shown there, and lea
   const s = newGame(5), w = loaded();
   ok(apply(s, { type: "worldIndex", index: w.index }, DM));
   const name = s.map.name;
-  ok(apply(s, { type: "nodeAdd", node: { name: "The valley", kind: "map", parent: "port" }, here: true }, DM));
-  ok(apply(s, { type: "atlasEdit", ...SQUARE, to: "the-valley" }, DM));
+  const h = createHistory(), was = json(s.world);
+  for (const a of [{ type: "nodeAdd", node: { name: "The valley", kind: "map", parent: "port" }, here: true }, { type: "atlasEdit", ...SQUARE, to: "the-valley" }]) { const before = mark(s), r = ok(apply(s, a, DM)); h.record(before, s, describeStep(a, r.events, before, s)); }
   assert.equal(s.place, "the-valley");
+  h.undo(s); h.undo(s); assert.deepEqual([s.place ?? null, json(s.world), s.map.name], [null, was, name]);
+  h.redo(s); h.redo(s);
   ok(apply(s, { type: "leave" }, DM));
   assert.equal(s.parked["the-valley"].map.name, name);
   assert.ok(PARTY.every((id) => pinOf(s, id) === "the-square"));
