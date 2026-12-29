@@ -303,7 +303,7 @@ test("a table saved while it waits for dice loads still waiting, and goes on the
   const [s] = pair();
   ok(swing(s)); ok(answer(s, [19], KIM));
   const saved = JSON.stringify(s), loaded = migrate(JSON.parse(saved));
-  assert.equal(loaded.version, VERSION); assert.equal(VERSION, 41);
+  assert.equal(loaded.version, VERSION); assert.equal(VERSION, 42);
   assert.equal(JSON.stringify(loaded), saved, "the migration changes nothing in a saved state");
   assert.deepEqual(viewPrompt(loaded, KIM), viewPrompt(s, KIM));
   ok(answer(s, [6], KIM)); ok(answer(loaded, [6], KIM));

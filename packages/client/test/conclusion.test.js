@@ -281,5 +281,9 @@ test('#2305: the form says what showing the rewards will do with each loot line'
   assert.equal(say('A torn map', null), 'A note under Found, on no sheet.');
   assert.equal(say('Shortbow'), `On ${hero.name}'s gear list: a weapon they can ready.`);
   assert.match(say('99,999,999 gp'), /^More coins than a purse holds\./);
+  hero.coins = { gp: 10_000_000 };
+  assert.equal(say('20 gp'), `${hero.name}'s purse is full: kept as a note on the sheet.`);
+  assert.match(say('20 gp', null), new RegExp(`${hero.name} 5 GP \\(purse full, a note on the sheet\\)`));
+  delete hero.coins;
   assert.deepEqual(carryEdit({ name: 'Longsword +1', qty: 1, added: 0, item: 'weapon-plus-1', base: 'longsword' }), { loot: { add: [{ name: 'Longsword +1', qty: 1, item: 'weapon-plus-1', base: 'longsword' }] } });
 });

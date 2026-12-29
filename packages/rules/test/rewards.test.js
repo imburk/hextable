@@ -450,17 +450,60 @@ test("several matches that the DM never picked are kept as the words typed (#230
   assert.ok(s.entities[a].gear.includes("+1 crossbow"));
 });
 
-test("typed coins are bounded as the purse is: a full purse refuses publishing and changes nothing; more than any purse holds is words (#2305)", () => {
+test("a full purse says so and is left as it is while the others are paid; more than any purse holds is words (#2305)", () => {
   const { s, a, b, edit, publish, plan } = held();
   s.entities[a].coins = { gp: 9_999_990 };
-  ok(edit({ add: [{ name: "5 gp", to: b }, { name: "20 gp", to: a }] }));
-  const before = structuredClone(s);
-  no(publish(), /purse holds at most 10,000,000/);
-  assert.deepEqual(s, before);
-  ok(edit({ remove: [s.conclusion.loot[1].id], add: [{ name: "20,000,000 gp", to: a }] }));
-  assert.deepEqual(plan(1), { as: "words", over: true });
+  delete s.entities[b].coins;
+  ok(edit({ add: [{ name: "5 gp", to: a }, { name: "20 gp", to: a }, { name: "4 gp" }, { name: "20,000,000 gp", to: a }] }));
+  assert.ok(!plan(0).shares[0].full, "the first fits");
+  assert.equal(plan(1).shares[0].full, true, "with the first, the second does not");
+  assert.deepEqual(plan(3), { as: "words", over: true });
+  const mine = plan(2).shares.find((x) => x.id === a), theirs = plan(2).shares.find((x) => x.id === b);
+  const r = ok(publish());
+  assert.equal(s.entities[a].coins.gp, 9_999_995 + (mine.full ? 0 : mine.coins.gp));
+  assert.equal(s.entities[b].coins.gp, theirs.coins.gp, "the others are paid");
+  assert.ok(s.entities[a].gear.includes("20 GP (the purse is full)"));
+  assert.ok(r.events.some((e) => e.type === "gear" && e.id === a && e.item === "20 GP (the purse is full)"));
+  assert.ok(s.entities[a].gear.includes("20,000,000 gp"));
+});
+
+test("rewards with coins pay once: a second publish is refused, and undoing the publish takes the coins back (#2305)", () => {
+  const { s, a, edit, publish } = held(), h = createHistory();
+  s.entities[a].coins = { gp: 200 };
+  ok(edit({ add: [{ name: "20 gp", to: a }, { name: "7 sp" }] }));
+  const purses = () => JSON.stringify(s.conclusion.party.map((id) => s.entities[id].coins ?? null));
+  const was = purses(), before = mark(s), res = ok(publish());
+  h.record(before, s, describeStep({ type: "conclusion", publish: true }, res.events, before, s));
+  const paid = purses();
+  assert.equal(s.entities[a].coins.gp, 220);
+  no(publish(), /no rewards waiting/);
+  assert.equal(purses(), paid);
+  h.undo(s);
+  assert.equal(purses(), was);
+  assert.equal(s.conclusion.published, false);
+  h.redo(s);
+  assert.equal(purses(), paid, "once, not twice");
+  h.undo(s);
   ok(publish());
-  assert.equal(s.entities[a].coins.gp, 9_999_990);
+  assert.equal(purses(), paid);
+});
+
+test("keep as words keeps the words as typed, not the game's name for the thing (#2305)", () => {
+  const { s, a, edit, publish, plan } = held();
+  ok(edit({ add: [{ name: "spell scroll of shield", to: a }, { name: "2 potions of healing", to: a }, { name: "+1 crossbow", to: a }] }));
+  const [scroll, potions, bow] = s.conclusion.loot.map((l) => l.id);
+  assert.deepEqual(s.conclusion.loot.map((l) => [l.name, l.qty]), [["Spell Scroll (Shield)", 1], ["Potion of Healing", 2], ["+1 crossbow", 1]]);
+  ok(edit({ set: { [bow]: plan(2).choices[0] } }));
+  ok(edit({ set: { [scroll]: { words: true }, [potions]: { words: true }, [bow]: { words: true } } }));
+  assert.deepEqual(s.conclusion.loot.map((l) => [l.name, l.qty]), [["spell scroll of shield", 1], ["2 potions of healing", 1], ["+1 crossbow", 1]]);
+  ok(edit({ set: { [potions]: { words: false } } }));
+  assert.deepEqual([s.conclusion.loot[1].name, s.conclusion.loot[1].qty], ["Potion of Healing", 2]);
+  ok(edit({ set: { [potions]: { words: true } } }));
+  const t = migrate(JSON.parse(JSON.stringify(s)));
+  assert.equal(t.version, VERSION);
+  assert.deepEqual(t.conclusion, s.conclusion, "the flag and the words come through a save");
+  ok(publish());
+  for (const words of ["spell scroll of shield", "2 potions of healing", "+1 crossbow"]) assert.ok(s.entities[a].gear.includes(words), words);
 });
 
 test("rewards saved before coins were read still settle, and an old line that is coins pays (#2305)", () => {

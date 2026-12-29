@@ -8,7 +8,7 @@
 // share to the character's `xp`, puts each assigned loot line in its `gear`, and writes the record.
 // A line that is only coins ("20 gp") goes into the purse instead, shared among the living who took part when nobody is named; a line
 // that names a thing of the game is that thing (`readLoot`, exact names only: where several fit, the DM picks). `words: true` on a line
-// is the DM's "keep it as plain words". `lootPlan` says what publishing will do with a line, for the DM's form.
+// is the DM's "keep it as plain words", and gives back the words as typed (`typed`, held while the line goes by another name). `lootPlan` says what publishing will do with a line, for the DM's form.
 // Levelling up stays the DM's `levelUp` action: the engine only says who has reached the XP for it.
 //
 // The SRD gives each monster's XP and the XP for each level (content/srd52/advancement.js); it does not
@@ -19,7 +19,7 @@ import { CONTENT } from './content/index.js';
 import { seenName, unknown } from './vision.js';
 import { itemBase, itemName } from './derive.js';
 import { DAMAGE_TYPES } from './content/schema.js';
-import { COINS, PURSE_MOST, addCoins, cleanPurse, parseCoins } from './market.js';
+import { COINS, PURSE_MOST, addCoins, cleanPurse, formatCoins, parseCoins } from './market.js';
 
 export const REWARD_LIMITS = { loot: 40, bonus: 20, name: 60, reason: 80, xp: 1000000, qty: 9999 };
 
@@ -116,6 +116,8 @@ export function readLoot(raw, qty = 1) {
 }
 
 const SPEC = ['item', 'base', 'type', 'spell'];
+// A line that goes by another name (or count) than the DM's words keeps those words, so that "keep as words" gives them back.
+const keepTyped = (line, was) => { if (line.name !== was.name || line.qty !== was.qty) line.typed = { name: was.name, qty: was.qty }; return line; };
 const specOf = (x) => Object.fromEntries(SPEC.filter((k) => x[k] !== undefined).map((k) => [k, x[k]]));
 // A line as publishing reads it: the quantity in its name apart and the item it names, unless the DM kept it as words. An item already
 // on the line stands. (A line saved before #2087 may still hold its quantity in its name.)
@@ -137,8 +139,21 @@ function coinShares(s, c, to, coins) {
   const part = (i) => Object.fromEntries(COINS.map((k) => [k, Math.floor((coins[k] ?? 0) / ids.length) + (i < (coins[k] ?? 0) % ids.length ? 1 : 0)]).filter(([, n]) => n > 0));
   return ids.map((id, i) => ({ id, coins: part(i) })).filter((x) => Object.keys(x.coins).length);
 }
+// The shares of every coin line, in order (null for a line that is not coins). A share that a purse cannot hold, with the lines before it, is
+// marked `full`: publishing leaves it as a note on that hero's sheet and pays everyone else.
+function coinPayments(s, c, loot) {
+  const purses = new Map();
+  return loot.map((l) => {
+    const coins = lineCoins(l)?.coins;
+    return coins ? coinShares(s, c, l.to, coins).map((x) => {
+      const next = addCoins(purses.get(x.id) ?? cleanPurse(s.entities[x.id].coins) ?? {}, x.coins);
+      if (next) purses.set(x.id, next);
+      return next ? x : { ...x, full: true };
+    }) : null;
+  });
+}
 // What publishing will do with a loot line, for the DM's form: the same reading publish makes, so the two cannot differ.
-//   { as: 'coins', shares: [{ id, coins }] }   into the purses
+//   { as: 'coins', shares: [{ id, coins, full? }] }   into the purses; `full`: that purse cannot hold it, so a note on the sheet
 //   { as: 'item', spec, choices? }             that item (`choices`: it still lacks its base, which the DM may say)
 //   { as: 'choose', choices }                  several things fit: until the DM picks, words
 //   { as: 'words', over?, kept?, could? }      a note (`over`: more coins than a purse holds; `kept`: the DM's choice, `could`: it reads as something)
@@ -146,7 +161,11 @@ export function lootPlan(s, c, l) {
   if (l.words) return { as: 'words', kept: true, could: lootPlan(s, c, { ...l, words: undefined }).as !== 'words' };
   const read = lineRead(l), coins = lineCoins(read);
   if (coins?.over) return { as: 'words', over: true };
-  if (coins) { const shares = coinShares(s, c, read.to, coins.coins); return shares.length ? { as: 'coins', shares, qty: read.qty } : { as: 'words' }; }
+  if (coins) {
+    const at = c.loot.findIndex((x) => x.id === l.id), before = (at < 0 ? c.loot : c.loot.slice(0, at)).map(lineRead);
+    const shares = coinPayments(s, c, [...before, read]).at(-1);
+    return shares.length ? { as: 'coins', shares, qty: read.qty } : { as: 'words' };
+  }
   const { choices } = readLoot(l.name, l.qty), open = choices && !(read.item && wholeSpec(specOf(read))) ? choices : null;
   if (read.item) return { as: 'item', spec: specOf(read), name: read.name, qty: read.qty, ...(open ? { choices: open } : {}) };
   return open ? { as: 'choose', choices: open, qty: read.qty } : { as: 'words', name: read.name, qty: read.qty };
@@ -190,20 +209,8 @@ export function concludeFight(s, ev, result, enc, who, land = null) {
 // Publish: shares into `xp`, assigned loot into `gear`, the record into the timeline.
 // A loot line that names a magic item of the pack (`item`) lands on a built character's sheet as that item, through
 // `land` (engine/sheets.js, landItem); a character typed in by hand, or a sheet that cannot take it, gets its name in `gear`.
-function publish(s, ev, land = null, fail = null) {
-  const c = s.conclusion, loot = c.loot.map(lineRead);
-  // The coins first: a purse that cannot hold them refuses the whole, before anything is written.
-  const paid = new Map();
-  for (const l of loot) {
-    const coins = lineCoins(l);
-    if (!coins?.coins) continue;
-    for (const x of coinShares(s, c, l.to, coins.coins)) {
-      const e = s.entities[x.id], at = paid.get(x.id) ?? { purse: cleanPurse(e.coins) ?? {}, given: {} };
-      at.purse = addCoins(at.purse, x.coins) ?? fail(`${e.name}'s purse holds at most ${PURSE_MOST.toLocaleString('en')} coins of a kind. Change the loot, or keep the line as words.`);
-      for (const [k, n] of Object.entries(x.coins)) at.given[k] = (at.given[k] ?? 0) + n;
-      paid.set(x.id, at);
-    }
-  }
+function publish(s, ev, land = null) {
+  const c = s.conclusion, loot = c.loot.map(lineRead), shares = coinPayments(s, c, loot);
   // Who the party knew of, now: the published record names only those (view.js shapes it per viewer).
   // One the party saw vanish (`gone`: in the fight, or after the fight's end and before this) it knew of, as `shown`.
   for (const f of c.foes) f.seen = s.entities[f.id] ? !unknown(s, s.entities[f.id]) : !!f.gone;
@@ -217,10 +224,21 @@ function publish(s, ev, land = null, fail = null) {
     if (reach > (e.level ?? 1) && reach > levelForXp(was)) ev.push({ type: 'levelReady', id, level: reach });
   }
   c.loot = loot;
-  for (const [id, x] of paid) {
-    s.entities[id].coins = x.purse;
-    ev.push({ type: 'coins', id, coins: { ...x.purse }, why: 'loot', given: x.given });
+  const paid = new Map();          // hero -> the coins that went into the purse
+  for (const x of shares.flatMap((list) => list ?? [])) {
+    const e = s.entities[x.id];
+    if (x.full) {
+      const item = `${formatCoins(x.coins)} (the purse is full)`;
+      e.gear.push(item);
+      ev.push({ type: 'gear', id: e.id, item, why: 'loot' });
+      continue;
+    }
+    e.coins = addCoins(cleanPurse(e.coins) ?? {}, x.coins);
+    const given = paid.get(x.id) ?? {};
+    for (const [k, n] of Object.entries(x.coins)) given[k] = (given[k] ?? 0) + n;
+    paid.set(x.id, given);
   }
+  for (const [id, given] of paid) ev.push({ type: 'coins', id, coins: { ...s.entities[id].coins }, why: 'loot', given });
   for (const l of c.loot) {
     const e = l.to && s.entities[l.to];
     if (!e || lineCoins(l)?.coins) continue;
@@ -298,7 +316,7 @@ export function rewardActions(fail, land = null) {
       }
       if (a.publish !== undefined) {
         a.publish === true || fail('Publish is true.');
-        publish(s, ev, land, fail);
+        publish(s, ev, land);
         return;
       }
       // Every change is checked on a copy first, so a refused edit changes nothing.
@@ -360,7 +378,7 @@ export function rewardActions(fail, land = null) {
             const got = readLoot(given, count), read = def && got.item && got.item !== x.item ? { name: given, qty: count } : got, { name, qty } = read;
             const spec = def ? specOf(x) : specOf(read);
             (from === undefined || from.length <= REWARD_LIMITS.name) || fail(`Say where it came from in at most ${REWARD_LIMITS.name} characters.`);
-            next.loot.push({ id: `l${next.next++}`, name, qty, ...(from ? { from } : {}), to: holder(x.to), ...spec });
+            next.loot.push(keepTyped({ id: `l${next.next++}`, name, qty, ...(from ? { from } : {}), to: holder(x.to), ...spec }, { name: x.name === undefined ? name : given, qty: x.name === undefined ? qty : count }));
           }
         }
         if (l.assign !== undefined) {
@@ -375,11 +393,14 @@ export function rewardActions(fail, land = null) {
             const keys = how && typeof how === 'object' && !Array.isArray(how) ? Object.keys(how) : [];
             (keys.length === 1 && keys[0] === 'words' && typeof how.words === 'boolean') || (keys.includes('item') && keys.every((k) => SPEC.includes(k)) && wholeSpec(how))
               || fail('Keep the line as words, read it again, or pick a whole item of the pack for it.');
-            const { name, qty } = line.words || how.words ? line : lineRead(line);
-            for (const k of [...SPEC, 'words']) delete line[k];
-            if (how.words) line.words = true;
-            else if (keys[0] === 'words') { const { choices, ...read } = readLoot(name, qty); Object.assign(line, read); }
-            else Object.assign(line, { name: itemName(CONTENT.items[how.item], how), qty }, specOf(how));
+            const was = line.typed ?? { name: line.name, qty: line.qty };
+            for (const k of [...SPEC, 'words', 'typed']) delete line[k];
+            if (how.words) Object.assign(line, was, { words: true });
+            else {
+              const { choices, ...read } = readLoot(was.name, was.qty);
+              Object.assign(line, keys[0] === 'words' ? read : { name: itemName(CONTENT.items[how.item], how), qty: read.qty, ...specOf(how) });
+              keepTyped(line, was);
+            }
           }
         }
         next.loot.length <= REWARD_LIMITS.loot || fail(`At most ${REWARD_LIMITS.loot} loot lines.`);

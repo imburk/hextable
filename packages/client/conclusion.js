@@ -52,8 +52,8 @@ export const lootText = (l) => (l.qty > 1 ? `${l.name} x${l.qty}` : l.name);
 export function lootWords(p, holder, nameOf) {
   const note = holder ? 'Kept as a note on the sheet.' : 'A note under Found, on no sheet.';
   if (p.as === 'coins') {
-    return holder ? `Coins: ${formatCoins(p.shares[0].coins)} into ${holder.name}'s purse.`
-      : `Coins, shared: ${p.shares.map((x) => `${nameOf(x.id)} ${formatCoins(x.coins)}`).join(', ')}.`;
+    if (holder) return p.shares[0].full ? `${holder.name}'s purse is full: kept as a note on the sheet.` : `Coins: ${formatCoins(p.shares[0].coins)} into ${holder.name}'s purse.`;
+    return `Coins, shared: ${p.shares.map((x) => `${nameOf(x.id)} ${formatCoins(x.coins)}${x.full ? ' (purse full, a note on the sheet)' : ''}`).join(', ')}.`;
   }
   if (p.choices) return `Several match. Pick one, or it is ${holder ? 'kept as a note on the sheet' : 'only a note under Found'}.`;
   if (p.as === 'item') {
