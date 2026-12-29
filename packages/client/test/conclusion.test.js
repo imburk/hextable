@@ -266,3 +266,20 @@ test('#2109: a line added and then finished before the table has answered is gra
     assert.equal(c.s.conclusion.loot.filter((l) => l.name === 'Silver ring').length, 1, 'an Add that was never sent is not waited for'); assert.equal(c.s.conclusion.published, true);
   } finally { delete globalThis.document; }
 });
+
+test('#2305: the form says what showing the rewards will do with each loot line', async () => {
+  const { lootWords, carryEdit } = await import(pathToFileURL(join(tmp, 'conclusion.js')));
+  const { lootPlan } = await import(pathToFileURL(join(tmp, 'shared/rewards.js')));
+  const s = won(), [a] = s.conclusion.party, nameOf = (id) => s.entities[id].name, hero = s.entities[a];
+  const say = (name, to = a) => lootWords(lootPlan(s, s.conclusion, { name, qty: 1, to }), to ? s.entities[to] : null, nameOf);
+  assert.equal(say('20 gp'), `Coins: 20 GP into ${hero.name}'s purse.`);
+  assert.match(say('20 gp', null), /^Coins, shared: .+ GP, .+ GP\.$/);
+  assert.equal(say('Spell Scroll of Shield'), `The item Spell Scroll (Shield), onto ${hero.name}'s sheet.`);
+  assert.match(say('Potion of Healing', null), /Nobody holds it/);
+  assert.equal(say('+1 crossbow'), 'Several match. Pick one, or it is kept as a note on the sheet.');
+  assert.equal(say('A torn map'), 'Kept as a note on the sheet.');
+  assert.equal(say('A torn map', null), 'A note under Found, on no sheet.');
+  assert.equal(say('Shortbow'), `On ${hero.name}'s gear list: a weapon they can ready.`);
+  assert.match(say('99,999,999 gp'), /^More coins than a purse holds\./);
+  assert.deepEqual(carryEdit({ name: 'Longsword +1', qty: 1, added: 0, item: 'weapon-plus-1', base: 'longsword' }), { loot: { add: [{ name: 'Longsword +1', qty: 1, item: 'weapon-plus-1', base: 'longsword' }] } });
+});
