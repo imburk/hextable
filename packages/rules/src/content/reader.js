@@ -1392,7 +1392,8 @@ export const STEP_SENTENCES = {
     }
     if (st.leap !== undefined) {
       if (!isInt(st.leap) || kind !== 'spell' || this.mon || this.itm || this.obj) this.bad(`Step ${at}: \`leap\` is a number of feet, on a spell attack of a spell.`);
-      else this.line(`If two or more of the damage dice show the same number, it leaps: the caster chooses another creature within ${st.leap} feet of the target, with a new attack roll and new damage. It leaps at most as many times as the slot's level, and to no creature twice.`, depth);
+      else this.num(`${at}.leap`, st.leap, 'feet');
+      if (isInt(st.leap)) this.line(`If two or more of the damage dice show the same number, it leaps: the caster chooses another creature within ${st.leap} feet of the target, with a new attack roll and new damage. It leaps at most as many times as the slot's level, and to no creature twice.`, depth);
     }
     // `advantageIf` (a creature's action): Advantage on the roll when every tag holds, judged as a save's is (engine/resolve.js `rollToHit`).
     if (st.advantageIf !== undefined) {
