@@ -215,8 +215,9 @@ function lightObject(s, ev, f, handOver, step) {
   const d = objectDef(o), name = objectName(o), size = o.size ?? d.size ?? 'medium', l = step.light;
   const tell = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${text}` });
   const why = d.states[o.state]?.hidden ? `${name} is not found yet, so the engine left it dark (its light would show it). The DM lights it if it is a valid target.`
+    : o.held && step.anyObject ? `${name} is worn or carried, and the engine cannot keep a light with its bearer, so it was left dark. The DM gives the bearer the light (setLight).`
     : o.held ? `${name} is worn or carried, and ${f.src.name} lights an object only if nobody but the caster wears or carries it, so the engine left it dark. If the caster is the one who has it, the DM gives the caster the light (setLight).`
-    : OBJECT_SIZES.indexOf(size) > OBJECT_SIZES.indexOf('large') ? `${name} is ${size}, and ${f.src.name} lights a Large or smaller object, so nothing happens to it. The DM judges it if the size is wrong.`
+    : !step.anyObject && OBJECT_SIZES.indexOf(size) > OBJECT_SIZES.indexOf('large') ? `${name} is ${size}, and ${f.src.name} lights a Large or smaller object, so nothing happens to it. The DM judges it if the size is wrong.`
     : isPile(o) || o.glyph || o.portal ? `${name} is ${isPile(o) ? 'a pile of things' : o.glyph ? 'a glyph' : 'a portal'}, which the engine does not light (it comes and goes with what it holds or with its own spell). The DM says which thing is lit and tracks the light.` : null;
   if (why) {
     const old = step.replaces && effectsOf(s).some((x) => x !== fx && x.spell === fx.spell && x.source === fx.source);

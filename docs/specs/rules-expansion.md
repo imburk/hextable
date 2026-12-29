@@ -4574,3 +4574,43 @@ SRD 5.2.1, "Dancing Lights". State version 41 (a lasting effect may hold `lamps`
 - **#2300.** The tap on the dimmed map that closes the sheet is not passed to the map for this aim (`app.js` `passTap`; other aims keep #793). The orb (4 ft up) and the form are larger, over a gold ring on the space, and hang toward the edge of a space a creature shares (`three-build.js` `lampOrb`, `lampShared`). While no light is picked up, a tap on a drawn orb picks it, unless the space tapped holds a light of its own (`orbTap`). Smoke: `scripts/smoke/lights.mjs`, with `cast-aims`.
 - When the map in play changes, the spell ends ("the party moved on").
 
+
+## Build notes: #2295, Hideous Laughter
+
+SRD 5.2.1 (`srd52-flow.txt`): the save again at the end of each of its turns and each time it takes damage, with Advantage on the second; it can't end Prone on itself.
+
+- **`ends.damaged: "advantage"`** on a turn-boundary repeated save: `durations.js` `damaged` rolls it too, with Advantage; `whole` ends every part on that creature.
+- **`noStand: true`** on a Prone step of a spell: the part carries it (`durations.js` `standBar`). `stand` refuses, and the places a creature gets up by itself (the start of its turn, a mount's, a walk or a heal out of a fight, the end of a fight) leave it down. The DM may still take Prone off.
+
+## Build notes: #2295, Enthrall
+
+SRD 5.2.1: creatures of the caster's choice it can see make a Wisdom save; one the caster or its companions are fighting succeeds; a failure is -10 to Wisdom (Perception) checks and Passive Perception until the spell ends.
+
+- **`succeedIf: [tags]`** on a save step: when every tag holds, the save succeeds with no die (`sure`). Enthrall's is `target.fought`.
+- **Not harmful.** A save with `succeedIf: ["target.fought"]` does not mark the spell harmful (`effects.js`): a hostile cast starting a fight would make every target one being fought, and the spell could never work. Casting it starts no fight.
+- The penalty is a `check` modifier scoped to Perception, which `engine/rolls.js` `passive` reads, so hiding and noticing feel it.
+
+## Build notes: #2295, Prayer of Healing
+
+SRD 5.2.1: up to five creatures gain the benefits of a Short Rest and regain 2d8 Hit Points, and can't be affected again until they finish a Long Rest. State version 43 (`prayed` on a creature; no older save has it).
+
+- **`rest: "short"`** on a heal step: after the heal, `engine/rolls.js` `restedBySpell` gives what a Short Rest gives back (`shortRestBenefits`, shared with `shortRest`), and outside a fight adds the creature to the open Short Rest (`restOpen`), so it spends Hit Point Dice one at a time, and opens the spell change window.
+- **Once between Long Rests:** `prayed`, cleared by `rest`. A cast on a party creature that has it is refused with nothing spent; another creature is skipped by the step.
+- **The DM's:** Arcane Recovery and Sorcerous Restoration, and that each stayed in range through the casting.
+
+## Build notes: #2295, Continual Flame on an object
+
+- Its `light` step has `object: true` (the cast may name a touched map object, as Light's) and **`anyObject: true`**: no size limit, as the SRD names none. A thing worn or carried is still left to the DM, since a light does not follow its bearer. It does not `replace`: each flame stays.
+- It stays `assist`: covering the flame, an object picked up after the cast and the ruby dust are the DM's.
+
+## Build notes: #2295, Blur
+
+- **`unsensed: true`** on the Disadvantage on `attack.received`: skipped for an attacker that perceives the creature with Blindsight (in range, no Total Cover) or Truesight (in range and in sight) (`modifiers.js` `perceivesTruly`). Blur is `auto`.
+
+## Build notes: #2295, Darkness and Daylight on an object
+
+SRD 5.2.1: the spell may be cast on an object that isn't being worn or carried; the area is then an Emanation from it; covering the object with something opaque blocks it.
+
+- **`terrain.onObject: true`:** `cast` may name `object` (no point). Judged by `aimObject`, before anything is spent; a held thing, a glyph and a portal are refused. The sphere is laid out round the object's space (a thing of several spaces is judged from the one it is at), and `fx.terrain` keeps `object`, `map` and `emanates`, so world.js `litFollow` lays it out again where the object goes and ends the spell with the object.
+- **Client:** with a loose object in reach the sheet asks where (`lightaim.js` `spotObjects`).
+- **The DM's:** covering the object (there is no cover on a map object). Darkness's ending of lower-level light spells is still the DM's, and so is a Darkness carried into a Daylight after the cast.

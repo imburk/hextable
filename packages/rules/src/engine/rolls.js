@@ -9,12 +9,12 @@ import { d20Faces, die, faceSum, negate, roll } from '../rng.js';
 import { ABILITIES, COMMANDS, DAMAGE_TYPES, OUTSIDERS, SKILLS, STEPS } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { walk as walkSteps, whileKid } from '../effects.js';
-import { concentrationLost, effectsOf, endEffect, endPart, ON, savedBy, sourceDied, startEffect, turnKey, useUp } from '../durations.js';
+import { concentrationLost, effectsOf, endEffect, endPart, ON, savedBy, sourceDied, standBar, startEffect, turnKey, useUp } from '../durations.js';
 import { apart, FT, submerged, under } from '../space.js';
 import { canSee, COVER, coverOf, sees } from '../sight.js';
 import { canReact, INSPIRATION, instruction, reactionsOf, RESISTANCE } from '../reactions.js';
 import { bounded, breathOf, conditionDef, conditionName, conditionPhrase, finds, gathering, countsFor, healBarred, healsMax, immuneTo, incapacitated, lendCounted, modifiers, realState, speedOf, untrainedGear, wardName } from '../modifiers.js';
-import { derive } from '../derive.js';
+import { derive, spellWindow } from '../derive.js';
 import { WATER } from '../tides.js';
 import { ask, askDM, castAbilOf, contingent, ownerOf, current, dying, fail, hostile, inFight, living, mod, notAsked, resistLeft, rollDice, rolledOf, rollFor, setAside, tagged, up } from './shared.js';
 import { baked, weaponKey } from '../imbue.js';
@@ -369,7 +369,7 @@ export function heal(s, t, amount, ev, r = null, f = null, byDM = false) {
   }
   // In a fight a revived creature stays Prone until its turn, when standing costs half its Speed.
   // Outside one, movement isn't budgeted, so it simply gets up.
-  if (t.cond.prone && !inFight(s, t.id)) { delete t.cond.prone; ev.push({ type: 'stood', id: t.id }); }
+  if (t.cond.prone && !inFight(s, t.id) && !standBar(s, t)) { delete t.cond.prone; ev.push({ type: 'stood', id: t.id }); }
   if (f) spellHealed(s, t, t.hp - was, f, ev);
 }
 
@@ -683,6 +683,7 @@ const whileOwn = (step) => typeof step.whileCond === 'string';
 
 // `noActions` (#2295, Stinking Cloud): the part bars its creature's action and Bonus Action for as long as it lasts (durations.js `actBar`). A turn already under way loses what is left of them.
 function barring(s, t, step) {
+  if (step?.noStand === true) return { noStand: true };
   if (step?.noActions !== true) return {};
   if (current(s) === t.id && s.encounter.budget) Object.assign(s.encounter.budget, { action: 0, bonus: 0, extraUsed: true });
   return { noActions: true };
@@ -1553,6 +1554,41 @@ export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = [], off
     ...(dimToo ? { dimTotal: pickOf(dimMode) + bonus + more.total } : {}),
     ...(marks.length ? { find: { ids: marks.map((x) => x.id), why: [...new Set(marks.map((x) => x.name))], mode: findMode, roll: pickOf(findMode), total: pickOf(findMode) + bonus + more.total, dimTotal: r1 + bonus + more.total, ...(findMode === 'adv' ? { rolls: [r1, r2] } : {}) } } : {}) };
 }
+// What finishing a Short Rest gives back by itself (engine/rests.js `shortRest`, and Prayer of Healing below): features and Pact Magic. Hit Point Dice are spent apart.
+export function shortRestBenefits(s, e, ev) {
+  for (const f of e.feats ?? []) {
+    if (f.relentless) delete e.uses[f.id];                              // Relentless Rage's DC is 10 again
+    if (!f.uses) continue;
+    if (f.uses.recharge === 'short') e.uses[f.id] = f.uses.max;
+    else if (f.uses.short) e.uses[f.id] = Math.min(f.uses.max, (e.uses[f.id] ?? 0) + f.uses.short);
+  }
+  if (e.features?.secondWind && !e.feats) e.uses.secondWind = Math.min(e.features.secondWind, (e.uses.secondWind ?? 0) + 1);   // SRD: one use back
+  if (e.pact) e.slots = { ...e.slotsMax };
+  // Tireless: Exhaustion, if any, decreases by 1.
+  const ex = e.cond.exhaustion;
+  if (ex && (e.feats ?? []).some((f) => f.restExhaustion === 'short')) {
+    if ((ex.level ?? 1) > 1) { ex.level = (ex.level ?? 1) - 1; ev.push({ type: 'cond', id: e.id, cond: 'exhaustion', level: ex.level }); }
+    else { delete e.cond.exhaustion; ev.push({ type: 'condEnd', id: e.id, cond: 'exhaustion' }); }
+  }
+}
+
+// A spell that gives the benefits of a Short Rest (`rest: 'short'` on a heal step, #2295: Prayer of Healing), and can't work on the creature again until it finishes a Long Rest
+// (`e.prayed`, cleared by engine/rests.js). Out of a fight the creature joins the open Short Rest, so that it spends its Hit Point Dice one at a time (`spendHitDie`).
+export function restedBySpell(s, e, name, ev) {
+  e.prayed = true;
+  if (e.hp <= 0) return;
+  shortRestBenefits(s, e, ev);
+  ev.push({ type: 'note', id: e.id, text: `${e.name} gains the benefits of a Short Rest` });
+  // The party's alone: the open rest is sent to players, so another side's creature in it (even with its id left out) would tell them of one they may not know of. Its Hit Point Dice are the DM's.
+  if (!s.encounter && e.side === 'party') {
+    s.restOpen = { ids: [...new Set([...(s.restOpen?.ids ?? []), e.id])] };
+    if (e.kind === 'pc' && e.sheet && spellWindow(e.sheet, 'short')) e.respell = { after: 'short', used: {} };
+  }
+  const own = (e.feats ?? []).filter((f) => (f.recover || f.restore) && (e.uses?.[f.id] ?? 0) > 0).map((f) => f.name);
+  const dice = (s.encounter || e.side !== 'party') && (e.hd ?? 0) > 0 ? [`its Hit Point Dice${s.encounter ? ' (none can be spent in a fight)' : ''}`] : [];
+  if (own.length || dice.length) ev.push({ type: 'manual', actor: e.id, name, partial: true, text: `${name}: the engine leaves to the DM ${[...own, ...dice].join(' and ')} for ${e.name}.` });
+}
+
 // A passive score: 10 plus the bonus, 5 more with Advantage, 5 less with Disadvantage.
 // Dice from modifiers (Guidance) are not rolled for a passive score: it is not a roll.
 // `dis` adds reasons for Disadvantage that are not modifiers, such as Dim Light.

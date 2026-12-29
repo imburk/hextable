@@ -295,11 +295,11 @@ export function sha256(text) {
 const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'costly', 'duration', 'concentration', 'ritual', 'target', 'effects',
   'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again', 'pry'];
 const STEP_KEYS = {
-  attack: ['kind', 'bonus', 'advantageIf', 'leap'], save: ['half', 'dc', 'around', 'advantageIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit', 'explode'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond', 'dominate', 'noActions'],
+  attack: ['kind', 'bonus', 'advantageIf', 'leap'], save: ['half', 'dc', 'around', 'advantageIf', 'succeedIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit', 'explode'], heal: ['addMod', 'atLeast', 'rest'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond', 'dominate', 'noActions', 'noStand'],
   modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring', 'node'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], weaponAttack: [], nextHit: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], lights: [], light: ['replaces', 'object', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], weaponAttack: [], nextHit: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], lights: [], light: ['replaces', 'object', 'anyObject', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
-const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'];
+const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover', 'unsensed'];
 
 //   ctx (all optional):
 //     pack     the id of the homebrew pack the entry belongs to. With it (or, without it, an id in the entry's own `source`, "homebrew:<pack>", or an id
@@ -870,7 +870,8 @@ class Reading {
     const t = this.def.terrain;
     if (t === undefined) return;
     if (!isObj(t)) return this.bad('`terrain` is not an object.');
-    this.odd(t, ['difficult', 'obscured', 'gas', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward', 'disperses'], 'The terrain');
+    this.odd(t, ['difficult', 'obscured', 'gas', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward', 'disperses', 'onObject'], 'The terrain');
+    if (t.onObject === true) this.line('The cast may name a map object that nobody wears or carries instead of a point: the area is then an Emanation from that object and goes where it is moved. The engine has no cover for an object, so covering it is the DM\'s to judge.', 1);
     if (t.difficult === 'foes' || t.difficult === 'others') {
       if (!isInt(t.size)) return this.bad(`\`terrain.difficult: "${t.difficult}"\` needs its \`size\`, the Emanation in feet.`);
       this.num('terrain.size', t.size, 'feet');
@@ -1260,7 +1261,7 @@ class Reading {
     const e = st.ends;
     if (e !== undefined && !isObj(e)) this.bad(`Step ${at}: \`ends\` is not an object.`);
     const ends = isObj(e) && ENDS_ON.includes(e.on) ? e : null;
-    if (isObj(e)) this.odd(e, ['on', 'after', 'of', 'save', 'at', 'by', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays', 'shake', 'second', ...(this.mon || this.itm ? ['dc'] : [])], `Step ${at}: \`ends\``);
+    if (isObj(e)) this.odd(e, ['on', 'after', 'of', 'save', 'at', 'by', 'orDamaged', 'damaged', 'keeps', 'whole', 'tally', 'onFails', 'stays', 'shake', 'second', ...(this.mon || this.itm ? ['dc'] : [])], `Step ${at}: \`ends\``);
     if (isObj(e) && (this.mon || this.itm) && e.dc !== undefined) { if (isInt(e.dc)) this.num(`${at}.ends.dc`, e.dc, 'DC'); else this.bad(`Step ${at}: the ending's DC is not a whole number.`); }
     if (!this.fx) {
       if (what === 'modifier') return null;
@@ -1306,7 +1307,7 @@ class Reading {
         if (!isInt(n) || n < 2 || n > 5) this.bad(`Step ${at}: the tally of an ending is a whole number from 2 to 5.`); else this.num(`${at}.ends.tally`, n, 'tally');
         return `It makes ${/^[AEIOU]/.test(ab) ? 'an' : 'a'} ${ab} saving throw ${atw}, against the caster's spell save DC, and the engine counts the successes and the failures (they need not be in a row). ${n} successes end it, and everything the spell put on that creature with it. ${n} failures stop the saves${fails.length ? ` and put ${list(fails)} on it, with the spell` : ''}${e.stays === true ? '; what they put on it stays after the spell if it ran its whole time under Concentration, until magic like Greater Restoration ends it' : ''}${fails.length ? '' : ', and what it holds goes on until the spell ends'}. Players are shown the count only for a creature of their own.`;
       }
-      text = `It makes ${/^[AEIOU]/.test(ab) ? 'an' : 'a'} ${ab} saving throw ${atw}, against the caster's spell save DC; a success ends it${ends.whole === true ? ', and everything the spell put on that creature with it' : ''}${ends.orDamaged === true ? '. Any damage it takes also ends it' : ''}${this.fx === 'spell' ? '. It also ends with the spell' : ''}.`;
+      text = `It makes ${/^[AEIOU]/.test(ab) ? 'an' : 'a'} ${ab} saving throw ${atw}, against the caster's spell save DC; a success ends it${ends.whole === true ? ', and everything the spell put on that creature with it' : ''}${ends.orDamaged === true ? '. Any damage it takes also ends it' : ''}${ends.damaged === 'advantage' ? '. It makes that save again, with Advantage, each time it takes damage' : ''}${this.fx === 'spell' ? '. It also ends with the spell' : ''}.`;
     } else if (ends.on === 'acts') {
       // durations.js `endActs`: its creature's own attack roll, damage dealt or spell cast ends this part only, and the spell with it if nothing else of it is left.
       text = `It ends early, for that creature only, right after it makes an attack roll, deals damage or casts a spell${this.fx === 'spell' ? ', or with the spell' : ''}.`;
@@ -1343,6 +1344,8 @@ function saveSentence({ st, at, depth, Who, say }) {
     this.line(`It has Advantage on this save if ${list(tags.map((t) => TAG_WORDS[t]))}${un.length ? `. The engine cannot tell whether ${list(un.map((t) => TAG_WORDS[t]))}: it rolls the save without that Advantage and tells the DM, who decides` : ''}.`, depth);
     if (un.length) this.dm(`Deciding Advantage on the save of step ${at}.`);
   }
+  // `succeedIf` (#2295, Enthrall): no die is rolled where every tag holds.
+  if (Array.isArray(st.succeedIf)) this.line(`It succeeds without rolling if ${list(st.succeedIf.filter((t) => typeof t === 'string' && Object.hasOwn(TAG_WORDS, t)).map((t) => TAG_WORDS[t]))}${st.succeedIf.includes('target.fought') ? ', and a spell with such a save starts no fight' : ''}.`, depth);
   // `types`: what the target's creature type does to this save (engine: effects.js, the save step).
   if (st.types && typeof st.types === 'object' && !Array.isArray(st.types)) {
     const BY = { advantage: 'has Advantage on the save', disadvantage: 'has Disadvantage on the save', fail: 'automatically fails the save', succeed: 'automatically succeeds on the save' };
@@ -1448,6 +1451,7 @@ export const STEP_SENTENCES = {
     if (hl === null) this.bad(`Step ${at}: the healing is not dice${diceWhy(st.heal)}.`); else if (isDice(st.heal)) this.num(`${at}.heal`, st.heal, 'dice');
     const least = isInt(st.atLeast) ? (this.num(`${at}.atLeast`, st.atLeast, 'Hit Points'), `, and at least ${st.atLeast}`) : '';
     say(`${Who} regains ${hl ?? '(unreadable dice)'}${this.plusMod(st)}${st.addLevel === true && this.sub ? ' plus the class level' : ''}${st.addMod === true && !this.mon && !this.itm && !this.obj ? ' plus the caster\'s spellcasting ability modifier' : ''}${st.addMod === true && this.obj ? ', plus a modifier a thing on the map does not have' : ''} Hit Points${least}${st.addMod === true && this.mon ? ', plus a modifier the engine does not have here' : ''}${st.addMod === true && this.itm ? ', plus 0: an item\'s own steps have no spellcasting modifier to add' : ''}.`);
+    if (st.rest === 'short') say('It also gains the benefits of a Short Rest, and the spell does not affect it again until it finishes a Long Rest.');
     if (this.mon && st.addMod === true) this.noMod(at);
     if (this.obj && st.addMod === true) this.noObjMod(at, 'healing');
   },
@@ -1500,6 +1504,7 @@ export const STEP_SENTENCES = {
         else this.line(`It also ends early, as soon as the creature takes any damage${st.ends.shake === true ? ', or another creature within 5 feet of it takes an action to shake it awake' : ''} (it keeps the ${cond(st.whileCond)} condition if that is all that ends).`, depth + 1);
       }
     }
+    if (st.noStand === true) this.line('It cannot end the Prone condition on itself while this lasts.', depth);
     if (st.noActions !== undefined) {
       if (st.noActions !== true || !this.fx || this.mon || st.ends?.of !== 'current') this.bad(`Step ${at}: \`noActions\` is true, on a condition step of a spell that lasts which ends with the current turn.`);
       else this.line('While it has the condition this way, the creature can\'t take an action or a Bonus Action.', depth + 1);
@@ -1514,7 +1519,7 @@ export const STEP_SENTENCES = {
     }
     const end = hold || st.whileCond !== undefined ? null : prone ? 'It ends when the creature stands up, as Prone always does.' : this.ending(st, at, 'condition');
     if (end) this.line(end, depth + 1);
-    if (st.condition === 'prone' && this.fx) this.line('The creature can also stand up out of it, as from any Prone.', depth + 1);
+    if (st.condition === 'prone' && this.fx && st.noStand !== true) this.line('The creature can also stand up out of it, as from any Prone.', depth + 1);
     // A map object's or a creature's action's condition that times out (`ends.after`, #1577, #1610) is ended by the engine, by the clock: nothing is left to the DM.
     if (!this.fx && !prone && !hold && !((this.obj || this.mon) && isObj(st.ends) && st.ends.after !== undefined)) this.dm(`Removing the ${cond(st.condition)} condition that step ${at} puts on.`);
     if (CONTENT.conditions[st.condition]?.also) this.line(`The engine applies part of what ${cond(st.condition)} does; the DM applies the rest.`, depth + 1);
@@ -2022,7 +2027,8 @@ export const STEP_SENTENCES = {
     } else this.line(`It goes out when the spell ends${st.replaces === true ? ', or when the caster casts the spell again: that earlier light goes out and this one takes its place' : ''}. A creature carries one light for the engine: one it already carries is not replaced, and the engine tells the DM.`, depth + 1);
     // engine/objectsteps.js `lightObject` (#1536): the cast may name a map object, which then sheds the light in the caster's place.
     if (st.object !== undefined && st.object !== true) this.bad(`Step ${at}: \`object\` on a light step is not true.`);
-    if (st.object === true) this.line('The cast may name a map object within 5 feet that the caster sees instead: a Large or smaller one that nobody wears or carries. That object then sheds the light from its place, and the light moves with it. An object marked worn or carried, a Huge or larger one, a pile, a glyph, a portal and one not found yet are left as they are, and the engine tells the DM.', depth + 1);
+    if (st.object === true && st.anyObject === true) this.line('The cast may name a map object within 5 feet that the caster sees instead, of any size. That object then sheds the light from its place, and the light moves with it. An object marked worn or carried, a pile, a glyph, a portal and one not found yet are left as they are, and the engine tells the DM.', depth + 1);
+    else if (st.object === true) this.line('The cast may name a map object within 5 feet that the caster sees instead: a Large or smaller one that nobody wears or carries. That object then sheds the light from its place, and the light moves with it. An object marked worn or carried, a Huge or larger one, a pile, a glyph, a portal and one not found yet are left as they are, and the engine tells the DM.', depth + 1);
   },
   summon({ st, at, depth, say }) {
     if (this.obj) { say('This step would make a creature, but a thing on the map names no space for it: the engine tells the DM, who adds the creature.'); return this.dm(`Step ${at}: adding the creature it makes.`); }
@@ -2189,6 +2195,7 @@ function modExtras(m, at, toCaster) {
       : `it holds only when the condition it is about was given to the creature by a ${list(types, 'or')} (the engine names the giver of a condition it put on)`);
   }
   if (m.magic !== undefined && m.on === 'condition') bits.push('it holds only against a condition that a spell gives (a condition from anything else, or from the DM, is not stopped)');
+  if (m.unsensed === true) bits.push('an attacker that perceives the creature with Blindsight or Truesight is not affected');
   if (m.hover === true) bits.push('the creature can hover: while the effect lasts it stays aloft even when Prone or Incapacitated (it is not written to the creature, so it goes with the effect)');
   if (m.stack === false) bits.push('several of the same name do not add up');
   if (m.inZone === true) bits.push('it holds only while the creature is inside the spell\'s Emanation, which moves with the caster (the engine asks where both stand each time it is needed, so walking out, or the caster walking away, ends it, and coming back brings it back); the caster is always inside it');

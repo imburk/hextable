@@ -1,6 +1,6 @@
 // Fights and turns: finding a hidden creature by a reaction, the order of a round (stepping away), the end of a fight, strike first, and Command and Confusion at the start of a turn.
 import { die, rand } from '../rng.js';
-import { effectsOf, fightOver, restamp, thisTurn, turnKey } from '../durations.js';
+import { effectsOf, fightOver, restamp, standBar, thisTurn, turnKey } from '../durations.js';
 import { apart, concealed, FT, hasColumn, regionAt, under, unseenCreature } from '../space.js';
 import { raised, sightRule, unknown } from '../vision.js';
 import { concludeFight } from '../rewards.js';
@@ -41,7 +41,7 @@ export function endEncounter(s, ev, result) {
   for (const e of fighters(s)) {
     delete e.cond.dodging; delete e.cond.disengaged; e.reactionUsed = false;
     if (e.legend) { e.legend.acts = 0; e.legend.again = {}; }          // and when a fight ends (`resisted` stays until a Long Rest)
-    if (up(e)) delete e.cond.prone;                       // nothing stops you standing once the fight is over
+    if (up(e) && !standBar(s, e)) delete e.cond.prone;    // nothing stops you standing once the fight is over, bar a spell that does
   }
   // Stepping away is for a fight: whoever was set aside, or asked to be, is back when it ends.
   for (const e of Object.values(s.entities)) if (e.away) { delete e.away; ev.push({ type: 'back', id: e.id, why: 'fightOver' }); }

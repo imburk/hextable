@@ -11,7 +11,7 @@ import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt
 import { drifters, driftMode, driftAct, driftWords, driftCells } from './driftaim.js';
 import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName, placedWords, placeCut, startLook } from './placeaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
-import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } from './lightaim.js';       // #1541: Light on an object
+import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim, spotObjects, spotOptions } from './lightaim.js';       // #1541: Light on an object
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
@@ -1659,6 +1659,8 @@ const selfCast = (e, id) => {
 const unaimed = (sp) => castsUnaimed(sp, !!mode.again, !!mode.other);
 // #1541: the objects Light may be put on, for the spell being aimed (none for a later action; an item's cast names one as `cast: { object }`, #1560).
 const lightFor = (e, sp) => (unaimed(sp) && !mode.again ? lightObjects(S, e, sp) : []);
+const spotsFor = (e, sp) => (!mode.again ? spotObjects(S, e, sp) : []);       // #2295: Darkness and Daylight on an object
+const spotChosen = (e, sp) => spotsFor(e, sp).find((o) => o.id === mode.object) ?? null;
 // #1034: the spell the aim reads: the later action's own record when the mode is a later action with an aim of its own (its target and range), else the spell.
 // #1064: the area is laid out at the slot picked (or the item's level), as the engine casts it; a later action of a running spell has its own area.
 const aimOf = () => { const sp = aimSpell(SPELLS[mode.id], !!mode.again, !!mode.other); return mode.again ? sp : sizedAt(sp, mode.item ? mode.item.level ?? mode.item.base : slotOf(S.entities[selId], sp)); };
@@ -1739,6 +1741,7 @@ function choicesFor() {
     { value: 'slot', label: 'With a slot', sub: '', on: !asRitual, why: slotChoices(e, sp).length ? '' : `No level ${sp.level} spell slot left.` }] });
   if (menu && !asRitual) groups.push({ id: 'slot', label: `Cast ${sp.name} at which level?`, options: slotOptions(e.slots, sp.level, menu, slotOf(e, sp)) });
   { const offers = lightFor(e, sp); if (offers.length) groups.push({ id: 'lit', label: `Where does ${sp.name} shine?`, options: lightOptions(offers, mode.object ?? null) }); }       // #1541
+  { const offers = spotsFor(e, sp); if (offers.length) groups.push({ id: 'spot', label: `Where is ${sp.name} cast?`, options: spotOptions(offers, mode.object ?? null) }); }       // #2295
   if (isObjectAim(sp)) { const offers = objectsFor(S, e, sp); if (offers.length) groups.push({ id: 'object', label: `Which object does ${sp.name} work on?`, options: objectOptions(offers, mode.object ?? null) }); }
   if (isWard(sp)) {
     groups.push({ id: 'ward', multi: true, label: `Which kinds of creature does ${sp.name} work against? (one or more)`, options: wardOptions(wardKinds(sp), mode.wards ?? []) });
@@ -1823,6 +1826,7 @@ function chooseOption(group, value) {
   else if (group === 'ward') { aimRefusal = null; mode.wards = wardToggle(mode.wards ?? [], value); }
   else if (group === 'reverse') { aimRefusal = null; mode.reverse = !mode.reverse; }
   else if (group === 'object') { aimRefusal = null; mode.object = String(value); }
+  else if (group === 'spot') { aimRefusal = null; mode.object = String(value); }       // #2295: an object's id, or POINT, which names none
   else if (group === 'lit') { aimRefusal = null; mode.object = lightPick(lightFor(S.entities[selId], SPELLS[mode.id]), String(value)); }       // #1541: an object, or yourself
   else if (group === 'wall') { const o = wallsFor(S, S.entities[selId], SPELLS[mode.id]).find((x) => x.id === String(value)); if (!o) return; aimRefusal = null; mode.wall = { id: o.id, point: o.near }; }
   else return;
@@ -2439,6 +2443,10 @@ function refresh() {
           hint = glyphWords(sp.name, st, pv, isSymbol(sp) ? mode.choice ?? choicesOf(sp)?.[0] : null);
           go = !!a && pv.ok !== false;
         }
+        else if (spotChosen(e, sp)) {       // #2295: Darkness and Daylight on an object: the object is marked and the die casts
+          const o = spotChosen(e, sp);
+          hl.area = o.hexes; hint = `${sp.name} on the ${o.name.toLowerCase()}: tap the die, or choose "At a point on the map"`; go = true;
+        }
         else if (lightFor(e, sp).length) {       // #1541: Light: on the caster, or on an object within reach
           const offers = lightFor(e, sp);
           mode.object = lightPick(offers, mode.object);       // it went out of reach, or out of view: the choice goes back to the caster
@@ -2562,7 +2570,9 @@ function refresh() {
         } else {
           const ids = aimableIn(S, spellTargets(e, sp)); tapLit = true;       // #1939
           { const far = rangeAt(sp.def, e.level); if (Number.isFinite(far) && far > 5 && !mode.again && !hl.range) hl.range = reachEdge(S, e, far); }       // #1750: the reach, drawn before a target is chosen
-          if (!sp.harmful) hl.allies = ids.filter((id) => !hostile(S.entities[id], e));
+          // A save that one being fought succeeds on (Enthrall, #2295) is for anyone not yet fought, the other side above all: every valid target but the caster is lit.
+          if (sp.def.effects.some((st) => st.succeedIf)) hl.targets = ids.filter((id) => id !== e.id);
+          else if (!sp.harmful) hl.allies = ids.filter((id) => !hostile(S.entities[id], e));
           else hl.targets = ids.filter((id) => hostile(S.entities[id], e));
           // Several targets (Magic Missile's darts, Bless): each tap adds one until there are enough, or Cast.
           const most = spellMost(e, sp), picked = mode.picked ?? [];
@@ -3771,6 +3781,7 @@ function castAimed() {
   else if (isGlyphSpell(SPELLS[mode.id])) { const a = glyphArgs(glyphSt(), !mode.item); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #958
   else if (lampStep(SPELLS[mode.id]) && mode.again) { const moved = movedPoints(lampsNow(S, mode.again), mode.lamps ?? []); if (moved.length) act(lampAct(selId, mode.again, moved)); else confirming = 0; }       // #2295
   else if (lampStep(SPELLS[mode.id])) { if (mode.points?.length) act(castAct({ points: mode.points, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }
+  else if (spotChosen(S.entities[selId], SPELLS[mode.id])) act(castAct({ object: mode.object, ...chosen(SPELLS[mode.id]) }));       // #2295
   else if (unaimed(SPELLS[mode.id])) act(castAct({ ...chosen(SPELLS[mode.id]), ...destArg(), ...(lightFor(S.entities[selId], SPELLS[mode.id]).length ? lightArg(lightFor(S.entities[selId], SPELLS[mode.id]), mode.object) : {}) }));
   else if (dirAgain()) { if (mode.aim) act(directionAct(selId, mode.again, mode.aim)); else confirming = 0; }       // #1689: the space alone
   else if (zoneMove()) { if (mode.aim) act(moveAct(selId, mode.again, mode.aim)); else confirming = 0; }       // #1019: the point alone

@@ -10,7 +10,7 @@ import { newGame } from "../src/scenario.js";
 // Read against reference/srd52/srd52-flow.txt: the text puts "you can see" on the creature (or each of the creatures) the spell is aimed at.
 const SWEPT = [
   "animal-friendship", "animal-messenger", "animal-shapes", "bane", "banishment", "befuddlement", "blight", "blindness-deafness", "charm-monster", "charm-person",
-  "command", "compulsion", "disintegrate", "dissonant-whispers", "dominate-beast", "dominate-monster", "dominate-person", "enlarge-reduce", "eyebite", "finger-of-death",
+  "command", "compulsion", "disintegrate", "dissonant-whispers", "dominate-beast", "dominate-monster", "dominate-person", "enlarge-reduce", "enthrall", "eyebite", "finger-of-death",
   "flesh-to-stone", "geas", "harm", "haste", "heal", "healing-word", "hex", "hideous-laughter", "hold-monster", "hold-person",
   "hunters-mark", "imprisonment", "irresistible-dance", "levitate", "magic-missile", "mass-heal", "mass-healing-word", "mass-suggestion", "maze", "mind-spike",
   "modify-memory", "phantasmal-force", "phantasmal-killer", "polymorph", "power-word-heal", "power-word-kill", "power-word-stun", "sacred-flame", "suggestion", "telekinesis",

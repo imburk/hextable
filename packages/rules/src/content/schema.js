@@ -373,6 +373,8 @@ export const CHOICES = { skill: Object.keys(SKILLS), ability: ABILITIES, damageT
 function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolledOk`: the modifier is a step of a subclass feature's action (`{ rolled: true }`, `proficient`)
   if (!HOOKS.includes(m.on)) say(`modifier on unknown hook "${m.on}"`);
   if (!OPS.includes(m.op)) say(`modifier with unknown op "${m.op}"`);
+  // `unsensed: true` (Blur, #2295): not against an attacker that perceives the creature with Blindsight or Truesight.
+  if (m.unsensed !== undefined && !(m.unsensed === true && m.on === 'attack.received' && m.op === 'disadvantage')) say('`unsensed` is true, on a Disadvantage on attack.received');
   // `hp.zero` (Death Ward): only `{ on, op: 'min', value: 1, uses: 1 }`, and only as a modifier step, so that the use that saves the creature ends it.
   if (m.on === 'hp.zero' && !(stepOk && m.op === 'min' && m.value === 1 && m.uses === 1 && Object.keys(m).length === 4)) say('a modifier on hp.zero is a modifier step `{ on: "hp.zero", op: "min", value: 1, uses: 1 }`: the creature drops to 1 Hit Point instead of 0, once');
   // `condition` (Heroism): only `{ on, op: 'immune', scope: { condition } }`, as a modifier step: nothing but a lasting effect's part can say "immune for a while".
@@ -713,7 +715,7 @@ function lintTerrain(e, say) {
   const t = e.terrain;
   if (t === undefined) return;
   if (!t || typeof t !== 'object' || !Object.keys(t).length) return say('`terrain` must be an object');
-  for (const k of Object.keys(t)) if (!['difficult', 'obscured', 'gas', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward', 'disperses'].includes(k)) say(`\`terrain.${k}\` is not something terrain has`);
+  for (const k of Object.keys(t)) if (!['difficult', 'obscured', 'gas', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward', 'disperses', 'onObject'].includes(k)) say(`\`terrain.${k}\` is not something terrain has`);
   if (t.difficult !== undefined && t.difficult !== true && t.difficult !== 'foes' && t.difficult !== 'others') say('`terrain.difficult` is true, "foes", "others" or left out');
   // `difficult: "others"` (#1048, Investiture of Ice: "Difficult Terrain except for you"): the same Emanation that moves with its caster, Difficult Terrain for every creature but the caster.
   // `difficult: "foes"` (Conjure Minor Elementals, #916): an Emanation that moves with its caster and is Difficult Terrain only for creatures hostile to it. It is the whole of its terrain, on a lasting spell.
@@ -731,7 +733,9 @@ function lintTerrain(e, say) {
   if (t.light !== undefined && !(Number.isInteger(t.light) && t.light >= 5 && t.light <= 120 && t.light % 5 === 0 && e.duration !== 'instant' && e.target?.area?.shape === 'sphere')) say('`terrain.light` is the feet of Dim Light beyond the area (5 to 120, a multiple of 5), on a lasting spell whose area is a sphere: the area itself is Bright Light');
   // `bright: true` (Conjure Celestial: "Bright Light fills the Cylinder"): the area is Bright Light and sheds none beyond it (Daylight's `light` also sheds Dim Light). Alone, on a lasting spell whose area is a cylinder or a sphere; it goes with the area when the zone moves.
   if (t.bright !== undefined && !(t.bright === true && Object.keys(t).length === 1 && e.duration !== 'instant' && ['cylinder', 'sphere'].includes(e.target?.area?.shape))) say('`terrain.bright` is true, alone, on a lasting spell whose area is a cylinder or a sphere: the area is Bright Light and sheds no Dim Light beyond it');
-  if (t.dark !== undefined && !(t.dark === true && Object.keys(t).length === 1 && e.duration !== 'instant' && e.target?.area?.shape === 'sphere')) say('`terrain.dark` is true, alone, on a lasting spell whose area is a sphere');
+  // `onObject: true` (#2295, Darkness and Daylight): the cast may name a map object that isn't worn or carried, and the sphere is an Emanation from it that goes with it.
+  if (t.onObject !== undefined && !(t.onObject === true && (t.dark === true || t.light !== undefined) && e.target?.area?.shape === 'sphere')) say('`terrain.onObject` is true, with `dark` or `light`');
+  if (t.dark !== undefined && !(t.dark === true && Object.keys(t).filter((k) => k !== 'onObject').length === 1 && e.duration !== 'instant' && e.target?.area?.shape === 'sphere')) say('`terrain.dark` is true, alone, on a lasting spell whose area is a sphere');
   // `cost: 2 | 4` (Gust of Wind, Wall of Thorns): a foot moved in the area costs that many feet of movement, the dearest of the costs that apply holding (it does not add to Difficult Terrain); `toward: true`: only for a step that
   // ends nearer the caster than it began (Gust of Wind). A lasting spell with a single area that stays where it is laid out. docs/specs/rules-expansion.md, "Build notes: movement cost in a spell's area (#1179)".
   if (t.cost !== undefined && !([2, 4].includes(t.cost) && e.duration !== 'instant' && e.target?.area?.shape === 'line')) say('`terrain.cost` is 2 or 4 (feet of movement for every foot moved), on a lasting spell whose area is a Line');
@@ -1008,6 +1012,8 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       }
       // `advantageIf: [tags]`: the target has Advantage on this save when every tag holds ("if you or your allies are fighting it").
       if (step.advantageIf !== undefined) { if (!(Array.isArray(step.advantageIf) && step.advantageIf.length)) say('`advantageIf` lists situation tags'); else lintWhen(step.advantageIf, say); }
+      // `succeedIf: [tags]` (#2295, Enthrall): the target succeeds without rolling when every tag holds.
+      if (step.succeedIf !== undefined) { if (!(Array.isArray(step.succeedIf) && step.succeedIf.length)) say('`succeedIf` lists situation tags'); else lintWhen(step.succeedIf, say); }
       // `types: { <creature type>: 'advantage' | 'disadvantage' | 'fail' | 'succeed' }` (docs/specs/rules-expansion.md, "Build notes: a save by creature type", #1072): how a target's creature type changes this save
       // (Shatter: a Construct has Disadvantage; Blight: a Plant automatically fails; Flesh to Stone: a Construct automatically succeeds).
       // `sleep: 'magic' | 'spell'` (#1617, docs/specs/rules-expansion.md, "Build notes: sleep"): the save is against magic that puts a creature to sleep. A modifier whose `scope` is `{ sleep: true }` (the Elf's Trance) holds on it; `'spell'` is
@@ -1063,6 +1069,10 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     if (kind === 'condition' && !CONDITIONS.includes(step.condition)) say(`unknown condition "${step.condition}"`);
     if (kind === 'condition') lintHold(step, say, inMonster);
     else for (const k of HOLD_KEYS) if (step[k] !== undefined && !(k === 'largest' && kind === 'move')) say(`\`${k}\` is for a condition step`);
+    // `rest: 'short'` (#2295, Prayer of Healing): the heal also gives the benefits of a Short Rest, and works on a creature once between Long Rests.
+    if (step.rest !== undefined && !(step.rest === 'short' && kind === 'heal' && !inMonster)) say('`rest` is "short", on a heal step of a spell');
+    // `noStand: true` (#2295, Hideous Laughter: "it can't end the Prone condition on itself"): on a Prone step of a spell that lasts.
+    if (step.noStand !== undefined && !(step.noStand === true && kind === 'condition' && !inMonster && seen.eachOk && step.condition === 'prone')) say('`noStand` is true, on a Prone condition step of a spell that lasts');
     // `noActions: true` (#2295, Stinking Cloud: "While Poisoned in this way, the creature can't take an action or a Bonus Action"): on a condition step of a spell that lasts which ends with the current turn.
     if (step.noActions !== undefined && !(step.noActions === true && kind === 'condition' && !inMonster && seen.eachOk && step.ends?.on === 'turnEnd' && step.ends?.of === 'current')) say('`noActions` is true, on a condition step of a spell that lasts with `ends: { on: "turnEnd", of: "current" }`');
     // `dominate: true` (#1697, docs/specs/companions.md, "Amendment: Dominate Beast, Dominate Person and Dominate Monster"): on the Charmed step of a spell that lasts (`ends` a repeated save when it is damaged, or any other ending), the creature that fails is bonded to the caster
@@ -1122,6 +1132,8 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
         if (ends?.by !== undefined && !(ends.by === 'source' && ends.on === 'damaged')) say('`ends.by` is "source", on an ending `on: "damaged"`');
         // `whole: true`: on damage, what ends this part ends the whole lasting effect (Animal Friendship); on a success on the repeated save at a turn boundary, it ends every part on that creature (Ray of Enfeeblement, Hideous Laughter, #2295: one save ends all of them).
         if (ends?.whole !== undefined && !(ends.whole === true && (ends.on === 'damaged' || (ends.on === 'save' && ['turnStart', 'turnEnd'].includes(ends.at) && ends.tally === undefined)))) say('`ends.whole` is true, on an ending `on: "damaged"`, or `on: "save"` at a turn boundary with no `tally`');
+        // `damaged: 'advantage'` (#2295, Hideous Laughter): the save repeated at a turn boundary is made again, with Advantage, each time the creature takes damage.
+        if (ends?.damaged !== undefined && !(ends.damaged === 'advantage' && ends.on === 'save' && ['turnStart', 'turnEnd'].includes(ends.at) && ends.tally === undefined)) say('`ends.damaged` is "advantage", on an ending `on: "save"` at a turn boundary with no `tally`');
         if (ends?.of !== undefined && !['target', 'source', 'caster', 'current'].includes(ends.of)) say('`ends.of` must be target, source, caster or current');
         // `of: 'current'` (#2295, Stinking Cloud: "until the end of the current turn"): the turn it was put on in, whosever that is; a condition step, `on: "turnEnd"`.
         if (ends?.of === 'current' && !(kind === 'condition' && ends.on === 'turnEnd' && Object.keys(ends).length === 2)) say('`ends: { on: "turnEnd", of: "current" }` is for a condition step, with nothing else in it');
@@ -1223,6 +1235,8 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       if (step.replaces !== undefined && step.replaces !== true) say('`replaces` is true or left out');
       // `object: true` (Light, #1536: "You touch one Large or smaller object"): the cast may name a map object the caster touches (`object`), and then that object sheds the light, not the caster.
       if (step.object !== undefined && step.object !== true) say('`object` on a light step is true or left out');
+      // `anyObject: true` (#2295, Continual Flame: "an object that you touch"): the object may be of any size.
+      if (step.anyObject !== undefined && !(step.anyObject === true && step.object === true)) say('`anyObject` is true, on a light step with `object: true`');
       // `to: "caster"` (Sunbeam: "a mote of brilliant radiance shines above you"; docs/specs/rules-expansion.md, "Build notes: aimed lights"): the caster carries the light, not each creature the spell works on. Laid once for the cast (effects.js
       // `begin`), so only a step of the spell's own list (not under a save, an attack or another step), in a spell that lasts, with no `ends`, `replaces` or `object` beside it.
       if (step.to !== undefined && !(step.to === 'caster' && seen.objectsOk === true && !seen.nested && seen.eachOk === true && step.ends === undefined && step.replaces === undefined && step.object === undefined && step.when === undefined)) say('a light step\'s `to` is "caster" or left out; "caster" is for a top-level step of a spell that lasts (not under a save or an attack), with no `ends`, `replaces`, `object` or `when`');
@@ -4518,9 +4532,9 @@ export function budgetTable(packs, limits = HOMEBREW_LIMITS) {
 // homebrew.md, Decision 6, has shapes.js derive them in B2. A shape of `null` keys has its keys checked by the
 // linter already (a map of skills, of states, of levels); its values are walked for the shapes below.
 const STEP_KEYS = {
-  attack: ['kind', 'bonus', 'advantageIf', 'leap', 'onHit', 'onMiss'], save: ['dc', 'around', 'half', 'advantageIf', 'types', 'sleep', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit', 'explode'],
-  heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS, 'whileIn', 'cureSave', 'whileCond', 'dominate', 'noActions'], modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'],
-  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring', 'node'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], weaponAttack: [], nextHit: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces', 'object', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [],
+  attack: ['kind', 'bonus', 'advantageIf', 'leap', 'onHit', 'onMiss'], save: ['dc', 'around', 'half', 'advantageIf', 'succeedIf', 'types', 'sleep', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit', 'explode'],
+  heal: ['addMod', 'atLeast', 'rest'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS, 'whileIn', 'cureSave', 'whileCond', 'dominate', 'noActions', 'noStand'], modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'],
+  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring', 'node'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], weaponAttack: [], nextHit: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces', 'object', 'anyObject', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [],
   summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: ['named'], glyph: [], portal: [], noCast: [], lights: [],
 };
 // Why a key a reader might expect is not one (the sentence follows "is not something ... has").
@@ -4563,10 +4577,10 @@ const SHAPES = {
   area: { what: 'an area', keys: ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space', 'path', 'ring'] },
   ring: { what: 'the ring a wall may be', keys: ['size', 'height'] },
   creature: { what: 'a creature target', keys: ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead', 'held', 'see'] },
-  modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'] },
+  modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover', 'unsensed'] },
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface', 'find', 'sleep'] },
-  ends: { what: 'an ending', keys: ['on', 'after', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays', 'shake', 'second'] },
+  ends: { what: 'an ending', keys: ['on', 'after', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'whole', 'damaged', 'tally', 'onFails', 'stays', 'shake', 'second'] },
   again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'moves', 'turn', 'shift', 'direct', 'unsaved', 'bolts', 'target', 'range', 'effects', 'higher', 'ends', 'other', 'lights'] },
   other: { what: 'a spell\'s second later action', keys: ['target', 'range', 'effects', 'higher'] },
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range', 'duration'] },
@@ -4578,7 +4592,7 @@ const SHAPES = {
   drift: { what: 'how a zone drifts', keys: ['feet', 'choose', 'carry'] },
   wane: { what: 'how a wall wanes', keys: ['height', 'dice'] },
   beside: { what: 'what a zone gives its caster beside it', keys: ['feet', 'modifier'] },
-  terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'gas', 'noRanged', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward', 'disperses'] },
+  terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'gas', 'noRanged', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward', 'disperses', 'onObject'] },
   reaction: { what: 'a reaction', keys: ['on', 'blocks', 'of', 'ac', 'attack', 'manual'] },
   bond: { what: 'a summon bond', keys: SUMMON_BOND_KEYS },
   count: { what: 'a summon count', keys: ['slot', 'base', 'above'] },
@@ -4850,7 +4864,7 @@ export const HOMEBREW_LENGTHS = Object.freeze({
   'subclasses.features': 12, 'features.options': 13, 'spells.#': 5,
   // a species: 12 features, a lineage of 12 options with 6 features each (species.md, question Q9); its sizes (small, medium) and the abilities its spells may use
   'action.acts': 8, 'action.modes': 8, 'cut.add': 4, 'innate.spells': 10, 'skills.from': 18, 'species.features': 12, 'lineage.options': 12, 'options.features': 6, 'species.sizes': 2, 'species.ability': 6,
-  'objects.use': 12, 'reaction.blocks': 8, 'reaction.of': 14, 'spellPick.abilities': 6, 'spellPick.lists': 8, 'spells.classes': 8, 'spells.components': 3, 'spells.kinds': 4, 'step.advantageIf': 4,
+  'objects.use': 12, 'reaction.blocks': 8, 'reaction.of': 14, 'spellPick.abilities': 6, 'spellPick.lists': 8, 'spells.classes': 8, 'spells.components': 3, 'spells.kinds': 4, 'step.advantageIf': 4, 'step.succeedIf': 4,
   'step.cure': 14, 'step.eachTurn': 4, 'step.afterEnd': 3, 'ends.onFails': 2, 'step.extraAction': 5, 'step.bonusAct': 3, 'caster.bonusAct': 3, 'step.forms': 40, 'step.ifChoice': 9, 'step.types': 14, 'step.zones': 10, 'step.home': 14, 'step.not': 14, 'step.keep': 8, 'step.variants': 14, 'step.when': 4, 'trait.modifier': 8, 'trigger.from': 20, 'use.from': 20, 'weapons.properties': 9, 'weapons.range': 2, 'zone.on': 4, 'zone.phases': 9, 'zone.caster': 4,
 });
 const GRANTS_LEN = 30;
@@ -5147,10 +5161,10 @@ const HOMEBREW_TYPES_BASE = ({
   area: { shape: 's', size: 'i', range: 'i', width: 'i', height: 'i', exceptCaster: 'b', types: 's[]', choose: 'i', count: 'i', placed: 'b', space: 's', path: 'b', ring: 'o' },
   ring: { size: 'i', height: 'i' },
   creature: { count: 'i', repeat: 'b', within: 'i', reach: 'i', range: 'i[]', types: 's[]', dead: 'b', held: 'b', see: 'b' },
-  modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b', within: 'i', hover: 'b' },
+  modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b', within: 'i', hover: 'b', unsensed: 'b' },
   value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's', find: 'b', sleep: 'b' },
-  ends: { on: 's', after: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', tally: 'i', onFails: 'a', stays: 'b', shake: 'b', second: 'b' },
+  ends: { on: 's', after: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', damaged: 's', tally: 'i', onFails: 'a', stays: 'b', shake: 'b', second: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o', duration: 'o' },
   again: { time: 's', aim: 's', open: 'b', move: 'i', moves: 'b', turn: 'b', shift: 'b', direct: 'b', unsaved: 'b', bolts: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o', lights: 'i' },
   other: { target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
@@ -5162,7 +5176,7 @@ const HOMEBREW_TYPES_BASE = ({
   drift: { feet: 'i', choose: 'b', carry: 'b' },
   wane: { height: 'i', dice: 'i' },
   beside: { feet: 'i', modifier: 'o' },
-  terrain: { difficult: 'b|s', obscured: 's', gas: 'b', noRanged: 'b', lasts: 's', silence: 'b', light: 'i', bright: 'b', dark: 'b', globe: 'b', shell: 'b', size: 'i', cost: 'i', toward: 'b', disperses: 's' },
+  terrain: { difficult: 'b|s', obscured: 's', gas: 'b', noRanged: 'b', lasts: 's', silence: 'b', light: 'i', bright: 'b', dark: 'b', globe: 'b', shell: 'b', size: 'i', cost: 'i', toward: 'b', disperses: 's', onObject: 'b' },
   reaction: { on: 's', blocks: 's[]', of: 's[]', ac: 'i', attack: 's', manual: 's' },
   hitRider: { with: 's' },
   bond: { kind: 's', turn: 's', orders: 's', range: 'i', at0: 's', ends: 's[]', leash: 'i', noAttack: 'b', mount: 's', first: 's', cost: 's', thing: 'b', teleport: 'i' },
@@ -5216,14 +5230,14 @@ const HOMEBREW_TYPES_BASE = ({
   speedMap: { '*': 'i' }, senseMap: { '*': 'i' }, skillMap: { '*': 'i' }, saveMap: { '*': 'i' }, abilityMap: { '*': 'i' }, levelMap: { '*': 'i|d' }, durationMap: { '*': 's' },
   states: { '*': 'o' }, 'trait[]': { '*': 'o' }, 'monsterCastGroup[]': { '*': 'o' }, 'phase[]': { '*': 'o' }, 'legendaryOption[]': { '*': 'o' }, 'action[]': { '*': 'o' }, 'modifier[]': { '*': 'o' }, 'trigger[]': { '*': 'o' }, 'use[]': { '*': 'o' }, 'activate[]': { '*': 'o' }, 'attackEntry[]': { '*': 'o' }, 'feature[]': { '*': 'o' }, 'option[]': { '*': 'o' }, 'speciesFeature[]': { '*': 'o' }, 'speciesOption[]': { '*': 'o' }, 'lineageOption[]': { '*': 'o' },
   'step.attack': { attack: 's', kind: 's', bonus: 'i', advantageIf: 's[]', leap: 'i', onHit: 'a', onMiss: 'a' },
-  'step.save': { save: 's', dc: 'i', around: 'i', half: 'b', advantageIf: 's[]', types: 'o', sleep: 's', onFail: 'a', onSuccess: 'a' },
+  'step.save': { save: 's', dc: 'i', around: 'i', half: 'b', advantageIf: 's[]', succeedIf: 's[]', types: 'o', sleep: 's', onFail: 'a', onSuccess: 'a' },
   'step.damage': { damage: 'd', type: 's', times: 'i|d', onZero: 'a', onKill: 'a', withHit: 'b', explode: 'b' },
-  'step.heal': { heal: 'd|o', addMod: 'b', atLeast: 'i' }, 'step.maxHp': { maxHp: 'o' }, 'step.abilityDrop': { abilityDrop: 'o' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
-  'step.condition': { condition: 's', ends: 'o', escape: 'i|o', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b', whileIn: 'b', cureSave: 's', whileCond: 's', dominate: 'b', noActions: 'b' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's', whileCond: 's', allies: 'i' },
+  'step.heal': { heal: 'd|o', addMod: 'b', atLeast: 'i', rest: 's' }, 'step.maxHp': { maxHp: 'o' }, 'step.abilityDrop': { abilityDrop: 'o' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
+  'step.condition': { condition: 's', ends: 'o', escape: 'i|o', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b', whileIn: 'b', cureSave: 's', whileCond: 's', dominate: 'b', noActions: 'b', noStand: 'b' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's', whileCond: 's', allies: 'i' },
   'step.move': { move: 'i|s', dir: 's', largest: 's', reaction: 'b' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i|s', see: 'b', blocked: 'a', familiarity: 's', bring: 'o', node: 'b' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },
-  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.weaponAttack': { weaponAttack: 'o' }, 'step.nextHit': { nextHit: 'o' }, 'step.noCast': { noCast: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b', object: 'b', ends: 'o', to: 's' }, 'step.dispel': { dispel: 'i', dc: 'i', zones: 'id[]' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b', whileCond: 's', allies: 'i' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.bonusAct': { bonusAct: 's[]' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]', forever: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.objects': { objects: 'o' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.lights': { lights: 'o' }, 'step.upfall': { upfall: 'b' }, 'step.levitate': { levitate: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's', named: 'b' },
+  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.weaponAttack': { weaponAttack: 'o' }, 'step.nextHit': { nextHit: 'o' }, 'step.noCast': { noCast: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b', object: 'b', anyObject: 'b', ends: 'o', to: 's' }, 'step.dispel': { dispel: 'i', dc: 'i', zones: 'id[]' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b', whileCond: 's', allies: 'i' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.bonusAct': { bonusAct: 's[]' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]', forever: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.objects': { objects: 'o' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.lights': { lights: 'o' }, 'step.upfall': { upfall: 'b' }, 'step.levitate': { levitate: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's', named: 'b' },
   arm: { damage: 's', type: 's', addMod: 'b', time: 's', range: 'i' },
   water: { mode: 's', by: 'i', size: 'i' },
   wall: { panels: 'i' },

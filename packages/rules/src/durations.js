@@ -387,6 +387,8 @@ function expire(s, ev, fx) {
 // A creature that is barred from casting spells (a `noCast` part, effects.js: Befuddlement): the lasting effect that bars it, or undefined. Engine/casting.js refuses a cast beside Rage's `noSpells`.
 // The effect, if any, whose part bars the creature's action and Bonus Action (`noActions`, #2295: Stinking Cloud's Poisoned).
 export const actBar = (s, e) => effectsOf(s).find((fx) => fx.parts.some((p) => p.noActions && !p.ended && p.target === e.id));
+// The effect, if any, that keeps the creature from ending its own Prone condition (`noStand`, #2295: Hideous Laughter's "it can't end the Prone condition on itself"). Every place a creature gets up by itself asks this.
+export const standBar = (s, e) => effectsOf(s).find((fx) => fx.parts.some((p) => p.noStand && !p.ended && p.target === e.id));
 export const castBar = (s, e) => effectsOf(s).find((fx) => fx.parts.some((p) => p.noCast && !p.ended && p.target === e.id));
 // A bar on casting ends (the repeated save passed, or a spell freed the creature); the effect goes with it when nothing else of it is left.
 export function endNoCast(s, ev, fx, p, why) {
@@ -561,13 +563,14 @@ export function damaged(s, ev, t, by = null, kit = null) {
     for (const p of fx.parts) {
       if (p.ended || p.target !== t.id || !p.ends) continue;
       if ((p.ends.on === 'damaged' || p.ends.orDamaged) && (p.ends.by !== 'source' || (by !== null && side(by) !== undefined && side(by) === side(fx.source)))) { if (p.ends.whole === true) { endEffect(s, ev, fx, 'a creature it held took damage'); break; } endPart(s, ev, fx, p); }
-      else if (p.ends.on === 'save' && p.ends.at === 'damaged' && kit && !t.dead) {
-        const { used, ...sv } = kit.savingThrow(s, t, p.ends.save, p.dc, null, null, null, null, ev, p.cond ? [p.cond] : null, fx.spell ? true : undefined, null, sleepOf(fx, p));
+      else if (p.ends.on === 'save' && (p.ends.at === 'damaged' || p.ends.damaged === 'advantage') && kit && !t.dead) {
+        // `damaged: 'advantage'` (#2295, Hideous Laughter): the save of a turn boundary is made again each time the creature takes damage, with Advantage.
+        const { used, ...sv } = kit.savingThrow(s, t, p.ends.save, p.dc, null, null, null, p.ends.damaged === 'advantage' ? 'it took damage' : null, ev, p.cond ? [p.cond] : null, fx.spell ? true : undefined, null, sleepOf(fx, p));
         const saved = { type: 'save', id: t.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...savedBy(s, fx, undefined, p), ...srcOf(s, fx.source, fx.id) };
         ev.push(saved);
         useUp(s, ev, used ?? []);
         kit.resistFailure?.(s, t, sv, { matters: true }, ev, saved);
-        if (sv.success) endPart(s, ev, fx, p);
+        if (sv.success) for (const q of p.ends.whole === true ? fx.parts.filter((x) => x.target === p.target) : [p]) endPart(s, ev, fx, q);
       }
     }
     if (spent(fx)) endEffect(s, ev, fx, 'a creature it held took damage');

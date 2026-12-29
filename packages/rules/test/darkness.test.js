@@ -4,7 +4,7 @@
 // spell's area overlaps with an area of Darkness created by a spell of level 3 or lower, that other spell is dispelled"). Docs: docs/specs/rules-expansion.md, "Build notes: Darkness".
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SPELLS } from "../src/content/index.js";
+import { CONTENT, SPELLS } from "../src/content/index.js";
 import { lintEntry } from "../src/content/schema.js";
 import { derive } from "../src/derive.js";
 import { apply, current, makeEntity } from "../src/engine.js";
@@ -43,7 +43,7 @@ test("the entry: Darkness lints, is `assist`, and lays a dark sphere of 15 feet 
   const def = SPELLS.darkness.def;
   assert.deepEqual(lintEntry("spells", def, { strict: false }), []);
   assert.equal(def.tier, "assist");
-  assert.deepEqual(def.terrain, { dark: true });
+  assert.deepEqual(def.terrain, { dark: true, onObject: true });
   assert.deepEqual(def.target, { area: { shape: "sphere", size: 15 } });
   assert.equal(def.concentration, true);
   const bad = (t, over = {}) => lintEntry("spells", { ...structuredClone(def), ...over, terrain: t }, { strict: false }).join("\n");
@@ -148,4 +148,11 @@ test("the light map is shared: a cell in the sphere that a Truesight party membe
   assert.equal(canSee(s, s.entities.wyn, inside), "yes", "Truesight sees the creature in it");
   assert.equal(lightAt(s, at(8, 0)), "dark", "the place itself is dark, for every viewer");
   assert.equal(canSee(s, s.entities.pia, inside), "no", "another party member, with no such sense, does not");
+});
+
+test("a pile is loose things, not an object Darkness can be put on: picking it up would leave the dark behind", () => {
+  const s = table(), pile = { id: "o-pile", def: "pile", level: s.map.levels[0].id, at: { q: 2, r: 0 }, state: CONTENT.objects.pile.initial, contents: [] };
+  s.map.objects = [...(s.map.objects || []), pile];
+  const r = cast(s, "wyn", "darkness", { object: "o-pile", slot: 2 });
+  assert.match(r.error, /isn't worn or carried/);
 });

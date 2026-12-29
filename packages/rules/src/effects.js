@@ -313,6 +313,7 @@ export const BENEFICIAL_CONDITIONS = ['invisible'];
 // out from its effect steps:
 //   damage   a damage, fall or kill step; a modifier on the damage it or its caster deals (Hex, Divine Favor)
 //   healing  a heal, Temporary Hit Points or cure step
+// A save that one being fought succeeds on (`succeedIf: ['target.fought']`, #2295: Enthrall, which only works on creatures not yet being fought) does not make a spell harmful: casting it starts no fight.
 //   control  a harmful condition, forced movement, a counter, difficult terrain, a modifier that hinders
 //   utility  a helpful modifier or condition (Invisible), a teleport, a reveal; and a spell with steps
 //            that none of the others fit
@@ -375,7 +376,7 @@ export function spellProfile(def) {
     // A base Armor Class that ends when the target dons armour (Mage Armor, "a willing creature who isn't wearing armor", #1564): a creature the engine knows to wear armour is not a valid target (engine/casting.js).
     if (k === 'modifier' && st.modifier.on === 'ac' && st.modifier.op === 'baseAc' && st.ends?.on === 'armour') noArmour = true;
     // A save asked only of a creature on another side than the caster's (`when: ['target.enemy']`: Enlarge/Reduce, "if the target is unwilling") is not an attack by itself: the spell is a buff first, and casting it outside a fight starts none.
-    if (k === 'attack' || k === 'weaponAttack' || (k === 'save' && !(st.when ?? []).includes('target.enemy')) || k === 'damage' || k === 'fall' || (k === 'condition' && !BENEFICIAL_CONDITIONS.includes(st.condition))) harmful = true;
+    if (k === 'attack' || k === 'weaponAttack' || (k === 'save' && !(st.when ?? []).includes('target.enemy') && !st.succeedIf?.includes('target.fought')) || k === 'damage' || k === 'fall' || (k === 'condition' && !BENEFICIAL_CONDITIONS.includes(st.condition))) harmful = true;
     if (k === 'modifier' && st.modifier.against) harmful = true;     // a mark or curse that works only against its target (Hex, Hunter's Mark) is cast at a foe
     if (k === 'heal' && !isDrain(st)) { heals = true; healStep ??= st; }
   });
@@ -975,6 +976,12 @@ function exec(s, ev, kit, f, step, at) {
       keepSaved(s, f, t);
       return step.half ? undefined : branch('onSuccess', { half: false });
     }
+    // `succeedIf` (#2295, Enthrall: "Any creature you or your companions are fighting automatically succeeds"): every tag holds, so no die is rolled.
+    if (step.succeedIf?.every((tag) => kit.judge(tag, { attacker: e, target: t }, s) === true)) {
+      ev.push({ type: 'save', id: t.id, abil: step.save, dc, success: true, sure: true, ...saveBy(s, f, step), ...srcOf(s, whoOf(f), f.src?.fx) });
+      keepSaved(s, f, t);
+      return step.half ? branch('onFail', { half: true }) : branch('onSuccess', { half: false });
+    }
     // The conditions a failure would bring, for a modifier on saves to avoid one (Protection from Poison).
     const about = (step.onFail ?? []).filter((x) => 'condition' in x).map((x) => x.condition);
     // Advantage the step itself gives in a situation (Charm Monster: "if you or your allies are fighting it").
@@ -1130,6 +1137,8 @@ function exec(s, ev, kit, f, step, at) {
     if (!(n > 0) || !who || who.dead) return;
     return kit.heal(s, who, n, ev, { by: f.actor }, f);
   }
+  // `rest: 'short'` (#2295, Prayer of Healing): the creature is not affected again until a Long Rest, neither by the Hit Points nor by the Short Rest.
+  if (step.rest === 'short' && t.prayed) return ev.push({ type: 'note', id: t.id, text: `${t.name} has had ${f.src.name} since its last Long Rest, and is not affected` });
   if (kind === 'heal' || kind === 'tempHp') {
     // `src.maxTemp`: Temporary Hit Point dice at their highest, none rolled (Fiendish Vigor).
     spend('dice', diceIn(step[kind]));
@@ -1138,7 +1147,10 @@ function exec(s, ev, kit, f, step, at) {
     const [r, outside] = kind === 'tempHp' && f.src.maxTemp ? [maxRoll(step[kind], false), {}] : rollFor(s, e && t && kit.unknown && !kit.unknown(s, t) ? e : null, 'heal', { label: `${f.src.name ?? 'Spell'} ${kind === 'heal' ? 'healing' : 'Temporary Hit Points'}`, ev, bonus: (y) => y.bonus + (add ?? 0) }, () => roll(s, step[kind]));
     const rolled = { dice: r.dice, bonus: r.bonus + add, by: f.actor ?? null, ...outside };
     const n = Math.max(step.atLeast ?? -Infinity, r.total + add);      // "minimum of 1 Hit Point regained"
-    return kind === 'heal' ? kit.heal(s, t, n, ev, rolled, f) : kit.tempHp(s, t, n, ev, f, rolled);
+    if (kind !== 'heal') return kit.tempHp(s, t, n, ev, f, rolled);
+    kit.heal(s, t, n, ev, rolled, f);
+    if (step.rest === 'short' && !t.dead) kit.restedBySpell(s, t, f.src.name, ev);
+    return;
   }
   if (kind === 'condition') {
     // `whileCond` (#1557): held only while the creature has that condition, so not laid when it was refused (immune, a ward) or never put on; the refusal was already said by the step that tried it.

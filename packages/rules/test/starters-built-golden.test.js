@@ -26,7 +26,7 @@ const RITUAL_NOW = "Cast a Ritual spell from your spellbook as a Ritual without 
 // #2208: an `attack` event (it has a `name`; an attack action does not) says which weapon and how it was used, which the golden never had: read back without the two (the golden is not re-recorded).
 // (41: a lasting effect may hang lights, #2295: the version is read back as before.)
 // (42: a loot line may be kept as words, #2305: the same.)
-const old = (x) => { const o = JSON.stringify(x, function (k, v) { return (k === "weapon" || k === "use") && this.type === "attack" && typeof this.name === "string" ? undefined : k === "depth" && v === 10 ? undefined : k === "format" && v === 3 ? 2 : k === "version" && v === 42 ? 31 : k === "legendary" || k === "legend" || k === "hands" || k === "loose" || (k === "swap" && v === true) ? undefined : k === "text" && v === RITUAL_NOW ? RITUAL_MAIN : v; }); return o; };
+const old = (x) => { const o = JSON.stringify(x, function (k, v) { return (k === "weapon" || k === "use") && this.type === "attack" && typeof this.name === "string" ? undefined : k === "depth" && v === 10 ? undefined : k === "format" && v === 3 ? 2 : k === "version" && v === 43 ? 31 : k === "legendary" || k === "legend" || k === "hands" || k === "loose" || (k === "swap" && v === true) ? undefined : k === "text" && v === RITUAL_NOW ? RITUAL_MAIN : v; }); return o; };
 const sha = (x) => createHash("sha256").update(old(Array.isArray(x) ? x.filter((e) => !(e?.type === "hands" && e.cause === "fell")) : x)).digest("hex").slice(0, 16);
 
 function run() {

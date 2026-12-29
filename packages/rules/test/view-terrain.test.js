@@ -121,7 +121,7 @@ test("every field the engine writes on a spell's ground is classified in view-fi
   for (const k of found) assert.ok(Object.hasOwn(TERRAIN_FIELDS, k), `${k} is written on a spell's ground and not classified`);
   for (const k of Object.keys(TERRAIN_FIELDS)) assert.ok(found.has(k), `${k} is classified and never written`);
   // and every key a spell's `terrain` may carry (schema.js) is one the engine passes on or the table classifies
-  for (const [id, sp] of Object.entries(SPELLS)) for (const k of Object.keys(sp.def.terrain ?? {})) assert.ok(["lasts", "size", ...Object.keys(TERRAIN_FIELDS)].includes(k), `${id}: terrain.${k}`);
+  for (const [id, sp] of Object.entries(SPELLS)) for (const k of Object.keys(sp.def.terrain ?? {})) assert.ok(["lasts", "size", "onObject", ...Object.keys(TERRAIN_FIELDS)].includes(k), `${id}: terrain.${k}`);
 });
 
 test("a fog half in an unrevealed region is cut to the cells sent, and how big it is is not told", () => {

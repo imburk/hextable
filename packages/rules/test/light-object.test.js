@@ -250,3 +250,37 @@ test("undo, redo and a replay give the same game", () => {
   for (const a of acts) ok(apply(again, a, DM));
   assert.equal(json(again), end, "replay");
 });
+
+test("Continual Flame (#2295): the flame goes on the object touched, of any size, and stays until dispelled; casting it again leaves the first", () => {
+  const s = yard([obj("a", "crate", 1, 0, "standing", { size: "huge" }), obj("b", "crate", 0, 1, "standing")]);
+  s.entities.wizard.spells.push("continual-flame");
+  s.entities.wizard.slots = s.entities.wizard.slotsMax = { 2: 3 };
+  for (const object of ["a", "b"]) ok(apply(s, { type: "cast", actor: "wizard", spell: "continual-flame", object }, DM));
+  const flames = (s.effects ?? []).filter((fx) => fx.spell === "continual-flame");
+  assert.deepEqual(flames.map((fx) => fx.terrain.object), ["a", "b"]);
+  assert.ok(flames.every((fx) => fx.until === null));
+  assert.equal(s.entities.wizard.light ?? null, null);
+});
+
+test("Darkness and Daylight (#2295) cast on a loose object: the area goes where the object goes; a worn or carried one is refused with nothing spent", () => {
+  for (const [spell, slot, lit] of [["darkness", 2, "dark"], ["daylight", 3, "bright"]]) {
+    const s = yard([obj("c", "crate", 2, 0, "standing"), obj("h", "crate", 0, 1, "standing", { held: true })]);
+    Object.assign(s.entities.wizard, { slots: { 2: 1, 3: 1 }, slotsMax: { 2: 1, 3: 1 } });
+    s.entities.wizard.spells.push(spell);
+    s.settings.sight = "light";
+    s.map.levels[0].light = "dark";
+    const bad = apply(s, { type: "cast", actor: "wizard", spell, object: "h", slot }, DM);
+    assert.equal(bad.ok, false);
+    assert.equal(s.entities.wizard.slots[slot], 1);
+    ok(apply(s, { type: "cast", actor: "wizard", spell, object: "c", slot }, DM));
+    const fx = s.effects.find((x) => x.spell === spell);
+    assert.equal(fx.terrain.object, "c");
+    const before = [...fx.terrain.hexes].sort();
+    ok(apply(s, { type: "mapEdit", ops: [{ op: "object", object: obj("c", "crate", 9, 0, "standing") }] }, DM));
+    const after = s.effects.find((x) => x.spell === spell).terrain;
+    assert.deepEqual(after.origin.q, 9);
+    assert.notDeepEqual([...after.hexes].sort(), before);
+    if (lit === "dark") assert.equal(lightAt(s, at(9, 0)), "dark");
+    else assert.equal(lightAt(s, at(9, 1)), "bright");
+  }
+});

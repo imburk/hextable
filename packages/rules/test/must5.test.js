@@ -6,6 +6,8 @@ import { apply, current } from "../src/engine.js";
 import { effectsOf } from "../src/durations.js";
 import { newGame } from "../src/scenario.js";
 import { derive } from "../src/derive.js";
+import { passive } from "../src/engine/rolls.js";
+import { modifiers } from "../src/modifiers.js";
 
 const DM = { role: "dm", userId: "dm" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -227,4 +229,95 @@ test("Chromatic Orb: the leap makes the caster save against the new creature's S
     return;
   }
   assert.fail("no seed found");
+});
+
+test("Hideous Laughter: damage brings the save again with Advantage, and the target can't stand up by itself", () => {
+  const s = field(5, "hideous-laughter", "magic-missile"), a = spawn(s, -9, 0);
+  assert.equal(SPELLS["hideous-laughter"].def.tier, "auto");
+  sink(a, "wis");
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "hideous-laughter", target: a.id }, DM));
+  turnOf(s, a.id);
+  assert.ok(a.cond.prone, "its own turn does not stand it up");
+  const refused = apply(s, { type: "stand", actor: a.id }, DM);
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /Hideous Laughter/);
+  ok(apply(s, { type: "endTurn", actor: a.id }, DM));
+  turnOf(s, "wizard");
+  const hurt = ok(apply(s, { type: "cast", actor: "wizard", spell: "magic-missile", target: a.id }, DM)).events.filter((e) => e.type === "save" && e.id === a.id);
+  assert.ok(hurt.length >= 1, "a save on damage");
+  assert.equal(hurt[0].mode, "adv");
+  assert.ok(a.cond.prone && a.cond.incapacitated, "a failure changes nothing");
+  turnOf(s, a.id);
+  ok(apply(s, { type: "endTurn", actor: a.id }, DM));
+  turnOf(s, "wizard");
+  lift(a, "wis");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "magic-missile", target: a.id }, DM));
+  assert.equal(a.cond.incapacitated, undefined);
+  assert.equal(fxOf(s, "hideous-laughter"), undefined, "the success on damage ends the spell");
+});
+
+test("Hideous Laughter: the fight ending does not stand the target up while the spell lasts", () => {
+  const s = field(5, "hideous-laughter"), a = spawn(s, -9, 0);
+  sink(a, "wis");
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "hideous-laughter", target: a.id }, DM));
+  ok(apply(s, { type: "endEncounter" }, DM));
+  assert.ok(a.cond.prone, "still down");
+});
+
+test("Enthrall: -10 to Perception, passive too, for those who fail; one being fought succeeds without rolling", () => {
+  assert.equal(SPELLS.enthrall.def.tier, "auto");
+  const s = field(5, "enthrall"), a = spawn(s, -9, 0), b = spawn(s, -9, 2);
+  sink(a, "wis"); sink(b, "wis");
+  const before = passive(s, a, "perception");
+  const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "enthrall", targets: [a.id, b.id] }, DM));
+  assert.equal(r.events.filter((e) => e.type === "save").length, 2);
+  assert.equal(passive(s, a, "perception"), before - 10);
+  ok(apply(s, { type: "endEffect", effect: fxOf(s, "enthrall").id }, DM));
+  assert.equal(passive(s, a, "perception"), before);
+  fight(s); turnOf(s, "wizard");
+  const fought = ok(apply(s, { type: "cast", actor: "wizard", spell: "enthrall", targets: [a.id, b.id] }, DM)).events.filter((e) => e.type === "save");
+  assert.ok(fought.length === 2 && fought.every((e) => e.success && e.sure), "no dice against those being fought");
+  assert.equal(passive(s, a, "perception"), before);
+});
+
+test("Prayer of Healing: the heal, the Short Rest's benefits and Hit Point Dice, and not again until a Long Rest", () => {
+  assert.equal(SPELLS["prayer-of-healing"].def.tier, "assist");
+  const s = field(5, "prayer-of-healing"), c = s.entities.cleric;
+  ok(apply(s, { type: "place", actor: "cleric", to: { q: -12, r: 0 } }, DM));
+  c.hp = 1; c.hd = 1;
+  const short = (c.feats ?? []).find((f) => f.uses?.recharge === "short" || f.uses?.short);
+  if (short) c.uses[short.id] = 0;
+  const clock = s.clock;
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "prayer-of-healing", targets: ["cleric"], slot: 2 }, DM));
+  assert.equal(s.clock, clock + 10);
+  assert.ok(c.hp > 1);
+  if (short) assert.ok(c.uses[short.id] > 0, "the feature is back");
+  assert.deepEqual(s.restOpen.ids, ["cleric"]);
+  c.hp = 1;
+  ok(apply(s, { type: "spendHitDie", id: "cleric" }, DM));
+  assert.equal(c.hd, 0);
+  const slots = s.entities.wizard.slots[2];
+  const again = apply(s, { type: "cast", actor: "wizard", spell: "prayer-of-healing", targets: ["cleric"], slot: 2 }, DM);
+  assert.equal(again.ok, false);
+  assert.match(again.error, /Long Rest/);
+  assert.equal(s.entities.wizard.slots[2], slots, "nothing spent");
+  ok(apply(s, { type: "rest" }, DM));
+  assert.equal(c.prayed, undefined);
+  assert.equal(s.restOpen, undefined);
+});
+
+test("Blur: Disadvantage for an ordinary attacker, none for one that perceives with Blindsight or Truesight in range", () => {
+  assert.equal(SPELLS.blur.def.tier, "auto");
+  const s = field(5, "blur"), a = spawn(s, -12, 0), w = s.entities.wizard;
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "blur" }, DM));
+  const dis = () => modifiers(s, w, "attack.received", { attacker: a, target: w }, "").disadvantage.includes("Blur");
+  assert.equal(dis(), true);
+  a.senses = { ...(a.senses ?? {}), blindsight: 30 };
+  assert.equal(dis(), false);
+  a.senses = { ...a.senses, blindsight: 0, truesight: 30 };
+  assert.equal(dis(), false);
+  a.senses = { ...a.senses, truesight: 0 };
+  assert.equal(dis(), true);
 });

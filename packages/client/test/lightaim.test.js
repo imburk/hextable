@@ -11,7 +11,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { isLightAim, lightable, lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim, SELF } = await imp('lightaim.js');
+const { isLightAim, lightable, lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim, SELF, spotObjects, spotOptions, POINT } = await imp('lightaim.js');
 const { objectAt } = await imp('objectaim.js');
 const { SPELLS } = await imp('shared/content/index.js');
 const { newGame } = await imp('shared/scenario.js');
@@ -109,4 +109,13 @@ test("an item's cast names its object as `cast: { object }` (#1560): `object` be
   assert.deepEqual(itemAim({}), {}, 'on the caster: nothing is added');
   assert.deepEqual(itemAim(lightArg([{ id: 'c' }], SELF)), {});
   assert.deepEqual(itemAim(lightArg([{ id: 'c' }], 'c')), { cast: { object: 'c' } });
+});
+
+test('Darkness and Daylight are offered loose objects of any size within their reach, and a point first', () => {
+  const { s, e } = world([['huge', 'chest', 3, 'locked', { size: 'huge' }], ['held', 'chest', 1, 'locked', { held: true }]]);
+  const got = spotObjects(s, e, SPELLS.darkness);
+  assert.deepEqual(got.map((o) => o.id), ['huge']);
+  assert.deepEqual(spotObjects(s, e, SPELLS['fire-bolt']), []);
+  assert.deepEqual(spotOptions(got, null).map((o) => [o.value, o.on]), [[POINT, true], ['huge', false]]);
+  assert.deepEqual(spotOptions(got, 'huge').map((o) => o.on), [false, true]);
 });
