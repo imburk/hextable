@@ -1170,7 +1170,7 @@ export class ThreeRenderer {
   // `refit` (#1837): the same look asked again because the clear part of the map has changed (an armed attack's hint bar is taller): it is done only while the view is as the last `frame` or `focus` left it, from where the camera stands now; a pan, a zoom or a turn of the player's since drops it (false).
   // `near` (#2198): the camera may also come in, to no nearer than the ordinary look at one hero, unless the player has zoomed by hand in this fight.
   frame(ids, rect, { snap = false, centre = false, zoom = true, refit = false, near = false, walk = false } = {}) {
-    if (walk) return this.#keepUp(ids[0], rect);
+    if (walk) return this.#keepUp(ids[0], rect, walk === 'centre');
     const hero = this.actors.get(ids[0]); if (!hero || !this.C || !rect) return false;
     if (refit && this.hand !== this.handAt) return false;
     if (refit) { const to = this.cam.goal ?? this.cam; if (!this.look || Math.hypot(to.x - this.look.x, to.z - this.look.z) > 0.3) return false; }       // the view stands somewhere else than that look left it (set there by anything but a look): it is kept
@@ -1199,8 +1199,9 @@ export class ThreeRenderer {
   }
   // #2306: a phone's look after the hero `id` has walked (asked at once after `setState`, while the figure still stands where it set out). The camera moves only if it must: the hero is to end well inside `rect`
   // with the ground ahead of the walk showing, and then the two are brought to the middle of it, the zoom as it is. It is left alone while a finger is on the map, and by a player who has moved the map themselves
-  // (since their last tap on it, or the last look) so far that the hero was off it. A finger that lands while it is on its way stops it. False where it cannot be judged: the caller looks at the hero as before.
-  #keepUp(id, rect) {
+  // (since their last tap on it, or the last look) so far that the hero was off it. A finger that lands while it is on its way stops it. False where it cannot be judged, or with `centre` (a creature that can fly or swim:
+  // its column of heights and the ground under it want it in the middle) where the view may move: the caller looks at it as before.
+  #keepUp(id, rect, centre = false) {
     const a = this.actors.get(id); if (!a || !this.C || !rect) return false;
     if (this.fingers?.size) return true;
     const c = this.cam, end = restOf(a), was = a.was ?? end, b = this.#body(a), lift = a.lift ?? 0;
@@ -1213,6 +1214,7 @@ export class ThreeRenderer {
     let got = null;
     try {
       if (this.hand > Math.max(this.handAt, this.tapHand ?? 0) && !bodyInView(screen(c, at(was)), rect)) return true;       // looking elsewhere
+      if (centre) return false;
       if (bodyInView(screen(to, hero), wellInside(rect)) && (!ahead || pointInView(project(to, ahead.x, ahead.y, ahead.z), rect))) return true;
       got = fitCamera({ project, cam: { x: hero.x, y: end.y, z: hero.z, dist: to.dist, yaw: to.yaw, pitch: to.pitch }, bodies: ahead ? [hero, ahead] : [hero], rect, centre: true, zoom: false });
     } finally { this.#camera(); }
