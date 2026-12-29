@@ -144,3 +144,87 @@ test("Stinking Cloud: Action Surge is refused under the bar, and its use is kept
   assert.match(r.error, /Stinking Cloud/);
   assert.equal(f.uses["action-surge"], uses);
 });
+
+// Only the wizard of the party, so that the orb has no ally to leap to.
+const alone = (seed) => { const s = field(seed, "chromatic-orb"); for (const id of ["fighter", "rogue", "cleric"]) delete s.entities[id]; return s; };
+// Chromatic Orb's leap (#2295). The dice are seeded: cast on fresh tables until the d8s match (or do not), and answer the question.
+const orbTable = (seed, slot = 1) => {
+  const s = alone(seed), a = spawn(s, -9, 0), b = spawn(s, -7, 0), c = spawn(s, -5, 0);
+  a.ac = b.ac = c.ac = 1;
+  fight(s); turnOf(s, "wizard");
+  const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "chromatic-orb", target: a.id, choice: "fire", slot }, DM));
+  return { s, a, b, c, r };
+};
+const answer = (s, take) => ok(apply(s, { type: "react", prompt: s.pending.n, take }, DM));
+const find = (want, slot) => { for (let seed = 1; seed < 200; seed++) { const t = orbTable(seed, slot); if (want(t)) return t; } return assert.fail("no seed found"); };
+
+test("Chromatic Orb: two matching d8s let the caster choose another creature within 30 feet, with a new attack and damage", () => {
+  assert.equal(SPELLS["chromatic-orb"].def.tier, "auto");
+  const { s, a, b, c } = find((t) => !!t.s.pending);
+  assert.equal(s.pending.ask.trigger, "leap");
+  assert.deepEqual(s.pending.ask.options.map((o) => o.reaction).sort(), [b.id, c.id].sort(), "not the first target, and not the caster");
+  const r = answer(s, b.id);
+  assert.ok(r.events.some((e) => e.type === "attack" && e.target === b.id));
+  assert.ok(r.events.some((e) => e.type === "damage" && e.target === b.id));
+  assert.ok(s.entities[b.id].hp < 300);
+  assert.ok(s.entities[a.id].hp < 300);
+  assert.equal(s.pending, undefined, "a level 1 slot leaps once");
+  assert.equal(s.entities.wizard.slots[1], 3, "one slot spent");
+});
+
+test("Chromatic Orb: no match, no question; a level 2 slot may leap twice and never twice to one creature", () => {
+  const none = find((t) => !t.s.pending);
+  assert.ok(none.r.events.filter((e) => e.type === "attack").length === 1);
+  const second = (t) => { if (!t.s.pending) return false; answer(t.s, t.b.id); return !!t.s.pending; };
+  const { s, c } = find(second, 2);
+  assert.deepEqual(s.pending.ask.options.map((o) => o.reaction), [c.id], "the first two are had");
+});
+
+test("Chromatic Orb: a creature the party does not know of is never offered", () => {
+  for (let seed = 1; seed < 200; seed++) {
+    const s = alone(seed), a = spawn(s, -9, 0), b = spawn(s, -7, 0);
+    a.ac = b.ac = 1;
+    fight(s); turnOf(s, "wizard");
+    const lurker = s.entities[ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: -9, r: 2 }, hidden: true }, DM)).events.find((e) => e.type === "spawned").id];
+    lurker.hidden = true;                        // the party loses it again (a spawn in view is revealed)
+    ok(apply(s, { type: "cast", actor: "wizard", spell: "chromatic-orb", target: a.id, choice: "fire" }, DM));
+    if (!s.pending) continue;
+    assert.ok(!s.pending.ask.options.some((o) => o.reaction === lurker.id), JSON.stringify(s.pending.ask.options));
+    return;
+  }
+  assert.fail("no seed found");
+});
+
+test("Chromatic Orb: a player is offered a shaped foe by the Beast's name; the DM by its own", () => {
+  const named = (claim) => {
+    for (let seed = 1; seed < 200; seed++) {
+      const s = alone(seed), a = spawn(s, -9, 0), b = spawn(s, -7, 0);
+      a.ac = b.ac = 1; b.name = "Nazra the Druid"; b.form = { name: "Wolf" };
+      if (claim) Object.assign(s.entities.wizard, { owner: "u1", ownerName: "Ann" });
+      fight(s); turnOf(s, "wizard");
+      ok(apply(s, { type: "cast", actor: "wizard", spell: "chromatic-orb", target: a.id, choice: "fire" }, DM));
+      if (s.pending) return s.pending.ask.options.map((o) => o.name);
+    }
+    return assert.fail("no seed found");
+  };
+  assert.deepEqual(named(true), ["Wolf"]);
+  assert.deepEqual(named(false), ["Nazra the Druid"]);
+});
+
+test("Chromatic Orb: the leap makes the caster save against the new creature's Sanctuary, and a failure loses it", () => {
+  for (let seed = 1; seed < 300; seed++) {
+    const s = alone(seed), a = spawn(s, -9, 0), b = spawn(s, -7, 0);
+    a.ac = b.ac = 1;
+    s.entities.wizard.abil.wis = 1;
+    fight(s); turnOf(s, "wizard");
+    s.effects.push({ id: "fxw", name: "Sanctuary", spell: "sanctuary", source: b.id, conc: false, lasts: "1 minute", until: null, parts: [{ target: b.id, ward: { save: "wis", dc: 30 } }] });
+    ok(apply(s, { type: "cast", actor: "wizard", spell: "chromatic-orb", target: a.id, choice: "fire" }, DM));
+    if (!s.pending) continue;
+    const r = ok(apply(s, { type: "react", prompt: s.pending.n, take: b.id }, DM));
+    assert.ok(r.events.some((e) => e.type === "save" && e.id === "wizard" && e.against === "Sanctuary"), "the ward is asked");
+    assert.ok(!r.events.some((e) => (e.type === "attack" || e.type === "damage") && e.target === b.id), "the attack is lost");
+    assert.equal(s.entities[b.id].hp, 300);
+    return;
+  }
+  assert.fail("no seed found");
+});

@@ -22,5 +22,5 @@ test('the card uses it, both cards that carried the old line', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(join(here, '../reactionprompt.js'), 'utf8');
   assert.equal(src.match(/A player is being asked/g).length, 1, 'the words are in one place');
-  assert.equal(src.match(/dmNote\(q, who\)/g).length, 2);
+  assert.equal(src.match(/dmNote\(q, who\)/g).length, 3);      // and the leap card (#2295)
 });

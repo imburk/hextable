@@ -4,7 +4,7 @@ Issue #376, 15 November 2026. Read-only on code: nothing here changes the game. 
 script or a search run on `main` at commit `1d55450`; the last section says how. Where this document
 proposes something, it says **proposal**: those are for the owner to decide, not decisions.
 
-**Counts today** (the numbers further down are those of that commit, not today's): spells <!-- count:spells.auto -->90<!-- /count --> auto, <!-- count:spells.assist -->147<!-- /count --> assist, <!-- count:spells.manual -->102<!-- /count --> manual of <!-- count:spells -->339<!-- /count -->; monsters <!-- count:monsters.auto -->91<!-- /count -->, <!-- count:monsters.assist -->236<!-- /count -->, <!-- count:monsters.manual -->2<!-- /count --> of <!-- count:monsters -->329<!-- /count -->; class features left to the DM <!-- count:features.manual -->56<!-- /count --> of <!-- count:features -->268<!-- /count -->; magic items <!-- count:items -->82<!-- /count -->.
+**Counts today** (the numbers further down are those of that commit, not today's): spells <!-- count:spells.auto -->91<!-- /count --> auto, <!-- count:spells.assist -->146<!-- /count --> assist, <!-- count:spells.manual -->102<!-- /count --> manual of <!-- count:spells -->339<!-- /count -->; monsters <!-- count:monsters.auto -->91<!-- /count -->, <!-- count:monsters.assist -->236<!-- /count -->, <!-- count:monsters.manual -->2<!-- /count --> of <!-- count:monsters -->329<!-- /count -->; class features left to the DM <!-- count:features.manual -->56<!-- /count --> of <!-- count:features -->268<!-- /count -->; magic items <!-- count:items -->82<!-- /count -->.
 
 ## Summary (one page)
 
@@ -128,7 +128,7 @@ or a new idea in the turn; **large** is a new kind of thing on the map or in the
 | A trigger the engine has no hook for | 6 | 4 / 2 | 3 | medium | `reactions.js`, `engine/resolve.js` | Feather Fall, Mirror Image, Death Ward |
 | An area the engine cannot lay out | 4 | 0 / 4 | 2 | medium | `engine/world.js` (`layout`) | Fire Storm, Wind Wall |
 | Extra actions or turn limits | 4 | 1 / 3 | 2 | medium | `engine/shared.js` (budgets), `engine/attacks.js` | Haste, Slow |
-| Dice wording (~~exploding dice~~ built, #2195; a leap; ~~a burst~~ built for Ice Knife, #1131) | 3 | 1 / 2 | 3 | small | `rng.js`, `effects.js` | ~~Sorcerous Burst~~, Chromatic Orb, ~~Ice Knife~~ |
+| Dice wording (~~exploding dice~~ built, #2195; ~~a leap~~ built, #2295; ~~a burst~~ built for Ice Knife, #1131) | 3 | 1 / 2 | 3 | small | `rng.js`, `effects.js` | ~~Sorcerous Burst~~, ~~Chromatic Orb~~, ~~Ice Knife~~ |
 | Growth by slot level the format cannot say | 1 | 0 / 1 | 0 | small | `effects.js` | Flame Strike |
 | **Total** | **292** | **200 / 92** | **146** | | | |
 

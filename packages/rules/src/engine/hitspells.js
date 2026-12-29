@@ -3,17 +3,17 @@ import { d20Faces, roll } from '../rng.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { chargeDice, walk as walkSteps, WORK, WorkLimit } from '../effects.js';
 import { effectsOf, endActs, endWards, useUp } from '../durations.js';
-import { FT, footprint, WALL_HEIGHT } from '../space.js';
+import { apart, FT, footprint, WALL_HEIGHT } from '../space.js';
 import { gridOf, col } from '../grid.js';
 import { distToSegment } from '../walls.js';
-import { sees } from '../sight.js';
+import { coverOf, sees } from '../sight.js';
 import { silentAt } from '../terrain.js';
 import { incapacitatedBy, judge, modifiers, untrainedGear } from '../modifiers.js';
 import { fitsHit, freeHitCasts, hitChoicesOf, hitMoment } from '../hitchoices.js';
-import { blocked, fail, rollDice, tagged, together } from './shared.js';
+import { ask, blocked, fail, ownerOf, rollDice, tagged, together } from './shared.js';
 import { editMap, wallActor, unhide } from './world.js';
 import { dealt, bestType, rescue, slotsFor, underwaterWeapon, grantNow, d20, inspireReroll, closeFoes, closeNote, packNote, realMode } from './rolls.js';
-import { sightRule, tileSent, unknown, withPartyView } from '../vision.js';
+import { seenName, sightRule, tileSent, unknown, withPartyView } from '../vision.js';
 import { armed, extrasOf } from '../imbue.js';
 import { heavyWeak, isThrow, isUnarmed } from '../weapons.js';
 
@@ -374,4 +374,22 @@ export function endingsTakeSaveDc(steps) {
   const saves = [];
   walkSteps(steps, (st) => { if ('save' in st && Number.isInteger(st.dc)) saves.push(st); });
   for (const sv of saves.reverse()) walkSteps([sv], (st) => { if (st.ends?.on === 'save' && st.ends.dc === undefined) st.ends.dc = sv.dc; });
+}
+
+// Chromatic Orb's leap (`leap` on an attack step, #2295; SRD 5.2.1: "If you roll the same number on two or more of the d8s, the orb leaps to a different target of your choice within 30 feet of the target"). Asked after the damage, so the
+// action stops there and is run again with the answer (engine/shared.js `ask`). It leaps at most as many times as the slot's level, and never to a creature this casting has had.
+// Returns the frame that runs the same attack at the chosen creature, with a new attack roll and new damage; null when it does not leap. The DM is asked for a caster no player controls.
+// A player asked is offered only what the party knows of, by the names players are told; so is the DM for a party caster, or whether anything waits would tell. The new creature's ward (Sanctuary) is saved against: `wardDone` covers the cast's own targets only.
+export function leap(s, ev, f, caster, t, dice) {
+  const step = f.leap, src = f.src, left = src.leaps?.left ?? src.slot ?? 1, values = (dice ?? []).map((d) => d.value);
+  if (!caster || left < 1 || new Set(values).size === values.length || !t.pos) return null;
+  const had = [...(src.leaps?.had ?? []), t.id], player = !!ownerOf(s, caster), guarded = player || caster.side === 'party';
+  const near = Object.values(s.entities).filter((c) => !c.dead && !c.object && !c.melded && !c.bond?.thing && c.pos && c.id !== caster.id && !had.includes(c.id)
+    && apart(s, t, c) * FT <= step.leap && !(guarded && c.side !== 'party' && (c.hidden || c.hiding || unknown(s, c))) && coverOf(s, t, c) !== 'total');
+  if (!near.length) return null;
+  const a = ask(s, caster, { trigger: 'leap', target: t.id, ...(src.spell ? { spell: src.spell } : {}) }, near.map((c) => ({ reaction: c.id, name: player ? seenName(c) : c.name })), true, false);
+  if (!a) { ev.push({ type: 'manual', actor: caster.id, name: src.name, partial: true, text: `${src.name} can leap to another creature within ${step.leap} feet of ${t.name}, and nobody can be asked which: the DM makes that attack by hand.` }); return null; }
+  if (!a.take) return null;
+  const { wardDone, ...own } = src;
+  return { kind: 'seq', steps: [step], path: f.leapPath, i: 0, actor: f.actor, target: a.take, src: { ...own, leaps: { left: left - 1, had } }, shared: {}, told: f.told };
 }

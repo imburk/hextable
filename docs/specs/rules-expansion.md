@@ -4552,3 +4552,12 @@ Read from `srd52-flow.txt`: Ray of Enfeeblement, Hideous Laughter, Stinking Clou
 - **`ends: { on: "turnEnd", of: "current" }`.** "Until the end of the current turn", on a condition step: the part keeps whose turn it is (`ends.who`), has no `born`, and `keeps` the spell going when it ends (a zone outlasts the Poisoned it gave).
 - **`noActions: true`** on such a step: while the creature has the condition this way it has no action and no Bonus Action. The part carries it (`durations.js` `actBar`); the budget is zeroed as it is laid or as the turn's budget is made, and `engine/shared.js` `blocked` refuses. Action Surge is refused, its use unspent. A controlled mount has its turn on its rider's, so `mountBudget` gives it no action and `riding.js` `mountAct` refuses. A creature immune to the condition is not barred. No state version change: an older save has no such part.
 - Stinking Cloud is `auto`; a strong wind other than a Gust of Wind is still the DM's, as it was.
+
+## Build notes: #2295, Chromatic Orb's leap (DEBT T429 (1))
+
+SRD 5.2.1 (`srd52-flow.txt`): two or more of the d8s the same, the orb leaps to a different target of the caster's choice within 30 feet of the target, with a new attack roll and damage roll; at most as many times as the slot's level; no creature twice in a casting.
+
+- **`leap: <feet>`** on a spell's `attack` step whose `onHit` begins with damage. `engine/hitspells.js` `leap` asks after the damage lands (`ask`, trigger `leap`; the options are creature ids and names), and pushes the same attack at the chosen creature. The action is run again with each answer, so the dice are the same.
+- Offered: living creatures within the feet of the target, without Total Cover from it, not the caster, none had already; where a player is asked, or the caster is of the party, only what the party knows of. A player is told the names players are told (`seenName`: a foe in Wild Shape is the Beast). Each new creature's Sanctuary is saved against (the leap drops the cast's `wardDone`). With none, nothing is asked. A caster no player controls is asked of its DM.
+- The card (`client/reactionprompt.js` `leapCard`) has no button to decline: the SRD says it leaps. A declined answer sent another way ends the leaping.
+- `mayAskLeap` (`engine.js`) has `apply` keep its copy of the game for a `cast` of such a spell.

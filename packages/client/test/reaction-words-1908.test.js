@@ -24,7 +24,7 @@ test('a fall is said: who falls, and the feet where the question carries them', 
 });
 
 // Every trigger the engine can ask a question for: `ask(`/`askDM(` in packages/rules/src (grepped below), and what draws each. Those that have a card of their own (save, reroll, light) say their words there.
-const OWN_CARD = { save: 'lrCard', reroll: 'rerollCard', light: 'lightCard' };
+const OWN_CARD = { save: 'lrCard', reroll: 'rerollCard', light: 'lightCard', leap: 'leapCard' };
 test('every trigger the engine asks about has its words: in triggerText, or on a card of its own', () => {
   const asked = new Set();
   const walk = (d) => { for (const f of readdirSync(d, { withFileTypes: true })) { const p = join(d, f.name); if (f.isDirectory()) { if (f.name !== 'content') walk(p); } else if (f.name.endsWith('.js')) for (const m of readFileSync(p, 'utf8').matchAll(/\bask(?:DM)?\([^\n]*?\{ trigger: '([a-zA-Z]+)'/g)) asked.add(m[1]); } };

@@ -6,6 +6,7 @@
 // action against the rules, mutates state, and returns events. Renderers turn events
 // into numbers or animations; the server broadcasts them; the timeline records them;
 // an AI DM or AI character is just another caller of apply().
+import { SPELLS } from './content/index.js';
 import { noteManual, tidy } from './todo.js';
 import { FT } from './space.js';
 import { fightEndsScene } from './scenes.js';
@@ -346,6 +347,8 @@ function freeze(s, terrain = true) {
   return copy;
 }
 // The copy for this action: whole where the action may change the terrain (a `react` re-plays the action it answers).
+// A cast that may stop to ask where it leaps (Chromatic Orb's `leap`, #2295; engine/hitspells.js `leap`): read from the action, so no copy of the game is taken for any other.
+const mayAskLeap = (a) => a?.type === 'cast' && typeof a.spell === 'string' && Object.hasOwn(SPELLS, a.spell) && !!SPELLS[a.spell].def.effects?.some((x) => x.leap !== undefined);
 const ANSWERS = new Set(['react', 'roll', 'diceOk']);      // they run the waiting action again
 const copyFor = (s, action) => freeze(s, TERRAIN_ACTIONS.has(action?.type) || (ANSWERS.has(action?.type) && TERRAIN_ACTIONS.has(s.pending?.action?.type)));
 function thaw(s, snap) {
@@ -407,7 +410,7 @@ function applyInner(s, action, ctx) {
   // A copy is taken only when the action could stop to ask a player (reactions.js, mayAsk), or
   // when it answers one: the rest of the time nothing can pause and this costs nothing.
   // It is also taken for one that could meet the work ceiling (effects.js, WORK), so that it can be refused cleanly.
-  const asks = !!s.pending || ANSWERS.has(action?.type) || mayAsk(s);
+  const asks = !!s.pending || ANSWERS.has(action?.type) || mayAsk(s) || mayAskLeap(action);
   const heavy = mayBeHeavy(s, action ?? {});            // true: a cast or action that may meet the ceiling; 'copy': a use whose work is not read from here
   const snap = asks || heavy ? copyFor(s, action) : null;
   // Any handler may throw something that is not a rule refusal (a TypeError, a bad dice expression met in content, a state a bug or an
