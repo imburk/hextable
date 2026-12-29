@@ -128,9 +128,10 @@ export function offerPayload(text) {
 }
 // What of the player's own file was not brought in, a line each.
 export const parkedWords = (parked = []) => parked.map((p) => (p.kind === 'coins' ? Object.entries(p.coins).map(([k, n]) => `${n} ${k.toUpperCase()}`).join(', ') : `${p.name} (${p.kind})`));
-// A homebrew piece's line for its owner: let in, or (the default) denied, and once the DM has accepted the character it is removed.
-export const pieceWords = (status, choice) => (choice === 'allow' && status !== 'refused' ? (status === 'waiting' ? 'The DM means to let it in.' : 'Let in: it plays here.')
-  : status === 'changed' || status === 'accepted' ? 'Removed: the character plays without it.' : 'Not let in: the character plays without it.');
+// A homebrew piece's line for its owner: while the DM has not answered it waits for them (#2293: the choice then is only the default); after, let in, removed or not let in.
+export const pieceWords = (status, choice) => (status === 'waiting' ? (choice === 'allow' ? 'The DM means to let it in.' : 'It waits for the DM to decide.')
+  : choice === 'allow' && status !== 'refused' ? 'Let in: it plays here.'
+    : status === 'changed' || status === 'accepted' ? 'Removed: the character plays without it.' : 'Not let in: the character plays without it.');
 
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);

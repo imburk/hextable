@@ -147,4 +147,6 @@ test('Allow and Deny of carried pieces (B8): Deny until ticked, linked pieces ti
   assert.equal(blockedBy(report, report[3]).key, 'spell:hb-x-bad', 'what needs a refused piece cannot be allowed');
   assert.match(pieceWords('accepted', 'allow'), /Let in/);
   assert.match(pieceWords('accepted', 'deny'), /without it/);
+  assert.equal(pieceWords('waiting', 'deny'), 'It waits for the DM to decide.', 'nothing is refused before the DM decides (#2293)');
+  assert.match(pieceWords('refused', 'deny'), /Not let in/);
 });

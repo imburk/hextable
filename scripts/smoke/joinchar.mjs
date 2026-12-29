@@ -70,6 +70,8 @@ export default async function joinchar(browser, url) {
       });
 
       await run.do('the DM is told: the waiting list and the table row have the summary line with customs, and Review', async () => {
+        await wait(dm, () => /Kerrin/.test(document.querySelector('#host-card [data-review]')?.closest('li')?.textContent ?? ''));       // #2293: the card says a character is offered
+        await shot(dm, 'joinchar-host-card-wide');
         await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .rc-offer');
         const line = await dm.textContent('#dm-table .rc-offer');
         if (!/Smoke Player offers a character/.test(line) || !/Kerrin, level 12 Fighter, no history, .*customs: coins and magic items/.test(line)) throw new Error(`the row says ${line}`);

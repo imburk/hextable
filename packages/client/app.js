@@ -2845,6 +2845,8 @@ function renderDM() {
   const lb = T.lobby || { members: [], pending: [] }, table = $('dm-table');
   const owed = lb.pending.length + (S.conclusion && S.conclusion.published === false ? 1 : 0) + offersWait().length + TD.due();       // players waiting to be let in, characters offered, and rewards waiting to be settled
   $('dm-badge').hidden = !owed; $('dm-badge').textContent = owed; badgeWords();
+  // #2293: an arrival, an offered character or a copy request is said once, after whatever else this update says of it.
+  { const news = T.solo ? '' : HC.arrivals(S.todo?.cards ?? []); if (news) setTimeout(() => toast(news, true, 6000), 0); }
   table.textContent = '';
   if (!T.solo) {
     table.innerHTML = `<p class="note">Table code</p><code>${esc(T.you.code)}</code><p class="note">At the table: ${lb.members.map((m) => `${esc(m.name)}${m.online ? '' : ' (away)'}`).join(', ')}</p>`;
@@ -3892,8 +3894,26 @@ function pickChar(id) {
 addEventListener('keydown', (ev) => { if (ev.key.toLowerCase() === 'm' && document.body.classList.contains('workshop') && !/^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName)) ev.stopImmediatePropagation(); }, true);
 const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, dieSheet: () => dieSheet(), hasChar: () => turnHomeNow() === 'sheet' || !!dieChar(), myTurn: () => turnHomeNow() === 'sheet', plan: () => planNow(),
   passTap: () => !!choicesNow && D.tab === 'sheet', tapMap: (x, y, type) => R.tapAt(x, y, type),
-  change: (why) => { if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); } });
+  change: (why) => { if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); showWaiting(); } });
 const openPanel = (id) => D.open(id);
+// #2293: DM tools opened with something waiting shows the waiting rows, not the place it was left at. Run a frame after the next, so that it comes after the adventure's own
+// scroll to the party's place (adventurepanel.js, on the box appearing). Not when the open asked for something in the page (its focus is there).
+let dmShown = false;
+function showWaiting() {
+  const on = D.isOpen && D.tab === 'dm';
+  if (on === dmShown) return;
+  dmShown = on;
+  if (!on || $('dm-badge').hidden) return;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const panel = $('dm-table').closest('[data-flat]');
+    if (!panel || panel.contains(document.activeElement)) return;
+    const row = document.querySelector('#dm-table .rc-offer, #dm-table .offer, #dm-table .so-row, #dm-table .req:not(.nochar), #dm-rewards:not([hidden])') ?? $('dm-waiting-li');
+    let box = row.parentElement; while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+    if (!box) return;
+    const r = row.getBoundingClientRect(), b = box.getBoundingClientRect();
+    box.scrollTop += r.top + r.height / 2 - (b.top + b.height / 2);
+  }));
+}
 // #1839: the menu was shut by keys (Escape, M) with an aim armed: the focus came back to the handle that opened it (the die or the menu button), where Enter would press the button and V, C and Enter would not be the map's.
 // A person using the keyboard (the focus is visible) has it put on the page; a mouse or a finger keeps what it has.
 function keyboardToMap() { const a = document.activeElement; if (mode.kind === 'move' || (a?.id !== 'btn-menu' && a?.id !== 'menu-open')) return;       // either handle: the die, or the menu button (key M opens the menu from it)
@@ -4009,7 +4029,7 @@ $('dm-end').onclick = () => { if (skipping()) return; const go = () => act({ typ
 $('dm-place').onclick = () => { if (!selId) return toast('Select a creature first.'); closeDM(); armPlace(); };
 // The host card: the table code and the players waiting, shown once when a table is hosted (hostcard.js, #1240).
 let hostFresh = false;
-const HC = initHostCard({ approve: (id, yes) => T.approve(id, yes), code: () => T?.you?.code ?? '', lobby: () => T?.lobby });
+const HC = initHostCard({ approve: (id, yes) => T.approve(id, yes), review: (id) => RC.open(id), code: () => T?.you?.code ?? '', lobby: () => T?.lobby });
 const LC = initLevelCard({ state: () => S, isDM, userId: () => T?.you?.userId, levelUp: (id) => QE.levelUp(id) });
 const SR = initShortRest({ host: $('dm-rest-all'), act, getState: () => S, chip: $('sr-chip'), isDM, after: (box) => CLS.restRows(box) });       // Arcane Recovery and Natural Recovery rows (classes.js), after the box is drawn
 $('dm-short-rest').addEventListener('click', () => foldMenu());       // Arcane Recovery and Natural Recovery rows (classes.js), after the box is drawn
