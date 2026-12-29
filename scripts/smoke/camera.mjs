@@ -27,6 +27,7 @@ export default async function (browser, url) {
             const h = window.hextable, S = h.state, at = S.entities.fighter.pos;
             for (const [dq, dr] of [[-2, 0], [0, -2], [-2, 2], [0, 2], [-3, 0], [-3, 2], [2, -2]]) {
               const c = { q: at.q + dq, r: at.r + dr, z: at.z ?? 0 }, p = h.R.screenOf(c);
+              if (!['grass', 'forest'].includes(S.map.levels[0].tiles[`${c.q},${c.r}`]?.t)) continue;       // a rock or water in a random valley is no walk
               if (p && document.elementFromPoint(p.x, p.y)?.id === 'gl' && h.R.hitAt(p.x, p.y)?.id == null) return { c, p };
             }
             return null;
