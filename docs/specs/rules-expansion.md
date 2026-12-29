@@ -4543,3 +4543,12 @@ Stage T2 ("Combat tracker v2": effects, concentration and delays visible and edi
 - **Proficiency.** `trained` on a weapon item is a list of weapon ids (Sun Blade: `shortsword`).
 - **Saved games** (state version 37): a Sun Blade that was equipped and attuned is lit; its attacks are made again, and it gains the item's feature (in a form too).
 - **The DM's:** that the light is sunlight, and the Magic action that changes its size.
+
+## Build notes: #2295 (MUST5, one save ends the spell; the current turn)
+
+Read from `srd52-flow.txt`: Ray of Enfeeblement, Hideous Laughter, Stinking Cloud.
+
+- **`ends.whole` on a repeated save.** It was for `on: "damaged"` only. It now also goes with `on: "save"` at a turn boundary (no `tally`): a success ends the whole lasting effect, so a spell with several parts rolls one save (`durations.js` `boundaryRun`). Put it on one part and give the others no ending. Ray of Enfeeblement is `auto`. Hideous Laughter rolls one save a turn instead of two and stays `assist` (DEBT T504). The casting AI counts the other parts as lasting as long as that one (`ai.js`).
+- **`ends: { on: "turnEnd", of: "current" }`.** "Until the end of the current turn", on a condition step: the part keeps whose turn it is (`ends.who`), has no `born`, and `keeps` the spell going when it ends (a zone outlasts the Poisoned it gave).
+- **`noActions: true`** on such a step: while the creature has the condition this way it has no action and no Bonus Action. The part carries it (`durations.js` `actBar`); the budget is zeroed as it is laid or as the turn's budget is made, and `engine/shared.js` `blocked` refuses (an Action Surge does not get round it). A creature immune to the condition is not barred. No state version change: an older save has no such part.
+- Stinking Cloud is `auto`; a strong wind other than a Gust of Wind is still the DM's, as it was.

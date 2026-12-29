@@ -111,11 +111,11 @@ or a new idea in the turn; **large** is a new kind of thing on the map or in the
 | A follow-up each turn, or an action granted for later turns | 17 | 8 / 9 | 9 | medium | `durations.js`, `engine/casting.js`, `effects.js` | Hex, Heroism, Produce Flame, Call Lightning |
 | Forced behaviour and orders | 16 | 4 / 12 | 5 | large | `ai.js`, `engine/movement.js`, `durations.js` | Command, Suggestion, Dominate Person |
 | What an area does while inside, or an area that moves | 15 | 7 / 8 | 7 | medium | `zones.js`, `modifiers.js` | Moonbeam (move it), Silence, Spike Growth |
-| A condition or state the engine lacks | 14 | 6 / 8 | 9 | small each, in a batch | `modifiers.js` (`STATUSES`), `schema.js` | Spare the Dying (Stable), ~~Chill Touch (no healing)~~ (built, #2195) |
+| A condition or state the engine lacks | 14 | 6 / 8 | 9 | small each, in a batch | `modifiers.js` (`STATUSES`), `schema.js` | Spare the Dying (Stable), ~~Chill Touch (no healing)~~ (built, #2195), ~~Stinking Cloud (no actions)~~ (built, #2295) |
 | Movement modes and travel | 14 | 12 / 2 | 7 | medium | `engine/movement.js`, `modifiers.js`, `schema.js` | Fly, Spider Climb, Jump |
 | Illusions | 13 | 12 / 1 | 7 | medium, after objects | `effects.js`, `engine/world.js`, `engine/features.js` (Study) | Minor Illusion, Major Image |
 | Leaves the map (another plane, a demiplane) | 11 | 10 / 1 | 3 | medium | `engine/resolve.js`, `vision.js` | Banishment, Blink, Plane Shift |
-| How an effect ends (all parts on one save, after attacking, three saves) | 10 | 0 / 10 | 4 | small | `durations.js`, `schema.js` | Invisibility, Web, Flesh to Stone |
+| How an effect ends (~~all parts on one save~~ built, #2295; ~~after attacking, three saves~~ built) | 10 | 0 / 10 | 4 | small | `durations.js`, `schema.js` | Invisibility, Web, Flesh to Stone |
 | Wards by creature type or against spells | 10 | 10 / 0 | 3 | large | `effects.js`, `engine/casting.js`, `walls.js` | Sanctuary, Magic Circle, Globe of Invulnerability |
 | A number formula (AC 13 + Dexterity, a Hit Point threshold, a pool) | 9 | 7 / 2 | 2 | small | `modifiers.js`, `derive.js`, `schema.js` | Mage Armor, Power Word Kill, Mass Heal |
 | Revive, restore, dispel | 9 | 9 / 0 | 3 | medium | `effects.js`, `durations.js`, `engine/resolve.js` | Revivify, Dispel Magic |
