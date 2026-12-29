@@ -147,6 +147,8 @@ test("a missed attack roll: the die alone is asked without weighing it; with Her
     assert.equal(JSON.stringify(s.entities), before, "the game is put back while the question waits");
     const q = s.pending.ask;
     assert.equal(q.roll, "attack"); assert.equal(q.failed, true); assert.deepEqual(ids(s), [BARDIC_DIE]);
+    assert.ok(Number.isInteger(q.rolled) && Number.isInteger(q.total) && q.rolled !== 1, "the roll and its total, the attacker's own numbers");
+    assert.deepEqual(Object.keys(viewPrompt(s, PAT)).sort(), ["failed", "n", "options", "reactor", "roll", "rolled", "total", "trigger"]);
     assert.equal(q.ac, undefined, "never the foe's Armor Class");
     const t = structuredClone(s);
     const hit = ok(answer(s, BARDIC_DIE)).events.find((x) => x.type === "attack");
@@ -210,20 +212,46 @@ test("`always` and `never` keep what they did: Indomitable where the new roll co
   assert.equal(turned, 2);
 });
 
-test("a secret save (Q4): the card on every roll, pass or fail, with no `failed`; taken on a roll that had passed, nothing is spent", () => {
-  let passed = 0, failed = 0;
-  for (let seed = 1; seed < 40 && !(passed && failed); seed++) {
+test("a secret save (Q4): the same cards whether it passed or failed, none saying `failed`; what is taken on a roll that had passed is not spent", () => {
+  // What a player can tell one card from another by, the numbers of the roll apart (its own dice, which it is sent): the keys, the options and their order.
+  const shape = (s) => { const q = viewPrompt(s, PAT); return JSON.stringify([Object.keys(q).filter((k) => k !== "n").sort(), q.options.map((o) => o.reaction)]); };
+  const seen = { passed: 0, failed: 0, stillFails: 0, turned: 0 }, shapes = new Set();
+  for (let seed = 1; seed < 60; seed++) {
     const s = field({ die: true, seed });
-    const r = ok(apply(s, { type: "save", who: "hero", ability: "wis", dc: 10, secret: true }, DM));
+    const r = ok(apply(s, { type: "save", who: "hero", ability: "wis", dc: 12, secret: true }, DM));
     assert.deepEqual(r.events.map((x) => x.type), ["reactionAsked"], "asked whatever the roll");
-    const q = viewPrompt(s, PAT);
+    const q = viewPrompt(s, PAT), cards = [shape(s)];
     assert.equal(q.failed, undefined); assert.equal(q.dc, undefined);
     assert.deepEqual(q.options.map((o) => o.reaction), ["indomitable", BARDIC_DIE]);
+    const had = q.total >= 12;
+    // Indomitable taken: the card comes again with the die alone, whether the save had passed, failed and now passes, or fails still.
     const a = ok(answer(s, "indomitable"));
-    if (s.pending) { failed++; assert.equal(s.pending.ask.failed, undefined); assert.deepEqual(ids(s), [BARDIC_DIE], "it failed and fails still: the card again"); continue; }
-    const sv = saveOf(a);
-    if (sv.reroll) { failed++; assert.equal(s.entities.hero.uses.indomitable, 0); if (s.pending) ok(answer(s, null)); }
-    else { passed++; assert.equal(sv.success, true); assert.equal(s.entities.hero.uses.indomitable, 1, "it had passed: not spent"); assert.equal(s.pending, undefined); }
+    assert.deepEqual(a.events.map((x) => x.type), ["reactionAsked"], "the card again, whatever the roll was and is");
+    assert.deepEqual(ids(s), [BARDIC_DIE]); assert.equal(s.pending.ask.failed, undefined);
+    cards.push(shape(s));
+    const now = s.pending.ask.total >= 12;
+    const t = structuredClone(s);
+    const end = ok(answer(s, BARDIC_DIE)), sv = saveOf(end);
+    assert.equal(s.pending, undefined, "the die closes the card");
+    shapes.add(JSON.stringify(cards));
+    if (had) {
+      seen.passed++;
+      assert.equal(sv.success, true); assert.equal(sv.reroll, undefined); assert.equal(sv.rescued, undefined);
+      assert.equal(s.entities.hero.uses.indomitable, 1, "it had passed: Indomitable is not spent"); assert.ok(hasDie(s), "nor the die");
+    } else {
+      seen.failed++;
+      assert.equal(sv.reroll.name, "Indomitable"); assert.equal(s.entities.hero.uses.indomitable, 0);
+      if (now) { seen.turned++; assert.equal(sv.rescued, undefined); assert.ok(hasDie(s), "the new roll passed: the die taken is not spent"); }
+      else { seen.stillFails++; assert.equal(sv.rescued.name, "Bardic Inspiration"); assert.equal(hasDie(s), false); }
+    }
+    // Let stand at the second card: nothing more, in every case.
+    ok(answer(t, null)); assert.equal(t.pending, undefined); assert.ok(hasDie(t));
+    // Let stand at the first card closes it, in every case.
+    const u = field({ die: true, seed });
+    ok(apply(u, { type: "save", who: "hero", ability: "wis", dc: 12, secret: true }, DM));
+    const k = ok(answer(u, null));
+    assert.equal(u.pending, undefined); assert.equal(saveOf(k).reroll, undefined); assert.equal(saveOf(k).rescued, undefined); assert.equal(u.entities.hero.uses.indomitable, 1); assert.ok(hasDie(u));
   }
-  assert.ok(passed && failed, "both a save that passed and one that failed were seen");
+  assert.ok(seen.passed && seen.stillFails && seen.turned, `a save that had passed, one that failed and fails still, and one the reroll turned were all seen: ${JSON.stringify(seen)}`);
+  assert.equal(shapes.size, 1, "one sequence of cards for every outcome");
 });

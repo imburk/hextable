@@ -1164,9 +1164,10 @@ function rescuer(s, t, hook, short) {
 // A die its holder was given (`part`) goes by the holder's instruction for it (`bardic-die`, reactions.js; docs/specs/prompts.md, stage P1): `always` as above, `never` not at all, and
 // under `ask` its controller is asked at the failure, without weighing whether the die could turn it (the weighing would use numbers the player is not sent: a foe's Armor Class), and
 // the die is rolled if taken. `settled`: the card of this roll was already shown by the caller (`savingThrow`), so nothing is asked here: `true` rolls the die it took, `false` rolls
-// none under `ask`. Left out (an attack roll, called from outside this module), the card Heroic Inspiration shared with the die is read (`CARD`), and without one the question is asked here:
-// it carries no `rolled` or `total`, which this call is not handed (DEBT T531).
-export function rescue(s, t, hook, short, ev, settled = undefined) {
+// none under `ask`. Left out (an attack roll, called from outside this module), the card Heroic Inspiration shared with the die is read (`CARD`), and without one the question is asked here.
+// `said`: `{ rolled, total, hush? }`, the d20 as it counts and the roll's total, for the words of that question (its roller's own numbers, never how far it fell short), and `hush` for a
+// strike players are told nothing of (hitspells.js `strikeWall`), as Heroic Inspiration's question is marked there.
+export function rescue(s, t, hook, short, ev, settled = undefined, said = null) {
   const card = CARD; CARD = null;
   if (!t || t.object || !(short > 0)) return null;
   const list = rescues(s, t, hook), how = instruction(t, DIE_ROW, s);
@@ -1179,7 +1180,7 @@ export function rescue(s, t, hook, short, ev, settled = undefined) {
       if (settled !== undefined) { if (!settled) continue; }
       else if (card && card.id === t.id && card.rng === s.rng) { if (!card.die) continue; }
       else if (!carded(s, t)) { unasked(s, t, ev, hook === 'save' ? 'save' : 'attack', ['its Bardic Inspiration die']); continue; }
-      else if (!rollCard(s, t, ev, { roll: hook === 'save' ? 'save' : 'attack' }, [dieOption(x)])) continue;
+      else if (!rollCard(s, t, ev, { roll: hook === 'save' ? 'save' : 'attack', ...(said ? { rolled: said.rolled, total: said.total, ...(said.hush ? { hush: true } : {}) } : {}) }, [dieOption(x)])) continue;
       taken = true;
     }
     if (!taken && diceMax(x.value) < short) continue;
@@ -1414,7 +1415,8 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
   // added once and is the card's last word. A card let stand closes it: nothing set to `ask` is used. Then what is set to `always` acts as it always did, where it could turn the
   // failure: a `reroll` feature, then the die. Paid in the run that reads the answer; a declined question spends nothing.
   // A secret save (Q4; the DM's `save` with `secret`, read from the action that runs: this call is handed nothing of it): the first card is shown on every roll, pass or fail, with no
-  // `failed`, so that it tells nothing. On a roll that had passed, Heroic Inspiration rerolls its d20 as it may any die, and anything else taken is not spent.
+  // `failed`, so that it tells nothing, and it comes again after a `reroll` feature is taken, whether or not the save had failed or fails still. On a roll that had passed, Heroic
+  // Inspiration rerolls its d20 as it may any die, and anything else taken is not spent.
   const secret = !!ev && !extra && RUN?.action?.type === 'save' && RUN.action.secret === true;
   let again = null, faces = d20Faces(r1, r2, r), lift = null, dieDone;
   if (ev && (total < dc || secret)) {
@@ -1431,7 +1433,7 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
     };
     if (lost) for (const x of t.feats ?? []) if (x.reroll) turns(20 + base + m.add + more.total + (x.reroll.add ?? 0));
     const dieHow = instruction(t, DIE_ROW, s);
-    for (let first = true; total < dc || (secret && first); first = false) {
+    for (let first = true; total < dc || secret; first = false) {
       const asks = feats().filter((f) => howOf(f) === 'ask'), x = dieHow === 'ask' ? dieHeld(s, t, 'save') : null;
       if (!can && (asks.length || x)) { if (first && total < dc) unasked(s, t, ev, 'save', [...asks.map((f) => f.name), ...(x ? ['its Bardic Inspiration die'] : [])]); if (x) dieDone = false; }
       const opts = can ? [...asks.map((f) => rerollOption(t, f)), ...(x ? [dieOption(x)] : [])] : [];
@@ -1443,10 +1445,11 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
       else if (h?.declined || h?.stuck) { if (x) dieDone = false; break; }
       else if (!opts.length) break;
       else take = rollCard(s, t, ev, { roll: 'save', rolled: again ? again.n : r, total }, opts, secret);
-      if (total >= dc) break;      // a secret save that had passed: what was taken is for a failure, and is not spent
       const f = asks.find((y) => y.id === take);
-      if (f) { rerollWith(f); continue; }
-      if (x) dieDone = take === BARDIC_DIE;      // the die, taken or let stand, is settled: `rescue` asks nothing more
+      // A secret save that had passed (Q4): the feature taken is for a failure, so it is not paid; it leaves the card as one that was paid does, and the card comes again, so that the
+      // cards a player is shown are the same whether the save had passed or failed.
+      if (f) { if (total < dc) rerollWith(f); else spent.add(f.id); continue; }
+      if (x) dieDone = total < dc && take === BARDIC_DIE;      // the die, taken or let stand, is settled: `rescue` asks nothing more (on a secret save that had passed it is not rolled)
       break;
     }
     // By instruction (`always`), where the new roll could succeed. The new d20 (or two, with Advantage or Disadvantage) stands; other dice are kept.
