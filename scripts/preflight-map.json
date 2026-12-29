@@ -707,11 +707,13 @@
       "packages/client/test/adventurepanel.test.js",
       "packages/client/test/mycharacters.test.js",
       "packages/client/test/mycharacters-keep.test.js",
+      "packages/rules/test/carry-homebrew.test.js",
       "packages/client/test/soloworld.test.js",
       "packages/client/test/solopacks.test.js"
     ],
     "smoke": [
-      "adventure"
+      "adventure",
+      "carry"
     ],
     "why": "the solo module store, Start from a module and Add a module (A4, #1328), the import dialog (A5) and the DM's module panel (A6, #1544) are driven only by the adventure smoke pass, which builds the A1 example into a zip"
   },
