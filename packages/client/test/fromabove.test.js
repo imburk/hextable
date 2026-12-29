@@ -1,7 +1,11 @@
 // Looking down on the map (#2179): what two fingers do (a tilt, or a pinch and a turn, never both) and the From above button's two taps.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { twoFingers, aboveTap, isAbove, ABOVE, USUAL, TILT_RATE } from '../fromabove.js';
+import { twoFingers, aboveTap, isAbove, ABOVE, USUAL, TILT_RATE, wellInside, turnFoes, clearOfButtons } from '../fromabove.js';
+import { apply, hostile } from '../../rules/src/engine.js';
+import { newGame } from '../../rules/src/scenario.js';
+import { gridOf } from '../../rules/src/grid.js';
+import { view } from '../../rules/src/view.js';
 
 // Both fingers go from where they are to `to` in `steps` moves, one finger's move and then the other's, as a browser sends them.
 // What the view was told, added up: the tilt, the factor of the camera's distance, the yaw.
@@ -79,4 +83,42 @@ test('From above: up, then back to the tilt before; from a view tilted to the to
   // Tilted down by hand since: the next tap goes up again and keeps that tilt.
   assert.deepEqual(aboveTap(0.8, 0.47), { to: ABOVE, back: 0.8, up: true });
   assert.ok(isAbove(1.45) && !isAbove(1.3));
+});
+
+// ---------- #2306: what a phone's camera does by itself ----------
+test('well inside is clear of every edge of the clear map, the holes kept', () => {
+  const rect = { left: 0, right: 200, top: 100, bottom: 300, holes: [1] };
+  assert.deepEqual(wellInside(rect), { left: 30, right: 170, top: 130, bottom: 270, holes: [1] });
+});
+
+test('a creature the player is not sent never moves the turn look: a hidden foe leaves what it takes in as it was', () => {
+  const DM = { role: 'dm', userId: 'dm' }, player = { role: 'player', userId: 'p1' };
+  const looked = (hidden) => {
+    const s = newGame({});
+    const ok = (a) => { const r = apply(s, a, DM); assert.ok(r.ok, `${a.type}: ${r.error}`); };
+    s.entities.fighter.owner = 'p1';
+    const at = s.entities.fighter.pos;
+    ok({ type: 'spawn', monster: 'goblin-warrior', at: { q: at.q + 6, r: at.r - 3 } });
+    if (hidden) ok({ type: 'spawn', monster: 'goblin-warrior', at: { q: at.q + 2, r: at.r - 1 }, hidden: true });
+    const v = view(s, player), G = gridOf(v.map), me = v.entities.fighter;
+    return { sent: Object.values(v.entities).filter((e) => e.side === 'foe').length, ids: turnFoes(v.entities, me, { dist: (a, b) => G.dist(a, b), hostile, reach: 40, most: 12 }), all: Object.values(s.entities).filter((e) => e.side === 'foe').length };
+  };
+  const without = looked(false), with_ = looked(true);
+  assert.equal(with_.all, without.all + 1, 'the hidden foe is on the map');
+  assert.equal(with_.sent, without.sent, 'and the player is not sent it');
+  assert.ok(without.ids.length, 'there is a foe to look at');
+  assert.deepEqual(with_.ids, without.ids);
+  // The DM, and a solo table, hold the hidden one: it is left out all the same.
+  const near = { id: 'h', side: 'foe', pos: { q: 1, r: 0 }, hidden: true }, me = { id: 'me', side: 'party', pos: { q: 0, r: 0 } };
+  assert.deepEqual(turnFoes({ me, h: near }, me, { dist: () => 1, hostile: () => true, reach: 14, most: 12 }), []);
+});
+
+test('a look is fitted again left of a button only where it leaves something under it, and stands where it cannot be', () => {
+  const rect = { left: 0, right: 384 }, cam = { left: 330 }, party = { left: 304 };
+  const asked = [];
+  const run = (under, can = () => true) => { asked.length = 0; return clearOfButtons({ rect, buttons: [party, cam], fit: (a) => { asked.push(a.right); return can(a) ? { right: a.right } : null; }, covered: (g, b) => under(g, b) }); };
+  assert.deepEqual(run(() => false), { right: 384 });
+  assert.deepEqual(run((g, b) => b === cam && g.right > 324), { right: 324 });
+  assert.deepEqual(asked, [384, 324]);
+  assert.deepEqual(run((g, b) => b === cam, (a) => a.right === 384), { right: 384 }, 'what was had before stands');
 });

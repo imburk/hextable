@@ -1,8 +1,9 @@
-import { scenario, wait, state, open, playSolo, closeMenu, calm, waitShown, sleep } from './lib.mjs';
+import { scenario, wait, state, open, playSolo, closeMenu, calm, waitShown, sleep, viewStill } from './lib.mjs';
 
 // ---------- the camera from above, and a diver's depth (#2179) ----------
 // At both sizes: the From above button takes the view nearly straight down and back, covering no other control; a tap on the ground still walks; a hero under water has "5 ft under" at its figure.
 // On a phone, with two real touch points (CDP): both up or down tilt and neither zoom nor turn; a pinch and a turn do not tilt.
+// #2306, on a phone: a walk moves the camera only if it must, and never under a finger or after the player has looked elsewhere; From above brings a lost hero back both ways; a hero's turn leaves no foe under the button.
 const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }) : null);
 const SIZES = [['wide', { viewport: { width: 1280, height: 800 } }], ['phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]];
 const cam = (page) => page.evaluate(() => { const c = window.hextable.R.cam; return { pitch: c.pitch, yaw: c.yaw, dist: c.dist }; });
@@ -103,6 +104,95 @@ export default async function (browser, url) {
             await page.evaluate(() => window.hextable.R.focus('fighter', true));
             await sleep(300);
             await walk();
+          });
+        }
+
+        if (touch) {
+          const send = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+          const still = async () => { await calm(page); await viewStill(page); };
+          const drag = async () => {
+            await send('touchStart', [[340, 520]]);
+            for (let i = 1; i <= 10; i++) { await send('touchMove', [[340 - 30 * i, 520]]); await sleep(16); }
+            await sleep(150); await send('touchEnd', []); await sleep(400); await still();       // held still, then a moment: Chromium swallows a tap that comes right on a fling
+          };
+          // Where the fighter is drawn, and where the camera looks.
+          const look = () => page.evaluate(() => { const h = window.hextable, b = h.R.bodyOf('fighter'); return { x: b.x, y: b.y, cam: [h.R.cam.x, h.R.cam.z] }; });
+          const inside = (l) => l.x > 60 && l.x < 330 && l.y > 150 && l.y < 700;
+          const to = async (q, r) => { await page.evaluate(([q, r]) => window.hextable.act({ type: 'move', actor: 'fighter', to: { q, r, z: 0 } }), [q, r]); await wait(page, ([q, r]) => { const p = window.hextable.state.entities.fighter.pos; return p.q === q && p.r === r; }, [q, r]); await still(); };
+          const same = (a, b) => Math.hypot(a.cam[0] - b.cam[0], a.cam[1] - b.cam[1]) < 0.05;
+
+          await run.do('a walk moves the view only if it must, to show the hero and the ground ahead', async () => {
+            await page.evaluate(async () => {
+              const h = window.hextable, o = {}, N = 14; for (let q = -N; q <= N; q++) for (let r = Math.max(-N, -q - N); r <= Math.min(N, -q + N); r++) o[`${q},${r}`] = { t: 'grass' };
+              const { newMap } = await import('./shared/map.js'); document.getElementById('dm-auto').checked = false;
+              await h.act({ type: 'loadMap', map: newMap({ id: 'meadow', name: 'Meadow', starts: [{ q: 0, r: 0 }, { q: -8, r: 1 }, { q: -8, r: 2 }, { q: -8, r: 3 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: o }] }) });
+              for (const e of Object.values(h.state.entities)) if (e.id !== 'fighter') h.act({ type: 'remove', actor: e.id });
+              h.select('fighter');
+            });
+            await wait(page, () => window.hextable.state.map.id === 'meadow' && Object.keys(window.hextable.state.entities).length === 1);
+            await page.evaluate(() => window.hextable.R.focus('fighter', true)); await still();
+            await to(4, 0);
+            const far = await look();
+            if (!inside(far) || !(far.x < 170)) throw new Error(`after a long walk to the right the hero is to stand left of the middle: ${JSON.stringify(far)}`);
+            await shot(page, 'camera-4-walked-phone');
+            await to(5, 0);
+            const step = await look();
+            if (!same(far, step)) throw new Error(`a step well inside moved the view: ${JSON.stringify({ far, step })}`);
+          });
+          await run.do('a walk moves no view under a finger, nor one the player has taken elsewhere', async () => {
+            await page.evaluate(() => window.hextable.R.focus('fighter', true)); await still();
+            const rest = await look();
+            await send('touchStart', [[200, 620]]);
+            await to(0, 0);
+            const held = await look();
+            await send('touchEnd', []);
+            if (!same(rest, held)) throw new Error(`the view moved under a finger: ${JSON.stringify({ rest, held })}`);
+            await page.evaluate(() => window.hextable.R.focus('fighter', true)); await still();
+            await drag(); await drag();
+            const away = await look();
+            if (inside(away)) throw new Error(`the drag left the hero in view: ${JSON.stringify(away)}`);
+            await to(4, 0);
+            const after = await look();
+            if (!same(away, after)) throw new Error(`a walk undid the player's own pan: ${JSON.stringify({ away, after })}`);
+          });
+          await run.do('From above brings a hero off the screen to the middle, going up and coming back', async () => {
+            const middle = (l) => Math.abs(l.x - 195) < 30;
+            await top(true); await still();
+            let l = await look();
+            if (!middle(l)) throw new Error(`going up: ${JSON.stringify(l)}`);
+            await drag(); await drag();
+            await top(false); await still();
+            l = await look();
+            if (!middle(l)) throw new Error(`coming back: ${JSON.stringify(l)}`);
+          });
+          await run.do('at the hero\'s turn a foe under the From above button is brought out from under it', async () => {
+            await page.evaluate(() => window.hextable.R.focus('fighter', true)); await still();
+            // The space drawn nearest the button, the hero in the middle.
+            const spot = await page.evaluate(() => {
+              const h = window.hextable, b = document.getElementById('cam-top').getBoundingClientRect(), at = h.state.entities.fighter.pos; let best = null;
+              for (let q = -8; q <= 8; q++) for (let r = -8; r <= 8; r++) { const c = { q: at.q + q, r: at.r + r, z: 0 }, p = h.R.screenOf(c); if (!p) continue; const d = Math.hypot(p.x - b.left - 14, p.y - b.top - b.height / 2 - 22); if (!best || d < best.d) best = { c, d }; }
+              return best.c;
+            });
+            await page.evaluate((at) => window.hextable.act({ type: 'spawn', monster: 'goblin-warrior', at }), spot);
+            await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.side === 'foe'));
+            await page.evaluate(() => window.hextable.act({ type: 'startEncounter', center: { q: 0, r: 0 }, radius: 12 }));
+            await wait(page, () => !!window.hextable.state.encounter);
+            for (let i = 0; i < 4; i++) {
+              const cur = await state(page, (S) => S.encounter.order[S.encounter.turn].id);
+              if (cur === 'fighter') break;
+              await page.evaluate((actor) => window.hextable.act({ type: 'endTurn', actor }), cur); await still();
+            }
+            await wait(page, () => { const S = window.hextable.state; return S.encounter.order[S.encounter.turn].id === 'fighter'; });
+            await closeMenu(page); await still();
+            const bad = await page.evaluate(() => {
+              const h = window.hextable, r = document.getElementById('cam-top').getBoundingClientRect(), foe = Object.values(h.state.entities).find((e) => e.side === 'foe');
+              const under = (id) => { const b = h.R.bodyOf(id), l = Math.min(b.x, b.head.x) - b.r, rt = Math.max(b.x, b.head.x) + b.r; return l < 0 || rt > innerWidth || (l < r.right && rt > r.left && b.head.y < r.bottom && b.y > r.top) ? JSON.stringify({ id, l, rt, top: b.head.y, foot: b.y }) : ''; };
+              return under('fighter') || under(foe.id);
+            });
+            await shot(page, 'camera-5-turn-phone');
+            if (bad) throw new Error(`under the button or off the screen: ${bad}`);
+            await page.evaluate(() => window.hextable.act({ type: 'endEncounter' }));
+            await wait(page, () => !window.hextable.state.encounter);
           });
         }
 

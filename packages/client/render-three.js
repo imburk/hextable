@@ -13,10 +13,10 @@ import { breathView } from './breath.js';
 import { keepNames, shiftIn, tierOf, labelMarks, leaderIds, leadWords, floatY, TIER, onSpot } from './labels.js';
 import { symbol, MARK_SYMBOLS } from './symbols.js';       // #2022: the marks of a module's places       // #1945: labelMarks, leaderIds: the lead mark
 import { pageRect, edgeNow } from './uiscale.js';       // #1848
-import { twoFingers } from './fromabove.js';       // #2179: two fingers on the map tilt, or pinch and turn
+import { twoFingers, wellInside, clearOfButtons, AHEAD_FT } from './fromabove.js';       // #2179: two fingers on the map tilt, or pinch and turn
 import { barriers, objectBlocks, objectDef, objectSegment } from './shared/walls.js';
 import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
-import { fitCamera, ZOOM, USUAL, zoomedBy, ownZoom } from './nexttarget.js';       // #1823
+import { fitCamera, ZOOM, USUAL, zoomedBy, ownZoom, bodyBox, bodyInView, inView as pointInView } from './nexttarget.js';       // #1823
 import { buildings, insideOf, levelOfPos, markBuildings, riseOf, roomLook } from './floors.js';
 import { cheapFx, chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
 // B6: the land, cliff, sea and sky of a map's backdrop (grounds.js) are loaded the first time a map has one, so a page with no backdrop never fetches them.
@@ -470,6 +470,7 @@ export class ThreeRenderer {
   setTheme(theme) { this.dirty = true; this.theme = theme; this.fx?.clear(); this.#finish(false); const old = this.figs; this.figs = new Map(); this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; this.mistKey = ''; this.shellKey = ''; this.gr.sig = '\u0000'; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); for (const f of old.values()) f.piece.free(); }
 
   setState(state, events = [], opt = {}) {
+    for (const a of this.actors.values()) { const r = restOf(a); a.was = { x: r.x, y: r.y, z: r.z }; }       // #2306: where each stood before this state (`#keepUp`)
     this.dirty = true;
     const prev = this.state, now = (this.now = clock());
     const snap = !!opt.instant || !prev || prev.map.id !== state.map.id || events.some((e) => e.type === 'map' || e.type === 'mapEdit' || e.type === 'undone' || e.type === 'redone');
@@ -1168,7 +1169,8 @@ export class ThreeRenderer {
   // The view is a goal the camera eases to: the player's own pan or zoom drops it. Creatures with no figure, hidden ones, ones the ceiling lifts away and ones still appearing are not shown by it: they are left out.
   // `refit` (#1837): the same look asked again because the clear part of the map has changed (an armed attack's hint bar is taller): it is done only while the view is as the last `frame` or `focus` left it, from where the camera stands now; a pan, a zoom or a turn of the player's since drops it (false).
   // `near` (#2198): the camera may also come in, to no nearer than the ordinary look at one hero, unless the player has zoomed by hand in this fight.
-  frame(ids, rect, { snap = false, centre = false, zoom = true, refit = false, near = false } = {}) {
+  frame(ids, rect, { snap = false, centre = false, zoom = true, refit = false, near = false, walk = false } = {}) {
+    if (walk) return this.#keepUp(ids[0], rect);
     const hero = this.actors.get(ids[0]); if (!hero || !this.C || !rect) return false;
     if (refit && this.hand !== this.handAt) return false;
     if (refit) { const to = this.cam.goal ?? this.cam; if (!this.look || Math.hypot(to.x - this.look.x, to.z - this.look.z) > 0.3) return false; }       // the view stands somewhere else than that look left it (set there by anything but a look): it is kept
@@ -1183,12 +1185,40 @@ export class ThreeRenderer {
     if (near && !refit && standsFar(c0, this.firstFar, (this.canvas.clientWidth || 1) / (this.canvas.clientHeight || 1))) start.dist = usual;       // #2253: from the ordinary distance, pulled back as far as the foes need
     // #2198: still at the low tilt a backdrop map is first seen with, which nobody chose: coming in also takes the ordinary tilt, or the near walls stand in front of the figures.
     if (coming && start.pitch === FIRST_PITCH) start.pitch = USUAL_PITCH;
-    try { got = fitCamera({ project: (c, x, y, z) => this.#project(this.#camera(c), x, y, z), cam: start, bodies, rect, centre, zoom, near: coming ? usual : null }); }
+    const project = (c, x, y, z) => this.#project(this.#camera(c), x, y, z);
+    const fit = (area) => fitCamera({ project, cam: start, bodies, rect: area, centre, zoom, near: coming ? usual : null });
+    // #2306: `rect.clear`, the boxes of the buttons over the map's edge: nothing the look takes in is left under one.
+    const under = (cam, b, box) => { const f = project(cam, b.x, b.y, b.z), h = project(cam, b.x, b.y + b.up, b.z); if (!f || !h) return false; const o = bodyBox({ x: f.x, y: f.y, head: h, r: b.pad }); return o.right > box.left && o.left < box.right && o.bottom > box.top && o.top < box.bottom; };
+    try { got = clearOfButtons({ rect, buttons: rect.clear, fit, covered: (g, box) => bodies.slice(0, g?.kept ?? bodies.length).some((b) => under(g?.cam ?? start, b, box)) }); }
     finally { this.#camera(); }       // the picking reads the lens as the camera left it: put it back
     if (!got) return false;
     const g = got.cam; this.look = { x: g.x, z: g.z };
     if (snap) { c0.x = g.x; c0.y = g.y; c0.z = g.z; c0.dist = g.dist; c0.pitch = g.pitch; c0.goal = null; c0.distGoal = null; c0.pitchGoal = null; }
     else { c0.goal = { x: g.x, y: g.y, z: g.z }; c0.distGoal = g.dist === c0.dist ? null : g.dist; c0.pitchGoal = g.pitch === c0.pitch ? null : g.pitch; }
+    return true;
+  }
+  // #2306: a phone's look after the hero `id` has walked (asked at once after `setState`, while the figure still stands where it set out). The camera moves only if it must: the hero is to end well inside `rect`
+  // with the ground ahead of the walk showing, and then the two are brought to the middle of it, the zoom as it is. It is left alone while a finger is on the map, and by a player who has moved the map themselves
+  // (since their last tap on it, or the last look) so far that the hero was off it. A finger that lands while it is on its way stops it. False where it cannot be judged: the caller looks at the hero as before.
+  #keepUp(id, rect) {
+    const a = this.actors.get(id); if (!a || !this.C || !rect) return false;
+    if (this.fingers?.size) return true;
+    const c = this.cam, end = restOf(a), was = a.was ?? end, b = this.#body(a), lift = a.lift ?? 0;
+    const at = (p) => ({ x: p.x, y: p.y + lift, z: p.z, up: b.h, pad: this.#fingerR(this.C, p.x, p.y + lift, p.z, b.r) });
+    const project = (cam, x, y, z) => this.#project(this.#camera(cam), x, y, z);
+    const screen = (cam, o) => { const f = project(cam, o.x, o.y, o.z), h = project(cam, o.x, o.y + o.up, o.z); return f && h ? { x: f.x, y: f.y, head: h, r: o.pad } : null; };
+    const to = { x: c.goal?.x ?? c.x, y: c.goal?.y ?? c.y, z: c.goal?.z ?? c.z, dist: c.distGoal ?? c.dist, yaw: c.yaw, pitch: c.pitchGoal ?? c.pitch };       // where the camera is going, or stands
+    const hero = at(end), dx = end.x - was.x, dz = end.z - was.z, far = Math.hypot(dx, dz), k = AHEAD_FT * UNIT / (far || 1);
+    const ahead = far > 0.1 ? at({ x: end.x + dx * k, y: end.y, z: end.z + dz * k }) : null;
+    let got = null;
+    try {
+      if (this.hand > Math.max(this.handAt, this.tapHand ?? 0) && !bodyInView(screen(c, at(was)), rect)) return true;       // looking elsewhere
+      if (bodyInView(screen(to, hero), wellInside(rect)) && (!ahead || pointInView(project(to, ahead.x, ahead.y, ahead.z), rect))) return true;
+      got = fitCamera({ project, cam: { x: hero.x, y: end.y, z: hero.z, dist: to.dist, yaw: to.yaw, pitch: to.pitch }, bodies: ahead ? [hero, ahead] : [hero], rect, centre: true, zoom: false });
+    } finally { this.#camera(); }
+    if (!got) return false;
+    this.handAt = this.hand; this.look = { x: got.cam.x, z: got.cam.z }; c.distGoal = null;
+    c.goal = this.walkGoal = { x: got.cam.x, y: got.cam.y, z: got.cam.z };
     return true;
   }
   // A tap the menu's dimmed map took on the canvas's behalf (#793): x and y are the page's (client) coordinates; it goes where a tap on the canvas would.
@@ -2252,13 +2282,14 @@ export class ThreeRenderer {
     return first ? { id: first, hex: this.state.entities[first].pos, along } : lifted ? { hidden: true, hex: lifted, id: null, along } : null;
   }
   #input() {
-    const el = this.canvas, pts = new Map(), c = this.cam, ac = new AbortController(), on = { signal: ac.signal };
+    const el = this.canvas, pts = (this.fingers = new Map()), c = this.cam, ac = new AbortController(), on = { signal: ac.signal };
     this.off = () => ac.abort();
     let moved = 0, downAt = 0, two = null, tilted = false, stroke = false, press = 0, pressed = false, labelled = false;
     const xy = (e) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     el.addEventListener('contextmenu', (e) => e.preventDefault(), on);
     el.addEventListener('pointerdown', (e) => {
       el.setPointerCapture(e.pointerId); pts.set(e.pointerId, xy(e));
+      if (this.walkGoal && c.goal === this.walkGoal) c.goal = null;       // #2306: the look after a walk stops under a finger
       if (pts.size === 1) { moved = 0; downAt = e.timeStamp; pressed = false; tilted = false; stroke = !!this.onDrag?.down(...xy(e), e); }
       else if (stroke) { stroke = false; moved = 99; this.onDrag.cancel(); }
       two = null;
@@ -2302,6 +2333,7 @@ export class ThreeRenderer {
       if (stroke) { stroke = false; if (e.type === 'pointerup') this.onDrag.end(); else this.onDrag.cancel(); return; }
       if (p && e.type === 'pointerup' && !pts.size && moved < 8 && e.timeStamp - downAt < 600 && e.button !== 2) {
         if (this.onPoint) { this.onPoint(p[0], p[1]); return; }
+        this.tapHand = this.hand;       // #2306: a tap on the map: the player is done looking about
         this.#tapped(p, e.pointerType);       // #1820: a tap that met nothing is reported as that, so the app can say so
       }
     };
