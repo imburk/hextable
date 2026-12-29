@@ -990,7 +990,7 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       }
       // `leap: feet` (#2295, Chromatic Orb): when two or more of the hit's damage dice match, the same attack is made at a different creature within that many feet of the target, at most as many times as the slot's level,
       // never twice at one creature (engine/hitspells.js `leap`; the caster's player is asked which). A spell attack of a spell, its `onHit` starting with damage.
-      if (step.leap !== undefined && !(isInt(step.leap) && step.leap >= 5 && step.leap <= 120 && step.leap % 5 === 0 && step.kind === 'spell' && !inMonster && Array.isArray(step.onHit) && step.onHit[0] && 'damage' in step.onHit[0])) say('`leap` is feet from the target (a multiple of 5, from 5 to 120), on a spell attack of a spell whose `onHit` begins with damage');
+      if (step.leap !== undefined && !(isInt(step.leap) && step.leap >= 5 && step.leap <= 60 && step.leap % 5 === 0 && step.kind === 'spell' && !inMonster && Array.isArray(step.onHit) && step.onHit[0] && 'damage' in step.onHit[0])) say('`leap` is feet from the target (a multiple of 5, from 5 to 60), on a spell attack of a spell whose `onHit` begins with damage');
     }
     if (kind === 'save') {
       if (!ABILITIES.includes(step.save)) say(`save uses unknown ability "${step.save}"`);
@@ -4785,7 +4785,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   // steps and modifiers
   'step.failedBy': [1, 10], 'step.failedByLess': [1, 10], 'step.bonus': [-10, 40], 'step.dc': [1, 50], 'step.dispel': [0, 9], 'step.revive': [1, 2], 'step.within': [1, 500], 'step.allies': [5, 60], 'step.feet': [5, 240], 'step.around': [5, 30], 'step.escape': [1, 40], 'step.holds': [1, 20], 'step.times': [1, 10], 'step.atLeast': [1, 100], 'step.move': [5, 120], 'step.fall': [1, 100], 'step.teleport': [5, 1000], 'step.cut': [5, 10], 'step.cr': [0, 4, 8],
   'modifier.value': [-40, 40], 'modifier.within': [5, 120], 'modifier.atLeast': [1, 20], 'speedModifier.value': [-120, 300], 'senseModifier.value': [5, 240], 'modifier.uses': [1, 1], 'value.perLevel': [1, 10], 'value.min': [0, 20], 'value.prof': [1, 4], 'value.base': [1, 26], 'byLevel.#': [-40, 40],
-  'ends.dc': [1, 50], 'ends.tally': [2, 5], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'drift.feet': [5, 50], 'zone.side': [5, 30], 'wane.height': [5, 100], 'wane.dice': [1, 3], 'phases.from': [2, 10], 'bolts.count': [1, 12], 'phases.to': [2, 10], 'ring.size': [10, 50], 'ring.height': [5, 50], 'again.move': [5, 120], 'again.range': [5, 1200], 'beside.feet': [5, 30], 'slot.hours': [1, 8], 'slot.size': [5, 40],
+  'ends.dc': [1, 50], 'step.leap': [5, 60], 'ends.tally': [2, 5], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'drift.feet': [5, 50], 'zone.side': [5, 30], 'wane.height': [5, 100], 'wane.dice': [1, 3], 'phases.from': [2, 10], 'bolts.count': [1, 12], 'phases.to': [2, 10], 'ring.size': [10, 50], 'ring.height': [5, 50], 'again.move': [5, 120], 'again.range': [5, 1200], 'beside.feet': [5, 30], 'slot.hours': [1, 8], 'slot.size': [5, 40],
   // items, feats, objects, weapons, armour
   'items.bonus': [1, 3], 'charges.max': [1, 50], 'activate.cost': [1, 20], 'activate.dc': [5, 30], 'activate.level': [1, 9], 'activate.upTo': [1, 9],
   'increase.max': [20, 30], 'increase.points': [1, 2], 'prerequisite.level': [1, 20], 'proficiencies.n': [1, 5], 'spellPick.cantrips': [0, 4], 'spellPick.level1': [0, 2],

@@ -171,7 +171,8 @@ test("Subtle Spell with a costly Material component can still be Counterspelled;
     const s = caster({ ...sorc(15, ["subtle", "quickened"]), spells: ["fire-bolt", "chromatic-orb", "counterspell"] });
     const foe = s.entities.foe = makeEntity(derive({ ...sorc(15), name: "Foe", spells: ["counterspell"] }).record, { id: "foe", kind: "npc", side: "foe", pos: { q: -2, r: 0, z: 0 } });
     foe.reactions = { counterspell: "always" };
-    const r = ok(apply(s, { type: "cast", actor: "hero", spell, target: "m1", metamagic: ["subtle"], ...extra }, DM));
+    let r = ok(apply(s, { type: "cast", actor: "hero", spell, target: "m1", metamagic: ["subtle"], ...extra }, DM));
+    if (s.pending) r = ok(apply(s, { type: "react", prompt: s.pending.n, take: null }, DM));      // the orb may stop to ask where it leaps (#2295); the answered run has every event
     return r.events.some((x) => x.type === "reaction" && x.id === "foe" && x.reaction === "counterspell");
   };
   assert.equal(tryCast("chromatic-orb", { slot: 1, choice: "fire" }), true, "the diamond is still there to see");
