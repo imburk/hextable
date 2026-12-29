@@ -143,6 +143,7 @@ const REGISTRY = {
   markets: ['markets'],       // #2134
   travel: ['travel'],       // #2153
   joinchar: ['joinchar'],       // #2262: join with a character, and the DM's review
+  carry: ['carry'],       // #2311: a character's own homebrew, added in My characters
   setaside: ['setaside'],       // #2272: a hero set aside from the screen, a DM and a phone player
 };
 
