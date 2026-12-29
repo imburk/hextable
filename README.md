@@ -33,7 +33,7 @@ It runs on a computer, a tablet and a phone.
 
 Hextable has not yet been played through with a real group, and most of it has only been tried on a computer, not on many phones. Be ready to help it along:
 
-- **Many spells need the DM.** <!-- count:spells.notAuto -->251<!-- /count --> of the <!-- count:spells -->339<!-- /count --> spells need the DM to finish the job or to apply them, for example illusions, information spells and many summoning spells. Some monster abilities, legendary actions and spells among them, are the DM's too.
+- **Many spells need the DM.** <!-- count:spells.notAuto -->249<!-- /count --> of the <!-- count:spells -->339<!-- /count --> spells need the DM to finish the job or to apply them, for example illusions, information spells and many summoning spells. Some monster abilities, legendary actions and spells among them, are the DM's too.
 - **No homebrew builder screen.** A homebrew pack is a file that you write and load.
 - **Some class features** (<!-- count:features.manual -->56<!-- /count --> of <!-- count:features -->268<!-- /count -->) are left to the DM, and some need a choice in the moment that the game cannot ask for yet (Cutting Words, Empowered Spell).
 - **Backgrounds are only partly built.** The build screen uses them for ability scores, but does not fill in or check their skills, tool or feat. Some species traits are the DM's.
