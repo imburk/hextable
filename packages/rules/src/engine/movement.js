@@ -15,7 +15,7 @@ import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail
 import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, sentLanding, barredWay, keepUpWhy, perilAlong, lookAround, flownWay, moveOptions, SHORTCUTS, columnCache, footingCeiling, standing, STRANDED, knownTo, roomAt, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes, overUnder } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
-import { effectsOf, endEffect, movedSave } from '../durations.js';
+import { effectsOf, endEffect, movedSave, standBar } from '../durations.js';
 import { partRefusal } from './attacks.js';
 import { goesOff } from './glyphs.js';
 import { offTargets } from './objectsteps.js';
@@ -281,7 +281,7 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
   const flush = () => { if (seg.length) { ev.push({ type: 'moved', id: e.id, path: seg, ...tagged() }); if (rider) ev.push({ type: 'moved', id: rider.id, path: seg.map((h) => ({ ...h })), ...tagged() }); } seg = []; };
   if (notice(s, e, ev, flush)) return null;
   // #2098: out of a fight a Prone creature that walks stands up first (no movement is counted to pay for it); in a fight it stands by `stand` or at the start of its turn.
-  if (!fighting && e.cond.prone && up(e) && route(reach, tk).length) { delete e.cond.prone; ev.push({ type: 'stood', id: e.id, free: true }); }      // `free`: no movement was counted, so the log does not say half their Speed (#2105)
+  if (!fighting && e.cond.prone && up(e) && !standBar(s, e) && route(reach, tk).length) { delete e.cond.prone; ev.push({ type: 'stood', id: e.id, free: true }); }      // `free`: no movement was counted, so the log does not say half their Speed (#2105)
   const range = Math.max(ENGAGE_RANGE, Math.floor((s.settings.engageRange ?? 10) / FT));
   // Movement is spent as the route goes. On squares it is what was left at the start less the
   // route's cost so far, one subtraction, so fractions of a foot never pile up; on hexes, step by
@@ -1303,6 +1303,8 @@ export const handlers = {
     const e = ent(s, a.actor); control(s, e, ctx);
     up(e) || fail(`${e.name} is down.`);
     e.cond.prone || fail(`${e.name} is not Prone.`);
+    const held = standBar(s, e);
+    held && fail(`${e.name} can't stand up while ${held.name} lasts.`);
     // A controlled mount knocked Prone (or mounted Prone) in its rider's turn stands from its own movement (fix round 2).
     if (s.encounter && inFight(s, e.id) && steering(s, e) && current(s) !== e.id) {
       const bud = turnBudget(s, e) || fail(`${e.name} acts on ${steering(s, e).name}'s turn.`);

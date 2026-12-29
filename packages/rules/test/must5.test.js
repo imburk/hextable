@@ -228,3 +228,38 @@ test("Chromatic Orb: the leap makes the caster save against the new creature's S
   }
   assert.fail("no seed found");
 });
+
+test("Hideous Laughter: damage brings the save again with Advantage, and the target can't stand up by itself", () => {
+  const s = field(5, "hideous-laughter", "magic-missile"), a = spawn(s, -9, 0);
+  assert.equal(SPELLS["hideous-laughter"].def.tier, "auto");
+  sink(a, "wis");
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "hideous-laughter", target: a.id }, DM));
+  turnOf(s, a.id);
+  assert.ok(a.cond.prone, "its own turn does not stand it up");
+  const refused = apply(s, { type: "stand", actor: a.id }, DM);
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /Hideous Laughter/);
+  ok(apply(s, { type: "endTurn", actor: a.id }, DM));
+  turnOf(s, "wizard");
+  const hurt = ok(apply(s, { type: "cast", actor: "wizard", spell: "magic-missile", target: a.id }, DM)).events.filter((e) => e.type === "save" && e.id === a.id);
+  assert.ok(hurt.length >= 1, "a save on damage");
+  assert.equal(hurt[0].mode, "adv");
+  assert.ok(a.cond.prone && a.cond.incapacitated, "a failure changes nothing");
+  turnOf(s, a.id);
+  ok(apply(s, { type: "endTurn", actor: a.id }, DM));
+  turnOf(s, "wizard");
+  lift(a, "wis");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "magic-missile", target: a.id }, DM));
+  assert.equal(a.cond.incapacitated, undefined);
+  assert.equal(fxOf(s, "hideous-laughter"), undefined, "the success on damage ends the spell");
+});
+
+test("Hideous Laughter: the fight ending does not stand the target up while the spell lasts", () => {
+  const s = field(5, "hideous-laughter"), a = spawn(s, -9, 0);
+  sink(a, "wis");
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "hideous-laughter", target: a.id }, DM));
+  ok(apply(s, { type: "endEncounter" }, DM));
+  assert.ok(a.cond.prone, "still down");
+});

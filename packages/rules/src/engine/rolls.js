@@ -9,7 +9,7 @@ import { d20Faces, die, faceSum, negate, roll } from '../rng.js';
 import { ABILITIES, COMMANDS, DAMAGE_TYPES, OUTSIDERS, SKILLS, STEPS } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { walk as walkSteps, whileKid } from '../effects.js';
-import { concentrationLost, effectsOf, endEffect, endPart, ON, savedBy, sourceDied, startEffect, turnKey, useUp } from '../durations.js';
+import { concentrationLost, effectsOf, endEffect, endPart, ON, savedBy, sourceDied, standBar, startEffect, turnKey, useUp } from '../durations.js';
 import { apart, FT, submerged, under } from '../space.js';
 import { canSee, COVER, coverOf, sees } from '../sight.js';
 import { canReact, INSPIRATION, instruction, reactionsOf, RESISTANCE } from '../reactions.js';
@@ -369,7 +369,7 @@ export function heal(s, t, amount, ev, r = null, f = null, byDM = false) {
   }
   // In a fight a revived creature stays Prone until its turn, when standing costs half its Speed.
   // Outside one, movement isn't budgeted, so it simply gets up.
-  if (t.cond.prone && !inFight(s, t.id)) { delete t.cond.prone; ev.push({ type: 'stood', id: t.id }); }
+  if (t.cond.prone && !inFight(s, t.id) && !standBar(s, t)) { delete t.cond.prone; ev.push({ type: 'stood', id: t.id }); }
   if (f) spellHealed(s, t, t.hp - was, f, ev);
 }
 
@@ -683,6 +683,7 @@ const whileOwn = (step) => typeof step.whileCond === 'string';
 
 // `noActions` (#2295, Stinking Cloud): the part bars its creature's action and Bonus Action for as long as it lasts (durations.js `actBar`). A turn already under way loses what is left of them.
 function barring(s, t, step) {
+  if (step?.noStand === true) return { noStand: true };
   if (step?.noActions !== true) return {};
   if (current(s) === t.id && s.encounter.budget) Object.assign(s.encounter.budget, { action: 0, bonus: 0, extraUsed: true });
   return { noActions: true };

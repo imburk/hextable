@@ -4574,3 +4574,10 @@ SRD 5.2.1, "Dancing Lights". State version 41 (a lasting effect may hold `lamps`
 - **#2300.** The tap on the dimmed map that closes the sheet is not passed to the map for this aim (`app.js` `passTap`; other aims keep #793). The orb (4 ft up) and the form are larger, over a gold ring on the space, and hang toward the edge of a space a creature shares (`three-build.js` `lampOrb`, `lampShared`). While no light is picked up, a tap on a drawn orb picks it, unless the space tapped holds a light of its own (`orbTap`). Smoke: `scripts/smoke/lights.mjs`, with `cast-aims`.
 - When the map in play changes, the spell ends ("the party moved on").
 
+
+## Build notes: #2295, Hideous Laughter
+
+SRD 5.2.1 (`srd52-flow.txt`): the save again at the end of each of its turns and each time it takes damage, with Advantage on the second; it can't end Prone on itself.
+
+- **`ends.damaged: "advantage"`** on a turn-boundary repeated save: `durations.js` `damaged` rolls it too, with Advantage; `whole` ends every part on that creature.
+- **`noStand: true`** on a Prone step of a spell: the part carries it (`durations.js` `standBar`). `stand` refuses, and the places a creature gets up by itself (the start of its turn, a mount's, a walk or a heal out of a fight, the end of a fight) leave it down. The DM may still take Prone off.
