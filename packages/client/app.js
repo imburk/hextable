@@ -3970,21 +3970,17 @@ const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), c
 const openPanel = (id) => D.open(id);
 // #2293: DM tools opened with something waiting shows the waiting rows, not the place it was left at. Run a frame after the next, so that it comes after the adventure's own
 // scroll to the party's place (adventurepanel.js, on the box appearing). Not when the open asked for something in the page (its focus is there).
-// #2316: with nothing waiting it opens at the top. That is done in a microtask: after the drawer has put back the scroll it kept (drawer.js `rescroll`), and before anything
-// that asks for a place (a section's bar, the adventure's party place), each of which comes a frame later and so still wins.
 let dmShown = false;
-const dmScroller = (from) => { let box = from.parentElement; while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement; return box; };
 function showWaiting() {
   const on = D.isOpen && D.tab === 'dm';
   if (on === dmShown) return;
   dmShown = on;
-  if (!on) return;
-  if ($('dm-badge').hidden) { queueMicrotask(() => { const box = dmScroller($('dm-table')); if (box) box.scrollTop = 0; }); return; }
+  if (!on || $('dm-badge').hidden) return;
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const panel = $('dm-table').closest('[data-flat]');
     if (!panel || panel.contains(document.activeElement)) return;
     const row = document.querySelector('#dm-table .rc-offer, #dm-table .offer, #dm-table .so-row, #dm-table .req:not(.nochar), #dm-rewards:not([hidden])') ?? $('dm-waiting-li');
-    const box = dmScroller(row);
+    let box = row.parentElement; while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
     if (!box) return;
     const r = row.getBoundingClientRect(), b = box.getBoundingClientRect();
     box.scrollTop += r.top + r.height / 2 - (b.top + b.height / 2);
