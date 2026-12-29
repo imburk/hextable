@@ -835,3 +835,6 @@ body.in-scene:not(.drawer-pretable) #scene { padding-bottom: calc(max(16px, var(
 .host-card .host-offer { flex-wrap: wrap; justify-content: flex-start; padding: 6px 0; }
 .host-card .host-offer > span { flex: 1 1 100%; overflow-wrap: anywhere; }
 .host-card .host-offer > button { flex: 1 1 8em; min-height: 48px; }
+/* A request to copy a spell (#2293): Allow is the card's prominent button, Dismiss a plain one (todo.css makes Dismiss gold for every other card). */
+.todo-card .sp-copy .sp-answer button.primary { background: var(--accent); color: var(--accent-ink, #111); border-color: var(--accent); font-weight: 700; }
+.todo-card:has(.sp-copy) .todo-foot .todo-done { background: var(--panel-2); color: var(--ink); font-weight: 400; }
