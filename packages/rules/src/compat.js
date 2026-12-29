@@ -89,14 +89,16 @@ const entryOf = (kind, id) => {
 
 // ---------- the homebrew a file carries ----------
 const PARK_KIND = { spells: 'spell', items: 'item', weapons: 'weapon', armour: 'armour', feats: 'feat', subclasses: 'subclass', species: 'species', companions: 'companion' };
-// The homebrew ids an entry names, itself aside. Its text and name are words, not ids.
+// The homebrew ids an entry names, itself aside. Its text and name are words, not ids, and what it defines inside (a feature, an option, a lineage) is part of it
+// and no other piece, however it is named again. A `feat` is always another entry: an option has the id of the feat it offers.
 function namesIn(entry) {
-  const out = new Set(), stack = Object.entries(entry).filter(([k]) => k !== 'id');
+  const named = new Set(), defined = new Set(), feats = new Set(), stack = Object.entries(entry).filter(([k]) => k !== 'id');
   while (stack.length) {
     const [k, v] = stack.pop();
-    if (typeof v === 'string') { if (isHb(v) && !['text', 'name', 'manual', 'source'].includes(k)) out.add(v); }
+    if (typeof v === 'string') { if (isHb(v) && !['text', 'name', 'manual', 'source'].includes(k)) (k === 'id' ? defined : k === 'feat' ? feats : named).add(v); }
     else if (v !== null && typeof v === 'object') for (const [j, x] of Object.entries(v)) stack.push([Array.isArray(v) ? k : j, x]);
   }
+  const out = new Set([...[...named].filter((id) => !defined.has(id)), ...feats]);
   out.delete(entry.id);
   return [...out];
 }

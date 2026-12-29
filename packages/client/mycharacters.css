@@ -18,3 +18,8 @@
 .panel.qb.over-lobby { z-index: 12; }
 #lobby-card { max-height: calc(100dvh - 32px); overflow-y: auto; }
 #fgi-bring { z-index: 12; }      /* the Bring a character review opens over My characters (z-index 11) */
+.mc h3 { font-size: 15px; margin: 14px 0 4px; }
+.mc-piece { display: flex; gap: 8px; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; min-width: 0; overflow-wrap: anywhere; }
+.mc-piece > span { min-width: 0; } .mc-piece small { display: block; } .mc-piece > button { min-height: 44px; min-width: 88px; flex: 0 0 auto; }
+#mc-pack-choose { min-height: 44px; }
+#mc-msg.mc-pinned { position: sticky; bottom: 0; background: var(--panel-2); padding: 8px; }
