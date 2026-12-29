@@ -4953,7 +4953,7 @@ function soloBusy(key) {
     const copy = newCopyKey(), got = await claimWriter(copy.slice('hextable.'.length));
     if (!got.ok) { $('solo-busy-msg').textContent = 'That copy could not be made. Try again.'; return; }
     soloClaim?.release(); soloClaim = { ...got, key: copy }; setWindowSoloKey(copy); box.hidden = true; $('lobby').hidden = true;
-    start(localTransport({ saveKey: copy, copyOf: key, grid: TC.lobbyGrid(), party: MC.party().party ?? undefined }), TC.lobbyChoice());
+    start(localTransport({ saveKey: copy, copyOf: key, grid: TC.lobbyGrid(), party: MC.party().party ?? undefined }));
   };
   $('solo-busy-close').onclick = () => { box.hidden = true; };
   $('solo-busy-read').focus?.({ preventScroll: true });
@@ -5104,7 +5104,7 @@ $('lobby-join-mine').onclick = (ev) => {
 };
 $('lobby-code').addEventListener('input', () => disarm($('lobby-join')));       // another code is another question
 $('lobby-code').onkeydown = (ev) => { if (ev.key === 'Enter' && !ev.repeat) { ev.preventDefault(); $('lobby-join').click(); } };      // #2227: Enter joins; a held seat is asked about first, as with the button
-$('lobby-solo').onclick = async () => { if (mapRefused(false)) return; const key = await soloGuard(); if (!key) return; if (hasSoloGame(key)) { $('lobby').hidden = true; start(localTransport({ grid: TC.lobbyGrid(), saveKey: key }), TC.lobbyChoice()); } else newSolo(key); };
+$('lobby-solo').onclick = async () => { const key = await soloGuard(); if (!key) return; if (hasSoloGame(key)) { $('lobby').hidden = true; start(localTransport({ grid: TC.lobbyGrid(), saveKey: key })); } else if (!mapRefused(false)) newSolo(key); };       // Continue goes on with the saved game as it is: the starting map is a new game's (#2304)
 // #2109: an invite link (hostcard.js) fills Join's box; the person still says who they are and presses Join, and the DM still lets them in. An address with no code we can read says so and fills nothing.
 function openInvite({ code }) {
   const own = savedSession(), last = own ?? lastSession(), back = !!code && last?.code === code, held = code ? heldSeat(own, last, code) : null;

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // #2304: the map made under Make a map, offered when a game starts. It is read from the workshop's save, comes without play record, and says why when it cannot go.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -78,4 +79,13 @@ test('pictures under the map are put up at the table and the map names them ther
   assert.deepEqual(out.map.levels.map((l) => l.image?.asset), ['table111', 'table111', undefined]);
   assert.equal(out.lost, 1);
   assert.equal(map.levels[0].image.asset, 'aaaaaaaa', 'the map given is not written to');
+});
+
+// Found while #2304 was built: the map chosen for the last new game stayed chosen, and Continue loaded it over the saved game.
+test('Continue, and a copy of a saved game, never load a starting map over it', () => {
+  const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const solo = app.split('\n').find((l) => l.startsWith("$('lobby-solo').onclick")), copy = app.split('\n').find((l) => l.includes('copyOf: key'));
+  assert.ok(solo && copy);
+  for (const line of [solo, copy]) assert.doesNotMatch(line, /lobbyChoice/);
+  assert.match(solo, /else if \(!mapRefused\(false\)\) newSolo\(key\)/, 'a new game still asks about the chosen map');
 });
