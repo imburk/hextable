@@ -148,3 +148,54 @@ test('app.js: received() hands the update on first, and a pop-out\'s action goes
   assert.match(popAct, /T\.ask\(action, \(\) => \{ went = act\(action\); \}\)/);
   assert.doesNotMatch(popAct, /T\.send\(/);
 });
+
+// #2317: the main window was closed, not reloaded, so the new one has a new channel id.
+// A window whose page can be taken away: its channels are closed, as the browser closes them.
+function dying(bus) {
+  const win = fakeWin(bus), mine = [];
+  win.BroadcastChannel = class extends win.bus.BC { constructor(name) { super(name); mine.push(this); } };
+  win.gone = () => { win.on.pagehide(); for (const c of mine) c.close(); };
+  return win;
+}
+test('a main window opened again in the same seat wakes the pop-outs left behind, and opens no second one', () => {
+  const win = dying(), o = owner(win);
+  o.open('turns'); o.update(YOU, newGame(5), []);
+  const pop = popFor(win, win.opened[0][0]);
+  win.gone();
+  const next = fakeWin(win.bus), told = [], again = owner(next, { told: (w) => told.push(w) });
+  again.update(YOU, newGame(5), [], true);
+  assert.equal(pop.seen.state.length, 2, 'woken by the first view of the seat');
+  assert.equal(again.has('turns'), true);
+  assert.equal(again.open('turns'), false);
+  assert.deepEqual(next.opened, []);
+  assert.deepEqual(told, [OPEN_ALREADY]);
+  again.update(YOU, newGame(5), [{ type: 'note' }]);
+  assert.deepEqual(pop.seen.events.at(-1), [{ type: 'note' }]);
+});
+
+test('a pop-out that noticed late asks for its seat; another seat\'s window is never followed', () => {
+  const win = dying(), o = owner(win);
+  o.open('turns'); o.update(YOU, newGame(5), []);
+  const pop = popFor(win, win.opened[0][0]);
+  const player = owner(fakeWin(win.bus));
+  const next = owner(fakeWin(win.bus));
+  next.update(YOU, newGame(5), []);       // said while the pop-out still had its owner: not followed
+  assert.equal(next.has('turns'), false);
+  win.gone();
+  player.update({ role: 'player', userId: 'u2', name: 'Pip' }, newGame(5), []);
+  pop.end.tick();
+  assert.equal(player.has('turns'), false);
+  assert.equal(next.has('turns'), true, 'its own seat answered the question');
+  assert.equal(pop.seen.state.length, 2);
+});
+
+test('a pop-out of a table left for good is not woken', () => {
+  const win = dying(), o = owner(win);
+  o.open('turns'); o.update(YOU, newGame(5), []);
+  const pop = popFor(win, win.opened[0][0]);
+  o.leave();
+  const again = owner(fakeWin(win.bus));
+  again.update(YOU, newGame(5), []);
+  pop.end.tick();
+  assert.equal(again.has('turns'), false);
+});
