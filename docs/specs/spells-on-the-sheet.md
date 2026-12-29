@@ -881,6 +881,7 @@ others. From a Spell Scroll ("Copying a Scroll into a Spellbook"): an Intelligen
 - **The answer is said to the player** (#2299): at a hosted table, the asking player gets a toast with the engine's `respell` words when the copy is allowed,
   refused or fails at the scroll check (`spellpicks.js`, `copyAnswers`); not for a request they took back, and nobody else.
 - A level-up sent without a copied spell (a build sheet opened before the copy) keeps it. The DM's correction is as before: it may add a copied spell itself, or take one out.
+- **Scrolls held** (#2302): in "Copy a spell into the book" the spells the Wizard holds a Spell Scroll of are marked and listed first; picking one ticks the scroll.
 
 ## Risks
 

@@ -1,7 +1,7 @@
 // The send-off (issue #2283; docs/specs/portable-characters.md, stage P9): a player takes their character home. The table server makes the file (`take`, and the DM's
 // ticks `takeResult`: packages/server/README.md, "Taking a character home"); this draws what it says, keeps the file on the player's device and then leaves or stays. It decides
 // no rule. Names are only ever set as text. The top half is pure, so a test can run it; `initSendOff` draws.
-import { fileName, loadList, parseFile, saveList, addFile, removeFile } from './mycharacters.js';
+import { fileName, parseFile, changeList, listChanged, addFile, removeFile } from './mycharacters.js';
 
 const COINS = ['pp', 'gp', 'ep', 'sp', 'cp'];
 export const coinWords = (coins) => COINS.filter((k) => coins?.[k]).map((k) => `${coins[k].toLocaleString('en')} ${k.toUpperCase()}`).join(', ') || 'none';
@@ -22,12 +22,13 @@ export function takeLines(take) {
 export function keepFile(text, storage) {
   const r = parseFile(text);
   if (!r.ok) return r.problems[0];
-  const list = loadList(storage).list, had = list.find((f) => f.cid === r.file.cid);
-  if (had?.blocks?.some((b, i) => b.sig !== r.file.blocks[i]?.sig)) return 'This device has another record of this character, which is kept. Save this one as a file.';
-  const added = addFile(removeFile(list, r.file.cid).list, r.file);
-  if (!added.ok) return added.error;
-  const saved = saveList(added.list, storage);
-  return saved.ok ? '' : saved.error;
+  const kept = changeList((list) => {
+    const had = list.find((f) => f.cid === r.file.cid);
+    if (had?.blocks?.some((b, i) => b.sig !== r.file.blocks[i]?.sig)) return { ok: false, error: 'This device has another record of this character, which is kept. Save this one as a file.' };
+    return addFile(removeFile(list, r.file.cid).list, r.file);
+  }, storage);
+  if (kept.ok) listChanged();
+  return kept.ok ? '' : kept.error;
 }
 
 const el = (tag, props = {}, ...kids) => {
