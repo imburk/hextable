@@ -4906,6 +4906,7 @@ const MC = initMyCharacters({ twoTap, toast, hostModule: (pick) => hostWithModul
 function newSolo(key = windowSoloKey()) {
   const { party, problems } = MC.party();
   if (!party) { SS.open('setup'); $('lobby-party').open = true; $('lobby-msg').textContent = `The party is not ready. ${problems[0]}`; return false; }
+  prefs.del(`hextable.savemodule:solo:${key}`);       // a new game: the last one's Save as module form is not its own (adventureexport.js)
   $('lobby').hidden = true; start(localTransport({ grid: TC.lobbyGrid(), party, saveKey: key }), TC.lobbyChoice());
   return true;
 }
@@ -4951,7 +4952,7 @@ async function workshop(map = null) {
     if (!got.ok) { $('map-msg').textContent = 'The map you are making is open in another window.'; return; }
     soloClaim = { ...got, key: WORKSHOP_KEY };
   }
-  if (map) forgetSolo(WORKSHOP_KEY);
+  if (map) { forgetSolo(WORKSHOP_KEY); prefs.del(`hextable.savemodule:solo:${WORKSHOP_KEY}`); }
   $('lobby').hidden = true; start(localTransport({ saveKey: WORKSHOP_KEY, grid: map?.grid }), map && { type: 'loadMap', map });
 }
 function leaveWorkshop() { T?.flushSaves?.(); reallyLeave(); $('lobby-msg').textContent = ''; $('start-map').focus({ preventScroll: true }); }
@@ -5045,7 +5046,7 @@ async function millGo(go) {
   try { await go(still); say(''); } catch (err) { say(String(err?.message ?? err)); }
   millBusy = false; $('lobby-mill').disabled = $('lobby-try').disabled = $('host-mill').disabled = false;
 }
-const playMill = () => millGo(async (still) => { const key = await soloGuard(); if (!key || !still()) return; if (!(await soloMill({ still })) || !still()) return; $('lobby').hidden = true; start(localTransport({ saveKey: key })); });
+const playMill = () => millGo(async (still) => { const key = await soloGuard(); if (!key || !still()) return; if (!(await soloMill({ still })) || !still()) return; prefs.del(`hextable.savemodule:solo:${key}`); $('lobby').hidden = true; start(localTransport({ saveKey: key })); });
 const tapMill = (ev) => (hasSoloGame(windowSoloKey()) ? twoTap(ev.currentTarget, 'Tap again to replace the saved game', '', playMill) : playMill());
 $('lobby-mill').onclick = tapMill;
 $('lobby-try').onclick = (ev) => (millAt() ? tapMill(ev) : $('lobby-solo').click());       // #2118: the front page's one tap; a build without the mill starts (or goes on with) an ordinary solo game

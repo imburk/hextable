@@ -4,16 +4,19 @@
 //                                       Pure: no page, no files. The pictures' lines are filled in by `buildModule`.
 //   buildModule(state, meta, opts)      the whole file: the pictures read, the hashes written, the module checked as any module is
 //                                       and begun once in a game that is thrown away: { ok, bytes, filename, ... } | { ok: false, problems }
-//   openSaveModule(ctx)                 the short form on the DM's screen, and the download. A player is never offered it.
+//   formFrom(state, copy, kept)         what the form is filled with on opening: the last save of this table, else the module it started from
+//   openSaveModule(ctx)                 the form on the DM's screen (what goes in and stays out, the fields), and the download. A player is never offered it.
 //
 // What goes in: the map in play (its edits, without `seen` or any other record of play), every handout (not shown to anybody), the
-// scene there is with its people, the hidden creatures as encounters by the region they stand in, the table's settings, the clock
-// (the light is the map's own) and the DM's read-aloud and notes. Nothing else: no characters, no parked places, no history.
+// scene there is with its people, the living foes as encounters by the region they stand in (hidden ones always, the others when
+// `opts.bring` is not false), the markets, stores and loot packages of the table, the table's settings, the clock (the light is the
+// map's own) and the DM's read-aloud and notes. Nothing else: no characters, no parked places, no atlas, no history.
 // What the module cannot hold is said in `left`, never dropped quietly.
-import { ADVENTURE_FORMAT, ADVENTURE_V, lintAdventure, pictureType, refusal, startAdventure } from './shared/adventure.js';
+import { ADVENTURE_FORMAT, ADVENTURE_V, itemOf, lintAdventure, pictureType, refusal, startAdventure } from './shared/adventure.js';
 import { CONTENT } from './shared/content/index.js';
-import { SETTINGS } from './shared/engine.js';
+import { SETTINGS, marketEnv } from './shared/engine.js';
 import { col } from './shared/grid.js';
+import { MARKET_FORMAT, MARKET_LIMITS, MARKET_V, lintMarket } from './shared/market.js';
 import { under } from './shared/space.js';
 
 // The fields a module's map may have, level by level: adventure.js `mapShape` refuses any other (a test builds a module from a
@@ -65,13 +68,15 @@ function mapOf(map, id, left) {
   return out;
 }
 
-// The hidden creatures as encounters, one for each region they stand in (and one for those in none), each on its own cell.
-function encountersOf(state, map, mapId, left) {
-  const groups = new Map();
-  let shown = 0, homemade = 0;
+// The living foes as encounters, one for each region they stand in (and one for those in none), each on its own cell, hidden or
+// not as it stands. `bring` false leaves those that are not hidden; one of them in a running fight stays out either way.
+function encountersOf(state, map, mapId, bring, left) {
+  const groups = new Map(), fighting = new Set((state.encounter?.order ?? []).map((o) => o.id));
+  let stay = 0, busy = 0, homemade = 0, hurt = 0;
   for (const e of Object.values(state.entities ?? {})) {
     if (e.side !== 'foe' || e.dead || e.bond || !e.pos) continue;
-    if (!e.hidden) { shown++; continue; }
+    if (!e.hidden && fighting.has(e.id)) { busy++; continue; }
+    if (!e.hidden && !bring) { stay++; continue; }
     const tpl = typeof e.tpl === 'string' && Object.hasOwn(CONTENT.monsters, e.tpl) ? CONTENT.monsters[e.tpl] : null;
     const level = under(map, e.pos)?.level;
     if (!tpl || !level) { homemade++; continue; }
@@ -81,10 +86,13 @@ function encountersOf(state, map, mapId, left) {
     const name = oneLine(e.name);
     // A name the game gave it ("Goblin Warrior 2") is left out: the game numbers them again. One the DM typed is kept.
     const given = name === tpl.name || (name.startsWith(`${tpl.name} `) && /^\d+$/.test(name.slice(tpl.name.length + 1)));
-    groups.get(key).creatures.push({ monster: e.tpl, at: { level: level.id, q: e.pos.q, r: e.pos.r }, hidden: true, ...(given ? {} : { name }) });
+    groups.get(key).creatures.push({ monster: e.tpl, at: { level: level.id, q: e.pos.q, r: e.pos.r }, hidden: !!e.hidden, ...(given ? {} : { name }) });
+    if (e.hp < e.maxHp) hurt++;
   }
-  if (shown) left.push(`${many(shown, 'creature')} the players can see ${shown === 1 ? 'is' : 'are'} not in the module: only hidden creatures are saved.`);
-  if (homemade) left.push(`${many(homemade, 'hidden creature')} with no stat block in the SRD (homebrew, summoned or typed by hand) ${homemade === 1 ? 'is' : 'are'} not in the module.`);
+  if (stay) left.push(`${many(stay, 'creature')} the players can see ${stay === 1 ? 'is' : 'are'} not in the module: you left the foes the players can see out.`);
+  if (busy) left.push(`${many(busy, 'foe')} in the fight now running ${busy === 1 ? 'is' : 'are'} not in the module.`);
+  if (homemade) left.push(`${many(homemade, 'creature')} with no stat block in the SRD (homebrew, summoned or typed by hand) ${homemade === 1 ? 'is' : 'are'} not in the module.`);
+  if (hurt) left.push(`${many(hurt, 'hurt creature')} ${hurt === 1 ? 'is' : 'are'} saved at full Hit Points.`);
   const out = [], taken = new Set();
   for (const { region, creatures } of groups.values()) {
     for (let i = 0; i * CREATURES_PER_ENCOUNTER < creatures.length; i++) {
@@ -98,6 +106,117 @@ function encountersOf(state, map, mapId, left) {
   return out;
 }
 
+// ---------- shops and loot packages (A10's `markets` and `shops`) ----------
+const unique = (base, taken) => { let id = base; for (let n = 2; taken.has(id); n++) id = `${base}-${n}`; taken.add(id); return id; };
+const blankMarket = (id, name, version = 1) => ({ format: MARKET_FORMAT, v: MARKET_V, id, name, version, lists: [], stores: [], loot: [] });
+const priceText = (p) => (typeof p === 'string' ? p : p % 100 === 0 ? `${p / 100} GP` : `${p} CP`);
+// One line, checked as the market linter checks it, in a market of its own.
+function lineFits(line, kind, env) {
+  const doc = blankMarket('one', 'One'), part = { id: 'one', name: 'One' };
+  if (kind === 'list') doc.lists = [{ ...part, lines: [line] }]; else if (kind === 'special') doc.stores = [{ ...part, special: [line] }]; else doc.loot = [{ ...part, lines: [line] }];
+  return lintMarket(doc, env).length === 0;
+}
+
+// The table's markets, each as a module's market, with every open store and loot package written back into it as it stands now:
+// over the template it was opened from, or as a new one. A store is also named in `shops`, so that it is open again; a loot package
+// waits in its market, because a module has no way to open one. What was shown, quoted or pledged is play and is not copied.
+function goodsOf(state, mapId, left) {
+  const shops = state.shops ?? [], tables = state.markets ?? [];
+  if (!shops.length && !tables.length) return { markets: [], shops: [] };
+  const env = marketEnv(), lost = { art: 0, lines: 0, soldOut: 0, stock: 0, changes: 0, keeper: 0, notes: 0, elsewhere: 0 };
+  // A picture of the table is not a market's to carry; an icon is.
+  const artOnly = (x) => { if (x.art !== undefined && !String(x.art).startsWith('icon:')) { delete x.art; lost.art++; } return x; };
+  const clean = (lines, kind) => (lines ?? []).flatMap((l) => {
+    const x = artOnly(structuredClone(l));
+    if (lineFits(x, kind, env)) return [x];
+    lost.lines++;
+    return [];
+  });
+  const marketIds = new Set(), docs = new Map();
+  for (const m of tables) {
+    const doc = blankMarket(unique(moduleId(String(m.id).split('/').pop(), 'market'), marketIds), m.name, m.version);
+    if (m.notes !== undefined) doc.notes = m.notes;
+    doc.lists = (m.lists ?? []).map((l) => ({ ...l, lines: clean(l.lines, 'list') }));
+    doc.stores = (m.stores ?? []).map((t) => ({ ...artOnly(structuredClone(t)), ...(t.special ? { special: clean(t.special, 'special') } : {}) }));
+    doc.loot = (m.loot ?? []).map((t) => ({ ...artOnly(structuredClone(t)), ...(t.lines ? { lines: clean(t.lines, 'loot') } : {}) }));
+    docs.set(m.id, doc);
+  }
+  let own = null, packages = 0;
+  const claimed = new Set(), entries = [], shopIds = new Set();
+  for (const shop of shops) {
+    const store = shop.kind === 'store', part = store ? 'stores' : 'loot';
+    const doc = docs.get(shop.from?.market) ?? (own ??= blankMarket(unique('goods', marketIds), 'Shops of this module'));
+    // A line as this shop has it now, or null when it is off the shelf or sold out.
+    const now = (l) => {
+      const o = shop.overrides?.[l.id];
+      if (o?.gone) return null;
+      const x = { ...l, ...(o?.qty !== undefined ? { qty: o.qty } : {}), ...(o?.price !== undefined && store ? { price: priceText(o.price) } : {}) };
+      if (x.qty === 0) { lost.soldOut++; return null; }
+      return x;
+    };
+    const special = clean((shop.lines ?? []).map(now).filter(Boolean), store ? 'special' : 'loot'), lists = [];
+    for (const lid of store ? shop.lists ?? [] : []) {
+      const at = doc.lists.find((l) => l.id === lid);
+      if (!at) continue;
+      const changed = at.lines.some((l) => shop.overrides?.[l.id]);
+      if (!changed || doc.lists.length >= MARKET_LIMITS.lists) { lists.push(lid); if (changed) lost.changes++; continue; }
+      // The store's own prices and stock on listed goods: a list of its own, and a counted line among its specials.
+      const copy = { id: unique(lid, new Set(doc.lists.map((l) => l.id))), name: at.name, lines: [] };
+      for (const line of at.lines) {
+        const x = now(line);
+        if (!x) continue;
+        if (x.qty !== undefined && special.length < MARKET_LIMITS.specials) { special.push(x); continue; }
+        if (x.qty !== undefined) { delete x.qty; lost.stock++; }
+        copy.lines.push(x);
+      }
+      doc.lists.push(copy);
+      lists.push(copy.id);
+    }
+    const from = shop.from?.template, over = from && !claimed.has(`${doc.id}/${part}/${from}`) ? doc[part].findIndex((t) => t.id === from) : -1;
+    const id = over >= 0 ? from : unique(moduleId(shop.name, store ? 'store' : 'loot'), new Set(doc[part].map((t) => t.id)));
+    claimed.add(`${doc.id}/${part}/${id}`);
+    const coins = Object.keys(shop.coins ?? {}).length ? { coins: { ...shop.coins } } : {};
+    const t = artOnly({ id, name: shop.name, ...(shop.blurb ? { blurb: shop.blurb } : {}), ...(shop.art ? { art: shop.art } : {}),
+      ...(store ? { lists, markup: shop.markup, buys: { ...shop.buys }, haggle: { ...shop.haggle }, special } : { lines: special, ...coins }) });
+    if (over >= 0) doc[part][over] = t; else doc[part].push(t);
+    if (store) {
+      const area = shop.at?.area, here = !!area && (state.map.areas ?? []).some((a) => a.id === area);
+      if (area && !here) lost.elsewhere++;
+      entries.push({ id: unique(id, shopIds), market: doc.id, template: id, name: shop.name, ...(here ? { at: { map: mapId, area } } : {}) });
+    } else packages++;
+    if (shop.keeper) lost.keeper++;
+    if (shop.notes) lost.notes++;
+  }
+  const markets = [];
+  for (const doc of [...docs.values(), ...(own ? [own] : [])]) {
+    // Line ids are one set across a market's lists and specials.
+    const seen = new Set();
+    for (const p of [...doc.lists, ...doc.stores]) { const k = p.lines ? 'lines' : 'special'; if (p[k]) p[k] = p[k].map((l) => ({ ...l, id: unique(l.id, seen) })); }
+    if (!doc.lists.length && !doc.stores.length && !doc.loot.length) continue;
+    const bad = lintMarket(doc, env);
+    if (bad.length) left.push(`The goods of "${doc.name}" are not in the module. ${bad[0]}`); else markets.push(doc);
+  }
+  if (packages) left.push(`${many(packages, 'loot package')} ${packages === 1 ? 'goes' : 'go'} into the module's market, not onto the map: at a table started from the file, open ${packages === 1 ? 'it' : 'them'} again under Shops.`);
+  if (shops.length && (state.shopAlias?.length || shops.some((x) => Array.isArray(x.shown) || x.shown === 'all'))) left.push('Stock and coins are saved as they are now: what was bought or taken at this table is not put back.');
+  if (lost.soldOut) left.push(`${many(lost.soldOut, 'sold-out line')} of goods ${lost.soldOut === 1 ? 'is' : 'are'} not in the module.`);
+  if (lost.lines) left.push(`${many(lost.lines, 'line')} of goods a module cannot hold (homebrew, or made by a spell) ${lost.lines === 1 ? 'is' : 'are'} not in the module.`);
+  if (lost.stock) left.push(`How many there are of ${many(lost.stock, 'listed line')} of goods is not in the module.`);
+  if (lost.changes) left.push('Some changes to listed goods are not in the module: the market has no room for another list.');
+  if (lost.art) left.push('Pictures of goods and shops are not in the module.');
+  if (lost.keeper) left.push('Who keeps a shop is not in the module.');
+  if (lost.notes) left.push('Your notes on a shop are not in the module.');
+  if (lost.elsewhere) left.push(`${many(lost.elsewhere, 'store')} in a shop area that is not on this map ${lost.elsewhere === 1 ? 'is' : 'are'} saved with no place.`);
+  return { markets, shops: entries.filter((e) => markets.some((m) => m.id === e.market)) };
+}
+
+// What a module holds, in one line.
+function holdsOf(data) {
+  const cs = (data.encounters ?? []).flatMap((e) => e.creatures), seen = cs.filter((c) => !c.hidden).length;
+  const packages = (data.markets ?? []).reduce((n, m) => n + m.loot.length, 0), stores = (data.shops ?? []).length;
+  return `${['1 map', many(cs.length - seen, 'hidden creature'), seen ? `${many(seen, 'foe')} the players can see` : '', many((data.handouts ?? []).length, 'handout'),
+    data.scenes ? '1 scene' : '', stores ? many(stores, 'store') : '', packages ? many(packages, 'loot package') : '', data.markets ? many(data.markets.length, 'market') : ''].filter(Boolean).join(', ')}.`;
+}
+
 function settingsOf(settings) {
   const out = {};
   for (const [k, v] of Object.entries(settings ?? {})) if (Object.hasOwn(SETTINGS, k) && SETTINGS[k].includes(v)) out[k] = v;
@@ -107,7 +226,7 @@ function settingsOf(settings) {
 }
 
 // `meta`: { title, by, blurb, readAloud, notes }. `opts.date`: the day it is made (year-month-day). `opts.without`: table asset
-// ids whose pictures could not be read; what named them goes without.
+// ids whose pictures could not be read; what named them goes without. `opts.bring` false: the foes that are not hidden stay out.
 export function moduleFromTable(state, meta = {}, opts = {}) {
   if (!state?.map || state.map.holding) throw new Error('There is no map in play to save. Load or paint a map first.');
   const left = [], without = new Set(opts.without ?? []), assets = new Map();
@@ -154,13 +273,21 @@ export function moduleFromTable(state, meta = {}, opts = {}) {
     else left.push('The read-aloud and notes are not in the module: they are kept at the party\'s start, and this map has none.');
   }
 
-  const encounters = encountersOf(state, state.map, mapId, left);
-  if (Object.keys(state.parked ?? {}).length) left.push('Only the map in play is saved; the other places of this game are not in the module.');
+  const encounters = encountersOf(state, state.map, mapId, opts.bring !== false, left);
+  const goods = goodsOf(state, mapId, left);
+  const others = Object.values(state.entities ?? {}).filter((e) => e.side !== 'foe' && e.kind !== 'pc' && !e.dead && !e.bond && e.pos).length;
+  if (others) left.push(`${many(others, 'creature')} that ${others === 1 ? 'is' : 'are'} not a foe ${others === 1 ? 'is' : 'are'} not in the module.`);
+  if (Object.values(state.entities ?? {}).some((e) => e.kind === 'pc')) left.push('Your players\' characters are not in the module.');
+  if (Object.keys(state.world?.nodes ?? {}).length) left.push('The atlas (places, pins and routes) is not in the module; only the map in play is saved.');
+  else if (Object.keys(state.parked ?? {}).length) left.push('Only the map in play is saved; the other places of this game are not in the module.');
+  if (state.packs?.length) left.push('Your homebrew packs are not in the module.');
   const data = {
     settings: settingsOf(state.settings),
     start: { map: mapId, ...(Number.isInteger(state.clock) ? { clock: Math.min(Math.max(state.clock, 0), 1000000) } : {}), ...(sc?.open ? { scene: 'scene' } : {}) },
     maps: { [mapId]: map },
     ...(encounters.length ? { encounters } : {}),
+    ...(goods.markets.length ? { markets: goods.markets } : {}),
+    ...(goods.shops.length ? { shops: goods.shops } : {}),
     ...(npcs.length ? { npcs } : {}),
     ...(scenes.length ? { scenes } : {}),
     ...(handouts.length ? { handouts } : {}),
@@ -217,12 +344,32 @@ export async function buildModule(state, meta, opts = {}) {
 
     const { writeModuleZip } = await import('./modulezip.js');
     const bytes = await writeModuleZip({ manifest, data, pictures });
-    const creatures = (data.encounters ?? []).reduce((n, e) => n + e.creatures.length, 0);
-    const holds = `1 map, ${many(creatures, 'hidden creature')}, ${many((data.handouts ?? []).length, 'handout')}${data.scenes ? ', 1 scene' : ''}.`;
-    return { ok: true, bytes, filename: `${manifest.module.id}.hextable-adventure.zip`, manifest, data, left, holds };
+    return { ok: true, bytes, filename: `${manifest.module.id}.hextable-adventure.zip`, manifest, data, left, holds: holdsOf(data) };
   } catch (err) {
     return fail(err.message);
   }
+}
+
+// ---------- what the form is filled with ----------
+const FIELDS = ['title', 'by', 'blurb', 'readAloud', 'notes'];
+// The modules a game holds: what a kept form must still match, so that a new game from another module is not given its words.
+const modulesOf = (state) => Object.values(state?.campaign?.modules ?? {}).map((m) => m.id).sort().join(',');
+// A module a DM could have written for themselves, as Save as module writes one. Another author's published words are not copied in.
+const ownModule = (m) => m?.content === 'private' && m?.licence?.name === 'all-rights-reserved';
+export const playedModule = (state) => String(state?.map?.from ?? '').split('/')[0] || state?.campaign?.current || null;
+
+// `copy`: the DM's copy of the module in play ({ manifest, data }), if there is one. `kept`: what was kept at the last save of this
+// table on this device. -> { values, from: the sentence saying where they came from } or null.
+export function formFrom(state, copy, kept) {
+  if (kept && kept.modules === modulesOf(state)) {
+    const values = Object.fromEntries(FIELDS.map((k) => [k, typeof kept[k] === 'string' ? kept[k] : '']));
+    return { values, from: `Filled in from your last save of this table on this device${/^\d{4}-\d\d-\d\d$/.test(kept.date) ? `, ${kept.date}` : ''}.` };
+  }
+  const mod = copy?.manifest?.module, rec = state?.campaign?.modules?.[playedModule(state)];
+  if (!ownModule(mod) || !rec) return null;
+  const note = itemOf(copy, rec, 'notes', 'opening');
+  const values = { title: mod.title ?? '', by: mod.by === 'The DM' ? '' : mod.by ?? '', blurb: mod.blurb ?? '', readAloud: note?.readAloud ?? '', notes: note?.dm ?? '' };
+  return { values, from: `Filled in from the module this table started from, ${mod.title} (edition ${mod.version}).` };
 }
 
 // ---------- the page ----------
@@ -260,7 +407,10 @@ const INPUT = 'box-sizing:border-box;width:100%;min-height:44px;padding:8px;font
 const FORM = `
   <form style="box-sizing:border-box;width:100%;max-width:460px;max-height:100%;overflow-y:auto;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)">
     <h2 id="savemod-title" style="margin:0 0 8px">Save as module</h2>
-    <p class="note">The map in play, your handouts, the scene and the hidden creatures, as a file you can add to another game.</p>
+    <p class="note">This table as it is now, as a file you can add to another game.</p>
+    <label id="savemod-bringrow" style="display:flex;gap:10px;align-items:center;min-height:44px" hidden><input type="checkbox" name="bring" checked style="width:22px;height:22px;flex:none"> <span></span></label>
+    <div id="savemod-will" class="note"></div>
+    <p id="savemod-from" class="note" hidden></p>
     <label style="${FIELD}">Name <input name="title" maxlength="80" required autocomplete="off" style="${INPUT}"></label>
     <label style="${FIELD}">Written by <input name="by" maxlength="60" autocomplete="off" style="${INPUT}"></label>
     <label style="${FIELD}">What it is about <input name="blurb" maxlength="500" autocomplete="off" style="${INPUT}"></label>
@@ -270,9 +420,20 @@ const FORM = `
     <div class="row"><button type="button" id="savemod-close" class="quiet" style="min-height:44px">Cancel</button><button type="submit" id="savemod-go" class="go" style="min-height:44px">Save the file</button></div>
   </form>`;
 
+const KEPT = 'hextable.savemodule:';                 // + `table:<code>` or `solo:<save key>`; app.js drops a solo save's when a new game takes its place
+const readKept = (seat) => { try { const k = JSON.parse(localStorage.getItem(KEPT + seat)); return isRec(k) ? k : null; } catch { return null; } };
+const keepForm = (seat, state, meta) => {
+  try { localStorage.setItem(KEPT + seat, JSON.stringify({ ...pick(meta, FIELDS), modules: modulesOf(state), date: new Date().toISOString().slice(0, 10) })); } catch { /* storage off: the form opens blank next time */ }
+};
+
 // ctx: { state(), isDM(), assets, back() }. Only a DM's screen opens it, and only a DM's state is read.
-export function openSaveModule(ctx) {
+export async function openSaveModule(ctx) {
   if (!ctx.isDM() || !ctx.state()) return;
+  const [{ currentTable, currentSolo }, { moduleCopy }] = await Promise.all([import('./transport.js'), import('./adventurepanel.js')]);
+  if (!ctx.isDM() || !ctx.state()) return;
+  // Which table this is: the form kept is this table's alone.
+  const code = currentTable()?.you?.code, save = currentSolo()?.saveKey;
+  const seat = code ? `table:${code}` : currentTable() || !save ? null : `solo:${save}`;
   document.getElementById('savemod')?.remove();
   const box = document.createElement('div');
   box.id = 'savemod';
@@ -281,26 +442,61 @@ export function openSaveModule(ctx) {
   box.innerHTML = FORM;
   document.body.append(box);
   const form = box.querySelector('form'), said = box.querySelector('#savemod-said'), go = box.querySelector('#savemod-go'), close = box.querySelector('#savemod-close');
+  const will = box.querySelector('#savemod-will'), bringRow = box.querySelector('#savemod-bringrow');
   const shut = () => { box.remove(); ctx.back?.(); };
   close.onclick = shut;
   box.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') shut(); });
+  const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
   const say = (lines) => {
-    said.replaceChildren(...lines.map((line) => { const p = document.createElement('p'); p.className = 'note'; p.textContent = line; return p; }));
+    said.replaceChildren(...lines.map((line) => { const p = el('p', line); p.className = 'note'; return p; }));
     said.scrollIntoView({ block: 'nearest' });
   };
+
+  const before = formFrom(ctx.state(), moduleCopy(playedModule(ctx.state())), seat ? readKept(seat) : null);
+  if (before) {
+    for (const k of FIELDS) form.elements[k].value = before.values[k];
+    const from = box.querySelector('#savemod-from');
+    from.textContent = before.from;
+    from.hidden = false;
+  }
+  const meta = () => Object.fromEntries(FIELDS.map((k) => [k, form.elements[k].value]));
+  // What goes in and what stays out, of this table as it stands: said before anything is saved. Pictures are only read at the save.
+  const preview = () => {
+    will.hidden = false;
+    try {
+      const all = moduleFromTable(ctx.state(), meta());
+      const seen = (all.data.encounters ?? []).flatMap((e) => e.creatures).filter((c) => !c.hidden).length;
+      bringRow.hidden = !seen;
+      bringRow.querySelector('span').textContent = `Bring the ${many(seen, 'foe')} the players can see`;
+      const { data, left } = form.elements.bring.checked ? all : moduleFromTable(ctx.state(), meta(), { bring: false });
+      const parts = [el('p', `Goes in: ${holdsOf(data)}`)];
+      if (left.length) {
+        const list = document.createElement('ul');
+        list.style.cssText = 'margin:4px 0 8px;padding-left:18px';
+        list.append(...left.map((line) => el('li', line)));
+        parts.push(el('p', 'Stays out, or changes:'), list);
+      }
+      will.replaceChildren(...parts);
+    } catch (err) { will.replaceChildren(el('p', err.message)); }
+  };
+  preview();
+  form.onchange = () => { said.replaceChildren(); preview(); };
+
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     if (go.disabled || !ctx.isDM()) return;
     go.disabled = true;
     say(['Making the file…']);
-    const meta = Object.fromEntries(new FormData(form));
-    const made = await buildModule(ctx.state(), meta, { picture: pictureReader(ctx.assets) });
+    const written = meta(), state = ctx.state();
+    const made = await buildModule(state, written, { picture: pictureReader(ctx.assets), bring: form.elements.bring.checked });
     go.disabled = false;
     if (!box.isConnected) return;                  // closed while it was being made: nothing is saved
     if (!made.ok) return say(['Not saved.', ...made.problems]);
     download(made.bytes, made.filename);
+    if (seat) keepForm(seat, state, written);
     close.textContent = 'Close';
+    will.hidden = true;                            // what follows says the same, of the file itself
     say([`Saved as ${made.filename}: ${made.holds}`, ...made.left]);
   };
-  form.elements.title.focus();
+  form.elements.title.focus({ preventScroll: true });
 }
