@@ -15,9 +15,9 @@ export default async function editorbar(browser, url) {
         await run.do('#2316: DM tools with nothing waiting opens at the top, not where it was last scrolled', async () => {
           await open(page, url); await playSolo(page); await closePanels(page);
           const box = (to) => page.evaluate((to) => { let b = document.getElementById('dm-table').parentElement; while (b && !(b.scrollHeight > b.clientHeight && /auto|scroll/.test(getComputedStyle(b).overflowY))) b = b.parentElement; if (b && to !== null) b.scrollTop = to; return b ? b.scrollTop : null; }, to);
-          await openTab(page, 'dm'); await waitShown(page, '#dm'); await sleep(400);
+          await page.evaluate(() => window.hextable.drawer.open('dm')); await waitShown(page, '#dm'); await sleep(400);
           if (!(await box(9999))) throw new Error('DM tools has nothing to scroll');
-          await closePanels(page); await sleep(400); await openTab(page, 'dm'); await waitShown(page, '#dm'); await sleep(600);
+          await closePanels(page); await sleep(400); await page.evaluate(() => window.hextable.drawer.open('dm')); await waitShown(page, '#dm'); await sleep(600);
           const at = await box(null);
           if (at) throw new Error(`DM tools reopened ${at} px down`);
           await closePanels(page);
