@@ -514,11 +514,15 @@ function boundaryRun(s, ev, e, kit, when) {
       }
       else if (p.ends.on === 'save' && p.ends.at === when && p.target === e.id && !p.tally?.done) {
         const success = repeatSave(s, ev, fx, p, e, kit);      // a spell's repeated save is magical; another's source is not known
-        if (p.ends.tally === undefined) { if (success) endPart(s, ev, fx, p); }
+        if (p.ends.tally === undefined) {
+          // `whole` (#2295): "ending the spell on a success", for a spell that put more than the part on: the one save ends it all.
+          if (success && p.ends.whole === true) { endEffect(s, ev, fx, 'the saving throw succeeded'); break; }
+          if (success) endPart(s, ev, fx, p);
+        }
         else tallied(s, ev, fx, p, e, success);
       }
     }
-    if (spent(fx)) endEffect(s, ev, fx, 'nothing is left of it');
+    if (effectsOf(s).includes(fx) && spent(fx)) endEffect(s, ev, fx, 'nothing is left of it');
   }
 }
 // A turn boundary is also where a swimmer's breath is looked at (`secs` 0: surfacing is noticed here), and where a game with no `breathAt` yet takes the clock as it is, so that

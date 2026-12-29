@@ -1112,8 +1112,8 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
         if (ends?.stays !== undefined && !(ends.stays === true && ends.onFails !== undefined && ends.tally !== undefined)) say('`ends.stays` is true, with `onFails` and `tally`');
         // `by: 'source'` on `damaged`: only damage from the source or its allies ends it (Charm Monster).
         if (ends?.by !== undefined && !(ends.by === 'source' && ends.on === 'damaged')) say('`ends.by` is "source", on an ending `on: "damaged"`');
-        // `whole: true` on `damaged`: damage that ends this part ends the whole lasting effect (Animal Friendship).
-        if (ends?.whole !== undefined && !(ends.whole === true && ends.on === 'damaged')) say('`ends.whole` is true, on an ending `on: "damaged"`');
+        // `whole: true`: what ends this part ends the whole lasting effect: damage (Animal Friendship), or a success on the repeated save at a turn boundary (Ray of Enfeeblement, Hideous Laughter, #2295: one save ends all the parts).
+        if (ends?.whole !== undefined && !(ends.whole === true && (ends.on === 'damaged' || (ends.on === 'save' && ['turnStart', 'turnEnd'].includes(ends.at) && ends.tally === undefined)))) say('`ends.whole` is true, on an ending `on: "damaged"`, or `on: "save"` at a turn boundary with no `tally`');
         if (ends?.of !== undefined && !['target', 'source', 'caster'].includes(ends.of)) say('`ends.of` must be target, source or caster');
         // `orDamaged: true`: it also ends when its creature takes any damage (Knock Out: a repeated save, or damage).
         if (ends?.orDamaged !== undefined && !(ends.orDamaged === true && (ends.on === 'save' || (ends.on === 'turnEnd' && ends.second === true)))) say('`ends.orDamaged` is true, on an ending on a save (or on a `second` save at the end of a turn)');

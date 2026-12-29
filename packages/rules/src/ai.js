@@ -734,7 +734,8 @@ function readLasting(sp) {
   if (top.length !== 1 || stepKind(top[0]) !== 'save' || top[0].advantageIf || top[0].around !== undefined || !top[0].onFail?.length) return null;
   const parts = top[0].onFail.filter((st) => st.ifChoice === undefined || st.ifChoice.includes(choice));
   // One that damage ends as a `whole` (Modify Memory) is for talking to somebody, not for a fight.
-  if (!parts.every((st) => ['condition', 'modifier', 'command'].includes(stepKind(st)) && !st.ends?.whole)) return null;
+  if (!parts.every((st) => ['condition', 'modifier', 'command'].includes(stepKind(st)) && !(st.ends?.whole && st.ends.on === 'damaged'))) return null;
+  const saved = parts.find((st) => st.ends?.whole && st.ends.on === 'save');      // one repeated save that ends every part (#2295)
   const never = Object.entries(top[0].types ?? {}).filter(([, how]) => how === 'succeed').map(([k]) => k);      // Flesh to Stone: a Construct makes the save
   const long = Array.from({ length: LASTING.rounds }, (_, i) => LASTING.again ** i).reduce((a, c) => a + c, 0);
   // How many of its turns a part holds for: as long as the condition it hangs on (`whileCond`), else by how it ends.
@@ -742,6 +743,7 @@ function readLasting(sp) {
     const hung = st.whileCond && parts.find((x) => x.condition === st.whileCond && x !== st);
     if (hung) return turnsOf(hung);
     const x = st.ends;
+    if (!x && saved) return turnsOf(saved);
     if (d.duration === 'instant' && !x) return 1;
     if (!x) return LASTING.rounds;
     if (x.on === 'damaged' || x.orDamaged || x.shake) return LASTING.fragile;

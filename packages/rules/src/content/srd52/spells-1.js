@@ -434,7 +434,7 @@ export const spells1 = [
     time: "action", range: 30, components: ["v", "s", "m"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"creature": {"count": 1, "see": true}},
-    effects: [{"save": "wis", "onFail": [{"condition": "prone", "ends": {"on": "save", "save": "wis", "at": "turnEnd"}}, {"condition": "incapacitated", "ends": {"on": "save", "save": "wis", "at": "turnEnd"}}]}],
+    effects: [{"save": "wis", "onFail": [{"condition": "prone"}, {"condition": "incapacitated", "ends": {"on": "save", "save": "wis", "at": "turnEnd", "whole": true}}]}],
     higher: {"slot": {"targets": 1}},
     roll: "save:wis",
     tier: "assist", checked: true,
