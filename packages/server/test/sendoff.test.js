@@ -659,3 +659,40 @@ test("the player who has the file can close it and stay: it is not sent again, a
   back.say({ t: "take" });
   assert.equal(back.last("takeResult").status, "waiting");
 });
+
+// ---------- #2299: the DM's rows count the wait down, and the preview names the spells learned here ----------
+test("the DM's row has the seconds left, and 0 once answered", () => {
+  const { w, pat } = played();
+  pat.say({ t: "take" });
+  assert.equal(w.dm.last("lobby").takes[0].wait, 60);
+  w.clock.time += 18_500;
+  pat.say({ t: "take" });
+  w.act({ type: "give", actor: w.hero().id, coins: { gp: 1 } });      // the rows are sent again, with what is left of the wait
+  assert.equal(w.dm.last("lobby").takes[0].wait, 42);
+  const seen = w.dm.last("lobby").takes[0].seen;
+  w.dm.say({ t: "takeResult", userId: pat.id, seen, level: true, coins: true, items: [] });
+  assert.equal(w.dm.last("lobby").takes[0].wait, 0);
+});
+
+test("spells learned here are named in the preview and in the DM's row, homebrew too; without the level none are", () => {
+  const spell = { id: "hb-kit-glimmer", name: "Glimmer Lance", source: "homebrew:kit", level: 1, school: "evocation", classes: ["wizard"], time: "action", concentration: false, ritual: false, range: 30, duration: "instant", components: ["v"],
+    target: { creature: {} }, tier: "manual", checked: false, text: "A spell of our own.", effects: [{ manual: "The DM says what it does." }] };
+  const doc = { format: "hextable-pack", v: 1, pack: { id: "kit", name: "Kit", version: 1, license: "CC0, by the author", attribution: "Test." }, spells: [spell] };
+  const w = world({ records: records() }), pat = w.join("Pat");
+  w.act({ type: "setting", key: "level", value: { min: 1, max: 5 } });
+  w.dm.say({ t: "pack", op: "add", pack: doc });
+  assert.equal(w.dm.last("error"), undefined);
+  const wizard = { ...structuredClone(pregens.find((p) => p.id === "wizard").sheet), name: "Kerrin" };
+  const offer = arriving({ sheet: wizard, coins: { gp: 500 } });
+  pat.say({ t: "offer", character: offer });
+  w.dm.say({ t: "offerResult", userId: pat.id, file: entryHash(JSON.parse(JSON.stringify(offer))), ok: true, ack: true });
+  const id = w.hero().id;
+  for (const spellId of ["grease", "hb-kit-glimmer"]) w.act({ type: "respell", actor: id, copy: spellId, allow: true, unasked: true, noTime: true });
+  pat.say({ t: "take" });
+  const names = ["Glimmer Lance", "Grease"].filter((n) => n !== "Grease" || !wizard.spells.includes("grease"));
+  assert.deepEqual(pat.last("takeResult").take.spells, names);
+  const [row] = w.dm.last("lobby").takes;
+  assert.deepEqual(row.spells, names);
+  w.dm.say({ t: "takeResult", userId: pat.id, seen: row.seen, level: false, coins: true, items: [] });
+  assert.deepEqual([pat.last("takeResult").take.spells, w.dm.last("lobby").takes[0].spells], [[], names]);
+});

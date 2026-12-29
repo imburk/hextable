@@ -47,7 +47,7 @@ test('a record here that the new file does not carry on is not overwritten', () 
 
 // ---------- the screens, over a small fake page ----------
 class Node {
-  constructor(tag) { this.tag = tag; this.kids = []; this.attrs = {}; this.own = ''; this.hidden = false; this.disabled = false; }
+  constructor(tag) { this.tag = tag; this.kids = []; this.attrs = {}; this.dataset = {}; this.own = ''; this.hidden = false; this.disabled = false; }
   set textContent(v) { this.own = String(v); this.kids = []; }
   get textContent() { return this.own + this.kids.map((k) => (typeof k === 'string' ? k : k.textContent)).join(' '); }
   setAttribute(k, v) { this.attrs[k] = v; }
@@ -118,4 +118,59 @@ test('the DM is told beforehand what it ends, and removes a seat holding a file 
 test('coins that stay are listed with what stays', () => {
   const lines = Object.fromEntries(takeLines({ level: 1, from: 1, reached: 1, coins: { gp: 20 }, takes: [], stays: ['Silver Mirror'], stayCoins: { pp: 3 } }));
   assert.equal(lines['Gained here, staying'], 'Silver Mirror, 3 PP');
+});
+
+// ---------- #2299: the DM's countdown and one tap, the undo warning, the spells learned here ----------
+const row = (more = {}) => ({ userId: 'u', player: 'Pat', name: 'Kerrin', seen: 's', answered: false, wait: 42, level: { from: 1, to: 2, xp: 0, xpFrom: 0 }, coins: { now: {}, came: {} }, items: [{ key: 'item:1', name: 'Bag of Holding' }],
+  ticks: { level: true, coins: false, items: ['item:1'] }, spells: ['Misty Step'], ...more });
+const dmScreens = (rows) => {
+  const a = screens(), places = [];
+  a.T.you.role = 'dm';
+  document.querySelectorAll = () => places;
+  a.T.lobby = { takes: rows };
+  const place = () => { const n = new Node('span'); n.getAttribute = () => 'u'; places.push(n); return n; };
+  return { ...a, place };
+};
+
+test('the DM\'s send-off row counts down, warns before the undo goes, and one tap answers with the rule\'s ticks', () => {
+  const a = dmScreens([row()]);
+  a.so.lobby();
+  const table = new Node('div');
+  a.so.rows(table, a.T.lobby);
+  assert.match(table.textContent, /42 s left/);
+  assert.match(table.textContent, /Once they confirm, earlier steps can no longer be undone/);
+  const [item] = a.so.waitItems();
+  assert.deepEqual([item.left, item.also.act, item.note], ['u', 'takeas:u', 'Once they confirm, earlier steps can no longer be undone.']);
+  assert.doesNotMatch(item.text, /\d+ s/, 'the number is not in the words the list is compared by');
+  const n = a.place();
+  a.so.tick();
+  assert.equal(n.textContent, ' (42 s left)');
+  table.querySelector('#so-let-u').click();
+  assert.deepEqual(a.sent, [{ userId: 'u', seen: 's', level: true, coins: false, items: ['item:1'] }]);
+  a.T.lobby = { takes: [row({ answered: true, wait: 0 })] };
+  a.so.lobby();
+  a.so.letTake('u');
+  const after = new Node('div');
+  a.so.rows(after, a.T.lobby);
+  assert.deepEqual([a.sent.length, after.querySelector('#so-let-u'), a.so.waitItems()], [1, null, []]);
+  a.so.reset();
+});
+
+test('the first word of a send-off says the undo goes with it', () => {
+  globalThis.document = { createElement: (t) => new Node(t), body: new Node('body') };
+  const said = [], so = initSendOff({ getT: () => ({ lobby: { takes: [row({ wait: 0 })] } }), getState: () => null, leave() {}, toast: (t) => said.push(t), twoTap() {} });
+  so.lobby();
+  assert.match(said[0], /Once they confirm, earlier steps can no longer be undone/);
+});
+
+test('the spells learned here are listed for the player, and for the DM only while the level goes', () => {
+  assert.equal(Object.fromEntries(takeLines({ level: 3, from: 3, reached: 3, coins: {}, takes: [], stays: [], spells: ['Misty Step', 'Web'] }))['Spells learned here'], 'Misty Step, Web');
+  assert.equal(Object.fromEntries(takeLines({ level: 1, from: 1, reached: 1, coins: {}, takes: [], stays: [], spells: [] }))['Spells learned here'], undefined);
+  const a = dmScreens([row()]);
+  a.so.openDM('u');
+  const line = a.at('so-spells'), box = document.body.querySelector('#so-level');
+  assert.deepEqual([line.textContent, line.hidden], ['Spells learned here: Misty Step', false]);
+  box.checked = false;
+  box.onchange();
+  assert.equal(line.hidden, true);
 });

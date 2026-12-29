@@ -7,3 +7,8 @@
 .so-actions button { min-height: 44px; }
 .so-tick input { width: 20px; height: 20px; flex: none; }
 .so-row button, #sheet-takehome { min-height: 44px; }
+/* A send-off waiting on the DM, in DM tools and under "Waiting for you": the words on their own line, the two buttons under them. */
+.so-row, #waiting-list li.so-wait-row { flex-wrap: wrap; }
+.so-row > .so-who, .so-row > .so-final, #waiting-list li.so-wait-row > span { flex: 1 1 100%; }
+#waiting-list li.so-wait-row { justify-content: flex-end; }
+#waiting-list li.so-wait-row small { display: block; }

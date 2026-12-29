@@ -569,6 +569,17 @@ function thingsOf(sheet, gear) {
 }
 const tally = (xs, key, n = () => 1) => xs.reduce((m, x) => m.set(key(x), (m.get(key(x)) ?? 0) + n(x)), new Map());
 const held = (sheet, gear) => tally(thingsOf(sheet, gear), (x) => x.t, (x) => x.n);
+// Every spell a sheet holds: those it names (its lists and a spellbook's) and those its class, species and feats give. Not a scroll's, which is an item.
+function spellsHeld(sheet) {
+  const out = new Set(pickers(sheet).flatMap((p) => [...list(p.spells), ...list(p.book).map((x) => x?.id)]).filter((id) => typeof id === 'string'));
+  try { for (const id of derive(sheet).record.spells ?? []) out.add(id); } catch { /* a sheet nothing can be worked out from: what it names */ }
+  return out;
+}
+// The names of the spells `sheet` (a leaving copy, or the hero's own) holds that the hero did not arrive with. Homebrew names need its packs lent.
+export function spellsLearned(came, sheet) {
+  const had = spellsHeld(came.sheet);
+  return [...spellsHeld(sheet)].filter((id) => !had.has(id)).map((id) => (own(CONTENT.spells, id) ? CONTENT.spells[id].name : id)).sort();
+}
 // What was gained here: { level: { from, to, xpFrom, xp }, coins: { now, came }, items: [{ key, name, qty?, what?, t?, pack? }] }. Of what is counted by name only what
 // was added is gained: what is left of what was brought is never in it.
 export function gainedSince(came, creature) {

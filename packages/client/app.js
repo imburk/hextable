@@ -2148,8 +2148,10 @@ function renderWaiting() {
   const items = waitItems();
   const n = items.length + TD.due(), box = $('menu-waiting');
   box.dataset.count = String(n); box.hidden = !n && $('todo-mount').hidden; $('waiting-title').textContent = n ? 'Waiting for you' : 'Nothing waits for you'; badgeWords(items);
-  const html = items.map((i) => `<li><span>${esc(i.text)}</span><button type="button" data-wait="${esc(i.act)}">${esc(i.label)}</button></li>`).join('');
-  if ($('waiting-list').dataset.sig !== html) { $('waiting-list').dataset.sig = html; $('waiting-list').innerHTML = html; }
+  const tap = (b) => `<button type="button" data-wait="${esc(b.act)}">${esc(b.label)}</button>`;
+  // #2299: a send-off has a countdown (filled by sendoff.js `tick`, so the list and its signature do not change each second), a note and a second button.
+  const html = items.map((i) => `<li${i.also ? ' class="so-wait-row"' : ''}><span>${esc(i.text)}${i.left ? `<span data-so-left="${esc(i.left)}" aria-hidden="true"></span>` : ''}${i.note ? `<small class="note">${esc(i.note)}</small>` : ''}</span>${i.also ? tap(i.also) : ''}${tap(i)}</li>`).join('');
+  if ($('waiting-list').dataset.sig !== html) { $('waiting-list').dataset.sig = html; $('waiting-list').innerHTML = html; SO.tick(); }
   $('waiting-list').hidden = !items.length;
 }
 // Pick who you play (#756): at a hosted table a player with no character is shown the characters nobody plays, each with "Play as <name>" (a second tap
@@ -2941,7 +2943,7 @@ function renderDM() {
 }
 
 // A character offered to the table server (portable characters, P8): the player's choice and report, and the DM's review.
-const SO = initSendOff({ getT: () => T, getState: () => S, leave: (kept) => reallyLeave(kept), toast: (text) => toast(text, false, 6000), twoTap });       // a character taken home (sendoff.js)
+const SO = initSendOff({ getT: () => T, getState: () => S, leave: (kept) => reallyLeave(kept), toast: (text, ms = 6000) => toast(text, false, ms), twoTap });       // a character taken home (sendoff.js)
 const RC = initReviewChar({ getT: () => T, levelControl: () => levelControl('setup'), toast: (text) => toast(text, false, 6000) });
 
 // Characters people bring (#757). The offers wait in `S.offers` (the DM's alone). Each is a row under the player's "has no character" line: who offered what, a way to
@@ -4022,6 +4024,7 @@ $('waiting-list').addEventListener('click', (ev) => {
   else if (kind === 'offer') openOffer(id);
   else if (kind === 'review') RC.open(id);
   else if (kind === 'takehome') SO.openDM(id);
+  else if (kind === 'takeas') SO.letTake(id);
   else if (kind === 'rewards') { foldMenu(); $('dm-rewards-open').click(); }
   else if (kind === 'reveal') { const a = revealAction(S, id); if (a) act(a); }       // #2035: the Rooms and foes list's own action
   else if (kind === 'ho') { foldMenu(); HO.open(id); }

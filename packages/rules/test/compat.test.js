@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { characterFile, entryHash } from "../src/characterfile.js";
-import { compat, gainedSince, gateBundle, guestPacks, leavingCopy, playingCopy, takeTicks, settlePieces, splitCoins, STAND_IN_MARK } from "../src/compat.js";
+import { compat, gainedSince, gateBundle, guestPacks, leavingCopy, playingCopy, spellsLearned, takeTicks, settlePieces, splitCoins, STAND_IN_MARK } from "../src/compat.js";
 import { CONTENT, PREGEN_SHEETS } from "../src/content/index.js";
 import { loadPack, overlayOf, using } from "../src/content/registry.js";
 import { derive, validate } from "../src/derive.js";
@@ -440,4 +440,10 @@ test('leaving with the coins unticked: what is held is kept whole when worth no 
   assert.equal(out({ pp: 9, gp: 9 }).coinsStay, undefined);
   assert.deepEqual(out({ pp: 10 }).coins, { pp: 10 });
   assert.deepEqual([out({ pp: 9, gp: 60 }).coins, out({ pp: 9, gp: 60 }).coinsStay], [{ pp: 10 }, { pp: 5 }]);
+});
+
+test("the spells learned here: those the leaving sheet names or is given that the hero did not arrive with, by name (#2299)", () => {
+  const came = { sheet: wizard() }, now = wizard({ book: [...(PREGEN_SHEETS.wizard.book ?? []), { id: "grease", at: 1 }], items: [{ id: "i1", item: "spell-scroll", spell: "web" }] });
+  assert.deepEqual(spellsLearned(came, now), ["Grease"], "the book's, and not a scroll's");
+  assert.deepEqual(spellsLearned(came, came.sheet), []);
 });

@@ -494,9 +494,9 @@ could see it (`trigger`: `leave`, `hit`, `targeted`, `cast`, `damaged`, `saveFai
 `always` or `never` only).
 
 **Taking a character home** (`docs/specs/portable-characters.md`, P9). A player who plays a character sends `{t:"take",actor?}` and is answered
-`{t:"takeResult",status,name,wait,take,seen}`: `take` is what would leave ({level, from, reached, xp, coins, takes, stays, stayCoins?, byDm}, names only), `status` `waiting`
+`{t:"takeResult",status,name,wait,take,seen}`: `take` is what would leave ({level, from, reached, xp, coins, takes, stays, stayCoins?, spells?, byDm}, names only; `spells`: those the leaving copy holds that the hero did not arrive with), `status` `waiting`
 for `wait` seconds or `ready`. The DM's `lobby` gains `takes`: for each, what was gained here (level, coins, items with a key), a `seen` of all of it and the ticks
-as the table setting `takeaway` sets them. The DM may send `{t:"takeResult",userId,seen,level,coins,items:[keys]}`, naming the row's `seen`; when what was gained
+as the table setting `takeaway` sets them, `wait` (seconds left to answer, 0 once answered) and `spells` (as the preview's, with the level kept). The DM may send `{t:"takeResult",userId,seen,level,coins,items:[keys]}`, naming the row's `seen`; when what was gained
 changes, an earlier answer is void and the wait starts over. With no answer in 60 seconds, or with no DM connected, the rule stands. The player's
 `{t:"take",ok:true,seen}` then makes the file on the server, seals a `left` block, takes the hero out of the game, writes the table (a failed write is an
 error and nothing is changed), clears the DM's undo history and answers `status:"taken"` with `file` (its text); the DM's update carries a `manual` event with `sentHome`.
