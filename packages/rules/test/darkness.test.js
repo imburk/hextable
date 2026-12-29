@@ -43,7 +43,7 @@ test("the entry: Darkness lints, is `assist`, and lays a dark sphere of 15 feet 
   const def = SPELLS.darkness.def;
   assert.deepEqual(lintEntry("spells", def, { strict: false }), []);
   assert.equal(def.tier, "assist");
-  assert.deepEqual(def.terrain, { dark: true });
+  assert.deepEqual(def.terrain, { dark: true, onObject: true });
   assert.deepEqual(def.target, { area: { shape: "sphere", size: 15 } });
   assert.equal(def.concentration, true);
   const bad = (t, over = {}) => lintEntry("spells", { ...structuredClone(def), ...over, terrain: t }, { strict: false }).join("\n");

@@ -176,6 +176,7 @@ export const TERRAIN_FIELDS = {
   disperses: 'withheld',       // Gust of Wind: what it disperses
   noRanged: 'withheld',        // Storm of Vengeance: that ranged weapon attacks are barred
   object: 'withheld',          // the map object a light was set on
+  emanates: 'withheld',        // the whole area goes with that object (Darkness, Daylight): how it works
   map: 'withheld',             // and the map it is on
 };
 

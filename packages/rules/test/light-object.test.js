@@ -261,3 +261,26 @@ test("Continual Flame (#2295): the flame goes on the object touched, of any size
   assert.ok(flames.every((fx) => fx.until === null));
   assert.equal(s.entities.wizard.light ?? null, null);
 });
+
+test("Darkness and Daylight (#2295) cast on a loose object: the area goes where the object goes; a worn or carried one is refused with nothing spent", () => {
+  for (const [spell, slot, lit] of [["darkness", 2, "dark"], ["daylight", 3, "bright"]]) {
+    const s = yard([obj("c", "crate", 2, 0, "standing"), obj("h", "crate", 0, 1, "standing", { held: true })]);
+    Object.assign(s.entities.wizard, { slots: { 2: 1, 3: 1 }, slotsMax: { 2: 1, 3: 1 } });
+    s.entities.wizard.spells.push(spell);
+    s.settings.sight = "light";
+    s.map.levels[0].light = "dark";
+    const bad = apply(s, { type: "cast", actor: "wizard", spell, object: "h", slot }, DM);
+    assert.equal(bad.ok, false);
+    assert.equal(s.entities.wizard.slots[slot], 1);
+    ok(apply(s, { type: "cast", actor: "wizard", spell, object: "c", slot }, DM));
+    const fx = s.effects.find((x) => x.spell === spell);
+    assert.equal(fx.terrain.object, "c");
+    const before = [...fx.terrain.hexes].sort();
+    ok(apply(s, { type: "mapEdit", ops: [{ op: "object", object: obj("c", "crate", 9, 0, "standing") }] }, DM));
+    const after = s.effects.find((x) => x.spell === spell).terrain;
+    assert.deepEqual(after.origin.q, 9);
+    assert.notDeepEqual([...after.hexes].sort(), before);
+    if (lit === "dark") assert.equal(lightAt(s, at(9, 0)), "dark");
+    else assert.equal(lightAt(s, at(9, 1)), "bright");
+  }
+});

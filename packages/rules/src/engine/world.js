@@ -1275,7 +1275,8 @@ export function litFollow(s, ev) {
     const o = s.map.objects.find((x) => x.id === lit.object);
     if (!o || !s.map.levels.some((l) => l.id === o.level)) { endEffect(s, ev, fx, 'nothing is left of it'); continue; }
     fx.terrain.origin = { q: o.at.q, r: o.at.r, z: objectZ(s, o) };
-    fx.terrain.hexes = [col(o.at)];
+    // `emanates` (Darkness and Daylight cast on an object): the area is laid out again round where the object is now. A light's own sphere (Light) keeps its one cell.
+    fx.terrain.hexes = lit.emanates ? areaHexes(s, objectActor(s, o.id), { area: lit.area, range: 1 }, fx.terrain.origin).map(col) : [col(o.at)];
   }
 }
 // A stand-in for a thing on the map when one of its effects needs a source: where it is, what it is called.

@@ -12,7 +12,7 @@ import { canSee, hiddenFrom, inSight, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
-import { aloft, carry, carryPlan, sentAt, sentFor, sentLanding, sentMap, offSent, standsSent, leftOutText, edgeSpot, lowFloorNote, seenBody, objectName, standingOn, targetable, armourRefusal, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellRefusal, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
+import { aloft, carry, carryPlan, sentAt, sentFor, sentLanding, sentMap, offSent, standsSent, leftOutText, edgeSpot, lowFloorNote, seenBody, objectName, standingOn, targetable, armourRefusal, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, objectActor, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellRefusal, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment, WALL_KINDS } from '../walls.js';
 import { lintMap, MAP_LIMITS, trench } from '../map.js';
 import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
@@ -1854,7 +1854,7 @@ function castSpell(s, a, ctx, ev, item) {
     // True Strike's range is Self, and its attack is the weapon's: the target is reached by the weapon's reach or range, as an attack with it would be (engine/attacks.js `checkRange`).
     const strike = strikeFor(s, e, sp, a), range = strike ? (strike.type === 'melee' ? strike.reach : strike.range[1]) : typeof (mm.range ?? grown) === 'number' && spear ? (mm.range ?? grown) + spear : mm.range ?? grown;
     const most = targetCount(sp.def, casterLevel, Math.max(slot, sp.level) + (mm.has.twinned ? 1 : 0));
-    let targets = [], hexes = null, areaOrigin = null, object = null, wall = null, spaceBody = null, point = null;
+    let targets = [], hexes = null, areaOrigin = null, object = null, wall = null, spaceBody = null, point = null, onThing = null;
     let unreached = false;      // a player's Dispel Magic at a place whose line only what players are not sent blocks (`aimPoint`, DEBT W103 (4)): run as if clear, the DM told
     // Wall of Stone: a `wall` step. The cast names its `panels` (up to 10 of { a: [x, y], b: [x, y] } in feet), or a place for a straight wall (`hex`, and `toward` to say which way it runs); `thick` (default true) picks the 6-inch form,
     // `side` ('near', the caster's, or 'far') the side a creature the wall cuts is pushed to, `level` the level (default the caster's). All checked here, before anything is spent.
@@ -1902,7 +1902,16 @@ function castSpell(s, a, ctx, ev, item) {
       }
       // The side of a wall its caster chooses (`zone.side`, Wall of Fire): a straight wall has a left and a right, a ring an inside and an outside. Settled here, with the shape, before anything is spent.
       if (pick?.of === 'side') (form?.ring ? ['inside', 'outside'] : ['left', 'right']).includes(a.choice) || fail(chooseWords(pick, sp.name));
-      ({ targets, hexes, origin: areaOrigin, unsent: laidOff } = aimArea(s, e, sp.name, sp.area, range, a.hex, a.toward, form));
+      // `terrain.onObject` (#2295, Darkness and Daylight: "you cast the spell on an object that isn't being worn or carried"): the cast may name a map object instead of a point, and the area is laid out round it and
+      // goes with it (world.js `litFollow`). Checked before anything is spent, by what a player may name.
+      if (a.object !== undefined && sp.def.terrain?.onObject === true) {
+        (a.hex === undefined && a.toward === undefined) || fail(`Name an object or a place for ${sp.name}, not both.`);
+        const o = aimObject(s, e, sp.name, range, a.object, ctx, 'light');
+        !(o.held || o.glyph || o.portal) || fail(`${sp.name} goes on an object that isn't worn or carried.`);
+        onThing = { id: o.id, at: objectActor(s, o.id).pos };
+      }
+      ({ targets, hexes, origin: areaOrigin, unsent: laidOff } = aimArea(s, e, sp.name, sp.area, range, onThing ? onThing.at : a.hex, a.toward, form));
+      if (onThing) areaOrigin = onThing.at;
       if (globes.length) { targets = targets.filter((x) => !globed(x)); hexes = hexes.filter((h) => !globes.some((fx) => fx.terrain.hexes.includes(col(h)))); }
       // A zone that rolls (Flaming Sphere) is a thing on the ground: "an unoccupied space", so not one a creature stands in.
       // A creature the caster does not know of does not count (as in a teleport's landing): the error must not tell a player it is there.
@@ -2212,6 +2221,7 @@ function castSpell(s, a, ctx, ev, item) {
       // A Globe's columns include the caster's own space (the Emanation's list leaves it out); a Shell keeps none and moves with its caster.
       const own = ter.globe ? footprint(e, e.pos, gridOf(s.map)).map(col) : [], follows = ter.difficult === 'foes' || ter.difficult === 'others';
       fx.terrain = { area: follows ? { shape: 'emanation', size: ter.size } : { ...sp.area }, hexes: ter.shell || follows ? [] : [...new Set([...hexes.map(col), ...own])], origin: { ...(areaOrigin ?? e.pos) }, ...(ter.difficult ? { difficult: follows ? ter.difficult : true } : {}), ...(ter.obscured ? { obscured: ter.obscured } : {}), ...(ter.gas ? { gas: true } : {}), ...(ter.dark ? { obscured: 'heavy', dark: true } : {}), ...(ter.silence ? { silence: true } : {}), ...(ter.light ? { light: ter.light } : {}), ...(ter.bright ? { bright: true } : {}), ...(ter.globe ? { globe: true } : {}), ...(ter.shell ? { shell: true, follows: e.id } : {}), ...(follows ? { follows: e.id } : {}), ...(ter.cost ? { cost: ter.cost, ...(ter.toward ? { toward: true } : {}) } : {}), ...(ter.disperses ? { disperses: ter.disperses } : {}) };
+      if (onThing) fx.terrain = { ...fx.terrain, object: onThing.id, map: s.map.id, emanates: true };      // the whole area goes where the object goes
       if (follows && !shellSeen(s, e)) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name}: the caster is hiding, so the engine does not make the ground difficult for the party's creatures (their cost would tell the players something is there). The DM judges it for them.` });
       if (ter.toward && !shellSeen(s, e)) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name}: the caster is hiding, so the engine does not double the party's steps toward it (the cost would tell the players which way it lies). The DM charges 2 feet for every 1 foot moved closer to the caster, for the party's creatures in the Line.` });
       if (ter.shell && !shellSeen(s, e)) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name}: the caster is hiding, so the engine does not enforce the aura (a refusal would tell the players something is there). The DM keeps creatures other than Constructs and Undead from passing into it or reaching through it.` });
