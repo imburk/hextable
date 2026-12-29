@@ -3920,7 +3920,8 @@ function pickChar(id) {
 // The workshop (Make a map, start-page.md S3) has no menu: M does not open it. Added before the drawer's own listener, so that it comes first.
 addEventListener('keydown', (ev) => { if (ev.key.toLowerCase() === 'm' && document.body.classList.contains('workshop') && !/^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName)) ev.stopImmediatePropagation(); }, true);
 const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, dieSheet: () => dieSheet(), hasChar: () => turnHomeNow() === 'sheet' || !!dieChar(), myTurn: () => turnHomeNow() === 'sheet', plan: () => planNow(),
-  passTap: () => !!choicesNow && D.tab === 'sheet', tapMap: (x, y, type) => R.tapAt(x, y, type),
+  passTap: () => !!choicesNow && D.tab === 'sheet' && !(mode.kind === 'spell' && lampStep(SPELLS[mode.id])),       // #2300: the lights gather places by taps, so the tap that closes the sheet only closes it
+  tapMap: (x, y, type) => R.tapAt(x, y, type),
   change: (why) => { if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); showWaiting(); } });
 const openPanel = (id) => D.open(id);
 // #2293: DM tools opened with something waiting shows the waiting rows, not the place it was left at. Run a frame after the next, so that it comes after the adventure's own
