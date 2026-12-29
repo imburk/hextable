@@ -4561,3 +4561,15 @@ SRD 5.2.1 (`srd52-flow.txt`): two or more of the d8s the same, the orb leaps to 
 - Offered: living creatures within the feet of the target, without Total Cover from it, not the caster, none had already; where a player is asked, or the caster is of the party, only what the party knows of. A player is told the names players are told (`seenName`: a foe in Wild Shape is the Beast). Each new creature's Sanctuary is saved against (the leap drops the cast's `wardDone`). With none, nothing is asked. A caster no player controls is asked of its DM.
 - The card (`client/reactionprompt.js` `leapCard`) has no button to decline: the SRD says it leaps. A declined answer sent another way ends the leaping.
 - `mayAskLeap` (`engine.js`) has `apply` keep its copy of the game for a `cast` of such a spell.
+
+## Build notes: Dancing Lights (#2295)
+
+SRD 5.2.1, "Dancing Lights". State version 41 (a lasting effect may hold `lamps`; no older save has one).
+
+- **Vocabulary.** A step `lights: { count, dim, apart }` (Concentration spell aimed at its caster, range in feet) and `again: { time: "bonus", lights: feet }`. `choice: { of: "lightForm" }` is `lights` (also when left out) or `form`.
+- **Engine** (`engine/lamps.js`). `cast` with `points: [{ q, r }]` (1 to `count`; 1 for the form). Each is on ground (a player: ground sent), within range, with a clear line from the caster; with two or more, each within `apart` feet of another. `again` with `points: [{ light, q, r }]` moves those named up to `lights` feet, to a place within range; the spacing is judged on all. Refusals change nothing. After every action a light farther than the range from its caster vanishes (the SRD says nothing of the ones left, so they stay); with none, the spell ends.
+- **Light.** Dim Light `dim` feet round each, under `los` and `light` as any light.
+- **Players** are sent `effects[].lamps` (`{ list: [{ n, q, r, z }], dim, form? }`): the party's own all, another's only where the place is sent (`twin-lamps.test.js`).
+- **Client** (`client/lampaim.js`). Cast: a tap per light (again takes it off), then the die. Move: tap a light, then where it goes (with none picked up the nearest goes), then the die.
+- A light that lies on a place the party leaves stays there, as laid ground does.
+
