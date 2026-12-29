@@ -105,9 +105,7 @@ test('an item and the pack spell it casts are added together and taken off toget
   }
 });
 
-// Two faults outside this file (DEBT T522): the gate hands the linter a Map of the pack's spells, which `asSet` (schema.js) makes into a Set of pairs, so no id is
-// found; and `namesIn` (compat.js) counts a subclass's own feature ids as pieces it needs, so the DM's Allow denies it.
-test('a subclass and the spell it grants are added together and taken off together', { todo: 'DEBT T522' }, () => {
+test('a subclass and the spell it grants are added together and taken off together', () => {
   const bolt = { ...structuredClone(dart), id: 'hb-sample-oath-bolt', name: 'Oath Bolt', level: 1, classes: ['paladin'] };
   const oath = { id: 'hb-sample-oath-of-tin', name: 'Oath of Tin', class: 'paladin', source: 'homebrew:sample', checked: false, text: 'An oath sworn over tin.', spells: { 3: [bolt.id] },
     features: [{ id: 'hb-sample-tin-rite', name: 'Tin Rite', level: 3, tier: 'manual', checked: false, text: 'A rite of tin.' }] };

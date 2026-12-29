@@ -5396,7 +5396,7 @@ function lintEntryCore(kind, entry, ctx) {
   const problems = [], say = (m) => problems.push(`${kind}/${shortId(entry)}: ${m}`);
   const o = { homebrew: strict, pack: ctx.pack, srd: ctx.srd };
   if ((strict || ctx.keys) && lintShape(kind, entry, say, o) && strict) return problems;
-  ENTRY_LINTERS[kind](entry, say, { feats: ctx.feats, weapons: asSet(ctx.weapons), armour: asSet(ctx.armour), spells: asSet(ctx.spells) ?? null, srd: ctx.srd, pack: ctx.pack });
+  ENTRY_LINTERS[kind](entry, say, { feats: ctx.feats, weapons: asSet(ctx.weapons), armour: asSet(ctx.armour), spells: ctx.spells instanceof Map ? ctx.spells : asSet(ctx.spells) ?? null, srd: ctx.srd, pack: ctx.pack });
   if (strict || ctx.keys) lintRules(kind, entry, say, o);
   return problems;
 }
