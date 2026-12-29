@@ -84,7 +84,7 @@ const REGISTRY = {
   link: ['link', 'restart'],       // restart (#2104) has a server of its own
   square: ['square'],
   formation: ['formation', 'groupmove'],
-  mychars: ['mychars'],
+  mychars: ['mychars', 'carry'],       // carry (#2311): a character's own homebrew, added in My characters
   companions: ['companions'],
   feedback: ['feedback'],
   keys: ['keys'],

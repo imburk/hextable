@@ -251,3 +251,18 @@ test("the DM's note that a character was let in with changes names the piece lef
   const card = w.t.state.todo.cards.find((c) => c.text.startsWith("Kerrin was let in with changes"));
   assert.equal(card.text.split(". ")[0], `Kerrin was let in with changes: without ${FROST.name}`);
 });
+
+// #2311: a carried subclass that grants a homebrew spell passes the gate together with it, and its own feature ids are no pieces it needs (DEBT T522).
+test("Allow takes a subclass granting a homebrew spell", () => {
+  const bolt = { ...structuredClone(DART), id: "hb-sample-oath-bolt", name: "Oath Bolt", level: 1, classes: ["paladin"] };
+  const oath = { id: "hb-sample-oath-of-tin", name: "Oath of Tin", class: "paladin", source: "homebrew:sample", checked: false, text: "An oath sworn over tin.", spells: { 3: [bolt.id] },
+    features: [{ id: "hb-sample-tin-rite", name: "Tin Rite", level: 3, tier: "manual", checked: false, text: "A rite of tin." }] };
+  const sheet = { name: "Kerrin", class: "paladin", level: 3, subclass: oath.id, abilities: { str: 16, dex: 10, con: 14, int: 8, wis: 10, cha: 16 }, skills: ["athletics", "persuasion"], choices: { "fighting-style": "defense" }, weapons: ["longsword"], spells: [] };
+  const made = characterFile({ cid: "p".repeat(22), sheet, born: { level: 3, how: "built", by: "self" }, needs: { packs: [], homebrew: [oath, bolt].map((e) => ({ id: e.id, pack: "sample", hash: entryHash(e) })) }, bundle: { spells: [bolt], subclasses: [oath] } });
+  const f = made.file ?? assert.fail(made.problems.join(" "));
+  const w = world(), pat = w.join("Pat");
+  assert.equal(w.admit(pat, f, [`subclass:${oath.id}`, `piece:${bolt.id}`]), undefined);
+  assert.deepEqual([w.t.packs[0].data.subclasses.map((s) => s.id), w.t.packs[0].data.spells.map((s) => s.id)], [[oath.id], [bolt.id]]);
+  assert.equal(w.hero("Kerrin").sheet.subclass, oath.id);
+  assert.ok(w.hero("Kerrin").spells.includes(bolt.id), "the oath's spell is prepared");
+});
