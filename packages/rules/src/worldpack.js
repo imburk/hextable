@@ -579,13 +579,20 @@ export function worldFile(state, world, files = {}, opts = {}) {
 }
 const bare = ({ made, ...r }) => r;
 // The key the file has the map of a place made at the table under: how a table that loads its own file knows the place for its own (engine/atlasedit.js, `sameMap`).
-export const madeKey = (id) => `made-${id}`.slice(0, 40).replace(/-+$/, '');
+// Within a key's 40 letters: an id too long to fit is cut, and told apart from another that starts the same by a sum of the whole of it (FNV-1a).
+export function madeKey(id) {
+  if (id.length <= 35) return `made-${id}`;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193) >>> 0;
+  return `made-${id.slice(0, 26).replace(/-+$/, '')}-${h.toString(16).padStart(8, '0')}`;
+}
 // The map a place has at this table, to start from in another: as it is now, without what the party remembers of it and what only a spell of this game made.
 function playedMap(s, id) {
   const m = s.place === id ? s.map : own(s.parked, id) ? s.parked[id]?.map : null;
   if (!isRec(m) || m.holding || !Array.isArray(m.levels) || !m.levels.length) return null;
   const { seen, from, walls, objects, ...doc } = structuredClone(m);
-  return { ...doc, walls: (walls ?? []).filter((w) => !w.from), objects: (objects ?? []).filter((o) => !o.portal) };
+  // A glyph and an outline (Faerie Fire) name a lasting effect of this game.
+  return { ...doc, walls: (walls ?? []).filter((w) => !w.from), objects: (objects ?? []).filter((o) => !o.portal && !o.glyph).map(({ outlined, ...o }) => o) };
 }
 function written(state, world, files, opts, skip) {
   // What the modules of the campaign brought (`<alias>/<id>`: adventure-module.md, A11) is the modules' own and is in no world file: their places, routes and encounter tables are

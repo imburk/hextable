@@ -338,3 +338,30 @@ test("a place made at the table is renamed and removed; not with the table or a 
   did(u, { op: "node", do: "remove", node: "the-mill" });
   assert.equal(Object.values(playerView(u, PAT).atlas.nodes).some((n) => n.name === "The mill"), false);
 });
+
+const saved = (s, w) => { const file = ok(worldFile(s, w.record, FILES)), again = ok(loadWorld(json(file.pack))); return { file, index: indexOf(storedWorld(again.pack, IDS), again.hash) }; };
+
+test("the saved map has no glyph and no outline: both name a spell of this game", () => {
+  const { s, w } = withMill(), map = s.parked["the-mill"].map, level = map.levels[0].id;
+  map.objects[0].outlined = { colour: "blue", dim: 10, fx: ["fx1"] };
+  map.objects.push({ id: "glyph-1", def: "glyph", level, at: { q: 1, r: 1 }, state: "hidden", glyph: { fx: "fx1", on: "enter" } });
+  const { file } = saved(s, w), out = file.pack.maps["made-the-mill"];
+  assert.deepEqual(file.left, []); assert.ok(out.objects.length > 0); assert.equal(out.objects.some((o) => o.glyph || o.outlined), false);
+  assert.ok(map.objects[0].outlined && map.objects.some((o) => o.glyph), "the table keeps its own");
+});
+
+test("two made places whose long names start the same keep keys of their own, and the table takes its own file", () => {
+  const { s, w } = table(), names = ["one", "two"].map((x) => `Aaaaaaaaaa bbbbbbbbbb cccccccccc dd ${x}`);
+  for (const name of names) ok(apply(s, { ...MILL(w), node: { ...MILL(w).node, name } }, DM));
+  const { file, index } = saved(s, w), keys = file.pack.nodes.filter((n) => n.name?.startsWith("Aaaa")).map((n) => n.map);
+  assert.equal(new Set(keys).size, 2); assert.ok(keys.every((k) => k.length <= 40), keys.join());
+  ok(apply(s, { type: "worldIndex", index }, DM));
+  assert.equal(Object.values(s.world.nodes).filter((n) => n.added).length, 0);
+});
+
+test("a made place renamed after the save: the table still takes its own file, and the file's name stands", () => {
+  const { s, w } = withMill(), { index } = saved(s, w), kept = json(s.parked["the-mill"]);
+  did(s, { op: "node", do: "change", node: "the-mill", name: "The old mill" });
+  ok(apply(s, { type: "worldIndex", index }, DM));
+  assert.deepEqual([s.world.nodes["the-mill"].name, s.world.nodes["the-mill"].added, json(s.parked["the-mill"])], ["The mill", undefined, kept]);
+});

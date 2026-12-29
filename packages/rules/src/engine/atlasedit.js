@@ -316,8 +316,9 @@ export const handlers = {
 // from this table does). What the DM changed of the pack's own is as the new pack has it. The places kept by `worldIndex` itself (made at the table, or gone from the pack) are in `next` already, and what
 // they point to that is not is taken off. Everything lost is in the sentence the DM is told; what cannot be told apart is refused. Nothing but `next` is changed.
 // A pin the players had not been told of (`known`: s.known as it was) stays held back, a pack's that is the DM's own come back included.
-export const sameMap = (was, now) => now?.kind === was.kind && was.name === now.name
-  && (was.kind === 'nav' ? [0, 1].every((i) => was.size?.[i] === now.size?.[i]) : was.kind === 'scene' || (!was.site && now.map === madeKey(was.id)));
+// A battle map is known by the key the file has its map under, whatever either is called now.
+export const sameMap = (was, now) => now?.kind === was.kind && (was.kind === 'nav' ? was.name === now.name && [0, 1].every((i) => was.size?.[i] === now.size?.[i])
+  : was.kind === 'scene' ? was.name === now.name : !was.site && now.map === madeKey(was.id));
 export function carryEdits(old, next, known) {
   const C = lookup(next), lost = [], loose = [], theirs = [], ids = new Map();
   const twice = (p) => fail(`The pack has a pin "${p.id}", and a pin of that id was made at this table (${p.name}). Give the pack's pin another id.`);
