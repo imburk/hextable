@@ -189,6 +189,7 @@ export function duplicateFile(list, cid, mk = newCid) {
 
 // ---------- storage: every access may be empty or throw ----------
 const BLOCKED = 'This browser would not let the page read its saved characters. Nothing was lost; Export and Import still work.';
+const UNKEPT = 'This browser would not keep the change (its storage is full or blocked). Export the character to keep it as a file.';
 const GARBLED = 'The saved list could not be read, so it is shown empty. It is left as it was until you save something.';
 // The stored text apart: what can be shown, and `held`, the entries that cannot be (unreadable here, or past the limit). A save writes those back as they were.
 function readStored(raw) {
@@ -214,13 +215,13 @@ export function loadList(storage = globalThis.localStorage) {
   return { list, error };
 }
 export function saveList(list, storage = globalThis.localStorage) {
-  try { storage.setItem(KEY, JSON.stringify(list)); return { ok: true }; } catch { return { ok: false, error: 'This browser would not keep the change (its storage is full or blocked). Export the character to keep it as a file.' }; }
+  try { storage.setItem(KEY, JSON.stringify(list)); return { ok: true }; } catch { return { ok: false, error: UNKEPT }; }
 }
 // The one way the stored list is changed (#2302): read it again now (the send-off and other windows write it too), apply `op` (one of the operations
 // above) to what is there, and save. What `op` did not remove stays, the unreadable entries too. { ok, list } or { ok: false, error }.
 export function changeList(op, storage = globalThis.localStorage) {
   let raw;
-  try { raw = storage.getItem(KEY); } catch { return { ok: false, error: BLOCKED }; }
+  try { raw = storage.getItem(KEY); } catch { return { ok: false, error: UNKEPT }; }      // what cannot be read is not written over
   const { list, held } = readStored(raw);
   const r = op(list);
   if (!r.ok) return r;
