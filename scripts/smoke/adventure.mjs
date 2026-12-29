@@ -532,6 +532,20 @@ async function panelPass(browser, url, label, opts) {
         await shot('5d-marks');
         const where = () => D((st) => Object.values(st.entities).map((e) => `${e.id}@${e.pos?.q},${e.pos?.r},${e.pos?.z}`).join('|'));
         const before = await where();
+        // #2322: a finger just above a mark, on a creature, is the map's: the browser's touch adjustment hands it to the button all the same. The creature under it is stubbed.
+        if (touch) {
+          const at = await dm.evaluate((k) => {
+            const R = window.hextable.R, r = document.querySelector(`.place-mark[data-key="${k}"]`).getBoundingClientRect();
+            window.strayed = []; window.kept = { hitAt: R.hitAt, tapAt: R.tapAt };
+            R.hitAt = () => ({ id: 'someone' }); R.tapAt = (x, y) => window.strayed.push([x, y]);
+            return { x: r.left + r.width / 2, y: r.top - 2 };
+          }, pick.key);
+          await dm.touchscreen.tap(at.x, at.y);
+          await wait(dm, () => window.strayed.length === 1, null, 5000);
+          await sleep(300);
+          if (await dm.evaluate((k) => document.querySelector(`.ap-place[data-place="${k}"] .ap-ph`)?.getAttribute('aria-expanded') === 'true', pick.key)) throw new Error('#2322: a tap above a mark opened its place');
+          await dm.evaluate(() => Object.assign(window.hextable.R, window.kept));
+        }
         await tap(dm, `.place-mark[data-key="${pick.key}"]`);
         await wait(dm, (k) => document.querySelector(`#ap-part[data-k="places"] .ap-place[data-place="${k}"] .ap-ph`)?.getAttribute('aria-expanded') === 'true', pick.key, 10000);
         await waitShown(dm, '#ap-shown');

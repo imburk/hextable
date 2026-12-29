@@ -535,7 +535,23 @@ export const stateKey = (alias, k) => `${alias}/${k}`;
 let heldCopies = null;
 export const moduleCopy = (alias) => heldCopies?.get(alias) ?? null;
 
-export function initAdventurePanel({ mount, state, isDM, act, busy = () => false, toast = () => {}, transport = () => null, monsters = () => ({}), show = () => {}, prefs = null, onMarks = () => {}, quiet = () => false, stable: stableMount = null }) {
+// #2322: a phone's browser hands a finger that lands beside a button to that button (touch adjustment), so a mark below a creature took the tap meant for the creature.
+// Where the finger itself (the pointerdown's own point) was outside the mark's box and on a creature, the tap is given to the map and the mark hears nothing. `map`: the renderer.
+export function strayTaps(win, map) {
+  let stray = null;
+  win.addEventListener('pointerdown', (ev) => {
+    const el = ev.pointerType === 'mouse' ? null : ev.target.closest?.('.place-mark'), r = el?.getBoundingClientRect(), x = ev.clientX, y = ev.clientY;
+    stray = r && (x < r.left || x > r.right || y < r.top || y > r.bottom) && map.hitAt(x, y, ev.pointerType)?.id ? { el, x, y, pointer: ev.pointerType, at: ev.timeStamp } : null;
+  }, true);
+  win.addEventListener('click', (ev) => {
+    const s = stray; stray = null;
+    if (!s || !s.el.contains(ev.target)) return;
+    ev.stopPropagation();
+    if (ev.timeStamp - s.at < 600) map.tapAt(s.x, s.y, s.pointer);       // a long press is no tap on the map either
+  }, true);
+}
+export function initAdventurePanel({ mount, state, isDM, act, busy = () => false, toast = () => {}, transport = () => null, monsters = () => ({}), show = () => {}, prefs = null, onMarks = () => {}, quiet = () => false, stable: stableMount = null, map = null }) {
+  if (map) strayTaps(window, map);
   const copies = new Map();            // alias -> { hash, manifest, data }
   heldCopies = copies;
   const ui = { asking: null, picked: null, editing: new Set(), part: new Map(), armed: null, left: null, placeOpen: new Map(), finger: false, scroll: false, hereSig: null };       // placeOpen: alias/place -> the DM's own fold of a heading; finger: the DM's finger or button is on the list; scroll: the place the party is in is to be scrolled to       // part: alias -> the part of its page that is open; armed: the Go there first that waits for its second tap; left: the row Show on the map was tapped on
