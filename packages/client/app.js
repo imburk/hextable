@@ -1760,7 +1760,7 @@ function choicesFor() {
     if (far.rows) groups.push({ id: 'farrow', label: `How well does ${e.name} know it? (your word, for this casting)`, options: rowOptions(far.rows, far.row, (v) => choiceLabel('familiarity', v)) });
     if (far.on && !far.make && far.who.length) groups.push({ id: 'farwho', multi: true, label: `Who goes with ${e.name}? (up to ${far.count})`, options: far.who.map((c) => ({ value: c.id, label: c.name, sub: '', on: far.picked.includes(c.id), why: '' })) });
   }
-  const list = far?.on ? null : choicesOf(sp);
+  const list = far?.on || (mode.again && lampStep(SPELLS[mode.id])) ? null : choicesOf(sp);       // #2295: a move of lights picks no form
   if (list) {
     const now = list.includes(mode.choice) ? mode.choice : mode.again ? null : list[0];
     groups.push({ id: 'pick', label: pickLabel(sp), options: weaponSpell(sp) ? weaponOptions(strikePairs(S.entities[selId]), now) : imbueOf(sp) ? weaponOptions(weaponsFor(S, S.entities[holderOf(sp)], imbueOf(sp), skipOf(sp)), now) : isSymbol(sp) ? symbolOptions(now) : pickOptions(list, now, (v) => choiceLabel(sp.def.choice.of, v)) });

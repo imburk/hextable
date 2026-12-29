@@ -1,5 +1,6 @@
 // Lasting effects and the zones among them as players are sent them (docs/specs: hidden-information.md). Part of view.js; it imports
 // view-seen.js among the view modules. Which zones are sent, and which of their cells, is vision.js `zoneSent` (#1653): the engine's Detect Magic asks the same.
+import { ownerOf } from './engine.js';
 import { parse } from './grid.js';
 import { conditionDef } from './modifiers.js';
 import { barBy, glyphKnown } from './durations.js';
@@ -176,13 +177,15 @@ function zoneAliases(state) {
   return out;
 }
 
-// The lights a spell hung (Dancing Lights, `fx.lamps`; engine/lamps.js) as players are sent them: { list: [{ n, q, r, z }], dim, form? }, `n` the light's number, or null where none is sent. A light is a glowing thing
+// The lights a spell hung (Dancing Lights, `fx.lamps`; engine/lamps.js) as players are sent them: { list: [{ n, q, r, z }], dim, form? }, `n` the light's number (counted among those sent, where no player can move them), or null where none is sent. A light is a glowing thing
 // anyone looking sees: of a caster not of the party (or one they do not know of) only those whose place is one that is sent; the party's own all, as its player put them there.
 function lampRecord(state, fx) {
   const L = fx.lamps;
   if (!L) return null;
   const ours = state.entities[fx.source]?.side === 'party' && classify(state, fx.source) !== 'hidden';
-  const list = L.list.flatMap((p, i) => (ours || seenOn(state, under(state.map, p)?.level.id, p) ? [{ n: i + 1, q: p.q, r: p.r, z: p.z }] : []));
+  const sent = L.list.flatMap((p, i) => (ours || seenOn(state, under(state.map, p)?.level.id, p) ? [{ n: i + 1, q: p.q, r: p.r, z: p.z }] : []));
+  // A player who moves them (a held foe's) names them by the engine's numbers; else a gap in the numbers would tell of a light not sent.
+  const e = state.entities[fx.source], list = ours || (e && ownerOf(state, e)) ? sent : sent.map((p, i) => ({ ...p, n: i + 1 }));
   return list.length ? { list, dim: L.dim, ...(L.form ? { form: true } : {}) } : null;
 }
 function viewLamps(state) {

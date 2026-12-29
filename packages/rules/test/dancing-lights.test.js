@@ -2,7 +2,8 @@
 // gone beyond the spell's range, held by Concentration. Engine: engine/lamps.js. Spec: docs/specs/rules-expansion.md, "Build notes: Dancing Lights (#2295)".
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { apply, current } from '../src/engine.js';
+import { apply, current, makeEntity } from '../src/engine.js';
+import { derive } from '../src/derive.js';
 import { newGame } from '../src/scenario.js';
 import { effectsOf } from '../src/durations.js';
 import { lightAt, lightSources } from '../src/sight.js';
@@ -91,4 +92,12 @@ test('players are sent the lights of their caster', () => {
   const sent = playerView(s, 'p1').effects.find((x) => x.spell === 'dancing-lights');
   assert.deepEqual(sent.lamps.list.map((p) => p.n), [1, 2]);
   assert.equal(sent.lamps.dim, 10);
+});
+
+test('Distant Spell doubles how far the lights may be from the caster, and they stay there', () => {
+  const s = newGame(7);
+  const sheet = { name: 'Jed', class: 'sorcerer', level: 2, abilities: { str: 8, dex: 14, con: 14, int: 10, wis: 12, cha: 18 }, skills: ['arcana', 'insight'], choices: { metamagic: ['distant', 'subtle'] }, spells: ['dancing-lights'] };
+  s.entities.wizard = makeEntity(derive(sheet).record, { id: 'wizard', kind: 'pc', side: 'party', pos: { q: -8, r: 3, z: 0 } });
+  ok(cast(s, [at(s, 2, 0)], { metamagic: ['distant'] }));
+  assert.equal(fx(s)?.lamps.range, 240);
 });

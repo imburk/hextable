@@ -35,17 +35,17 @@ export function planLamps(s, e, sp, a, ctx, range) {
   const step = lampStep(sp.def);
   if (!step) { a.points === undefined || fail(`${sp.name} puts no lights: leave out "points".`); return null; }
   const form = a.choice === 'form';
-  if (a.points === undefined) return { step, form, list: [{ q: e.pos.q, r: e.pos.r, z: e.pos.z ?? 0 }] };
+  if (a.points === undefined) return { step, form, range, list: [{ q: e.pos.q, r: e.pos.r, z: e.pos.z ?? 0 }] };
   (Array.isArray(a.points) && a.points.length >= 1 && a.points.length <= step.count) || fail(`Pick 1 to ${step.count} places for ${sp.name}.`);
   !form || a.points.length === 1 || fail(`The glowing form of ${sp.name} stands in one place.`);
   const list = a.points.map((p) => spot(s, e, sp.name, p, range, ctx.role !== 'dm'));
   spaced(s, sp.name, list, step.apart);
-  return { step, form, list };
+  return { step, form, range, list };
 }
 
 export function hangLamps(s, fx, sp, plan) {
   const again = sp.def.again;
-  fx.lamps = { map: s.map.id, list: plan.list, dim: plan.step.dim, apart: plan.step.apart, range: sp.range, ...(again?.lights ? { move: again.lights } : {}), ...(plan.form ? { form: true } : {}) };
+  fx.lamps = { map: s.map.id, list: plan.list, dim: plan.step.dim, apart: plan.step.apart, range: plan.range, ...(again?.lights ? { move: again.lights } : {}), ...(plan.form ? { form: true } : {}) };
 }
 
 // `{ type: 'again', actor, effect, points: [{ light, q, r }] }`: a Bonus Action. `light` is the light's number, from 1; one not named stays where it is. Each goes up to `move` feet, to a place within range.
