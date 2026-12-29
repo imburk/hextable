@@ -4621,6 +4621,7 @@ const SHAPES = {
   glyph: { what: 'a glyph step', keys: [] },
   portal: { what: 'a portal step', keys: [] },
   grant: { what: 'a grant step', keys: ['item', 'count'] },
+  lights: { what: 'a lights step', keys: ['count', 'dim', 'apart'] },
   weaponAttack: { what: 'a weaponAttack step', keys: ['abil', 'types', 'extra'] },
   imbue: { what: 'an imbue step', keys: ['weapons', 'melee', 'nonmagical', 'abil', 'die', 'plus', 'attackAdd', 'types', 'extra', 'extraType', 'uses', 'per'] },
   base: { what: 'a base item', keys: ['weapon', 'armour'] },
@@ -4715,7 +4716,7 @@ export function lintKeys(kind, entry, say, visit) {
           if (!allowed.includes(k)) { say(`${p}: "${k}" is not something a ${kinds[0]} step has`); continue; }
           visit?.(`step.${kinds[0]}`, k, st[k], `${p}.${k}`, st);
           const child = BRANCHES.includes(k) ? 'steps' : kinds[0] === 'summon' ? { bond: 'bond', count: 'count', reassert: 'count', over: 'over', forms: Array.isArray(st.forms) ? 'open' : 'forms' }[k] ?? 'open'
-            : k === 'modifier' ? 'modifier' : k === 'imbue' ? 'imbue' : k === 'weaponAttack' ? 'weaponAttack' : k === 'nextHit' ? 'nextHit' : k === 'grant' ? 'grant' : k === 'arm' ? 'arm' : k === 'water' ? 'water' : k === 'wall' ? 'wall' : k === 'bring' ? 'bring' : k === 'ends' ? 'ends' : 'open';
+            : k === 'modifier' ? 'modifier' : k === 'imbue' ? 'imbue' : k === 'weaponAttack' ? 'weaponAttack' : k === 'nextHit' ? 'nextHit' : k === 'grant' ? 'grant' : k === 'lights' ? 'lights' : k === 'arm' ? 'arm' : k === 'water' ? 'water' : k === 'wall' ? 'wall' : k === 'bring' ? 'bring' : k === 'ends' ? 'ends' : 'open';
           stack.push([st[k], child, `${p}.${k}`]);
         }
       });
@@ -4781,6 +4782,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   'action.recharge': [2, 6], 'uses.n': [1, 10], 'multiattack.times': [1, 10], 'or.times': [1, 10], 'reaction.ac': [1, 10],
   'forms.cr': [0, 60, 8],
   'outline.dim': [5, 20],      // the feet of Dim Light an outlined object sheds (Faerie Fire: 10; the ceiling is twice that)
+  'lights.count': [1, 8], 'lights.dim': [5, 20], 'lights.apart': [5, 40], 'again.lights': [5, 120],      // Dancing Lights: four lights, 10 ft of Dim Light, 20 ft apart, moved 60 ft
   'objects.push': [5, 20],      // the feet a spell pushes loose objects (Thunderwave: 10; the ceiling is twice that)
   'objects.hp': [1, 67],      // an object's Hit Points (the SRD's Object Hit Points table tops out at 27 for a Large object; the ceiling is 2.5 times that)
   // legendary actions (docs/specs/legendary.md, Decision 1); `lair.xp` is about twice the SRD's largest (41,000)
@@ -5227,6 +5229,7 @@ const HOMEBREW_TYPES_BASE = ({
   wall: { panels: 'i' },
   bring: { count: 'i', within: 'i', size: 's' },
   grant: { item: 'id', count: 'i' },
+  lights: { count: 'i', dim: 'i', apart: 'i' },
   weaponAttack: { abil: 's', types: 's[]', extra: 'o' },
   imbue: { weapons: 'id[]', melee: 'b', nonmagical: 'b', abil: 's', die: 's|o', plus: 'i|o', attackAdd: 'i|o', types: 's[]', extra: 's|o', extraType: 's', uses: 'i', per: 's' },
   'step.summon': { summon: 's', forms: 'o|s[]', types: 's[]', variants: 's[]', count: 'i|o', reassert: 'o', on: 's', over: 'o', one: 's', bond: 'o' },
