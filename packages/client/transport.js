@@ -18,6 +18,8 @@ import { apply } from './shared/engine.js';
 import { newGame } from './shared/scenario.js';
 import { createReceiver } from './shared/patch.js';
 import { migrate, VERSION } from './shared/migrate.js';
+import { lintMap, migrateMap } from './shared/map.js';
+import { arrivalSpots } from './shared/places.js';
 import { createHistory, describeStep, mark, undoable } from './shared/history.js';
 import { capTimeline, TIMELINE_CAP } from './shared/timeline.js';
 import { EXPORT_ASSET_BYTES } from './shared/handouts.js';
@@ -33,6 +35,47 @@ import { LINK, LINK_FAST, start as linkStart, back as linkBack, step as linkStep
 
 export const SOLO_KEY = 'hextable.solo';              // the browser's solo save; a window that plays a copy has its own key (#625)
 export const WORKSHOP_KEY = 'hextable.workshop';      // the map made from the start page with no game (start-page.md S3): the solo engine under another key
+// ---------- the workshop's map, offered when a game starts (#2304) ----------
+// Read from the workshop's save as it is on the device: no game is started and its writer is not claimed, so a workshop open in another tab is left alone.
+export const OWN_MAP_BYTES = 1024 * 1024;              // the most a `loadMap` may weigh at a hosted table (server tables.js MAX_MAP_ACTION_BYTES; a test pins the two)
+/** The map without the workshop's play record: what its heroes saw, and the rooms shown to them (a game's own heroes show theirs as they arrive). */
+export function cleanOwnMap(doc) {
+  const map = structuredClone(doc);
+  delete map.seen;
+  for (const r of Array.isArray(map.regions) ? map.regions : []) delete r.revealed;
+  return map;
+}
+/** null when the workshop holds no map; else { name, map, problem, tooBig }: `problem` says why no game can start on it (else null), `tooBig` that no hosted table takes it. Never throws. */
+export function workshopMap(storage = globalThis.localStorage, party = 4) {
+  let raw; try { raw = storage.getItem(WORKSHOP_KEY); } catch { return null; }
+  if (!raw) return null;
+  let name = 'Unreadable map';
+  try {
+    const saved = JSON.parse(raw); delete saved.timelineIn;
+    if (!saved?.map || saved.map.holding) return null;
+    if (typeof saved.map.name === 'string' && saved.map.name) name = saved.map.name;
+    const state = migrate(saved);
+    if (state.version !== VERSION) return { name, map: null, problem: 'It was made by a newer version of the game.', tooBig: false };
+    const map = migrateMap(cleanOwnMap(state.map));
+    const problem = lintMap(map)[0] ?? arrivalSpots(map, party).problem ?? null;
+    return { name, map, problem, tooBig: new TextEncoder().encode(JSON.stringify({ type: 'loadMap', map })).length > OWN_MAP_BYTES };
+  } catch { return { name, map: null, problem: 'It could not be read.', tooBig: false }; }
+}
+/** The pictures under a map's levels are files of this device (IndexedDB): each is put up at the table before the map is sent. -> { map, lost } */
+export async function carryPictures(doc, to, from = localAssets(), fetcher = (u) => fetch(u)) {
+  const map = structuredClone(doc), sent = new Map();
+  let lost = 0;
+  for (const level of map.levels) {
+    if (!level.image) continue;
+    const was = level.image.asset;
+    try {
+      if (!sent.has(was)) sent.set(was, (await to.upload(await (await fetcher(await from.url(was))).blob())).id);
+      level.image.asset = sent.get(was);
+    } catch { delete level.image; lost++; }
+  }
+  return { map, lost };
+}
+
 // Reconnect delay (#1399): equal jitter on the same cap, so seats do not all resume together after a server restart. `rand` is a number in [0, 1).
 export function reconnectDelay(retry, rand = Math.random(), base = 500, cap = 8000) {
   const top = Math.min(cap, base * 2 ** Math.min(retry, 30));

@@ -76,7 +76,7 @@ import { initUiScale, pageRect, currentK, inRoot, edgeNow } from './uiscale.js';
 import { aboutHTML } from './about.js';
 import { VERSION } from './shared/migrate.js';
 import { THEMES, setLook } from './themes.js';
-import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, WORKSHOP_KEY, prefs, downloadTable, askDesk, askPair, usePair, askDevices, signOutOthers, removeDevice, rescueOpen, rescueDesks, rescueSignIn, openMessage, deskKey, openSavedTable } from './transport.js';
+import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, WORKSHOP_KEY, prefs, downloadTable, askDesk, askPair, usePair, askDevices, signOutOthers, removeDevice, rescueOpen, rescueDesks, rescueSignIn, openMessage, deskKey, openSavedTable, workshopMap, carryPictures } from './transport.js';
 import { claimWriter } from './solowriter.js';
 import { drawSheet } from './sheetpage.js';
 import { createPopOwner } from './popowner.js';
@@ -125,7 +125,7 @@ import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui
 import { objectDef } from './shared/walls.js';
 import { refreshReport } from './refresh.js';
 import { classTitle } from './buildsheet.js';
-import { initTableControls, loadStock, gridWords, aimedWords, settingChangeWords, regionAbove, WAITS_WORDS, TAKEAWAY_NAMES } from './tablecontrols.js';
+import { initTableControls, loadStock, gridWords, aimedWords, settingChangeWords, regionAbove, WAITS_WORDS, TAKEAWAY_NAMES, ownMapKept } from './tablecontrols.js';
 import { initReviewChar, offerLine } from './reviewchar.js';
 import { initSendOff } from './sendoff.js';
 import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames, makeFile } from './mycharacters.js';
@@ -1358,6 +1358,7 @@ function beat(ev, ctx) {
   const logged = LV.add(ev, line, S.clock); FB.shown(line, ev.type);
   if (ev.type === 'undone' && !T.solo && !isDM() && line) toast(rollTaken ? `The DM took your roll back${ev.label === 'the last step' ? '' : `: ${ev.label}`}.` : line[0], true, rollTaken ? 6000 : 4500);      // KT50: a phone is told that the DM took a step back; #2244: and that it was their roll
   if (T.solo || !isDM()) { LL.feed(LLS, farNews(lastLineEvent(ev, T.solo || isDM())), line, { owns: lastLineOwns(ev, llOwns), now: Date.now(), entry: logged ?? null }); lastLineSync(); }
+  if (ev.type === 'handoutShown' && !T.solo && !isDM()) handoutTold(ev, logged);       // #2304: sent only to those it is shown to
   if (ev.type === 'deathSave' && (T.solo || !isDM()) && S.entities[ev.id] && mine(S.entities[ev.id])) toast(`${shownName(S, S.entities[ev.id])}, Death Save: ${deathRollWords(ev)}`, true, 6000);       // #2090: the engine rolls it, so the hero's player is told the number, with dice off too
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
   if (fellToast(ev) && line) toast(line[0], true, 4500);      // #2010: a fall through a pit or trapdoor is told on every screen that was sent it, the DM's too, as the log tells it
@@ -1442,7 +1443,7 @@ function onUpdate(state, events, fresh) {
     if (T.solo) { seeded = true; LV.seed(toLines(recall(S, { limit: Infinity }))); }      // the whole timeline is here: a reload rebuilds the groups
   }
   if (first && pendingModule && !T.solo && isDM()) runHostModule();
-  if (first && pendingMap && isDM()) { act(pendingMap); pendingMap = null; }      // the lobby's chosen map, once the new table has its first state
+  if (first && pendingMap && isDM()) sendPendingMap();      // the lobby's chosen map, once the new table has its first state
   if (first && T.saveKey === WORKSHOP_KEY) queueMicrotask(() => ED.start());       // Make a map: the editor is what was asked for (start-page.md S3)
   if (first) { SHOP.reset(); SHOPS.reset(); }
   markTrades(events);
@@ -2737,6 +2738,16 @@ function lastLinePlace() {
   const r = box.getBoundingClientRect();       // #2227: where the level chip stands clear of the line (style.css); a line not drawn has no place
   if (r.height) document.body.style.setProperty('--ll-clear', `${Math.round(innerHeight - r.top + 4)}px`);
 }
+// #2304: a handout shown to this player is said on their screen, not only counted on the menu: a toast and the last-thing line, each opening it with a tap.
+let llHandout = null;       // { entry, id }: the last-thing line's entry that stands for a handout
+const lineHandout = () => (llHandout && llEntry === llHandout.entry && S?.handouts?.some((h) => h.id === llHandout.id) ? llHandout.id : null);
+function handoutTold(ev, logged) {
+  const words = `New handout: ${ev.title}`, entry = logged ?? {};
+  llHandout = { entry, id: ev.handout };
+  LL.feed(LLS, { type: 'std', id: '' }, [words, 'head'], { owns: () => true, now: Date.now(), entry }); lastLineSync();
+  toast(`${words}. Tap to open it.`, true, 8000);
+  const el = $('toast'); if (!el.hidden) { el.classList.add('di-tap'); el.onclick = () => { el.hidden = true; HO.open(ev.handout); }; }       // hidden while a question waits: the line stays
+}
 function lastLineSync() {
   const box = $('lastline'), now = Date.now();
   const pick = S && (T?.solo || !isDM()) ? LL.choose(LLS, { now, blocked: llBlocked(), any: Object.keys(S.entities).some(llOwns) }) : null;
@@ -2746,6 +2757,7 @@ function lastLineSync() {
     if (pick) { $('lastline-text').textContent = pick.text; box.classList.toggle('muted', pick.muted); box.dataset.cls = pick.cls; llEntry = pick.entry; }
     document.body.classList.toggle('has-lastline', !!pick);
   } else if (pick) llEntry = pick.entry;
+  $('lastline-go').setAttribute('aria-label', lineHandout() ? 'Open the handout' : 'Open the log at this line');
   lastLinePlace();
   clearTimeout(llTimer);
   const left = LL.expiry(LLS, now);
@@ -2755,7 +2767,8 @@ addEventListener('resize', lastLinePlace);
 addEventListener('resize', () => { if (!$('join').hidden) joinTop(); });       // #2044: the bar moves with a turned phone, so its height is measured again
 
 if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(lastLinePlace); ro.observe($('wait-note')); ro.observe($('wait-why')); }
-$('lastline-go').addEventListener('click', () => { const e = llEntry; D.open('log/log'); setTimeout(() => { if (!LV.reveal(e)) LV.render(); }, 0); });
+$('lastline-text').addEventListener('click', () => { const id = lineHandout(); if (id) HO.open(id); });
+$('lastline-go').addEventListener('click', () => { const e = llEntry, id = lineHandout(); if (id) return void HO.open(id); D.open('log/log'); setTimeout(() => { if (!LV.reveal(e)) LV.render(); }, 0); });
 function renderLog() { $('log-pops').hidden = !POP.can(); const c = $('log-clock'), t = S && Number.isFinite(S.clock) ? `It is ${clockText(S.clock)}.` : ''; c.hidden = !t; if (c.textContent !== t) c.textContent = t; LV.render(); }      // the clock heads Log and chat, as it heads Turns (M5)
 
 const SPL = sheetSpells({ act: (a) => act(a) });
@@ -4629,6 +4642,16 @@ function lobbyWithdrawn() {
   $('lobby-withdrawn').hidden = false; $('lobby-ask-again').focus?.({ preventScroll: true });
 }
 let pendingMap = null, pendingModule = null, moduleWait = null, coverTimer = 0;
+// #2304: the pictures under a map of the DM's own are files of this device, so at a hosted table they are put up before the map is sent.
+function sendPendingMap() {
+  const a = pendingMap, t = T; pendingMap = null;
+  if (t.solo || !a.map.levels.some((l) => l.image)) return void act(a);
+  carryPictures(a.map, t.assets).then(({ map, lost }) => {
+    if (T !== t) return;
+    t.send({ ...a, map });
+    if (lost) toast(`${lost === 1 ? 'A picture' : `${lost} pictures`} under your map could not be sent to the table, so the map was sent without.`, false, 12000);
+  });
+}
 function start(transport, map = null) {
   pendingModule = null; pendingMap = map; asked = null; offerToSend = null; RC.reset();       // #1889: a request is one this start was made for (askToJoin, rejoinAtLoad and lobby-rejoin say so after it)
   soloGo++; endAsked = null; FS.fresh();       // #2112: whatever is started wins over an adventure still being fetched; #2109: a new game has had no question and no walk
@@ -4746,6 +4769,7 @@ function showLobby(msg = '') {
   $('lobby-new').hidden = !solo;
   $('lobby-msg').textContent = msg;
   $('lobby-card').classList.remove('invited');       // #2118: openInvite says so again
+  TC.refreshOwn(); $('start-map-where').hidden = true;       // #2304: before SP.refresh says which map is chosen
   syncWhere(); syncStartOver(); syncHost(); SP.refresh(solo, msg);
   workshopUi(false); mapStep(false);
   $('lobby').hidden = false;
@@ -4942,7 +4966,7 @@ function mapStep(open) {
   $('start-map-step').hidden = !open; $('start-map').setAttribute('aria-expanded', String(open)); $('map-msg').textContent = '';
   if (!open) return;
   $('map-continue').hidden = !hasSoloGame(WORKSHOP_KEY);
-  $('map-stock').replaceChildren(...[...$('lobby-map').options].filter((o) => o.value).map((o) => o.cloneNode(true)));
+  $('map-stock').replaceChildren(...[...$('lobby-map').options].filter((o) => o.value && !o.value.startsWith('own')).map((o) => o.cloneNode(true)));
   $('start-map-h').focus();
 }
 async function workshop(map = null) {
@@ -4955,7 +4979,13 @@ async function workshop(map = null) {
   if (map) forgetSolo(WORKSHOP_KEY);
   $('lobby').hidden = true; start(localTransport({ saveKey: WORKSHOP_KEY, grid: map?.grid }), map && { type: 'loadMap', map });
 }
-function leaveWorkshop() { T?.flushSaves?.(); reallyLeave(); $('lobby-msg').textContent = ''; $('start-map').focus({ preventScroll: true }); }
+function leaveWorkshop() {
+  T?.flushSaves?.(); reallyLeave(); $('lobby-msg').textContent = '';
+  const where = $('start-map-where'); where.textContent = ownMapKept(workshopMap()); where.hidden = !where.textContent;       // #2304: where the map can be used
+  $('start-map').focus({ preventScroll: true }); where.scrollIntoView?.({ block: 'nearest' });
+}
+// #2304: a chosen map that cannot go is said, and nothing starts.
+const mapRefused = (hosted) => { const why = TC.lobbyProblem(hosted); if (why) $('lobby-msg').textContent = why; return !!why; };
 // A new, opened or stock map takes the place of the one being made.
 const newMapFrom = (btn, map) => (hasSoloGame(WORKSHOP_KEY) ? twoTap(btn, 'Tap again to replace your map', '', () => workshop(map)) : workshop(map));
 ED.onDone = () => (T?.saveKey === WORKSHOP_KEY ? leaveWorkshop() : ED.stop());
@@ -4974,9 +5004,9 @@ $('map-file').onchange = async () => {
   if (error) { $('map-msg').textContent = error; return; }
   newMapFrom($('map-open'), map);
 };
-$('lobby-new').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to erase the saved game', '', async () => { const key = await soloGuard(); if (!key) return; if (!MC.party().party) return newSolo(key); forgetSolo(key); newSolo(key); });
+$('lobby-new').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to erase the saved game', '', async () => { if (mapRefused(false)) return; const key = await soloGuard(); if (!key) return; if (!MC.party().party) return newSolo(key); forgetSolo(key); newSolo(key); });
 const lobbyName = () => $('lobby-name').value.trim() || 'Adventurer';
-$('lobby-host').onclick = () => { if (!SP.needName()) return; hostFresh = true; lobbyAt(['Host a table', 'Connecting'], leaveWaiting); start(serverTransport({ t: 'host', name: lobbyName(), grid: TC.lobbyGrid() }), TC.lobbyChoice()); };
+$('lobby-host').onclick = () => { if (!SP.needName() || mapRefused(true)) return; hostFresh = true; lobbyAt(['Host a table', 'Connecting'], leaveWaiting); start(serverTransport({ t: 'host', name: lobbyName(), grid: TC.lobbyGrid() }), TC.lobbyChoice()); };
 // Host: what are you running? (#2019; startflow.js). The module's file was checked and reported by the same dialog Add a module uses (adventureimport.js, how: 'host') and is held as `pick`.
 // The table is hosted as usual; when its first state arrives (and before the DM is shown it) the zip is sent by the route Add a module uses, the module's settings and Begin follow, and the
 // splash is kept over the table until the party is on the module's map. The server stays the authority: a refusal leaves the table on the starter valley, with the reason said.
@@ -5073,7 +5103,7 @@ $('lobby-join-mine').onclick = (ev) => {
 };
 $('lobby-code').addEventListener('input', () => disarm($('lobby-join')));       // another code is another question
 $('lobby-code').onkeydown = (ev) => { if (ev.key === 'Enter' && !ev.repeat) { ev.preventDefault(); $('lobby-join').click(); } };      // #2227: Enter joins; a held seat is asked about first, as with the button
-$('lobby-solo').onclick = async () => { const key = await soloGuard(); if (!key) return; if (hasSoloGame(key)) { $('lobby').hidden = true; start(localTransport({ grid: TC.lobbyGrid(), saveKey: key }), TC.lobbyChoice()); } else newSolo(key); };
+$('lobby-solo').onclick = async () => { if (mapRefused(false)) return; const key = await soloGuard(); if (!key) return; if (hasSoloGame(key)) { $('lobby').hidden = true; start(localTransport({ grid: TC.lobbyGrid(), saveKey: key }), TC.lobbyChoice()); } else newSolo(key); };
 // #2109: an invite link (hostcard.js) fills Join's box; the person still says who they are and presses Join, and the DM still lets them in. An address with no code we can read says so and fills nothing.
 function openInvite({ code }) {
   const own = savedSession(), last = own ?? lastSession(), back = !!code && last?.code === code, held = code ? heldSeat(own, last, code) : null;
