@@ -184,3 +184,25 @@ test('"Go in" names nobody unless a chip is off; then all at this pin or at none
   off.delete('cleric');
   assert.deepEqual(TR.goingIn(here, at, 'p-gate', off), ['fighter', 'fallen', 'stray'], 'a dead companion has no chip, and stays with its master');
 });
+
+// #2308: what a pin's "Leads to" offers beside the places there are, and the two actions that make a map a place and lead the pin to it.
+test("a pin is offered the map in play only while it is no place, the DM's own and the ready maps, and a file", () => {
+  const stock = [{ id: 'cave', map: { name: 'Hollow Deep' } }], own = { name: 'My cellar' };
+  const s = newGame({});
+  assert.deepEqual(TR.mapSources(s, { own, stock }), [['@play', `The map in play: ${s.map.name}`], ['@own', 'Your map: My cellar'], ['@stock:cave', 'Ready map: Hollow Deep'], ['@file', 'A map file...']]);
+  assert.deepEqual(TR.mapSources(play({ type: 'loadMap', node: 'port' }), { stock }).map((c) => c[0]), ['@stock:cave', '@file']);
+  assert.ok(TR.newPlace('@file') && !TR.newPlace('port') && !TR.newPlace(''));
+  assert.equal(TR.placeNameFor(`  ${'x'.repeat(80)}`).length, 58);
+});
+test('the actions of a new place are taken by the engine: a new pin, and one changed', () => {
+  const s = play(), name = TR.placeNameFor(s.map.name);
+  assert.ok(apply(s, TR.placeAction(name, 'port', null), DM).ok);
+  const r = apply(s, TR.pinToPlace('port', null, [10, 10], name, s.place), DM);
+  assert.ok(r.ok, r.error);
+  const made = s.world.nodes.port.pins.at(-1);
+  assert.deepEqual([made.name, made.to], [name, s.place]);
+  assert.ok(apply(s, TR.placeAction('Cellar', 'port', structuredClone(s.map)), DM).ok);
+  const changed = apply(s, TR.pinToPlace('port', made, null, name, 'cellar'), DM);
+  assert.ok(changed.ok, changed.error);
+  assert.deepEqual([s.world.nodes.port.pins.at(-1).to, s.world.nodes.port.pins.at(-1).name], ['cellar', name]);
+});
