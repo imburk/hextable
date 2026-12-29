@@ -12,7 +12,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)));
-const { spellModel, tapSpell, settle, mayChange, takePicks, windowWords, spellDrafts, laySpells } = await load('spellpicks.js');
+const { spellModel, tapSpell, settle, mayChange, takePicks, windowWords, spellDrafts, laySpells, copyAnswers } = await load('spellpicks.js');
 const { validate, spellChanges, spellDiff } = await load('shared/derive.js');
 const { CONTENT } = await load('shared/content/index.js');
 const { SPELL_PICKS } = await load('builddefaults.js');
@@ -324,3 +324,38 @@ test('the to-do tray draws Allow and Refuse on the card of a request to copy a s
   click(card.querySelector('#todo-copy-7-allow'));
   assert.deepEqual(sent, [{ type: 'respell', actor: 'w', copy: 'grease', allow: true }]);
 }));
+
+// #2299: the asking player is told the DM's answer in the engine's words. The events are the engine's own, so a rewording there fails here.
+test('a copy the player asked for is told when it is allowed, refused or fails, and not when taken back or never asked', async () => {
+  const { apply } = await load('shared/engine.js'), { newGame } = await load('shared/scenario.js');
+  const DM = { role: 'dm', userId: 'dm' }, PAT = { role: 'player', userId: 'pat' };
+  const s = newGame(1), act = (a, who) => { const r = apply(s, a, who); assert.ok(r.ok, r.error); return r.events; };
+  const id = act({ type: 'setSheet', sheet: { ...structuredClone(wren), level: 3, spells: ['light', 'mending', 'message', 'sleep'], spellsAt: {}, book: ['alarm', 'sleep', 'jump', 'grease', 'shield', 'magic-missile'].map((x) => ({ id: x, at: 1 })) } }, DM).find((e) => e.type === 'spawned').id;
+  s.entities[id].owner = 'pat';
+  act({ type: 'give', actor: id, coins: { gp: 5000 } }, DM);
+  const asked = new Map(), mine = (e) => e.owner === 'pat';
+  const ask = (spell, more) => copyAnswers(asked, s, act({ type: 'respell', actor: id, copy: spell, ...more }, PAT), mine);
+  const dm = (spell, more, who = asked) => copyAnswers(who, s, act({ type: 'respell', actor: id, copy: spell, ...more }, DM), who === asked ? mine : () => false);
+  assert.deepEqual(ask('misty-step'), [], 'the asking');
+  assert.deepEqual(ask('web'), [], 'asked for another in its place');
+  assert.deepEqual(ask(null), [], 'taken back');
+  ask('web');
+  assert.deepEqual(dm('invisibility', { allow: true, unasked: true }), [], 'the DM\'s own copy, the request still waits');
+  assert.match(dm('web', { allow: false })[0], /^The DM refused: /);
+  ask('misty-step');
+  assert.match(dm('misty-step', { allow: true })[0], / copies Misty Step into the spellbook: /);
+  assert.deepEqual(dm('scorching-ray', { allow: true, unasked: true }), [], 'nobody asked');
+  const theirs = new Map();
+  ask('web', {});
+  assert.deepEqual(dm('web', { allow: false }, theirs), [], 'not for anybody else');
+  // The scroll check, tried until it fails once.
+  let failed = null;
+  for (const spell of ['acid-arrow', 'blur', 'darkness', 'darkvision', 'enlarge-reduce', 'flaming-sphere', 'gust-of-wind', 'hold-person', 'knock', 'levitate', 'mirror-image', 'shatter']) {
+    if (s.entities[id].sheet.book.some((x) => x.id === spell)) continue;
+    ask(spell, { scroll: true });
+    const [text] = dm(spell, { allow: true });
+    assert.ok(text, spell);
+    if (/ fails to copy /.test(text)) { failed = text; break; }
+  }
+  assert.ok(failed, 'a failed check was seen and told');
+});

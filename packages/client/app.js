@@ -61,7 +61,7 @@ import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
 import { menuPlan } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
 import { seenState } from './linkquality.js';
-import { sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
+import { copyAnswers, sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
 import { faceSum } from './shared/rng.js';
 import { initActionPanel, restOpenFor, findWords, playsIt, reachWords, blockedDoor, imbuedAttack, lightRow, shortNow } from './actionpanel.js';
 import { partsEndWords } from './shared/durations.js';
@@ -1381,6 +1381,7 @@ function beat(ev, ctx) {
 
 // ---------- state updates ----------
 let rollTaken = false;      // #2244: the player's dice card was up when the DM's Undo came
+const copyAsked = new Map();      // #2299: the copies this player waits for (spellpicks.js `copyAnswers`)
 let settingsSeen = null, heldAim = null;       // #2161: the weapon that was armed when an update put it down (flurry.js `stillArmed`)
 function onUpdate(state, events, fresh) {
   const first = !S || fresh;
@@ -1393,6 +1394,8 @@ function onUpdate(state, events, fresh) {
   const diceOn = !!diceSay && outsideOn(state.settings) && !outsideOn(settingsSeen);
   settingsSeen = { ...state.settings };
   S = state; stamp++; dryCache.clear();
+  if (first) copyAsked.clear();
+  { const said = copyAnswers(copyAsked, state, events, (e) => !T.solo && !isDM() && mine(e)); if (said.length) setTimeout(() => toast(said.join(' '), true, 6000), 0); }       // #2299: the DM's answer to a copy this player asked for
   if (diceSay) LV.add({ type: 'settingSaid' }, [diceSay, 'head', 'explore'], S.clock);       // outside dice turned on or off: every seat's log says it
   if (events?.length) rollTaken = !first && !isDM() && DI.up() && events.some((e) => e.type === 'undone');
   DI.heard(events);
