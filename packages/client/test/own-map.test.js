@@ -73,8 +73,9 @@ test('the line under the choices says whose map it is', () => {
 test('pictures under the map are put up at the table and the map names them there; one that cannot be is left off and counted', async () => {
   const level = (id, z, asset) => ({ id, name: id, z, tiles: tiles(3), image: { asset, feet: [10, 10], origin: [0, 0] } });
   const map = own({ levels: [level('ground', 0, 'aaaaaaaa'), level('up', 10, 'aaaaaaaa'), level('top', 20, 'gone0000')] });
-  const sent = [], from = { url: async (id) => { if (id === 'gone0000') throw new Error('not here'); return `blob:${id}`; } };
-  const out = await carryPictures(map, { upload: async (b) => { sent.push(b); return { id: 'table111' }; } }, from, async (u) => ({ blob: async () => u }));
+  // The stored bytes are read from the store itself: a blob: address cannot be fetched under the page's rules (connect-src), so `url` is not asked for.
+  const sent = [], from = { url: async () => assert.fail('no address is fetched'), blob: async (id) => { if (id === 'gone0000') throw new Error('not here'); return `blob:${id}`; } };
+  const out = await carryPictures(map, { upload: async (b) => { sent.push(b); return { id: 'table111' }; } }, from);
   assert.deepEqual(sent, ['blob:aaaaaaaa'], 'one file, sent once');
   assert.deepEqual(out.map.levels.map((l) => l.image?.asset), ['table111', 'table111', undefined]);
   assert.equal(out.lost, 1);

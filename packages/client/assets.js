@@ -129,6 +129,12 @@ export function localAssets() {
       if (!r) throw new Error('That file is not available.');
       return URL.createObjectURL(r.blob);
     }),
+    // The stored bytes themselves. Never read a `url()` back with fetch: the page's rules (connect-src) refuse a blob: address.
+    async blob(id) {
+      const r = await run('readonly', (st) => st.get(String(id)));
+      if (!r) throw new Error('That file is not available.');
+      return r.blob;
+    },
     async remove(id) { tally = null; await run('readwrite', (st) => st.delete(String(id))); cache.drop(id); },
     // The game's own files; `{ room: 'module' }` lists the modules' pictures instead.
     async list({ room } = {}) {

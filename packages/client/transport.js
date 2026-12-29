@@ -62,14 +62,14 @@ export function workshopMap(storage = globalThis.localStorage, party = 4) {
   } catch { return { name, map: null, problem: 'It could not be read.', tooBig: false }; }
 }
 /** The pictures under a map's levels are files of this device (IndexedDB): each is put up at the table before the map is sent. -> { map, lost } */
-export async function carryPictures(doc, to, from = localAssets(), fetcher = (u) => fetch(u)) {
+export async function carryPictures(doc, to, from = localAssets()) {
   const map = structuredClone(doc), sent = new Map();
   let lost = 0;
   for (const level of map.levels) {
     if (!level.image) continue;
     const was = level.image.asset;
     try {
-      if (!sent.has(was)) sent.set(was, (await to.upload(await (await fetcher(await from.url(was))).blob())).id);
+      if (!sent.has(was)) sent.set(was, (await to.upload(await from.blob(was))).id);
       level.image.asset = sent.get(was);
     } catch { delete level.image; lost++; }
   }
