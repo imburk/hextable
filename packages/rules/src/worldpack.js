@@ -584,10 +584,8 @@ export const madeKey = (id) => `made-${id}`.slice(0, 40).replace(/-+$/, '');
 function playedMap(s, id) {
   const m = s.place === id ? s.map : own(s.parked, id) ? s.parked[id]?.map : null;
   if (!isRec(m) || m.holding || !Array.isArray(m.levels) || !m.levels.length) return null;
-  const { seen, from, ...doc } = structuredClone(m);
-  doc.walls = (doc.walls ?? []).filter((w) => !w.from);
-  doc.objects = (doc.objects ?? []).filter((o) => !o.portal);
-  return doc;
+  const { seen, from, walls, objects, ...doc } = structuredClone(m);
+  return { ...doc, walls: (walls ?? []).filter((w) => !w.from), objects: (objects ?? []).filter((o) => !o.portal) };
 }
 function written(state, world, files, opts, skip) {
   // What the modules of the campaign brought (`<alias>/<id>`: adventure-module.md, A11) is the modules' own and is in no world file: their places, routes and encounter tables are
