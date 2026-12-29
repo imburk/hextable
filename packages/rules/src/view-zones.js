@@ -4,7 +4,7 @@ import { parse } from './grid.js';
 import { conditionDef } from './modifiers.js';
 import { barBy, glyphKnown } from './durations.js';
 import { DAMAGE_TYPES } from './content/schema.js';
-import { surfaces } from './space.js';
+import { surfaces, under } from './space.js';
 import { seenOn, terrainSent, zoneLevel, zoneSent } from './vision.js';
 import { TERRAIN_FIELDS, ZONE_AREA_FIELDS, ZONE_FIELDS } from './view-fields.js';
 import { classify, hiddenIds, scrub } from './view-seen.js';
@@ -24,14 +24,14 @@ const dcOwner = (fx, p) => (p.noCast ? barBy(fx, p) : Object.hasOwn(p, 'dcBy') ?
 // it does they see everything on their own characters and, on other creatures, only the
 // conditions they could see by looking.
 function viewEffects(state) {
-  const out = [], hidden = hiddenIds(state), zones = viewZones(state), terrains = viewTerrains(state), alias = zoneAliases(state);
+  const out = [], hidden = hiddenIds(state), zones = viewZones(state), terrains = viewTerrains(state), alias = zoneAliases(state), hung = viewLamps(state);
   for (const fx of state.effects ?? []) {
     // A glyph's effect (Glyph of Warding) is told only when the party knows of one of its objects: otherwise it would say a glyph is there (docs/specs/rules-expansion.md, C3, decision 13b).
     if (fx.parts.some((p) => p.glyph) && !glyphKnown(state, fx)) continue;
-    const src = classify(state, fx.source), zone = zones.get(fx.id), terrain = terrains.get(fx.id);
+    const src = classify(state, fx.source), zone = zones.get(fx.id), terrain = terrains.get(fx.id), lamps = hung.get(fx.id);
     // An effect that is not theirs is sent only for its zone and its ground, if it has them in view (below): as a zone and nothing else.
     if (src !== 'open' && !fx.parts.some((p) => classify(state, p.target) === 'open')) {
-      if (zone || terrain) out.push({ id: (zone ?? terrain).id, name: fx.name, spell: fx.spell, ...(src === 'hidden' ? { conc: false, lasts: null, until: null } : { source: fx.source, conc: fx.conc, lasts: fx.lasts, until: fx.until ? (({ turn, ...u }) => u)(fx.until) : null }), parts: [], ...(zone ? { zone: zone.zone } : {}), ...(terrain ? { terrain: terrain.terrain } : {}) });
+      if (zone || terrain || lamps) out.push({ id: (zone ?? terrain ?? lamps).id, name: fx.name, spell: fx.spell, ...(src === 'hidden' ? { conc: false, lasts: null, until: null } : { source: fx.source, conc: fx.conc, lasts: fx.lasts, until: fx.until ? (({ turn, ...u }) => u)(fx.until) : null }), parts: [], ...(zone ? { zone: zone.zone } : {}), ...(terrain ? { terrain: terrain.terrain } : {}), ...(lamps ? { lamps: lamps.lamps } : {}) });
       continue;
     }
     const parts = [];
@@ -70,7 +70,7 @@ function viewEffects(state) {
     // What a Symbol's Sphere put on a creature (engine/rolls.js `kid`) is told only where the party knows of the creature: with no part of it to send, the effect is not.
     if (fx.kid && !parts.length) continue;
     // A zone of a caster they do not know of is told as such whatever it holds of theirs: no concentration, no end, an id of its own.
-    out.push({ id: alias.get(fx.id) ?? fx.id, name: fx.name, spell: fx.spell, ...(src === 'hidden' ? {} : { source: fx.source }), ...(alias.has(fx.id) ? { conc: false, lasts: null, until: null } : { conc: fx.conc, lasts: fx.lasts, until: fx.until ? (({ turn, ...u }) => u)(fx.until) : null }), parts, ...(zone ? { zone: zone.zone } : {}), ...(terrain ? { terrain: terrain.terrain } : {}) });
+    out.push({ id: alias.get(fx.id) ?? fx.id, name: fx.name, spell: fx.spell, ...(src === 'hidden' ? {} : { source: fx.source }), ...(alias.has(fx.id) ? { conc: false, lasts: null, until: null } : { conc: fx.conc, lasts: fx.lasts, until: fx.until ? (({ turn, ...u }) => u)(fx.until) : null }), parts, ...(zone ? { zone: zone.zone } : {}), ...(terrain ? { terrain: terrain.terrain } : {}), ...(lamps ? { lamps: lamps.lamps } : {}) });
   }
   return out;
 }
@@ -170,8 +170,26 @@ function zoneAliases(state) {
   const out = new Map();
   let n = 0;
   for (const fx of state.effects ?? []) {
-    if (!(fx.zone || fx.terrain) || classify(state, fx.source) !== 'hidden') continue;
-    if (zoneRecord(state, fx) || terrainRecord(state, fx) || fx.parts.some((p) => classify(state, p.target) === 'open')) out.set(fx.id, `z${++n}`);
+    if (!(fx.zone || fx.terrain || fx.lamps) || classify(state, fx.source) !== 'hidden') continue;
+    if (zoneRecord(state, fx) || terrainRecord(state, fx) || lampRecord(state, fx) || fx.parts.some((p) => classify(state, p.target) === 'open')) out.set(fx.id, `z${++n}`);
+  }
+  return out;
+}
+
+// The lights a spell hung (Dancing Lights, `fx.lamps`; engine/lamps.js) as players are sent them: { list: [{ n, q, r, z }], dim, form? }, `n` the light's number, or null where none is sent. A light is a glowing thing
+// anyone looking sees: of a caster not of the party (or one they do not know of) only those whose place is one that is sent; the party's own all, as its player put them there.
+function lampRecord(state, fx) {
+  const L = fx.lamps;
+  if (!L) return null;
+  const ours = state.entities[fx.source]?.side === 'party' && classify(state, fx.source) !== 'hidden';
+  const list = L.list.flatMap((p, i) => (ours || seenOn(state, under(state.map, p)?.level.id, p) ? [{ n: i + 1, q: p.q, r: p.r, z: p.z }] : []));
+  return list.length ? { list, dim: L.dim, ...(L.form ? { form: true } : {}) } : null;
+}
+function viewLamps(state) {
+  const out = new Map(), alias = zoneAliases(state);
+  for (const fx of state.effects ?? []) {
+    const lamps = lampRecord(state, fx);
+    if (lamps) out.set(fx.id, { id: alias.get(fx.id) ?? fx.id, lamps });
   }
   return out;
 }

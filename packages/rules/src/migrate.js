@@ -20,7 +20,7 @@ import { derive, switchUse } from './derive.js';
 import { defaultHands, looseOf } from './weapons.js';
 import { blockCasts, freshLegend } from './engine/sheets.js';
 
-export const VERSION = 40;
+export const VERSION = 41;
 
 export function migrate(state) {
   if (!state || typeof state !== 'object' || !state.entities) return state;
@@ -330,6 +330,7 @@ export function migrate(state) {
   // Version 39: outside dice (docs/specs/outside-dice.md, X8). A table may carry the four rules (`outsideDice`, `outsideWait`, `outsideLapse`, `outsideCheck`; absent means the first value),
   // a creature `dice: { kinds }`, and `pending` a question of `kind: 'dice'` with dice answers. Nothing is rewritten in a saved state: a question with no `kind` is a reaction, as every
   // older one is. The version goes up so that an older server refuses a table that waits for dice it cannot ask for.
+  // Version 41: a lasting effect may hang lights in the air (`fx.lamps`, engine/lamps.js). Nothing is rewritten: no older save has one.
   // Version 40: a module's parked map may be kept as its changes against the module's map (`map.folded`; places.js, DEBT T465 (1)). Nothing is rewritten: a parked map saved whole is
   // read as it is, and is folded when the party next travels. The version goes up so that an older server refuses a table it could not read the places of.
   if (!(state.version >= VERSION)) state.version = VERSION;

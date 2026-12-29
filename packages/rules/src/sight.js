@@ -397,6 +397,8 @@ export function lightSources(s, { party = false } = {}) {
   // A lasting zone that sheds light (Flaming Sphere, `zone.light`, kept on the effect as `glow`): from where it lies now. The zone itself is sent to players whenever they see its cells (view.js `zoneRecord`), so its light is physical like any other:
   // it lights the same cells whoever cast it, a creature the DM keeps hidden included. Nothing here names the caster.
   for (const fx of s.effects ?? []) if (fx.glow && fx.zone?.origin) out.push({ pos: fx.zone.origin, bright: fx.glow.bright, dim: fx.glow.dim, fx: fx.id });
+  // Lights a spell hangs in the air (Dancing Lights: engine/lamps.js): Dim Light round each. They are things in the world, sent to whoever sees their place (view-zones.js), so they light the same cells whoever cast them.
+  for (const fx of s.effects ?? []) for (const p of fx.lamps?.list ?? []) out.push({ pos: p, bright: 0, dim: fx.lamps.dim, fx: fx.id });
   return out;
 }
 // What one source gives a place: 0, 1 (dim) or 2 (bright). Kept per source and position, and thrown

@@ -23,6 +23,7 @@ import { srcOf } from '../homebrew.js';
 import { glyphStep, inscribe, planGlyph } from './glyphs.js';
 import { dominate } from './companionsteps.js';
 import { layPortal, planPortal } from './crossing.js';
+import { againLamps, hangLamps, planLamps } from './lamps.js';
 import { planFar, recall } from './teleports.js';
 import { baked, isWeapon, weaponsFor } from '../imbue.js';
 import { attackRefusal } from '../weapons.js';
@@ -370,6 +371,7 @@ function chooseWords(pick, name) {
   // Wall of Fire's side (`zone.side`): which values there are depends on the wall's shape, so both are said.
   if (pick.of === 'side') return `Choose the side of ${name} that burns: "left" or "right" of a straight wall (looking along it from the space aimed at toward the space it runs toward; with no such space, left is the side away from the caster), "inside" or "outside" of a ring.`;
   if (pick.of === 'calm') return `Choose immunity (to Charmed and Frightened) or indifference for ${name}.`;
+  if (pick.of === 'lightForm') return `Choose "lights" or "form" (the four combined into one glowing figure) for ${name}; leave it out for the lights.`;
   if (pick.of === 'colour') return `Choose the colour of ${name}'s light: ${CHOICES.colour.slice(0, -1).join(', ')} or ${CHOICES.colour.at(-1)} (leave it out for the caster's usual colour).`;
   return `Choose ${pick.of === 'condition' && pick.from ? `a condition (${pick.from.join(', ')})` : pick.of === 'damageType' ? 'a damage type' : pick.of === 'command' ? `a command (${CHOICES.command.join(', ')})` : pick.of === 'shape' ? `a shape (${(pick.from ?? CHOICES.shape).join(', ')})` : pick.of === 'resize' ? `enlarge or reduce` : pick.of === 'symbol' ? `an effect (${CHOICES.symbol.join(', ')})` : pick.of === 'beast' ? `a Beast of the SRD pack (its id, such as "wolf")` : pick.of === 'affliction' ? `an affliction to end (${(pick.from ?? CHOICES.affliction).join(', ')})` : `a${pick.of === 'ability' ? 'n' : ''} ${pick.of}`} for ${name}.`;
 }
@@ -1272,6 +1274,7 @@ function againSpell(s, a, ctx, ev) {
   if (again.bolts === true) return againBolts(s, a, ctx, ev, e, fx);
   const laterTime = a.other === true && again.other && typeof again.other === 'object' ? (again.other.time ?? again.time) : again.time;
   if (laterTime === 'action' && again.shift !== true) magicBar(s, e);      // a shift is barred only when it is a Magic action: the caster shifting itself is part of its move (`againShift`)
+  if (again.lights !== undefined) return againLamps(s, a, ctx, ev, e, fx, sp);
   if (again.turn === true) return againTurn(s, a, ctx, ev, e, fx, sp);
   if (again.direct === true) return againDirect(s, a, ctx, ev, e, fx, sp);
   if (again.shift === true) return againShift(s, a, ctx, ev, e, fx, sp, again);
@@ -1805,7 +1808,7 @@ function castSpell(s, a, ctx, ev, item) {
     // A colour (#1358, Faerie Fire's blue, green or violet) may be left out: saved games, the AI and a cast made before the choice existed name none, and the outline is then as it was before (resolve.js `outlineObjects`).
     // A Teleport to a place of the world (`node`, engine/teleports.js): how well the caster knows it is the table's to say, not the caster's. Only the DM may choose it for one casting.
     const unasked = pick?.of === 'familiarity' && a.node !== undefined && sp.def.effects.some((st) => st.node === true) && (ctx.role !== 'dm' || a.choice === undefined);
-    if (pick && pick.of !== 'ward' && !unasked && !(pick.of === 'colour' && a.choice === undefined)) (pick.from ?? CHOICES[pick.of]).includes(a.choice) || fail(chooseWords(pick, sp.name));
+    if (pick && pick.of !== 'ward' && !unasked && !((pick.of === 'colour' || pick.of === 'lightForm') && a.choice === undefined)) (pick.from ?? CHOICES[pick.of]).includes(a.choice) || fail(chooseWords(pick, sp.name));
     // A zone may spare creatures the caster names (Spirit Guardians): `a.spare`.
     const zoneDef = sp.def.zone;
     if (a.spare !== undefined) {
@@ -2004,6 +2007,7 @@ function castSpell(s, a, ctx, ev, item) {
     const glyph = planGlyph(s, e, sp, a, ctx, slot, { item, via });
     // Teleportation Circle: the circle named, the cells it is drawn on, all checked now, before anything is spent.
     const portal = planPortal(s, e, sp, a, ctx);
+    const lamps = planLamps(s, e, sp, a, ctx, range);      // Dancing Lights: where its lights go, checked now
 
     // What it costs.
     if (sp.level > 0 && (!via || paysSlot) && !item && !ritual) {
@@ -2214,6 +2218,7 @@ function castSpell(s, a, ctx, ev, item) {
     if (fx && (fx.zone || fx.terrain)) { const floors = unsentFloors(s, fx); if (floors.length) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: unsentFloorsText(sp.name, floors) }); }
     if (plan && fx) raiseWall(s, e, sp, fx, plan, ev);
     if (portal && fx) layPortal(s, e, portal, fx, st.dc);
+    if (lamps && fx) hangLamps(fx, sp, lamps);
     if (glyph && fx) inscribe(s, e, sp, glyph, fx, { slot: Math.max(slot, sp.level), dc: st.dc, type: a.choice }, ev);
     const before = ev.length;
     const shared = sp.aim === 'area' || (hit.length > 1 && !sp.repeat) ? sharedRolls(s, steps, !!evo.overchannel, sp.aim !== 'area') : null;

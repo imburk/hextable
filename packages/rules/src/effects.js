@@ -283,6 +283,7 @@ function summarise(def) {
   if (kind === 'wall') return { short: 'raise a wall', long: `Puts up to ${step.wall.panels} panels of stone on the map as walls (10 feet long and 6 inches thick, or 20 feet long and 3 inches thick), pushing the creatures they cut to a side of the caster's choice; they go when the spell ends unless it was held to its full time` };
   if (kind === 'glyph' && step.glyph === 'symbol') return { short: 'inscribe a symbol', long: 'Inscribes a symbol (up to 10 feet across) on the ground or inside a closable container; when it goes off, a 60-foot-radius Sphere of its effect (death, discord, fear, pain, sleep or stunning, as the caster chose) lasts 10 minutes and works on each creature in it, and on each that enters or ends its turn there, once per turn' };
   if (kind === 'glyph') return { short: 'inscribe a glyph', long: 'Inscribes a glyph (up to 10 feet across) on the ground or inside a closable container; when it goes off, an Explosive Rune bursts in a 20-foot-radius Sphere (a Dexterity save, the damage type the caster chose, half on a success)' };
+  if (kind === 'lights') return { short: 'hang lights', long: `Up to ${step.lights.count} lights hang where the caster chooses, each shedding Dim Light ${step.lights.dim} feet and within ${step.lights.apart} feet of another` };
   if (kind === 'portal') return { short: 'open a portal', long: 'Opens a portal on the ground within 10 feet (a circle of 5 feet radius) to a permanent teleportation circle whose sigil the caster knows; a creature that walks in appears within 5 feet of that circle. It closes at the caster\'s next action that is not a move into it, when time passes, or when a fight begins' };
   if (kind === 'overgrow') return { short: 'overgrow plants', long: 'Every plant in the area (grass and forest tiles) becomes thick and overgrown: a creature on foot spends 4 feet of movement for every 1 foot there, until the DM clears it from the map' };
   if (kind === 'objects' && step.objects?.outline !== undefined) return { short: 'outlines objects', long: `Each object in the area that is not worn or carried is outlined in light while the spell lasts, and sheds Dim Light in a ${step.objects.outline.dim}-foot radius` };
@@ -824,6 +825,8 @@ function exec(s, ev, kit, f, step, at) {
   if (kind === 'wall') return;
   // Glyph of Warding: the glyphs and their lasting effect were made by the cast itself (engine/glyphs.js, `inscribe`), before the steps ran.
   if (kind === 'glyph') return;
+  // Dancing Lights: the lights were hung by the cast itself, on its lasting effect (engine/lamps.js, `hangLamps`).
+  if (kind === 'lights') return;
   // Teleportation Circle: the portal and its lasting effect were made by the cast itself (engine/crossing.js, `layPortal`).
   if (kind === 'portal') return;
   // Control Water: once for the cast, on the cells of the area (a creature's frame leaves it to the frame of its own, `begin`).

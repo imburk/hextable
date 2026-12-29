@@ -96,6 +96,7 @@ function signature(s, rule) {
     parts.push(`${e.id}:${e.side}:${e.pos.q},${e.pos.r},${e.pos.z}:${e.size ?? ''}${e.riding ? `^${e.riding.size}` : ''}:${e.dead ? 1 : 0}${e.hp > 0 ? 1 : 0}${e.hidden ? 1 : 0}${e.hiding ? 1 : 0}${e.melded ? 1 : 0}:${cond}:${JSON.stringify(sensesOf(s, e))}:${e.light ? `${e.light.bright}/${e.light.dim}` : ''}${denied(s, e) ? ':no-invisible' : ''}${e.side === 'party' && !e.dead && modifiers(s, e, 'invisible').immune === true ? ':sees-invisible' : ''}`);       // a spell, a trait, an aura or a form that shows it the Invisible (sight.js)
   }
   for (const fx of s.effects ?? []) if (fx.glow && fx.zone?.origin) parts.push(`${fx.id}*${fx.glow.bright}/${fx.glow.dim}@${fx.zone.origin.q},${fx.zone.origin.r},${fx.zone.origin.z}`);       // a zone that sheds light (Flaming Sphere, sight.js `lightSources`), and where it is now
+  for (const fx of s.effects ?? []) if (fx.lamps) parts.push(`${fx.id}*${fx.lamps.dim}@${fx.lamps.list.map((p) => `${p.q},${p.r},${p.z}`).join(';')}`);       // hung lights (Dancing Lights), and where each is now
   for (const o of m.objects) if (o.outlined) parts.push(`${o.id}~${o.outlined.dim}`);       // an outlined object sheds Dim Light (sight.js `lightSources`)
   return parts.join('|');
 }
