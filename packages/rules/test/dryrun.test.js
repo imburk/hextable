@@ -48,7 +48,8 @@ test("the sample pack covers every step kind, every branch it can, every area sh
   // so no sample spell can use it and the dry run only says so; imbue.test.js casts it for real (docs/specs/on-hit.md, O4 build notes).
   // `weaponAttack` (#1971, True Strike) is exempt for the same reason as `imbue`: the throw-away caster carries no weapon to attack with; true-strike.test.js casts it for real.
   // `noCast` (#1152) is exempt too: the sample pack's hashes are pinned and its spells are not changed for one step; befuddlement.test.js casts it for real. Homebrew may use it (`noCast.every`: 1 to 60 days in HOMEBREW_RANGES). `abilityDrop` (#1158) likewise (ability-drop.test.js plays it).
-  assert.deepEqual([...STEPS].filter((k) => k !== "imbue" && k !== "weaponAttack" && k !== "nextHit" && k !== "noCast" && k !== "abilityDrop" && !steps.has(k)), [], "a step kind no sample spell uses");
+  // `lights` (#2295, Dancing Lights) likewise: the sample pack's hashes are pinned; dancing-lights.test.js casts it for real.
+  assert.deepEqual([...STEPS].filter((k) => k !== "imbue" && k !== "weaponAttack" && k !== "nextHit" && k !== "noCast" && k !== "abilityDrop" && k !== "lights" && !steps.has(k)), [], "a step kind no sample spell uses");
   assert.deepEqual([...AREA_SHAPES].filter((k) => !shapes.has(k)), [], "an area shape no sample spell uses");
   for (const b of ["onHit", "onFail", "onZero", "onKill", "blocked"]) assert.ok(branches.has(b), `branch ${b}`);
   assert.ok(again, "a sample spell with a later action (`again`)");
