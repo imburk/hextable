@@ -5006,7 +5006,7 @@ $('map-file').onchange = async () => {
 };
 $('lobby-new').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to erase the saved game', '', async () => { if (mapRefused(false)) return; const key = await soloGuard(); if (!key) return; if (!MC.party().party) return newSolo(key); forgetSolo(key); newSolo(key); });
 const lobbyName = () => $('lobby-name').value.trim() || 'Adventurer';
-$('lobby-host').onclick = () => { if (!SP.needName() || mapRefused(true)) return; hostFresh = true; lobbyAt(['Host a table', 'Connecting'], leaveWaiting); start(serverTransport({ t: 'host', name: lobbyName(), grid: TC.lobbyGrid() }), TC.lobbyChoice()); };
+$('lobby-host').onclick = () => { if (!SP.needName()) return; hostFresh = true; if (mapRefused(true)) return void (hostFresh = false); lobbyAt(['Host a table', 'Connecting'], leaveWaiting); start(serverTransport({ t: 'host', name: lobbyName(), grid: TC.lobbyGrid() }), TC.lobbyChoice()); };
 // Host: what are you running? (#2019; startflow.js). The module's file was checked and reported by the same dialog Add a module uses (adventureimport.js, how: 'host') and is held as `pick`.
 // The table is hosted as usual; when its first state arrives (and before the DM is shown it) the zip is sent by the route Add a module uses, the module's settings and Begin follow, and the
 // splash is kept over the table until the party is on the module's map. The server stays the authority: a refusal leaves the table on the starter valley, with the reason said.
