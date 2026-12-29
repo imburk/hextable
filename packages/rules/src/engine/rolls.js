@@ -616,6 +616,9 @@ function ending(s, step, f, ev, t) {
     return { told: true, part: { ...guard, ends: rest, born: turnKey(s) } };
   }
   const { after, ...own } = step.ends;      // `after` is the effect's length (timedKid), not the part's ending
+  // `of: 'current'` (#2295): "until the end of the current turn". `who` is whose turn it is, and there is no `born`, which would put it off a turn (durations.js `boundaryRun`).
+  // `keeps`: the spell (its zone) goes on when this is all it had on anyone.
+  if (own.of === 'current') return { told: false, part: { ...guard, ends: { on: own.on, of: own.of, keeps: true, ...(current(s) ? { who: current(s) } : {}) } } };
   // `sleep` (#1628, DEBT T362): a save step's key for magic that puts a creature to sleep (the frame of its `onFail` has it, effects.js `branch`) stays on the part that repeats that save, so that the repeat is made as the first was (durations.js `sleepOf`).
   return { told: false, part: { ...guard, ...(Object.keys(own).length ? { ends: own, dc, born: turnKey(s), ...(Number.isFinite(dc) ? free : {}), ...(typeof own.save === 'string' && typeof f?.sleep === 'string' ? { sleep: f.sleep } : {}) } : {}) } };
 }
@@ -678,6 +681,13 @@ const objectEscape = (f, step) => (objectHeld(f, step) ? { escape: { skill: step
 // action keeps it all the same: its ending is the part of the condition it follows (`endPart`, durations.js, ends it with that part). The linter lets such a step follow only a step that has an ending.
 const whileOwn = (step) => typeof step.whileCond === 'string';
 
+// `noActions` (#2295, Stinking Cloud): the part bars its creature's action and Bonus Action for as long as it lasts (durations.js `actBar`). A turn already under way loses what is left of them.
+function barring(s, t, step) {
+  if (step?.noActions !== true) return {};
+  if (current(s) === t.id && s.encounter.budget) Object.assign(s.encounter.budget, { action: 0, bonus: 0, extraUsed: true });
+  return { noActions: true };
+}
+
 // A creature that has the condition already is held by one more lasting effect: the effect gets its part (its own ending, DC and turn), with no second `cond` event. A part that names no ending
 // of its own shortens nothing; an effect already holding it on this creature adds nothing.
 function alsoHeld(s, t, id, ev, f, step) {
@@ -685,7 +695,7 @@ function alsoHeld(s, t, id, ev, f, step) {
   const end = ending(s, step, f, ev, t);
   if (!held || (held.bound && !held.kid && step && !whileOwn(step) && (!step.ends || (end.told && !end.part.ends)))) return;
   if (held.parts.some((p) => p.target === t.id && p.cond === id && !p.ended)) return;
-  held.parts.push({ target: t.id, cond: id, ...end.part, ...objectEscape(f, step), ...(step?.whileIn === true ? { whileIn: true } : {}), ...(typeof step?.whileCond === 'string' ? { whileCond: step.whileCond } : {}) });
+  held.parts.push({ target: t.id, cond: id, ...end.part, ...objectEscape(f, step), ...(step?.whileIn === true ? { whileIn: true } : {}), ...(typeof step?.whileCond === 'string' ? { whileCond: step.whileCond } : {}), ...barring(s, t, step) });
 }
 
 // A creature that falls Unconscious drops the weapons it holds (SRD "Unconscious": "you drop whatever you're holding"; docs/specs/hands.md, Decision 5; the Shield stays donned, question 3). They lie
@@ -732,7 +742,7 @@ export function condition(s, t, id, ev, f = null, step = null, level = undefined
   const end = ending(s, step, f, ev, t);
   const fx = held && !(held.bound && !held.kid && step && !whileOwn(step) && (!step.ends || (end.told && !end.part.ends))) ? held : null;
   t.cond[id] = { ...(f ? { source: f.actor } : {}), ...(level ? { level } : {}), ...(fx ? { effect: fx.id } : {}) };
-  if (fx) fx.parts.push({ target: t.id, cond: id, ...end.part, ...objectEscape(f, step), ...(step?.whileIn === true ? { whileIn: true } : {}), ...(typeof step?.whileCond === 'string' ? { whileCond: step.whileCond } : {}) });
+  if (fx) fx.parts.push({ target: t.id, cond: id, ...end.part, ...objectEscape(f, step), ...(step?.whileIn === true ? { whileIn: true } : {}), ...(typeof step?.whileCond === 'string' ? { whileCond: step.whileCond } : {}), ...barring(s, t, step) });
   ev.push({ type: 'cond', id: t.id, cond: id });
   if (id === 'unconscious') dropHeld(s, t, ev);                          // "you drop whatever you're holding" (docs/specs/hands.md, Decision 5)
   const def = conditionDef(id), name = conditionName(id);

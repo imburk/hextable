@@ -8,7 +8,7 @@ import { CONTENT, SPELLS } from '../content/index.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
 import { begin, byOf, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, stepKind, turnSteps, walk as walkSteps } from '../effects.js';
-import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, holds, ON, ROUND, roundStarted, sourceDied, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
+import { actBar, breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, holds, ON, ROUND, roundStarted, sourceDied, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, sentTile, sentUnder, shown, STEP_MAX, submerged, surfaces, under, unseenCreature, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { knownAs, objectKnown, seenName, sightRule, unknown, withPartyView } from '../vision.js';
 import { silentAll } from '../terrain.js';
@@ -852,6 +852,7 @@ function beginTurn(s, e, ev, stepped = false) {
   if (!stepped) turnSteps(s, ev, KIT, e);                              // what its lasting effects do each turn (Heroism, Regenerate); already done if it was down
   const speed = speedOf(s, e), can = incapacitated(e) ? 0 : 1;        // an incapacitated creature gets its turn but cannot act
   enc.budget = { move: speed, action: can, bonus: can, dashes: 0 };     // `move` is walking feet left; other ways of moving are worked out from it
+  if (actBar(s, e)) Object.assign(enc.budget, { action: 0, bonus: 0, extraUsed: true });      // Stinking Cloud (#2295): a zone it starts its turn in has just barred both
   e.reactionUsed = false;
   delete e.cond.dodging;
   if (!e.inspired && e.feats?.some((f) => f.id === 'heroic-warrior')) { e.inspired = true; ev.push({ type: 'inspired', id: e.id, on: true, why: 'Heroic Warrior' }); }   // Champion 10: Heroic Inspiration at the start of its turn in a fight, when it has none

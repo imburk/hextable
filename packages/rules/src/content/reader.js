@@ -295,7 +295,7 @@ export function sha256(text) {
 const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'costly', 'duration', 'concentration', 'ritual', 'target', 'effects',
   'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again', 'pry'];
 const STEP_KEYS = {
-  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit', 'explode'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond', 'dominate'],
+  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit', 'explode'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond', 'dominate', 'noActions'],
   modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring', 'node'], cure: [], kill: [], remains: [],
   endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], weaponAttack: [], nextHit: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
@@ -1262,6 +1262,7 @@ class Reading {
       return `Nothing in the engine ends it${ends ? (this.obj ? ' (its ending is not kept: a thing on the map keeps no lasting effect)' : ' (its ending is not kept, since the spell does not last)') : ''}: the DM removes it.`;
     }
     const whose = ends?.of === 'source' || ends?.of === 'caster' ? 'the caster\'s' : 'its';
+    if (this.fx && ends?.of === 'current') return 'It ends at the end of the current turn.';
     let text;
     if (!ends && this.fx === 'bound') {
       // rolls.js: an instant spell's effect holds only what ends by itself; a condition or a modifier that names no ending is
@@ -1488,6 +1489,10 @@ export const STEP_SENTENCES = {
         if (!this.mon || !isObj(st.ends) || !Object.keys(st.ends).every((k) => k === 'on' || k === 'shake') || st.ends.on !== 'damaged') this.bad(`Step ${at}: a \`whileCond\` step in a creature's action may have \`ends: { on: "damaged" }\` (with \`shake: true\` if it has one) and no other ending.`);
         else this.line(`It also ends early, as soon as the creature takes any damage${st.ends.shake === true ? ', or another creature within 5 feet of it takes an action to shake it awake' : ''} (it keeps the ${cond(st.whileCond)} condition if that is all that ends).`, depth + 1);
       }
+    }
+    if (st.noActions !== undefined) {
+      if (st.noActions !== true || !this.fx || this.mon || st.ends?.of !== 'current') this.bad(`Step ${at}: \`noActions\` is true, on a condition step of a spell that lasts which ends with the current turn.`);
+      else this.line('While it has the condition this way, the creature can\'t take an action or a Bonus Action.', depth + 1);
     }
     if (st.cureSave !== undefined) {
       if (!ABILITIES.includes(st.cureSave) || !this.fx || this.mon) this.bad(`Step ${at}: \`cureSave\` is an ability, on a condition step of a spell that lasts.`);

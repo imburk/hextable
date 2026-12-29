@@ -5,7 +5,7 @@ import { FT } from '../space.js';
 import { coverOf, inSight } from '../sight.js';
 import { bounded, incapacitatedBy, modifiers, speedOf } from '../modifiers.js';
 import { SUMMON_MOST } from '../content/schema.js';
-import { castBar, effectsOf, turnKey } from '../durations.js';
+import { actBar, castBar, effectsOf, turnKey } from '../durations.js';
 import { hbId, homebrewBlock } from '../homebrew.js';
 
 export const ARENA_RADIUS = 6;       // hexes locked around the start of a fight
@@ -534,6 +534,8 @@ export function blocked(s, e, time = 'action', kind = null) {
   if (!s.encounter) return '';
   if (!inFight(s, e.id)) return `${e.name} is outside the battle. Move into the arena to join.`;
   if (current(s) !== e.id) return `It isn't ${e.name}'s turn.`;
+  const bar = (time === 'action' || time === 'bonus') && actBar(s, e);
+  if (bar) return `${e.name} can't take an action or a Bonus Action: ${bar.name}.`;
   if (time && s.encounter.budget[time] < 1 && !(time === 'action' && extraLeft(s, e, kind))) return `${e.name} has already used ${time === 'bonus' ? 'a Bonus Action' : 'an action'} this turn.`;
   return '';
 }

@@ -78,6 +78,7 @@ test("the same column with no floor: a Stinking Cloud on open ground holds a cre
   const open = cast(s, "stinking-cloud", { q: 8, r: -4, z: 0 });
   const a = put(s, "fighter", { q: 8, r: -4, z: 0 }), b = put(s, "wizard", { q: 8, r: -4, z: 15 });
   assert.ok(holds(s, zoneOf(open), a) && holds(s, zoneOf(open), b), "no floor: held");
+  s.entities.wizard.saveBonus = { ...(s.entities.wizard.saveBonus ?? {}), con: 40 };      // it stands in the first cloud as its turn starts: since #2295 a failure would bar its cast
   const hole = cast(s, "stinking-cloud", { q: 8, r: 8, z: LOFT }, "wizard");
   put(s, "rogue", { q: 8, r: 8, z: 0 });
   assert.ok(holds(s, zoneOf(hole), s.entities.rogue), "the column of the cloud's centre has no floor: the creature under it is in the Sphere");

@@ -54,3 +54,32 @@ test("Hideous Laughter: one save a turn, and a success ends Prone's effect and I
   assert.equal(a.cond.incapacitated, undefined);
   assert.equal(fxOf(s, "hideous-laughter"), undefined);
 });
+
+test("Stinking Cloud: a creature that starts its turn in the Sphere and fails is Poisoned, with no action or Bonus Action, until that turn ends", () => {
+  assert.equal(SPELLS["stinking-cloud"].def.tier, "auto");
+  const s = field(5, "stinking-cloud"), a = spawn(s, -4, 0);
+  sink(a, "con");
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "stinking-cloud", hex: { q: -4, r: 0 } }, DM));
+  assert.equal(a.cond.poisoned, undefined, "nothing until it starts a turn there");
+  turnOf(s, a.id);
+  assert.ok(a.cond.poisoned);
+  assert.deepEqual([s.encounter.budget.action, s.encounter.budget.bonus], [0, 0]);
+  assert.ok(s.encounter.budget.move > 0, "it may still move");
+  const refused = apply(s, { type: "dash", actor: a.id }, DM);
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /Stinking Cloud/);
+  ok(apply(s, { type: "endTurn", actor: a.id }, DM));
+  assert.equal(a.cond.poisoned, undefined, "gone at the end of that very turn");
+  assert.equal(fxOf(s, "stinking-cloud").parts.some((p) => p.noActions && !p.ended), false);
+});
+
+test("Stinking Cloud: a success keeps the turn whole", () => {
+  const s = field(5, "stinking-cloud"), a = spawn(s, -4, 0);
+  lift(a, "con");
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "stinking-cloud", hex: { q: -4, r: 0 } }, DM));
+  turnOf(s, a.id);
+  assert.equal(a.cond.poisoned, undefined);
+  assert.equal(s.encounter.budget.action, 1);
+});
