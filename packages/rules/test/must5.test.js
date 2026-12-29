@@ -7,6 +7,7 @@ import { effectsOf } from "../src/durations.js";
 import { newGame } from "../src/scenario.js";
 import { derive } from "../src/derive.js";
 import { passive } from "../src/engine/rolls.js";
+import { modifiers } from "../src/modifiers.js";
 
 const DM = { role: "dm", userId: "dm" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -305,4 +306,18 @@ test("Prayer of Healing: the heal, the Short Rest's benefits and Hit Point Dice,
   ok(apply(s, { type: "rest" }, DM));
   assert.equal(c.prayed, undefined);
   assert.equal(s.restOpen, undefined);
+});
+
+test("Blur: Disadvantage for an ordinary attacker, none for one that perceives with Blindsight or Truesight in range", () => {
+  assert.equal(SPELLS.blur.def.tier, "auto");
+  const s = field(5, "blur"), a = spawn(s, -12, 0), w = s.entities.wizard;
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "blur" }, DM));
+  const dis = () => modifiers(s, w, "attack.received", { attacker: a, target: w }, "").disadvantage.includes("Blur");
+  assert.equal(dis(), true);
+  a.senses = { ...(a.senses ?? {}), blindsight: 30 };
+  assert.equal(dis(), false);
+  a.senses = { ...a.senses, blindsight: 0, truesight: 30 };
+  assert.equal(dis(), false);
+  a.senses = { ...a.senses, truesight: 0 };
+  assert.equal(dis(), true);
 });

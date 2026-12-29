@@ -250,6 +250,12 @@ function fromHolds(s, e, m, hook, sit) {
   if (hook === 'save' || hook.startsWith('save.')) return (sit.conditions ?? []).some((c) => e.cond?.[c] && ofTypes(s?.entities?.[e.cond[c].source], m.from));
   return false;
 }
+// Does `viewer` perceive `target` with Blindsight (in range, not behind Total Cover) or Truesight (in range, and in sight)?
+function perceivesTruly(s, viewer, target) {
+  if (viewer.object || !viewer.pos || !target.pos) return false;
+  const senses = sensesOf(s, viewer), d = apart(s, viewer, target) * FT;
+  return ((senses.blindsight ?? 0) >= d && coverOf(s, viewer, target) !== 'total') || ((senses.truesight ?? 0) >= d && canSee(s, viewer, target) !== 'no');
+}
 // Is `e` inside the Emanation of `feet` that the spell of effect `fx` keeps round its caster (#1086)? The caster is in its own; the aura goes with the caster, so it is judged where both stand now,
 // as `aurasOn` judges an aura: within `feet` of the caster as an attack measures, and not past total cover. Nobody is in the aura of a caster who is gone or dead (the spell ends with them).
 // A caster that is merged with stone or banished (`melded`) holds nobody in its aura. A hidden caster's aura works as it is: its effect on a creature is the spell's own, as a hidden caster's Fireball is.
@@ -423,6 +429,8 @@ export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
       if (m.spell !== undefined && sit.spellId !== m.spell) continue;                                 // only that spell's damage (Agonizing Blast)
       if (src.own && m.on === 'damage.dealt' && m.when?.includes('attack.weapon') && sit.item !== src.own) continue;      // a magic weapon's own damage: only for a hit with it
       if (m.from !== undefined && !fromHolds(s, e, m, hook, sit)) continue;                          // only against creatures of those types (Protection from Evil and Good)
+      // `unsensed: true` (Blur, #2295: "An attacker is immune to this effect if it perceives you with Blindsight or Truesight").
+      if (m.unsensed === true && sit.attacker && perceivesTruly(s, sit.attacker, e)) continue;
       if (!inScope(m, sit)) continue;
       // Magic Resistance (`magic: true` on a saving throw): Advantage only when the save's source is magical (`sit.magic`, said by the one rolling it). A source the engine cannot classify
       // (`sit.magic` left out) gives none, and is listed in `unsure` so the roll's maker can tell the DM; a source known to be mundane gives none and says nothing.

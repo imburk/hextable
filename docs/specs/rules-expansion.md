@@ -4602,3 +4602,7 @@ SRD 5.2.1: up to five creatures gain the benefits of a Short Rest and regain 2d8
 
 - Its `light` step has `object: true` (the cast may name a touched map object, as Light's) and **`anyObject: true`**: no size limit, as the SRD names none. A thing worn or carried is still left to the DM, since a light does not follow its bearer. It does not `replace`: each flame stays.
 - It stays `assist`: covering the flame, an object picked up after the cast and the ruby dust are the DM's.
+
+## Build notes: #2295, Blur
+
+- **`unsensed: true`** on the Disadvantage on `attack.received`: skipped for an attacker that perceives the creature with Blindsight (in range, no Total Cover) or Truesight (in range and in sight) (`modifiers.js` `perceivesTruly`). Blur is `auto`.

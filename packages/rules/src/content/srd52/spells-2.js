@@ -121,10 +121,10 @@ export const spells2 = [
     time: "action", range: "self", components: ["v"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"self": true},
-    effects: [{"modifier": {"on": "attack.received", "op": "disadvantage"}}],
+    effects: [{"modifier": {"on": "attack.received", "op": "disadvantage", "unsensed": true}}],
     roll: "none",
-    tier: "assist", checked: true,
-    text: "Attack rolls against the caster have Disadvantage while it lasts, up to a minute of Concentration. An attacker that perceives the caster with Blindsight or Truesight is immune; the engine cannot judge that, so the DM does.",
+    tier: "auto", checked: true,
+    text: "Attack rolls against the caster have Disadvantage while it lasts, up to a minute of Concentration. An attacker that perceives the caster with Blindsight or Truesight is immune.",
   },
   {
     id: "calm-emotions", name: "Calm Emotions", source: "SRD 5.2.1",
