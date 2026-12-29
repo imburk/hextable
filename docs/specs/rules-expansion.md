@@ -4597,3 +4597,8 @@ SRD 5.2.1: up to five creatures gain the benefits of a Short Rest and regain 2d8
 - **`rest: "short"`** on a heal step: after the heal, `engine/rolls.js` `restedBySpell` gives what a Short Rest gives back (`shortRestBenefits`, shared with `shortRest`), and outside a fight adds the creature to the open Short Rest (`restOpen`), so it spends Hit Point Dice one at a time, and opens the spell change window.
 - **Once between Long Rests:** `prayed`, cleared by `rest`. A cast on a party creature that has it is refused with nothing spent; another creature is skipped by the step.
 - **The DM's:** Arcane Recovery and Sorcerous Restoration, and that each stayed in range through the casting.
+
+## Build notes: #2295, Continual Flame on an object
+
+- Its `light` step has `object: true` (the cast may name a touched map object, as Light's) and **`anyObject: true`**: no size limit, as the SRD names none. A thing worn or carried is still left to the DM, since a light does not follow its bearer. It does not `replace`: each flame stays.
+- It stays `assist`: covering the flame, an object picked up after the cast and the ruby dust are the DM's.

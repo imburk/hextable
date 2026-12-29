@@ -250,3 +250,14 @@ test("undo, redo and a replay give the same game", () => {
   for (const a of acts) ok(apply(again, a, DM));
   assert.equal(json(again), end, "replay");
 });
+
+test("Continual Flame (#2295): the flame goes on the object touched, of any size, and stays until dispelled; casting it again leaves the first", () => {
+  const s = yard([obj("a", "crate", 1, 0, "standing", { size: "huge" }), obj("b", "crate", 0, 1, "standing")]);
+  s.entities.wizard.spells.push("continual-flame");
+  s.entities.wizard.slots = s.entities.wizard.slotsMax = { 2: 3 };
+  for (const object of ["a", "b"]) ok(apply(s, { type: "cast", actor: "wizard", spell: "continual-flame", object }, DM));
+  const flames = (s.effects ?? []).filter((fx) => fx.spell === "continual-flame");
+  assert.deepEqual(flames.map((fx) => fx.terrain.object), ["a", "b"]);
+  assert.ok(flames.every((fx) => fx.until === null));
+  assert.equal(s.entities.wizard.light ?? null, null);
+});

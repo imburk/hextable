@@ -12,14 +12,14 @@ const lightStep = (sp) => (sp?.def?.effects ?? []).find((st) => st && st.light !
 export const isLightAim = (sp) => !!lightStep(sp);
 
 // Would the engine light this object (`objectsteps.js` lightObject)? A hidden one is never in the player's view, and the engine leaves it dark for the DM anyway.
-export function lightable(o) {
+export function lightable(o, step = null) {
   const d = objectDef(o);
   if (!d || o.held || o.glyph || o.portal || d.kind === 'pile' || d.states?.[o.state]?.hidden) return false;
-  return OBJECT_SIZES.indexOf(o.size ?? d.size ?? 'medium') <= OBJECT_SIZES.indexOf('large');
+  return !!step?.anyObject || OBJECT_SIZES.indexOf(o.size ?? d.size ?? 'medium') <= OBJECT_SIZES.indexOf('large');      // Continual Flame: any size
 }
 
 // The objects `e` could put `sp`'s light on: [{ id, name, state, feet, near, hexes }], nearest first (objectaim.js `objectsFor`'s shape).
-export const lightObjects = (S, e, sp) => (isLightAim(sp) && e?.pos ? objectsWhere(S, e, rangeAt(sp.def, e.level), lightable) : []);
+export const lightObjects = (S, e, sp) => (isLightAim(sp) && e?.pos ? objectsWhere(S, e, rangeAt(sp.def, e.level), (o) => lightable(o, lightStep(sp))) : []);
 
 // The tap on the map or the list: an object that is offered, else yourself.
 export const lightPick = (offers, chosen) => (offers.some((o) => o.id === chosen) ? chosen : SELF);

@@ -153,11 +153,11 @@ export const spells2 = [
     time: "action", range: "touch", components: ["v", "s", "m"], costly: true,
     duration: "until dispelled", concentration: false, ritual: false,
     target: {"self": true},
-    effects: [{"light": {"bright": 20, "dim": 20}}, {"manual": "Continual Flame: the flame springs from an object the caster touches, which stays the DM's to place; the engine keeps the light on the caster. It gives no heat and uses no fuel, and can be covered or hidden but not smothered or quenched. The ruby dust (50 GP or more, consumed) is paid at the table."}],
+    effects: [{"light": {"bright": 20, "dim": 20}, "object": true, "anyObject": true}, {"manual": "Continual Flame: the ruby dust (50 GP or more, consumed) is paid at the table. The flame gives no heat and uses no fuel, and can be covered or hidden but not smothered or quenched; covering it is the DM's."}],
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A flame springs from a touched object and sheds Bright Light in a 20-foot radius and Dim Light 20 feet more until dispelled, giving no heat and using no fuel. The engine keeps the light on the caster, as Light does; the object, covering it, and the ruby dust the spell consumes are the DM's.",
+    text: "A flame springs from a touched object and sheds Bright Light in a 20-foot radius and Dim Light 20 feet more until dispelled, giving no heat and using no fuel. The cast may name a map object the caster touches; with none named the engine keeps the light on the caster. Covering it, a lit thing picked up or handed on, and the ruby dust the spell consumes are the DM's.",
   },
   {
     id: "darkness", name: "Darkness", source: "SRD 5.2.1",
