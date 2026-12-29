@@ -6,7 +6,7 @@ import { symbol } from './symbols.js';
 import { TILES, WATER_DEPTH } from './shared/content/terrain.js';
 import { CONTENT } from './shared/content/index.js';
 import { WALL_KINDS, barriers, objectHexes, objectSegment } from './shared/walls.js';
-import { newMap, lintMap, migrateMap, firings, straightenMap, COVER_REACH } from './shared/map.js';
+import { newMap, lintMap, migrateMap, firings, straightenMap, COVER_REACH, MAP_NAME_MAX } from './shared/map.js';
 import { UvttError, importUvtt } from './shared/import-uvtt.js';
 import { STOCK_MAPS } from './shared/content/maps/index.js';
 import { escStrict as esc } from './esc.js';
@@ -57,6 +57,8 @@ const SQUARE_HINTS = {
 };
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'x';
 const fresh = (base, taken) => { let id = base, n = 2; while (taken.has(id)) id = `${base}-${n++}`; return id; };
+// The exported file takes the map's name; a name with no Latin letter or digit in it falls back on the map's id.
+export const mapFileName = (map) => `${slug(/[a-z0-9]/i.test(map.name ?? '') ? map.name : map.id ?? map.name)}.json`;
 const same = (p, q) => Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6;
 // Does this kind of object drop whoever is on it? The same 3-line test as `falls` in packages/rules/src/map.js (not exported there): a `fall` number anywhere in its triggers or use.
 const falls = (def) => { let yes = false; const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') { if (Number.isInteger(v.fall)) yes = true; Object.values(v).forEach(walk); } }; walk(def.triggers); walk(def.use); return yes; };
@@ -178,6 +180,7 @@ export class Editor {
     this.#syncShopArea(l);
     if (document.activeElement !== $('ed-llight')) $('ed-llight').value = lightShown(l);
     $('ed-unlevel').disabled = map.levels.length < 2;
+    if (document.activeElement !== $('ed-mname')) $('ed-mname').value = map.name ?? '';
     for (const b of $('ed-tools').children) b.classList.toggle('sel', b.dataset.tool === this.tool);
     for (const b of $('ed-terrain').children) b.classList.toggle('sel', b.dataset.t === this.terrain);
     for (const b of $('ed-kinds').children) b.classList.toggle('sel', b.dataset.k === this.kind);
@@ -1132,7 +1135,7 @@ export class Editor {
   export() {
     const map = this.S.map, url = URL.createObjectURL(new Blob([JSON.stringify(map, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');
-    a.href = url; a.download = `${slug(map.id || map.name)}.json`;
+    a.href = url; a.download = mapFileName(map);
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -1263,6 +1266,7 @@ export class Editor {
         <form class="ed-row" data-for="level" id="ed-addlevel"><input id="ed-lname" maxlength="40" placeholder="New level name" autocomplete="off"><input id="ed-lfeet" type="number" step="5" value="10" aria-label="Height in feet" class="feet"><button type="submit">Add level</button></form>
         <div class="ed-row" data-for="level"><label class="check">Light <select id="ed-llight" aria-label="Light on this level"><option value="bright">Bright (daylight, a lit hall)</option><option value="dim">Dim (dusk, moonlight)</option><option value="dark">Dark (a cave at night)</option><option value="daylight">Outdoors (follows the hour)</option></select></label></div>
         <div class="ed-row" data-for="level"><button type="button" id="ed-unlevel">Delete this level</button><label class="check"><input type="checkbox" id="ed-all"> Show levels above</label></div>
+        <div class="ed-row" data-for="file"><label for="ed-mname">Map name</label><input id="ed-mname" maxlength="${MAP_NAME_MAX}" autocomplete="off" enterkeyhint="done"></div>
         <div class="ed-row" data-for="file"><button type="button" id="ed-new-square">New square map</button><button type="button" id="ed-new-hex">New hex map</button><button type="button" id="ed-export">Export map</button><button type="button" id="ed-import">Import map</button><button type="button" id="ed-savemodule">Save as module</button><input type="file" id="ed-file" accept=".json,application/json" hidden>
           <button type="button" id="ed-uvtt">Import Universal VTT</button><input type="file" id="ed-uvttfile" accept=".dd2vtt,.df2vtt,.uvtt,.json" hidden></div>
         <div class="ed-row" data-for="file"><select id="ed-stock" aria-label="Stock map">${STOCK_MAPS.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select><button type="button" id="ed-stockgo">Start on this map</button></div>
@@ -1289,6 +1293,12 @@ export class Editor {
       const room = this.S.map.regions.find((r) => r.id === this.region), name = ev.target.value.trim();
       if (room && name && name !== room.name) this.edit([{ op: 'region', region: { ...room, name } }]);
     };
+    $('ed-mname').onchange = (ev) => {
+      const name = ev.target.value.trim();
+      if (!name) ev.target.value = this.S.map.name ?? '';                 // an empty field takes no name away
+      else if (name !== this.S.map.name) this.edit([{ op: 'name', name }]);
+    };
+    $('ed-mname').onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); ev.target.blur(); } };
     $('ed-shoparea').onchange = (ev) => { this.area = ev.target.value; if (!this.area) $('ed-saname').value = ''; again(); };
     $('ed-saname').onchange = (ev) => {
       const list = this.areas(), a = areaById(list, this.area), name = ev.target.value.trim();

@@ -40,12 +40,17 @@ async function workshop(browser, url, label, opts) {
       });
       await run.do('Export map, Done goes back to the start, and the file opens again with a second tap', async () => {
         await page.click('#ed-tools [data-tool="file"]');
+        await page.fill('#ed-mname', 'Smoke crypt'); await page.press('#ed-mname', 'Enter');
+        await wait(page, () => window.hextable.state.map.name === 'Smoke crypt');
         const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#ed-export')]);
+        if (dl.suggestedFilename() !== 'smoke-crypt.json') throw new Error(`exported as ${dl.suggestedFilename()}`);
         await dl.saveAs(file);
         const walls = JSON.parse(readFileSync(file, 'utf8')).walls.length;
         await page.click('#ed-done');
         await waitShown(page, '#lobby');
         if (await shown(page, '#workshop-bar')) throw new Error('the workshop bar is on the start page');
+        if (await shown(page, '#editor') || await page.evaluate(() => document.body.classList.contains('editing'))) throw new Error('the editor is still drawn behind the start page');
+        if (!/Smoke crypt.*Change map/.test(await page.textContent('#start-map-where'))) throw new Error('leaving does not say where the map can be used');
         await page.click('#start-map');
         await page.setInputFiles('#map-file', { name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('nope') });
         await wait(page, () => /not a map/.test(document.querySelector('#map-msg').textContent));
@@ -56,6 +61,53 @@ async function workshop(browser, url, label, opts) {
         if ((await map(page)).walls !== walls) throw new Error('the opened map is another');
         await page.click('#workshop-back');
         await waitShown(page, '#lobby');
+      });
+      await run.do('Change map offers the map first, unchosen, and a new solo game and a hosted one start on it with the heroes', async () => {
+        await page.click('#start-setup');
+        const got = await page.evaluate(() => ({ first: document.querySelector('#lobby-map').options[0].textContent, chosen: document.querySelector('#lobby-map').value }));
+        if (got.first !== 'Your map: Smoke crypt' || got.chosen !== '') throw new Error(`Change map: ${JSON.stringify(got)}`);
+        await page.selectOption('#lobby-map', 'own'); await page.click('#start-setup-done');
+        const playing = () => wait(page, () => { const s = window.hextable.state; return s?.map.name === 'Smoke crypt' && s.map.walls.length > 0 && Object.values(s.entities).every((e) => e.side === 'party'); });
+        // A solo game is saved here (the mark), and Continue never loads the starting map over one: it is a new game's.
+        await page.click('#lobby-new'); await page.click('#lobby-new'); await playing();
+        await page.reload(); await waitShown(page, '#lobby', true, 15000);
+        await page.fill('#lobby-name', 'Dee'); await page.click('#start-host');
+        await page.click('#start-setup-host'); await page.selectOption('#lobby-map', 'own'); await page.click('#start-setup-done');
+        await page.click('#lobby-host'); await playing();
+        await page.evaluate(() => { sessionStorage.clear(); localStorage.removeItem('hextable.session'); });
+        await page.reload(); await waitShown(page, '#lobby', true, 15000);
+      });
+      await run.do('a map traced over a picture arrives at a hosted table with its picture, which a player can load; leaving the table forgets its Save as module form', async () => {
+        await page.click('#start-map'); await page.click('#map-continue');
+        await editing(page);
+        await page.click('#ed-tools [data-tool="level"]');
+        const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 140; c.getContext('2d').fillRect(0, 0, 70, 70); return c.toDataURL().split(',')[1]; });
+        await page.setInputFiles('#ed-bgfile', { name: 'plan.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+        await wait(page, () => !!window.hextable.state.map.levels[0].image);
+        const own = await page.evaluate(() => window.hextable.state.map.levels[0].image.asset);
+        await page.click('#ed-done'); await waitShown(page, '#lobby');
+        await page.fill('#lobby-name', 'Dee'); await page.click('#start-host');
+        await page.click('#start-setup-host'); await page.selectOption('#lobby-map', 'own'); await page.click('#start-setup-done');
+        await page.click('#lobby-host');
+        await wait(page, (was) => { const a = window.hextable?.state?.map.levels[0].image?.asset; return !!a && a !== was; }, own, 15000);
+        const code = await page.evaluate(() => JSON.parse(sessionStorage.getItem('hextable.session')).code);
+        const other = await browser.newContext(opts);
+        try {
+          const player = await other.newPage();
+          run.watch(player);
+          await open(player, url);
+          await player.fill('#lobby-name', 'Pat'); await player.fill('#lobby-code', code); await player.click('#lobby-join');
+          await waitShown(player, '#lobby-waiting', true, 15000);
+          await page.evaluate(() => window.hextable.drawer.open('dm'));
+          await page.click('#dm-table button:has-text("Let in")');
+          await wait(player, () => !!window.hextable?.state?.map.levels[0].image, null, 15000);
+          const wide = await player.evaluate(async () => { const img = new Image(); img.src = await window.hextable.assets.url(window.hextable.state.map.levels[0].image.asset); await img.decode(); return img.naturalWidth; });
+          if (wide !== 140) throw new Error(`the player's picture is ${wide} wide`);
+        } finally { await other.close(); }
+        const key = `hextable.savemodule:table:${code}`;
+        await page.evaluate((k) => { localStorage.setItem(k, '{"notes":"private"}'); const b = document.getElementById('dm-leave'); b.click(); b.click(); }, key);
+        await waitShown(page, '#lobby', true, 15000);
+        if (await page.evaluate((k) => localStorage.getItem(k), key) !== null) throw new Error('the private notes of a table that was left are still kept');
       });
       await run.do('My characters keeps a Fantasy Grounds character with no table, and offers it to nobody', async () => {
         await page.click('#lobby-mychars'); await page.click('#mc-fg');

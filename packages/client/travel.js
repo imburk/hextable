@@ -95,6 +95,19 @@ function journeyOf(S, dm, here) {
   return { route: j.route, dir: j.dir ?? null, to: null, ids: j.travellers, pace: j.pace, done: j.done * 60, total: j.total * 60, today: null, limit: null, stopped: j.stopped ? 'yes' : null, aboard: here };
 }
 
+// ---------- a pin that leads to a map the DM has (#2308) ----------
+// What the pin's "Leads to" offers beside the places there are, [[value, words]]: a map that is made a place when the pin is saved. A value of these starts with "@", which no place's id can.
+export const newPlace = (v) => typeof v === 'string' && v.startsWith('@');
+export function mapSources(S, { own = null, stock = [] } = {}) {
+  const loose = !S.place && !S.journey && !!S.map && !S.map.holding;      // the map in play is no place of the atlas yet
+  return [...(loose ? [['@play', `The map in play: ${S.map.name}`]] : []), ...(own ? [['@own', `Your map: ${own.name}`]] : []), ...stock.map((m) => [`@stock:${m.id}`, `Ready map: ${m.map.name}`]), ['@file', 'A map file...']];
+}
+// A place's name where the DM has typed none: the map's, cut to what a place may have (places.js TRAVEL_LIMITS.name).
+export const placeNameFor = (mapName) => String(mapName ?? '').slice(0, 60).trim();
+// The place (`map`, or null: the map in play is the place), and the pin `p` (null: a new one at `spot`) of the navigation map `node` led to it.
+export const placeAction = (name, node, map) => ({ type: 'nodeAdd', node: { name, kind: 'map', parent: node }, ...(map ? { map } : { here: true }) });
+export const pinToPlace = (node, p, spot, name, to) => ({ type: 'atlasEdit', op: 'pin', node, to, ...(p ? { do: 'change', pin: p.id, ...(name !== p.name ? { name } : {}) } : { do: 'add', at: spot, name }) });
+
 // The DM may send travellers elsewhere only after stopping the journey: the engine then ends it at a `loadMap { node }` (engine/travel.js `loadNode`), and refuses `jump`, `enter`, `leave` and `goTo` still.
 export const halted = (at, dm) => dm && at.journey?.stopped === 'dm';
 // What a player is told when the party is at no place their atlas has. On the road, the road scene's own title says where to, and only for a place they know (engine/journeys.js `titleOf`): nothing else is read.

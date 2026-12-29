@@ -829,6 +829,8 @@ export const handlers = {
     (coins && COINS.every((k) => (coins[k] ?? 0) <= COIN_MOST)) || fail(`The coins are up to ${COIN_MOST.toLocaleString('en')} of each of cp, sp, ep, gp and pp.`);
     const changed = a.standIns ?? [];
     (Array.isArray(changed) && changed.length <= 60 && changed.every((x) => typeof x === 'string' && x.length <= 300)) || fail('The stand-ins are a short list of sentences.');
+    const removed = a.removed ?? [];           // the names of the homebrew pieces the character was let in without
+    (Array.isArray(removed) && removed.length <= HOMEBREW_CARRY.entries && removed.every((x) => typeof x === 'string' && x.length <= 80)) || fail('The pieces left out are a list of names.');
     const theirs = a.companions ?? [];         // the guest monsters this character came with (homebrew.md, Decision 4), as the server found them
     (Array.isArray(theirs) && theirs.length <= HOMEBREW_CARRY.entries && theirs.every((x) => typeof x === 'string' && hbId(x) && x.length <= 120)) || fail('The companions are a list of homebrew monster ids.');
     handlers.setSheet(s, { sheet: given, ...(a.at ? { at: a.at } : {}) }, ctx, ev);
@@ -838,7 +840,7 @@ export const handlers = {
     if (theirs.length) (s.brought ??= {})[id] = [...new Set(theirs)];
     if (Object.keys(coins).length) e.coins = coins;
     ev.push({ type: 'admitted', user: a.user, id, level, ...(level < range.min ? { below: range.min } : {}) });
-    if (changed.length) ev.push({ type: 'manual', actor: null, name: given.name, partial: true, text: `${given.name} was let in with changes. ${changed.join(' ')}` });
+    if (changed.length) ev.push({ type: 'manual', actor: null, name: given.name, partial: true, text: `${given.name} was let in with changes${withoutWords(removed)}. ${changed.join(' ')}` });
     if (level < range.min) ev.push({ type: 'manual', actor: null, name: given.name, partial: true, text: `${given.name} is level ${level}, below this adventure's levels ${range.min} to ${range.max}. It was let in as it is; raise it with levelUp if you want.` });
   },
   // The DM turns an offer down: { type: 'decline', user, note? }. The note (80 letters at most) is for that player.
@@ -852,6 +854,9 @@ export const handlers = {
   },
 };
 
+
+// The first sentence of the DM's card is all that shows unopened (client/todo.js), so it names what was left out (#2302).
+const withoutWords = (names) => (names.length ? `: without ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}` : '');
 
 // ---------- things kept by name, with a count (#1540; docs/specs/maps-and-objects.md, "Build notes: Study and item costs") ----------
 // Gear is a list of names with no count, so a count is read out of the name: "Iron Spikes (10)", "10 Iron Spikes" and "Iron Spikes x10" are ten; a bare "Iron Spike" is one; a bare plural ("Iron Spikes") is

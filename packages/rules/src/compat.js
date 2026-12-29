@@ -425,14 +425,16 @@ export const compat = (file, table = {}) => lend(table, () => {
   }
   // The rest of the bundle: refused pieces are told, and one that passed and is named only by another piece (a companion) has its own Allow.
   const lacking = new Set(lacks.map((x) => x.id)), naming = new Set(named.map((x) => x.id));
-  for (const p of pieces) if (!lacking.has(p.id) && !own(has, p.id)) out.push({ key: `piece:${p.id}`, kind: 'piece', what: `${words(p.kind)}: ${nameFor(p.id)}`, detail: p.ok ? 'Homebrew the file carries for this character. It is not let in unless you allow it.' : `Refused: ${p.why}.`, can: p.ok ? ['deny', 'allow'] : [], ...(p.reading ? { reading: p.reading } : {}), ...(p.needs.length ? { needs: p.needs } : {}) });
+  // A sound piece nothing of the character names any more (a spell taken off it at another table) is nobody's business (#2302): no row, so nobody reads it and nobody can allow it.
+  const stray = new Set(pieces.filter((p) => p.why === NOT_THIS_CHARACTERS).map((p) => p.id));
+  for (const p of pieces) if (!lacking.has(p.id) && !own(has, p.id) && !stray.has(p.id)) out.push({ key: `piece:${p.id}`, kind: 'piece', what: `${words(p.kind)}: ${nameFor(p.id)}`, detail: p.ok ? 'Homebrew the file carries for this character. It is not let in unless you allow it.' : `Refused: ${p.why}.`, can: p.ok ? ['deny', 'allow'] : [], ...(p.reading ? { reading: p.reading } : {}), ...(p.needs.length ? { needs: p.needs } : {}) });
 
   for (const p of file.needs.packs) {
     const here = list(table.packs).find((x) => x.id === p.id);
     if (here && here.version !== p.version) out.push({ key: `version:${p.id}`, kind: 'version', what: `Rules: ${p.id}`, detail: `Made with version ${p.version}; this table has version ${here.version}, and the table's plays.`, can: ['accept', 'refuse'] });
   }
   for (const id of many ? [] : new Set([...naming, ...need.keys()].filter(isHb))) {
-    if (lacking.has(id) || !(own(has, id) || naming.has(id))) continue;
+    if (lacking.has(id) || stray.has(id) || !(own(has, id) || naming.has(id))) continue;
     const theirs = need.get(id)?.hash;
     if (theirs !== undefined && theirs === has[id]) continue;
     const reading = tableReading(id);

@@ -706,6 +706,7 @@
       "packages/client/test/adventureimport.test.js",
       "packages/client/test/adventurepanel.test.js",
       "packages/client/test/mycharacters.test.js",
+      "packages/client/test/mycharacters-keep.test.js",
       "packages/client/test/soloworld.test.js",
       "packages/client/test/solopacks.test.js"
     ],

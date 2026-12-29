@@ -5,6 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import cave from "../../rules/src/content/maps/cave.js";
+import tavern from "../../rules/src/content/maps/tavern.js";
 import { riverPack } from "../../rules/test/fixtures/world-pack.js";
 import { playerPin, showPlace } from "../../rules/src/known.js";
 import { worldFile } from "../../rules/src/worldpack.js";
@@ -70,4 +72,26 @@ test("the world file is written from what a table export holds", () => {
   twin({ ...base, final: false, steps: [{ by: "dm", act: edit({ op: "pin", do: "add", node: "port", at: [50, 50], name: "The well" }) }, { by: "dm", send: { t: "export" } }, (w) => { table = structuredClone(w.last("dm", "export").table); }] }, () => {});
   const r = worldFile(table.state, table.world, Object.fromEntries(table.assets.map((a) => [a.record.id, { data: a.data, name: a.record.name }])));
   assert.ok(r.ok, r.problems?.join(" ")); assert.deepEqual(r.left, []); assert.ok(r.pack.nodes.find((n) => n.id === "port").pins.some((p) => p.id === "the-well")); assert.deepEqual(Object.keys(r.pack.assets).sort(), ["a1", "a2"]);
+});
+
+// #2308: a place made from a map the DM has (`nodeAdd`) and a pin led to it. Until the party is there, players are sent nothing of the place, its name or its pin.
+const hall = (name, map) => ({ type: "nodeAdd", node: { name, kind: "map", parent: "port" }, map: { ...structuredClone(map), name } });
+for (const [what, map] of [["a cave", cave], ["a tavern", tavern]]) {
+  test(`a place made from ${what} and the pin that leads to it change nothing a player is sent (twin)`, () => {
+    let left = null;
+    const hidden = [hall("CANARY hall", map), edit({ op: "pin", do: "add", node: "port", at: [600, 900], name: "CANARY hall", to: "canary-hall" })];
+    const res = twin({ ...base, steps }, { hide: (w) => { for (const a of hidden) w.must(a); left = JSON.stringify([w.state.world, w.state.parked]); }, plain: (w) => { for (const _ of hidden) w.must(same); } });
+    assert.match(left, /CANARY hall/, "the hidden case happened");
+    for (const r of [res.plain, res.hidden]) for (const who of ["Pat", "Sam"]) assert.ok(!/CANARY|canary-/.test(JSON.stringify(r.raw[who])));
+  });
+}
+
+test("the map in play made a place: the pin the DM led to it is in nothing a player is sent (twin)", () => {
+  let pinned = false;
+  const here = { type: "nodeAdd", node: { name: "The valley", kind: "map", parent: "port" }, here: true };
+  const res = twin({ ...base, setup: (w) => { base.setup(w); w.must({ type: "loadMap", map: structuredClone(cave) }); w.must(here); }, steps: [{ by: "dm", act: same }, { by: "Sam", send: { t: "history" } }] },
+    { hide: (w) => { w.must(edit({ op: "pin", do: "add", node: "port", at: [600, 900], name: "CANARY stair", to: "the-valley" })); pinned = w.state.place === "the-valley"; }, plain: (w) => { w.must(same); } });
+  assert.ok(pinned, "the hidden case happened");
+  const said = JSON.stringify(res.hidden.raw.Sam);
+  assert.ok(said.includes("The valley") && !said.includes("CANARY"), "told of the place they are in, and not of the pin");
 });

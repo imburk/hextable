@@ -18,6 +18,8 @@ import { apply } from './shared/engine.js';
 import { newGame } from './shared/scenario.js';
 import { createReceiver } from './shared/patch.js';
 import { migrate, VERSION } from './shared/migrate.js';
+import { lintMap, migrateMap } from './shared/map.js';
+import { arrivalSpots } from './shared/places.js';
 import { createHistory, describeStep, mark, undoable } from './shared/history.js';
 import { capTimeline, TIMELINE_CAP } from './shared/timeline.js';
 import { EXPORT_ASSET_BYTES } from './shared/handouts.js';
@@ -33,6 +35,51 @@ import { LINK, LINK_FAST, start as linkStart, back as linkBack, step as linkStep
 
 export const SOLO_KEY = 'hextable.solo';              // the browser's solo save; a window that plays a copy has its own key (#625)
 export const WORKSHOP_KEY = 'hextable.workshop';      // the map made from the start page with no game (start-page.md S3): the solo engine under another key
+// The kept Save as module form holds the DM's private notes (adventureexport.js, `table:<code>` or `solo:<save key>`): it goes with its game.
+const dropModuleForm = (seat) => { try { localStorage.removeItem(`hextable.savemodule:${seat}`); } catch { /* storage unavailable */ } };
+/** A table this device forgets for good. */
+export const forgetTableForm = (code) => { if (code) dropModuleForm(`table:${code}`); };
+// ---------- the workshop's map, offered when a game starts (#2304) ----------
+// Read from the workshop's save as it is on the device: no game is started and its writer is not claimed, so a workshop open in another tab is left alone.
+export const OWN_MAP_BYTES = 1024 * 1024;              // the most a `loadMap` may weigh at a hosted table (server tables.js MAX_MAP_ACTION_BYTES; a test pins the two)
+/** The map without the workshop's play record: what its heroes saw, and the rooms shown to them (a game's own heroes show theirs as they arrive). */
+export function cleanOwnMap(doc) {
+  const map = structuredClone(doc);
+  delete map.seen;
+  for (const r of Array.isArray(map.regions) ? map.regions : []) delete r.revealed;
+  return map;
+}
+/** null when the workshop holds no map; else { name, map, problem, tooBig }: `problem` says why no game can start on it (else null), `tooBig` that no hosted table takes it. Never throws. */
+export function workshopMap(storage = globalThis.localStorage, party = 4) {
+  let raw; try { raw = storage.getItem(WORKSHOP_KEY); } catch { return null; }
+  if (!raw) return null;
+  let name = 'Unreadable map';
+  try {
+    const saved = JSON.parse(raw); delete saved.timelineIn;
+    if (!saved?.map || saved.map.holding) return null;
+    if (typeof saved.map.name === 'string' && saved.map.name) name = saved.map.name;
+    const state = migrate(saved);
+    if (state.version !== VERSION) return { name, map: null, problem: 'It was made by a newer version of the game.', tooBig: false };
+    const map = migrateMap(cleanOwnMap(state.map));
+    const problem = lintMap(map)[0] ?? arrivalSpots(map, party).problem ?? null;
+    return { name, map, problem, tooBig: new TextEncoder().encode(JSON.stringify({ type: 'loadMap', map })).length > OWN_MAP_BYTES };
+  } catch { return { name, map: null, problem: 'It could not be read.', tooBig: false }; }
+}
+/** The pictures under a map's levels are files of this device (IndexedDB): each is put up at the table before the map is sent. -> { map, lost } */
+export async function carryPictures(doc, to, from = localAssets()) {
+  const map = structuredClone(doc), sent = new Map();
+  let lost = 0;
+  for (const level of map.levels) {
+    if (!level.image) continue;
+    const was = level.image.asset;
+    try {
+      if (!sent.has(was)) sent.set(was, (await to.upload(await from.blob(was))).id);
+      level.image.asset = sent.get(was);
+    } catch { delete level.image; lost++; }
+  }
+  return { map, lost };
+}
+
 // Reconnect delay (#1399): equal jitter on the same cap, so seats do not all resume together after a server restart. `rand` is a number in [0, 1).
 export function reconnectDelay(retry, rand = Math.random(), base = 500, cap = 8000) {
   const top = Math.min(cap, base * 2 ** Math.min(retry, 30));
@@ -371,6 +418,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
   if (src) delete src[TL_FLAG];
   let state = fresh ?? migrate(src);       // a saved solo game may predate the current content ids
   if (fresh) store.del(`${saveKey}.pins`);                  // the copies kept to go back to belong to the game that was there
+  if (!readOnly && (fresh || !own)) dropModuleForm(`solo:${saveKey}`);       // a new game: the last one's Save as module form is not its own
   let readsTimeline = !!tlFrom;
   if (!state || state.version !== VERSION) { state = newGame((Math.random() * 1e9) | 0, valleyOptions(grid, party)); readsTimeline = false; }
   // (a flagged string holds no timeline, or only the tail written while IndexedDB had not answered: the saved one joins in front when it answers, below)
@@ -718,7 +766,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
     },
     // A new game starts without a world: the record this browser kept and its pictures are let go (in turn with any world message).
     reset({ grid: g = grid, party: p = party } = {}) {
-      state = newGame((Math.random() * 1e9) | 0, valleyOptions(g, p)); resync(); history.clear(); store.del(PINS); pinsError = null; told(); keep(); t.on.update(state, [], true);
+      state = newGame((Math.random() * 1e9) | 0, valleyOptions(g, p)); resync(); history.clear(); store.del(PINS); dropModuleForm(`solo:${saveKey}`); pinsError = null; told(); keep(); t.on.update(state, [], true);
       worldChain = worldChain.then(dropWorld).catch(() => {});
       return worldChain;
     },
@@ -1093,7 +1141,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   // A report of an error the page raised (errorreport.js, #689). Nothing comes back and nothing waits; false when there is no open socket.
   t.reportError = (report) => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify({ t: 'clientError', report })); return true; };
   // Leave the table for good and forget it on this device.
-  t.leave = (kept) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'leave', ...(kept === true && { kept: true }) })); keeper.forget(); t.close(); };
+  t.leave = (kept) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'leave', ...(kept === true && { kept: true }) })); forgetTableForm(keeper.mine()?.code ?? t.you?.code); keeper.forget(); t.close(); };
   // Ask for past entries from the table's record: { types, since, limit }. The answer arrives on on.history.
   t.history = (query) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'history', ...query })); };
   // A pack's data, once, by its id (the table sends it unasked when a pack is added or updated). The answer arrives on on.packData.
@@ -1150,7 +1198,7 @@ export const forgetSession = () => keeper.forget();
 export const forgetLastSession = () => keeper.forgetSuggestion();
 // Does this device hold a solo game, or a table it remembers? (The lobby offers Continue / Rejoin from these.)
 export const hasSoloGame = (key = SOLO_KEY) => !!store.get(key);
-export const forgetSolo = (key = SOLO_KEY) => { for (const w of [...pendingWrites.values()]) if (w.key === key) w.drop(); store.del(key); store.del(`${key}.pins`); forgotten.set(key, forgottenCount(key) + 1); timelineStore('readwrite', (st) => st.delete(key)).catch(() => {}); };
+export const forgetSolo = (key = SOLO_KEY) => { for (const w of [...pendingWrites.values()]) if (w.key === key) w.drop(); store.del(key); store.del(`${key}.pins`); dropModuleForm(`solo:${key}`); forgotten.set(key, forgottenCount(key) + 1); timelineStore('readwrite', (st) => st.delete(key)).catch(() => {}); };
 // Which solo save this window plays: its own copy if it made one (kept for the window in sessionStorage, so a reload goes on with it), else the browser's.
 const WINDOW_SOLO = 'hextable.solo.window';
 export const windowSoloKey = () => { try { const k = sessionStorage.getItem(WINDOW_SOLO); return typeof k === 'string' && k.startsWith(`${SOLO_KEY}.copy.`) ? k : SOLO_KEY; } catch { return SOLO_KEY; } };

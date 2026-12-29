@@ -359,3 +359,16 @@ test('a copy the player asked for is told when it is allowed, refused or fails, 
   }
   assert.ok(failed, 'a failed check was seen and told');
 });
+
+test('copy a spell: a spell she holds a Spell Scroll of is marked, listed first, and picking it ticks the scroll (#2302)', () => withPage(() => {
+  const e = mage(); e.sheet.items = [{ id: 's1', item: 'spell-scroll', spell: 'grease' }];
+  const ui = { open: true }, draw = () => copyBlock(e, { can: true }, ui, () => {});
+  let node = draw();
+  const [first, second] = node.querySelector('#cs-copy-spell').kids.slice(1);
+  assert.equal(first.value, 'grease'); assert.match(first.textContent, /Spell Scroll held$/);
+  assert.doesNotMatch(second.textContent, /Spell Scroll/);
+  ui.spell = 'grease'; node = draw();
+  assert.equal(node.querySelector('#cs-copy-scroll').checked, true);
+  ui.spell = second.value; node = draw();
+  assert.ok(!node.querySelector('#cs-copy-scroll').checked);
+}));

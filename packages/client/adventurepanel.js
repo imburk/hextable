@@ -531,8 +531,13 @@ export function askStep(asked, here, { silent = false, fight = false } = {}) {
 // The editor and section state is kept per module: two modules may share an item id.
 export const stateKey = (alias, k) => `${alias}/${k}`;
 
+// The DM's copy of one module of the game, for Save as module (adventureexport.js), which fills its form from it.
+let heldCopies = null;
+export const moduleCopy = (alias) => heldCopies?.get(alias) ?? null;
+
 export function initAdventurePanel({ mount, state, isDM, act, busy = () => false, toast = () => {}, transport = () => null, monsters = () => ({}), show = () => {}, prefs = null, onMarks = () => {}, quiet = () => false, stable: stableMount = null }) {
   const copies = new Map();            // alias -> { hash, manifest, data }
+  heldCopies = copies;
   const ui = { asking: null, picked: null, editing: new Set(), part: new Map(), armed: null, left: null, placeOpen: new Map(), finger: false, scroll: false, hereSig: null };       // placeOpen: alias/place -> the DM's own fold of a heading; finger: the DM's finger or button is on the list; scroll: the place the party is in is to be scrolled to       // part: alias -> the part of its page that is open; armed: the Go there first that waits for its second tap; left: the row Show on the map was tapped on
   let where = new Map();               // `rowPlaces` of the module shown, as last drawn
   let placesShown = null;              // the module the Places part was last drawn for, and the places the party is in

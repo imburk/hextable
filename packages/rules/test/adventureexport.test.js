@@ -15,7 +15,7 @@ writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 cpSync(join(here, '../src'), join(tmp, 'shared'), { recursive: true });
 for (const f of ['adventureexport.js', 'modulezip.js', 'vendor']) cpSync(join(here, '../../client', f), join(tmp, f), { recursive: true });
 const load = (p) => import(pathToFileURL(join(tmp, p)));
-const { buildModule, moduleFromTable, moduleId } = await load('adventureexport.js');
+const { buildModule, formFrom, moduleFromTable, moduleId } = await load('adventureexport.js');
 const { readModuleZip } = await load('modulezip.js');
 const { apply } = await load('shared/engine.js');
 const { newGame } = await load('shared/scenario.js');
@@ -71,7 +71,7 @@ test('no record of play and no character goes in; what is left out is said', () 
   s.handouts[0].shown = 'all';
   act(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: 0, r: 3, z: 0 }, hidden: true, name: 'Snik', unique: true });
   act(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: 0, r: -3, z: 0 } });
-  const made = moduleFromTable(s, { title: 'X' }, { date: '2026-12-25' });
+  const made = moduleFromTable(s, { title: 'X' }, { date: '2026-12-25', bring: false });
   const map = Object.values(made.data.maps)[0], text = JSON.stringify(made);
   assert.equal(map.seen, undefined);
   assert.ok(!text.includes('shown') && !text.includes('"pc"') && !text.includes('timeline'));
@@ -123,3 +123,111 @@ test('traps and secret doors found or sprung in play go back to unfound; reveale
   assert.match(made.left.join(' '), /1 room already revealed to players stays revealed/);
   assert.equal(s.map.objects[0].state, 'sprung', 'saving changes nothing');
 });
+
+const placed = (s) => Object.values(s.entities).filter((e) => e.side === 'foe').map((e) => [e.tpl, e.pos.q, e.pos.r, !!e.hidden]).sort();
+
+test('the foes the players can see go in unless unticked, each seen or hidden as it stands; one in a running fight stays out', async () => {
+  const s = table();
+  act(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: 0, r: -5, z: 0 } });
+  const made = await buildModule(s, { title: 'Seen' }, { sha256 });
+  assert.equal(made.ok, true, made.problems?.join(' '));
+  assert.match(made.holds, /3 hidden creatures, 1 foe the players can see/);
+  const next = startAdventure({ manifest: made.manifest, data: made.data }, 3, { hash: 'a'.repeat(64) });
+  assert.deepEqual(placed(next), placed(s));
+  assert.equal(next.encounter, null);
+  const seen = Object.values(s.entities).find((e) => e.side === 'foe' && !e.hidden);
+  const fought = { ...s, encounter: { order: [{ id: seen.id }] } };
+  const out = moduleFromTable(fought, { title: 'Fight' });
+  assert.equal(out.data.encounters.flatMap((e) => e.creatures).length, 3);
+  assert.match(out.left.join(' '), /1 foe in the fight now running is not in the module/);
+});
+
+const MARKET = {
+  format: 'hextable-market', v: 1, id: 'town', name: 'Town goods', version: 1,
+  lists: [{ id: 'arms', name: 'Arms', lines: [{ id: 'dagger', item: 'dagger' }, { id: 'club', item: 'club' }, { id: 'spear', item: 'spear' }] }],
+  stores: [{ id: 'smith', name: 'The smith', lists: ['arms'], markup: 120, special: [{ id: 'charm', name: 'Lucky charm', price: '3 GP', qty: 1, hidden: true }] }],
+  loot: [{ id: 'cache', name: 'Old cache', lines: [{ id: 'gem', name: 'Red gem', qty: 1 }], coins: { gp: 7 } }],
+};
+// What a shop holds, without the ids and the play around it.
+const shelf = (s) => (s.shops ?? []).map((x) => {
+  const m = s.markets.find((y) => y.id === x.from?.market), over = x.overrides ?? {};
+  const all = [...x.lines, ...x.lists.flatMap((l) => m.lists.find((y) => y.id === l).lines)].filter((l) => !over[l.id]?.gone);
+  return [x.kind, x.name, x.at?.area ?? '', all.map((l) => [l.item ?? l.name, over[l.id]?.price ?? l.price ?? '', over[l.id]?.qty ?? l.qty ?? '', !!l.hidden]).sort(), x.coins ?? {}];
+}).sort((a, b) => a[1].localeCompare(b[1]));
+
+test('stores go in as they stand and open again; loot packages wait in the module market; a second save keeps them', async () => {
+  const s = table();
+  s.map.areas = [{ id: 'stall', name: 'Stall', level: 'ground', hexes: ['0,1'] }];
+  act(s, { type: 'market', add: MARKET });
+  act(s, { type: 'openShop', kind: 'store', market: 'town', template: 'smith', at: { area: 'stall' } });
+  act(s, { type: 'shopEdit', shop: 's1', override: { dagger: { price: '9 GP' }, club: { qty: 2 }, spear: { gone: true } } });
+  act(s, { type: 'openShop', kind: 'loot', name: 'Goblin stash' });
+  act(s, { type: 'shopEdit', shop: 's2', add: [{ id: 'idol', name: 'Clay idol', qty: 1 }], coins: { sp: 12 } });
+  const made = await buildModule(s, { title: 'Goods' }, { sha256 });
+  assert.equal(made.ok, true, made.problems?.join(' '));
+  assert.match(made.holds, /1 store, 2 loot packages, 2 markets/);
+  assert.match(made.left.join(' '), /1 loot package goes into the module's market/);
+  const next = startAdventure({ manifest: made.manifest, data: made.data }, 3, { hash: 'a'.repeat(64) });
+  assert.deepEqual(shelf(next), shelf(s).filter((x) => x[0] === 'store').map((x) => [x[0], x[1], x[2], x[3], x[4]]));
+  const waiting = next.markets.flatMap((m) => m.loot.map((t) => [m.id, t.id, t.name]));
+  assert.deepEqual(waiting.map((x) => x[2]).sort(), ['Goblin stash', 'Old cache']);
+  const [market, template] = waiting.find((x) => x[2] === 'Goblin stash');
+  act(next, { type: 'openShop', kind: 'loot', market, template });
+  assert.deepEqual(shelf(next).find((x) => x[1] === 'Goblin stash'), shelf(s).find((x) => x[1] === 'Goblin stash'));
+  const again = await buildModule(next, { title: 'Goods' }, { sha256 });
+  assert.equal(again.ok, true, again.problems?.join(' '));
+  assert.match(again.holds, /1 store, 2 loot packages, 2 markets/);
+  assert.deepEqual(shelf(startAdventure({ manifest: again.manifest, data: again.data }, 4, { hash: 'b'.repeat(64) })), shelf(next).filter((x) => x[0] === 'store'));
+});
+
+test('what is never saved is said only when the table has it', () => {
+  const s = table();
+  assert.doesNotMatch(moduleFromTable(s, { title: 'X' }).left.join(' '), /atlas|homebrew|shop|loot/i);
+  s.world = { nodes: { town: {} } };
+  s.packs = [{ id: 'mine' }];
+  assert.match(moduleFromTable(s, { title: 'X' }).left.join(' '), /characters are not in.*atlas.*homebrew packs/);
+});
+
+test('the form is filled from the last save of this table, else from the DM\'s own module, never across other modules', async () => {
+  const s = table(), meta = { title: 'Mine', by: 'A DM', blurb: 'Short.', readAloud: 'Damp.', notes: 'Secret.' };
+  const made = await buildModule(s, meta, { sha256 });
+  const copy = { manifest: made.manifest, data: made.data };
+  const next = startAdventure(copy, 3, { hash: 'a'.repeat(64) });
+  assert.match(moduleFromTable(next, meta).left.join(' '), /What an added module still holds back/);
+  const from = formFrom(next, copy, null);
+  assert.deepEqual(from.values, meta);
+  assert.match(from.from, /module this table started from, Mine/);
+  const kept = { ...meta, title: 'Mine, mended', modules: 'mine', date: '2026-12-29' };
+  assert.equal(formFrom(next, copy, kept).values.title, 'Mine, mended');
+  assert.match(formFrom(next, copy, kept).from, /last save of this table on this device, 2026-12-29/);
+  assert.equal(formFrom(s, undefined, kept), null, 'a game without that module is not given its words');
+  assert.equal(formFrom(next, { ...copy, manifest: { ...copy.manifest, module: { ...copy.manifest.module, content: 'srd-only' } } }, null), null);
+});
+
+// #2303 review: what the dialog says is what is saved. A foe a Begin would refuse to set down stays out, by name, and the rest is saved.
+for (const grid of ['hex', 'square']) {
+  test(`a foe standing where the party starts is left out by name, and the module is still saved (${grid})`, async () => {
+    const s = table(grid);
+    act(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: 0, r: 3, z: 0 }, name: 'Snik', unique: true });
+    act(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: 0, r: -3, z: 0 } });
+    act(s, { type: 'mapEdit', ops: [{ op: 'starts', starts: [{ q: 0, r: 3, z: 0 }] }] });
+    const said = moduleFromTable(s, { title: 'X' });
+    assert.ok(said.left.includes('Snik stands where the party starts, so it is not in the module.'), said.left.join(' | '));
+    assert.equal(said.data.encounters.flatMap((e) => e.creatures).length, 4, 'three hidden and the other one seen');
+    const made = await buildModule(s, { title: 'Start' }, { sha256, date: '2026-12-29' });
+    assert.equal(made.ok, true, made.problems?.join(' '));
+    assert.ok(made.left.includes('Snik stands where the party starts, so it is not in the module.'));
+    assert.equal(goblins(startAdventure({ manifest: made.manifest, data: made.data }, 3, { hash: 'a'.repeat(64) })).length, 4);
+  });
+}
+
+test('a foe that cannot be set down again for another reason is named too', async () => {
+  const s = table();
+  const [first, second] = Object.values(s.entities).filter((e) => e.side === 'foe');
+  second.pos = { ...first.pos };              // two on one cell, as a rider and its mount are
+  const said = moduleFromTable(s, { title: 'X' });
+  assert.match(said.left.join(' '), /cannot be set down again where it stands \(.+\), so it is not in the module\./);
+  assert.equal(said.data.encounters.flatMap((e) => e.creatures).length, 2);
+  assert.equal((await buildModule(s, { title: 'Two' }, { sha256 })).ok, true);
+});
+

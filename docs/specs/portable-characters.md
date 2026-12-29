@@ -1414,6 +1414,11 @@ walks it. Settled where Decisions 5 and 6 were silent:
 - My characters does not put a file over a record it does not carry on (an older file, or the same character played elsewhere since).
 - **Not built:** the DM producing the file for a player who has gone (T499).
 
+**Keeping a hero taken home (#2302).** The stored list is changed only by `changeList` (`mycharacters.js`): it reads storage again, applies the one change and saves,
+keeping the entries it cannot read. The screen follows the send-off and, by the `storage` event, other windows; an edit is not saved over a character that changed
+while it was open. A sound carried piece that nothing of the character names any more has no row in the report, so it cannot be allowed. The DM's "let in with
+changes" note names the homebrew left out in its first sentence (`admit`'s `removed`).
+
 ## Adventure modules
 
 An adventure module presets `characters`, `level` and `takeaway` and offers its pregens as the DM's stable: see [adventure-module.md](adventure-module.md) (Decision 3, and item 5 of "Where this spec changes or meets existing specs").

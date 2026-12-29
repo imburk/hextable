@@ -232,3 +232,22 @@ test("more than 100 characters can have brought one companion, and the store sti
   }
   assert.deepEqual(cleanPacks(JSON.parse(JSON.stringify(w.t.packs))).dropped, []);
 });
+
+// ---------- #2302 ----------
+test("a carried piece the character no longer names is in no report, cannot be allowed and never enters", () => {
+  const w = world(), pat = w.join("Pat"), f = file("Kerrin", [], [DART]);
+  offer(pat, f);
+  assert.equal(rowOf(w, DART.id), undefined);
+  assert.match(w.error(w.dm, { t: "offerResult", userId: pat.id, file: named(f), ok: true, ack: true, allow: keys(DART.id) }), /Allow names pieces/);
+  assert.equal(w.error(w.dm, { t: "offerResult", userId: pat.id, file: named(f), ok: true, ack: true }), undefined);
+  assert.equal(w.t.packs.length, 0);
+  assert.equal(JSON.stringify([w.dm.got, pat.got]).includes(DART.name), false);
+  assert.equal(JSON.stringify([w.dm.all("lobby"), pat.all("offerResult")]).includes(DART.id), false, "nobody reads of it");
+});
+
+test("the DM's note that a character was let in with changes names the piece left out in its first sentence", () => {
+  const w = world(), pat = w.join("Pat");
+  assert.equal(w.admit(pat, file("Kerrin", [DART.id, FROST.id], [DART, FROST]), keys(DART.id)), undefined);
+  const card = w.t.state.todo.cards.find((c) => c.text.startsWith("Kerrin was let in with changes"));
+  assert.equal(card.text.split(". ")[0], `Kerrin was let in with changes: without ${FROST.name}`);
+});
