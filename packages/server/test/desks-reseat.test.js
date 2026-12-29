@@ -294,6 +294,22 @@ test("sign out that cannot end every seat answers an error, changes no key, and 
   assert.ok(again.last("signedOut").key);
 });
 
+test("own.mjs takes a desk id that begins with \"--\", and no unknown option for a table code or an extra word", () => {
+  const o = ownWorld();
+  const id = "--" + o.b.id.slice(2);      // one id in 4096 begins so
+  const file = join(o.dir, "desks.json");
+  writeFileSync(file, readFileSync(file, "utf8").replaceAll(o.b.id, id));
+  const r = o.run("ABC234", id);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(o.read("ABC234").owner, id);
+  for (const args of [["--help"], ["--help", o.a.id], ["--forse", "XYZ567", o.b.id], ["XYZ567", o.b.id, "--forse"]]) {
+    const bad = o.run(...args);
+    assert.equal(bad.code, 1);
+    assert.match(bad.err, /^Usage:/, args.join(" "));
+  }
+  assert.equal(o.read("XYZ567").owner, o.a.id);
+});
+
 test("own.mjs keeps the table file's mode", () => {
   const o = ownWorld();
   chmodSync(join(o.dir, "ABC234.json"), 0o640);

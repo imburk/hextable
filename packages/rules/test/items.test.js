@@ -222,7 +222,8 @@ test("attune: chosen by the player, made at the next Short Rest; a fourth item o
   no(apply(t, { type: "attune", actor: "rogue", item: "i1" }, DM), /typed in by hand/);
 });
 
-test("loot: a line naming a pack item lands as that item on a built character; name-only lines still go to gear", () => {
+// #2305: "35 gp" was a name-only line that went to gear; a line that is only coins now goes into the purse.
+test("loot: a line naming a pack item lands as that item on a built character; coins go into the purse, other words to gear", () => {
   const s = field(fighter());
   s.settings.conclusion = "dm";
   ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 }, DM));
@@ -231,12 +232,15 @@ test("loot: a line naming a pack item lands as that item on a built character; n
   if (s.encounter) ok(apply(s, { type: "endEncounter" }, DM));
   assert.ok(s.conclusion, "a conclusion waits");
   no(apply(s, { type: "conclusion", edit: { loot: { add: [{ item: "ring-of-wishing" }] } } }, DM), /not a magic item/);
-  ok(apply(s, { type: "conclusion", edit: { loot: { add: [{ item: "weapon-plus-1", base: "longsword", to: "hero" }, { name: "35 gp", to: "hero" }, { item: "potion-of-healing", qty: 2, to: "hero" }] } } }, DM));
-  assert.deepEqual(s.conclusion.loot.map((l) => l.name), ["Longsword +1", "35 gp", "Potion of Healing"]);
+  ok(apply(s, { type: "conclusion", edit: { loot: { add: [{ item: "weapon-plus-1", base: "longsword", to: "hero" }, { name: "35 gp", to: "hero" }, { item: "potion-of-healing", qty: 2, to: "hero" }, { name: "Silver ring", to: "hero" }] } } }, DM));
+  assert.deepEqual(s.conclusion.loot.map((l) => l.name), ["Longsword +1", "35 gp", "Potion of Healing", "Silver ring"]);
+  const gp = s.entities.hero.coins?.gp ?? 0;
   ok(apply(s, { type: "conclusion", publish: true }, DM));
   const e = s.entities.hero;
   assert.deepEqual(e.sheet.items.map((x) => [x.id, x.item, x.base]), [["i1", "weapon-plus-1", "longsword"], ["i2", "potion-of-healing", undefined], ["i3", "potion-of-healing", undefined]]);
-  assert.ok(e.gear.includes("35 gp"));
+  assert.equal(e.coins.gp, gp + 35);
+  assert.ok(!e.gear.includes("35 gp"));
+  assert.ok(e.gear.includes("Silver ring"));
 });
 
 test("views: the party sees its own items and their events; a foe's item and its events never reach players", () => {
@@ -255,7 +259,7 @@ test("migration 19 to 20: a saved table loads unchanged; an attuning naming no i
   s.version = 19;
   const before = structuredClone(s.entities);
   migrate(s);
-  assert.equal(s.version, VERSION); assert.equal(VERSION, 41);
+  assert.equal(s.version, VERSION); assert.equal(VERSION, 42);
   assert.ok(s.entities.rogue.sheet, "the one change: a starter still as the pack typed it is given its sheet (#672)"); delete s.entities.rogue.sheet;
   assert.deepEqual(s.entities, before);
   s.entities.hero.sheet.attuning = { item: "i9" };

@@ -19,7 +19,7 @@ import { carryPlay, donned, landItem, makeEntity, newProblems, noteSpeed, putAwa
 import { timePasses } from './travel.js';
 import { copiesOf, handHolds, handsHeld, handsUsed, inHand, looseName, looseOf, gearWeapon, movedWeapon, readiedRefusal, weaponChange, weaponName } from '../weapons.js';
 import { rollScore, rollScores, mayReroll, tableRule, topThree } from '../scores.js';
-import { cleanPurse, COINS, formatCoins, pay as payCoins, purseCp } from '../market.js';
+import { cleanPurse, COINS, formatCoins, pay as payCoins, purseCp, addCoins } from '../market.js';
 import { settle as settleCard } from '../todo.js';
 import { isRolled, levelsOwed, levelOfEntry, lowRule, rollLevel, rollsFor, sameRolls, trimRolls } from '../hitpoints.js';
 import { mod } from '../derive.js';
@@ -569,10 +569,9 @@ export const handlers = {
       a.item === undefined || fail('Give coins or an item, one at a time.');
       const want = cleanPurse(a.coins), had = cleanPurse(e.coins) ?? {};
       (want && isRec(a.coins) && Object.keys(want).length && COINS.every((k) => (want[k] ?? 0) <= COIN_MOST)) || fail(`Name the coins: up to ${COIN_MOST.toLocaleString('en')} of each of cp, sp, ep, gp and pp.`);
-      const next = { ...had };
-      for (const k of Object.keys(want)) {
-        if (a.take) { want[k] <= (had[k] ?? 0) || fail(`${e.name} has no ${want[k].toLocaleString('en')} ${k.toUpperCase()} to take.`); next[k] -= want[k]; if (!next[k]) delete next[k]; }
-        else { next[k] = (next[k] ?? 0) + want[k]; next[k] <= COIN_MOST || fail(`A purse holds at most ${COIN_MOST.toLocaleString('en')} coins of a kind.`); }
+      const next = a.take ? { ...had } : addCoins(had, want) ?? fail(`A purse holds at most ${COIN_MOST.toLocaleString('en')} coins of a kind.`);
+      if (a.take) for (const k of Object.keys(want)) {
+        want[k] <= (had[k] ?? 0) || fail(`${e.name} has no ${want[k].toLocaleString('en')} ${k.toUpperCase()} to take.`); next[k] -= want[k]; if (!next[k]) delete next[k];
       }
       if (Object.keys(next).length) e.coins = next; else delete e.coins;
       return ev.push({ type: 'coins', id: e.id, coins: { ...next }, why: 'dm', ...(a.take ? { taken: want } : { given: want }) });

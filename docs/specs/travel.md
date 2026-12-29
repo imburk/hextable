@@ -1192,6 +1192,15 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
 - **Save the atlas** is on the card and in DM tools, Map (the Packs screen does not list worlds yet): `worldFile` over the table's export, with what was left out said.
 - **Not built**: binding a battle map to a pin (W7's chooser), dropping or moving a pin by keyboard, and a map's `terrain`.
 
+**Build notes, #2308, a pin that leads to a map the DM has.** No engine change: a new place is `nodeAdd`, and the pin is `atlasEdit`.
+
+- **"Leads to"** offers the places there are and, under "A new place, from a map": the map in play (while it is no place of the atlas), the map kept under Make a map on this device, each ready map, and a map file. The place is under the navigation map being edited and takes the pin's name, which follows the map chosen until the DM types one.
+- **Two actions**, so two Undos: the pin first, then the place. Both are tried on a copy before either is sent, so that a refusal leaves no place behind.
+- **The map in play** is made the place in play (`here: true`): the party is there, so the players are told of it by its name, and of the maps above it (the form says so). Any other is kept as a parked place nobody is at; the players are told nothing until the party goes there or the DM shows the pin.
+- **At a hosted table** the pictures under the map go up before the map does, and a map over the table's limit for an action is refused on the card.
+- **A place's row** for a navigation map has "Put a place on it", which opens Edit on that map. A battle place made at the table is no longer offered "Let its changes go": what is kept of it is its only map.
+- **Changed elsewhere today**: the map of a place made at the table is painted with Edit map while the table is there. A second battle map for a place or a pin, and encounter tables, are the world file's alone (DEBT T510).
+
 ## What stays manual
 
 - Getting lost, foraging and what a Search finds on the road: the DM, with the terrain's DC offered.

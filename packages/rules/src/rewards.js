@@ -6,6 +6,9 @@
 // DM reviews it first ('dm', the default), it is published at once ('auto'), or none is made ('off').
 // Until it is published players are told only that one is waiting (view.js). Publishing adds each
 // share to the character's `xp`, puts each assigned loot line in its `gear`, and writes the record.
+// A line that is only coins ("20 gp") goes into the purse instead, shared among the living who took part when nobody is named; a line
+// that names a thing of the game is that thing (`readLoot`, exact names only: where several fit, the DM picks). `words: true` on a line
+// is the DM's "keep it as plain words", and gives back the words as typed (`typed`, held while the line goes by another name). `lootPlan` says what publishing will do with a line, for the DM's form.
 // Levelling up stays the DM's `levelUp` action: the engine only says who has reached the XP for it.
 //
 // The SRD gives each monster's XP and the XP for each level (content/srd52/advancement.js); it does not
@@ -14,7 +17,9 @@
 // whole amount); loot is what the DM enters, never rolled.
 import { CONTENT } from './content/index.js';
 import { seenName, unknown } from './vision.js';
-import { itemName } from './derive.js';
+import { itemBase, itemName } from './derive.js';
+import { DAMAGE_TYPES } from './content/schema.js';
+import { COINS, PURSE_MOST, addCoins, cleanPurse, formatCoins, parseCoins } from './market.js';
 
 export const REWARD_LIMITS = { loot: 40, bonus: 20, name: 60, reason: 80, xp: 1000000, qty: 9999 };
 
@@ -26,18 +31,153 @@ const text = (v) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g,
 export const xpFor = (level) => CONTENT.advancement.levels[Math.max(1, Math.min(20, level | 0)) - 1].xp;
 export const levelForXp = (xp) => CONTENT.advancement.levels.filter((r) => r.xp <= xp).at(-1)?.level ?? 1;
 
-// The magic item of the pack called `name` (any case, "Potions of ..." too), or undefined. A variant (+1 weapon, scroll) needs more than a name.
-const itemCalled = (name) => {
-  const want = name.toLowerCase(), one = want.replace(/^(\S+?)s\b/, '$1'), all = Object.entries(CONTENT.items).filter(([, d]) => !d.variant);
-  return (all.find(([, d]) => d.name.toLowerCase() === want) ?? all.find(([, d]) => d.name.toLowerCase() === one))?.[0];
+// The entries of a pack table called `t` (lower case), or else called it without the plural "s" of the first word ("potions of healing").
+const calledIn = (pool, t) => {
+  const all = Object.entries(pool), is = (w) => all.filter(([, d]) => d.name.toLowerCase() === w);
+  const exact = is(t);
+  return exact.length ? exact : is(t.replace(/^(\S+?)s\b/, '$1'));
 };
+const basePool = (def) => (def.base?.weapon !== undefined ? CONTENT.weapons : CONTENT.armour);
+// What `spec` ({ item, base?, type?, spell? }) still needs choosing for its item, as every whole spec it could become. One entry: nothing to choose.
+function finish(spec) {
+  const def = CONTENT.items[spec.item];
+  let out = [spec];
+  const each = (key, values) => { if (spec[key] === undefined && values.length > 1) out = out.flatMap((x) => values.map((v) => ({ ...x, [key]: v }))); };
+  if (def.base) each('base', Object.keys(basePool(def)).filter((id) => itemBase(def, { base: id })));
+  if (def.variant === 'damageType') each('type', DAMAGE_TYPES);
+  if (def.variant === 'spell') each('spell', Object.keys(CONTENT.spells));
+  return out;
+}
+// Whether `spec` is a whole item the pack can make: what `derive` asks of a sheet's item.
+export function wholeSpec(spec) {
+  // Words only: `hasOwn` and a lookup would read ['longsword'] as "longsword" and put the list itself on a sheet.
+  if (!['item', 'base', 'type', 'spell'].every((k) => spec[k] === undefined || typeof spec[k] === 'string') || !Object.hasOwn(CONTENT.items, spec.item)) return false;
+  const def = CONTENT.items[spec.item];
+  return (def.base ? !!itemBase(def, spec) : spec.base === undefined)
+    && (def.variant === 'damageType' ? DAMAGE_TYPES.includes(spec.type) : spec.type === undefined)
+    && (def.variant === 'spell' ? Object.hasOwn(CONTENT.spells, spec.spell) : spec.spell === undefined);
+}
+// The name of a whole spec, its base said where the item's own name does not ("Defender (Longsword)"): what the DM picks from.
+export function specName(spec) {
+  const def = CONTENT.items[spec.item], name = itemName(def, spec), base = spec.base === undefined ? null : basePool(def)[spec.base]?.name;
+  return base && !name.includes(base) ? `${name} (${base})` : name;
+}
+
+// The things of the game a name can mean: `spec` when it names exactly one, `choices` (whole specs) when the DM has to say which. Names
+// match whole, never by likeness; only the word after "+1" may be the end of several names ("+1 crossbow"), and that is always a choice.
+// A named item that only lacks its base (Defender) is that item still, with the bases as choices.
+function thingNamed(name) {
+  const t = name.toLowerCase().replace(/\s+/g, ' ').trim(), found = [];
+  let partial = false;
+  const items = (words) => calledIn(CONTENT.items, words);
+  const exact = items(t);
+  for (const [item] of exact) found.push({ item });
+  if (!found.length) {
+    const front = /^\+\s?([123]) (.+)$/.exec(t), back = !front && /^(.+?),? \+\s?([123])$/.exec(t);
+    const scroll = /^(?:spell )?scrolls?(?: of | ?: ?| (?=\())\(?([^()]+?)\)?$/.exec(t);
+    const typed = /^(.+?) \((\w+)\)$/.exec(t), of = /^(potion|ring|armou?r)s? of (\w+) resistance$/.exec(t);
+    if (front || back) {
+      const n = front ? front[1] : back[2], word = front ? front[2] : back[1];
+      const plus = (kind, more = {}) => { for (const [item] of items(`${kind}, +${n}`)) found.push({ item, ...more }); };
+      if (word === 'weapon') plus('weapon');
+      else if (word === 'armor' || word === 'armour') plus('armor');
+      else if (word === 'shield') plus('shield');
+      else {
+        for (const [base] of calledIn(CONTENT.weapons, word)) plus('weapon', { base });
+        const worn = word.replace(/ armou?r$/, '');
+        for (const [base] of [...calledIn(CONTENT.armour, word), ...calledIn(CONTENT.armour, `${worn} armor`)].slice(0, 1)) plus('armor', { base });
+        if (!found.length && word.length >= 3) {
+          partial = true;
+          for (const [kind, pool] of [['weapon', CONTENT.weapons], ['armor', CONTENT.armour]])
+            for (const [base, d] of Object.entries(pool)) if (d.category !== 'shield' && d.name.toLowerCase().endsWith(word)) plus(kind, { base });
+        }
+      }
+    } else if (scroll) {
+      for (const [spell] of calledIn(CONTENT.spells, scroll[1])) for (const [item, d] of items('spell scroll')) if (d.variant === 'spell') found.push({ item, spell });
+    } else if (of && DAMAGE_TYPES.includes(of[2])) {
+      for (const [item] of items(`${of[1] === 'armour' ? 'armor' : of[1]} of resistance`)) found.push({ item, type: of[2] });
+    } else if (typed && DAMAGE_TYPES.includes(typed[2])) {
+      for (const [item, d] of items(typed[1])) if (d.variant === 'damageType') found.push({ item, type: typed[2] });
+    }
+  }
+  const all = found.flatMap(finish);
+  if (!all.length) return {};
+  if (all.length === 1 && !partial) return { spec: all[0] };
+  const lacks = exact.length === 1 && !CONTENT.items[found[0].item].variant;
+  return { ...(lacks ? { spec: found[0] } : {}), choices: all };
+}
 // A quantity written in a thing's name, read apart (#2087): "Potion of Healing x2", "2x Rope", "2 potions of healing" (a bare leading
-// number only before a pack item, so "35 gp" stays as it is). Gives { name, qty, item? }; a pack item goes by its own name. `qty`: how many of the name as written.
+// number only before a pack item, so "35 gp" stays as it is). Gives { name, qty, item?, base?, type?, spell?, choices? }; a pack item goes
+// by its own name. `qty`: how many of the name as written.
 export function readLoot(raw, qty = 1) {
   const tail = /^(.*[^\d\s])\s+\(?[x×]\s*(\d+)\)?$/i.exec(raw), head = !tail && /^(\d+)\s*[x×]\s+(\S.*)$/i.exec(raw), count = !tail && !head && /^(\d+)\s+(\S.*)$/.exec(raw);
-  const name = tail ? tail[1] : (head || count)?.[2] ?? raw, n = Number(tail ? tail[2] : (head || count)?.[1] ?? 1), item = itemCalled(name);
-  if ((count && !item) || !(n >= 1 && n * qty <= REWARD_LIMITS.qty)) return { name: raw, qty };
-  return { name: item ? CONTENT.items[item].name : name, qty: n * qty, ...(item ? { item } : {}) };
+  const name = tail ? tail[1] : (head || count)?.[2] ?? raw, n = Number(tail ? tail[2] : (head || count)?.[1] ?? 1), { spec, choices } = thingNamed(name);
+  if ((count && !spec && !choices) || !(n >= 1 && n * qty <= REWARD_LIMITS.qty)) return { name: raw, qty };
+  return { name: spec ? itemName(CONTENT.items[spec.item], spec) : name, qty: n * qty, ...spec, ...(choices ? { choices } : {}) };
+}
+
+const SPEC = ['item', 'base', 'type', 'spell'];
+// A line that goes by another name (or count) than the DM's words keeps those words, so that "keep as words" gives them back.
+const keepTyped = (line, was) => { if (line.name !== was.name || line.qty !== was.qty) line.typed = { name: was.name, qty: was.qty }; return line; };
+const specOf = (x) => Object.fromEntries(SPEC.filter((k) => x[k] !== undefined).map((k) => [k, x[k]]));
+// Whether a name's reading can be the item `spec`: a name the game knows nothing by is the DM's own name for it.
+function agrees(read, spec) {
+  const same = (x) => x.item === spec.item && ['base', 'type', 'spell'].every((k) => x[k] === undefined || spec[k] === undefined || x[k] === spec[k]);
+  if (parseCoins(read.name)) return false;
+  return read.item ? same(read) : !read.choices || read.choices.some(same);
+}
+// A line as publishing reads it: the quantity in its name apart and the item it names, unless the DM kept it as words. An item already
+// on the line stands, and a name that says something else is left as it is. (A line saved before #2087 may still hold its quantity in its name.)
+function lineRead(l) {
+  if (l.words) return l;
+  const { choices, ...read } = readLoot(l.name, l.qty);
+  if (!l.item) return { ...l, ...read };
+  return agrees({ ...read, choices }, specOf(l)) ? { ...l, ...read, ...specOf(l) } : l;
+}
+// The coins of a line as read, all of them: null when the line is not coins, { over: true } when no purse could hold them.
+function lineCoins(l) {
+  const one = l.words || l.item ? null : parseCoins(l.name);
+  if (!one) return null;
+  const coins = Object.fromEntries(Object.entries(one).map(([k, n]) => [k, n * l.qty]));
+  return Object.values(coins).some((n) => n > PURSE_MOST) ? { over: true } : { coins };
+}
+// Who gets which coins: the holder all of them; with no holder (or one since removed from the game), those who took part and are alive, kind by
+// kind, the first taking the odd ones.
+function coinShares(s, c, to, coins) {
+  const ids = to && s.entities[to] ? [to] : c.party.filter((id) => s.entities[id] && !s.entities[id].dead);
+  const part = (i) => Object.fromEntries(COINS.map((k) => [k, Math.floor((coins[k] ?? 0) / ids.length) + (i < (coins[k] ?? 0) % ids.length ? 1 : 0)]).filter(([, n]) => n > 0));
+  return ids.map((id, i) => ({ id, coins: part(i) })).filter((x) => Object.keys(x.coins).length);
+}
+// The shares of every coin line, in order (null for a line that is not coins). A share that a purse cannot hold, with the lines before it, is
+// marked `full`: publishing leaves it as a note on that hero's sheet and pays everyone else.
+function coinPayments(s, c, loot) {
+  const purses = new Map();
+  return loot.map((l) => {
+    const coins = lineCoins(l)?.coins;
+    return coins ? coinShares(s, c, l.to, coins).map((x) => {
+      const next = addCoins(purses.get(x.id) ?? cleanPurse(s.entities[x.id].coins) ?? {}, x.coins);
+      if (next) purses.set(x.id, next);
+      return next ? x : { ...x, full: true };
+    }) : null;
+  });
+}
+// What publishing will do with a loot line, for the DM's form: the same reading publish makes, so the two cannot differ.
+//   { as: 'coins', shares: [{ id, coins, full? }] }   into the purses; `full`: that purse cannot hold it, so a note on the sheet
+//   { as: 'item', spec, choices? }             that item (`choices`: it still lacks its base, which the DM may say)
+//   { as: 'choose', choices }                  several things fit: until the DM picks, words
+//   { as: 'words', over?, kept?, could? }      a note (`over`: more coins than a purse holds; `kept`: the DM's choice, `could`: it reads as something)
+export function lootPlan(s, c, l) {
+  if (l.words) return { as: 'words', kept: true, could: lootPlan(s, c, { ...l, words: undefined }).as !== 'words' };
+  const read = lineRead(l), coins = lineCoins(read);
+  if (coins?.over) return { as: 'words', over: true };
+  if (coins) {
+    const at = c.loot.findIndex((x) => x.id === l.id), before = (at < 0 ? c.loot : c.loot.slice(0, at)).map(lineRead);
+    const shares = coinPayments(s, c, [...before, read]).at(-1);
+    return shares.length ? { as: 'coins', shares, qty: read.qty } : { as: 'words' };
+  }
+  const { choices } = readLoot(l.name, l.qty), open = choices && !(read.item && wholeSpec(specOf(read))) ? choices : null;
+  if (read.item) return { as: 'item', spec: specOf(read), name: read.name, qty: read.qty, ...(open ? { choices: open } : {}) };
+  return open ? { as: 'choose', choices: open, qty: read.qty } : { as: 'words', name: read.name, qty: read.qty };
 }
 
 // Each character's share, from the foes that count and the bonus lines. A share the DM set by hand
@@ -79,7 +219,8 @@ export function concludeFight(s, ev, result, enc, who, land = null) {
 // A loot line that names a magic item of the pack (`item`) lands on a built character's sheet as that item, through
 // `land` (engine/sheets.js, landItem); a character typed in by hand, or a sheet that cannot take it, gets its name in `gear`.
 function publish(s, ev, land = null) {
-  const c = s.conclusion;
+  const c = s.conclusion, loot = c.loot.map(lineRead).map((l) => (l.to && !s.entities[l.to] ? { ...l, to: null } : l));      // the record names no holder who is gone
+  const shares = coinPayments(s, c, loot);
   // Who the party knew of, now: the published record names only those (view.js shapes it per viewer).
   // One the party saw vanish (`gone`: in the fight, or after the fight's end and before this) it knew of, as `shown`.
   for (const f of c.foes) f.seen = s.entities[f.id] ? !unknown(s, s.entities[f.id]) : !!f.gone;
@@ -92,13 +233,27 @@ function publish(s, ev, land = null) {
     const reach = levelForXp(total);
     if (reach > (e.level ?? 1) && reach > levelForXp(was)) ev.push({ type: 'levelReady', id, level: reach });
   }
-  // A line saved before #2087 may still hold its quantity in its name.
-  for (const l of c.loot) Object.assign(l, readLoot(l.name, l.qty), l.item ? { item: l.item } : {});
+  c.loot = loot;
+  const paid = new Map();          // hero -> the coins that went into the purse
+  for (const x of shares.flatMap((list) => list ?? [])) {
+    const e = s.entities[x.id];
+    if (x.full) {
+      const item = `${formatCoins(x.coins)} (the purse is full)`;
+      e.gear.push(item);
+      ev.push({ type: 'gear', id: e.id, item, why: 'loot' });
+      continue;
+    }
+    e.coins = addCoins(cleanPurse(e.coins) ?? {}, x.coins);
+    const given = paid.get(x.id) ?? {};
+    for (const [k, n] of Object.entries(x.coins)) given[k] = (given[k] ?? 0) + n;
+    paid.set(x.id, given);
+  }
+  for (const [id, given] of paid) ev.push({ type: 'coins', id, coins: { ...s.entities[id].coins }, why: 'loot', given });
   for (const l of c.loot) {
     const e = l.to && s.entities[l.to];
-    if (!e) continue;
+    if (!e || lineCoins(l)?.coins) continue;
     if (l.item && land && e.sheet && l.qty <= 20) {
-      const spec = { item: l.item, ...(l.base !== undefined ? { base: l.base } : {}), ...(l.type !== undefined ? { type: l.type } : {}), ...(l.spell !== undefined ? { spell: l.spell } : {}) };
+      const spec = specOf(l);
       const got = land(s, e, Array.from({ length: l.qty }, () => ({ ...spec })), ev);
       if (got) { for (const x of got) ev.push({ type: 'gear', id: e.id, item: l.name, key: x.id, pack: l.item, why: 'loot' }); continue; }
     }
@@ -135,7 +290,7 @@ export function foeCarry(s, c) {
     for (const g of Array.isArray(e.gear) ? e.gear : []) {
       const raw = text(String(g));
       if (!raw || raw.length > REWARD_LIMITS.name) continue;
-      const l = readLoot(raw), k = l.name.toLowerCase(), at = have.get(k);
+      const { choices, ...l } = readLoot(raw), k = l.name.toLowerCase(), at = have.get(k);
       if (at) at.qty += l.qty; else { have.set(k, l); lines.push(l); }
     }
     const purse = Object.entries(e.coins ?? {}).filter(([, n]) => isInt(n) && n > 0);
@@ -207,8 +362,8 @@ export function rewardActions(fail, land = null) {
       }
       if (e.loot !== undefined) {
         const l = e.loot;
-        (l && typeof l === 'object' && !Array.isArray(l)) || fail('Loot is { add, remove, assign }.');
-        for (const k of Object.keys(l)) ['add', 'remove', 'assign'].includes(k) || fail(`Loot has no "${k}".`);
+        (l && typeof l === 'object' && !Array.isArray(l)) || fail('Loot is { add, remove, assign, set }.');
+        for (const k of Object.keys(l)) ['add', 'remove', 'assign', 'set'].includes(k) || fail(`Loot has no "${k}".`);
         const holder = (to) => {
           if (to === null || to === undefined) return null;
           (typeof to === 'string' && next.party.includes(to) && s.entities[to]) || fail('Loot goes to a character who was in the fight, or to nobody.');
@@ -230,14 +385,34 @@ export function rewardActions(fail, land = null) {
             const count = x.qty ?? 1;
             (isInt(count) && count >= 1 && count <= REWARD_LIMITS.qty) || fail('A quantity is a whole number, 1 or more.');
             // A quantity in the name is the line's quantity, and a pack item's name is that item (#2087). One given as `item` keeps its variant's name.
-            const read = readLoot(given, count), { name, qty } = read, item = def ? x.item : read.item;
+            // A name that says another thing than the item sent ("Spell Scroll of Shield" with fireball) is put as the item: the line shows what will land.
+            const got = readLoot(given, count), read = def && !agrees(got, specOf(x)) ? { name: itemName(def, x), qty: count } : got, { name, qty } = read;
+            const spec = def ? specOf(x) : specOf(read);
             (from === undefined || from.length <= REWARD_LIMITS.name) || fail(`Say where it came from in at most ${REWARD_LIMITS.name} characters.`);
-            next.loot.push({ id: `l${next.next++}`, name, qty, ...(from ? { from } : {}), to: holder(x.to), ...(item ? { item, ...Object.fromEntries(['base', 'type', 'spell'].filter((k) => x[k] !== undefined).map((k) => [k, x[k]])) } : {}) });
+            next.loot.push(keepTyped({ id: `l${next.next++}`, name, qty, ...(from ? { from } : {}), to: holder(x.to), ...spec }, { name: x.name === undefined ? name : given, qty: x.name === undefined ? qty : count }));
           }
         }
         if (l.assign !== undefined) {
           (l.assign && typeof l.assign === 'object' && !Array.isArray(l.assign)) || fail('Assign is { loot id: character id or null }.');
           for (const [id, to] of Object.entries(l.assign)) (next.loot.find((x) => x.id === id) || fail('No such loot line.')).to = holder(to);
+        }
+        // How a line is read: kept as plain words or read again, or the thing the DM picked where several fit.
+        if (l.set !== undefined) {
+          (l.set && typeof l.set === 'object' && !Array.isArray(l.set)) || fail('Set is { loot id: how to read the line }.');
+          for (const [id, how] of Object.entries(l.set)) {
+            const line = next.loot.find((x) => x.id === id) || fail('No such loot line.');
+            const keys = how && typeof how === 'object' && !Array.isArray(how) ? Object.keys(how) : [];
+            (keys.length === 1 && keys[0] === 'words' && typeof how.words === 'boolean') || (keys.includes('item') && keys.every((k) => SPEC.includes(k)) && wholeSpec(how))
+              || fail('Keep the line as words, read it again, or pick a whole item of the pack for it.');
+            const was = line.typed ?? { name: line.name, qty: line.qty };
+            for (const k of [...SPEC, 'words', 'typed']) delete line[k];
+            if (how.words) Object.assign(line, was, { words: true });
+            else {
+              const { choices, ...read } = readLoot(was.name, was.qty);
+              Object.assign(line, keys[0] === 'words' ? read : { name: itemName(CONTENT.items[how.item], how), qty: read.qty, ...specOf(how) });
+              keepTyped(line, was);
+            }
+          }
         }
         next.loot.length <= REWARD_LIMITS.loot || fail(`At most ${REWARD_LIMITS.loot} loot lines.`);
       }

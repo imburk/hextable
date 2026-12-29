@@ -8,9 +8,14 @@
 //                XP, loot or foes before then. After it, the card: XP each, the bonus lines with their reasons, loot and who holds it,
 //                and a note for anyone who can level up (levelling stays the DM's action).
 //
+// Under each loot line, and under the new one as it is typed, the form says what showing the rewards will do with it (the engine's `lootPlan`):
+// coins into purses, an item of the game, a pick where several fit, or a note. "Keep as words" and "Read it again" are the engine's `loot.set`.
+//
 // The client decides nothing: totals, shares, who counts and the refusals are the engine's. A number typed in the form is sent as typed;
 // the engine says whether it is a whole number of XP. What is not a rule here (grouping "Goblin x3", thousands commas) is presentation.
-import { xpFor, levelForXp, foeCarry } from './shared/rewards.js';
+import { xpFor, levelForXp, foeCarry, lootPlan, specName } from './shared/rewards.js';
+import { formatCoins } from './shared/market.js';
+import { gearWeapon } from './shared/weapons.js';
 import { levelUpHtml, levelReady } from './levelup.js';
 import { CONTENT } from './shared/content/index.js';
 import { esc } from './esc.js';
@@ -33,7 +38,7 @@ export function foeLine(foes) {
 // "Carried by the foes" (#1914): one row per thing a defeated foe has on it, from the engine's `foeCarry`. The DM's card only. What is left to add of a line, and the
 // loot line one tap on it sends (a pack item as that item, else by name; no `from`, so nothing of the foe reaches the players).
 export const carryLeft = (l) => Math.max(0, l.qty - l.added);
-export const carryEdit = (l) => ({ loot: { add: [{ name: l.name, qty: carryLeft(l), ...(l.item ? { item: l.item } : {}) }] } });
+export const carryEdit = (l) => ({ loot: { add: [{ name: l.name, qty: carryLeft(l), ...(l.item ? { item: l.item, ...Object.fromEntries(['base', 'type', 'spell'].filter((k) => l[k] !== undefined).map((k) => [k, l[k]])) } : {}) }] } });
 // #2110: what is typed into the new-bonus and new-loot boxes and not yet added, as one edit (null when both boxes are empty), so finishing the card never drops it.
 // One edit is all or nothing: a half-filled line is the engine's to refuse, and the card then stays with its words. `bonus` is the bonus lines already on the card.
 export function typedEdit(draft, bonus = []) {
@@ -43,6 +48,22 @@ export function typedEdit(draft, bonus = []) {
   return edit.bonus || edit.loot ? edit : null;
 }
 export const lootText = (l) => (l.qty > 1 ? `${l.name} x${l.qty}` : l.name);
+// #2305: what becomes of a loot line when the rewards are shown, in words. `p` is the engine's `lootPlan`; `holder` the hero it is for, or null.
+export function lootWords(p, holder, nameOf) {
+  const note = holder ? 'Kept as a note on the sheet.' : 'A note under Found, on no sheet.';
+  if (p.as === 'coins') {
+    if (holder) return p.shares[0].full ? `${holder.name}'s purse is full: kept as a note on the sheet.` : `Coins: ${formatCoins(p.shares[0].coins)} into ${holder.name}'s purse.`;
+    return `Coins, shared: ${p.shares.map((x) => `${nameOf(x.id)} ${formatCoins(x.coins)}${x.full ? ' (purse full, a note on the sheet)' : ''}`).join(', ')}.`;
+  }
+  if (p.choices) return `Several match. Pick one, or it is ${holder ? 'kept as a note on the sheet' : 'only a note under Found'}.`;
+  if (p.as === 'item') {
+    if (!holder) return `${specName(p.spec)}, an item of the game. Nobody holds it, so it is only listed under Found.`;
+    return holder.sheet && p.qty <= 20 ? `The item ${specName(p.spec)}, onto ${holder.name}'s sheet.` : `${specName(p.spec)}, on ${holder.name}'s gear list by name.`;
+  }
+  if (p.over) return `More coins than a purse holds. ${note}`;
+  if (holder?.sheet && p.name && gearWeapon(p.name)) return `On ${holder.name}'s gear list: a weapon they can ready.`;
+  return note;
+}
 // The shares: one figure for all, or one per character. `nameOf(id)` gives a character's name.
 // `diedOf(id)` (optional): whether a hero died, so its row can say why it got nothing (#1824). A hero who is only down gets a share, as the standing one is made (rewards.js `share`).
 export function shares(c, nameOf, diedOf = () => false) {
@@ -191,6 +212,19 @@ export function initConclusion(ctx) {
   const emptyDraft = () => ({ bonus: { amount: '', reason: '' }, loot: { name: '', qty: '1', to: '' } });
   const publishNow = (c) => { error = ''; if (ctx.solo()) doneSolo = c.fight; ctx.act({ type: 'conclusion', publish: true }); };
 
+  // #2305: what the new line will be, said while it is typed: finishing the card adds it and shows it at once.
+  function preview(c) {
+    const name = draft.loot.name.trim(), qty = cleaned(draft.loot.qty), to = draft.loot.to || null;
+    if (!name) return '';
+    const p = lootPlan(S(), c, { name, qty: Number.isInteger(qty) && qty > 0 ? qty : 1, to });
+    return p.choices ? 'Several match: press Add to pick one.' : lootWords(p, to ? S().entities[to] ?? null : null, nameOf);
+  }
+  function previewNow() {
+    const el = wrap.querySelector('[data-nl-says]'), c = S()?.conclusion;
+    if (!el || c?.published !== false) return;
+    el.textContent = preview(c); el.hidden = !el.textContent;
+  }
+
   // ---- the DM's form ----
   function form(c) {
     const solo = ctx.solo(), party = c.party.map((id) => S().entities[id]).filter(Boolean);
@@ -203,9 +237,15 @@ export function initConclusion(ctx) {
         <input type="text" inputmode="numeric" data-per="${esc(e.id)}" value="${esc(c.xp.per[e.id] ?? 0)}" aria-label="XP for ${esc(e.name)}"><span class="cc-unit">XP</span>
         ${fixed ? `<button type="button" class="cc-reset" data-reset="${esc(e.id)}">Set by you. Reset</button>` : ''}</li>`;
     }).join('');
-    const holder = (sel) => `<option value="">The party (nobody yet)</option>${party.map((e) => `<option value="${esc(e.id)}"${sel === e.id ? ' selected' : ''}>${esc(e.name)}</option>`).join('')}`;
-    const loot = c.loot.map((l) => `<li class="cc-loot"><span class="cc-lname">${esc(lootText(l))}${l.from ? `<small> from ${esc(l.from)}</small>` : ''}</span>
-      <select data-assign="${esc(l.id)}" aria-label="Who holds ${esc(l.name)}">${holder(l.to)}</select><button type="button" data-lrm="${esc(l.id)}" aria-label="Remove ${esc(l.name)}">&times;</button></li>`).join('');
+    const holder = (sel, none = 'The party (nobody yet)') => `<option value="">${none}</option>${party.map((e) => `<option value="${esc(e.id)}"${sel === e.id ? ' selected' : ''}>${esc(e.name)}</option>`).join('')}`;
+    const loot = c.loot.map((l) => {
+      const p = lootPlan(S(), c, l), to = l.to ? S().entities[l.to] ?? null : null;
+      const pick = p.choices ? `<select class="cc-pick" data-pick="${esc(l.id)}" aria-label="Which ${esc(l.name)}"><option value="">Which one?</option>${p.choices.map((x, i) => `<option value="${i}">${esc(specName(x))}</option>`).join('')}</select>` : '';
+      const flip = p.kept ? (p.could ? `<button type="button" data-read="${esc(l.id)}">Read it again</button>` : '') : p.as !== 'words' || p.over ? `<button type="button" data-words="${esc(l.id)}">Keep as words</button>` : '';
+      return `<li class="cc-loot"><span class="cc-lname">${esc(lootText(l))}${l.from ? `<small> from ${esc(l.from)}</small>` : ''}</span>
+      <select data-assign="${esc(l.id)}" aria-label="Who holds ${esc(l.name)}">${holder(l.to, p.as === 'coins' ? 'Shared by the party' : undefined)}</select><button type="button" data-lrm="${esc(l.id)}" aria-label="Remove ${esc(l.name)}">&times;</button>
+      <span class="cc-read" data-says="${esc(l.id)}">${esc(lootWords(p, to, nameOf))}</span>${pick}${flip}</li>`;
+    }).join('');
     const carried = foeCarry(S(), c), carry = !carried.length ? '' : `<h3>Carried by the foes</h3><ul class="cc-list cc-carry">${carried.map((f, fi) => f.lines.map((l, li) => `<li class="cc-loot cc-carried"><span class="cc-lname">${esc(lootText(l))}<small> on ${esc(f.name)}</small></span>${carryLeft(l) ? `<button type="button" data-carry="${fi}:${li}" aria-label="Add ${esc(lootText({ ...l, qty: carryLeft(l) }))} from ${esc(f.name)} to the loot">Add</button>` : '<span class="cc-added" role="status">Added</span>'}</li>`).join('')).join('')}</ul>`;
     return `<div class="cc-card cc-dm" role="dialog" aria-modal="false" aria-labelledby="cc-title">
       <div class="cc-head"><h2 id="cc-title" tabindex="-1">${resultLine(c)}</h2><button type="button" class="cc-x" data-cc="later" aria-label="Decide later and look at the map">&times;</button></div>
@@ -218,7 +258,7 @@ export function initConclusion(ctx) {
         <li class="cc-bonus cc-new"><input type="text" inputmode="numeric" class="cc-amt" data-nb-amt placeholder="50" value="${esc(draft.bonus.amount)}" aria-label="New bonus XP"><input type="text" class="cc-reason" data-nb-reason maxlength="80" placeholder="Reason, for example Freed the prisoner" value="${esc(draft.bonus.reason)}" aria-label="Reason for the new bonus"><button type="button" data-badd>Add</button></li></ul>
       <h3>Each character gets</h3><p class="note">${esc(SHARE_NOTE[S().settings.xpShare ?? 'split'] ?? '')}</p><ul class="cc-list">${mine}</ul>
       <h3>Loot</h3><ul class="cc-list">${loot}
-        <li class="cc-loot cc-new"><input type="text" list="cc-names" data-nl-name maxlength="60" placeholder="Shortbow, 35 gp..." value="${esc(draft.loot.name)}" aria-label="New loot"><input type="text" inputmode="numeric" class="cc-qty" data-nl-qty value="${esc(draft.loot.qty)}" aria-label="Quantity"><select data-nl-to aria-label="Who holds it">${holder(draft.loot.to)}</select><button type="button" data-ladd>Add</button></li></ul>
+        <li class="cc-loot cc-new"><input type="text" list="cc-names" data-nl-name maxlength="60" placeholder="Shortbow, 35 gp..." value="${esc(draft.loot.name)}" aria-label="New loot"><input type="text" inputmode="numeric" class="cc-qty" data-nl-qty value="${esc(draft.loot.qty)}" aria-label="Quantity"><select data-nl-to aria-label="Who holds it">${holder(draft.loot.to)}</select><button type="button" data-ladd>Add</button><span class="cc-read" data-nl-says role="status"${preview(c) ? '' : ' hidden'}>${esc(preview(c))}</span></li></ul>
       ${carry}
       <datalist id="cc-names">${gear.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
       <p class="cc-err" id="cc-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p>
@@ -282,11 +322,11 @@ export function initConclusion(ctx) {
     show = show && !held;
     wrap.hidden = !show; document.body.classList.toggle('cc-open', show);
     if (!show) { wrap.textContent = ''; key = ''; return; }
-    const k = JSON.stringify([c, error, pendingDM ? foeCarry(St, c) : 0, S().settings.xpShare, dyingHeroes(S()).map((e) => [e.id, e.death?.s, e.death?.f]), pendingDM ? Object.values(S().entities).map((e) => !!e.inspired) : Object.values(S().entities).map((e) => [e.xp, e.level, !!e.inspired])]);
+    const k = JSON.stringify([c, error, pendingDM ? foeCarry(St, c) : 0, pendingDM ? c.loot.map((l) => lootWords(lootPlan(St, c, l), St.entities[l.to] ?? null, nameOf)) : 0, S().settings.xpShare, dyingHeroes(S()).map((e) => [e.id, e.death?.s, e.death?.f]), pendingDM ? Object.values(S().entities).map((e) => !!e.inspired) : Object.values(S().entities).map((e) => [e.xp, e.level, !!e.inspired])]);
     if (k === key) return;
     key = k;
     const f = document.activeElement?.closest?.('#cc') ? document.activeElement : null;
-    const keep = f ? ['data-foe', 'data-per', 'data-assign', 'data-bamt', 'data-breason', 'data-nb-amt', 'data-nb-reason', 'data-nl-name', 'data-nl-qty', 'data-nl-to', 'data-cc'].map((a) => (f.hasAttribute(a) ? `[${a}="${CSS.escape(f.getAttribute(a))}"]` : null)).find(Boolean) : null;
+    const keep = f ? ['data-foe', 'data-per', 'data-assign', 'data-bamt', 'data-breason', 'data-nb-amt', 'data-nb-reason', 'data-nl-name', 'data-nl-qty', 'data-nl-to', 'data-pick', 'data-words', 'data-read', 'data-cc'].map((a) => (f.hasAttribute(a) ? `[${a}="${CSS.escape(f.getAttribute(a))}"]` : null)).find(Boolean) : null;
     const scroll = wrap.querySelector('.cc-card')?.scrollTop ?? 0;
     wrap.innerHTML = pendingDM ? form(c) : result(c);
     const card = wrap.querySelector('.cc-card');
@@ -302,6 +342,7 @@ export function initConclusion(ctx) {
     const t = ev.target;
     if (t.matches('[data-nb-amt]')) draft.bonus.amount = t.value; else if (t.matches('[data-nb-reason]')) draft.bonus.reason = t.value;
     else if (t.matches('[data-nl-name]')) draft.loot.name = t.value; else if (t.matches('[data-nl-qty]')) draft.loot.qty = t.value;
+    previewNow();
   });
   wrap.addEventListener('change', (ev) => {
     const t = ev.target, c = S()?.conclusion;
@@ -310,7 +351,11 @@ export function initConclusion(ctx) {
     else if (t.matches('[data-bamt], [data-breason]')) send({ bonus: bonusList() });
     else if (t.matches('[data-per]')) send({ per: { [t.dataset.per]: cleaned(t.value) } });
     else if (t.matches('[data-assign]')) send({ loot: { assign: { [t.dataset.assign]: t.value || null } } });
-    else if (t.matches('[data-nl-to]')) draft.loot.to = t.value;
+    else if (t.matches('[data-nl-to]')) { draft.loot.to = t.value; previewNow(); }
+    else if (t.matches('[data-pick]')) {
+      const l = c.loot.find((x) => x.id === t.dataset.pick), how = l && t.value !== '' ? lootPlan(S(), c, l).choices?.[Number(t.value)] : null;
+      if (how) send({ loot: { set: { [l.id]: how } } });
+    }
   });
   wrap.addEventListener('click', (ev) => {
     const b = ev.target.closest('button');
@@ -332,6 +377,8 @@ export function initConclusion(ctx) {
     else if (d.reset) send({ per: { [d.reset]: null } });
     else if (d.carry !== undefined) { const [fi, li] = d.carry.split(':').map(Number), l = foeCarry(S(), c)[fi]?.lines[li]; if (l && carryLeft(l)) send(carryEdit(l)); }
     else if (d.lrm) send({ loot: { remove: [d.lrm] } });
+    else if (d.words) send({ loot: { set: { [d.words]: { words: true } } } });
+    else if (d.read) send({ loot: { set: { [d.read]: { words: false } } } });
     else if (d.ladd !== undefined) { if (onWay('loot')) return; mark('loot', c); if (!send({ loot: { add: [{ name: draft.loot.name, qty: cleaned(draft.loot.qty), ...(draft.loot.to ? { to: draft.loot.to } : {}) }] } })) flying.loot = null; }
   });
   wrap.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); const c = S()?.conclusion; if (c?.published === false) later = c.fight; else if (c) markSeen(c); redraw(); } });

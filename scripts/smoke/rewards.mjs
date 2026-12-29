@@ -83,6 +83,13 @@ async function rewards(browser, url) {
         await host.click('[data-ladd]');
         await wait(host, () => window.hextable.state.conclusion?.loot.some((l) => l.name === 'Potion of Healing' && l.qty === 2 && l.item === 'potion-of-healing'));
       });
+      await run.do('"20 gp" typed for the phone character says it goes into the purse, as it is typed and on its line (#2305)', async () => {
+        await host.fill('[data-nl-name]', '20 gp'); await host.selectOption('[data-nl-to]', id);
+        const want = `Coins: 20 GP into ${name}'s purse.`;
+        await wait(host, (w) => document.querySelector('#cc [data-nl-says]')?.textContent === w, want);
+        await host.click('[data-ladd]');
+        await wait(host, (w) => [...document.querySelectorAll('#cc [data-says]')].some((x) => x.textContent === w), want);
+      });
       await run.do('a refusal is shown in the engine\'s words', async () => {
         if (process.env.SMOKE_SHOTS) await host.screenshot({ path: `${process.env.SMOKE_SHOTS}/rewards-form-desktop.png` });
         await host.fill('[data-nb-amt]', '5'); await host.fill('[data-nb-reason]', '');
@@ -120,6 +127,8 @@ async function rewards(browser, url) {
         const m = await phone.evaluate(() => { const c = document.querySelector('.cc-card').getBoundingClientRect(); return { l: c.left, r: c.right, t: c.top, b: c.bottom, w: innerWidth, h: innerHeight }; });
         if (m.l < 0 || m.r > m.w || m.t < 0 || m.b > m.h) throw new Error(`the card is off the screen: ${JSON.stringify(m)}`);
         if (process.env.SMOKE_SHOTS) await phone.screenshot({ path: `${process.env.SMOKE_SHOTS}/rewards-card-phone.png` });
+        await wait(phone, (i) => window.hextable.state.entities[i].coins?.gp >= 20, id);      // #2305: the coins are in the purse, not on the gear list
+        if (await phone.evaluate((i) => window.hextable.state.entities[i].gear.includes('20 gp'), id)) throw new Error('the coins are a line on the gear list');
         const row = await phone.locator('#cc li.cc-line:has-text("Shortbow")').textContent();      // #2074: the loot's row says who got it
         if (!row.includes(name)) throw new Error(`the loot row does not name who holds it: ${row}`);
         const sent = await phone.evaluate(() => JSON.stringify(window.hextable.state.conclusion));

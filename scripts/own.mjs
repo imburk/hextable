@@ -17,8 +17,10 @@ export function main(argv = process.argv.slice(2), env = process.env, out = (l) 
   const dir = arg("data") ?? env.DATA_DIR ?? join(process.cwd(), "data");
   const force = argv.includes("--force");
   const skip = new Set(); argv.forEach((a, i) => { if (a === "--data") { skip.add(i); skip.add(i + 1); } });
-  const [code, deskId] = argv.filter((a, i) => !a.startsWith("--") && !skip.has(i));
-  if (!code || !deskId) { err("Usage: node scripts/own.mjs <code> <deskId> [--force] [--data <dir>]"); return 1; }
+  // A desk id is random base64url and may itself begin with "--", so only the two options above are taken out; what else begins so is an option only where a code would stand.
+  const rest = argv.filter((a, i) => a !== "--force" && !skip.has(i));
+  const [code, deskId] = rest;
+  if (rest.length !== 2 || code.startsWith("--")) { err("Usage: node scripts/own.mjs <code> <deskId> [--force] [--data <dir>]"); return 1; }
   if (!existsSync(dir)) { err(`No data folder at ${dir}. Run this where the server runs, with the same DATA_DIR.`); return 1; }
   const up = code.toUpperCase();
   if (!/^[A-Z0-9]{6}$/.test(up)) { err("That is not a table code."); return 1; }

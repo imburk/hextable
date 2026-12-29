@@ -9,6 +9,7 @@ import { nodeIdFor, pinOf } from "../src/places.js";
 import { newGame } from "../src/scenario.js";
 import { playerView, viewEvents } from "../src/view.js";
 import { fillMap, indexOf, indexProblem, lintRoute, loadWorld, storedWorld, worldFile } from "../src/worldpack.js";
+import cave from "../src/content/maps/cave.js";
 import { JPEG, PNG, riverPack } from "./fixtures/world-pack.js";
 
 const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" };
@@ -251,4 +252,39 @@ test("the log says a scale's distance rounded, and the map keeps the number (#21
   assert.deepEqual(said(261, 50), ["The scale of The port city was set: 100 pixels are 19 miles", 19.1571]);
   assert.deepEqual(said(261, 5), ["The scale of The port city was set: 100 pixels are 1.9 miles", 1.91571]);
   assert.equal(did(s, { op: "scale", node: "port", feet: 120 }).text, "The scale of The port city was set: 100 pixels are 120 feet");
+});
+
+// #2308: a map the DM has is made a place (`nodeAdd`) and a pin led to it, as the atlas's "Leads to" does with a new pin.
+test("a place made from a map and the pin that leads to it: players are told nothing, the party goes in and out, it stays parked, and one undo each takes it back", () => {
+  const { s, w } = table(), h = createHistory(), world = json(s.world), view = json(playerView(s, PAT));
+  const step = (a) => { const before = mark(s), r = ok(apply(s, a, DM)); h.record(before, s, describeStep(a, r.events, before, s)); return r; };
+  const map = { ...structuredClone(cave), name: "Back room" };
+  step({ type: "nodeAdd", node: { name: "Smugglers' hole", kind: "map", parent: "port" }, map });
+  step({ type: "atlasEdit", ...SQUARE, to: "smugglers-hole" });
+  assert.equal(json(playerView(s, PAT)), view, "a player's view is what it was");
+  h.undo(s); h.undo(s); assert.equal(json(s.world), world); assert.equal(s.parked?.["smugglers-hole"], undefined);
+  h.redo(s); h.redo(s);
+  const file = ok(worldFile(s, w.record, FILES));
+  assert.deepEqual(file.left, ["Smugglers' hole is a battle map made at this table, not the pack's, and is left out."]);
+  assert.equal(file.pack.nodes.find((n) => n.id === "port").pins.find((p) => p.id === "the-square").to, undefined);
+  ok(apply(s, { type: "jump", pin: "the-square", minutes: 0 }, DM));
+  ok(apply(s, { type: "enter", pin: "the-square" }, DM));
+  assert.deepEqual([s.place, s.map.name], ["smugglers-hole", "Back room"]);
+  ok(apply(s, { type: "leave" }, DM));
+  assert.equal(s.parked["smugglers-hole"].map.name, "Back room");
+  assert.ok(PARTY.every((id) => pinOf(s, id) === "the-square"), "out by the pin that leads there");
+});
+
+test("the map in play made a place from a pin: the party is shown there, and leaving parks it and brings them to that pin", () => {
+  const s = newGame(5), w = loaded();
+  ok(apply(s, { type: "worldIndex", index: w.index }, DM));
+  const name = s.map.name;
+  const h = createHistory(), was = json(s.world);
+  for (const a of [{ type: "nodeAdd", node: { name: "The valley", kind: "map", parent: "port" }, here: true }, { type: "atlasEdit", ...SQUARE, to: "the-valley" }]) { const before = mark(s), r = ok(apply(s, a, DM)); h.record(before, s, describeStep(a, r.events, before, s)); }
+  assert.equal(s.place, "the-valley");
+  h.undo(s); h.undo(s); assert.deepEqual([s.place ?? null, json(s.world), s.map.name], [null, was, name]);
+  h.redo(s); h.redo(s);
+  ok(apply(s, { type: "leave" }, DM));
+  assert.equal(s.parked["the-valley"].map.name, name);
+  assert.ok(PARTY.every((id) => pinOf(s, id) === "the-square"));
 });

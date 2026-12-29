@@ -439,5 +439,5 @@ test("what is known is kept through a new pack, but for places it lacks; a creat
   assert.equal(s.world.familiar.rogue, undefined); assert.ok(s.world.familiar.wizard);
   const old = game(); delete old.world.familiar; old.version = 37;
   migrate(old);
-  assert.equal(old.version, 41); assert.equal(old.world.familiar.rogue.keep, "once");
+  assert.equal(old.version, 42); assert.equal(old.world.familiar.rogue.keep, "once");
 });

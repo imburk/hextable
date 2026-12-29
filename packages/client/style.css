@@ -838,3 +838,9 @@ body.in-scene:not(.drawer-pretable) #scene { padding-bottom: calc(max(16px, var(
 /* A request to copy a spell (#2293): Allow is the card's prominent button, Dismiss a plain one (todo.css makes Dismiss gold for every other card). */
 .todo-card .sp-copy .sp-answer button.primary { background: var(--accent); color: var(--accent-ink, #111); border-color: var(--accent); font-weight: 700; }
 .todo-card:has(.sp-copy) .todo-foot .todo-done { background: var(--panel-2); color: var(--ink); font-weight: 400; }
+/* Rewards (#2305): under a loot line, what showing the rewards will do with it, on its own row; the pick among several and "Keep as words" below. */
+.cc-loot .cc-read { flex: 1 1 60%; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.cc-loot .cc-read[hidden] { display: none; }
+.cc-loot .cc-pick { flex: 1 1 160px; }
+/* On a phone the holder's words ("Shared by the party", "The party (nobody yet)") need the row: the line's name takes one of its own. */
+@media (max-width: 480px) { .cc-loot:not(.cc-new):not(.cc-carried) .cc-lname { flex-basis: 100%; } }
