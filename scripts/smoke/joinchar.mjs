@@ -310,7 +310,7 @@ export default async function joinchar(browser, url) {
         // Closed, not left: a reload does not open it again, and the DM's row is gone.
         await pl.tap('#so-shut'); await waitShown(pl, '#so-shut', false);
         await wait(dm, () => !document.querySelector('#dm-table [id^="so-drop-"]'));
-        await pl.reload(); await wait(pl, () => window.hextable?.state?.entities);
+        await pl.reload(); await wait(pl, () => window.hextable?.state?.entities, null, 30000);       // a page and its table over again: 8 s was too short on a slow runner
         await sleep(1500);
         if (await pl.evaluate(() => !document.querySelector('#sendoff').hidden)) throw new Error('a reload opened the closed send-off again');
         await pl.evaluate(() => document.getElementById('btn-leave').click());
