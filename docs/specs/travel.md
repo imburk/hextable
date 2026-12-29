@@ -1201,6 +1201,14 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
 - **A place's row** for a navigation map has "Put a place on it", which opens Edit on that map. A battle place made at the table is no longer offered "Let its changes go": what is kept of it is its only map.
 - **Changed elsewhere today**: the map of a place made at the table is painted with Edit map while the table is there. A second battle map for a place or a pin, and encounter tables, are the world file's alone (DEBT T510).
 
+**Build notes, #2318, places made at the table.**
+
+- **Save the atlas** writes a battle map made at this table with the map it has there, as it is now: doors, breakage and what the DM painted stay. The party's memory of it (`seen`), the walls a spell of this game made and its portals are left out. Terrain a lasting spell has changed is written as changed. The creatures on it are not in the file.
+- A made map the file will not take (past 60 maps or 4 MB, say) is left out, and the DM is told why; the rest is saved. A site made for a fight and not kept is left out.
+- The file has such a map under `made-<place id>`: a table that loads its own file knows the place for the pack's by that key and its name, keeps what it holds of it, and can put it back as the file has it. A scene made here is known by its name.
+- **Rename and remove** are in the list of places: `atlasEdit` `node` `change` (the name alone) and `remove` take a battle map or a scene made at the table. The pins and the map's own name are as they were. Removal drops the kept map (two taps; Undo brings it back) and is refused while the table is there, while any creature is, alive or dead, with places under it, on a journey to or from it, or while an open portal leads there.
+- Players are sent nothing new: a place they know is sent under its new name, as a renamed navigation map is, and one removed leaves their atlas.
+
 ## What stays manual
 
 - Getting lost, foraging and what a Search finds on the road: the DM, with the terrain's DC offered.
