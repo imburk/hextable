@@ -2542,11 +2542,11 @@ function refresh() {
             const who = (x) => name(x) + (sp.harmful && S.entities[x] && !hostile(S.entities[x], e) ? ' (a friend)' : '');
             hint = sp.repeat && most > 1 ? `${sp.name}: ${dartWords(picked, most, who)}, then tap the die` : `${sp.name}: ${picked.map(who).join(', ')}. ${most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;       // #2139: the darts not tapped are said before the die
           }
-          else if ((hl.allies || hl.targets).length) {
-            const cover = coverHint(e, hl.targets ?? [], sp.id), folds = !!cover && shortCard();       // #2290
-            hint = `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${folds && !mode.coverOpen ? '' : cover}`;
-            if (folds) coverSaid = hint;
-          } else hint = spellNobody(e, sp);
+          else hint = (hl.allies || hl.targets).length ? ((cover) => {       // #2290
+            const folds = !!cover && shortCard(), line = `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${folds && !mode.coverOpen ? '' : cover}`;
+            if (folds) coverSaid = line;
+            return line;
+          })(coverHint(e, hl.targets ?? [], sp.id)) : spellNobody(e, sp);
         }
         // #1097 (placeaim.js): Dispel Magic aimed at a place: the place is marked, the lasting spells that cover it are lit, and the die waits.
         if (isPlaceSpell(sp)) {
