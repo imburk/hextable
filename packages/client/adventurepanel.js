@@ -148,6 +148,9 @@ export function hereNotes(s, alias, notes) {
 }
 
 // ---------- where an item is (docs/specs/adventure-places.md, Decision 4) ----------
+// #2316: what a module made from a map calls a spot in no room ("A spot at 7,-1", adventure.js) and its foes there ("Elsewhere", adventureexport.js), in words a DM knows.
+const placesIn = (mod, rec, opts) => byPlace(mod, rec, opts).map((p) => (p.kind === 'place' && p.region === null ? { ...p, name: 'A spot outside any room' } : p));
+export const encounterName = (e) => (e.name === 'Elsewhere' ? 'The group outside any room' : String(e.name ?? e.id));
 // The second line of a row. `place`: { name, levelName } | { scene: title } (a handout a scene hands over) | { gone: true } | null (none given). A handout's `found` words follow.
 export function whereLine(place, item) {
   const words = !place ? 'No place given' : place.gone ? 'Its room is not on the map now' : place.scene !== undefined ? `In the scene: ${place.scene}` : `${place.name} \u00b7 ${place.levelName}`;
@@ -158,7 +161,7 @@ export function whereLine(place, item) {
 export function rowPlaces(s, alias, mod, rec) {
   const from = String(s?.map?.from ?? ''), here = from.startsWith(`${alias}/`) ? from.slice(alias.length + 1) : null;
   const opts = placeOpts(s, alias, rec), out = new Map();
-  for (const p of byPlace(mod, rec, opts)) {
+  for (const p of placesIn(mod, rec, opts)) {
     for (const x of p.items) {
       const at = whereOf(mod, x.section, itemOf(mod, rec, x.section, x.id), opts);
       const scene = at?.scene !== undefined ? String(itemOf(mod, rec, 'scenes', at.scene)?.title ?? at.scene) : undefined;
@@ -193,7 +196,7 @@ export function listedPlaces(s, alias, mod, rec) {
   const opts = placeOpts(s, alias, rec), [map] = Object.keys(opts.maps);
   const rooms = map === undefined ? [] : [...new Set(partyRooms(s).map((x) => x.region?.id).filter(Boolean))];
   const stood = rooms.map((region) => ({ id: `here:${region}`, at: { map, region } }));       // `byPlace` lists a room for what it holds: each gets a note, taken out again
-  return byPlace({ ...mod, data: { ...mod?.data, notes: [...list(mod?.data?.notes), ...stood] } }, rec, opts).map((p) => ({ ...p, items: p.items.filter((x) => !String(x.id).startsWith('here:')) }));
+  return placesIn({ ...mod, data: { ...mod?.data, notes: [...list(mod?.data?.notes), ...stood] } }, rec, opts).map((p) => ({ ...p, items: p.items.filter((x) => !String(x.id).startsWith('here:')) }));
 }
 // How a place of `byPlace` stands for this table: 'here' (someone of the party is in its room, or within 2 cells of a cell in no room), 'ahead' (its room is not shown to the players yet),
 // 'behind' (shown, and nobody of the party is in it); null for the groups Before the map and No place given. A place of a map not in play is 'behind' once the party has been on that map, else
@@ -234,7 +237,7 @@ export function arrivals(s, mods, solo = false) {
   if (!pcs.length) return out;
   for (const { alias, mod, rec } of mods) {
     if (!String(map.from ?? '').startsWith(`${alias}/`)) continue;
-    for (const p of byPlace(mod, rec, placeOpts(s, alias, rec))) {
+    for (const p of placesIn(mod, rec, placeOpts(s, alias, rec))) {
       if (p.kind !== 'place' || !p.region || map.from !== `${alias}/${p.map}`) continue;
       const who = pcs.filter((x) => x.region.id === p.region).map((x) => x.e.id);
       if (!who.length) continue;
@@ -422,7 +425,7 @@ export function waitingOut(s, mods) {
         if (c?.enc !== key || c.dmHid || c.dead || (Number.isFinite(c.hp) && c.hp <= 0) || !c.pos || order.has(c.id) || !s.encounter.arena?.[`${c.pos.q},${c.pos.r}`] || !unseenCreature(map, c, flies)) continue;
         const sf = under(map, c.pos), r = sf ? regionAt(map, sf.level.id, c.pos) : null;
         if (!r) continue;
-        if (!by.has(r.id)) by.set(r.id, { key, alias, id: e.id, name: String(e.name ?? e.id), region: r.id, place: String(r.name || r.id), ids: [], hidden: [] });
+        if (!by.has(r.id)) by.set(r.id, { key, alias, id: e.id, name: encounterName(e), region: r.id, place: String(r.name || r.id), ids: [], hidden: [] });
         const g = by.get(r.id);
         g.ids.push(c.id);
         if (c.hidden) g.hidden.push(c.id);
@@ -513,7 +516,7 @@ export function entering(s, mods) {
       if (st.status !== 'staged') continue;
       const rooms = encounterRooms(s, e), regions = new Set(rooms);
       const here = pcs.filter((x) => regions.has(x.region.id));
-      if (here.length) out.push({ key: `${alias}/${e.id}`, alias, id: e.id, name: String(e.name ?? e.id), place: String(here[0].region.name || here[0].region.id), placeKey: `${alias}/${here[0].region.id}`, ids: st.ids, who: here.map((x) => x.id), rooms });
+      if (here.length) out.push({ key: `${alias}/${e.id}`, alias, id: e.id, name: encounterName(e), place: String(here[0].region.name || here[0].region.id), placeKey: `${alias}/${here[0].region.id}`, ids: st.ids, who: here.map((x) => x.id), rooms });
     }
   }
   return out;
@@ -664,7 +667,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     const encLi = (e) => {
       const st = encounterState(S, alias, e.id), xp = encounterXp(e, monsters());
       const due = st.times ? '' : ` · staged ${esc(STAGE_WORDS[e.stage] ?? 'when you stage it')}`;       // when it will be staged, until it has been: the chip says how it stands after
-      return item(alias, 'encounters', e, { title: e.name ?? e.id, meta: chip(st.status, `ap-${st.status.replace(' ', '-')}`), inner: `<p class="note">${esc(creatureWords(e, monsters()))}${xp ? ` · ${xp} XP` : ''}${due}</p>${dmNote(e.tactics)}`,
+      return item(alias, 'encounters', e, { title: encounterName(e), meta: chip(st.status, `ap-${st.status.replace(' ', '-')}`), inner: `<p class="note">${esc(creatureWords(e, monsters()))}${xp ? ` · ${xp} XP` : ''}${due}</p>${dmNote(e.tactics)}`,
         buttons: `${btn(st.times ? 'Stage again' : 'Stage', `data-do="stage" data-again="${st.times ? 1 : 0}"`)}${!st.alive ? '' : stagedFight(S, [rowFight(alias, e, st)]).plan ? fightButtons(alias, e, st) : noStart(alias, e, st)}` });
     };
     const sceneLi = (sc) => {
@@ -803,7 +806,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   function marks() {
     const from = String(S?.map?.from ?? ''), alias = from.split('/')[0], m = copies.get(alias), r = rec(alias);
     if (!S || !isDM() || !m || !r || r.missing || !marksOn() || quiet()) return [];
-    try { return marksFor(byPlace(m, r, placeOpts(S, alias, r)), S, { alias, mod: m, rec: r, solo: solo() }); } catch { return []; }
+    try { return marksFor(placesIn(m, r, placeOpts(S, alias, r)), S, { alias, mod: m, rec: r, solo: solo() }); } catch { return []; }
   }
 
   // ---- the prompt when the party walks into a staged encounter's room (#1810): a card for the DM alone, kept out of the panel and clear of the middle of the map ----

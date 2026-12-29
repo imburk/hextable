@@ -118,9 +118,9 @@ export function summaryOf(manifest, data) {
   const parts = [[len(data?.maps), 'map', grid ? ` (${grid})` : ''], [len(data?.encounters), 'encounter'], [len(data?.shops), 'store'], [len(data?.scenes), 'scene'], [len(data?.handouts), 'handout'],
     [len(data?.notes), 'note'], [len(data?.npcs), 'NPC'], [len(data?.pregens), 'ready-made hero', '', 'ready-made heroes'], [len(data?.homebrew), 'homebrew pack'], [len(manifest?.pictures), 'picture']];
   const counts = parts.filter(([n]) => n).map(([n, w, x = '', many]) => `${plural(n, w, many)}${x}`).join(' · ');
-  const l = m.licence ?? {};
+  const l = m.licence ?? {}, licence = l.name === 'all-rights-reserved' ? 'All rights reserved' : l.name;
   return { title: String(m.title ?? 'A module'), edition: Number.isInteger(m.version) ? m.version : 1, by: String(m.by ?? ''), blurb: String(m.blurb ?? ''), facts,
-    counts: counts || 'Nothing but a start', licence: [l.name, m.content === 'srd-only' ? 'uses SRD 5.2.1 content' : null].filter(Boolean).join(' · ') };
+    counts: counts || 'Nothing but a start', licence: [licence, m.content === 'srd-only' ? 'uses SRD 5.2.1 content' : null].filter(Boolean).join(' · ') };
 }
 
 /** Whether the module could be shared in a library (Decision 9; `libraryProblems`): { line, reasons }, `reasons` empty when it could. A verdict only: it refuses and sends nothing. */
@@ -199,6 +199,35 @@ export function admissionNote(data, box = false) {
   if (box) said[0] = `With this ticked, ${said[0][0].toLowerCase()}${said[0].slice(1)}`;       // beside an unticked box it must not read as already true
   return `${said.join(' ')} Nobody already in the party is changed, rebuilt or removed.`;
 }
+// #2316: each table setting a module may carry, in the words DM tools uses: [name, { value: words }]. One with no words here is shown as it is written.
+const ON_OFF = { on: 'on', off: 'off', true: 'yes', false: 'no' };
+const SAYS = {
+  sight: ['What players are sent', { rooms: 'everything in a revealed room', los: 'only what the party can see', light: 'line of sight, light and senses' }],
+  unseenTurns: ['An unseen creature\'s turn', { say: 'say something moves unseen', quiet: 'say nothing' }],
+  foeHealth: ['Foes\' health bars, for players', { rough: 'rough', hidden: 'hidden' }],
+  night: ['Night outdoors', { dark: 'dark', moon: 'moonlit' }],
+  diceThrow: ['Dice', { auto: 'rolled as soon as someone acts', throw: 'thrown by whoever acts' }],
+  conclusion: ['Rewards after a won fight', { dm: 'you settle them first', auto: 'published at once', off: 'none' }],
+  xpShare: ['How XP is shared', { split: 'divided equally', full: 'each gets the whole amount' }],
+  autoEngage: ['Start a fight when the party comes near enemies', ON_OFF],
+  engageRange: ['How near the party comes before the fight starts', { 10: '10 ft', 30: '30 ft', 60: '60 ft' }],
+  passiveFind: ['Noticing hidden things in passing', { off: 'off, only a Search finds them', traps: 'traps only', all: 'everything' }],
+  vertical: ['Distance when one creature is higher than another', { max: 'the longer of across and up', sum: 'across plus up', true: 'a straight line' }],
+  cover: ['Cover from walls and objects', ON_OFF],
+  creatureCover: ['Creatures give cover', ON_OFF],
+  climbing: ['Climbing faces too high to step up', { on: 'allowed', off: 'only with a Climb Speed' }],
+  legendaryWindows: ['Pause after a turn for legendary actions', ON_OFF],
+  legendaryResistance: ['Legendary Resistance spent or asked', ON_OFF],
+  pace: ['How fast the table plays out what happens', { wait: 'wait for each beat', flow: 'act while it plays', instant: 'no animation' }],
+  takeaway: ['A character who leaves takes', { everything: 'everything it has', 'level-only': 'its levels, not what it gained', nothing: 'only what it arrived with' }],
+  characters: ['Characters people bring', { new: 'none', own: 'their own', 'own-trusted': 'their own, you tick those nobody vouches for' }],
+  strikeFirst: ['Strike first', { off: 'off', casts: 'hostile casts', all: 'attacks and casts' }],
+  hpMethod: ['Hit Points', { fixed: 'fixed', rolled: 'rolled' }],
+  weaponsInHand: ['Weapons in hand', { off: 'any weapon carried', on: 'draw it first' }],
+  level: ['Party level', {}],
+};
+const settingName = (key) => SAYS[key]?.[0] ?? key;
+const settingValue = (key, v) => { const words = SAYS[key]?.[1]; return words && !isRec(v) && Object.hasOwn(words, String(v)) ? words[String(v)] : showValue(v); };
 /** The module's settings as the engine would take them, in the order startAdventure applies them: { actions: [{ type: 'setting', key, value }], lines, left: [key] }. `now` is the game's own. */
 export function settingsOf(data, now = {}) {
   const out = { actions: [], lines: [], left: [] };
@@ -207,7 +236,7 @@ export function settingsOf(data, now = {}) {
     if (key !== 'level' && !Object.hasOwn(SETTINGS, key)) { out.left.push(key); continue; }
     const same = JSON.stringify(now?.[key]) === JSON.stringify(value);
     out.actions.push({ type: 'setting', key, value });
-    out.lines.push(`${key}: ${showValue(value)}${same ? ' (as it is now)' : now?.[key] !== undefined ? ` (now ${showValue(now[key])})` : ''}`);
+    out.lines.push(`${settingName(key)}: ${settingValue(key, value)}${same ? ' (as it is now)' : now?.[key] !== undefined ? ` (now ${settingValue(key, now[key])})` : ''}`);
   }
   return out;
 }

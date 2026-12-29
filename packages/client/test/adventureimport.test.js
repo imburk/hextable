@@ -111,8 +111,8 @@ test('the module\'s settings are ordinary setting actions, as startAdventure app
   const r = I.settingsOf({ settings: { cover: 'on', conclusion: 'dm', level: 2, takeaway: 'everything', characters: 'own', nonsense: 1 } }, { cover: 'on', conclusion: 'auto' });
   assert.deepEqual(r.actions.map((a) => [a.type, a.key, a.value]), [['setting', 'cover', 'on'], ['setting', 'conclusion', 'dm'], ['setting', 'level', 2], ['setting', 'takeaway', 'everything'], ['setting', 'characters', 'own']]);
   assert.deepEqual(r.left, ['nonsense']);       // `takeaway` is a setting since P9
-  assert.equal(r.lines[0], 'cover: on (as it is now)');
-  assert.equal(r.lines[1], 'conclusion: dm (now auto)');
+  assert.equal(r.lines[0], 'Cover from walls and objects: on (as it is now)');
+  assert.equal(r.lines[1], 'Rewards after a won fight: you settle them first (now published at once)');
   assert.deepEqual(I.settingsOf({}, {}), { actions: [], lines: [], left: [] });
 });
 

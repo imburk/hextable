@@ -77,6 +77,7 @@ import { aboutHTML } from './about.js';
 import { VERSION } from './shared/migrate.js';
 import { THEMES, setLook } from './themes.js';
 import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, WORKSHOP_KEY, prefs, downloadTable, askDesk, askPair, usePair, askDevices, signOutOthers, removeDevice, rescueOpen, rescueDesks, rescueSignIn, openMessage, deskKey, openSavedTable, workshopMap, carryPictures, forgetTableForm } from './transport.js';
+import { newGame } from './shared/scenario.js';
 import { claimWriter } from './solowriter.js';
 import { drawSheet } from './sheetpage.js';
 import { createPopOwner } from './popowner.js';
@@ -1403,6 +1404,7 @@ function onUpdate(state, events, fresh) {
   settingsSeen = { ...state.settings };
   S = state; stamp++; dryCache.clear();
   if (first) copyAsked.clear();
+  hearCopies(events, first);
   { const said = copyAnswers(copyAsked, state, events, (e) => !T.solo && !isDM() && mine(e)); if (said.length) setTimeout(() => toast(said.join(' '), true, 6000), 0); }       // #2299: the DM's answer to a copy this player asked for
   if (diceSay) LV.add({ type: 'settingSaid' }, [diceSay, 'head', 'explore'], S.clock);       // outside dice turned on or off: every seat's log says it
   if (events?.length) rollTaken = !first && !isDM() && DI.up() && events.some((e) => e.type === 'undone');
@@ -3096,8 +3098,15 @@ function raiseChips() {
   const held = () => { const c = $('chips'), f = document.activeElement; return (matchMedia('(hover: hover)').matches && c.matches(':hover')) || (c.contains(f) && f.matches(':focus-visible')); };
   chipTimer = setTimeout(function tick() { if (held()) { chipTimer = setTimeout(tick, 1500); return; } chipsShow(false); }, 8000);
 }
+// #2316: the engine labels every `respell` step "changed their spells"; where the last one was a copy (asked, refused, taken back or made), Undo says it in the event's words.
+const copySaid = new Map();       // character's name -> those words
+function hearCopies(events, first) {
+  if (first || events?.some((ev) => ev.type === 'undone' || ev.type === 'rewound')) copySaid.clear();       // an older step is on top again: its own label
+  for (const ev of events ?? []) if (ev.type === 'respell') { if (ev.after === 'copy' && ev.text) copySaid.set(ev.name, ev.text); else copySaid.delete(ev.name); }
+}
+const undoLabels = (list = []) => { const name = /^(.*) changed their spells$/.exec(list[0] ?? '')?.[1], said = copySaid.get(name); return said ? [said, ...list.slice(1)] : list; };
 function showUndo() {
-  const { undo = [], redo = [] } = T?.undoInfo ?? {}, dm = isDM();
+  const info = T?.undoInfo ?? {}, undo = undoLabels(info.undo), redo = undoLabels(info.redo), dm = isDM();
   for (const [id, list, verb] of [['btn-undo', undo, 'Undo'], ['btn-redo', redo, 'Redo'], ['ed-undo', undo, 'Undo'], ['dm-undo', undo, 'Undo'], ['dm-redo', redo, 'Redo'], ['dmo-undo', undo, 'Undo']]) {
     const b = $(id);
     b.disabled = !dm || !list.length;
@@ -3112,7 +3121,7 @@ function showUndo() {
   if (!dm) chipsShow(false);
 }
 for (const [id, key] of [['btn-undo', 'undo'], ['btn-redo', 'redo'], ['dm-undo', 'undo'], ['dm-redo', 'redo'], ['dmo-undo', 'undo']]) { const b = $(id), slot = b.querySelector('.sym-slot'); (slot ?? b).innerHTML = symbol(key); }
-wireUndo($('btn-undo'), 'Undo', () => T?.undoInfo?.undo); wireUndo($('btn-redo'), 'Redo', () => T?.undoInfo?.redo);
+wireUndo($('btn-undo'), 'Undo', () => undoLabels(T?.undoInfo?.undo)); wireUndo($('btn-redo'), 'Redo', () => undoLabels(T?.undoInfo?.redo));
 const undo = () => isDM() && T.undo?.(), redo = () => isDM() && T.redo?.();
 $('btn-undo').onclick = undo; $('btn-redo').onclick = redo; $('ed-undo').onclick = undo; $('dm-undo').onclick = undo; $('dm-redo').onclick = redo; $('dmo-undo').onclick = undo;
 
@@ -3960,20 +3969,24 @@ const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), c
   tapMap: (x, y, type) => R.tapAt(x, y, type),
   change: (why) => { if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); showWaiting(); } });
 const openPanel = (id) => D.open(id);
-// #2293: DM tools opened with something waiting shows the waiting rows, not the place it was left at. Run a frame after the next, so that it comes after the adventure's own
+// #2293: DM tools opened with something waiting shows the waiting rows, not the place it was left at; with nothing waiting it opens at the top (#2316), unless a section was
+// asked for or an adventure shows the party's place. Run a frame after the next, so that it comes after the adventure's own
 // scroll to the party's place (adventurepanel.js, on the box appearing). Not when the open asked for something in the page (its focus is there).
 let dmShown = false;
 function showWaiting() {
   const on = D.isOpen && D.tab === 'dm';
   if (on === dmShown) return;
   dmShown = on;
-  if (!on || $('dm-badge').hidden) return;
+  if (!on) return;
+  const waiting = !$('dm-badge').hidden;
+  if (!waiting && D.path.length > 1) return;
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const panel = $('dm-table').closest('[data-flat]');
     if (!panel || panel.contains(document.activeElement)) return;
-    const row = document.querySelector('#dm-table .rc-offer, #dm-table .offer, #dm-table .so-row, #dm-table .req:not(.nochar), #dm-rewards:not([hidden])') ?? $('dm-waiting-li');
+    const row = waiting ? document.querySelector('#dm-table .rc-offer, #dm-table .offer, #dm-table .so-row, #dm-table .req:not(.nochar), #dm-rewards:not([hidden])') ?? $('dm-waiting-li') : $('dm-table');
     let box = row.parentElement; while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
     if (!box) return;
+    if (!waiting) { if (!panel.querySelector('.ap-place.ap-here')?.getClientRects().length) box.scrollTop = 0; return; }
     const r = row.getBoundingClientRect(), b = box.getBoundingClientRect();
     box.scrollTop += r.top + r.height / 2 - (b.top + b.height / 2);
   }));
@@ -4986,6 +4999,13 @@ function mapStep(open) {
   $('map-stock').replaceChildren(...[...$('lobby-map').options].filter((o) => o.value && !o.value.startsWith('own')).map((o) => o.cloneNode(true)));
   $('start-map-h').focus();
 }
+// #2316: the map being made has nobody on it. A solo game is never without a party, so the workshop's save is made (or an older one mended) here, before the engine reads it:
+// no action is sent, so Undo never offers to bring a hero back. Only the map of this save is ever played elsewhere (`workshopMap`).
+function clearWorkshopHeroes(grid) {
+  const s = prefs.get(WORKSHOP_KEY) ?? newGame((Math.random() * 1e9) | 0, grid === 'square' ? { grid } : {});
+  for (const [id, e] of Object.entries(s.entities ?? {})) if (e.side === 'party') delete s.entities[id];
+  prefs.set(WORKSHOP_KEY, s);
+}
 async function workshop(map = null) {
   if (soloClaim?.key !== WORKSHOP_KEY) {
     soloClaim?.release(); soloClaim = null;
@@ -4994,6 +5014,7 @@ async function workshop(map = null) {
     soloClaim = { ...got, key: WORKSHOP_KEY };
   }
   if (map) forgetSolo(WORKSHOP_KEY);
+  clearWorkshopHeroes(map?.grid);
   $('lobby').hidden = true; start(localTransport({ saveKey: WORKSHOP_KEY, grid: map?.grid }), map && { type: 'loadMap', map });
 }
 function leaveWorkshop() {
