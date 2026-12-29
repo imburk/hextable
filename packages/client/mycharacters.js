@@ -173,6 +173,12 @@ export function editFile(list, cid, sheet, day = today()) {
   const fields = changedFields(f.sheet, sheet);
   return { ok: true, list: list.map((x) => (x === f ? { ...f, sheet: structuredClone(sheet), edits: fields.length ? [...f.edits, { at: day, fields }].slice(-LIMITS.edits) : f.edits } : x)) };
 }
+// The build screen saves a whole sheet: not over one that changed (another window, a send-off) since it was opened on `was`.
+export function editUnchanged(list, was, sheet, day) {
+  const now = list.find((x) => x.cid === was.cid);
+  if (now && JSON.stringify(now.sheet) !== JSON.stringify(was.sheet)) return { ok: false, error: `${now.sheet.name} changed while you were editing. Nothing was saved: go back and edit again.` };
+  return editFile(list, was.cid, sheet, day);
+}
 // A copy is a different character: a new id, a name that says so, nothing carried of the edits.
 export function duplicateFile(list, cid, mk = newCid) {
   const f = list.find((x) => x.cid === cid);
@@ -182,20 +188,49 @@ export function duplicateFile(list, cid, mk = newCid) {
 }
 
 // ---------- storage: every access may be empty or throw ----------
+const BLOCKED = 'This browser would not let the page read its saved characters. Nothing was lost; Export and Import still work.';
+const GARBLED = 'The saved list could not be read, so it is shown empty. It is left as it was until you save something.';
+// The stored text apart: what can be shown, and `held`, the entries that cannot be (unreadable here, or past the limit). A save writes those back as they were.
+function readStored(raw) {
+  if (raw == null) return { list: [], held: [], error: '' };
+  let v;
+  try { v = JSON.parse(raw); } catch { return { list: [], held: [], error: GARBLED }; }
+  if (!Array.isArray(v)) return { list: [], held: [], error: GARBLED };
+  const list = [], held = [], seen = new Set();
+  let bad = 0;
+  // Each entry is read as a file would be.
+  for (const entry of v) {
+    const r = parseFile(JSON.stringify(entry));
+    if (r.ok && seen.has(r.file.cid)) bad++;                  // the same character twice: the first is it
+    else if (r.ok && list.length < LIMITS.saved) { seen.add(r.file.cid); list.push(r.file); }
+    else { held.push(entry); bad++; }
+  }
+  return { list, held, error: bad ? `${bad} saved character${bad === 1 ? '' : 's'} could not be read and ${bad === 1 ? 'is' : 'are'} not shown.` : '' };
+}
 export function loadList(storage = globalThis.localStorage) {
   let raw;
-  try { raw = storage.getItem(KEY); } catch { return { list: [], error: 'This browser would not let the page read its saved characters. Nothing was lost; Export and Import still work.' }; }
-  if (raw == null) return { list: [], error: '' };
-  let v;
-  try { v = JSON.parse(raw); } catch { return { list: [], error: 'The saved list could not be read, so it is shown empty. It is left as it was until you save something.' }; }
-  if (!Array.isArray(v)) return { list: [], error: 'The saved list could not be read, so it is shown empty. It is left as it was until you save something.' };
-  // Each entry is read as a file would be: one that does not pass is not shown (and so is dropped at the next save).
-  const list = v.map((f) => parseFile(JSON.stringify(f))).filter((r) => r.ok).map((r) => r.file).filter((f, i, all) => all.findIndex((x) => x.cid === f.cid) === i).slice(0, LIMITS.saved);
-  return { list, error: list.length < v.length ? `${v.length - list.length} saved character${v.length - list.length === 1 ? '' : 's'} could not be read and ${v.length - list.length === 1 ? 'is' : 'are'} not shown.` : '' };
+  try { raw = storage.getItem(KEY); } catch { return { list: [], error: BLOCKED }; }
+  const { list, error } = readStored(raw);
+  return { list, error };
 }
 export function saveList(list, storage = globalThis.localStorage) {
   try { storage.setItem(KEY, JSON.stringify(list)); return { ok: true }; } catch { return { ok: false, error: 'This browser would not keep the change (its storage is full or blocked). Export the character to keep it as a file.' }; }
 }
+// The one way the stored list is changed (#2302): read it again now (the send-off and other windows write it too), apply `op` (one of the operations
+// above) to what is there, and save. What `op` did not remove stays, the unreadable entries too. { ok, list } or { ok: false, error }.
+export function changeList(op, storage = globalThis.localStorage) {
+  let raw;
+  try { raw = storage.getItem(KEY); } catch { return { ok: false, error: BLOCKED }; }
+  const { list, held } = readStored(raw);
+  const r = op(list);
+  if (!r.ok) return r;
+  const gone = new Set(list.filter((f) => !r.list.some((x) => x.cid === f.cid)).map((f) => f.cid));
+  const saved = saveList([...r.list, ...held.filter((e) => !gone.has(e?.cid))], storage);
+  return saved.ok ? r : saved;
+}
+// A write made in this window by something other than the screen below (the send-off): the screen is told. Another window's arrives as a `storage` event.
+const watchers = new Set();
+export const listChanged = () => watchers.forEach((f) => f());
 
 // ---------- the party ----------
 export const starters = () => Object.entries(PREGENS).map(([id, p]) => ({ id, name: p.name, cls: p.cls, level: p.level }));
@@ -273,7 +308,8 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
   }
   loadPicks(readJson(PARTY_KEY));
   const keepParty = () => { try { localStorage.setItem(PARTY_KEY, JSON.stringify({ count, picks })); } catch { /* storage unavailable */ } };
-  const commit = (r) => { if (!r.ok) { msg = r.error; return false; } const s = saveList(r.list); if (!s.ok) { msg = s.error; return false; } list = r.list; error = ''; return true; };
+  const reread = () => ({ list, error } = loadList());
+  const commit = (op) => { const r = changeList(op); if (!r.ok) { msg = r.error; reread(); return false; } list = r.list; error = ''; return true; };
 
   // ----- the lobby's party step -----
   const box = $('lobby-party');
@@ -315,9 +351,9 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
   // "Create new…": the build screen, then back to the lobby with the new character saved and chosen for that place.
   function createNew(i) {
     openBuild({ mode: 'mine', trail: [ROOT, 'Party', 'New character'], onSave: (sheet) => {
-      const r = addFile(list, makeFile(sheet, { how: 'built' }));
-      if (!commit(r)) return msg;
-      picks[i] = `mine:${list[list.length - 1].cid}`; keepParty(); drawParty(); drawManager();
+      const file = makeFile(sheet, { how: 'built' });
+      if (!commit((l) => addFile(l, file))) return msg;
+      picks[i] = `mine:${file.cid}`; keepParty(); drawParty(); drawManager();
       toast(`${sheet.name} is saved in My characters and chosen.`, true);
       return '';
     } });
@@ -334,8 +370,9 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
     const bad = sheetProblems(sheet)[0];
     if (bad) return `This sheet cannot be played here: ${bad}`;
     const file = makeFile(sheet, { how: 'imported-fgxml', standIns });
+    reread();
     if (list.length < LIMITS.saved) {
-      if (!commit(addFile(list, file))) return msg;
+      if (!commit((l) => addFile(l, file))) return msg;
       drawParty();
     }
     offer(sheet, file);
@@ -345,8 +382,10 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
   function keepOnly(sheet, standIns) {
     const bad = sheetProblems(sheet)[0];
     if (bad) return `This sheet cannot be played here: ${bad}`;
+    reread();
     if (list.length >= LIMITS.saved) return `This browser keeps ${LIMITS.saved} characters. Delete one to make room.`;
-    if (!commit(addFile(list, makeFile(sheet, { how: 'imported-fgxml', standIns })))) return msg;
+    const file = makeFile(sheet, { how: 'imported-fgxml', standIns });
+    if (!commit((l) => addFile(l, file))) return msg;
     msg = `${sheet.name} was imported from Fantasy Grounds.`; notes = []; drawParty(); drawManager();
     return '';
   }
@@ -364,7 +403,7 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
     let text; try { text = await f.text(); } catch { return say(`${f.name} could not be read.`); }
     const r = parseFile(text);
     if (!r.ok) return say(`${f.name} was not imported.`, ...r.problems);
-    if (!commit(addFile(list, r.file))) return say(msg);
+    if (!commit((l) => addFile(l, r.file))) return say(msg);
     say(`${r.file.sheet.name} was imported.`, ...r.notes); drawParty();
   };
   function drawManager() {
@@ -384,25 +423,26 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
       const edit = away(f) ? 'It carries homebrew: the build screen cannot open it here.' : f.sheet.classes ? 'Several classes: the build screen cannot open this one yet.' : '';
       const b = (id, text, on, off) => el('button', { type: 'button', id: `mc-${id}-${f.cid}`, class: 'quiet', text, onclick: on, disabled: !!off, title: off || undefined });
       const del = b('del', 'Delete', null);
-      del.onclick = () => twoTap(del, 'Tap again to delete', '', () => { if (commit(removeFile(list, f.cid))) { msg = `${f.sheet.name} was deleted.`; notes = []; } drawParty(); drawManager(); });
+      del.onclick = () => twoTap(del, 'Tap again to delete', '', () => { if (commit((l) => removeFile(l, f.cid))) { msg = `${f.sheet.name} was deleted.`; notes = []; } drawParty(); drawManager(); });
       const title = renaming === f.cid
-        ? el('form', { class: 'mc-rename', onsubmit: (ev) => { ev.preventDefault(); const r = renameFile(list, f.cid, ev.target.elements.name.value); renaming = null; if (commit(r)) { msg = ''; notes = []; } drawParty(); drawManager(); } },
+        ? el('form', { class: 'mc-rename', onsubmit: (ev) => { ev.preventDefault(); const name = ev.target.elements.name.value; renaming = null; if (commit((l) => renameFile(l, f.cid, name))) { msg = ''; notes = []; } drawParty(); drawManager(); } },
           el('input', { type: 'text', name: 'name', value: f.sheet.name, maxLength: 40, 'aria-label': `New name for ${f.sheet.name}`, autocomplete: 'off' }), el('button', { type: 'submit', text: 'Save name' }), el('button', { type: 'button', class: 'quiet', text: 'Cancel', onclick: () => { renaming = null; drawManager(); } }))
         : el('strong', { text: f.sheet.name });
       return el('li', { class: 'mc-row', 'data-cid': f.cid }, title, el('small', { class: 'note', text: levelLine(f) }), scoresLine(f.sheet) ? el('small', { class: 'note mc-scores', text: `Scores: ${scoresLine(f.sheet)}` }) : null, bad(f) ? el('small', { class: 'note mc-bad', text: `Cannot be played: ${bad(f)}` }) : null, away(f) && !bad(f) ? el('small', { class: 'note mc-carried', text: 'It carries homebrew: it can be offered to a DM, not played solo.' }) : null, meter(f),
         el('div', { class: 'row' },
           ...(chooser ? [b('offer', 'Offer to the DM', () => offer(f.sheet, f), bad(f) ? `Cannot be played: ${bad(f)}` : '')] : []),
-          b('edit', 'Edit', () => openBuild({ mode: 'mine', sheet: f.sheet, cid: f.cid, trail: [chooser ? 'Bring a character' : ROOT, 'Characters', `Edit ${f.sheet.name}`], onSave: (sheet) => { const r = editFile(list, f.cid, sheet); if (!commit(r)) return msg; msg = `${sheet.name} was saved.`; notes = []; drawParty(); drawManager(); return ''; } }), edit),
+          b('edit', 'Edit', () => openBuild({ mode: 'mine', sheet: f.sheet, cid: f.cid, trail: [chooser ? 'Bring a character' : ROOT, 'Characters', `Edit ${f.sheet.name}`], onSave: (sheet) => { if (!commit((l) => editUnchanged(l, f, sheet))) return msg; msg = `${sheet.name} was saved.`; notes = []; drawParty(); drawManager(); return ''; } }), edit),
           b('rename', 'Rename', () => { renaming = f.cid; drawManager(); panel.querySelector('.mc-rename input')?.focus(); }),
-          b('dup', 'Duplicate', () => { if (commit(duplicateFile(list, f.cid))) { msg = `A copy of ${f.sheet.name} was made.`; notes = []; } drawParty(); drawManager(); }, list.length >= LIMITS.saved ? full() : ''),
+          b('dup', 'Duplicate', () => { if (commit((l) => duplicateFile(l, f.cid))) { msg = `A copy of ${f.sheet.name} was made.`; notes = []; } drawParty(); drawManager(); }, list.length >= LIMITS.saved ? full() : ''),
           b('export', 'Export', () => download(f)), del));
     };
     // Bringing a character: a character built here is kept in the list (when there is room) and offered at once.
     const add = el('button', { type: 'button', id: 'mc-new', text: 'New character', disabled: list.length >= LIMITS.saved && !chooser, onclick: () => openBuild({ mode: 'mine', trail: [chooser ? 'Bring a character' : ROOT, 'Characters', 'New character'], onSave: (sheet) => {
+      reread();
       if (chooser && list.length >= LIMITS.saved) { offer(sheet); return ''; }
-      const r = addFile(list, makeFile(sheet, { how: 'built' })); if (!commit(r)) return msg;
+      const file = makeFile(sheet, { how: 'built' }); if (!commit((l) => addFile(l, file))) return msg;
       msg = `${sheet.name} was saved.`; notes = []; drawParty();
-      if (chooser) offer(sheet, list.at(-1)); else drawManager();
+      if (chooser) offer(sheet, file); else drawManager();
       return ''; } }) });
     const imp = el('button', { type: 'button', id: 'mc-import', text: 'Import a file', disabled: list.length >= LIMITS.saved, onclick: () => fileInput.click() });
     const fg = FG.button('Import a Fantasy Grounds file', { use: chooser ? keepAndOffer : keepOnly, offer: !!chooser });
@@ -417,8 +457,19 @@ export function initMyCharacters({ twoTap, toast, hostModule = null }) {
   }
   // Hand the sheet, and the file it is in, to whoever opened the screen to choose, and close it.
   function offer(sheet, file = makeFile(sheet)) { const go = chooser; chooser = null; panel.hidden = true; go?.(structuredClone(sheet), structuredClone(file)); }
-  function openManager() { msg = ''; notes = []; renaming = null; drawManager(); panel.hidden = false; panel.scrollTop = 0; $('mc-close').focus({ preventScroll: true }); }
-  $('lobby-mychars').onclick = () => { msg = ''; notes = []; renaming = null; drawManager(); panel.hidden = false; panel.scrollTop = 0; $('mc-close').focus({ preventScroll: true }); };
+  // The stored list was written from somewhere else: show what is there now, keeping a name half typed.
+  function follow() {
+    reread(); drawParty();
+    if (panel.hidden) return;
+    const typed = panel.querySelector('.mc-rename input')?.value;
+    drawManager();
+    const box = typed === undefined ? null : panel.querySelector('.mc-rename input');
+    if (box) box.value = typed;
+  }
+  watchers.add(follow);
+  globalThis.addEventListener?.('storage', (ev) => { if (ev.key === KEY || ev.key === null) follow(); });
+  function openManager() { reread(); msg = ''; notes = []; renaming = null; drawManager(); panel.hidden = false; panel.scrollTop = 0; $('mc-close').focus({ preventScroll: true }); }
+  $('lobby-mychars').onclick = () => { reread(); drawParty(); msg = ''; notes = []; renaming = null; drawManager(); panel.hidden = false; panel.scrollTop = 0; $('mc-close').focus({ preventScroll: true }); };
 
   // ----- Start from a module, and Add a module: the import dialog (adventureimport.js; docs/specs/adventure-module.md, Decision 6) -----
   // The dialog reads the zip on this device, shows what the module is and what the game finds wanting, and only its one button changes anything. This file brings it what the lobby knows
