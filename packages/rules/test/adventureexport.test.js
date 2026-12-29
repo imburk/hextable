@@ -193,6 +193,7 @@ test('the form is filled from the last save of this table, else from the DM\'s o
   const made = await buildModule(s, meta, { sha256 });
   const copy = { manifest: made.manifest, data: made.data };
   const next = startAdventure(copy, 3, { hash: 'a'.repeat(64) });
+  assert.match(moduleFromTable(next, meta).left.join(' '), /What an added module still holds back/);
   const from = formFrom(next, copy, null);
   assert.deepEqual(from.values, meta);
   assert.match(from.from, /module this table started from, Mine/);

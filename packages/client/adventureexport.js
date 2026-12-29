@@ -281,6 +281,8 @@ export function moduleFromTable(state, meta = {}, opts = {}) {
   if (Object.keys(state.world?.nodes ?? {}).length) left.push('The atlas (places, pins and routes) is not in the module; only the map in play is saved.');
   else if (Object.keys(state.parked ?? {}).length) left.push('Only the map in play is saved; the other places of this game are not in the module.');
   if (state.packs?.length) left.push('Your homebrew packs are not in the module.');
+  // A module keeps what it has not yet brought into the game: none of that is the game's, so none of it is written.
+  if (Object.keys(state.campaign?.modules ?? {}).length) left.push('Only what is in the game now is saved. What an added module still holds back (handouts not given out, scenes not opened, encounters not placed, its notes on places) is not in the module.');
   const data = {
     settings: settingsOf(state.settings),
     start: { map: mapId, ...(Number.isInteger(state.clock) ? { clock: Math.min(Math.max(state.clock, 0), 1000000) } : {}), ...(sc?.open ? { scene: 'scene' } : {}) },

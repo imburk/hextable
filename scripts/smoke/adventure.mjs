@@ -839,7 +839,8 @@ async function nightPass(browser, url, label, opts) {
 }
 
 // ---------- Save as module (A9, adventureexport.js) ----------
-// A DM's painted map with a handout and three hidden goblins is saved from the editor, and the file is started as a new solo game on a device with nothing kept: the goblins are in the same room, hidden.
+// A DM's painted map with a handout, three hidden goblins, one in plain sight and a loot package is saved from the editor, and the file is started as a new solo game on a device with nothing kept: the goblins are
+// where they were, hidden or seen, and the loot waits in the module's market. The dialog says what goes in before the save, and opens filled: from the last save, and from the module the game started from (#2303).
 async function savePass(browser, url, label, opts) {
   await scenario(label, async (run) => {
     const touch = !!opts.hasTouch, tag = touch ? 'phone' : 'wide';
@@ -853,23 +854,35 @@ async function savePass(browser, url, label, opts) {
       for (const h of gridOf({ grid: 'hex' }).range({ q: 0, r: 0 }, 6)) tiles[col(h)] = { t: 'stone' };
       const map = newMap({ id: 'new-map', name: 'The old cellar', levels: [{ id: 'ground', name: 'Ground', z: 0, tiles }], regions: [{ id: 'cellar', name: 'Cellar', level: 'ground', hexes: room, revealed: false }], starts: [{ q: -2, r: 0, z: 0 }] });
       let file;
+      const openSave = async (p) => {
+        await openTab(p, 'dm'); await waitShown(p, '#dm');
+        await openMenu(p, ['dm', 'map']); await (touch ? p.tap('#dm-edit') : p.click('#dm-edit')); await waitShown(p, '#editor');
+        await (touch ? p.tap('#ed-tools [data-tool="file"]') : p.click('#ed-tools [data-tool="file"]'));
+        await (touch ? p.tap('#ed-savemodule') : p.click('#ed-savemodule')); await waitShown(p, '#savemod-go', true, 15000);
+      };
+      const filled = (p) => p.evaluate(() => { const f = document.querySelector('#savemod form'); return { title: f.title.value, read: f.readAloud.value, notes: f.notes.value, from: document.querySelector('#savemod-from').textContent }; });
 
-      await run.do('the DM paints a map, writes a handout, hides three goblins and saves them as a module from the editor', async () => {
+      await run.do('the DM paints a map, writes a handout, hides three goblins, shows one, makes a loot package, reads what goes in, and saves', async () => {
         await open(page, url);
         await tap('#lobby-solo'); await wait(page, () => window.hextable?.state?.entities);
         await page.evaluate(async ([m]) => {
           const h = window.hextable, idle = () => h.timeline.whenIdle();
           const canvas = document.createElement('canvas'); canvas.width = canvas.height = 8; canvas.getContext('2d').fillRect(0, 0, 4, 4);
           const asset = (await h.assets.upload(new File([await new Promise((res) => canvas.toBlob(res, 'image/png'))], 'deed.png', { type: 'image/png' }))).id;
-          for (const a of [{ type: 'loadMap', map: m }, { type: 'handout', handout: { title: 'The deed', text: 'Signed in red.', asset } }, ...[3, 4, 5].map((q) => ({ type: 'spawn', monster: 'goblin-warrior', at: { q, r: 0, z: 0 }, hidden: true }))]) { await idle(); h.act(a); }
+          for (const a of [{ type: 'loadMap', map: m }, { type: 'handout', handout: { title: 'The deed', text: 'Signed in red.', asset } }, ...[3, 4, 5].map((q) => ({ type: 'spawn', monster: 'goblin-warrior', at: { q, r: 0, z: 0 }, hidden: true })), { type: 'spawn', monster: 'goblin-warrior', at: { q: 0, r: -5, z: 0 } },
+            { type: 'openShop', kind: 'loot', name: 'Goblin stash' }]) { await idle(); h.act(a); }
         }, [map]);
         await wait(page, () => Object.values(window.hextable.state.entities).filter((e) => e.tpl === 'goblin-warrior' && e.hidden && e.pos.q >= 3).length === 3 && window.hextable.state.handouts.length === 1);
-        await openTab(page, 'dm'); await waitShown(page, '#dm');
-        await openMenu(page, ['dm', 'map']); await tap('#dm-edit'); await waitShown(page, '#editor');
-        await tap('#ed-tools [data-tool="file"]');
-        await tap('#ed-savemodule'); await waitShown(page, '#savemod-go', true, 15000);
+        await openSave(page);
+        const will = await text(page, '#savemod-will'), bring = await text(page, '#savemod-bringrow');
+        if (!/Goes in: .*3 hidden creatures, 1 foe the players can see.*1 loot package/.test(will) || !/characters are not in the module/.test(will) || !/Bring the 1 foe the players can see/.test(bring)) throw new Error(`${bring} | ${will}`);
+        await tap('#savemod input[name="bring"]');
+        if (!/1 creature the players can see is not in the module/.test(await text(page, '#savemod-will'))) throw new Error(await text(page, '#savemod-will'));
+        await tap('#savemod input[name="bring"]');
+        if (dir) await page.screenshot({ path: `${dir}/adventure-save-open-${tag}.png` }).catch(() => {});
         await page.fill('#savemod input[name="title"]', 'The Old Cellar');
         await page.fill('#savemod textarea[name="readAloud"]', 'It is damp.');
+        await page.fill('#savemod textarea[name="notes"]', 'They flee.');
         const [down] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), tap('#savemod-go')]);
         if (down.suggestedFilename() !== 'the-old-cellar.hextable-adventure.zip') throw new Error(down.suggestedFilename());
         file = { name: down.suggestedFilename(), mimeType: 'application/zip', buffer: readFileSync(await down.path()) };
@@ -879,9 +892,13 @@ async function savePass(browser, url, label, opts) {
         if (thumbs.some((h) => h < 44)) throw new Error(`a button is under 44 px: ${thumbs}`);
         if (!(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))) throw new Error('the page scrolls sideways');
         if (dir) await page.screenshot({ path: `${dir}/adventure-save-${tag}.png` }).catch(() => {});
+        await tap('#savemod-close');
+        await tap('#ed-savemodule'); await waitShown(page, '#savemod-go', true, 15000);
+        const again = await filled(page);
+        if (again.title !== 'The Old Cellar' || again.read !== 'It is damp.' || again.notes !== 'They flee.' || !/last save of this table/.test(again.from)) throw new Error(JSON.stringify(again));
       });
 
-      await run.do('the file starts a new solo game, and the goblins are in the same room, hidden', async () => {
+      await run.do('the file starts a new solo game: the goblins where they were, hidden or seen, and the loot package in the market', async () => {
         await open(next, url);
         await waitShown(next, '#lobby-module');
         const [fc] = await Promise.all([next.waitForEvent('filechooser'), touch ? next.tap('#lobby-module') : next.click('#lobby-module')]);
@@ -891,9 +908,17 @@ async function savePass(browser, url, label, opts) {
         await wait(next, () => window.hextable?.state?.campaign?.modules?.['the-old-cellar'], null, 20000);
         const r = await next.evaluate(() => {
           const st = window.hextable.state, rats = Object.values(st.entities).filter((e) => e.tpl === 'goblin-warrior' && e.enc === 'the-old-cellar/cellar');
-          return { n: rats.length, hidden: rats.every((e) => e.hidden), at: rats.map((e) => `${e.pos.q},${e.pos.r}`).sort(), room: st.map.regions.find((x) => x.id === 'cellar')?.hexes };
+          const seen = Object.values(st.entities).filter((e) => e.tpl === 'goblin-warrior' && !e.hidden).map((e) => `${e.pos.q},${e.pos.r}`);
+          return { n: rats.length, hidden: rats.every((e) => e.hidden), at: rats.map((e) => `${e.pos.q},${e.pos.r}`).sort(), room: st.map.regions.find((x) => x.id === 'cellar')?.hexes, seen, loot: st.markets?.flatMap((m) => m.loot.map((t) => t.name)) };
         });
-        if (r.n !== 3 || !r.hidden || !r.at.every((k) => r.room?.includes(k))) throw new Error(JSON.stringify(r));
+        if (r.n !== 3 || !r.hidden || !r.at.every((k) => r.room?.includes(k)) || r.seen.join() !== '0,-5' || r.loot?.join() !== 'Goblin stash') throw new Error(JSON.stringify(r));
+      });
+
+      await run.do('saving that game again opens the form filled from the module it started from', async () => {
+        await openSave(next);
+        const f = await filled(next);
+        if (f.title !== 'The Old Cellar' || f.read !== 'It is damp.' || f.notes !== 'They flee.' || !/module this table started from, The Old Cellar/.test(f.from)) throw new Error(JSON.stringify(f));
+        if (dir) await next.screenshot({ path: `${dir}/adventure-save-again-${tag}.png` }).catch(() => {});
       });
     } finally { await ctx.close(); await fresh.close(); }
   });
