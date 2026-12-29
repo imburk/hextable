@@ -448,6 +448,12 @@ export async function editor(browser, url, label, opts) {
           await hit('#at-edit'); await hit('#at-card [data-at="leave"]');
           await wait(four, () => !!window.hextable.state.parked?.['goblin-hollow'] && window.hextable.state.place === 'my-land', null, 10000);
           await hit('#at-places'); await hit('#at-card [data-at="place"][data-node="my-land"]'); await hit('#at-card [data-at="ed-here"]'); await cardSays(four, 'Tap the map where it is');
+          // #2318: a place made at the table is renamed, and removed by two taps.
+          await hit('#at-edit'); await hit('#at-places'); await hit('#at-card [data-at="place"][data-node="hollow-deep-cave"]');
+          await four.fill('#at-card [data-in="rename"]', 'The wet cave'); if (dir) await four.screenshot({ path: `${dir}/atlas-edit-10-made-place-${tag}.png` }); await solidEdit(four, 'a made place');
+          await hit('#at-card [data-at="rename"]'); await wait(four, () => window.hextable.state.world.nodes['hollow-deep-cave'].name === 'The wet cave', null, 10000);
+          await hit('#at-card [data-at="unmake"]'); await cardSays(four, 'its map is lost'); await hit('#at-card [data-at="unmake"]');
+          await wait(four, () => !window.hextable.state.world.nodes['hollow-deep-cave'] && !window.hextable.state.parked?.['hollow-deep-cave'], null, 10000);
         } finally { await ctx4.close(); }
       });
     } finally { await ctx.close(); }

@@ -526,7 +526,7 @@ function worldIndex(s, a, ctx, ev) {
   for (const [id, was] of Object.entries(oldNodes)) {
     if (theirs(id)) next.nodes[id] = structuredClone(was);
     else if (was.added) {
-      // A navigation map drawn here that the pack has too (a world file written from this table) is the pack's from now on; one that only shares its id is not, and is refused below.
+      // A place made here that the pack has too (a world file written from this table; engine/atlasedit.js, `sameMap`) is the pack's from now on; one that only shares its id is not, and is refused below.
       if (own(next.nodes, id) && sameMap(was, next.nodes[id])) continue;
       !own(next.nodes, id) || fail(`The pack has a place "${id}", and a place of that id was made at this table (${was.name ?? id}). Give the pack's place another id.`);
       next.nodes[id] = structuredClone(was);
