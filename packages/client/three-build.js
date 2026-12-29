@@ -1324,7 +1324,7 @@ export function terrainCells(state, fx) {
 export function mistSig(state, theme) {
   const parts = [];
   for (const fx of state?.effects ?? []) {
-    if (fx.lamps) parts.push(`${fx.id}|${fx.lamps.form ? 'form' : ''}|${fx.lamps.list.map((p) => `${p.q},${p.r},${p.z ?? 0}`).join(';')}`);
+    if (fx.lamps) parts.push(`${fx.id}|${fx.lamps.form ? 'form' : ''}|${fx.lamps.list.map((p) => `${p.q},${p.r},${p.z ?? 0}${lampShared(state, p) ? '*' : ''}`).join(';')}`);
     if (!fx.terrain) continue;
     const t = fx.terrain, o = t.origin, c = !t.hexes?.length && t.follows ? state.entities?.[t.follows] : null;
     parts.push([fx.id, terrainKinds(t).join('+'), (t.hexes ?? []).join(';'), o ? `${o.q},${o.r},${o.z ?? 0}` : '', t.area?.shape, t.area?.size, t.area?.height, c && !c.dead && c.pos ? `${c.pos.q},${c.pos.r},${c.pos.z ?? 0}` : ''].join('|'));
@@ -1344,17 +1344,28 @@ function outerSides(b, G, h, have) {
   }
   return [...out];
 }
-// A hung light (Dancing Lights): a glowing orb over its cell, or the one taller glowing form, with a faint pool under it.
-function lampOrb(b, G, map, p, form) {
-  const w = G.toWorld(p), y = stand(map, p).y, mid = y + (form ? 2.8 : 4) * UNIT, r = form ? 0.34 : 0.2, h = form ? 2.6 * UNIT : r;
-  const ring = b.cellRing(w.x, w.z, r, mid), n = ring.length, core = [1, 0.93, 0.62, 0.95], halo = [1, 0.85, 0.45, 0.28];
-  for (let i = 0; i < n; i++) { const j = (i + 1) % n; for (const tip of [mid + h, mid - h]) both(b, ring[i], ring[j], [w.x, tip, w.z], [w.x, tip, w.z], core); }
-  b.flatHex(w.x, w.z, y + 0.03, 0, 0.6, halo);
+// A hung light (Dancing Lights, #2295, #2300): a glowing orb over its space, or the one taller, see-through form, over a gold ring on its space. It is read on a phone at the usual zoom and on
+// light and dark floors: a pale core, an amber shell round it and a faint halo, and under it the ring with a dark edge inside. Where a creature stands in the space (`lampShared`) the orb or the form hangs toward
+// the space's edge, so that seen from above it does not cover the creature; the ring stays on the space. Unlit and blended (render-three.js `mist`), so the colours are as they are given.
+export const LAMP_FT = 4;       // the orb's middle over the floor, in feet: higher, and on a tilted view it reads as a light over the space behind (lampaim.js `orbTap` takes a finger on it)
+const LAMP_ASIDE = 0.62;       // drawing units off the middle of a shared space (a hex's side is 1 from it)
+export const lampShared = (s, p) => Object.values(s.entities ?? {}).some((e) => !e.dead && e.pos && e.pos.q === p.q && e.pos.r === p.r);
+function lampOrb(b, G, map, p, form, shared) {
+  const w = G.toWorld(p), x = w.x + (shared ? LAMP_ASIDE : 0), y = stand(map, p).y, mid = y + (form ? 4 : LAMP_FT) * UNIT;
+  const gem = (r, h, col) => {
+    const ring = b.ring(x, w.z, r, mid, 8, 0);
+    ring.forEach((a, i) => { const c = ring[(i + 1) % ring.length]; for (const tip of [mid + h, mid - h]) { b.tri(a, c, [x, tip, w.z], col); b.tri(c, a, [x, tip, w.z], col); } });
+  };
+  b.flatHex(w.x, w.z, y + 0.03, 0, 0.5, [1, 0.85, 0.4, 0.3]);
+  b.flatHex(w.x, w.z, y + 0.031, 0.5, 0.58, [0.4, 0.24, 0.03, 0.75]);
+  b.flatHex(w.x, w.z, y + 0.031, 0.58, 0.76, [1, 0.76, 0.18, 0.9]);
+  if (form) { gem(0.62, 3.6 * UNIT, [1, 0.8, 0.3, 0.16]); gem(0.42, 3 * UNIT, [1, 0.66, 0.12, 0.3]); gem(0.2, 2.4 * UNIT, [1, 0.96, 0.74, 0.5]); return; }
+  gem(0.62, 0.62, [1, 0.8, 0.3, 0.22]); gem(0.42, 0.42, [1, 0.62, 0.08, 0.6]); gem(0.27, 0.27, [1, 0.97, 0.78, 1]);
 }
 export function buildMist({ state: s, theme: th }) {
   const G = gridOf(s.map), b = new Builder(G), look = { ...TERRAIN_LOOK, ...(th?.terrain ?? {}) }, n = b.shape.length;
   for (const fx of s.effects ?? []) {
-    for (const p of fx.lamps?.list ?? []) lampOrb(b, G, s.map, p, !!fx.lamps.form);
+    for (const p of fx.lamps?.list ?? []) lampOrb(b, G, s.map, p, !!fx.lamps.form, lampShared(s, p));
     const tc = terrainCells(s, fx); if (!tc) continue;
     const dark = tc.kinds.includes('dark'), heavy = dark || tc.kinds.includes('heavy'), light = tc.kinds.includes('light');
     const veil = dark ? look.dark : look.fog, edge = dark ? [0.5, 0.3, 0.85] : veil.map((v) => v * 0.7), edgeA = dark ? 0.8 : 0.7;

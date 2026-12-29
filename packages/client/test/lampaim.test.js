@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { hangTap, moveTap, movedPoints } = await import(pathToFileURL(join(tmp, 'lampaim.js')).href);
+const { hangTap, moveTap, movedPoints, orbTap } = await import(pathToFileURL(join(tmp, 'lampaim.js')).href);
 
 test('a tap puts a light down, the same again takes it off, and five is one too many', () => {
   let p = hangTap([], { q: 1, r: 0 }, 4).points;
@@ -27,4 +27,13 @@ test('a light picked up goes where tapped; with none, the nearest goes; only tho
   assert.equal(held.held, 2);
   assert.deepEqual(movedPoints(was, moveTap(map, held.list, held.held, { q: 3, r: 0 }).list), [{ light: 2, q: 3, r: 0 }]);
   assert.deepEqual(movedPoints(was, moveTap(map, was, null, { q: 1, r: 0 }).list), [{ light: 1, q: 1, r: 0 }]);
+});
+
+test('#2300: a finger on a drawn orb picks that light; not over a light\'s own space, nor while one is held, nor far from every orb', () => {
+  const S = { effects: [{ id: 'f', lamps: { list: [{ q: 0, r: 0, z: 0 }, { q: 3, r: 0, z: 0 }] } }] }, list = [{ n: 1, q: 0, r: 0 }, { n: 2, q: 3, r: 0 }];
+  const screen = (p) => ({ x: p.q * 60, y: -40 }), over = { q: 0, r: -1 };
+  assert.deepEqual(orbTap(S, 'f', list, null, over, [185, -45], screen), list[1]);
+  assert.equal(orbTap(S, 'f', list, 1, over, [185, -45], screen), over);
+  assert.equal(orbTap(S, 'f', list, null, list[0], [185, -45], screen), list[0]);
+  assert.equal(orbTap(S, 'f', list, null, over, [400, 400], screen), over);
 });

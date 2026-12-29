@@ -29,7 +29,7 @@ import { initObjectCard } from './objectcard.js';       // #1918
 import { whyNot, orderByWalk, keyOrder, rearmStep, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk, newWalkMemo, walkBudgetMs, walkTakeUp, planWalk, lookingWords, byFinger, WALK_TRIES, WALK_WAIT_MS } from './walkup.js';       // #1856
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct, isDirection, directionAct, directionWhy, directionWords } from './againaim.js';
 import { isFissureSpell, newFissures, fissureEdge, fissureTap, fissureUndo, fissureBegun, fissureArgs, fissureKeys, fissureProblem, fissureWords, mountFissureBar } from './fissureaim.js';
-import { lampStep, lampsNow, hangTap, moveTap, movedPoints, lampAct, looseLamps, hangWords, shiftWords } from './lampaim.js';
+import { lampStep, lampsNow, hangTap, moveTap, movedPoints, lampAct, looseLamps, hangWords, shiftWords, orbTap } from './lampaim.js';
 import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './cubeaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing, isRing, pathMost, pathTap, ringCells, shapeArgs, pathWords, ringWords, shapeOptions, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
@@ -53,7 +53,7 @@ import { warnsFriends, friendsIn, tapAgainCasts, wallFriendWords, clearAim, aimR
 import { offerOf, offers, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel, unclaimed, deskWaits, turnLineWhy, lapseStep, deskWaitWords, LAPSE_MS } from './allowance.js';
 import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
-import { hpFraction } from './three-build.js';
+import { hpFraction, LAMP_FT } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
 import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords, walkedFoe, asideWatch } from './tracker.js';
 import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
@@ -3178,7 +3178,7 @@ function glyphTapAt(hex) {
   mode.within = null; mode.cells = r.cells;
   refresh();
 }
-function aimTap(hex) {
+function aimTap(hex, at) {       // `at`: where the finger was, for the lights (#2300)
   if (walkRearm?.aim) walkRearm = null;       // #1869: the player has aimed it themselves while the walk was on its way: the walk's own aim is not put over theirs
   if (mode.kind === 'spell' && isStone(aimOf()) && mode.laying === 'chain') {       // #947: tap an end, then each next end; the last end again takes it off
     const r = chainTap(mode.chain ?? [], hex, panelFeet(mode), gridOf(S.map), stoneMost(aimOf()));
@@ -3194,7 +3194,7 @@ function aimTap(hex) {
   }
   if (mode.kind === 'spell' && lampStep(SPELLS[mode.id])) {       // #2295
     aimRefusal = null; mode.pinned = true;
-    if (mode.again) { const r = moveTap(S.map, mode.lamps ?? lampsNow(S, mode.again), mode.held ?? null, hex); mode.lamps = r.list; mode.held = r.held; }
+    if (mode.again) { const list = mode.lamps ?? lampsNow(S, mode.again), held = mode.held ?? null, r = moveTap(S.map, list, held, orbTap(S, mode.again, list, held, hex, at, (p) => R.screenOf(p, LAMP_FT * FOOT))); mode.lamps = r.list; mode.held = r.held; }
     else { const r = hangTap(mode.points ?? [], hex, mode.choice === 'form' ? 1 : lampStep(SPELLS[mode.id]).count); if (r.why) toast(r.why); else mode.points = r.points; }
     return refresh();
   }
@@ -3502,7 +3502,7 @@ R.onTap = (raw0) => {
     const sp = aimOf();
     if (farNow(e, sp)?.on) return;       // #2207: the sheet names the place and who goes
     if (dirAgain()) return hex ? aimTap(hex) : undefined;       // #1689: a direction is a space, whatever stands on it
-    if (lampStep(SPELLS[mode.id])) return hex ? aimTap(hex) : undefined;       // #2295: a light goes over a space, whatever stands on it
+    if (lampStep(SPELLS[mode.id])) return hex ? aimTap(hex, raw0.at) : undefined;       // #2295: a light goes over a space, whatever stands on it
     if (askNow(sp, mode.picked) && bringOf(sp) && mode.dest && tapped) return bringTap(e, sp, tapped);       // #1088: a tap on a creature names who comes
     if (askNow(sp, mode.picked) && (unaimed(sp) || !tapped)) return destTap(e, sp, hex);       // #912: the space a teleport or a chosen move goes to
     if (isPortalSpell(sp)) return portalTapAt(hex);       // #967
@@ -3926,7 +3926,8 @@ function pickChar(id) {
 // The workshop (Make a map, start-page.md S3) has no menu: M does not open it. Added before the drawer's own listener, so that it comes first.
 addEventListener('keydown', (ev) => { if (ev.key.toLowerCase() === 'm' && document.body.classList.contains('workshop') && !/^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName)) ev.stopImmediatePropagation(); }, true);
 const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, dieSheet: () => dieSheet(), hasChar: () => turnHomeNow() === 'sheet' || !!dieChar(), myTurn: () => turnHomeNow() === 'sheet', plan: () => planNow(),
-  passTap: () => !!choicesNow && D.tab === 'sheet', tapMap: (x, y, type) => R.tapAt(x, y, type),
+  passTap: () => !!choicesNow && D.tab === 'sheet' && !(mode.kind === 'spell' && lampStep(SPELLS[mode.id])),       // #2300: the lights gather places by taps, so the tap that closes the sheet only closes it
+  tapMap: (x, y, type) => R.tapAt(x, y, type),
   change: (why) => { if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); showWaiting(); } });
 const openPanel = (id) => D.open(id);
 // #2293: DM tools opened with something waiting shows the waiting rows, not the place it was left at. Run a frame after the next, so that it comes after the adventure's own
