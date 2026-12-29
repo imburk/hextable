@@ -218,7 +218,7 @@ function strikeAt(s, e, atk0, picked, ev, { more = [], left = [], hush = false }
       if (panel) hit = nat !== 1 && (critRoll || nat + bonus >= w.ac);
     }
   }
-  if (panel && !hit && !miss && nat !== 1) { lift = rescue(s, e, 'attack.roll', w.ac - (nat + bonus), ev); if (lift?.success) hit = true; }
+  if (panel && !hit && !miss && nat !== 1) { lift = rescue(s, e, 'attack.roll', w.ac - (nat + bonus), ev, undefined, { rolled: nat, total: nat + bonus, hush }); if (lift?.success) hit = true; }
   const total = nat + bonus + (lift?.add ?? 0), crit = miss ? false : panel ? !!(hit && critRoll) : !!critRoll;
   ev.push({ type: 'attack', actor: e.id, target: null, wall: true, name: atk.name, ...weaponSaid(e, atk), rolls: r2 ? [r1, r2] : [r1], nat, total, ...(luck.length ? { luck } : {}), ...(panel ? { ac: w.ac, hit, crit } : { crit }), mode,
     why: miss ? [miss] : mode === 'adv' ? adv : mode === 'dis' ? dis : [], ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(extra.extra.length ? { extra: extra.extra } : {}),

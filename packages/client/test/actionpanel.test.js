@@ -682,7 +682,9 @@ test('Patient Defense and Step of the Wind: the Focus Point rows say what they s
 test('Reactions: the free instructions are listed apart, say they do nothing until set, and do not make the Reaction usable', () => {
   const s = martial(FIGHTER), e = s.entities.hero;
   const html = reactionsHtml(s, e, { panel: true });
-  assert.match(html, /data-rx-group="free"/); assert.match(html, /not Reactions/); assert.match(html, /Does nothing until set to Always/);
+  // Since #2314 (docs/specs/prompts.md, Q2) a player's Indomitable starts at `ask`: its row says the player is asked. Set to Never it says what it said before.
+  assert.match(html, /data-rx-group="free"/); assert.match(html, /not Reactions/); assert.match(html, /You are asked when it applies/); assert.match(html, /does nothing while set to Never/);
+  { const t = structuredClone(s); ok(apply(t, { type: 'reactions', actor: 'hero', set: { indomitable: 'never' } }, DM)); assert.match(reactionsHtml(t, t.entities.hero, { panel: true }), /Does nothing until set to Always/); }
   assert.match(html, /data-rx-set="indomitable"/);
   assert.ok(html.indexOf('data-rx-group="free"') < html.indexOf('data-rx-set="indomitable"'), 'the heading comes first');
   const real = html.slice(0, html.indexOf('data-rx-group="free"'));
@@ -703,9 +705,15 @@ test('Reactions: the free instructions are listed apart, say they do nothing unt
 test('Features: a feature that works through a standing instruction says what it is set to, and that it is not a Reaction', () => {
   const s = martial(FIGHTER), e = s.entities.hero;
   const row = panelFeatureRows(s, e).find((r) => r.id === 'feat:indomitable');
-  assert.equal(row.chip, 'Not a Reaction'); assert.match(row.sub, /Never/); assert.match(row.sub, /does nothing until set to Always/i);
+  // The hero is a player's, and since #2314 (docs/specs/prompts.md, Q2) a player's reroll feature starts at `ask`, not `never`: the row says so, and no longer that it does nothing.
+  assert.equal(row.chip, 'Not a Reaction'); assert.match(row.sub, /Standing instruction: Ask\. You are asked when it applies/); assert.doesNotMatch(row.sub, /does nothing/i);
+  // Set to Never it says what it said before, and that it does nothing until set to Always.
+  ok(apply(s, { type: 'reactions', actor: 'hero', set: { indomitable: 'never' } }, DM));
+  const never = panelFeatureRows(s, e).find((r) => r.id === 'feat:indomitable');
+  assert.equal(never.chip, 'Not a Reaction'); assert.match(never.sub, /Never/); assert.match(never.sub, /does nothing until set to Always/i);
   ok(apply(s, { type: 'reactions', actor: 'hero', set: { indomitable: 'always' } }, DM));
-  assert.match(panelFeatureRows(s, e).find((r) => r.id === 'feat:indomitable').sub, /Always/);
+  const always = panelFeatureRows(s, e).find((r) => r.id === 'feat:indomitable').sub;
+  assert.match(always, /Always/); assert.doesNotMatch(always, /does nothing|asked/i);
 });
 
 // ---- E17: Give..., Drop and Pick up in the Items tab ----

@@ -423,7 +423,7 @@ function applyInner(s, action, ctx) {
   const tlLen = s.timeline?.length;
   // `record` (inside `overWork` and the pause too) writes the timeline: a plain throw from it takes the game back as well (#425, review Low 4).
   const safe = (fn) => { try { return fn(); } catch (err) { throw err instanceof RuleError ? err : restoreAfter(s, net, tlLen, err); } };
-  setRun({ action, ctx: { role: ctx.role, ...(typeof ctx.userId === 'string' ? { userId: ctx.userId } : {}) }, answers: [], i: 0, canPause: !!snap });
+  setRun({ action, ctx: { role: ctx.role, ...(typeof ctx.userId === 'string' ? { userId: ctx.userId } : {}) }, answers: [], i: 0, canPause: !!snap, s });      // `s`: the game the action runs on, for a list that needs it and is handed none (reactions.js `reactionsOf`: a Bardic die held)
   startWork();
   try {
     dispatch(s, action, ctx, ev);

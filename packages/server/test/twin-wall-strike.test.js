@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { current } from "../../rules/src/engine.js";
 import { unknown } from "../../rules/src/vision.js";
-import { twin } from "./twin.js";
+import { twin, twinRun } from "./twin.js";
 
 const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name === name);
 const AWAY = { q: -9, r: 0 };      // outside the arena: a creature spawned here and put in by hand does not join the fight
@@ -425,4 +425,51 @@ for (const [panel, hit] of [["struck and destroyed", true], ["missed", false]]) 
     assert.deepEqual(world.w.pat, [], "Pat is sent no event");
   }
   assert.equal(struck.w.dm.find((e) => e.type === "attack").hit, hit, "the shot hit the panel, or missed it");
+});
+
+// #2314 (docs/specs/prompts.md, "What each viewer is sent", point 2; stage P1): the Bardic die's own question at such a strike. A strike is one players are told nothing of only where the striker is not of the party
+// (hitspells.js `wallHushed`), and the die's question is put only to a creature a player runs: so the case is a creature Sam runs that is not of the party (lit, so the party knows of it), holding a Bardic
+// Inspiration die. It shoots a wall panel in no hex the party is sent and misses, and the strike stops to ask Sam about the die. As Heroic Inspiration's question there (#1514), the question is marked `hush`
+// (rolls.js `rescue`, handed it by `strikeWall`): Pat, who is not asked, is sent no `waiting` prompt and the same bytes as at a table where the strike was never made (this twin fails with `hush` not handed
+// on: Pat's prompt is then `{ waiting: true }`). Sam is asked, so Sam is not compared: what Sam learns is that Sam's own creature rolled.
+// Where Sam rolls the die the twin finds a leak that is not the question's: the die's effect leaves the list of effects Pat is sent, in the struck world only. It is marked `todo` (DEBT T531 (9)); the same is true
+// of the die rolled by instruction (`always`) at such a strike, before #2314.
+for (const take of ["bardic-die", null]) test(`a creature Sam runs, not of the party, with a Bardic die shoots a wall panel in no hex the party is sent and misses, Sam ${take ? "rolling the die" : "letting the roll stand"}: Pat is sent the same as with no strike`, { todo: take ? "DEBT T531 (9): the die rolled at a strike players are told nothing of leaves the effects Pat is sent (the Bardic Inspiration on a creature the party knows of ends), so Pat can tell the roll was made" : false }, () => {
+  const strike = (w) => w.variant === "hidden";
+  const quiet = (w) => ({ type: "reactions", actor: "rogue", set: { "bardic-die": "ask" } });
+  const bard = { name: "Zaa", class: "bard", level: 8, subclass: "lore", abilities: { str: 10, dex: 14, con: 12, int: 10, wis: 10, cha: 18 },
+    skills: ["performance", "persuasion", "insight", "history", "arcana", "deception"], expertise: ["performance", "persuasion"], weapons: ["dagger"], spells: ["vicious-mockery"] };
+  const res = twinRun({
+    players: ["Pat", "Sam"],
+    setup: (w) => {
+      w.must({ type: "setSheet", sheet: bard });
+      fieldU({ sight: "light" })(w);
+      Object.assign(w.state.entities.rogue, { owner: w.ids.Sam, ownerName: "Sam", side: "foe", light: { bright: 5, dim: 5 } });
+      delete w.state.entities[byName(w, "Archer").id];      // the rogue stands where the archer of the twins above stands
+      w.must({ type: "place", actor: "rogue", to: { q: 0, r: 0 } });
+      w.must({ type: "feature", actor: byName(w, "Zaa").id, feature: "bardic-inspiration", target: "rogue" });
+      w.must(quiet(w));
+    },
+    steps: [
+      (w) => { w.known = !unknown(w.state, w.state.entities.rogue); w.dmBefore = events(w, "dm").length; w.patBefore = events(w, "Pat").length; },
+      { by: "dm", act: (w) => (strike(w) ? { type: "hitWall", actor: "rogue", at: { x: 20, y: 1 }, attack: "shortbow" } : quiet(w)) },
+      (w) => { w.asked = structuredClone(w.state.pending?.ask ?? null); w.say("Pat", { t: "sync" }); w.waits = w.raw.Pat.findLast((m) => m.state).state.prompt; },
+      { by: "dm", act: (w) => (strike(w) ? { type: "react", prompt: w.state.pending.n, take } : quiet(w)) },
+      (w) => { w.dm = events(w, "dm").slice(w.dmBefore); w.pat = events(w, "Pat").slice(w.patBefore); },
+    ],
+  }, { hide: panelU(false), plain: () => {}, at: 0 });
+  const struck = res.hidden, never = res.plain;
+  assert.deepEqual(res.diffs.filter((d) => d.who === "Pat"), [], "Pat was sent the same bytes in both worlds");
+  assert.ok(res.diffs.some((d) => d.who === "Sam"), "Sam, who was asked, was not");
+  assert.equal(struck.w.known, true, "the party knows of the creature");
+  assert.ok(struck.w.asked?.trigger === "reroll" && struck.w.asked.roll === "attack" && struck.w.asked.hush === true, "the strike stopped to ask about the die, and marked the question");
+  assert.deepEqual(struck.w.asked.options.map((o) => o.reaction), ["bardic-die"]);
+  assert.ok(Number.isInteger(struck.w.asked.rolled) && Number.isInteger(struck.w.asked.total), "with the roll and its total");
+  assert.equal(never.w.asked, null, "the other table never asked");
+  for (const world of [struck, never]) {
+    assert.equal(world.w.waits, null, "Pat is sent no prompt");
+    assert.equal(world.w.state.pending ?? null, null);
+    assert.deepEqual(world.w.pat, [], "Pat is sent no event");
+  }
+  assert.equal(!!struck.w.dm.find((e) => e.type === "attack").rescued, !!take, "the die was rolled, or kept");
 });

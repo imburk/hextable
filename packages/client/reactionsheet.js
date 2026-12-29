@@ -26,7 +26,8 @@ const setFor = (S, e) => e.reactions ?? S.reactions?.[e.id] ?? {};
 export function reactionRows(S, e) {
   const set = setFor(S, e), at = { ...e, reactions: set };
   // A default that depends on who runs the creature (Investment of the Chain Master: `ask` for a player's) is worked out from the view.
-  return reactionsOf(e).map((r) => ({ ...r, now: instruction(at, r, S), dflt: defaultOf(r, S, e) }));
+  // The view is handed over for what only it can say: the Bardic die a creature holds is a lasting effect (rules reactions.js `holdsDie`; docs/specs/prompts.md, stage P1).
+  return reactionsOf(e, S).map((r) => ({ ...r, now: instruction(at, r, S), dflt: defaultOf(r, S, e) }));
 }
 
 // The choices after a hit (Divine Smite; rules hitchoices.js): the DM is sent them on the creature as `hitChoices`, a player inside `S.reactions` with the reactions.
@@ -56,11 +57,11 @@ export function reactionsHtml(S, e, { panel = false, dm = false, edit = false } 
   const lr = rows.find((r) => r.id === RESISTANCE), hi = rows.find((r) => r.id === INSPIRATION), real = rows.filter((r) => r.kind !== 'free'), free = rows.filter((r) => r.kind === 'free' && r.id !== RESISTANCE && r.id !== INSPIRATION);
   const status = fight && real.length ? `<p class="note rx-status" data-rx-status="${e.reactionUsed ? 'spent' : 'ready'}">Reaction this round: <b>${e.reactionUsed ? 'spent' : canReact(e) ? 'ready' : 'not available'}</b></p>` : '';
   const row = (r) => `<div class="rx${r.kind === 'free' ? ' rx-free' : ''}" data-rx="${esc(r.id)}">
-      <label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc((r.kind === 'free' ? [FREE_ON[r.on] ?? '', r.now === 'always' ? 'Spends a use when it applies.' : 'Does nothing until set to Always.'] : [TRIGGER[r.on] ?? '', costOf(e, r)]).filter(Boolean).join(' · '))}</small></label>
+      <label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc((r.kind === 'free' ? [FREE_ON[r.on] ?? '', r.now === 'always' ? 'Spends a use when it applies.' : r.now === 'ask' ? 'You are asked when it applies; it is spent only if you take it.' : 'Does nothing until set to Always.'] : [TRIGGER[r.on] ?? '', costOf(e, r)]).filter(Boolean).join(' · '))}</small></label>
       <select id="${pre}rx-${esc(r.id)}" data-rx-set="${esc(r.id)}">${r.options.map((o) => `<option value="${o}"${o === r.now ? ' selected' : ''}>${esc(WHEN[o] ?? o)}${o === r.dflt ? ' (default)' : ''}</option>`).join('')}</select>
     </div>`;
   const apart = free.length ? `<section class="rx-group" data-rx-group="free"><h4 class="rx-head">Chosen in advance, not Reactions</h4>
-      <p class="note">These cost no Reaction and nothing else sets them off: each does nothing until you set it to Always, and then spends a use or Focus Point when its moment comes.</p>${free.map(row).join('')}</section>` : '';
+      <p class="note">These cost no Reaction and nothing else sets them off: each does nothing while set to Never. Always spends a use or Focus Point when its moment comes; Ask, where it is offered, asks you first.</p>${free.map(row).join('')}</section>` : '';
   // Legendary Resistance is a choice about a failed save, not a Reaction and not a use that waits for Always: its own words (legendary.md, Decision 6), and for the DM the lair and show switches.
   const lrRow = (r) => `<div class="rx rx-free" data-rx="${esc(r.id)}"><label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc(['When it fails a saving throw', isLegendary(e) ? `${resistLeft(e)} of ${resistMax(e)} left` : ''].filter(Boolean).join(' · '))}</small></label>
       <select id="${pre}rx-${esc(r.id)}" data-rx-set="${esc(r.id)}">${r.options.map((o) => `<option value="${o}"${o === r.now ? ' selected' : ''}>${esc(INSTRUCTION[o] ?? WHEN[o] ?? o)}${o === r.dflt ? ' (default)' : ''}</option>`).join('')}</select></div>`;

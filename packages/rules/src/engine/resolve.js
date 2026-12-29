@@ -1548,7 +1548,7 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
     }
   }
   // A die that may turn a miss into a hit (Bardic Inspiration, Peerless Skill); never a natural 1.
-  const lift = !hit && !miss && nat !== 1 ? rescue(s, e, 'attack.roll', ac - (nat + bonus), ev) : null;
+  const lift = !hit && !miss && nat !== 1 ? rescue(s, e, 'attack.roll', ac - (nat + bonus), ev, undefined, { rolled: nat, total: nat + bonus }) : null;      // (the roll's own numbers, for the question a die set to `ask` puts: docs/specs/prompts.md, stage P1)
   if (lift?.success) hit = true;
   const lifted = lift?.add ?? 0;
   // Mirror Image (#1336): a hit on a creature with duplicates may land on one of them instead. It is settled before the target reacts: Shield answers a hit on the creature, and this is not one.

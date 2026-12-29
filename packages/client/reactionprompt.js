@@ -46,7 +46,7 @@ export const dmNote = (q, who) => (q.n < 0 ? `You are asked for ${who}, whom no 
 // table, where the one at the desk is the one asked, and no entry until a player has reported). The bar only where that player is heard from and not lost; otherwise the card.
 export const deskForm = (q, dm, opened = false, owner = null, links = null) => (dm && q && !q.waiting && q.n >= 0 && !!owner && !opened && !!links?.get?.(owner) && links.get(owner).state !== 'lost' ? 'bar' : 'card');
 // The bar's words: who is choosing and about what, short.
-export const deskLine = (q, who) => `${who} is choosing: ${q.trigger === 'ownHit' ? 'add a smite?' : q.trigger === 'save' ? 'use Legendary Resistance?' : q.trigger === 'reroll' ? 'reroll with Heroic Inspiration?' : q.trigger === 'light' ? 'which light?' : q.trigger === 'leap' ? 'where does it leap?' : (q.options ?? []).length ? `use ${q.options.map((o) => o.name).join(' or ')}?` : 'use a reaction?'}`;
+export const deskLine = (q, who) => `${who} is choosing: ${q.trigger === 'ownHit' ? 'add a smite?' : q.trigger === 'save' ? 'use Legendary Resistance?' : q.trigger === 'reroll' ? (q.options?.every((o) => String(o.reaction).startsWith('heroic-inspiration')) ? 'reroll with Heroic Inspiration?' : 'change a roll?') : q.trigger === 'light' ? 'which light?' : q.trigger === 'leap' ? 'where does it leap?' : (q.options ?? []).length ? `use ${q.options.map((o) => o.name).join(' or ')}?` : 'use a reaction?'}`;
 
 // #2026: the desk's bar is the one control the DM has while a question waits (DM tools are held shut, the die and the Undo chip lie under it), so it carries Undo: it takes back the action that asked
 // (the engine's own Undo, which goes back past every question of it). The words name the action where it is a move, which is what a fall is.
@@ -235,11 +235,15 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
   // The Heroic Inspiration question (#1312; `trigger: 'reroll'`): the roll as the question gives it, and one button for each die that may be rolled again (the new roll stands).
   function rerollCard(q, who, dm) {
     const what = q.roll === 'attack' ? 'to hit' : q.roll === 'save' ? 'on the saving throw' : q.roll === 'check' ? 'on the ability check' : q.roll === 'initiative' ? 'for Initiative' : 'on the roll', you = dm ? who : 'You';
-    const words = `${you} rolled ${q.rolled} ${what}${q.total !== undefined ? `, a total of ${q.total}` : ''}. Reroll with Heroic Inspiration?`;
+    // The one question at a roll (docs/specs/prompts.md, stage P1): the card may offer a reroll feature and the Bardic die beside Heroic Inspiration, each drawn from its `name`; `failed` says the roll failed.
+    // A question about an attack roll that only the die is offered for carries no numbers. The card's own look is stage P2.
+    const only = q.options.every((o) => String(o.reaction).startsWith('heroic-inspiration'));
+    const rolled = q.rolled !== undefined ? `${you} rolled ${q.rolled} ${what}${q.total !== undefined ? `, a total of ${q.total}` : ''}` : `${dm ? `${who}'s roll` : 'Your roll'} ${what}`;
+    const words = only ? `${rolled}. Reroll with Heroic Inspiration?` : q.rolled !== undefined ? `${rolled}${q.failed ? ', and it fails' : ''}. Choose what to use, or keep the roll.` : `${rolled} fails. Choose what to use, or keep the roll.`;
     const opts = q.options.map((o) => `<button type="button" class="rp-take" data-take="${esc(o.reaction)}"${sent ? ' disabled' : ''}>${esc(o.name)}</button>`).join('');
-    return sheet('rp-reroll', `<h2 id="rp-title">${dm ? `${esc(who)}: reroll?` : 'Reroll?'}</h2>
+    return sheet('rp-reroll', `<h2 id="rp-title">${dm ? `${esc(who)}: ${only ? 'reroll?' : 'the roll'}` : only ? 'Reroll?' : 'Your roll'}</h2>
       <p id="rp-why" class="rp-why">${esc(words)}</p>
-      <p class="note">The new roll must be used, and Heroic Inspiration is spent. It costs no Reaction.</p>`, opts,
+      <p class="note">${only ? 'The new roll must be used, and Heroic Inspiration is spent. It costs no Reaction.' : 'A new roll must be used. What you choose is spent; it costs no Reaction.'}</p>`, opts,
       `<button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Keep the roll</button>`);
   }
 

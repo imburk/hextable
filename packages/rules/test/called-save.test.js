@@ -356,6 +356,8 @@ test("a real rescue under a secret save is hushed: a Bardic Inspiration die spen
     s.entities.bard = makeEntity(derive({ name: "Bo", class: "bard", level: 5, subclass: "lore", abilities: A, skills: ["performance", "persuasion", "arcana"], weapons: ["dagger"] }).record, { id: "bard", kind: "pc", side: "party", pos: { q: -6, r: 4, z: 0 } });
     const give = apply(s, { type: "feature", actor: "bard", feature: "bardic-inspiration", target: "fighter" }, DM);
     if (!give.ok) continue;
+    // The fighter is Pat's, and a player's die is asked for since #2314 (docs/specs/prompts.md, Q2): this test pins the die rolled by instruction, so it is set to `always`.
+    ok(apply(s, { type: "reactions", actor: "fighter", set: { "bardic-die": "always" } }, DM));
     const r = apply(s, { type: "save", who: "fighter", ability: "wis", dc: 14, secret: true }, DM);
     if (r.ok && saves(r)[0].rescued) found = { s, r };
   }
