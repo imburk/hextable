@@ -219,7 +219,9 @@ test("a secret save (Q4): the card on every roll, pass or fail, with no `failed`
     const q = viewPrompt(s, PAT);
     assert.equal(q.failed, undefined); assert.equal(q.dc, undefined);
     assert.deepEqual(q.options.map((o) => o.reaction), ["indomitable", BARDIC_DIE]);
-    const a = ok(answer(s, "indomitable")), sv = saveOf(a);
+    const a = ok(answer(s, "indomitable"));
+    if (s.pending) { failed++; assert.equal(s.pending.ask.failed, undefined); assert.deepEqual(ids(s), [BARDIC_DIE], "it failed and fails still: the card again"); continue; }
+    const sv = saveOf(a);
     if (sv.reroll) { failed++; assert.equal(s.entities.hero.uses.indomitable, 0); if (s.pending) ok(answer(s, null)); }
     else { passed++; assert.equal(sv.success, true); assert.equal(s.entities.hero.uses.indomitable, 1, "it had passed: not spent"); assert.equal(s.pending, undefined); }
   }

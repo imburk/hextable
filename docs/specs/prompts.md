@@ -1,6 +1,6 @@
 # Spec: prompts: the DM's call for a roll, and the choices after a roll
 
-Status: draft. **Call for a roll is built**: the engine's `save` action and the DM's `adv` option (#676), and the DM's "Ask for a roll" dialog in the client (`packages/client/askroll.js`, #1226). **Choices after a roll is designed here (#2257)**; of it only the set-aside rule (Q6, #2266) is built. Stages P1 to P5 are at the end; the owner's decisions are just below, each with the default the stages build unless he says otherwise.
+Status: draft. **Call for a roll is built**: the engine's `save` action and the DM's `adv` option (#676), and the DM's "Ask for a roll" dialog in the client (`packages/client/askroll.js`, #1226). **Choices after a roll is designed here (#2257)**; of it the set-aside rule (Q6, #2266) and stage P1, the one question at a roll (#2314, build notes below), are built. Stages P1 to P5 are at the end; the owner's decisions are just below, each with the default the stages build unless he says otherwise.
 
 ## Decisions for the owner (choices after a roll)
 
@@ -167,6 +167,18 @@ Each is one pull request with its tests. "Model" is the size of model the job ne
 | P3 | The clock for every question put to a player: the `askWait` setting, `react` with `lapse` from the host, the time left on the card. | `packages/server/src/diceclock.js`, `packages/server/src/tables.js`, `packages/server/README.md`, `packages/server/test/`; `packages/rules/src/engine.js`, `engine/dm.js`, `view-fields.js`; `packages/client/reactionprompt.js` | large |
 | P4 | The roller's choices that are `manual` today: Stroke of Luck, Tactical Mind, Peerless Skill on checks, Dark One's Own Luck, Seeking Spell, Empowered Spell, and the Bardic die on a check. | `packages/rules/src/content/schema.js`, `content/reader.js`, `content/srd52/classes/{rogue,fighter,bard,warlock,sorcerer}.js`, `engine/rolls.js`, `engine/resolve.js`, `engine/casting.js`, `modifiers.js`; tests | large |
 | P5 | Another creature's roll: the `rolled` trigger, Cutting Words, Boon of Fate, with a `twin()` for a roller the party does not know of. | `packages/rules/src/content/schema.js`, `content/srd52/classes/bard.js`, `content/srd52/feats.js`, `reactions.js`, `engine/rolls.js`, `engine/resolve.js`, `view-events.js`; `packages/server/test/twin-worlds.test.js` | large |
+
+### Build notes: P1 (#2314)
+
+What was settled while building the one question at a roll. Gaps are DEBT T531.
+
+- **Where it lives.** `inspireReroll` and `rescue` (engine/rolls.js) keep their signatures, because the attack roll calls them from `resolve.js` and `hitspells.js`; `savingThrow` runs the card itself. The first card of an attack roll (Heroic Inspiration with the die) tells `rescue` what was settled, for the same creature with no die drawn since.
+- **Instructions.** A `reroll` feature: `never`, `always`, `ask`; `never` for the DM's creatures, `ask` for a player's (`dfltPlayer`). `bardic-die`: `never`, `always`, `ask`; `always` for the DM's creatures (what the engine did), `ask` for a player's. It is listed while the creature holds a die: `reactionsOf(e, s)` reads the game's effects, and inside an action the game it runs on (`RUN.s`).
+- **The card.** `{ trigger: 'reroll', roll, rolled, total, failed: true, options }`. No `dc` is sent in P1. An option's `name` says what it does and costs ("Reroll with Indomitable (+9): spends 1 of 1"). Heroic Inspiration is on the first card; after a reroll that still fails the card comes again without the one taken; the die is added once and closes the card; "let it stand" closes it and nothing set to `ask` is used. What is set to `always` then acts as before.
+- **`ask` does not weigh.** The die is rolled if taken, even where it cannot reach the number. `always` weighs, as before.
+- **Who is asked.** A creature a player runs, and a party character nobody has claimed (the DM answers). Any other creature of the DM's set to `ask`, a creature set aside, and a roll that cannot stop: a `manual` note for the DM alone, and the roll stands.
+- **A secret save (Q4).** The DM's `save` with `secret`: the first card is shown on every roll, with no `failed`. On a roll that had passed, Heroic Inspiration rerolls its d20; anything else taken is not spent.
+- **Existing test changed.** `called-save.test.js`, "a real rescue under a secret save is hushed": Pat's fighter sets `bardic-die` to `always`, since a player's die is now asked for.
 
 P1 comes first; P2 and P3 need only P1; P4 and P5 need P1 and show on P2's card with no client change, because an option is drawn from its `name`.
 

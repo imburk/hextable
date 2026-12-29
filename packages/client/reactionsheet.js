@@ -26,7 +26,8 @@ const setFor = (S, e) => e.reactions ?? S.reactions?.[e.id] ?? {};
 export function reactionRows(S, e) {
   const set = setFor(S, e), at = { ...e, reactions: set };
   // A default that depends on who runs the creature (Investment of the Chain Master: `ask` for a player's) is worked out from the view.
-  return reactionsOf(e).map((r) => ({ ...r, now: instruction(at, r, S), dflt: defaultOf(r, S, e) }));
+  // The view is handed over for what only it can say: the Bardic die a creature holds is a lasting effect (rules reactions.js `holdsDie`; docs/specs/prompts.md, stage P1).
+  return reactionsOf(e, S).map((r) => ({ ...r, now: instruction(at, r, S), dflt: defaultOf(r, S, e) }));
 }
 
 // The choices after a hit (Divine Smite; rules hitchoices.js): the DM is sent them on the creature as `hitChoices`, a player inside `S.reactions` with the reactions.
