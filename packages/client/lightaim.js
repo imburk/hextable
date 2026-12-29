@@ -21,6 +21,14 @@ export function lightable(o, step = null) {
 // The objects `e` could put `sp`'s light on: [{ id, name, state, feet, near, hexes }], nearest first (objectaim.js `objectsFor`'s shape).
 export const lightObjects = (S, e, sp) => (isLightAim(sp) && e?.pos ? objectsWhere(S, e, rangeAt(sp.def, e.level), (o) => lightable(o, lightStep(sp))) : []);
 
+// Darkness and Daylight (`terrain.onObject`, #2295): cast at a point as before, or on a loose object of any size, which the area then goes with. POINT: no `object` is sent.
+export const POINT = 'point';
+export const spotObjects = (S, e, sp) => (sp?.def?.terrain?.onObject === true && e?.pos ? objectsWhere(S, e, rangeAt(sp.def, e.level), (o) => lightable(o, { anyObject: true })) : []);
+export const spotOptions = (offers, chosen) => {
+  const on = offers.some((o) => o.id === chosen) ? chosen : POINT;
+  return [{ value: POINT, label: 'At a point on the map', sub: 'Tap the place', on: on === POINT, why: '' }, ...offers.map((o) => ({ value: o.id, label: `On the ${o.name.toLowerCase()}`, sub: `${o.state}, ${o.feet} ft`, on: o.id === on, why: '' }))];
+};
+
 // The tap on the map or the list: an object that is offered, else yourself.
 export const lightPick = (offers, chosen) => (offers.some((o) => o.id === chosen) ? chosen : SELF);
 

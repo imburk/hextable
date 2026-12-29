@@ -4606,3 +4606,11 @@ SRD 5.2.1: up to five creatures gain the benefits of a Short Rest and regain 2d8
 ## Build notes: #2295, Blur
 
 - **`unsensed: true`** on the Disadvantage on `attack.received`: skipped for an attacker that perceives the creature with Blindsight (in range, no Total Cover) or Truesight (in range and in sight) (`modifiers.js` `perceivesTruly`). Blur is `auto`.
+
+## Build notes: #2295, Darkness and Daylight on an object
+
+SRD 5.2.1: the spell may be cast on an object that isn't being worn or carried; the area is then an Emanation from it; covering the object with something opaque blocks it.
+
+- **`terrain.onObject: true`:** `cast` may name `object` (no point). Judged by `aimObject`, before anything is spent; a held thing, a glyph and a portal are refused. The sphere is laid out round the object's space (a thing of several spaces is judged from the one it is at), and `fx.terrain` keeps `object`, `map` and `emanates`, so world.js `litFollow` lays it out again where the object goes and ends the spell with the object.
+- **Client:** with a loose object in reach the sheet asks where (`lightaim.js` `spotObjects`).
+- **The DM's:** covering the object (there is no cover on a map object). Darkness's ending of lower-level light spells is still the DM's, and so is a Darkness carried into a Daylight after the cast.
