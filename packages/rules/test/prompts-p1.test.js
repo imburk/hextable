@@ -209,3 +209,19 @@ test("`always` and `never` keep what they did: Indomitable where the new roll co
   }
   assert.equal(turned, 2);
 });
+
+test("a secret save (Q4): the card on every roll, pass or fail, with no `failed`; taken on a roll that had passed, nothing is spent", () => {
+  let passed = 0, failed = 0;
+  for (let seed = 1; seed < 40 && !(passed && failed); seed++) {
+    const s = field({ die: true, seed });
+    const r = ok(apply(s, { type: "save", who: "hero", ability: "wis", dc: 10, secret: true }, DM));
+    assert.deepEqual(r.events.map((x) => x.type), ["reactionAsked"], "asked whatever the roll");
+    const q = viewPrompt(s, PAT);
+    assert.equal(q.failed, undefined); assert.equal(q.dc, undefined);
+    assert.deepEqual(q.options.map((o) => o.reaction), ["indomitable", BARDIC_DIE]);
+    const a = ok(answer(s, "indomitable")), sv = saveOf(a);
+    if (sv.reroll) { failed++; assert.equal(s.entities.hero.uses.indomitable, 0); if (s.pending) ok(answer(s, null)); }
+    else { passed++; assert.equal(sv.success, true); assert.equal(s.entities.hero.uses.indomitable, 1, "it had passed: not spent"); assert.equal(s.pending, undefined); }
+  }
+  assert.ok(passed && failed, "both a save that passed and one that failed were seen");
+});

@@ -16,7 +16,7 @@ import { BARDIC_DIE, canReact, DIE_ROW, INSPIRATION, instruction, reactionsOf, R
 import { bounded, breathOf, conditionDef, conditionName, conditionPhrase, finds, gathering, countsFor, healBarred, healsMax, immuneTo, incapacitated, lendCounted, modifiers, realState, speedOf, untrainedGear, wardName } from '../modifiers.js';
 import { derive, spellWindow } from '../derive.js';
 import { WATER } from '../tides.js';
-import { ask, askDM, castAbilOf, contingent, heroOfNobody, ownerOf, current, dying, fail, hostile, inFight, living, mod, notAsked, resistLeft, rollDice, rolledOf, rollFor, setAside, tagged, up } from './shared.js';
+import { ask, askDM, castAbilOf, contingent, heroOfNobody, ownerOf, RUN, current, dying, fail, hostile, inFight, living, mod, notAsked, resistLeft, rollDice, rolledOf, rollFor, setAside, tagged, up } from './shared.js';
 import { baked, weaponKey } from '../imbue.js';
 import { srcOf } from '../homebrew.js';
 import { inHand } from '../weapons.js';
@@ -270,8 +270,9 @@ function unasked(s, e, ev, kind, names) {
   ev.push({ type: 'manual', actor: e.id, name: names[0], partial: true, text: `${e.name} failed ${ROLL_WORDS[kind] ?? 'a roll'} and could use ${list}; its instruction is to ask, but ${why}. The roll stands; if it is used, the DM applies it by hand and takes off what it costs.` });
 }
 // The card with no Heroic Inspiration on it: the options left to the roller of a failed roll. Returns the option taken, null (let it stand) or undefined (nobody could be asked: the DM is told).
-function rollCard(s, e, ev, q, options) {
-  const full = { trigger: 'reroll', ...q, failed: true };
+// `secret` (Q4): a roll whose result the player is not told; the card does not say that it failed.
+function rollCard(s, e, ev, q, options, secret = false) {
+  const full = { trigger: 'reroll', ...q, ...(secret ? {} : { failed: true }) };
   const a = notAsked(s, e, full.trigger) ? null : ask(s, e, full, options);
   if (!a) { unasked(s, e, ev, q.roll, options.map((o) => (o.reaction === BARDIC_DIE ? 'its Bardic Inspiration die' : s.entities[e.id]?.feats?.find((f) => f.id === o.reaction)?.name ?? o.reaction))); return undefined; }
   return a.take ?? null;
@@ -304,8 +305,8 @@ function inspireCard(s, e, ev, { kind, r, mode, total, fails, could = true, luck
   if (how === 'ask') {
     const said = pair ? [' (the check\'s own d20)', ` (the second d20, for ${pair.why.join(', ')}: it counts to find the marked creature)`] : ['', ''];
     const options = two ? [0, 1].map((i) => ({ reaction: `${INSPIRATION}:${i}`, name: `Reroll the ${r[i]}${said[i]}` })) : [{ reaction: INSPIRATION, name: `Reroll the ${r[0]}` }];
-    if (fails && !any) options.push(...more);
-    if (more.length && fails && !any) for (const x of options) if (x.reaction.startsWith(INSPIRATION)) x.name = `${x.name} with Heroic Inspiration`;
+    options.push(...more);
+    if (more.length) for (const x of options) if (x.reaction.startsWith(INSPIRATION)) x.name = `${x.name} with Heroic Inspiration`;
     const q = { trigger: 'reroll', roll: kind, rolled: counted, total, ...(more.length && fails && !any ? { failed: true } : {}), ...(hush ? { hush: true } : {}) };
     const a = notAsked(s, e, q.trigger) ? null : ownerOf(s, e) ? ask(s, e, q, options) : askDM(s, e, q, options);      // set aside: not even the DM is asked (`askDM` itself is left as it is for Legendary Resistance)
     if (!a) {
@@ -1410,8 +1411,11 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
   // first card only ("immediately after rolling"); a reroll makes a new roll, and if that still fails and something is left the card comes again without the one taken; the die is
   // added once and is the card's last word. A card let stand closes it: nothing set to `ask` is used. Then what is set to `always` acts as it always did, where it could turn the
   // failure: a `reroll` feature, then the die. Paid in the run that reads the answer; a declined question spends nothing.
+  // A secret save (Q4; the DM's `save` with `secret`, read from the action that runs: this call is handed nothing of it): the first card is shown on every roll, pass or fail, with no
+  // `failed`, so that it tells nothing. On a roll that had passed, Heroic Inspiration rerolls its d20 as it may any die, and anything else taken is not spent.
+  const secret = !!ev && !extra && RUN?.action?.type === 'save' && RUN.action.secret === true;
   let again = null, faces = d20Faces(r1, r2, r), lift = null, dieDone;
-  if (ev && total < dc) {
+  if (ev && (total < dc || secret)) {
     const mine = reactionsOf(t, s), can = carded(s, t), spent = new Set();
     const howOf = (f) => instruction(t, mine.find((y) => y.id === f.id), s);
     const feats = () => (t.feats ?? []).filter((x) => x.reroll && !spent.has(x.id) && (t.uses?.[x.reroll.cost] ?? 0) > 0);
@@ -1425,18 +1429,19 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
     };
     if (lost) for (const x of t.feats ?? []) if (x.reroll) turns(20 + base + m.add + more.total + (x.reroll.add ?? 0));
     const dieHow = instruction(t, DIE_ROW, s);
-    for (let first = true; total < dc; first = false) {
+    for (let first = true; total < dc || (secret && first); first = false) {
       const asks = feats().filter((f) => howOf(f) === 'ask'), x = dieHow === 'ask' ? dieHeld(s, t, 'save') : null;
       if (!can && (asks.length || x)) { if (first) unasked(s, t, ev, 'save', [...asks.map((f) => f.name), ...(x ? ['its Bardic Inspiration die'] : [])]); if (x) dieDone = false; }
       const opts = can ? [...asks.map((f) => rerollOption(t, f)), ...(x ? [dieOption(x)] : [])] : [];
       let take = null;
       // Heroic Inspiration (#1312): the d20 rerolled at once, before Indomitable or a die added to it. The new d20 stands.
-      const h = first && t.inspired ? (turns(20 + base + m.add + more.total), inspireCard(s, t, ev, { kind: 'save', r: [r1, r2], mode, total, fails: true, could: 20 + base + m.add + more.total >= dc, luck, more: opts })) : null;
+      const h = first && t.inspired ? (turns(20 + base + m.add + more.total), inspireCard(s, t, ev, { kind: 'save', r: [r1, r2], mode, total, fails: total < dc, could: 20 + base + m.add + more.total >= dc, luck, more: opts, any: secret })) : null;
       if (h?.r) { [r1, r2] = h.r; r = pick(); total = r + base + m.add + more.total; faces = d20Faces(r1, r2, r); turns(total); continue; }
       if (h?.took) take = h.took;
       else if (h?.declined || h?.stuck) { if (x) dieDone = false; break; }
       else if (!opts.length) break;
-      else take = rollCard(s, t, ev, { roll: 'save', rolled: again ? again.n : r, total }, opts);
+      else take = rollCard(s, t, ev, { roll: 'save', rolled: again ? again.n : r, total }, opts, secret);
+      if (total >= dc) break;      // a secret save that had passed: what was taken is for a failure, and is not spent
       const f = asks.find((y) => y.id === take);
       if (f) { rerollWith(f); continue; }
       if (x) dieDone = take === BARDIC_DIE;      // the die, taken or let stand, is settled: `rescue` asks nothing more

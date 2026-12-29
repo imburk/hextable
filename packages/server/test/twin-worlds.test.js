@@ -8254,3 +8254,51 @@ const unseenSpells = (kind) => {
 };
 test("spells (twin): the window, changes and correction of a character the party does not know of are sent to the players the same as none", () => { unseenSpells("alive"); });
 test("spells (twin): the same of one that died after the rest", () => { unseenSpells("dead"); });
+
+// ---- the one question at a roll (docs/specs/prompts.md, "What each viewer is sent", point 3; stage P1, #2314) ----
+// Whether a question is asked must not hang on anything hidden. Pat's fighter has Indomitable, a player's creature, so its failed save asks Pat. In the hidden world a
+// fighter the party does not know of (it stands unseen in both) fails the same called save with Indomitable and a Bardic die (given by a bard the party does not know of either): set to `ask` it is the
+// DM's creature, so nothing waits and the DM alone is told; left at the DM's defaults nothing is asked either. Pat is asked once in both worlds, about the fighter's own roll, and
+// every player is sent the same bytes. (A dead creature refuses a called save for everyone named, so there is no dead or gone case of a roll.)
+const unseenRoller = (how) => {
+  let noted = 0, asked = 0;
+  const sheet = (name, level) => ({ name, class: "fighter", level, subclass: "champion", abilities: { str: 16, dex: 14, con: 14, int: 10, wis: 8, cha: 8 }, skills: ["athletics", "perception"],
+    choices: { "fighting-style": "defense", "additional-fighting-style": "archery" }, armour: "chain-mail", weapons: ["longsword", "longbow"] });
+  const bard = { name: "Whisper", class: "bard", level: 8, subclass: "lore", abilities: { str: 10, dex: 14, con: 12, int: 10, wis: 10, cha: 18 },
+    skills: ["performance", "persuasion", "insight", "history", "arcana", "deception"], expertise: ["performance", "persuasion"], weapons: ["dagger"], spells: ["vicious-mockery"] };
+  twin({
+    setup(w) {
+      w.state.entities.fighter.owner = w.ids.Pat;
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      w.must({ type: "setSheet", actor: "fighter", sheet: sheet(w.state.entities.fighter.name, 9) });
+      assert.ok(w.state.entities.fighter.feats.some((f) => f.reroll), "Pat's fighter has Indomitable");
+      // Both worlds hold the two unseen creatures (a sheet's arrival is told to the table, so they are made before anyone looks, as the unseen caster above is); what differs is the unseen roll and its choices.
+      w.must({ type: "setSheet", sheet: sheet("Ghost", 9) });
+      w.must({ type: "setSheet", sheet: bard });
+      for (const n of ["Ghost", "Whisper"]) Object.assign(byName(w, n), { side: "foe", hidden: true });
+    },
+    steps: [
+      { by: "dm", act: (w) => ({ type: "save", who: ["fighter", ...(w.variant === "hidden" ? [byName(w, "Ghost").id] : [])], ability: "wis", dc: 30 }) },
+      (w) => { assert.equal(w.state.pending?.ask.reactor, "fighter"); assert.equal(w.state.pending.ask.trigger, "reroll"); assert.deepEqual(w.state.pending.ask.options.map((o) => o.reaction), ["indomitable"]); asked++; },
+      { by: "Pat", act: (w) => ({ type: "react", prompt: w.state.pending.n, take: "indomitable" }) },
+      (w) => {
+        assert.equal(w.state.pending, undefined, "nothing waits after Pat's answer, in either world");
+        if (w.variant === "hidden") {
+          const g = byName(w, "Ghost"), told = w.raw.dm.map((m) => JSON.stringify(m)).join("\n");
+          assert.ok(unknown(w.state, g), "the party does not know of it");
+          assert.equal(g.uses.indomitable, 1, "its Indomitable was not used");
+          if (how === "ask") { assert.match(told, /Ghost failed a saving throw and could use Indomitable or its Bardic Inspiration die; its instruction is to ask, but it is the DM's creature/); noted++; }
+        }
+        w.state.rng = 4242;      // the unseen save drew dice of its own: the same dice from here on in both worlds
+      },
+      { by: "Pat", act: { type: "check", actor: "fighter", skill: "perception" }, allowError: true },
+    ],
+  }, (w) => {
+    w.must({ type: "feature", actor: byName(w, "Whisper").id, feature: "bardic-inspiration", target: byName(w, "Ghost").id });
+    if (how === "ask") w.must({ type: "reactions", actor: byName(w, "Ghost").id, set: { indomitable: "ask", "bardic-die": "ask" } });
+  });
+  assert.equal(asked, 2, "Pat was asked in both worlds");
+  if (how === "ask") assert.equal(noted, 1, "the hidden case happened: the DM was told of the unseen fighter's choices");
+};
+test("the question at a roll (twin): an unseen creature set to ask about its own failed save asks nobody, and Pat is asked the same about the fighter's", () => { unseenRoller("ask"); });
+test("the question at a roll (twin): the same with the unseen creature at the DM's defaults", () => { unseenRoller("default"); });
