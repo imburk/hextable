@@ -194,3 +194,37 @@ test("Chromatic Orb: a creature the party does not know of is never offered", ()
   }
   assert.fail("no seed found");
 });
+
+test("Chromatic Orb: a player is offered a shaped foe by the Beast's name; the DM by its own", () => {
+  const named = (claim) => {
+    for (let seed = 1; seed < 200; seed++) {
+      const s = alone(seed), a = spawn(s, -9, 0), b = spawn(s, -7, 0);
+      a.ac = b.ac = 1; b.name = "Nazra the Druid"; b.form = { name: "Wolf" };
+      if (claim) Object.assign(s.entities.wizard, { owner: "u1", ownerName: "Ann" });
+      fight(s); turnOf(s, "wizard");
+      ok(apply(s, { type: "cast", actor: "wizard", spell: "chromatic-orb", target: a.id, choice: "fire" }, DM));
+      if (s.pending) return s.pending.ask.options.map((o) => o.name);
+    }
+    return assert.fail("no seed found");
+  };
+  assert.deepEqual(named(true), ["Wolf"]);
+  assert.deepEqual(named(false), ["Nazra the Druid"]);
+});
+
+test("Chromatic Orb: the leap makes the caster save against the new creature's Sanctuary, and a failure loses it", () => {
+  for (let seed = 1; seed < 300; seed++) {
+    const s = alone(seed), a = spawn(s, -9, 0), b = spawn(s, -7, 0);
+    a.ac = b.ac = 1;
+    s.entities.wizard.abil.wis = 1;
+    fight(s); turnOf(s, "wizard");
+    s.effects.push({ id: "fxw", name: "Sanctuary", spell: "sanctuary", source: b.id, conc: false, lasts: "1 minute", until: null, parts: [{ target: b.id, ward: { save: "wis", dc: 30 } }] });
+    ok(apply(s, { type: "cast", actor: "wizard", spell: "chromatic-orb", target: a.id, choice: "fire" }, DM));
+    if (!s.pending) continue;
+    const r = ok(apply(s, { type: "react", prompt: s.pending.n, take: b.id }, DM));
+    assert.ok(r.events.some((e) => e.type === "save" && e.id === "wizard" && e.against === "Sanctuary"), "the ward is asked");
+    assert.ok(!r.events.some((e) => (e.type === "attack" || e.type === "damage") && e.target === b.id), "the attack is lost");
+    assert.equal(s.entities[b.id].hp, 300);
+    return;
+  }
+  assert.fail("no seed found");
+});

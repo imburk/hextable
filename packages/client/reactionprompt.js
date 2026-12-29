@@ -256,10 +256,10 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
 
   // Chromatic Orb's leap (#2295; `trigger: 'leap'`): the caster's choice of the next target, not a reaction, and it must be one of them, so there is no button to decline.
   function leapCard(q, who, dm) {
-    const spell = (q.spell && SPELLS[q.spell]?.name) || 'The spell';
+    const spell = (q.spell && SPELLS[q.spell]?.name) || 'The spell', from = q.target !== undefined && nameOf(q.target);      // sent only where the asker knows of it
     const opts = q.options.map((o) => `<button type="button" class="rp-take" data-take="${esc(o.reaction)}"${sent ? ' disabled' : ''}>${esc(o.name)}</button>`).join('');
     return sheet('rp-light', `<h2 id="rp-title">${dm ? `${esc(who)}: where does it leap?` : 'Where does it leap?'}</h2>
-      <p id="rp-why" class="rp-why">${esc(`${dm ? `${who}'s ${spell}` : spell} leaps: two or more of its damage dice matched. Choose the next creature.`)}</p>
+      <p id="rp-why" class="rp-why">${esc(`${dm ? `${who}'s ${spell}` : spell} leaps${from ? ` from ${from}` : ''}: two or more of its damage dice matched. Choose the next creature.`)}</p>
       <p class="note">It costs no action and no Reaction. The new creature gets its own attack roll and damage.</p>
       ${dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : ''}`, opts, '');
   }
