@@ -385,13 +385,15 @@ export function copyBlock(e, o, ui, act) {
     }
     out.push(el('button', { type: 'button', id: 'cs-copy-open', 'aria-expanded': String(!!ui.open), text: 'Copy a spell into the book', onclick: () => { ui.open = !ui.open; draw(); node.querySelector('#cs-copy-open').focus({ preventScroll: true }); } }));
     if (ui.open) {
-      const found = Object.values(CONTENT.spells).filter((s) => copyProblem(e.sheet, s.id) === null).sort(byName);
+      // #2302: the spells the Wizard holds a Spell Scroll of are marked and come first.
+      const held = new Set((e.sheet.items ?? []).filter((x) => x.item === 'spell-scroll').map((x) => x.spell));
+      const found = Object.values(CONTENT.spells).filter((s) => copyProblem(e.sheet, s.id) === null).sort((a, b) => held.has(b.id) - held.has(a.id) || byName(a, b));
       const id = found.some((s) => s.id === ui.spell) ? ui.spell : '';
-      const scroll = ui.scroll ?? (e.sheet.items ?? []).some((x) => x.item === 'spell-scroll' && x.spell === id);
+      const scroll = ui.scroll ?? held.has(id);
       const short = !!id && !(o.dm && ui.free) && purseCp(e.coins) < copyCost(id).gp * 100;
       const why = o.fight ? 'Not in the middle of a fight.' : short ? `Not enough gold: ${e.name} has ${formatCoins(e.coins ?? {})}; this costs ${copyCost(id).gp} GP.` : '';
       const select = el('select', { id: 'cs-copy-spell', 'aria-label': 'The spell to copy', onchange: () => { ui.spell = select.value; delete ui.scroll; draw(); node.querySelector('#cs-copy-spell').focus({ preventScroll: true }); } },
-        el('option', { value: '', text: 'Choose a spell you have found' }), ...found.map((s) => el('option', { value: s.id, text: `${s.name} (lvl ${s.level}): ${hoursGold(s.id)}` })));
+        el('option', { value: '', text: 'Choose a spell you have found' }), ...found.map((s) => el('option', { value: s.id, text: `${s.name} (lvl ${s.level}): ${hoursGold(s.id)}${held.has(s.id) ? ' · Spell Scroll held' : ''}` })));
       select.value = id;
       out.push(el('p', { class: 'rule', text: `2 hours and 50 GP for each level of the spell. ${e.name} has ${formatCoins(e.coins ?? {})}.` }), select,
         tick('cs-copy-scroll', 'From a Spell Scroll: an Arcana check, and the scroll is destroyed', scroll, (v) => { ui.scroll = v; }));
