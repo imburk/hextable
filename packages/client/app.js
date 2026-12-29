@@ -2562,7 +2562,9 @@ function refresh() {
         } else {
           const ids = aimableIn(S, spellTargets(e, sp)); tapLit = true;       // #1939
           { const far = rangeAt(sp.def, e.level); if (Number.isFinite(far) && far > 5 && !mode.again && !hl.range) hl.range = reachEdge(S, e, far); }       // #1750: the reach, drawn before a target is chosen
-          if (!sp.harmful) hl.allies = ids.filter((id) => !hostile(S.entities[id], e));
+          // A save that one being fought succeeds on (Enthrall, #2295) is for anyone not yet fought, the other side above all: every valid target but the caster is lit.
+          if (sp.def.effects.some((st) => st.succeedIf)) hl.targets = ids.filter((id) => id !== e.id);
+          else if (!sp.harmful) hl.allies = ids.filter((id) => !hostile(S.entities[id], e));
           else hl.targets = ids.filter((id) => hostile(S.entities[id], e));
           // Several targets (Magic Missile's darts, Bless): each tap adds one until there are enough, or Cast.
           const most = spellMost(e, sp), picked = mode.picked ?? [];

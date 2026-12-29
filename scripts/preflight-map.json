@@ -1,6 +1,17 @@
 [
   {
     "when": [
+      "packages/client/lightaim.js"
+    ],
+    "tests": [
+      "packages/client/test/lightaim.test.js",
+      "packages/rules/test/light-object.test.js"
+    ],
+    "smoke": [],
+    "why": "#2295: the client offers the objects the engine's `lightObject` would light (size by the step: `anyObject`)"
+  },
+  {
+    "when": [
       "packages/rules/src/engine/characters.js",
       "packages/rules/src/engine/features.js",
       "packages/rules/src/engine/rests.js",

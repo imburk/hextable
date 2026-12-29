@@ -1579,12 +1579,13 @@ export function restedBySpell(s, e, name, ev) {
   if (e.hp <= 0) return;
   shortRestBenefits(s, e, ev);
   ev.push({ type: 'note', id: e.id, text: `${e.name} gains the benefits of a Short Rest` });
-  if (!s.encounter) {
+  // The party's alone: the open rest is sent to players, so another side's creature in it (even with its id left out) would tell them of one they may not know of. Its Hit Point Dice are the DM's.
+  if (!s.encounter && e.side === 'party') {
     s.restOpen = { ids: [...new Set([...(s.restOpen?.ids ?? []), e.id])] };
     if (e.kind === 'pc' && e.sheet && spellWindow(e.sheet, 'short')) e.respell = { after: 'short', used: {} };
   }
   const own = (e.feats ?? []).filter((f) => (f.recover || f.restore) && (e.uses?.[f.id] ?? 0) > 0).map((f) => f.name);
-  const dice = s.encounter && (e.hd ?? 0) > 0 ? ['its Hit Point Dice (none can be spent in a fight)'] : [];
+  const dice = (s.encounter || e.side !== 'party') && (e.hd ?? 0) > 0 ? [`its Hit Point Dice${s.encounter ? ' (none can be spent in a fight)' : ''}`] : [];
   if (own.length || dice.length) ev.push({ type: 'manual', actor: e.id, name, partial: true, text: `${name}: the engine leaves to the DM ${[...own, ...dice].join(' and ')} for ${e.name}.` });
 }
 

@@ -1344,7 +1344,7 @@ function saveSentence({ st, at, depth, Who, say }) {
     if (un.length) this.dm(`Deciding Advantage on the save of step ${at}.`);
   }
   // `succeedIf` (#2295, Enthrall): no die is rolled where every tag holds.
-  if (Array.isArray(st.succeedIf)) this.line(`It succeeds without rolling if ${list(st.succeedIf.filter((t) => typeof t === 'string' && Object.hasOwn(TAG_WORDS, t)).map((t) => TAG_WORDS[t]))}, and a spell with such a save starts no fight.`, depth);
+  if (Array.isArray(st.succeedIf)) this.line(`It succeeds without rolling if ${list(st.succeedIf.filter((t) => typeof t === 'string' && Object.hasOwn(TAG_WORDS, t)).map((t) => TAG_WORDS[t]))}${st.succeedIf.includes('target.fought') ? ', and a spell with such a save starts no fight' : ''}.`, depth);
   // `types`: what the target's creature type does to this save (engine: effects.js, the save step).
   if (st.types && typeof st.types === 'object' && !Array.isArray(st.types)) {
     const BY = { advantage: 'has Advantage on the save', disadvantage: 'has Disadvantage on the save', fail: 'automatically fails the save', succeed: 'automatically succeeds on the save' };
@@ -1518,7 +1518,7 @@ export const STEP_SENTENCES = {
     }
     const end = hold || st.whileCond !== undefined ? null : prone ? 'It ends when the creature stands up, as Prone always does.' : this.ending(st, at, 'condition');
     if (end) this.line(end, depth + 1);
-    if (st.condition === 'prone' && this.fx) this.line('The creature can also stand up out of it, as from any Prone.', depth + 1);
+    if (st.condition === 'prone' && this.fx && st.noStand !== true) this.line('The creature can also stand up out of it, as from any Prone.', depth + 1);
     // A map object's or a creature's action's condition that times out (`ends.after`, #1577, #1610) is ended by the engine, by the clock: nothing is left to the DM.
     if (!this.fx && !prone && !hold && !((this.obj || this.mon) && isObj(st.ends) && st.ends.after !== undefined)) this.dm(`Removing the ${cond(st.condition)} condition that step ${at} puts on.`);
     if (CONTENT.conditions[st.condition]?.also) this.line(`The engine applies part of what ${cond(st.condition)} does; the DM applies the rest.`, depth + 1);
