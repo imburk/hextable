@@ -95,3 +95,17 @@ test("the map in play made a place: the pin the DM led to it is in nothing a pla
   const said = JSON.stringify(res.hidden.raw.Sam);
   assert.ok(said.includes("The valley") && !said.includes("CANARY"), "told of the place they are in, and not of the pin");
 });
+
+// #2318: a place made at the table is renamed, or removed with its map, unknown to the players: nothing they are sent says so.
+for (const state of ["renamed", "removed"]) {
+  test(`a place made at the table and ${state} changes nothing a player is sent (twin)`, () => {
+    let left = null;
+    const all = [hall("CANARY hall", cave), edit({ op: "pin", do: "add", node: "port", at: [600, 900], name: "CANARY door", to: "canary-hall" }),
+      state === "renamed" ? edit({ op: "node", do: "change", node: "canary-hall", name: "CANARY cellar" }) : edit({ op: "node", do: "remove", node: "canary-hall" })];
+    const res = twin({ ...base, steps: [jump("Pat", "p-tavern"), { by: "Sam", act: edit({ op: "node", do: "remove", node: "canary-hall" }), allowError: true }, { by: "dm", act: same }] },
+      { hide: (w) => { for (const a of all) w.must(a); left = JSON.stringify(w.state.world); }, plain: (w) => { for (const _ of all) w.must(same); } });
+    assert.equal(left.includes("CANARY cellar"), state === "renamed", "the hidden case happened");
+    assert.equal(left.includes('"canary-hall":'), state === "renamed");
+    for (const r of [res.plain, res.hidden]) for (const who of ["Pat", "Sam"]) assert.ok(!/CANARY|canary-hall/i.test(JSON.stringify(r.raw[who].filter((m) => m.t !== "error"))));
+  });
+}

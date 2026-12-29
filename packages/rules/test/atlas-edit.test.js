@@ -165,9 +165,9 @@ test("the world file written from the pack and the index gives a fresh table the
   assert.deepEqual(bare(s2.world), bare(s.world));
   // And into the table it came from: what was drawn is the pack's from now on, once.
   ok(apply(s, { type: "worldIndex", index }, DM)); assert.deepEqual(bare(s.world), bare(s2.world)); assert.ok(!/"(added|edited)"/.test(json(s.world)));
-  // What cannot go in is said: a battle map made at the table, and the picture of a map that is not there.
+  // A battle map made at the table goes in with its map; what cannot go in is said: the picture of a map that is not there.
   ok(apply(s, { type: "nodeAdd", node: { name: "The mill", kind: "map", parent: "port" }, map: structuredClone(w.record.data.maps["tavern-map"]) }, DM)); did(s, { op: "pin", do: "change", node: "port", pin: "the-square", to: "the-mill" });
-  const more = ok(worldFile(s, { data: storedWorld(again.pack, { ...IDS, "picture-1": NEW }), assets: { a1: { id: IDS.a1 }, a2: { id: IDS.a2 }, "picture-1": { id: NEW } } }, FILES)); assert.match(more.left.join(" "), /The mill is a battle map made at this table/);
+  const more = ok(worldFile(s, { data: storedWorld(again.pack, { ...IDS, "picture-1": NEW }), assets: { a1: { id: IDS.a1 }, a2: { id: IDS.a2 }, "picture-1": { id: NEW } } }, FILES)); assert.deepEqual(more.left, []); assert.equal(more.pack.nodes.find((n) => n.id === "the-mill").map, "made-the-mill");
   const { [NEW]: _, ...few } = FILES; assert.deepEqual(worldFile(s, { data: storedWorld(again.pack, IDS), assets: {} }, few).problems.length, 1);
 });
 
@@ -265,8 +265,8 @@ test("a place made from a map and the pin that leads to it: players are told not
   h.undo(s); h.undo(s); assert.equal(json(s.world), world); assert.equal(s.parked?.["smugglers-hole"], undefined);
   h.redo(s); h.redo(s);
   const file = ok(worldFile(s, w.record, FILES));
-  assert.deepEqual(file.left, ["Smugglers' hole is a battle map made at this table, not the pack's, and is left out."]);
-  assert.equal(file.pack.nodes.find((n) => n.id === "port").pins.find((p) => p.id === "the-square").to, undefined);
+  assert.deepEqual(file.left, []);
+  assert.equal(file.pack.nodes.find((n) => n.id === "port").pins.find((p) => p.id === "the-square").to, "smugglers-hole");
   ok(apply(s, { type: "jump", pin: "the-square", minutes: 0 }, DM));
   ok(apply(s, { type: "enter", pin: "the-square" }, DM));
   assert.deepEqual([s.place, s.map.name], ["smugglers-hole", "Back room"]);
@@ -287,4 +287,54 @@ test("the map in play made a place from a pin: the party is shown there, and lea
   ok(apply(s, { type: "leave" }, DM));
   assert.equal(s.parked["the-valley"].map.name, name);
   assert.ok(PARTY.every((id) => pinOf(s, id) === "the-square"));
+});
+
+// #2318 (DEBT T510): a place made at the table is in the saved file with its map, and is renamed and removed in the editor.
+const MILL = (w) => ({ type: "nodeAdd", node: { name: "The mill", kind: "map", parent: "port" }, map: structuredClone(w.record.data.maps["tavern-map"]) });
+const withMill = () => { const t = table(); ok(apply(t.s, MILL(t.w), DM)); did(t.s, { op: "pin", do: "add", node: "port", at: [20, 20], name: "The mill", to: "the-mill" }); return t; };
+
+test("Save the atlas writes a place made at the table with its map as it is, less the party's memory; a fresh table and this one take the file", () => {
+  const { s, w } = withMill();
+  s.parked["the-mill"].map.seen = { tiles: {} };
+  ok(apply(s, { type: "nodeAdd", node: { name: "The yard", kind: "scene", parent: "port" } }, DM));
+  const file = ok(worldFile(s, w.record, FILES)); assert.deepEqual(file.left, []); assert.equal(file.made, undefined);
+  const node = file.pack.nodes.find((n) => n.id === "the-mill");
+  assert.deepEqual([node.map, file.pack.maps[node.map].seen, file.pack.nodes.find((n) => n.id === "port").pins.at(-1).to], ["made-the-mill", undefined, "the-mill"]);
+  const again = ok(loadWorld(json(file.pack))), data = storedWorld(again.pack, IDS), index = indexOf(data, again.hash), s2 = newGame(6);
+  ok(apply(s2, { type: "worldIndex", index }, DM));
+  ok(apply(s2, fillMap(s2, { type: "loadMap", node: "the-mill" }, data), DM)); assert.equal(s2.place, "the-mill");
+  // Into the table it came from: the place is the pack's from now on, and what is kept of it stays.
+  const kept = json(s.parked["the-mill"]);
+  ok(apply(s, { type: "worldIndex", index }, DM)); assert.equal(s.world.nodes["the-mill"].added, undefined); assert.equal(json(s.parked["the-mill"]), kept);
+});
+
+test("a made place too many for the file is left out with why, and the rest is saved", () => {
+  const { s, w } = withMill();
+  s.parked["the-mill"].map.name = "";
+  const file = ok(worldFile(s, w.record, FILES));
+  assert.match(file.left.join(" "), /The mill is a battle map made at this table that does not fit in the file, and is left out\./);
+  assert.equal(file.pack.nodes.some((n) => n.id === "the-mill"), false);
+});
+
+test("a place made at the table is renamed and removed; not with the table or a creature there, nor the pack's, and nothing of it goes to a player", () => {
+  const { s } = withMill(), before = json(playerView(s, PAT));
+  refused(s, { op: "node", do: "change", node: "the-mill", scale: "site" }, /Only the name/);
+  refused(s, { op: "node", do: "change", node: "the-mill", name: "" }, /needs a name/);
+  assert.equal(did(s, { op: "node", do: "change", node: "the-mill", name: " The old mill " }).text, "The mill was renamed The old mill");
+  assert.equal(json(playerView(s, PAT)), before);
+  refused(s, { op: "node", do: "remove", node: "keep" }, /.*/);
+  refused(s, { op: "node", do: "remove", node: "the-mill" }, /^Only the DM/, PAT);
+  ok(apply(s, { type: "loadMap", node: "the-mill" }, DM));
+  refused(s, { op: "node", do: "remove", node: "the-mill" }, /The table is at The old mill\./);
+  ok(apply(s, { type: "loadMap", node: "port", who: PARTY.filter((id) => id !== "rogue") }, DM));
+  refused(s, { op: "node", do: "remove", node: "the-mill" }, /is at The old mill\. Bring/);
+  const t = withMill().s, was = json(playerView(t, PAT));
+  assert.equal(did(t, { op: "node", do: "remove", node: "the-mill" }).text, "A place was removed: The mill (1 pin that led there leads nowhere now)");
+  assert.deepEqual([t.world.nodes["the-mill"], t.parked["the-mill"], pins(t).at(-1).to], [undefined, undefined, undefined]);
+  assert.equal(json(playerView(t, PAT)), was);
+  // One the players know: it leaves their atlas, and the pin to it stays.
+  const u = withMill().s; did(u, { op: "pin", do: "show", node: "port", pin: "the-mill" }); ok(apply(u, { type: "loadMap", node: "the-mill" }, DM)); ok(apply(u, { type: "loadMap", node: "port" }, DM));
+  assert.match(json(playerView(u, PAT).atlas), /The mill/);
+  did(u, { op: "node", do: "remove", node: "the-mill" });
+  assert.equal(Object.values(playerView(u, PAT).atlas.nodes).some((n) => n.name === "The mill"), false);
 });

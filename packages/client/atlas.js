@@ -352,14 +352,16 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   function placeActs(n, g, kept) {
     const onIt = isDM() && !T()?.readOnly ? btn('ed-here', 'Put a place on it', { note: 'a pin, and its map', data: { node: n.id } }) : '';
     const look = n.kind === 'nav' ? btn('look', 'Look at its map', { data: { node: n.id } }) + onIt : mapFor(at, n.id) && pinFor(at, mapFor(at, n.id), n.id) ? btn('find', 'Show it on the map', { data: { node: n.id } }) : '';
-    const stopped = halted(at, isDM());
-    if (!isDM() || n.id === at.here || (at.journey && !stopped) || fight()) return look;
-    if (n.gone && !kept) return `${look}<p class="note">It is not in the world file any more.</p>`;
+    const stopped = halted(at, isDM()), made = S().world?.nodes?.[n.id];
+    // A battle map or a scene made at this table is renamed and removed here (a navigation map in Edit mode).
+    const mine = isDM() && !T()?.readOnly && made?.added && n.kind !== 'nav' ? `<label class="at-field"><span>Name</span><input type="text" maxlength="${WORLD_LIMITS.name}" autocomplete="off" data-in="rename" value="${esc(sel.name ?? n.name)}"></label>${btn('rename', 'Rename', { data: { node: n.id } })}${btn('unmake', 'Remove this place', { data: { node: n.id } })}` : '';
+    if (!isDM() || n.id === at.here || (at.journey && !stopped) || fight()) return look + mine;
+    if (n.gone && !kept) return `${look}<p class="note">It is not in the world file any more.</p>${mine}`;
     // A battle map made at this table has its only copy in what is kept: there is nothing to start it again from (a site made for a fight goes with it).
-    const made = S().world?.nodes?.[n.id], drop = kept && !g.length && (!made?.added || made.site) ? btn('forget', 'Let its changes go', { note: 'it starts again as prepared', data: { node: n.id } }) : '';
+    const drop = kept && !g.length && (!made?.added || made.site) ? btn('forget', 'Let its changes go', { note: 'it starts again as prepared', data: { node: n.id } }) : '';
     // Halted: `goTo` and `forgetPlace` wait for the journey's end; `loadMap` ends it and brings the travellers to whoever is there.
-    if (stopped) return `${look}${cutButton(n.id)}`;
-    return `${look}${g.length ? goButtons('goto', n.id, 'Go to them') : cutButton(n.id)}${drop}`;
+    if (stopped) return `${look}${cutButton(n.id)}${mine}`;
+    return `${look}${g.length ? goButtons('goto', n.id, 'Go to them') : cutButton(n.id)}${drop}${mine}`;
   }
   let drawn = '';
   function drawCard() {
@@ -377,7 +379,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     if (more && card.querySelector('.at-more')) card.querySelector('.at-more').open = true;
     if (checks && card.querySelector('.at-checks')) card.querySelector('.at-checks').open = true;
     const back = key ? card.querySelector(key) : null;
-    if (back) { back.focus({ preventScroll: true }); if (back.dataset.in && back.type === 'number') { const v = back.value; back.value = ''; back.value = v; } }      // the caret at the end
+    if (back) { back.focus({ preventScroll: true }); if (back.dataset.in && (back.type === 'number' || back.type === 'text')) { const v = back.value; back.value = ''; back.value = v; } }      // the caret at the end
   }
   const pick = (s) => { ed = grab = null; sel = s; who = null; ending = null; keep = false; pace = null; against = false; hours = minutes = ''; card.scrollTop = 0; draw(); };
 
@@ -606,6 +608,8 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       draw();
     },
     look: (d) => { view = d.node; pick(null); },
+    rename: (d) => change({ op: 'node', do: 'change', node: d.node, name: (sel.name ?? at.nodes[d.node].name).trim() }),
+    unmake: (d, b) => sure(b, 'Tap again: its map is lost', () => change({ op: 'node', do: 'remove', node: d.node })),
     find: (d) => { view = mapFor(at, d.node); const p = pinFor(at, view, d.node); pick(p ? { kind: 'pin', id: p.id } : null); if (p) centre(p.at); },
     place: (d) => { sel = { kind: 'places', node: sel?.node === d.node ? null : d.node }; draw(); },
     way: (d) => pick({ kind: 'way', route: d.route, dir: d.dir }),
@@ -663,6 +667,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     (DO[b.dataset.at] ?? EDIT[b.dataset.at])?.(b.dataset, b);
   });
   card.addEventListener('change', (ev) => { if (ev.target.dataset?.in === 'against') { against = ev.target.checked; draw(); } else if (ev.target.dataset?.in === 'keep') keep = ev.target.checked; });
+  card.addEventListener('input', (ev) => { if (ev.target.dataset?.in === 'rename' && sel?.kind === 'places') sel.name = ev.target.value; });
   // The monster search: only its results are drawn again, so the box keeps the keyboard and the caret.
   card.addEventListener('input', (ev) => { if (ev.target.dataset?.in !== 'foe' || sel?.kind !== 'fight') return; sel.q = ev.target.value; $('at-found').innerHTML = foundList(); });
   card.addEventListener('toggle', (ev) => { if (sel?.kind === 'fight' && ev.target.matches('.at-foes')) sel.open = ev.target.open; }, true);
