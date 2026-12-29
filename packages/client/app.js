@@ -77,7 +77,6 @@ import { aboutHTML } from './about.js';
 import { VERSION } from './shared/migrate.js';
 import { THEMES, setLook } from './themes.js';
 import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, WORKSHOP_KEY, prefs, downloadTable, askDesk, askPair, usePair, askDevices, signOutOthers, removeDevice, rescueOpen, rescueDesks, rescueSignIn, openMessage, deskKey, openSavedTable, workshopMap, carryPictures, forgetTableForm } from './transport.js';
-import { newGame } from './shared/scenario.js';
 import { claimWriter } from './solowriter.js';
 import { drawSheet } from './sheetpage.js';
 import { createPopOwner } from './popowner.js';
@@ -4999,13 +4998,6 @@ function mapStep(open) {
   $('map-stock').replaceChildren(...[...$('lobby-map').options].filter((o) => o.value && !o.value.startsWith('own')).map((o) => o.cloneNode(true)));
   $('start-map-h').focus();
 }
-// #2316: the map being made has nobody on it. A solo game is never without a party, so the workshop's save is made (or an older one mended) here, before the engine reads it:
-// no action is sent, so Undo never offers to bring a hero back. Only the map of this save is ever played elsewhere (`workshopMap`).
-function clearWorkshopHeroes(grid) {
-  const s = prefs.get(WORKSHOP_KEY) ?? newGame((Math.random() * 1e9) | 0, grid === 'square' ? { grid } : {});
-  for (const [id, e] of Object.entries(s.entities ?? {})) if (e.side === 'party') delete s.entities[id];
-  prefs.set(WORKSHOP_KEY, s);
-}
 async function workshop(map = null) {
   if (soloClaim?.key !== WORKSHOP_KEY) {
     soloClaim?.release(); soloClaim = null;
@@ -5014,8 +5006,7 @@ async function workshop(map = null) {
     soloClaim = { ...got, key: WORKSHOP_KEY };
   }
   if (map) forgetSolo(WORKSHOP_KEY);
-  clearWorkshopHeroes(map?.grid);
-  $('lobby').hidden = true; start(localTransport({ saveKey: WORKSHOP_KEY, grid: map?.grid }), map && { type: 'loadMap', map });
+  $('lobby').hidden = true; start(localTransport({ saveKey: WORKSHOP_KEY, grid: map?.grid, heroless: true }), map && { type: 'loadMap', map });
 }
 function leaveWorkshop() {
   T?.flushSaves?.(); reallyLeave(); $('lobby-msg').textContent = '';
