@@ -546,11 +546,11 @@ export const spells2 = [
     time: "10 minutes", range: 30, components: ["v"],
     duration: "instant", concentration: false, ritual: false,
     target: {"creature": {"count": 5}},
-    effects: [{"heal": "2d8"}],
+    effects: [{"heal": "2d8", "rest": "short"}],
     higher: {"slot": {"heal": "1d8"}},
     roll: "none",
     tier: "assist", checked: true,
-    text: "Up to five creatures who stay in range through the 10-minute casting regain 2d8 Hit Points (more with higher slots) and gain the benefits of a Short Rest. The engine heals the creatures chosen; the DM grants the Short Rest benefits, checks that each stayed in range, and lets each creature benefit only once per Long Rest.",
+    text: "Up to five creatures who stay in range through the 10-minute casting regain 2d8 Hit Points (more with higher slots) and gain the benefits of a Short Rest, then not again until a Long Rest. Arcane Recovery and Sorcerous Restoration are the DM's, as is checking that each stayed in range.",
   },
   {
     id: "protection-from-poison", name: "Protection from Poison", source: "SRD 5.2.1",

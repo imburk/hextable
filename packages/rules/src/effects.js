@@ -1137,6 +1137,8 @@ function exec(s, ev, kit, f, step, at) {
     if (!(n > 0) || !who || who.dead) return;
     return kit.heal(s, who, n, ev, { by: f.actor }, f);
   }
+  // `rest: 'short'` (#2295, Prayer of Healing): the creature is not affected again until a Long Rest, neither by the Hit Points nor by the Short Rest.
+  if (step.rest === 'short' && t.prayed) return ev.push({ type: 'note', id: t.id, text: `${t.name} has had ${f.src.name} since its last Long Rest, and is not affected` });
   if (kind === 'heal' || kind === 'tempHp') {
     // `src.maxTemp`: Temporary Hit Point dice at their highest, none rolled (Fiendish Vigor).
     spend('dice', diceIn(step[kind]));
@@ -1145,7 +1147,10 @@ function exec(s, ev, kit, f, step, at) {
     const [r, outside] = kind === 'tempHp' && f.src.maxTemp ? [maxRoll(step[kind], false), {}] : rollFor(s, e && t && kit.unknown && !kit.unknown(s, t) ? e : null, 'heal', { label: `${f.src.name ?? 'Spell'} ${kind === 'heal' ? 'healing' : 'Temporary Hit Points'}`, ev, bonus: (y) => y.bonus + (add ?? 0) }, () => roll(s, step[kind]));
     const rolled = { dice: r.dice, bonus: r.bonus + add, by: f.actor ?? null, ...outside };
     const n = Math.max(step.atLeast ?? -Infinity, r.total + add);      // "minimum of 1 Hit Point regained"
-    return kind === 'heal' ? kit.heal(s, t, n, ev, rolled, f) : kit.tempHp(s, t, n, ev, f, rolled);
+    if (kind !== 'heal') return kit.tempHp(s, t, n, ev, f, rolled);
+    kit.heal(s, t, n, ev, rolled, f);
+    if (step.rest === 'short' && !t.dead) kit.restedBySpell(s, t, f.src.name, ev);
+    return;
   }
   if (kind === 'condition') {
     // `whileCond` (#1557): held only while the creature has that condition, so not laid when it was refused (immune, a ward) or never put on; the refusal was already said by the step that tried it.

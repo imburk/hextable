@@ -9,7 +9,7 @@ import { attuneProblem, derive, itemName, spellWindow } from '../derive.js';
 import { control, endRest, ent, fail, featOf, hpOpts, mod, rollFor } from './shared.js';
 import { needsText } from '../travelrules.js';
 import { unknown } from '../vision.js';
-import { deathSavesOver, heal } from './rolls.js';
+import { deathSavesOver, heal, shortRestBenefits } from './rolls.js';
 import { newProblems, remake, tryLand } from './sheets.js';
 import { vanish } from './resolve.js';
 
@@ -178,6 +178,7 @@ export const handlers = {
       Object.assign(e, { hp: e.maxHp, death: { s: 0, f: 0 }, slots: { ...e.slotsMax } });
       e.uses.secondWind = e.features.secondWind || 0;
       for (const f of e.feats ?? []) if (f.uses) e.uses[f.id] = f.uses.max;   // every feature with uses
+      delete e.prayed;                                                         // Prayer of Healing may work on it again
       delete e.usesAway;                                                       // the spent uses of a subclass whose pack is away would have recharged too
       for (const f of e.feats ?? []) if (f.relentless) delete e.uses[f.id];   // Relentless Rage's DC is 10 again
       for (const f of e.feats ?? []) if (f.overchannel) delete e.uses[f.id];  // Overchannel is free again
@@ -284,20 +285,7 @@ export const handlers = {
       if (typeof sp === 'object') { for (const [d, c] of Object.entries(sp).sort((x, y) => y[0] - x[0])) for (let i = 0; i < c; i++) spendDie(s, e, ev, Number(d)); }
       else for (let i = 0; i < sp; i++) spendDie(s, e, ev);
       up.push(e.id);
-      for (const f of e.feats ?? []) {
-        if (f.relentless) delete e.uses[f.id];                              // Relentless Rage's DC is 10 again
-        if (!f.uses) continue;
-        if (f.uses.recharge === 'short') e.uses[f.id] = f.uses.max;
-        else if (f.uses.short) e.uses[f.id] = Math.min(f.uses.max, (e.uses[f.id] ?? 0) + f.uses.short);
-      }
-      if (e.features?.secondWind && !e.feats) e.uses.secondWind = Math.min(e.features.secondWind, (e.uses.secondWind ?? 0) + 1);   // SRD: one use back
-      if (e.pact) e.slots = { ...e.slotsMax };
-      // Tireless: Exhaustion, if any, decreases by 1.
-      const ex = e.cond.exhaustion;
-      if (ex && (e.feats ?? []).some((f) => f.restExhaustion === 'short')) {
-        if ((ex.level ?? 1) > 1) { ex.level = (ex.level ?? 1) - 1; ev.push({ type: 'cond', id: e.id, cond: 'exhaustion', level: ex.level }); }
-        else { delete e.cond.exhaustion; ev.push({ type: 'condEnd', id: e.id, cond: 'exhaustion' }); }
-      }
+      shortRestBenefits(s, e, ev);
     }
     for (const { e, f, levels } of plans) {
       e.uses[f.id]--;

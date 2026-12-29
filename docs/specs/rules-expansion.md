@@ -4589,3 +4589,11 @@ SRD 5.2.1: creatures of the caster's choice it can see make a Wisdom save; one t
 - **`succeedIf: [tags]`** on a save step: when every tag holds, the save succeeds with no die (`sure`). Enthrall's is `target.fought`.
 - **Not harmful.** A save with `succeedIf: ["target.fought"]` does not mark the spell harmful (`effects.js`): a hostile cast starting a fight would make every target one being fought, and the spell could never work. Casting it starts no fight.
 - The penalty is a `check` modifier scoped to Perception, which `engine/rolls.js` `passive` reads, so hiding and noticing feel it.
+
+## Build notes: #2295, Prayer of Healing
+
+SRD 5.2.1: up to five creatures gain the benefits of a Short Rest and regain 2d8 Hit Points, and can't be affected again until they finish a Long Rest. State version 43 (`prayed` on a creature; no older save has it).
+
+- **`rest: "short"`** on a heal step: after the heal, `engine/rolls.js` `restedBySpell` gives what a Short Rest gives back (`shortRestBenefits`, shared with `shortRest`), and outside a fight adds the creature to the open Short Rest (`restOpen`), so it spends Hit Point Dice one at a time, and opens the spell change window.
+- **Once between Long Rests:** `prayed`, cleared by `rest`. A cast on a party creature that has it is refused with nothing spent; another creature is skipped by the step.
+- **The DM's:** Arcane Recovery and Sorcerous Restoration, and that each stayed in range through the casting.

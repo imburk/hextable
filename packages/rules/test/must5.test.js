@@ -280,3 +280,29 @@ test("Enthrall: -10 to Perception, passive too, for those who fail; one being fo
   assert.ok(fought.length === 2 && fought.every((e) => e.success && e.sure), "no dice against those being fought");
   assert.equal(passive(s, a, "perception"), before);
 });
+
+test("Prayer of Healing: the heal, the Short Rest's benefits and Hit Point Dice, and not again until a Long Rest", () => {
+  assert.equal(SPELLS["prayer-of-healing"].def.tier, "assist");
+  const s = field(5, "prayer-of-healing"), c = s.entities.cleric;
+  ok(apply(s, { type: "place", actor: "cleric", to: { q: -12, r: 0 } }, DM));
+  c.hp = 1; c.hd = 1;
+  const short = (c.feats ?? []).find((f) => f.uses?.recharge === "short" || f.uses?.short);
+  if (short) c.uses[short.id] = 0;
+  const clock = s.clock;
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "prayer-of-healing", targets: ["cleric"], slot: 2 }, DM));
+  assert.equal(s.clock, clock + 10);
+  assert.ok(c.hp > 1);
+  if (short) assert.ok(c.uses[short.id] > 0, "the feature is back");
+  assert.deepEqual(s.restOpen.ids, ["cleric"]);
+  c.hp = 1;
+  ok(apply(s, { type: "spendHitDie", id: "cleric" }, DM));
+  assert.equal(c.hd, 0);
+  const slots = s.entities.wizard.slots[2];
+  const again = apply(s, { type: "cast", actor: "wizard", spell: "prayer-of-healing", targets: ["cleric"], slot: 2 }, DM);
+  assert.equal(again.ok, false);
+  assert.match(again.error, /Long Rest/);
+  assert.equal(s.entities.wizard.slots[2], slots, "nothing spent");
+  ok(apply(s, { type: "rest" }, DM));
+  assert.equal(c.prayed, undefined);
+  assert.equal(s.restOpen, undefined);
+});

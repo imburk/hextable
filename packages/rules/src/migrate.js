@@ -20,7 +20,7 @@ import { derive, switchUse } from './derive.js';
 import { defaultHands, looseOf } from './weapons.js';
 import { blockCasts, freshLegend } from './engine/sheets.js';
 
-export const VERSION = 42;
+export const VERSION = 43;
 
 export function migrate(state) {
   if (!state || typeof state !== 'object' || !state.entities) return state;
@@ -334,6 +334,8 @@ export function migrate(state) {
   // Version 42: a loot line of unsettled rewards may be kept as plain words (`words: true`) and hold what the DM typed when the game's name for it differs (`typed`;
   // rewards.js, #2305). Nothing is rewritten: an older line has neither and is read by its name when the rewards are shown. The version goes up so that an older server
   // refuses a table where it would read a kept line as the coins or the item it names.
+  // Version 43: a creature Prayer of Healing has worked on since its last Long Rest carries `prayed` (#2295). Nothing is rewritten: no older save has it. The version goes up so
+  // that an older server refuses a table whose next Long Rest it would not clear it at.
   // Version 40: a module's parked map may be kept as its changes against the module's map (`map.folded`; places.js, DEBT T465 (1)). Nothing is rewritten: a parked map saved whole is
   // read as it is, and is folded when the party next travels. The version goes up so that an older server refuses a table it could not read the places of.
   if (!(state.version >= VERSION)) state.version = VERSION;

@@ -1950,6 +1950,8 @@ function castSpell(s, a, ctx, ev, item) {
       targets = creatures(s, toucher ?? e, sp.name, { range, harmful: sp.harmful, repeat: sp.repeat, within: sp.within, most, spell: true, dead: sp.dead === true }, a);
       // A spell that needs a target wearing no armour (Mage Armor, #1564): a built character the engine knows to wear armour is refused here, before anything is spent (world.js `armourRefusal`).
       if (sp.noArmour) for (const t of targets) { const why = armourRefusal(t, sp.name, ctx.role !== 'dm'); if (why) fail(why); }
+      // Prayer of Healing (`rest` on a step, #2295): a party creature it has worked on since its last Long Rest is refused here, before the slot and the ten minutes are spent. Any other is told apart only by the step, so a refusal says nothing of it.
+      if (sp.def.effects.some((st) => st.rest !== undefined)) for (const t of targets) t.side === 'party' && t.prayed && fail(`${t.name} has had ${sp.name} since their last Long Rest.`);
     } else if (sp.aim === 'self') {
       targets = [e];
       // Light (a `light` step with `object: true`, #1536): the cast may name a map object the caster touches, which then sheds the light in the caster's place (objectsteps.js `lightObject`).
