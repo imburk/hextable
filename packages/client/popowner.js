@@ -40,7 +40,7 @@ export function createPopOwner({ win = globalThis, ui, packs, known, act, focus,
   const channel = () => {
     if (end) return end;
     id ??= newId(win.crypto);
-    return (end = ownerEnd({ BC: win.BroadcastChannel, id, known, current, ui: () => (last ? ui(last.state) : {}), act, focus, older, past: () => kept,
+    return (end = ownerEnd({ BC: win.BroadcastChannel, id, known, current, who: () => last?.you, ui: () => (last ? ui(last.state) : {}), act, focus, older, past: () => kept,
       log: () => (last ? log() : null) }));
   };
   if (id && typeof win.BroadcastChannel === 'function') channel();       // a reload: the pop-outs of before are waiting
@@ -49,7 +49,12 @@ export function createPopOwner({ win = globalThis, ui, packs, known, act, focus,
   return {
     can: () => canPopOut(win),
     // What `received()` was given, whole.
-    update(you, state, events, fresh = false) { last = { you: youOf(you), state }; end?.update(events, fresh); },
+    // The channel is open from the first view on, with no pop-out asked for: one left from a window that was closed finds this one (#2317).
+    update(you, state, events, fresh = false) {
+      last = { you: youOf(you), state };
+      if (typeof win.BroadcastChannel === 'function') channel();
+      end?.update(events, fresh);
+    },
     // The dice of an update, as this window was sent them: kept for a dice window opened later, and sent to one that is open.
     throws(groups) { kept.push(...groups.map((g) => ({ ...g }))); kept.splice(0, Math.max(0, kept.length - PAST)); end?.throws(groups); },
     has: (panel) => !!end?.has(panel),
