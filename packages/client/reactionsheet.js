@@ -61,7 +61,7 @@ export function reactionsHtml(S, e, { panel = false, dm = false, edit = false } 
       <select id="${pre}rx-${esc(r.id)}" data-rx-set="${esc(r.id)}">${r.options.map((o) => `<option value="${o}"${o === r.now ? ' selected' : ''}>${esc(WHEN[o] ?? o)}${o === r.dflt ? ' (default)' : ''}</option>`).join('')}</select>
     </div>`;
   const apart = free.length ? `<section class="rx-group" data-rx-group="free"><h4 class="rx-head">Chosen in advance, not Reactions</h4>
-      <p class="note">These cost no Reaction and nothing else sets them off: each does nothing until you set it to Always, and then spends a use or Focus Point when its moment comes.</p>${free.map(row).join('')}</section>` : '';
+      <p class="note">These cost no Reaction and nothing else sets them off: each does nothing while set to Never. Always spends a use or Focus Point when its moment comes; Ask, where it is offered, asks you first.</p>${free.map(row).join('')}</section>` : '';
   // Legendary Resistance is a choice about a failed save, not a Reaction and not a use that waits for Always: its own words (legendary.md, Decision 6), and for the DM the lair and show switches.
   const lrRow = (r) => `<div class="rx rx-free" data-rx="${esc(r.id)}"><label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc(['When it fails a saving throw', isLegendary(e) ? `${resistLeft(e)} of ${resistMax(e)} left` : ''].filter(Boolean).join(' · '))}</small></label>
       <select id="${pre}rx-${esc(r.id)}" data-rx-set="${esc(r.id)}">${r.options.map((o) => `<option value="${o}"${o === r.now ? ' selected' : ''}>${esc(INSTRUCTION[o] ?? WHEN[o] ?? o)}${o === r.dflt ? ' (default)' : ''}</option>`).join('')}</select></div>`;

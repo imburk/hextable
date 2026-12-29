@@ -576,7 +576,8 @@ export async function martial(browser, url, label, opts) {
         await panelTab(page, 'reactions');
         await waitShown(page, '#ap-reactions [data-rx-group="free"]');
         const g = await text(page, '#ap-reactions [data-rx-group="free"]');
-        if (!/not Reactions/.test(g) || !/does nothing until you set it to Always/.test(g) || !/Indomitable/.test(g)) throw new Error(`the free group: ${g}`);
+        // (the note's words since #2314: a player's reroll feature may also be set to Ask, its default, so it no longer "does nothing until set to Always")
+        if (!/not Reactions/.test(g) || !/does nothing while set to Never/.test(g) || !/Indomitable/.test(g)) throw new Error(`the free group: ${g}`);
         if (await page.$('#ap-reactions .rx:not(.rx-free) [data-rx-set="indomitable"]')) throw new Error('Indomitable is listed among the Reactions');
         await shot('9-reactions-free');
         await page.selectOption('#ap-rx-indomitable', 'always');

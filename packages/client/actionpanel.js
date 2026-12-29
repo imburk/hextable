@@ -366,7 +366,9 @@ export function featureRows(S, e, { mode = null } = {}) {
     // A feature that costs a spell slot (`cost.slot`): the row says so, with the lowest level and what a higher slot adds (the chooser of classes.js lets the player pick the level).
     if (r.kind === 'chooser' && slotAim(f)) return { ...r, sub: slotSub(e, f) };
     if (fr && r.kind === 'none') {
-      return { ...r, chip: 'Not a Reaction', sub: `Standing instruction: ${WHEN[fr.now] ?? fr.now}${fr.now === 'always' ? '' : '. Does nothing until set to Always'}. Set it on the Sheet or the Reactions tab` };
+      return { ...r, chip: 'Not a Reaction',
+        // `ask` (docs/specs/prompts.md, Q2; #2314): a reroll feature of a creature a player runs asks at the failure, so it does something without being set to Always.
+        sub: `Standing instruction: ${WHEN[fr.now] ?? fr.now}${fr.now === 'always' ? '' : fr.now === 'ask' ? '. You are asked when it applies' : '. Does nothing until set to Always'}. Set it on the Sheet or the Reactions tab` };
     }
     if (a?.acts && a.cost?.resource && !f.uses) {
       const pool = (e.feats ?? []).find((x) => x.id === a.cost.resource), n = a.cost.n ?? 1, left = e.uses?.[a.cost.resource] ?? 0;
