@@ -4469,7 +4469,7 @@ $('adv-chip').onclick = () => {
   requestAnimationFrame(() => requestAnimationFrame(() => ADV.back()));       // after the menu's own scroll to the section
 };
 const SC = initScenes({ act, toast, transport: () => T, state: () => S, isDM, startFight: () => { if (S.encounter) return; setMode({ kind: 'encounter' }); toast('Tap where the fight is: an open scene ends when it starts.', true); } });
-const TC = initTableControls({ act, getState: () => S, isDM, toast, busy: () => TL.pace === 'wait' && TL.busy(), onStill: (cb) => { TL.whenIdle().then(cb); }, isSolo: () => !!T?.solo });       // #2012: a table rule chosen while the monsters' beats play is held, not dropped, and sent when the timeline is still
+const TC = initTableControls({ act, getState: () => S, isDM, toast, busy: () => TL.pace === 'wait' && TL.busy(), onStill: (cb) => { TL.whenIdle().then(cb); }, isSolo: () => !!T?.solo, ownMap: () => workshopMap(), ownKey: WORKSHOP_KEY });       // #2012: a table rule chosen while the monsters' beats play is held, not dropped, and sent when the timeline is still
 const RP = initReactionPrompt({ act, state: () => shownState(S), isDM, undo: () => T?.undo?.(),
   bring: (id, px) => { rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // #1824: on a phone the creature a question speaks of is brought into the map above its card
   hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });       // #1824: a toast left from the aim does not stand over a question; #2026: `undo` is the desk bar's Undo, the one control left while a question waits

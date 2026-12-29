@@ -7,7 +7,6 @@ import { gridOf } from './shared/grid.js';
 import { under } from './shared/space.js';
 import { esc } from './esc.js';
 import { WAY_WORDS } from './tracker.js';
-import { workshopMap, WORKSHOP_KEY } from './transport.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -224,7 +223,8 @@ export function ownMapKept(w) {       // under Make a map, on leaving the worksh
   return `“${w.name}” is kept on this device. To play on it: Host a game or Play alone, then Change map and pick “Your map: ${w.name}”.${w.tooBig ? ' It is too big for a hosted table, so play it alone.' : ''}`;
 }
 
-export function initTableControls({ act, getState, isDM, toast, busy = () => false, onStill = (cb) => cb(), isSolo = () => false }) {
+// `ownMap` reads the workshop's map (transport.js `workshopMap`; handed in, as a pop-out imports this file and no transport) and `ownKey` is the storage key it is read from.
+export function initTableControls({ act, getState, isDM, toast, busy = () => false, onStill = (cb) => cb(), isSolo = () => false, ownMap = () => null, ownKey = null }) {
   // Where each setting's control is, for the held value and the note under it (#2012).
   const CONTROL = { pace: 'dm-pace', conclusion: 'dm-conclusion', xpShare: 'dm-xpshare', strikeFirst: 'dm-strike-first', weaponsInHand: 'dm-hands', loadBesideShield: 'dm-load', away: 'dm-away', breaks: 'dm-breaks',
     scoreReroll: 'dm-score-reroll', scoreRerollBelow: 'dm-score-below', scoreRerollResult: 'dm-score-result', hpMethod: 'dm-hp-method', hpRollLow: 'dm-hp-low', ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, `dm-${r.key}`])), ...Object.fromEntries(OUTSIDE_RULES.map((r) => [r.key, r.id])), ...APP_CONTROL };
@@ -255,13 +255,13 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
   function valleyGrid() { return grids.find((r) => r.checked)?.value === 'square' ? 'square' : 'hex'; }
   // Which grid the chosen starting map is on: said under the list when a stock map is chosen (the valley asks with the buttons above).
   const lobbyNote = () => {
-    const v = $('lobby-map').value, m = v === OWN_MAP ? workshopMap() : stockMap(v);
+    const v = $('lobby-map').value, m = v === OWN_MAP ? ownMap() : stockMap(v);
     $('lobby-map-grid').hidden = !m?.map; $('lobby-map-grid').textContent = m?.map ? `This map is on ${gridName(m.map)}.` : '';
   };
   $('lobby-map').addEventListener('change', lobbyNote); lobbyNote();
   // #2304: first in the list when this device's workshop holds a map; one no game can start on is listed, greyed, with the reason under the list. Never chosen by itself.
   function refreshOwn() {
-    const sel = $('lobby-map'), had = sel.value, w = workshopMap();
+    const sel = $('lobby-map'), had = sel.value, w = ownMap();
     sel.querySelector('option[value^="own"]')?.remove();
     if (w) {
       const o = document.createElement('option');
@@ -273,7 +273,7 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
     showGrid(); lobbyNote();
   }
   refreshOwn();
-  globalThis.addEventListener?.('storage', (e) => { if (e.key === WORKSHOP_KEY) refreshOwn(); });       // made or changed in another tab
+  globalThis.addEventListener?.('storage', (e) => { if (e.key === ownKey) refreshOwn(); });       // made or changed in another tab
   // The square rules: one choice each, with the words of the chosen value under it. Shown only on a square map (see sync).
   const rules = $('dm-square-rules');
   rules.innerHTML = SQUARE_RULES.map((r) => `<label class="assign">${esc(r.ask)} <select id="dm-${r.key}">${SETTINGS[r.key].map((v) => `<option value="${esc(v)}">${esc(r.names[v] ?? v)}</option>`).join('')}</select></label><p class="note" id="dm-${r.key}-text"></p>`).join('');
@@ -401,14 +401,14 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
     fresh() { sender.drop(); },
     lobbyChoice: () => {
       if ($('lobby-map').value !== OWN_MAP) return loadStock($('lobby-map').value);
-      const w = workshopMap();
+      const w = ownMap();
       return w && !w.problem ? { type: 'loadMap', map: w.map } : null;
     },
     refreshOwn,
     // Why the chosen map cannot go (a hosted table has a size limit too), or ''. Asked before a game is started on it.
     lobbyProblem: (hosted) => {
       if ($('lobby-map').value !== OWN_MAP) return '';
-      const w = workshopMap();
+      const w = ownMap();
       if (!w) return 'Your map is no longer on this device. Choose another starting map.';
       return w.problem || (hosted && w.tooBig) ? ownMapNote(w) : '';
     },
