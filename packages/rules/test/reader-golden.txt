@@ -1669,6 +1669,21 @@ DM: "A glyph that is seen or answered with a password is the DM's."
 DM: Ending the spell: it lasts until dispelled.
 DM: Whatever the description says beyond the steps above.
 
+== hb-test-wisp-lamps
+"Wisp Lamps" (illusion cantrip, 120 feet, action, 1 minute, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: utility.
+Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
+When casting it, the caster chooses separate lights or one glowing form; each step below that says "chosen" uses that choice.
+Once for the cast, up to 4 lights hang over places the caster names (`points`), within the spell's range and with a clear line from the caster, each shedding Dim Light in a 10-foot radius. With two or more, each is within 20 feet of another. A light farther than the range from the caster vanishes. With `choice` "form" there is one glowing Medium form instead, in one place.
+It is aimed at the caster alone.
+While the spell lasts, as a Bonus Action, the caster can move its lights (`points`), each up to 60 feet to a place within the spell's range, each still within the lights' spacing of another. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again.
+It lasts up to 1 minute. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
+
 == hb-test-way-gate
 "Way Gate" (level 5 conjuration, 10 feet, 1 minute, 1 round).
 Components: Verbal and Material (speaking it gives away a hidden caster); the Material component has a cost or is used up, so Subtle Spell cannot hide the casting.

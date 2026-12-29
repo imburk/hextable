@@ -1928,9 +1928,9 @@ export const STEP_SENTENCES = {
   lights({ st, at, say }) {
     const l = st.lights;
     if (!isObj(l) || !isInt(l.count) || !isInt(l.dim) || !isInt(l.apart)) return this.bad(`Step ${at}: \`lights\` is { count, dim, apart }.`);
-    this.num('lights.count', l.count, 'lights');
-    this.num('lights.dim', l.dim, 'feet');
-    this.num('lights.apart', l.apart, 'feet');
+    this.num(`${at}.lights.count`, l.count, 'lights');
+    this.num(`${at}.lights.dim`, l.dim, 'feet');
+    this.num(`${at}.lights.apart`, l.apart, 'feet');
     say(`Once for the cast, up to ${l.count} lights hang over places the caster names (\`points\`), within the spell's range and with a clear line from the caster, each shedding Dim Light in a ${l.dim}-foot radius. With two or more, each is within ${l.apart} feet of another. A light farther than the range from the caster vanishes. With \`choice\` "form" there is one glowing Medium form instead, in one place.`);
   },
   // resolve.js `upfall`: each creature of the area, and each that comes in, is carried up; the lasting effect holds it there (a `held` part).

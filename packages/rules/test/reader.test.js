@@ -249,6 +249,8 @@ const FIXTURES = [
   base('warding-mark', 'Warding Mark', { level: 3, school: 'abjuration', range: 'touch', duration: 'until dispelled', target: { self: true }, costly: true, components: ['v', 's', 'm'], time: 'hour', tier: 'assist', kinds: ['damage'], roll: 'save:dex',
     choice: { of: 'damageType', from: ['acid', 'fire'] }, effects: [{ glyph: 'rune' }, { manual: 'A glyph that is seen or answered with a password is the DM\'s.' }], higher: { slot: { damage: '1d8' } } }),
   // #963: a portal (`portal`) a spell opens on the ground to a far circle, closed when it ends.
+  base('wisp-lamps', 'Wisp Lamps', { level: 0, school: 'illusion', range: 120, duration: '1 minute', concentration: true, target: { self: true }, choice: { of: 'lightForm' },
+    effects: [{ lights: { count: 4, dim: 10, apart: 20 } }], again: { time: 'bonus', lights: 60 } }),
   base('way-gate', 'Way Gate', { level: 5, school: 'conjuration', range: 10, duration: '1 round', target: { self: true }, costly: true, components: ['v', 'm'], time: 'minute', tier: 'assist', kinds: ['utility'],
     effects: [{ portal: true }, { manual: 'The inks and a creature moved onto the portal by force are the DM\'s.' }] }),
   base('upward-fall', 'Upward Fall', { level: 7, school: 'transmutation', range: 100, duration: '1 minute', concentration: true, tier: 'assist', kinds: ['control'], roll: 'save:dex', target: { area: { shape: 'cylinder', size: 50, height: 100 } },
