@@ -37,7 +37,8 @@ test("the four that stay manual (Levitate moved to assist, #1338; True Strike to
   assert.equal(SPELLS["true-strike"].def.tier, "auto");
   assert.ok(SPELLS["true-strike"].def.effects.every((x) => "weaponAttack" in x));
   assert.equal(SPELLS["sorcerous-burst"].def.tier, "auto");      // #2195: exploding dice (vocabulary-must5.test.js)
-  for (const id of ["expeditious-retreat", "stinking-cloud", "holy-aura", "mass-heal", "power-word-heal"]) {
+  assert.equal(SPELLS["stinking-cloud"].def.tier, "auto");      // #2295: the Poisoned and the bar are the engine's (must5.test.js)
+  for (const id of ["expeditious-retreat", "holy-aura", "mass-heal", "power-word-heal"]) {
     const d = SPELLS[id].def;
     assert.equal(d.tier, "assist", id); assert.deepEqual(lint(d), [], id);
     assert.ok(HAS_MANUAL(d), `${id}: something stays with the DM`); assert.match(d.text, /DM/, id);
@@ -83,7 +84,7 @@ test("Expeditious Retreat: the Dash as a Bonus Action is lent while the spell la
   assert.ok(!s.effects.some((x) => x.spell === "expeditious-retreat"), "Concentration lost, the spell ends");
 });
 
-test("Stinking Cloud: a Constitution save at the start of a turn in the cloud, no Poisoned applied (the DM does it); nothing at the cast; the cloud is Heavily Obscured", () => {
+test("Stinking Cloud: a Constitution save at the start of a turn in the cloud, and Poisoned on a failure (#2295); nothing at the cast; the cloud is Heavily Obscured", () => {
   const s = field(), g = spawn(s, "goblin-warrior", 6, 0), h = spawn(s, "goblin-warrior", -6, 0);
   s.entities.wizard.spells.push("stinking-cloud"); g.abil.con = 1; s.entities.wizard.abil.int = 30;
   fight(s); turnOf(s, "wizard");
@@ -95,11 +96,10 @@ test("Stinking Cloud: a Constitution save at the start of a turn in the cloud, n
     if (!saves.length) ok(apply(s, { type: "endTurn", actor: g.id }, DM));
   }
   assert.ok(saves.length, "the save is rolled at the start of its turn in the cloud");
-  assert.equal(g.cond.poisoned, undefined, "the engine applies no Poisoned");
-  assert.ok(manual.some((e) => /Poisoned/.test(e.text ?? "")), "the DM is told");
+  assert.equal(!!g.cond.poisoned, !saves[0].success, "the engine applies the Poisoned on a failure");
+  assert.deepEqual(manual.filter((e) => /Stinking/.test(e.name ?? "")), [], "nothing is left to the DM");
   assert.equal(h.cond.poisoned, undefined);
   const sv = SPELLS["stinking-cloud"].def;
-  assert.ok(!JSON.stringify(sv.effects).includes('"condition"'));
   assert.deepEqual(sv.terrain, { obscured: "heavy", gas: true });      // #1364: the cloud is a gas, which a Wind Wall keeps at bay (docs/specs/rules-expansion.md)
   assert.deepEqual(sv.zone.on, ["turnStart"]);
 });

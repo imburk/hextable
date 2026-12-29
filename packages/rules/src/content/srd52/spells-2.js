@@ -569,10 +569,10 @@ export const spells2 = [
     time: "action", range: 60, components: ["v", "s"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"creature": {"count": 1}},
-    effects: [{"save": "con", "onSuccess": [{"modifier": {"on": "attack.roll", "op": "disadvantage", "uses": 1}, "ends": {"on": "turnStart", "of": "source"}}], "onFail": [{"modifier": {"on": "attack.roll", "op": "disadvantage", "when": ["attack.str"]}}, {"modifier": {"on": "check", "op": "disadvantage", "scope": {"ability": "str"}}}, {"modifier": {"on": "save.str", "op": "disadvantage"}}, {"modifier": {"on": "damage.dealt", "op": "add", "value": "-1d8"}}, {"manual": "Ray of Enfeeblement: the target repeats the Constitution save at the end of each of its turns, and the spell ends on it on a success. The DM rolls that and ends the effect."}]}],
+    effects: [{"save": "con", "onSuccess": [{"modifier": {"on": "attack.roll", "op": "disadvantage", "uses": 1}, "ends": {"on": "turnStart", "of": "source"}}], "onFail": [{"modifier": {"on": "attack.roll", "op": "disadvantage", "when": ["attack.str"]}}, {"modifier": {"on": "check", "op": "disadvantage", "scope": {"ability": "str"}}}, {"modifier": {"on": "save.str", "op": "disadvantage"}}, {"modifier": {"on": "damage.dealt", "op": "add", "value": "-1d8"}, "ends": {"on": "save", "save": "con", "at": "turnEnd", "whole": true}}]}],
     roll: "save:con",
-    tier: "assist", checked: true,
-    text: "The target makes a Constitution save. On a success it has Disadvantage on the next attack roll it makes before the start of the caster's next turn. On a failure it has Disadvantage on Strength-based D20 Tests and subtracts 1d8 from its damage rolls while the caster concentrates; the engine applies all of that. The DM runs the repeat save at the end of each of its turns and ends the effect on a success.",
+    tier: "auto", checked: true,
+    text: "The target makes a Constitution save. On a success it has Disadvantage on the next attack roll it makes before the start of the caster's next turn. On a failure it has Disadvantage on Strength-based D20 Tests and subtracts 1d8 from its damage rolls while the caster concentrates, and repeats the save at the end of each of its turns, ending the spell on a success.",
   },
   {
     id: "rope-trick", name: "Rope Trick", source: "SRD 5.2.1",

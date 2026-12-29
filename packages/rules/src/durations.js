@@ -385,6 +385,8 @@ function expire(s, ev, fx) {
 }
 
 // A creature that is barred from casting spells (a `noCast` part, effects.js: Befuddlement): the lasting effect that bars it, or undefined. Engine/casting.js refuses a cast beside Rage's `noSpells`.
+// The effect, if any, whose part bars the creature's action and Bonus Action (`noActions`, #2295: Stinking Cloud's Poisoned).
+export const actBar = (s, e) => effectsOf(s).find((fx) => fx.parts.some((p) => p.noActions && !p.ended && p.target === e.id));
 export const castBar = (s, e) => effectsOf(s).find((fx) => fx.parts.some((p) => p.noCast && !p.ended && p.target === e.id));
 // A bar on casting ends (the repeated save passed, or a spell freed the creature); the effect goes with it when nothing else of it is left.
 export function endNoCast(s, ev, fx, p, why) {
@@ -452,7 +454,7 @@ export function roundStarted(s, ev) {
 // `who`: the creature whose turn it was when the part was made ("until the end of the current turn":
 // Multiattack Defense, Superior Hunter's Defense).
 // `of: 'caster'` (Conjure Fey: "until the start of your next turn" for a creature the spirit hits): the one that made the source, its master (`bond.to`); a source with no master is its own caster.
-const whose = (s, fx, p) => (p.ends.of === 'source' ? fx.source : p.ends.of === 'caster' ? s.entities[fx.source]?.bond?.to ?? fx.source : p.ends.who ?? p.target);
+const whose = (s, fx, p) => (p.ends.of === 'current' ? p.ends.who ?? p.target : p.ends.of === 'source' ? fx.source : p.ends.of === 'caster' ? s.entities[fx.source]?.bond?.to ?? fx.source : p.ends.who ?? p.target);
 
 // When a lasting effect held only by its parts ends, for the log (#2200: in place of "until its parts end"), read from the endings of the parts still on. `name(id)`: how the
 // reader's screen names a creature. '' when it cannot be told (the effect is gone, or whose turn it waits for is not known to the reader).
@@ -464,7 +466,7 @@ export function partsEndWords(s, fx, name) {
     else if (p.ends?.on === 'turnStart' || p.ends?.on === 'turnEnd') {
       const id = whose(s, fx, p);
       if (!s.entities?.[id]) return '';
-      said.add(`until the ${p.ends.on === 'turnStart' ? 'start' : 'end'} of ${name(id)}'s next turn`);
+      said.add(p.ends.of === 'current' ? 'until the end of the current turn' : `until the ${p.ends.on === 'turnStart' ? 'start' : 'end'} of ${name(id)}'s next turn`);
     } else if (p.ends?.on === 'damaged') said.add(`until ${s.entities?.[p.target] ? name(p.target) : 'the creature'} takes damage`);
   }
   if (!fx?.parts?.some((p) => !p.ended)) return '';
@@ -514,11 +516,15 @@ function boundaryRun(s, ev, e, kit, when) {
       }
       else if (p.ends.on === 'save' && p.ends.at === when && p.target === e.id && !p.tally?.done) {
         const success = repeatSave(s, ev, fx, p, e, kit);      // a spell's repeated save is magical; another's source is not known
-        if (p.ends.tally === undefined) { if (success) endPart(s, ev, fx, p); }
+        if (p.ends.tally === undefined) {
+          // `whole` (#2295): "ending the spell on a success", for a spell that put more than the part on: the one save ends everything on that creature. Another target's parts stand
+          // (an upcast Hideous Laughter), and the effect ends when nothing is left (`spent`), as with a tally.
+          if (success) for (const q of p.ends.whole === true ? fx.parts.filter((x) => x.target === p.target) : [p]) endPart(s, ev, fx, q);
+        }
         else tallied(s, ev, fx, p, e, success);
       }
     }
-    if (spent(fx)) endEffect(s, ev, fx, 'nothing is left of it');
+    if (effectsOf(s).includes(fx) && spent(fx)) endEffect(s, ev, fx, 'nothing is left of it');
   }
 }
 // A turn boundary is also where a swimmer's breath is looked at (`secs` 0: surfacing is noticed here), and where a game with no `breathAt` yet takes the clock as it is, so that

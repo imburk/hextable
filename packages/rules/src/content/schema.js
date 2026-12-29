@@ -1057,6 +1057,8 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     if (kind === 'condition' && !CONDITIONS.includes(step.condition)) say(`unknown condition "${step.condition}"`);
     if (kind === 'condition') lintHold(step, say, inMonster);
     else for (const k of HOLD_KEYS) if (step[k] !== undefined && !(k === 'largest' && kind === 'move')) say(`\`${k}\` is for a condition step`);
+    // `noActions: true` (#2295, Stinking Cloud: "While Poisoned in this way, the creature can't take an action or a Bonus Action"): on a condition step of a spell that lasts which ends with the current turn.
+    if (step.noActions !== undefined && !(step.noActions === true && kind === 'condition' && !inMonster && seen.eachOk && step.ends?.on === 'turnEnd' && step.ends?.of === 'current')) say('`noActions` is true, on a condition step of a spell that lasts with `ends: { on: "turnEnd", of: "current" }`');
     // `dominate: true` (#1697, docs/specs/companions.md, "Amendment: Dominate Beast, Dominate Person and Dominate Monster"): on the Charmed step of a spell that lasts (`ends` a repeated save when it is damaged, or any other ending), the creature that fails is bonded to the caster
     // for as long as that charm lasts, and obeys its commands (engine/companionsteps.js `dominate`, engine/companions.js `command`). Not for a creature's action: a monster's Dominate is the DM's.
     if (step.dominate !== undefined && !(step.dominate === true && kind === 'condition' && step.condition === 'charmed' && !inMonster && seen.eachOk && step.ends !== null && typeof step.ends === 'object' && !Array.isArray(step.ends) && step.whileCond === undefined && step.whileIn === undefined)) say('`dominate` is true, on the Charmed condition step of a spell that lasts, which has an `ends` (it is bonded to the caster while the charm lasts)');
@@ -1112,9 +1114,11 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
         if (ends?.stays !== undefined && !(ends.stays === true && ends.onFails !== undefined && ends.tally !== undefined)) say('`ends.stays` is true, with `onFails` and `tally`');
         // `by: 'source'` on `damaged`: only damage from the source or its allies ends it (Charm Monster).
         if (ends?.by !== undefined && !(ends.by === 'source' && ends.on === 'damaged')) say('`ends.by` is "source", on an ending `on: "damaged"`');
-        // `whole: true` on `damaged`: damage that ends this part ends the whole lasting effect (Animal Friendship).
-        if (ends?.whole !== undefined && !(ends.whole === true && ends.on === 'damaged')) say('`ends.whole` is true, on an ending `on: "damaged"`');
-        if (ends?.of !== undefined && !['target', 'source', 'caster'].includes(ends.of)) say('`ends.of` must be target, source or caster');
+        // `whole: true`: on damage, what ends this part ends the whole lasting effect (Animal Friendship); on a success on the repeated save at a turn boundary, it ends every part on that creature (Ray of Enfeeblement, Hideous Laughter, #2295: one save ends all of them).
+        if (ends?.whole !== undefined && !(ends.whole === true && (ends.on === 'damaged' || (ends.on === 'save' && ['turnStart', 'turnEnd'].includes(ends.at) && ends.tally === undefined)))) say('`ends.whole` is true, on an ending `on: "damaged"`, or `on: "save"` at a turn boundary with no `tally`');
+        if (ends?.of !== undefined && !['target', 'source', 'caster', 'current'].includes(ends.of)) say('`ends.of` must be target, source, caster or current');
+        // `of: 'current'` (#2295, Stinking Cloud: "until the end of the current turn"): the turn it was put on in, whosever that is; a condition step, `on: "turnEnd"`.
+        if (ends?.of === 'current' && !(kind === 'condition' && ends.on === 'turnEnd' && Object.keys(ends).length === 2)) say('`ends: { on: "turnEnd", of: "current" }` is for a condition step, with nothing else in it');
         // `orDamaged: true`: it also ends when its creature takes any damage (Knock Out: a repeated save, or damage).
         if (ends?.orDamaged !== undefined && !(ends.orDamaged === true && (ends.on === 'save' || (ends.on === 'turnEnd' && ends.second === true)))) say('`ends.orDamaged` is true, on an ending on a save (or on a `second` save at the end of a turn)');
         // `shake: true` (#1612, docs/specs/rules-expansion.md, "Build notes: shaking a creature awake"): the part also ends when another creature within 5 feet takes an action to shake its creature awake (engine/features.js `use` with `shake`),
@@ -4497,7 +4501,7 @@ export function budgetTable(packs, limits = HOMEBREW_LIMITS) {
 // linter already (a map of skills, of states, of levels); its values are walked for the shapes below.
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'around', 'half', 'advantageIf', 'types', 'sleep', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit', 'explode'],
-  heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS, 'whileIn', 'cureSave', 'whileCond', 'dominate'], modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'],
+  heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS, 'whileIn', 'cureSave', 'whileCond', 'dominate', 'noActions'], modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'],
   reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring', 'node'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], weaponAttack: [], nextHit: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces', 'object', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [],
   summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: ['named'], glyph: [], portal: [], noCast: [],
 };
@@ -5195,7 +5199,7 @@ const HOMEBREW_TYPES_BASE = ({
   'step.save': { save: 's', dc: 'i', around: 'i', half: 'b', advantageIf: 's[]', types: 'o', sleep: 's', onFail: 'a', onSuccess: 'a' },
   'step.damage': { damage: 'd', type: 's', times: 'i|d', onZero: 'a', onKill: 'a', withHit: 'b', explode: 'b' },
   'step.heal': { heal: 'd|o', addMod: 'b', atLeast: 'i' }, 'step.maxHp': { maxHp: 'o' }, 'step.abilityDrop': { abilityDrop: 'o' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
-  'step.condition': { condition: 's', ends: 'o', escape: 'i|o', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b', whileIn: 'b', cureSave: 's', whileCond: 's', dominate: 'b' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's', whileCond: 's', allies: 'i' },
+  'step.condition': { condition: 's', ends: 'o', escape: 'i|o', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b', whileIn: 'b', cureSave: 's', whileCond: 's', dominate: 'b', noActions: 'b' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's', whileCond: 's', allies: 'i' },
   'step.move': { move: 'i|s', dir: 's', largest: 's', reaction: 'b' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i|s', see: 'b', blocked: 'a', familiarity: 's', bring: 'o', node: 'b' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },

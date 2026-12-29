@@ -460,13 +460,11 @@ export const spells3 = [
     target: {"area": {"shape": "sphere", "size": 20}},
     zone: {"on": ["turnStart"]},
     terrain: {"obscured": "heavy", "gas": true},
-    effects: [{"save": "con", "onFail": [
-      {"manual": "Stinking Cloud: the creature that failed the save has the Poisoned condition until the end of the current turn, and while Poisoned this way it cannot take an action or a Bonus Action. The engine rolls the save but applies no condition (a condition it applied would outlast the turn, and none bars only those two); the DM applies the Poisoned, stops the creature's action and Bonus Action, and lifts it at the end of the turn."},
-    ]}],
+    effects: [{"save": "con", "onFail": [{"condition": "poisoned", "ends": {"on": "turnEnd", "of": "current"}, "noActions": true}]}],
     kinds: ["control"],
     roll: "save:con",
-    tier: "assist", checked: true,
-    text: "A 20-foot-radius sphere of yellow gas, Heavily Obscured, for up to a minute of Concentration. A creature that starts its turn in it makes a Constitution save, which the engine rolls. On a failure the DM makes it Poisoned until the end of that turn and bars it from taking an action or a Bonus Action. The engine ends it when a Gust of Wind's Line overlaps it; the DM ends it for any other strong wind.",
+    tier: "auto", checked: true,
+    text: "A 20-foot-radius sphere of yellow gas, Heavily Obscured, for up to a minute of Concentration. A creature that starts its turn in it makes a Constitution save or is Poisoned until the end of that turn, and while Poisoned this way it can't take an action or a Bonus Action. The engine ends it when a Gust of Wind's Line overlaps it; the DM ends it for any other strong wind.",
   },
   {
     id: "tiny-hut", name: "Tiny Hut", source: "SRD 5.2.1",

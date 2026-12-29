@@ -27,7 +27,8 @@ const flunk = (e, abil) => { e.abil[abil] = 1; e.saveBonus = { ...(e.saveBonus ?
 const pass = (e, abil) => { e.abil[abil] = 30; e.saveBonus = { ...(e.saveBonus ?? {}), [abil]: 30 }; };
 
 test("tiers", () => {
-  for (const id of ["ray-of-enfeeblement", "pass-without-trace", "sleet-storm"]) assert.equal(SPELLS[id].def.tier, "assist", id);
+  for (const id of ["pass-without-trace", "sleet-storm"]) assert.equal(SPELLS[id].def.tier, "assist", id);
+  assert.equal(SPELLS["ray-of-enfeeblement"].def.tier, "auto", "the repeated save is the engine's since #2295");
   assert.equal(SPELLS.sleep.def.tier, "auto", "Sleep: nothing is left to the DM since #1617 (the elf's and the Exhaustion-immune creature's automatic success are the engine's)");
 });
 
