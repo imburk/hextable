@@ -144,7 +144,7 @@ import { createFirstSteps, stepWords, foeToMeet, wayWords, asksEnd, shouldAskEnd
 import { initConclusion, logLine, dyingHeroes, dyingLine, tapAsk as dropAskOf } from './conclusion.js';
 import { levelUpHtml, levelReady, levelNext, initLevelCard } from './levelup.js';
 import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList, columned, mostOf, rowName, takenWords } from './heights.js';
-import { aboveTap, isAbove } from './fromabove.js';
+import { aboveTap, isAbove, wellInside, turnFoes } from './fromabove.js';
 import { HEIGHT_ACTIONS, ACTIONS, actionOf, presetOf, leaveAlone, createWalker, yawFacing } from './keys.js';
 import { orderTargets, stepMark, keepMark, markWords, aimKey } from './targetkeys.js';       // #1839: a turn by keys
 import { initFeedback } from './feedback.js';
@@ -259,8 +259,10 @@ let topBack = null, topGoing = null;       // `topGoing`: where an ease of this 
 function topTap() {
   if (skipping()) return;
   const at = R.cameraAngles().pitch, t = aboveTap(topGoing?.ease === easing ? topGoing.to : at, topBack);
+  // #2306: on a phone, the tap that tilts back still brings a hero off the screen or near its edge to the middle. Judged before the button is marked: reading where things are drawn says the tilt as it is (`hextable-tilt`).
+  const body = innerWidth <= NARROW_PX && selId ? R.bodyOf(selId) : null, lost = !!body && !inView(body, wellInside(clearMap()));
   topBack = t.back; topPressed(t.to);
-  if (t.up && selId) R.focus(selId, reducedMotion());
+  if (selId && (t.up || lost)) R.focus(selId, reducedMotion());
   topGoing = { to: t.to, ease: easing + 1 };
   easeTilt(t.to - at, () => { topGoing = null; });
 }
@@ -367,7 +369,7 @@ const TL = createTimeline({
     // #2268: on a phone, a monster's walk in its own turn ends with the monster in the middle of the free screen (`walkedFoe`).
     else if (innerWidth <= NARROW_PX && (!isDM() || followTurn()) && walkedFoe(shown, events)) bringIn(walkedFoe(shown, events));
     // #2253 (T484): the selected creature's walk is looked at where it ends, once the picture has it. Once, here: a view moved since is left alone. A turn's look that came after the walk stands.
-    else if (events?.findLastIndex((ev) => ev.type === 'moved' && ev.id === selId) > events?.findLastIndex((ev) => ev.type === 'commandedTurn' || ((ev.type === 'turn' || ev.type === 'encounterStart') && (!isDM() || followTurn())))) R.focus(selId);
+    else if (events?.findLastIndex((ev) => ev.type === 'moved' && ev.id === selId) > events?.findLastIndex((ev) => ev.type === 'commandedTurn' || ((ev.type === 'turn' || ev.type === 'encounterStart') && (!isDM() || followTurn())))) { const me = S.entities[selId]; if (!(innerWidth <= NARROW_PX && R.frame([selId], clearMap(), { walk: me && flyState(S, me).has ? 'centre' : true }))) R.focus(selId); }       // #2306: a phone moves only if it must, and leaves a finger and a pan alone; a flyer or swimmer it does move to is centred
     // #2247: the hero this player has selected, put somewhere by the DM (Move...), is looked at once the picture has it there (at the beat the figure still stands where it was).
     else if ((T.solo || !isDM()) && events?.some((ev) => ev.type === 'placed' && ev.id === selId && !ev.quiet) && S.entities[selId] && mine(S.entities[selId])) R.focus(selId);
   },
@@ -731,7 +733,12 @@ function mapCovers() {
   const box = (sel, edge, solid) => { const el = document.querySelector(sel); if (!el || el.hidden || !el.getClientRects().length) return null; const r = pageRect(el); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, edge, solid }; };
   // #1848: the margin the picture is cut by is a band the map does not show in, on each side that has one.
   const e = UI.edge, vw = innerWidth, vh = innerHeight, bands = [e.t && { top: 0, bottom: e.t, left: 0, right: vw, edge: 'top' }, e.b && { top: vh - e.b, bottom: vh, left: 0, right: vw, edge: 'bottom' }, e.l && { top: 0, bottom: vh, left: 0, right: e.l, edge: 'left' }, e.r && { top: 0, bottom: vh, left: vw - e.r, right: vw, edge: 'right' }];
-  return [...bands, box('#hint', undefined, true), box('#menu-open', undefined, true), box('#turn-chip', undefined, true), box('#btn-menu', 'bottom'), box('#drawer')].filter(Boolean);
+  return [...bands, box('#hint', undefined, true), box('#menu-open', undefined, true), box('#turn-chip', undefined, true), box('#btn-menu', 'bottom'), box('#drawer'), ...edgeButtons(), ...(innerWidth <= NARROW_PX ? [box('#mill-goal'), box('#mill-card')] : [])].filter(Boolean);       // #2306: on a phone the example adventure's goal and card are bands over the map
+}
+// #2306: on a phone the camera buttons at the right edge hide what is under them too: a tap there is the button's.
+function edgeButtons() {
+  if (innerWidth > NARROW_PX) return [];
+  return ['#cam', '#cam-fly', '#cam-party', '#cam-top'].map((s) => document.querySelector(s)).filter((el) => el && !el.hidden && el.getClientRects().length).map((el) => { const r = pageRect(el); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, solid: true }; });
 }
 const clearMap = () => visibleRect({ vw: innerWidth, vh: innerHeight, covers: mapCovers() });
 const NT = initNextTarget({
@@ -1313,10 +1320,9 @@ const FRAME_EASE_MS = 1500;       // #2249: how long the camera may still be eas
 function turnFrame(id, refit = false) {
   const e = S?.entities[id];
   if (innerWidth > NARROW_PX || !e?.pos || (isDM() ? !(e.side === 'party' && e.kind === 'pc') : !mine(e))) return false;
-  const G = gridOf(S.map), near = Object.values(S.entities).filter((x) => x.id !== id && x.pos && !x.dead && !x.hidden && !x.melded && hostile(x, e) && G.dist(e.pos, x.pos) <= FRAME_REACH);
+  const G = gridOf(S.map), near = turnFoes(S.entities, e, { dist: (a, b) => G.dist(a, b), hostile, reach: FRAME_REACH, most: FRAME_FOES });
   if (!near.length) return false;
-  near.sort((a, b) => G.dist(e.pos, a.pos) - G.dist(e.pos, b.pos));
-  const got = R.frame([id, ...near.slice(0, FRAME_FOES).map((x) => x.id)], clearMap(), { snap: reducedMotion(), refit, near: true });
+  const got = R.frame([id, ...near], { ...clearMap(), clear: edgeButtons() }, { snap: reducedMotion(), refit, near: true });
   if (!refit) { turnFramed = id; framedAt = performance.now(); }
   return got;
 }

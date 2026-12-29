@@ -49,3 +49,25 @@ export const isAbove = (pitch) => pitch >= ABOVE - 0.03;
 export function aboveTap(pitch, back = null) {
   return isAbove(pitch) ? { to: back ?? USUAL, back: null, up: false } : { to: ABOVE, back: pitch, up: true };
 }
+
+// ---------- #2306: what a phone's camera does by itself (pure; `rect` is nexttarget.js `visibleRect`'s: the part of the map that shows) ----------
+export const AHEAD_FT = 15;       // the ground ahead of a walk that is to show with the hero: three spaces
+// Well inside the clear part of the map: clear of every edge of it by this share of its width and height.
+const EDGE = 0.15;
+export const wellInside = (rect) => { const w = (rect.right - rect.left) * EDGE, h = (rect.bottom - rect.top) * EDGE; return { ...rect, left: rect.left + w, right: rect.right - w, top: rect.top + h, bottom: rect.bottom - h }; };
+// The foes a hero's turn look takes in, nearest first. `creatures` is the viewer's own state: what they are not sent is not there, and what is hidden is left out, so neither ever moves the camera.
+export function turnFoes(creatures, e, { dist, hostile, reach, most }) {
+  return Object.values(creatures).filter((x) => x.id !== e.id && x.pos && !x.dead && !x.hidden && !x.melded && hostile(x, e) && dist(e.pos, x.pos) <= reach)
+    .sort((a, b) => dist(e.pos, a.pos) - dist(e.pos, b.pos)).slice(0, most).map((x) => x.id);
+}
+// A look that keeps what it shows out from under the buttons at the map's right edge. `fit(area)` gives a camera for that part of the map, or null (stay where it is, or nothing can be done); `covered(got, button)`
+// says whether, seen by `got` (null: the camera looked from), something shown lies under `button`. Then the look is fitted again left of the button; where that cannot be done, the look had before stands.
+export function clearOfButtons({ rect, buttons = [], fit, covered }) {
+  let area = rect, got = fit(area);
+  for (const b of [...buttons].sort((a, c) => c.left - a.left)) {
+    if (!covered(got, b)) continue;
+    area = { ...area, right: Math.min(area.right, b.left - 6) };
+    got = fit(area) ?? got;
+  }
+  return got;
+}
