@@ -6,7 +6,8 @@ import { lintPack } from "../src/content/schema.js";
 import { apply, up } from "../src/engine.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { migrate, VERSION } from "../src/migrate.js";
-import { foeCarry, levelForXp, readLoot, xpFor } from "../src/rewards.js";
+import { parseCoins } from "../src/market.js";
+import { foeCarry, levelForXp, lootPlan, readLoot, specName, xpFor } from "../src/rewards.js";
 import { newGame } from "../src/scenario.js";
 import { diff, snapshot } from "../src/patch.js";
 import { playerView, view, viewEvents } from "../src/view.js";
@@ -356,4 +357,118 @@ test("foeCarry reads a quantity in a foe's gear, and the loot line it sends mark
   assert.deepEqual(lines(), [{ name: "Dagger", qty: 2, added: 0 }]);
   ok(apply(s, { type: "conclusion", edit: { loot: { add: [{ name: "Dagger", qty: 2 }] } } }, DM));
   assert.equal(lines()[0].added, 2);
+});
+
+// #2305 (play test 29 Dec, finding 2): "20 gp" and "Spell Scroll of Shield" typed as found became two lines of text on a sheet.
+const held = () => {
+  const s = newGame(5);
+  win(s);
+  const [a, b] = s.conclusion.party;
+  const edit = (loot) => apply(s, { type: "conclusion", edit: { loot } }, DM);
+  const publish = () => apply(s, { type: "conclusion", publish: true }, DM);
+  return { s, a, b, edit, publish, plan: (i) => lootPlan(s, s.conclusion, s.conclusion.loot[i]) };
+};
+
+test("a line that is only coins is read as coins, and nothing else is (#2305)", () => {
+  for (const [words, purse] of [["20 gp", { gp: 20 }], ["20 GP and 5 sp", { gp: 20, sp: 5 }], ["5 sp, 35 gp", { sp: 5, gp: 35 }], ["1,500 gp.", { gp: 1500 }], ["3 gold pieces & 2 cp", { gp: 3, cp: 2 }], ["2 gp + 3 gp", { gp: 5 }], ["1 pp, and 1 ep", { pp: 1, ep: 1 }]]) assert.deepEqual(parseCoins(words), purse, words);
+  for (const words of ["gp", "35", "20 gp each", "a bag with 20 gp", "gem worth 50 gp", "20 gpand 5 sp", "20 gp and", "0 gp", "-5 gp", "1.5 gp", "20 gems", "", undefined]) assert.equal(parseCoins(words), null, String(words));
+});
+
+test("a name the game knows is that thing; where several fit, they are choices and none is picked (#2305)", () => {
+  const one = (words, spec, name) => assert.deepEqual(readLoot(words), { name, qty: 1, ...spec }, words);
+  for (const words of ["Spell Scroll of Shield", "scroll of shield", "Spell Scroll (Shield)", "spell scroll: Shield"]) one(words, { item: "spell-scroll", spell: "shield" }, "Spell Scroll (Shield)");
+  for (const words of ["+1 longsword", "Longsword +1", "Longsword, +1", "+1 Longswords"]) one(words, { item: "weapon-plus-1", base: "longsword" }, "Longsword +1");
+  one("+2 chain mail", { item: "armor-plus-2", base: "chain-mail" }, "Chain Mail +2");
+  one("+1 leather", { item: "armor-plus-1", base: "leather-armor" }, "Leather Armor +1");
+  one("+1 shield", { item: "shield-plus-1" }, "Shield +1");
+  one("Potion of Fire Resistance", { item: "potion-of-resistance", type: "fire" }, "Potion of Resistance (Fire)");
+  assert.deepEqual(readLoot("2 spell scrolls of shield"), { name: "Spell Scroll (Shield)", qty: 2, item: "spell-scroll", spell: "shield" });
+  const crossbow = readLoot("+1 crossbow");
+  assert.equal(crossbow.item, undefined, "no guess");
+  assert.deepEqual(crossbow.choices.map(specName).sort(), ["Hand Crossbow +1", "Heavy Crossbow +1", "Light Crossbow +1"]);
+  assert.equal(readLoot("+1 pick").item, undefined, "a part of one name is still for the DM to pick");
+  assert.equal(readLoot("+1 pick").choices.length, 1);
+  assert.ok(readLoot("Potion of Resistance").choices.length > 5);
+  const defender = readLoot("Defender");
+  assert.equal(defender.item, "defender", "a named item without its base is that item still");
+  assert.ok(defender.choices.some((c) => specName(c) === "Defender (Longsword)"));
+  for (const words of ["Scroll of Protection", "Spell Scroll of Nothing", "+4 longsword", "+1 spoon", "Shortbow", "old map"]) assert.deepEqual(readLoot(words), { name: words, qty: 1 }, words);
+});
+
+test("publishing puts typed coins in the holder's purse, shares them among the living where nobody is named, and a typed scroll is a scroll (#2305)", () => {
+  const { s, a, b, edit, publish, plan } = held();
+  s.entities[a].coins = { gp: 200 };
+  ok(edit({ add: [{ name: "20 gp", to: a }, { name: "Spell Scroll of Shield", to: a }, { name: "5 gp and 3 sp" }] }));
+  assert.deepEqual(plan(0), { as: "coins", shares: [{ id: a, coins: { gp: 20 } }], qty: 1 });
+  assert.equal(plan(1).as, "item");
+  const living = s.conclusion.party.filter((id) => !s.entities[id].dead);
+  assert.deepEqual(plan(2).shares.map((x) => x.id), living);
+  assert.equal(plan(2).shares.reduce((n, x) => n + (x.coins.gp ?? 0), 0), 5);
+  assert.equal(plan(2).shares.reduce((n, x) => n + (x.coins.sp ?? 0), 0), 3);
+  const before = structuredClone(living.map((id) => s.entities[id].coins ?? {})), gear = structuredClone(s.entities[a].gear);
+  const said = plan(2).shares;
+  const r = ok(publish());
+  assert.equal(s.entities[a].coins.gp, 220 + said[0].coins.gp);
+  living.slice(1).forEach((id, i) => assert.equal(s.entities[id].coins?.gp ?? 0, (before[i + 1].gp ?? 0) + (said[i + 1]?.coins.gp ?? 0)));
+  assert.deepEqual(s.entities[a].gear, gear, "no line of text for either");
+  assert.deepEqual(s.entities[a].sheet.items.at(-1), { id: s.entities[a].sheet.items.at(-1).id, item: "spell-scroll", spell: "shield" });
+  const coins = r.events.filter((e) => e.type === "coins");
+  assert.ok(coins.every((e) => e.why === "loot"));
+  assert.equal(coins.find((e) => e.id === a).given.gp, 20 + said[0].coins.gp);
+  assert.deepEqual(viewEvents(r.events, s, PAT).filter((e) => e.type === "coins"), coins);
+  assert.deepEqual(playerView(s).conclusion.loot.map((l) => l.name), ["20 gp", "Spell Scroll (Shield)", "5 gp and 3 sp"]);
+  void b;
+});
+
+test("a line kept as words stays words through publishing; it can be read again, and a pick is checked (#2305)", () => {
+  const { s, a, edit, publish, plan } = held();
+  ok(edit({ add: [{ name: "20 gp", to: a }, { name: "Potion of Healing", to: a }, { name: "+1 crossbow", to: a }] }));
+  const [coins, potion, bow] = s.conclusion.loot.map((l) => l.id);
+  ok(edit({ set: { [coins]: { words: true }, [potion]: { words: true } } }));
+  assert.deepEqual(plan(0), { as: "words", kept: true, could: true });
+  assert.equal(s.conclusion.loot[1].item, undefined);
+  ok(edit({ set: { [potion]: { words: false } } }));
+  assert.equal(s.conclusion.loot[1].item, "potion-of-healing");
+  ok(edit({ set: { [potion]: { words: true } } }));
+  assert.equal(plan(2).as, "choose");
+  for (const how of [{ item: "weapon-plus-1" }, { item: "weapon-plus-1", base: "nothing" }, { item: "spell-scroll", spell: "nothing" }, { item: "nothing" }, { words: "yes" }, { words: true, item: "defender" }, {}, null]) no(edit({ set: { [bow]: how } }), /Keep the line as words/);
+  no(edit({ set: { l999: { words: true } } }), /No such loot/);
+  no(apply(s, { type: "conclusion", edit: { loot: { set: { [bow]: { words: true } } } } }, PAT), /Only the DM/);
+  ok(edit({ set: { [bow]: plan(2).choices.find((c) => c.base === "heavy-crossbow") } }));
+  assert.equal(s.conclusion.loot[2].name, "Heavy Crossbow +1");
+  const purse = structuredClone(s.entities[a].coins);
+  ok(publish());
+  assert.deepEqual(s.entities[a].coins, purse);
+  assert.ok(s.entities[a].gear.includes("20 gp") && s.entities[a].gear.includes("Potion of Healing"));
+  assert.equal(s.entities[a].sheet.items.at(-1).base, "heavy-crossbow");
+});
+
+test("several matches that the DM never picked are kept as the words typed (#2305)", () => {
+  const { s, a, edit, publish } = held();
+  ok(edit({ add: [{ name: "+1 crossbow", to: a }] }));
+  ok(publish());
+  assert.ok(s.entities[a].gear.includes("+1 crossbow"));
+});
+
+test("typed coins are bounded as the purse is: a full purse refuses publishing and changes nothing; more than any purse holds is words (#2305)", () => {
+  const { s, a, b, edit, publish, plan } = held();
+  s.entities[a].coins = { gp: 9_999_990 };
+  ok(edit({ add: [{ name: "5 gp", to: b }, { name: "20 gp", to: a }] }));
+  const before = structuredClone(s);
+  no(publish(), /purse holds at most 10,000,000/);
+  assert.deepEqual(s, before);
+  ok(edit({ remove: [s.conclusion.loot[1].id], add: [{ name: "20,000,000 gp", to: a }] }));
+  assert.deepEqual(plan(1), { as: "words", over: true });
+  ok(publish());
+  assert.equal(s.entities[a].coins.gp, 9_999_990);
+});
+
+test("rewards saved before coins were read still settle, and an old line that is coins pays (#2305)", () => {
+  const { s, a } = held();
+  s.conclusion.loot.push({ id: "l90", name: "35 gp", qty: 2, to: a }, { id: "l91", name: "Spell Scroll of Shield", qty: 1, to: a }, { id: "l92", name: "Rope", qty: 1, to: a });
+  const t = migrate(JSON.parse(JSON.stringify(s)));
+  ok(apply(t, { type: "conclusion", publish: true }, DM));
+  assert.equal(t.entities[a].coins.gp, (s.entities[a].coins?.gp ?? 0) + 70);
+  assert.equal(t.entities[a].sheet.items.at(-1).spell, "shield");
+  assert.ok(t.entities[a].gear.includes("Rope"));
 });

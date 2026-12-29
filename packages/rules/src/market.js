@@ -41,6 +41,33 @@ export function parsePrice(s) {
   if (!m) return null;
   return Number(m[1].replace(/,/g, '')) * COIN_CP[m[2].toLowerCase()];
 }
+// Words that are only amounts and coins, as a DM types what was found ("20 gp", "20 GP and 5 sp", "35 gold pieces, 2 cp"), as the purse they are;
+// null for anything else, and for nothing at all. A kind may come out above what a purse holds: the caller asks `addCoins`.
+const METAL = { copper: 'cp', silver: 'sp', electrum: 'ep', gold: 'gp', platinum: 'pp' };
+export function parseCoins(s) {
+  if (typeof s !== 'string') return null;
+  const part = /(\d{1,3}(?:,\d{3})+|\d{1,12})\s*(cp|sp|ep|gp|pp|(?:copper|silver|electrum|gold|platinum)(?:\s+(?:pieces?|coins?))?)(?![a-z0-9])/iy;
+  const between = /(?:\s*(?:,\s*and(?![a-z])|,|&|\+)\s*|\s+and(?![a-z])\s*|\s+)/iy;
+  const text = s.trim().replace(/\.$/, ''), out = {};
+  for (let at = 0; ;) {
+    part.lastIndex = at;
+    const m = part.exec(text);
+    if (!m) return null;
+    const word = m[2].toLowerCase().split(/\s+/)[0], k = METAL[word] ?? word, n = Number(m[1].replace(/,/g, ''));
+    if (n) out[k] = (out[k] ?? 0) + n;
+    if (part.lastIndex === text.length) return Object.keys(out).length ? out : null;
+    between.lastIndex = part.lastIndex;
+    if (!between.exec(text)) return null;
+    at = between.lastIndex;
+  }
+}
+// Coins put into a purse: the purse afterwards, or null when a kind would pass what a purse holds. `give` and the rewards of a fight add coins by it.
+export const PURSE_MOST = MARKET_LIMITS.maxGp;                                        // coins of one kind (docs/specs/shops.md, Decision 4)
+export function addCoins(purse, more) {
+  const next = { ...purse };
+  for (const k of Object.keys(more)) { next[k] = (next[k] ?? 0) + more[k]; if (next[k] > PURSE_MOST) return null; }
+  return next;
+}
 // Copper pieces as the shopkeeper would say them: 1247 is "12 GP 4 SP 7 CP"; 0 is "0 CP". Gold is the largest kind named.
 export function formatCp(cp) {
   if (!whole(cp, 0, Number.MAX_SAFE_INTEGER)) return '?';
