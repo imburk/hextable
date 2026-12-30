@@ -209,6 +209,15 @@ Built: the Bardic die on a check, Tactical Mind, Peerless Skill on checks, Dark 
 - **An attack's card** carries `target` and `hit` (the roll against that creature's Armor Class and cover as they stand, before anything answers a hit), sent only where the party knows of the target: the roll's own `attack` event tells its roller both. "Let it stand" has the weight of the reroll, and the focus.
 - **A time that ran out** is one log line, to the DM and the player asked: the lapse's `reactionAnswered` carries `trigger`, is sent to that player, and is kept when the action stops at another question.
 
+### Build notes: P5, part 1 (#2347)
+
+Built so far: the `rolled` trigger and its vocabulary, and Cutting Words at a foe's attack roll that hits (`reactToRolled`, engine/resolve.js). Not built yet: Cutting Words at a check and at a damage roll (`askDamage` is an instruction that nothing reads yet), Boon of Fate, the `twin()`, and the card's own words for `rolled` in the client.
+
+- **Vocabulary, beyond what the section above states.** `dice` is dice, or `{ die: <feature id> }`: the die that feature's action hands out, read from the creature when the question is asked, because Bardic Inspiration's die grows with the class and `derive.js` puts no column into a reaction. `cost` names the feature a use is spent of (Cutting Words: `bardic-inspiration`). `free: true` is a reaction that spends no Reaction (for Boon of Fate). A spell may not state `rolled`.
+- **The question.** `{ trigger: 'rolled', by, roll: 'attack', target, attack }`, with `total` and `ac` only where the attack is at a creature of the asked player's. One option, whose `name` says the die and what is spent. Nobody is asked about a Critical Hit, which hits whatever is taken off.
+- **Who is asked.** In turn order after the roller. A bard a player runs (`ask` by default); the DM's bard set to `ask` gets a `manual` note. Only about a foe the bard sees and its party knows of (`seesFor`).
+- **Open.** Boon of Fate's "once until Initiative or a rest" has no place to be kept: a feat has no `uses`, and no recharge is tied to Initiative.
+
 ### Left out of choices after a roll
 
 - An answer that names a creature or a place: Chromatic Orb's leap (DEBT T429), Sanctuary's new target (W47), the movement owed after an Opportunity Attack (T93). Each is its own job on the same `ask`.
