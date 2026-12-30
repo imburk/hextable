@@ -137,6 +137,7 @@ const SENSE2 = [
   { a: { type: "water", level: "ground", cells: ["0,0", "1,0"], surface: 5, rise: { by: 5, to: 15 } } },
   { pre: (s) => apply(s, { type: "water", level: "ground", cells: ["0,0"], surface: 0, rise: { by: 5, to: 15 } }, DM), a: { type: "water", tide: "T1", stop: true } },
   { a: { type: "handout", handout: { title: "H", text: "x" } } },
+  { a: { type: "notebook", op: "add", title: "H" } },
   { pre: (s) => apply(s, { type: "handout", handout: { title: "H", text: "x" } }, DM), a: (s) => ({ type: "showHandout", handout: s.handouts?.[0]?.id, to: "all" }) },
   { pre: (s) => apply(s, { type: "handout", handout: { title: "H", text: "x" } }, DM), a: (s) => ({ type: "hideHandout", handout: s.handouts?.[0]?.id }) },
   { pre: (s) => apply(s, { type: "handout", handout: { title: "H", text: "x" } }, DM), a: (s) => ({ type: "removeHandout", handout: s.handouts?.[0]?.id }) },

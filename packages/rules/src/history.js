@@ -165,7 +165,9 @@ function applyChanges(state, ops) {
     if (op.o) {
       const o = at(state, op.p), was = { ...o };
       for (const k of Object.keys(o)) delete o[k];
-      for (const k of op.o) o[k] = was[k];
+      // The DM's notebook may be there when a step's order of keys knows nothing of it (a note passed over by `undo`, below): it stays, and none is made up.
+      for (const k of op.o) if (op.p.length || k !== 'notebook' || Object.hasOwn(was, k)) o[k] = was[k];
+      if (!op.p.length && !op.o.includes('notebook') && Object.hasOwn(was, 'notebook')) o.notebook = was.notebook;
       if (!op.p.length && !op.o.includes('todo') && Object.hasOwn(was, 'todo')) o.todo = was.todo;      // only a tray that stays (below) is kept, at the end; every other key goes as the step says
       for (const k of Object.keys(GOODS)) if (!op.p.length && !op.o.includes(k) && goodsOf(was, k).length) o[k] = was[k];      // and a module's goods that stay
       continue;
@@ -306,8 +308,10 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     undos.push(s); redos = [];
     trim();
   };
-  // A step that leaves the waiting question as it found it (it touches nothing under `pending`, and asked nothing): one made while a question waited, as a note of the DM's.
+  // A step that leaves the waiting question as it found it (it touches nothing under `pending`, and asked nothing): one made while a question waited, as a handout of the DM's.
   const idle = (s) => !s.q && !s.ops.some((o) => o.p[0] === 'pending');
+  // A step that changed the DM's notebook and nothing else (handouts.js): a note written, changed or deleted.
+  const noteStep = (s) => s.ops.some((o) => o.p[0] === 'notebook') && s.ops.every((o) => o.p[0] === 'notebook' || (!!o.o && !o.p.length));
   // Where the nearest step that asked a question stands in the undo list, looking down from the newest past the idle ones only; -1 when another kind of step comes first, or none does.
   const lastAsk = () => { let i = undos.length - 1; while (i >= 0 && idle(undos[i])) i--; return i >= 0 && undos[i].q ? i : -1; };
   return {
@@ -329,18 +333,29 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     // question, to be answered again, and the answers given are not replayed. The same holds from the far end: with no question waiting, the Undo of the answer that finished the action lands on a question
     // (the one it answered), and goes on from there past the questions to before the action (#2026, the dress rehearsal: a DM who pressed Undo after a fall was left on the question, with the table held shut).
     // A DM who wants to change only the answer goes Undo, then Redo (once for each question the action asked, redo being a step at a time as ever): that is the question waiting again, as it was.
-    // A step of another kind that changes the question (or anything but leaves it alone) is one undo of its own; a step that leaves it alone (a note of the DM's made while it waited) is gone back through, from the far end, when a step that asked lies below it.
+    // A step of another kind that changes the question (or anything but leaves it alone) is one undo of its own; a step that leaves it alone (a handout made while it waited) is gone back through, from the far end, when a step that asked lies below it. A note in the DM's notebook is the exception: it stays.
     undo(state, ref) {
       const waiting = !!state.pending, asked = !!undos.at(-1)?.q;
       let out = step(undos, redos, state, ref);
       // A question for dice (docs/specs/outside-dice.md, Decisions 4 and 7) is the exception: Undo of its answer gives the question back, waiting, and stops there (Redo puts the same answer
       // back), since that is how the DM overrules an entered roll after the fact. Undo again takes back the step that asked it.
       if (out && (asked || !waiting) && state.pending && state.pending.ask?.kind !== 'dice' && lastAsk() >= 0) {
-        // Back to before the action, through the steps made while the question waited that left it alone (a note of the DM's; they come back one at a time with Redo, as every step does).
+        // Back to before the action, through the steps made while the question waited that left it alone (a handout of the DM's; they come back one at a time with Redo, as every step does).
         // They are passed only where a step that asked lies below them: with the front of the chain trimmed away, the Undo stops on the question as it always did, and leaves them.
         // The players' line is that of the newest step of the chain that has one (the step that asked has none of its own: the answer's says what happened).
         const lines = [out.shown];
-        while (state.pending && lastAsk() >= 0) { const to = lastAsk(); while (undos.length > to) { out = step(undos, redos, state, out.ref); lines.push(out.shown); } }
+        // The DM's notes are no part of the action: their steps are lifted out on the way down and put back on top, still the next things an Undo takes back.
+        const notes = [];
+        while (state.pending && lastAsk() >= 0) {
+          const to = lastAsk();
+          for (let i = undos.length - 1; i > to; i--) if (noteStep(undos[i])) notes.unshift(...undos.splice(i, 1));
+          while (undos.length > to) { out = step(undos, redos, state, out.ref); lines.push(out.shown); }
+        }
+        for (const { ref: had, bytes: was, ...n } of notes) {
+          if (out.ref !== undefined) n.ref = out.ref;      // the caller's record stands where the last step taken back left it
+          undos.push({ ...n, bytes: JSON.stringify(n).length });
+        }
+        trim();
         const shown = lines.find((x) => x && x !== UNDO_PLAIN) ?? lines.find(Boolean) ?? null;
         out = { ...out, shown, label: out.label.replace(/ \(waiting for .*'s (?:reaction|dice)\)$/, '') };      // the action is undone whole: it is not "waiting" any more
       }
@@ -379,7 +394,7 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     // Put the state back as it was at a pin, as one undoable step. Kept from now, not from the pin:
     // the dice stream (`rng`, so the same choices do not roll the same results), the id counter
     // (`seq`, so a fight fought again has a new id), the timeline (the record keeps what happened,
-    // the lost fight too) and who holds which character (as undo never changes it).
+    // the lost fight too), the DM's notebook and who holds which character (as undo never changes it).
     rewind(state, kind, ref) {
       const p = pins[kind];
       if (!p) return null;
@@ -392,10 +407,11 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
       // What the history did not make is carried across, as the owners are, by the share of each card's count that it did not make (the mark `h`); the cards the history made go with the rest.
       // A history that never read the tray (null; one dumped before #1607) carries nothing.
       const left = tray === null ? [] : cardsOf(was.todo).map((c) => ({ c: structuredClone(c), o: countOf(c) - c.h })).filter((x) => x.o > 0);
-      const rng = state.rng, seq = state.seq, fights = state.fightSeq, shopSeq = state.shopSeq, aliases = state.shopAlias;
+      const rng = state.rng, seq = state.seq, fights = state.fightSeq, shopSeq = state.shopSeq, aliases = state.shopAlias, notebook = state.notebook;
       for (const k of Object.keys(state)) delete state[k];
       for (const [k, v] of Object.entries(tree)) state[k] = k === 'timeline' ? tl : v;
       state.rng = rng;
+      if (notebook) state.notebook = notebook; else delete state.notebook;      // the DM's own notes are no part of the fight or the day gone back over
       if (Number.isInteger(seq)) state.seq = Math.max(seq, state.seq ?? 0);
       if (Number.isInteger(shopSeq)) state.shopSeq = Math.max(shopSeq, state.shopSeq ?? 0);                      // a shop opened again has a new id
       if (Array.isArray(aliases) && aliases.length > (state.shopAlias?.length ?? 0)) state.shopAlias = [...aliases];      // a number given never comes to mean another shop
@@ -634,6 +650,8 @@ function describeStepOf(action, events, before, after) {
     case 'showHandout': label = 'A handout was shown'; break;
     case 'hideHandout': label = 'A handout was taken back'; break;
     case 'removeHandout': label = 'A handout was removed'; break;
+    // The DM's notebook (handouts.js): the DM's alone, and it makes no event, so players are told nothing of the step.
+    case 'notebook': label = { label: `A note of yours was ${a.op === 'add' ? 'written' : a.op === 'delete' ? 'deleted' : 'changed'}`, shown: null }; break;
     case 'todoDone': label = { label: a.all === true ? 'Every to-do card was done' : 'A to-do card was done', shown: null }; break;     // the DM's alone (todo.js)
     // Shops (docs/specs/shops.md, Decision 9). The DM's steps are the DM's: players are told nothing of them, and no label shown to a
     // player names a shop, a line or a price (a player the shop is not shown to hears the step too; the gear and coins events say what

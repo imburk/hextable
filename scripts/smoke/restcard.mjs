@@ -219,7 +219,7 @@ async function table(browser, url) {
       // #2284 (spells-on-the-sheet.md, SS5): a player asks to copy a found spell into the spellbook, the DM allows it on the to-do card.
       await run.do('the player\'s Wizard asks to copy a spell from the sheet; the DM allows it on the card; the gold and the hours go and the spell is in the book', async () => {
         await closeMenu(phone); await closeMenu(host);
-        await host.evaluate((sheet) => window.hextable.act({ type: 'setSheet', sheet }), WREN);
+        await host.evaluate((sheet) => window.hextable.act({ type: 'setSheet', sheet }), { ...WREN, items: [{ id: 'i1', item: 'spell-scroll', spell: 'mage-armor' }] });
         const wren = await (await wait(phone, () => Object.values(window.hextable.state.entities).find((e) => e.name === 'Wren')?.id, null, 15000)).jsonValue();
         await host.evaluate(([id, h]) => { const x = window.hextable.state.entities[h]; window.hextable.act({ type: 'claim', entity: id, user: x.owner, userName: x.ownerName }); window.hextable.act({ type: 'give', actor: id, coins: { gp: 120 } }); }, [wren, hero]);
         await wait(phone, (id) => !!window.hextable.state.entities[id].owner && window.hextable.state.entities[id].coins?.gp === 120, wren, 15000);
@@ -227,6 +227,27 @@ async function table(browser, url) {
         await phone.evaluate((id) => window.hextable.select(id), wren); await openChar(phone); await panelTab(phone, 'sheet');
         const show = (sel) => phone.$eval(sel, (e) => { const l = document.getElementById('ap-list'), a = l.getBoundingClientRect(); l.scrollTop += e.getBoundingClientRect().top - a.top - a.height / 3; });
         await waitShown(phone, '#cs-copy-open'); await show('#cs-copy-open'); await phone.tap('#cs-copy-open');
+        // #2336: a held scroll's spell is first and ticked; the DM reads what Allow uses and risks beside it, on a PC and at a phone's size, and refuses.
+        await show('#cs-copy-spell');
+        const first = await phone.$eval('#cs-copy-spell', (x) => x.options[1].textContent);
+        if (first !== 'Mage Armor (lvl 1): 2 hours, 50 GP · Spell Scroll held') throw new Error(`the first row says "${first}"`);
+        await phone.selectOption('#cs-copy-spell', 'mage-armor');
+        if (!(await phone.isChecked('#cs-copy-scroll'))) throw new Error('the scroll is not ticked');
+        await show('#cs-copy-go'); await phone.tap('#cs-copy-go'); await waitShown(phone, '#cs-copy-waits');
+        await openMenu(host, []);
+        for (const [w, h] of [[1280, 800], [390, 844]]) {
+          await host.setViewportSize({ width: w, height: h });
+          await waitShown(host, '#todo-mount .todo-card .sp-risk', true, 15000); await menuStill(host);
+          await host.$eval('#todo-mount .todo-card .sp-copy', (e) => e.scrollIntoView({ block: 'center' }));
+          const c = await host.$$eval('#todo-mount .todo-card .sp-copy > *, #todo-mount .todo-card .sp-tick', (l) => l.map((x) => { const r = x.getBoundingClientRect(); return { left: r.left, right: r.right, w: innerWidth }; }));
+          if (c.some((r) => r.left < 0 || r.right > r.w)) throw new Error(`the card does not fit at ${w}: ${JSON.stringify(c)}`);
+          const said = await host.textContent('#todo-mount .todo-card .sp-copy');
+          if (!/Allow uses Wren's Spell Scroll of Mage Armor: an Arcana check against DC 11\. The scroll is destroyed either way.*Do not charge the gold.*Take no time/.test(said)) throw new Error(`the card says "${said}"`);
+          if (process.env.SMOKE_SHOTS) await host.screenshot({ path: `${process.env.SMOKE_SHOTS}/restcard-copy-scroll-${w}.png` });
+        }
+        await host.setViewportSize({ width: 1280, height: 800 });
+        await host.locator('#todo-mount .todo-card .sp-copy button', { hasText: 'Refuse' }).click();
+        await waitShown(phone, '#cs-copy-waits', false); await closeMenu(host);
         await show('#cs-copy-spell'); await phone.selectOption('#cs-copy-spell', 'misty-step');
         const row = await phone.$eval('#cs-copy-spell', (x) => x.options[x.selectedIndex].textContent);
         if (row !== 'Misty Step (lvl 2): 4 hours, 100 GP') throw new Error(`the row says "${row}"`);

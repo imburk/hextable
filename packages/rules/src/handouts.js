@@ -6,6 +6,10 @@
 // `from` (docs/specs/adventure-module.md, Decision 11): the campaign id (`alias/id`) of the module's handout this one was made from.
 // DM-only: view.js never sends it.
 //
+// The DM's own notebook (#2333), private notes to themselves: state.notebook: [{ id, title, text? }], absent until the first one.
+// No player is told of it: view.js builds a player's view field by field and never names it, and the action makes no event, so
+// nothing of it is on the timeline, in a player's history or in what an Undo tells them.
+//
 // The engine knows user ids only as strings it is given. Whether an id belongs to someone at the
 // table is the server's business (it checks a note's recipient before the action reaches here).
 // What a player is sent of all this is decided in view.js.
@@ -15,6 +19,7 @@ import { ASSET_ID } from './map.js';
 // JSON message, so it takes files up to this much and lists the rest by record only.
 export const EXPORT_ASSET_BYTES = 24 * 1024 * 1024;
 export const HANDOUT_LIMITS = { handouts: 200, title: 80, text: 2000, note: 1000, shownTo: 50 };
+export const NOTEBOOK_LIMITS = { notes: 100, title: 80, text: 2000 };
 const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 // A campaign id, `<alias>/<id>`, naming something of a module in this game's campaign (docs/specs/adventure-module.md,
@@ -30,10 +35,10 @@ export function campaignRef(s, v) {
 }
 
 const cleanText = (v, max) => String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, max + 1);
-const nextId = (list) => {
+const nextId = (list, prefix = 'h') => {
   let n = 0;
-  for (const h of list) { const m = /^h(\d+)$/.exec(h.id); if (m) n = Math.max(n, +m[1]); }
-  return `h${n + 1}`;
+  for (const h of list) { const m = new RegExp(`^${prefix}(\\d+)$`).exec(h.id); if (m) n = Math.max(n, +m[1]); }
+  return `${prefix}${n + 1}`;
 };
 
 // The action handlers, given the engine's way of refusing. Each validates everything before it
@@ -106,6 +111,23 @@ export function handoutActions(fail) {
       const h = find(s, a.handout);
       s.handouts = s.handouts.filter((x) => x !== h);
       ev.push({ type: 'handoutRemoved', handout: h.id, title: h.title });
+    },
+    // The DM's notebook. { type: 'notebook', op: 'add' | 'edit' | 'delete', id?, title?, text? }
+    // `id` names the note of an edit or a delete. An edit keeps what it does not say; `text: ''` takes the text away.
+    notebook(s, a, ctx) {
+      ctx.role === 'dm' || fail('Only the DM has these notes.');
+      ['add', 'edit', 'delete'].includes(a.op) || fail('Say what to do with the note: add, edit or delete.');
+      const list = s.notebook ?? [];
+      const had = a.op === 'add' ? null : list.find((n) => n.id === a.id) || fail('No such note.');
+      if (a.op === 'delete') { s.notebook = list.filter((n) => n !== had); return; }
+      const title = a.title === undefined && had ? had.title : cleanText(a.title, NOTEBOOK_LIMITS.title);
+      title || fail('Give the note a title.');
+      title.length <= NOTEBOOK_LIMITS.title || fail(`A title can be at most ${NOTEBOOK_LIMITS.title} characters.`);
+      const text = a.text === undefined ? had?.text : cleanText(a.text, NOTEBOOK_LIMITS.text) || undefined;
+      (text ?? '').length <= NOTEBOOK_LIMITS.text || fail(`A note can be at most ${NOTEBOOK_LIMITS.text} characters.`);
+      had || list.length < NOTEBOOK_LIMITS.notes || fail(`A table can have at most ${NOTEBOOK_LIMITS.notes} notes.`);
+      const rec = { id: had?.id ?? nextId(list, 'n'), title, ...(text && { text }) };
+      s.notebook = had ? list.map((n) => (n === had ? rec : n)) : [...list, rec];
     },
     // A note from the DM to one player, or from a player to the DM. { type: 'note', to: userId | 'dm', text }
     // It is an event like any other and goes on the timeline; view.js sends it only to the two people

@@ -89,6 +89,21 @@ async function table(browser, url, label, dmOpts, plOpts) {
       await run.do('handouts: Show to Everyone puts it in the player\'s list, and opening it shows its text', async () => {
         await dm.locator('#ho-list [data-show]').first().selectOption('all');
         await wait(pl, () => (window.hextable.state.handouts ?? []).some((h) => h.title === 'A torn letter'));
+        // #2336: a short notice names it and one tap opens it.
+        await wait(pl, () => !document.getElementById('toast').hidden && document.getElementById('toast').textContent === 'New handout: A torn letter. Tap to open it.');
+        const n = await pl.evaluate(() => { const r = document.getElementById('toast').getBoundingClientRect(); return { in: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, over: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id }; });
+        if (!n.in || n.over !== 'toast') throw new Error(`the notice cannot be tapped: ${JSON.stringify(n)}`);
+        if (process.env.SMOKE_SHOTS) await pl.screenshot({ path: `${process.env.SMOKE_SHOTS}/${plTouch ? 'phone' : 'desktop'}-handout-notice.png` });
+        await press(pl, plTouch, '#toast');
+        await waitShown(pl, '#viewer');
+        if ((await pl.textContent('#viewer-title')).trim() !== 'A torn letter') throw new Error('the notice opened another handout');
+        await press(pl, plTouch, '#viewer-close');
+        await waitShown(pl, '#viewer', false);
+        // A reload is told of nothing old.
+        await pl.reload();
+        await wait(pl, () => (window.hextable?.state?.handouts ?? []).some((h) => h.title === 'A torn letter'), null, 25000);
+        await pl.waitForTimeout(1500);
+        if (await pl.evaluate(() => [document.getElementById('toast'), document.getElementById('lastline')].some((e) => !e.hidden && /New handout/.test(e.textContent)))) throw new Error('a reload tells an old handout again');
         await openMenu(pl, 'handouts');
         await waitShown(pl, '#handouts');
         await wait(pl, () => document.querySelectorAll('#handouts-list [data-open]').length === 1);
@@ -108,6 +123,36 @@ async function table(browser, url, label, dmOpts, plOpts) {
         await wait(pl, () => (window.hextable.state.handouts ?? []).length === 0);
         await waitShown(pl, '#handouts', false);      // the section goes with its last handout (its stale rows are not redrawn while it is hidden, and are not visible)
         if (!(await state(dm, (S) => (S.handouts ?? []).length === 1))) throw new Error('hiding removed the DM\'s handout');
+      });
+
+      // #2333: "My notes", the DM's own notebook
+      await run.do('my notes: the DM adds, edits and deletes a note; a draft stays through an update; the player is sent nothing', async () => {
+        await closeMenu(dm); await openMenu(dm, 'dm/notes');
+        await dm.locator('#dmn-title').scrollIntoViewIfNeeded();
+        await dm.fill('#dmn-title', 'The miller lies'); await dm.fill('#dmn-text', 'He has the key.\n<b>not bold</b>');
+        await press(dm, dmTouch, '#dmn-save');
+        await wait(dm, () => window.hextable.state.notebook?.length === 1 && document.querySelectorAll('#dmn-list li[data-id]').length === 1 && !document.querySelector('#dmn-title').value);
+        if ((await dm.locator('#dmn-list li p').textContent()) !== 'He has the key.\n<b>not bold</b>') throw new Error('the note\'s words are not shown as typed');
+        await dm.fill('#dmn-title', 'Half written');
+        await dm.evaluate(() => window.hextable.act({ type: 'setHp', actor: 'fighter', hp: 5 }));
+        await wait(pl, () => window.hextable.state.entities.fighter.hp === 5);
+        await wait(dm, () => window.hextable.state.entities.fighter.hp === 5);
+        if ((await dm.inputValue('#dmn-title')) !== 'Half written') throw new Error('the draft was lost when the panel refreshed');
+        await press(dm, dmTouch, '#dmn-list [data-act="edit"]');
+        await wait(dm, () => document.querySelector('#dmn-list [data-act="edit"]').textContent === 'Tap again: drop what you wrote');
+        if ((await dm.inputValue('#dmn-title')) !== 'Half written') throw new Error('one tap on Edit dropped the draft');
+        await press(dm, dmTouch, '#dmn-list [data-act="edit"]');
+        await wait(dm, () => document.querySelector('#dmn-title').value === 'The miller lies' && document.querySelector('#dmn-save').textContent === 'Save changes' && !document.querySelector('#dmn-save').disabled);
+        await dm.fill('#dmn-title', 'The miller lied');
+        await press(dm, dmTouch, '#dmn-save');
+        await wait(dm, () => window.hextable.state.notebook?.[0]?.title === 'The miller lied' && document.querySelector('#dmn-save').textContent === 'Add note');
+        const small = await dm.evaluate(() => [...document.querySelectorAll('#dm-notes input, #dm-notes textarea, #dm-notes button')].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 43.5).map((e) => e.id || e.textContent));
+        if (small.length) throw new Error(`smaller than 44 px: ${small}`);
+        if (await dm.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error('the DM\'s page scrolls sideways');
+        if (await pl.evaluate(() => 'notebook' in window.hextable.state)) throw new Error('the player was sent the notes');
+        await press(dm, dmTouch, '#dmn-list [data-act="delete"]'); await press(dm, dmTouch, '#dmn-list [data-act="delete"]');
+        await wait(dm, () => window.hextable.state.notebook?.length === 0 && !document.querySelector('#dmn-list li[data-id]'));
+        await closeMenu(dm);
       });
 
       // #1227: a tap on a monster during a hero the DM does not play selects the monster (the hero does not attack it), and the condition tool reads that selection

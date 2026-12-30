@@ -37,6 +37,8 @@ export function offerLine(o) {
   if (o.customs?.length) parts.push(`customs: ${o.customs.map((c) => c.toLowerCase()).join(' and ')}`);
   return parts.join(', ');
 }
+// A character file carries no wounds, so an arriving hero is rested (#2336).
+export const RESTED = 'Arrives rested: full hit points and spell slots.';
 // The warning that the table has a hero of this name already (`offer.same`, from the server): a line each.
 export const sameWords = (o) => (o.same ?? []).map((h) => `This table already has a hero named ${h.name}: ${h.player ? `${h.player} plays it` : 'nobody plays it yet'}.`);
 // The report in the order the screen shows it: customs, what must be decided, homebrew pieces, the rest.
@@ -277,6 +279,7 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     card(review).replaceChildren(...[
       el('div', { class: 'rc-head' }, el('h2', { text: offerWho(o) }), el('button', { type: 'button', class: 'quiet', id: 'rc-close', text: 'Close', onclick: () => { review.hidden = true; open = null; } })),
       el('p', { class: 'note', id: 'rc-from', text: `Offered by ${o.player}. ${verdictWords(o.verdict)}` }),
+      el('p', { class: 'note', id: 'rc-rested', text: RESTED }),
       o.same?.length ? el('div', { id: 'rc-same', class: 'rc-warn' }, ...sameWords(o).map((t) => el('p', { text: t }))) : null,
       why,
       customs.length ? el('section', { id: 'rc-customs', class: 'rc-banner' }, el('h3', { text: `Customs: ${customs.map((d) => d.what.toLowerCase()).join(' and ')}` }), el('ul', { class: 'rc-rows' }, ...customs.map(customsRow))) : null,

@@ -309,6 +309,18 @@ test('copy a spell: the request waits on the sheet; the DM answers it there or o
   assert.deepEqual(sent, [{ type: 'respell', actor: 'w', copy: null }, { type: 'respell', actor: 'w', copy: 'grease', allow: false }, { type: 'respell', actor: 'w', copy: 'grease', allow: true, noTime: true }]);
 }));
 
+// #2336: beside Allow, the DM reads what the scroll costs and risks, and the two boxes are worded as the DM's choice.
+test('copy a spell: the DM\'s buttons say the scroll Allow uses, and what a failed check does', () => withPage(() => {
+  const e = mage(), answer = (sheet) => { const card = new Node('article'); copyCardButtons({ querySelector: () => card }, { todo: { cards: [{ n: 1, kind: 'manual', name: 'Copy a spell', actor: 'w' }] }, entities: { w: { ...e, sheet } } }, () => {}); return card; };
+  const scroll = { id: 'i1', item: 'spell-scroll', spell: 'grease' };
+  const ticked = answer({ ...e.sheet, copying: { spell: 'grease', scroll: true }, items: [scroll] });
+  assert.equal(ticked.querySelector('#todo-copy-1-scroll').textContent, `Allow uses ${e.name}'s Spell Scroll of Grease: an Arcana check against DC 11. The scroll is destroyed either way, and a failed check copies nothing.`);
+  assert.match(ticked.textContent, /Do not charge the gold.*Take no time/);
+  assert.match(answer({ ...e.sheet, copying: { spell: 'grease', scroll: true }, items: [] }).querySelector('#todo-copy-1-scroll').textContent, /^Allow uses a Spell Scroll of Grease.*sheet carries none: destroy it yourself\.$/);
+  assert.match(answer({ ...e.sheet, copying: { spell: 'grease' }, items: [scroll] }).querySelector('#todo-copy-1-scroll').textContent, /not ticked: no check is rolled and the scroll stays/);
+  assert.equal(answer({ ...e.sheet, copying: { spell: 'grease' }, items: [] }).querySelector('#todo-copy-1-scroll'), null);
+}));
+
 test('a spell copied into the book is not one of the picks a level brings', () => {
   const was = { ...wren, book: [...wren.book, { id: 'grease', at: 4, copied: true }] };
   assert.equal(spellModel({ before: was, moment: 'level' }, up(was)).open.book, spellModel({ before: wren, moment: 'level' }, up(wren)).open.book);

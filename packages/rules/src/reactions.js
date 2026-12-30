@@ -73,7 +73,7 @@ export const holdsDie = (s, e) => !!e && !e.object && (s?.effects ?? []).some((f
 // Actions the table may still take while an action waits for a reaction: the answer itself, and
 // what changes nothing the waiting action could depend on (talk, notes, handouts, seats).
 // `roll` and `diceOk` answer a question for dice (docs/specs/outside-dice.md, Decision 4); `diceFrom` is not here: a choice of dice applies to the next question, never to one that waits.
-export const WHILE_WAITING = new Set(['react', 'roll', 'diceOk', 'say', 'ping', 'note', 'claim', 'release', 'handout', 'showHandout', 'hideHandout', 'removeHandout', 'askCheck']);
+export const WHILE_WAITING = new Set(['react', 'roll', 'diceOk', 'say', 'ping', 'note', 'claim', 'release', 'handout', 'showHandout', 'hideHandout', 'removeHandout', 'askCheck', 'notebook']);
 
 // Which part a creature has in the question the table waits on (`s.pending`), for `release` (engine/dm.js; DEBT T278 (1), #1591). The waiting action is run again
 // from the start, as the person who sent it (`pending.ctx`), when the question is answered; that works only while that person still controls the creature the action
