@@ -184,7 +184,7 @@ P1 comes first; P2 and P3 need only P1; P4 and P5 need P1 and show on P2's card 
 
 ### Build notes: P4 (#2327)
 
-Built: the Bardic die on a check, Peerless Skill on checks and Dark One's Own Luck (checks and saves). Still `manual` (DEBT T533): Tactical Mind (the engine's part is built, the grant is not in the pack), Stroke of Luck, Seeking Spell, Empowered Spell.
+Built: the Bardic die on a check and Peerless Skill on checks. Still `manual` (DEBT T533): Tactical Mind and Dark One's Own Luck (the engine's part is built, the grants are not in the pack), Stroke of Luck, Seeking Spell, Empowered Spell.
 
 - **Vocabulary.** `onFail` may be on `check`; `after: true` (with `cost`) is an added die not tied to failing, on `check` or `save`.
 - **Instructions.** A feature whose modifier adds a die for a use has a row under the feature's id: `never`, `always`, `ask`; a player's creature `ask`; the DM's `never`, but `always` for Peerless Skill, which the engine already took on an attack roll.
