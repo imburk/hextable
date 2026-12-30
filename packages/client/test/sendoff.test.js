@@ -217,7 +217,7 @@ test('two heroes, one file taken: the other is asked about, in another place of 
   a.at('so-plain').click();
   assert.deepEqual([a.title(), a.left], ['Take Kerrin home?', []], 'nor does a second tap after "Leave the table"');
   a.at('so-take').click();
-  assert.deepEqual(a.sent[1], { actor: 'h', kept: true });
+  assert.deepEqual(a.sent[1], { kept: true }, 'one hero held at the tap');
   a.so.ask();
   a.later();
   a.at('so-plain').click();
@@ -232,4 +232,38 @@ test('with one hero the screen says nothing of others and sends no actor', (t) =
   assert.equal(a.at('so-plain').textContent, 'Leave without the file');
   a.at('so-take').click();
   assert.deepEqual(a.sent, [{}]);
+});
+
+test('a hero the DM gives while the question is open is asked about, and the take names the one on screen', (t) => {
+  const a = pair(t), vex = a.heroes.i;
+  delete a.heroes.i;
+  a.so.ask();
+  assert.equal(a.at('so-each'), null);
+  a.heroes.i = vex;
+  a.at('so-plain').click();
+  assert.deepEqual([a.title(), a.left], ['Take Vex home?', []]);
+});
+
+test('a take from the one-hero screen names it once another is held at the tap', (t) => {
+  const b = pair(t), other = b.heroes.i;
+  delete b.heroes.i;
+  b.so.ask();
+  b.heroes.i = other;
+  b.at('so-take').click();
+  assert.deepEqual(b.sent, [{ actor: 'h' }]);
+});
+
+test('"Stay at the table" on the next hero\'s question lets the held file go, as "Close and stay" does; one left is one again', (t) => {
+  const a = pair(t);
+  a.so.ask('i');
+  a.at('so-take').click();
+  delete a.heroes.i;
+  a.taken();
+  a.at('so-leave').click();
+  a.at('so-stay').click();
+  assert.deepEqual([a.sent[1], a.left], [{ close: true }, []]);
+  a.so.ask();
+  assert.deepEqual([a.at('so-each'), a.at('so-plain').textContent], [null, 'Leave without the file']);
+  a.at('so-stay').click();
+  assert.equal(a.sent.length, 2, 'from Leave itself, Stay sends nothing');
 });

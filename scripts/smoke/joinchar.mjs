@@ -363,6 +363,11 @@ export default async function joinchar(browser, url) {
         await waitShown(pl, '#bring-open'); await both('bring');
         await pl.tap('#bring-open'); await waitShown(pl, '#mc-list');
         await pl.locator('#mc-list [data-cid="vvvvvvvvvvvvvvvvvvvvvv"]').getByRole('button', { name: 'Offer to the DM' }).tap();
+        // The offer of a second hero is said to be sent, and stays in the menu until the DM answers.
+        await wait(pl, () => /Vex was sent to the DM/.test(document.querySelector('#toast')?.textContent ?? ''));
+        await waitShown(pl, '#bring-wait'); await waitShown(pl, '#bring-again'); await both('sent');
+        await pl.evaluate(() => window.hextable.drawer.close(false));
+        await openMenu(pl, []); await waitShown(pl, '#bring-wait');
         await bringIn();
         await wait(pl, () => Object.values(window.hextable.state.entities).filter((e) => e.kind === 'pc' && e.owner).length === 2);
       });

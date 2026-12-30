@@ -2259,11 +2259,11 @@ function renderPick() {
   if (taken && D.arc) D.close(false);
   const more = pickMore >= 0, free = hasChar ? [] : plan.open;
   $('pick-more').hidden = !plan.another || more;
-  const bring = takes && (!hasChar || more);       // #2342: and for another hero, where the rule allows one
+  const bring = takes && (!hasChar || more || !!RC.waiting());       // #2342: and for another hero, where the rule allows one; an offer that waits stays in sight
   const rows = pickList(more ? plan.open : free, !!S && !T.solo && !isDM() && (!hasChar || more));
   box.hidden = !rows && !bring;
   // #1737: a section that is not shown says nothing either, so no read of the page still says "Pick who you play" to a player who has a hero.
-  for (const [id, words] of [['pick-title', more ? 'Play another hero' : 'Pick who you play'], ['pick-note', 'Or ask the DM to give you one']]) { const w = box.hidden ? '' : words; if ($(id).textContent !== w) $(id).textContent = w; }
+  for (const [id, words] of [['pick-title', hasChar ? 'Play another hero' : 'Pick who you play'], ['pick-note', hasChar && !more ? '' : 'Or ask the DM to give you one']]) { const w = box.hidden ? '' : words; if ($(id).textContent !== w) $(id).textContent = w; }
   bringHtml(bring);
   { const says = outsideOn(S?.settings) && !more ? JOIN_LINE : '', p = $('pick-dice'); p.hidden = !says; if (p.textContent !== says) p.textContent = says; }       // outside dice: what a joining player is told (Decision 1)
   if (hasChar && !more) pickToastGone();       // the pick has succeeded: its "Tap again" is no longer true
@@ -2276,7 +2276,9 @@ function renderPick() {
 // Bring a character (#757, #2264): "Bring a character" opens My characters (or the build sheet) to choose or make a character, whose whole file goes to the table server
 // as a joining player's does (reviewchar.js, `offer`): the server makes the report, and this player is told what the DM answers. The engine's own `offer` action is no
 // longer sent from here; a saved game that holds one still shows it to the DM (`offerRows`).
+let bringMore = null, bringSay = false;       // #2342: the name of another hero brought by a player who has one, and whether "sent" is still to be said
 function bringOffer(sheet, file = makeFile(sheet)) {
+  bringMore = Object.values(S?.entities ?? {}).some((e) => e.kind === 'pc' && e.owner === T?.you?.userId) || !!S?.watching ? String(sheet.name ?? 'Your character') : null; bringSay = !!bringMore;
   RC.send({ text: JSON.stringify(file), name: String(sheet.name ?? '') });
   renderPick(); D.open();
 }
@@ -4765,7 +4767,12 @@ function start(transport, map = null) {
   lobbyBusy(!T.solo);
   T.on.update = received;
   closeTray?.(); armed = null; DICE.skip();
-  T.on.offerResult = (msg) => { RC.result(msg); if (S) refresh(); };
+  T.on.offerResult = (msg) => {
+    RC.result(msg); if (S) refresh();
+    if (bringSay && msg.status === 'waiting') { bringSay = false; toast(`${bringMore} was sent to the DM. The menu shows the offer until they answer.`, true, 6000); }
+    if (bringMore && msg.status === 'dropped') toast('The DM allows one hero each.', false, 6000);       // only the rule going off drops the offer of a player who had a hero
+    if (msg.status !== 'waiting') bringMore = null;
+  };
   T.on.takeResult = (msg) => SO.result(msg);
   T.on.error = (msg, expired) => {
     if (!expired && T.you && RC.refused(msg)) return;       // a refused offer or answer is said where it was made (reviewchar.js)
