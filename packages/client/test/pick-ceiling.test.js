@@ -30,7 +30,7 @@ test('a column with only the lower floor is unchanged, and a column with only a 
   assert.deepEqual(pickable({ levels: [{ id: 'r', z: 60, tiles: { '0,0': {} } }] }, { q: 0, r: 0 }, 9), []);
 });
 test('the renderer marches over pickable(), with its own ceiling', () => {
-  assert.match(readFileSync(new URL('../render-three.js', import.meta.url), 'utf8'), /column = pickable\(this\.state\.map, h, this\.ceiling\)/);
+  assert.match(readFileSync(new URL('../render-three.js', import.meta.url), 'utf8'), /column = pickable\(this\.state\.map, h, this\.ceiling, this\.steps\)/);
 });
 
 // #1711 (T407 (1)): a tap on a floor lifted out of the drawing is reported, not dropped.

@@ -74,5 +74,5 @@ test('#2273: no rock is laid over the floor a stair goes down to', async () => {
 
 test('#2273: the app asks for this cut', () => {
   const app = readFileSync(join(client, 'app.js'), 'utf8');
-  assert.match(app, /cutFor\(S\.map, S\.entities\[selId\]\.pos\) : Infinity\)\);[^\n]*\n  R\.setCeiling\(top, cut\)/);
+  assert.match(app, /cutFor\(S\.map, S\.entities\[selId\]\.pos\) : Infinity\)\);[^\n]*\n  R\.setCeiling\(top, cut, /);
 });
