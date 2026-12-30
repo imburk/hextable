@@ -185,7 +185,108 @@ async function prompt(browser, url) {
   });
 }
 
+// ---------- the one question at a roll (docs/specs/prompts.md, stage P2) ----------
+// A DM and a player who runs a level 9 Fighter (Indomitable) holding Heroic Inspiration and a Bard's die. The DM calls a save nobody can make: the card
+// offers each by name at 390x844 and 1280x800, the DM sees it, a reroll brings the card back without it, and Let it stand spends nothing more.
+async function atRoll(browser, url) {
+  await scenario('choices after a roll: the card at a failed save, its sheet rows, and the DM\'s card', async (run) => {
+    const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const host = await hostCtx.newPage(), phone = await phoneCtx.newPage();
+      run.watch(host, ' (host)'); run.watch(phone, ' (phone)');
+      let brom;
+      const idle = (p) => wait(p, () => window.hextable.waiting === 0, null, 20000);
+      const shot = async (page, name) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/roll-${name}.png` }); };
+      // The card is inside the window, its buttons are big enough to touch, and nothing scrolls sideways.
+      const fits = async (page, where) => {
+        const got = await page.$eval('#rp .rp-card', async (e) => { await Promise.all(e.getAnimations().map((x) => x.finished.catch(() => {})));
+          const r = e.getBoundingClientRect(); return { out: r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight || document.documentElement.scrollWidth > innerWidth + 1, small: [...e.querySelectorAll('button')].filter((b) => b.getBoundingClientRect().height < 43).length }; });
+        if (got.out || got.small) throw new Error(`the card does not fit or has small buttons (${where}): ${JSON.stringify(got)}`);
+      };
+
+      await run.do('host a table; a player joins and plays a Fighter with Inspiration and a Bardic die', async () => {
+        await open(host, url);
+        await host.fill('#lobby-name', 'Smoke DM'); await host.click('#lobby-host');
+        await wait(host, () => document.querySelector('#dm-table code')?.textContent.length === 6);
+        const code = await host.evaluate(() => document.querySelector('#dm-table code').textContent);
+        await open(phone, url);
+        await phone.fill('#lobby-name', 'Phone Player'); await phone.fill('#lobby-code', code); await phone.click('#lobby-join');
+        await wait(phone, () => /waiting for the DM/i.test(document.querySelector('#lobby-msg').textContent));
+        await openTab(host, 'dm'); await waitShown(host, '#dm');
+        await host.click('#dm-table button:has-text("Let in")');
+        await waitShown(phone, '#lobby', false);
+        await wait(phone, () => window.hextable.state?.entities?.fighter);
+        await closeMenu(host);
+        await host.evaluate(async () => {
+          const D = await import('./shared/derive.js'), h = window.hextable, abilities = { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 14 };
+          h.act({ type: 'addCharacter', record: D.derive({ name: 'Brom', class: 'fighter', level: 9, abilities, skills: ['athletics', 'perception'] }).record, at: { q: 0, r: 0, z: 0 } });
+          h.act({ type: 'addCharacter', record: D.derive({ name: 'Lark', class: 'bard', level: 5, abilities, skills: ['arcana', 'history', 'insight'] }).record, at: { q: 1, r: 0, z: 0 } });
+        });
+        const has = () => ['Brom', 'Lark'].every((n) => Object.values(window.hextable.state.entities).some((e) => e.name === n));
+        await wait(host, has, null, 20000); await wait(phone, has, null, 20000);
+        const ids = await state(host, (S) => Object.fromEntries(Object.values(S.entities).map((e) => [e.name, e.id])));
+        brom = ids.Brom;
+        await chipPick(phone, 'Play as Brom', 'tap');
+        await wait(host, (W) => !!window.hextable.state.entities[W].owner, brom);
+        await host.evaluate(([b, l]) => { const h = window.hextable; h.act({ type: 'inspire', actor: b, on: true }); h.act({ type: 'feature', actor: l, feature: 'bardic-inspiration', target: b }); }, [brom, ids.Lark]);
+        await idle(host);
+        await wait(phone, (W) => window.hextable.state.effects?.some((f) => f.parts.some((p) => p.target === W && p.modifier?.onFail)), brom);
+      });
+
+      await run.do('the sheet lists an instruction for each choice, Ask by default', async () => {
+        await chip(phone, 'Brom');
+        await openMenu(phone, 'sheet');
+        await waitShown(phone, '#sheet-reactions');
+        for (const id of ['indomitable', 'bardic-die', 'heroic-inspiration']) {
+          const got = await phone.$eval(`#rx-${id}`, (x) => ({ now: x.value, all: [...x.options].map((o) => o.value).sort().join() }));
+          if (got.now !== 'ask' || got.all !== 'always,ask,never') throw new Error(`${id}: ${JSON.stringify(got)}`);
+        }
+        await phone.locator('#rx-bardic-die').scrollIntoViewIfNeeded();
+        await shot(phone, 'sheet-phone');
+        await phone.setViewportSize({ width: 1280, height: 800 }); await sleep(300);
+        await phone.locator('#rx-bardic-die').scrollIntoViewIfNeeded();
+        await shot(phone, 'sheet-desk');
+        await phone.setViewportSize({ width: 390, height: 844 });
+        await closeMenu(phone);
+      });
+
+      await run.do('a failed save puts every choice on one card, on a phone and a desktop; the DM sees it', async () => {
+        await host.evaluate((W) => window.hextable.act({ type: 'save', who: [W], ability: 'wis', dc: 40 }), brom);
+        await waitShown(phone, '#rp .rp-reroll');
+        const txt = await phone.$eval('#rp', (e) => e.innerText);
+        for (const re of [/You rolled \d+ on the saving throw/, /Heroic Inspiration/, /Indomitable/, /Spends 1 of 1/, /Bardic Inspiration die/, /Let it stand/]) if (!re.test(txt)) throw new Error(`the card does not say ${re}: ${txt}`);
+        await fits(phone, 'phone'); await shot(phone, 'card-phone');
+        await phone.setViewportSize({ width: 1280, height: 800 }); await sleep(300);
+        await fits(phone, 'desk'); await shot(phone, 'card-desk');
+        await phone.setViewportSize({ width: 390, height: 844 });
+        await waitShown(host, '#rp .rp-bar');
+        await host.locator('#rp .rp-bar-open').click();
+        await waitShown(host, '#rp .rp-reroll');
+        if (!/Brom: the roll/.test(await host.$eval('#rp', (e) => e.innerText))) throw new Error('the DM is not shown whose roll it is');
+        await fits(host, 'DM desk'); await shot(host, 'dm-desk');
+        await host.setViewportSize({ width: 390, height: 844 }); await sleep(300);
+        await fits(host, 'DM phone'); await shot(host, 'dm-phone');
+        await host.setViewportSize({ width: 1280, height: 800 });
+      });
+
+      await run.do('Indomitable brings the card back without it, and Let it stand spends nothing more', async () => {
+        await sleep(700);
+        await phone.locator('#rp .rp-take[data-take="indomitable"]').tap();
+        await wait(phone, () => !!document.querySelector('#rp .rp-reroll') && !document.querySelector('#rp [data-take="indomitable"]'));
+        await sleep(700);
+        await phone.locator('#rp .rp-no').tap();
+        await waitShown(phone, '#rp', false);
+        await wait(host, () => !window.hextable.state.pending);
+        const now = await state(host, (S, W) => ({ die: S.effects.some((f) => f.parts.some((p) => p.target === W && !p.ended && p.modifier?.onFail)), inspired: !!S.entities[W].inspired }), brom);
+        if (!now.die || !now.inspired) throw new Error(`Let it stand spent something: ${JSON.stringify(now)}`);
+      });
+    } finally { await phoneCtx.close(); await hostCtx.close(); }
+  });
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=prompt.
 export default async function (browser, url) {
   await prompt(browser, url);
+  await atRoll(browser, url);
 }

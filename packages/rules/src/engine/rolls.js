@@ -302,8 +302,11 @@ export function inspireReroll(s, e, ev, o) {
     const howOf = (f) => instruction(e, rows.find((y) => y.id === f.id), s);
     const asks = closed ? [] : swaps.filter((f) => howOf(f) === 'ask');
     // An attack roll that misses offers the dice its roller may add on the same card (Q3: one card for a roll). Never beside a natural 1, which no die turns.
-    const dice = o.kind === 'attack' && fails && nat !== 1 && !o.pair && !o.any && !closed && can ? adders(s, e, 'attack.roll').filter((x) => adderHow(s, e, x) === 'ask') : [];
-    const more = [...(can ? asks.flatMap((f) => swapOptions(e, f, r)) : []), ...dice.map((x) => adderOption(e, x))];
+    const dice = closed || !can ? [] : o.kind === 'attack' && fails && nat !== 1 && !o.pair && !o.any ? adders(s, e, 'attack.roll').filter((x) => adderHow(s, e, x) === 'ask')
+      // A check's card holds its dice and Stroke of Luck too (`checkDie` reads what was settled); where the result is not told, what is set to `always` as well.
+      : o.kind === 'check' ? adders(s, e, 'check').filter((x) => (o.any ? adderHow(s, e, x) !== 'never' : adderHow(s, e, x) === 'ask')) : [];
+    const stroke = !closed && can && o.kind === 'check' ? strokeOf(s, e) : null, onCard = stroke && (o.any || featHow(s, e, stroke) === 'ask') ? stroke : null;
+    const more = [...(can ? asks.flatMap((f) => swapOptions(e, f, r)) : []), ...(onCard ? [rerollOption(e, onCard)] : []), ...dice.map((x) => adderOption(e, x))];
     if (first && asks.length && !can) unasked(s, e, ev, o.kind, asks.map((f) => f.name));
     let h = first ? inspireCard(s, e, ev, { ...o, more }) : null;
     if (!h && can && asks.length) {
@@ -312,9 +315,9 @@ export function inspireReroll(s, e, ev, o) {
     }
     if (h?.r) { out = h; r = h.r; }
     else {
-      if (h?.declined || h?.stuck) { closed = true; die = false; }
+      if (h?.declined || h?.stuck) { closed = true; die = h.stuck && o.kind === 'check' ? undefined : false; }      // a check nobody was asked about: `checkDie` still acts on `always`
       const [id, n] = (h?.took ?? '').split(':');
-      if (h?.took && dice.some((x) => adderId(x) === h.took)) die = h.took;
+      if (h?.took && (onCard?.id === h.took || dice.some((x) => adderId(x) === h.took))) die = h.took;
       // What is set to `always` acts where a new roll could pass.
       const f = h?.took ? asks.find((y) => y.id === id) : swaps.find((y) => howOf(y) === 'always' && (!o.passes || o.passes(20)));
       if (!f) break;
@@ -1224,21 +1227,27 @@ export function rescue(s, t, hook, short, ev, settled = undefined, said = null) 
   if (x.cost && (success || x.after)) t.uses[x.cost]--;    // Peerless Skill, Tactical Mind: not spent on a failure
   return { add: r.total, name: x.name, dice: r.dice, success };
 }
+const featHow = (s, e, f) => instruction(e, reactionsOf(e, s).find((y) => y.id === f.id), s);
+const strokeOf = (s, e) => (e.object ? null : swapsOf(e, false).find((f) => f.reroll.set && featHow(s, e, f) !== 'never') ?? null);
 // The dice a roller may add to an ability check (stage P4). A failed one with a DC it is told goes as any other roll (`rescue`). A check the engine has no DC for cannot be told to
 // have failed, and one whose result is not told (`secret`, Q4) must not tell: the card is shown on every such check, and what is taken is rolled and added whatever the result. On a
 // secret check that had passed, a "when you fail" die or feature is not spent. Returns what `rescue` does, or null.
 function checkDie(s, e, { ev, dc, secret = false }, rolled, total) {
-  CARD = null;
+  const card = CARD; CARD = null;
+  const shown = card && card.id === e.id && card.rng === s.rng ? card.die : undefined;      // what Heroic Inspiration's card settled (Q3: one card for a roll)
   const known = Number.isInteger(dc);
-  if (known && total >= dc && (!secret || setAside(s, e))) return null;
-  const rows = e.object ? [] : reactionsOf(e, s);
-  const luck = (e.object ? [] : swapsOf(e, false)).find((f) => f.reroll.set && instruction(e, rows.find((y) => y.id === f.id), s) !== 'never');
-  const swap = () => { e.uses[luck.reroll.cost]--; ev.push({ type: 'note', id: e.id, text: `${luck.name}: the d20 of an ability check was ${rolled}, now ${luck.reroll.set}` }); };
+  if (known && total >= dc && !secret) return null;
+  const luck = strokeOf(s, e), luckHow = luck ? featHow(s, e, luck) : 'never';
+  // The note is the same whether or not the use is paid: a player is sent it, and must not learn from it that a secret check had failed (Q4).
+  const swap = (pay = true) => { if (pay) e.uses[luck.reroll.cost]--; ev.push({ type: 'note', id: e.id, text: `${luck.name}: the d20 of an ability check was ${rolled}, now ${luck.reroll.set}` }); };
   if (known && (!secret || (!carded(s, e) && total < dc))) {
     if (total >= dc) return null;
-    if (!luck) return rescue(s, e, 'check', dc - total, ev, undefined, { rolled, total });
+    if (!luck) return rescue(s, e, 'check', dc - total, ev, shown, { rolled, total });
     let settled;
-    if (instruction(e, rows.find((y) => y.id === luck.id), s) === 'ask') {
+    if (luckHow === 'ask' && shown !== undefined) {
+      if (shown !== luck.id) return rescue(s, e, 'check', dc - total, ev, shown);
+      settled = true;
+    } else if (luckHow === 'ask') {
       const asks = adders(s, e, 'check').filter((x) => adderHow(s, e, x) === 'ask');
       if (!carded(s, e)) unasked(s, e, ev, 'check', [luck.name]);
       else {
@@ -1247,17 +1256,24 @@ function checkDie(s, e, { ev, dc, secret = false }, rolled, total) {
         settled = true;
       }
     } else settled = total - rolled + luck.reroll.set >= dc;
-    if (!settled) return rescue(s, e, 'check', dc - total, ev);
+    if (!settled) return rescue(s, e, 'check', dc - total, ev, shown);
     swap();
     const now = total - rolled + luck.reroll.set, more = now < dc ? rescue(s, e, 'check', dc - now, ev, undefined, { rolled: luck.reroll.set, total: now }) : null;
     return { ...more, set: luck.reroll.set };
   }
   const list = adders(s, e, 'check').filter((x) => adderHow(s, e, x) !== 'never');
   if ((!list.length && !luck) || !carded(s, e)) return null;
-  const take = rollCard(s, e, ev, { roll: 'check', rolled, total }, [...(luck ? [rerollOption(e, luck)] : []), ...list.map((x) => adderOption(e, x))], true);
   const failed = !known || total < dc;
+  let take = shown;
+  if (take === undefined && (notAsked(s, e, 'reroll') || !RUN?.canPause)) {
+    // Nobody can be asked: what is set to `always` acts (Q6), as if taken on the card, so rolled whatever the result; what is set to `ask` is noted for the DM.
+    const asks = [...(luckHow === 'ask' ? [luck.name] : []), ...list.filter((x) => adderHow(s, e, x) === 'ask').map(adderName)];
+    if (asks.length && failed) unasked(s, e, ev, 'check', asks);
+    const auto = list.find((x) => adderHow(s, e, x) === 'always');
+    take = luckHow === 'always' ? luck.id : auto ? adderId(auto) : null;
+  } else if (take === undefined) take = rollCard(s, e, ev, { roll: 'check', rolled, total }, [...(luck ? [rerollOption(e, luck)] : []), ...list.map((x) => adderOption(e, x))], true);
   if (luck && take === luck.id) {
-    if (failed) swap();                                 // on a check that had passed it is shown, and not spent (Q4)
+    swap(failed);                                        // on a check that had passed it is shown, and not spent (Q4)
     if (!known) ev.push({ type: 'manual', actor: e.id, name: luck.name, partial: true, text: `${e.name} turned the d20 into a ${luck.reroll.set} with ${luck.name} and spent a use. The engine has no DC for this check: if it had passed anyway, the DM gives the use back.` });
     return { set: luck.reroll.set };
   }
@@ -1501,8 +1517,9 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
     const mine = reactionsOf(t, s), can = carded(s, t), spent = new Set();
     const howOf = (f) => instruction(t, mine.find((y) => y.id === f.id), s);
     const feats = () => (t.feats ?? []).filter((x) => x.reroll && (x.reroll.on ?? 'save') !== 'spellAttack' && !spent.has(x.id) && (t.uses?.[x.reroll.cost] ?? 0) > 0);
-    const rerollWith = (f) => {
-      t.uses[f.reroll.cost]--; spent.add(f.id);
+    const rerollWith = (f, pay = true) => {
+      if (pay) t.uses[f.reroll.cost]--;
+      spent.add(f.id);
       const one = () => f.reroll.set ?? d20(s, t, luck), n1 = one(), n2 = mode === 'normal' ? null : one(), n = mode === 'adv' ? Math.max(n1, n2) : mode === 'dis' ? Math.min(n1, n2) : n1, add = f.reroll.add ?? 0;
       again = { name: f.name, was: again ? again.n : r, ...(add ? { add } : {}), n, rolls: n2 === null ? null : [n1, n2] };
       total = n + base + m.add + more.total + add;
@@ -1525,7 +1542,7 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
       const f = asks.find((y) => y.id === take);
       // A secret save that had passed (Q4): the feature taken is for a failure, so it is not paid; it leaves the card as one that was paid does, and the card comes again, so that the
       // cards a player is shown are the same whether the save had passed or failed.
-      if (f) { if (total < dc) rerollWith(f); else spent.add(f.id); continue; }
+      if (f) { if (total < dc) rerollWith(f); else if (f.reroll.set) rerollWith(f, false); else spent.add(f.id); continue; }      // a die set to 20 is shown either way
       if (dice.length) dieDone = total < dc && dice.some((y) => adderId(y) === take) ? take : false;      // the die, taken or let stand, is settled: `rescue` asks nothing more (on a secret save that had passed it is not rolled)
       break;
     }

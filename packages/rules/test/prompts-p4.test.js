@@ -183,3 +183,43 @@ test("Seeking Spell: a spell attack that misses may be rolled again for a Sorcer
   const t = atGoblin(sorcerer, (g) => ({ type: "attack", actor: "hero", target: g.foe, attack: "dagger" }));
   assert.equal(t.pending, undefined);
 });
+
+// What a player is sent of a secret roll with a DC beyond reach and one surely met: the same, question for question and event for event.
+function bothWays(prepare, roll, takes) {
+  const seen = [40, 1].map((dc) => {
+    const s = prepare(), sent = [];
+    let r = ok(roll(s, dc));
+    for (const take of takes) { if (!s.pending) break; sent.push(viewPrompt(s, PAT), viewEvents(r.events, s, PAT)); r = ok(answer(s, take)); }
+    assert.equal(s.pending, undefined);
+    sent.push(viewEvents(r.events, s, PAT));
+    return sent;
+  });
+  assert.deepEqual(seen[0], seen[1]);
+  return seen[0];
+}
+
+test("Stroke of Luck on a secret check or save: the events a player is sent are the same whether it had failed or passed", () => {
+  const make = () => field({ sheet: rogue });
+  bothWays(make, check, ["stroke-of-luck"]);
+  bothWays(make, (s, dc) => apply(s, { type: "save", who: "hero", ability: "str", dc, secret: true }, DM), ["stroke-of-luck", null]);
+});
+
+test("set aside, `always` still acts on a secret check, tells nothing, and the DM is not told it was to ask", () => {
+  for (const [sheet, id] of [[fighter, "tactical-mind"], [rogue, "stroke-of-luck"]]) {
+    const make = () => { const s = field({ sheet }); s.entities.hero.reactions = { [id]: "always" }; s.entities.hero.away = true; return s; };
+    bothWays(make, check, []);
+    const s = make(), r = ok(check(s, 40));
+    assert.equal(s.pending, undefined);
+    assert.ok(r.events.some((x) => x.type === "check" && (x.rescued || x.roll === 20)), "it acted");
+    assert.ok(!r.events.some((x) => /is to ask/.test(x.text ?? "")));
+  }
+});
+
+test("an inspired fighter has one card on a check: Heroic Inspiration and Tactical Mind together", () => {
+  const s = field();
+  ok(apply(s, { type: "inspire", actor: "hero", on: true }, DM));
+  ok(check(s, 40));
+  assert.deepEqual(ids(s), ["heroic-inspiration:0", "heroic-inspiration:1", "tactical-mind"], "Advantage on Athletics: two d20s to reroll, and the die, on one card");
+  ok(answer(s, null));
+  assert.equal(s.pending, undefined, "let stand closes it");
+});
