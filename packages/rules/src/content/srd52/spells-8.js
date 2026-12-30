@@ -98,7 +98,7 @@ export const spells8 = [
     higher: {"duration": {"9": "8 hours"}},
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "One visible creature makes a Wisdom save (with Advantage if the caster or an ally is fighting it) or is charmed while the caster concentrates, repeating the save whenever it takes damage. The engine bonds the target to the caster while it is charmed: on the caster's own turn the caster commands it free (an order stands until changed); uncommanded, the DM plays the target. A Reaction command costs the caster's Reaction and the DM plays the target's Reaction. A player's character is charmed, not bonded: the DM runs the charm on that character. A level 9 slot lengthens Concentration to 8 hours, which the engine times.",
+    text: "One visible creature makes a Wisdom save (with Advantage if the caster or an ally is fighting it) or is charmed while the caster concentrates, saving again whenever it takes damage. The engine bonds the target to the caster: on the caster's own turn the caster commands it free (an order stands until changed); uncommanded, the DM plays the target. A Reaction command costs the caster's Reaction; the DM plays the target's. A player's character is charmed, not bonded: the DM runs that charm. A level 9 slot lengthens Concentration to 8 hours (the engine times it).",
   },
   {
     id: "earthquake", name: "Earthquake", source: "SRD 5.2.1",
@@ -112,7 +112,7 @@ export const spells8 = [
     kinds: ["damage", "control"],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A tremor shakes a 100-foot-radius circle on the ground for up to a minute of Concentration; its ground is Difficult Terrain. When cast, and at the end of each of the caster's turns in a fight, each creature in the circle makes a Dexterity save or falls Prone and loses Concentration. The caster is in the circle and saves too; a failure ends the spell. The engine runs the Dexterity saves, the Prone (it clears when the spell ends), the terrain, and the fissures the caster names as it casts (a monster's names none); other fissures and the collapsing structures, and saves outside a fight are the DM's.",
+    text: "A tremor shakes a 100-foot-radius circle on the ground for up to a minute of Concentration; its ground is Difficult Terrain. When cast, and at the end of each of the caster's turns in a fight, each creature in the circle makes a Dexterity save or falls Prone and loses Concentration. The caster is in the circle and saves too; a failure ends the spell. The engine runs the Dexterity saves, the Prone (cleared when the spell ends), the terrain, and the fissures the caster names as it casts (a monster's names none); other fissures, collapsing structures and saves outside a fight are the DM's.",
   },
   {
     id: "glibness", name: "Glibness", source: "SRD 5.2.1",

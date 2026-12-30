@@ -307,7 +307,7 @@ export const spells6 = [
     again: {"time": "action"},
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "A beam fills a 5-foot-wide, 60-foot-long line. Each creature in it makes a Constitution save, taking radiant damage and blinded until the start of the caster's next turn on a failure, or half damage on a success. The engine lays out the line and resolves it, and on a later turn a Magic action makes a new line (the again action). A mote of brilliant radiance shines above the caster for as long as the spell lasts, Bright Light 30 feet and Dim Light 30 feet more, which the engine puts on the caster. The mote's light is sunlight, which the engine cannot mark as such: the DM applies what sunlight does to the creatures it reaches.",
+    text: "A beam fills a 5-foot-wide, 60-foot-long line. Each creature in it makes a Constitution save, taking radiant damage and blinded until the start of the caster's next turn on a failure, or half damage on a success. The engine lays out the line and resolves it, and on a later turn a Magic action makes a new line (the again action). A mote of light shines above the caster while the spell lasts, Bright Light 30 feet and Dim Light 30 feet more, which the engine puts on the caster. Its light is sunlight: the DM applies what sunlight does.",
   },
   {
     id: "transport-via-plants", name: "Transport via Plants", source: "SRD 5.2.1",

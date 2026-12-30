@@ -185,7 +185,7 @@ export const spells5 = [
     higher: {"duration": {"6": "10 minutes", "7": "1 hour", "8": "8 hours"}},
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "One visible Humanoid makes a Wisdom save (with Advantage if the caster or an ally is fighting it) or is charmed while the caster concentrates, repeating the save whenever it takes damage. The engine bonds the target to the caster while it is charmed: on the caster's own turn the caster commands it free (an order stands until changed); uncommanded, the DM plays the target. A Reaction command costs the caster's Reaction and the DM plays the target's Reaction. A player's character is charmed, not bonded: the DM runs the charm on that character. Higher slots lengthen Concentration (10 minutes at 6, 1 hour at 7, 8 hours at 8+), which the engine times.",
+    text: "One visible Humanoid makes a Wisdom save (with Advantage if the caster or an ally is fighting it) or is charmed while the caster concentrates, saving again whenever it takes damage. The engine bonds the target to the caster: on the caster's own turn the caster commands it free (an order stands until changed); uncommanded, the DM plays the target. A Reaction command costs the caster's Reaction; the DM plays the target's. A player's character is charmed, not bonded: the DM runs that charm. Higher slots lengthen Concentration (10 minutes at 6, 1 hour at 7, 8 hours at 8+) (the engine times it).",
   },
   {
     id: "dream", name: "Dream", source: "SRD 5.2.1",

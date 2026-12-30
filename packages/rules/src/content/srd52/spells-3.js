@@ -98,7 +98,7 @@ export const spells3 = [
     kinds: ["damage"],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A Large pack of intangible spirit animals fills a space the caster can see within 60 feet for up to 10 minutes of Concentration; it is no creature and blocks nothing. A foe the caster can see makes a Dexterity save when the pack moves within 10 feet of it, or it enters or ends its turn there, once a turn: 3d10 slashing on a failure (1d10 more per slot above 3). The caster has Advantage on Strength saves within 5 feet of it and moves it 30 feet when it moves (moveZone). The DM runs the save for a creature other than a foe that the caster chooses to force it on, and describes the animal form the caster chooses."
+    text: "A Large pack of intangible spirit animals fills a space the caster can see within 60 feet for up to 10 minutes of Concentration; it is no creature and blocks nothing. A foe the caster can see makes a Dexterity save when the pack moves within 10 feet of it, or it enters or ends its turn there, once a turn: 3d10 slashing on a failure (1d10 more per slot above 3). The caster has Advantage on Strength saves within 5 feet of it and moves it 30 feet when it moves (moveZone). The DM runs the save for any non-foe the caster forces it on, and describes the animals' chosen form."
   },
   {
     id: "counterspell", name: "Counterspell", source: "SRD 5.2.1",
@@ -258,7 +258,7 @@ export const spells3 = [
     kinds: ["control", "utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A 10-foot-radius, 20-foot-tall cylinder on the ground within 10 feet lasts 1 hour (+1 per slot level above 3; costly material, consumed). The caster picks types (Celestial, Elemental, Fey, Fiend, Undead) and may reverse it. A creature of a chosen type cannot willingly walk, fly or climb in, must pass a Charisma save to teleport in, has Disadvantage attacking targets inside, and cannot Charm or Frighten them. Reversed: it cannot leave, and targets outside are the protected ones. The DM judges possession of a target inside, a creature whose type the engine cannot tell, and interplanar travel into or out of the circle."
+    text: "A 10-foot-radius, 20-foot-tall cylinder on the ground within 10 feet lasts 1 hour (+1 per slot level above 3; costly material, consumed). The caster picks types (Celestial, Elemental, Fey, Fiend, Undead) and may reverse it. A creature of a chosen type cannot willingly walk, fly or climb in, must pass a Charisma save to teleport in, has Disadvantage attacking targets inside, and cannot Charm or Frighten them. Reversed: it cannot leave, and targets outside are the protected ones. The DM judges possession inside, creatures of unknown type, and interplanar travel in or out."
   },
   {
     id: "major-image", name: "Major Image", source: "SRD 5.2.1",

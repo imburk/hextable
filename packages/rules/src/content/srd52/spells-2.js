@@ -353,7 +353,7 @@ export const spells2 = [
     kinds: ["damage", "control"],
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "A manufactured metal object glows red-hot: the creature holding or wearing it (the target) takes 2d8 fire and makes a Constitution save or drops it if it can; if it keeps it, it has Disadvantage on attack rolls and ability checks until the start of the caster's next turn. The engine does the first hit and gives the Disadvantage on attack rolls and ability checks after the save either way; if a creature that failed could drop the object, the DM moves the object and ends the Disadvantage on that creature. The DM runs the heated object's damage to other creatures touching it. Later turns: a Bonus Action repeats the heat (the again action).",
+    text: "A manufactured metal object glows red-hot: the creature holding or wearing it (the target) takes 2d8 fire and makes a Constitution save or drops it if it can; if it keeps it, it has Disadvantage on attack rolls and ability checks until the start of the caster's next turn. The engine does the first hit and gives that Disadvantage either way; if a creature that failed could drop the object, the DM moves the object and ends that creature's Disadvantage on attack rolls and ability checks. The DM damages others touching the heated object. Later: a Bonus Action repeats the heat (the again action).",
   },
   {
     id: "hold-person", name: "Hold Person", source: "SRD 5.2.1",

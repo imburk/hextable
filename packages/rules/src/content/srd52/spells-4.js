@@ -103,7 +103,7 @@ export const spells4 = [
     kinds: ["control"],
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "Creatures in a 10-foot-radius sphere make a Wisdom save or, for up to a minute of Concentration, can take no Bonus Actions or Reactions and act at random: a d10 each turn gives either a walk in a random direction (the engine walks it), doing nothing, one melee attack at a random creature in reach, or its own choice. It repeats the save at the end of each of its turns. The engine rolls the d10, takes away what each roll forbids and picks the creature a 7 or 8 attacks; the DM runs the behaviour of creatures the party does not know of. A higher slot widens the sphere by 5 feet for each level above 4.",
+    text: "Creatures in a 10-foot-radius sphere make a Wisdom save or, for up to a minute of Concentration, can take no Bonus Actions or Reactions and act at random: a d10 each turn gives either a walk in a random direction (the engine walks it), doing nothing, one melee attack at a random creature in reach, or its own choice. It repeats the save at the end of each of its turns. The engine rolls the d10, takes away what each roll forbids and picks the creature a 7 or 8 attacks; the DM runs creatures the party does not know of. A higher slot widens the sphere by 5 feet for each level above 4.",
   },
   {
     id: "conjure-minor-elementals", name: "Conjure Minor Elementals", source: "SRD 5.2.1",
@@ -196,7 +196,7 @@ export const spells4 = [
     higher: {"duration": {"5": "10 minutes", "6": "1 hour", "7": "8 hours"}},
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "One visible Beast makes a Wisdom save (with Advantage if the caster or an ally is fighting it) or is charmed while the caster concentrates, repeating the save whenever it takes damage. The engine bonds the target to the caster while it is charmed: on the caster's own turn the caster commands it free (an order stands until changed); uncommanded, the DM plays the target. A Reaction command costs the caster's Reaction and the DM plays the target's Reaction. A player's character is charmed, not bonded: the DM runs the charm on that character. Higher slots lengthen Concentration (10 minutes at 5, 1 hour at 6, 8 hours at 7+), which the engine times.",
+    text: "One visible Beast makes a Wisdom save (with Advantage if the caster or an ally is fighting it) or is charmed while the caster concentrates, saving again whenever it takes damage. The engine bonds the target to the caster: on the caster's own turn the caster commands it free (an order stands until changed); uncommanded, the DM plays the target. A Reaction command costs the caster's Reaction; the DM plays the target's. A player's character is charmed, not bonded: the DM runs that charm. Higher slots lengthen Concentration (10 minutes at 5, 1 hour at 6, 8 hours at 7+) (the engine times it).",
   },
   {
     id: "fabricate", name: "Fabricate", source: "SRD 5.2.1",
