@@ -34,7 +34,7 @@ const f = { id: 'f', name: 'Brom', owner: 'u1', kind: 'pc', side: 'party', hp: 1
 
 test('the card shows the roll, each option by name with its cost, and Let it stand', () => {
   const h = card({ entities: { f }, prompt: { n: 1, ...ask } }, false);
-  assert.match(h, /You rolled 4 on the saving throw, a total of 9, and it fails\./);
+  assert.match(h, /Brom: 4 on the die, 9 on the saving throw\. It fails\./);
   assert.match(h, /data-take="indomitable">Reroll with Indomitable \(\+9\)<small class="rp-spends">Spends 1 of 1<\/small>/);
   assert.match(h, /data-take="bardic-die"/);
   assert.match(h, /data-take="">Let it stand</);

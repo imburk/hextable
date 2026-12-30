@@ -23,6 +23,8 @@ test('the order of importance: marked, turn, selected, lit, the rest by distance
   assert.equal(tierOf('t', { turn: 't', selected: 't' }), TIER.turn, 'a creature that is the turn and the selected is the turn');
   assert.equal(tierOf(7, { selected: '7' }), TIER.selected, 'ids are strings from players and numbers elsewhere');
   assert.equal(tierOf('x', {}), TIER.rest);
+  assert.equal(tierOf('q', { asked: 'q' }), TIER.lit, '#2343: whom a question is about counts as an armed action\'s target');
+  assert.equal(tierOf('x', { asked: null }), TIER.rest);
   const order = ['marked', 'turn', 'selected', 'lit', 'rest', 'dead'];
   for (let i = 0; i < order.length; i++) {
     // the more important one keeps its name even when it is the farthest from the eye

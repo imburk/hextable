@@ -2753,6 +2753,7 @@ function refresh() {
   { const w = ED.on ? [] : [...WT.marks(), ...OS.marks()]; if (w.length) hl.area = [...(hl.area ?? []), ...w]; }      // the cells the DM chose for the water
   if (!ED.on && mode.kind !== 'fly') { if (WT.picking()) R.onDrag = WT.drag; else if (R.onDrag === WT.drag) R.onDrag = null; }
   hl.marked = keyMark?.id ?? stands?.foe ?? null;       // #1839: the creature the keys marked
+  hl.asked = (isDM() ? S.pending?.ask : S.prompt)?.target ?? null;       // #2343: whom a question is about keeps its name; only the player asked and the DM are sent one
   if (!ED.on) { hl.path = reachPath(); hlNow = hl; } else hlNow = null;
   R.setHighlights(ED.on ? ED.marks() : hl);
   reachLabel();
