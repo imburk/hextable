@@ -183,7 +183,7 @@ top of the sheet, which are the same symbols the strip starts with today. A tap 
 - Out of a fight there is no chip, and the first row of the menu is Party (the same page, which lists the party then).
 
 **Turns by itself on the DM's wide screen (#2345).** Isaac's rehearsal of 20 December and play on 30 December: the chip says who is up, but who comes next takes a tap. So on
-the DM's screen of a table, at least 1100 px wide (in the drawer's own pixels, so bigger text asks for more) and wider than it is high, Turns opens when a fight starts, once for
+the DM's screen of a table, at least 1120 px wide (in the drawer's own pixels, so bigger text asks for more) and wider than it is high, Turns opens when a fight starts, once for
 each fight, if no screen of the menu is out, nothing is aimed and no question is up. It uses the drawer; the strip stays away. Opened this way it stands beside the map: there is
 no dimmed map under it, the map takes taps, and the camera's look at the fight leaves its column clear. The DM closes it with x, Escape or the menu button and it stays closed for
 that fight; going to another place makes the menu ordinary again; it goes when the fight ends. A rejoin in the middle of a fight opens nothing. Setup's "Open the turn order when
