@@ -627,22 +627,26 @@ Design: `docs/specs/outside-dice.md` (Decisions 1 and 4; its build notes). A tab
 A question is sent as `diceAsked {id,n,to,ask}` to the DM and the player `to` names, and is the `prompt` of their view
 (`{ n, kind:"dice", roller, ... }`, `packages/rules/src/view-events.js`); others are sent a waiting notice or nothing.
 
-**The clock** (`diceclock.js`). A question put to a player waits `outsideWait` seconds, then the server applies the lapse with the
-DM's role and a mark of its own (`ctx.host`), which no message can set: a `lapse` sent by anyone, the DM included, is refused.
-`outsideLapse: "game"` rolls the die the game had set aside; `"dm"` hands the question to the DM. No clock runs for a question put
-to the DM or handed to them, while entered dice wait for the DM's word, or with `outsideWait: 0`. An answer drops it; a new
-question, an undo or redo, "Ask again" and a changed `outsideWait` start a full wait; a refused message and talk change nothing.
-The timer is kept nowhere: a table dropped from memory has none, and after that or a restart the wait starts in full when somebody
-sits down. A lapse is an undo step for the DM. The journal has no line for it: its file is ended there.
+**The clock** (`diceclock.js`) times every question put to a player. A question for dice waits `outsideWait` seconds, then the
+server applies the lapse with the DM's role and a mark of its own (`ctx.host`), which no message can set: a `lapse` sent by
+anyone, the DM included, is refused. `outsideLapse: "game"` rolls the die the game had set aside; `"dm"` hands the question to
+the DM. A reaction or a choice after a roll (`docs/specs/prompts.md`) waits `askWait` seconds (60, 30, 120; 0: no limit), then
+the server sends `{type:"react", prompt:n, lapse:true}` the same way: it is taken as "Let it stand", nothing is spent, and the
+DM's `reactionAnswered` says `by: "clock"`. No clock runs for a question put to the DM or handed to them (a creature no player
+has), while entered dice wait for the DM's word, or with the wait at 0. An answer drops it; a new question, an undo or redo,
+"Ask again" and a changed wait start a full wait; a refused message and talk change nothing. The timer is kept nowhere: a table
+dropped from memory has none, and after that or a restart the wait starts in full when somebody sits down. A player who is
+disconnected is still timed. A lapse is an undo step for the DM. The journal has no line for it: its file is ended there.
 
-To the DM and the player asked, and nobody else, the server sends the time left, after the update that carries the question:
+To the DM and the player asked, and nobody else, the server sends the time left, after the update that carries the question
+(the frame keeps the dice's name for both kinds):
 
     { "t": "diceClock", "n": 3, "left": 60, "wait": 60 }
 
 `n` is the question's `prompt.n`; `left` (rounded up) and `wait` are seconds. It is sent once for each timer and again with every
 whole view (sitting down, `sync`), and is outside the numbering of updates. There is no "stopped" message: a countdown ends when
 the view no longer holds question `n` as open (no `prompt` with that `n`, or `sent: true` or `dm: true` on it; for the DM,
-`pending.ask.to` is `"dm"` or `pending.ask.answer` is set), or with `outsideWait: 0` in the settings.
+`pending` is gone, or `pending.ask.to` is `"dm"` or `pending.ask.answer` is set), or with the wait at 0 in the settings.
 
 ### Legendary actions
 

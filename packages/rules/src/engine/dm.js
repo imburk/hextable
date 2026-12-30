@@ -682,7 +682,10 @@ export const SETTINGS = { sight: SIGHT_RULES,
   // Outside dice (docs/specs/outside-dice.md, Decision 1): whether players (or everyone, the DM for the DM's creatures) may roll their own dice and enter the faces; how many seconds a
   // question for dice waits before the host lets it lapse (0: never); what a lapse does (the game's dice there, or the DM decides); whether the DM accepts each entered roll before the
   // action goes on. Absent means the first value: off, so every die is the game's, as before. Words in SETTING_TEXT.
-  outsideDice: ['off', 'players', 'everyone'], outsideWait: [60, 30, 120, 0], outsideLapse: ['game', 'dm'], outsideCheck: ['none', 'dm'] };
+  outsideDice: ['off', 'players', 'everyone'], outsideWait: [60, 30, 120, 0], outsideLapse: ['game', 'dm'], outsideCheck: ['none', 'dm'],
+  // The clock for a question put to a player (docs/specs/prompts.md, Q5; stage P3): how many seconds a reaction or a choice after a roll waits at a table on a server before it lapses (0: never).
+  // The rules have no clock: the table server reads this and sends `react` with `lapse`. A question for dice has its own wait (`outsideWait`).
+  askWait: [60, 30, 120, 0] };
 // What the square-map settings and the stepping-away rules mean, in words a DM reads beside the choice.
 export const SETTING_TEXT = {
   // The words of Decision 8 (docs/specs/outside-dice.md): what the DM accepts by allowing outside dice, said beside the choice.
@@ -696,6 +699,12 @@ export const SETTING_TEXT = {
     30: 'A question for dice waits 30 seconds, then lapses.',
     120: 'A question for dice waits 120 seconds, then lapses.',
     0: 'A question for dice never lapses: you answer for a player who does not.',
+  },
+  askWait: {
+    60: 'A question to a player (a reaction, a choice after a roll) waits 60 seconds at a table on a server; then nothing is used and the roll stands (the default). Solo play has no time limit.',
+    30: 'A question to a player waits 30 seconds, then nothing is used and the roll stands.',
+    120: 'A question to a player waits 120 seconds, then nothing is used and the roll stands.',
+    0: 'A question to a player never lapses: you answer for a player who does not.',
   },
   outsideLapse: {
     game: 'A roll that lapses takes the game\'s dice: the die the game had set aside for it, which nobody has seen (the default).',
