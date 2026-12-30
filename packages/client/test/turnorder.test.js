@@ -38,7 +38,8 @@ test('not with another screen out, while aiming, under a question, with the sett
 
 test('a rejoin in the middle of a fight opens nothing: only the fight\'s start does', () => {
   for (const event of [undefined, 'turn', 'joined', 'map', 'undone']) assert.equal(opensTurns({ ...desk, event }), false, String(event));
-  assert.match(read('app.js'), /ev\.type === 'encounterStart' && isDM\(\)\) \{ turnsByItself\(ev\); if \(followTurn\(\)\) lookAtFight\(\); \}/, 'called from the start\'s own beat, before the camera looks');
+  const app = read('app.js'), at = app.indexOf("if (ev.type === 'encounterStart' && isDM()) turnsByItself(ev);");
+  assert.ok(at > 0 && at < app.indexOf('isDM() && followTurn()) lookAtFight();'), 'called from the start\'s own beat, before the camera looks');
 });
 
 test('the setting is this device\'s, on unless turned off, and in Setup', () => {
