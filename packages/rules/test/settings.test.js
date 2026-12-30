@@ -70,3 +70,31 @@ test("loadBesideShield (#2002): off by default (absent), set by the DM alone, 'o
   for (const v of SETTINGS.loadBesideShield) assert.ok(SETTING_TEXT.loadBesideShield[v].length > 40, `${v} has its words`);
   assert.equal(migrate(structuredClone(newGame(5))).settings.loadBesideShield, undefined, "nothing turns it on but the DM");
 });
+
+test("moreHeroes (#2340): off by default (absent), a player's second claim is refused; on, it is taken; a hero somebody plays is refused either way; sent to players", () => {
+  const s = newGame(5), SAM = { role: "player", userId: "sam" };
+  const claim = (entity, ctx) => apply(s, { type: "claim", entity, user: ctx.userId, userName: ctx.userId }, ctx);
+  const refused = (r, re, was) => { assert.equal(r.ok, false); assert.match(r.error, re); assert.equal(JSON.stringify(s), was, "a refusal changes nothing"); };
+  const [a, b, c] = Object.values(s.entities).filter((e) => e.kind === "pc").map((e) => e.id);
+  assert.deepEqual(SETTINGS.moreHeroes, ["off", "on"], "the first is the default");
+  assert.equal(s.settings.moreHeroes, undefined, "a new game does not carry it");
+  assert.equal(SETTING_FIELDS.moreHeroes, "sent");
+  for (const v of SETTINGS.moreHeroes) assert.ok(SETTING_TEXT.moreHeroes[v].length > 40, `${v} has its words`);
+  assert.ok(claim(a, PAT).ok);
+  assert.ok(claim(b, SAM).ok);
+  refused(claim(c, PAT), /You already have a character\./, JSON.stringify(s));
+  refused(claim(b, PAT), /already taken/, JSON.stringify(s));
+  refused(apply(s, { type: "setting", key: "moreHeroes", value: "on" }, PAT), /Only the DM/, JSON.stringify(s));
+  assert.ok(apply(s, { type: "setting", key: "moreHeroes", value: "on" }, DM).ok);
+  assert.equal(view(s, PAT).settings.moreHeroes, "on");
+  refused(claim(b, PAT), /already taken/, JSON.stringify(s));
+  refused(claim(a, PAT), /already taken/, JSON.stringify(s));
+  refused(apply(s, { type: "claim", entity: c, user: "sam", userName: "sam" }, PAT), /only claim a character for yourself/, JSON.stringify(s));
+  assert.ok(claim(c, PAT).ok, "a second hero nobody plays");
+  assert.deepEqual([a, b, c].map((id) => s.entities[id].owner), ["pat", "sam", "pat"]);
+  for (const id of [a, c]) assert.ok(view(s, PAT).entities[id].abil, `${id} is sent in full to its player`);
+  assert.ok(apply(s, { type: "release", entity: c }, PAT).ok);
+  assert.ok(apply(s, { type: "setting", key: "moreHeroes", value: "off" }, DM).ok);
+  refused(claim(c, PAT), /You already have a character\./, JSON.stringify(s));
+  assert.ok(apply(s, { type: "claim", entity: c, user: "pat", userName: "Pat" }, DM).ok, "the DM gives a second hero whatever the rule is");
+});

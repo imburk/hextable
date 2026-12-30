@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { menuPlan, turnChip, dieHome, menuHome, panelShape, chipsUp } = await import(pathToFileURL(join(tmp, 'menuplan.js')));
+const { menuPlan, pickPlan, turnChip, dieHome, menuHome, panelShape, chipsUp } = await import(pathToFileURL(join(tmp, 'menuplan.js')));
 const { screenTurnLine, turnHome } = await import(pathToFileURL(join(tmp, 'tracker.js')));
 const { lineHTML, markHTML } = await import(pathToFileURL(join(tmp, 'linkdot.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
@@ -182,4 +182,18 @@ test('Say, Undo and Redo go above the die only when a column on the right leaves
   assert.equal(chipsUp({ column: 'right', token: 'right', room: -404, need }), false);      // 1280 wide, a 420 px column, the die's right edge at 1264: the column ends above the die
   assert.equal(chipsUp({ column: null, token: 'center', room: -404, need }), false);
   assert.match(readFileSync(join(here, '../drawer.js'), 'utf8'), /toggle\('chips-up', chipsUp\(\{[^}]*token: tokenAt/);
+});
+
+test('pickPlan (#2340): "Play another hero" only at a table whose rule is on, for a player who has a hero, while one nobody plays was sent to them', () => {
+  const s = table(), of = (who = {}) => pickPlan(view(s, PAT), { me: 'pat', ...who });
+  assert.deepEqual([of().held, of().has, of().another], [1, true, false], 'off: no button');
+  ok(apply(s, { type: 'setting', key: 'moreHeroes', value: 'on' }, DM));
+  const open = of().open.map((e) => e.id);
+  assert.ok(of().another && open.length > 0 && !open.includes('fighter'));
+  assert.equal(of({ solo: true }).another, false);
+  assert.equal(of({ dm: true }).another, false);
+  assert.equal(pickPlan(view(s, { role: 'player', userId: 'sam' }), { me: 'sam' }).another, false, 'no hero yet: the first pick, not this');
+  assert.equal(pickPlan(null, { me: 'pat' }).another, false);
+  for (const id of open) ok(apply(s, { type: 'claim', entity: id, user: 'pat', userName: 'Pat' }, PAT));
+  assert.deepEqual([of().held, of().another], [open.length + 1, false], 'all taken: no button');
 });

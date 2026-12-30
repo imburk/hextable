@@ -1,6 +1,6 @@
 // Seating (#756): a player at a hosted table with no character is shown "Pick who you play"; "Play as" takes two taps; the DM sees "has no character"
 // with a way to the Who plays whom list, and the line goes once the player has one. Screenshots go to SMOKE_SHOTS when it is set.
-import { sleep, scenario, wait, state, shown, waitShown, open, closeMenu, openMenu, openTab } from './lib.mjs';
+import { sleep, scenario, wait, state, shown, waitShown, open, closeMenu, openMenu, openTab, openArc, selectAndMove } from './lib.mjs';
 
 const shot = async (page, name, still = 900) => { if (!process.env.SMOKE_SHOTS) return; await sleep(still); await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }); };
 
@@ -97,6 +97,49 @@ export default async function seating(browser, url) {
         await wait(dm, () => !document.querySelector('#dm-table .nochar'));
         const sel = await dm.evaluate((n) => { const l = [...document.querySelectorAll('#dm-chars label.assign')].find((x) => x.firstChild.textContent === n); return l ? l.querySelector('select').selectedOptions[0].textContent : null; }, name);
         if (sel !== 'Smoke Player') throw new Error(`Who plays whom shows ${sel} for ${name}`);
+      });
+
+      await run.do('#2340: with the rule off there is no "Play another hero"; on, the player takes a second hero and selects and moves both', async () => {
+        await openArc(pl);
+        if (await shown(pl, '#pick-more') || await shown(pl, '#menu-pick')) throw new Error('a second pick is offered with the rule off');
+        await shot(pl, 'seating-more-off-phone');
+        await closeMenu(pl);
+        await openMenu(dm, 'dm'); await waitShown(dm, '#dm-more-heroes');
+        await dm.selectOption('#dm-more-heroes', 'on');
+        await wait(pl, () => window.hextable.state.settings.moreHeroes === 'on');
+        await dm.locator('#dm-more-heroes').scrollIntoViewIfNeeded();
+        await shot(dm, 'seating-more-dm-wide');
+        await openArc(pl); await waitShown(pl, '#pick-more');
+        await shot(pl, 'seating-more-button-phone');
+        await pl.setViewportSize({ width: 1280, height: 800 }); await sleep(600);
+        await openArc(pl); await waitShown(pl, '#pick-more');
+        await shot(pl, 'seating-more-button-wide');
+        await pl.setViewportSize({ width: 390, height: 844 }); await sleep(600);
+        await openArc(pl); await waitShown(pl, '#pick-more');
+        await pl.locator('#pick-more').tap(); await waitShown(pl, '#menu-pick'); await waitShown(pl, '#pick-more', false);
+        const got = await pl.evaluate(() => ({ head: document.getElementById('pick-title').textContent, rows: [...document.querySelectorAll('#pick-list button')].map((b) => [b.dataset.pick, b.textContent]), free: Object.values(window.hextable.state.entities).filter((e) => e.kind === 'pc' && !e.owner).length }));
+        if (got.head !== 'Play another hero' || !got.rows.length || got.rows.length !== got.free) throw new Error(`the second pick is wrong: ${JSON.stringify(got)}`);
+        const [second, words] = got.rows[0], other = words.replace('Play as ', '');
+        await shot(pl, 'seating-more-list-phone');
+        const b = pl.locator(`#pick-list button[data-pick="${second}"]`);
+        await b.tap();
+        if (!/^Tap again to play /.test(await b.textContent())) throw new Error('the first tap did not ask for a second');
+        if (await state(pl, (S, i) => !!S.entities[i].owner, second)) throw new Error('one tap claimed');
+        await b.tap();
+        await wait(pl, (i) => !!window.hextable.state.entities[i].owner, second);
+        await wait(pl, () => !window.hextable.drawer.isOpen);
+        await waitShown(pl, '#menu-pick', false);
+        await selectAndMove(pl, true, second, other);
+        await selectAndMove(pl, true, id, name);
+        await openArc(pl);
+        const rows = await pl.$$eval('#menu-root #party .pr', (x) => x.map((r) => r.dataset.id));
+        if (!rows.includes(id) || !rows.includes(second)) throw new Error(`the list of characters is ${rows}`);
+        await shot(pl, 'seating-more-two-phone');
+        await closeMenu(pl);
+        await dm.evaluate((i) => { window.hextable.act({ type: 'release', entity: i }); }, second);
+        await wait(pl, (i) => !window.hextable.state.entities[i].owner, second);
+        await dm.evaluate(() => window.hextable.act({ type: 'setting', key: 'moreHeroes', value: 'off' }));
+        await wait(pl, () => window.hextable.state.settings.moreHeroes === 'off');
       });
 
       await run.do('after they let go, the menu opens on the pick again; closed, it stays closed', async () => {

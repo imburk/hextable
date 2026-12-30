@@ -59,7 +59,7 @@ import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnT
 import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
-import { menuPlan } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
+import { menuPlan, pickPlan } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
 import { seenState } from './linkquality.js';
 import { copyAnswers, sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
 import { faceSum } from './shared/rng.js';
@@ -2197,6 +2197,7 @@ let pickMenu = -1;
 // that appears later is added at the end, and a row is only ever changed in place (so a row the player has armed stays armed when another one changes). The rows
 // are forgotten when the menu is closed. `pickRows` is the ids shown, in the order they were first shown.
 let pickRows = [];
+let pickMore = -1;       // #2340: "Play another hero" was tapped: how many heroes they had then (-1: not asked)
 const pickRow = (x, free) => {
   const who = x.ownerName || 'another player', name = shownName(S, x);
   const small = free ? `Level ${esc(x.level)} ${esc(classTitle(x))}` : `Taken by ${esc(who)}`;
@@ -2224,17 +2225,22 @@ function pickList(free, eligible) {
 function pickToastGone() { const t = $('toast'); if (!t.hidden && /^Tap again to play as /.test(t.textContent)) { clearTimeout(toastTimer); t.hidden = true; } }
 function renderPick() {
   const box = $('menu-pick'), me = T?.you?.userId;
-  const hasChar = !!S && (Object.values(S.entities).some((x) => x.owner === me) || !!S.watching);      // `watching`: theirs are all in another place of the world (travel.md, Decision 5)
+  const plan = pickPlan(S, { me, dm: !!S && isDM(), solo: !!(T?.solo || T?.readOnly) }), hasChar = plan.has;
   if (hasChar && pickMenu >= 0) { const was = pickMenu; pickMenu = -1; if (was === menuCloses && D.arc) D.close(false); }
-  const free = !S || T.solo || isDM() || hasChar ? [] : Object.values(S.entities).filter((x) => x.kind === 'pc' && !x.owner && !x.dead);
+  // #2340: the list asked for again is put away when the hero is theirs (the menu with it, as the first time), and when the menu, the rule or their first hero goes.
+  const taken = pickMore >= 0 && plan.held > pickMore;
+  if (taken || !D.isOpen || !hasChar || S.settings.moreHeroes !== 'on') pickMore = -1;
+  if (taken && D.arc) D.close(false);
+  const more = pickMore >= 0, free = hasChar ? [] : plan.open;
+  $('pick-more').hidden = !plan.another || more;
   const bring = !!S && !T.solo && !isDM() && !hasChar && (S.settings.characters ?? 'own-trusted') !== 'new';      // #757: a table that takes characters people bring
-  const rows = pickList(free, !!S && !T.solo && !isDM() && !hasChar);
+  const rows = pickList(more ? plan.open : free, !!S && !T.solo && !isDM() && (!hasChar || more));
   box.hidden = !rows && !bring;
   // #1737: a section that is not shown says nothing either, so no read of the page still says "Pick who you play" to a player who has a hero.
-  for (const [id, words] of [['pick-title', 'Pick who you play'], ['pick-note', 'Or ask the DM to give you one']]) { const w = box.hidden ? '' : words; if ($(id).textContent !== w) $(id).textContent = w; }
+  for (const [id, words] of [['pick-title', more ? 'Play another hero' : 'Pick who you play'], ['pick-note', 'Or ask the DM to give you one']]) { const w = box.hidden ? '' : words; if ($(id).textContent !== w) $(id).textContent = w; }
   bringHtml(bring);
-  { const says = outsideOn(S?.settings) ? JOIN_LINE : '', p = $('pick-dice'); p.hidden = !says; if (p.textContent !== says) p.textContent = says; }       // outside dice: what a joining player is told (Decision 1)
-  if (hasChar) pickToastGone();       // the pick has succeeded: its "Tap again" is no longer true
+  { const says = outsideOn(S?.settings) && !more ? JOIN_LINE : '', p = $('pick-dice'); p.hidden = !says; if (p.textContent !== says) p.textContent = says; }       // outside dice: what a joining player is told (Decision 1)
+  if (hasChar && !more) pickToastGone();       // the pick has succeeded: its "Tap again" is no longer true
   if (!free.length) { if (hasChar || !S) pickSeen.clear(); return; }
   if (!$('lobby').hidden) return;
   const fresh = free.filter((x) => !pickSeen.has(x.id));
@@ -4065,6 +4071,11 @@ $('pick-list').addEventListener('click', (ev) => {
   if (b.classList.contains('sure')) clearTimeout(armTimers.get(b));       // #2109: this question waits for a slow reader: its button says what the next tap does until a tap elsewhere (below)
 });
 document.addEventListener('click', (ev) => { for (const o of $('pick-list').querySelectorAll('button.sure')) if (!o.contains(ev.target)) disarm(o); }, true);
+$('pick-more').addEventListener('click', () => {       // #2340: the same list and two taps as the first time
+  if (!S || !T) return;
+  pickMore = pickPlan(S, { me: T.you.userId }).held; renderPick();
+  $('menu-pick').scrollIntoView({ block: 'nearest' }); $('pick-list').querySelector('button[data-pick]')?.focus({ preventScroll: true });
+});
 $('pick-bring').addEventListener('click', (ev) => {
   if (!ev.target.closest('[data-bring]') || !S) return;
   if (D.isOpen) D.close(false);
