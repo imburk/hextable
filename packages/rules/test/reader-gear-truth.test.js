@@ -256,6 +256,7 @@ test('armour: Stealth Disadvantage is applied to a wearer built from a sheet (#4
       const sheet = fighter({ armour, skills: ['athletics', 'stealth'] });
       const s = newGame(seed);
       s.entities.hero = makeEntity(rec(sheet), { id: 'hero', kind: 'pc', side: 'party', pos: { q: 0, r: 0, z: 0 }, owner: 'pat', ownerName: 'Pat' });
+      s.entities.hero.reactions = { 'tactical-mind': 'never' };   // #2327: a player's fighter is asked about Tactical Mind at a failed check, and this test is not about it
       s.entities.hero.sheet = structuredClone(sheet);                 // a built character keeps its sheet, as setSheet and the scenario do
       return ok(apply(s, { type: 'check', actor: 'hero', skill: 'stealth' }, DM)).events[0];
     };
@@ -321,6 +322,7 @@ function stage(objects, { at = { q: 0, r: 0 }, gear = [], fight = false, sheet =
   ok(apply(s, { type: 'loadMap', map: newMap({ id: 'f', name: 'F', starts: [{ q: 0, r: 0 }], levels: [{ id: 'ground', name: 'G', z: 0, tiles }], walls: [], objects }) }, DM));
   ok(apply(s, { type: 'setting', key: 'autoEngage', value: false }, DM));
   s.entities.hero = makeEntity(rec(sheet), { id: 'hero', kind: 'pc', side: 'party', pos: { q: at.q, r: at.r, z: 0 }, owner: 'pat', ownerName: 'Pat' });
+  s.entities.hero.reactions = { 'tactical-mind': 'never' };   // #2327: a player's fighter is asked about Tactical Mind at a failed check, and this test is not about it
   s.entities.hero.gear = [...gear];
   for (const [id, pos] of foes) { ok(apply(s, { type: 'spawn', monster: 'goblin-warrior', at: pos }, DM)); }
   if (fight) {

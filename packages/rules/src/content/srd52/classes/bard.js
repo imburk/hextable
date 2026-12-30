@@ -526,13 +526,22 @@ export const bard = {
         "id": "peerless-skill",
         "name": "Peerless Skill",
         "level": 14,
-        "tier": "assist",
+        "tier": "auto",
         "checked": true,
-        "text": "When you fail an ability check or attack roll, spend a use of Bardic Inspiration to roll the die and add it; the use is not spent if you still fail. The engine does this for an attack roll the die could turn; for an ability check the DM does.",
+        "text": "When you fail an ability check or attack roll, spend a use of Bardic Inspiration to roll the die and add it; the use is not spent if you still fail. Set by standing instruction: a player is asked at the failure; a check with no DC, or a secret one, shows the choice every time.",
         "grants": {
           "modifiers": [
             {
               "on": "attack.roll",
+              "op": "add",
+              "value": {
+                "column": "bardic-die"
+              },
+              "onFail": true,
+              "cost": "bardic-inspiration"
+            },
+            {
+              "on": "check",
               "op": "add",
               "value": {
                 "column": "bardic-die"

@@ -1,6 +1,6 @@
 # Spec: prompts: the DM's call for a roll, and the choices after a roll
 
-Status: draft. **Call for a roll is built**: the engine's `save` action and the DM's `adv` option (#676), and the DM's "Ask for a roll" dialog in the client (`packages/client/askroll.js`, #1226). **Choices after a roll is designed here (#2257)**; of it the set-aside rule (Q6, #2266) and stage P1, the one question at a roll (#2314), stage P2, its card and sheet rows (#2324), and stage P3, the server's clock (#2326; build notes below), are built. Stages P1 to P5 are at the end; the owner's decisions are just below, each with the default the stages build unless he says otherwise.
+Status: draft. **Call for a roll is built**: the engine's `save` action and the DM's `adv` option (#676), and the DM's "Ask for a roll" dialog in the client (`packages/client/askroll.js`, #1226). **Choices after a roll is designed here (#2257)**; of it the set-aside rule (Q6, #2266), stage P1, the one question at a roll (#2314), stage P2, its card and sheet rows (#2324), stage P3, the server's clock (#2326), and stage P4 but for Empowered Spell (#2327) are built (build notes below). Stages P1 to P5 are at the end; the owner's decisions are just below, each with the default the stages build unless he says otherwise.
 
 ## Decisions for the owner (choices after a roll)
 
@@ -194,6 +194,14 @@ P1 comes first; P2 and P3 need only P1; P4 and P5 need P1 and show on P2's card 
 - **The lapse** is `{ type: 'react', prompt, lapse: true }` with `ctx.host`. It is refused from anyone else, and for a question with the DM's number (`n < 0`) or about a creature no player has any more (released while the table waited). It is an undo step; `reactionAnswered` says `by: 'clock'`; the journal's file is ended, as for dice (DEBT T476).
 - **The time left** is the `diceClock` frame, to the DM and the asked player only. `reactionprompt.js` draws it from `clock(frame)`.
 - **In the page:** `app.js` hands the frame to the card; the DM chooses `askWait` beside the dice's wait (not offered solo), and players read it in the table's rules.
+
+### Build notes: P4 (#2327)
+
+Built: the Bardic die on a check, Tactical Mind, Peerless Skill on checks, Dark One's Own Luck, Stroke of Luck (saves, checks, attack rolls, Death Saving Throws) and Seeking Spell. Still `manual` (DEBT T533): Empowered Spell.
+
+- **Vocabulary.** `reroll.on` (`d20`, `spellAttack`) and `reroll.set`; `dice` and `most` wait for Empowered Spell. `onFail` may be on `check`; `after: true` (with `cost`) is an added die not tied to failing, on `check` or `save`.
+- **Instructions.** A feature whose modifier adds a die for a use has a row under the feature's id: `never`, `always`, `ask`; a player's creature `ask`; the DM's `never`, but `always` for Peerless Skill, which the engine already took on an attack roll.
+- **A check.** With a DC the player is told of, the card is shown where it failed, as at a save. With no DC, or a secret one, it is shown on every check, under `always` too. On a secret check that had passed, what is taken is rolled and added but not spent, so the total tells nothing.
 
 ### Left out of choices after a roll
 

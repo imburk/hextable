@@ -1314,15 +1314,33 @@ export const warlock = {
         "id": "dark-ones-own-luck",
         "name": "Dark One's Own Luck",
         "level": 6,
-        "tier": "manual",
+        "tier": "auto",
         "checked": true,
-        "text": "Add 1d10 to an ability check or saving throw after seeing the roll, Charisma modifier times per Long Rest. The engine cannot add after a roll; spending the use shows it to the DM.",
+        "text": "Add 1d10 to an ability check or saving throw after seeing the roll, Charisma modifier times per Long Rest. Once a roll. Set by standing instruction: a player is asked at a failed one (every one with no DC or a secret one); to add it to a roll that passed is the DM's.",
         "uses": {
           "max": {
             "mod": "cha",
             "min": 1
           },
           "recharge": "long"
+        },
+        "grants": {
+          "modifiers": [
+            {
+              "on": "check",
+              "op": "add",
+              "value": "1d10",
+              "after": true,
+              "cost": "dark-ones-own-luck"
+            },
+            {
+              "on": "save",
+              "op": "add",
+              "value": "1d10",
+              "after": true,
+              "cost": "dark-ones-own-luck"
+            }
+          ]
         }
       },
       {

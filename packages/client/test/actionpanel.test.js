@@ -691,10 +691,10 @@ test('Reactions: the free instructions are listed apart, say they do nothing unt
   assert.doesNotMatch(real, /data-rx-set="indomitable"/);
   const st = reactionState(s, e);
   assert.equal(st.ok, true, 'the fighter\'s Opportunity Attack is a real Reaction');
-  assert.equal(st.free, 2, 'Indomitable, and Heroic Inspiration (#1312: a Champion has it; it has its own row, not in the free group, but it is on the tab)');
+  assert.equal(st.free, 3, 'Indomitable, Tactical Mind (#2327), and Heroic Inspiration (#1312: a Champion has it; it has its own row, not in the free group, but it is on the tab)');
   // a creature with nothing but free instructions has no Reaction, and says so, but its tab still has them
   e.attacks = []; e.actions = undefined;
-  assert.equal(reactionState(s, e).ok, false); assert.match(reactionState(s, e).why, /has no reactions/); assert.equal(reactionState(s, e).free, 2);
+  assert.equal(reactionState(s, e).ok, false); assert.match(reactionState(s, e).why, /has no reactions/); assert.equal(reactionState(s, e).free, 3);
   const none = reactionsHtml(s, e, { panel: true });
   assert.match(none, /data-rx-set="indomitable"/); assert.doesNotMatch(none, /rx-status/, 'no "Reaction this round" line without one');
   // the instruction is sent as before
@@ -896,6 +896,8 @@ test('Heal lists a Stabilize row for each dying ally first, greyed with its reas
   s.entities.pal.pos = { q: 1, r: 0, z: 0 };
   rows = stabilizeRows(s, e);
   assert.equal(rows[0].why, ''); assert.equal(rows[0].chip, '');
+  // Since #2327 a player's Tactical Mind starts at `ask`, so a failed check would stop for its card: set to Never here, where only the check is wanted.
+  ok(apply(s, { type: 'reactions', actor: 'hero', set: { 'tactical-mind': 'never' } }, DM));
   const r = ok(apply(s, rows[0].send, { role: 'player', userId: 'u1' }));
   assert.ok(r.events.some((x) => x.type === 'check' && x.stabilize === 'pal'));
   s.entities.pal.hp = 0; delete s.entities.pal.cond.stable; s.entities.pal.cond.stable = true;

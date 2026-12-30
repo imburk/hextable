@@ -299,7 +299,7 @@ const STEP_KEYS = {
   modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring', 'node'], cure: [], kill: [], remains: [],
   endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], weaponAttack: [], nextHit: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], lights: [], light: ['replaces', 'object', 'anyObject', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
-const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover', 'unsensed'];
+const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'after', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover', 'unsensed'];
 
 //   ctx (all optional):
 //     pack     the id of the homebrew pack the entry belongs to. With it (or, without it, an id in the entry's own `source`, "homebrew:<pack>", or an id
@@ -2184,6 +2184,7 @@ function modExtras(m, at, toCaster) {
   if (m.op === 'proficient') bits.push('while the effect lasts, a check with that skill or tool adds the Proficiency Bonus, once, if the creature is not proficient in it already (Expertise included, which is not doubled again), and counts as a check that uses a proficiency; the creature\'s sheet is not changed');
   if (m.fades === 'longRest') bits.push('the number moves 1 toward 0 each time the creature finishes a Long Rest, and the modifier is gone at 0');
   if (m.onFail === true) bits.push('the dice are added only to a roll that failed, where they could turn it');
+  if (m.after === true) bits.push('the dice may be added once the roll is seen, whether or not it failed');
   if (typeof m.cost === 'string') bits.push(`it spends a use of ${shown(m.cost)} when it turns a roll`);
   if (m.except === 'source') bits.push('it does not hold for rolls the caster makes');
   if (m.from !== undefined) {
@@ -2492,7 +2493,7 @@ class MonsterReading extends Reading {
     const sk = this.def.skills;
     let score = 10 + (isObj(sk) && isInt(sk.perception) ? sk.perception : this.mod('wis')), adv = false, dis = false, maybe = false;
     for (const t of Array.isArray(this.def.traits) ? this.def.traits : []) for (const m of isObj(t) && Array.isArray(t.modifiers) ? t.modifiers : []) {
-      if (!isObj(m) || m.on !== 'check' || m.onFail === true || m.spell !== undefined) continue;
+      if (!isObj(m) || m.on !== 'check' || m.onFail === true || m.after === true || m.spell !== undefined) continue;
       const sc = isObj(m.scope) ? m.scope : {};
       if ((sc.skill !== undefined && sc.skill !== 'perception') || (sc.ability !== undefined && sc.ability !== 'wis') || sc.condition !== undefined) continue;
       if (Array.isArray(m.when) && m.when.length) { maybe = true; continue; }
@@ -3333,6 +3334,8 @@ export const GRANT_WORDS = {
   reroll(v, at) {
     if (!isObj(v)) return this.bad(`${at} is not { cost }.`);
     if (v.add !== undefined) amountNums(this, v.add, `${at}.add`, 'bonus');
+    if (v.on === 'd20' && v.set === 20) return this.line(`When the holder fails a D20 Test it may turn the roll into a 20, for one use of the feature ${shown(v.cost)}. ${featureNote(v.cost)}`, 1);
+    if (v.on === 'spellAttack') return this.line(`When the holder misses with a spell's attack roll it may roll the d20 again, for one use of ${shown(v.cost)}, and must keep the new roll. ${featureNote(v.cost)}`, 1);
     this.line(`When the holder fails a saving throw it may roll it again${v.add !== undefined ? `, adding ${amountWord(v.add)}` : ''}, for one use of the feature ${shown(v.cost)}, and must keep the new roll. ${featureNote(v.cost)}`, 1);
   },
   missed(v) { this.line(`When the holder misses with an attack roll, it gets a modifier against that target only, until the ${isObj(v) && isObj(v.ends) && v.ends.on === 'turnStart' ? 'start' : 'end'} of its next turn: ${isObj(v) && isObj(v.modifier) && HOOKS.includes(v.modifier.on) && OPS.includes(v.modifier.op) ? modPhrase.call(this, v.modifier, 'grants.missed.modifier') : 'a change the reader cannot read'}.`, 1); },

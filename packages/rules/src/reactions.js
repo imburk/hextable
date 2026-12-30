@@ -192,6 +192,9 @@ export function reactionsOf(e, s = null) {
   for (const f of e.feats ?? []) if (f.action?.after === 'damagingHit') out.push({ id: f.id, name: f.name, kind: 'free', on: 'damagingHit', options: ['never', 'always'], dflt: 'never' });
   // A failed save rolled again for a use (Indomitable, Disciplined Survivor), likewise; a creature a player runs is asked at the failure (docs/specs/prompts.md, Q2; stage P1).
   for (const f of e.feats ?? []) if (f.reroll) out.push({ id: f.id, name: f.name, kind: 'free', on: 'reroll', options: ['never', 'always', 'ask'], dflt: 'never', dfltPlayer: 'ask' });
+  // A die a feature adds to a roll once it is seen (Peerless Skill, Tactical Mind: a failed one, `onFail`; Dark One's Own Luck: `after`; stage P4). A player's creature is asked; the DM's
+  // keeps what it did before: rolled by itself on a missed attack roll (Peerless Skill), else never.
+  for (const f of e.feats ?? []) if (f.modifiers?.some((m) => (m.onFail || m.after) && m.cost)) out.push({ id: f.id, name: f.name, kind: 'free', on: 'reroll', options: ['never', 'always', 'ask'], dflt: f.modifiers.some((m) => m.onFail && m.on === 'attack.roll') ? 'always' : 'never', dfltPlayer: 'ask' });
   if (e.reactions?.[BARDIC_DIE] !== undefined || holdsDie(s, e)) out.push({ ...DIE_ROW, options: [...DIE_ROW.options] });
   // Legendary Resistance (a creature with a `legendary.resistance` block): a choice made in advance, not a Reaction (`free`), taken at a failed save while a use is left.
   // `matters` is the starting value; `ask` is applied as `manual` note until the question is built (docs/specs/legendary.md, stage L2b).
@@ -250,9 +253,11 @@ export const mayAskInspired = (s) => Object.values(s.entities).some((e) => e.ins
 // Outside dice (docs/specs/outside-dice.md, Decision 2, X5): at a table that allows them, a creature whose controller rolls some kind of roll outside could stop any action of
 // its own to ask for dice, so a copy is taken. With the rule `off` (the default) this is false at once: no extra copy, and nothing changes.
 export const mayAskDice = (s) => outsideRule(s) !== 'off' && Object.values(s.entities).some((e) => !e.dead && diceAskedOf(s, e) !== null);
+// A die set to `always` on a check whose result is not told is still a card (rolls.js `checkDie`, Q4), so a copy is taken for it.
+const alwaysDie = (e) => e.reactions?.[BARDIC_DIE] === 'always' || (e.feats ?? []).some((f) => e.reactions?.[f.id] === 'always' && (f.reroll?.on === 'd20' || f.modifiers?.some((m) => m.cost)));
 export const mayAsk = (s) => mayAskDice(s) || mayAskHit(s) || mayAskLegendary(s) || mayAskInspired(s) || mayAskLight(s) || Object.values(s.entities).some((e) => !e.dead && !e.object
-  && ((ownerOf(s, e) && ((e.reactions && Object.values(e.reactions).includes('ask')) || reactionsOf(e, s).some((r) => r.dfltPlayer === 'ask' && !r.options.includes(e.reactions?.[r.id]))))
-    || (heroOfNobody(s, e) && !!e.reactions && Object.values(e.reactions).includes('ask'))));
+  && ((ownerOf(s, e) && ((e.reactions && Object.values(e.reactions).includes('ask')) || alwaysDie(e) || reactionsOf(e, s).some((r) => r.dfltPlayer === 'ask' && !r.options.includes(e.reactions?.[r.id]))))
+    || (heroOfNobody(s, e) && !!e.reactions && (Object.values(e.reactions).includes('ask') || alwaysDie(e)))));
 
 // Check a `reactions` action's settings against what the creature has. Returns an error text, or null.
 export function checkInstructions(e, set) {

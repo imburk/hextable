@@ -459,8 +459,10 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
   // `onFail`: dice added only to a D20 Test that failed, where they could turn it (Bardic
   // Inspiration on `d20`, every D20 Test; Peerless Skill on `attack.roll`); `cost` names a feature
   // whose use it spends, only if it succeeds.
-  if (m.onFail !== undefined && !(m.onFail === true && m.op === 'add' && ['d20', 'attack.roll', 'save'].includes(m.on))) say('`onFail` is true, on an add to d20, attack.roll or save');
-  if (m.cost !== undefined && !(m.onFail === true && ID.test(m.cost))) say('`cost` names a feature, with onFail');
+  if (m.onFail !== undefined && !(m.onFail === true && m.op === 'add' && ['d20', 'attack.roll', 'save', 'check'].includes(m.on))) say('`onFail` is true, on an add to d20, attack.roll, save or check');
+  // `after`: dice the roller may add once the roll is seen, pass or fail (Dark One's Own Luck).
+  if (m.after !== undefined && !(m.after === true && m.onFail === undefined && m.op === 'add' && ['save', 'check'].includes(m.on))) say('`after` is true, on an add to save or check, without onFail');
+  if (m.cost !== undefined && !((m.onFail === true || m.after === true) && ID.test(m.cost))) say('`cost` names a feature, with onFail or after');
   if (m.on === 'd20' && !m.onFail && !(m.op === 'add' && isInt(m.value))) say('the d20 hook is for onFail dice, or an add of a whole number to every D20 Test');
   // `fades: 'longRest'`: a number that is added and moves 1 toward 0 at each Long Rest of the creature it is on (Raise Dead's -4), gone at 0.
   if (m.fades !== undefined && !(m.fades === 'longRest' && m.op === 'add' && isInt(m.value) && m.value !== 0 && !m.onFail)) say('`fades: "longRest"` goes with an add of a whole number other than 0');
@@ -3037,8 +3039,9 @@ function lintGrants(g, cls, say, owner = null) {
   // `reroll: { cost, add? }`: when the creature fails a saving throw, it rolls it again, adding `add`
   // (an amount: Indomitable's Fighter level), for one use of the feature `cost`, and must use the new
   // roll. Taken by standing instruction (reactions.js, `always` or `never`) where the new roll could succeed.
+  // `on` (stage P4, docs/specs/prompts.md): 'save' when left out; 'd20', any D20 Test (Stroke of Luck); 'spellAttack', the d20 of a spell's attack roll (Seeking Spell). `set`: the d20 becomes it, no new roll.
   if (g.reroll !== undefined) {
-    if (!(g.reroll && ID.test(g.reroll.cost ?? '') && Object.keys(g.reroll).every((k) => ['cost', 'add'].includes(k)))) say('reroll is { cost, add? }');
+    if (!(g.reroll && ID.test(g.reroll.cost ?? '') && Object.keys(g.reroll).every((k) => ['cost', 'add', 'on', 'set'].includes(k)) && [undefined, 'save', 'd20', 'spellAttack'].includes(g.reroll.on) && [undefined, 20].includes(g.reroll.set))) say('reroll is { cost, add?, on?, set? }');
     else if (g.reroll.add !== undefined) lintAmount(g.reroll.add, cls, say, 'reroll.add');
   }
   // `missed: { modifier, ends }`: when the creature misses with an attack roll, it gains this modifier,
@@ -4224,7 +4227,7 @@ function lintFeat(f, say) {
   if (f.overchannel !== undefined && !(f.overchannel && ID.test(f.overchannel.list ?? '') && isInt(f.overchannel.maxSlot) && f.overchannel.maxSlot >= 1 && f.overchannel.maxSlot <= 9 && [4, 6, 8, 10, 12].includes(f.overchannel.die))) sub('its overchannel is { list, maxSlot, die }.');
   if (f.fleet !== undefined && !(f.fleet && ID.test(f.fleet.of ?? ''))) sub('its fleet is { of }.');
   if (f.action?.acts !== undefined && !(Array.isArray(f.action.acts) && allOf(['dash', 'disengage', 'dodge'])(f.action.acts))) sub('its action acts lists dash, disengage or dodge.');
-  if (f.reroll !== undefined && !(f.reroll && ID.test(f.reroll.cost ?? '') && (f.reroll.add === undefined || (isInt(f.reroll.add) && f.reroll.add >= 0 && f.reroll.add <= 30)))) sub('its reroll is { cost, add? }.');
+  if (f.reroll !== undefined && !(f.reroll && ID.test(f.reroll.cost ?? '') && (f.reroll.add === undefined || (isInt(f.reroll.add) && f.reroll.add >= 0 && f.reroll.add <= 30)) && [undefined, 'save', 'd20', 'spellAttack'].includes(f.reroll.on) && [undefined, 20].includes(f.reroll.set))) sub('its reroll is { cost, add?, on?, set? }.');
   if (f.missed !== undefined) { if (!(f.missed && f.missed.modifier && ['turnStart', 'turnEnd'].includes(f.missed.ends?.on))) sub('its missed is { modifier, ends }.'); else lintModifier(f.missed.modifier, sub); }
   if (f.triggers !== undefined) triggersProblems(f.triggers, FEAT_CLASS, (m) => sub(`its ${m}.`));
   if (f.reaction?.on === 'saveFailed') {
@@ -4577,7 +4580,7 @@ const SHAPES = {
   area: { what: 'an area', keys: ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space', 'path', 'ring'] },
   ring: { what: 'the ring a wall may be', keys: ['size', 'height'] },
   creature: { what: 'a creature target', keys: ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead', 'held', 'see'] },
-  modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover', 'unsensed'] },
+  modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'after', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover', 'unsensed'] },
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface', 'find', 'sleep'] },
   ends: { what: 'an ending', keys: ['on', 'after', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'whole', 'damaged', 'tally', 'onFails', 'stays', 'shake', 'second'] },
@@ -5161,7 +5164,7 @@ const HOMEBREW_TYPES_BASE = ({
   area: { shape: 's', size: 'i', range: 'i', width: 'i', height: 'i', exceptCaster: 'b', types: 's[]', choose: 'i', count: 'i', placed: 'b', space: 's', path: 'b', ring: 'o' },
   ring: { size: 'i', height: 'i' },
   creature: { count: 'i', repeat: 'b', within: 'i', reach: 'i', range: 'i[]', types: 's[]', dead: 'b', held: 'b', see: 'b' },
-  modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b', within: 'i', hover: 'b', unsensed: 'b' },
+  modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', after: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b', within: 'i', hover: 'b', unsensed: 'b' },
   value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's', find: 'b', sleep: 'b' },
   ends: { on: 's', after: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', damaged: 's', tally: 'i', onFails: 'a', stays: 'b', shake: 'b', second: 'b' },

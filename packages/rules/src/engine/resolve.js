@@ -1539,8 +1539,9 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   let hit = !miss && nat !== 1 && (critRoll || nat + bonus >= ac), ac2 = ac, cut = null;         // `miss`: under water, beyond the weapon's normal range: no roll can hit
   let rerolled = false, warded = false, wards = [], turned = null;                                              // for the DM's notes on what was left out of the roll (rolls.js `coverMoot`)
   // Heroic Inspiration (#1312): any attack roll may be rolled again, at once, before a die is added (Bardic Inspiration) and before the target reacts. The new d20 stands.
-  if (e.inspired && !miss) {
-    const h = inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: !hit, luck });
+  if (!miss) {      // (Heroic Inspiration, Stroke of Luck, Seeking Spell: rolls.js says which of them the creature has)
+    const passes = (n) => n !== 1 && (n === 20 || (!atk.spell && !!e.critOn && n >= e.critOn) || n + bonus >= ac);
+    const h = inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: !hit, luck, spell: !!atk.spell, passes });
     if (h) {
       [r1, r2] = h.r; nat = pick(); rerolled = true;
       critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);

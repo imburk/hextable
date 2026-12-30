@@ -429,12 +429,19 @@ export const rogue = {
       "id": "stroke-of-luck",
       "name": "Stroke of Luck",
       "level": 20,
-      "tier": "manual",
+      "tier": "auto",
       "checked": true,
-      "text": "Turn a failed D20 Test into a 20, once per Short or Long Rest. The engine cannot change a roll after it is made; spending the use shows this to the DM.",
+      "text": "Turn a failed D20 Test into a 20, once per Short or Long Rest. Set by standing instruction: a player is asked at the failure. Initiative is the DM's.",
       "uses": {
         "max": 1,
         "recharge": "short"
+      },
+      "grants": {
+        "reroll": {
+          "on": "d20",
+          "set": 20,
+          "cost": "stroke-of-luck"
+        }
       }
     }
   ],

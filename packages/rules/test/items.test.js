@@ -37,6 +37,7 @@ function field(sheet) {
   for (const t of Object.values(s.map.levels[0].tiles)) t.t = "grass";
   s.settings.autoEngage = false;
   s.entities.hero = makeEntity(rec(sheet), { id: "hero", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 }, owner: "pat", ownerName: "Pat" });
+  s.entities.hero.reactions = { "tactical-mind": "never" };   // #2327: a player's fighter is asked about Tactical Mind at a failed check, and no test here is about it
   s.entities.hero.sheet = structuredClone(sheet);
   ok(apply(s, { type: "place", actor: "m1", to: { q: 1, r: 0 } }, DM));
   ok(apply(s, { type: "place", actor: "rogue", to: { q: -2, r: 0 } }, DM));

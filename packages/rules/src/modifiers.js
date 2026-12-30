@@ -308,7 +308,7 @@ function* sources(s, e) {
   // A form's stat block brings its traits (a wolf's Pack Tactics in Wild Shape; forms.js).
   for (const trait of CONTENT.monsters[e.form?.block]?.traits ?? []) yield { name: trait.name, modifiers: trait.modifiers, level: 1 };
   // A built character's features that are always on (Danger Sense, Feral Instinct), as derive() made them.
-  for (const f of e.feats ?? []) if (f.modifiers) yield { name: f.name, modifiers: f.modifiers, level: 1, ...(f.own ? { own: f.id } : {}) };
+  for (const f of e.feats ?? []) if (f.modifiers) yield { name: f.name, feat: f.id, modifiers: f.modifiers, level: 1, ...(f.own ? { own: f.id } : {}) };
 }
 
 // Flyby (a trait with `flyby: true`; SRD: "doesn't provoke an Opportunity Attack when it flies out of an enemy's reach"): does a move of `e` provoke none? It must have the trait, from its pack monster or
@@ -453,7 +453,7 @@ export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
       const reason = src.condition && side ? `${side} ${src.condition}` : src.name;
       // `onFail`: dice added only after the roll failed (Bardic Inspiration, Peerless Skill); the
       // roll's maker decides (engine/rolls.js, rescue), so nothing is added or used up here.
-      if (m.onFail) { out.rescue.push({ value, name: src.name, ...(src.part ? { part: src.part } : {}), ...(m.cost ? { cost: m.cost } : {}) }); continue; }
+      if (m.onFail || m.after) { out.rescue.push({ value, name: src.name, ...(src.part ? { part: src.part } : {}), ...(src.feat ? { feat: src.feat } : {}), ...(m.after ? { after: true } : {}), ...(m.cost ? { cost: m.cost } : {}) }); continue; }
       if (m.uses && src.part) out.used.push(src.part);         // one use: the roll that takes it ends it (durations.useUp)
       if (m.op === 'add' && hook === 'damage.dealt') out.dealt.push({ value, types: m.types ?? null, name: src.name, ...(m.atLeast ? { atLeast: m.atLeast } : {}), ...(m.once === 'turn' ? { once: true, key: `${src.name}:${e.id}` } : {}) });
       else if (m.op === 'add' && hook === 'damage.taken') out.taken.push({ value, types: m.types ?? null, name: src.name, once: m.once === 'turn', key: `${src.key ?? src.name}:${e.id}` });
