@@ -197,3 +197,10 @@ test('pickPlan (#2340): "Play another hero" only at a table whose rule is on, fo
   for (const id of open) ok(apply(s, { type: 'claim', entity: id, user: 'pat', userName: 'Pat' }, PAT));
   assert.deepEqual([of().held, of().another], [open.length + 1, false], 'all taken: no button');
 });
+
+test('pickPlan (#2342): where the table takes characters people bring, "Play another hero" is there with nobody left to pick', () => {
+  const S = { entities: { a: { id: 'a', kind: 'pc', owner: 'pat' } }, settings: { moreHeroes: 'on' } };
+  assert.equal(pickPlan(S, { me: 'pat' }).another, false);
+  assert.equal(pickPlan(S, { me: 'pat', takes: true }).another, true);
+  assert.equal(pickPlan({ ...S, settings: {} }, { me: 'pat', takes: true }).another, false);
+});

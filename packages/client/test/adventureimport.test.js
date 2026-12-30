@@ -256,3 +256,7 @@ test('a module the table lacks the file of is offered back, and another file of 
   assert.match(I.restoreNote(I.clashOf(campaign, { id: 'flooded-mill', version: 3 }, other), 3).text, /edition 2 \(file aaaaaaaa\); this is edition 3/);
   assert.equal(I.answerOf(409, { error: 'e', conflicts: [], gone: [], without: 2 }).without, 2);
 });
+
+test('#2342: the report says the rule on more heroes in plain words', () => {
+  assert.deepEqual(I.settingsOf({ settings: { moreHeroes: 'on' } }, { moreHeroes: 'off' }).lines, ['More than one hero to a player: allowed (now not allowed)']);
+});

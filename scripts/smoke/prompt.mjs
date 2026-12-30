@@ -257,7 +257,7 @@ async function atRoll(browser, url) {
         await host.evaluate((W) => window.hextable.act({ type: 'save', who: [W], ability: 'wis', dc: 40 }), brom);
         await waitShown(phone, '#rp .rp-reroll');
         const txt = await phone.$eval('#rp', (e) => e.innerText);
-        for (const re of [/You rolled \d+ on the saving throw/, /Heroic Inspiration/, /Indomitable/, /Spends 1 of 1/, /Bardic Inspiration die/, /Let it stand/]) if (!re.test(txt)) throw new Error(`the card does not say ${re}: ${txt}`);
+        for (const re of [/Brom: \d+ on the die, \d+ on the saving throw/, /Heroic Inspiration/, /Indomitable/, /Spends 1 of 1/, /Bardic Inspiration die/, /Let it stand/]) if (!re.test(txt)) throw new Error(`the card does not say ${re}: ${txt}`);
         await fits(phone, 'phone'); await shot(phone, 'card-phone');
         await phone.setViewportSize({ width: 1280, height: 800 }); await sleep(300);
         await fits(phone, 'desk'); await shot(phone, 'card-desk');

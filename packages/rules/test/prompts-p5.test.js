@@ -36,7 +36,7 @@ const attackOf = (r) => r.events.find((x) => x.type === "attack" && x.actor === 
 
 test("Cutting Words is a row of the bard's reactions: never or ask (askDamage where its data answers damage rolls); a player's bard is asked by default", () => {
   const s = field(), row = reactionsOf(s.entities.zaa, s).find((r) => r.id === "cutting-words");
-  assert.deepEqual(row.options, ["never", "ask"], "damage rolls are not built (DEBT T536), so the entry does not list them and `askDamage` is not offered");
+  assert.deepEqual(row.options, ["never", "ask"], "damage rolls are not built (DEBT T537), so the entry does not list them and `askDamage` is not offered");
   s.entities.zaa.feats.find((f) => f.id === "cutting-words").reaction.of.push("damage");
   assert.deepEqual(reactionsOf(s.entities.zaa, s).find((r) => r.id === "cutting-words").options, ["never", "ask", "askDamage"]);
   assert.equal(row.on, "rolled"); assert.equal(row.dflt, "never"); assert.equal(row.dfltPlayer, "ask");

@@ -218,3 +218,14 @@ test("admit takes the coins customs let in as the purse, and tells the DM of eve
   assert.deepEqual(mine(s, "pat")[0].coins, { gp: 500 });
   assert.match(r.events.find((e) => e.type === "manual").text, /let in with changes.*held back/);
 });
+
+test("moreHeroes (#2342): off, a player with a hero may not offer or be given another by admit; on, both", () => {
+  const s = fresh(); open(s);
+  ok(s, PAT, { type: "offer", sheet: sheet() });
+  ok(s, DM, { type: "admit", user: "pat", ack: true });
+  refused(s, PAT, { type: "offer", sheet: sheet("Ysolde") }, /You already have a character/);
+  ok(s, DM, { type: "setting", key: "moreHeroes", value: "on" });
+  ok(s, PAT, { type: "offer", sheet: sheet("Ysolde") });
+  ok(s, DM, { type: "admit", user: "pat", ack: true });
+  assert.equal(mine(s, "pat").length, 2);
+});

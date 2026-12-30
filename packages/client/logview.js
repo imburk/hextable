@@ -159,7 +159,7 @@ export const lineId = (e) => { let n = LINES.get(e); if (n === undefined) LINES.
 
 // ---- the model ----
 export function createLog() {
-  return { blocks: [], fights: new Map(), byFight: new Map(), cursor: { cur: null, round: null, post: null }, bid: 0, anon: 0, lastT: 0, lastFight: null };
+  return { blocks: [], fights: new Map(), byFight: new Map(), cursor: { cur: null, round: null, post: null }, bid: 0, anon: 0, lastT: 0, lastFight: null, late: [] };
 }
 const metaOf = (m, id) => { let f = m.fights.get(id); if (!f) m.fights.set(id, f = { id, where: null, rounds: null, result: null, conclusion: null, skipped: false, taken: false, open: false, t: null }); return f; };
 
@@ -176,6 +176,20 @@ function exploreBlock(m, t) {
   return b;
 }
 
+// #2343: a time that ran out on a roll's card is recorded before the waiting action runs again (engine.js `react`), so its line arrives ahead of the roll it speaks of (and ahead of another question's).
+// It is shown at once, and moves under that creature's next roll when it comes. A new turn or a step taken back ends the wait.
+const ROLLS = new Set(['attack', 'save', 'concentration', 'check', 'deathSave', 'encounterStart', 'joined']);
+const rolledBy = (ev, id) => ROLLS.has(ev.type) && (ev.type === 'encounterStart' ? !!ev.order?.some((o) => o.id === id) : (ev.type === 'attack' ? ev.actor : ev.id) === id);
+function follow(m, ev, entry, block) {
+  const i = m.late.findIndex((l) => rolledBy(ev, l.id));
+  if (i < 0) return;
+  const [{ e }] = m.late.splice(i, 1), from = m.blocks.find((b) => b.entries.includes(e));
+  if (!from) return;
+  from.entries.splice(from.entries.indexOf(e), 1);
+  if (from.type === 'explore' && !from.entries.length) m.blocks.splice(m.blocks.indexOf(from), 1);
+  Object.assign(e, { round: entry.round, spoils: entry.spoils });
+  block.entries.splice(block.entries.indexOf(entry) + 1, 0, e);
+}
 // One event, with its words `line` = [text, class, kind] from the app's describe (null when the event says nothing). The cursor
 // says which fight is going on; a record rebuilt for one fight brings its own. opts: { clock, loaded }.
 export function add(m, ev, line, cursor = m.cursor, opts = {}) {
@@ -230,12 +244,15 @@ export function add(m, ev, line, cursor = m.cursor, opts = {}) {
   if (ev.type === 'turn' && cursor.cur != null) round = cursor.round;
   else if (fight !== null && !spoils && round === null) round = cursor.cur === fight ? cursor.round : null;
   m.lastT = Math.max(m.lastT, t);
+  if (ev.type === 'turn' || ev.type === 'undone' || ev.type === 'rewound') m.late = [];
   if (!line) return null;
   // Outside a fight no movement is counted, so a creature just stands up (#2105), whatever the event says (a revived one's too).
   const text = ev.type === 'stood' && fight === null ? line[0].replace(' (half their Speed)', '') : line[0];
   const e = { type: ev.type, kind: line[2] ?? kindOf(ev), text, cls: line[1] || '', dice: ev.dice?.length ? ev.dice : null, ...(ev.outside ? { outside: ev.outside } : {}), spell: (ev.type === 'cast' || ev.type === 'delivered') && typeof ev.spell === 'string' ? ev.spell : null, round, spoils, t };
   const block = fight !== null ? fightBlock(m, fight, opts.loaded) : exploreBlock(m, t);
   block.entries.push(e);
+  if (ev.type === 'reactionAnswered' && ev.by === 'clock' && ev.trigger === 'reroll') m.late.push({ id: ev.id, e });
+  else follow(m, ev, e, block);
   if (m.blocks.length > 1) trim(m);
   return e;
 }

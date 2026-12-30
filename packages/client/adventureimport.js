@@ -224,6 +224,7 @@ const SAYS = {
   strikeFirst: ['Strike first', { off: 'off', casts: 'hostile casts', all: 'attacks and casts' }],
   hpMethod: ['Hit Points', { fixed: 'fixed', rolled: 'rolled' }],
   weaponsInHand: ['Weapons in hand', { off: 'any weapon carried', on: 'draw it first' }],
+  moreHeroes: ['More than one hero to a player', { off: 'not allowed', on: 'allowed' }],
   level: ['Party level', {}],
 };
 const settingName = (key) => SAYS[key]?.[0] ?? key;

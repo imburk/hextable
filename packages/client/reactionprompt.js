@@ -267,20 +267,23 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
   // The one question at a roll (#1312, #2314, #2324; `trigger: 'reroll'`; docs/specs/prompts.md): the roll as the question gives it, one button for each choice (its name, and under it what it costs) and
   // "Let it stand". `failed` is said only where it was sent: a secret roll carries none. A question about an attack roll that only the die is offered for carries no numbers.
   function rerollCard(q, who, dm) {
-    // #2338: an attack names whom it is at and whether it hits as it stands, where the question carries them.
-    const at = q.target !== undefined && nameOf(q.target), stands = at && typeof q.hit === 'boolean' ? ` As it stands, it ${q.hit ? 'hits' : 'misses'}.` : '';
-    const what = q.roll === 'attack' ? `to hit${at ? ` ${at}` : ''}` : q.roll === 'save' ? 'on the saving throw' : q.roll === 'check' ? 'on the ability check' : q.roll === 'initiative' ? 'for Initiative' : 'on the roll', you = dm ? who : 'You';
+    // #2338: an attack names whom it is at and whether it hits as it stands, where the question carries them. #2343: and every card names the creature (a player may run two), with the weapon or spell where sent.
+    const at = q.target !== undefined && nameOf(q.target), stands = at && typeof q.hit === 'boolean' ? ` It ${q.hit ? 'hits' : 'misses'}.` : '';
+    const what = q.roll === 'attack' ? `to hit${at ? ` ${at}` : ''}` : q.roll === 'save' ? 'on the saving throw' : q.roll === 'check' ? 'on the ability check' : q.roll === 'initiative' ? 'for Initiative' : 'on the roll';
     const only = q.options.every((o) => String(o.reaction).startsWith('heroic-inspiration'));
-    const rolled = q.rolled !== undefined ? `${you} rolled ${q.rolled} ${what}${q.total !== undefined ? `, a total of ${q.total}` : ''}` : `${dm ? `${who}'s roll` : 'Your roll'} ${what}`;
-    const fails = q.failed && !stands;
-    const words = only ? `${rolled}.${stands} Reroll with Heroic Inspiration?` : q.rolled !== undefined ? `${rolled}${fails ? ', and it fails' : ''}.${stands} Choose what to use, or let it stand.` : `${rolled}${fails ? ' fails' : ''}.${stands} Choose what to use, or let it stand.`;
+    const rolled = q.rolled !== undefined ? `${who}${q.attack ? `, ${q.attack}` : ''}: ${q.rolled} on the die${q.total !== undefined ? `, ${q.total}` : ''} ${what}.`
+      : `${who}'s roll${q.attack ? ` with ${q.attack}` : ''} ${what}${q.failed && !stands ? ' fails' : ''}.`;
+    const words = `${rolled}${stands || (q.failed && q.rolled !== undefined ? ' It fails.' : '')} ${only ? 'Reroll with Heroic Inspiration?' : 'Choose what to use, or let it stand.'}`;
+    // "A new roll must be used" is said of a reroll alone (#2343): a die added to the roll, or a number it is turned into, is no new roll.
+    const news = q.options.filter((o) => String(o.name).startsWith('Reroll')).length;
+    const must = !news ? '' : news === q.options.length ? 'A new roll must be used. ' : 'If you reroll, the new roll must be used. ';
     const opts = q.options.map((o) => {
       const [name, cost] = optionWords(o.name);
       return `<button type="button" class="rp-take" data-take="${esc(o.reaction)}"${sent ? ' disabled' : ''}>${esc(name)}${cost ? `<small class="rp-spends">${esc(cost)}</small>` : ''}</button>`;
     }).join('');
     return sheet('rp-reroll', `<h2 id="rp-title">${dm ? `${esc(who)}: ${only ? 'reroll?' : 'the roll'}` : only ? 'Reroll?' : 'Your roll'}</h2>
       <p id="rp-why" class="rp-why">${esc(words)}</p>
-      <p class="note">${only ? 'The new roll must be used, and Heroic Inspiration is spent. It costs no Reaction.' : 'A new roll must be used. What you choose is spent; it costs no Reaction.'}</p>
+      <p class="note">${only ? 'The new roll must be used, and Heroic Inspiration is spent. It costs no Reaction.' : `${must}What you choose is spent; it costs no Reaction.`}</p>
       ${dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : ''}`, opts,
       `<button type="button" class="rp-no rp-main" data-take=""${sent ? ' disabled' : ''}>Let it stand</button>`);
   }

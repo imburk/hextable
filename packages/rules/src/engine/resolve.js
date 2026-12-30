@@ -1474,10 +1474,10 @@ function rollAlone(s, lurk, from, t, atk) {
 }
 
 // A choice asked at a creature's attack roll (#2338) also says whom the roll is at and whether it hits as it stands, so the card can (view-events.js sends both only where the party knows of the target).
-// `hits(d20)` is the attack's own test of the d20 the question names; what answers a hit (Shield, Mirror Image) comes after.
-function aimed(t, hits, run) {
+// `hits(d20)` is the attack's own test of the d20 the question names; what answers a hit (Shield, Mirror Image) comes after. `attack` is the weapon or spell rolled with, by its name (#2343).
+function aimed(t, hits, run, attack) {
   try { return run(); } catch (err) {
-    if (err instanceof Pause && err.ask.trigger === 'reroll' && Number.isInteger(err.ask.rolled) && !t.object) Object.assign(err.ask, { target: t.id, hit: hits(err.ask.rolled) });
+    if (err instanceof Pause && err.ask.trigger === 'reroll' && Number.isInteger(err.ask.rolled) && !t.object) Object.assign(err.ask, { target: t.id, hit: hits(err.ask.rolled), attack });
     throw err;
   }
 }
@@ -1549,7 +1549,7 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   // Heroic Inspiration (#1312): any attack roll may be rolled again, at once, before a die is added (Bardic Inspiration) and before the target reacts. The new d20 stands.
   if (!miss) {      // (Heroic Inspiration, Stroke of Luck, Seeking Spell: rolls.js says which of them the creature has)
     const passes = (n) => n !== 1 && (n === 20 || (!atk.spell && !!e.critOn && n >= e.critOn) || n + bonus >= ac);
-    const h = aimed(t, passes, () => inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: !hit, luck, spell: !!atk.spell, passes }));
+    const h = aimed(t, passes, () => inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: !hit, luck, spell: !!atk.spell, passes }), atk.name);
     if (h) {
       [r1, r2] = h.r; nat = pick(); rerolled = true;
       critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
@@ -1557,7 +1557,7 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
     }
   }
   // A die that may turn a miss into a hit (Bardic Inspiration, Peerless Skill); never a natural 1.
-  const lift = !hit && !miss && nat !== 1 ? aimed(t, () => false, () => rescue(s, e, 'attack.roll', ac - (nat + bonus), ev, undefined, { rolled: nat, total: nat + bonus })) : null;      // (the roll's own numbers, for the question a die set to `ask` puts: docs/specs/prompts.md, stage P1)
+  const lift = !hit && !miss && nat !== 1 ? aimed(t, () => false, () => rescue(s, e, 'attack.roll', ac - (nat + bonus), ev, undefined, { rolled: nat, total: nat + bonus }), atk.name) : null;      // (the roll's own numbers, for the question a die set to `ask` puts: docs/specs/prompts.md, stage P1)
   if (lift?.success) hit = true;
   // Another creature's answer to this roll (docs/specs/prompts.md, stage P5: Cutting Words): asked after the roller's own choices and before the target reacts to a hit. What is
   // taken off goes into every total below, so the hit is worked out again before any damage. A Critical Hit hits whatever is taken off, so nobody is asked about one.
