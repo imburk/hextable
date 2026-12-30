@@ -46,7 +46,8 @@ export default async function (browser, url) {
           const bad = await page.evaluate(() => {
             const r = (id) => document.getElementById(id)?.getBoundingClientRect(), a = r('cam-top');
             const over = ['hint', 'menu-open', 'btn-menu', 'cam-party', 'cam-fly', 'chips', 'lastline', 'turn-end'].filter((id) => { const b = r(id); return b?.width && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top; });
-            return a.height < 43.5 || a.left < 0 || a.right > innerWidth || over.length ? JSON.stringify({ h: a.height, l: a.left, r: a.right, over }) : '';
+            if (innerWidth <= 480 && (a.width > 44.5 || innerWidth - a.right > 6)) return `not small at the edge: ${JSON.stringify(a)}`;       // #2352
+            return a.height < 43.5 || a.width < 43.5 || a.left < 0 || a.right > innerWidth || over.length ? JSON.stringify({ h: a.height, l: a.left, r: a.right, over }) : '';
           });
           if (bad) throw new Error(bad);
           await shot(page, `camera-1-open-${tag}`);

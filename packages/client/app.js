@@ -1343,9 +1343,8 @@ function lookWhenDrawn(id, tries = 40) {
 }
 // #2339: the first look at a map takes in the viewer's own heroes, else the party. A phone's far first view of a place comes in to them; the tilt and turn stay. false: no figure yet.
 function firstLook(st) {
-  const ids = firstHeroes(Object.values(st?.entities ?? {}), { own: !isDM() && !T.solo ? mine : null, first: selId });
-  const own = !isDM() && !T.solo && !!ids.length && st.entities[ids[0]].kind === 'pc' && mine(st.entities[ids[0]]);       // #2344: a player's own hero is looked at from the ordinary tilt
-  if (!ids.length || !R.focus(ids[0], true, own ? 'hero' : 'first')) return false;
+  const player = !isDM() && !T.solo, ids = firstHeroes(Object.values(st?.entities ?? {}), { own: player ? mine : null, first: selId });
+  if (!ids.length || !R.focus(ids[0], true, player ? 'hero' : 'first')) return false;       // #2344, #2352: a player's own hero, or the party while they have none, is looked at from the ordinary tilt
   if (ids.length > 1) R.frame(ids, clearMap(), { snap: true });
   return true;
 }
