@@ -42,6 +42,14 @@ export function trackerRows(S, { dm = false } = {}) {
   return [...ordered, ...party.filter((e) => !ordered.includes(e)), ...(dm ? all.filter((e) => e.hidden && e.side !== 'party') : [])].map((e) => ({ e, now: false }));
 }
 
+// #2345: whether Turns opens by itself. Only on the event of a fight's start (a rejoin in the middle of one has none), on the DM's screen of a table, wide enough for the
+// drawer to stand beside the map (its column is 420 px: `width` and `height` are the screen's in the drawer's own pixels, so bigger text asks for a wider screen) and not
+// held upright, with this device's setting on, no screen of the menu out, nothing aimed and no question up. `done` is the fight it last opened for.
+export const TURNS_ROOM = 1100;
+export function opensTurns({ event, dm = false, solo = false, width = 0, height = 0, wanted = true, screen = false, aiming = false, question = false, fight = null, done = null } = {}) {
+  return event === 'encounterStart' && dm && !solo && wanted && !screen && !aiming && !question && width >= TURNS_ROOM && width > height && !(fight !== null && fight === done);
+}
+
 export { leaderIds, labelMarks } from './labels.js';       // #1945: they live in labels.js (pure, no imports) so render-three.js can read them without the tracker
 import { leaderIds } from './labels.js';
 export const LEAD_TAG = 'Leads the party';

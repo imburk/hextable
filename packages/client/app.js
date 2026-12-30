@@ -55,7 +55,7 @@ import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAbove
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction, LAMP_FT } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords, walkedFoe, asideWatch } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords, walkedFoe, asideWatch, opensTurns } from './tracker.js';
 import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
@@ -1381,6 +1381,13 @@ function lookAtFight() {
   fightOpened = up.id; turnFramed = null;
   if (!R.frame(ids, rect, { snap: reducedMotion(), near: true }) && outOfView(ids, Object.fromEntries(ids.map((id) => [id, R.bodyOf(id)])), rect).length) R.focus(up.id, reducedMotion());
 }
+// #2345: at a fight's start the DM's wide screen puts the turn order beside the map (tracker.js `opensTurns`; Setup's "Open the turn order when a fight starts").
+let turnsOpenedFor = null;
+function turnsByItself(ev) {
+  const fight = S.encounter?.id ?? null, k = currentK();
+  if (!S.encounter || T.readOnly || ED.on || !opensTurns({ event: ev.type, dm: isDM(), solo: !!T.solo, width: innerWidth / k, height: innerHeight / k, wanted: prefs.get('hextable.turnsOnFight') !== false, screen: D.isOpen || D.fanned, aiming: mode !== MOVE, question: questionUp(), fight, done: turnsOpenedFor })) return;
+  if (D.stand()) turnsOpenedFor = fight;
+}
 // #2137: the dark under sight `rooms` and `los`, told to the players whose hero it hurts (hints.js): once for each hero and fight, and again after the light outdoors changes.
 const darkTold = new Set();
 const darkHero = (e) => ({ name: shownName(S, e), lit: !!e.light, darkvision: e.senses?.darkvision ?? 0, torch: ((r) => (r.why ? null : r.label))(lightRow({ ...S, encounter: null }, e)) });
@@ -1423,7 +1430,7 @@ function beat(ev, ctx) {
   else if (['pocketed', 'recalled', 'mounted', 'dismounted'].includes(ev.type) && line && S.entities[ev.by ?? ev.id] && mine(S.entities[ev.by ?? ev.id])) toast(line[0], true);
   if (ev.type === 'claimed' && S.entities[ev.id] && S.entities[ev.id].owner === T.you?.userId && !isDM()) { select(ev.id); R.focus(ev.id, true); }       // #1731: a player who takes a hero is shown it, never a bare dark map
   else if (ev.type === 'turn' && ev.id) { const opened = fightOpened === ev.id; fightOpened = null; if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc' && !placingStays(mode, S, selId)) select(ev.id); if (!isDM()) { if (!turnFrame(ev.id)) R.focus(ev.id, false, true); } else if (followTurn() && !opened && !turnFrame(ev.id)) R.focus(ev.id, reducedMotion(), true); }      // #1802: the DM's view follows a turn change unless the setting is off (Go to active and G always work); a player's is as before
-  else if (ev.type === 'encounterStart' && isDM() && followTurn()) lookAtFight();
+  else if (ev.type === 'encounterStart' && isDM()) { turnsByItself(ev); if (followTurn()) lookAtFight(); }       // #2345: the drawer first, so the look takes it into account
   else if (ev.type === 'map' || ev.type === 'begun') R.focus(partyFocus(S), true);     // a new place: look at the party
 }
 
