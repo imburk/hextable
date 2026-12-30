@@ -103,10 +103,12 @@ async function prompt(browser, url) {
       await run.do('the other player is told only that the table waits; the DM sees the question', async () => {
         await waitShown(watch, '#rp-wait');
         const got = await state(watch, (S) => JSON.stringify(S.prompt));
-        if (got !== '{"waiting":true}') throw new Error(`the other player was sent more than waiting: ${got}`);
+        if (got !== JSON.stringify({ waiting: true, who: wren })) throw new Error(`the other player was sent more than waiting and who: ${got}`);
         if (await shown(watch, '#rp')) throw new Error('the other player was shown the question');
         const t = await watch.$eval('#rp-wait', (e) => e.textContent);
-        if (/Wren|Shield|goblin/i.test(t)) throw new Error(`the waiting notice names something: ${t}`);
+        if (t !== 'Wren is choosing\u2026') throw new Error(`the waiting notice does not say who chooses, and only that: ${t}`);      // #2338
+        const also = await watch.evaluate(() => ['wait-note', 'turn-chip'].map((i) => document.getElementById(i)).filter((x) => x && !x.hidden && /choos|waiting for/i.test(x.textContent)).map((x) => x.id));
+        if (also.length) throw new Error(`the wait is said again in ${also}`);
         await waitShown(host, '#rp .rp-bar');      // #1996: a connected player is answering, so the desk gets a one-line bar, not the card
         if (!/Wren is choosing: use Shield\?/.test(await host.$eval('#rp', (e) => e.innerText))) throw new Error('the DM is not shown who is asked');
         if (await shown(host, '#rp .rp-card')) throw new Error('the DM was shown the whole card beside the bar');
