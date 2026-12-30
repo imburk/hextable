@@ -677,7 +677,7 @@ export const spells1 = [
     higher: {"slot": {"damage": "1d8"}},
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "Each creature in a 15-foot cube from the caster makes a Constitution save, taking thunder damage on a failure (half on a success; more with higher slots) and being pushed 10 feet away on a failure. Loose objects entirely inside the cube are pushed 10 feet too, and the boom is heard 300 feet away. The engine lays out the cube, resolves the creatures and moves the objects marked loose; the DM judges any other object.",
+    text: "Each creature in a 15-foot cube from the caster makes a Constitution save, taking thunder damage on a failure (half on a success; more with higher slots) and being pushed 10 feet away on a failure. Loose objects entirely inside the cube are pushed 10 feet too, and the boom is heard 300 feet away. The engine lays out the cube, resolves the creatures and moves the objects marked loose; the DM judges any other loose object and who hears the boom, 300 feet away.",
   },
   {
     id: "unseen-servant", name: "Unseen Servant", source: "SRD 5.2.1",
