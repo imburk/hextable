@@ -20,8 +20,8 @@ import { floatDelay } from './labels.js';       // #2084: numbers over one creat
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords, dmTurnWords, dmStrikeWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137, #2249
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
-import { tagTap, tagHit, meleeInstead, memoFor, askStamp, askStands } from './armedtap.js';       // #1897
-import { aimableIn } from './objectuse.js';       // #1939
+import { tagTap, tagHit, meleeInstead, memoFor, askStamp, askStands, strikeWords, strikeAsked, strikePress } from './armedtap.js';       // #1897
+import { aimableIn, armedWords } from './objectuse.js';       // #1939
 import { newMemory as newLastSeen, see as lastSeen_ } from './lastseen.js';       // #1961
 import { sightHelp } from './sightwords.js';       // #1900
 import { provokers } from './provokes.js';
@@ -628,6 +628,12 @@ function dmStrike() {
   refresh();
 }
 let tapNow = null, tapOver = null, tapUi = false;       // the foe and attack cantrip the hint bar offers; the foe the pointer is over
+let strikeAsk = null;      // #2332: the strike button's question (armedtap.js `strikePress`): any other tap, another aim or selection, or Esc puts it away
+// What the strike button would do now: beside an armed cantrip (`sk`), else beside the cantrip the tap hint names. { id, foe, attack, weapon } or null.
+function strikeWant(e, sk = liveStrike(e)) {
+  if (sk) return { id: e.id, foe: sk.foe, attack: sk.attack, weapon: sk.name };
+  return tapNow && e ? { id: e.id, foe: tapNow.foe, attack: tapNow.strike, weapon: tapNow.words } : null;
+}
 function tapHint(e) {
   tapNow = null;
   if (!e || e.actions || !tapsFoes(e) || !up(e) || mode !== MOVE || T.readOnly || S.prompt || S.pending) return '';       // #2290: no tap hint while the table waits for an answer
@@ -668,7 +674,7 @@ function firstTip(words) {
 let sheetBeforeAim = false;
 function cancelAim() { const back = sheetBeforeAim; setMode(MOVE); if (back && S && !D.isOpen) D.open('sheet'); }
 let modeSeq = 0;       // #1856: counts the player's choices of aim (setMode), so a walk's re-arming knows the aim was changed meanwhile
-function setMode(m) { modeSeq++; friendAsk = null; const was = mode === MOVE && D.isOpen && D.tab === 'sheet'; if (m === MOVE) sheetBeforeAim = false; mode = m; if (m !== MOVE) { const answered = foldedAim(); if (answered || !choicesFor()) { if (answered) foldSheet(); else foldMenu(); if (was && m.kind === 'spell') sheetBeforeAim = true; } } refresh(); }
+function setMode(m) { modeSeq++; friendAsk = null; strikeAsk = null; const was = mode === MOVE && D.isOpen && D.tab === 'sheet'; if (m === MOVE) sheetBeforeAim = false; mode = m; if (m !== MOVE) { const answered = foldedAim(); if (answered || !choicesFor()) { if (answered) foldSheet(); else foldMenu(); if (was && m.kind === 'spell') sheetBeforeAim = true; } } refresh(); }
 R.assetUrl = (id) => (T?.assets ? T.assets.url(id) : Promise.reject(new Error('Not at a table.')));      // level pictures come through the table's file store
 R.onPicture = () => { if (ED.on) refresh(); };
 const DICE = createDice($('dice'), prefs, () => R.cameraAngles(), () => { hurry = skipHurries(S, dicing); });      // a tap on the dice ends the throw (dice.js), and on a foe's hurries the run
@@ -900,6 +906,7 @@ function foeAsk() {
 }
 // A tap anywhere but the map puts it away too (the map's own taps do so in `onTap`); turning or zooming the camera to look at the foe does not.
 document.addEventListener('click', (ev) => { if (moveAsk?.foe && ev.target?.id !== 'gl' && !ev.target?.closest?.('#cam, #cam-top, #toast') && !(moveAsk.button && ev.target?.closest?.('#hint-tap'))) { liftAsk(); moveAsk = null; setTimeout(() => { if (S && T) refresh(); }); } }, true);       // drawn after the click has done its work: a redraw under it would lose it
+document.addEventListener('click', (ev) => { if (strikeAsk && ev.target?.id !== 'gl' && !ev.target?.closest?.('#cam, #cam-top, #toast, #hint-tap')) { strikeAsk = null; setTimeout(() => { if (S && T) refresh(); }); } }, true);       // #2332: a tap on the map drops it in `onTap`
 function liftAsk() { const t = $('toast'); if (moveAsk?.say && !t.hidden && t.textContent === moveAsk.say) t.hidden = true; }
 // Nobody is selected: said, and every question armed for the one before is put away (the DM tools' Creature list, "Nobody").
 function deselect() { liftAsk(); moveAsk = null; friendAsk = null; selId = null; mode = MOVE; toast('Nobody is selected.', true); }
@@ -923,7 +930,7 @@ function keepAim() {
   if (e && S.encounter && current(S) === e.id && mine(e) && ['attack', 'action', 'spell', 'feature'].includes(mode.kind)) lostAim = { id: e.id, mode, stamp: turnStamp() };
 }
 const lostAimNow = (now) => (lostAim && now && lostAim.id === now.id && lostAim.stamp === turnStamp() ? lostAim : null);
-function select(id) { if (id !== selId) { keepAim(); liftAsk(); moveAsk = null; friendAsk = null; const rm = document.getElementById('dm-remove-sure'); if (rm) rm.hidden = true; } selId = id; mode = MOVE; }
+function select(id) { if (id !== selId) { keepAim(); liftAsk(); moveAsk = null; friendAsk = null; strikeAsk = null; const rm = document.getElementById('dm-remove-sure'); if (rm) rm.hidden = true; } selId = id; mode = MOVE; }
 
 // ---------- events -> log lines and floating numbers ----------
 // For the hint line: which of these targets the attacker would find behind cover.
@@ -1968,7 +1975,7 @@ function hintWords(offer, waits) {
   const go = $('hint-go'), cancel = $('hint-cancel'), big = owedUi || friendUi || exceptUi || bringUi || fissureUi || mode.kind === 'fly' ? '44px' : '';      // a thumb's size too while a flyer's column is open: Go sends a move
   go.style.minHeight = cancel.style.minHeight = big;
   const deskBar = owedUi === 'wait' && owedDesk.length > 0;       // #1990: a free move nobody is there to take: Move and Don't move
-  cancel.hidden = (owedUi === 'wait' && !deskBar) || tapUi || !$('hint-text').textContent;       // #1244: the tap hint is a line to read, there is nothing to cancel
+  cancel.hidden = (owedUi === 'wait' && !deskBar) || (tapUi && !strikeAsk) || !$('hint-text').textContent;       // #1244: the tap hint is a line to read, there is nothing to cancel
   cancel.textContent = owedUi === 'offer' || deskBar ? forgoLabel : 'Cancel';
   go.textContent = owedUi === 'offer' ? moveLabel(offer) : deskBar ? 'Move' : owedUi === 'wait' ? giveUpLabel(waits) : exceptUi || fissureUi ? 'Done' : bringUi ? bringLabel(mode.bring?.length ?? 0) : '';
   if (exceptUi || bringUi || fissureUi) go.hidden = false;
@@ -2679,7 +2686,10 @@ function refresh() {
   $('hint').hidden = !hint || questionUp(); if (tip && !questionUp()) $('hint').hidden = false; $('hint-text').textContent = hint; $('hint-text').hidden = !hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = liveStrike(S.entities[selId]);       // #1388: the strike beside an armed cantrip; #1910: as the hero holds now, not as it did when the cantrip was armed
     const dmw = dmo ? dmStrikeWords(dmo.attack, shownName(S, dmo.e), dmo.walk, dmo.arms) : '';
-    t.hidden = !tapNow && !sk && !dmo; t.textContent = sk ? sk.name : tapNow ? tapNow.words : dmw; t.disabled = !!dmo?.why; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `${tapNow.words} instead` : dmw); }
+    const want = strikeWant(S.entities[selId], sk), said = want ? strikeWords(want.weapon, name(want.foe)) : dmw;       // #2332: the button names the foe, and says so while it waits for the second tap
+    if (strikeAsk && !strikeAsked(strikeAsk, want, S)) strikeAsk = null;       // a new turn, another foe or weapon: the question is over
+    const words = strikeAsk ? armedWords(said) : said;
+    t.hidden = !want && !dmo; t.textContent = words; t.disabled = !!dmo?.why; t.setAttribute('aria-label', words); }
   flyBar(S.entities[selId]);
   { const b = coverButton(), on = !!coverSaid && hint.startsWith(coverSaid);       // #2290: only while the line that folded it is the one said
     b.hidden = !on; if (on) { b.textContent = mode.coverOpen ? 'Hide cover' : 'Cover'; b.setAttribute('aria-expanded', String(!!mode.coverOpen)); } }
@@ -3474,6 +3484,7 @@ R.onTap = (raw0) => {
   const ghosted = raw.ghost && mode.kind === 'move' && S.entities[raw.ghost]?.pos ? { id: raw.ghost, hex: S.entities[raw.ghost].pos, along: [raw.ghost], pointer: raw.pointer, at: raw.at } : raw;
   const hit = steady(ghosted), { hex } = hit;
   const asked = moveAsk; moveAsk = null;       // any tap takes the question back, unless it is the second tap on the same hex (below)
+  if (strikeAsk) { strikeAsk = null; queueMicrotask(refresh); }       // #2332
   const wasWalk = walkShow; walkShow = null; if (wasWalk) queueMicrotask(() => { if (!walkShow) refresh(); });       // #1856: the walk shown is put away by any tap but the second on its foe
   const sheetQ = sheetAsk; sheetAsk = null;       // #1820: likewise the offer of the sheet (a second tap on the selected hero's token)
   const farQ = farAsk; farAsk = null;       // #2198: and the far foe's second tap
@@ -3759,13 +3770,12 @@ $('join-no').onclick = () => { joinNo = S?.encounter?.id ?? null; refresh(); };
 $('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : owedUi === 'wait' && owedDesk.length ? owedDesk.forEach((id) => act({ type: 'forgoMove', actor: id })) : cancelAim());
 $('hint-tap').onclick = () => {       // #1244: the foe the hint names, the attack cantrip beside the weapon: armed with the foe chosen, so the die casts
   if (dmStrikeShown) return void dmStrike();       // #2249
-  const t = tapNow, e = S?.entities[selId];
-  if (mode.kind === 'spell' && mode.strike && e) {       // #1388: the Unarmed Strike instead of the armed cantrip
-    const k = liveStrike(e); if (skipping() || !k) return;
-    setMode(MOVE); return act({ type: 'attack', actor: e.id, target: k.foe, attack: k.attack });
-  }
-  if (!t || !e || skipping() || !S.entities[t.foe]) return;
-  act({ type: 'attack', actor: e.id, target: t.foe, attack: t.strike });
+  const e = S?.entities[selId], beside = mode.kind === 'spell' && !!mode.strike;       // #1388: the Unarmed Strike instead of the armed cantrip
+  const want = e ? strikeWant(e) : null; if (!want || (beside && !liveStrike(e)) || skipping() || !S.entities[want.foe]) return;
+  const press = strikePress(strikeAsk, want, S, fingerNow()); strikeAsk = press.ask;       // #2332: a finger's first press asks
+  if (!press.send) return refresh();
+  if (beside) setMode(MOVE);
+  act({ type: 'attack', actor: e.id, target: want.foe, attack: want.attack });
 };
 const FQ = mountFissureBar($('hint'), $('hint-go'), {       // #1408: Undo last takes back the last thing named; Skip casts with none named
   onUndo: () => { if (mode.fiss && !skipping()) { mode.fiss = fissureUndo(mode.fiss); refresh(); } },
@@ -4285,7 +4295,7 @@ addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && skipping()) return;
   if (ev.key === 'Escape' && mode === MOVE && skipShown()) { skipRun(); return; }      // #1860, #1870, #1873: Esc does what the "…" button does whenever it is offered (a foe's dice, the beats at `flow`, a run of foe turns): nothing is armed to cancel. A hero's own dice are left to a tap
   if (ev.key === 'Escape' && !armed) {       // #1741: what Esc put away is said, and that the creature is still selected (it deselects nothing)
-    const put = mode !== MOVE || (moveAsk && (moveAsk.foe || Date.now() - moveAsk.at < MOVE_ASK_MS)) || friendAsk, who = S?.entities[selId];
+    const put = mode !== MOVE || (moveAsk && (moveAsk.foe || Date.now() - moveAsk.at < MOVE_ASK_MS)) || friendAsk || strikeAsk, who = S?.entities[selId];
     liftAsk(); moveAsk = null; cancelAim();
     if (put) toast(`Cancelled.${who ? ` ${shownName(S, who)} is still selected.` : ''}`, true);
   }
@@ -4388,7 +4398,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) KB.re
 setInterval(() => KB.tick(), 30);
 
 const WT = initWater({ act, toast: (m) => toast(m), getState: () => S, closeMenu: () => closeDM(), refresh: () => refresh(), tileHex: (x, y, l) => R.tileHex(x, y, l), dmLevel: () => dmLevel() });      // the DM's water and tides (water.js)
-const UC = initObjectCard({ state: () => S, selected: () => selId, mine, act, toast, skipping, screen: (p) => R.screenOf(p), moved: (hex) => { lastMove = { hex, at: Date.now() }; }, retap: (raw) => R.onTap({ ...raw, noObject: true }), armChanged: () => refresh(),       // #1918; #1939: the Use list's row shows the ask the card keeps: the card at a map object, and the walk to use it
+const UC = initObjectCard({ state: () => S, selected: () => selId, mine, act, toast, skipping, screen: (p, up) => R.screenOf(p, up), moved: (hex) => { lastMove = { hex, at: Date.now() }; }, retap: (raw) => R.onTap({ ...raw, noObject: true }), armChanged: () => refresh(),       // #1918; #1939: the Use list's row shows the ask the card keeps: the card at a map object, and the walk to use it
   options: (e) => moveOptions(previewState(S, e), e), provokes: (e, h, opts) => provokers(S, e, [e.pos, ...pathTo(opts, cellKey(h))]).map((o) => name(o.id)), ttl: MOVE_ASK_MS,
   drop: (e, h, opts) => (aloft(S, e) ? null : tapAsk(S, e, h, () => opts)), gate: (e) => (offerOf(S, e) && mode.kind !== 'owed' ? `Press Move up to ${offerOf(S, e).feet} ft first, or Don't move.` : null),
   question: (e, h) => { const ask = aloft(S, e) ? null : tapAsk(S, e, h, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, h), theirs = playedByOther(e) ? `${playerName(e) || 'Another player'} plays ${shownName(S, e)}.` : ''; return theirs ? (ask ? `${theirs} ${ask}` : `${theirs} Tap again to move them.`) : ask; } });

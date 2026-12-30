@@ -3,7 +3,7 @@
 // first asks which was meant. What decides is objectuse.js (pure, tested); this is the screen and the memory of the walk. Nothing new is sent to players: only objects the view already sends are read.
 import { usesFor, objectName, objectShown } from './shared/engine.js';
 import { objectDef, objectHexes } from './shared/walls.js';
-import { gridOf } from './shared/grid.js';
+import { gridOf, key as cellKey } from './shared/grid.js';
 import { objectUnderFinger, objectWhy } from './tilepick.js';       // #1992
 import { objectUses, reachPlan, objectsTapped, afterWalk, dropWords, askStep, standOf, askSay, armedWords, armUse } from './objectuse.js';
 
@@ -136,7 +136,8 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
       const S = state(), e = S?.entities[selected()];
       if (!S || !e || !mine(e) || !e.pos || (tapped && tapped.id !== e.id)) { close(); return false; }
       if (!hit.hex) return seen(S, e, raw);       // #1992: a tap that met no tile
-      const found = objectsTapped(S, e, { hex: hit.hex, at: raw.at ?? null, screen });
+      const canStop = (h) => !(h.q === e.pos.q && h.r === e.pos.r) && !!new Map(options(e)).get(cellKey(h))?.canStop;       // #2332
+      const found = objectsTapped(S, e, { hex: hit.hex, at: raw.at ?? null, screen, canStop: (h) => !!raw.pointer && canStop(h) });       // (a real tap: a door in a refused walk's way, app.js, has no pointer)
       if (!found.length) { close(); return false; }
       const first = found[0].id, many = found.length > 1;
       disarm();

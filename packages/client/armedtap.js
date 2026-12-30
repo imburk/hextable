@@ -41,6 +41,12 @@ export function askStamp(S, id, foeId) {
 }
 export const askStands = (ask, S) => !!ask?.foe && ask.stamp === askStamp(S, ask.id, ask.foe);
 
+// #2332: the hint bar's strike button (`#hint-tap`, the weapon beside an attack cantrip). Its words name the foe. A mouse's click attacks; a finger's first press only asks ("Tap again: ..."), and the question
+// (`ask`, kept by the page) stands as the map's does (`askStands`) while the foe and the weapon the button names are the ones it asked about. `want`: { id, foe, attack }.
+export const strikeWords = (weapon, foe) => `${weapon} on ${foe}`;
+export const strikeAsked = (ask, want, S) => !!ask && !!want && ask.id === want.id && ask.foe === want.foe && ask.a === want.attack && askStands(ask, S);
+export const strikePress = (ask, want, S, finger) => (!finger || strikeAsked(ask, want, S) ? { send: true, ask: null } : { send: false, ask: { id: want.id, foe: want.foe, a: want.attack, stamp: askStamp(S, want.id, want.foe) } });
+
 // #2080: what a tap on a foe suggests where the attack picked (`pick`, flurry.js `tapAttack`) is a ranged one rolled at Disadvantage: a melee attack instead, only where that one would not be
 // (`disadvantaged(a, from)`, the engine's `rollMode`, `from` the hex it is judged from, null where the hero stands). `melee`: those that may be made now, best first. One that reaches from here
 // (`inReach`); else the best one alone, walked to with the movement left (`walkTo(a)`: walkup.js's plan, on a walk that draws no Opportunity Attack and drops nobody: the page answers null for a
