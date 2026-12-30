@@ -265,3 +265,10 @@ test('a goblin behind a wall in a forest no walk reaches is honestly "cannot be 
   assert.equal(grass.ok, true, 'the same map with grass: the walk is offered');
   assert.ok(grass.cost > 0 && grass.cost <= 30);
 });
+
+test('#2355: a shut door named in the refusal is offered a walk as a wall is, in its own words', () => {
+  const why = 'There is a closed wooden door between Sanator and Skeleton 2. It can be opened.';
+  assert.equal(whyNot({ why, feet: 5, reach: 5 }), 'door');
+  assert.equal(walkOfferWords({ foe: 'Skeleton 2', kind: 'door', feet: 5, cost: 10 }), 'Skeleton 2: a shut door is between. Walk 10 ft to reach it');
+  assert.equal(noWalkWords('Skeleton 2', 'door'), 'Skeleton 2 cannot be reached this turn');
+});

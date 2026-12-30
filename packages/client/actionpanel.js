@@ -26,7 +26,7 @@ import { shakeParts } from './shared/durations.js';
 import { SPELLS, MONSTERS, CONTENT, rollLabel } from './shared/content/index.js';
 import { lightAt } from './shared/sight.js';
 import { under, apart, waterAt, landing, STEP_MAX } from './shared/space.js';
-import { objectDef, objectHexes } from './shared/walls.js';
+import { objectDef, objectHexes, barredWords } from './shared/walls.js';
 import { key as cellKey } from './shared/grid.js';
 import { reactionsHtml, bindReactions, reactionRows, hitRows } from './reactionsheet.js';
 import { noObjectWhy } from './objectaim.js';
@@ -1011,7 +1011,7 @@ export function stabilizeRows(S, e) {
       let why = '', far = false;
       if (e.hp <= 0) why = `${e.name} is down.`;
       else if (fighting && blocked(S, e, 'action')) why = blocked(S, e, 'action');
-      else if (!unblocked(S, e, t)) why = `There is a wall between ${e.name} and ${t.name}.`;
+      else if (!unblocked(S, e, t)) why = barredWords(S.map, e, t, e.name, t.name);
       else if (apart(S, e, t) * FT > 5) { why = `${t.name} is out of reach: stabilising is done within 5 feet.`; far = true; }
       return { id: `stabilize:${t.id}`, kind: 'send', label: `Stabilise ${t.name}`, sub: `A friend is down · Medicine, DC 10${fighting ? '' : ' · a round of time'}`, why, chip: fighting ? CHIP.action ?? 'Action' : '', time: fighting ? 'action' : null, ...(far ? { keep: true, apart: true } : {}),      // a friend out of reach stays in a fight, greyed with the reason (Decision 6)
         send: { type: 'stabilize', actor: e.id, target: t.id } };
@@ -1031,7 +1031,7 @@ export function shakeRows(S, e) {
       if (e.hp <= 0) why = `${e.name} is down.`;
       else if (incapacitatedBy(e)) why = `${e.name} is ${incapacitatedBy(e)} and can't act.`;
       else if (fighting && blocked(S, e, 'action')) why = blocked(S, e, 'action');
-      else if (!unblocked(S, e, t)) why = `There is a wall between ${e.name} and ${t.name}.`;
+      else if (!unblocked(S, e, t)) why = barredWords(S.map, e, t, e.name, t.name);
       else if (apart(S, e, t) * FT > 5) why = `${t.name} is out of reach: shaking a creature awake is done within 5 feet.`;
       return { id: `shake:${t.id}`, kind: 'send', label: `Wake ${t.name}`, sub: `Shake ${t.name} awake${fighting ? '' : ' · no time'}`, why, chip: fighting ? CHIP.action ?? 'Action' : '', time: fighting ? 'action' : null,
         send: { type: 'use', actor: e.id, shake: t.id } };

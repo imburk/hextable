@@ -11,7 +11,7 @@ import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlap
 import { canSee, hiddenFrom, inSight, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
-import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
+import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up, wallWords } from './shared.js';
 import { aloft, carry, carryPlan, sentAt, sentFor, sentLanding, sentMap, offSent, standsSent, leftOutText, edgeSpot, lowFloorNote, seenBody, objectName, standingOn, targetable, armourRefusal, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, objectActor, layLine, lineGuarded, lineWay, lookAround, objectShown, isPile, panelCells, panelCuts, shellRefusal, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment, WALL_KINDS } from '../walls.js';
 import { lintMap, MAP_LIMITS, trench } from '../map.js';
@@ -723,7 +723,7 @@ function corpsesFor(s, e, sp, step, p, slot, range, ctx) {
     }
     const d = apart(s, e, t);
     d * FT <= range || fail(`${nm(t)} is ${ft(d)} away. ${sp.name} reaches ${range} ft.`);
-    unblocked(s, e, t) || fail(`There is a wall between ${e.name} and ${nm(t)}.`);
+    unblocked(s, e, t) || fail(wallWords(s, e, t, nm(t)));
   }
   const raise = isCorpse(list[0]);
   list.every((t) => isCorpse(t) === raise) || fail(`${sp.name} either animates corpses or keeps ${e.name}'s own creatures under control, not both in one casting.`);

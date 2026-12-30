@@ -3,6 +3,9 @@
 import { faceSum, negate, OUTSIDE, roll, RuleError, setTap } from '../rng.js';
 import { FT } from '../space.js';
 import { coverOf, inSight } from '../sight.js';
+import { levelOfSide, memoryOf, objectKnown, partyView, sightRule, tileSent } from '../vision.js';
+import { gridOf } from '../grid.js';
+import { barredWords, objectHexes } from '../walls.js';
 import { bounded, incapacitatedBy, modifiers, speedOf } from '../modifiers.js';
 import { SUMMON_MOST } from '../content/schema.js';
 import { actBar, castBar, effectsOf, turnKey } from '../durations.js';
@@ -222,7 +225,13 @@ export const featOf = (e, id) => (e.feats ?? []).find((f) => f.id === id) ?? nul
 export function clear(s, a, b) { return inSight(s.map, a, b); }
 // Between two creatures: is any part of one in the clear from any part of the other?
 export function unblocked(s, a, b) { return coverOf(s, a, b) !== 'total'; }
-export const walled = (s, e, t) => unblocked(s, e, t) || fail(`There is a wall between ${e.name} and ${t.name}.`);
+// #2355: what is named between them is a door the party knows of, in the state the party knows it (a refusal for how it really stands would tell what it has not seen), else a wall.
+const knownState = (s) => (o) => {
+  if (sightRule(s) === 'rooms') return objectHexes(o, gridOf(s.map)).some((h) => { const id = levelOfSide(s.map, o, h); return !!id && tileSent(s, id, h); }) ? o.state : undefined;
+  return objectKnown(s, o) ? (partyView(s).objects.has(o.id) ? o.state : memoryOf(s.map).objects[o.id]) : undefined;
+};
+export const wallWords = (s, e, t, name = t.name) => barredWords(s.map, e, t, e.name, name, knownState(s));
+export const walled = (s, e, t) => unblocked(s, e, t) || fail(wallWords(s, e, t));
 
 // Dying: at 0 Hit Points, not dead and not Stable, so still rolling Death Saving Throws.
 export const dying = (e) => !e.dead && e.hp <= 0 && !e.cond?.stable;

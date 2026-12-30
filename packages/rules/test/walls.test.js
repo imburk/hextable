@@ -120,7 +120,7 @@ test("a wall or a shut door stops attacks, spells and notice; an open door and a
   const s = inHall();
   const gob = s.entities[ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 } }, DM)).events[0].id];
   assert.equal(clear(s, s.entities.fighter.pos, gob.pos), false);
-  assert.equal(apply(s, { type: "attack", actor: "fighter", target: gob.id, attack: "longsword" }, PAT).error, `There is a wall between Brenna and ${gob.name}.`);
+  assert.equal(apply(s, { type: "attack", actor: "fighter", target: gob.id, attack: "longsword" }, PAT).error, `There is a closed wooden door between Brenna and ${gob.name}. It can be opened.`);       // #2355: a shut door is named as one
   ok(apply(s, { type: "place", actor: "wizard", to: { q: -1, r: 1 } }, DM));
   assert.equal(apply(s, { type: "cast", actor: "wizard", spell: "fire-bolt", target: gob.id }, DM).error, `There is a wall between Tavin and ${gob.name}.`);
   assert.equal(targetsFor(s, s.entities.fighter, { attack: "longsword" }).includes(gob.id), false);
