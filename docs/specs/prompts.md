@@ -1,6 +1,6 @@
 # Spec: prompts: the DM's call for a roll, and the choices after a roll
 
-Status: draft. **Call for a roll is built**: the engine's `save` action and the DM's `adv` option (#676), and the DM's "Ask for a roll" dialog in the client (`packages/client/askroll.js`, #1226). **Choices after a roll is designed here (#2257)**; of it the set-aside rule (Q6, #2266), stage P1, the one question at a roll (#2314), stage P2, its card and sheet rows (#2324), and stage P4 but for Empowered Spell (#2327) are built (build notes below). Stages P1 to P5 are at the end; the owner's decisions are just below, each with the default the stages build unless he says otherwise.
+Status: draft. **Call for a roll is built**: the engine's `save` action and the DM's `adv` option (#676), and the DM's "Ask for a roll" dialog in the client (`packages/client/askroll.js`, #1226). **Choices after a roll is designed here (#2257)**; of it the set-aside rule (Q6, #2266), stage P1, the one question at a roll (#2314), stage P2, its card and sheet rows (#2324), stage P3, the server's clock (#2326), and stage P4 but for Empowered Spell (#2327) are built (build notes below). Stages P1 to P5 are at the end; the owner's decisions are just below, each with the default the stages build unless he says otherwise.
 
 ## Decisions for the owner (choices after a roll)
 
@@ -164,7 +164,7 @@ Each is one pull request with its tests. "Model" is the size of model the job ne
 |---|---|---|---|
 | P1 | The one question at a roll, from what the pack already says: Heroic Inspiration, `reroll` features and the Bardic die on one card; `ask` for them and the `bardic-die` instruction; the set-aside rule (Q6, built ahead in #2266). A `twin()` for point 3. No state version change. | `packages/rules/src/engine/rolls.js`, `engine/shared.js`, `reactions.js`, `view-events.js`; `packages/rules/test/`, `packages/server/test/twin-worlds.test.js`; `docs/DEBT.md` | large |
 | P2 | **Built (#2324).** The card and the sheet: the roll, its options by name, "Let it stand", the waiting notice, the DM's card; instruction rows on the sheet's Reactions section. Phone and desktop. | `packages/client/reactionprompt.js`, `reactionprompt.css`, `reactionsheet.js`, `packages/client/test/`, `scripts/smoke/prompt.mjs` | medium |
-| P3 | The clock for every question put to a player: the `askWait` setting, `react` with `lapse` from the host, the time left on the card. | `packages/server/src/diceclock.js`, `packages/server/src/tables.js`, `packages/server/README.md`, `packages/server/test/`; `packages/rules/src/engine.js`, `engine/dm.js`, `view-fields.js`; `packages/client/reactionprompt.js` | large |
+| P3 | **Built (#2326); see its build notes for what is not wired.** The clock for every question put to a player: the `askWait` setting, `react` with `lapse` from the host, the time left on the card. | `packages/server/src/diceclock.js`, `packages/server/src/tables.js`, `packages/server/README.md`, `packages/server/test/`; `packages/rules/src/engine.js`, `engine/dm.js`, `view-fields.js`; `packages/client/reactionprompt.js` | large |
 | P4 | The roller's choices that are `manual` today: Stroke of Luck, Tactical Mind, Peerless Skill on checks, Dark One's Own Luck, Seeking Spell, Empowered Spell, and the Bardic die on a check. | `packages/rules/src/content/schema.js`, `content/reader.js`, `content/srd52/classes/{rogue,fighter,bard,warlock,sorcerer}.js`, `engine/rolls.js`, `engine/resolve.js`, `engine/casting.js`, `modifiers.js`; tests | large |
 | P5 | Another creature's roll: the `rolled` trigger, Cutting Words, Boon of Fate, with a `twin()` for a roller the party does not know of. | `packages/rules/src/content/schema.js`, `content/srd52/classes/bard.js`, `content/srd52/feats.js`, `reactions.js`, `engine/rolls.js`, `engine/resolve.js`, `view-events.js`; `packages/server/test/twin-worlds.test.js` | large |
 
@@ -186,6 +186,14 @@ P1 comes first; P2 and P3 need only P1; P4 and P5 need P1 and show on P2's card 
 
 - **The card** (`reactionprompt.js`): the roll in words, one button for each option (the option's `name`, split at its cost, `optionWords`), and "Let it stand". "Fails" is said only where `failed` was sent. The DM's card names the creature and says who is asked; a player who is answering gives the DM the one-line bar first, as for reactions. Others get the waiting notice.
 - **The sheet** (`reactionsheet.js`): a row for each `reroll` feature and, while the creature holds one, for the Bardic die, with never / always / ask. The Reactions tab counts the die.
+
+### Build notes: P3 (#2326)
+
+- **The setting** `askWait` (60 when absent, 30, 120, 0). No state version change: nothing new is kept but the setting, and a server that does not know it runs the table without a clock.
+- **Two waits.** A question for dice keeps its own `outsideWait` and lapse (docs/specs/outside-dice.md); `askWait` times every other question put to a player. One clock runs them (`diceclock.js`).
+- **The lapse** is `{ type: 'react', prompt, lapse: true }` with `ctx.host`. It is refused from anyone else, and for a question with the DM's number (`n < 0`) or about a creature no player has any more (released while the table waited). It is an undo step; `reactionAnswered` says `by: 'clock'`; the journal's file is ended, as for dice (DEBT T476).
+- **The time left** is the `diceClock` frame, to the DM and the asked player only. `reactionprompt.js` draws it from `clock(frame)`.
+- **In the page:** `app.js` hands the frame to the card; the DM chooses `askWait` beside the dice's wait (not offered solo), and players read it in the table's rules.
 
 ### Build notes: P4 (#2327)
 

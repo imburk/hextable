@@ -40,6 +40,14 @@ export const OUTSIDE_RULES = [
 // What a solo game is asked: off or on (`everyone`, since a solo hero is nobody's but the DM's), and no clock or second look.
 export const SOLO_OUTSIDE = { names: { off: 'Off: the game rolls every die', players: 'Players may roll their own', everyone: 'On: I roll the dice I choose' },
   text: { everyone: 'Choose on a character\'s sheet what you roll yourself; the game then asks you what the dice show. It cannot check them: entered rolls are marked in the log. There is no time limit.' } };
+// How long every other question put to a player waits (`askWait`; docs/specs/prompts.md, Q5), beside the dice's wait. Offered at a hosted table only: solo has no clock.
+export const ASK_WAIT_ASK = 'How long a question to a player waits';
+export const ASK_WAIT_NAMES = { 60: '60 seconds', 30: '30 seconds', 120: '2 minutes', 0: 'No limit' };
+export const askWaitRule = (settings) => {
+  const v = SETTINGS.askWait.includes(settings?.askWait) ? settings.askWait : SETTINGS.askWait[0];
+  return { value: String(v), text: SETTING_TEXT.askWait[v] };
+};
+
 // What the drawer shows of the four rules for this state: for each, whether it is offered, its choices, its value and the words under it.
 export function outsideRules(settings = {}, solo = false) {
   const value = (k) => (SETTINGS[k].includes(settings[k]) ? settings[k] : SETTINGS[k][0]);
@@ -182,6 +190,7 @@ export const SETTING_WORDS = {
   breaks: { label: 'stepping away for players', value: (v) => lower(BREAKS_NAMES[v] ?? v) },
   ...Object.fromEntries(OUTSIDE_RULES.map((r) => [r.key, { label: lower(r.ask), value: (v) => lower(r.names[v] ?? v) }])),
   ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, { label: lower(r.ask), value: (v) => lower(r.names[v] ?? v) }])),
+  askWait: { label: lower(ASK_WAIT_ASK), value: (v) => lower(ASK_WAIT_NAMES[v] ?? v) },
 };
 // One line for what changed between two `settings`, or '' when nothing told of has: "The DM set Weapons in hand: draw it first (the SRD)".
 export function settingChangeWords(before, after) {
@@ -226,7 +235,7 @@ export function ownMapKept(w) {       // under Make a map, on leaving the worksh
 // `ownMap` reads the workshop's map (transport.js `workshopMap`; handed in, as a pop-out imports this file and no transport) and `ownKey` is the storage key it is read from.
 export function initTableControls({ act, getState, isDM, toast, busy = () => false, onStill = (cb) => cb(), isSolo = () => false, ownMap = () => null, ownKey = null }) {
   // Where each setting's control is, for the held value and the note under it (#2012).
-  const CONTROL = { pace: 'dm-pace', conclusion: 'dm-conclusion', xpShare: 'dm-xpshare', strikeFirst: 'dm-strike-first', weaponsInHand: 'dm-hands', loadBesideShield: 'dm-load', away: 'dm-away', breaks: 'dm-breaks',
+  const CONTROL = { pace: 'dm-pace', conclusion: 'dm-conclusion', xpShare: 'dm-xpshare', strikeFirst: 'dm-strike-first', weaponsInHand: 'dm-hands', loadBesideShield: 'dm-load', askWait: 'dm-ask-wait', away: 'dm-away', breaks: 'dm-breaks',
     scoreReroll: 'dm-score-reroll', scoreRerollBelow: 'dm-score-below', scoreRerollResult: 'dm-score-result', hpMethod: 'dm-hp-method', hpRollLow: 'dm-hp-low', ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, `dm-${r.key}`])), ...Object.fromEntries(OUTSIDE_RULES.map((r) => [r.key, r.id])), ...APP_CONTROL };
   const note = (key, on) => {
     const el = $(CONTROL[key]); if (!el) return;
@@ -299,6 +308,13 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
   // Outside dice: under the Dice choice. Off is all a table that has not turned it on sees; the rest appears with it.
   $('dm-dice-throw').closest('label').insertAdjacentHTML('afterend', `<div id="dm-outside-box">${OUTSIDE_RULES.map((r) => `<label class="assign" id="${r.id}-label">${esc(r.ask)} <select id="${r.id}" style="min-height:44px"></select></label><p class="note" id="${r.id}-text"></p>`).join('')}</div>`);
   for (const r of OUTSIDE_RULES) $(r.id).onchange = (ev) => { if (isDM()) setting(r.key, typeof SETTINGS[r.key][0] === 'number' ? +ev.target.value : ev.target.value); };
+  $('dm-outside-wait-text').insertAdjacentHTML('afterend', `<label class="assign" id="dm-ask-wait-label">${esc(ASK_WAIT_ASK)} <select id="dm-ask-wait" style="min-height:44px">${SETTINGS.askWait.map((v) => `<option value="${v}">${esc(ASK_WAIT_NAMES[v])}</option>`).join('')}</select></label><p class="note" id="dm-ask-wait-text"></p>`);
+  $('dm-ask-wait').onchange = (ev) => { if (isDM()) setting('askWait', +ev.target.value); };
+  const askRule = (S) => {
+    const r = askWaitRule(S?.settings);
+    $('dm-ask-wait').value = r.value; $('dm-ask-wait-text').textContent = r.text;
+    $('dm-ask-wait-label').hidden = $('dm-ask-wait-text').hidden = isSolo();
+  };
   const outsideRule = (S) => {
     for (const r of outsideRules(S?.settings, isSolo())) {
       const sel = $(r.id), html = r.choices.map(([v, words]) => `<option value="${esc(v)}">${esc(words)}</option>`).join('');
@@ -428,7 +444,7 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
       $('dm-pace').value = pace;
       $('dm-conclusion').value = S?.settings?.conclusion ?? 'dm'; $('dm-xpshare').value = S?.settings?.xpShare ?? 'split';
       $('dm-conclusion-note').hidden = $('dm-conclusion').value !== 'auto';
-      scoreRule(S); hpRule(S); outsideRule(S);
+      scoreRule(S); hpRule(S); outsideRule(S); askRule(S);
       const sf = strikeFirstRule(S?.settings);
       const hr = handsRule(S?.settings); $('dm-hands').value = hr.value; $('dm-hands-text').textContent = hr.text;
       const lr = loadRule(S?.settings); $('dm-load').value = lr.value; $('dm-load-text').textContent = lr.text;

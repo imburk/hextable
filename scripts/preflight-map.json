@@ -1506,6 +1506,24 @@
   },
   {
     "when": [
+      "packages/server/src/diceclock.js",
+      "packages/server/src/tables.js",
+      "packages/rules/src/engine.js",
+      "packages/client/reactionprompt.js"
+    ],
+    "tests": [
+      "packages/server/test/ask-clock.test.js",
+      "packages/server/test/twin-ask-clock.test.js",
+      "packages/server/test/dice-clock.test.js",
+      "packages/server/test/twin-dice-clock.test.js",
+      "packages/rules/test/ask-lapse.test.js",
+      "packages/client/test/reaction-clock.test.js"
+    ],
+    "smoke": [],
+    "why": "#2326: one server clock for every question put to a player; the lapse is the host's `react` or `roll`, and the time left goes only to the DM and the player asked"
+  },
+  {
+    "when": [
       "packages/client/reactionprompt.js",
       "packages/client/reactionprompt.css",
       "packages/client/reactionsheet.js"

@@ -11,7 +11,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { createDiceClock } from "./diceclock.js";
 // What reads content for a table (the engine, the views, the history's labels, migration) is imported under a raw_ name and
 // called only inside the "scoped engine" block of createTables, which lends the table's homebrew to every call.
-import { ACTION_TYPES, apply as rawApply, recall as rawRecall } from "../../rules/src/engine.js";
+import { ACTION_TYPES, apply as rawApply, ownerOf, recall as rawRecall } from "../../rules/src/engine.js";
 import { diff, snapshot } from "../../rules/src/patch.js";
 import { createHistory, describeStep as rawDescribeStep, mark, undoable } from "../../rules/src/history.js";
 import { capTimeline, TIMELINE_CAP } from "../../rules/src/timeline.js";
@@ -643,7 +643,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     return out;
   }
 
-  // What follows an accepted action, a member's or the clock's (`lapseRoll`): the characters' histories (chars.js, portable-characters.md), kept beside the game in the table's
+  // What follows an accepted action, a member's or the clock's (`lapseQuestion`): the characters' histories (chars.js, portable-characters.md), kept beside the game in the table's
   // save and sent to nobody, and then the undo history, which keeps where they stood before the action (`at`) and, for a rest's pin, where they stand after it. One place for
   // both: a step recorded without `at` would, when undone, take every history back to its beginning. `was`: the mark of the game before; `step`: whether an undo takes it back.
   function noteAccepted(t, action, events, { was, at, step, arrival }) {
@@ -658,24 +658,24 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     dirtyHistory.add(t.code);
   }
 
-  // ---------- the clock of a question for dice (docs/specs/outside-dice.md, Decision 4; diceclock.js) ----------
-  const clock = createDiceClock({ lapse: lapseRoll, setTimer, clearTimer, now });
+  // ---------- the clock of a question put to a player (docs/specs/outside-dice.md, Decision 4; docs/specs/prompts.md, "A player who is away"; diceclock.js) ----------
+  const clock = createDiceClock({ lapse: lapseQuestion, ownerOf, setTimer, clearTimer, now });
   // Called wherever a change is sent out, and on sitting down: a table nobody is at is given no new clock (one only read in for a file request is left as it is).
   const timeDice = (t) => { if (watched(t) || clock.has(t.code)) clock.sync(t.code, t.state); };
-  // The clock ran out: the host's own `roll`, with the DM's role and `ctx.host`, which nothing a connection sends can set. It is an undo step, like any answer. The journal
+  // The clock ran out: the host's own `roll` (a question for dice) or `react` (any other), with the DM's role and `ctx.host`, which nothing a connection sends can set. It is an undo step, like any answer. The journal
   // gets no line, since a replay does not send it as the host: the file is ended, and the next action begins a new one from the state the lapse left (DEBT T476).
-  function lapseRoll(code, n) {
+  function lapseQuestion(code, n) {
     const t = tables.get(code);
     if (!t) return;
     try {
       scoped(t, () => {
-        const action = { type: "roll", prompt: n, lapse: true };
+        const action = { type: t.state.pending?.ask?.kind === "dice" ? "roll" : "react", prompt: n, lapse: true };
         const before = mark(t.state), at = records?.at(t);
         const nodeMap = (id) => nodeMapOf(t.state, id, atlasOf(t));
         let res;
         try { res = engine.apply(t, t.state, action, { role: "dm", userId: "server", host: true, nodeMap }); }
-        catch (err) { putBack(t.state, before); return crashed(code, "roll", "dm", err, { table: t, action }); }
-        if (!res.ok) return console.error(`Table ${code}: a roll could not be let lapse (${res.error})`);
+        catch (err) { putBack(t.state, before); return crashed(code, action.type, "dm", err, { table: t, action }); }
+        if (!res.ok) return console.error(`Table ${code}: a question could not be let lapse (${res.error})`);
         journal.reset(t, "lapse");
         noteAccepted(t, action, res.events, { was: before, at, step: true });
         const events = res.events.concat(settle(t, false));
@@ -687,11 +687,12 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     } catch (err) { console.error(`Table ${code}: a lapse failed: ${String(err?.stack ?? err).slice(0, 2000)}`); }
   }
   // The time left, for the card of whoever may answer: the DM, and the player whose view holds the question as theirs. Nobody else is told of a clock, and a question put to the DM
-  // has none. { t: "diceClock", n, left, wait } (seconds), outside the numbering of updates; once for each timer, and again with every whole view (`only`).
+  // has none. { t: "diceClock", n, left, wait } (seconds; the name is from the dice, which had the first clock), outside the numbering of updates; once for each timer, and again
+  // with every whole view (`only`). A player asked holds the question itself as `prompt`, with its number; the notice the others get has none.
   const clockTold = new WeakMap();      // connection -> the id of the timer it was last told of
   function tellClock(t, m, state, only = null) {
     const k = clock.running(t.code);
-    if (!k || !(m.role === "dm" || (state.prompt?.kind === "dice" && state.prompt.n === k.n && !state.prompt.dm))) return;
+    if (!k || !(m.role === "dm" || (state.prompt?.n === k.n && !state.prompt.dm))) return;
     for (const c of only ? [only] : conns(m)) {
       if (!only && clockTold.get(c) === k.id) continue;
       clockTold.set(c, k.id);

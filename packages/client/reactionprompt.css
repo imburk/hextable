@@ -63,6 +63,9 @@ body.rp-open #gl { touch-action: none; }
 #rp.rp-low .rp-err { margin: 6px 0 0; font-size: 14px; }
 /* The choices that are not a reaction (Legendary Resistance, a reroll, a light) keep their large answers: a card of one or two buttons has the room. */
 #rp.rp-low .rp-lr .rp-take, #rp.rp-low .rp-lr .rp-no, #rp.rp-low .rp-reroll .rp-take, #rp.rp-low .rp-reroll .rp-no, #rp.rp-low .rp-light .rp-take, #rp.rp-low .rp-light .rp-no { min-height: 56px; font-size: 16px; }
+/* The time left of a question's wait (#2326), for the DM and the player asked: in the card's corner and in the desk's bar. Empty, it takes no room. */
+.rp-time { float: right; margin-left: 8px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rp-time:empty { display: none; }
 /* The choices at a roll (#2324): each button is what it does, with what it costs on a line under it; a long name wraps. */
 #rp.rp-low .rp-reroll .rp-take { padding-top: 6px; padding-bottom: 6px; line-height: 1.25; overflow-wrap: anywhere; }
 .rp-spends { display: block; font-size: 12px; font-weight: 500; }
