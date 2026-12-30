@@ -27,7 +27,7 @@ test('Spirit Guardians, Slow and Fireball: the card says the part that is the DM
     assert.equal(`${sp.name}: ${line(id)}`, manualLine({ name: sp.name, text: sp.text, standing: 'assist', spell: id }), id);
     assert.equal(leftLine(card(id), cardFacts(card(id), { entities: {} })).more, sp.text);
   }
-  assert.equal(line('spirit-guardians'), 'The engine runs the zone; the DM halves the Speed of those creatures in it.');
+  assert.equal(line('spirit-guardians'), 'The engine runs the zone; the DM halves the Speed of creatures in the emanation that the caster did not spare.');
 });
 
 test('a moving area says the move and the DM\'s part', () => {

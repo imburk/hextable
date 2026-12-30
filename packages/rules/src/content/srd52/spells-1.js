@@ -155,7 +155,7 @@ export const spells1 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "The caster senses magic within 30 feet while concentrating, and with a Magic action sees the aura on what bears it and learns a spell's school. It can be a ritual. The engine tells the caster's player what it can; the DM adds what the engine does not track.",
+    text: "The caster senses magic within 30 feet while concentrating, and with a Magic action sees the aura on what bears it and learns a spell's school. It can be a ritual. The engine tells the caster's player what it can; the DM tells of any magic the engine does not track.",
   },
   {
     id: "detect-poison-and-disease", name: "Detect Poison and Disease", source: "SRD 5.2.1",
@@ -288,7 +288,7 @@ export const spells1 = [
     kinds: ["control"],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "Coloured light outlines creatures that fail a Dexterity save in a 20-foot cube: while the spell lasts they shed Dim Light in a 10-foot radius, get no benefit from the Invisible condition (they keep it, and are seen), and attack rolls against them have Advantage when the attacker can see them. The engine outlines the creatures and each object in the cube that is not worn or carried (it sheds the same light) in the blue, green or violet the caster chooses; the DM gives the Advantage against an object.",
+    text: "Coloured light outlines creatures that fail a Dexterity save in a 20-foot cube: while the spell lasts they shed Dim Light in a 10-foot radius, get no benefit from the Invisible condition (they keep it, and are seen), and attack rolls against them have Advantage when the attacker can see them. The engine outlines the creatures and each object in the cube that is not worn or carried (it sheds the same light) in the blue, green or violet the caster chooses; the DM gives the Advantage on an attack against an outlined object.",
   },
   {
     id: "false-life", name: "False Life", source: "SRD 5.2.1",
@@ -324,7 +324,7 @@ export const spells1 = [
     effects: [{"summon": "form", "forms": {"type": "beast", "cr": 0}, "types": ["celestial", "fey", "fiend"], "one": "reform", "bond": {"kind": "familiar", "turn": "own", "orders": "free", "at0": "vanish", "noAttack": true}}],
     roll: "none",
     tier: "assist", checked: true,
-    text: "Summons a spirit companion in the form of a CR 0 Beast, as a Celestial, Fey or Fiend, that acts on its own turn but cannot attack; an hour to cast, or a ritual. One familiar a caster: casting again gives it the new form. The engine dismisses it to a pocket dimension or forever and recalls it, and lets it deliver a touch spell with its Reaction; the DM runs telepathy and seeing through its eyes. No Octopus form: the SRD has no block.",
+    text: "Summons a spirit companion in the form of a CR 0 Beast, as a Celestial, Fey or Fiend, that acts on its own turn but cannot attack; an hour to cast, or a ritual. One familiar a caster: casting again gives it the new form. The engine dismisses the familiar to a pocket dimension or forever and recalls it, and lets it deliver a touch spell with its Reaction; the DM runs telepathy and seeing through its eyes. No Octopus form: the SRD has no block.",
   },
   {
     id: "fog-cloud", name: "Fog Cloud", source: "SRD 5.2.1",
@@ -337,7 +337,7 @@ export const spells1 = [
     effects: [{"manual": "Fog Cloud: the sphere of fog is Heavily Obscured, which the engine applies. Cast with a higher slot its radius grows by 20 feet per slot level above 1, which the engine applies. A Gust of Wind whose Line overlaps the fog disperses it and ends the spell, which the engine applies; whether any other strong wind does is the DM's to judge, who then ends the spell."}],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A 20-foot-radius sphere of fog that is Heavily Obscured while the caster concentrates, up to an hour. The engine lays it out 20 feet wide, and 20 feet more for each slot level above 1. The engine ends it when a Gust of Wind's Line overlaps it; the DM ends it for any other strong wind.",
+    text: "A 20-foot-radius sphere of fog that is Heavily Obscured while the caster concentrates, up to an hour. The engine lays it out 20 feet wide, and 20 feet more for each slot level above 1. The engine ends it when a Gust of Wind's Line overlaps it; the DM ends the cloud for any other strong wind.",
   },
   {
     id: "floating-disk", name: "Floating Disk", source: "SRD 5.2.1",
@@ -455,7 +455,7 @@ export const spells1 = [
     kinds: ["damage"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "The caster marks a creature in range for up to an hour of Concentration: its attack hits against the creature deal an extra 1d6 force damage, and its Search counts with Advantage against it (the higher of the check's two d20s, for the marked creature alone). The DM gives the Advantage on a Wisdom (Survival) check to track it and on any check called for by hand. Once the target is at 0 Hit Points, a Bonus Action moves the mark to a new creature the caster can see in range. A higher slot lengthens the Concentration (8 hours at level 3 or 4, 24 at 5 or more).",
+    text: "The caster marks a creature in range for up to an hour of Concentration: its attack hits against the creature deal an extra 1d6 force damage, and its Search counts with Advantage against it (the higher of the check's two d20s, for the marked creature alone). The DM gives the Advantage on a Wisdom (Survival) check to track the marked creature and on any check for it called for by hand. Once the target is at 0 Hit Points, a Bonus Action moves the mark to a new creature the caster can see in range. A higher slot lengthens the Concentration (8 hours at level 3 or 4, 24 at 5 or more).",
   },
   {
     id: "ice-knife", name: "Ice Knife", source: "SRD 5.2.1",
@@ -540,7 +540,7 @@ export const spells1 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A touched willing creature without armor gets a base AC of 13 plus its Dexterity modifier for 8 hours, if that is better than its own; a Shield and bonuses still add. It ends early if the target dons armor. The engine applies it to a built character in no armor, refuses one in armor before anything is spent, and leaves a monster whose block counts the spell (the Mage, the Archmage) as it is; any other creature it tells the DM, who sets the number. Willingness is the table's.",
+    text: "A touched willing creature without armor gets a base AC of 13 plus its Dexterity modifier for 8 hours, if that is better than its own; a Shield and bonuses still add. It ends early if the target dons armor. The engine applies it to a built character in no armor, refuses one in armor before anything is spent, and leaves a monster whose block counts the spell (the Mage, the Archmage) as it is; any other creature it tells the DM, who sets its AC. Willingness is the table's.",
   },
   {
     id: "protection-from-evil-and-good", name: "Protection from Evil and Good", source: "SRD 5.2.1",
@@ -559,7 +559,7 @@ export const spells1 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A willing creature the caster touches is guarded for 10 minutes (Concentration; a flask of Holy Water, consumed, is the component). Aberrations, Celestials, Elementals, Fey, Fiends and Undead have Disadvantage on attack rolls against it and cannot give it the Charmed or Frightened condition; if one of them has already, the target has Advantage on its saves against that condition. The engine applies all of it; possession is the DM's.",
+    text: "A willing creature the caster touches is guarded for 10 minutes (Concentration; a flask of Holy Water, consumed, is the component). Aberrations, Celestials, Elementals, Fey, Fiends and Undead have Disadvantage on attack rolls against it and cannot give it the Charmed or Frightened condition; if one of them has already, the target has Advantage on its saves against that condition. The engine applies those; the DM keeps Aberrations, Celestials, Elementals, Fey, Fiends and Undead from possessing the target.",
   },
   {
     id: "purify-food-and-drink", name: "Purify Food and Drink", source: "SRD 5.2.1",
@@ -598,7 +598,7 @@ export const spells1 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A creature within 30 feet is warded for 1 minute. A creature that targets it with an attack roll or a damaging spell makes a Wisdom save first and on a failure loses the attack or spell (the DM may let it choose a new target). Area effects are not stopped. The ward ends when the warded creature makes an attack roll, casts a spell or deals damage.",
+    text: "A creature within 30 feet is warded for 1 minute. A creature that targets it with an attack roll or a damaging spell makes a Wisdom save first and on a failure loses the attack or spell. The DM may let a creature that fails the save against the ward choose a new target instead. Area effects are not stopped. The ward ends when the warded creature makes an attack roll, casts a spell or deals damage.",
   },
   {
     id: "searing-smite", name: "Searing Smite", source: "SRD 5.2.1",
@@ -692,6 +692,6 @@ export const spells1 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "An Invisible, mindless servant that does simple chores for an hour. The engine makes it (AC 10, 1 Hit Point, Strength 2), moves it by command and ends the spell at 0 Hit Points or past 60 feet; the DM gives it the Invisible condition and runs its tasks. It cannot attack. It can be a ritual.",
+    text: "An Invisible, mindless servant that does simple chores for an hour. The engine makes it (AC 10, 1 Hit Point, Strength 2), moves it by command and ends the spell at 0 Hit Points or past 60 feet; the DM gives the servant the Invisible condition and runs its tasks. It cannot attack. It can be a ritual.",
   },
 ];

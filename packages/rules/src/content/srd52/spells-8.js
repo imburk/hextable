@@ -50,7 +50,7 @@ export const spells8 = [
     kinds: ["damage", "control"],
     roll: "save:int",
     tier: "assist", checked: true,
-    text: "A visible creature makes an Intelligence save, taking psychic damage on a failure or half on a success. On a failure the engine refuses its casting of spells and repeats the save at the end of every 30 days of the world's clock, ending the effect on a success; Greater Restoration and Heal end it. The DM bars its Magic actions that are not casts (magic items, a master's commands, its own Magic-action features) and applies a Wish that ends it.",
+    text: "A visible creature makes an Intelligence save, taking psychic damage on a failure or half on a success. On a failure the engine refuses its casting of spells and repeats the save at the end of every 30 days of the world's clock, ending the effect on a success; Greater Restoration and Heal end it. The DM bars a befuddled creature's Magic actions that are not casts (magic items, a master's commands, its own Magic-action features) and applies a Wish that ends the effect.",
   },
   {
     id: "clone", name: "Clone", source: "SRD 5.2.1",
@@ -98,7 +98,7 @@ export const spells8 = [
     higher: {"duration": {"9": "8 hours"}},
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "One visible creature makes a Wisdom save (with Advantage if the caster or an ally is fighting it) or is charmed while the caster concentrates, repeating the save whenever it takes damage. The engine bonds it to the caster while it is charmed: on the caster's own turn the caster commands it free (an order stands until changed); uncommanded, the DM plays it. A Reaction command costs the caster's Reaction and the DM plays it. A player's character is charmed, not bonded: the DM runs it. A level 9 slot lengthens Concentration to 8 hours, which the engine times.",
+    text: "One visible creature makes a Wisdom save (with Advantage if the caster or an ally is fighting it) or is charmed while the caster concentrates, repeating the save whenever it takes damage. The engine bonds the target to the caster while it is charmed: on the caster's own turn the caster commands it free (an order stands until changed); uncommanded, the DM plays the target. A Reaction command costs the caster's Reaction and the DM plays the target's Reaction. A player's character is charmed, not bonded: the DM runs the charm on that character. A level 9 slot lengthens Concentration to 8 hours, which the engine times.",
   },
   {
     id: "earthquake", name: "Earthquake", source: "SRD 5.2.1",
@@ -112,7 +112,7 @@ export const spells8 = [
     kinds: ["damage", "control"],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A tremor shakes a 100-foot-radius circle on the ground for up to a minute of Concentration; its ground is Difficult Terrain. When cast, and at the end of each of the caster's turns in a fight, each creature in the circle makes a Dexterity save or falls Prone and loses Concentration. The caster is in the circle and saves too; a failure ends the spell. The engine runs those saves, the Prone (it clears when the spell ends), the terrain, and the fissures the caster names as it casts (a monster's names none); other fissures and the collapsing structures, and saves outside a fight are the DM's.",
+    text: "A tremor shakes a 100-foot-radius circle on the ground for up to a minute of Concentration; its ground is Difficult Terrain. When cast, and at the end of each of the caster's turns in a fight, each creature in the circle makes a Dexterity save or falls Prone and loses Concentration. The caster is in the circle and saves too; a failure ends the spell. The engine runs the Dexterity saves, the Prone (it clears when the spell ends), the terrain, and the fissures the caster names as it casts (a monster's names none); other fissures and the collapsing structures, and saves outside a fight are the DM's.",
   },
   {
     id: "glibness", name: "Glibness", source: "SRD 5.2.1",
@@ -142,7 +142,7 @@ export const spells8 = [
     kinds: ["control", "utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A 30-foot aura around the caster for up to a minute of Concentration: the caster and the creatures chosen have Advantage on all saving throws and other creatures have Disadvantage on attack rolls against them, only while a protected creature is inside the aura, which goes with the caster; the engine applies both. The DM runs the Constitution save a Fiend or Undead makes when it hits one of them in melee, and applies the Blinded condition on a failure.",
+    text: "A 30-foot aura around the caster for up to a minute of Concentration: the caster and the creatures chosen have Advantage on all saving throws and other creatures have Disadvantage on attack rolls against them, only while a protected creature is inside the aura, which goes with the caster; the engine applies both. The DM runs the Constitution save a Fiend or Undead makes when it hits a protected creature in melee, and applies the Blinded condition on a failure.",
   },
   {
     id: "incendiary-cloud", name: "Incendiary Cloud", source: "SRD 5.2.1",
@@ -155,7 +155,7 @@ export const spells8 = [
     effects: [{"save":"dex","half":true,"onFail":[{"damage":"10d8","type":"fire"}]}],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A 20-foot-radius cloud of embers, Heavily Obscured. Each creature in it makes a Dexterity save (fire damage on a failure, half on a success), and again when the cloud moves into its space or when it enters or ends its turn there, once a turn. In a fight, at the start of each of the caster's turns its 10-foot move is due: the caster makes it that turn (moveZone with drift, exactly 10 feet away and no nearer the caster) or it goes straight away from the caster at the turn's end. The engine ends it when a Gust of Wind's Line overlaps it; the DM ends it for any other strong wind.",
+    text: "A 20-foot-radius cloud of embers, Heavily Obscured. Each creature in it makes a Dexterity save (fire damage on a failure, half on a success), and again when the cloud moves into its space or when it enters or ends its turn there, once a turn. In a fight, at the start of each of the caster's turns its 10-foot move is due: the caster makes it that turn (moveZone with drift, exactly 10 feet away and no nearer the caster) or it goes straight away from the caster at the turn's end. The engine ends it when a Gust of Wind's Line overlaps it; the DM ends the cloud for any other strong wind.",
   },
   {
     id: "maze", name: "Maze", source: "SRD 5.2.1",

@@ -77,3 +77,33 @@ test('a place that only held the hero and no map of its own is let go', () => {
   ok(apply(s, { type: 'remove', actor: 'fighter' }, DM));
   assert.equal(s.parked['road-inn'], undefined);
 });
+
+// The guard itself: what ends on another creature of that place is marked for the DM alone. (view-events.js would also drop it as a creature players do not know, so no player byte depends on the mark today.)
+test('what ends on another creature of the parked place is marked for the DM alone', () => {
+  // The wizard holds Invisibility on a foe; taking the wizard out ends it, and that `condEnd` names no party creature.
+  const s = split({ before: (g) => {
+    const w = g.entities.wizard, foe = g.entities.m1;
+    w.spells.push('invisibility'); w.prepared?.push('invisibility');
+    w.slots = { ...w.slots, 2: 1 };
+    foe.pos = { ...w.pos, q: w.pos.q + 1 };
+    ok(apply(g, { type: 'cast', actor: 'wizard', spell: 'invisibility', slot: 2, targets: ['m1'] }, DM));
+  }, go: ['fighter', 'rogue', 'cleric'] });
+  const r = ok(apply(s, { type: 'remove', actor: 'wizard' }, DM));
+  const ended = r.events.filter((e) => e.type === 'condEnd' && e.id === 'm1');
+  assert.equal(ended.length, 1);
+  assert.equal(ended[0].hush, true);
+});
+
+test('the berries of a caster removed from a parked place vanish from a creature in the place in play', () => {
+  // Cast where the party is, then handed to the fighter in the place that is then in play.
+  const back = split({ go: ['fighter', 'rogue', 'wizard'], before: (g) => { g.entities.cleric.spells.push('goodberry'); g.entities.cleric.prepared?.push('goodberry'); ok(apply(g, { type: 'cast', actor: 'cleric', spell: 'goodberry', slot: 1 }, DM)); } });
+  const cleric = back.parked.valley.entities.cleric, fighter = back.entities.fighter;
+  const berries = (e) => (e.sheet.items ?? []).filter((i) => typeof i === 'object' && i.from);
+  fighter.sheet.items = [...(fighter.sheet.items ?? []), ...berries(cleric)];
+  cleric.sheet.items = cleric.sheet.items.filter((i) => !(typeof i === 'object' && i.from));
+  assert.ok(berries(fighter).length);
+  const r = ok(apply(back, { type: 'remove', actor: 'cleric' }, DM));
+  assert.equal(berries(fighter).length, 0);
+  assert.ok(r.events.some((e) => e.type === 'gear' && e.id === 'fighter' && !e.hush));
+  assert.ok(!('@here' in back.parked));
+});

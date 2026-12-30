@@ -118,7 +118,7 @@ export const spells0 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A floating spectral hand that does simple fetch-and-carry tasks up to 30 feet away for a minute. It is not a creature and cannot attack; a Magic action each turn commands it. The DM judges what it carries (10 pounds at most).",
+    text: "A floating spectral hand that does simple fetch-and-carry tasks up to 30 feet away for a minute. It is not a creature and cannot attack; a Magic action each turn commands it. The DM judges what the hand carries (10 pounds at most).",
   },
   {
     id: "mending", name: "Mending", source: "SRD 5.2.1",
@@ -195,7 +195,7 @@ export const spells0 = [
     kinds: ["damage", "utility"],
     roll: "attack",
     tier: "assist", checked: true,
-    text: "A cool flame in the caster's hand gives Bright Light in 20 feet and Dim Light 20 feet more for 10 minutes. With a Magic action the caster can hurl it at a creature within 60 feet as a ranged spell attack for fire damage, on this turn or a later one; casting the spell again ends the old flame. The engine gives the attack and the light; the DM runs a hurl at an object and keeps to the light when the caster already carries one.",
+    text: "A cool flame in the caster's hand gives Bright Light in 20 feet and Dim Light 20 feet more for 10 minutes. With a Magic action the caster can hurl it at a creature within 60 feet as a ranged spell attack for fire damage, on this turn or a later one; casting the spell again ends the old flame. The engine gives the attack and the light; the DM runs a hurl at an object, and tracks the flame's light when the caster already carries a light.",
   },
   {
     id: "ray-of-frost", name: "Ray of Frost", source: "SRD 5.2.1",

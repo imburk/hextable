@@ -28,7 +28,7 @@ export const spells7 = [
     kinds: ["damage", "healing"],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A pillar of light, 10 feet in radius and 40 high, for up to 10 minutes of Concentration. A creature the caster sees in it as it appears, that enters it or ends its turn there (once a turn), or that it moves onto gets the light the caster chooses: Searing Light (Dexterity save, 6d12 Radiant, half on a success), Healing Light (4d12 plus the spellcasting modifier) or neither; 1d12 more per slot above 7. The caster chooses as it casts and its player is asked after. With no choice, or a caster the DM runs, the light falls by side. It moves 30 feet with its caster and is Bright Light.",
+    text: "A pillar of light, 10 feet in radius and 40 high, for up to 10 minutes of Concentration. A creature the caster sees in it as it appears, that enters it or ends its turn there (once a turn), or that it moves onto gets the light the caster chooses: Searing Light (Dexterity save, 6d12 Radiant, half on a success), Healing Light (4d12 plus the spellcasting modifier) or neither; 1d12 more per slot above 7. The caster chooses as it casts and its player is asked after. With no choice made, or for a caster with no player, the light falls by side. It moves 30 feet with its caster and is Bright Light.",
   },
   {
     id: "delayed-blast-fireball", name: "Delayed Blast Fireball", source: "SRD 5.2.1",
@@ -61,7 +61,7 @@ export const spells7 = [
     kinds: ["damage", "control"],
     roll: "save:cha",
     tier: "assist", checked: true,
-    text: "Chosen creatures in a 30-foot aura (up to 20 here; the spell sets no cap) make a Charisma save; a failure with 50 hit points or fewer kills, or blinds, deafens or stuns, by how hurt the creature is, which the engine applies and times out. A Celestial, Elemental, Fey or Fiend that fails is sent home whatever its Hit Points once the Hit Point effect has applied (one it kills stays dead): the engine removes it from the game. The conditions end by the clock (1 hour, 10 minutes or 1 minute, by the band). The DM keeps where it went and the 24 hours.",
+    text: "Chosen creatures in a 30-foot aura (up to 20 here; the spell sets no cap) make a Charisma save; a failure with 50 hit points or fewer kills, or blinds, deafens or stuns, by how hurt the creature is, which the engine applies and times out. A Celestial, Elemental, Fey or Fiend that fails is sent home whatever its Hit Points once the Hit Point effect has applied (one it kills stays dead): the engine removes it from the game. The conditions end by the clock (1 hour, 10 minutes or 1 minute, by the band). The DM records the home plane of a creature sent back, and keeps it from returning for 24 hours by any means short of a Wish.",
   },
   {
     id: "etherealness", name: "Etherealness", source: "SRD 5.2.1",
@@ -84,7 +84,7 @@ export const spells7 = [
     effects: [{"save":"con","half":true,"onFail":[{"damage":"7d8+30","type":"necrotic"}]}],
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "A visible creature makes a Constitution save, taking necrotic damage on a failure or half on a success. The DM raises a Humanoid killed by it at the start of the caster's next turn as a Zombie that obeys the caster's verbal orders.",
+    text: "A visible creature makes a Constitution save, taking necrotic damage on a failure or half on a success. The DM raises a Humanoid killed by this spell at the start of the caster's next turn as a Zombie that obeys the caster's verbal orders.",
   },
   {
     id: "fire-storm", name: "Fire Storm", source: "SRD 5.2.1",
@@ -241,7 +241,7 @@ export const spells7 = [
     kinds: ["damage", "control"],
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "A nearly imperceptible harmful glyph, up to 10 feet across, on the ground or in a closable container, until dispelled or set off by the caster's trigger (stepping on it, coming near, opening the container). It then fills a 60-foot-radius sphere for 10 minutes with the effect chosen (death, discord, fear, pain, sleep or stunning), which works on each creature in it and on each that enters or ends its turn there, once per turn. Wisdom saves, but Constitution for death and pain. The Dim Light is the DM's.",
+    text: "A nearly imperceptible harmful glyph, up to 10 feet across, on the ground or in a closable container, until dispelled or set off by the caster's trigger (stepping on it, coming near, opening the container). It then fills a 60-foot-radius sphere for 10 minutes with the effect chosen (death, discord, fear, pain, sleep or stunning), which works on each creature in it and on each that enters or ends its turn there, once per turn. Wisdom saves, but Constitution for death and pain. The DM lights the triggered Sphere with Dim Light, and runs Fear's flight and Discord's arguing.",
   },
   {
     id: "teleport", name: "Teleport", source: "SRD 5.2.1",
@@ -254,6 +254,6 @@ export const spells7 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "Transports the caster and up to eight willing creatures to a known destination on the same plane; how well the caster knows it decides whether they arrive (Mishap, Similar Area, Off Target or On Target). The engine rolls the table and, on a map the caster names a space on, moves the caster and the willing creatures named in the cast (within 10 feet) on a good roll, and applies Mishap damage to each; it takes them to a place of the table's world the same way. The DM carries an object, places any arrival that is off target, and runs any destination neither the map nor the world holds.",
+    text: "Transports the caster and up to eight willing creatures to a known destination on the same plane; how well the caster knows it decides whether they arrive (Mishap, Similar Area, Off Target or On Target). The engine rolls the table and, on a map the caster names a space on, moves the caster and the willing creatures named in the cast (within 10 feet) on a good roll, and applies Mishap damage to each; it takes them to a place of the table's world the same way. The DM moves a single object sent instead of creatures, places any arrival that is off target, and runs any destination neither the map nor the world holds.",
   },
 ];

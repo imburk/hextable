@@ -99,9 +99,11 @@ function takeOut(s, e, a, ctx, ev) {
 function removeAway(s, node, a, ctx, ev) {
   const rec = s.parked[node], e = rec.entities[a.actor], from = ev.length, tides = s.tides;
   const party = new Set(Object.values(rec.entities).filter((x) => x.side === 'party').map((x) => x.id)).add(e.id);
+  for (const x of Object.values(s.entities)) if (x.side === 'party') party.add(x.id);
   // A parked map is never changed in place (engine.js `freeze`): an effect that ends here may change tiles or walls, so it gets a copy.
   const touched = (rec.effects ?? []).some((fx) => fx.source === e.id || fx.parts.some((p) => p.target === e.id));
-  const here = { entities: s.entities, effects: s.effects, map: s.map, encounter: s.encounter, place: s.place };
+  const here = { entities: s.entities, effects: s.effects, map: s.map, encounter: s.encounter, place: s.place }, parked = s.parked;
+  s.parked = { ...parked, '@here': here };                  // what an ending effect takes back (Goodberry's berries) is looked for in the place in play too
   Object.assign(s, { entities: rec.entities, effects: rec.effects ?? [], map: touched ? structuredClone(rec.map) : rec.map, encounter: null, place: node });
   if (tides !== undefined) s.tides = [];                     // a tide is the map in play's
   try {
@@ -116,6 +118,7 @@ function removeAway(s, node, a, ctx, ev) {
     rec.map = s.map;
   } finally {
     Object.assign(s, here);
+    s.parked = parked;
     if (tides !== undefined) s.tides = tides;
   }
   setPin(s, e.id, null);

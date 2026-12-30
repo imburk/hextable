@@ -35,10 +35,11 @@ test('every SRD assist spell keeps each sentence that names the DM, and no line 
   for (const sp of Object.values(CONTENT.spells).filter((x) => x.tier === 'assist' && !x.id.startsWith('hb-'))) {
     const line = manualLine(standing(sp.id));
     const own = sp.text.split(/(?<=[.!?])\s+(?=[A-Z])/).filter((t) => /\bDM\b/.test(t));
-    assert.ok(own.length, `${sp.id} says what the DM does`);
+    // Conjure Celestial leaves nothing by hand (its light falls by side on its own), so its text names no DM.
+    assert.equal(own.length === 0, sp.id === 'conjure-celestial', `${sp.id} says what the DM does`);
     for (const t of own) assert.ok(line.includes(t), `${sp.id}: ${t}`);
   }
-  assert.equal(manualLine(standing('spirit-guardians')), 'Spirit Guardians: The engine runs the zone; the DM halves the Speed of those creatures in it.');
+  assert.equal(manualLine(standing('spirit-guardians')), 'Spirit Guardians: The engine runs the zone; the DM halves the Speed of creatures in the emanation that the caster did not spare.');
 });
 
 test('a manual spell, a homebrew one and a note that is not a standing one are said whole', () => {

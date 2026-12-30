@@ -51,7 +51,7 @@ export const spells6 = [
     kinds: ["damage", "control"],
     roll: "attack",
     tier: "assist", checked: true,
-    text: "A Medium Feywild spirit appears within 60 feet (Concentration, 10 minutes). It acts straight after the caster: a melee spell attack for 3d12 plus the spellcasting modifier Psychic (1d12 more per slot above 6), Frightened until the caster's next turn. A later Bonus Action commands it and teleports it up to 30 feet to a space the caster sees. It attacks on its own turn; the DM handles its look.",
+    text: "A Medium Feywild spirit appears within 60 feet (Concentration, 10 minutes). It acts straight after the caster: a melee spell attack for 3d12 plus the spellcasting modifier Psychic (1d12 more per slot above 6), Frightened until the caster's next turn. A later Bonus Action commands it and teleports it up to 30 feet to a space the caster sees. It attacks on its own turn. The DM decides how the spirit looks.",
   },
   {
     id: "contingency", name: "Contingency", source: "SRD 5.2.1",
@@ -87,7 +87,7 @@ export const spells6 = [
     higher: {"slot":{"damage":"3d6"}},
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A creature makes a Dexterity save or takes force damage (nothing on a success); damage grows with higher slots. One it reduces to 0 Hit Points dies and is turned to gray dust with its nonmagical gear, which the engine records; that only True Resurrection or Wish revives it is the DM's. Aimed at a map object instead (the cast names it), a nonmagical one that is not worn or carried and is Large or smaller is disintegrated outright and leaves the map. The DM handles a bigger object (a 10-foot cube of it goes), a magical or carried one, and a creation of force such as a wall",
+    text: "A creature makes a Dexterity save or takes force damage (nothing on a success); damage grows with higher slots. A creature the spell reduces to 0 Hit Points dies and is turned to gray dust with its nonmagical gear, which the engine records; the DM allows only True Resurrection or Wish to revive it. Aimed at a map object instead (the cast names it), a nonmagical one that is not worn or carried and is Large or smaller is disintegrated outright and leaves the map. The DM handles a bigger object (a 10-foot cube of it goes), a magical or carried one, and a creation of force such as a wall.",
   },
   {
     id: "eyebite", name: "Eyebite", source: "SRD 5.2.1",
@@ -189,7 +189,7 @@ export const spells6 = [
     effects: [{"save":"con","half":true,"onFail":[{"damage":"14d6","type":"necrotic"}]}],
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "A creature makes a Constitution save, taking necrotic damage on a failure or half on a success. On a failed save its Hit Point maximum is also reduced by the necrotic damage it took (never below 1); the engine cannot do that, so the DM lowers the maximum.",
+    text: "A creature makes a Constitution save, taking necrotic damage on a failure or half on a success. On a failed save the target's Hit Point maximum is also reduced by the necrotic damage it took (never below 1); the engine cannot do that, so the DM lowers the maximum.",
   },
   {
     id: "heal", name: "Heal", source: "SRD 5.2.1",
@@ -307,7 +307,7 @@ export const spells6 = [
     again: {"time": "action"},
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "A beam fills a 5-foot-wide, 60-foot-long line. Each creature in it makes a Constitution save, taking radiant damage and blinded until the start of the caster's next turn on a failure, or half damage on a success. The engine lays out the line and resolves it, and on a later turn a Magic action makes a new line (the again action). A mote of brilliant radiance shines above the caster for as long as the spell lasts, Bright Light 30 feet and Dim Light 30 feet more, which the engine puts on the caster. That light is sunlight, which the engine cannot say: the DM applies what sunlight does.",
+    text: "A beam fills a 5-foot-wide, 60-foot-long line. Each creature in it makes a Constitution save, taking radiant damage and blinded until the start of the caster's next turn on a failure, or half damage on a success. The engine lays out the line and resolves it, and on a later turn a Magic action makes a new line (the again action). A mote of brilliant radiance shines above the caster for as long as the spell lasts, Bright Light 30 feet and Dim Light 30 feet more, which the engine puts on the caster. The mote's light is sunlight, which the engine cannot mark as such: the DM applies what sunlight does to the creatures it reaches.",
   },
   {
     id: "transport-via-plants", name: "Transport via Plants", source: "SRD 5.2.1",
@@ -370,7 +370,7 @@ export const spells6 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "The caster and up to ten willing creatures become flying clouds for 8 hours: resistance to Bludgeoning, Piercing and Slashing damage and immunity to Prone and a Fly Speed of 300 feet with hovering, which the engine applies. The limit to Dash and reverting (Stunned for a minute) and the slow descent when it ends are the DM's.",
+    text: "The caster and up to ten willing creatures become flying clouds for 8 hours: resistance to Bludgeoning, Piercing and Slashing damage and immunity to Prone and a Fly Speed of 300 feet with hovering, which the engine applies. The DM keeps each creature in cloud form to the Dash action or a Magic action to revert (Stunned for the minute it takes), and runs the slow descent when the spell ends.",
   },
   {
     id: "word-of-recall", name: "Word of Recall", source: "SRD 5.2.1",
@@ -382,6 +382,6 @@ export const spells6 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "The caster and up to five willing creatures within 5 feet teleport to a sanctuary prepared by an earlier casting there. On a table with a world the engine does it; with none, the DM does.",
+    text: "The caster and up to five willing creatures within 5 feet teleport to a sanctuary prepared by an earlier casting there. On a table with a world the engine does the teleport; with none, the DM moves the caster and the others to the sanctuary.",
   },
 ];

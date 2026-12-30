@@ -63,7 +63,7 @@ export const spells9 = [
     kinds: ["healing"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "Up to 700 Hit Points are restored, divided as the caster chooses among creatures it can see in range, and each creature healed has its Blinded, Deafened and Poisoned conditions end. The engine ends those conditions on each creature named (up to 20); the DM divides the 700 Hit Points and heals each one its share.",
+    text: "Up to 700 Hit Points are restored, divided as the caster chooses among creatures it can see in range, and each creature healed has its Blinded, Deafened and Poisoned conditions end. The engine ends Blinded, Deafened and Poisoned on each creature named (up to 20); the DM divides the 700 Hit Points and heals each one its share.",
   },
   {
     id: "meteor-swarm", name: "Meteor Swarm", source: "SRD 5.2.1",

@@ -38,7 +38,7 @@ export const spells4 = [
     higher: {"slot": {"targets": 1}},
     roll: "save:cha",
     tier: "assist", checked: true,
-    text: "One creature makes a Charisma save or is sent to a harmless demiplane, Incapacitated, for up to a minute of Concentration; one more creature per slot level above 4. The engine takes it off the map and returns it to its space (or the nearest free one) when the spell ends, and removes an Aberration, Celestial, Elemental, Fey or Fiend for good if the spell lasts the full minute. The DM chooses the plane it is sent to.",
+    text: "One creature makes a Charisma save or is sent to a harmless demiplane, Incapacitated, for up to a minute of Concentration; one more creature per slot level above 4. The engine takes it off the map and returns it to its space (or the nearest free one) when the spell ends, and removes an Aberration, Celestial, Elemental, Fey or Fiend for good if the spell lasts the full minute. The DM chooses the plane that a banished Aberration, Celestial, Elemental, Fey or Fiend goes to for good.",
   },
   {
     id: "black-tentacles", name: "Black Tentacles", source: "SRD 5.2.1",
@@ -51,7 +51,7 @@ export const spells4 = [
     effects: [{"save":"str","onFail":[{"damage":"3d6","type":"bludgeoning"},{"condition":"restrained","escape":{"skill":"athletics","ends":"condition"}}]}],
     roll: "save:str",
     tier: "assist", checked: true,
-    text: "Tentacles fill a 20-foot square for up to a minute of Concentration: each creature in it when it appears, and each that enters it or ends its turn there (at most once a turn), makes a Strength save or takes 3d6 bludgeoning damage and is Restrained. The engine runs the zone and the saves; the engine rolls the Strength (Athletics) check against the spell save DC that a Restrained creature takes an action for (the Escape action), freeing it on a success; and the area is Difficult Terrain, which the engine charges for. The DM judges that it is laid on open ground.",
+    text: "Tentacles fill a 20-foot square for up to a minute of Concentration: each creature in it when it appears, and each that enters it or ends its turn there (at most once a turn), makes a Strength save or takes 3d6 bludgeoning damage and is Restrained. The engine runs the zone and the saves; the engine rolls the Strength (Athletics) check against the spell save DC that a Restrained creature takes an action for (the Escape action), freeing it on a success; and the area is Difficult Terrain, which the engine charges for. The DM judges that the tentacles are laid on open ground.",
   },
   {
     id: "blight", name: "Blight", source: "SRD 5.2.1",
@@ -103,7 +103,7 @@ export const spells4 = [
     kinds: ["control"],
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "Creatures in a 10-foot-radius sphere make a Wisdom save or, for up to a minute of Concentration, can take no Bonus Actions or Reactions and act at random: a d10 each turn gives either a walk in a random direction (the engine walks it), doing nothing, one melee attack at a random creature in reach, or its own choice. It repeats the save at the end of each of its turns. The engine rolls the d10, takes away what each roll forbids and picks the creature a 7 or 8 attacks; the DM handles creatures the party does not know of. A higher slot widens the sphere by 5 feet for each level above 4.",
+    text: "Creatures in a 10-foot-radius sphere make a Wisdom save or, for up to a minute of Concentration, can take no Bonus Actions or Reactions and act at random: a d10 each turn gives either a walk in a random direction (the engine walks it), doing nothing, one melee attack at a random creature in reach, or its own choice. It repeats the save at the end of each of its turns. The engine rolls the d10, takes away what each roll forbids and picks the creature a 7 or 8 attacks; the DM runs the behaviour of creatures the party does not know of. A higher slot widens the sphere by 5 feet for each level above 4.",
   },
   {
     id: "conjure-minor-elementals", name: "Conjure Minor Elementals", source: "SRD 5.2.1",
@@ -160,7 +160,7 @@ export const spells4 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A touched creature is protected for 8 hours. The first time damage would take it to 0 hit points it is left at 1 instead, and the spell ends; the engine applies that, however large the damage. An effect that would kill it outright without damage is undone and ends the spell too: the engine does that for a kill it applies itself, and the DM does it for one applied by hand, ending the spell.",
+    text: "A touched creature is protected for 8 hours. The first time damage would take it to 0 hit points it is left at 1 instead, and the spell ends; the engine applies that, however large the damage. An effect that would kill the warded creature outright without damage is undone and ends the spell too: the engine undoes a kill it applies itself, and the DM undoes one applied by hand and ends the spell.",
   },
   {
     id: "dimension-door", name: "Dimension Door", source: "SRD 5.2.1",
@@ -196,7 +196,7 @@ export const spells4 = [
     higher: {"duration": {"5": "10 minutes", "6": "1 hour", "7": "8 hours"}},
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "One visible Beast makes a Wisdom save (with Advantage if the caster or an ally is fighting it) or is charmed while the caster concentrates, repeating the save whenever it takes damage. The engine bonds it to the caster while it is charmed: on the caster's own turn the caster commands it free (an order stands until changed); uncommanded, the DM plays it. A Reaction command costs the caster's Reaction and the DM plays it. A player's character is charmed, not bonded: the DM runs it. Higher slots lengthen Concentration (10 minutes at 5, 1 hour at 6, 8 hours at 7+), which the engine times.",
+    text: "One visible Beast makes a Wisdom save (with Advantage if the caster or an ally is fighting it) or is charmed while the caster concentrates, repeating the save whenever it takes damage. The engine bonds the target to the caster while it is charmed: on the caster's own turn the caster commands it free (an order stands until changed); uncommanded, the DM plays the target. A Reaction command costs the caster's Reaction and the DM plays the target's Reaction. A player's character is charmed, not bonded: the DM runs the charm on that character. Higher slots lengthen Concentration (10 minutes at 5, 1 hour at 6, 8 hours at 7+), which the engine times.",
   },
   {
     id: "fabricate", name: "Fabricate", source: "SRD 5.2.1",
@@ -252,7 +252,7 @@ export const spells4 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A willing creature the caster touches moves freely for an hour: Difficult Terrain costs it nothing extra, and spells cannot reduce its Speed or make it Paralyzed or Restrained. The DM handles other magic, the Swim Speed, and its 5 feet of movement to slip nonmagical restraints or a grapple. One more creature per slot level above 4.",
+    text: "A willing creature the caster touches moves freely for an hour: Difficult Terrain costs it nothing extra, and spells cannot reduce its Speed or make it Paralyzed or Restrained. The DM keeps magic other than spells from slowing, Paralyzing or Restraining the target, gives it a Swim Speed equal to its Speed, and lets it spend 5 feet of movement to slip nonmagical restraints or a grapple. One more creature per slot level above 4.",
   },
   {
     id: "giant-insect", name: "Giant Insect", source: "SRD 5.2.1",
@@ -338,7 +338,7 @@ export const spells4 = [
     higher: {"slot":{"damage":"1d10"}},
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "One creature makes a Wisdom save, taking psychic damage and having Disadvantage on ability checks and attack rolls on a failure, or half damage on a success. The engine applies those, but the DM handles the rest: on a success the spell ends, and at the end of each of its turns the target saves again, taking the psychic damage again on a failure and ending the spell on a success.",
+    text: "One creature makes a Wisdom save, taking psychic damage and having Disadvantage on ability checks and attack rolls on a failure, or half damage on a success. The engine applies the first save, its damage and the Disadvantage; the DM ends the spell on a successful first save, and otherwise has the target save again at the end of each of its turns, taking the psychic damage again on a failure and ending the spell on a success.",
   },
   {
     id: "polymorph", name: "Polymorph", source: "SRD 5.2.1",
@@ -351,7 +351,7 @@ export const spells4 = [
     kinds: ["control", "utility"],
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "A creature makes a Wisdom save or becomes a Beast of the caster's choice for up to an hour of Concentration, with a Challenge Rating no higher than its own. It takes the Beast's statistics and gains the Beast's hit points as temporary hit points; the form ends when they are gone. It cannot speak or cast spells. The engine does the form, the temporary hit points and the limits; the DM judges what its new anatomy can do.",
+    text: "A creature makes a Wisdom save or becomes a Beast of the caster's choice for up to an hour of Concentration, with a Challenge Rating no higher than its own. It takes the Beast's statistics and gains the Beast's hit points as temporary hit points; the form ends when they are gone. It cannot speak or cast spells. The engine does the form, the temporary hit points and the limits; the DM judges what the Beast form's anatomy can do.",
   },
 
   {
