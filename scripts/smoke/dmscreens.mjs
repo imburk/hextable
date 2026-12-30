@@ -124,6 +124,9 @@ async function table(browser, url, label, dmOpts, plOpts) {
         await wait(dm, () => window.hextable.state.entities.fighter.hp === 5);
         if ((await dm.inputValue('#dmn-title')) !== 'Half written') throw new Error('the draft was lost when the panel refreshed');
         await press(dm, dmTouch, '#dmn-list [data-act="edit"]');
+        await wait(dm, () => document.querySelector('#dmn-list [data-act="edit"]').textContent === 'Tap again: drop what you wrote');
+        if ((await dm.inputValue('#dmn-title')) !== 'Half written') throw new Error('one tap on Edit dropped the draft');
+        await press(dm, dmTouch, '#dmn-list [data-act="edit"]');
         await wait(dm, () => document.querySelector('#dmn-title').value === 'The miller lies' && document.querySelector('#dmn-save').textContent === 'Save changes' && !document.querySelector('#dmn-save').disabled);
         await dm.fill('#dmn-title', 'The miller lied');
         await press(dm, dmTouch, '#dmn-save');

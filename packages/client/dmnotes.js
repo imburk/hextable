@@ -4,6 +4,7 @@
 //
 //   const NB = initDmNotes({ mount, state: () => S, isDM, act, busy: () => skipping() });
 //   NB.refresh()      after every update
+//   NB.fresh()        on leaving a table, or taking a seat at one: nothing typed for one table is carried to another
 import { esc } from './esc.js';
 
 const TITLE_MAX = 80, TEXT_MAX = 2000;       // NOTEBOOK_LIMITS in the rules
@@ -45,21 +46,33 @@ export function initDmNotes({ mount, state, isDM, act, busy }) {
     save.disabled = true; setTimeout(() => { save.disabled = false; }, 600);        // not two notes from two taps
     if (!act({ type: 'notebook', op: editing ? 'edit' : 'add', ...(editing && { id: editing }), title: t, text: body })) sent = null;
   };
+  const fresh = () => { clear(); list.textContent = ''; drawn = ''; };
   cancel.onclick = () => clear();
+  // Something typed that the table does not hold: a new note begun, or changes to one.
+  const unsaved = () => {
+    const n = editing && notes().find((x) => x.id === editing);
+    return clean(title.value) !== (n?.title ?? '') || clean(text.value) !== (n?.text ?? '');
+  };
+  // The first of two taps: the button says what the second will do, for three seconds.
+  const arm = (b, words) => {
+    const was = b.textContent;
+    b.classList.add('sure'); b.textContent = words;
+    setTimeout(() => { b.classList.remove('sure'); b.textContent = was; }, 3000);
+  };
   list.onclick = (ev) => {
     const b = ev.target.closest('button'), n = b && notes().find((x) => x.id === b.closest('li').dataset.id);
     if (!n || busy()) return;
     if (b.dataset.act === 'edit') {
+      if (unsaved() && !b.classList.contains('sure')) return arm(b, 'Tap again: drop what you wrote');
+      b.classList.remove('sure'); b.textContent = 'Edit';
       sent = null; mode(n.id); title.value = n.title; text.value = n.text ?? ''; say('');
       form.scrollIntoView({ block: 'nearest' }); title.focus({ preventScroll: true });
-    } else if (!b.classList.contains('sure')) {
-      b.classList.add('sure'); b.textContent = 'Tap again';
-      setTimeout(() => { b.classList.remove('sure'); b.textContent = 'Delete'; }, 3000);
-    } else act({ type: 'notebook', op: 'delete', id: n.id });
+    } else if (!b.classList.contains('sure')) arm(b, 'Tap again');
+    else act({ type: 'notebook', op: 'delete', id: n.id });
   };
 
   function refresh() {
-    if (!state() || !isDM()) { if (drawn) { clear(); list.textContent = ''; drawn = ''; } return; }
+    if (!state() || !isDM()) { if (drawn) fresh(); return; }
     const all = notes();
     // The table shows what was sent: the form is done with, unless more has been typed since.
     if (sent && all.some((n) => (sent.id ? n.id === sent.id : !sent.before.has(n.id)) && n.title === sent.title && (n.text ?? '') === sent.text)) {
@@ -74,5 +87,5 @@ export function initDmNotes({ mount, state, isDM, act, busy }) {
       <div class="row"><button type="button" data-act="edit" aria-label="Edit ${esc(n.title)}" style="${TAP}">Edit</button><button type="button" data-act="delete" class="leave" style="${TAP}">Delete</button></div></li>`).join('')
       || '<li class="note">No notes yet.</li>';
   }
-  return { refresh };
+  return { refresh, fresh };
 }

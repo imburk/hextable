@@ -107,10 +107,13 @@ test("written while a player's question waits: the question stands, the answer w
   assert.equal(s.pending, undefined);
   assert.ok(r.events.some((e) => e.type === "save"), "the save was made");
   assert.deepEqual(s.notebook, kept);
-  // As with any step made while a question waited (history.js): one Undo of the answered action goes back through them, and Redo brings them back.
+  // One Undo of the answered action takes the whole action back; the notes written while it waited stay, also past the next action.
   h.undo(s);
-  assert.deepEqual(s.notebook, [{ id: "n1", title: "Before" }]);
-  while (h.redo(s));
+  assert.equal(s.pending, undefined);
+  assert.equal(s.entities.fighter.inspired, true);
+  assert.deepEqual(s.notebook, kept);
+  step({ type: "advanceTime", minutes: 5 });
+  assert.deepEqual(h.listRedo(), []);
   assert.deepEqual(s.notebook, kept);
 });
 
@@ -130,4 +133,48 @@ test("written while the window for legendary actions is open: the window stands 
   ok(apply(s, { type: "legendary", actor: s.encounter.between.offered[0], skip: true }, DM));
   assert.equal(s.encounter.between, undefined);
   assert.deepEqual(s.notebook, [{ id: "n1", title: "Between turns", text: "Breath next" }]);
+});
+
+test("Undo and Redo across notes and an answered question: no note is doubled, lost or brought back", () => {
+  const s = newGame(5), h = createHistory();
+  s.entities.fighter.owner = "pat";
+  s.entities.fighter.inspired = true;
+  const step = (action, ctx = DM) => {
+    const before = mark(s), r = ok(apply(s, action, ctx));
+    h.record(before, s, describeStep(action, r.events, before, s));
+  };
+  const titles = () => (s.notebook ?? []).map((n) => n.title).join();
+  step({ type: "save", who: "fighter", ability: "dex", dc: 40 });
+  step({ type: "notebook", op: "add", title: "a" });          // the table's first note, written while the question waits
+  step({ type: "notebook", op: "add", title: "b" });
+  step({ type: "notebook", op: "delete", id: "n1" });
+  step({ type: "react", prompt: s.pending.n, take: null }, PAT);
+  h.undo(s);
+  assert.equal(titles(), "b");
+  assert.ok(h.redo(s) && s.pending, "the question is asked again");
+  assert.ok(h.redo(s) && !s.pending, "and answered again");
+  assert.equal(h.redo(s), null);
+  assert.equal(titles(), "b");
+  h.undo(s);
+  assert.equal(titles(), "b");
+  // The notes are the next things taken back, newest first, and each comes back once.
+  const seen = [];
+  while (h.undo(s)) seen.push(titles());
+  assert.deepEqual(seen, ["a,b", "a", ""]);
+  assert.equal(s.notebook, undefined);
+  const again = [];
+  while (h.redo(s)) again.push(titles());
+  assert.deepEqual(again.slice(0, 3), ["a", "a,b", "b"]);
+  assert.ok(again.slice(3).every((x) => x === "b"), again.join(" / "));
+});
+
+test("a note stays through an Undo that puts the order of the game's keys back", () => {
+  const h = createHistory(), s = { a: 1, b: 2, timeline: [] };
+  const step = (change) => { const before = mark(s); change(); h.record(before, s, "step"); };
+  step(() => { delete s.a; s.a = 1; s.pending = { n: 1 }; });       // asks, and reorders
+  step(() => { s.notebook = [{ id: "n1", title: "a" }]; });
+  step(() => { delete s.pending; s.b = 3; });                        // the answer
+  h.undo(s);
+  assert.deepEqual(Object.keys(s), ["a", "b", "timeline", "notebook"]);
+  assert.equal(s.b, 2);
 });

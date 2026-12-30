@@ -508,7 +508,7 @@ export async function openSaveModule(ctx) {
   if (mine) {
     form.elements.notes.value = mine.text;
     const line = box.querySelector('#savemod-notesfrom');
-    line.textContent = mine.cut ? 'Your notes below start from My notes, cut off where the field is full. They go into the file.' : 'Your notes below start from My notes. They go into the file.';
+    line.textContent = mine.cut ? 'Your notes below start from My notes, cut off where the field is full. Anyone you give the file to can read them.' : 'Your notes below start from My notes. Anyone you give the file to can read them.';
     line.hidden = false;
   }
   const meta = () => Object.fromEntries(FIELDS.map((k) => [k, form.elements[k].value]));

@@ -4231,7 +4231,7 @@ const leaveNote = () => (T?.solo ? SOLO_LEAVE_NOTE : isDM() ? `${LEAVE_NOTE} You
 function leaveTable(btn) { if (SO.ask()) return; twoTap(btn, 'Tap again to leave', leaveNote(), reallyLeave); }
 function reallyLeave(kept) {      // `kept`: this device has the character's file (sendoff.js), so the seat may go with it
   ED.stop();       // #2304: an editor left open (the workshop's Done, Back to the start) would stay drawn behind the start page
-  POP.leave(); TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(kept === true); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); DI.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
+  POP.leave(); TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(kept === true); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); DI.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); DMN.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
   $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turn-chip').hidden = $('turn-end').hidden = true; document.body.classList.remove('menu-on', 'end-on'); turnChipSig = '';
@@ -4688,7 +4688,7 @@ function start(transport, map = null) {
   ED.stop();
   workshopUi(transport.saveKey === WORKSHOP_KEY);
   MODELS.away();       // models of the table left (a pack stays on this device)
-  T = transport; S = null; POP.reset(); seatCodes.clear(); seatNote.clear();
+  T = transport; S = null; DMN.fresh(); POP.reset(); seatCodes.clear(); seatNote.clear();
   seatBackAt.clear(); seatWas.clear(); dmBackAt = 0; AS.reset();       // #2031: a new table has no returns yet
   if (!T.solo) { soloClaim?.release(); soloClaim = null; }       // a table is not a solo save: let the claim go
   $('readonly-bar').hidden = $('readonly-frame').hidden = !T.readOnly; document.body.classList.toggle('readonly', !!T.readOnly);
