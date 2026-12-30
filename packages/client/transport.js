@@ -403,14 +403,15 @@ export const currentTable = () => tableNow;
 
 // The valley's options for a grid and a party: squares if asked, a party if given (newGame's `party`, scenario.js), otherwise the hex valley with the four starters.
 // Every new solo game starts with the party following the first hero (`follow`, #671).
-const valleyOptions = (grid, party) => ({ follow: true, ...(grid === 'square' && { grid: 'square' }), ...(party && { party }) });
+const valleyOptions = (grid, party, heroless) => ({ follow: true, ...(grid === 'square' && { grid: 'square' }), ...(party && { party }), ...(heroless && { heroless }) });
 
 // Solo: the engine runs here and you are the DM and every hero.
 // `grid` is the grid a NEW game's valley is on ('square', or anything else for hexes); a saved game keeps its own.
 // `party` is the heroes of a NEW game (see `partyProblems` in scenario.js); a saved game keeps its own.
+// `heroless` starts a NEW game with nobody in it (the workshop, #2316); a saved game keeps its own.
 // `saveKey` is the save this window plays (the browser's one by default; a copy has its own, #625). `readOnly` looks at a save another window is playing and
 // writes nothing. `copyOf` is the save a NEW copy starts from (read once; the copy keeps its own from the first change).
-export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_WAIT, grid, party, saveKey = SOLO_KEY, readOnly = false, copyOf = null } = {}) {
+export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_WAIT, grid, party, saveKey = SOLO_KEY, readOnly = false, copyOf = null, heroless = false } = {}) {
   const taken = readOnly ? {} : takeGame(), fresh = taken.state ?? null;   // a game started from a module (startFromModule) is played in place of the saved one
   let untold = taken.refused;                                          // why it could not be, said once the page listens (start)
   const own = fresh ? null : store.get(saveKey), src = own ?? (copyOf && !fresh ? store.get(copyOf) : null);
@@ -420,7 +421,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
   if (fresh) store.del(`${saveKey}.pins`);                  // the copies kept to go back to belong to the game that was there
   if (!readOnly && (fresh || !own)) dropModuleForm(`solo:${saveKey}`);       // a new game: the last one's Save as module form is not its own
   let readsTimeline = !!tlFrom;
-  if (!state || state.version !== VERSION) { state = newGame((Math.random() * 1e9) | 0, valleyOptions(grid, party)); readsTimeline = false; }
+  if (!state || state.version !== VERSION) { state = newGame((Math.random() * 1e9) | 0, valleyOptions(grid, party, heroless)); readsTimeline = false; }
   // (a flagged string holds no timeline, or only the tail written while IndexedDB had not answered: the saved one joins in front when it answers, below)
   capTimeline(state.timeline, timelineCap);       // a game saved before the cap, or under a larger one
   // The browser's packs, checked again now (storage is not trusted): `records` are the packs that passed, `dropped` what did not and what the saved game
@@ -766,7 +767,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
     },
     // A new game starts without a world: the record this browser kept and its pictures are let go (in turn with any world message).
     reset({ grid: g = grid, party: p = party } = {}) {
-      state = newGame((Math.random() * 1e9) | 0, valleyOptions(g, p)); resync(); history.clear(); store.del(PINS); dropModuleForm(`solo:${saveKey}`); pinsError = null; told(); keep(); t.on.update(state, [], true);
+      state = newGame((Math.random() * 1e9) | 0, valleyOptions(g, p, heroless)); resync(); history.clear(); store.del(PINS); dropModuleForm(`solo:${saveKey}`); pinsError = null; told(); keep(); t.on.update(state, [], true);
       worldChain = worldChain.then(dropWorld).catch(() => {});
       return worldChain;
     },

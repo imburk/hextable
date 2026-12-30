@@ -489,7 +489,7 @@ test('rowPlaces on the example: a room, a cell in a room and in none, a scene\'s
   const taken = new Set(s.map.regions.filter((x) => x.level === level.id).flatMap((x) => x.hexes));
   const free = Object.keys(level.tiles).find((k) => !taken.has(k)) ?? '40,40', [fq, fr] = free.split(',').map(Number);
   edited.data.handouts[0].at = { map: 'mill', level: level.id, q: fq, r: fr };
-  assert.match(line(edited, 'handouts/ledger').line, new RegExp(`^A spot at ${fq},${fr} \u00b7 ${level.name}`));
+  assert.match(line(edited, 'handouts/ledger').line, new RegExp(`^A spot outside any room \u00b7 ${level.name}`));
   // handed over in a scene
   delete edited.data.handouts[0].at; delete edited.data.handouts[0].found;
   edited.data.scenes[0].handouts = ['ledger'];

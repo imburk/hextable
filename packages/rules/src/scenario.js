@@ -59,6 +59,7 @@ export function seatParty(s, party, spots, make = () => {}) {
 
 // `opts.follow` (the table's new games, solo's included): the heroes after the first follow the first hero, as `partyFollow` does it, so one
 // hero's walk toward the goblins is the party's and a fight that starts takes them all in (PB-2, #671). Without it the heroes stand apart, as always.
+// `opts.heroless` (#2316): no party at all, for making a map with no game (the start page's workshop). No game is played on it.
 export function newGame(seed = 7, opts = {}) {
   const s = valley(seed, opts);
   const heroes = Object.values(s.entities).filter((e) => e.side === 'party');
@@ -72,7 +73,7 @@ export function newGame(seed = 7, opts = {}) {
 
 function valley(seed, opts) {
   if (opts?.party !== undefined) { const bad = partyProblems(opts.party); if (bad.length) throw new Error(bad[0]); }
-  if (opts?.grid === 'square') return squareValley(valley(seed, { party: opts.party }));
+  if (opts?.grid === 'square') return squareValley(valley(seed, { party: opts.party, heroless: opts.heroless }));
   const tiles = {};
   const smooth = (h) => (hash(h.q, h.r, seed) + H.neighbors(h).reduce((a, n) => a + hash(n.q, n.r, seed), 0)) / 7;
   for (const h of H.range({ q: 0, r: 0 }, 13)) {
@@ -92,7 +93,7 @@ function valley(seed, opts) {
     entities: {}, scoreRolls: {}, encounter: null, conclusion: null, scene: null, effects: [], handouts: [], packs: [], campaign: emptyCampaign(), timeline: [], settings: { sight: 'rooms', autoEngage: true, passiveFind: 'off', vertical: 'max', climbing: 'on', cover: 'on', creatureCover: 'on', engageRange: 10, unseenTurns: 'say', diceThrow: 'auto', pace: 'wait', conclusion: 'dm', xpShare: 'split' },
   };
   const add = (tpl, over) => { flat(over.pos); s.entities[over.id] = makeEntity(tpl, over); };
-  seatParty(s, opts?.party, PARTY_SPOTS.map(([q, r]) => ({ q, r, z: 0 })), flat);
+  if (!opts?.heroless) seatParty(s, opts?.party, PARTY_SPOTS.map(([q, r]) => ({ q, r, z: 0 })), flat);
   [['goblin-warrior', 4, -1], ['goblin-warrior', 5, -2], ['goblin-warrior', 5, 0], ['wolf', 6, -1], ['skeleton', 0, -9], ['skeleton', 1, -10]].forEach(([k, q, r], i) => {
     const n = Object.values(s.entities).filter((o) => o.tpl === k).length + 1;
     add(MONSTERS[k], { id: `m${i + 1}`, tpl: k, name: `${MONSTERS[k].name} ${n}`, pos: { q, r, z: 0 } });
@@ -131,7 +132,7 @@ function squareValley(hexGame) {
     e.pos = { q: at.q, r: at.r, z: 0 };
     tiles[`${at.q},${at.r}`] = { t: 'grass', lift: 0.6 };       // the same trampled ground the hex valley gives each creature
   }
-  const start = Object.values(s.entities).find((e) => e.kind === 'pc').pos;   // the first hero, as the hex valley placed them
+  const start = Object.values(s.entities).find((e) => e.kind === 'pc')?.pos ?? squareOf({ q: PARTY_SPOTS[0][0], r: PARTY_SPOTS[0][1] });   // the first hero, as the hex valley placed them
   s.map = newMap({ id: 'valley-squares', name: 'The valley', grid: 'square', levels: [{ id: 'ground', name: 'Ground', z: 0, tiles }], starts: [{ q: start.q, r: start.r }] });
   return s;
 }
