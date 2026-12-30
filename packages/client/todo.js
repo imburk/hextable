@@ -253,7 +253,8 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     // #2210: a note of a trap the party knows of says how they get past it, with the one tap where the map has one such trap.
     const traps = c.kind === 'manual' && isDM() ? trapsNamed(s, c.name) : [];
     const help = traps.length ? `<p class="todo-text todo-rest">${esc(trapWords(s, c.name))}</p>${traps.length === 1 ? `<button type="button" class="todo-act" data-disarm="${esc(traps[0].id)}">Set it ${esc(CONTENT.objects[traps[0].def].states.safe.name)}</button>` : ''}` : '';
-    const body = `${line}${help}${c.kind === 'run' ? '' : f.asks.length ? `<ul class="todo-ask">${f.asks.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${more}`;
+    const held = (c.caught ?? []).filter((id) => s.entities[id]);       // #2355: who the spell caught, so the card says whom the words are about
+    const body = `${line}${held.length ? `<p class="todo-caught">Caught: ${held.map((id) => esc(name(id))).join(', ')}</p>` : ''}${help}${c.kind === 'run' ? '' : f.asks.length ? `<ul class="todo-ask">${f.asks.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${more}`;
     const mine = face && face.n === c.n ? face.tool : null;
     const btn = (tool, label) => `<button type="button" class="todo-act${mine === tool ? ' on' : ''}" data-face="${tool}" aria-pressed="${mine === tool}">${label}</button>`;
     const acts = `<div class="todo-foot">${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}${isDM() && bringNote(s, c) ? (bringing === c.n ? '<button type="button" class="todo-act todo-bring" data-bring="1" disabled aria-busy="true">Bringing them in…</button>' : '<button type="button" class="todo-act todo-bring" data-bring="1">Show it and bring them in</button>') : ''}${show && onMap(c) ? '<button type="button" class="todo-act" data-where="1">Show on the map</button>' : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;
@@ -291,7 +292,11 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
       const first = runs[runs.length - 1];       // the oldest stays open while it is: the fold keeps its place
       out.push(fold(`${first.n}:runs`, `Creatures you run (${runs.length}): ${esc([...new Set(runs.map((c) => c.name))].slice(0, 3).join(', '))}${runs.length > 3 ? ', ...' : ''}`, runs.map(card).join('')));
     }
-    if (idle.length) out.push(fold(`${idle[idle.length - 1].n}:idle`, `Nothing to do${idle.some((c) => dmSentences(standingSpell(c)?.id, c.text) !== '') ? ' now' : ''} (${idle.length}): ${esc([...new Set(idle.map((c) => c.name))].slice(0, 3).join(', '))}${idle.length > 3 ? ', ...' : ''}`, idle.map(card).join('')));       // #2109
+    // #2355: a card with a part for the DM that may come up (Thunderwave's loose objects) is not under "Nothing to do": each fold is called what it holds.
+    const later = (c) => dmSentences(standingSpell(c)?.id, c.text) !== '';
+    for (const [k, label, list] of [['later', 'Only if it comes up', idle.filter(later)], ['idle', 'Nothing to do', idle.filter((c) => !later(c))]]) {
+      if (list.length) out.push(fold(`${list[list.length - 1].n}:${k}`, `${label} (${list.length}): ${esc([...new Set(list.map((c) => c.name))].slice(0, 3).join(', '))}${list.length > 3 ? ', ...' : ''}`, list.map(card).join('')));       // #2109
+    }
     return out.join('');
   }
 

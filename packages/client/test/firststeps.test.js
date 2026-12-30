@@ -136,7 +136,7 @@ test('a card with nothing left for the DM is folded in the tray and is not count
   const TD = initTodo({ mount, state: () => s, isDM: () => true, act() {}, toast() {}, place() {} });
   TD.sync();
   assert.equal(TD.due(), 0, 'no red number'); assert.deepEqual(TD.dueCards(), []);
-  assert.equal(TD.count(), 1, 'the card is still in the tray'); assert.match(mount.innerHTML, /Nothing to do now \(1\)/);      // #2354: its spell names a part for the DM that is not due now
+  assert.equal(TD.count(), 1, 'the card is still in the tray'); assert.match(mount.innerHTML, /Only if it comes up \(1\)/);      // #2355: its spell names a part for the DM that is not due now
   s.todo.cards.push(note); TD.sync();
   assert.equal(TD.due(), 1); assert.deepEqual(TD.dueCards().map((c) => c.name), ['Trap']);
   assert.match(app, /const n = items\.length \+ TD\.due\(\)/); assert.match(app, /waitingWords\(items\.map\(\(i\) => i\.short\), TD\.dueCards\(\)\)/);

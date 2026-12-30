@@ -55,5 +55,5 @@ test('the badge counts a DM part that is due at once, not one that waits for som
   const TD = initTodo({ mount, state: () => s, isDM: () => true, act() {}, toast() {}, place() {} });
   TD.sync();
   assert.equal(TD.due(), 1); assert.equal(TD.count(), 2);
-  assert.match(mount.innerHTML, /Nothing to do now \(1\): Fireball/, 'a folded card that has a part for later is not called "Nothing to do"');
+  assert.match(mount.innerHTML, /Only if it comes up \(1\): Fireball/, 'a folded card that has a part for later is not called "Nothing to do"');
 });

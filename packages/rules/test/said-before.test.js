@@ -2,11 +2,13 @@
 // The twins are in packages/server/test/said-before-twin.test.js.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apply } from "../src/engine.js";
+import { apply, current } from "../src/engine.js";
 import { gridOf } from "../src/grid.js";
 import * as H from "../src/hex.js";
 import { newMap } from "../src/map.js";
 import { newGame } from "../src/scenario.js";
+import { derive } from "../src/derive.js";
+import { viewEvents } from "../src/view.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -51,4 +53,20 @@ test("a locked door is named as locked, with no word of opening it; a wall is a 
   const s = scene({ def: "door-wooden", state: "locked" }), [a, b] = names(s);
   assert.equal(refusal(s), `There is a locked wooden door between ${a} and ${b}.`);
   assert.equal(refusal(scene(null)), `There is a wall between ${a} and ${b}.`);
+});
+
+test("Slow's card names who failed the save, and players are sent nothing of the note", () => {
+  const s = newGame(4);
+  const rec = derive({ name: "Ria", class: "wizard", level: 5, abilities: { str: 8, dex: 14, con: 14, int: 17, wis: 12, cha: 10 }, skills: ["arcana", "history"], spells: ["slow"] }).record;
+  must(s, { type: "setting", key: "autoEngage", value: false });
+  must(s, { type: "addCharacter", record: rec, at: { q: -3, r: 3, z: 0 } });
+  const ria = Object.values(s.entities).find((e) => e.name === "Ria"), foes = Object.values(s.entities).filter((e) => e.side !== "party");
+  const cast = () => must(s, { type: "cast", actor: ria.id, spell: "slow", hex: { q: foes[0].pos.q, r: foes[0].pos.r } });
+  let r = cast();       // a harmful spell starts the fight first
+  if (s.encounter) { for (let i = 0; i < 20 && current(s) !== ria.id; i++) must(s, { type: "endTurn", actor: current(s) }); r = cast(); }
+  const failed = r.events.filter((e) => e.type === "save" && !e.success).map((e) => e.id), card = s.todo.cards.find((c) => c.name === "Slow");
+  assert.ok(failed.length, "somebody failed (the seed's dice)");
+  assert.deepEqual(card.caught, failed);
+  for (const id of failed) assert.ok(card.ids.includes(id), "and the card's tools reach them");
+  assert.ok(!viewEvents(r.events, s, PAT).some((e) => e.type === "manual" || "caught" in e));
 });
