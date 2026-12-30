@@ -935,3 +935,25 @@ test('the stable (A13): the heroes of every active module, none of a retired or 
   assert.ok(res.ok, res.error);
   assert.ok(P.stableOf(state, new Map([['flooded-mill', mine]]))[0].inParty);
 });
+
+test('#2322: a finger beside a mark but on a creature is given to the map; on the mark, on bare ground or by mouse it stays the mark\'s', () => {
+  const on = {}, win = { addEventListener: (t, f) => { on[t] = f; } }, taps = [];
+  let creature = 'goblin';
+  P.strayTaps(win, { hitAt: () => ({ id: creature }), tapAt: (x, y) => taps.push([x, y]) });
+  const mark = { getBoundingClientRect: () => ({ left: 100, right: 146, top: 200, bottom: 244 }), closest: () => mark, contains: (t) => t === mark };
+  const tap = (y, pointerType = 'touch', held = 100) => {
+    let stopped = false;
+    on.pointerdown({ pointerType, target: mark, clientX: 120, clientY: y, timeStamp: 0 });
+    on.click({ target: mark, timeStamp: held, stopPropagation: () => { stopped = true; } });
+    return stopped;
+  };
+  assert.equal(tap(198), true);
+  assert.deepEqual(taps.splice(0), [[120, 198]]);
+  assert.equal(tap(220), false);                  // on the mark
+  assert.equal(tap(198, 'mouse'), false);
+  creature = null;
+  assert.equal(tap(198), false);                  // nothing there: a near miss still opens the mark
+  creature = 'goblin';
+  assert.equal(tap(198, 'touch', 900), true);     // a long press opens nothing and taps nothing
+  assert.deepEqual(taps, []);
+});
