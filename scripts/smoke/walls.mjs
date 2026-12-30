@@ -224,10 +224,71 @@ async function rooms(browser, url, label, opts) {
   });
 }
 
+// ---------- the see-through opening (#2351) ----------
+// A stair 30 ft down a trench between walls. Tilted from the side, the floor nearer the camera hides a hero on it: the renderer opens it round him, a tap goes through to the steps beside him, and on the open floor nothing is opened.
+async function stair(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch;
+    const ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-stair-${n}.png` }); };
+      let hero;
+      const look = (at) => page.evaluate(async ([id, to]) => {
+        await window.hextable.act({ type: 'place', actor: id, to });
+        const h = window.hextable; h.select(id);
+        await new Promise((r) => setTimeout(r, 1500));
+        const R = h.R.inner ?? h.R; R.focus(id, true); R.cam.goal = null; R.cam.yawGoal = null; R.cam.distGoal = null; R.cam.pitchGoal = null; R.cam.yaw = 0; R.cam.pitch = 0.8; R.cam.dist = 18;
+      }, [hero, at]);
+      // What a tap on the middle of each of the two steps beside him meets, with the opening as drawn and (in the same breath, no frame between) with none.
+      const taps = () => page.evaluate(() => {
+        const R = window.hextable.R.inner ?? window.hextable.R, box = document.getElementById('gl').getBoundingClientRect();
+        const at = (q) => { const p = R.screenOf({ q, r: 0, z: -5 * q }), h = p && R.hitAt(box.left + p.x, box.top + p.y, 'mouse'); return h?.hex ? `${h.hex.q},${h.hex.r},${h.hex.z}` : 'nothing'; };
+        const open = [at(4), at(6)], was = R.peek.o; R.peek.o = null; const shut = [at(4), at(6)]; R.peek.o = was;
+        return { r: R.peek.r, open, shut };
+      });
+
+      await run.do('a hero 25 ft down a walled stair: tilted, the floor in front of him is opened and a tap goes through it to the steps', async () => {
+        await open(page, url); await playSolo(page); await closePanels(page);
+        await page.evaluate(async () => {
+          const { newMap } = await import('./shared/map.js'), G = (await import('./shared/grid.js')).gridOf({ grid: 'hex' });
+          const tiles = {}, walls = [];
+          for (let q = -6; q <= 8; q++) for (let r = -6; r <= 6; r++) tiles[`${q},${r}`] = { t: 'stone', ...(r === 0 && q >= 1 && q <= 7 && { h: -5 * q }) };
+          for (let q = 1; q <= 7; q++) for (const r of [-1, 1]) for (const n of [{ q, r }, { q: q - r, r }]) {       // the two hexes of each side that touch this step
+            const mine = G.corners({ q, r: 0 }), near = G.corners(n).filter(([x, y]) => mine.some(([u, v]) => Math.hypot(x - u, y - v) < 0.1));
+            if (near.length === 2) walls.push({ id: `w${walls.length}`, level: 'g', a: near[0], b: near[1], kind: 'wall' });
+          }
+          await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'st', name: 'Stair', starts: [{ q: -4, r: 0 }, { q: -4, r: 1 }, { q: -4, r: -1 }, { q: -5, r: 0 }], levels: [{ id: 'g', name: 'Ground', z: 0, tiles }], walls }) });
+        });
+        await wait(page, () => window.hextable.state.map.id === 'st');
+        hero = await state(page, (S) => Object.values(S.entities).find((e) => e.side === 'party').id);
+        await look({ q: 5, r: 0, z: -25 });
+        await wait(page, () => (window.hextable.R.inner ?? window.hextable.R).peek.r === 5, null, 15000);
+        await sleep(600);
+        await shot('1-open');
+        const t = await taps();
+        if (t.open[0] !== '4,0,-20' || t.open[1] !== '6,0,-30') throw new Error(`the steps beside him are not tapped: ${JSON.stringify(t)}`);
+        if (t.open.join() === t.shut.join()) throw new Error(`the taps are the same with nothing opened: ${JSON.stringify(t)}`);
+      });
+
+      await run.do('back on the open floor nothing is opened', async () => {
+        await look({ q: -3, r: 3, z: 0 });
+        await wait(page, () => (window.hextable.R.inner ?? window.hextable.R).peek.r === 0, null, 15000);
+        await sleep(600);
+        if ((await page.evaluate(() => (window.hextable.R.inner ?? window.hextable.R).peek.r)) !== 0) throw new Error('it opened again');
+        await shot('2-shut');
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=walls.
 export default async function (browser, url) {
   await rooms(browser, url, 'the cut-away by room: a hero walks from room to room at 1280x800', { viewport: { width: 1280, height: 800 } });
   await rooms(browser, url, 'the cut-away by room: a hero walks from room to room at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await walls(browser, url, 'a wall\'s direction and a rolling sphere at 1280x800', { viewport: { width: 1280, height: 800 } });
   await walls(browser, url, 'a wall\'s direction and a rolling sphere at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await stair(browser, url, 'the see-through opening on a walled stair at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await stair(browser, url, 'the see-through opening on a walled stair at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 }
