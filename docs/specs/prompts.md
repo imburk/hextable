@@ -209,6 +209,13 @@ Built: the Bardic die on a check, Tactical Mind, Peerless Skill on checks, Dark 
 - **An attack's card** carries `target` and `hit` (the roll against that creature's Armor Class and cover as they stand, before anything answers a hit), sent only where the party knows of the target: the roll's own `attack` event tells its roller both. "Let it stand" has the weight of the reroll, and the focus.
 - **A time that ran out** is one log line, to the DM and the player asked: the lapse's `reactionAnswered` carries `trigger`, is sent to that player, and is kept when the action stops at another question.
 
+### Build notes: the roll card names the roller (#2343)
+
+- **The card** is one line in every case: "Jed Skydancer, Fire Bolt: 5 on the die, 16 to hit Animated Armor 1. It misses." The weapon or spell is the question's `attack`, put there by `aimed` (engine/resolve.js) and sent only with `target`. A save, check or Initiative names none; so does a strike at a wall or an object.
+- **"A new roll must be used"** is said only where an option is a reroll; with a die to add beside it, "If you reroll, the new roll must be used."
+- **The log** shows a time that ran out on a roll's card at once and moves it under that creature's next roll (`logview.js`; the record keeps the engine's order). Where one action makes several rolls, the line goes under the first of them.
+- **The name over the creature** a question is about is kept as an armed action's target's is (`labels.js`, `asked`), for the player asked and the DM.
+
 ### Left out of choices after a roll
 
 - An answer that names a creature or a place: Chromatic Orb's leap (DEBT T429), Sanctuary's new target (W47), the movement owed after an Opportunity Attack (T93). Each is its own job on the same `ask`.

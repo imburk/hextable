@@ -52,10 +52,12 @@ export function viewPrompt(state, viewer) {
   if (q.moment !== undefined) out.moment = q.moment;
   // Whom an attack roll is at and whether it hits as it stands (#2338; engine/resolve.js `aimed`): what the roll's own `attack` event would tell its roller, and only where the party knows of the target.
   if (q.trigger === 'reroll' && out.target !== undefined && typeof q.hit === 'boolean') out.hit = q.hit;
+  // The weapon or spell of that attack roll (#2343), where its target is told: of the player's own creature, so it says nothing of anyone else.
+  if (q.trigger === 'reroll' && out.target !== undefined && typeof q.attack === 'string') out.attack = q.attack;
   // How far a creature falls (#1910): said where the engine put it in the question (the faller itself or one that sees it fall, onto a floor players are sent), and not if the faller named is one the party does not know of.
   if (q.trigger === 'fall' && Number.isInteger(q.feet) && q.feet > 0 && !(typeof q.by === 'string' && out.by === undefined)) out.feet = q.feet;
   // `dtype`: the damage type its own creature is taking (Superior Hunter's Defense).
-  for (const k of ['attack', 'total', 'ac', 'crit', 'spell', 'dtype', 'more', 'left', ...(q.trigger === 'reroll' ? ['roll', 'rolled', 'failed'] : []), ...(q.trigger === 'save' ? ['dc'] : [])]) if (q[k] !== undefined) out[k] = q[k];
+  for (const k of [...(q.trigger === 'reroll' ? [] : ['attack']), 'total', 'ac', 'crit', 'spell', 'dtype', 'more', 'left', ...(q.trigger === 'reroll' ? ['roll', 'rolled', 'failed'] : []), ...(q.trigger === 'save' ? ['dc'] : [])]) if (q[k] !== undefined) out[k] = q[k];
   return structuredClone(out);
 }
 
