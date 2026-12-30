@@ -634,6 +634,13 @@ function strikeWant(e, sk = liveStrike(e)) {
   if (sk) return { id: e.id, foe: sk.foe, attack: sk.attack, weapon: sk.name };
   return tapNow && e ? { id: e.id, foe: tapNow.foe, attack: tapNow.strike, weapon: tapNow.words } : null;
 }
+// A press on it: true where nothing is to be sent. A finger's first press only asks.
+function strikeAsks(e) {
+  const want = strikeWant(e); if (!want || skipping() || !S.entities[want.foe]) return true;
+  const press = strikePress(strikeAsk, want, S, fingerNow()); strikeAsk = press.ask;
+  if (!press.send) refresh();
+  return !press.send;
+}
 function tapHint(e) {
   tapNow = null;
   if (!e || e.actions || !tapsFoes(e) || !up(e) || mode !== MOVE || T.readOnly || S.prompt || S.pending) return '';       // #2290: no tap hint while the table waits for an answer
@@ -3770,12 +3777,14 @@ $('join-no').onclick = () => { joinNo = S?.encounter?.id ?? null; refresh(); };
 $('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : owedUi === 'wait' && owedDesk.length ? owedDesk.forEach((id) => act({ type: 'forgoMove', actor: id })) : cancelAim());
 $('hint-tap').onclick = () => {       // #1244: the foe the hint names, the attack cantrip beside the weapon: armed with the foe chosen, so the die casts
   if (dmStrikeShown) return void dmStrike();       // #2249
-  const e = S?.entities[selId], beside = mode.kind === 'spell' && !!mode.strike;       // #1388: the Unarmed Strike instead of the armed cantrip
-  const want = e ? strikeWant(e) : null; if (!want || (beside && !liveStrike(e)) || skipping() || !S.entities[want.foe]) return;
-  const press = strikePress(strikeAsk, want, S, fingerNow()); strikeAsk = press.ask;       // #2332: a finger's first press asks
-  if (!press.send) return refresh();
-  if (beside) setMode(MOVE);
-  act({ type: 'attack', actor: e.id, target: want.foe, attack: want.attack });
+  const t = tapNow, e = S?.entities[selId];
+  if (mode.kind === 'spell' && mode.strike && e) {       // #1388: the Unarmed Strike instead of the armed cantrip
+    if (strikeAsks(e)) return;       // #2332
+    const k = liveStrike(e); if (skipping() || !k) return;
+    setMode(MOVE); return act({ type: 'attack', actor: e.id, target: k.foe, attack: k.attack });
+  }
+  if (!t || !e || skipping() || !S.entities[t.foe] || strikeAsks(e)) return;
+  act({ type: 'attack', actor: e.id, target: t.foe, attack: t.strike });
 };
 const FQ = mountFissureBar($('hint'), $('hint-go'), {       // #1408: Undo last takes back the last thing named; Skip casts with none named
   onUndo: () => { if (mode.fiss && !skipping()) { mode.fiss = fissureUndo(mode.fiss); refresh(); } },
