@@ -121,3 +121,10 @@ test("the vocabulary: a rolled reaction is linted", () => {
   assert.ok(why({ on: "rolled", of: ["attack", "damage"], when: "either", within: 60, dice: "2d4" }).length);
   assert.ok(why({ on: "rolled", of: ["attack"], when: "success", within: 60, dice: "lots" }).length);
 });
+
+test("a Lore bard's sheet is taken by the table: `setSheet` accepts the feature's rolled reaction", () => {
+  const s = newGame(3);
+  const r = ok(apply(s, { type: "setSheet", sheet: bard }, DM));
+  const e = Object.values(s.entities).find((x) => x.name === "Zaa");
+  assert.ok(r.ok && e.feats.find((f) => f.id === "cutting-words").reaction.on === "rolled");
+});

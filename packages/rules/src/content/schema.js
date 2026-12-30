@@ -2899,15 +2899,7 @@ function lintGrants(g, cls, say, owner = null) {
     // `when: 'either'`, added or taken off, as its holder chooses). `sees`: only a creature the holder can see. `dice`: dice, or `{ die: <feature id> }` for the die that
     // feature's action hands out (Bardic Inspiration's, which grows with the class). `cost`: the feature a use is spent of. `free`: it takes no Reaction (Boon of Fate).
     } else if (r?.on === 'rolled') {
-      if (!Object.keys(r).every((k) => ['on', 'of', 'when', 'within', 'sees', 'dice', 'cost', 'free'].includes(k))) say('a rolled reaction is { on, of, when, within, sees?, dice, cost?, free? }');
-      if (!(allOf(ROLLED_KINDS)(r.of) && r.of.length && new Set(r.of).size === r.of.length)) say(`reaction.of lists the rolls it answers: ${ROLLED_KINDS.join(', ')}`);
-      if (!ROLLED_WHEN.includes(r.when)) say(`reaction.when is one of ${ROLLED_WHEN.join(', ')}`);
-      if (r.when === 'either' && Array.isArray(r.of) && r.of.includes('damage')) say('a rolled reaction with `when: "either"` answers D20 Tests, not damage rolls');
-      if (!(isInt(r.within) && r.within > 0 && r.within % 5 === 0 && r.within <= 300)) say('reaction.within is feet, a multiple of 5, up to 300');
-      if (r.sees !== undefined && r.sees !== true) say('reaction.sees is true or left out');
-      if (r.free !== undefined && r.free !== true) say('reaction.free is true or left out');
-      if (!(isDice(r.dice) || (r.dice && typeof r.dice === 'object' && !Array.isArray(r.dice) && Object.keys(r.dice).length === 1 && ID.test(r.dice.die ?? '')))) say('reaction.dice is dice, or { die: <feature id> } for the die that feature hands out');
-      if (r.cost !== undefined && !ID.test(r.cost ?? '')) say('reaction.cost is the id of the feature a use is spent of');
+      for (const m of rolledReactionProblems(r)) say(m);
     } else if (r?.on === 'damaged' && (r.cut !== undefined || r.effects !== undefined)) {
       if (!Object.keys(r).every((k) => ['on', 'cut', 'within', 'effects'].includes(k)) || (r.cut !== undefined) === (r.effects !== undefined)) say('a damaged reaction that spends a use is { on, cut: { dice, add? } } or { on, within, effects }');
       else if (r.cut !== undefined) {
@@ -3279,6 +3271,20 @@ function freeCastProblems(x) {
   return out;
 }
 const validFreeCast = (x) => freeCastProblems(x).length === 0;
+// A reaction to another creature's roll (docs/specs/prompts.md, stage P5): what is wrong with it, as sentences. Used for a pack's feature and for a feature on a sheet.
+function rolledReactionProblems(r) {
+  const out = [], say = (m) => out.push(m);
+  if (!Object.keys(r).every((k) => ['on', 'of', 'when', 'within', 'sees', 'dice', 'cost', 'free'].includes(k))) say('a rolled reaction is { on, of, when, within, sees?, dice, cost?, free? }');
+  if (!(allOf(ROLLED_KINDS)(r.of) && r.of.length && new Set(r.of).size === r.of.length)) say(`reaction.of lists the rolls it answers: ${ROLLED_KINDS.join(', ')}`);
+  if (!ROLLED_WHEN.includes(r.when)) say(`reaction.when is one of ${ROLLED_WHEN.join(', ')}`);
+  if (r.when === 'either' && Array.isArray(r.of) && r.of.includes('damage')) say('a rolled reaction with `when: "either"` answers D20 Tests, not damage rolls');
+  if (!(isInt(r.within) && r.within > 0 && r.within % 5 === 0 && r.within <= 300)) say('reaction.within is feet, a multiple of 5, up to 300');
+  if (r.sees !== undefined && r.sees !== true) say('reaction.sees is true or left out');
+  if (r.free !== undefined && r.free !== true) say('reaction.free is true or left out');
+  if (!(isDice(r.dice) || (r.dice && typeof r.dice === 'object' && !Array.isArray(r.dice) && Object.keys(r.dice).length === 1 && typeof r.dice.die === 'string' && ID.test(r.dice.die)))) say('reaction.dice is dice, or { die: <feature id> } for the die that feature hands out');
+  if (r.cost !== undefined && !(typeof r.cost === 'string' && ID.test(r.cost))) say('reaction.cost is the id of the feature a use is spent of');
+  return out;
+}
 function lintFeature(f, cls, say, ids) {
   const sub = (m) => say(`feature ${typeof f?.id === 'string' ? f.id : '(without an id)'}: ${m}`);
   if (!f || !ID.test(f.id ?? '') || ids.has(f.id)) return sub('needs a kebab-case id used once in the class');
@@ -4261,6 +4267,8 @@ function lintFeat(f, say) {
     if (!(r.attack === 'melee' && isInt(r.within) && r.within > 0 && r.within <= 30 && Object.keys(r).length === 3)) sub('its damaged reaction is { on, attack: "melee", within }.');
   } else if (f.reaction?.on === 'attacks') {
     if (attacksReactionProblem(f.reaction)) sub('its attacks reaction is { on: "attacks", of: a feature id, attack: "melee" }.');
+  } else if (f.reaction?.on === 'rolled') {
+    if (rolledReactionProblems(f.reaction).length) sub('its rolled reaction is { on, of, when, within, sees?, dice, cost?, free? }.');
   } else if (f.reaction !== undefined) {
     const r = f.reaction;
     if (!(r && r.on === 'hit' && (r.cut === 'half' || (r.cut && isDice(r.cut.dice) && Object.keys(r.cut).length === 1))
