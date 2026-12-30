@@ -130,7 +130,7 @@ import { initReviewChar, offerLine } from './reviewchar.js';
 import { initSendOff } from './sendoff.js';
 import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames, makeFile } from './mycharacters.js';
 import { itemName, levelOf } from './shared/derive.js';
-import { levelOfPos, onLevelShown, cutFor, ownCut } from './floors.js';
+import { levelOfPos, onLevelShown, cutFor, ownCut, stepsFor } from './floors.js';
 import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
 import { initStartScreen } from './startscreen.js';
@@ -2693,7 +2693,7 @@ function refresh() {
   const pick = !ED.on && isDM() && OS.picking() ? lookZ() ?? (S.entities[selId]?.pos ? cutFor(S.map, S.entities[selId].pos) : pickCut(null, S.map?.levels.find((l) => l.id === levelInView(S, selId)))) : null;       // #2248: picking a thing: no roof between the tap and it
   const pf = !ED.on && mode.kind === 'place' && S.entities[selId] ? placeFloorNow() : null, cut = !!pf?.many || pick !== null;       // #2198: placing on a map of floors, the drawing, the banner and the landing are the one floor
   const top = ED.on ? ED.ceiling() : pick ?? (cut ? placeCut(pf) : lookZ() ?? (S.entities[selId] ? cutFor(S.map, S.entities[selId].pos) : Infinity));       // #2273: a creature on a stair is drawn with it
-  R.setCeiling(top, cut);     // floors above whoever is selected (or the place Show on the map looks at, or the floor being placed on) are lifted out of the way
+  R.setCeiling(top, cut, ED.on || cut ? [] : stepsFor(S.map, S.entities[selId]?.pos, top));     // floors above whoever is selected (or the place Show on the map looks at, or the floor being placed on) are lifted out of the way
   if (!ED.on && hl.move) hl.move = tappable(hl.move, (k) => under(S.map, parseKey(k))?.level.z, top);       // #2139: nothing is lit that a tap refuses
   placeMarks(); shopAreas();
   { const b = $('cam-party'), lead = GM.leaderFor(S, selId, mine), why = GM.groupWhy(S, lead);       // #1761: the control for walking the party together
