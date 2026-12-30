@@ -186,7 +186,8 @@ top of the sheet, which are the same symbols the strip starts with today. A tap 
 the DM's screen of a table, at least 1120 px wide (in the drawer's own pixels, so bigger text asks for more) and wider than it is high, Turns opens when a fight starts, once for
 each fight, if no screen of the menu is out, nothing is aimed and no question is up. It uses the drawer; the strip stays away. Opened this way it stands beside the map: there is
 no dimmed map under it, the map takes taps, and the camera's look at the fight leaves its column clear. The DM closes it with x, Escape or the menu button and it stays closed for
-that fight; going to another place makes the menu ordinary again; it goes when the fight ends. A rejoin in the middle of a fight opens nothing. Setup's "Open the turn order when
+that fight. Standing, it holds nothing back: notices and the "Your table" card show clear of its column, the count of what waits is at its head (one tap to the list), and it stays
+under a reaction question, whose card stands beside it; going to another place makes the menu ordinary again; it goes when the fight ends. A rejoin in the middle of a fight opens nothing. Setup's "Open the turn order when
 a fight starts" (this device, on by default) turns it off. Phones, tablets held upright, players and solo games are as before.
 
 ### Decision 5: the menu (notes 6 and 10), and where the small things go (notes 7 and 8)

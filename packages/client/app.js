@@ -4490,12 +4490,12 @@ function syncSay() {
   fillSay();
   const ok = chatOk();
   $('chat-open').hidden = !ok;
-  if ((!ok || D.isOpen) && !$('qchat').hidden) chatOpen(false);       // the menu covers the map: one overlay at a time
+  if ((!ok || (D.isOpen && !D.standing)) && !$('qchat').hidden) chatOpen(false);       // the menu covers the map: one overlay at a time
 }
 function chatOpen(on) {
   const f = $('qchat'), b = $('chat-open');
   if (on && !chatOk()) return;
-  if (on && D.isOpen) D.close(false);
+  if (on && D.isOpen && !D.standing) D.close(false);
   f.hidden = !on; b.setAttribute('aria-expanded', String(on));
   if (on) { fillSay(); $('qchat-text').focus(); } else { $('qchat-text').blur(); }
 }

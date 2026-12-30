@@ -448,6 +448,11 @@ body.menu-out[data-menu-shape="columns"][data-menu-wide="yes"][data-drawer="left
 body.menu-out[data-menu-shape="columns"][data-menu-wide="yes"][data-drawer="left"] #aside-card { left: calc(50% + var(--join-col) / 2); max-width: calc(100% - var(--join-col) - 24px); }
 body.menu-out[data-menu-shape="columns"][data-menu-wide="yes"][data-drawer="right"] :is(#hint, #join) { left: calc(50% - var(--join-col) / 2); max-width: calc(100% - var(--join-col) - 24px); }
 body.menu-out[data-menu-shape="columns"][data-menu-wide="yes"][data-drawer="right"] #aside-card { left: calc(50% - var(--join-col) / 2); max-width: calc(100% - var(--join-col) - 24px); }
+/* #2345: Turns standing beside the map for a fight: what tells the DM something stands in the free part, clear of its column. */
+body.drawer-standing[data-drawer="left"] :is(#toast, #rp-wait, #mill-card, .host-card) { left: calc(50% + var(--join-col) / 2); max-width: calc(100% - var(--join-col) - 24px); }
+body.drawer-standing[data-drawer="right"] :is(#toast, #rp-wait, #mill-card, .host-card) { left: calc(50% - var(--join-col) / 2); max-width: calc(100% - var(--join-col) - 24px); }
+body.drawer-standing[data-drawer="left"] #rp { left: var(--join-col); }
+body.drawer-standing[data-drawer="right"] #rp { right: var(--join-col); }
 @media (pointer: coarse) { #join button, #aside-card button { min-height: 44px; padding: 6px 14px; } }
 /* One writer to a solo save (#625): the offer to a second window, and the bar of a read-only one. */
 #strike-first-ask { position: fixed; inset: 0; z-index: 41; display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; background: #0009; } #strike-first-ask[hidden] { display: none; }

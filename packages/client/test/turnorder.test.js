@@ -55,3 +55,14 @@ test('what opened by itself stands beside the map: no dimmed map, no Tab trap, g
   assert.match(drawer, /ev\.key === 'Tab' && isOpen && !held && !standing/);
   assert.match(drawer, /if \(standing && S && !S\.encounter\) close\(false\);/);
 });
+
+test('what stands holds nothing back: it counts as shut for notices and cards, shows the waiting count, and stays under a question', () => {
+  const drawer = read('drawer.js'), css = read('style.css');
+  assert.match(drawer, /classList\.toggle\('drawer-open', modal\)/, 'to-do toasts (todo.js) and the Your table card (quickentry.css, hostcard.js) look at drawer-open');
+  assert.match(drawer, /classList\.toggle\('drawer-standing', open && standing\)/);
+  assert.match(drawer, /w\.hidden = !\(open && standing && n\)/, 'the count at the head only while it stands');
+  assert.match(drawer, /held = !!\(S && \(S\.prompt \|\| S\.pending\)\) && !standing;/);
+  assert.ok(css.includes('body.drawer-standing[data-drawer="left"] :is(#toast, #rp-wait, #mill-card, .host-card)'));
+  assert.match(css, /body\.drawer-standing\[data-drawer="left"\] #rp \{ left: var\(--join-col\); \}/);
+  assert.match(read('index.html'), /<button type="button" id="drawer-waiting" hidden>/);
+});

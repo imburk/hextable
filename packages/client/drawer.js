@@ -388,7 +388,8 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     document.body.dataset.menuMotion = still() ? 'appear' : 'slide';
     document.body.dataset.menuLabels = labels;
     document.body.dataset.token = tokenAt;
-    document.body.classList.toggle('drawer-open', open);
+    document.body.classList.toggle('drawer-open', modal);                // what stands counts as shut for notices and cards (#2345): nothing is held back for it, and no card closes
+    document.body.classList.toggle('drawer-standing', open && standing);
     document.body.classList.toggle('menu-out', menuOut);                 // a page of the menu is out (not the sheet): the menu button is the way to close it
     document.body.classList.toggle('sheet-out', open && leaf === 'sheet');
     document.body.classList.toggle('drawer-modal', modal);
@@ -434,6 +435,8 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const counted = $('menu-waiting')?.dataset.count;
     const n = !S ? 0 : counted !== undefined ? Number(counted) || 0 : ['dm-badge', 'ho-badge'].reduce((sum, id) => sum + ($(id).hidden ? 0 : Number($(id).textContent) || 0), 0);
     $('menu-badge').hidden = !n; $('menu-badge').textContent = n;
+    // #2345: the standing column lies over the menu button, so the count is at its head too: one tap opens the list, where what waits is first.
+    { const w = $('drawer-waiting'); w.hidden = !(open && standing && n); w.textContent = `${n} waiting`; w.setAttribute('aria-label', `${n} waiting for you: open the list`); }
     paintToken(S);
 
     // The levels: the list or a page. Switching places swaps the page where it is (R20): nothing slides but the panel itself.
@@ -639,6 +642,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   token.addEventListener('click', dieTap);
   menuBtn.addEventListener('click', () => menuTap(menuBtn));
   $('drawer-close').addEventListener('click', () => close());
+  $('drawer-waiting').addEventListener('click', () => { open([]); rootList.scrollTop = 0; });
   // #793: where the finger went down on the dimmed map, so its click can be told from a drag; when the app says this tap is also the map's (passTap), it is passed on after the menu closes
   let scrimDown = null;
   scrim.addEventListener('pointerdown', (e) => { scrimDown = { x: e.clientX, y: e.clientY, t: performance.now(), type: e.pointerType }; });
@@ -753,7 +757,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   // ---- the table's state: hide under a question, announce a turn, keep the place ----
   function sync(S) {
     const was = held;
-    held = !!(S && (S.prompt || S.pending));       // a reaction question is above the menu and is answered first
+    held = !!(S && (S.prompt || S.pending)) && !standing;       // a reaction question is above the menu and is answered first; what stands beside the map stays, and the card stands clear of it (#2345)
     if (held && !was) fold();                      // it folds, and does not come back by itself once the question is answered
     if (standing && S && !S.encounter) close(false);      // #2345: what opened by itself for the fight goes with it
     paint();
