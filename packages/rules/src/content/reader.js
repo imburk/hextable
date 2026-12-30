@@ -2493,7 +2493,7 @@ class MonsterReading extends Reading {
     const sk = this.def.skills;
     let score = 10 + (isObj(sk) && isInt(sk.perception) ? sk.perception : this.mod('wis')), adv = false, dis = false, maybe = false;
     for (const t of Array.isArray(this.def.traits) ? this.def.traits : []) for (const m of isObj(t) && Array.isArray(t.modifiers) ? t.modifiers : []) {
-      if (!isObj(m) || m.on !== 'check' || m.onFail === true || m.spell !== undefined) continue;
+      if (!isObj(m) || m.on !== 'check' || m.onFail === true || m.after === true || m.spell !== undefined) continue;
       const sc = isObj(m.scope) ? m.scope : {};
       if ((sc.skill !== undefined && sc.skill !== 'perception') || (sc.ability !== undefined && sc.ability !== 'wis') || sc.condition !== undefined) continue;
       if (Array.isArray(m.when) && m.when.length) { maybe = true; continue; }

@@ -1,4 +1,4 @@
-// The roller's choices after a roll (docs/specs/prompts.md, stage P4; #2327): the Bardic die on a check, Tactical Mind, Peerless Skill, Dark One's Own Luck, Stroke of Luck.
+// The roller's choices after a roll (docs/specs/prompts.md, stage P4; #2327): the Bardic die on a check, Tactical Mind (the engine's part), Peerless Skill, Dark One's Own Luck, Stroke of Luck.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply, makeEntity } from "../src/engine.js";
@@ -23,6 +23,9 @@ function field({ sheet = fighter, die = false, seed = 7 } = {}) {
   s.entities.hero = makeEntity(derive(sheet).record, { id: "hero", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 } });
   s.entities.zaa = makeEntity(derive(bard).record, { id: "zaa", kind: "npc", side: "party", pos: { q: 0, r: 1, z: 0 } });
   s.entities.hero.owner = "pat";
+  // Tactical Mind's content is still `manual` (DEBT T533): the engine's part is tested with the grant it will have put on the feature.
+  const mind = s.entities.hero.feats.find((f) => f.id === "tactical-mind");
+  if (mind) mind.modifiers = [{ on: "check", op: "add", value: "1d10", onFail: true, cost: "second-wind" }];
   if (die) ok(apply(s, { type: "feature", actor: "zaa", feature: "bardic-inspiration", target: "hero" }, DM));
   return s;
 }
@@ -89,4 +92,33 @@ test("Tactical Mind: 1d10 on a failed check, the Second Wind use kept if it stil
     assert.equal(s.entities.hero.uses["second-wind"], c.success ? uses - 1 : uses);
     seen.add(c.success);
   }
+});
+
+test("Peerless Skill on a check: a Bardic Inspiration use, kept if it still fails", () => {
+  const s = failedCheck(bard, "peerless-skill");
+  const uses = s.entities.hero.uses["bardic-inspiration"];
+  const c = checkOf(ok(answer(s, "peerless-skill")));
+  assert.equal(c.rescued.name, "Peerless Skill");
+  assert.equal(s.entities.hero.uses["bardic-inspiration"], c.success ? uses - 1 : uses);
+});
+
+test("Dark One's Own Luck: a use, spent when rolled, on a failed check and a failed save", () => {
+  const s = failedCheck(warlock, "dark-ones-own-luck");
+  const uses = s.entities.hero.uses["dark-ones-own-luck"];
+  const c = checkOf(ok(answer(s, "dark-ones-own-luck")));
+  assert.equal(c.rescued.name, "Dark One's Own Luck");
+  assert.equal(s.entities.hero.uses["dark-ones-own-luck"], uses - 1);
+  const t = field({ sheet: warlock });
+  ok(apply(t, { type: "save", who: "hero", ability: "str", dc: 30 }, DM));
+  assert.deepEqual(ids(t), ["dark-ones-own-luck"]);
+  const r = ok(answer(t, "dark-ones-own-luck")), sv = r.events.find((x) => x.type === "save");
+  assert.equal(sv.total, sv.roll + sv.bonus + sv.rescued.add);
+  assert.equal(t.entities.hero.uses["dark-ones-own-luck"], uses - 1);
+});
+
+test("the DM's creatures: Peerless Skill keeps its default on attacks, the others are never used unasked", () => {
+  const rows = (sheet) => Object.fromEntries(reactionsOf(field({ sheet }).entities.hero).filter((r) => r.on === "reroll").map((r) => [r.id, [r.dflt, r.dfltPlayer]]));
+  assert.deepEqual(rows(bard)["peerless-skill"], ["always", "ask"]);
+  assert.deepEqual(rows(warlock)["dark-ones-own-luck"], ["never", "ask"]);
+  assert.deepEqual(rows(fighter)["tactical-mind"], ["never", "ask"]);
 });
