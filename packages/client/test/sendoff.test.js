@@ -214,7 +214,8 @@ test('two heroes, one file taken: the other is asked about, in another place of 
   a.taken();
   assert.match(a.at('so-others').textContent, /You still have Kerrin/);
   a.at('so-leave').click();
-  assert.deepEqual([a.title(), a.left], ['Take Kerrin home?', []]);
+  a.at('so-plain').click();
+  assert.deepEqual([a.title(), a.left], ['Take Kerrin home?', []], 'nor does a second tap after "Leave the table"');
   a.at('so-take').click();
   assert.deepEqual(a.sent[1], { actor: 'h', kept: true });
   a.so.ask();

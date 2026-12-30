@@ -91,8 +91,8 @@ export function initSendOff({ getT, getState, leave, toast, twoTap }) {
   function offer(e) {
     view = 'ask'; closed = false; drawn = Date.now();
     const name = e.name, more = several;
-    // A second tap of the last screen's button lands on this one's: it is not an answer about this hero.
-    const fresh = () => more && passed.size > 0 && Date.now() - drawn < 600;
+    // Come from another hero's screen, a second tap of its button may land here: it is not an answer about this hero.
+    const fresh = () => more && (passed.size > 0 || last?.status === 'taken') && Date.now() - drawn < 600;
     show(`Take ${name} home?`,
       el('p', { text: `${name} can go with you as a character file, to play at another table. Your DM can change what goes.` }),
       more ? el('p', { class: 'note', id: 'so-each', text: 'You have more than one hero here. You are asked about each before you leave.' }) : null,
