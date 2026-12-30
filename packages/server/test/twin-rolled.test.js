@@ -1,0 +1,51 @@
+// Another creature's roll (docs/specs/prompts.md, "What each viewer is sent", point 3; stage P5, #2347): whether a party creature is asked about a roll must not hang on anything hidden.
+// A fight in the dark under the `light` rule, a party with no Darkvision. Pat's Lore bard, with Cutting Words set to ask (its default), stands within 60 feet of two goblins the party does
+// not know of, "Ghost" and "Ghoul". The DM has Ghost attack Ghoul. In the hidden world the attack hits, which is the moment Cutting Words answers; in the plain one it misses. The bard is
+// asked in neither (Cutting Words needs a creature its bard sees, and a party creature sees none its party does not know of: engine/encounter.js `seesFor`), and Pat and Sam are sent the same bytes.
+// It fails with the sight rule taken out of `reactToRolled` (engine/resolve.js).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { derive } from "../../rules/src/derive.js";
+import { current, makeEntity } from "../../rules/src/engine.js";
+import { unknown } from "../../rules/src/vision.js";
+import { twin } from "./twin.js";
+
+const bard = { name: "Zaa", class: "bard", level: 5, subclass: "lore", abilities: { str: 10, dex: 14, con: 12, int: 10, wis: 10, cha: 18 },
+  skills: ["performance", "persuasion", "insight", "history", "arcana", "deception"], expertise: ["performance", "persuasion"], weapons: ["dagger"], spells: ["vicious-mockery"] };
+const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name === name);
+const scimitar = (e) => e.actions.find((a) => a.id === "scimitar").effects[0];
+
+test("rolled (twin): a creature the party does not know of hits another within 60 feet of a bard with Cutting Words; sent the same as where it misses", () => {
+  const { hidden } = twin({ players: ["Pat", "Sam"],
+    setup(w) {
+      const s = w.state, lv = s.map.levels[0];
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+      s.map.walls = []; s.map.objects = [];
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      w.must({ type: "setting", key: "sight", value: "light" });
+      s.entities.zaa = makeEntity(derive(bard).record, { id: "zaa", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 } });
+      Object.assign(s.entities.zaa, { owner: w.ids.Pat, ownerName: "Pat" });
+      lv.light = "dark";
+      for (const e of Object.values(s.entities)) { e.senses = {}; delete e.light; }
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost" });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Ghoul" });
+      for (const n of ["Ghost", "Ghoul"]) Object.assign(byName(w, n), { hp: 500, maxHp: 500, side: n === "Ghoul" ? "beasts" : "foe" });
+      scimitar(byName(w, "Ghost")).bonus = -40;
+      w.putIn();
+      w.must({ type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
+      for (let i = 0; i < 20 && current(s) !== byName(w, "Ghost").id; i++) w.must({ type: "endTurn", actor: current(s) });
+      assert.equal(current(s), byName(w, "Ghost").id);
+      assert.ok(unknown(s, byName(w, "Ghost")) && unknown(s, byName(w, "Ghoul")), "the party knows of neither");
+    },
+    steps: [
+      { by: "dm", act: (w) => ({ type: "act", actor: byName(w, "Ghost").id, action: "scimitar", target: byName(w, "Ghoul").id }) },
+      (w) => assert.equal(w.state.pending, undefined, "nobody is asked"),
+      { by: "Pat", send: { type: "sync" } },
+    ] },
+  (w) => { scimitar(byName(w, "Ghost")).bonus = 40; });
+  assert.ok(/"type":"attack"[^}]*"hit":true/.test(JSON.stringify(hidden.raw.dm)), "the hidden case happened: Ghost's attack hit, within 60 feet of the bard");
+  assert.equal(hidden.w.state.entities.zaa.reactionUsed, false);
+  assert.equal(hidden.w.state.entities.zaa.uses["bardic-inspiration"], 4);
+  for (const who of ["Pat", "Sam"]) { const raw = JSON.stringify(hidden.raw[who]); for (const bad of ["Ghost", "Ghoul", "reactionAsked", "\"waiting\":true", "\"trigger\":\"rolled\""]) assert.ok(!raw.includes(bad), `${who} was sent ${bad}`); }
+});
