@@ -12,6 +12,7 @@
 //   { op: 'node', do: 'add', name, image, size: [w, h], scale, parent?, miles? | feet?, terrain? }     a navigation map from a picture the DM uploaded (`image`: the file's id)
 //   { op: 'node', do: 'change', node, name?, scale?, terrain? }                         a navigation map's name, kind of scale and terrain
 //   { op: 'node', do: 'remove', node }                                                  one made here, that nobody is at and nothing is kept of
+//   `node` `change` (its name alone) and `remove` also take a battle map or a scene made at the table (`nodeAdd`): removed, what is kept of it goes with it, unless any creature is there
 //   { op: 'scale', node, miles | feet, points?: [[x, y], [x, y]] }                      the distance for each 100 pixels, or between two points of the picture
 //   { op: 'known', do: 'level' | 'false' | 'link' | 'sanctuary', ... }                  what a creature knows of a place, for Teleport and Word of Recall (engine/knowing.js)
 //
@@ -23,9 +24,9 @@ import { knownOf, showPlace } from '../known.js';
 import { ASSET_ID } from '../map.js';
 import { depthOf, emptyWorld, idFrom, nodeIdFor, parkedOf, placeName, TRAVEL_LIMITS } from '../places.js';
 import { routeMiles } from '../travelrules.js';
-import { lintNav, lintPin, lintRoute, nameProblem, WORLD_LIMITS } from '../worldpack.js';
+import { lintNav, lintPin, lintRoute, madeKey, nameProblem, WORLD_LIMITS } from '../worldpack.js';
 import { fail } from './shared.js';
-import { KNOWN_FIELDS, KNOWN_OPS } from './knowing.js';
+import { forgetKnowing, KNOWN_FIELDS, KNOWN_OPS } from './knowing.js';
 
 const own = (o, k) => !!o && typeof o === 'object' && typeof k === 'string' && Object.hasOwn(o, k);
 const isRec = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
@@ -108,6 +109,39 @@ function merged(o, a, keys) {
 const nameOk = (v, what) => { const p = nameProblem(v, what); p === null || fail(p); };
 const nameOfRoute = (r) => r.name ?? `the route "${r.id}"`;
 const something = (a, keys) => keys.some((k) => a[k] !== undefined) || fail('Say what to change.');
+
+// ---------- a battle map or a scene made at the table ----------
+const madePlace = (s, id) => (typeof id === 'string' && own(nodesOf(s.world), id) && s.world.nodes[id].added && s.world.nodes[id].kind !== 'nav' ? s.world.nodes[id] : null);
+// The pins that led to a place lead nowhere now, and the routes that ended there go with it: what both kinds of removal say.
+function unlink(s, id, gone) {
+  let pins = 0;
+  for (const x of Object.values(s.world.nodes)) for (const p of pinsOf(x)) if (p.to === id) { delete p.to; delete p.entry; p.edited = true; pins++; }
+  if (gone.length) s.world.routes = routesOf(s.world).filter((r) => !gone.includes(r));
+  const and = [pins ? `${several(pins, 'pin')} that led there ${pins === 1 ? 'leads' : 'lead'} nowhere now` : '', gone.length ? `${several(gone.length, 'route')} went with it` : ''].filter(Boolean).join(', ');
+  return and ? ` (${and})` : '';
+}
+function removeMade(s, n) {
+  const name = placeName(s, n.id), kids = Object.values(s.world.nodes).filter((x) => x.parent === n.id), gone = routesAt(s.world, n.id);
+  s.place !== n.id || fail(`The table is at ${name}. Go somewhere else first.`);
+  const there = Object.values(parkedOf(s, n.id)?.entities ?? {}).map((e) => e.name);
+  there.length === 0 || fail(`${there.join(', ')} ${there.length === 1 ? 'is' : 'are'} at ${name}. Bring ${there.length === 1 ? 'that one' : 'them'} away, or remove ${there.length === 1 ? 'it' : 'them'}, first.`);
+  kids.length === 0 || fail(`${kids.map((x) => placeName(s, x.id)).join(', ')} ${kids.length === 1 ? 'is' : 'are'} under ${name}: it can't be removed.`);
+  [s.journey?.from?.node, s.journey?.to?.node].every((x) => x !== n.id) || fail(`The party is on a journey to or from ${name}: end it first.`);
+  notTravelled(s, gone);
+  [s, ...Object.values(s.parked ?? {})].every((x) => (x.effects ?? []).every((fx) => fx.portal?.node !== n.id)) || fail(`A portal that is open leads to ${name}.`);
+  const and = unlink(s, n.id, gone);
+  delete s.world.nodes[n.id];
+  if (s.parked) delete s.parked[n.id];
+  // Nothing kept of it may pass to another place made with its name, and so with its id.
+  if (s.world.came) delete s.world.came[n.id];
+  forgetKnowing(s, n.id);
+  for (const f of Object.values(s.world.familiar ?? {})) delete f[n.id];
+  for (const k of ['links', 'sigils']) for (const [who, list] of Object.entries(s.world[k] ?? {})) {
+    const keep = list.filter((x) => x.node !== n.id);
+    if (keep.length) s.world[k][who] = keep; else delete s.world[k][who];
+  }
+  return { node: n.id, text: `A place was removed: ${name}${and}` };
+}
 
 // ---------- the operations: each checks everything, changes the index and returns what the DM is told ----------
 const OPS = {
@@ -210,6 +244,15 @@ const OPS = {
       return { node: n.id, text: `A navigation map was added: ${n.name}` };
     },
     change(s, a) {
+      const made = madePlace(s, a.node);
+      if (made) {
+        a.scale === undefined && a.terrain === undefined || fail('Only the name of a place made at this table is changed here.');
+        something(a, ['name']);
+        nameOk(a.name, 'A place');
+        const was = placeName(s, made.id);
+        made.name = a.name.trim();
+        return { node: made.id, text: `${was} was renamed ${made.name}` };
+      }
       const n = navOf(s, a.node), was = placeName(s, n.id);
       something(a, ['name', 'scale', 'terrain']);
       if (a.name !== undefined) nameOk(a.name, 'A navigation map');
@@ -219,19 +262,17 @@ const OPS = {
       return { node: n.id, text: next.name !== was ? `${was} was renamed ${next.name}` : `${was} was changed in the atlas` };
     },
     remove(s, a) {
+      const made = madePlace(s, a.node);
+      if (made) return removeMade(s, made);
       const n = navOf(s, a.node), name = placeName(s, n.id), kids = Object.values(s.world.nodes).filter((x) => x.parent === n.id), gone = routesAt(s.world, n.id);
       n.added || fail(`${name} is the world pack's: only a navigation map made at this table can be removed.`);
       s.place !== n.id || fail(`The table is at ${name}. Go somewhere else first.`);
       !parkedOf(s, n.id) || fail(`Someone or something is kept at ${name}. Bring them away, or let the place go first.`);
       kids.length === 0 || fail(`${kids.map((x) => placeName(s, x.id)).join(', ')} ${kids.length === 1 ? 'is' : 'are'} under ${name}: it can't be removed.`);
       notTravelled(s, gone);
-      // The pins that led to it lead nowhere now, and the routes that ended there go with it.
-      let pins = 0;
-      for (const x of Object.values(s.world.nodes)) for (const p of pinsOf(x)) if (p.to === n.id) { delete p.to; delete p.entry; p.edited = true; pins++; }
-      if (gone.length) s.world.routes = routesOf(s.world).filter((r) => !gone.includes(r));
+      const and = unlink(s, n.id, gone);
       delete s.world.nodes[n.id];
-      const and = [pins ? `${several(pins, 'pin')} that led there ${pins === 1 ? 'leads' : 'lead'} nowhere now` : '', gone.length ? `${several(gone.length, 'route')} went with it` : ''].filter(Boolean).join(', ');
-      return { node: n.id, text: `A navigation map was removed: ${name}${and ? ` (${and})` : ''}` };
+      return { node: n.id, text: `A navigation map was removed: ${name}${and}` };
     },
   },
   scale: {
@@ -275,7 +316,9 @@ export const handlers = {
 // from this table does). What the DM changed of the pack's own is as the new pack has it. The places kept by `worldIndex` itself (made at the table, or gone from the pack) are in `next` already, and what
 // they point to that is not is taken off. Everything lost is in the sentence the DM is told; what cannot be told apart is refused. Nothing but `next` is changed.
 // A pin the players had not been told of (`known`: s.known as it was) stays held back, a pack's that is the DM's own come back included.
-export const sameMap = (was, now) => was.kind === 'nav' && now?.kind === 'nav' && was.name === now.name && [0, 1].every((i) => was.size?.[i] === now.size?.[i]);
+// A battle map is known by the key the file has its map under, whatever either is called now.
+export const sameMap = (was, now) => now?.kind === was.kind && (was.kind === 'nav' ? was.name === now.name && [0, 1].every((i) => was.size?.[i] === now.size?.[i])
+  : was.kind === 'scene' ? was.name === now.name : !was.site && now.map === madeKey(was.id));
 export function carryEdits(old, next, known) {
   const C = lookup(next), lost = [], loose = [], theirs = [], ids = new Map();
   const twice = (p) => fail(`The pack has a pin "${p.id}", and a pin of that id was made at this table (${p.name}). Give the pack's pin another id.`);

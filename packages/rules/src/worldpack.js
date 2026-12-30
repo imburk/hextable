@@ -560,18 +560,48 @@ export function indexOf(stored, hash) {
 
 // ---------- the writer ("Save the atlas", Decision 13) ----------
 // A new world file from the pack a table keeps and the index in its state together, so that what the DM drew (engine/atlasedit.js) can be used again: { ok: true, pack, hash, left } or { ok: false, problems }.
-// Its places, pins and routes are the index's; its battle maps and what a battle place says of itself are the pack's; and it has passed `loadWorld`, so it is a pack any table takes. `left` is what could not go
+// Its places, pins and routes are the index's; its battle maps and what a battle place says of itself are the pack's (a place made at the table has the map it has there); and it has passed `loadWorld`, so it is a pack any table takes. `left` is what could not go
 // in, as sentences for the DM. `world` is the table's record of its world ({ data, assets }), or null for a world made wholly at the table; `files` is the table's pictures by id, { [id]: { data, name? } }
 // (base64). All three are in a table export: `Object.fromEntries(table.assets.map((a) => [a.record.id, { data: a.data, name: a.record.name }]))`. What is given is not changed.
 const picked = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, structuredClone(o[k])]));
 export function worldFile(state, world, files = {}, opts = {}) {
+  // A place made at the table takes the map it has there. Should the file then not pass, the made maps are tried one at a time and those that do not fit are left out, each with why.
+  const skip = new Map(), r = written(state, world, files, opts, skip);
+  if (r.ok || !r.made?.length) return bare(r);
+  for (const id of r.made) skip.set(id, '');
+  if (!written(state, world, files, opts, skip).ok) return bare(r);
+  for (const id of r.made) {
+    skip.delete(id);
+    const t = written(state, world, files, opts, skip);
+    if (!t.ok) skip.set(id, `${state.world.nodes[id].name ?? id} is a battle map made at this table that does not fit in the file, and is left out. ${t.problems[0]}`);
+  }
+  return bare(written(state, world, files, opts, skip));
+}
+const bare = ({ made, ...r }) => r;
+// The key the file has the map of a place made at the table under: how a table that loads its own file knows the place for its own (engine/atlasedit.js, `sameMap`).
+// Within a key's 40 letters: an id too long to fit is cut, and told apart from another that starts the same by a sum of the whole of it (FNV-1a).
+export function madeKey(id) {
+  if (id.length <= 35) return `made-${id}`;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193) >>> 0;
+  return `made-${id.slice(0, 26).replace(/-+$/, '')}-${h.toString(16).padStart(8, '0')}`;
+}
+// The map a place has at this table, to start from in another: as it is now, without what the party remembers of it and what only a spell of this game made.
+function playedMap(s, id) {
+  const m = s.place === id ? s.map : own(s.parked, id) ? s.parked[id]?.map : null;
+  if (!isRec(m) || m.holding || !Array.isArray(m.levels) || !m.levels.length) return null;
+  const { seen, from, walls, objects, ...doc } = structuredClone(m);
+  // A glyph and an outline (Faerie Fire) name a lasting effect of this game.
+  return { ...doc, walls: (walls ?? []).filter((w) => !w.from), objects: (objects ?? []).filter((o) => !o.portal && !o.glyph).map(({ outlined, ...o }) => o) };
+}
+function written(state, world, files, opts, skip) {
   // What the modules of the campaign brought (`<alias>/<id>`: adventure-module.md, A11) is the modules' own and is in no world file: their places, routes and encounter tables are
   // left out, and so is a pin of the table's own that leads to one of their places (with any route from or to that pin). `left` says so, once for each module.
   const ix = isRec(state?.world) ? state.world : null, every = Object.values(isRec(ix?.nodes) ? ix.nodes : {}), all = every.filter((n) => moduleOfId(n.id) === null);
   const root = own(ix?.nodes, ix?.root) ? ix.nodes[ix.root] : all.find((n) => n.kind === 'nav' && n.parent === undefined) ?? null;
   if (!root) return { ok: false, problems: [all.length ? 'The atlas has no navigation map at its top: add one first.' : every.length ? 'The atlas of this table is its modules\' own: there is nothing of the table\'s to save.' : 'This table has no world.'] };
   const packNodes = new Map((Array.isArray(world?.data?.nodes) ? world.data.nodes : []).map((n) => [n.id, n])), packMaps = isRec(world?.data?.maps) ? world.data.maps : {};
-  const left = [], problems = [], called = (n) => n.name ?? n.id, nodes = new Map();
+  const left = [], problems = [], called = (n) => n.name ?? n.id, nodes = new Map(), made = [], maps = {};
   const theirs = (v) => typeof v === 'string' && moduleOfId(v) !== null;
   for (const alias of new Set(every.map((n) => moduleOfId(n.id)).filter((x) => x !== null))) {
     const count = every.filter((n) => moduleOfId(n.id) === alias).length;
@@ -579,7 +609,15 @@ export function worldFile(state, world, files = {}, opts = {}) {
   }
   for (const n of all) {
     if (n.gone) left.push(`${called(n)} is not in the world pack any more, and is left out.`);
-    else if (battlePlace(n) && n.added) left.push(`${called(n)} is a battle map made at this table, not the pack's, and is left out.`);
+    else if (battlePlace(n) && n.added) {
+      const doc = n.site || skip.has(n.id) ? null : playedMap(state, n.id);
+      if (!doc) left.push(n.site ? `${called(n)} was made for a fight, and is left out.` : skip.get(n.id) || `${called(n)} has no map at this table, and is left out.`);
+      else {
+        const k = idFrom(madeKey(n.id), (x) => own(packMaps, x) || own(maps, x), 'map');
+        maps[k] = doc; made.push(n.id);
+        nodes.set(n.id, { ...picked(n, KEYS[n.kind]), map: k });
+      }
+    }
     else if (battlePlace(n) && !packNodes.has(n.id)) problems.push(`The world pack of this table has no map for ${called(n)}.`);
     else nodes.set(n.id, battlePlace(n) ? { ...structuredClone(packNodes.get(n.id)), ...(n.parent !== undefined ? { parent: n.parent } : {}) } : picked(n, KEYS[n.kind]));
   }
@@ -602,7 +640,7 @@ export function worldFile(state, world, files = {}, opts = {}) {
     else left.push(`${r.name ?? `The route "${r.id}"`} goes to a place that is left out, and is left out too.`);
   }
   // The battle maps that something still names, and the pictures of these and of the places, under the keys the pack had for them.
-  const maps = {}, assets = {}, keyOf = new Map(Object.entries(isRec(world?.assets) ? world.assets : {}).map(([k, a]) => [a?.id, k])), taken = new Set(keyOf.values());
+  const assets = {}, keyOf = new Map(Object.entries(isRec(world?.assets) ? world.assets : {}).map(([k, a]) => [a?.id, k])), taken = new Set(keyOf.values());
   const use = (k) => { if (own(packMaps, k) && !own(maps, k)) maps[k] = structuredClone(packMaps[k]); };
   for (const n of nodes.values()) { if (n.map !== undefined) use(n.map); for (const x of [n, ...(n.pins ?? [])]) (x.battle ?? []).forEach(use); }
   for (const r of routes) (r.wayside ?? []).forEach(use);
@@ -616,10 +654,10 @@ export function worldFile(state, world, files = {}, opts = {}) {
   };
   for (const n of nodes.values()) if (typeof n.image === 'string') n.image = picture(n.image, called(n));
   for (const m of Object.values(maps)) for (const l of m.levels ?? []) if (typeof l.image?.asset === 'string') l.image.asset = picture(l.image.asset, m.name ?? m.id);
-  if (problems.length) return { ok: false, problems };
+  if (problems.length) return { ok: false, problems, made };
   const name = ix.name ?? called(root);
   const r = loadWorld({ format: WORLD_FORMAT, v: 1, world: { id: ix.id ?? idFrom(name, (id) => ['constructor', 'prototype'].includes(id), 'world'), name, version: ix.version ?? 1, root: root.id }, nodes: [...nodes.values()], routes, tables: structuredClone((ix.tables ?? []).filter((t) => !theirs(t?.id))), maps, assets }, opts);
-  return r.ok ? { ...r, left } : r;
+  return r.ok ? { ...r, left, made } : { ...r, made };
 }
 
 // The sentence an index sent with `worldIndex` is refused with, or null. The server and the solo transport build it from
