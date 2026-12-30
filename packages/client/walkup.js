@@ -2,11 +2,12 @@
 // Pure: the page lends what it knows (the engine's own move options on this viewer's state, the engine's answer to the strike from a hex on a copy), and this module chooses the hex and says the words.
 // Nothing here decides a rule: a hex is offered only where the engine, asked on a copy with the hero standing there, would take the attack.
 import { nameList, provokeWords } from './hints.js';
+import { solidBetween } from './shared/walls.js';
 
 // Why the strike is refused from here: 'wall' (the engine says a wall is between), 'door' (it names a shut door between, #2355), 'far' (beyond the weapon's reach; `feet` is measured between the bodies, footprint to footprint), or 'other' (the engine's own reason, which a walk does not mend).
 export function whyNot({ why, feet, reach }) {
-  if (/\b(door|portcullis) between\b/i.test(String(why ?? ''))) return 'door';
-  if (/\bwall\b/i.test(String(why ?? ''))) return 'wall';       // the engine's own words come first: a Large foe whose body touches the hero is not "out of reach"
+  const solid = solidBetween(why);       // the engine's own words come first: a Large foe whose body touches the hero is not "out of reach"
+  if (solid) return solid;
   if (Number.isFinite(feet) && Number.isFinite(reach) && feet > reach) return 'far';
   return 'other';
 }

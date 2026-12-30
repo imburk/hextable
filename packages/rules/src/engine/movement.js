@@ -1375,7 +1375,7 @@ export const handlers = {
       trained || steed || fail(`${m.name} isn't trained to accept a rider: the DM may let ${e.name} ride it.`);
     }
     apart(s, e, m) <= 1 || fail(`${m.name} must be within 5 ft of ${e.name}.`);
-    unblocked(s, e, m) || fail(wallWords(s, e, m));
+    unblocked(s, e, m) || fail(wallWords(s, e, m, m.name, ctx));
     const fighting = inFight(s, e.id);
     fighting === inFight(s, m.id) || fail(fighting ? `${m.name} is outside the battle.` : `${m.name} is in the battle and ${e.name} is not.`);
     if (fighting) {

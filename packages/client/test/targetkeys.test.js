@@ -1,9 +1,19 @@
 // A turn by keys (#1839, docs/specs/keyboard.md): the order V and C go through the lit creatures, the mark and when it goes, and the words the hint bar says of it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { orderTargets, stepMark, keepMark, markWords, aimKey } from '../targetkeys.js';
 import { PRESETS, ACTIONS, actionOf } from '../keys.js';
 import { HEX, SQUARE } from '../../rules/src/grid.js';
+import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { after } from 'node:test';
+// #2355: the module asks the rules which refusals are for something solid between, so it is read beside them, as the page lays them (`./shared`).
+const laid = mkdtempSync(join(tmpdir(), 'targetkeys-'));
+cpSync(new URL('../../rules/src', import.meta.url), join(laid, 'shared'), { recursive: true });
+cpSync(new URL('..', import.meta.url), laid, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
+after(() => rmSync(laid, { recursive: true, force: true }));
+const { orderTargets, stepMark, keepMark, markWords, aimKey } = await import(pathToFileURL(join(laid, 'targetkeys.js')));
 
 const at = (m) => (id) => m[id] ?? null;
 

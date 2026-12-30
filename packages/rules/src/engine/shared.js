@@ -226,12 +226,15 @@ export function clear(s, a, b) { return inSight(s.map, a, b); }
 // Between two creatures: is any part of one in the clear from any part of the other?
 export function unblocked(s, a, b) { return coverOf(s, a, b) !== 'total'; }
 // #2355: what is named between them is a door the party knows of, in the state the party knows it (a refusal for how it really stands would tell what it has not seen), else a wall.
+// A player's own view (no `rng`: view-fields.js withholds it), which the page tries an action on first, holds only the doors its party knows of, each in the state the party knows: being there is being known.
 const knownState = (s) => (o) => {
+  if (s.rng === undefined) return o.state;
   if (sightRule(s) === 'rooms') return objectHexes(o, gridOf(s.map)).some((h) => { const id = levelOfSide(s.map, o, h); return !!id && tileSent(s, id, h); }) ? o.state : undefined;
   return objectKnown(s, o) ? (partyView(s).objects.has(o.id) ? o.state : memoryOf(s.map).objects[o.id]) : undefined;
 };
-export const wallWords = (s, e, t, name = t.name) => barredWords(s.map, e, t, e.name, name, knownState(s));
-export const walled = (s, e, t) => unblocked(s, e, t) || fail(wallWords(s, e, t));
+// The DM (`ctx`, where the refusal's caller has it) is told of any door, as the action panel tells it; a refusal goes to its sender alone.
+export const wallWords = (s, e, t, name = t.name, ctx = null) => barredWords(s.map, e, t, e.name, name, ctx?.role === 'dm' ? undefined : knownState(s));
+export const walled = (s, e, t, ctx = null) => unblocked(s, e, t) || fail(wallWords(s, e, t, t.name, ctx));
 
 // Dying: at 0 Hit Points, not dead and not Stable, so still rolling Death Saving Throws.
 export const dying = (e) => !e.dead && e.hp <= 0 && !e.cond?.stable;

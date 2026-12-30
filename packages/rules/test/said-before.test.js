@@ -8,7 +8,9 @@ import * as H from "../src/hex.js";
 import { newMap } from "../src/map.js";
 import { newGame } from "../src/scenario.js";
 import { derive } from "../src/derive.js";
-import { viewEvents } from "../src/view.js";
+import { view, viewEvents } from "../src/view.js";
+import { noteManual } from "../src/todo.js";
+import { failedTheSpell } from "../src/engine/casting.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -69,4 +71,39 @@ test("Slow's card names who failed the save, and players are sent nothing of the
   assert.deepEqual(card.caught, failed);
   for (const id of failed) assert.ok(card.ids.includes(id), "and the card's tools reach them");
   assert.ok(!viewEvents(r.events, s, PAT).some((e) => e.type === "manual" || "caught" in e));
+});
+
+// The page tries an action on the player's own view first (app.js `dry`): it must say what the table says.
+const DOORS = [["a shut door", { def: "door-wooden", state: "closed" }, (a, b) => `There is a closed wooden door between ${a} and ${b}. It can be opened.`],
+  ["a locked door", { def: "door-wooden", state: "locked" }, (a, b) => `There is a locked wooden door between ${a} and ${b}.`],
+  ["a secret door found", { def: "secret-door", state: "closed" }, (a, b) => `There is a closed secret door between ${a} and ${b}. It can be opened.`],
+  ["a secret door not found", { def: "secret-door", state: "secret" }, (a, b) => `There is a wall between ${a} and ${b}.`]];
+for (const sight of ["rooms", "los", "light"]) {
+  test(`the player's own view says of a door what the table says (${sight})`, () => {
+    for (const [what, door, words] of DOORS) {
+      const s = scene(door, { sight }), [a, b] = names(s), mine = { ...structuredClone(view(s, PAT)), timeline: [] };
+      assert.equal(mine.rng, undefined, "a player's view holds no dice");
+      assert.equal(refusal(mine), words(a, b), `${what}, on the view`);
+      assert.equal(refusal(s), words(a, b), `${what}, at the table`);
+    }
+  });
+}
+test("the DM is told of a door the party does not know of; the player is told of a wall", () => {
+  const s = scene({ def: "door-wooden", state: "closed" }), [a, b] = names(s);
+  s.map.regions.push({ id: "all", name: "Dark", level: "ground", hexes: CELLS.map(H.col), revealed: false });
+  assert.equal(refusal(s), `There is a wall between ${a} and ${b}.`);
+  assert.equal(refusal(s, DM), `There is a closed wooden door between ${a} and ${b}. It can be opened.`);
+});
+test("who a spell caught: not a caster's own ward save, another's save, or a Concentration save", () => {
+  const e = { id: "w" }, save = (id, more) => ({ type: "save", id, success: false, by: "w", ...more });
+  const events = [save("w", { against: "Sanctuary", by: "priest" }), { type: "concentration", id: "w", success: false }, save("g", {}), save("h", { success: true }), save("x", { by: "circle" })];
+  assert.deepEqual(failedTheSpell(events, e, [{ id: "w" }, { id: "g" }, { id: "h" }, { id: "x" }]), ["g"]);
+});
+test("a card made again grows the creatures its tools reach with those caught", () => {
+  const s = newGame(4), ev = (caught) => ({ type: "manual", actor: "wizard", name: "Slow", text: "The DM does the rest.", partial: true, caught });
+  noteManual(s, ev(["fighter"]));
+  noteManual(s, ev(["rogue"]));
+  assert.equal(s.todo.cards.length, 1);
+  assert.deepEqual(s.todo.cards[0].caught, ["fighter", "rogue"]);
+  assert.deepEqual(s.todo.cards[0].ids.filter((id) => id !== "wizard"), ["fighter", "rogue"]);
 });

@@ -528,7 +528,7 @@ const base = {
     !t.dead || fail(`${t.name} is already dead.`);
     e.id !== t.id || fail("A creature can't attack itself.");
     checkRange(s, e, t, atk);
-    walled(s, e, t);
+    walled(s, e, t, ctx);
     { const why = rangedBarred(s, e, t, atk); if (why) fail(why); }          // Storm of Vengeance: no ranged weapon attack into, out of or within the cloud (before anything is spent)
     if (atk.type === 'melee') { const why = shellRefusal(s, e, t, atk.reach); if (why) fail(why); }          // Antilife Shell: no reaching through it
     const option = optionOf(s, e, t, atk, a, held);

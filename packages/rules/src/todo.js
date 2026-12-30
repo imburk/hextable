@@ -98,7 +98,7 @@ export function noteManual(s, ev) {
   const i = t.cards.findIndex((c) => c.kind === 'manual' && c.actor === actor && c.name === name && c.text === text);
   if (i >= 0) {                                      // made again: it counts, and comes up as new (a new number, the clock now), so the DM sees it
     const [same] = t.cards.splice(i, 1);
-    t.cards.push({ ...same, up: ++t.n, t: Number.isFinite(s.clock) ? s.clock : 0, count: (same.count ?? 1) + 1, ...(caught.length ? { caught: [...new Set([...(same.caught ?? []), ...caught])] } : {}), ...placeOf(ev) });
+    t.cards.push({ ...same, up: ++t.n, t: Number.isFinite(s.clock) ? s.clock : 0, count: (same.count ?? 1) + 1, ...(caught.length ? { caught: [...new Set([...(same.caught ?? []), ...caught])], ids: [...new Set([...(same.ids ?? []), ...caught])] } : {}), ...placeOf(ev) });
     return;
   }
   const n = ++t.n;

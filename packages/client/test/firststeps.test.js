@@ -97,7 +97,11 @@ test('the page draws the line in the hint bar, solo only, with a button to hide 
 });
 
 // ---------- item 5 ----------
-const { askStamp, askStands } = await import('../armedtap.js');
+// #2355: armedtap.js reads the rules as ./shared, so it is read from a laid-out copy, as the tray below is.
+const asked = mkdtempSync(join(tmpdir(), 'firststeps-ask-'));
+cpSync(new URL('../../rules/src', import.meta.url), join(asked, 'shared'), { recursive: true }); cpSync(new URL('..', import.meta.url), asked, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
+after(() => rmSync(asked, { recursive: true, force: true }));
+const { askStamp, askStands } = await import(pathToFileURL(join(asked, 'armedtap.js')));
 const duel = () => ({ encounter: { id: 1, round: 1, turn: 0, budget: { action: true, move: 30 } }, entities: { pip: { id: 'pip', hp: 8, pos: { q: 0, r: 0, z: 0 } }, sk: { id: 'sk', hp: 13, pos: { q: 3, r: 0, z: 0 } } } });
 test('"tap again to attack" stands however long the player reads, and falls when what it was about changes', () => {
   const S = duel(), ask = { id: 'pip', foe: 'sk', stamp: askStamp(S, 'pip', 'sk'), at: Date.now() - 20000 };

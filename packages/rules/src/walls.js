@@ -72,6 +72,11 @@ export function barredWords(map, from, to, a, b, stateOf) {
   const door = shutDoorBetween(map, from, to, stateOf);
   return door ? `There is ${door.what} between ${a} and ${b}.${door.opens ? ' It can be opened.' : ''}` : `There is a wall between ${a} and ${b}.`;
 }
+// Is a refusal one for something solid between? 'door' for a shut door `barredWords` named, 'wall' for a wall, else null. The one test the page asks (what a tap arms, the walk offered, the words of V).
+export function solidBetween(why) {
+  const s = String(why ?? '');
+  return /\bThere is an? (?!wall\b)[^.]*? between /i.test(s) ? 'door' : /\bwall\b/i.test(s) ? 'wall' : null;
+}
 
 // Shortest distance in feet from a point to a segment.
 export function distToSegment(p, [a, b]) {
