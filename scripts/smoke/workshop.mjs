@@ -28,6 +28,7 @@ async function workshop(browser, url, label, opts) {
         await wait(page, () => window.hextable.state.map.walls.length > 0);
         await page.keyboard.press('m');
         const m = await map(page);
+        if (await page.evaluate(() => Object.keys(window.hextable.state.entities).length)) throw new Error('somebody already stands on the new map');       // #2316
         if (m.grid !== 'square' || m.menu || await shown(page, '#drawer')) throw new Error(`workshop: ${JSON.stringify(m)}, or M opened the menu`);
       });
       await run.do('the walls survive a reload and Continue, and the solo save is as it was', async () => {

@@ -1403,6 +1403,7 @@ function onUpdate(state, events, fresh) {
   settingsSeen = { ...state.settings };
   S = state; stamp++; dryCache.clear();
   if (first) copyAsked.clear();
+  hearCopies(events, first);
   { const said = copyAnswers(copyAsked, state, events, (e) => !T.solo && !isDM() && mine(e)); if (said.length) setTimeout(() => toast(said.join(' '), true, 6000), 0); }       // #2299: the DM's answer to a copy this player asked for
   if (diceSay) LV.add({ type: 'settingSaid' }, [diceSay, 'head', 'explore'], S.clock);       // outside dice turned on or off: every seat's log says it
   if (events?.length) rollTaken = !first && !isDM() && DI.up() && events.some((e) => e.type === 'undone');
@@ -3096,8 +3097,15 @@ function raiseChips() {
   const held = () => { const c = $('chips'), f = document.activeElement; return (matchMedia('(hover: hover)').matches && c.matches(':hover')) || (c.contains(f) && f.matches(':focus-visible')); };
   chipTimer = setTimeout(function tick() { if (held()) { chipTimer = setTimeout(tick, 1500); return; } chipsShow(false); }, 8000);
 }
+// #2316: the engine labels every `respell` step "changed their spells"; where the last one was a copy (asked, refused, taken back or made), Undo says it in the event's words.
+const copySaid = new Map();       // character's name -> those words
+function hearCopies(events, first) {
+  if (first || events?.some((ev) => ev.type === 'undone' || ev.type === 'rewound')) copySaid.clear();       // an older step is on top again: its own label
+  for (const ev of events ?? []) if (ev.type === 'respell') { if (ev.after === 'copy' && ev.text) copySaid.set(ev.name, ev.text); else copySaid.delete(ev.name); }
+}
+const undoLabels = (list = []) => { const name = /^(.*) changed their spells$/.exec(list[0] ?? '')?.[1], said = copySaid.get(name); return said ? [said, ...list.slice(1)] : list; };
 function showUndo() {
-  const { undo = [], redo = [] } = T?.undoInfo ?? {}, dm = isDM();
+  const info = T?.undoInfo ?? {}, undo = undoLabels(info.undo), redo = undoLabels(info.redo), dm = isDM();
   for (const [id, list, verb] of [['btn-undo', undo, 'Undo'], ['btn-redo', redo, 'Redo'], ['ed-undo', undo, 'Undo'], ['dm-undo', undo, 'Undo'], ['dm-redo', redo, 'Redo'], ['dmo-undo', undo, 'Undo']]) {
     const b = $(id);
     b.disabled = !dm || !list.length;
@@ -3112,7 +3120,7 @@ function showUndo() {
   if (!dm) chipsShow(false);
 }
 for (const [id, key] of [['btn-undo', 'undo'], ['btn-redo', 'redo'], ['dm-undo', 'undo'], ['dm-redo', 'redo'], ['dmo-undo', 'undo']]) { const b = $(id), slot = b.querySelector('.sym-slot'); (slot ?? b).innerHTML = symbol(key); }
-wireUndo($('btn-undo'), 'Undo', () => T?.undoInfo?.undo); wireUndo($('btn-redo'), 'Redo', () => T?.undoInfo?.redo);
+wireUndo($('btn-undo'), 'Undo', () => undoLabels(T?.undoInfo?.undo)); wireUndo($('btn-redo'), 'Redo', () => undoLabels(T?.undoInfo?.redo));
 const undo = () => isDM() && T.undo?.(), redo = () => isDM() && T.redo?.();
 $('btn-undo').onclick = undo; $('btn-redo').onclick = redo; $('ed-undo').onclick = undo; $('dm-undo').onclick = undo; $('dm-redo').onclick = redo; $('dmo-undo').onclick = undo;
 
@@ -4994,7 +5002,7 @@ async function workshop(map = null) {
     soloClaim = { ...got, key: WORKSHOP_KEY };
   }
   if (map) forgetSolo(WORKSHOP_KEY);
-  $('lobby').hidden = true; start(localTransport({ saveKey: WORKSHOP_KEY, grid: map?.grid }), map && { type: 'loadMap', map });
+  $('lobby').hidden = true; start(localTransport({ saveKey: WORKSHOP_KEY, grid: map?.grid, heroless: true }), map && { type: 'loadMap', map });
 }
 function leaveWorkshop() {
   T?.flushSaves?.(); reallyLeave(); $('lobby-msg').textContent = '';
