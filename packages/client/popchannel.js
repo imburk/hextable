@@ -10,14 +10,17 @@
 // by the browser and its message handlers are not.
 // A main window that was closed and opened again has a new channel id (#2317). On one channel every window of this origin shares, a pop-out that lost its owner asks
 // for its seat (`seek { seat }`), and a main window in that seat says where it is (`here { seat, id }`), also as soon as it first has the seat. The pop-out moves
-// there only when it has lost its owner and the seat is the one it was showing, so a player's window is never handed the DM's view.
+// there only when it has lost its owner and the seat is the one it was showing, so a player's window is never handed the DM's view. A solo seat also names the save's game
+// (`you.save`, #2354): a window playing another one is not followed, and the pop-out says its table is gone while it goes on asking; a window that only looks has no seat.
 export const PROTOCOL = 1;
 export const PANELS = ['turns', 'log', 'dice', 'character'];       // `character` is the sheet
 export const LIMITS = { bytes: 6 * 1024, action: 4 * 1024, perSecond: 20, pops: 16, ping: 3000, silence: 10000, expire: 15000, answer: 20000 };
 export const channelName = (id) => `hextable.pop.${id}`;
 export const SEATS = 'hextable.pop.seats';
-// Who a view is for: a table's `userId` is random for each seat and kept by Rejoin; solo's is always the same.
-export const seatOf = (you) => (typeof you?.userId === 'string' && you.userId ? `${you.role}:${you.userId}` : null);
+// Who a view is for: a table's `userId` is random for each seat and kept by Rejoin; solo's is always the same, so its `save` tells one game from another (null: no seat).
+export const seatOf = (you) => (typeof you?.userId !== 'string' || !you.userId || you.save === null ? null : `${you.role}:${you.userId}${you.save ? `:${you.save}` : ''}`);
+// The same place in another game: two solo seats that differ only in the save.
+const otherSave = (a, b) => { const x = String(a).split(':'), y = String(b).split(':'); return x.length === 3 && y.length === 3 && x[0] === y[0] && x[1] === y[1] && x[2] !== y[2]; };
 export const isChannelId = (v) => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v);
 export const newId = (crypto = globalThis.crypto) => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 export const popHash = (id, panel) => `#popout=${id}&panel=${panel}`;
@@ -103,7 +106,7 @@ export function ownerEnd({ BC, id, now = Date.now, known, current, who = () => c
   };
 }
 
-// The pop-out's end. `on`: state(message), events(list), ui(message), log(model), throws(groups), past(groups), gone('closed' | 'gone' | 'silent'). The shell calls `tick()` every `LIMITS.ping`.
+// The pop-out's end. `on`: state(message), events(list), ui(message), log(model), throws(groups), past(groups), gone('closed' | 'gone' | 'silent' | 'other'). The shell calls `tick()` every `LIMITS.ping`.
 export function popEnd({ BC, id, pid, panel, now = Date.now, on }) {
   const seats = new BC(SEATS), waiting = new Map();
   let channel = null, at = null, seat = null;       // the owner's channel, its id, and whose view is shown
@@ -133,9 +136,10 @@ export function popEnd({ BC, id, pid, panel, now = Date.now, on }) {
     at = to; channel = new BC(channelName(to)); channel.onmessage = hear;
   };
   // Only a window that lost its owner moves, and only to its own seat. One that was left for good ('gone') stays so.
-  const lost = () => !!seat && (gone === 'closed' || gone === 'silent');
+  const lost = () => !!seat && (gone === 'closed' || gone === 'silent' || gone === 'other');
   seats.onmessage = ({ data: m }) => {
-    if (!lost() || !plain(m) || m.v !== PROTOCOL || m.type !== 'here' || m.seat !== seat || !isChannelId(m.id)) return;
+    if (!lost() || !plain(m) || m.v !== PROTOCOL || m.type !== 'here' || !isChannelId(m.id)) return;
+    if (m.seat !== seat) { if (gone !== 'other' && otherSave(m.seat, seat)) lose('other'); return; }
     if (m.id !== at) listen(m.id);
     hello();
   };

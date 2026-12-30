@@ -199,3 +199,21 @@ test('a pop-out of a table left for good is not woken', () => {
   pop.end.tick();
   assert.equal(again.has('turns'), false);
 });
+
+// #2354 (DEBT T532): solo has one seat name, so the view also says which save it is; a window that only looks says none.
+const SOLO = (save) => ({ role: 'dm', userId: 'local', name: 'You', save });
+test('a solo pop-out left behind follows the save it was showing, not a copy, a new game or a window that only looks', () => {
+  const win = dying(), o = owner(win);
+  o.open('turns'); o.update(SOLO('one'), newGame(5), []);
+  const pop = popFor(win, win.opened[0][0]);
+  win.gone();
+  const looking = owner(fakeWin(win.bus)); looking.update(SOLO(null), newGame(6), [], true); pop.end.tick();
+  assert.equal(looking.has('turns'), false, 'a read-only window');
+  const other = owner(fakeWin(win.bus)); other.update(SOLO('two'), newGame(6), [], true); pop.end.tick();
+  assert.equal(other.has('turns'), false, 'another save');
+  assert.equal(pop.seen.state.length, 1);
+  assert.equal(pop.seen.gone.at(-1), 'other', 'it says its table is gone');
+  const back = owner(fakeWin(win.bus)); back.update(SOLO('one'), newGame(5), [], true);
+  assert.equal(back.has('turns'), true, 'its own save opened again wakes it');
+  assert.equal(pop.seen.state.length, 2);
+});
