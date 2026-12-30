@@ -1637,7 +1637,7 @@ export class ThreeRenderer {
     this.#buildShell();
   }
   // #2351: whether something solid of the map hides the selected hero (judged again as the view, he or the map changes, about ten times a second), and the opening eased in and out as that says.
-  // It opens when two of five points of him are hidden and closes when fewer than two have been for 0.6 s, so it does not flicker at a wall's edge, nor stay open over one corner clipped by a wall.
+  // It opens when two of six points of him are hidden and closes when fewer than two have been for 0.6 s, so it does not flicker at a wall's edge, nor stay open over one corner clipped by a wall.
   #openStep(C, dt) {
     const p = this.peek, s = this.state, id = this.hl.selected, e = s.entities[id], a = this.actors.get(id);
     let o = null;
@@ -1649,7 +1649,7 @@ export class ThreeRenderer {
       if (key !== p.key && this.now - p.at >= 0.09) {
         p.key = key; p.at = this.now; p.steps = openSteps(s.map, e.pos);
         const lx = x - C.eye[0], lz = z - C.eye[2], ll = Math.hypot(lx, lz) || 1, sx = (-lz / ll) * 0.35 * k, sz = (lx / ll) * 0.35 * k;
-        const samples = [[x, y + 0.3, z], o.to, [x, y + 1.6 * k, z], [x + sx, o.to[1], z + sz], [x - sx, o.to[1], z - sz]];
+        const up = (h) => y + h * k, samples = [[x, up(0.3), z], [x, up(0.65), z], [x, up(1), z], [x, up(1.5), z], [x + sx, up(0.65), z + sz], [x - sx, up(0.65), z - sz]];       // mostly low: a hero is covered from the feet up
         const soups = [...drawn.map((pc) => ({ arr: pc.geom?.attributes.position.data.array, n: pc.n })), ...this.picMeshes.map((m) => ({ arr: m.geometry.attributes.position.array, n: 6, stride: 3 }))];
         const n = hiddenCount({ ...o, steps: p.steps }, samples, soups);
         p.n = n;
