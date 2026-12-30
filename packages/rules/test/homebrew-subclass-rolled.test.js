@@ -163,7 +163,8 @@ test("derive: the record's action carries `after` and the value as data, the cla
   using(ON, () => assert.equal(json(derive({ ...bard(), subclass: "lore", skills: ["performance", "persuasion", "insight", "history", "arcana", "deception"] }).record), json(plain)));
   for (const c of Object.values(CONTENT.classes)) for (const f of [...c.features, ...(c.subclass?.features ?? [])]) {
     assert.ok(!["weaponHit"].includes(f.grants?.action?.after), `${c.id}/${f.id}`);
-    assert.ok(!json(f.grants ?? {}).includes('"rolled"'), `${c.id}/${f.id}`);
+    // The key, not the string: Cutting Words' reaction is `on: "rolled"` (#2347), which is not the `{ rolled: true }` value.
+    assert.ok(!json(f.grants ?? {}).includes('"rolled":'), `${c.id}/${f.id}`);
   }
 });
 
