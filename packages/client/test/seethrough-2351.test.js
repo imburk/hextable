@@ -15,13 +15,15 @@ const load = (f) => import(pathToFileURL(join(tmp, f)).href);
 const B = await load('three-build.js'), { newMap } = await load('shared/map.js'), { gridOf } = await load('shared/grid.js');
 
 // The eye up and to the south, the hero at the origin with his chest 0.9 over his feet.
-const O = { eye: [0, 11, 10], to: [0, 0.9, 0], r: 5, foot: 0, steps: [] };
+const O = { eye: [0, 11, 10], to: [0, 0.9, 0], r: 3, foot: 0, steps: [] };
 const on = (k, side = 0, o = O) => [o.eye[0] + (o.to[0] - o.eye[0]) * k + side, o.eye[1] + (o.to[1] - o.eye[1]) * k, o.eye[2] + (o.to[2] - o.eye[2]) * k];
 
-test('what is between the eye and him, inside the tube, is opened; nothing as far as he is, nothing outside, nothing with the radius 0', () => {
+test('what is between the eye and him, inside the cone, is opened; nothing as far as he is, nothing outside, nothing with the radius 0', () => {
   assert.equal(B.openedAt(O, ...on(0.6)), true);
-  assert.equal(B.openedAt(O, ...on(0.6, 4.9)), true);
-  assert.equal(B.openedAt(O, ...on(0.6, 5.1)), false, 'outside the tube');
+  for (const k of [0.2, 0.6, 0.9]) {                                             // `r` wide at him, narrower in proportion toward the eye: one size on the screen
+    assert.equal(B.openedAt(O, ...on(k, 3 * k - 0.05)), true, `inside at ${k}`);
+    assert.equal(B.openedAt(O, ...on(k, 3 * k + 0.05)), false, `outside at ${k}`);
+  }
   assert.equal(B.openedAt(O, ...on(1)), false, 'where he is');
   assert.equal(B.openedAt(O, ...on(1.3)), false, 'beyond him');
   assert.equal(B.openedAt({ ...O, r: 0 }, ...on(0.6)), false);
@@ -39,6 +41,7 @@ test('the ground at or below his feet is never opened, however near the eye', ()
 test('a step up from him stays drawn, but for the small window where it is over him', () => {
   const [x, y, z] = on(0.75), stair = { ...O, steps: [{ x, y: y + 0.05, z }] };
   assert.equal(B.openedAt(stair, x, y, z), true, 'on the line itself: the window');
+  assert.equal(B.openedAt(stair, x + B.OPEN.window * 0.75 + 0.05, y, z), false, 'the window narrows toward the eye too');
   assert.equal(B.openedAt(stair, x + 0.9, y, z), false, 'the rest of the tread stays, and can be tapped');
   assert.equal(B.openedAt(O, x + 0.9, y, z), true, 'where it is no step, it is opened');
   assert.equal(B.openedAt(stair, x + 0.9, y + 0.5, z), true, 'what stands above the tread is no part of it');
@@ -71,6 +74,6 @@ test('a tap passes through exactly what is opened, and the hero is hidden only b
 
 test('the shader reads the same numbers as the tap', () => {
   const g = B.OPEN_GLSL;
-  for (const v of [B.OPEN.window, B.OPEN.near, B.OPEN.lift, B.OPEN.step * B.OPEN.step]) assert.ok(g.includes(String(v)), `${v} in the shader`);
+  for (const v of [B.OPEN.window, B.OPEN.near, B.OPEN.lift, B.OPEN.step * B.OPEN.step, B.OPEN.band]) assert.ok(g.includes(String(v)), `${v} in the shader`);
   assert.ok(g.includes(`uOpenStep[${B.OPEN.steps}]`));
 });

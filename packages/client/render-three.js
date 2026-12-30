@@ -384,7 +384,7 @@ export class ThreeRenderer {
     this.u = { light: V3(...SUN), grade: V3(1, 1, 1), flat: V3(1, 1, 1), fill: V3(0, 0, 0), noFill: V3(0, 0, 0), sky: V3(0, 0, 0), fog: { value: new THREE.Vector2(60, 34) } };
     this.u.pt = { uPts: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) }, uPf: { value: new THREE.Vector4(0, 0, 0, 0) }, uTorch: V3(...WARM) };       // the real lights (S8b): four points, how strong each is, their one colour
     this.u.open = { uOpenTo: { value: new THREE.Vector4(0, 0, 0, 0) }, uOpenEye: { value: new THREE.Vector4(0, 0, 0, 0) }, uOpenStep: { value: Array.from({ length: OPEN.steps }, () => new THREE.Vector3(0, -1e6, 0)) } };       // #2351: the see-through opening
-    this.peek = { r: 0, want: false, key: '', at: 0, since: 0, o: null };       // #2351: its radius now, whether the hero is hidden, what that was last judged from, and the opening as drawn
+    this.peek = { r: 0, want: false, key: '', n: 0, at: 0, seen: 0, o: null };       // #2351: its radius now, whether the hero is hidden, what that was last judged from, and the opening as drawn
     this.lit = new Set(); this.lit.on = false;       // the materials that take them, and whether their program has LIGHTS defined now
     this.u.sh = { uSMap: { value: null }, uSVP: { value: new THREE.Matrix4() }, uSP: { value: new THREE.Vector4(0.02, 0.85, 0.01, 4) } };       // what the floors read the shadow map through
     this.receivers = new Set(); this.sh = { on: false, size: 0, rt: null, cam: null, mat: null, key: '', calls: 0, passes: 0 }; this.bounds = { x0: -10, x1: 10, z0: -10, z1: 10, y0: 0, y1: 4 };
@@ -1637,7 +1637,7 @@ export class ThreeRenderer {
     this.#buildShell();
   }
   // #2351: whether something solid of the map hides the selected hero (judged again as the view, he or the map changes, about ten times a second), and the opening eased in and out as that says.
-  // It opens when two of five points of him are hidden and closes only when none is (and no sooner than 0.3 s after it opened), so it does not flicker at a wall's edge.
+  // It opens when two of five points of him are hidden and closes when fewer than two have been for 0.6 s, so it does not flicker at a wall's edge, nor stay open over one corner clipped by a wall.
   #openStep(C, dt) {
     const p = this.peek, s = this.state, id = this.hl.selected, e = s.entities[id], a = this.actors.get(id);
     let o = null;
@@ -1652,12 +1652,11 @@ export class ThreeRenderer {
         const samples = [[x, y + 0.3, z], o.to, [x, y + 1.6 * k, z], [x + sx, o.to[1], z + sz], [x - sx, o.to[1], z - sz]];
         const soups = [...drawn.map((pc) => ({ arr: pc.geom?.attributes.position.data.array, n: pc.n })), ...this.picMeshes.map((m) => ({ arr: m.geometry.attributes.position.array, n: 6, stride: 3 }))];
         const n = hiddenCount({ ...o, steps: p.steps }, samples, soups);
-        const want = n >= 2 || (p.want && (n > 0 || this.now - p.since < 0.3));
-        if (want && !p.want) p.since = this.now;
-        p.want = want;
+        p.n = n;
       }
       o.steps = p.steps ?? [];
-    } else { p.want = false; p.key = ''; }
+      if (p.n >= 2) { p.want = true; p.seen = this.now; } else if (p.want && this.now - p.seen >= 0.6) p.want = false;
+    } else { p.want = false; p.key = ''; p.n = 0; }
     const target = p.want ? OPEN.r : 0, was = p.r;
     p.r = this.reduced || !o ? target : p.r < target ? Math.min(target, p.r + (OPEN.r * dt) / 0.2) : Math.max(target, p.r - (OPEN.r * dt) / 0.2);
     p.o = p.r > 0 && o ? { ...o, r: p.r } : null;
