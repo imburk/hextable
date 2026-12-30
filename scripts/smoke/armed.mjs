@@ -427,6 +427,28 @@ async function tapAgain(browser, url, label, opts) {
         await sleep(700);       // the menu has just closed: no guessed attack goes within half a second of it
         if ((await state(page, () => window.hextable.mode.kind)) !== 'move') throw new Error('something is armed');
       });
+      // #2339: what the engine will refuse is said on the first tap, and neither the hint nor its button offers it.
+      await run.do('with a wall between, the first tap says so and nothing asks to be tapped again', async () => {
+        await page.evaluate(async (f) => {
+          const h = window.hextable, S = h.state, G = (await import('./shared/grid.js')).gridOf(S.map), a = G.center(S.entities.fighter.pos), b = G.center(S.entities[f].pos);
+          const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], side = [(a[1] - b[1]) * 2, (b[0] - a[0]) * 2];
+          h.act({ type: 'mapEdit', ops: [{ op: 'wall', wall: { id: 'smoke-wall', level: S.map.levels[0].id, kind: 'wall', a: [mid[0] + side[0], mid[1] + side[1]], b: [mid[0] - side[0], mid[1] - side[1]] } }] });
+        }, foe);
+        await wait(page, () => window.hextable.state.map.walls.some((w) => w.id === 'smoke-wall') && !window.hextable.timeline.busy(), null, 20000);
+        await closePanels(page);
+        const n = await state(page, (S) => S.timeline.length);
+        await tapGuarded(page, touch, foe);
+        await sleep(700);
+        const say = await toastNow(), bar = await page.evaluate(() => (document.getElementById('hint').hidden ? '' : document.getElementById('hint').innerText));
+        if (!/There is a wall between/.test(say)) throw new Error(`the toast says "${say}"`);
+        if (/tap again|Tap .+:/i.test(bar)) throw new Error(`the hint bar still offers it: "${bar}"`);
+        if ((await attacks(n)) !== 0) throw new Error('the walled tap attacked');
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/phonejoin-wall-${touch ? 'phone' : 'wide'}.png` });
+        await page.evaluate(() => window.hextable.act({ type: 'mapEdit', ops: [{ op: 'unwall', id: 'smoke-wall' }] }));
+        await wait(page, () => !window.hextable.state.map.walls.some((w) => w.id === 'smoke-wall') && !window.hextable.timeline.busy(), null, 20000);
+        await closePanels(page);
+        await sleep(700);
+      });
       if (touch) {
         await run.do('a touch tap on the foe says "tap again to attack" and sends nothing', async () => {
           const n = await state(page, (S) => S.timeline.length);

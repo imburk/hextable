@@ -20,7 +20,7 @@ import { floatDelay } from './labels.js';       // #2084: numbers over one creat
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords, dmTurnWords, dmStrikeWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137, #2249
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
-import { tagTap, tagHit, meleeInstead, memoFor, askStamp, askStands, strikeWords, strikeAsked, strikePress } from './armedtap.js';       // #1897
+import { tagTap, tagHit, meleeInstead, openTap, firstHeroes, memoFor, askStamp, askStands, strikeWords, strikeAsked, strikePress } from './armedtap.js';       // #1897
 import { aimableIn, armedWords } from './objectuse.js';       // #1939
 import { newMemory as newLastSeen, see as lastSeen_ } from './lastseen.js';       // #1961
 import { sightHelp } from './sightwords.js';       // #1900
@@ -365,7 +365,7 @@ const TL = createTimeline({
     const shown = shownState(state);
     R.setState(shown, events, { land, spans, instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
     // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
-    if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) R.focus(partyFocus(shown), true);
+    if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) firstLook(shown);
     // #2268: on a phone, a monster's walk in its own turn ends with the monster in the middle of the free screen (`walkedFoe`).
     else if (innerWidth <= NARROW_PX && (!isDM() || followTurn()) && walkedFoe(shown, events)) bringIn(walkedFoe(shown, events));
     // #2253 (T484): the selected creature's walk is looked at where it ends, once the picture has it. Once, here: a view moved since is left alone. A turn's look that came after the walk stands.
@@ -576,7 +576,8 @@ function tapFoe(e, tapped, pointer, asked, button = false) {
     if (x) return act({ type: 'act', actor: e.id, action: x.id, target: tapped.id });
     return toast(`${tapped.name} is ${d} ft away. Move closer, or pick an action.`);
   }
-  { const pl = tapPlan(S, e, d, tapped);       // #1388, #2202: where an attack cantrip does more than the weapon: arm the cantrip, the strike one tap away in the hint bar
+  const open = openTap(tapPlan(S, e, d, tapped), (it, c) => tapNo(e, tapped, d, it, c));       // #2339: nothing is armed or asked that the engine will refuse
+  { const pl = open.plan;       // #1388, #2202: where an attack cantrip does more than the weapon: arm the cantrip, the strike one tap away in the hint bar
     if (pl.cantrip && pl.weapon) {
       toast(`${pl.cantrip.name} is ready. Tap the die to cast it, or tap ${pl.weapon.name} in the bar to strike.`, true, 4200);
       return setMode({ kind: 'spell', id: pl.cantrip.id, aim: null, keep: false, picked: [tapped.id], strike: { foe: tapped.id, attack: pl.weapon.id, name: pl.weapon.name } });
@@ -588,6 +589,8 @@ function tapFoe(e, tapped, pointer, asked, button = false) {
     // #1812 (item 7): nothing is armed, so the tap is a guess at what was meant. Not within half a second of the menu opening or closing (the tap that shut it may have been this one's twin); on a touch screen the
     // first tap says which attack at whom and the same foe tapped again within MOVE_ASK_MS sends it (a mouse, whose click is deliberate, sends at once).
     if (performance.now() - D.changedAt < DRAWER_QUIET_MS) return toast(TAP_WORDS.menuShut, true, 1200);       // #1820: said, not silent
+    const no = over?.walk || S.pending || S.prompt ? '' : dry({ type: 'attack', actor: e.id, target: tapped.id, attack: a });
+    if (no) { queueMicrotask(refresh); return toast(no, false, 4500); }       // #2339: said on the first tap, not after "tap again"
     if (over?.walk) { setMode({ kind: 'attack', id: over.id }); walkTap(e, tapped, null); return; }       // #2080: the melee attack armed, the walk lit: the tap again walks
     const touch = (pointer === 'touch' || pointer === 'pen') && !S.pending && !S.prompt, k = `foe:${tapped.id}`;       // while a question waits nothing is asked: the table answers that the question comes first
     if (touch) {
@@ -595,11 +598,12 @@ function tapFoe(e, tapped, pointer, asked, button = false) {
         const say = `${e.attacks.find((x) => x.id === a)?.name ?? 'Attack'} at ${name(tapped.id)}: tap again to attack`;
         moveAsk = { id: e.id, k, a, foe: tapped.id, stamp: askStamp(S, e.id, tapped.id), at: Date.now(), say, button }; refresh(); return toast(say, true, 4500);
       }
-      liftAsk();
+      liftAsk(); queueMicrotask(refresh);       // #2339: answered: the bar stops asking, whatever the table says
     }
     return act({ type: 'attack', actor: e.id, target: tapped.id, attack: a });
   }
-  { const c = tapPlan(S, e, d, tapped).cantrip; if (c) return setMode({ kind: 'spell', id: c.id, aim: null, keep: false, picked: [tapped.id] }); }       // #1244: nothing in hand reaches but an attack cantrip does: the tap chooses the foe, the die casts
+  if (open.why && !open.plan.cantrip) return toast(open.why, false, 4500);       // #2339
+  { const c = open.plan.cantrip; if (c) return setMode({ kind: 'spell', id: c.id, aim: null, keep: false, picked: [tapped.id] }); }       // #1244: nothing in hand reaches but an attack cantrip does: the tap chooses the foe, the die casts
   return toast(`${tapped.name} is ${d} ft away. Move closer, or pick a spell.`);
 }
 // #2249: the DM's tap on a foe selects it (#1227), also on the turn of a hero no connected player plays, so the tap meant as an attack made none. The hint bar then says whose turn it is and offers that attack on a button:
@@ -631,7 +635,7 @@ let tapNow = null, tapOver = null, tapUi = false;       // the foe and attack ca
 let strikeAsk = null;      // #2332: the strike button's question (armedtap.js `strikePress`): any other tap, another aim or selection, or Esc puts it away
 // What the strike button would do now: beside an armed cantrip (`sk`), else beside the cantrip the tap hint names. { id, foe, attack, weapon } or null.
 function strikeWant(e, sk = liveStrike(e)) {
-  if (sk) return { id: e.id, foe: sk.foe, attack: sk.attack, weapon: sk.name };
+  if (sk) return !S.pending && !S.prompt && dry({ type: 'attack', actor: e.id, target: sk.foe, attack: sk.attack }) ? null : { id: e.id, foe: sk.foe, attack: sk.attack, weapon: sk.name };       // #2339: no button the engine would refuse
   return tapNow && e ? { id: e.id, foe: tapNow.foe, attack: tapNow.strike, weapon: tapNow.words } : null;
 }
 // A press on it: true where nothing is to be sent. A finger's first press only asks.
@@ -641,16 +645,28 @@ function strikeAsks(e) {
   if (!press.send) refresh();
   return !press.send;
 }
+// #2339: the engine's refusal of what a tap on `foe` would do, on a copy of the state this screen holds ('' if it would go through, or a question waits): a wall the viewer was not sent is not in it.
+function tapNo(e, foe, d, it, cantrip) {
+  if (S.pending || S.prompt) return '';
+  if (cantrip) return dry({ type: 'cast', actor: e.id, spell: it.id, target: foe.id });
+  const over = meleeOver(e, foe, d, it.id);       // #2080: a walk to a melee strike is its own offer
+  return over?.walk ? '' : dry({ type: 'attack', actor: e.id, target: foe.id, attack: over?.id ?? it.id });
+}
 function tapHint(e) {
   tapNow = null;
   if (!e || e.actions || !tapsFoes(e) || !up(e) || mode !== MOVE || T.readOnly || S.prompt || S.pending) return '';       // #2290: no tap hint while the table waits for an answer
-  let best = null;
+  const rows = [];
   for (const f of Object.values(S.entities)) {
     if (!tapsAt(e, f) || !ofThisFight(S, f.id)) continue;       // #2108: not a creature that stands apart from the fight
     const d = gap(S, e.pos, f.pos) * FT, said = tapPlan(S, e, d, f);
     const plan = said.weapon && reloadRefusal(S, e, e.attacks.find((a) => a.id === said.weapon.id)) ? { ...said, weapon: null } : said;      // an unloaded Sling is not promised (#2089)
     if (!plan.weapon && !plan.cantrip) continue;
-    if (!best || (f.id === tapOver && best.f.id !== tapOver) || (best.f.id !== tapOver && f.id !== tapOver && d < best.d)) best = { f, d, plan };
+    rows.push({ f, d, plan });
+  }
+  let best = null;       // #2339: the foe pointed at, else the nearest, that the engine would take an attack on
+  for (const r of rows.sort((a, b) => (b.f.id === tapOver) - (a.f.id === tapOver) || a.d - b.d)) {
+    const { plan } = openTap(r.plan, (it, c) => tapNo(e, r.f, r.d, it, c));
+    if (plan.weapon || plan.cantrip) { best = { ...r, plan }; break; }
   }
   if (!best) return '';
   const left = best.plan.weapon ? leftWords(S, e, best.plan.weapon.id) : '', more = left ? `${left}. ` : '';       // #2161
@@ -1319,8 +1335,15 @@ const saidOnce = (t) => (typeof t === 'string' ? t.replace(/\((-?\d+) ft\) \((\d
 // the first look waits, a frame at a time, until the figure is there and `focus` returns true (#1737). Gives up after about two seconds (a creature the viewer is not shown has none).
 function lookWhenDrawn(id, tries = 40) {
   if (!id || !S) return;
-  if (R.focus(id, true)) return;
+  if (firstLook(S)) return;
   if (tries > 0) setTimeout(() => lookWhenDrawn(id, tries - 1), 50);
+}
+// #2339: the first look at a map takes in the viewer's own heroes, else the party. A phone's far first view of a place comes in to them; the tilt and turn stay. false: no figure yet.
+function firstLook(st) {
+  const ids = firstHeroes(Object.values(st?.entities ?? {}), { own: !isDM() && !T.solo ? mine : null, first: selId });
+  if (!ids.length || !R.focus(ids[0], true, 'first')) return false;
+  if (ids.length > 1) R.frame(ids, clearMap(), { snap: true });
+  return true;
 }
 const partyFocus = (st) => (st?.entities[selId]?.pos ? selId : Object.values(st?.entities ?? {}).find((e) => e.side === 'party' && e.pos)?.id);
 // #1823: on a narrow screen the start of a turn the viewer plays shows the hero with the foes nearest it, not the hero alone with the foes half off the edge: the middle slides towards them and the camera
@@ -1395,7 +1418,7 @@ function beat(ev, ctx) {
   // A foe the party's caster holds by a Dominate spell (#1703): the prompt may come before the view marks it theirs (`commanded`), so it is said and the creature selected either way.
   if (ev.type === 'commandedTurn' && S.entities[ev.id] && (mine(S.entities[ev.id]) || !isDM())) { select(ev.id); R.focus(ev.id, false, true); toast(String(ev.text ?? 'Its turn is yours.'), true); }
   else if (['pocketed', 'recalled', 'mounted', 'dismounted'].includes(ev.type) && line && S.entities[ev.by ?? ev.id] && mine(S.entities[ev.by ?? ev.id])) toast(line[0], true);
-  if (ev.type === 'claimed' && S.entities[ev.id] && S.entities[ev.id].owner === T.you?.userId && !isDM()) { select(ev.id); R.focus(ev.id, true); }       // #1731: a player who takes a hero is shown it, never a bare dark map
+  if (ev.type === 'claimed' && S.entities[ev.id] && S.entities[ev.id].owner === T.you?.userId && !isDM()) { select(ev.id); firstLook(S) || R.focus(ev.id, true); }       // #1731: a player who takes a hero is shown it, never a bare dark map
   else if (ev.type === 'turn' && ev.id) { const opened = fightOpened === ev.id; fightOpened = null; if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc' && !placingStays(mode, S, selId)) select(ev.id); if (!isDM()) { if (!turnFrame(ev.id)) R.focus(ev.id, false, true); } else if (followTurn() && !opened && !turnFrame(ev.id)) R.focus(ev.id, reducedMotion(), true); }      // #1802: the DM's view follows a turn change unless the setting is off (Go to active and G always work); a player's is as before
   else if (ev.type === 'encounterStart' && isDM() && followTurn()) lookAtFight();
   else if (ev.type === 'map' || ev.type === 'begun') R.focus(partyFocus(S), true);     // a new place: look at the party
