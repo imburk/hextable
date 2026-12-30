@@ -486,7 +486,7 @@ export function litLook({ map, sight, entities, torch = WARM }) {
 // the pictures to draw ({ asset, x0, x1, z0, z1, y }).
 // `closed(col)` (B4): whether a column is one of a building nobody is in. The ceiling lifts away what is above the creature looked at, but a closed building
 // keeps its lid: the first floor of its column above the ceiling is drawn as a flat roof at that height, where its walls (risen to the floor above) end.
-export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, hasPicture = () => false, mist = null, closed = null, rock = null }) {
+export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, hasPicture = () => false, mist = null, closed = null, rock = null, steps = null }) {
   const G = gridOf(map), b = new Builder(G), sb = new Builder(), gb = new Builder(G), sh = th.shadow ?? { a: 0.4 };
   const hid = (levelId) => (map.levels.find((l) => l.id === levelId)?.z ?? 0) > ceiling;
   const caves = th.floors === 'rooms' && th.caves ? new Set(caveLevels(map)) : new Set();
@@ -511,6 +511,13 @@ export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, ha
   const lid = shade(th.wall ?? [0.44, 0.42, 0.4], 0.68);
   for (const h of allTiles(map)) {
     if (h.z > ceiling) {
+      if (steps?.has(`${h.level.id}:${cellCol(h)}`)) {       // #2331: a step on the way up, drawn by itself: a slab, nothing else of its level
+        const w = G.toWorld(h), y = surfY(h.z, h.tile), c = paintOf(h.level.id, cellCol(h), tileColour(h.tile, th.tiles[h.tile.t], th));
+        b.flatHex(w.x, w.z, y, 0, 0.86, [...c, 1]); b.flatHex(w.x, w.z, y, 0.86, 1, shade(c, th.rim));
+        const top = b.cellRing(w.x, w.z, 1, y), bot = b.cellRing(w.x, w.z, 1, y - SLAB);
+        for (let i = 0; i < top.length; i++) { const n = (i + 1) % top.length; b.quad(top[i], top[n], bot[n], bot[i], shade(c, th.side)); }
+        continue;
+      }
       if (closed?.(cellCol(h)) && surfaces(map, h).find((sf) => sf.z > ceiling)?.z === h.z) { const w = G.toWorld(h); b.flatHex(w.x, w.z, surfY(h.z, h.tile) - 0.05, 0, 1.0, lid); }
       continue;
     }
@@ -743,6 +750,7 @@ export function buildRock(b, G, map, rock) {
       for (const m of G.neighbors(cellParse(k))) { const mk = cellCol(m); if (!seen.has(mk) && floor(mk) !== null) { seen.add(mk); todo.push(mk); } }
     }
   }
+  for (const st of rock.steps ?? []) { const k = st.slice(st.indexOf(':') + 1); if (cells.has(k)) open.set(k, Math.min(lv.z, open.get(k) ?? Infinity)); }       // #2331: no rock over a step on the way up
   // Beside a floor sunk more than a step under the level (a stair, or the floor left open) the rock stands at that floor's height, or tilted it would be seen only from straight above: each cell takes the lowest of the floors nearest to it.
   const low = new Map();
   let front = new Map([...Object.entries(lv.tiles).map(([k, t]) => [k, (t.h ?? 0) < -5 ? lv.z + t.h : lv.z]), ...open]);
@@ -799,7 +807,8 @@ export function buildRock(b, G, map, rock) {
       if (l === 'clip') t = true;
       else { const [sx, sz] = sideAt(b.shape, l), next = cellCol(G.fromWorld(w.x + sx * 1.8, w.z + sz * 1.8)); t = lv.tiles[next] ?? (open.has(next) || null); }
       if (!t) continue;
-      const p = poly.pts[i], q = poly.pts[(i + 1) % poly.pts.length], lo = (t === true ? Math.min(y0, top) : Math.min(y0, top, surfY(lv.z, t))) - SLAB, hi = t === true ? top : Math.max(top, surfY(lv.z, t)), face = shade(c, 0.72 + 0.12 * jitter(h.q + i, h.r - i));
+      // #2331: the floor beside it is the tile's own height, not the level's: beside a sunk stair the face stood up to the level's height, over the creature on it.
+      const ty = t === true ? null : surfY(lv.z + (t.h ?? 0), t), p = poly.pts[i], q = poly.pts[(i + 1) % poly.pts.length], lo = (ty === null ? Math.min(y0, top) : Math.min(y0, top, ty)) - SLAB, hi = ty === null ? top : Math.max(top, ty), face = shade(c, 0.72 + 0.12 * jitter(h.q + i, h.r - i));
       b.quad([p[0], hi, p[1]], [q[0], hi, q[1]], [q[0], lo, q[1]], [p[0], lo, p[1]], face);
     }
   }

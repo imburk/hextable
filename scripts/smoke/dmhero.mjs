@@ -1,4 +1,4 @@
-import { scenario, wait, state, open, closeMenu, openTab, panelTab, waitShown, chipPick, spotsFor, passTo, calm, sleep } from './lib.mjs';
+import { scenario, wait, state, open, closeMenu, menuStill, openTab, panelTab, waitShown, chipPick, spotsFor, passTo, calm, sleep } from './lib.mjs';
 
 // ---------- the DM's screen and a hero a player plays (#1809) ----------
 // A hosted table, a DM window and a player window. Run twice, the DM at 1280x800 with a mouse and then on a phone (390x844, touch).
@@ -16,7 +16,10 @@ const turnsOf = async (page, touch, hero) => {
   await waitShown(page, '#tracker'); await calm(page);
   await page.evaluate(() => { const e = document.getElementById('tr-edit'); if (e && e.getClientRects().length && e.getAttribute('aria-pressed') !== 'true') e.click(); });
   await waitShown(page, SKIP(hero));
-  await page.locator(SKIP(hero)).scrollIntoViewIfNeeded();
+  // #2330: the list is rebuilt whenever a link report comes in (tracker.js render), so a locator's scrollIntoViewIfNeeded, which waits
+  // some frames for the button to hold still, can find it gone. Wait for the menu to stop sliding, then find and scroll in one turn of the page.
+  await menuStill(page);
+  await page.evaluate((sel) => document.querySelector(sel).scrollIntoView({ block: 'nearest', inline: 'nearest' }), SKIP(hero));
 };
 const press = (page, touch, sel) => (touch ? page.locator(sel).tap() : page.locator(sel).click());
 const places = (page) => page.evaluate(() => JSON.stringify(Object.values(window.hextable.state.entities).filter((e) => e.kind === 'pc').map((e) => [e.id, e.pos.q, e.pos.r])));

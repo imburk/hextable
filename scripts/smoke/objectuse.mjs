@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closeMenu, panelTab, openTab, waitShown, chipPick } from './lib.mjs';
+import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closeMenu, panelTab, openTab, waitShown, chipPick, viewStill } from './lib.mjs';
 
 // ---------- using a map object from a distance (issue #1918) ----------
 // A lever three hexes from the fighter, free roaming. One tap on it shows a card with "Pull"; one tap on that walks the hero to the nearest cell from which the engine lets it pull, and pulls: two taps in all
@@ -201,7 +201,109 @@ async function hosted(browser, url, label, dmOpts, plOpts) {
   });
 }
 
+// ---------- phone taps (issue #2332) ----------
+// A door at the head of a three-step stair: a tap on the middle of the top step walks there (before: the door's card, the door being within 40 px of the finger); a tap on the door as drawn still opens the card.
+// Then the hint bar's strike button: its words name the foe; a finger's first press asks ("Tap again: ..."), Cancel drops the question, the second press attacks; a mouse's one click attacks.
+async function phoneTaps(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage(); run.watch(page);
+      const shot = (n) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-phonetaps-${n}.png` }) : null);
+      let at;
+      await run.do('a stair up from the fighter to a shut door: the top step is walked to with one tap, and the door still opens its card', async () => {
+        await open(page, url); await playSolo(page);
+        await closeMenu(page);
+        at = await page.evaluate(async () => {
+          const { gridOf } = await import('./shared/grid.js'), h = window.hextable, s = h.state, e = s.entities.fighter, G = gridOf(s.map), lv = s.map.levels[0], P = e.pos;
+          const dir = (dq, dr) => G.DIRS.findIndex(([a, b]) => a === dq && b === dr);
+          const B = { q: P.q + 3, r: P.r - 1 }, A = { q: B.q, r: B.r - 1 };       // to the fighter's side, so that no figure is drawn over it: a step 5 ft down, and north of it the door's own cell
+          const ops = G.range(B, 2).filter((c) => lv.tiles[`${c.q},${c.r}`]).map((c) => ({ op: 'tile', level: lv.id, at: c, tile: { t: 'grass' } }));
+          for (const c of G.range(B, 1).filter((x) => x.r >= B.r && lv.tiles[`${x.q},${x.r}`])) ops.push({ op: 'tile', level: lv.id, at: c, tile: { t: 'stone', h: -5 } });       // the step and the floor before it, so that no rim hides it
+          ops.push({ op: 'tile', level: lv.id, at: A, tile: { t: 'stone' } });
+          ops.push({ op: 'object', object: { id: 'slab', def: 'door-wooden', level: lv.id, at: A, edge: dir(0, 1), state: 'closed', name: 'Stair door' } });
+          for (const x of Object.values(s.entities)) if (x.pos && [A, B].some((c) => c.q === x.pos.q && c.r === x.pos.r)) throw new Error(`${x.id} stands on the stair`);
+          h.act({ type: 'mapEdit', ops });
+          return { A: { q: A.q, r: A.r, z: lv.z }, B: { q: B.q, r: B.r, z: lv.z - 5 } };
+        });
+        await wait(page, () => window.hextable.state.map.objects.some((o) => o.id === 'slab'));
+        const look = async () => {
+          await page.evaluate(async (t) => { const G = (await import('./shared/grid.js')).gridOf(window.hextable.state.map), R = window.hextable.R, w = G.toWorld(t); R.cam.x = w.x; R.cam.z = w.z; R.cam.goal = null; R.cam.dist = 55; R.cam.distGoal = null; }, at.B);       // zoomed out as a party's view is: a step's middle is then under 40 px from the door
+          await viewStill(page);
+          return page.evaluate(([a, b]) => { const R = window.hextable.R, A = R.screenOf(a), B = R.screenOf(b), D = R.screenOf({ q: (a.q + b.q) / 2, r: (a.r + b.r) / 2, z: a.z }, 0.5); return { A, B, D }; }, [at.A, at.B]);
+        };
+        let pt = await look();
+        await shot('1-stair');
+        await tapAt(page, touch, pt.D.x, pt.D.y);
+        await wait(page, () => !document.getElementById('use-card').hidden && /Stair door/.test(document.getElementById('use-card').textContent));
+        await shot('2-door-card');
+        await page.evaluate(() => document.querySelector('#use-card [data-close]').click());
+        pt = await look();
+        const mid = await page.evaluate(([a, b]) => window.hextable.R.screenOf({ q: (a.q + b.q) / 2, r: (a.r + b.r) / 2, z: a.z }), [at.A, at.B]);
+        const gap = Math.hypot(mid.x - pt.B.x, mid.y - pt.B.y);
+        if (!(gap <= 40)) throw new Error(`the step's middle is ${Math.round(gap)} px from the door: the step does not reproduce the finding`);
+        await tapAt(page, touch, pt.B.x, pt.B.y);
+        await wait(page, (b) => { const p = window.hextable.state.entities.fighter.pos; return p.q === b.q && p.r === b.r; }, at.B, 15000);
+        if (!(await page.evaluate(() => document.getElementById('use-card').hidden))) throw new Error('a card opened on the way up');
+        await shot('3-walked');
+      });
+
+      await run.do('the strike button names the foe: a finger is asked first, Cancel drops it, the second press attacks', async () => {
+        await page.evaluate(() => window.hextable.act({ type: 'mapEdit', ops: [{ op: 'unobject', id: 'slab' }] }));
+        await page.evaluate(async () => {
+          const { gridOf } = await import('./shared/grid.js'), h = window.hextable, s = h.state, G = gridOf(s.map), e = Object.values(s.entities).find((x) => x.id === 'cleric') ?? s.entities.fighter;
+          const free = G.neighbors(e.pos).find((c) => s.map.levels[0].tiles[`${c.q},${c.r}`] && !Object.values(s.entities).some((x) => x.pos && x.pos.q === c.q && x.pos.r === c.r));
+          h.act({ type: 'spawn', monster: 'skeleton', at: { q: free.q, r: free.r, z: e.pos.z } });
+          document.getElementById('dm-auto').checked = false;
+          h.act({ type: 'startEncounter', center: e.pos, radius: 14 });
+        });
+        await wait(page, () => !!window.hextable.state.encounter);
+        // turns pass (the monsters are not played) until a hero whose attack cantrip outdoes the weapon is up, with the foe stood beside them
+        const t0 = Date.now(), moved = new Set();
+        for (;;) {
+          await sleep(900);
+          if (await page.evaluate(() => !document.getElementById('hint-tap').hidden && !document.getElementById('hint').hidden)) break;
+          if (Date.now() - t0 > 90000) throw new Error(`no turn offered the strike button: ${JSON.stringify(await page.evaluate(() => { const s = window.hextable.state, x = s.encounter; return { turn: x && [x.round, x.turn, x.order?.[x.turn]], prompt: !!(s.prompt || s.pending), hint: document.getElementById('hint-text').textContent }; }))}`);
+          const up = await page.evaluate(async (done) => {
+            const { gridOf } = await import('./shared/grid.js'), h = window.hextable, s = h.state, G = gridOf(s.map), x = s.encounter, at = x.order[x.turn], id = at?.id ?? at, e = s.entities[id], foe = Object.values(s.entities).find((f) => f.side === 'foe' && !f.dead && f.pos);
+            if (e?.side === 'party' && e.spells && foe && G.dist(foe.pos, e.pos) > 1 && !done.includes(id)) {
+              const free = G.neighbors(e.pos).find((c) => s.map.levels[0].tiles[`${c.q},${c.r}`] && !Object.values(s.entities).some((y) => y.pos && y.pos.q === c.q && y.pos.r === c.r));
+              if (free) { h.act({ type: 'place', actor: foe.id, to: { q: free.q, r: free.r, z: e.pos.z } }); return id; }
+            }
+            h.act({ type: 'endTurn', actor: id });
+            return null;
+          }, [...moved]);
+          if (up) moved.add(up);
+        }
+        const read = () => page.evaluate(() => { const b = document.getElementById('hint-tap'), r = b.getBoundingClientRect(); return { t: b.textContent, aria: b.getAttribute('aria-label'), h: r.height, left: r.left, right: r.right, vw: innerWidth, cancel: !document.getElementById('hint-cancel').hidden, action: window.hextable.state.encounter.budget.action }; });
+        const press = (sel) => (touch ? page.locator(sel).tap() : page.locator(sel).click());
+        const before = await read();
+        const foes = await state(page, (S) => Object.values(S.entities).filter((x) => x.side === 'foe').map((x) => x.name));
+        if (!foes.some((f) => before.t.endsWith(` on ${f}`)) || before.aria !== before.t) throw new Error(`the button says ${JSON.stringify(before)}, the foes are ${foes}`);
+        await shot('4-strike');
+        await wait(page, () => !window.hextable.timeline.busy());
+        if (touch) {
+          await press('#hint-tap');
+          await wait(page, () => /^Tap again: /.test(document.getElementById('hint-tap').textContent));
+          const asked = await read();
+          if (asked.t !== `Tap again: ${before.t}` || asked.aria !== asked.t || !asked.cancel || asked.action !== before.action) throw new Error(`asked: ${JSON.stringify(asked)}`);
+          if (asked.h < 40 || asked.left < 0 || asked.right > asked.vw) throw new Error(`the button: ${JSON.stringify(asked)}`);
+          await shot('5-strike-asked');
+          await press('#hint-cancel');
+          await wait(page, (t) => document.getElementById('hint-tap').textContent === t, before.t);
+          await press('#hint-tap');
+          await wait(page, () => /^Tap again: /.test(document.getElementById('hint-tap').textContent));
+        }
+        await press('#hint-tap');
+        await wait(page, (a) => window.hextable.state.encounter?.budget.action !== a, before.action);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 export default async function (browser, url) {
+  await phoneTaps(browser, url, 'a stair step beside a door, and the strike button, at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await phoneTaps(browser, url, 'a stair step beside a door, and the strike button, at 1280x800', { viewport: { width: 1280, height: 800 } });
   await pass(browser, url, 'a lever three hexes away is used in two taps at 1280x800', { viewport: { width: 1280, height: 800 } });
   await pass(browser, url, 'a lever three hexes away is used in two taps at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const DESK = { viewport: { width: 1280, height: 800 } }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };

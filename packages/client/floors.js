@@ -245,12 +245,14 @@ function floorOfLevel(map, level, cave = false) {
     }
   }
   // 2. A piece with no floor of its own takes the floor it reaches without crossing a wall (the longest shared border first).
+  // #2331: only a floor of its own hex or the next. The fill is a hex made up to a wall: handed on from fill to fill, a stair's top step was laid all round the outside of a tower, over the steps below it.
+  const byIt = (owner, at) => owner === at || G.neighbors(cellParse(at)).some((n) => cellCol(n) === owner);
   for (let moved = true; moved;) {
     moved = false;
     for (const p of pieces) {
       if (p.owner) continue;
       let best = null;
-      for (const c of contacts.get(p)) if (!c.wall && c.other.owner && (!best || c.len > best.len)) best = c;
+      for (const c of contacts.get(p)) if (!c.wall && c.other.owner && byIt(c.other.owner, p.at) && (!best || c.len > best.len)) best = c;
       if (best) { p.owner = best.other.owner; moved = true; }
     }
   }
@@ -726,8 +728,35 @@ export function levelOfPos(map, pos) {
 export const CUT_ABOVE = 9;
 const STEP = 5;
 export function ownCut(map, pos) {
-  const sf = map && pos && under(map, pos);
-  return Math.max((pos?.z ?? 0) + CUT_ABOVE, sf?.level.z ?? -Infinity);
+  const sf = map && pos && under(map, pos), top = Math.max((pos?.z ?? 0) + CUT_ABOVE, sf?.level.z ?? -Infinity);
+  if (!sf) return top;
+  // #2331: never over a floor that is above its head in its own column: high on a stair, 9 ft over its feet is past the floor the stair comes out on, and that was laid over it.
+  const over = surfaces(map, pos).filter((s) => s.level.z > sf.level.z && s.level.z <= top && s.z > (pos.z ?? 0)).map((s) => s.level.z);
+  return over.length ? Math.max(sf.level.z, Math.min(...over) - 1) : top;
+}
+// #2331: the steps of a level the cut lifts away that are on the way up from the creature, drawn and tapped on their own ("levelId:q,r" each): floors joined to its own by steps of at most STEP, a few
+// cells out. A stair tile (it has a height of its own) or the floor right beside it, and only where no floor that is drawn lies under it, so no floor is laid over a room. The rest of that level stays away.
+const STAIR_REACH = 5;
+export function stepsFor(map, pos, top) {
+  if (!map || !pos || !Number.isFinite(top)) return [];
+  const G = gridOf(map), found = new Set(), seen = new Set();
+  let front = [{ q: pos.q, r: pos.r, z: pos.z ?? 0 }];
+  for (let d = 1; d <= STAIR_REACH && front.length; d++) {
+    const next = [];
+    for (const c of front) for (const n of G.neighbors(c)) {
+      const col = surfaces(map, n);
+      for (const s of col) {
+        const k = `${s.level.id}:${cellCol(n)}`;
+        if (Math.abs(s.z - c.z) > STEP || seen.has(k)) continue;
+        seen.add(k);
+        const lifted = s.level.z > top, stair = !!s.tile.h;
+        if (lifted && (stair || d === 1) && !col.some((lo) => lo.level.z <= top && lo.z <= s.z - STEP)) found.add(k);
+        if (!lifted || found.has(k) && stair) next.push({ q: n.q, r: n.r, z: s.z });
+      }
+    }
+    front = next;
+  }
+  return [...found].sort();
 }
 export function cutFor(map, pos) {
   let top = ownCut(map, pos);
