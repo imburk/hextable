@@ -68,7 +68,7 @@ export function reactionState(S, e, { dm = false } = {}) {
   const q = dm ? S.pending?.ask : S.prompt;
   const pending = !!q && !q.waiting && q.reactor === e.id;
   // A `free` instruction (Persistent Rage, Indomitable...) is not a Reaction: it does not make the Reaction usable, but it is on this tab (`free` counts them).
-  const real = reactionsOf(e).filter((r) => r.kind !== 'free'), free = reactionsOf(e).length - real.length;
+  const all = reactionsOf(e, S), real = all.filter((r) => r.kind !== 'free'), free = all.length - real.length;      // `S`: the Bardic die a creature holds is a lasting effect (#2324)
   const why = !real.length ? `${e.name} has no reactions.` : e.reactionUsed ? 'Reaction used this round.' : !canReact(e) ? `${e.name} can't take a reaction now.` : '';
   return { ok: !why, why, pending, free };
 }

@@ -1508,6 +1508,22 @@
     "when": [
       "packages/client/reactionprompt.js",
       "packages/client/reactionprompt.css",
+      "packages/client/reactionsheet.js"
+    ],
+    "tests": [
+      "packages/client/test/prompt-card.test.js",
+      "packages/client/test/reactionsheet.test.js"
+    ],
+    "smoke": [
+      "prompt",
+      "reactions"
+    ],
+    "why": "#2324: the card of the one question at a roll and the sheet's rows for its choices; reactions.mjs taps the Heroic Inspiration card by class and words"
+  },
+  {
+    "when": [
+      "packages/client/reactionprompt.js",
+      "packages/client/reactionprompt.css",
       "packages/client/todo.js",
       "packages/client/todo.css",
       "packages/client/waiting.js",
