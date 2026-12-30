@@ -3334,6 +3334,8 @@ export const GRANT_WORDS = {
   reroll(v, at) {
     if (!isObj(v)) return this.bad(`${at} is not { cost }.`);
     if (v.add !== undefined) amountNums(this, v.add, `${at}.add`, 'bonus');
+    if (v.on === 'd20' && v.set === 20) return this.line(`When the holder fails a D20 Test it may turn the roll into a 20, for one use of the feature ${shown(v.cost)}. ${featureNote(v.cost)}`, 1);
+    if (v.on === 'spellAttack') return this.line(`When the holder misses with a spell's attack roll it may roll the d20 again, for one use of ${shown(v.cost)}, and must keep the new roll. ${featureNote(v.cost)}`, 1);
     this.line(`When the holder fails a saving throw it may roll it again${v.add !== undefined ? `, adding ${amountWord(v.add)}` : ''}, for one use of the feature ${shown(v.cost)}, and must keep the new roll. ${featureNote(v.cost)}`, 1);
   },
   missed(v) { this.line(`When the holder misses with an attack roll, it gets a modifier against that target only, until the ${isObj(v) && isObj(v.ends) && v.ends.on === 'turnStart' ? 'start' : 'end'} of its next turn: ${isObj(v) && isObj(v.modifier) && HOOKS.includes(v.modifier.on) && OPS.includes(v.modifier.op) ? modPhrase.call(this, v.modifier, 'grants.missed.modifier') : 'a change the reader cannot read'}.`, 1); },

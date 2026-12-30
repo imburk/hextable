@@ -3039,8 +3039,9 @@ function lintGrants(g, cls, say, owner = null) {
   // `reroll: { cost, add? }`: when the creature fails a saving throw, it rolls it again, adding `add`
   // (an amount: Indomitable's Fighter level), for one use of the feature `cost`, and must use the new
   // roll. Taken by standing instruction (reactions.js, `always` or `never`) where the new roll could succeed.
+  // `on` (stage P4, docs/specs/prompts.md): 'save' when left out; 'd20', any D20 Test (Stroke of Luck); 'spellAttack', the d20 of a spell's attack roll (Seeking Spell). `set`: the d20 becomes it, no new roll.
   if (g.reroll !== undefined) {
-    if (!(g.reroll && ID.test(g.reroll.cost ?? '') && Object.keys(g.reroll).every((k) => ['cost', 'add'].includes(k)))) say('reroll is { cost, add? }');
+    if (!(g.reroll && ID.test(g.reroll.cost ?? '') && Object.keys(g.reroll).every((k) => ['cost', 'add', 'on', 'set'].includes(k)) && [undefined, 'save', 'd20', 'spellAttack'].includes(g.reroll.on) && [undefined, 20].includes(g.reroll.set))) say('reroll is { cost, add?, on?, set? }');
     else if (g.reroll.add !== undefined) lintAmount(g.reroll.add, cls, say, 'reroll.add');
   }
   // `missed: { modifier, ends }`: when the creature misses with an attack roll, it gains this modifier,
@@ -4226,7 +4227,7 @@ function lintFeat(f, say) {
   if (f.overchannel !== undefined && !(f.overchannel && ID.test(f.overchannel.list ?? '') && isInt(f.overchannel.maxSlot) && f.overchannel.maxSlot >= 1 && f.overchannel.maxSlot <= 9 && [4, 6, 8, 10, 12].includes(f.overchannel.die))) sub('its overchannel is { list, maxSlot, die }.');
   if (f.fleet !== undefined && !(f.fleet && ID.test(f.fleet.of ?? ''))) sub('its fleet is { of }.');
   if (f.action?.acts !== undefined && !(Array.isArray(f.action.acts) && allOf(['dash', 'disengage', 'dodge'])(f.action.acts))) sub('its action acts lists dash, disengage or dodge.');
-  if (f.reroll !== undefined && !(f.reroll && ID.test(f.reroll.cost ?? '') && (f.reroll.add === undefined || (isInt(f.reroll.add) && f.reroll.add >= 0 && f.reroll.add <= 30)))) sub('its reroll is { cost, add? }.');
+  if (f.reroll !== undefined && !(f.reroll && ID.test(f.reroll.cost ?? '') && (f.reroll.add === undefined || (isInt(f.reroll.add) && f.reroll.add >= 0 && f.reroll.add <= 30)) && [undefined, 'save', 'd20', 'spellAttack'].includes(f.reroll.on) && [undefined, 20].includes(f.reroll.set))) sub('its reroll is { cost, add?, on?, set? }.');
   if (f.missed !== undefined) { if (!(f.missed && f.missed.modifier && ['turnStart', 'turnEnd'].includes(f.missed.ends?.on))) sub('its missed is { modifier, ends }.'); else lintModifier(f.missed.modifier, sub); }
   if (f.triggers !== undefined) triggersProblems(f.triggers, FEAT_CLASS, (m) => sub(`its ${m}.`));
   if (f.reaction?.on === 'saveFailed') {

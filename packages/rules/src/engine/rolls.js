@@ -267,7 +267,11 @@ const adders = (s, t, hook) => (t && !t.object ? rescues(s, t, hook).filter((x) 
 const adderOption = (t, x) => (x.part ? dieOption(x) : { reaction: x.feat, name: `Add ${x.value} with ${x.name}: spends 1 of ${t.uses?.[x.cost] ?? 0}${x.after ? '' : ', kept if the roll still fails'}` });
 const adderName = (x) => (x.part ? 'its Bardic Inspiration die' : x.name);
 const dieOption = (x) => ({ reaction: BARDIC_DIE, name: `Roll the ${x.name} die (${x.value}) and add it: the die is spent` });
-const rerollOption = (t, f) => ({ reaction: f.id, name: `Reroll with ${f.name}${f.reroll.add ? ` (+${f.reroll.add})` : ''}: spends 1 of ${t.uses?.[f.reroll.cost] ?? 0}` });
+const rerollOption = (t, f) => ({ reaction: f.id, name: `${f.reroll.set ? `Turn the roll into a ${f.reroll.set} with ${f.name}` : `Reroll with ${f.name}${f.reroll.add ? ` (+${f.reroll.add})` : ''}`}: spends 1 of ${t.uses?.[f.reroll.cost] ?? 0}` });
+// The features that replace the d20 of a roll other than a save (stage P4): Stroke of Luck on any D20 Test, Seeking Spell on a spell's attack roll.
+const swapsOf = (t, spell) => (t.feats ?? []).filter((f) => f.reroll && (f.reroll.on === 'd20' || (spell && f.reroll.on === 'spellAttack')) && (t.uses?.[f.reroll.cost] ?? 0) > 0);
+// Its options on a card: of one d20 where two were rolled and one is rolled again (as Heroic Inspiration's); a replaced die is the roll's.
+const swapOptions = (t, f, r) => (f.reroll.set || r[1] === null ? [rerollOption(t, f)] : [0, 1].map((i) => ({ reaction: `${f.id}:${i}`, name: `Reroll the ${r[i]} with ${f.name}: spends 1 of ${t.uses?.[f.reroll.cost] ?? 0}` })));
 // A creature's instruction is to ask and nobody can be: the DM alone is told what could have been used, and the roll stands.
 function unasked(s, e, ev, kind, names) {
   const aside = setAside(s, e), list = names.join(' or ');
@@ -287,13 +291,46 @@ function rollCard(s, e, ev, q, options, secret = false) {
 let CARD = null;
 export function inspireReroll(s, e, ev, o) {
   CARD = null;
-  // An attack roll that misses offers the die its roller was given on the same card (Q3: one card for a roll).
-  // Never beside a natural 1, which no die turns (the attack's own code rolls none for it).
-  const nat = o.mode === 'adv' ? Math.max(...o.r) : o.mode === 'dis' ? Math.min(...o.r) : o.r[0];
-  const more = o.kind === 'attack' && o.fails && nat !== 1 && !o.pair && !o.any && carded(s, e) ? adders(s, e, 'attack.roll').filter((x) => adderHow(s, e, x) === 'ask') : [];
-  const h = inspireCard(s, e, ev, { ...o, more: more.map((x) => adderOption(e, x)) });
-  if (more.length && (h?.took || h?.declined)) CARD = { id: e.id, rng: s.rng, die: h.took ?? false };
-  return h?.r ? h : null;
+  const pickOf = (d) => (o.mode === 'adv' ? Math.max(...d) : o.mode === 'dis' ? Math.min(...d) : d[0]);
+  const bonus = o.total - pickOf(o.r), used = new Set();
+  let r = o.r, fails = o.fails, out = null, die, closed = false;
+  for (let first = true; ; first = false) {
+    const nat = pickOf(r), can = carded(s, e);
+    // Stroke of Luck and Seeking Spell (stage P4): at a failed attack roll or Death Saving Throw, on the same card.
+    const swaps = (o.kind === 'attack' || o.kind === 'save') && fails && !o.any && !e.object ? swapsOf(e, o.spell).filter((f) => !used.has(f.id)) : [];
+    const rows = swaps.length ? reactionsOf(e, s) : [];
+    const howOf = (f) => instruction(e, rows.find((y) => y.id === f.id), s);
+    const asks = closed ? [] : swaps.filter((f) => howOf(f) === 'ask');
+    // An attack roll that misses offers the dice its roller may add on the same card (Q3: one card for a roll). Never beside a natural 1, which no die turns.
+    const dice = o.kind === 'attack' && fails && nat !== 1 && !o.pair && !o.any && !closed && can ? adders(s, e, 'attack.roll').filter((x) => adderHow(s, e, x) === 'ask') : [];
+    const more = [...(can ? asks.flatMap((f) => swapOptions(e, f, r)) : []), ...dice.map((x) => adderOption(e, x))];
+    if (first && asks.length && !can) unasked(s, e, ev, o.kind, asks.map((f) => f.name));
+    let h = first ? inspireCard(s, e, ev, { ...o, more }) : null;
+    if (!h && can && asks.length) {
+      const take = rollCard(s, e, ev, { roll: o.kind, rolled: nat, total: nat + bonus, ...(o.hush ? { hush: true } : {}) }, more);
+      h = take === undefined ? { stuck: true } : take ? { took: take } : { declined: true };
+    }
+    if (h?.r) { out = h; r = h.r; }
+    else {
+      if (h?.declined || h?.stuck) { closed = true; die = false; }
+      const [id, n] = (h?.took ?? '').split(':');
+      if (h?.took && dice.some((x) => adderId(x) === h.took)) die = h.took;
+      // What is set to `always` acts where a new roll could pass.
+      const f = h?.took ? asks.find((y) => y.id === id) : swaps.find((y) => howOf(y) === 'always' && (!o.passes || o.passes(20)));
+      if (!f) break;
+      used.add(f.id);
+      const at = n !== undefined ? +n : r[1] !== null && r[1] < r[0] ? 1 : 0;
+      const next = f.reroll.set ? r.map((d) => (d === null ? null : f.reroll.set)) : r.map((d, i) => (i === at ? d20(s, e, o.luck) : d));
+      e.uses[f.reroll.cost]--;
+      ev.push({ type: 'note', id: e.id, text: `${f.name}: the d20 of ${ROLL_WORDS[o.kind]} was ${pickOf(r)}, now ${pickOf(next)}`, ...(o.hush ? { hush: true } : {}) });
+      out = { r: next, was: pickOf(r), now: pickOf(next), die: f.reroll.set || n === undefined ? 0 : at };
+      r = next;
+    }
+    if (!o.passes) break;
+    fails = !o.passes(pickOf(r));
+  }
+  if (die !== undefined) CARD = { id: e.id, rng: s.rng, die };
+  return out;
 }
 // As `inspireReroll` was, with `more`: the other options of the same card (a `reroll` feature, the die), shown under `ask` when the roll fails. Returns the reroll (`{ r, was, now, die }`),
 // `{ took }` (another option of the card was taken), `{ declined: true }` (the card was shown and the roll let stand), `{ stuck: true }` (nobody could be asked: the DM is told), or null (no card).
@@ -344,8 +381,8 @@ export function deathSave(s, e, ev) {
   const more = rollDice(s, [...m.dice, ...all.dice]);
   let total = d + m.add + all.add + more.total;
   // Heroic Inspiration (#1317): a Death Saving Throw is a D20 Test, so a failed one (a 1, or a total under 10) may have its d20 rerolled, before the 1 or the 20 and the counts are applied. A 20 can always follow, so a new roll could succeed.
-  if (e.inspired && d !== 20 && (d === 1 || total < 10)) {
-    const h = inspireReroll(s, e, ev, { kind: 'save', r: [r1, r2], mode, total, fails: true, luck });
+  if (d !== 20 && (d === 1 || total < 10)) {
+    const h = inspireReroll(s, e, ev, { kind: 'save', r: [r1, r2], mode, total, fails: true, luck, passes: (n) => n === 20 || (n !== 1 && n + total - d >= 10) });
     if (h) { [r1, r2] = h.r; d = pick(); total = d + m.add + all.add + more.total; }
   }
   if (d === 20 && healBarred(s, e)) { noRegain(e, ev); e.death.s++; }      // "you regain 1 Hit Point": it can't; the roll is still 10 or more, a success
@@ -1194,13 +1231,39 @@ function checkDie(s, e, { ev, dc, secret = false }, rolled, total) {
   CARD = null;
   const known = Number.isInteger(dc);
   if (known && total >= dc && (!secret || setAside(s, e))) return null;
-  if (known && (!secret || (!carded(s, e) && total < dc))) return total < dc ? rescue(s, e, 'check', dc - total, ev, undefined, { rolled, total }) : null;
+  const rows = e.object ? [] : reactionsOf(e, s);
+  const luck = (e.object ? [] : swapsOf(e, false)).find((f) => f.reroll.set && instruction(e, rows.find((y) => y.id === f.id), s) !== 'never');
+  const swap = () => { e.uses[luck.reroll.cost]--; ev.push({ type: 'note', id: e.id, text: `${luck.name}: the d20 of an ability check was ${rolled}, now ${luck.reroll.set}` }); };
+  if (known && (!secret || (!carded(s, e) && total < dc))) {
+    if (total >= dc) return null;
+    if (!luck) return rescue(s, e, 'check', dc - total, ev, undefined, { rolled, total });
+    let settled;
+    if (instruction(e, rows.find((y) => y.id === luck.id), s) === 'ask') {
+      const asks = adders(s, e, 'check').filter((x) => adderHow(s, e, x) === 'ask');
+      if (!carded(s, e)) unasked(s, e, ev, 'check', [luck.name]);
+      else {
+        const take = rollCard(s, e, ev, { roll: 'check', rolled, total }, [rerollOption(e, luck), ...asks.map((x) => adderOption(e, x))]);
+        if (take !== luck.id) return rescue(s, e, 'check', dc - total, ev, take ?? false);
+        settled = true;
+      }
+    } else settled = total - rolled + luck.reroll.set >= dc;
+    if (!settled) return rescue(s, e, 'check', dc - total, ev);
+    swap();
+    const now = total - rolled + luck.reroll.set, more = now < dc ? rescue(s, e, 'check', dc - now, ev, undefined, { rolled: luck.reroll.set, total: now }) : null;
+    return { ...more, set: luck.reroll.set };
+  }
   const list = adders(s, e, 'check').filter((x) => adderHow(s, e, x) !== 'never');
-  if (!list.length || !carded(s, e)) return null;
-  const take = rollCard(s, e, ev, { roll: 'check', rolled, total }, list.map((x) => adderOption(e, x)), true);
+  if ((!list.length && !luck) || !carded(s, e)) return null;
+  const take = rollCard(s, e, ev, { roll: 'check', rolled, total }, [...(luck ? [rerollOption(e, luck)] : []), ...list.map((x) => adderOption(e, x))], true);
+  const failed = !known || total < dc;
+  if (luck && take === luck.id) {
+    if (failed) swap();                                 // on a check that had passed it is shown, and not spent (Q4)
+    if (!known) ev.push({ type: 'manual', actor: e.id, name: luck.name, partial: true, text: `${e.name} turned the d20 into a ${luck.reroll.set} with ${luck.name} and spent a use. The engine has no DC for this check: if it had passed anyway, the DM gives the use back.` });
+    return { set: luck.reroll.set };
+  }
   const x = list.find((y) => adderId(y) === take);
   if (!x) return null;
-  const r = roll(s, x.value), failed = !known || total < dc, success = !known || total + r.total >= dc;
+  const r = roll(s, x.value), success = !known || total + r.total >= dc;
   if (x.part && (failed || x.after)) { const from = ev.length; useUp(s, ev, [x.part]); if (secret) for (const y of ev.slice(from)) y.hush = true; }
   if (x.cost && (x.after || (failed && success))) e.uses[x.cost]--;
   if (!known && x.cost && !x.after) ev.push({ type: 'manual', actor: e.id, name: x.name, partial: true, text: `${e.name} added ${r.total} with ${x.name} and spent a use. The engine has no DC for this check: if it fails anyway, the DM gives the use back.` });
@@ -1437,10 +1500,10 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
   if (ev && (total < dc || secret)) {
     const mine = reactionsOf(t, s), can = carded(s, t), spent = new Set();
     const howOf = (f) => instruction(t, mine.find((y) => y.id === f.id), s);
-    const feats = () => (t.feats ?? []).filter((x) => x.reroll && !spent.has(x.id) && (t.uses?.[x.reroll.cost] ?? 0) > 0);
+    const feats = () => (t.feats ?? []).filter((x) => x.reroll && (x.reroll.on ?? 'save') !== 'spellAttack' && !spent.has(x.id) && (t.uses?.[x.reroll.cost] ?? 0) > 0);
     const rerollWith = (f) => {
       t.uses[f.reroll.cost]--; spent.add(f.id);
-      const n1 = d20(s, t, luck), n2 = mode === 'normal' ? null : d20(s, t, luck), n = mode === 'adv' ? Math.max(n1, n2) : mode === 'dis' ? Math.min(n1, n2) : n1, add = f.reroll.add ?? 0;
+      const one = () => f.reroll.set ?? d20(s, t, luck), n1 = one(), n2 = mode === 'normal' ? null : one(), n = mode === 'adv' ? Math.max(n1, n2) : mode === 'dis' ? Math.min(n1, n2) : n1, add = f.reroll.add ?? 0;
       again = { name: f.name, was: again ? again.n : r, ...(add ? { add } : {}), n, rolls: n2 === null ? null : [n1, n2] };
       total = n + base + m.add + more.total + add;
       faces = d20Faces(n1, n2, n);
@@ -1647,10 +1710,11 @@ export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = [], off
   }
   // A die added once the roll is seen (stage P4): the Bardic die, Tactical Mind, Peerless Skill, Dark One's Own Luck. It goes into every total the check is read by.
   const added = offer?.ev ? checkDie(s, e, offer, r, r + bonus + more.total) : null, plus = added?.add ?? 0;
+  if (added?.set) { raw1 = r1 = r = added.set; if (raw2 !== null) raw2 = r2 = added.set; }      // Stroke of Luck: the roll is a 20
   if (m.used.length) useUp(s, [], m.used);
   // The dice are the faces rolled; `roll` is the d20 as it counts, and `floor.was` what it showed.
   const shown = pickOf(mode) === r1 ? raw1 : raw2;
-  return { roll: r, total: r + bonus + more.total + plus, bonus, ...(added ? { rescued: { name: added.name, dice: added.dice, add: added.add } } : {}), ...(luck.length ? { luck } : {}), dice: [...d20Faces(raw1, mode === 'normal' ? null : raw2, shown), ...more.dice], ...(floored ? { floor: { name: m.floorBy, value: m.floor, was: shown } } : {}), ...(mode === 'normal' ? {} : { rolls: [r1, r2], mode, why: mode === 'adv' ? m.advantage : m.disadvantage }), ...(more.extra.length ? { extra: more.extra } : {}), ...outside,
+  return { roll: r, total: r + bonus + more.total + plus, bonus, ...(added?.name ? { rescued: { name: added.name, dice: added.dice, add: added.add } } : {}), ...(luck.length ? { luck } : {}), dice: [...d20Faces(raw1, mode === 'normal' ? null : raw2, shown), ...more.dice], ...(floored ? { floor: { name: m.floorBy, value: m.floor, was: shown } } : {}), ...(mode === 'normal' ? {} : { rolls: [r1, r2], mode, why: mode === 'adv' ? m.advantage : m.disadvantage }), ...(more.extra.length ? { extra: more.extra } : {}), ...outside,
     ...(dimToo ? { dimTotal: pickOf(dimMode) + bonus + more.total + plus } : {}),
     ...(marks.length ? { find: { ids: marks.map((x) => x.id), why: [...new Set(marks.map((x) => x.name))], mode: findMode, roll: pickOf(findMode), total: pickOf(findMode) + bonus + more.total + plus, dimTotal: r1 + bonus + more.total + plus, ...(findMode === 'adv' ? { rolls: [r1, r2] } : {}) } } : {}) };
 }

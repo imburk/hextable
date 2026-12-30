@@ -686,7 +686,7 @@ export function derive(sheet, opts = {}) {
       const { addLevel, heal, ...rest } = g.initiative;
       out.initiative = { ...rest, ...(heal !== undefined ? { heal: addLevel ? dice(amount(heal, c, level, abil), level) : amount(heal, c, level, abil) } : {}) };
     }
-    if (g.reroll) out.reroll = { cost: g.reroll.cost, ...(g.reroll.add !== undefined ? { add: amount(g.reroll.add, c, level, abil) } : {}) };
+    if (g.reroll) out.reroll = { cost: g.reroll.cost, ...(g.reroll.add !== undefined ? { add: amount(g.reroll.add, c, level, abil) } : {}), ...(g.reroll.on ? { on: g.reroll.on } : {}), ...(g.reroll.set ? { set: g.reroll.set } : {}) };
     if (g.missed) out.missed = structuredClone(g.missed);
     for (const k of ['evasion', 'surfaces', 'lucky', 'nimble']) if (g[k]) out[k] = true;      // `lucky`, `nimble`: species.md, S11 and S12
     if (g.selfCure) out.selfCure = { conditions: [...g.selfCure.conditions] };

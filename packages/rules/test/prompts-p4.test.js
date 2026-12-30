@@ -1,10 +1,11 @@
 // The roller's choices after a roll (docs/specs/prompts.md, stage P4; #2327): the Bardic die on a check, Tactical Mind, Peerless Skill, Dark One's Own Luck, Stroke of Luck and Seeking Spell.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apply, makeEntity } from "../src/engine.js";
+import { apply, current, makeEntity } from "../src/engine.js";
 import { derive } from "../src/derive.js";
 import { BARDIC_DIE, mayAsk, reactionsOf } from "../src/reactions.js";
 import { viewEvents } from "../src/view.js";
+import { viewPrompt } from "../src/view-events.js";
 import { newGame } from "../src/scenario.js";
 
 const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" };
@@ -118,4 +119,67 @@ test("the DM's creatures: Peerless Skill keeps its default on attacks, the other
   assert.deepEqual(rows(bard)["peerless-skill"], ["always", "ask"]);
   assert.deepEqual(rows(warlock)["dark-ones-own-luck"], ["never", "ask"]);
   assert.deepEqual(rows(fighter)["tactical-mind"], ["never", "ask"]);
+});
+
+const rogue = { name: "Ro", class: "rogue", level: 20, subclass: "thief", abilities: { str: 10, dex: 16, con: 14, int: 12, wis: 10, cha: 10 }, skills: ["stealth", "perception", "acrobatics", "athletics"],
+  expertise: ["stealth", "perception", "acrobatics", "athletics"], weapons: ["dagger"] };
+
+test("Stroke of Luck: a failed save and a failed check turn into a 20, once; a secret check that had passed shows it and keeps the use", () => {
+  const s = field({ sheet: rogue });
+  ok(apply(s, { type: "save", who: "hero", ability: "str", dc: 20 }, DM));
+  assert.deepEqual(ids(s), ["stroke-of-luck"]);
+  assert.match(s.pending.ask.options[0].name, /Turn the roll into a 20/);
+  const sv = ok(answer(s, "stroke-of-luck")).events.find((x) => x.type === "save");
+  assert.equal(sv.roll, 20); assert.equal(s.entities.hero.uses["stroke-of-luck"], 0);
+  const c = failedCheck(rogue, "stroke-of-luck");
+  assert.equal(checkOf(ok(answer(c, "stroke-of-luck"))).roll, 20); assert.equal(c.entities.hero.uses["stroke-of-luck"], 0);
+  const t = field({ sheet: rogue });
+  ok(check(t, 1));
+  assert.equal(checkOf(ok(answer(t, "stroke-of-luck"))).roll, 20); assert.equal(t.entities.hero.uses["stroke-of-luck"], 1, "it had passed: not spent");
+});
+
+// The secret-DC card (Q4): what the player is sent must be the same whether the roll passes or fails.
+test("the card of a secret check tells nothing: with a DC beyond reach and one surely met, the player is sent the same question and the same events", () => {
+  for (const take of [BARDIC_DIE, null]) {
+    const seen = [40, 1].map((dc) => {
+      const s = field({ die: true });
+      const first = ok(check(s, dc));
+      const asked = viewPrompt(s, PAT), a = viewEvents(first.events, s, PAT);
+      const r = ok(answer(s, take));
+      return { asked, a, b: viewEvents(r.events, s, PAT) };
+    });
+    assert.deepEqual(seen[0], seen[1]);
+  }
+});
+
+// A goblin beside `hero` with an Armor Class nothing reaches, and the attack or spell `make` sends at it.
+function atGoblin(sheet, make) {
+  const s = field({ sheet });
+  s.foe = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 } }, DM)).events[0].id;
+  Object.assign(s.entities[s.foe], { ac: 40, hp: 500, maxHp: 500 });
+  ok(apply(s, make(s), DM));                                      // the first one only starts the fight
+  for (let i = 0; i < 6 && current(s) !== "hero"; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  ok(apply(s, make(s), DM));
+  return s;
+}
+const sorcerer = { name: "So", class: "sorcerer", level: 5, subclass: "draconic", abilities: { str: 8, dex: 14, con: 14, int: 10, wis: 10, cha: 18 }, skills: ["arcana", "deception"],
+  choices: { metamagic: ["seeking", "subtle"] }, weapons: ["dagger"], spells: ["fire-bolt"] };
+
+test("Stroke of Luck on a missed attack: the d20 is a 20, so it is a Critical Hit", () => {
+  const s = atGoblin(rogue, (t) => ({ type: "attack", actor: "hero", target: t.foe, attack: "dagger" }));
+  assert.deepEqual(ids(s), ["stroke-of-luck"]);
+  const a = ok(answer(s, "stroke-of-luck")).events.find((x) => x.type === "attack");
+  assert.equal(a.nat, 20); assert.equal(a.crit, true); assert.equal(s.entities.hero.uses["stroke-of-luck"], 0);
+});
+
+test("Seeking Spell: a spell attack that misses may be rolled again for a Sorcery Point; a weapon attack may not", () => {
+  const s = atGoblin(sorcerer, (t) => ({ type: "cast", actor: "hero", spell: "fire-bolt", target: t.foe }));
+  assert.deepEqual(ids(s), ["metamagic-seeking:0", "metamagic-seeking:1"], "Disadvantage beside a foe: two d20s, one of them rerolled");
+  const points = s.entities.hero.uses["font-of-magic"];
+  const r = ok(answer(s, "metamagic-seeking:0"));
+  assert.ok(r.events.some((x) => x.type === "note" && /Seeking Spell/.test(x.text)));
+  assert.equal(s.entities.hero.uses["font-of-magic"], points - 1);
+  assert.equal(s.pending, undefined, "once a roll");
+  const t = atGoblin(sorcerer, (g) => ({ type: "attack", actor: "hero", target: g.foe, attack: "dagger" }));
+  assert.equal(t.pending, undefined);
 });

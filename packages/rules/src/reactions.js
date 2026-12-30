@@ -254,7 +254,7 @@ export const mayAskInspired = (s) => Object.values(s.entities).some((e) => e.ins
 // its own to ask for dice, so a copy is taken. With the rule `off` (the default) this is false at once: no extra copy, and nothing changes.
 export const mayAskDice = (s) => outsideRule(s) !== 'off' && Object.values(s.entities).some((e) => !e.dead && diceAskedOf(s, e) !== null);
 // A die set to `always` on a check whose result is not told is still a card (rolls.js `checkDie`, Q4), so a copy is taken for it.
-const alwaysDie = (e) => e.reactions?.[BARDIC_DIE] === 'always' || (e.feats ?? []).some((f) => e.reactions?.[f.id] === 'always' && f.modifiers?.some((m) => m.cost));
+const alwaysDie = (e) => e.reactions?.[BARDIC_DIE] === 'always' || (e.feats ?? []).some((f) => e.reactions?.[f.id] === 'always' && (f.reroll?.on === 'd20' || f.modifiers?.some((m) => m.cost)));
 export const mayAsk = (s) => mayAskDice(s) || mayAskHit(s) || mayAskLegendary(s) || mayAskInspired(s) || mayAskLight(s) || Object.values(s.entities).some((e) => !e.dead && !e.object
   && ((ownerOf(s, e) && ((e.reactions && Object.values(e.reactions).includes('ask')) || alwaysDie(e) || reactionsOf(e, s).some((r) => r.dfltPlayer === 'ask' && !r.options.includes(e.reactions?.[r.id]))))
     || (heroOfNobody(s, e) && !!e.reactions && (Object.values(e.reactions).includes('ask') || alwaysDie(e)))));

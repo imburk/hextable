@@ -352,7 +352,7 @@ export const sorcerer = {
       "level": 2,
       "tier": "assist",
       "checked": true,
-      "text": "Know two Metamagic options (two more at 10 and at 17) and spend Sorcery Points to change a spell as you cast it, one option a spell. The engine applies them, except Empowered and Seeking Spell, decided after a roll, which the DM applies.",
+      "text": "Know two Metamagic options (two more at 10 and at 17) and spend Sorcery Points to change a spell as you cast it, one option a spell. The engine applies them, except Empowered Spell, which the DM applies; Seeking Spell is offered at a missed spell attack.",
       "pick": 2,
       "options": [
         {
@@ -429,8 +429,14 @@ export const sorcerer = {
         {
           "id": "seeking",
           "name": "Seeking Spell",
-          "tier": "manual",
-          "text": "1 point: reroll the d20 of a spell attack that missed and use the new roll; usable with another option. It is decided after the roll, which the engine does not offer: the DM applies it and takes the point."
+          "tier": "auto",
+          "text": "1 point: reroll the d20 of a spell attack that missed and use the new roll; usable with another option. Set by standing instruction: a player is asked at the miss.",
+          "grants": {
+            "reroll": {
+              "on": "spellAttack",
+              "cost": "font-of-magic"
+            }
+          }
         },
         {
           "id": "subtle",
@@ -636,8 +642,14 @@ export const sorcerer = {
         {
           "id": "seeking",
           "name": "Seeking Spell",
-          "tier": "manual",
-          "text": "1 point: reroll the d20 of a spell attack that missed and use the new roll; usable with another option. It is decided after the roll, which the engine does not offer: the DM applies it and takes the point."
+          "tier": "auto",
+          "text": "1 point: reroll the d20 of a spell attack that missed and use the new roll; usable with another option. Set by standing instruction: a player is asked at the miss.",
+          "grants": {
+            "reroll": {
+              "on": "spellAttack",
+              "cost": "font-of-magic"
+            }
+          }
         },
         {
           "id": "subtle",
@@ -763,8 +775,14 @@ export const sorcerer = {
         {
           "id": "seeking",
           "name": "Seeking Spell",
-          "tier": "manual",
-          "text": "1 point: reroll the d20 of a spell attack that missed and use the new roll; usable with another option. It is decided after the roll, which the engine does not offer: the DM applies it and takes the point."
+          "tier": "auto",
+          "text": "1 point: reroll the d20 of a spell attack that missed and use the new roll; usable with another option. Set by standing instruction: a player is asked at the miss.",
+          "grants": {
+            "reroll": {
+              "on": "spellAttack",
+              "cost": "font-of-magic"
+            }
+          }
         },
         {
           "id": "subtle",

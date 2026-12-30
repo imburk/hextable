@@ -210,8 +210,9 @@ function strikeAt(s, e, atk0, picked, ev, { more = [], left = [], hush = false }
   let critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
   let hit = panel ? !miss && nat !== 1 && (critRoll || nat + bonus >= w.ac) : undefined, lift = null, rerolled = false;
   // Heroic Inspiration (#1319), as `rollToHit` offers it: before a die is added. A wall with no Armor Class has nothing to miss, so `always` leaves its roll.
-  if (e.inspired && !miss) {
-    const h = inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: panel && !hit, luck, hush });
+  if (!miss) {
+    const passes = panel ? (n) => n !== 1 && (n === 20 || (!atk.spell && !!e.critOn && n >= e.critOn) || n + bonus >= w.ac) : undefined;
+    const h = inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: panel && !hit, luck, hush, spell: !!atk.spell, passes });
     if (h) {
       [r1, r2] = h.r; nat = pick(); rerolled = true;
       critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
