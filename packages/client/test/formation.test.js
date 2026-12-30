@@ -293,3 +293,12 @@ test('lead: a stored value that is no shape is not believed, and a store that th
   assert.equal(F.lastShape(bad, 'T'), null); assert.equal(F.rememberShape(bad, 'T', 'wedge'), false);
   assert.deepEqual(F.leadAction('fighter', null), { type: 'partyFollow', leader: 'fighter' });
 });
+
+test('#2344: the leader reads who was asked (players once, the DM last), and the card says that nobody moves yet', () => {
+  const S = { entities: { a: { id: 'a', name: 'Ann\'s', owner: 'u1', ownerName: 'Sam' }, b: { id: 'b', name: 'Bo', owner: 'u1', ownerName: 'Sam' }, c: { id: 'c', name: 'Cy' }, d: { id: 'd', name: 'Di', owner: 'u2' } } };
+  const name = (x) => x.name;
+  assert.equal(F.askedWords(F.askedWho(S, ['c', 'a', 'b'], name)), 'Asked Sam and the DM to follow.');
+  assert.deepEqual(F.askedWho(S, ['d', 'gone'], name), ['Di'], 'a player with no name on this screen is told by the hero');
+  assert.deepEqual(F.askNotes('Ventus', true), ['Nobody plays them: you answer.', 'They set off when Ventus next walks.']);
+  assert.deepEqual(F.askNotes('Ventus', false), ['They set off when Ventus next walks.']);
+});

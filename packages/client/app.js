@@ -366,13 +366,14 @@ const TL = createTimeline({
     const shown = shownState(state);
     R.setState(shown, events, { land, spans, instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
     // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
-    if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) firstLook(shown);
+    if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) { lookHand = R.hand; firstLook(shown); }
     // #2268: on a phone, a monster's walk in its own turn ends with the monster in the middle of the free screen (`walkedFoe`).
     else if (innerWidth <= NARROW_PX && (!isDM() || followTurn()) && walkedFoe(shown, events)) bringIn(walkedFoe(shown, events));
     // #2253 (T484): the selected creature's walk is looked at where it ends, once the picture has it. Once, here: a view moved since is left alone. A turn's look that came after the walk stands.
     else if (events?.findLastIndex((ev) => ev.type === 'moved' && ev.id === selId) > events?.findLastIndex((ev) => ev.type === 'commandedTurn' || ((ev.type === 'turn' || ev.type === 'encounterStart') && (!isDM() || followTurn())))) { const me = S.entities[selId]; if (!(innerWidth <= NARROW_PX && R.frame([selId], clearMap(), { walk: me && flyState(S, me).has ? 'centre' : true }))) R.focus(selId); }       // #2306: a phone moves only if it must, and leaves a finger and a pan alone; a flyer or swimmer it does move to is centred
     // #2247: the hero this player has selected, put somewhere by the DM (Move...), is looked at once the picture has it there (at the beat the figure still stands where it was).
     else if ((T.solo || !isDM()) && events?.some((ev) => ev.type === 'placed' && ev.id === selId && !ev.quiet) && S.entities[selId] && mine(S.entities[selId])) R.focus(selId);
+    if (heroNew(shown)) firstLook(shown);       // #2344
   },
   // The first look at a table is at the player's hero; a player with none yet (they have still to pick) is shown the party, never the bare map's middle (#1737).
   onDone: (u) => { if (S && u.meta.first) lookWhenDrawn(selId || partyFocus(S)); },
@@ -701,7 +702,7 @@ let modeSeq = 0;       // #1856: counts the player's choices of aim (setMode), s
 function setMode(m) { modeSeq++; friendAsk = null; strikeAsk = null; const was = mode === MOVE && D.isOpen && D.tab === 'sheet'; if (m === MOVE) sheetBeforeAim = false; mode = m; if (m !== MOVE) { const answered = foldedAim(); if (answered || !choicesFor()) { if (answered) foldSheet(); else foldMenu(); if (was && m.kind === 'spell') sheetBeforeAim = true; } } refresh(); }
 R.assetUrl = (id) => (T?.assets ? T.assets.url(id) : Promise.reject(new Error('Not at a table.')));      // level pictures come through the table's file store
 R.onPicture = () => { if (ED.on) refresh(); };
-window.addEventListener('hextable-first-view', () => { if (S) firstLook(S); });       // #2339: a backdrop map's far first view
+window.addEventListener('hextable-first-view', () => { lookHand = R.hand; if (S) firstLook(S); });       // #2339: a backdrop map's far first view
 const DICE = createDice($('dice'), prefs, () => R.cameraAngles(), () => { hurry = skipHurries(S, dicing); });      // a tap on the dice ends the throw (dice.js), and on a foe's hurries the run
 
 // ---------- dice: who throws, and what is thrown (docs/specs/dice.md) ----------
@@ -1343,11 +1344,16 @@ function lookWhenDrawn(id, tries = 40) {
 }
 // #2339: the first look at a map takes in the viewer's own heroes, else the party. A phone's far first view of a place comes in to them; the tilt and turn stay. false: no figure yet.
 function firstLook(st) {
-  const ids = firstHeroes(Object.values(st?.entities ?? {}), { own: !isDM() && !T.solo ? mine : null, first: selId });
-  if (!ids.length || !R.focus(ids[0], true, 'first')) return false;
+  const player = !isDM() && !T.solo, ids = firstHeroes(Object.values(st?.entities ?? {}), { own: player ? mine : null, first: selId });
+  const own = player && !!ids.length && st.entities[ids[0]].kind === 'pc' && mine(st.entities[ids[0]]);       // #2344: a player's own hero is looked at from the ordinary tilt, unless they have moved the view
+  if (!ids.length || !R.focus(ids[0], true, own && R.hand === lookHand ? 'hero' : 'first')) return false;
   if (ids.length > 1) R.frame(ids, clearMap(), { snap: true });
+  if (own) heroOn = st.map.id;
   return true;
 }
+// #2344: a player who joins with no hero, or takes one after the map is up, is shown it when they first have one there: once for each map, never over a view they have moved since.
+let heroOn = null, lookHand = 0;       // the map whose hero has been looked at; `R.hand` when the map was first seen
+const heroNew = (st) => !isDM() && !T.solo && heroOn !== st.map.id && R.hand === lookHand && Object.values(st.entities).some((e) => e.kind === 'pc' && e.pos && mine(e));
 const partyFocus = (st) => (st?.entities[selId]?.pos ? selId : Object.values(st?.entities ?? {}).find((e) => e.side === 'party' && e.pos)?.id);
 // #1823: on a narrow screen the start of a turn the viewer plays shows the hero with the foes nearest it, not the hero alone with the foes half off the edge: the middle slides towards them and the camera
 // comes in or pulls back (#2198: in from a far start, no nearer than the ordinary look at one hero, and not over a zoom of the player's own in this fight), never past the zoom a player may use, the hero and every foe shown whole in the clear part of the map (nexttarget.js `fitCamera`, the renderer's `frame`). Only creatures of the viewer's own state are

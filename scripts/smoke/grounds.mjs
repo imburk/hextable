@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, open, playSolo, closePanels } from './lib.mjs';
+import { sleep, scenario, wait, open, playSolo, closePanels, waitShown, openMenu, closeMenu, freeHero } from './lib.mjs';
 
 // #2068 (docs/specs/buildings-look.md, Decision 3, B6): a map's backdrop drawn: the land, the cliff, the sea and the sky are built when a map with a backdrop is loaded and gone with
 // one without; the first view of it is turned to show the sea; "Moving scenery" moves the waves only while it is on and the page is shown (Off stands them still, so a table
@@ -7,7 +7,53 @@ import { sleep, scenario, wait, open, playSolo, closePanels } from './lib.mjs';
 const SIZES = [['1280x800', { viewport: { width: 1280, height: 800 } }], ['390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]];
 const BACKDROP = { land: { z: 0, kind: 'grass' }, drop: { to: -80, face: 'cliff', open: ['n', 'ne', 'e', 'nw', 'w'] }, water: { z: -75, kind: 'sea' }, sky: 'clock' };
 
+// #2344: at a hosted table, a player's phone that is on the map before it has a hero is shown the hero when they take one: come in, from the ordinary tilt, not the
+// sea map's low first view (a wall in the middle, the heroes low in the frame); and never where they have moved the view since the map was first seen.
+async function hostedClaim(browser, url) {
+  await scenario('a player on a phone takes a hero on a map with a backdrop, at a hosted table', async (run) => {
+    const ctxs = [await browser.newContext({ viewport: { width: 1280, height: 800 } })];
+    for (let i = 0; i < 2; i++) ctxs.push(await browser.newContext(SIZES[1][1]));
+    try {
+      const [dm, still, moved] = await Promise.all(ctxs.map((c) => c.newPage()));
+      run.watch(dm, ' (DM)'); run.watch(still, ' (player)'); run.watch(moved, ' (player who moved the view)');
+      let code;
+      const join = async (p, who) => {
+        await open(p, url); await p.fill('#lobby-name', who); await p.fill('#lobby-code', code); await p.click('#lobby-join');
+        await openMenu(dm, 'dm'); await waitShown(dm, '#dm'); await dm.click('#dm-table button:has-text("Let in")');
+        await waitShown(p, '#lobby', false); await wait(p, () => window.hextable.state?.map.id === 'cliff' && window.hextable.R.firstFar != null, null, 20000);
+        await sleep(800);
+      };
+      const view = (p) => p.evaluate(() => ({ pitch: window.hextable.R.cam.pitch, dist: window.hextable.R.cam.dist }));
+      const take = async (p) => { const b = await freeHero(p); await b.claim(); await closeMenu(p); await wait(p, (i) => !!window.hextable.state.entities[i].owner, b.id); await sleep(1500); return b.id; };
+      const bodyAt = (p, id) => p.evaluate((i) => { const b = window.hextable.R.bodyOf(i); return b && [Math.round(b.x), Math.round(b.y)]; }, id);
+      await run.do('the DM hosts and loads a map with a backdrop', async () => {
+        await open(dm, url); await dm.fill('#lobby-name', 'DM'); await dm.click('#lobby-host');
+        await wait(dm, () => document.querySelector('#dm-table code')?.textContent.length === 6);
+        code = await dm.evaluate(() => document.querySelector('#dm-table code').textContent);
+        await dm.evaluate(async (bd) => {
+          const ring = (n) => { const o = {}; for (let q = -n; q <= n; q++) for (let r = Math.max(-n, -q - n); r <= Math.min(n, -q + n); r++) o[`${q},${r}`] = { t: 'grass' }; return o; };
+          const { newMap } = await import('./shared/map.js');
+          await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'cliff', name: 'Clifftop', starts: [{ q: 0, r: 4 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: ring(7) }], backdrop: bd }) });
+        }, BACKDROP);
+      });
+      await run.do('the player with no hero takes one: the phone comes in to it from the ordinary tilt', async () => {
+        await join(still, 'Ann');
+        const before = await view(still), id = await take(still), after = await view(still), at = await bodyAt(still, id);
+        if (!(after.pitch > before.pitch + 0.1) || !(after.dist <= before.dist) || !at || at[0] < 60 || at[0] > 330 || at[1] < 200 || at[1] > 640) throw new Error(`before ${JSON.stringify(before)}, after ${JSON.stringify(after)}, the hero at ${at}`);
+        if (process.env.SMOKE_SHOTS) await still.screenshot({ path: `${process.env.SMOKE_SHOTS}/phone-claim.png` });
+      });
+      await run.do('a player who moved the view keeps their tilt when they take a hero', async () => {
+        await join(moved, 'Ben');
+        await moved.evaluate(() => { window.hextable.R.hand++; });       // what a finger's pan counts
+        const before = await view(moved); await take(moved); const after = await view(moved);
+        if (Math.abs(after.pitch - before.pitch) > 0.01 || Math.abs(after.dist - before.dist) > 0.5) throw new Error(`before ${JSON.stringify(before)}, after ${JSON.stringify(after)}`);
+      });
+    } finally { for (const c of ctxs) await c.close(); }
+  });
+}
+
 export default async function grounds(browser, url) {
+  await hostedClaim(browser, url);
   for (const [name, opts] of SIZES) {
     await scenario(`the backdrop's land, cliff, sea and sky at ${name}`, async (run) => {
       const ctx = await browser.newContext(opts);

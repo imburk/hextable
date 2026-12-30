@@ -1108,9 +1108,11 @@ export class ThreeRenderer {
     if (this.hl.selected !== was) this.placeAt = null;
     if (this.state && this.bld?.count && this.hl.selected !== was) { const k = `${this.ceiling}|${this.greySig}`; this.#keep(); if (k !== `${this.ceiling}|${this.greySig}`) { this.terrainKey = ''; this.setState(this.state, []); } }       // #2032: whoever is looked at may open or close a building
     if (this.state) this.#buildOverlay(); }
-  focus(id, snap = false, turn = false) {       // `turn`: a turn's look (standsFar); 'first' (#2339): a map's first look, which comes in from a far start and leaves the tilt
+  focus(id, snap = false, turn = false) {       // `turn`: a turn's look (standsFar); 'first' (#2339): a map's first look, which comes in from a far start and leaves the tilt; 'hero' (#2344): a player's look at their own hero, at the ordinary tilt
     const a = this.actors.get(id); if (!a) return false;      // false: it has no figure yet (app.js's first look tries again, #1737)
-    if (turn && standsFar(this.cam, this.firstFar, (this.canvas.clientWidth || 1) / (this.canvas.clientHeight || 1))) {
+    const aspect = (this.canvas.clientWidth || 1) / (this.canvas.clientHeight || 1);
+    // #2344: 'hero' does not ask that the view still stands where the sea map's first look left it (a party look may have pulled it back): the app asks only while no finger has moved it.
+    if (turn && (turn === 'hero' ? this.firstFar != null && aspect < 0.8 : standsFar(this.cam, this.firstFar, aspect))) {
       const c = this.cam, tilt = turn !== 'first' && c.pitch === FIRST_PITCH;       // the ordinary tilt too, as `frame` takes it (#2198)
       if (turn === 'first') this.firstFar = USUAL.upright;       // still a far start to a turn's look, which takes the tilt
       if (snap) { c.dist = USUAL.upright; c.distGoal = null; if (tilt) { c.pitch = USUAL_PITCH; c.pitchGoal = null; } } else { c.distGoal = USUAL.upright; if (tilt) c.pitchGoal = USUAL_PITCH; }

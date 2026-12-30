@@ -63,6 +63,10 @@ async function multiplayer(browser, url) {
         await lead();
         await wait(phone, () => /^Asked .* to follow\./.test(document.querySelector('#toast')?.textContent ?? ''));
         await up(true);
+        // #2344: the leader reads that the DM is asked, and the DM's card says why, and that nobody moves until the leader walks; nothing lies over it.
+        await wait(phone, () => /the DM to follow\./.test(document.querySelector('#toast')?.textContent ?? ''));
+        const card = await host.evaluate(() => { const c = document.querySelector('#lead-asks .la-card'), r = c.getBoundingClientRect(); return { text: c.innerText, on: c.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 12)) }; });
+        if (!card.on || !/Nobody plays them: you answer\./.test(card.text) || !/They set off when .+ next walks\./.test(card.text)) throw new Error(`the DM's card: ${JSON.stringify(card)}`);
         const left = await host.evaluate((ids) => ids.map((i) => window.hextable.state.entities[i].follow ?? null), nobody);
         if (left.some((f) => f)) throw new Error(`a hero was taken without being asked: ${left}`);
         if ((await phone.locator('#lead-asks .la-card').count()) !== 0) throw new Error('the player who asked was asked as well');
