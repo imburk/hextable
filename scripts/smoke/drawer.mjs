@@ -731,6 +731,8 @@ async function drawerTable(browser, url) {
         if (await state(phone, (S, i) => !!S.entities[i], secret.id)) throw new Error('the phone was sent the invisible creature');
       });
       await run.do('the DM\'s tracker lists everyone in order, the invisible one too; the phone\'s lists only what it was sent', async () => {
+        // #2345: on the DM's wide screen Turns opens by itself when the fight's start reaches its beat: wait for it, or a tap on the menu button races the column that covers it.
+        await wait(host, () => window.hextable.drawer.standing && window.hextable.drawer.path[0] === 'turns', null, 20000);
         await openMenu(host, 'turns'); await openMenu(phone, 'turns'); await sleep(300);
         const dmRows = await host.evaluate(() => [...document.querySelectorAll('#tr-list li[data-id]')].map((l) => l.dataset.id));
         const dmOrder = await state(host, (S) => S.encounter.order.map((o) => o.id));
