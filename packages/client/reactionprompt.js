@@ -143,6 +143,12 @@ export function triggerText(q, whom, nameOf = () => undefined) {
     // #1908: the triggers the engine asks about that had no words. A fall: `by` is the faller where the asker sees another creature fall; without it the faller is the asker itself (or one the asker does not see: the question cannot tell them apart).
     // The feet are said where the question carries them (`q.feet`).
     case 'fall': { const who = q.by !== undefined ? by : whom ?? nameOf(q.reactor) ?? 'A creature'; return `${who} is falling${Number.isFinite(q.feet) && q.feet > 0 ? ` ${q.feet} feet` : ''}.`; }
+    // Another creature's roll (docs/specs/prompts.md, stage P5: Cutting Words): an attack roll that hits. `target` is sent only where the party knows of it; `total` and `ac` only where the attack is at a creature of the asked player's.
+    case 'rolled': {
+      if (q.roll !== 'attack') return `${by} has made a roll.`;
+      const at = q.target === undefined ? 'a creature' : q.target === q.reactor ? you : nameOf(q.target) ?? 'a creature';
+      return `${by} hits ${at}${q.attack ? ` with ${q.attack}` : ''}${q.total !== undefined ? `: ${q.total}${q.ac !== undefined ? ` against Armor Class ${q.ac}` : ''}` : ''}.`;
+    }
     default: return 'Something has happened that a reaction answers.';
   }
 }
