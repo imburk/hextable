@@ -517,9 +517,7 @@ export const bard = {
           "reaction": {
             "on": "rolled",
             "of": [
-              "attack",
-              "check",
-              "damage"
+              "attack"
             ],
             "when": "success",
             "within": 60,

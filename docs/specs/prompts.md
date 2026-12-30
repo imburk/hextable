@@ -1,6 +1,6 @@
 # Spec: prompts: the DM's call for a roll, and the choices after a roll
 
-Status: draft. **Call for a roll is built**: the engine's `save` action and the DM's `adv` option (#676), and the DM's "Ask for a roll" dialog in the client (`packages/client/askroll.js`, #1226). **Choices after a roll is designed here (#2257)**; of it the set-aside rule (Q6, #2266), stage P1, the one question at a roll (#2314), stage P2, its card and sheet rows (#2324), stage P3, the server's clock (#2326), and stage P4 but for Empowered Spell (#2327) are built (build notes below). Stages P1 to P5 are at the end; the owner's decisions are just below, each with the default the stages build unless he says otherwise.
+Status: draft. **Call for a roll is built**: the engine's `save` action and the DM's `adv` option (#676), and the DM's "Ask for a roll" dialog in the client (`packages/client/askroll.js`, #1226). **Choices after a roll is designed here (#2257)**; of it the set-aside rule (Q6, #2266), stage P1, the one question at a roll (#2314), stage P2, its card and sheet rows (#2324), stage P3, the server's clock (#2326), stage P4 but for Empowered Spell (#2327), and of stage P5 Cutting Words at an attack roll (#2347) are built (build notes below). Stages P1 to P5 are at the end; the owner's decisions are just below, each with the default the stages build unless he says otherwise.
 
 ## Decisions for the owner (choices after a roll)
 
@@ -166,7 +166,7 @@ Each is one pull request with its tests. "Model" is the size of model the job ne
 | P2 | **Built (#2324).** The card and the sheet: the roll, its options by name, "Let it stand", the waiting notice, the DM's card; instruction rows on the sheet's Reactions section. Phone and desktop. | `packages/client/reactionprompt.js`, `reactionprompt.css`, `reactionsheet.js`, `packages/client/test/`, `scripts/smoke/prompt.mjs` | medium |
 | P3 | **Built (#2326); see its build notes for what is not wired.** The clock for every question put to a player: the `askWait` setting, `react` with `lapse` from the host, the time left on the card. | `packages/server/src/diceclock.js`, `packages/server/src/tables.js`, `packages/server/README.md`, `packages/server/test/`; `packages/rules/src/engine.js`, `engine/dm.js`, `view-fields.js`; `packages/client/reactionprompt.js` | large |
 | P4 | The roller's choices that are `manual` today: Stroke of Luck, Tactical Mind, Peerless Skill on checks, Dark One's Own Luck, Seeking Spell, Empowered Spell, and the Bardic die on a check. | `packages/rules/src/content/schema.js`, `content/reader.js`, `content/srd52/classes/{rogue,fighter,bard,warlock,sorcerer}.js`, `engine/rolls.js`, `engine/resolve.js`, `engine/casting.js`, `modifiers.js`; tests | large |
-| P5 | Another creature's roll: the `rolled` trigger, Cutting Words, Boon of Fate, with a `twin()` for a roller the party does not know of. | `packages/rules/src/content/schema.js`, `content/srd52/classes/bard.js`, `content/srd52/feats.js`, `reactions.js`, `engine/rolls.js`, `engine/resolve.js`, `view-events.js`; `packages/server/test/twin-worlds.test.js` | large |
+| P5 | **Built in part (#2347): Cutting Words at an attack roll, and the `twin()`; see its build notes and DEBT T536.** Another creature's roll: the `rolled` trigger, Cutting Words, Boon of Fate, with a `twin()` for a roller the party does not know of. | `packages/rules/src/content/schema.js`, `content/srd52/classes/bard.js`, `content/srd52/feats.js`, `reactions.js`, `engine/rolls.js`, `engine/resolve.js`, `view-events.js`; `packages/server/test/twin-worlds.test.js` | large |
 
 ### Build notes: P1 (#2314)
 
@@ -209,14 +209,16 @@ Built: the Bardic die on a check, Tactical Mind, Peerless Skill on checks, Dark 
 - **An attack's card** carries `target` and `hit` (the roll against that creature's Armor Class and cover as they stand, before anything answers a hit), sent only where the party knows of the target: the roll's own `attack` event tells its roller both. "Let it stand" has the weight of the reroll, and the focus.
 - **A time that ran out** is one log line, to the DM and the player asked: the lapse's `reactionAnswered` carries `trigger`, is sent to that player, and is kept when the action stops at another question.
 
-### Build notes: P5, part 1 (#2347)
+### Build notes: P5 (#2347)
 
-Built so far: the `rolled` trigger and its vocabulary, and Cutting Words at a foe's attack roll that hits (`reactToRolled`, engine/resolve.js). Not built yet: Cutting Words at a check and at a damage roll (`askDamage` is an instruction that nothing reads yet), Boon of Fate, the `twin()`, and the card's own words for `rolled` in the client.
+Built: the `rolled` trigger and its vocabulary, Cutting Words at a foe's attack roll that hits (`reactToRolled`, engine/resolve.js), the card's words for it, and the `twin()`. Left (DEBT T536): Cutting Words at a check and at a damage roll, and Boon of Fate, which stays `assist`.
 
 - **Vocabulary, beyond what the section above states.** `dice` is dice, or `{ die: <feature id> }`: the die that feature's action hands out, read from the creature when the question is asked, because Bardic Inspiration's die grows with the class and `derive.js` puts no column into a reaction. `cost` names the feature a use is spent of (Cutting Words: `bardic-inspiration`). `free: true` is a reaction that spends no Reaction (for Boon of Fate). A spell may not state `rolled`.
-- **The question.** `{ trigger: 'rolled', by, roll: 'attack', target, attack }`, with `total` and `ac` only where the attack is at a creature of the asked player's. One option, whose `name` says the die and what is spent. Nobody is asked about a Critical Hit, which hits whatever is taken off.
-- **Who is asked.** In turn order after the roller. A bard a player runs (`ask` by default); the DM's bard set to `ask` gets a `manual` note. Only about a foe the bard sees and its party knows of (`seesFor`).
-- **Open.** Boon of Fate's "once until Initiative or a rest" has no place to be kept: a feat has no `uses`, and no recharge is tied to Initiative.
+- **Instructions.** `never`, `ask`; `askDamage` is listed only for an entry whose `of` has `damage`, which Cutting Words' does not until damage rolls are built. `never` for the DM's creatures, `ask` for a player's.
+- **The question.** `{ trigger: 'rolled', by, roll: 'attack', target, attack }`, with `total` and `ac` only where the attack is at a creature of the asked player's. One option, whose `name` says the die and what is spent. It is asked after the roller's own choices and before the target's reaction to the hit. Nobody is asked about a Critical Hit, which hits whatever is taken off.
+- **Who is asked.** In turn order after the roller. A bard a player runs; the DM's bard set to `ask` gets a `manual` note. Only about a foe (Q7) the bard sees and its party knows of (`seesFor`); a reaction with no sight rule tells the DM alone of a roller the party does not know of.
+- **The twin** (`packages/server/test/twin-rolled.test.js`): in the dark, a goblin the party does not know of hits another within 60 feet of the bard in one world and misses in the other. It fails with the sight rule taken out.
+- **Open: Boon of Fate.** "Once until Initiative or a rest" has no place to be kept: a feat has no `uses`, and no recharge is tied to Initiative.
 
 ### Left out of choices after a roll
 
