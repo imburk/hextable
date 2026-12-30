@@ -29,6 +29,12 @@ export function hitOptions(options = []) {
   });
 }
 
+// An option's name as the engine words it (rules engine/rolls.js: "Reroll with Indomitable (+9): spends 1 of 1"), as `[what it does, what it costs]`; a name that says no cost is all of the first.
+export function optionWords(name) {
+  const m = /^(.*): ((?:spends|the die is spent)\b.*)$/.exec(String(name ?? ''));
+  return m ? [m[1], `${m[2][0].toUpperCase()}${m[2].slice(1)}`] : [String(name ?? ''), ''];
+}
+
 const ARM_MS = 600;      // a tap meant for the map, a moment before the question came, must not answer it
 
 // #2001: whether a state holds a question this viewer is to answer (a player's `prompt`, not the waiting notice others get; the DM's `pending`).
@@ -232,19 +238,22 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       `<button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Let it fail</button>`);
   }
 
-  // The Heroic Inspiration question (#1312; `trigger: 'reroll'`): the roll as the question gives it, and one button for each die that may be rolled again (the new roll stands).
+  // The one question at a roll (#1312, #2314, #2324; `trigger: 'reroll'`; docs/specs/prompts.md): the roll as the question gives it, one button for each choice (its name, and under it what it costs) and
+  // "Let it stand". `failed` is said only where it was sent: a secret roll carries none. A question about an attack roll that only the die is offered for carries no numbers.
   function rerollCard(q, who, dm) {
     const what = q.roll === 'attack' ? 'to hit' : q.roll === 'save' ? 'on the saving throw' : q.roll === 'check' ? 'on the ability check' : q.roll === 'initiative' ? 'for Initiative' : 'on the roll', you = dm ? who : 'You';
-    // The one question at a roll (docs/specs/prompts.md, stage P1): the card may offer a reroll feature and the Bardic die beside Heroic Inspiration, each drawn from its `name`; `failed` says the roll failed.
-    // A question about an attack roll that only the die is offered for carries no numbers. The card's own look is stage P2.
     const only = q.options.every((o) => String(o.reaction).startsWith('heroic-inspiration'));
     const rolled = q.rolled !== undefined ? `${you} rolled ${q.rolled} ${what}${q.total !== undefined ? `, a total of ${q.total}` : ''}` : `${dm ? `${who}'s roll` : 'Your roll'} ${what}`;
-    const words = only ? `${rolled}. Reroll with Heroic Inspiration?` : q.rolled !== undefined ? `${rolled}${q.failed ? ', and it fails' : ''}. Choose what to use, or keep the roll.` : `${rolled} fails. Choose what to use, or keep the roll.`;
-    const opts = q.options.map((o) => `<button type="button" class="rp-take" data-take="${esc(o.reaction)}"${sent ? ' disabled' : ''}>${esc(o.name)}</button>`).join('');
+    const words = only ? `${rolled}. Reroll with Heroic Inspiration?` : q.rolled !== undefined ? `${rolled}${q.failed ? ', and it fails' : ''}. Choose what to use, or let it stand.` : `${rolled}${q.failed ? ' fails' : ''}. Choose what to use, or let it stand.`;
+    const opts = q.options.map((o) => {
+      const [name, cost] = optionWords(o.name);
+      return `<button type="button" class="rp-take" data-take="${esc(o.reaction)}"${sent ? ' disabled' : ''}>${esc(name)}${cost ? `<small class="rp-spends">${esc(cost)}</small>` : ''}</button>`;
+    }).join('');
     return sheet('rp-reroll', `<h2 id="rp-title">${dm ? `${esc(who)}: ${only ? 'reroll?' : 'the roll'}` : only ? 'Reroll?' : 'Your roll'}</h2>
       <p id="rp-why" class="rp-why">${esc(words)}</p>
-      <p class="note">${only ? 'The new roll must be used, and Heroic Inspiration is spent. It costs no Reaction.' : 'A new roll must be used. What you choose is spent; it costs no Reaction.'}</p>`, opts,
-      `<button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Keep the roll</button>`);
+      <p class="note">${only ? 'The new roll must be used, and Heroic Inspiration is spent. It costs no Reaction.' : 'A new roll must be used. What you choose is spent; it costs no Reaction.'}</p>
+      ${dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : ''}`, opts,
+      `<button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Let it stand</button>`);
   }
 
   // The light question (#1395; `trigger: 'light'`): a choice of the caster's, not a reaction. One button for each light the question offers and one for neither; it costs nothing, and the card says so

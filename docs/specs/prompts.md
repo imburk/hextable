@@ -1,6 +1,6 @@
 # Spec: prompts: the DM's call for a roll, and the choices after a roll
 
-Status: draft. **Call for a roll is built**: the engine's `save` action and the DM's `adv` option (#676), and the DM's "Ask for a roll" dialog in the client (`packages/client/askroll.js`, #1226). **Choices after a roll is designed here (#2257)**; of it the set-aside rule (Q6, #2266) and stage P1, the one question at a roll (#2314, build notes below), are built. Stages P1 to P5 are at the end; the owner's decisions are just below, each with the default the stages build unless he says otherwise.
+Status: draft. **Call for a roll is built**: the engine's `save` action and the DM's `adv` option (#676), and the DM's "Ask for a roll" dialog in the client (`packages/client/askroll.js`, #1226). **Choices after a roll is designed here (#2257)**; of it the set-aside rule (Q6, #2266) and stage P1, the one question at a roll (#2314), and stage P2, its card and sheet rows (#2324, build notes below), are built. Stages P1 to P5 are at the end; the owner's decisions are just below, each with the default the stages build unless he says otherwise.
 
 ## Decisions for the owner (choices after a roll)
 
@@ -163,7 +163,7 @@ Each is one pull request with its tests. "Model" is the size of model the job ne
 | Stage | What | Files | Model |
 |---|---|---|---|
 | P1 | The one question at a roll, from what the pack already says: Heroic Inspiration, `reroll` features and the Bardic die on one card; `ask` for them and the `bardic-die` instruction; the set-aside rule (Q6, built ahead in #2266). A `twin()` for point 3. No state version change. | `packages/rules/src/engine/rolls.js`, `engine/shared.js`, `reactions.js`, `view-events.js`; `packages/rules/test/`, `packages/server/test/twin-worlds.test.js`; `docs/DEBT.md` | large |
-| P2 | The card and the sheet: the roll, its options by name, "Let it stand", the waiting notice, the DM's card; instruction rows on the sheet's Reactions section. Phone and desktop. | `packages/client/reactionprompt.js`, `reactionprompt.css`, `reactionsheet.js`, `packages/client/test/`, `scripts/smoke/prompt.mjs` | medium |
+| P2 | **Built (#2324).** The card and the sheet: the roll, its options by name, "Let it stand", the waiting notice, the DM's card; instruction rows on the sheet's Reactions section. Phone and desktop. | `packages/client/reactionprompt.js`, `reactionprompt.css`, `reactionsheet.js`, `packages/client/test/`, `scripts/smoke/prompt.mjs` | medium |
 | P3 | The clock for every question put to a player: the `askWait` setting, `react` with `lapse` from the host, the time left on the card. | `packages/server/src/diceclock.js`, `packages/server/src/tables.js`, `packages/server/README.md`, `packages/server/test/`; `packages/rules/src/engine.js`, `engine/dm.js`, `view-fields.js`; `packages/client/reactionprompt.js` | large |
 | P4 | The roller's choices that are `manual` today: Stroke of Luck, Tactical Mind, Peerless Skill on checks, Dark One's Own Luck, Seeking Spell, Empowered Spell, and the Bardic die on a check. | `packages/rules/src/content/schema.js`, `content/reader.js`, `content/srd52/classes/{rogue,fighter,bard,warlock,sorcerer}.js`, `engine/rolls.js`, `engine/resolve.js`, `engine/casting.js`, `modifiers.js`; tests | large |
 | P5 | Another creature's roll: the `rolled` trigger, Cutting Words, Boon of Fate, with a `twin()` for a roller the party does not know of. | `packages/rules/src/content/schema.js`, `content/srd52/classes/bard.js`, `content/srd52/feats.js`, `reactions.js`, `engine/rolls.js`, `engine/resolve.js`, `view-events.js`; `packages/server/test/twin-worlds.test.js` | large |
@@ -181,6 +181,11 @@ What was settled while building the one question at a roll. Gaps are DEBT T531.
 - **Existing test changed.** `called-save.test.js`, "a real rescue under a secret save is hushed": Pat's fighter sets `bardic-die` to `always`, since a player's die is now asked for.
 
 P1 comes first; P2 and P3 need only P1; P4 and P5 need P1 and show on P2's card with no client change, because an option is drawn from its `name`.
+
+### Build notes: P2 (#2324)
+
+- **The card** (`reactionprompt.js`): the roll in words, one button for each option (the option's `name`, split at its cost, `optionWords`), and "Let it stand". "Fails" is said only where `failed` was sent. The DM's card names the creature and says who is asked; a player who is answering gives the DM the one-line bar first, as for reactions. Others get the waiting notice.
+- **The sheet** (`reactionsheet.js`): a row for each `reroll` feature and, while the creature holds one, for the Bardic die, with never / always / ask. The Reactions tab counts the die.
 
 ### Left out of choices after a roll
 
