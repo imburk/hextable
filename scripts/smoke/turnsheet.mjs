@@ -304,7 +304,9 @@ async function table(browser, url, label, dmOpts, plOpts) {
 
       await run.do('the chip opens Turns, where Skip turn on the hero\'s row asks once more and then skips', async () => {
         const skip = `#tr-list li[data-id="${hero}"] button[data-do="skip"]`;
-        await press(dm, touch, '#turn-chip');
+        // #2345: on the DM's wide screen Turns opened by itself when the fight started and stands over the chip; on a phone the chip opens it.
+        if (touch) await press(dm, touch, '#turn-chip');
+        else if (!(await dm.evaluate(() => window.hextable.drawer.standing))) throw new Error('Turns did not open by itself on the DM\'s wide screen');
         await wait(dm, () => window.hextable.drawer.isOpen && window.hextable.drawer.path[0] === 'turns');
         await waitShown(dm, '#tracker'); await menuStill(dm);
         await dm.evaluate(() => { const e = document.getElementById('tr-edit'); if (e && e.getClientRects().length && e.getAttribute('aria-pressed') !== 'true') e.click(); });      // on a phone the DM's buttons fold away until Edit

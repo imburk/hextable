@@ -55,7 +55,7 @@ import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAbove
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction, LAMP_FT } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords, walkedFoe, asideWatch } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords, walkedFoe, asideWatch, opensTurns } from './tracker.js';
 import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
@@ -1382,6 +1382,13 @@ function lookAtFight() {
   fightOpened = up.id; turnFramed = null;
   if (!R.frame(ids, rect, { snap: reducedMotion(), near: true }) && outOfView(ids, Object.fromEntries(ids.map((id) => [id, R.bodyOf(id)])), rect).length) R.focus(up.id, reducedMotion());
 }
+// #2345: at a fight's start the DM's wide screen puts the turn order beside the map (tracker.js `opensTurns`; Setup's "Open the turn order when a fight starts").
+let turnsOpenedFor = null;
+function turnsByItself(ev) {
+  const fight = S.encounter?.id ?? null, k = currentK();
+  if (!S.encounter || T.readOnly || ED.on || !opensTurns({ event: ev.type, dm: isDM(), solo: !!T.solo, width: innerWidth / k, height: innerHeight / k, wanted: prefs.get('hextable.turnsOnFight') !== false, screen: D.isOpen || D.fanned, aiming: mode !== MOVE, question: questionUp(), fight, done: turnsOpenedFor })) return;
+  if (D.stand()) turnsOpenedFor = fight;
+}
 // #2137: the dark under sight `rooms` and `los`, told to the players whose hero it hurts (hints.js): once for each hero and fight, and again after the light outdoors changes.
 const darkTold = new Set();
 const darkHero = (e) => ({ name: shownName(S, e), lit: !!e.light, darkvision: e.senses?.darkvision ?? 0, torch: ((r) => (r.why ? null : r.label))(lightRow({ ...S, encounter: null }, e)) });
@@ -1418,6 +1425,7 @@ function beat(ev, ctx) {
     if (floatRun.id !== ctx.update.id) floatRun = { id: ctx.update.id, n: 0 };
     R.floater(f[0], f[1], f[2], floatDelay(floatFree, f[0], performance.now() / 1000, ctx.instant ? floatRun.n++ * 0.28 : ctx.land ?? 0), ctx.land ?? 0);       // #2084: two numbers over one creature do not overlap; #2245: "Miss" and "Critical!" wait for the blow
   }
+  if (ev.type === 'encounterStart' && isDM()) turnsByItself(ev);       // #2345: before the look at the fight below, so that it takes the drawer into account
   // A commanded creature's turn is its player's (A2): say so, and hand the card to them. `commandedTurn` is sent to that player alone.
   // A foe the party's caster holds by a Dominate spell (#1703): the prompt may come before the view marks it theirs (`commanded`), so it is said and the creature selected either way.
   if (ev.type === 'commandedTurn' && S.entities[ev.id] && (mine(S.entities[ev.id]) || !isDM())) { select(ev.id); R.focus(ev.id, false, true); toast(String(ev.text ?? 'Its turn is yours.'), true); }
@@ -4488,12 +4496,12 @@ function syncSay() {
   fillSay();
   const ok = chatOk();
   $('chat-open').hidden = !ok;
-  if ((!ok || D.isOpen) && !$('qchat').hidden) chatOpen(false);       // the menu covers the map: one overlay at a time
+  if ((!ok || (D.isOpen && !D.standing)) && !$('qchat').hidden) chatOpen(false);       // the menu covers the map: one overlay at a time
 }
 function chatOpen(on) {
   const f = $('qchat'), b = $('chat-open');
   if (on && !chatOk()) return;
-  if (on && D.isOpen) D.close(false);
+  if (on && D.isOpen && !D.standing) D.close(false);
   f.hidden = !on; b.setAttribute('aria-expanded', String(on));
   if (on) { fillSay(); $('qchat-text').focus(); } else { $('qchat-text').blur(); }
 }

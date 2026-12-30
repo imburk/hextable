@@ -74,6 +74,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   let folded = null;                // the place the menu was at when a prompt or a card folded it away (Decision 2): one tap on the token puts it back there; nothing else does
   let changedAt = -Infinity;          // #1812: when the menu last opened or closed, or its sheet went up or down (performance.now()); app.js sends no guessed attack just after
   let drawerUp = false;               // the panel is up: the list, a page of the menu, or the sheet
+  let standing = false;               // #2345: Turns, opened by itself at a fight's start: it stands beside the map, with no dimmed map under it, until the DM closes it or goes to another place
   let fan = prefs.get('hextable.dieFan') === true;       // the setting: a tap on the die fans the symbols round it
   let fanned = false;                 // the fan is out (the menu is open at no page, and the panel stays down)
   let arcEl = null, arc = null, arcUp = false, labelsUp = false;       // the fan's own elements (made at the first fan, gone with the setting), its symbols grown out, their words up
@@ -368,6 +369,8 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     // Before a table there is no die and no menu button; the lobby's links open Setup or About, and the list behind them (Back) holds those two rows, so one can be reached from the other.
     if (!fan || !S || path.length || !isOpen) fanned = false;
     const open = isOpen && !held, leaf = leafOf(path), sub = subOf(path), up = isOpen && !fanned, fanOn = open && fanned, menuOut = open && !fanOn && leaf !== 'sheet';
+    if (!isOpen || leaf !== 'turns' || !cols) standing = false;
+    const modal = open && !standing;       // what stands leaves the map to be tapped
     document.body.classList.toggle('fan-out', fanOn);
     // The shape is the page's (menu.md, Decision 3 and 5; M3). The sheet: a sheet from the bottom on a phone, a column on a wide screen, on the side away from the menu's. Any other page: a panel
     // from the menu's side (the left unless Setup says the right): a column on a wide screen, the width of the screen less 44 px on a phone. While closed the panel keeps the shape of the place it
@@ -385,10 +388,11 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     document.body.dataset.menuMotion = still() ? 'appear' : 'slide';
     document.body.dataset.menuLabels = labels;
     document.body.dataset.token = tokenAt;
-    document.body.classList.toggle('drawer-open', open);
+    document.body.classList.toggle('drawer-open', modal);                // what stands counts as shut for notices and cards (#2345): nothing is held back for it, and no card closes
+    document.body.classList.toggle('drawer-standing', open && standing);
     document.body.classList.toggle('menu-out', menuOut);                 // a page of the menu is out (not the sheet): the menu button is the way to close it
     document.body.classList.toggle('sheet-out', open && leaf === 'sheet');
-    document.body.classList.toggle('drawer-modal', open);
+    document.body.classList.toggle('drawer-modal', modal);
     document.body.classList.toggle('drawer-pretable', !S);
     el.dataset.path = path.join('/'); el.dataset.depth = String(sub ? 2 : path.length ? 1 : 0); el.dataset.leaf = leaf ?? '';
     // The panel is up while the list, a page or the sheet is out.
@@ -431,6 +435,8 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const counted = $('menu-waiting')?.dataset.count;
     const n = !S ? 0 : counted !== undefined ? Number(counted) || 0 : ['dm-badge', 'ho-badge'].reduce((sum, id) => sum + ($(id).hidden ? 0 : Number($(id).textContent) || 0), 0);
     $('menu-badge').hidden = !n; $('menu-badge').textContent = n;
+    // #2345: the standing column lies over the menu button, so the count is at its head too: one tap opens the list, where what waits is first.
+    { const w = $('drawer-waiting'); w.hidden = !(open && standing && n); w.textContent = `${n} waiting`; w.setAttribute('aria-label', `${n} waiting for you: open the list`); }
     paintToken(S);
 
     // The levels: the list or a page. Switching places swaps the page where it is (R20): nothing slides but the panel itself.
@@ -475,8 +481,8 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     // Each handle says whether its own panel is out.
     token.setAttribute('aria-expanded', String(open && (leaf === 'sheet' || fanOn)));
     paintMenuBtn(S, menuOut);
-    el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');      // it always covers the map
-    scrim.hidden = !open;              // the dimmed map is the clear zone: one tap on it closes everything and does nothing else
+    el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', String(!standing));      // it covers the map, unless it stands beside it (#2345)
+    scrim.hidden = !modal;              // the dimmed map is the clear zone: one tap on it closes everything and does nothing else
     el.classList.toggle('held', held);
     el.inert = !open;
   }
@@ -484,8 +490,10 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   function show() {
     clearTimeout(hideTimer);
     el.hidden = false;
+    if (standing) el.style.transition = 'none';       // #2345: there at once, so the camera's look at the fight measures it where it stands
     void el.offsetWidth;                     // so the slide starts from where it was
     el.classList.add('open');
+    if (standing) { void el.offsetWidth; el.style.transition = ''; }
   }
   function hide() {
     el.classList.remove('open');
@@ -506,7 +514,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   // Go to a place. `focus`: where the focus goes (the heading by default; null leaves it).
   function go(next, { focus = 'title' } = {}) {
     const fresh = isFlat(next[0]) && next[1] && !under(next[0], next[1]) && !openSet(next[0]).has(next[1]);
-    path = next; fanned = false;
+    path = next; fanned = false; standing = false;       // a place chosen by hand is an ordinary one
     paint();
     if (fresh && !noReveal) reveal(next[0], next[1]);
     if (focus === 'title') focusHere();
@@ -514,7 +522,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   }
   function open(which = null, from = null, quiet = false, asFan = false) {
     if (held) return;               // a question waits for this person: it is above the menu (Decision 2), and the menu does not wait under it to come back
-    folded = null;
+    folded = null; standing = false;
     const wasOpen = isOpen;
     const want = which == null ? (wasOpen ? path : []) : land(pathOf(which));
     const changed = want.join('/') !== path.join('/');
@@ -529,6 +537,14 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     change('open'); rescroll();
     if (revealAfter) { reveal(...revealAfter); revealAfter = null; }
     if (!quiet && (!wasOpen || changed)) focusHere();
+  }
+  // #2345: Turns by itself, when a fight starts (app.js; tracker.js `opensTurns` says when). Only from a shut menu and on a screen with a column; the focus stays where it is.
+  function stand() {
+    if (isOpen || held || !state() || !columns()) return false;
+    folded = null; fanned = false; path = ['turns']; standing = true; isOpen = true; opener = menuBtn; changedAt = performance.now();
+    paint();
+    change('open'); rescroll();
+    return true;
   }
   function close(returnFocus = true) {
     if (!isOpen) return;
@@ -626,6 +642,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   token.addEventListener('click', dieTap);
   menuBtn.addEventListener('click', () => menuTap(menuBtn));
   $('drawer-close').addEventListener('click', () => close());
+  $('drawer-waiting').addEventListener('click', () => { open([]); rootList.scrollTop = 0; });
   // #793: where the finger went down on the dimmed map, so its click can be told from a drag; when the app says this tap is also the map's (passTap), it is passed on after the menu closes
   let scrimDown = null;
   scrim.addEventListener('pointerdown', (e) => { scrimDown = { x: e.clientX, y: e.clientY, t: performance.now(), type: e.pointerType }; });
@@ -645,7 +662,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
       if ($('rp') && !$('rp').hidden) return;
       ev.preventDefault(); ev.stopImmediatePropagation(); close(); return;
     }
-    if (ev.key === 'Tab' && isOpen && !held && box.contains(ev.target)) {
+    if (ev.key === 'Tab' && isOpen && !held && !standing && box.contains(ev.target)) {
       const f = [...box.querySelectorAll('button, input, select, textarea, a[href], summary, [tabindex="0"], h2[tabindex]')].filter((x) => !x.disabled && !x.hidden && x.tabIndex >= -1 && x.getClientRects().length && !x.closest('[hidden], [inert]') && getComputedStyle(x).visibility !== 'hidden' && !(x.tabIndex < 0 && x !== title));
       if (!f.length) return;
       const first = f[0], last = f.at(-1);
@@ -740,8 +757,9 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   // ---- the table's state: hide under a question, announce a turn, keep the place ----
   function sync(S) {
     const was = held;
-    held = !!(S && (S.prompt || S.pending));       // a reaction question is above the menu and is answered first
+    held = !!(S && (S.prompt || S.pending)) && !standing;       // a reaction question is above the menu and is answered first; what stands beside the map stays, and the card stands clear of it (#2345)
     if (held && !was) fold();                      // it folds, and does not come back by itself once the question is answered
+    if (standing && S && !S.encounter) close(false);      // #2345: what opened by itself for the fight goes with it
     paint();
     const enc = S?.encounter;
     if (!enc) { if (S) announced = null; return; }
@@ -758,7 +776,8 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   paint();
 
   return {
-    open, close, toggle, back, sync, reset, paint, fold,
+    open, close, toggle, back, sync, reset, paint, fold, stand,
+    get standing() { return standing; },
     get fan() { return fan; }, setFan,
     get fanned() { return fannedNow(); },
     get folded() { return folded ? [...folded] : null; },
