@@ -44,7 +44,7 @@ async function hostedClaim(browser, url) {
       });
       await run.do('a player who moved the view keeps their tilt when they take a hero', async () => {
         await join(moved, 'Ben');
-        await moved.evaluate(() => { window.hextable.R.hand++; });       // what a finger's pan counts
+        await moved.evaluate(() => window.hextable.R.rotate(1));       // turned by hand: the renderer counts it as it counts a finger's pan
         const before = await view(moved); await take(moved); const after = await view(moved);
         if (Math.abs(after.pitch - before.pitch) > 0.01 || Math.abs(after.dist - before.dist) > 0.5) throw new Error(`before ${JSON.stringify(before)}, after ${JSON.stringify(after)}`);
       });
