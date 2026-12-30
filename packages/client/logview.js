@@ -14,6 +14,7 @@ import { foeLine, shares } from './conclusion.js';
 import { decorateLine, initSpellCards } from './spellcard.js';
 import { esc } from './esc.js';
 import { properName } from './shared/walls.js';
+import { dmSentences } from './shared/todo.js';
 import { rolledHTML } from './dicein.js';
 import { MAX_DICE } from './dice.js';
 
@@ -84,12 +85,8 @@ const REWARD = new Set(['conclusionReady', 'conclusion', 'conclusionSkipped', 'l
 // `dist` is the grid's distance between two cells, in cells (`gridOf(map).dist`); `n` names a creature.
 // A name that reads as a proper name ("Cell door 2": walls.js `properName`) is kept as written; any other reads "the wooden door" mid-line (#2102, 5).
 // A note the engine hands the DM (`manual`): "Name: text", and a text that opens with the name already ("Knock: the engine unlocked…", the spell's data) is not given it twice (#2102, 5). The event keeps its text.
-// An assist spell's standing note carries its whole description (casting.js), and the engine has played most of it: the line says only the sentences that name the DM (#2353). One with none is said whole, and so is
-// a homebrew spell (its author writes as they like). The event keeps its text, and the to-do card folds it under "More".
-function leftForDM(ev, text) {
-  if (ev?.standing !== 'assist' || String(ev.spell).startsWith('hb-')) return text;
-  return text.split(/(?<=[.!?])\s+(?=[A-Z])/).filter((x) => /\bDM\b/.test(x)).join(' ') || text;
-}
+// An assist spell's standing note: the line says only the part that is the DM's (rules/src/todo.js `dmSentences`, #2353). One with none is said whole. The event keeps its text, and the to-do card folds it under "More".
+const leftForDM = (ev, text) => (ev?.standing === 'assist' ? dmSentences(ev.spell, text) || text : text);
 export const manualLine = (ev) => { const name = String(ev?.name ?? ''), text = leftForDM(ev, String(ev?.text ?? '')); return name && !text.startsWith(`${name}: `) ? `${name}: ${text}` : text; };
 // #2108: "the great hall doors are now open": a name whose last word is a plural takes a plural verb ("the dais", "the glass" do not).
 const manyOf = (name) => /[a-z]s$/i.test(name) && !/(ss|us|is)$/i.test(name);
