@@ -66,4 +66,4 @@ const whileAsked = (undoIt) => {
 test("notebook: a note written while a player's question waits changes nothing any player is sent, the time left included", () => whileAsked(false));
 // An Undo or Redo by the DM while a question waits drops its clock (tables.js, the `undo` handler), so the player asked is told a fresh full wait. So it is
 // for any step taken back then, a handout's too: not this file's to change.
-test("notebook: a note undone while a player's question waits tells that player nothing", { todo: "the server's Undo restarts the question's clock and sends it again (tables.js)" }, () => whileAsked(true));
+test("notebook: a note undone while a player's question waits tells that player nothing", { todo: "#2334: the server's Undo restarts the question's clock and sends it again (tables.js)" }, () => whileAsked(true));
