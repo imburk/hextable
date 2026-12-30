@@ -346,11 +346,18 @@ const COPY_CARD = 'Copy a spell';      // the engine's name for the to-do card a
 const hoursGold = (id) => { const c = copyCost(id); return `${c.minutes / 60} hours, ${c.gp} GP`; };
 const tick = (id, text, checked, onchange) => el('label', { class: 'sp-tick' }, el('input', { type: 'checkbox', id, checked, onchange: (ev) => onchange(ev.target.checked) }), el('span', { text }));
 const button = (id, text, onclick, cls = '') => el('button', { type: 'button', id, class: cls, text, onclick });
+// #2336: what Allow uses and risks, said beside the buttons (the card's own words are folded under More). Read from the sheet the DM holds; '' with no scroll in question.
+function scrollWords(e, spell) {
+  const name = spellOf(spell)?.name ?? spell, held = (e.sheet.items ?? []).some((x) => x.item === 'spell-scroll' && x.spell === spell);
+  if (!e.sheet.copying?.scroll) return held ? `${e.name} holds a Spell Scroll of ${name}, not ticked: no check is rolled and the scroll stays.` : '';
+  return `Allow uses ${held ? `${e.name}'s` : 'a'} Spell Scroll of ${name}: an Arcana check against DC ${10 + copyCost(spell).level}. The scroll is destroyed either way, and a failed check copies nothing.${held ? '' : ` ${e.name}'s sheet carries none: destroy it yourself.`}`;
+}
 // The DM's two answers and the two waivers, for the sheet and for the to-do card.
 function answers(e, spell, act, pre) {
   const waive = {}, send = (allow) => act({ type: 'respell', actor: e.id, copy: spell, allow, ...(allow ? waive : {}) });
-  return [el('div', { class: 'sp-answer' }, button(`${pre}-allow`, 'Allow', (ev) => { ev.stopPropagation(); send(true); }, 'primary'), button(`${pre}-refuse`, 'Refuse', (ev) => { ev.stopPropagation(); send(false); })),
-    el('div', { class: 'sp-answer' }, tick(`${pre}-free`, 'No gold', false, (v) => { waive.free = v; }), tick(`${pre}-notime`, 'No time', false, (v) => { waive.noTime = v; }))];
+  const risk = scrollWords(e, spell);
+  return [...(risk ? [el('p', { class: 'sp-risk', id: `${pre}-scroll`, text: risk })] : []), el('div', { class: 'sp-answer' }, button(`${pre}-allow`, 'Allow', (ev) => { ev.stopPropagation(); send(true); }, 'primary'), button(`${pre}-refuse`, 'Refuse', (ev) => { ev.stopPropagation(); send(false); })),
+    el('div', { class: 'sp-answer' }, tick(`${pre}-free`, 'Do not charge the gold', false, (v) => { waive.free = v; }), tick(`${pre}-notime`, 'Take no time', false, (v) => { waive.noTime = v; }))];
 }
 // The tray's card for a request gets Allow and Refuse (todo.js calls this each time it draws its cards).
 export function copyCardButtons(mount, S, act) {
@@ -397,7 +404,7 @@ export function copyBlock(e, o, ui, act) {
       select.value = id;
       out.push(el('p', { class: 'rule', text: `2 hours and 50 GP for each level of the spell. ${e.name} has ${formatCoins(e.coins ?? {})}.` }), select,
         tick('cs-copy-scroll', 'From a Spell Scroll: an Arcana check, and the scroll is destroyed', scroll, (v) => { ui.scroll = v; }));
-      if (o.dm) out.push(el('div', { class: 'sp-answer' }, tick('cs-copy-free', 'No gold', !!ui.free, (v) => { ui.free = v; draw(); }), tick('cs-copy-notime', 'No time', !!ui.noTime, (v) => { ui.noTime = v; })),
+      if (o.dm) out.push(el('div', { class: 'sp-answer' }, tick('cs-copy-free', 'Do not charge the gold', !!ui.free, (v) => { ui.free = v; draw(); }), tick('cs-copy-notime', 'Take no time', !!ui.noTime, (v) => { ui.noTime = v; })),
         el('p', { class: 'rule', text: 'The table has one clock: the hours pass for the whole party.' }));
       if (why) out.push(el('p', { class: 'why', id: 'cs-copy-why', text: why }));
       const go = button('cs-copy-go', o.dm ? 'Copy into the book' : 'Ask the DM', () => {

@@ -89,6 +89,21 @@ async function table(browser, url, label, dmOpts, plOpts) {
       await run.do('handouts: Show to Everyone puts it in the player\'s list, and opening it shows its text', async () => {
         await dm.locator('#ho-list [data-show]').first().selectOption('all');
         await wait(pl, () => (window.hextable.state.handouts ?? []).some((h) => h.title === 'A torn letter'));
+        // #2336: a short notice names it and one tap opens it.
+        await wait(pl, () => !document.getElementById('toast').hidden && document.getElementById('toast').textContent === 'New handout: A torn letter. Tap to open it.');
+        const n = await pl.evaluate(() => { const r = document.getElementById('toast').getBoundingClientRect(); return { in: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, over: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id }; });
+        if (!n.in || n.over !== 'toast') throw new Error(`the notice cannot be tapped: ${JSON.stringify(n)}`);
+        if (process.env.SMOKE_SHOTS) await pl.screenshot({ path: `${process.env.SMOKE_SHOTS}/${plTouch ? 'phone' : 'desktop'}-handout-notice.png` });
+        await press(pl, plTouch, '#toast');
+        await waitShown(pl, '#viewer');
+        if ((await pl.textContent('#viewer-title')).trim() !== 'A torn letter') throw new Error('the notice opened another handout');
+        await press(pl, plTouch, '#viewer-close');
+        await waitShown(pl, '#viewer', false);
+        // A reload is told of nothing old.
+        await pl.reload();
+        await wait(pl, () => (window.hextable?.state?.handouts ?? []).some((h) => h.title === 'A torn letter'), null, 25000);
+        await pl.waitForTimeout(1500);
+        if (await pl.evaluate(() => [document.getElementById('toast'), document.getElementById('lastline')].some((e) => !e.hidden && /New handout/.test(e.textContent)))) throw new Error('a reload tells an old handout again');
         await openMenu(pl, 'handouts');
         await waitShown(pl, '#handouts');
         await wait(pl, () => document.querySelectorAll('#handouts-list [data-open]').length === 1);

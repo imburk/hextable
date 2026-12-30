@@ -840,7 +840,7 @@ export const handlers = {
     if (theirs.length) (s.brought ??= {})[id] = [...new Set(theirs)];
     if (Object.keys(coins).length) e.coins = coins;
     ev.push({ type: 'admitted', user: a.user, id, level, ...(level < range.min ? { below: range.min } : {}) });
-    if (changed.length) ev.push({ type: 'manual', actor: null, name: given.name, partial: true, text: `${given.name} was let in with changes${withoutWords(removed)}. ${changed.join(' ')}` });
+    if (changed.length) ev.push({ type: 'manual', actor: null, name: given.name, partial: true, text: `${given.name} was let in with changes${withoutWords(removed)}. Arrives rested: full hit points and spell slots. ${changed.join(' ')}` });
     if (level < range.min) ev.push({ type: 'manual', actor: null, name: given.name, partial: true, text: `${given.name} is level ${level}, below this adventure's levels ${range.min} to ${range.max}. It was let in as it is; raise it with levelUp if you want.` });
   },
   // The DM turns an offer down: { type: 'decline', user, note? }. The note (80 letters at most) is for that player.

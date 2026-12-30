@@ -60,6 +60,8 @@ export default async function bringchar(browser, url) {
         const row = await dm.textContent('#dm-table .rc-offer');
         if (!/Smoke Player offers a character/.test(row) || !/Brought Bran, level 3 Fighter, no history/.test(row)) throw new Error(`the offer says ${row}`);
         await dm.click('#dm-table .rc-offer button'); await waitShown(dm, '#rc-review');
+        if ((await dm.textContent('#rc-rested')) !== 'Arrives rested: full hit points and spell slots.') throw new Error('the review does not say the hero arrives rested');
+        if (process.env.SMOKE_SHOTS) await dm.screenshot({ path: `${process.env.SMOKE_SHOTS}/bringchar-review.png` });
         await waitShown(dm, '#rc-meter .lm-bar');
         await dm.click('#rc-sheet summary');
         if (!/\d+ Hit Points/.test(await dm.textContent('#rc-sheet'))) throw new Error('the sheet is not shown');
