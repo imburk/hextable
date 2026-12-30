@@ -7,17 +7,21 @@
 import { esc } from './esc.js';
 
 const TITLE_MAX = 80, TEXT_MAX = 2000;       // NOTEBOOK_LIMITS in the rules
+// Styles stand on the elements, so they go with the panel wherever it is drawn (the popped-out window has its own list of style sheets).
+const BOX = 'box-sizing:border-box;width:100%;min-height:44px;padding:8px 10px;font:inherit;color:inherit;background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius)';
+const TAP = 'min-height:44px;min-width:44px';
+const STACK = 'display:grid;gap:8px;grid-template-columns:minmax(0,1fr)';
 const clean = (s) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();     // as the engine keeps it
 
 export function initDmNotes({ mount, state, isDM, act, busy }) {
   mount.innerHTML = `<p class="note">Notes to yourself. They are kept with the table. Players are never sent them.</p>
-    <form id="dmn-form" class="dmn-form">
-      <input id="dmn-title" placeholder="Title" aria-label="Title of the note" maxlength="${TITLE_MAX}" autocomplete="off">
-      <textarea id="dmn-text" placeholder="Note (optional)" aria-label="Note" maxlength="${TEXT_MAX}" rows="3"></textarea>
+    <form id="dmn-form" style="${STACK}">
+      <input id="dmn-title" placeholder="Title" aria-label="Title of the note" maxlength="${TITLE_MAX}" autocomplete="off" style="${BOX}">
+      <textarea id="dmn-text" placeholder="Note (optional)" aria-label="Note" maxlength="${TEXT_MAX}" rows="3" style="${BOX};resize:vertical"></textarea>
       <p class="note" id="dmn-say" role="status" hidden></p>
-      <div class="row"><button type="submit" id="dmn-save">Add note</button><button type="button" id="dmn-cancel" hidden>Cancel</button></div>
+      <div class="row"><button type="submit" id="dmn-save" style="${TAP}">Add note</button><button type="button" id="dmn-cancel" style="${TAP}" hidden>Cancel</button></div>
     </form>
-    <ol id="dmn-list" class="dmn-list"></ol>`;
+    <ol id="dmn-list" style="${STACK};list-style:none;margin:10px 0 0;padding:0"></ol>`;
   const $ = (id) => mount.querySelector(`#${id}`);
   const form = $('dmn-form'), title = $('dmn-title'), text = $('dmn-text'), save = $('dmn-save'), cancel = $('dmn-cancel'), list = $('dmn-list');
   let editing = null;      // the id of the note in the form, or null for a new one
@@ -66,8 +70,8 @@ export function initDmNotes({ mount, state, isDM, act, busy }) {
     const sig = JSON.stringify(all);
     if (sig === drawn) return;
     drawn = sig;
-    list.innerHTML = all.map((n) => `<li data-id="${esc(n.id)}"><b>${esc(n.title)}</b>${n.text ? `<p>${esc(n.text)}</p>` : ''}
-      <div class="row"><button type="button" data-act="edit" aria-label="Edit ${esc(n.title)}">Edit</button><button type="button" data-act="delete" class="leave">Delete</button></div></li>`).join('')
+    list.innerHTML = all.map((n) => `<li data-id="${esc(n.id)}" style="${STACK};border:1px solid var(--line);border-radius:var(--radius);padding:8px;overflow-wrap:anywhere"><b>${esc(n.title)}</b>${n.text ? `<p style="margin:0;white-space:pre-wrap">${esc(n.text)}</p>` : ''}
+      <div class="row"><button type="button" data-act="edit" aria-label="Edit ${esc(n.title)}" style="${TAP}">Edit</button><button type="button" data-act="delete" class="leave" style="${TAP}">Delete</button></div></li>`).join('')
       || '<li class="note">No notes yet.</li>';
   }
   return { refresh };

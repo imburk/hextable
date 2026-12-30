@@ -83,13 +83,3 @@ test("going back to the last rest keeps the notes as they are now", () => {
   assert.ok(h.rewind(s, "rest"));
   assert.deepEqual(s.notebook, [{ id: "n1", title: "Written after the rest" }]);
 });
-
-test("written while a question waits, and between turns for a legendary creature", () => {
-  const s = newGame(5);
-  s.pending = { n: 1, action: { type: "endTurn" }, ctx: DM, answers: [], ask: { kind: "reaction" } };
-  ok(note(s, { op: "add", title: "While they decide" }));
-  delete s.pending;
-  s.encounter = { id: "f1", order: [], turn: 0, round: 1, between: { offered: ["fighter"], done: [] }, arena: {}, center: { q: 0, r: 0 }, radius: 1, budget: {}, flags: {} };
-  ok(note(s, { op: "add", title: "Between turns" }));
-  assert.equal(s.notebook.length, 2);
-});

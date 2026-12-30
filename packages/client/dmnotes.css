@@ -1,8 +1,0 @@
-/* "My notes" in DM tools (dmnotes.js). */
-.dmn-form { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
-.dmn-form input, .dmn-form textarea { width: 100%; box-sizing: border-box; min-height: 44px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; color: inherit; font: inherit; }
-.dmn-form textarea { resize: vertical; }
-.dmn-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
-.dmn-list > li[data-id] { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; display: grid; gap: 8px; overflow-wrap: anywhere; }
-.dmn-list p { margin: 0; white-space: pre-wrap; }
-.dmn-form button, .dmn-list button { min-height: 44px; min-width: 44px; }
