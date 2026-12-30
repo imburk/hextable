@@ -82,8 +82,8 @@ function viewDicePrompt(state, viewer, p) {
 }
 
 // Whether the others may be told who is choosing (#2338), where they are told the table waits at all: a player's creature of the party, which they are sent. Not one of the DM's (nor a hero nobody has
-// claimed, whom the DM answers for), and not at a check or a secret save: the plain words then. What is being chosen is never told.
-const named = (state, p, t) => t.side === 'party' && !!ownerOf(state, t) && classify(state, t.id) === 'open' && p.ask.roll !== 'check' && p.action?.secret !== true;
+// claimed, whom the DM answers for; `open` is the party's alone, so a foe a player holds is not named), and not at a check or a secret save: the plain words then. What is being chosen is never told.
+const named = (state, p, t) => !!ownerOf(state, t) && classify(state, t.id) === 'open' && p.ask.roll !== 'check' && p.action?.secret !== true;
 
 // Whether the party can perceive what a waiting question was set off by: the creature that set it
 // off and the creature whose action waits, where each is named, are not hidden from the party.

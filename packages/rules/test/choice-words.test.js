@@ -25,8 +25,8 @@ test("the others are told who is choosing only for a player's creature of the pa
   assert.deepEqual(changed((t) => { delete t.entities.fighter.owner; }), { waiting: true }, "a hero nobody has claimed is the DM's");
   assert.deepEqual(changed((t) => { t.pending.ask.roll = "check"; }), { waiting: true });
   assert.deepEqual(changed((t) => { t.pending.action.secret = true; }), { waiting: true });
-  // A creature of the DM's that the party sees: the wait alone.
-  assert.deepEqual(changed((t) => { const foe = Object.values(t.entities).find((e) => e.side === "foe"); Object.assign(foe, { hidden: false }); t.settings.sight = "rooms"; t.pending.ask = { ...t.pending.ask, reactor: foe.id, trigger: "hit" }; }), { waiting: true });
+  // A creature of the DM's that the party sees, even one a player holds (a dominated foe): the wait alone.
+  assert.deepEqual(changed((t) => { const foe = Object.values(t.entities).find((e) => e.side === "foe"); Object.assign(foe, { hidden: false, owner: 'pat' }); t.settings.sight = "rooms"; t.pending.ask = { ...t.pending.ask, reactor: foe.id, trigger: "hit" }; }), { waiting: true });
 });
 
 test("a secret save's card gives the others the plain words", () => {
@@ -52,4 +52,44 @@ test("an answer given in time is nobody's news but the DM's", () => {
   const res = apply(s, { type: "react", prompt: s.pending.n, take: null }, PAT);
   assert.ok(res.ok, res.error);
   assert.ok(!viewEvents(res.events, s, PAT).some((e) => e.type === "reactionAnswered"));
+});
+
+// Pat's fighter swings at a goblin it stands beside, in a fight, with Heroic Inspiration; `ac` is the goblin's. A d20 that is no 1, so that Armor Class 1 is hit.
+function swung(ac, more = () => {}) {
+  for (let seed = 1; seed < 60; seed++) {
+    const s = newGame(seed);
+    for (const id of Object.keys(s.entities)) if (!["fighter", "m1"].includes(id)) delete s.entities[id];
+    for (const t of Object.values(s.map.levels[0].tiles)) t.t = "grass";
+    s.settings.autoEngage = false;
+    Object.assign(s.entities.fighter, { owner: "pat", ownerName: "Pat", pos: { q: 0, r: 0, z: 0 } });
+    Object.assign(s.entities.m1, { pos: { q: 1, r: 0, z: 0 }, ac, hp: 500, maxHp: 500 });
+    const must = (a, ctx = DM) => { const r = apply(s, a, ctx); assert.ok(r.ok, r.error); return r; };
+    must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 });
+    for (let i = 0; i < 20 && s.encounter.order[s.encounter.turn].id !== "fighter"; i++) must({ type: "endTurn", actor: s.encounter.order[s.encounter.turn].id });
+    must({ type: "inspire", actor: "fighter", on: true });
+    more(s, must);
+    const res = must({ type: "attack", actor: "fighter", target: "m1", attack: "longsword" }, PAT);
+    if (s.pending?.ask.roll === "attack" && s.pending.ask.rolled > 1 && s.pending.ask.rolled < 20) return { s, res, must };
+  }
+  throw new Error("no seed asked about an ordinary d20");
+}
+
+test("an attack's card carries whom it is at and whether it hits, for a target the party knows of", () => {
+  for (const [ac, hit] of [[1, true], [40, false]]) {
+    const q = viewPrompt(swung(ac).s, PAT);
+    assert.deepEqual([q.target, q.hit], ["m1", hit]);
+  }
+});
+
+test("a lapsed reroll that leads straight to a question for dice still says the time ran out", () => {
+  const { s } = swung(1, (g, must) => {
+    must({ type: "setting", key: "outsideDice", value: "players" });
+    must({ type: "diceFrom", actor: "fighter", kinds: ["damage"] });
+  });
+  const res = apply(s, { type: "react", prompt: s.pending.n, lapse: true }, HOST);
+  assert.ok(res.ok, res.error);
+  assert.equal(s.pending?.ask.kind, "dice", "the damage dice are asked for at once");
+  assert.deepEqual(res.events.map((e) => e.type), ["reactionAnswered", "diceAsked"]);
+  assert.deepEqual(viewEvents(res.events, s, PAT).filter((e) => e.type === "reactionAnswered"), [{ type: "reactionAnswered", id: "fighter", by: "clock", trigger: "reroll" }]);
+  assert.ok(!viewEvents(res.events, s, SAM).some((e) => e.type === "reactionAnswered"));
 });

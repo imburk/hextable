@@ -243,6 +243,7 @@ test('the turn line says whom the table waits for, on a foe\'s turn, on the DM\'
     assert.equal(turnLineWhy(pv, line), "waiting for Sir Bell's free move", 'a phone whose player plays another hero');
     assert.equal(turnLineWhy(view(s, PAT), line, (o) => o.id === 'hero'), 'waiting for your free move');
     assert.equal(turnLineWhy(s, { ...line, waiting: true }), '', 'a question is waited for: its own words');
+    assert.equal(turnLineWhy({ ...pv, prompt: { waiting: true } }, line), '', 'nor where the waiting bar alone says the choice (#2338)');
     assert.equal(turnLineWhy(s, { ...line, mine: true }), '');
     const own = structuredClone(s); own.encounter.turn = own.encounter.order.findIndex((o) => o.id === 'hero');
     assert.equal(turnLineWhy(own, line), '', 'a party creature\'s turn holds nothing');

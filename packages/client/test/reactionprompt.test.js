@@ -174,3 +174,20 @@ test("the others' line names who chooses where told, and the log's line says wha
   assert.equal(timeUpWords({ trigger: "reroll" }, "Jed"), "Time ran out for Jed: the roll stands.");
   assert.equal(timeUpWords({ trigger: "hit" }, "Jed"), "Time ran out for Jed's choice: nothing was used.");
 });
+
+test("#2338: an attack's card names the target and says it hits or misses, where the question carries them", async () => {
+  const { initReactionPrompt } = await import(pathToFileURL(join(tmp, 'reactionprompt.js')));
+  const draw = (more) => {
+    const made = [], el = () => ({ hidden: false, innerHTML: '', textContent: '', dataset: {}, listeners: {}, classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, addEventListener() {}, querySelector: () => null });
+    globalThis.document = { createElement: () => { const e = el(); made.push(e); return e; }, body: { append() {}, classList: { toggle() {}, remove() {}, add() {} } }, activeElement: null };
+    globalThis.window = { hextable: {} };
+    const st = { entities: { j: { id: 'j', name: 'Jed', owner: 'u1', kind: 'pc', side: 'party' }, s: { id: 's', name: 'Skeleton', side: 'foe' } },
+      prompt: { n: 1, reactor: 'j', trigger: 'reroll', roll: 'attack', rolled: 11, total: 22, options: [{ reaction: 'heroic-inspiration', name: 'Reroll the 11' }], ...more } };
+    initReactionPrompt({ act: () => {}, state: () => st, isDM: () => false }).refresh();
+    delete globalThis.document; delete globalThis.window;
+    return made[0].innerHTML;
+  };
+  assert.match(draw({ target: 's', hit: true }), /to hit Skeleton, a total of 22\. As it stands, it hits\./);
+  assert.match(draw({ target: 's', hit: false }), /As it stands, it misses\./);
+  assert.doesNotMatch(draw({}), /As it stands|Skeleton/);
+});

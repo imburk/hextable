@@ -107,6 +107,6 @@ export const turnWaitWords = (os, yours = () => false) => (os.length ? `waiting 
 // down state or a wait for a question (`tl`, tracker.js `screenTurnLine`'s answer, says which), between turns, or when nothing is owed. `yours(o)`: the viewer plays that creature.
 export function turnLineWhy(S, tl, yours = () => false) {
   const cur = S?.encounter?.order?.[S.encounter.turn]?.id, e = cur ? S.entities[cur] : null;
-  if (!tl || !e || e.side === 'party' || tl.mine || tl.down || tl.waiting || S.encounter.between) return '';
+  if (!tl || !e || e.side === 'party' || tl.mine || tl.down || tl.waiting || S.prompt?.waiting === true || S.encounter.between) return '';      // `prompt.waiting`: the page's line leaves a choice to the waiting bar (#2338)
   return turnWaitWords(offers(S), yours);
 }
