@@ -196,7 +196,7 @@ test("a hero a player claims later keeps what was set, and with nothing set its 
   assert.ok(t.pending.n > 0, "the player's own question now");
   assert.equal(r.events[0].to, "pat");
   assert.equal(viewPrompt(t, PAT).trigger, "ownHit");
-  assert.deepEqual(viewPrompt(t, KIM), { waiting: true });
+  assert.deepEqual(viewPrompt(t, KIM), { waiting: true, who: "hero" });
   ok(answer(t, "divine-smite", 1, PAT));
 });
 
@@ -243,7 +243,7 @@ test("a hit on a creature the party does not know of: the DM's question is the D
   // A target the party knows of: as a claimed hero's bystanders.
   const mine = sent(null, false), claimed = sent("pat", false);
   assert.equal(mine.s.pending.ask.hush, undefined);
-  assert.equal(mine.kim, claimed.kim);
+  assert.equal(mine.kim, claimed.kim.replace(',"who":"hero"', ''));      // #2338: a claimed hero is named as choosing; one nobody has claimed is the DM's, and the words are plain
   assert.equal(mine.kim, JSON.stringify([{ waiting: true }, []]));
   assert.equal(mine.pat, mine.kim, "no player is the asked one");
   assert.equal(JSON.parse(claimed.pat)[0].target, "m1");
@@ -260,5 +260,5 @@ test("a hit on a creature the party does not know of: the DM's question is the D
   const theirs = sent("pat", true);
   assert.equal(theirs.s.pending.ask.hush, undefined);
   assert.equal(JSON.parse(theirs.pat)[0].target, undefined);
-  assert.equal(theirs.kim, JSON.stringify([{ waiting: true }, []]));
+  assert.equal(theirs.kim, JSON.stringify([{ waiting: true, who: "hero" }, []]));
 });

@@ -139,7 +139,7 @@ test("a claimed hero: its player is asked, as before", () => {
   assert.equal(r.events[0].to, "pat");
   assert.ok(s.pending.n > 0, "a player's own number");
   assert.equal(viewPrompt(s, PAT).trigger, "hit");
-  assert.deepEqual(viewPrompt(s, KIM), { waiting: true });
+  assert.deepEqual(viewPrompt(s, KIM), { waiting: true, who: "wizard" });
   ok(react(s, { take: "shield" }, PAT));
   assert.equal(s.entities.wizard.slots[1], 1);
 

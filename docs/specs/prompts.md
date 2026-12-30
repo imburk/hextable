@@ -134,7 +134,7 @@ A new reaction trigger, `rolled`, in `REACTION_TRIGGERS`: a creature in range ma
 ### What each viewer is sent
 
 1. **The asked player** gets the question through `viewPrompt` as today. A question holds nothing the roll's own event would not tell that player: their own creature's dice and total; for another creature's attack on one of theirs, `total` and their own `ac` (as Shield's question does); a DC only where the `save` event would send it; never a foe's Armor Class, bonus or hidden modifier.
-2. **Every other player** gets `{ waiting: true }` and no more, and only where the party perceives what set the question off; a question marked `hush` tells them nothing (both as today).
+2. **Every other player** gets `{ waiting: true }`, and only where the party perceives what set the question off; a question marked `hush` tells them nothing (both as today). `who`, the creature choosing, is added where it is a player's creature of the party, which they are sent, and the roll is not a check or a secret save (#2338); never what is chosen.
 3. **Whether a question is asked must not hang on anything hidden.** A roll by a creature the party does not know of, or against a wall or creature players are not sent, asks a party creature only about its own roll. It never asks about the hidden creature's roll, and the count of questions and messages is the same in both worlds. This is the `twin()` of P1 and P5.
 4. **A secret roll** (Q4): the card on every roll, no `failed`, no `dc`; the events that say what was spent are `hush`, as a called secret save's are now.
 5. **The DM's own choices** (a monster's instruction, Legendary Resistance) are never sent to a player. A question put to the DM is numbered from `askedDM` and has no clock.
@@ -202,6 +202,12 @@ Built: the Bardic die on a check, Tactical Mind, Peerless Skill on checks, Dark 
 - **Vocabulary.** `reroll.on` (`d20`, `spellAttack`) and `reroll.set`; `dice` and `most` wait for Empowered Spell. `onFail` may be on `check`; `after: true` (with `cost`) is an added die not tied to failing, on `check` or `save`.
 - **Instructions.** A feature whose modifier adds a die for a use has a row under the feature's id: `never`, `always`, `ask`; a player's creature `ask`; the DM's `never`, but `always` for Peerless Skill, which the engine already took on an attack roll.
 - **A check.** With a DC the player is told of, the card is shown where it failed, as at a save. With no DC, or a secret one, it is shown on every check, under `always` too. On a secret check that had passed, what is taken is rolled and added but not spent, so the total tells nothing.
+
+### Build notes: the words around a choice (#2338)
+
+- **The others' line** is one: the waiting bar, "Jed is choosing…" where `who` was sent, "Waiting for a choice…" where not. The turn chip and the note over the die no longer repeat it. A wait for dice is as it was.
+- **An attack's card** carries `target` and `hit` (the roll against that creature's Armor Class and cover as they stand, before anything answers a hit), sent only where the party knows of the target: the roll's own `attack` event tells its roller both. "Let it stand" has the weight of the reroll, and the focus.
+- **A time that ran out** is one log line, to the DM and the player asked: the lapse's `reactionAnswered` carries `trigger`, is sent to that player, and is kept when the action stops at another question.
 
 ### Left out of choices after a roll
 

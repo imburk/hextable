@@ -61,10 +61,10 @@ test('the wait line stands for WAIT_MS from its first showing, then fades', () =
   assert.equal(r.fresh, false, 'faded');
   assert.equal(C.waitFresh(r.mem, pending(4), 1000 + C.WAIT_MS + 5).fresh, true, 'the next fight\'s wait starts again');
 });
-test('once faded, the line is empty, unless a hero is dying: then only what can be done', () => {
+test('once settled, the line is short (#2338: it stays until the rewards come), and says what can be done for a dying hero', () => {
   const calm = pending(3);
   assert.equal(C.waitLine(calm, () => false), 'The fight is over. The DM is working out the rewards.');
-  assert.equal(C.waitLine(calm, () => false, true), '');
+  assert.equal(C.waitLine(calm, () => false, true), 'Rewards are still to come.');
   const dying = pending(3, { entities: { a: { id: 'a', name: 'Ann', kind: 'pc', side: 'party', hp: 0, death: { s: 1, f: 0 }, cond: {} } } });
   const late = C.waitLine(dying, () => false, true);
   assert.match(late, /Ann is dying\. Heal or stabilise them\./);

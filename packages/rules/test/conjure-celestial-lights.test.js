@@ -171,7 +171,7 @@ test("later, the caster's player is asked: the turn waits, only that player gets
   assert.equal(s.entities[g].hp, 500, "nothing happened yet");
   const q = view(s, PAT).prompt;
   assert.deepEqual({ ...q, n: 0 }, { n: 0, reactor: "cleric", trigger: "light", target: g, spell: "conjure-celestial", options: [{ reaction: "healing", name: "Healing Light" }, { reaction: "searing", name: "Searing Light" }] });
-  assert.deepEqual(view(s, SAM).prompt, { waiting: true }, "another player only waits");
+  assert.deepEqual(view(s, SAM).prompt, { waiting: true, who: "cleric" }, "another player only waits");
   assert.deepEqual(viewEvents(r.events, s, SAM), [], "and is not sent the question");
   // Somebody else may not answer; an answer that is no light is refused; both leave the question waiting.
   assert.equal(apply(s, { type: "react", prompt: q.n, take: "healing" }, SAM).ok, false);

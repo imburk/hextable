@@ -110,7 +110,7 @@ import { initScenes } from './scenes.js';
 import { initAtlas } from './atlas.js';
 import { awayList, initAwaySheet, watchingIds } from './awayparty.js';
 import { travelWords } from './travel.js';
-import { initReactionPrompt, questionUp as askUp, deskForm, undoWords as askUndoWords } from './reactionprompt.js';
+import { initReactionPrompt, timeUpWords, questionUp as askUp, deskForm, undoWords as askUndoWords } from './reactionprompt.js';
 import { initDiceIn, diceFromHTML, diceLine, rolledHTML, rolledWords, rollsOwn, outsideOn, JOIN_LINE, kindsWords } from './dicein.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
 import { initClasses, formOf, formName, rememberForm } from './classes.js';
@@ -1127,6 +1127,7 @@ function describe(ev) {
   if (['respell', 'corrected'].includes(ev.type)) return ev.text ? [ev.text, 'good', kindOf(ev)] : null;       // spells changed after a rest or at a level, or put right by the DM (#2127), in the engine's words (kept out of `words`, as the hands are)
   const dl = diceLine(ev, name);       // outside dice: who rolls their own, a wait that ran out (kept out of `words`, as the countered spell is)
   if (dl) return withLuck([dl, '', kindOf(ev)], ev);
+  if (ev.type === 'reactionAnswered') return ev.by === 'clock' ? [timeUpWords(ev, name(ev.id)), 'head', kindOf(ev)] : null;       // #2338 (kept out of `words`, as the hands are)
   const hl = handsLine(ev, name, (id, k) => (S.entities[id] ? heldName(S.entities[id], k) : null));       // handsrow.js: a weapon drawn or stowed (kept out of `words`, as the countered spell is: the feedback doc's kinds stay as they are)
   if (hl) return withLuck([hl, '', kindOf(ev)], ev);
   const c = counterWords(ev, name);       // #1750: a spell that was countered says so (hints.js; not in `words`, so LINE_KINDS and the feedback doc stay as they are: an unclassified line is kept out of a report)
@@ -2001,7 +2002,7 @@ const SKIP_ASK_MS = 6000;
 // The creature whose Skip was asked once and waits for its second tap (the row of Turns says "Tap again to skip"), or null.
 const skipAsked = () => (skipAsk && Date.now() - skipAsk.at < SKIP_ASK_MS ? skipAsk.id : null);
 // #2020 (T1a): the turn line's words as the screen has them, before the wait adds whose turn it is; the note over the die says what the turn chip does not (waiting.js `noteWords`).
-const rawTurnLine = () => screenTurnLine(S, plays, { dm: isDM(), youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) });
+const rawTurnLine = () => screenTurnLine(S, plays, { dm: isDM(), choiceSaid: true, youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) });
 const yoursNow = (o) => !isDM() && playsIt(S, S.entities[o.id], T.you.userId);
 function noteSaid() {
   if (!S?.encounter || !T) return '';
@@ -2046,7 +2047,7 @@ function dieSheet() {
 function planNow() {
   if (!S || !T) return menuPlan(null);
   return menuPlan(S, { dm: isDM(), plays, dmWaiting: $('dm-badge').hidden ? 0 : Number($('dm-badge').textContent) || 0,
-    turn: { youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) }, home: turnHomeNow() });
+    turn: { choiceSaid: true, youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) }, home: turnHomeNow() });
 }
 // The turn chip and End turn (docs/specs/menu.md, Decisions 3 and 4). The chip stands right of the menu button through a fight: one line that says the round and who is up, and a tap on it opens Turns
 // (the one tracker). It shows only what the turn line showed (`screenTurnLine`): a turn nobody is sent is still "Something moves unseen". End turn stands beside the die only on a turn this person runs:

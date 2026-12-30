@@ -28,9 +28,9 @@ function weaponTold(ev) {
 // An action waiting for a reaction to be answered (reactions.js; engine.js, apply), as this viewer
 // may know of it. The player who controls the creature being asked gets the question:
 // { n, reactor, trigger, options: [{ reaction, name, slots?, ac?, counts?, modes? }], by?, attack?, total?, ac?,
-// crit?, spell?, feet? } (answer with { type: 'react', prompt: n, take, slot? }). `by` is left out where
-// the party cannot see who set it off. Every other player gets only { waiting: true }: the table
-// waits, but not on whom or for what, nor what action is waiting; and only when the party can
+// crit?, spell?, feet?, target?, hit? } (answer with { type: 'react', prompt: n, take, slot? }). `by` is left out where
+// the party cannot see who set it off. Every other player gets { waiting: true, who? }: the table
+// waits, but not for what, nor what action is waiting; `who` is the creature choosing where `named` allows; and only when the party can
 // perceive what set it off (its creature and the waiting action's actor are known to the party),
 // so that a hidden creature's attack does not show itself by making the table wait. When the party
 // cannot, the asked player still gets the question and every other player null; so it is for a question marked `hush` (#1514: asked by a strike at a wall panel players are not sent, engine/hitspells.js `strikeWall`). Nothing waits:
@@ -41,12 +41,17 @@ export function viewPrompt(state, viewer) {
   if (isDM(viewer)) return { n: p.n, ...structuredClone(p.ask), action: structuredClone(p.action) };
   if (p.ask?.kind === 'dice') return viewDicePrompt(state, viewer, p);
   const t = state.entities[p.ask.reactor];
-  if (!t || typeof viewer?.userId !== 'string' || ownerOf(state, t) !== viewer.userId) return !offWatcher(state, viewer) && !p.ask?.hush && perceived(state, p) ? { waiting: true } : null;
+  if (!t || typeof viewer?.userId !== 'string' || ownerOf(state, t) !== viewer.userId) {
+    if (offWatcher(state, viewer) || p.ask?.hush || !perceived(state, p)) return null;
+    return { waiting: true, ...(t && named(state, p, t) ? { who: t.id } : {}) };
+  }
   const q = p.ask, out = { n: p.n, reactor: t.id, trigger: q.trigger, options: q.options.map((o) => ({ ...pick(o, ['reaction', 'name', 'slots', 'ac', 'kind', 'ends', 'free', 'counts', 'modes']), ...(typeof o.against === 'string' && classify(state, o.against) !== 'hidden' ? { against: o.against } : {}) })) };
   if (typeof q.by === 'string' && classify(state, q.by) !== 'hidden') out.by = q.by;
   // A choice after the creature's own hit (docs/specs/on-hit.md, Decision 6): the target only where the party knows of it.
   if (typeof q.target === 'string' && classify(state, q.target) !== 'hidden') out.target = q.target;
   if (q.moment !== undefined) out.moment = q.moment;
+  // Whom an attack roll is at and whether it hits as it stands (#2338; engine/resolve.js `aimed`): what the roll's own `attack` event would tell its roller, and only where the party knows of the target.
+  if (q.trigger === 'reroll' && out.target !== undefined && typeof q.hit === 'boolean') out.hit = q.hit;
   // How far a creature falls (#1910): said where the engine put it in the question (the faller itself or one that sees it fall, onto a floor players are sent), and not if the faller named is one the party does not know of.
   if (q.trigger === 'fall' && Number.isInteger(q.feet) && q.feet > 0 && !(typeof q.by === 'string' && out.by === undefined)) out.feet = q.feet;
   // `dtype`: the damage type its own creature is taking (Superior Hunter's Defense).
@@ -75,6 +80,10 @@ function viewDicePrompt(state, viewer, p) {
     sofar: viewEvents(Array.isArray(q.sofar) ? q.sofar : [], state, viewer) };
   return structuredClone(out);
 }
+
+// Whether the others may be told who is choosing (#2338), where they are told the table waits at all: a player's creature of the party, which they are sent. Not one of the DM's (nor a hero nobody has
+// claimed, whom the DM answers for), and not at a check or a secret save: the plain words then. What is being chosen is never told.
+const named = (state, p, t) => t.side === 'party' && !!ownerOf(state, t) && classify(state, t.id) === 'open' && p.ask.roll !== 'check' && p.action?.secret !== true;
 
 // Whether the party can perceive what a waiting question was set off by: the creature that set it
 // off and the creature whose action waits, where each is named, are not hidden from the party.
@@ -462,6 +471,9 @@ function viewEventsOf(events, state, viewer) {
           delete e.dice; delete e.bonus; delete e.rolled; delete e.by; delete e.outside;
           out.push({ ...e, ...facesFor(ev) });
         }
+        break;
+      case 'reactionAnswered':                         // (#2338) only that a player's time ran out, and only to that player, who was sent the question; any other answer is the DM's to be told
+        if (ev.by === 'clock' && typeof viewer?.userId === 'string' && Object.hasOwn(state.entities, ev.id) && ownerOf(state, state.entities[ev.id]) === viewer.userId) out.push(pick(ev, ['type', 'id', 'by', 'trigger']));
         break;
       case 'reactionAsked':                            // a question about a reaction: to the player asked, never anyone else
         if (typeof viewer?.userId === 'string' && ev.to === viewer.userId) {

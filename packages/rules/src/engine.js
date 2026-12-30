@@ -100,7 +100,8 @@ const handlers = buildHandlers([movement, attacks, casting, features, characters
     } else if (a.slot !== undefined) fail('A slot is chosen only with a reaction to take.');
     else if (a.n !== undefined || a.mode !== undefined) fail('A count or a mode is chosen only with something to take.');
     delete s.pending;
-    ev.push({ type: 'reactionAnswered', id: t.id, n: p.n, take: answer.take, by: a.lapse ? 'clock' : ctx.role === 'dm' ? 'dm' : 'player' });
+    // `trigger` on a lapse (#2338): the line that says the time ran out says whether a roll was let stand, and the player asked may be told after the question has gone.
+    ev.push({ type: 'reactionAnswered', id: t.id, n: p.n, take: answer.take, by: a.lapse ? 'clock' : ctx.role === 'dm' ? 'dm' : 'player', ...(a.lapse ? { trigger: p.ask.trigger } : {}) });
     resume(s, p, answer, ctx, ev);
   },
   // Outside dice (docs/specs/outside-dice.md, Decision 4): the answer to a dice question (`pending.ask.kind === 'dice'`), from the roller's controller or the DM.
@@ -463,7 +464,8 @@ function applyInner(s, action, ctx) {
       if (to) n = s.asked = (s.asked ?? 0) + 1;
       else n = -(s.askedDM = (s.askedDM ?? 0) + 1);
       s.pending = { n, action: structuredClone(RUN.action), ctx: { ...RUN.ctx }, answers: structuredClone(RUN.answers), ask: structuredClone(err.ask) };
-      ev = [{ type: 'reactionAsked', id: t.id, n, to, ask: structuredClone(err.ask) }];
+      // A clock's answer that led straight to the next question is still said (#2338): the game went back, but the time did run out.
+      ev = [...ev.filter((x) => x.type === 'reactionAnswered' && x.by === 'clock'), { type: 'reactionAsked', id: t.id, n, to, ask: structuredClone(err.ask) }];
       setRun(null);
       return safe(() => record(s, ev));
     }

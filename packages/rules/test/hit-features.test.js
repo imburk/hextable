@@ -160,7 +160,7 @@ test("Open Hand Topple only on a Flurry attack: a mode is chosen with the answer
   assert.deepEqual(s.pending.ask.options, [{ reaction: "open-hand-technique", name: "Open Hand Technique", kind: "feature", modes: [{ id: "addle", name: "Addle" }, { id: "push", name: "Push" }, { id: "topple", name: "Topple" }] }]);
   // The asked player is sent the modes; another player only that the table waits.
   assert.deepEqual(viewPrompt(s, PAT).options[0].modes.map((m) => m.id), ["addle", "push", "topple"]);
-  assert.deepEqual(viewPrompt(s, KIM), { waiting: true });
+  assert.deepEqual(viewPrompt(s, KIM), { waiting: true, who: "hero" });
   no(answer(s, "open-hand-technique"), /Choose what Open Hand Technique does/);
   no(answer(s, "open-hand-technique", { mode: "trip" }), /Choose what Open Hand Technique does/);
   no(answer(s, "open-hand-technique", { mode: "topple", n: 2 }), /taken once/);

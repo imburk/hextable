@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { deskForm, deskLine } = await import(pathToFileURL(join(tmp, 'reactionprompt.js')));
+const { deskForm, deskLine, choosingWords, timeUpWords } = await import(pathToFileURL(join(tmp, 'reactionprompt.js')));
 const L = new Map([['u1', { state: 'good' }], ['u2', { state: 'lost' }]]);
 const q = { n: 3, trigger: 'hit', options: [{ reaction: 'shield', name: 'Shield' }] };
 
@@ -165,4 +165,12 @@ test('#2268: an option that would not change the attack is not the highlighted b
   assert.match(readFileSync(join(here, '../reactionprompt.js'), 'utf8'), /querySelector\('\.rp-take\[data-still\]'\) \? '\.rp-card' : '\.rp-take, \.rp-no'/, 'and neither is given the focus ring');
   assert.doesNotMatch(take(draw(22)), /data-still|rp-plain/);
   assert.match(readFileSync(join(here, '../reactionprompt.css'), 'utf8'), /\.rp-take\[data-still\] \{ background: transparent;/);
+});
+
+// #2338: the lines the others and the log are given.
+test("the others' line names who chooses where told, and the log's line says what a time that ran out left", () => {
+  assert.equal(choosingWords("Jed"), "Jed is choosing\u2026");
+  assert.equal(choosingWords(undefined), "Waiting for a choice\u2026");
+  assert.equal(timeUpWords({ trigger: "reroll" }, "Jed"), "Time ran out for Jed: the roll stands.");
+  assert.equal(timeUpWords({ trigger: "hit" }, "Jed"), "Time ran out for Jed's choice: nothing was used.");
 });
