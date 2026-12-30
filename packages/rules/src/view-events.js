@@ -55,7 +55,7 @@ export function viewPrompt(state, viewer) {
   // How far a creature falls (#1910): said where the engine put it in the question (the faller itself or one that sees it fall, onto a floor players are sent), and not if the faller named is one the party does not know of.
   if (q.trigger === 'fall' && Number.isInteger(q.feet) && q.feet > 0 && !(typeof q.by === 'string' && out.by === undefined)) out.feet = q.feet;
   // `dtype`: the damage type its own creature is taking (Superior Hunter's Defense).
-  for (const k of ['attack', 'total', 'ac', 'crit', 'spell', 'dtype', 'more', 'left', ...(q.trigger === 'reroll' ? ['roll', 'rolled', 'failed'] : []), ...(q.trigger === 'save' ? ['dc'] : [])]) if (q[k] !== undefined) out[k] = q[k];
+  for (const k of ['attack', 'total', 'ac', 'crit', 'spell', 'dtype', 'more', 'left', ...(q.trigger === 'reroll' ? ['roll', 'rolled', 'failed'] : []), ...(q.trigger === 'rolled' ? ['roll'] : []), ...(q.trigger === 'save' ? ['dc'] : [])]) if (q[k] !== undefined) out[k] = q[k];      // (`rolled`, docs/specs/prompts.md, stage P5: which kind of roll another creature made; its `total` and `ac` are in the question only where the roll's own event sends them to this player)
   return structuredClone(out);
 }
 

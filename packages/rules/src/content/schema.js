@@ -283,7 +283,10 @@ export const TRIGGERS = ['enter', 'leave', 'near', 'turn'];
 // creature it can see within the spell's range (Hellish Rebuke). `fall`: a creature that is it or its ally, seen within the spell's range, falls
 // far enough to be hurt (Feather Fall; engine/resolve.js, featherFall). (Leaving reach, for the
 // Opportunity Attack, is the engine's own and needs no data.) Features and traits use `hit` only.
-export const REACTION_TRIGGERS = ['hit', 'cast', 'damaged', 'fall'];
+export const REACTION_TRIGGERS = ['hit', 'cast', 'damaged', 'fall', 'rolled'];
+// The rolls a `rolled` reaction may answer (docs/specs/prompts.md, stage P5), and when: a roll that succeeded, or one that succeeded or failed.
+export const ROLLED_KINDS = ['attack', 'check', 'save', 'damage'];
+export const ROLLED_WHEN = ['success', 'either'];
 export const SKILLS = { acrobatics: 'dex', 'animal-handling': 'wis', arcana: 'int', athletics: 'str', deception: 'cha', history: 'int',
   insight: 'wis', intimidation: 'cha', investigation: 'int', medicine: 'wis', nature: 'int', perception: 'wis', performance: 'cha',
   persuasion: 'cha', religion: 'int', 'sleight-of-hand': 'dex', stealth: 'dex', survival: 'wis' };
@@ -1859,6 +1862,7 @@ function lintSpell(e, say) {
     }
     if (r?.blocks !== undefined && !(Array.isArray(r.blocks) && r.blocks.length && r.blocks.every((x) => ID.test(x)))) say('`reaction.blocks` lists spell ids');
     if (r?.on === 'hit' && !e.target?.self) say('a reaction spell set off by a hit is aimed at its caster');
+    if (r?.on === 'rolled') say('a spell is not set off by another creature\'s roll: `rolled` is a feature\'s reaction');
     if (r && r.on !== 'hit' && !(r.of !== undefined && e.target?.self)) {
       const most = r.on === 'fall' ? 5 : 1;
       if (!(e.target?.creature && (e.target.creature.count ?? 1) >= 1 && (e.target.creature.count ?? 1) <= most)) say(most === 1 ? `a reaction spell set off by \`${r.on}\` is aimed at the one creature that set it off` : `a reaction spell set off by \`${r.on}\` is aimed at up to ${most} creatures`);
@@ -2890,6 +2894,20 @@ function lintGrants(g, cls, say, owner = null) {
     // Or (docs/specs/species.md, S10) `{ on: 'damaged', cut: { dice, add? } }`: it takes any damage (not only a hit's) and reduces it by the dice and what `add` lists
     // (Stone's Endurance: 1d12 plus the Constitution modifier); or `{ on: 'damaged', within, effects }`: it takes damage from a creature within `within` feet, and the
     // steps run on that creature (Storm's Thunder). Either spends one of its feature's uses and the Reaction, by its standing instruction.
+    // Or (docs/specs/prompts.md, stage P5) `{ on: 'rolled', of, when, within, sees?, dice, cost?, free? }`: a creature within `within` feet makes one of the rolls `of` lists
+    // (`when: 'success'`: an attack roll that hits, a check or save that succeeds, any damage roll; `'either'`: pass or fail), and the dice are taken off it (or, with
+    // `when: 'either'`, added or taken off, as its holder chooses). `sees`: only a creature the holder can see. `dice`: dice, or `{ die: <feature id> }` for the die that
+    // feature's action hands out (Bardic Inspiration's, which grows with the class). `cost`: the feature a use is spent of. `free`: it takes no Reaction (Boon of Fate).
+    } else if (r?.on === 'rolled') {
+      if (!Object.keys(r).every((k) => ['on', 'of', 'when', 'within', 'sees', 'dice', 'cost', 'free'].includes(k))) say('a rolled reaction is { on, of, when, within, sees?, dice, cost?, free? }');
+      if (!(allOf(ROLLED_KINDS)(r.of) && r.of.length && new Set(r.of).size === r.of.length)) say(`reaction.of lists the rolls it answers: ${ROLLED_KINDS.join(', ')}`);
+      if (!ROLLED_WHEN.includes(r.when)) say(`reaction.when is one of ${ROLLED_WHEN.join(', ')}`);
+      if (r.when === 'either' && Array.isArray(r.of) && r.of.includes('damage')) say('a rolled reaction with `when: "either"` answers D20 Tests, not damage rolls');
+      if (!(isInt(r.within) && r.within > 0 && r.within % 5 === 0 && r.within <= 300)) say('reaction.within is feet, a multiple of 5, up to 300');
+      if (r.sees !== undefined && r.sees !== true) say('reaction.sees is true or left out');
+      if (r.free !== undefined && r.free !== true) say('reaction.free is true or left out');
+      if (!(isDice(r.dice) || (r.dice && typeof r.dice === 'object' && !Array.isArray(r.dice) && Object.keys(r.dice).length === 1 && ID.test(r.dice.die ?? '')))) say('reaction.dice is dice, or { die: <feature id> } for the die that feature hands out');
+      if (r.cost !== undefined && !ID.test(r.cost ?? '')) say('reaction.cost is the id of the feature a use is spent of');
     } else if (r?.on === 'damaged' && (r.cut !== undefined || r.effects !== undefined)) {
       if (!Object.keys(r).every((k) => ['on', 'cut', 'within', 'effects'].includes(k)) || (r.cut !== undefined) === (r.effects !== undefined)) say('a damaged reaction that spends a use is { on, cut: { dice, add? } } or { on, within, effects }');
       else if (r.cut !== undefined) {

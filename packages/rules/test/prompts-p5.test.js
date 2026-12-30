@@ -1,0 +1,121 @@
+// Another creature's roll (docs/specs/prompts.md, stage P5; #2347): the `rolled` reaction trigger and Cutting Words at a foe's attack roll that hits.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { apply, current, makeEntity } from "../src/engine.js";
+import { derive } from "../src/derive.js";
+import { mayAsk, reactionsOf } from "../src/reactions.js";
+import { viewPrompt } from "../src/view-events.js";
+import { newGame } from "../src/scenario.js";
+import { lintEntry } from "../src/content/schema.js";
+
+const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" }, KIM = { role: "player", userId: "kim" };
+const ok = (r) => { assert.ok(r.ok, r.error); return r; };
+const bard = { name: "Zaa", class: "bard", level: 5, subclass: "lore", abilities: { str: 10, dex: 14, con: 12, int: 10, wis: 10, cha: 18 },
+  skills: ["performance", "persuasion", "insight", "history", "arcana", "deception"], expertise: ["performance", "persuasion"], weapons: ["dagger"], spells: ["vicious-mockery"] };
+
+// The valley's goblin beside Kim's fighter, with Pat's Lore bard 10 feet off. `bonus`: the goblin's to hit.
+function field({ seed = 7, bonus = 40, owner = "pat", at = { q: 0, r: 2 } } = {}) {
+  const s = newGame(seed);
+  s.settings.autoEngage = false;
+  s.entities.zaa = makeEntity(derive(bard).record, { id: "zaa", kind: "pc", side: "party", pos: { q: 0, r: 2, z: 0 } });
+  if (owner) ok(apply(s, { type: "claim", entity: "zaa", user: owner, userName: "Pat" }, PAT));
+  ok(apply(s, { type: "claim", entity: "fighter", user: "kim", userName: "Kim" }, KIM));
+  ok(apply(s, { type: "place", actor: "fighter", to: { q: 0, r: 0 } }, DM));
+  ok(apply(s, { type: "place", actor: "m1", to: { q: 1, r: 0 } }, DM));
+  ok(apply(s, { type: "place", actor: "zaa", to: at }, DM));
+  for (const e of Object.values(s.entities)) e.hp = e.maxHp = 500;
+  s.entities.m1.actions.find((a) => a.id === "scimitar").effects[0].bonus = bonus;
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 }, DM));
+  for (let i = 0; i < 20 && current(s) !== "m1"; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  assert.equal(current(s), "m1");
+  return s;
+}
+const swing = (s, target = "fighter") => { s.encounter.budget.action = 1; return apply(s, { type: "act", actor: "m1", action: "scimitar", target }, DM); };
+const answer = (s, take, ctx = PAT) => apply(s, { type: "react", prompt: s.pending.n, take }, ctx);
+const attackOf = (r) => r.events.find((x) => x.type === "attack" && x.actor === "m1");
+
+test("Cutting Words is a row of the bard's reactions: never, ask, askDamage; a player's bard is asked, the DM's is not", () => {
+  const s = field(), row = reactionsOf(s.entities.zaa, s).find((r) => r.id === "cutting-words");
+  assert.deepEqual(row.options, ["never", "ask", "askDamage"]);
+  assert.equal(row.on, "rolled"); assert.equal(row.dflt, "never"); assert.equal(row.dfltPlayer, "ask");
+  assert.ok(mayAsk(s));
+  ok(apply(s, { type: "reactions", actor: "zaa", set: { "cutting-words": "askDamage" } }, PAT));
+  assert.ok(mayAsk(s), "`askDamage` may stop an action too");
+});
+
+test("a foe's attack that hits an ally asks the bard: taken, the Reaction and a use are spent and the die comes off the roll", () => {
+  const s = field();
+  ok(swing(s));
+  const q = s.pending.ask;
+  assert.equal(q.trigger, "rolled"); assert.equal(q.reactor, "zaa"); assert.equal(q.by, "m1"); assert.equal(q.roll, "attack");
+  assert.deepEqual(q.options.map((o) => o.reaction), ["cutting-words"]);
+  assert.match(q.options[0].name, /1d8.*Cutting Words.*your Reaction and 1 of 4 uses/);
+  const seen = viewPrompt(s, PAT);
+  assert.equal(seen.trigger, "rolled"); assert.equal(seen.roll, "attack"); assert.equal(seen.by, "m1");
+  assert.equal(seen.total, undefined, "the total of an attack on another player's creature is not sent"); assert.equal(seen.ac, undefined);
+  assert.deepEqual(viewPrompt(s, KIM), { waiting: true, who: "zaa" });
+  const r = ok(answer(s, "cutting-words")), a = attackOf(r), cut = r.events.find((x) => x.type === "reaction" && x.reaction === "cutting-words");
+  assert.equal(cut.trigger, "rolled"); assert.equal(cut.against, "m1"); assert.ok(cut.amount >= 1 && cut.amount <= 8);
+  assert.equal(a.total, a.nat + 40 - cut.amount);
+  assert.equal(s.entities.zaa.reactionUsed, true); assert.equal(s.entities.zaa.uses["bardic-inspiration"], 3);
+  assert.equal(s.pending ?? null, null);
+});
+
+test("let it stand spends nothing; an attack on the bard's own player's creature sends the total and its Armor Class", () => {
+  const s = field({ at: { q: 1, r: 1 } });
+  ok(swing(s, "zaa"));
+  const seen = viewPrompt(s, PAT), ac = s.pending.ask.ac;
+  assert.equal(seen.trigger, "rolled"); assert.equal(seen.ac, ac); assert.ok(Number.isInteger(seen.total));
+  const r = ok(answer(s, null));
+  assert.equal(attackOf(r).hit, true); assert.equal(attackOf(r).total, seen.total);
+  assert.equal(s.entities.zaa.reactionUsed, false); assert.equal(s.entities.zaa.uses["bardic-inspiration"], 4);
+});
+
+test("the outcome is worked out again from the new total: a hit the die turns is a miss, with no damage", () => {
+  let turned = 0, stood = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const s = field({ seed }), ac = s.entities.fighter.ac;
+    s.entities.m1.actions.find((a) => a.id === "scimitar").effects[0].bonus = ac - 3;       // hits on a 3 or more: the d8 turns it or does not
+    const r0 = ok(swing(s));
+    if (!s.pending) { assert.ok(!attackOf(r0).hit || attackOf(r0).crit, "nobody is asked about a miss or a Critical Hit"); continue; }
+    const r = ok(answer(s, "cutting-words")), a = attackOf(r);
+    assert.equal(a.hit, a.total >= a.ac);
+    if (a.hit) stood++; else { turned++; assert.ok(!r.events.some((x) => x.type === "damage" && x.target === "fighter")); }
+  }
+  assert.ok(turned > 0 && stood > 0, `${turned} turned, ${stood} stood`);
+});
+
+test("nobody is asked under `never`, with no use left, with the Reaction spent, beyond 60 feet, or about an ally's roll", () => {
+  const cases = [
+    (s) => ok(apply(s, { type: "reactions", actor: "zaa", set: { "cutting-words": "never" } }, PAT)),
+    (s) => { s.entities.zaa.uses["bardic-inspiration"] = 0; },
+    (s) => { s.entities.zaa.reactionUsed = true; },
+    (s) => { s.entities.zaa.pos = { q: 0, r: 14, z: 0 }; },
+    (s) => { s.entities.m1.side = "party"; },
+  ];
+  for (const [i, c] of cases.entries()) {
+    const s = field(); c(s);
+    const r = ok(swing(s));
+    assert.equal(s.pending ?? null, null, `case ${i}`);
+    assert.ok(attackOf(r), `case ${i}`);
+  }
+});
+
+test("a bard the DM runs set to ask: the DM alone is told, and nothing waits", () => {
+  const s = field({ owner: null });
+  s.entities.zaa.kind = "npc"; s.entities.zaa.reactions = { "cutting-words": "ask" };
+  const r = ok(swing(s));
+  assert.equal(s.pending ?? null, null);
+  assert.ok(r.events.some((x) => x.type === "manual" && x.actor === "zaa" && /Cutting Words/.test(x.text)));
+});
+
+test("the vocabulary: a rolled reaction is linted", () => {
+  const feat = (reaction) => ({ id: "hb-jeer", name: "Jeer", category: "general", tier: "assist", source: "Homebrew", checked: false, text: "Jeer.", grants: { reaction } });
+  const why = (reaction) => lintEntry("feats", feat(reaction), { strict: false });
+  assert.deepEqual(why({ on: "rolled", of: ["attack", "check"], when: "success", within: 60, sees: true, dice: "1d6" }), []);
+  assert.ok(why({ on: "rolled", of: ["spell"], when: "success", within: 60, dice: "1d6" }).length);
+  assert.ok(why({ on: "rolled", of: ["attack"], when: "maybe", within: 60, dice: "1d6" }).length);
+  assert.ok(why({ on: "rolled", of: ["attack"], when: "success", within: 61, dice: "1d6" }).length);
+  assert.ok(why({ on: "rolled", of: ["attack", "damage"], when: "either", within: 60, dice: "2d4" }).length);
+  assert.ok(why({ on: "rolled", of: ["attack"], when: "success", within: 60, dice: "lots" }).length);
+});

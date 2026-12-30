@@ -3138,6 +3138,20 @@ export const GRANT_WORDS = {
       this.line(`The creature is under the effect when the effect holds something on it, or on the holder against it alone. The holder must sense that creature, and it must be within the reach of one of the holder's melee weapons with no wall between (an Unarmed Strike is not a weapon attack here). ${featureNote(v.of)}`, 2);
       return this.line('If that attack drops the creature, its attack is not made. It is not set off by a spell attack, an Opportunity Attack or another Reaction attack, a Grapple or a Shove, or an attack that only starts the fight.', 2);
     }
+    if (v.on === 'rolled') {      // another creature's roll (docs/specs/prompts.md, stage P5): Cutting Words, Boon of Fate
+      const KINDS = { attack: 'an attack roll', check: 'an ability check', save: 'a saving throw', damage: 'a damage roll' };
+      const of = Array.isArray(v.of) && v.of.length && v.of.every((k) => Object.hasOwn(KINDS, k)) ? v.of : null;
+      if (!of) this.bad(`${at}.of is not a list of rolls.`);
+      if (v.when !== 'success' && v.when !== 'either') this.bad(`${at}.when is not "success" or "either".`);
+      if (isInt(v.within)) this.num(`${at}.within`, v.within, 'feet'); else this.bad(`${at}.within is not a number of feet.`);
+      const die = isDice(v.dice) ? v.dice : isObj(v.dice) && typeof v.dice.die === 'string' ? `the die of ${shown(v.dice.die)}` : null;
+      if (isDice(v.dice)) this.num(`${at}.dice`, v.dice, 'dice'); else if (!die) this.bad(`${at}.dice is not dice or { die }.`);
+      const d20 = (of ?? []).filter((k) => k !== 'damage'), rolls = v.when === 'either' ? `succeeds on or fails ${list(d20.map((k) => KINDS[k]), 'or')}`
+        : [d20.length ? `succeeds on ${list(d20.map((k) => KINDS[k]), 'or')}` : '', (of ?? []).includes('damage') ? 'makes a damage roll' : ''].filter(Boolean).join(' or ');
+      this.line(`${v.free === true ? 'No Reaction is spent' : 'A Reaction'}${typeof v.cost === 'string' ? `${v.free === true ? ', but' : ' and'} a use of ${shown(v.cost)}` : ''}: when a creature within ${isInt(v.within) ? v.within : '?'} feet${v.sees === true ? ' that the holder can see' : ''} ${rolls || 'makes a roll'}, ${die ?? '?'} is rolled and ${v.when === 'either' ? 'added to the roll or taken off it, as the holder chooses' : 'taken off the roll'}, and the outcome is worked out again.`, 1);
+      this.line(`By the holder's standing instruction (never, or ask${(of ?? []).includes('damage') ? '; damage rolls only when it is set to ask at those too' : ''}): a player is asked at a foe's roll, and only about a creature the party knows of. The DM's creatures are never asked; used on an ally's roll, it is the DM's by hand.`, 2);
+      return;
+    }
     if (v.on !== 'hit') { dm(`The reaction at ${at}.`); return this.bad(`${at}: a reaction is set off by a hit, a failed save, damage or an attack by a creature under the holder's effect.`); }
     let cut = 'half';
     if (v.cut !== 'half') {

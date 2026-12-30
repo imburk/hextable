@@ -31,6 +31,7 @@
 //            `{ on: 'damaged', within, effects }` runs steps on the creature that dealt it, within so many feet (Storm's Thunder); each spends a use of its feature.
 //   damagingHit  not a Reaction: its creature hits with an attack roll and deals damage, and a feature's rider goes with it (species.md, S9: `action.after:
 //            'damagingHit'`, the Giant Ancestry boons); a choice made in advance (`always` or `never`), spending a use each time, as often as uses allow.
+//   rolled   a creature within range makes a roll of the kinds its feature names (Cutting Words, Boon of Fate; docs/specs/prompts.md, stage P5; engine/resolve.js `reactToRolled`)
 //   familiarDamaged  its familiar takes damage (Investment of the Chain Master: Resistance to it; #464, from `invest.ward`)
 // Shield's "targeted by Magic Missile" is the spell's `blocks` list, checked when a spell is cast.
 // Pure: no I/O, no randomness here.
@@ -54,6 +55,8 @@ export const WHEN = {
   always: 'Always', never: 'Never', miss: 'Only if it turns the hit into a miss', ask: 'Ask',
   // A reaction spell set off by a cast (Counterspell): taken against a spell of level 1 or higher, never against a cantrip (#1594, DEBT T295 (2)).
   leveled: 'Spells of level 1 or higher',
+  // A reaction to another creature's roll (Cutting Words, docs/specs/prompts.md, Q7): asked at damage rolls too, which `ask` leaves out.
+  askDamage: 'Ask, at damage rolls too',
   // Legendary Resistance (docs/specs/legendary.md, Decision 6): spent by itself only when failing the save would change something for its creature.
   matters: 'Only if the failure matters',
 };
@@ -206,6 +209,12 @@ export function reactionsOf(e, s = null) {
     // A reroll of an ally's failed save (Countercharm) is taken by instruction only: no prompt is built for it.
     // A Reaction to damage that spends one of its feature's uses (species.md, S10: Stone's Endurance, Storm's Thunder) is `never` until set, as a reaction that
     // spends a spell slot is: nothing is spent that nobody chose to spend.
+    // Another creature's roll (docs/specs/prompts.md, stage P5: Cutting Words, Boon of Fate): `never` until its player says otherwise; a player's creature is asked at a foe's attack
+    // roll that hits and a foe's check that succeeds, and at damage rolls only under `askDamage` (Q7). The DM's creatures are not asked.
+    if (f.reaction.on === 'rolled') {
+      out.push({ id: f.id, name: f.name, kind: 'feature', on: 'rolled', options: ['never', 'ask', ...(f.reaction.of?.includes('damage') ? ['askDamage'] : [])], dflt: 'never', dfltPlayer: 'ask', reaction: f.reaction, tier: f.tier, text: f.text });
+      continue;
+    }
     const spends = f.reaction.on === 'damaged' && !!f.uses && (f.reaction.cut !== undefined || f.reaction.effects !== undefined);
     out.push({ id: f.id, name: f.name, kind: 'feature', on: f.reaction.on, options: f.reaction.on === 'saveFailed' ? ['never', 'always'] : ['never', 'always', 'ask'], dflt: spends ? 'never' : 'always', ...(spends ? { dfltPlayer: 'ask' } : {}), reaction: f.reaction, tier: f.tier, text: f.text });
   }
@@ -256,7 +265,7 @@ export const mayAskDice = (s) => outsideRule(s) !== 'off' && Object.values(s.ent
 // A die set to `always` on a check whose result is not told is still a card (rolls.js `checkDie`, Q4), so a copy is taken for it.
 const alwaysDie = (e) => e.reactions?.[BARDIC_DIE] === 'always' || (e.feats ?? []).some((f) => e.reactions?.[f.id] === 'always' && (f.reroll?.on === 'd20' || f.modifiers?.some((m) => m.cost)));
 export const mayAsk = (s) => mayAskDice(s) || mayAskHit(s) || mayAskLegendary(s) || mayAskInspired(s) || mayAskLight(s) || Object.values(s.entities).some((e) => !e.dead && !e.object
-  && ((ownerOf(s, e) && ((e.reactions && Object.values(e.reactions).includes('ask')) || alwaysDie(e) || reactionsOf(e, s).some((r) => r.dfltPlayer === 'ask' && !r.options.includes(e.reactions?.[r.id]))))
+  && ((ownerOf(s, e) && ((e.reactions && Object.values(e.reactions).some((w) => w === 'ask' || w === 'askDamage')) || alwaysDie(e) || reactionsOf(e, s).some((r) => r.dfltPlayer === 'ask' && !r.options.includes(e.reactions?.[r.id]))))
     || (heroOfNobody(s, e) && !!e.reactions && (Object.values(e.reactions).includes('ask') || alwaysDie(e)))));
 
 // Check a `reactions` action's settings against what the creature has. Returns an error text, or null.
