@@ -267,3 +267,14 @@ test('"Stay at the table" on the next hero\'s question lets the held file go, as
   a.at('so-stay').click();
   assert.equal(a.sent.length, 2, 'from Leave itself, Stay sends nothing');
 });
+
+test('a player whose only hero is in a place that is not in play is offered the file (#2353)', (t) => {
+  const a = pair(t);
+  a.away.h = { record: a.heroes.h };
+  delete a.heroes.h; delete a.heroes.i;
+  assert.equal(a.so.can(), true);
+  assert.equal(a.so.ask(), true);
+  assert.equal(a.title(), 'Take Kerrin home?');
+  a.at('so-take').click();
+  assert.deepEqual(a.sent, [{}]);
+});

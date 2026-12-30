@@ -14,6 +14,9 @@ import { waterChange } from '../tides.js';
 import { arrivalSpots, marchOrder, setPin, isFolded, moduleOfId, PREPARED, unfold } from '../places.js';
 import { loadNode, placeIn, putCreature } from './travel.js';
 import { pruneKnowing } from './knowing.js';
+import { sweep } from './crossing.js';
+import { endHold } from './grapples.js';
+import { offEvent, unride } from './riding.js';
 import { campaignRef, handoutActions } from '../handouts.js';
 import { sceneActions } from '../scenes.js';
 import { SIGHT_RULES, tileSent, unknown } from '../vision.js';
@@ -57,6 +60,72 @@ function freeName(s, name) {
   let out = name;
   for (let n = 2; taken.has(out.toLowerCase()); n++) out = `${name} ${n}`;
   return out;
+}
+
+// `remove`, on the creature of the place in play (or of the parked place `removeAway` lends it).
+function takeOut(s, e, a, ctx, ev) {
+  !inFight(s, e.id) || fail(`${e.name} is in the fight. End the fight first.`);
+  // A familiar in its pocket dimension (companions.md, stage C5c) would go with its master's record, unseen and untold.
+  const held = pocketOf(e);
+  !held.length || fail(`${e.name} has ${held.map((x) => x.name).join(', ')} in a pocket dimension. Recall ${held.length > 1 ? 'them' : 'it'} or dismiss ${held.length > 1 ? 'them' : 'it'} forever first (dismiss with forever: true).`);
+  LEAVING.add(e.id);
+  // An effect ends whole only when its caster leaves. One that had parts on the creature loses those parts (as a death does not end the spell), and ends whole only
+  // when it was aimed at nobody else and nothing else keeps it (a zone, ground, a portal, a glyph, an outline, a line): an area spell with parts on nobody
+  // goes on, as it does when nobody was caught, so that no player can tell what the area held (#1346).
+  try {
+    for (const fx of [...effectsOf(s)]) {
+      if (fx.source === e.id) { endEffect(s, ev, fx, `${e.name} left`); continue; }
+      if (!fx.parts.some((p) => p.target === e.id)) continue;
+      const aimed = fx.aimed?.includes(e.id) && fx.aimed.every((id) => id === e.id || !s.entities[id]);
+      release(s, ev, fx, e.id);
+      if (aimed && !fx.parts.length && !fx.zone && !fx.terrain && !fx.portal && !fx.glyph && !fx.outlined && !fx.line && !fx.lamps) endEffect(s, ev, fx, `${e.name} left`);
+    }
+  } finally { LEAVING.delete(e.id); }
+  // Its companions stay, freed: on their side, the DM's.
+  for (const x of Object.values(s.entities)) if (x.bond?.to === e.id) { delete x.bond; ev.push({ type: 'unbonded', id: x.id, from: e.id }); }
+  // Weapons it dropped and left on the ground (docs/specs/hands.md, Decision 5): they go with its record, so the DM is told (a card for the DM alone: `partial`).
+  if (e.loose?.length) ev.push({ type: 'manual', actor: e.id, name: 'Dropped weapons', partial: true, text: `${e.name} left the game with ${e.loose.length === 1 ? 'a weapon' : `${e.loose.length} weapons`} lying where ${e.loose.length === 1 ? 'it' : 'they'} fell or ${e.loose.length === 1 ? 'was' : 'were'} dropped. They are gone with ${e.name}'s record: the DM puts ${e.loose.length === 1 ? 'it' : 'them'} on the map (a pile) if ${e.loose.length === 1 ? 'it' : 'they'} should be found.` });
+  // Whether the party knew of it, for view.js, which can no longer look it up (as `vanished`; review of #313).
+  ev.push({ type: 'removed', id: e.id, name: e.name, ...(!unknown(s, e) ? { seen: true } : {}), ...(e.side === 'party' ? { party: true } : {}) });
+  // The DM's line in the log, and card (`partial`, which no player is sent); `sentHome` is what the DM's screen toasts.
+  if (ctx.host === true && typeof a.sentTo === 'string') ev.push({ type: 'manual', actor: null, name: 'Gone home', partial: true, sentHome: e.id, text: `${a.sentTo} took ${e.name} home. Undo starts again from here.` });
+  for (const x of Object.values(s.entities)) if (x.follow === e.id) unfollow(s, x, ev);
+  delete s.entities[e.id];
+}
+
+// A hero taken out of a parked place (travel.md, Decision 5): `takeOut` with that place lent to the state as the one in play, so that its effects, companions, followers and pocket are
+// handled by the one code. The settle phase never reaches a parked place, so what it would do about this removal is done here: the grapples the hero held, a ride on it or of it, and
+// the circle of a portal it had open. No player is told anything of that place but what names a party creature (`hush`).
+function removeAway(s, node, a, ctx, ev) {
+  const rec = s.parked[node], e = rec.entities[a.actor], from = ev.length, tides = s.tides;
+  const party = new Set(Object.values(rec.entities).filter((x) => x.side === 'party').map((x) => x.id)).add(e.id);
+  // A parked map is never changed in place (engine.js `freeze`): an effect that ends here may change tiles or walls, so it gets a copy.
+  const touched = (rec.effects ?? []).some((fx) => fx.source === e.id || fx.parts.some((p) => p.target === e.id));
+  const here = { entities: s.entities, effects: s.effects, map: s.map, encounter: s.encounter, place: s.place };
+  Object.assign(s, { entities: rec.entities, effects: rec.effects ?? [], map: touched ? structuredClone(rec.map) : rec.map, encounter: null, place: node });
+  if (tides !== undefined) s.tides = [];                     // a tide is the map in play's
+  try {
+    takeOut(s, e, a, ctx, ev);
+    for (const x of Object.values(s.entities)) {
+      endHold(s, x, e.id, 'gone', ev);
+      if (x.rider === e.id) delete x.rider;
+      if (x.riding?.on === e.id) { ev.push(offEvent(x, e.id, 'gone')); unride(s, x, null); }
+    }
+    sweep(s);
+    rec.effects = s.effects;
+    rec.map = s.map;
+  } finally {
+    Object.assign(s, here);
+    if (tides !== undefined) s.tides = tides;
+  }
+  setPin(s, e.id, null);
+  if (rec.sinceOf) delete rec.sinceOf[e.id];
+  // A navigation or scene node that holds nobody and no scene is let go, as `placeIn` does (engine/travel.js).
+  if (rec.map.holding && !Object.keys(rec.entities).length && !rec.scene) {
+    for (const fx of [...rec.effects]) endEffect(rec, ev, fx, 'the party moved on');
+    delete s.parked[node];
+  }
+  for (const x of ev.slice(from)) if (![x.id, x.actor, x.target, x.source, x.by, ...(x.targets ?? [])].some((id) => party.has(id))) x.hush = true;
 }
 
 // What a light of `content/lights.js` is called among a creature's gear ("Torch (PHB)", "10 Torches", "Lantern, Hooded"): the sheet carries the light when one of its gear names reads as that.
@@ -322,36 +391,11 @@ export const handlers = {
     problem === null || fail(problem);
   },
   // Take a creature out of the game. { type: 'remove', actor }. `sentTo`: the player a hero has gone home with (the send-off), from the table server alone (`ctx.host`).
+  // A hero kept in a place that is not in play is found there and taken out there (#2353; `removeAway`).
   remove(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can remove a creature.');
-    const e = ent(s, a.actor);
-    !inFight(s, e.id) || fail(`${e.name} is in the fight. End the fight first.`);
-    // A familiar in its pocket dimension (companions.md, stage C5c) would go with its master's record, unseen and untold.
-    const held = pocketOf(e);
-    !held.length || fail(`${e.name} has ${held.map((x) => x.name).join(', ')} in a pocket dimension. Recall ${held.length > 1 ? 'them' : 'it'} or dismiss ${held.length > 1 ? 'them' : 'it'} forever first (dismiss with forever: true).`);
-    LEAVING.add(e.id);
-    // An effect ends whole only when its caster leaves. One that had parts on the creature loses those parts (as a death does not end the spell), and ends whole only
-    // when it was aimed at nobody else and nothing else keeps it (a zone, ground, a portal, a glyph, an outline, a line): an area spell with parts on nobody
-    // goes on, as it does when nobody was caught, so that no player can tell what the area held (#1346).
-    try {
-      for (const fx of [...effectsOf(s)]) {
-        if (fx.source === e.id) { endEffect(s, ev, fx, `${e.name} left`); continue; }
-        if (!fx.parts.some((p) => p.target === e.id)) continue;
-        const aimed = fx.aimed?.includes(e.id) && fx.aimed.every((id) => id === e.id || !s.entities[id]);
-        release(s, ev, fx, e.id);
-        if (aimed && !fx.parts.length && !fx.zone && !fx.terrain && !fx.portal && !fx.glyph && !fx.outlined && !fx.line && !fx.lamps) endEffect(s, ev, fx, `${e.name} left`);
-      }
-    } finally { LEAVING.delete(e.id); }
-    // Its companions stay, freed: on their side, the DM's.
-    for (const x of Object.values(s.entities)) if (x.bond?.to === e.id) { delete x.bond; ev.push({ type: 'unbonded', id: x.id, from: e.id }); }
-    // Weapons it dropped and left on the ground (docs/specs/hands.md, Decision 5): they go with its record, so the DM is told (a card for the DM alone: `partial`).
-    if (e.loose?.length) ev.push({ type: 'manual', actor: e.id, name: 'Dropped weapons', partial: true, text: `${e.name} left the game with ${e.loose.length === 1 ? 'a weapon' : `${e.loose.length} weapons`} lying where ${e.loose.length === 1 ? 'it' : 'they'} fell or ${e.loose.length === 1 ? 'was' : 'were'} dropped. They are gone with ${e.name}'s record: the DM puts ${e.loose.length === 1 ? 'it' : 'them'} on the map (a pile) if ${e.loose.length === 1 ? 'it' : 'they'} should be found.` });
-    // Whether the party knew of it, for view.js, which can no longer look it up (as `vanished`; review of #313).
-    ev.push({ type: 'removed', id: e.id, name: e.name, ...(!unknown(s, e) ? { seen: true } : {}), ...(e.side === 'party' ? { party: true } : {}) });
-    // The DM's line in the log, and card (`partial`, which no player is sent); `sentHome` is what the DM's screen toasts.
-    if (ctx.host === true && typeof a.sentTo === 'string') ev.push({ type: 'manual', actor: null, name: 'Gone home', partial: true, sentHome: e.id, text: `${a.sentTo} took ${e.name} home. Undo starts again from here.` });
-    for (const x of Object.values(s.entities)) if (x.follow === e.id) unfollow(s, x, ev);
-    delete s.entities[e.id];
+    const node = Object.hasOwn(s.entities, a.actor) ? undefined : Object.keys(s.parked ?? {}).find((k) => Object.hasOwn(s.parked[k].entities, a.actor) && s.parked[k].entities[a.actor].kind === 'pc');
+    if (node === undefined) takeOut(s, ent(s, a.actor), a, ctx, ev); else removeAway(s, node, a, ctx, ev);
     pruneKnowing(s);
   },
   // Hand a creature a light to carry, or take it away. { type: 'setLight', actor, item } with an item

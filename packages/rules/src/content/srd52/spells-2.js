@@ -478,7 +478,7 @@ export const spells2 = [
     higher: {"slot": {"damage": "1d8"}},
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "One creature makes a Wisdom save, taking 3d8 psychic damage on a failure or half on a success; damage grows with higher slots. On a failure the caster also always knows the target's location for up to an hour of Concentration (on the same plane), and the target cannot hide from the caster or gain the benefit of Invisible against it. The DM tracks that.",
+    text: "One creature makes a Wisdom save, taking 3d8 psychic damage on a failure or half on a success; damage grows with higher slots. On a failure the caster also always knows the target's location for up to an hour of Concentration (on the same plane), and the target cannot hide from the caster or gain the benefit of Invisible against it. The DM keeps track of that location and of the bar on hiding and on Invisible.",
   },
   {
     id: "mirror-image", name: "Mirror Image", source: "SRD 5.2.1",
