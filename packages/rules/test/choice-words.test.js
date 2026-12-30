@@ -77,8 +77,18 @@ function swung(ac, more = () => {}) {
 test("an attack's card carries whom it is at and whether it hits, for a target the party knows of", () => {
   for (const [ac, hit] of [[1, true], [40, false]]) {
     const q = viewPrompt(swung(ac).s, PAT);
-    assert.deepEqual([q.target, q.hit], ["m1", hit]);
+    assert.deepEqual([q.target, q.hit, q.attack], ["m1", hit, "Longsword"]);
   }
+});
+
+test("an attack's card says nothing of a target the party does not know of, nor the weapon beside it (#2343)", () => {
+  const { s } = swung(1);
+  Object.assign(s.entities.m1, { hidden: true });
+  const q = viewPrompt(s, PAT);
+  assert.ok(q.rolled, "the card is still asked");
+  assert.deepEqual([q.target, q.hit, q.attack], [undefined, undefined, undefined]);
+  assert.ok(!JSON.stringify(q).includes("m1"));
+  assert.deepEqual(viewPrompt(s, SAM), { waiting: true, who: "fighter" }, "the others are told no more than before");
 });
 
 test("a lapsed reroll that leads straight to a question for dice still says the time ran out", () => {

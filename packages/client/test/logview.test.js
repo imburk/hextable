@@ -224,3 +224,29 @@ test('plural doors and a named pit read as English', async () => {
   assert.equal(setOffWords('Jed', { name: 'Pressure plate' }), 'Jed sets off a pressure plate!');
   assert.equal(setOffWords('Jed', { name: 'Spikes', open: true }), 'Jed jumps down into spikes.');
 });
+
+test("#2343: a time that ran out on a roll's card is told under the roll, also after another question came first", () => {
+  const m = L.createLog(), put = (ev, text) => L.add(m, ev, [text ?? ev.type, ''], m.cursor, { clock: 1 });
+  const out = { type: 'reactionAnswered', id: 'jed', by: 'clock', trigger: 'reroll' };
+  const texts = () => m.blocks.flatMap((b) => b.entries.map((e) => e.text));
+  put(out, 'out');
+  put({ type: 'reactionAsked', id: 'jed' }, 'asked');
+  put({ type: 'cast', actor: 'jed' }, 'cast');
+  put({ type: 'attack', actor: 'gob' }, 'other');
+  assert.deepEqual(texts(), ['out', 'asked', 'cast', 'other'], 'shown at once, and no other creature\'s roll moves it');
+  put({ type: 'attack', actor: 'jed' }, 'roll');
+  put({ type: 'attack', actor: 'jed' }, 'next');
+  assert.deepEqual(texts(), ['asked', 'cast', 'other', 'roll', 'out', 'next'], 'under its own roll, once');
+  // A step taken back ends the wait; a choice that was no roll's stays where it was said.
+  put(out, 'out2');
+  put({ type: 'undone', label: 'x' }, 'undone');
+  put({ type: 'save', id: 'jed' }, 'save');
+  put({ ...out, trigger: 'hit' }, 'hit');
+  put({ type: 'save', id: 'jed' }, 'save2');
+  assert.deepEqual(texts().slice(6), ['out2', 'undone', 'save', 'hit', 'save2']);
+  // A line alone in its block leaves no empty group behind.
+  const n = L.createLog();
+  L.add(n, out, ['out', ''], n.cursor, { clock: 1 });
+  L.add(n, { type: 'encounterStart', fight: 'f1', order: [{ id: 'jed' }] }, ['fight', ''], n.cursor, { clock: 2 });
+  assert.deepEqual(n.blocks.map((b) => [b.type, b.entries.map((e) => e.text)]), [['fight', ['fight', 'out']]]);
+});
