@@ -175,7 +175,7 @@ function through(s, ev, fx, ids, party, ctx) {
 }
 
 // The objects of a portal whose effect is gone (ended by time, a fight, the DM, Dispel Magic, the caster's next action) come off the map.
-function sweep(s) {
+export function sweep(s) {
   const objs = s.map?.objects;
   if (!Array.isArray(objs) || !objs.some((o) => o.portal)) return;
   const live = new Set((s.effects ?? []).filter(isPortalFx).map((x) => x.id)), gone = objs.filter((o) => o.portal && !live.has(o.portal.fx));
