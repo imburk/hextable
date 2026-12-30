@@ -93,6 +93,7 @@ import { levelInView } from './objectstate.js';       // #2248
 import { foeFigure, pastWayWords, otherStorey, wayStep, STEP_CLOSER_WORDS, PAST_FAR_WORDS } from './tilepick.js';       // #2009, #2103, #2108
 import { crosses, distToSegment, objectHexes, objectSegment } from './shared/walls.js';       // #2103
 import { initHandouts } from './handouts.js';
+import { initDmNotes } from './dmnotes.js';
 import { askedToHaggle, boughtWords, dmShop, echoesOf, initShop, jointWords, quotedWords, shopWords, soldWords, tookWords } from './shop.js';
 import { initShopsDM } from './shops-dm.js';
 import { initMarkets } from './markets.js';
@@ -2736,7 +2737,7 @@ function refresh() {
   TC.sync(S);
   if (isDM()) renderDM();
   TD.sync(); TD.waiting(); LG.sync();
-  HO.refresh(); SHOP.refresh(); SHOPS.sync(); syncSay();
+  HO.refresh(); DMN.refresh(); SHOP.refresh(); SHOPS.sync(); syncSay();
   ADV.sync(S); MILL.sync(); MP?.sync(); MODELS.sync(S);
   renderWaiting(); renderPick();
   SC.refresh();
@@ -4249,7 +4250,7 @@ const leaveNote = () => (T?.solo ? SOLO_LEAVE_NOTE : isDM() ? `${LEAVE_NOTE} You
 function leaveTable(btn) { if (SO.ask()) return; twoTap(btn, 'Tap again to leave', leaveNote(), reallyLeave); }
 function reallyLeave(kept) {      // `kept`: this device has the character's file (sendoff.js), so the seat may go with it
   ED.stop();       // #2304: an editor left open (the workshop's Done, Back to the start) would stay drawn behind the start page
-  POP.leave(); TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(kept === true); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); DI.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
+  POP.leave(); TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(kept === true); T = null; S = null; PK.clear(); HB.clear(); SC.fresh(); AT.fresh(); AW.fresh(); RP.fresh(); DI.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); DMN.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); $('cam-top').hidden = true; topBack = null; selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
   $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turn-chip').hidden = $('turn-end').hidden = true; document.body.classList.remove('menu-on', 'end-on'); turnChipSig = '';
@@ -4425,6 +4426,7 @@ const PK = initPacks({ transport: () => T, isDM, toast, world: () => (isDM() ? S
 const HB = initHomebrew({ transport: () => T, isDM, packs: PK, item: itemForm, monster: monsterForm, feat: featForm, object: objectForm });      // the builders: spell (homebrew.js), magic item (homebrewitem.js), monster, feat, map object
 const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), show: (at) => { showPlace(at, null); $('adv-chip').hidden = true; }, place: (id) => { select(id); closeDM(); armPlace(); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
+const DMN = initDmNotes({ mount: $('dm-notes'), state: () => S, isDM, act, busy: () => skippedBy() });      // the DM's own notebook (#2333)
 const SHOP = initShop({ act, state: () => S, me: () => T?.you?.userId, isPlayer: () => !!T && !isDM(), isDM: () => !!T && isDM(), toast: (m) => toast(m), name: (id) => name(id), selected: () => selId, foldMenu: () => foldMenu(), busy: () => skippedBy(), assetUrl: (id) => Promise.resolve(T.assets.url(id)), pan: (area) => showArea(area) });      // the storefront (#2120)
 const MK = initMarkets({ twoTap });      // My markets, on the start page (#2134)
 const SHOPS = initShopsDM({ mine: MK, mount: $('dm-shops'), act, state: () => S, isDM: () => !!T && isDM(), players: () => (T?.lobby?.members ?? []).filter((m) => m.role === 'player').map((m) => ({ id: m.id, name: m.name })), open: (id) => SHOP.open(id) });      // the DM's shop controls (#2123)
@@ -4705,7 +4707,7 @@ function start(transport, map = null) {
   ED.stop();
   workshopUi(transport.saveKey === WORKSHOP_KEY);
   MODELS.away();       // models of the table left (a pack stays on this device)
-  T = transport; S = null; POP.reset(); seatCodes.clear(); seatNote.clear();
+  T = transport; S = null; DMN.fresh(); POP.reset(); seatCodes.clear(); seatNote.clear();
   seatBackAt.clear(); seatWas.clear(); dmBackAt = 0; AS.reset();       // #2031: a new table has no returns yet
   if (!T.solo) { soloClaim?.release(); soloClaim = null; }       // a table is not a solo save: let the claim go
   $('readonly-bar').hidden = $('readonly-frame').hidden = !T.readOnly; document.body.classList.toggle('readonly', !!T.readOnly);

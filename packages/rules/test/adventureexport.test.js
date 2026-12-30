@@ -15,7 +15,7 @@ writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 cpSync(join(here, '../src'), join(tmp, 'shared'), { recursive: true });
 for (const f of ['adventureexport.js', 'modulezip.js', 'vendor']) cpSync(join(here, '../../client', f), join(tmp, f), { recursive: true });
 const load = (p) => import(pathToFileURL(join(tmp, p)));
-const { buildModule, formFrom, moduleFromTable, moduleId } = await load('adventureexport.js');
+const { buildModule, formFrom, moduleFromTable, moduleId, notesFromNotebook } = await load('adventureexport.js');
 const { readModuleZip } = await load('modulezip.js');
 const { apply } = await load('shared/engine.js');
 const { newGame } = await load('shared/scenario.js');
@@ -231,3 +231,12 @@ test('a foe that cannot be set down again for another reason is named too', asyn
   assert.equal((await buildModule(s, { title: 'Two' }, { sha256 })).ok, true);
 });
 
+
+test('the private notes field starts from "My notes", cut at what it holds; no notes give nothing (#2333)', () => {
+  assert.equal(notesFromNotebook({}), null);
+  assert.equal(notesFromNotebook({ notebook: [] }), null);
+  assert.deepEqual(notesFromNotebook({ notebook: [{ id: 'n1', title: 'Ambush', text: 'By the well.' }, { id: 'n2', title: 'Names' }] }), { text: 'Ambush\nBy the well.\n\nNames', cut: false });
+  const long = notesFromNotebook({ notebook: [{ id: 'n1', title: 't', text: 'x'.repeat(2000) }] });
+  assert.equal(long.text.length, 2000);
+  assert.equal(long.cut, true);
+});

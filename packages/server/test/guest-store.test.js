@@ -250,6 +250,8 @@ test("the DM's note that a character was let in with changes names the piece lef
   assert.equal(w.admit(pat, file("Kerrin", [DART.id, FROST.id], [DART, FROST]), keys(DART.id)), undefined);
   const card = w.t.state.todo.cards.find((c) => c.text.startsWith("Kerrin was let in with changes"));
   assert.equal(card.text.split(". ")[0], `Kerrin was let in with changes: without ${FROST.name}`);
+  assert.equal(card.text.split(". ")[1], "Arrives rested: full hit points and spell slots");      // #2336
+  assert.equal(JSON.stringify(pat.got).includes("Arrives rested"), false, "the card is the DM's alone");
 });
 
 // #2311: a carried subclass that grants a homebrew spell passes the gate together with it, and its own feature ids are no pieces it needs (DEBT T522).

@@ -1,4 +1,4 @@
-// M5 of docs/specs/one-token-menu.md, checked on the page itself (index.html is the menu's structure): DM tools is a list of seven screens with every
+// M5 of docs/specs/one-token-menu.md, checked on the page itself (index.html is the menu's structure): DM tools is a list of eight screens with every
 // DM control inside one of them, Setup is the seven sections of Decision 4d in their order, and Log and chat has a Say box. A control that falls out of
 // its screen would be on no screen at all, since a screen's sections are hidden until its row is tapped.
 import test from 'node:test';
@@ -10,9 +10,9 @@ const between = (from, to) => { const a = html.indexOf(from), b = html.indexOf(t
 const dm = between('<section id="dm" class="tabpanel"', '<section id="settings" class="tabpanel"');
 const setup = between('<section id="settings" class="tabpanel"', '<section id="about" class="tabpanel"');
 
-const DM_SCREENS = [['fight', 'Undo and the fight'], ['creatures', 'Creatures'], ['map', 'Map, sight and light'], ['rules', 'Table rules'], ['time', 'Party and time'], ['scenes', 'Scenes and handouts'], ['file', 'Table file']];
+const DM_SCREENS = [['fight', 'Undo and the fight'], ['creatures', 'Creatures'], ['map', 'Map, sight and light'], ['rules', 'Table rules'], ['time', 'Party and time'], ['notes', 'My notes'], ['scenes', 'Scenes and handouts'], ['file', 'Table file']];
 
-test('DM tools lists the seven screens of Decision 4d, then all of them on one page', () => {
+test('DM tools lists the seven screens of Decision 4d and My notes (#2333), then all of them on one page', () => {
   const rows = [...dm.matchAll(/class="menu-row" data-sec="([\w-]+)"><span class="mr-name">([^<]+)<\/span><span class="mr-sum">([^<]*)</g)].map((m) => [m[1], m[2], m[3]]);
   assert.deepEqual(rows.map((r) => [r[0], r[1]]), [...DM_SCREENS, ['all', 'All tools on one page']]);
   for (const r of rows) assert.ok(r[2].length > 10, `${r[1]} says what it holds`);
@@ -35,7 +35,7 @@ test('every DM control is on one of the screens; only what waits for the DM is a
   // The ids the rest of the app and the smoke passes hold on to are all still there, each once.
   const ids = ['dm-askroll', 'dm-undo', 'dm-redo', 'dm-start', 'dm-end', 'dm-auto', 'dm-pace', 'dm-dice-throw', 'dm-conclusion', 'dm-xpshare', 'dm-engage', 'dm-engage-range', 'dm-passive', 'dm-vertical', 'dm-cover',
     'dm-creature-cover', 'dm-climb', 'dm-square', 'dm-sight', 'dm-unseen-turns', 'dm-ambient', 'dm-torch', 'dm-march', 'dm-spawn', 'dm-hidden', 'dm-cond', 'dm-place', 'dm-hide', 'dm-fly', 'dm-size', 'dm-rest',
-    'dm-rest-all', 'dm-refresh-party', 'dm-scene', 'dm-handouts', 'dm-packs', 'dm-qe', 'dm-chron', 'chron-list', 'dm-places', 'dm-leave', 'dm-export', 'dm-new', 'dm-edit', 'dm-stock', 'dm-stock-go', 'dm-chars'];
+    'dm-rest-all', 'dm-refresh-party', 'dm-scene', 'dm-notes', 'dm-handouts', 'dm-packs', 'dm-qe', 'dm-chron', 'chron-list', 'dm-places', 'dm-leave', 'dm-export', 'dm-new', 'dm-edit', 'dm-stock', 'dm-stock-go', 'dm-chars'];
   for (const id of ids) assert.equal(dm.split(` id="${id}"`).length - 1, 1, `#${id}`);
 });
 
