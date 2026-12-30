@@ -274,7 +274,7 @@ async function reactions(browser, url, label, opts) {
         await save(); await idle();
         await waitShown(page, '#rp .rp-reroll');
         const words = await page.textContent('#rp-why');
-        if (!/(You|Wren) rolled \d+ on the saving throw, a total of \d+\. Reroll with Heroic Inspiration\?/.test(words)) throw new Error(`the question reads: ${words}`);
+        if (!/Wren: \d+ on the die, \d+ on the saving throw\.( It fails\.)? Reroll with Heroic Inspiration\?/.test(words)) throw new Error(`the question reads: ${words}`);
         if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-reroll.png` });
         if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) throw new Error('the page scrolls sideways');
         const small = await page.evaluate(() => [...document.querySelectorAll('#rp .rp-reroll button')].filter((b) => b.getBoundingClientRect().height < 43).length);
