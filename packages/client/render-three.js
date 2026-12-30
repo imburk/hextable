@@ -2326,16 +2326,18 @@ export class ThreeRenderer {
       }
       if (top) { meet(top.id); first ??= top.id; continue; }
       const h = this.G.fromWorld(x, z), column = pickable(this.state.map, h, this.ceiling, this.steps);
-      const tops = column.map((sf) => surfY(sf.z, sf.tile)).map((top) => (this.#openFloor(h, top, d, x, y, z) ? -Infinity : top)), i = floorHit(tops, y);       // #1908: inside what is drawn of the floor (tilepick.js), not at any depth below its top; #2351: and not opened
-      if (i >= 0) return land(h, column, i);
-      if (!deepAt) { const j = floorHit(tops, y, true); if (j >= 0) deepAt = { h, column, j }; }       // where the old rule would have landed: used only if something is drawn along the ray (below)
+      const tops = column.map((sf) => surfY(sf.z, sf.tile)), i = floorHit(tops, y);       // #1908: inside what is drawn of the floor (tilepick.js), not at any depth below its top
+      // #2351: a floor that is opened here is not there for a tap.
+      const left = this.peek.o ? tops.map((top) => (this.#openFloor(h, top, d, x, y, z) ? -Infinity : top)) : tops, met = left === tops ? i : floorHit(left, y);
+      if (met >= 0) return land(h, column, met);
+      if (!deepAt) { const j = floorHit(left, y, true); if (j >= 0) deepAt = { h, column, j }; }       // where the old rule would have landed: used only if something is drawn along the ray (below)
       if (!lifted && !column.length) lifted = liftedFloor(this.state.map, h, y, this.ceiling, this.steps);
       if (y < -60) break;
     }
     // #1908: no floor is drawn where the ray comes down. If a wall, a door or a face of the terrain is drawn along it (a cliff of a room's drop, a wall: the pick is the floor the ray comes down on, as it was), the tap is that; if nothing is, it is
     // black under the finger (a place the party has not seen is not sent) and the tap goes nowhere.
-    const met = (pc) => pc.geom && (this.peek.o ? meetsKept(this.peek.o, C.eye, d, pc.geom.attributes.position.data.array, pc.n) : rayMeets(C.eye, d, pc.geom.attributes.position.data.array, pc.n));
-    if (!first && !lifted && deepAt && [this.terrain, this.wallMesh, this.doorMesh].some(met)) return land(deepAt.h, deepAt.column, deepAt.j);
+    const drawnAlong = (pc) => pc.geom && (this.peek.o ? meetsKept(this.peek.o, C.eye, d, pc.geom.attributes.position.data.array, pc.n) : rayMeets(C.eye, d, pc.geom.attributes.position.data.array, pc.n));
+    if (!first && !lifted && deepAt && [this.terrain, this.wallMesh, this.doorMesh].some(drawnAlong)) return land(deepAt.h, deepAt.column, deepAt.j);
     if (!first && !lifted && deepAt && this.standIns?.count && rayMeets(C.eye, d, this.standIns.d, this.standIns.count)) return land(deepAt.h, deepAt.column, deepAt.j);       // #2213: a thing drawn as a model is met by its stand-in
     // Nothing drawn was met, but the tap fell on a floor the ceiling lifts away: reported, so the app can say so (#1711). A tap on a visible floor or a creature never gets here.
     return first ? { id: first, hex: this.state.entities[first].pos, along } : lifted ? { hidden: true, hex: lifted, id: null, along } : null;
