@@ -47,6 +47,21 @@ export const strikeWords = (weapon, foe) => `${weapon} on ${foe}`;
 export const strikeAsked = (ask, want, S) => !!ask && !!want && ask.id === want.id && ask.foe === want.foe && ask.a === want.attack && askStands(ask, S);
 export const strikePress = (ask, want, S, finger) => (!finger || strikeAsked(ask, want, S) ? { send: true, ask: null } : { send: false, ask: { id: want.id, foe: want.foe, a: want.attack, stamp: askStamp(S, want.id, want.foe) } });
 
+// #2339: what of a tap's plan (flurry.js `tapPlan`) the engine would take. `no(it, cantrip)` is its refusal on a copy of what the screen holds ('' for none). A cantrip is left out only for a wall:
+// its cast may want a choice that a tap does not make yet. `why` is the refusal to say.
+export function openTap(plan, no) {
+  const w = plan.weapon ? no(plan.weapon, false) : '', c = plan.cantrip ? no(plan.cantrip, true) : '', wall = /\bwall\b/i.test(c) ? c : '';
+  return { plan: { ...plan, weapon: w ? null : plan.weapon, cantrip: wall ? null : plan.cantrip }, why: w || wall };
+}
+
+// #2339: who the first look at a map takes in: the viewer's own heroes on it (`own` says which; null for the DM and a solo table), else the party; `first` leads, the nearest to it next.
+export function firstHeroes(all, { own = null, first = null } = {}) {
+  const party = all.filter((x) => x.side === 'party' && x.pos), mine = own ? party.filter((x) => x.kind === 'pc' && own(x)) : [];
+  const list = mine.length ? mine : party, lead = list.find((x) => x.id === first) ?? list[0];
+  const far = (x) => Math.hypot(x.pos.q - lead.pos.q, x.pos.r - lead.pos.r, x.pos.q + x.pos.r - lead.pos.q - lead.pos.r);
+  return lead ? [lead, ...list.filter((x) => x !== lead).sort((a, b) => far(a) - far(b))].map((x) => x.id) : [];
+}
+
 // #2080: what a tap on a foe suggests where the attack picked (`pick`, flurry.js `tapAttack`) is a ranged one rolled at Disadvantage: a melee attack instead, only where that one would not be
 // (`disadvantaged(a, from)`, the engine's `rollMode`, `from` the hex it is judged from, null where the hero stands). `melee`: those that may be made now, best first. One that reaches from here
 // (`inReach`); else the best one alone, walked to with the movement left (`walkTo(a)`: walkup.js's plan, on a walk that draws no Opportunity Attack and drops nobody: the page answers null for a

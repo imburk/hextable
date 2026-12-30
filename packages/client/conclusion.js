@@ -103,10 +103,10 @@ export function dyingLine(list) {
 }
 export const dyingHow = 'Healing brings them up. Someone within 5 feet can try to stabilise them (Wisdom (Medicine) check, DC 10, the Stabilize action), or Spare the Dying makes them Stable. There is no turn out of a fight, so their Death Saving Throws are rolled for them as time passes (a rest, or the DM moving the clock on).';
 // The line a player waits under while the DM works out the rewards: the others who are dying to heal or stabilise, and their own state said once, not as an order to themselves. `owns(e)`: whether this viewer plays that hero.
-// #2050: `settled` is true once the line has stood a while (see `waitFresh`): the news is old, and only what a player can still do something about (a hero who is dying) is left.
+// #2050: `settled` is true once the line has stood a while (see `waitFresh`): the news is old, and it shrinks. #2338: it does not go, or a player has no sign that rewards are still to come.
 export function waitLine(st, owns = () => false, settled = false) {
   const down = dyingHeroes(st), own = down.filter(owns), others = down.filter((e) => !owns(e));
-  const parts = settled ? [] : ['The fight is over. The DM is working out the rewards.'];
+  const parts = [settled ? 'Rewards are still to come.' : 'The fight is over. The DM is working out the rewards.'];
   if (others.length) parts.push(`${dyingLine(others).replace('The fight is over, but ', '')} Heal or stabilise them.`);
   if (own.length) parts.push('You are dying: your friends can heal or stabilise you.');
   return parts.join(' ');
@@ -152,8 +152,8 @@ export function tapAsk(S, e, to, ways) {
 }
 // Whether a player sees the wait line: the rewards are pending, and no fight runs (while one does, the turn line is the news; the line comes back when it ends).
 export const waitShown = (st, dm) => !!st?.conclusion?.pending && !dm && !st.encounter;
-// #2050: "The fight is over. The DM is working out the rewards." stood over every phone's map for as long as the rewards were unsettled (twenty minutes at a rehearsal). It stays WAIT_MS from the first time
-// this fight's wait was shown, then fades; the fight's end stays in the log. `prev` is { fight, at } (or null); -> { mem, fresh }.
+// #2050: "The fight is over. The DM is working out the rewards." stood over every phone's map for as long as the rewards were unsettled (twenty minutes at a rehearsal). The long words stay WAIT_MS from the first time
+// this fight's wait was shown, then give way to a short line (#2338); the fight's end stays in the log. `prev` is { fight, at } (or null); -> { mem, fresh }.
 export const WAIT_MS = 12000;
 export function waitFresh(prev, st, now, ms = WAIT_MS) {
   const fight = st?.conclusion?.fight ?? null, at = prev && prev.fight === fight ? prev.at : now;

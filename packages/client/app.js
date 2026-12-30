@@ -20,7 +20,7 @@ import { floatDelay } from './labels.js';       // #2084: numbers over one creat
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords, dmTurnWords, dmStrikeWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137, #2249
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
-import { tagTap, tagHit, meleeInstead, memoFor, askStamp, askStands, strikeWords, strikeAsked, strikePress } from './armedtap.js';       // #1897
+import { tagTap, tagHit, meleeInstead, openTap, firstHeroes, memoFor, askStamp, askStands, strikeWords, strikeAsked, strikePress } from './armedtap.js';       // #1897
 import { aimableIn, armedWords } from './objectuse.js';       // #1939
 import { newMemory as newLastSeen, see as lastSeen_ } from './lastseen.js';       // #1961
 import { sightHelp } from './sightwords.js';       // #1900
@@ -59,7 +59,7 @@ import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnT
 import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
-import { menuPlan } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
+import { menuPlan, pickPlan } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
 import { seenState } from './linkquality.js';
 import { copyAnswers, sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
 import { faceSum } from './shared/rng.js';
@@ -111,7 +111,7 @@ import { initScenes } from './scenes.js';
 import { initAtlas } from './atlas.js';
 import { awayList, initAwaySheet, watchingIds } from './awayparty.js';
 import { travelWords } from './travel.js';
-import { initReactionPrompt, questionUp as askUp, deskForm, undoWords as askUndoWords } from './reactionprompt.js';
+import { initReactionPrompt, timeUpWords, questionUp as askUp, deskForm, undoWords as askUndoWords } from './reactionprompt.js';
 import { initDiceIn, diceFromHTML, diceLine, rolledHTML, rolledWords, rollsOwn, outsideOn, JOIN_LINE, kindsWords } from './dicein.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
 import { initClasses, formOf, formName, rememberForm } from './classes.js';
@@ -366,7 +366,7 @@ const TL = createTimeline({
     const shown = shownState(state);
     R.setState(shown, events, { land, spans, instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
     // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
-    if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) R.focus(partyFocus(shown), true);
+    if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) firstLook(shown);
     // #2268: on a phone, a monster's walk in its own turn ends with the monster in the middle of the free screen (`walkedFoe`).
     else if (innerWidth <= NARROW_PX && (!isDM() || followTurn()) && walkedFoe(shown, events)) bringIn(walkedFoe(shown, events));
     // #2253 (T484): the selected creature's walk is looked at where it ends, once the picture has it. Once, here: a view moved since is left alone. A turn's look that came after the walk stands.
@@ -577,7 +577,8 @@ function tapFoe(e, tapped, pointer, asked, button = false) {
     if (x) return act({ type: 'act', actor: e.id, action: x.id, target: tapped.id });
     return toast(`${tapped.name} is ${d} ft away. Move closer, or pick an action.`);
   }
-  { const pl = tapPlan(S, e, d, tapped);       // #1388, #2202: where an attack cantrip does more than the weapon: arm the cantrip, the strike one tap away in the hint bar
+  const open = openTap(tapPlan(S, e, d, tapped), (it, c) => tapNo(e, tapped, d, it, c));       // #2339: nothing is armed or asked that the engine will refuse
+  { const pl = open.plan;       // #1388, #2202: where an attack cantrip does more than the weapon: arm the cantrip, the strike one tap away in the hint bar
     if (pl.cantrip && pl.weapon) {
       toast(`${pl.cantrip.name} is ready. Tap the die to cast it, or tap ${pl.weapon.name} in the bar to strike.`, true, 4200);
       return setMode({ kind: 'spell', id: pl.cantrip.id, aim: null, keep: false, picked: [tapped.id], strike: { foe: tapped.id, attack: pl.weapon.id, name: pl.weapon.name } });
@@ -589,6 +590,8 @@ function tapFoe(e, tapped, pointer, asked, button = false) {
     // #1812 (item 7): nothing is armed, so the tap is a guess at what was meant. Not within half a second of the menu opening or closing (the tap that shut it may have been this one's twin); on a touch screen the
     // first tap says which attack at whom and the same foe tapped again within MOVE_ASK_MS sends it (a mouse, whose click is deliberate, sends at once).
     if (performance.now() - D.changedAt < DRAWER_QUIET_MS) return toast(TAP_WORDS.menuShut, true, 1200);       // #1820: said, not silent
+    const no = over?.walk || S.pending || S.prompt ? '' : dry({ type: 'attack', actor: e.id, target: tapped.id, attack: a });
+    if (no) { queueMicrotask(refresh); return toast(no, false, 4500); }       // #2339: said on the first tap, not after "tap again"
     if (over?.walk) { setMode({ kind: 'attack', id: over.id }); walkTap(e, tapped, null); return; }       // #2080: the melee attack armed, the walk lit: the tap again walks
     const touch = (pointer === 'touch' || pointer === 'pen') && !S.pending && !S.prompt, k = `foe:${tapped.id}`;       // while a question waits nothing is asked: the table answers that the question comes first
     if (touch) {
@@ -596,11 +599,12 @@ function tapFoe(e, tapped, pointer, asked, button = false) {
         const say = `${e.attacks.find((x) => x.id === a)?.name ?? 'Attack'} at ${name(tapped.id)}: tap again to attack`;
         moveAsk = { id: e.id, k, a, foe: tapped.id, stamp: askStamp(S, e.id, tapped.id), at: Date.now(), say, button }; refresh(); return toast(say, true, 4500);
       }
-      liftAsk();
+      liftAsk(); queueMicrotask(refresh);       // #2339: answered: the bar stops asking, whatever the table says
     }
     return act({ type: 'attack', actor: e.id, target: tapped.id, attack: a });
   }
-  { const c = tapPlan(S, e, d, tapped).cantrip; if (c) return setMode({ kind: 'spell', id: c.id, aim: null, keep: false, picked: [tapped.id] }); }       // #1244: nothing in hand reaches but an attack cantrip does: the tap chooses the foe, the die casts
+  if (open.why && !open.plan.cantrip) return toast(open.why, false, 4500);       // #2339
+  { const c = open.plan.cantrip; if (c) return setMode({ kind: 'spell', id: c.id, aim: null, keep: false, picked: [tapped.id] }); }       // #1244: nothing in hand reaches but an attack cantrip does: the tap chooses the foe, the die casts
   return toast(`${tapped.name} is ${d} ft away. Move closer, or pick a spell.`);
 }
 // #2249: the DM's tap on a foe selects it (#1227), also on the turn of a hero no connected player plays, so the tap meant as an attack made none. The hint bar then says whose turn it is and offers that attack on a button:
@@ -632,7 +636,7 @@ let tapNow = null, tapOver = null, tapUi = false;       // the foe and attack ca
 let strikeAsk = null;      // #2332: the strike button's question (armedtap.js `strikePress`): any other tap, another aim or selection, or Esc puts it away
 // What the strike button would do now: beside an armed cantrip (`sk`), else beside the cantrip the tap hint names. { id, foe, attack, weapon } or null.
 function strikeWant(e, sk = liveStrike(e)) {
-  if (sk) return { id: e.id, foe: sk.foe, attack: sk.attack, weapon: sk.name };
+  if (sk) return !S.pending && !S.prompt && dry({ type: 'attack', actor: e.id, target: sk.foe, attack: sk.attack }) ? null : { id: e.id, foe: sk.foe, attack: sk.attack, weapon: sk.name };       // #2339: no button the engine would refuse
   return tapNow && e ? { id: e.id, foe: tapNow.foe, attack: tapNow.strike, weapon: tapNow.words } : null;
 }
 // A press on it: true where nothing is to be sent. A finger's first press only asks.
@@ -642,16 +646,28 @@ function strikeAsks(e) {
   if (!press.send) refresh();
   return !press.send;
 }
+// #2339: the engine's refusal of what a tap on `foe` would do, on a copy of the state this screen holds ('' if it would go through, or a question waits): a wall the viewer was not sent is not in it.
+function tapNo(e, foe, d, it, cantrip) {
+  if (S.pending || S.prompt) return '';
+  if (cantrip) return dry({ type: 'cast', actor: e.id, spell: it.id, target: foe.id });
+  const over = meleeOver(e, foe, d, it.id);       // #2080: a walk to a melee strike is its own offer
+  return over?.walk ? '' : dry({ type: 'attack', actor: e.id, target: foe.id, attack: over?.id ?? it.id });
+}
 function tapHint(e) {
   tapNow = null;
   if (!e || e.actions || !tapsFoes(e) || !up(e) || mode !== MOVE || T.readOnly || S.prompt || S.pending) return '';       // #2290: no tap hint while the table waits for an answer
-  let best = null;
+  const rows = [];
   for (const f of Object.values(S.entities)) {
     if (!tapsAt(e, f) || !ofThisFight(S, f.id)) continue;       // #2108: not a creature that stands apart from the fight
     const d = gap(S, e.pos, f.pos) * FT, said = tapPlan(S, e, d, f);
     const plan = said.weapon && reloadRefusal(S, e, e.attacks.find((a) => a.id === said.weapon.id)) ? { ...said, weapon: null } : said;      // an unloaded Sling is not promised (#2089)
     if (!plan.weapon && !plan.cantrip) continue;
-    if (!best || (f.id === tapOver && best.f.id !== tapOver) || (best.f.id !== tapOver && f.id !== tapOver && d < best.d)) best = { f, d, plan };
+    rows.push({ f, d, plan });
+  }
+  let best = null;       // #2339: the foe pointed at, else the nearest, that the engine would take an attack on
+  for (const r of rows.sort((a, b) => (b.f.id === tapOver) - (a.f.id === tapOver) || a.d - b.d)) {
+    const { plan } = openTap(r.plan, (it, c) => tapNo(e, r.f, r.d, it, c));
+    if (plan.weapon || plan.cantrip) { best = { ...r, plan }; break; }
   }
   if (!best) return '';
   const left = best.plan.weapon ? leftWords(S, e, best.plan.weapon.id) : '', more = left ? `${left}. ` : '';       // #2161
@@ -685,6 +701,7 @@ let modeSeq = 0;       // #1856: counts the player's choices of aim (setMode), s
 function setMode(m) { modeSeq++; friendAsk = null; strikeAsk = null; const was = mode === MOVE && D.isOpen && D.tab === 'sheet'; if (m === MOVE) sheetBeforeAim = false; mode = m; if (m !== MOVE) { const answered = foldedAim(); if (answered || !choicesFor()) { if (answered) foldSheet(); else foldMenu(); if (was && m.kind === 'spell') sheetBeforeAim = true; } } refresh(); }
 R.assetUrl = (id) => (T?.assets ? T.assets.url(id) : Promise.reject(new Error('Not at a table.')));      // level pictures come through the table's file store
 R.onPicture = () => { if (ED.on) refresh(); };
+window.addEventListener('hextable-first-view', () => { if (S) firstLook(S); });       // #2339: a backdrop map's far first view
 const DICE = createDice($('dice'), prefs, () => R.cameraAngles(), () => { hurry = skipHurries(S, dicing); });      // a tap on the dice ends the throw (dice.js), and on a foe's hurries the run
 
 // ---------- dice: who throws, and what is thrown (docs/specs/dice.md) ----------
@@ -1128,6 +1145,7 @@ function describe(ev) {
   if (['respell', 'corrected'].includes(ev.type)) return ev.text ? [ev.text, 'good', kindOf(ev)] : null;       // spells changed after a rest or at a level, or put right by the DM (#2127), in the engine's words (kept out of `words`, as the hands are)
   const dl = diceLine(ev, name);       // outside dice: who rolls their own, a wait that ran out (kept out of `words`, as the countered spell is)
   if (dl) return withLuck([dl, '', kindOf(ev)], ev);
+  if (ev.type === 'reactionAnswered') return ev.by === 'clock' ? [timeUpWords(ev, name(ev.id)), 'head', kindOf(ev)] : null;       // #2338 (kept out of `words`, as the hands are)
   const hl = handsLine(ev, name, (id, k) => (S.entities[id] ? heldName(S.entities[id], k) : null));       // handsrow.js: a weapon drawn or stowed (kept out of `words`, as the countered spell is: the feedback doc's kinds stay as they are)
   if (hl) return withLuck([hl, '', kindOf(ev)], ev);
   const c = counterWords(ev, name);       // #1750: a spell that was countered says so (hints.js; not in `words`, so LINE_KINDS and the feedback doc stay as they are: an unclassified line is kept out of a report)
@@ -1320,8 +1338,15 @@ const saidOnce = (t) => (typeof t === 'string' ? t.replace(/\((-?\d+) ft\) \((\d
 // the first look waits, a frame at a time, until the figure is there and `focus` returns true (#1737). Gives up after about two seconds (a creature the viewer is not shown has none).
 function lookWhenDrawn(id, tries = 40) {
   if (!id || !S) return;
-  if (R.focus(id, true)) return;
+  if (firstLook(S)) return;
   if (tries > 0) setTimeout(() => lookWhenDrawn(id, tries - 1), 50);
+}
+// #2339: the first look at a map takes in the viewer's own heroes, else the party. A phone's far first view of a place comes in to them; the tilt and turn stay. false: no figure yet.
+function firstLook(st) {
+  const ids = firstHeroes(Object.values(st?.entities ?? {}), { own: !isDM() && !T.solo ? mine : null, first: selId });
+  if (!ids.length || !R.focus(ids[0], true, 'first')) return false;
+  if (ids.length > 1) R.frame(ids, clearMap(), { snap: true });
+  return true;
 }
 const partyFocus = (st) => (st?.entities[selId]?.pos ? selId : Object.values(st?.entities ?? {}).find((e) => e.side === 'party' && e.pos)?.id);
 // #1823: on a narrow screen the start of a turn the viewer plays shows the hero with the foes nearest it, not the hero alone with the foes half off the edge: the middle slides towards them and the camera
@@ -2002,7 +2027,7 @@ const SKIP_ASK_MS = 6000;
 // The creature whose Skip was asked once and waits for its second tap (the row of Turns says "Tap again to skip"), or null.
 const skipAsked = () => (skipAsk && Date.now() - skipAsk.at < SKIP_ASK_MS ? skipAsk.id : null);
 // #2020 (T1a): the turn line's words as the screen has them, before the wait adds whose turn it is; the note over the die says what the turn chip does not (waiting.js `noteWords`).
-const rawTurnLine = () => screenTurnLine(S, plays, { dm: isDM(), youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) });
+const rawTurnLine = () => screenTurnLine(S, plays, { dm: isDM(), choiceSaid: true, youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) });
 const yoursNow = (o) => !isDM() && playsIt(S, S.entities[o.id], T.you.userId);
 function noteSaid() {
   if (!S?.encounter || !T) return '';
@@ -2047,7 +2072,7 @@ function dieSheet() {
 function planNow() {
   if (!S || !T) return menuPlan(null);
   return menuPlan(S, { dm: isDM(), plays, dmWaiting: $('dm-badge').hidden ? 0 : Number($('dm-badge').textContent) || 0,
-    turn: { youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) }, home: turnHomeNow() });
+    turn: { choiceSaid: true, youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) }, home: turnHomeNow() });
 }
 // The turn chip and End turn (docs/specs/menu.md, Decisions 3 and 4). The chip stands right of the menu button through a fight: one line that says the round and who is up, and a tap on it opens Turns
 // (the one tracker). It shows only what the turn line showed (`screenTurnLine`): a turn nobody is sent is still "Something moves unseen". End turn stands beside the die only on a turn this person runs:
@@ -2197,6 +2222,7 @@ let pickMenu = -1;
 // that appears later is added at the end, and a row is only ever changed in place (so a row the player has armed stays armed when another one changes). The rows
 // are forgotten when the menu is closed. `pickRows` is the ids shown, in the order they were first shown.
 let pickRows = [];
+let pickMore = -1;       // #2340: "Play another hero" was tapped: how many heroes they had then (-1: not asked)
 const pickRow = (x, free) => {
   const who = x.ownerName || 'another player', name = shownName(S, x);
   const small = free ? `Level ${esc(x.level)} ${esc(classTitle(x))}` : `Taken by ${esc(who)}`;
@@ -2224,17 +2250,22 @@ function pickList(free, eligible) {
 function pickToastGone() { const t = $('toast'); if (!t.hidden && /^Tap again to play as /.test(t.textContent)) { clearTimeout(toastTimer); t.hidden = true; } }
 function renderPick() {
   const box = $('menu-pick'), me = T?.you?.userId;
-  const hasChar = !!S && (Object.values(S.entities).some((x) => x.owner === me) || !!S.watching);      // `watching`: theirs are all in another place of the world (travel.md, Decision 5)
+  const plan = pickPlan(S, { me, dm: !!S && isDM(), solo: !!(T?.solo || T?.readOnly) }), hasChar = plan.has;
   if (hasChar && pickMenu >= 0) { const was = pickMenu; pickMenu = -1; if (was === menuCloses && D.arc) D.close(false); }
-  const free = !S || T.solo || isDM() || hasChar ? [] : Object.values(S.entities).filter((x) => x.kind === 'pc' && !x.owner && !x.dead);
+  // #2340: the list asked for again is put away when the hero is theirs (the menu with it, as the first time), and when the menu, the rule or their first hero goes.
+  const taken = pickMore >= 0 && plan.held > pickMore;
+  if (taken || !D.isOpen || !hasChar || S.settings.moreHeroes !== 'on') pickMore = -1;
+  if (taken && D.arc) D.close(false);
+  const more = pickMore >= 0, free = hasChar ? [] : plan.open;
+  $('pick-more').hidden = !plan.another || more;
   const bring = !!S && !T.solo && !isDM() && !hasChar && (S.settings.characters ?? 'own-trusted') !== 'new';      // #757: a table that takes characters people bring
-  const rows = pickList(free, !!S && !T.solo && !isDM() && !hasChar);
+  const rows = pickList(more ? plan.open : free, !!S && !T.solo && !isDM() && (!hasChar || more));
   box.hidden = !rows && !bring;
   // #1737: a section that is not shown says nothing either, so no read of the page still says "Pick who you play" to a player who has a hero.
-  for (const [id, words] of [['pick-title', 'Pick who you play'], ['pick-note', 'Or ask the DM to give you one']]) { const w = box.hidden ? '' : words; if ($(id).textContent !== w) $(id).textContent = w; }
+  for (const [id, words] of [['pick-title', more ? 'Play another hero' : 'Pick who you play'], ['pick-note', 'Or ask the DM to give you one']]) { const w = box.hidden ? '' : words; if ($(id).textContent !== w) $(id).textContent = w; }
   bringHtml(bring);
-  { const says = outsideOn(S?.settings) ? JOIN_LINE : '', p = $('pick-dice'); p.hidden = !says; if (p.textContent !== says) p.textContent = says; }       // outside dice: what a joining player is told (Decision 1)
-  if (hasChar) pickToastGone();       // the pick has succeeded: its "Tap again" is no longer true
+  { const says = outsideOn(S?.settings) && !more ? JOIN_LINE : '', p = $('pick-dice'); p.hidden = !says; if (p.textContent !== says) p.textContent = says; }       // outside dice: what a joining player is told (Decision 1)
+  if (hasChar && !more) pickToastGone();       // the pick has succeeded: its "Tap again" is no longer true
   if (!free.length) { if (hasChar || !S) pickSeen.clear(); return; }
   if (!$('lobby').hidden) return;
   const fresh = free.filter((x) => !pickSeen.has(x.id));
@@ -4065,6 +4096,11 @@ $('pick-list').addEventListener('click', (ev) => {
   if (b.classList.contains('sure')) clearTimeout(armTimers.get(b));       // #2109: this question waits for a slow reader: its button says what the next tap does until a tap elsewhere (below)
 });
 document.addEventListener('click', (ev) => { for (const o of $('pick-list').querySelectorAll('button.sure')) if (!o.contains(ev.target)) disarm(o); }, true);
+$('pick-more').addEventListener('click', () => {       // #2340: the same list and two taps as the first time
+  if (!S || !T) return;
+  pickMore = pickPlan(S, { me: T.you.userId }).held; renderPick();
+  $('menu-pick').scrollIntoView({ block: 'nearest' }); $('pick-list').querySelector('button[data-pick]')?.focus({ preventScroll: true });
+});
 $('pick-bring').addEventListener('click', (ev) => {
   if (!ev.target.closest('[data-bring]') || !S) return;
   if (D.isOpen) D.close(false);

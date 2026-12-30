@@ -1,7 +1,7 @@
 // The question a reaction asks (rules engine, "Asking in the moment"; packages/server/README.md, Reactions).
 // When a player's standing instruction for a reaction is "ask", the engine pauses the action and the view says so:
 //   the player asked:  state.prompt = { n, reactor, trigger, options: [{ reaction, name, slots?, ac? }], by?, attack?, total?, ac?, crit?, spell?, target? }
-//   every other player: state.prompt = { waiting: true }, and nothing more
+//   every other player: state.prompt = { waiting: true, who? } (`who`: the creature choosing, where they may be told), and nothing more
 //   the DM:            state.pending = { n, action, ctx, answers, ask }, the whole record
 // This file draws that and sends the answer, { type: 'react', prompt: n, take: reactionId | null, slot? }, through `act`.
 // It decides nothing: what is offered, what it costs and whether the answer is allowed are the engine's; a refusal is shown as it came.
@@ -58,6 +58,11 @@ export const deskLine = (q, who) => `${who} is choosing: ${q.trigger === 'ownHit
 // #2026: the desk's bar is the one control the DM has while a question waits (DM tools are held shut, the die and the Undo chip lie under it), so it carries Undo: it takes back the action that asked
 // (the engine's own Undo, which goes back past every question of it). The words name the action where it is a move, which is what a fall is.
 export const undoWords = (action) => (action?.type === 'move' ? 'Undo the move' : 'Undo this');
+
+// The others' one line while somebody chooses (#2338): the name where the view sent `who`; never what is chosen.
+export const choosingWords = (who) => (who ? `${who} is choosing\u2026` : 'Waiting for a choice\u2026');
+// The log's line for a question the clock answered (#2338), for the player asked and the DM.
+export const timeUpWords = (ev, who) => (ev.trigger === 'reroll' ? `Time ran out for ${who}: the roll stands.` : `Time ran out for ${who}'s choice: nothing was used.`);
 
 // What the hit has dealt so far, as a question after it says it (`total` and `dtype`: the weapon's damage alone, sent only where the party knows of the foe; rules engine/resolve.js `previewStrike`).
 // A smite adds to it. Nothing is said where the question carries no damage (a creature the party does not know of).
@@ -256,10 +261,13 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
   // The one question at a roll (#1312, #2314, #2324; `trigger: 'reroll'`; docs/specs/prompts.md): the roll as the question gives it, one button for each choice (its name, and under it what it costs) and
   // "Let it stand". `failed` is said only where it was sent: a secret roll carries none. A question about an attack roll that only the die is offered for carries no numbers.
   function rerollCard(q, who, dm) {
-    const what = q.roll === 'attack' ? 'to hit' : q.roll === 'save' ? 'on the saving throw' : q.roll === 'check' ? 'on the ability check' : q.roll === 'initiative' ? 'for Initiative' : 'on the roll', you = dm ? who : 'You';
+    // #2338: an attack names whom it is at and whether it hits as it stands, where the question carries them.
+    const at = q.target !== undefined && nameOf(q.target), stands = at && typeof q.hit === 'boolean' ? ` As it stands, it ${q.hit ? 'hits' : 'misses'}.` : '';
+    const what = q.roll === 'attack' ? `to hit${at ? ` ${at}` : ''}` : q.roll === 'save' ? 'on the saving throw' : q.roll === 'check' ? 'on the ability check' : q.roll === 'initiative' ? 'for Initiative' : 'on the roll', you = dm ? who : 'You';
     const only = q.options.every((o) => String(o.reaction).startsWith('heroic-inspiration'));
     const rolled = q.rolled !== undefined ? `${you} rolled ${q.rolled} ${what}${q.total !== undefined ? `, a total of ${q.total}` : ''}` : `${dm ? `${who}'s roll` : 'Your roll'} ${what}`;
-    const words = only ? `${rolled}. Reroll with Heroic Inspiration?` : q.rolled !== undefined ? `${rolled}${q.failed ? ', and it fails' : ''}. Choose what to use, or let it stand.` : `${rolled}${q.failed ? ' fails' : ''}. Choose what to use, or let it stand.`;
+    const fails = q.failed && !stands;
+    const words = only ? `${rolled}.${stands} Reroll with Heroic Inspiration?` : q.rolled !== undefined ? `${rolled}${fails ? ', and it fails' : ''}.${stands} Choose what to use, or let it stand.` : `${rolled}${fails ? ' fails' : ''}.${stands} Choose what to use, or let it stand.`;
     const opts = q.options.map((o) => {
       const [name, cost] = optionWords(o.name);
       return `<button type="button" class="rp-take" data-take="${esc(o.reaction)}"${sent ? ' disabled' : ''}>${esc(name)}${cost ? `<small class="rp-spends">${esc(cost)}</small>` : ''}</button>`;
@@ -268,7 +276,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       <p id="rp-why" class="rp-why">${esc(words)}</p>
       <p class="note">${only ? 'The new roll must be used, and Heroic Inspiration is spent. It costs no Reaction.' : 'A new roll must be used. What you choose is spent; it costs no Reaction.'}</p>
       ${dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : ''}`, opts,
-      `<button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Let it stand</button>`);
+      `<button type="button" class="rp-no rp-main" data-take=""${sent ? ' disabled' : ''}>Let it stand</button>`);
   }
 
   // The light question (#1395; `trigger: 'light'`): a choice of the caster's, not a reaction. One button for each light the question offers and one for neither; it costs nothing, and the card says so
@@ -373,13 +381,13 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     // Until that card is built nothing is drawn for it, here or on the DM's desk; the notice other players get (`waiting`) is drawn as for any question.
     const dm = isDM(), pend = dm ? st.pending : null, asked = dm ? (pend ? { n: pend.n, ...pend.ask } : null) : st.prompt, q = diceQuestion(asked) ? null : asked;
     const waiting = !dm && q?.waiting;
-    const k = !q ? '' : waiting ? `w${q.on ?? ''}` : JSON.stringify([dm, q.n, q.reactor, q.trigger, q.options, q.by, q.total, q.ac, q.spell, q.left, q.dc, q.roll, q.rolled, q.target]);
+    const k = !q ? '' : waiting ? `w${q.on ?? ''}/${q.who ?? ''}` : JSON.stringify([dm, q.n, q.reactor, q.trigger, q.options, q.by, q.total, q.ac, q.spell, q.left, q.dc, q.roll, q.rolled, q.target, q.hit]);
     if (!again && k === key) return;
     if (k !== key) { key = k; sent = false; error = ''; slotPick = {}; slotMore = {}; armedAt = performance.now() + (q && !waiting ? ARM_MS : 0); }
     if (q && !waiting && autoDecline(st, q, dm)) { modal.hidden = true; document.body.classList.remove('rp-open', 'rp-compact'); return; }
     bar.hidden = !waiting;
     // The others are not told what is asked, so the words stay the same for a light question. `on` says the table waits for that creature's dice (outside dice).
-    if (waiting) bar.textContent = q.on !== undefined && nameOf(q.on) ? `Waiting for ${nameOf(q.on)}'s dice…` : 'The table is waiting for a reaction to be answered…';
+    if (waiting) bar.textContent = q.on !== undefined && nameOf(q.on) ? `Waiting for ${nameOf(q.on)}'s dice…` : choosingWords(q.who !== undefined ? nameOf(q.who) : undefined);
     modal.hidden = !q || waiting;
     const asBar = !!q && !waiting && deskForm(q, dm, opened === k, ownerOf(st, st.entities[q.reactor]), window.hextable?.links) === 'bar';
     modal.classList.toggle('rp-deskbar', asBar);

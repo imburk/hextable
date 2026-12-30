@@ -47,7 +47,7 @@ test("a claimed wizard's Shield starts at ask: the hit waits for its player, who
   assert.ok(s.pending, "the swing stopped to ask");
   assert.equal(s.pending.ask.reactor, "wizard");
   // The other player is told only that the table waits, nothing of the question.
-  assert.deepEqual(view(s, KIM).prompt, { waiting: true });
+  assert.deepEqual(view(s, KIM).prompt, { waiting: true, who: "wizard" });
 });
 
 test("a value the player set is kept, and a claim or a release does not turn it back", () => {

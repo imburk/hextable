@@ -79,7 +79,7 @@ test("an action stops to ask a player, changes nothing while it waits, and carri
   assert.equal(q.by, "m1");
   assert.deepEqual(q.options, [{ reaction: "shield", name: "Shield", slots: [1], ac: 5 }]);
   assert.ok(Number.isInteger(q.total) && Number.isInteger(q.ac));
-  assert.deepEqual(view(s, KIM).prompt, { waiting: true });
+  assert.deepEqual(view(s, KIM).prompt, { waiting: true, who: "wizard" });
   assert.equal(viewPrompt(s, DM).action.type, "act");
   // While it waits, nothing that could change how it comes out: not the turn, a move, an
   // instruction, nor the AI.
@@ -159,7 +159,7 @@ test("the Opportunity Attack set to 'ask' asks the player as the enemy walks awa
   assert.equal(s.entities.m1.pos.q, 1, "it has not moved yet");
   const q = view(s, KIM).prompt;
   assert.deepEqual([q.trigger, q.by, q.options.map((o) => o.reaction)], ["leave", "m1", ["opportunity-attack", "opportunity-attack-grapple"]]);       // a built hero also has the grapple Opportunity Attack of its Unarmed Strike
-  assert.deepEqual(view(s, PAT).prompt, { waiting: true });
+  assert.deepEqual(view(s, PAT).prompt, { waiting: true, who: "fighter" });
   const done = ok(react(s, { take: "opportunity-attack" }, KIM));
   assert.ok(done.events.some((e) => e.type === "attack" && e.actor === "fighter" && e.opportunity));
   assert.ok(done.events.some((e) => e.type === "moved" && e.id === "m1"));
@@ -450,7 +450,7 @@ test("a question reaches only the player asked: other players' views, patches, e
   assert.deepEqual(viewEvents(r.events, s, { role: "player" }), []);
   // Views and patches: Kim learns only that the table waits.
   const kimAfter = view(s, KIM), patch = diff(kimBefore, snapshot(kimAfter), kimAfter);
-  assert.deepEqual(patch, { prompt: { waiting: true } });
+  assert.deepEqual(patch, { prompt: { waiting: true, who: "wizard" } });
   const patAfter = view(s, PAT), pp = diff(patBefore, snapshot(patAfter), patAfter);
   assert.deepEqual(Object.keys(pp), ["prompt"]);
   for (const v of [kimAfter, patAfter]) { assert.equal(v.pending, undefined); assert.equal(v.asked, undefined); }
@@ -491,7 +491,7 @@ test("a question set off by a creature the party cannot perceive: the asked play
   assert.equal(viewPrompt(s, DM).by, "m1");
   // Once the goblin is seen, the same question is a waiting notice for Kim.
   delete s.entities.m1.hiding;
-  assert.deepEqual(view(s, KIM).prompt, { waiting: true });
+  assert.deepEqual(view(s, KIM).prompt, { waiting: true, who: "wizard" });
   s.entities.m1.hiding = { dc: 40 };
   ok(react(s, { take: null }));
   assert.equal(view(s, KIM).prompt, null);

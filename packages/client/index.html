@@ -147,6 +147,8 @@
     <!-- The note about the health ring, once on a device (one-token-menu.md, Decision 1; it stood above the arc): one line and Got it. drawer.js writes it. -->
     <p id="ring-note" hidden><span id="ring-note-text"></span> <button type="button" id="ring-ok">Got it</button></p>
     <div id="party" aria-label="Characters"></div>
+    <!-- #2340: at a table that lets a player play more than one hero, one who has a hero opens the pick list again here. After the characters, by their order. -->
+    <button type="button" class="menu-row" id="pick-more" style="order:var(--o-chars,0)" hidden><span class="mr-name">Play another hero</span></button>
     <ul class="menu-list">
       <li><button type="button" class="menu-row" id="tab-sheet" data-go="sheet"><span class="mr-name">Character</span><span class="mr-sum" id="sum-sheet"></span></button></li>
       <li><button type="button" class="menu-row" id="tab-turns" data-go="turns"><span class="mr-name">Turns</span><span class="mr-sum" id="sum-turns"></span></button></li>

@@ -20,7 +20,7 @@ import { SIZES } from '../content/sizes.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
 import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction, hitMoment, previewable, strikeAlone } from '../hitchoices.js';
-import { ARENA_RADIUS, ask, asideHero, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, notAsked, riderOf, rollDice, rolledOf, rollFor, RuleError, RUN, setAside as absentFor, spellStats, steering, tagged, tellDM, together, up } from './shared.js';
+import { ARENA_RADIUS, ask, asideHero, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, notAsked, Pause, riderOf, rollDice, rolledOf, rollFor, RuleError, RUN, setAside as absentFor, spellStats, steering, tagged, tellDM, together, up } from './shared.js';
 import { bottomHolds, STRANDED, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, pushStopped, pullFeet, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp, restedBySpell } from './rolls.js';
 import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, dropHeld, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
@@ -1473,6 +1473,14 @@ function rollAlone(s, lurk, from, t, atk) {
   return { ...m, close, hidden: d.adv.length || d.dis.length ? { ...d, by: by.length ? by : lurk } : null };
 }
 
+// A choice asked at a creature's attack roll (#2338) also says whom the roll is at and whether it hits as it stands, so the card can (view-events.js sends both only where the party knows of the target).
+// `hits(d20)` is the attack's own test of the d20 the question names; what answers a hit (Shield, Mirror Image) comes after.
+function aimed(t, hits, run) {
+  try { return run(); } catch (err) {
+    if (err instanceof Pause && err.ask.trigger === 'reroll' && Number.isInteger(err.ask.rolled) && !t.object) Object.assign(err.ask, { target: t.id, hit: hits(err.ask.rolled) });
+    throw err;
+  }
+}
 // The d20 part of an attack: roll, compare with Armor Class, record it. Returns { hit, crit, mode }.
 // `forgo`: the attacker gives up any Advantage on this roll (Brutal Strike).
 // `keepHidden`: the attack does not end its hiding yet (Stealth Attack; resolveAttack decides).
@@ -1541,7 +1549,7 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   // Heroic Inspiration (#1312): any attack roll may be rolled again, at once, before a die is added (Bardic Inspiration) and before the target reacts. The new d20 stands.
   if (!miss) {      // (Heroic Inspiration, Stroke of Luck, Seeking Spell: rolls.js says which of them the creature has)
     const passes = (n) => n !== 1 && (n === 20 || (!atk.spell && !!e.critOn && n >= e.critOn) || n + bonus >= ac);
-    const h = inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: !hit, luck, spell: !!atk.spell, passes });
+    const h = aimed(t, passes, () => inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: !hit, luck, spell: !!atk.spell, passes }));
     if (h) {
       [r1, r2] = h.r; nat = pick(); rerolled = true;
       critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
@@ -1549,7 +1557,7 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
     }
   }
   // A die that may turn a miss into a hit (Bardic Inspiration, Peerless Skill); never a natural 1.
-  const lift = !hit && !miss && nat !== 1 ? rescue(s, e, 'attack.roll', ac - (nat + bonus), ev, undefined, { rolled: nat, total: nat + bonus }) : null;      // (the roll's own numbers, for the question a die set to `ask` puts: docs/specs/prompts.md, stage P1)
+  const lift = !hit && !miss && nat !== 1 ? aimed(t, () => false, () => rescue(s, e, 'attack.roll', ac - (nat + bonus), ev, undefined, { rolled: nat, total: nat + bonus })) : null;      // (the roll's own numbers, for the question a die set to `ask` puts: docs/specs/prompts.md, stage P1)
   if (lift?.success) hit = true;
   const lifted = lift?.add ?? 0;
   // Mirror Image (#1336): a hit on a creature with duplicates may land on one of them instead. It is settled before the target reacts: Shield answers a hit on the creature, and this is not one.

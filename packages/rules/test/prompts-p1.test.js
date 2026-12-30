@@ -71,7 +71,7 @@ test("a failed save asks its player once, with what the creature has; the answer
   // The asked player is sent the roll, its total, that it failed and the options by name; another player only that the table waits.
   const mine = viewPrompt(s, PAT);
   assert.deepEqual(Object.keys(mine).sort(), ["failed", "n", "options", "reactor", "roll", "rolled", "total", "trigger"]);
-  assert.deepEqual(viewPrompt(s, SAM), { waiting: true });
+  assert.deepEqual(viewPrompt(s, SAM), { waiting: true, who: "hero" });
   // Refused: someone else's answer, an option the card does not have, a stale number.
   no(s, { type: "react", prompt: s.pending.n, take: "indomitable" }, SAM);
   no(s, { type: "react", prompt: s.pending.n, take: BARDIC_DIE }, PAT);
@@ -148,7 +148,8 @@ test("a missed attack roll: the die alone is asked without weighing it; with Her
     const q = s.pending.ask;
     assert.equal(q.roll, "attack"); assert.equal(q.failed, true); assert.deepEqual(ids(s), [BARDIC_DIE]);
     assert.ok(Number.isInteger(q.rolled) && Number.isInteger(q.total) && q.rolled !== 1, "the roll and its total, the attacker's own numbers");
-    assert.deepEqual(Object.keys(viewPrompt(s, PAT)).sort(), ["failed", "n", "options", "reactor", "roll", "rolled", "total", "trigger"]);
+    assert.deepEqual(Object.keys(viewPrompt(s, PAT)).sort(), ["failed", "hit", "n", "options", "reactor", "roll", "rolled", "target", "total", "trigger"]);      // #2338: whom it is at, and that it misses
+    assert.deepEqual([viewPrompt(s, PAT).target, viewPrompt(s, PAT).hit], [s.foe, false]);
     assert.equal(q.ac, undefined, "never the foe's Armor Class");
     const t = structuredClone(s);
     const hit = ok(answer(s, BARDIC_DIE)).events.find((x) => x.type === "attack");

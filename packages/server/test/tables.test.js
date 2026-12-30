@@ -1139,9 +1139,9 @@ test("a reaction question goes to the player asked and to the DM; other players 
   const q = pat.receiver.state.prompt;
   assert.deepEqual([q.reactor, q.trigger, q.by, q.options[0].reaction], ["rogue", "leave", m.id, "opportunity-attack"]);
   assert.ok(pat.last("update").events.some((e) => e.type === "reactionAsked"));
-  assert.deepEqual(kim.receiver.state.prompt, { waiting: true });
+  assert.deepEqual(kim.receiver.state.prompt, { waiting: true, who: "rogue" });
   const toKim = JSON.stringify(kim.raw.slice(kimRaw));
-  assert.ok(!toKim.includes("rogue") && !toKim.includes("leave") && !toKim.includes("pending"), toKim);
+  assert.ok(!toKim.replace('"who":"rogue"', "").includes("rogue") && !toKim.includes("leave") && !toKim.includes("pending"), toKim);
   assert.equal(kim.receiver.state.pending, undefined);
   // Kim may not answer for Pat; while it waits the DM's AI and turn wait too.
   kim.say({ t: "act", action: { type: "react", prompt: q.n, take: null } });
@@ -1173,7 +1173,7 @@ test("a reaction question goes to the player asked and to the DM; other players 
   dm.say({ t: "redo" });
   assert.ok(dm.receiver.state.pending, "Undo then Redo puts the question back");
   assert.deepEqual(pat.receiver.state.prompt?.reactor, "rogue", "the player asked has the question again");
-  assert.deepEqual(kim.receiver.state.prompt, { waiting: true });
+  assert.deepEqual(kim.receiver.state.prompt, { waiting: true, who: "rogue" });
   sameView(kim);
   const toKim3 = JSON.stringify(kim.raw.slice(kimAt2).flatMap((m) => m.events ?? []));
   assert.ok(!toKim3.includes("rogue") && !toKim3.includes(st().entities.rogue.name) && !toKim3.includes("reactionAsked") && !toKim3.includes("leave"), toKim3);

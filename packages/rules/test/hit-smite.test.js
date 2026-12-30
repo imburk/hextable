@@ -404,7 +404,7 @@ test("what each person is sent: the question to its player and the DM only, the 
   assert.equal(p.attack, "Longsword");
   assert.deepEqual(p.options.map((o) => o.kind), ["spell", "spell"]);
   assert.ok(p.options.every((o) => !("ac" in o)), "no Armor Class in it");
-  assert.deepEqual(viewPrompt(s, KIM), { waiting: true });
+  assert.deepEqual(viewPrompt(s, KIM), { waiting: true, who: "hero" });
   assert.equal(viewPrompt(s, DM).trigger, "ownHit");
   const told = (who) => viewEvents(r.events, s, who).filter((e) => e.type === "reactionAsked");
   assert.equal(told(PAT).length, 1);

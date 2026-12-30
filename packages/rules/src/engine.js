@@ -100,7 +100,8 @@ const handlers = buildHandlers([movement, attacks, casting, features, characters
     } else if (a.slot !== undefined) fail('A slot is chosen only with a reaction to take.');
     else if (a.n !== undefined || a.mode !== undefined) fail('A count or a mode is chosen only with something to take.');
     delete s.pending;
-    ev.push({ type: 'reactionAnswered', id: t.id, n: p.n, take: answer.take, by: a.lapse ? 'clock' : ctx.role === 'dm' ? 'dm' : 'player' });
+    // `trigger` on a lapse (#2338): the line that says the time ran out says whether a roll was let stand, and the player asked may be told after the question has gone.
+    ev.push({ type: 'reactionAnswered', id: t.id, n: p.n, take: answer.take, by: a.lapse ? 'clock' : ctx.role === 'dm' ? 'dm' : 'player', ...(a.lapse ? { trigger: p.ask.trigger } : {}) });
     resume(s, p, answer, ctx, ev);
   },
   // Outside dice (docs/specs/outside-dice.md, Decision 4): the answer to a dice question (`pending.ask.kind === 'dice'`), from the roller's controller or the DM.
@@ -453,7 +454,9 @@ function applyInner(s, action, ctx) {
       // keeps the action, the answers given so far and the question. Only the player asked and
       // the DM are told (view.js).
       thaw(s, snap);
-      if (err.ask.kind === 'dice') { ev = askDice(s, err); setRun(null); return safe(() => record(s, ev)); }
+      // A clock's answer that led straight to the next question, of either kind, is still said (#2338): the game went back, but the time did run out.
+      const ranOut = ev.filter((x) => x.type === 'reactionAnswered' && x.by === 'clock');
+      if (err.ask.kind === 'dice') { ev = [...ranOut, ...askDice(s, err)]; setRun(null); return safe(() => record(s, ev)); }
       const t = s.entities[err.ask.reactor];
       // Two counters (#878): `asked` numbers only the questions put to a player, the only ones a player is ever sent a number of, so a question
       // put to the DM alone (Legendary Resistance, or any creature with no player controller) cannot be counted by one. Those take
@@ -463,7 +466,7 @@ function applyInner(s, action, ctx) {
       if (to) n = s.asked = (s.asked ?? 0) + 1;
       else n = -(s.askedDM = (s.askedDM ?? 0) + 1);
       s.pending = { n, action: structuredClone(RUN.action), ctx: { ...RUN.ctx }, answers: structuredClone(RUN.answers), ask: structuredClone(err.ask) };
-      ev = [{ type: 'reactionAsked', id: t.id, n, to, ask: structuredClone(err.ask) }];
+      ev = [...ranOut, { type: 'reactionAsked', id: t.id, n, to, ask: structuredClone(err.ask) }];
       setRun(null);
       return safe(() => record(s, ev));
     }

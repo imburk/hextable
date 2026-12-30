@@ -106,7 +106,7 @@ export const handlers = {
     if (ctx.role !== 'dm') {
       (e.kind === 'pc' && !e.owner) || fail(`${e.name} is already taken.`);
       a.user === ctx.userId || fail('You can only claim a character for yourself.');
-      !Object.values(s.entities).some((o) => o.owner === ctx.userId) || fail('You already have a character.');
+      s.settings.moreHeroes === 'on' || !Object.values(s.entities).some((o) => o.owner === ctx.userId) || fail('You already have a character.');       // the table rule `moreHeroes` (#2340)
     }
     // A companion has no player of its own: it goes with its master's (docs/specs/companions.md, Decision 1).
     !e.bond || fail(`${e.name} goes with ${s.entities[e.bond.to]?.name ?? 'its master'}'s player.`);
@@ -685,7 +685,9 @@ export const SETTINGS = { sight: SIGHT_RULES,
   outsideDice: ['off', 'players', 'everyone'], outsideWait: [60, 30, 120, 0], outsideLapse: ['game', 'dm'], outsideCheck: ['none', 'dm'],
   // The clock for a question put to a player (docs/specs/prompts.md, Q5; stage P3): how many seconds a reaction or a choice after a roll waits at a table on a server before it lapses (0: never).
   // The rules have no clock: the table server reads this and sends `react` with `lapse`. A question for dice has its own wait (`outsideWait`).
-  askWait: [60, 30, 120, 0] };
+  askWait: [60, 30, 120, 0],
+  // May a player claim a hero nobody plays while they have one (#2340)? Off (the first, and the default when absent): one hero each by their own claim. The DM's `claim` is held to neither. Words in SETTING_TEXT.
+  moreHeroes: ['off', 'on'] };
 // What the square-map settings and the stepping-away rules mean, in words a DM reads beside the choice.
 export const SETTING_TEXT = {
   // The words of Decision 8 (docs/specs/outside-dice.md): what the DM accepts by allowing outside dice, said beside the choice.
@@ -699,6 +701,10 @@ export const SETTING_TEXT = {
     30: 'A question for dice waits 30 seconds, then lapses.',
     120: 'A question for dice waits 120 seconds, then lapses.',
     0: 'A question for dice never lapses: you answer for a player who does not.',
+  },
+  moreHeroes: {
+    off: 'A player who has a hero cannot take another; you can still give them one (the default).',
+    on: 'A player may take another hero nobody plays, from the menu. A hero someone plays stays theirs.',
   },
   askWait: {
     60: 'A question to a player (a reaction, a choice after a roll) waits 60 seconds at a table on a server; then nothing is used and the roll stands (the default). Solo play has no time limit.',

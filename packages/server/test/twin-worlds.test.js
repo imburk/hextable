@@ -8302,3 +8302,61 @@ const unseenRoller = (how) => {
 };
 test("the question at a roll (twin): an unseen creature set to ask about its own failed save asks nobody, and Pat is asked the same about the fighter's", () => { unseenRoller("ask"); });
 test("the question at a roll (twin): the same with the unseen creature at the DM's defaults", () => { unseenRoller("default"); });
+
+// ---- who is choosing (#2338): the others' waiting notice names a player's creature. A creature of the DM's that the party does not know of, asking the DM, is as if nothing were asked ----
+test("who is choosing (twin): a creature the party does not know of, asking the DM, makes no waiting notice and names nobody", () => {
+  let asked = 0;
+  const ghost = { name: "Ghost", class: "fighter", level: 9, subclass: "champion", abilities: { str: 16, dex: 14, con: 14, int: 10, wis: 8, cha: 8 }, skills: ["athletics", "perception"],
+    choices: { "fighting-style": "defense", "additional-fighting-style": "archery" }, armour: "chain-mail", weapons: ["longsword"] };
+  twin({
+    setup(w) {
+      w.state.entities.fighter.owner = w.ids.Pat;
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      w.must({ type: "setSheet", sheet: ghost });
+      Object.assign(byName(w, "Ghost"), { side: "foe", hidden: true });
+      w.must({ type: "inspire", actor: byName(w, "Ghost").id, on: true });
+    },
+    steps: [
+      { by: "dm", act: (w) => ({ type: "save", who: [byName(w, "Ghost").id], ability: "wis", dc: 30 }) },
+      (w) => {
+        assert.ok(unknown(w.state, byName(w, "Ghost")), "the party does not know of it");
+        if (w.variant !== "hidden") return assert.equal(w.state.pending, undefined, "nobody is asked in the other world");
+        assert.equal(w.state.pending?.ask.reactor, byName(w, "Ghost").id, "the DM is asked about the unseen creature's die");
+        asked++;
+      },
+      { by: "dm", act: (w) => ({ type: "react", prompt: w.state.pending?.n ?? 0, take: null }), allowError: true },
+      (w) => { assert.equal(w.state.pending, undefined); w.state.rng = 4242; },
+      { by: "Pat", act: { type: "check", actor: "fighter", skill: "perception" }, allowError: true },
+    ],
+  }, (w) => w.must({ type: "reactions", actor: byName(w, "Ghost").id, set: { "heroic-inspiration": "ask" } }));
+  assert.equal(asked, 1);
+});
+
+// The attack's card says whether the roll hits (#2338) only with a target the party knows of: at one it does not know of, a hit and a miss are the same question to its player.
+test("who is choosing (twin): at a target the party does not know of, the attack's card says neither whom nor whether it hits", () => {
+  let asked = 0;
+  twin({
+    setup(w) {
+      w.state.entities.fighter.owner = w.ids.Pat;
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      const foe = Object.values(w.state.entities).find((e) => e.side === "foe");
+      Object.assign(foe, { hidden: true, ac: 1, hp: 500, maxHp: 500 });
+      w.must({ type: "place", actor: foe.id, to: { q: w.state.entities.fighter.pos.q + 1, r: w.state.entities.fighter.pos.r } });
+      w.foe = foe.id;
+      w.must({ type: "startEncounter", center: w.state.entities.fighter.pos, radius: 8 });
+      for (let i = 0; i < 30 && w.state.encounter.order[w.state.encounter.turn].id !== "fighter"; i++) w.must({ type: "endTurn", actor: w.state.encounter.order[w.state.encounter.turn].id });
+      w.state.entities[foe.id].hidden = true;      // (a fight's start shows who is in it)
+      w.must({ type: "inspire", actor: "fighter", on: true });
+    },
+    steps: [
+      { by: "dm", act: (w) => ({ type: "attack", actor: "fighter", target: w.foe, attack: "longsword" }) },
+      (w) => {
+        assert.equal(w.state.pending?.ask.reactor, "fighter", "Pat is asked about the roll");
+        assert.ok(unknown(w.state, w.state.entities[w.foe]));
+        assert.equal(w.state.pending.ask.hit, w.variant !== "hidden", "one world's roll hits and the other's misses");
+        asked++;
+      },
+    ],
+  }, (w) => { w.state.entities[w.foe].ac = 40; });
+  assert.equal(asked, 2);
+});

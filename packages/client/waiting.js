@@ -54,7 +54,8 @@ export const QUESTION_ENGINE = 'The table is waiting for a reaction to be answer
 export function questionWords(S, dm) {
   if (dm) return S?.pending ? 'A question is waiting: answer it first.' : '';
   const q = S?.prompt;
-  return !q ? '' : q.waiting ? 'The table is waiting for another player to answer a question.' : 'A question is waiting: answer it first.';
+  const who = S?.entities?.[q?.who]?.name;      // #2338: named where the view sent `who`
+  return !q ? '' : q.waiting ? (who ? `The table is waiting for ${who} to choose.` : 'The table is waiting for another player to answer a question.') : 'A question is waiting: answer it first.';
 }
 
 // The note over the die while beats play and the player's controls skip instead of acting (`pace: wait`). `who` is the turn the last beat started.

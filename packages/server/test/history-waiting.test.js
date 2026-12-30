@@ -67,7 +67,7 @@ test("the DM's Undo with the second question waiting goes back past both, and no
   const asking = s.entities[s.pending.ask.reactor].owner, asker = w.byUser[asking], others = [pat, sam, lee].filter((c) => c !== asker);
   for (const c of [dm, pat, sam, lee]) c.say({ t: "sync" });
   assert.ok(stateOf(asker).prompt && !stateOf(asker).prompt.waiting, "the asked player is sent the question");
-  for (const c of others) assert.deepEqual(stateOf(c).prompt, { waiting: true }, "the others are told only that the table waits");
+  for (const c of others) assert.deepEqual(stateOf(c).prompt, { waiting: true, who: "wizard" }, "the others are told only that the table waits");
   assert.ok(stateOf(dm).pending);
 
   const n = dm.raw.length;

@@ -169,7 +169,7 @@ test("the asked player is sent the roll in the question; another player only tha
   ok(s, hit(Object.keys(s.entities).find((k) => k !== "hero")), P);
   const q = viewPrompt(s, P);
   assert.equal(q.trigger, "reroll"); assert.equal(q.roll, "attack"); assert.equal(typeof q.rolled, "number"); assert.equal(typeof q.total, "number");
-  assert.deepEqual(viewPrompt(s, { role: "player", userId: "u2" }), { waiting: true });
+  assert.deepEqual(viewPrompt(s, { role: "player", userId: "u2" }), { waiting: true, who: "hero" });
 });
 
 // ---- ability checks (#1312): `abilityCheck` takes `{ ev, dc }` from a caller that judges the total by a DC. The callers (engine/features.js, movement.js) are outside the issue's file list: see DEBT T170 ----
