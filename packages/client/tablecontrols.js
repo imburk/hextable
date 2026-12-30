@@ -121,7 +121,11 @@ const steppingRule = (key) => (settings) => {
   return { value: v, text: SETTING_TEXT[key][v] };
 };
 export const awayRule = steppingRule('away'), breaksRule = steppingRule('breaks');
-const STEPPING = [{ key: 'away', id: 'dm-away', ask: AWAY_ASK, names: WAY_WORDS, read: awayRule }, { key: 'breaks', id: 'dm-breaks', ask: BREAKS_ASK, names: BREAKS_NAMES, read: breaksRule }];
+// The table rule `moreHeroes` (engine/dm.js SETTINGS; #2340): may a player take a second hero by their own claim. Off unless the state says otherwise.
+export const MORE_HEROES_ASK = 'Players may play more than one hero';
+export const MORE_HEROES_NAMES = { off: 'No: one hero each', on: 'Yes: they may take another nobody plays' };
+export const moreHeroesRule = steppingRule('moreHeroes');
+const STEPPING = [{ key: 'away', id: 'dm-away', ask: AWAY_ASK, names: WAY_WORDS, read: awayRule }, { key: 'breaks', id: 'dm-breaks', ask: BREAKS_ASK, names: BREAKS_NAMES, read: breaksRule }, { key: 'moreHeroes', id: 'dm-more-heroes', ask: MORE_HEROES_ASK, names: MORE_HEROES_NAMES, read: moreHeroesRule }];
 
 // Turning on 'Spells and attacks' ('all') asks first (#649); turning it off, or choosing the other values, does not. Plain words on what changes in play.
 export const STRIKE_FIRST_WARNING = 'From now on, an attack, a hostile spell or a monster\'s action at the other side lands first, before anyone rolls Initiative, whether you or a player makes it. This is a table rule that is not in the SRD, and it changes who gets the first blow in every fight.';
@@ -188,6 +192,7 @@ export const SETTING_WORDS = {
   takeaway: { label: 'what a character leaves with', value: (v) => lower(TAKEAWAY_NAMES[v] ?? v) },
   away: { label: 'what a hero set aside does', value: (v) => lower(WAY_WORDS[v] ?? v) },
   breaks: { label: 'stepping away for players', value: (v) => lower(BREAKS_NAMES[v] ?? v) },
+  moreHeroes: { label: 'more than one hero to a player', value: (v) => (v === 'on' ? 'allowed' : 'not allowed') },
   ...Object.fromEntries(OUTSIDE_RULES.map((r) => [r.key, { label: lower(r.ask), value: (v) => lower(r.names[v] ?? v) }])),
   ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, { label: lower(r.ask), value: (v) => lower(r.names[v] ?? v) }])),
   askWait: { label: lower(ASK_WAIT_ASK), value: (v) => lower(ASK_WAIT_NAMES[v] ?? v) },
@@ -235,7 +240,7 @@ export function ownMapKept(w) {       // under Make a map, on leaving the worksh
 // `ownMap` reads the workshop's map (transport.js `workshopMap`; handed in, as a pop-out imports this file and no transport) and `ownKey` is the storage key it is read from.
 export function initTableControls({ act, getState, isDM, toast, busy = () => false, onStill = (cb) => cb(), isSolo = () => false, ownMap = () => null, ownKey = null }) {
   // Where each setting's control is, for the held value and the note under it (#2012).
-  const CONTROL = { pace: 'dm-pace', conclusion: 'dm-conclusion', xpShare: 'dm-xpshare', strikeFirst: 'dm-strike-first', weaponsInHand: 'dm-hands', loadBesideShield: 'dm-load', askWait: 'dm-ask-wait', away: 'dm-away', breaks: 'dm-breaks',
+  const CONTROL = { pace: 'dm-pace', conclusion: 'dm-conclusion', xpShare: 'dm-xpshare', strikeFirst: 'dm-strike-first', weaponsInHand: 'dm-hands', loadBesideShield: 'dm-load', askWait: 'dm-ask-wait', away: 'dm-away', breaks: 'dm-breaks', moreHeroes: 'dm-more-heroes',
     scoreReroll: 'dm-score-reroll', scoreRerollBelow: 'dm-score-below', scoreRerollResult: 'dm-score-result', hpMethod: 'dm-hp-method', hpRollLow: 'dm-hp-low', ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, `dm-${r.key}`])), ...Object.fromEntries(OUTSIDE_RULES.map((r) => [r.key, r.id])), ...APP_CONTROL };
   const note = (key, on) => {
     const el = $(CONTROL[key]); if (!el) return;
@@ -349,7 +354,7 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
     <p class="note" id="dm-load-text"></p>`);
   $('dm-load').onchange = (ev) => { if (!isDM()) { $('dm-load').value = loadRule(getState()?.settings).value; return; } setting('loadBesideShield', ev.target.value); };
 
-  // Stepping away (#2275): under the hands rules, what a hero set aside does and whether a player may ask for it.
+  // Stepping away (#2275): under the hands rules, what a hero set aside does and whether a player may ask for it; then whether a player may play more than one hero (#2340).
   $('dm-load-text').insertAdjacentHTML('afterend', STEPPING.map((r) => `<label class="assign stacked">${esc(r.ask)} <select id="${r.id}" style="min-height:44px">${SETTINGS[r.key].map((v) => `<option value="${esc(v)}">${esc(r.names[v] ?? v)}</option>`).join('')}</select></label>
     <p class="note" id="${r.id}-text"></p>`).join(''));
   for (const r of STEPPING) $(r.id).onchange = (ev) => { if (!isDM()) { $(r.id).value = r.read(getState()?.settings).value; return; } setting(r.key, ev.target.value); };

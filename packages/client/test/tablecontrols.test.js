@@ -209,3 +209,20 @@ test('#2275: away and breaks are chosen in the Turns list\u2019s words, sent as 
   assert.equal(settingChangeWords({}, { away: 'hold' }), 'The DM set what a hero set aside does: turns held');
   assert.equal(settingChangeWords({ breaks: 'on' }, { breaks: 'ask' }), 'The DM set stepping away for players: they ask the DM first');
 });
+
+// ---- #2340: players may play more than one hero ----
+const { moreHeroesRule, MORE_HEROES_NAMES } = await import(pathToFileURL(join(tmp, 'tablecontrols.js')));
+
+test('#2340: moreHeroes is off by default, chosen under Table rules, sent as a setting, and told to the table', () => {
+  const $ = fakePage();
+  const sent = []; let state = { settings: {} };
+  const tc = initTableControls({ act: (a) => sent.push(a), getState: () => state, isDM: () => true, toast() {} });
+  tc.sync(state);
+  assert.equal($('dm-more-heroes').value, 'off');
+  assert.equal($('dm-more-heroes-text').textContent, RULES.SETTING_TEXT.moreHeroes.off);
+  assert.deepEqual(Object.keys(MORE_HEROES_NAMES), RULES.SETTINGS.moreHeroes);
+  $('dm-more-heroes').onchange({ target: { value: 'on' } });
+  assert.deepEqual(sent, [{ type: 'setting', key: 'moreHeroes', value: 'on' }]);
+  assert.equal(moreHeroesRule({ moreHeroes: 'nonsense' }).value, 'off');
+  assert.equal(settingChangeWords({}, { moreHeroes: 'on' }), 'The DM set more than one hero to a player: allowed');
+});

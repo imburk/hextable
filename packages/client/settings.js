@@ -27,6 +27,7 @@ export function rulesLines(settings = {}) {
     `Dice: ${(settings.diceThrow ?? 'auto') === 'throw' ? 'thrown by whoever acts' : 'rolled as soon as someone acts'}.`,
     `Sight: ${SIGHT[settings.sight ?? 'rooms'] ?? settings.sight}.`,
     ...(OUTSIDE[settings.outsideDice] ? [OUTSIDE[settings.outsideDice]] : []),       // outside dice: said only where it is on
+    ...(settings.moreHeroes === 'on' ? ['Players may play more than one hero: take another from the menu.'] : []),
     `Questions to a player (reactions, choices after a roll), at a table on a server: ${settings.askWait === 0 ? 'no time limit' : `${settings.askWait ?? 60} seconds, then nothing is used`}.`,
     `Nights outdoors, on maps that follow the hour: ${settings.night === 'moon' ? 'dim, by the moon' : 'dark'}.`,
     `An unseen creature's turn: ${(settings.unseenTurns ?? 'say') === 'quiet' ? 'nothing is said' : 'the table says something moves unseen'}.`,
