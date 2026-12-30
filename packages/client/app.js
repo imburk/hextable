@@ -93,6 +93,7 @@ import { levelInView } from './objectstate.js';       // #2248
 import { foeFigure, pastWayWords, otherStorey, wayStep, STEP_CLOSER_WORDS, PAST_FAR_WORDS } from './tilepick.js';       // #2009, #2103, #2108
 import { crosses, distToSegment, objectHexes, objectSegment } from './shared/walls.js';       // #2103
 import { initHandouts } from './handouts.js';
+import { initDmNotes } from './dmnotes.js';
 import { askedToHaggle, boughtWords, dmShop, echoesOf, initShop, jointWords, quotedWords, shopWords, soldWords, tookWords } from './shop.js';
 import { initShopsDM } from './shops-dm.js';
 import { initMarkets } from './markets.js';
@@ -2719,7 +2720,7 @@ function refresh() {
   TC.sync(S);
   if (isDM()) renderDM();
   TD.sync(); TD.waiting(); LG.sync();
-  HO.refresh(); SHOP.refresh(); SHOPS.sync(); syncSay();
+  HO.refresh(); DMN.refresh(); SHOP.refresh(); SHOPS.sync(); syncSay();
   ADV.sync(S); MILL.sync(); MP?.sync(); MODELS.sync(S);
   renderWaiting(); renderPick();
   SC.refresh();
@@ -4406,6 +4407,7 @@ const PK = initPacks({ transport: () => T, isDM, toast, world: () => (isDM() ? S
 const HB = initHomebrew({ transport: () => T, isDM, packs: PK, item: itemForm, monster: monsterForm, feat: featForm, object: objectForm });      // the builders: spell (homebrew.js), magic item (homebrewitem.js), monster, feat, map object
 const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), show: (at) => { showPlace(at, null); $('adv-chip').hidden = true; }, place: (id) => { select(id); closeDM(); armPlace(); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
+const DMN = initDmNotes({ mount: $('dm-notes'), state: () => S, isDM, act, busy: () => skippedBy() });      // the DM's own notebook (#2333)
 const SHOP = initShop({ act, state: () => S, me: () => T?.you?.userId, isPlayer: () => !!T && !isDM(), isDM: () => !!T && isDM(), toast: (m) => toast(m), name: (id) => name(id), selected: () => selId, foldMenu: () => foldMenu(), busy: () => skippedBy(), assetUrl: (id) => Promise.resolve(T.assets.url(id)), pan: (area) => showArea(area) });      // the storefront (#2120)
 const MK = initMarkets({ twoTap });      // My markets, on the start page (#2134)
 const SHOPS = initShopsDM({ mine: MK, mount: $('dm-shops'), act, state: () => S, isDM: () => !!T && isDM(), players: () => (T?.lobby?.members ?? []).filter((m) => m.role === 'player').map((m) => ({ id: m.id, name: m.name })), open: (id) => SHOP.open(id) });      // the DM's shop controls (#2123)

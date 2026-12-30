@@ -379,7 +379,7 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     // Put the state back as it was at a pin, as one undoable step. Kept from now, not from the pin:
     // the dice stream (`rng`, so the same choices do not roll the same results), the id counter
     // (`seq`, so a fight fought again has a new id), the timeline (the record keeps what happened,
-    // the lost fight too) and who holds which character (as undo never changes it).
+    // the lost fight too), the DM's notebook and who holds which character (as undo never changes it).
     rewind(state, kind, ref) {
       const p = pins[kind];
       if (!p) return null;
@@ -392,10 +392,11 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
       // What the history did not make is carried across, as the owners are, by the share of each card's count that it did not make (the mark `h`); the cards the history made go with the rest.
       // A history that never read the tray (null; one dumped before #1607) carries nothing.
       const left = tray === null ? [] : cardsOf(was.todo).map((c) => ({ c: structuredClone(c), o: countOf(c) - c.h })).filter((x) => x.o > 0);
-      const rng = state.rng, seq = state.seq, fights = state.fightSeq, shopSeq = state.shopSeq, aliases = state.shopAlias;
+      const rng = state.rng, seq = state.seq, fights = state.fightSeq, shopSeq = state.shopSeq, aliases = state.shopAlias, notebook = state.notebook;
       for (const k of Object.keys(state)) delete state[k];
       for (const [k, v] of Object.entries(tree)) state[k] = k === 'timeline' ? tl : v;
       state.rng = rng;
+      if (notebook) state.notebook = notebook; else delete state.notebook;      // the DM's own notes are no part of the fight or the day gone back over
       if (Number.isInteger(seq)) state.seq = Math.max(seq, state.seq ?? 0);
       if (Number.isInteger(shopSeq)) state.shopSeq = Math.max(shopSeq, state.shopSeq ?? 0);                      // a shop opened again has a new id
       if (Array.isArray(aliases) && aliases.length > (state.shopAlias?.length ?? 0)) state.shopAlias = [...aliases];      // a number given never comes to mean another shop
@@ -634,6 +635,8 @@ function describeStepOf(action, events, before, after) {
     case 'showHandout': label = 'A handout was shown'; break;
     case 'hideHandout': label = 'A handout was taken back'; break;
     case 'removeHandout': label = 'A handout was removed'; break;
+    // The DM's notebook (handouts.js): the DM's alone, and it makes no event, so players are told nothing of the step.
+    case 'notebook': label = { label: `A note of yours was ${a.op === 'add' ? 'written' : a.op === 'delete' ? 'deleted' : 'changed'}`, shown: null }; break;
     case 'todoDone': label = { label: a.all === true ? 'Every to-do card was done' : 'A to-do card was done', shown: null }; break;     // the DM's alone (todo.js)
     // Shops (docs/specs/shops.md, Decision 9). The DM's steps are the DM's: players are told nothing of them, and no label shown to a
     // player names a shop, a line or a price (a player the shop is not shown to hears the step too; the gear and coins events say what

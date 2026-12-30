@@ -409,6 +409,13 @@ export function formFrom(state, copy, kept) {
   return { values, from: `Filled in from the module this table started from, ${mod.title} (edition ${mod.version}).` };
 }
 
+// The private notes field starts from the DM's own notes ("My notes", state.notebook) when it would otherwise be blank: each note's
+// title and words, cut at what the field holds. -> { text, cut } or null where there are none.
+export function notesFromNotebook(state, max = 2000) {
+  const all = longText((state?.notebook ?? []).map((n) => [n.title, n.text].filter(Boolean).join('\n')).join('\n\n'));
+  return all ? { text: all.slice(0, max), cut: all.length > max } : null;
+}
+
 // ---------- the page ----------
 // A table picture's bytes. The page's rules (connect-src) let no script fetch a blob: address, so the picture is drawn and saved
 // again in its own kind (WebP when that would be over a module's 5 MB for a picture).
@@ -452,6 +459,7 @@ const FORM = `
     <label style="${FIELD}">Written by <input name="by" maxlength="60" autocomplete="off" style="${INPUT}"></label>
     <label style="${FIELD}">What it is about <input name="blurb" maxlength="500" autocomplete="off" style="${INPUT}"></label>
     <label style="${FIELD}">To read aloud at the start <textarea name="readAloud" maxlength="2000" rows="3" style="${INPUT}"></textarea></label>
+    <p id="savemod-notesfrom" class="note" hidden></p>
     <label style="${FIELD}">Your notes (only the DM sees them) <textarea name="notes" maxlength="2000" rows="3" style="${INPUT}"></textarea></label>
     <div id="savemod-said" role="status"></div>
     <div class="row"><button type="button" id="savemod-close" class="quiet" style="min-height:44px">Cancel</button><button type="submit" id="savemod-go" class="go" style="min-height:44px">Save the file</button></div>
@@ -495,6 +503,13 @@ export async function openSaveModule(ctx) {
     const from = box.querySelector('#savemod-from');
     from.textContent = before.from;
     from.hidden = false;
+  }
+  const mine = form.elements.notes.value.trim() ? null : notesFromNotebook(ctx.state());
+  if (mine) {
+    form.elements.notes.value = mine.text;
+    const line = box.querySelector('#savemod-notesfrom');
+    line.textContent = mine.cut ? 'Your notes below start from My notes, cut off where the field is full. They go into the file.' : 'Your notes below start from My notes. They go into the file.';
+    line.hidden = false;
   }
   const meta = () => Object.fromEntries(FIELDS.map((k) => [k, form.elements[k].value]));
   // What goes in and what stays out, of this table as it stands: said before anything is saved. Pictures are only read at the save.

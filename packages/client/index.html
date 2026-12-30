@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="./style.css">
 <link rel="stylesheet" href="./quickentry.css">
 <link rel="stylesheet" href="./handouts.css">
+<link rel="stylesheet" href="./dmnotes.css">
 <link rel="stylesheet" href="./packmanager.css">
 <link rel="stylesheet" href="./scenes.css">
 <link rel="stylesheet" href="./newversion.css">
@@ -241,6 +242,7 @@
     <li><button type="button" class="menu-row" data-sec="map"><span class="mr-name">Map, sight and light</span><span class="mr-sum">Edit the map, what players are sent, light, places</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
     <li><button type="button" class="menu-row" data-sec="rules"><span class="mr-name">Table rules</span><span class="mr-sum">Dice, rewards, cover, distance, when a fight starts</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
     <li><button type="button" class="menu-row" data-sec="time"><span class="mr-name">Party and time</span><span class="mr-sum">Marching order, the world clock, the chronicle</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
+    <li><button type="button" class="menu-row" data-sec="notes"><span class="mr-name">My notes</span><span class="mr-sum">Notes to yourself; players never see them</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
     <li><button type="button" class="menu-row" data-sec="scenes"><span class="mr-name">Scenes and handouts</span><span class="mr-sum">Scenes with no map, what you show the players, shops and loot, an adventure module's notes</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
     <li><button type="button" class="menu-row" data-sec="file"><span class="mr-name">Table file</span><span class="mr-sum">Export, packs, leaving, a new world</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
     <li><button type="button" class="menu-row" data-sec="all"><span class="mr-name">All tools on one page</span><span class="mr-sum">Every screen above, one under the other</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
@@ -342,6 +344,9 @@
     <form id="dm-chron" class="row"><input id="chron-title" placeholder="What happened?" maxlength="80" autocomplete="off"><button type="submit">Add</button></form>
     <ol id="chron-list"></ol>
   </section>
+  </div>
+  <div class="sec-screen" id="dm-sec-notes" data-sec="notes" data-title="My notes" hidden>
+  <section id="dm-notes"></section>
   </div>
   <div class="sec-screen" id="dm-sec-scenes" data-sec="scenes" data-title="Scenes and handouts" hidden>
   <section id="dm-adventure" class="ap" hidden></section>

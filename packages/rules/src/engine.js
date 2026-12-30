@@ -317,10 +317,11 @@ function dispatch(s, action, ctx, ev) {
   if (type === 'move' && s.map?.holding) fail(NO_WALK);
   // While an action waits for a reaction, nothing that could change how it comes out may happen.
   // A question for dice (outside dice, Decision 4) says so only where it is put to a player's creature: one put to the DM about a creature of the DM's is refused in the words of any waiting question.
-  if (s.pending?.ask?.kind === 'dice' && !WHILE_WAITING.has(action.type) && ownerOf(s, s.entities[s.pending.ask.roller])) fail('The table is waiting for dice to be rolled.');
-  if (s.pending && !WHILE_WAITING.has(action.type)) fail('The table is waiting for a reaction to be answered.');
+  const notes = action?.type === 'notebook';      // the DM's own notes (handouts.js) change nothing a question or a window turns on, so they are written while one waits
+  if (s.pending?.ask?.kind === 'dice' && !notes && !WHILE_WAITING.has(action.type) && ownerOf(s, s.entities[s.pending.ask.roller])) fail('The table is waiting for dice to be rolled.');
+  if (s.pending && !notes && !WHILE_WAITING.has(action.type)) fail('The table is waiting for a reaction to be answered.');
   // Between turns, while a legendary creature may act (engine/legendary.js): nobody has a turn, and only BETWEEN_OK may be done.
-  if (s.encounter?.between && !BETWEEN_OK.has(action.type)) fail(BETWEEN_REFUSAL);
+  if (s.encounter?.between && !notes && !BETWEEN_OK.has(action.type)) fail(BETWEEN_REFUSAL);
   h(s, action, ctx, ev);
 }
 
