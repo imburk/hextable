@@ -807,7 +807,8 @@ export function buildRock(b, G, map, rock) {
       if (l === 'clip') t = true;
       else { const [sx, sz] = sideAt(b.shape, l), next = cellCol(G.fromWorld(w.x + sx * 1.8, w.z + sz * 1.8)); t = lv.tiles[next] ?? (open.has(next) || null); }
       if (!t) continue;
-      const p = poly.pts[i], q = poly.pts[(i + 1) % poly.pts.length], lo = (t === true ? Math.min(y0, top) : Math.min(y0, top, surfY(lv.z, t))) - SLAB, hi = t === true ? top : Math.max(top, surfY(lv.z, t)), face = shade(c, 0.72 + 0.12 * jitter(h.q + i, h.r - i));
+      // #2331: the floor beside it is the tile's own height, not the level's: beside a sunk stair the face stood up to the level's height, over the creature on it.
+      const ty = t === true ? null : surfY(lv.z + (t.h ?? 0), t), p = poly.pts[i], q = poly.pts[(i + 1) % poly.pts.length], lo = (ty === null ? Math.min(y0, top) : Math.min(y0, top, ty)) - SLAB, hi = ty === null ? top : Math.max(top, ty), face = shade(c, 0.72 + 0.12 * jitter(h.q + i, h.r - i));
       b.quad([p[0], hi, p[1]], [q[0], hi, q[1]], [q[0], lo, q[1]], [p[0], lo, p[1]], face);
     }
   }

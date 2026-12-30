@@ -181,7 +181,7 @@ test('(3) placing cuts the drawing at the floor the banner names, inside a build
   assert.equal(placeCut(placeFloor(levels, 75)), 69, 'and from a height between floors, over the floor named, not over the creature');
   const app = readFileSync(join(here, '../app.js'), 'utf8');
   assert.match(app, /cut \? placeCut\(pf\) : /);
-  assert.match(app, /R\.setCeiling\(top, cut, [^\n]*stepsFor\(S\.map, S\.entities\[selId\]\?\.pos, top\)\);/);
+  assert.match(app, /R\.setCeiling\(top, cut, steps\);/);
 });
 test('(3) two levels at one height are one floor: the arrows step past it both ways, and it is named by both', async () => {
   const { placeFloor } = await import(pathToFileURL(join(tmp, 'placeaim.js')));

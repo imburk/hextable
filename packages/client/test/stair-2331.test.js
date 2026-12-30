@@ -69,3 +69,16 @@ test('#2331: the fill of a floor up to a wall stays on its own hex or the next, 
     assert.ok(near.includes(c.hex), `the fill in ${c.at} is from ${c.hex}`);
   }
 });
+
+test('#2331: beside a sunk stair the face of the rock stands no higher than its own block: up to the level\'s height it stood over the creature on the stair', () => {
+  const m = newMap({}), rect = (q0, q1, r0, r1) => Object.assign({}, ...Array.from({ length: r1 - r0 + 1 }, (_, i) => row(q0, q1, () => 0, r0 + i)));
+  const gallery = { ...rect(-3, 3, -2, 2), ...row(4, 10, (q) => -5 * (q - 3)) };
+  m.levels = [{ id: 'g', name: 'Ground', z: 0, tiles: rect(-6, 16, -6, 6) }, { id: 'u', name: 'Galleries', z: -100, tiles: gallery }, { id: 'c', name: 'Cave', z: -140, tiles: rect(11, 15, -3, 3) }];
+  m.backdrop = { land: { z: 0, kind: 'grass' } };
+  const G = gridOf(m), r = Gd.rockAround(m, -100), wells = B.wellsOf(m, { a: { id: 'a', pos: { q: 7, r: 0, z: -120 } } }, -100), b = new B.Builder();
+  B.buildRock(b, G, m, { ...r, wells, colour: (i) => Gd.rockColour(i, r.rings) });
+  const at = G.toWorld({ q: 7, r: 0 });
+  let top = -Infinity;
+  for (let i = 0; i < b.d.length; i += 10) if (Math.hypot(b.d[i] - at.x, b.d[i + 2] - at.z) < 1.05) top = Math.max(top, b.d[i + 1]);
+  assert.ok(Number.isFinite(top) && top <= B.surfY(-115) + B.MIST_H, `the rock at the step's sides reaches ${top}`);
+});
