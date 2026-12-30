@@ -2,7 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { armedTap, tagTap, tagHit, strikeWords, strikeAsked, strikePress, NO_AIM, PARTS } from '../armedtap.js';
+import { armedTap, tagTap, tagHit, strikeWords, strikeAsked, strikePress, openTap, firstHeroes, NO_AIM, PARTS } from '../armedtap.js';
+import { apply } from '../../rules/src/engine.js';
+import { newGame } from '../../rules/src/scenario.js';
+import { view } from '../../rules/src/view.js';
 import { TAP_WORDS } from '../hints.js';
 import { tagDoubt } from '../tilepick.js';
 
@@ -102,4 +105,39 @@ test('the strike button: a mouse sends at once, a finger is asked first, and a n
   assert.equal(strikeAsked(first.ask, want, next), false, 'a new turn');
   assert.equal(strikePress(first.ask, want, next, true).send, false);
   assert.equal(strikeAsked(null, want, S), false);
+});
+
+// #2339 (play test V161, finding 4): a finger's first tap on a foe says what the engine will refuse, and no button offers it.
+test('openTap leaves out what the engine refuses; a cantrip only for a wall', () => {
+  const plan = { weapon: { id: 'greatsword' }, cantrip: { id: 'fire-bolt' } };
+  assert.deepEqual(openTap(plan, () => ''), { plan, why: '' });
+  const walled = openTap(plan, () => 'There is a wall between A and B.');
+  assert.deepEqual(walled, { plan: { weapon: null, cantrip: null }, why: 'There is a wall between A and B.' });
+  assert.deepEqual(openTap(plan, (it, cantrip) => (cantrip ? 'Choose a damage type.' : '')).plan, plan);
+});
+
+test('the engine, asked on what a player was sent, refuses a strike through a wall the player has seen', () => {
+  const s = newGame(3), dm = { role: 'dm', userId: 'dm' }, ok = (r) => assert.ok(r.ok, r.error);
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: 'grass' };
+  s.settings.autoEngage = false;
+  const foe = Object.values(s.entities).find((x) => x.side !== 'party').id;
+  ok(apply(s, { type: 'place', actor: 'fighter', to: { q: 3, r: 0 } }, dm));
+  ok(apply(s, { type: 'place', actor: foe, to: { q: 4, r: 0 } }, dm));
+  s.entities[foe].hidden = false;
+  s.map.walls.push({ id: 'w-test', level: s.map.levels[0].id, kind: 'wall', a: [20, -20], b: [20, 20] });
+  ok(apply(s, { type: 'claim', entity: 'fighter', user: 'u1' }, dm));
+  const seen = view(s, { role: 'player', userId: 'u1' });
+  assert.ok(seen.entities[foe], 'the player is sent the foe');
+  const r = apply(structuredClone({ ...seen, timeline: [] }), { type: 'attack', actor: 'fighter', target: foe, attack: 'longsword' }, { role: 'player', userId: 'u1' });
+  assert.equal(r.ok, false); assert.match(r.error, /There is a wall between/);
+});
+
+// #2339 (finding 6): the first look at a map takes in the viewer's own heroes, else the party.
+test('firstHeroes: a player\'s own, else the party; the asked one leads', () => {
+  const pc = (id, q, owner) => ({ id, side: 'party', kind: 'pc', pos: { q, r: 0 }, owner });
+  const all = [pc('a', 0, 'u2'), pc('b', 9, 'u1'), pc('c', 1, 'u1'), { id: 'foe', side: 'foe', pos: { q: 2, r: 0 } }, { id: 'away', side: 'party', kind: 'pc' }];
+  assert.deepEqual(firstHeroes(all, { own: (x) => x.owner === 'u1' }), ['b', 'c']);
+  assert.deepEqual(firstHeroes(all, { own: (x) => x.owner === 'u9' }), ['a', 'c', 'b']);
+  assert.deepEqual(firstHeroes(all, { first: 'b' }), ['b', 'c', 'a']);
+  assert.deepEqual(firstHeroes([], {}), []);
 });
