@@ -1,4 +1,4 @@
-// The roller's choices after a roll (docs/specs/prompts.md, stage P4; #2327): the Bardic die on a check, Peerless Skill, and the engine's part of Tactical Mind and Dark One's Own Luck.
+// The roller's choices after a roll (docs/specs/prompts.md, stage P4; #2327): the Bardic die on a check, Tactical Mind, Peerless Skill, Dark One's Own Luck, Stroke of Luck and Seeking Spell.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply, makeEntity } from "../src/engine.js";
@@ -23,11 +23,6 @@ function field({ sheet = fighter, die = false, seed = 7 } = {}) {
   s.entities.hero = makeEntity(derive(sheet).record, { id: "hero", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 } });
   s.entities.zaa = makeEntity(derive(bard).record, { id: "zaa", kind: "npc", side: "party", pos: { q: 0, r: 1, z: 0 } });
   s.entities.hero.owner = "pat";
-  // Tactical Mind's and Dark One's Own Luck's content is still `manual` (DEBT T533): the engine's part is tested with the grants they will have put on the features.
-  const mind = s.entities.hero.feats.find((f) => f.id === "tactical-mind");
-  if (mind) mind.modifiers = [{ on: "check", op: "add", value: "1d10", onFail: true, cost: "second-wind" }];
-  const luck = s.entities.hero.feats.find((f) => f.id === "dark-ones-own-luck");
-  if (luck) luck.modifiers = ["check", "save"].map((on) => ({ on, op: "add", value: "1d10", after: true, cost: "dark-ones-own-luck" }));
   if (die) ok(apply(s, { type: "feature", actor: "zaa", feature: "bardic-inspiration", target: "hero" }, DM));
   return s;
 }
