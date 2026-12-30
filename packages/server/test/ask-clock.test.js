@@ -2,6 +2,7 @@
 // server with in-memory connections and timer functions that run only when the test says time has passed. The dice's clock is dice-clock.test.js.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ownerOf } from "../../rules/src/engine.js";
 import { timedQuestion } from "../src/diceclock.js";
 import { createTables } from "../src/tables.js";
 import { fakeTime } from "./fake-time.js";
@@ -50,7 +51,7 @@ function table(settings = {}) {
 }
 
 test("which choice has a clock: one with a player's number about a creature a player still has, where askWait is not 0", () => {
-  const q = (n, owner, askWait, ask = { reactor: "a", trigger: "reroll" }) => timedQuestion({ pending: { n, ask }, entities: { a: { id: "a", ...(owner && { owner }) } }, settings: { ...(askWait !== undefined && { askWait }), outsideWait: 0 } });
+  const q = (n, owner, askWait, ask = { reactor: "a", trigger: "reroll" }) => timedQuestion({ pending: { n, ask }, entities: { a: { id: "a", ...(owner && { owner }) } }, settings: { ...(askWait !== undefined && { askWait }), outsideWait: 0 } }, ownerOf);
   assert.deepEqual(q(4, "u1"), { n: 4, seconds: 60 });
   assert.deepEqual(q(4, "u1", 120), { n: 4, seconds: 120 }, "not the dice's wait");
   assert.equal(q(4, "u1", 0), null);

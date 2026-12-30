@@ -11,7 +11,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { createDiceClock } from "./diceclock.js";
 // What reads content for a table (the engine, the views, the history's labels, migration) is imported under a raw_ name and
 // called only inside the "scoped engine" block of createTables, which lends the table's homebrew to every call.
-import { ACTION_TYPES, apply as rawApply, recall as rawRecall } from "../../rules/src/engine.js";
+import { ACTION_TYPES, apply as rawApply, ownerOf, recall as rawRecall } from "../../rules/src/engine.js";
 import { diff, snapshot } from "../../rules/src/patch.js";
 import { createHistory, describeStep as rawDescribeStep, mark, undoable } from "../../rules/src/history.js";
 import { capTimeline, TIMELINE_CAP } from "../../rules/src/timeline.js";
@@ -659,7 +659,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   }
 
   // ---------- the clock of a question put to a player (docs/specs/outside-dice.md, Decision 4; docs/specs/prompts.md, "A player who is away"; diceclock.js) ----------
-  const clock = createDiceClock({ lapse: lapseQuestion, setTimer, clearTimer, now });
+  const clock = createDiceClock({ lapse: lapseQuestion, ownerOf, setTimer, clearTimer, now });
   // Called wherever a change is sent out, and on sitting down: a table nobody is at is given no new clock (one only read in for a file request is left as it is).
   const timeDice = (t) => { if (watched(t) || clock.has(t.code)) clock.sync(t.code, t.state); };
   // The clock ran out: the host's own `roll` (a question for dice) or `react` (any other), with the DM's role and `ctx.host`, which nothing a connection sends can set. It is an undo step, like any answer. The journal

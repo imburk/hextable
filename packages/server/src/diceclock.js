@@ -5,13 +5,12 @@
 // else drops it, and arms a new one if there is something to time. When a timer runs out `lapse(code, n)` is called once; what a lapse does is the engine's to say.
 // Nothing of it is kept in the state or the save, so a table that is dropped from memory (`drop`) or read in again starts with a full wait.
 //
-// The timer functions and the time are passed in, so a test waits for nothing.
-import { ownerOf } from "../../rules/src/engine.js";
+// The timer functions and the time are passed in, so a test waits for nothing. `ownerOf` (the engine's: who plays a creature) is passed in too, since only tables.js reads the engine.
 
 // The question the clock runs for, and for how long, or null. Never one put to, or handed to, the DM. A dice question: with no dice of theirs waiting for the DM's word
 // (`outsideCheck`), for `outsideWait`. Any other: one with a player's number (`n > 0`; the DM's own are negative) about a creature a player still has, for `askWait`.
 // Either wait is 60 when absent and no clock at 0.
-export function timedQuestion(state) {
+export function timedQuestion(state, ownerOf) {
   const p = state?.pending;
   if (!p?.ask) return null;
   let seconds;
@@ -29,7 +28,7 @@ export function timedQuestion(state) {
 // A timer must not keep a process alive by itself: a server is kept up by its socket.
 const unrefTimeout = (fn, ms) => { const timer = setTimeout(fn, ms); timer.unref?.(); return timer; };
 
-export function createDiceClock({ lapse, setTimer = unrefTimeout, clearTimer = clearTimeout, now = Date.now }) {
+export function createDiceClock({ lapse, ownerOf, setTimer = unrefTimeout, clearTimer = clearTimeout, now = Date.now }) {
   const clocks = new Map();       // table code -> { n, seconds, id, at, timer }; `timer` is null once it has run out, so the same question is not lapsed twice
   let made = 0;
   function drop(code) {
@@ -39,7 +38,7 @@ export function createDiceClock({ lapse, setTimer = unrefTimeout, clearTimer = c
     clocks.delete(code);
   }
   function sync(code, state) {
-    const q = timedQuestion(state), had = clocks.get(code);
+    const q = timedQuestion(state, ownerOf), had = clocks.get(code);
     if (q && had && had.n === q.n && had.seconds === q.seconds) return;
     drop(code);
     if (!q) return;
