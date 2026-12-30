@@ -258,7 +258,7 @@ export const spells3 = [
     kinds: ["control", "utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A 10-foot-radius, 20-foot-tall cylinder on the ground within 10 feet lasts 1 hour (+1 per slot level above 3; costly material, consumed). The caster picks types (Celestial, Elemental, Fey, Fiend, Undead) and may reverse it. A creature of a chosen type cannot willingly walk, fly or climb in, must pass a Charisma save to teleport in, has Disadvantage attacking targets inside, and cannot Charm or Frighten them. Reversed: it cannot leave, and targets outside are the protected ones. The DM judges possession inside, creatures of unknown type, and interplanar travel in or out."
+    text: "A 10-foot-radius, 20-foot-tall cylinder on the ground within 10 feet lasts 1 hour (+1 per slot level above 3; costly material, consumed). The caster picks types (Celestial, Elemental, Fey, Fiend, Undead) and may reverse it. A creature of a chosen type cannot willingly walk, fly or climb in, must pass a Charisma save to teleport in, has Disadvantage attacking targets inside, and cannot Charm or Frighten them. Reversed: it cannot leave, and targets outside are the protected ones. The DM judges possession of the protected ones, creatures of unknown type, and interplanar travel in or out."
   },
   {
     id: "major-image", name: "Major Image", source: "SRD 5.2.1",

@@ -286,7 +286,7 @@ export const spells2 = [
     kinds: ["damage"],
     roll: "attack",
     tier: "assist", checked: true,
-    text: "A fiery blade in the caster's free hand for up to 10 minutes of Concentration. The attack command with Flame Blade (a Magic action) makes a melee spell attack for 3d6 fire plus the spellcasting modifier (1d6 more per slot level above 2), and the blade sheds Bright Light in 10 feet and Dim Light 10 feet more. The engine gives the caster the attack and the light and takes them away when the spell ends; the DM checks that the caster's hand stays free.",
+    text: "A fiery blade in the caster's free hand for up to 10 minutes of Concentration. The attack command with Flame Blade (a Magic action) makes a melee spell attack for 3d6 fire plus the spellcasting modifier (1d6 more per slot level above 2), and the blade sheds Bright Light in 10 feet and Dim Light 10 feet more. The engine gives the caster the attack and the light and takes them away when the spell ends; the DM ends the blade while the caster lets go of it.",
   },
   {
     id: "flaming-sphere", name: "Flaming Sphere", source: "SRD 5.2.1",
