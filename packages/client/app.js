@@ -1344,7 +1344,8 @@ function lookWhenDrawn(id, tries = 40) {
 // #2339: the first look at a map takes in the viewer's own heroes, else the party. A phone's far first view of a place comes in to them; the tilt and turn stay. false: no figure yet.
 function firstLook(st) {
   const ids = firstHeroes(Object.values(st?.entities ?? {}), { own: !isDM() && !T.solo ? mine : null, first: selId });
-  if (!ids.length || !R.focus(ids[0], true, 'first')) return false;
+  const own = !isDM() && !T.solo && !!ids.length && st.entities[ids[0]].kind === 'pc' && mine(st.entities[ids[0]]);       // #2344: a player's own hero is looked at from the ordinary tilt
+  if (!ids.length || !R.focus(ids[0], true, own ? 'hero' : 'first')) return false;
   if (ids.length > 1) R.frame(ids, clearMap(), { snap: true });
   return true;
 }
@@ -1425,6 +1426,7 @@ function beat(ev, ctx) {
   else if (ev.type === 'turn' && ev.id) { const opened = fightOpened === ev.id; fightOpened = null; if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc' && !placingStays(mode, S, selId)) select(ev.id); if (!isDM()) { if (!turnFrame(ev.id)) R.focus(ev.id, false, true); } else if (followTurn() && !opened && !turnFrame(ev.id)) R.focus(ev.id, reducedMotion(), true); }      // #1802: the DM's view follows a turn change unless the setting is off (Go to active and G always work); a player's is as before
   else if (ev.type === 'encounterStart' && isDM() && followTurn()) lookAtFight();
   else if (ev.type === 'map' || ev.type === 'begun') R.focus(partyFocus(S), true);     // a new place: look at the party
+  if (ev.type === 'claimed' && S.entities[ev.id]?.owner === T.you?.userId && !isDM()) R.focus(ev.id, true, 'hero');       // #2344: and on a phone it is come in to, from the ordinary tilt
 }
 
 // ---------- state updates ----------
