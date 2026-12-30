@@ -84,10 +84,41 @@ export const feetTo = (S, e, id) => objectsWhere(S, e, 1e6, (o) => o.id === id)[
 export const aimableIn = (S, ids) => (S?.encounter ? ids.filter((id) => { const t = S.entities[id]; return inFight(S, id) || (t?.bond?.turn === 'none' && !t.bond.thing && inFight(S, t.bond.to)); }) : ids);
 
 // ---------- the tap ----------
+// #2332: a step of a stair: the floor the tap met has a tile beside it, on its own level, that is higher or lower by no more than a step.
+export function onStair(S, hex) {
+  const G = gridOf(S.map);
+  return (S.map.levels ?? []).some((l) => {
+    const t = l.tiles?.[cellCol(hex)]; if (!t || (hex.z !== undefined && Math.abs(l.z + (t.h ?? 0) - hex.z) > 0.01)) return false;
+    return G.DIRS.some(([dq, dr]) => { const n = l.tiles[cellCol({ q: hex.q + dq, r: hex.r + dr })], d = n ? Math.abs((n.h ?? 0) - (t.h ?? 0)) : 0; return d > 0 && d <= STEP_MAX; });
+  });
+}
+// #2332: is the finger on the door as it is drawn: a standing leaf on the object's line, from its level's floor to DOOR_FT up (three-build.js DOOR_TALL), with a little room for the finger. `screen(h, up)`:
+// the page point of a place, `up` drawing units above its floor (the renderer's `screenOf`); a place between cells is asked as a fraction of q and r.
+export const DOOR_FT = 7, DOOR_SLACK_PX = 8;
+const FOOT_UNITS = Math.sqrt(3) / 5;       // drawing units a foot (three-build.js UNIT)
+export function onDoorBody(S, o, at, screen) {
+  const G = gridOf(S.map), seg = objectSegment(o, G), z = S.map.levels.find((l) => l.id === o.level)?.z ?? 0;
+  if (!seg || !at) return false;
+  // a map point (feet) as a place: the cell centres are linear in q and r, so two of them give the way back
+  const c0 = G.center({ q: 0, r: 0 }), a = G.center({ q: 1, r: 0 }), b = G.center({ q: 0, r: 1 }), ax = a[0] - c0[0], ay = a[1] - c0[1], bx = b[0] - c0[0], by = b[1] - c0[1], det = ax * by - ay * bx;
+  const place = ([x, y]) => ({ q: ((x - c0[0]) * by - (y - c0[1]) * bx) / det, r: ((y - c0[1]) * ax - (x - c0[0]) * ay) / det, z });
+  const [p, q] = seg.map(place), up = DOOR_FT * FOOT_UNITS, quad = [screen(p, 0), screen(q, 0), screen(q, up), screen(p, up)];
+  if (quad.some((c) => !c)) return false;
+  const [x, y] = at;
+  let inside = false, near = Infinity;
+  quad.forEach((u, i) => {
+    const v = quad[(i + 1) % 4], dx = v.x - u.x, dy = v.y - u.y, t = Math.max(0, Math.min(1, ((x - u.x) * dx + (y - u.y) * dy) / (dx * dx + dy * dy || 1)));
+    near = Math.min(near, Math.hypot(u.x + dx * t - x, u.y + dy * t - y));
+    if ((u.y > y) !== (v.y > y) && x < u.x + (dx * (y - u.y)) / (v.y - u.y)) inside = !inside;
+  });
+  return inside || near <= DOOR_SLACK_PX;
+}
+
 // The usable objects a tap may mean, nearest first, each `{ id, name, how }`: 'cell' (a thing whose own cell was tapped) or 'door' (a thing on an edge, the finger near where it is drawn; `at` is the
 // finger's page point and `screen(h)` the page point of a hex). A door's flanking hexes are ordinary floor to walk to: only a finger on the door itself is a tap on the door.
 // A hero standing on a thing's cell, or over a door's edge, is under the finger of a tap on either: the caller offers the object beside the hero (#1918, 3).
-export function objectsTapped(S, e, { hex, at = null, screen = () => null }) {       // `hex.z`, where the renderer gives it, is the floor the tap met: an object on another level of the same column is not meant
+// #2332: on a step of a stair the hero can walk to (`canStop(hex)`), a door is meant only by a finger on the door as drawn (`onDoorBody`): beside it the tap is the step's.
+export function objectsTapped(S, e, { hex, at = null, screen = () => null, canStop = () => false }) {       // `hex.z`, where the renderer gives it, is the floor the tap met: an object on another level of the same column is not meant
   if (!hex || !e?.pos) return [];
   const G = gridOf(S.map), out = [];
   for (const o of S.map.objects ?? []) {
@@ -100,7 +131,7 @@ export function objectsTapped(S, e, { hex, at = null, screen = () => null }) {  
     const pts = objectHexes(o, G).map((h) => screen({ q: h.q, r: h.r, z: standOf(S, o)?.z })).filter(Boolean);
     if (!pts.length) continue;
     const mid = { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length }, d = Math.hypot(mid.x - at[0], mid.y - at[1]);
-    if (d <= DOOR_PX) out.push({ id: o.id, name: objectName(o), how: 'door', d });
+    if (d <= DOOR_PX && !(onStair(S, hex) && !onDoorBody(S, o, at, screen) && canStop(hex))) out.push({ id: o.id, name: objectName(o), how: 'door', d });
   }
   out.sort((a, b) => a.d - b.d || (a.id < b.id ? -1 : 1));
   return out;

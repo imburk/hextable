@@ -339,19 +339,19 @@ function shellTop(s, selected, yard = null) {
   if (best === null && yardHero) return yardTop;       // #2034: a hero in the yard of the keep is inside its outline: the shell is open to him, to the height of what stands in the yard
   return best;
 }
-export const pickable = (map, h, ceiling = Infinity) => surfaces(map, h).filter((sf) => sf.level.z <= ceiling);
+export const pickable = (map, h, ceiling = Infinity, steps = null) => surfaces(map, h).filter((sf) => sf.level.z <= ceiling || steps?.has(`${sf.level.id}:${cellCol(h)}`));       // `steps` (#2331): the lifted level's steps drawn on their own (floors.js `stepsFor`)
 // The floor of a column that the ceiling lifts out of the drawing, when a ray at height y (world units) is inside it and the column has no floor that is drawn (#1711): its hex, else null.
-export const liftedFloor = (map, h, y, ceiling = Infinity) => {
-  if (ceiling === Infinity || pickable(map, h, ceiling).length) return null;
+export const liftedFloor = (map, h, y, ceiling = Infinity, steps = null) => {
+  if (ceiling === Infinity || pickable(map, h, ceiling, steps).length) return null;
   const all = surfaces(map, h);
   for (let i = all.length - 1; i >= 0; i--) { const top = surfY(all[i].z, all[i].tile); if (y <= top && y >= top - SLAB) return { q: h.q, r: h.r, z: all[i].z }; }
   return null;
 };
 // Whether the ceiling lifts the floor a creature stands on out of the drawing (the same test as a floor's: its level above the ceiling): it is then not drawn, not named and not tapped. A flyer is judged by the floor under it; a creature over no floor is kept.
-export const aboveCeiling = (map, e, ceiling = Infinity) => {
+export const aboveCeiling = (map, e, ceiling = Infinity, steps = null) => {
   if (ceiling === Infinity || !e?.pos) return false;
   const sf = under(map, e.pos);
-  return !!sf && sf.level.z > ceiling;
+  return !!sf && sf.level.z > ceiling && !steps?.has(`${sf.level.id}:${cellCol(e.pos)}`);
 };
 // A hit on a creature also says which hex the ray came down on (`ground`, the same ray with no creature in the way, #1724): a tap beside or behind a token meets the token first, and the app needs the hex to go there.
 // `bare` is that second march; a hit that met no creature already is the ground.
@@ -487,7 +487,7 @@ export class ThreeRenderer {
     this.#keep(); this.#buildShell();
     this.#syncGrounds();
     this.#planObjects();
-    const tk = `${state.encounter?.id ?? 0}:${state.map.id}:${state.map.levels.map((l) => Object.keys(l.tiles).length).join()}:${tileSig(state.map)}:${barriers(state.map).sig}:${state.map.regions.map((r) => (r.revealed ? 1 : 0)).join('')}:${this.ceiling}:${this.greySig}:${this.#pictureSig()}:${sightSig(state.sight)}:${sourceSig(state.map, state.sight, state.entities)}:${outlineSig(state.map)}:${GD && state.map.backdrop ? 'rock' : ''}`;
+    const tk = `${state.encounter?.id ?? 0}:${state.map.id}:${state.map.levels.map((l) => Object.keys(l.tiles).length).join()}:${tileSig(state.map)}:${barriers(state.map).sig}:${state.map.regions.map((r) => (r.revealed ? 1 : 0)).join('')}:${this.ceiling}:${this.stepKey ?? ''}:${this.greySig}:${this.#pictureSig()}:${sightSig(state.sight)}:${sourceSig(state.map, state.sight, state.entities)}:${outlineSig(state.map)}:${GD && state.map.backdrop ? 'rock' : ''}`;
     this.#fetchPictures();
     const wk = wellsOf(state.map, state.entities, this.ceiling).map((p) => `;${p.q},${p.r},${p.z}`).join('');       // #2289: whoever is down a stair shapes the rock too
     if (tk + wk !== this.terrainKey) { this.terrainKey = tk + wk; this.#buildTerrain(); }
@@ -521,7 +521,7 @@ export class ThreeRenderer {
         this.actors.set(e.id, a);
       }
       if (newLevel(a, e.pos) && e.id === this.hl?.selected) climbed = true;
-      a.above = aboveCeiling(state.map, e, this.ceiling) || this.#shut(e);       // on a floor the ceiling lifts away, or in a closed building or a part nobody has explored: not drawn, not named, not picked
+      a.above = aboveCeiling(state.map, e, this.ceiling, this.steps) || this.#shut(e);       // on a floor the ceiling lifts away, or in a closed building or a part nobody has explored: not drawn, not named, not picked
       a.unseen = !!e.hidden; a.melded = !!e.melded; a.party = e.side === 'party' && !e.dead && !e.hidden && !e.melded; a.lvl = state.map.levels.length > 1 && !e.dead && !a.above ? levelOfPos(state.map, e.pos) : null; a.roofed = state.map.levels.length > 1 && !a.party && roofedOver(state.map, e, this.ceiling);       // #1792: a party creature is shown through what hides it; a creature on a level of a many-levelled map knows which
       if (snap) a.lift = undefined;
       if (a.hold && (calm || appeared.has(e.id))) { a.hold = false; if (calm) a.fade = 1; else a.fadeTw = { from: 0, to: 1, t0: now, dur: SECS.appear }; }
@@ -1069,7 +1069,7 @@ export class ThreeRenderer {
   #dropGhost(g) { if (g.label) { g.el.remove(); g.src.piece.free(); } g.piece.free(); }
 
   // `cut` (#2198): the app is naming the floor a tap lands on (the DM placing a creature), so the drawing is cut there whoever is inside what: no building stays closed over it.
-  setCeiling(z, cut = false) { if (z !== this.appCeiling || cut !== !!this.cut) { this.appCeiling = z; this.cut = cut; if (this.placeAt && this.placeAt.z !== z) this.placeAt = null; this.#keep(); this.terrainKey = ''; if (this.state) this.setState(this.state, []); } }
+  setCeiling(z, cut = false, steps = []) { const sk = steps.join(); if (z !== this.appCeiling || cut !== !!this.cut || sk !== (this.stepKey ?? '')) { this.stepKey = sk; this.steps = new Set(steps); this.appCeiling = z; this.cut = cut; if (this.placeAt && this.placeAt.z !== z) this.placeAt = null; this.#keep(); this.terrainKey = ''; if (this.state) this.setState(this.state, []); } }
   // Which buildings are open (#2032): one with a party creature, or the creature the app has selected, inside it (its floor under a roof). A map with a building
   // draws every level, closed, while none is open; once one is, the app's ceiling lifts what is above whoever is looked at, as before. `grey` is the test for a tile of an
   // open building that the viewer has not explored, set only for the players' look: the DM's desk sees everything.
@@ -1544,10 +1544,10 @@ export class ThreeRenderer {
   // #2072 (KT52 finding 2): below the land of a backdrop, the rock round the level looked at (grounds.js rockAround), for buildTerrain; null otherwise or before grounds.js is loaded.
   #rock() {
     const r = GD && this.state?.map.backdrop ? GD.rockAround(this.state.map, this.ceiling) : null;
-    return r && { ...r, wells: wellsOf(this.state.map, this.state.entities, this.ceiling), colour: (i) => GD.rockColour(i, r.rings) };       // #2289: and the bowl round whoever is down a stair
+    return r && { ...r, wells: wellsOf(this.state.map, this.state.entities, this.ceiling), steps: this.steps, colour: (i) => GD.rockColour(i, r.rings) };       // #2289: and the bowl round whoever is down a stair
   }
   #buildTerrain() {
-    const s = this.state, built = buildTerrain({ map: s.map, enc: s.encounter, sight: s.sight, entities: s.entities, theme: this.theme, ceiling: this.ceiling, rock: this.#rock(), hasPicture: (id) => this.hasPicture(id), mist: this.grey, closed: this.bld?.count ? (k) => { const b = this.bld.at(k); return b !== null && !this.open.has(b); } : null });
+    const s = this.state, built = buildTerrain({ map: s.map, enc: s.encounter, sight: s.sight, entities: s.entities, theme: this.theme, ceiling: this.ceiling, steps: this.steps, rock: this.#rock(), hasPicture: (id) => this.hasPicture(id), mist: this.grey, closed: this.bld?.count ? (k) => { const b = this.bld.at(k); return b !== null && !this.open.has(b); } : null });
     this.#clearPictures();
     for (const p of built.pictures) {                                      // a level's picture: a textured quad, lit by the hour and fogged like the rest
       const g = new THREE.BufferGeometry(), { x0, x1, z0, z1, y } = p;
@@ -2168,7 +2168,7 @@ export class ThreeRenderer {
     if (near) {
       let hidden = false;
       for (let t = 1; t < near.t - 0.1 && !hidden; t += 0.08) {
-        const x = C.eye[0] + d[0] * t, y = C.eye[1] + d[1] * t, z = C.eye[2] + d[2] * t, column = pickable(s.map, this.G.fromWorld(x, z), this.ceiling);
+        const x = C.eye[0] + d[0] * t, y = C.eye[1] + d[1] * t, z = C.eye[2] + d[2] * t, column = pickable(s.map, this.G.fromWorld(x, z), this.ceiling, this.steps);
         hidden = floorHit(column.map((sf) => surfY(sf.z, sf.tile)), y) >= 0;
       }
       if (!hidden) tag = near.tag;
@@ -2269,11 +2269,11 @@ export class ThreeRenderer {
         if (y > y0 && y < y0 + b.h && Math.hypot(x - a.x, z - a.z) < Math.max(b.r, minR(a)) && (!top || y0 > top.y0)) top = { id, y0 };
       }
       if (top) { meet(top.id); first ??= top.id; continue; }
-      const h = this.G.fromWorld(x, z), column = pickable(this.state.map, h, this.ceiling);
+      const h = this.G.fromWorld(x, z), column = pickable(this.state.map, h, this.ceiling, this.steps);
       const tops = column.map((sf) => surfY(sf.z, sf.tile)), i = floorHit(tops, y);       // #1908: inside what is drawn of the floor (tilepick.js), not at any depth below its top
       if (i >= 0) return land(h, column, i);
       if (!deepAt) { const j = floorHit(tops, y, true); if (j >= 0) deepAt = { h, column, j }; }       // where the old rule would have landed: used only if something is drawn along the ray (below)
-      if (!lifted && !column.length) lifted = liftedFloor(this.state.map, h, y, this.ceiling);
+      if (!lifted && !column.length) lifted = liftedFloor(this.state.map, h, y, this.ceiling, this.steps);
       if (y < -60) break;
     }
     // #1908: no floor is drawn where the ray comes down. If a wall, a door or a face of the terrain is drawn along it (a cliff of a room's drop, a wall: the pick is the floor the ray comes down on, as it was), the tap is that; if nothing is, it is

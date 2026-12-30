@@ -13,7 +13,7 @@ cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|t
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
 imp.content = await imp('shared/content/index.js');
-const { objectUses, reachPlan, farUseRows, objectsTapped, afterWalk, dropWords, usable, askStep, standOf, askSay, armedWords, armUse } = await imp('objectuse.js');
+const { objectUses, reachPlan, farUseRows, objectsTapped, onStair, onDoorBody, afterWalk, dropWords, usable, askStep, standOf, askSay, armedWords, armUse } = await imp('objectuse.js');
 const { newGame } = await imp('shared/scenario.js');
 const { usesFor, moveOptions, apply } = await imp('shared/engine.js');
 const { gridOf } = await imp('shared/grid.js');
@@ -198,4 +198,26 @@ test('#1939: the Use list row of a use that only asked is armed with the words o
   assert.equal(farUseRows(s, e, { arm: { ...arm, object: 'chest' }, now: 1000 })[0].armed, undefined, 'another object');
   armUse({ ...arm, until: Date.now() + 60000 });       // the card's own memory is what a bare call reads
   assert.equal(farUseRows(s, e)[0].armed, true); armUse(null); assert.equal(farUseRows(s, e)[0].armed, undefined);
+});
+
+// #2332 (play test V159, finding 4): the head of a stair under a slab. A tap on the top step walks; the slab is meant by a finger on the slab.
+test('a tap on a stair step the hero can walk to is the step\'s; a finger on the door as drawn, or a step out of reach, still means the door', () => {
+  const { s, e } = world([['door', 'door-wooden', 5, 'closed', { edge: 0 }]]);
+  const D = s.map.objects[0], level = s.map.levels[0], step = { q: D.at.q + 1, r: D.at.r };
+  level.tiles[`${D.at.q},${D.at.r}`] = { t: 'stone', h: 0 };
+  level.tiles[`${step.q},${step.r}`] = { t: 'stone', h: -5 };
+  const screen = (h, up = 0) => ({ x: (h.q + h.r / 2) * 40, y: h.r * 35 - up * 20 });       // a tilted look: north is up, a height goes up the page
+  const a = screen(D.at), b = screen(step), mid = [(a.x + b.x) / 2, a.y];                    // the door stands between them
+  const hex = { ...step, z: level.z - 5 }, onStep = [b.x, b.y + 4], walk = () => true;
+  assert.equal(onStair(s, hex), true);
+  assert.equal(onDoorBody(s, D, mid, screen), true, 'the middle of the leaf');
+  assert.equal(onDoorBody(s, D, [mid[0], mid[1] - 30], screen), true, 'higher up the leaf');
+  assert.equal(onDoorBody(s, D, onStep, screen), false, 'the middle of the step beside it');
+  const ids = (at, canStop, h = hex) => objectsTapped(s, e, { hex: h, at, screen, canStop }).map((x) => x.id);
+  assert.deepEqual(ids(onStep, walk), [], 'the step: walk');
+  assert.deepEqual(ids(mid, walk), ['door'], 'the door itself');
+  assert.deepEqual(ids(onStep, () => false), ['door'], 'a step the hero cannot walk to keeps the card');
+  level.tiles[`${step.q},${step.r}`] = { t: 'stone', h: 0 };
+  assert.equal(onStair(s, { ...step, z: level.z }), false);
+  assert.deepEqual(ids(onStep, walk, { ...step, z: level.z }), ['door'], 'flat floor beside a door is as it was');
 });

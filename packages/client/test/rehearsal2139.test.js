@@ -25,7 +25,7 @@ test('the lit reach holds no space of a floor the ceiling lifts away', () => {
   assert.deepEqual(tappable(['a', 'b', 'c'], (k) => z[k], -10 + 9), ['a', 'c']);
   assert.deepEqual(tappable(['a', 'b'], (k) => z[k]), ['a', 'b'], 'no ceiling: all of it');
   assert.deepEqual(tappable(['x'], () => undefined, 0), ['x'], 'a space over no floor is kept');
-  assert.match(app, /hl\.move = tappable\(hl\.move, \(k\) => under\(S\.map, parseKey\(k\)\)\?\.level\.z, top\)/);
+  assert.match(app, /hl\.move = tappable\(hl\.move, \(k\) => \{ const h = parseKey\(k\), sf = under\(S\.map, h\); return sf && steps\.includes\(`\$\{sf\.level\.id\}:\$\{cellCol\(h\)\}`\) \? top : sf\?\.level\.z; \}, top\)/);       // #2331: a step drawn on its own is lit
 });
 
 test('every hero\'s turn of the first fight has a hint, until the fight is over or tips are hidden', () => {

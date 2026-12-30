@@ -62,7 +62,7 @@ test('a flyer is judged by the floor under it, not by its height', () => {
 });
 test('the renderer leaves such a creature out of the drawing, the labels and the pick', () => {
   const r = src('render-three.js');
-  assert.match(r, /a\.above = aboveCeiling\(state\.map, e, this\.ceiling\)/);
+  assert.match(r, /a\.above = aboveCeiling\(state\.map, e, this\.ceiling, this\.steps\)/);
   assert.match(r, /if \(a\.above\) \{ a\.pup\?\.show\(false\); a\.piece\.show\(false\); a\.blob\.show\(false\);/);
   assert.match(r, /a\.at = p && !a\.above && !buried \? p : null;/);      // #2210: a label under a floor of another level is left out too
   assert.match(r, /a\.el\.style\.display = a\.at \? '' : 'none'/);

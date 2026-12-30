@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { armedTap, tagTap, tagHit, NO_AIM, PARTS } from '../armedtap.js';
+import { armedTap, tagTap, tagHit, strikeWords, strikeAsked, strikePress, NO_AIM, PARTS } from '../armedtap.js';
 import { TAP_WORDS } from '../hints.js';
 import { tagDoubt } from '../tilepick.js';
 
@@ -85,4 +85,21 @@ test('a tag tap is in doubt where its point is also on another creature the arme
   assert.match(a, /const doubt = raw\.tagDoubt \?\? \(raw\.byName && names\.aim \? nameDoubt\(raw0, names\) : null\);/);
   assert.match(a, /R\.onTap\(tagHit\(e, ev\.detail\?\.pointer, raw \? tagDoubt\(raw, e\.id, nm\) : null\)\)/);
   assert.match(src('render-three.js'), /hitAt\(cx, cy, pointer = 'touch'\)/);
+});
+
+// #2332 (play test V159, finding 6): the hint bar's strike button names the foe; a finger's first press asks, a mouse's click attacks, and the question stands only for what it named.
+test('the strike button: a mouse sends at once, a finger is asked first, and a new turn, foe or weapon asks again', () => {
+  const S = { encounter: { id: 1, round: 1, turn: 0, budget: { action: 1 } }, entities: { h: { pos: { q: 0, r: 0 } }, f: { pos: { q: 1, r: 0 }, hp: 5 }, g: { pos: { q: 0, r: 1 }, hp: 5 } } };
+  const want = { id: 'h', foe: 'f', attack: 'scimitar' };
+  assert.equal(strikeWords('Scimitar', 'Skeleton 1'), 'Scimitar on Skeleton 1');
+  assert.deepEqual(strikePress(null, want, S, false), { send: true, ask: null });
+  const first = strikePress(null, want, S, true);
+  assert.equal(first.send, false);
+  assert.equal(strikeAsked(first.ask, want, S), true);
+  assert.deepEqual(strikePress(first.ask, want, S, true), { send: true, ask: null });
+  for (const other of [{ ...want, foe: 'g' }, { ...want, attack: 'fist' }, { ...want, id: 'g' }]) assert.equal(strikePress(first.ask, other, S, true).send, false, JSON.stringify(other));
+  const next = { ...S, encounter: { ...S.encounter, round: 2 } };
+  assert.equal(strikeAsked(first.ask, want, next), false, 'a new turn');
+  assert.equal(strikePress(first.ask, want, next, true).send, false);
+  assert.equal(strikeAsked(null, want, S), false);
 });
