@@ -548,9 +548,12 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
   const packsMsg = (changed) => ({ t: 'packs', packs: records.map((p) => ({ id: p.id, name: p.data.pack.name, version: p.version, hash: p.hash })), ...(dropped.length && { dropped }), ...(changed && { changed }) });
   const dataMsg = (p) => ({ t: 'packData', id: p.id, version: p.version, hash: p.hash, data: p.data });
   const announce = (msg = packsMsg(), only = null, data = true) => { t.on.packs?.(msg); if (data) for (const p of only ? [only] : records) t.on.packData?.(dataMsg(p)); };
+  // Which game this save holds, for the pop-out windows' seat (popchannel.js, #2354): kept with the save, new with a new game or copy. A window that only looks names none.
+  const gameKey = `${saveKey}.game`, newGameId = () => { const id = Math.random().toString(36).slice(2, 10); if (!readOnly) store.set(gameKey, id); return id; };
+  const gameId = readOnly ? null : (own && store.get(gameKey)) || newGameId();
   let answers;
   const t = {
-    solo: true, you: { role: 'dm', userId: 'local', name: 'You' }, on: {}, undoInfo: { undo: [], redo: [] }, assets: localAssets(),
+    solo: true, you: { role: 'dm', userId: 'local', name: 'You', save: gameId }, on: {}, undoInfo: { undo: [], redo: [] }, assets: localAssets(),
     // The first update waits for the timeline (a moment, from this browser): the page builds its log and groups from what it is first given.
     start() { if (!joined) return void timelineReady.then(() => t.start()); announce(); told(); t.on.update(state, []); if (untold) { t.on.error(untold); untold = undefined; } if (world) t.on.world?.({ t: 'world', world: worldSummary(world.data, world.hash) }); },
     // The packs, as the table would say them to the DM, so the page's store builds and installs the overlay (packmanager.js): the list, then each pack's data.
@@ -767,7 +770,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
     },
     // A new game starts without a world: the record this browser kept and its pictures are let go (in turn with any world message).
     reset({ grid: g = grid, party: p = party } = {}) {
-      state = newGame((Math.random() * 1e9) | 0, valleyOptions(g, p, heroless)); resync(); history.clear(); store.del(PINS); dropModuleForm(`solo:${saveKey}`); pinsError = null; told(); keep(); t.on.update(state, [], true);
+      state = newGame((Math.random() * 1e9) | 0, valleyOptions(g, p, heroless)); resync(); history.clear(); store.del(PINS); dropModuleForm(`solo:${saveKey}`); t.you.save = newGameId(); pinsError = null; told(); keep(); t.on.update(state, [], true);
       worldChain = worldChain.then(dropWorld).catch(() => {});
       return worldChain;
     },
@@ -1199,7 +1202,7 @@ export const forgetSession = () => keeper.forget();
 export const forgetLastSession = () => keeper.forgetSuggestion();
 // Does this device hold a solo game, or a table it remembers? (The lobby offers Continue / Rejoin from these.)
 export const hasSoloGame = (key = SOLO_KEY) => !!store.get(key);
-export const forgetSolo = (key = SOLO_KEY) => { for (const w of [...pendingWrites.values()]) if (w.key === key) w.drop(); store.del(key); store.del(`${key}.pins`); dropModuleForm(`solo:${key}`); forgotten.set(key, forgottenCount(key) + 1); timelineStore('readwrite', (st) => st.delete(key)).catch(() => {}); };
+export const forgetSolo = (key = SOLO_KEY) => { for (const w of [...pendingWrites.values()]) if (w.key === key) w.drop(); store.del(key); store.del(`${key}.pins`); store.del(`${key}.game`); dropModuleForm(`solo:${key}`); forgotten.set(key, forgottenCount(key) + 1); timelineStore('readwrite', (st) => st.delete(key)).catch(() => {}); };
 // Which solo save this window plays: its own copy if it made one (kept for the window in sessionStorage, so a reload goes on with it), else the browser's.
 const WINDOW_SOLO = 'hextable.solo.window';
 export const windowSoloKey = () => { try { const k = sessionStorage.getItem(WINDOW_SOLO); return typeof k === 'string' && k.startsWith(`${SOLO_KEY}.copy.`) ? k : SOLO_KEY; } catch { return SOLO_KEY; } };

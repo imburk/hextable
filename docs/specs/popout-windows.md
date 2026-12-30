@@ -161,6 +161,21 @@ follows when it has no Web Lock). The other cases:
   order; a sheet action arrives and the map updates; a refusal shows in the pop-out; an owner reload wakes it; closing the
   owner greys it; a second owner (another seat) is not heard. At 390x844 the button is absent.
 
+### Build note: the seat channel (#2317, #2354)
+
+A main window that was closed and opened again has a new channel id, so beside its own channel every window of the origin shares one, `hextable.pop.seats`, with two
+messages, both `v: 1`:
+
+| From | Type | Carries |
+|---|---|---|
+| pop-out | `seek` | `{ seat }`: sent with each tick while it has lost its owner |
+| owner | `here` | `{ seat, id }`: where that seat's window is (its channel id); sent when it first has the seat, and in answer to `seek` |
+
+A seat is `role:userId` at a table (random per seat, kept by Rejoin). In solo it is `dm:local:<game>`, where `<game>` is the random id the save keeps beside it
+(`<save key>.game`; `you.save` in the view): a reload keeps it, a new game or a copy (#625) has its own, and a window that only looks has none, so it has no seat.
+A pop-out moves only when it has lost its owner and the seat is exactly the one it showed. One that hears another solo game's `here` says its table is gone and goes
+on asking, so opening its own game again still wakes it. A pop-out left for good (`bye { gone }`) never moves. The channel carries no view, only the seat and the id.
+
 ## Build plan
 
 Small rows, in order, each its own pull request. Rows 1 to 3 are the base; each panel row adds one module.

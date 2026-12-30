@@ -10,7 +10,7 @@
 // find them as they were. This module only draws them and sends actions; it keeps one thing in memory, which tool is open.
 // It is its own module with one mount point, so the one-token menu (docs/specs/one-token-menu.md, M6) can move it to "Waiting for you".
 import { CONTENT } from './shared/content/index.js';
-import { cardFacts, DAMAGE_TYPES } from './shared/todo.js';
+import { cardFacts, dmSentences, DAMAGE_TYPES } from './shared/todo.js';
 import { spellStats, current, aloft } from './shared/engine.js';
 import { unseenCreature, under, regionAt } from './shared/space.js';
 import { groupCards } from './todogroups.js';
@@ -74,7 +74,8 @@ function didOf(sp) {
 }
 const SHAPES = { cylinder: 'column', sphere: 'sphere', cube: 'cube', cone: 'cone', line: 'line', emanation: 'emanation', wall: 'wall' };
 
-// The one line a card starts with: what is left for the DM (#1819). Of an assist spell's standing note, from the spell's own data: nothing, or moving the area when its caster asks. Of a manual spell's, that
+// The one line a card starts with: what is left for the DM (#1819). Of an assist spell's standing note: moving the area when its caster asks, and the sentences of its text that name the DM, as the log says them
+// (`dmSentences`, #2354); "Nothing to do" only where neither is so, and a homebrew spell with nothing to move is said whole. Of a manual spell's, that
 // the game applied none of it. Of any other card, its first sentence (`textParts`); a "You run" card says that nothing is rolled for you. `more` is what the line leaves out, folded under "More" (it is
 // the spell's whole description for a standing note, so the long text of Moonbeam is one line and a fold). -> { line, more }
 export function leftLine(c, f) {
@@ -82,15 +83,20 @@ export function leftLine(c, f) {
   const sp = standingSpell(c), words = textParts(f);
   if (sp?.tier === 'assist') {
     const did = didOf(sp), shape = SHAPES[sp.target?.area?.shape] ?? 'area';
-    const line = sp.again?.move ? `Move the ${shape} ${Number.isInteger(sp.again.move) ? `up to ${sp.again.move} feet ` : ''}if the caster asks. ${did[0].toUpperCase()}${did.slice(1)}.` : `Nothing to do: ${did}.`;
-    return { line, more: String(c.text) };
+    const dm = dmSentences(sp.id, c.text);
+    if (!sp.again?.move) return dm === null ? { line: String(c.text), more: '' } : { line: dm || `Nothing to do: ${did}.`, more: String(c.text) };
+    return { line: `Move the ${shape} ${Number.isInteger(sp.again.move) ? `up to ${sp.again.move} feet ` : ''}if the caster asks. ${dm || `${did[0].toUpperCase()}${did.slice(1)}.`}`, more: String(c.text) };
   }
   if (sp?.tier === 'manual') return { line: `The game applied none of ${sp.name}: you do it.`, more: String(c.text) };
   return { line: words.line, more: words.rest };
 }
 
-// #2109: a card that leaves the DM nothing to do (an assist spell's note whose every part the game played). It stays in the tray, folded, and the badge does not count it: a red number means something waits.
-export const nothingLeft = (c) => { const sp = standingSpell(c); return sp?.tier === 'assist' && !sp.again?.move; };
+// The assist spells whose DM part is due as they are cast, or on each turn while they last, whatever the table holds (a number to change, a condition, damage, a ruling). Every other DM part waits for something
+// that may not come up (an odd object, a wind, a later attack): counting those would put a red number on nearly every assist cast (#2354).
+export const DM_NOW = new Set(['acid-arrow', 'befuddlement', 'contact-other-plane', 'fear', 'find-traps', 'geas', 'harm', 'heroes-feast', 'imprisonment', 'irresistible-dance', 'mass-heal', 'mass-suggestion',
+  'meteor-swarm', 'modify-memory', 'phantasmal-killer', 'prismatic-spray', 'silence', 'slow', 'spirit-guardians', 'suggestion', 'vitriolic-sphere', 'weird']);
+// #2109: a card that leaves the DM nothing to do now (an assist spell's note with nothing to move and no part that is due). It stays in the tray, folded, and the badge does not count it: a red number means something waits.
+export const nothingLeft = (c) => { const sp = standingSpell(c); return sp?.tier === 'assist' && !sp.again?.move && !DM_NOW.has(sp.id); };
 
 // A player's request to be levelled up (#1944): the private note levelup.js sends, `askText`, read back out of the DM's record: the timeline when the state has one (a table's server keeps
 // it back from the DM: tables.js `stateFor`), and the notes the page has heard since it opened (`heard`, from `TD.events`). It is not an engine card (the engine hands the DM `manual` events;
@@ -285,7 +291,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
       const first = runs[runs.length - 1];       // the oldest stays open while it is: the fold keeps its place
       out.push(fold(`${first.n}:runs`, `Creatures you run (${runs.length}): ${esc([...new Set(runs.map((c) => c.name))].slice(0, 3).join(', '))}${runs.length > 3 ? ', ...' : ''}`, runs.map(card).join('')));
     }
-    if (idle.length) out.push(fold(`${idle[idle.length - 1].n}:idle`, `Nothing to do (${idle.length}): ${esc([...new Set(idle.map((c) => c.name))].slice(0, 3).join(', '))}${idle.length > 3 ? ', ...' : ''}`, idle.map(card).join('')));       // #2109
+    if (idle.length) out.push(fold(`${idle[idle.length - 1].n}:idle`, `Nothing to do${idle.some((c) => dmSentences(standingSpell(c)?.id, c.text) !== '') ? ' now' : ''} (${idle.length}): ${esc([...new Set(idle.map((c) => c.name))].slice(0, 3).join(', '))}${idle.length > 3 ? ', ...' : ''}`, idle.map(card).join('')));       // #2109
     return out.join('');
   }
 

@@ -17,6 +17,13 @@
 // Pure: the dice and the clock are the game's own. Design: docs/specs/dm-todo.md.
 import { CONTENT } from './content/index.js';
 
+// An assist spell's standing note carries its whole description (casting.js), and the engine has played most of it: the sentences that name the DM are the part that is left (#2353, #2354). The log's line
+// (logview.js) and the to-do card (todo.js) both say this. '' when none names the DM; null for a homebrew spell (its author writes as they like), which is said whole.
+export function dmSentences(spellId, text) {
+  if (String(spellId).startsWith('hb-')) return null;
+  return String(text ?? '').split(/(?<=[.!?])\s+(?=[A-Z])/).filter((x) => /\bDM\b/.test(x)).join(' ');
+}
+
 export const MAX_CARDS = 150;
 // Assist spells whose description, beyond what the engine plays, asks nothing of the DM (rules-expansion.md, build notes for #674: the engine
 // applies them whole to a built character; for anything it cannot, a note of its own says so). Guarded by test/todo.test.js.
