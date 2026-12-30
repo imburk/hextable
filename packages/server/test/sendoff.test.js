@@ -102,6 +102,16 @@ for (const [value, level, held, gp] of [["everything", 2, true, 120], ["level-on
   });
 }
 
+test("the character file a player takes home holds none of the DM's notes (#2333)", () => {
+  const { w, pat } = played();
+  w.act({ type: "notebook", op: "add", title: "CANARY", text: "CANARY words" });
+  assert.equal(w.t.state.notebook.length, 1);
+  rule(w, "everything");
+  const file = take(w, pat);
+  assert.ok(!JSON.stringify(file).includes("CANARY"));
+  assert.ok(!JSON.stringify(pat.got).includes("CANARY"), "nothing the player was ever sent");
+});
+
 test("the DM's ticks change what the rule would take, and only what was gained here has a tick", () => {
   const { w, pat } = played();
   rule(w, "nothing");

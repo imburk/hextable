@@ -2,6 +2,7 @@
 // redoes notes while the players watch and act.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { fakeTime } from "./fake-time.js";
 import { twin } from "./twin.js";
 
 const add = (title, text) => ({ type: "notebook", op: "add", title, text });
@@ -32,3 +33,37 @@ test("notebook: notes written, edited, deleted and undone while players watch ch
   assert.ok(JSON.stringify(hidden.raw.dm).includes("CANARY one, changed"), "the DM has the notes");
   for (const n of ["Pat", "Sam"]) assert.ok(!JSON.stringify(hidden.raw[n]).includes("CANARY"), n);
 });
+
+const whileAsked = (undoIt) => {
+  let time = null;
+  const { plain, hidden } = twin({
+    tables: () => { time = fakeTime(); return { now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer }; },
+    setup(w) {
+      w.time = time;
+      w.state.entities.fighter.owner = w.ids.Pat;
+      w.state.entities.fighter.inspired = true;
+    },
+    steps: [
+      { by: "dm", act: { type: "save", who: "fighter", ability: "dex", dc: 40 } },
+      (w) => { w.asked = w.state.pending?.n; w.time.pass(20_000); },
+      hiddenOnly((w) => {
+        w.must(add("CANARY while it waits", "CANARY words"));
+        w.must({ type: "notebook", op: "edit", id: "n1", title: "CANARY changed" });
+        if (undoIt) { w.say("dm", { t: "undo" }); w.say("dm", { t: "redo" }); }
+      }),
+      (w) => { w.still = w.state.pending?.n; },
+      { by: "Pat", send: { t: "sync" } },
+      { by: "Sam", send: { t: "sync" } },
+      { by: "Pat", act: (w) => ({ type: "react", prompt: w.state.pending.n, take: null }) },
+      (w) => { w.done = w.state.pending === undefined; },
+    ],
+  }, () => {});
+  assert.ok(plain.w.asked !== undefined && hidden.w.still === hidden.w.asked, "the note was written while the question waited");
+  assert.ok(hidden.w.done && plain.w.done, "the answer was taken");
+  assert.deepEqual(hidden.w.state.notebook, [{ id: "n1", title: "CANARY changed", text: "CANARY words" }]);
+  for (const n of ["Pat", "Sam"]) assert.ok(!JSON.stringify(hidden.raw[n]).includes("CANARY"), n);
+};
+test("notebook: a note written while a player's question waits changes nothing any player is sent, the time left included", () => whileAsked(false));
+// An Undo or Redo by the DM while a question waits drops its clock (tables.js, the `undo` handler), so the player asked is told a fresh full wait. So it is
+// for any step taken back then, a handout's too: not this file's to change.
+test("notebook: a note undone while a player's question waits tells that player nothing", { todo: "the server's Undo restarts the question's clock and sends it again (tables.js)" }, () => whileAsked(true));

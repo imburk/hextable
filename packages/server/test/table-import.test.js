@@ -119,6 +119,29 @@ test("the round trip: the file opens as a NEW table, the same game but for its c
   assert.ok(dm.last("update").state.entities[hero]);
 });
 
+test("the DM's notes go out in the table file and come back in the table opened from it; no player gets them (#2333)", async () => {
+  const w = world();
+  const { dm, pat, code } = played(w);
+  dm.say({ t: "act", action: { type: "notebook", op: "add", title: "CANARY", text: "He has the key." } });
+  dm.say({ t: "export" });
+  const file = dm.last("export").table, notes = [{ id: "n1", title: "CANARY", text: "He has the key." }];
+  assert.deepEqual(file.state.notebook, notes);
+  pat.say({ t: "export" });
+  assert.equal(pat.last("export"), undefined, "a player is not given the table's file");
+  const r = await w.post(file);
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.notEqual(r.body.code, code);
+  assert.deepEqual(w.tables.get(r.body.code).state.notebook, notes);
+  const owner = w.conn();
+  owner.say({ t: "resume", code: r.body.code, token: r.body.token });
+  assert.deepEqual(owner.last("update").state.notebook, notes);
+  const sam = w.conn();
+  sam.say({ t: "join", code: r.body.code, name: "Sam" });
+  owner.say({ t: "approve", userId: sam.last("welcome").userId, ok: true });
+  assert.ok(sam.last("update"), "Sam was sent the table");
+  assert.ok(!JSON.stringify([pat.sent, sam.sent]).includes("CANARY"));
+});
+
 test("a player of the old table cannot use an old token on the new table, nor can the old DM", async () => {
   const w = world();
   const { dm, pat, code: old, file } = played(w);

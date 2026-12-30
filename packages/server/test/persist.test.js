@@ -75,3 +75,23 @@ test("undo of a given item does not cost the undo history at a restart: undo and
     await s.stop();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// #2333: the DM's notebook is kept with the table.
+test("the DM's notes come back after a restart, and no player is sent them then either", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hextable-persist-"));
+  try {
+    let s = await start(dir);
+    const got = await talk(s.port, [{ t: "host", name: "Dana" }, { t: "act", action: { type: "notebook", op: "add", title: "CANARY", text: "words" } },
+      { t: "act", action: { type: "notebook", op: "add", title: "Two" } }],
+    (g) => g.some((m) => m.t === "undoable" && m.undo.length === 2));
+    const { code, token } = got.find((m) => m.t === "welcome");
+    await s.stop();
+
+    s = await start(dir);
+    const back = await talk(s.port, [{ t: "resume", code, token }], (g) => g.some((m) => m.t === "update"));
+    assert.deepEqual(back.find((m) => m.t === "update").state.notebook, [{ id: "n1", title: "CANARY", text: "words" }, { id: "n2", title: "Two" }]);
+    const pat = await talk(s.port, [{ t: "join", code, name: "Pat" }], (g) => g.some((m) => m.t === "welcome"));
+    assert.ok(!JSON.stringify(pat).includes("CANARY"));
+    await s.stop();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

@@ -1,7 +1,7 @@
 // The DM's notebook, "My notes" (#2333): one action, `notebook`, for the DM alone; nothing of it for players.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apply } from "../src/engine.js";
+import { apply, current } from "../src/engine.js";
 import { NOTEBOOK_LIMITS } from "../src/handouts.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { newGame } from "../src/scenario.js";
@@ -82,4 +82,52 @@ test("going back to the last rest keeps the notes as they are now", () => {
   step({ type: "advanceTime", minutes: 30 });
   assert.ok(h.rewind(s, "rest"));
   assert.deepEqual(s.notebook, [{ id: "n1", title: "Written after the rest" }]);
+});
+
+test("written while a player's question waits: the question stands, the answer works, and the action run again neither loses nor doubles a note", () => {
+  const s = newGame(5), h = createHistory();
+  s.entities.fighter.owner = "pat";
+  s.entities.fighter.inspired = true;
+  const step = (action, ctx = DM) => {
+    const before = mark(s), r = ok(apply(s, action, ctx));
+    h.record(before, s, describeStep(action, r.events, before, s));
+    return r;
+  };
+  step({ type: "notebook", op: "add", title: "Before" });
+  step({ type: "save", who: "fighter", ability: "dex", dc: 40 });
+  const asked = JSON.stringify(s.pending);
+  assert.ok(s.pending, "Pat is asked about Heroic Inspiration");
+  step({ type: "notebook", op: "add", title: "While" });
+  step({ type: "notebook", op: "add", title: "Gone" });
+  step({ type: "notebook", op: "edit", id: "n2", title: "While, changed" });
+  step({ type: "notebook", op: "delete", id: "n3" });
+  assert.equal(JSON.stringify(s.pending), asked, "the question still waits");
+  const kept = [{ id: "n1", title: "Before" }, { id: "n2", title: "While, changed" }];
+  const r = step({ type: "react", prompt: s.pending.n, take: null }, PAT);
+  assert.equal(s.pending, undefined);
+  assert.ok(r.events.some((e) => e.type === "save"), "the save was made");
+  assert.deepEqual(s.notebook, kept);
+  // As with any step made while a question waited (history.js): one Undo of the answered action goes back through them, and Redo brings them back.
+  h.undo(s);
+  assert.deepEqual(s.notebook, [{ id: "n1", title: "Before" }]);
+  while (h.redo(s));
+  assert.deepEqual(s.notebook, kept);
+});
+
+test("written while the window for legendary actions is open: the window stands and closes as before", () => {
+  const s = newGame(5);
+  ok(apply(s, { type: "setting", key: "autoEngage", value: false }, DM));
+  ok(apply(s, { type: "setting", key: "legendaryWindows", value: true }, DM));
+  const f = s.entities.fighter.pos;
+  ok(apply(s, { type: "spawn", monster: "adult-green-dragon", at: { q: f.q + 3, r: f.r } }, DM));
+  ok(apply(s, { type: "startEncounter", center: f }, DM));
+  for (let i = 0; i < 4 && !s.encounter.between; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  const window = JSON.stringify(s.encounter.between);
+  assert.ok(s.encounter.between);
+  ok(note(s, { op: "add", title: "Between turns" }));
+  ok(note(s, { op: "edit", id: "n1", text: "Breath next" }));
+  assert.equal(JSON.stringify(s.encounter.between), window);
+  ok(apply(s, { type: "legendary", actor: s.encounter.between.offered[0], skip: true }, DM));
+  assert.equal(s.encounter.between, undefined);
+  assert.deepEqual(s.notebook, [{ id: "n1", title: "Between turns", text: "Breath next" }]);
 });
