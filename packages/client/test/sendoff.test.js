@@ -174,3 +174,61 @@ test('the spells learned here are listed for the player, and for the DM only whi
   box.onchange();
   assert.equal(line.hidden, true);
 });
+
+// ---------- #2342: two heroes ----------
+const pair = (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  const a = screens(), away = {};
+  const heroes = { h: { id: 'h', name: 'Kerrin', kind: 'pc', owner: 'p', sheet: { name: 'Kerrin' } }, i: { id: 'i', name: 'Vex', kind: 'pc', owner: 'p', sheet: { name: 'Vex' } } };
+  const state = { entities: heroes, away };
+  const so = initSendOff({ getT: () => a.T, getState: () => state, leave: (kept) => a.left.push(kept), toast: () => {}, twoTap() {} });
+  // `screens` made a box of its own for the first one: the one looked at is this one's.
+  document.body.kids = document.body.kids.slice(-1);
+  const title = () => a.at('so-title').textContent, later = () => t.mock.timers.tick(700);
+  const taken = () => so.result({ status: 'taken', name: 'Vex', file: JSON.stringify(makeFile(structuredClone(pregens[0].sheet), { cid: 'b'.repeat(22) })) });
+  return { ...a, so, heroes, away, title, later, taken };
+};
+
+test('two heroes, leaving: each is asked about before the seat goes, and a second tap on the same place answers nothing', (t) => {
+  const a = pair(t);
+  assert.equal(a.so.ask(), true);
+  assert.equal(a.title(), 'Take Kerrin home?');
+  a.at('so-plain').click();
+  assert.deepEqual([a.title(), a.left], ['Take Vex home?', []]);
+  a.at('so-plain').click();
+  assert.deepEqual(a.left, [], 'too soon to be an answer about Vex');
+  a.later();
+  a.at('so-plain').click();
+  assert.deepEqual([a.left, a.sent], [[false], []]);
+});
+
+test('two heroes, one file taken: the other is asked about, in another place of the world too, and its sheet offers it', (t) => {
+  const a = pair(t);
+  a.so.ask('i');
+  assert.equal(a.title(), 'Take Vex home?');
+  a.at('so-take').click();
+  assert.deepEqual(a.sent, [{ actor: 'i' }]);
+  delete a.heroes.i;
+  a.away.h = { record: a.heroes.h };
+  delete a.heroes.h;
+  a.taken();
+  assert.match(a.at('so-others').textContent, /You still have Kerrin/);
+  a.at('so-leave').click();
+  assert.deepEqual([a.title(), a.left], ['Take Kerrin home?', []]);
+  a.at('so-take').click();
+  assert.deepEqual(a.sent[1], { actor: 'h', kept: true });
+  a.so.ask();
+  a.later();
+  a.at('so-plain').click();
+  assert.deepEqual(a.left, [true]);
+});
+
+test('with one hero the screen says nothing of others and sends no actor', (t) => {
+  const a = pair(t);
+  delete a.heroes.i;
+  a.so.ask('h');
+  assert.equal(a.at('so-each'), null);
+  assert.equal(a.at('so-plain').textContent, 'Leave without the file');
+  a.at('so-take').click();
+  assert.deepEqual(a.sent, [{}]);
+});

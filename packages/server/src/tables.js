@@ -1023,10 +1023,12 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   const offersSig = (t) => JSON.stringify([heroesOf(t).map((e) => [e.name, e.owner ?? null]), inUsePacks(t).map((p) => p.hash), (t.packs ?? []).filter((p) => !packOn(p)).map((p) => p.hash)]);      // the switched-off ones too: they bar an Allow
   const retellOffers = (t) => { letGo(t); if (t.members.some((m) => m.offer) && offersTold.get(t) !== offersSig(t)) lobby(t, true); retellTakes(t); };
   const hasHero = (t, m) => heroesOf(t).some((e) => e.owner === m.id);
+  // A player who has a hero brings no other, unless the table rule `moreHeroes` is on (#2342).
+  const barred = (t, m) => t.state.settings?.moreHeroes !== "on" && hasHero(t, m);
   // An offer whose owner has a hero some other way (a claim from the pick list, the DM's gift, an undo) is let go, its place freed and its owner told why.
   const dropped = (m, offer) => answered(m, { t: "offerResult", status: "dropped", name: offer.file.sheet.name, report: [] });
   function letGo(t) {
-    const gone = t.members.filter((m) => m.offer && hasHero(t, m));
+    const gone = t.members.filter((m) => m.offer && barred(t, m));
     if (!gone.length) return;
     for (const m of gone) { const o = m.offer; delete m.offer; latestOffer.delete(m); dropped(m, o); }
     save(t);
@@ -1681,7 +1683,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const t = table, m = me;
         if (m.role !== "player") return error("The DM adds characters with setSheet.");
         if (!takesOffers(t)) return error("This table does not take characters people bring. Ask the DM.");
-        if (Object.values(t.state.entities).some((e) => e.kind === "pc" && e.owner === m.id)) return error("You already have a character.");
+        if (barred(t, m)) return error("You already have a character.");
         const from = conn.addr ? `${t.code} ${conn.addr}` : m;
         if (offeredAt.has(from) && now() - offeredAt.get(from) < OFFER_GAP_MS) return error("You have just offered a character. Wait a few seconds.");
         for (const [k, at] of offeredAt) if (now() - at >= OFFER_GAP_MS) offeredAt.delete(k);
@@ -1697,7 +1699,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const offer = { file, allow: [], history: file.blocks?.length ? null : { verdict: "none", consistent: true } };
         latestOffer.set(m, offer);
         const keep = () => {
-          if (hasHero(t, m)) return dropped(m, offer);      // they got one while the history was being verified
+          if (barred(t, m)) return dropped(m, offer);      // they got one while the history was being verified
           // Asked again here: other offers may have been kept while a history was verified.
           if (full()) return tell(m, { t: "error", error: "The DM can't take an offer right now." });
           try { offer.own = ownReport(file, offer.history); } catch { return tell(m, { t: "error", error: "That character could not be checked." }); }
@@ -1783,7 +1785,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // Now that they are in, the owner is told which of the table's own pieces took a stand-in's place (#2267).
         const own = told(o).map((d) => { const u = copy.used?.find((x) => x.key === d.key); return u ? { ...d, detail: `${d.detail} You were admitted with ${u.name}.` } : d; });
         // What the send-off needs of the file it came in: its own homebrew, what was left aside and what was stood in for.
-        const inNow = [...heroesIn(t.state).values()].find((e) => e.owner === m.id);
+        const inNow = heroesIn(t.state).get(res.events.find((e) => e.type === "admitted")?.id);      // the one just let in: the player may have others (#2342)
         if (inNow) (t.came ??= {})[inNow.id] = { ...cameOf(inNow), user: m.id, player: m.name, file: o.file, parked: copy.parked.map(({ kind, id, name, coins }) => (kind === "coins" ? { kind, coins } : { kind, id, name })), standIns: standInsMade(o.file, copy.sheet) };
         // What of their own file was not brought in (coins and items held back at customs, things the table lacks): told to its owner alone.
         const parked = copy.parked.map(({ kind, name, coins }) => (kind === "coins" ? { kind, coins } : { kind, name }));
@@ -2036,6 +2038,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       }
       // A file made is not taken back. Given another hero since, and saying the file is kept, the player may send that one home too.
       if (m.take?.done && !(msg.ok === undefined && msg.kept === true && heldBy(t, m).length)) return conn.send(takeMessage(t, m));
+      // An `actor` that is not the sender's is refused as one that does not exist, and changes nothing: a file held stays held.
+      if (msg.ok === undefined && msg.actor !== undefined && !heldBy(t, m).some((x) => x.id === msg.actor)) return error("You have no character here to take home.");
       if (m.take?.done) delete m.take;
       if (msg.ok === false) {
         if (m.take) { dropTake(m); save(t); lobby(t, true); }

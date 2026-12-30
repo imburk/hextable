@@ -2250,7 +2250,8 @@ function pickList(free, eligible) {
 function pickToastGone() { const t = $('toast'); if (!t.hidden && /^Tap again to play as /.test(t.textContent)) { clearTimeout(toastTimer); t.hidden = true; } }
 function renderPick() {
   const box = $('menu-pick'), me = T?.you?.userId;
-  const plan = pickPlan(S, { me, dm: !!S && isDM(), solo: !!(T?.solo || T?.readOnly) }), hasChar = plan.has;
+  const takes = !!S && !T.solo && !isDM() && (S.settings.characters ?? 'own-trusted') !== 'new';      // #757: a table that takes characters people bring
+  const plan = pickPlan(S, { me, dm: !!S && isDM(), solo: !!(T?.solo || T?.readOnly), takes }), hasChar = plan.has;
   if (hasChar && pickMenu >= 0) { const was = pickMenu; pickMenu = -1; if (was === menuCloses && D.arc) D.close(false); }
   // #2340: the list asked for again is put away when the hero is theirs (the menu with it, as the first time), and when the menu, the rule or their first hero goes.
   const taken = pickMore >= 0 && plan.held > pickMore;
@@ -2258,7 +2259,7 @@ function renderPick() {
   if (taken && D.arc) D.close(false);
   const more = pickMore >= 0, free = hasChar ? [] : plan.open;
   $('pick-more').hidden = !plan.another || more;
-  const bring = !!S && !T.solo && !isDM() && !hasChar && (S.settings.characters ?? 'own-trusted') !== 'new';      // #757: a table that takes characters people bring
+  const bring = takes && (!hasChar || more);       // #2342: and for another hero, where the rule allows one
   const rows = pickList(more ? plan.open : free, !!S && !T.solo && !isDM() && (!hasChar || more));
   box.hidden = !rows && !bring;
   // #1737: a section that is not shown says nothing either, so no read of the page still says "Pick who you play" to a player who has a hero.
@@ -2869,7 +2870,7 @@ function renderSheet() {
   drawSheet($('sheet-body'), e, {
     S, dm: isDM(), solo: !!T.solo, mine, act, dry, spells: SPL, chron: () => (T.solo ? soloRecall(['chronicle']) : chron),
     levelUp: levelUpHtml(S, e, { dm: isDM(), tag: 'sheet', me: T?.you?.userId ?? null }), onLevelUp: (id) => QE.levelUp(id),
-    banner: () => CLS.sheetBanner(e), bindBanner: (root) => CLS.bindSheet(root, e), takeHome: SO.can() && mine(e) && e.sheet ? () => SO.ask() : null, popOut: POP.can() ? () => POP.open('character') : null,
+    banner: () => CLS.sheetBanner(e), bindBanner: (root) => CLS.bindSheet(root, e), takeHome: SO.can() && mine(e) && e.sheet ? () => SO.ask(e.id) : null, popOut: POP.can() ? () => POP.open('character') : null,
     isHomebrew: (id) => PK.isHomebrew(id), packOf: (id) => PK.packOf(id), reading: (id) => PK.reading(id),
     refresh: () => { refreshAsk = { party: false, block: e.kind === 'npc', at: Date.now() }; act({ type: 'refresh', actor: e.id }); },
   });

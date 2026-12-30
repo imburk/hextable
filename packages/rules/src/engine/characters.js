@@ -246,6 +246,8 @@ export const levelRange = (v) => {
 // The offers as a clean list (a list that is not one, or an entry that is not whole, is read as nothing; never thrown on).
 const offersOf = (s) => (Array.isArray(s.offers) ? s.offers.filter((o) => isRec(o) && typeof o.user === 'string' && o.user && isRec(o.sheet)) : []);
 const hasCharacter = (s, user) => Object.values(s.entities).some((e) => e.kind === 'pc' && ownerOf(s, e) === user);
+// Whether that player may have no other character brought for them: the table rule `moreHeroes` lifts it (#2342).
+const barred = (s, user) => s.settings.moreHeroes !== 'on' && hasCharacter(s, user);
 
 // SRD "Armor", "Donning and Doffing Armor": minutes to don and to doff a suit by its category. A Shield is one Utilize action either way, so it is not here and moves no clock.
 const SUIT_MINUTES = { light: { on: 1, off: 1 }, medium: { on: 5, off: 1 }, heavy: { on: 10, off: 5 } };
@@ -787,11 +789,11 @@ export const handlers = {
   },
   // A player offers a character: { type: 'offer', sheet }. The sheet must be one `setSheet` would play; it waits for the DM (`admit` or `decline`). Offering
   // again replaces the player's earlier offer. Refused at a table whose `characters` rule is `new`, for the DM (who has `setSheet`), and for a player who
-  // already has a character (`claim` allows one). Only the DM is told of it (view.js: `offered` is not a type a player is sent).
+  // already has a character, unless the table rule `moreHeroes` is on. Only the DM is told of it (view.js: `offered` is not a type a player is sent).
   offer(s, a, ctx, ev) {
     ctx.role === 'player' && typeof ctx.userId === 'string' && ctx.userId || fail(ctx.role === 'dm' ? 'The DM adds characters with setSheet.' : 'Join the table first.');
     charactersRule(s) !== 'new' || fail('This table does not take characters people bring. Ask the DM.');
-    !hasCharacter(s, ctx.userId) || fail('You already have a character.');
+    !barred(s, ctx.userId) || fail('You already have a character.');
     const sheet = trimmed(a.sheet);
     sheet?.trainedArmour === undefined || fail('Training in armour is the DM\'s to grant. Offer the character without it and ask the DM.');
     const problems = validate(sheet);
@@ -817,7 +819,7 @@ export const handlers = {
     if (offer && a.sheet !== undefined && JSON.stringify(a.sheet) !== JSON.stringify(offer.sheet)) fail('That is not the character that was offered.');
     const given = trimmed(offer ? offer.sheet : a.sheet);
     given !== undefined || fail('Nothing has been offered by that player.');
-    !hasCharacter(s, a.user) || fail('That player already has a character.');
+    !barred(s, a.user) || fail('That player already has a character.');
     const problems = validate(given);
     problems.length === 0 || fail(`That sheet can't be played yet. ${problems[0]}`);
     const range = levelRange(s.settings.level) || fail('Set a level range before admitting characters.');
