@@ -6,12 +6,13 @@ import { screenTurnLine, shownName } from './tracker.js';
 const up = (e) => !!e && !e.dead;
 
 // "Pick who you play" and, at a table whose rule `moreHeroes` is on, "Play another hero" (#2340): `held` is how many heroes this person owns, `has` that they play one (or
-// watch theirs elsewhere), `open` the heroes nobody plays among what they were sent (none for the DM or a solo game), `another` that the second button is shown.
-export function pickPlan(S, { me, dm = false, solo = false } = {}) {
+// watch theirs elsewhere), `open` the heroes nobody plays among what they were sent (none for the DM or a solo game), `another` that the second button is shown
+// (there is one to pick, or the table `takes` a character they bring: #2342).
+export function pickPlan(S, { me, dm = false, solo = false, takes = false } = {}) {
   const all = Object.values(S?.entities ?? {});
   const held = all.filter((x) => x.owner === me).length, has = held > 0 || !!S?.watching;
   const open = dm || solo ? [] : all.filter((x) => x.kind === 'pc' && !x.owner && !x.dead);
-  return { held, has, open, another: has && S.settings?.moreHeroes === 'on' && open.length > 0 };
+  return { held, has, open, another: has && S.settings?.moreHeroes === 'on' && !dm && !solo && (open.length > 0 || takes) };
 }
 
 // The turn chip (Decision 4): one line beside the menu button through a fight. `{ round, who, rest, text, mine, label }`: `round` ("Round 2") and `rest` ("you in 2",

@@ -706,3 +706,105 @@ test("spells learned here are named in the preview and in the DM's row, homebrew
   w.dm.say({ t: "takeResult", userId: pat.id, seen: row.seen, level: false, coins: true, items: [] });
   assert.deepEqual([pat.last("takeResult").take.spells, w.dm.last("lobby").takes[0].spells], [[], names]);
 });
+
+// ---------- #2342: a player with two heroes ----------
+const second = () => characterFile({ cid: "d".repeat(22), sheet: { ...fighter(), name: "Vex" }, born: { level: 1, how: "built", by: "self" }, coins: { gp: 7 } }).file;
+const bring = (w, pat, file) => {
+  w.clock.time += 60_000;
+  pat.say({ t: "offer", character: file });
+  w.dm.say({ t: "offerResult", userId: pat.id, file: entryHash(JSON.parse(JSON.stringify(file))), ok: true, ack: true });
+};
+function two() {
+  const made = played();
+  made.w.act({ type: "setting", key: "moreHeroes", value: "on" });
+  bring(made.w, made.pat, second());
+  return { ...made, other: made.w.hero("Vex").id };
+}
+const sendHome = (w, pat, actor, kept) => {
+  pat.say({ t: "take", actor, ...(kept && { kept }) });
+  w.clock.time += TAKE_WAIT_MS;
+  pat.say({ t: "take", actor });
+  pat.say({ t: "take", ok: true, seen: pat.last("takeResult").seen });
+  assert.equal(pat.last("takeResult").status, "taken", pat.last("error")?.error);
+  return parseCharacterFile(pat.last("takeResult").file).file;
+};
+
+test("moreHeroes: off, a player with a hero brings no other, in the same words; on, they do, and each hero keeps what it arrived with", () => {
+  const { w, pat, id } = played();
+  bring(w, pat, second());
+  assert.equal(pat.last("error").error, "You already have a character.");
+  assert.equal(w.hero("Vex"), undefined);
+  w.act({ type: "setting", key: "moreHeroes", value: "on" });
+  bring(w, pat, second());
+  assert.equal(w.hero("Vex").owner, pat.id);
+  assert.equal(w.hero().owner, pat.id);
+  assert.equal(w.t.came[id].file.cid, "c".repeat(22), "the first hero's record is not written over");
+  assert.equal(w.t.came[w.hero("Vex").id].file.cid, "d".repeat(22));
+  // An offer still waiting when the rule goes off is let go.
+  w.clock.time += 60_000;
+  pat.say({ t: "offer", character: arriving({ cid: "e".repeat(22) }) });
+  assert.equal(pat.last("offerResult").status, "waiting");
+  w.act({ type: "setting", key: "moreHeroes", value: "off" });
+  assert.equal(pat.last("offerResult").status, "dropped");
+});
+
+test("two heroes, both taken home: two files, each its own, and no hero is left", () => {
+  const { w, pat, id, other } = two();
+  const a = sendHome(w, pat, id);
+  assert.equal(w.hero("Vex").owner, pat.id, "the other is untouched");
+  const b = sendHome(w, pat, other, true);
+  assert.deepEqual([a.sheet.name, a.cid, b.sheet.name, b.cid], ["Kerrin", "c".repeat(22), "Vex", "d".repeat(22)]);
+  pat.say({ t: "leave", kept: true });
+  assert.deepEqual([w.hero(), w.hero("Vex"), w.t.members.some((m) => m.id === pat.id)], [undefined, undefined, false]);
+});
+
+test("two heroes, a file for one: the other stays theirs through a lost line, and is freed only by leaving with the file kept", () => {
+  const { w, pat, other } = two();
+  sendHome(w, pat, w.hero().id);
+  pat.drop();
+  assert.equal(w.hero("Vex").owner, pat.id);
+  const back = w.sit({ t: "resume", code: w.code, token: pat.token });
+  assert.equal(back.last("takeResult").status, "taken", "the file is sent again");
+  back.say({ t: "leave" });
+  assert.equal(w.hero("Vex").owner, pat.id, "leaving with the file not kept frees nobody");
+  const again = w.sit({ t: "resume", code: w.code, token: pat.token });
+  again.say({ t: "leave", kept: true });
+  assert.deepEqual([w.hero("Vex").id, w.hero("Vex").owner ?? null], [other, null]);
+});
+
+test("two heroes, neither taken: asking changes nothing, and leaving frees both", () => {
+  const { w, pat, id, other } = two();
+  pat.say({ t: "take", actor: id });
+  pat.say({ t: "take", ok: false });
+  assert.deepEqual([w.hero().owner, w.hero("Vex").owner], [pat.id, pat.id]);
+  pat.say({ t: "leave" });
+  assert.deepEqual([w.hero().owner ?? null, w.hero("Vex").owner ?? null, w.hero("Vex").id, other], [null, null, other, other]);
+});
+
+test("another player's hero is refused in the words for one that does not exist, and a file held stays held", () => {
+  const { w, pat, id } = two();
+  const sam = w.join("Sam");
+  bring(w, sam, characterFile({ cid: "e".repeat(22), sheet: { ...fighter(), name: "Odo" }, born: { level: 1, how: "built", by: "self" }, coins: {} }).file);
+  const odo = w.hero("Odo").id;
+  sendHome(w, pat, id);
+  const said = (actor) => { pat.say({ t: "take", actor, kept: true }); return pat.last("error").error; };
+  assert.equal(said(odo), said("nobody"));
+  assert.equal(said(odo), "You have no character here to take home.");
+  assert.equal(w.t.members.find((m) => m.id === pat.id).take.done.name, "Kerrin");
+  assert.equal(w.hero("Odo").owner, sam.id);
+});
+
+test("two heroes with the DM gone: each is taken with no wait; one in a place not in play is refused and stays theirs", () => {
+  const { w, pat, id, other } = two();
+  w.t.state.parked = { elsewhere: { entities: { [other]: w.t.state.entities[other] } } };
+  delete w.t.state.entities[other];
+  w.dm.drop();
+  pat.say({ t: "take", actor: id });
+  assert.equal(pat.last("takeResult").status, "ready");
+  pat.say({ t: "take", ok: true, seen: pat.last("takeResult").seen });
+  pat.say({ t: "take", actor: other, kept: true });
+  assert.equal(pat.last("takeResult").name, "Vex");
+  pat.say({ t: "take", ok: true, seen: pat.last("takeResult").seen });
+  assert.match(pat.last("error").error, /can't leave just now/);
+  assert.equal(w.t.state.parked.elsewhere.entities[other].owner, pat.id);
+});

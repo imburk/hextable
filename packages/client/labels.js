@@ -23,7 +23,7 @@ export function tierOf(id, hl = {}, dead = false) {
   if (is(hl.marked)) return TIER.marked;
   if (is(hl.turn)) return TIER.turn;
   if (is(hl.selected)) return TIER.selected;
-  if (has(hl.targets) || has(hl.allies)) return TIER.lit;
+  if (is(hl.asked) || has(hl.targets) || has(hl.allies)) return TIER.lit;       // #2343: `asked`, the creature a question that is up is about
   return dead ? TIER.dead : TIER.rest;
 }
 

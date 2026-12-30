@@ -322,4 +322,75 @@ export default async function joinchar(browser, url) {
       });
     } finally { for (const c of ctxs) await c.close(); }
   });
+
+  await scenario('joinchar: a player with two heroes (#2342) brings the second, and on leaving is asked about each before the seat goes', async (run) => {
+    const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+    const ctxs = [await browser.newContext({ viewport: { width: 1280, height: 800 } }), await browser.newContext(phone)];
+    try {
+      const [dm, pl] = [await ctxs[0].newPage(), await ctxs[1].newPage()];
+      run.watch(dm, ' (DM)'); run.watch(pl, ' (player)');
+      const both = async (name) => { await shot(pl, `joinchar-two-${name}-phone`); await pl.setViewportSize({ width: 1280, height: 800 }); await shot(pl, `joinchar-two-${name}-wide`); await pl.setViewportSize({ width: 390, height: 844 }); };
+      const bringIn = async () => {
+        await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .rc-offer');
+        await dm.click('#dm-table .rc-offer button'); await waitShown(dm, '#rc-review');
+        await dm.check('#rc-ack'); await dm.click('#rc-accept'); await waitShown(dm, '#rc-review', false);
+        await waitShown(pl, '#rc-outcome'); await pl.tap('#rc-ok'); await waitShown(pl, '#rc-outcome', false);
+      };
+      const takeOne = async (name) => {
+        await pl.tap('#so-take'); await waitShown(pl, '#so-wait');
+        await openMenu(dm, []); await waitShown(dm, '#waiting-list [data-wait^="takeas:"]');
+        await dm.click('#waiting-list [data-wait^="takeas:"]');
+        await wait(pl, (n) => document.querySelector('#so-title').textContent === `Take ${n} home` && !document.querySelector('#so-confirm').disabled, name);
+        await pl.tap('#so-confirm'); await waitShown(pl, '#so-leave');
+      };
+      let code;
+      await run.do('the DM allows more than one hero; a player joins with Kerrin and then brings Vex from the menu', async () => {
+        await open(dm, url); await dm.fill('#lobby-name', 'Smoke DM'); await dm.click('#lobby-host');
+        await wait(dm, () => document.querySelector('#dm-table code')?.textContent.length === 6);
+        code = await dm.evaluate(() => document.querySelector('#dm-table code').textContent);
+        await dm.evaluate(() => { window.hextable.act({ type: 'setting', key: 'level', value: { min: 1, max: 5 } }); window.hextable.act({ type: 'setting', key: 'moreHeroes', value: 'on' }); });
+        await ctxs[1].addInitScript((list) => { try { if (!localStorage.getItem('hextable.characters')) localStorage.setItem('hextable.characters', list); } catch { /* storage unavailable */ } }, JSON.stringify([fileFor('Vex')]));
+        await sleep(10500);       // one offer from an address every ten seconds
+        await open(pl, url); await pl.fill('#lobby-name', 'Twice'); await pl.fill('#lobby-code', code);
+        await pl.tap('#lobby-join-mine'); await waitShown(pl, '#rc-pick');
+        const [chooser] = await Promise.all([pl.waitForEvent('filechooser'), pl.tap('#rc-from-file')]);
+        await chooser.setFiles({ name: 'kerrin.hextable-character.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fileFor('Kerrin'))) });
+        await wait(pl, () => document.querySelector('#rc-mine')?.dataset.status === 'waiting');
+        await bringIn();
+        await wait(pl, () => Object.values(window.hextable.state?.entities ?? {}).some((e) => e.name === 'Kerrin' && e.owner));
+        await sleep(10500);
+        await openMenu(pl, []); await waitShown(pl, '#pick-more'); await pl.tap('#pick-more');
+        await waitShown(pl, '#bring-open'); await both('bring');
+        await pl.tap('#bring-open'); await waitShown(pl, '#mc-list');
+        await pl.locator('#mc-list [data-cid="vvvvvvvvvvvvvvvvvvvvvv"]').getByRole('button', { name: 'Offer to the DM' }).tap();
+        // The offer of a second hero is said to be sent, and stays in the menu until the DM answers.
+        await wait(pl, () => /Vex was sent to the DM/.test(document.querySelector('#toast')?.textContent ?? ''));
+        await waitShown(pl, '#bring-wait'); await waitShown(pl, '#bring-again'); await both('sent');
+        await pl.evaluate(() => window.hextable.drawer.close(false));
+        await openMenu(pl, []); await waitShown(pl, '#bring-wait');
+        await bringIn();
+        await wait(pl, () => Object.values(window.hextable.state.entities).filter((e) => e.kind === 'pc' && e.owner).length === 2);
+      });
+
+      await run.do('Leave offers each hero: a file for the first, then the second is asked about before anyone leaves', async () => {
+        await pl.evaluate(() => document.getElementById('btn-leave').click());
+        await waitShown(pl, '#so-take'); await fits(pl, '#sendoff');
+        const first = (await pl.textContent('#so-title')).match(/^Take (.+) home\?$/)[1], other = first === 'Kerrin' ? 'Vex' : 'Kerrin';
+        await both('ask');
+        await takeOne(first);
+        if (!(await pl.textContent('#so-others')).includes(other)) throw new Error('the other hero is not named');
+        await fits(pl, '#sendoff'); await both('taken');
+        await pl.tap('#so-leave');
+        await wait(pl, (n) => document.querySelector('#so-title').textContent === `Take ${n} home?`, other);
+        await fits(pl, '#sendoff'); await both('second');
+        if (!(await dm.evaluate((n) => Object.values(window.hextable.state.entities).some((e) => e.name === n && e.owner), other))) throw new Error(`${other} was released unasked`);
+        await takeOne(other);
+        await pl.tap('#so-leave');
+        await wait(pl, () => /You left the table/.test(document.querySelector('#lobby-msg')?.textContent ?? ''));
+        const mine = await pl.evaluate(() => JSON.parse(localStorage.getItem('hextable.characters') ?? '[]').filter((f) => f.blocks?.length).map((f) => f.sheet.name).sort().join());
+        if (mine !== 'Kerrin,Vex') throw new Error(`signed files held: ${mine}`);
+        await wait(dm, () => !Object.values(window.hextable.state.entities).some((e) => e.name === 'Kerrin' || e.name === 'Vex'));
+      });
+    } finally { for (const c of ctxs) await c.close(); }
+  });
 }

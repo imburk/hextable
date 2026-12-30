@@ -44,8 +44,22 @@ export function initSendOff({ getT, getState, leave, toast, twoTap }) {
   document.body.append(box);
   // What this window shows: null, 'ask', 'player' (the server's last `takeResult`) or 'dm' (one row of `lobby.takes`).
   let view = null, last = null, until = 0, kept = '', saved = false, dmUser = null, dmSeen = '', timer = null, closed = false;
-  const hero = () => Object.values(getState()?.entities ?? {}).find((e) => e.kind === 'pc' && e.sheet && e.owner === getT()?.you?.userId) ?? null;
-  const can = () => { const T = getT(); return !!T && !T.solo && T.you?.role === 'player' && !!hero(); };
+  // A player with more than one hero (the table rule `moreHeroes`; #2342) is asked about each before the seat goes: `several` once two were seen (until one is left,
+  // in the place in play), `passed` those they said leave without a file, `taking` the one whose file was asked for, `chained` a question come to from another.
+  let several = false, passed = new Set(), taking = null, drawn = 0, chained = false;
+  // Every hero of this player, those in a place of the world that is not in play too (`away`).
+  const owned = () => {
+    const S = getState(), me = getT()?.you?.userId;
+    const all = [...Object.values(S?.entities ?? {}), ...Object.values(S?.away ?? {}).map((a) => a.record)].filter((e) => e?.kind === 'pc' && e.sheet && e.owner === me);
+    if (all.length > 1) several = true;
+    else if (all.length && Object.values(S?.entities ?? {}).includes(all[0])) several = false;
+    return all;
+  };
+  // With one hero it is the one in the place in play, as it always was.
+  const heroes = () => { const all = owned(), here = Object.values(getState()?.entities ?? {}); return several ? all : all.filter((e) => here.includes(e)); };
+  // The heroes still to be asked about. After a file was made, every other one is, wherever it is.
+  const unasked = () => owned().filter((e) => e.id !== taking && !passed.has(e.id));
+  const can = () => { const T = getT(); return !!T && !T.solo && T.you?.role === 'player' && heroes().length > 0; };
 
   function close() { view = null; box.hidden = true; clearInterval(timer); timer = null; }
   function show(title, ...kids) {
@@ -58,27 +72,40 @@ export function initSendOff({ getT, getState, leave, toast, twoTap }) {
   const held = () => !kept || saved;
   // Closing before the file is made changes nothing, at either end. After, once this device has the file, the seat lets it go and a reload does not show it again.
   const stay = () => {
-    if (view === 'player') {
-      if (last?.status !== 'taken') { closed = true; getT()?.take?.({ ok: false }); }
-      else if (held()) getT()?.take?.({ close: true });
-    }
+    if (view === 'player' && last?.status !== 'taken') { closed = true; getT()?.take?.({ ok: false }); }
+    // A file made is let go from the next hero's question as from the file's own screen.
+    else if ((view === 'player' || (view === 'ask' && chained)) && last?.status === 'taken' && held()) getT()?.take?.({ close: true });
     close();
   };
 
-  // Leave, or the sheet's button: first the offer of the file. False when there is nothing to offer (the caller leaves as it always has).
-  function ask() {
+  // Leave, or a hero's sheet (`id`): first the offer of the file. False when there is nothing to offer (the caller leaves as it always has).
+  function ask(id) {
     // The file is made and the hero has gone with it: leaving goes through the screen that holds it, unless the player plays another since and has the old one.
     if (last?.status === 'taken' && (!can() || !held())) { drawPlayer(); return true; }
     if (!can()) return false;
-    view = 'ask'; closed = false;
-    const name = hero().name;
+    passed = new Set(); taking = null;
+    const all = heroes();
+    offer(all.find((e) => e.id === id) ?? all[0]);
+    return true;
+  }
+  function offer(e, next = false) {
+    view = 'ask'; closed = false; drawn = Date.now(); chained = next;
+    const name = e.name, more = owned().length > 1;
+    // Come from another hero's screen, a second tap of its button may land here: it is not an answer about this hero.
+    const fresh = () => next && Date.now() - drawn < 600;
     show(`Take ${name} home?`,
       el('p', { text: `${name} can go with you as a character file, to play at another table. Your DM can change what goes.` }),
-      el('div', { class: 'rc-actions so-actions' }, button('so-take', `Take ${name} with you`, () => { getT().take(last?.status === 'taken' ? { kept: true } : {}); }),
+      more ? el('p', { class: 'note', id: 'so-each', text: 'You have more than one hero here. You are asked about each before you leave.' }) : null,
+      el('div', { class: 'rc-actions so-actions' }, button('so-take', `Take ${name} with you`, () => { taking = e.id; getT().take({ ...(owned().length > 1 && { actor: e.id }), ...(last?.status === 'taken' && { kept: true }) }); }),
         // With an old file safe on this device, leaving says so, and the seat goes (with the hero played now).
-        button('so-plain', 'Leave without the file', () => { close(); leave(last?.status === 'taken'); }, 'leave'), button('so-stay', 'Stay at the table', close, 'quiet')));
+        button('so-plain', more ? `Leave without a file for ${name}` : 'Leave without the file', () => {
+          if (fresh()) return;
+          passed.add(e.id); taking = null;
+          const other = unasked()[0];       // asked at the tap: the DM may have given one while this screen was open
+          if (other) return offer(other, true);
+          close(); leave(last?.status === 'taken');
+        }, 'leave'), button('so-stay', 'Stay at the table', stay, 'quiet')));
     box.querySelector('#so-take')?.focus({ preventScroll: true });
-    return true;
   }
 
   function download() {
@@ -93,10 +120,12 @@ export function initSendOff({ getT, getState, leave, toast, twoTap }) {
     if (last.status === 'taken') {
       clearInterval(timer); timer = null;
       // The seat gives the file up only once this device has it, whether the player leaves or stays.
-      const go = button('so-leave', 'Leave the table', () => { close(); leave(true); }, 'leave'), shut = button('so-shut', 'Close and stay', stay, 'quiet');
+      const others = unasked();
+      const go = button('so-leave', 'Leave the table', () => { const other = unasked()[0]; if (other) return offer(other, true); close(); leave(true); }, 'leave'), shut = button('so-shut', 'Close and stay', stay, 'quiet');
       go.disabled = shut.disabled = !held();
       return show(`${last.name} is ready to go`,
         el('p', { id: 'so-kept', text: kept ? `Not kept on this device: ${kept} Save the file before you leave.` : `${last.name} is saved in My characters on this device.` }),
+        others.length ? el('p', { class: 'note', id: 'so-others', text: `You still have ${others.map((e) => e.name).join(' and ')}. You are asked about them before you leave.` }) : null,
         el('div', { class: 'rc-actions so-actions' }, button('so-file', 'Save a copy as a file', () => { download(); go.disabled = shut.disabled = false; }, 'quiet'), go, shut));
     }
     const waiting = () => Math.max(0, Math.ceil((until - Date.now()) / 1000));
@@ -203,8 +232,8 @@ export function initSendOff({ getT, getState, leave, toast, twoTap }) {
   }
   const waitItems = () => (getT()?.lobby?.takes ?? []).filter((t) => !t.answered).map((t) => ({ text: `${who(t)}: choose what leaves`, short: who(t), label: 'Choose', act: `takehome:${t.userId}`,
     left: t.userId, note: UNDO_WORDS, also: { label: 'Let them take it', act: `takeas:${t.userId}` } }));
-  const reset = () => { close(); last = null; told.clear(); closed = false; ends.clear(); stopClock(); };
+  const reset = () => { close(); last = null; told.clear(); closed = false; ends.clear(); stopClock(); several = false; passed = new Set(); taking = null; chained = false; };
 
-  box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (view === 'player') stay(); else close(); } });
+  box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); stay(); } });
   return { ask, result, rows, lobby, openDM, waitItems, letTake, tick, reset, can };
 }

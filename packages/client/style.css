@@ -849,3 +849,7 @@ body.in-scene:not(.drawer-pretable) #scene { padding-bottom: calc(max(16px, var(
 .cc-loot .cc-pick { flex: 1 1 160px; }
 /* On a phone the holder's words ("Shared by the party", "The party (nobody yet)") need the row: the line's name takes one of its own. */
 @media (max-width: 480px) { .cc-loot:not(.cc-new):not(.cc-carried) .cc-lname { flex-basis: 100%; } }
+
+/* #2344: the card that asks who follows is not to be missed (the DM answers for every hero nobody plays). `body` outranks formation.css, which is loaded later. */
+body #lead-asks .la-card { border: 2px solid var(--accent); }
+body #lead-asks .la-note { margin: 0 0 6px; font-size: .875em; }

@@ -1344,7 +1344,8 @@ function lookWhenDrawn(id, tries = 40) {
 // #2339: the first look at a map takes in the viewer's own heroes, else the party. A phone's far first view of a place comes in to them; the tilt and turn stay. false: no figure yet.
 function firstLook(st) {
   const ids = firstHeroes(Object.values(st?.entities ?? {}), { own: !isDM() && !T.solo ? mine : null, first: selId });
-  if (!ids.length || !R.focus(ids[0], true, 'first')) return false;
+  const own = !isDM() && !T.solo && !!ids.length && st.entities[ids[0]].kind === 'pc' && mine(st.entities[ids[0]]);       // #2344: a player's own hero is looked at from the ordinary tilt
+  if (!ids.length || !R.focus(ids[0], true, own ? 'hero' : 'first')) return false;
   if (ids.length > 1) R.frame(ids, clearMap(), { snap: true });
   return true;
 }
@@ -1433,6 +1434,7 @@ function beat(ev, ctx) {
   else if (ev.type === 'turn' && ev.id) { const opened = fightOpened === ev.id; fightOpened = null; if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc' && !placingStays(mode, S, selId)) select(ev.id); if (!isDM()) { if (!turnFrame(ev.id)) R.focus(ev.id, false, true); } else if (followTurn() && !opened && !turnFrame(ev.id)) R.focus(ev.id, reducedMotion(), true); }      // #1802: the DM's view follows a turn change unless the setting is off (Go to active and G always work); a player's is as before
   else if (ev.type === 'encounterStart' && isDM() && followTurn()) lookAtFight();
   else if (ev.type === 'map' || ev.type === 'begun') R.focus(partyFocus(S), true);     // a new place: look at the party
+  if (ev.type === 'claimed' && S.entities[ev.id]?.owner === T.you?.userId && !isDM()) R.focus(ev.id, true, 'hero');       // #2344: and on a phone it is come in to, from the ordinary tilt
 }
 
 // ---------- state updates ----------
@@ -2258,7 +2260,8 @@ function pickList(free, eligible) {
 function pickToastGone() { const t = $('toast'); if (!t.hidden && /^Tap again to play as /.test(t.textContent)) { clearTimeout(toastTimer); t.hidden = true; } }
 function renderPick() {
   const box = $('menu-pick'), me = T?.you?.userId;
-  const plan = pickPlan(S, { me, dm: !!S && isDM(), solo: !!(T?.solo || T?.readOnly) }), hasChar = plan.has;
+  const takes = !!S && !T.solo && !isDM() && (S.settings.characters ?? 'own-trusted') !== 'new';      // #757: a table that takes characters people bring
+  const plan = pickPlan(S, { me, dm: !!S && isDM(), solo: !!(T?.solo || T?.readOnly), takes }), hasChar = plan.has;
   if (hasChar && pickMenu >= 0) { const was = pickMenu; pickMenu = -1; if (was === menuCloses && D.arc) D.close(false); }
   // #2340: the list asked for again is put away when the hero is theirs (the menu with it, as the first time), and when the menu, the rule or their first hero goes.
   const taken = pickMore >= 0 && plan.held > pickMore;
@@ -2266,11 +2269,11 @@ function renderPick() {
   if (taken && D.arc) D.close(false);
   const more = pickMore >= 0, free = hasChar ? [] : plan.open;
   $('pick-more').hidden = !plan.another || more;
-  const bring = !!S && !T.solo && !isDM() && !hasChar && (S.settings.characters ?? 'own-trusted') !== 'new';      // #757: a table that takes characters people bring
+  const bring = takes && (!hasChar || more || !!RC.waiting());       // #2342: and for another hero, where the rule allows one; an offer that waits stays in sight
   const rows = pickList(more ? plan.open : free, !!S && !T.solo && !isDM() && (!hasChar || more));
   box.hidden = !rows && !bring;
   // #1737: a section that is not shown says nothing either, so no read of the page still says "Pick who you play" to a player who has a hero.
-  for (const [id, words] of [['pick-title', more ? 'Play another hero' : 'Pick who you play'], ['pick-note', 'Or ask the DM to give you one']]) { const w = box.hidden ? '' : words; if ($(id).textContent !== w) $(id).textContent = w; }
+  for (const [id, words] of [['pick-title', hasChar ? 'Play another hero' : 'Pick who you play'], ['pick-note', hasChar && !more ? '' : 'Or ask the DM to give you one']]) { const w = box.hidden ? '' : words; if ($(id).textContent !== w) $(id).textContent = w; }
   bringHtml(bring);
   { const says = outsideOn(S?.settings) && !more ? JOIN_LINE : '', p = $('pick-dice'); p.hidden = !says; if (p.textContent !== says) p.textContent = says; }       // outside dice: what a joining player is told (Decision 1)
   if (hasChar && !more) pickToastGone();       // the pick has succeeded: its "Tap again" is no longer true
@@ -2283,7 +2286,9 @@ function renderPick() {
 // Bring a character (#757, #2264): "Bring a character" opens My characters (or the build sheet) to choose or make a character, whose whole file goes to the table server
 // as a joining player's does (reviewchar.js, `offer`): the server makes the report, and this player is told what the DM answers. The engine's own `offer` action is no
 // longer sent from here; a saved game that holds one still shows it to the DM (`offerRows`).
+let bringMore = null, bringSay = false;       // #2342: the name of another hero brought by a player who has one, and whether "sent" is still to be said
 function bringOffer(sheet, file = makeFile(sheet)) {
+  bringMore = Object.values(S?.entities ?? {}).some((e) => e.kind === 'pc' && e.owner === T?.you?.userId) || !!S?.watching ? String(sheet.name ?? 'Your character') : null; bringSay = !!bringMore;
   RC.send({ text: JSON.stringify(file), name: String(sheet.name ?? '') });
   renderPick(); D.open();
 }
@@ -2761,6 +2766,7 @@ function refresh() {
   { const w = ED.on ? [] : [...WT.marks(), ...OS.marks()]; if (w.length) hl.area = [...(hl.area ?? []), ...w]; }      // the cells the DM chose for the water
   if (!ED.on && mode.kind !== 'fly') { if (WT.picking()) R.onDrag = WT.drag; else if (R.onDrag === WT.drag) R.onDrag = null; }
   hl.marked = keyMark?.id ?? stands?.foe ?? null;       // #1839: the creature the keys marked
+  hl.asked = (isDM() ? S.pending?.ask : S.prompt)?.target ?? null;       // #2343: whom a question is about keeps its name; only the player asked and the DM are sent one
   if (!ED.on) { hl.path = reachPath(); hlNow = hl; } else hlNow = null;
   R.setHighlights(ED.on ? ED.marks() : hl);
   reachLabel();
@@ -2877,7 +2883,7 @@ function renderSheet() {
   drawSheet($('sheet-body'), e, {
     S, dm: isDM(), solo: !!T.solo, mine, act, dry, spells: SPL, chron: () => (T.solo ? soloRecall(['chronicle']) : chron),
     levelUp: levelUpHtml(S, e, { dm: isDM(), tag: 'sheet', me: T?.you?.userId ?? null }), onLevelUp: (id) => QE.levelUp(id),
-    banner: () => CLS.sheetBanner(e), bindBanner: (root) => CLS.bindSheet(root, e), takeHome: SO.can() && mine(e) && e.sheet ? () => SO.ask() : null, popOut: POP.can() ? () => POP.open('character') : null,
+    banner: () => CLS.sheetBanner(e), bindBanner: (root) => CLS.bindSheet(root, e), takeHome: SO.can() && mine(e) && e.sheet ? () => SO.ask(e.id) : null, popOut: POP.can() ? () => POP.open('character') : null,
     isHomebrew: (id) => PK.isHomebrew(id), packOf: (id) => PK.packOf(id), reading: (id) => PK.reading(id),
     refresh: () => { refreshAsk = { party: false, block: e.kind === 'npc', at: Date.now() }; act({ type: 'refresh', actor: e.id }); },
   });
@@ -4772,7 +4778,12 @@ function start(transport, map = null) {
   lobbyBusy(!T.solo);
   T.on.update = received;
   closeTray?.(); armed = null; DICE.skip();
-  T.on.offerResult = (msg) => { RC.result(msg); if (S) refresh(); };
+  T.on.offerResult = (msg) => {
+    RC.result(msg); if (S) refresh();
+    if (bringSay && msg.status === 'waiting') { bringSay = false; toast(`${bringMore} was sent to the DM. The menu shows the offer until they answer.`, true, 6000); }
+    if (bringMore && msg.status === 'dropped') toast('The DM allows one hero each.', false, 6000);       // only the rule going off drops the offer of a player who had a hero
+    if (msg.status !== 'waiting') bringMore = null;
+  };
   T.on.takeResult = (msg) => SO.result(msg);
   T.on.error = (msg, expired) => {
     if (!expired && T.you && RC.refused(msg)) return;       // a refused offer or answer is said where it was made (reviewchar.js)

@@ -187,7 +187,12 @@ test("#2338: an attack's card names the target and says it hits or misses, where
     delete globalThis.document; delete globalThis.window;
     return made[0].innerHTML;
   };
-  assert.match(draw({ target: 's', hit: true }), /to hit Skeleton, a total of 22\. As it stands, it hits\./);
-  assert.match(draw({ target: 's', hit: false }), /As it stands, it misses\./);
-  assert.doesNotMatch(draw({}), /As it stands|Skeleton/);
+  assert.match(draw({ target: 's', hit: true, attack: 'Fire Bolt' }), /Jed, Fire Bolt: 11 on the die, 22 to hit Skeleton\. It hits\./);
+  assert.match(draw({ target: 's', hit: false }), /Jed: 11 on the die, 22 to hit Skeleton\. It misses\./);
+  assert.doesNotMatch(draw({}), /It hits|It misses|Skeleton/);
+  // #2343: "a new roll must be used" is said of a reroll alone.
+  const die = { reaction: 'bardic-die', name: 'Roll the Bardic Inspiration die (1d8) and add it: the die is spent' }, hi = { reaction: 'heroic-inspiration', name: 'Reroll the 11 with Heroic Inspiration' };
+  assert.doesNotMatch(draw({ options: [die] }), /new roll/i);
+  assert.match(draw({ options: [die, hi] }), /If you reroll, the new roll must be used\./);
+  assert.match(draw({ options: [{ reaction: 'indomitable', name: 'Reroll with Indomitable (+9): spends 1 of 1' }] }), />A new roll must be used\./);
 });

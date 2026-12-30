@@ -288,6 +288,19 @@ export function stillAsked(S, ask, { dm = false, mine = () => false } = {}) {
 export const followSends = (ask) => ask.ids.filter((id) => !ask.off.includes(id)).map((id) => ({ type: 'follow', actor: id, leader: ask.leader }));
 const listOf = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 export const askedWords = (names) => `Asked ${listOf(names)} to follow.`;
+// #2344: the leader reads who was asked, by who answers: each hero's player once, and the DM for those nobody plays, last. A player whose name the screen
+// does not hold is told by the hero's name.
+export function askedWho(S, ids, name) {
+  const all = Object.values(S.entities), who = new Set();
+  let dm = false;
+  for (const x of ids.map((id) => S.entities[id]).filter(Boolean)) {
+    const owner = ownerOf(S, x);
+    if (owner) who.add(all.find((e) => e.owner === owner && e.ownerName)?.ownerName ?? name(x)); else dm = true;
+  }
+  return dm ? [...who, 'the DM'] : [...who];
+}
+// Under the names: the DM is told why it is asked, and everyone that `follow` moves nobody (the engine walks a follower only behind its leader's next step).
+export const askNotes = (leader, dm) => [...(dm ? ['Nobody plays them: you answer.'] : []), `They set off when ${leader} next walks.`];
 export const askWords = (leader) => `Follow ${leader}?`;
 export const followLabel = (ask) => {
   if (ask.ids.length === 1) return 'Follow';
@@ -317,6 +330,7 @@ export function initLeadAsks(ctx) {
         + (choosing
           ? `<div class="la-pick" role="group" aria-label="Who follows">${ask.ids.map((id) => `<button type="button" class="la-who" data-who="${esc(id)}" aria-pressed="${!ask.off.includes(id)}">${name(id)}</button>`).join('')}</div>`
           : `<p class="la-names">${ask.ids.map(name).join(', ')}</p>`)
+        + askNotes(ctx.name(S.entities[ask.leader]), ctx.isDM()).map((t) => `<p class="la-note">${esc(t)}</p>`).join('')
         + `<div class="la-acts"><button type="button" class="la-yes" data-follow${followSends(ask).length ? '' : ' disabled'}>${followLabel(ask)}</button>`
         + (many ? `<button type="button" class="la-choose" data-choose aria-expanded="${choosing}">Choose</button>` : '')
         + '<button type="button" class="la-no" data-no>Not now</button></div></div>';
@@ -366,7 +380,7 @@ export function initLeadAsks(ctx) {
         noteAsked(asked, ev);
         const l = S.entities[ev.leader];
         if (l && !ctx.isDM() && ctx.mine(l)) {
-          ctx.toast(askedWords(ev.ids.map((id) => S.entities[id]).filter(Boolean).map((x) => ctx.name(x))), true, 3600);
+          ctx.toast(askedWords(askedWho(S, ev.ids, (x) => ctx.name(x))), true, 3600);
           ctx.asked?.(ev);
         }
         ask = nextAsk(S, ask, ev, who());
