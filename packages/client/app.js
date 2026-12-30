@@ -700,6 +700,7 @@ let modeSeq = 0;       // #1856: counts the player's choices of aim (setMode), s
 function setMode(m) { modeSeq++; friendAsk = null; strikeAsk = null; const was = mode === MOVE && D.isOpen && D.tab === 'sheet'; if (m === MOVE) sheetBeforeAim = false; mode = m; if (m !== MOVE) { const answered = foldedAim(); if (answered || !choicesFor()) { if (answered) foldSheet(); else foldMenu(); if (was && m.kind === 'spell') sheetBeforeAim = true; } } refresh(); }
 R.assetUrl = (id) => (T?.assets ? T.assets.url(id) : Promise.reject(new Error('Not at a table.')));      // level pictures come through the table's file store
 R.onPicture = () => { if (ED.on) refresh(); };
+window.addEventListener('hextable-first-view', () => { if (S) firstLook(S); });       // #2339: a backdrop map's far first view
 const DICE = createDice($('dice'), prefs, () => R.cameraAngles(), () => { hurry = skipHurries(S, dicing); });      // a tap on the dice ends the throw (dice.js), and on a foe's hurries the run
 
 // ---------- dice: who throws, and what is thrown (docs/specs/dice.md) ----------

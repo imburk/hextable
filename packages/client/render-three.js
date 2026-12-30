@@ -1485,6 +1485,7 @@ export class ThreeRenderer {
       const aspect = (this.canvas.clientWidth || 1) / (this.canvas.clientHeight || 1), narrow = aspect < 0.8 && !belowLand(pc?.pos, map), yaw = GD.firstYaw(narrow ? { ...data, centre: keepMiddle(map) ?? data.centre } : data, [w.x, w.z], GD.sunAt(this.state?.clock ?? 480, data.sky) ?? SUN, narrow);
       Object.assign(this.cam, { yaw, yawGoal: null, pitch: FIRST_PITCH, pitchGoal: null, dist: narrow ? GD.firstDist(data, [w.x, w.z], { yaw, pitch: FIRST_PITCH, aspect, min: ZOOM.max }) : ZOOM.max, distGoal: null });       // a hero in the cellars is looked at as before
       this.firstFar = narrow ? this.cam.dist : null;
+      queueMicrotask(() => { if (!this.dead) window.dispatchEvent(new CustomEvent('hextable-first-view')); });       // #2339: the page looks at its heroes, after a drawing that may have come late (grounds.js is loaded when first needed)
     }
     const u = this.u, mesh = (geom, mat, order) => { const m = new THREE.Mesh(geom, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.renderOrder = order; this.scene.add(m); this.gr.meshes.push(m); return m; };
     const tris = (arr) => {
