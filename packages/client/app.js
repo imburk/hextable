@@ -4686,7 +4686,7 @@ function start(transport, map = null) {
   T.on.modules = T.on.module = (msg) => ADV.feed(msg);       // the DM's copies of the modules, for the panel (adventurepanel.js)
   T.on.world = (msg) => { const w = isDM() ? worldWarningText(msg) : null; if (w) toast(w, false, 12000); };       // #974: the pack's warnings, once, to the DM that loaded it
   T.on.reconnected = () => { dmBackAt = Date.now(); AS.pause(); DW.shed(); NV.onReconnect(); tracker.render(); DI.reconnected(); };       // a table that comes back may have been redeployed meanwhile; the seats' reports held here are about the old connections (#2031)
-  T.on.diceClock = (msg) => DI.clock(msg);       // outside dice: the time left for a question (stage O2), for the card's countdown
+  T.on.diceClock = (msg) => { DI.clock(msg); RP.clock(msg); };       // the time left for a question, for its card's countdown: dice (outside dice, stage O2) or a reaction and a choice after a roll (prompts.md, P3)
   T.on.older = (entries) => {      // T196: the solo timeline answered after the read's deadline
     olderTl = entries.slice();
     LV.seed(toLines(olderTl));

@@ -193,7 +193,7 @@ P1 comes first; P2 and P3 need only P1; P4 and P5 need P1 and show on P2's card 
 - **Two waits.** A question for dice keeps its own `outsideWait` and lapse (docs/specs/outside-dice.md); `askWait` times every other question put to a player. One clock runs them (`diceclock.js`).
 - **The lapse** is `{ type: 'react', prompt, lapse: true }` with `ctx.host`. It is refused from anyone else, and for a question with the DM's number (`n < 0`) or about a creature no player has any more (released while the table waited). It is an undo step; `reactionAnswered` says `by: 'clock'`; the journal's file is ended, as for dice (DEBT T476).
 - **The time left** is the `diceClock` frame, to the DM and the asked player only. `reactionprompt.js` draws it from `clock(frame)`.
-- **Not wired (DEBT T533):** the page does not yet hand the frame to the card, and the DM has no control for `askWait` in the table's rules; players read it there.
+- **In the page:** `app.js` hands the frame to the card; the DM chooses `askWait` beside the dice's wait (not offered solo), and players read it in the table's rules.
 
 ### Left out of choices after a roll
 

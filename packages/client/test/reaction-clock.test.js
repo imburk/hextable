@@ -34,3 +34,10 @@ test('the card says the time left of its own question, and nothing with no frame
   assert.equal(time(), '');
   RP.fresh();
 });
+
+test('the DM\'s control: askWait in words, 60 when absent, and a change is told', async () => {
+  const { askWaitRule, settingChangeWords } = await import(pathToFileURL(join(tmp, 'tablecontrols.js')));
+  assert.equal(askWaitRule({}).value, '60');
+  assert.equal(askWaitRule({ askWait: 0 }).value, '0');
+  assert.equal(settingChangeWords({}, { askWait: 120 }), 'The DM set how long a question to a player waits: 2 minutes');
+});
