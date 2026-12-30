@@ -559,7 +559,7 @@ export const spells1 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A willing creature the caster touches is guarded for 10 minutes (Concentration; a flask of Holy Water, consumed, is the component). Aberrations, Celestials, Elementals, Fey, Fiends and Undead have Disadvantage on attack rolls against it and cannot give it the Charmed or Frightened condition; if one of them has already, the target has Advantage on its saves against that condition. The engine applies those; the DM keeps Aberrations, Celestials, Elementals, Fey, Fiends and Undead from possessing the target.",
+    text: "A willing creature the caster touches is guarded for 10 minutes (Concentration; a flask of Holy Water, consumed, is the component). Aberrations, Celestials, Elementals, Fey, Fiends and Undead have Disadvantage on attack rolls against it and cannot give it the Charmed or Frightened condition; if one of them has already, the target has Advantage on its saves against that condition. The engine applies those; the DM keeps those creatures from possessing the target, and gives a target already possessed Advantage on its saves against it.",
   },
   {
     id: "purify-food-and-drink", name: "Purify Food and Drink", source: "SRD 5.2.1",

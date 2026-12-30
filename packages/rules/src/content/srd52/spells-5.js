@@ -257,7 +257,7 @@ export const spells5 = [
     kinds: ["control", "utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A day-long ritual that sanctifies an area up to 60 feet in radius, keeping out chosen creature types and binding one extra effect to it. The engine keeps the chosen types out of the full 60 feet and stops them charming or frightening anyone inside; the DM applies the extra effect, frees a creature that a chosen type already possesses, has Charmed or has Frightened while it is inside, fails a casting over an older Hallow, keeps a smaller radius and times the 24 hours of casting.",
+    text: "A day-long ritual that sanctifies an area up to 60 feet in radius, keeping out chosen creature types and binding one extra effect to it. The engine keeps the chosen types out of the full 60 feet and stops them charming or frightening anyone inside; the DM applies the extra effect, frees a creature that a chosen type already possesses, has Charmed or has Frightened while it is inside, fails a casting over an older Hallow, keeps to a smaller radius if the caster chose one and times the 24 hours of casting.",
   },
   {
     id: "hold-monster", name: "Hold Monster", source: "SRD 5.2.1",

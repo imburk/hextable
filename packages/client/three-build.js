@@ -888,18 +888,20 @@ export function occluders({ eye, targets, blocks = [], walls = [], r = 0.9 }) {
   }
   return { cols, walls: wl };
 }
-// #2351: the see-through opening. Where something solid of the map hides the selected hero, the pieces of it that are nearer the eye than he is, inside a tube of radius `r` round the line from the eye
-// to him, and above his feet, are not drawn, and a tap goes through them. The steps up from where he stands stay (they are what is tapped next), but for a small window (`window`) where one of them
-// hides him: looking down a stair, the steps above cover the hero on it. One rule for both: `openedAt` here, and the same words for the shader (`OPEN_GLSL`).
+// #2351: the see-through opening. Where something solid of the map hides the selected hero, what is nearer the eye than he is, inside a cone round the line to him (its point at the eye, `r` wide at him, so
+// it is one size on the screen at any distance from the eye), and above his feet, is not drawn, and a tap goes through it. The steps up from where he stands stay (they are what is tapped next), but for a
+// small window (`window`, the same cone, narrower) where one of them hides him: looking down a stair, the steps above cover the hero on it. The outer `band` of the rim is dithered in the drawing and counts
+// as opened for a tap. One rule for both: `openedAt` here, and the same words for the shader (`OPEN_GLSL`).
 // All in drawing units. `o` = { eye: [x,y,z], to: [x,y,z] (the hero's chest), r, foot (the height of his feet), steps: [{ x, y, z }] (the middle and the top of each step cell, `openSteps`) }.
-export const OPEN = { r: 3.5, window: 0.8, near: 0.3, lift: 0.1, step: 1.02, steps: 8, chest: 0.9, reach: 6 };
+export const OPEN = { r: 2.5, window: 0.8, band: 0.18, near: 0.3, lift: 0.1, step: 1.02, steps: 8, chest: 0.9, reach: 6 };
 export function openedAt(o, x, y, z) {
   if (!(o?.r > 0) || y <= o.foot + OPEN.lift) return false;                     // never the ground at or below his feet
   const [ex, ey, ez] = o.eye, dx = o.to[0] - ex, dy = o.to[1] - ey, dz = o.to[2] - ez, len = Math.hypot(dx, dy, dz);
   const fx = x - ex, fy = y - ey, fz = z - ez, s = (fx * dx + fy * dy + fz * dz) / len;
   const off = fx * fx + fy * fy + fz * fz - s * s;                              // how far from the line, squared
-  if (!(s > 0 && s < len - OPEN.near) || off >= o.r * o.r) return false;       // nothing as far as he is, nothing outside the tube
-  const w = Math.min(OPEN.window, o.r);
+  const k = s / len;                                                            // the share of the way to him: the cone's width here
+  if (!(s > 0 && s < len - OPEN.near) || off >= (o.r * k) ** 2) return false;   // nothing as far as he is, nothing outside the cone
+  const w = Math.min(OPEN.window, o.r) * k;
   return off < w * w || !o.steps?.some((t) => y <= t.y + OPEN.lift && (x - t.x) ** 2 + (z - t.z) ** 2 <= OPEN.step * OPEN.step);
 }
 const glsl = (n) => (Number.isInteger(n) ? `${n}.0` : `${n}`);
@@ -908,11 +910,12 @@ uniform vec4 uOpenTo, uOpenEye; uniform vec3 uOpenStep[${OPEN.steps}];
 bool opened(vec3 p) {
   if (!(uOpenTo.w > 0.0) || p.y <= uOpenEye.w + ${glsl(OPEN.lift)}) return false;
   vec3 d = uOpenTo.xyz - uOpenEye.xyz; float len = length(d); vec3 f = p - uOpenEye.xyz; float s = dot(f, d) / len;
-  float off = dot(f, f) - s * s, w = min(${glsl(OPEN.window)}, uOpenTo.w);
-  if (!(s > 0.0 && s < len - ${glsl(OPEN.near)}) || off >= uOpenTo.w * uOpenTo.w) return false;
+  float off = dot(f, f) - s * s, k = s / len, R = uOpenTo.w * k, w = min(${glsl(OPEN.window)}, uOpenTo.w) * k;
+  if (!(s > 0.0 && s < len - ${glsl(OPEN.near)}) || off >= R * R) return false;
   if (off < w * w) return true;
   for (int i = 0; i < ${OPEN.steps}; i++) { vec3 t = uOpenStep[i]; vec2 h = p.xz - t.xz; if (p.y <= t.y + ${glsl(OPEN.lift)} && dot(h, h) <= ${glsl(OPEN.step * OPEN.step)}) return false; }
-  return true;
+  float rim = (sqrt(max(off, 0.0)) / R - ${glsl(1 - OPEN.band)}) / ${glsl(OPEN.band)};       // the rim, thinned out by a dither
+  return rim <= 0.0 || fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > rim;
 }`;
 // The hero's own cell and the steps up from it (stair tiles, each at most 5 ft above the one before), the nearest first: what the opening leaves drawn above his feet, but for its window.
 export function openSteps(map, pos) {
