@@ -51,6 +51,15 @@ export function provokeWords(names) {
   return `Leaving ${nameList(names, 2)}'s reach can draw an Opportunity Attack. Tap again to go anyway, or Disengage first`;
 }
 
+// #2355: a foe's attack as a player reads it: "with Advantage (attacker in darkness)". Only the reasons their own screen already shows are said (what they cannot see, and how their hero stands); a reason that is
+// the monster's own (a trait, a feature) stays behind the DM's screen with its dice.
+const TOLD = /^(attacker (in darkness|out of sight|heavily obscured|invisible)|target (prone|restrained|unconscious|stunned|paralyzed|blinded|petrified|in darkness|out of sight|heavily obscured))$/;
+export function foeHow(ev) {
+  if (ev?.mode !== 'adv' && ev?.mode !== 'dis') return '';
+  const why = [...new Set((Array.isArray(ev.why) ? ev.why : []).filter((x) => TOLD.test(x)))];
+  return ` with ${ev.mode === 'adv' ? 'Advantage' : 'Disadvantage'}${why.length ? ` (${why.join(', ')})` : ''}`;
+}
+
 // A save in the log: "with Advantage (Pack Tactics)" when two d20 were rolled and one kept. `mode` and `why` are on the event when so; empty otherwise.
 export function saveHow(ev) {
   if (ev?.mode !== 'adv' && ev?.mode !== 'dis') return '';
