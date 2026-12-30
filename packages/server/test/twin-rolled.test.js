@@ -49,3 +49,39 @@ test("rolled (twin): a creature the party does not know of hits another within 6
   assert.equal(hidden.w.state.entities.zaa.uses["bardic-inspiration"], 4);
   for (const who of ["Pat", "Sam"]) { const raw = JSON.stringify(hidden.raw[who]); for (const bad of ["Ghost", "Ghoul", "reactionAsked", "\"waiting\":true", "\"trigger\":\"rolled\""]) assert.ok(!raw.includes(bad), `${who} was sent ${bad}`); }
 });
+
+// The same for the roll's target: a goblin the party sees ("Seen") attacks a creature hiding from the party ("Ghost"), a hit in the hidden world and a miss in the plain one.
+test("rolled (twin): a creature the party sees hits one the party does not know of; sent the same as where it misses", () => {
+  const { hidden } = twin({ players: ["Pat", "Sam"],
+    setup(w) {
+      const s = w.state, lv = s.map.levels[0];
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+      s.map.walls = []; s.map.objects = [];
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      s.entities.zaa = makeEntity(derive(bard).record, { id: "zaa", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 } });
+      Object.assign(s.entities.zaa, { owner: w.ids.Pat, ownerName: "Pat" });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Seen" });
+      Object.assign(byName(w, "Seen"), { hp: 500, maxHp: 500 });
+      scimitar(byName(w, "Seen")).bonus = -40;
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Ghost", hidden: true });
+      // `hiding`, not the DM's `hidden`: a fight starting reveals a hidden creature that stands in its arena, and nobody outside it can be attacked.
+      Object.assign(byName(w, "Ghost"), { hp: 500, maxHp: 500, side: "beasts", hiding: { dc: 40 } });
+      delete byName(w, "Ghost").hidden;
+      w.putIn();
+      w.must({ type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
+      for (let i = 0; i < 20 && current(s) !== byName(w, "Seen").id; i++) w.must({ type: "endTurn", actor: current(s) });
+      assert.equal(current(s), byName(w, "Seen").id);
+      assert.ok(!unknown(s, byName(w, "Seen")) && unknown(s, byName(w, "Ghost")), "the party knows of the attacker and not of the target");
+    },
+    steps: [
+      { by: "dm", act: (w) => ({ type: "act", actor: byName(w, "Seen").id, action: "scimitar", target: byName(w, "Ghost").id }) },
+      (w) => assert.equal(w.state.pending, undefined, "nobody is asked"),
+      { by: "Pat", send: { type: "sync" } },
+    ] },
+  (w) => { scimitar(byName(w, "Seen")).bonus = 40; });
+  assert.ok(/"type":"attack"[^}]*"hit":true/.test(JSON.stringify(hidden.raw.dm)), "the hidden case happened: the attack hit, within 60 feet of the bard");
+  assert.equal(hidden.w.state.entities.zaa.reactionUsed, false);
+  assert.equal(hidden.w.state.entities.zaa.uses["bardic-inspiration"], 4);
+  for (const who of ["Pat", "Sam"]) { const raw = JSON.stringify(hidden.raw[who]); for (const bad of ["Ghost", "reactionAsked", "\"waiting\":true", "\"trigger\":\"rolled\""]) assert.ok(!raw.includes(bad), `${who} was sent ${bad}`); }
+});

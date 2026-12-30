@@ -1688,8 +1688,9 @@ export function castReaction(s, e, sp, slot, trigger, against, ev, targets = [e.
 // `e` made a roll that stands as a success (`o`: { roll: 'attack', target, total, ac, name }). Each other creature with a `rolled` reaction that answers it is asked, one at a time,
 // in turn order starting after the roller (outside a fight, by id). Returns what was taken off the roll.
 //   - Only a foe's roll is asked about (Q7); used on an ally's roll it is the DM's by hand, and nothing is said.
-//   - Whether a question is asked never hangs on anything hidden: a roller its party does not know of asks nobody (`seesFor`, `knownTo`); for a reaction with no sight rule
-//     the DM alone is told with a `manual` event.
+//   - Whether a question is asked never hangs on anything hidden: a roller its party does not know of asks nobody (`seesFor`, `knownTo`), and so does a target it does
+//     not know of (`knownTo`); for a reaction with no sight rule the DM alone is told with a `manual` event.
+//   - Once an attack roll no longer hits, nobody else is asked.
 //   - The question tells its player nothing the roll's own event would not: the total and the Armor Class only where the attack is at a creature of that player's.
 //   - The die is rolled after the choice; the Reaction and the use are spent in the run that reads the answer, so a declined or lapsed question spends nothing.
 const ROLLED_WORDS = { attack: 'attack roll', check: 'ability check', save: 'saving throw', damage: 'damage roll' };
@@ -1712,8 +1713,9 @@ export function reactToRolled(s, e, o, ev) {
       if (x.cost && !((t.uses?.[x.cost] ?? 0) > 0)) continue;
       const die = rolledDie(t, x);
       if (!die || !t.pos || !e.pos || apart(s, t, e) * FT > x.within) continue;
-      if (x.sees ? !seesFor(s, t, e) : !knownTo(s, t, e)) {
-        if (!x.sees) ev.push({ type: 'manual', actor: t.id, name: r.name, partial: true, text: `${e.name}, which ${t.name}'s party does not know of, made ${o.roll === 'attack' ? 'an' : 'a'} ${ROLLED_WORDS[o.roll]} within ${x.within} feet of ${t.name}, who has ${r.name}. Nobody was asked, so the players learn nothing; the DM decides whether it is used.` });
+      const unseen = x.sees ? !seesFor(s, t, e) : !knownTo(s, t, e), blind = t.side === 'party' && !!o.target && !knownTo(s, t, o.target);
+      if (unseen || blind) {
+        if (!x.sees) ev.push({ type: 'manual', actor: t.id, name: r.name, partial: true, text: `${e.name}${unseen ? `, which ${t.name}'s party does not know of,` : ''} made ${o.roll === 'attack' ? 'an' : 'a'} ${ROLLED_WORDS[o.roll]}${blind ? ` against ${o.target.name}, which the party does not know of,` : ''} within ${x.within} feet of ${t.name}, who has ${r.name}. Nobody was asked, so the players learn nothing; the DM decides whether it is used.` });
         continue;
       }
       const cost = `${x.free ? '' : 'your Reaction'}${x.cost ? `${x.free ? '' : ' and '}1 of ${t.uses[x.cost]} uses` : ''}`;
@@ -1727,6 +1729,7 @@ export function reactToRolled(s, e, o, ev) {
       const rr = roll(s, die), less = Math.max(0, rr.total);
       off += less;
       ev.push({ type: 'reaction', id: t.id, reaction: r.id, name: r.name, trigger: 'rolled', against: e.id, amount: less, dice: rr.dice, bonus: rr.bonus, by: t.id });
+      if (o.roll === 'attack' && o.total - off < o.ac) return off;                     // it misses now: nothing left to answer (a Critical Hit is never asked about)
     }
   }
   return off;

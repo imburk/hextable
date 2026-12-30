@@ -14,7 +14,7 @@ const bard = { name: "Zaa", class: "bard", level: 5, subclass: "lore", abilities
   skills: ["performance", "persuasion", "insight", "history", "arcana", "deception"], expertise: ["performance", "persuasion"], weapons: ["dagger"], spells: ["vicious-mockery"] };
 
 // The valley's goblin beside Kim's fighter, with Pat's Lore bard 10 feet off. `bonus`: the goblin's to hit.
-function field({ seed = 7, bonus = 40, owner = "pat", at = { q: 0, r: 2 } } = {}) {
+function field({ seed = 7, bonus = 40, owner = "pat", at = { q: 0, r: 2 }, second = false } = {}) {
   const s = newGame(seed);
   s.settings.autoEngage = false;
   s.entities.zaa = makeEntity(derive(bard).record, { id: "zaa", kind: "pc", side: "party", pos: { q: 0, r: 2, z: 0 } });
@@ -23,6 +23,11 @@ function field({ seed = 7, bonus = 40, owner = "pat", at = { q: 0, r: 2 } } = {}
   ok(apply(s, { type: "place", actor: "fighter", to: { q: 0, r: 0 } }, DM));
   ok(apply(s, { type: "place", actor: "m1", to: { q: 1, r: 0 } }, DM));
   ok(apply(s, { type: "place", actor: "zaa", to: at }, DM));
+  if (second) {
+    s.entities.yo = makeEntity(derive({ ...bard, name: "Yo" }).record, { id: "yo", kind: "pc", side: "party", pos: { q: 1, r: 1, z: 0 } });
+    s.entities.yo.owner = "sam"; s.entities.yo.ownerName = "Sam";
+    ok(apply(s, { type: "place", actor: "yo", to: { q: 1, r: 1 } }, DM));
+  }
   for (const e of Object.values(s.entities)) e.hp = e.maxHp = 500;
   s.entities.m1.actions.find((a) => a.id === "scimitar").effects[0].bonus = bonus;
   ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 }, DM));
@@ -83,6 +88,28 @@ test("the outcome is worked out again from the new total: a hit the die turns is
     const r = ok(answer(s, "cutting-words")), a = attackOf(r);
     assert.equal(a.hit, a.total >= a.ac);
     if (a.hit) stood++; else { turned++; assert.ok(!r.events.some((x) => x.type === "damage" && x.target === "fighter")); }
+  }
+  assert.ok(turned > 0 && stood > 0, `${turned} turned, ${stood} stood`);
+});
+
+test("two Lore bards: once the first die turns the hit into a miss, the second is not asked and keeps its Reaction and use", () => {
+  let turned = 0, stood = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const s = field({ seed, second: true }), ac = s.entities.fighter.ac;
+    s.entities.m1.actions.find((a) => a.id === "scimitar").effects[0].bonus = ac - 3;
+    ok(swing(s));
+    if (!s.pending) continue;
+    const first = s.pending.ask.reactor, other = first === "zaa" ? "yo" : "zaa";
+    const r = ok(answer(s, "cutting-words", first === "zaa" ? PAT : { role: "player", userId: "sam" }));
+    if (s.pending) {
+      assert.equal(s.pending.ask.reactor, other, "the roll still hits: the other bard is asked");
+      stood++;
+    } else {
+      assert.equal(attackOf(r).hit, false);
+      assert.equal(s.entities[other].reactionUsed, false);
+      assert.equal(s.entities[other].uses["bardic-inspiration"], 4);
+      turned++;
+    }
   }
   assert.ok(turned > 0 && stood > 0, `${turned} turned, ${stood} stood`);
 });
