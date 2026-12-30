@@ -12,6 +12,7 @@ import { reactionsOf } from './shared/reactions.js';
 import { ownerOf } from './shared/engine.js';
 import { esc } from './esc.js';
 import { gainsFromSlot } from './upcast.js';
+import { secondsLeft, clockWords } from './dicein.js';
 
 // #2084 (#2029 item 4, the 20 Dec rehearsal): the question after a hit offered "Divine Smite" and "Divine Smite (Paladin's Smite, no slot)" and said nothing of how they differ. Where one spell is offered both with a
 // slot and as a feature's free cast, each is named by what it costs and carries a line that says the difference. `options` as the question has them; the answer is a copy with `name` and `diff` set
@@ -191,7 +192,21 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
   const quiet = new Set();      // "Not this turn" (turnKey): kept on this device only, in memory
   const calm = new Map();       // "Not this round" (#2074), by creature: { round, no: the questions answered "Do not react", quiet: roundKeys put off }; on this device only, in memory
   let autoTries = 0, autoKey = '', instr = null;      // a question answered No by itself, tries made; a standing instruction waiting to be sent after the answer: { actor, type: 'hitChoices' | 'reactions', set }
+  let frame = null, ticking = null;      // the server's last word on the wait (`clock`, below), and the timer that counts it down while a card with a time is up
   const S = () => state();
+  // The time left on the question that is up, or '' where the server told this viewer of none: only the DM and the player asked are told (docs/specs/prompts.md); a solo table has no clock.
+  const timeWords = () => {
+    const st = S(), q = isDM() ? (st?.pending ? { n: st.pending.n } : null) : st?.prompt;
+    const left = st?.settings?.askWait === 0 ? null : secondsLeft(frame, q);
+    return left === null ? '' : `${clockWords(left)} left`;
+  };
+  const timeHTML = () => `<span class="rp-time" role="timer">${timeWords()}</span>`;
+  function tick() {
+    const words = modal.hidden ? '' : timeWords(), el = modal.querySelector('.rp-time');
+    if (el) el.textContent = words;
+    if (words && !ticking) { ticking = setInterval(tick, 1000); ticking.unref?.(); }
+    else if (!words && ticking) { clearInterval(ticking); ticking = null; }
+  }
   const nameOf = (id) => S()?.entities[id]?.name;
 
   // The creature's entry for its round now; a new one once its turn has started again. While the viewer is not told who is up, the round last seen holds.
@@ -221,7 +236,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
   // Every question is one compact card at the foot of the screen (#1824; the question after a hit began it, #1819): the map stays in view, the choices (`body`) scroll inside the card when they are
   // many, and the refusal, whatever else is in `foot`, and the engine's refusal of an answer never scroll away. `cls` names the kind of card.
   const sheet = (cls, head, body, foot) => `<div class="rp-card ${cls}" tabindex="-1" role="alertdialog" aria-modal="false" aria-labelledby="rp-title" aria-describedby="rp-why">
-      <div class="rp-body">${head}${body}</div>
+      <div class="rp-body">${timeHTML()}${head}${body}</div>
       <div class="rp-foot">${foot}<p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div></div>`;
 
   // The Legendary Resistance question (docs/specs/legendary.md, Decision 6; `trigger: 'save'`): the save as the question gives it, what the answers do, how many uses are left.
@@ -372,7 +387,8 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       document.body.classList.remove('rp-open', 'rp-compact');
       modal.classList.add('rp-dm', 'rp-low'); modal.classList.remove('rp-side');
       if (broughtFor) { broughtFor = ''; bring(null); }
-      modal.innerHTML = `<div class="rp-bar" role="status"><span class="rp-bar-text">${esc(deskLine(q, nameOf(q.reactor) ?? 'A player'))}</span><button type="button" class="rp-bar-undo" data-undo="1">${undoWords(pend?.action)}</button><button type="button" class="rp-bar-open" data-open="1">Answer for them</button></div>`;
+      modal.innerHTML = `<div class="rp-bar" role="status"><span class="rp-bar-text">${esc(deskLine(q, nameOf(q.reactor) ?? 'A player'))}</span>${timeHTML()}<button type="button" class="rp-bar-undo" data-undo="1">${undoWords(pend?.action)}</button><button type="button" class="rp-bar-open" data-open="1">Answer for them</button></div>`;
+      tick();
       return;
     }
     const compact = !!q;      // every question is the compact card at the foot of the screen, the map left in view (reactionprompt.css)
@@ -384,6 +400,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     if (modal.hidden) { modal.textContent = ''; if (broughtFor) { broughtFor = ''; bring(null); } return; }
     const focused = document.activeElement?.closest?.('#rp') ? document.activeElement.dataset.take ?? document.activeElement.dataset.slot : null;
     modal.innerHTML = card(q, nameOf(q.reactor) ?? 'A creature', dm);
+    tick();
     hush(dm);      // a hint toast left over from the aim would stand over the card (#1824); a refusal of the answer is the card's own
     if (k !== broughtFor) { broughtFor = k; const id = askedAbout(q, st); if (id) bring(id, (modal.querySelector('.rp-card')?.offsetHeight ?? 0) + 16); }
     if (!again) { if (!dm) (modal.querySelector('.rp-main') ?? modal.querySelector(modal.querySelector('.rp-take[data-still]') ? '.rp-card' : '.rp-take, .rp-no'))?.focus({ preventScroll: true }); }
@@ -428,12 +445,14 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
 
   return {
     refresh: () => draw(false),
+    // The server's `diceClock` frame for the question that waits (`{ n, left, wait }`, whole seconds); it may come before the card is drawn.
+    clock(msg) { frame = { n: msg.n, left: msg.left, at: Date.now() }; tick(); },
     // The table refused something (the engine's own words): if we had sent an answer, show why and let them try again.
     refused(msg) {
       if (modal.hidden) return;
       sent = false; error = msg; draw(true);
       modal.querySelector('.rp-err')?.scrollIntoView({ block: 'nearest' });
     },
-    fresh() { key = ''; opened = ''; if (broughtFor) { broughtFor = ''; bring(null); } sent = false; error = ''; quiet.clear(); calm.clear(); instr = null; autoKey = ''; modal.hidden = bar.hidden = true; document.body.classList.remove('rp-open', 'rp-compact'); },
+    fresh() { frame = null; if (ticking) { clearInterval(ticking); ticking = null; } key = ''; opened = ''; if (broughtFor) { broughtFor = ''; bring(null); } sent = false; error = ''; quiet.clear(); calm.clear(); instr = null; autoKey = ''; modal.hidden = bar.hidden = true; document.body.classList.remove('rp-open', 'rp-compact'); },
   };
 }

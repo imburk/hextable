@@ -71,13 +71,21 @@ const handlers = buildHandlers([movement, attacks, casting, features, characters
   // older question is refused. `take: null` declines. `slot` picks the spell slot, from those offered.
   // The waiting action then runs again from where it began, with this answer and those before it,
   // and its events are this action's (it may stop again to ask another).
+  //   { type: 'react', prompt, lapse: true }   the host's clock ran out (`ctx.host`, as for `roll` below; docs/specs/prompts.md, "A player who is away"): taken as "Let it stand", nothing
+  // is spent, and `reactionAnswered` says `by: 'clock'`. Only a question put to a player (`n > 0`, and a player still has the creature) has a clock.
   react(s, a, ctx, ev) {
     const p = s.pending || fail('No reaction is waiting for an answer.');
+    // Refused before anything about the question is read, so it tells a sender nothing of it.
+    a.lapse === undefined || (a.lapse === true && ctx.role === 'dm' && ctx.host === true) || fail('Only the table\'s clock lets a question lapse.');
     // A question for dice is no reaction: refused in the words used when nothing waits, so that a player learns nothing of a question put to the DM about a creature of the DM's.
     p.ask?.kind !== 'dice' || fail('No reaction is waiting for an answer.');
     a.prompt === p.n || fail('That question has already been answered.');
     const t = s.entities[p.ask.reactor] || fail('No such creature.');
     control(s, t, ctx);
+    if (a.lapse) {
+      (p.n > 0 && ownerOf(s, t)) || fail('That question is the DM\'s to answer.');
+      (a.take === undefined && a.slot === undefined && a.n === undefined && a.mode === undefined) || fail('A lapse takes nothing.');
+    }
     let answer = { reactor: t.id, take: null };
     if (a.take !== null && a.take !== undefined) {
       const o = p.ask.options.find((x) => x.reaction === a.take) || fail(`${t.name} can't answer with that.`);
@@ -92,7 +100,7 @@ const handlers = buildHandlers([movement, attacks, casting, features, characters
     } else if (a.slot !== undefined) fail('A slot is chosen only with a reaction to take.');
     else if (a.n !== undefined || a.mode !== undefined) fail('A count or a mode is chosen only with something to take.');
     delete s.pending;
-    ev.push({ type: 'reactionAnswered', id: t.id, n: p.n, take: answer.take, by: ctx.role === 'dm' ? 'dm' : 'player' });
+    ev.push({ type: 'reactionAnswered', id: t.id, n: p.n, take: answer.take, by: a.lapse ? 'clock' : ctx.role === 'dm' ? 'dm' : 'player' });
     resume(s, p, answer, ctx, ev);
   },
   // Outside dice (docs/specs/outside-dice.md, Decision 4): the answer to a dice question (`pending.ask.kind === 'dice'`), from the roller's controller or the DM.

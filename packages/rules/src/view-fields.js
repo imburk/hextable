@@ -104,6 +104,7 @@ export const SETTING_FIELDS = {
   loadBesideShield: 'sent',    // the house rule that a Sling or Hand Crossbow may be loaded beside a Shield (docs/specs/hands.md): a rule the players play by
   weaponsInHand: 'sent',       // whether attacks are held to the weapons in hand (docs/specs/hands.md): a rule the players play by
   outsideDice: 'sent', outsideWait: 'sent', outsideLapse: 'sent', outsideCheck: 'sent',     // outside dice (docs/specs/outside-dice.md, Decision 1): rules the players play by, and a joining player is told of them
+  askWait: 'sent',             // how long a question to a player waits (docs/specs/prompts.md, Q5): the players answer under it
   legendaryWindows: 'sent', legendaryResistance: 'sent', characters: 'sent', level: 'sent', takeaway: 'sent',     // that a table takes characters people bring, and the adventure's levels, are no secret (portable-characters.md, Decision 5)
 };
 
