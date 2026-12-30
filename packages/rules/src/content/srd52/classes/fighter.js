@@ -249,9 +249,20 @@ export const fighter = {
       "id": "tactical-mind",
       "name": "Tactical Mind",
       "level": 2,
-      "tier": "manual",
+      "tier": "auto",
       "checked": true,
-      "text": "When you fail an ability check, spend a use of Second Wind to add 1d10 to it; the use is kept if the check still fails. The engine cannot offer a choice after a roll; the DM applies it."
+      "text": "When you fail an ability check, spend a use of Second Wind to add 1d10 to it; the use is kept if the check still fails. Set by standing instruction: a player is asked at the failure; a check with no DC, or a secret one, shows the choice every time.",
+      "grants": {
+        "modifiers": [
+          {
+            "on": "check",
+            "op": "add",
+            "value": "1d10",
+            "onFail": true,
+            "cost": "second-wind"
+          }
+        ]
+      }
     },
     {
       "id": "ability-score-improvement-4",
