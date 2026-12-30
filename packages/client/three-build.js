@@ -892,7 +892,7 @@ export function occluders({ eye, targets, blocks = [], walls = [], r = 0.9 }) {
 // to him, and above his feet, are not drawn, and a tap goes through them. The steps up from where he stands stay (they are what is tapped next), but for a small window (`window`) where one of them
 // hides him: looking down a stair, the steps above cover the hero on it. One rule for both: `openedAt` here, and the same words for the shader (`OPEN_GLSL`).
 // All in drawing units. `o` = { eye: [x,y,z], to: [x,y,z] (the hero's chest), r, foot (the height of his feet), steps: [{ x, y, z }] (the middle and the top of each step cell, `openSteps`) }.
-export const OPEN = { r: 5, window: 0.8, near: 0.3, lift: 0.1, step: 1.02, steps: 8, chest: 0.9, reach: 6 };
+export const OPEN = { r: 3.5, window: 0.8, near: 0.3, lift: 0.1, step: 1.02, steps: 8, chest: 0.9, reach: 6 };
 export function openedAt(o, x, y, z) {
   if (!(o?.r > 0) || y <= o.foot + OPEN.lift) return false;                     // never the ground at or below his feet
   const [ex, ey, ez] = o.eye, dx = o.to[0] - ex, dy = o.to[1] - ey, dz = o.to[2] - ez, len = Math.hypot(dx, dy, dz);

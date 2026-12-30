@@ -264,7 +264,7 @@ async function stair(browser, url, label, opts) {
         await wait(page, () => window.hextable.state.map.id === 'st');
         hero = await state(page, (S) => Object.values(S.entities).find((e) => e.side === 'party').id);
         await look({ q: 5, r: 0, z: -25 });
-        await wait(page, () => (window.hextable.R.inner ?? window.hextable.R).peek.r === 5, null, 15000);
+        await wait(page, () => (window.hextable.R.inner ?? window.hextable.R).peek.r === 3.5, null, 15000);
         await sleep(600);
         await shot('1-open');
         const t = await taps();
