@@ -88,6 +88,13 @@ function setPace(s, route, pace, why, ev) {
   ev.push({ type: 'journeyPace', from, pace, total: j.total, ...(why ? { why } : {}) });
 }
 
+// A way in the DM's notes (#2360): the route's name, or the names of its two ends. Never its id.
+function wayName(s, r, dir) {
+  if (r.name) return r.name;
+  const [a, b] = (waysOf(r)[dir] ?? []).map((end) => end && ((nodeOf(s, end.node)?.pins ?? []).find((p) => p.id === end.pin)?.name || placeName(s, end.node)));
+  return a && b ? `the way from ${a} to ${b}` : 'the way';
+}
+
 // ---------- arriving ----------
 // The map of a place nobody has been to, which the transport lends (`ctx.nodeMap`, as for a portal's crossing).
 const lent = (s, id, ctx) => (isBattle(nodeOf(s, id)) && !parkedOf(s, id) && typeof ctx?.nodeMap === 'function' ? ctx.nodeMap(id) : undefined);
@@ -132,7 +139,7 @@ const nextCheck = (r, done) => { const every = everyOf(r); return every === null
 const foesText = (foes) => foes.map((f) => `${f.count ?? 1} ${f.monster.replace(/-/g, ' ')}`).join(', ');
 // One check of the route's table: what it stops the journey for ('fight', 'scene', 'check'), or null. Its dice are seeded; the DM is told what was rolled, and players only where the route's `roll` is 'open' (view-events.js).
 function check(s, r, ev) {
-  const j = s.journey, e = r.encounters, name = r.name ?? 'the way', note = (text) => ev.push({ type: 'manual', actor: null, name: 'Encounter', partial: true, text });
+  const j = s.journey, e = r.encounters, name = wayName(s, r, j.dir), note = (text) => ev.push({ type: 'manual', actor: null, name: 'Encounter', partial: true, text });
   j.next = nextCheck(r, j.done);
   const t = (s.world.tables ?? []).find((x) => x?.id === e.table);
   if (e.roll === 'dm') { note(`An encounter check falls here, ${hoursOf(j.done)} hours into ${name}: roll${t ? ` ${t.die} on ${t.name}` : ''} as you like. Travel on, or call a fight on the way.`); return 'check'; }
@@ -241,7 +248,7 @@ export const handlers = {
     if (!vessel) roadScene(s, scene, ev);
     if (known) routeKnown(s, { route: r.id });            // a way to a place they know is one they know once they are on it (Decision 12)
     ev.push({ type: 'journeyBegan', route: r.id, name: r.name ?? null, to: end.node, place: spotOf(s, r, dir, end) ?? placeName(s, end.node), ids: [...s.journey.travellers], pace, total, ...(vessel ? { aboard: r.aboard } : {}) });
-    if (everyOf(r)) ev.push({ type: 'manual', actor: null, name: 'Encounters', partial: true, text: `${name[0].toUpperCase()}${name.slice(1)} has an encounter table (every ${r.encounters.every} minutes of travel). ${r.encounters.roll === 'dm' ? 'The journey stops at each check for you to roll it.' : `The engine rolls it${r.encounters.roll === 'open' ? ' in the open' : ', and tells you alone'}. It stops the journey when it finds something.`}` });
+    if (everyOf(r)) ev.push({ type: 'manual', actor: null, name: 'Encounters', partial: true, text: `${wayName(s, r, dir).replace(/^./, (c) => c.toUpperCase())} has an encounter table (every ${r.encounters.every} minutes of travel). ${r.encounters.roll === 'dm' ? 'The journey stops at each check for you to roll it.' : `The engine rolls it${r.encounters.roll === 'open' ? ' in the open' : ', and tells you alone'}. It stops the journey when it finds something.`}` });
   },
 
   // { type: 'journeyStep', hours?, push?, gallop?, pace?, stale? }: time passes on the way, by `hours` or to the end of the travel day or the arrival, whichever is first. `push`: past the travel day, an hour at a time (or `hours`), with the saves of
