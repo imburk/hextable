@@ -144,10 +144,11 @@ void main() {
   gl_FragColor = vec4(mix(col, uSky, vFog * 0.8), 1.0);
 }`;
 // #2351: the see-through opening (three-build.js, `openedAt`): a drawing of the map's solid things (terrain, walls, doors, grid, edge, flat shadows, level pictures) takes these words, and drops what is opened.
-// With the radius 0 (nothing hides the hero) nothing is dropped.
+// They are behind the define OPENING, which is set only while something is opened (`#setOpening`): without it the program is the one drawn before there was an opening, with no `discard` to cost the early depth test.
+const openOnly = (words) => `#ifdef OPENING\n${words}\n#endif\n`;
 const opening = (vs, fs) => [
-  vs.replace('void main() {', 'varying vec3 vOpen;\nvoid main() {\n  vOpen = (modelMatrix * vec4(position, 1.0)).xyz;'),
-  fs.replace('void main() {', `varying vec3 vOpen;${OPEN_GLSL}\nvoid main() {\n  if (opened(vOpen)) discard;`),
+  vs.replace('void main() {', `${openOnly('varying vec3 vOpen;')}void main() {\n${openOnly('  vOpen = (modelMatrix * vec4(position, 1.0)).xyz;')}`),
+  fs.replace('void main() {', `${openOnly(`varying vec3 vOpen;${OPEN_GLSL}`)}void main() {\n${openOnly('  if (opened(vOpen)) discard;')}`),
 ];
 // The depth pass: only where each triangle lands in the sun's view matters, so there is nothing to colour.
 // The only instanced things that cast are the models of the map's things (objectmodels.js): `aTop` flattens a door's shadow caster at the wall's top, as it is cut off there.
@@ -234,6 +235,7 @@ export class Piece {
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.mat);
     this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.mesh.matrixWorldAutoUpdate = false; this.mesh.renderOrder = order; this.mesh.visible = false;
     if (cast) this.mesh.layers.enable(1);                    // layer 1 is what the sun's camera sees: the things that cast shadows
+    if (open) { R.openable.add(this.mat); if (R.opening) this.mat.defines = { ...this.mat.defines, OPENING: '' }; }       // #2351
     if (recv) R.receivers.add(this.mat);
     if (lights) { R.lit.add(this.mat); if (R.lit.on) this.mat.defines = { ...this.mat.defines, LIGHTS: '' }; }       // the real lights (S8b): the terrain and the pawns take them
     R.scene.add(this.mesh);
@@ -270,7 +272,7 @@ export class Piece {
     else for (let i = 0; i < 16; i++) if (o[i] !== m[i]) { this.R.dirty = true; for (let j = i; j < 16; j++) o[j] = m[j]; break; }
     this.mesh.matrixWorld.fromArray(m);
   }
-  free() { this.R.dirty = true; if (this.geom && this.own) this.geom.dispose(); this.geom = null; this.n = 0; this.R.scene.remove(this.mesh); this.R.receivers.delete(this.mat); this.R.lit.delete(this.mat); this.mat.dispose(); }
+  free() { this.R.dirty = true; if (this.geom && this.own) this.geom.dispose(); this.geom = null; this.n = 0; this.R.scene.remove(this.mesh); this.R.receivers.delete(this.mat); this.R.lit.delete(this.mat); this.R.openable.delete(this.mat); this.mat.dispose(); }
 }
 
 // A creature first made in an update that carries its own `moved` path (it walked into the party's view): the first step of that path,
@@ -384,6 +386,7 @@ export class ThreeRenderer {
     this.u = { light: V3(...SUN), grade: V3(1, 1, 1), flat: V3(1, 1, 1), fill: V3(0, 0, 0), noFill: V3(0, 0, 0), sky: V3(0, 0, 0), fog: { value: new THREE.Vector2(60, 34) } };
     this.u.pt = { uPts: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) }, uPf: { value: new THREE.Vector4(0, 0, 0, 0) }, uTorch: V3(...WARM) };       // the real lights (S8b): four points, how strong each is, their one colour
     this.u.open = { uOpenTo: { value: new THREE.Vector4(0, 0, 0, 0) }, uOpenEye: { value: new THREE.Vector4(0, 0, 0, 0) }, uOpenStep: { value: Array.from({ length: OPEN.steps }, () => new THREE.Vector3(0, -1e6, 0)) } };       // #2351: the see-through opening
+    this.openable = new Set(); this.opening = false; this.prepared = '';       // the materials that can be opened, whether they are now (OPENING), and which shadows and lights the opened programs were compiled ahead for
     this.peek = { r: 0, want: false, key: '', n: 0, at: 0, seen: 0, o: null };       // #2351: its radius now, whether the hero is hidden, what that was last judged from, and the opening as drawn
     this.lit = new Set(); this.lit.on = false;       // the materials that take them, and whether their program has LIGHTS defined now
     this.u.sh = { uSMap: { value: null }, uSVP: { value: new THREE.Matrix4() }, uSP: { value: new THREE.Vector4(0.02, 0.85, 0.01, 4) } };       // what the floors read the shadow map through
@@ -1472,7 +1475,7 @@ export class ThreeRenderer {
       if (tries < 3) setTimeout(() => this.state && !this.dead && this.#fetchPictures(), RETRY_MS + 100);
     }
   }
-  #clearPictures() { for (const m of this.picMeshes) { this.scene.remove(m); m.geometry.dispose(); this.receivers.delete(m.material); m.material.dispose(); } this.picMeshes = []; }
+  #clearPictures() { for (const m of this.picMeshes) { this.scene.remove(m); m.geometry.dispose(); this.receivers.delete(m.material); this.openable.delete(m.material); m.material.dispose(); } this.picMeshes = []; }
 
   // ---------- grounds (B6) ----------
   // The backdrop's meshes, made again only when the backdrop or the outline of the map's ground changes (grounds.js `groundsSig`).
@@ -1569,7 +1572,7 @@ export class ThreeRenderer {
       g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0], 2));
       const [vertexShader, fragmentShader] = opening(VS_PIC, FS_PIC);
       const m = new THREE.ShaderMaterial({ uniforms: { uFog: this.u.fog, uSky: this.u.sky, uGrade: this.u.grade, uLight: this.u.light, uTex: { value: this.images.get(p.asset)?.tex }, ...this.u.sh, ...this.u.open }, vertexShader, fragmentShader, side: THREE.DoubleSide });
-      m.defines = this.sh.on ? { SHADOWS: '' } : {}; this.receivers.add(m);
+      m.defines = { ...(this.sh.on && { SHADOWS: '' }), ...(this.opening && { OPENING: '' }) }; this.receivers.add(m); this.openable.add(m);
       const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.matrixWorldAutoUpdate = false; mesh.renderOrder = 1;
       this.scene.add(mesh); this.picMeshes.push(mesh);
     }
@@ -1636,6 +1639,20 @@ export class ThreeRenderer {
     this.shellCut = { ...hit, key };
     this.#buildShell();
   }
+  // #2351: the opening's words are put into the programs, or taken out. Three keeps both programs of a material once compiled, so a switch after the first costs nothing.
+  #setOpening(on) {
+    if (on === this.opening) return;
+    this.opening = on;
+    for (const m of this.openable) { const d = { ...m.defines }; if (on) d.OPENING = ''; else delete d.OPENING; m.defines = d; m.needsUpdate = true; }
+    this.dirty = true;
+  }
+  // The opened programs compiled ahead (again when shadows or the lights change what a program is), so the first opening does not hitch.
+  #prepareOpening() {
+    const key = `${this.sh.on}|${this.lit.on}`;
+    if (key === this.prepared || this.opening) return;
+    this.prepared = key;
+    this.#setOpening(true); this.three.compile(this.scene, this.camera); this.#setOpening(false);
+  }
   // #2351: whether something solid of the map hides the selected hero (judged again as the view, he or the map changes, about ten times a second), and the opening eased in and out as that says.
   // It opens when two of six points of him are hidden and closes when fewer than two have been for 0.6 s, so it does not flicker at a wall's edge, nor stay open over one corner clipped by a wall.
   #openStep(C, dt) {
@@ -1661,7 +1678,8 @@ export class ThreeRenderer {
     p.r = this.reduced || !o ? target : p.r < target ? Math.min(target, p.r + (OPEN.r * dt) / 0.2) : Math.max(target, p.r - (OPEN.r * dt) / 0.2);
     p.o = p.r > 0 && o ? { ...o, r: p.r } : null;
     const U = this.u.open, T = U.uOpenTo.value;
-    if (!p.o) { if (T.w !== 0) { T.w = 0; this.dirty = true; } if (was > 0) this.dirty = true; return; }
+    this.#setOpening(!!p.o);
+    if (!p.o) { if (T.w !== 0 || was > 0) { T.w = 0; p.drawn = ''; this.dirty = true; } return; }
     const E = U.uOpenEye.value, sig = [...p.o.to, p.o.r, ...p.o.eye, p.o.foot].join();
     if (sig !== p.drawn) { p.drawn = sig; this.dirty = true; }
     T.set(...p.o.to, p.o.r); E.set(...p.o.eye, p.o.foot);
@@ -1787,7 +1805,7 @@ export class ThreeRenderer {
     this.sh.on = on;
     if (on) this.#shadowMake(); else this.#shadowFree();
     const defines = on ? { SHADOWS: '' } : {};
-    for (const m of this.receivers) { m.defines = { ...defines, ...(this.lit.on && this.lit.has(m) ? { LIGHTS: '' } : {}) }; m.needsUpdate = true; }
+    for (const m of this.receivers) { m.defines = { ...defines, ...(this.lit.on && this.lit.has(m) ? { LIGHTS: '' } : {}), ...(this.opening && this.openable.has(m) ? { OPENING: '' } : {}) }; m.needsUpdate = true; }
     this.u.sh.uSMap.value = on ? this.sh.rt.depthTexture : null;
   }
   #shadowMake() {
@@ -1920,7 +1938,7 @@ export class ThreeRenderer {
     if (!this.state) { if (this.dirty) { this.three.clear(); this.dirty = false; this.renders++; return true; } return false; }
     if (this.cutYaw === null || Math.abs(Math.atan2(Math.sin(c.yaw - this.cutYaw), Math.cos(c.yaw - this.cutYaw))) > 0.015 || this.#lookKey() !== this.cutLookKey) this.#buildWalls();
     this.#shellCutStep();       // #2034
-    this.#openStep(C, dt);      // #2351
+    this.#prepareOpening(); this.#openStep(C, dt);      // #2351
     this.#placeThings(dt);
     this.#lightStep(dt);
     this.anim += dt;
