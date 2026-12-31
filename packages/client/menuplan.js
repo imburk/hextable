@@ -92,3 +92,11 @@ export function panelShape({ leaf = null, cols = false, side = 'left' } = {}) {
   const kind = leaf === 'sheet' ? 'sheet' : 'menu', menuAt = side === 'right' ? 'right' : 'left';
   return { kind, shape: cols || kind === 'menu' ? 'columns' : 'sheet', at: kind === 'sheet' ? (menuAt === 'left' ? 'right' : 'left') : menuAt, narrow: kind === 'menu' && !cols };
 }
+
+// What a hero's row in the menu says of it (#2358). `up`: it is this one's turn. `theirs`: null where the viewer runs it, else who plays it ('' if no name is known): the DM is not told "Your turn" of a player's hero.
+export function heroState(x, up, theirs = null) {
+  if (x.dead) return 'Dead';
+  if (x.hp <= 0) return 'Down';
+  if (up) return theirs === null ? 'Your turn' : theirs ? `${theirs}'s turn` : 'Their turn';
+  return x.abil ? `${x.hp} / ${x.maxHp} HP` : '';
+}

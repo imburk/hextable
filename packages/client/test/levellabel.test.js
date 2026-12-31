@@ -13,9 +13,9 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const { levelTag } = await import(pathToFileURL(join(tmp, 'render-three.js')).href);
 const cellar = { id: 'c', words: 'Cellars (-30 ft)' };
 
-test('off a phone: a pill on another level and on the selected one, as before', () => {
+test('off a phone: a pill on another level; the selected one on the level in view says it in the corner, so no plate lies where a neighbour\'s name stands (#2358)', () => {
   assert.deepEqual(levelTag({ lvl: cellar, here: 'g' }), { label: 'Cellars (-30 ft)', inline: false, corner: '' });
-  assert.equal(levelTag({ lvl: cellar, here: 'c', selected: true }).label, 'Cellars (-30 ft)');
+  assert.deepEqual(levelTag({ lvl: cellar, here: 'c', selected: true }), { label: '', inline: false, corner: 'Cellars (-30 ft)' });
   assert.equal(levelTag({ lvl: cellar, here: 'c' }).label, '');
 });
 test('on a phone: a creature on another level has it after its name', () => {

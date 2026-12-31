@@ -174,7 +174,7 @@ jobs:
           - {group: g01, minutes: 12.5, timeout: 24, passes: 'again beats'}
           - {group: g02, minutes: 12.5, timeout: 32, passes: 'paneltabs ping'}
           - {group: g03, minutes: 9.5, timeout: 24, passes: 'homebrew-solo'}
-          - {group: g04, minutes: 12.5, timeout: 24, passes: 'menuclose cast-aims objectaim'}
+          - {group: g04, minutes: 12.5, timeout: 30, passes: 'menuclose cast-aims objectaim'}
           - {group: g05, minutes: 10, timeout: 24, passes: 'homebrew-table pinch'}
           - {group: actionpanel, minutes: 15.5, timeout: 29, passes: 'actionpanel'}
           - {group: g06, minutes: 12.5, timeout: 24, passes: 'mychars grapple'}

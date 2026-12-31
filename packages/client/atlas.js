@@ -9,7 +9,7 @@
 // A pin may lead to a map the DM has and the atlas does not (#2308): it is made a place with `nodeAdd` as the pin is saved.
 // One screen, one card: the map, and a card (a sheet at the bottom of a phone, a column on a wide screen) for the pin, the group or the way tapped. With nothing tapped the card says where the party is and what can be done from there.
 import { apply, fightChoices } from './shared/engine.js';
-import { loadPack, overlayOf, using } from './shared/content/registry.js';
+import { loadPack, overlayOf, usingBeside } from './shared/content/registry.js';
 import { arrivalSpots, leftFor, parkedOf, ROAD } from './shared/places.js';
 import { STOCK_MAPS } from './shared/content/maps/index.js';
 import { readMapFile } from './editor.js';
@@ -17,6 +17,7 @@ import { carryPictures, cleanOwnMap, OWN_MAP_BYTES, workshopMap, WORKSHOP_KEY } 
 import { routeMiles } from './shared/travelrules.js';
 import { NAV_SCALES, ROUTE_MODES, TRAVEL_TERRAIN, worldFile, WORLD_LIMITS } from './shared/worldpack.js';
 import { escStrict as esc } from './esc.js';
+import { battleChoices, chanceText, keptAt, newRow, tableAction, tableForm, tableOf, tablesFor } from './atlasedit.js';
 import { addFoe, DRAWN_ROWS, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, terrainWords } from './fighthere.js';
 import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, roadTitle, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, goingIn, watchingText, waysOut, waysTo, wayMinutes, wayName, mapSources, newPlace, pinToPlace, placeAction, placeNameFor } from './travel.js';
 
@@ -48,6 +49,8 @@ async function fitPicture(file, limit) {
 
 // What an export's packs are lent as: a characters' pack with its guest mark, for it may share its id with one of the table's own.
 export const savedLends = (packs = []) => overlayOf(packs.map((p) => (p.guest ? loadPack(p.data, { guest: true }).pack ?? p.data : p.data)));
+// The world file from a table's export. Its encounter tables may name the table's own monsters; the page keeps the table's packs installed, so they are lent beside those (`using` refuses a second set).
+export const writeWorld = (t, files) => usingBeside(savedLends(t.packs), () => worldFile(t.state, t.world, files));
 export function initAtlas({ state, isDM, act, busy = () => false, toast, transport, mine, setting, closeMenu = () => {}, toStart = () => {}, drawing = null }) {
   const S = () => state(), T = () => transport();
   let shown = false, at = null, view = null;                 // the screen is up; the atlas as last read; the navigation map looked at
@@ -373,7 +376,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     else if (sel?.kind === 'pin') { const p = at.nodes[view]?.pins.find((x) => x.id === sel.id); if (!p) { sel = null; return drawCard(); } html = pinCard(p); }
     else html = at.journey ? journeyCard() : homeCard();
     if (html === drawn) return fill();
-    const f = card.contains(document.activeElement) ? document.activeElement : null, key = f && (f.dataset.in ? `[data-in="${f.dataset.in}"]` : f.dataset.ed ? `[data-ed="${f.dataset.ed}"]` : f.dataset.at ? `[data-at="${f.dataset.at}"]${['id', 'pace', 'node', 'route', 'row', 'monster', 'key', 'how', 'i'].filter((k) => f.dataset[k]).map((k) => `[data-${k}="${CSS.escape(f.dataset[k])}"]`).join('')}` : null);
+    const f = card.contains(document.activeElement) ? document.activeElement : null, key = f && (f.dataset.in ? `[data-in="${f.dataset.in}"]` : f.dataset.ed ? `[data-ed="${f.dataset.ed}"]` : f.dataset.row ? `[data-row="${f.dataset.row}"][data-col="${f.dataset.col}"]` : f.dataset.at ? `[data-at="${f.dataset.at}"]${['id', 'pace', 'node', 'route', 'row', 'monster', 'key', 'how', 'i'].filter((k) => f.dataset[k]).map((k) => `[data-${k}="${CSS.escape(f.dataset[k])}"]`).join('')}` : null);
     const more = !!card.querySelector('.at-more')?.open, checks = !!card.querySelector('.at-checks')?.open, top = card.scrollTop;
     drawn = html; card.innerHTML = html; card.scrollTop = top; fill();
     if (more && card.querySelector('.at-more')) card.querySelector('.at-more').open = true;
@@ -409,8 +412,14 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   function fill() {
     if (!ed?.form) return;
     for (const el of card.querySelectorAll('[data-ed]')) { const v = String(ed.form[el.dataset.ed] ?? ''); if (el.value !== v) el.value = v; }
+    for (const el of card.querySelectorAll('[data-row]')) {
+      const v = ed.form.rows?.[el.dataset.row]?.[el.dataset.col]; if (v === undefined) continue;
+      if (el.type === 'checkbox') el.checked = v; else if (el.value !== v) el.value = v;
+    }
+    if (ed.form.rows) for (const el of card.querySelectorAll('[data-chance]')) el.textContent = chanceText(ed.form, Number(el.dataset.chance));
   }
-  const editPin = (id) => { const p = pinOf(id); if (p) tool('pins', { pin: id, form: { name: p.name, to: p.to ?? '', entry: p.entry ?? '' } }); };
+  const pinRaw = (id) => (raw().pins ?? []).find((p) => p.id === id) ?? null;
+  const editPin = (id) => { const p = pinOf(id); if (p) tool('pins', { pin: id, form: { name: p.name, to: p.to ?? '', entry: p.entry ?? '', battle: battleChoices(S(), pinRaw(id)).value } }); };
   const newRoute = (from, to) => tool('route', { from, to, form: { name: '', mode: 'foot', far: '', unit: 'miles', terrain: '' } });
   function editRoute(id) {
     const r = at.routes.find((x) => x.id === id)?.raw, l = linesOn(at, view).find((x) => x.route.id === id); if (!r || !l) return;
@@ -432,7 +441,8 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       const bad = f.to === '@own' ? ownMap().problem : null;
       const more = !newPlace(f.to) ? '' : (f.to === '@file' ? `<div class="at-acts">${btn('ed-mapfile', ed.mapFile ? 'Choose another file' : 'Choose the file', { note: ed.mapFile?.file ?? '' })}</div>` : '')
         + (bad ? `<p class="at-wrong" role="alert">Your map can't be used. ${esc(bad)}</p>` : `<p class="note">${f.to === '@play' ? `The party is there, so the players are told of this place by this name, and of ${esc(n.name)} above it.` : `It becomes a place under ${esc(n.name)}. The players are not told of it until the party goes there or you show them this pin.`}</p>`);
-      return card1(p ? 'Change a pin' : 'A new pin', nameField() + to + more + (doors.length ? choose('entry', 'They arrive at', [['', 'The usual start'], ...doors.map((e) => [e.id, e.name ?? e.id])]) : ''),
+      const maps = battleChoices(S(), p ? pinRaw(p.id) : null), fightOn = field('battle', 'Fight map at this pin', `<select>${options(maps.options)}</select>`);
+      return card1(p ? 'Change a pin' : 'A new pin', nameField() + to + more + fightOn + (doors.length ? choose('entry', 'They arrive at', [['', 'The usual start'], ...doors.map((e) => [e.id, e.name ?? e.id])]) : ''),
         btn('ed-pin', ed.busy ? 'Adding the place...' : p ? 'Save' : 'Put it here', { main: true, off: !!ed.busy || !!bad || (f.to === '@file' && !ed.mapFile) }) + (p ? (p.known ? '' : btn('ed-show', 'Show it to the players', { note: 'they do not see it yet' })) + (kid?.kind === 'nav' && p.to === kid.id ? btn('ed-look', `Edit the map of ${kid.name}`, { data: { node: kid.id } }) : '') + btn('ed-unpin', 'Remove the pin') : ''));
     }
     if (ed.tool === 'route') {
@@ -443,8 +453,9 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       return card1(`${a.name} to ${b.name}`, `<div class="at-two at-even">${choose('mode', 'They go', ROUTE_MODES.map((x) => [x, cap(MODE_WORDS[x] || 'some other way')]))}${choose('terrain', 'Terrain', [['', 'As the map has it'], ...TRAVEL_TERRAIN.map((x) => [x, cap(x)])])}</div>
         ${amount('How far or how long', [['miles', 'miles'], ['hours', 'hours'], ['minutes', 'minutes']], m ? String(round(m)) : '')}${m ? `<p class="note">Left empty, it is ${about(m)} miles by the map's scale.</p>` : ''}
         ${nameField('Name, if it has one')}`,
-        btn('ed-route', old ? 'Save' : 'Draw the route', { main: true }) + (old ? btn('ed-unroute', 'Remove the route') : ''));
+        btn('ed-route', old ? 'Save' : 'Draw the route', { main: true }) + (old ? btn('ed-table', 'Encounters', { note: tableOf(S().world, old.raw.encounters?.table)?.name ?? 'none on this way' }) + btn('ed-unroute', 'Remove the route') : ''));
     }
+    if (ed.tool === 'table') return tableCard(card1);
     if (ed.tool === 'scale') return ed.pts.length < 2 ? card1('Set the scale', `<p class="at-says">${ed.pts.length ? 'Now tap the second one.' : 'Tap two places whose distance you know.'}</p><p class="at-facts">${esc(scaleText())}</p>`, '')
       : card1('Set the scale', amount('How far apart are they?', [['miles', 'miles'], ['feet', 'feet']]), btn('ed-scale', 'Set the scale', { main: true }));
     const kind = choose('scale', 'What it shows', NAV_SCALES.map((x) => [x, SCALE_WORDS[x]]));
@@ -454,6 +465,25 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     return `<h3>Editing ${esc(n.name)}</h3>${says}<p class="at-facts">Tap the map to put a pin on it. Tap a pin to change it, or drag it to move it. ${esc(scaleText())}</p>
       <div class="at-acts">${btn('ed-draw', 'Draw a route', { off: n.pins.length < 2, note: n.pins.length < 2 ? 'needs two pins' : 'pin to pin' })}${btn('ed-measure', 'Set the scale')}${btn('ed-file', 'Add a map', { note: 'from a picture' })}${btn('ed-this', 'This map', { note: 'its name' })}${btn('ed-save', 'Save the atlas', { note: 'as a world file' })}</div>
       ${lines.length ? `<details class="at-more"><summary>${lines.length === 1 ? 'The route' : `The ${lines.length} routes`} on this map</summary><div class="at-acts">${lines.map((l) => btn('ed-line', l.route.name ?? `${l.a.name} to ${l.b.name}`, { note: [l.route.miles && `${about(l.route.miles)} miles`, MODE_WORDS[l.route.mode]].filter(Boolean).join(', '), data: { route: l.route.id } })).join('')}</div></details>` : ''}`;
+  }
+  // ---------- a route's encounter table (#2357; atlasedit.js) ----------
+  const routeRaw = (id) => at.routes.find((r) => r.id === id)?.raw ?? null;
+  const rowField = (i, col, label, type, more = '') => `<label class="at-field"><span>${esc(label)}</span><input type="${type}" data-row="${i}" data-col="${col}" autocomplete="off"${more}></label>`;
+  const found = (i) => searchFoes(ed.form.rows[i].q).map((m) => btn('ed-foe', `Add ${m.name}`, { data: { i, monster: m.id } })).join('') || (ed.form.rows[i].q.trim() ? '<p class="note">No monster by that name.</p>' : '');
+  function tableCard(card1) {
+    const r = routeRaw(ed.route), f = ed.form;
+    if (!r) { ed = { tool: 'pins', form: null, was: '', wrong: '', note: '' }; return editCard(); }      // someone took the route away
+    const tables = tablesFor(S().world, r), shared = f.use ? at.routes.filter((x) => x.id !== r.id && x.raw.encounters?.table === f.use).length : 0;
+    const use = tables.length ? choose('use', 'The table', [...(r.encounters ? [] : [['', 'A new one']]), ...tables.map((t) => [t.id, t.name])]) : '';
+    const rows = f.rows.map((row, i) => `<fieldset class="at-row"><legend>Row ${i + 1} <small data-chance="${i}"></small></legend>
+      <div class="at-two">${rowField(i, 'w', 'Weight', 'number', ' inputmode="numeric" min="1" step="1"')}<button type="button" data-at="ed-unrow" data-i="${i}">Remove row</button></div>
+      ${row.foes.length ? `<ul class="at-foe-list">${row.foes.map((x, k) => `<li><span>${esc(foeName(x.monster))} \u00d7 ${esc(String(x.count))}</span><button type="button" data-at="ed-less" data-i="${i}" data-key="${k}" aria-label="One ${esc(foeName(x.monster))} fewer">&minus;</button>${typeof x.count === 'string' ? '' : `<button type="button" data-at="ed-more" data-i="${i}" data-key="${k}" aria-label="One more ${esc(foeName(x.monster))}">+</button>`}</li>`).join('')}</ul>` : '<p class="note">No creatures: with no words either, nothing happens.</p>'}
+      ${rowField(i, 'q', 'Add creatures', 'search', ' placeholder="Monster name" spellcheck="false"')}<div class="at-acts" data-found="${i}">${found(i)}</div>
+      ${rowField(i, 'text', 'What you are told', 'text', ` maxlength="${WORLD_LIMITS.text}"`)}
+      <label class="check"><input type="checkbox" data-row="${i}" data-col="scene"> Someone to meet: stop and play it</label></fieldset>`).join('');
+    return card1(`Encounters: ${r.name ?? 'this way'}`, use + (shared ? `<p class="note">${shared === 1 ? 'Another route rolls' : `${shared} other routes roll`} on this table too: a change is theirs as well.</p>` : '')
+      + nameField('Table name') + `<div class="at-two">${field('every', 'Check every (minutes)', '<input type="number" inputmode="numeric" min="1" step="1">')}${choose('roll', 'Who rolls', [['engine', 'The game, you are told'], ['open', 'The game, in the open'], ['dm', 'You'], ['', 'No checks']])}</div>`
+      + rows + `<div class="at-acts">${btn('ed-row', 'Add a row')}</div>`, btn('ed-tabled', 'Save the table', { main: true }) + (r.encounters ? btn('ed-untable', 'Remove from route') : ''));
   }
   // A distance or time as the form has it: { miles: 12 }, {} when the box is empty, null when it is no number.
   const measure = () => { const v = ed.form.far; if (v === '') return {}; const n = Number(v); return n > 0 ? { [ed.form.unit]: n } : null; };
@@ -465,13 +495,17 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     'ed-look': (d) => { if (unsaved()) { ed.wrong = 'Save this pin first, or tap Back.'; return draw(); } view = d.node; tool('pins'); },
     'ed-mapfile': () => placeFile.click(),
     'ed-here': (d) => { view = d.node; sel = null; tool('pins', { note: 'Tap the map where it is, then choose its map under "Leads to".' }); },
-    'ed-pin': () => {
+    'ed-pin': (d, b) => {
       const f = ed.form, p = ed.pin ? pinOf(ed.pin) : null, name = f.name.trim(), a = { op: 'pin', node: view };
       if (newPlace(f.to)) return void makePlace();
-      if (!p) return change({ ...a, do: 'add', at: ed.at, name, ...(f.to ? { to: f.to } : {}), ...(f.to && f.entry ? { entry: f.entry } : {}) }, () => tool('pins'));
-      const led = f.to !== (p.to ?? ''), more = { ...(name !== p.name ? { name } : {}), ...(led ? { to: f.to || null } : {}), ...(led || f.entry !== (p.entry ?? '') ? { entry: f.entry || null } : {}) };
+      const had = p ? battleChoices(S(), pinRaw(p.id)).value : '', battle = f.battle === had ? {} : { battle: f.battle || null };
+      if (!p) return change({ ...a, do: 'add', at: ed.at, name, ...(f.to ? { to: f.to } : {}), ...(f.to && f.entry ? { entry: f.entry } : {}), ...(f.battle ? battle : {}) }, () => tool('pins'));
+      const led = f.to !== (p.to ?? ''), more = { ...(name !== p.name ? { name } : {}), ...(led ? { to: f.to || null } : {}), ...(led || f.entry !== (p.entry ?? '') ? { entry: f.entry || null } : {}), ...battle };
       if (!Object.keys(more).length) return tool('pins');
-      change({ ...a, do: 'change', pin: p.id, ...more }, () => tool('pins'));
+      const save = () => change({ ...a, do: 'change', pin: p.id, ...more }, () => tool('pins'));
+      // Taken away from a place where something is kept: asked once.
+      const kept = keptAt(S(), [led ? p.to : null, battle.battle !== undefined ? had : null]);
+      return kept ? sure(b, `Tap again: ${nodeName(kept)} keeps what is there`, save) : save();
     },
     'ed-show': () => { if (unsaved()) { ed.wrong = 'Save this pin first, or tap Back.'; return draw(); } change({ op: 'pin', do: 'show', node: view, pin: ed.pin }, () => tool('pins', { note: 'The players see that pin now.' })); },
     'ed-unpin': (d, b) => { const n = linesOn(at, view).filter((l) => [l.a.id, l.b.id].includes(ed.pin) && l.route.raw.node === view).length; sure(b, n ? `Tap again: ${n === 1 ? 'its route goes' : 'its routes go'} too` : 'Tap again to remove it', () => change({ op: 'pin', do: 'remove', node: view, pin: ed.pin }, () => tool('pins'))); },
@@ -487,6 +521,14 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       if (!Object.keys(more).length) return tool('pins');
       change({ op: 'route', do: 'change', route: ed.route, ...more }, () => tool('pins'));
     },
+    'ed-table': () => { if (unsaved()) { ed.wrong = 'Save this route first, or tap Back.'; return draw(); } const id = ed.route; tool('table', { route: id, form: tableForm(S().world, routeRaw(id)) }); },
+    'ed-row': () => { ed.form.rows.push(newRow()); draw(); },
+    'ed-unrow': (d) => { ed.form.rows.splice(Number(d.i), 1); drawn = ''; draw(); },
+    'ed-foe': (d) => { const row = ed.form.rows[d.i]; row.foes = addFoe(row.foes, d.monster); row.q = ''; draw(); },
+    'ed-more': (d) => { const row = ed.form.rows[d.i]; row.foes = stepFoe(row.foes, Number(d.key), 1); draw(); },
+    'ed-less': (d) => { const row = ed.form.rows[d.i]; row.foes = stepFoe(row.foes, Number(d.key), -1); draw(); },
+    'ed-tabled': () => { const a = tableAction(ed.form, S().world, ed.route); if (a.wrong) { ed.wrong = a.wrong; card.scrollTop = 0; return draw(); } if (!change(a, () => tool('pins', { note: 'The encounter table is saved.' }))) card.scrollTop = 0; },
+    'ed-untable': (d, b) => sure(b, 'Tap again to take it off', () => change({ op: 'table', do: 'remove', route: ed.route }, () => tool('pins'))),
     'ed-unroute': (d, b) => sure(b, 'Tap again to remove it', () => change({ op: 'route', do: 'remove', route: ed.route }, () => tool('pins'))),
     'ed-scale': () => { const far = measure(); if (!far || ed.form.far === '') { ed.wrong = 'Give the distance as a number above 0.'; return draw(); } change({ op: 'scale', node: view, ...far, points: ed.pts }, () => tool('pins')); },
     'ed-map': () => { const f = ed.form, more = { ...(f.name.trim() !== at.nodes[view].name ? { name: f.name.trim() } : {}), ...(f.scale !== raw().scale ? { scale: f.scale } : {}) }; if (!Object.keys(more).length) return tool('pins'); change({ op: 'node', do: 'change', node: view, ...more }, () => tool('pins')); },
@@ -540,7 +582,10 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       if (t.readOnly) return wrong('This table is only being watched.');
       if (busy()) return wrong('The table was still playing a turn. Tap again.');
       const first = tryOut(add); if (!first.ok) return wrong(first.error);
-      const pin = pinToPlace(node, p, spot, name, first.events.find((e) => e.type === 'nodeAdded')?.node);
+      const made = first.events.find((e) => e.type === 'nodeAdded')?.node, fightOn = ed.form.battle, had = p ? battleChoices(S(), pinRaw(p.id)).value : '';
+      // The map in play may be the new place itself; if not, the engine keeps a copy of it with the pin.
+      const pin = { ...pinToPlace(node, p, spot, name, made), ...(fightOn !== had ? { battle: fightOn === '@play' && src === '@play' ? made : fightOn || null } : {}) };
+      if (!p && pin.battle === null) delete pin.battle;
       const then = apply(structuredClone(first.state), pin, { role: t.you.role, userId: t.you.userId }); if (!then.ok) return wrong(then.error);
       if (!act(add)) return wrong('It was not sent. Try again.');
       if (!act(pin)) act(pin);      // a tap while beats play skips them, and is sent
@@ -557,7 +602,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   // The pack and what was drawn, together as a new world file, from what the table exports.
   async function saveAtlas() {
     const t = await T().export(), files = Object.fromEntries((t.assets ?? []).map((a) => [a.record.id, { data: a.data, name: a.record.name }]));
-    const r = using(savedLends(t.packs), () => worldFile(t.state, t.world, files));      // its encounter tables may name the table's own monsters
+    const r = writeWorld(t, files);
     if (!r.ok) return { wrong: `The atlas could not be saved. ${r.problems.slice(0, 4).join(' ')}` };
     const url = URL.createObjectURL(new Blob([JSON.stringify(r.pack)], { type: 'application/json' })), a = Object.assign(document.createElement('a'), { href: url, download: `${r.pack.world.id}.hextable-world.json` });
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -582,13 +627,22 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     if (unsaved()) { ed.wrong = 'Save this pin first, or tap Back.'; return draw(); }
     if (p) return ed.pin === id ? tool('pins') : editPin(id);
     if (ed.pin || !xy) return tool('pins');
-    tool('pins', { at: xy, form: { name: '', to: '', entry: '' } });
+    tool('pins', { at: xy, form: { name: '', to: '', entry: '', battle: '' } });
     if (matchMedia('(pointer: fine)').matches) card.querySelector('[data-ed="name"]')?.focus({ preventScroll: true });
   }
   card.addEventListener('input', (ev) => {
     const k = ev.target.dataset?.ed; if (!k || !ed?.form) return;
     ed.form[k] = ev.target.value;
     if (k === 'to') { ed.form.entry = ''; autoName(); draw(); }
+    // Another table taken for the route: its own name and rows.
+    if (k === 'use') { const f = tableForm(S().world, routeRaw(ed.route), ev.target.value); Object.assign(ed.form, { name: f.name, rows: f.rows }); draw(); }
+  });
+  // A row of a table: what is typed is kept, and only the chances and the monsters found are written again, so that the box keeps the keyboard.
+  card.addEventListener('input', (ev) => {
+    const { row: i, col } = ev.target.dataset ?? {}; if (i === undefined || !ed?.form?.rows?.[i]) return;
+    ed.form.rows[i][col] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value;
+    if (col === 'q') card.querySelector(`[data-found="${i}"]`).innerHTML = found(Number(i));
+    if (col === 'w') for (const el of card.querySelectorAll('[data-chance]')) el.textContent = chanceText(ed.form, Number(el.dataset.chance));
   });
   card.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('input[data-ed]')) { ev.preventDefault(); card.querySelector('.at-main-btn')?.click(); } });
 

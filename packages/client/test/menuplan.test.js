@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { menuPlan, pickPlan, turnChip, dieHome, menuHome, panelShape, chipsUp } = await import(pathToFileURL(join(tmp, 'menuplan.js')));
+const { menuPlan, pickPlan, heroState, turnChip, dieHome, menuHome, panelShape, chipsUp } = await import(pathToFileURL(join(tmp, 'menuplan.js')));
 const { screenTurnLine, turnHome } = await import(pathToFileURL(join(tmp, 'tracker.js')));
 const { lineHTML, markHTML } = await import(pathToFileURL(join(tmp, 'linkdot.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
@@ -203,4 +203,13 @@ test('pickPlan (#2342): where the table takes characters people bring, "Play ano
   assert.equal(pickPlan(S, { me: 'pat' }).another, false);
   assert.equal(pickPlan(S, { me: 'pat', takes: true }).another, true);
   assert.equal(pickPlan({ ...S, settings: {} }, { me: 'pat', takes: true }).another, false);
+});
+
+test('a hero\'s row says "Your turn" only to who runs it: the DM reads whose turn it is (#2358)', () => {
+  const x = { hp: 12, maxHp: 12, abil: {} };
+  assert.equal(heroState(x, true), 'Your turn');
+  assert.equal(heroState(x, true, 'Bo'), 'Bo\'s turn');
+  assert.equal(heroState(x, true, ''), 'Their turn');
+  assert.equal(heroState(x, false, 'Bo'), '12 / 12 HP');
+  assert.equal(heroState({ ...x, hp: 0 }, true), 'Down');
 });

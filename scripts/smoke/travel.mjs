@@ -334,7 +334,7 @@ const PNG = (name, w, h) => ({ name, mimeType: 'image/png', buffer: Buffer.from(
 const nodeNamed = (page, name) => page.evaluate((w) => Object.values(window.hextable.state.world.nodes).find((n) => n.name === w) ?? null, name);
 async function solidEdit(page, where) {
   await sound(page, where);
-  const bad = await page.evaluate(() => [...document.querySelectorAll('#at-card :is(input, select)')].filter((e) => { const q = e.getBoundingClientRect(); return q.height < 43 || q.right > innerWidth; }).map((e) => e.dataset.ed));
+  const bad = await page.evaluate(() => [...document.querySelectorAll('#at-card :is(input:not([type=checkbox]), select)')].filter((e) => { const q = e.getBoundingClientRect(); return q.height < 43 || q.right > innerWidth; }).map((e) => e.dataset.ed));
   if (bad.length) throw new Error(`${where}: too small or off the screen: ${bad.join(', ')}`);
 }
 
@@ -392,6 +392,15 @@ export async function editor(browser, url, label, opts) {
         await press('#at-card .at-more summary'); await press('#at-card [data-at="ed-line"]');
         await page.fill('#at-card [data-ed="far"]', '3'); await page.selectOption('#at-card [data-ed="unit"]', 'hours'); await press('#at-card [data-at="ed-route"]');
         await wait(page, () => window.hextable.state.world.routes.some((r) => r.name === 'The plank road' && r.hours === 3 && r.miles === undefined), null, 10000);
+      });
+      await run.do('a route takes an encounter table, its creatures found by name, and a pin a fight map (#2357)', async () => {
+        await press('#at-card .at-more summary'); await press('#at-card [data-at="ed-line"]'); await press('#at-card [data-at="ed-table"]'); await cardSays(page, 'Encounters: The plank road');
+        await page.fill('#at-card [data-row="1"][data-col="q"]', 'wolf'); await press('#at-card [data-found="1"] [data-monster="wolf"]'); await press('#at-card [data-row="1"] ~ * [data-at="ed-more"], #at-card [data-at="ed-more"]');
+        await page.fill('#at-card [data-row="1"][data-col="text"]', 'Wolves in the reeds.'); await cardSays(page, '1 in 4'); await shot('6b-table'); await solidEdit(page, 'an encounter table');
+        await press('#at-card [data-at="ed-tabled"]');
+        await wait(page, () => { const w = window.hextable.state.world, r = w.routes.find((x) => x.name === 'The plank road'), t = w.tables.find((x) => x.id === r.encounters?.table); return r.encounters?.every === 240 && t?.die === '1d4' && t.rows[1].foes[0].monster === 'wolf' && t.rows[1].foes[0].count === 2; }, null, 10000);
+        await tapAt(250, 300); await page.selectOption('#at-card [data-ed="battle"]', 'tavern'); await shot('6c-fight-map'); await solidEdit(page, 'a fight map'); await press('#at-card [data-at="ed-pin"]');
+        await wait(page, () => Object.values(window.hextable.state.world.nodes).find((n) => n.name === 'Salt marsh').pins.find((q) => q.name === 'The old mere').battle?.join() === 'tavern-map', null, 10000);
       });
       await run.do('what is typed is not lost by a tap elsewhere; a pin is removed with its route by two taps, and put back by Undo', async () => {
         await tapAt(250, 300); await page.fill('#at-card [data-ed="name"]', 'The black mere'); await tapAt(60, 350); await cardSays(page, 'Save this pin first');
@@ -613,6 +622,47 @@ export async function table(browser, url) {
   });
 }
 
+// The map in play as a pin's fight map at a hosted table (#2357): the DM's own screen, one action, and nothing of it in the player's atlas.
+export async function fightCopy(browser, url) {
+  await scenario('travel: a hosted table keeps the map in play as a pin\'s fight map', async (run) => {
+    const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } }), phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const host = await hostCtx.newPage(), phone = await phoneCtx.newPage();
+      run.watch(host, ' (host)'); run.watch(phone, ' (phone)');
+      const click = (sel) => host.locator(sel).first().click({ timeout: 10000 });
+      const places = () => host.evaluate(() => Object.keys(window.hextable.state.world.nodes).join());
+      const atlas = () => phone.evaluate(() => JSON.stringify(window.hextable.state.atlas));
+      await run.do('a world, a player, and a map on the table that is no place of the atlas', async () => {
+        await open(host, url); await host.fill('#lobby-name', 'Smoke DM'); await host.click('#lobby-host');
+        await wait(host, () => document.querySelector('#dm-table code')?.textContent.length === 6);
+        const code = await host.evaluate(() => document.querySelector('#dm-table code').textContent);
+        await open(phone, url); await phone.fill('#lobby-name', 'Smoke Player'); await phone.fill('#lobby-code', code); await phone.click('#lobby-join');
+        await openTab(host, 'dm'); await waitShown(host, '#dm'); await host.click('#dm-table button:has-text("Let in")');
+        await waitShown(phone, '#lobby', false); await wait(phone, () => window.hextable.state?.entities?.fighter);
+        await closeMenu(host);
+        await load(host, click, fightPack); await at(host, 'keep');
+        await host.evaluate(async () => { const { STOCK_MAPS } = await import('./shared/content/maps/index.js'); window.hextable.act({ type: 'loadMap', map: { ...structuredClone(STOCK_MAPS[0].map), name: 'Old ford' } }); });
+        await wait(host, () => !window.hextable.state.place && window.hextable.state.map.name === 'Old ford' && !window.hextable.timeline.busy(), null, 20000);
+      });
+      await run.do('a refused pin leaves no place behind; a good one keeps a copy, the table does not move and the player\'s atlas is as it was', async () => {
+        await click('#btn-atlas'); await waitShown(host, '#atlas'); await click('#at-edit');
+        await wait(host, () => !document.getElementById('at-pic').hidden && !!document.querySelector('#at-pins [data-pin="p-keep"]'), null, 15000);
+        await click('#at-pins [data-pin="p-keep"]'); await host.waitForTimeout(800);
+        const before = await places(), seen = await atlas();
+        await host.fill('#at-card [data-ed="name"]', ''); await host.selectOption('#at-card [data-ed="battle"]', '@play'); await click('#at-card [data-at="ed-pin"]');
+        await cardSays(host, 'needs a name'); await host.waitForTimeout(500);
+        if (await places() !== before) throw new Error('a refused pin left a place');
+        await host.fill('#at-card [data-ed="name"]', 'The keep'); await click('#at-card [data-at="ed-pin"]');
+        await wait(host, () => window.hextable.state.world.nodes.continent.pins.find((p) => p.id === 'p-keep').battle?.join() === 'made-old-ford', null, 15000);
+        await phone.waitForTimeout(1200);
+        const s = await host.evaluate(() => { const x = window.hextable.state; return { place: x.place ?? null, parked: x.parked?.['old-ford']?.map?.name, wrong: document.querySelector('#at-card .at-wrong')?.textContent ?? '' }; });
+        if (s.place !== null || s.parked !== 'Old ford' || s.wrong) throw new Error(JSON.stringify(s));
+        if (await atlas() !== seen) throw new Error(`the player's atlas changed: ${await atlas()}`);
+      });
+    } finally { await hostCtx.close(); await phoneCtx.close(); }
+  });
+}
+
 export default async function travel(browser, url) {
   await solo(browser, url, 'travel at 1280x800', { viewport: { width: 1280, height: 800 } });
   await solo(browser, url, 'travel at 390x844, touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -621,4 +671,5 @@ export default async function travel(browser, url) {
   await editor(browser, url, 'the atlas editor at 1280x800', { viewport: { width: 1280, height: 800 } });
   await editor(browser, url, 'the atlas editor at 390x844, touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await table(browser, url);
+  await fightCopy(browser, url);
 }

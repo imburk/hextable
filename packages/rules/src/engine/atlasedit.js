@@ -2,8 +2,12 @@
 // (`s.world`, places.js) and nowhere else: the pack in the table's record is never rewritten, so an edit is undone, saved and exported like anything else in the state. `worldFile` (worldpack.js) writes a new
 // world file from the two together. Everything is checked before anything changes, with the pack linter's own rules for a pin, a route and a navigation map, inside WORLD_LIMITS.
 //
-//   { op: 'pin', do: 'add', node, at: [x, y], name, to?, entry? }                       a pin on a navigation map
-//   { op: 'pin', do: 'change', node, pin, at?, name?, to?, entry? }                     moved, renamed, led elsewhere (`to: null`: nowhere)
+//   { op: 'pin', do: 'add', node, at: [x, y], name, to?, entry?, battle? }              a pin on a navigation map
+//   { op: 'pin', do: 'change', node, pin, at?, name?, to?, entry?, battle? }            moved, renamed, led elsewhere (`to: null`: nowhere)
+//   `battle` is the map a fight at the pin may be fought on (Decision 7): a battle place of the world by its id, a map the world names already, or '@play', a copy of the map in play (while that is no place), kept
+//   as a place under the pin's navigation map that the players are told nothing of; null for none. Kept as a world file has it, a list of map keys.
+//   { op: 'table', do: 'set', route, table?, name?, die?, rows?, every?, roll? }         a route's encounter table, as a world file has one: written (new, or the route's own changed), or another table of the world taken (`table`)
+//   { op: 'table', do: 'remove', route }                                                the route has no encounter checks; a table made here that no route names goes
 //   { op: 'pin', do: 'show', node, pin }                                               told to the players, who are not sent it before (or until they stand at it)
 //   { op: 'pin', do: 'remove', node, pin }                                             and the routes that end at it
 //   { op: 'route', do: 'add', from, to, mode, node?, back?, name?, miles? | hours? | minutes?, mph?, terrain?, road?, aboard?, current?, hoursPerDay? }
@@ -21,10 +25,10 @@
 // (known.js, `learn`), but only once the DM shows it or they stand at it. Players are sent none of them (view-places.js sends by allow list), and nothing of an edit but through the places, pins and routes they
 // know (known.js): that is why an id that players may have been given a number for is never used again for another thing (`idFor`).
 import { knownOf, showPlace } from '../known.js';
-import { ASSET_ID } from '../map.js';
-import { depthOf, emptyWorld, idFrom, nodeIdFor, parkedOf, placeName, TRAVEL_LIMITS } from '../places.js';
+import { ASSET_ID, lintMap } from '../map.js';
+import { CAP_TEXT, depthOf, emptyWorld, idFrom, isBattle, moduleOfId, newRecord, nodeIdFor, parkedBattles, parkedOf, placeName, TRAVEL_LIMITS } from '../places.js';
 import { routeMiles } from '../travelrules.js';
-import { lintNav, lintPin, lintRoute, madeKey, nameProblem, WORLD_LIMITS } from '../worldpack.js';
+import { budgetWorld, lintEncounters, lintNav, lintPin, keptMap, lintRoute, lintTable, madeKey, nameProblem, playedMap, WORLD_LIMITS } from '../worldpack.js';
 import { fail } from './shared.js';
 import { forgetKnowing, KNOWN_FIELDS, KNOWN_OPS } from './knowing.js';
 
@@ -33,10 +37,11 @@ const isRec = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
 const several = (k, one) => `${k} ${one}${k === 1 ? '' : 's'}`;
 const ROUTE_FIELDS = ['name', 'back', 'mode', 'miles', 'hours', 'minutes', 'mph', 'terrain', 'road', 'aboard', 'current', 'hoursPerDay'];
 const FIELDS = {
-  pin: { add: ['node', 'at', 'name', 'to', 'entry'], change: ['node', 'pin', 'at', 'name', 'to', 'entry'], show: ['node', 'pin'], remove: ['node', 'pin'] },
+  pin: { add: ['node', 'at', 'name', 'to', 'entry', 'battle'], change: ['node', 'pin', 'at', 'name', 'to', 'entry', 'battle'], show: ['node', 'pin'], remove: ['node', 'pin'] },
   route: { add: ['node', 'from', 'to', ...ROUTE_FIELDS], change: ['route', ...ROUTE_FIELDS], remove: ['route'] },
   node: { add: ['name', 'image', 'size', 'scale', 'parent', 'miles', 'feet', 'terrain'], change: ['node', 'name', 'scale', 'terrain'], remove: ['node'] },
   scale: { set: ['node', 'miles', 'feet', 'points'] },
+  table: { set: ['route', 'table', 'name', 'die', 'rows', 'every', 'roll'], remove: ['route'] },
   known: KNOWN_FIELDS,
 };
 
@@ -110,6 +115,49 @@ const nameOk = (v, what) => { const p = nameProblem(v, what); p === null || fail
 const nameOfRoute = (r) => r.name ?? `the route "${r.id}"`;
 const something = (a, keys) => keys.some((k) => a[k] !== undefined) || fail('Say what to change.');
 
+// ---------- battle maps and encounter tables ----------
+const tablesOf = (w) => (Array.isArray(w?.tables) ? w.tables : []);
+// Every map key the index names: the maps of its battle places and those bound to a pin or a place.
+const namedMaps = (w) => new Set(Object.values(nodesOf(w)).flatMap((n) => [n.map, ...(n.battle ?? []), ...pinsOf(n).flatMap((p) => p.battle ?? [])]).filter((k) => typeof k === 'string'));
+// The key a pin keeps for the battle map the action names: a battle place's (a place made at the table has the key its map is written under, `madeKey`), a key the index names already, or a copy of the map in
+// play. { key, make }: `make` keeps the copy, and is called once everything else of the action has been checked, so that a refused pin leaves no place behind.
+function bound(s, v, nav) {
+  typeof v === 'string' || fail('Name a battle map by its place, or null for none.');
+  if (v === '@play') return copyOfPlay(s, nav);
+  const n = own(nodesOf(s.world), v) ? s.world.nodes[v] : null;
+  if (!n) return namedMaps(s.world).has(v) ? { key: v } : fail(`There is no battle map "${v.slice(0, 60)}" in this world.`);
+  (isBattle(n) && !n.gone && !n.site && moduleOfId(n.id) === null) || fail(`${placeName(s, v)} is not a battle map a pin can take.`);
+  if (typeof n.map === 'string') return { key: n.map };
+  playedMap(s, v) !== null || fail(`${placeName(s, v)} has no map at this table.`);
+  return { key: madeKey(v) };
+}
+// The map in play kept as a place under `nav` that nobody is at, as `nodeAdd` keeps a map it is given. The table is not moved (`here` would), so the players are told nothing.
+function copyOfPlay(s, nav) {
+  (s.place ?? null) === null || fail(`The map in play is ${placeName(s, s.place)} already: name that place.`);
+  const map = keptMap(s.map) ?? fail('The table is on no battle map.'), bad = lintMap(map);
+  bad.length === 0 || fail(`The map in play cannot be kept. ${bad[0]}`);
+  Object.keys(nodesOf(s.world)).length < TRAVEL_LIMITS.nodes || fail(`A world has at most ${TRAVEL_LIMITS.nodes} places.`);
+  depthOf(s, nav.id) + 1 <= TRAVEL_LIMITS.depth || fail(`Places nest ${TRAVEL_LIMITS.depth} deep at most.`);
+  parkedBattles(s) < TRAVEL_LIMITS.parked || fail(CAP_TEXT);
+  const name = String(map.name ?? '').slice(0, TRAVEL_LIMITS.name).trim() || 'The map';
+  nameOk(name, 'A place');
+  const id = nodeIdFor(s, name);
+  return { key: madeKey(id), name, make() {
+    const entries = map.entries?.map((en) => ({ id: en.id, name: en.name, kind: en.kind }));
+    s.world.nodes[id] = { id, kind: 'map', name, parent: nav.id, ...(entries ? { entries } : {}), added: true };
+    (s.parked ??= {})[id] = newRecord(map, s.clock);
+  } };
+}
+const keptText = (b) => (b?.name ? ` (the map in play is kept as a place too: ${b.name})` : '');
+// A pin that no longer leads to a battle place must not be the way back to anyone of the party kept there: refused, unless another pin leads there too. (Those at the place in play are on the table, and go out of it as ever.)
+function notStranded(s, pin) {
+  const to = pin.to, n = own(nodesOf(s.world), to) ? s.world.nodes[to] : null;
+  if (!isBattle(n) || Object.values(s.world.nodes).some((x) => pinsOf(x).some((p) => p !== pin && p.to === to))) return;
+  const there = Object.values(parkedOf(s, to)?.entities ?? {}).filter((e) => e.side === 'party').map((e) => e.name);
+  there.length === 0 || fail(`${there.join(', ')} ${there.length === 1 ? 'is' : 'are'} at ${placeName(s, to)}, and only this pin leads there. Bring ${there.length === 1 ? 'that one' : 'them'} away first.`);
+}
+const routesUsing = (w, id) => routesOf(w).filter((r) => r?.encounters?.table === id);
+
 // ---------- a battle map or a scene made at the table ----------
 const madePlace = (s, id) => (typeof id === 'string' && own(nodesOf(s.world), id) && s.world.nodes[id].added && s.world.nodes[id].kind !== 'nav' ? s.world.nodes[id] : null);
 // The pins that led to a place lead nowhere now, and the routes that ended there go with it: what both kinds of removal say.
@@ -131,6 +179,14 @@ function removeMade(s, n) {
   [s, ...Object.values(s.parked ?? {})].every((x) => (x.effects ?? []).every((fx) => fx.portal?.node !== n.id)) || fail(`A portal that is open leads to ${name}.`);
   const and = unlink(s, n.id, gone);
   delete s.world.nodes[n.id];
+  // Its map is no more: a pin or a place that had it as a battle map has it no longer.
+  const key = madeKey(n.id);
+  if (!Object.values(s.world.nodes).some((x) => x.map === key)) for (const x of Object.values(s.world.nodes).flatMap((y) => [y, ...pinsOf(y)])) {
+    if (!x.battle?.includes(key)) continue;
+    x.battle = x.battle.filter((k) => k !== key);
+    if (!x.battle.length) delete x.battle;
+    x.edited = true;
+  }
   if (s.parked) delete s.parked[n.id];
   // Nothing kept of it may pass to another place made with its name, and so with its id.
   if (s.world.came) delete s.world.came[n.id];
@@ -150,23 +206,29 @@ const OPS = {
       const n = navOf(s, a.node);
       pinsOf(n).length < WORLD_LIMITS.pins || fail(`${placeName(s, n.id)} has ${WORLD_LIMITS.pins} pins; a place has at most ${WORLD_LIMITS.pins}.`);
       nameOk(a.name, 'A pin');
-      const p = { ...merged({ id: idFor(s, a.name.trim(), 'pin') }, a, ['at', 'name', 'to', 'entry']), added: true, edited: true, held: true };
+      const pinId = idFor(s, a.name.trim(), 'pin'), b = (a.battle ?? null) === null ? null : bound(s, a.battle, n);
+      const p = { ...merged({ id: pinId }, a, ['at', 'name', 'to', 'entry']), ...(b ? { battle: [b.key] } : {}), added: true, edited: true, held: true };
       lint((say) => lintPin(p, n, lookup(s.world), say));
       n.pins = [...pinsOf(n), p];
-      return { node: n.id, pin: p.id, text: `A pin was put on ${placeName(s, n.id)}: ${p.name}` };
+      b?.make?.();
+      return { node: n.id, pin: p.id, text: `A pin was put on ${placeName(s, n.id)}: ${p.name}${keptText(b)}` };
     },
     change(s, a) {
       const n = navOf(s, a.node), was = pinNamed(s, n, a.pin);
-      something(a, ['at', 'name', 'to', 'entry']);
+      something(a, ['at', 'name', 'to', 'entry', 'battle']);
       if (a.name !== undefined) nameOk(a.name, 'A pin');
       const p = merged(was, a, ['at', 'name', 'to', 'entry']);
       if (a.to !== undefined && p.to !== was.to && a.entry === undefined) delete p.entry;      // the entry was the other place's
+      const b = (a.battle ?? null) === null ? null : bound(s, a.battle, n);
+      if (a.battle === null) delete p.battle; else if (b) p.battle = [b.key];
       p.edited = true;
       if (p.to !== was.to && !toldOf(s.known, n.id, p.id)) p.held = true;      // led elsewhere, a pin nobody was told of is still nobody's; one they know is sent as it is
       lint((say) => lintPin(p, n, lookup(s.world), say));
+      if (p.to !== was.to) notStranded(s, was);
       n.pins = pinsOf(n).map((x) => (x === was ? p : x));
       if (a.at !== undefined) rescale(s.world, n.id);
-      return { node: n.id, pin: p.id, text: a.name !== undefined && p.name !== was.name ? `A pin of ${placeName(s, n.id)} was renamed from ${was.name} to ${p.name}` : `A pin of ${placeName(s, n.id)} was ${a.to === undefined && a.entry === undefined ? 'moved' : 'changed'}: ${p.name}` };
+      b?.make?.();
+      return { node: n.id, pin: p.id, text: a.name !== undefined && p.name !== was.name ? `A pin of ${placeName(s, n.id)} was renamed from ${was.name} to ${p.name}` : `A pin of ${placeName(s, n.id)} was ${a.to === undefined && a.entry === undefined && a.battle === undefined ? 'moved' : 'changed'}: ${p.name}${keptText(b)}` };
     },
     show(s, a) {
       const n = navOf(s, a.node), p = pinNamed(s, n, a.pin);
@@ -182,6 +244,7 @@ const OPS = {
       there.length === 0 || fail(`${there.join(', ')} ${there.length === 1 ? 'stands' : 'stand'} at ${p.name}. Move ${there.length === 1 ? 'them' : 'them all'} first.`);
       const gone = routesAt(s.world, n.id, p.id);
       notTravelled(s, gone);
+      notStranded(s, p);
       n.pins = pinsOf(n).filter((x) => x !== p);
       if (!p.added) n.edited = true;
       if (gone.length) s.world.routes = routesOf(s.world).filter((r) => !gone.includes(r));
@@ -235,7 +298,7 @@ const OPS = {
       typeof a.image === 'string' && ASSET_ID.test(a.image) || fail("That picture isn't a file of this table.");
       Object.keys(nodesOf(s.world)).length < WORLD_LIMITS.nodes || fail(`A world has at most ${WORLD_LIMITS.nodes} places.`);
       const C = lookup(s.world), parent = a.parent ?? null, top = own(nodesOf(s.world), s.world?.root) ? s.world.root : null;
-      parent === null || C.node(parent) || fail(`There is no place "${String(parent).slice(0, 60)}" to put it under.`);
+      parent === null || C.node(parent) || fail(typeof parent === 'string' ? `There is no place "${parent.slice(0, 60)}" to put it under.` : 'Name the place it is under by its id.');
       parent !== null || top === null || fail(`Say which place it is under: ${placeName(s, top)} is the top of this world.`);
       (parent === null ? 1 : depthOf(s, parent) + 1) <= TRAVEL_LIMITS.depth || fail(`Places nest ${TRAVEL_LIMITS.depth} deep at most.`);
       const n = { ...merged({ id: nodeIdFor(s, a.name.trim()), kind: 'nav' }, a, ['name', 'scale', 'parent', 'image', 'size', 'miles', 'feet', 'terrain']), pins: [], added: true, edited: true };
@@ -295,16 +358,59 @@ const OPS = {
       return { node: n.id, text: `The scale of ${placeName(s, n.id)} was set: 100 pixels are ${about(per)} ${unit}` };
     },
   },
+  table: {
+    // The table of a route: with no `name`, `die` or `rows` a table of the world is taken as it is; with them it is written, the route's own (or `table`) changed for every route that rolls on it, or a new one made.
+    set(s, a) {
+      const r = routeNamed(s, a.route);
+      (a.table ?? '') === '' || typeof a.table === 'string' || fail('Name an encounter table by its id.');
+      const id = a.table ?? r.encounters?.table;
+      const was = id === undefined ? null : tablesOf(s.world).find((t) => t?.id === id) ?? fail(`There is no encounter table "${String(id).slice(0, 60)}" in this world.`);
+      // A world file leaves a module's tables out: a route of the pack that rolled on one could not be written.
+      was === null || moduleOfId(was.id) === null || moduleOfId(was.id) === moduleOfId(r.id) || fail(`${was.name} is an adventure module's own table: only that module's routes roll on it.`);
+      const written = ['name', 'die', 'rows'].some((k) => a[k] !== undefined);
+      was !== null || written || fail('Give the table its name, its die and its rows.');
+      notTravelled(s, [r, ...(was && written ? routesUsing(s.world, was.id) : [])]);
+      let t = was;
+      if (written) {
+        moduleOfId(was?.id) === null || fail(`${was.name} is an adventure module's own table.`);
+        was !== null || tablesOf(s.world).length < WORLD_LIMITS.tables || fail(`This world has ${WORLD_LIMITS.tables} encounter tables; a world has at most ${WORLD_LIMITS.tables}.`);
+        const name = typeof a.name === 'string' ? a.name.trim() : a.name ?? was?.name;
+        nameOk(name, 'An encounter table');
+        const used = new Set([...tablesOf(s.world).map((x) => x?.id), 'constructor', 'prototype']);
+        const next = { id: was?.id ?? idFrom(name, (x) => used.has(x), 'table'), name, die: a.die ?? was?.die, rows: a.rows ?? was?.rows };
+        const over = budgetWorld({ tables: [next] });      // plain data within the pack's own limits
+        over.length === 0 || fail(over[0]);
+        lint((say) => lintTable(next, undefined, say));
+        t = { ...structuredClone(next), ...(was === null || was.added ? { added: true } : {}), edited: true };
+      }
+      const roll = a.roll === null ? undefined : a.roll ?? r.encounters?.roll;
+      const e = { table: t.id, every: a.every ?? r.encounters?.every, ...(roll !== undefined ? { roll } : {}) };
+      lint((say) => lintEncounters(e, nameOfRoute(r), 'this world', (x) => x === t.id, say));
+      if (written) s.world.tables = was ? tablesOf(s.world).map((x) => (x === was ? t : x)) : [...tablesOf(s.world), t];
+      r.encounters = e;
+      r.edited = true;
+      return { route: r.id, table: t.id, text: `The encounter table of ${r.name ?? `the route "${r.id}"`} was set: ${t.name}` };
+    },
+    remove(s, a) {
+      const r = routeNamed(s, a.route), id = r.encounters?.table;
+      r.encounters !== undefined || fail('That route has no encounter table.');
+      notTravelled(s, [r]);
+      delete r.encounters;
+      r.edited = true;
+      s.world.tables = tablesOf(s.world).filter((t) => !(t?.id === id && t.added && !routesUsing(s.world, id).length));
+      return { route: r.id, text: `The encounter table of ${r.name ?? `the route "${r.id}"`} was taken off it` };
+    },
+  },
   known: KNOWN_OPS,
 };
 
 export const handlers = {
   atlasEdit(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can change the atlas.');
-    own(OPS, a.op) || fail(`The atlas editor changes a pin, a route, a node or a scale, or says what is known of a place ("op": ${Object.keys(OPS).join(', ')}).`);
+    own(OPS, a.op) || fail(`The atlas editor changes a pin, a route, a node or a scale, writes a route's encounter table, or says what is known of a place ("op": ${Object.keys(OPS).join(', ')}).`);
     const what = a.op === 'scale' && a.do === undefined ? 'set' : a.do;
     own(OPS[a.op], what) || fail(`"do" can be: ${Object.keys(OPS[a.op]).join(', ')}.`);
-    // Nothing is passed over in silence: what the editor does not change (an encounter table, a wayside map) is the pack's.
+    // Nothing is passed over in silence: what the editor does not change (a wayside map, a vessel) is the pack's.
     for (const k of Object.keys(a)) ['type', 'op', 'do', ...FIELDS[a.op][what]].includes(k) || a[k] === undefined || fail(`The atlas editor does not set "${k.slice(0, 60)}" there.`);
     if (a.op !== 'node' || what !== 'add') Object.keys(nodesOf(s.world)).length > 0 || fail('This table has no world.');
     ev.push({ type: 'atlasEdited', op: a.op, do: what, ...OPS[a.op][what](s, a) });
@@ -321,6 +427,21 @@ export const sameMap = (was, now) => now?.kind === was.kind && (was.kind === 'na
   : was.kind === 'scene' ? was.name === now.name : !was.site && now.map === madeKey(was.id));
 export function carryEdits(old, next, known) {
   const C = lookup(next), lost = [], loose = [], theirs = [], ids = new Map();
+  // The maps a pin of the new atlas may still name: the pack's, and those of places made at the table.
+  const maps = new Set(Object.values(next.nodes).filter((n) => !n.gone).flatMap((n) => [n.map, ...(n.added && isBattle(n) ? [madeKey(n.id)] : []), ...(n.added ? [] : [...(n.battle ?? []), ...pinsOf(n).flatMap((p) => p.battle ?? [])])]));
+  // Encounter tables written at the table are kept; one the new pack has too, word for word, is the pack's from now on, and one that only shares its id takes another.
+  const renamed = new Map(), words = (t) => JSON.stringify([t.name, t.die, t.rows]);
+  for (const t of tablesOf(old)) {
+    const now = tablesOf(next).find((x) => x?.id === t?.id);
+    if (!t?.added) { if (now && t?.edited && !now.edited && words(now) !== words(t)) theirs.push(t.name); continue; }
+    if (now && (now.added || words(now) === words(t))) continue;
+    const id = now ? idFrom(t.name, (x) => [...tablesOf(next), ...tablesOf(old)].some((y) => y?.id === x), 'table') : t.id;
+    renamed.set(t.id, id);
+    (next.tables ??= []).push({ ...structuredClone(t), id });
+  }
+  // A module's route is kept as it was, so it follows a table made here to its new id (a pack's route of that id rolls on the new pack's table).
+  for (const r of routesOf(next)) if (moduleOfId(r?.id) !== null && renamed.has(r.encounters?.table)) r.encounters.table = renamed.get(r.encounters.table);
+  tablesOf(next).length <= WORLD_LIMITS.tables || fail(`With the encounter tables made at this table, the world would have ${tablesOf(next).length}; a world has at most ${WORLD_LIMITS.tables}.`);
   const twice = (p) => fail(`The pack has a pin "${p.id}", and a pin of that id was made at this table (${p.name}). Give the pack's pin another id.`);
   for (const n of Object.values(next.nodes)) if (!n.added && !n.gone) for (const p of pinsOf(n)) ids.set(p.id, n.id);
   for (const n of Object.values(next.nodes)) if (n.added || n.gone) for (const p of pinsOf(n)) if (!ids.has(p.id)) ids.set(p.id, n.id); else if (p.added) twice(p);
@@ -342,6 +463,11 @@ export function carryEdits(old, next, known) {
     pinsOf(now).length <= WORLD_LIMITS.pins || fail(`With the pins made at this table, ${now.name ?? id} would have ${pinsOf(now).length} pins; a place has at most ${WORLD_LIMITS.pins}.`);
   }
   for (const n of Object.values(next.nodes)) for (const p of pinsOf(n)) {
+    if (p.battle) {
+      const keep = p.battle.filter((k) => maps.has(k));
+      if (keep.length < p.battle.length) lost.push(`The battle map of ${p.name ?? p.id}`);
+      if (keep.length) p.battle = keep; else delete p.battle;
+    }
     if (p.held && toldOf(known, n.id, p.id)) delete p.held;      // told once: the new record of what they know learns it as any other
     if (p.to !== undefined && !C.node(p.to)) { delete p.to; delete p.entry; loose.push(p.name ?? p.id); }
     else if (p.entry !== undefined && !C.hasEntry(C.node(p.to), p.entry)) delete p.entry;      // they arrive at the map's default
@@ -352,6 +478,10 @@ export function carryEdits(old, next, known) {
     if (!r.added) { if (packs && r.edited) theirs.push(r.name ?? r.id); continue; }
     if (packs) continue;
     const bad = [], keep = structuredClone(r);
+    if (keep.encounters) {
+      keep.encounters.table = renamed.get(keep.encounters.table) ?? keep.encounters.table;
+      if (!tablesOf(next).some((t) => t?.id === keep.encounters.table)) { delete keep.encounters; lost.push(`The encounter table of ${keep.name ?? keep.id}`); }
+    }
     if (keep.scaled) { const m = scaled(next, keep); if (m !== null) keep.miles = m; }
     lintRoute(keep, C, (m) => bad.push(m));
     if (bad.length) lost.push(r.name ?? r.id); else next.routes.push(keep);

@@ -278,12 +278,12 @@ export class Piece {
 // A creature first made in an update that carries its own `moved` path (it walked into the party's view): the first step of that path,
 // where its piece starts so that it walks the path forward; null when no such walk comes with it (T262).
 // #2018: how a creature's level is said (floors.js `levelOfPos` gives the words). `here` is the level in view, `selected` whether this is the selected creature, `phone` a phone-sized screen.
-// Off a phone: a pill on the label, for a creature on another level and for the selected one. On a phone the pill covered the name and the bar: the level follows the name on the same
+// The selected creature's level, when it is the level in view, is said once in a corner (`corner`), not on its label. Off a phone: a pill on the label, for a creature on another level. On a phone the pill covered the name and the bar: the level follows the name on the same
 // line (`inline`, a creature on another level only), and the selected creature's, when it is the level in view, is said once in a corner (`corner`), not on its label.
 export function levelTag({ lvl, here, selected = false, phone = false }) {
   if (!lvl) return { label: '', inline: false, corner: '' };
   const other = lvl.id !== here;
-  if (!phone) return { label: other || selected ? lvl.words : '', inline: false, corner: '' };
+  if (!phone) return { label: other ? lvl.words : '', inline: false, corner: selected && !other ? lvl.words : '' };       // #2358: the selected one's plate lay where a neighbour's name stands
   return { label: other ? lvl.words : '', inline: true, corner: selected && !other ? lvl.words : '' };
 }
 
@@ -2057,13 +2057,13 @@ export class ThreeRenderer {
     for (const v of this.veils.values()) v.piece.place(ident);
     this.#placeDesk();
   }
-  // #2018: on a phone the level of the selected creature, when it is the level in view, is said once in a corner (not on its label).
+  // #2018: the level of the selected creature, when it is the level in view, is said once in a corner (not on its label).
   #cornerLevel(words) {
     if (!this.cornerEl) { if (!words) return; const el = document.createElement('div'); el.className = 'level-corner'; el.setAttribute('role', 'note'); el.hidden = true; this.labels.append(el); this.cornerEl = el; }
     if (this.cornerEl.textContent !== words) { this.cornerEl.textContent = words; this.cornerEl.hidden = !words; }
   }
   #labels(C, dt) {
-    // #1792: the level in view is the selected creature's (else where most of the party is). A creature on another level names it; the selected one always does (a map of several levels).
+    // #1792: the level in view is the selected creature's (else where most of the party is). A creature on another level names it; the selected one's is said in the corner (a map of several levels).
     let here = null;
     if (this.state?.map.levels.length > 1) {
       const sel = this.actors.get(this.hl.selected);
