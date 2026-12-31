@@ -91,6 +91,7 @@ export const TAP_WORDS = {
   notYours: (who) => `${who} is not yours to move. Tap one of your own characters.`,
   menuShut: 'The menu just closed. Tap again.',
   noCreature: (what) => `No creature there. Tap one for ${what}, or Cancel.`,
+  noBody: (what) => `No body there. Tap one for ${what}, or Cancel.`,       // #2387
   follow: 'Tap a member of the party to follow.',
 };
 // While beats play at the pace `wait`, the first tap says what is playing and the next skips it (#1820, playtest ana21: a tap after a kill only skipped, and nothing said so). `who` is the name whose turn is on screen, or ''.

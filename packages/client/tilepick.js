@@ -320,3 +320,12 @@ export function wayStep(G, from, to, cells) {
 // #2248: the height the drawing is cut at while the DM picks a door, gate or trap on the map: 9 ft over the floor in view (the selected creature's, `pos`, else `level`, the one the party is on), so
 // that a roof stands between the tap and nothing on it, as when a creature walks under one. null when no floor is known (nothing is cut).
 export const pickCut = (pos, level) => (pos ? (pos.z ?? 0) + 9 : level ? level.z + 9 : null);
+
+// #2387: the spells of the dead (`target.creature.dead`, Revivify). `isBody`: a creature that lies where it died and may be picked while such an aim is up (not one merged with stone, nor one that vanished).
+export const isBody = (e) => !!e?.pos && !!e.dead && !e.melded && !e.vanished;
+// Which body a tap means: `bodies` is [{ id, far, drawn, lies }], `drawn`: the finger is on the body as it is drawn; `lies`: the tap met the floor of the hex it lies on; `far`: its distance from the eye.
+// A body under the finger goes before one that only shares the hex; of each, the nearest the eye. No living creature is in the list, so none takes the tap from a body. null: no body there.
+export function bodyPick(bodies = []) {
+  const near = (of) => bodies.filter(of).sort((a, b) => a.far - b.far)[0]?.id ?? null;
+  return near((b) => b.drawn) ?? near((b) => b.lies);
+}
