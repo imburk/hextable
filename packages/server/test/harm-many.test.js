@@ -30,11 +30,11 @@ test("one Undo restores every creature of a damage tap, and of a heal that reviv
   assert.deepEqual(hp(), before);
 });
 
-// The hidden creature is hurt to death by the tap in one world and barely scratched in the other.
+// The hidden creature is hurt to death by the tap in one world and barely scratched in the other, and has another name there: neither shows, in the Undo's line either.
 test("a hidden creature among those a tap hits is told to no player", () => {
-  const hurt = (hp) => (w) => {
-    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -5, r: 0 }, name: "Lurker", hidden: true });
-    const o = Object.values(w.state.entities).find((e) => e.name === "Lurker");
+  const hurt = (hp, name) => (w) => {
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -5, r: 0 }, name, hidden: true });
+    const o = Object.values(w.state.entities).find((e) => e.name === name);
     o.hp = o.maxHp = hp;
     w.lurker = o.id;
   };
@@ -47,5 +47,5 @@ test("a hidden creature among those a tap hits is told to no player", () => {
       (w) => w.dm.say({ t: "undo" }),
       (w) => w.must({ type: "mend", who: ["fighter", w.lurker], amount: 2 }),
     ],
-  }, { hide: hurt(5), plain: hurt(500) });
+  }, { hide: hurt(5, "Lurker"), plain: hurt(500, "Watcher") });
 });

@@ -547,6 +547,19 @@ function describeStepOf(action, events, before, after) {
     return list.length === 1 ? list[0] : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
   }
   function told(who, words) { return who === null ? null : `${who} ${words}`; }
+  // `harm` or `mend` of several (`who`, #2371). The DM's line is of all of them. A player's is of those they may know of and no others, so that neither a name nor a count tells of
+  // one hidden from them: as with `actor`, a creature that is not hidden after the step, or one that vanished in it where they could see. None: null, and they are told nothing.
+  function several(type, ids) {
+    const line = (list) => {
+      if (!list.length) return null;
+      const who = list.length > 3 ? `${list.length} creatures` : list.length === 1 ? list[0] : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
+      return `${who} ${type === 'harm' ? 'took damage' : list.length === 1 ? 'was healed' : 'were healed'}`;
+    };
+    const gone = goneSeen();
+    return { label: line(ids.map(real)), shown: line(ids.filter((id) => gone.has(id) || classify(after, id) !== 'hidden').map(seen)) };
+  }
+  // A companion that vanished in this step where the party could see it is one players knew of (view.js, viewEvents).
+  function goneSeen() { return new Set(events.filter((e) => (e.type === 'vanished' || e.type === 'pocketed') && e.seen === true).map((e) => e.id)); }
   // A shop by the action's id, as it is after the step or was before it (closed, it is only in the state before).
   function shopName() {
     const id = events.find((e) => typeof e.shop === 'string')?.shop ?? action.shop;      // the events carry the shop's own id; a player's action, the number they were given
@@ -561,6 +574,7 @@ function describeStepOf(action, events, before, after) {
   switch (a.type) {
     case 'move': label = `${who} moved`; break;
     case 'leap': label = `${who} leaped`; break;
+    case 'harm': case 'mend': label = Array.isArray(a.who) ? several(a.type, a.who) : `${who} ${ACTS[a.type]}`; break;
     case 'shield': label = ev('shield')?.on === false ? 'Shield away' : 'Shield up'; break;
     case 'wield': { const h = ev('hands'); label = h?.dropped !== undefined ? `${who} dropped a weapon` : h?.stowed !== undefined ? `${who} stowed a weapon` : h?.picked ? `${who} picked up a weapon` : `${who} drew a weapon`; break; }
     // An Unarmed Strike's Grapple and Shove options are named for what they are (docs/specs/grapple-shove.md).
@@ -729,8 +743,7 @@ function describeStepOf(action, events, before, after) {
   function finish(label) {
   const a = action;
   const named = ['actor', 'target', 'entity', ...(a.type === 'pass' || a.type === 'bond' ? ['to'] : []), ...(a.type === 'mount' ? ['mount'] : []), ...(a.type === 'use' && a.shake !== undefined ? ['shake'] : [])].map((k) => a[k]).filter((id) => typeof id === 'string');      // `pass` names its taker in `to`, `bond` the master
-  // A companion that vanished in this step where the party could see it is one players knew of (view.js, viewEvents).
-  const gone = new Set(events.filter((e) => (e.type === 'vanished' || e.type === 'pocketed') && e.seen === true).map((e) => e.id));
+  const gone = goneSeen();
   const known = named.every((id) => gone.has(id) || classify(after, id) !== 'hidden');
   // Heard by some player: by any, or by the one who runs a homebrew creature the step is about (an event stamped `hb`, engine.js), who
   // is told what no other player is.
@@ -739,8 +752,8 @@ function describeStepOf(action, events, before, after) {
   const heard = sent.some((v) => v.length > 0);
   const { label: text, shown: line } = typeof label === 'string' ? { label, shown: label } : label;
   // A fall of the creature that acted is part of the line players are told was taken back (KT50), with the distance they were sent.
-  const fell = sent[0].find((e) => e.type === 'fell' && e.id === a.actor);
-  const shown = line && fell ? `${line} and fell ${fell.feet} ft` : line;
+  const falls = sent[0].filter((e) => e.type === 'fell' && (e.id === a.actor || (Array.isArray(a.who) && a.who.includes(e.id))));
+  const shown = line && falls.length ? `${line} and ${falls.map((e) => `${Array.isArray(a.who) ? `${seen(e.id)} ` : ''}fell ${e.feet} ft`).join(' and ')}` : line;
   const told = (words) => ({ shown: words, ...(heard && !words ? { heard: true } : {}) });      // `heard` without words: an Undo says `UNDO_PLAIN`
   // An action that stopped to ask about a reaction did nothing yet: players are told nothing of it.
   const asked = events.find((e) => e.type === 'reactionAsked');

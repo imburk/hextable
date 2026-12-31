@@ -128,3 +128,25 @@ test("a hidden creature named beside them changes nothing a player is told of th
   assert.deepEqual(viewPrompt(s, KIM), { waiting: true, who: "cleric" });
   assert.deepEqual(viewPrompt(s, KIM), viewPrompt(t, KIM), "as with `actor`");
 });
+
+test("the step's line names those hit, or counts them past three; a player's names and counts only those they may know of", () => {
+  const line = (action, hide = []) => {
+    const s = table();
+    for (const id of hide) s.entities[id].hidden = true;
+    const was = mark(s), r = ok(apply(s, action, DM));
+    return { ...describeStep(action, r.events, was, s), names: (ids) => ids.map((id) => s.entities[id].name) };
+  };
+  const two = line({ type: "harm", who: ["fighter", "cleric"], amount: 5 }), [f, c] = two.names(["fighter", "cleric"]);
+  assert.equal(two.label, `${f} and ${c} took damage`);
+  assert.equal(two.shown, `${f} and ${c} took damage`);
+  assert.equal(line({ type: "mend", who: ["fighter", "cleric"], amount: 5 }).label, `${f} and ${c} were healed`);
+  assert.equal(line({ type: "harm", who: ALL, amount: 5 }).label, "4 creatures took damage");
+  const hid = line({ type: "harm", who: ALL, amount: 5 }, ["m1"]);
+  assert.equal(hid.label, "4 creatures took damage", "the DM's line has all of them");
+  assert.equal(hid.shown, line({ type: "harm", who: ["fighter", "cleric", "wizard"], amount: 5 }).shown, "a player's is as if the hidden one were not named");
+  const one = line({ type: "harm", who: ["m1", "fighter"], amount: 5 }, ["m1"]);
+  assert.equal(one.shown, `${f} took damage`);
+  assert.equal(line({ type: "mend", who: ["m1", "fighter"], amount: 5 }, ["m1"]).shown, `${f} was healed`);
+  assert.equal(line({ type: "harm", who: ["m1"], amount: 5 }, ["m1"]).shown, null);
+  assert.equal(line({ type: "harm", actor: "fighter", amount: 5 }).label, `${f} took damage`, "one, as before");
+});
