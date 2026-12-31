@@ -20,7 +20,7 @@ import { derive, switchUse } from './derive.js';
 import { defaultHands, looseOf } from './weapons.js';
 import { blockCasts, freshLegend } from './engine/sheets.js';
 
-export const VERSION = 43;
+export const VERSION = 44;
 
 export function migrate(state) {
   if (!state || typeof state !== 'object' || !state.entities) return state;
@@ -274,6 +274,19 @@ export function migrate(state) {
         const light = switchUse(def).switch.light;
         if (x.active && light && !e.light) e.light = { bright: light.bright, dim: light.dim, of: x.id };
       }
+    }
+  }
+  // Version 44 (#2363): Boon of Fate is run by the game. A character that has the feat and a sheet gets what a new one gets: the feature's reaction and its one use, unspent.
+  if (!(state.version >= 44)) {
+    for (const e of Object.values(state.entities)) {
+      const f = Array.isArray(e?.feats) ? e.feats.find((x) => isRec(x) && /(^|-)boon-of-fate$/.test(x.id) && x.reaction === undefined) : null;
+      if (!f || !isRec(e.sheet)) continue;
+      let g;
+      try { g = derive(structuredClone(e.sheet), { lost: e.abilLost }).record.feats?.find((x) => x.id === f.id && x.reaction); } catch { continue; }
+      if (!g) continue;
+      Object.assign(f, structuredClone({ text: g.text, reaction: g.reaction, uses: g.uses }));
+      if (!isRec(e.uses)) e.uses = {};
+      e.uses[f.id] = g.uses.max;
     }
   }
   // Version 38 (#2207): how well each of the party knows the places of the world (`world.familiar`, engine/travel.js) is counted from their arrivals. Those before it are not known but for one: where each of them is now, seen once.

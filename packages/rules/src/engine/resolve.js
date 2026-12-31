@@ -1559,9 +1559,9 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   // A die that may turn a miss into a hit (Bardic Inspiration, Peerless Skill); never a natural 1.
   const lift = !hit && !miss && nat !== 1 ? aimed(t, () => false, () => rescue(s, e, 'attack.roll', ac - (nat + bonus), ev, undefined, { rolled: nat, total: nat + bonus }), atk.name) : null;      // (the roll's own numbers, for the question a die set to `ask` puts: docs/specs/prompts.md, stage P1)
   if (lift?.success) hit = true;
-  // Another creature's answer to this roll (docs/specs/prompts.md, stage P5: Cutting Words): asked after the roller's own choices and before the target reacts to a hit. What is
-  // taken off goes into every total below, so the hit is worked out again before any damage. A Critical Hit hits whatever is taken off, so nobody is asked about one.
-  const less = hit && !critRoll && !e.object && !t.object ? reactToRolled(s, e, { roll: 'attack', target: t, total: nat + bonus + (lift?.add ?? 0), ac, name: atk.name }, ev) : 0;
+  // A reaction to this roll (docs/specs/prompts.md, stage P5: Cutting Words, Boon of Fate): asked after the roller's own choices and before the target reacts to a hit. What is
+  // taken off (or added) goes into every total below, so the hit is worked out again before any damage. A Critical Hit hits whatever is taken off, so nobody is asked about one.
+  const less = !miss && nat !== 1 && !critRoll && !e.object && !t.object ? reactToRolled(s, e, { roll: 'attack', target: t, total: nat + bonus + (lift?.add ?? 0), ac, name: atk.name }, ev) : 0;
   if (less) hit = nat + bonus + (lift?.add ?? 0) - less >= ac;
   const lifted = (lift?.add ?? 0) - less;
   // Mirror Image (#1336): a hit on a creature with duplicates may land on one of them instead. It is settled before the target reacts: Shield answers a hit on the creature, and this is not one.

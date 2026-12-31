@@ -238,10 +238,10 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
   const lv = (l) => (l === 0 ? 'Free use' : `Level ${l}`);      // slot 0 is the feature's own free cast (engine/rolls.js, slotsFor)
   const cost = (o, q) => [o.slots?.includes(0) ? `Uses a free cast of the feature${o.slots.length > 1 ? `, or spends a spell slot (level ${o.slots[1]}${o.slots.length > 2 ? ` to ${o.slots.at(-1)}` : ''})` : ' (no spell slot)'}` : o.slots?.length ? (o.slots.length === 1 ? `Spends a level ${o.slots[0]} spell slot` : `Spends a spell slot (level ${o.slots[0]} to ${o.slots.at(-1)})`) : '', o.ac !== undefined ? `Adds ${o.ac} to Armor Class${critNote(o, q) && !critCard(q) ? `, but ${critNote(o, q)}` : ''}` : '', o.kind === 'spell' ? `Uses your Bonus Action${o.free ? ' and one use of the feature' : ''}${o.ends ? `; ends your Concentration on ${o.ends}` : ''}` : 'Uses your Reaction'].filter(Boolean).join(' · ');
 
-  function answer(n, take, slot) {
+  function answer(n, take, slot, mode) {
     if (sent || performance.now() < armedAt) return;
     sent = true; error = ''; draw(true);
-    act({ type: 'react', prompt: n, take, ...(slot !== undefined ? { slot } : {}) });
+    act({ type: 'react', prompt: n, take, ...(slot !== undefined ? { slot } : {}), ...(mode !== undefined ? { mode } : {}) });
   }
 
   // Every question is one compact card at the foot of the screen (#1824; the question after a hit began it, #1819): the map stays in view, the choices (`body`) scroll inside the card when they are
@@ -324,6 +324,8 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       // The question after a hit: the level buttons are the answers (#1927), one tap, one way to choose the level.
       if (levelButtons(q, slots, gains)) return `<div class="rp-opt rp-lv${slots.length > 3 ? ` rp-lv-many rp-cols-${levelColumns(slots.length)}` : ''}" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>${o.diff ? `<div class="rp-cost rp-diff">${esc(o.diff)}</div>` : ''}
         <div class="rp-levels" role="group" aria-label="Use ${esc(o.name)} with a spell slot of level">${slots.map((l) => `<button type="button" class="rp-take" data-take="${esc(o.reaction)}" data-slot-now="${l}" aria-label="Use ${esc(o.name)} (${l === 0 ? 'free use' : `level ${l}`})"${sent ? ' disabled' : ''}>${lv(l)}</button>`).join('')}</div></div>`;
+      // Boon of Fate (docs/specs/prompts.md, stage P5): the dice are added or taken off, one button each.
+      if (o.modes && q.trigger === 'rolled') return `<div class="rp-opt" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div>${o.modes.map((m) => `<button type="button" class="rp-take" data-take="${esc(o.reaction)}" data-mode="${esc(m.id)}"${sent ? ' disabled' : ''}>${esc(m.name)}</button>`).join('')}</div>`;
       const turns = turnWords(o, q, dm ? who : null);
       return `<div class="rp-opt" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>${o.diff ? `<div class="rp-cost rp-diff">${esc(o.diff)}</div>` : ''}${turns ? `<div class="rp-cost rp-diff rp-turns">${esc(turns)}</div>` : ''}${pickers}
         <button type="button" class="rp-take${critNote(o, q) ? ' rp-plain' : ''}"${stillHits(o, q) ? ' data-still="1"' : ''} data-take="${esc(o.reaction)}"${pick !== undefined ? ` data-slot-now="${pick}"` : ''}${q.trigger === 'ownHit' ? ` aria-label="Use ${esc(o.name)}"` : ''}${sent ? ' disabled' : ''}>${q.trigger === 'ownHit' ? 'Use' : `Use ${esc(o.name)}${critNote(o, q) ? ' anyway' : ''}`}${pick !== undefined && slots.length ? ` (${pick === 0 ? 'free use' : `level ${pick}`})` : ''}</button></div>`;
@@ -455,7 +457,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       const full = isDM() ? { ...st.pending.ask, n: st.pending.n } : st.prompt;
       if (!['ownHit', 'save', 'reroll', 'light', 'leap'].includes(full.trigger)) calmOf(st, full.reactor)?.no.add(full.n);
     }
-    answer(q.n, b.dataset.take === '' ? null : b.dataset.take, b.dataset.slotNow !== undefined ? +b.dataset.slotNow : undefined);
+    answer(q.n, b.dataset.take === '' ? null : b.dataset.take, b.dataset.slotNow !== undefined ? +b.dataset.slotNow : undefined, b.dataset.mode);
   });
   // Nothing outside the buttons answers or closes it; Escape does not either.
   modal.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') ev.stopPropagation(); }, true);

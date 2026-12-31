@@ -109,6 +109,7 @@ function initiativeFeatures(s, ev) {
   for (const id of ids) {
     const e = s.entities[id];
     if (!e?.feats || e.dead) continue;
+    for (const f of e.feats) if (f.uses?.initiative) e.uses[f.id] = f.uses.max;      // once until Initiative (Boon of Fate)
     const used = new Set(), mine = reactionsOf(e);
     for (const f of e.feats.filter((x) => x.initiative).sort((a, b) => !!b.uses - !!a.uses)) {
       const x = f.initiative, pool = featOf(e, x.regain);

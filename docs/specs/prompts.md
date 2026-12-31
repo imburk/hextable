@@ -1,6 +1,6 @@
 # Spec: prompts: the DM's call for a roll, and the choices after a roll
 
-Status: draft. **Call for a roll is built**: the engine's `save` action and the DM's `adv` option (#676), and the DM's "Ask for a roll" dialog in the client (`packages/client/askroll.js`, #1226). **Choices after a roll is designed here (#2257)**; of it the set-aside rule (Q6, #2266), stage P1, the one question at a roll (#2314), stage P2, its card and sheet rows (#2324), stage P3, the server's clock (#2326), stage P4 but for Empowered Spell (#2327), and of stage P5 Cutting Words at an attack roll (#2347) and at a check (#2363) are built (build notes below); Cutting Words at a damage roll and Boon of Fate are not. Stages P1 to P5 are at the end; the owner's decisions are just below, each with the default the stages build unless he says otherwise.
+Status: draft. **Call for a roll is built**: the engine's `save` action and the DM's `adv` option (#676), and the DM's "Ask for a roll" dialog in the client (`packages/client/askroll.js`, #1226). **Choices after a roll is designed here (#2257)**; of it the set-aside rule (Q6, #2266), stage P1, the one question at a roll (#2314), stage P2, its card and sheet rows (#2324), stage P3, the server's clock (#2326), stage P4 but for Empowered Spell (#2327), and of stage P5 Cutting Words at an attack roll (#2347) and at a check, and Boon of Fate (#2363), are built (build notes below); Cutting Words at a damage roll is not. Stages P1 to P5 are at the end; the owner's decisions are just below, each with the default the stages build unless he says otherwise.
 
 ## Decisions for the owner (choices after a roll)
 
@@ -227,7 +227,13 @@ Built: the `rolled` trigger and its vocabulary, Cutting Words at a foe's attack 
 - **The twin** has a check: a goblin the party does not know of gets out of a grapple in one world and fails in the other. It fails with the sight rule taken out.
 - **The card** says only "<roller> has made a roll." for a check; the option names the die and its cost. Words for it are `packages/client/reactionprompt.js`'s.
 - **Open: damage rolls.** A spell's damage is rolled in `effects.js`, which #2363 did not name, once for every creature in an area. `of` does not list `damage`, so `askDamage` is not offered.
-- **Open: Boon of Fate**, unchanged.
+
+### Build notes: P5, Boon of Fate (#2363)
+
+- **The vocabulary** gains `once: true` on a `rolled` reaction: `derive.js` gives the feature one use (`uses: { max: 1, recharge: 'short', initiative: true }`) and names it as the reaction's `cost`. A rest gives it back as any use; rolling Initiative does (engine/features.js). No new field of a creature; state version 44 gives the reaction to a saved character that has the feat and a sheet.
+- **Asked** at any creature's attack roll, check or saving throw within 60 feet, its holder's own too, passed or not, secret or not, until the use is spent. The option has the two `modes`, one button each. Nobody is asked about a Critical Hit or a natural 1 on an attack, or about an attack at or by an object.
+- **Hidden.** A roller or target the party does not know of asks nobody about it; the DM alone is told. The twin has a check.
+- **Open:** a Death Saving Throw and Initiative are D20 Tests the game does not ask at; the DM applies the dice. A check or save with no event of its own is not asked about either. The log's line for the dice does not say whether they were added or taken off.
 
 ### Build notes: the roll card names the roller (#2343)
 

@@ -6,6 +6,7 @@ import { derive } from "../src/derive.js";
 import { mayAsk, reactionsOf } from "../src/reactions.js";
 import { viewPrompt } from "../src/view-events.js";
 import { newGame } from "../src/scenario.js";
+import { migrate, VERSION } from "../src/migrate.js";
 import { lintEntry } from "../src/content/schema.js";
 
 const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" }, KIM = { role: "player", userId: "kim" };
@@ -183,4 +184,44 @@ test("nobody is asked about a foe's check that fails, or one with a secret DC or
   ok(apply(s, { type: "check", actor: "m1", skill: "athletics" }, DM));
   assert.equal(s.pending ?? null, null);
   assert.equal(s.entities.zaa.uses["bardic-inspiration"], 4);
+});
+
+// Boon of Fate (#2363): a level 19 fighter's feat, `when: 'either'`.
+const fated = (seed = 7) => {
+  const s = field({ seed, owner: null, bonus: 0 }), k = s.entities.fighter;
+  k.feats = [...(k.feats ?? []), { id: "boon-of-fate", name: "Boon of Fate", reaction: { on: "rolled", of: ["attack", "check", "save"], when: "either", within: 60, dice: "2d4", free: true, once: true, cost: "boon-of-fate" }, uses: { max: 1, recharge: "short", initiative: true } }];
+  k.uses["boon-of-fate"] = 1;
+  return s;
+};
+
+test("Boon of Fate asks its holder about a roll whether or not it succeeded, adds or takes off 2d4, and is once until it comes back", () => {
+  for (const mode of ["bonus", "penalty"]) {
+    const s = fated(), miss = (s.entities.m1.actions.find((a) => a.id === "scimitar").effects[0].bonus = -40);
+    ok(swing(s));
+    const q = s.pending.ask;
+    assert.equal(q.reactor, "fighter"); assert.deepEqual(q.options[0].modes.map((m) => m.id), ["bonus", "penalty"]);
+    assert.equal(apply(s, { type: "react", prompt: s.pending.n, take: "boon-of-fate" }, KIM).ok, false, "a mode must be named");
+    const r = ok(apply(s, { type: "react", prompt: s.pending.n, take: "boon-of-fate", mode }, KIM)), a = attackOf(r), used = r.events.find((x) => x.reaction === "boon-of-fate");
+    assert.ok(used.amount >= 2 && used.amount <= 8);
+    assert.equal(a.total, a.nat + miss + (mode === "bonus" ? used.amount : -used.amount));
+    assert.equal(s.entities.fighter.reactionUsed, false);
+    assert.equal(s.entities.fighter.uses["boon-of-fate"], 0);
+    ok(swing(s));
+    assert.equal(s.pending ?? null, null, "no use left");
+  }
+});
+
+test("Boon of Fate: the derived feature has its one use, and a saved character gets it on load", () => {
+  const sheet = { name: "Old", class: "fighter", level: 19, abilities: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 10 }, weapons: ["longsword"], feats: [{ id: "boon-of-fate", at: "epic-boon", abilities: { str: 1 } }] }, made = derive(sheet);
+  const f = made.record.feats.find((x) => /boon-of-fate$/.test(x.id));
+  assert.ok(f, JSON.stringify(made.errors ?? made.record.feats.map((x) => x.id)));
+  assert.equal(f.reaction.cost, f.id); assert.deepEqual(f.uses, { max: 1, recharge: "short", initiative: true });
+  const s = newGame(1);
+  s.entities.old = makeEntity(made.record, { id: "old", kind: "pc", side: "party", pos: null });
+  s.entities.old.sheet = structuredClone(sheet);
+  const mine = () => s.entities.old.feats.find((x) => x.id === f.id);
+  delete mine().reaction; delete mine().uses; delete s.entities.old.uses[f.id]; s.version = 43;
+  const after = migrate(s);
+  assert.deepEqual(after.entities.old.feats.find((x) => x.id === f.id).reaction, f.reaction);
+  assert.equal(after.entities.old.uses[f.id], 1); assert.equal(after.version, VERSION);
 });

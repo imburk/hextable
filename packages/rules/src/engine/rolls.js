@@ -1556,6 +1556,7 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
     if (total < dc) { lift = rescue(s, t, 'save', dc - total, ev, dieDone ?? false); if (lift) { total += lift.add; turns(total); } }
   }
   const { n: rolled = r, rolls: rolledTwo = r2 === null ? null : [r1, r2], ...rerolled } = again ?? {};
+  if (ev) total -= reactToRolled(s, t, { roll: 'save', total, dc, secret }, ev);      // Boon of Fate, after the roller's own choices (docs/specs/prompts.md, stage P5)
   if (lost && ev && turned) coverNote(ev, t.id, t, lost, `It adds 2 to this Dexterity saving throw: the total was ${total} against DC ${dc}, and with the cover it is ${total + COVER.half}.`);
   return { roll: rolled, total, success: total >= dc, ...(luck.length ? { luck } : {}), ...(again ? { reroll: rerolled } : {}), ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), dice: [...faces, ...more.dice], bonus: base + m.add, ...(cover !== 'none' && cover !== 'total' ? { cover } : {}), ...(rolledTwo === null ? {} : { rolls: rolledTwo, mode, why: mode === 'adv' ? m.advantage : m.disadvantage }), ...(more.extra.length ? { extra: more.extra } : {}), used };
 }
@@ -1684,12 +1685,14 @@ export const seesFor = (s, t, e) => !!e && !e.object && canSee(s, t, e) !== 'no'
 export const knownTo = (s, m, o) => !hiddenFrom(o, m) && !(m.side === 'party' && (o.hidden || unknown(s, o)));
 
 // ---------- another creature's roll (docs/specs/prompts.md, "Another creature's roll"; stage P5, #2347) ----------
-// `e` made a roll that stands as a success (`o`: { roll: 'attack', target, total, ac, name } or { roll: 'check', total, dc }; `ac` or `dc` is what `total` had to reach). Each other creature with a `rolled` reaction that answers it is asked, one at a time,
+// `e` made a roll (`o`: { roll: 'attack', target, total, ac, name } or { roll: 'check' | 'save', total, dc?, secret? }; `ac` or `dc` is what `total` had to reach). Each other creature with a `rolled` reaction that answers it is asked, one at a time,
 // in turn order starting after the roller (outside a fight, by id). Returns what was taken off the roll.
-//   - Only a foe's roll is asked about (Q7); used on an ally's roll it is the DM's by hand, and nothing is said.
+//   - `when: 'success'` (Cutting Words): only a foe's roll that succeeds is asked about (Q7); used on an ally's roll it is the DM's by hand, and nothing is said. A secret roll
+//     is never asked about, as the question would tell that it had passed. `when: 'either'` (Boon of Fate): any D20 Test, its holder's own too, passed or not, and the holder chooses
+//     with the option's `mode` to add the dice or take them off.
 //   - Whether a question is asked never hangs on anything hidden: a roller its party does not know of asks nobody (`seesFor`, `knownTo`), and so does a target it does
 //     not know of (`knownTo`); for a reaction with no sight rule the DM alone is told with a `manual` event.
-//   - Once an attack roll no longer hits, or a check no longer succeeds, nobody else is asked.
+//   - Whether a roll succeeds is judged with what has been added or taken off so far, so once it no longer does nobody else is asked to take from it.
 //   - The question tells its player nothing the roll's own event would not: the total and the Armor Class only where the attack is at a creature of that player's.
 //   - The die is rolled after the choice; the Reaction and the use are spent in the run that reads the answer, so a declined or lapsed question spends nothing.
 const ROLLED_WORDS = { attack: 'attack roll', check: 'ability check', save: 'saving throw', damage: 'damage roll' };
@@ -1697,7 +1700,7 @@ const rolledDie = (t, x) => (typeof x.dice === 'string' ? x.dice : t.feats?.find
 function askOrder(s, e) {
   const all = living(s).filter((t) => t !== e && !t.object), ord = inFight(s) ? s.encounter.order.map((o) => o.id) : [];
   const at = ord.indexOf(e.id), turn = (t) => { const i = ord.indexOf(t.id); return i < 0 ? ord.length : (i - at - 1 + ord.length) % ord.length; };
-  return all.sort((a, b) => turn(a) - turn(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return [...all.sort((a, b) => turn(a) - turn(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), e];      // the roller last: only a reaction to either outcome answers its own roll
 }
 export function reactToRolled(s, e, o, ev) {
   let off = 0;
@@ -1706,30 +1709,31 @@ export function reactToRolled(s, e, o, ev) {
       if (r.on !== 'rolled') continue;
       const x = r.reaction, w = instruction(t, r, s);
       if (w === 'never' || !x.of.includes(o.roll) || (o.roll === 'damage' && w !== 'askDamage')) continue;
-      if (x.when !== 'success') continue;                                             // `either` (Boon of Fate) is not built: its feat states no reaction yet
-      if (!hostile(t, e) || t.dead || !(t.hp > 0) || incapacitated(t)) continue;      // a foe's roll (Q7)
+      const either = x.when === 'either', need = o.roll === 'attack' ? o.ac : o.dc;
+      if (!either && (!hostile(t, e) || o.secret || need === undefined || o.total - off < need)) continue;      // a foe's roll that succeeds (Q7)
+      if (t.dead || !(t.hp > 0) || incapacitated(t)) continue;
       if (!x.free && !canReact(t)) continue;
       if (x.cost && !((t.uses?.[x.cost] ?? 0) > 0)) continue;
       const die = rolledDie(t, x);
       if (!die || !t.pos || !e.pos || apart(s, t, e) * FT > x.within) continue;
-      const unseen = x.sees ? !seesFor(s, t, e) : !knownTo(s, t, e), blind = t.side === 'party' && !!o.target && !knownTo(s, t, o.target);
+      const unseen = t !== e && (x.sees ? !seesFor(s, t, e) : !knownTo(s, t, e)), blind = t !== e && t.side === 'party' && !!o.target && !knownTo(s, t, o.target);
       if (unseen || blind) {
         if (!x.sees) ev.push({ type: 'manual', actor: t.id, name: r.name, partial: true, text: `${e.name}${unseen ? `, which ${t.name}'s party does not know of,` : ''} made ${o.roll === 'attack' ? 'an' : 'a'} ${ROLLED_WORDS[o.roll]}${blind ? ` against ${o.target.name}, which the party does not know of,` : ''} within ${x.within} feet of ${t.name}, who has ${r.name}. Nobody was asked, so the players learn nothing; the DM decides whether it is used.` });
         continue;
       }
       const cost = `${x.free ? '' : 'your Reaction'}${x.cost ? `${x.free ? '' : ' and '}1 of ${t.uses[x.cost]} uses` : ''}`;
-      const mine = o.target && !!ownerOf(s, t) && ownerOf(s, o.target) === ownerOf(s, t);
-      const q = { trigger: 'rolled', by: e.id, roll: o.roll, ...(o.target ? { target: o.target.id } : {}), ...(o.name && o.roll === 'attack' ? { attack: o.name } : {}), ...(mine ? { total: o.total - off, ac: o.ac } : {}) };
-      const a = notAsked(s, t, 'rolled') ? null : ask(s, t, q, [{ reaction: r.id, name: `Take ${die} off the roll with ${r.name}${cost ? `: spends ${cost}` : ''}` }]);
+      const own = t === e, mine = !own && !!o.target && !!ownerOf(s, t) && ownerOf(s, o.target) === ownerOf(s, t);
+      const q = { trigger: 'rolled', by: e.id, roll: o.roll, ...(o.target && (own ? knownTo(s, t, o.target) : true) ? { target: o.target.id } : {}), ...(o.name && o.roll === 'attack' ? { attack: o.name } : {}), ...(mine ? { total: o.total - off, ac: o.ac } : own && !o.secret ? { total: o.total - off } : {}) };
+      const option = either ? { reaction: r.id, name: `${r.name}: ${die} on the roll, added or taken off${cost ? `: spends ${cost}` : ''}`, modes: [{ id: 'bonus', name: `Add ${die}` }, { id: 'penalty', name: `Take off ${die}` }] }
+        : { reaction: r.id, name: `Take ${die} off the roll with ${r.name}${cost ? `: spends ${cost}` : ''}` };
+      const a = notAsked(s, t, 'rolled') ? null : ask(s, t, q, [option]);
       if (a === null) { tellDM(t, r, `${e.name} made ${o.roll === 'attack' ? 'an' : 'a'} ${ROLLED_WORDS[o.roll]} that ${r.name} could answer.`, ev); continue; }
-      if (a.take !== r.id) continue;
+      if (a.take !== r.id || (either && !a.mode)) continue;
       if (!x.free) t.reactionUsed = true;
       if (x.cost) t.uses[x.cost]--;
-      const rr = roll(s, die), less = Math.max(0, rr.total);
-      off += less;
-      ev.push({ type: 'reaction', id: t.id, reaction: r.id, name: r.name, trigger: 'rolled', against: e.id, amount: less, dice: rr.dice, bonus: rr.bonus, by: t.id });
-      const need = o.roll === 'attack' ? o.ac : o.dc;
-      if (need !== undefined && o.total - off < need) return off;                      // it misses or fails now: nothing left to answer (a Critical Hit is never asked about)
+      const rr = roll(s, die), n = Math.max(0, rr.total), add = either && a.mode === 'bonus';
+      off += add ? -n : n;
+      ev.push({ type: 'reaction', id: t.id, reaction: r.id, name: r.name, trigger: 'rolled', against: e.id, amount: n, ...(either ? { mode: a.mode } : {}), dice: rr.dice, bonus: rr.bonus, by: t.id });
     }
   }
   return off;
@@ -1791,14 +1795,13 @@ export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = [], off
   const added = offer?.ev ? checkDie(s, e, offer, r, r + bonus + more.total) : null, plus = added?.add ?? 0;
   if (added?.set) { raw1 = r1 = r = added.set; if (raw2 !== null) raw2 = r2 = added.set; }      // Stroke of Luck: the roll is a 20
   if (m.used.length) useUp(s, [], m.used);
-  // Another creature's answer to a check that succeeds (docs/specs/prompts.md, stage P5: Cutting Words), after the roller's own choices. Only where the roll has a DC the players are
-  // told: a check with no DC, or a secret one, would tell by the question whether it had passed, so it stays the DM's by hand.
-  const less = offer?.ev && !offer.secret && Number.isInteger(offer.dc) && r + bonus + more.total + plus >= offer.dc ? reactToRolled(s, e, { roll: 'check', total: r + bonus + more.total + plus, dc: offer.dc }, offer.ev) : 0;
+  // A reaction to this roll (docs/specs/prompts.md, stage P5: Cutting Words, Boon of Fate), after the roller's own choices. `less` is what comes off the total (below 0: added).
+  const less = offer?.ev ? reactToRolled(s, e, { roll: 'check', total: r + bonus + more.total + plus, ...(Number.isInteger(offer.dc) ? { dc: offer.dc } : {}), secret: offer.secret === true }, offer.ev) : 0;
   // The dice are the faces rolled; `roll` is the d20 as it counts, and `floor.was` what it showed.
   const shown = pickOf(mode) === r1 ? raw1 : raw2;
   return { roll: r, total: r + bonus + more.total + plus - less, bonus, ...(added?.name ? { rescued: { name: added.name, dice: added.dice, add: added.add } } : {}), ...(luck.length ? { luck } : {}), dice: [...d20Faces(raw1, mode === 'normal' ? null : raw2, shown), ...more.dice], ...(floored ? { floor: { name: m.floorBy, value: m.floor, was: shown } } : {}), ...(mode === 'normal' ? {} : { rolls: [r1, r2], mode, why: mode === 'adv' ? m.advantage : m.disadvantage }), ...(more.extra.length ? { extra: more.extra } : {}), ...outside,
-    ...(dimToo ? { dimTotal: pickOf(dimMode) + bonus + more.total + plus } : {}),
-    ...(marks.length ? { find: { ids: marks.map((x) => x.id), why: [...new Set(marks.map((x) => x.name))], mode: findMode, roll: pickOf(findMode), total: pickOf(findMode) + bonus + more.total + plus, dimTotal: r1 + bonus + more.total + plus, ...(findMode === 'adv' ? { rolls: [r1, r2] } : {}) } } : {}) };
+    ...(dimToo ? { dimTotal: pickOf(dimMode) + bonus + more.total + plus - less } : {}),
+    ...(marks.length ? { find: { ids: marks.map((x) => x.id), why: [...new Set(marks.map((x) => x.name))], mode: findMode, roll: pickOf(findMode), total: pickOf(findMode) + bonus + more.total + plus - less, dimTotal: r1 + bonus + more.total + plus - less, ...(findMode === 'adv' ? { rolls: [r1, r2] } : {}) } } : {}) };
 }
 // What finishing a Short Rest gives back by itself (engine/rests.js `shortRest`, and Prayer of Healing below): features and Pact Magic. Hit Point Dice are spent apart.
 export function shortRestBenefits(s, e, ev) {

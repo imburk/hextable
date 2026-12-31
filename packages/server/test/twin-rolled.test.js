@@ -121,3 +121,41 @@ test("rolled (twin): a creature the party does not know of makes a check that su
   assert.equal(hidden.w.state.entities.zaa.uses["bardic-inspiration"], 4);
   for (const who of ["Pat", "Sam"]) { const raw = JSON.stringify(hidden.raw[who]); for (const bad of ["Ghost", "Ghoul", "reactionAsked", "\"waiting\":true", "\"trigger\":\"rolled\""]) assert.ok(!raw.includes(bad), `${who} was sent ${bad}`); }
 });
+
+// Boon of Fate (#2363) has no sight rule and answers a success or a failure: its holder is asked about no roll of a creature the party does not know of; the DM alone is told.
+const BOON = { id: "boon-of-fate", name: "Boon of Fate", reaction: { on: "rolled", of: ["attack", "check", "save"], when: "either", within: 60, dice: "2d4", free: true, once: true, cost: "boon-of-fate" }, uses: { max: 1, recharge: "short", initiative: true } };
+test("rolled (twin): a holder of Boon of Fate beside a creature the party does not know of that makes a check; sent the same pass or fail", () => {
+  const escape = (dc) => (w) => { byName(w, "Ghost").cond.grappled = { holds: [{ by: byName(w, "Ghoul").id, escape: dc }] }; };
+  const { hidden } = twin({ players: ["Pat", "Sam"],
+    setup(w) {
+      const s = w.state, lv = s.map.levels[0];
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+      s.map.walls = []; s.map.objects = [];
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      w.must({ type: "setting", key: "sight", value: "light" });
+      s.entities.zaa = makeEntity(derive(bard).record, { id: "zaa", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 } });
+      Object.assign(s.entities.zaa, { owner: w.ids.Pat, ownerName: "Pat", reactions: { "cutting-words": "never" } });
+      s.entities.zaa.feats.push(structuredClone(BOON)); s.entities.zaa.uses["boon-of-fate"] = 1;
+      lv.light = "dark";
+      for (const e of Object.values(s.entities)) { e.senses = {}; delete e.light; }
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost" });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Ghoul" });
+      for (const n of ["Ghost", "Ghoul"]) Object.assign(byName(w, n), { hp: 500, maxHp: 500, side: n === "Ghoul" ? "beasts" : "foe" });
+      w.putIn();
+      w.must({ type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
+      // The bard's own Initiative may ask it: the holder lets that stand, so that its use is there for the roll under test.
+      for (let i = 0; i < 20 && current(s) !== byName(w, "Ghost").id; i++) w.must({ type: "endTurn", actor: current(s) });
+      assert.equal(current(s), byName(w, "Ghost").id);
+      escape(1)(w);
+    },
+    steps: [
+      { by: "dm", act: (w) => ({ type: "escape", actor: byName(w, "Ghost").id }) },
+      (w) => assert.equal(w.state.pending, undefined, "nobody is asked"),
+      { by: "Pat", send: { type: "sync" } },
+    ] },
+  escape(30));
+  assert.ok(JSON.stringify(hidden.raw.dm).includes("could answer") || JSON.stringify(hidden.raw.dm).includes("Nobody was asked"), "the DM is told");
+  assert.equal(hidden.w.state.entities.zaa.uses["boon-of-fate"], 1);
+  for (const who of ["Pat", "Sam"]) { const raw = JSON.stringify(hidden.raw[who]); for (const bad of ["Ghost", "Ghoul", "Boon of Fate made", "reactionAsked", "\"trigger\":\"rolled\""]) assert.ok(!raw.includes(bad), `${who} was sent ${bad}`); }
+});
