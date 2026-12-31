@@ -137,9 +137,9 @@ export function screenTurnLine(S, mine = () => false, { dm = false, player = () 
   // `on`: the table waits for that creature's dice (outside dice); without it, for a reaction.
   // #2338: `choiceSaid`, the page's own call: its waiting bar (reactionprompt.js) is the one line that says somebody is choosing, so the chip and the note over the die do not say it again.
   if (S.prompt?.waiting === true && !(choiceSaid && S.prompt.on === undefined)) { const on = S.entities[S.prompt.on], who = S.entities[S.prompt.who]; return { text: on ? `Waiting for ${shownName(S, on)}'s dice\u2026` : who ? `${shownName(S, who)} is choosing\u2026` : 'Waiting for a choice\u2026', mine: myTurn, waiting: true }; }
-  const played = Object.values(S.entities).filter((e) => e.kind === 'pc' && mine(e));
+  const played = Object.values(S.entities).filter((e) => e.kind === 'pc' && !e.dead && mine(e));       // #2367: a dead hero of theirs does not hide the new one's saves
   // #2355: `downSaid`, the turn chip's call: the note over the die says this, so the chip keeps the round and whose turn it is.
-  if (!downSaid && played.length === 1 && !played[0].dead && played[0].hp <= 0 && played[0].death) return { text: played[0].cond?.stable ? 'You are down \u00b7 Stable' : `You are down \u00b7 Death saves ${deathMarks(played[0])}`, mine: myTurn, down: true };
+  if (!downSaid && played.length === 1 && played[0].hp <= 0 && played[0].death) return { text: played[0].cond?.stable ? 'You are down \u00b7 Stable' : `You are down \u00b7 Death saves ${deathMarks(played[0])}`, mine: myTurn, down: true };
   if (!o) return { text: round, mine: false };
   if (o.someone) return { text: S.settings?.unseenTurns === 'quiet' ? round : `${round} \u00b7 Something moves unseen`, mine: false };
   if (!cur) return { text: round, mine: false };

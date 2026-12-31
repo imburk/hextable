@@ -12,7 +12,7 @@ import { copyPacks, packsProblem } from '../content/packs.js';
 import { lintMap, mapDeltaShape, migrateMap } from '../map.js';
 import { waterChange } from '../tides.js';
 import { arrivalSpots, marchOrder, setPin, isFolded, moduleOfId, PREPARED, unfold } from '../places.js';
-import { JOURNEY_ON, loadNode, placeIn, putCreature } from './travel.js';
+import { JOURNEY_ON, loadNode, partyPlaces, placeIn, putCreature } from './travel.js';
 import { pruneKnowing } from './knowing.js';
 import { sweep } from './crossing.js';
 import { endHold } from './grapples.js';
@@ -179,7 +179,7 @@ export const handlers = {
     if (ctx.role !== 'dm') {
       (e.kind === 'pc' && !e.owner) || fail(`${e.name} is already taken.`);
       a.user === ctx.userId || fail('You can only claim a character for yourself.');
-      s.settings.moreHeroes === 'on' || !Object.values(s.entities).some((o) => o.owner === ctx.userId && !o.dead) || fail('You already have a character.');       // the table rule `moreHeroes` (#2340); a dead hero bars nobody (#2367)
+      s.settings.moreHeroes === 'on' || !partyPlaces(s).some((p) => Object.values(p.entities).some((o) => o.owner === ctx.userId && !o.dead)) || fail('You already have a character.');       // the table rule `moreHeroes` (#2340); a dead hero bars nobody, one left in another place does (#2367)
     }
     // A companion has no player of its own: it goes with its master's (docs/specs/companions.md, Decision 1).
     !e.bond || fail(`${e.name} goes with ${s.entities[e.bond.to]?.name ?? 'its master'}'s player.`);

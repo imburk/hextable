@@ -1022,7 +1022,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   const heroesOf = (t) => Object.values(t.state.entities).filter((e) => e.kind === "pc");
   const offersSig = (t) => JSON.stringify([heroesOf(t).map((e) => [e.name, e.owner ?? null]), inUsePacks(t).map((p) => p.hash), (t.packs ?? []).filter((p) => !packOn(p)).map((p) => p.hash)]);      // the switched-off ones too: they bar an Allow
   const retellOffers = (t) => { letGo(t); if (t.members.some((m) => m.offer) && offersTold.get(t) !== offersSig(t)) lobby(t, true); retellTakes(t); };
-  const hasHero = (t, m) => heroesOf(t).some((e) => e.owner === m.id && !e.dead);      // a dead hero bars nobody (#2367)
+  // A dead hero bars nobody; one left in a place not in play does (#2367), as the engine's own rule has it.
+  const hasHero = (t, m) => [t.state, ...Object.entries(t.state.parked ?? {}).filter(([id]) => id !== t.state.place).map(([, r]) => r)]
+    .some((p) => Object.values(p?.entities ?? {}).some((e) => e.kind === "pc" && e.owner === m.id && !e.dead));
   // A player who has a hero brings no other, unless the table rule `moreHeroes` is on (#2342).
   const barred = (t, m) => t.state.settings?.moreHeroes !== "on" && hasHero(t, m);
   // An offer whose owner has a hero some other way (a claim from the pick list, the DM's gift, an undo) is let go, its place freed and its owner told why.

@@ -43,3 +43,15 @@ test("a player whose hero is dead brings one of their own, offered and admitted"
   go(DM, { type: "admit", user: "pat", ack: true });
   assert.ok(Object.values(s.entities).some((e) => e.name === "Kerrin" && e.owner === "pat"));
 });
+
+test("a living hero left in another place still counts, and a dead one left there does not", () => {
+  for (const dead of [false, true]) {
+    const { s, go, no } = table();
+    s.parked = { cellar: { entities: { fighter: { ...s.entities.fighter, ...(dead ? { dead } : {}) } }, effects: [], kept: s.clock, since: s.clock } };
+    delete s.entities.fighter;
+    if (dead) { go(PAT, claim); continue; }
+    no(PAT, claim, /already have a character/);
+    no(PAT, { type: "offer", sheet: sheet() }, /already have a character/);
+    go(DM, { type: "claim", entity: "rogue", user: "pat", userName: "Pat" });      // the DM's gift is not barred
+  }
+});

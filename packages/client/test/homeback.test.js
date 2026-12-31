@@ -22,3 +22,6 @@ test('the button stands on no figure or name; where every spot has one, on the f
   assert.deepEqual(freeSpot([box(0, 0), box(0, 100)], [box(50, 20)]), box(0, 100));
   assert.deepEqual(freeSpot([box(0, 0), box(0, 100)], [box(50, 20), box(20, 10), box(50, 120)]), box(0, 100));
 });
+test('a corpse of mine, even selected, gives way to my living hero (#2367)', () => {
+  assert.equal(homeHero({ a: hero('a', { dead: true }), b: hero('b') }, () => true, 'a').id, 'b');
+});

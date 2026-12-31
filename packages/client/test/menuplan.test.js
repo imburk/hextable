@@ -226,3 +226,21 @@ test('pickPlan (#2367): a dead hero is not one they play, here or left behind in
   assert.equal(pickPlan(away(false), { me: 'pat' }).has, true);
   assert.equal(pickPlan(away(true), { me: 'pat' }).has, false);
 });
+
+test('whose hero (#2367): a corpse here does not offer another while a living one is elsewhere, and is nobody to speak as', async () => {
+  const { livingOwn, livingHeroOf } = await import(pathToFileURL(join(tmp, 'menuplan.js')));
+  const hero = (id, more = {}) => ({ id, owner: 'pat', side: 'party', kind: 'pc', ...more });
+  const split = { entities: { a: hero('a', { dead: true }) }, away: { b: { node: 'n', record: hero('b') } } };
+  assert.equal(pickPlan(split, { me: 'pat' }).has, true);
+  assert.equal(livingHeroOf(split, 'pat'), true);
+  // The DM's state keeps them in `parked`, so the Table panel counts them the same way; the record of the place in play is not read twice.
+  const dm = { place: 'here', entities: { a: hero('a', { dead: true }) }, parked: { here: { entities: { old: hero('old') } } } };
+  assert.equal(livingHeroOf(dm, 'pat'), false, 'a dead hero only: "has no character", with "Give a character"');
+  dm.parked.mill = { entities: { b: hero('b') } };
+  assert.equal(livingHeroOf(dm, 'pat'), true);
+  assert.deepEqual(livingOwn({ a: hero('a', { dead: true }), c: hero('c') }, 'pat').map((e) => e.id), ['c']);
+  const src = (f) => readFileSync(join(here, '..', f), 'utf8');
+  assert.match(src('app.js'), /m\.role === 'player' && !livingHeroOf\(S, m\.id\)/);
+  assert.match(src('app.js'), /e\.kind === 'pc' && !e\.dead && e\.owner === T\.you\.userId && levelReady\(e\)/);
+  assert.equal(src('scenes.js').match(/livingOwn\(S\(\)\.entities, me\(\)\)/g).length, 2, 'the "speak as" list and who asks for a check');
+});

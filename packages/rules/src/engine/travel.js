@@ -33,6 +33,8 @@ import { cameTo, carryKnowing, creatureAnywhere, forgetKnowing, pruneKnowing } f
 
 // The DM's refusal while a journey is under way says where it is ended (#2367).
 export const JOURNEY_ON = 'The party is on a journey: end it first (open the atlas, then "End the journey").';
+// The place in play and every parked one, each as a state `ownerOf` can read (#2367): a hero left in another place is still their player's.
+export const partyPlaces = (s) => [s, ...Object.entries(s.parked ?? {}).filter(([id]) => id !== s.place).map(([, r]) => ({ entities: r?.entities ?? {} }))];
 const dmOnly = (ctx, what) => ctx.role === 'dm' || fail(`Only the DM can ${what}.`);
 const noFight = (s) => !s.encounter || fail('Nobody can go anywhere in the middle of a fight.');
 const own = (o, k) => !!o && typeof o === 'object' && typeof k === 'string' && Object.hasOwn(o, k);

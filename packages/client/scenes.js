@@ -15,6 +15,7 @@ import { SKILLS } from './shared/content/schema.js';
 import { checkBonus, recall } from './shared/engine.js';
 import { escStrict as esc } from './esc.js';
 import { sayWords, sceneSayRow } from './logview.js';
+import { livingOwn } from './menuplan.js';
 
 const $ = (id) => document.getElementById(id);
 const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
@@ -210,7 +211,7 @@ export function initScenes({ act, toast, transport, state, isDM, openPanel, star
     const sel = $('sc-as'), was = sel.value;
     const opts = isDM()
       ? [...sc.present.map((p) => [p.id, p.name]), ...(T()?.solo ? Object.values(S().entities).filter((e) => e.side === 'party' && !e.dead).map((e) => [e.id, e.name]) : []), ['', 'As the DM']]
-      : [...Object.values(S().entities).filter((e) => e.side === 'party' && e.owner === me()).map((e) => [e.id, e.name]), ['', 'Out of character']];
+      : [...livingOwn(S().entities, me()).map((e) => [e.id, e.name]), ['', 'Out of character']];
     const sig = JSON.stringify(opts);
     if (sig !== lastAs) { lastAs = sig; sel.innerHTML = opts.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join(''); }
     if (opts.some(([v]) => v === was)) sel.value = was;
@@ -228,7 +229,7 @@ export function initScenes({ act, toast, transport, state, isDM, openPanel, star
   // The table refused (too fast, too long): the words go back in the box, unless something is typed there already.
   function refused() { if (unsent && !$('sc-text').value && !box.hidden) $('sc-text').value = unsent; unsent = ''; }
   // A player's check request: the skills of the character they speak as (or their first), with the bonus.
-  function askerOf() { const id = $('sc-as').value; const e = S().entities[id]; return e && e.owner === me() ? e : Object.values(S().entities).find((x) => x.side === 'party' && x.owner === me()); }
+  function askerOf() { const id = $('sc-as').value; const e = S().entities[id]; const own = livingOwn(S().entities, me()); return own.includes(e) ? e : own[0]; }
   $('sc-ask').onclick = () => {
     const e = askerOf(), list = $('sc-skills');
     if (!e) return toast('Take a character first.');

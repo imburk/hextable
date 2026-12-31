@@ -10,7 +10,7 @@ export const PING_MS = 3000;      // how long a ping stays on the map
 // worked out from their id, so that it is the same every time and differs from one person to the next.
 export function pingColor(state, from) {
   if (from === 'dm') return '#e0b040';
-  const own = Object.values(state?.entities ?? {}).find((e) => e.side === 'party' && e.owner === from && e.look?.color);
+  const theirs = Object.values(state?.entities ?? {}).filter((e) => e.side === 'party' && e.owner === from && e.look?.color), own = theirs.find((e) => !e.dead) ?? theirs[0];
   if (own) return own.look.color;
   let h = 0; for (const c of String(from)) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
   return `hsl(${Math.abs(h) % 360} 70% 60%)`;

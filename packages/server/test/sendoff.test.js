@@ -876,3 +876,16 @@ test("a dead hero bars no other with moreHeroes off (#2367): the server takes th
   pat.say({ t: "offer", character: arriving({ cid: "e".repeat(22) }) });
   assert.equal(pat.last("error").error, "You already have a character.");
 });
+
+test("a living hero kept in another place bars another; a dead one left there does not (#2367)", () => {
+  const living = played();
+  goOn(living.w, [living.id]);
+  bring(living.w, living.pat, second());
+  assert.equal(living.pat.last("error").error, "You already have a character.");
+  assert.equal(living.w.hero("Vex"), undefined);
+  const fallen = played();
+  fallen.w.act({ type: "harm", actor: fallen.id, amount: 500 });
+  goOn(fallen.w, [fallen.id]);
+  bring(fallen.w, fallen.pat, second());
+  assert.equal(fallen.w.hero("Vex").owner, fallen.pat.id);
+});
