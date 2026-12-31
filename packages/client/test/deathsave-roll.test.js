@@ -42,3 +42,12 @@ test('app.js: the die says it, the hero\'s own player is told it with or without
   assert.match(app, /if \(ev\.type === 'deathSave' && \(T\.solo \|\| !isDM\(\)\) && S\.entities\[ev\.id\] && mine\(S\.entities\[ev\.id\]\)\) toast\(`\$\{shownName\(S, S\.entities\[ev\.id\]\)\}, Death Save: \$\{deathRollWords\(ev\)\}`/);
   assert.match(app, /const rest = groups\.splice\(3\), more = rest\.filter\(\(g\) => g\.type !== 'deathSave'\)/);
 });
+
+test('app.js: the log counts "1 success" and "1 failure" (#2367)', () => {
+  const app = readFileSync(join(here, '../app.js'), 'utf8');
+  const line = /\$\{ev\.s\} success[^`]*\.(?=`)/.exec(app);
+  assert.ok(line, 'the line is there');
+  const say = new Function('ev', `return \`${line[0]}\`;`);
+  assert.equal(say({ s: 1, f: 0 }), '1 success, 0 failures.');
+  assert.equal(say({ s: 2, f: 1 }), '2 successes, 1 failure.');
+});
