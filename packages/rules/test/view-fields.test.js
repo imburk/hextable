@@ -94,7 +94,7 @@ test("every field of a creature that holds another creature in a pocket dimensio
 
 test("the tables hold only the three classes, and nothing in them is stale", () => {
   // A key is live when some code reads or writes it as a property (`.key`, `key:` or `'key'`), in the rules or the client: a word in a comment is not enough.
-  const code = [SRC, ...["view.js", "vision.js", "sight.js", "scores.js", "market.js", "space.js", "modifiers.js"].map(rules),
+  const code = [SRC, ...["view.js", "vision.js", "sight.js", "scores.js", "market.js", "space.js", "modifiers.js", "materials.js"].map(rules),
     ...readdirSync(new URL("../../client/", import.meta.url)).filter((f) => f.endsWith(".js")).map((f) => readFileSync(new URL(`../../client/${f}`, import.meta.url), "utf8"))]
     .join("\n").replace(/\/\/.*$/gm, "");
   for (const table of [PARTY_FIELDS, SETTING_FIELDS]) for (const [k, v] of Object.entries(table)) {
