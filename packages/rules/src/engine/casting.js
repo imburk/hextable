@@ -2069,7 +2069,8 @@ function castSpell(s, a, ctx, ev, item) {
       if (slotted && s.encounter.flags.slot) fail('Only one spell slot can be spent per turn.');
       // Action Surge gives an action that can't be the Magic action: with it, one action spell a turn.
       if (time === 'action' && s.encounter.flags[`surge:${e.id}`] && s.encounter.flags[`magic:${e.id}`]) fail('The extra action from Action Surge can\'t be used to cast a spell.');
-      if (sp.aim === 'creature') for (const t of targets) targetable(s, t) || fail(`${t.name} is outside the battle.`);
+      // #2391: a spell aimed at the dead also takes a body that lies inside the arena though it is not in the order (it died before Initiative). `creatures` has judged it (dead, a body, reach, the path).
+      if (sp.aim === 'creature') for (const t of targets) targetable(s, t) || (sp.dead === true && t.dead && !!s.encounter.arena[col(t.pos)]) || fail(`${t.name} is outside the battle.`);
       if (time === 'action') s.encounter.flags[`magic:${e.id}`] = true;      // after the last refusal above: a refused cast sets nothing (review R3, #617)
       s.encounter.budget[time]--;
       if (slotted) s.encounter.flags.slot = true;

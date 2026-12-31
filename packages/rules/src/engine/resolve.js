@@ -2487,4 +2487,13 @@ function stepFall(s, t, feet, ev, into = null, from = null, sent = false) {
   }
   return out;
 }
-export const KIT = { rolled: reactToRolled, leap, unknown, objectsStruck, nextHit: nextHitArm, endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, restedBySpell, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, weaponAttack, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };
+// #2391: a creature brought back in a fight whose order it is not in (it died before Initiative) arrives as any creature that comes into the arena does (`joinEncounter`). One the party does not know of is
+// not brought in by this (joining would show it): the DM is told.
+function raiseDead(s, t, step, ev, f) {
+  const was = t.dead;
+  revive(s, t, step, ev, f);
+  if (!was || t.dead || !s.encounter || inFight(s, t.id) || t.bond?.turn === 'none' || !s.encounter.arena[col(t.pos)]) return;
+  if (t.hidden || (t.side !== 'party' && unknown(s, t))) ev.push({ type: 'manual', actor: null, name: f.src.name, partial: true, text: `${t.name} is back unseen and is not in the initiative order. When it should act, show it and bring it into the fight.` });
+  else joinEncounter(s, t, ev);
+}
+export const KIT = { rolled: reactToRolled, leap, unknown, objectsStruck, nextHit: nextHitArm, endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive: raiseDead, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, restedBySpell, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, weaponAttack, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };

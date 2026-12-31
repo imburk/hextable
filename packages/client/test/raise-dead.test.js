@@ -72,3 +72,15 @@ test('a spell the hero cannot cast at all is left out of a fight as before', () 
   s.entities.hild.slots = { 1: 4, 2: 3, 3: 0 };
   assert.equal(row(s, 'spells'), undefined);
 });
+
+test('a body that died before Initiative is offered to the aim: not in the order, but inside the arena', async () => {
+  const { aimableIn } = await import(pathToFileURL(join(tmp, 'objectuse.js')));
+  const s = table({ dead: true });
+  s.entities.fighter.pos = { q: 1, r: 0, z: 0 };
+  assert.ok(!s.encounter.order.some((o) => o.id === 'fighter'));
+  assert.deepEqual(aimableIn(s, ['fighter']), ['fighter']);
+  assert.equal(spell(s).why, '');
+  const out = structuredClone(s); delete out.encounter.arena['1,0'];
+  assert.deepEqual(aimableIn(out, ['fighter']), []);
+  assert.equal(spell(out).why, "Brenna's body is outside the battle.");
+});

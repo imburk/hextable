@@ -81,7 +81,8 @@ export const feetTo = (S, e, id) => objectsWhere(S, e, 1e6, (o) => o.id === id)[
 // ---------- aiming in a fight (#1939) ----------
 // `targetsFor` lists who is in reach, whoever stands outside the fight; the engine then refuses a creature that is not in the order ("X is outside the battle", `targetable`: `inFight`, or a creature of no turn
 // of its own bound to one in it). The names an aim hint gives and the Next target cycle leave out whom it would refuse. Out of a fight every id stays.
-export const aimableIn = (S, ids) => (S?.encounter ? ids.filter((id) => { const t = S.entities[id]; return inFight(S, id) || (t?.bond?.turn === 'none' && !t.bond.thing && inFight(S, t.bond.to)); }) : ids);
+// A body in the arena is aimed at though it is not in the order (#2391): only a spell of the dead lists one.
+export const aimableIn = (S, ids) => (S?.encounter ? ids.filter((id) => { const t = S.entities[id]; return inFight(S, id) || (!!t?.dead && !!t.pos && !!S.encounter.arena?.[cellCol(t.pos)]) || (t?.bond?.turn === 'none' && !t.bond.thing && inFight(S, t.bond.to)); }) : ids);
 
 // ---------- the tap ----------
 // #2332: a step of a stair: the floor the tap met has a tile beside it, on its own level, that is higher or lower by no more than a step.
