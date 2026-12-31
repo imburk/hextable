@@ -164,7 +164,7 @@ export const spells5 = [
     target: {"self":true},
     effects: [
       {"modifier": {"on": "attack.received", "op": "disadvantage", "from": ["celestial","elemental","fey","fiend","undead"]}},
-      {"manual": "Dispel Evil and Good: the engine gives Disadvantage on attack rolls against the caster to Celestials, Elementals, Fey, Fiends and Undead for as long as the spell lasts, and runs both of the caster's special functions as a later action (the Magic action, which then ends the spell). Break Enchantment: a touched creature stops being Charmed or Frightened by a creature of those types (the engine ends the condition when that creature gave it). A creature possessed by one, or whose condition the engine does not know the giver of, is the DM's to free. Dismissal: a creature of those types the caster can see within 5 feet makes a Charisma save against the caster's spell save DC or is removed from the game as sent home. The engine does not know whether the creature is on its home plane already or where an Undead or a Fey goes if not (the Shadowfell, the Feywild): the DM is told and decides, and puts it back if it should be met again."}
+      {"manual": "Dispel Evil and Good: at Break Enchantment the DM frees a creature possessed by a Celestial, Elemental, Fey, Fiend or Undead, and one Charmed or Frightened by such a creature where the game does not know who gave the condition. At a Dismissal that works the DM decides whether the creature was on its home plane already and, if not, where it went (an Undead to the Shadowfell, a Fey to the Feywild), and puts it back if it should be met again."}
     ],
     again: {"time": "action", "ends": true,
       "target": {"creature": {"count": 1, "types": ["celestial","elemental","fey","fiend","undead"]}}, "range": "touch",
@@ -253,7 +253,7 @@ export const spells5 = [
     target: {"area": {"shape": "sphere", "size": 60}},
     choice: {"of": "ward"},
     zone: {"ward": "bar"},
-    effects: [{"manual":"Hallow: the engine lays the Hallowed Ward as a sphere of the full 60-foot radius round the touched point, and keeps the chosen creature types (Aberration, Celestial, Elemental, Fey, Fiend, Undead, whose type it can tell) from willingly walking, flying, climbing or teleporting into it, and from giving a creature inside the Charmed or Frightened condition. The DM does the rest: the Extra Effect (one of Courage, Darkness, Daylight, Peaceful Rest, Extradimensional Interference, Fear, Resistance, Silence, Tongues or Vulnerability, as described in the SRD), freeing a creature already possessed, Charmed or Frightened by a chosen type while it is inside, the failure when the radius includes an area already under Hallow, a radius smaller than 60 feet, and the 24 hours of casting if the table does not keep them."}],
+    effects: [{"manual":"Hallow: the DM applies the Extra Effect (one of Courage, Darkness, Daylight, Peaceful Rest, Extradimensional Interference, Fear, Resistance, Silence, Tongues or Vulnerability, as described in the SRD), frees a creature that a chosen type already possesses, has Charmed or has Frightened while it is inside, decides for a creature whose type the game cannot tell whether it is kept out and can Charm or Frighten those inside, fails a casting whose radius includes an area already under Hallow, keeps to a radius smaller than 60 feet if the caster chose one, and times the 24 hours of casting if the table does not keep them."}],
     kinds: ["control", "utility"],
     roll: "none",
     tier: "assist", checked: true,
@@ -491,7 +491,7 @@ export const spells5 = [
     target: {"area": {"shape": "line", "size": 100, "width": 5, "height": 10, "placed": true}},
     effects: [
       {"wall": {"panels": 10}},
-      {"manual": "Wall of Stone: the engine puts up to ten straight, upright panels on the map as walls (each 10 feet long and 6 inches thick with 180 Hit Points, or 20 feet long and 3 inches thick with 90; AC 15; Immune to Poison and Psychic damage), pushes a creature a panel cuts to a side of the wall the caster chose, and takes the panels down when the spell ends. If the caster holds Concentration for the full 10 minutes the panels stay as ordinary walls. The DM does the rest: a wall that is not upright (a bridge or a ramp), one that must merge with and rest on existing stone, a span over 20 feet that needs its panels halved for supports, a creature the wall would enclose (it makes a Dexterity save and on a success uses its Reaction to move up to its Speed out), damage to a panel (take a destroyed one off the map) and any panels that collapse with it, and a permanent wall that cannot be dispelled."}
+      {"manual": "Wall of Stone: the DM runs a wall that is not upright (a bridge or a ramp), one that must merge with and rest on existing stone, a span over 20 feet that needs its panels halved for supports, a creature the wall would enclose (it makes a Dexterity save and on a success uses its Reaction to move up to its Speed out), damage to a panel (AC 15; 30 Hit Points for each inch of its thickness; Immune to Poison and Psychic damage; take a destroyed one off the map) and any panels that collapse with it, and a permanent wall that cannot be dispelled."}
     ],
     kinds: ["control", "utility"],
     roll: "none",

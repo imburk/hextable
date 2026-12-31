@@ -114,3 +114,16 @@ test("the automated parts of 2nd and 3rd-level spells run in a fight", async () 
     assert.ok(r.events.some((e) => e.type === "cast"), id);
   }
 });
+
+test("by-hand steps say only the DM's part (#2389, DEBT T539)", () => {
+  const ids = ["magic-circle", "hallow", "wall-of-stone", "polymorph", "animal-shapes", "shapechange", "dispel-evil-and-good", "divine-word"];
+  const steps = (x, out = []) => { if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) { if (k === "manual" && typeof v === "string") out.push(v); else steps(v, out); } return out; };
+  for (const id of ids) {
+    const def = SPELLS[id].def;
+    const [text] = steps(def.effects);
+    assert.ok(text.startsWith(`${def.name}: `), id);
+    assert.match(text.slice(def.name.length + 2), /^(the DM|at Break Enchantment the DM|for a Celestial, Elemental, Fey or Fiend that is sent away, the DM)\b/, id);
+    assert.doesNotMatch(text, /the engine/i, id);
+  }
+  assert.match(SPELLS["conjure-celestial"].def.text, /the light falls by side; the DM can swap it\./);
+});

@@ -28,7 +28,7 @@ export const spells7 = [
     kinds: ["damage", "healing"],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A pillar of light, 10 feet in radius and 40 high, for up to 10 minutes of Concentration. A creature the caster sees in it as it appears, that enters it or ends its turn there (once a turn), or that it moves onto gets the light the caster chooses: Searing Light (Dexterity save, 6d12 Radiant, half on a success), Healing Light (4d12 plus the spellcasting modifier) or neither; 1d12 more per slot above 7. The caster chooses as it casts and its player is asked after. With no choice, or a caster the DM runs, the light falls by side. It moves 30 feet with its caster and is Bright Light.",
+    text: "A 10-foot-radius, 40-high pillar of light for up to 10 minutes of Concentration. A creature the caster sees in it as it appears, that enters it or ends its turn there (once a turn), or that it moves onto gets the light the caster chooses: Searing Light (Dexterity save, 6d12 Radiant, half on a success), Healing Light (4d12 plus the spellcasting modifier) or neither; 1d12 more per slot above 7. The caster chooses as it casts and its player is asked after. With no choice, or a caster the DM runs, the light falls by side; the DM can swap it. It moves 30 feet with its caster and is Bright Light.",
   },
   {
     id: "delayed-blast-fireball", name: "Delayed Blast Fireball", source: "SRD 5.2.1",
@@ -55,7 +55,7 @@ export const spells7 = [
       {"condition":"blinded","ends":{"after":"10 minutes"},"when":["target.hpAtMost:40","target.hpAbove:30"]},
       {"condition":"deafened","ends":{"after":"10 minutes"},"when":["target.hpAtMost:40","target.hpAbove:30"]},
       {"condition":"deafened","ends":{"after":"1 minute"},"when":["target.hpAtMost:50","target.hpAbove:40"]},
-      {"manual":"Divine Word: a Celestial, Elemental, Fey or Fiend that fails the save and is still alive after the Hit Point effect is removed from the game whatever its Hit Points (the engine does that; one the effect killed stays dead where it fell); it cannot return to the current plane for 24 hours except by Wish, and the DM keeps that and the plane it went to."},
+      {"manual":"Divine Word: for a Celestial, Elemental, Fey or Fiend that is sent away, the DM keeps the plane it went to and that it cannot return to this one for 24 hours except by Wish, and puts it back if it was on its plane of origin already."},
       {"kill":true,"when":["target.hpAtMost:20"]},
       {"banish":true,"forever":true,"home":["celestial","elemental","fey","fiend"]}]}],
     kinds: ["damage", "control"],
