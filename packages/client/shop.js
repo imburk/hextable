@@ -260,11 +260,13 @@ export function soldWords(ev, n, shops = []) {
 // The engine writes a trade as `bought`, `sold` or `took`, then the coins (and the sheet made again), then what was carried (engine/trade.js): a `gear` belongs to the
 // trade before it when it is the same creature's, for the same reason, with only those and that trade's other things between, and no more things than were traded.
 // A player not shown the shop is sent no trade, only the `gear`, which stays.
+// A loot package shown as it is made (the DM's log): "You make it. Players are not shown it yet" is left out, and "It is open" says it.
 const TRADE_WHY = { bought: 'buy', sold: 'sell', took: 'take' };
 export function echoesOf(events) {
   const out = [];
   let on = null;
-  for (const ev of events ?? []) {
+  for (const [i, ev] of (events ?? []).entries()) {
+    if (ev?.type === 'shopOpened' && events[i + 1]?.type === 'shopShown' && events[i + 1].shop === ev.shop) out.push(ev);
     if (Object.hasOwn(TRADE_WHY, ev?.type)) on = ev.name !== undefined ? { id: ev.id, why: TRADE_WHY[ev.type], left: ev.qty ?? 1, qty: ev.qty ?? 1 } : null;
     else if (ev?.type === 'gear' && on && ev.id === on.id && ev.why === on.why && on.left > 0) { out.push(ev); on.left -= ev.key !== undefined ? 1 : on.qty; }
     else if (!['coins', 'jointEnded', 'edited', 'effectEnd', 'condEnd'].includes(ev?.type)) on = null;

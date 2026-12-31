@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '..'), tmp, { recursive: true });
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 const load = (f) => import(pathToFileURL(join(tmp, f)));
-const D = await load('shops-dm.js'), { itemRows } = await load('actionpanel.js'), { apply } = await load('shared/engine.js'), { newGame } = await load('shared/scenario.js');
+const D = await load('shops-dm.js'), SH = await load('shop.js'), { madeShop } = await load('conclusion.js'), { itemRows } = await load('actionpanel.js'), { apply } = await load('shared/engine.js'), { newGame } = await load('shared/scenario.js');
 const DM = { role: 'dm', userId: 'dm' };
 const go = (s, a) => { const r = apply(s, a, DM); assert.ok(r.ok, r.error); };
 
@@ -27,4 +27,39 @@ test("the DM is offered every pile with something on it, and only the DM's card 
   assert.deepEqual(D.pileRows(s), []);
   const [shop] = D.shopRows(s);
   assert.equal(D.closeAsks(shop), 'Close the Spoils? What is left goes back into the pile it came from. Undo brings the package back.');
+});
+
+// A fight just won, with a line on the form.
+function won() {
+  const s = newGame({ seed: 3 });
+  go(s, { type: 'startEncounter', center: { q: s.entities.fighter.pos.q, r: s.entities.fighter.pos.r } });
+  go(s, { type: 'endEncounter' });
+  go(s, { type: 'conclusion', edit: { loot: { add: [{ name: 'A gem' }] } } });
+  return s;
+}
+
+test('the form says a package is made only while the shop is there: not for a refused one, nor after it is gone', () => {
+  const s = won(), made = { fight: s.conclusion.fight, name: 'Spoils', had: [] };
+  assert.equal(apply(s, { type: 'conclusion', package: { object: 'nothing' } }, DM).ok, false);
+  assert.equal(madeShop(s, made, made.fight), null);
+  const before = structuredClone(s);
+  go(s, { type: 'conclusion', package: {} });
+  assert.equal(madeShop(s, made, made.fight).name, 'Spoils');
+  assert.equal(madeShop(before, made, made.fight), null, 'undone');
+});
+
+test("the DM's log says one true line of a package made shown, and keeps both facts of one made hidden", () => {
+  const s = won(), r = apply(s, { type: 'conclusion', package: {} }, DM);
+  assert.ok(r.ok, r.error);
+  const left = (evs) => { const echo = SH.echoesOf(evs); return evs.filter((e) => /^shop/.test(e.type) && !echo.includes(e)).map((e) => SH.shopWords(e, true, s.shops)); };
+  assert.deepEqual(left(r.events), ['The Spoils is open.']);
+  assert.deepEqual(left(r.events.filter((e) => e.type !== 'shopShown')), ['You make the Spoils. Players are not shown it yet.']);
+});
+
+test('the name typed under "Open a shop" does not name a package made of a pile', () => {
+  const s = newGame({ seed: 3 });
+  s.entities.fighter.gear.push('Rusty key');
+  go(s, { type: 'drop', actor: 'fighter', item: 'Rusty key' });
+  assert.equal(D.openAction(s, D.pileRows(s)[0].action, 'The Outfitter').action.name, undefined);
+  assert.equal(D.openAction(s, { type: 'openShop', kind: 'store' }, 'The Outfitter').action.name, 'The Outfitter');
 });

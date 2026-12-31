@@ -1278,7 +1278,7 @@ function words(ev) {
     case 'bought': return [boughtWords(ev, n, S.shops)];       // #2120
     case 'sold': return [soldWords(ev, n, S.shops)];
     case 'jointOpened': case 'pledged': case 'jointEnded': { const w = jointWords(ev, n, S.shops); return w && [w]; }
-    case 'shopShown': case 'shopHidden': case 'shopClosed': case 'goodsRevealed': case 'shopOpened': case 'shopEdited': return [shopWords(ev, isDM(), S.shops)];
+    case 'shopShown': case 'shopHidden': case 'shopClosed': case 'goodsRevealed': case 'shopOpened': case 'shopEdited': return saidByTrade.has(ev) ? null : [shopWords(ev, isDM(), S.shops)];
     case 'quoted': return [quotedWords(ev, n, S.shops)];
     case 'checkAsked': if (ev.about) return [askedToHaggle(ev, n, isDM() ? S.shops.map((x) => dmShop(S, x)) : S.shops), 'private']; return SC.describe(ev);       // to haggle over a line (docs/specs/shops.md, Decision 6)
     case 'took': return [tookWords(ev, n, S.shops)];

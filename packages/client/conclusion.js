@@ -173,6 +173,10 @@ const cleaned = (v) => (/^-?\d+$/.test(String(v).trim()) ? Number(v) : v);      
 export const lootSpots = (st) => (st.map?.objects ?? []).filter((o) => { const d = objectDef(o); return d && d.kind !== 'door' && !d.connects && objectShown(st.map, o) &&
   Object.values(st.entities).some((e) => e.side === 'party' && e.kind === 'pc' && !e.dead && nearObject(st, e, o)); }).map((o) => ({ id: o.id, name: objectName(o) }));
 
+// The package the form's button made, while there is such a shop: a refused one made none, and Undo takes it away. `made`: the fight,
+// the name asked for, and the shops there were before.
+export const madeShop = (st, made, fight) => (made?.fight === fight ? (st.shops ?? []).find((x) => x.kind === 'loot' && x.name === made.name && !made.had.includes(x.id)) ?? null : null);
+
 // ctx: { act, state(), isDM(), solo(), code(), prefs, userId() }      (#1944: `userId` is who is looking, so only the owner's hero is offered "Ask the DM to level up")
 export function initConclusion(ctx) {
   const wrap = document.createElement('div'); wrap.id = 'cc'; wrap.hidden = true;
@@ -232,7 +236,7 @@ export function initConclusion(ctx) {
 
   // "Make a package of these" (docs/specs/shops.md, P8 part 2): the lines nobody has been given, in one step, for the players to take from.
   function packing(c) {
-    const free = packageable(S(), c), said = made?.fight === c.fight ? `<p class="note" role="status">${esc(made.name)} is made and the players have it. It is in the menu with the shops.</p>` : '';
+    const free = packageable(S(), c), mine = madeShop(S(), made, c.fight), said = mine ? `<p class="note" role="status">${esc(mine.name)} is made and the players have it. It is in the menu with the shops.</p>` : '';
     if (!free.length) return said;
     const spots = lootSpots(S()), at = spots.some((o) => o.id === draft.pack.at) ? draft.pack.at : '';
     return `${said}<div class="cc-pack"><p class="note">Or let the players take what nobody holds yet: it leaves this list and they see it at once. XP and lines given to someone stay.</p>
@@ -244,7 +248,7 @@ export function initConclusion(ctx) {
     const name = draft.pack.name.trim(), at = lootSpots(S()).some((o) => o.id === draft.pack.at) ? draft.pack.at : '';
     error = '';
     const before = made;
-    made = { fight: c.fight, name: name || 'Spoils' };                    // set first: a game in this tab draws the card again inside `act`
+    made = { fight: c.fight, name: name || 'Spoils', had: (S().shops ?? []).map((x) => x.id) };                    // set first: a game in this tab draws the card again inside `act`
     if (!ctx.act({ type: 'conclusion', package: { ...(name ? { name } : {}), ...(at ? { object: at } : {}) } })) { made = before; return; }      // not sent (offline, or beats play): what was typed stays
     draft.pack = emptyDraft().pack;
     redraw();
@@ -348,7 +352,7 @@ export function initConclusion(ctx) {
     show = show && !held;
     wrap.hidden = !show; document.body.classList.toggle('cc-open', show);
     if (!show) { wrap.textContent = ''; key = ''; return; }
-    const k = JSON.stringify([c, error, pendingDM ? lootSpots(St) : 0, made, pendingDM ? foeCarry(St, c) : 0, pendingDM ? c.loot.map((l) => lootWords(lootPlan(St, c, l), St.entities[l.to] ?? null, nameOf)) : 0, S().settings.xpShare, dyingHeroes(S()).map((e) => [e.id, e.death?.s, e.death?.f]), pendingDM ? Object.values(S().entities).map((e) => !!e.inspired) : Object.values(S().entities).map((e) => [e.xp, e.level, !!e.inspired])]);
+    const k = JSON.stringify([c, error, pendingDM ? lootSpots(St) : 0, pendingDM ? madeShop(St, made, c.fight)?.id : 0, pendingDM ? foeCarry(St, c) : 0, pendingDM ? c.loot.map((l) => lootWords(lootPlan(St, c, l), St.entities[l.to] ?? null, nameOf)) : 0, S().settings.xpShare, dyingHeroes(S()).map((e) => [e.id, e.death?.s, e.death?.f]), pendingDM ? Object.values(S().entities).map((e) => !!e.inspired) : Object.values(S().entities).map((e) => [e.xp, e.level, !!e.inspired])]);
     if (k === key) return;
     key = k;
     const f = document.activeElement?.closest?.('#cc') ? document.activeElement : null;

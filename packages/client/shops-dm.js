@@ -55,7 +55,8 @@ export function mineRows(state, mine) {
 const opener = (kind, m, t) => ({ name: t.name, action: { type: 'openShop', kind, market: m.id, template: t.id } });
 // The action of an opener with the name typed, if any: a template keeps its own name when none is; a shop from nothing needs one, which the engine says.
 export function openAction(state, action, name = '') {
-  const a = { ...action, ...(String(name).trim() ? { name: String(name).trim() } : {}) };
+  // The name box is under "Open a shop": it does not name a package made of a pile, listed above it.
+  const a = { ...action, ...(!action.pile && String(name).trim() ? { name: String(name).trim() } : {}) };
   return button(state, '', a);
 }
 // ---------- the shops ----------
@@ -352,7 +353,7 @@ export function initShopsDM({ mount, act, state, isDM, players, open, mine = nul
     if (k === 'bring') { const d = kept?.find((x) => x.id === id); if (d) take(readMarket(state(), JSON.stringify(d)), d.name, d.id); return; }
     if (k === 'open') {
       const go = openAction(state(), JSON.parse(b.dataset.act), typed);
-      if (go.why) say(go.why, true); else if (send(go.action)) { typed = ''; said = null; } else return;
+      if (go.why) say(go.why, true); else if (send(go.action)) { if (!go.action.pile) typed = ''; said = null; } else return;
     } else if (k === 'show' || k === 'close' || k === 'remove') {
       const same = ask?.kind === k && ask.id === id, shop = shopsOf(state()).find((x) => x.id === id);
       ask = same ? null : { kind: k, id }; sent = Date.now(); answered = true;

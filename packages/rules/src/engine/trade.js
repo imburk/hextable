@@ -232,7 +232,8 @@ function tidyPile(s, id, ev, from = null) {
   const away = from && !packageHere(s, { pile: from });
   const objects = away ? s.parked?.[from.place]?.map?.objects : s.map?.objects;
   const o = typeof id === 'string' && Array.isArray(objects) ? objects.find((x) => x.id === id) : null;
-  const on = away ? [] : packagesOn(s, id);
+  // On a map the party has left: every package made of a pile there, so one that still holds something keeps it.
+  const on = away ? shopsOf(s).filter((x) => x.kind === 'loot' && x.at?.object === id && x.pile?.map === from.map && x.pile.place === from.place) : packagesOn(s, id);
   if (!o || !isPile(o) || (Array.isArray(o.contents) && o.contents.length) || on.some(holdsGoods)) return;
   const seen = !away && seesHeap(s, o);
   objects.splice(objects.indexOf(o), 1);
@@ -240,7 +241,8 @@ function tidyPile(s, id, ev, from = null) {
   for (const x of on) { delete x.at; delete x.pile; }
   if (seen) ev.push({ type: 'object', object: id, name: objectName(o), state: o.state, stateName: CONTENT.objects.pile.states[o.state]?.name, verb: 'pickup', gone: true, seen: true });
 }
-// After things left a package: a pile package with nothing left is untied, and its pile goes if nothing else lies there.
+// After things left a package: a pile package with nothing left is untied, and its pile goes if nothing else lies there. The same
+// for a package made some other way and tied to a pile.
 function emptied(s, shop, ev) {
   const id = shop.at?.object, from = shop.pile;
   if (holdsGoods(shop) || id === undefined) return;
@@ -559,7 +561,7 @@ export const handlers = {
       if (shop.kind === 'store' ? price !== null : left > 0) ev.push({ type: 'goodsRevealed', shop: shop.id, line: line.id, name: lineName(line), price, ...(left !== undefined ? { qty: left } : {}), ...heard(shop) });
     }
     if (onView(s, shop) !== before) ev.push({ type: 'shopChanged', shop: shop.id, ...heard(shop) });
-    if (a.remove !== undefined && shop.pile) emptied(s, shop, ev);
+    if (shop.kind === 'loot' && (a.remove ?? a.override ?? a.coins) !== undefined) emptied(s, shop, ev);
   },
   // { type: 'showShop', shop, to: 'none' | 'all' | [userIds] } (Decision 3): who sees it, as a handout is shown.
   showShop(s, a, ctx, ev) {

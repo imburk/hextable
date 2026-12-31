@@ -9,6 +9,7 @@ import { view, viewShops } from "../src/view.js";
 import { newGame } from "../src/scenario.js";
 import { CONTENT } from "../src/content/index.js";
 import { migrate } from "../src/migrate.js";
+import keep from "../src/content/maps/keep.js";
 
 const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" };
 // apply() changes the state it is given. A player names a shop by the number they were given.
@@ -265,4 +266,72 @@ test("a loot line of a market may say its charges; no other line may", () => {
   act(s, { type: "market", add: doc });
   no(s, { type: "market", add: { ...doc, id: "n", loot: [{ ...doc.loot[0], lines: [{ id: "w", item: "wand-of-magic-missiles", qty: 1, charges: 99 }] }] } }, DM);
   no(s, { type: "market", add: { ...doc, id: "n", loot: [], lists: [{ id: "a", name: "A", lines: [{ id: "w", item: "wand-of-magic-missiles", charges: 1 }] }] } }, DM);
+});
+
+// The party at the keep's gate, a place of a small world with one navigation map above it.
+function atKeep() {
+  const s = newGame({ seed: 5 });
+  s.world = { id: "w", version: 1, hash: null, root: "land", routes: [], tables: [], nodes: {
+    land: { id: "land", kind: "nav", scale: "world", name: "The land", pins: [{ id: "p-keep", at: [1, 1], name: "The keep", to: "keep", entry: "gate" }] },
+    keep: { id: "keep", kind: "map", scale: "tactical", parent: "land", name: "The keep", entries: [{ id: "gate", name: "The gatehouse", kind: "gate" }] } } };
+  s.place = null; s.parked = {}; s.journey = null;
+  const map = structuredClone(keep);
+  map.entries = [{ id: "gate", name: "The gatehouse", kind: "gate" }];
+  map.starts = [...map.starts, ...[{ q: -13, r: 1 }, { q: -12, r: 1 }].map((h) => ({ level: "ground", ...h, entry: "gate" }))];
+  act(s, { type: "loadMap", node: "keep", map, entry: "gate" });
+  return s;
+}
+
+test("two packages of one pile on a map the party has left: emptying one keeps the pile for the other", () => {
+  const s = atKeep();
+  const drop = (item) => { s.entities.fighter.gear.push(item); act(s, { type: "drop", actor: "fighter", item }); return s.map.objects.find((o) => o.def === "pile").id; };
+  const pile = drop("Gem");
+  act(s, { type: "openShop", kind: "loot", pile });
+  assert.equal(drop("Crown"), pile);
+  act(s, { type: "openShop", kind: "loot", pile });
+  const [gem, crown] = s.shops.map((x) => x.id);
+  act(s, { type: "leave" });
+  act(s, { type: "take", actor: "rogue", shop: gem, line: "p1" });
+  assert.ok(s.parked.keep.map.objects.some((o) => o.id === pile), "the pile waits for the Crown");
+  act(s, { type: "enter", pin: "p-keep" });
+  act(s, { type: "take", actor: "fighter", shop: crown, line: "p1" });
+  assert.ok(s.entities.fighter.gear.includes("Crown") && s.entities.rogue.gear.includes("Gem"));
+  assert.equal(s.map.objects.some((o) => o.id === pile), false, "both emptied: no pile");
+});
+
+test("a package of the form tied to a pile leaves no empty pile when its lines are removed or set to none", () => {
+  for (const edit of [{ remove: ["p1"] }, { override: { p1: { qty: 0 } } }]) {
+    const s = loot(won(), [{ name: "A gem" }]);
+    heap(s, { contents: [] });
+    act(s, { type: "conclusion", package: { object: "heap" } });
+    act(s, { type: "shopEdit", shop: s.shops[0].id, ...edit });
+    assert.equal(pileOf(s), undefined, JSON.stringify(edit));
+    assert.equal(s.shops[0].at, undefined);
+  }
+});
+
+test("a hidden creature's pile joins the open pile there while a package is tied to it: the package follows and nothing is lost", () => {
+  const s = newGame({ seed: 3 }), e = s.entities.rogue, at = { q: e.pos.q, r: e.pos.r };
+  e.gear = ["Rope"];
+  act(s, { type: "drop", actor: "rogue", item: "Rope" });
+  const open = s.map.objects.find((o) => o.def === "pile").id;
+  act(s, { type: "place", actor: "rogue", to: { q: at.q, r: at.r - 4 } });
+  act(s, { type: "spawn", monster: "goblin-warrior", at, name: "Wisp", hidden: true });
+  const wisp = Object.values(s.entities).find((x) => x.name === "Wisp");
+  wisp.gear = ["Stolen ring"];
+  act(s, { type: "drop", actor: wisp.id, item: "Stolen ring" });
+  const unseen = s.map.objects.find((o) => o.def === "pile" && o.by === wisp.id).id;
+  assert.notEqual(unseen, open);
+  act(s, { type: "openShop", kind: "loot", pile: unseen });
+  wisp.gear = ["A coin purse"];
+  act(s, { type: "drop", actor: wisp.id, item: "A coin purse" });
+  const before = tally(s);
+  act(s, { type: "remove", actor: wisp.id });                     // gone: what it dropped is everyone's
+  assert.deepEqual(s.map.objects.filter((o) => o.def === "pile").map((o) => o.id), [open]);
+  assert.deepEqual(things(pileOf(s, open)), [{ name: "Rope" }, { name: "A coin purse" }]);
+  assert.deepEqual(s.shops[0].at, { object: open });
+  assert.deepEqual(tally(s), before);
+  act(s, { type: "closeShop", shop: s.shops[0].id });
+  assert.deepEqual(things(pileOf(s, open)), [{ name: "Rope" }, { name: "A coin purse" }, { name: "Stolen ring" }]);
+  assert.deepEqual(tally(s), before);
 });
