@@ -252,3 +252,33 @@ test("askDamage: a spell's damage rolled once for an area is asked about once, a
   assert.equal(new Set(hurt.map((x) => x.amount)).size, 1);
   assert.equal(s.pending ?? null, null);
 });
+
+// A roll the asked player is never sent (review of #2363).
+const noted = (r) => r.events.some((x) => x.type === "manual" && x.actor === "fighter" && /Boon of Fate/.test(x.text));
+test("nobody is asked about a secret save of another creature, or a foe's check by the DM; the DM is told; a creature's own secret save still asks it", () => {
+  for (const action of [{ type: "save", who: "m1", ability: "dex", dc: 10, secret: true }, { type: "save", who: "zaa", ability: "dex", dc: 10, secret: true },
+    { type: "check", actor: "m1", skill: "athletics" }, { type: "check", actor: "m1", skill: "athletics", dc: 1 }]) {
+    const s = fated();
+    ok(apply(s, { type: "reactions", actor: "zaa", set: { "cutting-words": "never" } }, DM));
+    const r = ok(apply(s, action, DM));
+    assert.equal(s.pending ?? null, null, JSON.stringify(action));
+    assert.ok(noted(r), JSON.stringify(r.events));
+  }
+  const s = fated();
+  ok(apply(s, { type: "save", who: "fighter", ability: "dex", dc: 10, secret: true }, DM));
+  assert.equal(s.pending.ask.reactor, "fighter"); assert.equal(s.pending.ask.roll, "save");
+});
+
+test("nobody else is asked about a check at an object: its DC is not one players are told", () => {
+  const s = fated(), y = s.entities.zaa;
+  y.feats.push({ ...structuredClone(s.entities.fighter.feats.find((f) => f.id === "boon-of-fate")) });
+  Object.assign(y, { owner: "pat", ownerName: "Pat" });
+  y.uses["boon-of-fate"] = 1;
+  s.entities.fighter.uses["boon-of-fate"] = 0;
+  s.map.objects.push({ id: "box", def: "door-wooden", level: "ground", at: { q: 0, r: 0 }, edge: 3, state: "locked" });
+  for (let i = 0; i < 20 && current(s) !== "fighter"; i++) { ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); if (s.pending) ok(apply(s, { type: "react", prompt: s.pending.n, take: null }, PAT)); }
+  const r = ok(apply(s, { type: "use", actor: "fighter", object: "box", verb: "force" }, DM));
+  assert.equal(s.pending ?? null, null, "the bard's player is not asked");
+  assert.ok(r.events.some((x) => x.type === "check" && x.object === "box"), JSON.stringify(r.events));
+  assert.ok(r.events.some((x) => x.type === "manual" && x.actor === "zaa" && /Boon of Fate/.test(x.text)));
+});

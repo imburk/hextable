@@ -104,11 +104,10 @@ test("rolled (twin): a creature the party does not know of makes a check that su
       w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost" });
       w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Ghoul" });
       for (const n of ["Ghost", "Ghoul"]) Object.assign(byName(w, n), { hp: 500, maxHp: 500, side: n === "Ghoul" ? "beasts" : "foe" });
-      w.putIn();
       w.must({ type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
       for (let i = 0; i < 20 && current(s) !== byName(w, "Ghost").id; i++) w.must({ type: "endTurn", actor: current(s) });
       assert.equal(current(s), byName(w, "Ghost").id);
-      escape(1)(w);
+      escape(30)(w);
       assert.ok(unknown(s, byName(w, "Ghost")), "the party does not know of it");
     },
     steps: [
@@ -116,7 +115,7 @@ test("rolled (twin): a creature the party does not know of makes a check that su
       (w) => assert.equal(w.state.pending, undefined, "nobody is asked"),
       { by: "Pat", send: { type: "sync" } },
     ] },
-  escape(30));
+  escape(1));
   assert.ok(/"escape":"[^"]+","dc":1,"success":true/.test(JSON.stringify(hidden.raw.dm)), "the hidden case happened: the check succeeded");
   assert.equal(hidden.w.state.entities.zaa.uses["bardic-inspiration"], 4);
   for (const who of ["Pat", "Sam"]) { const raw = JSON.stringify(hidden.raw[who]); for (const bad of ["Ghost", "Ghoul", "reactionAsked", "\"waiting\":true", "\"trigger\":\"rolled\""]) assert.ok(!raw.includes(bad), `${who} was sent ${bad}`); }
@@ -142,20 +141,52 @@ test("rolled (twin): a holder of Boon of Fate beside a creature the party does n
       w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost" });
       w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Ghoul" });
       for (const n of ["Ghost", "Ghoul"]) Object.assign(byName(w, n), { hp: 500, maxHp: 500, side: n === "Ghoul" ? "beasts" : "foe" });
-      w.putIn();
       w.must({ type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
       // The bard's own Initiative may ask it: the holder lets that stand, so that its use is there for the roll under test.
       for (let i = 0; i < 20 && current(s) !== byName(w, "Ghost").id; i++) w.must({ type: "endTurn", actor: current(s) });
       assert.equal(current(s), byName(w, "Ghost").id);
-      escape(1)(w);
+      escape(30)(w);
     },
     steps: [
       { by: "dm", act: (w) => ({ type: "escape", actor: byName(w, "Ghost").id }) },
       (w) => assert.equal(w.state.pending, undefined, "nobody is asked"),
       { by: "Pat", send: { type: "sync" } },
     ] },
-  escape(30));
+  escape(1));
   assert.ok(JSON.stringify(hidden.raw.dm).includes("could answer") || JSON.stringify(hidden.raw.dm).includes("Nobody was asked"), "the DM is told");
   assert.equal(hidden.w.state.entities.zaa.uses["boon-of-fate"], 1);
   for (const who of ["Pat", "Sam"]) { const raw = JSON.stringify(hidden.raw[who]); for (const bad of ["Ghost", "Ghoul", "Boon of Fate made", "reactionAsked", "\"trigger\":\"rolled\""]) assert.ok(!raw.includes(bad), `${who} was sent ${bad}`); }
+});
+
+// A damage roll's question names no target from a spell: Chain Lightning at Sam's hero, and in the hidden world at a creature the party does not know of too, which makes the roll one
+// shared by both. Pat's bard (askDamage) is sent the same question. The script stops at the question.
+test("rolled (twin): a foe's spell at a hero and at a creature the party does not know of too: the damage question is the same", () => {
+  const { hidden } = twin({ players: ["Pat", "Sam"],
+    setup(w) {
+      const s = w.state, lv = s.map.levels[0];
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+      s.map.walls = []; s.map.objects = [];
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      s.entities.zaa = makeEntity(derive(bard).record, { id: "zaa", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 } });
+      Object.assign(s.entities.zaa, { owner: w.ids.Pat, ownerName: "Pat", reactions: { "cutting-words": "askDamage" } });
+      s.entities.sam = makeEntity(derive({ ...bard, name: "Yo" }).record, { id: "sam", kind: "pc", side: "party", pos: { q: 1, r: 1, z: 0 } });
+      Object.assign(s.entities.sam, { owner: w.ids.Sam, ownerName: "Sam", reactions: { "cutting-words": "never" }, hp: 500, maxHp: 500 });
+      s.entities.mage = makeEntity(derive({ name: "Mage", class: "wizard", level: 11, abilities: { str: 10, dex: 14, con: 12, int: 18, wis: 10, cha: 10 }, spells: ["chain-lightning"] }).record, { id: "mage", kind: "pc", side: "foe", pos: { q: 5, r: 0, z: 0 } });
+      w.must({ type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
+      for (let i = 0; i < 20 && current(s) !== "mage"; i++) w.must({ type: "endTurn", actor: current(s) });
+      assert.equal(current(s), "mage");
+    },
+    steps: [
+      { by: "dm", act: (w) => ({ type: "cast", actor: "mage", spell: "chain-lightning", targets: ["sam", ...(w.state.entities.ghost ? ["ghost"] : [])] }) },
+      (w) => assert.equal(w.state.pending?.ask.roll, "damage"),
+      { by: "Pat", send: { type: "sync" } },
+    ] },
+  (w) => {
+    const s = w.state;
+    s.entities.ghost = { ...structuredClone(s.entities.mage), id: "ghost", name: "Ghost", side: "beasts", hiding: { dc: 40 }, pos: { q: 6, r: 0, z: 0 }, hp: 500, maxHp: 500 };
+    s.encounter.order.push({ ...structuredClone(s.encounter.order.at(-1)), id: "ghost" });
+    assert.ok(unknown(s, s.entities.ghost), "the party does not know of it");
+  });
+  assert.ok(JSON.stringify(hidden.raw.Pat).includes('"roll":"damage"'), "Pat was asked");
 });

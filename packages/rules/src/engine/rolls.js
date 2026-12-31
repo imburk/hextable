@@ -1712,7 +1712,7 @@ export function reactToRolled(s, e, o, ev) {
       if (w === 'never' || !x.of.includes(o.roll) || (o.roll === 'damage' && w !== 'askDamage')) continue;
       const either = x.when === 'either', need = o.roll === 'attack' ? o.ac : o.dc;
       // A foe's roll that succeeds (Q7), or its damage roll while there is damage left to take off.
-      if (!either && (!hostile(t, e) || (o.roll === 'damage' ? o.total - off <= 0 : o.secret || need === undefined || o.total - off < need))) continue;
+      if (!either && (!hostile(t, e) || (o.roll === 'damage' ? o.total - off <= 0 : need === undefined || o.total - off < need))) continue;
       if (t.dead || !(t.hp > 0) || incapacitated(t)) continue;
       if (!x.free && !canReact(t)) continue;
       if (x.cost && !((t.uses?.[x.cost] ?? 0) > 0)) continue;
@@ -1721,6 +1721,12 @@ export function reactToRolled(s, e, o, ev) {
       const unseen = t !== e && (x.sees ? !seesFor(s, t, e) : !knownTo(s, t, e)), blind = t !== e && t.side === 'party' && !!o.target && !knownTo(s, t, o.target);
       if (unseen || blind) {
         if (!x.sees) ev.push({ type: 'manual', actor: t.id, name: r.name, partial: true, text: `${e.name}${unseen ? `, which ${t.name}'s party does not know of,` : ''} made ${o.roll === 'attack' ? 'an' : 'a'} ${ROLLED_WORDS[o.roll]}${blind ? ` against ${o.target.name}, which the party does not know of,` : ''} within ${x.within} feet of ${t.name}, who has ${r.name}. Nobody was asked, so the players learn nothing; the DM decides whether it is used.` });
+        continue;
+      }
+      // Nobody is asked about a roll their player is not sent: another creature's secret roll (a party member's secret save too), and a check of a creature that is not the party's, of
+      // which players are told only an escape from a grapple (`sent`; view-events.js). The DM alone is told.
+      if (t !== e && (o.secret || (o.roll === 'check' && e.side !== 'party' && !o.sent))) {
+        ev.push({ type: 'manual', actor: t.id, name: r.name, partial: true, text: `${e.name} made ${o.roll === 'attack' ? 'an' : 'a'} ${ROLLED_WORDS[o.roll]} that ${r.name} could answer, one ${t.name}'s player is not shown. Nobody was asked; the DM decides whether it is used.` });
         continue;
       }
       const cost = `${x.free ? '' : 'your Reaction'}${x.cost ? `${x.free ? '' : ' and '}1 of ${t.uses[x.cost]} uses` : ''}`;
@@ -1798,7 +1804,7 @@ export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = [], off
   if (added?.set) { raw1 = r1 = r = added.set; if (raw2 !== null) raw2 = r2 = added.set; }      // Stroke of Luck: the roll is a 20
   if (m.used.length) useUp(s, [], m.used);
   // A reaction to this roll (docs/specs/prompts.md, stage P5: Cutting Words, Boon of Fate), after the roller's own choices. `less` is what comes off the total (below 0: added).
-  const less = offer?.ev ? reactToRolled(s, e, { roll: 'check', total: r + bonus + more.total + plus, ...(Number.isInteger(offer.dc) ? { dc: offer.dc } : {}), secret: offer.secret === true }, offer.ev) : 0;
+  const less = offer?.ev ? reactToRolled(s, e, { roll: 'check', total: r + bonus + more.total + plus, ...(Number.isInteger(offer.dc) ? { dc: offer.dc } : {}), secret: offer.secret === true || offer.hiddenDc === true, sent: what.escape === true }, offer.ev) : 0;
   // The dice are the faces rolled; `roll` is the d20 as it counts, and `floor.was` what it showed.
   const shown = pickOf(mode) === r1 ? raw1 : raw2;
   return { roll: r, total: r + bonus + more.total + plus - less, bonus, ...(added?.name ? { rescued: { name: added.name, dice: added.dice, add: added.add } } : {}), ...(luck.length ? { luck } : {}), dice: [...d20Faces(raw1, mode === 'normal' ? null : raw2, shown), ...more.dice], ...(floored ? { floor: { name: m.floorBy, value: m.floor, was: shown } } : {}), ...(mode === 'normal' ? {} : { rolls: [r1, r2], mode, why: mode === 'adv' ? m.advantage : m.disadvantage }), ...(more.extra.length ? { extra: more.extra } : {}), ...outside,

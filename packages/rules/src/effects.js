@@ -1050,7 +1050,8 @@ function exec(s, ev, kit, f, step, at) {
     // A reaction to a damage roll (Cutting Words; the kit's `rolled`, engine/rolls.js). Only at a target the party knows of (`asks`), so that no question hangs on one it does not.
     // `owed`: what is still to come off this creature's own rolls; null until asked.
     let owed = null;
-    const answered = (total) => (kit.rolled ? kit.rolled(s, e, { roll: 'damage', total, ...(f.shared ? {} : { target: t }) }, ev) : 0);
+    // It names no target: whether a roll is shared hangs on how many were caught, creatures the party does not know of too.
+    const answered = (total) => (kit.rolled ? kit.rolled(s, e, { roll: 'damage', total }, ev) : 0);
     const amount = (st, path) => { let r0 = f.shared?.[path];
       // A roll shared only because several targets were named, with one of them known to the party (`LAZY`, `putShared`): put to its roller here, at that target's damage, as its own roll would have been.
       if (r0 !== undefined && asks && LAZY.has(f.shared)) { putRoll(s, ev, f, e, path); r0 = f.shared[path]; }
