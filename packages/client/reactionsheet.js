@@ -44,13 +44,23 @@ export const reactionWords = (now) => SAYS[now] ?? WHEN[now] ?? String(now);
 export const reactionLine = (r) => `${r.name} \u00b7 ${reactionWords(r.now)}`;
 
 // What a `free` instruction waits for (#230): not a trigger of a Reaction, a moment of the fight.
-const FREE_ON = { initiative: 'when you roll Initiative', reroll: 'when you fail a saving throw', damagingHit: 'when your hit deals damage (in a fight)' };       // damagingHit: a species' rider (Fire's Burn, Frost's Chill, Hill's Tumble; T122 (7))
+const FREE_ON = { initiative: 'when you roll Initiative', damagingHit: 'when your hit deals damage (in a fight)' };       // damagingHit: a species' rider (Fire's Burn, Frost's Chill, Hill's Tumble; T122 (7))
+
+// A reroll or an added die (`on: 'reroll'`) is for the rolls its own data names (#2392): Indomitable a failed saving throw, Tactical Mind a failed ability check. A `reroll` that names no
+// roll is for a saving throw; an added die with `after` may follow a roll that did not fail.
+const ROLL_WORDS = { check: 'an ability check', save: 'a saving throw', 'attack.roll': 'an attack roll' };
+const orList = (x) => (x.length < 2 ? x[0] ?? '' : `${x.slice(0, -1).join(', ')} or ${x.at(-1)}`);
+function rerollWords(f) {
+  if (f?.reroll) return f.reroll.on === 'spellAttack' ? 'when you miss with a spell attack' : `when you fail ${orList(f.reroll.on === 'd20' ? Object.values(ROLL_WORDS) : [ROLL_WORDS.save])}`;
+  const dice = (f?.modifiers ?? []).filter((m) => (m.onFail || m.after) && m.cost), rolls = orList(Object.keys(ROLL_WORDS).filter((on) => dice.some((m) => m.on === on)).map((on) => ROLL_WORDS[on]));
+  return !rolls ? '' : dice.every((m) => m.after) ? `once you see the roll for ${rolls}` : `when you fail ${rolls}`;
+}
 
 // What a `free` row says under its name: when its moment comes, and what the instruction set now does. The Bardic die (docs/specs/prompts.md) is added to a failed attack roll or saving throw and
 // spent when rolled; a reroll feature is for a failed save.
 const DIE_NOW = { always: 'The die is spent when it is rolled.', ask: 'You are asked when it applies; it is spent only if you take it.', never: 'The die is not used.' };
-const freeWords = (r) => (r.id === BARDIC_DIE ? ['when you fail an attack roll or a saving throw', DIE_NOW[r.now] ?? '']
-  : [FREE_ON[r.on] ?? '', r.now === 'always' ? 'Spends a use when it applies.' : r.now === 'ask' ? 'You are asked when it applies; it is spent only if you take it.' : 'Does nothing until set to Always.']);
+const freeWords = (r, e) => (r.id === BARDIC_DIE ? ['when you fail an attack roll or a saving throw', DIE_NOW[r.now] ?? '']
+  : [r.on === 'reroll' ? rerollWords((e.feats ?? []).find((f) => f.id === r.id)) : FREE_ON[r.on] ?? '', r.now === 'always' ? 'Spends a use when it applies.' : r.now === 'ask' ? 'You are asked when it applies; it is spent only if you take it.' : 'Does nothing until set to Always.']);
 
 // `panel`: drawn in the action panel (ids are prefixed, so the sheet's own copy keeps its ids, and it has no heading or long note).
 // The `free` instructions (Persistent Rage, Uncanny Metabolism, Indomitable, Disciplined Survivor) are not Reactions: they are listed apart, under their own heading,
@@ -63,7 +73,7 @@ export function reactionsHtml(S, e, { panel = false, dm = false, edit = false } 
   const lr = rows.find((r) => r.id === RESISTANCE), hi = rows.find((r) => r.id === INSPIRATION), real = rows.filter((r) => r.kind !== 'free'), free = rows.filter((r) => r.kind === 'free' && r.id !== RESISTANCE && r.id !== INSPIRATION);
   const status = fight && real.length ? `<p class="note rx-status" data-rx-status="${e.reactionUsed ? 'spent' : 'ready'}">Reaction this round: <b>${e.reactionUsed ? 'spent' : canReact(e) ? 'ready' : 'not available'}</b></p>` : '';
   const row = (r) => `<div class="rx${r.kind === 'free' ? ' rx-free' : ''}" data-rx="${esc(r.id)}">
-      <label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc((r.kind === 'free' ? freeWords(r) : [TRIGGER[r.on] ?? '', costOf(e, r)]).filter(Boolean).join(' · '))}</small></label>
+      <label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc((r.kind === 'free' ? freeWords(r, e) : [TRIGGER[r.on] ?? '', costOf(e, r)]).filter(Boolean).join(' · '))}</small></label>
       <select id="${pre}rx-${esc(r.id)}" data-rx-set="${esc(r.id)}">${r.options.map((o) => `<option value="${o}"${o === r.now ? ' selected' : ''}>${esc(WHEN[o] ?? o)}${o === r.dflt ? ' (default)' : ''}</option>`).join('')}</select>
     </div>`;
   const apart = free.length ? `<section class="rx-group" data-rx-group="free"><h4 class="rx-head">Chosen in advance, not Reactions</h4>
