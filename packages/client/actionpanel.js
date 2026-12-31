@@ -9,7 +9,7 @@
 // decides a rule: what can be done, and why not, is `usesFor`, `blocked`, `hideProblem` and `reactionsOf`; a tap sends the same
 // action the bar sends.
 import { gridOf, col as cellCol } from './shared/grid.js';
-import { farUseRows, objectUses } from './objectuse.js';
+import { aimableIn, farUseRows, objectUses } from './objectuse.js';
 import { blockerFor, routedUses } from './objectstate.js';
 import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName, creatureType } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
@@ -627,6 +627,7 @@ export function rangeIssue(S, e, sp) {
   if (sp.aim === 'object') return { ...none, why: noObjectWhy(S, e, sp) };
   if (sp.aim === 'wall') return { ...none, why: noWallWhy(S, e, sp) };
   if (sp.aim !== 'creature' || !(reach > 0) || isOpen(sp)) return none;       // #1019: an open spell's cast names nobody, so nobody need be in range
+  if (sp.dead) return bodyIssue(S, e, sp, reach);
   try {
     if (targetsFor(S, e, { spell: sp.id }).length) return none;
     if (needsSight(sp)) {
@@ -639,6 +640,24 @@ export function rangeIssue(S, e, sp) {
   } catch { return none; }
 }
 const rangeWhy = (S, e, sp) => rangeIssue(S, e, sp).why;
+// #2391: the bodies the viewer's own state holds, for a spell of the dead: dead, with a place, something left of it. A player's state holds only the bodies it was sent; one the DM hid is left out.
+export const bodiesKnown = (S) => Object.values(S.entities).filter((t) => t.dead && t.pos && !t.melded && !t.vanished && !t.remains && !t.hidden);
+// Why a spell of the dead has nothing to be cast on ('' why when it has). `away`: the row stays listed in a fight, greyed, as a healing touch out of reach does. A friend's body is named before any other.
+function bodyIssue(S, e, sp, reach) {
+  const none = { why: '', sight: false }, away = (why) => ({ why, sight: false, away: true });
+  const bodies = bodiesKnown(S);
+  if (!bodies.length) return away(Object.values(S.entities).some((t) => t.dead && !t.hidden && t.side === e.side) ? 'There is no body to bring back.' : 'Nobody is dead.');
+  if (!e.pos) return none;
+  try {
+    const can = aimableIn(S, targetsFor(S, e, { spell: sp.id }));
+    if (bodies.some((t) => can.includes(t.id))) return none;
+    const friends = bodies.filter((t) => t.side === e.side);
+    const t = (friends.length ? friends : bodies).sort((a, b) => apart(S, e, a) - apart(S, e, b))[0], d = apart(S, e, t) * FT;
+    if (d > reach) return away(`${t.name}'s body is ${Math.round(d)} ft away: ${sp.name} reaches ${reach} ft`);
+    if (!unblocked(S, e, t)) return away(barredWords(S.map, e, t, e.name, `${t.name}'s body`));
+    return away(`${t.name}'s body is outside the battle.`);
+  } catch { return none; }
+}
 // What the cast turns on, for a creature that is sent the numbers of its casts and not its ability scores (a foe the party's caster holds, on its commanded turn: rules view.js `castStats`, #1712): the save
 // DC its target makes, or the spell attack bonus. Nothing for a creature that is sent no such numbers (a hero's own sheet shows them), or a spell that rolls neither.
 export function castNote(e, sp, S = null, pick = null) {
@@ -671,7 +690,7 @@ export function spellRow(S, e, id, { mode = null } = {}) {
   const reach = rangeAt(sp.def, e.level), range = sp.aim === 'self' ? 'Self' : reach > 0 ? `${reach} ft` : '';
   const early = spellWhy(S, e, sp), issue = early ? null : rangeIssue(S, e, sp);
   return { id: `spell:${id}`, kind: 'spell', spell: id, label: sp.name, sub: [sp.level ? `Level ${sp.level}` : 'Cantrip', range, sp.def.concentration ? 'Concentration' : '', sp.def.ritual ? 'Ritual' : '', what, castNote(e, sp, S, mode?.kind === 'spell' && mode.id === id ? mode.choice : null)].filter(Boolean).join(' · '),
-    why: early || issue.why, ...(issue?.sight ? { keep: true, sight: true } : early && early === strikeWhy(S, e, sp) ? { keep: true, apart: true } : {}), chip: CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : (LONGER[sp.time] ?? sp.time), time: sp.time, armed: armedBy(mode, 'spell', id) && !mode.item && !mode.again,
+    why: early || issue.why, ...(issue?.away ? { keep: true, apart: true } : issue?.sight ? { keep: true, sight: true } : early && early === strikeWhy(S, e, sp) ? { keep: true, apart: true } : {}), chip: CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : (LONGER[sp.time] ?? sp.time), time: sp.time, armed: armedBy(mode, 'spell', id) && !mode.item && !mode.again,
     level: sp.level, roll: sp.roll ?? null, school: sp.def.school ?? '', cast: castGroup(sp), conc: !!sp.def.concentration, ritual: !!sp.def.ritual, kinds: sp.kinds ?? [] };
 }
 
