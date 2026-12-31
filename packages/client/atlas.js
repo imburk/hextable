@@ -190,7 +190,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     return `${head}${stop ? stopText(stop) : ''}${says ? `<p class="at-says">${esc(says)}</p>` : ''}<div class="at-acts">
       ${acts}
       </div>${checksBox(r?.raw.terrain)}${j.pace ? `<div class="at-pace" role="group" aria-label="Pace">${PACES.map((p) => { const t = p === j.pace ? null : tryOut({ type: 'journeyStep', hours: 0.02, pace: p, ...(tired ? { push: true } : {}) }), no = t && !t.ok && /pace at most/.test(t.error); return `<button type="button" data-at="pace" data-pace="${p}" aria-pressed="${p === (pace ?? j.pace)}"${no ? ` disabled title="${esc(t.error)}"` : ''}>${PACE_WORDS[p]}</button>`; }).join('')}</div>${pace && pace !== j.pace ? '<p class="note">From the next stretch on.</p>' : ''}` : ''}
-      <details class="at-more"><summary>More</summary><div class="at-acts">${!stop ? btn('fight', 'Fight here', { note: 'a fight on the way' }) : ''}${!tired ? btn('camp', 'Make camp', { note: 'a Long Rest' }) : ''}${mounted ? btn('gallop', 'Gallop for an hour', { note: noGallop ?? 'twice the distance, once a rest', off: !!noGallop }) : ''}${btn('now', 'Arrive now', { note: 'no more time passes' })}${btn('time', 'Skip to the arrival', { note: `${timeText(left)} pass, no camps` })}${j.stopped === 'dm' ? '' : btn('halt', 'Stop on the way', { note: 'then take them to any place' })}</div></details>`;
+      ${!stop || !tired || mounted ? `<details class="at-more"><summary>More</summary><div class="at-acts">${!stop ? btn('fight', 'Fight here', { note: 'a fight on the way' }) : ''}${!tired ? btn('camp', 'Make camp', { note: 'a Long Rest' }) : ''}${mounted ? btn('gallop', 'Gallop for an hour', { note: noGallop ?? 'twice the distance, once a rest', off: !!noGallop }) : ''}</div></details>` : ''}<details class="at-more at-end"><summary>End the journey</summary><div class="at-acts">${btn('now', 'Arrive now', { note: 'no more time passes' })}${btn('time', 'Skip to the arrival', { note: `${timeText(left)} pass, no camps` })}${j.stopped === 'dm' ? '' : btn('halt', 'Stop on the way', { note: 'then take them to any place' })}</div></details>`;
   }
   // ---------- checks by the terrain's DC (Decision 6). The DM's alone ----------
   // One traveller at a time, the game's own `check` with a private DC, as "Ask for a roll" sends it.
@@ -229,7 +229,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   }
   // Who fights, on a map of the atlas: the group at one pin. A split party starts with the group at `pin`, or the first.
   function openFight({ pin = null, row = null } = {}) {
-    pick({ kind: 'fight', foes: null, row, q: '', how: 'start', wrong: '' });
+    pick({ kind: 'fight', foes: null, row, q: '', how: 'start', close: true, wrong: '' });
     if (at.journey) return;
     const ids = present(), p = pin ?? pinAt(ids[0]);
     if (ids.some((id) => pinAt(id) !== p)) { who = new Set(ids.filter((id) => pinAt(id) === p)); draw(); }
@@ -241,7 +241,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const how = [['start', 'Start the fight'], ['talk', 'Let them talk'], ['hidden', 'Keep them hidden']];
     return `<details class="at-foes"${sel.open ? ' open' : ''}><summary>${esc(foes.length ? `Foes: ${foesText(foes)}` : 'Name the foes (or add them later)')}</summary>
       ${rows ? `<ul class="at-foe-list">${rows}</ul>` : ''}<input type="search" class="at-search" data-in="foe" value="${esc(sel.q)}" placeholder="Monster name" aria-label="Find a monster" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><div id="at-found" class="at-acts">${foundList()}</div></details>
-      ${foes.length ? `<div class="at-pace" role="group" aria-label="When they get there">${how.map(([v, t]) => `<button type="button" data-at="how" data-how="${v}" aria-pressed="${sel.how === v}">${t}</button>`).join('')}</div>` : ''}`;
+      ${foes.length ? `<div class="at-pace" role="group" aria-label="When they get there">${how.map(([v, t]) => `<button type="button" data-at="how" data-how="${v}" aria-pressed="${sel.how === v}">${t}</button>`).join('')}</div><div class="at-pace" role="group" aria-label="How far off they are">${[[true, 'Close, 30 feet'], [false, at.journey ? 'As far as rolled' : 'Across the map']].map(([v, t]) => `<button type="button" data-at="close" data-close="${v}" aria-pressed="${sel.close === v}">${t}</button>`).join('')}</div>` : ''}`;
   }
   function fightCard(choices) {
     const j = at.journey, go = fighters(), foes = foesShown(S(), sel);
@@ -379,9 +379,10 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     else html = at.journey ? journeyCard() : homeCard();
     if (html === drawn) return fill();
     const f = card.contains(document.activeElement) ? document.activeElement : null, key = f && (f.dataset.in ? `[data-in="${f.dataset.in}"]` : f.dataset.ed ? `[data-ed="${f.dataset.ed}"]` : f.dataset.row ? `[data-row="${f.dataset.row}"][data-col="${f.dataset.col}"]` : f.dataset.at ? `[data-at="${f.dataset.at}"]${['id', 'pace', 'node', 'spot', 'route', 'row', 'monster', 'key', 'how', 'i'].filter((k) => f.dataset[k]).map((k) => `[data-${k}="${CSS.escape(f.dataset[k])}"]`).join('')}` : null);
-    const more = !!card.querySelector('.at-more')?.open, checks = !!card.querySelector('.at-checks')?.open, top = card.scrollTop;
+    const more = !!card.querySelector('.at-more:not(.at-end)')?.open, ends = !!card.querySelector('.at-end')?.open, checks = !!card.querySelector('.at-checks')?.open, top = card.scrollTop;
     drawn = html; card.innerHTML = html; card.scrollTop = top; fill();
-    if (more && card.querySelector('.at-more')) card.querySelector('.at-more').open = true;
+    if (more && card.querySelector('.at-more:not(.at-end)')) card.querySelector('.at-more:not(.at-end)').open = true;
+    if (ends && card.querySelector('.at-end')) card.querySelector('.at-end').open = true;
     if (checks && card.querySelector('.at-checks')) card.querySelector('.at-checks').open = true;
     const back = key ? card.querySelector(key) : null;
     if (back) { back.focus({ preventScroll: true }); if (back.dataset.in && (back.type === 'number' || back.type === 'text')) { const v = back.value; back.value = ''; back.value = v; } }      // the caret at the end
@@ -645,6 +646,8 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       else if (!ed.from) ed.from = id; else if (ed.from === id) ed.from = null; else return newRoute(ed.from, id);
       return draw();
     }
+    // The "This map" card (#2367): a tap puts its pin, unless a name or scale typed there would be lost.
+    if (ed.tool === 'map') { if (unsaved()) { ed.wrong = 'Save this map first, or tap Back.'; card.scrollTop = 0; return draw(); } tool('pins'); }
     if (ed.tool !== 'pins') return draw();
     if (ed.form && !ed.pin && !p) { if (xy) ed.at = xy; return draw(); }      // the new pin, put somewhere else
     if (unsaved()) { ed.wrong = 'Save this pin first, or tap Back.'; return draw(); }
@@ -699,12 +702,13 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     'foe-more': (d) => { sel.foes = stepFoe(foesShown(S(), sel), Number(d.i), 1); sel.wrong = ''; draw(); },
     'foe-less': (d) => { sel.foes = stepFoe(foesShown(S(), sel), Number(d.i), -1); sel.wrong = ''; draw(); },
     how: (d) => { sel.how = d.how; draw(); },
+    close: (d) => { sel.close = d.close === 'true'; draw(); },
     ground: (d) => {
       const c = fightChoices(S(), fighters()), rows = c && groundRows(c), own = DRAWN_ROWS.find((x) => x.key === d.key);
       const r = own ? c && { entry: { kind: 'drawn', map: drawing.blank(own.grid) } } : rows && [...rows.bound, ...rows.fitting, ...rows.others].find((x) => x.key === d.key); if (!r) return;
       const wrong = (why) => { sel.wrong = why; card.scrollTop = 0; draw(); };
       if (busy()) return wrong('The table was still playing a turn. Tap again.');
-      const a = { ...fightAction(r.entry, { journey: !!at.journey, who: fighters(), foes: sel.foes, row: sel.row, shown: foesShown(S(), sel).length, how: sel.how }), ...(d.stale ? { stale: d.stale } : {}) };
+      const a = { ...fightAction(r.entry, { journey: !!at.journey, who: fighters(), foes: sel.foes, row: sel.row, shown: foesShown(S(), sel).length, how: sel.how, close: sel.close }), ...(d.stale ? { stale: d.stale } : {}) };
       // Asked of the engine on a copy, where the copy has the map: the transport alone holds the world file's maps.
       if (r.entry.kind !== 'place' && !a.bound) { const t = tryOut(a); if (!t.ok) return wrong(t.error); }
       // The table goes to the map and the atlas puts itself away; a fight aboard moves nobody, so the card goes back by itself.

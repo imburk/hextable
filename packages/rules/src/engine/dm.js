@@ -12,7 +12,7 @@ import { copyPacks, packsProblem } from '../content/packs.js';
 import { lintMap, mapDeltaShape, migrateMap } from '../map.js';
 import { waterChange } from '../tides.js';
 import { arrivalSpots, marchOrder, setPin, isFolded, moduleOfId, PREPARED, unfold } from '../places.js';
-import { loadNode, placeIn, putCreature } from './travel.js';
+import { JOURNEY_ON, loadNode, partyPlaces, placeIn, putCreature } from './travel.js';
 import { pruneKnowing } from './knowing.js';
 import { sweep } from './crossing.js';
 import { endHold } from './grapples.js';
@@ -179,7 +179,7 @@ export const handlers = {
     if (ctx.role !== 'dm') {
       (e.kind === 'pc' && !e.owner) || fail(`${e.name} is already taken.`);
       a.user === ctx.userId || fail('You can only claim a character for yourself.');
-      s.settings.moreHeroes === 'on' || !Object.values(s.entities).some((o) => o.owner === ctx.userId) || fail('You already have a character.');       // the table rule `moreHeroes` (#2340)
+      s.settings.moreHeroes === 'on' || !partyPlaces(s).some((p) => Object.values(p.entities).some((o) => o.owner === ctx.userId && !o.dead)) || fail('You already have a character.');       // the table rule `moreHeroes` (#2340); a dead hero bars nobody, one left in another place does (#2367)
     }
     // A companion has no player of its own: it goes with its master's (docs/specs/companions.md, Decision 1).
     !e.bond || fail(`${e.name} goes with ${s.entities[e.bond.to]?.name ?? 'its master'}'s player.`);
@@ -444,7 +444,7 @@ export const handlers = {
     ctx.role === 'dm' || fail('Only the DM can change the map.');
     !s.encounter || fail("The map can't change in the middle of a fight.");
     if (a.node !== undefined) return loadNode(s, a, ctx, ev);
-    !s.journey || fail('The party is on a journey: end it first.');
+    !s.journey || fail(JOURNEY_ON);
     delete s.tides;                                     // a tide belongs to the map it was set on (tides.js)
     let map;
     try { map = migrateMap(structuredClone(a.map)); } catch { fail("That map can't be used. It is not a map document."); }
@@ -1171,7 +1171,7 @@ function begin(s, a, ctx, ev) {
   const c = campaignOf(s), rec = moduleOf(s, a.begin) ?? fail('No such module in this campaign.'), alias = a.begin;
   usable(rec, true);
   !s.encounter || fail('The party cannot go to another module in the middle of a fight.');
-  !s.journey || fail('The party is on a journey: end it first.');
+  !s.journey || fail(JOURNEY_ON);
   kebab(a.map) || fail('Name the map of the module to go to.');
   isRec(a.doc) || fail(`The map of ${rec.title} is not in the action: the table fills it from the module.`);
   const target = `${alias}/${a.map}`;

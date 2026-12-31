@@ -5,12 +5,19 @@ import { screenTurnLine, shownName } from './tracker.js';
 
 const up = (e) => !!e && !e.dead;
 
-// "Pick who you play" and, at a table whose rule `moreHeroes` is on, "Play another hero" (#2340): `held` is how many heroes this person owns, `has` that they play one (or
+// Whose hero is whose (#2367): a dead one is nobody's to speak or play as; one left in another place (`away`, a player's; `parked`, the DM's) is still theirs.
+export const livingOwn = (entities, user) => Object.values(entities ?? {}).filter((e) => e.side === 'party' && e.owner === user && !e.dead);
+export const livingHeroOf = (S, user) => [...Object.values(S?.entities ?? {}), ...Object.values(S?.away ?? {}).map((a) => a.record),
+  ...Object.entries(S?.parked ?? {}).filter(([id]) => id !== S.place).flatMap(([, r]) => Object.values(r?.entities ?? {}))].some((e) => e.owner === user && !e.dead);
+
+// "Pick who you play" and, at a table whose rule `moreHeroes` is on, "Play another hero" (#2340): `held` is how many living heroes this person owns, `has` that they play one (or
 // watch theirs elsewhere), `open` the heroes nobody plays among what they were sent (none for the DM or a solo game), `another` that the second button is shown
 // (there is one to pick, or the table `takes` a character they bring: #2342).
 export function pickPlan(S, { me, dm = false, solo = false, takes = false } = {}) {
   const all = Object.values(S?.entities ?? {});
-  const held = all.filter((x) => x.owner === me).length, has = held > 0 || !!S?.watching;
+  // A dead hero is not one they play; a living one in another place is (#2367). One who watches and was sent no hero of theirs is taken to have one.
+  const held = all.filter((x) => x.owner === me && !x.dead).length;
+  const has = livingHeroOf(S, me) || (!!S?.watching && !Object.values(S.away ?? {}).some((a) => a.record.owner === me));
   const open = dm || solo ? [] : all.filter((x) => x.kind === 'pc' && !x.owner && !x.dead);
   return { held, has, open, another: has && S.settings?.moreHeroes === 'on' && !dm && !solo && (open.length > 0 || takes) };
 }

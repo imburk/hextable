@@ -44,14 +44,16 @@ export const DRAWN_ROWS = [{ grid: 'hex', name: 'Blank hex map' }, { grid: 'squa
 
 // ---------- the action ----------
 // `foes`: the DM's own list, or null: as the check found them, or the table's row `row`. `shown`: how many kinds of foe the card lists. `how`: 'start', 'talk' (set down, no fight yet) or 'hidden'.
+// `close`: the foes stand close (an ambush), not at the distance rolled or the map's far side.
 // A map drawn now (`entry.kind` 'drawn', with its `map`) is not painted yet: nothing starts on it, and 'start' reads as 'talk'.
-export function fightAction(entry, { journey = false, who = null, foes = null, row = null, shown = 0, how = 'start' } = {}) {
+export function fightAction(entry, { journey = false, who = null, foes = null, row = null, shown = 0, how = 'start', close = false } = {}) {
   if (entry.kind === 'place') return { type: 'enter', pin: entry.pin, ...(who ? { who } : {}) };
   const map = entry.kind === 'stock' ? { stock: entry.stock } : entry.kind === 'map' ? { bound: entry.bound } : entry.kind === 'drawn' ? { map: entry.map } : {};
   // On a journey an empty list says "none", or the engine would set down what the check found.
   const list = foes !== null ? (foes.length || journey ? { foes } : {}) : row !== null ? { row } : {};
   const first = !shown ? {} : how === 'talk' || (entry.kind === 'drawn' && how !== 'hidden') ? { start: false } : how === 'hidden' ? { hidden: true } : {};
-  return journey ? { type: 'journeyFight', ...map, ...list, ...first } : { type: 'nodeAdd', node: { site: true }, ...map, ...(who ? { who } : {}), ...list, ...first };
+  const near = shown && close ? { close: true } : {};
+  return journey ? { type: 'journeyFight', ...map, ...list, ...first, ...near } : { type: 'nodeAdd', node: { site: true }, ...map, ...(who ? { who } : {}), ...list, ...first, ...near };
 }
 
 // ---------- a check on the way ----------

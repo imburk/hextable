@@ -863,3 +863,29 @@ test("twin: a hero taken home from another place says nothing of what is there (
     w.lurker = Object.values(w.state.entities).at(-1).id;
   });
 });
+
+test("a dead hero bars no other with moreHeroes off (#2367): the server takes the offer, and the player claims a free one", () => {
+  const { w, pat, id } = played();
+  w.act({ type: "harm", actor: id, amount: 500 });
+  assert.equal(w.hero().dead, true);
+  bring(w, pat, second());
+  assert.equal(w.hero("Vex").owner, pat.id);
+  assert.equal(w.hero().owner, pat.id);
+  // With a living hero again, no third.
+  w.clock.time += 60_000;
+  pat.say({ t: "offer", character: arriving({ cid: "e".repeat(22) }) });
+  assert.equal(pat.last("error").error, "You already have a character.");
+});
+
+test("a living hero kept in another place bars another; a dead one left there does not (#2367)", () => {
+  const living = played();
+  goOn(living.w, [living.id]);
+  bring(living.w, living.pat, second());
+  assert.equal(living.pat.last("error").error, "You already have a character.");
+  assert.equal(living.w.hero("Vex"), undefined);
+  const fallen = played();
+  fallen.w.act({ type: "harm", actor: fallen.id, amount: 500 });
+  goOn(fallen.w, [fallen.id]);
+  bring(fallen.w, fallen.pat, second());
+  assert.equal(fallen.w.hero("Vex").owner, fallen.pat.id);
+});

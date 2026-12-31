@@ -59,7 +59,7 @@ import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnT
 import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
-import { menuPlan, pickPlan, heroState } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
+import { menuPlan, pickPlan, heroState, livingHeroOf } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
 import { seenState } from './linkquality.js';
 import { copyAnswers, sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
 import { faceSum } from './shared/rng.js';
@@ -1195,7 +1195,7 @@ function words(ev) {
     }
     case 'down': return [`${n(ev.id)} drops to 0 Hit Points and is dying.`, 'bad'];
     case 'died': return [`${n(ev.id)} dies.`, 'bad'];
-    case 'deathSave': return [`${n(ev.id)} rolls a Death Save: ${ev.roll}. ${ev.hp > 0 ? 'Back on their feet with 1 Hit Point!' : ev.dead ? 'Dead.' : ev.stable ? 'Stable.' : `${ev.s} successes, ${ev.f} failures.`}`, ev.dead ? 'bad' : ''];
+    case 'deathSave': return [`${n(ev.id)} rolls a Death Save: ${ev.roll}. ${ev.hp > 0 ? 'Back on their feet with 1 Hit Point!' : ev.dead ? 'Dead.' : ev.stable ? 'Stable.' : `${ev.s} success${ev.s === 1 ? '' : 'es'}, ${ev.f} failure${ev.f === 1 ? '' : 's'}.`}`, ev.dead ? 'bad' : ''];
     case 'std': return [spentWords(S.entities[ev.id], ev) || stdLine(n(ev.id), ev.action)];
     case 'note': return [noteText(ev, n)];
     case 'cond': return [ev.cond === 'prone' ? `${n(ev.id)} is knocked Prone.` : `${n(ev.id)} ${conditionPhrase(ev.cond)}${ev.level ? ` (level ${ev.level})` : ''}.`];
@@ -1522,7 +1522,7 @@ function onUpdate(state, events, fresh) {
   }
   for (const ev of events) if (ev.type === 'chronicle') chron.push({ t: S.clock, ...ev });
   if (!S.entities[selId]) {
-    const own = Object.values(S.entities).find((e) => e.kind === 'pc' && (isDM() ? !playedByOther(e) : e.owner === T.you.userId));       // #1809: the DM's first pick is a hero nobody plays, else nobody
+    const picks = Object.values(S.entities).filter((e) => e.kind === 'pc' && (isDM() ? !playedByOther(e) : e.owner === T.you.userId)), own = picks.find((e) => !e.dead) ?? picks[0];      // #2367: a living hero before a dead one       // #1809: the DM's first pick is a hero nobody plays, else nobody
     selId = own?.id ?? null;
   }
   if (confirming) { confirming = 0; mode = MOVE; }       // #750: the table took the confirm
@@ -2202,7 +2202,7 @@ function waitItems() {
     for (const r of roomsNearParty(S)) items.push({ text: `The party is close to ${r.name}, which the players have not been shown`, short: `${r.name} is close and not shown`, label: 'Reveal', act: `reveal:${r.id}` });       // #2035: open floor between, no door: the engine shows nothing until one stands beside it
   } else {
     for (const h of HO.unseen()) items.push({ text: `New handout: ${h.title || 'untitled'}`, short: `a new handout (${h.title || 'untitled'})`, label: 'Open', act: `ho:${h.id}` });
-    for (const e of Object.values(S.entities)) if (e.kind === 'pc' && e.owner === T.you.userId && levelReady(e)) items.push({ text: `${shownName(S, e)} can reach level ${levelNext(e)}. Your DM levels them up.`, short: `${shownName(S, e)} can reach level ${levelNext(e)}`, label: 'Open', act: `sheet:${e.id}` });
+    for (const e of Object.values(S.entities)) if (e.kind === 'pc' && !e.dead && e.owner === T.you.userId && levelReady(e)) items.push({ text: `${shownName(S, e)} can reach level ${levelNext(e)}. Your DM levels them up.`, short: `${shownName(S, e)} can reach level ${levelNext(e)}`, label: 'Open', act: `sheet:${e.id}` });
   }
   return items;
 }
@@ -2291,7 +2291,7 @@ function renderPick() {
 // longer sent from here; a saved game that holds one still shows it to the DM (`offerRows`).
 let bringMore = null, bringSay = false;       // #2342: the name of another hero brought by a player who has one, and whether "sent" is still to be said
 function bringOffer(sheet, file = makeFile(sheet)) {
-  bringMore = Object.values(S?.entities ?? {}).some((e) => e.kind === 'pc' && e.owner === T?.you?.userId) || !!S?.watching ? String(sheet.name ?? 'Your character') : null; bringSay = !!bringMore;
+  bringMore = pickPlan(S, { me: T?.you?.userId }).has ? String(sheet.name ?? 'Your character') : null; bringSay = !!bringMore;
   RC.send({ text: JSON.stringify(file), name: String(sheet.name ?? '') });
   renderPick(); D.open();
 }
@@ -2997,7 +2997,7 @@ function renderDM() {
       table.append(row);
     }
     // Players at the table with no character (#756): a line each, and a way to the list that gives one.
-    for (const m of lb.members.filter((m) => m.role === 'player' && !Object.values(S.entities).some((x) => x.owner === m.id))) {
+    for (const m of lb.members.filter((m) => m.role === 'player' && !livingHeroOf(S, m.id))) {       // #2367: a dead hero is none; one left elsewhere is theirs
       const row = document.createElement('div'); row.className = 'req nochar';
       row.innerHTML = `<span><b>${esc(m.name)}</b> has no character</span><span class="row"></span>`;
       const give = document.createElement('button'); give.type = 'button'; give.textContent = 'Give a character';
@@ -3923,7 +3923,7 @@ let homeSeen = '';
 function homeLook() {
   const b = $('cam-home'), hero = S?.map && T && !ED.on && (!isDM() || T.solo) && !D.isOpen && R.cameraAngles().at ? homeHero(S.entities, mine, selId) : null;
   const vw = innerWidth, vh = innerHeight, box = (id) => { const f = R.bodyOf(id); return f ? bodyBox(f) : null; };
-  const shows = !hero || Object.values(S.entities).some((e) => e.kind === 'pc' && e.pos && mine(e) && onScreen(box(e.id), vw, vh));
+  const shows = !hero || Object.values(S.entities).some((e) => e.kind === 'pc' && e.pos && mine(e) && (!e.dead || hero.dead) && onScreen(box(e.id), vw, vh));
   const a = R.cameraAngles(), at = shows ? '' : JSON.stringify([R.screenOf(hero.pos), a.at, a.yaw, a.pitch, a.turns]);
   const still = at === homeSeen; homeSeen = at;
   if (shows || !still) { b.hidden = true; return; }

@@ -169,7 +169,7 @@ export async function solo(browser, url, label, opts) {
         for (let i = 0; i < 12; i++) { const t = await page.evaluate(() => window.hextable.state.clock); await page.evaluate(() => window.hextable.act({ type: 'advanceTime', minutes: 1440 })); await wait(page, (x) => window.hextable.state.clock === x + 1440, t, 10000); }
         await press('#at-card [data-at="back"]'); await press('#at-card [data-at="way"][data-route="road"]'); await press('#at-card [data-at="setout"]');
         await wait(page, () => !!window.hextable.state.journey && !window.hextable.timeline.busy(), null, 15000);
-        await press('#sc-journey button'); await press('#at-card .at-more summary'); await press('#at-card [data-at="now"]');
+        await press('#sc-journey button'); await press('#at-card .at-end summary'); await press('#at-card [data-at="now"]');
         await cardSays(page, 'Is it as they left it?'); await shot('7-stale'); await sound(page, 'the question');
         if (!(await page.evaluate(() => !!window.hextable.state.journey && window.hextable.state.parked.keep.stale !== null))) throw new Error('it was answered for the DM');
         await press('#at-card [data-at="now"][data-stale="reset"]'); await at(page, 'keep');
@@ -178,7 +178,7 @@ export async function solo(browser, url, label, opts) {
         await waitShown(page, '#atlas', false); await press('#btn-atlas'); await waitShown(page, '#atlas');
         await press('#at-card [data-at="way"][data-route="road"]'); await press('#at-card [data-at="setout"]');
         await wait(page, () => !!window.hextable.state.journey && !window.hextable.timeline.busy(), null, 15000);
-        await press('#sc-journey button'); await press('#at-card .at-more summary'); await press('#at-card [data-at="halt"]');
+        await press('#sc-journey button'); await press('#at-card .at-end summary'); await press('#at-card [data-at="halt"]');
         await cardSays(page, 'tap a pin or Places');
         await press('#at-places'); await press('#at-card [data-at="place"][data-node="port"]');
         await page.locator('#at-card [data-at="cut"][data-node="port"]').waitFor({ timeout: 10000 });
@@ -306,7 +306,7 @@ export async function fights(browser, url, label, opts) {
         if (await sites()) throw new Error('the place beside the road is still there');
       });
       await run.do('"Skip to the arrival" asks first: one tap passes no time, the second arrives', async () => {
-        await press('#sc-journey button'); await press('#at-card .at-more summary');
+        await press('#sc-journey button'); await press('#at-card .at-end summary');
         const t0 = await S(() => window.hextable.state.clock);
         await press('#at-card [data-at="time"]'); await cardSays(page, 'Tap again'); await shot('9-skip'); await sound(page, 'skipping');
         await page.waitForTimeout(400);
@@ -548,7 +548,7 @@ export async function table(browser, url) {
         if (told) throw new Error(`the player was told of the check: ${told[0]}`);
         if (await phone.locator('[data-at="fight"], [data-at="resume"], [data-at="ground"]').count()) throw new Error('the player is offered the fight');
         await shot('2c-road-checked'); await tap('#at-close');
-        await host.locator('#at-card .at-more summary').click(); await click('#at-card [data-at="now"]');
+        await host.locator('#at-card .at-end summary').click(); await click('#at-card [data-at="now"]');
         await at(host, 'port');
         await waitShown(phone, '#atlas', true, 15000); await wait(phone, () => document.getElementById('at-pic').naturalWidth === 800, null, 15000);
         await shot('3-city');

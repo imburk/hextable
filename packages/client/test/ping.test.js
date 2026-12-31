@@ -71,3 +71,8 @@ test('the ring starts where the press is, and stop() takes it away', () => {
   assert.deepEqual([ring.style.left, ring.style.top, ring.style['--hold-ms']], ['12px', '34px', '1000ms']);
   P.stop(); assert.equal(ring.removed, true);
 });
+
+test('colour: a player with a dead hero and a living one has the living one\'s (#2367)', () => {
+  const of = (color, more = {}) => ({ side: 'party', owner: 'pat', look: { color }, ...more });
+  assert.equal(pingColor({ entities: { a: of('#111111', { dead: true }), b: of('#222222') } }, 'pat'), '#222222');
+});

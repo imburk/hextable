@@ -255,6 +255,10 @@ test('the turn line says the table waits for a reaction, and a downed player rea
   assert.equal(down.mine, current(s) === 'fighter', 'End turn stays on my own turn');
   // The DM, who plays everyone, is not "down" because one of the party is.
   assert.doesNotMatch(screenTurnLine(s, (e) => e.side === 'party').text, /You are down/);
+  // #2367: a dead hero of theirs beside the new one does not hide the new one's saves.
+  const two = view(s, PAT);
+  two.entities.old = { ...two.entities.fighter, id: 'old', dead: true };
+  assert.match(screenTurnLine(two, mineOnly).text, /^You are down \u00b7 Death saves/);
   // Dead: nothing new on the line.
   s.entities.fighter.dead = true;
   assert.doesNotMatch(screenTurnLine(view(s, PAT), mineOnly).text, /You are down/);
