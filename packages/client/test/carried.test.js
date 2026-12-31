@@ -78,3 +78,15 @@ test('names with no known weight are listed, escaped; a monster and a hero in an
   assert.equal(carryLines(S, { ...e, kind: 'npc' }), null);
   assert.equal(carryLines(S, { ...e, form: { id: 'wolf' } }), null);
 });
+
+test('on the sheet the carrying block stands next to Speed, above the ability scores, not at the end (#2388)', async () => {
+  const { drawSheet } = await load('sheetpage.js'), { newGame } = await load('shared/scenario.js');
+  const S = newGame(5), e = S.entities.fighter, root = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  S.settings.encumbrance = 'capacity';
+  e.coins = { gp: 9000 };
+  drawSheet(root, e, { S, dm: false, mine: () => false, act() {}, dry: () => ({}), levelUp: '', banner: () => '', bindBanner() {}, isHomebrew: () => false, spells: { shown: () => null, mount() {} } });
+  const at = (words) => { const i = root.innerHTML.indexOf(words); assert.ok(i >= 0, words); return i; };
+  assert.ok(at('id="sheet-speed"') < at('id="sheet-carry"'));
+  assert.ok(at('id="sheet-carry"') < at('class="stats"'));
+  assert.equal(root.innerHTML.split('id="sheet-carry"').length, 2, 'once');
+});
