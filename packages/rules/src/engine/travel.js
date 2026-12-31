@@ -16,7 +16,7 @@ import {
   arrivalSpots, battleRecord, CAP_TEXT, crossedBattles, crossedRecord, depthOf, effectFate, emptyWorld, goingWith, idFrom, isBattle, marchOrder, moduleOfId, NODE_KINDS, nodeIdFor,
   nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, ROAD, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS, foldParked, isFolded, PREPARED, unfold,
 } from '../places.js';
-import { FOE_COUNT, indexProblem, lintRoute, WORLD_LIMITS } from '../worldpack.js';
+import { FOE_COUNT, indexProblem, lintRoute, madeKey, playedMap, WORLD_LIMITS } from '../worldpack.js';
 import { knownOf, NO_SUCH_PLACE, playerNode, playerPin, showPlace as makeKnown, showRoute as routeKnown, sigilsOf, sigilText } from '../known.js';
 import { DAY_MINUTES, routeMinutes, routesBetween, scaleMinutes } from '../travelrules.js';
 import { endRoadScene } from '../scenes.js';
@@ -698,7 +698,7 @@ export function fightChoices(s, who = null) {
   const j = s.journey ?? null, here = nodeOf(s, s.place ?? null);
   if (!here || (isBattle(here) && !(j && !j.wayside))) return null;
   const nodes = Object.values(s.world?.nodes ?? {}), bound = [], seen = new Set();
-  const calls = (ref) => nodes.find((x) => x.map === ref && x.name)?.name ?? STOCK_MAPS.find((m) => m.id === ref)?.name ?? ref.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  const calls = (ref) => nodes.find((x) => (x.map === ref || (x.added && madeKey(x.id) === ref)) && x.name)?.name ?? STOCK_MAPS.find((m) => m.id === ref)?.name ?? ref.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
   const maps = (list) => { for (const ref of Array.isArray(list) ? list : []) if (typeof ref === 'string' && !seen.has(ref)) { seen.add(ref); bound.push({ kind: 'map', bound: ref, name: calls(ref) }); } };
   let pin = null, terrain;
   if (j) {
@@ -724,7 +724,9 @@ export function chosenMap(s, a, choices) {
   if (a.stock !== undefined) return fightMap(a.stock) ?? fail(`There is no stock map "${a.stock.slice(0, 60)}".`);
   if (a.bound !== undefined) {
     choices.bound.some((x) => x.bound === a.bound) || fail(`No map "${a.bound.slice(0, 60)}" is bound to this spot.`);
-    return a.map ?? fightMap(a.bound) ?? fail('That map must come with the action.');
+    // A map made at the table (the atlas editor binds one to a pin) is not the world file's: it is read from its place.
+    const made = Object.values(s.world?.nodes ?? {}).find((x) => x.added && !x.map && madeKey(x.id) === a.bound);
+    return a.map ?? (made ? playedMap(s, made.id) : null) ?? fightMap(a.bound) ?? fail('That map must come with the action.');
   }
   return a.map ?? fail('Choose a map to fight on: one bound to the spot, a stock map, or one drawn now.');
 }

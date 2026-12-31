@@ -217,7 +217,7 @@ function routeWords(r, C, on) {
   const a = called(r.from), b = called(r.to);
   return typeof a === 'string' && typeof b === 'string' ? `The route from ${a} to ${b}` : `Route ${quote(r.id)}`;
 }
-// All of a route but its id, its encounter table and its wayside maps, which are the pack's alone.
+// All of a route but its id, its encounter table (`lintEncounters`) and its wayside maps, which are the pack's alone.
 export function lintRoute(r, C, say) {
   const on = C.node(r.node), where = routeWords(r, C, on);
   if (r.name !== undefined && !named(r.name, WORLD_LIMITS.name)) say(`${where} has a name that is not 1 to ${WORLD_LIMITS.name} letters.`);
@@ -253,6 +253,49 @@ export function lintNav(n, where, say) {
   if (n.miles !== undefined && !posNum(n.miles, 10000)) say(`${where}: "miles" (per 100 pixels) must be a number above 0.`);
   if (n.feet !== undefined && !posNum(n.feet, 100000)) say(`${where}: "feet" (per 100 pixels) must be a number above 0.`);
   if (n.terrain !== undefined && !TRAVEL_TERRAIN.includes(n.terrain)) say(`${where} has terrain ${quote(n.terrain)}; it can be ${TRAVEL_TERRAIN.join(', ')}.`);
+}
+// One encounter table of a pack, and what a route says of its checks: the linter's and the atlas editor's, as `lintPin` is. `ids`: the ids of the tables read before this one; `monster`: is this id one the game or the table has.
+export function lintTable(t, monster = defaultMonster, say, ids = new Set()) {
+  if (!isRec(t)) { say('An encounter table is not a record.'); return; }
+  const where = `Encounter table ${quote(t.id)}`;
+  noExtra(t, KEYS.table, where, say);
+  if (typeof t.id !== 'string' || !ID.test(t.id)) { say('An encounter table has no id.'); return; }
+  if (ids.has(t.id)) say(`Encounter table id ${quote(t.id)} is used twice.`);
+  ids.add(t.id);
+  if (!named(t.name, WORLD_LIMITS.name)) say(`${where} needs a name of 1 to ${WORLD_LIMITS.name} letters.`);
+  const die = typeof t.die === 'string' ? DIE.exec(t.die) : null;
+  if (!die) { say(`${where} needs a die to roll, such as "1d20" or "2d6".`); return; }
+  const lo = Number(die[1] ?? 1), hi = lo * Number(die[2]);
+  if (!Array.isArray(t.rows) || !t.rows.length) { say(`${where} has no rows.`); return; }
+  if (t.rows.length > WORLD_LIMITS.rows) say(`${where} has ${t.rows.length} rows; a table has at most ${WORLD_LIMITS.rows}.`);
+  const taken = [];
+  t.rows.slice(0, WORLD_LIMITS.rows).forEach((r, i) => {
+    const rw = `${where}, row ${i + 1}`;
+    if (!isRec(r)) { say(`${rw} is not a record.`); return; }
+    noExtra(r, KEYS.row, rw, say);
+    const ok = Array.isArray(r.range) && r.range.length === 2 && r.range.every(Number.isInteger) && r.range[0] <= r.range[1];
+    if (!ok) say(`${rw}: "range" is two whole numbers, low then high.`);
+    else if (r.range[0] < lo || r.range[1] > hi) say(`${rw}: ${r.range[0]} to ${r.range[1]} is not inside what ${t.die} rolls (${lo} to ${hi}).`);
+    else if (taken.some(([a, b]) => r.range[0] <= b && a <= r.range[1])) say(`${rw}: its range overlaps another row's.`);
+    else taken.push(r.range);
+    if (r.text !== undefined && !named(r.text, WORLD_LIMITS.text)) say(`${rw}: its text is not 1 to ${thousands(WORLD_LIMITS.text)} letters.`);
+    if (r.scene !== undefined && typeof r.scene !== 'boolean') say(`${rw}: "scene" is true or false.`);
+    if (r.foes === undefined) return;
+    if (!Array.isArray(r.foes) || !r.foes.length || r.foes.length > WORLD_LIMITS.foes) { say(`${rw}: "foes" is a list of 1 to ${WORLD_LIMITS.foes} monsters.`); return; }
+    for (const f of r.foes) {
+      if (!isRec(f)) { say(`${rw} has a foe that is not a record.`); continue; }
+      noExtra(f, KEYS.foe, `${rw}'s foe`, say);
+      if (typeof f.monster !== 'string' || !ID.test(f.monster) || !monster(f.monster)) say(`${rw} names a monster that is not in the game's content or the table's homebrew: ${quote(f.monster)}.`);
+      if (!((Number.isInteger(f.count) && f.count >= 1 && f.count <= WORLD_LIMITS.foeCount) || (typeof f.count === 'string' && FOE_COUNT.test(f.count)))) say(`${rw}: a foe's "count" is a whole number from 1 to ${WORLD_LIMITS.foeCount} or dice, such as "1d4+1".`);
+    }
+  });
+}
+export function lintEncounters(e, where, of, hasTable, say) {
+  if (!isRec(e)) { say(`${where}: "encounters" is { table, every, roll }.`); return; }
+  noExtra(e, KEYS.encounters, `${where}'s encounters`, say);
+  if (!(typeof e.table === 'string' && hasTable(e.table))) say(`${where} names an encounter table ${of} does not have: ${quote(e.table)}.`);
+  if (!(Number.isInteger(e.every) && e.every >= 1 && e.every <= 10080)) say(`${where}: encounters come "every" so many minutes, a whole number from 1 to 10,080.`);
+  if (e.roll !== undefined && !ENCOUNTER_ROLLS.includes(e.roll)) say(`${where}: encounters are rolled by ${ENCOUNTER_ROLLS.join(', ')}, or "roll" is left out for no checks.`);
 }
 // The sentence a name typed at the table is refused with, or null: 1 to 60 letters of plain text, as a pack's must be (the budget says so of a pack).
 export function nameProblem(v, what) {
@@ -406,41 +449,7 @@ export function lintWorld(doc, { monster = defaultMonster, module: M = null } = 
 
   // Encounter tables.
   const tableIds = new Set();
-  for (const t of tables) {
-    if (!isRec(t)) { say('An encounter table is not a record.'); continue; }
-    const where = `Encounter table ${quote(t.id)}`;
-    extra(t, KEYS.table, where);
-    if (typeof t.id !== 'string' || !ID.test(t.id)) { say('An encounter table has no id.'); continue; }
-    if (tableIds.has(t.id)) say(`Encounter table id ${quote(t.id)} is used twice.`);
-    tableIds.add(t.id);
-    if (!named(t.name, WORLD_LIMITS.name)) say(`${where} needs a name of 1 to ${WORLD_LIMITS.name} letters.`);
-    const die = typeof t.die === 'string' ? DIE.exec(t.die) : null;
-    if (!die) { say(`${where} needs a die to roll, such as "1d20" or "2d6".`); continue; }
-    const lo = Number(die[1] ?? 1), hi = lo * Number(die[2]);
-    if (!Array.isArray(t.rows) || !t.rows.length) { say(`${where} has no rows.`); continue; }
-    if (t.rows.length > WORLD_LIMITS.rows) say(`${where} has ${t.rows.length} rows; a table has at most ${WORLD_LIMITS.rows}.`);
-    const taken = [];
-    t.rows.slice(0, WORLD_LIMITS.rows).forEach((r, i) => {
-      const rw = `${where}, row ${i + 1}`;
-      if (!isRec(r)) { say(`${rw} is not a record.`); return; }
-      extra(r, KEYS.row, rw);
-      const ok = Array.isArray(r.range) && r.range.length === 2 && r.range.every(Number.isInteger) && r.range[0] <= r.range[1];
-      if (!ok) say(`${rw}: "range" is two whole numbers, low then high.`);
-      else if (r.range[0] < lo || r.range[1] > hi) say(`${rw}: ${r.range[0]} to ${r.range[1]} is not inside what ${t.die} rolls (${lo} to ${hi}).`);
-      else if (taken.some(([a, b]) => r.range[0] <= b && a <= r.range[1])) say(`${rw}: its range overlaps another row's.`);
-      else taken.push(r.range);
-      if (r.text !== undefined && !named(r.text, WORLD_LIMITS.text)) say(`${rw}: its text is not 1 to ${thousands(WORLD_LIMITS.text)} letters.`);
-      if (r.scene !== undefined && typeof r.scene !== 'boolean') say(`${rw}: "scene" is true or false.`);
-      if (r.foes === undefined) return;
-      if (!Array.isArray(r.foes) || !r.foes.length || r.foes.length > WORLD_LIMITS.foes) { say(`${rw}: "foes" is a list of 1 to ${WORLD_LIMITS.foes} monsters.`); return; }
-      for (const f of r.foes) {
-        if (!isRec(f)) { say(`${rw} has a foe that is not a record.`); continue; }
-        extra(f, KEYS.foe, `${rw}'s foe`);
-        if (typeof f.monster !== 'string' || !ID.test(f.monster) || !monster(f.monster)) say(`${rw} names a monster that is not in the game's content or the table's homebrew: ${quote(f.monster)}.`);
-        if (!((Number.isInteger(f.count) && f.count >= 1 && f.count <= WORLD_LIMITS.foeCount) || (typeof f.count === 'string' && FOE_COUNT.test(f.count)))) say(`${rw}: a foe's "count" is a whole number from 1 to ${WORLD_LIMITS.foeCount} or dice, such as "1d4+1".`);
-      }
-    });
-  }
+  for (const x of tables) lintTable(x, monster, say, tableIds);
 
   // Routes.
   const routeIds = new Set();
@@ -452,16 +461,7 @@ export function lintWorld(doc, { monster = defaultMonster, module: M = null } = 
     if (routeIds.has(r.id)) say(`Route id ${quote(r.id)} is used twice.`);
     routeIds.add(r.id);
     lintRoute(r, C, say);
-    if (r.encounters !== undefined) {
-      const e = r.encounters;
-      if (!isRec(e)) say(`${where}: "encounters" is { table, every, roll }.`);
-      else {
-        extra(e, KEYS.encounters, `${where}'s encounters`);
-        if (!(typeof e.table === 'string' && tableIds.has(e.table))) say(`${where} names an encounter table ${of} does not have: ${quote(e.table)}.`);
-        if (!(Number.isInteger(e.every) && e.every >= 1 && e.every <= 10080)) say(`${where}: encounters come "every" so many minutes, a whole number from 1 to 10,080.`);
-        if (e.roll !== undefined && !ENCOUNTER_ROLLS.includes(e.roll)) say(`${where}: encounters are rolled by ${ENCOUNTER_ROLLS.join(', ')}, or "roll" is left out for no checks.`);
-      }
-    }
+    if (r.encounters !== undefined) lintEncounters(r.encounters, where, of, (id) => tableIds.has(id), say);
     if (r.wayside !== undefined) {
       if (!Array.isArray(r.wayside) || r.wayside.length > WORLD_LIMITS.wayside) say(`${where}: "wayside" is a list of at most ${WORLD_LIMITS.wayside} battle maps.`);
       else for (const ref of r.wayside) {
@@ -587,7 +587,7 @@ export function madeKey(id) {
   return `made-${id.slice(0, 26).replace(/-+$/, '')}-${h.toString(16).padStart(8, '0')}`;
 }
 // The map a place has at this table, to start from in another: as it is now, without what the party remembers of it and what only a spell of this game made.
-function playedMap(s, id) {
+export function playedMap(s, id) {
   const m = s.place === id ? s.map : own(s.parked, id) ? s.parked[id]?.map : null;
   if (!isRec(m) || m.holding || !Array.isArray(m.levels) || !m.levels.length) return null;
   const { seen, from, walls, objects, ...doc } = structuredClone(m);
@@ -639,6 +639,13 @@ function written(state, world, files, opts, skip) {
     if ((r.node !== undefined ? nodes.has(r.node) && hasPin(r.node, r.from) && hasPin(r.node, r.to) : [r.from, r.to, r.back].every(kept)) && kept(r.aboard)) routes.push({ ...picked(r, KEYS.route), ...(Array.isArray(r.wayside) ? { wayside: r.wayside.filter((k) => !theirs(k)) } : {}) });
     else left.push(`${r.name ?? `The route "${r.id}"`} goes to a place that is left out, and is left out too.`);
   }
+  // A pin's or a place's battle map that is left out of the file (one made at the table that did not fit, or has no map now) is left off what named it.
+  for (const n of nodes.values()) for (const x of [n, ...(n.pins ?? [])]) {
+    if (!x.battle) continue;
+    const keep = x.battle.filter((k) => own(maps, k) || own(packMaps, k));
+    if (keep.length < x.battle.length) left.push(`A battle map of ${x.name ?? called(n)} is not in the file, and is left off it.`);
+    if (keep.length) x.battle = keep; else delete x.battle;
+  }
   // The battle maps that something still names, and the pictures of these and of the places, under the keys the pack had for them.
   const assets = {}, keyOf = new Map(Object.entries(isRec(world?.assets) ? world.assets : {}).map(([k, a]) => [a?.id, k])), taken = new Set(keyOf.values());
   const use = (k) => { if (own(packMaps, k) && !own(maps, k)) maps[k] = structuredClone(packMaps[k]); };
@@ -656,7 +663,8 @@ function written(state, world, files, opts, skip) {
   for (const m of Object.values(maps)) for (const l of m.levels ?? []) if (typeof l.image?.asset === 'string') l.image.asset = picture(l.image.asset, m.name ?? m.id);
   if (problems.length) return { ok: false, problems, made };
   const name = ix.name ?? called(root);
-  const r = loadWorld({ format: WORLD_FORMAT, v: 1, world: { id: ix.id ?? idFrom(name, (id) => ['constructor', 'prototype'].includes(id), 'world'), name, version: ix.version ?? 1, root: root.id }, nodes: [...nodes.values()], routes, tables: structuredClone((ix.tables ?? []).filter((t) => !theirs(t?.id))), maps, assets }, opts);
+  const tables = (ix.tables ?? []).filter((t) => !theirs(t?.id)).map((t) => picked(t, KEYS.table));      // without the marks of the editor
+  const r = loadWorld({ format: WORLD_FORMAT, v: 1, world: { id: ix.id ?? idFrom(name, (id) => ['constructor', 'prototype'].includes(id), 'world'), name, version: ix.version ?? 1, root: root.id }, nodes: [...nodes.values()], routes, tables, maps, assets }, opts);
   return r.ok ? { ...r, left, made } : { ...r, made };
 }
 
