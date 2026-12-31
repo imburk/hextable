@@ -179,13 +179,13 @@ function attempt(d, kind, size, grid, name) {
   if (starts.length < 5) return null;
   const taken = new Set(starts.map(col));
 
-  // Pillars in the hall: a cell of rock with its sides walled, clear of every way in and of the other pillars.
+  // Pillars in the hall: a cell of rock standing as high as a wall, its sides walled, clear of every way in and of the other pillars.
   if (!cave) {
     const R = rooms[hall], mine = new Set(parts[hall].cells.map(col));
     for (const [dx, dy] of [[-10, -2], [10, -2], [-10, 2], [10, 2]]) {
       const h = G.cell(R.cx + dx, R.cy + dy * rowFeet(G)), k = col(h);
       if (!mine.has(k) || taken.has(k) || walked.has(k) || !G.neighbors(h).every((n) => mine.has(col(n)) && !walked.has(col(n)))) continue;
-      tiles[k] = { t: 'rock' };
+      tiles[k] = { t: 'rock', h: 10 };
       floor.delete(k);
       taken.add(k);
     }
