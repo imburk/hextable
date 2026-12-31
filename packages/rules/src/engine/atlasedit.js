@@ -128,11 +128,11 @@ function bound(s, v) {
   playedMap(s, v) !== null || fail(`${placeName(s, v)} has no map at this table.`);
   return madeKey(v);
 }
-// A pin that no longer leads to a battle place must not be the way back to anyone of the party who is there: refused, unless another pin leads there too.
+// A pin that no longer leads to a battle place must not be the way back to anyone of the party kept there: refused, unless another pin leads there too. (Those at the place in play are on the table, and go out of it as ever.)
 function notStranded(s, pin) {
   const to = pin.to, n = own(nodesOf(s.world), to) ? s.world.nodes[to] : null;
   if (!isBattle(n) || Object.values(s.world.nodes).some((x) => pinsOf(x).some((p) => p !== pin && p.to === to))) return;
-  const there = Object.values((s.place === to ? s.entities : parkedOf(s, to)?.entities) ?? {}).filter((e) => e.side === 'party').map((e) => e.name);
+  const there = Object.values(parkedOf(s, to)?.entities ?? {}).filter((e) => e.side === 'party').map((e) => e.name);
   there.length === 0 || fail(`${there.join(', ')} ${there.length === 1 ? 'is' : 'are'} at ${placeName(s, to)}, and only this pin leads there. Bring ${there.length === 1 ? 'that one' : 'them'} away first.`);
 }
 const routesUsing = (w, id) => routesOf(w).filter((r) => r?.encounters?.table === id);

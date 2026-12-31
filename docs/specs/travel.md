@@ -1196,7 +1196,7 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
 
 - **`atlasEdit` `pin` takes `battle`**: a battle place of the world by its id (a pack's, or one made at the table), a map key the atlas names already, or null. It is kept as a file has it, a list of keys; a place made at the table is named by the key its
   map is written under (`madeKey`), and "Fight here" reads that map from its place (`engine/travel.js` `chosenMap`). Removing the place takes its key off the pins. The card's "Fight map at this pin" also offers the map in play (made a place first, two actions).
-- **Not stranded.** A pin is not led away from (or removed from) a battle place where a creature of the party is, unless another pin leads there. Where anything is kept at the place a pin lets go of, the screen asks once.
+- **Not stranded.** A pin is not led away from (or removed from) a parked battle place where a creature of the party is, unless another pin leads there. Where anything is kept at the place a pin lets go of, the screen asks once.
 - **`atlasEdit { op: 'table', do: 'set', route, table?, name?, die?, rows?, every?, roll? }`** writes a route's table (new, or its own changed, for every route that rolls on it) or takes another of the world's; `do: 'remove'` takes the checks off the route,
   and a table made here that no route names goes. The checks are the linter's own (`lintTable`, `lintEncounters`) within the pack's limits. A route being travelled, or one that shares the table, refuses.
 - **The form** has a weight for each row; the die (`1dN`) and the ranges are worked out. A table left as it was keeps its die and ranges; a changed one is written on one die.
