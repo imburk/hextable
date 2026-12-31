@@ -645,6 +645,8 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       else if (!ed.from) ed.from = id; else if (ed.from === id) ed.from = null; else return newRoute(ed.from, id);
       return draw();
     }
+    // The "This map" card (#2367): a tap puts its pin, unless a name or scale typed there would be lost.
+    if (ed.tool === 'map') { if (unsaved()) { ed.wrong = 'Save this map first, or tap Back.'; card.scrollTop = 0; return draw(); } tool('pins'); }
     if (ed.tool !== 'pins') return draw();
     if (ed.form && !ed.pin && !p) { if (xy) ed.at = xy; return draw(); }      // the new pin, put somewhere else
     if (unsaved()) { ed.wrong = 'Save this pin first, or tap Back.'; return draw(); }
