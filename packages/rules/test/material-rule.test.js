@@ -223,7 +223,7 @@ test("Subtle Spell waives a component with no price that is not used up, and onl
   assert.equal(need(s, "web", { subtle: true }).ok, true);
   assert.equal(need(s, "revivify", { subtle: true }).ok, false);
   assert.equal(need(s, "chromatic-orb", { subtle: true }).ok, false, "a price, though not used up");
-  const t = game({ cls: "sorcerer", spells: ["web", "revivify"], more: { uses: { "sorcery-points": 5 }, feats: [{ id: "metamagic", name: "Metamagic", metamagic: { pool: "sorcery-points", options: ["subtle"] } }] } });
+  const t = game({ cls: "sorcerer", spells: ["web", "revivify"], more: { uses: { "sorcery-points": 5 }, feats: [{ id: "subtle-spell", name: "Subtle Spell", metamagic: { id: "subtle", pool: "sorcery-points", cost: 1 } }] } });
   const r = cast(t, "web", { hex: { q: 4, r: 0 }, metamagic: ["subtle"] });
   assert.ok(r.ok, r.error);
   assert.match(cast(t, "web", { hex: { q: 4, r: 0 } }).error, /needs a Component Pouch/);
