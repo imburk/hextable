@@ -9,7 +9,7 @@
 // decides a rule: what can be done, and why not, is `usesFor`, `blocked`, `hideProblem` and `reactionsOf`; a tap sends the same
 // action the bar sends.
 import { gridOf, col as cellCol } from './shared/grid.js';
-import { aimableIn, farUseRows, objectUses } from './objectuse.js';
+import { aimableIn, farUseRows, objectUses, oneLeaf } from './objectuse.js';
 import { blockerFor, routedUses } from './objectstate.js';
 import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName, creatureType } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
@@ -201,7 +201,7 @@ const VERB_IDS = ['search', 'hide', 'follow', 'stopFollow', 'lead', 'formation']
 export function rankExplore(S, e, { dm = false, mode = null, found = false, dry = null, under = false } = {}) {
   const enc = S.encounter, row = (r) => ({ sub: '', why: '', ...r });
   // 1. Objects in reach: those that can be done first.
-  const uses = usesFor(S, e).map((u) => row({ id: `use:${u.object}:${u.verb}`, kind: 'use', label: u.label,
+  const uses = oneLeaf(S, usesFor(S, e)).map((u) => row({ id: `use:${u.object}:${u.verb}`, kind: 'use', label: u.label,
     sub: `${u.name}${enc ? (u.time === 'free' ? ' · free once a turn' : ' · Action') : ''}`, why: u.why, send: { type: 'use', actor: e.id, object: u.object, verb: u.verb } }));
   const study = studyOffers(S, e, dry).map((o) => row(studyRow(e, o)));      // #974: a circle within 5 feet whose sigil the engine would let it learn
   const objects = [...uses.filter((u) => !u.why), ...study, ...uses.filter((u) => u.why)];
@@ -469,7 +469,7 @@ export function moveRows(S, e, { fly = null, mode = null, dry = null } = {}) {
   { const a = auraRow(S, e, dry); if (a) rows.push(row({ ...a, chip: CHIP.action, time: 'action' })); }       // #1574
   const sh = shieldRow(S, e, row);
   if (sh) rows.push(sh);
-  for (const u of usesFor(S, e)) rows.push(row({ id: `use:${u.object}:${u.verb}`, kind: 'send', label: u.label, sub: u.name, chip: u.time === 'free' ? 'Free once a turn' : CHIP.action, time: u.time === 'free' ? 'free' : 'action', why: u.why,
+  for (const u of oneLeaf(S, usesFor(S, e))) rows.push(row({ id: `use:${u.object}:${u.verb}`, kind: 'send', label: u.label, sub: u.name, chip: u.time === 'free' ? 'Free once a turn' : CHIP.action, time: u.time === 'free' ? 'free' : 'action', why: u.why,
     send: { type: 'use', actor: e.id, object: u.object, verb: u.verb }, std: false }));
   rows.push(...waterWalkRows(S, e, row));
   rows.push(...climbRows(S, e, row));

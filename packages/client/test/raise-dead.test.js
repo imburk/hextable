@@ -94,3 +94,28 @@ test('Heal holds the spells that raise the dead while a body the hero knows of i
   const hid = structuredClone(s); hid.entities.fighter.hidden = true;
   assert.ok(!heal(hid).includes('spell:revivify'), 'not for a body the viewer was not told of');
 });
+
+test('a double door is one row on the sheet, in reach or out of it; a single door beside another kind stays its own', async () => {
+  const { farUseRows } = await import(pathToFileURL(join(tmp, 'objectuse.js')));
+  const s = newGame(7, { grid: 'square' });
+  const e = s.entities.fighter;
+  for (const id of Object.keys(s.entities)) if (id !== 'fighter') delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: 'floor' };
+  e.pos = { q: 0, r: 0, z: s.map.levels[0].z };
+  const door = (id, q, r, state = 'closed') => ({ id, def: 'door-wooden', level: s.map.levels[0].id, at: { q, r }, edge: 0, state });
+  s.map.objects = [door('a', 0, 0), door('b', 0, 1)];
+  const open = (rows) => rows.filter((r) => r.label === 'Open' || /^Open/.test(r.label)).map((r) => r.id);
+  const sheet = () => open(AP.groupRows(s, e, 'use'));
+  assert.equal(AP.rankExplore(s, e).filter((r) => /^use:.:open$/.test(r.id)).length, 1);
+  assert.deepEqual(sheet(), ['use:a:open']);
+  // one leaf opened: what is left to do with each is its own row
+  s.map.objects[0].state = 'open';
+  assert.ok(sheet().includes('use:b:open'));
+  s.map.objects[0].state = 'closed';
+  // out of reach: one row too
+  e.pos = { q: -5, r: 0, z: e.pos.z };
+  assert.equal(farUseRows(s, e).filter((r) => r.walk.verb === 'open').length, 1);
+  // two doors a space apart are two doors
+  s.map.objects = [door('a', 0, 0), door('b', 0, 2)];
+  assert.equal(farUseRows(s, e).filter((r) => r.walk.verb === 'open').length, 2);
+});
