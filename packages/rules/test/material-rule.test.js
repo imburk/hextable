@@ -381,3 +381,12 @@ test("a count before the price is read: \"Diamond x2 (500 GP)\" is two of 500 GP
   assert.deepEqual(readPriced("2 Diamonds (500 GP)"), { base: "Diamonds", gp: 500, count: 2 });
   assert.deepEqual(readPriced("Diamond (500 GP) x3"), { base: "Diamond", gp: 500, count: 3 });
 });
+
+test("with nothing tracked, the note on a revival names the diamond of the spell that was cast (#2388)", () => {
+  for (const [spell, worth] of [["revivify", "300"], ["raise-dead", "500"], ["resurrection", "1,000"]]) {
+    const s = game({ cls: "cleric", spells: [spell], value: "ignore" });
+    dead(s, "fighter");
+    const said = manuals(ok(cast(s, spell, { target: "fighter" })).events);
+    assert.ok(said.some((t) => t.includes(`it uses up a diamond worth ${worth} GP or more`)), `${spell}: ${said.join(" | ")}`);
+  }
+});

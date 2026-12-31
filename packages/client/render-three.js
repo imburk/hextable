@@ -2278,7 +2278,7 @@ export class ThreeRenderer {
   // A body that is not drawn (lifted away by the ceiling, in a closed building, still fading in) is never picked. As wide as a finger on a phone (44 px), as any creature is.
   #corpseAt(px, py) {
     const C = this.C; if (!C || !this.state || !this.hl.bodies) return null;
-    const list = [...this.actors].filter(([id, a]) => isBody(this.state.entities[id]) && !a.above && a.fade >= 1);
+    const list = [...this.actors].filter(([id, a]) => isBody(this.state.entities[id]) && !a.above && !a.unseen && a.fade >= 1);
     if (!list.length) return null;
     const hex = this.#march(px, py, false, true)?.hex;       // bare: the floor, whoever stands before it
     const bodies = list.map(([id, a]) => {

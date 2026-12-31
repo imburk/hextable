@@ -20,7 +20,7 @@ import { ask, askDM, castAbilOf, contingent, heroOfNobody, ownerOf, RUN, current
 import { baked, weaponKey } from '../imbue.js';
 import { srcOf } from '../homebrew.js';
 import { inHand } from '../weapons.js';
-import { materialsFor } from '../materials.js';
+import { materialsFor, materialWords } from '../materials.js';
 
 // A creature has died: the game clock when it did is kept on the body (`diedAt`, minutes; a round in a fight is 0.1 of one), for Revivify's "died within
 // the last minute" (`revive`). Not kept where the clock is not a number. Not for a creature that vanished (it was not killed).
@@ -1114,7 +1114,7 @@ function dispelArea(s, step, ev, f) {
 // revive a creature that has died of old age, nor does it restore any missing body parts."). `t` is dead (the cast refused a creature that is not, and a body
 // that is gone). The time of death is the game clock when it died (`diedAt`): a body that died longer ago than `within` minutes is an invalid target, so the slot
 // is spent and nothing happens (SRD, "Invalid Targets"); a body with no time kept (it died before the engine kept one) is the DM's to judge. What the engine
-// cannot know (death of old age, missing body parts, the 300 GP diamond the spell consumes) is handed to the DM in a `manual` event, never guessed.
+// cannot know (death of old age, missing body parts, the diamond the spell uses up where the table does not track materials) is handed to the DM in a `manual` event, never guessed.
 // How long ago, in words and in minutes (`within` of the step's `unit`: a day is 1,440 minutes, a year 365 days).
 export const MINUTES_IN = { minute: 1, day: 1440, year: 525600 };
 export const lastWords = (step) => (step.within === 1 ? (step.unit ?? 'minute') : `${step.within} ${step.unit ?? 'minute'}s`);
@@ -1127,11 +1127,12 @@ export function revive(s, t, step, ev, f) {
   if (!Number.isFinite(t.diedAt)) return ev.push({ type: 'manual', actor, name, text: `${name} was cast on ${t.name}, but the engine does not know when ${t.name} died (it died before the engine kept the time), so it did not revive it. If it died within the last ${lastWords(step)} and not of old age, the DM brings it back with ${hitPointsWords(step)} (setHp) and applies the rest of ${name} by hand as its text says (any cure, any penalty, the material it takes).` });
   const ago = s.clock - t.diedAt;
   if (!(ago <= limit + 1e-6)) return ev.push({ type: 'note', id: t.id, ...(f.actor ? { actor: f.actor } : {}), text: `${t.name} died more than ${agoWords(step)} ago, so ${name} does nothing to it.` });
+  const spell = SPELLS[f.src.spell], cost = spell ? materialWords(spell).map((m) => m.words.replace(/^(an? )([A-Z])/, (_, x, y) => x + y.toLowerCase())).join(' and ') : '';       // Revivify's diamond is 300 GP, Raise Dead's 500
   delete f.unrevived;
   t.dead = false; delete t.diedAt; t.hp = 0;
   ev.push({ type: 'note', id: t.id, ...(f.actor ? { actor: f.actor } : {}), text: `${name}: ${t.name} returns to life` });
   heal(s, t, step.revive === 'max' ? t.maxHp : Math.min(step.revive, t.maxHp), ev, null, f, true);
-  ev.push({ type: 'manual', actor, name, partial: true, text: `${name} brought ${t.name} back. The engine cannot tell whether ${t.name} died of old age (which the spell cannot undo) or lacks body parts (which it does not restore), ${f.src.took ? `${name}'s material was taken from the caster. The DM checks the first two: if the revival should not have worked, undo this cast.` : 'and it does not take the diamond worth 300 GP or more that the spell consumes. The DM checks those: if the revival should not have worked, undo this cast; and the DM takes the diamond from the party\'s gear.'}` });
+  ev.push({ type: 'manual', actor, name, partial: true, text: `${name} brought ${t.name} back. The engine cannot tell whether ${t.name} died of old age (which the spell cannot undo) or lacks body parts (which it does not restore), ${f.src.took ? `${name}'s material was taken from the caster. The DM checks the first two: if the revival should not have worked, undo this cast.` : `and it took nothing for the spell${cost ? ` (it uses up ${cost})` : ''}. The DM checks those: if the revival should not have worked, undo this cast; and a table that tracks materials takes it from the party's gear.`}` });
 }
 
 // A `light` step (Light): `t` carries a light for as long as the lasting effect that ran the step does, and it goes out with it (durations.js, endPart).
