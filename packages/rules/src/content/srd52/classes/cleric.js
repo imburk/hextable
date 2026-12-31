@@ -626,7 +626,8 @@ export const cleric = {
       "grants": {
         "freeCast": {
           "list": "cleric",
-          "maxLevel": 5
+          "maxLevel": 5,
+          "components": "none"
         }
       }
     },

@@ -730,7 +730,7 @@ function viewEventsOf(events, state, viewer) {
         if (cls(ev.id) === 'open') out.push(pick(ev, ['type', 'id', 'on', 'why']));
         break;
       case 'coins':                                    // a purse changed: a party creature's, whose record the party is sent; never which shop
-        if (cls(ev.id) === 'open') out.push(structuredClone(pick(ev, ['type', 'id', 'coins', 'why', 'given', 'taken'])));
+        if (cls(ev.id) === 'open') out.push(structuredClone(pick(ev, ['type', 'id', 'coins', 'why', 'given', 'taken', 'spell'])));
         break;
       case 'handoutShown':                             // that a handout was shown, to those it was shown to; never who else
         if (ev.to === 'all' || (Array.isArray(ev.to) && typeof viewer?.userId === 'string' && ev.to.includes(viewer.userId))) out.push(pick(ev, ['type', 'handout', 'title']));

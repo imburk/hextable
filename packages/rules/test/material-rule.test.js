@@ -142,7 +142,7 @@ test("Revivify: the diamond is found, taken once, and the DM is not told to take
   assert.deepEqual(need(s, "revivify"), { ok: true, why: "", needs: [{ item: "Diamond", gp: 300, count: 1, consumed: true, have: true }], by: null });
   const ev = ok(cast(s, "revivify", { target: "fighter" })).events;
   assert.deepEqual(hero(s).gear, ["Diamond (1,000 GP)", "Diamonds (300 GP)", "Rope"], "the cheapest that is enough");
-  assert.deepEqual(gearEvents(ev), [{ type: "gear", id: "hero", item: "Diamonds (300 GP)", why: "spell", taken: true, left: 2 }]);
+  assert.deepEqual(gearEvents(ev), [{ type: "gear", id: "hero", item: "Diamonds (300 GP)", why: "spell", taken: true }]);
   assert.equal(s.entities.fighter.dead, false);
   assert.ok(manuals(ev).some((t) => /material was taken from the caster/.test(t)));
   assert.ok(!manuals(ev).some((t) => /DM takes the diamond/.test(t)));
@@ -163,7 +163,7 @@ test("Continual Flame: ruby dust by either name, divided, several entries adding
   hero(s).gear = ["Ruby Dust (20 GP)", "Powdered Ruby (100 GP)"];
   const ev = ok(cast(s, "continual-flame")).events;
   assert.deepEqual(hero(s).gear, ["Powdered Ruby (70 GP)"]);
-  assert.equal(gearEvents(ev)[0].item, "Ruby Dust (20 GP), Powdered Ruby (30 GP)");
+  assert.equal(gearEvents(ev)[0].item, "Ruby Dust (50 GP)", "one stuff under two names is said once, by the first name carried");
   hero(s).gear = ["Ruby Dust (500 GP) x2"];
   ok(cast(s, "continual-flame"));
   assert.deepEqual(hero(s).gear, ["Ruby Dust (500 GP)", "Ruby Dust (450 GP)"]);
@@ -185,7 +185,9 @@ test("Gentle Repose: two Copper Pieces from the purse", () => {
   hero(s).coins = { cp: 5 };
   const ev = ok(cast(s, "gentle-repose", { target: "fighter" })).events;
   assert.deepEqual(hero(s).coins, { cp: 3 });
-  assert.deepEqual(ev.filter((x) => x.type === "coins"), [{ type: "coins", id: "hero", coins: { cp: 3 }, why: "spell" }]);
+  const coins = { type: "coins", id: "hero", coins: { cp: 3 }, why: "spell", taken: { cp: 2 }, spell: "Gentle Repose" };
+  assert.deepEqual(ev.filter((x) => x.type === "coins"), [coins]);
+  assert.deepEqual(viewEvents(ev, s, SAM).filter((x) => x.type === "coins"), [coins]);
 });
 
 test("Magic Jar: any one of the three; True Resurrection: diamonds that add up; a note that is left goes to the DM", () => {
@@ -317,4 +319,48 @@ test("what another player is told is a gear event; the client reads the same fro
   assert.deepEqual(viewEvents(ev, s, SAM).filter((x) => x.type === "manual" && x.partial), []);
   assert.equal(materialsFor(view(s, PAT), view(s, PAT).entities.hero, "continual-flame").ok, false);
   assert.deepEqual(lineageStep({ before, after: hero(s), events: ev }), [{ kind: "item", item: "item", why: "used" }]);
+});
+
+// ---------- review findings on R12 ----------
+const feats = (cls, level, more = {}) => derive({ ...sheet(cls), level, ...more }).record.feats;
+
+test("Divine Intervention needs no Material component: a costly Cleric spell is cast through it with nothing carried", () => {
+  const s = game({ cls: "cleric", spells: ["raise-dead"], gear: ["Diamond (500 GP)"], more: { feats: feats("cleric", 10), uses: { "divine-intervention": 1 } } });
+  hero(s).gear = [];
+  dead(s, "fighter");
+  assert.match(cast(s, "raise-dead", { target: "fighter" }).error, /needs a Diamond worth 500 GP/);
+  const ev = ok(cast(s, "raise-dead", { target: "fighter", via: "divine-intervention" })).events;
+  assert.deepEqual(gearEvents(ev), []);
+  assert.equal(s.entities.fighter.dead, false);
+});
+
+test("Dragon Companion: Summon Dragon needs no Material component, with a slot", () => {
+  const s = game({ cls: "sorcerer", spells: ["summon-dragon"] });
+  const a = { point: { q: 2, r: 0 }, choice: "fire" };
+  assert.match(cast(s, "summon-dragon", a).error, /needs an Object Engraved with a Dragon/);
+  hero(s).feats = feats("sorcerer", 18, { subclass: "draconic" });
+  assert.equal(need(s, "summon-dragon").ok, true);
+  assert.deepEqual(need(s, "summon-dragon").needs, []);
+  ok(cast(s, "summon-dragon", a));
+});
+
+test("Stoneskin from two part-used entries: the event says the whole value once, and no count of what is left", () => {
+  const s = game({ spells: ["stoneskin"], gear: ["Diamond Dust (60 GP)", "Powdered Diamond (60 GP)"] });
+  const ev = ok(cast(s, "stoneskin", { target: "hero" })).events;
+  assert.deepEqual(gearEvents(ev), [{ type: "gear", id: "hero", item: "Diamond Dust (100 GP)", why: "spell", taken: true }]);
+  assert.deepEqual(hero(s).gear, ["Powdered Diamond (20 GP)"]);
+});
+
+test("Raise Dead with a 500 GP and a 25,000 GP diamond: the cheap one is used, and the event names only it", () => {
+  const s = game({ spells: ["raise-dead"], gear: ["Diamond (25,000 GP)", "Diamond (500 GP)"] });
+  dead(s, "fighter");
+  const ev = ok(cast(s, "raise-dead", { target: "fighter" })).events;
+  assert.deepEqual(gearEvents(ev), [{ type: "gear", id: "hero", item: "Diamond (500 GP)", why: "spell", taken: true }]);
+  assert.deepEqual(hero(s).gear, ["Diamond (25,000 GP)"]);
+});
+
+test("a count before the price is read: \"Diamond x2 (500 GP)\" is two of 500 GP", () => {
+  assert.deepEqual(readPriced("Diamond x2 (500 GP)"), { base: "Diamond", gp: 500, count: 2 });
+  assert.deepEqual(readPriced("2 Diamonds (500 GP)"), { base: "Diamonds", gp: 500, count: 2 });
+  assert.deepEqual(readPriced("Diamond (500 GP) x3"), { base: "Diamond", gp: 500, count: 3 });
 });

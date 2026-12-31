@@ -2115,7 +2115,10 @@ function modPhrase(m, at) {
   if (hook === 'healing' && !((op === 'max' || op === 'deny') && Object.keys(m).length === 2)) { this.bad(`${at}: a modifier on healing is { on: "healing", op: "max" } or { on: "healing", op: "deny" }.`); return 'a change to healing the reader cannot read'; }
   if (hook === 'healing' && op === 'deny') return 'no healing: it cannot regain Hit Points while this lasts, whatever the healing is (Temporary Hit Points are not healing)';
   if (hook === 'healing') return 'healing at its highest: whenever it regains Hit Points from rolled healing (a spell, a potion, a feature, a Hit Point Die), each die counts as its highest number, and the bonus is added as usual; Temporary Hit Points are not healing and are rolled as usual';
-  if (hook === 'carry' && op === 'add' && isInt(m.value)) return `it counts as ${m.value} size${m.value === 1 ? '' : 's'} larger for what it can carry (counted only where the table uses Encumbrance)`;
+  if (hook === 'carry' && op === 'add' && isInt(m.value)) {
+    this.num(`${at}.value`, m.value, 'size');
+    return `it counts as ${m.value} size${m.value === 1 ? '' : 's'} larger for what it can carry (counted only where the table uses Encumbrance)`;
+  }
   if (hook === 'terrain') return 'movement unaffected by Difficult Terrain: a step into it costs what it would on open ground';
   if (hook === 'speed' && op === 'immune') { if (m.magic !== true) { this.bad(`${at}: an immune modifier on speed is { on: "speed", op: "immune", magic: true }.`); return 'an immunity the reader cannot read'; } return 'a Speed that the lasting effect of a spell cannot reduce (a reduction from anything else, a condition included, still counts)'; }
   if (hook === 'condition') return `immunity to the ${cond(m.scope.condition)} condition: it cannot be given the condition, and one it has has no effect while this lasts (it is not taken off)`;

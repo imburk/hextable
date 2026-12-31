@@ -131,9 +131,12 @@ export function pitWords(ask, S, to, heard, unsure = false) {
 }
 // The log's words for a thing that went. "No longer has" is for the last one only: `left` is the engine's (DM, solo); table players are not sent it (view-events.js), so their page counts its own sheet (`held`).
 export function goneWords(who, ev, off = '', held = 0) {
+  if (ev.why === 'spell') return `${who} used up ${ev.item}.`;         // a spell's material (#2380): what was used, not what is left
   const left = ev.left ?? held;
   return left > 0 ? `${who} has ${left} ${ev.item} left.` : `${who} no longer has ${ev.item}${off}.`;
 }
+// Coins a spell used up (#2380): the coins event's `taken`, with the spell's name.
+export const spentWords = (who, ev) => `${who} used ${Object.entries(ev.taken ?? {}).map(([k, v]) => `${v.toLocaleString('en')} ${k.toUpperCase()}`).join(', ')} for ${ev.spell}.`;
 // How many of the gone thing the creature still carries, by the state this screen holds. `nameOf`: derive.js `itemName` for a sheet item, or null.
 export function stillHeld(S, ev, nameOf) {
   const e = S?.entities?.[ev.id];

@@ -11,6 +11,9 @@ import { countsLoad, spellings } from './carrying.js';
 import { tableRule } from './tablerules.js';
 import { pay } from './market.js';
 
+// Features that say their holder casts a spell without its Material component, however it is cast (SRD Dragon Companion).
+const NO_MATERIAL = { 'dragon-companion': 'summon-dragon' };
+
 // What a class may focus with (`casting.focus` of the class data), in words; a bare family name in gear is a focus of it.
 const FOCUS_WORDS = { arcane: 'an Arcane Focus', druidic: 'a Druidic Focus', holy: 'a Holy Symbol', instrument: 'a Musical Instrument', spellbook: 'a Spellbook' };
 const FAMILY_NAMES = Object.fromEntries(Object.entries(FOCUS_WORDS).map(([kind, words]) => [plainName(words.replace(/^an? /, '')), kind]));
@@ -103,7 +106,7 @@ function reckon(s, e, spell, opts) {
   const rule = tableRule(s, 'spell-materials');
   if (rule === 'ignore' || !countsLoad(e) || opts.item || opts.via?.freeCast?.components === 'none') return out;
   const sp = typeof spell === 'string' ? own(SPELLS, spell) : spell;
-  if (!sp?.def.components?.includes('m')) return out;
+  if (!sp?.def.components?.includes('m') || (e.feats ?? []).some((f) => NO_MATERIAL[f.id] === sp.id)) return out;
   const track = rule === 'track';
 
   if (sp.def.costly !== true) {
@@ -156,7 +159,7 @@ function reckon(s, e, spell, opts) {
     if (!chosen) { missing.push(wantWords(m)); continue; }
     for (const { u, take } of chosen) {
       spentUnits.set(u.at, (spentUnits.get(u.at) ?? 0) + 1);
-      if (m.consumed) out.used.push({ at: u.at, cp: u.cp, take });
+      if (m.consumed) out.used.push({ at: u.at, cp: u.cp, take, stuff: m.stuff ? itemWords(m) : null });
     }
   }
   if (missing.length) {
@@ -182,24 +185,23 @@ export function spendMaterials(s, e, spell, opts, ev) {
   if (plan.used.length) {
     const byEntry = new Map();
     for (const u of plan.used) byEntry.set(u.at, [...(byEntry.get(u.at) ?? []), u]);
-    const gone = [], kinds = [];
+    const gone = [], stuffs = new Map();         // what was used, in words: a stuff divided by value is said once, with the whole value taken
     // From the end, so that a splice moves no entry still to be changed.
     for (const at of [...byEntry.keys()].sort((a, b) => b - a)) {
-      const list = byEntry.get(at), { base, count } = readPriced(String(e.gear[at])), unit = list[0].cp;
+      const list = byEntry.get(at), { base, count } = readPriced(String(e.gear[at])), { cp: unit, stuff } = list[0];
       const taken = list.reduce((n, u) => n + u.take, 0), whole = list.filter((u) => u.take === unit).length, part = list.find((u) => u.take < unit);
       const rest = count - whole - (part ? 1 : 0);
       e.gear.splice(at, 1, ...(rest ? [writePriced(base, unit / 100, rest)] : []), ...(part ? [writePriced(base, (unit - part.take) / 100)] : []));
-      gone.unshift(list.length > 1 && !part && whole === list.length ? writePriced(base, unit / 100, whole) : writePriced(base, taken / 100));
-      kinds.push(base);
+      if (stuff) stuffs.set(stuff, { base, cp: (stuffs.get(stuff)?.cp ?? 0) + taken });
+      else gone.unshift(writePriced(base, unit / 100, whole));
     }
-    const one = (x) => plainName(x).replace(/s$/, '');
-    const left = e.gear.reduce((n, g) => { const r = readPriced(String(g)); return n + (kinds.some((k) => one(k) === one(r.base)) ? r.count : 0); }, 0);
-    ev.push({ type: 'gear', id: e.id, item: gone.join(', '), why: 'spell', taken: true, ...(left ? { left } : {}) });
+    gone.push(...[...stuffs.values()].map((x) => writePriced(x.base, x.cp / 100)));
+    ev.push({ type: 'gear', id: e.id, item: gone.join(', '), why: 'spell', taken: true });      // no count of what is left: names alone do not say what each is worth
     told.push(...gone);
   }
   if (plan.coins) {
     e.coins = plan.coins.purse;
-    ev.push({ type: 'coins', id: e.id, coins: { ...e.coins }, why: 'spell' });
+    ev.push({ type: 'coins', id: e.id, coins: { ...e.coins }, why: 'spell', taken: { cp: plan.coins.price }, spell: sp.name });
     told.push(`${plan.coins.price} CP`);
   }
   const notes = [...(told.length && sp.def.tier !== 'auto' ? [`The engine took ${told.join(' and ')} from ${e.name} for ${sp.name}: the DM does not take it again.`] : []), ...plan.notes];

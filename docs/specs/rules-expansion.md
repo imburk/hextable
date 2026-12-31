@@ -4649,7 +4649,8 @@ Data for R12's `spell-materials: track`; no engine code reads it yet. Test: `pac
 
 1. **The rule** is `spell-materials` in `table-rules.js` (point `spell.materials`): `ignore` (default), `focus-or-pouch`, `track`. Decision 8 above calls
    `focus-or-pouch` the default; the issue settles `ignore`, so no saved game changes. `materials.js` alone judges it, for a `pc` with a sheet or gear;
-   never a monster, a cast from an item, or a cast through a feature that needs no Material component. Under `ignore` nothing differs.
+   never a monster, a cast from an item, a cast through a feature that needs no Material component (`freeCast.components: "none"`: Wild Companion, Divine
+   Intervention), or a Draconic Sorcerer's Summon Dragon (Dragon Companion, by the feature's id in `materials.js`). Under `ignore` nothing differs.
 2. **What the client reads:** `materialsFor(s, e, spell, { subtle, item, via })` → `{ ok, why, needs: [{ item, gp, count, consumed, have }], by }`
    (`spell`: the `SPELLS` entry or its id; `have` null where the rule leaves a component to the DM; `by` 'focus', 'pouch' or null). It reads only what a
    hero's own player is sent.
@@ -4658,7 +4659,8 @@ Data for R12's `spell-materials: track`; no engine code reads it yet. Test: `pac
 4. **Roads.** The `cast` action (rituals, Quickened, long casts) refuses before anything is spent; `slotsFor` offers no Reaction or hit spell that cannot
    be paid for, with nothing told, as with no slot; a feature's free hit cast is filtered the same way; the casting AI does not try one. Materials are
    taken after the counter window, so a countered cast keeps them with its slot (also a ritual or a free cast that is countered).
-5. **Events.** One `gear` (`why: 'spell'`, `item` naming what was taken, a stuff by the value taken); coins: a `coins` event (`why: 'spell'`), paid by
+5. **Events.** One `gear` (`why: 'spell'`, `item` naming what was taken, a stuff by the value taken, said once; no `left`, since a name does not say what
+   each thing left is worth); coins: a `coins` event (`why: 'spell'`, `taken: { cp }`, `spell`), paid by
    `market.js` `pay`, so a larger coin may be broken and changed. A lineage records it as `used`. The DM alone gets a partial `manual`: what was taken
    and not to take it again (entries' own text still says the DM does), the data's `note`, or under `focus-or-pouch` what is left to judge.
 6. **Data.** `material` gains `also`, `says`, `count`, `together`, `stuff`, `coin`, `weapon`, and `item` may be a list. Gentle Repose is now 1 CP with

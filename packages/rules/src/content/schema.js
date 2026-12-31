@@ -3315,7 +3315,9 @@ const FC_WHAT = {
 function freeCastProblems(x) {
   const base = 'freeCast is { list, maxLevel } or { spells }';
   if (!x || typeof x !== 'object' || Array.isArray(x)) return [base];
-  if (Object.keys(x).length === 2 && ID.test(x.list ?? '') && isInt(x.maxLevel) && x.maxLevel >= 1 && x.maxLevel <= 9) return [];
+  // A list form may also say `components: "none"` (Divine Intervention: no Material components).
+  const { components, ...byList } = x;
+  if (Object.keys(byList).length === 2 && ID.test(x.list ?? '') && isInt(x.maxLevel) && x.maxLevel >= 1 && x.maxLevel <= 9 && (components === undefined || components === 'none')) return [];
   if (!(Array.isArray(x.spells) && x.spells.length > 0 && x.spells.every((id) => typeof id === 'string' && ID.test(id)))) return [base];
   const out = [];
   for (const k of Object.keys(x)) {

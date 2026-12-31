@@ -48,7 +48,10 @@ export function gearNamed(name, content) {
 const PRICE = /^(.*?\S)(?:\s*\(\s*(\d[\d,]*(?:\.\d{1,2})?)\+?\s*GP\s*\)|\s+worth\s+(\d[\d,]*(?:\.\d{1,2})?)\+?\s*GP(?:\s+or\s+more)?)$/i;
 export function readPriced(name) {
   const { base, form, n } = splitCount(name), count = form === 'bare' ? 1 : n, m = PRICE.exec(base);
-  return m ? { base: m[1], gp: Number((m[2] ?? m[3]).replace(/,/g, '')), count } : { base, gp: null, count };
+  if (!m) return { base, gp: null, count };
+  // The count may stand before the price too: "Diamond x2 (500 GP)" is two of 500 GP.
+  const inner = form === 'bare' ? splitCount(m[1]) : null, more = inner && inner.form !== 'bare';
+  return { base: more ? inner.base : m[1], gp: Number((m[2] ?? m[3]).replace(/,/g, '')), count: more ? inner.n : count };
 }
 export const writePriced = (base, gp, count = 1) => `${base} (${gp.toLocaleString('en-US')} GP)${count > 1 ? ` x${count}` : ''}`;
 
