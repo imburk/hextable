@@ -23,7 +23,7 @@ import { SIGHT_RULES, tileSent, unknown } from '../vision.js';
 import { SQUARE_COVERS } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
 import { conditionDef, immuneTo } from '../modifiers.js';
-import { able, ARENA_RADIUS, control, controllerOf, current, DICE_KINDS, ent, fail, inFight, living, need, outsideRule, ownerOf, payAction, pocketOf, RuleError, spot, up } from './shared.js';
+import { able, ARENA_RADIUS, control, controllerOf, current, DICE_KINDS, ent, fail, inFight, living, need, outsideRule, ownerOf, Pause, payAction, pocketOf, RuleError, spot, up } from './shared.js';
 import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, driveObject, fitsOn, joinEncounter, lookAround, objectName, objectOf, leaveApart, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
 import { condition, GRANTS, grantOf, heal, letGo, resistFailure, savingThrow } from './rolls.js';
 import { ABILITIES, DAMAGE_TYPES } from '../content/schema.js';
@@ -521,20 +521,19 @@ export const handlers = {
     // The dead are walked over (they fill no space), so a body may lie where a creature now stands: a rider that died on
     // its mount lies under the mount (DEBT W18). Brought back there, the two would fill one space with no ride. Refused,
     // changing nothing: the DM moves one of them first. (The engine does not pick a place for the body to get up in.)
-    if (e.dead && hp > 0) {
-      const G = gridOf(s.map), over = living(s).find((o) => o.id !== e.id && overlapAt(o, o.pos, e, e.pos, G));
-      !over || fail(`${over.name} stands where ${e.name}'s body lies: move one of them before bringing ${e.name} back.`);
-    }
-    if (hp > e.hp) { e.dead = false; delete e.remains; delete e.diedAt; heal(s, e, hp - e.hp, ev, null, null, true); } else if (hp < e.hp) damage(s, e, e.hp - hp, 'untyped', ev, { raw: true });
+    if (e.dead && hp > 0) roomToRise(s, e);
+    if (hp > e.hp) raise(s, e, hp, ev); else if (hp < e.hp) damage(s, e, e.hp - hp, 'untyped', ev, { raw: true });
     checkEnd(s, ev);
   },
   // The DM's damage and healing, by the rules: Resistance and the like, Temporary Hit Points first, Concentration, death saves.
+  // One tap on several creatures is one action, and so one Undo (#2371): `who: [ids]` in place of `actor`, all checked before any is touched.
+  // { type: 'harm', actor | who, amount, dtype? } and { type: 'mend', actor | who, amount, revive? }.
   harm(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can do damage this way.');
-    const e = ent(s, a.actor), n = a.amount;
+    const ts = hpTargets(s, a), n = a.amount;
     (Number.isInteger(n) && n > 0 && n <= 9999) || fail('Damage must be a whole number above 0.');
-    e.dead && fail(`${e.name} is dead.`);
-    damage(s, e, n, a.dtype ?? 'untyped', ev);
+    for (const t of ts) !t.dead || fail(`${t.name} is dead.`);
+    eachNamed(s, a, ts, (t) => damage(s, t, n, a.dtype ?? 'untyped', ev));
     checkEnd(s, ev);
   },
   // A called saving throw (docs/specs/prompts.md, "Call for a roll"):
@@ -629,12 +628,18 @@ export const handlers = {
     (a.all === true || Number.isInteger(a.n)) || fail('Name the card, or all of them.');
     settle(s, a.all === true ? 'all' : a.n) || fail('That card is already done.');
   },
+  // Healing does not bring back the dead. `revive: true` (#2371) is the DM's ruling that the dead among them come back, with the amount as their Hit Points,
+  // as `setHp` does: so a tap that heals the living and raises the dead is one action too.
   mend(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can heal this way.');
-    const e = ent(s, a.actor), n = a.amount;
+    const ts = hpTargets(s, a), n = a.amount;
     (Number.isInteger(n) && n > 0 && n <= 9999) || fail('Healing must be a whole number above 0.');
-    e.dead && fail(`${e.name} is dead; healing does not bring back the dead.`);
-    heal(s, e, n, ev, null, null, true);
+    (a.revive === undefined || typeof a.revive === 'boolean') || fail('`revive` is true or false.');
+    const rising = [];
+    for (const t of ts) if (t.dead) { a.revive === true || fail(`${t.name} is dead; healing does not bring back the dead.`); roomToRise(s, t, rising); rising.push(t); }
+    const raised = new Set(rising.map((t) => t.id));
+    eachNamed(s, a, ts, (t) => { if (raised.has(t.id)) raise(s, t, Math.min(t.maxHp, n), ev); else heal(s, t, n, ev, null, null, true); });
+    if (raised.size) checkEnd(s, ev);
   },
   // Handouts and notes to one player: handout, showHandout, hideHandout, removeHandout, note (handouts.js).
   ...handoutActions(fail),
@@ -691,6 +696,35 @@ export const handlers = {
     s.packs = copyPacks(a.packs);
   },
 };
+
+// The creatures `harm` and `mend` are for: `actor`, or `who`, a list (#2371).
+const MOST_AT_ONCE = 200;
+function hpTargets(s, a) {
+  if (a.who === undefined || a.who === null) return [ent(s, a.actor)];
+  ((a.actor === undefined || a.actor === null) && Array.isArray(a.who) && a.who.length > 0 && a.who.length <= MOST_AT_ONCE && new Set(a.who).size === a.who.length)
+    || fail(`Name from 1 to ${MOST_AT_ONCE} different creatures in \`who\`, without \`actor\`.`);
+  return a.who.map((id) => ent(s, id));
+}
+// `f` for each of them in the order named. One that left the map with an earlier one's hit (a summon whose caster lost Concentration) is passed over.
+// A question asked on the way (dice, a reaction) puts the game back and waits; the answer runs the whole action again. With a list, the question says which creature was being dealt
+// with (`ask.of`, never sent to a player): what others are told of a waiting question goes by that creature, as with a single `actor` (view-events.js, `perceived`).
+function eachNamed(s, a, ts, f) {
+  for (const { id } of ts) {
+    if (!Object.hasOwn(s.entities, id)) continue;
+    try { f(s.entities[id]); } catch (err) { if (err instanceof Pause && a.who) err.ask.of = id; throw err; }
+  }
+}
+// A dead creature fills no space, so another may stand where its body lies; it is not brought back there (DEBT W18). `rising`: those the same action brings back before it.
+function roomToRise(s, e, rising = []) {
+  const G = gridOf(s.map), over = [...living(s), ...rising].find((o) => o.id !== e.id && overlapAt(o, o.pos, e, e.pos, G));
+  !over || fail(`${over.name} stands where ${e.name}'s body lies: move one of them before bringing ${e.name} back.`);
+}
+// Hit Points set higher by the DM: a dead creature is alive again.
+function raise(s, e, hp, ev) {
+  if (hp <= e.hp) return;
+  e.dead = false; delete e.remains; delete e.diedAt;
+  heal(s, e, hp - e.hp, ev, null, null, true);
+}
 
 // Table rules the DM can switch, and what each may be set to.
 export const SETTINGS = { sight: SIGHT_RULES,

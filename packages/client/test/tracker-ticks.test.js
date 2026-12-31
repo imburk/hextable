@@ -14,12 +14,12 @@ const imp = (p) => import(pathToFileURL(join(tmp, p)).href);
 const { createTracker } = await imp('tracker.js');
 const { newGame } = await imp('shared/scenario.js');
 
-function table(sends = () => true, busy = undefined, replies = undefined) {
+function table(sends = () => true, busy = undefined) {
   const s = newGame(7), els = {}, sent = [], said = [];
   const el = (id) => (els[id] ??= { textContent: '', hidden: false, innerHTML: '', scrollTop: 0, value: '', ls: {}, setAttribute() {}, querySelector: () => null, classList: { toggle() {}, contains: () => false },
     addEventListener(t, f) { (this.ls[t] ??= []).push(f); }, fire(t, ev) { for (const f of this.ls[t] ?? []) f(ev); } });
   const root = { hidden: false, classList: { toggle() {}, contains: () => false }, innerHTML: '', querySelector: (sel) => el(sel), addEventListener() {} };
-  const tr = createTracker({ root, state: () => s, isDM: () => true, mine: () => false, busy, replies, act: (a) => (sends(a) ? sent.push(a) : undefined), pick() {}, openSheet() {}, toast: (w) => said.push(w), link: () => null });
+  const tr = createTracker({ root, state: () => s, isDM: () => true, mine: () => false, busy, act: (a) => (sends(a) ? sent.push(a) : undefined), pick() {}, openSheet() {}, toast: (w) => said.push(w), link: () => null });
   tr.render();
   const tick = (...ids) => { for (const id of ids) el('#tr-list').fire('change', { target: { closest: () => ({ dataset: { id } }), classList: { contains: () => true }, checked: true } }); };
   const press = (w) => el('#tr-dm').fire('click', { target: { closest: () => ({ dataset: { all: w } }) } });
@@ -37,12 +37,12 @@ test('foes on their feet are hit in one tap, the button names them, and the tick
   assert.equal(t.label('dmg'), `Damage ${a.name}, ${b.name}`);
   assert.equal(t.label('heal'), `Heal ${a.name}, ${b.name}`);
   t.press('dmg');
-  assert.deepEqual(t.sent.map((x) => [x.type, x.actor, x.amount]), [['harm', a.id, 5], ['harm', b.id, 5]]);
+  assert.deepEqual(t.sent, [{ type: 'harm', who: [a.id, b.id], amount: 5 }]);      // one action, so one Undo (#2371)
   assert.equal(t.label('dmg'), 'Damage ticked');
   assert.equal(t.boxes(), 0);
   assert.equal(t.el('#tr-amt').value, '5', 'the amount stays');
   t.press('dmg');
-  assert.equal(t.sent.length, 2, 'nobody is ticked now');
+  assert.equal(t.sent.length, 1, 'nobody is ticked now');
 });
 
 test('a hero among them is asked about once; a changed tick asks again', () => {
@@ -55,7 +55,7 @@ test('a hero among them is asked about once; a changed tick asks again', () => {
   t.press('dmg');
   assert.equal(t.sent.length, 0, 'another creature was ticked: asked again');
   t.press('dmg');
-  assert.equal(t.sent.length, 3);
+  assert.deepEqual(t.sent.map((x) => x.who.length), [3]);
 });
 
 test('a creature at 0 Hit Points is asked about; healing a downed hero is one tap, healing heroes with a foe is not', () => {
@@ -73,43 +73,53 @@ test('a creature at 0 Hit Points is asked about; healing a downed hero is one ta
   h.press('heal');
   assert.equal(h.sent.length, 1);
   h.press('heal');
-  assert.equal(h.sent.length, 3);
+  assert.deepEqual(h.sent.map((x) => [x.type, x.actor ?? x.who.length]), [['mend', h.hero.id], ['mend', 2]]);
 });
 
-test('a send the table drops keeps its tick', () => {
-  const t = table((a) => a.actor === 'm1'), [a, b] = t.foes;
-  t.tick(a.id, b.id);
-  t.press('dmg');
-  assert.equal(t.sent.length, a.id === 'm1' || b.id === 'm1' ? 1 : 0);
-  assert.equal(t.label('dmg'), `Damage ${a.id === 'm1' ? b.name : a.name}`);
+test('one creature ticked is sent with `actor`, as its own button sends it; the dead among several are raised by the same heal and left out of damage', () => {
+  const one = table(), [a] = one.foes;
+  one.tick(a.id);
+  one.press('dmg');
+  assert.deepEqual(one.sent, [{ type: 'harm', actor: a.id, amount: 5 }]);
+  const h = table(), [f, g] = h.foes;
+  h.hero.hp = 0; h.hero.dead = true;
+  h.tick(h.hero.id, f.id);
+  h.press('heal'); h.press('heal');
+  assert.deepEqual(h.sent, [{ type: 'mend', who: [h.hero.id, f.id], amount: 5, revive: true }]);
+  h.tick(h.hero.id, f.id, g.id);
+  h.press('dmg'); h.press('dmg');
+  assert.deepEqual(h.sent[1], { type: 'harm', who: [f.id, g.id], amount: 5 });
+  assert.equal(h.boxes(), 0);
 });
 
-test('while the first hit still plays, the next waits for it: every ticked creature is hit', async () => {
-  let playing = false, sends = 0;
-  const t = table(() => { if (playing) return false; playing = ++sends > 0; setTimeout(() => { playing = false; }, 30); return true; }, () => playing), [a, b] = t.foes;
+test('a send the table drops keeps its ticks', () => {
+  const t = table(() => false), [a, b] = t.foes;
   t.tick(a.id, b.id);
   t.press('dmg');
-  t.press('dmg');      // pressed again while it is still going out: nothing more is sent
-  await new Promise((r) => setTimeout(r, 400));
-  assert.deepEqual(t.sent.map((x) => x.actor), [a.id, b.id]);
+  assert.equal(t.sent.length, 0);
+  assert.equal(t.label('dmg'), `Damage ${a.name}, ${b.name}`);
+});
+
+test('while beats play, or a question waits, the tap is held and then sent once, to every ticked creature', async () => {
+  let playing = true;
+  const t = table(undefined, () => playing), [a, b] = t.foes;
+  t.tick(a.id, b.id);
+  t.press('dmg');
+  t.press('dmg');      // pressed again while it is held: nothing more is sent
+  assert.equal(t.sent.length, 0);
+  playing = false;
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(t.sent.map((x) => x.who), [[a.id, b.id]]);
   assert.equal(t.label('dmg'), 'Damage ticked');
-});
-
-// At a hosted table a send says nothing of what came of it: the answer comes later, and may be a question, while which the engine refuses every other hit.
-test('a hit that opens a question holds the others until it is answered, and each is hit once', async () => {
-  let replies = 0;
-  const t = table((a) => { setTimeout(() => { if (t.sent.length === 1) t.s.pending = { n: 1, ask: {} }; replies++; }, 30); return true; }, undefined, () => replies), [a, b] = t.foes;
+  t.s.pending = { n: 1, ask: {} };
   t.tick(a.id, b.id);
   t.press('dmg');
-  await new Promise((r) => setTimeout(r, 300));
-  assert.deepEqual(t.sent.map((x) => x.actor), [a.id]);
-  assert.equal(t.label('dmg'), `Damage ${b.name}`, 'the one not hit keeps its tick');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(t.sent.length, 1);
   assert.ok(t.said.some((w) => /question/i.test(w)), JSON.stringify(t.said));
-  t.press('dmg');
   delete t.s.pending;
-  await new Promise((r) => setTimeout(r, 300));
-  assert.deepEqual(t.sent.map((x) => x.actor), [a.id, b.id]);
-  assert.equal(t.label('dmg'), 'Damage ticked');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(t.sent.length, 2);
 });
 
 test('the question names everybody; the plain button past three says how many', () => {

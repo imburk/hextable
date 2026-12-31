@@ -81,7 +81,7 @@ export const WHILE_WAITING = new Set(['react', 'roll', 'diceOk', 'say', 'ping', 
 // Which part a creature has in the question the table waits on (`s.pending`), for `release` (engine/dm.js; DEBT T278 (1), #1591). The waiting action is run again
 // from the start, as the person who sent it (`pending.ctx`), when the question is answered; that works only while that person still controls the creature the action
 // is for. `sent`: the creature that sent the action's `actor` (or `id`) is this one, or goes by it: a companion's master, the rider of a controlled mount (what `control` lets
-// a player send for it). `asked`: the same for the creature the question is put to. Both false when nothing waits.
+// a player send for it). For a `harm` or `mend` of several (#2371) the creature being dealt with (`ask.of`) stands in for `actor`. `asked`: the same for the creature the question is put to. Both false when nothing waits.
 const leansOn = (s, x, e, depth = 0) => {
   if (typeof x !== 'string' || depth > 4 || !Object.hasOwn(s.entities, x)) return false;
   const c = s.entities[x], to = c.bond?.to, rider = steering(s, c);
@@ -90,7 +90,7 @@ const leansOn = (s, x, e, depth = 0) => {
 export function questionOn(s, e) {
   const p = s.pending;
   if (!p) return { sent: false, asked: false };
-  return { sent: leansOn(s, p.action?.actor, e) || leansOn(s, p.action?.id, e), asked: leansOn(s, p.ask?.kind === 'dice' ? p.ask.roller : p.ask?.reactor, e) };      // a dice question is put to its roller (outside dice)
+  return { sent: leansOn(s, p.action?.actor ?? p.ask?.of, e) || leansOn(s, p.action?.id, e), asked: leansOn(s, p.ask?.kind === 'dice' ? p.ask.roller : p.ask?.reactor, e) };      // a dice question is put to its roller (outside dice)
 }
 
 // Actions the table may take while a window for legendary actions is open (docs/specs/legendary.md, Decision 3): nobody has a turn, so only what
