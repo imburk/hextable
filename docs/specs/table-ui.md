@@ -394,7 +394,9 @@ from players" (that tag exists), the tick boxes, the typed amount with
 Damage and Heal for the ticked, a `-` and `+` per row, Skip turn on the
 current row and Reveal on hidden ones (all existing; they are kept as they
 are, in the same actions: `harm`, `mend`, `setHp` for the dead, `endTurn`,
-`reveal`). On a phone the DM's controls collapse behind an "Edit" button on
+`reveal`). One tap on several ticked creatures is one action, and so one Undo:
+`harm` and `mend` take `who: [ids]`, and `mend` with `revive: true` raises the
+dead among them (#2371). On a phone the DM's controls collapse behind an "Edit" button on
 the header so the list gets the room.
 
 ```

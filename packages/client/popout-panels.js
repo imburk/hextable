@@ -37,11 +37,10 @@ const SKIP_ASK_MS = 6000;       // as the main window's (app.js): another player
 export function mountTurns(root, ctx) {
   let view = null, ui = {}, skipAsk = null, timer = null;
   const set = (list) => new Set(Array.isArray(list) ? list : []);
-  let replies = 0;       // the main window's answers to what was sent: the tracker waits for one before the next (tracker.js, sendTicked)
-  const send = (action) => { const r = ctx.send(action); if (r?.then) r.then(() => replies++, () => replies++); else replies++; return true; };
+  const send = (action) => { const r = ctx.send(action); r?.catch?.(() => {}); return true; };
   const skipAsked = () => (skipAsk && Date.now() - skipAsk.at < SKIP_ASK_MS ? skipAsk.id : null);
   const tracker = createTracker({
-    root, state: () => view?.state, isDM: () => view?.you.role === 'dm', mine: (e) => set(ui.mine).has(e?.id), act: send, toast: ctx.note, replies: () => replies,
+    root, state: () => view?.state, isDM: () => view?.you.role === 'dm', mine: (e) => set(ui.mine).has(e?.id), act: send, toast: ctx.note,
     link: (e) => ui.link?.[e.id] ?? null, lost: () => set(ui.lost), skipAsked,
     pick: (id) => ctx.focus(id), openSheet: (id) => ctx.focus(id, true),
     skip: (id) => {

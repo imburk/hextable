@@ -1189,6 +1189,8 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
 - **Route**: two taps, then the way, a distance or a time (empty: the scale's miles), terrain and a name. The routes of a map are listed under its card, to be changed or removed. `road`, `mph`, `aboard`, `current` and `hoursPerDay` are not on the form; a pack or the action sets them.
 - **Add a map**: a picture over the table's file limit, or of a kind the table does not keep, is drawn again as a JPEG. The picture is taken back if the map is refused; one whose map is undone stays among the table's files.
 - **A table with no world** begins one from a picture in DM tools, Map; the picture's map is the top of the atlas.
+- **Or with a ready map** (#2369), beside it: one countryside drawn by code (`packages/client/readymap.js`: coast, river, woods, hills and unnamed buildings; no words), rasterised in the browser to a JPEG and added by the same `node add` as a picture, as a region
+  with its scale set (60 miles across), so a route between two pins has its length. The DM renames it and pins it as any map.
 - **Save the atlas** is on the card and in DM tools, Map (the Packs screen does not list worlds yet): `worldFile` over the table's export, with what was left out said.
 - **Not built**: dropping or moving a pin by keyboard, and a map's `terrain`. (A battle map for a pin: #2357, below.)
 
