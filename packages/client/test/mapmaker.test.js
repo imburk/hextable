@@ -38,7 +38,7 @@ test('the picture is painted with a canvas context, and the words count the room
   const map = generateMap({ size: 'small', grid: 'square', seed: 2 });
   drawPreview(ctx, previewShapes(map, 300, 200), 300, 200);
   assert.ok(calls.filter(([k]) => k === 'fill').length >= Object.keys(map.levels[0].tiles).length);
-  assert.match(aboutMap(map), /^3 rooms on squares, 2 closed doors\./);
+  assert.match(aboutMap(map), /^3 rooms on squares, 3 closed doors\./);
   assert.match(aboutMap(generateMap({ kind: 'cave', grid: 'hex', seed: 2 })), /^5 chambers on hexes\. No creatures/);
 });
 

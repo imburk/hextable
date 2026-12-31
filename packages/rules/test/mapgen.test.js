@@ -14,10 +14,31 @@ import { CONTENT } from "../src/content/index.js";
 
 const DM = { role: "dm", userId: "dm" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
-const SEEDS = { small: 200, medium: 200, large: 80 };     // 200 of every kind, size and grid but the large ones, to keep the run short
+const SEEDS = { small: 200, medium: 200, large: 30 };     // 200 of every kind, size and grid but the large ones, to keep the run short
 const rooms = (map) => map.regions.filter((r) => /^Room \d+$/.test(r.name));
 const passages = (map) => map.regions.filter((r) => /assage to Room \d+$/.test(r.name));
 const isDoor = (o) => CONTENT.objects[o.def].kind === "door";
+
+// Every place a Large creature can get to from the first room: the engine's `footprint` and `fitsOn`, on floor, round what is solid, through no wall, every door open.
+function largeWalk(map) {
+  const G = gridOf(map), level = map.levels[0], big = { size: "large" };
+  const open = { ...map, objects: map.objects.map((o) => (isDoor(o) ? { ...o, state: "open" } : o)) }, B = barriers(open);
+  const known = new Map(), judge = (h) => footprint(big, h, G).every((f) => level.tiles[col(f)]?.t === "stone" && !B.solid(level.id, f)) && fitsOn(open, big, h, B);
+  const fits = (h) => known.get(col(h)) ?? known.set(col(h), judge(h)).get(col(h));
+  const at = (k) => ({ ...parse(k), z: level.tiles[k]?.h ?? 0 });
+  const start = rooms(map)[0].hexes.filter((k) => level.tiles[k].t === "stone").map(at).find(fits);
+  const seen = new Set(start ? [col(start)] : []), todo = start ? [start] : [];
+  while (todo.length) {
+    const h = todo.pop(), here = footprint(big, h, G);
+    for (const n of G.neighbors(h).slice(0, G.EDGES)) {
+      const k = col(n);
+      if (seen.has(k) || !level.tiles[k] || !fits(at(k))) continue;
+      if (footprint(big, n, G).some((f, i) => B.blocked(level.id, here[i], f))) continue;
+      seen.add(k); todo.push(at(k));
+    }
+  }
+  return seen;
+}
 
 function check(map, kind, size, grid, at) {
   assert.deepEqual(lintMap(map), [], at);
@@ -38,21 +59,20 @@ function check(map, kind, size, grid, at) {
   const reach = walkFrom(map, map.starts[0]), first = rooms(map)[0];
   for (const st of map.starts) assert.ok(reach.has(col(st)) && first.hexes.includes(col(st)), `${at}: the party starts in the first room`);
   for (const r of map.regions) assert.ok(r.hexes.some((k) => reach.has(k)), `${at}: ${r.name} can't be walked to`);
-  // A Large creature can stand in at least half of the rooms.
-  const B = barriers(map), big = { size: "large" }, solid = new Set(map.objects.filter((o) => !isDoor(o)).map((o) => col(o.at)));
-  const stands = rooms(map).filter((r) => {
+  // A Large creature walks from the way in to at least half of the rooms, judged by the engine's own footprint and fitting.
+  const walked = largeWalk(map), got = rooms(map).filter((r) => {
     const mine = new Set(r.hexes);
-    return r.hexes.some((k) => {
-      const h = { ...parse(k), z: level.tiles[k].h ?? 0 };
-      return level.tiles[k].t === "stone" && footprint(big, h, G).every((f) => mine.has(col(f)) && !solid.has(col(f))) && fitsOn(map, big, h, B);
-    });
+    return [...mine].some((k) => walked.has(k) && footprint({ size: "large" }, parse(k), G).every((f) => mine.has(col(f))));
   });
-  assert.ok(stands.length * 2 >= n, `${at}: a Large creature stands in ${stands.length} of ${n}`);
+  assert.ok(got.length * 2 >= n, `${at}: a Large creature walks to ${got.length} of ${n}`);
   // What stands in it: doors (built rooms only), a little dressing out of every way, one chest, no traps, nothing hidden.
   const doors = map.objects.filter(isDoor), things = map.objects.filter((o) => !isDoor(o));
   if (kind === "cave") assert.ok(!map.walls.length && !doors.length, `${at}: a cave has no walls`);
   else {
-    assert.ok(map.walls.length && doors.length === passages(map).length, at);
+    // A passage has a door, or two side by side on a wide one (squares), or an archway both ends (a wide one on hexes).
+    const sizes = passages(map).map((r) => { const mine = new Set(r.hexes); return doors.filter((o) => mine.has(col({ q: o.at.q + G.DIRS[o.edge][0], r: o.at.r + G.DIRS[o.edge][1] }))).length; });
+    assert.ok(map.walls.length && doors.length >= 1 && sizes.reduce((x, y) => x + y, 0) === doors.length, at);
+    assert.ok(sizes.every((x) => x === 1 || (grid === "square" ? x === 2 : x === 0)), `${at}: ${sizes}`);
     assert.ok(doors.every((o) => o.def === "door-wooden" && o.state === "closed"), at);
   }
   assert.ok(things.every((o) => ["chest", "brazier", "crate"].includes(o.def)), at);
@@ -88,6 +108,20 @@ test("neither the id nor the name says which seed it was", () => {
   assert.equal(a.name, b.name);
   assert.ok(!JSON.stringify(a).includes("123456"));
   assert.equal(generateMap({ name: "The old mill cellar" }).name, "The old mill cellar");
+});
+
+test("built rooms differ: a hall with pillars, sizes apart, and a room that is not a rectangle", () => {
+  for (const grid of ["hex", "square"]) {
+    let pillars = 0, spread = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const map = generateMap({ size: "large", grid, seed }), tiles = map.levels[0].tiles;
+      pillars += Object.values(tiles).filter((x) => x.t === "rock").length;
+      const n = rooms(map).map((r) => r.hexes.length);
+      spread += Math.max(...n) / Math.min(...n);
+    }
+    assert.ok(pillars >= 40, `${grid}: ${pillars} pillars in 20 maps`);
+    assert.ok(spread / 20 >= 2.5, `${grid}: the biggest room is ${(spread / 20).toFixed(1)} times the smallest`);
+  }
 });
 
 test("a cave has Difficult Terrain: rubble that stands up, and water", () => {

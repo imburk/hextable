@@ -12,7 +12,7 @@ export const nextSeed = (seed) => (seed + 1) | 0;
 export const aboutMap = (map) => {
   const n = map.regions.filter((r) => /^Room \d+$/.test(r.name)).length, doors = map.objects.filter((o) => o.edge !== undefined).length;
   const cave = !map.walls.length;
-  return `${n} ${cave ? 'chambers' : 'rooms'} on ${map.grid === 'square' ? 'squares' : 'hexes'}${doors ? `, ${doors} closed doors` : ''}. No creatures, treasure or traps: those are yours to add.`;
+  return `${n} ${cave ? 'chambers' : 'rooms'} on ${map.grid === 'square' ? 'squares' : 'hexes'}${doors ? `, ${doors} closed ${doors === 1 ? 'door' : 'doors'}` : ''}. No creatures, treasure or traps: those are yours to add.`;
 };
 
 // What the preview draws, in the pixels of a `width` by `height` picture, the whole map fitted in the middle of it. Pure.

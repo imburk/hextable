@@ -4,6 +4,7 @@
 import { col, gridOf, parse } from './grid.js';
 import { rand } from './rng.js';
 import { newMap } from './map.js';
+import { footprint } from './space.js';
 import { barriers } from './walls.js';
 
 export const MAP_KINDS = ['rooms', 'cave'];
@@ -54,20 +55,35 @@ function layout(d, n) {
   return more.length ? { places, links: [...links, d.pick(more)] } : null;
 }
 
-// A built room: a rectangle of 5 to 7 cells each way.
-function builtRoom(d, G, p) {
-  const row = G.kind === 'hex' ? (5 * Math.sqrt(3)) / 2 : 5;
-  const cx = p.x * PITCH, cy = Math.round((p.y * PITCH) / row) * row;
-  const x0 = cx - 5 * d.int(2, 3), x1 = cx + 5 * d.int(2, 3), y0 = cy - row * d.int(2, 3), y1 = cy + row * d.int(2, 3);
-  return { cx, cy, x0, x1, y0, y1, cells: G.cellsIn(x0 - 0.1, y0 - 0.1, x1 + 0.1, y1 + 0.1) };
+const rowFeet = (G) => (G.kind === 'hex' ? (5 * Math.sqrt(3)) / 2 : 5);
+
+// A built room: a rectangle of 3 to 7 cells each way, the hall wider and longer; a `shape` of 'ell' has one quarter left out, 'cut' its corners. Both leave the middle, where the
+// passages come in, as a plain room has it.
+function builtRoom(d, G, p, hall, shape) {
+  const row = rowFeet(G), cx = p.x * PITCH, cy = Math.round((p.y * PITCH) / row) * row;
+  const side = () => (hall ? 4 : shape ? 3 : d.pick([1, 1, 2, 3, 3]));
+  const x0 = cx - 5 * side(), x1 = cx + 5 * side(), y0 = cy - row * side(), y1 = cy + row * side();
+  const sx = d.pick([-1, 1]), sy = d.pick([-1, 1]);
+  const cells = G.cellsIn(x0 - 0.1, y0 - 0.1, x1 + 0.1, y1 + 0.1).filter((h) => {
+    const [x, y] = G.center(h);
+    if (shape === 'ell') return !((x - cx) * sx > 5.1 && (y - cy) * sy > row + 0.1);
+    if (shape === 'cut') return Math.min(x - x0, x1 - x) + Math.min(y - y0, y1 - y) >= 8.5;
+    return true;
+  });
+  return { cx, cy, x0, x1, y0, y1, hall, shape, cells };
 }
-function builtPassage(d, G, A, B, across) {
-  const row = G.kind === 'hex' ? (5 * Math.sqrt(3)) / 2 : 5;
-  // Straight, somewhere along the stretch of wall the two rooms face each other with, clear of the corners.
-  const part = (lo, hi, unit) => { const a = Math.ceil((lo + 5) / unit), b = Math.floor((hi - 5) / unit); return d.int(a, Math.max(a, b)) * unit; };
-  if (across) { const y = part(Math.max(A.y0, B.y0), Math.min(A.y1, B.y1), row); return line(G, G.cell(A.cx, y), G.cell(B.cx, y)); }
-  const x = part(Math.max(A.x0, B.x0), Math.min(A.x1, B.x1), 5);
-  return line(G, G.cell(x, A.cy), G.cell(x, B.cy));
+// Straight, somewhere along the stretch of wall the two rooms face each other with (by the middle if either is not a plain rectangle). A `wide` one is two cells across (three in
+// every other row where hexes run down the map), so that a Large creature walks it.
+function builtPassage(d, G, A, B, across, wide) {
+  const row = rowFeet(G), unit = across ? row : 5, mid = across ? A.cy : A.cx;
+  let lo = across ? Math.max(A.y0, B.y0) : Math.max(A.x0, B.x0), hi = across ? Math.min(A.y1, B.y1) : Math.min(A.x1, B.x1);
+  if (A.shape || B.shape) { lo = Math.max(lo, mid - unit); hi = Math.min(hi, mid + unit); }
+  const slant = wide && !across && G.kind === 'hex';
+  const low = slant ? lo + 5 : lo, high = slant ? hi - 5 : wide ? hi - unit : hi;
+  const a = Math.ceil((low - 0.1) / unit), b = Math.floor((high + 0.1) / unit), at = d.int(a, Math.max(a, b)) * unit;
+  if (!wide) return across ? line(G, G.cell(A.cx, at), G.cell(B.cx, at)) : line(G, G.cell(at, A.cy), G.cell(at, B.cy));
+  const [from, to] = slant ? [at - 5, at + 5] : [at, at + unit];
+  return across ? G.cellsIn(Math.min(A.cx, B.cx), from - 0.1, Math.max(A.cx, B.cx), to + 0.1) : G.cellsIn(from - 0.1, Math.min(A.cy, B.cy), to + 0.1, Math.max(A.cy, B.cy));
 }
 
 // A rough chamber: a round place whose edge swells and draws in.
@@ -81,23 +97,32 @@ function chamber(d, G, p) {
   return { cx, cy, radius, cells };
 }
 // A winding passage, two cells wide in most places.
-function cavePassage(d, G, A, B) {
+function cavePassage(d, G, A, B, wide) {
   const dx = B.cx - A.cx, dy = B.cy - A.cy, len = Math.hypot(dx, dy), bend = d.pick([-1, 1]) * d.int(6, 11);
   const way = [[A.cx, A.cy], [A.cx + dx * 0.35 - (dy / len) * bend, A.cy + dy * 0.35 + (dx / len) * bend], [A.cx + dx * 0.68 + (dy / len) * bend * 0.5, A.cy + dy * 0.68 - (dx / len) * bend * 0.5], [B.cx, B.cy]].map(([x, y]) => G.cell(x, y));
   const spine = way.slice(1).flatMap((h, i) => line(G, way[i], h));
   const side = d.int(0, G.EDGES - 1), out = new Map(spine.map((h) => [col(h), h]));
   for (const h of spine) for (const i of [side, (side + 1) % G.EDGES]) if (i === side || d.chance(0.3)) { const w = step(G, h, i); out.set(col(w), w); }
+  if (wide) for (const h of spine) for (const f of footprint({ size: 'large' }, h, G)) out.set(col(f), { q: f.q, r: f.r });
   return [...out.values()];
 }
 
-// The cells a Medium creature walks to from `from`, every door open: across sides only, never into water, rock or a thing that fills its cell.
-export function walkFrom(map, from) {
+// Where a creature of `size` gets to from `from` (a cell, or a list of which the first it fits in is taken), every door open: the places (keys) it can stand with its first cell, stepping across sides only, with all of it on floor (never water, rock or a
+// thing that fills its cell) and no wall through it or across its way.
+export function walkFrom(map, from, size = 'medium') {
   const G = gridOf(map), level = map.levels[0], B = barriers({ ...map, objects: map.objects.map((o) => (o.edge === undefined ? o : { ...o, state: 'open' })) });
+  const parts = (h) => footprint({ size }, h, G);
   const open = (k) => { const t = level.tiles[k]; return !!t && t.t === 'stone' && !B.solid(level.id, parse(k)); };
-  const seen = new Set([col(from)]), todo = [from];
+  const fits = (h) => { const all = parts(h); return all.every((f) => open(col(f)) && !sides(G, f).some((n) => all.some((o) => col(o) === col(n)) && B.blocked(level.id, f, n))); };
+  const seen = new Set(), todo = [];
+  const start = [from].flat().find(fits);
+  if (start) { seen.add(col(start)); todo.push(start); }
   while (todo.length) {
-    const h = todo.pop();
-    for (const n of sides(G, h)) { const k = col(n); if (!seen.has(k) && open(k) && !B.blocked(level.id, h, n)) { seen.add(k); todo.push(n); } }
+    const h = todo.pop(), here = parts(h);
+    for (const n of sides(G, h)) {
+      const k = col(n);
+      if (!seen.has(k) && fits(n) && parts(n).every((f, i) => !B.blocked(level.id, here[i], f))) { seen.add(k); todo.push(n); }
+    }
   }
   return seen;
 }
@@ -106,7 +131,16 @@ function attempt(d, kind, size, grid, name) {
   const G = gridOf({ grid }), cave = kind === 'cave', plan = layout(d, MAP_SIZES[size]);
   if (!plan) return null;
   const { places, links } = plan;
-  const rooms = places.map((p) => (cave ? chamber(d, G, p) : builtRoom(d, G, p)));
+  // The main way, two cells wide so that a Large creature walks it: from the way in to the biggest room, then on until it has passed half of the rooms.
+  const depth = (i) => (i ? 1 + depth(places[i].parent) : 0), order = places.map((_, i) => i), half = Math.ceil(places.length / 2);
+  const deepest = Math.min(Math.max(...order.map(depth)), half - 1), hall = d.pick(order.filter((i) => depth(i) === deepest));
+  const main = new Set([0]);
+  for (let i = hall; i; i = places[i].parent) main.add(i);
+  while (main.size < half) main.add(d.pick(order.filter((i) => !main.has(i) && main.has(places[i].parent))));
+  // One or two other rooms are not plain rectangles.
+  const odd = new Map();
+  for (let n = places.length > 3 ? 2 : 1; n; n--) odd.set(d.pick(order.filter((i) => i !== 0 && i !== hall && !odd.has(i))), n === 2 ? 'cut' : 'ell');
+  const rooms = places.map((p, i) => (cave ? chamber(d, G, p) : builtRoom(d, G, p, i === hall, odd.get(i))));
   // Which part of the map each floor cell is: a room's number, or its passage's.
   const floor = new Map(), parts = [];
   const lay = (part, cells) => { const i = parts.push(part) - 1; for (const h of cells) if (!floor.has(col(h))) { floor.set(col(h), i); part.cells.push(h); } return i; };
@@ -114,15 +148,24 @@ function attempt(d, kind, size, grid, name) {
   const walked = new Set(), doors = [], mouths = [];
   for (const [n, l] of links.entries()) {
     const A = rooms[l.a], B = rooms[l.b];
-    const path = cave ? cavePassage(d, G, A, B) : builtPassage(d, G, A, B, places[l.a].y === places[l.b].y);
+    const wide = !l.loop && main.has(l.a) && main.has(l.b);
+    const path = cave ? cavePassage(d, G, A, B, wide) : builtPassage(d, G, A, B, places[l.a].y === places[l.b].y, wide);
     const i = lay({ id: `p${n + 1}`, name: `${l.loop ? 'Side passage' : 'Passage'} to Room ${l.b + 1}`, cells: [] }, path);
     if (!parts[i].cells.length) return null;
     for (const h of path) walked.add(col(h));
     if (cave) continue;
-    // One door to a passage, where it comes into the further room; the other end is an open archway.
-    const far = path.findIndex((h) => floor.get(col(h)) === l.b), near = path.findIndex((h) => floor.get(col(h)) === i);
-    if (far < 1 || near < 1 || floor.get(col(path[far - 1])) !== i || floor.get(col(path[near - 1])) !== l.a) return null;
-    doors.push({ at: path[far], edge: G.edgeOf(path[far], path[far - 1]) });
+    // One doorway to a passage, where it comes into the further room; the other end is an open archway. A wide one has two doors side by side on squares; on hexes, where its end is a
+    // zigzag no door fits, it is an archway at both ends.
+    if (wide && G.kind === 'hex') { mouths.push({ room: l.a, part: i }, { room: l.b, part: i }); continue; }
+    if (wide) {
+      const before = doors.length;
+      for (const h of parts[i].cells) for (let e = 0; e < G.EDGES; e++) { const n = step(G, h, e); if (floor.get(col(n)) === l.b) doors.push({ at: n, edge: G.edgeOf(n, h) }); }
+      if (doors.length - before !== 2) return null;
+    } else {
+      const far = path.findIndex((h) => floor.get(col(h)) === l.b), near = path.findIndex((h) => floor.get(col(h)) === i);
+      if (far < 1 || near < 1 || floor.get(col(path[far - 1])) !== i || floor.get(col(path[near - 1])) !== l.a) return null;
+      doors.push({ at: path[far], edge: G.edgeOf(path[far], path[far - 1]) });
+    }
     mouths.push({ room: l.a, part: i });
   }
   const tiles = {};
@@ -135,6 +178,18 @@ function attempt(d, kind, size, grid, name) {
   const starts = [...parts[0].cells].sort((a, b) => gapFeet(G, a, mouth) - gapFeet(G, b, mouth) || a.q - b.q || a.r - b.r).slice(0, 5).map((h) => ({ q: h.q, r: h.r, z: 0 }));
   if (starts.length < 5) return null;
   const taken = new Set(starts.map(col));
+
+  // Pillars in the hall: a cell of rock with its sides walled, clear of every way in and of the other pillars.
+  if (!cave) {
+    const R = rooms[hall], mine = new Set(parts[hall].cells.map(col));
+    for (const [dx, dy] of [[-10, -2], [10, -2], [-10, 2], [10, 2]]) {
+      const h = G.cell(R.cx + dx, R.cy + dy * rowFeet(G)), k = col(h);
+      if (!mine.has(k) || taken.has(k) || walked.has(k) || !G.neighbors(h).every((n) => mine.has(col(n)) && !walked.has(col(n)))) continue;
+      tiles[k] = { t: 'rock' };
+      floor.delete(k);
+      taken.add(k);
+    }
+  }
 
   // Pools and rubble, in a cave's chambers, out of the way through.
   if (cave) {
@@ -154,7 +209,6 @@ function attempt(d, kind, size, grid, name) {
 
   // A few things, against a wall and out of every way in: light, barrels, and one chest in the furthest room.
   const objects = [];
-  const depth = (i) => (i ? 1 + depth(places[i].parent) : 0);
   const far = rooms.map((_, i) => i).sort((a, b) => depth(b) - depth(a) || b - a)[0];
   const put = (i, def, state, label) => {
     const spots = parts[i].cells.filter((h) => !taken.has(col(h)) && tiles[col(h)].t === 'stone' && clearOfWays(h) && sides(G, h).some((n) => !floor.has(col(n))) && !sides(G, h).some((n) => objects.some((o) => col(o.at) === col(n))));
@@ -235,7 +289,10 @@ function attempt(d, kind, size, grid, name) {
   const solid = new Set(objects.filter((o) => o.def !== 'brazier').map((o) => col(o.at)));
   for (const [k] of floor) if (tiles[k].t === 'stone' && !solid.has(k) && !reach.has(k)) return null;
   if (starts.some((h) => !reach.has(col(h)))) return null;
-  return map;
+  // And a Large creature, from the way in, to half of the rooms.
+  const big = walkFrom(map, parts[0].cells, 'large');
+  const got = rooms.filter((_, i) => { const mine = new Set(parts[i].cells.map(col)); return [...mine].some((k) => big.has(k) && footprint({ size: 'large' }, parse(k), G).every((f) => mine.has(col(f)))); });
+  return got.length >= half ? map : null;
 }
 
 // `kind` 'cave' or 'rooms', `size` 'small', 'medium' or 'large', `grid` 'hex' or 'square', `seed` a whole number. A map document `lintMap` passes.
