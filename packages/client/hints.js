@@ -216,3 +216,6 @@ export const dmStrikeWords = (attack, hero, walk = null, arms = false) => `${arm
 
 // The note about the health ring round the die waits while the creature it would be about is dying or dead (#2392): a first-time tip does not speak over a death.
 export const ringQuiet = (e) => !!e && (!!e.dead || e.hp <= 0);
+
+// Whether a finished Long Rest's log line is said as a toast as well (#2392).
+export const restSaid = (ev, line) => ev?.type === 'rest' && !ev.short && !!line?.[0];

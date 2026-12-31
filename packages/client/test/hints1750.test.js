@@ -137,3 +137,10 @@ test('the health ring\'s tip waits while its creature is dying or dead (#2392)',
   assert.equal(W.ringQuiet(null), false);
   assert.match(app, /theirs: \(e\) => playedByOther\(e\) \|\| ringQuiet\(e\)/);
 });
+
+test('a Long Rest is said as a toast on every screen; a Short Rest is not (#2392)', () => {
+  assert.equal(W.restSaid({ type: 'rest' }, ['The party finishes a Long Rest.', 'good']), true);
+  assert.equal(W.restSaid({ type: 'rest', short: true }, ['x']), false);
+  assert.equal(W.restSaid({ type: 'rest' }, null), false);
+  assert.match(app, /if \(restSaid\(ev, line\)\) toast\(line\[0\], true, 4500\);/);
+});
