@@ -17,6 +17,7 @@ import { carryPictures, cleanOwnMap, OWN_MAP_BYTES, workshopMap, WORKSHOP_KEY } 
 import { routeMiles, maxPace, fasterThan } from './shared/travelrules.js';
 import { NAV_SCALES, ROUTE_MODES, TRAVEL_TERRAIN, worldFile, WORLD_LIMITS } from './shared/worldpack.js';
 import { escStrict as esc } from './esc.js';
+import { READY_MAP, readyPicture } from './readymap.js';
 import { battleChoices, chanceText, keptAt, newRow, tableAction, tableForm, tableOf, tablesFor, checksSay } from './atlasedit.js';
 import { addFoe, DRAWN_ROWS, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, terrainWords } from './fighthere.js';
 import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, roadTitle, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, goingIn, watchingText, waysOut, waysTo, wayMinutes, wayName, mapSources, newPlace, pinToPlace, placeAction, placeNameFor, rolls, STOPPED_SAYS, homeTip } from './travel.js';
@@ -618,9 +619,10 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     } catch (err) { wrong(err.message); }
   }
   // The picture is kept as the table's file first, and taken back if the map is then refused.
-  async function addMap(file, name, scale, parent) {
+  async function addMap(file, name, scale, parent, miles) {
     const t = T(), { file: kept, size: px } = await fitPicture(file, (await t.assets.list()).limits?.file ?? 2 * 1024 * 1024), rec = await t.assets.upload(kept);
-    const a = { op: 'node', do: 'add', name, image: rec.id, size: px, scale, ...(parent ? { parent } : {}) }, r = T() === t ? tryOut({ type: 'atlasEdit', ...a }) : { ok: false, error: 'This is another table now.' };
+    // `miles`: the distance for each 100 pixels, where it is known (the ready map).
+    const a = { op: 'node', do: 'add', name, image: rec.id, size: px, scale, ...(miles ? { miles } : {}), ...(parent ? { parent } : {}) }, r = T() === t ? tryOut({ type: 'atlasEdit', ...a }) : { ok: false, error: 'This is another table now.' };
     if (!r.ok || busy() || !change(a, () => { if (ed?.tool === 'add') tool('pins', { note: parent ? `To go there from ${nodeName(parent)}, put a pin on that map that leads to it.` : '' }); })) { t.assets.remove(rec.id).catch(() => {}); throw new Error(r.error ?? 'The table was still playing a turn. Try again.'); }
   }
   // The pack and what was drawn, together as a new world file, from what the table exports.
@@ -938,7 +940,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     if (!at?.journey) { rolled = []; asked = null; }
     if (!at) { if (shown) show(false); return chipNow(); }
     // A navigation map has no floor to look at: the table is on the atlas whenever it comes to one. A battle map, a scene on the road and a fight are looked at themselves.
-    if (ahead && isDM() && at.nodes[ahead]) { view = ahead; ahead = null; fitted = ''; if (begin) { begin = false; lastPlace = s.place ?? null; closeMenu(); show(true); return tool('map', { form: { name: at.nodes[view].name, scale: raw().scale }, note: 'The first map of your atlas. Name it, then tap it to put pins on it.' }); } }
+    if (ahead && isDM() && at.nodes[ahead]) { view = ahead; ahead = null; fitted = ''; if (begin) { begin = false; lastPlace = s.place ?? null; closeMenu(); show(true); return tool('map', { form: { name: at.nodes[view].name, scale: raw().scale }, note: `The first map of your atlas. ${raw().miles ? `Its scale is set: ${scaleText().replace('This map is', 'it is')} A route between two pins gets its length from that. ` : ''}Name it, then tap it to put pins on it.` }); } }
     if (went) {
       sel = null; ed = grab = null; who = null; ending = null; keep = false; minutes = hours = '';
       const kind = at.nodes[now]?.kind;
@@ -957,13 +959,13 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   // ---------- DM tools: the world file and who may move ----------
   const dmBox = $('dm-atlas');
   dmBox.innerHTML = `<h3>World atlas</h3><p class="note" id="dm-atlas-says"></p>
-    <div class="row"><button type="button" id="dm-atlas-open" hidden>Open the atlas</button><button type="button" id="dm-atlas-save" hidden>Save the atlas</button><button type="button" id="dm-atlas-begin">Begin one from a picture</button><button type="button" id="dm-atlas-load">Load a world file</button><input type="file" id="dm-atlas-picture" accept="image/*" hidden aria-label="Picture of a map"><input type="file" id="dm-atlas-file" accept="application/json,.json" hidden aria-label="World file"></div>
+    <div class="row"><button type="button" id="dm-atlas-open" hidden>Open the atlas</button><button type="button" id="dm-atlas-save" hidden>Save the atlas</button><button type="button" id="dm-atlas-begin">Begin one from a picture</button><button type="button" id="dm-atlas-ready">Begin with a ready map</button><button type="button" id="dm-atlas-load">Load a world file</button><input type="file" id="dm-atlas-picture" accept="image/*" hidden aria-label="Picture of a map"><input type="file" id="dm-atlas-file" accept="application/json,.json" hidden aria-label="World file"></div>
     <ul id="dm-atlas-problems" class="at-problems" hidden></ul>
     <label class="assign" id="dm-atlas-moves-row" hidden>On its maps, the party is moved by <select id="dm-atlas-moves"><option value="players">You and the players, each their own character</option><option value="dm">You alone</option></select></label>`;
   function settings() {
     const w = S().world, has = !!at && isDM();
-    $('dm-atlas-open').hidden = $('dm-atlas-moves-row').hidden = $('dm-atlas-save').hidden = !has; $('dm-atlas-begin').hidden = has;
-    $('dm-atlas-says').textContent = has && w?.name ? `${w.name}: ${Object.keys(w.nodes).length} places and ${w.routes?.length ?? 0} routes.` : 'Maps with pins and roads, so the party can go from place to place and on journeys. Load a world file, or begin with a picture of a map.';
+    $('dm-atlas-open').hidden = $('dm-atlas-moves-row').hidden = $('dm-atlas-save').hidden = !has; $('dm-atlas-begin').hidden = $('dm-atlas-ready').hidden = has;
+    $('dm-atlas-says').textContent = has && w?.name ? `${w.name}: ${Object.keys(w.nodes).length} places and ${w.routes?.length ?? 0} routes.` : `Maps with pins and roads, so the party can go from place to place and on journeys. Load a world file, begin with a picture of a map, or begin with a ready map: a drawn countryside ${READY_MAP.across} miles across, its scale set.`;
     $('dm-atlas-load').textContent = w?.id ? 'Load a newer world file' : 'Load a world file';
     $('dm-atlas-moves').value = S().settings?.atlasMoves ?? 'players';
   }
@@ -973,12 +975,15 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   const tell = (list) => { const ul = $('dm-atlas-problems'); ul.hidden = !list.length; ul.innerHTML = list.map((x) => `<li>${esc(x)}</li>`).join(''); };
   $('dm-atlas-save').onclick = async (ev) => { const b = ev.currentTarget; b.disabled = true; tell([]); const r = await saveAtlas().catch((err) => ({ wrong: err.message })); b.disabled = false; if (r.wrong) tell([r.wrong]); else toast(r.note, true); };
   // The first map of a table with no world: it is the top of its atlas, and the atlas opens at it to be drawn on.
+  // `picture` makes the file: the one the DM picked, or the ready map drawn here (readymap.js, #2369), kept and sent like any other.
+  async function beginWith(picture, name, scale, miles) {
+    const both = [$('dm-atlas-begin'), $('dm-atlas-ready')];
+    tell([]); for (const b of both) b.disabled = true;
+    try { const f = await picture(); begin = true; await addMap(f, name, scale, null, miles); } catch (err) { begin = false; tell([err.message]); } finally { for (const b of both) b.disabled = false; }
+  }
   $('dm-atlas-begin').onclick = () => $('dm-atlas-picture').click();
-  $('dm-atlas-picture').onchange = async (ev) => {
-    const f = ev.target.files[0], b = $('dm-atlas-begin'); ev.target.value = ''; if (!f) return;
-    tell([]); b.disabled = true;
-    try { begin = true; await addMap(f, cap(mapName(f)), 'world', null); } catch (err) { begin = false; tell([err.message]); } finally { b.disabled = false; }
-  };
+  $('dm-atlas-picture').onchange = (ev) => { const f = ev.target.files[0]; ev.target.value = ''; if (f) beginWith(() => f, cap(mapName(f)), 'world'); };
+  $('dm-atlas-ready').onclick = () => beginWith(readyPicture, READY_MAP.name, READY_MAP.scale, READY_MAP.miles);
   $('dm-atlas-load').onclick = () => $('dm-atlas-file').click();
   $('dm-atlas-file').onchange = async (ev) => {
     const f = ev.target.files[0], b = $('dm-atlas-load');
