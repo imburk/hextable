@@ -402,7 +402,7 @@ class Reading {
       const own = srd.has(m.item), name = own ? m.item : qt(m.item, READER_LIMITS.title);
       // No article before a stuff ("Diamond Dust", "Holy Water"), only before a thing.
       const art = /^(powdered|salt) |(dust|water|incense|ink|oil|powder)$/i.test(m.item.trim()) ? '' : `${aAn(m.item.trim())} `;
-      const worth = typeof m.gp === 'number' && m.gp > 0 ? ` worth ${m.gp < 1 ? `${Math.round(m.gp * 100)} CP` : `${m.gp.toLocaleString('en-US')} GP`} or more` : '';
+      const worth = typeof m.gp === 'number' && m.gp > 0 ? ` worth ${m.gp < 1 ? `${Math.round(m.gp * 100)} CP (${m.gp} GP)` : `${m.gp} GP`} or more` : '';
       if (worth) this.num(Array.isArray(v) ? `material.${i}.gp` : 'material.gp', m.gp, 'GP');
       const note = typeof m.note === 'string' && m.note.trim() ? ` (note: ${qt(m.note, 200)})` : '';
       return `${art}${name}${worth}${m.consumed === true ? ', used up' : ''}${note}`;

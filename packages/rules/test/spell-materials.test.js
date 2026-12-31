@@ -113,9 +113,9 @@ test('the JSON Schema takes one material or a list, and no other key', () => {
 test('the reader says the material in words, and quotes a name that is the author\'s own', () => {
   const words = (e) => readEntry('spell', e, { strict: false }).lines.find((l) => l.startsWith('Material component:'));
   assert.equal(words(CONTENT.spells.revivify), 'Material component: a Diamond worth 300 GP or more, used up.');
-  assert.equal(words(CONTENT.spells.clone), 'Material component: a Diamond worth 1,000 GP or more, used up; and a Sealable Vessel worth 2,000 GP or more (note: "It must be large enough to hold the creature being cloned.").');
+  assert.equal(words(CONTENT.spells.clone), 'Material component: a Diamond worth 1000 GP or more, used up; and a Sealable Vessel worth 2000 GP or more (note: "It must be large enough to hold the creature being cloned.").');
   assert.equal(words(CONTENT.spells['glyph-of-warding']), 'Material component: Powdered Diamond worth 200 GP or more, used up.');
-  assert.equal(words(home({ material: { item: 'Moon Opal', gp: 0.5 } })), 'Material component: a "Moon Opal" worth 50 CP or more.');
+  assert.equal(words(home({ material: { item: 'Moon Opal', gp: 0.5 } })), 'Material component: a "Moon Opal" worth 50 CP (0.5 GP) or more.');
   assert.equal(words(home({})), undefined);
   assert.ok(readEntry('spell', home({ material: [5] }), { strict: false }).problems.some((p) => p.includes('`material`')));
 });

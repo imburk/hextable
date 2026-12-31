@@ -134,7 +134,7 @@ export const spells6 = [
   {
     id: "forbiddance", name: "Forbiddance", source: "SRD 5.2.1",
     level: 6, school: "abjuration", classes: ["cleric"],
-    time: "10 minutes", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Ruby Dust", gp: 1000, note: "Used up only by the last of 30 days of casting on one spot, which makes it last until dispelled." },
+    time: "10 minutes", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Ruby Dust", gp: 1000, note: "Used up only by the last of thirty days of casting on one spot, which makes it last until dispelled." },
     duration: "1 day", concentration: false, ritual: true,
     target: {"self":true},
     effects: [{"manual":"Forbiddance: a ward covers up to 40,000 square feet of floor space up to 30 feet high for 1 day. Creatures cannot teleport into it or use portals to enter, and it is proofed against planar travel by way of the Astral Plane, Ethereal Plane, Feywild, Shadowfell or Plane Shift. The caster picks creature types among Aberrations, Celestials, Elementals, Fey, Fiends and Undead; one of those types entering the area for the first time on a turn or ending its turn there takes 5d10 Radiant or Necrotic damage (the caster's choice), unless it speaks the password as it enters. It cannot overlap another Forbiddance. Casting it daily for 30 days in the same place makes it last until dispelled, consuming the components on the last casting. It can be cast as a Ritual. The DM applies it."}],
