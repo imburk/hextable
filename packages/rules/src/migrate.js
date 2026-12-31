@@ -20,7 +20,7 @@ import { derive, switchUse } from './derive.js';
 import { defaultHands, looseOf } from './weapons.js';
 import { blockCasts, freshLegend } from './engine/sheets.js';
 
-export const VERSION = 44;
+export const VERSION = 43;
 
 export function migrate(state) {
   if (!state || typeof state !== 'object' || !state.entities) return state;
@@ -276,8 +276,8 @@ export function migrate(state) {
       }
     }
   }
-  // Version 44 (#2363): Boon of Fate is run by the game. A character that has the feat and a sheet gets what a new one gets: the feature's reaction and its one use, unspent.
-  if (!(state.version >= 44)) {
+  // Boon of Fate is run by the game (#2363; no version of its own: the saved shape is the same, and this changes nothing twice). A character that has the feat and a sheet gets what a new one gets: the feature's reaction and its one use, unspent.
+  {
     for (const e of Object.values(state.entities)) {
       const f = Array.isArray(e?.feats) ? e.feats.find((x) => isRec(x) && /(^|-)boon-of-fate$/.test(x.id) && x.reaction === undefined) : null;
       if (!f || !isRec(e.sheet)) continue;

@@ -230,7 +230,7 @@ Built: the `rolled` trigger and its vocabulary, Cutting Words at a foe's attack 
 
 ### Build notes: P5, Boon of Fate (#2363)
 
-- **The vocabulary** gains `once: true` on a `rolled` reaction: `derive.js` gives the feature one use (`uses: { max: 1, recharge: 'short', initiative: true }`) and names it as the reaction's `cost`. A rest gives it back as any use; rolling Initiative does (engine/features.js). No new field of a creature; state version 44 gives the reaction to a saved character that has the feat and a sheet.
+- **The vocabulary** gains `once: true` on a `rolled` reaction: `derive.js` gives the feature one use (`uses: { max: 1, recharge: 'short', initiative: true }`) and names it as the reaction's `cost`. A rest gives it back as any use; rolling Initiative does (engine/features.js). No new field of a creature; a saved character that has the feat and a sheet gets the reaction as it loads (no state version of its own: the shape is the same).
 - **Asked** at any creature's attack roll, check or saving throw within 60 feet, its holder's own too, passed or not, secret or not, until the use is spent. The option has the two `modes`, one button each. Nobody is asked about a Critical Hit or a natural 1 on an attack, or about an attack at or by an object.
 - **Hidden.** A roller or target the party does not know of asks nobody about it; the DM alone is told. The twin has a check.
 - **Open:** a Death Saving Throw and Initiative are D20 Tests the game does not ask at; the DM applies the dice. A check or save with no event of its own is not asked about either. The log's line for the dice does not say whether they were added or taken off.

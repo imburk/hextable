@@ -218,7 +218,7 @@ test("Boon of Fate: the derived feature has its one use, and a saved character g
   s.entities.old = makeEntity(made.record, { id: "old", kind: "pc", side: "party", pos: null });
   s.entities.old.sheet = structuredClone(sheet);
   const mine = () => s.entities.old.feats.find((x) => x.id === f.id);
-  delete mine().reaction; delete mine().uses; delete s.entities.old.uses[f.id]; s.version = 43;
+  delete mine().reaction; delete mine().uses; delete s.entities.old.uses[f.id];
   const after = migrate(s);
   assert.deepEqual(after.entities.old.feats.find((x) => x.id === f.id).reaction, f.reaction);
   assert.equal(after.entities.old.uses[f.id], 1); assert.equal(after.version, VERSION);
