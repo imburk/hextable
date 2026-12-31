@@ -1991,6 +1991,26 @@
       ]
     },
     {
+      "id": "hb-rk-reed-raft",
+      "source": "homebrew:rk",
+      "tier": "auto",
+      "checked": false,
+      "name": "Reed Raft",
+      "text": "Bundled reeds lashed flat. Invented for the reader tests.",
+      "kind": "thing",
+      "carries": true,
+      "deck": "large",
+      "floats": true,
+      "states": {
+        "afloat": {
+          "name": "afloat",
+          "blocks": []
+        }
+      },
+      "initial": "afloat",
+      "use": []
+    },
+    {
       "id": "hb-rk-ember-brazier",
       "source": "homebrew:rk",
       "tier": "auto",
