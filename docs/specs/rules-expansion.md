@@ -4622,7 +4622,13 @@ SRD 5.2.1: the spell may be cast on an object that isn't being worn or carried; 
 3. **What is counted** (`carrying.js` `loadOf`): coins (50 a pound), names in `gear`, readied weapons, worn and carried armour, the Shield (put away too), magic items by their base weapon or armour (a Potion of Healing by its gear weight), the Spellbook 3 lb. A weapon dropped or thrown (`loose`) is not carried. A thing both in `gear` and readied or worn is counted once, by the greater count. Names are matched as `gearnames.js` does, and also turned round at the comma, without words in brackets that are not a count, and "Crossbow Bolt" as Bolts; anything else is `unknown` and weighs nothing. Shops do not use these looser spellings.
 4. **Who and how:** a `pc` with a sheet or `gear`, its size and Strength now; in another form nothing. The `carry` hook's `add` is sizes larger (Powerful Build, 1; now tier auto). A character saved before this gains it when next made again from its sheet. `speedOf` applies the load after every other change, to every way of moving; Freedom of Movement does not lift it. `freeSpeedOf` is the Speed without it.
 5. **Told and timed** (`engine/burden.js`, called from `watch` after every action, comparing with the game as the action found it): `burden { id, band, pounds, carry }`, `band` one of `clear`, `half`, `over`, `drag`, sent to players only for a party hero whose record they are sent. In the turn going on the feet left move by what the load changed, once for the turn and once for each Dash; what goes below 0 is owed (`encounter.budget.owed`), so putting weight down and taking it up never gains feet.
-6. **Not built:** spell materials, anything on screen beyond the log line (no toast for the setting and no control), a mount's or cart's load, dragging creatures.
+6. **Not built here:** spell materials, anything on screen beyond the log line (the screen is #2381, below), a mount's or cart's load, dragging creatures.
+
+#### Build notes: the table rules on screen (R12; #2381)
+
+- **The DM** has one control for every declared rule under "Optional rules" in Table rules (`tablecontrols.js` `declaredRules`), built from `CONTENT.tableRules` alone, so a later rule needs no screen work. It is held while beats play and its change is told to every screen, as the other rules.
+- **The sheet** (`carried.js`), only while the rule counts: what is carried of what can be, the words when it slows them, the Speed left, and a list by thing with the unknown names. Nothing for a hero in another form.
+- **The toast** for `burden` goes to the hero's own player, from the event alone, so a reload says nothing again.
 
 #### Build notes: spell materials, the data (#2379)
 
