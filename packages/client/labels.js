@@ -123,3 +123,7 @@ export const floatY = (y, top, k) => (top === null || top === undefined ? y : Ma
 
 // #2108 (KT56 small thing 4): foes spotted together and drawn on one spot wrote the word over itself. `shown`: where the same word is already up ([{ x, y }], screen pixels); is this one on that spot?
 export const onSpot = (shown, p, dx = 70, dy = 40) => shown.some((o) => Math.abs(o.x - p.x) < dx && Math.abs(o.y - p.y) < dy);
+
+// A journey's pace among a creature's lasting effects (#2392; engine/journeys.js `putPace`; a player is sent its name and no spell). The screens leave it out of the turn order and the
+// chips in a fight, and at any time at a Normal pace. It stays in the state, and the rolls read it there.
+export const quietEffect = (S, fx) => !fx.spell && /^Travelling at a (Fast|Normal|Slow) pace$/.test(fx.name) && (!!S.encounter || fx.name === 'Travelling at a Normal pace');

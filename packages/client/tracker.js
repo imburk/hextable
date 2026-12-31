@@ -52,7 +52,7 @@ export function opensTurns({ event, dm = false, solo = false, width = 0, height 
 }
 
 export { leaderIds, labelMarks } from './labels.js';       // #1945: they live in labels.js (pure, no imports) so render-three.js can read them without the tracker
-import { leaderIds } from './labels.js';
+import { leaderIds, quietEffect } from './labels.js';
 export const LEAD_TAG = 'Leads the party';
 
 // What an update changed about the lead, from who led before it (`was`, a Set of ids from `leaderIds`, kept by the caller: a solo table hands the page the one state object each
@@ -273,7 +273,7 @@ export function asideWatch() {
 // The lasting effects a row shows: the ones the creature casts or is under, as { id, name, conc, text, time } (`text`: the tag, with " 3r" or " until 06:00" left; `time`: `timeOffer`, for the DM's row).
 export function effectsOn(S, e, dm = false) {
   const enc = S.encounter;
-  return (S.effects || []).filter((f) => f.source === e.id || (f.parts || []).some((p) => p.target === e.id && !p.ended)).map((f) => {
+  return (S.effects || []).filter((f) => !quietEffect(S, f) && (f.source === e.id || (f.parts || []).some((p) => p.target === e.id && !p.ended))).map((f) => {
     const left = !f.until ? '' : f.until.clock !== undefined ? ` until ${clockText(f.until.clock)}` : enc ? ` ${Math.max(0, f.until.round - enc.round)}r` : '';
     return { id: f.id, name: f.name, conc: !!f.conc, text: `${f.name}${f.conc ? ' (C)' : ''}${left}`, time: dm ? timeOffer(S, f) : null };
   });
