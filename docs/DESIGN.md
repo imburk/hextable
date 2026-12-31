@@ -119,7 +119,7 @@ Content entered today (SRD 5.2.1, from the packs):
 <!-- count:monsters -->329<!-- /count --> monsters,
 <!-- count:items -->82<!-- /count --> magic items,
 <!-- count:feats -->17<!-- /count --> feats,
-<!-- count:objects -->28<!-- /count --> map objects,
+<!-- count:objects -->30<!-- /count --> map objects,
 <!-- count:species -->9<!-- /count --> species; each at an honest tier (`auto`, `assist`,
 `manual`). What the engine hands to the DM instead is listed in DEBT.md.
 
