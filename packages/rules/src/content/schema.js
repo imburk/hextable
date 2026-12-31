@@ -2506,6 +2506,30 @@ function lintArmour(e, say) {
   if (findFunction(e)) say('content is data only');
 }
 
+// ---------- ordinary gear (content/srd52/gear.js) ----------
+// A thing a hero carries that is no weapon, armour or magic item: its weight in pounds and its cost. `bundle`: how many the weight and cost are for.
+// `contents` (a pack): what is in it, `[{ item, count }]`; an `item` is gear, a weapon or armour, and never another pack. Not a homebrew kind.
+export const GEAR_KEYS = ['id', 'name', 'weight', 'cost', 'bundle', 'contents', 'focus', 'pouch', 'source', 'checked'];
+export const FOCUS_KINDS = ['arcane', 'druidic', 'holy'];
+function lintGear(e, say, { gear, things }) {
+  for (const k of Object.keys(e)) if (!GEAR_KEYS.includes(k)) say(`"${k}" is not something gear has (it has ${GEAR_KEYS.join(', ')})`);
+  if (!ID.test(e.id ?? '') || !isText(e.name) || !isText(e.source)) say('needs a kebab-case id, a name and a source');
+  if (typeof e.checked !== 'boolean') say('needs `checked: true` or `checked: false`');
+  if (!(Number.isFinite(e.weight) && e.weight >= 0 && e.weight <= 1000)) say('weight is a number of pounds, 0 or more');
+  if (!/^(\d{1,3}(,\d{3})*) (CP|SP|GP)$/.test(e.cost ?? '')) say('cost is like "5 SP", "25 GP" or "1,500 GP"');
+  if (e.bundle !== undefined && !(isInt(e.bundle) && e.bundle > 1)) say('bundle is a whole number from 2');
+  if (e.focus !== undefined && !FOCUS_KINDS.includes(e.focus)) say(`focus is ${FOCUS_KINDS.join(', ')}`);
+  if (e.pouch !== undefined && e.pouch !== true) say('pouch is true or left out');
+  if (e.contents !== undefined) {
+    if (!(Array.isArray(e.contents) && e.contents.length && e.contents.every((c) => c && typeof c === 'object' && Object.keys(c).join() === 'item,count' && isInt(c.count) && c.count > 0))) say('contents is a list of { item, count }');
+    else for (const c of e.contents) {
+      if (!things.has(c.item)) say(`contents: "${c.item}" is not gear, a weapon or armour`);
+      else if (gear.get(c.item)?.contents !== undefined) say(`contents: "${c.item}" is a pack, and a pack holds no pack`);
+    }
+  }
+  if (findFunction(e)) say('content is data only');
+}
+
 // ---------- classes (content/srd52/classes/*.js) ----------
 // A class is its table and its features, level 1 to 20, with one subclass. A feature says what it
 // does in `text` and, where the vocabulary can say it exactly, in `grants`. Those `derive()` turns
@@ -3986,7 +4010,7 @@ export function lintPack(doc, opts = {}) {
 }
 function lintPackCore(doc, opts) {
   if (opts.strict) { const over = budget(doc, opts.limits); if (over.length) return over; }
-  const { pack, spells = [], monsters = [], summons, pregens = [], conditions = [], objects = [], classes = [], weapons = [], armour = [], feats, items, multiclass, advancement, prices, subclasses, species } = doc;
+  const { pack, spells = [], monsters = [], summons, pregens = [], conditions = [], objects = [], classes = [], weapons = [], armour = [], gear = [], feats, items, multiclass, advancement, prices, subclasses, species } = doc;
   const problems = [];
   const strict = opts.strict || opts.keys ? strictOptions(doc, opts, problems) : null;
   if (strict && problems.length) return problems;               // the document's own shape is wrong: nothing below can be read
@@ -4000,7 +4024,9 @@ function lintPackCore(doc, opts) {
   const speciesCtx = { spell: (id) => (ownSpells.has(id) ? ownSpells.get(id) : opts.strict || !ownSpells.size ? spellLookup(srdRef, pack?.id, ownSpells)(id) : null),
     list: (id) => (ownClasses.has(id) ? true : classTableOf(srdRef) ? Object.hasOwn(classTableOf(srdRef), id) : undefined) };
   const itemCtx = { weapons: new Set(weapons.map((w) => w.id)), armour: new Set(armour.filter((a) => a.category !== 'shield').map((a) => a.id)), spells: spells.length ? new Set(spells.map((x) => x.id)) : null };
-  for (const [kind, list, lint] of [['spells', spells, lintSpell], ['monsters', monsters, lintMonster], ['summons', summons ?? [], lintSummonBlock], ['conditions', conditions, lintCondition], ['objects', objects, lintObject], ['classes', classes, lintClass], ['weapons', weapons, lintWeapon], ['armour', armour, lintArmour], ['feats', feats ?? [], lintFeatDef], ['items', items ?? [], (e, say) => lintItem(e, say, itemCtx)],
+  const gearCtx = { gear: new Map((Array.isArray(gear) ? gear : []).map((g) => [g?.id, g])), things: new Set([...(Array.isArray(gear) ? gear : []), ...weapons, ...armour].map((x) => x?.id)) };
+  const armsIds = new Set([...weapons, ...armour].map((x) => x?.id));
+  for (const [kind, list, lint] of [['gear', gear, (e, say) => { lintGear(e, say, gearCtx); if (armsIds.has(e.id)) say('a weapon or armour has this id'); }], ['spells', spells, lintSpell], ['monsters', monsters, lintMonster], ['summons', summons ?? [], lintSummonBlock], ['conditions', conditions, lintCondition], ['objects', objects, lintObject], ['classes', classes, lintClass], ['weapons', weapons, lintWeapon], ['armour', armour, lintArmour], ['feats', feats ?? [], lintFeatDef], ['items', items ?? [], (e, say) => lintItem(e, say, itemCtx)],
     ['subclasses', subclasses ?? [], (e, say) => lintSubclass(e, say, subclassCtx)], ['species', species ?? [], (e, say) => lintSpecies(e, say, speciesCtx)]]) {
     const seen = new Set();
     for (const e of list) {

@@ -26,6 +26,7 @@ import { pregens } from './srd52/pregens.js';
 import { conditions } from './srd52/conditions.js';
 import { objects } from './srd52/objects.js';
 import { weapons, armour } from './srd52/equipment.js';
+import { gear } from './srd52/gear.js';
 import { barbarian } from './srd52/classes/barbarian.js';
 import { bard } from './srd52/classes/bard.js';
 import { cleric } from './srd52/classes/cleric.js';
@@ -53,11 +54,11 @@ const monsters = [...monstersStarter, ...monstersAC, ...monstersPZ, ...monstersD
 const classes = [barbarian, bard, cleric, druid, fighter, monk, paladin, ranger, rogue, sorcerer, warlock, wizard];
 
 export { TILES };
-export const PACKS = [{ pack, spells, monsters, summons, pregens, conditions, objects, classes, weapons, armour, feats, items, multiclass: multiclassSpellcaster, advancement, prices, species }];
+export const PACKS = [{ pack, spells, monsters, summons, pregens, conditions, objects, classes, weapons, armour, gear, feats, items, multiclass: multiclassSpellcaster, advancement, prices, species }];
 export { legacyMonster };                              // exported for tests
 const byId = (list) => Object.fromEntries(list.map((e) => [e.id, e]));
 export const CONTENT = { spells: byId(spells), monsters: byId(monsters), summons: byId(summons), pregens: byId(pregens), conditions: byId(conditions), objects: byId(objects),
-  classes: byId(classes), weapons: byId(weapons), armour: byId(armour), feats: byId(feats), items: byId([...items, ...spellItems]), multiclass: multiclassSpellcaster, advancement, prices,
+  classes: byId(classes), weapons: byId(weapons), armour: byId(armour), gear: byId(gear), feats: byId(feats), items: byId([...items, ...spellItems]), multiclass: multiclassSpellcaster, advancement, prices,
   // A table's homebrew subclasses, by id (docs/specs/homebrew-subclasses.md, Decision 3). Empty for the SRD, whose subclasses stay inside their
   // classes (`CONTENT.classes[id].subclass`), so nothing the SRD prints, counts or tests changes; the registry adds a table's.
   subclasses: {},
