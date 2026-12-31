@@ -98,7 +98,7 @@ export const spells3 = [
     kinds: ["damage"],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A Large pack of intangible spirit animals fills a space the caster can see within 60 feet for up to 10 minutes of Concentration; it is no creature and blocks nothing. A foe the caster can see makes a Dexterity save when the pack moves within 10 feet of it, or it enters or ends its turn there, once a turn: 3d10 slashing on a failure (1d10 more per slot above 3). The caster has Advantage on Strength saves within 5 feet of it and moves it 30 feet when it moves (moveZone). The DM judges the rest."
+    text: "A Large pack of intangible spirit animals fills a space the caster can see within 60 feet for up to 10 minutes of Concentration; it is no creature and blocks nothing. A foe the caster can see makes a Dexterity save when the pack moves within 10 feet of it, or it enters or ends its turn there, once a turn: 3d10 slashing on a failure (1d10 more per slot above 3). The caster has Advantage on Strength saves within 5 feet of it and moves it 30 feet when it moves (moveZone). The DM runs the save for any non-foe the caster forces it on, and describes the animals' chosen form."
   },
   {
     id: "counterspell", name: "Counterspell", source: "SRD 5.2.1",
@@ -135,7 +135,7 @@ export const spells3 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "Sunlight fills a 60-foot-radius sphere (Bright Light, with Dim Light 60 feet more) for an hour, and ends any Darkness from a spell of level 3 or lower that its area overlaps. The engine lights the sphere and ends such a Darkness where it kept an area; a Darkness that kept none is the DM's to end, cast on a loose map object it goes where the object goes, and the DM judges covering it.",
+    text: "Sunlight fills a 60-foot-radius sphere (Bright Light, with Dim Light 60 feet more) for an hour, and ends any Darkness from a spell of level 3 or lower that its area overlaps. The engine lights the sphere and ends a Darkness it overlaps where that Darkness kept an area; the DM ends a Darkness that kept none, and judges covering a Daylight cast on a loose map object, which goes where the object goes.",
   },
   {
     id: "dispel-magic", name: "Dispel Magic", source: "SRD 5.2.1",
@@ -147,7 +147,7 @@ export const spells3 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "Ends ongoing spells on a creature, object or magical effect in range: every one of level 3 or lower, or no higher than the slot used; for each higher one the caster makes a spellcasting ability check against DC 10 plus its level. The engine does this for a creature, a glyph the party has found, and a place in range with a clear line to it (each lasting spell whose zone or changed ground covers it; heights are not judged). The DM ends any other object, a spell that keeps no area, and magic the engine did not cast.",
+    text: "Ends ongoing spells on a creature, object or magical effect in range: every one of level 3 or lower, or no higher than the slot used; for each higher one the caster makes a spellcasting ability check against DC 10 plus its level. The engine does this for a creature, a glyph the party has found, and a place in range with a clear line to it (each lasting spell whose zone or changed ground covers it; heights are not judged). The DM ends spells on any other object, spells that keep no area, and magic the engine did not cast.",
   },
   {
     id: "fear", name: "Fear", source: "SRD 5.2.1",
@@ -170,7 +170,7 @@ export const spells3 = [
     higher: {"slot": {"damage": "1d6"}},
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A burst of fire: each creature in a 20-foot-radius sphere makes a Dexterity save, taking 8d6 fire damage on a failure or half on a success; damage grows with higher slots. The engine sets alight the objects on the map in the sphere that have a burning state (a torch, a brazier, a campfire), which then shed light. The DM decides which other objects there are flammable and not worn or carried, and sets them burning; an object the party has not found yet is left as it was for the DM.",
+    text: "A burst of fire: each creature in a 20-foot-radius sphere makes a Dexterity save, taking 8d6 fire damage on a failure or half on a success; damage grows with higher slots. The engine sets alight the objects on the map in the sphere that have a burning state (a torch, a brazier, a campfire), which then shed light. The DM decides which other objects in the sphere are flammable and not worn or carried, and sets them burning; an object the party has not found yet is left as it was for the DM.",
   },
   {
     id: "fly", name: "Fly", source: "SRD 5.2.1",
@@ -231,7 +231,7 @@ export const spells3 = [
     effects: [{"save": "wis", "when": ["target.seesSource"], "onFail": [{"condition": "charmed", "ends": {"on": "damaged", "shake": true}}, {"condition": "incapacitated", "whileCond": "charmed"}, {"modifier": {"on": "speed", "op": "set", "value": 0}, "whileCond": "charmed"}]}],
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "A twisting pattern in a 30-foot cube: each creature in it that can see it makes a Wisdom save or is Charmed for up to a minute of Concentration, and while Charmed is Incapacitated with a Speed of 0. The engine reads \"can see the pattern\" as seeing some space of the cube: a creature that cannot makes no save. The Incapacitated and Speed 0 go only with its Charmed and end with it. Damage, or another creature taking an action to shake it out of its stupor (within 5 feet; a shake from farther is the DM's call), ends it for that creature alone.",
+    text: "A twisting pattern in a 30-foot cube: each creature in it that can see it makes a Wisdom save or is Charmed for up to a minute of Concentration, and while Charmed is Incapacitated with a Speed of 0. The engine reads \"can see the pattern\" as seeing some space of the cube: a creature that cannot makes no save. The Incapacitated and Speed 0 go only with its Charmed and end with it. Damage, or another creature taking an action to shake a Charmed creature out of its stupor (within 5 feet; the DM rules on a shake from farther away), ends the spell for that creature alone.",
   },
   {
     id: "lightning-bolt", name: "Lightning Bolt", source: "SRD 5.2.1",
@@ -258,7 +258,7 @@ export const spells3 = [
     kinds: ["control", "utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A 10-foot-radius, 20-foot-tall cylinder on the ground within 10 feet lasts 1 hour (+1 per slot level above 3; costly material, consumed). The caster picks types (Celestial, Elemental, Fey, Fiend, Undead) and may reverse it. A creature of a chosen type cannot willingly walk, fly or climb in, must pass a Charisma save to teleport in, has Disadvantage attacking targets inside, and cannot Charm or Frighten them. Reversed: it cannot leave, and targets outside are the protected ones. Possession and the rest are the DM's."
+    text: "A 10-foot-radius, 20-foot-tall cylinder on the ground within 10 feet lasts 1 hour (+1 per slot level above 3; costly material, consumed). The caster picks types (Celestial, Elemental, Fey, Fiend, Undead) and may reverse it. A creature of a chosen type cannot willingly walk, fly or climb in, must pass a Charisma save to teleport in, has Disadvantage attacking targets inside, and cannot Charm or Frighten them. Reversed: it cannot leave, and targets outside are the protected ones. The DM judges possession of the protected ones, creatures of unknown type, and interplanar travel in or out."
   },
   {
     id: "major-image", name: "Major Image", source: "SRD 5.2.1",
@@ -298,7 +298,7 @@ export const spells3 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "The caster steps into a stone wall for 8 hours: nothing of it can be seen or found, it fills no space and sees nothing outside, and it can cast spells on itself. It leaves by using 5 feet of movement. A Stone Shape cut near it expels it with 6d6 Force damage and Prone; other damage to the stone is the DM's.",
+    text: "The caster steps into a stone wall for 8 hours: nothing of it can be seen or found, it fills no space and sees nothing outside, and it can cast spells on itself. It leaves by using 5 feet of movement. A Stone Shape cut near it expels the caster with 6d6 Force damage and Prone; the DM runs any other damage to the stone.",
   },
   {
     id: "nondetection", name: "Nondetection", source: "SRD 5.2.1",
@@ -321,7 +321,7 @@ export const spells3 = [
     effects: [{"summon": "riding-horse", "over": {"speed": {"walk": 100}}, "bond": {"kind": "steed", "turn": "after", "orders": "free", "at0": "vanish"}}],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A Large horselike steed for an hour: a Riding Horse with Speed 100 feet, acting straight after the caster (the SRD gives no Initiative rule), ridden as the Riding Horse is (a trained mount). Made by the DM's spawn (a cast with no picks) it has the pack's Speed 60, so the DM notes the 100. The DM ends the spell when the steed takes damage, and handles the 13 miles an hour, its fading over a minute and its tack.",
+    text: "A Large horselike steed for an hour: a Riding Horse with Speed 100 feet, acting straight after the caster (the SRD gives no Initiative rule), ridden as the Riding Horse is (a trained mount). A steed made by the DM's spawn (a cast with no picks) has the pack's Speed 60, so the DM gives it Speed 100. The DM ends the spell when the steed takes damage, and handles the 13 miles an hour, its fading over a minute and its tack.",
   },
   {
     id: "plant-growth", name: "Plant Growth", source: "SRD 5.2.1",
@@ -375,7 +375,7 @@ export const spells3 = [
     kinds: ["healing"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A touched creature that died within the last minute returns to life with 1 Hit Point. It cannot restore a creature that died of old age or any missing body parts; the DM judges those, and takes the diamond.",
+    text: "A touched creature that died within the last minute returns to life with 1 Hit Point. The spell cannot restore a creature that died of old age or any missing body parts; the DM judges those, and takes the diamond.",
   },
   {
     id: "sending", name: "Sending", source: "SRD 5.2.1",
@@ -400,7 +400,7 @@ export const spells3 = [
     effects: [{"save": "dex", "onFail": [{"condition": "prone"}, {"endConcentration": true}]}],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "Sleet falls in a 20-foot-radius, 40-foot-tall cylinder for up to a minute of Concentration: the area is Heavily Obscured and its ground Difficult Terrain. A creature entering it for the first time on a turn or starting its turn there makes a Dexterity save or falls Prone and loses Concentration. The engine runs all of that; the DM douses exposed flames in the area.",
+    text: "Sleet falls in a 20-foot-radius, 40-foot-tall cylinder for up to a minute of Concentration: the area is Heavily Obscured and its ground Difficult Terrain. A creature entering it for the first time on a turn or starting its turn there makes a Dexterity save or falls Prone and loses Concentration. The engine runs the obscurement, the Difficult Terrain and the saves; the DM douses exposed flames in the area.",
   },
   {
     id: "slow", name: "Slow", source: "SRD 5.2.1",
@@ -411,7 +411,7 @@ export const spells3 = [
     effects: [{"save": "wis", "onFail": [{"modifier": {"on": "ac", "op": "add", "value": -2}}, {"modifier": {"on": "save.dex", "op": "add", "value": -2}}]}],
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "In a 40-foot cube, up to six creatures make a Wisdom save or are slowed for up to a minute of Concentration: -2 to AC and Dexterity saves. The caster picks up to six creatures in the cube and the engine applies the save and those two penalties. The DM halves Speed, takes away Reactions, limits them to an action or a Bonus Action and one attack, applies the 25 percent chance of a failed somatic spell, and lets them repeat the save at each turn's end.",
+    text: "In a 40-foot cube, up to six creatures make a Wisdom save or are slowed for up to a minute of Concentration: -2 to AC and Dexterity saves. The caster picks up to six creatures in the cube and the engine applies the save and those two penalties. The DM halves a slowed creature's Speed, takes away its Reactions, limits it to an action or a Bonus Action and one attack, applies the 25 percent chance of a failed somatic spell, and lets it repeat the save at the end of each of its turns.",
   },
   {
     id: "speak-with-dead", name: "Speak with Dead", source: "SRD 5.2.1",
@@ -450,7 +450,7 @@ export const spells3 = [
     kinds: ["damage", "control"],
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "Spirits fill a 15-foot emanation that moves with the caster for up to 10 minutes of Concentration. A creature the caster did not spare makes a Wisdom save when it enters the emanation (or the emanation reaches it) and when it ends its turn there, at most once a turn, taking 3d8 damage on a failure or half on a success (radiant for a good or neutral caster, necrotic for an evil one: the caster picks the one that applies); more with higher slots. The engine runs the zone; the DM halves the Speed of those creatures in it.",
+    text: "Spirits fill a 15-foot emanation that moves with the caster for up to 10 minutes of Concentration. A creature the caster did not spare makes a Wisdom save when it enters the emanation (or the emanation reaches it) and when it ends its turn there, at most once a turn, taking 3d8 damage on a failure or half on a success (radiant for a good or neutral caster, necrotic for an evil one: the caster picks the one that applies); more with higher slots. The engine runs the zone; the DM halves the Speed of creatures in the emanation that the caster did not spare.",
   },
   {
     id: "stinking-cloud", name: "Stinking Cloud", source: "SRD 5.2.1",
@@ -464,7 +464,7 @@ export const spells3 = [
     kinds: ["control"],
     roll: "save:con",
     tier: "auto", checked: true,
-    text: "A 20-foot-radius sphere of yellow gas, Heavily Obscured, for up to a minute of Concentration. A creature that starts its turn in it makes a Constitution save or is Poisoned until the end of that turn, and while Poisoned this way it can't take an action or a Bonus Action. The engine ends it when a Gust of Wind's Line overlaps it; the DM ends it for any other strong wind.",
+    text: "A 20-foot-radius sphere of yellow gas, Heavily Obscured, for up to a minute of Concentration. A creature that starts its turn in it makes a Constitution save or is Poisoned until the end of that turn, and while Poisoned this way it can't take an action or a Bonus Action. The engine ends it when a Gust of Wind's Line overlaps it; the DM ends the cloud for any other strong wind.",
   },
   {
     id: "tiny-hut", name: "Tiny Hut", source: "SRD 5.2.1",
@@ -526,7 +526,7 @@ export const spells3 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "Up to ten willing creatures within 30 feet can walk across any liquid surface as if it were solid ground for an hour. The engine lets them cross and stop on the map's water; going under the surface and coming back up each take a Bonus Action in a fight, which the engine spends; a creature that falls in passes through the surface; the DM handles other liquids. A creature standing on water when it ends is in the water at the surface and swims from there. It can be a ritual.",
+    text: "Up to ten willing creatures within 30 feet can walk across any liquid surface as if it were solid ground for an hour. The engine lets the affected creatures cross and stop on the map's water; going under the surface and coming back up each take a Bonus Action in a fight, which the engine spends; a creature that falls in passes through the surface; the DM handles other liquids. A creature standing on water when it ends is in the water at the surface and swims from there. It can be a ritual.",
   },
   {
     id: "wind-wall", name: "Wind Wall", source: "SRD 5.2.1",

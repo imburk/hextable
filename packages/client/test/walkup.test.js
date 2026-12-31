@@ -2,7 +2,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { whyNot, rearmStep, chooseWalk, orderByWalk, keyOrder, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk, newWalkMemo, walkBudgetMs, walkTakeUp, planWalk, lookingWords, byFinger, WALK_TRIES } from '../walkup.js';
+import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { after } from 'node:test';
+// #2355: the module asks the rules which refusals are for something solid between, so it is read beside them, as the page lays them (`./shared`).
+const laid = mkdtempSync(join(tmpdir(), 'walkup-'));
+cpSync(new URL('../../rules/src', import.meta.url), join(laid, 'shared'), { recursive: true });
+cpSync(new URL('..', import.meta.url), laid, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
+after(() => rmSync(laid, { recursive: true, force: true }));
+const { whyNot, rearmStep, chooseWalk, orderByWalk, keyOrder, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk, newWalkMemo, walkBudgetMs, walkTakeUp, planWalk, lookingWords, byFinger, WALK_TRIES } = await import(pathToFileURL(join(laid, 'walkup.js')));
 
 const opt = (q, r, cost, canStop = true) => [`${q},${r},0`, { cost, canStop, h: { q, r, z: 0 } }];
 const never = () => 'There is a wall between Sanator and Animated Flying Sword 2.';
@@ -264,4 +274,19 @@ test('a goblin behind a wall in a forest no walk reaches is honestly "cannot be 
   assert.equal(forest.gaveUp, false, 'a search that finished, not one that ran out');
   assert.equal(grass.ok, true, 'the same map with grass: the walk is offered');
   assert.ok(grass.cost > 0 && grass.cost <= 30);
+});
+
+test('#2355: a shut door named in the refusal is offered a walk as a wall is, in its own words', () => {
+  const why = 'There is a closed wooden door between Sanator and Skeleton 2. It can be opened.';
+  assert.equal(whyNot({ why, feet: 5, reach: 5 }), 'door');
+  assert.equal(walkOfferWords({ foe: 'Skeleton 2', kind: 'door', feet: 5, cost: 10 }), 'Skeleton 2: a shut door is between. Walk 10 ft to reach it');
+  assert.equal(noWalkWords('Skeleton 2', 'door'), 'Skeleton 2 cannot be reached this turn');
+});
+
+test('#2355: one test for something solid between: a cantrip is not armed at a foe behind a shut door, and V goes on', async () => {
+  const { openTap } = await import(pathToFileURL(join(laid, 'armedtap.js'))), { solidBetween } = await import(pathToFileURL(join(laid, 'shared/walls.js')));
+  const door = 'There is a locked iron door between Ana and Skeleton 2.';
+  assert.deepEqual([door, 'There is a wall between Ana and Skeleton 2.', 'Choose a damage type.', ''].map(solidBetween), ['door', 'wall', null, null]);
+  const plan = { weapon: null, cantrip: { id: 'fire-bolt' } };
+  assert.deepEqual(openTap(plan, () => door), { plan: { weapon: null, cantrip: null }, why: door });
 });

@@ -105,6 +105,19 @@ async function solo(browser, url, label, opts) {
         await wait(page, (k) => window.hextable.state.timeline.length > k && window.hextable.state.timeline.some((e, i) => i >= k && e.type === 'check' && e.search), n);
       });
 
+      // #2352: the Follow tile is narrow, and "Following" is the longest word of the row: every verb's label stands whole inside its tile.
+      await run.do('a hero who follows reads "Following, Tap to stop" whole', async () => {
+        const was = await page.evaluate(() => Object.values(window.hextable.state.entities).find((x) => x.name === 'Brenna').id);
+        await page.evaluate((leader) => { const h = window.hextable; h.select('rogue'); return h.act({ type: 'follow', actor: 'rogue', leader }); }, was);
+        await panelTab(page, 'explore');
+        await wait(page, () => /Following/.test(document.querySelector('#ap-explore [data-row="stopFollow"]')?.textContent ?? ''));
+        const cut = await page.$$eval('#ap-explore .ap-verbs .ap-t', (ts) => ts.filter((t) => { const a = t.getBoundingClientRect(), b = t.parentElement.getBoundingClientRect(); return a.left < b.left || a.right > b.right; }).map((t) => t.textContent));
+        if (cut.length) throw new Error(`cut off: ${cut}`);
+        await shot('following');
+        await page.evaluate((id) => { const h = window.hextable; h.act({ type: 'follow', actor: 'rogue', leader: null }); h.select(id); }, was);
+        await closeMenu(page);
+      });
+
       // Decision 6, A friend is down (#1957): the header in the bad colour with a sign, the cleric's healing armed with the friend already chosen, then Stabilise with Medicine (the engine's own `stabilize`, live).
       await run.do('a friend at 0 Hit Points while exploring: the header, Cure Wounds armed on them, Stabilise with Medicine', async () => {
         const was = await state(page, (S) => Object.values(S.entities).find((x) => x.name === 'Brenna')?.id ?? null);       // the hero this pass picked

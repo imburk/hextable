@@ -36,10 +36,13 @@ async function hostedClaim(browser, url) {
           await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'cliff', name: 'Clifftop', starts: [{ q: 0, r: 4 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: ring(7) }], backdrop: bd }) });
         }, BACKDROP);
       });
-      await run.do('the player with no hero takes one: the phone comes in to it from the ordinary tilt', async () => {
+      await run.do('a player with no hero is shown the party from the ordinary tilt, and the hero they take', async () => {
         await join(still, 'Ann');
-        const before = await view(still), id = await take(still), after = await view(still), at = await bodyAt(still, id);
-        if (!(after.pitch > before.pitch + 0.1) || !(after.dist <= before.dist) || !at || at[0] < 60 || at[0] > 330 || at[1] < 200 || at[1] > 640) throw new Error(`before ${JSON.stringify(before)}, after ${JSON.stringify(after)}, the hero at ${at}`);
+        const before = await view(still), party = await still.evaluate(() => Object.values(window.hextable.state.entities).filter((e) => e.side === 'party' && e.pos).map((e) => window.hextable.R.bodyOf(e.id)?.y));       // #2352: not the sea map's low first view, the heroes low in the frame
+        if (!(before.pitch > 0.8) || !party.length || party.some((y) => !(y > 200 && y < 560))) throw new Error(`no hero yet: ${JSON.stringify(before)}, the party at ${party}`);
+        if (process.env.SMOKE_SHOTS) await still.screenshot({ path: `${process.env.SMOKE_SHOTS}/phone-nohero.png` });
+        const id = await take(still), after = await view(still), at = await bodyAt(still, id);
+        if (!(after.pitch > 0.8) || !(after.dist <= before.dist) || !at || at[0] < 60 || at[0] > 330 || at[1] < 200 || at[1] > 640) throw new Error(`after ${JSON.stringify(after)}, the hero at ${at}`);
         if (process.env.SMOKE_SHOTS) await still.screenshot({ path: `${process.env.SMOKE_SHOTS}/phone-claim.png` });
       });
       await run.do('a player who moved the view keeps their tilt when they take a hero', async () => {

@@ -17,7 +17,7 @@ import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView, outOfView, nextTake, fightLookIds } from './nexttarget.js';       // #1765, #1823; #2084; #2249
 import { floatDelay } from './labels.js';       // #2084: numbers over one creature spaced out
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords, dmTurnWords, dmStrikeWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137, #2249
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, foeHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords, dmTurnWords, dmStrikeWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137, #2249
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit, meleeInstead, openTap, firstHeroes, memoFor, askStamp, askStands, strikeWords, strikeAsked, strikePress } from './armedtap.js';       // #1897
@@ -35,7 +35,7 @@ import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing,
 import { leapState } from './leapui.js';
 import { usesFor, moveOptions, acShown, knownCover, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, clockText, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply, controllerOf, rollMode as attackRollMode, ACTION_TYPES } from './shared/engine.js';
 import { shelterWords, walledOff } from './walledoff.js';
-import { actionProfile, featureProfile, rangeAt, targetCount } from './shared/effects.js';
+import { actionProfile, featureProfile, rangeAt, targetCount, spellRoll } from './shared/effects.js';
 import { armed as imbued, baked, fitting, isWeapon, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
 import { gap, under, hasColumn, footprint, regionAt, landing } from './shared/space.js';
@@ -596,7 +596,8 @@ function tapFoe(e, tapped, pointer, asked, button = false) {
     const touch = (pointer === 'touch' || pointer === 'pen') && !S.pending && !S.prompt, k = `foe:${tapped.id}`;       // while a question waits nothing is asked: the table answers that the question comes first
     if (touch) {
       if (!(asked && asked.id === e.id && asked.k === k && asked.a === a && askStands(asked, S))) {       // #2109: no clock: it stands until something it was about changes, or a tap elsewhere
-        const say = `${e.attacks.find((x) => x.id === a)?.name ?? 'Attack'} at ${name(tapped.id)}: tap again to attack`;
+        const note = coverOnly(e, [tapped.id], 'attack').get(tapped.id);       // #2355: what the roll is up against is said before the tap that rolls
+        const say = `${e.attacks.find((x) => x.id === a)?.name ?? 'Attack'} at ${name(tapped.id)}${note ? ` (${note})` : ''}: tap again to attack`;
         moveAsk = { id: e.id, k, a, foe: tapped.id, stamp: askStamp(S, e.id, tapped.id), at: Date.now(), say, button }; refresh(); return toast(say, true, 4500);
       }
       liftAsk(); queueMicrotask(refresh);       // #2339: answered: the bar stops asking, whatever the table says
@@ -966,7 +967,7 @@ function coverHint(e, ids, spellId) {
   // The DM holds every creature, hidden ones too: ask what the engine will roll with (`knownCover`, #1465); a player's state holds only what the player is sent, so `coverOf` agrees with the roll already.
   for (const id of ids) {
     const t = S.entities[id], k = isDM() ? knownCover(S, e, t, all, e) : { cover: coverOf(S, e, t, all), lost: null };
-    const c = [COVER_NAME[k.cover], ...(light.get(id) ?? [])].filter(Boolean).join(', ');
+    const cv = COVER_NAME[k.cover], c = [cv ? coverWhy(cv, inTheWay(S, e, t)) : '', ...(light.get(id) ?? [])].filter(Boolean).join(', ');       // #2355: the cover says what makes it, as a weapon's line does
     if (c) tags.push(`${name(id)}: ${c}`);
     else if (k.lost) tags.push(`${name(id)}: no cover (${COVER_NAME[coverOf(S, e, t, all)].replace(' cover', '')} from a hidden creature: not counted)`);
   }
@@ -977,11 +978,11 @@ const COVER_NAME = { half: 'half cover', threeQuarters: 'three-quarters cover' }
 const shortCard = () => typeof matchMedia === 'function' && matchMedia('(max-width: 480px), (max-height: 500px) and (pointer: coarse)').matches;
 const coverButton = () => $('hint-cover') ?? (() => { const el = Object.assign(document.createElement('button'), { type: 'button', id: 'hint-cover', hidden: true }); el.onclick = () => { mode.coverOpen = !mode.coverOpen; refresh(); }; $('aim-note').before(el); return el; })();
 // #1966: what light and sight do to the roll against each of these targets, in the engine's own words (aimlight.js); a player is told only from the state they were sent.
-const sightOf = (e, ids, spellId) => (mode.kind === 'attack' || spellId ? aimLight(S, e, ids, { kind: spellId ? 'spell' : 'attack', sp: spellId ? SPELLS[spellId] : null, dm: isDM() }) : new Map());
+const sightOf = (e, ids, spellId, kind = mode.kind) => (kind === 'attack' || spellId ? aimLight(S, e, ids, { kind: spellId ? 'spell' : 'attack', sp: spellId ? SPELLS[spellId] : null, dm: isDM() }) : new Map());
 // #1750: the cover each of these targets stands behind, as words, for the ones that have any (the aim line names a foe with its cover beside it).
-function coverOnly(e, ids) {
+function coverOnly(e, ids, kind = mode.kind) {
   ids = inTheFight(S, ids);
-  const all = Object.values(S.entities), out = new Map(), light = sightOf(e, ids, mode.kind === 'spell' ? mode.id : null);
+  const all = Object.values(S.entities), out = new Map(), light = sightOf(e, ids, kind === 'spell' ? mode.id : null, kind);
   for (const id of ids) {
     const t = S.entities[id], cv = COVER_NAME[(isDM() ? knownCover(S, e, t, all, e) : { cover: coverOf(S, e, t, all) }).cover];
     const c = [cv ? coverWhy(cv, inTheWay(S, e, t)) : '', ...(light.get(id) ?? [])].filter(Boolean).join(', ');       // #2084 (#2029 item 1): the cover says what makes it (a window, a closed door)
@@ -1172,7 +1173,7 @@ function words(ev) {
       const how = `${ev.actor === null ? `The ${ev.name.toLowerCase()}` : n(ev.actor)} ${ev.opportunity ? 'makes an Opportunity Attack on' : 'attacks'} ${ev.wall ? wallTarget(ev) : n(ev.target)}${behind(ev.cover)}${ev.actor === null ? '' : ` with ${ev.name}`}`;
       const result = ev.wall ? wallResult(ev) : ev.crit ? 'Critical hit!' : ev.hit ? 'Hit.' : typeof ev.ward === 'string' && ev.ward ? `Miss: ${ev.ward} turned it.` : 'Miss.';       // #1910: `ward` is the reaction that raised the Armor Class above a roll that had hit (the engine sets it, the view sends it with that reaction)       // #981: an attack at a wall has no `target`
       // A monster's roll stays behind the DM's screen: players get the outcome only.
-      if (!ev.rolls) return [`${how}${ev.mode === 'adv' ? ' with Advantage' : ev.mode === 'dis' ? ' with Disadvantage' : ''}. ${result}`];
+      if (!ev.rolls) return [`${how}${foeHow(ev)}. ${result}`];       // #2355
       const dice = ev.rolls.length > 1 ? `${ev.rolls.join(' / ')} with ${ev.mode === 'adv' ? 'Advantage' : 'Disadvantage'} (${ev.why.join(', ')})` : `${ev.nat}`;
       return [`${how}: ${dice} → ${ev.total}${ev.ac === undefined ? '' : ` vs AC ${ev.ac}`}. ${result}`];
     }
@@ -1343,9 +1344,8 @@ function lookWhenDrawn(id, tries = 40) {
 }
 // #2339: the first look at a map takes in the viewer's own heroes, else the party. A phone's far first view of a place comes in to them; the tilt and turn stay. false: no figure yet.
 function firstLook(st) {
-  const ids = firstHeroes(Object.values(st?.entities ?? {}), { own: !isDM() && !T.solo ? mine : null, first: selId });
-  const own = !isDM() && !T.solo && !!ids.length && st.entities[ids[0]].kind === 'pc' && mine(st.entities[ids[0]]);       // #2344: a player's own hero is looked at from the ordinary tilt
-  if (!ids.length || !R.focus(ids[0], true, own ? 'hero' : 'first')) return false;
+  const player = !isDM() && !T.solo, ids = firstHeroes(Object.values(st?.entities ?? {}), { own: player ? mine : null, first: selId });
+  if (!ids.length || !R.focus(ids[0], true, player ? 'hero' : 'first')) return false;       // #2344, #2352: a player's own hero, or the party while they have none, is looked at from the ordinary tilt
   if (ids.length > 1) R.frame(ids, clearMap(), { snap: true });
   return true;
 }
@@ -2639,7 +2639,8 @@ function refresh() {
           if (picked.length || (hl.allies || hl.targets).length) multi = { most, n: picked.length };
           if (imbueOf(sp) && mode.holder) { hint = `${sp.name} on ${name(mode.holder)}: choose the weapon, then tap the die`; go = true; }
           else if (picked.length) {
-            const who = (x) => name(x) + (sp.harmful && S.entities[x] && !hostile(S.entities[x], e) ? ' (a friend)' : '');
+            const told = spellRoll(sp.def) === 'attack' ? coverOnly(e, picked.filter((x) => S.entities[x]?.pos)) : new Map();       // #2355: cover and dark are said before the die, not only in the log after it
+            const who = (x) => name(x) + (sp.harmful && S.entities[x] && !hostile(S.entities[x], e) ? ' (a friend)' : '') + (told.get(x) ? ` (${told.get(x)})` : '');
             hint = sp.repeat && most > 1 ? `${sp.name}: ${dartWords(picked, most, who)}, then tap the die` : `${sp.name}: ${picked.map(who).join(', ')}. ${most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;       // #2139: the darts not tapped are said before the die
           }
           else hint = (hl.allies || hl.targets).length ? ((cover) => {       // #2290

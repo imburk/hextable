@@ -211,7 +211,7 @@ function shakeAwake(s, a, ctx, ev) {
   up(e) || fail(`${e.name} is down.`);
   able(e);
   t.dead && fail(`${t.name} is dead.`);
-  walled(s, e, t);
+  walled(s, e, t, ctx);
   apart(s, e, t) * FT <= 5 || fail(`${t.name} is out of reach: shaking a creature awake is done within 5 feet.`);
   shakeParts(s, t.id).length || fail(`Nothing on ${t.name} ends when it is shaken. What the engine does not keep (a sleep the DM laid by hand) the DM ends.`);
   const fighting = !!s.encounter && inFight(s, e.id);
@@ -356,7 +356,7 @@ export const handlers = {
     // reach; and with `cure`, conditions to remove from it at the pool's cost each (`a.cure`, a list).
     let poolTarget = null, amount = 0, cures = [];
     if (act.pool) {
-      poolTarget = poolAim(s, e, act, ent(s, a.target ?? e.id));      // not dead, in reach, no wall between (world.js; `targetsFor` asks the same)
+      poolTarget = poolAim(s, e, act, ent(s, a.target ?? e.id), ctx);      // not dead, in reach, no wall between (world.js; `targetsFor` asks the same)
       if (a.cure !== undefined) {
         (Array.isArray(a.cure) && a.cure.length && new Set(a.cure).size === a.cure.length) || fail(`Name the conditions ${f.name} removes.`);
         for (const c of a.cure) {
@@ -656,7 +656,7 @@ export const handlers = {
     if (t.dead) fail(`${t.name} is dead.`);
     if (t.hp > 0) fail(`${t.name} is not at 0 Hit Points.`);
     if (!dying(t)) fail(`${t.name} is Stable already.`);
-    walled(s, e, t);
+    walled(s, e, t, ctx);
     apart(s, e, t) * FT <= 5 || fail(`${t.name} is out of reach: stabilizing is done within 5 feet.`);
     if (s.encounter && inFight(s, e.id)) { need(s, e, 'action'); s.encounter.budget.action--; }
     const r = abilityCheck(s, e, { skill: 'medicine' }, false, [], [], { ev, dc: 10 }), success = r.total >= 10;
@@ -965,7 +965,7 @@ function useLabel(def, u, x) {
 }
 
 // Checks one use of an item, changing nothing. Returns what using it takes, or refuses.
-function planItem(s, e, a) {
+function planItem(s, e, a, ctx = null) {
   e.sheet || fail(`${e.name} was typed in by hand, so holds pack items by name only. Build a sheet for them first.`);
   a.object === undefined || fail('Use an object or an item, not both. To name the object a spell from an item is cast on, say cast: { object }.');
   const x = typeof a.item === 'string' && Array.isArray(e.sheet.items) ? e.sheet.items.find((y) => y?.id === a.item) : null;
@@ -1028,7 +1028,7 @@ function planItem(s, e, a) {
     target = ent(s, a.target);
     !target.dead || fail(`${target.name} is dead.`);
     apart(s, e, target) * FT <= POTION_REACH || fail(`${target.name} is out of reach.`);
-    walled(s, e, target);
+    walled(s, e, target, ctx);
   }
   // In a fight: on its own turn, for the time it takes. An action use is a Magic action, which the extra
   // action from Action Surge can't be (as for casting a spell).
@@ -1064,7 +1064,7 @@ export function itemUsesFor(s, e) {
 
 function useItem(s, a, ctx, ev) {
   const e0 = ent(s, a.actor); control(s, e0, ctx);
-  const p = planItem(s, e0, a), { def, u, name, label, spell } = p;
+  const p = planItem(s, e0, a, ctx), { def, u, name, label, spell } = p;
   if (spell) return itemSpell(s, a, ctx, ev, p);
   // A consumed item that gives its holder something (none in the pack does today) is taken off the sheet by
   // making the character again, checked before anything is spent; any other is simply taken off.

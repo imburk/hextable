@@ -44,22 +44,17 @@ export function initSendOff({ getT, getState, leave, toast, twoTap }) {
   document.body.append(box);
   // What this window shows: null, 'ask', 'player' (the server's last `takeResult`) or 'dm' (one row of `lobby.takes`).
   let view = null, last = null, until = 0, kept = '', saved = false, dmUser = null, dmSeen = '', timer = null, closed = false;
-  // A player with more than one hero (the table rule `moreHeroes`; #2342) is asked about each before the seat goes: `several` once two were seen (until one is left,
-  // in the place in play), `passed` those they said leave without a file, `taking` the one whose file was asked for, `chained` a question come to from another.
-  let several = false, passed = new Set(), taking = null, drawn = 0, chained = false;
-  // Every hero of this player, those in a place of the world that is not in play too (`away`).
+  // A player with more than one hero (the table rule `moreHeroes`; #2342) is asked about each before the seat goes: `passed` those they said leave without a file,
+  // `taking` the one whose file was asked for, `chained` a question come to from another.
+  let passed = new Set(), taking = null, drawn = 0, chained = false;
+  // Every hero of this player: those in a place of the world that is not in play too (`away`), which the server offers and takes home as any other (#2353).
   const owned = () => {
     const S = getState(), me = getT()?.you?.userId;
-    const all = [...Object.values(S?.entities ?? {}), ...Object.values(S?.away ?? {}).map((a) => a.record)].filter((e) => e?.kind === 'pc' && e.sheet && e.owner === me);
-    if (all.length > 1) several = true;
-    else if (all.length && Object.values(S?.entities ?? {}).includes(all[0])) several = false;
-    return all;
+    return [...Object.values(S?.entities ?? {}), ...Object.values(S?.away ?? {}).map((a) => a.record)].filter((e) => e?.kind === 'pc' && e.sheet && e.owner === me);
   };
-  // With one hero it is the one in the place in play, as it always was.
-  const heroes = () => { const all = owned(), here = Object.values(getState()?.entities ?? {}); return several ? all : all.filter((e) => here.includes(e)); };
   // The heroes still to be asked about. After a file was made, every other one is, wherever it is.
   const unasked = () => owned().filter((e) => e.id !== taking && !passed.has(e.id));
-  const can = () => { const T = getT(); return !!T && !T.solo && T.you?.role === 'player' && heroes().length > 0; };
+  const can = () => { const T = getT(); return !!T && !T.solo && T.you?.role === 'player' && owned().length > 0; };
 
   function close() { view = null; box.hidden = true; clearInterval(timer); timer = null; }
   function show(title, ...kids) {
@@ -84,7 +79,7 @@ export function initSendOff({ getT, getState, leave, toast, twoTap }) {
     if (last?.status === 'taken' && (!can() || !held())) { drawPlayer(); return true; }
     if (!can()) return false;
     passed = new Set(); taking = null;
-    const all = heroes();
+    const all = owned();
     offer(all.find((e) => e.id === id) ?? all[0]);
     return true;
   }
@@ -232,7 +227,7 @@ export function initSendOff({ getT, getState, leave, toast, twoTap }) {
   }
   const waitItems = () => (getT()?.lobby?.takes ?? []).filter((t) => !t.answered).map((t) => ({ text: `${who(t)}: choose what leaves`, short: who(t), label: 'Choose', act: `takehome:${t.userId}`,
     left: t.userId, note: UNDO_WORDS, also: { label: 'Let them take it', act: `takeas:${t.userId}` } }));
-  const reset = () => { close(); last = null; told.clear(); closed = false; ends.clear(); stopClock(); several = false; passed = new Set(); taking = null; chained = false; };
+  const reset = () => { close(); last = null; told.clear(); closed = false; ends.clear(); stopClock(); passed = new Set(); taking = null; chained = false; };
 
   box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); stay(); } });
   return { ask, result, rows, lobby, openDM, waitItems, letTake, tick, reset, can };

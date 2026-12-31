@@ -11,7 +11,7 @@ import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlap
 import { canSee, hiddenFrom, inSight, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
-import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
+import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up, wallWords } from './shared.js';
 import { aloft, carry, carryPlan, sentAt, sentFor, sentLanding, sentMap, offSent, standsSent, leftOutText, edgeSpot, lowFloorNote, seenBody, objectName, standingOn, targetable, armourRefusal, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, objectActor, layLine, lineGuarded, lineWay, lookAround, objectShown, isPile, panelCells, panelCuts, shellRefusal, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment, WALL_KINDS } from '../walls.js';
 import { lintMap, MAP_LIMITS, trench } from '../map.js';
@@ -723,7 +723,7 @@ function corpsesFor(s, e, sp, step, p, slot, range, ctx) {
     }
     const d = apart(s, e, t);
     d * FT <= range || fail(`${nm(t)} is ${ft(d)} away. ${sp.name} reaches ${range} ft.`);
-    unblocked(s, e, t) || fail(`There is a wall between ${e.name} and ${nm(t)}.`);
+    unblocked(s, e, t) || fail(wallWords(s, e, t, nm(t), ctx));
   }
   const raise = isCorpse(list[0]);
   list.every((t) => isCorpse(t) === raise) || fail(`${sp.name} either animates corpses or keeps ${e.name}'s own creatures under control, not both in one casting.`);
@@ -1256,6 +1256,13 @@ export const handlers = {
   again(s, a, ctx, ev) { againSpell(s, a, ctx, ev); },
 };
 
+// #2355: the creatures the spell itself caught, for the DM's card: those it was aimed at or took in that failed one of its own saves (`by` the caster). Not a ward's save the caster made to get the spell
+// off at all (Sanctuary: `against` it), a save something else called for in the same cast, or a Concentration save (an event of its own).
+export const failedTheSpell = (events, e, targets) => {
+  const aimed = new Set(targets.map((t) => t.id));
+  return [...new Set(events.filter((x) => x.type === 'save' && x.success === false && x.by === e.id && x.against === undefined && aimed.has(x.id)).map((x) => x.id))];
+};
+
 // A spell's second later action (`again.other`, #1119): the same kind of record as the first, with the spell's time. Kept so `laterOf` (effects.js), which remembers a record by the object it was made from, finds it again.
 const OTHER = new WeakMap();
 const otherOf = (g) => { if (!OTHER.has(g.other)) OTHER.set(g.other, { time: g.time, ...g.other }); return OTHER.get(g.other); };
@@ -1316,7 +1323,7 @@ function againSpell(s, a, ctx, ev) {
       // neither refused (a refusal would differ from the known case) nor checked for range or sight (where it stands is not told), nor revealed. Only the DM is told.
       const hushed = ids.filter((id) => unknown(s, s.entities[id]));
       const known = ids.filter((id) => !hushed.includes(id));
-      targets = known.length ? creatures(s, e, sp.name, { range, harmful: sp.harmful, repeat: sp.repeat, within: sp.within, most, spell: true, dead: sp.dead === true }, { targets: known }) : [];
+      targets = known.length ? creatures(s, e, sp.name, { range, harmful: sp.harmful, repeat: sp.repeat, within: sp.within, most, spell: true, dead: sp.dead === true, ctx }, { targets: known }) : [];
       for (const id of hushed) { unseen.push(s.entities[id]); targets.push(s.entities[id]); }
       if (ctx.role !== 'dm') skipped = aimedIds.length - ids.length;
     }
@@ -1342,7 +1349,7 @@ function againSpell(s, a, ctx, ev) {
     if (globes.length) { targets = targets.filter((x) => !globed(x)); hexes = hexes.filter((h) => !globes.some((g) => g.terrain.hexes.includes(col(h)))); }
     if (sp.area.choose) targets = chosen(e, sp.name, targets, a.targets, most);
   } else if (sp.aim === 'creature') {
-    targets = creatures(s, e, sp.name, { range, harmful: sp.harmful, repeat: sp.repeat, within: sp.within, most, spell: true, dead: sp.dead === true }, a);
+    targets = creatures(s, e, sp.name, { range, harmful: sp.harmful, repeat: sp.repeat, within: sp.within, most, spell: true, dead: sp.dead === true, ctx }, a);
     if (globes.length) targets = targets.filter((x) => !globed(x));
   } else if (sp.aim === 'self') targets = [e];
   else fail(`${sp.name} can't be done again at a new aim.`);
@@ -1428,7 +1435,7 @@ function againMoves(s, a, ctx, ev, e, fx, sp, again) {
   } else (old && !unknown(s, old) && !up(old)) || fail(still);
   const time = again.time, range = typeof sp.range === 'number' ? rangeAt(sp.def, e.level) : sp.range, slot = fx.level ?? sp.level;
   const globes = globesOf(s).filter((g) => Math.max(slot, sp.level) <= g.level - 1 && !inGlobe(s, g, e));
-  let [t] = creatures(s, e, sp.name, { range, harmful: sp.harmful, repeat: sp.repeat, within: sp.within, most: 1, spell: true, dead: false }, a);
+  let [t] = creatures(s, e, sp.name, { range, harmful: sp.harmful, repeat: sp.repeat, within: sp.within, most: 1, spell: true, dead: false, ctx }, a);
   t || fail(`Name the creature ${sp.name} moves to.`);
   t.id === oldId && fail(`${sp.name} moves to a new creature.`);
   globes.some((g) => inGlobe(s, g, t)) && fail(`${sp.name} can't be put on ${t.name}.`);
@@ -1956,7 +1963,7 @@ function castSpell(s, a, ctx, ev, item) {
       a.hex === undefined || fail(`${sp.name} is aimed at a creature or an object, not a place.`);
       object = aimObject(s, e, sp.name, range, a.object, ctx, sp.orObject === 'disintegrate' ? 'disintegrate' : 'glyph');
     } else if (sp.aim === 'creature') {
-      targets = creatures(s, toucher ?? e, sp.name, { range, harmful: sp.harmful, repeat: sp.repeat, within: sp.within, most, spell: true, dead: sp.dead === true }, a);
+      targets = creatures(s, toucher ?? e, sp.name, { range, harmful: sp.harmful, repeat: sp.repeat, within: sp.within, most, spell: true, dead: sp.dead === true, ctx }, a);
       // A spell that needs a target wearing no armour (Mage Armor, #1564): a built character the engine knows to wear armour is refused here, before anything is spent (world.js `armourRefusal`).
       if (sp.noArmour) for (const t of targets) { const why = armourRefusal(t, sp.name, ctx.role !== 'dm'); if (why) fail(why); }
       // Prayer of Healing (`rest` on a step, #2295): a party creature it has worked on since its last Long Rest is refused here, before the slot and the ten minutes are spent. Any other is told apart only by the step, so a refusal says nothing of it.
@@ -2295,7 +2302,9 @@ function castSpell(s, a, ctx, ev, item) {
     // Magic Circle by a caster the party does not know of: a refusal or a stop at its edge would tell the players something is there, so it holds no creature of the party (a shell's rule, `shellSeen`); the DM judges it.
     if (zoneDef?.ward && fx?.zone && !shellSeen(s, e)) note(`${sp.name}: the caster is hiding, so the engine does not bar the party's creatures from it (a refusal would tell the players something is there). It holds creatures the DM plays; the DM keeps the party's creatures of the chosen types out${zoneDef.ward === 'bar' ? '' : ' (or in, if reversed)'}.`);
     const toldAlready = ev.slice(before).some((x) => x.type === 'manual' && !x.partial);
-    if (sp.def.tier !== 'auto' && !toldAlready && !allLost && !far) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: sp.def.text, partial: true, standing: sp.def.tier, spell: sp.id });
+    // #2355: who failed this cast's save is named on the DM's card for what is left to do (the event is partial: players are never sent it).
+    const unsaved = failedTheSpell(ev.slice(before), e, targets);
+    if (sp.def.tier !== 'auto' && !toldAlready && !allLost && !far) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: sp.def.text, partial: true, standing: sp.def.tier, spell: sp.id, ...(unsaved.length ? { caught: unsaved } : {}) });
     if (unscaled && !open) note(`Cast ${item ? `at level ${slot}` : `with a level ${slot} slot`}. The engine could not add ${unscaled}; the DM does.`);
     if (fx?.bound) settle(s, ev, fx, targets);
     else if (fx && fx.until === null) note(`${sp.name} lasts ${durationAt(sp.def, slot)}. The engine cannot time that; the DM ends it.`);

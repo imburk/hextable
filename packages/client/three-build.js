@@ -888,6 +888,92 @@ export function occluders({ eye, targets, blocks = [], walls = [], r = 0.9 }) {
   }
   return { cols, walls: wl };
 }
+// #2351: the see-through opening. Where something solid of the map hides the selected hero, what is nearer the eye than he is, inside a cone round the line to him (its point at the eye, `r` wide at him, so
+// it is one size on the screen at any distance from the eye), and above his feet, is not drawn, and a tap goes through it. The steps up from where he stands stay (they are what is tapped next), but for a
+// small window (`window`, the same cone, narrower) where one of them hides him: looking down a stair, the steps above cover the hero on it. The outer `band` of the rim is dithered in the drawing and counts
+// as opened for a tap. One rule for both: `openedAt` here, and the same words for the shader (`OPEN_GLSL`).
+// All in drawing units. `o` = { eye: [x,y,z], to: [x,y,z] (the hero's chest), r, foot (the height of his feet), steps: [{ x, y, z }] (the middle and the top of each step cell, `openSteps`) }.
+export const OPEN = { r: 2.5, window: 0.8, band: 0.18, near: 0.3, lift: 0.1, step: 1.02, steps: 8, chest: 0.9, reach: 6 };
+export function openedAt(o, x, y, z) {
+  if (!(o?.r > 0) || y <= o.foot + OPEN.lift) return false;                     // never the ground at or below his feet
+  const [ex, ey, ez] = o.eye, dx = o.to[0] - ex, dy = o.to[1] - ey, dz = o.to[2] - ez, len = Math.hypot(dx, dy, dz);
+  const fx = x - ex, fy = y - ey, fz = z - ez, s = (fx * dx + fy * dy + fz * dz) / len;
+  const off = fx * fx + fy * fy + fz * fz - s * s;                              // how far from the line, squared
+  const k = s / len;                                                            // the share of the way to him: the cone's width here
+  if (!(s > 0 && s < len - OPEN.near) || off >= (o.r * k) ** 2) return false;   // nothing as far as he is, nothing outside the cone
+  const w = Math.min(OPEN.window, o.r) * k;
+  return off < w * w || !o.steps?.some((t) => y <= t.y + OPEN.lift && (x - t.x) ** 2 + (z - t.z) ** 2 <= OPEN.step * OPEN.step);
+}
+const glsl = (n) => (Number.isInteger(n) ? `${n}.0` : `${n}`);
+export const OPEN_GLSL = `
+uniform vec4 uOpenTo, uOpenEye; uniform vec3 uOpenStep[${OPEN.steps}];
+bool opened(vec3 p) {
+  if (!(uOpenTo.w > 0.0) || p.y <= uOpenEye.w + ${glsl(OPEN.lift)}) return false;
+  vec3 d = uOpenTo.xyz - uOpenEye.xyz; float len = length(d); vec3 f = p - uOpenEye.xyz; float s = dot(f, d) / len;
+  float off = dot(f, f) - s * s, k = s / len, R = uOpenTo.w * k, w = min(${glsl(OPEN.window)}, uOpenTo.w) * k;
+  if (!(s > 0.0 && s < len - ${glsl(OPEN.near)}) || off >= R * R) return false;
+  if (off < w * w) return true;
+  for (int i = 0; i < ${OPEN.steps}; i++) { vec3 t = uOpenStep[i]; vec2 h = p.xz - t.xz; if (p.y <= t.y + ${glsl(OPEN.lift)} && dot(h, h) <= ${glsl(OPEN.step * OPEN.step)}) return false; }
+  float rim = (sqrt(max(off, 0.0)) / R - ${glsl(1 - OPEN.band)}) / ${glsl(OPEN.band)};       // the rim, thinned out by a dither
+  return rim <= 0.0 || fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > rim;
+}`;
+// The hero's own cell and the steps up from it (stair tiles, each at most 5 ft above the one before), the nearest first: what the opening leaves drawn above his feet, but for its window.
+export function openSteps(map, pos) {
+  if (!map || !pos) return [];
+  const G = gridOf(map), out = [], seen = new Set();
+  const add = (h, sf) => { const w = G.toWorld(h); out.push({ x: w.x, y: surfY(sf.z, sf.tile), z: w.z }); };
+  const own = surfaces(map, pos).filter((s) => s.z <= (pos.z ?? 0)).pop();
+  if (own) add(pos, own);
+  let front = [{ q: pos.q, r: pos.r, z: pos.z ?? 0 }];
+  for (let d = 0; d < OPEN.reach && front.length && out.length < OPEN.steps; d++) {
+    const next = [];
+    for (const c of front) for (const n of G.neighbors(c)) for (const sf of surfaces(map, n)) {
+      const k = `${sf.level.id}:${cellCol(n)}`;
+      if (out.length >= OPEN.steps || seen.has(k) || !sf.tile.h || !(sf.z > c.z && sf.z - c.z <= 5)) continue;
+      seen.add(k); add(n, sf); next.push({ q: n.q, r: n.r, z: sf.z });
+    }
+    front = next;
+  }
+  return out;
+}
+// The first triangle of `arr` a ray meets from its front (as Three.js draws a FrontSide material) that `keep(t)` accepts: how far along, else null. `n` vertices, `stride` floats apart.
+function firstKept(eye, dir, arr, n, stride, far, keep) {
+  const [ox, oy, oz] = eye, [dx, dy, dz] = dir;
+  let best = null;
+  for (let v = 0; v + 2 < n; v += 3) {
+    const i = v * stride, ax = arr[i], ay = arr[i + 1], az = arr[i + 2];
+    const e1x = arr[i + stride] - ax, e1y = arr[i + stride + 1] - ay, e1z = arr[i + stride + 2] - az, e2x = arr[i + 2 * stride] - ax, e2y = arr[i + 2 * stride + 1] - ay, e2z = arr[i + 2 * stride + 2] - az;
+    const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x, det = e1x * px + e1y * py + e1z * pz;
+    if (!(det > 1e-12)) continue;                    // behind it, or edge-on: not drawn
+    const tx = ox - ax, ty = oy - ay, tz = oz - az, u = (tx * px + ty * py + tz * pz) / det;
+    if (u < 0 || u > 1) continue;
+    const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x, w = (dx * qx + dy * qy + dz * qz) / det;
+    if (w < 0 || u + w > 1) continue;
+    const t = (e2x * qx + e2y * qy + e2z * qz) / det;
+    if (t > 0 && t < far && (best === null || t < best) && keep(t)) best = t;
+  }
+  return best;
+}
+// Whether the ray meets something of these that is still drawn with the opening `o`.
+export const meetsKept = (o, eye, dir, arr, n, stride = 10, far = 200) => !!arr && firstKept(eye, dir, arr, n, stride, far, (t) => !openedAt(o, eye[0] + dir[0] * t, eye[1] + dir[1] * t, eye[2] + dir[2] * t)) !== null;
+// How many of the points `samples` something solid hides: a triangle before the point that the opening `o` (at its full radius) would take away. `soups`: [{ arr, n, stride }].
+export function hiddenCount(o, samples, soups) {
+  const lo = o.foot + OPEN.lift, e = o.eye, pad = 0.5;
+  const min = [0, 2].map((i) => Math.min(e[i], ...samples.map((p) => p[i])) - pad), max = [0, 2].map((i) => Math.max(e[i], ...samples.map((p) => p[i])) + pad);
+  const near = [];                                  // only triangles above his feet and over the ground between the eye and him
+  for (const { arr, n, stride = 10 } of soups) for (let v = 0; arr && v + 2 < n; v += 3) {
+    const a = v * stride, b = a + stride, c = b + stride;
+    if (arr[a + 1] <= lo && arr[b + 1] <= lo && arr[c + 1] <= lo) continue;
+    if (Math.max(arr[a], arr[b], arr[c]) < min[0] || Math.min(arr[a], arr[b], arr[c]) > max[0] || Math.max(arr[a + 2], arr[b + 2], arr[c + 2]) < min[1] || Math.min(arr[a + 2], arr[b + 2], arr[c + 2]) > max[1]) continue;
+    for (const i of [a, b, c]) near.push(arr[i], arr[i + 1], arr[i + 2]);
+  }
+  let count = 0;
+  for (const p of samples) {
+    const d = [p[0] - e[0], p[1] - e[1], p[2] - e[2]], len = Math.hypot(...d), dir = d.map((v) => v / len);
+    if (firstKept(e, dir, near, near.length / 3, 3, len - OPEN.near, (t) => openedAt(o, e[0] + dir[0] * t, e[1] + dir[1] * t, e[2] + dir[2] * t)) !== null) count++;
+  }
+  return count;
+}
 // Is a point of a wall inside such a part: has it floor beside it on the level, and every floor beside it is mist? A wall on the edge of an explored room is not.
 // `mist(levelId, col)` says whether a tile is mist.
 export function wallInMist(map, G, mist, levelId, pt, any = false) {
@@ -1547,7 +1633,7 @@ export function thingInCell(map, hex, G) {
 
 // The nearest tagged triangle a ray meets: { tag, t } or null. `arr` is a builder's data (`stride` floats a vertex, position first, three vertices to a triangle, `n` vertices), `marks` its `marks`: a mark owns the
 // triangles from its `at` (a vertex number) to the next mark. Either face counts: a wall is seen from both sides. `far` is the ray's reach in drawing units.
-export function nearestTag(eye, dir, arr, n, marks, stride = 10, far = 200) {
+export function nearestTag(eye, dir, arr, n, marks, stride = 10, far = 200, skip = null) {       // `skip(t)`: a hit that is not drawn (the see-through opening, #2351)
   if (!arr || !(n >= 3) || !marks?.length) return null;
   const [ox, oy, oz] = eye, [dx, dy, dz] = dir;
   let best = null;
@@ -1564,7 +1650,7 @@ export function nearestTag(eye, dir, arr, n, marks, stride = 10, far = 200) {
       const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x, w = (dx * qx + dy * qy + dz * qz) * inv;
       if (w < 0 || u + w > 1) continue;
       const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
-      if (t > 0 && t < far && (!best || t < best.t)) best = { tag, t };
+      if (t > 0 && t < far && (!best || t < best.t) && !skip?.(t)) best = { tag, t };
     }
   }
   return best;

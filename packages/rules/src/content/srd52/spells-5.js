@@ -64,7 +64,7 @@ export const spells5 = [
     higher: {"slot":{"damage":"1d8"}},
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "A 20-foot-radius sphere of poisonous fog, Heavily Obscured. Each creature in it makes a Constitution save, taking poison damage on a failure or half on a success; damage grows with higher slots. A creature saves again when the sphere moves into its space and when it enters it or ends its turn there, once per turn. In a fight the sphere moves 10 feet straight away from the caster at the start of each of the caster's turns (out of a fight there are no turns, so it stays put). The engine ends it when a Gust of Wind's Line overlaps it; the DM ends it for any other strong wind.",
+    text: "A 20-foot-radius sphere of poisonous fog, Heavily Obscured. Each creature in it makes a Constitution save, taking poison damage on a failure or half on a success; damage grows with higher slots. A creature saves again when the sphere moves into its space and when it enters it or ends its turn there, once per turn. In a fight the sphere moves 10 feet straight away from the caster at the start of each of the caster's turns (out of a fight there are no turns, so it stays put). The engine ends it when a Gust of Wind's Line overlaps it; the DM ends the cloud for any other strong wind.",
   },
   {
     id: "commune", name: "Commune", source: "SRD 5.2.1",
@@ -117,7 +117,7 @@ export const spells5 = [
     kinds: ["damage", "control"],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A Large intangible spirit of air (Lightning), earth (Thunder), fire (Fire) or water (Cold) stays within 60 feet for up to 10 minutes of Concentration, blocking nothing. While it holds no Restrained creature, a foe the caster can see that enters its space or starts its turn within 5 feet of it makes a Dexterity save (the engine forces it; the DM undoes it): 8d8 of the element and Restrained on a failure (+1d8 per slot above 5). The held creature repeats the save each turn: 4d8 on a failure, freed on a success.",
+    text: "A Large intangible spirit of air (Lightning), earth (Thunder), fire (Fire) or water (Cold) stays within 60 feet for up to 10 minutes of Concentration, blocking nothing. While it holds no Restrained creature, a foe the caster can see that enters its space or starts its turn within 5 feet of it makes a Dexterity save (the engine always forces it; the DM undoes it if the caster would not): 8d8 of the element and Restrained on a failure (+1d8 per slot above 5). The held creature repeats the save each turn: 4d8 on a failure, freed on a success.",
   },
   {
     id: "contact-other-plane", name: "Contact Other Plane", source: "SRD 5.2.1",
@@ -173,7 +173,7 @@ export const spells5 = [
     kinds: ["control", "utility"],
     roll: "save:cha",
     tier: "assist", checked: true,
-    text: "For up to a minute of Concentration Celestials, Elementals, Fey, Fiends and Undead have Disadvantage on attack rolls against the caster, which the engine applies. The caster can end the spell early with a Magic action: Break Enchantment frees a touched creature of possession, Charm or Fear from such creatures, and Dismissal sends one such creature within 5 feet home on a failed Charisma save. The engine runs both, as a later action, and ends the spell; the DM decides where a creature that was sent home went, and frees a creature that is possessed.",
+    text: "For up to a minute of Concentration Celestials, Elementals, Fey, Fiends and Undead have Disadvantage on attack rolls against the caster, which the engine applies. The caster can end the spell early with a Magic action: Break Enchantment frees a touched creature of possession, Charm or Fear from such creatures, and Dismissal sends one such creature within 5 feet home on a failed Charisma save. The engine runs Break Enchantment and Dismissal, as later actions, and ends the spell; the DM decides where a creature that was sent home went, and frees a creature that is possessed.",
   },
   {
     id: "dominate-person", name: "Dominate Person", source: "SRD 5.2.1",
@@ -185,7 +185,7 @@ export const spells5 = [
     higher: {"duration": {"6": "10 minutes", "7": "1 hour", "8": "8 hours"}},
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "One visible Humanoid makes a Wisdom save (with Advantage if the caster or an ally is fighting it) or is charmed while the caster concentrates, repeating the save whenever it takes damage. The engine bonds it to the caster while it is charmed: on the caster's own turn the caster commands it free (an order stands until changed); uncommanded, the DM plays it. A Reaction command costs the caster's Reaction and the DM plays it. A player's character is charmed, not bonded: the DM runs it. Higher slots lengthen Concentration (10 minutes at 6, 1 hour at 7, 8 hours at 8+), which the engine times.",
+    text: "One visible Humanoid makes a Wisdom save (with Advantage if the caster or an ally is fighting it) or is charmed while the caster concentrates, saving again whenever it takes damage. The engine bonds the target to the caster: on the caster's own turn the caster commands it free (an order stands until changed); uncommanded, the DM plays the target. A Reaction command costs the caster's Reaction; the DM plays the target's. A player's character is charmed, not bonded: the DM runs that charm. Higher slots lengthen Concentration (10 minutes at 6, 1 hour at 7, 8 hours at 8+) (the engine times it).",
   },
   {
     id: "dream", name: "Dream", source: "SRD 5.2.1",
@@ -257,7 +257,7 @@ export const spells5 = [
     kinds: ["control", "utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A day-long ritual that sanctifies an area up to 60 feet in radius, keeping out chosen creature types and binding one extra effect to it. The engine keeps the chosen types out of the full 60 feet and stops them charming or frightening anyone inside; the DM applies the extra effect and the rest.",
+    text: "A day-long ritual that sanctifies an area up to 60 feet in radius, keeping out chosen creature types and binding one extra effect to it. The engine keeps the chosen types out of the full 60 feet and stops them charming or frightening anyone inside; the DM applies the extra effect, frees a creature that a chosen type already possesses, has Charmed or has Frightened while it is inside, fails a casting over an older Hallow, keeps to a smaller radius if the caster chose one and times the 24 hours of casting.",
   },
   {
     id: "hold-monster", name: "Hold Monster", source: "SRD 5.2.1",
@@ -319,7 +319,7 @@ export const spells5 = [
     effects: [{"condition":"invisible"}, {"manual":"Mislead: an illusory double of the caster appears where the caster stands and lasts for the duration. The invisibility ends immediately after the caster makes an attack roll, deals damage or casts a spell; the DM ends it. As a Magic action the caster moves the double up to twice its Speed and makes it gesture, speak and act; it is intangible and invulnerable, and the caster sees and hears through it. The DM runs the double."}],
     roll: "none",
     tier: "assist", checked: true,
-    text: "The caster becomes Invisible for up to an hour of Concentration and leaves an illusory double behind. The engine makes the caster Invisible; the DM ends that right after the caster attacks, deals damage or casts a spell, and runs the double.",
+    text: "The caster becomes Invisible for up to an hour of Concentration and leaves an illusory double behind. The engine makes the caster Invisible; the DM ends the Invisible condition right after the caster attacks, deals damage or casts a spell, and runs the double.",
   },
   {
     id: "modify-memory", name: "Modify Memory", source: "SRD 5.2.1",
@@ -367,7 +367,7 @@ export const spells5 = [
     kinds: ["healing"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "After an hour, a touched creature dead no longer than 10 days returns to life with 1 Hit Point, free of poison, and takes a -4 penalty to D20 Tests that shrinks by 1 at each Long Rest. The DM checks that it was not Undead and that it lacks no vital part, and takes the diamond.",
+    text: "After an hour, a touched creature dead no longer than 10 days returns to life with 1 Hit Point, free of poison, and takes a -4 penalty to D20 Tests that shrinks by 1 at each Long Rest. The DM checks that the dead creature was not Undead and lacks no vital part, and takes the diamond.",
   },
   {
     id: "reincarnate", name: "Reincarnate", source: "SRD 5.2.1",
@@ -433,7 +433,7 @@ export const spells5 = [
     kinds: ["control", "utility"],
     roll: "save:str",
     tier: "assist", checked: true,
-    text: "The caster moves a creature by thought (Strength save) up to 30 feet, to a space the caster names, and it is Restrained until the end of the caster's next turn. For up to 10 minutes of Concentration, a Magic action on a later turn does it again to the same creature or another in range, which lets go of the first. The engine runs all of that; the DM runs objects, lifting a creature into the air and fine control.",
+    text: "The caster moves a creature by thought (Strength save) up to 30 feet, to a space the caster names, and it is Restrained until the end of the caster's next turn. For up to 10 minutes of Concentration, a Magic action on a later turn does it again to the same creature or another in range, which lets go of the first. The engine runs the save, the move and the restraint; the DM moves objects, lifts a creature into the air and handles fine control.",
   },
   {
     id: "telepathic-bond", name: "Telepathic Bond", source: "SRD 5.2.1",
@@ -457,7 +457,7 @@ export const spells5 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "Draws a circle that opens a brief portal to a known permanent teleportation circle on the same plane. The DM takes the inks and keeps a circle made permanent.",
+    text: "Draws a circle that opens a brief portal to a known permanent teleportation circle on the same plane. The DM takes the inks, and records a permanent circle made by casting this spell in the same place every day for 365 days.",
   },
   {
     id: "tree-stride", name: "Tree Stride", source: "SRD 5.2.1",

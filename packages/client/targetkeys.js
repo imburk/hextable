@@ -1,6 +1,7 @@
 // #1839 (docs/specs/keyboard.md, "A turn by keys"): choosing a target with the keyboard. An attack, an action or a spell that is armed lights the creatures it may be aimed at;
 // V and C go through them in a steady order, the one chosen is marked (a ring and a word on its label, not a colour alone) and named in the hint bar, and Enter does what a tap on it does.
 // Pure: the page lends the grid's geometry and where things stand, and says what a tap on the marked one would say. Nothing here decides a rule.
+import { solidBetween } from './shared/walls.js';
 
 // The lit creatures in the order the keys go through them: nearest to `from` first (in the grid's own distance), those as near as each other going round clockwise from north
 // (the way the board is drawn: x east, z south), then by id, so the order is the same whoever asks and does not change while nothing moves. `posOf(id)` is `{ q, r }` or null (such a creature is left out).
@@ -35,7 +36,7 @@ export function markWords({ name, feet, cover, why, friend, taken, touch = false
   const far = Number.isFinite(feet) ? `, ${feet} ft` : '';
   const head = `Marked: ${name}${far}${cover ? `, ${cover}` : ''}`, says = String(why ?? '').replace(/\.$/, '');
   if (taken) return touch ? `${head}. Tap the die to cast it.` : `${head}. Enter casts, V or C mark another.`;
-  if (why) return touch ? `${head}. A tap would say: ${says}.` : `${head}. Enter would say: ${says}.${/\bwall between\b/i.test(says) ? ' V for the next foe.' : ''}`;       // #1924 (2): the first V can mark a foe behind a wall, and Enter then only repeats that: the words say V goes on (words only; the order of V is as it was)
+  if (why) return touch ? `${head}. A tap would say: ${says}.` : `${head}. Enter would say: ${says}.${solidBetween(says) ? ' V for the next foe.' : ''}`;       // #1924 (2): the first V can mark a foe behind a wall, and Enter then only repeats that: the words say V goes on (words only; the order of V is as it was)
   if (friend) return touch ? `${head}. Not an enemy: a tap asks first.` : `${head}. Not an enemy: Enter asks first.`;
   return touch ? `${head}. Tap it to take it.` : `${head}. Enter takes it.`;
 }

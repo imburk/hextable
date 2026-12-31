@@ -2585,7 +2585,7 @@ const seenOnly = (name, a) => !!a && typeof a.spell === 'string' && Object.hasOw
 // Does `e` see `t` as such a spell asks? A party caster's sight is read by the light the party knows of alone (`lightSources` with `party`): a torch a hidden creature carries must not decide whether a creature the party knows of is
 // seen, or the refusal would tell the players that creature is there (DEBT T396). The DM and a creature of the DM's side are judged on all of it.
 export const seenTarget = (s, e, t) => canSee(s, e, t, e.side === 'party' ? { sources: lightSources(s, { party: true }) } : undefined) !== 'no';
-export function creatures(s, e, name, { range, harmful, repeat, within, most, spell = false, dead = false }, a) {
+export function creatures(s, e, name, { range, harmful, repeat, within, most, spell = false, dead = false, ctx = null }, a) {
   const ids = a.targets !== undefined ? a.targets : a.target !== undefined ? [a.target] : [];
   (Array.isArray(ids) && ids.length > 0) || fail(`Pick a target for ${name}.`);
   ids.length <= most || fail(`${name} has ${most === 1 ? 'one target' : `${most} targets`}.`);
@@ -2598,7 +2598,7 @@ export function creatures(s, e, name, { range, harmful, repeat, within, most, sp
     if (harmful && t.id === e.id) fail(`${name} needs another target.`);
     const d = apart(s, e, t);
     if (d * FT > range) fail(`${t.name} is ${ft(d)} away. ${name} reaches ${spell && range === 5 ? 'touch (5 ft)' : range + ' ft'}.`);
-    walled(s, e, t);
+    walled(s, e, t, ctx);
     // "That you can see": a target the caster cannot see is refused, before anything is spent. A player names only creatures the party knows of (`apply()` refuses any other as "No such creature." before a handler runs), and the
     // words name the caster and that target alone, so the refusal tells the party nothing it does not know.
     if (spell && seenOnly(name, a) && t.id !== e.id && !seenTarget(s, e, t)) fail(`${e.name} can't see ${t.name}: ${name} needs a creature the caster can see.`);
@@ -2696,9 +2696,9 @@ export function aimFeature(s, e, name, target, effects, a, fighting) {
   return aimed;
 }
 // A pool of healing (Lay On Hands) used on `t`: not dead, and in reach (5 ft unless the action says) with no wall between, unless it is the user. Returns `t`.
-export function poolAim(s, e, act, t) {
+export function poolAim(s, e, act, t, ctx = null) {
   !t.dead || fail(`${t.name} is dead.`);
-  if (t.id !== e.id) { apart(s, e, t) * FT <= (act.target.creature.reach ?? 5) || fail(`${t.name} is out of reach.`); walled(s, e, t); }
+  if (t.id !== e.id) { apart(s, e, t) * FT <= (act.target.creature.reach ?? 5) || fail(`${t.name} is out of reach.`); walled(s, e, t, ctx); }
   return t;
 }
 // The creatures a class feature (`e.feats` entry `feature`) may be aimed at now, by what the `feature` action judges of its target: nothing is spent, changed or told. A feature with no creature to aim at

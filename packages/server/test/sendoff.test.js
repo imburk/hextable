@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import tavern from "../../rules/src/content/maps/tavern.js";
 import { pregens } from "../../rules/src/content/srd52/pregens.js";
 import { blockText, makeBlock, sheetHash, withSignature } from "../../rules/src/lineage.js";
 import { characterFile, entryHash, parseCharacterFile } from "../../rules/src/characterfile.js";
@@ -794,10 +795,9 @@ test("another player's hero is refused in the words for one that does not exist,
   assert.equal(w.hero("Odo").owner, sam.id);
 });
 
-test("two heroes with the DM gone: each is taken with no wait; one in a place not in play is refused and stays theirs", () => {
+test("two heroes with the DM gone: each is taken with no wait, the one in a place not in play too (#2353)", () => {
   const { w, pat, id, other } = two();
-  w.t.state.parked = { elsewhere: { entities: { [other]: w.t.state.entities[other] } } };
-  delete w.t.state.entities[other];
+  goOn(w, [other]);
   w.dm.drop();
   pat.say({ t: "take", actor: id });
   assert.equal(pat.last("takeResult").status, "ready");
@@ -805,6 +805,61 @@ test("two heroes with the DM gone: each is taken with no wait; one in a place no
   pat.say({ t: "take", actor: other, kept: true });
   assert.equal(pat.last("takeResult").name, "Vex");
   pat.say({ t: "take", ok: true, seen: pat.last("takeResult").seen });
-  assert.match(pat.last("error").error, /can't leave just now/);
-  assert.equal(w.t.state.parked.elsewhere.entities[other].owner, pat.id);
+  assert.equal(pat.last("takeResult").status, "taken", pat.last("error")?.error);
+  assert.deepEqual([w.hero("Kerrin"), w.t.state.parked.valley.entities[other]], [undefined, undefined]);
+});
+
+// ---------- #2353: a hero in a place of the world that is not in play ----------
+// The party goes on to the mill; `stay` remain behind, in the valley.
+function goOn(w, stay, act = w.act) {
+  act({ type: "nodeAdd", node: { name: "Valley", kind: "map" }, here: true });
+  act({ type: "nodeAdd", node: { name: "Mill", kind: "map" }, map: structuredClone(tavern) });
+  const who = Object.values((w.t?.state ?? w.state).entities).filter((e) => e.side === "party" && !stay.includes(e.id)).map((e) => e.id);
+  act({ type: "loadMap", node: "mill", who });
+}
+
+test("a hero kept in another place is offered, goes home from there, and takes the same file as from the place in play (#2353)", async () => {
+  const here = played(), there = played();
+  goOn(there.w, [there.id]);
+  assert.ok(there.w.t.state.parked.valley.entities[there.id], "kept in the valley");
+  const [a, b] = [here, there].map(({ w, pat }) => { rule(w, "level-only"); return take(w, pat); });
+  const said = (f) => [f.sheet, f.coins, f.born, f.parked, f.needs, leftOf(f).level, leftOf(f).coins, leftOf(f).stayed];
+  assert.deepEqual(said(b), said(a));
+  assert.equal((await there.w.records.judge(b)).verdict, "signed-here");
+  assert.equal(there.w.t.state.parked.valley.entities[there.id], undefined);
+  assert.equal(there.w.t.state.place, "mill");
+  assert.equal(there.pat.last("error"), undefined);
+});
+
+// The hidden thing is a creature of the DM's left behind with Pat's hero, which holds it by a grapple. Pat takes the hero home from there: Pat and Sam are sent the same bytes with it and without.
+test("twin: a hero taken home from another place says nothing of what is there (#2353)", () => {
+  twin({
+    players: ["Pat", "Sam"],
+    setup(w) {
+      w.act("dm", { type: "setting", key: "level", value: { min: 1, max: 5 } });
+      w.hero = Object.values(w.state.entities).find((e) => e.kind === "pc" && e.sheet).id;
+      w.act("Pat", { type: "claim", entity: w.hero });
+      w.putIn();
+      goOn(w, [w.hero], (action) => w.act("dm", action));
+    },
+    steps: [
+      (w) => {
+        const rec = w.state.parked.valley, lurker = w.lurker && rec.entities[w.lurker];
+        if (lurker) lurker.cond.grappled = { source: w.hero, holds: [{ by: w.hero, with: "x", range: 5, escape: 12 }] };
+      },
+      { by: "Pat", send: { t: "take" } },
+      (w) => w.say("dm", { t: "takeResult", userId: w.raw.dm.findLast((m) => m.t === "lobby" && m.takes).takes[0].userId, seen: w.raw.dm.findLast((m) => m.t === "lobby" && m.takes).takes[0].seen, level: true, coins: true, items: [] }),
+      (w) => {
+        w.say("Pat", { t: "take", ok: true, seen: w.raw.Pat.findLast((m) => m.t === "takeResult").seen });
+        const r = w.raw.Pat.findLast((m) => m.t === "takeResult");
+        assert.equal(r.status, "taken", "the hero left");
+        w.cid = JSON.parse(r.file).cid;
+        if (w.lurker) assert.ok(w.raw.dm.some((m) => m.events?.some((e) => e.type === "condEnd" && e.id === w.lurker)), "the hidden case happened");
+      },
+    ],
+    mask: (w) => [w.cid],
+  }, (w) => {
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -5, r: 3 }, hidden: true });
+    w.lurker = Object.values(w.state.entities).at(-1).id;
+  });
 });

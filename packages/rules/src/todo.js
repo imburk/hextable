@@ -17,6 +17,13 @@
 // Pure: the dice and the clock are the game's own. Design: docs/specs/dm-todo.md.
 import { CONTENT } from './content/index.js';
 
+// An assist spell's standing note carries its whole description (casting.js), and the engine has played most of it: the sentences that name the DM are the part that is left (#2353, #2354). The log's line
+// (logview.js) and the to-do card (todo.js) both say this. '' when none names the DM; null for a homebrew spell (its author writes as they like), which is said whole.
+export function dmSentences(spellId, text) {
+  if (String(spellId).startsWith('hb-')) return null;
+  return String(text ?? '').split(/(?<=[.!?])\s+(?=[A-Z])/).filter((x) => /\bDM\b/.test(x)).join(' ');
+}
+
 export const MAX_CARDS = 150;
 // Assist spells whose description, beyond what the engine plays, asks nothing of the DM (rules-expansion.md, build notes for #674: the engine
 // applies them whole to a built character; for anything it cannot, a note of its own says so). Guarded by test/todo.test.js.
@@ -87,14 +94,15 @@ export function noteManual(s, ev) {
   const actor = typeof ev.actor === 'string' && Object.hasOwn(s.entities, ev.actor) ? ev.actor : null;
   const name = String(ev.name ?? '').slice(0, 80), text = cut(String(ev.text ?? ''), TEXT);
   const waits = ev.waits === true || ev.partial !== true || ev.standing === 'manual';
+  const caught = (ev.caught ?? []).filter((id) => Object.hasOwn(s.entities, id));       // #2355: who the spell caught
   const i = t.cards.findIndex((c) => c.kind === 'manual' && c.actor === actor && c.name === name && c.text === text);
   if (i >= 0) {                                      // made again: it counts, and comes up as new (a new number, the clock now), so the DM sees it
     const [same] = t.cards.splice(i, 1);
-    t.cards.push({ ...same, up: ++t.n, t: Number.isFinite(s.clock) ? s.clock : 0, count: (same.count ?? 1) + 1, ...placeOf(ev) });
+    t.cards.push({ ...same, up: ++t.n, t: Number.isFinite(s.clock) ? s.clock : 0, count: (same.count ?? 1) + 1, ...(caught.length ? { caught: [...new Set([...(same.caught ?? []), ...caught])], ids: [...new Set([...(same.ids ?? []), ...caught])] } : {}), ...placeOf(ev) });
     return;
   }
   const n = ++t.n;
-  t.cards.push({ n, up: n, t: Number.isFinite(s.clock) ? s.clock : 0, kind: 'manual', actor, name, text, ids: namedIn(s, text, actor), ...(ev.partial ? { partial: true } : {}), ...(waits ? { waits: true } : {}), ...placeOf(ev) });
+  t.cards.push({ n, up: n, t: Number.isFinite(s.clock) ? s.clock : 0, kind: 'manual', actor, name, text, ids: [...new Set([...namedIn(s, text, actor), ...caught])], ...(caught.length ? { caught } : {}), ...(ev.partial ? { partial: true } : {}), ...(waits ? { waits: true } : {}), ...placeOf(ev) });
   keep(t);
 }
 

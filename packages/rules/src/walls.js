@@ -3,7 +3,7 @@
 // if a blocking segment crosses the line between their centres. Design: docs/specs/maps-and-objects.md
 import { HEX, gridOf, col } from './grid.js';
 import { CONTENT } from './content/index.js';
-import { HEADROOM } from './space.js';
+import { HEADROOM, under } from './space.js';
 
 export const WALL_KINDS = {
   wall: { move: true, sight: true },
@@ -45,6 +45,39 @@ export function crosses(p, q, a, b) {
   if (((o1 > EPS && o2 < -EPS) || (o1 < -EPS && o2 > EPS)) && ((o3 > EPS && o4 < -EPS) || (o3 < -EPS && o4 > EPS))) return true;
   return (Math.abs(o1) <= EPS && within(p, q, a)) || (Math.abs(o2) <= EPS && within(p, q, b)) || (Math.abs(o3) <= EPS && within(a, b, p)) || (Math.abs(o4) <= EPS && within(a, b, q));
 }
+// ---------- the words of a refusal for what is between (#2355) ----------
+// The shut door on the straight line between two creatures on one floor, the nearest to the first: { what: 'a closed wooden door', opens } or null. `stateOf` gives a door's state as the asker knows it, or
+// undefined for one it does not know of. A door in a hidden state (a secret door nobody has found) is never one, so it reads as the wall it passes for. Only the line and the doors are asked, never the
+// walls: a wall the asker has not seen changes nothing in the words.
+export function shutDoorBetween(map, from, to, stateOf = (o) => o.state) {
+  if (!map || !from?.pos || !to?.pos) return null;
+  const level = under(map, from.pos)?.level?.id;
+  if (under(map, to.pos)?.level?.id !== level) return null;
+  const G = gridOf(map), p = G.center(from.pos), q = G.center(to.pos);
+  let best = null;
+  for (const o of map.objects ?? []) {
+    const def = objectDef(o), seg = def?.kind === 'door' && o.level === level ? objectSegment(o, G) : null;
+    if (!seg || !crosses(p, q, seg[0], seg[1])) continue;
+    const state = stateOf(o), st = def.states[state];
+    if (!st || st.hidden || !st.blocks?.includes('move') || !st.blocks.includes('sight')) continue;
+    const d = distToSegment(p, seg);
+    if (best && d >= best.d) continue;
+    const kind = def.name.toLowerCase();
+    best = { d, what: `a ${kind.includes(state) ? '' : `${state} `}${kind}`, opens: !!def.use?.some((u) => u.from.includes(state) && !u.check && !u.key && !def.states[u.to]?.blocks?.length) };
+  }
+  return best && { what: best.what, opens: best.opens };
+}
+// The refusal for something solid between two creatures, named `a` and `b`.
+export function barredWords(map, from, to, a, b, stateOf) {
+  const door = shutDoorBetween(map, from, to, stateOf);
+  return door ? `There is ${door.what} between ${a} and ${b}.${door.opens ? ' It can be opened.' : ''}` : `There is a wall between ${a} and ${b}.`;
+}
+// Is a refusal one for something solid between? 'door' for a shut door `barredWords` named, 'wall' for a wall, else null. The one test the page asks (what a tap arms, the walk offered, the words of V).
+export function solidBetween(why) {
+  const s = String(why ?? '');
+  return /\bThere is an? (?!wall\b)[^.]*? between /i.test(s) ? 'door' : /\bwall\b/i.test(s) ? 'wall' : null;
+}
+
 // Shortest distance in feet from a point to a segment.
 export function distToSegment(p, [a, b]) {
   const dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy;

@@ -5,7 +5,7 @@ import { scenario, wait, calm, state, shown, open, playSolo, closeMenu, passTo, 
 // A paladin beside an ogre it cannot miss (Armor Class 1, many Hit Points). Its hit asks about Divine Smite: the question is a compact card at the foot of the screen that leaves the map in view
 // (a tap above it lands on the map), says what the hit has dealt so far, and has Not now, Not this turn and "Only on a critical hit". Not this turn puts off the next question of the same turn
 // without showing it; Only on a critical hit sets the standing instruction. Where the hit alone puts a foe the party knows of down, nothing is asked. Then Moonbeam is cast: its card is one line
-// ("Move the column ... if the caster asks. The game rolled the saves and the damage.") with the description folded under More.
+// ("Move the column ... if the caster asks. The DM reverts shape-shifters.") with the description folded under More.
 // At 1280x800 and at 390x844 with touch. No page errors. SMOKE_SHOTS=<dir> saves screenshots.
 const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }).catch(() => {}) : null);
 const SIZES = [['1280x800', { viewport: { width: 1280, height: 800 } }], ['390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]];
@@ -175,7 +175,7 @@ export default async function hitcard(browser, url) {
               lines: c.querySelectorAll('.todo-text').length, shownText: [...c.querySelectorAll('.todo-text')].filter((p) => !p.closest('details')).map((p) => p.textContent) };
           });
           if (!card) throw new Error('no Moonbeam card in the tray');
-          if (!/^Move the column up to 60 feet if the caster asks\. The game rolled the saves and the damage\.$/.test(card.line ?? '')) throw new Error(`the card's line: ${JSON.stringify(card.line)}`);
+          if (!/^Move the column up to 60 feet if the caster asks\. The DM reverts shape-shifters\.$/.test(card.line ?? '')) throw new Error(`the card's line: ${JSON.stringify(card.line)}`);
           if (!card.more || card.more.summary !== 'More' || card.more.open || card.more.long < 200) throw new Error(`the fold: ${JSON.stringify(card.more)}`);
           if (card.shownText.length !== 1) throw new Error(`more than one line is shown above the fold: ${JSON.stringify(card.shownText)}`);
         });

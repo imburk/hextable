@@ -11,7 +11,7 @@ import { incapacitated, incapacitatedBy, leapOf, modifiers, speedOf, warded } fr
 import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
-import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, ownerOf, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
+import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, ownerOf, riderOf, spot, steering, turnBudget, unblocked, up, wallWords } from './shared.js';
 import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, sentLanding, barredWay, keepUpWhy, perilAlong, lookAround, flownWay, moveOptions, SHORTCUTS, columnCache, footingCeiling, standing, STRANDED, knownTo, roomAt, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes, overUnder } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
@@ -1375,7 +1375,7 @@ export const handlers = {
       trained || steed || fail(`${m.name} isn't trained to accept a rider: the DM may let ${e.name} ride it.`);
     }
     apart(s, e, m) <= 1 || fail(`${m.name} must be within 5 ft of ${e.name}.`);
-    unblocked(s, e, m) || fail(`There is a wall between ${e.name} and ${m.name}.`);
+    unblocked(s, e, m) || fail(wallWords(s, e, m, m.name, ctx));
     const fighting = inFight(s, e.id);
     fighting === inFight(s, m.id) || fail(fighting ? `${m.name} is outside the battle.` : `${m.name} is in the battle and ${e.name} is not.`);
     if (fighting) {

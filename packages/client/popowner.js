@@ -1,7 +1,7 @@
 // The owner's side of the pop-out windows (#626, docs/specs/popout-windows.md): the window that holds the game keeps the channel id, forwards what `received()` was
 // given, takes a pop-out's action to its own `act()`, and opens the windows. Nothing here reads the engine or the page's state: app.js hands it what it needs.
 // Decision 9: what crosses is the owner's own view. The engine's dice seed (`rng`) and the timeline (the record a save is made of) are left out, and of `you` only
-// the role, the user id and the name go: never the token, the session, the table's code or a save.
+// the role, the user id, the name and, in solo, which save's game it is go: never the token, the session, the table's code or a save.
 import { ownerEnd, newId, isChannelId, popHash } from './popchannel.js';
 
 export const ID_KEY = 'hextable.popout-channel';       // sessionStorage: this window's channel id
@@ -11,7 +11,7 @@ export const OPEN_ALREADY = 'That is already open in its own window.';
 export const PAST = 30;       // the throws kept for a dice window opened later (#2299): as many as it lists
 
 export const forwarded = (state) => { const { rng, timeline, ...seen } = state; return seen; };
-const youOf = (you) => ({ role: you?.role, userId: you?.userId, name: you?.name });
+const youOf = (you) => ({ role: you?.role, userId: you?.userId, name: you?.name, ...(you?.save !== undefined && { save: you.save }) });
 
 // Decision 7: a fine pointer and a screen wide enough (no phone, no touch tablet yet), and the browser has what it takes.
 export const WIDE_DESK = '(pointer: fine) and (min-width: 900px)';

@@ -32,7 +32,7 @@ test('Moonbeam: one line, "Move the column ... if the caster asks", and the whol
   const c = standing(s, sp);
   assert.equal(standingSpell(c)?.id, 'moonbeam');
   const l = leftLine(c, cardFacts(c, s));
-  assert.equal(l.line, 'Move the column up to 60 feet if the caster asks. The game rolled the saves and the damage.');
+  assert.equal(l.line, 'Move the column up to 60 feet if the caster asks. The DM reverts shape-shifters.');     // #2354: the DM's part, in place of what the game rolled
   assert.equal(l.more, sp.text);
   const html = drawn(s);
   assert.match(html, /class="todo-text todo-left">Move the column up to 60 feet if the caster asks\./);
@@ -43,17 +43,22 @@ test('Moonbeam: one line, "Move the column ... if the caster asks", and the whol
   assert.ok(!/ open[ >]/.test(html.match(/<details class="todo-fold" data-fold="\d+:text">/)[0]), 'closed to begin with');
 });
 
+// Every SRD assist spell names a part for the DM (#2354), so "Nothing to do" is pinned on the pack's spells with that sentence taken out for the length of the test.
+const bare = (sp) => { const text = sp.text; sp.text = text.split(/(?<=[.!?])\s+(?=[A-Z])/).filter((x) => !/\bDM\b/.test(x)).join(' '); return () => { sp.text = text; }; };
 test('an assist spell with nothing to move says there is nothing to do, and what the game rolled', () => {
   const s = field();
   for (const id of ["dragons-breath", "mage-armor", "bless"]) {
     const sp = CONTENT.spells[id]; if (!sp || sp.tier !== 'assist') continue;
-    const l = leftLine(standing(s, sp), cardFacts(standing(s, sp), s));
-    if (!sp.again?.move) assert.match(l.line, /^Nothing to do: the game (rolled the [a-z, ]+|applied it)\.$/, `${id}: ${l.line}`);
+    const back = bare(sp);
+    try { if (!sp.again?.move) assert.match(leftLine(standing(s, sp), cardFacts(standing(s, sp), s)).line, /^Nothing to do: the game (rolled the [a-z, ]+|applied it)\.$/, id); } finally { back(); }
   }
   const sp = Object.values(CONTENT.spells).find((x) => x.tier === 'assist' && !x.again && x.effects?.some((e) => e.save) && JSON.stringify(x.effects).includes('"damage"'));
   assert.ok(sp, 'some assist spell with a save and damage and no moving');
-  const c = standing(s, sp);
-  assert.equal(leftLine(c, cardFacts(c, s)).line, 'Nothing to do: the game rolled the saves and the damage.');
+  const back = bare(sp);
+  try {
+    const c = standing(s, sp);
+    assert.equal(leftLine(c, cardFacts(c, s)).line, 'Nothing to do: the game rolled the saves and the damage.');
+  } finally { back(); }
 });
 
 test('a manual spell\'s standing note says the game applied none of it, and its asks stay on the card', () => {

@@ -27,7 +27,7 @@ const blockOf = (id) => (Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, attackTiming, clipFor, emptyPack, fit, handShape, letGo, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel, sheetUse, usedSide } from './models.js';
 import { ObjectModels, objectBudget } from './objectmodels.js';       // #2213, #2220
-import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, wellsOf, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeShot, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, outsideStone, jitter, roofedOver } from './three-build.js';
+import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, wellsOf, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeShot, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, OPEN, OPEN_GLSL, openedAt, openSteps, hiddenCount, meetsKept, outsideStone, jitter, roofedOver } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
@@ -143,6 +143,13 @@ void main() {
 #endif
   gl_FragColor = vec4(mix(col, uSky, vFog * 0.8), 1.0);
 }`;
+// #2351: the see-through opening (three-build.js, `openedAt`): a drawing of the map's solid things (terrain, walls, doors, grid, edge, flat shadows, level pictures) takes these words, and drops what is opened.
+// They are behind the define OPENING, which is set only while something is opened (`#setOpening`): without it the program is the one drawn before there was an opening, with no `discard` to cost the early depth test.
+const openOnly = (words) => `#ifdef OPENING\n${words}\n#endif\n`;
+const opening = (vs, fs) => [
+  vs.replace('void main() {', `${openOnly('varying vec3 vOpen;')}void main() {\n${openOnly('  vOpen = (modelMatrix * vec4(position, 1.0)).xyz;')}`),
+  fs.replace('void main() {', `${openOnly(`varying vec3 vOpen;${OPEN_GLSL}`)}void main() {\n${openOnly('  if (opened(vOpen)) discard;')}`),
+];
 // The depth pass: only where each triangle lands in the sun's view matters, so there is nothing to colour.
 // The only instanced things that cast are the models of the map's things (objectmodels.js): `aTop` flattens a door's shadow caster at the wall's top, as it is cut off there.
 const VS_DEPTH = '#include <common>\n#include <skinning_pars_vertex>\n#ifdef USE_INSTANCING\nattribute float aTop;\n#endif\nvoid main() {\n#include <begin_vertex>\n#include <skinbase_vertex>\n#include <skinning_vertex>\nvec4 w = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nw = instanceMatrix * w;\n#endif\nw = modelMatrix * w;\n#ifdef USE_INSTANCING\nw.y = min(w.y, aTop);\n#endif\ngl_Position = projectionMatrix * viewMatrix * w; }';
@@ -217,16 +224,18 @@ const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 // One drawable: a Mesh over a geometry built from a Builder, with its own material (its tint is its own).
 // order: draw order among the blended things (the default renderer's order); blend: drawn with alpha and without writing depth.
 export class Piece {
-  constructor(R, { flat = false, lit = 1, blend = false, offset = false, order = 0, recv = false, cast = false, x = false, lights = false } = {}) {
+  constructor(R, { flat = false, lit = 1, blend = false, offset = false, order = 0, recv = false, cast = false, x = false, lights = false, open = false } = {}) {
     this.R = R; this.x = x; this.geom = null; this.own = true; this.on = true; this.n = 0; this.blend = blend; this.m = null; this.t = null;      // m, t: the last matrix and tint drawn (a frame with no change in them is not drawn again, #1400)
+    const shaders = [recv ? VS_R : VS, x ? FS_X : recv ? FS_R : FS], [vertexShader, fragmentShader] = open ? opening(...shaders) : shaders;
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uLight: R.u.light, uGrade: flat ? R.u.flat : R.u.grade, uFill: flat ? R.u.noFill : R.u.fill, uFog: R.u.fog, uSky: R.u.sky, uTint: { value: new THREE.Vector4(1, 1, 1, 1) }, uLit: { value: lit }, ...(recv ? R.u.sh : {}), ...(lights ? R.u.pt : {}) },
-      vertexShader: recv ? VS_R : VS, fragmentShader: x ? FS_X : recv ? FS_R : FS, transparent: blend, depthWrite: !blend && !x, polygonOffset: offset, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      uniforms: { ...(open ? R.u.open : {}), uLight: R.u.light, uGrade: flat ? R.u.flat : R.u.grade, uFill: flat ? R.u.noFill : R.u.fill, uFog: R.u.fog, uSky: R.u.sky, uTint: { value: new THREE.Vector4(1, 1, 1, 1) }, uLit: { value: lit }, ...(recv ? R.u.sh : {}), ...(lights ? R.u.pt : {}) },
+      vertexShader, fragmentShader, transparent: blend, depthWrite: !blend && !x, polygonOffset: offset, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     });
     if (x) this.mat.depthFunc = THREE.GreaterDepth;       // drawn only where the depth already there (the nearer thing) is in front of it
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.mat);
     this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.mesh.matrixWorldAutoUpdate = false; this.mesh.renderOrder = order; this.mesh.visible = false;
     if (cast) this.mesh.layers.enable(1);                    // layer 1 is what the sun's camera sees: the things that cast shadows
+    if (open) { R.openable.add(this.mat); if (R.opening) this.mat.defines = { ...this.mat.defines, OPENING: '' }; }       // #2351
     if (recv) R.receivers.add(this.mat);
     if (lights) { R.lit.add(this.mat); if (R.lit.on) this.mat.defines = { ...this.mat.defines, LIGHTS: '' }; }       // the real lights (S8b): the terrain and the pawns take them
     R.scene.add(this.mesh);
@@ -263,7 +272,7 @@ export class Piece {
     else for (let i = 0; i < 16; i++) if (o[i] !== m[i]) { this.R.dirty = true; for (let j = i; j < 16; j++) o[j] = m[j]; break; }
     this.mesh.matrixWorld.fromArray(m);
   }
-  free() { this.R.dirty = true; if (this.geom && this.own) this.geom.dispose(); this.geom = null; this.n = 0; this.R.scene.remove(this.mesh); this.R.receivers.delete(this.mat); this.R.lit.delete(this.mat); this.mat.dispose(); }
+  free() { this.R.dirty = true; if (this.geom && this.own) this.geom.dispose(); this.geom = null; this.n = 0; this.R.scene.remove(this.mesh); this.R.receivers.delete(this.mat); this.R.lit.delete(this.mat); this.R.openable?.delete(this.mat); this.mat.dispose(); }
 }
 
 // A creature first made in an update that carries its own `moved` path (it walked into the party's view): the first step of that path,
@@ -376,22 +385,25 @@ export class ThreeRenderer {
     const V3 = (...a) => ({ value: new THREE.Vector3(...a) });
     this.u = { light: V3(...SUN), grade: V3(1, 1, 1), flat: V3(1, 1, 1), fill: V3(0, 0, 0), noFill: V3(0, 0, 0), sky: V3(0, 0, 0), fog: { value: new THREE.Vector2(60, 34) } };
     this.u.pt = { uPts: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) }, uPf: { value: new THREE.Vector4(0, 0, 0, 0) }, uTorch: V3(...WARM) };       // the real lights (S8b): four points, how strong each is, their one colour
+    this.u.open = { uOpenTo: { value: new THREE.Vector4(0, 0, 0, 0) }, uOpenEye: { value: new THREE.Vector4(0, 0, 0, 0) }, uOpenStep: { value: Array.from({ length: OPEN.steps }, () => new THREE.Vector3(0, -1e6, 0)) } };       // #2351: the see-through opening
+    this.openable = new Set(); this.opening = false; this.prepared = '';       // the materials that can be opened, whether they are now (OPENING), and which shadows and lights the opened programs were compiled ahead for
+    this.peek = { r: 0, want: false, key: '', n: 0, at: 0, seen: 0, o: null };       // #2351: its radius now, whether the hero is hidden, what that was last judged from, and the opening as drawn
     this.lit = new Set(); this.lit.on = false;       // the materials that take them, and whether their program has LIGHTS defined now
     this.u.sh = { uSMap: { value: null }, uSVP: { value: new THREE.Matrix4() }, uSP: { value: new THREE.Vector4(0.02, 0.85, 0.01, 4) } };       // what the floors read the shadow map through
     this.receivers = new Set(); this.sh = { on: false, size: 0, rt: null, cam: null, mat: null, key: '', calls: 0, passes: 0 }; this.bounds = { x0: -10, x1: 10, z0: -10, z1: 10, y0: 0, y1: 4 };
     this.images = new Map(); this.picMeshes = []; this.onPicture = null; this.assetUrl = null;
     this.bars = []; this.barZ = 0; this.pins = []; this.pinZ = 0;
     const o = (order, extra) => ({ flat: true, lit: 0, blend: true, order, ...extra });
-    this.terrain = new Piece(this, { recv: true, lights: true }); this.wallMesh = new Piece(this, { cast: true }); this.doorMesh = new Piece(this, { cast: true });
-    this.grid = new Piece(this, o(10, { offset: true })); this.shadows = new Piece(this, o(11, { offset: true })); this.overlay = new Piece(this, o(13));
+    this.terrain = new Piece(this, { recv: true, lights: true, open: true }); this.wallMesh = new Piece(this, { cast: true, open: true }); this.doorMesh = new Piece(this, { cast: true, open: true });
+    this.grid = new Piece(this, o(10, { offset: true, open: true })); this.shadows = new Piece(this, o(11, { offset: true, open: true })); this.overlay = new Piece(this, o(13, { open: true }));
     this.mist = new Piece(this, o(12)); this.mistKey = '';       // a lasting spell's terrain (fog, Grease, Darkness, Silence): built when `mistSig` changes, not every update (three-build.js, `buildMist`)
-    this.reachLine = new Piece(this, o(15));       // the reach's edge and the path to the pointer (three-build.js, `rim`)
+    this.reachLine = new Piece(this, o(15, { open: true }));       // the reach's edge and the path to the pointer (three-build.js, `rim`)
     this.overlayX = new Piece(this, o(13)); this.overlayX.mat.depthTest = false;       // the faint outlines of a flyer's plane and column, drawn through walls and floors (three-build.js, `through`)
     this.colEls = [];
     this.trace = new Piece(this, o(13, { offset: true })); this.traceEls = []; this.lastSeen = []; this.traceKey = '';       // last-seen markers (lastseen.js): rings on the ground, and their labels
     try { document.fonts?.ready.then(() => { for (const a of [...this.actors.values(), ...this.areaEls]) a.box = null; this.dirty = true; }); } catch { /* no font set: the sizes stay as measured */ }       // #1845: label sizes are measured again when the fonts have come
     this.areaLine = new Piece(this, o(13, { offset: true })); this.areas = []; this.areaEls = []; this.areaSig = '[]';       // #2125: the shop areas' outlines and their names (`setAreas`)
-    this.edge = new Piece(this, o(14)); this.edgeId = null; this.edgeBase = 0; this.edgeFx = { phase: 'on', t0: 0 }; this.sinkFx = null; this.anim = 0;
+    this.edge = new Piece(this, o(14, { open: true })); this.edgeId = null; this.edgeBase = 0; this.edgeFx = { phase: 'on', t0: 0 }; this.sinkFx = null; this.anim = 0;
     this.flash = new Piece(this, { flat: true, lit: 0, blend: true, order: 15 }); this.flashAt = null;       // a refused move lights the border cells nearest it (the page event `hextable-arena-flash`, from app.js)
     this.placeLight = new Piece(this, { flat: true, lit: 0, blend: true, order: 16 }); this.placeLight.mat.depthTest = false; this.placeAt = null; this.placeLit = null;       // #2055: the place `lookAt` shows: its light ({ map, t0 }) and, while the app's ceiling is its, { col, z }
     this.onFlash = (ev) => this.#flashEdge(ev.detail); window.addEventListener('hextable-arena-flash', this.onFlash);
@@ -1463,7 +1475,7 @@ export class ThreeRenderer {
       if (tries < 3) setTimeout(() => this.state && !this.dead && this.#fetchPictures(), RETRY_MS + 100);
     }
   }
-  #clearPictures() { for (const m of this.picMeshes) { this.scene.remove(m); m.geometry.dispose(); this.receivers.delete(m.material); m.material.dispose(); } this.picMeshes = []; }
+  #clearPictures() { for (const m of this.picMeshes) { this.scene.remove(m); m.geometry.dispose(); this.receivers.delete(m.material); this.openable.delete(m.material); m.material.dispose(); } this.picMeshes = []; }
 
   // ---------- grounds (B6) ----------
   // The backdrop's meshes, made again only when the backdrop or the outline of the map's ground changes (grounds.js `groundsSig`).
@@ -1558,8 +1570,9 @@ export class ThreeRenderer {
       const g = new THREE.BufferGeometry(), { x0, x1, z0, z1, y } = p;
       g.setAttribute('position', new THREE.Float32BufferAttribute([x0, y, z0, x0, y, z1, x1, y, z1, x0, y, z0, x1, y, z1, x1, y, z0], 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0], 2));
-      const m = new THREE.ShaderMaterial({ uniforms: { uFog: this.u.fog, uSky: this.u.sky, uGrade: this.u.grade, uLight: this.u.light, uTex: { value: this.images.get(p.asset)?.tex }, ...this.u.sh }, vertexShader: VS_PIC, fragmentShader: FS_PIC, side: THREE.DoubleSide });
-      m.defines = this.sh.on ? { SHADOWS: '' } : {}; this.receivers.add(m);
+      const [vertexShader, fragmentShader] = opening(VS_PIC, FS_PIC);
+      const m = new THREE.ShaderMaterial({ uniforms: { uFog: this.u.fog, uSky: this.u.sky, uGrade: this.u.grade, uLight: this.u.light, uTex: { value: this.images.get(p.asset)?.tex }, ...this.u.sh, ...this.u.open }, vertexShader, fragmentShader, side: THREE.DoubleSide });
+      m.defines = { ...(this.sh.on && { SHADOWS: '' }), ...(this.opening && { OPENING: '' }) }; this.receivers.add(m); this.openable.add(m);
       const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.matrixWorldAutoUpdate = false; mesh.renderOrder = 1;
       this.scene.add(mesh); this.picMeshes.push(mesh);
     }
@@ -1625,6 +1638,58 @@ export class ThreeRenderer {
     if (key === this.shellCut.key) return;
     this.shellCut = { ...hit, key };
     this.#buildShell();
+  }
+  // #2351: the opening's words are put into the programs, or taken out. Three keeps both programs of a material once compiled, so a switch after the first costs nothing.
+  #setOpening(on) {
+    if (on === this.opening) return;
+    this.opening = on;
+    for (const m of this.openable) { const d = { ...m.defines }; if (on) d.OPENING = ''; else delete d.OPENING; m.defines = d; m.needsUpdate = true; }
+    this.dirty = true;
+  }
+  // The opened programs compiled ahead (again when shadows or the lights change what a program is), so the first opening does not hitch.
+  #prepareOpening() {
+    const key = `${this.sh.on}|${this.lit.on}`;
+    if (key === this.prepared || this.opening) return;
+    this.prepared = key;
+    this.#setOpening(true); this.three.compile(this.scene, this.camera); this.#setOpening(false);
+  }
+  // #2351: whether something solid of the map hides the selected hero (judged again as the view, he or the map changes, about ten times a second), and the opening eased in and out as that says.
+  // It opens when two of six points of him are hidden and closes when fewer than two have been for 0.6 s, so it does not flicker at a wall's edge, nor stay open over one corner clipped by a wall.
+  #openStep(C, dt) {
+    const p = this.peek, s = this.state, id = this.hl.selected, e = s.entities[id], a = this.actors.get(id);
+    let o = null;
+    if (e && a && e.side === 'party' && !e.dead && !a.above && !a.unseen && !a.melded) {
+      const k = a.k ?? 1, x = a.x, y = a.y + (a.lift ?? 0), z = a.z;
+      o = { eye: C.eye, to: [x, y + OPEN.chest * k, z], r: OPEN.r, foot: y, steps: [] };
+      const drawn = [this.terrain, this.wallMesh, this.doorMesh];
+      const key = `${id}|${[...C.eye, x, y, z].map((v) => Math.round(v * 20)).join()}|${e.pos?.q},${e.pos?.r},${e.pos?.z}|${[...drawn.map((pc) => `${pc.geom?.id}:${pc.n}`), ...this.picMeshes.map((m) => m.geometry.id)].join()}`;
+      if (key !== p.key && this.now - p.at >= 0.09) {
+        p.key = key; p.at = this.now; p.steps = openSteps(s.map, e.pos);
+        const lx = x - C.eye[0], lz = z - C.eye[2], ll = Math.hypot(lx, lz) || 1, sx = (-lz / ll) * 0.35 * k, sz = (lx / ll) * 0.35 * k;
+        const up = (h) => y + h * k, samples = [[x, up(0.3), z], [x, up(0.65), z], [x, up(1), z], [x, up(1.5), z], [x + sx, up(0.65), z + sz], [x - sx, up(0.65), z - sz]];       // mostly low: a hero is covered from the feet up
+        const soups = [...drawn.map((pc) => ({ arr: pc.geom?.attributes.position.data.array, n: pc.n })), ...this.picMeshes.map((m) => ({ arr: m.geometry.attributes.position.array, n: 6, stride: 3 }))];
+        const n = hiddenCount({ ...o, steps: p.steps }, samples, soups);
+        p.n = n;
+      }
+      o.steps = p.steps ?? [];
+      if (p.n >= 2) { p.want = true; p.seen = this.now; } else if (p.want && this.now - p.seen >= 0.6) p.want = false;
+    } else { p.want = false; p.key = ''; p.n = 0; }
+    const target = p.want ? OPEN.r : 0, was = p.r;
+    p.r = this.reduced || !o ? target : p.r < target ? Math.min(target, p.r + (OPEN.r * dt) / 0.2) : Math.max(target, p.r - (OPEN.r * dt) / 0.2);
+    p.o = p.r > 0 && o ? { ...o, r: p.r } : null;
+    const U = this.u.open, T = U.uOpenTo.value;
+    this.#setOpening(!!p.o);
+    if (!p.o) { if (T.w !== 0 || was > 0) { T.w = 0; p.drawn = ''; this.dirty = true; } return; }
+    const E = U.uOpenEye.value, sig = [...p.o.to, p.o.r, ...p.o.eye, p.o.foot].join();
+    if (sig !== p.drawn) { p.drawn = sig; this.dirty = true; }
+    T.set(...p.o.to, p.o.r); E.set(...p.o.eye, p.o.foot);
+    U.uOpenStep.value.forEach((v, i) => { const t = p.o.steps[i]; if (t) v.set(t.x, t.y, t.z); else v.set(0, -1e6, 0); });
+  }
+  // Whether the floor whose top is at height `top` in column `h`, met by the ray at [x, y, z], is opened there: judged where the ray comes down on the top, or where it came into the side.
+  #openFloor(h, top, d, x, y, z) {
+    const o = this.peek.o; if (!o) return false;
+    const t = d[1] < 0 ? (top - o.eye[1]) / d[1] : -1, px = o.eye[0] + d[0] * t, pz = o.eye[2] + d[2] * t, at = t > 0 ? this.G.fromWorld(px, pz) : null;
+    return at && at.q === h.q && at.r === h.r ? openedAt(o, px, top, pz) : openedAt(o, x, y, z);
   }
   #buildShell() {
     const s = this.state, sh = s.map.shell, th = this.theme;
@@ -1740,7 +1805,7 @@ export class ThreeRenderer {
     this.sh.on = on;
     if (on) this.#shadowMake(); else this.#shadowFree();
     const defines = on ? { SHADOWS: '' } : {};
-    for (const m of this.receivers) { m.defines = { ...defines, ...(this.lit.on && this.lit.has(m) ? { LIGHTS: '' } : {}) }; m.needsUpdate = true; }
+    for (const m of this.receivers) { m.defines = { ...defines, ...(this.lit.on && this.lit.has(m) ? { LIGHTS: '' } : {}), ...(this.opening && this.openable.has(m) ? { OPENING: '' } : {}) }; m.needsUpdate = true; }
     this.u.sh.uSMap.value = on ? this.sh.rt.depthTexture : null;
   }
   #shadowMake() {
@@ -1873,6 +1938,7 @@ export class ThreeRenderer {
     if (!this.state) { if (this.dirty) { this.three.clear(); this.dirty = false; this.renders++; return true; } return false; }
     if (this.cutYaw === null || Math.abs(Math.atan2(Math.sin(c.yaw - this.cutYaw), Math.cos(c.yaw - this.cutYaw))) > 0.015 || this.#lookKey() !== this.cutLookKey) this.#buildWalls();
     this.#shellCutStep();       // #2034
+    this.#prepareOpening(); this.#openStep(C, dt);      // #2351
     this.#placeThings(dt);
     this.#lightStep(dt);
     this.anim += dt;
@@ -2165,7 +2231,8 @@ export class ThreeRenderer {
     const C = this.C, s = this.state; if (!C || !s || hit?.id) return null;
     let tag = null;
     const pc = this.wallMesh, d = this.#dir(C, px, py), sc = this.shell;
-    let near = pc.geom && nearestTag(C.eye, d, pc.geom.attributes.position.data.array, pc.n, this.wallMarks);
+    const O = this.peek.o, gone = O && ((t) => openedAt(O, C.eye[0] + d[0] * t, C.eye[1] + d[1] * t, C.eye[2] + d[2] * t));       // #2351: a wall that is opened names nothing
+    let near = pc.geom && nearestTag(C.eye, d, pc.geom.attributes.position.data.array, pc.n, this.wallMarks, 10, 200, gone);
     const outer = sc.geom && nearestTag(C.eye, d, sc.geom.attributes.position.data.array, sc.n, this.shellMarks);       // #2042: the building's outer shell
     if (outer && (!near || outer.t < near.t)) near = outer;
     const gh = this.standIns, stood = gh?.count && nearestTag(C.eye, d, gh.d, gh.count, gh.marks);       // #2213, #2220: a thing drawn as a model is named by what stands in for it
@@ -2174,7 +2241,8 @@ export class ThreeRenderer {
       let hidden = false;
       for (let t = 1; t < near.t - 0.1 && !hidden; t += 0.08) {
         const x = C.eye[0] + d[0] * t, y = C.eye[1] + d[1] * t, z = C.eye[2] + d[2] * t, column = pickable(s.map, this.G.fromWorld(x, z), this.ceiling, this.steps);
-        hidden = floorHit(column.map((sf) => surfY(sf.z, sf.tile)), y) >= 0;
+        const h = this.G.fromWorld(x, z);
+        hidden = floorHit(column.map((sf) => surfY(sf.z, sf.tile)).map((top) => (this.#openFloor(h, top, d, x, y, z) ? -Infinity : top)), y) >= 0;
       }
       if (!hidden) tag = near.tag;
     }
@@ -2276,14 +2344,17 @@ export class ThreeRenderer {
       if (top) { meet(top.id); first ??= top.id; continue; }
       const h = this.G.fromWorld(x, z), column = pickable(this.state.map, h, this.ceiling, this.steps);
       const tops = column.map((sf) => surfY(sf.z, sf.tile)), i = floorHit(tops, y);       // #1908: inside what is drawn of the floor (tilepick.js), not at any depth below its top
-      if (i >= 0) return land(h, column, i);
-      if (!deepAt) { const j = floorHit(tops, y, true); if (j >= 0) deepAt = { h, column, j }; }       // where the old rule would have landed: used only if something is drawn along the ray (below)
+      // #2351: a floor that is opened here is not there for a tap.
+      const left = this.peek.o ? tops.map((top) => (this.#openFloor(h, top, d, x, y, z) ? -Infinity : top)) : tops, met = left === tops ? i : floorHit(left, y);
+      if (met >= 0) return land(h, column, met);
+      if (!deepAt) { const j = floorHit(left, y, true); if (j >= 0) deepAt = { h, column, j }; }       // where the old rule would have landed: used only if something is drawn along the ray (below)
       if (!lifted && !column.length) lifted = liftedFloor(this.state.map, h, y, this.ceiling, this.steps);
       if (y < -60) break;
     }
     // #1908: no floor is drawn where the ray comes down. If a wall, a door or a face of the terrain is drawn along it (a cliff of a room's drop, a wall: the pick is the floor the ray comes down on, as it was), the tap is that; if nothing is, it is
     // black under the finger (a place the party has not seen is not sent) and the tap goes nowhere.
-    if (!first && !lifted && deepAt && [this.terrain, this.wallMesh, this.doorMesh].some((pc) => pc.geom && rayMeets(C.eye, d, pc.geom.attributes.position.data.array, pc.n))) return land(deepAt.h, deepAt.column, deepAt.j);
+    const drawnAlong = (pc) => pc.geom && (this.peek.o ? meetsKept(this.peek.o, C.eye, d, pc.geom.attributes.position.data.array, pc.n) : rayMeets(C.eye, d, pc.geom.attributes.position.data.array, pc.n));
+    if (!first && !lifted && deepAt && [this.terrain, this.wallMesh, this.doorMesh].some(drawnAlong)) return land(deepAt.h, deepAt.column, deepAt.j);
     if (!first && !lifted && deepAt && this.standIns?.count && rayMeets(C.eye, d, this.standIns.d, this.standIns.count)) return land(deepAt.h, deepAt.column, deepAt.j);       // #2213: a thing drawn as a model is met by its stand-in
     // Nothing drawn was met, but the tap fell on a floor the ceiling lifts away: reported, so the app can say so (#1711). A tap on a visible floor or a creature never gets here.
     return first ? { id: first, hex: this.state.entities[first].pos, along } : lifted ? { hidden: true, hex: lifted, id: null, along } : null;

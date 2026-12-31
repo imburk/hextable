@@ -24,8 +24,8 @@ test('the spell aim hint passes the spell id; the weapon attack hints still name
 
 test('the coverHint itself, run with a stub, is empty for Sacred Flame and not for another spell', () => {
   const body = fn.replace('function coverHint', 'return function coverHint');
-  const make = new Function('SAVES_PAST_COVER', 'inTheFight', 'S', 'isDM', 'knownCover', 'coverOf', 'COVER_NAME', 'name', 'sightOf', body);       // #1966: coverHint also asks sightOf for light and unseen (aimlight.js); a stub that says nothing
-  const h = make(SAVES_PAST_COVER, (S, ids) => ids, { entities: { a: { id: 'a' } } }, () => false, null, () => 'half', { half: 'half cover' }, () => 'Ash', () => new Map());
+  const make = new Function('SAVES_PAST_COVER', 'inTheFight', 'S', 'isDM', 'knownCover', 'coverOf', 'COVER_NAME', 'name', 'sightOf', 'coverWhy', 'inTheWay', body);       // #1966: coverHint also asks sightOf for light and unseen (aimlight.js), and #2355 what makes the cover (aimrange.js); stubs that say nothing
+  const h = make(SAVES_PAST_COVER, (S, ids) => ids, { entities: { a: { id: 'a' } } }, () => false, null, () => 'half', { half: 'half cover' }, () => 'Ash', () => new Map(), (c) => c, () => []);
   assert.equal(h({}, ['a'], 'sacred-flame'), '');
   assert.equal(h({}, ['a'], 'toll-the-dead'), ' (Ash: half cover)');
 });

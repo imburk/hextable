@@ -94,7 +94,7 @@ test("a foe behind total cover (a shut door in a wall) is left out, as the actio
   const behind = spawn(s, { q: 1, r: 0 }, "Gob"), here = spawn(s, { q: -1, r: 1 }, "Bo");
   assert.deepEqual(targetsFor(s, s.entities.hero, { feature: "zap" }), [here]);
   const r = apply(structuredClone(s), { type: "feature", actor: "hero", feature: "zap", target: behind }, DM);
-  assert.match(r.error, /There is a wall between/);
+  assert.match(r.error, /There is a closed wooden door between/);
   agrees(s, "zap");
 });
 

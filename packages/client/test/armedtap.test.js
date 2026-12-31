@@ -2,12 +2,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { armedTap, tagTap, tagHit, strikeWords, strikeAsked, strikePress, openTap, firstHeroes, NO_AIM, PARTS } from '../armedtap.js';
 import { apply } from '../../rules/src/engine.js';
 import { newGame } from '../../rules/src/scenario.js';
 import { view } from '../../rules/src/view.js';
 import { TAP_WORDS } from '../hints.js';
 import { tagDoubt } from '../tilepick.js';
+import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { after } from 'node:test';
+// #2355: the module asks the rules which refusals are for something solid between, so it is read beside them, as the page lays them (`./shared`).
+const laid = mkdtempSync(join(tmpdir(), 'armedtap-'));
+cpSync(new URL('../../rules/src', import.meta.url), join(laid, 'shared'), { recursive: true });
+cpSync(new URL('..', import.meta.url), laid, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
+after(() => rmSync(laid, { recursive: true, force: true }));
+const { armedTap, tagTap, tagHit, strikeWords, strikeAsked, strikePress, openTap, firstHeroes, NO_AIM, PARTS } = await import(pathToFileURL(join(laid, 'armedtap.js')));
 
 const src = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const ARMED = ['attack', 'action', 'spell', 'feature', 'follow'];

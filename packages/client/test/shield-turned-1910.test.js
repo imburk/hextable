@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { foeHow } from '../hints.js';       // #2355: the case says a foe's reasons with it
 
 const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../app.js'), 'utf8');
 const caseSrc = src.match(/case 'attack': \{[\s\S]*?\n    \}/)?.[0];
 assert.ok(caseSrc, 'app.js has the attack case of words()');
-const words = new Function('n', 'behind', 'wallTarget', 'wallResult', `return (ev) => { switch (ev.type) { ${caseSrc} } };`)((id) => id[0].toUpperCase() + id.slice(1), () => '', () => 'a wall', () => 'Hit.');
+const words = new Function('n', 'behind', 'wallTarget', 'wallResult', 'foeHow', `return (ev) => { switch (ev.type) { ${caseSrc} } };`)((id) => id[0].toUpperCase() + id.slice(1), () => '', () => 'a wall', () => 'Hit.', foeHow);
 
 const mine = { type: 'attack', actor: 'zaarth', target: 'goblin', name: 'Longsword', rolls: [12], nat: 12, total: 17, ac: 22, mode: 'normal', why: [], hit: false, crit: false };
 const theirs = { type: 'attack', actor: 'goblin', target: 'zaarth', name: 'Scimitar', mode: 'normal', why: [], hit: false, crit: false, ac: 18 };

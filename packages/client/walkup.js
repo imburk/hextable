@@ -2,10 +2,12 @@
 // Pure: the page lends what it knows (the engine's own move options on this viewer's state, the engine's answer to the strike from a hex on a copy), and this module chooses the hex and says the words.
 // Nothing here decides a rule: a hex is offered only where the engine, asked on a copy with the hero standing there, would take the attack.
 import { nameList, provokeWords } from './hints.js';
+import { solidBetween } from './shared/walls.js';
 
-// Why the strike is refused from here: 'wall' (the engine says a wall is between), 'far' (beyond the weapon's reach; `feet` is measured between the bodies, footprint to footprint), or 'other' (the engine's own reason, which a walk does not mend).
+// Why the strike is refused from here: 'wall' (the engine says a wall is between), 'door' (it names a shut door between, #2355), 'far' (beyond the weapon's reach; `feet` is measured between the bodies, footprint to footprint), or 'other' (the engine's own reason, which a walk does not mend).
 export function whyNot({ why, feet, reach }) {
-  if (/\bwall\b/i.test(String(why ?? ''))) return 'wall';       // the engine's own words come first: a Large foe whose body touches the hero is not "out of reach"
+  const solid = solidBetween(why);       // the engine's own words come first: a Large foe whose body touches the hero is not "out of reach"
+  if (solid) return solid;
   if (Number.isFinite(feet) && Number.isFinite(reach) && feet > reach) return 'far';
   return 'other';
 }
@@ -50,12 +52,12 @@ const ft = (n) => `${Math.round(n)} ft`;
 
 // The hint bar's line for the foe a walk is offered to. `kind` is `whyNot`'s.
 export function walkOfferWords({ foe, kind, feet, cost, more = false }) {
-  const why = kind === 'wall' ? 'a wall is between' : kind === 'far' ? `${ft(feet)} away, out of reach` : 'cannot be struck from here';
+  const why = kind === 'wall' ? 'a wall is between' : kind === 'door' ? 'a shut door is between' : kind === 'far' ? `${ft(feet)} away, out of reach` : 'cannot be struck from here';
   return `${foe}: ${why}. Walk ${ft(cost)} to reach it${more ? '. V marks the next foe' : ''}`;
 }
 
 // What follows the engine's own words (or ours) when no hex this turn would do: said plainly. null for a refusal a walk would not have mended (`kind` 'other').
-export const noWalkWords = (foe, kind) => (kind === 'wall' || kind === 'far' ? `${foe} cannot be reached this turn` : null);
+export const noWalkWords = (foe, kind) => (kind === 'wall' || kind === 'door' || kind === 'far' ? `${foe} cannot be reached this turn` : null);
 
 // The line once the path and the hex are lit (the first tap or press): what the next one does, and the question a walk like any other asks (`ask`: the drop's or the Opportunity Attack's words, as a move's first tap says them).
 export function shownWords({ foe, cost, ask = '' }) {

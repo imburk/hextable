@@ -157,7 +157,7 @@ export const spells2 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A flame springs from a touched object and sheds Bright Light in a 20-foot radius and Dim Light 20 feet more until dispelled, giving no heat and using no fuel. The cast may name a map object the caster touches; with none named the engine keeps the light on the caster. Covering it, a lit thing picked up or handed on, and the ruby dust the spell consumes are the DM's.",
+    text: "A flame springs from a touched object and sheds Bright Light in a 20-foot radius and Dim Light 20 feet more until dispelled, giving no heat and using no fuel. The cast may name a map object the caster touches; with none named the engine keeps the light on the caster. Covering the flame, a lit thing picked up or handed on, and the ruby dust the spell consumes are the DM's.",
   },
   {
     id: "darkness", name: "Darkness", source: "SRD 5.2.1",
@@ -269,7 +269,7 @@ export const spells2 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "Senses any trap in line of sight within 120 feet and its general nature, but not its location. The engine tells the DM what the map holds; the DM tells the player.",
+    text: "Senses any trap in line of sight within 120 feet and its general nature, but not its location. The engine tells the DM what traps the map holds; the DM tells the player of any trap in sight within 120 feet and its general nature.",
   },
   {
     id: "flame-blade", name: "Flame Blade", source: "SRD 5.2.1",
@@ -286,7 +286,7 @@ export const spells2 = [
     kinds: ["damage"],
     roll: "attack",
     tier: "assist", checked: true,
-    text: "A fiery blade in the caster's free hand for up to 10 minutes of Concentration. The attack command with Flame Blade (a Magic action) makes a melee spell attack for 3d6 fire plus the spellcasting modifier (1d6 more per slot level above 2), and the blade sheds Bright Light in 10 feet and Dim Light 10 feet more. The engine gives the caster the attack and the light and takes them away when the spell ends; the DM keeps to the free hand.",
+    text: "A fiery blade in the caster's free hand for up to 10 minutes of Concentration. The attack command with Flame Blade (a Magic action) makes a melee spell attack for 3d6 fire plus the spellcasting modifier (1d6 more per slot level above 2), and the blade sheds Bright Light in 10 feet and Dim Light 10 feet more. The engine gives the caster the attack and the light and takes them away when the spell ends; the DM ends the blade when the caster lets go of it.",
   },
   {
     id: "flaming-sphere", name: "Flaming Sphere", source: "SRD 5.2.1",
@@ -300,7 +300,7 @@ export const spells2 = [
     kinds: ["damage"],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A 5-foot sphere of fire on the ground within 60 feet, up to a minute of Concentration. A creature ending its turn within 5 feet of it makes a Dexterity save or takes 2d6 fire damage (half on a success; 1d6 more per slot level above 2). As a Bonus Action the caster rolls it up to 30 feet (moveZone), over barriers up to 5 feet tall and pits up to 10 feet wide, not through walls or closed doors; a creature whose space it enters saves and stops it. It sheds Bright Light 20 feet and Dim Light 20 more and lights flammable objects it touches (the DM judges one with no burning state).",
+    text: "A 5-foot sphere of fire on the ground within 60 feet, up to a minute of Concentration. A creature ending its turn within 5 feet of it makes a Dexterity save or takes 2d6 fire damage (half on a success; 1d6 more per slot level above 2). As a Bonus Action the caster rolls it up to 30 feet (moveZone), over barriers up to 5 feet tall and pits up to 10 feet wide, not through walls or closed doors; a creature whose space it enters saves and stops it. The sphere sheds Bright Light 20 feet and Dim Light 20 more and lights flammable objects it touches (the DM judges one with no burning state).",
   },
   {
     id: "gentle-repose", name: "Gentle Repose", source: "SRD 5.2.1",
@@ -353,7 +353,7 @@ export const spells2 = [
     kinds: ["damage", "control"],
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "A manufactured metal object glows red-hot: the creature holding or wearing it (the target) takes 2d8 fire and makes a Constitution save or drops it if it can; if it keeps it, it has Disadvantage on attack rolls and ability checks until the start of the caster's next turn. The engine does the first hit and gives that Disadvantage after the save either way; if a creature that failed could drop the object, the DM moves it and ends the Disadvantage on that creature. The DM runs the object and others touching it. Later turns: a Bonus Action repeats the heat (the again action).",
+    text: "A manufactured metal object glows red-hot: the creature holding or wearing it (the target) takes 2d8 fire and makes a Constitution save or drops it if it can; if it keeps it, it has Disadvantage on attack rolls and ability checks until the start of the caster's next turn. The engine does the first hit and gives that Disadvantage either way; if a creature that failed could drop the object, the DM moves the object and ends that creature's Disadvantage on attack rolls and ability checks. The DM damages others touching the heated object. Later: a Bonus Action repeats the heat (the again action).",
   },
   {
     id: "hold-person", name: "Hold Person", source: "SRD 5.2.1",
@@ -478,7 +478,7 @@ export const spells2 = [
     higher: {"slot": {"damage": "1d8"}},
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "One creature makes a Wisdom save, taking 3d8 psychic damage on a failure or half on a success; damage grows with higher slots. On a failure the caster also always knows the target's location for up to an hour of Concentration (on the same plane), and the target cannot hide from the caster or gain the benefit of Invisible against it. The DM tracks that.",
+    text: "One creature makes a Wisdom save, taking 3d8 psychic damage on a failure or half on a success; damage grows with higher slots. On a failure the caster also always knows the target's location for up to an hour of Concentration (on the same plane), and the target cannot hide from the caster or gain the benefit of Invisible against it. The DM keeps track of the target's location and of the bar on hiding and on Invisible.",
   },
   {
     id: "mirror-image", name: "Mirror Image", source: "SRD 5.2.1",
@@ -526,7 +526,7 @@ export const spells2 = [
     effects: [{"modifier": {"on": "check", "op": "add", "value": 10, "scope": {"skill": "stealth"}, "inZone": true}}, {"modifier": {"on": "check", "op": "add", "value": 10, "scope": {"skill": "stealth"}}, "to": "caster"}, {"manual": "Pass without Trace: the caster and the creatures chosen leave no tracks while they are in the 30-foot Emanation, which moves with the caster. The DM handles the tracks; the engine holds the +10 only while a creature is inside."}],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A 30-foot emanation around the caster gives the caster and chosen creatures in it +10 to Dexterity (Stealth) checks and leaves no tracks, for up to an hour of Concentration. The engine gives the bonus to a chosen creature only while it is inside the emanation, which goes with the caster: walk out, or let the caster walk away, and it stops; come back and it applies again. The DM handles the tracks.",
+    text: "A 30-foot emanation around the caster gives the caster and chosen creatures in it +10 to Dexterity (Stealth) checks and leaves no tracks, for up to an hour of Concentration. The engine gives the bonus to a chosen creature only while it is inside the emanation, which goes with the caster: walk out, or let the caster walk away, and it stops; come back and it applies again. The DM sees that the affected creatures leave no tracks.",
   },
   {
     id: "phantasmal-force", name: "Phantasmal Force", source: "SRD 5.2.1",
@@ -651,7 +651,7 @@ export const spells2 = [
     kinds: ["control", "utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A 20-foot-radius sphere of silence for up to 10 minutes of Concentration. A creature inside cannot cast a spell with a Verbal component (the engine refuses it), and one entirely inside takes no Thunder damage. The DM judges sound made within or passing through it and applies the Deafened condition to a creature entirely inside.",
+    text: "A 20-foot-radius sphere of silence for up to 10 minutes of Concentration. A creature inside cannot cast a spell with a Verbal component (the engine refuses it), and one entirely inside takes no Thunder damage. The DM judges sound made within or passing through the sphere and applies the Deafened condition to a creature entirely inside.",
   },
   {
     id: "spider-climb", name: "Spider Climb", source: "SRD 5.2.1",
@@ -664,7 +664,7 @@ export const spells2 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A touched willing creature gains a Climb Speed equal to its Speed for up to an hour of Concentration, which the engine applies: it climbs a wall or a cliff at that Speed with no extra cost per foot, and loses it when the spell ends. Higher slots add one creature each. The DM lets it move along ceilings, and holds that its hands stay free.",
+    text: "A touched willing creature gains a Climb Speed equal to its Speed for up to an hour of Concentration, which the engine applies: it climbs a wall or a cliff at that Speed with no extra cost per foot, and loses it when the spell ends. Higher slots add one creature each. The DM lets the spider-climbing creature move along ceilings, and keeps its hands free.",
   },
   {
     id: "spike-growth", name: "Spike Growth", source: "SRD 5.2.1",
@@ -690,7 +690,7 @@ export const spells2 = [
     kinds: ["damage"],
     roll: "attack",
     tier: "assist", checked: true,
-    text: "A floating spectral weapon appears in a space within 60 feet for up to a minute of Concentration. Cast in a fight, it acts straight after the caster and the caster's player plays that turn: it moves up to 20 feet and makes the caster's melee spell attack against a creature within 5 feet of it, for 1d8 plus the spellcasting modifier Force damage (1d8 more per slot level above 2). On later turns a Bonus Action commands it again. The engine runs the weapon as a bonded creature nothing can hurt; the DM keeps the target within 5 feet of it.",
+    text: "A floating spectral weapon appears in a space within 60 feet for up to a minute of Concentration. Cast in a fight, it acts straight after the caster and the caster's player plays that turn: it moves up to 20 feet and makes the caster's melee spell attack against a creature within 5 feet of it, for 1d8 plus the spellcasting modifier Force damage (1d8 more per slot level above 2). On later turns a Bonus Action commands it again. The engine runs the weapon as a bonded creature nothing can hurt; the DM checks that the creature attacked is within 5 feet of the weapon.",
   },
   {
     id: "suggestion", name: "Suggestion", source: "SRD 5.2.1",
@@ -712,7 +712,7 @@ export const spells2 = [
     effects: [{"modifier": {"on": "damage.taken", "op": "mirror", "within": 60}}, {"modifier": {"on": "ac", "op": "add", "value": 1}}, {"modifier": {"on": "save.str", "op": "add", "value": 1}}, {"modifier": {"on": "save.dex", "op": "add", "value": 1}}, {"modifier": {"on": "save.con", "op": "add", "value": 1}}, {"modifier": {"on": "save.int", "op": "add", "value": 1}}, {"modifier": {"on": "save.wis", "op": "add", "value": 1}}, {"modifier": {"on": "save.cha", "op": "add", "value": 1}}, {"modifier": {"on": "damage.taken", "op": "resist"}}, {"manual": "Warding Bond: the target must be willing, and the caster and the target must each wear one of the two rings (50 GP or more apiece) for the duration. The DM checks both."}],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A willing touched creature other than the caster gets +1 to AC and saving throws and Resistance to all damage for an hour. Each time it takes damage, the caster takes the same amount; the spell ends if the caster drops to 0 Hit Points, if the two are more than 60 feet apart, or if it is cast again on either of them. The engine does all of that; the DM sees that the target is willing and that both wear the rings.",
+    text: "A willing touched creature other than the caster gets +1 to AC and saving throws and Resistance to all damage for an hour. Each time it takes damage, the caster takes the same amount; the spell ends if the caster drops to 0 Hit Points, if the two are more than 60 feet apart, or if it is cast again on either of them. The engine applies the bonuses, the shared damage and the spell's ending; the DM sees that the target is willing and that the caster and the target both wear the rings.",
   },
   {
     id: "web", name: "Web", source: "SRD 5.2.1",
@@ -738,6 +738,6 @@ export const spells2 = [
     kinds: ["utility"],
     roll: "save:cha",
     tier: "assist", checked: true,
-    text: "A 15-foot-radius zone for 10 minutes: a creature entering it for the first time on a turn or starting its turn there makes a Charisma save, and on a failure cannot speak a deliberate lie while inside. The engine runs the zone and the saves and tells the DM who failed; the DM holds them to it.",
+    text: "A 15-foot-radius zone for 10 minutes: a creature entering it for the first time on a turn or starting its turn there makes a Charisma save, and on a failure cannot speak a deliberate lie while inside. The engine runs the zone and the saves and tells the DM who failed; the DM keeps a creature that failed from speaking a deliberate lie while it is in the zone.",
   },
 ];

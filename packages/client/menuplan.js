@@ -21,11 +21,11 @@ export function pickPlan(S, { me, dm = false, solo = false, takes = false } = {}
 // Null out of a fight.
 export function turnChip(S, plays = () => false, { turn = {}, home = 'arc' } = {}) {
   const enc = S?.encounter; if (!enc) return null;
-  const tl = screenTurnLine(S, plays, turn); if (!tl) return null;
+  const tl = screenTurnLine(S, plays, { ...turn, downSaid: true }); if (!tl) return null;       // #2355: a downed hero's chip still says the round and the turn
   const round = `Round ${enc.round}`, o = enc.order?.[enc.turn], cur = o && !o.someone ? S.entities?.[o.id] : null;
   const plain = (text) => ({ round: '', who: text, rest: '', text, mine: false, label: text });
-  // The lines that are not "whose turn": between two turns, a reaction asked, this person's hero down, an unseen turn, nobody up. They stand as `screenTurnLine` says them.
-  if (enc.between || tl.waiting || tl.down || !cur || o.someone) {
+  // The lines that are not "whose turn": between two turns, a reaction asked, an unseen turn, nobody up. They stand as `screenTurnLine` says them.
+  if (enc.between || tl.waiting || !cur || o.someone) {
     if (tl.text.startsWith(`${round} \u00b7 `)) { const who = tl.text.slice(round.length + 3); return { round, who, rest: '', text: tl.text, mine: false, label: tl.text }; }
     return tl.text === round ? { round, who: '', rest: '', text: round, mine: false, label: round } : plain(tl.text);
   }

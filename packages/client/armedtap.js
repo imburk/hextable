@@ -7,6 +7,7 @@
 //   - nothing armed, a column open, or one of the DM's placing modes: the badge is what it was (select the creature, open the column of a creature the viewer moves);
 //   - any other aim armed: a tap on another creature's badge is a tap on that creature, as one on its body is (aimed at it if the armed action may be, the engine's reason said if not, the aim stays).
 // Name, bar and marks have no pointer events of their own: the map takes the touch, and tilepick.js (`takeName`) says whose it is.
+import { solidBetween } from './shared/walls.js';
 
 // The modes in which a tap on a creature is not an aim: nothing armed, the column of heights, the DM putting something down, a move the game offered.
 export const NO_AIM = new Set(['move', 'fly', 'party', 'spawn', 'place', 'encounter', 'owed']);
@@ -47,10 +48,10 @@ export const strikeWords = (weapon, foe) => `${weapon} on ${foe}`;
 export const strikeAsked = (ask, want, S) => !!ask && !!want && ask.id === want.id && ask.foe === want.foe && ask.a === want.attack && askStands(ask, S);
 export const strikePress = (ask, want, S, finger) => (!finger || strikeAsked(ask, want, S) ? { send: true, ask: null } : { send: false, ask: { id: want.id, foe: want.foe, a: want.attack, stamp: askStamp(S, want.id, want.foe) } });
 
-// #2339: what of a tap's plan (flurry.js `tapPlan`) the engine would take. `no(it, cantrip)` is its refusal on a copy of what the screen holds ('' for none). A cantrip is left out only for a wall:
+// #2339: what of a tap's plan (flurry.js `tapPlan`) the engine would take. `no(it, cantrip)` is its refusal on a copy of what the screen holds ('' for none). A cantrip is left out only for a wall or a shut door (#2355):
 // its cast may want a choice that a tap does not make yet. `why` is the refusal to say.
 export function openTap(plan, no) {
-  const w = plan.weapon ? no(plan.weapon, false) : '', c = plan.cantrip ? no(plan.cantrip, true) : '', wall = /\bwall\b/i.test(c) ? c : '';
+  const w = plan.weapon ? no(plan.weapon, false) : '', c = plan.cantrip ? no(plan.cantrip, true) : '', wall = solidBetween(c) ? c : '';
   return { plan: { ...plan, weapon: w ? null : plan.weapon, cantrip: wall ? null : plan.cantrip }, why: w || wall };
 }
 

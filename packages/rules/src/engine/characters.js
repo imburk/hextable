@@ -1048,7 +1048,7 @@ Object.assign(handlers, {
     !t.dead || fail(`${t.name} is dead.`);
     (up(t) && !incapacitatedBy(t)) || fail(`${t.name} is ${incapacitatedBy(t) ?? 'down'} and can't take it.`);
     apart(s, e, t) * FT <= HAND_FEET || fail(`${t.name} is more than ${HAND_FEET} feet away.`);
-    walled(s, e, t);
+    walled(s, e, t, ctx);
     const lit = carriesLit(e, h);
     !lit || !t.light || fail(`${t.name} already carries a light.`);
     const thing = { name: h.name, ...(h.spec ? { spec: h.spec } : {}) };

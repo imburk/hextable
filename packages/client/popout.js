@@ -3,7 +3,7 @@
 import { LIMITS, newId, popEnd, readHash } from './popchannel.js';
 
 const HOSTS = { turns: 'tracker', log: 'log', dice: 'dicepanel', character: 'sheet' };      // the panel's element, by the id the main window's style sheets know it by
-const GONE = { closed: 'The main window closed.', silent: 'The main window closed.', gone: 'You left the table in the main window.' };
+const GONE = { closed: 'The main window closed.', silent: 'The main window closed.', gone: 'You left the table in the main window.', other: 'The table this window showed is gone: the main window is playing another game.' };
 
 // The pop-out page. `load()` gives { PANELS, THEMES, installPacks } (popout-panels.js); a test hands its own, with a fake window and channel.
 export async function shell({ win, hash, load, BC = win.BroadcastChannel }) {
