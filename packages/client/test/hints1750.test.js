@@ -129,3 +129,11 @@ test('a player\'s own record of a foe warns too, only where the step leaves its 
   bare.entities.m1.actions = []; bare.entities.m1.attacks = [];
   assert.deepEqual(provokers(bare, bare.entities.fighter, away), [], 'the DM\'s screen: a foe with no melee attack');
 });
+
+test('the health ring\'s tip waits while its creature is dying or dead (#2392)', () => {
+  assert.equal(W.ringQuiet({ hp: 0 }), true);
+  assert.equal(W.ringQuiet({ hp: 8, dead: true }), true);
+  assert.equal(W.ringQuiet({ hp: 1 }), false);
+  assert.equal(W.ringQuiet(null), false);
+  assert.match(app, /theirs: \(e\) => playedByOther\(e\) \|\| ringQuiet\(e\)/);
+});
