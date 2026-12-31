@@ -190,7 +190,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     return `${head}${stop ? stopText(stop) : ''}${says ? `<p class="at-says">${esc(says)}</p>` : ''}<div class="at-acts">
       ${acts}
       </div>${checksBox(r?.raw.terrain)}${j.pace ? `<div class="at-pace" role="group" aria-label="Pace">${PACES.map((p) => { const t = p === j.pace ? null : tryOut({ type: 'journeyStep', hours: 0.02, pace: p, ...(tired ? { push: true } : {}) }), no = t && !t.ok && /pace at most/.test(t.error); return `<button type="button" data-at="pace" data-pace="${p}" aria-pressed="${p === (pace ?? j.pace)}"${no ? ` disabled title="${esc(t.error)}"` : ''}>${PACE_WORDS[p]}</button>`; }).join('')}</div>${pace && pace !== j.pace ? '<p class="note">From the next stretch on.</p>' : ''}` : ''}
-      <details class="at-more"><summary>More</summary><div class="at-acts">${!stop ? btn('fight', 'Fight here', { note: 'a fight on the way' }) : ''}${!tired ? btn('camp', 'Make camp', { note: 'a Long Rest' }) : ''}${mounted ? btn('gallop', 'Gallop for an hour', { note: noGallop ?? 'twice the distance, once a rest', off: !!noGallop }) : ''}${btn('now', 'Arrive now', { note: 'no more time passes' })}${btn('time', 'Skip to the arrival', { note: `${timeText(left)} pass, no camps` })}${j.stopped === 'dm' ? '' : btn('halt', 'Stop on the way', { note: 'then take them to any place' })}</div></details>`;
+      ${!stop || !tired || mounted ? `<details class="at-more"><summary>More</summary><div class="at-acts">${!stop ? btn('fight', 'Fight here', { note: 'a fight on the way' }) : ''}${!tired ? btn('camp', 'Make camp', { note: 'a Long Rest' }) : ''}${mounted ? btn('gallop', 'Gallop for an hour', { note: noGallop ?? 'twice the distance, once a rest', off: !!noGallop }) : ''}</div></details>` : ''}<details class="at-more at-end"><summary>End the journey</summary><div class="at-acts">${btn('now', 'Arrive now', { note: 'no more time passes' })}${btn('time', 'Skip to the arrival', { note: `${timeText(left)} pass, no camps` })}${j.stopped === 'dm' ? '' : btn('halt', 'Stop on the way', { note: 'then take them to any place' })}</div></details>`;
   }
   // ---------- checks by the terrain's DC (Decision 6). The DM's alone ----------
   // One traveller at a time, the game's own `check` with a private DC, as "Ask for a roll" sends it.
@@ -379,9 +379,10 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     else html = at.journey ? journeyCard() : homeCard();
     if (html === drawn) return fill();
     const f = card.contains(document.activeElement) ? document.activeElement : null, key = f && (f.dataset.in ? `[data-in="${f.dataset.in}"]` : f.dataset.ed ? `[data-ed="${f.dataset.ed}"]` : f.dataset.row ? `[data-row="${f.dataset.row}"][data-col="${f.dataset.col}"]` : f.dataset.at ? `[data-at="${f.dataset.at}"]${['id', 'pace', 'node', 'spot', 'route', 'row', 'monster', 'key', 'how', 'i'].filter((k) => f.dataset[k]).map((k) => `[data-${k}="${CSS.escape(f.dataset[k])}"]`).join('')}` : null);
-    const more = !!card.querySelector('.at-more')?.open, checks = !!card.querySelector('.at-checks')?.open, top = card.scrollTop;
+    const more = !!card.querySelector('.at-more:not(.at-end)')?.open, ends = !!card.querySelector('.at-end')?.open, checks = !!card.querySelector('.at-checks')?.open, top = card.scrollTop;
     drawn = html; card.innerHTML = html; card.scrollTop = top; fill();
-    if (more && card.querySelector('.at-more')) card.querySelector('.at-more').open = true;
+    if (more && card.querySelector('.at-more:not(.at-end)')) card.querySelector('.at-more:not(.at-end)').open = true;
+    if (ends && card.querySelector('.at-end')) card.querySelector('.at-end').open = true;
     if (checks && card.querySelector('.at-checks')) card.querySelector('.at-checks').open = true;
     const back = key ? card.querySelector(key) : null;
     if (back) { back.focus({ preventScroll: true }); if (back.dataset.in && (back.type === 'number' || back.type === 'text')) { const v = back.value; back.value = ''; back.value = v; } }      // the caret at the end

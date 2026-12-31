@@ -31,6 +31,8 @@ import { endEncounter, endHold, startEncounter } from './resolve.js';
 import { carryEdits, sameMap } from './atlasedit.js';
 import { cameTo, carryKnowing, creatureAnywhere, forgetKnowing, pruneKnowing } from './knowing.js';
 
+// The DM's refusal while a journey is under way says where it is ended (#2367).
+export const JOURNEY_ON = 'The party is on a journey: end it first (open the atlas, then "End the journey").';
 const dmOnly = (ctx, what) => ctx.role === 'dm' || fail(`Only the DM can ${what}.`);
 const noFight = (s) => !s.encounter || fail('Nobody can go anywhere in the middle of a fight.');
 const own = (o, k) => !!o && typeof o === 'object' && typeof k === 'string' && Object.hasOwn(o, k);
@@ -509,7 +511,7 @@ function worldIndex(s, a, ctx, ev) {
   const rec = joins ? ((typeof alias === 'string' && own(s.campaign?.modules, alias) && s.campaign.modules[alias]) || fail('No such module in this campaign.')) : null;
   if (!joins) {
     !s.encounter || fail('A world cannot be loaded in the middle of a fight.');
-    !s.journey || fail('The party is on a journey: end it first.');
+    !s.journey || fail(JOURNEY_ON);
   }
   const ix = joins && a.index === null ? null : a.index;
   const problem = ix === null ? null : indexProblem(ix, { alias });
@@ -957,7 +959,7 @@ export const handlers = {
   goTo(s, a, ctx, ev) {
     dmOnly(ctx, 'move the table to another place');
     noFight(s);
-    !s.journey || fail('The party is on a journey: end it first.');
+    !s.journey || fail(JOURNEY_ON);
     const from = s.place ?? null;
     from !== null || fail('The map in play is not a place of the world. Add it as a place first (nodeAdd with here), so that it is kept.');
     nodeNamed(s, a.node);
