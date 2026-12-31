@@ -12,6 +12,7 @@ import { partyView, sightRule, unknown } from '../vision.js';
 import { SIZES } from '../content/sizes.js';
 import { barriers } from '../walls.js';
 import { attuneMax, attuneProblem, classesOf, copyCost, copyInto, copyProblem, derive, heldItems, itemBase, itemName, keepCopied, keepSpellLevels, levelOf, shieldEntry, spellChanges, spellDiff, spellUse, spellWindow, validate, withSpells } from '../derive.js';
+import { splitCount } from '../gearnames.js';
 import { able, control, current, ent, fail, hostile, hpOpts, inFight, living, need, ownerOf, payAction, extraLeft, RuleError, up, walled } from './shared.js';
 import { contentName, fitsOn, isPile, joinEncounter, lookAround, nearObject, objectName, objectOf, objectShown, openContents, pileAt, pileContents, pileId, PILE_MAX } from './world.js';
 import { abilityCheck, cure, dropHeld } from './rolls.js';
@@ -866,13 +867,9 @@ const withoutWords = (names) => (names.length ? `: without ${names.slice(0, 4).j
 // the use's `bundle` when it names one (the SRD sells Iron Spikes in bundles of ten) and one otherwise. The kind is the name without its count and its plural s, in any case. A use with a `cost` needs one of its
 // item and spends one: the last of a name takes the name out of the gear, any other puts the count down by one in the name, in the form it was written ("Iron Spikes" becomes "Iron Spikes (9)").
 const countOf = (g, cost) => {
-  const name = String(g).trim();
-  let m = /^(.*?)\s*\((\d+)\)$/.exec(name), form = 'paren';
-  if (!m) { m = /^(\d+)\s*[x\u00d7]?\s+(.*)$/i.exec(name); if (m) m = [m[0], m[2], m[1]], form = 'lead'; }
-  if (!m) { m = /^(.*?)\s*[x\u00d7]\s*(\d+)$/i.exec(name); form = 'times'; }
-  const base = m ? m[1].trim() : name, kind = (x) => x.trim().toLowerCase().replace(/\s+/g, ' ').replace(/s$/, '');
+  const { base, form, n } = splitCount(g), kind = (x) => x.trim().toLowerCase().replace(/\s+/g, ' ').replace(/s$/, '');
   if (kind(base) !== kind(cost.item)) return null;
-  return m ? { base, form, n: Number(m[2]) } : { base, form: 'bare', n: /s$/i.test(base) && cost.bundle ? cost.bundle : 1 };
+  return { base, form, n: form !== 'bare' ? n : /s$/i.test(base) && cost.bundle ? cost.bundle : 1 };
 };
 // The place in the gear that can pay the cost (the first name of that kind with one or more left), or -1.
 export const stockOf = (e, cost) => (Array.isArray(e.gear) ? e.gear.findIndex((g) => (countOf(g, cost)?.n ?? 0) >= 1) : -1);

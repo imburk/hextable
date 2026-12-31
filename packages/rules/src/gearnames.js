@@ -1,0 +1,43 @@
+// What a name written in a creature's `gear` says: the count in it, and which thing of the table it names (docs/specs/shops.md, P8).
+// Pure and importing nothing, so any module may use it: the content to search is passed in.
+const APOSTROPHE = /[\u2018\u2019\u02bc]/g;
+// A name as it is compared: any case, straight or curly apostrophes, single spaces.
+export const plainName = (s) => String(s).replace(APOSTROPHE, "'").trim().toLowerCase().replace(/\s+/g, ' ');
+
+// The count written in a name: "Iron Spikes (10)" ('paren'), "10 Iron Spikes" ('lead'), "Iron Spikes x10" ('times'), or none ('bare', `n` null).
+// `base` is the name without it.
+export function splitCount(g) {
+  const name = String(g).trim();
+  let m = /^(.*?)\s*\((\d+)\)$/.exec(name), form = 'paren';
+  if (!m) { m = /^(\d+)\s*[x\u00d7]?\s+(.*)$/i.exec(name); if (m) m = [m[0], m[2], m[1]], form = 'lead'; }
+  if (!m) { m = /^(.*?)\s*[x\u00d7]\s*(\d+)$/i.exec(name); form = 'times'; }
+  return m ? { base: m[1].trim(), form, n: Number(m[2]) } : { base: name, form: 'bare', n: null };
+}
+
+const FAMILY = { 'arcane focus': 'arcane', 'druidic focus': 'druidic', 'holy symbol': 'holy' };
+// The names a written name may stand for: itself, and without the plural s or es.
+const singulars = (n) => [n, ...(n.endsWith('s') ? [n.slice(0, -1)] : []), ...(/(ch|sh|x|ss)es$/.test(n) ? [n.slice(0, -2)] : [])];
+
+// The entry of one table that a name (without its count) names, or undefined.
+function entry(list, base) {
+  const want = plainName(base);
+  // "Arcane Focus (crystal)", as the SRD's starting equipment writes a focus: the form named, of that family. The table says its staff is also a Quarterstaff.
+  const f = /^(.+) \((.+)\)$/.exec(want);
+  if (f && Object.hasOwn(FAMILY, f[1])) return list.find((e) => e.focus === FAMILY[f[1]] && (plainName(e.name) === f[2] || (f[2] === 'quarterstaff' && /staff$/.test(plainName(e.name)))));
+  for (const w of singulars(want)) { const e = list.find((x) => plainName(x.name) === w); if (e) return e; }
+  return list.find((e) => e.bundle && plainName(e.name) === `${want}s`);         // one Arrow of the Arrows
+}
+
+// What a name in `gear` is in `content` ({ gear, weapons, armour }, each by id): { kind: 'gear' | 'weapon' | 'armour', id, count }, or null for a name
+// none of them has. `count` is how many the name stands for, read as a use's cost reads it; a bare plural of a thing sold in a bundle is one bundle.
+export function gearNamed(name, content) {
+  if (typeof name !== 'string') return null;
+  const tables = [['gear', Object.values(content.gear ?? {})], ['weapon', Object.values(content.weapons ?? {})], ['armour', Object.values(content.armour ?? {})]];
+  const { base, form, n } = splitCount(name);
+  if (!base) return null;
+  for (const [kind, list] of tables) {
+    const e = entry(list, base);
+    if (e) return { kind, id: e.id, count: form !== 'bare' ? n : e.bundle && /s$/i.test(base) ? e.bundle : 1 };
+  }
+  return null;
+}

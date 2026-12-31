@@ -2547,5 +2547,20 @@
       "packages/client/test/walkup.test.js"
     ],
     "why": "#2299: these tests read app.js as text; a changed line in it breaks one that no other line of this map names (offer-badge.test.js and walkup.test.js, 29 Dec). All of them together take under a minute"
+  },
+  {
+    "when": [
+      "scripts/hb.mjs",
+      "scripts/hb-mcp.mjs",
+      "packages/rules/src/content/dryrun.js",
+      "packages/rules/src/content/registry.js",
+      "packages/rules/src/content/shapes.js"
+    ],
+    "tests": [
+      "packages/rules/test/hb-cli.test.js",
+      "packages/rules/test/hb-mcp.test.js"
+    ],
+    "smoke": [],
+    "why": "#2376: the tool server answers with hb.mjs's own functions; hb-mcp.test.js holds each tool to what the command line prints"
   }
 ]
