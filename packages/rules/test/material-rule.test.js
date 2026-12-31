@@ -7,6 +7,7 @@ import { aiStep } from "../src/ai.js";
 import { derive } from "../src/derive.js";
 import { CONTENT, SPELLS } from "../src/content/index.js";
 import { materialsFor } from "../src/materials.js";
+import { readEntry } from "../src/content/reader.js";
 import { loadOf } from "../src/carrying.js";
 import { readPriced, writePriced } from "../src/gearnames.js";
 import { createHistory, mark } from "../src/history.js";
@@ -146,6 +147,22 @@ test("Revivify: the diamond is found, taken once, and the DM is not told to take
   assert.equal(s.entities.fighter.dead, false);
   assert.ok(manuals(ev).some((t) => /material was taken from the caster/.test(t)));
   assert.ok(!manuals(ev).some((t) => /DM takes the diamond/.test(t)));
+});
+
+test("the revival spells leave their diamond to the table rule: no card text or note tells the DM to take one, and no reading speaks of old saves (#2388)", () => {
+  for (const id of ["revivify", "raise-dead", "resurrection"]) {
+    const sp = CONTENT.spells[id], reading = readEntry("spell", sp);
+    assert.equal(sp.tier, "assist");
+    assert.match(sp.text, /DM/);
+    assert.doesNotMatch([sp.text, ...sp.effects.map((x) => x.manual ?? ""), ...reading.lines.filter((l) => !l.startsWith("Material component:")), ...reading.doesNot].join("\n"), /diamond|saved|did not keep/i, id);
+  }
+  for (const [spell, gp] of [["raise-dead", 500], ["resurrection", 1000]]) {
+    const s = game({ cls: "cleric", spells: [spell], gear: [`Diamond (${gp} GP)`] });
+    dead(s, "fighter");
+    const ev = ok(cast(s, spell, { target: "fighter" })).events;
+    assert.deepEqual(hero(s).gear, []);
+    assert.ok(!manuals(ev).some((t) => /DM takes/.test(t)), spell);
+  }
 });
 
 test("under focus-or-pouch a priced component is the DM's: the cast goes on and a note names it", () => {

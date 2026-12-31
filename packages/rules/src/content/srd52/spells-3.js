@@ -375,7 +375,7 @@ export const spells3 = [
     kinds: ["healing"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A touched creature that died within the last minute returns to life with 1 Hit Point. The spell cannot restore a creature that died of old age or any missing body parts; the DM judges those, and takes the diamond.",
+    text: "A touched creature that died within the last minute returns to life with 1 Hit Point. The spell cannot restore a creature that died of old age or any missing body parts; the DM judges those.",
   },
   {
     id: "sending", name: "Sending", source: "SRD 5.2.1",

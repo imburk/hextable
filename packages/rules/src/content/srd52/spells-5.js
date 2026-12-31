@@ -363,11 +363,11 @@ export const spells5 = [
     time: "hour", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Diamond", gp: 500, consumed: true },
     duration: "instant", concentration: false, ritual: false,
     target: {"creature": {"count": 1, "dead": true}},
-    effects: [{"revive": 1, "within": 10, "unit": "day"}, {"cure": ["poisoned"]}, {"modifier": {"on": "d20", "op": "add", "value": -4, "fades": "longRest"}}, {"manual": "Raise Dead: the DM checks what the engine cannot see. The creature must not have been Undead when it died. The spell closes mortal wounds but restores no missing body part, and if the creature lacks a part or organ it needs to live (its head, for instance) the spell fails: undo the cast. The DM takes the diamond worth 500 GP or more that the spell consumes."}],
+    effects: [{"revive": 1, "within": 10, "unit": "day"}, {"cure": ["poisoned"]}, {"modifier": {"on": "d20", "op": "add", "value": -4, "fades": "longRest"}}, {"manual": "Raise Dead: the DM checks what the engine cannot see. The creature must not have been Undead when it died. The spell closes mortal wounds but restores no missing body part, and if the creature lacks a part or organ it needs to live (its head, for instance) the spell fails: undo the cast."}],
     kinds: ["healing"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "After an hour, a touched creature dead no longer than 10 days returns to life with 1 Hit Point, free of poison, and takes a -4 penalty to D20 Tests that shrinks by 1 at each Long Rest. The DM checks that the dead creature was not Undead and lacks no vital part, and takes the diamond.",
+    text: "After an hour, a touched creature dead no longer than 10 days returns to life with 1 Hit Point, free of poison, and takes a -4 penalty to D20 Tests that shrinks by 1 at each Long Rest. The DM checks that the dead creature was not Undead and lacks no vital part.",
   },
   {
     id: "reincarnate", name: "Reincarnate", source: "SRD 5.2.1",
