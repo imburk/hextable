@@ -15,7 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { acceptMessage, setAllow, allowAll, blockedBy, pieceWords, blocked, blockedWhy, carried, choiceWords, fgWords, offerLine, answeredName, offerMeter, offerPayload, outcomeWords, parkedWords, reviewRows, sameWords, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
+const { acceptMessage, setAllow, allowAll, blockedBy, pieceWords, blocked, blockedWhy, carried, choiceWords, fgWords, offerLine, signerWords, answeredName, offerMeter, offerPayload, outcomeWords, parkedWords, reviewRows, sameWords, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
 
 const file = (over = {}, extra = {}) => {
   const r = characterFile({ cid: 'c'.repeat(22), sheet: { ...structuredClone(pregens[0].sheet), name: 'Kerrin', ...over }, born: { level: 1, how: 'built', by: 'self' }, ...extra });
@@ -28,6 +28,13 @@ test('the pending line says who, the history, the differences and customs only w
   assert.equal(offerLine(o), 'Kerrin, level 12 Wizard, signed by a server nobody here knows, 3 differences, customs: coins and magic items');
   assert.equal(offerLine({ ...o, verdict: 'none', differences: 1, customs: [] }), 'Kerrin, level 12 Wizard, no history, 1 difference');
   assert.equal(offerLine({ ...o, classes: [null], verdict: 'none', differences: 0, customs: [] }), 'Kerrin, level 12, no history, 0 differences');
+});
+
+test('a copy continued elsewhere is said neutrally, and a signer is named by its key and whose list trusts it', () => {
+  const o = { name: 'Kerrin', level: 3, classes: [], verdict: 'signed-here', differences: 0, customs: [], continued: true };
+  assert.equal(offerLine(o), 'Kerrin, level 3, signed by this server, 0 differences, continued here by another copy');
+  assert.equal(signerWords({ key: '0123456789abcdef', table: false }), 'Trust this server for this table: 0123456789abcdef');
+  assert.equal(signerWords({ key: '0123456789abcdef', operator: true, name: 'Friday' }), "Server 0123456789abcdef (Friday) is trusted at every table by this server's operator list.");
 });
 
 test('7,000 GP: customs first, and holding back above the limit admits with the limit and parks the rest', () => {

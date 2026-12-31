@@ -1435,3 +1435,14 @@ An adventure module presets `characters`, `level` and `takeaway` and offers its 
 - **A file that names homebrew and carries none** (a send-off from a table with its own pack) is now kept, to be offered or added to; before, My characters
   could not read it, for this device's rules do not hold the piece.
 - **The row's "a fiftieth entry".** The guard is 48 entries (`HOMEBREW_CARRY`), so the 49th is already refused.
+
+## Build notes: P10, a character in two files (#2395)
+
+- **Continued elsewhere.** The DM's offer row and review say "Continued here by another copy" when `judge` finds it (`offer.continued`). The player is not told.
+- **The tick** is in the review, beside the offer: `t.trusted` (key ids, at most 32) in the table's save, sent as `offerResult` with `trust: {key, on}`. The offers
+  held are judged again. There is no other screen: a tick is taken back in the review of an offer that server signed.
+- **The operator's list** is `DATA_DIR/TRUSTED_KEYS` (`<key id> <name>` a line; the server README). The review says when a key is trusted by it.
+- **No server name from a file.** The format holds none, so the DM is shown the key id, and the operator's name for it where there is one.
+- **Nothing a player holds says who is trusted.** The player's report is made of the verdict with no list, and the `joined` entry of the history writes
+  `signed-unknown`, not `signed-trusted`, for such a server (the history goes home with the character).
+
