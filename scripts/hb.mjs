@@ -6,8 +6,9 @@
 //   node scripts/hb.mjs read   <pack.json>
 //   node scripts/hb.mjs dryrun <pack.json> [--seed n] [--level n] [--slot n] [--runs n] [--events]
 //
-// This is the only place with I/O: it reads the one file it is given (after checking its size, before parsing) and prints
-// plain text. It holds no check of its own: `lint` is the registry's `loadPack`, `read` is the reader's `readEntry`,
+// Its I/O: it reads the one file it is given (after checking its size, before parsing) and prints plain text. What each command
+// says of a pack is `answer` and `schemaText`, which do no I/O of their own and which the tool server (hb-mcp.mjs, task B14)
+// uses too; importing this file runs nothing. It holds no check of its own: `lint` is the registry's `loadPack`, `read` is the reader's `readEntry`,
 // `dryrun` is `dryRun` and `schema`, which reads no file, is `schemaOf`. Exit status: 0 when all is well, 1 when the pack has problems, 2 when the command was used wrongly.
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -33,7 +34,6 @@ const VALUE = { "--seed": "seed", "--level": "level", "--slot": "slot", "--runs"
 const out = (s = "") => process.stdout.write(`${s}\n`);
 const err = (s = "") => process.stderr.write(`${s}\n`);
 const usage = (why) => { if (why) err(why); err(USAGE); return 2; };
-const problems = (list) => { for (const p of list) err(`problem: ${p}`); return 1; };
 
 // The file's text, or a problem. Its size is read first; a file over the pack limit is never opened.
 function load(path) {
@@ -44,9 +44,9 @@ function load(path) {
   try { return { text: readFileSync(path, "utf8") }; } catch (e) { return { problems: [`${path}: cannot be read (${e.code ?? e.message})`] }; }
 }
 
-// The file as a market document, if it says it is one; otherwise null (and the pack check reads it).
-function marketOf(text) {
-  try { const d = JSON.parse(text); return d && typeof d === "object" && !Array.isArray(d) && d.format === MARKET_FORMAT ? d : null; } catch { return null; }
+// The document as a market document, if it says it is one; otherwise null (and the pack check reads it).
+function marketOf(input) {
+  try { const d = typeof input === "string" ? JSON.parse(input) : input; return d && typeof d === "object" && !Array.isArray(d) && d.format === MARKET_FORMAT ? d : null; } catch { return null; }
 }
 
 function options(args) {
@@ -64,23 +64,18 @@ function options(args) {
   return { o, files };
 }
 
-export function main(argv) {
-  const [cmd, ...rest] = argv;
-  if (cmd === "schema") {
-    const kind = rest[0];
-    if (rest.length !== 1 || !(kind === "pack" || Object.hasOwn(KIND_NAMES, kind))) return usage(`schema takes one kind: pack, ${HOMEBREW_ENTRY_KINDS.join(", ")}`);
-    out(JSON.stringify(schemaOf(kind), null, 2));
-    return 0;
-  }
-  if (!["lint", "read", "dryrun"].includes(cmd)) return usage(cmd ? `unknown command "${String(cmd).slice(0, 40)}"` : "");
-  const { o, files, bad } = options(rest);
-  if (bad) return usage(bad);
-  if (files.length !== 1) return usage("give one pack file");
-  if (cmd !== "dryrun" && Object.keys(o).length) return usage(`${cmd} takes no options`);
-  const f = load(files[0]);
-  if (f.problems) return problems(f.problems);
+// The name of a pack's list for one kind: armour "armour", species "species", subclasses "subclasses", the rest with an s.
+export const listOf = (k) => (k === "armour" || k === "species" ? k : k.endsWith("s") ? `${k}es` : `${k}s`);
+
+// The JSON Schema of a kind or of a pack, as text; null for a kind there is none of.
+export const schemaText = (kind) => (typeof kind === "string" && (kind === "pack" || Object.hasOwn(KIND_NAMES, kind)) ? JSON.stringify(schemaOf(kind), null, 2) : null);
+
+// What `lint`, `read` or `dryrun` says of one document: `input` is a file's text, or the document itself (the tool server has
+// it parsed). Each line goes to `out` or `err`; the answer is the exit status, 0 or 1.
+export function answer(cmd, input, o, { out, err }) {
+  const problems = (list) => { for (const p of list) err(`problem: ${p}`); return 1; };
   // A market document (docs/specs/shops.md: `format: "hextable-market"`) is not a content pack: it has its own check, the one the table runs on import (#937).
-  const market = marketOf(f.text);
+  const market = marketOf(input);
   if (market) {
     if (cmd !== "lint") { err(`problem: this is a market document: \`lint\` checks it; \`${cmd}\` reads content packs only`); return 1; }
     const bad = lintMarket(market, marketEnv());
@@ -89,16 +84,15 @@ export function main(argv) {
     out(`${market.name ?? market.id}: ok (a market: ${n("lists")} lists, ${n("stores")} stores, ${n("loot")} loot)`);
     return 0;
   }
-  const checked = loadPack(f.text);                       // the registry's check: budget, strict lint, ids, the work ceiling
+  const checked = loadPack(input);                        // the registry's check: budget, strict lint, ids, the work ceiling
   if (!checked.ok) return problems(checked.problems);
-  const pack = JSON.parse(f.text), spells = Array.isArray(pack.spells) ? pack.spells : [];
+  const pack = typeof input === "string" ? JSON.parse(input) : input, spells = Array.isArray(pack.spells) ? pack.spells : [];
   if (cmd === "lint") {
     const kinds = Object.keys(pack).filter((k) => Array.isArray(pack[k]) && pack[k].length).map((k) => `${pack[k].length} ${k}`);
     out(`${pack.pack?.name ?? pack.pack?.id}: ok (${kinds.join(", ") || "no entries"})`);
     return 0;
   }
-  // `read` reads every kind of entry a pack can hold, in the order of READ_KINDS (a pack names armour "armour", subclasses "subclasses", the rest with an s).
-  const listOf = (k) => (k === "armour" || k === "species" ? k : k.endsWith("s") ? `${k}es` : `${k}s`);
+  // `read` reads every kind of entry a pack can hold, in the order of READ_KINDS (their lists: `listOf`).
   const readable = READ_KINDS.flatMap((k) => (Array.isArray(pack[listOf(k)]) ? pack[listOf(k)].map((e) => [k, e]) : []));
   if (cmd === "read" ? !readable.length : !spells.length) { err("problem: the pack has no " + (cmd === "read" ? "spells, monsters, items, feats, weapons, armour, objects, subclasses or species to read" : "spells to try")); return 1; }
   let bads = 0;
@@ -123,6 +117,24 @@ export function main(argv) {
     out();
   }
   return bads ? 1 : 0;
+}
+
+export function main(argv) {
+  const [cmd, ...rest] = argv;
+  if (cmd === "schema") {
+    const text = rest.length === 1 ? schemaText(rest[0]) : null;
+    if (text === null) return usage(`schema takes one kind: pack, ${HOMEBREW_ENTRY_KINDS.join(", ")}`);
+    out(text);
+    return 0;
+  }
+  if (!["lint", "read", "dryrun"].includes(cmd)) return usage(cmd ? `unknown command "${String(cmd).slice(0, 40)}"` : "");
+  const { o, files, bad } = options(rest);
+  if (bad) return usage(bad);
+  if (files.length !== 1) return usage("give one pack file");
+  if (cmd !== "dryrun" && Object.keys(o).length) return usage(`${cmd} takes no options`);
+  const f = load(files[0]);
+  if (f.problems) { for (const p of f.problems) err(`problem: ${p}`); return 1; }
+  return answer(cmd, f.text, o, { out, err });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
