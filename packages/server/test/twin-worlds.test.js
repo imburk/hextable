@@ -8360,3 +8360,55 @@ test("who is choosing (twin): at a target the party does not know of, the attack
   }, (w) => { w.state.entities[w.foe].ac = 40; });
   assert.equal(asked, 2);
 });
+
+// What a loot package took from the form is kept for the DM's card (`conclusion.packed`, #2388). The same coins, packaged as other
+// lines, look the same to a player, before the rewards are shown and after.
+test("packaged loot: the DM's record of the lines that went into a package is sent to no player, and the same package from other lines is sent the same", () => {
+  const add = (...names) => ({ by: "dm", act: { type: "conclusion", edit: { loot: { add: names.map((name) => ({ name })) } } } });
+  const lines = (w) => (w.variant === "hidden" ? ["7 gp", "8 gp"] : ["10 gp", "5 gp"]);
+  twin({
+    setup(w) {
+      const at = w.state.entities.fighter.pos;
+      w.must({ type: "startEncounter", center: { q: at.q, r: at.r } });
+      w.must({ type: "endEncounter" });
+    },
+    steps: [
+      (w) => w.must(add(...lines(w)).act),
+      { by: "dm", act: { type: "conclusion", package: {} } },
+      (w) => assert.deepEqual(w.state.conclusion.packed.map((l) => l.name), lines(w)),
+      { by: "dm", act: { type: "conclusion", publish: true } },
+    ],
+  }, () => {});
+});
+
+// A loot package is numbered only against packages its viewers are shown (#2388).
+test("loot packages: a hidden package of the same name changes nothing a player is sent when another is made and shown", () => {
+  twin({
+    setup(w) {
+      const at = w.state.entities.fighter.pos;
+      w.must({ type: "startEncounter", center: { q: at.q, r: at.r } });
+      w.must({ type: "endEncounter" });
+    },
+    steps: [
+      { by: "dm", act: { type: "conclusion", edit: { loot: { add: [{ name: "A silver locket" }] } } } },
+      { by: "dm", act: { type: "conclusion", package: {} } },
+      (w) => assert.equal(w.state.shops.at(-1).name, "Spoils"),
+    ],
+  }, (w) => w.must({ type: "openShop", kind: "loot", name: "Spoils" }));
+});
+
+// A take of a line that is not there (#2388): one the DM keeps off the shelf, and one that never was, are refused alike.
+test("loot packages: taking a line kept off the shelf is answered the same as taking one that never was", () => {
+  const kept = (id) => (w) => w.must({ type: "shopEdit", shop: w.state.shops[0].id, add: [{ id, name: "A ring", kind: "gear", qty: 1 }], override: { [id]: { gone: true } } });
+  twin({
+    setup(w) {
+      Object.assign(w.state.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat" });
+      w.must({ type: "openShop", kind: "loot", name: "Box" });
+      w.must({ type: "showShop", shop: w.state.shops[0].id, to: "all" });
+    },
+    steps: [
+      { by: "Pat", act: (w) => ({ type: "take", actor: "fighter", shop: viewShops(w.state, { role: "player", userId: w.ids.Pat })[0].id, line: "own-kept" }) },
+      (w) => assert.equal(w.last("Pat", "error")?.error, "No such item."),
+    ],
+  }, { hide: kept("own-kept"), plain: kept("own-other") });
+});

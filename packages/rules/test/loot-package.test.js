@@ -6,6 +6,7 @@ import { apply as applyRaw } from "../src/engine.js";
 import { playerShop } from "../src/shopids.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { view, viewShops } from "../src/view.js";
+import { foeCarry } from "../src/rewards.js";
 import { newGame } from "../src/scenario.js";
 import { CONTENT } from "../src/content/index.js";
 import { migrate } from "../src/migrate.js";
@@ -334,4 +335,65 @@ test("a hidden creature's pile joins the open pile there while a package is tied
   act(s, { type: "closeShop", shop: s.shops[0].id });
   assert.deepEqual(things(pileOf(s, open)), [{ name: "Rope" }, { name: "A coin purse" }, { name: "Stolen ring" }]);
   assert.deepEqual(tally(s), before);
+});
+
+test("what went into a package still counts as added from the foe: not offered again, not sent to players, taken back by undo (#2388)", () => {
+  const s = won(), h = createHistory();
+  const foe = Object.values(s.entities).find((e) => e.side === "foe").id;
+  Object.assign(s.entities[foe], { hp: 0, gear: ["Silver Idol", "Potion of Healing"], coins: { gp: 3 } });
+  s.conclusion.foes.push({ id: foe, name: s.entities[foe].name, counts: true, xp: 0 });
+  const added = () => foeCarry(s, s.conclusion).find((f) => f.id === foe).lines.map((l) => [l.name, l.added]);
+  loot(s, [{ name: "Silver Idol" }, { name: "Potion of Healing", item: "potion-of-healing" }, { name: "3 gp" }]);
+  const all = [["Silver Idol", 1], ["Potion of Healing", 1], ["3 gp", 1]];
+  assert.deepEqual(added(), all);
+  recorded(h, s, { type: "conclusion", package: {} });
+  assert.deepEqual(s.conclusion.loot, []);
+  assert.deepEqual(added(), all);
+  assert.equal(JSON.stringify(view(s, PAT).conclusion).includes("packed"), false);
+  assert.deepEqual(migrate(structuredClone(s)).conclusion.packed, s.conclusion.packed);
+  h.undo(s);
+  assert.equal(s.conclusion.packed, undefined);
+  assert.deepEqual(added(), all);
+  act(s, { type: "conclusion", edit: { loot: { remove: s.conclusion.loot.map((l) => l.id) } } });
+  assert.deepEqual(added(), all.map(([n]) => [n, 0]), "a line taken off the form, never packaged, is offered again");
+  // A saved game from before this has no such field.
+  delete s.conclusion.packed;
+  assert.ok(migrate(structuredClone(s)).conclusion);
+});
+
+test("a second package of one name is numbered when players see it, and a package they were not shown is not counted (#2388)", () => {
+  const s = won();
+  const names = () => s.shops.map((x) => x.name);
+  act(s, { type: "openShop", kind: "loot", name: "Spoils" });       // shown to nobody
+  loot(s, [{ name: "A silver locket" }]);
+  act(s, { type: "conclusion", package: {} });
+  assert.deepEqual(names(), ["Spoils", "Spoils"], "a hidden one does not number the one players see");
+  loot(s, [{ name: "A ring" }]);
+  const ev = act(s, { type: "conclusion", package: {} }).events;
+  assert.deepEqual(names(), ["Spoils", "Spoils", "Spoils 2"]);
+  assert.deepEqual(ev.filter((x) => x.name).map((x) => x.name), ["Spoils 2", "Spoils 2"]);
+  const first = act(s, { type: "showShop", shop: s.shops[0].id, to: ["pat"] }).events;
+  assert.equal(first[0].name, "Spoils 3", "numbered as it is first shown");
+  assert.deepEqual(viewShops(s, PAT).map((x) => x.name).sort(), ["Spoils", "Spoils 2", "Spoils 3"]);
+  act(s, { type: "showShop", shop: s.shops[0].id, to: "all" });
+  assert.equal(s.shops[0].name, "Spoils 3", "a name players have read stays");
+});
+
+test("who comes second to a thing in a package is told it is gone; a line never on view reads as one that never was (#2388)", () => {
+  const s = won();
+  loot(s, [{ name: "Silver Idol" }, { name: "A silver locket" }]);
+  act(s, { type: "conclusion", package: {} });
+  const id = s.shops[0].id, take = (line, actor = "rogue") => ({ type: "take", actor, shop: id, line });
+  act(s, { type: "shopEdit", shop: id, override: { p2: { gone: true } } });
+  act(s, take("p1"), DM);
+  const gone = "That is gone: someone took it first.";
+  no(s, take("p1", "fighter"), DM, gone);
+  for (const line of ["p2", "p9"]) no(s, take(line, "fighter"), DM, "No such item.");
+  assert.equal(JSON.stringify(viewShops(s, PAT)).includes("taken"), false);
+  assert.deepEqual(migrate(structuredClone(s)).shops[0].taken, ["p1"]);
+  // A hidden package keeps no such record.
+  act(s, { type: "showShop", shop: id, to: "none" });
+  act(s, { type: "shopEdit", shop: id, override: { p2: null } });
+  act(s, take("p2"), DM);
+  assert.deepEqual(s.shops[0].taken, ["p1"]);
 });

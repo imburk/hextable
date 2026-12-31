@@ -123,6 +123,7 @@ const REGISTRY = {
   destaim: ['destaim'],
   bring: ['bring'],
   'cast-aims': ['castaims', 'lights'],       // #2300: lights
+  revivify: ['revivify'],       // #2387: a body picked for Revivify
   stonewall: ['stonewall'],
   glyph: ['glyph'],
   symbol: ['symbol'],

@@ -87,8 +87,14 @@ test('a store is put in one of the map\'s shop areas, a loot package at one of i
   const s = newGame(5); go(s, read(s, market()).action); const m = D.marketRows(s)[0], store = go(s, m.stores[0].action)[0].shop, loot = go(s, m.loot[0].action)[0].shop;
   const shop = (id) => s.shops.find((x) => x.id === id), tool = (id) => D.placeTool(s, shop(id)), put = (id, at) => { const a = D.placeAction(s, shop(id), at); assert.equal(a.why, ''); go(s, a.action); };
   assert.deepEqual([tool(store).choices, tool(store).now], [[], '']); assert.match(tool(store).none, /drawn in the map editor/);
+  // #2388: where it says so a button opens that editor, at its Shop area tool.
+  assert.equal(tool(store).draw, true); assert.equal(tool(loot).draw, undefined);
+  const clicked = [], el = (name) => ({ click: () => clicked.push(name) });
+  D.drawShopArea({ getElementById: el, querySelector: el });
+  assert.deepEqual(clicked, ['dm-edit', '#ed-tools [data-tool="shop"]']);
   s.map.areas = [{ id: 'quay', name: 'The quay', level: 'ground', hexes: ['0,0'] }];
   assert.deepEqual([tool(store).none, tool(store).choices.length], ['', 1]); assert.match(tool(store).choices[0].name, /^The quay/);
+  assert.equal(tool(store).draw, undefined);
   put(store, 'quay'); assert.deepEqual([tool(store).now, tool(store).lost, D.shopRows(s, PLAYERS)[0].place], ['quay', false, undefined]);
   s.map.areas = []; assert.equal(tool(store).lost, true); assert.match(D.shopRows(s, PLAYERS)[0].place, /no place on this map/);
   put(store, ''); assert.equal(shop(store).at, undefined);
@@ -143,6 +149,16 @@ test('goods are found by name and added, hidden or not; refusals are the engine\
   does(add({ name: 'Letter', hide: true }, 1)); assert.deepEqual([row('own-test', 1).off, sent(1)], [true, box]);
   does(D.shelfButton(s, shop(1), 'back', 'own-test')); assert.ok(sent(1).some((l) => l[0] === 'Letter'));
   assert.match(D.newLineId(), /^own-[a-z]{8}$/);
+});
+
+test('the pack\'s ordinary gear is found with its price, and goes on the shelf at it (#2388)', () => {
+  const { s, shop, does, row } = stocked();
+  assert.deepEqual(D.findGoods('rope')[0], { id: 'rope', name: 'Rope', says: 'Gear, 1 GP' });
+  assert.deepEqual(D.findGoods('rations')[0], { id: 'rations', name: 'Rations', says: 'Gear, 5 SP' });
+  assert.equal(D.findGoods('arrows')[0].says, 'Gear, 1 GP for 20');
+  assert.equal(D.findGoods('potion of healing').filter((g) => g.name === 'Potion of Healing').length, 1);
+  does(D.addLine(s, shop(), { item: 'rations' }, 'own-test'));
+  assert.equal(row('own-test').says, '5 SP, no limit');
 });
 
 test('a package\'s coins and a shop\'s settings: only what was typed is changed', () => {

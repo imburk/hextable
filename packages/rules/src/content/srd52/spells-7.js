@@ -187,11 +187,11 @@ export const spells7 = [
     time: "hour", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Diamond", gp: 1000, consumed: true },
     duration: "instant", concentration: false, ritual: false,
     target: {"creature": {"count": 1, "dead": true}},
-    effects: [{"revive": "max", "within": 100, "unit": "year"}, {"cure": ["poisoned"]}, {"modifier": {"on": "d20", "op": "add", "value": -4, "fades": "longRest"}}, {"manual": "Resurrection: the DM checks what the engine cannot see. The creature must not have died of old age nor been Undead when it died. The spell also closes all mortal wounds and restores missing body parts, which the DM applies. If the creature had been dead 365 days or longer, the caster cannot cast spells and has Disadvantage on D20 Tests until it finishes a Long Rest: the DM applies that. The DM takes the diamond worth 1,000 GP or more that the spell consumes."}],
+    effects: [{"revive": "max", "within": 100, "unit": "year"}, {"cure": ["poisoned"]}, {"modifier": {"on": "d20", "op": "add", "value": -4, "fades": "longRest"}}, {"manual": "Resurrection: the DM checks what the engine cannot see. The creature must not have died of old age nor been Undead when it died. The spell also closes all mortal wounds and restores missing body parts, which the DM applies. If the creature had been dead 365 days or longer, the caster cannot cast spells and has Disadvantage on D20 Tests until it finishes a Long Rest: the DM applies that."}],
     kinds: ["healing"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "After an hour, a touched creature dead no longer than a century returns to life with all its Hit Points, free of poison, whole in body, and takes a -4 penalty to D20 Tests that shrinks by 1 at each Long Rest. The DM applies the caster's penalty for a long-dead creature, checks old age and Undeath, and takes the diamond.",
+    text: "After an hour, a touched creature dead no longer than a century returns to life with all its Hit Points, free of poison, whole in body, and takes a -4 penalty to D20 Tests that shrinks by 1 at each Long Rest. The DM applies the caster's penalty for a long-dead creature and checks old age and Undeath.",
   },
   {
     id: "reverse-gravity", name: "Reverse Gravity", source: "SRD 5.2.1",

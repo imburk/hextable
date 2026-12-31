@@ -2430,3 +2430,14 @@ Client only, from events a viewer is already sent (`region`, `skipped` and `fell
 - **A fall is the last line of every phone** (`lastLineOwns`: for a `fell` event the last-thing line counts every creature as the viewer's), as it already was for the faller's; any other event still names only the viewer's own creatures.
 - **A tap past the edge of the shown map says who to ask:** "The DM has not shown that yet; ask the DM." (`askTheDm` adds it to `tilepick.js`'s `PAST_EDGE_WORDS`, which keeps its own words and its test).
 - Not done: the DM's desk has no last-line box (player-screen.md, Decision 5), so a fall is not kept there; `lastline.js` does not list `skipped` in its `TYPES`, so a skipped turn still does not become its controller's last line (both outside this issue's files).
+
+## A tap on a body (#2387; play test of 31 Dec, finding 1)
+
+Revivify, Raise Dead, Resurrection and True Resurrection are aimed at the dead (`target.creature.dead`), and no tap could pick a body.
+
+- While such a cast is aimed (`castaims.js` `aimsAtBody`) the app gives the renderer one switch, `hl.bodies`. A tap on a body as it is drawn lying, or on the floor hex it lies on, picks it (`tilepick.js` `bodyPick`), at least 44 px wide on a phone. No living creature, nor its name, takes that tap. A body not drawn (lifted by the ceiling, in a closed building, in the stone, vanished) is never picked. With any other aim, or none, the dead stay unpickable.
+- A model falls by its own animation, so its ends are read from its bones; a pawn or a shape from the matrix it is drawn with.
+- A dead hero's row under Party picks them and folds the menu; for any other aim the row selects the character as before.
+- The bar says "tap a body", a tap on none says "No body there", and the bodies in reach are ringed as other targets are.
+- Gentle Repose and Speak with Dead are cast on the caster and Reincarnate is the DM's on a living target, so none of them aims at a body.
+- Not done: a body's name label is not a tap target, and a body lying under another body on the same hex is chosen by its Party row or by the part of it that shows.

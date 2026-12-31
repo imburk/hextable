@@ -9,7 +9,7 @@ import { CONTENT, SPELLS } from './content/index.js';
 import { gearNamed, isMaterial, plainName, readPriced, splitCount, writePriced } from './gearnames.js';
 import { countsLoad, spellings } from './carrying.js';
 import { tableRule } from './tablerules.js';
-import { pay } from './market.js';
+import { parsePrice, pay } from './market.js';
 
 // Features that say their holder casts a spell without its Material component, however it is cast (SRD Dragon Companion).
 const NO_MATERIAL = { 'dragon-companion': 'summon-dragon' };
@@ -80,6 +80,29 @@ export const materialWords = (sp) => [sp.def.material ?? []].flat().map((m) => (
 export function coverWords(e, sp) {
   const has = carried(e), kind = focusKinds(e, sp).find((k) => has.kinds.has(k));
   return kind ? FOCUS_WORDS[kind] : has.pouch ? 'a Component Pouch' : null;
+}
+
+// ---------- what a name with no price is (DEBT T543) ----------
+// What a bare name counts at: the pack's cost for a thing of its gear table, the cheapest holy symbol's for the family's bare name. { name, gp }, or null:
+// no other price is ever guessed.
+function packThing(base) {
+  const worth = (g) => parsePrice(g?.cost) / 100 || null;
+  if (plainName(base) === 'holy symbol') {
+    const gp = Math.min(...Object.values(CONTENT.gear).filter((g) => g.focus === 'holy').map(worth).filter(Boolean));
+    return { name: 'Holy Symbol', gp };
+  }
+  const hit = gearNamed(base, CONTENT), thing = hit?.kind === 'gear' ? own(CONTENT.gear, hit.id) : null, gp = worth(thing);
+  return gp === null ? null : { name: thing.name, gp };
+}
+// Is a written thing what `m` asks for, by its own name or by the name of the pack's thing it is ("Holy Symbol (emblem)" is an Emblem)?
+const asked = (base, m, pack = packThing(base)) => isMaterial(base, m) || (!!pack && isMaterial(pack.name, m));
+// Is a bought or taken thing of this name, worth `cp`, to be written with its price? When a priced component of some spell (the pack's, or the table's
+// homebrew while it is lent) asks for it and the bare name would count for less.
+export function pricedInGear(name, cp) {
+  if (readPriced(name).gp !== null) return false;
+  const pack = packThing(name);
+  if ((pack?.gp ?? 0) * 100 >= cp) return false;
+  return Object.values(SPELLS).some((sp) => [sp.def.material ?? []].flat().some((m) => m.gp && !m.coin && !m.weapon && asked(name, m, pack)));
 }
 
 // ---------- what is in the gear ----------
@@ -157,10 +180,12 @@ function reckon(s, e, spell, opts) {
     }
     const units = [];
     priced.forEach((r, at) => {
-      if (!isMaterial(r.base, m)) return;
-      if (r.gp === null) { if (r.count) unpriced.add(r.base); return; }
+      const pack = packThing(r.base);
+      if (!asked(r.base, m, pack)) return;
+      const gp = r.gp ?? pack?.gp ?? null;
+      if (gp === null) { if (r.count) unpriced.add(r.base); return; }
       const free = r.count - (spentUnits.get(at) ?? 0);
-      if (free > 0) units.push({ at, cp: cp(r.gp), n: free });
+      if (free > 0) units.push({ at, cp: cp(gp), n: free });
     });
     const chosen = pick(m, units);
     need.have = !!chosen;
@@ -196,10 +221,11 @@ export function spendMaterials(s, e, spell, opts, ev) {
     const gone = [], stuffs = new Map();         // what was used, in words: a stuff divided by value is said once, with the whole value taken
     // From the end, so that a splice moves no entry still to be changed.
     for (const at of [...byEntry.keys()].sort((a, b) => b - a)) {
-      const list = byEntry.get(at), { base, count } = readPriced(String(e.gear[at])), { cp: unit, stuff } = list[0];
+      const list = byEntry.get(at), { base, gp, count } = readPriced(String(e.gear[at])), { cp: unit, stuff } = list[0];
       const taken = list.reduce((n, u) => n + u.take, 0), whole = list.filter((u) => u.take === unit).length, part = list.find((u) => u.take < unit);
       const rest = count - whole - (part ? 1 : 0);
-      e.gear.splice(at, 1, ...(rest ? [writePriced(base, unit / 100, rest)] : []), ...(part ? [writePriced(base, (unit - part.take) / 100)] : []));
+      const left = gp === null ? (rest > 1 ? `${base} x${rest}` : base) : writePriced(base, unit / 100, rest);      // a bare name stays bare
+      e.gear.splice(at, 1, ...(rest ? [left] : []), ...(part ? [writePriced(base, (unit - part.take) / 100)] : []));
       if (stuff) stuffs.set(stuff, { base, cp: (stuffs.get(stuff)?.cp ?? 0) + taken });
       else gone.unshift(writePriced(base, unit / 100, whole));
     }

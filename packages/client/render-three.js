@@ -15,7 +15,7 @@ import { symbol, MARK_SYMBOLS } from './symbols.js';       // #2022: the marks o
 import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { twoFingers, wellInside, clearOfButtons, AHEAD_FT } from './fromabove.js';       // #2179: two fingers on the map tilt, or pinch and turn
 import { barriers, objectBlocks, objectDef, objectSegment } from './shared/walls.js';
-import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
+import { tileAlongRay, namesUnder, floorHit, rayMeets, isBody, bodyPick } from './tilepick.js';       // #1881: namesUnder
 import { fitCamera, ZOOM, USUAL, zoomedBy, ownZoom, bodyBox, bodyInView, inView as pointInView } from './nexttarget.js';       // #1823
 import { buildings, insideOf, levelOfPos, markBuildings, riseOf, roomLook } from './floors.js';
 import { cheapFx, chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
@@ -1172,8 +1172,8 @@ export class ThreeRenderer {
   // null where it has no figure (or none the viewer is shown). `at` is the camera's matrices (the current ones by default).
   bodyOf(id, C = this.C) {
     const a = this.actors.get(id); if (!a || !C || a.unseen) return null;
-    const end = restOf(a), y0 = end.y + (a.lift ?? 0), b = this.#body(a);
-    const foot = this.#project(C, end.x, y0, end.z), head = this.#project(C, end.x, y0 + b.h, end.z); if (!foot || !head) return null;
+    const end = restOf(a), y0 = end.y + (a.lift ?? 0), b = this.#body(a), lies = this.hl.bodies && isBody(this.state?.entities[id]) ? this.#lying(C, a) : null;       // #2387: while a body is aimed at, it is where it lies, not where it stood
+    const foot = this.#project(C, ...(lies?.foot ?? [end.x, y0, end.z])), head = this.#project(C, ...(lies?.head ?? [end.x, y0 + b.h, end.z])); if (!foot || !head) return null;
     return { x: foot.x, y: foot.y, head, r: this.#fingerR(C, end.x, y0, end.z, b.r) };
   }
   #fingerR(C, x, y, z, r) {       // r: the body's radius in drawing units (`#body`)
@@ -1248,7 +1248,7 @@ export class ThreeRenderer {
   // What a tap reports (#1820: a tap that met nothing is reported as that, so the app can say so). #1881: with `named`, the labels under the tap, and `far`, the distance of the creature the ray met, for the app's choice between them (tilepick.js `takeName`).
   #tapped(p, pointer) { this.onTap(this.#hitOf(p, pointer)); }
   #hitOf(p, pointer) {
-    const hit = this.#pick(...p), named = this.#namesAt(...p), a = hit?.id ? this.actors.get(hit.id) : null, far = a && this.C ? this.#farOf(a, this.C) : null;
+    const hit = this.#pick(...p), named = hit?.body ? [] : this.#namesAt(...p), a = hit?.id ? this.actors.get(hit.id) : null, far = a && this.C ? this.#farOf(a, this.C) : null;
     const shellHex = hit ? null : this.#shellHex(...p);       // #2049: a tap that met no floor but met the closed keep's drawn shell
     const more = { ...(named.length ? { named, ...(far !== null ? { far } : {}) } : {}), ...(shellHex ? { shellHex } : {}) };
     return hit ? { ...hit, ...more, pointer, at: p } : { none: true, hex: null, id: null, along: [], ...more, pointer, at: p };
@@ -2256,7 +2256,41 @@ export class ThreeRenderer {
     const hit = this.#pick(...p), h = hit?.hidden ? null : hit, thing = this.#thingAt(p[0], p[1], h);
     return [h?.hex ?? null, thing ? { ...(h ?? {}), thing } : h];
   }
+  // #2387: where a dead creature is drawn lying, as the two ends of its body. A model falls by an animation of its own, so its ends are read from its bones as they stand: the two farthest apart, `foot` the one
+  // nearer where it is placed. A pawn or a shape is the matrix `#placeThings` lays it with.
+  #lying(C, a) {
+    const bones = [];
+    a.pup?.body.traverse((o) => { if (o.isBone) bones.push([o.matrixWorld.elements[12], o.matrixWorld.elements[13], o.matrixWorld.elements[14]]); });
+    if (bones.length > 1) {
+      let foot = bones[0], head = bones[1], best = -1;
+      for (let i = 0; i < bones.length; i++) for (let j = i + 1; j < bones.length; j++) { const d = Math.hypot(...bones[i].map((v, k) => v - bones[j][k])); if (d > best) { best = d; foot = bones[i]; head = bones[j]; } }
+      const from = (p) => Math.hypot(p[0] - a.x, p[2] - a.z);
+      if (from(head) < from(foot)) [foot, head] = [head, foot];
+      return { foot, head, mid: foot.map((v, i) => (v + head[i]) / 2) };
+    }
+    const end = restOf(a), h = this.#body(a).h, tl = a.tiltNow ?? 0;
+    const at = [end.x, end.y + (a.lift ?? 0) + 0.15 * Math.min(1, tl / 0.5), end.z, a.yaw, tl];
+    const m = a.fig?.fall && tl ? lay(a.fig.fall, ...at, a.k ?? 1) : model(...at);
+    const foot = [m[12], m[13], m[14]], head = foot.map((v, i) => v + m[4 + i] * h);
+    return { foot, head, mid: foot.map((v, i) => (v + head[i]) / 2) };
+  }
+  // #2387: while a spell of the dead is aimed (`hl.bodies`), the body under a pixel, else the one on the floor hex under it (tilepick.js `bodyPick`). Only bodies are asked, so no living creature takes the tap from one.
+  // A body that is not drawn (lifted away by the ceiling, in a closed building, still fading in) is never picked. As wide as a finger on a phone (44 px), as any creature is.
+  #corpseAt(px, py) {
+    const C = this.C; if (!C || !this.state || !this.hl.bodies) return null;
+    const list = [...this.actors].filter(([id, a]) => isBody(this.state.entities[id]) && !a.above && !a.unseen && a.fade >= 1);
+    if (!list.length) return null;
+    const hex = this.#march(px, py, false, true)?.hex;       // bare: the floor, whoever stands before it
+    const bodies = list.map(([id, a]) => {
+      const e = this.state.entities[id], at = this.#lying(C, a), foot = this.#project(C, ...at.foot), head = this.#project(C, ...at.head);
+      return { id, far: Math.hypot(...at.mid.map((v, i) => v - C.eye[i])), drawn: !!foot && !!head && bodyUnder([px, py], foot, head, this.#fingerR(C, ...at.mid, this.#body(a).r)),
+        lies: !!hex && e.pos.z === hex.z && footprint(e, e.pos, this.G).some((f) => f.q === hex.q && f.r === hex.r) };
+    });
+    return bodyPick(bodies);
+  }
   #pick(px, py) {
+    const corpse = this.#corpseAt(px, py);
+    if (corpse) return { id: corpse, hex: this.state.entities[corpse].pos, along: [corpse], body: true };
     const hit = this.#pickAt(px, py);
     if (hit?.id && !hit.hidden) { const under = this.#bodiesUnder(px, py); if (under.length) hit.under = under; }
     return hit;

@@ -177,6 +177,29 @@ test("a replay gives the same state, and with the rule off the load is read nowh
   assert.equal(never.s.encounter.budget.owed, undefined);
 });
 
+test("a move refused for want of movement says that what is carried slows the creature, when it does (#2388)", () => {
+  const PAT = { role: "player", userId: "pat" };
+  const refused = (rule, gp, action) => {
+    const s = on(rule);
+    s.entities.fighter.abil.str = 20;
+    if (gp) s.entities.fighter.coins = { gp };
+    must(s, { type: "startEncounter", center: { q: -7, r: 2 }, radius: 10 });
+    s.encounter.turn = s.encounter.order.findIndex((o) => o.id === "fighter");
+    s.encounter.budget.move = 5;
+    const e = s.entities.fighter, to = action.to(e.pos);
+    return [PAT, DM].map((who) => apply(structuredClone(s), { type: action.type, actor: "fighter", to }, who).error);
+  };
+  // Over what Strength 20 carries: Speed 5, and a standing leap of 10 ft is more than is left. Leaping and walking both say why.
+  const leap = { type: "leap", to: (p) => ({ q: p.q + 2, r: p.r }) }, walk = { type: "move", to: (p) => ({ q: p.q + 8, r: p.r }) };
+  for (const action of [leap, walk]) {
+    for (const why of refused("capacity", 20000, action)) assert.match(why, /^Too far\. Brenna has 5 ft of movement left\..* What they carry slows them\.$/);
+  }
+  for (const why of [...refused("capacity", 0, walk), ...refused("off", 20000, walk)]) {
+    assert.match(why, /^Too far\./);
+    assert.doesNotMatch(why, /carry/);
+  }
+});
+
 // ---------- what a player is sent ----------
 test("a player is told of a party hero's burden, whose gear and purse they are sent already; never of a foe's", () => {
   const s = on("capacity"), PAT = { role: "player", userId: "pat" };

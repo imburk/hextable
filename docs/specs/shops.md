@@ -1107,7 +1107,11 @@ sent, hidden lines, stacks, worn armour) was settled by #2122, below. The shop a
 - **Edit** on a shop's card has three pages: Shelf (Contents for a package), Place, Details. Only what was typed is sent, laid over the shop as it is then, so a sale made while the DM
   types a price still counts. An empty price or count gives the line back its own.
 - **Place.** A store is put in one of the map's shop areas, a package at one of its objects (chests, crates and piles first, doors left out), or nowhere. With no areas it says that one is
-  drawn in the map editor (P6a).
+  drawn in the map editor (P6a), and a button opens it there, at the Shop area tool (#2388).
+- **Two packages, two names** (#2388). A loot package that comes into view under the name of one its viewers are already shown is numbered ("Spoils 2"). A package they were not shown
+  is not counted, so a number tells of nothing hidden; a hidden package is numbered when it is first shown.
+- **Someone was quicker** (#2388). A package shown to anyone keeps the ids of the lines a take emptied (`taken`, sent to nobody). Taking one of those says "That is gone: someone took it first."; any other id
+  that is not on the shelf, hidden or never there, stays "No such item."
 - **Taking a line off** is `override { gone }`, so it is listed under "Taken off" and comes back with its price and count; only a line of the shop's own can then be removed for good.
 - **Hidden or shown** is for a store's own lines (`revealGoods`). A line from a market's list can only be taken off. A package's line kept from players is one off its shelf.
 - **Nothing is put before players by one tap.** In a shop they have been shown, showing a hidden line or bringing one back asks first, and a new line starts hidden unless the DM unticks it.
@@ -1218,3 +1222,14 @@ Shops ("Lying on the ground"), and a pile in a hero's reach has "Make a package 
 
 **Known limit.** A creature with no sheet takes a part-used item by name alone, as from a pile.
 
+
+## Build notes: bought and taken goods keep their worth (#2386, DEBT T543)
+
+- **Written.** A line that lands by name, asked for by a spell's priced component (`materials.js` `pricedInGear`, the pack's spells and lent homebrew), is
+  written `Diamond (300 GP)`, `... x2`: its value before the markup (`basePrice`: override, else the line's price, else the pack's). No price, or a magic
+  item of the pack: the bare name. A pack gear name worth no more than the pack's cost stays bare too (it counts at that cost, and Holy Water stays
+  Holy Water to everything that reads the name). The table rule does not change what is written.
+- **Sold.** `gearThing` reads a priced name (the whole name of a line or pack item wins). `sellOffer`: a shown line for the same goods at that same price
+  before markup pays as any line; else the written price times `buys.trade`. A line at another price never raises or lowers it.
+- **No money made.** For such a line a haggle does not lower the price (`quote`), as a haggled sale is capped. A price set by hand is the DM's word and
+  may be below the worth. Other goods haggle as before (DEBT T545).

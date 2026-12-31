@@ -81,6 +81,7 @@ export function drawSheet(root, e, o) {
     ${o.banner()}
     ${sec('abilities', 'Abilities and skills', `
     <div class="facts">${e.inspired ? '<span class="insp" id="sheet-inspired" title="Heroic Inspiration: reroll any die right after rolling it">\u2605 Inspired</span>' : ''}<span>HP ${e.hp} / ${e.maxHp}${e.tempHp > 0 ? ` (+${e.tempHp} temporary)` : ''}</span><span id="sheet-ac">AC ${acLine(S, e, dm)}</span>${speedFact(S, e)}<span>Initiative ${signed(e.initBonus ?? mod(e.abil.dex))}</span><span>Proficiency ${signed(e.prof)}</span>${xpFact(e)}${(mine(e) || dm) && (e.kind === 'pc' || e.coins) ? `<span id="sheet-coins">Coins: ${esc(e.coins ? purseText(e) : 'none')}</span>` : ''}</div>
+    ${carryHtml(S, e)}
     <div class="stats">${abil}</div>
     ${dm && e.sheet && dmLine(e.sheet, tableRule(S.settings)) ? `<p class="note" id="sheet-scores-line">${esc(dmLine(e.sheet, tableRule(S.settings)))}</p>` : ''}
     ${e.sheet && dmArmourLine(e.sheet) ? `<p class="note" id="sheet-armour-training">${esc(dmArmourLine(e.sheet))}.</p>` : ''}
@@ -100,7 +101,6 @@ export function drawSheet(root, e, o) {
     ${listed ? `<div id="sheet-spells"></div>${spellTable(o, e, st, (e.spells ?? []).filter((id) => o.isHomebrew(id) || !listed.has(id)), true)}` : st ? spellTable(o, e, st, e.spells, false) : ''}`)}
     ${sec('story', 'Story', `${story}
     ${e.gear.length ? `<section><h3>Gear</h3><div class="facts">${e.gear.map((g) => `<span>${esc(g)}</span>`).join('')}</div></section>` : ''}
-    ${carryHtml(S, e)}
     ${sigilsHtml(e, o)}
     ${dm && e.side === 'party' ? `<section id="sheet-inspire-box"><h3>Heroic Inspiration</h3><div class="row"><button type="button" id="sheet-inspire" data-inspire="${e.inspired ? 'off' : 'on'}">${e.inspired ? 'Take Heroic Inspiration' : 'Give Heroic Inspiration'}</button></div></section>` : ''}
     ${dm && e.kind === 'pc' && e.side === 'party' ? `<section id="sheet-refresh-box"><h3>Sheet</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from sheet</button></div><p class="note" id="sheet-refresh-note">${esc(refreshNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}

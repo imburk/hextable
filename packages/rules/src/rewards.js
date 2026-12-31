@@ -278,11 +278,14 @@ function publish(s, ev, land = null) {
 // What the foes of a fight carried, for the DM's card (#1914): each foe of the fight that is down and still has a body on the
 // map, with the items in its `gear` (a pack item's name as that item) and its coins as one line ("35 gp, 5 sp"). `added` is how
 // many of each the loot lines already hold: the lines are matched by name and handed out foe by foe, so two daggers and one
-// Dagger line show one of them added. Nothing here changes the state, and publishing never takes a thing off a foe: the loot
-// line is a copy, the DM's decision. The DM's card only; `playerConclusion` sends none of it.
+// Dagger line show one of them added. A line that left the form in a package counts too (`packed`, written by `packageLoot`), so
+// that it is not offered, and handed out, a second time. Nothing here changes the state, and publishing never takes a thing off a
+// foe: the loot line is a copy, the DM's decision. The DM's card only; `playerConclusion` sends none of it.
 export function foeCarry(s, c) {
   const pool = new Map();
-  for (const l of c.loot) pool.set(l.name.toLowerCase(), (pool.get(l.name.toLowerCase()) ?? 0) + l.qty);
+  for (const l of [...c.loot, ...(Array.isArray(c.packed) ? c.packed : [])]) {
+    if (typeof l?.name === 'string') pool.set(l.name.toLowerCase(), (pool.get(l.name.toLowerCase()) ?? 0) + l.qty);
+  }
   const out = [];
   for (const f of c.foes) {
     const e = s.entities[f.id];
@@ -305,6 +308,19 @@ export function foeCarry(s, c) {
     if (lines.length) out.push({ id: f.id, name: e.name ?? f.name, lines });
   }
   return out;
+}
+
+// Two loot packages a player is shown do not go by one name (docs/specs/shops.md, P8 part 2): the one coming into view is numbered,
+// "Spoils 2". Only packages that all of its viewers are shown count, so a name never tells anyone of a package they were not shown.
+export function numberPackage(s, shop) {
+  if (shop.kind !== 'loot' || shop.shown === 'none') return;
+  const seen = (x) => x.shown === 'all' || (Array.isArray(x.shown) && Array.isArray(shop.shown) && shop.shown.every((u) => x.shown.includes(u)));
+  const taken = new Set((s.shops ?? []).filter((x) => x !== shop && x.kind === 'loot' && seen(x)).map((x) => x.name.toLowerCase()));
+  if (!taken.has(shop.name.toLowerCase())) return;
+  for (let n = 2; ; n++) {
+    const name = `${shop.name.slice(0, MARKET_LIMITS.name - String(n).length - 1).trimEnd()} ${n}`;
+    if (!taken.has(name.toLowerCase())) { shop.name = name; return; }
+  }
 }
 
 // "Make a package of these" (docs/specs/shops.md, P8 part 2): the loot lines nobody has been given become a loot package, shown to
@@ -335,8 +351,11 @@ function packageLoot(fail, s, c, how, ev) {
   }
   const shop = newShop(s, { id: '', kind: 'loot', name, from: null, lists: [], lines, coins, ...(how.object !== undefined ? { at: { object: how.object } } : {}),
     overrides: {}, shown: 'all', quotes: [], joint: [], waits: {}, seq: 0 });
+  numberPackage(s, shop);
   c.loot = c.loot.filter((l) => !free.includes(l));
-  ev.push({ type: 'shopOpened', shop: shop.id, name, kind: 'loot' }, { type: 'shopShown', shop: shop.id, name, to: 'all', except: [] }, { type: 'conclusionEdited', fight: c.fight });
+  // What went into the package, by name, for `foeCarry`. Optional: a conclusion that never made one has no such field.
+  c.packed = [...(c.packed ?? []), ...free.map((l) => ({ name: l.name, qty: l.qty }))];
+  ev.push({ type: 'shopOpened', shop: shop.id, name: shop.name, kind: 'loot' }, { type: 'shopShown', shop: shop.id, name: shop.name, to: 'all', except: [] }, { type: 'conclusionEdited', fight: c.fight });
 }
 
 // The record as it is kept and sent to the DM; view.js shapes it for players.

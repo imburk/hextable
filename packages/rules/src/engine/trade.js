@@ -15,12 +15,14 @@
 import { CONTENT } from '../content/index.js';
 import { spellItems } from '../content/srd52/spell-items.js';
 import { itemName } from '../derive.js';
-import { gearNamed, plainName } from '../gearnames.js';
+import { gearNamed, plainName, writePriced } from '../gearnames.js';
 import { shownTo } from '../handouts.js';
 import { SHOP_MOST, newShop } from '../shopids.js';
 import { inArea } from '../space.js';
-import { buysOf, change, cleanPurse, COINS, findLine, formatCoins, formatCp, gearThing, haggle, haggleDc, haggleOf, kindOf, lintMarket, listPrice,
+import { basePrice, buysOf, change, cleanPurse, COINS, findLine, formatCoins, formatCp, gearThing, haggle, haggleDc, haggleOf, kindOf, lintMarket, listPrice,
   migrateMarket, parsePrice, pay, purseCp, sellOffer, settle } from '../market.js';
+import { pricedInGear } from '../materials.js';
+import { numberPackage } from '../rewards.js';
 import { readiedRefusal } from '../weapons.js';
 import { able, control, ent, fail, ownerOf, up } from './shared.js';
 import { holdsGoods, isPile, nearObject, objectName, packageHere, packagesOn, pileAt, pileContents, pileId, PILE_MAX } from './world.js';
@@ -264,15 +266,23 @@ function openPile(s, a, ev) {
   const shop = newShop(s, { id: '', kind: 'loot', name, from: null, lists: [], lines: list.map(({ id: _id, ...x }, i) => ({ id: `p${i + 1}`, ...x, qty: 1 })), coins: {}, at: { object: o.id },
     pile: { map: s.map.id, place: s.place ?? null, level: o.level, at: { ...o.at }, ...(o.by !== undefined ? { by: o.by } : {}), ...(o.left ? { left: true } : {}) },
     overrides: {}, shown, quotes: [], joint: [], waits: {}, seq: 0 });
+  numberPackage(s, shop);
   const moved = new Set(list);
   o.contents = o.contents.filter((x) => !moved.has(x));
-  ev.push({ type: 'shopOpened', shop: shop.id, name, kind: 'loot' });
-  if (shown === 'all') ev.push({ type: 'shopShown', shop: shop.id, name, to: 'all', except: [] });
+  ev.push({ type: 'shopOpened', shop: shop.id, name: shop.name, kind: 'loot' });
+  if (shown === 'all') ev.push({ type: 'shopShown', shop: shop.id, name: shop.name, to: 'all', except: [] });
 }
 
+// The worth, in copper pieces, that a line is written with when it lands by name (DEBT T543; materials.js says which names): its value before the
+// shop's markup. Null for a bare name: a magic item of the pack, a line with no price, or a name no spell's priced component asks for.
+function worthKept(s, shop, line) {
+  if (own(CONTENT.items, line.item)) return null;
+  const cp = basePrice(line, shop, marketOfShop(s, shop), marketEnv())?.cp;
+  return cp > 0 && pricedInGear(lineName(line), cp) ? cp : null;
+}
 // Lands `qty` of a line on a creature, as `give` does: a magic item of the pack on a built character's sheet (carried, a new key each),
 // anything else by name in `gear` ("Rope x3"). Throws, having changed nothing, when the sheet cannot take it. Returns the gear events.
-function land(s, e, line, qty, why) {
+function land(s, shop, e, line, qty, why) {
   const out = [];
   if (own(CONTENT.items, line.item) && e.sheet) {
     const spec = itemSpec(line);
@@ -284,7 +294,9 @@ function land(s, e, line, qty, why) {
   }
   // Goods the table sells in a bundle are written by their count, so that what is carried reads as what was bought: two bundles of Arrows are "40 Arrows".
   const g = own(CONTENT.gear, line.item) ? CONTENT.gear[line.item] : null;
-  const name = g?.bundle && plainName(lineName(line)) === plainName(g.name) ? `${qty * g.bundle} ${g.name}` : withQty(lineName(line), qty);
+  const worth = worthKept(s, shop, line);
+  const name = g?.bundle && plainName(lineName(line)) === plainName(g.name) ? `${qty * g.bundle} ${g.name}`
+    : worth !== null ? writePriced(lineName(line), worth / 100, qty) : withQty(lineName(line), qty);
   name.length <= 80 || fail('That name is too long to carry.');
   (Array.isArray(e.gear) ? e.gear.length : 0) < 60 || fail(`${e.name} carries 60 things by name already.`);
   e.gear = [...(e.gear ?? []), name];
@@ -573,6 +585,7 @@ export const handlers = {
     const was = shop.shown;
     const list = (x) => (Array.isArray(x) ? x : []);
     shop.shown = to;
+    if (was === 'none') numberPackage(s, shop);
     // Those now shown who were not, and those it is taken from (with 'all', as everyone but some).
     let gain = null, lose = null;
     if (to === 'all') gain = was === 'all' ? null : { to: 'all', except: list(was) };
@@ -620,7 +633,7 @@ export const handlers = {
     const shop = shopFor(s, a.shop, ctx, 'store'), e = ent(s, a.for), sell = a.sell === true;
     (a.sell === undefined || typeof a.sell === 'boolean') || fail('`sell` is true or false.');
     const market = marketOfShop(s, shop), env = marketEnv();
-    let key, name, base, cap = null;
+    let key, name, base, cap = null, floor = 0;
     if (sell) {
       const c = carried(e, a.item, shop, market);
       !(c.x && noSale(c.x.item)) || fail(`${c.name} was made by a spell and has no price: it can't be sold.`);
@@ -632,6 +645,7 @@ export const handlers = {
       const line = lineFor(s, shop, a.line, ctx);
       key = line.id; name = lineName(line);
       base = listPrice(line, shop, market, env);
+      floor = worthKept(s, shop, line) ?? 0;           // goods written with their worth sell at it: a haggle below it would be money made
     }
     const had = (shop.quotes ?? []).find((q) => q.for === e.id && !!q.sell === sell && (sell ? q.item === key : q.line === key));
     const ref = sell ? { item: key } : { line: key };
@@ -672,7 +686,7 @@ export const handlers = {
       }
       if (a.roleplay === true) roleplay = true;
       const points = steps * h.step + (roleplay ? h.bonus : 0);
-      price = pointsPrice(base, points, sell, cap);
+      price = Math.max(floor, pointsPrice(base, points, sell, cap));
       by = 'haggle';
       // A roll that goes worse than the offer already standing (a failed re-haggle) does not take that offer away: the earlier quote
       // stays as it was, and is what the event says.
@@ -709,7 +723,7 @@ export const handlers = {
     const r = pay(purse, total, a.pay);
     if (!r.ok) fail(r.have !== undefined && a.pay === undefined ? `${e.name} has ${formatCoins(purse)}; ${withQty(name, qty)} costs ${formatCp(total)}.` : r.error);
     capped(e, r.purse);
-    const gear = land(s, e, line, qty, 'buy');               // the one step that may refuse: before any coin moves
+    const gear = land(s, shop, e, line, qty, 'buy');               // the one step that may refuse: before any coin moves
     const me = s.entities[e.id];                             // a sheet remade is a new record
     setPurse(me, r.purse);
     stockDown(shop, line, qty);
@@ -816,13 +830,20 @@ export const handlers = {
     }
     // A line on the shelf as `viewShops` shows it (not taken off, not hidden; how many by its override first), and its stock taken down as a
     // store's is (`stockDown`). At none left the line goes, with its override.
+    // A line a take emptied is remembered (`shop.taken`), so that who comes second is told so. Any other id that is not on the shelf, hidden or
+    // never there, is "No such item." alike.
     const line = (shop.lines ?? []).find((l) => l.id === a.line);
-    (line && onShelf(shop, line)) || fail('No such item.');
+    (line && onShelf(shop, line)) || fail(!line && shop.taken?.includes(a.line) ? 'That is gone: someone took it first.' : 'No such item.');
     const qty = qtyArg(a.qty, leftOf(shop, line) ?? 1);
-    const gear = land(s, e, line, qty, 'take');
+    const gear = land(s, shop, e, line, qty, 'take');
     if (leftOf(shop, line) === undefined) line.qty = 1;
     stockDown(shop, line, qty);
-    if (leftOf(shop, line) <= 0) { shop.lines = shop.lines.filter((l) => l !== line); if (shop.overrides) delete shop.overrides[line.id]; }
+    if (leftOf(shop, line) <= 0) {
+      shop.lines = shop.lines.filter((l) => l !== line);
+      if (shop.overrides) delete shop.overrides[line.id];
+      // Only of a package someone has been shown: what left a hidden one, no player ever saw.
+      if (shop.shown !== 'none') shop.taken = [...(shop.taken ?? []), line.id].slice(-100);
+    }
     ev.push({ type: 'took', shop: shop.id, id: e.id, line: line.id, name: lineName(line), qty, ...heard(shop) }, ...gear);
     emptied(s, shop, ev);
   },
@@ -845,7 +866,7 @@ function settleJoint(s, shop, e, a, ctx, ev) {
   const r = settle(j, purses, names);
   if (!r.ok) fail(r.error.replace('; the share is', `; ${r.who === j.buyer ? 'their' : 'the'} share is`));
   for (const p of r.payers) capped(s.entities[p.id], p.purse);
-  const gear = land(s, buyer, line, j.qty, 'buy');
+  const gear = land(s, shop, buyer, line, j.qty, 'buy');
   for (const p of r.payers) setPurse(s.entities[p.id], p.purse);
   stockDown(shop, line, j.qty);
   quoteGone(shop, j.buyer, line.id, false);

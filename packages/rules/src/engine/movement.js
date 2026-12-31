@@ -7,7 +7,7 @@ import { canSee, hiddenFrom } from '../sight.js';
 import { seenName, sightRule, unknown } from '../vision.js';
 import { barriers, objectDef } from '../walls.js';
 import { afterOpportunity, canReact, grappleInstead, instruction, OPPORTUNITY, OWED_MOVE, OPPORTUNITY_GRAPPLE, opportunityAttack, opportunityAttacks, reactionsOf } from '../reactions.js';
-import { incapacitated, incapacitatedBy, leapOf, modifiers, speedOf, warded } from '../modifiers.js';
+import { freeSpeedOf, incapacitated, incapacitatedBy, leapOf, modifiers, speedOf, warded } from '../modifiers.js';
 import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
@@ -27,6 +27,9 @@ export const ENGAGE_RANGE = 2;
 // Only an answer: the standing instruction is the Opportunity Attack's own (OPPORTUNITY).
 export const OPPORTUNITY_RIDER = 'opportunity-attack-rider';       // walking this close to a hostile starts the fight
 
+// A refusal for want of movement also says why `e` is slow, when what it carries is the reason (docs/specs/rules-expansion.md, R12). It goes only to
+// who asked for the move: the DM or the creature's own controller.
+const laden = (s, e) => (speedOf(s, e) < freeSpeedOf(s, e) ? ' What they carry slows them.' : '');
 // Who could make an Opportunity Attack on `e` standing at `pos`: hostile, able to take a Reaction
 // (reactions.js, canReact), armed for one, within reach and able to see it (SRD). Whether each
 // one takes it is its standing instruction, read in walk().
@@ -979,7 +982,7 @@ function moveOn(s, a, ctx, ev, own) {
       const bar = barredWay(plain, e, tk, asked);
       const why = !bar ? '' : ` ${bar.door ? `The ${(dm ? objectName(bar.door) : toldName(s, bar.door)).toLowerCase()}` : { door: 'A door', wall: 'A wall', both: 'A wall and a door' }[bar.what]} ${bar.what === 'both' ? 'are' : 'is'} in the way${bar.feet === null ? '.' : `: the way round ${bar.what === 'both' ? 'them' : 'it'} is ${bar.feet} ft.`}`;
       if (!fighting) fail(`Can't get there.${why || noWayWords(plain, e, to, tk, asked, dm)}`);
-      fail(`Too far. ${e.name} has ${feetLeft(s, bud.move)} ft of movement left.${why}`);
+      fail(`Too far. ${e.name} has ${feetLeft(s, bud.move)} ft of movement left.${why}${laden(s, e)}`);
     }
     // Water Walk: each step between the surface of the water and the liquid takes a Bonus Action (docs/specs/fly-swim-control.md, "Build notes (Water Walk)"); refused before anything moves. Outside a fight none is counted.
     if (fighting && !bud?.free) {
@@ -1062,7 +1065,7 @@ function leapOn(s, a, ctx, ev) {
   // Outside a fight no movement is spent and the spell's use is not counted: the limit is all there is.
   const way = leapWay(feet, ord, spellFree ? lent : 0, a.spell === true);
   way || fail(`Too far: ${e.name} can leap ${a.spell === true ? lent : Math.max(ord, spellFree ? lent : 0)} ft${a.spell === true || running ? '' : ' from a standing start'}.${a.spell === true || running || !fighting ? '' : ` With a running start (walk ${LEAP_RUN} ft first) it can leap ${Math.floor(str / FT) * FT} ft.`}`);
-  if (fighting && way.cost > bud.move) fail(`Too far. ${e.name} has ${feetLeft(s, bud.move)} ft of movement left.`);
+  if (fighting && way.cost > bud.move) fail(`Too far. ${e.name} has ${feetLeft(s, bud.move)} ft of movement left.${laden(s, e)}`);
   // A wall or a shut door across the line stops it (as walking is stopped); what is only passed over does not.
   B.blocked(here.level.id, e.pos, to) && fail('A wall or a shut door is in the way.');
   if (B.solid(land.level.id, to) || TILES[land.tile.t].cost === Infinity || !fitsOn(s.map, e, to, B)) fail("Can't get there.");

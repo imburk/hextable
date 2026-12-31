@@ -1858,8 +1858,8 @@ export const STEP_SENTENCES = {
     if (isInt(st.revive)) this.num(`${at}.revive`, st.revive, 'Hit Point'); else if (st.revive !== 'max') this.bad(`Step ${at}: the revive step has no whole number of Hit Points, nor "max".`);
     if (isInt(st.within)) this.num(`${at}.within`, st.within, unit); else this.bad(`Step ${at}: the revive step has no whole number of ${unit}s.`);
     say(`${Who} comes back to life with ${st.revive === 'max' ? 'all its Hit Points' : `${st.revive} Hit Point${st.revive === 1 ? '' : 's'}`} if it died no more than ${st.within === 1 ? `a ${unit}` : `${st.within} ${unit}s`} ago by the game clock (a round of a fight is a tenth of a minute${unit === 'year' ? '; a year is 365 days' : ''}); a creature that died longer ago is an invalid target: the slot is spent and nothing happens.`);
-    this.line('A body whose time of death the engine did not keep (it died in a game saved before the engine kept it) is not revived: the DM is told and judges. A revived creature is told to the DM with a note that the engine cannot tell whether it died of old age or lacks body parts, which the spell does not undo, nor the diamond the spell consumes.', depth + 1);
-    return this.dm('Step ' + at + ': whether the creature died of old age or lacks body parts, and the consumed diamond.');
+    this.line('A body whose time of death is not known is not revived: the DM is told and judges. A revived creature is told to the DM with a note that the engine cannot tell whether it died of old age or lacks body parts, which the spell does not undo.', depth + 1);
+    return this.dm('Step ' + at + ': whether the creature died of old age or lacks body parts.');
   },
   // engine/world.js `cutWall`: a map edit, the DM's own path; the DM alone is told.
   cut({ st, at, say }) {

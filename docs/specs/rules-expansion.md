@@ -4671,3 +4671,10 @@ Data for R12's `spell-materials: track`; no engine code reads it yet. Test: `pac
 8. **A name with no price pays nothing**, the ready-made heroes' "Holy Symbol" too: Bless under `track` needs "Holy Symbol (5 GP)".
 9. **Not built:** a free hand (DEBT T542); shops writing prices (DEBT T543); the Warlock's Book of Shadows and pact weapon as a focus (neither is a thing
    in gear); a focus that is also a weapon and lies dropped still counts by its name in gear; the material of a spell stored in a Glyph.
+
+#### Build notes: spell materials, bought goods and the pack's own gear (#2386)
+
+- A name with no price that the pack's gear table has (`gearNamed`) counts at the pack's cost, and the bare family name `Holy Symbol` at the cheapest holy
+  symbol's: so a ready-made cleric's pays for Bless. Such a name also matches a component by its table name ("Holy Symbol (emblem)" is an Emblem). What is
+  left of a stack after a cast stays bare. `Diamond` alone still pays for nothing.
+- This replaces points 8 and 9 (shops writing prices) of "the rule" above. How bought goods are written and sold: `docs/specs/shops.md`, build notes #2386.
