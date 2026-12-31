@@ -59,7 +59,7 @@ const SLIDE_MS = 720;                          // the longest slide (Decision 6,
 // What the note about the health ring says (#2080): the creature's Hit Points as they are now.
 export const ringWords = (name, e) => `The ring round the die is ${name}'s health: ${e.hp} of ${e.maxHp} HP.`;
 
-export function initDrawer({ prefs, state, isDM, selected = () => null, change = () => {}, token: tokenOf = () => null, confirm = () => false, dieSheet = () => false, hasChar = () => true, myTurn = () => false, plan = () => null, charName = () => null, pickChar = () => {}, passTap = () => false, tapMap = () => {} }) {
+export function initDrawer({ prefs, state, isDM, selected = () => null, change = () => {}, token: tokenOf = () => null, confirm = () => false, dieSheet = () => false, hasChar = () => true, myTurn = () => false, plan = () => null, charName = () => null, pickChar = () => {}, theirs = () => false, passTap = () => false, tapMap = () => {} }) {
   const el = $('drawer'), scrim = $('drawer-scrim'), token = $('btn-menu'), menuBtn = $('menu-open'), title = $('drawer-title'), live = $('drawer-live');
   const rootList = $('menu-root'), body = $('drawer-body');
   const mqWide = matchMedia(WIDE), mqCols = matchMedia(COLUMNS);
@@ -210,7 +210,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     return out.map((p, i) => ({ p, i, r: rank(order, p.key) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.p);
   }
   // The rows of the list as they stand on the screen, top to bottom (they are set in order by CSS `order`, not by moving them).
-  const listRows = () => [...rootList.querySelectorAll('.menu-row, .pr')].map((b, i) => ({ b, i, r: b.dataset.id || b.dataset.away ? rank(order, `c:${b.dataset.id ?? b.dataset.away}`) : b.dataset.go ? rank(order, b.dataset.go) : 99 })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.b);
+  const listRows = () => [...rootList.querySelectorAll('.menu-row, .pr')].map((b, i) => ({ b, i, r: b.dataset.go === 'dm' ? -1 : b.dataset.id || b.dataset.away ? rank(order, `c:${b.dataset.id ?? b.dataset.away}`) : b.dataset.go ? rank(order, b.dataset.go) : 99 })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.b);
   // The list: each row in the person's own order (Arrange), the characters as one block where 'chars' stands.
   function paintList() {
     for (const b of rootList.querySelectorAll('.menu-row[data-go]')) { const o = String(rank(order, b.dataset.go)); if (b.style.order !== o) b.style.order = o; }
@@ -449,7 +449,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const note = $('ring-note');
     if ((open && !fanOn && !leaf) || !note.hidden) {
       const tk = tokenOf(), e = selected();
-      const say = tk?.hp != null && e && prefs.get('hextable.seen.ring') !== true ? ringWords(charName() || e.name, e) : '';
+      const say = tk?.hp != null && e && !theirs(e) && prefs.get('hextable.seen.ring') !== true ? ringWords(charName() || e.name, e) : '';
       note.hidden = !say; if ($('ring-note-text').textContent !== say) $('ring-note-text').textContent = say;
     }
     paintArc(list.filter((p) => shows(hiddenPl, p.key, 'arc') && p.key !== 'about'), fanOn);       // About is a row of the list; on the fan it is in Setup, as it was

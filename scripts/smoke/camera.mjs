@@ -53,6 +53,24 @@ export default async function (browser, url) {
           await shot(page, `camera-1-open-${tag}`);
         });
 
+        await run.do('#2358: with no hero on the screen a button of 44 px on no figure or name goes back to the hero; with one on it there is none', async () => {
+          if (await page.isVisible('#cam-home')) throw new Error('the button stands while the party is on the screen');
+          const name = await state(page, (S) => S.entities.fighter.name);
+          await page.evaluate(() => window.hextable.R.pan(4000, 4000));
+          await waitShown(page, '#cam-home');
+          const bad = await page.evaluate(() => {
+            const a = document.getElementById('cam-home').getBoundingClientRect();
+            const over = [...document.querySelectorAll('#labels .label > *, #btn-menu, #cam-top, #cam-party, #turn-end, #hint')].filter((e) => { const b = e.getClientRects().length && e.getBoundingClientRect(); return b && b.width && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top; }).map((e) => e.id || e.textContent);
+            return a.height < 43.5 || a.width < 43.5 || a.left < 0 || a.right > innerWidth || a.top < 0 || a.bottom > innerHeight || over.length ? JSON.stringify({ a, over }) : '';
+          });
+          if (bad) throw new Error(bad);
+          if ((await page.textContent('#cam-home')) !== `To ${name}`) throw new Error(`it says ${await page.textContent('#cam-home')}`);
+          await shot(page, `camera-home-${tag}`);
+          if (touch) await page.tap('#cam-home'); else await page.click('#cam-home');
+          await wait(page, () => { const h = window.hextable, f = h.R.bodyOf('fighter'); return !!f && f.x > 0 && f.x < innerWidth && f.y > 0 && f.y < innerHeight && document.getElementById('cam-home').hidden; });
+          await calm(page);
+        });
+
         await run.do('one tap looks nearly straight down, a second goes back to the tilt before; neither zooms nor turns', async () => {
           const was = await cam(page);
           await top(true);

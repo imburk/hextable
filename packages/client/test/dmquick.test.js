@@ -23,7 +23,7 @@ test('water and tides, legendary creatures and model packs are moved behind the 
   assert.ok(app.indexOf(move) < app.indexOf('mountFolds(screen)'), 'moved before the folds are made, so no empty Legendary bar is left in Creatures');
 });
 
-test('KT57-b: the DM tools row of the menu stays in sight however many heroes there are, and is not faded', () => {
-  assert.match(css, /#menu-root #tab-dm \{ position: sticky; bottom: 0;/);
-  assert.match(css, /#menu-root\.more:has\(#tab-dm:not\(\[hidden\]\)\) \{[^}]*mask-image: none/);
+test('KT57-b, #2358: the DM tools row stands above the characters, so it is in sight however many heroes there are, and lies over no row or card', () => {
+  assert.match(css, /#menu-root #tab-dm \{ order: -1 !important; \}/);
+  assert.doesNotMatch(css, /#tab-dm \{[^}]*sticky/);
 });

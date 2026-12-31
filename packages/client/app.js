@@ -15,7 +15,7 @@ import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim, s
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
-import { initNextTarget, visibleRect, inView, outOfView, nextTake, fightLookIds } from './nexttarget.js';       // #1765, #1823; #2084; #2249
+import { initNextTarget, visibleRect, inView, outOfView, nextTake, fightLookIds, bodyBox } from './nexttarget.js';       // #1765, #1823; #2084; #2249
 import { floatDelay } from './labels.js';       // #2084: numbers over one creature spaced out
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, foeHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords, dmTurnWords, dmStrikeWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137, #2249
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
@@ -59,7 +59,7 @@ import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnT
 import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
-import { menuPlan, pickPlan } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
+import { menuPlan, pickPlan, heroState } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
 import { seenState } from './linkquality.js';
 import { copyAnswers, sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
 import { faceSum } from './shared/rng.js';
@@ -146,6 +146,7 @@ import { initConclusion, logLine, dyingHeroes, dyingLine, tapAsk as dropAskOf } 
 import { levelUpHtml, levelReady, levelNext, initLevelCard } from './levelup.js';
 import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList, columned, mostOf, rowName, takenWords } from './heights.js';
 import { aboveTap, isAbove, wellInside, turnFoes } from './fromabove.js';
+import { homeHero, onScreen, freeSpot } from './homeback.js';       // #2358
 import { HEIGHT_ACTIONS, ACTIONS, actionOf, presetOf, leaveAlone, createWalker, yawFacing } from './keys.js';
 import { orderTargets, stepMark, keepMark, markWords, aimKey } from './targetkeys.js';       // #1839: a turn by keys
 import { initFeedback } from './feedback.js';
@@ -2386,7 +2387,7 @@ function refresh() {
     const html = list.map(({ x, under }) => {
       const boss = x.bond ? S.entities[x.bond.to] : null;
       const leads = leading.has(x.id), sub0 = x.bond ? `${MONSTERS[x.tpl]?.name ?? x.bond.kind} \u00b7 ${boss ? shownName(S, boss) : 'someone'}'s ${x.bond.kind}` : `Level ${x.level} ${classTitle(x)}`, sub = leads ? `${sub0} \u00b7 leads the party` : sub0;
-      const state = x.dead ? 'Dead' : x.hp <= 0 ? 'Down' : enc && x.id === cur ? 'Your turn' : x.abil ? `${x.hp} / ${x.maxHp} HP` : '';
+      const state = heroState(x, enc && x.id === cur, playedByOther(x) ? playerName(x) : null);       // #2358
       const frac = Math.round(Math.max(0, Math.min(1, hpFraction(x))) * 100);
       return `<button type="button" class="pr${leads ? ' lead' : ''}${x.id === selId ? ' sel' : ''}${enc && x.id === cur ? ' now' : ''}${under ? ' under' : ''}" data-id="${esc(x.id)}" data-place="c:${esc(x.id)}"><span class="pr-sig" style="--c:${esc(x.look?.color || '#888')};--hp:${frac}%" aria-hidden="true"><b>${esc(shownName(S, x).slice(0, 1).toUpperCase())}</b></span><span class="pr-txt"><strong>${esc(shownName(S, x))}</strong><small>${esc(sub)}</small></span><span class="pr-state">${esc(state)}</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button>`;
     }).join('');
@@ -3914,6 +3915,35 @@ addEventListener('hextable-height-tag', (ev) => {
   }
   if (e.id !== selId) { select(e.id); refresh(); } if (mine(e) && mode.kind !== 'fly') flyOpen(e);
 });
+// #2358: "To Brenna". Looked at a few times a second, because a drag moves the map with no update of the game. It comes only when two looks in a row find the map where it was (never while the camera eases to a turn)
+// and no hero of the viewer's on the screen; it goes at the first look that finds one. The DM of a hosted table has no hero of their own.
+let homeSeen = '';
+function homeLook() {
+  const b = $('cam-home'), hero = S?.map && T && !ED.on && (!isDM() || T.solo) && !D.isOpen && R.cameraAngles().at ? homeHero(S.entities, mine, selId) : null;
+  const vw = innerWidth, vh = innerHeight, box = (id) => { const f = R.bodyOf(id); return f ? bodyBox(f) : null; };
+  const shows = !hero || Object.values(S.entities).some((e) => e.kind === 'pc' && e.pos && mine(e) && onScreen(box(e.id), vw, vh));
+  const a = R.cameraAngles(), at = shows ? '' : JSON.stringify([R.screenOf(hero.pos), a.at, a.yaw, a.pitch, a.turns]);
+  const still = at === homeSeen; homeSeen = at;
+  if (shows || !still) { b.hidden = true; return; }
+  const words = `To ${shownName(S, hero)}`;
+  if (b.textContent !== words) b.textContent = words;
+  b.dataset.id = hero.id; b.hidden = false;
+  const rect = (el) => { const r = el.getClientRects().length ? pageRect(el) : null; return r?.width ? r : null; };
+  const taken = [...Object.keys(S.entities).map(box), ...[...document.querySelectorAll('#labels .label > *, .level-corner, #hint, #toast, #lastline, #turn-end, #turn-chip, #wait-note, #join')].map(rect)].filter(Boolean);
+  const { width: w, height: h } = pageRect(b), die = pageRect($('btn-menu')).top || vh, left = (vw - w) / 2;
+  const spot = (x, y) => ({ left: x, top: y, right: x + w, bottom: y + h });
+  const s = freeSpot([spot(left, die - h - 64), spot(left, die - h - 124), spot(left, 120), spot(8, vh / 2), spot(left, vh / 2)], taken);
+  b.style.left = `${inRoot(s.left, currentK())}px`; b.style.top = `${inRoot(s.top, currentK())}px`;
+}
+setInterval(homeLook, 250);
+$('cam-home').onclick = () => {
+  const b = $('cam-home'), e = S?.entities[b.dataset.id];
+  if (!e?.pos || skipping()) return;
+  b.hidden = true; placeLook = null;
+  if (e.id !== selId) select(e.id);
+  refresh();
+  R.focus(e.id, reducedMotion());
+};
 // #1761: the party walks together. The button arms the walk (or puts it down); a tap on a hex sends the engine's `partyFollow` if the others are not yet behind the leader, then the leader's `move`.
 let partyDown = null;       // #1919: where the press on the button began (the touch adjustment moves a tap near the button onto it: it was a tap on the map)
 $('cam-party').addEventListener('pointerdown', (ev) => { partyDown = { x: ev.clientX, y: ev.clientY }; });
@@ -4029,7 +4059,7 @@ function pickChar(id) {
 }
 // The workshop (Make a map, start-page.md S3) has no menu: M does not open it. Added before the drawer's own listener, so that it comes first.
 addEventListener('keydown', (ev) => { if (ev.key.toLowerCase() === 'm' && document.body.classList.contains('workshop') && !/^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName)) ev.stopImmediatePropagation(); }, true);
-const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, dieSheet: () => dieSheet(), hasChar: () => turnHomeNow() === 'sheet' || !!dieChar(), myTurn: () => turnHomeNow() === 'sheet', plan: () => planNow(),
+const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, dieSheet: () => dieSheet(), hasChar: () => turnHomeNow() === 'sheet' || !!dieChar(), myTurn: () => turnHomeNow() === 'sheet', plan: () => planNow(), theirs: (e) => playedByOther(e),
   passTap: () => !!choicesNow && D.tab === 'sheet' && !(mode.kind === 'spell' && lampStep(SPELLS[mode.id])),       // #2300: the lights gather places by taps, so the tap that closes the sheet only closes it
   tapMap: (x, y, type) => R.tapAt(x, y, type),
   change: (why) => { if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); showWaiting(); } });
