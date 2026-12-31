@@ -131,6 +131,8 @@ export const messageId = (v) => (v === undefined ? undefined : (typeof v === "st
 export const OFFER_FRAME_BYTES = HOMEBREW_CARRY.fileBytes + 4096;
 export const OFFER_GAP_MS = 10_000;
 export const OFFERS_HELD = 3;
+// Other servers' keys a DM may trust for one table (portable-characters.md, Decision 4).
+export const TRUSTED_MOST = 32;
 // Table exports in progress or waiting for their DM to read them, over the whole server (#1426, T179). An export is one frame of up to about
 // 40 MB that waits whole in the server's memory (ws.js `MAX_BACKLOG`); a table has at most one, and this many tables at once.
 export const MAX_EXPORTS_WAITING = 4;
@@ -1078,7 +1080,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   const cameOf = (e) => structuredClone({ sheet: e.sheet, gear: e.gear ?? [], coins: e.coins ?? {}, xp: e.xp ?? 0 });
   const cameHash = (e) => entryHash(JSON.parse(JSON.stringify(cameOf(e))));
   // The verdict on an arriving history, in `joined`'s words.
-  const joinedFrom = (h) => (h?.verdict === "self-reported" ? "unsigned" : h?.verdict ?? "none");
+  // It goes into blocks the player takes home, so it never says that this table trusts a server (`untrusted`).
+  const joinedFrom = (h) => (h?.verdict === "self-reported" ? "unsigned" : untrusted(h)?.verdict ?? "none");
   // Whether the file a hero came in is this member's: theirs who offered it.
   const theirFile = (came, m) => came.user === m.id;
   // What a table export carries of `came` (portable-characters.md, Decision 7): what each hero arrived with and what was stood in for, for the heroes of the
@@ -1258,6 +1261,42 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   const ownReport = (file, history) => compat(file, { settings: {}, packs: [{ id: SRD.id, version: SRD.version }], homebrew: {}, history: history && { ...history, problems: [] } })
     .filter((d) => d.kind !== "rules" && d.kind !== "level")
     .map((d) => ({ key: d.key, kind: d.kind, what: d.what, detail: d.kind === "missing" && d.thing.id.startsWith("hb-") ? "Homebrew: the DM decides whether it plays here." : d.detail, ...(d.reading && { reading: d.reading }), ...(d.can.includes("allow") && { piece: true }) }));
+  // ---------- the servers a table trusts (Decision 4; P10) ----------
+  // `t.trusted` (key ids) is beside the game in the table's save, never in the state: so in no view, event, export or journal. Only the DM is told of it, and
+  // nothing a player is sent is made with it: their report and `joined` are made of the verdict as it would be with no list (`untrusted`). The operator's own
+  // list (chars.js `readTrusted`) is trusted at every table.
+  const trustedOf = (t) => (Array.isArray(t.trusted) ? t.trusted.filter((k) => typeof k === "string" && /^[0-9a-f]{16}$/.test(k)).slice(0, TRUSTED_MOST) : []);
+  const untrusted = (h) => h && { ...h, ...(h.verdict === "signed-trusted" && { verdict: "signed-unknown" }) };
+  const judging = new WeakMap();                         // offer -> the newest judging of it under way
+  const judgeFor = (t, file) => records.judge(file, { trusted: trustedOf(t), content: cacheOf(t).overlay });
+  // The signed offers held are judged again, after the table's list changed or (the DM sitting down) the operator's may have. Only the DM is told.
+  function judgeAgain(t) {
+    for (const m of records ? t.members : []) {
+      const o = m.offer;
+      if (!o?.file.blocks?.length) continue;
+      const turn = {};
+      judging.set(o, turn);
+      judgeFor(t, o.file).then((history) => {
+        if (m.offer !== o || judging.get(o) !== turn) return;
+        judging.delete(o);
+        if (JSON.stringify(history) === JSON.stringify(o.history)) return;
+        o.history = history;
+        dmReports.delete(o);
+        save(t);
+        lobby(t, true);
+      }).catch((err) => console.error(`Table ${t.code}: an offer could not be checked: ${String(err?.message ?? err).slice(0, 200)}`));
+    }
+  }
+  // The keys of other servers that signed an offer's blocks, for the DM's review: whether this table trusts each, and whether the operator's list does.
+  // A file holds no server name, so the only name is the one the operator wrote.
+  function signersOf(t, h) {
+    if (!h?.blocks || h.unchecked) return [];
+    const mine = trustedOf(t);
+    return [...new Set(h.blocks.filter((b) => b.signer === "unknown" || b.signer === "trusted").map((b) => b.key))].map((key) => {
+      const name = records?.listed(key) ?? null;
+      return { key, table: mine.includes(key), ...(name !== null && { operator: true }), ...(name && { name }) };
+    });
+  }
   const told = (o) => o.own.map(({ piece, ...d }) => ({ ...d, ...(piece && { choice: o.allow.includes(d.key) ? "allow" : "deny" }) }));
   // What the DM's level meter needs (client levelmeter.js), the DM's alone: what this server found of the history (only it knows its own key) and, of each block,
   // how its levels were earned. With no signed record, only how the file says it was made. Never put in anything a player is sent.
@@ -1271,7 +1310,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const o = m.offer, report = reportOf(t, o), sheet = o.file.sheet, meter = meterOf(o);
     // Heroes the table already has under this name, each with who plays it (null: nobody yet).
     const same = heroesOf(t).filter((e) => nameKey(String(e.name)) === nameKey(sheet.name)).map((e) => ({ name: e.name, player: t.members.find((x) => x.id === e.owner)?.name ?? null }));
+    const signers = signersOf(t, o.history);
     return { userId: m.id, player: m.name, file: entryHash(o.file), name: sheet.name, level: levelOf(sheet), classes: classesOf(sheet).map((c) => c.c?.id).filter(Boolean), verdict: o.history?.verdict ?? null, sheet, ...(meter && { meter }),
+      ...(o.history?.continued && { continued: true }), ...(signers.length && { signers }),
       ...(same.length && { same }), differences: report.filter((d) => !["history", "customs", "tier"].includes(d.kind)).length, customs: report.filter((d) => d.kind === "customs").map((d) => d.what), report };
   }
   // ---------- the DM's Allow (homebrew.md, Decision 4; B8) ----------
@@ -1325,6 +1366,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       // A send-off under way, or its file not yet taken home (a closed browser, a server restarted).
       if (m.take) scoped(t, () => { const v = m.take.done ? null : takeView(t, m); if (m.take.done || v) conn.send(takeMessage(t, m, v)); else delete m.take; });
       if (m.answer) { conn.send(m.answer); delete m.answer; save(t); }     // what the DM answered while its owner was away
+      if (m.role === "dm") judgeAgain(t);      // the operator's list is read at start-up: an offer held over a restart is judged with today's
       if (m.approved) {
         sendPacks(t, m, conn);
         sendFull(t, m, conn);
@@ -1704,7 +1746,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
           if (barred(t, m)) return dropped(m, offer);      // they got one while the history was being verified
           // Asked again here: other offers may have been kept while a history was verified.
           if (full()) return tell(m, { t: "error", error: "The DM can't take an offer right now." });
-          try { offer.own = ownReport(file, offer.history); } catch { return tell(m, { t: "error", error: "That character could not be checked." }); }
+          try { offer.own = ownReport(file, untrusted(offer.history)); } catch { return tell(m, { t: "error", error: "That character could not be checked." }); }
           dropEngineOffer(t, m);
           m.offer = offer;
           delete m.answer;
@@ -1713,9 +1755,15 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
           lobby(t, true);
         };
         if (offer.history) return keep();
-        // A signed history takes a moment (Web Crypto). The seat may be gone by then, or a later offer may have been made.
-        Promise.resolve(records?.judge(file, { content: cacheOf(t).overlay }))
-          .then((history) => { if (t.members.includes(m) && latestOffer.get(m) === offer) { offer.history = history; keep(); } })
+        // A signed history takes a moment (Web Crypto). The seat may be gone by then, a later offer made, or the table's trust list changed.
+        const asked = String(trustedOf(t));
+        Promise.resolve(records && judgeFor(t, file))
+          .then((history) => {
+            if (!t.members.includes(m) || latestOffer.get(m) !== offer) return;
+            offer.history = history;
+            keep();
+            if (String(trustedOf(t)) !== asked) judgeAgain(t);
+          })
           .catch((err) => console.error(`Table ${t.code}: an offer could not be checked: ${String(err?.message ?? err).slice(0, 200)}`));
       },
       // The DM's review of one offer: { t: "offerResult", userId, file, ok?, allow?, choices?, coins?, hold?, ack?, note? }. `file` names the offer the DM saw (the
@@ -1728,6 +1776,17 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (!m) return error("Nothing has been offered by that player.");
         const o = m.offer;
         if (msg.file !== entryHash(o.file)) { lobby(t, true); return error("That player has offered another character since. Read the new one and answer again."); }
+        // { trust: { key, on } }: the DM's tick on a server that signed this offer. It answers nothing else, and nobody but the DM is told of it.
+        if (msg.trust !== undefined) {
+          const { key, on } = isRecord(msg.trust) ? msg.trust : {};
+          if (typeof on !== "boolean" || !signersOf(t, o.history).some((s) => s.key === key)) { lobby(t, true); return error("Trust names a server that signed this character."); }
+          const others = trustedOf(t).filter((k) => k !== key);
+          if (on && others.length >= TRUSTED_MOST) return error(`A table trusts at most ${TRUSTED_MOST} servers. Untick one first.`);
+          t.trusted = on ? [...others, key] : others;
+          save(t);
+          return judgeAgain(t);
+        }
+        if (msg.ok === true && judging.has(o)) return error("That character is still being checked. Press Accept again.");
         let ticked = null;
         if (msg.allow !== undefined) {
           const can = withPacks(t, () => reportOf(t, o)).filter((d) => d.can.includes("allow")).map((d) => d.key);

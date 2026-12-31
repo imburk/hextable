@@ -22,7 +22,7 @@
 // DM's undo history `at(table)`, the heads before the action (history.js keeps it as `ref`), and an undo, a redo or a rewind hands back the heads of
 // the state it went to (`moved`). The facts are only the check on that: where they disagree, the way is cut back to where they agree.
 import { randomBytes } from "node:crypto";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { blockHash, blockRules, blockText, entryProblem, factsOf, headOf, leftEntry, LINEAGE_LIMITS, lineageStep, makeBlock, verifyChain, withSignature } from "../../rules/src/lineage.js";
 import { OFFICIAL_PUBLIC_KEY } from "./identity.js";
@@ -33,6 +33,9 @@ const ITEM_ENTRIES = 100, ITEM_BLOCKS = 30;         // room left beyond that for
 const HISTORY_BYTES = 76_000, REVOKE_BYTES = 80_000; // the blocks as text: the sheet and the rest must still fit the file's 96 KB
 export const HEADS_FILE = "char-heads.json";
 const HEADS_MOST = 20000;
+// The operator's list of servers trusted at every table (Decision 4, question 12): DATA_DIR/TRUSTED_KEYS, one `<key id> <name>` a line, `#` for a comment.
+export const TRUSTED_FILE = "TRUSTED_KEYS";
+const TRUSTED_MOST = 200, TRUSTED_BYTES = 64 * 1024, TRUSTED_NAME = 40;
 
 const isRec = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const own = (o, k) => (isRec(o) && Object.hasOwn(o, k) ? o[k] : undefined);
@@ -69,6 +72,27 @@ export function createHeads({ dir, max = HEADS_MOST, log = (line) => console.err
   };
 }
 
+// The operator's list, read at start-up: a Map of key id to name ("" for none). A file that cannot be read, or has any line that is not one of these, is
+// ignored whole with one log line: half a list is not what its writer meant.
+export function readTrusted({ dir, log = (line) => console.error(line) }) {
+  const out = new Map();
+  try {
+    const path = join(dir, TRUSTED_FILE), stat = statSync(path);
+    if (!stat.isFile() || stat.size > TRUSTED_BYTES) throw new Error("not a file of that size");
+    for (const [i, raw] of readFileSync(path, "utf8").split("\n").entries()) {
+      const line = raw.trim();
+      if (!line || line.startsWith("#")) continue;
+      const m = /^([0-9a-f]{16})(?:\s+([^\p{C}]+))?$/u.exec(line);
+      if (!m || out.size >= TRUSTED_MOST) throw new Error(`line ${i + 1}`);
+      out.set(m[1], (m[2] ?? "").slice(0, TRUSTED_NAME));
+    }
+  } catch (err) {
+    if (err.code !== "ENOENT") log(`${TRUSTED_FILE} is ignored: it is damaged or cannot be read (${String(err.code ?? err.message)}).`);
+    return new Map();
+  }
+  return out;
+}
+
 // ---------- the records ----------
 // Every character of the game: in the place in play, in a parked one, or held in a creature's pocket dimension.
 function pcsOf(state) {
@@ -100,7 +124,7 @@ const keysOf = (blocks, keys) => Object.fromEntries(blocks.map((b) => [b.key, ke
 const joinedOf = (r, at) => ({ kind: "joined", level: at.level, xp: at.xp, from: r.arrived?.from ?? "none", adjusted: r.arrived?.adjusted ?? 0, ...(r.arrived?.fork && { fork: r.arrived.fork }) });
 const owed = (r) => { const standing = new Set(pathOf(r).map((p) => p.i)); return liveOf(r).filter((n) => r.in[n - 1].some((i) => !standing.has(i))); };
 
-export function createCharRecords({ identity, heads = null, now = Date.now, log = (line) => console.error(line) }) {
+export function createCharRecords({ identity, heads = null, operator = new Map(), now = Date.now, log = (line) => console.error(line) }) {
   let held = null;                                  // the heads noted since `holdHeads`, not yet told
   const note = (...block) => { if (held) held.push(block); else heads?.note(...block); };
   // For a step that may be taken back (the send-off, whose table may fail to be written): call the answer with true to keep the heads noted since, false to drop them.
@@ -345,9 +369,12 @@ export function createCharRecords({ identity, heads = null, now = Date.now, log 
   }
   // What this server makes of an arriving file: `verifyChain` with its own key and the official one, and whether another copy went on from here.
   async function judge(file, { trusted = [], content = null } = {}) {
-    const r = await verifyChain(file, { trusted, content, own: identity?.keyId ?? null, official: OFFICIAL_PUBLIC_KEY || null });
+    const r = await verifyChain(file, { trusted: [...operator.keys(), ...trusted], content, own: identity?.keyId ?? null, official: OFFICIAL_PUBLIC_KEY || null });
     return { ...r, continued: r.verdict !== "broken" && heads?.check(file) === "elsewhere" };
   }
 
-  return { at, keep, acted, moved, left, standing, fileFields, holdHeads, judge };
+  // The name the operator's list gives a key ("" for none), or null when the key is not on it.
+  const listed = (keyId) => operator.get(keyId) ?? null;
+
+  return { at, keep, acted, moved, left, standing, fileFields, holdHeads, judge, listed };
 }
