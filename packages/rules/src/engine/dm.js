@@ -726,8 +726,11 @@ function raise(s, e, hp, ev) {
   heal(s, e, hp - e.hp, ev, null, null, true);
 }
 
+// The table rules the content declares (content/srd52/table-rules.js; R12): each is a setting like the others, its default first (absent means the first value).
+const DECLARED = Object.values(CONTENT.tableRules);
 // Table rules the DM can switch, and what each may be set to.
 export const SETTINGS = { sight: SIGHT_RULES,
+  ...Object.fromEntries(DECLARED.map((r) => [r.id, [r.default, ...r.choices.map((c) => c.id).filter((id) => id !== r.default)]])),
   // Outdoors (docs/specs/travel.md, Decision 14; daylight.js): how light the night is on a level or room with `daylight`. Absent means the first. Words in SETTING_TEXT.
   night: NIGHTS,
   // Square maps only (docs/specs/square-grid.md): how a diagonal step is counted, how reach and
@@ -784,6 +787,7 @@ export const SETTINGS = { sight: SIGHT_RULES,
   moreHeroes: ['off', 'on'] };
 // What the square-map settings and the stepping-away rules mean, in words a DM reads beside the choice.
 export const SETTING_TEXT = {
+  ...Object.fromEntries(DECLARED.map((r) => [r.id, Object.fromEntries(r.choices.map((c) => [c.id, c.text]))])),
   // The words of Decision 8 (docs/specs/outside-dice.md): what the DM accepts by allowing outside dice, said beside the choice.
   outsideDice: {
     off: 'Every die is the game\'s (the default).',

@@ -17,7 +17,7 @@ import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView, outOfView, nextTake, fightLookIds, bodyBox } from './nexttarget.js';       // #1765, #1823; #2084; #2249
 import { floatDelay } from './labels.js';       // #2084: numbers over one creature spaced out
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, foeHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords, dmTurnWords, dmStrikeWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137, #2249
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, foeHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, spentCoinWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords, dmTurnWords, dmStrikeWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137, #2249
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit, meleeInstead, openTap, firstHeroes, memoFor, askStamp, askStands, strikeWords, strikeAsked, strikePress } from './armedtap.js';       // #1897
@@ -1257,6 +1257,7 @@ function words(ev) {
     case 'triggered': return [setOffWords(n(ev.id), ev)];       // #2108       // #2095: an open pit sets nothing off
     case 'fell': return [fallLine(ev, n)];
     case 'size': return [`${n(ev.id)} is now ${ev.size[0].toUpperCase()}${ev.size.slice(1)}.`];
+    case 'burden': return [ev.band === 'clear' ? `${n(ev.id)} is no longer slowed by what they carry.` : `${n(ev.id)} carries ${ev.pounds} lb of ${ev.carry}: ${{ half: 'over half, Speed 10 ft less', over: 'too much, Speed 5 ft at most', drag: 'more than they can drag, Speed 0' }[ev.band]}.`];
     case 'speed': return [ev.feet ? `${n(ev.id)} now has a ${ev.mode === 'walk' ? '' : `${ev.mode[0].toUpperCase()}${ev.mode.slice(1)} `}Speed of ${ev.feet} ft.` : `${n(ev.id)} no longer has a ${ev.mode} speed.`];
     case 'object':
       // A pile of dropped things (E17): never what is on it; the `gear` event names the thing for those who may know it.
@@ -1273,7 +1274,7 @@ function words(ev) {
       if (!ev.taken) return [`${n(ev.id)} receives ${ev.item}.`];
       return [goneWords(n(ev.id), ev, off, T.solo || isDM() ? 0 : stillHeld(S, ev, (x) => CONTENT.items[x.item] && itemName(CONTENT.items[x.item], x)))];       // #2095
     }
-    case 'coins': { if (ev.why !== 'dm' && ev.why !== 'loot') return null; const c = Object.entries(ev.taken ?? ev.given ?? {}).map(([k, v]) => `${v.toLocaleString('en')} ${k.toUpperCase()}`).join(', '); return [ev.taken ? `${n(ev.id)} loses ${c}.` : `${n(ev.id)} receives ${c}.`]; }
+    case 'coins': { if (ev.why === 'spell') return [spentCoinWords(n(ev.id), ev)]; if (ev.why !== 'dm' && ev.why !== 'loot') return null; const c = Object.entries(ev.taken ?? ev.given ?? {}).map(([k, v]) => `${v.toLocaleString('en')} ${k.toUpperCase()}`).join(', '); return [ev.taken ? `${n(ev.id)} loses ${c}.` : `${n(ev.id)} receives ${c}.`]; }
     case 'bought': return [boughtWords(ev, n, S.shops)];       // #2120
     case 'sold': return [soldWords(ev, n, S.shops)];
     case 'jointOpened': case 'pledged': case 'jointEnded': { const w = jointWords(ev, n, S.shops); return w && [w]; }
@@ -1415,6 +1416,7 @@ function beat(ev, ctx) {
   if (T.solo || !isDM()) { LL.feed(LLS, farNews(lastLineEvent(ev, T.solo || isDM())), line, { owns: lastLineOwns(ev, llOwns), now: Date.now(), entry: logged ?? null }); lastLineSync(); }
   if (ev.type === 'handoutShown' && !T.solo && !isDM()) handoutTold(ev, logged);       // #2304: sent only to those it is shown to
   if (ev.type === 'deathSave' && (T.solo || !isDM()) && S.entities[ev.id] && mine(S.entities[ev.id])) toast(`${shownName(S, S.entities[ev.id])}, Death Save: ${deathRollWords(ev)}`, true, 6000);       // #2090: the engine rolls it, so the hero's player is told the number, with dice off too
+  if (ev.type === 'burden' && line && (T.solo || !isDM()) && S.entities[ev.id] && mine(S.entities[ev.id])) toast(line[0], true, 4500);      // #2381: what a hero carries changed their Speed: told to their own player, in the log's words
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
   if (fellToast(ev) && line) toast(line[0], true, 4500);      // #2010: a fall through a pit or trapdoor is told on every screen that was sent it, the DM's too, as the log tells it
   { const nt = noticeToast(ev, line, { map: S.map, items: ctx?.update?.items }); if (nt && (T.solo || !isDM() || ev.type === 'skipped')) toast(nt.text, true, nt.ms); }      // #2041: a room the DM showed, a turn the DM skipped: told on the phones, not only in the log (the DM who did the first needs no toast; the second is public)

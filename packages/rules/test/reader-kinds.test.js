@@ -89,7 +89,8 @@ test('the ways to move and the hooks the engine does not read are the ones the s
   }
   for (const h of HOOKS) {
     const read = new RegExp(`modifiers\\([^)]*'${h.replace('.', '\\.')}'`).test(src) || (h.startsWith('save.') && src.includes('`save.${'));
-    assert.equal(TRAIT_DEAD_HOOKS.includes(h), !read && ['hp.max', 'carry'].includes(h), `${h}: the reader says a trait's modifier at it is ${TRAIT_DEAD_HOOKS.includes(h) ? 'never read' : 'read'}`);
+    // #2378: `carry` is read, but only as an `add` (sizes), which reader.js excepts; every other op at it is dead from a trait, so it stays listed.
+    assert.equal(TRAIT_DEAD_HOOKS.includes(h), h === 'carry' || (!read && h === 'hp.max'), `${h}: the reader says a trait's modifier at it is ${TRAIT_DEAD_HOOKS.includes(h) ? 'never read' : 'read'}`);
   }
   assert.ok(TRAIT_DEAD_HOOKS.every((h) => HOOKS.includes(h)));
 });

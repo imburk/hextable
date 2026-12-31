@@ -3,6 +3,7 @@
 // ({ type: 'setting', key: 'pace' }, { type: 'loadMap' }); nothing here decides a rule.
 import { STOCK_MAPS } from './shared/content/maps/index.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
+import { CONTENT } from './shared/content/index.js';
 import { gridOf } from './shared/grid.js';
 import { under } from './shared/space.js';
 import { esc } from './esc.js';
@@ -127,6 +128,15 @@ export const MORE_HEROES_NAMES = { off: 'No: one hero each', on: 'Yes: they may 
 export const moreHeroesRule = steppingRule('moreHeroes');
 const STEPPING = [{ key: 'away', id: 'dm-away', ask: AWAY_ASK, names: WAY_WORDS, read: awayRule }, { key: 'breaks', id: 'dm-breaks', ask: BREAKS_ASK, names: BREAKS_NAMES, read: breaksRule }, { key: 'moreHeroes', id: 'dm-more-heroes', ask: MORE_HEROES_ASK, names: MORE_HEROES_NAMES, read: moreHeroesRule }];
 
+// R12 (#2381): every table rule the content declares (content/srd52/table-rules.js), drawn from its data alone, so the next rule needs no screen work.
+export const DECLARED_HEADING = 'Optional rules';
+const DECLARED = Object.values(CONTENT.tableRules);
+export const declaredRules = (settings, rules = DECLARED) => rules.map((r) => {
+  const all = [...r.choices].sort((a, b) => (b.id === r.default) - (a.id === r.default));       // the default first, as the engine lists them
+  const chosen = all.find((c) => c.id === settings?.[r.id]) ?? all[0];
+  return { key: r.id, id: `dm-rule-${r.id}`, ask: r.name, about: r.text, choices: all.map((c) => [c.id, c.name]), value: chosen.id, text: chosen.text };
+});
+
 // Turning on 'Spells and attacks' ('all') asks first (#649); turning it off, or choosing the other values, does not. Plain words on what changes in play.
 export const STRIKE_FIRST_WARNING = 'From now on, an attack, a hostile spell or a monster\'s action at the other side lands first, before anyone rolls Initiative, whether you or a player makes it. This is a table rule that is not in the SRD, and it changes who gets the first blow in every fight.';
 export const strikeFirstNeedsAsk = (from, to) => to === 'all' && strikeFirstRule({ strikeFirst: from }).value !== 'all';
@@ -196,6 +206,7 @@ export const SETTING_WORDS = {
   ...Object.fromEntries(OUTSIDE_RULES.map((r) => [r.key, { label: lower(r.ask), value: (v) => lower(r.names[v] ?? v) }])),
   ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, { label: lower(r.ask), value: (v) => lower(r.names[v] ?? v) }])),
   askWait: { label: lower(ASK_WAIT_ASK), value: (v) => lower(ASK_WAIT_NAMES[v] ?? v) },
+  ...Object.fromEntries(DECLARED.map((r) => [r.id, { label: r.name, value: (v) => r.choices.find((c) => c.id === v)?.name ?? v }])),
 };
 // One line for what changed between two `settings`, or '' when nothing told of has: "The DM set Weapons in hand: draw it first (the SRD)".
 export function settingChangeWords(before, after) {
@@ -241,7 +252,7 @@ export function ownMapKept(w) {       // under Make a map, on leaving the worksh
 export function initTableControls({ act, getState, isDM, toast, busy = () => false, onStill = (cb) => cb(), isSolo = () => false, ownMap = () => null, ownKey = null }) {
   // Where each setting's control is, for the held value and the note under it (#2012).
   const CONTROL = { pace: 'dm-pace', conclusion: 'dm-conclusion', xpShare: 'dm-xpshare', strikeFirst: 'dm-strike-first', weaponsInHand: 'dm-hands', loadBesideShield: 'dm-load', askWait: 'dm-ask-wait', away: 'dm-away', breaks: 'dm-breaks', moreHeroes: 'dm-more-heroes',
-    scoreReroll: 'dm-score-reroll', scoreRerollBelow: 'dm-score-below', scoreRerollResult: 'dm-score-result', hpMethod: 'dm-hp-method', hpRollLow: 'dm-hp-low', ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, `dm-${r.key}`])), ...Object.fromEntries(OUTSIDE_RULES.map((r) => [r.key, r.id])), ...APP_CONTROL };
+    scoreReroll: 'dm-score-reroll', scoreRerollBelow: 'dm-score-below', scoreRerollResult: 'dm-score-result', hpMethod: 'dm-hp-method', hpRollLow: 'dm-hp-low', ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, `dm-${r.key}`])), ...Object.fromEntries(OUTSIDE_RULES.map((r) => [r.key, r.id])), ...Object.fromEntries(declaredRules({}).map((r) => [r.key, r.id])), ...APP_CONTROL };
   const note = (key, on) => {
     const el = $(CONTROL[key]); if (!el) return;
     let p = $(`dm-wait-${key}`);
@@ -359,6 +370,12 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
     <p class="note" id="${r.id}-text"></p>`).join(''));
   for (const r of STEPPING) $(r.id).onchange = (ev) => { if (!isDM()) { $(r.id).value = r.read(getState()?.settings).value; return; } setting(r.key, ev.target.value); };
 
+  // The declared table rules (R12): a small heading at the foot of Table rules, then each rule's name, what it is about, its choices and the chosen one's words.
+  $('dm-rules').insertAdjacentHTML('beforeend', `<div id="dm-declared"><h4>${esc(DECLARED_HEADING)}</h4>${declaredRules({}).map((r) => `<label class="assign stacked" for="${esc(r.id)}">${esc(r.ask)}</label><p class="note">${esc(r.about)}</p>
+    <select id="${esc(r.id)}">${r.choices.map(([v, words]) => `<option value="${esc(v)}">${esc(words)}</option>`).join('')}</select><p class="note" id="${esc(r.id)}-text"></p>`).join('')}</div>`);
+  const declared = (S) => { for (const r of declaredRules(S?.settings)) { $(r.id).value = r.value; $(`${r.id}-text`).textContent = r.text; } };
+  for (const r of declaredRules({})) $(r.id).onchange = (ev) => { if (!isDM()) { declared(getState()); return; } setting(r.key, ev.target.value); };
+
   // Rolled ability scores (docs/specs/ability-scores.md): may a score be rolled again, below what number, and which result stands. A section of its own after the one that
   // holds the XP choice (it is not a fight rule). Each choice is a label over a select the whole width and at least 44 px high (a thumb), as the square rules are (`#dm-scores` in style.css).
   $('dm-xpshare').closest('section').insertAdjacentHTML('afterend', `<section id="dm-scores"><h3>Rolled ability scores</h3>
@@ -449,7 +466,7 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
       $('dm-pace').value = pace;
       $('dm-conclusion').value = S?.settings?.conclusion ?? 'dm'; $('dm-xpshare').value = S?.settings?.xpShare ?? 'split';
       $('dm-conclusion-note').hidden = $('dm-conclusion').value !== 'auto';
-      scoreRule(S); hpRule(S); outsideRule(S); askRule(S);
+      scoreRule(S); hpRule(S); outsideRule(S); askRule(S); declared(S);
       const sf = strikeFirstRule(S?.settings);
       const hr = handsRule(S?.settings); $('dm-hands').value = hr.value; $('dm-hands-text').textContent = hr.text;
       const lr = loadRule(S?.settings); $('dm-load').value = lr.value; $('dm-load-text').textContent = lr.text;

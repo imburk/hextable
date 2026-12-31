@@ -19,6 +19,7 @@ import { makesRangedWeapon, rangedBarred, silentAt } from './terrain.js';
 import { gridOf, key } from './grid.js';
 import { creatureType, flownWay, route } from './engine/world.js';          // Flyby asked of the way it means to take (not through engine.js, which this lane may not touch)
 import { unknown, withPartyView } from './vision.js';
+import { materialsFor } from './materials.js';
 
 // A foe's targets: the creatures in the fight, and a servant whose master is in it (not the Mage Hand, which is no creature; as `targetable` in engine/world.js).
 const targetable = (k, o) => inFight(k, o.id) || (o.bond?.turn === 'none' && !o.bond.thing && !!k.encounter && inFight(k, o.bond.to));
@@ -799,6 +800,7 @@ function castStep(s, e, foes, lim) {
   const take = (sid, i, line) => {
     const sp = Object.hasOwn(SPELLS, sid) ? SPELLS[sid] : null, sh = sp && (castShape(sp) ?? lastingShape(sp));
     if (sh && hushed && sp.def.components?.includes('v')) return;
+    if (sh && !materialsFor(s, e, sp, { via: line }).ok) return;       // the table rule for spell materials: a spell a hero has nothing for is not tried
     // A line's spell: cast through it (`via`), at the line's level (`freeCast.level`, else the spell's own); free when the line is at will.
     const by = line ? { via: line.id, at: line.freeCast.level ?? sp.level, atWill: !!line.freeCast.atWill } : {};
     if (sh && sp.def.concentration && holding) return;       // never a second Concentration spell (Decision 6)

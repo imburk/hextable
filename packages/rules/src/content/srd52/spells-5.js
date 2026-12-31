@@ -43,7 +43,7 @@ export const spells5 = [
   {
     id: "awaken", name: "Awaken", source: "SRD 5.2.1",
     level: 5, school: "transmutation", classes: ["bard","druid"],
-    time: "8 hours", range: "touch", components: ["v","s","m"], costly: true,
+    time: "8 hours", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Agate", gp: 1000, consumed: true },
     duration: "instant", concentration: false, ritual: false,
     target: {"creature":{"count":1,"types":["beast","plant"]}},
     effects: [{"manual":"Awaken: after 8 hours of work the caster touches a Beast or Plant creature with Intelligence 3 or less, or a natural plant that is not a creature. The target gains Intelligence 10 and the ability to speak one language the caster knows; a natural plant becomes a Plant creature that can move and sense like a human. The DM picks suitable statistics (such as the Awakened Shrub or Tree). The target is Charmed by the caster for 30 days or until the caster or allies damage it, then chooses its own attitude. The DM applies it."}],
@@ -225,7 +225,7 @@ export const spells5 = [
   {
     id: "greater-restoration", name: "Greater Restoration", source: "SRD 5.2.1",
     level: 5, school: "abjuration", classes: ["bard","cleric","druid","paladin","ranger"],
-    time: "action", range: "touch", components: ["v","s","m"], costly: true,
+    time: "action", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Diamond Dust", gp: 100, consumed: true, stuff: true, also: ["Powdered Diamond"] },
     duration: "instant", concentration: false, ritual: false,
     target: {"creature":{"count":1}},
     choice: {"of": "affliction"},
@@ -248,7 +248,7 @@ export const spells5 = [
   {
     id: "hallow", name: "Hallow", source: "SRD 5.2.1",
     level: 5, school: "abjuration", classes: ["cleric"],
-    time: "24 hours", range: "touch", components: ["v","s","m"], costly: true,
+    time: "24 hours", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Incense", gp: 1000, consumed: true, stuff: true },
     duration: "until dispelled", concentration: false, ritual: false,
     target: {"area": {"shape": "sphere", "size": 60}},
     choice: {"of": "ward"},
@@ -288,7 +288,7 @@ export const spells5 = [
   {
     id: "legend-lore", name: "Legend Lore", source: "SRD 5.2.1",
     level: 5, school: "divination", classes: ["bard","cleric","wizard"],
-    time: "10 minutes", range: "self", components: ["v","s","m"], costly: true,
+    time: "10 minutes", range: "self", components: ["v","s","m"], costly: true, material: [{ item: "Incense", gp: 250, consumed: true, stuff: true }, { item: "Ivory Strip", gp: 50, count: 4 }],
     duration: "instant", concentration: false, ritual: false,
     target: {"self":true},
     pry: "learn",
@@ -347,7 +347,7 @@ export const spells5 = [
   {
     id: "planar-binding", name: "Planar Binding", source: "SRD 5.2.1",
     level: 5, school: "abjuration", classes: ["bard","cleric","druid","warlock","wizard"],
-    time: "hour", range: 60, components: ["v","s","m"], costly: true,
+    time: "hour", range: 60, components: ["v","s","m"], costly: true, material: { item: "Jewel", gp: 1000, consumed: true },
     duration: "24 hours", concentration: false, ritual: false,
     target: {"creature":{"count":1,"types":["celestial","elemental","fey","fiend"]}},
     pry: "control",
@@ -360,7 +360,7 @@ export const spells5 = [
   {
     id: "raise-dead", name: "Raise Dead", source: "SRD 5.2.1",
     level: 5, school: "necromancy", classes: ["bard","cleric","paladin"],
-    time: "hour", range: "touch", components: ["v","s","m"], costly: true,
+    time: "hour", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Diamond", gp: 500, consumed: true },
     duration: "instant", concentration: false, ritual: false,
     target: {"creature": {"count": 1, "dead": true}},
     effects: [{"revive": 1, "within": 10, "unit": "day"}, {"cure": ["poisoned"]}, {"modifier": {"on": "d20", "op": "add", "value": -4, "fades": "longRest"}}, {"manual": "Raise Dead: the DM checks what the engine cannot see. The creature must not have been Undead when it died. The spell closes mortal wounds but restores no missing body part, and if the creature lacks a part or organ it needs to live (its head, for instance) the spell fails: undo the cast. The DM takes the diamond worth 500 GP or more that the spell consumes."}],
@@ -372,7 +372,7 @@ export const spells5 = [
   {
     id: "reincarnate", name: "Reincarnate", source: "SRD 5.2.1",
     level: 5, school: "necromancy", classes: ["druid"],
-    time: "hour", range: "touch", components: ["v","s","m"], costly: true,
+    time: "hour", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Rare Oil", gp: 1000, consumed: true, stuff: true },
     duration: "instant", concentration: false, ritual: false,
     target: {"creature":{"count":1}},
     effects: [{"manual":"Reincarnate: the caster touches a dead Humanoid, or a piece of one, dead no longer than 10 days. The spell forms a new body and calls the soul into it; the caster rolls 1d10 on the SRD species table (or the DM picks another playable species). The creature makes any choices its new species offers, recalls its former life, keeps its capabilities, but swaps the traits of its old species for those of the new one. The DM applies it."}],
@@ -384,7 +384,7 @@ export const spells5 = [
   {
     id: "scrying", name: "Scrying", source: "SRD 5.2.1",
     level: 5, school: "divination", classes: ["bard","cleric","druid","warlock","wizard"],
-    time: "10 minutes", range: "self", components: ["v","s","m"], costly: true,
+    time: "10 minutes", range: "self", components: ["v","s","m"], costly: true, material: { item: "Focus", gp: 1000, says: "focus", also: ["Crystal Ball", "Mirror", "Water-Filled Font"] },
     duration: "10 minutes", concentration: true, ritual: false,
     target: {"self":true},
     pry: "watch",
@@ -409,7 +409,7 @@ export const spells5 = [
   {
     id: "summon-dragon", name: "Summon Dragon", source: "SRD 5.2.1",
     level: 5, school: "conjuration", classes: ["wizard"],
-    time: "action", range: 60, components: ["v","s","m"], costly: true,
+    time: "action", range: 60, components: ["v","s","m"], costly: true, material: { item: "Object Engraved with a Dragon", gp: 500 },
     duration: "1 hour", concentration: true, ritual: false,
     target: {"self":true},
     choice: {"of": "damageType", "from": ["acid", "cold", "fire", "lightning", "poison"]},
@@ -450,7 +450,7 @@ export const spells5 = [
   {
     id: "teleportation-circle", name: "Teleportation Circle", source: "SRD 5.2.1",
     level: 5, school: "conjuration", classes: ["bard","sorcerer","warlock","wizard"],
-    time: "minute", range: 10, components: ["v","m"], costly: true,
+    time: "minute", range: 10, components: ["v","m"], costly: true, material: { item: "Rare Ink", gp: 50, consumed: true, stuff: true },
     duration: "1 round", concentration: false, ritual: false,
     target: {"self":true},
     effects: [{"portal":true},{"manual":"Teleportation Circle: the engine opens the portal and takes whoever walks into it, with their companions and riders, to the circle whose sigil the caster named; it closes at the caster's next action that is not a move into it, when time passes or when a fight begins. The DM takes the 50 gp of inks (consumed), keeps the 365 days of casting in one place that make a circle permanent, and moves a creature that is pushed, teleported or flying onto the portal."}],

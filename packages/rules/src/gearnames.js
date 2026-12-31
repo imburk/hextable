@@ -41,3 +41,22 @@ export function gearNamed(name, content) {
   }
   return null;
 }
+
+// A priced thing in `gear` is a name with its price (R12, spell materials): "Diamond (300 GP)", also read as "Diamond worth 300 GP", with a count as
+// any name has ("Diamond (300 GP) x2"). `readPriced` gives { base, gp, count }, `gp` null for a name with no price written; `writePriced` writes the
+// first form. A price is never guessed.
+const PRICE = /^(.*?\S)(?:\s*\(\s*(\d[\d,]*(?:\.\d{1,2})?)\+?\s*GP\s*\)|\s+worth\s+(\d[\d,]*(?:\.\d{1,2})?)\+?\s*GP(?:\s+or\s+more)?)$/i;
+export function readPriced(name) {
+  const { base, form, n } = splitCount(name), count = form === 'bare' ? 1 : n, m = PRICE.exec(base);
+  if (!m) return { base, gp: null, count };
+  // The count may stand before the price too: "Diamond x2 (500 GP)" is two of 500 GP.
+  const inner = form === 'bare' ? splitCount(m[1]) : null, more = inner && inner.form !== 'bare';
+  return { base: more ? inner.base : m[1], gp: Number((m[2] ?? m[3]).replace(/,/g, '')), count: more ? inner.n : count };
+}
+export const writePriced = (base, gp, count = 1) => `${base} (${gp.toLocaleString('en-US')} GP)${count > 1 ? ` x${count}` : ''}`;
+
+// Is a written thing (without price and count) what a spell's `material` asks for: one of its names or `also`, or a name with the word `says`?
+export function isMaterial(base, m) {
+  const have = plainName(base);
+  return [m.item, m.also ?? []].flat().some((x) => { const want = plainName(x); return have === want || have === `${want}s`; }) || (!!m.says && new RegExp(`\\b${m.says}\\b`).test(have));
+}

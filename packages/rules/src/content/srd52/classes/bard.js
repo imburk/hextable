@@ -51,6 +51,7 @@ export const bard = {
   },
   "casting": {
     "ability": "cha",
+    "focus": ["instrument"],
     "kind": "prepared",
     "cantrips": [
       2,

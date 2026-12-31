@@ -55,6 +55,7 @@ export const sorcerer = {
   },
   "casting": {
     "ability": "cha",
+    "focus": ["arcane"],
     "kind": "prepared",
     "cantrips": [
       4,

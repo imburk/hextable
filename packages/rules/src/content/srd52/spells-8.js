@@ -55,7 +55,7 @@ export const spells8 = [
   {
     id: "clone", name: "Clone", source: "SRD 5.2.1",
     level: 8, school: "necromancy", classes: ["wizard"],
-    time: "hour", range: "touch", components: ["v","s","m"], costly: true,
+    time: "hour", range: "touch", components: ["v","s","m"], costly: true, material: [{ item: "Diamond", gp: 1000, consumed: true }, { item: "Sealable Vessel", gp: 2000, note: "It must be large enough to hold the creature being cloned." }],
     duration: "instant", concentration: false, ritual: false,
     target: {"creature":{"count":1}},
     effects: [{"manual":"Clone: the caster touches a creature or at least 1 cubic inch of its flesh and an inert duplicate forms in the vessel, finishing growth after 120 days (the same age as the creature or younger, as chosen) and enduring while the vessel is undisturbed. If the original dies after it is ready, its soul transfers to the clone if free and willing. The clone is physically identical, with the same personality, memories and abilities but none of the original's equipment, and the original's remains become inert and cannot be revived. The DM tracks it."}],
@@ -129,7 +129,7 @@ export const spells8 = [
   {
     id: "holy-aura", name: "Holy Aura", source: "SRD 5.2.1",
     level: 8, school: "abjuration", classes: ["cleric"],
-    time: "action", range: "self", components: ["v","s","m"], costly: true,
+    time: "action", range: "self", components: ["v","s","m"], costly: true, material: { item: "Reliquary", gp: 1000 },
     duration: "1 minute", concentration: true, ritual: false,
     target: {"area":{"shape":"emanation","size":30,"choose":20}},
     effects: [

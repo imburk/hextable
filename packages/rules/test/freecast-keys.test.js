@@ -289,10 +289,12 @@ test("freeCast ends: undo, redo and replay are exact", () => {
 });
 
 // ---------- components ----------
-test("freeCast components: only 'none', only on a freeCast of named spells", () => {
+test("freeCast components: only 'none', on a freeCast of named spells or of a spell list", () => {
   assert.deepEqual(lint({ ...BASE, components: "none" }), []);
   for (const bad of ["all", "m", true, null, ["none"]]) assert.ok(lint({ ...BASE, components: bad }).length > 0, `refused: ${json(bad)}`);
-  assert.ok(lint({ list: "wizard", maxLevel: 1, components: "none" }).length > 0);
+  // A spell list too since #2380: Divine Intervention casts any Cleric spell "without ... needing Material components" (SRD, Level 10).
+  assert.deepEqual(lint({ list: "wizard", maxLevel: 1, components: "none" }), []);
+  for (const bad of ["all", "m", true, null, ["none"]]) assert.ok(lint({ list: "wizard", maxLevel: 1, components: bad }).length > 0, `refused on a list: ${json(bad)}`);
   assert.deepEqual(lintStrict({ ...BASE, components: "none" }), []);
   assert.ok(lintStrict({ ...BASE, components: 1 }).some((m) => /components/.test(m)));
 });

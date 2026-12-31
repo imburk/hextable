@@ -62,6 +62,7 @@ export const paladin = {
   },
   "casting": {
     "ability": "cha",
+    "focus": ["holy"],
     "kind": "prepared",
     "cantrips": [
       0,

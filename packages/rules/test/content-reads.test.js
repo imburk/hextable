@@ -8,12 +8,17 @@ import { test } from "node:test";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { HOMEBREW_KINDS } from "../src/content/registry.js";
 
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
 const NAMES = new Set(["CONTENT", "SPELLS", "MONSTERS", "MONSTER_ACTIONS", "PREGENS"]);
 // file, then the line as written (trimmed). Six are the Fantasy Grounds importer's name maps, which should only
-// ever map to SRD entries; two are the DM's lists in the client, which B7 must rebuild when packs change.
+// ever map to SRD entries; one is the DM's list of conditions in the client, which B7 must rebuild when packs change. Two are the table rules
+// (R12): no homebrew kind adds to `tableRules` (registry.js HOMEBREW_KINDS), so what is read at load is the whole list, and SETTINGS, a constant
+// everything reads, is built from it.
 const KNOWN = new Set([
+  "packages/rules/src/engine/dm.js: const DECLARED = Object.values(CONTENT.tableRules);",
+  "packages/client/tablecontrols.js: const DECLARED = Object.values(CONTENT.tableRules);",
   "packages/rules/src/import-fgxml.js: for (const c of Object.values(CONTENT.classes)) { classByKey.set(norm(c.id), c); classByKey.set(norm(c.name), c); }",
   "packages/rules/src/import-fgxml.js: for (const s of Object.values(CONTENT.spells)) { spellByKey.set(norm(s.id), s); spellByKey.set(norm(s.name), s); }",
   "packages/rules/src/import-fgxml.js: for (const w of Object.values(CONTENT.weapons)) { weaponByKey.set(norm(w.name), w); weaponByKey.set(singular(norm(w.name)), w); }",
@@ -155,6 +160,7 @@ test("content is read at load time outside content/index.js only on the known li
     ...files(join(REPO, "packages/server/src"), () => true),
   ];
   assert.ok(all.length > 50);
+  assert.ok(!HOMEBREW_KINDS.includes("tableRules"), "packs add table rules now: the two lines that read them at load must be rebuilt");
   const found = new Set();
   for (const f of all) {
     const src = readFileSync(f, "utf8"), lines = src.split("\n");
