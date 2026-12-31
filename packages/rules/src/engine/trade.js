@@ -17,6 +17,7 @@ import { spellItems } from '../content/srd52/spell-items.js';
 import { itemName } from '../derive.js';
 import { gearNamed, plainName } from '../gearnames.js';
 import { shownTo } from '../handouts.js';
+import { SHOP_MOST, newShop } from '../shopids.js';
 import { inArea } from '../space.js';
 import { buysOf, change, cleanPurse, COINS, findLine, formatCoins, formatCp, gearThing, haggle, haggleDc, haggleOf, kindOf, lintMarket, listPrice,
   migrateMarket, parsePrice, pay, purseCp, sellOffer, settle } from '../market.js';
@@ -27,7 +28,7 @@ import { landItem, resheet } from './sheets.js';
 import { handlers as featureHandlers } from './features.js';
 import { leftOnSheet } from './characters.js';
 
-export const TRADE_LIMITS = { shops: 100, markets: 20, joint: 3, qty: 99, coins: 10_000_000, quotes: 200, name: 60, text: 300, lines: 40, lootLines: 100 };
+export const TRADE_LIMITS = { shops: SHOP_MOST, markets: 20, joint: 3, qty: 99, coins: 10_000_000, quotes: 200, name: 60, text: 300, lines: 40, lootLines: 100 };
 const DAY = 24 * 60;                                                       // the Influence action's wait, in minutes of world time
 const isRec = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const whole = (n, lo, hi) => Number.isSafeInteger(n) && n >= lo && n <= hi;
@@ -398,15 +399,12 @@ export const handlers = {
     if (a.keeper !== undefined) shop.keeper = checkSet(s, shop, 'keeper', a.keeper);
     // A module's store (engine/dm.js, `bringGoods`, inside the table's own `campaign`) is named by the module, `<alias>/<store>`, which no shop of the
     // table's own (`s<n>`) can be: an Undo or a rewind, which keeps a module's stores (history.js), never meets two shops by one id.
+    Object.assign(shop, { overrides: {}, shown: 'none', quotes: [], joint: [], waits: {}, seq: 0 });
     if (ctx.server === true && typeof a.module === 'string' && a.module.includes('/')) {
       shop.id = a.module;
       shop.from.module = a.module;
-    } else {
-      s.shopSeq = (Number.isSafeInteger(s.shopSeq) ? s.shopSeq : shopsOf(s).length) + 1;
-      shop.id = `s${s.shopSeq}`;
-    }
-    Object.assign(shop, { overrides: {}, shown: 'none', quotes: [], joint: [], waits: {}, seq: 0 });
-    s.shops = [...shopsOf(s), shop];
+      s.shops = [...shopsOf(s), shop];
+    } else newShop(s, shop);
     ev.push({ type: 'shopOpened', shop: shop.id, name: shop.name, kind: shop.kind });
   },
   // { type: 'shopEdit', shop, set?, add?, remove?, override?, coins?, reveal? }: every change the DM makes to one shop (Decision 4). All checked first.

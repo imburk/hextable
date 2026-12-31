@@ -13,6 +13,14 @@
 // Pure: nothing here reads a clock or a die.
 
 export const SHOP_PREFIX = 'sh';
+export const SHOP_MOST = 100;          // shops a table holds (TRADE_LIMITS.shops)
+// A new shop gets the next id and joins the list (engine/trade.js `openShop`; rewards.js, the package made of a fight's loot).
+export function newShop(s, shop) {
+  s.shopSeq = (Number.isSafeInteger(s.shopSeq) ? s.shopSeq : (s.shops?.length ?? 0)) + 1;
+  shop.id = `s${s.shopSeq}`;
+  s.shops = [...(Array.isArray(s.shops) ? s.shops : []), shop];
+  return shop;
+}
 export const NO_SUCH_SHOP = 'No such shop.';
 // A fight is numbered by its own counter, `s.fightSeq` (absent: none yet), and not from `s.seq`, which counts every creature and
 // lasting effect made, hidden ones too; so the number says how many fights there have been and nothing else.

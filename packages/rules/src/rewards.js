@@ -19,7 +19,8 @@ import { CONTENT } from './content/index.js';
 import { seenName, unknown } from './vision.js';
 import { itemBase, itemName } from './derive.js';
 import { DAMAGE_TYPES } from './content/schema.js';
-import { COINS, PURSE_MOST, addCoins, cleanPurse, formatCoins, parseCoins } from './market.js';
+import { COINS, MARKET_LIMITS, PURSE_MOST, addCoins, cleanPurse, formatCoins, parseCoins } from './market.js';
+import { SHOP_MOST, newShop } from './shopids.js';
 
 export const REWARD_LIMITS = { loot: 40, bonus: 20, name: 60, reason: 80, xp: 1000000, qty: 9999 };
 
@@ -306,18 +307,51 @@ export function foeCarry(s, c) {
   return out;
 }
 
+// "Make a package of these" (docs/specs/shops.md, P8 part 2): the loot lines nobody has been given become a loot package, shown to
+// everyone, and leave the form; XP and the lines that have a holder stay. Coin lines are its coins, a whole item of the pack is that item,
+// anything else its name, each as publishing would have read it. All of it is checked before anything changes.
+export function packageable(s, c) {
+  return c.loot.filter((l) => !(l.to && s.entities[l.to]));
+}
+function packageLoot(fail, s, c, how, ev) {
+  (how && typeof how === 'object' && !Array.isArray(how) && Object.keys(how).every((k) => ['name', 'object'].includes(k))) || fail('A package takes a name and, if you like, the thing it lies at.');
+  const name = how.name === undefined ? 'Spoils' : text(how.name);
+  (name && name.length <= MARKET_LIMITS.name) || fail(`A name is 1 to ${MARKET_LIMITS.name} letters.`);
+  how.object === undefined || s.map?.objects?.some((o) => o.id === how.object) || fail('No such object.');
+  const free = packageable(s, c);
+  free.length || fail('There is nothing on the form to make a package of: every line is given to someone, or there is none.');
+  (s.shops?.length ?? 0) < SHOP_MOST || fail(`A table holds ${SHOP_MOST} shops at most.`);
+  let coins = {};
+  const lines = [];
+  for (const l of free) {
+    const read = lineRead(l), money = lineCoins(read);
+    if (money) {
+      coins = money.over ? null : addCoins(coins, money.coins);
+      coins || fail(`That is more coins than a package holds (${MARKET_LIMITS.maxGp.toLocaleString('en')} of a kind).`);
+      continue;
+    }
+    const id = `p${lines.length + 1}`;
+    lines.push(read.item && wholeSpec(specOf(read)) ? { id, ...specOf(read), qty: read.qty } : { id, name: read.name, qty: read.qty });
+  }
+  const shop = newShop(s, { id: '', kind: 'loot', name, from: null, lists: [], lines, coins, ...(how.object !== undefined ? { at: { object: how.object } } : {}),
+    overrides: {}, shown: 'all', quotes: [], joint: [], waits: {}, seq: 0 });
+  c.loot = c.loot.filter((l) => !free.includes(l));
+  ev.push({ type: 'shopOpened', shop: shop.id, name, kind: 'loot' }, { type: 'shopShown', shop: shop.id, name, to: 'all', except: [] }, { type: 'conclusionEdited', fight: c.fight });
+}
+
 // The record as it is kept and sent to the DM; view.js shapes it for players.
 const record = (c) => structuredClone({ fight: c.fight, result: c.result, rounds: c.rounds, where: c.where, foes: c.foes, party: c.party, xp: c.xp, loot: c.loot });
 
-// The DM's action. { type: 'conclusion', edit: { foes?, bonus?, per?, loot? } } | { publish: true } | { skip: true }
+// The DM's action. { type: 'conclusion', edit: { foes?, bonus?, per?, loot? } } | { publish: true } | { skip: true } | { package: { name?, object? } }
 export function rewardActions(fail, land = null) {
   return {
     conclusion(s, a, ctx, ev) {
       ctx.role === 'dm' || fail('Only the DM can settle the rewards.');
       const c = s.conclusion;
       (c && !c.published) || fail('There are no rewards waiting to be settled.');
-      const forms = ['edit', 'publish', 'skip'].filter((k) => a[k] !== undefined);
-      forms.length === 1 || fail('Edit, publish or skip the rewards: one of them.');
+      const forms = ['edit', 'publish', 'skip', 'package'].filter((k) => a[k] !== undefined);
+      forms.length === 1 || fail('Edit, publish, skip or package the rewards: one of them.');
+      if (a.package !== undefined) return void packageLoot(fail, s, c, a.package, ev);
       if (a.skip !== undefined) {
         a.skip === true || fail('Skip is true.');
         s.conclusion = null;
