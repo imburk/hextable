@@ -278,11 +278,14 @@ function publish(s, ev, land = null) {
 // What the foes of a fight carried, for the DM's card (#1914): each foe of the fight that is down and still has a body on the
 // map, with the items in its `gear` (a pack item's name as that item) and its coins as one line ("35 gp, 5 sp"). `added` is how
 // many of each the loot lines already hold: the lines are matched by name and handed out foe by foe, so two daggers and one
-// Dagger line show one of them added. Nothing here changes the state, and publishing never takes a thing off a foe: the loot
-// line is a copy, the DM's decision. The DM's card only; `playerConclusion` sends none of it.
+// Dagger line show one of them added. A line that left the form in a package counts too (`packed`, written by `packageLoot`), so
+// that it is not offered, and handed out, a second time. Nothing here changes the state, and publishing never takes a thing off a
+// foe: the loot line is a copy, the DM's decision. The DM's card only; `playerConclusion` sends none of it.
 export function foeCarry(s, c) {
   const pool = new Map();
-  for (const l of c.loot) pool.set(l.name.toLowerCase(), (pool.get(l.name.toLowerCase()) ?? 0) + l.qty);
+  for (const l of [...c.loot, ...(Array.isArray(c.packed) ? c.packed : [])]) {
+    if (typeof l?.name === 'string') pool.set(l.name.toLowerCase(), (pool.get(l.name.toLowerCase()) ?? 0) + l.qty);
+  }
   const out = [];
   for (const f of c.foes) {
     const e = s.entities[f.id];
@@ -336,6 +339,8 @@ function packageLoot(fail, s, c, how, ev) {
   const shop = newShop(s, { id: '', kind: 'loot', name, from: null, lists: [], lines, coins, ...(how.object !== undefined ? { at: { object: how.object } } : {}),
     overrides: {}, shown: 'all', quotes: [], joint: [], waits: {}, seq: 0 });
   c.loot = c.loot.filter((l) => !free.includes(l));
+  // What went into the package, by name, for `foeCarry`. Optional: a conclusion that never made one has no such field.
+  c.packed = [...(c.packed ?? []), ...free.map((l) => ({ name: l.name, qty: l.qty }))];
   ev.push({ type: 'shopOpened', shop: shop.id, name, kind: 'loot' }, { type: 'shopShown', shop: shop.id, name, to: 'all', except: [] }, { type: 'conclusionEdited', fight: c.fight });
 }
 

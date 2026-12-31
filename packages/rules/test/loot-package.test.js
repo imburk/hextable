@@ -6,6 +6,7 @@ import { apply as applyRaw } from "../src/engine.js";
 import { playerShop } from "../src/shopids.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { view, viewShops } from "../src/view.js";
+import { foeCarry } from "../src/rewards.js";
 import { newGame } from "../src/scenario.js";
 import { CONTENT } from "../src/content/index.js";
 import { migrate } from "../src/migrate.js";
@@ -334,4 +335,28 @@ test("a hidden creature's pile joins the open pile there while a package is tied
   act(s, { type: "closeShop", shop: s.shops[0].id });
   assert.deepEqual(things(pileOf(s, open)), [{ name: "Rope" }, { name: "A coin purse" }, { name: "Stolen ring" }]);
   assert.deepEqual(tally(s), before);
+});
+
+test("what went into a package still counts as added from the foe: not offered again, not sent to players, taken back by undo (#2388)", () => {
+  const s = won(), h = createHistory();
+  const foe = Object.values(s.entities).find((e) => e.side === "foe").id;
+  Object.assign(s.entities[foe], { hp: 0, gear: ["Silver Idol", "Potion of Healing"], coins: { gp: 3 } });
+  s.conclusion.foes.push({ id: foe, name: s.entities[foe].name, counts: true, xp: 0 });
+  const added = () => foeCarry(s, s.conclusion).find((f) => f.id === foe).lines.map((l) => [l.name, l.added]);
+  loot(s, [{ name: "Silver Idol" }, { name: "Potion of Healing", item: "potion-of-healing" }, { name: "3 gp" }]);
+  const all = [["Silver Idol", 1], ["Potion of Healing", 1], ["3 gp", 1]];
+  assert.deepEqual(added(), all);
+  recorded(h, s, { type: "conclusion", package: {} });
+  assert.deepEqual(s.conclusion.loot, []);
+  assert.deepEqual(added(), all);
+  assert.equal(JSON.stringify(view(s, PAT).conclusion).includes("packed"), false);
+  assert.deepEqual(migrate(structuredClone(s)).conclusion.packed, s.conclusion.packed);
+  h.undo(s);
+  assert.equal(s.conclusion.packed, undefined);
+  assert.deepEqual(added(), all);
+  act(s, { type: "conclusion", edit: { loot: { remove: s.conclusion.loot.map((l) => l.id) } } });
+  assert.deepEqual(added(), all.map(([n]) => [n, 0]), "a line taken off the form, never packaged, is offered again");
+  // A saved game from before this has no such field.
+  delete s.conclusion.packed;
+  assert.ok(migrate(structuredClone(s)).conclusion);
 });

@@ -8360,3 +8360,23 @@ test("who is choosing (twin): at a target the party does not know of, the attack
   }, (w) => { w.state.entities[w.foe].ac = 40; });
   assert.equal(asked, 2);
 });
+
+// What a loot package took from the form is kept for the DM's card (`conclusion.packed`, #2388). The same coins, packaged as other
+// lines, look the same to a player, before the rewards are shown and after.
+test("packaged loot: the DM's record of the lines that went into a package is sent to no player, and the same package from other lines is sent the same", () => {
+  const add = (...names) => ({ by: "dm", act: { type: "conclusion", edit: { loot: { add: names.map((name) => ({ name })) } } } });
+  const lines = (w) => (w.variant === "hidden" ? ["7 gp", "8 gp"] : ["10 gp", "5 gp"]);
+  twin({
+    setup(w) {
+      const at = w.state.entities.fighter.pos;
+      w.must({ type: "startEncounter", center: { q: at.q, r: at.r } });
+      w.must({ type: "endEncounter" });
+    },
+    steps: [
+      (w) => w.must(add(...lines(w)).act),
+      { by: "dm", act: { type: "conclusion", package: {} } },
+      (w) => assert.deepEqual(w.state.conclusion.packed.map((l) => l.name), lines(w)),
+      { by: "dm", act: { type: "conclusion", publish: true } },
+    ],
+  }, () => {});
+});
