@@ -558,6 +558,7 @@ export async function table(browser, url) {
         const gate = () => phone.locator('#at-pins [data-pin]', { hasText: 'The town gate' }).first();
         await wait(phone, () => [...document.querySelectorAll('#at-pins [data-pin]')].some((p) => /harbour tavern: /.test(p.getAttribute('aria-label'))), null, 15000);
         await gate().tap(); await tap('#at-card [data-at="jump"]');
+        await cardSays(phone, 'Tap again: '); await cardSays(phone, 'for the whole table'); await shot('3c-tap-again'); await tap('#at-card [data-at="jump"]');      // #2392: a player's step is asked twice
         await wait(host, (i) => window.hextable.state.world.at[i] === 'p-gate' && window.hextable.state.world.at.fighter !== undefined, me, 15000);
         await wait(phone, () => [...document.querySelectorAll('#at-pins [data-pin]')].filter((p) => / here$/.test(p.getAttribute('aria-label'))).length === 2, null, 15000);
         await click('#at-card [data-at="back"]').catch(() => {}); await wait(host, () => / is at The town gate; .* are at The harbour tavern\.|are at The harbour tavern; .* is at The town gate\./.test(document.getElementById('at-card').textContent), null, 10000);

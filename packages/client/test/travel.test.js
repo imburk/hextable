@@ -233,3 +233,9 @@ test('"Tap a pin to go there" only where there is a pin to go to', () => {
   assert.equal(TR.homeTip({ kind: 'nav', pins: [] }, [null], { ...on, dm: true }), '');
   assert.equal(TR.homeTip(nav, [null], { ...on, mayMove: false }), 'The DM leads the way.');
 });
+
+test("a player's second tap says who goes and what time passes for the whole table (#2392)", () => {
+  assert.equal(TR.goAgain(["Brenna"], "at least 5 hours 26 min"), "Tap again: Brenna goes, and at least 5 hours 26 min pass for the whole table");
+  assert.equal(TR.goAgain(["Brenna", "Pip"], "20 min"), "Tap again: Brenna and Pip go, and 20 min pass for the whole table");
+  assert.equal(TR.goAgain(["Brenna"], null), "Tap again: Brenna goes, and any time it takes passes for the whole table");
+});

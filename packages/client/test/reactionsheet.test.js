@@ -18,6 +18,7 @@ const { newGame } = await imp('shared/scenario.js');
 const { derive } = await imp('shared/derive.js');
 const { view } = await imp('shared/view.js');
 
+const { CONTENT } = await imp('shared/content/index.js');
 const DM = { role: 'dm', userId: 'dm' };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
 const PAL = { name: 'Aldric', class: 'paladin', level: 5, abilities: { str: 16, dex: 10, con: 14, int: 8, wis: 10, cha: 16 }, skills: ['athletics', 'persuasion'], armour: 'chain-mail', weapons: ['longsword'], spells: ['bless', 'cure-wounds'] };
@@ -64,4 +65,14 @@ test('A claimed hero\'s own view: Ask is the default, and what the player set is
 test('A creature with no choice after a hit has no such row', () => {
   const s = newGame(5), any = Object.values(s.entities).find((e) => e.id === 'fighter');
   assert.doesNotMatch(RX.reactionsHtml(s, any, { dm: true }), /data-hit-set/);
+});
+
+test('a reroll or an added die says which rolls its own data is for: a failed ability check is not a failed saving throw (#2392)', () => {
+  const { s, id } = game(), e = structuredClone(s.entities[id]), f = (cls, x) => CONTENT.classes[cls].features.find((y) => y.id === x);
+  const words = (feat) => { e.feats = [{ id: feat.id, name: feat.name, ...feat.grants }]; return RX.reactionsHtml(s, e, { dm: true }).match(/<div class="rx rx-free"[\s\S]*?<small>([^<]*)<\/small>/)[1].split(' · ')[0]; };
+  assert.equal(words(f('fighter', 'tactical-mind')), 'when you fail an ability check');
+  assert.equal(words(f('fighter', 'indomitable')), 'when you fail a saving throw');
+  assert.equal(words(f('rogue', 'stroke-of-luck')), 'when you fail an ability check, a saving throw or an attack roll');
+  assert.equal(words(CONTENT.classes.bard.subclass.features.find((y) => y.id === 'peerless-skill')), 'when you fail an ability check or an attack roll');
+  assert.equal(words(CONTENT.classes.warlock.subclass.features.find((y) => y.id === 'dark-ones-own-luck')), 'once you see the roll for an ability check or a saving throw');
 });

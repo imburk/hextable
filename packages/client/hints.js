@@ -213,3 +213,9 @@ export const dmTurnWords = (hero, foe, why = '') => `${hero}'s turn. ${foe} is s
 // `attack` is '' where there is none to name (nothing reaches); `walk` is the feet walked first, or null.
 // #2254: the words say what the press does: where it lights the walk and waits, or (`arms`, a cantrip) readies the spell for the die, they do not say it attacks.
 export const dmStrikeWords = (attack, hero, walk = null, arms = false) => `${arms ? `Ready ${attack} at it` : walk !== null ? `Walk ${walk} ft to it, then attack${attack ? ` with ${attack}` : ''}` : `Attack it${attack ? ` with ${attack}` : ''}`} (${hero}'s turn)`;
+
+// The note about the health ring round the die waits while the creature it would be about is dying or dead (#2392): a first-time tip does not speak over a death.
+export const ringQuiet = (e) => !!e && (!!e.dead || e.hp <= 0);
+
+// Whether a finished Long Rest's log line is said as a toast as well (#2392).
+export const restSaid = (ev, line) => ev?.type === 'rest' && !ev.short && !!line?.[0];

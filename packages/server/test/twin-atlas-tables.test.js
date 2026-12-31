@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import cave from "../../rules/src/content/maps/cave.js";
 import { riverPack } from "../../rules/test/fixtures/world-pack.js";
-import { showPlace, showRoute } from "../../rules/src/known.js";
+import { playerPin, showPlace, showRoute } from "../../rules/src/known.js";
 import { madeKey } from "../../rules/src/worldpack.js";
 import { createAssets } from "../src/assets.js";
 import { worldAssets } from "../src/tables.js";
@@ -71,5 +71,45 @@ test("the map in play kept with a pin as its fight map changes nothing a player 
     const said = JSON.stringify(r.raw[who]);
     assert.ok(said.includes("A tavern"), "they know the pin");
     assert.ok(!/canary-glade|made-canary|"battle":/.test(said));
+  }
+});
+
+// #2392: a player's "Go there" along a way that has an encounter table tells the DM alone that no check was rolled. With the table or without, what a player is sent is the same: views, patches, events,
+// errors, message counts and sequence numbers.
+test("a player's step along a way with an encounter table is sent the same as along one with none; only the DM is told (twin)", () => {
+  const lane = { id: "lane", node: "continent", from: "p-keep", to: "p-port", name: "The lane", mode: "foot", miles: 16 };
+  const walk = {
+    ...base,
+    setup(w) {
+      const pack = riverPack();
+      pack.routes.push(lane);
+      w.dm.say({ t: "world", pack });
+      assert.equal(w.last("dm", "error")?.error, undefined);
+      for (const id of ["fighter", "rogue"]) w.state.entities[id].owner = w.ids.Pat;
+      for (const id of ["cleric", "wizard"]) w.state.entities[id].owner = w.ids.Sam;
+      w.must({ type: "loadMap", node: "continent" });
+      w.must({ type: "place", who: ["fighter", "rogue", "cleric", "wizard"], node: "continent", pin: "p-keep" });
+      for (const pin of ["p-keep", "p-port"]) assert.equal(showPlace(w.state, { node: "continent", pin }), null);
+      assert.equal(showRoute(w.state, { route: "lane" }), null);
+    },
+  };
+  const go = (w) => ({ type: "jump", pin: playerPin(w.t.state, "continent", "p-port") });
+  const res = twin({ ...walk, steps: [
+    { by: "Pat", act: go },
+    { by: "Pat", act: go, allowError: true },      // already there: the refusal too
+    { by: "Sam", act: go },
+    { by: "dm", send: { t: "undo" } }, { by: "dm", send: { t: "redo" } },
+    { by: "Sam", send: { t: "history", types: ["jumped", "time", "manual"] } },
+  ] }, {
+    hide: (w) => w.must(edit({ op: "table", do: "set", route: "lane", table: "road-table", name: "CANARY road", die: "1d4", rows, every: 90, roll: "engine" })),
+    plain: (w) => w.must(edit({ op: "scale", node: "continent", miles: 25 })),
+  });
+  const notes = (w) => JSON.stringify(w.raw.dm).match(/That way has an encounter table, and no check was rolled/g) ?? [];
+  assert.ok(notes(res.hidden).length > 0 && notes(res.plain).length === 0, "the DM is told, where there is a table");
+  assert.ok(JSON.stringify(res.hidden.raw.dm).includes("went from The keep to The port city"), "who went where");
+  for (const r of [res.plain, res.hidden]) for (const who of ["Pat", "Sam"]) {
+    const said = JSON.stringify(r.raw[who]);
+    assert.ok(said.includes('"jumped"'), "they are told of the step");
+    assert.ok(!/encounter table|encounterCheck|"encounters"|road-table|CANARY|no check/i.test(said));
   }
 });

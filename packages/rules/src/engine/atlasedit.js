@@ -83,6 +83,13 @@ function idFor(s, name, what) {
 // Where the DM ends a journey, said by every refusal that waits on one (#2367, #2389). Here, since travel.js imports this module and not the other way.
 export const JOURNEY_WHERE = '(open the atlas, then "End the journey")';
 const ends = (r) => (typeof r.node === 'string' ? [{ node: r.node, pin: r.from }, { node: r.node, pin: r.to }] : [r.from, r.to, r.back].filter((e) => e !== undefined).map((e) => (typeof e === 'string' ? { node: e } : e)));
+// What a route is called in words (#2392): its name, else what stands at its ends ("Bridgewick to Towermere"), never its id. Only the DM reads these words: a pin the players do not know is in none of theirs.
+export function routeName(w, r) {
+  if (r.name) return r.name;
+  const called = (e) => { const n = nodesOf(w)[e?.node]; return pinsOf(n).find((p) => p?.id === e.pin)?.name || n?.name; };
+  const [a, b] = ends(r).map(called);
+  return a && b ? `${a} to ${b}` : 'a route with no name';
+}
 const routesAt = (w, node, pin) => routesOf(w).filter((r) => isRec(r) && ends(r).some((e) => e?.node === node && (pin === undefined || e.pin === pin)));
 function notTravelled(s, routes) {
   !s.journey || !routes.some((r) => r.id === s.journey.route) || fail(`The party is on a journey by that route: end it first ${JOURNEY_WHERE}.`);
@@ -114,7 +121,6 @@ function merged(o, a, keys) {
   return out;
 }
 const nameOk = (v, what) => { const p = nameProblem(v, what); p === null || fail(p); };
-const nameOfRoute = (r) => r.name ?? `the route "${r.id}"`;
 const something = (a, keys) => keys.some((k) => a[k] !== undefined) || fail('Say what to change.');
 
 // ---------- battle maps and encounter tables ----------
@@ -285,13 +291,13 @@ const OPS = {
       r.edited = true;
       lint((say) => lintRoute(r, lookup(s.world), say));
       s.world.routes = routesOf(s.world).map((x) => (x === was ? r : x));
-      return { route: r.id, text: `A route was changed: ${nameOfRoute(r)}` };
+      return { route: r.id, text: `A route was changed: ${routeName(s.world, r)}` };
     },
     remove(s, a) {
       const r = routeNamed(s, a.route);
       notTravelled(s, [r]);
       s.world.routes = routesOf(s.world).filter((x) => x !== r);
-      return { route: r.id, text: `A route was removed: ${nameOfRoute(r)}` };
+      return { route: r.id, text: `A route was removed: ${routeName(s.world, r)}` };
     },
   },
   node: {
@@ -387,11 +393,11 @@ const OPS = {
       }
       const roll = a.roll === null ? undefined : a.roll ?? r.encounters?.roll;
       const e = { table: t.id, every: a.every ?? r.encounters?.every, ...(roll !== undefined ? { roll } : {}) };
-      lint((say) => lintEncounters(e, nameOfRoute(r), 'this world', (x) => x === t.id, say));
+      lint((say) => lintEncounters(e, routeName(s.world, r), 'this world', (x) => x === t.id, say));
       if (written) s.world.tables = was ? tablesOf(s.world).map((x) => (x === was ? t : x)) : [...tablesOf(s.world), t];
       r.encounters = e;
       r.edited = true;
-      return { route: r.id, table: t.id, text: `The encounter table of ${r.name ?? `the route "${r.id}"`} was set: ${t.name}` };
+      return { route: r.id, table: t.id, text: `The encounter table of ${routeName(s.world, r)} was set: ${t.name}` };
     },
     remove(s, a) {
       const r = routeNamed(s, a.route), id = r.encounters?.table;
@@ -400,7 +406,7 @@ const OPS = {
       delete r.encounters;
       r.edited = true;
       s.world.tables = tablesOf(s.world).filter((t) => !(t?.id === id && t.added && !routesUsing(s.world, id).length));
-      return { route: r.id, text: `The encounter table of ${r.name ?? `the route "${r.id}"`} was taken off it` };
+      return { route: r.id, text: `The encounter table of ${routeName(s.world, r)} was taken off it` };
     },
   },
   known: KNOWN_OPS,
@@ -477,16 +483,16 @@ export function carryEdits(old, next, known) {
   for (const r of routesOf(old)) {
     if (!isRec(r)) continue;
     const packs = next.routes.some((x) => x?.id === r.id);
-    if (!r.added) { if (packs && r.edited) theirs.push(r.name ?? r.id); continue; }
+    if (!r.added) { if (packs && r.edited) theirs.push(routeName(old, r)); continue; }
     if (packs) continue;
     const bad = [], keep = structuredClone(r);
     if (keep.encounters) {
       keep.encounters.table = renamed.get(keep.encounters.table) ?? keep.encounters.table;
-      if (!tablesOf(next).some((t) => t?.id === keep.encounters.table)) { delete keep.encounters; lost.push(`The encounter table of ${keep.name ?? keep.id}`); }
+      if (!tablesOf(next).some((t) => t?.id === keep.encounters.table)) { delete keep.encounters; lost.push(`The encounter table of ${routeName(old, keep)}`); }
     }
     if (keep.scaled) { const m = scaled(next, keep); if (m !== null) keep.miles = m; }
     lintRoute(keep, C, (m) => bad.push(m));
-    if (bad.length) lost.push(r.name ?? r.id); else next.routes.push(keep);
+    if (bad.length) lost.push(routeName(old, r)); else next.routes.push(keep);
   }
   next.routes.length <= WORLD_LIMITS.routes || fail(`With the routes made at this table, the world would have ${next.routes.length} routes; a world has at most ${WORLD_LIMITS.routes}.`);
   const said = (list, one, many) => (list.length ? ` ${list.join(', ')} ${list.length === 1 ? one : many}` : '');

@@ -61,6 +61,12 @@ test('each feature says when it is used; passive ones say Always on', () => {
   assert.equal(P.featureWhen(f('uncanny-metabolism')), 'Roll Initiative');
   assert.equal(P.featureWhen(f('unarmored-defense')), 'Always on');
   assert.equal(P.featureWhen(f('martial-arts')), 'Always on');
+  // #2392: a free action says "When you hit" only where its data waits for a hit.
+  assert.equal(P.featureWhen(f('action-surge', 'fighter')), 'On your turn');
+  assert.equal(P.featureWhen(f('reckless-attack', 'barbarian')), 'On your turn');
+  assert.equal(P.featureWhen(f('stunning-strike')), 'When you hit');
+  assert.equal(P.featureWhen(CONTENT.classes.paladin.subclass.features.find((x) => x.id === 'sacred-weapon')), 'Attack action');
+  assert.equal(P.featureWhen(CONTENT.species.goliath.lineage.options.flatMap((o) => o.features ?? []).find((x) => x.id === 'fires-burn')), 'When you hit');
 });
 
 test('features are grouped by what they do, and the resource and what spends it are not listed twice', () => {
