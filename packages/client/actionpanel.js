@@ -958,6 +958,8 @@ export const GROUP_ORDER = { fight: ['attacks', 'spells', 'heal', 'move', 'defen
 const HEAL_ROW = /^feat:(second-?wind|lay-on-hands)$/i;
 const spellHeals = (id) => !!(SPELLS[id]?.heals || SPELLS[id]?.heal);
 export const healsRow = (r) => HEAL_ROW.test(r.id) || ((r.kind === 'spell' || r.kind === 'ritual') && spellHeals(r.spell)) || (r.kind === 'item' && ((!!r.spell && spellHeals(r.spell)) || /heal/i.test(r.label) || (!!r.reach && /heal/i.test(r.itemName ?? ''))));
+// #2391: a spell that raises the dead is a Heal row while a body the viewer knows of is on the map.
+const raisesHere = (S, r) => (r.kind === 'spell' || r.kind === 'ritual') && !!SPELLS[r.spell]?.dead && bodiesKnown(S).length > 0;
 // In Heal a potion that heals reads as what a player there means to do with it: give it (to a dying friend, or to themself): "Give Potion of Healing". Same row id, so the same "Give it to" pick as Inventory.
 export const healLabel = (r) => (r.kind === 'item' && r.reach && r.itemName && !r.spell ? { ...r, label: `Give ${r.itemName}`, sub: r.count > 1 ? `x${r.count}` : '' } : r);
 // Whether a row is offered in a fight: usable, or armed (so a tap can put it down again).
@@ -987,7 +989,7 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
       return readyFirst(!weapon && sp.some(cantrip) ? [...sp.filter(cantrip), ...a, ...cr.attacks, ...sp.filter((r) => !cantrip(r))] : [...a, ...cr.attacks, ...sp]);
     }
     case 'spells': return [...spellRows(S, e, { mode }), ...againRows(S, e, { mode })];       // #1011: "<Spell> again" (Call Lightning, Sunbeam, Heat Metal)
-    case 'heal': return usableFirst([...stabilizeRows(S, e), ...shakeRows(S, e), ...touchHealRows(S, e, spellRows(S, e, { mode }).filter(healsRow)), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow).map(healLabel)]);
+    case 'heal': return usableFirst([...stabilizeRows(S, e), ...shakeRows(S, e), ...touchHealRows(S, e, spellRows(S, e, { mode }).filter((r) => healsRow(r) || raisesHere(S, r))), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow).map(healLabel)]);
     case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack || r.id.startsWith('climb:')), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
     case 'defend': return [...std('dodge', 'hide', 'search', 'study', 'aura', 'shield'), ...bonusStd('hide-bonus')];
     case 'use': return [...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('use:')), ...routedUses(S, e, farUseRows(S, e)), ...items().uses.filter((r) => !healsRow(r))];       // #1918: and what is in sight but out of reach, greyed

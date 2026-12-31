@@ -84,3 +84,13 @@ test('a body that died before Initiative is offered to the aim: not in the order
   assert.deepEqual(aimableIn(out, ['fighter']), []);
   assert.equal(spell(out).why, "Brenna's body is outside the battle.");
 });
+
+test('Heal holds the spells that raise the dead while a body the hero knows of is on the map', () => {
+  const s = table();
+  const heal = (t) => groups(t).find((g) => g.id === 'heal').offered.map((r) => r.id);
+  assert.ok(!heal(s).includes('spell:revivify'), 'nobody is dead');
+  harmed(s);
+  assert.ok(heal(s).includes('spell:revivify'), 'a body 10 ft away: greyed, but there');
+  const hid = structuredClone(s); hid.entities.fighter.hidden = true;
+  assert.ok(!heal(hid).includes('spell:revivify'), 'not for a body the viewer was not told of');
+});
