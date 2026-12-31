@@ -13,7 +13,6 @@ import { aimableIn, farUseRows, objectUses, oneLeaf } from './objectuse.js';
 import { blockerFor, routedUses } from './objectstate.js';
 import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName, creatureType } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
-import { quietEffect } from './labels.js';
 import { armed, isWeapon, baked, weaponKey } from './shared/imbue.js';
 import { attackRefusal, handsFull, isUnloaded, readiedRefusal, reloadRefusal, weaponChange } from './shared/weapons.js';
 import { handsRow, handsHtml, handsPlace, heldFirst, drawFirst, onlyFirst } from './handsrow.js';
@@ -1310,7 +1309,7 @@ export function sheetPlan(S, e, G, { filter = 'all', budget = null, mode = null,
 
 // ---------- the status line ----------
 // What the pills say, and how each ends. Pure: it reads the creature and the state's lasting effects.
-const effectsOn = (S, e) => (S.effects ?? []).filter((fx) => !quietEffect(S, fx) && (fx.source === e.id || fx.parts.some((p) => p.target === e.id && !p.ended)));
+const effectsOn = (S, e) => (S.effects ?? []).filter((fx) => fx.source === e.id || fx.parts.some((p) => p.target === e.id && !p.ended));
 const untilText = (S, fx) => (!fx.until ? '' : fx.until.clock !== undefined ? `until ${clockText(fx.until.clock)}` : S.encounter ? `${Math.max(0, fx.until.round - S.encounter.round)} rounds left` : '');
 const CONC = 'Ends if you take damage and fail a Constitution save (DC 10 or half the damage, at most 30), cast another spell that needs Concentration, or are incapacitated.';
 

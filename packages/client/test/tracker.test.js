@@ -330,12 +330,3 @@ test('#2268: a walk in a monster\'s own turn is one to look after; a party walk,
   const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
   assert.match(app, /innerWidth <= NARROW_PX && \(!isDM\(\) \|\| followTurn\(\)\) && walkedFoe\(shown, events\)\) bringIn\(walkedFoe\(shown, events\)\)/);
 });
-
-test('a journey\'s pace is not in the turn order in a fight, nor at any time at a Normal pace; it stays in the state (#2392)', async () => {
-  const { effectsOn } = await import(pathToFileURL(join(tmp, 'tracker.js')));
-  const e = { id: 'a' }, fx = (name, more = {}) => ({ id: name, name, source: 'a', parts: [], ...more });
-  const S = { effects: [fx('Travelling at a Normal pace', { journey: true }), fx('Travelling at a Fast pace'), fx('Bless', { spell: 'bless' })] };
-  assert.deepEqual(effectsOn(S, e).map((f) => f.name), ['Travelling at a Fast pace', 'Bless']);
-  assert.deepEqual(effectsOn({ ...S, encounter: { round: 1 } }, e).map((f) => f.name), ['Bless']);
-  assert.equal(S.effects.length, 3);
-});
