@@ -1,5 +1,6 @@
 // Class features and ability checks (engine.js): secondWind, feature (with Font of Magic and
 // Wild Shape), use (objects, and magic items: E18), check, search and hide, and watching for hidden creatures.
+import { settleBurden } from './burden.js';
 import { openedWithin } from './glyphs.js';
 import { gridOf, col } from '../grid.js';
 import { d20Faces, die, roll } from '../rng.js';
@@ -84,6 +85,7 @@ const spotter = (s, e) => living(s).find((o) => up(o) && hostile(o, e) && canSee
 // found it, and with the table rule passiveFind 'all' so has one whose passive Perception meets
 // its DC and that has it in view; Lightly Obscured (Dim Light) costs that 5.
 export function watch(s, ev) {
+  settleBurden(s, ev);                          // what a hero carries, under the table's rule (burden.js)
   initiativeFeatures(s, ev);
   seePiles(s);                                   // things dropped unseen, once the party knows who dropped them (world.js)
   for (const h of living(s)) {

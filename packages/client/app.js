@@ -1257,6 +1257,7 @@ function words(ev) {
     case 'triggered': return [setOffWords(n(ev.id), ev)];       // #2108       // #2095: an open pit sets nothing off
     case 'fell': return [fallLine(ev, n)];
     case 'size': return [`${n(ev.id)} is now ${ev.size[0].toUpperCase()}${ev.size.slice(1)}.`];
+    case 'burden': return [ev.band === 'clear' ? `${n(ev.id)} is no longer slowed by what they carry.` : `${n(ev.id)} carries ${ev.pounds} lb of ${ev.carry}: ${{ half: 'over half, Speed 10 ft less', over: 'too much, Speed 5 ft at most', drag: 'more than they can drag, Speed 0' }[ev.band]}.`];
     case 'speed': return [ev.feet ? `${n(ev.id)} now has a ${ev.mode === 'walk' ? '' : `${ev.mode[0].toUpperCase()}${ev.mode.slice(1)} `}Speed of ${ev.feet} ft.` : `${n(ev.id)} no longer has a ${ev.mode} speed.`];
     case 'object':
       // A pile of dropped things (E17): never what is on it; the `gear` event names the thing for those who may know it.

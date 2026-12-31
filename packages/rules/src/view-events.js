@@ -723,6 +723,9 @@ function viewEventsOf(events, state, viewer) {
         out.push(e);
         break;
       }
+      case 'burden':                                   // how heavily a hero is laden (R12): a party creature's, whose gear and purse the party is sent; never of another's homebrew hero
+        if (cls(ev.id) === 'open') out.push(pick(ev, ['type', 'id', 'band', 'pounds', 'carry']));
+        break;
       case 'inspired':                                 // Heroic Inspiration given or spent: a party creature's, which the party sees; a foe's is never told
         if (cls(ev.id) === 'open') out.push(pick(ev, ['type', 'id', 'on', 'why']));
         break;
