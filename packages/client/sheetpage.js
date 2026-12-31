@@ -62,7 +62,7 @@ function sigilsHtml(e, o) {
 
 export function drawSheet(root, e, o) {
   const { S, dm, mine, act, dry } = o;
-  root.dataset.spellhero = e.id;                     // #2380: a spell's card in here is this creature's
+  if (root.dataset) root.dataset.spellhero = e.id;   // #2380: a spell's card in here is this creature's
   const st = e.castAbil ? spellStats(e, S) : null;
   const abil = Object.entries(e.abil).map(([k, v]) => `<div><small>${k}</small><b>${signed(mod(v))}</b><small>${v}</small></div>`).join('');
   const saves = Object.keys(e.abil).map((k) => `${k.toUpperCase()} ${signed(e.saveBonus?.[k] ?? mod(e.abil[k]) + (e.saveProf.includes(k) ? e.prof : 0))}`).join(' · ');
