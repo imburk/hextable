@@ -1785,3 +1785,34 @@ re-exports the old names, so no import moved.
 - **When the character leaves, its pieces stay.** Nothing is removed by itself (a departure from the default of question 12): an undo could bring back a sheet
   that names them. The DM removes a characters' pack in Homebrew packs ("Brought by characters"), which is refused while anything in the game uses it. It is
   removed whole, not piece by piece.
+
+## Build notes: B14, the tool server (#2376)
+
+`scripts/hb-mcp.mjs` (tests: `packages/rules/test/hb-mcp.test.js`).
+
+- **The tools** are `lintEntry`, `readEntry`, `dryRunSpell` and `schemaOf`. The first three take `pack` (a whole document; for `lintEntry` also a market document) or `entry` (one entry, with `kind` for `lintEntry` and `readEntry`);
+  `dryRunSpell` also takes `seed`, `level`, `slot`, `runs` and `events`. A lone entry is put in a pack of its own, named for its `source`, so the registry checks it as it checks any pack. An entry that names another entry of its pack needs `pack`.
+- **One copy of the logic.** `hb.mjs` exports `answer` (what `lint`, `read` and `dryrun` say of a document), `schemaText` and `listOf`; its own output is as before. A tool's result is what the command would print (standard output, then the
+  problems), marked `isError` where the command would not exit 0. No tool takes a path, and the server reads and writes no file.
+- **The protocol** is JSON-RPC 2.0, one message a line: `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`. Batches (a list of messages) are refused as an invalid request. A line longer than
+  `HOMEBREW_LIMITS.packBytes` (262144 bytes, the message around the pack included, so a pack very near the limit fits the command line and not a tool call) is refused while it is still arriving, and never parsed. A call runs to its
+  end before the next is read. Logs go to stderr; the server ends with status 0 when stdin closes.
+- **Not tried** with a real chat client: the tests use a scripted one.
+
+### Help: the tools in your AI chat client
+
+For a DM who has Node 22 and a copy of this repository, and a chat client that runs local tool servers (the Model Context Protocol over stdio). Add this to the client's settings for tool servers, with the full path to your copy,
+and restart the client:
+
+```json
+{
+  "mcpServers": {
+    "hextable-homebrew": { "command": "node", "args": ["/full/path/to/hextable/scripts/hb-mcp.mjs"] }
+  }
+}
+```
+
+Then ask, for example: "Read the schema of a spell, write me a spell that does this, check it with lintEntry until it is ok, and show me what readEntry says." Approve the reading, not the data; save the entry in a pack and load
+it at your table. Where the settings are kept and how they are written differs between clients. Clients that take a command and arguments need the same two: `node` and the path to `hb-mcp.mjs`. Use `node` itself, not `npm run`,
+which prints lines of its own where the client expects messages.
+
