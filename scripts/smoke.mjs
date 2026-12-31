@@ -44,7 +44,6 @@ const REGISTRY = {
   classfeatures: ['classfeatures'],
   objectaim: ['objectaim', 'objectstate', 'objectuse'],       // #1918: objectuse
   placeaim: ['placeaim'],
-  revivify: ['revivify'],       // #2387
   walls: ['walls'],
   grounds: ['grounds'],       // #2068
   circle: ['circle'],
@@ -123,7 +122,7 @@ const REGISTRY = {
   legendary: ['legendary'],
   destaim: ['destaim'],
   bring: ['bring'],
-  'cast-aims': ['castaims', 'lights'],       // #2300: lights
+  'cast-aims': ['castaims', 'lights', 'revivify'],       // #2300: lights; #2387: a body picked for Revivify
   stonewall: ['stonewall'],
   glyph: ['glyph'],
   symbol: ['symbol'],

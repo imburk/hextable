@@ -1,5 +1,5 @@
 // #2387 (play test of 31 Dec, finding 1): a body is picked for the spells of the dead. The choosing rule is pure (tilepick.js `isBody`, `bodyPick`; castaims.js `aimsAtBody`); the app's and the renderer's wiring is
-// read as text, and scripts/smoke/revivify.mjs casts Revivify by taps at 1280x800 and at 390x844 with touch.
+// read as text, and scripts/smoke/revivify.mjs (in the `cast-aims` entry) casts Revivify by taps at 1280x800 and at 390x844 with touch.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, cpSync, rmSync } from 'node:fs';
