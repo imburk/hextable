@@ -230,3 +230,20 @@ test("a player who goes into a stale place is told nothing of it: it is kept as 
   assert.ok(r.events.some((e) => e.type === "placeKept"));
   assert.ok(!viewEvents(r.events, s, PAT).some((e) => /place(Kept|Stale)/.test(e.type)));
 });
+
+test("a player's step along a way with an encounter table tells the DM who went where and that no check was rolled; the DM's own step, and a way with none, say nothing (#2392)", () => {
+  const s = city();
+  assert.equal(showRoute(s, { route: "ferry" }), null);
+  ok(apply(s, { type: "place", who: ["fighter", "rogue", "cleric", "wizard"], node: "port", pin: "p-harbour" }, DM));
+  const notes = (r) => ok(r).events.filter((e) => e.type === "manual" && e.name === "Travel");
+  const bare = structuredClone(s);
+  assert.equal(notes(apply(bare, { type: "jump", pin: pin(s, "p-temple") }, PAT)).length, 0);
+  s.world.routes[0].encounters = { table: "road-table", every: 60, roll: "engine" };
+  assert.equal(notes(apply(structuredClone(s), { type: "jump", pin: "p-temple" }, DM)).length, 0, "the DM's button says so already");
+  const r = apply(s, { type: "jump", pin: pin(s, "p-temple") }, PAT);
+  const [note, ...rest] = notes(r);
+  assert.equal(rest.length, 0);
+  assert.equal(note.partial, true);
+  assert.match(note.text, /^\S.*, \S.* went from The harbour to The temple\. That way has an encounter table, and no check was rolled\. One Undo takes the move back\.$/);
+  assert.ok(!json(viewEvents(r.events, s, PAT)).includes("encounter table"));
+});

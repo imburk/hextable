@@ -14,13 +14,13 @@ import { arrivalSpots, leftFor, parkedOf, ROAD } from './shared/places.js';
 import { fightMap, STOCK_MAPS } from './shared/content/maps/index.js';
 import { readMapFile } from './editor.js';
 import { carryPictures, cleanOwnMap, OWN_MAP_BYTES, workshopMap, WORKSHOP_KEY } from './transport.js';
-import { routeMiles, maxPace, fasterThan } from './shared/travelrules.js';
+import { routeMiles, routeMinutes, maxPace, fasterThan } from './shared/travelrules.js';
 import { NAV_SCALES, ROUTE_MODES, TRAVEL_TERRAIN, worldFile, WORLD_LIMITS } from './shared/worldpack.js';
 import { escStrict as esc } from './esc.js';
 import { READY_MAP, readyPicture } from './readymap.js';
 import { battleChoices, chanceText, keptAt, newRow, tableAction, tableForm, tableOf, tablesFor, checksSay } from './atlasedit.js';
 import { addFoe, DRAWN_ROWS, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, terrainWords } from './fighthere.js';
-import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, roadTitle, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, goingIn, watchingText, waysOut, waysTo, wayMinutes, wayName, mapSources, newPlace, pinToPlace, placeAction, placeNameFor, rolls, STOPPED_SAYS, homeTip } from './travel.js';
+import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, roadTitle, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, goingIn, watchingText, waysOut, waysTo, wayMinutes, wayName, mapSources, newPlace, pinToPlace, placeAction, placeNameFor, rolls, STOPPED_SAYS, homeTip, goAgain } from './travel.js';
 
 const $ = (id) => document.getElementById(id);
 const PACES = ['slow', 'normal', 'fast'];
@@ -301,7 +301,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       if (ids.length) {
         const from = [...new Set(ids.map(pinAt))], go = dm ? goers(ids) : ids, split = from.length > 1 && new Set(go.map(pinAt)).size > 1;
         const a = { type: 'jump', pin: pin.id, ...(dm ? { who: go } : {}), ...(dm && minutes !== '' ? { minutes: Number(minutes) } : {}) }, r = dm && go.length && !split ? tryOut(a) : null;
-        const need = r && !r.ok && HOURS_ASKED.test(r.error), took = r?.ok ? r.events?.find((e) => e.type === 'jumped')?.minutes : null, known = dm ? null : playerTime(pin, ids);
+        const need = r && !r.ok && HOURS_ASKED.test(r.error), took = r?.ok ? r.events?.find((e) => e.type === 'jumped')?.minutes : null, known = dm ? null : playerTime(pin, ids).words;
         over = whoRow(ids)
           + (split ? '<p class="note">They stand at different pins: choose one group at a time.</p>' : '')
           + (need || minutes !== '' ? `<label class="at-num">How many minutes does it take? <input type="number" inputmode="numeric" min="0" step="1" data-in="minutes" value="${esc(minutes)}"></label>` : '')
@@ -325,11 +325,16 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   // Straight to a place, with no time passing. From a map that is no place of the atlas, that map is lost: said, and asked twice.
   const loose = () => !at.here && !at.journey && S().map && !S().map.holding;
   const cutButton = (node, label = 'Take the party there', pin = null) => goButtons('cut', node, label, { main: loose(), note: loose() ? `the map ${S().map.name} is left behind for good` : 'no time passes', pin });
-  // What a player may know of how long it takes: a route they were shown.
+  // What a player may know of how long it takes: a route they were shown. `words` stand under "Go there", `pass` in its second tap. A way given in miles alone takes Normal pace's time
+  // or longer on foot, mounted or by wagon (its terrain is not sent to them); by any other mode the miles do not say.
   function playerTime(pin, ids) {
     const from = pinAt(ids[0]), r = at.routes.find((x) => x.ends.to?.[0]?.node === view && [x.ends.to[0].pin, x.ends.to[1]?.pin].includes(from) && [x.ends.to[0].pin, x.ends.to[1]?.pin].includes(pin.id));
-    if (!r) return null;
-    return r.raw.minutes ? timeText(r.raw.minutes) : r.raw.hours ? timeText(r.raw.hours * 60) : r.miles ? `${about(r.miles)} miles` : null;
+    if (!r) return {};
+    const given = r.raw.minutes || r.raw.hours * 60;
+    if (given) return { words: timeText(given), pass: timeText(given) };
+    if (!r.miles) return {};
+    const least = routeMinutes(r.raw, null, null, null);
+    return { words: `${about(r.miles)} miles`, pass: least ? `at least ${timeText(least)}` : null };
   }
   function homeCard() {
     const here = hereNode(), dm = isDM(), party = present();
@@ -696,7 +701,14 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     find: (d) => { view = mapFor(at, d.node); const p = pinFor(at, view, d.node); pick(p ? { kind: 'pin', id: p.id } : null); if (p) centre(p.at); },
     place: (d) => { sel = { kind: 'places', node: sel?.node === d.node ? null : d.node }; draw(); },
     way: (d) => pick({ kind: 'way', route: d.route, dir: d.dir }),
-    jump: () => { const pin = sel.id, ids = present().filter((id) => pinAt(id) !== pin); send({ type: 'jump', pin, ...(isDM() ? { who: goers(ids) } : {}), ...(isDM() && minutes !== '' ? { minutes: Number(minutes) } : {}) }); who = null; minutes = ''; },
+    // A player's step moves the clock for the whole table, so it is asked twice (#2392); the words come from what the player is sent, and nothing of an encounter table is.
+    jump: (d, b) => {
+      const pin = sel.id, ids = present().filter((id) => pinAt(id) !== pin);
+      const go = () => { send({ type: 'jump', pin, ...(isDM() ? { who: goers(ids) } : {}), ...(isDM() && minutes !== '' ? { minutes: Number(minutes) } : {}) }); who = null; minutes = ''; };
+      if (isDM()) return go();
+      const mineUp = ids.filter((id) => mine(S().entities[id]) && !(S().entities[id].hp <= 0));
+      sure(b, goAgain(mineUp.map(nameOf), playerTime({ id: pin }, mineUp).pass), go);
+    },
     enter: (d) => { const ids = isDM() ? goingIn(S().entities, S().world?.at, sel.id, who) : null; return send({ type: 'enter', pin: sel.id, ...(ids ? { who: ids } : {}), ...(d.stale ? { stale: d.stale } : {}) }); },
     leave: (d) => send({ type: 'leave', ...(keep && site() ? { keep: true } : {}), ...(d.stale ? { stale: d.stale } : {}) }) && pick(null),
     fight: (d) => openFight({ pin: d.pin ?? null, row: d.row === undefined ? null : Number(d.row) }),

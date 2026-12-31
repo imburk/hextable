@@ -953,6 +953,10 @@ export const handlers = {
     for (const x of gone) setPin(s, x, to.id);
     if (by === 'route' && gone.some((x) => s.entities[x].side === 'party')) routeKnown(s, { route: way.route.id });      // travelled, so known (Decision 12)
     ev.push({ type: 'jumped', node: id, pin: to.id, name: to.name ?? placeName(s, to.to ?? id), from, ids: gone, minutes, by, ...(by === 'route' ? { route: way.route.id } : {}) });
+    // A step from pin to pin rolls no check, and a player's Go there may take a way that has an encounter table (#2392): the DM alone is told, after the move, and nothing else differs.
+    const tabled = dm ? null : (way ?? joined[0])?.route;
+    if (tabled?.encounters?.roll) ev.push({ type: 'manual', actor: ids[0], name: 'Travel', partial: true, waits: true,
+      text: `${gone.filter((x) => s.entities[x].side === 'party').map((x) => s.entities[x].name).join(', ')} went from ${start.name ?? placeName(s, start.to ?? id)} to ${to.name ?? placeName(s, to.to ?? id)}. That way has an encounter table, and no check was rolled. One Undo takes the move back.` });
     if (!dm && !way && joined.length) ev.push({ type: 'manual', actor: ids[0], name: 'Travel', partial: true,
       text: `${joined[0].route.name ?? `The route "${joined[0].route.id}"`} joins these two pins, but the players have not been shown it: the way was counted ${by === 'scale' ? 'by the map\'s scale' : 'as taking no time'}.` });
   },
