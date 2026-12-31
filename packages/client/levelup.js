@@ -89,6 +89,15 @@ export function levelCardHtml(S, list, { dm = false, me = null } = {}) {
         + (said(e, why, dm) ? `<span class="lu-why" id="${esc(id)}">${esc(why)}</span>` : '') + '</div>'; }).join('');
 }
 
+// Where the card stands (#2392). Laid over the top of the screen it covered "Travel on", the road scene's buttons and the atlas's, so while either shows it is a part of that screen,
+// under its head, and lies over nothing. -> [parent, the node it goes before]
+export function cardHome(doc) {
+  const atlas = doc.getElementById('atlas'), scene = doc.getElementById('scene'), strip = doc.getElementById('sc-journey');
+  if (atlas && !atlas.hidden) return [atlas, atlas.querySelector('.at-main')];
+  if (scene && !scene.hidden && strip && !strip.hidden) return [strip.parentElement, strip.nextElementSibling];
+  return [doc.body, null];
+}
+
 // The card. It gives way to the drawer and menus the way the host card does (CSS, and a class check here so a screen reader loses it too).
 export function initLevelCard({ state, isDM, userId, levelUp }) {
   const box = document.createElement('div'); box.id = 'level-card'; box.className = 'level-card'; box.hidden = true; box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'Level up');
@@ -100,6 +109,8 @@ export function initLevelCard({ state, isDM, userId, levelUp }) {
     const html = list.length ? levelCardHtml(S, list, { dm: isDM(), me: userId() }) : '';
     box.hidden = !list.length || covered();
     if (html !== sig) { sig = html; box.innerHTML = html; }
+    const [home, before] = cardHome(document);
+    if (box.parentElement !== home) { home.insertBefore(box, before); box.classList.toggle('lc-inline', home !== document.body); }
   };
   box.addEventListener('click', (ev) => {
     const b = ev.target.closest('button'); if (!b || b.disabled) return;
@@ -108,6 +119,8 @@ export function initLevelCard({ state, isDM, userId, levelUp }) {
   });
   // A menu or drawer opening or closing changes the body's class: the card follows it.
   new MutationObserver(paint).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  // So does the atlas or the road scene coming or going: the card moves in or out of it.
+  new MutationObserver((all) => { if (all.some((m) => ['atlas', 'scene', 'sc-journey'].includes(m.target.id))) paint(); }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
   return { sync: paint, reset() { dismissed.clear(); sig = ''; box.hidden = true; box.textContent = ''; } };
 }
 

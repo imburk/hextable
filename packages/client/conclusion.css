@@ -61,6 +61,9 @@ body.editing #cc, body.editing #cc-chip, body.editing #cc-wait { display: none; 
 /* The level card (#1250, levelup.js): a small card at the top that stays until used or dismissed; it gives way to the drawer, menus, the rewards card and the build screen. */
 .level-card { position: fixed; z-index: 12; left: 50%; top: calc(max(10px, var(--safe-t)) + 58px); transform: translateX(-50%); width: min(360px, calc(100% - 24px)); max-height: 40%; overflow-y: auto; margin: 0; padding: 8px 10px; background: var(--panel-2); color: var(--ink); border: 2px solid var(--line); border-top: 4px solid var(--accent); box-shadow: 0 6px 24px #0008; }
 .level-card[hidden] { display: none; }
+/* Inside the atlas or the road scene (#2392): in the flow under their head, over none of their buttons. */
+.level-card.lc-inline { position: static; transform: none; flex: none; align-self: center; width: min(360px, calc(100% - 12px)); max-height: 22vh; margin: 4px 0; box-sizing: border-box; box-shadow: none; }
+#scene .level-card.lc-inline { zoom: 1; }
 .lc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .lc-x { min-width: 44px; min-height: 44px; padding: 0; font-size: 22px; }
 .lc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
