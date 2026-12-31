@@ -830,13 +830,20 @@ export const handlers = {
     }
     // A line on the shelf as `viewShops` shows it (not taken off, not hidden; how many by its override first), and its stock taken down as a
     // store's is (`stockDown`). At none left the line goes, with its override.
+    // A line a take emptied is remembered (`shop.taken`), so that who comes second is told so. Any other id that is not on the shelf, hidden or
+    // never there, is "No such item." alike.
     const line = (shop.lines ?? []).find((l) => l.id === a.line);
-    (line && onShelf(shop, line)) || fail('No such item.');
+    (line && onShelf(shop, line)) || fail(!line && shop.taken?.includes(a.line) ? 'That is gone: someone took it first.' : 'No such item.');
     const qty = qtyArg(a.qty, leftOf(shop, line) ?? 1);
     const gear = land(s, shop, e, line, qty, 'take');
     if (leftOf(shop, line) === undefined) line.qty = 1;
     stockDown(shop, line, qty);
-    if (leftOf(shop, line) <= 0) { shop.lines = shop.lines.filter((l) => l !== line); if (shop.overrides) delete shop.overrides[line.id]; }
+    if (leftOf(shop, line) <= 0) {
+      shop.lines = shop.lines.filter((l) => l !== line);
+      if (shop.overrides) delete shop.overrides[line.id];
+      // Only of a package someone has been shown: what left a hidden one, no player ever saw.
+      if (shop.shown !== 'none') shop.taken = [...(shop.taken ?? []), line.id].slice(-100);
+    }
     ev.push({ type: 'took', shop: shop.id, id: e.id, line: line.id, name: lineName(line), qty, ...heard(shop) }, ...gear);
     emptied(s, shop, ev);
   },

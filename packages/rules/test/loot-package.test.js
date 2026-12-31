@@ -378,3 +378,22 @@ test("a second package of one name is numbered when players see it, and a packag
   act(s, { type: "showShop", shop: s.shops[0].id, to: "all" });
   assert.equal(s.shops[0].name, "Spoils 3", "a name players have read stays");
 });
+
+test("who comes second to a thing in a package is told it is gone; a line never on view reads as one that never was (#2388)", () => {
+  const s = won();
+  loot(s, [{ name: "Silver Idol" }, { name: "A silver locket" }]);
+  act(s, { type: "conclusion", package: {} });
+  const id = s.shops[0].id, take = (line, actor = "rogue") => ({ type: "take", actor, shop: id, line });
+  act(s, { type: "shopEdit", shop: id, override: { p2: { gone: true } } });
+  act(s, take("p1"), DM);
+  const gone = "That is gone: someone took it first.";
+  no(s, take("p1", "fighter"), DM, gone);
+  for (const line of ["p2", "p9"]) no(s, take(line, "fighter"), DM, "No such item.");
+  assert.equal(JSON.stringify(viewShops(s, PAT)).includes("taken"), false);
+  assert.deepEqual(migrate(structuredClone(s)).shops[0].taken, ["p1"]);
+  // A hidden package keeps no such record.
+  act(s, { type: "showShop", shop: id, to: "none" });
+  act(s, { type: "shopEdit", shop: id, override: { p2: null } });
+  act(s, take("p2"), DM);
+  assert.deepEqual(s.shops[0].taken, ["p1"]);
+});

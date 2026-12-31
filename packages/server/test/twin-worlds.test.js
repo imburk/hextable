@@ -8396,3 +8396,19 @@ test("loot packages: a hidden package of the same name changes nothing a player 
     ],
   }, (w) => w.must({ type: "openShop", kind: "loot", name: "Spoils" }));
 });
+
+// A take of a line that is not there (#2388): one the DM keeps off the shelf, and one that never was, are refused alike.
+test("loot packages: taking a line kept off the shelf is answered the same as taking one that never was", () => {
+  const kept = (id) => (w) => w.must({ type: "shopEdit", shop: w.state.shops[0].id, add: [{ id, name: "A ring", kind: "gear", qty: 1 }], override: { [id]: { gone: true } } });
+  twin({
+    setup(w) {
+      Object.assign(w.state.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat" });
+      w.must({ type: "openShop", kind: "loot", name: "Box" });
+      w.must({ type: "showShop", shop: w.state.shops[0].id, to: "all" });
+    },
+    steps: [
+      { by: "Pat", act: (w) => ({ type: "take", actor: "fighter", shop: viewShops(w.state, { role: "player", userId: w.ids.Pat })[0].id, line: "own-kept" }) },
+      (w) => assert.equal(w.last("Pat", "error")?.error, "No such item."),
+    ],
+  }, { hide: kept("own-kept"), plain: kept("own-other") });
+});
