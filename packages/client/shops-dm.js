@@ -3,7 +3,7 @@
 // It sends only the engine's own actions (`market`, `openShop`, `showShop`, `shopEdit`, `revealGoods`, `closeShop`), and every refusal is the engine's or its linter's sentence, asked of `apply()` on a copy.
 // A shop opens shown to nobody, and showing it is always two taps: "Show to…", then to whom.
 import { escStrict as esc } from './esc.js';
-import { apply, lineName, marketEnv, marketOfShop, objectName, placeProblem } from './shared/engine.js';
+import { apply, contentName, isPile, lineName, marketEnv, marketOfShop, objectName, pileContents, placeProblem } from './shared/engine.js';
 import { col } from './shared/grid.js';
 import { CONTENT } from './shared/content/index.js';
 import { COINS, LINE_KINDS, buysOf, formatCp, haggleOf, kindOf, lintMarket, listPrice, migrateMarket, unitValue } from './shared/market.js';
@@ -72,7 +72,7 @@ export function shopRows(state, players = []) {
     const shelf = dmShop(state, x).lines, hidden = shelf.filter((l) => l.hidden).length, open = shelf.length - hidden, coins = x.kind === 'loot' && hasCoins(x);
     const placed = (state.map?.areas ?? []).some((a) => a.id === x.at?.area), why = x.kind === 'store' && !placed ? placeProblem(state, x, null) : null;
     const empty = !open && !coins;
-    return { id: x.id, name: x.name, kind: x.kind === 'loot' ? 'Loot package' : 'Store', shown: isShown(x), who: shownTo(x, players), empty, ...(why ? { place: `${why} Players shown it can look, but not buy or sell.` } : {}),
+    return { id: x.id, name: x.name, ...(x.pile ? { pile: true } : {}), kind: x.kind === 'loot' ? 'Loot package' : 'Store', shown: isShown(x), who: shownTo(x, players), empty, ...(why ? { place: `${why} Players shown it can look, but not buy or sell.` } : {}),
       sees: empty ? `Nothing on the shelf is visible: players shown it see an empty shelf.${hidden ? ` ${count(hidden, 'line')} ${hidden === 1 ? 'stays' : 'stay'} hidden.` : ''}`
         : `Players shown it see ${open || !coins ? count(open, x.kind === 'loot' ? 'thing' : 'line of goods', x.kind === 'loot' ? 'things' : 'lines of goods') : ''}${coins ? `${open ? ' and ' : ''}the coins` : ''}.${hidden ? ` ${hidden} more ${hidden === 1 ? 'stays' : 'stay'} hidden.` : ''}` };
   });
@@ -201,7 +201,13 @@ export function saveSettings(state, shop, typed) {
   const set = settingsSet(shop, typed);
   return Object.keys(set).length ? button(state, 'Save', { type: 'shopEdit', shop: shop.id, set }) : NOTHING;
 }
-export const closeAsks = (row) => `Close ${theShop(row.name)}? ${row.shown ? 'Players lose sight of it, and its' : 'Its'} shelf, prices and offers go. Undo brings it back.`;
+export const closeAsks = (row) => (row.pile && !row.empty ? `Close ${theShop(row.name)}? What is left goes back into the pile it came from. Undo brings the package back.`
+  : `Close ${theShop(row.name)}? ${row.shown ? 'Players lose sight of it, and its' : 'Its'} shelf, prices and offers go. Undo brings it back.`);
+// The piles of the map in play with something on them, each to be made a package of (docs/specs/shops.md, P8 part 2).
+export const pileRows = (state) => (state?.map?.holding ? [] : state?.map?.objects ?? []).filter((o) => isPile(o) && pileContents(o).length).map((o) => {
+  const names = pileContents(o).map(contentName);
+  return { id: o.id, things: `${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}`, action: { type: 'openShop', kind: 'loot', pile: o.id } };
+});
 
 // ---------- the screen ----------
 const FILE_MOST = 4 * 1024 * 1024;       // a file no market comes near is not read into the page; the engine and the table have their own, smaller limits
@@ -285,13 +291,14 @@ export function initShopsDM({ mount, act, state, isDM, players, open, mine = nul
     if (ask && !(ask.kind === 'remove' ? marketsOf(s) : shopsOf(s)).some((x) => x.id === ask.id)) ask = null;
     if (ed && !shopsOf(s).some((x) => x.id === ed.id)) ed = null;
     const ps = players(), fight = !!s.encounter;
-    const sig = JSON.stringify([shopsOf(s), marketsOf(s).map((m) => [m.id, m.hash]), ps, fight, s.map?.areas, !!s.map?.holding, !!s.scene?.open, ed && shopsOf(s).find((x) => x.id === ed.id).kind === 'loot' ? s.map?.objects : 0]);
+    const sig = JSON.stringify([shopsOf(s), marketsOf(s).map((m) => [m.id, m.hash]), ps, fight, s.map?.areas, pileRows(s), !!s.map?.holding, !!s.scene?.open, ed && shopsOf(s).find((x) => x.id === ed.id).kind === 'loot' ? s.map?.objects : 0]);
     if (!force && sig === last) return;
     last = sig;
-    const rows = shopRows(s, ps), ms = marketRows(s);
+    const rows = shopRows(s, ps), ms = marketRows(s), piles = pileRows(s);
     const html = `${said ? `<div class="sd-said${said.bad ? ' bad' : ''}" role="status"><p><b>${esc(said.words)}</b></p>${said.list ? `<ul>${said.list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>` : ''}
       ${wait ? `<div class="sd-ask" role="alertdialog" aria-label="Replace the market?"><p>${esc(wait.sure)}</p><div class="row">${btn('replace', 'Replace it', { cls: 'sd-go' })}${btn('no', 'Leave it as it is')}</div></div>` : ''}
       ${rows.length ? `${fight ? '<p class="note">The storefront is shut while a fight goes on.</p>' : ''}<ul class="sd-list">${rows.map((r) => shopCard(r, ps, fight)).join('')}</ul>` : '<p class="note">No shop is open. A shop you open is hidden from players until you show it.</p>'}
+      ${piles.length ? `<h4>Lying on the ground</h4><ul class="sd-list">${piles.map((p) => `<li class="sd-market"><p class="sd-head"><b>A pile</b> <small>${esc(p.things)}</small></p><div class="row">${btn('open', 'Make a package of this', { more: ` data-act="${esc(JSON.stringify(p.action))}"` })}</div></li>`).join('')}</ul>` : ''}
       <h4>Open a shop</h4>
       <label class="sd-name">Name <input id="sd-name" maxlength="60" autocomplete="off" placeholder="${ms.length ? 'Leave empty for the market\'s own name' : 'The Outfitter'}" value="${esc(typed)}"></label>
       <ul class="sd-list">${ms.map(market).join('')}<li class="sd-market"><p class="sd-head"><b>From nothing</b> <small>needs a name</small></p><div class="row">${btn('open', 'Empty store', { more: ` data-act="${esc('{"type":"openShop","kind":"store"}')}"` })}${btn('open', 'Empty loot package', { more: ` data-act="${esc('{"type":"openShop","kind":"loot"}')}"` })}</div></li></ul>

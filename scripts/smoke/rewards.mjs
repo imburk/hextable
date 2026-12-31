@@ -113,6 +113,29 @@ async function rewards(browser, url) {
         await host.click(`#cc [data-lrm="${lid}"]`);
         await wait(host, (n) => window.hextable.state.conclusion.loot.length === n, n0);
       });
+      // #2382: what nobody holds is made a package in one tap, and the player takes from it.
+      await run.do('one tap makes a loot package of the lines nobody holds, and the phone takes a thing from it (#2382)', async () => {
+        const n0 = await state(host, (S) => S.conclusion.loot.length);
+        for (const thing of ['45 gp', 'A silver locket']) {
+          await host.fill('[data-nl-name]', thing); await host.selectOption('[data-nl-to]', '');
+          await host.click('[data-ladd]');
+          await wait(host, (t) => window.hextable.state.conclusion.loot.some((l) => l.name === t), thing);
+        }
+        await host.fill('[data-pk-name]', 'The spoils');
+        await wait(host, () => !window.hextable.timeline.busy());
+        await host.locator('#cc [data-pack]').scrollIntoViewIfNeeded();
+        if (process.env.SMOKE_SHOTS) await host.screenshot({ path: `${process.env.SMOKE_SHOTS}/p8-rewards-form-desktop.png` });
+        await host.click('#cc [data-pack]');
+        await wait(host, (n) => window.hextable.state.shops.length === 1 && window.hextable.state.conclusion.loot.length === n, n0);
+        await waitShown(phone, '#shop-toast', true, 10000); await phone.locator('#shop-look').tap(); await waitShown(phone, '#shop');
+        await phone.locator('#shop [data-line]:has-text("silver locket")').tap();
+        await phone.locator('#shop [data-sh="go"]:not([disabled])').waitFor();
+        if (process.env.SMOKE_SHOTS) await phone.screenshot({ path: `${process.env.SMOKE_SHOTS}/p8-package-take-phone.png` });
+        await phone.locator('#shop [data-sh="go"]').tap();
+        await wait(phone, (i) => window.hextable.state.entities[i].gear.includes('A silver locket'), id);
+        await wait(host, () => window.hextable.state.shops[0].lines.length === 0 && window.hextable.state.shops[0].coins.gp === 45);
+        await phone.locator('#shop [data-sh="close"]').tap(); await waitShown(phone, '#shop', false);
+      });
       await run.do('publishing shows the phone the card with its XP, the bonus line and the loot', async () => {
         await openTab(phone, 'log');          // M2: the menu is open when the card comes, and the card folds it
         await host.click('#cc [data-cc="publish"]');

@@ -13,7 +13,8 @@
 //
 // The client decides nothing: totals, shares, who counts and the refusals are the engine's. A number typed in the form is sent as typed;
 // the engine says whether it is a whole number of XP. What is not a rule here (grouping "Goblin x3", thousands commas) is presentation.
-import { xpFor, levelForXp, foeCarry, lootPlan, specName } from './shared/rewards.js';
+import { xpFor, levelForXp, foeCarry, lootPlan, specName, packageable } from './shared/rewards.js';
+import { nearObject, objectName, objectShown } from './shared/engine.js';
 import { formatCoins } from './shared/market.js';
 import { gearWeapon } from './shared/weapons.js';
 import { levelUpHtml, levelReady } from './levelup.js';
@@ -168,6 +169,10 @@ const dyingBlock = (st) => {
 const SHARE_NOTE = { split: 'Shared equally among the characters who took part and are alive.', full: 'Each character gets the whole amount.' };
 const cleaned = (v) => (/^-?\d+$/.test(String(v).trim()) ? Number(v) : v);      // a whole number goes as a number; anything else goes as typed, for the engine to refuse
 
+// What a package of the loot could lie at: a chest, a pile or another thing (never a door or a stair) that someone of the party is next to.
+export const lootSpots = (st) => (st.map?.objects ?? []).filter((o) => { const d = objectDef(o); return d && d.kind !== 'door' && !d.connects && objectShown(st.map, o) &&
+  Object.values(st.entities).some((e) => e.side === 'party' && e.kind === 'pc' && !e.dead && nearObject(st, e, o)); }).map((o) => ({ id: o.id, name: objectName(o) }));
+
 // ctx: { act, state(), isDM(), solo(), code(), prefs, userId() }      (#1944: `userId` is who is looking, so only the owner's hero is offered "Ask the DM to level up")
 export function initConclusion(ctx) {
   const wrap = document.createElement('div'); wrap.id = 'cc'; wrap.hidden = true;
@@ -179,7 +184,7 @@ export function initConclusion(ctx) {
 
   let arrived = false, upFight = null;      // #2074: the next state is the first of a table (sat down, rejoined, reconnected); the published card that was up then
   let finishing = null, draftOf = null;       // #2110: the card is being finished (what was typed was sent, and publish follows it); which fight the typed boxes are for
-  let offered = null, later = null, doneSolo = null, error = '', key = '', draft = { bonus: { amount: '', reason: '' }, loot: { name: '', qty: '1', to: '' } }, focusNext = false, shownFight = null, shownForm = null;
+  let offered = null, later = null, doneSolo = null, error = '', key = '', draft = { bonus: { amount: '', reason: '' }, loot: { name: '', qty: '1', to: '' }, pack: { name: '', at: '' } }, made = null, focusNext = false, shownFight = null, shownForm = null;
   const S = () => ctx.state();
   const nameOf = (id) => S()?.entities[id]?.name ?? 'Someone';
   const seenKeys = () => ctx.prefs.get(SEEN) ?? [];
@@ -209,7 +214,7 @@ export function initConclusion(ctx) {
     for (const k of ['loot', 'bonus']) if (edit[k]) mark(k, c);
     if (!ctx.act({ type: 'conclusion', edit })) finishing = flying.loot = flying.bonus = null;       // not sent (offline, or beats play): nothing is finished
   }
-  const emptyDraft = () => ({ bonus: { amount: '', reason: '' }, loot: { name: '', qty: '1', to: '' } });
+  const emptyDraft = () => ({ bonus: { amount: '', reason: '' }, loot: { name: '', qty: '1', to: '' }, pack: { name: '', at: '' } });
   const publishNow = (c) => { error = ''; if (ctx.solo()) doneSolo = c.fight; ctx.act({ type: 'conclusion', publish: true }); };
 
   // #2305: what the new line will be, said while it is typed: finishing the card adds it and shows it at once.
@@ -223,6 +228,26 @@ export function initConclusion(ctx) {
     const el = wrap.querySelector('[data-nl-says]'), c = S()?.conclusion;
     if (!el || c?.published !== false) return;
     el.textContent = preview(c); el.hidden = !el.textContent;
+  }
+
+  // "Make a package of these" (docs/specs/shops.md, P8 part 2): the lines nobody has been given, in one step, for the players to take from.
+  function packing(c) {
+    const free = packageable(S(), c), said = made?.fight === c.fight ? `<p class="note" role="status">${esc(made.name)} is made and the players have it. It is in the menu with the shops.</p>` : '';
+    if (!free.length) return said;
+    const spots = lootSpots(S()), at = spots.some((o) => o.id === draft.pack.at) ? draft.pack.at : '';
+    return `${said}<div class="cc-pack"><p class="note">Or let the players take what nobody holds yet: it leaves this list and they see it at once. XP and lines given to someone stay.</p>
+      <label>Package name <input type="text" data-pk-name maxlength="60" placeholder="Spoils" autocomplete="off" value="${esc(draft.pack.name)}"></label>
+      ${spots.length ? `<label>Where it lies <select data-pk-at><option value="">Anywhere: anyone can take</option>${spots.map((o) => `<option value="${esc(o.id)}"${o.id === at ? ' selected' : ''}>At the ${esc(o.name.toLowerCase())}: only a hero next to it</option>`).join('')}</select></label>` : ''}
+      <button type="button" data-pack>Make a package of these</button></div>`;
+  }
+  function pack(c) {
+    const name = draft.pack.name.trim(), at = lootSpots(S()).some((o) => o.id === draft.pack.at) ? draft.pack.at : '';
+    error = '';
+    const before = made;
+    made = { fight: c.fight, name: name || 'Spoils' };                    // set first: a game in this tab draws the card again inside `act`
+    if (!ctx.act({ type: 'conclusion', package: { ...(name ? { name } : {}), ...(at ? { object: at } : {}) } })) { made = before; return; }      // not sent (offline, or beats play): what was typed stays
+    draft.pack = emptyDraft().pack;
+    redraw();
   }
 
   // ---- the DM's form ----
@@ -259,6 +284,7 @@ export function initConclusion(ctx) {
       <h3>Each character gets</h3><p class="note">${esc(SHARE_NOTE[S().settings.xpShare ?? 'split'] ?? '')}</p><ul class="cc-list">${mine}</ul>
       <h3>Loot</h3><ul class="cc-list">${loot}
         <li class="cc-loot cc-new"><input type="text" list="cc-names" data-nl-name maxlength="60" placeholder="Shortbow, 35 gp..." value="${esc(draft.loot.name)}" aria-label="New loot"><input type="text" inputmode="numeric" class="cc-qty" data-nl-qty value="${esc(draft.loot.qty)}" aria-label="Quantity"><select data-nl-to aria-label="Who holds it">${holder(draft.loot.to)}</select><button type="button" data-ladd>Add</button><span class="cc-read" data-nl-says role="status"${preview(c) ? '' : ' hidden'}>${esc(preview(c))}</span></li></ul>
+      ${packing(c)}
       ${carry}
       <datalist id="cc-names">${gear.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
       <p class="cc-err" id="cc-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p>
@@ -322,11 +348,11 @@ export function initConclusion(ctx) {
     show = show && !held;
     wrap.hidden = !show; document.body.classList.toggle('cc-open', show);
     if (!show) { wrap.textContent = ''; key = ''; return; }
-    const k = JSON.stringify([c, error, pendingDM ? foeCarry(St, c) : 0, pendingDM ? c.loot.map((l) => lootWords(lootPlan(St, c, l), St.entities[l.to] ?? null, nameOf)) : 0, S().settings.xpShare, dyingHeroes(S()).map((e) => [e.id, e.death?.s, e.death?.f]), pendingDM ? Object.values(S().entities).map((e) => !!e.inspired) : Object.values(S().entities).map((e) => [e.xp, e.level, !!e.inspired])]);
+    const k = JSON.stringify([c, error, pendingDM ? lootSpots(St) : 0, made, pendingDM ? foeCarry(St, c) : 0, pendingDM ? c.loot.map((l) => lootWords(lootPlan(St, c, l), St.entities[l.to] ?? null, nameOf)) : 0, S().settings.xpShare, dyingHeroes(S()).map((e) => [e.id, e.death?.s, e.death?.f]), pendingDM ? Object.values(S().entities).map((e) => !!e.inspired) : Object.values(S().entities).map((e) => [e.xp, e.level, !!e.inspired])]);
     if (k === key) return;
     key = k;
     const f = document.activeElement?.closest?.('#cc') ? document.activeElement : null;
-    const keep = f ? ['data-foe', 'data-per', 'data-assign', 'data-bamt', 'data-breason', 'data-nb-amt', 'data-nb-reason', 'data-nl-name', 'data-nl-qty', 'data-nl-to', 'data-pick', 'data-words', 'data-read', 'data-cc'].map((a) => (f.hasAttribute(a) ? `[${a}="${CSS.escape(f.getAttribute(a))}"]` : null)).find(Boolean) : null;
+    const keep = f ? ['data-foe', 'data-per', 'data-assign', 'data-bamt', 'data-breason', 'data-nb-amt', 'data-nb-reason', 'data-nl-name', 'data-nl-qty', 'data-nl-to', 'data-pick', 'data-words', 'data-read', 'data-cc', 'data-pk-name', 'data-pk-at', 'data-pack'].map((a) => (f.hasAttribute(a) ? `[${a}="${CSS.escape(f.getAttribute(a))}"]` : null)).find(Boolean) : null;
     const scroll = wrap.querySelector('.cc-card')?.scrollTop ?? 0;
     wrap.innerHTML = pendingDM ? form(c) : result(c);
     const card = wrap.querySelector('.cc-card');
@@ -342,6 +368,7 @@ export function initConclusion(ctx) {
     const t = ev.target;
     if (t.matches('[data-nb-amt]')) draft.bonus.amount = t.value; else if (t.matches('[data-nb-reason]')) draft.bonus.reason = t.value;
     else if (t.matches('[data-nl-name]')) draft.loot.name = t.value; else if (t.matches('[data-nl-qty]')) draft.loot.qty = t.value;
+    else if (t.matches('[data-pk-name]')) draft.pack.name = t.value;
     previewNow();
   });
   wrap.addEventListener('change', (ev) => {
@@ -352,6 +379,7 @@ export function initConclusion(ctx) {
     else if (t.matches('[data-per]')) send({ per: { [t.dataset.per]: cleaned(t.value) } });
     else if (t.matches('[data-assign]')) send({ loot: { assign: { [t.dataset.assign]: t.value || null } } });
     else if (t.matches('[data-nl-to]')) { draft.loot.to = t.value; previewNow(); }
+    else if (t.matches('[data-pk-at]')) draft.pack.at = t.value;
     else if (t.matches('[data-pick]')) {
       const l = c.loot.find((x) => x.id === t.dataset.pick), how = l && t.value !== '' ? lootPlan(S(), c, l).choices?.[Number(t.value)] : null;
       if (how) send({ loot: { set: { [l.id]: how } } });
@@ -371,6 +399,7 @@ export function initConclusion(ctx) {
       if (finishing && Date.now() - finishing.at < SLOW_MS) return;
       finish(c);
     }
+    else if (d.pack !== undefined) pack(c);
     else if (d.cc === 'skip') { error = ''; draft = emptyDraft(); ctx.act({ type: 'conclusion', skip: true }); }
     else if (d.brm !== undefined) send({ bonus: bonusList().filter((_, i) => i !== +d.brm) });
     else if (d.badd !== undefined) { if (onWay('bonus')) return; mark('bonus', c); if (!send({ bonus: [...bonusList(), { amount: cleaned(draft.bonus.amount === '' ? 0 : draft.bonus.amount), reason: draft.bonus.reason }] })) flying.bonus = null; }
@@ -393,7 +422,7 @@ export function initConclusion(ctx) {
     sync,
     // The engine refused an edit: show why, in its words, on the form.
     refused(msg) { flying.loot = flying.bonus = null; const was = finishing; finishing = null; if (wrap.hidden) return; error = was ? `Not finished: what you typed was not added. ${msg}` : msg; redraw(); $('cc-err')?.scrollIntoView({ block: 'nearest' }); },
-    fresh() { upFight = !wrap.hidden && shownForm === false ? shownFight : null; arrived = true; later = doneSolo = offered = finishing = null; error = ''; key = ''; flying.loot = flying.bonus = null; shownFight = null; wrap.hidden = wait.hidden = chip.hidden = true; wrap.textContent = ''; document.body.classList.remove('cc-open'); },
+    fresh() { upFight = !wrap.hidden && shownForm === false ? shownFight : null; arrived = true; later = doneSolo = offered = finishing = made = null; error = ''; key = ''; flying.loot = flying.bonus = null; shownFight = null; wrap.hidden = wait.hidden = chip.hidden = true; wrap.textContent = ''; document.body.classList.remove('cc-open'); },
     // The Log tab's button to bring the last published card back.
     reopenable: (St) => !!St?.conclusion?.published,
   };

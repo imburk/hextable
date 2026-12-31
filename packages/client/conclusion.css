@@ -22,6 +22,12 @@
 .cc-who { display: flex; flex-direction: column; flex: 1; } .cc-who small { color: var(--muted); }
 .cc-share input { flex: 0 0 84px; text-align: right; } .cc-unit { color: var(--muted); }
 .cc-reset { min-height: 44px; font-size: 13px; }
+/* "Make a package of these" (docs/specs/shops.md, P8 part 2). */
+.cc-pack { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
+.cc-pack p { margin: 0; }
+.cc-pack label { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cc-pack input, .cc-pack select { flex: 1 1 180px; min-width: 0; min-height: 44px; }
+.cc-pack button { min-height: 44px; }
 .cc-bonuses li { padding: 6px 0; }
 .cc-ready { color: var(--accent); font-weight: 700; padding: 4px 0 8px; }
 .cc-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
