@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 // The client reads the rules as `./shared/...`, where the build puts them.
 registerHooks({ resolve: (spec, ctx, next) => (spec.startsWith('./shared/') ? next(new URL(`../../rules/src/${spec.slice(9)}`, import.meta.url).href, ctx) : next(spec, ctx)) });
-const { battleChoices, chanceText, keptAt, newRow, tableAction, tableForm, tablesFor } = await import('../atlasedit.js');
+const { battleChoices, chanceText, checksSay, keptAt, newRow, tableAction, tableForm, tablesFor } = await import('../atlasedit.js');
 const { madeKey } = await import('../../rules/src/worldpack.js');
 
 const S = {
@@ -61,4 +61,18 @@ test('the atlas is saved while the page keeps the table\'s homebrew installed', 
   const t = { packs: [{ data }], state: { world: null }, world: null }, over = savedLends(t.packs);
   install(over);
   try { assert.deepEqual(writeWorld(t, {}), { ok: false, problems: ['This table has no world.'] }); } finally { uninstall(over); }
+});
+
+// #2361: the form says what the interval gives on this way, and a new table starts with one that gives a check.
+test('how many checks the way gives, and a new table\'s interval', () => {
+  assert.deepEqual(checksSay(240, 60), { text: 'At the usual pace the way takes 4 hours: 3 checks.', none: false });
+  assert.deepEqual(checksSay(240, 120), { text: 'At the usual pace the way takes 4 hours: 1 check.', none: false });
+  assert.deepEqual(checksSay(240, 240), { text: 'At the usual pace the way takes 4 hours: no check falls on it. Check more often than that.', none: true });
+  assert.equal(checksSay(null, 60), null);
+  assert.equal(checksSay(240, ''), null);
+  const short = tableForm(S.world, { name: 'Lane' }, '', 240);
+  assert.equal(short.every, '120');
+  assert.equal(tableForm(S.world, { name: 'Road' }, '', 960).every, '240');
+  assert.equal(tableForm(S.world, { name: 'Lane' }, '', null).every, '240');
+  assert.equal(tableForm(S.world, { name: 'Lane', encounters: { table: 't', every: 600 } }, 't', 240).every, '600', 'what the route has is kept');
 });

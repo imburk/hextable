@@ -2,6 +2,7 @@
 // A table is kept as the world file has it (a die and rows of ranges); the form has it as rows with a weight, so that nobody types a range.
 import { moduleOfId } from './shared/places.js';
 import { madeKey, WORLD_LIMITS } from './shared/worldpack.js';
+import { timeText } from './travel.js';
 
 // ---------- a pin's battle map ----------
 const words = (key) => String(key).replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
@@ -35,9 +36,18 @@ function rowsOf(t) {
 export const tablesFor = (world, r) => (world?.tables ?? []).filter((t) => moduleOfId(t?.id) === null || moduleOfId(t.id) === moduleOfId(r?.id));
 export const tableOf = (world, id) => (world?.tables ?? []).find((t) => t?.id === id) ?? null;
 // The form of the route `r`: its own table, or `use` (another of the world's); with neither, a new one of two rows, three times in four nothing.
-export function tableForm(world, r, use = r.encounters?.table ?? '') {
+export function tableForm(world, r, use = r.encounters?.table ?? '', minutes = null) {
   const t = tableOf(world, use), e = r.encounters ?? {};
-  return { use: t?.id ?? '', name: t?.name ?? `On ${r.name ?? 'this way'}`.slice(0, WORLD_LIMITS.name), every: String(e.every ?? 240), roll: r.encounters ? e.roll ?? '' : 'engine', rows: t ? rowsOf(t) : [rowForm({ w: 3 }), rowForm()] };
+  // A new interval gives at least one check on this way: every 4 hours, or half the way where it takes no longer than that.
+  const every = e.every ?? (minutes > 0 && minutes <= 240 ? Math.max(1, Math.floor(minutes / 2)) : 240);
+  return { use: t?.id ?? '', name: t?.name ?? `On ${r.name ?? 'this way'}`.slice(0, WORLD_LIMITS.name), every: String(every), roll: r.encounters ? e.roll ?? '' : 'engine', rows: t ? rowsOf(t) : [rowForm({ w: 3 }), rowForm()] };
+}
+// What an interval gives on a way of `minutes`: a check at each whole interval before the arrival, none at the arrival itself (engine/journeys.js). null where the way's time or the interval is not said.
+export function checksSay(minutes, every) {
+  const each = Number(every);
+  if (!(minutes > 0 && Number.isInteger(each) && each >= 1)) return null;
+  const n = Math.ceil(minutes / each) - 1, way = `At the usual pace the way takes ${timeText(minutes)}`;
+  return { text: n ? `${way}: ${n} ${n === 1 ? 'check' : 'checks'}.` : `${way}: no check falls on it. Check more often than that.`, none: !n };
 }
 export const newRow = () => rowForm();
 export const totalOf = (form) => form.rows.reduce((a, r) => a + (Number(r.w) > 0 ? Number(r.w) : 0), 0);

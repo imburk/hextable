@@ -14,12 +14,12 @@ import { arrivalSpots, leftFor, parkedOf, ROAD } from './shared/places.js';
 import { STOCK_MAPS } from './shared/content/maps/index.js';
 import { readMapFile } from './editor.js';
 import { carryPictures, cleanOwnMap, OWN_MAP_BYTES, workshopMap, WORKSHOP_KEY } from './transport.js';
-import { routeMiles } from './shared/travelrules.js';
+import { routeMiles, maxPace, fasterThan } from './shared/travelrules.js';
 import { NAV_SCALES, ROUTE_MODES, TRAVEL_TERRAIN, worldFile, WORLD_LIMITS } from './shared/worldpack.js';
 import { escStrict as esc } from './esc.js';
-import { battleChoices, chanceText, keptAt, newRow, tableAction, tableForm, tableOf, tablesFor } from './atlasedit.js';
+import { battleChoices, chanceText, keptAt, newRow, tableAction, tableForm, tableOf, tablesFor, checksSay } from './atlasedit.js';
 import { addFoe, DRAWN_ROWS, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, terrainWords } from './fighthere.js';
-import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, roadTitle, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, goingIn, watchingText, waysOut, waysTo, wayMinutes, wayName, mapSources, newPlace, pinToPlace, placeAction, placeNameFor } from './travel.js';
+import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, roadTitle, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, goingIn, watchingText, waysOut, waysTo, wayMinutes, wayName, mapSources, newPlace, pinToPlace, placeAction, placeNameFor, rolls } from './travel.js';
 
 const $ = (id) => document.getElementById(id);
 const PACES = ['slow', 'normal', 'fast'];
@@ -302,7 +302,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
         over = whoRow(ids)
           + (split ? '<p class="note">They stand at different pins: choose one group at a time.</p>' : '')
           + (need || minutes !== '' ? `<label class="at-num">How many minutes does it take? <input type="number" inputmode="numeric" min="0" step="1" data-in="minutes" value="${esc(minutes)}"></label>` : '')
-          + btn('jump', 'Go there', { main: !there.length && !acts, off: split || need || !go.length, note: took !== null && took !== undefined ? (took ? timeText(took) : 'no time passes') : known ?? '' });
+          + btn('jump', 'Go there', { main: !there.length && !acts, off: split || need || !go.length, note: (took !== null && took !== undefined ? (took ? timeText(took) : 'no time passes') : known ?? '') + (dm && waysTo(at, view, pin).some((w) => rolls(w.route)) ? ', no encounter checks' : '') });
       } else if (!there.length) out.push('<p class="note">Your character is not on this map.</p>');
       if (kid && (dm || (there.length && alone()))) into = (there.length ? whoRow(there, 'Who goes in') : '') + goButtons('enter', kid.id, 'Go in', { main: !!there.length || !ids.length, off: dm && !!there.length && !goers(there).length });
       else if (kid && there.some((id) => mine(S().entities[id]))) out.push('<p class="note">Going in takes the whole party along: the DM leads that.</p>');
@@ -417,6 +417,12 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       if (el.type === 'checkbox') el.checked = v; else if (el.value !== v) el.value = v;
     }
     if (ed.form.rows) for (const el of card.querySelectorAll('[data-chance]')) el.textContent = chanceText(ed.form, Number(el.dataset.chance));
+    fillChecks();
+  }
+  function fillChecks() {
+    const el = card.querySelector('[data-checks]'); if (!el) return;
+    const says = checksNow();
+    el.textContent = says?.text ?? ''; el.hidden = !says; el.classList.toggle('at-wrong', !!says?.none);
   }
   const pinRaw = (id) => (raw().pins ?? []).find((p) => p.id === id) ?? null;
   const editPin = (id) => { const p = pinOf(id); if (p) tool('pins', { pin: id, form: { name: p.name, to: p.to ?? '', entry: p.entry ?? '', battle: battleChoices(S(), pinRaw(id)).value } }); };
@@ -470,6 +476,13 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   const routeRaw = (id) => at.routes.find((r) => r.id === id)?.raw ?? null;
   const rowField = (i, col, label, type, more = '') => `<label class="at-field"><span>${esc(label)}</span><input type="${type}" data-row="${i}" data-col="${col}" autocomplete="off"${more}></label>`;
   const found = (i) => searchFoes(ed.form.rows[i].q).map((m) => btn('ed-foe', `Add ${m.name}`, { data: { i, monster: m.id } })).join('') || (ed.form.rows[i].q.trim() ? '<p class="note">No monster by that name.</p>' : '');
+  // The minutes of a route at the usual pace: Normal, or the most its terrain allows. null where nothing says.
+  function usualMinutes(id) {
+    const r = at.routes.find((x) => x.id === id); if (!r) return null;
+    const most = maxPace(r.raw.terrain, r.raw.road === true);
+    return wayMinutes(at, { route: r, dir: 'to' }, { pace: fasterThan('normal', most) ? most : 'normal' });
+  }
+  const checksNow = () => (ed.form.roll ? checksSay(usualMinutes(ed.route), ed.form.every) : null);
   function tableCard(card1) {
     const r = routeRaw(ed.route), f = ed.form;
     if (!r) { ed = { tool: 'pins', form: null, was: '', wrong: '', note: '' }; return editCard(); }      // someone took the route away
@@ -482,7 +495,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       ${rowField(i, 'text', 'What you are told', 'text', ` maxlength="${WORLD_LIMITS.text}"`)}
       <label class="check"><input type="checkbox" data-row="${i}" data-col="scene"> Someone to meet: stop and play it</label></fieldset>`).join('');
     return card1(`Encounters: ${r.name ?? 'this way'}`, use + (shared ? `<p class="note">${shared === 1 ? 'Another route rolls' : `${shared} other routes roll`} on this table too: a change is theirs as well.</p>` : '')
-      + nameField('Table name') + `<div class="at-two">${field('every', 'Check every (minutes)', '<input type="number" inputmode="numeric" min="1" step="1">')}${choose('roll', 'Who rolls', [['engine', 'The game, you are told'], ['open', 'The game, in the open'], ['dm', 'You'], ['', 'No checks']])}</div>`
+      + nameField('Table name') + `<div class="at-two">${field('every', 'Check every (minutes)', '<input type="number" inputmode="numeric" min="1" step="1">')}${choose('roll', 'Who rolls', [['engine', 'The game, you are told'], ['open', 'The game, in the open'], ['dm', 'You'], ['', 'No checks']])}</div><p class="note" data-checks role="status"></p>`
       + rows + `<div class="at-acts">${btn('ed-row', 'Add a row')}</div>`, btn('ed-tabled', 'Save the table', { main: true }) + (r.encounters ? btn('ed-untable', 'Remove from route') : ''));
   }
   // A distance or time as the form has it: { miles: 12 }, {} when the box is empty, null when it is no number.
@@ -521,13 +534,13 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       if (!Object.keys(more).length) return tool('pins');
       change({ op: 'route', do: 'change', route: ed.route, ...more }, () => tool('pins'));
     },
-    'ed-table': () => { if (unsaved()) { ed.wrong = 'Save this route first, or tap Back.'; return draw(); } const id = ed.route; tool('table', { route: id, form: tableForm(S().world, routeRaw(id)) }); },
+    'ed-table': () => { if (unsaved()) { ed.wrong = 'Save this route first, or tap Back.'; return draw(); } const id = ed.route; tool('table', { route: id, form: tableForm(S().world, routeRaw(id), undefined, usualMinutes(id)) }); },
     'ed-row': () => { ed.form.rows.push(newRow()); draw(); },
     'ed-unrow': (d) => { ed.form.rows.splice(Number(d.i), 1); drawn = ''; draw(); },
     'ed-foe': (d) => { const row = ed.form.rows[d.i]; row.foes = addFoe(row.foes, d.monster); row.q = ''; draw(); },
     'ed-more': (d) => { const row = ed.form.rows[d.i]; row.foes = stepFoe(row.foes, Number(d.key), 1); draw(); },
     'ed-less': (d) => { const row = ed.form.rows[d.i]; row.foes = stepFoe(row.foes, Number(d.key), -1); draw(); },
-    'ed-tabled': () => { const a = tableAction(ed.form, S().world, ed.route); if (a.wrong) { ed.wrong = a.wrong; card.scrollTop = 0; return draw(); } if (!change(a, () => tool('pins', { note: 'The encounter table is saved.' }))) card.scrollTop = 0; },
+    'ed-tabled': () => { const a = tableAction(ed.form, S().world, ed.route); if (a.wrong) { ed.wrong = a.wrong; card.scrollTop = 0; return draw(); } const none = a.roll && checksSay(usualMinutes(ed.route), a.every)?.none; if (!change(a, () => tool('pins', { note: `The encounter table is saved.${none ? ' No check falls on this way at the usual pace.' : ''}` }))) card.scrollTop = 0; },
     'ed-untable': (d, b) => sure(b, 'Tap again to take it off', () => change({ op: 'table', do: 'remove', route: ed.route }, () => tool('pins'))),
     'ed-unroute': (d, b) => sure(b, 'Tap again to remove it', () => change({ op: 'route', do: 'remove', route: ed.route }, () => tool('pins'))),
     'ed-scale': () => { const far = measure(); if (!far || ed.form.far === '') { ed.wrong = 'Give the distance as a number above 0.'; return draw(); } change({ op: 'scale', node: view, ...far, points: ed.pts }, () => tool('pins')); },
@@ -633,9 +646,10 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   card.addEventListener('input', (ev) => {
     const k = ev.target.dataset?.ed; if (!k || !ed?.form) return;
     ed.form[k] = ev.target.value;
+    fillChecks();
     if (k === 'to') { ed.form.entry = ''; autoName(); draw(); }
     // Another table taken for the route: its own name and rows.
-    if (k === 'use') { const f = tableForm(S().world, routeRaw(ed.route), ev.target.value); Object.assign(ed.form, { name: f.name, rows: f.rows }); draw(); }
+    if (k === 'use') { const f = tableForm(S().world, routeRaw(ed.route), ev.target.value, usualMinutes(ed.route)); Object.assign(ed.form, { name: f.name, rows: f.rows }); draw(); }
   });
   // A row of a table: what is typed is kept, and only the chances and the monsters found are written again, so that the box keeps the keyboard.
   card.addEventListener('input', (ev) => {

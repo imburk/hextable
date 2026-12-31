@@ -228,8 +228,10 @@ export function waysOut(at) {
   }
   return out;
 }
-// A way between two pins of one map that takes a day of travel or less is no journey but a step from pin to pin (`jump`, Decision 6).
-const short = (at, w) => w.start.node === w.end.node && (wayMinutes(at, w) ?? Infinity) <= DAY_MINUTES;
+// A route that rolls on an encounter table: it has a table, and its `roll` is not "No checks".
+export const rolls = (route) => !!route.raw.encounters?.roll;
+// A way between two pins of one map that takes a day of travel or less is no journey but a step from pin to pin (`jump`, Decision 6). A step rolls no table, so a way with one is a journey however short (#2361).
+const short = (at, w) => !rolls(w.route) && w.start.node === w.end.node && (wayMinutes(at, w) ?? Infinity) <= DAY_MINUTES;
 // Those that lead to (or below) pin `pin` of map `mapId`.
 export const waysTo = (at, mapId, pin) => journeysOut(at).filter((w) => endPin(at, mapId, w.end)?.id === pin.id && (w.end.node !== at.here || w.end.pin === pin.id));
 // No way is offered to the spot where they all stand.
