@@ -858,3 +858,13 @@ body #lead-asks .la-note { margin: 0 0 6px; font-size: .875em; }
 
 /* #2352: in the Explore row the Follow and Lead tiles are never narrower than their longest word ('Following' was cut off on a computer). The id outranks actionpanel.css, which is loaded later. */
 #ap-body .ap-verbs { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(min-content, 1fr) minmax(min-content, 1fr); }
+
+/* #2381: the declared table rules, and what a hero carries on their sheet */
+#dm-declared h4 { margin: 14px 0 6px; }
+#dm-declared .assign { margin-bottom: 0; }
+#dm-declared select { width: 100%; min-height: 44px; }
+#sheet-carry-top { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 44px; padding: 8px 10px; text-align: left; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+#sheet-carry-top .slow { font-weight: 700; color: var(--accent); }
+#sheet-carry-top .more { font-size: 12px; color: var(--muted); }
+#sheet-carry-list ul { margin: 6px 0; padding-left: 18px; }
+#sheet-carry-list li, #sheet-carry-list p { overflow-wrap: anywhere; }
