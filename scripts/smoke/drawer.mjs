@@ -565,7 +565,7 @@ async function drawerPass(browser, url, label, opts) {
         // one step down: Turns goes under Dice, in the list too, and it is stored; the focus stays on the arrow
         await page.click('#arrange .arr-row[data-key="turns"] [data-move="1"]');
         if ((await rows()).join() !== 'chars,dice,turns,log,settings,dm') throw new Error(`after a step down: ${await rows()}`);
-        if ((await strip()).filter((k) => k !== 'c').join() !== 'dice,turns,log,settings,dm') throw new Error(`the list after a step: ${await strip()}`);
+        if ((await strip()).filter((k) => k !== 'c').join() !== 'dm,dice,turns,log,settings') throw new Error(`the list after a step: ${await strip()}`);
         if ((await stored('hextable.menuOrder')).join() !== 'chars,dice,turns,log,settings,dm') throw new Error('the order was not stored');
         if (!(await page.evaluate(() => document.activeElement?.matches('.arr-row[data-key="turns"] [data-move="1"]')))) throw new Error('the focus left the arrow');
         // the ends of a group: the last of Play cannot go down into This game, nor Setup up into Play
@@ -576,7 +576,7 @@ async function drawerPass(browser, url, label, opts) {
           const fire = (t, y) => h.dispatchEvent(new PointerEvent(t, { pointerId: 5, clientX: x, clientY: y, bubbles: true, isPrimary: true }));
           fire('pointerdown', y0); for (let i = 1; i <= 6; i++) { fire('pointermove', y0 + (y1 - y0) * i / 6); await new Promise((ok) => setTimeout(ok, 20)); } fire('pointerup', y1); }, [g.l + g.w / 2, g.t + g.h / 2, top.t + 4]);
         if ((await rows()).join() !== 'log,chars,dice,turns,settings,dm') throw new Error(`after the drag: ${await rows()}`);
-        if ((await strip())[0] !== 'log' || (await stored('hextable.menuOrder'))[0] !== 'log') throw new Error(`the drag did not reach the list or the store: ${await strip()}`);
+        if ((await strip()).filter((k) => k !== 'dm')[0] !== 'log' || (await stored('hextable.menuOrder'))[0] !== 'log') throw new Error(`the drag did not reach the list or the store: ${await strip()}`);
         // the eye: Dice leaves the list and has a row of Arrange still; DM tools is never taken from the list (the DM must not lose the way to the tools)
         await page.click('#arrange .arr-row[data-key="dice"] [data-eye]'); await page.click('#arrange .arr-row[data-key="dm"] [data-eye]');
         if ((await stored('hextable.menuHidden')).join() !== 'dice,dm') throw new Error('what is hidden was not stored');
@@ -584,7 +584,7 @@ async function drawerPass(browser, url, label, opts) {
         if ((await page.getAttribute('#arrange .arr-row[data-key="dice"] [data-eye]', 'aria-pressed')) !== 'true') throw new Error('the eye does not say Dice is hidden');
         await closeMenu(page); await openArc(page);
         const list = await strip();
-        if (list.includes('dice') || list[0] !== 'log' || !list.includes('settings') || !list.includes('c')) throw new Error(`the list: ${list}`);
+        if (list.includes('dice') || list[0] !== 'dm' || list[1] !== 'log' || !list.includes('settings') || !list.includes('c')) throw new Error(`the list: ${list}`);
         if (await shown(page, '#tab-dice')) throw new Error('Dice is hidden in Arrange and its row is on the screen');
         await openMenu(page, 'settings/menu'); await page.click('#set-arrange'); await wait(page, () => document.getElementById('drawer').dataset.path === 'settings/arrange');
         // back goes to Setup as it was, the focus on the way in
@@ -593,7 +593,7 @@ async function drawerPass(browser, url, label, opts) {
         // Reset order puts everything back and shows everything
         await page.click('#set-arrange'); await page.click('#arr-reset');
         if ((await rows()).join() !== 'chars,turns,dice,log,settings,dm' || (await stored('hextable.menuHidden')).length) throw new Error(`after Reset order: ${await rows()}`);
-        if ((await strip()).filter((k) => k !== 'c').join() !== 'turns,dice,log,settings,dm') throw new Error(`the list after Reset order: ${await strip()}`);
+        if ((await strip()).filter((k) => k !== 'c').join() !== 'dm,turns,dice,log,settings') throw new Error(`the list after Reset order: ${await strip()}`);
         await closeMenu(page);
       });
       if (!phone) await run.do('the menu is a dialog that slides over the map, which does not move; a press on the map closes it', async () => {
@@ -680,7 +680,7 @@ async function drawerPass(browser, url, label, opts) {
         if (order !== 'turns,chars,dice,log,dm,settings') throw new Error(`after a reload the order is ${order}`);
         await page.click('#menu-open'); await waitShown(page, '#menu-root');
         const arc = await page.$$eval('#menu-root .pr, #menu-root .menu-row', (x) => x.filter((b) => !b.hidden && b.getClientRects().length).sort((p, q) => p.getBoundingClientRect().top - q.getBoundingClientRect().top).map((b) => (b.dataset.id ? 'c' : b.dataset.go ?? b.id)).filter((k) => !['about', 'tab-help'].includes(k)));
-        if (arc[0] !== 'turns' || arc[1] !== 'c' || arc.at(-1) !== 'settings') throw new Error(`the list after a reload: ${arc}`);
+        if (arc[0] !== 'dm' || arc[1] !== 'turns' || arc[2] !== 'c' || arc.at(-1) !== 'settings') throw new Error(`the list after a reload: ${arc}`);
         await page.keyboard.press('Escape');
         await page.evaluate(() => { localStorage.removeItem('hextable.menuOrder'); localStorage.removeItem('hextable.menuHidden'); });
       });
