@@ -151,13 +151,13 @@ test("Revivify: the diamond is found, taken once, and the DM is not told to take
 });
 
 test("the revival spells leave their diamond to the table rule: no card text or note tells the DM to take one, and no reading speaks of old saves (#2388)", () => {
-  for (const id of ["revivify", "raise-dead", "resurrection"]) {
+  for (const id of ["revivify", "raise-dead", "resurrection", "true-resurrection"]) {
     const sp = CONTENT.spells[id], reading = readEntry("spell", sp);
     assert.equal(sp.tier, "assist");
     assert.match(sp.text, /DM/);
-    assert.doesNotMatch([sp.text, ...sp.effects.map((x) => x.manual ?? ""), ...reading.lines.filter((l) => !l.startsWith("Material component:")), ...reading.doesNot].join("\n"), /diamond|saved|did not keep/i, id);
+    assert.doesNotMatch([sp.text, ...sp.effects.map((x) => x.manual ?? ""), ...reading.lines.filter((l) => !l.startsWith("Material component:") && !l.startsWith("Several of Diamond")), ...reading.doesNot].join("\n"), /diamond|saved|did not keep/i, id);
   }
-  for (const [spell, gp] of [["raise-dead", 500], ["resurrection", 1000]]) {
+  for (const [spell, gp] of [["raise-dead", 500], ["resurrection", 1000], ["true-resurrection", 25000]]) {
     const s = game({ cls: "cleric", spells: [spell], gear: [`Diamond (${gp} GP)`] });
     dead(s, "fighter");
     const ev = ok(cast(s, spell, { target: "fighter" })).events;
