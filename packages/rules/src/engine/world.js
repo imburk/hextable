@@ -5,7 +5,7 @@ import { HEX, gridOf, col, key, parse, pathTo, reachable, boxMiddle, boxOf, squa
 import { d20Faces, DiceError, die } from '../rng.js';
 import { CONTENT, SPELLS, TILES } from '../content/index.js';
 import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, WORK } from '../effects.js';
-import { apart, apartAt, columnCache, concealed, floorBetween, footprint, FT, gap, ground, groundIn, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
+import { apart, apartAt, columnCache, concealed, deckCells, floorBetween, footprint, FT, gap, ground, groundIn, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
 import { knownAs, memoryOf, objectKnown, sentName, levelOfSide, partyView, regionsInSight, rememberedAs, seenName, sightRule, tileSent, unknown, withPartyView, zoneSent } from '../vision.js';
@@ -1278,6 +1278,58 @@ export function litFollow(s, ev) {
     // `emanates` (Darkness and Daylight cast on an object): the area is laid out again round where the object is now. A light's own sphere (Light) keeps its one cell.
     fx.terrain.hexes = lit.emanates ? areaHexes(s, objectActor(s, o.id), { area: lit.area, range: 1 }, fx.terrain.origin).map(col) : [col(o.at)];
   }
+}
+// ---------- vehicles that carry creatures (docs/specs/travel.md, Decision 8, stage W11) ----------
+// Who stands on a carrier's deck: every creature whose whole body is on the deck's cells at the deck's height (a corpse too;
+// not one in the air over it, and not a thing such as a Mage Hand).
+const deckOf = (map, o) => (objectDef(o)?.carries ? deckCells(map, o, objectDef(o).deck) : []);
+export function aboard(s, o) {
+  const G = gridOf(s.map), deck = new Set(deckOf(s.map, o).map(col)), z = objectZ(s, o);
+  return Object.values(s.entities).filter((e) => e.pos && !e.vanished && !e.melded && !e.bond?.thing && Math.abs((e.pos.z ?? 0) - z) <= STEP_FREE &&
+    footprint(e, e.pos, G).every((f) => deck.has(col(f))));
+}
+// Drive a carrier so that its own cell is `to`: its deck and everyone on it move by the same step (a rider on a mount moving
+// together, companions.md Decision 8, with an object as the carrier). Only the DM drives, so a refusal may name anything.
+// Returns why it cannot, or null when done; a refused move changes nothing. The destination alone is judged, not the way there.
+export function driveObject(s, o, to, ev) {
+  const G = gridOf(s.map), B = barriers(s.map), level = s.map.levels.find((l) => l.id === o.level), floats = !!objectDef(o).floats;
+  const dq = to.q - o.at.q, dr = to.r - o.at.r, moved = (h) => ({ q: h.q + dq, r: h.r + dr });
+  if (!dq && !dr) return 'It is already there.';
+  const riders = aboard(s, o), z = objectZ(s, o), cells = deckOf(s.map, o).map(moved), keys = new Set(cells.map(col));
+  if (cells.some((h) => !level.tiles[col(h)])) return 'Part of the deck would be off the map.';
+  const nz = level.z + (level.tiles[col(to)].h ?? 0);
+  for (const h of cells) {
+    const t = level.tiles[col(h)];
+    if (floats ? t.t !== 'water' : t.t === 'water' || TILES[t.t].cost === Infinity) return floats ? 'It floats: the whole deck has to be on water.' : 'Part of the deck would be on ground it cannot cross.';
+    if (Math.abs(level.z + (t.h ?? 0) - nz) > STEP_FREE) return 'The ground there is not level enough for the deck.';
+    if (cells.some((n) => G.dist(h, n) === 1 && B.blocked(o.level, h, n, 'move'))) return 'A wall runs through where the deck would be.';
+  }
+  for (const x of s.map.objects) {
+    if (x === o || x.level !== o.level || objectSegment(x, G)) continue;
+    const there = objectDef(x).carries ? deckOf(s.map, x) : objectBlocks(x, 'move') ? objectHexes(x, G) : [];
+    if (there.some((h) => keys.has(col(h)))) return `${objectName(x)} is in the way.`;
+  }
+  const inWay = living(s).find((c) => !riders.includes(c) && Math.abs((c.pos.z ?? 0) - nz) < FT && footprint(c, c.pos, G).some((f) => keys.has(col(f))));
+  if (inWay) return `${inWay.name} is in the way.`;
+  const spots = riders.map((e) => [e, { ...moved(e.pos), z: (e.pos.z ?? 0) - z + nz }]);
+  const out = spots.find(([e, p]) => !e.dead && inFight(s, e.id) && !footprint(e, p, G).every((f) => s.encounter.arena[col(f)]));
+  if (out) return `${out[0].name} is in the fight, and would be carried out of the arena.`;
+  const from = { q: o.at.q, r: o.at.r };
+  o.at = { q: to.q, r: to.r };
+  ev.push({ type: 'object', object: o.id, name: objectName(o), state: o.state, stateName: objectDef(o).states[o.state].name, verb: 'moved', driven: true, from, to: { q: to.q, r: to.r } });
+  for (const [e, p] of spots) {
+    e.pos = p;
+    ev.push({ type: 'placed', id: e.id, to: { ...p } });
+  }
+  for (const p of s.map.objects) {
+    const def = objectDef(p);
+    if (p !== o && p.level === o.level && def?.triggers?.some((x) => x.on === 'enter' && x.from.includes(p.state)) && Math.abs(objectZ(s, p) - nz) <= STEP_MAX && objectHexes(p, G).some((h) => keys.has(col(h))))
+      ev.push({ type: 'manual', actor: null, name: objectName(o), partial: true, text: `${objectName(o)} was driven over ${objectName(p)}. Whether it goes off is the DM's call.` });
+  }
+  litFollow(s, ev);
+  lookAround(s, ev, riders);
+  for (const e of riders) if (!e.dead && !inFight(s, e.id) && s.encounter?.arena[col(e.pos)]) joinEncounter(s, e, ev);
+  return null;
 }
 // A stand-in for a thing on the map when one of its effects needs a source: where it is, what it is called.
 export function objectActor(s, id) {

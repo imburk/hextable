@@ -24,7 +24,7 @@ import { SQUARE_COVERS } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
 import { conditionDef, immuneTo } from '../modifiers.js';
 import { able, ARENA_RADIUS, control, controllerOf, current, DICE_KINDS, ent, fail, inFight, living, need, outsideRule, ownerOf, payAction, pocketOf, RuleError, spot, up } from './shared.js';
-import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, fitsOn, joinEncounter, lookAround, objectName, objectOf, leaveApart, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
+import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, driveObject, fitsOn, joinEncounter, lookAround, objectName, objectOf, leaveApart, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
 import { condition, GRANTS, grantOf, heal, letGo, resistFailure, savingThrow } from './rolls.js';
 import { ABILITIES, DAMAGE_TYPES } from '../content/schema.js';
 import { roll } from '../rng.js';
@@ -376,6 +376,15 @@ export const handlers = {
     setObject(s, o, a.state, ev);
     // Silencing a glyph (the DM's one tool for it) ends the spell that holds it.
     if (a.state === 'spent' && isGlyph(o)) { const fx = glyphFx(s, o); if (fx) endEffect(s, ev, fx, 'the DM spent the glyph'); }
+  },
+  // Move a vehicle and everyone on its deck (travel.md, Decision 8). No action cost, no collision damage. { type: 'drive', object, to: { q, r } }
+  drive(s, a, ctx, ev) {
+    ctx.role === 'dm' || fail('Only the DM can move a vehicle.');
+    const o = objectOf(s, a.object);
+    objectDef(o).carries || fail(`The ${objectName(o).toLowerCase()} carries nobody.`);
+    spot(a.to, 'where to move it');
+    const why = driveObject(s, o, a.to, ev);
+    why === null || fail(why);
   },
   // Change the map in play: tiles, levels, walls, objects. { type: 'mapEdit', ops: [{ op, ... }] }
   // The changes are made to a copy and the copy is checked whole, so a bad edit changes nothing.
