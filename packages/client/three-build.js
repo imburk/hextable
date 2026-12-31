@@ -3,7 +3,7 @@
 // BufferGeometry per kind. The geometry comes from floors.js. This is the only place the table's picture is built (the hand-written
 // renderer that once had its own copy was removed by R14 step 2, #355).
 import { HEX, gridOf, col as cellCol, key as cellKey, parse as cellParse } from './shared/grid.js';
-import { allTiles, footprint, ground, landing, regionAt, shown, surfaces, under } from './shared/space.js';
+import { allTiles, deckCells, footprint, ground, landing, regionAt, shown, surfaces, under } from './shared/space.js';
 import { objectBlocks, objectDef, objectSegment } from './shared/walls.js';
 import { ambientAt, inView } from './shared/sight.js';
 import { buildFloors, caveLevels, caveOf, cellParts, cutaway, cutRuns, hexAt, insideOf, ownCut, CUT_ABOVE } from './floors.js';
@@ -1160,6 +1160,10 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
       if (o.def === 'portal' || o.def === 'teleportation-circle') {       // #967: a portal is a bright ring with a dark middle and a dot (a swirl: open ground that leads away); a permanent circle is the same in gold and fainter
         const gate = o.def === 'portal', a = unseen ? 0.35 : gate ? 0.8 : 0.5, c = gate ? [0.25, 0.85, 0.95] : [0.85, 0.7, 0.3];
         b.flatHex(w.x, w.z, y, 0.34, 0.5, [...c, a]); b.flatHex(w.x, w.z, y + 0.004, 0, 0.3, [0.05, 0.08, 0.2, gate ? 0.85 : 0.35]); b.flatHex(w.x, w.z, y + 0.008, 0, 0.1, [...c, a]);
+        continue;
+      }
+      if (objectDef(o)?.carries) {       // a vehicle (travel.md, Decision 8): the planks of its deck, a rim round each cell
+        for (const h of deckCells(map, o, objectDef(o).deck)) { const p = G.toWorld(h); b.flatHex(p.x, p.z, y, 0, 0.86, [0.45, 0.3, 0.16, 0.9]); b.flatHex(p.x, p.z, y + 0.004, 0.72, 0.86, [0.24, 0.15, 0.08, 1]); }
         continue;
       }
       if (showsGold(o)) goldAt(b, w.x + 0.2, w.z + 0.16, y);       // beside the chest's post

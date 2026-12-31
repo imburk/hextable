@@ -19,7 +19,7 @@ const run = (grid, dead) => twin({
     w.putIn();
   },
   steps: [
-    { by: "dm", act: { type: "drive", object: "v", to: { q: -3, r: 1 } } },
+    { by: "dm", act: { type: "setObject", object: "v", to: { q: -3, r: 1 } } },
     (w) => {
       assert.deepEqual(w.state.entities.fighter.pos, { q: -3, r: 1, z: 0 }, "the hero went along");
       const g = w.state.entities[w.foe.id];

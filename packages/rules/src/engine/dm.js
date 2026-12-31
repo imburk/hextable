@@ -368,23 +368,23 @@ export const handlers = {
     }
   },
   // Put an object into one of its states. { type: 'setObject', object, state }
+  // Or move a vehicle and everyone on its deck (travel.md, Decision 8): no action cost, no collision damage. { type: 'setObject', object, to: { q, r } }
   setObject(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can set objects.');
     const o = objectOf(s, a.object);
+    if (a.to !== undefined) {
+      objectDef(o).carries || fail(`The ${objectName(o).toLowerCase()} carries nobody.`);
+      a.state === undefined || fail('Set a state or move it, not both at once.');
+      spot(a.to, 'where to move it');
+      const why = driveObject(s, o, a.to, ev);
+      why === null || fail(why);
+      return;
+    }
     Object.hasOwn(objectDef(o).states, a.state) || fail(`The ${objectName(o).toLowerCase()} has no such state.`);
     o.state !== a.state || fail(`The ${objectName(o).toLowerCase()} is already ${objectDef(o).states[a.state].name}.`);
     setObject(s, o, a.state, ev);
     // Silencing a glyph (the DM's one tool for it) ends the spell that holds it.
     if (a.state === 'spent' && isGlyph(o)) { const fx = glyphFx(s, o); if (fx) endEffect(s, ev, fx, 'the DM spent the glyph'); }
-  },
-  // Move a vehicle and everyone on its deck (travel.md, Decision 8). No action cost, no collision damage. { type: 'drive', object, to: { q, r } }
-  drive(s, a, ctx, ev) {
-    ctx.role === 'dm' || fail('Only the DM can move a vehicle.');
-    const o = objectOf(s, a.object);
-    objectDef(o).carries || fail(`The ${objectName(o).toLowerCase()} carries nobody.`);
-    spot(a.to, 'where to move it');
-    const why = driveObject(s, o, a.to, ev);
-    why === null || fail(why);
   },
   // Change the map in play: tiles, levels, walls, objects. { type: 'mapEdit', ops: [{ op, ... }] }
   // The changes are made to a copy and the copy is checked whole, so a bad edit changes nothing.
