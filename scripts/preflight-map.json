@@ -2603,5 +2603,16 @@
     ],
     "smoke": [],
     "why": "#2376: the tool server answers with hb.mjs's own functions; hb-mcp.test.js holds each tool to what the command line prints"
+  },
+  {
+    "when": [
+      "packages/rules/src/content/schema.js",
+      "packages/rules/src/content/srd52/classes/cleric.js"
+    ],
+    "tests": [
+      "packages/rules/test/freecast-keys.test.js"
+    ],
+    "smoke": [],
+    "why": "#2380: freecast-keys.test.js pins which keys a freeCast takes; a change to them passed preflight and failed in CI (31 Dec)"
   }
 ]
