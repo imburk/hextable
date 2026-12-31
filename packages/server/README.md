@@ -92,7 +92,12 @@ Pages), `/api/ping` fails and the game runs solo in the browser instead.
 
 ## Character histories (#2234)
 
-What a table records of its characters (`docs/specs/portable-characters.md`, Decisions 3 and 4). No screen shows it yet and no message carries it.
+What a table records of its characters (`docs/specs/portable-characters.md`, Decisions 3 and 4). The record itself is sent to nobody.
+
+- **Servers trusted by the operator.** `DATA_DIR/TRUSTED_KEYS` lists other servers' key ids, trusted at every table: one `<key id> <name>` a line (the id is the
+  16 hex digits a server prints at start-up; the name is optional, 40 letters at most, and yours: a character file names no server), `#` starts a comment line.
+  Key ids and names only, at most 200 keys and 64 KB. It is read at start-up, so restart after a change. A file with any other line, or that cannot be read, is
+  ignored whole and one line is logged. Trust makes a history read *signed by a server you trust*, never *official*.
 
 - **The server's key.** At first start the server makes an Ed25519 key pair and writes it to `DATA_DIR/server-key.json`, readable by its owner only (a file
   others could read is closed to them at start, or not used). The start-up line prints the key id (`server key 0123456789abcdef`): if it changes, older histories
@@ -274,7 +279,12 @@ member in and gives them the character. `choices`, `coins` (copper) and `hold` a
 is sent `status` `accepted`, `changed` or `refused` (where the table's own subclass or species took a stand-in's place, that row of their report now says so), with `note` (80 letters) and, when something of their file was not brought in,
 `parked: [{kind,name} | {kind:"coins",coins}]`. An owner who is away is sent the answer when they next sit down.
 Every `offerResult` to its owner carries `name`, the name in the offer it answers. An offer whose owner gets a hero another way (a claim, the DM's gift, an undo)
-is let go: `status: "dropped"`, and its place is free. A player with an older engine `offer` (a saved game) has it declined by the server when this offer is kept;
+is let go: `status: "dropped"`, and its place is free.
+**Trust and copies** (P10). A summary also carries `continued: true` when this server signed this character further than the file goes, or along another way
+("continued here by another copy"), and `signers: [{key, table, operator?, name?}]`, the other servers that signed it. The DM sends
+`{t:"offerResult",userId,file,trust:{key,on}}` to trust one of them for this table, or to stop: the list is `trusted` in the table's save, beside the game,
+the offers are judged again and only the DM is told. Neither is ever sent to a player, and what a player is sent, and the `joined` entry of the history, read the
+same whether a server is trusted or not. A player with an older engine `offer` (a saved game) has it declined by the server when this offer is kept;
 nobody is sent that `declined`, live or in `history`. No other player is sent anything of an offer.
 **Allow** (B8): with `ok:true`, the allowed rows' pieces are judged again from the offered file and added to the table's guest store before the character is
 admitted; a refusal takes them out again. A piece that needs one not allowed is not let in.

@@ -30,10 +30,17 @@ export function offerMeter(o) {
   if (!m?.born) return null;
   return meterApart({ cid: 'x'.repeat(22), born: m.born, sheet: o.sheet, blocks: [], keys: {} });
 }
+// Said of an offer whose history this server took further in another copy (`offer.continued`). No accusation: a copy is allowed.
+export const CONTINUED = 'Continued here by another copy.';
+// A server that signed the offered history, as the DM is told of it (`offer.signers`): the key id, and the operator's name for it when there is one.
+export const signerWords = (s) => (s.operator
+  ? `Server ${s.key}${s.name ? ` (${s.name})` : ''} is trusted at every table by this server's operator list.`
+  : `Trust this server for this table: ${s.key}`);
 // The pending line: "Kerrin, level 12 Wizard, signed by an unknown server, 3 differences, customs: coins and magic items". Customs only when the file is highlighted.
 export function offerLine(o) {
   const history = verdictWords(o.verdict).replace(/\.$/, '');
   const parts = [offerWho(o), history.charAt(0).toLowerCase() + history.slice(1), `${o.differences} difference${o.differences === 1 ? '' : 's'}`];
+  if (o.continued) parts.push(CONTINUED.toLowerCase().replace(/\.$/, ''));
   if (o.customs?.length) parts.push(`customs: ${o.customs.map((c) => c.toLowerCase()).join(' and ')}`);
   return parts.join(', ');
 }
@@ -279,6 +286,9 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     card(review).replaceChildren(...[
       el('div', { class: 'rc-head' }, el('h2', { text: offerWho(o) }), el('button', { type: 'button', class: 'quiet', id: 'rc-close', text: 'Close', onclick: () => { review.hidden = true; open = null; } })),
       el('p', { class: 'note', id: 'rc-from', text: `Offered by ${o.player}. ${verdictWords(o.verdict)}` }),
+      o.continued ? el('p', { class: 'note', id: 'rc-continued', text: CONTINUED }) : null,
+      o.signers?.length ? el('div', { id: 'rc-trust' }, ...o.signers.map((g) => (g.operator ? el('p', { class: 'note', text: signerWords(g) })
+        : el('label', { class: 'rc-tick' }, el('input', { type: 'checkbox', 'data-key': g.key, checked: g.table, onchange: (ev) => { error = ''; ev.target.disabled = true; answer({ userId: o.userId, file: o.file, trust: { key: g.key, on: ev.target.checked } }); } }), el('span', { text: signerWords(g) }))))) : null,
       el('p', { class: 'note', id: 'rc-rested', text: RESTED }),
       o.same?.length ? el('div', { id: 'rc-same', class: 'rc-warn' }, ...sameWords(o).map((t) => el('p', { text: t }))) : null,
       why,
