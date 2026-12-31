@@ -2902,7 +2902,8 @@ function lintGrants(g, cls, say, owner = null) {
     // Or (docs/specs/prompts.md, stage P5) `{ on: 'rolled', of, when, within, sees?, dice, cost?, free? }`: a creature within `within` feet makes one of the rolls `of` lists
     // (`when: 'success'`: an attack roll that hits, a check or save that succeeds, any damage roll; `'either'`: pass or fail), and the dice are taken off it (or, with
     // `when: 'either'`, added or taken off, as its holder chooses). `sees`: only a creature the holder can see. `dice`: dice, or `{ die: <feature id> }` for the die that
-    // feature's action hands out (Bardic Inspiration's, which grows with the class). `cost`: the feature a use is spent of. `free`: it takes no Reaction (Boon of Fate).
+    // feature's action hands out (Bardic Inspiration's, which grows with the class). `cost`: the feature a use is spent of. `free`: it takes no Reaction. `once`: once until
+    // its holder rolls Initiative or finishes a Short or Long Rest (Boon of Fate; derive.js gives the feature that one use).
     } else if (r?.on === 'rolled') {
       for (const m of rolledReactionProblems(r)) say(m);
     } else if (r?.on === 'damaged' && (r.cut !== undefined || r.effects !== undefined)) {
@@ -3279,7 +3280,8 @@ const validFreeCast = (x) => freeCastProblems(x).length === 0;
 // A reaction to another creature's roll (docs/specs/prompts.md, stage P5): what is wrong with it, as sentences. Used for a pack's feature and for a feature on a sheet.
 function rolledReactionProblems(r) {
   const out = [], say = (m) => out.push(m);
-  if (!Object.keys(r).every((k) => ['on', 'of', 'when', 'within', 'sees', 'dice', 'cost', 'free'].includes(k))) say('a rolled reaction is { on, of, when, within, sees?, dice, cost?, free? }');
+  if (!Object.keys(r).every((k) => ['on', 'of', 'when', 'within', 'sees', 'dice', 'cost', 'free', 'once'].includes(k))) say('a rolled reaction is { on, of, when, within, sees?, dice, cost?, free?, once? }');
+  if (r.once !== undefined && (r.once !== true || r.cost !== undefined)) say('reaction.once is true or left out, and takes no `cost`: it is once until its holder rolls Initiative or finishes a Short or Long Rest');
   if (!(allOf(ROLLED_KINDS)(r.of) && r.of.length && new Set(r.of).size === r.of.length)) say(`reaction.of lists the rolls it answers: ${ROLLED_KINDS.join(', ')}`);
   if (!ROLLED_WHEN.includes(r.when)) say(`reaction.when is one of ${ROLLED_WHEN.join(', ')}`);
   if (r.when === 'either' && Array.isArray(r.of) && r.of.includes('damage')) say('a rolled reaction with `when: "either"` answers D20 Tests, not damage rolls');

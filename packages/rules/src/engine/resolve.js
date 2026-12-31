@@ -22,7 +22,7 @@ import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from 
 import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction, hitMoment, previewable, strikeAlone } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, asideHero, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, notAsked, Pause, riderOf, rollDice, rolledOf, rollFor, RuleError, RUN, setAside as absentFor, spellStats, steering, tagged, tellDM, together, up } from './shared.js';
 import { bottomHolds, STRANDED, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, pushStopped, pullFeet, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
-import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp, restedBySpell } from './rolls.js';
+import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp, restedBySpell, reactToRolled } from './rolls.js';
 import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, dropHeld, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
 import { armed, baked, isWeapon, weaponKey } from '../imbue.js';
@@ -1559,9 +1559,9 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   // A die that may turn a miss into a hit (Bardic Inspiration, Peerless Skill); never a natural 1.
   const lift = !hit && !miss && nat !== 1 ? aimed(t, () => false, () => rescue(s, e, 'attack.roll', ac - (nat + bonus), ev, undefined, { rolled: nat, total: nat + bonus }), atk.name) : null;      // (the roll's own numbers, for the question a die set to `ask` puts: docs/specs/prompts.md, stage P1)
   if (lift?.success) hit = true;
-  // Another creature's answer to this roll (docs/specs/prompts.md, stage P5: Cutting Words): asked after the roller's own choices and before the target reacts to a hit. What is
-  // taken off goes into every total below, so the hit is worked out again before any damage. A Critical Hit hits whatever is taken off, so nobody is asked about one.
-  const less = hit && !critRoll && !e.object && !t.object ? reactToRolled(s, e, { roll: 'attack', target: t, total: nat + bonus + (lift?.add ?? 0), ac, name: atk.name }, ev) : 0;
+  // A reaction to this roll (docs/specs/prompts.md, stage P5: Cutting Words, Boon of Fate): asked after the roller's own choices and before the target reacts to a hit. What is
+  // taken off (or added) goes into every total below, so the hit is worked out again before any damage. A Critical Hit hits whatever is taken off, so nobody is asked about one.
+  const less = !miss && nat !== 1 && !critRoll && !e.object && !t.object ? reactToRolled(s, e, { roll: 'attack', target: t, total: nat + bonus + (lift?.add ?? 0), ac, name: atk.name }, ev) : 0;
   if (less) hit = nat + bonus + (lift?.add ?? 0) - less >= ac;
   const lifted = (lift?.add ?? 0) - less;
   // Mirror Image (#1336): a hit on a creature with duplicates may land on one of them instead. It is settled before the target reacts: Shield answers a hit on the creature, and this is not one.
@@ -1682,57 +1682,6 @@ export function castReaction(s, e, sp, slot, trigger, against, ev, targets = [e.
   if (sp.def.tier !== 'auto' && !ev.slice(mark).some((x) => x.type === 'manual' && x.name === sp.name)) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: sp.def.text, partial: true });
   if (unscaled) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `Cast with a level ${slot} slot. The engine could not add ${unscaled}; the DM does.` });
   return src;
-}
-
-// ---------- another creature's roll (docs/specs/prompts.md, "Another creature's roll"; stage P5, #2347) ----------
-// `e` made a roll that stands as a success (`o`: { roll: 'attack', target, total, ac, name }). Each other creature with a `rolled` reaction that answers it is asked, one at a time,
-// in turn order starting after the roller (outside a fight, by id). Returns what was taken off the roll.
-//   - Only a foe's roll is asked about (Q7); used on an ally's roll it is the DM's by hand, and nothing is said.
-//   - Whether a question is asked never hangs on anything hidden: a roller its party does not know of asks nobody (`seesFor`, `knownTo`), and so does a target it does
-//     not know of (`knownTo`); for a reaction with no sight rule the DM alone is told with a `manual` event.
-//   - Once an attack roll no longer hits, nobody else is asked.
-//   - The question tells its player nothing the roll's own event would not: the total and the Armor Class only where the attack is at a creature of that player's.
-//   - The die is rolled after the choice; the Reaction and the use are spent in the run that reads the answer, so a declined or lapsed question spends nothing.
-const ROLLED_WORDS = { attack: 'attack roll', check: 'ability check', save: 'saving throw', damage: 'damage roll' };
-const rolledDie = (t, x) => (typeof x.dice === 'string' ? x.dice : t.feats?.find((f) => f.id === x.dice?.die)?.action?.effects?.find((st) => typeof st.modifier?.value === 'string')?.modifier.value ?? null);
-function askOrder(s, e) {
-  const all = living(s).filter((t) => t !== e && !t.object), ord = inFight(s) ? s.encounter.order.map((o) => o.id) : [];
-  const at = ord.indexOf(e.id), turn = (t) => { const i = ord.indexOf(t.id); return i < 0 ? ord.length : (i - at - 1 + ord.length) % ord.length; };
-  return all.sort((a, b) => turn(a) - turn(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-}
-export function reactToRolled(s, e, o, ev) {
-  let off = 0;
-  for (const t of askOrder(s, e)) {
-    for (const r of reactionsOf(t, s)) {
-      if (r.on !== 'rolled') continue;
-      const x = r.reaction, w = instruction(t, r, s);
-      if (w === 'never' || !x.of.includes(o.roll) || (o.roll === 'damage' && w !== 'askDamage')) continue;
-      if (x.when !== 'success') continue;                                             // `either` (Boon of Fate) is not built: its feat states no reaction yet
-      if (!hostile(t, e) || t.dead || !(t.hp > 0) || incapacitated(t)) continue;      // a foe's roll (Q7)
-      if (!x.free && !canReact(t)) continue;
-      if (x.cost && !((t.uses?.[x.cost] ?? 0) > 0)) continue;
-      const die = rolledDie(t, x);
-      if (!die || !t.pos || !e.pos || apart(s, t, e) * FT > x.within) continue;
-      const unseen = x.sees ? !seesFor(s, t, e) : !knownTo(s, t, e), blind = t.side === 'party' && !!o.target && !knownTo(s, t, o.target);
-      if (unseen || blind) {
-        if (!x.sees) ev.push({ type: 'manual', actor: t.id, name: r.name, partial: true, text: `${e.name}${unseen ? `, which ${t.name}'s party does not know of,` : ''} made ${o.roll === 'attack' ? 'an' : 'a'} ${ROLLED_WORDS[o.roll]}${blind ? ` against ${o.target.name}, which the party does not know of,` : ''} within ${x.within} feet of ${t.name}, who has ${r.name}. Nobody was asked, so the players learn nothing; the DM decides whether it is used.` });
-        continue;
-      }
-      const cost = `${x.free ? '' : 'your Reaction'}${x.cost ? `${x.free ? '' : ' and '}1 of ${t.uses[x.cost]} uses` : ''}`;
-      const mine = o.target && !!ownerOf(s, t) && ownerOf(s, o.target) === ownerOf(s, t);
-      const q = { trigger: 'rolled', by: e.id, roll: o.roll, ...(o.target ? { target: o.target.id } : {}), ...(o.name && o.roll === 'attack' ? { attack: o.name } : {}), ...(mine ? { total: o.total - off, ac: o.ac } : {}) };
-      const a = notAsked(s, t, 'rolled') ? null : ask(s, t, q, [{ reaction: r.id, name: `Take ${die} off the roll with ${r.name}${cost ? `: spends ${cost}` : ''}` }]);
-      if (a === null) { tellDM(t, r, `${e.name} made ${o.roll === 'attack' ? 'an' : 'a'} ${ROLLED_WORDS[o.roll]} that ${r.name} could answer.`, ev); continue; }
-      if (a.take !== r.id) continue;
-      if (!x.free) t.reactionUsed = true;
-      if (x.cost) t.uses[x.cost]--;
-      const rr = roll(s, die), less = Math.max(0, rr.total);
-      off += less;
-      ev.push({ type: 'reaction', id: t.id, reaction: r.id, name: r.name, trigger: 'rolled', against: e.id, amount: less, dice: rr.dice, bonus: rr.bonus, by: t.id });
-      if (o.roll === 'attack' && o.total - off < o.ac) return off;                     // it misses now: nothing left to answer (a Critical Hit is never asked about)
-    }
-  }
-  return off;
 }
 
 // `t` was hit by `e`'s attack roll. Its reactions for a hit that its instructions let fire and it
@@ -2106,6 +2055,9 @@ function strikeDamage(s, e, t, atk, h, casts, ev) {
   const unarmed = isUnarmed(atk);
   const [d, outside] = rollFor(s, unknown(s, t) ? null : e, 'damage', { label: `${atk.name} damage`, ev, crit, bonus: (x) => x.parts.reduce((n, p) => n + (p.bonus ?? 0), 0), against: t.id }, () => strikeDice(s, e, t, atk, h, casts, ev, unarmed));      // as the attack roll: not against a target the party does not know of
   if (outside.outside) for (const p of d.parts) if (p.dice?.length) p.outside = outside.outside;
+  // A reaction to the damage roll (docs/specs/prompts.md, stage P5: Cutting Words), taken off the roll before Resistance: off the first part, and what is left of the die off the next.
+  let less = e.object || t.object ? 0 : reactToRolled(s, e, { roll: 'damage', target: t, total: d.parts.reduce((n, p) => n + p.amount, 0) }, ev);
+  for (const p of d.parts) { const k = Math.min(less, p.amount); p.amount -= k; less -= k; }
   damage(s, t, d.parts, null, ev, { crit, ...(cut ? { cut } : {}), source: { weapon: !atk.spell && !unarmed, magical: !!atk.spell || atk.magic === true || !!atk.imbued?.length } });
   return { paid: d.paid, sneakLost: d.sneakLost, sneakOwed: d.sneakOwed };
 }
@@ -2532,4 +2484,4 @@ function stepFall(s, t, feet, ev, into = null, from = null, sent = false) {
   }
   return out;
 }
-export const KIT = { leap, unknown, objectsStruck, nextHit: nextHitArm, endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, restedBySpell, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, weaponAttack, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };
+export const KIT = { rolled: reactToRolled, leap, unknown, objectsStruck, nextHit: nextHitArm, endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, restedBySpell, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, weaponAttack, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };

@@ -77,8 +77,9 @@ export const feats = [
   },
   {
     id: "boon-of-fate", name: "Boon of Fate", category: "epic-boon", prerequisite: { level: 19 }, tier: "assist", source: "SRD 5.2.1", checked: true,
-    text: "One ability score +1 (to 30). When you or a creature within 60 feet succeeds or fails a D20 Test, roll 2d4 and add it to or take it from the d20; once until you roll Initiative or finish a rest (the DM applies it).",
+    text: "One ability score +1 (to 30). When you or a creature within 60 feet succeeds or fails a D20 Test, roll 2d4 and add it to or take it from the d20; once until you roll Initiative or finish a rest (asked at attack rolls, checks and saves; at a Death Save or Initiative the DM applies it).",
     increase: { from: ["str", "dex", "con", "int", "wis", "cha"], points: 1, max: 30 },
+    grants: { reaction: { on: "rolled", of: ["attack", "check", "save"], when: "either", within: 60, dice: "2d4", free: true, once: true } },
   },
   {
     id: "boon-of-irresistible-offense", name: "Boon of Irresistible Offense", category: "epic-boon", prerequisite: { level: 19 }, tier: "assist", source: "SRD 5.2.1", checked: true,

@@ -276,6 +276,19 @@ export function migrate(state) {
       }
     }
   }
+  // Boon of Fate is run by the game (#2363; no version of its own: the saved shape is the same, and this changes nothing twice). A character that has the feat and a sheet gets what a new one gets: the feature's reaction and its one use, unspent.
+  {
+    for (const e of Object.values(state.entities)) {
+      const f = Array.isArray(e?.feats) ? e.feats.find((x) => isRec(x) && /(^|-)boon-of-fate$/.test(x.id) && x.reaction === undefined) : null;
+      if (!f || !isRec(e.sheet)) continue;
+      let g;
+      try { g = derive(structuredClone(e.sheet), { lost: e.abilLost }).record.feats?.find((x) => x.id === f.id && x.reaction); } catch { continue; }
+      if (!g) continue;
+      Object.assign(f, structuredClone({ text: g.text, reaction: g.reaction, uses: g.uses }));
+      if (!isRec(e.uses)) e.uses = {};
+      e.uses[f.id] = g.uses.max;
+    }
+  }
   // Version 38 (#2207): how well each of the party knows the places of the world (`world.familiar`, engine/travel.js) is counted from their arrivals. Those before it are not known but for one: where each of them is now, seen once.
   if (!(state.version >= 38) && isRec(state.world) && isRec(state.world.nodes)) {
     const seen = (id, entities) => {
