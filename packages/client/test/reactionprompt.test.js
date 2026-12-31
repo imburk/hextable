@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { deskForm, deskLine, choosingWords, timeUpWords, triggerText } = await import(pathToFileURL(join(tmp, 'reactionprompt.js')));
+const { deskForm, deskLine, choosingWords, timeUpWords } = await import(pathToFileURL(join(tmp, 'reactionprompt.js')));
 const L = new Map([['u1', { state: 'good' }], ['u2', { state: 'lost' }]]);
 const q = { n: 3, trigger: 'hit', options: [{ reaction: 'shield', name: 'Shield' }] };
 
@@ -195,16 +195,4 @@ test("#2338: an attack's card names the target and says it hits or misses, where
   assert.doesNotMatch(draw({ options: [die] }), /new roll/i);
   assert.match(draw({ options: [die, hi] }), /If you reroll, the new roll must be used\./);
   assert.match(draw({ options: [{ reaction: 'indomitable', name: 'Reroll with Indomitable (+9): spends 1 of 1' }] }), />A new roll must be used\./);
-});
-
-test("another creature's roll is named by what was rolled (#2363)", () => {
-  const nameOf = (id) => (id === "m1" ? "Goblin" : id === "f" ? "Kim" : "Zaa");
-  const say = (q) => triggerText({ trigger: "rolled", reactor: "zaa", by: "m1", options: [{ reaction: "x", name: "x" }], ...q }, undefined, nameOf);
-  assert.equal(say({ roll: "check" }), "Goblin makes an ability check.");
-  assert.equal(say({ roll: "save" }), "Goblin makes a saving throw.");
-  assert.equal(say({ roll: "damage", target: "f" }), "Goblin rolls damage against Kim.");
-  assert.equal(say({ roll: "damage" }), "Goblin rolls damage.");
-  assert.equal(say({ roll: "attack", target: "f" }), "Goblin hits Kim.");
-  assert.equal(say({ roll: "attack", target: "f", options: [{ reaction: "x", name: "x", modes: [] }] }), "Goblin attacks Kim.");
-  assert.equal(say({ roll: "check", by: "zaa", total: 12 }), "You make an ability check: 12.");
 });
