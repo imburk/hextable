@@ -23,6 +23,7 @@ import { roadScene } from '../scenes.js';
 import { DAY_MINUTES, fasterThan, hasPace, journeyMph, maxPace, milesMinutes, PACE_NAMES, routeMiles } from '../travelrules.js';
 import { roll } from '../rng.js';
 import { arrive, chosenMap, closeJourney, endPace, fightChoices, foesOf, intoSite, keepSite, placeFoes, siteName, timePasses } from './travel.js';
+import { routeName } from './atlasedit.js';
 import { dayOver } from './rests.js';
 import { kill, resistFailure, savingThrow } from './rolls.js';
 import { fail, hpOpts } from './shared.js';
@@ -188,7 +189,7 @@ export const handlers = {
     dmOnly(ctx); noFight(s);
     !s.journey || fail('The party is on a journey already.');
     typeof a.route === 'string' || fail('Name a route by its id.');
-    const r = routeOf(s, a.route) || fail(`There is no route "${a.route.slice(0, 60)}" in this world.`), name = r.name ?? `the route "${r.id}"`;
+    const r = routeOf(s, a.route) || fail(`There is no route "${a.route.slice(0, 60)}" in this world.`), name = routeName(s.world, r);
     a.dir === undefined || ['to', 'back'].includes(a.dir) || fail('A route is gone "to" or "back".');
     const ways = waysOf(r), here = (w) => !!w?.[0] && w[0].node === s.place;
     const everyone = Object.values(s.entities).filter((e) => e.side === 'party').map((e) => e.id);

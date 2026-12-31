@@ -247,3 +247,15 @@ test("a player's step along a way with an encounter table tells the DM who went 
   assert.match(note.text, /^\S.*, \S.* went from The harbour to The temple\. That way has an encounter table, and no check was rolled\. One Undo takes the move back\.$/);
   assert.ok(!json(viewEvents(r.events, s, PAT)).includes("encounter table"));
 });
+
+test("a route with no name is called by what stands at its ends, never by its id (#2392)", () => {
+  const s = city();
+  delete s.world.routes[0].name; delete s.world.routes[0].minutes;
+  ok(apply(s, { type: "place", who: ["fighter"], node: "port", pin: "p-harbour" }, DM));
+  const r = refused(s, { type: "jump", pin: "p-temple", who: "fighter" }, /./, { role: "dm", userId: "dm" });
+  assert.equal(r.error, "Nothing says how long The harbour to The temple takes this way: give the minutes.");
+  s.world.tables = [{ id: "t", name: "Quayside", die: "1d4", rows: [{ range: [1, 4] }] }];
+  const set = ok(apply(s, { type: "atlasEdit", op: "table", do: "set", route: "ferry", table: "t", name: "Quayside", die: "1d4", rows: [{ range: [1, 4] }], every: 60, roll: "dm" }, DM));
+  assert.equal(set.events[0].text, "The encounter table of The harbour to The temple was set: Quayside");
+  assert.equal(ok(apply(s, { type: "atlasEdit", op: "table", do: "remove", route: "ferry" }, DM)).events[0].text, "The encounter table of The harbour to The temple was taken off it");
+});
