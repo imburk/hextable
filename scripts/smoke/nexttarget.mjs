@@ -574,8 +574,15 @@ export async function edgeAndOverlap(browser, url, label, opts) {
         await sleep(300); await viewStill(page).catch(() => {}); await sleep(400);
         const me = (await litNow()).find((x) => x.id === first);
         if (!me?.whole) throw new Error(`${first} is not whole after Next target: ${JSON.stringify(await litNow())}`);
-        const pt = await page.evaluate((id) => { const b = (window.hextable.R.inner ?? window.hextable.R).bodyOf(id), hb = document.getElementById('hint').getBoundingClientRect(); return { x: (b.x + b.head.x) / 2, y: (b.y + b.head.y) / 2, hintBottom: hb.bottom, top: Math.min(b.y, b.head.y) }; }, first);
+        // #2372: where on its body. Another creature's name can be drawn across it, and a tap there is that creature's (#1881), so the finger goes to a point of the body the map gives to this one: the middle first, then up and down it.
+        const pt = await page.evaluate((id) => { const I = window.hextable.R.inner ?? window.hextable.R, b = I.bodyOf(id), hb = document.getElementById('hint').getBoundingClientRect(), more = { hintBottom: hb.bottom, top: Math.min(b.y, b.head.y) };
+          for (const t of [0.5, 0.35, 0.65, 0.2, 0.8]) for (const dx of [0, -0.5, 0.5]) {
+            const x = b.x + (b.head.x - b.x) * t + dx * b.r, y = b.y + (b.head.y - b.y) * t, hit = I.hitAt(x, y, 'touch');
+            if (hit.id === id && !(hit.named ?? []).some((n) => n.exact && n.id !== id) && document.elementFromPoint(x, y)?.id === 'gl') return { x, y, ...more };
+          }
+          return more; }, first);
         if (pt.top < pt.hintBottom) throw new Error(`it is brought under the hint bar: ${JSON.stringify(pt)}`);
+        if (pt.x === undefined) throw new Error(`no point of ${first}'s body is its own: other creatures or their names cover it`);
         await shot('2-brought');
         await tapAt(page, touch, pt.x, pt.y);
         await wait(page, (id) => (window.hextable.mode.picked ?? []).includes(id), first, 5000);
@@ -599,7 +606,7 @@ export async function edgeAndOverlap(browser, url, label, opts) {
               const y0 = Math.max(120, Math.min(...bs.map((b) => Math.min(b.y, b.head.y))) - pad), y1 = Math.min(innerHeight - 160, Math.max(...bs.map((b) => Math.max(b.y, b.head.y))) + pad);
               for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) {
                 cap = null; I.tapAt(x, y, 'touch');
-                if (!cap?.id || S.entities[cap.id].side !== 'party') continue;
+                if (!cap?.id || S.entities[cap.id].side !== 'party' || S.entities[cap.id].name === 'Ria') continue;       // #2372: not the caster: the wall step below needs another friend, and with only her found here it saw no overlap
                 const foe = (cap.under ?? []).find((u) => lit.has(u) && S.entities[u].side === 'foe' && !(cap.along ?? []).includes(u));
                 if (foe && document.elementFromPoint(x, y)?.id === 'gl') return { x, y, friend: cap.id, foe };
               }
