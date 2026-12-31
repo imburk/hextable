@@ -4000,6 +4000,27 @@ export function lintPrices(t, say) {
   if (findFunction(t)) say('content is data only');
 }
 
+// Table rules (content/srd52/table-rules.js; rules-expansion.md, R12): where the engine reads one, a closed list, and what an entry has. Not a homebrew kind.
+export const RULE_POINTS = ['carry', 'spell.materials'];
+const RULE_KEYS = ['id', 'name', 'text', 'point', 'choices', 'default', 'source', 'checked'], CHOICE_KEYS = ['id', 'name', 'text'];
+function lintTableRule(e, say, points) {
+  for (const k of Object.keys(e)) if (!RULE_KEYS.includes(k)) say(`"${k}" is not something a table rule has (it has ${RULE_KEYS.join(', ')})`);
+  if (!ID.test(e.id ?? '')) say('needs an id');
+  if (!isText(e.name) || !isText(e.text) || !isText(e.source) || typeof e.checked !== 'boolean') say('needs name, text, source and checked');
+  if (!RULE_POINTS.includes(e.point)) say(`point is one of ${RULE_POINTS.join(', ')}`);
+  else if (points.has(e.point)) say(`another rule is at the point "${e.point}" already`);
+  points.add(e.point);
+  const list = Array.isArray(e.choices) ? e.choices : [], ids = new Set();
+  if (list.length < 2) say('needs at least two choices');
+  for (const c of list) {
+    if (!c || typeof c !== 'object' || !ID.test(c.id ?? '') || !isText(c.name) || !isText(c.text)) { say('a choice is { id, name, text }'); continue; }
+    for (const k of Object.keys(c)) if (!CHOICE_KEYS.includes(k)) say(`"${k}" is not something a choice has`);
+    if (ids.has(c.id)) say(`duplicate choice "${c.id}"`);
+    ids.add(c.id);
+  }
+  if (!ids.has(e.default)) say('default is one of its choices');
+}
+
 // `opts.strict`: the gate for a homebrew pack (docs/specs/homebrew.md, Decision 2): the budget first (and nothing else
 // if it fails), then the closed key lists, the homebrew id, source and `checked` rules, on top of the lint below.
 // `opts.keys`: the closed key lists alone (the SRD pack passes them). Without options, as it always was.
@@ -4010,7 +4031,8 @@ export function lintPack(doc, opts = {}) {
 }
 function lintPackCore(doc, opts) {
   if (opts.strict) { const over = budget(doc, opts.limits); if (over.length) return over; }
-  const { pack, spells = [], monsters = [], summons, pregens = [], conditions = [], objects = [], classes = [], weapons = [], armour = [], gear = [], feats, items, multiclass, advancement, prices, subclasses, species } = doc;
+  const { pack, spells = [], monsters = [], summons, pregens = [], conditions = [], objects = [], classes = [], weapons = [], armour = [], gear = [], feats, items, multiclass, advancement, prices, subclasses, species, tableRules = [] } = doc;
+  const rulePoints = new Set();
   const problems = [];
   const strict = opts.strict || opts.keys ? strictOptions(doc, opts, problems) : null;
   if (strict && problems.length) return problems;               // the document's own shape is wrong: nothing below can be read
@@ -4027,7 +4049,8 @@ function lintPackCore(doc, opts) {
   const gearCtx = { gear: new Map((Array.isArray(gear) ? gear : []).map((g) => [g?.id, g])), things: new Set([...(Array.isArray(gear) ? gear : []), ...weapons, ...armour].map((x) => x?.id)) };
   const armsIds = new Set([...weapons, ...armour].map((x) => x?.id));
   for (const [kind, list, lint] of [['gear', gear, (e, say) => { lintGear(e, say, gearCtx); if (armsIds.has(e.id)) say('a weapon or armour has this id'); }], ['spells', spells, lintSpell], ['monsters', monsters, lintMonster], ['summons', summons ?? [], lintSummonBlock], ['conditions', conditions, lintCondition], ['objects', objects, lintObject], ['classes', classes, lintClass], ['weapons', weapons, lintWeapon], ['armour', armour, lintArmour], ['feats', feats ?? [], lintFeatDef], ['items', items ?? [], (e, say) => lintItem(e, say, itemCtx)],
-    ['subclasses', subclasses ?? [], (e, say) => lintSubclass(e, say, subclassCtx)], ['species', species ?? [], (e, say) => lintSpecies(e, say, speciesCtx)]]) {
+    ['subclasses', subclasses ?? [], (e, say) => lintSubclass(e, say, subclassCtx)], ['species', species ?? [], (e, say) => lintSpecies(e, say, speciesCtx)],
+    ['tableRules', tableRules, (e, say) => lintTableRule(e, say, rulePoints)]]) {
     const seen = new Set();
     for (const e of list) {
       const say = (m) => problems.push(`${kind}/${shortId(e)}: ${m}`);

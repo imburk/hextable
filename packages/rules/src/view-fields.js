@@ -96,6 +96,7 @@ export const OBJECT_FIELDS = {
 // Every setting is a rule of the table that the players play by, and the client shows or reads each one, so each is sent. A new setting is
 // not sent until it is listed here.
 export const SETTING_FIELDS = {
+  encumbrance: 'sent',         // a declared table rule (content/srd52/table-rules.js): a rule the players play by
   night: 'sent',               // how light a night outdoors is (docs/specs/travel.md, Decision 14): a rule the players play by
   sight: 'sent', diagonals: 'sent', squareRange: 'sent', areaFill: 'sent', squareCover: 'sent', autoEngage: 'sent', passiveFind: 'sent', vertical: 'sent', climbing: 'sent',
   cover: 'sent', creatureCover: 'sent', engageRange: 'sent', unseenTurns: 'sent', foeHealth: 'sent', diceThrow: 'sent', pace: 'sent', conclusion: 'sent', xpShare: 'sent', watching: 'sent',
