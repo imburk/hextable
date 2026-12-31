@@ -101,6 +101,7 @@ export function objectLogWords(ev, n, dist) {
   const be = manyOf(name) ? 'are' : 'is';
   if (ev.verb === 'disintegrated') return `${the} ${be} disintegrated.`;
   if (ev.verb === 'moved') {
+    if (ev.driven) return ev.from && ev.to ? `${the} ${manyOf(name) ? 'move' : 'moves'}.` : ev.from ? `${the} ${manyOf(name) ? 'move' : 'moves'} out of sight.` : `${the} ${manyOf(name) ? 'come' : 'comes'} into view.`;
     if (ev.from && ev.to) { const ft = (dist ? dist(ev.from, ev.to) : 0) * 5; return ft > 0 ? `${the} ${be} pushed ${ft} ft.` : `${the} ${be} pushed.`; }
     return ev.from ? `${the} ${be} pushed out of sight.` : `${the} ${be} pushed into view.`;
   }

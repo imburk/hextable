@@ -434,4 +434,15 @@ export const objects = [
     use: [],
     text: 'A permanent circle of inscribed sigils, 5 feet in radius, that a Teleportation Circle spell can open a portal to. Its sigils are written on the map entry that names it.',
   },
+  // Vehicles (travel.md, Decision 8, stage W11): the DM moves them, and whoever stands on the deck goes along.
+  {
+    id: 'cart', name: 'Cart', kind: 'thing', carries: true, deck: 'large', source: 'Hextable', tier: 'auto', checked: false,
+    states: { standing: { name: 'standing', blocks: [] } }, initial: 'standing', use: [],
+    text: 'A cart. Creatures on its bed go where it goes when the DM moves it.',
+  },
+  {
+    id: 'rowboat', name: 'Rowboat', kind: 'thing', carries: true, deck: 'large', floats: true, source: 'Hextable', tier: 'auto', checked: false,
+    states: { afloat: { name: 'afloat', blocks: [] } }, initial: 'afloat', use: [],
+    text: 'A rowboat on water. Creatures in it go where it goes when the DM moves it.',
+  },
 ];
