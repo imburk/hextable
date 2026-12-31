@@ -361,7 +361,7 @@ export function breakHTML(S, { mine = () => false } = {}) {
 }
 
 // `skip(id)`: the DM's Skip turn on a row; when given, it is the app's (a hero another player plays asks for a second tap, #1809), and `skipAsked()` is the id that waits for it. Without it the skip is sent at once.
-// ctx: { root, state(), isDM(), mine(e), act(a), pick(id), openSheet(id), toast(msg), link(e), skip(id), skipAsked(), popOut?: { can(), open() } } where link(e) is the connection state of the
+// ctx: { root, state(), isDM(), mine(e), act(a), busy(), replies(), pick(id), openSheet(id), toast(msg), link(e), skip(id), skipAsked(), popOut?: { can(), open() } } where link(e) is the connection state of the
 // player who plays e, { state, text } (the DM's tracker only; see linkdot.js), or null.
 export function createTracker(ctx) {
   const { root } = ctx;
@@ -370,7 +370,7 @@ export function createTracker(ctx) {
   root.innerHTML = `<div class="tr-head"><div><strong id="tr-title"></strong><span id="tr-turn"></span> <span id="tr-clock"></span></div>${ctx.popOut ? '<button type="button" id="tr-popout" hidden aria-label="Open the turn order in its own window">Own window</button>' : ''}<button type="button" id="tr-edit" aria-pressed="false" hidden>Edit</button></div>
     <p class="tr-split" id="tr-split" hidden></p>
     <div class="tr-dm" id="tr-dm" hidden><input id="tr-amt" type="number" inputmode="numeric" min="0" placeholder="Amount" aria-label="Hit Points amount">
-      <button type="button" data-all="dmg">Damage ticked</button><button type="button" data-all="heal">Heal ticked</button></div>
+      <button type="button" id="tr-all-dmg" data-all="dmg">Damage ticked</button><button type="button" id="tr-all-heal" data-all="heal">Heal ticked</button></div>
     <div class="tr-me" id="tr-me" hidden></div>
     <ol id="tr-list"></ol>`;
   const q = (id) => root.querySelector(`#${id}`), list = q('tr-list');
@@ -378,13 +378,33 @@ export function createTracker(ctx) {
   const amount = () => { const n = Math.floor(Number(q('tr-amt').value)); return n > 0 ? n : 0; };
 
   // Hit points after taking (sign -1) or receiving (sign 1) the typed amount. Only the DM has maxHp.
-  function setHp(id, sign) {
-    const e = ctx.state().entities[id], n = amount();
+  function setHp(id, sign, n = amount()) {
+    const e = ctx.state().entities[id];
     if (!n) return ctx.toast('Type an amount first.');
     if (typeof e?.maxHp !== 'number') return;
     // By the rules: Temporary Hit Points first, Resistance, Concentration, death saves. Raising the dead is a DM ruling, so that alone sets Hit Points.
     if (e.dead) return ctx.act({ type: 'setHp', actor: id, hp: sign > 0 ? Math.min(e.maxHp, n) : 0 });
-    ctx.act(sign < 0 ? { type: 'harm', actor: id, amount: n } : { type: 'mend', actor: id, amount: n });
+    return ctx.act(sign < 0 ? { type: 'harm', actor: id, amount: n } : { type: 'mend', actor: id, amount: n });
+  }
+
+  // The two buttons over the list (#2360) name whom they will hit, heroes and the fallen first. Where the tap would do what a DM rarely means (damage to a hero or to someone at 0 Hit Points;
+  // healing a foe along with heroes, or raising the dead) the first press asks, and the second sends. The question is for exactly these creatures and this amount: any change asks again.
+  let asked = '';
+  const ticks = () => [...ticked].map((id) => ctx.state()?.entities[id]).filter(Boolean);
+  function doubt(e, w, all) {
+    if (w === 'dmg') return e.side === 'party' ? (e.hp <= 0 ? 'a hero at 0 Hit Points' : 'a hero') : e.dead ? 'dead' : e.hp <= 0 ? 'at 0 Hit Points' : '';
+    return e.dead ? 'dead' : e.side !== 'party' && all.some((x) => x.side === 'party') ? 'not a hero' : '';
+  }
+  const askKey = (w) => `${w}|${amount()}|${[...ticked].sort().join(',')}`;
+  function bulk() {
+    const S = ctx.state(), all = ticks();
+    for (const [w, verb] of [['dmg', 'Damage'], ['heal', 'Heal']]) {
+      const sure = all.length > 0 && asked === askKey(w), b = q(`tr-all-${w}`);
+      const rows = all.map((e) => ({ name: shownName(S, e), why: doubt(e, w, all) })).sort((a, z) => !a.why - !z.why);
+      const names = sure ? rows.map((r) => (r.why ? `${r.name} (${r.why})` : r.name)).join(', ') : rows.length > 3 ? `${rows.length}: ${rows.slice(0, 2).map((r) => r.name).join(', ')} +${rows.length - 2}` : rows.map((r) => r.name).join(', ');
+      b.textContent = !rows.length ? `${verb} ticked` : sure ? `Tap again: ${verb.toLowerCase()} ${names}` : `${verb} ${names}`;
+      b.classList.toggle('sure', sure);
+    }
   }
 
   function render() {
@@ -400,6 +420,7 @@ export function createTracker(ctx) {
     if (ctx.popOut) q('tr-popout').hidden = !ctx.popOut.can();      // pop-out windows (#626, Decision 7): not on a phone
     q('tr-dm').hidden = !dm; q('tr-edit').hidden = !dm;      // the button shows on a phone only (style.css)
     for (const id of [...ticked]) if (!S.entities[id]) ticked.delete(id);
+    bulk();
     if (aside && !(dm && canSetAside(S, S.entities[aside]) && (!S.entities[aside].away || S.entities[aside].away.asked))) aside = null;
     { const own = dm ? '' : breakHTML(S, { mine: ctx.mine }), me = q('tr-me'); me.hidden = !own; if (own !== meWas) me.innerHTML = meWas = own; }      // written only when it changes, so a finger on a button keeps it
     if (ask && !(dm && (S.effects || []).some((f) => f.id === ask))) ask = null;      // it ended, or the viewer is no longer the DM: nothing waits
@@ -422,7 +443,7 @@ export function createTracker(ctx) {
   list.addEventListener('pointercancel', lift, true);
   list.addEventListener('change', (ev) => {
     const id = ev.target.closest('li')?.dataset.id;
-    if (id && ev.target.classList.contains('tr-tick')) ev.target.checked ? ticked.add(id) : ticked.delete(id);
+    if (id && ev.target.classList.contains('tr-tick')) { if (ev.target.checked) ticked.add(id); else ticked.delete(id); asked = ''; bulk(); }
   });
   list.addEventListener('click', (ev) => {
     const b = ev.target.closest('button[data-do]'), id = b?.closest('li')?.dataset.id;
@@ -473,10 +494,33 @@ export function createTracker(ctx) {
     const b = ev.target.closest('button[data-do]'); if (!b) return;
     ctx.act({ type: b.dataset.do === 'away' ? 'stepAway' : 'stepBack', actor: b.dataset.id });
   });
+  // One send for each creature, so each waits for the one before: for the table's answer (`ctx.replies`, a count of what it has said; at a hosted table a send says nothing of what came of it), for its beats (a send made
+  // while they play is dropped) and for any question it opened (the engine refuses every other hit meanwhile). What is not sent keeps its tick.
+  let sending = false;
+  function sendTicked(ids, sign, n, last = null, told = false) {
+    sending = ids.length > 0;
+    if (!sending) return;
+    const later = (said = told) => void setTimeout(() => sendTicked(ids, sign, n, last, said), 60);
+    if (last && ctx.replies?.() === last.at) {
+      if (Date.now() - last.when < 10000) return later();
+      sending = false; return ctx.toast('No answer from the table: those still ticked were not sent.');
+    }
+    if (ctx.busy?.()) return later();
+    const S = ctx.state();
+    if (S.pending || S.prompt) { if (!told) ctx.toast('A question waits: those still ticked are sent once it is answered.'); return later(true); }
+    const id = ids.shift(), at = ctx.replies?.();
+    if (ticked.has(id) && setHp(id, sign, n)) { ticked.delete(id); last = at === undefined ? null : { at, when: Date.now() }; }      // cleared once sent; a send the table refused to take (offline) keeps its tick
+    render();
+    sendTicked(ids, sign, n, last);
+  }
   q('tr-dm').addEventListener('click', (ev) => {
-    const w = ev.target.closest('button[data-all]')?.dataset.all; if (!w) return;
+    const w = ev.target.closest('button[data-all]')?.dataset.all; if (!w || sending) return;
     if (!ticked.size) return ctx.toast('Tick the creatures first.');
-    for (const id of ticked) setHp(id, w === 'dmg' ? -1 : 1);
+    if (!amount()) return ctx.toast('Type an amount first.');
+    const all = ticks();
+    if (all.some((e) => doubt(e, w, all)) && asked !== askKey(w)) { asked = askKey(w); return bulk(); }
+    asked = '';
+    sendTicked([...ticked], w === 'dmg' ? -1 : 1, amount());
   });
   if (ctx.popOut) {
     q('tr-popout').onclick = () => ctx.popOut.open();

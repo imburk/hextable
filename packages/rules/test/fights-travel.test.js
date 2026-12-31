@@ -111,7 +111,7 @@ test("a seeded check finds wolves by the pack's own table: 1d4+1 of them 2d8 x 1
     const ev = ok({ type: "journeyStep", hours: 4 }), c = of(ev, "encounterCheck");
     assert.equal(c.length, 1); assert.equal(s.journey.done, 240);
     const seen = json([viewEvents(ev, s, PAT), view(s, PAT)]);
-    assert.ok(!/encounterCheck|wolf|Wolves|merchant|axle|road-table/i.test(seen)); assert.equal(view(s, PAT).journey?.stopped ?? false, false);
+    assert.ok(!/encounterCheck|wolf|Wolves|merchant|axle|road-table/i.test(seen)); if (view(s, PAT).journey) assert.equal(view(s, PAT).journey.stopped, view(s, PAT).roadStopped === true, "the two say the same (#2361)");
     if (c[0].stop !== "fight") { nothing++; assert.equal(s.journey.stopped, c[0].stop); continue; }
     met++;
     assert.ok(c[0].roll >= 15 && c[0].roll <= 18); assert.equal(s.journey.stopped, "fight");
@@ -196,5 +196,47 @@ test("a fight at the end of the day, or once the DM has stopped them, goes back 
     assert.equal(view(s, PAT).journey.stopped, true);
     ok({ type: "journeyFight", stock: "forest-road", foes: [{ monster: "wolf" }], start: false }); assert.equal(view(s, PAT).journey.stopped, true);
     ok({ type: "journeyResume" }); assert.equal(s.journey.stopped, how); assert.equal(view(s, PAT).journey.stopped, true);
+  }
+});
+
+test("players are told that the road has stopped, the same for anything a check stops it for, and not off the road (#2361)", () => {
+  for (const row of [{ foes: [{ monster: "wolf" }] }, { scene: true }]) {
+    const g = setOut(table(road("engine", [{ range: [1, 20], ...row }])));
+    assert.equal(view(g.s, PAT).roadStopped, undefined);
+    g.ok({ type: "journeyStep", hours: 4 }); assert.equal(view(g.s, PAT).roadStopped, true); assert.equal(view(g.s, PAT).journey?.stopped ?? false, false);
+    g.ok({ type: "journeyFight", stock: "forest-road", foes: [{ monster: "wolf" }], start: false }); assert.equal(view(g.s, PAT).roadStopped, undefined, "they are at the place of it");
+    g.ok({ type: "journeyResume" }); assert.equal(view(g.s, PAT).roadStopped, undefined);
+  }
+});
+
+test("the party taken to a navigation map stands at the pin the DM names (#2361)", () => {
+  const { s, ok, no } = table();
+  no({ type: "loadMap", node: "continent", pin: "nowhere" }, /no pin/);
+  ok({ type: "loadMap", node: "continent", pin: "p-port" });
+  for (const id of PARTY) assert.equal(pinOf(s, id), "p-port");
+});
+
+test("a route they know tells the same pair for every stop: a check's foes or meeting, the DM's own check, the day's end and the DM's word (#2361)", () => {
+  const pair = (g) => [view(g.s, PAT).journey.stopped, view(g.s, PAT).roadStopped];
+  const known = (g) => { assert.equal(showPlace(g.s, { node: "port", pin: "p-tavern" }), null); assert.equal(showRoute(g.s, { route: "road" }), null); return setOut(g); };
+  const nothing = [{ range: [1, 20] }];
+  for (const [how, roll, rows, action] of [["foes", "engine", WOLVES, { type: "journeyStep", hours: 4 }], ["a meeting", "engine", [{ range: [1, 20], scene: true }], { type: "journeyStep", hours: 4 }],
+    ["the DM's check", "dm", nothing, { type: "journeyStep", hours: 4 }], ["the day's end", "engine", nothing, { type: "journeyStep" }], ["the DM's word", "engine", nothing, { type: "journeyEnd", arrive: false }]]) {
+    const g = known(table(road(roll, rows)));
+    assert.deepEqual(pair(g), [false, undefined], how);
+    g.ok(action);
+    assert.deepEqual(pair(g), [true, true], how);
+  }
+});
+
+test("aboard, a fight the DM calls ends the wait only once the players see something of it (#2361)", () => {
+  const vessel = (p) => { p.nodes.push({ id: "barge", kind: "vessel", scale: "tactical", parent: "continent", map: "tavern-map", vessel: "keelboat", name: "The barge" }); p.tables[0].rows = WOLVES;
+    p.routes.push({ id: "stream", from: "keep", to: { node: "port", pin: "p-tavern" }, mode: "boat", aboard: "barge", miles: 40, current: 3, hoursPerDay: 24, encounters: { table: "road-table", every: 60, roll: "engine" } }); };
+  for (const [more, stopped] of [[{ hidden: true, start: false }, true], [{ hidden: true }, true], [{ foes: [] }, true], [{}, undefined], [{ start: false }, undefined]]) {
+    const g = table(vessel); g.ok({ type: "loadMap", node: "keep" }); g.ok({ type: "journey", route: "stream" }); g.ok({ type: "journeyStep" });
+    assert.equal(view(g.s, PAT).roadStopped, true);
+    g.ok({ type: "journeyFight", ...more });
+    assert.equal(view(g.s, PAT).roadStopped, stopped, JSON.stringify(more));
+    if (stopped) { g.ok({ type: "journeyResume" }); assert.equal(view(g.s, PAT).roadStopped, undefined, "they travel on"); }
   }
 });
