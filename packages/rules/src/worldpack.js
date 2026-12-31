@@ -54,7 +54,8 @@ const isRec = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const own = (o, k) => isRec(o) && typeof k === 'string' && Object.hasOwn(o, k);
 const letters = (s) => [...s].length;
 const thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-const quote = (s) => `"${String(s).length > 60 ? `${String(s).slice(0, 60)}...` : String(s)}"`;
+// What was given, in a refusal. An action may carry anything where text is wanted, and an object need not turn into text (`{ toString: null }`).
+const quote = (s) => { const t = s !== null && typeof s === 'object' ? 'something that is not text' : String(s); return `"${t.length > 60 ? `${t.slice(0, 60)}...` : t}"`; };
 // UTF-8 bytes of a string as JSON writes it.
 function jsonBytes(s) {
   const j = JSON.stringify(s);
@@ -587,8 +588,8 @@ export function madeKey(id) {
   return `made-${id.slice(0, 26).replace(/-+$/, '')}-${h.toString(16).padStart(8, '0')}`;
 }
 // The map a place has at this table, to start from in another: as it is now, without what the party remembers of it and what only a spell of this game made.
-export function playedMap(s, id) {
-  const m = s.place === id ? s.map : own(s.parked, id) ? s.parked[id]?.map : null;
+export const playedMap = (s, id) => keptMap(s.place === id ? s.map : own(s.parked, id) ? s.parked[id]?.map : null);
+export function keptMap(m) {
   if (!isRec(m) || m.holding || !Array.isArray(m.levels) || !m.levels.length) return null;
   const { seen, from, walls, objects, ...doc } = structuredClone(m);
   // A glyph and an outline (Faerie Fire) name a lasting effect of this game.

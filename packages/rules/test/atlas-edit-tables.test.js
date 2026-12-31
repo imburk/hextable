@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { apply, fightChoices } from "../src/engine.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { playerView } from "../src/view.js";
+import { carryEdits } from "../src/engine/atlasedit.js";
 import { newGame } from "../src/scenario.js";
 import { fillMap, indexOf, loadWorld, madeKey, storedWorld, worldFile } from "../src/worldpack.js";
 import cave from "../src/content/maps/cave.js";
@@ -128,4 +129,47 @@ test("a world loaded again keeps the tables written and the battle maps bound at
   ok(apply(s, { type: "worldIndex", index: loaded(p).index }, DM));
   const now = route(s, "goat-path").encounters.table;
   assert.notEqual(now, "on-the-road"); assert.deepEqual(table_(s, now).rows, WOLVES.rows);
+});
+
+const loose = () => { const t = table(); ok(apply(t.s, { type: "loadMap", map: { ...structuredClone(cave), name: "The glade" } }, DM)); return t; };
+
+test("the map in play as a pin's fight map is a copy kept as a place the players are told nothing of, in one edit that does both or nothing", () => {
+  const { s, w } = loose(), h = createHistory(), was = json(s.world), view = json(playerView(s, PAT));
+  for (const [a, words] of [[{ ...TAVERN, battle: "@play", name: "x".repeat(61) }, /60 letters/], [{ ...TAVERN, battle: "@play", at: [9999, 9] }, /not on its picture/],
+    [{ op: "pin", do: "add", node: "port", at: [9999, 9], name: "Out", battle: "@play" }, /not on its picture/]]) refused(s, a, words);
+  const before = mark(s), a = { type: "atlasEdit", ...TAVERN, battle: "@play" }, r = ok(apply(s, a, DM));
+  h.record(before, s, describeStep(a, r.events, before, s));
+  assert.deepEqual([pin(s, "p-tavern").battle, s.world.nodes["the-glade"].parent, s.place ?? null, s.parked["the-glade"].map.name], [[madeKey("the-glade")], "port", null, "The glade"]);
+  assert.equal(json(playerView(s, PAT)), view, "a player's view is what it was");
+  ok(loadWorld(ok(worldFile(s, w.record, FILES)).pack));
+  h.undo(s);
+  assert.deepEqual([json(s.world), s.parked?.["the-glade"]], [was, undefined], "one undo takes both back");
+  const there = table();
+  refused(there.s, { ...TAVERN, battle: "@play" }, /is .* already: name that place/);
+});
+
+test("a module's own table is put on no route of the pack", () => {
+  const { s } = table();
+  s.world.tables.push({ ...structuredClone(table_(s, "road-table")), id: "mod/road-table", name: "Theirs" });
+  refused(s, { op: "table", do: "set", route: "road", table: "mod/road-table" }, /module's own table/);
+});
+
+test("what is not text where text is wanted is refused in words, and nothing throws", () => {
+  const { s } = table(), bad = { toString: null, valueOf: null };
+  did(s, ADD);
+  for (const a of [{ table: bad }, { roll: bad, ...WOLVES, name: "T", every: 30 }, { name: "T", die: "1d4", rows: [{ range: [1, 4], foes: [{ monster: bad, count: 1 }] }], every: 30 }, { name: bad, ...WOLVES, every: 30 }, { name: "T", die: bad, rows: WOLVES.rows, every: 30 }, { every: bad }])
+    refused(s, { op: "table", do: "set", route: "goat-path", ...a }, /./);
+  for (const a of [{ ...TAVERN, battle: bad }, { ...TAVERN, to: bad }, { ...TAVERN, entry: bad }, { op: "route", do: "change", route: "goat-path", mode: bad }, { op: "route", do: "change", route: "goat-path", terrain: bad },
+    { op: "node", do: "add", name: "V", image: "store-uploaded-0003", size: [5, 5], scale: bad, parent: bad }, { op: "node", do: "add", name: "V", image: "store-uploaded-0003", size: [5, 5], scale: bad, parent: "continent" }]) refused(s, a, /./);
+});
+
+test("a module's route on a table made here follows it when a new pack takes its id", () => {
+  const made = { id: "on-the-road", name: "Mine", die: "1d4", rows: [{ range: [1, 4] }], added: true, edited: true };
+  const theirs = { id: "mod/way", from: "mod/a", to: "mod/b", mode: "foot", miles: 1, encounters: { table: made.id, every: 30 } };
+  const packs = { id: "road", from: "a", to: "b", mode: "foot", miles: 1, encounters: { table: made.id, every: 30 } };
+  const next = { nodes: {}, routes: [structuredClone(theirs), structuredClone(packs)], tables: [{ id: made.id, name: "The pack's", die: "1d6", rows: [{ range: [1, 6] }] }] };
+  carryEdits({ nodes: {}, routes: [], tables: [made] }, next, undefined);
+  const now = next.tables.find((t) => t.name === "Mine").id;
+  assert.notEqual(now, made.id);
+  assert.deepEqual(next.routes.map((r) => r.encounters.table), [now, made.id]);
 });

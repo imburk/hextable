@@ -9,7 +9,7 @@
 // A pin may lead to a map the DM has and the atlas does not (#2308): it is made a place with `nodeAdd` as the pin is saved.
 // One screen, one card: the map, and a card (a sheet at the bottom of a phone, a column on a wide screen) for the pin, the group or the way tapped. With nothing tapped the card says where the party is and what can be done from there.
 import { apply, fightChoices } from './shared/engine.js';
-import { loadPack, overlayOf, using } from './shared/content/registry.js';
+import { loadPack, overlayOf, usingBeside } from './shared/content/registry.js';
 import { arrivalSpots, leftFor, parkedOf, ROAD } from './shared/places.js';
 import { STOCK_MAPS } from './shared/content/maps/index.js';
 import { readMapFile } from './editor.js';
@@ -17,7 +17,7 @@ import { carryPictures, cleanOwnMap, OWN_MAP_BYTES, workshopMap, WORKSHOP_KEY } 
 import { routeMiles } from './shared/travelrules.js';
 import { NAV_SCALES, ROUTE_MODES, TRAVEL_TERRAIN, worldFile, WORLD_LIMITS } from './shared/worldpack.js';
 import { escStrict as esc } from './esc.js';
-import { battleChoices, chanceText, keptAt, newRow, tableAction, tableForm, tableOf } from './atlasedit.js';
+import { battleChoices, chanceText, keptAt, newRow, tableAction, tableForm, tableOf, tablesFor } from './atlasedit.js';
 import { addFoe, DRAWN_ROWS, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, terrainWords } from './fighthere.js';
 import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, roadTitle, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, goingIn, watchingText, waysOut, waysTo, wayMinutes, wayName, mapSources, newPlace, pinToPlace, placeAction, placeNameFor } from './travel.js';
 
@@ -49,6 +49,8 @@ async function fitPicture(file, limit) {
 
 // What an export's packs are lent as: a characters' pack with its guest mark, for it may share its id with one of the table's own.
 export const savedLends = (packs = []) => overlayOf(packs.map((p) => (p.guest ? loadPack(p.data, { guest: true }).pack ?? p.data : p.data)));
+// The world file from a table's export. Its encounter tables may name the table's own monsters; the page keeps the table's packs installed, so they are lent beside those (`using` refuses a second set).
+export const writeWorld = (t, files) => usingBeside(savedLends(t.packs), () => worldFile(t.state, t.world, files));
 export function initAtlas({ state, isDM, act, busy = () => false, toast, transport, mine, setting, closeMenu = () => {}, toStart = () => {}, drawing = null }) {
   const S = () => state(), T = () => transport();
   let shown = false, at = null, view = null;                 // the screen is up; the atlas as last read; the navigation map looked at
@@ -471,7 +473,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   function tableCard(card1) {
     const r = routeRaw(ed.route), f = ed.form;
     if (!r) { ed = { tool: 'pins', form: null, was: '', wrong: '', note: '' }; return editCard(); }      // someone took the route away
-    const tables = S().world?.tables ?? [], shared = f.use ? at.routes.filter((x) => x.id !== r.id && x.raw.encounters?.table === f.use).length : 0;
+    const tables = tablesFor(S().world, r), shared = f.use ? at.routes.filter((x) => x.id !== r.id && x.raw.encounters?.table === f.use).length : 0;
     const use = tables.length ? choose('use', 'The table', [...(r.encounters ? [] : [['', 'A new one']]), ...tables.map((t) => [t.id, t.name])]) : '';
     const rows = f.rows.map((row, i) => `<fieldset class="at-row"><legend>Row ${i + 1} <small data-chance="${i}"></small></legend>
       <div class="at-two">${rowField(i, 'w', 'Weight', 'number', ' inputmode="numeric" min="1" step="1"')}<button type="button" data-at="ed-unrow" data-i="${i}">Remove row</button></div>
@@ -496,13 +498,6 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     'ed-pin': (d, b) => {
       const f = ed.form, p = ed.pin ? pinOf(ed.pin) : null, name = f.name.trim(), a = { op: 'pin', node: view };
       if (newPlace(f.to)) return void makePlace();
-      // The map in play is made a place first, and the pin takes that (two of the engine's actions).
-      if (f.battle === '@play') {
-        const add = placeAction(placeNameFor(S().map.name), view, null), r = tryOut(add);
-        if (!r.ok) { ed.wrong = r.error; return draw(); }
-        if (!send(add)) return;
-        f.battle = r.events.find((e) => e.type === 'nodeAdded')?.node ?? '';
-      }
       const had = p ? battleChoices(S(), pinRaw(p.id)).value : '', battle = f.battle === had ? {} : { battle: f.battle || null };
       if (!p) return change({ ...a, do: 'add', at: ed.at, name, ...(f.to ? { to: f.to } : {}), ...(f.to && f.entry ? { entry: f.entry } : {}), ...(f.battle ? battle : {}) }, () => tool('pins'));
       const led = f.to !== (p.to ?? ''), more = { ...(name !== p.name ? { name } : {}), ...(led ? { to: f.to || null } : {}), ...(led || f.entry !== (p.entry ?? '') ? { entry: f.entry || null } : {}), ...battle };
@@ -588,8 +583,8 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       if (busy()) return wrong('The table was still playing a turn. Tap again.');
       const first = tryOut(add); if (!first.ok) return wrong(first.error);
       const made = first.events.find((e) => e.type === 'nodeAdded')?.node, fightOn = ed.form.battle, had = p ? battleChoices(S(), pinRaw(p.id)).value : '';
-      if (fightOn === '@play' && src !== '@play') return wrong('Save the pin with its new place first, then choose the fight map.');
-      const pin = { ...pinToPlace(node, p, spot, name, made), ...(fightOn !== had ? { battle: fightOn === '@play' ? made : fightOn || null } : {}) };
+      // The map in play may be the new place itself; if not, the engine keeps a copy of it with the pin.
+      const pin = { ...pinToPlace(node, p, spot, name, made), ...(fightOn !== had ? { battle: fightOn === '@play' && src === '@play' ? made : fightOn || null } : {}) };
       if (!p && pin.battle === null) delete pin.battle;
       const then = apply(structuredClone(first.state), pin, { role: t.you.role, userId: t.you.userId }); if (!then.ok) return wrong(then.error);
       if (!act(add)) return wrong('It was not sent. Try again.');
@@ -607,7 +602,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   // The pack and what was drawn, together as a new world file, from what the table exports.
   async function saveAtlas() {
     const t = await T().export(), files = Object.fromEntries((t.assets ?? []).map((a) => [a.record.id, { data: a.data, name: a.record.name }]));
-    const r = using(savedLends(t.packs), () => worldFile(t.state, t.world, files));      // its encounter tables may name the table's own monsters
+    const r = writeWorld(t, files);
     if (!r.ok) return { wrong: `The atlas could not be saved. ${r.problems.slice(0, 4).join(' ')}` };
     const url = URL.createObjectURL(new Blob([JSON.stringify(r.pack)], { type: 'application/json' })), a = Object.assign(document.createElement('a'), { href: url, download: `${r.pack.world.id}.hextable-world.json` });
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);

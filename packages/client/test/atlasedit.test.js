@@ -1,11 +1,12 @@
 // The logic of the atlas editor's battle map and encounter table forms (atlasedit.js; #2357).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 
 // The client reads the rules as `./shared/...`, where the build puts them.
 registerHooks({ resolve: (spec, ctx, next) => (spec.startsWith('./shared/') ? next(new URL(`../../rules/src/${spec.slice(9)}`, import.meta.url).href, ctx) : next(spec, ctx)) });
-const { battleChoices, chanceText, keptAt, newRow, tableAction, tableForm } = await import('../atlasedit.js');
+const { battleChoices, chanceText, keptAt, newRow, tableAction, tableForm, tablesFor } = await import('../atlasedit.js');
 const { madeKey } = await import('../../rules/src/worldpack.js');
 
 const S = {
@@ -20,7 +21,7 @@ const S = {
 const pin = (battle) => ({ id: 'p', ...(battle ? { battle } : {}) });
 
 test('a pin\'s battle map: none, a battle map of the world, the map in play, or several left as they are', () => {
-  assert.deepEqual(battleChoices(S).options, [['', 'None'], ['tavern', 'Tavern'], ['cellar', 'Cellar'], ['@play', 'The map in play: The glade']]);
+  assert.deepEqual(battleChoices(S).options, [['', 'None'], ['tavern', 'Tavern'], ['cellar', 'Cellar'], ['@play', 'A copy of the map in play: The glade']]);
   assert.equal(battleChoices(S).value, '');
   assert.equal(battleChoices(S, pin(['tavern-map'])).value, 'tavern');
   assert.equal(battleChoices(S, pin([madeKey('cellar')])).value, 'cellar');
@@ -46,4 +47,18 @@ test('a new table starts as three in four nothing', () => {
   const f = tableForm(S.world, { id: 'r', name: 'Goat path' });
   f.rows[1].foes = [{ monster: 'wolf', count: 2 }];
   assert.deepEqual(tableAction(f, S.world, 'r'), { op: 'table', do: 'set', route: 'r', every: 240, roll: 'engine', name: 'On Goat path', die: '1d4', rows: [{ range: [1, 3] }, { range: [4, 4], foes: [{ monster: 'wolf', count: 2 }] }] });
+});
+
+test('a module\'s own table is listed for that module\'s routes alone', () => {
+  const world = { tables: [{ id: 't' }, { id: 'mod/t' }] };
+  assert.deepEqual([tablesFor(world, { id: 'road' }).map((t) => t.id), tablesFor(world, { id: 'mod/way' }).map((t) => t.id)], [['t'], ['t', 'mod/t']]);
+});
+
+test('the atlas is saved while the page keeps the table\'s homebrew installed', async () => {
+  const { savedLends, writeWorld } = await import('../atlas.js');
+  const { install, uninstall } = await import('../../rules/src/content/registry.js');
+  const data = JSON.parse(readFileSync(new URL('../../rules/test/fixtures/sample-pack.json', import.meta.url), 'utf8'));
+  const t = { packs: [{ data }], state: { world: null }, world: null }, over = savedLends(t.packs);
+  install(over);
+  try { assert.deepEqual(writeWorld(t, {}), { ok: false, problems: ['This table has no world.'] }); } finally { uninstall(over); }
 });

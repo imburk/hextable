@@ -57,3 +57,19 @@ test("a pin's battle map and a route's encounter table change nothing a player i
     assert.ok(!/CANARY|canary|"battle":|"encounters":|"tables":/.test(said));
   }
 });
+
+// The map in play as a pin's fight map: a copy kept as a place, and nothing of its name, or a marker of the party at it, is sent.
+test("the map in play kept with a pin as its fight map changes nothing a player is sent (twin)", () => {
+  let made = null, place = "?";
+  const loose = { ...base, setup(w) { base.setup(w); w.must({ type: "loadMap", map: { ...structuredClone(cave), name: "CANARY glade" } }); } };
+  const res = twin({ ...loose, steps }, {
+    hide: (w) => { w.must(edit({ op: "pin", do: "change", node: "port", pin: "p-tavern", battle: "@play" })); made = w.state.world.nodes["canary-glade"]; place = w.state.place ?? null; },
+    plain: (w) => { w.must(same); },
+  });
+  assert.deepEqual([made?.parent, place], ["port", null], "the hidden case happened: a place, and the table not at it");
+  for (const r of [res.plain, res.hidden]) for (const who of ["Pat", "Sam"]) {
+    const said = JSON.stringify(r.raw[who]);
+    assert.ok(said.includes("A tavern"), "they know the pin");
+    assert.ok(!/canary-glade|made-canary|"battle":/.test(said));
+  }
+});

@@ -1194,13 +1194,15 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
 
 **Build notes, #2357, a fight map for a pin and an encounter table for a route.** No state version changed, and the world file's format is as it was.
 
-- **`atlasEdit` `pin` takes `battle`**: a battle place of the world by its id (a pack's, or one made at the table), a map key the atlas names already, or null. It is kept as a file has it, a list of keys; a place made at the table is named by the key its
-  map is written under (`madeKey`), and "Fight here" reads that map from its place (`engine/travel.js` `chosenMap`). Removing the place takes its key off the pins. The card's "Fight map at this pin" also offers the map in play (made a place first, two actions).
+- **`atlasEdit` `pin` takes `battle`**: a battle place of the world by its id (a pack's, or one made at the table), a map key the atlas names already, `'@play'`, or null. It is kept as a file has it, a list of keys; a place made at the table is named by the key its
+  map is written under (`madeKey`), and "Fight here" reads that map from its place (`engine/travel.js` `chosenMap`). Removing the place takes its key off the pins.
+- **`'@play'`** is a copy of the map in play, while that is no place of the atlas: the engine keeps it as a place under the pin's navigation map, nobody there, in the same action as the pin, once all of it has been checked. It is not
+  `nodeAdd` with `here`: that moves the table to it, and the players are told of the place. One action, so a refused pin leaves nothing, a hosted table tries nothing on a state that has not caught up, and one Undo takes both back.
 - **Not stranded.** A pin is not led away from (or removed from) a parked battle place where a creature of the party is, unless another pin leads there. Where anything is kept at the place a pin lets go of, the screen asks once.
 - **`atlasEdit { op: 'table', do: 'set', route, table?, name?, die?, rows?, every?, roll? }`** writes a route's table (new, or its own changed, for every route that rolls on it) or takes another of the world's; `do: 'remove'` takes the checks off the route,
-  and a table made here that no route names goes. The checks are the linter's own (`lintTable`, `lintEncounters`) within the pack's limits. A route being travelled, or one that shares the table, refuses.
+  and a table made here that no route names goes. A module's own table goes on that module's routes alone (a world file leaves it out). The checks are the linter's own (`lintTable`, `lintEncounters`) within the pack's limits. A route being travelled, or one that shares the table, refuses.
 - **The form** has a weight for each row; the die (`1dN`) and the ranges are worked out. A table left as it was keeps its die and ranges; a changed one is written on one die.
-- **A world loaded again** keeps the tables written at the table (one whose id the new pack uses for another table takes a new id, its drawn routes with it); a pack's own table or pin that was changed is as the new pack has it.
+- **A world loaded again** keeps the tables written at the table (one whose id the new pack uses for another table takes a new id, its drawn routes and any module's with it); a pack's own table or pin that was changed is as the new pack has it.
 - **A pin takes no encounter table**: the format has `encounters` on a route only, and nothing would roll a pin's.
 
 **Build notes, #2308, a pin that leads to a map the DM has.** No engine change: a new place is `nodeAdd`, and the pin is `atlasEdit`.
