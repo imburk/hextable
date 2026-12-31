@@ -136,9 +136,9 @@ async function drawerPass(browser, url, label, opts) {
         if ((await page.textContent('#drawer-title')) !== 'Menu') throw new Error(`the list is headed ${await page.textContent('#drawer-title')}`);
         const syms = (await page.$$eval('#menu-root .pr, #menu-root .menu-row', (b) => b.filter((x) => !x.hidden && x.getClientRects().length).map((x) => { const r = x.getBoundingClientRect(), n = x.querySelector('strong, .mr-name'), q = n.getBoundingClientRect(); return { name: n.textContent.trim(), words: q.width > 20 && q.height > 8, char: x.classList.contains('pr'), spoken: x.textContent.replace(/\s+/g, ' ').trim(), w: r.width, h: r.height, l: r.left, t: r.top, r: r.right, b: r.bottom, svg: !!x.querySelector('svg, .pr-sig') }; }))).sort((a, b) => a.t - b.t);
         const names = syms.filter((x) => !x.char).map((x) => x.name);
-        if (names.join() !== 'Party,Dice,Log and chat,Setup,DM tools,About,Help and feedback') throw new Error(`the rows: ${names}`);      // solo, the player is the DM too
+        if (names.join() !== 'DM tools,Party,Dice,Log and chat,Setup,About,Help and feedback') throw new Error(`the rows: ${names}`);      // solo, the player is the DM too
         const chars = syms.filter((x) => x.char);
-        if (chars.length !== 4 || syms.findIndex((x) => !x.char) !== 4) throw new Error(`the characters are not the first four rows: ${JSON.stringify(syms.map((x) => x.name))}`);
+        if (chars.length !== 4 || syms.slice(1, 5).some((x) => !x.char)) throw new Error(`the characters are not the four rows under DM tools (#2358): ${JSON.stringify(syms.map((x) => x.name))}`);
         if (chars.some((c) => !/\d+ \/ \d+ HP|Your turn|Down|Play as/.test(c.spoken))) throw new Error(`a character's row does not say its state: ${JSON.stringify(chars.map((c) => c.spoken))}`);
         const vp = page.viewportSize();
         for (const x of syms) {
