@@ -1,5 +1,22 @@
 import { fileURLToPath } from 'node:url';
-import { sleep, scenario, wait, state, shown, waitShown, open, playSolo, closeMenu, closePanels, openTab, openMenu } from './lib.mjs';
+import { sleep, scenario, wait, state, shown, waitShown, open, playSolo, closeMenu, closePanels, openTab, openMenu, freeHero } from './lib.mjs';
+
+// An anvil's worth of gear: Chests (25 lb each) until the engine says the hero carries too much (#2381).
+const overload = (page, id) => page.evaluate(async (i) => {
+  const h = window.hextable, M = await import('./shared/modifiers.js'), chests = () => h.state.entities[i].gear.filter((g) => g === 'Chest').length;
+  while (M.burdenOf(h.state, h.state.entities[i]).band === 'clear') {       // the last Chest is the one that tips it, so one Undo takes the load back off
+    const had = chests();
+    h.act({ type: 'give', actor: i, item: 'Chest' });
+    for (let k = 0; k < 200 && chests() === had; k++) await new Promise((ok) => setTimeout(ok, 30));
+    if (chests() === had) throw new Error('a Chest was not given');
+  }
+}, id);
+// The sheet's section: its button is big enough for a finger, and nothing scrolls sideways.
+const carryFits = async (page) => {
+  const bad = await page.evaluate(() => { const b = document.querySelector('#sheet-carry-top'), body = document.querySelector('#sheet-body');
+    return { height: b.getBoundingClientRect().height, wide: body.scrollWidth - body.clientWidth }; });
+  if (bad.height < 44 || bad.wide > 1) throw new Error(`the Carrying block does not fit: ${JSON.stringify(bad)}`);
+};
 
 // ---------- table controls (issue #163) ----------
 // The DM's pace setting, the stock maps (lobby and DM panel, asking before a map replaces a game) and the import report kept in the
@@ -74,6 +91,39 @@ async function controlsSolo(browser, url, label, opts) {
         const other = await state(page, (S) => Object.values(S.entities).find((e) => e.kind === 'pc' && e.name !== 'Mira Testwell').id);
         await page.evaluate((i) => window.hextable.select(i), other);
         await wait(page, () => !document.querySelector('#sheet-import'));
+      });
+      await run.do('the DM switches on the weight rule, loads a hero with Chests, the sheet says so, the Speed falls, and Undo restores it', async () => {
+        const id = await state(page, (S) => Object.values(S.entities).find((e) => e.kind === 'pc' && e.name !== 'Mira Testwell').id);
+        await page.evaluate((i) => window.hextable.select(i), id);
+        await openMenu(page, 'sheet');
+        if (await page.$('#sheet-carry')) throw new Error('the sheet speaks of weight while the rule is off');
+        const speed = await state(page, (S, i) => S.entities[i].speed, id);
+        await openDM();
+        await page.selectOption('#dm-rule-encumbrance', 'capacity');
+        await wait(page, () => window.hextable.state.settings.encumbrance === 'capacity');
+        await page.locator('#dm-declared').scrollIntoViewIfNeeded();
+        await shot('controls-rules');
+        await overload(page, id);
+        await closePanels(page);
+        await page.evaluate((i) => window.hextable.select(i), id);
+        await openMenu(page, 'sheet');
+        await wait(page, () => /Speed 5 ft/.test(document.querySelector('#sheet-speed')?.textContent ?? ''));
+        const top = await page.$eval('#sheet-carry-top', (e) => e.textContent);
+        if (!/Carrying [\d.]+ of \d+ lb/.test(top) || !/Over what they can carry: Speed 5 ft at most\./.test(top)) throw new Error(top);
+        if (await shown(page, '#sheet-carry-list')) throw new Error('the list is open before a tap');
+        await carryFits(page);
+        await tap(page, '#sheet-carry-top');
+        await waitShown(page, '#sheet-carry-list');
+        if (!/Chest × \d+: \d+ lb/.test(await page.$eval('#sheet-carry-list', (e) => e.textContent))) throw new Error('no line for the Chests');
+        await carryFits(page);
+        await page.locator('#sheet-carry').scrollIntoViewIfNeeded();
+        await shot('controls-carrying');
+        await openDM();
+        await tap(page, '#dm-undo');
+        await closePanels(page);
+        await openMenu(page, 'sheet');
+        await wait(page, (v) => !document.querySelector('#sheet-speed') && document.querySelector('#sheet-body').textContent.includes(`Speed ${v} ft`), speed);
+        if (/Over what/.test(await page.$eval('#sheet-carry-top', (e) => e.textContent))) throw new Error('Undo did not restore the load');
       });
     } finally { await ctx.close(); }
   });
@@ -150,6 +200,29 @@ async function controlsTable(browser, url) {
         }));
         if (!asked.some((f) => JSON.parse(f).t === 'history')) throw new Error('the phone got no history answer to check');
         if (asked.some((f) => /fg-import|Imported from Fantasy|ADJUSTMENTS/.test(f))) throw new Error('the phone got the report from the history');
+      });
+      await run.do('a player\'s hero is weighed down: their phone is told once, and not again after a reload', async () => {
+        const hero = await freeHero(phone);
+        await hero.claim('tap'); await closeMenu(phone);
+        await wait(host, (i) => !!window.hextable.state.entities[i].owner, hero.id);
+        await openTab(host, 'dm'); await waitShown(host, '#dm');
+        await host.selectOption('#dm-rule-encumbrance', 'capacity');
+        await wait(phone, () => window.hextable.state.settings.encumbrance === 'capacity');
+        await overload(host, hero.id);
+        await wait(phone, () => /carries [\d.]+ lb of \d+: too much, Speed 5 ft at most\./.test(document.querySelector('#toast:not([hidden])')?.textContent ?? ''));
+        await phone.screenshot({ path: process.env.SMOKE_SHOTS ? `${process.env.SMOKE_SHOTS}/controls-phone-toast.png` : '/dev/null' }).catch(() => {});
+        await phone.reload();
+        await wait(phone, () => window.hextable?.state?.settings?.encumbrance === 'capacity', null, 20000);
+        await sleep(1200);
+        const said = await phone.evaluate(() => document.querySelector('#toast:not([hidden])')?.textContent ?? '');
+        if (/carries/.test(said)) throw new Error(`told again after a reload: ${said}`);
+        await phone.evaluate((i) => window.hextable.select(i), hero.id);
+        await openMenu(phone, 'sheet');
+        await wait(phone, () => document.querySelector('#sheet-carry-top'));
+        await carryFits(phone);
+        await phone.tap('#sheet-carry-top');
+        await phone.locator('#sheet-carry').scrollIntoViewIfNeeded();
+        await phone.screenshot({ path: process.env.SMOKE_SHOTS ? `${process.env.SMOKE_SHOTS}/controls-phone-carrying.png` : '/dev/null' }).catch(() => {});
       });
     } finally { await hostCtx.close(); await phoneCtx.close(); }
   });

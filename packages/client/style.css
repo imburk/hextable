@@ -862,7 +862,7 @@ body #lead-asks .la-note { margin: 0 0 6px; font-size: .875em; }
 /* #2381: the declared table rules, and what a hero carries on their sheet */
 #dm-declared h4 { margin: 14px 0 6px; }
 #dm-declared .assign { margin-bottom: 0; }
-#dm-declared select { width: 100%; min-height: 44px; }
+#dm-declared select { width: 100%; min-height: 44px; margin-bottom: 4px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel, #222); color: inherit; font: inherit; }
 #sheet-carry-top { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 44px; padding: 8px 10px; text-align: left; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 #sheet-carry-top .slow { font-weight: 700; color: var(--accent); }
 #sheet-carry-top .more { font-size: 12px; color: var(--muted); }

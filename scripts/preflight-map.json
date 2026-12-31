@@ -1,6 +1,20 @@
 [
   {
     "when": [
+      "packages/client/carried.js",
+      "packages/client/tablecontrols.js",
+      "packages/rules/src/content/srd52/table-rules.js"
+    ],
+    "tests": [
+      "packages/client/test/carried.test.js"
+    ],
+    "smoke": [
+      "controls"
+    ],
+    "why": "#2381: the DM's declared table rules and what a hero carries on the sheet; the pass controls switches the rule on, loads a hero and reads the sheet and the toast"
+  },
+  {
+    "when": [
       "packages/client/lightaim.js"
     ],
     "tests": [
