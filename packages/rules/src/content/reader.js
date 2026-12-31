@@ -2087,6 +2087,7 @@ function modPhrase(m, at) {
   if (hook === 'healing' && !((op === 'max' || op === 'deny') && Object.keys(m).length === 2)) { this.bad(`${at}: a modifier on healing is { on: "healing", op: "max" } or { on: "healing", op: "deny" }.`); return 'a change to healing the reader cannot read'; }
   if (hook === 'healing' && op === 'deny') return 'no healing: it cannot regain Hit Points while this lasts, whatever the healing is (Temporary Hit Points are not healing)';
   if (hook === 'healing') return 'healing at its highest: whenever it regains Hit Points from rolled healing (a spell, a potion, a feature, a Hit Point Die), each die counts as its highest number, and the bonus is added as usual; Temporary Hit Points are not healing and are rolled as usual';
+  if (hook === 'carry' && op === 'add' && isInt(m.value)) return `it counts as ${m.value} size${m.value === 1 ? '' : 's'} larger for what it can carry (counted only where the table uses Encumbrance)`;
   if (hook === 'terrain') return 'movement unaffected by Difficult Terrain: a step into it costs what it would on open ground';
   if (hook === 'speed' && op === 'immune') { if (m.magic !== true) { this.bad(`${at}: an immune modifier on speed is { on: "speed", op: "immune", magic: true }.`); return 'an immunity the reader cannot read'; } return 'a Speed that the lasting effect of a spell cannot reduce (a reduction from anything else, a condition included, still counts)'; }
   if (hook === 'condition') return `immunity to the ${cond(m.scope.condition)} condition: it cannot be given the condition, and one it has has no effect while this lasts (it is not taken off)`;
@@ -2218,7 +2219,7 @@ function modExtras(m, at, toCaster) {
       // rolls.js `modifier`: the Hit Point maximum changes when the modifier is put on, and nothing asks its `when`.
       if (!this.inTrait && tags.length && m.op === 'add') bits.push('the engine does not ask that when it changes the Hit Point maximum: it changes it whatever the situation is');
     } else if (hook === 'carry') {
-      if (!this.inTrait && tags.length) { this.never++; bits.push('the engine never applies this, since nothing reads carrying capacity'); }
+      if (!this.inTrait && tags.length) { this.never++; bits.push('the engine never applies this, since it judges no situation for carrying capacity'); }
     } else if (Object.hasOwn(JUDGED_ON, hook)) {
       const judged = m.onFail === true ? JUDGED_ON[hook].filter((t) => ON_FAIL_JUDGED.includes(t)) : JUDGED_ON[hook];
       // `attack.str`: known only when the attack says which ability it uses (a character's) or is a spell's. A creature's own attack never does.
@@ -2339,6 +2340,8 @@ export const MONSTER_TIER_WORDS = {
 // Traits the engine does not read the hook of when a creature has it from a trait (modifiers.js `sources` yields a trait's modifiers to
 // `modifiers()`, which no code calls for these: a Hit Point maximum is changed only by a step, and nothing reads carrying capacity).
 export const TRAIT_DEAD_HOOKS = ['hp.max', 'carry'];
+// Except a `carry` `add`: sizes it counts as larger for what it can carry, read where the table uses Encumbrance (modifiers.js `burdenOf`).
+const sizesCarried = (m) => m.on === 'carry' && m.op === 'add' && Number.isInteger(m.value);
 const HEADER = ['size', 'type', 'cr', 'xp'];
 // A trait that is legendary, lair or mythic text. Until the window of legendary actions lands (docs/specs/legendary.md, L1b) the seven SRD monsters that
 // carry a `legendary` block keep their two traits as well, and the reading still hands those to the DM; L1b narrows this to a trait that is not backed by a block.
@@ -2591,7 +2594,7 @@ class MonsterReading extends Reading {
       const extra = modExtras.call(this, m, at, false);
       if (extra) this.line(extra, 2);
     } finally { this.inTrait = false; }
-    if (TRAIT_DEAD_HOOKS.includes(m.on)) {
+    if (TRAIT_DEAD_HOOKS.includes(m.on) && !sizesCarried(m)) {
       this.line(`The engine never reads ${HOOK_WORDS[m.on]} from a trait, so this changes nothing.`, 2);
       this.dm(`The modifier at ${at}: the engine does not read this hook from a trait.`);
     }
@@ -3448,7 +3451,7 @@ class GrantReading extends Reading {
       if (extra) this.line(extra, depth + 1);
     } finally { this.inTrait = false; }
     if (this.kind === 'item' && m.on === 'ac' && m.op === 'add' && typeof m.value === 'number' && m.when === undefined && m.types === undefined) this.line('A flat bonus like this is put straight into the Armor Class shown on the sheet.', depth + 1);
-    if (TRAIT_DEAD_HOOKS.includes(m.on)) {
+    if (TRAIT_DEAD_HOOKS.includes(m.on) && !sizesCarried(m)) {
       this.line(`The engine never reads ${HOOK_WORDS[m.on]} from a feature, so this changes nothing.`, depth + 1);
       this.dm(`The modifier at ${at}: the engine does not read this hook from a feature.`);
     }
