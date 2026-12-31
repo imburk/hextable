@@ -113,7 +113,7 @@ export function walkFrom(map, from, size = 'medium') {
   const G = gridOf(map), level = map.levels[0], B = barriers({ ...map, objects: map.objects.map((o) => (o.edge === undefined ? o : { ...o, state: 'open' })) });
   const parts = (h) => footprint({ size }, h, G);
   const open = (k) => { const t = level.tiles[k]; return !!t && t.t === 'stone' && !B.solid(level.id, parse(k)); };
-  const fits = (h) => { const all = parts(h); return all.every((f) => open(col(f)) && !sides(G, f).some((n) => all.some((o) => col(o) === col(n)) && B.blocked(level.id, f, n))); };
+  const fits = (h) => { const all = parts(h); return all.every((f) => open(col(f))) && (all.length === 1 || all.every((f) => !sides(G, f).some((n) => all.some((o) => col(o) === col(n)) && B.blocked(level.id, f, n)))); };
   const seen = new Set(), todo = [];
   const start = [from].flat().find(fits);
   if (start) { seen.add(col(start)); todo.push(start); }
@@ -262,16 +262,14 @@ function attempt(d, kind, size, grid, name) {
     while (todo.length) {
       for (const n of sides(G, todo.pop())) if (n.q >= q0 && n.q <= q1 && n.r >= r0 && n.r <= r1 && !owner.has(col(n)) && !out.has(col(n))) { out.add(col(n)); todo.push(n); }
     }
-    for (let filled = true; filled;) {
-      filled = false;
-      for (const h of [...owner.keys()].map(parse)) for (const n of sides(G, h)) {
-        const k = col(n);
-        if (owner.has(k) || out.has(k)) continue;
-        owner.set(k, owner.get(col(h)));
-        tiles[k] = { t: 'rock' };
-        parts[owner.get(k)].cells.push(n);
-        filled = true;
-      }
+    const lined = [...owner.keys()].map(parse);
+    for (let i = 0; i < lined.length; i++) for (const n of sides(G, lined[i])) {          // grows as holes are filled
+      const k = col(n);
+      if (owner.has(k) || out.has(k)) continue;
+      owner.set(k, owner.get(col(lined[i])));
+      tiles[k] = { t: 'rock' };
+      parts[owner.get(k)].cells.push(n);
+      lined.push(n);
     }
   }
 

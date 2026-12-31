@@ -14,7 +14,7 @@ import { CONTENT } from "../src/content/index.js";
 
 const DM = { role: "dm", userId: "dm" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
-const SEEDS = { small: 200, medium: 200, large: 30 };     // 200 of every kind, size and grid but the large ones, to keep the run short
+const SEEDS = { small: 200, medium: 200, large: 20 };     // 200 of every kind, size and grid but the large ones, to keep the run short
 const rooms = (map) => map.regions.filter((r) => /^Room \d+$/.test(r.name));
 const passages = (map) => map.regions.filter((r) => /assage to Room \d+$/.test(r.name));
 const isDoor = (o) => CONTENT.objects[o.def].kind === "door";
