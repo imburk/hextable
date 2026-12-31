@@ -361,7 +361,7 @@ export function breakHTML(S, { mine = () => false } = {}) {
 }
 
 // `skip(id)`: the DM's Skip turn on a row; when given, it is the app's (a hero another player plays asks for a second tap, #1809), and `skipAsked()` is the id that waits for it. Without it the skip is sent at once.
-// ctx: { root, state(), isDM(), mine(e), act(a), pick(id), openSheet(id), toast(msg), link(e), skip(id), skipAsked(), popOut?: { can(), open() } } where link(e) is the connection state of the
+// ctx: { root, state(), isDM(), mine(e), act(a), busy(), pick(id), openSheet(id), toast(msg), link(e), skip(id), skipAsked(), popOut?: { can(), open() } } where link(e) is the connection state of the
 // player who plays e, { state, text } (the DM's tracker only; see linkdot.js), or null.
 export function createTracker(ctx) {
   const { root } = ctx;
@@ -378,8 +378,8 @@ export function createTracker(ctx) {
   const amount = () => { const n = Math.floor(Number(q('tr-amt').value)); return n > 0 ? n : 0; };
 
   // Hit points after taking (sign -1) or receiving (sign 1) the typed amount. Only the DM has maxHp.
-  function setHp(id, sign) {
-    const e = ctx.state().entities[id], n = amount();
+  function setHp(id, sign, n = amount()) {
+    const e = ctx.state().entities[id];
     if (!n) return ctx.toast('Type an amount first.');
     if (typeof e?.maxHp !== 'number') return;
     // By the rules: Temporary Hit Points first, Resistance, Concentration, death saves. Raising the dead is a DM ruling, so that alone sets Hit Points.
@@ -494,16 +494,25 @@ export function createTracker(ctx) {
     const b = ev.target.closest('button[data-do]'); if (!b) return;
     ctx.act({ type: b.dataset.do === 'away' ? 'stepAway' : 'stepBack', actor: b.dataset.id });
   });
+  // One send for each creature, so each waits for the beats of the one before (a send made while they play is dropped).
+  let sending = false;
+  function sendTicked(ids, sign, n) {
+    sending = ids.length > 0;
+    if (!sending) return;
+    if (ctx.busy?.()) return void setTimeout(() => sendTicked(ids, sign, n), 60);
+    const id = ids.shift();
+    if (ticked.has(id) && setHp(id, sign, n)) ticked.delete(id);      // cleared once sent; a send the table refused to take (offline) keeps its tick
+    render();
+    sendTicked(ids, sign, n);
+  }
   q('tr-dm').addEventListener('click', (ev) => {
-    const w = ev.target.closest('button[data-all]')?.dataset.all; if (!w) return;
+    const w = ev.target.closest('button[data-all]')?.dataset.all; if (!w || sending) return;
     if (!ticked.size) return ctx.toast('Tick the creatures first.');
     if (!amount()) return ctx.toast('Type an amount first.');
     const all = ticks();
     if (all.some((e) => doubt(e, w, all)) && asked !== askKey(w)) { asked = askKey(w); return bulk(); }
-    // Cleared once sent, so the next hit is not this one's again; a send the table dropped (beats playing, offline) keeps its tick.
     asked = '';
-    for (const id of [...ticked]) if (setHp(id, w === 'dmg' ? -1 : 1)) ticked.delete(id);
-    render();
+    sendTicked([...ticked], w === 'dmg' ? -1 : 1, amount());
   });
   if (ctx.popOut) {
     q('tr-popout').onclick = () => ctx.popOut.open();

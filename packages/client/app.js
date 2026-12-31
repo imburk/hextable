@@ -4032,7 +4032,7 @@ const POP = createPopOwner({ ui: popUi, known: (type) => ACTION_TYPES.includes(t
 // The Log section's own buttons (the turn order's is in its head, tracker.js): not offered on a phone (Decision 7), and shown or hidden as the window crosses that width.
 for (const b of $('log-pops').querySelectorAll('[data-pop]')) b.onclick = () => POP.open(b.dataset.pop);
 addEventListener('resize', () => { $('log-pops').hidden = !POP.can(); });
-const TRACKER = { root: $('tracker'), state: () => S, isDM, mine, act, toast, link: linkOf, lost: () => AS.lost,
+const TRACKER = { root: $('tracker'), state: () => S, isDM, mine, act, busy: () => skipping(), toast, link: linkOf, lost: () => AS.lost,
   // A tap on a row's name picks that creature and looks at it; on the row that is up it is Go to active (#1802: an aim that selecting another creature lost is armed again), which the lit chip of the strip was.
   pick: (id) => { if (!(S?.encounter && !S.encounter.between && id === current(S) && goToActive())) { select(id); R.focus(id); refresh(); } if (!D.wide) D.close(); },      // on a phone the map is what was asked for
   popOut: { can: () => POP.can(), open: () => POP.open('turns') },
