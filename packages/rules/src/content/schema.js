@@ -1827,8 +1827,12 @@ function lintAgain(e, say) {
 
 // `material` (docs/specs/rules-expansion.md, R12): what a costly or consumed Material component is, so that it can be looked for in the caster's gear:
 // { item, gp?, consumed?, note? }, or a list of them where the spell names several. `gp` is the least it must be worth. Every SRD spell with `costly: true`
-// says it; a homebrew spell may leave it out.
-const MATERIAL_KEYS = ['item', 'gp', 'consumed', 'note'];
+// says it; a homebrew spell may leave it out. What the engine reads beyond that (materials.js): `item` may be a list, any one of which serves; `also`, other
+// names of the same thing; `says`, any name with that word serves too; `count`, so many things each worth `gp`; `together`, several that add up to `gp`;
+// `stuff`, a thing divided by its value (dust, ink, oil); `coin`, coins of the purse; `weapon`, any weapon the caster has ready.
+const MATERIAL_KEYS = ['item', 'gp', 'consumed', 'note', 'also', 'says', 'count', 'together', 'stuff', 'coin', 'weapon'];
+const materialName = (x) => typeof x === 'string' && !!x.trim() && x.length <= 60;
+const materialNames = (x) => Array.isArray(x) && x.length >= 1 && x.every(materialName);
 function lintMaterial(e, say) {
   if (e.material === undefined) {
     if (e.costly === true && typeof e.source === 'string' && e.source.startsWith('SRD')) say('an SRD spell with `costly: true` says what its `material` is');
@@ -1840,10 +1844,14 @@ function lintMaterial(e, say) {
   for (const m of list) {
     if (!m || typeof m !== 'object' || Array.isArray(m)) { say('a `material` is { item, gp?, consumed?, note? }'); continue; }
     for (const k of Object.keys(m)) if (!MATERIAL_KEYS.includes(k)) say(`\`material.${k}\` is not something a material has`);
-    if (!(typeof m.item === 'string' && m.item.trim() && m.item.length <= 60)) say('`material.item` is what it is, in a few words');
+    if (!(materialName(m.item) || materialNames(m.item))) say('`material.item` is what it is, in a few words, or a list of such names');
     if (m.gp !== undefined && !(typeof m.gp === 'number' && Number.isFinite(m.gp) && m.gp > 0)) say('`material.gp` is the least it must be worth in gold pieces, above 0');
     if (m.consumed !== undefined && m.consumed !== true) say('`material.consumed` is true or left out');
     if (m.note !== undefined && !(typeof m.note === 'string' && m.note.trim() && m.note.length <= 200)) say('`material.note` is one short sentence');
+    if (m.also !== undefined && !materialNames(m.also)) say('`material.also` is a list of other names for it');
+    if (m.says !== undefined && !/^[a-z]{3,20}$/.test(m.says)) say('`material.says` is one word in small letters');
+    if (m.count !== undefined && !(isInt(m.count) && m.count >= 2)) say('`material.count` is how many, 2 or more');
+    for (const k of ['together', 'stuff', 'coin', 'weapon']) if (m[k] !== undefined && m[k] !== true) say(`\`material.${k}\` is true or left out`);
   }
 }
 
@@ -2533,7 +2541,9 @@ function lintArmour(e, say) {
 // A thing a hero carries that is no weapon, armour or magic item: its weight in pounds and its cost. `bundle`: how many the weight and cost are for.
 // `contents` (a pack): what is in it, `[{ item, count }]`; an `item` is gear, a weapon or armour, and never another pack. Not a homebrew kind.
 export const GEAR_KEYS = ['id', 'name', 'weight', 'cost', 'bundle', 'contents', 'focus', 'pouch', 'source', 'checked'];
-export const FOCUS_KINDS = ['arcane', 'druidic', 'holy'];
+export const FOCUS_KINDS = ['arcane', 'druidic', 'holy', 'instrument'];
+// What a class may use as a Spellcasting Focus (`casting.focus`; R12, materials.js): a kind of gear above, or the Wizard's spellbook.
+export const CLASS_FOCUS = [...FOCUS_KINDS, 'spellbook'];
 function lintGear(e, say, { gear, things }) {
   for (const k of Object.keys(e)) if (!GEAR_KEYS.includes(k)) say(`"${k}" is not something gear has (it has ${GEAR_KEYS.join(', ')})`);
   if (!ID.test(e.id ?? '') || !isText(e.name) || !isText(e.source)) say('needs a kebab-case id, a name and a source');
@@ -3440,6 +3450,7 @@ function lintClass(e, say) {
       if (c.kind === 'prepared' && !(tableRow(c.slots) && c.slots.every((r) => Array.isArray(r) && r.length <= 9 && r.every((n) => isInt(n) && n > 0)))) say('casting.slots has 20 rows of slots by spell level');
       if (c.kind === 'pact' && !(tableRow(c.slots) && tableRow(c.slotLevel) && c.slots.every((n) => isInt(n) && n > 0) && c.slotLevel.every((n) => isInt(n) && n >= 1 && n <= 5))) say('pact casting has 20 slot counts and 20 slot levels');
       if (c.from !== undefined && !isInt(c.from)) say('casting.from is the level spellcasting starts');
+      if (c.focus !== undefined && !(Array.isArray(c.focus) && c.focus.length >= 1 && c.focus.every((x) => CLASS_FOCUS.includes(x)))) say(`casting.focus is a list drawn from ${CLASS_FOCUS.join(', ')}`);
     }
   }
   // Multiclassing, optional (SRD "Multiclassing" and each class's "As a Multiclass Character"): the scores a
@@ -4918,6 +4929,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   // spells
   'spells.level': [0, 9], 'spells.range': [1, 10560000],
   'material.gp': [0.01, 50000, 100],          // a spell's Material component: 1 CP (True Strike) upwards; True Resurrection's diamonds are 25,000 GP
+  'material.count': [2, 20],
   'area.size': FEET, 'area.range': [5, 225],        // a monster's sphere or cylinder centred up to so far away (90 feet is the SRD's largest, the Adult Green Dragon's Noxious Miasma)
   'area.height': [5, 300], 'area.width': [5, 100], 'area.choose': [2, 20], 'area.count': [2, 20],
   'terrain.light': [5, 120], 'terrain.size': [5, 30], 'terrain.cost': [2, 4], 'creature.count': [1, 20], 'creature.range': [5, 1200], 'arm.range': [5, 120], 'water.by': [5, 20], 'wall.panels': [1, 10], 'bring.count': [1, 16], 'bring.within': [5, 25], 'water.size': [5, 200], 'creature.reach': [0, 120], 'creature.within': [5, 100], 'target.near': [5, 60],
@@ -4975,7 +4987,7 @@ export const HOMEBREW_LENGTHS = Object.freeze({
   'subclasses.features': 12, 'features.options': 13, 'spells.#': 5,
   // a species: 12 features, a lineage of 12 options with 6 features each (species.md, question Q9); its sizes (small, medium) and the abilities its spells may use
   'action.acts': 8, 'action.modes': 8, 'cut.add': 4, 'innate.spells': 10, 'skills.from': 18, 'species.features': 12, 'lineage.options': 12, 'options.features': 6, 'species.sizes': 2, 'species.ability': 6,
-  'objects.use': 12, 'reaction.blocks': 8, 'reaction.of': 14, 'spellPick.abilities': 6, 'spellPick.lists': 8, 'spells.classes': 8, 'spells.components': 3, 'spells.kinds': 4, 'spells.material': 4, 'step.advantageIf': 4, 'step.succeedIf': 4,
+  'objects.use': 12, 'reaction.blocks': 8, 'reaction.of': 14, 'spellPick.abilities': 6, 'spellPick.lists': 8, 'spells.classes': 8, 'spells.components': 3, 'spells.kinds': 4, 'spells.material': 4, 'material.item': 4, 'material.also': 6, 'step.advantageIf': 4, 'step.succeedIf': 4,
   'step.cure': 14, 'step.eachTurn': 4, 'step.afterEnd': 3, 'ends.onFails': 2, 'step.extraAction': 5, 'step.bonusAct': 3, 'caster.bonusAct': 3, 'step.forms': 40, 'step.ifChoice': 9, 'step.types': 14, 'step.zones': 10, 'step.home': 14, 'step.not': 14, 'step.keep': 8, 'step.variants': 14, 'step.when': 4, 'trait.modifier': 8, 'trigger.from': 20, 'use.from': 20, 'weapons.properties': 9, 'weapons.range': 2, 'zone.on': 4, 'zone.phases': 9, 'zone.caster': 4,
 });
 const GRANTS_LEN = 30;
@@ -5289,7 +5301,7 @@ const HOMEBREW_TYPES_BASE = ({
   beside: { feet: 'i', modifier: 'o' },
   terrain: { difficult: 'b|s', obscured: 's', gas: 'b', noRanged: 'b', lasts: 's', silence: 'b', light: 'i', bright: 'b', dark: 'b', globe: 'b', shell: 'b', size: 'i', cost: 'i', toward: 'b', disperses: 's', onObject: 'b' },
   reaction: { on: 's', blocks: 's[]', of: 's[]', ac: 'i', attack: 's', manual: 's' },
-  material: { item: 's', gp: 'n', consumed: 't', note: 's' },
+  material: { item: 's|a', gp: 'n', consumed: 't', note: 's', also: 's[]', says: 's', count: 'i', together: 't', stuff: 't', coin: 't', weapon: 't' },
   hitRider: { with: 's' },
   bond: { kind: 's', turn: 's', orders: 's', range: 'i', at0: 's', ends: 's[]', leash: 'i', noAttack: 'b', mount: 's', first: 's', cost: 's', thing: 'b', teleport: 'i' },
   count: { slot: 'i', base: 'i', above: 'i' },

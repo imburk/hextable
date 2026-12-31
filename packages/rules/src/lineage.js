@@ -143,7 +143,7 @@ export function historyProblem(blocks, keys) {
 
 // ---------- what an action did ----------
 const classLevels = (sheet) => new Map(classesOf(sheet).map((k) => [k.c?.id ?? '?', k.level]));
-const SPENT = { sell: 'sold', used: 'used' }, GAINED = { loot: 'loot', dm: 'dm', buy: 'bought' };
+const SPENT = { sell: 'sold', used: 'used', spell: 'used' }, GAINED = { loot: 'loot', dm: 'dm', buy: 'bought' };
 // How much of a share came from the foes: the share the DM left alone is split as the rewards were; one set by hand is the DM's beyond what the foes gave.
 function fromFoes(ev, conclusion) {
   const x = conclusion?.xp;

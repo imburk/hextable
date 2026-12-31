@@ -170,7 +170,7 @@ export const spells9 = [
   {
     id: "true-resurrection", name: "True Resurrection", source: "SRD 5.2.1",
     level: 9, school: "necromancy", classes: ["cleric","druid"],
-    time: "hour", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Diamond", gp: 25000, consumed: true, note: "One or more diamonds, worth that much together." },
+    time: "hour", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Diamond", gp: 25000, consumed: true, together: true },
     duration: "instant", concentration: false, ritual: false,
     target: {"creature": {"count": 1, "dead": true}},
     effects: [{"revive": "max", "within": 200, "unit": "year"}, {"cure": ["poisoned", "curses"]}, {"manual": "True Resurrection: the DM checks what the engine cannot see. The creature must not have died of old age. The spell also cures magical contagions, replaces damaged or missing organs and limbs, and returns an Undead creature to its non-Undead form: the DM applies those. If the original body no longer exists, the caster speaks the creature's name and it appears in an unoccupied space the caster chooses within 10 feet: the DM places it. The DM takes the diamonds worth 25,000 GP or more that the spell consumes."}],

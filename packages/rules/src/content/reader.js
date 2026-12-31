@@ -396,18 +396,29 @@ class Reading {
   // A costly or consumed Material component (rules-expansion.md, R12): one material or a list. A name the SRD's own spells use is said as it is; any other is the author's and is quoted.
   material(v) {
     const xs = Array.isArray(v) ? v.slice(0, 8) : [v];
-    if (!xs.length || !xs.every((m) => isObj(m) && typeof m.item === 'string' && m.item.trim())) { this.bad('`material` is not { item, gp, consumed, note }, or a list of them.'); return; }
-    const srd = new Set(Object.values(CONTENT.spells).filter((s) => String(s.source).startsWith('SRD')).flatMap((s) => [s.material ?? []].flat().map((m) => m.item)));
+    const namesOf = (x) => (Array.isArray(x) ? x.slice(0, 8) : [x]), named = (x) => namesOf(x).length > 0 && namesOf(x).every((n) => typeof n === 'string' && n.trim());
+    if (!xs.length || !xs.every((m) => isObj(m) && named(m.item))) { this.bad('`material` is not { item, gp, consumed, note }, or a list of them.'); return; }
+    const srd = new Set(Object.values(CONTENT.spells).filter((s) => String(s.source).startsWith('SRD')).flatMap((s) => [s.material ?? []].flat().flatMap((m) => [m.item, m.also ?? []].flat())));
+    const name = (n) => (srd.has(n) ? n : qt(n, READER_LIMITS.title)), more = [];
     const said = xs.map((m, i) => {
-      const own = srd.has(m.item), name = own ? m.item : qt(m.item, READER_LIMITS.title);
+      const items = namesOf(m.item), first = items[0].trim(), many = typeof m.count === 'number' && m.count > 1;
+      const what = items.length > 1 ? `${items.slice(0, -1).map(name).join(', ')} or ${name(items.at(-1))}` : name(items[0]);
       // No article before a stuff ("Diamond Dust", "Holy Water"), only before a thing.
-      const art = /^(powdered|salt) |(dust|water|incense|ink|oil|powder)$/i.test(m.item.trim()) ? '' : `${aAn(m.item.trim())} `;
+      const art = m.stuff === true || /^(powdered|salt) |(dust|water|incense|ink|oil|powder)$/i.test(first) ? '' : `${aAn(first)} `;
       const worth = typeof m.gp === 'number' && m.gp > 0 ? ` worth ${m.gp < 1 ? `${Math.round(m.gp * 100)} CP (${m.gp} GP)` : `${m.gp} GP`} or more` : '';
       if (worth) this.num(Array.isArray(v) ? `material.${i}.gp` : 'material.gp', m.gp, 'GP');
+      if (many) this.num(Array.isArray(v) ? `material.${i}.count` : 'material.count', m.count, '');
       const note = typeof m.note === 'string' && m.note.trim() ? ` (note: ${qt(m.note, 200)})` : '';
-      return `${art}${name}${worth}${m.consumed === true ? ', used up' : ''}${note}`;
+      if (Array.isArray(m.also) && named(m.also)) more.push(`${what} may also be written as ${namesOf(m.also).map(name).join(' or ')}.`);
+      if (typeof m.says === 'string') more.push(`Any name with the word ${qt(m.says, 20)} serves too.`);
+      if (m.stuff === true) more.push(`${what} is divided by its value: what is left over stays.`);
+      if (m.together === true) more.push(`Several of ${what} add up to the value.`);
+      if (m.coin === true) more.push(`${what} is taken from the purse.`);
+      if (m.weapon === true) more.push('Any weapon the caster has ready serves.');
+      return `${many ? `${m.count} of ` : art}${what}${worth}${many && worth ? ' each' : ''}${m.consumed === true ? ', used up' : ''}${note}`;
     });
     this.line(`Material component: ${said.join('; and ')}.`);
+    for (const line of more) this.line(line);
   }
   // `of` on a drain heal or a `maxHp` step: a damage type of the closed list that a damage step before it in the same list has.
   drainOf(of, at, o) {

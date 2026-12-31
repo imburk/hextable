@@ -58,6 +58,7 @@ export const warlock = {
   },
   "casting": {
     "ability": "cha",
+    "focus": ["arcane"],
     "kind": "pact",
     "cantrips": [
       2,

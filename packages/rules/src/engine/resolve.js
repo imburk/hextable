@@ -23,6 +23,7 @@ import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction, hitMoment, pr
 import { ARENA_RADIUS, ask, asideHero, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, notAsked, Pause, riderOf, rollDice, rolledOf, rollFor, RuleError, RUN, setAside as absentFor, spellStats, steering, tagged, tellDM, together, up } from './shared.js';
 import { bottomHolds, STRANDED, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, pushStopped, pullFeet, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp, restedBySpell, reactToRolled } from './rolls.js';
+import { spendMaterials } from '../materials.js';
 import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, dropHeld, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
 import { armed, baked, isWeapon, weaponKey } from '../imbue.js';
@@ -1664,6 +1665,7 @@ export function castReaction(s, e, sp, slot, trigger, against, ev, targets = [e.
   ev.push({ type: 'reaction', id: e.id, reaction: sp.id, name: sp.name, trigger, ...(against ? { against } : {}) });
   if (sp.def.components?.includes('v')) unhide(s, e, ev, 'spell');
   ev.push({ type: 'cast', actor: e.id, spell: sp.id, name: sp.name, hexes: null, targets: [...targets], reaction: true, ...(slot > sp.level ? { slot } : {}) });
+  spendMaterials(s, e, sp, { via }, ev);
   const { steps, unscaled } = scaleSteps(sp.def, e.level, slot || sp.level);
   if (dtype) chooseDamageType(steps, dtype);                // a Reaction to damage of a type (`reaction.of`): "chosen" is the type taken
   let fx = null;
@@ -1831,6 +1833,7 @@ export function castOnHit(s, e, t, sp, way, ev) {
     ev.push({ type: 'countered', id: e.id, spell: sp.id, name: sp.name, by });
     return null;
   }
+  spendMaterials(s, e, sp, { via: way.via }, ev);
   const { steps, unscaled } = scaleSteps(sp.def, e.level, slot || sp.level);
   let fx = null;
   if (sp.def.duration !== 'instant') {

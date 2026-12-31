@@ -1,7 +1,7 @@
 // What a hero carries and weighs it against (docs/specs/rules-expansion.md, R12: Encumbrance; SRD "Carrying Capacity"). Pure: the content to
 // search is passed in (as gearnames.js), so modifiers.js may use it without a cycle. The engine never guesses a weight: a name that no table
 // has weighs nothing and is listed in `unknown`.
-import { gearNamed, plainName, splitCount } from './gearnames.js';
+import { gearNamed, isMaterial, plainName, readPriced, splitCount } from './gearnames.js';
 import { SIZES } from './content/sizes.js';
 
 const SIZE_ORDER = Object.keys(SIZES);
@@ -13,7 +13,7 @@ const round = (n) => Math.round(n * 1000) / 1000;
 
 // The other ways a written name (without its count) may name a table entry, and no looser than these: turned round at its comma
 // ("Clothes, Fine"), and without words in brackets ("Rations (1 Day)").
-function spellings(base) {
+export function spellings(base) {
   const bare = base.replace(/\s*\([^()]*\)$/, '');
   const turned = (x) => { const m = /^([^,]+),\s*([^,]+)$/.exec(x); return m ? [`${m[2]} ${m[1]}`] : []; };
   return [...new Set([base, ...turned(base), bare, ...turned(bare)])].map((x) => ALIAS[plainName(x)] ?? x);
@@ -42,6 +42,9 @@ function find(written, content) {
     const under = baseOf(def, {}, content);
     return under ? { id: under.id, name: under.name, each: under.weight ?? 0, count: counted } : { none: true };
   }
+  // A priced spell material (materials.js): the SRD gives it no weight, so it counts nothing and is not an unknown thing.
+  const priced = readPriced(written);
+  if (priced.gp !== null && Object.values(content.spells ?? {}).some((sp) => [sp.material ?? []].flat().some((m) => isMaterial(priced.base, m)))) return { none: true };
   return null;
 }
 // The mundane weapon or armour a magic item is made from, or null (as derive.js `itemBase`, which this module may not import).

@@ -61,6 +61,7 @@ export const druid = {
   },
   "casting": {
     "ability": "wis",
+    "focus": ["druidic"],
     "kind": "prepared",
     "cantrips": [
       2,

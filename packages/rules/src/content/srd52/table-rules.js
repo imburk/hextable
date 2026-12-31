@@ -9,4 +9,11 @@ export const tableRules = [
       { id: "capacity", name: "Carrying Capacity", text: "The SRD's Carrying Capacity table, by size and Strength: a hero over what they can carry has a Speed of 5 feet at most, and over what they can drag, lift or push a Speed of 0." },
       { id: "strict", name: "Carrying Capacity, and half slows", text: "As Carrying Capacity, and a hero over half of what they can carry has 10 feet less Speed. That last part is a house rule, not in the SRD." },
     ] },
+  { id: "spell-materials", name: "Spell materials", point: "spell.materials", default: "ignore", source: "SRD 5.2.1", checked: true,
+    text: "What a hero needs for a spell's Material component. Monsters, and spells cast from items, never need it.",
+    choices: [
+      { id: "ignore", name: "Not asked", text: "Nobody is asked for materials (the default)." },
+      { id: "focus-or-pouch", name: "Focus or pouch", text: "A Material component needs a Component Pouch or a Spellcasting Focus of the caster's class. One with a price, or one the spell uses up, is left to the DM." },
+      { id: "track", name: "Tracked", text: "The SRD's rule: as above, and a component with a price or one the spell uses up must be in the caster's gear, and what is used up is taken." },
+    ] },
 ];

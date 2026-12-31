@@ -318,7 +318,7 @@ export const spells1 = [
   {
     id: "find-familiar", name: "Find Familiar", source: "SRD 5.2.1",
     level: 1, school: "conjuration", classes: ["wizard"],
-    time: "hour", range: 10, components: ["v", "s", "m"], costly: true, material: { item: "Incense", gp: 10, consumed: true },
+    time: "hour", range: 10, components: ["v", "s", "m"], costly: true, material: { item: "Incense", gp: 10, consumed: true, stuff: true },
     duration: "instant", concentration: false, ritual: true,
     target: {"self": true},
     effects: [{"summon": "form", "forms": {"type": "beast", "cr": 0}, "types": ["celestial", "fey", "fiend"], "one": "reform", "bond": {"kind": "familiar", "turn": "own", "orders": "free", "at0": "vanish", "noAttack": true}}],
@@ -484,7 +484,7 @@ export const spells1 = [
   {
     id: "illusory-script", name: "Illusory Script", source: "SRD 5.2.1",
     level: 1, school: "illusion", classes: ["bard", "warlock", "wizard"],
-    time: "minute", range: "touch", components: ["s", "m"], costly: true, material: { item: "Ink", gp: 10, consumed: true },
+    time: "minute", range: "touch", components: ["s", "m"], costly: true, material: { item: "Ink", gp: 10, consumed: true, stuff: true },
     duration: "10 days", concentration: false, ritual: true,
     target: {"self": true},
     effects: [{"manual": "Illusory Script: the caster writes on a surface, and for 10 days the writing seems to be nonsense or another message to everyone except the caster and creatures the caster names; a creature with Truesight can read it. The DM applies it."}],

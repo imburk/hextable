@@ -32,7 +32,7 @@ export const spells6 = [
   {
     id: "circle-of-death", name: "Circle of Death", source: "SRD 5.2.1",
     level: 6, school: "necromancy", classes: ["sorcerer","warlock","wizard"],
-    time: "action", range: 150, components: ["v","s","m"], costly: true, material: { item: "Black Pearl Powder", gp: 500 },
+    time: "action", range: 150, components: ["v","s","m"], costly: true, material: { item: "Black Pearl Powder", gp: 500, stuff: true },
     duration: "instant", concentration: false, ritual: false,
     target: {"area":{"shape":"sphere","size":60}},
     effects: [{"save":"con","half":true,"onFail":[{"damage":"8d8","type":"necrotic"}]}],
@@ -134,7 +134,7 @@ export const spells6 = [
   {
     id: "forbiddance", name: "Forbiddance", source: "SRD 5.2.1",
     level: 6, school: "abjuration", classes: ["cleric"],
-    time: "10 minutes", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Ruby Dust", gp: 1000, note: "Used up only by the last of thirty days of casting on one spot, which makes it last until dispelled." },
+    time: "10 minutes", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Ruby Dust", gp: 1000, note: "Used up only by the last of thirty days of casting on one spot, which makes it last until dispelled.", stuff: true, also: ["Powdered Ruby"] },
     duration: "1 day", concentration: false, ritual: true,
     target: {"self":true},
     effects: [{"manual":"Forbiddance: a ward covers up to 40,000 square feet of floor space up to 30 feet high for 1 day. Creatures cannot teleport into it or use portals to enter, and it is proofed against planar travel by way of the Astral Plane, Ethereal Plane, Feywild, Shadowfell or Plane Shift. The caster picks creature types among Aberrations, Celestials, Elementals, Fey, Fiends and Undead; one of those types entering the area for the first time on a turn or ending its turn there takes 5d10 Radiant or Necrotic damage (the caster's choice), unless it speaks the password as it enters. It cannot overlap another Forbiddance. Casting it daily for 30 days in the same place makes it last until dispelled, consuming the components on the last casting. It can be cast as a Ritual. The DM applies it."}],
@@ -241,7 +241,7 @@ export const spells6 = [
   {
     id: "magic-jar", name: "Magic Jar", source: "SRD 5.2.1",
     level: 6, school: "necromancy", classes: ["wizard"],
-    time: "minute", range: "self", components: ["v","s","m"], costly: true, material: { item: "Gem, Crystal, or Reliquary", gp: 500, note: "Any one of the three." },
+    time: "minute", range: "self", components: ["v","s","m"], costly: true, material: { item: ["Gem", "Crystal", "Reliquary"], gp: 500 },
     duration: "until dispelled", concentration: false, ritual: false,
     target: {"self":true},
     effects: [{"manual":"Magic Jar: the caster's body falls catatonic as the soul enters the container (a gem, crystal or reliquary). In the container the caster is aware of the surroundings but cannot move or take Reactions, and can only project the soul up to 100 feet to return to the body (ending the spell) or try to possess a visible Humanoid within 100 feet (not one warded by Protection from Evil and Good or Magic Circle). The target makes a Charisma save; on a failure its soul is trapped in the container, on a success it cannot be targeted again for 24 hours. A possessor controls the body but keeps its own game statistics except Hit Points, Hit Point Dice, Strength, Dexterity, Constitution, Speed and senses, which come from the host; the trapped soul is Incapacitated. A Magic action returns the soul to the container if within 100 feet. If the host dies, the caster makes a Charisma save against their own spell save DC to return, or dies. If the container is destroyed or the spell ends the soul returns to its body, and the container is destroyed; the caster dies if the body is more than 100 feet away or dead, and a trapped creature dies similarly. The DM runs it."}],
@@ -288,7 +288,7 @@ export const spells6 = [
   {
     id: "programmed-illusion", name: "Programmed Illusion", source: "SRD 5.2.1",
     level: 6, school: "illusion", classes: ["bard","wizard"],
-    time: "action", range: 120, components: ["v","s","m"], costly: true, material: { item: "Jade Dust", gp: 25 },
+    time: "action", range: 120, components: ["v","s","m"], costly: true, material: { item: "Jade Dust", gp: 25, stuff: true },
     duration: "until dispelled", concentration: false, ritual: false,
     target: {"area":{"shape":"cube","size":30}},
     effects: [{"manual":"Programmed Illusion: the caster creates an illusion of an object, creature or other visible phenomenon, no larger than a 30-foot Cube, that is imperceptible until a specified trigger (visual or audible, within 30 feet of the area) occurs. It then performs a scripted show of up to 5 minutes, then goes dormant for 10 minutes before it can trigger again. Physical interaction reveals it, and a creature that takes the Study action can make an Intelligence (Investigation) check against the spell save DC to see through it. The DM applies it."}],
@@ -324,7 +324,7 @@ export const spells6 = [
   {
     id: "true-seeing", name: "True Seeing", source: "SRD 5.2.1",
     level: 6, school: "divination", classes: ["bard","cleric","sorcerer","warlock","wizard"],
-    time: "action", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Mushroom Powder", gp: 25, consumed: true },
+    time: "action", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Mushroom Powder", gp: 25, consumed: true, stuff: true },
     duration: "1 hour", concentration: false, ritual: false,
     target: {"creature":{"count":1}},
     effects: [{"modifier": {"on": "senses", "op": "set", "value": 120, "scope": {"sense": "truesight"}}}, {"manual": "True Seeing: the engine lends the touched creature Truesight to 120 feet for the hour, which shows it Invisible creatures and lets it see in the dark. The DM adds the rest of Truesight: seeing into the Ethereal Plane, a shapechanger's true form, and through magical transformations and illusions. The spell must be cast on a willing creature: the DM judges that."}],

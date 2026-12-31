@@ -20,6 +20,7 @@ import { ask, askDM, castAbilOf, contingent, heroOfNobody, ownerOf, RUN, current
 import { baked, weaponKey } from '../imbue.js';
 import { srcOf } from '../homebrew.js';
 import { inHand } from '../weapons.js';
+import { materialsFor } from '../materials.js';
 
 // A creature has died: the game clock when it did is kept on the body (`diedAt`, minutes; a round in a fight is 0.1 of one), for Revivify's "died within
 // the last minute" (`revive`). Not kept where the clock is not a number. Not for a creature that vanished (it was not killed).
@@ -611,6 +612,8 @@ export function slotsFor(s, e, sp) {
   if (untrainedGear(e).length) return [];                      // armour worn without training bars spellcasting (SRD "Armor Training")
   if (effectsOf(s).some((fx) => fx.source === e.id && fx.noSpells)) return [];
   if (sp.def.components?.includes('v') && silentAt(s, e.pos)) return [];       // Silence: no Verbal component can be spoken in the sphere (a reaction spell is neither offered nor cast)
+  // The table rule for spell materials (materials.js): a spell it cannot pay for is not offered. A free use that needs no Material component still is.
+  if (!materialsFor(s, e, sp).ok) return freeReaction(e, sp)?.freeCast.components === 'none' ? [0] : [];
   if (sp.level === 0) return [0];
   const out = freeReaction(e, sp) ? [0] : [];
   if (s.encounter && (current(s) === e.id ? s.encounter.flags.slot : s.encounter.flags[`slot:${e.id}`])) return out;
@@ -1128,7 +1131,7 @@ export function revive(s, t, step, ev, f) {
   t.dead = false; delete t.diedAt; t.hp = 0;
   ev.push({ type: 'note', id: t.id, ...(f.actor ? { actor: f.actor } : {}), text: `${name}: ${t.name} returns to life` });
   heal(s, t, step.revive === 'max' ? t.maxHp : Math.min(step.revive, t.maxHp), ev, null, f, true);
-  ev.push({ type: 'manual', actor, name, partial: true, text: `${name} brought ${t.name} back. The engine cannot tell whether ${t.name} died of old age (which the spell cannot undo) or lacks body parts (which it does not restore), and it does not take the diamond worth 300 GP or more that the spell consumes. The DM checks those: if the revival should not have worked, undo this cast; and the DM takes the diamond from the party's gear.` });
+  ev.push({ type: 'manual', actor, name, partial: true, text: `${name} brought ${t.name} back. The engine cannot tell whether ${t.name} died of old age (which the spell cannot undo) or lacks body parts (which it does not restore), ${f.src.took ? `${name}'s material was taken from the caster. The DM checks the first two: if the revival should not have worked, undo this cast.` : 'and it does not take the diamond worth 300 GP or more that the spell consumes. The DM checks those: if the revival should not have worked, undo this cast; and the DM takes the diamond from the party\'s gear.'}` });
 }
 
 // A `light` step (Light): `t` carries a light for as long as the lasting effect that ran the step does, and it goes out with it (durations.js, endPart).

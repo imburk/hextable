@@ -33,6 +33,7 @@ export const wizard = {
   "table": {},
   "casting": {
     "ability": "int",
+    "focus": ["arcane", "spellbook"],
     "kind": "prepared",
     "cantrips": [
       3,

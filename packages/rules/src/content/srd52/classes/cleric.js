@@ -80,6 +80,7 @@ export const cleric = {
   },
   "casting": {
     "ability": "wis",
+    "focus": ["holy"],
     "kind": "prepared",
     "cantrips": [
       3,

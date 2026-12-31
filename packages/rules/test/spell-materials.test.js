@@ -64,7 +64,8 @@ test('each Components line with a price or a consumed material is one spell\'s `
     claimed.set(block.at, spell.id);
     assert.equal(spell.costly, true, `${spell.id}: ${block.text}`);
     assert.ok(spell.material, `${spell.id}: no material for ${block.text}`);
-    assert.deepEqual([spell.material].flat().map((m) => ({ gp: m.gp, consumed: m.consumed === true })), said(block.text), `${spell.id}: ${block.text}`);
+    // Coins are written per coin with their `count` (#2380: Gentle Repose's two Copper Pieces), and the line gives what they come to.
+    assert.deepEqual([spell.material].flat().map((m) => ({ gp: m.coin ? m.gp * m.count : m.gp, consumed: m.consumed === true })), said(block.text), `${spell.id}: ${block.text}`);
   }
   const lines = BLOCKS.filter((b) => COSTS.test(b.text));
   assert.deepEqual(lines.filter((b) => !claimed.has(b.at)).map((b) => `${b.at + 1}: ${b.text}`), [], 'a line with a cost that no spell claims');
@@ -72,7 +73,7 @@ test('each Components line with a price or a consumed material is one spell\'s `
 });
 
 test('the three flags this set right: Programmed Illusion and True Strike have a priced component, Private Sanctum has none', () => {
-  assert.deepEqual(CONTENT.spells['programmed-illusion'].material, { item: 'Jade Dust', gp: 25 });
+  assert.deepEqual(CONTENT.spells['programmed-illusion'].material, { item: 'Jade Dust', gp: 25, stuff: true });
   assert.equal(CONTENT.spells['true-strike'].material.gp, 0.01);
   assert.equal(CONTENT.spells['private-sanctum'].costly, undefined);
 });
@@ -105,7 +106,7 @@ test('the linter: one material or a list, closed keys, only on a costly spell; h
 test('the JSON Schema takes one material or a list, and no other key', () => {
   const defs = schemaOf('spell').$defs;
   assert.deepEqual(defs.spells.properties.material, { anyOf: [{ $ref: '#/$defs/material' }, { type: 'array', items: { $ref: '#/$defs/material' } }] });
-  assert.deepEqual(Object.keys(defs.material.properties).sort(), ['consumed', 'gp', 'item', 'note']);
+  assert.deepEqual(Object.keys(defs.material.properties).sort(), ['also', 'coin', 'consumed', 'count', 'gp', 'item', 'note', 'says', 'stuff', 'together', 'weapon']);
   assert.deepEqual(defs.material.required, ['item']);
   assert.equal(defs.material.additionalProperties, false);
 });

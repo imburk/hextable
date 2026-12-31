@@ -225,7 +225,7 @@ export const spells5 = [
   {
     id: "greater-restoration", name: "Greater Restoration", source: "SRD 5.2.1",
     level: 5, school: "abjuration", classes: ["bard","cleric","druid","paladin","ranger"],
-    time: "action", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Diamond Dust", gp: 100, consumed: true },
+    time: "action", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Diamond Dust", gp: 100, consumed: true, stuff: true, also: ["Powdered Diamond"] },
     duration: "instant", concentration: false, ritual: false,
     target: {"creature":{"count":1}},
     choice: {"of": "affliction"},
@@ -248,7 +248,7 @@ export const spells5 = [
   {
     id: "hallow", name: "Hallow", source: "SRD 5.2.1",
     level: 5, school: "abjuration", classes: ["cleric"],
-    time: "24 hours", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Incense", gp: 1000, consumed: true },
+    time: "24 hours", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Incense", gp: 1000, consumed: true, stuff: true },
     duration: "until dispelled", concentration: false, ritual: false,
     target: {"area": {"shape": "sphere", "size": 60}},
     choice: {"of": "ward"},
@@ -288,7 +288,7 @@ export const spells5 = [
   {
     id: "legend-lore", name: "Legend Lore", source: "SRD 5.2.1",
     level: 5, school: "divination", classes: ["bard","cleric","wizard"],
-    time: "10 minutes", range: "self", components: ["v","s","m"], costly: true, material: [{ item: "Incense", gp: 250, consumed: true }, { item: "Ivory Strip", gp: 50, note: "Four strips, each worth that much." }],
+    time: "10 minutes", range: "self", components: ["v","s","m"], costly: true, material: [{ item: "Incense", gp: 250, consumed: true, stuff: true }, { item: "Ivory Strip", gp: 50, count: 4 }],
     duration: "instant", concentration: false, ritual: false,
     target: {"self":true},
     pry: "learn",
@@ -372,7 +372,7 @@ export const spells5 = [
   {
     id: "reincarnate", name: "Reincarnate", source: "SRD 5.2.1",
     level: 5, school: "necromancy", classes: ["druid"],
-    time: "hour", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Rare Oil", gp: 1000, consumed: true },
+    time: "hour", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Rare Oil", gp: 1000, consumed: true, stuff: true },
     duration: "instant", concentration: false, ritual: false,
     target: {"creature":{"count":1}},
     effects: [{"manual":"Reincarnate: the caster touches a dead Humanoid, or a piece of one, dead no longer than 10 days. The spell forms a new body and calls the soul into it; the caster rolls 1d10 on the SRD species table (or the DM picks another playable species). The creature makes any choices its new species offers, recalls its former life, keeps its capabilities, but swaps the traits of its old species for those of the new one. The DM applies it."}],
@@ -384,7 +384,7 @@ export const spells5 = [
   {
     id: "scrying", name: "Scrying", source: "SRD 5.2.1",
     level: 5, school: "divination", classes: ["bard","cleric","druid","warlock","wizard"],
-    time: "10 minutes", range: "self", components: ["v","s","m"], costly: true, material: { item: "Focus", gp: 1000, note: "Such as a crystal ball, mirror or water-filled font." },
+    time: "10 minutes", range: "self", components: ["v","s","m"], costly: true, material: { item: "Focus", gp: 1000, says: "focus", also: ["Crystal Ball", "Mirror", "Water-Filled Font"] },
     duration: "10 minutes", concentration: true, ritual: false,
     target: {"self":true},
     pry: "watch",
@@ -450,7 +450,7 @@ export const spells5 = [
   {
     id: "teleportation-circle", name: "Teleportation Circle", source: "SRD 5.2.1",
     level: 5, school: "conjuration", classes: ["bard","sorcerer","warlock","wizard"],
-    time: "minute", range: 10, components: ["v","m"], costly: true, material: { item: "Rare Ink", gp: 50, consumed: true },
+    time: "minute", range: 10, components: ["v","m"], costly: true, material: { item: "Rare Ink", gp: 50, consumed: true, stuff: true },
     duration: "1 round", concentration: false, ritual: false,
     target: {"self":true},
     effects: [{"portal":true},{"manual":"Teleportation Circle: the engine opens the portal and takes whoever walks into it, with their companions and riders, to the circle whose sigil the caster named; it closes at the caster's next action that is not a move into it, when time passes or when a fight begins. The DM takes the 50 gp of inks (consumed), keeps the 365 days of casting in one place that make a circle permanent, and moves a creature that is pushed, teleported or flying onto the portal."}],

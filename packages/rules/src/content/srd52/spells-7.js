@@ -100,7 +100,7 @@ export const spells7 = [
   {
     id: "forcecage", name: "Forcecage", source: "SRD 5.2.1",
     level: 7, school: "evocation", classes: ["bard","warlock","wizard"],
-    time: "action", range: 100, components: ["v","s","m"], costly: true, material: { item: "Ruby Dust", gp: 1500, consumed: true },
+    time: "action", range: 100, components: ["v","s","m"], costly: true, material: { item: "Ruby Dust", gp: 1500, consumed: true, stuff: true, also: ["Powdered Ruby"] },
     duration: "1 hour", concentration: true, ritual: false,
     target: {"self":true},
     effects: [{"manual":"Forcecage: an immobile, Invisible, Cube-shaped prison of force appears around an area in range for up to 1 hour. It is either a cage up to 20 feet on a side with 1/2-inch bars spaced 1/2 inch apart, or a solid box up to 10 feet on a side that blocks all matter and any spells cast into or out of it. A creature completely inside is trapped; others partly inside or too large are pushed out. A trapped creature cannot leave by nonmagical means, and to use teleportation or interplanar travel to leave it must first make a Charisma save, succeeding to use that magic and wasting it on a failure. It extends into the Ethereal Plane and cannot be dispelled by Dispel Magic. The DM runs it."}],
@@ -209,7 +209,7 @@ export const spells7 = [
   {
     id: "sequester", name: "Sequester", source: "SRD 5.2.1",
     level: 7, school: "transmutation", classes: ["wizard"],
-    time: "action", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Gem Dust", gp: 5000, consumed: true },
+    time: "action", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Gem Dust", gp: 5000, consumed: true, stuff: true },
     duration: "until dispelled", concentration: false, ritual: false,
     target: {"self":true},
     effects: [{"manual":"Sequester: the caster touches an object or willing creature, which has the Invisible condition and cannot be targeted by Divination spells, detected by magic or viewed remotely. A creature enters suspended animation (Unconscious, not aging, needing no food, water or air). The caster can set a condition to end it early, which must occur or be visible within 1 mile of the target, and it also ends if the target takes any damage. The DM applies it."}],
@@ -221,7 +221,7 @@ export const spells7 = [
   {
     id: "simulacrum", name: "Simulacrum", source: "SRD 5.2.1",
     level: 7, school: "illusion", classes: ["wizard"],
-    time: "12 hours", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Powdered Ruby", gp: 1500, consumed: true },
+    time: "12 hours", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Powdered Ruby", gp: 1500, consumed: true, stuff: true, also: ["Ruby Dust"] },
     duration: "until dispelled", concentration: false, ritual: false,
     target: {"self":true},
     effects: [{"manual":"Simulacrum: after 12 hours the caster touches a Beast or Humanoid that stayed within 10 feet for the whole casting and a pile of ice or snow of the same size, which becomes a simulacrum: it uses the original's statistics at the time of casting except that it is a Construct, has half the Hit Point maximum, and cannot cast this spell. It is Friendly to the caster and designated creatures, obeys commands and acts on the caster's turn. It cannot gain levels or take rests; repairing damage takes a Long Rest and components worth 100 GP per Hit Point restored, with it within 5 feet. It lasts until it drops to 0 Hit Points (it melts), and casting the spell again destroys any earlier simulacrum. The DM adds and runs it."}],
@@ -233,7 +233,7 @@ export const spells7 = [
   {
     id: "symbol", name: "Symbol", source: "SRD 5.2.1",
     level: 7, school: "abjuration", classes: ["bard","cleric","druid","wizard"],
-    time: "minute", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Powdered Diamond", gp: 1000, consumed: true },
+    time: "minute", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Powdered Diamond", gp: 1000, consumed: true, stuff: true, also: ["Diamond Dust"] },
     duration: "until dispelled", concentration: false, ritual: false,
     target: {"self":true},
     choice: {"of": "symbol"},

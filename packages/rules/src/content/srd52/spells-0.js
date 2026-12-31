@@ -311,7 +311,7 @@ export const spells0 = [
   {
     id: "true-strike", name: "True Strike", source: "SRD 5.2.1",
     level: 0, school: "divination", classes: ["bard", "sorcerer", "warlock", "wizard"],
-    time: "action", range: "self", components: ["s", "m"], costly: true, material: { item: "Weapon", gp: 0.01, note: "One the caster is proficient with." },
+    time: "action", range: "self", components: ["s", "m"], costly: true, material: { item: "Weapon", gp: 0.01, weapon: true },
     duration: "instant", concentration: false, ritual: false,
     // The SRD's range is Self, and the attack is the weapon's own: the cast names the weapon (`weapon`) and one creature (`target`), reached by that weapon's reach or range, not the spell's (docs/specs/on-hit.md, Decision 8, `weaponAttack`).
     target: { creature: { count: 1 } },

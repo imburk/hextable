@@ -176,7 +176,7 @@ export const spells4 = [
   {
     id: "divination", name: "Divination", source: "SRD 5.2.1",
     level: 4, school: "divination", classes: ["cleric","druid","wizard"],
-    time: "action", range: "self", components: ["v","s","m"], costly: true, material: { item: "Incense", gp: 25, consumed: true },
+    time: "action", range: "self", components: ["v","s","m"], costly: true, material: { item: "Incense", gp: 25, consumed: true, stuff: true },
     duration: "instant", concentration: false, ritual: true,
     target: {"self":true},
     pry: "learn",
@@ -409,7 +409,7 @@ export const spells4 = [
   {
     id: "stoneskin", name: "Stoneskin", source: "SRD 5.2.1",
     level: 4, school: "transmutation", classes: ["druid","ranger","sorcerer","wizard"],
-    time: "action", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Diamond Dust", gp: 100, consumed: true },
+    time: "action", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Diamond Dust", gp: 100, consumed: true, stuff: true, also: ["Powdered Diamond"] },
     duration: "1 hour", concentration: true, ritual: false,
     target: {"creature":{"count":1}},
     effects: [{"modifier":{"on":"damage.taken","op":"resist","types":["bludgeoning","piercing","slashing"]}}],
