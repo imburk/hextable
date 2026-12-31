@@ -1218,3 +1218,14 @@ Shops ("Lying on the ground"), and a pile in a hero's reach has "Make a package 
 
 **Known limit.** A creature with no sheet takes a part-used item by name alone, as from a pile.
 
+
+## Build notes: bought and taken goods keep their worth (#2386, DEBT T543)
+
+- **Written.** A line that lands by name, asked for by a spell's priced component (`materials.js` `pricedInGear`, the pack's spells and lent homebrew), is
+  written `Diamond (300 GP)`, `... x2`: its value before the markup (`basePrice`: override, else the line's price, else the pack's). No price, or a magic
+  item of the pack: the bare name. A pack gear name worth no more than the pack's cost stays bare too (it counts at that cost, and Holy Water stays
+  Holy Water to everything that reads the name). The table rule does not change what is written.
+- **Sold.** `gearThing` reads a priced name (the whole name of a line or pack item wins). `sellOffer`: a shown line for the same goods at that same price
+  before markup pays as any line; else the written price times `buys.trade`. A line at another price never raises or lowers it.
+- **No money made.** For such a line a haggle does not lower the price (`quote`), as a haggled sale is capped. A price set by hand is the DM's word and
+  may be below the worth. Other goods haggle as before (DEBT T545).

@@ -10,7 +10,7 @@
 //   env.spellLevel(id)    -> a spell's level, or a falsy value for a spell the table does not have
 // `lintMarket` runs its structural checks with no `env` and adds the checks against the table's content when it has one.
 
-import { plainName, splitCount } from './gearnames.js';
+import { plainName, readPriced, splitCount, writePriced } from './gearnames.js';
 
 export const MARKET_FORMAT = 'hextable-market';
 export const MARKET_V = 1;
@@ -243,6 +243,7 @@ export const shownLines = (shop, market) => [...(shop?.lines ?? []), ...(shop?.l
 // knows, or "4 Javelins" (as a starting kit writes it) of a pack item only, since a shop's "Arrows" may be a price for a bundle.
 // Gear the pack sells in bundles (`env.item(id).bundle`) is traded a bundle at a time: "40 Arrows" is two, and a count that is no whole number of bundles is
 // none of them (the DM sets its price). A shop's own goods of that name keep the reading above.
+// A priced name ("Diamond (300 GP) x2", as spell materials are written) that nothing calls itself in full is goods of that name worth `thing.worth` copper each.
 export function gearThing(name, shop, market, env) {
   const low = name.toLowerCase(), lines = shownLines(shop, market);
   const ownGoods = (n) => lines.some((l) => !l.item && typeof l.name === 'string' && plainName(l.name) === plainName(n));
@@ -259,6 +260,11 @@ export function gearThing(name, shop, market, env) {
       const unit = w.endsWith('s') && env?.named?.(w.slice(0, -1)) ? w.slice(0, -1) : /(ch|sh|x|ss)es$/.test(w) && gear(w.slice(0, -2)) ? w.slice(0, -2) : gear(w) ? w : null;
       if (unit) return as(unit, Number(n[1]), (k) => (k > 1 ? `${k} ${w}` : unit));
     }
+    const r = readPriced(name), worth = Math.round((r.gp ?? 0) * 100);
+    if (whole(worth, 1, MAX_CP) && r.count >= 1) {
+      const t = as(r.base, 1).thing, thing = !t.item || t.kind === 'gear' ? { ...t, name: r.base, worth } : null;
+      if (thing) return { thing, unit: r.count > 1 ? writePriced(r.base, r.gp) : name, count: r.count, ...(r.count > 1 && { rest: (k) => writePriced(r.base, r.gp, k) }) };
+    }
   }
   return as(name, 1);
 }
@@ -272,9 +278,10 @@ export function offersTo(e, shop, market, env) {
 
 // What a store offers by itself for something the party carries: `thing` is { item?, name?, base?, spell?, kind? }.
 // Magic items: `buys.magic` percent of the SRD value (never the shop's markup or a line's own price; no offer when `buys.magic` is null or
-// the item has no value, as an Artifact). Otherwise a line of the shop for the same goods: its price before markup times `buys` for its kind;
+// the item has no value, as an Artifact). A priced name (`thing.worth`): a line of the shop for the same goods at that same price before markup, else the
+// written price times `buys.trade`; never a line at another price, so what was bought cheap is not sold dear. Otherwise a line of the shop for the same goods: its price before markup times `buys` for its kind;
 // otherwise a weapon, armour or gear of the pack at its cost times `buys.equipment`. Rounded down to a whole copper piece.
-// Returns { cp, cap, basis: 'magic' | 'line' | 'equipment' } or null for no offer. `cap` is what a haggle may not lift the offer above:
+// Returns { cp, cap, basis: 'magic' | 'line' | 'written' | 'equipment' } or null for no offer. `cap` is what a haggle may not lift the offer above:
 // the item's value, or for a line the store's own price for it. The DM's price (a quote) always wins and is not this function's business.
 export function sellOffer(thing, shop, market, env) {
   if (!isRec(thing)) return null;
@@ -289,11 +296,13 @@ export function sellOffer(thing, shop, market, env) {
     const v = unitValue({ item: thing.item, base: thing.base, spell: thing.spell }, env);
     return out(buys.magic, v, v, 'magic');
   }
-  const line = shownLines(shop, market).find((l) => sameGoods(l, thing));   // only goods a player is shown: a hidden line must not move the offer
+  const written = thing.worth;
+  const line = shownLines(shop, market).find((l) => sameGoods(l, thing) && (written === undefined || basePrice(l, shop, market, env)?.cp === written));   // only goods a player is shown: a hidden line must not move the offer
   if (line) {
     const b = basePrice(line, shop, market, env);
     return b && out(buys[bucket(kindOf(line, env))], b.cp, listPrice(line, shop, market, env), 'line');
   }
+  if (written !== undefined) return out(buys.trade, written, written, 'written');
   if (it && PRICED.includes(it.kind)) {
     const v = parsePrice(it.cost);
     return out(buys.equipment, v, v, 'equipment');
