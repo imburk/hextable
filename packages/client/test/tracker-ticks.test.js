@@ -129,3 +129,23 @@ test('the question names everybody; the plain button past three says how many', 
   t.press('dmg');
   for (const n of names) assert.ok(t.label('dmg').includes(n), `${n} in ${t.label('dmg')}`);
 });
+
+test('a covered body does not stop the others: they are healed in one action, the refused one is named and keeps its tick (#2389)', async () => {
+  const { apply } = await imp('shared/engine.js');
+  const t = table(), [f, g] = t.foes, h = t.hero;
+  h.hp = 0; h.dead = true;
+  g.pos = { ...h.pos };
+  f.hp = 1;
+  t.tick(h.id, f.id, g.id);
+  t.press('heal'); t.press('heal');
+  assert.deepEqual(t.sent, [{ type: 'mend', who: [f.id, g.id], amount: 5 }]);
+  assert.equal(t.label('heal'), `Heal ${h.name}`, 'the refused one alone keeps its tick');
+  assert.deepEqual(t.said, [`${h.name} is not raised: ${g.name} stands where the body lies. Move one of them first.`]);
+  const r = apply(t.s, t.sent[0], { role: 'dm', userId: 'dm' });
+  assert.ok(r.ok, r.error);      // the engine takes what is sent, and refuses the one left out
+  assert.match(apply(t.s, { type: 'mend', who: [h.id], amount: 5, revive: true }, { role: 'dm', userId: 'dm' }).error, /stands where/);
+  t.press('heal'); t.press('heal');
+  assert.equal(t.sent.length, 1, 'only the covered body is ticked: nothing is sent');
+  assert.equal(t.said.length, 2);
+  assert.equal(t.label('heal'), `Heal ${h.name}`);
+});

@@ -3,8 +3,9 @@
 // is given and sends existing actions (harm, mend, setHp for the dead, endTurn, reveal, stepAway, stepBack); it never changes anything itself. It shows
 // only what that state holds, so a player's tracker shows exactly what the player's view sent: no hidden creature, no number the
 // view held back, and a turn taken by a creature the party cannot see is one row that says so and names no one.
-import { inFight, clockText, FT, up, SETTINGS } from './shared/engine.js';
-import { under } from './shared/space.js';
+import { inFight, clockText, FT, up, SETTINGS, living } from './shared/engine.js';
+import { under, overlapAt } from './shared/space.js';
+import { gridOf } from './shared/grid.js';
 import { retimed } from './shared/durations.js';
 import { conditionName } from './shared/modifiers.js';
 import { barFor } from './three-build.js';
@@ -494,6 +495,16 @@ export function createTracker(ctx) {
     const b = ev.target.closest('button[data-do]'); if (!b) return;
     ctx.act({ type: b.dataset.do === 'away' ? 'stepAway' : 'stepBack', actor: b.dataset.id });
   });
+  // The ticked dead a heal cannot raise, since someone stands on the body: the engine would refuse the whole tap, so they are left out of it and keep their ticks (#2389).
+  // As `mend` reads it (rules dm.js `roomToRise`): in the order named, each against the living and those this tap raises before it. Id to the reason.
+  function covered(S, rows) {
+    const out = new Map(), rising = [];
+    for (const e of rows.filter((x) => x.dead)) {
+      const G = gridOf(S.map), over = [...living(S), ...rising].find((o) => o.id !== e.id && overlapAt(o, o.pos, e, e.pos, G));
+      if (over) out.set(e.id, `${shownName(S, e)} is not raised: ${shownName(S, over)} stands where the body lies. Move one of them first.`); else rising.push(e);
+    }
+    return out;
+  }
   // One action for the whole tap, so the DM's one Undo takes all of it back (#2371). It waits for beats that still play (a send made while they play is dropped) and for a question
   // that waits (the engine refuses a hit meanwhile). What is not sent keeps its tick. A single creature is sent as the row's own button sends it, so its step is named for it.
   let sending = false;
@@ -505,11 +516,13 @@ export function createTracker(ctx) {
       return void setTimeout(() => sendTicked(ids, sign, n, told || waits), 60);
     }
     const rows = ids.filter((id) => ticked.has(id)).map((id) => S.entities[id]).filter((e) => typeof e?.maxHp === 'number');
-    const hit = rows.filter((e) => sign > 0 || !e.dead);      // damage does nothing to the dead
+    const no = sign > 0 ? covered(S, rows) : new Map();
+    const hit = rows.filter((e) => (sign > 0 ? !no.has(e.id) : !e.dead));      // damage does nothing to the dead
     const who = hit.map((e) => e.id);
     const sent = hit.length === 0 ? true : hit.length === 1 ? setHp(who[0], sign, n)
       : ctx.act(sign < 0 ? { type: 'harm', who, amount: n } : { type: 'mend', who, amount: n, ...(hit.some((e) => e.dead) ? { revive: true } : {}) });
-    if (sent) for (const e of rows) ticked.delete(e.id);      // a send the table refused to take (offline) keeps its ticks
+    if (sent) for (const e of rows) if (!no.has(e.id)) ticked.delete(e.id);      // a send the table refused to take (offline) keeps its ticks
+    if (sent && no.size) ctx.toast([...no.values()].join(' '));
     render();
   }
   q('tr-dm').addEventListener('click', (ev) => {
