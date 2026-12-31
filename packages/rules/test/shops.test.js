@@ -567,7 +567,11 @@ test("sell: a stack is sold one or several at a time, as the engine or a startin
   ok(apply(s, { type: "sell", actor: "fighter", shop: id, item: "Rope x2", qty: 2 }, PAT));
   ok(apply(s, { type: "sell", actor: "fighter", shop: id, item: "4 Javelins", qty: 3 }, PAT));
   assert.deepEqual(f().gear, ["Javelin", "20 Arrows"]);
-  no(apply(s, { type: "sell", actor: "fighter", shop: id, item: "20 Arrows" }, PAT));     // no pack item is one arrow: a bundle is not a stack
+  // #2375: the table now has Arrows, a bundle of 20 for 1 GP, so "20 Arrows" is one of them (it was refused while no pack item said so). Part of a bundle is still none.
+  f().gear.push("7 Arrows");
+  no(apply(s, { type: "sell", actor: "fighter", shop: id, item: "7 Arrows" }, PAT));
+  assert.equal(ok(apply(s, { type: "sell", actor: "fighter", shop: id, item: "20 Arrows" }, PAT)).events.find((e) => e.type === "sold").price, 50);
+  assert.deepEqual(f().gear, ["Javelin", "7 Arrows"]);
 });
 
 test("sell: armour and a Shield worn from the start are taken off first, and one sold while carried cannot be put on again (#2122)", () => {

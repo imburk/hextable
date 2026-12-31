@@ -33,7 +33,7 @@ by the engine. Must work on PC, phone and tablet.
   `walls.js` works out what walls and doors block.
   The rest of `packages/rules/src`, one line each: `ai.js` (monster brain),
   `derive.js` (a character built from class and level), `forms.js` (Wild Shape
-  and other forms), `grid.js` (the geometry of hexes or squares behind one
+  and other forms), `gearnames.js` (the count written in a `gear` name, and which gear, weapon or armour of the pack it names; pure, imports nothing), `grid.js` (the geometry of hexes or squares behind one
   interface) and `hex.js` (hex maths), `handouts.js` (handouts and private
   notes, and the DM's own notebook), `history.js` (undo and redo), `hitchoices.js` (what a creature may choose after its attack hits: Divine Smite and its standing instructions), `hitpoints.js` (rolled hit points: the rolls kept on a sheet and the table's low-roll rule), `homebrew.js` (which creatures carry a
   homebrew monster), `imbue.js` (a weapon a spell or feature changes for a while: Shillelagh, Magic Weapon, Sacred Weapon; `armed` reads every attack record through it), `import-fgxml.js` and `import-uvtt.js` (Fantasy Grounds

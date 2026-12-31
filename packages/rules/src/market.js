@@ -1,14 +1,16 @@
 // The market document and the money arithmetic of shops (docs/specs/shops.md: Decisions 1, 2, 5 and 6; task P2).
-// Pure and importing nothing, so any module of the rules may use it and it adds no import cycle. Nothing here keeps state:
+// Pure, importing only gearnames.js (which imports nothing), so any module of the rules may use it and it adds no import cycle. Nothing here keeps state:
 // every function takes what it needs and returns a new value, so the engine's `buy`, `sell` and `quote` (P3) are thin over it.
 //
 // What the content supplies is passed in as `env`, so this module reads no pack and tests can stub it:
-//   env.item(id)          -> { name, kind: 'weapon' | 'armour' | 'magic', cost?: '15 GP', rarity?, consumable?: true, scroll?: true,
-//                              needs?: ['base' | 'type' | 'spell'] }, or a falsy value for an id the table does not have
+//   env.item(id)          -> { name, kind: 'weapon' | 'armour' | 'gear' | 'magic', cost?: '15 GP', bundle?, rarity?, consumable?: true,
+//                              scroll?: true, needs?: ['base' | 'type' | 'spell'] }, or a falsy value for an id the table does not have
 //   env.rarityValue(r)    -> the Magic Item Rarities and Values entry for a rarity, in copper pieces; null for an Artifact
 //   env.scrollCost(level) -> the Spell Scroll Costs entry for a spell level (0 for a cantrip), in copper pieces (the scribing cost)
 //   env.spellLevel(id)    -> a spell's level, or a falsy value for a spell the table does not have
 // `lintMarket` runs its structural checks with no `env` and adds the checks against the table's content when it has one.
+
+import { plainName, splitCount } from './gearnames.js';
 
 export const MARKET_FORMAT = 'hextable-market';
 export const MARKET_V = 1;
@@ -159,6 +161,8 @@ export const haggleDc = (shop, keeperInt) => Math.max(haggleOf(shop?.haggle).dc,
 
 // ---- Lines and list prices (Decision 5) ---------------------------------------------------------------------------------------
 
+const PRICED = ['weapon', 'armour', 'gear'];                                          // the pack states a cost for these
+
 // A line by id: the shop's own lines first, then the lines of the lists it names in its market.
 export function findLine(shop, market, id) {
   const own_ = (shop?.lines ?? []).find((l) => l?.id === id);
@@ -174,13 +178,13 @@ const resolve = (shop, market, line) => (typeof line === 'string' ? findLine(sho
 // What kind of goods a line is: its own `kind`, else what its pack item is, else plain gear.
 export const kindOf = (line, env) => line?.kind ?? env?.item?.(line?.item)?.kind ?? 'gear';
 
-// The SRD's value of a line's item, in copper pieces (steps 2 and 3 of the list price): a weapon or armour at its cost; a magic item at its
+// The SRD's value of a line's item, in copper pieces (steps 2 and 3 of the list price): a weapon, armour or gear at its cost (of a bundle, for what is sold in bundles); a magic item at its
 // rarity's value, halved (rounded up) for a consumable that is not a Spell Scroll; a Spell Scroll at double the scribing cost of its spell's
 // level; plus the cost of its `base`. Null when the line has no item, the pack has no price for it, or it is an Artifact.
 export function unitValue(line, env) {
   const it = line?.item ? env?.item?.(line.item) : null;
   if (!it) return null;
-  if (it.kind === 'weapon' || it.kind === 'armour') return parsePrice(it.cost);
+  if (PRICED.includes(it.kind)) return parsePrice(it.cost);
   if (it.kind !== 'magic' || it.noSale) return null;
   let v;
   if (it.scroll) {
@@ -226,7 +230,8 @@ export function listPrice(line, shop, market, env) {
 // ---- Selling to a store (Decision 5) ------------------------------------------------------------------------------------------
 
 const bucket = (kind) => (kind === 'magic' ? 'magic' : kind === 'trade' || kind === 'valuable' ? 'trade' : 'equipment');
-const sameGoods = (l, thing) => (l.item ? l.item === thing.item : !thing.item && typeof thing.name === 'string' && typeof l.name === 'string' && l.name.toLowerCase() === thing.name.toLowerCase());
+// A line that names no pack item is matched by name, and so it also prices the pack's ordinary gear of that name: what the DM named wins over the table.
+const sameGoods = (l, thing) => (l.item ? l.item === thing.item : (!thing.item || thing.kind === 'gear') && typeof thing.name === 'string' && typeof l.name === 'string' && plainName(l.name) === plainName(thing.name));
 
 // The goods of a shop that a player is shown: its own lines and its lists', without the hidden ones and those taken off.
 export const shownLines = (shop, market) => [...(shop?.lines ?? []), ...(shop?.lists ?? []).flatMap((lid) => (market?.lists ?? []).find((x) => x?.id === lid)?.lines ?? [])]
@@ -236,14 +241,24 @@ export const shownLines = (shop, market) => [...(shop?.lines ?? []), ...(shop?.l
 // for, `rest(k)` the name when `k` are left. `env.named(name)` is the id of the pack item of that name, or a falsy value. The whole name comes first: a pack item,
 // or goods of the shop's own that call themselves so. Failing that it may be a stack: "Rope x3" (as the engine writes what is bought) of a name either of those
 // knows, or "4 Javelins" (as a starting kit writes it) of a pack item only, since a shop's "Arrows" may be a price for a bundle.
+// Gear the pack sells in bundles (`env.item(id).bundle`) is traded a bundle at a time: "40 Arrows" is two, and a count that is no whole number of bundles is
+// none of them (the DM sets its price). A shop's own goods of that name keep the reading above.
 export function gearThing(name, shop, market, env) {
   const low = name.toLowerCase(), lines = shownLines(shop, market);
-  const goods = (n) => !!env?.named?.(n) || lines.some((l) => !l.item && typeof l.name === 'string' && l.name.toLowerCase() === n.toLowerCase());
-  const as = (unit, count, rest) => { const id = env?.named?.(unit); return { thing: id ? { item: id } : { name: unit }, unit, count, ...(rest && { rest }) }; };
+  const ownGoods = (n) => lines.some((l) => !l.item && typeof l.name === 'string' && plainName(l.name) === plainName(n));
+  const goods = (n) => !!env?.named?.(n) || ownGoods(n);
+  const itemOf = (n) => { const id = env?.named?.(n); return id ? env.item?.(id) : null; };
+  const as = (unit, count, rest) => { const id = env?.named?.(unit); return { thing: !id ? { name: unit } : env.item?.(id)?.kind === 'gear' ? { item: id, name: unit, kind: 'gear' } : { item: id }, unit, count, ...(rest && { rest }) }; };
+  const c = splitCount(name), size = c.form !== 'bare' && !ownGoods(name) && !ownGoods(c.base) ? itemOf(c.base)?.bundle : undefined;
+  if (size) return c.n > 0 && c.n % size === 0 ? as(c.base, c.n / size, (k) => `${k * size} ${c.base}`) : { thing: { name }, unit: name, count: 1 };
   if (!goods(low)) {
-    const x = /^(.+) x(\d{1,4})$/.exec(name), n = /^(\d{1,4}) (.+)s$/.exec(name);
+    const x = /^(.+) x(\d{1,4})$/.exec(name), n = /^(\d{1,4}) (.+)$/.exec(name);
     if (x && Number(x[2]) > 1 && goods(x[1])) return as(x[1], Number(x[2]), (k) => (k > 1 ? `${x[1]} x${k}` : x[1]));
-    if (n && Number(n[1]) > 1 && env?.named?.(n[2])) return as(n[2], Number(n[1]), (k) => (k > 1 ? `${k} ${n[2]}s` : n[2]));
+    if (n && Number(n[1]) > 1) {
+      const w = n[2], gear = (u) => { const it = itemOf(u); return it?.kind === 'gear' && !it.bundle; };   // "10 Torches", "5 Rations": gear's plurals too
+      const unit = w.endsWith('s') && env?.named?.(w.slice(0, -1)) ? w.slice(0, -1) : /(ch|sh|x|ss)es$/.test(w) && gear(w.slice(0, -2)) ? w.slice(0, -2) : gear(w) ? w : null;
+      if (unit) return as(unit, Number(n[1]), (k) => (k > 1 ? `${k} ${w}` : unit));
+    }
   }
   return as(name, 1);
 }
@@ -258,7 +273,7 @@ export function offersTo(e, shop, market, env) {
 // What a store offers by itself for something the party carries: `thing` is { item?, name?, base?, spell?, kind? }.
 // Magic items: `buys.magic` percent of the SRD value (never the shop's markup or a line's own price; no offer when `buys.magic` is null or
 // the item has no value, as an Artifact). Otherwise a line of the shop for the same goods: its price before markup times `buys` for its kind;
-// otherwise a weapon or armour of the pack at its cost times `buys.equipment`. Rounded down to a whole copper piece.
+// otherwise a weapon, armour or gear of the pack at its cost times `buys.equipment`. Rounded down to a whole copper piece.
 // Returns { cp, cap, basis: 'magic' | 'line' | 'equipment' } or null for no offer. `cap` is what a haggle may not lift the offer above:
 // the item's value, or for a line the store's own price for it. The DM's price (a quote) always wins and is not this function's business.
 export function sellOffer(thing, shop, market, env) {
@@ -279,7 +294,7 @@ export function sellOffer(thing, shop, market, env) {
     const b = basePrice(line, shop, market, env);
     return b && out(buys[bucket(kindOf(line, env))], b.cp, listPrice(line, shop, market, env), 'line');
   }
-  if (it && (it.kind === 'weapon' || it.kind === 'armour')) {
+  if (it && PRICED.includes(it.kind)) {
     const v = parsePrice(it.cost);
     return out(buys.equipment, v, v, 'equipment');
   }

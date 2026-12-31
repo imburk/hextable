@@ -15,6 +15,7 @@
 import { CONTENT } from '../content/index.js';
 import { spellItems } from '../content/srd52/spell-items.js';
 import { itemName } from '../derive.js';
+import { gearNamed, plainName } from '../gearnames.js';
 import { shownTo } from '../handouts.js';
 import { inArea } from '../space.js';
 import { buysOf, change, cleanPurse, COINS, findLine, formatCoins, formatCp, gearThing, haggle, haggleDc, haggleOf, kindOf, lintMarket, listPrice,
@@ -39,7 +40,7 @@ const textOk = (v, max, what) => { const t = cleanText(v, max); (t.length && t.l
 
 // A magic item's `base` is chosen per item unless it names exactly one (a Sun Blade is a longsword): only then is it needed on a line.
 const oneBase = (b) => { const w = b?.weapon ?? b?.armour; return Array.isArray(w) && w.length === 1; };
-// The lookups market.js takes (its header): the table's weapons, armour and magic items (the SRD's and, inside `using`, the homebrew
+// The lookups market.js takes (its header): the table's weapons, armour, ordinary gear and magic items (the SRD's and, inside `using`, the homebrew
 // packs'), the SRD's prices (P1) and the spells' levels.
 // What a spell makes (content/srd52/spell-items.js) has no price: it is not found or bought, and it goes when the spell does. `noSale` on the item says so to market.js.
 const SPELL_MADE = new Set(spellItems.map((x) => x.id));
@@ -49,13 +50,20 @@ export function marketEnv() {
   return {
     named(name) {
       const low = String(name).toLowerCase();
-      return [...Object.values(CONTENT.weapons), ...Object.values(CONTENT.armour), ...Object.values(CONTENT.items).filter((d) => !d.variant && !d.base)].find((d) => d.name.toLowerCase() === low)?.id ?? null;
+      const arms = [...Object.values(CONTENT.weapons), ...Object.values(CONTENT.armour), ...Object.values(CONTENT.items).filter((d) => !d.variant && !d.base)].find((d) => d.name.toLowerCase() === low);
+      if (arms) return arms.id;
+      const plain = plainName(name), thing = Object.values(CONTENT.gear).find((d) => plainName(d.name) === plain);
+      // A focus as a starting kit writes it, "Arcane Focus (crystal)", is that form of the table.
+      return thing?.id ?? (/^(arcane focus|druidic focus|holy symbol) \(/.test(plain) ? gearNamed(plain, { gear: CONTENT.gear })?.id ?? null : null);
     },
     item(id) {
       if (typeof id !== 'string') return null;
       if (own(CONTENT.weapons, id)) return { name: CONTENT.weapons[id].name, kind: 'weapon', cost: CONTENT.weapons[id].cost };
       if (own(CONTENT.armour, id)) return { name: CONTENT.armour[id].name, kind: 'armour', cost: CONTENT.armour[id].cost };
-      if (!own(CONTENT.items, id)) return null;
+      if (!own(CONTENT.items, id)) {
+        const g = own(CONTENT.gear, id) ? CONTENT.gear[id] : null;
+        return g && { name: g.name, kind: 'gear', cost: g.cost, ...(g.bundle ? { bundle: g.bundle } : {}) };
+      }
       const d = CONTENT.items[id], scroll = d.category === 'scroll' && d.variant === 'spell', needs = [];
       if (d.base && !oneBase(d.base)) needs.push('base');
       if (d.variant === 'damageType') needs.push('type');
@@ -106,6 +114,7 @@ export function lineName(line) {
   if (own(CONTENT.items, id)) return itemName(CONTENT.items[id], line);
   if (own(CONTENT.weapons, id)) return CONTENT.weapons[id].name;
   if (own(CONTENT.armour, id)) return CONTENT.armour[id].name;
+  if (own(CONTENT.gear, id)) return CONTENT.gear[id].name;
   return String(id ?? 'something');
 }
 const withQty = (name, qty) => (qty > 1 ? `${name} x${qty}` : name);
@@ -194,7 +203,9 @@ function land(s, e, line, qty, why) {
     for (const x of made) out.push({ type: 'gear', id: e.id, item: itemName(CONTENT.items[line.item], x), key: x.id, pack: line.item, why });
     return out;
   }
-  const name = withQty(lineName(line), qty);
+  // Goods the table sells in a bundle are written by their count, so that what is carried reads as what was bought: two bundles of Arrows are "40 Arrows".
+  const g = own(CONTENT.gear, line.item) ? CONTENT.gear[line.item] : null;
+  const name = g?.bundle && plainName(lineName(line)) === plainName(g.name) ? `${qty * g.bundle} ${g.name}` : withQty(lineName(line), qty);
   name.length <= 80 || fail('That name is too long to carry.');
   (Array.isArray(e.gear) ? e.gear.length : 0) < 60 || fail(`${e.name} carries 60 things by name already.`);
   e.gear = [...(e.gear ?? []), name];
