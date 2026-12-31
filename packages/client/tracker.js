@@ -361,7 +361,7 @@ export function breakHTML(S, { mine = () => false } = {}) {
 }
 
 // `skip(id)`: the DM's Skip turn on a row; when given, it is the app's (a hero another player plays asks for a second tap, #1809), and `skipAsked()` is the id that waits for it. Without it the skip is sent at once.
-// ctx: { root, state(), isDM(), mine(e), act(a), busy(), pick(id), openSheet(id), toast(msg), link(e), skip(id), skipAsked(), popOut?: { can(), open() } } where link(e) is the connection state of the
+// ctx: { root, state(), isDM(), mine(e), act(a), busy(), replies(), pick(id), openSheet(id), toast(msg), link(e), skip(id), skipAsked(), popOut?: { can(), open() } } where link(e) is the connection state of the
 // player who plays e, { state, text } (the DM's tracker only; see linkdot.js), or null.
 export function createTracker(ctx) {
   const { root } = ctx;
@@ -494,16 +494,24 @@ export function createTracker(ctx) {
     const b = ev.target.closest('button[data-do]'); if (!b) return;
     ctx.act({ type: b.dataset.do === 'away' ? 'stepAway' : 'stepBack', actor: b.dataset.id });
   });
-  // One send for each creature, so each waits for the beats of the one before (a send made while they play is dropped).
+  // One send for each creature, so each waits for the one before: for the table's answer (`ctx.replies`, a count of what it has said; at a hosted table a send says nothing of what came of it), for its beats (a send made
+  // while they play is dropped) and for any question it opened (the engine refuses every other hit meanwhile). What is not sent keeps its tick.
   let sending = false;
-  function sendTicked(ids, sign, n) {
+  function sendTicked(ids, sign, n, last = null, told = false) {
     sending = ids.length > 0;
     if (!sending) return;
-    if (ctx.busy?.()) return void setTimeout(() => sendTicked(ids, sign, n), 60);
-    const id = ids.shift();
-    if (ticked.has(id) && setHp(id, sign, n)) ticked.delete(id);      // cleared once sent; a send the table refused to take (offline) keeps its tick
+    const later = (said = told) => void setTimeout(() => sendTicked(ids, sign, n, last, said), 60);
+    if (last && ctx.replies?.() === last.at) {
+      if (Date.now() - last.when < 10000) return later();
+      sending = false; return ctx.toast('No answer from the table: those still ticked were not sent.');
+    }
+    if (ctx.busy?.()) return later();
+    const S = ctx.state();
+    if (S.pending || S.prompt) { if (!told) ctx.toast('A question waits: those still ticked are sent once it is answered.'); return later(true); }
+    const id = ids.shift(), at = ctx.replies?.();
+    if (ticked.has(id) && setHp(id, sign, n)) { ticked.delete(id); last = at === undefined ? null : { at, when: Date.now() }; }      // cleared once sent; a send the table refused to take (offline) keeps its tick
     render();
-    sendTicked(ids, sign, n);
+    sendTicked(ids, sign, n, last);
   }
   q('tr-dm').addEventListener('click', (ev) => {
     const w = ev.target.closest('button[data-all]')?.dataset.all; if (!w || sending) return;

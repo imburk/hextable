@@ -102,7 +102,13 @@ export const nothingLeft = (c) => { const sp = standingSpell(c); return sp?.tier
 function overBy(c, s) {
   if (c?.kind !== 'manual' || !s?.entities || s.encounter) return false;
   const ids = [c.actor, ...(c.ids ?? [])].filter((id) => typeof id === 'string');
-  return ids.length > 0 && ids.every((id) => !Object.hasOwn(s.entities, id) || (s.entities[id].dead && s.entities[id].side !== 'party'));
+  return ids.length > 0 && ids.every((id) => { const e = creatureOf(s, id); return !e || (e.dead && e.side !== 'party'); });
+}
+// A creature wherever the game keeps it: on the table, in a place parked, or in its master's pocket dimension. One of those is not gone.
+function creatureOf(s, id) {
+  const sets = [s.entities, ...Object.values(s.parked ?? {}).map((r) => r?.entities)];
+  for (const m of sets.flatMap((x) => Object.values(x ?? {}))) if (m.pocket) sets.push(m.pocket);
+  return sets.find((x) => x && Object.hasOwn(x, id))?.[id] ?? null;
 }
 // The travel day's food and water (engine/rests.js): something to ask only of a party that went short.
 const onlyIfShort = (c) => c?.kind === 'manual' && !c.actor && c.name === 'Food and water';

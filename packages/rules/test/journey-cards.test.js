@@ -48,3 +48,13 @@ test("a route with no name is named by its two ends, never by its id", () => {
   assert.doesNotMatch(card.text, /"road"/);
   assert.match(card.text, /^The way from .+ to .+ has an encounter table/);
 });
+
+test("the DM's own stop after a found encounter keeps its card: the fight can still be called", () => {
+  const { s, ok, cards, toCheck, pack } = road();
+  toCheck();
+  ok({ type: "journeyEnd", arrive: false });
+  assert.deepEqual(cards(), ["Encounters", "Encounter"]);
+  ok({ type: "journeyFight", map: pack.maps["keep-map"] });
+  assert.ok(Object.values(s.entities).some((e) => e.tpl === "wolf"));
+  assert.deepEqual(cards(), ["Encounters"]);
+});

@@ -799,6 +799,7 @@ let owedDesk = [], lapse = null, lapseDrawn = null;      // #1990: of owedWho, t
 let placeAsk = null;     // #2157: set when the DM taps to add or place a creature: the update that does it says where it landed
 let refreshAsk = null;   // set when the DM taps Refresh from sheet or Refresh the party: the next update says what was remade (refresh.js)
 let acted = 0;           // actions sent or armed, so a key's step can tell whether its tap sent one
+let heard = 0;           // updates and refusals from the table, so a send of several can wait for the answer to each (tracker.js)
 const dieAsked = new Map();      // #1255: the creatures a Hit Die was asked for just now: the roll is told when it comes back (the events say neither who asked nor by whom)
 function act(action, byAI = false) {       // truthy when the action went out (or is armed to), falsy when it was dropped
   if (byAI ? skipping() : skippedBy()) return;
@@ -872,6 +873,7 @@ const DW = createDiceWait({ idle: () => TL.whenIdle(), flush: () => TL.skip(), e
 const throwFor = (state, groups) => { dicing = state; syncPlaying(); return DICE.play(groups).finally(() => { dicing = null; syncPlaying(); }); };
 const thrown = [];          // the last rolls thrown on this device, for tests: window.hextable.thrown
 function received(state, events, fresh) {
+  heard++;
   POP.update(T.you, state, events, fresh);       // pop-out windows are given what this window is given (popowner.js)
   const made = S && !fresh ? throwsOf(state, events) : [];
   POP.throws(made);       // a dice window throws them itself, whatever this screen's own setting; and they are kept for one opened later (#2299)
@@ -4032,7 +4034,7 @@ const POP = createPopOwner({ ui: popUi, known: (type) => ACTION_TYPES.includes(t
 // The Log section's own buttons (the turn order's is in its head, tracker.js): not offered on a phone (Decision 7), and shown or hidden as the window crosses that width.
 for (const b of $('log-pops').querySelectorAll('[data-pop]')) b.onclick = () => POP.open(b.dataset.pop);
 addEventListener('resize', () => { $('log-pops').hidden = !POP.can(); });
-const TRACKER = { root: $('tracker'), state: () => S, isDM, mine, act, busy: () => skipping(), toast, link: linkOf, lost: () => AS.lost,
+const TRACKER = { root: $('tracker'), state: () => S, isDM, mine, act, busy: () => skipping(), replies: () => heard, toast, link: linkOf, lost: () => AS.lost,
   // A tap on a row's name picks that creature and looks at it; on the row that is up it is Go to active (#1802: an aim that selecting another creature lost is armed again), which the lit chip of the strip was.
   pick: (id) => { if (!(S?.encounter && !S.encounter.between && id === current(S) && goToActive())) { select(id); R.focus(id); refresh(); } if (!D.wide) D.close(); },      // on a phone the map is what was asked for
   popOut: { can: () => POP.can(), open: () => POP.open('turns') },
@@ -4817,6 +4819,7 @@ function start(transport, map = null) {
   };
   T.on.takeResult = (msg) => SO.result(msg);
   T.on.error = (msg, expired) => {
+    heard++;
     if (!expired && T.you && RC.refused(msg)) return;       // a refused offer or answer is said where it was made (reviewchar.js)
     if ((msg === QUESTION_ENGINE || msg === 'The table is waiting for dice to be rolled.') && askedWords()) msg = askedWords();       // #1784: the engine's words say a reaction is awaited; they do not say it is the player's to answer
     // The engine refused a step the monster AI chose: end its turn rather than ask again.

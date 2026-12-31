@@ -11,6 +11,7 @@
 //                       found: null | { table, row },      // what the last check found, for `journeyFight`; the row's number in its table
 //                       wayside: null | node, from, scene, // the site of a fight on the way, the place they left for it (the road or the vessel) and the road scene set aside meanwhile
 //                       stopped: null | 'day' | 'dm' | 'fight' | 'scene' | 'check' }      // the last three: a check that found something, or the fight on the way
+//                       unshown?: [ids],         // a fight called aboard after a check's stop: who was there before it, until the players see a new foe or the DM travels on
 //                       halt,                    // null | 'day' | 'dm': the stop players are told of (view-places.js), kept apart from `stopped` so that it is the same whatever a check found; `journeyResume` goes back to it
 //   s.world.galloped: { [mount id]: true }: mounts whose hour at twice the distance is spent, on this journey or one before it, until they have had a Short or Long Rest (rests.js).
 import { effectsOf, startEffect, useUp } from '../durations.js';
@@ -274,7 +275,7 @@ export const handlers = {
     }
     if (j.today >= j.limit && around) { j.today = 0; j.told = false; }      // a vessel that sails around the clock begins another day
     a.push || j.today < j.limit || fail(`They have travelled ${hoursOf(j.today)} hours since their last Long Rest: camp (a Long Rest), or push on (push).`);
-    j.stopped = null; j.halt = null; j.found = null;      // what a check found and nobody fought is passed by
+    j.stopped = null; j.halt = null; j.found = null; delete j.unshown;      // what a check found and nobody fought is passed by
     if (j.next === undefined) j.next = nextCheck(r, j.done);
     let stop = null;
     // A check that falls on the way there; one that would fall as they arrive is not made.
@@ -355,6 +356,8 @@ export const handlers = {
       Object.assign(j, { wayside: id, from, scene: from === ROAD && sc ? sc : null });
       if (j.scene?.open) ev.push({ type: 'sceneEnd', scene: sc.id, title: sc.title, why: 'set aside' });
     } else a.name === undefined && a.entry === undefined || fail('The fight is on the vessel: it needs no name or entry.');
+    // Aboard, the players may see nothing of the call (hidden foes): what the road's stop told them stands (view-places.js `waits`, #2361). `unshown`: who was there before it.
+    if (own && (j.found || j.stopped === 'check')) j.unshown = Object.keys(s.entities);
     if (j.halt === undefined) j.halt = haltOf(j);
     j.stopped = 'fight'; j.found = null;
     if (!foes.list.length) return;
@@ -378,7 +381,7 @@ export const handlers = {
       j.stopped === 'fight' || fail('They are on the way already.');
       a.keep === undefined || fail('There is no place beside the road to keep.');
     }
-    j.stopped = j.halt ?? null; j.found = null;              // stopped as they were before the fight: at the day's end, or by the DM
+    j.stopped = j.halt ?? null; j.found = null; delete j.unshown;      // stopped as they were before the fight: at the day's end, or by the DM
     j.travellers = [...onTheWay(s)];
     putPace(s);
     ev.push({ type: 'journeyResumed', route: j.route });

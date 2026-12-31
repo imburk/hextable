@@ -45,3 +45,15 @@ test('an encounter card offers the atlas, where the fight is called and the part
   t.mount.ls.click({ target: b });
   assert.deepEqual(t.seen, ['atlas']);
 });
+
+test('a creature kept in another place, or in its master\'s pocket, is not gone: its card does not fold as over', () => {
+  for (const keep of [(s, e) => { s.parked = { cellar: { entities: { [e.id]: e } } }; }, (s, e) => { Object.values(s.entities).find((x) => x.side === 'party').pocket = { [e.id]: e }; }]) {
+    const t = tray((s) => {
+      const foe = Object.values(s.entities).find((e) => e.side === 'foe');
+      note(s, 'Curse', `${foe.name} is cursed. The DM rules it.`);
+      delete s.entities[foe.id];
+      keep(s, foe);
+    });
+    assert.equal(t.TD.due(), 1);
+  }
+});

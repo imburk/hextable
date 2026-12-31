@@ -131,7 +131,7 @@ function journeyOver(s, c) {
   if (c.kind !== 'manual' || c.actor !== null) return false;
   const j = s.journey;
   if (c.name === JOURNEY_TABLE) return !j;
-  return c.name === JOURNEY_CHECK && (!j || !!j.wayside || !(j.stopped === 'check' || j.stopped === 'scene' || (j.stopped === 'fight' && !!j.found)));
+  return c.name === JOURNEY_CHECK && (!j || !!j.wayside || !(j.stopped === 'check' || !!j.found));      // what was found can be fought for as long as `found` stands, the DM's own stop or not
 }
 
 // What `record` does last: a creature that has died or gone takes its "You run" card with it, and is forgotten.
