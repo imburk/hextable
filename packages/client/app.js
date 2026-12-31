@@ -17,7 +17,7 @@ import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView, outOfView, nextTake, fightLookIds, bodyBox } from './nexttarget.js';       // #1765, #1823; #2084; #2249
 import { floatDelay } from './labels.js';       // #2084: numbers over one creature spaced out
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, foeHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, spentCoinWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords, dmTurnWords, dmStrikeWords, ringQuiet, restSaid } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137, #2249
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, dieHelp, TURN_HELP, foldAnswered, provokeWords, saveHow, foeHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, spentCoinWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords, dmTurnWords, dmStrikeWords, ringQuiet, restSaid } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137, #2249
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit, meleeInstead, openTap, firstHeroes, memoFor, askStamp, askStands, strikeWords, strikeAsked, strikePress } from './armedtap.js';       // #1897
@@ -2733,7 +2733,7 @@ function refresh() {
   { const note = targetNote(waitFor?.most, waitFor?.n, aimRefusal), n = $('aim-note');
     n.hidden = !note; if (n.textContent !== note) n.textContent = note; }
   if (mode.pinned) dieHelpNow = false;       // #2084: a tap that laid an area has chosen its target: the aim bar, with what it catches and its buttons, keeps its height on a phone
-  aimHelp().hidden = !dieHelpNow;       // #2084 (#2029 item 11): the first-time words about the die, a line of the hint bar (a band the map is measured clear of), not a toast over the foe
+  { const el = aimHelp(), words = dieHelp(mode.kind === 'spell'); if (el.textContent !== words) el.textContent = words; el.hidden = !dieHelpNow; }       // #2084 (#2029 item 11): the first-time words about the die, a line of the hint bar (a band the map is measured clear of), not a toast over the foe
   if (friendAsk && (!S.entities[friendAsk.id] || !(mode.kind === 'attack' || mode.kind === 'action' || (mode.kind === 'feature' && friendAsk.doubt)))) friendAsk = null;
   if (keyMark?.doubt && !friendAsk?.doubt) keyMark = null;       // #1884: the mark the question set goes with it
   if (friendAsk?.doubt) { hint = doubtWords({ took: name(friendAsk.id), other: name(friendAsk.doubt.other), verb: doubtVerb(), touch: fingerNow() }); friendUi = true; waitFor = null; }       // #1884

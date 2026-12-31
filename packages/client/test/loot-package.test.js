@@ -52,7 +52,7 @@ test("the DM's log says one true line of a package made shown, and keeps both fa
   const s = won(), r = apply(s, { type: 'conclusion', package: {} }, DM);
   assert.ok(r.ok, r.error);
   const left = (evs) => { const echo = SH.echoesOf(evs); return evs.filter((e) => /^shop/.test(e.type) && !echo.includes(e)).map((e) => SH.shopWords(e, true, s.shops)); };
-  assert.deepEqual(left(r.events), ['The Spoils is open.']);
+  assert.deepEqual(left(r.events), ['Things to take: Spoils.']);
   assert.deepEqual(left(r.events.filter((e) => e.type !== 'shopShown')), ['You make the Spoils. Players are not shown it yet.']);
 });
 
@@ -62,4 +62,12 @@ test('the name typed under "Open a shop" does not name a package made of a pile'
   go(s, { type: 'drop', actor: 'fighter', item: 'Rusty key' });
   assert.equal(D.openAction(s, D.pileRows(s)[0].action, 'The Outfitter').action.name, undefined);
   assert.equal(D.openAction(s, { type: 'openShop', kind: 'store' }, 'The Outfitter').action.name, 'The Outfitter');
+});
+
+test('#2397: the one who takes is told what they got; nobody else is, and a share-out is not a take', () => {
+  const took = { type: 'took', shop: 's1', id: 'fighter', name: 'Silver Idol', qty: 1 }, n = () => 'Brenna', shops = [{ id: 's1', kind: 'loot', name: 'Spoils' }];
+  assert.equal(SH.gotWords([took], [{ id: 'fighter' }], n, shops), 'Brenna takes Silver Idol from the Spoils.');
+  assert.equal(SH.gotWords([took], [{ id: 'cleric' }], n, shops), '');
+  assert.equal(SH.gotWords([{ ...took, split: ['fighter'] }], [{ id: 'fighter' }], n, shops), '');
+  assert.equal(SH.openWords('Spoils 2', 'loot'), 'Things to take: Spoils 2.');
 });
