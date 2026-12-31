@@ -574,6 +574,7 @@ function sideTag(f, t, tag) {
 // it lands on nothing the party knows of it stays the game's, for all, and nothing is asked.
 // `byCount`: the roll is shared only because several targets were named (a cast at more than one creature, a zone's bolts), where one target alone would have rolled its own after
 // its save. With one target the party knows of among them it is put at that same moment (`LAZY`), so that when the question comes tells nothing of the others.
+const CUT = new WeakSet();      // shared rolls a reaction to a damage roll has been asked about (docs/specs/prompts.md, stage P5): once, not once for each creature in the area
 const PUT = new WeakSet(), LAZY = new WeakSet(), BY_COUNT = new WeakSet();      // by the `shared` object of one run: put (or looked at) already; to be put at its one known target; shared by count
 export function sharedRolls(s, steps, max = false, byCount = false) {
   const shared = {};
@@ -1046,9 +1047,21 @@ function exec(s, ev, kit, f, step, at) {
     // May this target's roll be put to an outside roller? Only where the party knows of the target (outside dice, review points 5 and 6).
     const asks = !!e && !!kit.unknown && !kit.unknown(s, t);
     const thrown = [];                                          // the dice these steps rolled, for a leap (Chromatic Orb)
+    // A reaction to a damage roll (Cutting Words; the kit's `rolled`, engine/rolls.js). Only at a target the party knows of (`asks`), so that no question hangs on one it does not.
+    // `owed`: what is still to come off this creature's own rolls; null until asked.
+    let owed = null;
+    const answered = (total) => (kit.rolled ? kit.rolled(s, e, { roll: 'damage', total, ...(f.shared ? {} : { target: t }) }, ev) : 0);
     const amount = (st, path) => { let r0 = f.shared?.[path];
       // A roll shared only because several targets were named, with one of them known to the party (`LAZY`, `putShared`): put to its roller here, at that target's damage, as its own roll would have been.
       if (r0 !== undefined && asks && LAZY.has(f.shared)) { putRoll(s, ev, f, e, path); r0 = f.shared[path]; }
+      // A roll shared by an area is one roll: asked about once, and what is taken off is off it for every creature from here on.
+      if (r0 !== undefined && asks && !CUT.has(f.shared)) {
+        CUT.add(f.shared);
+        const rolls = Object.keys(f.shared).filter((p) => f.shared[p]?.dice?.length);
+        let less = answered(rolls.reduce((n, p) => n + f.shared[p].total, 0));
+        for (const p of rolls) { const k = Math.min(less, f.shared[p].total); if (k) f.shared[p] = { ...f.shared[p], total: f.shared[p].total - k }; less -= k; }
+        r0 = f.shared[path];
+      }
       if (r0 === undefined) {
         // Outside dice (Decision 5; stage O1a): damage a step rolls for one target is its caster's to roll, where the caster rolls damage outside and this is its own action.
         // Never for a target the party does not know of (`asks`): a question for dice would tell the player something is there (a zone moved or walked onto a creature the DM hid).
@@ -1056,6 +1069,7 @@ function exec(s, ev, kit, f, step, at) {
         r0 = outside.outside ? { ...x, outside: outside.outside } : x;
         const emp = f.src.empower;
         if (emp && !emp.done && emp.path === path && (emp.n === undefined || emp.n === f.n)) { emp.done = true; r0 = { ...r0, total: r0.total + emp.add, bonus: r0.bonus + emp.add }; ev.push({ type: 'note', id: f.actor, text: `${emp.name}: +${emp.add} damage` }); }
+        if (asks && r0.dice?.length) { owed ??= answered(r0.total); const k = Math.min(owed, r0.total); if (k) { r0 = { ...r0, total: r0.total - k }; owed -= k; } }
       }
       const r = typeof r0 === 'number' ? { total: r0 } : r0;
       // The count of darts a trap's step rolled for this creature (#1577), told on the `triggered` event of the object, as each creature rolls it: `rolled: [{ id, dice, total }]`.

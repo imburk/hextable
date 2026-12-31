@@ -2055,6 +2055,9 @@ function strikeDamage(s, e, t, atk, h, casts, ev) {
   const unarmed = isUnarmed(atk);
   const [d, outside] = rollFor(s, unknown(s, t) ? null : e, 'damage', { label: `${atk.name} damage`, ev, crit, bonus: (x) => x.parts.reduce((n, p) => n + (p.bonus ?? 0), 0), against: t.id }, () => strikeDice(s, e, t, atk, h, casts, ev, unarmed));      // as the attack roll: not against a target the party does not know of
   if (outside.outside) for (const p of d.parts) if (p.dice?.length) p.outside = outside.outside;
+  // A reaction to the damage roll (docs/specs/prompts.md, stage P5: Cutting Words), taken off the roll before Resistance: off the first part, and what is left of the die off the next.
+  let less = e.object || t.object ? 0 : reactToRolled(s, e, { roll: 'damage', target: t, total: d.parts.reduce((n, p) => n + p.amount, 0) }, ev);
+  for (const p of d.parts) { const k = Math.min(less, p.amount); p.amount -= k; less -= k; }
   damage(s, t, d.parts, null, ev, { crit, ...(cut ? { cut } : {}), source: { weapon: !atk.spell && !unarmed, magical: !!atk.spell || atk.magic === true || !!atk.imbued?.length } });
   return { paid: d.paid, sneakLost: d.sneakLost, sneakOwed: d.sneakOwed };
 }
@@ -2481,4 +2484,4 @@ function stepFall(s, t, feet, ev, into = null, from = null, sent = false) {
   }
   return out;
 }
-export const KIT = { leap, unknown, objectsStruck, nextHit: nextHitArm, endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, restedBySpell, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, weaponAttack, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };
+export const KIT = { rolled: reactToRolled, leap, unknown, objectsStruck, nextHit: nextHitArm, endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, restedBySpell, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, weaponAttack, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };

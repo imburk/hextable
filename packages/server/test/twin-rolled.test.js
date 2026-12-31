@@ -15,7 +15,7 @@ const bard = { name: "Zaa", class: "bard", level: 5, subclass: "lore", abilities
 const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name === name);
 const scimitar = (e) => e.actions.find((a) => a.id === "scimitar").effects[0];
 
-test("rolled (twin): a creature the party does not know of hits another within 60 feet of a bard with Cutting Words; sent the same as where it misses", () => {
+for (const setting of ["ask", "askDamage"]) test(`rolled (twin): a creature the party does not know of hits another within 60 feet of a bard with Cutting Words set to ${setting}; sent the same as where it misses`, () => {
   const { hidden } = twin({ players: ["Pat", "Sam"],
     setup(w) {
       const s = w.state, lv = s.map.levels[0];
@@ -25,7 +25,7 @@ test("rolled (twin): a creature the party does not know of hits another within 6
       w.must({ type: "setting", key: "autoEngage", value: false });
       w.must({ type: "setting", key: "sight", value: "light" });
       s.entities.zaa = makeEntity(derive(bard).record, { id: "zaa", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 } });
-      Object.assign(s.entities.zaa, { owner: w.ids.Pat, ownerName: "Pat" });
+      Object.assign(s.entities.zaa, { owner: w.ids.Pat, ownerName: "Pat", reactions: { "cutting-words": setting } });
       lv.light = "dark";
       for (const e of Object.values(s.entities)) { e.senses = {}; delete e.light; }
       w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost" });

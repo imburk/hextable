@@ -1685,7 +1685,7 @@ export const seesFor = (s, t, e) => !!e && !e.object && canSee(s, t, e) !== 'no'
 export const knownTo = (s, m, o) => !hiddenFrom(o, m) && !(m.side === 'party' && (o.hidden || unknown(s, o)));
 
 // ---------- another creature's roll (docs/specs/prompts.md, "Another creature's roll"; stage P5, #2347) ----------
-// `e` made a roll (`o`: { roll: 'attack', target, total, ac, name } or { roll: 'check' | 'save', total, dc?, secret? }; `ac` or `dc` is what `total` had to reach). Each other creature with a `rolled` reaction that answers it is asked, one at a time,
+// `e` made a roll (`o`: { roll: 'attack', target, total, ac, name }, { roll: 'check' | 'save', total, dc?, secret? } (`ac` or `dc` is what `total` had to reach) or { roll: 'damage', total, target? }). Each other creature with a `rolled` reaction that answers it is asked, one at a time,
 // in turn order starting after the roller (outside a fight, by id). Returns what was taken off the roll.
 //   - `when: 'success'` (Cutting Words): only a foe's roll that succeeds is asked about (Q7); used on an ally's roll it is the DM's by hand, and nothing is said. A secret roll
 //     is never asked about, as the question would tell that it had passed. `when: 'either'` (Boon of Fate): any D20 Test, its holder's own too, passed or not, and the holder chooses
@@ -1703,6 +1703,7 @@ function askOrder(s, e) {
   return [...all.sort((a, b) => turn(a) - turn(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), e];      // the roller last: only a reaction to either outcome answers its own roll
 }
 export function reactToRolled(s, e, o, ev) {
+  if (RUN?.trial) return 0;                 // a trial run on a copy (resolve.js `previewStrike`) asks nobody
   let off = 0;
   for (const t of askOrder(s, e)) {
     for (const r of reactionsOf(t, s)) {
@@ -1710,7 +1711,8 @@ export function reactToRolled(s, e, o, ev) {
       const x = r.reaction, w = instruction(t, r, s);
       if (w === 'never' || !x.of.includes(o.roll) || (o.roll === 'damage' && w !== 'askDamage')) continue;
       const either = x.when === 'either', need = o.roll === 'attack' ? o.ac : o.dc;
-      if (!either && (!hostile(t, e) || o.secret || need === undefined || o.total - off < need)) continue;      // a foe's roll that succeeds (Q7)
+      // A foe's roll that succeeds (Q7), or its damage roll while there is damage left to take off.
+      if (!either && (!hostile(t, e) || (o.roll === 'damage' ? o.total - off <= 0 : o.secret || need === undefined || o.total - off < need))) continue;
       if (t.dead || !(t.hp > 0) || incapacitated(t)) continue;
       if (!x.free && !canReact(t)) continue;
       if (x.cost && !((t.uses?.[x.cost] ?? 0) > 0)) continue;

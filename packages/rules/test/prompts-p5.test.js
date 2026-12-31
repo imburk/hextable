@@ -40,11 +40,9 @@ const swing = (s, target = "fighter") => { s.encounter.budget.action = 1; return
 const answer = (s, take, ctx = PAT) => apply(s, { type: "react", prompt: s.pending.n, take }, ctx);
 const attackOf = (r) => r.events.find((x) => x.type === "attack" && x.actor === "m1");
 
-test("Cutting Words is a row of the bard's reactions: never or ask (askDamage where its data answers damage rolls); a player's bard is asked by default", () => {
+test("Cutting Words is a row of the bard's reactions: never or ask (askDamage for damage rolls too); a player's bard is asked by default", () => {
   const s = field(), row = reactionsOf(s.entities.zaa, s).find((r) => r.id === "cutting-words");
-  assert.deepEqual(row.options, ["never", "ask"], "damage rolls are not built (DEBT T537), so the entry does not list them and `askDamage` is not offered");
-  s.entities.zaa.feats.find((f) => f.id === "cutting-words").reaction.of.push("damage");
-  assert.deepEqual(reactionsOf(s.entities.zaa, s).find((r) => r.id === "cutting-words").options, ["never", "ask", "askDamage"]);
+  assert.deepEqual(row.options, ["never", "ask", "askDamage"]);
   assert.equal(row.on, "rolled"); assert.equal(row.dflt, "never"); assert.equal(row.dfltPlayer, "ask");
   assert.ok(mayAsk(s));
   ok(apply(s, { type: "reactions", actor: "zaa", set: { "cutting-words": "askDamage" } }, PAT));
@@ -224,4 +222,33 @@ test("Boon of Fate: the derived feature has its one use, and a saved character g
   const after = migrate(s);
   assert.deepEqual(after.entities.old.feats.find((x) => x.id === f.id).reaction, f.reaction);
   assert.equal(after.entities.old.uses[f.id], 1); assert.equal(after.version, VERSION);
+});
+
+// A damage roll (#2363): asked only under `askDamage`, after the attack's own question was let stand.
+test("askDamage: a foe's damage roll asks the bard, and the die comes off the damage; under `ask` it does not", () => {
+  const plain = field();
+  ok(swing(plain));
+  const full = ok(answer(plain, null)).events.find((x) => x.type === "damage");
+  assert.equal(plain.pending ?? null, null, "`ask` is not asked at the damage");
+  const s = field();
+  ok(apply(s, { type: "reactions", actor: "zaa", set: { "cutting-words": "askDamage" } }, PAT));
+  ok(swing(s));
+  ok(answer(s, null));
+  assert.equal(s.pending.ask.roll, "damage"); assert.equal(s.pending.ask.by, "m1");
+  const r = ok(answer(s, "cutting-words")), hurt = r.events.find((x) => x.type === "damage"), cut = r.events.find((x) => x.reaction === "cutting-words");
+  assert.equal(hurt.amount, Math.max(0, full.amount - cut.amount));
+  assert.equal(s.entities.zaa.uses["bardic-inspiration"], 3);
+});
+
+test("askDamage: a spell's damage rolled once for an area is asked about once, and comes off for everyone", () => {
+  const s = field();
+  s.entities.m1.actions.push({ id: "blast", name: "Blast", target: { area: { shape: "sphere", size: 10, range: 30 } }, effects: [{ damage: "8d6", type: "fire" }] });
+  ok(apply(s, { type: "reactions", actor: "zaa", set: { "cutting-words": "askDamage" } }, PAT));
+  s.encounter.budget.action = 1;
+  const first = ok(apply(s, { type: "act", actor: "m1", action: "blast", hex: { q: 0, r: 0 } }, DM));
+  assert.equal(s.pending?.ask.roll, "damage", JSON.stringify(first.events));
+  const r = ok(answer(s, "cutting-words")), hurt = r.events.filter((x) => x.type === "damage"), cut = r.events.find((x) => x.reaction === "cutting-words");
+  assert.ok(hurt.length >= 2, JSON.stringify(r.events));
+  assert.equal(new Set(hurt.map((x) => x.amount)).size, 1);
+  assert.equal(s.pending ?? null, null);
 });
