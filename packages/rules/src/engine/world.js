@@ -14,7 +14,8 @@ import { canSee, hiddenFrom, lightSources } from '../sight.js';
 import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
 import { barriers, climbable, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, plainName, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
-import { inspireReroll, onceRolled } from './rolls.js';       // Heroic Inspiration on Initiative; a mover read as the party knows of it but for its hiding (rolls.js imports nothing of this module)
+import { inspireReroll, knownTo, onceRolled } from './rolls.js';       // Heroic Inspiration on Initiative; who a creature knows of; a mover read as the party knows of it but for its hiding (rolls.js imports nothing of this module)
+export { knownTo };
 import { confusedNow, effectsOf, endEffect, restamp } from '../durations.js';
 import { denied, flyby, hoversBy, incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded, judge, grapplersOf } from '../modifiers.js';
 import { castAbilOf, clear, controllerOf, current, ent, EXPLORE_BUDGET, fail, FLY_CEILING, ft, hostile, inFight, less, living, mod, mountOf, riderOf, RuleError, spellStats, steering, turnBudget, unblocked, up, walled, willing } from './shared.js';
@@ -1425,9 +1426,7 @@ export function nearestFree(s, body, at, ignore = null) {
 // that is only creatures the master does not know of (`knows(o)` false), as a teleport shares one (resolve.js `teleport`): putting it anywhere else would tell the players something is
 // there. The SRD wants an unoccupied space ("appears in an unoccupied space", Find Familiar): the space is unoccupied as far as the master can know, and the DM settles who ends up
 // where. Only a creature the master knows of standing there (one that came since the space was named) sends it to the nearest space where none it knows of stands (`nearestFree`).
-// Returns { at, lurkers } (`at` null when there is no such space; `lurkers`: the creatures it does not know of in the space it arrives in, for the DM's note). `knownTo(s, m, o)`: does
-// master `m` know of `o` (as casting.js and companions.js ask it): not hidden from it, and for the party not a creature the DM hid or one the party has no way to know of.
-export const knownTo = (s, m, o) => !hiddenFrom(o, m) && !(m.side === 'party' && (o.hidden || unknown(s, o)));
+// Returns { at, lurkers } (`at` null when there is no such space; `lurkers`: the creatures it does not know of in the space it arrives in, for the DM's note). (`knownTo(s, m, o)` is rolls.js's, lent on above.)
 export function arrival(s, body, want, knows) {
   const G = gridOf(s.map), there = (p) => living(s).filter((o) => overlapAt(o, o.pos, body, p, G));
   const at = there(want).some(knows) ? nearestFree(s, body, want, (o) => !knows(o)) : want;

@@ -7,7 +7,8 @@ import { concludeFight } from '../rewards.js';
 import { canSee, inViewOf } from '../sight.js';
 import { unblocked, current, ownerOf, dying, fail, fighters, hostile, inFight, living, partyOf, steering, up } from './shared.js';
 import { aloft, detectOn, followMasters, initiativeSort, tieOf, unhide } from './world.js';
-import { passive, condition, COMMAND_WORDS } from './rolls.js';
+import { passive, condition, COMMAND_WORDS, seesFor } from './rolls.js';
+export { seesFor };
 import { tryLand } from './sheets.js';
 import { refill } from '../tides.js';
 import { col, gridOf } from '../grid.js';
@@ -351,13 +352,6 @@ export function takeUpOrders(s) {
     delete e.bond.orderNext;
   }
 }
-// Can `t` see `e` for a reaction whose trigger says "that you can see" (Counterspell: "when you see a creature ... casting a
-// spell"; Hellish Rebuke: "a creature that you can see"; Uncanny Dodge: "an attacker that you can see"; the Opportunity
-// Attack: "a creature that you can see leaves your reach", SRD 2093-2094)? Its senses must find it (`canSee`), and a
-// party creature never sees a creature the party does not know of: one the DM has hidden, one hiding, one in a place not
-// yet revealed, or under `los`/`light` one nobody in the party sees (vision.js `unknown`; fix round 1 of #373, M1). A
-// creature is never asked, and never reacts, against what its side does not know is there.
-export const seesFor = (s, t, e) => !!e && !e.object && canSee(s, t, e) !== 'no' && !(t.side === 'party' && unknown(s, e));
 // A party creature whose own senses find a creature that is hiding from it (Blindsight within range sees it whatever it
 // does; Truesight sees the Invisible, and hiding is the Invisible condition against its enemies: sight.js) can see it,
 // though the party is not yet told of it. It may then react to it (#374, B1; the re-review of #373, L1). Only hiding

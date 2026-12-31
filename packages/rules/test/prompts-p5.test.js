@@ -155,3 +155,32 @@ test("a Lore bard's sheet is taken by the table: `setSheet` accepts the feature'
   const e = Object.values(s.entities).find((x) => x.name === "Zaa");
   assert.ok(r.ok && e.feats.find((f) => f.id === "cutting-words").reaction.on === "rolled");
 });
+
+// A check (#2363). The goblin is held by Kim's fighter and tries to get out.
+const held = (opts, dc) => { const s = field(opts); s.entities.m1.cond.grappled = { holds: [{ by: "fighter", escape: dc }] }; s.encounter.budget.action = 1; return s; };
+const escapes = (s) => apply(s, { type: "escape", actor: "m1" }, DM);
+
+test("a foe's check that succeeds asks the bard: taken, the die comes off the check, which may then fail; the view names no DC and no total", () => {
+  const probe = ok(escapes(held({ owner: null }, 1))).events.find((x) => x.type === "check");
+  const s = held({}, probe.total);                       // the same seed: the check meets its DC exactly, so any die taken off fails it
+  ok(escapes(s));
+  const q = s.pending.ask;
+  assert.equal(q.trigger, "rolled"); assert.equal(q.roll, "check"); assert.equal(q.by, "m1"); assert.equal(q.reactor, "zaa");
+  const seen = viewPrompt(s, PAT);
+  assert.equal(seen.roll, "check"); assert.equal(seen.total, undefined); assert.equal(seen.dc, undefined); assert.equal(seen.ac, undefined);
+  const r = ok(answer(s, "cutting-words")), c = r.events.find((x) => x.type === "check"), cut = r.events.find((x) => x.reaction === "cutting-words");
+  assert.equal(c.total, probe.total - cut.amount); assert.equal(c.success, false);
+  assert.ok(s.entities.m1.cond.grappled, "still held");
+  assert.equal(s.entities.zaa.reactionUsed, true); assert.equal(s.entities.zaa.uses["bardic-inspiration"], 3);
+});
+
+test("nobody is asked about a foe's check that fails, or one with a secret DC or none", () => {
+  const s = held({}, 40);
+  ok(escapes(s));
+  assert.equal(s.pending ?? null, null);
+  ok(apply(s, { type: "check", actor: "m1", skill: "athletics", dc: 1 }, DM));
+  assert.equal(s.pending ?? null, null);
+  ok(apply(s, { type: "check", actor: "m1", skill: "athletics" }, DM));
+  assert.equal(s.pending ?? null, null);
+  assert.equal(s.entities.zaa.uses["bardic-inspiration"], 4);
+});
