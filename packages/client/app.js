@@ -49,7 +49,7 @@ import { conditionName, conditionPhrase } from './shared/modifiers.js';
 import { holdWords, heldEndText, noteText, previewState, targetRefusals } from './grapple.js';
 import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords, inTheWay, coverWhy } from './aimrange.js';
-import { warnsFriends, friendsIn, tapAgainCasts, wallFriendWords, clearAim, aimReach, whereWords, friendWords, aimClearWords, aimClearFull, CAST_HERE, chooseAimWalk, spanOf, newAimWalkMemo, spareList, unspared, catchWords } from './castaims.js';       // #1869: chooseAimWalk, spanOf
+import { warnsFriends, friendsIn, tapAgainCasts, wallFriendWords, clearAim, aimReach, whereWords, friendWords, aimClearWords, aimClearFull, CAST_HERE, chooseAimWalk, spanOf, newAimWalkMemo, spareList, unspared, catchWords, aimsAtBody, bodyAimWords, noBodyWords } from './castaims.js';       // #1869: chooseAimWalk, spanOf; #2387: bodies
 import { offerOf, offers, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel, unclaimed, deskWaits, turnLineWhy, lapseStep, deskWaitWords, LAPSE_MS } from './allowance.js';
 import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
@@ -88,7 +88,7 @@ import { waysIntoUnseen } from './objectstate.js';       // #2009
 import { roomsNearParty, unsentBeside, revealAction } from './objectstate.js';       // #2035
 import { marginTap, walkSpot } from './tilepick.js';       // #2090
 import { pastEdge } from './tilepick.js';       // #2035
-import { pickCut } from './tilepick.js';       // #2248
+import { pickCut, isBody } from './tilepick.js';       // #2248; #2387: isBody
 import { levelInView } from './objectstate.js';       // #2248
 import { foeFigure, pastWayWords, otherStorey, wayStep, STEP_CLOSER_WORDS, PAST_FAR_WORDS } from './tilepick.js';       // #2009, #2103, #2108
 import { crosses, distToSegment, objectHexes, objectSegment } from './shared/walls.js';       // #2103
@@ -1712,6 +1712,7 @@ const selfCast = (e, id) => {
 };
 // A spell with nothing to aim when it is cast: one on its caster, or (#1019) one whose cast only opens its later action (`again.open`: the engine reads no aim), unless the mode is that later action's.
 const unaimed = (sp) => castsUnaimed(sp, !!mode.again, !!mode.other);
+const bodyAim = () => aimsAtBody(mode, SPELLS[mode.id]);       // #2387: a spell of the dead is aimed
 // #1541: the objects Light may be put on, for the spell being aimed (none for a later action; an item's cast names one as `cast: { object }`, #1560).
 const lightFor = (e, sp) => (unaimed(sp) && !mode.again ? lightObjects(S, e, sp) : []);
 const spotsFor = (e, sp) => (!mode.again ? spotObjects(S, e, sp) : []);       // #2295: Darkness and Daylight on an object
@@ -2635,18 +2636,20 @@ function refresh() {
           const ids = aimableIn(S, spellTargets(e, sp)); tapLit = true;       // #1939
           { const far = rangeAt(sp.def, e.level); if (Number.isFinite(far) && far > 5 && !mode.again && !hl.range) hl.range = reachEdge(S, e, far); }       // #1750: the reach, drawn before a target is chosen
           // A save that one being fought succeeds on (Enthrall, #2295) is for anyone not yet fought, the other side above all: every valid target but the caster is lit.
-          if (sp.def.effects.some((st) => st.succeedIf)) hl.targets = ids.filter((id) => id !== e.id);
+          if (bodyAim()) { hl.bodies = true; hl.allies = ids.filter((id) => !hostile(S.entities[id], e)); hl.targets = ids.filter((id) => hostile(S.entities[id], e)); }       // #2387: every body in reach, a friend's or a foe's
+          else if (sp.def.effects.some((st) => st.succeedIf)) hl.targets = ids.filter((id) => id !== e.id);
           else if (!sp.harmful) hl.allies = ids.filter((id) => !hostile(S.entities[id], e));
           else hl.targets = ids.filter((id) => hostile(S.entities[id], e));
           // Several targets (Magic Missile's darts, Bless): each tap adds one until there are enough, or Cast.
           const most = spellMost(e, sp), picked = mode.picked ?? [];
-          if (picked.length || (hl.allies || hl.targets).length) multi = { most, n: picked.length };
+          if (picked.length || (hl.allies || hl.targets).length || (hl.bodies && hl.targets.length)) multi = { most, n: picked.length };
           if (imbueOf(sp) && mode.holder) { hint = `${sp.name} on ${name(mode.holder)}: choose the weapon, then tap the die`; go = true; }
           else if (picked.length) {
             const told = spellRoll(sp.def) === 'attack' ? coverOnly(e, picked.filter((x) => S.entities[x]?.pos)) : new Map();       // #2355: cover and dark are said before the die, not only in the log after it
             const who = (x) => name(x) + (sp.harmful && S.entities[x] && !hostile(S.entities[x], e) ? ' (a friend)' : '') + (told.get(x) ? ` (${told.get(x)})` : '');
             hint = sp.repeat && most > 1 ? `${sp.name}: ${dartWords(picked, most, who)}, then tap the die` : `${sp.name}: ${picked.map(who).join(', ')}. ${most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;       // #2139: the darts not tapped are said before the die
           }
+          else if (hl.bodies) hint = hl.allies.length || hl.targets.length ? bodyAimWords(sp.name) : noBodyWords(sp.name, sp.range);       // #2387
           else hint = (hl.allies || hl.targets).length ? ((cover) => {       // #2290
             const folds = !!cover && shortCard(), line = `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${folds && !mode.coverOpen ? '' : cover}`;
             if (folds) coverSaid = line;
@@ -3479,10 +3482,10 @@ let pressedTap = null;       // the press that may become a tap: { at: [x, y], c
 const cellUnder = (x, y) => cellAtPoint(S, (px, py, feet) => R.planeHex(px, py, feet), x, y);
 function steady(hit) {
   const d = pressedTap; pressedTap = null;
-  if (!d?.cell || !S || !hit.at || hit.hidden || performance.now() - d.t > 1500 || Math.hypot(hit.at[0] - d.at[0], hit.at[1] - d.at[1]) > 12) return hit;
+  if (!d?.cell || !S || !hit.at || hit.hidden || hit.body || performance.now() - d.t > 1500 || Math.hypot(hit.at[0] - d.at[0], hit.at[1] - d.at[1]) > 12) return hit;
   const now = cellUnder(...hit.at);
   if (!now || (now.q === d.cell.q && now.r === d.cell.r && now.z === d.cell.z)) return hit;
-  const G = gridOf(S.map), here = Object.values(S.entities).find((x) => !x.dead && !x.melded && x.pos.z === d.cell.z && footprint(x, x.pos, G).some((f) => f.q === d.cell.q && f.r === d.cell.r));
+  const G = gridOf(S.map), here = Object.values(S.entities).find((x) => (bodyAim() ? isBody(x) : !x.dead && !x.melded) && x.pos.z === d.cell.z && footprint(x, x.pos, G).some((f) => f.q === d.cell.q && f.r === d.cell.r));
   return { hex: d.cell, id: here?.id ?? null, along: here ? [here.id] : [], pointer: hit.pointer, at: hit.at };
 }
 // #1881: a name or bar drawn over a creature is a tap on it where a creature is what the tap is for: an attack, an action, a spell or a feature aimed at one creature, and the choice of who to follow. In every other mode (a move, an area or a place aimed,
@@ -3624,6 +3627,7 @@ R.onTap = (raw0) => {
     if (sp.area) return aimTap(hex);
     if (!tapped && isPlaceSpell(sp) && hex) return placeTap(e, sp, hex);       // #1097: an empty space is a place
     if (!tapped) { const lf = labelFoe(e, raw0, null); if (lf && !mode.deliver) return toast(sightSay(dry(castAct({ target: lf.id }))) || `${sp.name} can't reach ${lf.name}.`, false, 4500); }       // #1907: a tap on the name of a creature the spell cannot reach says so of that creature
+    if (!tapped && bodyAim()) return toast(TAP_WORDS.noBody(sp.name), true);       // #2387
     if (!tapped) { const was = sp.name; return toast(TAP_WORDS.noCreature(was), true); }       // #1820: a spell aimed at one creature, tapped on none, says so; #1897: and stays armed (Cancel, Escape and the chip's second tap put it away)
     if (!mode.deliver && !spellTargets(e, sp).includes(id)) { const lf = labelFoe(e, raw0, tapped); if (lf) return toast(sightSay(dry(castAct({ target: lf.id }))) || `${sp.name} can't reach ${lf.name}.`, false, 4500); }       // #1907: a tap on a name that is refused speaks of the name's creature
     if (!mode.deliver && !spellTargets(e, sp).includes(id)) return toast(sightSay(dry(castAct({ target: id }))) || `${sp.name} can't reach ${tapped.name}.`, false, 4500);       // #1837: the engine's own reason (a wall between), not only "can't reach"
@@ -4054,6 +4058,16 @@ setInterval(() => NV.calm(calmNow()), 1000);      // a solo table's state is one
 const FB = initFeedback({ onBuild: () => renderAbout(), look: () => ({ S, T, selId, themeId, mine, renderer: rendererKind(location.search, prefs.get('hextable.renderer')) }) });
 
 // A character's row in the menu opens that creature's Character screen and selects it (the one already selected keeps what it has armed).
+// #2387: while a spell of the dead is aimed, a dead hero's row under Party is its target, as a tap on the body is: the menu folds and the die casts. False where the row is not that (the row then behaves as ever).
+function pickBody(id) {
+  const e = S?.entities[selId];
+  if (!e || !bodyAim() || !isBody(S.entities[id])) return false;
+  const sp = aimOf();
+  D.close(false);
+  if (!spellTargets(e, sp).includes(id)) toast(sightSay(dry(castAct({ target: id }))) || `${sp.name} can't reach ${name(id)}.`, false, 4500);
+  else { aimRefusal = null; lastTap = null; mode.picked = [id]; refresh(); }
+  return true;
+}
 function pickChar(id) {
   const x = S?.entities[id]; if (!x) return;
   if (x.id !== selId) select(x.id);
@@ -4131,7 +4145,7 @@ if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
   hintBottom();
   if (turnFramed && S?.encounter && current(S) === turnFramed && !$('hint').hidden) turnFrame(turnFramed, true);       // #1837: the bar grew over the map the turn was framed in: the same look, in what is left
 }).observe($('hint'));
-$('party').addEventListener('click', (ev) => { const b = ev.target.closest('button[data-id], button[data-away]'); if (b?.dataset.away) AW.open(b.dataset.away); else if (b) pickChar(b.dataset.id); });
+$('party').addEventListener('click', (ev) => { const b = ev.target.closest('button[data-id], button[data-away]'); if (b?.dataset.away) AW.open(b.dataset.away); else if (b && !pickBody(b.dataset.id)) pickChar(b.dataset.id); });
 // Help and feedback is a row of the menu; its panel is its own overlay, so the menu folds away first (one overlay at a time).
 $('fb-btn').addEventListener('click', () => { if (D.isOpen) D.close(false); }, true);
 $('pick-list').addEventListener('click', (ev) => {

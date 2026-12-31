@@ -44,6 +44,7 @@ const REGISTRY = {
   classfeatures: ['classfeatures'],
   objectaim: ['objectaim', 'objectstate', 'objectuse'],       // #1918: objectuse
   placeaim: ['placeaim'],
+  revivify: ['revivify'],       // #2387
   walls: ['walls'],
   grounds: ['grounds'],       // #2068
   circle: ['circle'],

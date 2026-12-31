@@ -144,3 +144,8 @@ export const newAimWalkMemo = () => ({ hits: new Map(), none: new Set(), cut: fa
 export const aimWalkWords = ({ foes }) => `Walking catches ${list(foes)} and no friend`;
 // The line once the path and the hex are lit: what the next press does, and the question a walk like any other asks (`ask`).
 export const aimWalkShownWords = ({ foes, ask = '' }) => `Lit hex: it catches ${list(foes)} and no friend. ${ask || 'Walk again to go: it aims there, and does not cast'}`;
+
+// #2387: a spell of the dead (`target.creature.dead`: Revivify, Raise Dead, the resurrections). Its cast, not a later action of it, wants a body: the map and the Party list then give one up. `spell` is the spell's profile.
+export const aimsAtBody = (mode, spell) => mode?.kind === 'spell' && !mode.again && !!spell?.dead;
+export const bodyAimWords = (name) => `${name}: tap a body, then the die`;
+export const noBodyWords = (name, range) => `${name}: no body within ${range} ft`;
