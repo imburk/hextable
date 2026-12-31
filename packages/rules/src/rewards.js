@@ -434,7 +434,8 @@ export function rewardActions(fail, land = null) {
             const def = x.item === undefined ? null : (typeof x.item === 'string' && Object.hasOwn(CONTENT.items, x.item) ? CONTENT.items[x.item] : fail(`"${String(x.item)}" is not a magic item of the pack.`));
             for (const k of ['base', 'type', 'spell']) (x[k] === undefined || (def && typeof x[k] === 'string' && x[k].length <= 40)) || fail(`A loot line's ${k} goes with a magic item.`);
             const given = x.name === undefined && def ? itemName(def, x) : text(x.name), from = x.from === undefined ? undefined : text(x.from);
-            (given && given.length <= REWARD_LIMITS.name) || fail(`Name each item in at most ${REWARD_LIMITS.name} characters.`);
+            given || fail('Type what was found first.');
+            given.length <= REWARD_LIMITS.name || fail(`Name each item in at most ${REWARD_LIMITS.name} characters.`);
             const count = x.qty ?? 1;
             (isInt(count) && count >= 1 && count <= REWARD_LIMITS.qty) || fail('A quantity is a whole number, 1 or more.');
             // A quantity in the name is the line's quantity, and a pack item's name is that item (#2087). One given as `item` keeps its variant's name.

@@ -552,3 +552,14 @@ test("a line whose name says another thing than its item is shown as what will l
   assert.deepEqual(s.entities[a].sheet.items.slice(-4).map((x) => [x.item, x.spell ?? x.base]), [["spell-scroll", "fireball"], ["defender", "greatsword"], ["potion-of-healing", undefined], ["defender", "longsword"]]);
   assert.deepEqual(r.events.filter((e) => e.type === "gear").map((e) => e.item), ["Spell Scroll (Fireball)", "Defender", "Potion of Healing", "The old king's blade"]);
 });
+
+test("an empty loot line is told what is missing, and nothing changes (#2389)", () => {
+  const s = newGame(5);
+  win(s);
+  for (const name of ["", "   ", undefined]) {
+    const before = JSON.stringify(s.conclusion);
+    const r = no(apply(s, { type: "conclusion", edit: { loot: { add: [{ name, qty: 1 }] } } }, DM), /./);
+    assert.equal(r.error, "Type what was found first.", JSON.stringify(name));
+    assert.equal(JSON.stringify(s.conclusion), before);
+  }
+});
