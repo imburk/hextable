@@ -24,6 +24,8 @@ export const andList = (names) => (names.length < 2 ? names[0] ?? '' : `${names.
 export const MODE_WORDS = { foot: 'on foot', mount: 'mounted', wagon: 'by wagon', boat: 'by boat', fly: 'flying', custom: '' };
 export const PACE_WORDS = { slow: 'Slow', normal: 'Normal', fast: 'Fast' };
 // What a pace does to the travellers' checks (Travel Pace): the engine applies it.
+// What a player reads where the road has stopped (`roadStopped`, #2361): the same words whatever stopped it.
+export const STOPPED_SAYS = 'The journey has stopped. The DM is choosing what happens next.';
 export const PACE_NOTES = { slow: 'Better at spotting and tracking.', normal: 'Harder to go unseen.', fast: 'Harder to spot, track or go unseen.' };
 
 // ---------- checks on the way (Decision 6) ----------
@@ -92,7 +94,7 @@ export function atlasOf(S, dm) {
 function journeyOf(S, dm, here) {
   const j = S.journey; if (!j) return null;
   if (dm) return { route: j.route, dir: j.dir, to: j.to, ids: j.travellers, pace: j.pace, done: j.done, total: j.total, today: j.today, limit: j.limit, stopped: j.stopped, aboard: here };
-  return { route: j.route, dir: j.dir ?? null, to: null, ids: j.travellers, pace: j.pace, done: j.done * 60, total: j.total * 60, today: null, limit: null, stopped: j.stopped ? 'yes' : null, aboard: here };
+  return { route: j.route, dir: j.dir ?? null, to: null, ids: j.travellers, pace: j.pace, done: j.done * 60, total: j.total * 60, today: null, limit: null, stopped: j.stopped || S.roadStopped ? 'yes' : null, aboard: here };
 }
 
 // ---------- a pin that leads to a map the DM has (#2308) ----------
@@ -111,7 +113,8 @@ export const pinToPlace = (node, p, spot, name, to) => ({ type: 'atlasEdit', op:
 // The DM may send travellers elsewhere only after stopping the journey: the engine then ends it at a `loadMap { node }` (engine/travel.js `loadNode`), and refuses `jump`, `enter`, `leave` and `goTo` still.
 export const halted = (at, dm) => dm && at.journey?.stopped === 'dm';
 // What a player is told when the party is at no place their atlas has. On the road, the road scene's own title says where to, and only for a place they know (engine/journeys.js `titleOf`): nothing else is read.
-export function awayWords(scene) {
+export function awayWords(scene, stopped = false) {
+  if (stopped) return { head: 'On the road', text: STOPPED_SAYS };
   const road = /^On the road(?: to (.+))?$/.exec(scene?.title ?? '');
   if (!road) return { head: 'The atlas', text: 'The party is somewhere that is not on this map.' };
   return road[1] ? { head: `On the way to ${road[1]}`, text: 'The party is on the road. The DM leads the journey.' }

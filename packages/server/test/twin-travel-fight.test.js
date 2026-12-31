@@ -37,27 +37,34 @@ const base = ({ inPack = false, known = true, at = "keep", roll = "engine", edit
 });
 const pats = (act) => ({ by: "Pat", act, allowError: true });
 
-for (const known of [true, false]) for (const [what, row] of Object.entries({
-  foes: { range: [1, 20], text: "CANARY wolves on the road.", foes: [{ monster: "wolf", count: "1d4+1" }] },
-  "a scene": { range: [1, 20], text: "CANARY merchant.", scene: true },
+// #2361: players are told that the road has stopped, and nothing of why: foes ahead read as any other stop the DM has not told (someone to meet, the DM's own check to roll), byte for byte.
+const WOLVES = { range: [1, 20], text: "CANARY wolves on the road.", foes: [{ monster: "wolf", count: "1d4+1" }] };
+const toldStopped = (r, who) => r.raw[who].some((m) => (m.patch ?? m.view ?? m.state)?.roadStopped === true);
+for (const known of [true, false]) for (const [what, other] of Object.entries({
+  "someone to meet": (w) => { w.pack.tables[0].rows = [{ range: [1, 20], text: "CANARY merchant.", scene: true }]; },
+  "a check the DM rolls": (w) => { w.pack.routes[0].encounters.roll = "dm"; },
 })) {
-  test(`a check in secret that finds ${what} sends the players nothing, on a route they ${known ? "know" : "do not know"} (twin)`, () => {
+  test(`a check in secret that finds foes reads to the players as ${what}: the road has stopped, on a route they ${known ? "know" : "do not know"} (twin)`, () => {
     const res = twin({ ...base({ known, inPack: true }), steps: [
       dm({ type: "journey", route: "road" }), dm({ type: "journeyStep", hours: 4 }), { by: "Sam", act: { type: "say", as: "cleric", text: "Quiet out here." } },
-      pats({ type: "journeyFight", stock: "forest-road" }), pats({ type: "journeyResume" }), { by: "dm", send: { t: "undo" } }, dm({ type: "journeyStep", hours: 1 }),
+      pats({ type: "journeyFight", stock: "forest-road" }), pats({ type: "journeyResume" }), { by: "dm", send: { t: "undo" } }, { by: "Pat", send: { t: "sync" } }, dm({ type: "journeyStep", hours: 1 }),
       { by: "Pat", send: { t: "history", types: ["encounterCheck", "manual", "journeyed"] } }, dm({ type: "journeyEnd", arrive: "now" }),
-    ] }, (w) => { w.pack.tables[0].rows = [row]; w.pack.tables[0].name = "CANARY table"; });
-    assert.equal(events(res.hidden, "dm", "encounterCheck")[0].stop, what === "foes" ? "fight" : "scene", "the hidden case happened");
-    assert.equal(events(res.plain, "dm", "encounterCheck")[0].stop, null);
-    for (const who of ["Pat", "Sam"]) { assert.ok(events(res.hidden, who, "journeyed").length >= 2); assert.ok(!/CANARY|"type":"encounterCheck"/.test(JSON.stringify(res.hidden.raw[who]))); }
+    ] }, { hide: (w) => { w.pack.tables[0].rows = [WOLVES]; w.pack.tables[0].name = "CANARY table"; }, plain: other });
+    assert.equal(events(res.hidden, "dm", "encounterCheck")[0].stop, "fight", "the hidden case happened");
+    if (what === "someone to meet") assert.equal(events(res.plain, "dm", "encounterCheck")[0].stop, "scene"); else assert.ok(events(res.plain, "dm", "manual").some((e) => /check falls here/.test(e.text)));
+    for (const who of ["Pat", "Sam"]) {
+      assert.ok(toldStopped(res.hidden, who), "they are told the road has stopped");
+      assert.equal((res.hidden.raw[who].findLast((m) => m.view ?? m.state).view ?? res.hidden.raw[who].findLast((m) => m.view ?? m.state).state).roadStopped, undefined, "and no longer once they have travelled on");
+      assert.ok(!/CANARY|"type":"encounterCheck"/.test(JSON.stringify(res.hidden.raw[who])));
+    }
   });
 }
 
 test("a check rolled in the open tells its roll and words, and not that foes are behind them (twin)", () => {
   const steps = [dm({ type: "journey", route: "road" }), dm({ type: "journeyStep", hours: 4 })], text = "Howls in the night.";
-  const res = twin({ ...base({ roll: "open" }), steps }, { at: 1, hide: (w) => { w.state.world.tables[0].rows = [{ range: [1, 20], text, foes: [{ monster: "wolf", count: 3 }] }]; }, plain: (w) => { w.state.world.tables[0].rows = [{ range: [1, 20], text }]; } });
+  const res = twin({ ...base({ roll: "open" }), steps }, { at: 1, hide: (w) => { w.state.world.tables[0].rows = [{ range: [1, 20], text, foes: [{ monster: "wolf", count: 3 }] }]; }, plain: (w) => { w.state.world.tables[0].rows = [{ range: [1, 20], text, scene: true }]; } });
   assert.equal(events(res.hidden, "dm", "encounterCheck")[0].stop, "fight");
-  for (const who of ["Pat", "Sam"]) { const got = events(res.hidden, who, "encounterCheck"); assert.equal(got.length, 1); assert.equal(got[0].text, text); }
+  for (const who of ["Pat", "Sam"]) { const got = events(res.hidden, who, "encounterCheck"); assert.equal(got.length, 1); assert.equal(got[0].text, text); assert.ok(toldStopped(res.hidden, who)); }
 });
 
 for (const where of ["the road", "the city plan"]) for (const state of ["alive", "dead", "gone"]) {

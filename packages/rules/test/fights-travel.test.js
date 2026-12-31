@@ -198,3 +198,13 @@ test("a fight at the end of the day, or once the DM has stopped them, goes back 
     ok({ type: "journeyResume" }); assert.equal(s.journey.stopped, how); assert.equal(view(s, PAT).journey.stopped, true);
   }
 });
+
+test("players are told that the road has stopped, the same for anything a check stops it for, and not off the road (#2361)", () => {
+  for (const row of [{ foes: [{ monster: "wolf" }] }, { scene: true }]) {
+    const g = setOut(table(road("engine", [{ range: [1, 20], ...row }])));
+    assert.equal(view(g.s, PAT).roadStopped, undefined);
+    g.ok({ type: "journeyStep", hours: 4 }); assert.equal(view(g.s, PAT).roadStopped, true); assert.equal(view(g.s, PAT).journey?.stopped ?? false, false);
+    g.ok({ type: "journeyFight", stock: "forest-road", foes: [{ monster: "wolf" }], start: false }); assert.equal(view(g.s, PAT).roadStopped, undefined, "they are at the place of it");
+    g.ok({ type: "journeyResume" }); assert.equal(view(g.s, PAT).roadStopped, undefined);
+  }
+});

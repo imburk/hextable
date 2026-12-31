@@ -102,7 +102,15 @@ export function atlasView(state) {
   return { name: state.world.name, here, nodes, routes, markers, ...(Object.keys(sigils).length ? { sigils } : {}) };
 }
 
-const atlasField = (state) => { const a = hasWorld(state) ? atlasView(state) : null; return a ? { atlas: a, ...journeyField(state, a) } : {}; };
+const atlasField = (state) => {
+  if (!hasWorld(state)) return {};
+  const a = atlasView(state);
+  return { ...(a ? { atlas: a, ...journeyField(state, a) } : {}), ...(waits(state.journey) ? { roadStopped: true } : {}) };
+};
+
+// `roadStopped` (#2361): the road has stopped and the DM is choosing what happens. Sent whether or not they know the route, and the same for every stop: the day's end, the DM's word, and whatever a check found (foes, someone
+// to meet, a check the DM rolls). Never why. Off the road for a fight it is not sent (they are at the place of it), nor once the DM has called a fight aboard, which the day or the DM's word alone then stop (`halt`).
+const waits = (j) => !!j && !j.wayside && (!!j.found || j.stopped === 'check' || (j.halt !== undefined ? j.halt : ['day', 'dm'].includes(j.stopped) ? j.stopped : null) !== null);
 
 // The journey under way (Decision 12; engine/journeys.js): only on a route the atlas they are sent has (`atlas`: one they know, between ends they know), by the id they were given, and only who of the party is on it, how, which way (`dir`: from the route's `from` end or its `to` end; the route is sent only between places they know, so both are theirs) and how far, in hours. Never where the next check
 // falls, the encounter table, why they stopped (`halt` is the day's end or the DM's word; that an encounter check or a fight on the way stopped them, W7, is not told, and changes nothing of it: what a check found is the DM's until the fight), nor (the route being unknown) that there is a route at all: then the road scene and the clock are all that is told.

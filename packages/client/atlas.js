@@ -19,7 +19,7 @@ import { NAV_SCALES, ROUTE_MODES, TRAVEL_TERRAIN, worldFile, WORLD_LIMITS } from
 import { escStrict as esc } from './esc.js';
 import { battleChoices, chanceText, keptAt, newRow, tableAction, tableForm, tableOf, tablesFor, checksSay } from './atlasedit.js';
 import { addFoe, DRAWN_ROWS, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, terrainWords } from './fighthere.js';
-import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, roadTitle, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, goingIn, watchingText, waysOut, waysTo, wayMinutes, wayName, mapSources, newPlace, pinToPlace, placeAction, placeNameFor, rolls } from './travel.js';
+import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, roadTitle, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, goingIn, watchingText, waysOut, waysTo, wayMinutes, wayName, mapSources, newPlace, pinToPlace, placeAction, placeNameFor, rolls, STOPPED_SAYS } from './travel.js';
 
 const $ = (id) => document.getElementById(id);
 const PACES = ['slow', 'normal', 'fast'];
@@ -94,12 +94,13 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   const heading = $('sc-title');
   new MutationObserver(() => { const t = roadTitle(heading.textContent, at); if (t) heading.textContent = t; }).observe(heading, { childList: true });
   function drawStrip() {
-    const j = at?.journey ?? null;
-    strip.hidden = !at; if (!at) return;
+    // A player is told that the road has stopped, with or without a way they know (and with no atlas at all).
+    const j = at?.journey ?? null, waits = !isDM() && !!S()?.roadStopped;
+    strip.hidden = !at && !waits; if (strip.hidden) return;
     const f = j ? Math.round((j.total ? j.done / j.total : 0) * 100) : 0;
-    const says = j ? [farText(j.done, j.total), j.pace ? `${PACE_WORDS[j.pace]} pace` : '', j.stopped ? 'stopped' : ''].filter(Boolean).join(' \u00b7 ') : hereNode()?.name ?? 'On the road';
+    const says = j ? [farText(j.done, j.total), j.pace ? `${PACE_WORDS[j.pace]} pace` : '', j.stopped && !waits ? 'stopped' : ''].filter(Boolean).join(' \u00b7 ') : at ? hereNode()?.name ?? 'On the road' : 'On the road';
     const stop = j && isDM() ? stopOf(S()) : null, found = stop ? { fight: 'foes ahead', scene: 'someone on the way', check: 'roll a check' }[stop.kind] : null;
-    const html = `<div><span>${esc(found ? says.replace(/stopped$/, `stopped: ${found}`) : says)}</span>${j ? `<div class="at-bar" aria-hidden="true"><i style="width:${f}%"></i></div>` : ''}</div><button type="button">${found ? 'See it' : j && isDM() ? 'Travel on' : 'Atlas'}</button>`;
+    const html = `<div><span>${esc(found ? says.replace(/stopped$/, `stopped: ${found}`) : says)}</span>${j ? `<div class="at-bar" aria-hidden="true"><i style="width:${f}%"></i></div>` : ''}${waits ? `<b role="status">${esc(STOPPED_SAYS)}</b>` : ''}</div>${at ? `<button type="button">${found ? 'See it' : j && isDM() ? 'Travel on' : 'Atlas'}</button>` : ''}`;
     if (strip.innerHTML !== html) strip.innerHTML = html;
   }
 
@@ -163,7 +164,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const head = `<h3>${to ? `On the way to ${esc(to)}` : 'On the way'}</h3>
       <div class="at-bar" role="progressbar" aria-label="How far they are" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${f}"><i style="width:${f}%"></i></div>
       <p class="at-facts">${esc([r?.name, farText(j.done, j.total), j.pace ? `${PACE_WORDS[j.pace]} pace` : MODE_WORDS[r?.mode]].filter(Boolean).join(' · '))}</p>${dm && r && j.to ? unseenRow(r, j.dir, j.to) : ''}`;
-    if (!dm) return `${head}<p class="note">${j.stopped ? 'They have stopped on the way.' : 'The DM leads the journey.'}</p>`;
+    if (!dm) return `${head}<p class="${j.stopped ? 'at-says' : 'note'}">${j.stopped ? STOPPED_SAYS : 'The DM leads the journey.'}</p>`;
     if (fight()) return `${head}<p class="note">The journey waits while there is a fight.</p>`;
     const stop = stopOf(S());
     if (stop?.kind === 'wayside' || stop?.kind === 'fought') return backCard(head, stop);
@@ -331,7 +332,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   function homeCard() {
     const here = hereNode(), dm = isDM(), party = present();
     if (!here) {
-      if (!dm) { const w = awayWords(S().scene); return `<h3>${esc(w.head)}</h3><p class="note">${esc(w.text)}</p>`; }
+      if (!dm) { const w = awayWords(S().scene, S().roadStopped); return `<h3>${esc(w.head)}</h3><p class="note">${esc(w.text)}</p>`; }
       const m = S().map;
       return `<h3>${esc(at.name)}</h3><p class="at-facts">The map on the table${m?.name && !m.holding ? `, ${esc(m.name)},` : ''} is not a place of this atlas yet. Tap a pin to take the party there${loose() ? ', or keep this map as a place first' : ''}.</p>
         <div class="at-acts">${loose() ? btn('keep', 'Keep this map as a place', { note: `under ${nodeName(view)}` }) : ''}${view ? cutButton(view, `Go to ${nodeName(view)}`) : ''}</div>`;
@@ -915,7 +916,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     at = atlasOf(s, isDM());
     if (held && pinOf(grab.id)) pinOf(grab.id).at = held;
     settings();
-    const watch = isDM() ? '' : watchingText(s);
+    const watch = isDM() ? '' : watchingText(s) || (s.roadStopped && !s.scene?.open ? STOPPED_SAYS : '');      // aboard a vessel there is no road scene to say it
     if (band.textContent !== watch) band.textContent = watch;
     band.hidden = !watch;
     const now = isDM() ? s.place ?? null : at?.here ?? (s.journey ? '@road' : null), first = lastPlace === undefined, went = now !== lastPlace && !(isDM() && lastPlace === null && !s.map?.holding && s.map?.id === lastMap);      // the map in play made a place of the atlas (`keep`) is no move
