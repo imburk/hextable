@@ -191,7 +191,7 @@ jobs:
           - {group: g15, minutes: 11.5, timeout: 24, passes: 'speciesplay three defeat three-parity menushift'}
           - {group: g16, minutes: 12.5, timeout: 24, passes: 'dieconfirm link bringchar water species swapstab portal'}
           - {group: g17, minutes: 12.2, timeout: 23, passes: 'rolledhp cubes placeaim keys windows fly import breath followfight'}
-          - {group: aimrange, minutes: 6.3, timeout: 18, passes: 'aimrange'}
+          - {group: aimrange, minutes: 7.5, timeout: 18, passes: 'aimrange mapgen'}
           - {group: nextaims, minutes: 12, timeout: 23, passes: 'nextaims hands rewards'}
           - {group: g18, minutes: 12, timeout: 32, passes: 'dmscreens editorbar glyph'}
           - {group: g19, minutes: 11.5, timeout: 22, passes: 'fissures pad labelheap armed'}
