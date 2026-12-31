@@ -143,11 +143,15 @@ export function triggerText(q, whom, nameOf = () => undefined) {
     // #1908: the triggers the engine asks about that had no words. A fall: `by` is the faller where the asker sees another creature fall; without it the faller is the asker itself (or one the asker does not see: the question cannot tell them apart).
     // The feet are said where the question carries them (`q.feet`).
     case 'fall': { const who = q.by !== undefined ? by : whom ?? nameOf(q.reactor) ?? 'A creature'; return `${who} is falling${Number.isFinite(q.feet) && q.feet > 0 ? ` ${q.feet} feet` : ''}.`; }
-    // Another creature's roll (docs/specs/prompts.md, stage P5: Cutting Words): an attack roll that hits. `target` is sent only where the party knows of it; `total` and `ac` only where the attack is at a creature of the asked player's.
+    // Another creature's roll (docs/specs/prompts.md, stage P5: Cutting Words, Boon of Fate), named by what was rolled. `target` is sent only where the party knows of it; `total` and `ac` only where
+    // the question may hold them (an attack on a creature of the asked player's, or its own creature's roll). An option with `modes` answers a roll that failed too, so it does not say "hits".
     case 'rolled': {
-      if (q.roll !== 'attack') return `${by} has made a roll.`;
-      const at = q.target === undefined ? 'a creature' : q.target === q.reactor ? you : nameOf(q.target) ?? 'a creature';
-      return `${by} hits ${at}${q.attack ? ` with ${q.attack}` : ''}${q.total !== undefined ? `: ${q.total}${q.ac !== undefined ? ` against Armor Class ${q.ac}` : ''}` : ''}.`;
+      const own = q.by !== undefined && q.by === q.reactor, who = own ? (you === 'you' ? 'You' : you) : by, s = own && you === 'you' ? '' : 's';
+      const at = q.target === undefined ? undefined : q.target === q.reactor ? you : nameOf(q.target) ?? 'a creature', sum = q.total !== undefined ? `: ${q.total}${q.ac !== undefined ? ` against Armor Class ${q.ac}` : ''}` : '';
+      if (q.roll === 'attack') return `${who} ${q.options?.some((o) => o.modes) ? `attack${s}` : `hit${s}`} ${at ?? 'a creature'}${q.attack ? ` with ${q.attack}` : ''}${sum}.`;
+      if (q.roll === 'damage') return `${who} roll${s} damage${at ? ` against ${at}` : ''}.`;
+      const what = q.roll === 'check' ? 'an ability check' : q.roll === 'save' ? 'a saving throw' : null;
+      return what ? `${who} make${s} ${what}${sum}.` : `${who} ${own && you === 'you' ? 'have' : 'has'} made a roll.`;
     }
     default: return 'Something has happened that a reaction answers.';
   }
