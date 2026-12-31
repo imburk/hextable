@@ -1616,7 +1616,7 @@ Settled when the twelve classes were entered (`content/srd52/classes/`, one file
 - **Amendment (review fixes, #169).** Found by the independent review (#166) and fixed each with a test
   (`test/class-review.test.js`):
   - A spell may say `costly: true`: its Material component has a cost given in the spell or is consumed
-    by it (57 SRD spells, each compared with the SRD's Components line). Subtle Spell leaves such a
+    by it (58 SRD spells, each compared with the SRD's Components line; #2379 set it right for three, below). Subtle Spell leaves such a
     component, so the spell can still be seen being cast and Counterspelled.
   - Careful Spell protects other creatures, never the caster. Malformed `metamagic` is a refusal. A
     feature that casts (`freeCast`, Divine Intervention) is refused through `feature` and keeps its use.
@@ -4614,3 +4614,18 @@ SRD 5.2.1: the spell may be cast on an object that isn't being worn or carried; 
 - **`terrain.onObject: true`:** `cast` may name `object` (no point). Judged by `aimObject`, before anything is spent; a held thing, a glyph and a portal are refused. The sphere is laid out round the object's space (a thing of several spaces is judged from the one it is at), and `fx.terrain` keeps `object`, `map` and `emanates`, so world.js `litFollow` lays it out again where the object goes and ends the spell with the object.
 - **Client:** with a loose object in reach the sheet asks where (`lightaim.js` `spotObjects`).
 - **The DM's:** covering the object (there is no cover on a map object). Darkness's ending of lower-level light spells is still the DM's, and so is a Darkness carried into a Daylight after the cast.
+
+#### Build notes: spell materials, the data (#2379)
+
+Data for R12's `spell-materials: track`; no engine code reads it yet. Test: `packages/rules/test/spell-materials.test.js`, which reads every Components line of
+`reference/srd52/srd52-flow.txt` and compares each price and "consumed" with the data, both ways.
+
+- A spell may say `material: { item, gp?, consumed?, note? }`, or a list of them, beside `costly: true`. `gp` is the least it must be worth (1 CP is 0.01).
+  Every SRD spell with `costly: true` has it; a homebrew spell may leave it out.
+- **Flags fixed.** Programmed Illusion (jade dust, 25+ GP) and True Strike (a weapon worth 1+ CP) are now `costly`; Private Sanctum (a thin sheet of lead) is
+  not. The first and last came from one page whose lines the one-column text puts under Private Sanctum (`srd52.txt` shows the two columns).
+- **What the keys do not say by themselves** (each has a `note`): Astral Projection (one of each for every target), Create Undead (one stone for each corpse),
+  Legend Lore (four ivory strips), True Resurrection (diamonds worth 25,000 GP together), Gentle Repose (two Copper Pieces), Warding Bond (a pair of rings),
+  Magic Jar (a gem, a crystal or a reliquary), Forbiddance (used up only by the last of 30 days of casting, so it has no `consumed`).
+- **For `track`:** `item` is the SRD's own words, so "Diamond Dust" and "Powdered Diamond" are two names for one thing, and Clairvoyance's and Scrying's
+  "Focus" is not a spellcasting focus.
