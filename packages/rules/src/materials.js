@@ -192,7 +192,8 @@ export function spendMaterials(s, e, spell, opts, ev) {
       gone.unshift(list.length > 1 && !part && whole === list.length ? writePriced(base, unit / 100, whole) : writePriced(base, taken / 100));
       kinds.push(base);
     }
-    const left = e.gear.reduce((n, g) => { const r = readPriced(String(g)); return n + (kinds.some((k) => plainName(k) === plainName(r.base)) ? r.count : 0); }, 0);
+    const one = (x) => plainName(x).replace(/s$/, '');
+    const left = e.gear.reduce((n, g) => { const r = readPriced(String(g)); return n + (kinds.some((k) => one(k) === one(r.base)) ? r.count : 0); }, 0);
     ev.push({ type: 'gear', id: e.id, item: gone.join(', '), why: 'spell', taken: true, ...(left ? { left } : {}) });
     told.push(...gone);
   }
