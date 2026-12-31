@@ -229,6 +229,19 @@ Use "crank", "Crank the grille down": works while it is in "open" (called "open"
 Tier: auto. The engine runs all of this.
 Not checked against any rulebook.
 
+== object hb-rk-reed-raft
+"Reed Raft" (a thing: it stands inside one hex).
+Placed on a map, the DM can also give it a name, a key, other DCs, links to other objects (when it enters a state, they go to another) and, for a thing that joins two places, where it leads. None of that is in this entry.
+It has 1 state: "afloat". The engine keeps which one it is in, and the DM can set it to any.
+  State "afloat", called "afloat": it does not stand in the way of anyone.
+Placed with no state named, it starts in "afloat" (called "afloat").
+It has nothing to use.
+It is a vehicle: when the DM moves it, every creature wholly on its deck moves with it.
+Its deck covers the space of a large creature.
+It floats: it moves only over water, and a creature on its deck is not in the water.
+Tier: auto. The engine runs all of this.
+Not checked against any rulebook.
+
 == object hb-rk-ember-brazier
 "Ember Brazier" (a thing: it stands inside one hex).
 Placed on a map, the DM can also give it a name, a key, other DCs, links to other objects (when it enters a state, they go to another) and, for a thing that joins two places, where it leads. None of that is in this entry.

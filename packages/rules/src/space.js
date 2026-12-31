@@ -3,6 +3,7 @@
 import { HEX, gridOf, col, parse } from './grid.js';
 import { SIZES } from './content/sizes.js';
 import { depthOk } from './content/terrain.js';
+import { objects as OBJECTS } from './content/srd52/objects.js';       // the data file alone: `content/index.js` would make an import cycle
 
 export const FT = 5;            // feet per hex
 export const STEP_FREE = 2.5;   // a rise or drop up to this is ordinary walking
@@ -47,7 +48,15 @@ export const hasColumn = (map, h) => map.levels.some((l) => l.tiles[col(h)]);
 // ({ level, tile, z }, `z` its surface) with `bed` (feet, the height of the bed) and `depth`, or null if the position is not in water.
 // A water tile with no depth (a hand-built map; maps of format 3 have one on every water tile) is a surface and nothing more, as it was
 // before swimming. The nearest surface at or above the position decides: a floor of another level between it and the water is not water.
-export const waterAt = (map, pos) => waterIn(surfaces(map, pos), pos.z ?? 0);
+export function waterAt(map, pos) {
+  const w = waterIn(surfaces(map, pos), pos.z ?? 0);
+  return w && !((pos.z ?? 0) === w.z && afloat(map, pos, w.level.id)) ? w : null;       // on a floating deck (W11) one is not in the water
+}
+// The cells of a vehicle's deck (travel.md, Decision 8): the footprint of its definition's `deck` size at the object's own cell.
+export const deckCells = (map, o, size) => gridOf(map).footprint(size).map(([dq, dr]) => ({ q: o.at.q + dq, r: o.at.r + dr }));
+// The game's own floating vehicles (a homebrew one does not keep a creature out of the water: DEBT).
+const FLOATING = new Map(OBJECTS.filter((d) => d.floats).map((d) => [d.id, d.deck]));
+const afloat = (map, pos, level) => !!map.objects?.some((o) => o.level === level && FLOATING.has(o.def) && deckCells(map, o, FLOATING.get(o.def)).some((h) => col(h) === col(pos)));
 export function waterIn(column, z) {
   for (const sf of column) {
     if (sf.z < z) continue;

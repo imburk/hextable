@@ -24,7 +24,7 @@ import { SQUARE_COVERS } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
 import { conditionDef, immuneTo } from '../modifiers.js';
 import { able, ARENA_RADIUS, control, controllerOf, current, DICE_KINDS, ent, fail, inFight, living, need, outsideRule, ownerOf, payAction, pocketOf, RuleError, spot, up } from './shared.js';
-import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, fitsOn, joinEncounter, lookAround, objectName, objectOf, leaveApart, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
+import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, driveObject, fitsOn, joinEncounter, lookAround, objectName, objectOf, leaveApart, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
 import { condition, GRANTS, grantOf, heal, letGo, resistFailure, savingThrow } from './rolls.js';
 import { ABILITIES, DAMAGE_TYPES } from '../content/schema.js';
 import { roll } from '../rng.js';
@@ -36,7 +36,8 @@ import { handlers as restHandlers } from './rests.js';
 import { handlers as tradeHandlers, TRADE_LIMITS } from './trade.js';
 import { noteRuns, settle } from '../todo.js';
 import { questionOn } from '../reactions.js';
-import { advanceTurn, AWAY, evades, awayTurn, checkEnd, damage, endEncounter, finishTurn, heldBack, moveToEnd, presentAfter, startEncounter } from './resolve.js';
+import { advanceTurn, AWAY, evades, awayTurn, checkEnd, damage, endEncounter, finishTurn, heldBack, moveToEnd, presentAfter, startEncounter, KIT } from './resolve.js';
+import { entered, snapshot } from '../zones.js';
 
 // While a question waits (#1591, DEBT T278 (1)) the waiting action is run again, when it is answered, as the person who sent it: a hero given up or given to another now
 // would leave that person without the hero, and every answer would be refused as "isn't yours to control". So a player may not give up a hero the question is about,
@@ -368,9 +369,21 @@ export const handlers = {
     }
   },
   // Put an object into one of its states. { type: 'setObject', object, state }
+  // Or move a vehicle and everyone on its deck (travel.md, Decision 8): no action cost, no collision damage. { type: 'setObject', object, to: { q, r } }
   setObject(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can set objects.');
     const o = objectOf(s, a.object);
+    if (a.to !== undefined) {
+      objectDef(o).carries || fail(`The ${objectName(o).toLowerCase()} carries nobody.`);
+      a.state === undefined || fail('Set a state or move it, not both at once.');
+      spot(a.to, 'where to move it');
+      const zonesBefore = snapshot(s);
+      const why = driveObject(s, o, a.to, ev);
+      why === null || fail(why);
+      // Carried into a lasting area, or an area carried onto others (Spirit Guardians on a passenger), goes off as after a dismount.
+      if (entered(s, ev, KIT, zonesBefore).length) checkEnd(s, ev);
+      return;
+    }
     Object.hasOwn(objectDef(o).states, a.state) || fail(`The ${objectName(o).toLowerCase()} has no such state.`);
     o.state !== a.state || fail(`The ${objectName(o).toLowerCase()} is already ${objectDef(o).states[a.state].name}.`);
     setObject(s, o, a.state, ev);

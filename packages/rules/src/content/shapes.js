@@ -44,7 +44,7 @@ export const ENUMS = Object.freeze({
   "monsters.size": SIZES, "monsters.resist": DAMAGE_TYPES, "monsters.vulnerable": DAMAGE_TYPES, "monsters.immune": DAMAGE_TYPES, "monsters.conditionImmune": CONDITIONS,
   "items.category": ITEM_CATEGORIES, "items.rarity": RARITIES, "items.wear": WEAR, "items.variant": ITEM_VARIANTS, "items.damageType": DAMAGE_TYPES, "items.properties": WEAPON_PROPERTIES,
   "feats.category": FEAT_CATEGORIES,
-  "objects.kind": OBJECT_KINDS, "objects.size": OBJECT_SIZES,
+  "objects.kind": OBJECT_KINDS, "objects.size": OBJECT_SIZES, "objects.deck": OBJECT_SIZES,
   "weapons.category": ["simple", "martial"], "weapons.kind": ["melee", "ranged"], "weapons.type": DAMAGE_TYPES, "weapons.properties": WEAPON_PROPERTIES, "weapons.mastery": MASTERIES,
   "armour.category": ARMOUR_CATEGORIES,
   "species.type": CREATURE_TYPES, "species.sizes": SPECIES_SIZES, "species.ability": ABILITIES,

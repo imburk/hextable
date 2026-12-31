@@ -7,7 +7,7 @@ import { objectName, moveOptions } from './shared/engine.js';
 import { reachPlan } from './objectuse.js';
 import { objectDef, objectHexes, objectSegment, objectBlocks, crosses, barriers } from './shared/walls.js';
 import { objectAt } from './objectaim.js';
-import { regionAt, under } from './shared/space.js';
+import { regionAt, under, deckCells } from './shared/space.js';
 
 // The objects the DM may set, in the map's order: a heap of items on the ground has no states to choose between.
 const settable = (o) => objectDef(o) && objectDef(o).kind !== 'pile';
@@ -91,7 +91,7 @@ export function objectRows(S) {
   for (const o of S.map.objects) {
     if (!settable(o)) continue;
     const def = objectDef(o), states = Object.entries(def.states).map(([id, s]) => ({ id, name: s.name ?? id, current: id === o.state }));
-    out.push({ id: o.id, name: objectName(o), level: S.map.levels.find((l) => l.id === o.level)?.name ?? o.level, levelId: o.level, state: o.state, stateName: def.states[o.state]?.name ?? o.state, states, hexes: objectHexes(o, G).map(cellKey), behind: roomsBehind(S, o, G) });
+    out.push({ id: o.id, name: objectName(o), level: S.map.levels.find((l) => l.id === o.level)?.name ?? o.level, levelId: o.level, state: o.state, stateName: def.states[o.state]?.name ?? o.state, states, hexes: (def.carries ? deckCells(S.map, o, def.deck) : objectHexes(o, G)).map(cellKey), behind: roomsBehind(S, o, G), ...(def.carries ? { carries: true } : {}) });
   }
   return out;
 }
@@ -99,6 +99,11 @@ export function objectRows(S) {
 export function stateAction(S, id, state) {
   const r = objectRows(S).find((x) => x.id === id);
   return r && r.states.some((s) => s.id === state && !s.current) ? { type: 'setObject', object: id, state } : null;
+}
+// The action for a tap on `hex` while the DM is moving a vehicle (travel.md, Decision 8), or null if it is no longer on the map.
+export function driveAction(S, id, hex) {
+  const o = S?.map?.objects?.find((x) => x.id === id);
+  return o && objectDef(o)?.carries && hex ? { type: 'setObject', object: id, to: { q: hex.q, r: hex.r } } : null;
 }
 // The object a tap on `hex` means (one covering it, or the nearest within a hex: a door is thin), or null.
 export const objectTapped = (S, hex) => objectAt(S, objectRows(S), hex);
@@ -148,10 +153,10 @@ export function routedUses(S, e, rows, options = () => moveOptions(S, e)) {
 export const useChecks = (S, a) => !!objectDef(S?.map?.objects?.find((x) => x.id === a.object) ?? {})?.use?.find((u) => u.id === a.verb)?.check;
 
 export function initObjectState({ act, toast, getState, closeMenu, reopen, refresh, selected = () => null }) {
-  let picking = false, chosen = null, said = '', sentAt = 0, all = false;
+  let picking = false, moving = null, chosen = null, said = '', sentAt = 0, all = false;
   const host = document.getElementById('dm-objects');
   const mk = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.assign(e, props); e.append(...kids); return e; };
-  const pickBtn = mk('button', { type: 'button', id: 'objs-pick', textContent: 'Pick on the map', onclick: () => { picking = !picking; if (picking) closeMenu(); refresh(); } });
+  const pickBtn = mk('button', { type: 'button', id: 'objs-pick', textContent: 'Pick on the map', onclick: () => { picking = !picking; moving = null; if (picking) closeMenu(); refresh(); } });
   const list = mk('div', { id: 'objs-list' });
   const says = mk('p', { id: 'objs-says', className: 'note', role: 'status', hidden: true });
   host.replaceChildren(mk('h3', { textContent: 'Doors, gates and traps' }),
@@ -162,17 +167,23 @@ export function initObjectState({ act, toast, getState, closeMenu, reopen, refre
     const f = ev.target.closest('[data-fold]'); if (f) { all = !all; return refresh(); }
     const rv = ev.target.closest('[data-reveal]');       // #2009: "Reveal <room>" under an open way: the Rooms and foes list's own action
     if (rv) { const a = revealAction(getState(), rv.dataset.reveal); return a ? (say(''), act(a)) : say('That room is shown already.'); }
+    const mv = ev.target.closest('[data-move]');
+    if (mv) { moving = chosen = mv.dataset.move; picking = false; say(''); closeMenu(); return refresh(); }
     const b = ev.target.closest('[data-state]'); if (!b) return;
     const a = stateAction(getState(), b.dataset.object, b.dataset.state);
     if (!a) return say('That object is in that state already.');
     say(''); sentAt = Date.now(); chosen = a.object; act(a);
   });
   return {
-    picking: () => picking,
-    stop() { picking = false; },
-    hint: () => 'Tap a door, gate or trap to set its state. Cancel ends this.',
+    picking: () => picking || !!moving,
+    stop() { picking = false; moving = null; },
+    hint: () => (moving ? 'Tap the space the vehicle goes to. Everyone on it goes too. Cancel ends this.' : 'Tap a door, gate or trap to set its state. Cancel ends this.'),
     // A tap on the map while picking: true if it was ours.
     tap(hex) {
+      if (moving && hex) {       // one tap, one move; a refusal is told by the table
+        const a = driveAction(getState(), moving, hex);
+        moving = null; if (a) { sentAt = Date.now(); act(a); } refresh(); return true;
+      }
       if (!picking || !hex) return false;
       const id = objectTapped(getState(), hex);
       if (!id) { toast('No object there. Tap a door, gate or trap.', true); return true; }
@@ -184,7 +195,7 @@ export function initObjectState({ act, toast, getState, closeMenu, reopen, refre
       if (!row) return;
       row.scrollIntoView({ block: 'center' }); row.focus({ preventScroll: true });
     },
-    marks() { const r = chosen && objectRows(getState()).find((x) => x.id === chosen); return r && (picking || host.offsetParent) ? r.hexes : []; },
+    marks() { const r = chosen && objectRows(getState()).find((x) => x.id === chosen); return r && (picking || moving || host.offsetParent) ? r.hexes : []; },
     sync(S) {
       host.hidden = !!S.map.holding || !S.map.objects?.length;
       const rows = objectRows(S);
@@ -197,6 +208,7 @@ export function initObjectState({ act, toast, getState, closeMenu, reopen, refre
       list.replaceChildren(...fold, ...shown.map((r) => mk('div', { className: `objs-row${r.id === chosen ? ' on' : ''}`, id: `objs-${r.id}`, ...(r.id === chosen ? { tabIndex: -1 } : {}) },
         mk('p', { className: 'objs-name' }, mk('b', { textContent: r.name }), mk('span', { className: 'objs-now', textContent: ` ${r.stateName}` }), mk('small', { textContent: ` ${r.level}` })),
         mk('div', { className: 'row' }, ...r.states.map((s) => { const b = mk('button', { type: 'button', textContent: s.current ? `${s.name} (now)` : s.name, disabled: s.current, ariaLabel: `${r.name}: ${s.current ? 'is' : 'make it'} ${s.name}` }); b.dataset.object = r.id; b.dataset.state = s.id; return b; })),
+        ...(r.carries ? [mk('div', { className: 'row' }, (() => { const b = mk('button', { type: 'button', className: 'go', textContent: 'Move it', ariaLabel: `Move the ${r.name.toLowerCase()} and everyone on it` }); b.dataset.move = r.id; return b; })())] : []),
         ...(r.behind.length ? [mk('div', { className: 'row objs-reveal' }, ...r.behind.map((room) => { const b = mk('button', { type: 'button', className: 'go', textContent: `Reveal ${room.name}`, ariaLabel: `Reveal ${room.name}, behind the ${r.name.toLowerCase()}` }); b.dataset.reveal = room.id; return b; }))] : []))));
       if (held) document.getElementById(held)?.focus({ preventScroll: true });
     },

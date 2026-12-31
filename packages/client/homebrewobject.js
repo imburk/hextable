@@ -35,7 +35,7 @@ const ENDS_WORDS = { targetStart: 'At the start of its next turn', targetEnd: 'A
 export const blankObject = () => ({ id: '', name: '', kind: 'thing', source: '', tier: 'auto', checked: false, text: '', states: { 'new-1': { name: 'as it is', blocks: [] } }, initial: 'new-1', use: [] });
 // The game's objects a table's own may be a copy of. Left out are those the engine plays by their name (a trapdoor to climb through, a glyph, a portal and its
 // circle), where a copy under another name would do nothing of it.
-const NOT_COPIED = ['trapdoor', 'glyph', 'portal', 'teleportation-circle'];
+const NOT_COPIED = ['trapdoor', 'glyph', 'portal', 'teleportation-circle', 'cart', 'rowboat'];       // vehicles (W11): the builder has no fields for them yet
 const own = () => Object.values(CONTENT.objects).filter((o) => !o.id.startsWith('hb-') && !NOT_COPIED.includes(o.id));
 export const gameList = () => own().map((o) => [o.id, o.name, o.kind]).sort((a, b) => a[1].localeCompare(b[1]));
 export function copyOf(id) {

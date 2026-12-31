@@ -4240,7 +4240,7 @@ export const ARMOUR_FIELDS = {
   id: 'skip', name: 'skip', source: 'skip', category: 'header', ac: 'fAc', dex: 'fDex', strength: 'fStrength', stealth: 'fStealth', weight: 'fWeight', cost: 'fCost', checked: 'fChecked',
 };
 export const OBJECT_FIELDS = {
-  id: 'skip', name: 'skip', source: 'skip', text: 'skip', kind: 'header', states: 'fStates', initial: 'fInitial', use: 'fUses', triggers: 'fTriggers', find: 'fFind', dc: 'fDc', connects: 'fConnects', magic: 'fMagic', reset: 'fReset', hp: 'fHp', breaks: 'fBreaks', size: 'fSize', loose: 'fLoose',
+  id: 'skip', name: 'skip', source: 'skip', text: 'skip', kind: 'header', states: 'fStates', initial: 'fInitial', use: 'fUses', triggers: 'fTriggers', find: 'fFind', dc: 'fDc', connects: 'fConnects', magic: 'fMagic', reset: 'fReset', hp: 'fHp', breaks: 'fBreaks', size: 'fSize', loose: 'fLoose', carries: 'fCarries', deck: 'fDeck', floats: 'fFloats',
   tier: 'fTier', checked: 'fChecked',
 };
 export const STATE_FIELDS = ['name', 'blocks', 'hidden', 'light'];
@@ -4764,6 +4764,24 @@ class ObjectReading extends Reading {
     if (l === undefined) return;
     if (typeof l !== 'boolean') return this.bad('`loose` is true or false.');
     if (l) this.line('It is loose: not fixed in place, so a force that pushes unsecured objects can move it.');
+  }
+  fCarries() {
+    const c = this.def.carries;
+    if (c === undefined) return;
+    if (c !== true || this.def.kind !== 'thing') return this.bad('`carries` is true or left out, and only for a thing in a hex.');
+    this.line('It is a vehicle: when the DM moves it, every creature wholly on its deck moves with it.');
+  }
+  fDeck() {
+    const d = this.def.deck;
+    if (d === undefined) return;
+    if (this.def.carries !== true || !['tiny', 'small', 'medium', 'large', 'huge', 'gargantuan'].includes(d)) return this.bad('`deck` is the size of what carries: tiny, small, medium, large, huge or gargantuan.');
+    this.line(`Its deck covers the space of a ${d} creature.`);
+  }
+  fFloats() {
+    const f = this.def.floats;
+    if (f === undefined) return;
+    if (f !== true || this.def.carries !== true) return this.bad('`floats` is true or left out, and only for a thing that carries.');
+    this.line('It floats: it moves only over water, and a creature on its deck is not in the water.');
   }
   fConnects() {
     const c = this.def.connects;

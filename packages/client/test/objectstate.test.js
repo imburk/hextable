@@ -11,7 +11,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { objectRows, stateAction, objectTapped, blockerFor, blockerWords, useChecks, roomsBehind, revealAction, levelInView, foldRows, waysIntoUnseen, roomsNearParty, unsentBeside } = await imp('objectstate.js');
+const { objectRows, stateAction, objectTapped, blockerFor, blockerWords, useChecks, roomsBehind, revealAction, levelInView, foldRows, waysIntoUnseen, roomsNearParty, unsentBeside, driveAction } = await imp('objectstate.js');
 const { newGame } = await imp('shared/scenario.js');
 const { apply, usesFor } = await imp('shared/engine.js');
 const DM = { role: 'dm' };
@@ -230,4 +230,10 @@ test('#2268: a pick on the map reopens DM tools and then shows the picked row, w
   assert.match(app, /reopen: \(\) => setTimeout\(\(\) => \{ D\.open\('dm\/map'\);.{0,80}OS\.show\(\)/);
   assert.match(src, /r\.id === chosen \? \{ tabIndex: -1 \}/);
   assert.match(src, /row\.scrollIntoView\(\{ block: 'center' \}\); row\.focus\(\{ preventScroll: true \}\)/);
+});
+
+test('a tap while moving a vehicle asks the table to drive it there (W11)', () => {
+  const S = { map: { objects: [{ id: 'c', def: 'cart', at: { q: 0, r: 0 } }, { id: 'd', def: 'crate', at: { q: 1, r: 1 } }] } };
+  assert.deepEqual(driveAction(S, 'c', { q: 3, r: 2, z: 0 }), { type: 'setObject', object: 'c', to: { q: 3, r: 2 } });
+  assert.equal(driveAction(S, 'd', { q: 3, r: 2 }), null);
 });
