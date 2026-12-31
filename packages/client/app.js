@@ -4032,7 +4032,7 @@ const POP = createPopOwner({ ui: popUi, known: (type) => ACTION_TYPES.includes(t
 // The Log section's own buttons (the turn order's is in its head, tracker.js): not offered on a phone (Decision 7), and shown or hidden as the window crosses that width.
 for (const b of $('log-pops').querySelectorAll('[data-pop]')) b.onclick = () => POP.open(b.dataset.pop);
 addEventListener('resize', () => { $('log-pops').hidden = !POP.can(); });
-const TRACKER = { root: $('tracker'), state: () => S, isDM, mine, act, toast, link: linkOf, lost: () => AS.lost,
+const TRACKER = { root: $('tracker'), state: () => S, isDM, mine, act, busy: () => skipping(), toast, link: linkOf, lost: () => AS.lost,
   // A tap on a row's name picks that creature and looks at it; on the row that is up it is Go to active (#1802: an aim that selecting another creature lost is armed again), which the lit chip of the strip was.
   pick: (id) => { if (!(S?.encounter && !S.encounter.between && id === current(S) && goToActive())) { select(id); R.focus(id); refresh(); } if (!D.wide) D.close(); },      // on a phone the map is what was asked for
   popOut: { can: () => POP.can(), open: () => POP.open('turns') },
@@ -4505,7 +4505,7 @@ const PK = initPacks({ transport: () => T, isDM, toast, world: () => (isDM() ? S
   HB.sync();
 } });
 const HB = initHomebrew({ transport: () => T, isDM, packs: PK, item: itemForm, monster: monsterForm, feat: featForm, object: objectForm });      // the builders: spell (homebrew.js), magic item (homebrewitem.js), monster, feat, map object
-const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), show: (at) => { showPlace(at, null); $('adv-chip').hidden = true; }, place: (id) => { select(id); closeDM(); armPlace(); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
+const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), atlas: () => { closeDM(); AT.open(); }, levelUp: (id) => QE.levelUp(id), show: (at) => { showPlace(at, null); $('adv-chip').hidden = true; }, place: (id) => { select(id); closeDM(); armPlace(); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
 const DMN = initDmNotes({ mount: $('dm-notes'), state: () => S, isDM, act, busy: () => skippedBy() });      // the DM's own notebook (#2333)
 const SHOP = initShop({ act, state: () => S, me: () => T?.you?.userId, isPlayer: () => !!T && !isDM(), isDM: () => !!T && isDM(), toast: (m) => toast(m), name: (id) => name(id), selected: () => selId, foldMenu: () => foldMenu(), busy: () => skippedBy(), assetUrl: (id) => Promise.resolve(T.assets.url(id)), pan: (area) => showArea(area) });      // the storefront (#2120)

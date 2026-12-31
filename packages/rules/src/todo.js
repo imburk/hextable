@@ -93,6 +93,8 @@ export function noteManual(s, ev) {
   const t = list(s);
   const actor = typeof ev.actor === 'string' && Object.hasOwn(s.entities, ev.actor) ? ev.actor : null;
   const name = String(ev.name ?? '').slice(0, 80), text = cut(String(ev.text ?? ''), TEXT);
+  // A newer check's card takes the place of an older one's (#2360): that one was passed by.
+  if (actor === null && name === JOURNEY_CHECK) t.cards = t.cards.filter((c) => !(c.kind === 'manual' && c.actor === null && c.name === name && c.text !== text));
   const waits = ev.waits === true || ev.partial !== true || ev.standing === 'manual';
   const caught = (ev.caught ?? []).filter((id) => Object.hasOwn(s.entities, id));       // #2355: who the spell caught
   const i = t.cards.findIndex((c) => c.kind === 'manual' && c.actor === actor && c.name === name && c.text === text);
@@ -122,6 +124,16 @@ export function noteRuns(s, e, why) {
   keep(t);
 }
 
+// The cards a journey hands the DM (engine/journeys.js) go when their matter is over (#2360): a check's card once the DM has travelled on, called the fight or ended the journey; the note of a
+// route's table with the journey itself.
+const JOURNEY_CHECK = 'Encounter', JOURNEY_TABLE = 'Encounters';
+function journeyOver(s, c) {
+  if (c.kind !== 'manual' || c.actor !== null) return false;
+  const j = s.journey;
+  if (c.name === JOURNEY_TABLE) return !j;
+  return c.name === JOURNEY_CHECK && (!j || !!j.wayside || !(j.stopped === 'check' || j.stopped === 'scene' || (j.stopped === 'fight' && !!j.found)));
+}
+
 // What `record` does last: a creature that has died or gone takes its "You run" card with it, and is forgotten.
 export function tidy(s) {
   const t = s.todo;
@@ -129,6 +141,7 @@ export function tidy(s) {
   const here = (id) => typeof id === 'string' && Object.hasOwn(s.entities, id);      // an inherited name (`constructor`) is no creature (DEBT T187, T188)
   const gone = (id) => !here(id) || s.entities[id].dead;
   if (t.cards.some((c) => c.kind === 'run' && gone(c.actor))) t.cards = t.cards.filter((c) => !(c.kind === 'run' && gone(c.actor)));
+  if (t.cards.some((c) => journeyOver(s, c))) t.cards = t.cards.filter((c) => !journeyOver(s, c));
   if (t.ran) for (const id of Object.keys(t.ran)) if (!here(id)) delete t.ran[id];
 }
 
