@@ -71,6 +71,7 @@ const REGISTRY = {
   log: ['log'],
   'three-parity': ['three-parity'],
   maps: ['maps'],
+  mapgen: ['mapgen'],       // #2384
   pitdepth: ['pitdepth'],
   waterdepth: ['waterdepth'],
   overgrowth: ['overgrowth'],

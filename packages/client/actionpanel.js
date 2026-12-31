@@ -911,6 +911,8 @@ export function handRows(S, e, { dm = false } = {}) {
     id: `pile:${p.object}`, object: p.object, label: p.name, unseen: p.unseen === true, why: p.why, time: p.time,
     things: p.items.map((x) => ({ id: `pick:${p.object}:${x.id}`, label: x.name, why: p.why, send: { type: 'pickUp', actor: e.id, object: p.object, item: x.id } })),
     all: !fighting && p.items.length > 1 ? { id: `pick:${p.object}`, label: 'Take all', why: p.why, send: { type: 'pickUp', actor: e.id, object: p.object } } : null,
+    // The DM alone: what lies there becomes a loot package the players take from (docs/specs/shops.md, P8 part 2).
+    ...(dm ? { make: { id: `make:${p.object}`, label: 'Make a package of this', why: '', send: { type: 'openShop', kind: 'loot', pile: p.object } } } : {}),
   }));
   return { targets, time, ground, actsFor };
 }
@@ -1627,7 +1629,7 @@ export function initActionPanel(ctx) {
       it.any = it.gear.length > 0 || it.names.length > 0 || it.ready.length > 0 || it.ground.length > 0 || !!it.light;
     }
     const lightList = it.light ? [it.light] : [];
-    const groundActs = it.ground.flatMap((p) => [...p.things, ...(p.all ? [p.all] : [])]);
+    const groundActs = it.ground.flatMap((p) => [...p.things, ...(p.all ? [p.all] : []), ...(p.make ? [p.make] : [])]);
     const acts = [...it.ready.flatMap((w) => w.acts), ...it.gear.flatMap((g) => g.acts), ...it.names.flatMap((n) => n.acts), ...groundActs];
     rowsBy.items = [...lightList, ...it.uses]; rowsBy.itemsGear = acts; rowsBy.itemsTargets = it.targets;
     if (giving && (giving.actor !== e.id || !acts.some((a) => a.id === giving.id && a.give && !a.why))) giving = null;
@@ -1645,7 +1647,7 @@ export function initActionPanel(ctx) {
     const names = it.names.map((n) => carriedRow(n.id, n.label, n.count > 1 ? `x${n.count}` : '', n.acts, '')).join('');
     const ready = it.ready.map((w) => carriedRow(w.id, w.label, '', w.acts, '')).join('');
     const ground = it.ground.map((p) => `<div class="ap-row ap-gear info" data-pile="${esc(p.object)}"><span class="ap-top"><span class="ap-t">${esc(p.label)}</span>${p.unseen ? '<span class="ap-chip">Not seen by the players</span>' : ''}</span>${
-      p.things.map((x) => `<span class="ap-line"><span>${esc(x.label)}</span>${btn({ ...x, label: 'Pick up' }, wid(p.things[0]))}</span>`).join('')}${p.all ? `<span class="ap-acts">${btn(p.all, wid(p.things[0]))}</span>` : ''}${timeLine}${why(p.things.slice(0, 1))}</div>`).join('');
+      p.things.map((x) => `<span class="ap-line"><span>${esc(x.label)}</span>${btn({ ...x, label: 'Pick up' }, wid(p.things[0]))}</span>`).join('')}${p.all ? `<span class="ap-acts">${btn(p.all, wid(p.things[0]))}</span>` : ''}${timeLine}${why(p.things.slice(0, 1))}${p.make ? `<span class="ap-acts">${btn(p.make)}</span>` : ''}</div>`).join('');
     setHtml(panes.items, `${lightList.length ? `<h4 class="ap-head">Light</h4><div class="ap-list">${lightList.map(rowHtml).join('')}</div>` : ''}${hands ? handsHead(S, e) : ''}${it.uses.length ? `<h4 class="ap-head">Use</h4><div class="ap-list">${uses}</div>` : ''}${ready ? `<h4 class="ap-head">Weapons ready</h4><div class="ap-list">${ready}</div>` : ''}${gear || names ? `<h4 class="ap-head">Carried</h4><div class="ap-list">${gear}${names}</div>` : ''}${
       ground ? `<h4 class="ap-head">On the ground here</h4><div class="ap-list">${ground}</div>` : ''}${!it.any ? `<p class="ap-why-line">${fight ? 'Nothing to do with what you carry now.' : 'Nothing carried.'}</p>` : ''}`);
   }

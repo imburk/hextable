@@ -145,6 +145,8 @@ export const strikeFirstNeedsAsk = (from, to) => to === 'all' && strikeFirstRule
 export const GRID_KEY = 'hextable.valleyGrid';
 export const stockMap = (id) => STOCK_MAPS.find((m) => m.id === id);
 export const loadStock = (id) => { const m = stockMap(id); return m ? { type: 'loadMap', map: structuredClone(m.map) } : null; };
+// What is asked before a map takes the place of the one in play.
+export const mapLoadAsk = (name) => `Load ${name}? The party moves to its start, creatures here stay behind, and the players see the new place at once.`;
 
 // The chronicle entry for an imported character: DM-only (no `public`), titled with the name.
 export const importEntry = (name, text) => ({ type: 'chronicle', title: name, text, tags: [IMPORT_TAG] });
@@ -412,7 +414,7 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
     if (!btn.classList.contains('sure')) {
       btn.classList.add('sure'); btn.textContent = 'Tap again to load it';
       $('dm-stock-ask').hidden = false;
-      $('dm-stock-ask').textContent = `Load ${stockMap($('dm-stock').value)?.name ?? 'this map'}? The party moves to its start, creatures here stay behind, and the players see the new place at once.`;
+      $('dm-stock-ask').textContent = mapLoadAsk(stockMap($('dm-stock').value)?.name ?? 'this map');
       clearTimeout(timer); timer = setTimeout(disarm, 5000);
       return;
     }

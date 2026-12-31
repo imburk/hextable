@@ -1269,6 +1269,7 @@ export class Editor {
         <div class="ed-row" data-for="file"><label for="ed-mname">Map name</label><input id="ed-mname" maxlength="${MAP_NAME_MAX}" autocomplete="off" enterkeyhint="done"></div>
         <div class="ed-row" data-for="file"><button type="button" id="ed-new-square">New square map</button><button type="button" id="ed-new-hex">New hex map</button><button type="button" id="ed-export">Export map</button><button type="button" id="ed-import">Import map</button><button type="button" id="ed-savemodule">Save as module</button><input type="file" id="ed-file" accept=".json,application/json" hidden>
           <button type="button" id="ed-uvtt">Import Universal VTT</button><input type="file" id="ed-uvttfile" accept=".dd2vtt,.df2vtt,.uvtt,.json" hidden></div>
+        <div class="ed-row" data-for="file"><button type="button" id="ed-make">Make one for me</button></div>
         <div class="ed-row" data-for="file"><select id="ed-stock" aria-label="Stock map">${STOCK_MAPS.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select><button type="button" id="ed-stockgo">Start on this map</button></div>
         <p class="ed-sub" data-for="file" id="ed-stocktext"></p>
         <p class="ed-sub" data-for="file" id="ed-gridnote"></p>

@@ -17,17 +17,18 @@ import { spellItems } from '../content/srd52/spell-items.js';
 import { itemName } from '../derive.js';
 import { gearNamed, plainName } from '../gearnames.js';
 import { shownTo } from '../handouts.js';
+import { SHOP_MOST, newShop } from '../shopids.js';
 import { inArea } from '../space.js';
 import { buysOf, change, cleanPurse, COINS, findLine, formatCoins, formatCp, gearThing, haggle, haggleDc, haggleOf, kindOf, lintMarket, listPrice,
   migrateMarket, parsePrice, pay, purseCp, sellOffer, settle } from '../market.js';
 import { readiedRefusal } from '../weapons.js';
 import { able, control, ent, fail, ownerOf, up } from './shared.js';
-import { nearObject } from './world.js';
+import { holdsGoods, isPile, nearObject, objectName, packageHere, packagesOn, pileAt, pileContents, pileId, PILE_MAX } from './world.js';
 import { landItem, resheet } from './sheets.js';
 import { handlers as featureHandlers } from './features.js';
-import { leftOnSheet } from './characters.js';
+import { leftOnSheet, seesHeap, seesPile } from './characters.js';
 
-export const TRADE_LIMITS = { shops: 100, markets: 20, joint: 3, qty: 99, coins: 10_000_000, quotes: 200, name: 60, text: 300, lines: 40, lootLines: 100 };
+export const TRADE_LIMITS = { shops: SHOP_MOST, markets: 20, joint: 3, qty: 99, coins: 10_000_000, quotes: 200, name: 60, text: 300, lines: 40, lootLines: 100 };
 const DAY = 24 * 60;                                                       // the Influence action's wait, in minutes of world time
 const isRec = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const whole = (n, lo, hi) => Number.isSafeInteger(n) && n >= lo && n <= hi;
@@ -68,7 +69,7 @@ export function marketEnv() {
       if (d.base && !oneBase(d.base)) needs.push('base');
       if (d.variant === 'damageType') needs.push('type');
       if (d.variant === 'spell') needs.push('spell');
-      return { name: d.name, kind: 'magic', ...(noSale(id) ? { noSale: true } : {}), rarity: d.rarity, ...((d.activate ?? []).some((u) => u?.consumed) ? { consumable: true } : {}), ...(scroll ? { scroll: true } : {}), ...(needs.length ? { needs } : {}) };
+      return { name: d.name, kind: 'magic', ...(d.charges ? { charges: d.charges.max } : {}), ...(noSale(id) ? { noSale: true } : {}), rarity: d.rarity, ...((d.activate ?? []).some((u) => u?.consumed) ? { consumable: true } : {}), ...(scroll ? { scroll: true } : {}), ...(needs.length ? { needs } : {}) };
     },
     rarityValue: (r) => { const x = (P?.rarities ?? []).find((y) => y.id === r); return x && Number.isFinite(x.gp) ? x.gp * 100 : null; },
     scrollCost: (lvl) => { const x = (P?.scrolls ?? []).find((y) => y.level === lvl); return x ? x.gp * 100 : null; },
@@ -160,7 +161,7 @@ export function placeProblem(s, shop, e) {
   }
   if (typeof shop.at?.object !== 'string') return null;                     // a loot package with no object: no place rule
   const o = (s.map.objects ?? []).find((x) => x.id === shop.at.object);
-  return o && nearObject(s, e, o) ? null : `${e.name} is not near ${the(shop.name)}.`;
+  return o && packageHere(s, shop) && nearObject(s, e, o) ? null : `${e.name} is not near ${the(shop.name)}.`;
 }
 const where = (s, shop, e, ctx) => { if (!dm(ctx)) { const why = placeProblem(s, shop, e); if (why) fail(why); } };
 
@@ -191,12 +192,90 @@ const qtyArg = (q, most = TRADE_LIMITS.qty) => {
 
 // ---- landing goods on a character (Decision 5, step 3) ---------------------------------------------------------------------------
 
+// A magic item's own data, as a sheet's entry, a pile's and a loot line hold it.
+const itemSpec = (line) => Object.fromEntries(['item', 'base', 'type', 'spell', 'charges', 'from'].filter((k) => line[k] !== undefined).map((k) => [k, line[k]]));
+
+// ---- a package made of a pile (docs/specs/shops.md, P8 part 2) -------------------------------------------------------------------
+
+// What `n` of a line is as things lying in a pile: a magic item with its data, anything else by the name it would be carried by.
+function asThings(line, n) {
+  if (own(CONTENT.items, line.item)) return Array.from({ length: n }, () => itemSpec(line));
+  const name = lineName(line), g = own(CONTENT.gear, line.item) ? CONTENT.gear[line.item] : null;
+  if (g?.bundle && plainName(name) === plainName(g.name)) return [{ name: `${n * g.bundle} ${g.name}` }];
+  if (n > PILE_MAX && `${name} x${n}`.length <= 60) return [{ name: `${name} x${n}` }];
+  return Array.from({ length: n }, () => ({ name: name.slice(0, 60) }));
+}
+// What is left in a package goes back to the pile it was made of (a new one there if that one is gone). Refused away from that map.
+function putBack(s, shop) {
+  const r = shop.pile;
+  (packageHere(s, shop) && s.map.levels.some((l) => l.id === r.level)) || fail(`${The(shop.name)} was made of a pile that is not on this map: close it there, or take its things out first.`);
+  let o = s.map.objects.find((x) => x.id === shop.at?.object && isPile(x)) ?? pileAt(s, r.level, r.at, r.by ?? null);
+  if (!o) {
+    o = { id: pileId(s, r.level, r.at, r.by ?? null), def: 'pile', level: r.level, at: { ...r.at }, state: CONTENT.objects.pile.initial, contents: [], ...(r.by ? { by: r.by } : {}), ...(r.left ? { left: true } : {}) };
+    s.map.objects.push(o);
+  }
+  if (!Array.isArray(o.contents)) o.contents = [];
+  const used = new Set(o.contents.map((x) => x?.id));
+  let n = 1;
+  for (const line of shop.lines) {
+    const left = leftOf(shop, line) ?? 1;
+    for (const x of left > 0 ? asThings(line, left) : []) {
+      while (used.has(`c${n}`)) n++;
+      used.add(`c${n}`);
+      o.contents.push({ id: `c${n}`, ...x });
+    }
+  }
+}
+// An emptied package leaves no pile: the pile at `id` goes if nothing lies on it and no package there has anything left, and the
+// packages on it are tied to nothing. `from`: the package's own record of a pile on a map the party has left, where it goes too.
+function tidyPile(s, id, ev, from = null) {
+  const away = from && !packageHere(s, { pile: from });
+  const objects = away ? s.parked?.[from.place]?.map?.objects : s.map?.objects;
+  const o = typeof id === 'string' && Array.isArray(objects) ? objects.find((x) => x.id === id) : null;
+  // On a map the party has left: every package made of a pile there, so one that still holds something keeps it.
+  const on = away ? shopsOf(s).filter((x) => x.kind === 'loot' && x.at?.object === id && x.pile?.map === from.map && x.pile.place === from.place) : packagesOn(s, id);
+  if (!o || !isPile(o) || (Array.isArray(o.contents) && o.contents.length) || on.some(holdsGoods)) return;
+  const seen = !away && seesHeap(s, o);
+  objects.splice(objects.indexOf(o), 1);
+  if (!away && s.map.seen?.objects) { delete s.map.seen.objects[id]; if (s.map.seen.at) delete s.map.seen.at[id]; }
+  for (const x of on) { delete x.at; delete x.pile; }
+  if (seen) ev.push({ type: 'object', object: id, name: objectName(o), state: o.state, stateName: CONTENT.objects.pile.states[o.state]?.name, verb: 'pickup', gone: true, seen: true });
+}
+// After things left a package: a pile package with nothing left is untied, and its pile goes if nothing else lies there. The same
+// for a package made some other way and tied to a pile.
+function emptied(s, shop, ev) {
+  const id = shop.at?.object, from = shop.pile;
+  if (holdsGoods(shop) || id === undefined) return;
+  if (from) { delete shop.at; delete shop.pile; }
+  tidyPile(s, id, ev, from);
+}
+// openShop { kind: 'loot', pile }: what the pile holds moves into a package tied to it. Shown to everyone if the party sees those
+// things lie there now, else to nobody.
+function openPile(s, a, ev) {
+  a.kind === 'loot' || fail('Only a loot package is made of a pile.');
+  [a.market, a.template, a.at, a.keeper].every((x) => x === undefined) || fail('A package of a pile is what lies there, and lies there.');
+  const o = typeof a.pile === 'string' ? s.map?.objects?.find((x) => x.id === a.pile) : null;
+  (o && isPile(o)) || fail('There is no pile there.');
+  const list = pileContents(o);
+  list.length || fail('There is nothing there to make a package of.');
+  list.length <= TRADE_LIMITS.lootLines || fail(`A package holds ${TRADE_LIMITS.lootLines} lines at most.`);
+  const name = a.name !== undefined ? checkSet(s, null, 'name', a.name) : 'Spoils';
+  const shown = seesPile(s, o) ? 'all' : 'none';
+  const shop = newShop(s, { id: '', kind: 'loot', name, from: null, lists: [], lines: list.map(({ id: _id, ...x }, i) => ({ id: `p${i + 1}`, ...x, qty: 1 })), coins: {}, at: { object: o.id },
+    pile: { map: s.map.id, place: s.place ?? null, level: o.level, at: { ...o.at }, ...(o.by !== undefined ? { by: o.by } : {}), ...(o.left ? { left: true } : {}) },
+    overrides: {}, shown, quotes: [], joint: [], waits: {}, seq: 0 });
+  const moved = new Set(list);
+  o.contents = o.contents.filter((x) => !moved.has(x));
+  ev.push({ type: 'shopOpened', shop: shop.id, name, kind: 'loot' });
+  if (shown === 'all') ev.push({ type: 'shopShown', shop: shop.id, name, to: 'all', except: [] });
+}
+
 // Lands `qty` of a line on a creature, as `give` does: a magic item of the pack on a built character's sheet (carried, a new key each),
 // anything else by name in `gear` ("Rope x3"). Throws, having changed nothing, when the sheet cannot take it. Returns the gear events.
 function land(s, e, line, qty, why) {
   const out = [];
   if (own(CONTENT.items, line.item) && e.sheet) {
-    const spec = { item: line.item, ...(line.base !== undefined ? { base: line.base } : {}), ...(line.type !== undefined ? { type: line.type } : {}), ...(line.spell !== undefined ? { spell: line.spell } : {}) };
+    const spec = itemSpec(line);
     const evs = [];
     const made = landItem(s, e, Array.from({ length: qty }, () => ({ ...spec })), evs);
     out.push(...evs);
@@ -209,6 +288,7 @@ function land(s, e, line, qty, why) {
   name.length <= 80 || fail('That name is too long to carry.');
   (Array.isArray(e.gear) ? e.gear.length : 0) < 60 || fail(`${e.name} carries 60 things by name already.`);
   e.gear = [...(e.gear ?? []), name];
+  if (line.from) out.push({ type: 'manual', actor: e.id, name, partial: true, text: `${e.name} has no character sheet, so ${name} is kept by name only and the engine can no longer tell it from the others: when the spell that made it ends, the DM takes it away.` });
   out.push({ type: 'gear', id: e.id, item: name, ...(line.item ? { pack: line.item } : {}), why, ...(own(CONTENT.items, line.item) ? { nameOnly: true } : {}) });
   return out;
 }
@@ -376,6 +456,7 @@ export const handlers = {
     dmOnly(ctx, 'open a shop');
     ['store', 'loot'].includes(a.kind) || fail('A shop is a store or a loot package.');
     shopsOf(s).length < TRADE_LIMITS.shops || fail(`A table holds ${TRADE_LIMITS.shops} shops at most.`);
+    if (a.pile !== undefined) return void openPile(s, a, ev);
     let m = null, t = null;
     if (a.market !== undefined) {
       m = marketsOf(s).find((x) => x.id === a.market) || fail('No such market.');
@@ -398,15 +479,12 @@ export const handlers = {
     if (a.keeper !== undefined) shop.keeper = checkSet(s, shop, 'keeper', a.keeper);
     // A module's store (engine/dm.js, `bringGoods`, inside the table's own `campaign`) is named by the module, `<alias>/<store>`, which no shop of the
     // table's own (`s<n>`) can be: an Undo or a rewind, which keeps a module's stores (history.js), never meets two shops by one id.
+    Object.assign(shop, { overrides: {}, shown: 'none', quotes: [], joint: [], waits: {}, seq: 0 });
     if (ctx.server === true && typeof a.module === 'string' && a.module.includes('/')) {
       shop.id = a.module;
       shop.from.module = a.module;
-    } else {
-      s.shopSeq = (Number.isSafeInteger(s.shopSeq) ? s.shopSeq : shopsOf(s).length) + 1;
-      shop.id = `s${s.shopSeq}`;
-    }
-    Object.assign(shop, { overrides: {}, shown: 'none', quotes: [], joint: [], waits: {}, seq: 0 });
-    s.shops = [...shopsOf(s), shop];
+      s.shops = [...shopsOf(s), shop];
+    } else newShop(s, shop);
     ev.push({ type: 'shopOpened', shop: shop.id, name: shop.name, kind: shop.kind });
   },
   // { type: 'shopEdit', shop, set?, add?, remove?, override?, coins?, reveal? }: every change the DM makes to one shop (Decision 4). All checked first.
@@ -414,6 +492,10 @@ export const handlers = {
   shopEdit(s, a, ctx, ev) {
     dmOnly(ctx, 'change a shop');
     const shop = shopFor(s, a.shop, ctx), next = structuredClone(shop), before = onView(s, shop);
+    if (shop.pile) {
+      a.coins === undefined || fail('A pile holds things, not coins.');
+      a.set?.at === undefined || fail('This package is what that pile holds: close it to put the things back.');
+    }
     if (a.set !== undefined) {
       isRec(a.set) || fail('Say what to set.');
       for (const [k, v] of Object.entries(a.set)) {
@@ -479,6 +561,7 @@ export const handlers = {
       if (shop.kind === 'store' ? price !== null : left > 0) ev.push({ type: 'goodsRevealed', shop: shop.id, line: line.id, name: lineName(line), price, ...(left !== undefined ? { qty: left } : {}), ...heard(shop) });
     }
     if (onView(s, shop) !== before) ev.push({ type: 'shopChanged', shop: shop.id, ...heard(shop) });
+    if (shop.kind === 'loot' && (a.remove ?? a.override ?? a.coins) !== undefined) emptied(s, shop, ev);
   },
   // { type: 'showShop', shop, to: 'none' | 'all' | [userIds] } (Decision 3): who sees it, as a handout is shown.
   showShop(s, a, ctx, ev) {
@@ -524,9 +607,11 @@ export const handlers = {
   closeShop(s, a, ctx, ev) {
     dmOnly(ctx, 'close a shop');
     const shop = shopFor(s, a.shop, ctx);
+    if (shop.pile && holdsGoods(shop)) putBack(s, shop);                    // the one step that may refuse
     for (const j of [...(shop.joint ?? [])]) endJoint(shop, j, 'closed', ev);
     s.shops = shopsOf(s).filter((x) => x !== shop);
     ev.push({ type: 'shopClosed', shop: shop.id, name: shop.name, ...heard(shop) });
+    if (shop.kind === 'loot') tidyPile(s, shop.at?.object, ev, shop.pile);
   },
   // { type: 'quote', shop, for, line | item, price?, check?: { skill, dc? }, roleplay?, sell?, withdraw? } (Decision 6): an offer to one
   // character, set by hand or haggled with a check the engine rolls in the open; `roleplay` adds the store's bonus once.
@@ -710,6 +795,7 @@ export const handlers = {
       ev.push({ type: 'took', shop: shop.id, split: who.map((x) => x.id), each, left, ...heard(shop) });
       who.forEach((x, i) => setPurse(x, after[i]));
       for (const x of who) { ev.push({ type: 'coins', id: x.id, coins: { ...(x.coins ?? {}) }, why: 'take' }); }
+      emptied(s, shop, ev);
       return;
     }
     const shop = shopFor(s, a.shop, ctx, 'loot'), e = ent(s, a.actor);
@@ -725,6 +811,7 @@ export const handlers = {
       setPurse(e, mine);
       ev.push({ type: 'took', shop: shop.id, id: e.id, coins: want, ...heard(shop) });
       ev.push({ type: 'coins', id: e.id, coins: { ...(e.coins ?? {}) }, why: 'take' });
+      emptied(s, shop, ev);
       return;
     }
     // A line on the shelf as `viewShops` shows it (not taken off, not hidden; how many by its override first), and its stock taken down as a
@@ -737,6 +824,7 @@ export const handlers = {
     stockDown(shop, line, qty);
     if (leftOf(shop, line) <= 0) { shop.lines = shop.lines.filter((l) => l !== line); if (shop.overrides) delete shop.overrides[line.id]; }
     ev.push({ type: 'took', shop: shop.id, id: e.id, line: line.id, name: lineName(line), qty, ...heard(shop) }, ...gear);
+    emptied(s, shop, ev);
   },
 };
 

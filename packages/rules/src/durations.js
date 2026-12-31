@@ -234,11 +234,13 @@ function vanishItems(s, ev, fx) {
       if (ev) ev.push({ type: 'gear', id: e.id, item: `${gone.length > 1 ? `${gone.length} ` : ''}${names[gone[0].item] ?? gone[0].item}`, pack, why: 'ended', taken: true });
     }
     const objects = w.map?.objects;
+    // A loot package holds what was moved into it from a pile (docs/specs/shops.md, P8 part 2): such a thing ends there too.
+    if (w === s) for (const shop of s.shops ?? []) if (shop.lines?.some(lost)) shop.lines = shop.lines.filter((l) => !lost(l));
     if (!Array.isArray(objects)) continue;
     for (const o of [...objects]) {
       if (!Array.isArray(o.contents) || !o.contents.some(lost)) continue;
       o.contents = o.contents.filter((x) => !lost(x));
-      if (!o.contents.length) {
+      if (!o.contents.length && !(w === s && (s.shops ?? []).some((x) => x.at?.object === o.id && x.lines?.length))) {
         objects.splice(objects.indexOf(o), 1);
         if (w.map.seen?.objects) { delete w.map.seen.objects[o.id]; if (w.map.seen.at) delete w.map.seen.at[o.id]; }
       }

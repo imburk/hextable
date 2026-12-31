@@ -1188,3 +1188,33 @@ What was built: `packages/rules/src/content/srd52/prices.js` (new), `content/ind
 `gearnames.js` says what a name in `gear` is (`gearNamed`), with the count parser a use's cost reads (`splitCount`, moved from `engine/characters.js`). `marketEnv` answers for gear, so a line may name a gear id with no price, and a store offers half for gear it has no line for. A line of the shop's own with that name prices it instead. What is sold in bundles is bought and sold a bundle at a time, and a bought one is written by its count ("40 Arrows").
 
 **Not built:** weights and carrying totals, anything on screen, and unpacking a pack (DEBT T541).
+
+## Build notes: P8, part 2: loot packages from a fight's loot and from a pile (#2382)
+
+Both ways in are one action each, so one Undo, and no state version: every new key is absent on a table saved before.
+
+**From the rewards form.** `conclusion { package: { name?, object? } }` (`rewards.js`). The loot lines nobody has been given become a package, shown to
+everyone at once, and leave the form; XP and lines with a holder stay. A coin line is the package's coins; a whole item of the pack is that item; anything
+else (a line kept as words, an item still lacking its base) goes by name, as publishing would have written it. `object` ties it to a chest or other thing
+on the map, and the form offers those someone of the party is next to (never a door or a stair). A body is a creature, not a map object, so it can't be tied to.
+
+**From a pile.** `openShop { kind: 'loot', pile, name? }` (`engine/trade.js`): what lies there moves into a package tied to the pile, one line a thing, with
+all the data the pile held (`charges` is new on a loot line, checked by the linter; `from`, the spell that made it, is the engine's alone). `shop.pile`
+(`{ map, place, level, at, by?, left? }`, never sent to players) says where the pile lies. Attunement was never kept by a pile.
+
+- **Shown or not.** Shown to everyone if the party sees those things lie there now (they would otherwise watch them vanish); else to nobody: a pile
+  dropped unseen, in a region not explored, or out of view. A twin test holds that nothing of an unseen one reaches a player.
+- **Drop and pick up, the one rule.** Dropped things make or join a pile as they always did, and the package holds what it was given. A pile with a package
+  that has something left stays on the map even when everything dropped on it has been picked up.
+- **Coins.** A pile holds no coins, so none can be added to its package; nor can it be tied elsewhere.
+- **Close** puts what is left back into the pile (lines taken off the shelf too); lines the DM removed are gone. If the pile was taken off the map it is
+  made again. With another map in play, closing is refused until the party is back, or the package is emptied first.
+- **Emptied** (taken, shared, or its lines removed), a package leaves no pile and is tied to nothing; it stays, "Empty", until the DM closes it.
+- A pile that gets a new id or joins another (`seePiles`) takes its packages with it. A spell's items end in a package as they do in a pile, and Detect
+  Magic reads a pile package's magic items where they lie.
+
+**Screen.** The rewards form has the package's name, where it lies (when something is near) and "Make a package of these". The DM's piles are listed under
+Shops ("Lying on the ground"), and a pile in a hero's reach has "Make a package of this" in the Item tab's "On the ground here".
+
+**Known limit.** A creature with no sheet takes a part-used item by name alone, as from a pile.
+

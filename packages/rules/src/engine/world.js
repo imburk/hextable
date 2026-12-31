@@ -1408,6 +1408,15 @@ export function pileContents(o) {
 // and then the pile joins the cell's open pile (or becomes it).
 export const pileOpen = (o) => !isPile(o) || o.by === undefined;
 export const openContents = (o) => (pileOpen(o) ? pileContents(o) : []);
+// A loot package made of a pile (docs/specs/shops.md, P8 part 2) keeps where the pile lies (`shop.pile`), so it is not taken for the pile of the same id
+// somewhere else. `packagesOn`: the loot packages tied to this object of the map in play. `holdsGoods`: has a package anything left in it.
+export const packageHere = (s, shop) => !shop.pile || (shop.pile.map === s.map.id && (shop.pile.place === null || shop.pile.place === (s.place ?? null)));
+export const packagesOn = (s, id) => (Array.isArray(s.shops) ? s.shops : []).filter((x) => x.kind === 'loot' && x.at?.object === id && packageHere(s, x));
+export const holdsGoods = (shop) => (shop.lines ?? []).some((l) => (shop.overrides?.[l.id]?.qty ?? l.qty) > 0) || Object.keys(shop.coins ?? {}).length > 0;
+// A pile that got another id, or joined another: the packages on it go with it.
+function retie(s, from, to) {
+  for (const shop of packagesOn(s, from)) { shop.at = { object: to }; if (shop.pile) delete shop.pile.by; }
+}
 // After every action (features.js, watch).
 export function seePiles(s) {
   for (const o of [...s.map.objects]) {
@@ -1419,7 +1428,8 @@ export function seePiles(s) {
     if (e && unknown(s, e)) continue;
     if (s.map.seen?.objects) { delete s.map.seen.objects[o.id]; if (s.map.seen.at) delete s.map.seen.at[o.id]; }
     const open = pileAt(s, o.level, o.at);
-    if (!open) { delete o.by; o.id = pileId(s, o.level, o.at); continue; }
+    if (!open) { const was = o.id; delete o.by; o.id = pileId(s, o.level, o.at); retie(s, was, o.id); continue; }
+    retie(s, o.id, open.id);
     if (!Array.isArray(open.contents)) open.contents = [];
     // Everything moves: the merge may take the open pile past PILE_MAX (which only limits a drop onto it), so
     // nothing is lost and the hidden drop was never refused for what the party could not see (review of #291).
@@ -2169,6 +2179,8 @@ function magicNear(s, e, within) {
   for (const o of s.map.objects) {
     const bits = [];
     if (isPile(o)) for (const x of pileContents(o)) if (x.item && CONTENT.items[x.item]) bits.push({ text: itemName(CONTENT.items[x.item], x), ok: contentsSent(o) });
+    // What was moved from a pile into a loot package still lies there; players know of it only if the package is shown to them.
+    if (isPile(o)) for (const p of packagesOn(s, o.id)) if (p.pile) for (const x of p.lines) if (x.item && CONTENT.items[x.item]) bits.push({ text: itemName(CONTENT.items[x.item], x), ok: p.shown === 'all' && contentsSent(o) });
     const glyph = o.glyph && o.state !== 'spent' ? effectsOf(s).find((fx) => fx.id === o.glyph.fx) : null;
     if (glyph) bits.push({ text: spellName(glyph), school: school(glyph), ok: true });      // a glyph the players are sent is known as a glyph, whoever wrote it
     for (const fx of effectsOf(s)) if (fx.terrain?.object === o.id && !mine(fx)) bits.push({ text: spellName(fx), school: school(fx), ok: fxKnown(fx) });

@@ -14,7 +14,7 @@ import { barriers } from '../walls.js';
 import { attuneMax, attuneProblem, classesOf, copyCost, copyInto, copyProblem, derive, heldItems, itemBase, itemName, keepCopied, keepSpellLevels, levelOf, shieldEntry, spellChanges, spellDiff, spellUse, spellWindow, validate, withSpells } from '../derive.js';
 import { splitCount } from '../gearnames.js';
 import { able, control, current, ent, fail, hostile, hpOpts, inFight, living, need, ownerOf, payAction, extraLeft, RuleError, up, walled } from './shared.js';
-import { contentName, fitsOn, isPile, joinEncounter, lookAround, nearObject, objectName, objectOf, objectShown, openContents, pileAt, pileContents, pileId, PILE_MAX } from './world.js';
+import { contentName, fitsOn, isPile, joinEncounter, lookAround, nearObject, objectName, objectOf, objectShown, openContents, pileAt, pileContents, pileId, PILE_MAX, holdsGoods, packagesOn, pileOpen } from './world.js';
 import { abilityCheck, cure, dropHeld } from './rolls.js';
 import { carryPlay, donned, landItem, makeEntity, newProblems, noteSpeed, putAway, putSpeed, refreshOne, remake, resheet, tellMissing } from './sheets.js';
 import { partyPlaces, timePasses } from './travel.js';
@@ -996,7 +996,8 @@ const roomFor = (e, things) => {
 };
 // Does the party see this pile now, and something on it it may know of? Recorded on its events as `seen`, so that they
 // still reach players once the pile has gone from the map (view.js).
-const seesPile = (s, o) => objectShown(s.map, o) && (sightRule(s) === 'rooms' || partyView(s).objects.has(o.id)) && openContents(o).length > 0;
+export const seesHeap = (s, o) => pileOpen(o) && objectShown(s.map, o) && (sightRule(s) === 'rooms' || partyView(s).objects.has(o.id));
+export const seesPile = (s, o) => seesHeap(s, o) && openContents(o).length > 0;
 const gearEv = (id, h, why, more) => ({ type: 'gear', id, item: h.name, ...(h.pack ? { pack: h.pack } : {}), why, ...more });
 // An attuning (the next Short Rest's) that named the item ends with it: said as `attune` with `item: null` says it.
 function leaves(s, e, h, ev) {
@@ -1129,7 +1130,8 @@ Object.assign(handlers, {
     const seen = seesPile(s, o);
     const gone = new Set(take.map((x) => x.id));
     o.contents = o.contents.filter((x) => !(x && gone.has(x.id)));
-    const empty = !pileContents(o).length;
+    // A pile a loot package with things still in it lies at stays: the package is what is left there (docs/specs/shops.md, P8 part 2).
+    const empty = !pileContents(o).length && !packagesOn(s, o.id).some(holdsGoods);
     things.forEach((x, i) => ev.push(gearEv(e.id, x, 'pickup', { ...got[i], object: o.id, ...(empty && seen ? { seen: true } : {}) })));
     ev.push({ type: 'object', object: o.id, name: objectName(o), state: o.state, stateName: CONTENT.objects.pile.states[o.state]?.name, actor: e.id, verb: 'pickup', ...(empty ? { gone: true, ...(seen ? { seen: true } : {}) } : {}) });
     if (empty) {

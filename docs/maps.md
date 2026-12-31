@@ -11,6 +11,7 @@ To use one, three places offer the same list:
   grid to play it on, **Valley on squares** or **Valley on hexes** (squares first; one tap; the device remembers the last
   one, and a first visit has hexes picked). The question is not asked for a stock map, which brings its own grid.
   See "The valley on squares" below.
+- **Make one for me** (#2384): a cave or a few rooms made by rules, on either grid, from the DM panel's Map section, the editor's Map file row, or Make a map on the start page. A small preview, **Another** for the next one, then use it or open it in the editor.
 - **The DM panel**: Map > "Start on a stock map". The first tap on **Start on this map** only asks (it names the map and says
   the party moves and creatures here stay behind); the second tap, within five seconds, loads it. Changing the choice cancels
   the question. It is off during a fight.
