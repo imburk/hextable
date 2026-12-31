@@ -280,6 +280,19 @@ function worthKept(s, shop, line) {
   const cp = basePrice(line, shop, marketOfShop(s, shop), marketEnv())?.cp;
   return cp > 0 && pricedInGear(lineName(line), cp) ? cp : null;
 }
+// The name `qty` of a line are carried under.
+function landedName(s, shop, line, qty) {
+  const g = own(CONTENT.gear, line.item) ? CONTENT.gear[line.item] : null, worth = worthKept(s, shop, line);
+  return g?.bundle && plainName(lineName(line)) === plainName(g.name) ? `${qty * g.bundle} ${g.name}`
+    : worth !== null ? writePriced(lineName(line), worth / 100, qty) : withQty(lineName(line), qty);
+}
+// What this store would pay by itself for one of a line once it is carried, in copper pieces; 0 for no offer. Only the goods a player is shown move it (`sellOffer`).
+function paysFor(s, shop, line) {
+  const market = marketOfShop(s, shop), env = marketEnv();
+  if (own(CONTENT.items, line.item)) return sellOffer(itemSpec(line), shop, market, env)?.cp ?? 0;
+  const t = gearThing(landedName(s, shop, line, 1), shop, market, env);
+  return (sellOffer(t.thing, shop, market, env)?.cp ?? 0) * t.count;
+}
 // Lands `qty` of a line on a creature, as `give` does: a magic item of the pack on a built character's sheet (carried, a new key each),
 // anything else by name in `gear` ("Rope x3"). Throws, having changed nothing, when the sheet cannot take it. Returns the gear events.
 function land(s, shop, e, line, qty, why) {
@@ -294,9 +307,7 @@ function land(s, shop, e, line, qty, why) {
   }
   // Goods the table sells in a bundle are written by their count, so that what is carried reads as what was bought: two bundles of Arrows are "40 Arrows".
   const g = own(CONTENT.gear, line.item) ? CONTENT.gear[line.item] : null;
-  const worth = worthKept(s, shop, line);
-  const name = g?.bundle && plainName(lineName(line)) === plainName(g.name) ? `${qty * g.bundle} ${g.name}`
-    : worth !== null ? writePriced(lineName(line), worth / 100, qty) : withQty(lineName(line), qty);
+  const name = landedName(s, shop, line, qty);
   name.length <= 80 || fail('That name is too long to carry.');
   (Array.isArray(e.gear) ? e.gear.length : 0) < 60 || fail(`${e.name} carries 60 things by name already.`);
   e.gear = [...(e.gear ?? []), name];
@@ -645,7 +656,9 @@ export const handlers = {
       const line = lineFor(s, shop, a.line, ctx);
       key = line.id; name = lineName(line);
       base = listPrice(line, shop, market, env);
-      floor = worthKept(s, shop, line) ?? 0;           // goods written with their worth sell at it: a haggle below it would be money made
+      // A haggle never goes under what the store pays for the same goods, or money would be made: capped at the list price, so it never asks more than that.
+      // Goods written with their worth are held at the worth, which another store pays.
+      floor = Math.max(worthKept(s, shop, line) ?? 0, Math.min(base ?? 0, paysFor(s, shop, line)));
     }
     const had = (shop.quotes ?? []).find((q) => q.for === e.id && !!q.sell === sell && (sell ? q.item === key : q.line === key));
     const ref = sell ? { item: key } : { line: key };

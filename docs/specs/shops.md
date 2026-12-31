@@ -586,7 +586,10 @@ rolled out of sight.
   a quote (a second tap changes nothing); the DM may press it before or after the
   roll, or with no roll at all, and after a failed roll it does not lift the
   Influence wait, which a hand-set price already can; a price is never taken below
-  1 CP. **A sell offer is never above the item's value** (or, for a line the store
+  1 CP. **A haggled buying price is never under what the same store would pay for
+  the same goods** (#2389): the store's own offer for them as carried, from the
+  goods a player is shown; where the list price is already under that offer, a
+  haggle takes nothing off. **A sell offer is never above the item's value** (or, for a line the store
   sells, never above the store's own price for it): with the haggle steps and the
   bonus a trade good that sells at 100 percent could otherwise be bought low and
   sold high in a loop, and an automatic offer for a magic item (70 percent, plus at

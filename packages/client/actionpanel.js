@@ -9,7 +9,7 @@
 // decides a rule: what can be done, and why not, is `usesFor`, `blocked`, `hideProblem` and `reactionsOf`; a tap sends the same
 // action the bar sends.
 import { gridOf, col as cellCol } from './shared/grid.js';
-import { farUseRows, objectUses } from './objectuse.js';
+import { aimableIn, farUseRows, objectUses, oneLeaf } from './objectuse.js';
 import { blockerFor, routedUses } from './objectstate.js';
 import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName, creatureType } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
@@ -201,7 +201,7 @@ const VERB_IDS = ['search', 'hide', 'follow', 'stopFollow', 'lead', 'formation']
 export function rankExplore(S, e, { dm = false, mode = null, found = false, dry = null, under = false } = {}) {
   const enc = S.encounter, row = (r) => ({ sub: '', why: '', ...r });
   // 1. Objects in reach: those that can be done first.
-  const uses = usesFor(S, e).map((u) => row({ id: `use:${u.object}:${u.verb}`, kind: 'use', label: u.label,
+  const uses = oneLeaf(S, usesFor(S, e)).map((u) => row({ id: `use:${u.object}:${u.verb}`, kind: 'use', label: u.label,
     sub: `${u.name}${enc ? (u.time === 'free' ? ' · free once a turn' : ' · Action') : ''}`, why: u.why, send: { type: 'use', actor: e.id, object: u.object, verb: u.verb } }));
   const study = studyOffers(S, e, dry).map((o) => row(studyRow(e, o)));      // #974: a circle within 5 feet whose sigil the engine would let it learn
   const objects = [...uses.filter((u) => !u.why), ...study, ...uses.filter((u) => u.why)];
@@ -469,7 +469,7 @@ export function moveRows(S, e, { fly = null, mode = null, dry = null } = {}) {
   { const a = auraRow(S, e, dry); if (a) rows.push(row({ ...a, chip: CHIP.action, time: 'action' })); }       // #1574
   const sh = shieldRow(S, e, row);
   if (sh) rows.push(sh);
-  for (const u of usesFor(S, e)) rows.push(row({ id: `use:${u.object}:${u.verb}`, kind: 'send', label: u.label, sub: u.name, chip: u.time === 'free' ? 'Free once a turn' : CHIP.action, time: u.time === 'free' ? 'free' : 'action', why: u.why,
+  for (const u of oneLeaf(S, usesFor(S, e))) rows.push(row({ id: `use:${u.object}:${u.verb}`, kind: 'send', label: u.label, sub: u.name, chip: u.time === 'free' ? 'Free once a turn' : CHIP.action, time: u.time === 'free' ? 'free' : 'action', why: u.why,
     send: { type: 'use', actor: e.id, object: u.object, verb: u.verb }, std: false }));
   rows.push(...waterWalkRows(S, e, row));
   rows.push(...climbRows(S, e, row));
@@ -627,6 +627,7 @@ export function rangeIssue(S, e, sp) {
   if (sp.aim === 'object') return { ...none, why: noObjectWhy(S, e, sp) };
   if (sp.aim === 'wall') return { ...none, why: noWallWhy(S, e, sp) };
   if (sp.aim !== 'creature' || !(reach > 0) || isOpen(sp)) return none;       // #1019: an open spell's cast names nobody, so nobody need be in range
+  if (sp.dead) return bodyIssue(S, e, sp, reach);
   try {
     if (targetsFor(S, e, { spell: sp.id }).length) return none;
     if (needsSight(sp)) {
@@ -639,6 +640,24 @@ export function rangeIssue(S, e, sp) {
   } catch { return none; }
 }
 const rangeWhy = (S, e, sp) => rangeIssue(S, e, sp).why;
+// #2391: the bodies the viewer's own state holds, for a spell of the dead: dead, with a place, something left of it. A player's state holds only the bodies it was sent; one the DM hid is left out.
+export const bodiesKnown = (S) => Object.values(S.entities).filter((t) => t.dead && t.pos && !t.melded && !t.vanished && !t.remains && !t.hidden);
+// Why a spell of the dead has nothing to be cast on ('' why when it has). `away`: the row stays listed in a fight, greyed, as a healing touch out of reach does. A friend's body is named before any other.
+function bodyIssue(S, e, sp, reach) {
+  const none = { why: '', sight: false }, away = (why) => ({ why, sight: false, away: true });
+  const bodies = bodiesKnown(S);
+  if (!bodies.length) return away(Object.values(S.entities).some((t) => t.dead && !t.hidden && t.side === e.side) ? 'There is no body to bring back.' : 'Nobody is dead.');
+  if (!e.pos) return none;
+  try {
+    const can = aimableIn(S, targetsFor(S, e, { spell: sp.id }));
+    if (bodies.some((t) => can.includes(t.id))) return none;
+    const friends = bodies.filter((t) => t.side === e.side);
+    const t = (friends.length ? friends : bodies).sort((a, b) => apart(S, e, a) - apart(S, e, b))[0], d = apart(S, e, t) * FT;
+    if (d > reach) return away(`${t.name}'s body is ${Math.round(d)} ft away: ${sp.name} reaches ${reach} ft`);
+    if (!unblocked(S, e, t)) return away(barredWords(S.map, e, t, e.name, `${t.name}'s body`));
+    return away(`${t.name}'s body is outside the battle.`);
+  } catch { return none; }
+}
 // What the cast turns on, for a creature that is sent the numbers of its casts and not its ability scores (a foe the party's caster holds, on its commanded turn: rules view.js `castStats`, #1712): the save
 // DC its target makes, or the spell attack bonus. Nothing for a creature that is sent no such numbers (a hero's own sheet shows them), or a spell that rolls neither.
 export function castNote(e, sp, S = null, pick = null) {
@@ -671,7 +690,7 @@ export function spellRow(S, e, id, { mode = null } = {}) {
   const reach = rangeAt(sp.def, e.level), range = sp.aim === 'self' ? 'Self' : reach > 0 ? `${reach} ft` : '';
   const early = spellWhy(S, e, sp), issue = early ? null : rangeIssue(S, e, sp);
   return { id: `spell:${id}`, kind: 'spell', spell: id, label: sp.name, sub: [sp.level ? `Level ${sp.level}` : 'Cantrip', range, sp.def.concentration ? 'Concentration' : '', sp.def.ritual ? 'Ritual' : '', what, castNote(e, sp, S, mode?.kind === 'spell' && mode.id === id ? mode.choice : null)].filter(Boolean).join(' · '),
-    why: early || issue.why, ...(issue?.sight ? { keep: true, sight: true } : early && early === strikeWhy(S, e, sp) ? { keep: true, apart: true } : {}), chip: CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : (LONGER[sp.time] ?? sp.time), time: sp.time, armed: armedBy(mode, 'spell', id) && !mode.item && !mode.again,
+    why: early || issue.why, ...(issue?.away ? { keep: true, apart: true } : issue?.sight ? { keep: true, sight: true } : early && early === strikeWhy(S, e, sp) ? { keep: true, apart: true } : {}), chip: CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : (LONGER[sp.time] ?? sp.time), time: sp.time, armed: armedBy(mode, 'spell', id) && !mode.item && !mode.again,
     level: sp.level, roll: sp.roll ?? null, school: sp.def.school ?? '', cast: castGroup(sp), conc: !!sp.def.concentration, ritual: !!sp.def.ritual, kinds: sp.kinds ?? [] };
 }
 
@@ -939,6 +958,8 @@ export const GROUP_ORDER = { fight: ['attacks', 'spells', 'heal', 'move', 'defen
 const HEAL_ROW = /^feat:(second-?wind|lay-on-hands)$/i;
 const spellHeals = (id) => !!(SPELLS[id]?.heals || SPELLS[id]?.heal);
 export const healsRow = (r) => HEAL_ROW.test(r.id) || ((r.kind === 'spell' || r.kind === 'ritual') && spellHeals(r.spell)) || (r.kind === 'item' && ((!!r.spell && spellHeals(r.spell)) || /heal/i.test(r.label) || (!!r.reach && /heal/i.test(r.itemName ?? ''))));
+// #2391: a spell that raises the dead is a Heal row while a body the viewer knows of is on the map.
+const raisesHere = (S, r) => (r.kind === 'spell' || r.kind === 'ritual') && !!SPELLS[r.spell]?.dead && bodiesKnown(S).length > 0;
 // In Heal a potion that heals reads as what a player there means to do with it: give it (to a dying friend, or to themself): "Give Potion of Healing". Same row id, so the same "Give it to" pick as Inventory.
 export const healLabel = (r) => (r.kind === 'item' && r.reach && r.itemName && !r.spell ? { ...r, label: `Give ${r.itemName}`, sub: r.count > 1 ? `x${r.count}` : '' } : r);
 // Whether a row is offered in a fight: usable, or armed (so a tap can put it down again).
@@ -968,7 +989,7 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
       return readyFirst(!weapon && sp.some(cantrip) ? [...sp.filter(cantrip), ...a, ...cr.attacks, ...sp.filter((r) => !cantrip(r))] : [...a, ...cr.attacks, ...sp]);
     }
     case 'spells': return [...spellRows(S, e, { mode }), ...againRows(S, e, { mode })];       // #1011: "<Spell> again" (Call Lightning, Sunbeam, Heat Metal)
-    case 'heal': return usableFirst([...stabilizeRows(S, e), ...shakeRows(S, e), ...touchHealRows(S, e, spellRows(S, e, { mode }).filter(healsRow)), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow).map(healLabel)]);
+    case 'heal': return usableFirst([...stabilizeRows(S, e), ...shakeRows(S, e), ...touchHealRows(S, e, spellRows(S, e, { mode }).filter((r) => healsRow(r) || raisesHere(S, r))), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow).map(healLabel)]);
     case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack || r.id.startsWith('climb:')), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
     case 'defend': return [...std('dodge', 'hide', 'search', 'study', 'aura', 'shield'), ...bonusStd('hide-bonus')];
     case 'use': return [...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('use:')), ...routedUses(S, e, farUseRows(S, e)), ...items().uses.filter((r) => !healsRow(r))];       // #1918: and what is in sight but out of reach, greyed

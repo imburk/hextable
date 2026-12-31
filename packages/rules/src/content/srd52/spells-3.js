@@ -253,7 +253,7 @@ export const spells3 = [
     target: {"area": {"shape": "cylinder", "size": 10, "height": 20}},
     choice: {"of": "ward", "from": ["celestial", "elemental", "fey", "fiend", "undead"]},
     zone: {"ward": true},
-    effects: [{"manual": "Magic Circle: the engine keeps the barrier, the Disadvantage and the Charmed and Frightened protection for creatures whose type it knows. The DM judges a creature whose type the engine cannot tell, possession of a target inside, and creatures using interplanar travel to enter (or leave, if reversed), which the engine does not handle."}],
+    effects: [{"manual": "Magic Circle: the DM judges possession of a protected target, a creature using interplanar travel to enter (or leave, if reversed), and, for a creature whose type the game cannot tell, whether the circle's barrier, Disadvantage and Charmed and Frightened protection work on it."}],
     higher: {"slot": {"hours": 1}},
     kinds: ["control", "utility"],
     roll: "none",

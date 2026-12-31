@@ -1188,10 +1188,14 @@ died of old age, nor does it restore any missing body parts." Components: V, S, 
     The cast is not refused, because a refusal would tell a player when a creature died, and no player is sent `diedAt` (it is withheld). The note
     itself does tell the caster that a body the party sees died more than a minute ago: a deliberate reveal about a body the party sees, not about
     a hidden creature (the twin test plays it).
-- **What goes to the DM.** On every revival one `manual` event (`partial`) says that the engine cannot tell whether the creature died of old
-  age (which the spell cannot undo) or lacks body parts (which it does not restore), and that it does not take the diamond worth 300 GP or more
-  the spell consumes (the engine charges no component for any spell); the DM undoes the cast if the revival should not have worked, and takes the
-  diamond. The engine does not guess either. A body with no `diedAt` is handed over whole, as above. The entry is `assist`.
+- **What goes to the DM (#2391).** One `manual` event (`partial`) for each revival: who came back, what was taken (or that nothing was, and
+  what the spell uses up), and what to judge (old age, missing body parts). `oneRevivalNote` (`engine/rolls.js`) joins the table rule's
+  sentence and the spell's own `manual` step (Raise Dead, Resurrection: their own judgements) into it, each said once; the SRD spells send no
+  standing description beside it. A body with no `diedAt` is handed over whole, as above. The entry is `assist`.
+- **A body outside the turn order (#2391).** A creature that died before Initiative is not in the order. A spell aimed at the dead takes its
+  body where it lies inside the arena; reach, sight and the body someone stands on still refuse. Revived, it joins as a creature that arrives
+  does (`joinEncounter`); one the party does not know of is left to the DM. The sheet keeps a spell of the dead listed in a fight, greyed with
+  who and how far, and holds it under Heal while a body the viewer knows of is on the map.
 - **Views.** `diedAt` is `withheld` in `view-fields.js`; the foe's record is built field by field and does not carry it. A hidden dead creature is
   not sent, aimed at or told of ("No such creature." is the same with and without it): the twin test plays a player's Revivify of a seen body, an
   aim at the id of a hidden body, and a second cast at the creature now up, in a world with a hidden dead creature and one without.

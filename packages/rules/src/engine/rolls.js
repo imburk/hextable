@@ -1132,7 +1132,25 @@ export function revive(s, t, step, ev, f) {
   t.dead = false; delete t.diedAt; t.hp = 0;
   ev.push({ type: 'note', id: t.id, ...(f.actor ? { actor: f.actor } : {}), text: `${name}: ${t.name} returns to life` });
   heal(s, t, step.revive === 'max' ? t.maxHp : Math.min(step.revive, t.maxHp), ev, null, f, true);
-  ev.push({ type: 'manual', actor, name, partial: true, text: `${name} brought ${t.name} back. The engine cannot tell whether ${t.name} died of old age (which the spell cannot undo) or lacks body parts (which it does not restore), ${f.src.took ? `${name}'s material was taken from the caster. The DM checks the first two: if the revival should not have worked, undo this cast.` : `and it took nothing for the spell${cost ? ` (it uses up ${cost})` : ''}. The DM checks those: if the revival should not have worked, undo this cast; and a table that tracks materials takes it from the party's gear.`}` });
+  // #2391: one note for the DM, in three parts `oneRevivalNote` may join others between: what was brought back, what was not taken (what was is spendMaterials' sentence), and what to judge. A spell with a by-hand
+  // step of its own says what to judge itself.
+  const back = `${name} brought ${t.name} back.`;
+  const nothing = f.src.took ? '' : ` It took nothing for the spell${cost ? ` (it uses up ${cost})` : ''}: a table that tracks materials takes it from the party's gear.`;
+  const judge = spell?.def.effects.some((x) => x.manual !== undefined) ? '' : ` The DM judges what the engine cannot see: if ${t.name} died of old age the spell should not have worked, so undo this cast. Missing body parts stay missing.`;
+  ev.push({ type: 'manual', actor, name, partial: true, revival: { back, nothing, judge }, text: back + nothing + judge });
+}
+
+// #2391: one revival, one note. Run when the cast is over: what spendMaterials told the DM (what was taken, or that nothing is checked: it then stands for `revive`'s own words on that) and the spell's own
+// by-hand step are joined to `revive`'s note, each said once. The note is the DM's alone, and waits for the DM where the step did.
+export function oneRevivalNote(ev, name) {
+  const lead = ev.find((x) => x.type === 'manual' && x.revival && x.name === name);
+  if (!lead) return;
+  const rest = ev.filter((x) => x !== lead && x.type === 'manual' && x.name === name && !x.standing && !x.revival);
+  const material = rest.filter((x) => /^The engine took |Material component/.test(x.text)), own = rest.filter((x) => !material.includes(x));
+  const { back, nothing, judge } = lead.revival;
+  lead.text = [back + (material.length ? material.map((x) => ` ${x.text.replace(` for ${name}:`, ':')}`).join('') : nothing) + judge, ...own.map((x) => x.text.replace(`${name}: the DM`, 'The DM'))].join(' ');
+  if (own.some((x) => !x.partial)) lead.waits = true;
+  for (const x of rest) ev.splice(ev.indexOf(x), 1);
 }
 
 // A `light` step (Light): `t` carries a light for as long as the lasting effect that ran the step does, and it goes out with it (durations.js, endPart).

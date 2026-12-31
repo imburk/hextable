@@ -148,3 +148,27 @@ test("a player is told what the store pays for their own priced thing; a hidden 
   shop(s, [{ ...DIAMOND, price: "100 GP", kind: "gear", hidden: true }]);
   assert.deepEqual(viewShops(s, PAT)[0].offers.hero, { "Diamond (100 GP)": 10000 });
 });
+
+test("a haggled buying price is never under what the same store pays for the goods, and never over the list price (#2389)", () => {
+  const s = game(), quoted = (id, line) => must(s, { type: "quote", shop: id, for: "hero", line, roleplay: true }).find((e) => e.type === "quoted").price;
+  // Trade goods the pack or the shop names, with no price a spell reads: they sell at `buys.trade`, all of it by default.
+  const id = shop(s, [{ id: "ivory", name: "Ivory tusk", price: "50 GP", kind: "trade" }, { id: "mace", item: "mace" }, { id: "idol", name: "Jade idol", price: "20 GP", kind: "valuable" }]);
+  assert.equal(quoted(id, "ivory"), 5000);
+  assert.equal(quoted(id, "idol"), 2000);
+  const had = cp(hero(s));
+  buy(s, id, "ivory");
+  sold(s, id, "Ivory tusk");
+  assert.equal(cp(hero(s)), had);
+  // A store that buys equipment dearly: the floor is its offer. A 5 GP mace bought at 90 per cent is not haggled under 4.50.
+  assert.equal(quoted(id, "mace"), 475, "the default store pays half: the haggle stands");
+  const dear = shop(s, [{ id: "mace", item: "mace" }]);
+  must(s, { type: "shopEdit", shop: dear, set: { buys: { equipment: 99 } } });
+  assert.equal(quoted(dear, "mace"), 495);
+  // A store that pays more than it asks: a haggle takes nothing off, and adds nothing.
+  const odd = shop(s, [{ id: "mace", item: "mace" }]);
+  must(s, { type: "shopEdit", shop: odd, set: { markup: 50, buys: { equipment: 80 } } });
+  assert.equal(quoted(odd, "mace"), 250);
+  // A hidden line of the same goods moves nothing a player is quoted.
+  const two = (more) => quoted(shop(s, [...more, { id: "mace", item: "mace" }]), "mace");
+  assert.equal(two([{ id: "hid", name: "Mace", price: "100 GP", hidden: true }]), two([]));
+});

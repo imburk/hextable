@@ -81,7 +81,8 @@ export const feetTo = (S, e, id) => objectsWhere(S, e, 1e6, (o) => o.id === id)[
 // ---------- aiming in a fight (#1939) ----------
 // `targetsFor` lists who is in reach, whoever stands outside the fight; the engine then refuses a creature that is not in the order ("X is outside the battle", `targetable`: `inFight`, or a creature of no turn
 // of its own bound to one in it). The names an aim hint gives and the Next target cycle leave out whom it would refuse. Out of a fight every id stays.
-export const aimableIn = (S, ids) => (S?.encounter ? ids.filter((id) => { const t = S.entities[id]; return inFight(S, id) || (t?.bond?.turn === 'none' && !t.bond.thing && inFight(S, t.bond.to)); }) : ids);
+// A body in the arena is aimed at though it is not in the order (#2391): only a spell of the dead lists one.
+export const aimableIn = (S, ids) => (S?.encounter ? ids.filter((id) => { const t = S.entities[id]; return inFight(S, id) || (!!t?.dead && !!t.pos && !!S.encounter.arena?.[cellCol(t.pos)]) || (t?.bond?.turn === 'none' && !t.bond.thing && inFight(S, t.bond.to)); }) : ids);
 
 // ---------- the tap ----------
 // #2332: a step of a stair: the floor the tap met has a tile beside it, on its own level, that is higher or lower by no more than a step.
@@ -137,15 +138,30 @@ export function objectsTapped(S, e, { hex, at = null, screen = () => null, canSt
   return out;
 }
 
+// ---------- a double door (#2391) ----------
+// Two leaves: doors of one kind and state, side by side in one line.
+export function sameLeaf(S, a, b) {
+  const A = S.map.objects.find((o) => o.id === a), B = S.map.objects.find((o) => o.id === b);
+  if (!A || !B || A === B || A.def !== B.def || A.level !== B.level || A.state !== B.state) return false;
+  const G = gridOf(S.map), p = objectSegment(A, G), q = objectSegment(B, G);
+  if (!p || !q) return false;
+  const same = (u, v) => Math.hypot(u[0] - v[0], u[1] - v[1]) < 0.1, dir = ([u, v]) => [v[0] - u[0], v[1] - u[1]], [a1, a2] = dir(p), [b1, b2] = dir(q);
+  return p.some((u) => q.some((v) => same(u, v))) && Math.abs(a1 * b2 - a2 * b1) < 0.1;
+}
+// Of the uses (`usesFor`'s), one for both leaves where both would do the same: the first is kept.
+export const oneLeaf = (S, uses) => uses.filter((u, i) => !uses.slice(0, i).some((v) => v.verb === u.verb && v.label === u.label && v.name === u.name && v.time === u.time && v.why === u.why && sameLeaf(S, v.object, u.object)));
+
 // ---------- the Use list ----------
 // A row for each use of each object in sight (a clear line, within SIGHT_FT) that is out of reach: greyed, with how far, and a tap walks and uses (kind 'walkuse'). A use the engine would refuse whoever the hero walked to
 // (not its turn, no key) carries that reason as `why`, as the rows in reach do. Objects in reach are the ordinary rows.
 export function farUseRows(S, e, { arm = useArm, now = Date.now() } = {}) {
   if (!e?.pos || !up(e)) return [];
-  const near = new Set(usesFor(S, e).map((u) => u.object));
+  const uses = usesFor(S, e), near = new Set(uses.map((u) => u.object));
   const seen = objectsWhere(S, e, SIGHT_FT, (o) => usable(S, o) && !near.has(o.id));
   const fight = !!S.encounter && inFight(S, e.id), rows = [];
   for (const s of seen) for (const u of objectUses(S, e, s.id)) {
+    // #2391: the other leaf of a double door already has its row, in reach or nearer.
+    if (uses.some((v) => v.verb === u.verb && sameLeaf(S, v.object, s.id)) || rows.some((r) => r.walk.verb === u.verb && r.why === u.why && sameLeaf(S, r.walk.object, s.id))) continue;
     const on = !u.why && !!arm && arm.actor === e.id && arm.object === s.id && arm.verb === u.verb && now < arm.until;       // #1939: the press that only asked (another player's hero) shows it waits for the second, as the object card's row does
     rows.push({ id: `usefar:${s.id}:${u.verb}`, kind: 'walkuse', far: true, label: on ? armedWords(arm.say) : u.label, ...(on ? { armed: true } : {}), sub: `${s.name}, ${Math.round(s.feet)} ft: walk and ${u.label.toLowerCase()}${fight ? (u.time === 'free' ? ' · free once a turn' : ' · Action') : ''}`,
       why: u.why, walk: { object: s.id, verb: u.verb }, chip: '', std: false });

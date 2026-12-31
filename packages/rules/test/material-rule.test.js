@@ -145,18 +145,19 @@ test("Revivify: the diamond is found, taken once, and the DM is not told to take
   assert.deepEqual(hero(s).gear, ["Diamond (1,000 GP)", "Diamonds (300 GP)", "Rope"], "the cheapest that is enough");
   assert.deepEqual(gearEvents(ev), [{ type: "gear", id: "hero", item: "Diamonds (300 GP)", why: "spell", taken: true }]);
   assert.equal(s.entities.fighter.dead, false);
-  assert.ok(manuals(ev).some((t) => /material was taken from the caster/.test(t)));
+  assert.equal(manuals(ev).length, 1);                                  // #2391: one revival, one note
+  assert.match(manuals(ev)[0], /The engine took Diamonds? \(300 GP\) from Ilya: the DM does not take it again\./);
   assert.ok(!manuals(ev).some((t) => /DM takes the diamond/.test(t)));
 });
 
 test("the revival spells leave their diamond to the table rule: no card text or note tells the DM to take one, and no reading speaks of old saves (#2388)", () => {
-  for (const id of ["revivify", "raise-dead", "resurrection"]) {
+  for (const id of ["revivify", "raise-dead", "resurrection", "true-resurrection"]) {
     const sp = CONTENT.spells[id], reading = readEntry("spell", sp);
     assert.equal(sp.tier, "assist");
     assert.match(sp.text, /DM/);
-    assert.doesNotMatch([sp.text, ...sp.effects.map((x) => x.manual ?? ""), ...reading.lines.filter((l) => !l.startsWith("Material component:")), ...reading.doesNot].join("\n"), /diamond|saved|did not keep/i, id);
+    assert.doesNotMatch([sp.text, ...sp.effects.map((x) => x.manual ?? ""), ...reading.lines.filter((l) => !l.startsWith("Material component:") && !l.startsWith("Several of Diamond")), ...reading.doesNot].join("\n"), /diamond|saved|did not keep/i, id);
   }
-  for (const [spell, gp] of [["raise-dead", 500], ["resurrection", 1000]]) {
+  for (const [spell, gp] of [["raise-dead", 500], ["resurrection", 1000], ["true-resurrection", 25000]]) {
     const s = game({ cls: "cleric", spells: [spell], gear: [`Diamond (${gp} GP)`] });
     dead(s, "fighter");
     const ev = ok(cast(s, spell, { target: "fighter" })).events;
@@ -170,7 +171,7 @@ test("under focus-or-pouch a priced component is the DM's: the cast goes on and 
   dead(s, "fighter");
   assert.deepEqual(need(s, "revivify"), { ok: true, why: "", needs: [{ item: "Diamond", gp: 300, count: 1, consumed: true, have: null }], by: null });
   const ev = ok(cast(s, "revivify", { target: "fighter" })).events;
-  assert.ok(manuals(ev).includes("Revivify's Material component (a Diamond worth 300 GP or more, which the spell uses up) is not checked: the DM settles it."));
+  assert.ok(manuals(ev).some((t) => t.includes("Revivify's Material component (a Diamond worth 300 GP or more, which the spell uses up) is not checked: the DM settles it.")));
   assert.deepEqual(gearEvents(ev), []);
 });
 
