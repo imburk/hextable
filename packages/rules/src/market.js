@@ -371,7 +371,7 @@ export function migrateMarket(doc) {
   return out;
 }
 
-const LINE_KEYS = ['id', 'item', 'base', 'type', 'spell', 'name', 'price', 'qty', 'kind', 'art', 'hidden', 'note'];
+const LINE_KEYS = ['id', 'item', 'base', 'type', 'spell', 'name', 'price', 'qty', 'kind', 'art', 'hidden', 'note', 'charges'];     // `charges`: a loot line's alone (what is found may be part used)
 const DOC_KEYS = ['format', 'v', 'id', 'name', 'version', 'lists', 'stores', 'loot', 'assets', 'notes'];
 const LIST_KEYS = ['id', 'name', 'lines'];
 const STORE_KEYS = ['id', 'name', 'blurb', 'lists', 'markup', 'buys', 'haggle', 'special', 'art'];
@@ -507,6 +507,10 @@ export function lintMarket(doc, env) {
       if (kind === 'list') say(at, 'a list line has no qty: stock belongs to a store\'s special or to a loot package.');
       else if (!whole(l.qty, 1, MARKET_LIMITS.qty)) say(at, `qty must be a whole number from 1 to ${MARKET_LIMITS.qty}.`);
     } else if (kind === 'loot') say(at, 'a loot line needs a qty.');
+    if (l.charges !== undefined) {
+      if (kind !== 'loot') say(at, 'only a loot line has charges.');
+      else if (!whole(l.charges, 0, it?.charges ?? -1)) say(at, 'charges is a whole number, no more than the item holds.');
+    }
     if (l.hidden !== undefined && (kind !== 'special' || l.hidden !== true)) say(at, kind === 'special' ? 'hidden is true or left out.' : 'only a special can be hidden.');
     artOf(l.art, at);
     if (l.note !== undefined) text(l.note, at, 'note', MARKET_LIMITS.note);
