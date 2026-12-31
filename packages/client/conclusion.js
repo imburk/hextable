@@ -177,6 +177,12 @@ export const lootSpots = (st) => (st.map?.objects ?? []).filter((o) => { const d
 // the name asked for, and the shops there were before.
 export const madeShop = (st, made, fight) => (made?.fight === fight ? (st.shops ?? []).find((x) => x.kind === 'loot' && x.name === made.name && !made.had.includes(x.id)) ?? null : null);
 
+// Whoever of the fight's party can reach a level, all together at the head of the published card (#2392): one under each row of a long card left all but the first below the fold.
+export function readyHtml(st, c, o) {
+  const list = c.party.map((id) => st.entities[id]).filter((e) => e && readyToLevel(e));
+  return list.length ? `<div class="cc-ready">${list.map((e) => levelUpHtml(st, e, { ...o, tag: 'cc' })).join('')}</div>` : '';
+}
+
 // ctx: { act, state(), isDM(), solo(), code(), prefs, userId() }      (#1944: `userId` is who is looking, so only the owner's hero is offered "Ask the DM to level up")
 export function initConclusion(ctx) {
   const wrap = document.createElement('div'); wrap.id = 'cc'; wrap.hidden = true;
@@ -302,11 +308,13 @@ export function initConclusion(ctx) {
     const bonus = c.xp.bonus.map((b) => `<li><b>${bonusWords(b.amount, st.settings?.xpShare)}</b> ${esc(b.reason)}</li>`).join('');
     const xpHead = !s.rows.length ? '' : s.each !== null ? `+${num(s.each)} each` : '';
     const rows = s.each === null ? s.rows.map((r) => `<li class="cc-line"><span>${esc(r.name)}${r.died ? ' <small class="cc-died">died</small>' : ''}</span><b>+${num(r.n)}</b></li>`).join('') : '';
-    const progress = c.party.map((id) => st.entities[id]).filter(Boolean).map((e) => `<li class="cc-line"><span>${esc(e.name)}${e.inspired ? ' <span class="cc-insp" title="Heroic Inspiration">\u2605 Inspired</span>' : ''}</span><span>${esc(xpToLevel(e))}</span></li>${readyToLevel(e) ? `<li class="cc-ready">${levelUpHtml(st, e, { dm: ctx.isDM(), tag: 'cc', me: ctx.userId?.() ?? null })}</li>` : ''}`).join('');
+    const progress = c.party.map((id) => st.entities[id]).filter(Boolean).map((e) => `<li class="cc-line"><span>${esc(e.name)}${e.inspired ? ' <span class="cc-insp" title="Heroic Inspiration">\u2605 Inspired</span>' : ''}</span><span>${esc(xpToLevel(e))}</span></li>`).join('');
+    const ready = readyHtml(st, c, { dm: ctx.isDM(), me: ctx.userId?.() ?? null });
     const loot = c.loot.map((l) => `<li class="cc-line"><span>${esc(lootText(l))}</span><span>${l.to ? esc(nameOf(l.to)) : 'the party'}</span></li>`).join('');
     return `<div class="cc-card" role="dialog" aria-modal="false" aria-labelledby="cc-title">
       <div class="cc-head"><h2 id="cc-title" tabindex="-1">${resultLine(c)}</h2><span class="cc-rounds">${c.rounds} round${c.rounds === 1 ? '' : 's'}</span></div>
       ${beaten ? `<p class="cc-sub">${esc(beaten)}</p>` : ''}
+      ${ready}
       <h3>Experience${xpHead ? `<span class="cc-each">${xpHead}</span>` : ''}</h3>
       ${rows ? `<ul class="cc-list">${rows}</ul>` : ''}${bonus ? `<ul class="cc-list cc-bonuses">${bonus}</ul>` : ''}
       ${progress ? `<ul class="cc-list">${progress}</ul>` : ''}

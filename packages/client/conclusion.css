@@ -29,7 +29,6 @@
 .cc-pack input, .cc-pack select { flex: 1 1 180px; min-width: 0; min-height: 44px; }
 .cc-pack button { min-height: 44px; }
 .cc-bonuses li { padding: 6px 0; }
-.cc-ready { color: var(--accent); font-weight: 700; padding: 4px 0 8px; }
 .cc-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .cc-actions button { flex: 1 1 130px; min-height: 48px; }
 .cc-actions .cc-go { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
@@ -44,7 +43,9 @@ body.drawer-modal #cc-chip, body.rp-open #cc-chip { display: none; }
 @media (prefers-reduced-motion: reduce) { .cc-card { animation: none; } }
 body.editing #cc, body.editing #cc-chip, body.editing #cc-wait { display: none; }
 /* "Brenna can reach level 2." and its button, on the rewards card and the sheet (levelup.js) */
-.cc-ready { padding: 4px 0 8px; list-style: none; }
+.cc-ready { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
+.cc-ready .lu { flex: 1 1 190px; margin: 0; gap: 2px; align-content: start; }
+.cc-ready .lu-line { font-size: 14px; }
 .lu { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; }
 .lu-line { margin: 0; flex: 1 1 100%; color: var(--accent); font-weight: 700; }
 .lu-go { min-height: 48px; padding: 0 16px; flex: 1 1 180px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
