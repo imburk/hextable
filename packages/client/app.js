@@ -873,8 +873,8 @@ const DW = createDiceWait({ idle: () => TL.whenIdle(), flush: () => TL.skip(), e
 const throwFor = (state, groups) => { dicing = state; syncPlaying(); return DICE.play(groups).finally(() => { dicing = null; syncPlaying(); }); };
 const thrown = [];          // the last rolls thrown on this device, for tests: window.hextable.thrown
 function received(state, events, fresh) {
-  heard++;
   POP.update(T.you, state, events, fresh);       // pop-out windows are given what this window is given (popowner.js)
+  heard++;
   const made = S && !fresh ? throwsOf(state, events) : [];
   POP.throws(made);       // a dice window throws them itself, whatever this screen's own setting; and they are kept for one opened later (#2299)
   if (!fresh) for (const ev of events) if (ev.type === 'ping') PG.ping({ at: ev.at, name: ev.name, color: pingColor(state, ev.from) });      // at once, not on a beat: nobody waits to be shown where to look
