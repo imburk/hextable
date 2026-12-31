@@ -294,7 +294,7 @@ export function sha256(text) {
 // ---------- the reading ----------
 // Keys the engine reads, per object; any other key is said to be unused (strict lint, task B1, refuses them).
 const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'costly', 'duration', 'concentration', 'ritual', 'target', 'effects',
-  'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again', 'pry'];
+  'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again', 'pry', 'material'];
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf', 'leap'], save: ['half', 'dc', 'around', 'advantageIf', 'succeedIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit', 'explode'], heal: ['addMod', 'atLeast', 'rest'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond', 'dominate', 'noActions', 'noStand'],
   modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring', 'node'], cure: [], kill: [], remains: [],
@@ -393,6 +393,22 @@ class Reading {
   }
   bad(text) { if (this.problems.length < READER_LIMITS.problems) this.problems.push(cap(text, READER_LIMITS.line)); }
   num(at, value, unit) { if (this.numbers.length < READER_LIMITS.numbers) this.numbers.push({ at, value, unit }); }
+  // A costly or consumed Material component (rules-expansion.md, R12): one material or a list. A name the SRD's own spells use is said as it is; any other is the author's and is quoted.
+  material(v) {
+    const xs = Array.isArray(v) ? v.slice(0, 8) : [v];
+    if (!xs.length || !xs.every((m) => isObj(m) && typeof m.item === 'string' && m.item.trim())) { this.bad('`material` is not { item, gp, consumed, note }, or a list of them.'); return; }
+    const srd = new Set(Object.values(CONTENT.spells).filter((s) => String(s.source).startsWith('SRD')).flatMap((s) => [s.material ?? []].flat().map((m) => m.item)));
+    const said = xs.map((m, i) => {
+      const own = srd.has(m.item), name = own ? m.item : qt(m.item, READER_LIMITS.title);
+      // No article before a stuff ("Diamond Dust", "Holy Water"), only before a thing.
+      const art = /^(powdered|salt) |(dust|water|incense|ink|oil|powder)$/i.test(m.item.trim()) ? '' : `${aAn(m.item.trim())} `;
+      const worth = typeof m.gp === 'number' && m.gp > 0 ? ` worth ${m.gp < 1 ? `${Math.round(m.gp * 100)} CP` : `${m.gp.toLocaleString('en-US')} GP`} or more` : '';
+      if (worth) this.num(Array.isArray(v) ? `material.${i}.gp` : 'material.gp', m.gp, 'GP');
+      const note = typeof m.note === 'string' && m.note.trim() ? ` (note: ${qt(m.note, 200)})` : '';
+      return `${art}${name}${worth}${m.consumed === true ? ', used up' : ''}${note}`;
+    });
+    this.line(`Material component: ${said.join('; and ')}.`);
+  }
   // `of` on a drain heal or a `maxHp` step: a damage type of the closed list that a damage step before it in the same list has.
   drainOf(of, at, o) {
     if (of === undefined) return;
@@ -513,6 +529,7 @@ class Reading {
     const cw = { v: 'Verbal', s: 'Somatic', m: 'Material' };
     if (comps.length) this.line(`Components: ${list(comps.map((c) => cw[c]))}${comps.includes('v') ? ' (speaking it gives away a hidden caster)' : ''}${d.costly === true ? '; the Material component has a cost or is used up, so Subtle Spell cannot hide the casting' : ''}.`);
     else this.line('Components: none.');
+    if (d.material !== undefined) this.material(d.material);
     if (typeof d.concentration !== 'boolean' || typeof d.ritual !== 'boolean') this.bad('concentration and ritual are not both true or false.');
     if (d.ritual === true) this.line('It is marked as a ritual: it can be cast as a Ritual (10 minutes longer, with no spell slot) from a prepared spell, outside a fight.');
     if (Array.isArray(d.classes) && d.classes.length) this.line(`On the spell lists of: ${list(d.classes.slice(0, 20).map((c) => (typeof c === 'string' && ID.test(c) ? c : 'an unreadable class')))}.`);

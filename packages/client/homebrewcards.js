@@ -56,6 +56,11 @@ export const PLAIN = Object.freeze({
   'spells.again': ['Something to do on later turns', 'What the caster can do again while the spell lasts.'],
   'spells.reaction': ['Cast as a Reaction', 'What the caster is answering when they cast it.'],
   'spells.costly': ['Costly components', 'The M component has a price, or is used up.'],
+  'spells.material': ['What the costly component is', 'What the caster needs to have, if the component has a price or is used up.'],
+  'material.item': ['What it is', 'In a word or two, such as Diamond.'],
+  'material.gp': ['Worth at least (GP)', 'Leave empty if it has no price.'],
+  'material.consumed': ['Used up', 'The spell takes it when it is cast.'],
+  'material.note': ['Anything more', 'One short sentence, for what the fields cannot say.'],
   'spells.hit': ['Cast right after a hit', 'For a spell added to an attack that has just hit.'],
   'zone.once': ['At most', 'How often the area can catch the same creature.'],
   'zone.effects': ['Different effects later', 'Only if what happens later differs from the effects above. Without this, the effects above are used.'],
@@ -243,7 +248,7 @@ export function control(ctx, at, h, key, d, shape) {
 function bare(ctx, at, h, key, d, shape, label) {
   const value = h.get()?.[key], kinds = String(d.type ?? '').split('|').filter((t) => t && t !== '?');
   if (d.list === 'steps' || STEP_LISTS.includes(key)) return block(ctx, at, label, ctx.steps(h, key, at, label));
-  if (d.list?.endsWith('[]')) return objects(ctx, at, label, h, key, d.list.slice(0, -2));
+  if (d.list?.endsWith('[]') && !(d.child && plain(value))) return objects(ctx, at, label, h, key, d.list.slice(0, -2));
   const shapes = shapesIn(ctx);
   if (d.child && shapes[d.child]?.map && (value === undefined || plain(value))) return record(ctx, at, label, h, key, shapes[d.child].map.type);
   const loose = d.loose ?? `${shape}.${key}`;

@@ -32,6 +32,7 @@ export const REQUIRED = Object.freeze({
   subclasses: ["id", "name", "class", "source", "checked", "text", "features"],
   species: ["id", "name", "source", "checked", "tier", "type", "sizes", "speed", "text", "features"],
   area: ["shape"],
+  material: ["item"],
   modifier: ["on", "op"],
 });
 
@@ -61,7 +62,7 @@ const OWNER = Object.freeze({
   increase: "increase", prerequisite: "prerequisite", action: "action", uses: "uses", featureUses: "uses", feature: "features",
   speciesFeature: "speciesFeatures", legendaryActions: "legendary", legendaryOption: "options", legendaryLair: "lair",
   legendaryResistance: "resistance", monsterCast: "cast", monsterCastGroup: "groups", check: "check", light: "light", objectDc: "dc",
-  activate: "activate", abilities: "abilities",
+  activate: "activate", abilities: "abilities", material: "material",
 });
 const rangeOf = (shape, key) => {
   const owner = shape.startsWith("step.") ? "step" : OWNER[shape];
