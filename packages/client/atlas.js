@@ -619,10 +619,10 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     } catch (err) { wrong(err.message); }
   }
   // The picture is kept as the table's file first, and taken back if the map is then refused.
-  async function addMap(file, name, scale, parent, miles) {
+  async function addMap(file, name, scale, parent, across) {
     const t = T(), { file: kept, size: px } = await fitPicture(file, (await t.assets.list()).limits?.file ?? 2 * 1024 * 1024), rec = await t.assets.upload(kept);
-    // `miles`: the distance for each 100 pixels, where it is known (the ready map).
-    const a = { op: 'node', do: 'add', name, image: rec.id, size: px, scale, ...(miles ? { miles } : {}), ...(parent ? { parent } : {}) }, r = T() === t ? tryOut({ type: 'atlasEdit', ...a }) : { ok: false, error: 'This is another table now.' };
+    // `across`: the miles from side to side, where they are known (the ready map): the scale is for each 100 pixels of the picture as kept.
+    const a = { op: 'node', do: 'add', name, image: rec.id, size: px, scale, ...(across ? { miles: (across * 100) / px[0] } : {}), ...(parent ? { parent } : {}) }, r = T() === t ? tryOut({ type: 'atlasEdit', ...a }) : { ok: false, error: 'This is another table now.' };
     if (!r.ok || busy() || !change(a, () => { if (ed?.tool === 'add') tool('pins', { note: parent ? `To go there from ${nodeName(parent)}, put a pin on that map that leads to it.` : '' }); })) { t.assets.remove(rec.id).catch(() => {}); throw new Error(r.error ?? 'The table was still playing a turn. Try again.'); }
   }
   // The pack and what was drawn, together as a new world file, from what the table exports.
@@ -976,14 +976,14 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   $('dm-atlas-save').onclick = async (ev) => { const b = ev.currentTarget; b.disabled = true; tell([]); const r = await saveAtlas().catch((err) => ({ wrong: err.message })); b.disabled = false; if (r.wrong) tell([r.wrong]); else toast(r.note, true); };
   // The first map of a table with no world: it is the top of its atlas, and the atlas opens at it to be drawn on.
   // `picture` makes the file: the one the DM picked, or the ready map drawn here (readymap.js, #2369), kept and sent like any other.
-  async function beginWith(picture, name, scale, miles) {
+  async function beginWith(picture, name, scale, across) {
     const both = [$('dm-atlas-begin'), $('dm-atlas-ready')];
     tell([]); for (const b of both) b.disabled = true;
-    try { const f = await picture(); begin = true; await addMap(f, name, scale, null, miles); } catch (err) { begin = false; tell([err.message]); } finally { for (const b of both) b.disabled = false; }
+    try { const f = await picture(); begin = true; await addMap(f, name, scale, null, across); } catch (err) { begin = false; tell([err.message]); } finally { for (const b of both) b.disabled = false; }
   }
   $('dm-atlas-begin').onclick = () => $('dm-atlas-picture').click();
   $('dm-atlas-picture').onchange = (ev) => { const f = ev.target.files[0]; ev.target.value = ''; if (f) beginWith(() => f, cap(mapName(f)), 'world'); };
-  $('dm-atlas-ready').onclick = () => beginWith(readyPicture, READY_MAP.name, READY_MAP.scale, READY_MAP.miles);
+  $('dm-atlas-ready').onclick = () => beginWith(readyPicture, READY_MAP.name, READY_MAP.scale, READY_MAP.across);
   $('dm-atlas-load').onclick = () => $('dm-atlas-file').click();
   $('dm-atlas-file').onchange = async (ev) => {
     const f = ev.target.files[0], b = $('dm-atlas-load');

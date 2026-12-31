@@ -20,8 +20,8 @@ test('the ready map is one picture, the same every time, with no words and nothi
 test('its scale is set, so a route between two pins gets its length', () => {
   const s = newGame(5), ok = (a) => { const r = apply(s, { type: 'atlasEdit', ...a }, DM); assert.ok(r.ok, r.error); return r.events.find((e) => e.type === 'atlasEdited'); };
   assert.ok(NAV_SCALES.includes(READY_MAP.scale));
-  assert.equal((READY_MAP.size[0] * READY_MAP.miles) / 100, READY_MAP.across, 'the words on the DM\'s card');
-  const node = ok({ op: 'node', do: 'add', name: READY_MAP.name, image: 'store-ready-0001', size: READY_MAP.size, scale: READY_MAP.scale, miles: READY_MAP.miles }).node;
+  const miles = (READY_MAP.across * 100) / READY_MAP.size[0];     // as atlas.js sets it
+  const node = ok({ op: 'node', do: 'add', name: READY_MAP.name, image: 'store-ready-0001', size: READY_MAP.size, scale: READY_MAP.scale, miles }).node;
   const pin = (name, at) => ok({ op: 'pin', do: 'add', node, at, name }).pin;
   const from = pin('West', [500, 750]), to = pin('East', [1500, 750]);
   ok({ op: 'route', do: 'add', node, from, to, mode: 'foot' });

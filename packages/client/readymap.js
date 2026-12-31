@@ -3,8 +3,8 @@
 // No words and no names: what is drawn (coast, river, woods, hills, some buildings) is all it says. Every DM gets the same picture.
 
 const W = 1600, H = 1200;
-// The node's own numbers. `miles` is for each 100 pixels of `size`: 60 miles from side to side.
-export const READY_MAP = { name: 'The countryside', scale: 'region', size: [2000, 1500], miles: 3, across: 60 };
+// The node's own numbers: its pixels, and the miles from side to side, from which the scale is set.
+export const READY_MAP = { name: 'The countryside', scale: 'region', size: [2000, 1500], across: 60 };
 
 // Seeded, so that the picture is the same every time.
 function dice(seed) {
@@ -63,7 +63,7 @@ export function readySvg() {
   const lakeAt = (x, y, more = 0) => ((x - LAKE[0]) / (LAKE[2] + more)) ** 2 + ((y - LAKE[1]) / (LAKE[3] + more)) ** 2 < 1;
   // Ground that is open for a tree, a tuft or a field.
   const open = (x, y, pad = 0) => x > 8 && x < W - 8 && y > 8 && y < H - 8 && !atSea(x, y) && !shore(x, y) && !near(river, x, y, 20 + pad) && !near(brook, x, y, 14 + pad)
-    && !tracks.some((t) => near(t, x, y, 14 + pad)) && !lakeAt(x, y, 14 + pad) && !TOWNS.some(([tx, ty, c]) => Math.hypot(x - tx, y - ty) < 24 + c * 4 + pad);
+    && !tracks.some((t) => near(t, x, y, 14 + pad)) && !lakeAt(x, y, 14 + pad) && !TOWNS.some(([tx, ty, c]) => Math.hypot(x - tx, y - ty) < 32 + c * 5 + pad);
 
   put(`<svg xmlns="http://www.w3.org/2000/svg" width="${READY_MAP.size[0]}" height="${READY_MAP.size[1]}" viewBox="0 0 ${W} ${H}">`);
   put(`<rect width="${W}" height="${H}" fill="#d9d3a5"/>`);
@@ -79,7 +79,7 @@ export function readySvg() {
     const turn = r() * 40 - 20;
     for (let gy = -3, i = 0; gy <= 3; gy++) for (let gx = -3; gx <= 3; gx++) {
       const x = tx + gx * 37 + (gy % 2) * 12, y = ty + gy * 27, far = Math.hypot(x - tx, (y - ty) * 1.25);
-      if (far < 34 + c * 4 || far > 66 + c * 6 || r() < 0.3 || !open(x, y, -6)) continue;
+      if (far < 44 + c * 5 || far > 76 + c * 7 || r() < 0.3 || !open(x, y, -6)) continue;
       const fill = ['#e6cd77', '#c5c775', '#d8b56c', '#b4c27a'][i++ % 4];
       put(`<g transform="translate(${n1(x)} ${n1(y)}) rotate(${n1(turn)})"><path d="M-17 -12H17V12H-17Z" fill="${fill}" stroke="#8f8750" stroke-width="1.6"/><path d="M-13 -6H13M-13 0H13M-13 6H13" stroke="#8f8750" stroke-width="1.1" opacity="0.7"/></g>`);
     }
@@ -169,18 +169,18 @@ export function readySvg() {
   const house = (x, y, s, roof) => put(`<g transform="translate(${n1(x)} ${n1(y)})"><ellipse cx="3" cy="${n1(s * 0.55)}" rx="${n1(s)}" ry="${n1(s * 0.35)}" fill="#4c3b22" opacity="0.28"/><path d="M${-s * 0.7} 0h${s * 1.4}v${s * 0.6}h${-s * 1.4}Z" fill="#f0e5c8" stroke="#4f3b28" stroke-width="2"/><path d="M${-s * 0.92} 1L0 ${-s * 0.8}L${s * 0.92} 1Z" fill="${roof}" stroke="#4f3b28" stroke-width="2.2" stroke-linejoin="round"/></g>`);
   for (const [x, y, count] of TOWNS) {
     const spots = [[0, 0], [-27, 11], [26, 13], [-12, -20], [17, -17], [2, 26], [-40, -10], [42, -5], [-26, 34], [30, 34], [3, -38]].slice(0, count);
-    for (const [dx, dy] of spots.sort((a, b) => a[1] - b[1])) house(x + dx + r() * 4 - 2, y + dy + r() * 4 - 2, count > 6 && !dx && !dy ? 19 : 13, r() < 0.7 ? '#b4553c' : '#8d6a49');
+    for (const [dx, dy] of spots.sort((a, b) => a[1] - b[1])) house(x + dx * 1.25 + r() * 4 - 2, y + dy * 1.25 + r() * 4 - 2, count > 6 && !dx && !dy ? 25 : 17, r() < 0.7 ? '#b4553c' : '#8d6a49');
   }
   // The harbour: a mole, two jetties and boats.
   put('<path d="M447 800L392 828M462 822L428 868" stroke="#4f3b28" stroke-width="7" stroke-linecap="round"/><path d="M447 800L392 828M462 822L428 868" stroke="#cbb58e" stroke-width="3.5" stroke-linecap="round"/>');
   const boat = (x, y, turn) => put(`<g transform="translate(${x} ${y}) rotate(${turn})"><path d="M-17 0H17L9 9H-10Z" fill="#8a5f3a" stroke="#3f2f1f" stroke-width="2" stroke-linejoin="round"/><path d="M0 -2V-24L15 -6Z" fill="#f6f2e6" stroke="#3f2f1f" stroke-width="2" stroke-linejoin="round"/></g>`);
   boat(372, 872, -8); boat(330, 810, 5); boat(196, 690, -4); boat(322, 1062, 6);
   // A tower on a hill above the eastern road.
-  put('<g transform="translate(1180 868)"><path d="M-44 36Q0 -12 44 36Z" fill="#bcae72" stroke="#6f6440" stroke-width="3"/><path d="M-12 18V-34H12V18Z" fill="#d8d2c2" stroke="#3f3a30" stroke-width="3"/><path d="M-16 -34H16V-48H9V-41H3V-48H-3V-41H-9V-48H-16Z" fill="#d8d2c2" stroke="#3f3a30" stroke-width="2.6" stroke-linejoin="round"/><path d="M-4 18V6a4 4 0 0 1 8 0V18Z" fill="#3f3a30"/></g>');
+  put('<g transform="translate(1180 868) scale(1.45)"><path d="M-44 36Q0 -12 44 36Z" fill="#bcae72" stroke="#6f6440" stroke-width="3"/><path d="M-12 18V-34H12V18Z" fill="#d8d2c2" stroke="#3f3a30" stroke-width="3"/><path d="M-16 -34H16V-48H9V-41H3V-48H-3V-41H-9V-48H-16Z" fill="#d8d2c2" stroke="#3f3a30" stroke-width="2.6" stroke-linejoin="round"/><path d="M-4 18V6a4 4 0 0 1 8 0V18Z" fill="#3f3a30"/></g>');
   // A broken ring of walls, far off any track.
-  put('<g transform="translate(1455 865)" fill="#d8d2c2" stroke="#3f3a30" stroke-width="2.6" stroke-linejoin="round"><path d="M-38 6V-24L-30 -18L-24 -30V8Z"/><path d="M-18 -6V-36L-6 -36V-22L2 -26V-4Z"/><path d="M14 8V-16L22 -12L30 -28L36 -20V14Z"/><path d="M-12 22h18v9h-18zM16 28h10v7h-10zM-34 22h11v7h-11z"/></g>');
+  put('<g transform="translate(1455 865) scale(1.3)" fill="#d8d2c2" stroke="#3f3a30" stroke-width="2.6" stroke-linejoin="round"><path d="M-38 6V-24L-30 -18L-24 -30V8Z"/><path d="M-18 -6V-36L-6 -36V-22L2 -26V-4Z"/><path d="M14 8V-16L22 -12L30 -28L36 -20V14Z"/><path d="M-12 22h18v9h-18zM16 28h10v7h-10zM-34 22h11v7h-11z"/></g>');
   // Standing stones in the west.
-  put('<g transform="translate(400 415)" fill="#c9c4b6" stroke="#3f3a30" stroke-width="2.4">');
+  put('<g transform="translate(400 415) scale(1.4)" fill="#c9c4b6" stroke="#3f3a30" stroke-width="2.4">');
   for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283, x = Math.cos(a) * 34, y = Math.sin(a) * 22; put(`<path d="M${n1(x - 5)} ${n1(y + 6)}V${n1(y - 8)}Q${n1(x)} ${n1(y - 16)} ${n1(x + 5)} ${n1(y - 8)}V${n1(y + 6)}Z"/>`); }
   put('</g>');
   // A dark opening at the foot of the mountains.
