@@ -213,3 +213,16 @@ test('a hero\'s row says "Your turn" only to who runs it: the DM reads whose tur
   assert.equal(heroState(x, false, 'Bo'), '12 / 12 HP');
   assert.equal(heroState({ ...x, hp: 0 }, true), 'Down');
 });
+
+test('pickPlan (#2367): a dead hero is not one they play, here or left behind in a place they watch from; one at 0 Hit Points is', () => {
+  const s = table();
+  s.entities.fighter.hp = 0;
+  assert.equal(pickPlan(view(s, PAT), { me: 'pat' }).has, true);
+  s.entities.fighter.dead = true;
+  const p = pickPlan(view(s, PAT), { me: 'pat' });
+  assert.deepEqual([p.held, p.has, p.another], [0, false, false]);
+  assert.ok(p.open.length > 0);
+  const away = (dead) => ({ entities: {}, watching: { mode: 'live', at: [] }, away: { a: { node: 'n', record: { owner: 'pat', kind: 'pc', ...(dead ? { dead } : {}) } } } });
+  assert.equal(pickPlan(away(false), { me: 'pat' }).has, true);
+  assert.equal(pickPlan(away(true), { me: 'pat' }).has, false);
+});

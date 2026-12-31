@@ -5,12 +5,14 @@ import { screenTurnLine, shownName } from './tracker.js';
 
 const up = (e) => !!e && !e.dead;
 
-// "Pick who you play" and, at a table whose rule `moreHeroes` is on, "Play another hero" (#2340): `held` is how many heroes this person owns, `has` that they play one (or
+// "Pick who you play" and, at a table whose rule `moreHeroes` is on, "Play another hero" (#2340): `held` is how many living heroes this person owns, `has` that they play one (or
 // watch theirs elsewhere), `open` the heroes nobody plays among what they were sent (none for the DM or a solo game), `another` that the second button is shown
 // (there is one to pick, or the table `takes` a character they bring: #2342).
 export function pickPlan(S, { me, dm = false, solo = false, takes = false } = {}) {
   const all = Object.values(S?.entities ?? {});
-  const held = all.filter((x) => x.owner === me).length, has = held > 0 || !!S?.watching;
+  // A dead hero is not one they play (#2367): here, or left behind in a place they watch from (`away`).
+  const held = all.filter((x) => x.owner === me && !x.dead).length, left = Object.values(S?.away ?? {}).map((a) => a.record).filter((x) => x?.owner === me);
+  const has = held > 0 || (!!S?.watching && !(left.length && left.every((x) => x.dead)));
   const open = dm || solo ? [] : all.filter((x) => x.kind === 'pc' && !x.owner && !x.dead);
   return { held, has, open, another: has && S.settings?.moreHeroes === 'on' && !dm && !solo && (open.length > 0 || takes) };
 }

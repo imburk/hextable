@@ -179,7 +179,7 @@ export const handlers = {
     if (ctx.role !== 'dm') {
       (e.kind === 'pc' && !e.owner) || fail(`${e.name} is already taken.`);
       a.user === ctx.userId || fail('You can only claim a character for yourself.');
-      s.settings.moreHeroes === 'on' || !Object.values(s.entities).some((o) => o.owner === ctx.userId) || fail('You already have a character.');       // the table rule `moreHeroes` (#2340)
+      s.settings.moreHeroes === 'on' || !Object.values(s.entities).some((o) => o.owner === ctx.userId && !o.dead) || fail('You already have a character.');       // the table rule `moreHeroes` (#2340); a dead hero bars nobody (#2367)
     }
     // A companion has no player of its own: it goes with its master's (docs/specs/companions.md, Decision 1).
     !e.bond || fail(`${e.name} goes with ${s.entities[e.bond.to]?.name ?? 'its master'}'s player.`);

@@ -1522,7 +1522,7 @@ function onUpdate(state, events, fresh) {
   }
   for (const ev of events) if (ev.type === 'chronicle') chron.push({ t: S.clock, ...ev });
   if (!S.entities[selId]) {
-    const own = Object.values(S.entities).find((e) => e.kind === 'pc' && (isDM() ? !playedByOther(e) : e.owner === T.you.userId));       // #1809: the DM's first pick is a hero nobody plays, else nobody
+    const picks = Object.values(S.entities).filter((e) => e.kind === 'pc' && (isDM() ? !playedByOther(e) : e.owner === T.you.userId)), own = picks.find((e) => !e.dead) ?? picks[0];      // #2367: a living hero before a dead one       // #1809: the DM's first pick is a hero nobody plays, else nobody
     selId = own?.id ?? null;
   }
   if (confirming) { confirming = 0; mode = MOVE; }       // #750: the table took the confirm
@@ -2291,7 +2291,7 @@ function renderPick() {
 // longer sent from here; a saved game that holds one still shows it to the DM (`offerRows`).
 let bringMore = null, bringSay = false;       // #2342: the name of another hero brought by a player who has one, and whether "sent" is still to be said
 function bringOffer(sheet, file = makeFile(sheet)) {
-  bringMore = Object.values(S?.entities ?? {}).some((e) => e.kind === 'pc' && e.owner === T?.you?.userId) || !!S?.watching ? String(sheet.name ?? 'Your character') : null; bringSay = !!bringMore;
+  bringMore = pickPlan(S, { me: T?.you?.userId }).has ? String(sheet.name ?? 'Your character') : null; bringSay = !!bringMore;
   RC.send({ text: JSON.stringify(file), name: String(sheet.name ?? '') });
   renderPick(); D.open();
 }

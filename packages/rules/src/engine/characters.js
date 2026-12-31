@@ -245,7 +245,8 @@ export const levelRange = (v) => {
 };
 // The offers as a clean list (a list that is not one, or an entry that is not whole, is read as nothing; never thrown on).
 const offersOf = (s) => (Array.isArray(s.offers) ? s.offers.filter((o) => isRec(o) && typeof o.user === 'string' && o.user && isRec(o.sheet)) : []);
-const hasCharacter = (s, user) => Object.values(s.entities).some((e) => e.kind === 'pc' && ownerOf(s, e) === user);
+// A dead hero is not one they have (#2367); one at 0 Hit Points who is not dead is.
+const hasCharacter = (s, user) => Object.values(s.entities).some((e) => e.kind === 'pc' && !e.dead && ownerOf(s, e) === user);
 // Whether that player may have no other character brought for them: the table rule `moreHeroes` lifts it (#2342).
 const barred = (s, user) => s.settings.moreHeroes !== 'on' && hasCharacter(s, user);
 
