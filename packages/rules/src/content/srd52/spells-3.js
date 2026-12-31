@@ -76,7 +76,7 @@ export const spells3 = [
   {
     id: "clairvoyance", name: "Clairvoyance", source: "SRD 5.2.1",
     level: 3, school: "divination", classes: ["bard", "cleric", "sorcerer", "wizard"],
-    time: "10 minutes", range: 5280, components: ["v", "s", "m"], costly: true,
+    time: "10 minutes", range: 5280, components: ["v", "s", "m"], costly: true, material: { item: "Focus", gp: 100, note: "A jeweled horn for hearing or a glass eye for seeing." },
     duration: "10 minutes", concentration: true, ritual: false,
     target: {"self": true},
     pry: "watch",
@@ -200,7 +200,7 @@ export const spells3 = [
   {
     id: "glyph-of-warding", name: "Glyph of Warding", source: "SRD 5.2.1",
     level: 3, school: "abjuration", classes: ["bard", "cleric", "wizard"],
-    time: "hour", range: "touch", components: ["v", "s", "m"], costly: true,
+    time: "hour", range: "touch", components: ["v", "s", "m"], costly: true, material: { item: "Powdered Diamond", gp: 200, consumed: true },
     duration: "until dispelled", concentration: false, ritual: false,
     target: {"self": true},
     choice: {"of": "damageType", "from": ["acid", "cold", "fire", "lightning", "thunder"]},
@@ -248,7 +248,7 @@ export const spells3 = [
   {
     id: "magic-circle", name: "Magic Circle", source: "SRD 5.2.1",
     level: 3, school: "abjuration", classes: ["cleric", "paladin", "warlock", "wizard"],
-    time: "minute", range: 10, components: ["v", "s", "m"], costly: true,
+    time: "minute", range: 10, components: ["v", "s", "m"], costly: true, material: { item: "Salt and Powdered Silver", gp: 100, consumed: true },
     duration: "1 hour", concentration: false, ritual: false,
     target: {"area": {"shape": "cylinder", "size": 10, "height": 20}},
     choice: {"of": "ward", "from": ["celestial", "elemental", "fey", "fiend", "undead"]},
@@ -303,7 +303,7 @@ export const spells3 = [
   {
     id: "nondetection", name: "Nondetection", source: "SRD 5.2.1",
     level: 3, school: "abjuration", classes: ["bard", "ranger", "wizard"],
-    time: "action", range: "touch", components: ["v", "s", "m"], costly: true,
+    time: "action", range: "touch", components: ["v", "s", "m"], costly: true, material: { item: "Diamond Dust", gp: 25, consumed: true },
     duration: "8 hours", concentration: false, ritual: false,
     target: {"creature": {"count": 1}},
     effects: [{"manual": "Nondetection: for 8 hours the caster hides a touched target from Divination spells. The target can be a willing creature, or a place or object no larger than 10 feet in any dimension. It cannot be targeted by any Divination spell or perceived through magical scrying sensors. The DM applies it."}],
@@ -368,7 +368,7 @@ export const spells3 = [
   {
     id: "revivify", name: "Revivify", source: "SRD 5.2.1",
     level: 3, school: "necromancy", classes: ["cleric", "druid", "paladin", "ranger"],
-    time: "action", range: "touch", components: ["v", "s", "m"], costly: true,
+    time: "action", range: "touch", components: ["v", "s", "m"], costly: true, material: { item: "Diamond", gp: 300, consumed: true },
     duration: "instant", concentration: false, ritual: false,
     target: {"creature": {"count": 1, "dead": true}},
     effects: [{"revive": 1, "within": 1}],
