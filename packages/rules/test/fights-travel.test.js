@@ -208,3 +208,10 @@ test("players are told that the road has stopped, the same for anything a check 
     g.ok({ type: "journeyResume" }); assert.equal(view(g.s, PAT).roadStopped, undefined);
   }
 });
+
+test("the party taken to a navigation map stands at the pin the DM names (#2361)", () => {
+  const { s, ok, no } = table();
+  no({ type: "loadMap", node: "continent", pin: "nowhere" }, /no pin/);
+  ok({ type: "loadMap", node: "continent", pin: "p-port" });
+  for (const id of PARTY) assert.equal(pinOf(s, id), "p-port");
+});

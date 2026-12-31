@@ -405,7 +405,7 @@ export function closeJourney(s, ev) {
   return j;
 }
 
-// `loadMap { node, entry?, who?, stale?, map? }` (engine/dm.js sends it here): the party, or `who`, goes to `node`.
+// `loadMap { node, entry?, pin?, who?, stale?, map? }` (engine/dm.js sends it here): the party, or `who`, goes to `node`; on a navigation map, to `pin` (#2361).
 export function loadNode(s, a, ctx, ev) {
   const ids = named(s.entities, a.who, partyIn(s.entities));
   // Travellers the DM has stopped on the way (`journeyEnd { arrive: false }`) may be set down anywhere: their journey is over.
@@ -415,7 +415,7 @@ export function loadNode(s, a, ctx, ev) {
     if (playerNode(s, node) && (!pin || playerPin(s, node, pin))) routeKnown(s, { route: j.route });
     ev.push({ type: 'journeyEnded', route: j.route, how: 'left' });
   }
-  arrive(s, a, ev, { to: a.node, ids, entry: a.entry ?? null, ctx });
+  arrive(s, a, ev, { to: a.node, ids, entry: a.entry ?? null, pin: a.pin ?? null, ctx });
 }
 
 // `place { who | actor, node, pin?, entry? }` (engine/dm.js sends it here): creatures put anywhere in the atlas, from the

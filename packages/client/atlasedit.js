@@ -10,12 +10,13 @@ const places = (S) => Object.values(S.world?.nodes ?? {}).filter((n) => ['map', 
 const keyOf = (n) => n.map ?? madeKey(n.id);
 // The select's value for what the pin has, and its options. `pin` is the index's own (null: a new one). A value is '' (none), a place's id, a map's key, '@play' (a copy of the map in play, which the engine keeps as the pin is
 // saved) or '@keep' (several, as a world file may give: left as they are).
-export function battleChoices(S, pin = null) {
+// `stock`: the ready maps, each offered as '@stock:id' (a place made from it as the pin is saved, as "Leads to" makes one).
+export function battleChoices(S, pin = null, stock = []) {
   const here = places(S), has = pin?.battle ?? [], nodes = Object.values(S.world?.nodes ?? {});
   const named = new Set(nodes.flatMap((n) => [n, ...(n.pins ?? [])]).flatMap((x) => x.battle ?? []));
   const loose = !S.place && !S.journey && !!S.map && !S.map.holding;
   const options = [['', 'None'], ...here.map((n) => [n.id, `${n.name ?? words(n.id)}${n.id === S.place ? ' (on the table)' : ''}`]),
-    ...[...named].filter((k) => !here.some((n) => keyOf(n) === k)).map((k) => [k, words(k)]), ...(loose ? [['@play', `A copy of the map in play: ${S.map.name}`]] : [])];
+    ...[...named].filter((k) => !here.some((n) => keyOf(n) === k)).map((k) => [k, words(k)]), ...stock.map((m) => [`@stock:${m.id}`, `Ready map: ${m.map.name}`]), ...(loose ? [['@play', `A copy of the map in play: ${S.map.name}`]] : [])];
   const one = here.find((n) => keyOf(n) === has[0]);
   const value = !has.length ? '' : has.length === 1 ? one?.id ?? has[0] : '@keep';
   if (value === '@keep') options.push(['@keep', has.map((k) => here.find((n) => keyOf(n) === k)?.name ?? words(k)).join(', ')]);

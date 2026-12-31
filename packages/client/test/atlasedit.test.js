@@ -76,3 +76,9 @@ test('how many checks the way gives, and a new table\'s interval', () => {
   assert.equal(tableForm(S.world, { name: 'Lane' }, '', null).every, '240');
   assert.equal(tableForm(S.world, { name: 'Lane', encounters: { table: 't', every: 600 } }, 't', 240).every, '600', 'what the route has is kept');
 });
+
+test('a pin\'s fight map offers the ready maps too', () => {
+  const stock = [{ id: 'forest-road', map: { name: 'The Old Road' } }];
+  assert.deepEqual(battleChoices(S, null, stock).options.at(-2), ['@stock:forest-road', 'Ready map: The Old Road']);
+  assert.equal(battleChoices(S, null, stock).options.at(-1)[0], '@play');
+});

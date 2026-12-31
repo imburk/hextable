@@ -156,6 +156,13 @@ export function roadTitle(title, at) {
   if (from.node === end.node && !at.nodes[end.node].pins.some((p) => p.id === end.pin)) return null;      // two spots of one map: only by a pin they have
   return `On the road to ${wayName(at, route, j.dir, end)}`;
 }
+// The line under the place's name. "Tap a pin" only where there is a pin to go to (#2361): a player is sent the pins they were told of, and may be sent none. `pins`: the pin each of the party stands at, or null.
+export function homeTip(here, pins, { onIt, mayMove, dm }) {
+  const led = dm ? '' : 'The DM leads the way.';
+  if (here.kind !== 'nav' || !onIt) return led;
+  if (!mayMove) return 'The DM leads the way.';
+  return here.pins.some((p) => pins.some((x) => x !== p.id)) ? 'Tap a pin to go there.' : led;
+}
 // From the top down to `id`.
 export function pathTo(at, id) {
   const out = [];

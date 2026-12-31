@@ -223,3 +223,13 @@ test('the actions of a new place are taken by the engine: a new pin, and one cha
   assert.ok(changed.ok, changed.error);
   assert.deepEqual([s.world.nodes.port.pins.at(-1).to, s.world.nodes.port.pins.at(-1).name], ['cellar', name]);
 });
+
+// #2361: a player is sent only the pins they were told of, and may be sent none.
+test('"Tap a pin to go there" only where there is a pin to go to', () => {
+  const nav = { kind: 'nav', pins: [{ id: 'a' }, { id: 'b' }] }, on = { onIt: true, mayMove: true, dm: false };
+  assert.equal(TR.homeTip(nav, [null, null], on), 'Tap a pin to go there.');
+  assert.equal(TR.homeTip({ kind: 'nav', pins: [] }, [null, null], on), 'The DM leads the way.');
+  assert.equal(TR.homeTip({ kind: 'nav', pins: [{ id: 'a' }] }, ['a', 'a'], on), 'The DM leads the way.', 'the one they stand at is no place to go');
+  assert.equal(TR.homeTip({ kind: 'nav', pins: [] }, [null], { ...on, dm: true }), '');
+  assert.equal(TR.homeTip(nav, [null], { ...on, mayMove: false }), 'The DM leads the way.');
+});
