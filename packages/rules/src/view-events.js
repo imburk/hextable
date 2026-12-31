@@ -91,7 +91,8 @@ const named = (state, p, t) => !!ownerOf(state, t) && classify(state, t.id) === 
 // off and the creature whose action waits, where each is named, are not hidden from the party.
 function perceived(state, p) {
   // A Legendary Resistance question (and a Heroic Inspiration reroll, #1312) is about the creature that rolled: a table that waits on a creature the party does not know of would tell of it.
-  const who = [p.ask?.by, p.action?.actor, ...(p.ask?.trigger === 'save' || p.ask?.trigger === 'reroll' ? [p.ask.reactor] : []), ...(p.ask?.kind === 'dice' ? [p.ask.roller] : [])].filter((x) => typeof x === 'string');      // a question for dice is about its roller too (outside dice)
+  // `ask.of`: for a `harm` or `mend` of several (#2371), the one being dealt with when it was asked, in the place of `actor`. The others named say nothing of it.
+  const who = [p.ask?.by, p.action?.actor ?? p.ask?.of, ...(p.ask?.trigger === 'save' || p.ask?.trigger === 'reroll' ? [p.ask.reactor] : []), ...(p.ask?.kind === 'dice' ? [p.ask.roller] : [])].filter((x) => typeof x === 'string');      // a question for dice is about its roller too (outside dice)
   return who.every((id) => classify(state, id) !== 'hidden');
 }
 
