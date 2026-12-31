@@ -28,7 +28,7 @@ import { makeEntity } from './sheets.js';
 import { dawn } from './rests.js';
 import { deathSavesOver } from './rolls.js';
 import { endEncounter, endHold, startEncounter } from './resolve.js';
-import { carryEdits, JOURNEY_WHERE, sameMap } from './atlasedit.js';
+import { carryEdits, JOURNEY_WHERE, routeName, sameMap } from './atlasedit.js';
 import { cameTo, carryKnowing, creatureAnywhere, forgetKnowing, pruneKnowing } from './knowing.js';
 
 // The DM's refusal while a journey is under way says where it is ended (#2367).
@@ -943,7 +943,7 @@ export const handlers = {
     else if (way) {
       const vessel = typeof way.route.aboard === 'string' ? nodeOf(s, way.route.aboard)?.vessel ?? null : null;
       minutes = routeMinutes(way.route, here, start, to, { vessel, back: way.back }); by = 'route';
-      minutes !== null || fail(dm ? `Nothing says how long ${way.route.name ?? `the route "${way.route.id}"`} takes this way: give the minutes.` : 'Only the DM can say how long that way takes. Ask the DM.');
+      minutes !== null || fail(dm ? `Nothing says how long ${routeName(s.world, way.route)} takes this way: give the minutes.` : 'Only the DM can say how long that way takes. Ask the DM.');
     } else if (start) { const m = scaleMinutes(here, start, to); if (m !== null) { minutes = m; by = 'scale'; } }
     minutes <= MOST_MINUTES || fail('That is too far for one step: give the minutes.');
     dm || minutes <= DAY_MINUTES || fail('That is more than a day of travel (8 hours): a journey is the DM\'s to start.');
@@ -953,8 +953,12 @@ export const handlers = {
     for (const x of gone) setPin(s, x, to.id);
     if (by === 'route' && gone.some((x) => s.entities[x].side === 'party')) routeKnown(s, { route: way.route.id });      // travelled, so known (Decision 12)
     ev.push({ type: 'jumped', node: id, pin: to.id, name: to.name ?? placeName(s, to.to ?? id), from, ids: gone, minutes, by, ...(by === 'route' ? { route: way.route.id } : {}) });
+    // A step from pin to pin rolls no check, and a player's Go there may take a way that has an encounter table (#2392): the DM alone is told, after the move, and nothing else differs.
+    const tabled = dm ? null : (way ?? joined[0])?.route;
+    if (tabled?.encounters?.roll) ev.push({ type: 'manual', actor: ids[0], name: 'Travel', partial: true, waits: true,
+      text: `${gone.filter((x) => s.entities[x].side === 'party').map((x) => s.entities[x].name).join(', ')} went from ${start.name ?? placeName(s, start.to ?? id)} to ${to.name ?? placeName(s, to.to ?? id)}. That way has an encounter table, and no check was rolled. One Undo takes the move back.` });
     if (!dm && !way && joined.length) ev.push({ type: 'manual', actor: ids[0], name: 'Travel', partial: true,
-      text: `${joined[0].route.name ?? `The route "${joined[0].route.id}"`} joins these two pins, but the players have not been shown it: the way was counted ${by === 'scale' ? 'by the map\'s scale' : 'as taking no time'}.` });
+      text: `${routeName(s.world, joined[0].route)} joins these two pins, but the players have not been shown it: the way was counted ${by === 'scale' ? 'by the map\'s scale' : 'as taking no time'}.` });
   },
   // { type: 'goTo', node, stale?, map? }: the table's focus moves to a parked place, with everyone in it; the place in
   // play is parked with everyone in it. The clock does not move. Into a stale place it carries `stale`.

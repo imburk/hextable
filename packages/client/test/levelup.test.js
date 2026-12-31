@@ -185,3 +185,13 @@ test('the character card chip offers the ask only to the owner, and actionpanel.
   assert.match(ap, /levelUpChip\(S, e, \{ dm: ctx\.isDM\(\), me: ctx\.userId\?\.\(\) \?\? null \}\)/);
   assert.match(app, /initActionPanel\(\{ userId: \(\) => T\?\.you\?\.userId \?\? null,/);
 });
+
+test('the level card lies over nothing of the atlas or the road scene: while one shows, the card is a part of it, under its head (#2392)', async () => {
+  const { cardHome } = await import(pathToFileURL(join(tmp, 'levelup.js')));
+  const main = {}, after_ = {}, atlas = { hidden: true, querySelector: () => main }, scene = { hidden: true }, strip = { hidden: false, parentElement: scene, nextElementSibling: after_ };
+  const doc = { body: {}, getElementById: (id) => ({ atlas, scene, 'sc-journey': strip })[id] ?? null };
+  assert.deepEqual(cardHome(doc), [doc.body, null], 'a strip inside a hidden scene is not shown');
+  scene.hidden = false; assert.deepEqual(cardHome(doc), [scene, after_]);
+  atlas.hidden = false; assert.deepEqual(cardHome(doc), [atlas, main], 'the atlas lies over the scene');
+  atlas.hidden = true; strip.hidden = true; assert.deepEqual(cardHome(doc), [doc.body, null]);
+});

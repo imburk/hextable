@@ -21,6 +21,8 @@ export const daysText = (minutes, limit = DAY_MINUTES) => { const d = Math.ceil(
 // How far they are: "8 of 12 hours".
 export const farText = (done, total) => (done > 0 ? `${timeText(done)} of ${timeText(total)}` : `${timeText(total)} to go`);
 export const andList = (names) => (names.length < 2 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+// The second tap of a player's "Go there" (#2392): who goes, and the time that passes for everyone (`pass`, or null where no route they know says).
+export const goAgain = (names, pass) => `Tap again: ${andList(names)} ${names.length === 1 ? 'goes' : 'go'}, and ${pass ? `${pass} pass` : 'any time it takes passes'} for the whole table`;
 export const MODE_WORDS = { foot: 'on foot', mount: 'mounted', wagon: 'by wagon', boat: 'by boat', fly: 'flying', custom: '' };
 export const PACE_WORDS = { slow: 'Slow', normal: 'Normal', fast: 'Fast' };
 // What a pace does to the travellers' checks (Travel Pace): the engine applies it.

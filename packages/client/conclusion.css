@@ -29,7 +29,6 @@
 .cc-pack input, .cc-pack select { flex: 1 1 180px; min-width: 0; min-height: 44px; }
 .cc-pack button { min-height: 44px; }
 .cc-bonuses li { padding: 6px 0; }
-.cc-ready { color: var(--accent); font-weight: 700; padding: 4px 0 8px; }
 .cc-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .cc-actions button { flex: 1 1 130px; min-height: 48px; }
 .cc-actions .cc-go { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
@@ -44,7 +43,9 @@ body.drawer-modal #cc-chip, body.rp-open #cc-chip { display: none; }
 @media (prefers-reduced-motion: reduce) { .cc-card { animation: none; } }
 body.editing #cc, body.editing #cc-chip, body.editing #cc-wait { display: none; }
 /* "Brenna can reach level 2." and its button, on the rewards card and the sheet (levelup.js) */
-.cc-ready { padding: 4px 0 8px; list-style: none; }
+.cc-ready { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
+.cc-ready .lu { flex: 1 1 190px; margin: 0; gap: 2px; align-content: start; }
+.cc-ready .lu-line { font-size: 14px; }
 .lu { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; }
 .lu-line { margin: 0; flex: 1 1 100%; color: var(--accent); font-weight: 700; }
 .lu-go { min-height: 48px; padding: 0 16px; flex: 1 1 180px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
@@ -61,6 +62,9 @@ body.editing #cc, body.editing #cc-chip, body.editing #cc-wait { display: none; 
 /* The level card (#1250, levelup.js): a small card at the top that stays until used or dismissed; it gives way to the drawer, menus, the rewards card and the build screen. */
 .level-card { position: fixed; z-index: 12; left: 50%; top: calc(max(10px, var(--safe-t)) + 58px); transform: translateX(-50%); width: min(360px, calc(100% - 24px)); max-height: 40%; overflow-y: auto; margin: 0; padding: 8px 10px; background: var(--panel-2); color: var(--ink); border: 2px solid var(--line); border-top: 4px solid var(--accent); box-shadow: 0 6px 24px #0008; }
 .level-card[hidden] { display: none; }
+/* Inside the atlas or the road scene (#2392): in the flow under their head, over none of their buttons. */
+.level-card.lc-inline { position: static; transform: none; flex: none; align-self: center; width: min(360px, calc(100% - 12px)); max-height: 22vh; margin: 4px 0; box-sizing: border-box; box-shadow: none; }
+#scene .level-card.lc-inline { zoom: 1; }
 .lc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .lc-x { min-width: 44px; min-height: 44px; padding: 0; font-size: 22px; }
 .lc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }

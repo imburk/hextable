@@ -72,7 +72,8 @@ export function featureWhen(f) {
   if (g.reaction || /\bReaction\b/.test(t.slice(0, 90))) return 'Reaction';
   if (g.extraAttack) return 'Attack action';
   if (g.initiative?.regain) return 'Roll Initiative';
-  if (a?.time === 'free') return 'When you hit';
+  // A free action waits for a hit only where its data says so (Stunning Strike, a species' rider); Action Surge is taken on your turn, Sacred Weapon with the Attack action (#2392).
+  if (a?.time === 'free') return a.hit || a.after ? 'When you hit' : a.withAttack ? 'Attack action' : 'On your turn';
   if (g.ac || g.martialArts || g.speed || g.skills || g.expertise || g.saves || g.modifiers) return 'Always on';
   if (/\bBonus Action\b/.test(t.slice(0, 120))) return 'Bonus Action';
   if (f.uses?.recharge === 'short') return 'Short Rest';

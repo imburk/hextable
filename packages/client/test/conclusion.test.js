@@ -287,3 +287,12 @@ test('#2305: the form says what showing the rewards will do with each loot line'
   delete hero.coins;
   assert.deepEqual(carryEdit({ name: 'Longsword +1', qty: 1, added: 0, item: 'weapon-plus-1', base: 'longsword' }), { loot: { add: [{ name: 'Longsword +1', qty: 1, item: 'weapon-plus-1', base: 'longsword' }] } });
 });
+
+test('the level-up buttons of the published card stand together, one for each who is ready (#2392)', async () => {
+  const { readyHtml } = await import(pathToFileURL(join(tmp, 'conclusion.js')));
+  const hero = (id, xp) => ({ id, name: id, kind: 'pc', side: 'party', level: 1, class: 'fighter', xp, hp: 5, maxHp: 10 }), st = { entities: { a: hero('a', 900), b: hero('b', 0), c: hero('c', 900) } };
+  const draw = (e) => `<button data-levelup="${e.id}"></button>`, html = readyHtml(st, { party: ['a', 'b', 'c', 'gone'] }, draw);
+  assert.equal(html.match(/class="cc-ready"/g).length, 1);
+  assert.deepEqual([...html.matchAll(/data-levelup="(\w+)"/g)].map((m) => m[1]), ['a', 'c']);
+  assert.equal(readyHtml(st, { party: ['b'] }, draw), '');
+});
