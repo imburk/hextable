@@ -26,8 +26,8 @@ async function one(browser, url, label, size, touch) {
       });
       await run.do('goods: one of the pack, one typed, one with a choice; the linter speaks beside a bad price', async () => {
         await add('longsw', () => tap(mk('pick', 'longsword')));
-        await page.fill(f('add:q'), 'Rope'); await page.press(f('add:q'), 'Enter'); await tap(mk('add')); await text('#mymarkets .sd-bad', 'needs a price');
-        await page.fill(f('add:price'), '1 GP'); await sizes('the add form'); await page.press(f('add:price'), 'Enter'); await text('#mk-said', 'Rope is added');
+        await page.fill(f('add:q'), 'Twine'); await page.press(f('add:q'), 'Enter'); await tap(mk('add')); await text('#mymarkets .sd-bad', 'needs a price');
+        await page.fill(f('add:price'), '1 GP'); await sizes('the add form'); await page.press(f('add:price'), 'Enter'); await text('#mk-said', 'Twine is added');
         await page.fill(f('add:q'), 'spell scroll'); await tap(mk('pick', 'spell-scroll')); await page.selectOption(f('add:spell'), 'fireball'); await tap(mk('add')); await text('#mk-lines', 'Fireball');
         await tap('#mk-lines [data-name="Longsword"] .sd-what'); await page.fill(f('line:price'), 'cheap'); await text('#mk-lines [data-name="Longsword"] .mk-bad', 'is not a price'); await shot('goods'); await sizes('an open line');
         await page.fill(f('line:price'), '20 GP'); await text('#mk-state', 'Ready for a game');
@@ -41,7 +41,7 @@ async function one(browser, url, label, size, touch) {
         await sizes('the preview'); await shot('preview');
       });
       await run.do('taken out and put back; a loot package; kept through a reload', async () => {
-        await tap(mk('tab', 'goods')); await tap('#mk-lines [data-name="Rope"] .sd-what'); await tap(mk('drop')); await text('#mk-said', 'Rope is taken out'); await tap(mk('undo')); await text('#mk-lines', 'Rope');
+        await tap(mk('tab', 'goods')); await tap('#mk-lines [data-name="Twine"] .sd-what'); await tap(mk('drop')); await text('#mk-said', 'Twine is taken out'); await tap(mk('undo')); await text('#mk-lines', 'Twine');
         await tap(mk('tab', 'loot')); await tap(mk('new-part')); await page.fill(f('part:name'), 'A strongbox'); await page.fill(f('coin:gp'), '40'); await sizes('a loot package'); await sleep(700);
         await page.reload(); await waitShown(page, '#lobby', true, 15000); await text('#markets-open', 'My markets (1)'); await tap('#markets-open'); await text('#mymarkets .mc-row', 'Quay goods'); await sizes('the list'); await shot('list');
       });
