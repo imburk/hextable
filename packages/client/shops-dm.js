@@ -96,7 +96,8 @@ export function revealAll(state, shop) {
 }
 // ---------- where a shop is (Decision 4) ----------
 // A store stands in one of the map's shop areas, a loot package lies at one of its objects (chests and the like first), and either may be nowhere. `now` is the id it has ('' for none);
-// `lost` says it has one that is not on the map in play. `none`: what to do when there is nothing to choose from.
+// `lost` says it has one that is not on the map in play. `none`: what to do when there is nothing to choose from;
+// `draw`: a button opens the map editor to do it.
 export function placeTool(state, shop) {
   const store = shop.kind === 'store', map = state.map, now = (store ? shop.at?.area : shop.at?.object) ?? '', level = (id) => ((map?.levels?.length ?? 0) > 1 ? map.levels.find((l) => l.id === id)?.name ?? '' : '');
   const words = (name, ...more) => [name, ...more].filter(Boolean).join(', ');
@@ -104,7 +105,13 @@ export function placeTool(state, shop) {
   const all = store ? (map?.areas ?? []).map((a) => ({ id: a.id, name: words(a.name, level(a.level)) }))
     : (map?.objects ?? []).filter((o) => sort(o) && sort(o) !== 'door').map((o) => ({ id: o.id, name: words(objectName(o), level(o.level), `at ${col(o.at)}`), first: ['chest', 'crate', 'pile'].includes(o.def) })).sort((a, b) => Number(b.first) - Number(a.first) || a.name.localeCompare(b.name));
   return { now, choices: all.map(({ id, name }) => ({ id, name })), lost: !!now && !all.some((x) => x.id === now), nowhere: store ? 'No place on the map' : 'No place: taken from anywhere',
-    none: all.length ? '' : store ? 'This map has no shop areas. One is drawn in the map editor.' : 'This map has no objects to put it at.' };
+    none: all.length ? '' : store ? 'This map has no shop areas. One is drawn in the map editor.' : 'This map has no objects to put it at.',
+    ...(store && !all.length && map && !map.holding ? { draw: true } : {}) };
+}
+// Opens the map editor at its Shop area tool, by the screen's own two buttons ("Edit map", which also shuts the DM's panel, then the tool).
+export function drawShopArea(doc) {
+  doc.getElementById('dm-edit')?.click();
+  doc.querySelector('#ed-tools [data-tool="shop"]')?.click();
 }
 export const placeAction = (state, shop, id) => button(state, 'Put it there', { type: 'shopEdit', shop: shop.id, set: { at: id ? (shop.kind === 'store' ? { area: id } : { object: id }) : null } });
 // ---------- the shelf (Decision 4, `shopEdit`) ----------
@@ -279,9 +286,10 @@ export function initShopsDM({ mount, act, state, isDM, players, open, mine = nul
   const filter = () => { const t = ed?.f.find ?? ''; for (const li of body.querySelectorAll('[data-row]')) li.hidden = !wanted({ name: li.dataset.name, kind: li.dataset.kind }, { text: t }); };
   function placeForm(s, shop) {
     const t = placeTool(s, shop), at = ed.f.at ?? t.now;
-    if (t.none && !t.now) return `<p class="note">${esc(t.none)}</p>`;
+    const draw = t.draw ? `<div class="row">${btn('draw', 'Open the map editor', { cls: 'sd-go' })}</div>` : '';
+    if (t.none && !t.now) return `<p class="note">${esc(t.none)}</p>${draw}`;
     return `<label class="sd-f"><span>Where it is</span><select data-f="at"><option value="">${esc(t.nowhere)}</option>${t.lost ? `<option value="${esc(t.now)}"${at === t.now ? ' selected' : ''}>A place that is not on this map</option>` : ''}${t.choices.map((c) => `<option value="${esc(c.id)}"${c.id === at ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-      ${t.none ? `<p class="note">${esc(t.none)}</p>` : ''}${at !== t.now ? `<div class="row">${btn('place', at ? 'Put it there' : 'Take it off the map', { cls: 'sd-go' })}</div>` : ''}${bad('place')}`;
+      ${t.none ? `<p class="note">${esc(t.none)}</p>` : ''}${draw}${at !== t.now ? `<div class="row">${btn('place', at ? 'Put it there' : 'Take it off the map', { cls: 'sd-go' })}</div>` : ''}${bad('place')}`;
   }
   const market = (m) => `<li class="sd-market"><p class="sd-head"><b>${esc(m.name)}</b> <small>version ${esc(m.version)}, ${esc(m.holds)}</small></p>
       ${[['stores', 'Open a store'], ['loot', 'Open a loot package']].map(([k, w]) => (m[k].length ? `<p class="sd-of">${w}</p><div class="row">${m[k].map((t) => btn('open', t.name, { more: ` data-act="${esc(JSON.stringify(t.action))}"` })).join('')}</div>` : '')).join('')}
@@ -351,6 +359,7 @@ export function initShopsDM({ mount, act, state, isDM, players, open, mine = nul
     if (!k.startsWith('reveal')) sureAll = null;       // a tap on anything else drops the question
     if (k === 'look') return open(id);
     if (k === 'import') { file.click(); return; }
+    if (k === 'draw') return drawShopArea(document);
     if (k === 'mine') { kept = kept ? null : mine.docs(); sent = Date.now(); answered = true; draw(true); if (kept) body.querySelector('#sd-mine').scrollIntoView({ block: 'nearest' }); return; }
     if (k === 'bring') { const d = kept?.find((x) => x.id === id); if (d) take(readMarket(state(), JSON.stringify(d)), d.name, d.id); return; }
     if (k === 'open') {
