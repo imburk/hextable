@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { previewShapes, drawPreview, aboutMap, firstSeed, nextSeed, KINDS, SIZES, GRIDS } = await import(pathToFileURL(join(tmp, 'mapmaker.js')));
+const { previewShapes, drawPreview, aboutMap, firstSeed, nextSeed, makeMap, KINDS, SIZES, GRIDS } = await import(pathToFileURL(join(tmp, 'mapmaker.js')));
 const { generateMap, MAP_KINDS, MAP_SIZES } = await import(pathToFileURL(join(tmp, 'shared/mapgen.js')));
 
 test('the choices are the generator’s own', () => {
@@ -45,4 +45,11 @@ test('the picture is painted with a canvas context, and the words count the room
 test('"Another" takes the next seed', () => {
   assert.equal(firstSeed(() => 0), 1);
   assert.equal(nextSeed(41), 42);
+});
+
+test('a seed no map can be made from is passed over for the next one', () => {
+  let seed = 1;
+  const made = makeMap({ kind: 'cave' }, () => seed, () => { seed++; }, (o) => { if (o.seed < 4) throw new Error('No map could be made from that seed.'); return o; });
+  assert.deepEqual(made, { kind: 'cave', seed: 4 });
+  assert.throws(() => makeMap({}, () => 1, () => {}, () => { throw new Error('never'); }), /never/);
 });

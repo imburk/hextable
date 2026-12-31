@@ -9,6 +9,11 @@ export const GRIDS = [['square', 'Squares'], ['hex', 'Hexes']];
 
 export const firstSeed = (chance = Math.random) => 1 + Math.floor(chance() * 1e9);
 export const nextSeed = (seed) => (seed + 1) | 0;
+// A seed the generator can make nothing of (it says so by throwing; none is known) is passed over for the next, so the screen always has a map to show.
+export function makeMap(choice, seed, pass, make = generateMap) {
+  for (let i = 0; i < 9; i++) { try { return make({ ...choice, seed: seed() }); } catch { pass(); } }
+  return make({ ...choice, seed: seed() });
+}
 export const aboutMap = (map) => {
   const n = map.regions.filter((r) => /^Room \d+$/.test(r.name)).length, doors = map.objects.filter((o) => o.edge !== undefined).length;
   const cave = !map.walls.length;
@@ -83,7 +88,7 @@ export function openMapMaker({ grid = 'hex', actions }) {
   };
   const make = () => {
     calm();
-    map = generateMap({ kind: chosen('kind'), size: chosen('size'), grid: chosen('grid'), seed });
+    map = makeMap({ kind: chosen('kind'), size: chosen('size'), grid: chosen('grid') }, () => seed, () => { seed = nextSeed(seed); });
     $('mm-about').textContent = aboutMap(map);
     $('mm-preview').setAttribute('aria-label', `The map from above: ${aboutMap(map)}`);
     paint();
