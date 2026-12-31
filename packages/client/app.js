@@ -126,7 +126,8 @@ import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui
 import { objectDef } from './shared/walls.js';
 import { refreshReport } from './refresh.js';
 import { classTitle } from './buildsheet.js';
-import { initTableControls, loadStock, gridWords, aimedWords, settingChangeWords, regionAbove, WAITS_WORDS, TAKEAWAY_NAMES, ownMapKept } from './tablecontrols.js';
+import { initTableControls, loadStock, gridWords, aimedWords, settingChangeWords, regionAbove, WAITS_WORDS, TAKEAWAY_NAMES, ownMapKept, mapLoadAsk } from './tablecontrols.js';
+import { initMapMaker } from './mapmaker.js';
 import { initReviewChar, offerLine } from './reviewchar.js';
 import { initSendOff } from './sendoff.js';
 import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames, makeFile } from './mycharacters.js';
@@ -5125,6 +5126,7 @@ const newMapFrom = (btn, map) => (hasSoloGame(WORKSHOP_KEY) ? twoTap(btn, 'Tap a
 ED.onDone = () => (T?.saveKey === WORKSHOP_KEY ? leaveWorkshop() : ED.stop());
 $('workshop-back').onclick = leaveWorkshop;
 $('start-map').onclick = () => mapStep($('start-map-step').hidden);
+initMapMaker({ state: () => S, isDM, act: (a) => act(a), busy: () => skipping(), toast: (m, i) => toast(m, i), editor: ED, ask: mapLoadAsk, startGrid: () => TC.valleyGrid(), replaces: () => hasSoloGame(WORKSHOP_KEY), workshop });       // #2384
 $('map-back').onclick = () => { mapStep(false); $('start-map').focus(); };
 $('start-map-step').onkeydown = (ev) => { if (ev.key === 'Escape') $('map-back').click(); };
 $('map-continue').onclick = () => workshop();

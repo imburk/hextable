@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="./handouts.css">
 <link rel="stylesheet" href="./packmanager.css">
 <link rel="stylesheet" href="./scenes.css">
+<link rel="stylesheet" href="./mapmaker.css">
 <link rel="stylesheet" href="./newversion.css">
 <link rel="stylesheet" href="./reactionprompt.css">
 <link rel="stylesheet" href="./dicein.css">
@@ -291,7 +292,7 @@
   <section id="dm-qe"></section>
   </div>
   <div class="sec-screen" id="dm-sec-map" data-sec="map" data-title="Map, sight and light" hidden>
-  <section><h3>Map</h3><p class="note" id="dm-map-grid"></p><div class="row"><button type="button" id="dm-edit">Edit map</button></div>
+  <section><h3>Map</h3><p class="note" id="dm-map-grid"></p><div class="row"><button type="button" id="dm-edit">Edit map</button><button type="button" id="dm-make">Make one for me</button></div>
     <label class="assign">Start on a stock map <select id="dm-stock"></select></label>
     <p class="note" id="dm-stock-text"></p>
     <div class="row"><button type="button" id="dm-stock-go">Start on this map</button></div>
@@ -614,6 +615,7 @@
           <button type="button" id="map-continue" hidden>Continue the map you were making</button>
           <button type="button" id="map-new-square">New map on squares</button>
           <button type="button" id="map-new-hex">New map on hexes</button>
+          <button type="button" id="map-make">Make one for me</button>
           <button type="button" id="map-open">Open a map file</button><input type="file" id="map-file" accept=".json,application/json" hidden>
           <label for="map-stock">Start from a stock map</label>
           <div class="row"><select id="map-stock"></select><button type="button" id="map-stock-go">Start</button></div>
