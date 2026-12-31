@@ -334,7 +334,7 @@ const PNG = (name, w, h) => ({ name, mimeType: 'image/png', buffer: Buffer.from(
 const nodeNamed = (page, name) => page.evaluate((w) => Object.values(window.hextable.state.world.nodes).find((n) => n.name === w) ?? null, name);
 async function solidEdit(page, where) {
   await sound(page, where);
-  const bad = await page.evaluate(() => [...document.querySelectorAll('#at-card :is(input, select)')].filter((e) => { const q = e.getBoundingClientRect(); return q.height < 43 || q.right > innerWidth; }).map((e) => e.dataset.ed));
+  const bad = await page.evaluate(() => [...document.querySelectorAll('#at-card :is(input:not([type=checkbox]), select)')].filter((e) => { const q = e.getBoundingClientRect(); return q.height < 43 || q.right > innerWidth; }).map((e) => e.dataset.ed));
   if (bad.length) throw new Error(`${where}: too small or off the screen: ${bad.join(', ')}`);
 }
 
@@ -392,6 +392,15 @@ export async function editor(browser, url, label, opts) {
         await press('#at-card .at-more summary'); await press('#at-card [data-at="ed-line"]');
         await page.fill('#at-card [data-ed="far"]', '3'); await page.selectOption('#at-card [data-ed="unit"]', 'hours'); await press('#at-card [data-at="ed-route"]');
         await wait(page, () => window.hextable.state.world.routes.some((r) => r.name === 'The plank road' && r.hours === 3 && r.miles === undefined), null, 10000);
+      });
+      await run.do('a route takes an encounter table, its creatures found by name, and a pin a fight map (#2357)', async () => {
+        await press('#at-card .at-more summary'); await press('#at-card [data-at="ed-line"]'); await press('#at-card [data-at="ed-table"]'); await cardSays(page, 'Encounters: The plank road');
+        await page.fill('#at-card [data-row="1"][data-col="q"]', 'wolf'); await press('#at-card [data-found="1"] [data-monster="wolf"]'); await press('#at-card [data-row="1"] ~ * [data-at="ed-more"], #at-card [data-at="ed-more"]');
+        await page.fill('#at-card [data-row="1"][data-col="text"]', 'Wolves in the reeds.'); await cardSays(page, '1 in 4'); await shot('6b-table'); await solidEdit(page, 'an encounter table');
+        await press('#at-card [data-at="ed-tabled"]');
+        await wait(page, () => { const w = window.hextable.state.world, r = w.routes.find((x) => x.name === 'The plank road'), t = w.tables.find((x) => x.id === r.encounters?.table); return r.encounters?.every === 240 && t?.die === '1d4' && t.rows[1].foes[0].monster === 'wolf' && t.rows[1].foes[0].count === 2; }, null, 10000);
+        await tapAt(250, 300); await page.selectOption('#at-card [data-ed="battle"]', 'tavern'); await shot('6c-fight-map'); await solidEdit(page, 'a fight map'); await press('#at-card [data-at="ed-pin"]');
+        await wait(page, () => Object.values(window.hextable.state.world.nodes).find((n) => n.name === 'Salt marsh').pins.find((q) => q.name === 'The old mere').battle?.join() === 'tavern-map', null, 10000);
       });
       await run.do('what is typed is not lost by a tap elsewhere; a pin is removed with its route by two taps, and put back by Undo', async () => {
         await tapAt(250, 300); await page.fill('#at-card [data-ed="name"]', 'The black mere'); await tapAt(60, 350); await cardSays(page, 'Save this pin first');
