@@ -115,7 +115,7 @@ function attempt(d, kind, size, grid, name) {
   for (const [n, l] of links.entries()) {
     const A = rooms[l.a], B = rooms[l.b];
     const path = cave ? cavePassage(d, G, A, B) : builtPassage(d, G, A, B, places[l.a].y === places[l.b].y);
-    const i = lay({ id: `p${n + 1}`, name: `${l.loop ? 'Other passage' : 'Passage'} to Room ${l.b + 1}`, cells: [] }, path);
+    const i = lay({ id: `p${n + 1}`, name: `${l.loop ? 'Side passage' : 'Passage'} to Room ${l.b + 1}`, cells: [] }, path);
     if (!parts[i].cells.length) return null;
     for (const h of path) walked.add(col(h));
     if (cave) continue;
@@ -201,6 +201,23 @@ function attempt(d, kind, size, grid, name) {
         next.push(n);
       }
       edge = next;
+    }
+    // Solid rock, not a chasm, where the two rings leave a hole inside the cave: what the outside can't reach is filled.
+    const all = [...owner.keys()].map(parse), lo = (k) => Math.min(...all.map((h) => h[k])) - 1, hi = (k) => Math.max(...all.map((h) => h[k])) + 1;
+    const q0 = lo('q'), q1 = hi('q'), r0 = lo('r'), r1 = hi('r'), out = new Set([col({ q: q0, r: r0 })]), todo = [{ q: q0, r: r0 }];
+    while (todo.length) {
+      for (const n of sides(G, todo.pop())) if (n.q >= q0 && n.q <= q1 && n.r >= r0 && n.r <= r1 && !owner.has(col(n)) && !out.has(col(n))) { out.add(col(n)); todo.push(n); }
+    }
+    for (let filled = true; filled;) {
+      filled = false;
+      for (const h of [...owner.keys()].map(parse)) for (const n of sides(G, h)) {
+        const k = col(n);
+        if (owner.has(k) || out.has(k)) continue;
+        owner.set(k, owner.get(col(h)));
+        tiles[k] = { t: 'rock' };
+        parts[owner.get(k)].cells.push(n);
+        filled = true;
+      }
     }
   }
 
