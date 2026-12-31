@@ -33,6 +33,7 @@ by the engine. Must work on PC, phone and tablet.
   `walls.js` works out what walls and doors block.
   `tablerules.js` is the one read of a table rule the content declares, and
   `carrying.js` what a hero carries against its size and Strength (Encumbrance).
+  `materials.js` is the table rule for spell materials: what a hero needs to cast, and what is used up.
   The rest of `packages/rules/src`, one line each: `ai.js` (monster brain),
   `derive.js` (a character built from class and level), `forms.js` (Wild Shape
   and other forms), `gearnames.js` (the count written in a `gear` name, and which gear, weapon or armour of the pack it names; pure, imports nothing), `grid.js` (the geometry of hexes or squares behind one

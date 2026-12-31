@@ -45,7 +45,7 @@ export const spells1 = [
   {
     id: "bless", name: "Bless", source: "SRD 5.2.1",
     level: 1, school: "enchantment", classes: ["cleric", "paladin"],
-    time: "action", range: 30, components: ["v", "s", "m"], costly: true, material: { item: "Holy Symbol", gp: 5 },
+    time: "action", range: 30, components: ["v", "s", "m"], costly: true, material: { item: "Holy Symbol", gp: 5, also: ["Amulet", "Emblem", "Reliquary"] },
     duration: "1 minute", concentration: true, ritual: false,
     target: {"creature": {"count": 3}},
     effects: [{"modifier": {"on": "attack.roll", "op": "add", "value": "1d4"}}, {"modifier": {"on": "save", "op": "add", "value": "1d4"}}],

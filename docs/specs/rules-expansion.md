@@ -4638,3 +4638,28 @@ Data for R12's `spell-materials: track`; no engine code reads it yet. Test: `pac
   Magic Jar (a gem, a crystal or a reliquary), Forbiddance (used up only by the last of 30 days of casting, so it has no `consumed`).
 - **For `track`:** `item` is the SRD's own words, so "Diamond Dust" and "Powdered Diamond" are two names for one thing, and Clairvoyance's and Scrying's
   "Focus" is not a spellcasting focus.
+
+#### Build notes: spell materials, the rule (R12, second part; #2380)
+
+1. **The rule** is `spell-materials` in `table-rules.js` (point `spell.materials`): `ignore` (default), `focus-or-pouch`, `track`. Decision 8 above calls
+   `focus-or-pouch` the default; the issue settles `ignore`, so no saved game changes. `materials.js` alone judges it, for a `pc` with a sheet or gear;
+   never a monster, a cast from an item, or a cast through a feature that needs no Material component. Under `ignore` nothing differs.
+2. **What the client reads:** `materialsFor(s, e, spell, { subtle, item, via })` → `{ ok, why, needs: [{ item, gp, count, consumed, have }], by }`
+   (`spell`: the `SPELLS` entry or its id; `have` null where the rule leaves a component to the DM; `by` 'focus', 'pouch' or null). It reads only what a
+   hero's own player is sent.
+3. **Free or priced, not both.** A component with no price that is not used up (`costly` absent) needs a pouch or a focus. A costly one is asked for by
+   its `material` alone: no pouch or focus is needed beside it. A homebrew `costly` spell with no `material` is the DM's.
+4. **Roads.** The `cast` action (rituals, Quickened, long casts) refuses before anything is spent; `slotsFor` offers no Reaction or hit spell that cannot
+   be paid for, with nothing told, as with no slot; a feature's free hit cast is filtered the same way; the casting AI does not try one. Materials are
+   taken after the counter window, so a countered cast keeps them with its slot (also a ritual or a free cast that is countered).
+5. **Events.** One `gear` (`why: 'spell'`, `item` naming what was taken, a stuff by the value taken); coins: a `coins` event (`why: 'spell'`), paid by
+   `market.js` `pay`, so a larger coin may be broken and changed. A lineage records it as `used`. The DM alone gets a partial `manual`: what was taken
+   and not to take it again (entries' own text still says the DM does), the data's `note`, or under `focus-or-pouch` what is left to judge.
+6. **Data.** `material` gains `also`, `says`, `count`, `together`, `stuff`, `coin`, `weapon`, and `item` may be a list. Gentle Repose is now 1 CP with
+   `count: 2`. Bless's Holy Symbol may be written as an Amulet, Emblem or Reliquary (the SRD's table of them). Classes say `casting.focus`; the Musical
+   Instruments say `focus: "instrument"`. A rod, staff or wand among the magic items is an Arcane Focus (SRD "Magic Items"), by its `category`.
+7. **Several classes:** the classes that prepared the spell, else those whose list has it, narrowed to the ability it is cast with; else any. A class with
+   no focus (a Fighter with Magic Initiate) needs a pouch.
+8. **A name with no price pays nothing**, the ready-made heroes' "Holy Symbol" too: Bless under `track` needs "Holy Symbol (5 GP)".
+9. **Not built:** a free hand (DEBT T542); shops writing prices (DEBT T543); the Warlock's Book of Shadows and pact weapon as a focus (neither is a thing
+   in gear); a focus that is also a weapon and lies dropped still counts by its name in gear; the material of a spell stored in a Glyph.
