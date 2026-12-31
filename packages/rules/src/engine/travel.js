@@ -28,11 +28,11 @@ import { makeEntity } from './sheets.js';
 import { dawn } from './rests.js';
 import { deathSavesOver } from './rolls.js';
 import { endEncounter, endHold, startEncounter } from './resolve.js';
-import { carryEdits, sameMap } from './atlasedit.js';
+import { carryEdits, JOURNEY_WHERE, sameMap } from './atlasedit.js';
 import { cameTo, carryKnowing, creatureAnywhere, forgetKnowing, pruneKnowing } from './knowing.js';
 
 // The DM's refusal while a journey is under way says where it is ended (#2367).
-export const JOURNEY_ON = 'The party is on a journey: end it first (open the atlas, then "End the journey").';
+export const JOURNEY_ON = `The party is on a journey: end it first ${JOURNEY_WHERE}.`;
 // The place in play and every parked one, each as a state `ownerOf` can read (#2367): a hero left in another place is still their player's.
 export const partyPlaces = (s) => [s, ...Object.entries(s.parked ?? {}).filter(([id]) => id !== s.place).map(([, r]) => ({ entities: r?.entities ?? {} }))];
 const dmOnly = (ctx, what) => ctx.role === 'dm' || fail(`Only the DM can ${what}.`);
@@ -322,7 +322,7 @@ function answerStale(s, id, rec, answer, plan, ev) {
 // `wayside`: off the road to a fight on the way, or back from it (journeys.js): the journey is still under way. `drop`: the place they leave is a site made for a fight, thrown away with whatever is left there, unless someone of the party stays.
 export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = false, road = false, wayside = false, drop = false, named = null, at = null, leaving = false, ctx = null }) {
   leaving || noFight(s);
-  !s.journey || wayside || leaving || fail('The party is on a journey: end it first.');
+  !s.journey || wayside || leaving || fail(JOURNEY_ON);
   const node = road ? nodeOf(s, to) : nodeNamed(s, to), name = placeName(s, to), from = s.place ?? null;
   to !== from || fail(`The table is already at ${name}.`);
   const going = movers(s.entities, ids);
@@ -450,7 +450,7 @@ export function placeIn(s, a, ctx, ev, opts = {}) {
   !(pin !== null && node.kind !== 'nav') || fail(`${name} is not a navigation map: it has no pins.`);
   pin === null || (node.pins ?? []).some((p) => p.id === pin) || fail(`${name} has no pin "${pin}".`);
   const inPlay = to === s.place;
-  !s.journey || (fromKey === null) === inPlay || fail('The party is on a journey: end it first.');
+  !s.journey || (fromKey === null) === inPlay || fail(JOURNEY_ON);
   const rec = inPlay ? null : parkedOf(s, to);
   // `opts.map`: the pack's map of a place nobody has visited, lent by a portal's crossing (engine/crossing.js, from `ctx.nodeMap`); a `place` action never carries one.
   const fresh = battle && !inPlay && !rec && opts.map !== undefined ? moduleMap(to, node, readMap(opts.map)) : null;
@@ -568,7 +568,7 @@ function worldIndex(s, a, ctx, ev) {
     next.routes = next.routes.filter((r) => fresh.has(r.id) || sound(r));
     loose = before - next.routes.length;
     next.routes.length <= WORLD_LIMITS.routes || fail(`With this module's routes, the world would have ${next.routes.length} routes; a world has at most ${WORLD_LIMITS.routes}.`);
-    !s.journey || s.journey.route === undefined || next.routes.some((r) => r.id === s.journey.route) || fail('The party is on a journey along a route this would take away: end it first.');
+    !s.journey || s.journey.route === undefined || next.routes.some((r) => r.id === s.journey.route) || fail(`The party is on a journey along a route this would take away: end it first ${JOURNEY_WHERE}.`);
   }
   // A module's places come after those already here, whose order is as it was.
   if (joins) next.nodes = Object.fromEntries([...Object.keys(oldNodes).filter((id) => own(next.nodes, id)), ...Object.keys(next.nodes).filter((id) => !own(oldNodes, id))].map((id) => [id, next.nodes[id]]));
@@ -913,7 +913,7 @@ export const handlers = {
   jump(s, a, ctx, ev) {
     mayMove(s, ctx);
     noFight(s);
-    !s.journey || fail('The party is on a journey: end it first.');
+    !s.journey || fail(JOURNEY_ON);
     const id = s.place, here = nodeOf(s, id) || fail('The table is not at a place of the world.');
     here.kind === 'nav' || fail(`${placeName(s, id)} is not a navigation map: there are no pins to go between.`);
     const dm = ctx.role === 'dm', pins = here.pins ?? [];

@@ -1,6 +1,7 @@
 // Travel W5b (docs/specs/travel.md, Decision 13; #2152): the atlas editor's engine side, `atlasEdit` (pins, routes, a navigation map from an uploaded picture, its scale), its limits and marks, what becomes of
 // the DM's drawing when a world is loaded again, and the world file written from the pack and the index together.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
@@ -364,4 +365,15 @@ test("a made place renamed after the save: the table still takes its own file, a
   did(s, { op: "node", do: "change", node: "the-mill", name: "The old mill" });
   ok(apply(s, { type: "worldIndex", index }, DM));
   assert.deepEqual([s.world.nodes["the-mill"].name, s.world.nodes["the-mill"].added, json(s.parked["the-mill"])], ["The mill", undefined, kept]);
+});
+
+test("every refusal for a journey under way says where it is ended (#2389)", () => {
+  const { s } = table();
+  did(s, SQUARE); did(s, { op: "pin", do: "add", node: "port", at: [1100, 1800], name: "The quay" });
+  const way = did(s, { op: "route", do: "add", from: { node: "port", pin: "p-tavern" }, to: { node: "port", pin: "the-quay" }, mode: "foot" }).route;
+  ok(apply(s, { type: "journey", route: way }, DM));
+  const where = /end it first \(open the atlas, then "End the journey"\)\.$/;
+  refused(s, { op: "route", do: "remove", route: way }, where);
+  for (const a of [{ type: "jump", pin: "the-square" }, { type: "goTo", node: "keep" }, { type: "place", who: ["rogue"], node: "keep" }, { type: "loadMap", node: "port" }]) assert.match(apply(s, a, DM).error, where, a.type);
+  for (const file of ["travel.js", "atlasedit.js"]) assert.doesNotMatch(readFileSync(new URL(`../src/engine/${file}`, import.meta.url), "utf8"), /end it first[.'`]/, file);
 });

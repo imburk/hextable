@@ -80,10 +80,12 @@ function idFor(s, name, what) {
 }
 
 // ---------- routes and their ends ----------
+// Where the DM ends a journey, said by every refusal that waits on one (#2367, #2389). Here, since travel.js imports this module and not the other way.
+export const JOURNEY_WHERE = '(open the atlas, then "End the journey")';
 const ends = (r) => (typeof r.node === 'string' ? [{ node: r.node, pin: r.from }, { node: r.node, pin: r.to }] : [r.from, r.to, r.back].filter((e) => e !== undefined).map((e) => (typeof e === 'string' ? { node: e } : e)));
 const routesAt = (w, node, pin) => routesOf(w).filter((r) => isRec(r) && ends(r).some((e) => e?.node === node && (pin === undefined || e.pin === pin)));
 function notTravelled(s, routes) {
-  !s.journey || !routes.some((r) => r.id === s.journey.route) || fail('The party is on a journey by that route: end it first.');
+  !s.journey || !routes.some((r) => r.id === s.journey.route) || fail(`The party is on a journey by that route: end it first ${JOURNEY_WHERE}.`);
 }
 // A scale's distance as the atlas says it (client/atlas.js `about`, #2181): one typed to a tenth stays; 19.1644 is 19, 1.9164 is 1.9. The number kept is not changed.
 const about = (n) => (Number.isInteger(n * 10) ? n : n >= 10 ? Math.round(n) : Number(n.toPrecision(2)));
@@ -174,7 +176,7 @@ function removeMade(s, n) {
   const there = Object.values(parkedOf(s, n.id)?.entities ?? {}).map((e) => e.name);
   there.length === 0 || fail(`${there.join(', ')} ${there.length === 1 ? 'is' : 'are'} at ${name}. Bring ${there.length === 1 ? 'that one' : 'them'} away, or remove ${there.length === 1 ? 'it' : 'them'}, first.`);
   kids.length === 0 || fail(`${kids.map((x) => placeName(s, x.id)).join(', ')} ${kids.length === 1 ? 'is' : 'are'} under ${name}: it can't be removed.`);
-  [s.journey?.from?.node, s.journey?.to?.node].every((x) => x !== n.id) || fail(`The party is on a journey to or from ${name}: end it first.`);
+  [s.journey?.from?.node, s.journey?.to?.node].every((x) => x !== n.id) || fail(`The party is on a journey to or from ${name}: end it first ${JOURNEY_WHERE}.`);
   notTravelled(s, gone);
   [s, ...Object.values(s.parked ?? {})].every((x) => (x.effects ?? []).every((fx) => fx.portal?.node !== n.id)) || fail(`A portal that is open leads to ${name}.`);
   const and = unlink(s, n.id, gone);
