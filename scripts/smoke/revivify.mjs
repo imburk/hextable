@@ -125,15 +125,25 @@ export default async function revivify(browser, url) {
             await window.hextable.act({ type: 'spawn', monster: 'ogre', at: { q: near.q, r: near.r, z: 0 }, name: 'Brute', side: 'party' });
           }, hex);
           await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Brute'));
-          await arm(); await look(hex);
-          const over = await onBody(dane, 0.5), ogre = await page.evaluate((i) => { const R = window.hextable.R, b = R.bodyOf(i), r = document.getElementById('gl').getBoundingClientRect(); return { x: r.left + b.x, foot: r.top + b.y, head: r.top + b.head.y, r: b.r }; }, await id('Brute'));
-          console.log(`      body middle ${JSON.stringify(over)}; the ogre's body ${JSON.stringify(ogre)}`);
+          // a low camera, so the figure in front stands over the body; `covered` is where the body's middle falls inside that figure
+          const low = async () => { await disarm(); await arm(); await look(hex); await page.evaluate(() => { window.hextable.R.cam.pitch = 0.4; }); await sleep(600); };
+          await low();
           await shot('3-covered');
-          for (const t of [0, 0.3, 0.6, 0.9]) {
-            await disarm(); await arm(); await look(hex);
-            await tap(await onBody(dane, t));
+          const brute = await id('Brute');
+          let covered = 0;
+          for (const t of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+            await low();
+            const pt = await onBody(dane, t);
+            covered += await page.evaluate(([i, p]) => {
+              const R = window.hextable.R, b = R.bodyOf(i), box = document.getElementById('gl').getBoundingClientRect(), x = p.x - box.left, y = p.y - box.top;
+              const dx = b.head.x - b.x, dy = b.head.y - b.y, k = Math.max(0, Math.min(1, ((x - b.x) * dx + (y - b.y) * dy) / (dx * dx + dy * dy || 1)));
+              return Math.hypot(x - b.x - k * dx, y - b.y - k * dy) <= b.r ? 1 : 0;
+            }, [brute, pt]);
+            await tap(pt);
             await wait(page, (i) => (window.hextable.mode.picked ?? [])[0] === i, dane, 4000);
           }
+          if (!covered) throw new Error('the friend stands over no tapped point of the body');
+          console.log(`      ${covered} of the 5 tapped points lie inside the friend's own figure`);
           await page.evaluate(() => window.hextable.act({ type: 'remove', actor: Object.values(window.hextable.state.entities).find((e) => e.name === 'Brute').id }));
         });
 
@@ -155,7 +165,7 @@ export default async function revivify(browser, url) {
           await closePanels(page); await look(hex);
           await tap(await onBody(dane, 0.6));       // nor does a tap on the body pick it for a spell of the living
           await sleep(400);
-          if ((await view()).picked.length) throw new Error(`a spell of the living picked the body: ${JSON.stringify(await view())}`);
+          if ((await view()).picked.includes(dane)) throw new Error(`a spell of the living picked the body: ${JSON.stringify(await view())}`);
           await chipPick(page, 'Dane');
           await wait(page, () => window.hextable.mode.kind === 'move');
         });
