@@ -9,6 +9,7 @@ import { bandOf, disperse, entered, FISSURES, fissureBand, gasReaches, holds, LI
 import { globesOf, inGlobe, rangedBarred, silentAt, windGauges } from '../terrain.js';
 import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, surfaces, under, unseenAt, unseenCreature } from '../space.js';
 import { canSee, hiddenFrom, inSight, lightAt } from '../sight.js';
+import { materialsFor, spendMaterials } from '../materials.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up, wallWords } from './shared.js';
@@ -2032,6 +2033,9 @@ function castSpell(s, a, ctx, ev, item) {
       (Number.isInteger(slot) && slot >= sp.level && slot <= 9) || fail(`${sp.name} needs a spell slot of level ${sp.level} or higher.`);
       e.slots[slot] > 0 || fail(`${e.name} has no level ${slot} spell slots left.`);
     }
+    // The table rule for spell materials (materials.js): refused here with the rest, and what is used up is taken below, where the cast is not countered.
+    const matOpts = { item, via, subtle: mm.has.subtle };
+    { const m = materialsFor(s, e, sp, matOpts); m.ok || fail(m.why); }
     const aimed = !open && !object && (sp.aim === 'area' || sp.aim === 'creature');      // an open cast harms nobody: it starts no fight; nor does one aimed at a map object (Disintegrate)
     // E23 as amended by #585: under the table rule `strikeFirst` ('casts' or 'all'; resolve.js strikesFirst) and no
     // fight, a harmful cast lands and then the fight starts (landThenFight, below). Otherwise (the SRD's way, and a new table's) a harmful
@@ -2134,7 +2138,9 @@ function castSpell(s, a, ctx, ev, item) {
     // Repelling Blast: a hit with the spell's attack pushes a Large or smaller target so many feet away.
     if (repel) walkSteps(steps, (x) => { if ('attack' in x || 'weaponAttack' in x) (x.onHit ??= []).push({ move: repel, dir: 'away', largest: 'large' }); });
     if (mm.has.transmuted) walkSteps(steps, (st) => { if ('damage' in st && TRANSMUTE.includes(st.type)) st.type = a.transmute; });
+    // A countered cast never gets here: it keeps its slot, and its materials with it.
     ev.push({ type: 'cast', actor: e.id, spell: a.spell, name: sp.name, hexes: point ? [{ q: point.q, r: point.r }] : hexes, targets: targets.map((t) => t.id), ...(object ? { object: object.id } : {}), ...(wall ? { wall: { level: wall.level, x: wall.x, y: wall.y } } : {}), ...(slot > sp.level ? { slot } : {}), ...(ritual ? { ritual: true } : {}), ...(pick && !glyph && !far ? { choice: a.choice } : {}), ...(via ? { via: via.name } : {}), ...(item ? { item: item.name } : {}) });
+    const took = spendMaterials(s, e, sp, matOpts, ev);
     if (summoning && UNSENT.has(summoning)) unsentAt.push(UNSENT.get(summoning));
     for (const text of unsentAt) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text });
     if (laidOff) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: `${sp.name}: under part of it a level the party has not made out is nearer the height it was aimed at than the ground the party has. The engine laid it on the ground the party has made out, as with no such level, so that the players learn nothing; the DM settles the height it stands at and who it catches there.` });
@@ -2238,7 +2244,7 @@ function castSpell(s, a, ctx, ev, item) {
     if (plan && fx) raiseWall(s, e, sp, fx, plan, ev);
     if (portal && fx) layPortal(s, e, portal, fx, st.dc);
     if (lamps && fx) hangLamps(s, fx, sp, lamps);
-    if (glyph && fx) inscribe(s, e, sp, glyph, fx, { slot: Math.max(slot, sp.level), dc: st.dc, type: a.choice }, ev);
+    if (glyph && fx) inscribe(s, e, sp, glyph, fx, { slot: Math.max(slot, sp.level), dc: st.dc, type: a.choice, took }, ev);
     const before = ev.length;
     const shared = sp.aim === 'area' || (hit.length > 1 && !sp.repeat) ? sharedRolls(s, steps, !!evo.overchannel, sp.aim !== 'area') : null;
     if (evo.overchannel) ev.push({ type: 'note', id: e.id, text: `${evo.overchannel.name}: ${sp.name} deals its maximum damage` });
@@ -2255,7 +2261,7 @@ function castSpell(s, a, ctx, ev, item) {
       src: { name: sp.name, ...(object ? { object: object.id } : {}), ...(point ? { at: point } : {}), ...(wall ? { wall } : {}), dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, ...(fx ? { fx: fx.id } : {}),
         ...(mm.has.careful ? { careful: [...a.careful] } : {}), ...(mm.has.heightened ? { heightened: a.heightened } : {}), ...(areaOrigin ? { origin: areaOrigin } : {}), ...(sp.aim === 'area' && sp.area && hexes ? { area: { shape: sp.area.shape, size: sp.area.size, ...(sp.area.height !== undefined ? { height: sp.area.height } : {}), ...(sp.area.placed ? { placed: true } : {}) } } : {}), ...(except ? { except } : {}), ...(blocked.length ? { blocked } : {}), ...(tpTo ? { to: tpTo } : {}), ...(carried.length ? { bring: carried } : {}), ...(far?.row ? { far: { ...far, by: e.id, name: sp.name } } : {}),
         ...(evo.overchannel ? { max: true } : {}), ...(evo.empower && !evo.empower.done ? { empower: evo.empower } : {}),
-        spell: sp.id, slot: Math.max(slot, sp.level), ...(sides ? { sides } : {}), ...(wardDone ? { wardDone: true } : {}), ...(weapon ? { weapon } : {}), ...(sp.def.again?.unsaved === true && fx ? { unsaved: true } : {}), ...(via?.freeCast.sureSave ? { sure: [e.id] } : {}), ...(via?.freeCast.maxTemp ? { maxTemp: true } : {}),
+        spell: sp.id, slot: Math.max(slot, sp.level), ...(sides ? { sides } : {}), ...(wardDone ? { wardDone: true } : {}), ...(weapon ? { weapon } : {}), ...(sp.def.again?.unsaved === true && fx ? { unsaved: true } : {}), ...(via?.freeCast.sureSave ? { sure: [e.id] } : {}), ...(via?.freeCast.maxTemp ? { maxTemp: true } : {}), ...(took ? { took: true } : {}),
         ...(summoning ? { summon: { ...summoning, slot: Math.max(slot, sp.level), caster: summonCaster(s, e, sp.id) } } : {}), ...(toucher ? { via: toucher.id } : {}) },
       // Damage from one effect that several creatures save against at once is rolled once (SRD
       // "Damage against Multiple Targets"); rays, darts and beams each roll their own.

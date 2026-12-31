@@ -1616,7 +1616,7 @@ Settled when the twelve classes were entered (`content/srd52/classes/`, one file
 - **Amendment (review fixes, #169).** Found by the independent review (#166) and fixed each with a test
   (`test/class-review.test.js`):
   - A spell may say `costly: true`: its Material component has a cost given in the spell or is consumed
-    by it (57 SRD spells, each compared with the SRD's Components line). Subtle Spell leaves such a
+    by it (58 SRD spells, each compared with the SRD's Components line; #2379 set it right for three, below). Subtle Spell leaves such a
     component, so the spell can still be seen being cast and Counterspelled.
   - Careful Spell protects other creatures, never the caster. Malformed `metamagic` is a refusal. A
     feature that casts (`freeCast`, Divine Intervention) is refused through `feature` and keeps its use.
@@ -4614,3 +4614,60 @@ SRD 5.2.1: the spell may be cast on an object that isn't being worn or carried; 
 - **`terrain.onObject: true`:** `cast` may name `object` (no point). Judged by `aimObject`, before anything is spent; a held thing, a glyph and a portal are refused. The sphere is laid out round the object's space (a thing of several spaces is judged from the one it is at), and `fx.terrain` keeps `object`, `map` and `emanates`, so world.js `litFollow` lays it out again where the object goes and ends the spell with the object.
 - **Client:** with a loose object in reach the sheet asks where (`lightaim.js` `spotObjects`).
 - **The DM's:** covering the object (there is no cover on a map object). Darkness's ending of lower-level light spells is still the DM's, and so is a Darkness carried into a Daylight after the cast.
+
+#### Build notes: Encumbrance (R12, first part; #2378)
+
+1. **Declaration.** A declared table rule is data in `content/srd52/table-rules.js`: `{ id, name, text, point, choices, default, source, checked }`, `point` one of `schema.js` `RULE_POINTS` (`carry`, `spell.materials`; the second is declared by a later issue), one rule a point. It is a key of `s.settings` set by the `setting` action (`SETTINGS` and `SETTING_TEXT` take ids, choices and words from the content, the default first), listed by hand in `view-fields.js`, and read through `tableRule(s, id)` (`tablerules.js`) alone. Absent means the default, so no saved game changes and there is no state version. The settings that existed stay as they are. **A homebrew pack adding a choice at a rule point is not built**; the linter's `tableRules` is not a homebrew kind.
+2. **Choices** (`encumbrance`, point `carry`): `off` (default; the SRD's "Carrying Objects" leaves weight to the GM), `capacity` (the Rules Glossary's Carrying Capacity: over what it can carry, Speed 5 feet at most; over Drag/Lift/Push, 0) and `strict` (a house rule: also 10 feet less over half of what it can carry).
+3. **What is counted** (`carrying.js` `loadOf`): coins (50 a pound), names in `gear`, readied weapons, worn and carried armour, the Shield (put away too), magic items by their base weapon or armour (a Potion of Healing by its gear weight), the Spellbook 3 lb. A weapon dropped or thrown (`loose`) is not carried. A thing both in `gear` and readied or worn is counted once, by the greater count. Names are matched as `gearnames.js` does, and also turned round at the comma, without words in brackets that are not a count, and "Crossbow Bolt" as Bolts; anything else is `unknown` and weighs nothing. Shops do not use these looser spellings.
+4. **Who and how:** a `pc` with a sheet or `gear`, its size and Strength now; in another form nothing. The `carry` hook's `add` is sizes larger (Powerful Build, 1; now tier auto). A character saved before this gains it when next made again from its sheet. `speedOf` applies the load after every other change, to every way of moving; Freedom of Movement does not lift it. `freeSpeedOf` is the Speed without it.
+5. **Told and timed** (`engine/burden.js`, called from `watch` after every action, comparing with the game as the action found it): `burden { id, band, pounds, carry }`, `band` one of `clear`, `half`, `over`, `drag`, sent to players only for a party hero whose record they are sent. In the turn going on the feet left move by what the load changed, once for the turn and once for each Dash; what goes below 0 is owed (`encounter.budget.owed`), so putting weight down and taking it up never gains feet.
+6. **Not built here:** spell materials, anything on screen beyond the log line (the screen is #2381, below), a mount's or cart's load, dragging creatures.
+
+#### Build notes: the table rules on screen (R12; #2381)
+
+- **The DM** has one control for every declared rule under "Optional rules" in Table rules (`tablecontrols.js` `declaredRules`), built from `CONTENT.tableRules` alone, so a later rule needs no screen work. It is held while beats play and its change is told to every screen, as the other rules.
+- **The sheet** (`carried.js`), only while the rule counts: what is carried of what can be, the words when it slows them, the Speed left, and a list by thing with the unknown names. Nothing for a hero in another form.
+- **The toast** for `burden` goes to the hero's own player, from the event alone, so a reload says nothing again.
+
+#### Build notes: spell materials, the data (#2379)
+
+Data for R12's `spell-materials: track`; no engine code reads it yet. Test: `packages/rules/test/spell-materials.test.js`, which reads every Components line of
+`reference/srd52/srd52-flow.txt` and compares each price and "consumed" with the data, both ways.
+
+- A spell may say `material: { item, gp?, consumed?, note? }`, or a list of them, beside `costly: true`. `gp` is the least it must be worth (1 CP is 0.01).
+  Every SRD spell with `costly: true` has it; a homebrew spell may leave it out.
+- **Flags fixed.** Programmed Illusion (jade dust, 25+ GP) and True Strike (a weapon worth 1+ CP) are now `costly`; Private Sanctum (a thin sheet of lead) is
+  not. The first and last came from one page whose lines the one-column text puts under Private Sanctum (`srd52.txt` shows the two columns).
+- **What the keys do not say by themselves** (each has a `note`): Astral Projection (one of each for every target), Create Undead (one stone for each corpse),
+  Legend Lore (four ivory strips), True Resurrection (diamonds worth 25,000 GP together), Gentle Repose (two Copper Pieces), Warding Bond (a pair of rings),
+  Magic Jar (a gem, a crystal or a reliquary), Forbiddance (used up only by the last of 30 days of casting, so it has no `consumed`).
+- **For `track`:** `item` is the SRD's own words, so "Diamond Dust" and "Powdered Diamond" are two names for one thing, and Clairvoyance's and Scrying's
+  "Focus" is not a spellcasting focus.
+
+#### Build notes: spell materials, the rule (R12, second part; #2380)
+
+1. **The rule** is `spell-materials` in `table-rules.js` (point `spell.materials`): `ignore` (default), `focus-or-pouch`, `track`. Decision 8 above calls
+   `focus-or-pouch` the default; the issue settles `ignore`, so no saved game changes. `materials.js` alone judges it, for a `pc` with a sheet or gear;
+   never a monster, a cast from an item, a cast through a feature that needs no Material component (`freeCast.components: "none"`: Wild Companion, Divine
+   Intervention), or a Draconic Sorcerer's Summon Dragon (Dragon Companion, by the feature's id in `materials.js`). Under `ignore` nothing differs.
+2. **What the client reads:** `materialsFor(s, e, spell, { subtle, item, via })` → `{ ok, why, needs: [{ item, gp, count, consumed, have }], by }`
+   (`spell`: the `SPELLS` entry or its id; `have` null where the rule leaves a component to the DM; `by` 'focus', 'pouch' or null). It reads only what a
+   hero's own player is sent.
+3. **Free or priced, not both.** A component with no price that is not used up (`costly` absent) needs a pouch or a focus. A costly one is asked for by
+   its `material` alone: no pouch or focus is needed beside it. A homebrew `costly` spell with no `material` is the DM's.
+4. **Roads.** The `cast` action (rituals, Quickened, long casts) refuses before anything is spent; `slotsFor` offers no Reaction or hit spell that cannot
+   be paid for, with nothing told, as with no slot; a feature's free hit cast is filtered the same way; the casting AI does not try one. Materials are
+   taken after the counter window, so a countered cast keeps them with its slot (also a ritual or a free cast that is countered).
+5. **Events.** One `gear` (`why: 'spell'`, `item` naming what was taken, a stuff by the value taken, said once; no `left`, since a name does not say what
+   each thing left is worth); coins: a `coins` event (`why: 'spell'`, `taken: { cp }`, `spell`), paid by
+   `market.js` `pay`, so a larger coin may be broken and changed. A lineage records it as `used`. The DM alone gets a partial `manual`: what was taken
+   and not to take it again (entries' own text still says the DM does), the data's `note`, or under `focus-or-pouch` what is left to judge.
+6. **Data.** `material` gains `also`, `says`, `count`, `together`, `stuff`, `coin`, `weapon`, and `item` may be a list. Gentle Repose is now 1 CP with
+   `count: 2`. Bless's Holy Symbol may be written as an Amulet, Emblem or Reliquary (the SRD's table of them). Classes say `casting.focus`; the Musical
+   Instruments say `focus: "instrument"`. A rod, staff or wand among the magic items is an Arcane Focus (SRD "Magic Items"), by its `category`.
+7. **Several classes:** the classes that prepared the spell, else those whose list has it, narrowed to the ability it is cast with; else any. A class with
+   no focus (a Fighter with Magic Initiate) needs a pouch.
+8. **A name with no price pays nothing**, the ready-made heroes' "Holy Symbol" too: Bless under `track` needs "Holy Symbol (5 GP)".
+9. **Not built:** a free hand (DEBT T542); shops writing prices (DEBT T543); the Warlock's Book of Shadows and pact weapon as a focus (neither is a thing
+   in gear); a focus that is also a weapon and lies dropped still counts by its name in gear; the material of a spell stored in a Glyph.

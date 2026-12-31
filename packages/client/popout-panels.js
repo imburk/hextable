@@ -9,7 +9,7 @@ import { escStrict as esc } from './esc.js';
 import { drawSheet } from './sheetpage.js';
 import { sheetSpells } from './spellpicks.js';
 import { levelUpHtml, askText } from './levelup.js';
-import { initSpellCards } from './spellcard.js';
+import { initSpellCards, spellCardState } from './spellcard.js';
 import { classTitle } from './buildsheet.js';
 import { clockText } from './shared/engine.js';
 import { THEMES } from './themes.js';
@@ -128,7 +128,7 @@ export function mountSheet(root, ctx) {
   // A tick or a select the table refused goes back to what the state says: the page is drawn again.
   const send = (action) => { ctx.send(action)?.then((a) => { if (a && !a.ok) render(); }); return true; };
   const spells = sheetSpells({ act: send });
-  if (!ctx.draw) initSpellCards();
+  if (!ctx.draw) { initSpellCards(); spellCardState(() => view?.state); }
   const mine = (e) => (ui.mine ?? []).includes(e?.id);
   const onMap = () => { if (shown) ctx.focus(shown, true); };
   function render() {

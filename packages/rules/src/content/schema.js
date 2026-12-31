@@ -1825,6 +1825,36 @@ function lintAgain(e, say) {
   }
 }
 
+// `material` (docs/specs/rules-expansion.md, R12): what a costly or consumed Material component is, so that it can be looked for in the caster's gear:
+// { item, gp?, consumed?, note? }, or a list of them where the spell names several. `gp` is the least it must be worth. Every SRD spell with `costly: true`
+// says it; a homebrew spell may leave it out. What the engine reads beyond that (materials.js): `item` may be a list, any one of which serves; `also`, other
+// names of the same thing; `says`, any name with that word serves too; `count`, so many things each worth `gp`; `together`, several that add up to `gp`;
+// `stuff`, a thing divided by its value (dust, ink, oil); `coin`, coins of the purse; `weapon`, any weapon the caster has ready.
+const MATERIAL_KEYS = ['item', 'gp', 'consumed', 'note', 'also', 'says', 'count', 'together', 'stuff', 'coin', 'weapon'];
+const materialName = (x) => typeof x === 'string' && !!x.trim() && x.length <= 60;
+const materialNames = (x) => Array.isArray(x) && x.length >= 1 && x.every(materialName);
+function lintMaterial(e, say) {
+  if (e.material === undefined) {
+    if (e.costly === true && typeof e.source === 'string' && e.source.startsWith('SRD')) say('an SRD spell with `costly: true` says what its `material` is');
+    return;
+  }
+  if (e.costly !== true) say('`material` is for a spell with `costly: true`');
+  const list = Array.isArray(e.material) ? e.material : [e.material];
+  if (!list.length) say('`material` is one material or a list of them');
+  for (const m of list) {
+    if (!m || typeof m !== 'object' || Array.isArray(m)) { say('a `material` is { item, gp?, consumed?, note? }'); continue; }
+    for (const k of Object.keys(m)) if (!MATERIAL_KEYS.includes(k)) say(`\`material.${k}\` is not something a material has`);
+    if (!(materialName(m.item) || materialNames(m.item))) say('`material.item` is what it is, in a few words, or a list of such names');
+    if (m.gp !== undefined && !(typeof m.gp === 'number' && Number.isFinite(m.gp) && m.gp > 0)) say('`material.gp` is the least it must be worth in gold pieces, above 0');
+    if (m.consumed !== undefined && m.consumed !== true) say('`material.consumed` is true or left out');
+    if (m.note !== undefined && !(typeof m.note === 'string' && m.note.trim() && m.note.length <= 200)) say('`material.note` is one short sentence');
+    if (m.also !== undefined && !materialNames(m.also)) say('`material.also` is a list of other names for it');
+    if (m.says !== undefined && !/^[a-z]{3,20}$/.test(m.says)) say('`material.says` is one word in small letters');
+    if (m.count !== undefined && !(isInt(m.count) && m.count >= 2)) say('`material.count` is how many, 2 or more');
+    for (const k of ['together', 'stuff', 'coin', 'weapon']) if (m[k] !== undefined && m[k] !== true) say(`\`material.${k}\` is true or left out`);
+  }
+}
+
 function lintSpell(e, say) {
   lintCommon(e, say);
   if (!(isInt(e.level) && e.level >= 0 && e.level <= 9)) say('level must be 0 to 9');
@@ -1834,6 +1864,7 @@ function lintSpell(e, say) {
   if (!allOf(['v', 's', 'm'])(e.components)) say('components must be a list drawn from v, s, m');
   // `costly`: its Material component has a cost given in the spell or is consumed by it (Subtle Spell keeps such a component).
   if (e.costly !== undefined && !(e.costly === true && e.components?.includes('m'))) say('`costly: true` is for a spell whose Material component has a cost or is consumed');
+  lintMaterial(e, say);
   if (!isDuration(e.duration)) say('duration must be \"instant\", a number of rounds, minutes, hours or days (\"10 minutes\"), \"until dispelled\" or \"special\"');
   if (typeof e.concentration !== 'boolean' || typeof e.ritual !== 'boolean') say('concentration and ritual must be true or false');
   if (!Array.isArray(e.classes)) say('classes must be a list');
@@ -2510,7 +2541,9 @@ function lintArmour(e, say) {
 // A thing a hero carries that is no weapon, armour or magic item: its weight in pounds and its cost. `bundle`: how many the weight and cost are for.
 // `contents` (a pack): what is in it, `[{ item, count }]`; an `item` is gear, a weapon or armour, and never another pack. Not a homebrew kind.
 export const GEAR_KEYS = ['id', 'name', 'weight', 'cost', 'bundle', 'contents', 'focus', 'pouch', 'source', 'checked'];
-export const FOCUS_KINDS = ['arcane', 'druidic', 'holy'];
+export const FOCUS_KINDS = ['arcane', 'druidic', 'holy', 'instrument'];
+// What a class may use as a Spellcasting Focus (`casting.focus`; R12, materials.js): a kind of gear above, or the Wizard's spellbook.
+export const CLASS_FOCUS = [...FOCUS_KINDS, 'spellbook'];
 function lintGear(e, say, { gear, things }) {
   for (const k of Object.keys(e)) if (!GEAR_KEYS.includes(k)) say(`"${k}" is not something gear has (it has ${GEAR_KEYS.join(', ')})`);
   if (!ID.test(e.id ?? '') || !isText(e.name) || !isText(e.source)) say('needs a kebab-case id, a name and a source');
@@ -3282,7 +3315,9 @@ const FC_WHAT = {
 function freeCastProblems(x) {
   const base = 'freeCast is { list, maxLevel } or { spells }';
   if (!x || typeof x !== 'object' || Array.isArray(x)) return [base];
-  if (Object.keys(x).length === 2 && ID.test(x.list ?? '') && isInt(x.maxLevel) && x.maxLevel >= 1 && x.maxLevel <= 9) return [];
+  // A list form may also say `components: "none"` (Divine Intervention: no Material components).
+  const { components, ...byList } = x;
+  if (Object.keys(byList).length === 2 && ID.test(x.list ?? '') && isInt(x.maxLevel) && x.maxLevel >= 1 && x.maxLevel <= 9 && (components === undefined || components === 'none')) return [];
   if (!(Array.isArray(x.spells) && x.spells.length > 0 && x.spells.every((id) => typeof id === 'string' && ID.test(id)))) return [base];
   const out = [];
   for (const k of Object.keys(x)) {
@@ -3417,6 +3452,7 @@ function lintClass(e, say) {
       if (c.kind === 'prepared' && !(tableRow(c.slots) && c.slots.every((r) => Array.isArray(r) && r.length <= 9 && r.every((n) => isInt(n) && n > 0)))) say('casting.slots has 20 rows of slots by spell level');
       if (c.kind === 'pact' && !(tableRow(c.slots) && tableRow(c.slotLevel) && c.slots.every((n) => isInt(n) && n > 0) && c.slotLevel.every((n) => isInt(n) && n >= 1 && n <= 5))) say('pact casting has 20 slot counts and 20 slot levels');
       if (c.from !== undefined && !isInt(c.from)) say('casting.from is the level spellcasting starts');
+      if (c.focus !== undefined && !(Array.isArray(c.focus) && c.focus.length >= 1 && c.focus.every((x) => CLASS_FOCUS.includes(x)))) say(`casting.focus is a list drawn from ${CLASS_FOCUS.join(', ')}`);
     }
   }
   // Multiclassing, optional (SRD "Multiclassing" and each class's "As a Multiclass Character"): the scores a
@@ -4000,6 +4036,27 @@ export function lintPrices(t, say) {
   if (findFunction(t)) say('content is data only');
 }
 
+// Table rules (content/srd52/table-rules.js; rules-expansion.md, R12): where the engine reads one, a closed list, and what an entry has. Not a homebrew kind.
+export const RULE_POINTS = ['carry', 'spell.materials'];
+const RULE_KEYS = ['id', 'name', 'text', 'point', 'choices', 'default', 'source', 'checked'], CHOICE_KEYS = ['id', 'name', 'text'];
+function lintTableRule(e, say, points) {
+  for (const k of Object.keys(e)) if (!RULE_KEYS.includes(k)) say(`"${k}" is not something a table rule has (it has ${RULE_KEYS.join(', ')})`);
+  if (!ID.test(e.id ?? '')) say('needs an id');
+  if (!isText(e.name) || !isText(e.text) || !isText(e.source) || typeof e.checked !== 'boolean') say('needs name, text, source and checked');
+  if (!RULE_POINTS.includes(e.point)) say(`point is one of ${RULE_POINTS.join(', ')}`);
+  else if (points.has(e.point)) say(`another rule is at the point "${e.point}" already`);
+  points.add(e.point);
+  const list = Array.isArray(e.choices) ? e.choices : [], ids = new Set();
+  if (list.length < 2) say('needs at least two choices');
+  for (const c of list) {
+    if (!c || typeof c !== 'object' || !ID.test(c.id ?? '') || !isText(c.name) || !isText(c.text)) { say('a choice is { id, name, text }'); continue; }
+    for (const k of Object.keys(c)) if (!CHOICE_KEYS.includes(k)) say(`"${k}" is not something a choice has`);
+    if (ids.has(c.id)) say(`duplicate choice "${c.id}"`);
+    ids.add(c.id);
+  }
+  if (!ids.has(e.default)) say('default is one of its choices');
+}
+
 // `opts.strict`: the gate for a homebrew pack (docs/specs/homebrew.md, Decision 2): the budget first (and nothing else
 // if it fails), then the closed key lists, the homebrew id, source and `checked` rules, on top of the lint below.
 // `opts.keys`: the closed key lists alone (the SRD pack passes them). Without options, as it always was.
@@ -4010,7 +4067,8 @@ export function lintPack(doc, opts = {}) {
 }
 function lintPackCore(doc, opts) {
   if (opts.strict) { const over = budget(doc, opts.limits); if (over.length) return over; }
-  const { pack, spells = [], monsters = [], summons, pregens = [], conditions = [], objects = [], classes = [], weapons = [], armour = [], gear = [], feats, items, multiclass, advancement, prices, subclasses, species } = doc;
+  const { pack, spells = [], monsters = [], summons, pregens = [], conditions = [], objects = [], classes = [], weapons = [], armour = [], gear = [], feats, items, multiclass, advancement, prices, subclasses, species, tableRules = [] } = doc;
+  const rulePoints = new Set();
   const problems = [];
   const strict = opts.strict || opts.keys ? strictOptions(doc, opts, problems) : null;
   if (strict && problems.length) return problems;               // the document's own shape is wrong: nothing below can be read
@@ -4027,7 +4085,8 @@ function lintPackCore(doc, opts) {
   const gearCtx = { gear: new Map((Array.isArray(gear) ? gear : []).map((g) => [g?.id, g])), things: new Set([...(Array.isArray(gear) ? gear : []), ...weapons, ...armour].map((x) => x?.id)) };
   const armsIds = new Set([...weapons, ...armour].map((x) => x?.id));
   for (const [kind, list, lint] of [['gear', gear, (e, say) => { lintGear(e, say, gearCtx); if (armsIds.has(e.id)) say('a weapon or armour has this id'); }], ['spells', spells, lintSpell], ['monsters', monsters, lintMonster], ['summons', summons ?? [], lintSummonBlock], ['conditions', conditions, lintCondition], ['objects', objects, lintObject], ['classes', classes, lintClass], ['weapons', weapons, lintWeapon], ['armour', armour, lintArmour], ['feats', feats ?? [], lintFeatDef], ['items', items ?? [], (e, say) => lintItem(e, say, itemCtx)],
-    ['subclasses', subclasses ?? [], (e, say) => lintSubclass(e, say, subclassCtx)], ['species', species ?? [], (e, say) => lintSpecies(e, say, speciesCtx)]]) {
+    ['subclasses', subclasses ?? [], (e, say) => lintSubclass(e, say, subclassCtx)], ['species', species ?? [], (e, say) => lintSpecies(e, say, speciesCtx)],
+    ['tableRules', tableRules, (e, say) => lintTableRule(e, say, rulePoints)]]) {
     const seen = new Set();
     for (const e of list) {
       const say = (m) => problems.push(`${kind}/${shortId(e)}: ${m}`);
@@ -4612,7 +4671,7 @@ const NOT_HERE = {
 };
 const AMOUNT_KEYS = ['perLevel', 'column', 'mod', 'min', 'die', 'byLevel', 'prof'];
 const SHAPES = {
-  spells: { what: 'a spell', keys: ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'duration', 'concentration', 'ritual', 'target', 'effects', 'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'costly', 'terrain', 'zone', 'reaction', 'hit', 'again', 'pry'] },
+  spells: { what: 'a spell', keys: ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'duration', 'concentration', 'ritual', 'target', 'effects', 'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'costly', 'terrain', 'zone', 'reaction', 'hit', 'again', 'pry', 'material'] },
   monsters: { what: 'a monster', keys: ['id', 'name', 'source', 'size', 'type', 'cr', 'xp', 'pb', 'ac', 'hp', 'speed', 'senses', 'abilities', 'initiative', 'languages', 'skills', 'resist', 'vulnerable', 'immune', 'conditionImmune', 'saves', 'hover', 'mount', 'traits', 'actions', 'legendary', 'tier', 'checked', 'text'] },
   items: { what: 'an item', keys: ['id', 'name', 'category', 'rarity', 'attune', 'wear', 'base', 'bonus', 'damageType', 'properties', 'trained', 'mithral', 'grants', 'variant', 'charges', 'activate', 'tier', 'source', 'checked', 'text'] },
   feats: { what: 'a feat', keys: ['id', 'name', 'category', 'prerequisite', 'repeatable', 'tier', 'source', 'checked', 'text', 'increase', 'proficiencies', 'spellPick', 'grants'] },
@@ -4656,6 +4715,7 @@ const SHAPES = {
   beside: { what: 'what a zone gives its caster beside it', keys: ['feet', 'modifier'] },
   terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'gas', 'noRanged', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward', 'disperses', 'onObject'] },
   reaction: { what: 'a reaction', keys: ['on', 'blocks', 'of', 'ac', 'attack', 'manual'] },
+  material: { what: 'a spell\'s material', keys: MATERIAL_KEYS },
   bond: { what: 'a summon bond', keys: SUMMON_BOND_KEYS },
   count: { what: 'a summon count', keys: ['slot', 'base', 'above'] },
   over: { what: 'what a summon replaces', keys: ['speed'] },
@@ -4723,7 +4783,7 @@ const SHAPES = {
 };
 // The shape of a child: by its parent's shape and its key. A list's items take the shape given for the list.
 const CHILD = {
-  spells: { target: 'target', effects: 'steps', higher: 'higher', choice: 'choice', zone: 'zone', terrain: 'terrain', reaction: 'reaction', hit: 'hitRider', again: 'again' },
+  spells: { target: 'target', effects: 'steps', higher: 'higher', choice: 'choice', zone: 'zone', terrain: 'terrain', reaction: 'reaction', hit: 'hitRider', again: 'again', material: 'material' },
   zone: { effects: 'steps', caster: 'steps', beside: 'beside', drift: 'drift', wane: 'wane', phases: 'phase[]' },
   phase: { effects: 'steps', bolts: 'bolts', terrain: 'terrain' },
   bolts: { effects: 'steps' },
@@ -4805,6 +4865,7 @@ export function lintKeys(kind, entry, say, visit) {
         if (shape === 'orList') { visit?.('orList', k, v[k], `${path}.${k}`, v); if (Array.isArray(v.or)) v.or.forEach((l, i) => stack.push([l, 'attackEntry[]', `${path}.or[${i}]`])); } else { visit?.('states', k, v[k], `${path ? `${path}.` : ''}states.${k}`, v); stack.push([v[k], 'state', `${path ? `${path}.` : ''}states.${k}`]); } }
       continue;
     }
+    if (shape === 'material' && Array.isArray(v)) { stack.push([v, 'material[]', path]); continue; }      // one material, or a list of them
     const S = SHAPES[shape];
     for (const k of Object.keys(v)) {
       if (BAD_KEYS.includes(k)) { say(`${where}has a key "${k}", which no content may have`); continue; }
@@ -4869,6 +4930,8 @@ export const HOMEBREW_RANGES = Object.freeze({
   'grant.count': [1, 20], 'noCast.every': [1, 60], 'imbue.plus': [1, 3], 'imbue.uses': [1, 100], 'imbue.attackAdd': [-5, 10], 'imbue.min': [-5, 10], 'attackAdd.min': [-5, 10], 'bySlot.*': [1, 3],
   // spells
   'spells.level': [0, 9], 'spells.range': [1, 10560000],
+  'material.gp': [0.01, 50000, 100],          // a spell's Material component: 1 CP (True Strike) upwards; True Resurrection's diamonds are 25,000 GP
+  'material.count': [2, 20],
   'area.size': FEET, 'area.range': [5, 225],        // a monster's sphere or cylinder centred up to so far away (90 feet is the SRD's largest, the Adult Green Dragon's Noxious Miasma)
   'area.height': [5, 300], 'area.width': [5, 100], 'area.choose': [2, 20], 'area.count': [2, 20],
   'terrain.light': [5, 120], 'terrain.size': [5, 30], 'terrain.cost': [2, 4], 'creature.count': [1, 20], 'creature.range': [5, 1200], 'arm.range': [5, 120], 'water.by': [5, 20], 'wall.panels': [1, 10], 'bring.count': [1, 16], 'bring.within': [5, 25], 'water.size': [5, 200], 'creature.reach': [0, 120], 'creature.within': [5, 100], 'target.near': [5, 60],
@@ -4926,7 +4989,7 @@ export const HOMEBREW_LENGTHS = Object.freeze({
   'subclasses.features': 12, 'features.options': 13, 'spells.#': 5,
   // a species: 12 features, a lineage of 12 options with 6 features each (species.md, question Q9); its sizes (small, medium) and the abilities its spells may use
   'action.acts': 8, 'action.modes': 8, 'cut.add': 4, 'innate.spells': 10, 'skills.from': 18, 'species.features': 12, 'lineage.options': 12, 'options.features': 6, 'species.sizes': 2, 'species.ability': 6,
-  'objects.use': 12, 'reaction.blocks': 8, 'reaction.of': 14, 'spellPick.abilities': 6, 'spellPick.lists': 8, 'spells.classes': 8, 'spells.components': 3, 'spells.kinds': 4, 'step.advantageIf': 4, 'step.succeedIf': 4,
+  'objects.use': 12, 'reaction.blocks': 8, 'reaction.of': 14, 'spellPick.abilities': 6, 'spellPick.lists': 8, 'spells.classes': 8, 'spells.components': 3, 'spells.kinds': 4, 'spells.material': 4, 'material.item': 4, 'material.also': 6, 'step.advantageIf': 4, 'step.succeedIf': 4,
   'step.cure': 14, 'step.eachTurn': 4, 'step.afterEnd': 3, 'ends.onFails': 2, 'step.extraAction': 5, 'step.bonusAct': 3, 'caster.bonusAct': 3, 'step.forms': 40, 'step.ifChoice': 9, 'step.types': 14, 'step.zones': 10, 'step.home': 14, 'step.not': 14, 'step.keep': 8, 'step.variants': 14, 'step.when': 4, 'trait.modifier': 8, 'trigger.from': 20, 'use.from': 20, 'weapons.properties': 9, 'weapons.range': 2, 'zone.on': 4, 'zone.phases': 9, 'zone.caster': 4,
 });
 const GRANTS_LEN = 30;
@@ -5173,7 +5236,7 @@ function lintNumbers(kind, e, say) {
     const r = (kind === 'subclasses' && (FORM_CR_PATH.test(path) ? FORM_CR : SUBCLASS_RANGES[`${owner}.${key}`])) || (kind === 'species' && SPECIES_RANGES[`${owner}.${key}`]) || rangeOf(owner, key, g);
     if (!r) { say(`${path}: a number is not allowed here (no range is set for "${ctx}")`); continue; }
     const [lo, hi, frac] = r;
-    if (!(frac ? Number.isInteger(v * frac) : Number.isInteger(v)) || v < lo || v > hi) say(`${path}: ${v} is not allowed; ${frac ? 'a number' : 'a whole number'} from ${thousands(lo)} to ${thousands(hi)}`);
+    if (!(frac ? Math.abs(v * frac - Math.round(v * frac)) < 1e-6 : Number.isInteger(v)) || v < lo || v > hi) say(`${path}: ${v} is not allowed; ${frac ? 'a number' : 'a whole number'} from ${thousands(lo)} to ${thousands(hi)}`);
   }
   const stack = Object.values(e);
   while (stack.length) {
@@ -5200,7 +5263,7 @@ const fits = (spec, v) => spec.split('|').some((t) => (t === 'id' ? isId(v) : t 
 const describe = (spec) => spec.split('|').map((t) => WORDS[t] ?? t).join(' or ');
 // Every step shape also takes the margin guards of a step under a save's failure (#1605: `failedBy`, `failedByLess`), added below the table.
 const HOMEBREW_TYPES_BASE = ({
-  spells: { id: 's', name: 's', source: 's', level: 'i', school: 's', classes: 'id[]', time: 's', range: 'i|s', components: 'id[]', duration: 's', concentration: 'b', ritual: 'b', target: 'o', effects: 'a', higher: 'o', tier: 's', checked: 'b', text: 's', kinds: 's[]', choice: 'o', costly: 'b', terrain: 'o', zone: 'o', reaction: 'o', roll: 's', hit: 'o', again: 'o', pry: 's' },
+  spells: { id: 's', name: 's', source: 's', level: 'i', school: 's', classes: 'id[]', time: 's', range: 'i|s', components: 'id[]', duration: 's', concentration: 'b', ritual: 'b', target: 'o', effects: 'a', higher: 'o', tier: 's', checked: 'b', text: 's', kinds: 's[]', choice: 'o', costly: 'b', terrain: 'o', zone: 'o', reaction: 'o', roll: 's', hit: 'o', again: 'o', pry: 's', material: 'o|a' },
   monsters: { id: 's', name: 's', source: 's', size: 's', type: 's', cr: 'n', xp: 'i', pb: 'i', ac: 'i', hp: 'i', speed: 'o', senses: 'o', abilities: 'o', initiative: 'i', languages: 's[]', skills: 'o', resist: 's[]', vulnerable: 's[]', immune: 's[]', conditionImmune: 's[]', saves: 'o', hover: '?', mount: 's', traits: 'a', actions: 'a', legendary: 'o', tier: 's', checked: 'b', text: 's' },
   items: { id: 's', name: 's', category: 's', rarity: 's', attune: 'b|o', wear: 's', base: 'o', bonus: 'i', damageType: 's', properties: 's[]', trained: 'b|s[]', mithral: 'b', grants: 'o', variant: 's', charges: 'o', activate: 'a', tier: 's', source: 's', checked: 'b', text: 's' },
   feats: { id: 's', name: 's', category: 's', prerequisite: 'o', repeatable: 's|b', tier: 's', source: 's', checked: 'b', text: 's', increase: 'o', proficiencies: 'o', spellPick: 'o', grants: 'o' },
@@ -5240,6 +5303,7 @@ const HOMEBREW_TYPES_BASE = ({
   beside: { feet: 'i', modifier: 'o' },
   terrain: { difficult: 'b|s', obscured: 's', gas: 'b', noRanged: 'b', lasts: 's', silence: 'b', light: 'i', bright: 'b', dark: 'b', globe: 'b', shell: 'b', size: 'i', cost: 'i', toward: 'b', disperses: 's', onObject: 'b' },
   reaction: { on: 's', blocks: 's[]', of: 's[]', ac: 'i', attack: 's', manual: 's' },
+  material: { item: 's|a', gp: 'n', consumed: 't', note: 's', also: 's[]', says: 's', count: 'i', together: 't', stuff: 't', coin: 't', weapon: 't' },
   hitRider: { with: 's' },
   bond: { kind: 's', turn: 's', orders: 's', range: 'i', at0: 's', ends: 's[]', leash: 'i', noAttack: 'b', mount: 's', first: 's', cost: 's', thing: 'b', teleport: 'i' },
   count: { slot: 'i', base: 'i', above: 'i' },
@@ -5290,7 +5354,7 @@ const HOMEBREW_TYPES_BASE = ({
   grants: { modifiers: 'a', aura: 'o', abilityBonus: 'o', setAbility: 'o', senses: 'o', senseRange: 'o', speeds: 'o|s[]', resist: 's[]', conditionImmune: 's[]', armouredAc: 'i', bareAc: 'i', rangedAttack: 'i', spells: 's[]', bonusActs: 's[]', saves: 's|s[]' },
   aura: { range: 'i|o', modifiers: 'a', immune: 's[]' },
   speedMap: { '*': 'i' }, senseMap: { '*': 'i' }, skillMap: { '*': 'i' }, saveMap: { '*': 'i' }, abilityMap: { '*': 'i' }, levelMap: { '*': 'i|d' }, durationMap: { '*': 's' },
-  states: { '*': 'o' }, 'trait[]': { '*': 'o' }, 'monsterCastGroup[]': { '*': 'o' }, 'phase[]': { '*': 'o' }, 'legendaryOption[]': { '*': 'o' }, 'action[]': { '*': 'o' }, 'modifier[]': { '*': 'o' }, 'trigger[]': { '*': 'o' }, 'use[]': { '*': 'o' }, 'activate[]': { '*': 'o' }, 'attackEntry[]': { '*': 'o' }, 'feature[]': { '*': 'o' }, 'option[]': { '*': 'o' }, 'speciesFeature[]': { '*': 'o' }, 'speciesOption[]': { '*': 'o' }, 'lineageOption[]': { '*': 'o' },
+  states: { '*': 'o' }, 'trait[]': { '*': 'o' }, 'monsterCastGroup[]': { '*': 'o' }, 'phase[]': { '*': 'o' }, 'legendaryOption[]': { '*': 'o' }, 'action[]': { '*': 'o' }, 'modifier[]': { '*': 'o' }, 'trigger[]': { '*': 'o' }, 'use[]': { '*': 'o' }, 'activate[]': { '*': 'o' }, 'attackEntry[]': { '*': 'o' }, 'feature[]': { '*': 'o' }, 'option[]': { '*': 'o' }, 'speciesFeature[]': { '*': 'o' }, 'speciesOption[]': { '*': 'o' }, 'lineageOption[]': { '*': 'o' }, 'material[]': { '*': 'o' },
   'step.attack': { attack: 's', kind: 's', bonus: 'i', advantageIf: 's[]', leap: 'i', onHit: 'a', onMiss: 'a' },
   'step.save': { save: 's', dc: 'i', around: 'i', half: 'b', advantageIf: 's[]', succeedIf: 's[]', types: 'o', sleep: 's', onFail: 'a', onSuccess: 'a' },
   'step.damage': { damage: 'd', type: 's', times: 'i|d', onZero: 'a', onKill: 'a', withHit: 'b', explode: 'b' },

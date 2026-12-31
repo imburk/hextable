@@ -16,6 +16,7 @@ import { dealt, bestType, rescue, slotsFor, underwaterWeapon, grantNow, d20, ins
 import { seenName, sightRule, tileSent, unknown, withPartyView } from '../vision.js';
 import { armed, extrasOf } from '../imbue.js';
 import { heavyWeak, isThrow, isUnarmed } from '../weapons.js';
+import { materialsFor } from '../materials.js';
 
 // How `e` could cast hit spell `sp` now, after a hit with `atk`: { slots: [levels that may pay], free: [features that cast it with no slot] }, both empty
 // when it cannot. A smite is a Bonus Action on the caster's own turn (`blocked`), so it is never offered on an Opportunity Attack, and one slot is spent
@@ -28,7 +29,7 @@ export function hitWays(s, e, sp, atk, spare = 0) {
   if (!fitsHit(sp.def.hit.with, atk) || blocked(s, e, 'bonus') || s.encounter.budget.bonus - spare < 1) return none;
   return {
     slots: (e.spells ?? []).includes(sp.id) ? slotsFor(s, e, sp) : [],
-    free: freeHitCasts(e).filter((x) => x.spell.id === sp.id && (e.uses?.[x.feat.id] ?? 0) > 0).map((x) => x.feat),
+    free: freeHitCasts(e).filter((x) => x.spell.id === sp.id && (e.uses?.[x.feat.id] ?? 0) > 0 && materialsFor(s, e, sp, { via: x.feat }).ok).map((x) => x.feat),
   };
 }
 // How `e` could take the feature or item choice `c` (hitchoices.js `hitChoicesOf`) now, after a hit with `atk` (docs/specs/on-hit.md, Decision 4): null when it cannot, else
@@ -98,7 +99,7 @@ export function hitNamed(s, e, atk, list, spare = 0) {
     const sp = typeof c.spell === 'string' && Object.hasOwn(SPELLS, c.spell) && SPELLS[c.spell].def.hit ? SPELLS[c.spell] : fail('Name a spell that is cast right after a hit.');
     const ways = hitWays(s, e, sp, atk, spare);
     if (!ways.slots.length && !ways.free.length) {
-      const why = blocked(s, e, 'bonus') || (!fitsHit(sp.def.hit.with, atk) ? `${sp.name} goes with ${sp.def.hit.with === 'melee' ? 'a Melee weapon or an Unarmed Strike' : 'a weapon'}.` : `${e.name} can't cast ${sp.name} after this hit now (it needs a Bonus Action and a spell slot not yet spent this turn).`);
+      const why = blocked(s, e, 'bonus') || materialsFor(s, e, sp).why || (!fitsHit(sp.def.hit.with, atk) ? `${sp.name} goes with ${sp.def.hit.with === 'melee' ? 'a Melee weapon or an Unarmed Strike' : 'a weapon'}.` : `${e.name} can't cast ${sp.name} after this hit now (it needs a Bonus Action and a spell slot not yet spent this turn).`);
       fail(why);
     }
     if (c.via !== undefined) {

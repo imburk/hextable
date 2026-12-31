@@ -1,6 +1,47 @@
 [
   {
     "when": [
+      "packages/rules/src/materials.js",
+      "packages/rules/src/tablerules.js",
+      "packages/rules/src/carrying.js",
+      "packages/rules/src/modifiers.js",
+      "packages/rules/src/engine/dm.js",
+      "packages/client/tablecontrols.js",
+      "packages/rules/src/content/srd52/table-rules.js"
+    ],
+    "tests": [
+      "packages/rules/test/content-reads.test.js"
+    ],
+    "smoke": [],
+    "why": "#2380: a module that reads content when it loads fails content-reads.test.js (the table rules' two lines are on its known list); it failed CI without preflight picking it"
+  },
+  {
+    "when": [
+      "packages/rules/src/content/srd52/species.js",
+      "packages/rules/src/content/reader.js"
+    ],
+    "tests": [
+      "packages/rules/test/homebrew-species.test.js"
+    ],
+    "smoke": [],
+    "why": "#2380: every number of an SRD species must be in the reading at its path (Powerful Build's carry modifier was not)"
+  },
+  {
+    "when": [
+      "packages/client/carried.js",
+      "packages/client/tablecontrols.js",
+      "packages/rules/src/content/srd52/table-rules.js"
+    ],
+    "tests": [
+      "packages/client/test/carried.test.js"
+    ],
+    "smoke": [
+      "controls"
+    ],
+    "why": "#2381: the DM's declared table rules and what a hero carries on the sheet; the pass controls switches the rule on, loads a hero and reads the sheet and the toast"
+  },
+  {
+    "when": [
       "packages/client/lightaim.js"
     ],
     "tests": [
@@ -2562,5 +2603,16 @@
     ],
     "smoke": [],
     "why": "#2376: the tool server answers with hb.mjs's own functions; hb-mcp.test.js holds each tool to what the command line prints"
+  },
+  {
+    "when": [
+      "packages/rules/src/content/schema.js",
+      "packages/rules/src/content/srd52/classes/cleric.js"
+    ],
+    "tests": [
+      "packages/rules/test/freecast-keys.test.js"
+    ],
+    "smoke": [],
+    "why": "#2380: freecast-keys.test.js pins which keys a freeCast takes; a change to them passed preflight and failed in CI (31 Dec)"
   }
 ]

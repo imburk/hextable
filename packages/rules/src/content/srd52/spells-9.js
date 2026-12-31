@@ -6,7 +6,7 @@ export const spells9 = [
   {
     id: "astral-projection", name: "Astral Projection", source: "SRD 5.2.1",
     level: 9, school: "necromancy", classes: ["cleric","warlock","wizard"],
-    time: "hour", range: 10, components: ["v","s","m"], costly: true,
+    time: "hour", range: 10, components: ["v","s","m"], costly: true, material: [{ item: "Jacinth", gp: 1000, consumed: true, note: "One for each of the spell's targets." }, { item: "Silver Bar", gp: 100, consumed: true, note: "One for each of the spell's targets." }],
     duration: "until dispelled", concentration: false, ritual: false,
     target: {"self":true},
     effects: [{"manual":"Astral Projection: the caster and up to eight willing creatures in range project their astral bodies into the Astral Plane (the spell ends instantly if the caster is already there). Each body is left in suspended animation (Unconscious, needing no food or air, not aging). An astral form replicates the target's game statistics and possessions, with a silvery cord that fades after 1 foot; if the cord is cut, which happens only when an effect says so, both body and form die. When an astral form leaves the plane the body and possessions follow along the cord. Damage and effects to the form do not affect the body and vice versa; if either drops to 0 Hit Points the spell ends for that target, and a Magic action by the caster ends it for all. The DM runs it."}],
@@ -29,7 +29,7 @@ export const spells9 = [
   {
     id: "gate", name: "Gate", source: "SRD 5.2.1",
     level: 9, school: "conjuration", classes: ["cleric","sorcerer","warlock","wizard"],
-    time: "action", range: 60, components: ["v","s","m"], costly: true,
+    time: "action", range: 60, components: ["v","s","m"], costly: true, material: { item: "Diamond", gp: 5000 },
     duration: "1 minute", concentration: true, ritual: false,
     target: {"self":true},
     effects: [{"manual":"Gate: the caster conjures a circular portal 5 to 20 feet across, in any orientation, linking an unoccupied space in range to a precise location on another plane for up to 1 minute, with the destination visible through it. It has a front and back on each plane; only moving through the front transports a creature, to the nearest unoccupied space at the other end. Deities and planar rulers can stop portals opening in their domains. The caster can speak the true name of a creature on another plane, and the portal opens next to it and brings it to the caster's side, but the caster gains no control over it. The DM runs it."}],
@@ -41,7 +41,7 @@ export const spells9 = [
   {
     id: "imprisonment", name: "Imprisonment", source: "SRD 5.2.1",
     level: 9, school: "abjuration", classes: ["warlock","wizard"],
-    time: "minute", range: 30, components: ["v","s","m"], costly: true,
+    time: "minute", range: 30, components: ["v","s","m"], costly: true, material: { item: "Statuette of the Target", gp: 5000 },
     duration: "until dispelled", concentration: false, ritual: false,
     target: {"creature":{"count":1, "see": true}},
     effects: [{"save":"wis","onFail":[{"manual":"Imprisonment, failed save: the target is imprisoned: it needs no air, food or drink, does not age, cannot be located or perceived by Divination spells and cannot teleport, and one chosen effect also applies: Burial (entombed in a hollow globe of force nothing can pass), Chaining (Restrained and immovable), Hedged Prison (trapped in a demiplane warded against teleportation and planar travel), Minimus Containment (shrunk to 1 inch inside an indestructible gemstone that only light passes), or Slumber (Unconscious and cannot be awoken). The caster specifies a trigger that ends it, an observable action the DM agrees is likely within a decade. Dispel Magic ends it only if cast with a level 9 slot at the prison or its component. The DM runs it."}],"onSuccess":[{"manual":"Imprisonment, successful save: the target is unaffected and immune to this spell for 24 hours. The DM tracks the immunity."}]}],
@@ -119,7 +119,7 @@ export const spells9 = [
   {
     id: "shapechange", name: "Shapechange", source: "SRD 5.2.1",
     level: 9, school: "transmutation", classes: ["druid","wizard"],
-    time: "action", range: "self", components: ["v","s","m"], costly: true,
+    time: "action", range: "self", components: ["v","s","m"], costly: true, material: { item: "Jade Circlet", gp: 1500 },
     duration: "1 hour", concentration: true, ritual: false,
     target: {"self":true},
     choice: {"of":"form"},
@@ -170,7 +170,7 @@ export const spells9 = [
   {
     id: "true-resurrection", name: "True Resurrection", source: "SRD 5.2.1",
     level: 9, school: "necromancy", classes: ["cleric","druid"],
-    time: "hour", range: "touch", components: ["v","s","m"], costly: true,
+    time: "hour", range: "touch", components: ["v","s","m"], costly: true, material: { item: "Diamond", gp: 25000, consumed: true, together: true },
     duration: "instant", concentration: false, ritual: false,
     target: {"creature": {"count": 1, "dead": true}},
     effects: [{"revive": "max", "within": 200, "unit": "year"}, {"cure": ["poisoned", "curses"]}, {"manual": "True Resurrection: the DM checks what the engine cannot see. The creature must not have died of old age. The spell also cures magical contagions, replaces damaged or missing organs and limbs, and returns an Undead creature to its non-Undead form: the DM applies those. If the original body no longer exists, the caster speaks the creature's name and it appears in an unoccupied space the caster chooses within 10 feet: the DM places it. The DM takes the diamonds worth 25,000 GP or more that the spell consumes."}],

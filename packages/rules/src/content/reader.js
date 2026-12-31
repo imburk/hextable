@@ -294,7 +294,7 @@ export function sha256(text) {
 // ---------- the reading ----------
 // Keys the engine reads, per object; any other key is said to be unused (strict lint, task B1, refuses them).
 const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'costly', 'duration', 'concentration', 'ritual', 'target', 'effects',
-  'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again', 'pry'];
+  'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again', 'pry', 'material'];
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf', 'leap'], save: ['half', 'dc', 'around', 'advantageIf', 'succeedIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit', 'explode'], heal: ['addMod', 'atLeast', 'rest'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond', 'dominate', 'noActions', 'noStand'],
   modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring', 'node'], cure: [], kill: [], remains: [],
@@ -393,6 +393,33 @@ class Reading {
   }
   bad(text) { if (this.problems.length < READER_LIMITS.problems) this.problems.push(cap(text, READER_LIMITS.line)); }
   num(at, value, unit) { if (this.numbers.length < READER_LIMITS.numbers) this.numbers.push({ at, value, unit }); }
+  // A costly or consumed Material component (rules-expansion.md, R12): one material or a list. A name the SRD's own spells use is said as it is; any other is the author's and is quoted.
+  material(v) {
+    const xs = Array.isArray(v) ? v.slice(0, 8) : [v];
+    const namesOf = (x) => (Array.isArray(x) ? x.slice(0, 8) : [x]), named = (x) => namesOf(x).length > 0 && namesOf(x).every((n) => typeof n === 'string' && n.trim());
+    if (!xs.length || !xs.every((m) => isObj(m) && named(m.item))) { this.bad('`material` is not { item, gp, consumed, note }, or a list of them.'); return; }
+    const srd = new Set(Object.values(CONTENT.spells).filter((s) => String(s.source).startsWith('SRD')).flatMap((s) => [s.material ?? []].flat().flatMap((m) => [m.item, m.also ?? []].flat())));
+    const name = (n) => (srd.has(n) ? n : qt(n, READER_LIMITS.title)), more = [];
+    const said = xs.map((m, i) => {
+      const items = namesOf(m.item), first = items[0].trim(), many = typeof m.count === 'number' && m.count > 1;
+      const what = items.length > 1 ? `${items.slice(0, -1).map(name).join(', ')} or ${name(items.at(-1))}` : name(items[0]);
+      // No article before a stuff ("Diamond Dust", "Holy Water"), only before a thing.
+      const art = m.stuff === true || /^(powdered|salt) |(dust|water|incense|ink|oil|powder)$/i.test(first) ? '' : `${aAn(first)} `;
+      const worth = typeof m.gp === 'number' && m.gp > 0 ? ` worth ${m.gp < 1 ? `${Math.round(m.gp * 100)} CP (${m.gp} GP)` : `${m.gp} GP`} or more` : '';
+      if (worth) this.num(Array.isArray(v) ? `material.${i}.gp` : 'material.gp', m.gp, 'GP');
+      if (many) this.num(Array.isArray(v) ? `material.${i}.count` : 'material.count', m.count, '');
+      const note = typeof m.note === 'string' && m.note.trim() ? ` (note: ${qt(m.note, 200)})` : '';
+      if (Array.isArray(m.also) && named(m.also)) more.push(`${what} may also be written as ${namesOf(m.also).map(name).join(' or ')}.`);
+      if (typeof m.says === 'string') more.push(`Any name with the word ${qt(m.says, 20)} serves too.`);
+      if (m.stuff === true) more.push(`${what} is divided by its value: what is left over stays.`);
+      if (m.together === true) more.push(`Several of ${what} add up to the value.`);
+      if (m.coin === true) more.push(`${what} is taken from the purse.`);
+      if (m.weapon === true) more.push('Any weapon the caster has ready serves.');
+      return `${many ? `${m.count} of ` : art}${what}${worth}${many && worth ? ' each' : ''}${m.consumed === true ? ', used up' : ''}${note}`;
+    });
+    this.line(`Material component: ${said.join('; and ')}.`);
+    for (const line of more) this.line(line);
+  }
   // `of` on a drain heal or a `maxHp` step: a damage type of the closed list that a damage step before it in the same list has.
   drainOf(of, at, o) {
     if (of === undefined) return;
@@ -513,6 +540,7 @@ class Reading {
     const cw = { v: 'Verbal', s: 'Somatic', m: 'Material' };
     if (comps.length) this.line(`Components: ${list(comps.map((c) => cw[c]))}${comps.includes('v') ? ' (speaking it gives away a hidden caster)' : ''}${d.costly === true ? '; the Material component has a cost or is used up, so Subtle Spell cannot hide the casting' : ''}.`);
     else this.line('Components: none.');
+    if (d.material !== undefined) this.material(d.material);
     if (typeof d.concentration !== 'boolean' || typeof d.ritual !== 'boolean') this.bad('concentration and ritual are not both true or false.');
     if (d.ritual === true) this.line('It is marked as a ritual: it can be cast as a Ritual (10 minutes longer, with no spell slot) from a prepared spell, outside a fight.');
     if (Array.isArray(d.classes) && d.classes.length) this.line(`On the spell lists of: ${list(d.classes.slice(0, 20).map((c) => (typeof c === 'string' && ID.test(c) ? c : 'an unreadable class')))}.`);
@@ -2087,6 +2115,10 @@ function modPhrase(m, at) {
   if (hook === 'healing' && !((op === 'max' || op === 'deny') && Object.keys(m).length === 2)) { this.bad(`${at}: a modifier on healing is { on: "healing", op: "max" } or { on: "healing", op: "deny" }.`); return 'a change to healing the reader cannot read'; }
   if (hook === 'healing' && op === 'deny') return 'no healing: it cannot regain Hit Points while this lasts, whatever the healing is (Temporary Hit Points are not healing)';
   if (hook === 'healing') return 'healing at its highest: whenever it regains Hit Points from rolled healing (a spell, a potion, a feature, a Hit Point Die), each die counts as its highest number, and the bonus is added as usual; Temporary Hit Points are not healing and are rolled as usual';
+  if (hook === 'carry' && op === 'add' && isInt(m.value)) {
+    this.num(`${at}.value`, m.value, 'size');
+    return `it counts as ${m.value} size${m.value === 1 ? '' : 's'} larger for what it can carry (counted only where the table uses Encumbrance)`;
+  }
   if (hook === 'terrain') return 'movement unaffected by Difficult Terrain: a step into it costs what it would on open ground';
   if (hook === 'speed' && op === 'immune') { if (m.magic !== true) { this.bad(`${at}: an immune modifier on speed is { on: "speed", op: "immune", magic: true }.`); return 'an immunity the reader cannot read'; } return 'a Speed that the lasting effect of a spell cannot reduce (a reduction from anything else, a condition included, still counts)'; }
   if (hook === 'condition') return `immunity to the ${cond(m.scope.condition)} condition: it cannot be given the condition, and one it has has no effect while this lasts (it is not taken off)`;
@@ -2218,7 +2250,7 @@ function modExtras(m, at, toCaster) {
       // rolls.js `modifier`: the Hit Point maximum changes when the modifier is put on, and nothing asks its `when`.
       if (!this.inTrait && tags.length && m.op === 'add') bits.push('the engine does not ask that when it changes the Hit Point maximum: it changes it whatever the situation is');
     } else if (hook === 'carry') {
-      if (!this.inTrait && tags.length) { this.never++; bits.push('the engine never applies this, since nothing reads carrying capacity'); }
+      if (!this.inTrait && tags.length) { this.never++; bits.push('the engine never applies this, since it judges no situation for carrying capacity'); }
     } else if (Object.hasOwn(JUDGED_ON, hook)) {
       const judged = m.onFail === true ? JUDGED_ON[hook].filter((t) => ON_FAIL_JUDGED.includes(t)) : JUDGED_ON[hook];
       // `attack.str`: known only when the attack says which ability it uses (a character's) or is a spell's. A creature's own attack never does.
@@ -2339,6 +2371,8 @@ export const MONSTER_TIER_WORDS = {
 // Traits the engine does not read the hook of when a creature has it from a trait (modifiers.js `sources` yields a trait's modifiers to
 // `modifiers()`, which no code calls for these: a Hit Point maximum is changed only by a step, and nothing reads carrying capacity).
 export const TRAIT_DEAD_HOOKS = ['hp.max', 'carry'];
+// Except a `carry` `add`: sizes it counts as larger for what it can carry, read where the table uses Encumbrance (modifiers.js `burdenOf`).
+const sizesCarried = (m) => m.on === 'carry' && m.op === 'add' && Number.isInteger(m.value);
 const HEADER = ['size', 'type', 'cr', 'xp'];
 // A trait that is legendary, lair or mythic text. Until the window of legendary actions lands (docs/specs/legendary.md, L1b) the seven SRD monsters that
 // carry a `legendary` block keep their two traits as well, and the reading still hands those to the DM; L1b narrows this to a trait that is not backed by a block.
@@ -2591,7 +2625,7 @@ class MonsterReading extends Reading {
       const extra = modExtras.call(this, m, at, false);
       if (extra) this.line(extra, 2);
     } finally { this.inTrait = false; }
-    if (TRAIT_DEAD_HOOKS.includes(m.on)) {
+    if (TRAIT_DEAD_HOOKS.includes(m.on) && !sizesCarried(m)) {
       this.line(`The engine never reads ${HOOK_WORDS[m.on]} from a trait, so this changes nothing.`, 2);
       this.dm(`The modifier at ${at}: the engine does not read this hook from a trait.`);
     }
@@ -3448,7 +3482,7 @@ class GrantReading extends Reading {
       if (extra) this.line(extra, depth + 1);
     } finally { this.inTrait = false; }
     if (this.kind === 'item' && m.on === 'ac' && m.op === 'add' && typeof m.value === 'number' && m.when === undefined && m.types === undefined) this.line('A flat bonus like this is put straight into the Armor Class shown on the sheet.', depth + 1);
-    if (TRAIT_DEAD_HOOKS.includes(m.on)) {
+    if (TRAIT_DEAD_HOOKS.includes(m.on) && !sizesCarried(m)) {
       this.line(`The engine never reads ${HOOK_WORDS[m.on]} from a feature, so this changes nothing.`, depth + 1);
       this.dm(`The modifier at ${at}: the engine does not read this hook from a feature.`);
     }

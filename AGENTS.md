@@ -31,6 +31,9 @@ by the engine. Must work on PC, phone and tablet.
   `space.js` is where things can stand: levels, heights, surfaces. `map.js`
   is the map document: its format, its linter, its migration and its edits.
   `walls.js` works out what walls and doors block.
+  `tablerules.js` is the one read of a table rule the content declares, and
+  `carrying.js` what a hero carries against its size and Strength (Encumbrance).
+  `materials.js` is the table rule for spell materials: what a hero needs to cast, and what is used up.
   The rest of `packages/rules/src`, one line each: `ai.js` (monster brain),
   `derive.js` (a character built from class and level), `forms.js` (Wild Shape
   and other forms), `gearnames.js` (the count written in a `gear` name, and which gear, weapon or armour of the pack it names; pure, imports nothing), `grid.js` (the geometry of hexes or squares behind one
@@ -84,6 +87,7 @@ by the engine. Must work on PC, phone and tablet.
   - `lamps.js` (lights a spell hangs in the air, Dancing Lights: the cast's places, the Bonus Action that moves them, the range they vanish beyond; design `docs/specs/rules-expansion.md`, "Build notes: Dancing Lights (#2295)").
   - `teleports.js` (Teleport and Word of Recall across the world: the cast's checks, who goes, and the arrival after the action, out of a fight too; design `docs/specs/travel.md`, Decision 9) and `knowing.js` (what a creature knows of the places of a world: familiarity, things taken from there, a sanctuary; the DM's `atlasEdit` with `op: 'known'`).
   - Split out of `resolve.js` (#1427):
+    - `burden.js` (after every action: the `burden` event when a hero's load changes band, and the turn's feet; design `docs/specs/rules-expansion.md`, "Build notes: Encumbrance").
     - `encounter.js` (fights and turns: a hidden creature found by a reaction, the order of a round and stepping away, the end of a fight, strike first, Command and Confusion at the start of a turn).
     - `riding.js` (riding: a controlled mount's turn and order, and a rider who stays on or comes off).
     - `defences.js` (what a creature's features and spells do about a hit or damage it takes: Warding Bond, lessening, resisting, wards; and the Levitate and Meld into Stone steps).

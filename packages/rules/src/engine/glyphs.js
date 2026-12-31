@@ -126,7 +126,7 @@ export function planGlyph(s, e, sp, a, ctx, slot, { item = null, via = null } = 
 
 // The cast is under way (its slot spent, its lasting effect started): the glyph's objects go on the map and the effect keeps what the cast chose. A glyph a creature of the party
 // inscribes is known to the party at once (`found`); the DM's or a monster's is `hidden` until it is found or goes off.
-export function inscribe(s, e, sp, plan, fx, { slot, dc, type }, ev) {
+export function inscribe(s, e, sp, plan, fx, { slot, dc, type, took }, ev) {
   const level = s.map.levels.find((l) => l.id === plan.level), z = (c) => level.z + (level.tiles[col(c)]?.h ?? 0), ids = [];
   for (const c of plan.cells) {
     const id = `gl${++s.seq}`;
@@ -141,7 +141,7 @@ export function inscribe(s, e, sp, plan, fx, { slot, dc, type }, ev) {
   fx.parts.push({ target: e.id, glyph: { map: s.map.id, ids } });
   if (e.side !== 'party') for (const x of ev) if (x.type === 'effectStart' && x.fx === fx.id) x.hiddenGlyph = true;      // a hidden glyph's start is not told to players
   if (plan.stored) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name} holds ${plan.stored.name} (cast with a level ${plan.stored.slot} slot, spent now). When it goes off the DM casts it: it targets the creature that set the glyph off, or is centred on it.` });
-  ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name} was inscribed ${plan.container ? 'within a container' : `on ${plan.cells.length} cell${plan.cells.length === 1 ? '' : 's'}`}; ${plan.on === 'use' ? 'it goes off when the container is opened' : plan.on === 'near' ? `it goes off when a creature comes within ${plan.feet} feet` : 'it goes off when a creature steps onto it'}${plan.types ? ` (only ${plan.types.join(', ')})` : ''}${plan.who === 'foes' ? ', sparing the caster\'s side' : ''}. ${symbol ? 'The diamond (1,000 gp, consumed) is for the DM to take' : 'The diamond dust (200 gp, consumed) is for the DM to take'}. The engine does not make the glyph shed light, and seeing it, a password and what covers it are the DM's.` });
+  ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name} was inscribed ${plan.container ? 'within a container' : `on ${plan.cells.length} cell${plan.cells.length === 1 ? '' : 's'}`}; ${plan.on === 'use' ? 'it goes off when the container is opened' : plan.on === 'near' ? `it goes off when a creature comes within ${plan.feet} feet` : 'it goes off when a creature steps onto it'}${plan.types ? ` (only ${plan.types.join(', ')})` : ''}${plan.who === 'foes' ? ', sparing the caster\'s side' : ''}. ${took ? 'The powdered diamond was taken from the caster' : symbol ? 'The diamond (1,000 gp, consumed) is for the DM to take' : 'The diamond dust (200 gp, consumed) is for the DM to take'}. The engine does not make the glyph shed light, and seeing it, a password and what covers it are the DM's.` });
   return ids;
 }
 

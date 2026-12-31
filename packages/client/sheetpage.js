@@ -22,6 +22,7 @@ import { dmArmourLine } from './buildparts.js';
 import { dmLine, tableRule } from './shared/scores.js';
 import { importLine } from './tablecontrols.js';
 import { xpFact } from './conclusion.js';
+import { carryHtml, bindCarry, speedFact } from './carried.js';
 import { escStrict as esc } from './esc.js';
 const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
 
@@ -61,6 +62,7 @@ function sigilsHtml(e, o) {
 
 export function drawSheet(root, e, o) {
   const { S, dm, mine, act, dry } = o;
+  if (root.dataset) root.dataset.spellhero = e.id;   // #2380: a spell's card in here is this creature's
   const st = e.castAbil ? spellStats(e, S) : null;
   const abil = Object.entries(e.abil).map(([k, v]) => `<div><small>${k}</small><b>${signed(mod(v))}</b><small>${v}</small></div>`).join('');
   const saves = Object.keys(e.abil).map((k) => `${k.toUpperCase()} ${signed(e.saveBonus?.[k] ?? mod(e.abil[k]) + (e.saveProf.includes(k) ? e.prof : 0))}`).join(' · ');
@@ -78,7 +80,7 @@ export function drawSheet(root, e, o) {
     ${dm && missingText(e) ? `<p class="note" id="sheet-subclass-missing">${esc(missingText(e))}</p>` : ''}
     ${o.banner()}
     ${sec('abilities', 'Abilities and skills', `
-    <div class="facts">${e.inspired ? '<span class="insp" id="sheet-inspired" title="Heroic Inspiration: reroll any die right after rolling it">\u2605 Inspired</span>' : ''}<span>HP ${e.hp} / ${e.maxHp}${e.tempHp > 0 ? ` (+${e.tempHp} temporary)` : ''}</span><span id="sheet-ac">AC ${acLine(S, e, dm)}</span><span>Speed ${e.speed} ft</span><span>Initiative ${signed(e.initBonus ?? mod(e.abil.dex))}</span><span>Proficiency ${signed(e.prof)}</span>${xpFact(e)}${(mine(e) || dm) && (e.kind === 'pc' || e.coins) ? `<span id="sheet-coins">Coins: ${esc(e.coins ? purseText(e) : 'none')}</span>` : ''}</div>
+    <div class="facts">${e.inspired ? '<span class="insp" id="sheet-inspired" title="Heroic Inspiration: reroll any die right after rolling it">\u2605 Inspired</span>' : ''}<span>HP ${e.hp} / ${e.maxHp}${e.tempHp > 0 ? ` (+${e.tempHp} temporary)` : ''}</span><span id="sheet-ac">AC ${acLine(S, e, dm)}</span>${speedFact(S, e)}<span>Initiative ${signed(e.initBonus ?? mod(e.abil.dex))}</span><span>Proficiency ${signed(e.prof)}</span>${xpFact(e)}${(mine(e) || dm) && (e.kind === 'pc' || e.coins) ? `<span id="sheet-coins">Coins: ${esc(e.coins ? purseText(e) : 'none')}</span>` : ''}</div>
     <div class="stats">${abil}</div>
     ${dm && e.sheet && dmLine(e.sheet, tableRule(S.settings)) ? `<p class="note" id="sheet-scores-line">${esc(dmLine(e.sheet, tableRule(S.settings)))}</p>` : ''}
     ${e.sheet && dmArmourLine(e.sheet) ? `<p class="note" id="sheet-armour-training">${esc(dmArmourLine(e.sheet))}.</p>` : ''}
@@ -98,12 +100,13 @@ export function drawSheet(root, e, o) {
     ${listed ? `<div id="sheet-spells"></div>${spellTable(o, e, st, (e.spells ?? []).filter((id) => o.isHomebrew(id) || !listed.has(id)), true)}` : st ? spellTable(o, e, st, e.spells, false) : ''}`)}
     ${sec('story', 'Story', `${story}
     ${e.gear.length ? `<section><h3>Gear</h3><div class="facts">${e.gear.map((g) => `<span>${esc(g)}</span>`).join('')}</div></section>` : ''}
+    ${carryHtml(S, e)}
     ${sigilsHtml(e, o)}
     ${dm && e.side === 'party' ? `<section id="sheet-inspire-box"><h3>Heroic Inspiration</h3><div class="row"><button type="button" id="sheet-inspire" data-inspire="${e.inspired ? 'off' : 'on'}">${e.inspired ? 'Take Heroic Inspiration' : 'Give Heroic Inspiration'}</button></div></section>` : ''}
     ${dm && e.kind === 'pc' && e.side === 'party' ? `<section id="sheet-refresh-box"><h3>Sheet</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from sheet</button></div><p class="note" id="sheet-refresh-note">${esc(refreshNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}
     ${dm && e.kind === 'npc' ? `<section id="sheet-refresh-box"><h3>Stat block</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from stat block</button></div><p class="note" id="sheet-refresh-note">${esc(refreshBlockNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}`)}`;
   o.spells.mount(root.querySelector('#sheet-spells'), e, { can: mine(e), dm: o.dm, fight: !!o.S?.encounter, line: spellLine(st), tag: (id) => (o.isHomebrew(id) ? 'homebrew' : '') });
-  bindReactions(root, e, act); o.bindBanner(root); bindDiceFrom(root, e, act);
+  bindReactions(root, e, act); o.bindBanner(root); bindDiceFrom(root, e, act); bindCarry(root);
   const own = root.querySelector('#sheet-popout'); if (own) own.onclick = () => o.popOut();
   const home = root.querySelector('#sheet-takehome'); if (home) home.onclick = () => o.takeHome();
   for (const b of root.querySelectorAll('[data-levelup]')) b.onclick = () => { o.onLevelUp(b.dataset.levelup); };

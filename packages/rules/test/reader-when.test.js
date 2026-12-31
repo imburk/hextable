@@ -284,7 +284,8 @@ test('the other hooks: the Fly Speed, a roll that failed, the Hit Point maximum,
     assert.ok(r.ok, r.error); assert.equal(M.maxHp, before + 5, 'the target is not Prone, and its maximum still rose'); void W; }
   for (const f of ['engine/rolls.js', 'engine/resolve.js', 'engine/features.js', 'engine/world.js', 'engine/movement.js', 'engine/shared.js', 'modifiers.js', 'effects.js']) {
     const src = readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
-    assert.doesNotMatch(src, /modifiers\([^)]*'carry'/, `${f} asks nobody for carrying capacity`);
+    // #2378: modifiers.js now asks for `carry` (the sizes an `add` gives, under the Encumbrance table rule); it still judges no situation for it.
+    if (f !== 'modifiers.js') assert.doesNotMatch(src, /modifiers\([^)]*'carry'/, `${f} asks nobody for carrying capacity`);
     assert.doesNotMatch(src, /modifiers\([^)]*'hp\.max'/, `${f} asks nobody for a Hit Point maximum`);
   }
   // `d20` is asked in one place, with the creature alone, only for the dice an `onFail` modifier adds (read from the code: no apply() rolls it alone).

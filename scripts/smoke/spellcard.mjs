@@ -36,7 +36,7 @@ async function run1(browser, url, label, opts) {
         await open(page, url); await playSolo(page);
         await page.evaluate(async () => {
           const D = await import('./shared/derive.js'), h = window.hextable;
-          h.act({ type: 'addCharacter', record: D.derive({ name: 'Wiz', class: 'wizard', level: 5, abilities: { str: 10, dex: 12, con: 14, int: 16, wis: 10, cha: 10 }, skills: [], spells: ['fireball', 'magic-missile', 'prestidigitation', 'see-invisibility'] }).record, at: { q: -4, r: 3, z: 0 } });
+          h.act({ type: 'addCharacter', record: D.derive({ name: 'Wiz', class: 'wizard', level: 5, abilities: { str: 10, dex: 12, con: 14, int: 16, wis: 10, cha: 10 }, skills: [], spells: ['fireball', 'magic-missile', 'prestidigitation', 'see-invisibility', 'continual-flame'] }).record, at: { q: -4, r: 3, z: 0 } });
         });
         await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Wiz'));
         await closePanels(page);
@@ -106,6 +106,27 @@ async function run1(browser, url, label, opts) {
           if ((await casts()) !== 0) throw new Error('a key cast a spell');
         });
       }
+
+      await run.do('with spell materials tracked, the card says what the wizard needs (#2380); with the rule off it says nothing', async () => {
+        const rule = async (value) => { await page.evaluate((v) => window.hextable.act({ type: 'setting', key: 'spell-materials', value: v }), value); await wait(page, (v) => window.hextable.state.settings['spell-materials'] === v, value); };
+        const shut = async () => { if (!touch) await page.mouse.move(640, 5); if (await page.$('#spellcard')) await page.keyboard.press('Escape'); await wait(page, () => !document.getElementById('spellcard')); };      // Escape with no card closes the menu
+        const needs = async (id, words, name) => {
+          await shut();
+          await hold(row(id));
+          await wait(page, () => !!document.getElementById('spellcard'));
+          const said = await page.evaluate(() => document.querySelector('#spellcard .sc-need')?.textContent ?? '');
+          if (!words.test(said)) throw new Error(`the card of ${id} says ${JSON.stringify(said)}`);
+          const v = await cardView();
+          if (v.r.l < 0 || v.r.t < 0 || v.r.r > v.vw || v.r.b > v.vh || v.overlapsDie) throw new Error(`the card: ${JSON.stringify(v)}`);
+          await shot(name);
+        };
+        await rule('track');
+        await needs('continual-flame', /^Needs Ruby Dust worth 50 GP or more, used up\. Wiz does not have enough: ask the DM, or buy more\.$/, '4-priced');
+        await needs('fireball', /^Wiz needs a Component Pouch, an Arcane Focus or a Spellbook to cast Fireball\.$/, '5-focus');
+        await rule('ignore');
+        await needs('fireball', /^$/, '6-off');
+        await shut();
+      });
 
       await run.do('a click on the row still casts (the card is only a reading)', async () => {
         await page.click(row('magic-missile'));

@@ -9,6 +9,8 @@ import { CONTENT } from './content/index.js';
 import { col, gridOf } from './grid.js';
 import { apart, footprint, FT, gap, ground } from './space.js';
 import { canSee, coverOf, seesArea } from './sight.js';
+import { countsLoad, ladenSpeed, loadOf } from './carrying.js';
+import { tableRule } from './tablerules.js';
 
 // Things a creature can be that are not SRD conditions but work the same way.
 const STATUSES = {
@@ -547,9 +549,24 @@ export function hoversBy(s, e) {
   for (const src of sources(s, e)) for (const m of src.modifiers) if (m.on === 'speed.fly' && m.op === 'set' && m.hover === true) return true;
   return false;
 }
+// Encumbrance (rules-expansion.md, R12; carrying.js): what `e` carries under the table's rule, its `band` the one the rule acts on; null where
+// nothing is counted (the rule off, or not a hero). The `carry` hook's `add` is how many sizes larger it counts as (Powerful Build).
+export function burdenOf(s, e) {
+  const rule = tableRule(s, 'encumbrance');
+  if ((rule !== 'capacity' && rule !== 'strict') || !countsLoad(e)) return null;
+  const load = loadOf(e, CONTENT, modifiers(s, e, 'carry').add);
+  return load.band === 'half' && rule !== 'strict' ? { ...load, band: 'clear' } : load;
+}
+
 // A creature's Speed after everything that changes it. Never below 0.
 // `mode` is walk (the default), climb, swim, fly or burrow; a creature without that way of moving has 0.
 export function speedOf(s, e, mode = 'walk') {
+  const speed = freeSpeedOf(s, e, mode);
+  // What it carries, after every other change, every way of moving. With the rule off this is one lookup.
+  return speed > 0 && tableRule(s, 'encumbrance') !== 'off' ? ladenSpeed(burdenOf(s, e)?.band, speed) : speed;
+}
+// The same before what it carries (engine/burden.js reads it, to move a turn's feet by what the load alone changed).
+export function freeSpeedOf(s, e, mode = 'walk') {
   let base = mode === 'walk' ? e.speed ?? 0 : e.speeds?.[mode] ?? 0;
   // A Fly, Climb or Swim Speed something gives for a while (Dragon Wings: `speed.fly` set 60; Spider Climb: `speed.climb` set `{ speed: 1 }`), if it is more than its own.
   if (mode === 'fly' || mode === 'climb' || mode === 'swim') { const f = modifiers(s, e, `speed.${mode}`); if (f.set !== null) base = Math.max(base, f.set); }

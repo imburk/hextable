@@ -63,6 +63,7 @@ export const ranger = {
   },
   "casting": {
     "ability": "wis",
+    "focus": ["druidic"],
     "kind": "prepared",
     "cantrips": [
       0,

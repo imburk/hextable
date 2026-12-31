@@ -150,15 +150,15 @@ export const gamingSets = [
 ];
 
 export const musicalInstruments = [
-  { id: "bagpipes", name: "Bagpipes", weight: 6, cost: "30 GP", source: "SRD 5.2.1", checked: true },
-  { id: "drum", name: "Drum", weight: 3, cost: "6 GP", source: "SRD 5.2.1", checked: true },
-  { id: "dulcimer", name: "Dulcimer", weight: 10, cost: "25 GP", source: "SRD 5.2.1", checked: true },
-  { id: "flute", name: "Flute", weight: 1, cost: "2 GP", source: "SRD 5.2.1", checked: true },
-  { id: "horn", name: "Horn", weight: 2, cost: "3 GP", source: "SRD 5.2.1", checked: true },
-  { id: "lute", name: "Lute", weight: 2, cost: "35 GP", source: "SRD 5.2.1", checked: true },
-  { id: "lyre", name: "Lyre", weight: 2, cost: "30 GP", source: "SRD 5.2.1", checked: true },
-  { id: "pan-flute", name: "Pan Flute", weight: 2, cost: "12 GP", source: "SRD 5.2.1", checked: true },
-  { id: "shawm", name: "Shawm", weight: 1, cost: "2 GP", source: "SRD 5.2.1", checked: true },
-  { id: "viol", name: "Viol", weight: 1, cost: "30 GP", source: "SRD 5.2.1", checked: true },
+  { id: "bagpipes", name: "Bagpipes", weight: 6, cost: "30 GP", focus: "instrument", source: "SRD 5.2.1", checked: true },
+  { id: "drum", name: "Drum", weight: 3, cost: "6 GP", focus: "instrument", source: "SRD 5.2.1", checked: true },
+  { id: "dulcimer", name: "Dulcimer", weight: 10, cost: "25 GP", focus: "instrument", source: "SRD 5.2.1", checked: true },
+  { id: "flute", name: "Flute", weight: 1, cost: "2 GP", focus: "instrument", source: "SRD 5.2.1", checked: true },
+  { id: "horn", name: "Horn", weight: 2, cost: "3 GP", focus: "instrument", source: "SRD 5.2.1", checked: true },
+  { id: "lute", name: "Lute", weight: 2, cost: "35 GP", focus: "instrument", source: "SRD 5.2.1", checked: true },
+  { id: "lyre", name: "Lyre", weight: 2, cost: "30 GP", focus: "instrument", source: "SRD 5.2.1", checked: true },
+  { id: "pan-flute", name: "Pan Flute", weight: 2, cost: "12 GP", focus: "instrument", source: "SRD 5.2.1", checked: true },
+  { id: "shawm", name: "Shawm", weight: 1, cost: "2 GP", focus: "instrument", source: "SRD 5.2.1", checked: true },
+  { id: "viol", name: "Viol", weight: 1, cost: "30 GP", focus: "instrument", source: "SRD 5.2.1", checked: true },
 ];
 export const gear = [...adventuringGear, ...ammunition, ...arcaneFocuses, ...druidicFocuses, ...holySymbols, ...artisanTools, ...otherTools, ...gamingSets, ...musicalInstruments];

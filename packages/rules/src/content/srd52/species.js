@@ -209,9 +209,9 @@ export const species = [
             { modifier: { on: "check", op: "advantage", scope: { ability: "str" } } },
             { modifier: { on: "speed", op: "add", value: 10 } },
             { manual: "Large Form: the creature becomes Large if it is in a big enough space (it may not use the trait otherwise). The engine does not change a creature's size; the DM does, and sets it back when the effect ends." }] } } },
-      { id: "powerful-build", name: "Powerful Build", level: 1, tier: "assist", checked: true,
-        text: "Advantage on ability checks to end the Grappled condition, and you count as one size larger for your carrying capacity. The engine gives the Advantage on a check to escape a grapple; it does not track carrying capacity, which is the DM's.",
-        grants: { modifiers: [{ on: "check", op: "advantage", when: ["check.escape"] }] } },
+      { id: "powerful-build", name: "Powerful Build", level: 1, tier: "auto", checked: true,
+        text: "Advantage on ability checks to end the Grappled condition, and you count as one size larger for your carrying capacity. The engine gives the Advantage on a check to escape a grapple, and counts the size where the table uses Encumbrance.",
+        grants: { modifiers: [{ on: "check", op: "advantage", when: ["check.escape"] }, { on: "carry", op: "add", value: 1 }] } },
     ],
     lineage: { name: "Giant Ancestry", options: [
       { id: "cloud", name: "Cloud's Jaunt (Cloud Giant)", text: "Teleport a short way as a Bonus Action.", features: [
