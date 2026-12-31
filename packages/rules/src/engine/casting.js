@@ -16,7 +16,7 @@ import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear,
 import { aloft, carry, carryPlan, sentAt, sentFor, sentLanding, sentMap, offSent, standsSent, leftOutText, edgeSpot, lowFloorNote, seenBody, objectName, standingOn, targetable, armourRefusal, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, objectActor, layLine, lineGuarded, lineWay, lookAround, objectShown, isPile, panelCells, panelCuts, shellRefusal, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment, WALL_KINDS } from '../walls.js';
 import { lintMap, MAP_LIMITS, trench } from '../map.js';
-import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
+import { boundEffect, oneRevivalNote, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
 import { timePasses } from './travel.js';
 import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, fall, HOOKS, KIT, counterWindow, levitateShift, levitateWhy, seesFor, damage, igniteTouched, wardCheck, castFight, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
 import { roll, ROLL_MOST } from '../rng.js';
@@ -2311,12 +2311,14 @@ function castSpell(s, a, ctx, ev, item) {
     const toldAlready = ev.slice(before).some((x) => x.type === 'manual' && !x.partial);
     // #2355: who failed this cast's save is named on the DM's card for what is left to do (the event is partial: players are never sent it).
     const unsaved = failedTheSpell(ev.slice(before), e, targets);
-    if (sp.def.tier !== 'auto' && !toldAlready && !allLost && !far) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: sp.def.text, partial: true, standing: sp.def.tier, spell: sp.id, ...(unsaved.length ? { caught: unsaved } : {}) });
+    // #2391: the SRD's spells of the dead say their own note (`revive`), so the spell's description is not sent beside it; a homebrew one may leave more to the DM.
+    if (sp.def.tier !== 'auto' && !toldAlready && !allLost && !far && !(sp.dead && !String(sp.def.source).startsWith('homebrew'))) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: sp.def.text, partial: true, standing: sp.def.tier, spell: sp.id, ...(unsaved.length ? { caught: unsaved } : {}) });
     if (unscaled && !open) note(`Cast ${item ? `at level ${slot}` : `with a level ${slot} slot`}. The engine could not add ${unscaled}; the DM does.`);
     if (fx?.bound) settle(s, ev, fx, targets);
     else if (fx && fx.until === null) note(`${sp.name} lasts ${durationAt(sp.def, slot)}. The engine cannot time that; the DM ends it.`);
     // Outside a fight there is no turn to end: the fissures open at once after the cast, if the spell still stands (a caster whose own save at the cast broke its Concentration opens none).
     if (fx?.fissures && !s.encounter) { const list = fx.fissures.list; delete fx.fissures; if (effectsOf(s).includes(fx) && fx.zone) openFissures(s, ev, fx, list); }
+    if (sp.dead) oneRevivalNote(ev, sp.name);       // after everything that reads the events by their place
     done();
 }
 

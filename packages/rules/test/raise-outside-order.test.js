@@ -74,3 +74,37 @@ test("what is still refused, with nothing changed: a body outside the arena, one
   Object.assign(up.entities.fighter, { dead: false, hp: 5 });
   refuse(up, { type: "cast", actor: "pia", spell: "cure-wounds", target: "fighter" }, /Brenna is outside the battle/);
 });
+
+// #2391, finding 4: one revival, one by-hand note.
+const cards = (r) => r.events.filter((e) => e.type === "manual");
+test("one revival, one note for the DM: what was not taken and what to judge, nothing said twice", () => {
+  const { s } = table();
+  const m = cards(ok(revivify(s)));
+  assert.equal(m.length, 1);
+  assert.equal(m[0].text, "Revivify brought Brenna back. It took nothing for the spell (it uses up a diamond worth 300 GP or more): a table that tracks materials takes it from the party's gear. The DM judges what the engine cannot see: if Brenna died of old age the spell should not have worked, so undo this cast. Missing body parts stay missing.");
+});
+
+test("on a table that tracks materials the note says what was taken, once", () => {
+  const { s } = table();
+  ok(apply(s, { type: "setting", key: "spell-materials", value: "track" }, DM));
+  s.entities.pia.gear = ["Diamond (300 GP)"];
+  const m = cards(ok(revivify(s)));
+  assert.equal(m.length, 1);
+  assert.match(m[0].text, /^Revivify brought Brenna back\. The engine took Diamond \(300 GP\) from Pia: the DM does not take it again\. The DM judges .* stay missing\.$/i);
+});
+
+test("Raise Dead and Resurrection keep their own judgements in the one note", () => {
+  for (const [spell, own] of [["raise-dead", /must not have been Undead/], ["resurrection", /restores missing body parts, which the DM applies/]]) {
+    const { s } = table();
+    s.entities.pia.spells.push(spell);
+    s.entities.pia.slots[7] = s.entities.pia.slotsMax[7] = 1; s.entities.pia.slots[5] = s.entities.pia.slotsMax[5] = 1;
+    ok(apply(s, { type: "endEncounter" }, DM));
+    const r = ok(apply(s, { type: "cast", actor: "pia", spell, target: "fighter" }, DM));
+    const m = cards(r).filter((e) => e.name.toLowerCase().replace(" ", "-") === spell);
+    assert.equal(m.length, 1, spell);
+    assert.match(m[0].text, own);
+    assert.match(m[0].text, /brought Brenna back\. It took nothing/);
+    assert.doesNotMatch(m[0].text, /old age the spell|stays missing|\w: the DM checks/);
+    assert.ok(s.todo.cards.filter((c) => c.name === m[0].name).every((c) => c.waits), "it waits for the DM as the step did");
+  }
+});
