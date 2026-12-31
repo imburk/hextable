@@ -22,6 +22,7 @@ import { inArea } from '../space.js';
 import { basePrice, buysOf, change, cleanPurse, COINS, findLine, formatCoins, formatCp, gearThing, haggle, haggleDc, haggleOf, kindOf, lintMarket, listPrice,
   migrateMarket, parsePrice, pay, purseCp, sellOffer, settle } from '../market.js';
 import { pricedInGear } from '../materials.js';
+import { numberPackage } from '../rewards.js';
 import { readiedRefusal } from '../weapons.js';
 import { able, control, ent, fail, ownerOf, up } from './shared.js';
 import { holdsGoods, isPile, nearObject, objectName, packageHere, packagesOn, pileAt, pileContents, pileId, PILE_MAX } from './world.js';
@@ -265,10 +266,11 @@ function openPile(s, a, ev) {
   const shop = newShop(s, { id: '', kind: 'loot', name, from: null, lists: [], lines: list.map(({ id: _id, ...x }, i) => ({ id: `p${i + 1}`, ...x, qty: 1 })), coins: {}, at: { object: o.id },
     pile: { map: s.map.id, place: s.place ?? null, level: o.level, at: { ...o.at }, ...(o.by !== undefined ? { by: o.by } : {}), ...(o.left ? { left: true } : {}) },
     overrides: {}, shown, quotes: [], joint: [], waits: {}, seq: 0 });
+  numberPackage(s, shop);
   const moved = new Set(list);
   o.contents = o.contents.filter((x) => !moved.has(x));
-  ev.push({ type: 'shopOpened', shop: shop.id, name, kind: 'loot' });
-  if (shown === 'all') ev.push({ type: 'shopShown', shop: shop.id, name, to: 'all', except: [] });
+  ev.push({ type: 'shopOpened', shop: shop.id, name: shop.name, kind: 'loot' });
+  if (shown === 'all') ev.push({ type: 'shopShown', shop: shop.id, name: shop.name, to: 'all', except: [] });
 }
 
 // The worth, in copper pieces, that a line is written with when it lands by name (DEBT T543; materials.js says which names): its value before the
@@ -583,6 +585,7 @@ export const handlers = {
     const was = shop.shown;
     const list = (x) => (Array.isArray(x) ? x : []);
     shop.shown = to;
+    if (was === 'none') numberPackage(s, shop);
     // Those now shown who were not, and those it is taken from (with 'all', as everyone but some).
     let gain = null, lose = null;
     if (to === 'all') gain = was === 'all' ? null : { to: 'all', except: list(was) };

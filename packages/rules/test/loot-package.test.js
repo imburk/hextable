@@ -360,3 +360,21 @@ test("what went into a package still counts as added from the foe: not offered a
   delete s.conclusion.packed;
   assert.ok(migrate(structuredClone(s)).conclusion);
 });
+
+test("a second package of one name is numbered when players see it, and a package they were not shown is not counted (#2388)", () => {
+  const s = won();
+  const names = () => s.shops.map((x) => x.name);
+  act(s, { type: "openShop", kind: "loot", name: "Spoils" });       // shown to nobody
+  loot(s, [{ name: "A silver locket" }]);
+  act(s, { type: "conclusion", package: {} });
+  assert.deepEqual(names(), ["Spoils", "Spoils"], "a hidden one does not number the one players see");
+  loot(s, [{ name: "A ring" }]);
+  const ev = act(s, { type: "conclusion", package: {} }).events;
+  assert.deepEqual(names(), ["Spoils", "Spoils", "Spoils 2"]);
+  assert.deepEqual(ev.filter((x) => x.name).map((x) => x.name), ["Spoils 2", "Spoils 2"]);
+  const first = act(s, { type: "showShop", shop: s.shops[0].id, to: ["pat"] }).events;
+  assert.equal(first[0].name, "Spoils 3", "numbered as it is first shown");
+  assert.deepEqual(viewShops(s, PAT).map((x) => x.name).sort(), ["Spoils", "Spoils 2", "Spoils 3"]);
+  act(s, { type: "showShop", shop: s.shops[0].id, to: "all" });
+  assert.equal(s.shops[0].name, "Spoils 3", "a name players have read stays");
+});

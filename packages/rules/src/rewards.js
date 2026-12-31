@@ -310,6 +310,19 @@ export function foeCarry(s, c) {
   return out;
 }
 
+// Two loot packages a player is shown do not go by one name (docs/specs/shops.md, P8 part 2): the one coming into view is numbered,
+// "Spoils 2". Only packages that all of its viewers are shown count, so a name never tells anyone of a package they were not shown.
+export function numberPackage(s, shop) {
+  if (shop.kind !== 'loot' || shop.shown === 'none') return;
+  const seen = (x) => x.shown === 'all' || (Array.isArray(x.shown) && Array.isArray(shop.shown) && shop.shown.every((u) => x.shown.includes(u)));
+  const taken = new Set((s.shops ?? []).filter((x) => x !== shop && x.kind === 'loot' && seen(x)).map((x) => x.name.toLowerCase()));
+  if (!taken.has(shop.name.toLowerCase())) return;
+  for (let n = 2; ; n++) {
+    const name = `${shop.name.slice(0, MARKET_LIMITS.name - String(n).length - 1).trimEnd()} ${n}`;
+    if (!taken.has(name.toLowerCase())) { shop.name = name; return; }
+  }
+}
+
 // "Make a package of these" (docs/specs/shops.md, P8 part 2): the loot lines nobody has been given become a loot package, shown to
 // everyone, and leave the form; XP and the lines that have a holder stay. Coin lines are its coins, a whole item of the pack is that item,
 // anything else its name, each as publishing would have read it. All of it is checked before anything changes.
@@ -338,10 +351,11 @@ function packageLoot(fail, s, c, how, ev) {
   }
   const shop = newShop(s, { id: '', kind: 'loot', name, from: null, lists: [], lines, coins, ...(how.object !== undefined ? { at: { object: how.object } } : {}),
     overrides: {}, shown: 'all', quotes: [], joint: [], waits: {}, seq: 0 });
+  numberPackage(s, shop);
   c.loot = c.loot.filter((l) => !free.includes(l));
   // What went into the package, by name, for `foeCarry`. Optional: a conclusion that never made one has no such field.
   c.packed = [...(c.packed ?? []), ...free.map((l) => ({ name: l.name, qty: l.qty }))];
-  ev.push({ type: 'shopOpened', shop: shop.id, name, kind: 'loot' }, { type: 'shopShown', shop: shop.id, name, to: 'all', except: [] }, { type: 'conclusionEdited', fight: c.fight });
+  ev.push({ type: 'shopOpened', shop: shop.id, name: shop.name, kind: 'loot' }, { type: 'shopShown', shop: shop.id, name: shop.name, to: 'all', except: [] }, { type: 'conclusionEdited', fight: c.fight });
 }
 
 // The record as it is kept and sent to the DM; view.js shapes it for players.

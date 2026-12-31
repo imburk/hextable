@@ -8380,3 +8380,19 @@ test("packaged loot: the DM's record of the lines that went into a package is se
     ],
   }, () => {});
 });
+
+// A loot package is numbered only against packages its viewers are shown (#2388).
+test("loot packages: a hidden package of the same name changes nothing a player is sent when another is made and shown", () => {
+  twin({
+    setup(w) {
+      const at = w.state.entities.fighter.pos;
+      w.must({ type: "startEncounter", center: { q: at.q, r: at.r } });
+      w.must({ type: "endEncounter" });
+    },
+    steps: [
+      { by: "dm", act: { type: "conclusion", edit: { loot: { add: [{ name: "A silver locket" }] } } } },
+      { by: "dm", act: { type: "conclusion", package: {} } },
+      (w) => assert.equal(w.state.shops.at(-1).name, "Spoils"),
+    ],
+  }, (w) => w.must({ type: "openShop", kind: "loot", name: "Spoils" }));
+});
