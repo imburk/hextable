@@ -664,6 +664,84 @@ export async function fightCopy(browser, url) {
   });
 }
 
+// The ready map (#2369): a DM with no picture and no world file. Solo at both sizes: one tap, the picture is there with its scale, and a route on it has its length.
+// Then a hosted table: the DM's drawn map reaches a player on a phone once the party is on it.
+const beginReady = async (page, press) => {
+  await openTab(page, 'dm/map');
+  await page.locator('#dm-atlas-ready').scrollIntoViewIfNeeded();
+  await press('#dm-atlas-ready');
+  await waitShown(page, '#atlas', true, 30000);
+  await wait(page, () => document.getElementById('at-pic').naturalWidth === 2000 && !document.getElementById('at-pic').hidden, null, 30000);
+  await cardSays(page, 'it is 60 miles across');
+};
+
+export async function ready(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, tag = touch ? 'phone' : 'wide', dir = process.env.SMOKE_SHOTS;
+    if (dir) mkdirSync(dir, { recursive: true });
+    const ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const shot = (n) => (dir ? page.screenshot({ path: `${dir}/atlas-ready-${n}-${tag}.png` }) : null);
+      const press = async (sel) => { const l = page.locator(sel).first(); await (touch ? l.tap({ timeout: 10000 }) : l.click({ timeout: 10000 })); };
+      const tapAt = async (x, y) => { const q = await spot(page, x, y); await (touch ? page.touchscreen.tap(q.x, q.y) : page.mouse.click(q.x, q.y)); };
+      await run.do('"Begin with a ready map": the atlas opens on the drawn country, its scale said on the card', async () => {
+        await open(page, url); await playSolo(page); await calm(page);
+        await beginReady(page, press); await page.waitForTimeout(600); await shot('1-begun');     // the DM tools have slid away
+        const n = await nodeNamed(page, 'The countryside'); if (n.scale !== 'region' || n.miles !== 3 || n.size.join() !== '2000,1500') throw new Error(JSON.stringify(n));
+      });
+      await run.do('it is renamed, two places are pinned, and the route between them takes its miles from the scale', async () => {
+        await page.fill('#at-card [data-ed="name"]', 'The March'); await press('#at-card [data-at="ed-map"]'); await cardSays(page, 'Editing The March');
+        for (const [x, y, name, count] of [[588, 969, 'Saltquay', 1], [1300, 1078, 'Towerfoot', 2]]) {
+          await tapAt(x, y); await page.fill('#at-card [data-ed="name"]', name); await press('#at-card [data-at="ed-pin"]');
+          await wait(page, (c) => document.querySelectorAll('#at-pins [data-pin]').length === c, count);
+        }
+        await press('#at-card [data-at="ed-draw"]'); await cardSays(page, 'starts at'); await tapAt(588, 969); await cardSays(page, 'From Saltquay'); await tapAt(1300, 1078);
+        await cardSays(page, "miles by the map's scale"); await press('#at-card [data-at="ed-route"]');
+        await wait(page, () => window.hextable.state.world.routes.some((r) => r.scaled && Math.abs(r.miles - 21.6) < 0.5), null, 10000);
+        await shot('2-pins'); await sound(page, 'the ready map with pins');
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
+export async function readyTable(browser, url) {
+  await scenario('travel: the ready map at a hosted table, a player on a phone', async (run) => {
+    const dir = process.env.SMOKE_SHOTS;
+    const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } }), phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const host = await hostCtx.newPage(), phone = await phoneCtx.newPage();
+      run.watch(host, ' (host)'); run.watch(phone, ' (phone)');
+      const click = (sel) => host.locator(sel).first().click({ timeout: 10000 });
+      await run.do('the DM begins with a ready map and makes the map in play a place on it: the player is sent the picture', async () => {
+        await open(host, url); await host.fill('#lobby-name', 'Smoke DM'); await host.click('#lobby-host');
+        await wait(host, () => document.querySelector('#dm-table code')?.textContent.length === 6);
+        const code = await host.evaluate(() => document.querySelector('#dm-table code').textContent);
+        await open(phone, url); await phone.fill('#lobby-name', 'Smoke Player'); await phone.fill('#lobby-code', code); await phone.click('#lobby-join');
+        await openTab(host, 'dm'); await waitShown(host, '#dm'); await host.click('#dm-table button:has-text("Let in")');
+        await waitShown(phone, '#lobby', false); await wait(phone, () => window.hextable.state?.entities?.fighter);
+        await closeMenu(host);
+        await beginReady(host, click);
+        if (await shown(phone, '#btn-atlas')) throw new Error('the player has the atlas before the party is on it');
+        await click('#at-card [data-at="ed-map"]'); await cardSays(host, 'Editing The countryside');
+        const q = await spot(host, 588, 969); await host.mouse.click(q.x, q.y);
+        await host.selectOption('#at-card [data-ed="to"]', '@play'); await click('#at-card [data-at="ed-pin"]');
+        await waitShown(phone, '#btn-atlas', true, 20000); await phone.locator('#btn-atlas').tap(); await waitShown(phone, '#atlas');
+        await wait(phone, () => document.getElementById('at-crumbs').textContent.includes('The countryside'));
+        const up = phone.locator('#at-crumbs button', { hasText: 'The countryside' }); if (await up.count()) await up.first().tap();
+        await wait(phone, () => document.getElementById('at-pic').naturalWidth === 2000 && !document.getElementById('at-pic').hidden, null, 30000);
+        // A pin drawn at the table is theirs once shown (W9b); the picture is theirs already.
+        if (await phone.locator('#at-pins [data-pin]').count()) throw new Error('the player was sent a pin not shown');
+        await host.locator('#at-pins [data-pin]').first().click(); await click('#at-card [data-at="ed-show"]');
+        await wait(phone, () => document.querySelectorAll('#at-pins [data-pin]').length === 1, null, 15000);
+        if (dir) { mkdirSync(dir, { recursive: true }); await phone.screenshot({ path: `${dir}/atlas-ready-3-player.png` }); }
+        await sound(phone, 'the player\'s ready map');
+      });
+    } finally { await hostCtx.close(); await phoneCtx.close(); }
+  });
+}
+
 export default async function travel(browser, url) {
   await solo(browser, url, 'travel at 1280x800', { viewport: { width: 1280, height: 800 } });
   await solo(browser, url, 'travel at 390x844, touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -673,4 +751,7 @@ export default async function travel(browser, url) {
   await editor(browser, url, 'the atlas editor at 390x844, touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await table(browser, url);
   await fightCopy(browser, url);
+  await ready(browser, url, 'a ready map at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await ready(browser, url, 'a ready map at 390x844, touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await readyTable(browser, url);
 }
