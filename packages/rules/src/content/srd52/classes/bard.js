@@ -512,12 +512,14 @@ export const bard = {
         "level": 3,
         "tier": "assist",
         "checked": true,
-        "text": "When a creature you can see within 60 feet makes a damage roll or succeeds on an ability check or attack roll, use your Reaction and a use of Bardic Inspiration to roll the die and subtract it. Set by standing instruction: a player is asked when a foe's attack roll hits. On a check or a damage roll, or on an ally's roll, the DM subtracts the die by hand and marks the Reaction and the use spent.",
+        "text": "When a creature you can see within 60 feet makes a damage roll or succeeds on an ability check or attack roll, use your Reaction and a use of Bardic Inspiration to roll the die and subtract it. Set by standing instruction: a player is asked when a foe's attack roll hits or a foe succeeds at escaping a grapple, and at a foe's damage roll too if set to ask at those. On any other check, a secret roll or an ally's roll, the DM subtracts the die by hand and marks the Reaction and the use spent.",
         "grants": {
           "reaction": {
             "on": "rolled",
             "of": [
-              "attack"
+              "attack",
+              "check",
+              "damage"
             ],
             "when": "success",
             "within": 60,

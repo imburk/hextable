@@ -673,6 +673,8 @@ export function derive(sheet, opts = {}) {
       if (r.cut?.add) { r.cut = { dice: dice(r.cut.dice, r.cut.add.reduce((n, x) => n + amount(x, c, level, abil), 0)) }; }
       if (Array.isArray(r.effects)) r.effects = bake(r.effects);                 // a damaged Reaction's own steps (species.md, S10: Storm's Thunder)
       out.reaction = r;
+      // `once` (Boon of Fate): one use, back on a Short or Long Rest and as its holder rolls Initiative (engine/features.js).
+      if (r.once) { out.uses = { max: 1, recharge: 'short', initiative: true }; out.reaction = { ...r, cost: f.id }; }
     }
     // Since #224: movement with another feature's action, Brutal Strike's options, Relentless Rage's
     // Hit Points, and what happens on rolling Initiative, with their class numbers put in.

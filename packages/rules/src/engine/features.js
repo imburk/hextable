@@ -109,6 +109,7 @@ function initiativeFeatures(s, ev) {
   for (const id of ids) {
     const e = s.entities[id];
     if (!e?.feats || e.dead) continue;
+    for (const f of e.feats) if (f.uses?.initiative) e.uses[f.id] = f.uses.max;      // once until Initiative (Boon of Fate)
     const used = new Set(), mine = reactionsOf(e);
     for (const f of e.feats.filter((x) => x.initiative).sort((a, b) => !!b.uses - !!a.uses)) {
       const x = f.initiative, pool = featOf(e, x.regain);
@@ -607,7 +608,7 @@ export const handlers = {
       else { need(s, e, 'action', 'utilize'); payAction(s, e, 'utilize'); }
     }
     if (u.check) {
-      const c = u.check, dc = o.dc?.[u.id] ?? c.dc, r = abilityCheck(s, e, c, false, [], [], { ev, dc });
+      const c = u.check, dc = o.dc?.[u.id] ?? c.dc, r = abilityCheck(s, e, c, false, [], [], { ev, dc, hiddenDc: true });      // players are not told an object's DC: no reaction of another's is asked about it (rolls.js `reactToRolled`)
       ev.push({ type: 'check', id: e.id, ability: c.ability, ...(c.skill ? { skill: c.skill } : {}), ...(c.tool ? { tool: c.tool } : {}), ...r, dc, success: r.total >= dc, what: `${u.name}: ${name}`, object: o.id, ...unnamedNow(s, o) });
       if (r.total < dc) {
         // What a failed check does (`onFail`, #1577: the Poisoned Needle, "on a failed check, the creature triggers the trap"): the state it goes to and the steps it runs, as a use that worked does. The item it costs is kept.
