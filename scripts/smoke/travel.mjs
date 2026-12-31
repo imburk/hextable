@@ -398,7 +398,8 @@ export async function editor(browser, url, label, opts) {
         await page.fill('#at-card [data-row="1"][data-col="q"]', 'wolf'); await press('#at-card [data-found="1"] [data-monster="wolf"]'); await press('#at-card [data-row="1"] ~ * [data-at="ed-more"], #at-card [data-at="ed-more"]');
         await page.fill('#at-card [data-row="1"][data-col="text"]', 'Wolves in the reeds.'); await cardSays(page, '1 in 4'); await shot('6b-table'); await solidEdit(page, 'an encounter table');
         await press('#at-card [data-at="ed-tabled"]');
-        await wait(page, () => { const w = window.hextable.state.world, r = w.routes.find((x) => x.name === 'The plank road'), t = w.tables.find((x) => x.id === r.encounters?.table); return r.encounters?.every === 240 && t?.die === '1d4' && t.rows[1].foes[0].monster === 'wolf' && t.rows[1].foes[0].count === 2; }, null, 10000);
+        // The way takes 3 hours, so a new table starts at half of it: every 4 hours would never roll (#2361).
+        await wait(page, () => { const w = window.hextable.state.world, r = w.routes.find((x) => x.name === 'The plank road'), t = w.tables.find((x) => x.id === r.encounters?.table); return r.encounters?.every === 90 && t?.die === '1d4' && t.rows[1].foes[0].monster === 'wolf' && t.rows[1].foes[0].count === 2; }, null, 10000);
         await tapAt(250, 300); await page.selectOption('#at-card [data-ed="battle"]', 'tavern'); await shot('6c-fight-map'); await solidEdit(page, 'a fight map'); await press('#at-card [data-at="ed-pin"]');
         await wait(page, () => Object.values(window.hextable.state.world.nodes).find((n) => n.name === 'Salt marsh').pins.find((q) => q.name === 'The old mere').battle?.join() === 'tavern-map', null, 10000);
       });

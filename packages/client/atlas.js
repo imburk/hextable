@@ -147,7 +147,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   // A place made at the table, or gone from the world file, has nothing prepared to go back to.
   const resettable = (node) => !S().world?.nodes?.[node]?.added && !at.nodes[node]?.gone;
   function goButtons(what, node, label, { main = true, note = '', off = false, pin = null } = {}) {
-    const to = { node, ...(pin ? { pin } : {}) };
+    const to = { node, ...(pin ? { spot: pin } : {}) };      // not `data-pin`: that names a pin on the picture
     const r = stale(node);
     if (!r) return btn(what, label, { main, note, off, data: to });
     return `<p class="note at-stale">${esc(nodeName(node))} was left ${Math.floor(leftFor(S(), r) / 1440)} days ago. Is it as they left it?</p>${btn(what, `${label}: as they left it`, { main, off, data: { ...to, stale: 'keep' } })}${resettable(node) ? btn(what, `${label}: put back as prepared`, { off, data: { ...to, stale: 'reset' } }) : ''}`;
@@ -378,7 +378,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     else if (sel?.kind === 'pin') { const p = at.nodes[view]?.pins.find((x) => x.id === sel.id); if (!p) { sel = null; return drawCard(); } html = pinCard(p); }
     else html = at.journey ? journeyCard() : homeCard();
     if (html === drawn) return fill();
-    const f = card.contains(document.activeElement) ? document.activeElement : null, key = f && (f.dataset.in ? `[data-in="${f.dataset.in}"]` : f.dataset.ed ? `[data-ed="${f.dataset.ed}"]` : f.dataset.row ? `[data-row="${f.dataset.row}"][data-col="${f.dataset.col}"]` : f.dataset.at ? `[data-at="${f.dataset.at}"]${['id', 'pace', 'node', 'pin', 'route', 'row', 'monster', 'key', 'how', 'i'].filter((k) => f.dataset[k]).map((k) => `[data-${k}="${CSS.escape(f.dataset[k])}"]`).join('')}` : null);
+    const f = card.contains(document.activeElement) ? document.activeElement : null, key = f && (f.dataset.in ? `[data-in="${f.dataset.in}"]` : f.dataset.ed ? `[data-ed="${f.dataset.ed}"]` : f.dataset.row ? `[data-row="${f.dataset.row}"][data-col="${f.dataset.col}"]` : f.dataset.at ? `[data-at="${f.dataset.at}"]${['id', 'pace', 'node', 'spot', 'route', 'row', 'monster', 'key', 'how', 'i'].filter((k) => f.dataset[k]).map((k) => `[data-${k}="${CSS.escape(f.dataset[k])}"]`).join('')}` : null);
     const more = !!card.querySelector('.at-more')?.open, checks = !!card.querySelector('.at-checks')?.open, top = card.scrollTop;
     drawn = html; card.innerHTML = html; card.scrollTop = top; fill();
     if (more && card.querySelector('.at-more')) card.querySelector('.at-more').open = true;
@@ -715,7 +715,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     goto: (d) => send({ type: 'goTo', node: d.node, ...(d.stale ? { stale: d.stale } : {}) }),
     cut: (d, b) => {
       const p = sel?.kind === 'pin' ? at.nodes[view]?.pins.find((x) => x.id === sel.id) : null, entry = p?.to === d.node ? p.entry : null, battle = ['map', 'vessel'].includes(at.nodes[d.node].kind);
-      const go = () => send({ type: 'loadMap', node: d.node, ...(d.pin ? { pin: d.pin } : {}), ...(entry && battle ? { entry } : {}), ...(d.stale ? { stale: d.stale } : {}) });
+      const go = () => send({ type: 'loadMap', node: d.node, ...(d.spot ? { pin: d.spot } : {}), ...(entry && battle ? { entry } : {}), ...(d.stale ? { stale: d.stale } : {}) });
       if (loose()) sure(b, 'Tap again: this map is lost', go); else go();
     },
     keep: () => send({ type: 'nodeAdd', here: true, node: { name: String(S().map.name ?? 'The map').slice(0, 60) || 'The map', kind: 'map', ...(view ? { parent: view } : {}) } }),
