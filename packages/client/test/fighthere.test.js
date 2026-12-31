@@ -137,3 +137,11 @@ test('on a place made for a fight the party is still shown at the pin it stood a
   const [mark] = TR.markersOn(TR.atlasOf(s, true), 'port');
   assert.equal(mark.pin?.id, 'p-tavern'); assert.deepEqual(mark.nodes, [s.place]);
 });
+
+test('the foes are asked for close only where some are named (#2367)', () => {
+  const entry = { kind: 'stock', stock: 'forest-road' };
+  assert.equal(FH.fightAction(entry, { journey: true, shown: 1, close: true }).close, true);
+  assert.equal(FH.fightAction(entry, { foes: [{ monster: 'wolf', count: 1 }], shown: 1, close: true }).close, true);
+  assert.equal(FH.fightAction(entry, { shown: 1, close: false }).close, undefined);
+  assert.equal(FH.fightAction(entry, { shown: 0, close: true }).close, undefined);
+});

@@ -22,7 +22,7 @@ import { DAY_MINUTES, routeMinutes, routesBetween, scaleMinutes } from '../trave
 import { endRoadScene } from '../scenes.js';
 import { roll, RuleError } from '../rng.js';
 import { sightRule, unknown } from '../vision.js';
-import { able, control, controllerOf, endRest, ent, fail, up } from './shared.js';
+import { able, ARENA_RADIUS, control, controllerOf, endRest, ent, fail, up } from './shared.js';
 import { aloft, lookAround, nearObject, objectOf, placeCreature, revealRegion, unfollow } from './world.js';
 import { makeEntity } from './sheets.js';
 import { dawn } from './rests.js';
@@ -788,6 +788,8 @@ export function siteName(given, otherwise) {
 
 // ---------- the foes of such a fight ----------
 export const MOST_FOES = 40;
+// How far off foes stand where the DM asks for them close (`close`: an ambush, #2367): one move of most heroes.
+export const CLOSE_FEET = 30;
 // Puts one creature of the monster `tpl` (its record; `key`, its id) at a place already checked. `spawn` (dm.js) and the foes below are put on the map by it.
 export function putCreature(s, key, tpl, pos, { name, type, hidden }, ev) {
   const id = `m${++s.seq}`;
@@ -796,10 +798,10 @@ export function putCreature(s, key, tpl, pos, { name, type, hidden }, ev) {
   noteRuns(s, s.entities[id], 'added');                   // abilities the DM runs for it (todo.js)
   return s.entities[id];
 }
-// The foes an action names, or a table's row (`given`), with `hidden` (the DM shows them when they like) and `start` (false: they are set down and no fight starts yet). Checked before anything is changed; the dice of a
-// count are rolled as they are placed.
+// The foes an action names, or a table's row (`given`), with `hidden` (the DM shows them when they like), `start` (false: they are set down and no fight starts yet) and `close` (they stand at most CLOSE_FEET off,
+// whatever the distance rolled or the far end). Checked before anything is changed; the dice of a count are rolled as they are placed.
 export function foesOf(s, a, given = null) {
-  for (const k of ['hidden', 'start']) a[k] === undefined || typeof a[k] === 'boolean' || fail(`"${k}" is true or false.`);
+  for (const k of ['hidden', 'start', 'close']) a[k] === undefined || typeof a[k] === 'boolean' || fail(`"${k}" is true or false.`);
   !(a.hidden && a.start) || fail('A fight does not start with foes nobody has seen: show them first, or leave out "hidden".');
   const list = a.foes ?? given ?? [];
   (Array.isArray(list) && list.length <= WORLD_LIMITS.foes) || fail(`"foes" is a list of at most ${WORLD_LIMITS.foes} monsters.`);
@@ -807,11 +809,12 @@ export function foesOf(s, a, given = null) {
     (isRec(f) && typeof f.monster === 'string' && Object.hasOwn(MONSTERS, f.monster)) || fail(`There is no monster "${String(f?.monster).slice(0, 60)}".`);
     (f.count === undefined || (Number.isInteger(f.count) && f.count >= 1 && f.count <= WORLD_LIMITS.foeCount) || (typeof f.count === 'string' && FOE_COUNT.test(f.count))) || fail(`A foe's "count" is a whole number from 1 to ${WORLD_LIMITS.foeCount}, or dice such as "1d4+1".`);
   }
-  return { list, hidden: a.hidden === true, start: a.start !== false && a.hidden !== true };
+  return { list, hidden: a.hidden === true, start: a.start !== false && a.hidden !== true, close: a.close === true };
 }
 // Sets foes down: `distance` ({ feet, dice }) from the first of the party in the marching order, on the line to the map's far end, at the nearest places that fit; at the far end where there is no distance, or the map is too
-// small for it (the DM is told). Then their rooms are shown and the fight starts, unless they are hidden or `start` is false.
-export function placeFoes(s, { list, hidden, start }, distance, ev) {
+// small for it (the DM is told). With `close` the distance is CLOSE_FEET at most, and the arena keeps its usual size. Then their rooms are shown and the fight starts, unless they are hidden or `start` is false.
+export function placeFoes(s, { list, hidden, start, close }, distance, ev) {
+  if (close && !(distance?.feet <= CLOSE_FEET)) distance = { feet: CLOSE_FEET };
   const G = gridOf(s.map), party = Object.values(s.entities).filter((e) => e.side === 'party' && !e.dead);
   party.length || fail('Nobody of the party is there.');
   const from = { ...marchOrder(party)[0].pos }, far = farEnd(s, G, from), full = G.dist(from, far), cells = distance ? Math.max(1, Math.round(distance.feet / (s.map.cellFeet ?? 5))) : Infinity;
@@ -838,14 +841,14 @@ export function placeFoes(s, { list, hidden, start }, distance, ev) {
   placed.length || fail('There is no room on this map for any of the foes: choose another.');
   if (left.length) ev.push({ type: 'manual', actor: null, name: 'Foes left out', partial: true, text: `${left.reduce((t, x) => t + x.n, 0)} of the foes were not set down: ${left.map((x) => `${x.name}, ${x.n} of ${x.of}`).join('; ')}. A fight is given at most ${MOST_FOES} foes at once, and no more than the map has room for. Add the rest as you like.` });
   const ids = placed.map((e) => e.id);
-  ev.push({ type: 'foesPlaced', ids, ...(distance ? { feet: distance.feet, dice: distance.dice } : {}), far: !distance || !!small });
+  ev.push({ type: 'foesPlaced', ids, ...(distance ? { feet: distance.feet, ...(distance.dice ? { dice: distance.dice } : {}) } : {}), far: !distance || !!small });
   if (small) ev.push({ type: 'manual', actor: null, name: 'Encounter distance', partial: true, text: `The foes are met ${distance.feet} feet away, and this map is not that long: they stand at its far end, ${full * (s.map.cellFeet ?? 5)} feet away.` });
   if (hidden) return ids;
   for (const e of placed) { const sf = under(s.map, e.pos), r = sf ? regionAt(s.map, sf.level.id, e.pos) : null; if (r && !r.revealed) revealRegion(s, r, ev); }
   lookAround(s, ev);
   if (start) {
     const a = G.toWorld(from), b = G.toWorld(placed[0].pos), center = G.fromWorld((a.x + b.x) / 2, (a.z + b.z) / 2);
-    startEncounter(s, { q: center.q, r: center.r }, ev, Math.min(100, Math.max(4, ...[...party, ...placed].map((e) => G.dist(center, e.pos) + 1))), null, { dm: true });
+    startEncounter(s, { q: center.q, r: center.r }, ev, Math.min(100, Math.max(close ? ARENA_RADIUS : 4, ...[...party, ...placed].map((e) => G.dist(center, e.pos) + 1))), null, { dm: true });
   }
   return ids;
 }

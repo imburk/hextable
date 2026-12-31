@@ -1448,3 +1448,8 @@ What was left of W8. Teleportation Circle is C4 of [rules-expansion.md](rules-ex
 - **Water.** A creature at the water's surface on a floating deck is not in the water (`space.js` `waterAt`).
 - **What players are sent.** The vehicle's move is an `object` event (`verb: 'moved'`, `driven: true`) and each passenger's is `placed`, both filtered as any: a passenger they may not know of is not told (`twin-vehicles.test.js`).
 - **On screen.** "Map, sight and light": the vehicle's row has "Move it"; the next tap on the map is where it goes. The deck is drawn as planks.
+
+## Build notes: an ambush close by (#2367)
+
+- `journeyFight` and `nodeAdd { site }` take **`close: true`**: the foes stand at most 30 feet from the first of the party in the marching order, whatever the encounter distance rolled (a nearer roll stands) and in place of the far end where none is rolled. The arena keeps its usual radius. Without `close`, Decision 7 is unchanged.
+- The "Fight here" card asks "How far off they are" once foes are named: **Close, 30 feet** (chosen) or the distance as rolled (on a journey) or across the map. The SRD's encounter distance is the DM's to take with one tap.

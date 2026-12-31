@@ -240,3 +240,23 @@ test("aboard, a fight the DM calls ends the wait only once the players see somet
     if (stopped) { g.ok({ type: "journeyResume" }); assert.equal(view(g.s, PAT).roadStopped, undefined, "they travel on"); }
   }
 });
+
+test("an ambush asked for close (`close`, #2367): the foes stand at most 30 feet off whatever was rolled, a melee hero can be beside one in the first turn, and the arena keeps its usual size", () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const { s, ok, no } = setOut(table(road("engine", WOLVES), seed)); ok({ type: "journeyStep", hours: 4 }); if (s.journey.stopped !== "fight") continue;
+    no({ type: "journeyFight", stock: "forest-road", close: "yes" }, /"close" is true or false/);
+    const put = of(ok({ type: "journeyFight", stock: "forest-road", close: true }), "foesPlaced")[0], G = gridOf(s.map), from = arrivalSpots(s.map, 1, "near").spots[0];
+    assert.ok(put.feet <= 30 && !put.far, `${put.feet}`);
+    const near = Math.min(...wolves(s).map((w) => G.dist(from, w.pos) * 5));
+    assert.ok(near <= 35, `the nearest wolf is ${near} feet off`);      // 30 feet of Speed and 5 of reach
+    for (const w of wolves(s)) assert.ok(G.dist(from, w.pos) * 5 <= 45);
+    assert.ok(Object.keys(s.encounter.arena).length > 100, "the usual arena (radius 6), not one drawn tight round them");
+  }
+  // "Fight here" at a pin has no rolled distance: without `close` the foes are at the map's far end.
+  for (const close of [false, true]) {
+    const { s, ok } = atPort(table());
+    ok({ type: "nodeAdd", node: { site: true }, stock: "forest-road", foes: [{ monster: "wolf" }], ...(close ? { close } : {}) });
+    const G = gridOf(s.map), d = G.dist(arrivalSpots(s.map, 1, "near").spots[0], wolves(s)[0].pos) * 5;
+    assert.ok(close ? d <= 35 : d >= 100, `${close}: ${d}`);
+  }
+});

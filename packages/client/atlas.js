@@ -229,7 +229,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   }
   // Who fights, on a map of the atlas: the group at one pin. A split party starts with the group at `pin`, or the first.
   function openFight({ pin = null, row = null } = {}) {
-    pick({ kind: 'fight', foes: null, row, q: '', how: 'start', wrong: '' });
+    pick({ kind: 'fight', foes: null, row, q: '', how: 'start', close: true, wrong: '' });
     if (at.journey) return;
     const ids = present(), p = pin ?? pinAt(ids[0]);
     if (ids.some((id) => pinAt(id) !== p)) { who = new Set(ids.filter((id) => pinAt(id) === p)); draw(); }
@@ -241,7 +241,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const how = [['start', 'Start the fight'], ['talk', 'Let them talk'], ['hidden', 'Keep them hidden']];
     return `<details class="at-foes"${sel.open ? ' open' : ''}><summary>${esc(foes.length ? `Foes: ${foesText(foes)}` : 'Name the foes (or add them later)')}</summary>
       ${rows ? `<ul class="at-foe-list">${rows}</ul>` : ''}<input type="search" class="at-search" data-in="foe" value="${esc(sel.q)}" placeholder="Monster name" aria-label="Find a monster" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><div id="at-found" class="at-acts">${foundList()}</div></details>
-      ${foes.length ? `<div class="at-pace" role="group" aria-label="When they get there">${how.map(([v, t]) => `<button type="button" data-at="how" data-how="${v}" aria-pressed="${sel.how === v}">${t}</button>`).join('')}</div>` : ''}`;
+      ${foes.length ? `<div class="at-pace" role="group" aria-label="When they get there">${how.map(([v, t]) => `<button type="button" data-at="how" data-how="${v}" aria-pressed="${sel.how === v}">${t}</button>`).join('')}</div><div class="at-pace" role="group" aria-label="How far off they are">${[[true, 'Close, 30 feet'], [false, at.journey ? 'As far as rolled' : 'Across the map']].map(([v, t]) => `<button type="button" data-at="close" data-close="${v}" aria-pressed="${sel.close === v}">${t}</button>`).join('')}</div>` : ''}`;
   }
   function fightCard(choices) {
     const j = at.journey, go = fighters(), foes = foesShown(S(), sel);
@@ -699,12 +699,13 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     'foe-more': (d) => { sel.foes = stepFoe(foesShown(S(), sel), Number(d.i), 1); sel.wrong = ''; draw(); },
     'foe-less': (d) => { sel.foes = stepFoe(foesShown(S(), sel), Number(d.i), -1); sel.wrong = ''; draw(); },
     how: (d) => { sel.how = d.how; draw(); },
+    close: (d) => { sel.close = d.close === 'true'; draw(); },
     ground: (d) => {
       const c = fightChoices(S(), fighters()), rows = c && groundRows(c), own = DRAWN_ROWS.find((x) => x.key === d.key);
       const r = own ? c && { entry: { kind: 'drawn', map: drawing.blank(own.grid) } } : rows && [...rows.bound, ...rows.fitting, ...rows.others].find((x) => x.key === d.key); if (!r) return;
       const wrong = (why) => { sel.wrong = why; card.scrollTop = 0; draw(); };
       if (busy()) return wrong('The table was still playing a turn. Tap again.');
-      const a = { ...fightAction(r.entry, { journey: !!at.journey, who: fighters(), foes: sel.foes, row: sel.row, shown: foesShown(S(), sel).length, how: sel.how }), ...(d.stale ? { stale: d.stale } : {}) };
+      const a = { ...fightAction(r.entry, { journey: !!at.journey, who: fighters(), foes: sel.foes, row: sel.row, shown: foesShown(S(), sel).length, how: sel.how, close: sel.close }), ...(d.stale ? { stale: d.stale } : {}) };
       // Asked of the engine on a copy, where the copy has the map: the transport alone holds the world file's maps.
       if (r.entry.kind !== 'place' && !a.bound) { const t = tryOut(a); if (!t.ok) return wrong(t.error); }
       // The table goes to the map and the atlas puts itself away; a fight aboard moves nobody, so the card goes back by itself.
