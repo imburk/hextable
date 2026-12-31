@@ -136,7 +136,7 @@ export function goneWords(who, ev, off = '', held = 0) {
   return left > 0 ? `${who} has ${left} ${ev.item} left.` : `${who} no longer has ${ev.item}${off}.`;
 }
 // Coins a spell used up (#2380): the coins event's `taken`, with the spell's name.
-export const spentWords = (who, ev) => `${who} used ${Object.entries(ev.taken ?? {}).map(([k, v]) => `${v.toLocaleString('en')} ${k.toUpperCase()}`).join(', ')} for ${ev.spell}.`;
+export const spentCoinWords = (who, ev) => `${who} used ${Object.entries(ev.taken ?? {}).map(([k, v]) => `${v.toLocaleString('en')} ${k.toUpperCase()}`).join(', ')} for ${ev.spell}.`;
 // How many of the gone thing the creature still carries, by the state this screen holds. `nameOf`: derive.js `itemName` for a sheet item, or null.
 export function stillHeld(S, ev, nameOf) {
   const e = S?.entities?.[ev.id];

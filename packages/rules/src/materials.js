@@ -74,6 +74,14 @@ function wantWords(m) {
   return `${m.stuff ? '' : `${article(name)} `}${name}${worth}`;
 }
 
+// For a spell's card: each priced or used-up component in words, in the order of `materialsFor`'s `needs`; and what the hero carries that covers a
+// component with no price ('a Holy Symbol', 'a Component Pouch'), or null.
+export const materialWords = (sp) => [sp.def.material ?? []].flat().map((m) => ({ words: wantWords(m), many: !!(m.count > 1 || m.together), stuff: !!m.stuff }));
+export function coverWords(e, sp) {
+  const has = carried(e), kind = focusKinds(e, sp).find((k) => has.kinds.has(k));
+  return kind ? FOCUS_WORDS[kind] : has.pouch ? 'a Component Pouch' : null;
+}
+
 // ---------- what is in the gear ----------
 const cp = (gp) => Math.round(gp * 100);
 // Picks what pays for one priced material: `units`, the matching entries as [{ at, cp, n }] (n: how many are still free). Returns [{ at, cp, take }]

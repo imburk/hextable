@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { goneWords, spentWords } from '../hints.js';
+import { goneWords, spentCoinWords } from '../hints.js';
 
 const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 
@@ -13,6 +13,6 @@ test('a material is said to be used up, never as what is left or no longer had',
 });
 
 test('coins a spell used up have words', () => {
-  assert.equal(spentWords('Ilya', { type: 'coins', id: 'h', why: 'spell', taken: { cp: 2 }, spell: 'Gentle Repose' }), 'Ilya used 2 CP for Gentle Repose.');
-  assert.match(app, /case 'coins': \{ if \(ev\.why === 'spell'\) return \[spentWords\(n\(ev\.id\), ev\)\];/);
+  assert.equal(spentCoinWords('Ilya', { type: 'coins', id: 'h', why: 'spell', taken: { cp: 2 }, spell: 'Gentle Repose' }), 'Ilya used 2 CP for Gentle Repose.');
+  assert.match(app, /case 'coins': \{ if \(ev\.why === 'spell'\) return \[spentCoinWords\(n\(ev\.id\), ev\)\];/);
 });

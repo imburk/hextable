@@ -39,7 +39,7 @@ import { slotChoices } from './upcast.js';
 import { shownName, blockName } from './tracker.js';
 import { levelUpChip } from './levelup.js';
 import { classTitle } from './buildsheet.js';
-import { initSpellCards, spellAttrs } from './spellcard.js';
+import { initSpellCards, spellAttrs, spellCardState } from './spellcard.js';
 import { formationWhy, leads, shapeLabel, currentShape, leaderOf } from './formation.js';
 import { rollers, rollMode, packReady } from './wallaim.js';
 import { drifters, driftMode } from './driftaim.js';
@@ -1364,6 +1364,7 @@ const ARMS = (m) => !!m && m.kind !== 'move';
 // The filters are two rows on a phone and a rail down the left in the column shape (actionpanel.css). The head above them is pinned (`#sheet.pin`).
 export function initActionPanel(ctx) {
   initSpellCards();                                      // hover, long press or the I key on any node with data-spellcard (#787)
+  spellCardState(() => ctx.state());                     // #2380: and what the card's hero needs to cast it
   const { prefs } = ctx;
   const card = $('card'), body = $('ap-body'), how = $('ap-how');
   let sel = { key: '', filter: 'all' }, rowsBy = {}, howKey = null, found = [false, false], curE = null, moreOpen = false, filterIds = [];
@@ -1756,7 +1757,7 @@ export function initActionPanel(ctx) {
       const page = $('sheet'), sheetBody = $('sheet-body');
       if (!e) { if (sheetBody.parentElement !== page) page.append(sheetBody); page.classList.remove('pin'); return null; }
       if (sheetBody.parentElement !== panes.sheet) panes.sheet.append(sheetBody);
-      curE = e;
+      curE = e; $('card').dataset.spellhero = e?.id ?? '';
       $('c-name').textContent = shownName(S, e);
       $('c-sub').textContent = e.bond && ctx.comp?.subLine(e) ? `${e.bond.kind[0].toUpperCase()}${e.bond.kind.slice(1)} · ${ctx.comp.subLine(e)}` : e.bond ? `${e.bond.kind[0].toUpperCase()}${e.bond.kind.slice(1)}${MONSTERS[e.tpl] ? ` · ${MONSTERS[e.tpl].name}` : ''}` : e.kind === 'pc' ? `Level ${e.level} ${classTitle(e)}${e.ownerName ? ` · ${e.ownerName}` : ''}` : blockName(e, ctx.isDM()) ?? 'Creature';
       $('c-hp').querySelector('i').style.width = `${ctx.hpFraction(e) * 100}%`;

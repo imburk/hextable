@@ -124,3 +124,28 @@ test('only an official line is called a ruling; a spell with no lines has none (
   assert.equal(cardModel('guardian-of-faith').clarifications.length > 0, true);
   assert.equal(cardModel('fireball').clarifications.length, 0);
 });
+
+// #2380: what the card says a hero needs, only while the table rule `spell-materials` is on.
+const { materialLine } = await imp('spellcard.js');
+const hero = (more) => ({ id: 'h', name: 'Mira', kind: 'pc', side: 'party', cls: 'Cleric', classes: [{ id: 'cleric' }], sheet: { class: 'cleric' }, gear: [], feats: [], attacks: [], ...more });
+const table = (value) => ({ settings: value ? { 'spell-materials': value } : {} });
+test('nothing while the rule is ignore, for a creature with no gear sent, or for a spell with no Material component', () => {
+  assert.equal(materialLine(table(), hero(), 'revivify'), null);
+  assert.equal(materialLine(table('ignore'), hero(), 'revivify'), null);
+  assert.equal(materialLine(table('track'), { id: 'x', name: 'Ogre', kind: 'monster' }, 'revivify'), null);
+  assert.equal(materialLine(table('track'), undefined, 'revivify'), null);
+  assert.equal(materialLine(table('track'), hero(), 'healing-word'), null);
+});
+test('a priced material: what it is, and whether the hero has it', () => {
+  const needs = 'Needs a Diamond worth 300 GP or more, used up.';
+  assert.equal(materialLine(table('track'), hero({ gear: ['Diamond (300 GP)'] }), 'revivify'), `${needs} Mira has one.`);
+  assert.equal(materialLine(table('track'), hero(), 'revivify'), `${needs} Mira has none: ask the DM, or buy one.`);
+  assert.equal(materialLine(table('track'), hero({ gear: ['Diamond'] }), 'revivify'), `${needs} Mira has none: ask the DM, or buy one. (The Diamond carried: its price is not written.)`);
+  assert.equal(materialLine(table('focus-or-pouch'), hero(), 'revivify'), `${needs} The DM settles it.`);
+  assert.equal(materialLine(table('track'), hero({ gear: ['Platinum Ring (50 GP)'] }), 'warding-bond'), 'Needs 2 Platinum Rings worth 50 GP or more each. Mira does not have enough: ask the DM, or buy more.');
+});
+test('a material with no price: what covers it, or what is wanted', () => {
+  assert.equal(materialLine(table('track'), hero({ gear: ['Holy Symbol'] }), 'spirit-guardians'), 'Covered by a Holy Symbol.');
+  assert.equal(materialLine(table('focus-or-pouch'), hero({ gear: ['Component Pouch'] }), 'spirit-guardians'), 'Covered by a Component Pouch.');
+  assert.equal(materialLine(table('track'), hero(), 'spirit-guardians'), 'Mira needs a Component Pouch or a Holy Symbol to cast Spirit Guardians.');
+});

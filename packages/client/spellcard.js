@@ -14,6 +14,8 @@
 import { SPELLS, CONTENT } from './shared/content/index.js';
 import { readEntry } from './shared/content/reader.js';
 import { CLARIFICATIONS } from './shared/content/clarifications.js';
+import { materialsFor, materialWords, coverWords } from './shared/materials.js';
+import { tableRule } from './shared/tablerules.js';
 import { dwellTimer, placeCard, PRESS_MS } from './scrolltip.js';
 import { esc } from './esc.js';
 import { pageRect, currentK, edgeNow } from './uiscale.js';
@@ -94,6 +96,29 @@ export function cardModel(id) {
   return m;
 }
 
+// What the spell needs of this hero and whether the hero has it (#2380), or null: the rule `spell-materials` is `ignore`, the creature is not one
+// whose gear this page is sent, or nothing is asked. It asks the engine's own `materialsFor`.
+export function materialLine(S, e, id) {
+  const sp = SPELLS[id];
+  if (!e || !Array.isArray(e.gear) || !sp || tableRule(S, 'spell-materials') === 'ignore') return null;
+  const m = materialsFor(S, e, sp);
+  if (!m.needs.length) {
+    if (!m.ok) return m.why;
+    const cover = m.by ? coverWords(e, sp) : null;
+    return cover ? `Covered by ${cover}.` : null;
+  }
+  const said = materialWords(sp);
+  const what = `Needs ${m.needs.map((n, i) => `${said[i].words}${n.consumed ? ', used up' : ''}`).join(' and ')}.`;
+  if (m.needs.some((n) => n.have === null)) return `${what} The DM settles it.`;
+  const many = m.needs.length > 1 || said[0].many;
+  if (m.ok) return `${what} ${e.name} has ${said[0].stuff && !many ? 'enough' : many ? 'them' : 'one'}.`;
+  const unpriced = /\((the .* carried: its price is not written)\)/.exec(m.why);
+  return `${what} ${e.name} ${many || said[0].stuff ? 'does not have enough: ask the DM, or buy more' : 'has none: ask the DM, or buy one'}.${unpriced ? ` (${unpriced[1][0].toUpperCase()}${unpriced[1].slice(1)}.)` : ''}`;
+}
+// Whose card it is: a node inside one marked `data-spellhero="<id>"` (the character's screen, its sheet), in the state this page holds now.
+let stateNow = null;
+export const spellCardState = (fn) => { stateNow = fn; };
+
 // ---------- where it goes (pure) ----------
 // placeCard keeps the card inside the screen. `avoid` is a rect the card must not cover (the die at the bottom: its confirm is a tap on it, #750): when the card would
 // touch it, the card sits above it, and shrinks (it scrolls inside) when there is not room.
@@ -137,7 +162,7 @@ function cssOnce() {
 }
 const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
-export function buildCard(m) {
+export function buildCard(m, need = null) {
   const c = mk('div', 'spellcard'); c.id = ID; c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', `${m.name}, spell card`);
   const head = mk('header', 'sc-head'); head.append(mk('b', 'sc-name-h', m.name));
   if (m.meta) head.append(mk('small', 'sc-meta', m.meta));
@@ -148,6 +173,7 @@ export function buildCard(m) {
   const dl = mk('dl', 'sc-facts');
   for (const [k, v] of m.facts) { dl.append(mk('dt', '', k), mk('dd', '', v)); }
   body.append(dl);
+  if (need) body.append(mk('p', 'sc-need', need));
   if (m.text) body.append(mk('p', 'sc-text', m.text));
   const sec = (title) => { const s = mk('section', 'sc-sec'); s.append(mk('h4', '', title)); body.append(s); return s; };
   const does = sec('What the game does');
@@ -173,8 +199,8 @@ export function closeSpellCard() {
 // Open the card for `anchor`. `avoidEl` is the die by default: a card on a phone never covers its confirm.
 export function openSpellCard(anchor, id, via = 'key') {
   closeSpellCard(); cssOnce();
-  const m = cardModel(id);
-  card = buildCard(m); how = via; anchorNow = anchor;
+  const m = cardModel(id), hero = anchor.closest?.('[data-spellhero]')?.dataset.spellhero, S = hero ? stateNow?.() : null;
+  card = buildCard(m, materialLine(S, S?.entities?.[hero], id)); how = via; anchorNow = anchor;
   // In page pixels; the card's own style is in its own pixels (the zoom multiplies them again), so each length is divided by the zoom when it is written (#1852).
   const k = currentK(), e = edgeNow(), vw = document.documentElement.clientWidth, vh = window.innerHeight, r = pageRect(anchor);
   card.style.visibility = 'hidden'; card.style.width = `${Math.min(340 * k, vw - e.l - e.r - 24) / k}px`; card.style.maxHeight = `${Math.max(80, vh - e.t - e.b - 24) / k}px`; document.body.append(card);
