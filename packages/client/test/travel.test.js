@@ -58,6 +58,23 @@ test('a way of a day or less between two pins of one map is a step, not a journe
   assert.deepEqual(TR.journeysOut(at).map((w) => w.route.id), ['road'], 'the ferry is left out, the road back is not');
 });
 
+// #2361: a step never rolls a table, so a way that has one is offered as a journey however short, which the engine takes as any other.
+test('a short way with an encounter table is offered as a journey, and the engine checks on it', () => {
+  const rows = [{ range: [1, 20], text: 'Gulls.', scene: true }];
+  const with2 = structuredClone(pack);
+  with2.tables.push({ id: 'quayside', name: 'Quayside', die: '1d20', rows });
+  with2.routes.find((r) => r.id === 'ferry').encounters = { table: 'quayside', every: 10, roll: 'engine' };
+  const s = newGame({});
+  for (const a of [{ type: 'worldIndex', index: indexOf(with2, 'a'.repeat(64)) }, { type: 'loadMap', node: 'port' }]) assert.ok(apply(s, a.type === 'worldIndex' ? a : fillMap(s, a, with2), DM).ok);
+  assert.equal(TR.journeysOut(TR.atlasOf(s, true)).filter((w) => w.route.id === 'ferry').length, 2);
+  assert.ok(apply(s, { type: 'journey', route: 'ferry', dir: 'to' }, DM).ok, 'the engine takes it');
+  assert.ok(apply(s, { type: 'journeyStep' }, DM).ok);
+  assert.deepEqual([s.journey.done, s.journey.total, s.journey.stopped], [10, 20, 'scene']);
+  const off = TR.atlasOf(play({ type: 'loadMap', node: 'port' }), true);
+  off.routes.find((r) => r.id === 'ferry').raw = { ...off.routes.find((r) => r.id === 'ferry').raw, encounters: { table: 'quayside', every: 10 } };
+  assert.equal(TR.journeysOut(off).filter((w) => w.route.id === 'ferry').length, 0, 'a table nobody rolls ("No checks") leaves it a step');
+});
+
 test('the travellers are drawn along the way, both ways; a view that does not say the way puts them in the middle and says it is not sure', () => {
   const on = (s) => TR.travellerSpot(TR.atlasOf(s, true), 'continent');
   const out = on(play({ type: 'loadMap', node: 'keep' }, { type: 'journey', route: 'road' }, { type: 'journeyStep', hours: 4 }));
@@ -205,4 +222,14 @@ test('the actions of a new place are taken by the engine: a new pin, and one cha
   const changed = apply(s, TR.pinToPlace('port', made, null, name, 'cellar'), DM);
   assert.ok(changed.ok, changed.error);
   assert.deepEqual([s.world.nodes.port.pins.at(-1).to, s.world.nodes.port.pins.at(-1).name], ['cellar', name]);
+});
+
+// #2361: a player is sent only the pins they were told of, and may be sent none.
+test('"Tap a pin to go there" only where there is a pin to go to', () => {
+  const nav = { kind: 'nav', pins: [{ id: 'a' }, { id: 'b' }] }, on = { onIt: true, mayMove: true, dm: false };
+  assert.equal(TR.homeTip(nav, [null, null], on), 'Tap a pin to go there.');
+  assert.equal(TR.homeTip({ kind: 'nav', pins: [] }, [null, null], on), 'The DM leads the way.');
+  assert.equal(TR.homeTip({ kind: 'nav', pins: [{ id: 'a' }] }, ['a', 'a'], on), 'The DM leads the way.', 'the one they stand at is no place to go');
+  assert.equal(TR.homeTip({ kind: 'nav', pins: [] }, [null], { ...on, dm: true }), '');
+  assert.equal(TR.homeTip(nav, [null], { ...on, mayMove: false }), 'The DM leads the way.');
 });

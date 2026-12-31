@@ -11,6 +11,7 @@
 //                       found: null | { table, row },      // what the last check found, for `journeyFight`; the row's number in its table
 //                       wayside: null | node, from, scene, // the site of a fight on the way, the place they left for it (the road or the vessel) and the road scene set aside meanwhile
 //                       stopped: null | 'day' | 'dm' | 'fight' | 'scene' | 'check' }      // the last three: a check that found something, or the fight on the way
+//                       unshown?: [ids],         // a fight called aboard after a check's stop: who was there before it, until the players see a new foe or the DM travels on
 //                       halt,                    // null | 'day' | 'dm': the stop players are told of (view-places.js), kept apart from `stopped` so that it is the same whatever a check found; `journeyResume` goes back to it
 //   s.world.galloped: { [mount id]: true }: mounts whose hour at twice the distance is spent, on this journey or one before it, until they have had a Short or Long Rest (rests.js).
 import { effectsOf, startEffect, useUp } from '../durations.js';
@@ -88,6 +89,13 @@ function setPace(s, route, pace, why, ev) {
   ev.push({ type: 'journeyPace', from, pace, total: j.total, ...(why ? { why } : {}) });
 }
 
+// A way in the DM's notes (#2360): the route's name, or the names of its two ends. Never its id.
+function wayName(s, r, dir) {
+  if (r.name) return r.name;
+  const [a, b] = (waysOf(r)[dir] ?? []).map((end) => end && ((nodeOf(s, end.node)?.pins ?? []).find((p) => p.id === end.pin)?.name || placeName(s, end.node)));
+  return a && b ? `the way from ${a} to ${b}` : 'the way';
+}
+
 // ---------- arriving ----------
 // The map of a place nobody has been to, which the transport lends (`ctx.nodeMap`, as for a portal's crossing).
 const lent = (s, id, ctx) => (isBattle(nodeOf(s, id)) && !parkedOf(s, id) && typeof ctx?.nodeMap === 'function' ? ctx.nodeMap(id) : undefined);
@@ -132,7 +140,7 @@ const nextCheck = (r, done) => { const every = everyOf(r); return every === null
 const foesText = (foes) => foes.map((f) => `${f.count ?? 1} ${f.monster.replace(/-/g, ' ')}`).join(', ');
 // One check of the route's table: what it stops the journey for ('fight', 'scene', 'check'), or null. Its dice are seeded; the DM is told what was rolled, and players only where the route's `roll` is 'open' (view-events.js).
 function check(s, r, ev) {
-  const j = s.journey, e = r.encounters, name = r.name ?? 'the way', note = (text) => ev.push({ type: 'manual', actor: null, name: 'Encounter', partial: true, text });
+  const j = s.journey, e = r.encounters, name = wayName(s, r, j.dir), note = (text) => ev.push({ type: 'manual', actor: null, name: 'Encounter', partial: true, text });
   j.next = nextCheck(r, j.done);
   const t = (s.world.tables ?? []).find((x) => x?.id === e.table);
   if (e.roll === 'dm') { note(`An encounter check falls here, ${hoursOf(j.done)} hours into ${name}: roll${t ? ` ${t.die} on ${t.name}` : ''} as you like. Travel on, or call a fight on the way.`); return 'check'; }
@@ -241,7 +249,7 @@ export const handlers = {
     if (!vessel) roadScene(s, scene, ev);
     if (known) routeKnown(s, { route: r.id });            // a way to a place they know is one they know once they are on it (Decision 12)
     ev.push({ type: 'journeyBegan', route: r.id, name: r.name ?? null, to: end.node, place: spotOf(s, r, dir, end) ?? placeName(s, end.node), ids: [...s.journey.travellers], pace, total, ...(vessel ? { aboard: r.aboard } : {}) });
-    if (everyOf(r)) ev.push({ type: 'manual', actor: null, name: 'Encounters', partial: true, text: `${name[0].toUpperCase()}${name.slice(1)} has an encounter table (every ${r.encounters.every} minutes of travel). ${r.encounters.roll === 'dm' ? 'The journey stops at each check for you to roll it.' : `The engine rolls it${r.encounters.roll === 'open' ? ' in the open' : ', and tells you alone'}. It stops the journey when it finds something.`}` });
+    if (everyOf(r)) ev.push({ type: 'manual', actor: null, name: 'Encounters', partial: true, text: `${wayName(s, r, dir).replace(/^./, (c) => c.toUpperCase())} has an encounter table (every ${r.encounters.every} minutes of travel). ${r.encounters.roll === 'dm' ? 'The journey stops at each check for you to roll it.' : `The engine rolls it${r.encounters.roll === 'open' ? ' in the open' : ', and tells you alone'}. It stops the journey when it finds something.`}` });
   },
 
   // { type: 'journeyStep', hours?, push?, gallop?, pace?, stale? }: time passes on the way, by `hours` or to the end of the travel day or the arrival, whichever is first. `push`: past the travel day, an hour at a time (or `hours`), with the saves of
@@ -267,7 +275,7 @@ export const handlers = {
     }
     if (j.today >= j.limit && around) { j.today = 0; j.told = false; }      // a vessel that sails around the clock begins another day
     a.push || j.today < j.limit || fail(`They have travelled ${hoursOf(j.today)} hours since their last Long Rest: camp (a Long Rest), or push on (push).`);
-    j.stopped = null; j.halt = null; j.found = null;      // what a check found and nobody fought is passed by
+    j.stopped = null; j.halt = null; j.found = null; delete j.unshown;      // what a check found and nobody fought is passed by
     if (j.next === undefined) j.next = nextCheck(r, j.done);
     let stop = null;
     // A check that falls on the way there; one that would fall as they arrive is not made.
@@ -348,6 +356,8 @@ export const handlers = {
       Object.assign(j, { wayside: id, from, scene: from === ROAD && sc ? sc : null });
       if (j.scene?.open) ev.push({ type: 'sceneEnd', scene: sc.id, title: sc.title, why: 'set aside' });
     } else a.name === undefined && a.entry === undefined || fail('The fight is on the vessel: it needs no name or entry.');
+    // Aboard, the players may see nothing of the call (hidden foes): what the road's stop told them stands (view-places.js `waits`, #2361). `unshown`: who was there before it.
+    if (own && (j.found || j.stopped === 'check')) j.unshown = Object.keys(s.entities);
     if (j.halt === undefined) j.halt = haltOf(j);
     j.stopped = 'fight'; j.found = null;
     if (!foes.list.length) return;
@@ -371,7 +381,7 @@ export const handlers = {
       j.stopped === 'fight' || fail('They are on the way already.');
       a.keep === undefined || fail('There is no place beside the road to keep.');
     }
-    j.stopped = j.halt ?? null; j.found = null;              // stopped as they were before the fight: at the day's end, or by the DM
+    j.stopped = j.halt ?? null; j.found = null; delete j.unshown;      // stopped as they were before the fight: at the day's end, or by the DM
     j.travellers = [...onTheWay(s)];
     putPace(s);
     ev.push({ type: 'journeyResumed', route: j.route });

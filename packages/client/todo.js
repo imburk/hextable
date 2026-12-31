@@ -98,6 +98,23 @@ export const DM_NOW = new Set(['acid-arrow', 'befuddlement', 'contact-other-plan
 // #2109: a card that leaves the DM nothing to do now (an assist spell's note with nothing to move and no part that is due). It stays in the tray, folded, and the badge does not count it: a red number means something waits.
 export const nothingLeft = (c) => { const sp = standingSpell(c); return sp?.tier === 'assist' && !sp.again?.move && !DM_NOW.has(sp.id); };
 
+// #2360: a note whose creatures have all left the table, or are foes that died, outside a fight: its matter is over.
+function overBy(c, s) {
+  if (c?.kind !== 'manual' || !s?.entities || s.encounter) return false;
+  const ids = [c.actor, ...(c.ids ?? [])].filter((id) => typeof id === 'string');
+  return ids.length > 0 && ids.every((id) => { const e = creatureOf(s, id); return !e || (e.dead && e.side !== 'party'); });
+}
+// A creature wherever the game keeps it: on the table, in a place parked, or in its master's pocket dimension. One of those is not gone.
+function creatureOf(s, id) {
+  const sets = [s.entities, ...Object.values(s.parked ?? {}).map((r) => r?.entities)];
+  for (const m of sets.flatMap((x) => Object.values(x ?? {}))) if (m.pocket) sets.push(m.pocket);
+  return sets.find((x) => x && Object.hasOwn(x, id))?.[id] ?? null;
+}
+// The travel day's food and water (engine/rests.js): something to ask only of a party that went short.
+const onlyIfShort = (c) => c?.kind === 'manual' && !c.actor && c.name === 'Food and water';
+// Folded and not counted: nothing left to do, only to tell (a route's encounter table), only if it comes up, or over.
+export const quiet = (c, s) => nothingLeft(c) || onlyIfShort(c) || (c?.kind === 'manual' && !c.actor && c.name === 'Encounters') || overBy(c, s);
+
 // A player's request to be levelled up (#1944): the private note levelup.js sends, `askText`, read back out of the DM's record: the timeline when the state has one (a table's server keeps
 // it back from the DM: tables.js `stateFor`), and the notes the page has heard since it opened (`heard`, from `TD.events`). It is not an engine card (the engine hands the DM `manual` events;
 // a note is a `privateNote`), so it is made here and is gone by itself when the character has the level. A request names a
@@ -171,7 +188,7 @@ export function fightWonStale(s, card) {
   return m[1].split(', ').every((n) => { const es = Object.values(s.entities).filter((e) => e?.side === 'foe' && e.name === n); return es.every((e) => e.dead || e.hp <= 0 || inFight.has(e.id)); });
 }
 
-export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null, levelUp = null, busy = () => false, undo = null, show = null }) {
+export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null, atlas = null, levelUp = null, busy = () => false, undo = null, show = null }) {
   let edit = null;                 // { n, id, tool }: the tool open under a creature of a card
   let face = null;                 // { n, tool: 'hp' | 'cond', mode, target, amount, type, cond }: the one-tap form open on a card (what is typed is kept here, so a redraw keeps it)
   const opened = new Set();        // 'n:more' / 'n:tools': the folds the DM opened
@@ -257,7 +274,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     const body = `${line}${held.length ? `<p class="todo-caught">Caught: ${held.map((id) => esc(name(id))).join(', ')}</p>` : ''}${help}${c.kind === 'run' ? '' : f.asks.length ? `<ul class="todo-ask">${f.asks.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${more}`;
     const mine = face && face.n === c.n ? face.tool : null;
     const btn = (tool, label) => `<button type="button" class="todo-act${mine === tool ? ' on' : ''}" data-face="${tool}" aria-pressed="${mine === tool}">${label}</button>`;
-    const acts = `<div class="todo-foot">${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}${isDM() && bringNote(s, c) ? (bringing === c.n ? '<button type="button" class="todo-act todo-bring" data-bring="1" disabled aria-busy="true">Bringing them in…</button>' : '<button type="button" class="todo-act todo-bring" data-bring="1">Show it and bring them in</button>') : ''}${show && onMap(c) ? '<button type="button" class="todo-act" data-where="1">Show on the map</button>' : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;
+    const acts = `<div class="todo-foot">${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}${isDM() && bringNote(s, c) ? (bringing === c.n ? '<button type="button" class="todo-act todo-bring" data-bring="1" disabled aria-busy="true">Bringing them in…</button>' : '<button type="button" class="todo-act todo-bring" data-bring="1">Show it and bring them in</button>') : ''}${show && onMap(c) ? '<button type="button" class="todo-act" data-where="1">Show on the map</button>' : ''}${atlas && isDM() && s.journey && c.kind === 'manual' && !c.actor && c.name === 'Encounter' ? `<button type="button" class="todo-act" data-atlas="1">${s.journey.stopped === 'scene' ? 'Open the atlas' : 'Fight or travel on'}</button>` : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;
     const tools = ids.length ? fold('tools', `Tools: ${ids.map((id) => esc(s.entities[id].name)).join(', ')}`, ids.map((id) => creature(c, s.entities[id])).join('')) : '';
     return `<article class="todo-card" data-n="${c.n}" data-kind="${c.kind}"><header>${head}</header>${body}${acts}${faceForm(c, f)}${tools}</article>`;
   }
@@ -285,7 +302,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
   // Every card is still there, whole, one tap down. A fold keeps the number of the card it hangs from, so it stays as the DM left it while that card is open.
   function stack(cards) {
     const s = S(), cur = s?.encounter ? current(s) : null;
-    const { notes, runs, idle } = groupCards(cards, { live: (c) => c.why === 'turn' && c.actor === cur, idle: nothingLeft });
+    const { notes, runs, idle } = groupCards(cards, { live: (c) => c.why === 'turn' && c.actor === cur, idle: (c) => quiet(c, s) });
     const fold = (k, label, inner) => `<details class="todo-fold todo-stack" data-fold="${k}"${opened.has(k) ? ' open' : ''}><summary>${label}</summary>${inner}</details>`;
     const out = notes.map(({ head, more }) => card(head) + (more.length ? fold(`${head.n}:more`, `${more.length} earlier of the same: ${esc(head.name || 'a note')}`, more.map(card).join('')) : ''));
     if (runs.length) {
@@ -293,7 +310,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
       out.push(fold(`${first.n}:runs`, `Creatures you run (${runs.length}): ${esc([...new Set(runs.map((c) => c.name))].slice(0, 3).join(', '))}${runs.length > 3 ? ', ...' : ''}`, runs.map(card).join('')));
     }
     // #2355: a card with a part for the DM that may come up (Thunderwave's loose objects) is not under "Nothing to do": each fold is called what it holds.
-    const later = (c) => dmSentences(standingSpell(c)?.id, c.text) !== '';
+    const later = (c) => onlyIfShort(c) || (!!standingSpell(c) && dmSentences(standingSpell(c).id, c.text) !== '');
     for (const [k, label, list] of [['later', 'Only if it comes up', idle.filter(later)], ['idle', 'Nothing to do', idle.filter((c) => !later(c))]]) {
       if (list.length) out.push(fold(`${list[list.length - 1].n}:${k}`, `${label} (${list.length}): ${esc([...new Set(list.map((c) => c.name))].slice(0, 3).join(', '))}${list.length > 3 ? ', ...' : ''}`, list.map(card).join('')));       // #2109
     }
@@ -307,7 +324,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     const top = cards.reduce((m, c) => Math.max(m, c.up ?? c.n), 0);
     if (seen === null) seen = top;
     else if (top > seen) {
-      const fresh = cards.filter((c) => (c.up ?? c.n) > seen && c.kind !== 'run' && !nothingLeft(c));      // a "You run" card is routine: the badge counts it, the tray holds it, nothing is said (#1756)
+      const fresh = cards.filter((c) => (c.up ?? c.n) > seen && c.kind !== 'run' && !quiet(c, s));      // a "You run" card is routine: the badge counts it, the tray holds it, nothing is said (#1756)
       seen = top;
       if (fresh.length && document.body.classList.contains('drawer-open') === false) toast(fresh.length === 1 ? `To do: ${fresh[0].kind === 'run' ? `you run ${fresh[0].name}'s abilities` : fresh[0].name || 'a note'}` : `${fresh.length} new things to do`, true);
     }
@@ -328,7 +345,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     if (edit && !cards.some((c) => c.n === edit.n)) edit = null;
     if (face && !cards.some((c) => c.n === face.n)) face = null;
     for (const k of [...opened]) if (!cards.some((c) => c.n === Number(k.split(':')[0]))) opened.delete(k);
-    mount.innerHTML = cards.length || reqs.length || unseen.length ? `<h3>To do${((n) => (n ? ` <span class="todo-n">${n}</span>` : ''))(cards.filter((c) => !nothingLeft(c)).length + reqs.length + unseen.length)}</h3><p class="note">What the engine left for you: what to ask, and a tap to apply it. Dismiss takes a card away (Undo brings it back).</p>${unseen.map(unseenCard).join('')}${reqs.map(request).join('')}${stack(cards)}${cards.length > 1 ? '<div class="row"><button type="button" class="quiet" data-done="all">Dismiss all</button></div>' : ''}` : '';
+    mount.innerHTML = cards.length || reqs.length || unseen.length ? `<h3>To do${((n) => (n ? ` <span class="todo-n">${n}</span>` : ''))(cards.filter((c) => !quiet(c, s)).length + reqs.length + unseen.length)}</h3><p class="note">What the engine left for you: what to ask, and a tap to apply it. Dismiss takes a card away (Undo brings it back).</p>${unseen.map(unseenCard).join('')}${reqs.map(request).join('')}${stack(cards)}${cards.length > 1 ? '<div class="row"><button type="button" class="quiet" data-done="all">Dismiss all</button></div>' : ''}` : '';
     copyCardButtons(mount, s, act);      // a request to copy a spell is answered on its card (#2284)
     // A tool just opened is brought into view: on a phone the dock covers the foot of the menu.
     if (edit || face) mount.querySelector('.todo-form')?.scrollIntoView({ block: 'nearest' });
@@ -423,6 +440,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     if (b.dataset.done) return act({ type: 'todoDone', ...(b.dataset.done === 'all' ? { all: true } : { n: Number(b.dataset.done) }) });
     const cardEl = b.closest('.todo-card'), crEl = b.closest('.todo-cr');
     if (b.dataset.where && cardEl) { const c = open().find((x) => x.n === Number(cardEl.dataset.n)); return void (c && onMap(c) && show(c.at)); }
+    if (b.dataset.atlas) return void atlas?.();
     if (b.dataset.disarm) return act({ type: 'setObject', object: b.dataset.disarm, state: 'safe' });
     if (b.dataset.bring && cardEl && !crEl) return bring(Number(cardEl.dataset.n));
     if (cardEl && !crEl) return quick(b, cardEl);
@@ -476,5 +494,5 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
 
   return { events, sync, count: () => (isDM() ? open().length + requests().length + notes().length : 0), cards: () => (isDM() ? [...notes().map((a) => ({ n: `unseen:${a.key}`, kind: 'unseen', name: `${a.spell} reached creatures the party has not seen` })), ...requests().map((r) => ({ n: `lv:${r.key}`, kind: 'levelup', name: `${r.by || 'a player'} asks to level up ${r.name}` })), ...open()] : []), waiting,
     // What the badges count and name (#2109): the tray without the cards that leave the DM nothing to do.
-    due() { const n = isDM() ? open().filter(nothingLeft).length : 0; return this.count() - n; }, dueCards() { return this.cards().filter((c) => !nothingLeft(c)); } };
+    due() { const n = isDM() ? open().filter((c) => quiet(c, S())).length : 0; return this.count() - n; }, dueCards() { return this.cards().filter((c) => !quiet(c, S())); } };
 }

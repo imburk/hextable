@@ -2,6 +2,7 @@
 // A table is kept as the world file has it (a die and rows of ranges); the form has it as rows with a weight, so that nobody types a range.
 import { moduleOfId } from './shared/places.js';
 import { madeKey, WORLD_LIMITS } from './shared/worldpack.js';
+import { timeText } from './travel.js';
 
 // ---------- a pin's battle map ----------
 const words = (key) => String(key).replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
@@ -9,12 +10,13 @@ const places = (S) => Object.values(S.world?.nodes ?? {}).filter((n) => ['map', 
 const keyOf = (n) => n.map ?? madeKey(n.id);
 // The select's value for what the pin has, and its options. `pin` is the index's own (null: a new one). A value is '' (none), a place's id, a map's key, '@play' (a copy of the map in play, which the engine keeps as the pin is
 // saved) or '@keep' (several, as a world file may give: left as they are).
-export function battleChoices(S, pin = null) {
+// `stock`: the ready maps, each offered as '@stock:id' (a place made from it as the pin is saved, as "Leads to" makes one).
+export function battleChoices(S, pin = null, stock = []) {
   const here = places(S), has = pin?.battle ?? [], nodes = Object.values(S.world?.nodes ?? {});
   const named = new Set(nodes.flatMap((n) => [n, ...(n.pins ?? [])]).flatMap((x) => x.battle ?? []));
   const loose = !S.place && !S.journey && !!S.map && !S.map.holding;
   const options = [['', 'None'], ...here.map((n) => [n.id, `${n.name ?? words(n.id)}${n.id === S.place ? ' (on the table)' : ''}`]),
-    ...[...named].filter((k) => !here.some((n) => keyOf(n) === k)).map((k) => [k, words(k)]), ...(loose ? [['@play', `A copy of the map in play: ${S.map.name}`]] : [])];
+    ...[...named].filter((k) => !here.some((n) => keyOf(n) === k)).map((k) => [k, words(k)]), ...stock.map((m) => [`@stock:${m.id}`, `Ready map: ${m.map.name}`]), ...(loose ? [['@play', `A copy of the map in play: ${S.map.name}`]] : [])];
   const one = here.find((n) => keyOf(n) === has[0]);
   const value = !has.length ? '' : has.length === 1 ? one?.id ?? has[0] : '@keep';
   if (value === '@keep') options.push(['@keep', has.map((k) => here.find((n) => keyOf(n) === k)?.name ?? words(k)).join(', ')]);
@@ -35,9 +37,18 @@ function rowsOf(t) {
 export const tablesFor = (world, r) => (world?.tables ?? []).filter((t) => moduleOfId(t?.id) === null || moduleOfId(t.id) === moduleOfId(r?.id));
 export const tableOf = (world, id) => (world?.tables ?? []).find((t) => t?.id === id) ?? null;
 // The form of the route `r`: its own table, or `use` (another of the world's); with neither, a new one of two rows, three times in four nothing.
-export function tableForm(world, r, use = r.encounters?.table ?? '') {
+export function tableForm(world, r, use = r.encounters?.table ?? '', minutes = null) {
   const t = tableOf(world, use), e = r.encounters ?? {};
-  return { use: t?.id ?? '', name: t?.name ?? `On ${r.name ?? 'this way'}`.slice(0, WORLD_LIMITS.name), every: String(e.every ?? 240), roll: r.encounters ? e.roll ?? '' : 'engine', rows: t ? rowsOf(t) : [rowForm({ w: 3 }), rowForm()] };
+  // A new interval gives at least one check on this way: every 4 hours, or half the way where it takes no longer than that.
+  const every = e.every ?? (minutes > 0 && minutes <= 240 ? Math.max(1, Math.floor(minutes / 2)) : 240);
+  return { use: t?.id ?? '', name: t?.name ?? `On ${r.name ?? 'this way'}`.slice(0, WORLD_LIMITS.name), every: String(every), roll: r.encounters ? e.roll ?? '' : 'engine', rows: t ? rowsOf(t) : [rowForm({ w: 3 }), rowForm()] };
+}
+// What an interval gives on a way of `minutes`: a check at each whole interval before the arrival, none at the arrival itself (engine/journeys.js). null where the way's time or the interval is not said.
+export function checksSay(minutes, every) {
+  const each = Number(every);
+  if (!(minutes > 0 && Number.isInteger(each) && each >= 1)) return null;
+  const n = Math.ceil(minutes / each) - 1, way = `At the usual pace the way takes ${timeText(minutes)}`;
+  return { text: n ? `${way}: ${n} ${n === 1 ? 'check' : 'checks'}.` : `${way}: no check falls on it. Check more often than that.`, none: !n };
 }
 export const newRow = () => rowForm();
 export const totalOf = (form) => form.rows.reduce((a, r) => a + (Number(r.w) > 0 ? Number(r.w) : 0), 0);
