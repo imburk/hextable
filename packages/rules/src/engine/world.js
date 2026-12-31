@@ -1315,6 +1315,7 @@ export function driveObject(s, o, to, ev) {
   const out = spots.find(([e, p]) => !e.dead && inFight(s, e.id) && !footprint(e, p, G).every((f) => s.encounter.arena[col(f)]));
   if (out) return `${out[0].name} is in the fight, and would be carried out of the arena.`;
   const from = { q: o.at.q, r: o.at.r };
+  const inArena = (e) => !!s.encounter?.arena[col(e.pos)], outside = new Set(riders.filter((e) => !inArena(e)).map((e) => e.id));
   o.at = { q: to.q, r: to.r };
   ev.push({ type: 'object', object: o.id, name: objectName(o), state: o.state, stateName: objectDef(o).states[o.state].name, verb: 'moved', driven: true, from, to: { q: to.q, r: to.r } });
   for (const [e, p] of spots) {
@@ -1328,7 +1329,12 @@ export function driveObject(s, o, to, ev) {
   }
   litFollow(s, ev);
   lookAround(s, ev, riders);
-  for (const e of riders) if (!e.dead && !inFight(s, e.id) && s.encounter?.arena[col(e.pos)]) joinEncounter(s, e, ev);
+  // Only one carried in from outside the arena joins: one already on its ground and not in the order was left out on purpose. A hidden one is never brought in by the move (joining would show it).
+  for (const e of riders) {
+    if (e.dead || !outside.has(e.id) || !inArena(e) || inFight(s, e.id) || e.bond?.turn === 'none') continue;
+    if (e.hidden || (e.side !== 'party' && unknown(s, e))) ev.push({ type: 'manual', actor: null, name: objectName(o), partial: true, text: `${e.name} was carried onto the fight's ground unseen and is not in the order. When it should act, the DM shows it and brings it into the fight.` });
+    else joinEncounter(s, e, ev);
+  }
   return null;
 }
 // A stand-in for a thing on the map when one of its effects needs a source: where it is, what it is called.

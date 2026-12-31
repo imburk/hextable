@@ -36,7 +36,8 @@ import { handlers as restHandlers } from './rests.js';
 import { handlers as tradeHandlers, TRADE_LIMITS } from './trade.js';
 import { noteRuns, settle } from '../todo.js';
 import { questionOn } from '../reactions.js';
-import { advanceTurn, AWAY, evades, awayTurn, checkEnd, damage, endEncounter, finishTurn, heldBack, moveToEnd, presentAfter, startEncounter } from './resolve.js';
+import { advanceTurn, AWAY, evades, awayTurn, checkEnd, damage, endEncounter, finishTurn, heldBack, moveToEnd, presentAfter, startEncounter, KIT } from './resolve.js';
+import { entered, snapshot } from '../zones.js';
 
 // While a question waits (#1591, DEBT T278 (1)) the waiting action is run again, when it is answered, as the person who sent it: a hero given up or given to another now
 // would leave that person without the hero, and every answer would be refused as "isn't yours to control". So a player may not give up a hero the question is about,
@@ -376,8 +377,11 @@ export const handlers = {
       objectDef(o).carries || fail(`The ${objectName(o).toLowerCase()} carries nobody.`);
       a.state === undefined || fail('Set a state or move it, not both at once.');
       spot(a.to, 'where to move it');
+      const zonesBefore = snapshot(s);
       const why = driveObject(s, o, a.to, ev);
       why === null || fail(why);
+      // Carried into a lasting area, or an area carried onto others (Spirit Guardians on a passenger), goes off as after a dismount.
+      if (entered(s, ev, KIT, zonesBefore).length) checkEnd(s, ev);
       return;
     }
     Object.hasOwn(objectDef(o).states, a.state) || fail(`The ${objectName(o).toLowerCase()} has no such state.`);

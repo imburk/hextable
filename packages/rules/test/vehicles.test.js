@@ -6,6 +6,8 @@ import { newGame } from '../src/scenario.js';
 import { newMap } from '../src/map.js';
 import { waterAt } from '../src/space.js';
 import { KIT } from '../src/engine/resolve.js';
+import { startEffect } from '../src/durations.js';
+import { startZone } from '../src/zones.js';
 
 const DM = { role: 'dm' };
 const PLAYER = { role: 'player', userId: 'u1' };
@@ -63,3 +65,35 @@ test('a passenger pushed off the deck is off it; one moved off it with nothing t
     assert.ok(r.events.some((e) => e.type === 'fell'));
   }
 });
+
+// A fight on the field with a goblin far off in the order, the cart beside the fighter.
+function fight(grid) {
+  const t = field(grid), { s } = t;
+  s.entities.foe = { ...structuredClone(Object.values(newGame(3).entities).find((e) => e.side !== 'party')), id: 'foe', pos: { q: 12, r: 5, z: 0 }, hidden: false };
+  ok(apply(s, { type: 'startEncounter', center: { q: 6, r: 2 }, radius: 40 }, DM));
+  assert.ok(s.encounter);
+  return t;
+}
+for (const grid of ['hex', 'square']) {
+  test(`${grid}: in a fight the move brings in nobody who was already on its ground, and shows no hidden passenger`, () => {
+    const { s, a } = fight(grid);
+    s.entities.foe.pos = { ...a.pos };
+    s.entities.foe.pos.q += 1;
+    s.entities[Object.keys(s.entities).find((id) => id !== a.id && id !== 'foe')].pos = { q: 9, r: 5, z: 0 };
+    s.entities.foe.hidden = true;
+    s.encounter.order = s.encounter.order.filter((o) => o.id !== 'foe');
+    s.encounter.turn = 0;
+    const r = ok(apply(s, { type: 'setObject', object: 'v', to: { q: 7, r: 2 } }, DM));
+    assert.equal(s.entities.foe.pos.q, 8, 'carried');
+    assert.ok(s.entities.foe.hidden);
+    assert.ok(!r.events.some((e) => e.type === 'joined' || e.type === 'revealed'), JSON.stringify(r.events));
+  });
+  test(`${grid}: a passenger carried into Moonbeam makes its save`, () => {
+    const { s, a } = fight(grid);
+    const caster = Object.values(s.entities).find((e) => e.side === 'party' && e.id !== a.id);
+    const fx = startEffect(s, { name: 'Moonbeam', spell: 'moonbeam', source: caster.id, conc: true, duration: '1 minute', level: 2 });
+    startZone(s, fx, { def: { on: ['enter'], once: 'turn' }, area: { shape: 'sphere', size: 5 }, holder: caster, hexes: [{ q: 7, r: 2 }], origin: { q: 7, r: 2, z: 0 }, steps: [{ save: 'con', half: true, onFail: [{ damage: '2d10', type: 'radiant' }] }], src: { name: 'Moonbeam', spell: 'moonbeam', dc: 13 } }, []);
+    const r = ok(apply(s, { type: 'setObject', object: 'v', to: { q: 7, r: 2 } }, DM));
+    assert.ok(r.events.some((e) => e.type === 'save' && e.id === a.id), JSON.stringify(r.events));
+  });
+}
