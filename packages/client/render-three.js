@@ -272,7 +272,7 @@ export class Piece {
     else for (let i = 0; i < 16; i++) if (o[i] !== m[i]) { this.R.dirty = true; for (let j = i; j < 16; j++) o[j] = m[j]; break; }
     this.mesh.matrixWorld.fromArray(m);
   }
-  free() { this.R.dirty = true; if (this.geom && this.own) this.geom.dispose(); this.geom = null; this.n = 0; this.R.scene.remove(this.mesh); this.R.receivers.delete(this.mat); this.R.lit.delete(this.mat); this.R.openable.delete(this.mat); this.mat.dispose(); }
+  free() { this.R.dirty = true; if (this.geom && this.own) this.geom.dispose(); this.geom = null; this.n = 0; this.R.scene.remove(this.mesh); this.R.receivers.delete(this.mat); this.R.lit.delete(this.mat); this.R.openable?.delete(this.mat); this.mat.dispose(); }
 }
 
 // A creature first made in an update that carries its own `moved` path (it walked into the party's view): the first step of that path,

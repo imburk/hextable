@@ -188,7 +188,7 @@ async function solo(browser, url) {
         if ((await hp(c)) !== 4) throw new Error('the copy did not start from the game');
         if (await shown(c, '#readonly-bar')) throw new Error('a copy is read-only');
         await c.evaluate(() => window.hextable.act({ type: 'setHp', actor: 'fighter', hp: 2 }));
-        await wait(c, () => Object.keys(localStorage).some((k) => k.startsWith('hextable.solo.copy.') && !k.endsWith('.pins') && JSON.parse(localStorage.getItem(k)).entities.fighter.hp === 2));
+        await wait(c, () => Object.keys(localStorage).some((k) => k.startsWith('hextable.solo.copy.') && !k.endsWith('.pins') && !k.endsWith('.game') && JSON.parse(localStorage.getItem(k)).entities.fighter.hp === 2));
         if ((await saved(a)) !== 4 || (await hp(a)) !== 4) throw new Error('the copy changed the first window\'s game');
       });
 

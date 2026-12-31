@@ -965,7 +965,7 @@ function useLabel(def, u, x) {
 }
 
 // Checks one use of an item, changing nothing. Returns what using it takes, or refuses.
-function planItem(s, e, a) {
+function planItem(s, e, a, ctx = null) {
   e.sheet || fail(`${e.name} was typed in by hand, so holds pack items by name only. Build a sheet for them first.`);
   a.object === undefined || fail('Use an object or an item, not both. To name the object a spell from an item is cast on, say cast: { object }.');
   const x = typeof a.item === 'string' && Array.isArray(e.sheet.items) ? e.sheet.items.find((y) => y?.id === a.item) : null;
@@ -1064,7 +1064,7 @@ export function itemUsesFor(s, e) {
 
 function useItem(s, a, ctx, ev) {
   const e0 = ent(s, a.actor); control(s, e0, ctx);
-  const p = planItem(s, e0, a), { def, u, name, label, spell } = p;
+  const p = planItem(s, e0, a, ctx), { def, u, name, label, spell } = p;
   if (spell) return itemSpell(s, a, ctx, ev, p);
   // A consumed item that gives its holder something (none in the pack does today) is taken off the sheet by
   // making the character again, checked before anything is spent; any other is simply taken off.
