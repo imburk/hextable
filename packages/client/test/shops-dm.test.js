@@ -145,6 +145,16 @@ test('goods are found by name and added, hidden or not; refusals are the engine\
   assert.match(D.newLineId(), /^own-[a-z]{8}$/);
 });
 
+test('the pack\'s ordinary gear is found with its price, and goes on the shelf at it (#2388)', () => {
+  const { s, shop, does, row } = stocked();
+  assert.deepEqual(D.findGoods('rope')[0], { id: 'rope', name: 'Rope', says: 'Gear, 1 GP' });
+  assert.deepEqual(D.findGoods('rations')[0], { id: 'rations', name: 'Rations', says: 'Gear, 5 SP' });
+  assert.equal(D.findGoods('arrows')[0].says, 'Gear, 1 GP for 20');
+  assert.equal(D.findGoods('potion of healing').filter((g) => g.name === 'Potion of Healing').length, 1);
+  does(D.addLine(s, shop(), { item: 'rations' }, 'own-test'));
+  assert.equal(row('own-test').says, '5 SP, no limit');
+});
+
 test('a package\'s coins and a shop\'s settings: only what was typed is changed', () => {
   const { s, shop, does } = stocked(), set = (t, i = 0) => D.saveSettings(s, shop(i), t);
   does(D.saveCoins(s, shop(1), { sp: '5' })); assert.deepEqual(shop(1).coins, { gp: 40, sp: 5 }); does(D.saveCoins(s, shop(1), { gp: '' })); assert.deepEqual(shop(1).coins, { sp: 5 });

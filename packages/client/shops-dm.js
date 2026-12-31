@@ -147,9 +147,11 @@ export function seenAtOnce(state, shop, k, id) {
 // The pack's goods whose names hold every word typed, those that start with it first. What a spell made is nobody's to sell.
 export function findGoods(text, most = 8) {
   const env = marketEnv(), t = String(text ?? '').trim().toLowerCase(), words = t.split(/\s+/); if (!t) return [];
-  const all = [...Object.values(CONTENT.weapons).filter((d) => d.cost), ...Object.values(CONTENT.armour).filter((d) => d.cost), ...Object.values(CONTENT.items).filter((d) => !env.item(d.id)?.noSale)];
+  const priced = (table) => Object.values(table).filter((d) => d.cost);
+  // A gear entry that is also a magic item (Potion of Healing) is found once, as the item.
+  const all = [...priced(CONTENT.weapons), ...priced(CONTENT.armour), ...priced(CONTENT.gear).filter((d) => !Object.hasOwn(CONTENT.items, d.id)), ...Object.values(CONTENT.items).filter((d) => !env.item(d.id)?.noSale)];
   return all.filter((d) => words.every((w) => d.name.toLowerCase().includes(w))).sort((a, b) => Number(b.name.toLowerCase().startsWith(t)) - Number(a.name.toLowerCase().startsWith(t)) || a.name.localeCompare(b.name)).slice(0, most)
-    .map((d) => { const v = unitValue({ item: d.id }, env); return { id: d.id, name: d.name, says: [kindWord(env.item(d.id).kind), v === null ? '' : formatCp(v)].filter(Boolean).join(', ') }; });
+    .map((d) => { const v = unitValue({ item: d.id }, env), it = env.item(d.id); return { id: d.id, name: d.name, says: [kindWord(it.kind), v === null ? '' : `${formatCp(v)}${it.bundle ? ` for ${it.bundle}` : ''}`].filter(Boolean).join(', ') }; });
 }
 export const choicesFor = (item) => (item && Object.hasOwn(CONTENT.items, item) ? needs(CONTENT.items[item]) : []);
 // A line's id is sent to whoever sees the line, so it says nothing: one made from the name, and numbered when taken, would tell of a hidden one.
