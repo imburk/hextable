@@ -18,7 +18,7 @@ import { barriers, objectBlocks, objectDef, objectSegment } from './shared/walls
 import { tileAlongRay, namesUnder, floorHit, rayMeets, isBody, bodyPick } from './tilepick.js';       // #1881: namesUnder
 import { fitCamera, ZOOM, USUAL, zoomedBy, ownZoom, bodyBox, bodyInView, inView as pointInView } from './nexttarget.js';       // #1823
 import { buildings, insideOf, levelOfPos, markBuildings, riseOf, roomLook } from './floors.js';
-import { cheapFx, chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
+import { cheapFx, chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, modelRank, shadowLevels } from './governor.js';
 // B6: the land, cliff, sea and sky of a map's backdrop (grounds.js) are loaded the first time a map has one, so a page with no backdrop never fetches them.
 let GD = null;
 // #2111: the shapes of creatures with no model (figures.js, bodyplans.js) are loaded the first time a table has a creature with a stat block; until then it is a pawn.
@@ -718,14 +718,14 @@ export class ThreeRenderer {
   #drawThings() {
     if (this.things?.draw((p) => { const d = this.doors.get(p.id); return d?.tw ? tweenAt(d.tw, this.now).v : d ? d.v : p.v; })) this.dirty = true;
   }
-  // The creatures that may be drawn as models now: the nearest to the camera's focus, at most `modelCap` (12 on a phone, 40 on a desktop, half at the governor's last step).
+  // The creatures that may be drawn as models now: the one whose turn it is, then the heroes, then the nearest to the camera's focus (`modelRank`), at most `modelCap` (12 on a phone, 40 on a desktop, half at the governor's last step).
   // The rest are pawns. A creature that has a model is treated as nearer than it is, so none flickers at the edge. Returns true when the set changed.
   #recap() {
     const S = this.state, cap = modelCap(this.phone, this.gov?.level), items = [];
     if (S) for (const e of Object.values(S.entities)) {
       if (!this.#choice(e)) continue;
       const p = spot(S.map, e, e.pos);
-      items.push({ id: e.id, dist: Math.hypot(p.x - this.cam.x, p.z - this.cam.z) });
+      items.push({ id: e.id, rank: modelRank(S, e), dist: Math.hypot(p.x - this.cam.x, p.z - this.cam.z) });
     }
     const next = chooseModelled(items, cap, this.capSet);
     const same = next.size === this.capSet.size && [...next].every((id) => this.capSet.has(id));
@@ -2325,6 +2325,8 @@ export class ThreeRenderer {
     const ground = hit && !hit.id && hit.hex && !hit.hidden && !hit.plane && hit.block === undefined;
     // #1800: a creature drawn under the finger wins over the ground drawn in front of it (see `restsBy`): the tap is on it, not on the wall beside it.
     const body = ground ? this.#bodyAt(px, py, hit.hex) : null;
+    // #2418: the selected creature's figure as drawn (no finger round it) is named too, as `self`: the hit stays the ground (a place or an area is aimed there), and the app takes the name where a tap selects or walks.
+    if (ground && !body && this.#onSelf(px, py, hit.hex)) return { ...hit, self: this.hl.selected };
     if (body) return { id: body, hex: this.state.entities[body].pos, along: [body], ground: { q: hit.hex.q, r: hit.hex.r, z: hit.hex.z } };
     // #1792: a tap on the silhouette of a party creature the floor above hides is also a tap on it. The hit stays the floor hex under the finger (every mode that aims at a hex, a place or an area, uses that);
     // `ghost` names the creature, and the app takes it for a pick only where a tap selects (mode move).
@@ -2344,6 +2346,13 @@ export class ThreeRenderer {
       if (foot && head && bodyUnder([px, py], foot, head, Math.max(b.r * pxUnit / far, this.phone ? 22 : 0)) && (!best || far < best.far)) best = { id, far };
     }
     return best?.id ?? null;
+  }
+  #onSelf(px, py, at) {
+    const id = this.hl.selected, a = this.actors.get(id), e = this.state?.entities[id], C = this.C;
+    if (!a || !e || !C || e.dead || e.melded || a.above || a.unseen || a.fade < 1 || !restsBy(at, e, this.G)) return false;
+    const y0 = a.y + (a.lift ?? 0), b = this.#body(a), foot = this.#project(C, a.x, y0, a.z), head = this.#project(C, a.x, y0 + b.h, a.z);
+    const pxUnit = this.canvas.clientHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    return !!foot && !!head && bodyUnder([px, py], foot, head, b.r * pxUnit / (Math.hypot(a.x - C.eye[0], y0 - C.eye[1], a.z - C.eye[2]) || 1));
   }
   // The party creature whose see-through silhouette (a floor over it hides the pawn itself) is under a pixel: the ray goes on through the floors, as the pawn is drawn.
   #ghostAt(px, py) {

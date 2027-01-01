@@ -75,3 +75,13 @@ test('a saved table\'s pack is said in one line: nothing for the same pack, a no
   assert.equal(savedWords(saved, { id: 'other', name: 'Zoo', version: 1, hash: 'c'.repeat(64) }), 'Saved with Bestiary (version 2). This device has another pack, Zoo (version 1). Load the saved one to see its models.');
   assert.match(savedWords({ ...saved, name: '<b>x</b>' }, null), /^Saved with <b>x<\/b> /, 'names stay text; the panel sets textContent');
 });
+
+test('#2418: the creature whose turn it is and the living heroes are the last to lose their models, however far from the camera', async () => {
+  const { modelRank } = await import('../governor.js');
+  const S = { encounter: { turn: 0, order: [{ id: 'far' }] } };
+  const es = [{ id: 'far', kind: 'monster', d: 40 }, { id: 'hero', kind: 'pc', d: 30 }, { id: 'fallen', kind: 'pc', dead: true, d: 1 }, { id: 'near', kind: 'monster', d: 2 }, { id: 'nearer', kind: 'monster', d: 1 }];
+  const items = es.map((e) => ({ id: e.id, dist: e.d, rank: modelRank(S, e) }));
+  assert.deepEqual([...chooseModelled(items, 2, new Set(['near', 'nearer']))].sort(), ['far', 'hero']);
+  assert.deepEqual([...chooseModelled(items, 3)].sort(), ['far', 'hero', 'fallen'].sort());
+  assert.equal(modelRank({ encounter: { between: true, turn: 0, order: [{ id: 'far' }] } }, es[0]), 2);
+});

@@ -2389,6 +2389,8 @@ From the replay KT28 (17 Dec). Client only.
 
 ## The tap on the hex in front of the selected hero (#1913)
 
+**Out of a fight only, since #2418** (V170, a DM on a phone): in a fight a tap on the helmet or torso of the hero whose turn it was walked her a square back, twice in a row, and a wrong step there costs movement and may provoke. So in a fight the selected creature's figure as drawn is always the creature: a tap on it selects (and a second opens its sheet), never moves; where ground in front of it hides it (a pit's rim, a step) the renderer names it too (`self`). A tap beside the figure still walks, as does a finger in the margin a phone gives the figure (#2090). Out of a fight the rule below stands.
+
 From the replays KT28 and KT30 (17 Dec). Client only: `tilepick.js` `headOverFloor`, wired in `app.js` beside #1741 and #1820.
 
 - **The problem.** A selected hero's body is drawn over the hex behind him on the screen (his head and shoulders), and the pick met the body first: a tap on the hex "in front" of him, at the gate, selected the hero who was selected already, so nothing seemed to happen; the second tap opened his sheet.
@@ -2458,3 +2460,10 @@ Revivify, Raise Dead, Resurrection and True Resurrection are aimed at the dead (
 - "Call for initiative…" and "End the fight" head DM tools, with "Run monsters automatically"; "Undo and the pace" holds the rest of
   what was "Undo and the fight" (`menu.md`, "Build notes: the phone's drawers").
 - "What can be done" on the rewards card is drawn as the other rows that open: a box with a chevron.
+
+## The DM away, and a foe run by hand (#2418, play test V170)
+
+A DM whose only screen is a phone. Client and table server; nothing of the rules.
+
+- **The DM away.** When the table's DM has had no connection for 5 s the server says so to the players in the `link` channel (`packages/server/README.md`, Connection quality). The foot of a player's menu reads "The DM is away", and where the turn waits for the DM (a turn the DM's screen runs, the pause between turns, a question that is a DM creature's to answer) the note over the die reads "The DM is away. The fight goes on when they are back." (`waiting.js` `dmAwayWords`). Both go back by themselves. The DM is told nothing new about players.
+- **A foe run by hand.** The button of #2249 ("Attack it with Scimitar (Goblin Warrior 5's turn)") is offered on every turn the DM runs, not only a hero's nobody plays: the DM's selection does not move to a foe when its turn begins, so a tap on a hero only selected the hero and spoke of moving it. The button stands wherever a creature of the other side is selected, which may be from the start of the turn. While a turn the DM runs is on, selecting a creature other than the one up no longer says "Tap a hex to move".
