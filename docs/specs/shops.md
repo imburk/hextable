@@ -294,7 +294,7 @@ number never comes to mean another shop, and numbers the shops shown in a pin sa
 |---|---|
 | shops shown to them, as above, each by a number `sh1`, `sh2`, ... in the order shops were first shown (amendment of #630, below) | a shop not shown to them: not its id, not that it exists; and never a shop's own id (`s<n>`), whose gaps would count the shops not shown |
 | revealed specials with their price and how many are left | a hidden special: not its id, its name, its price, or how many hidden lines there are |
-| quotes for party characters, and the purchases being paid together | `haggle` (step, DC, bonus), `roleplay`, `notes`, `from`, `waits`, `keeper`, `at` |
+| quotes for party characters, and the purchases being paid together; their own characters' haggle waits over shown lines (`mustWait`, #2435) | `haggle` (step, DC, bonus), `roleplay`, `notes`, `from`, another's waits, `keeper`, `at` |
 | the outline of a shown store's shop area, and which of the party stand in it | the area of a shop not shown to them (it is not drawn on their map and not sent), and cells of an area in tiles they are not sent |
 | — | `state.markets`, ever, and the DM's notes in a pack |
 
@@ -911,8 +911,8 @@ the stores shown to them now, not at P4; P4 keeps `market` joining `MAP_ACTIONS`
    name or price until `goodsRevealed`; the same for a shop not shown.
 3. **Same refusal.** A guessed shop id and a guessed line id get exactly the answer a
    missing one gets.
-4. **The DM's knobs stay private.** `haggle`, `notes`, `waits`, `keeper`, `from`, the
-   DC and the steps never reach a player.
+4. **The DM's knobs stay private.** `haggle`, `notes`, `keeper`, `from`, the
+   DC and the steps never reach a player, nor anyone's `waits` but their own (`mustWait`).
 5. **Numbers in range.** Every count and coin is a whole number with a ceiling, so no
    sum overflows a safe integer (10,000,000 GP is 10^9 CP).
 6. **Pack text is plain text.** Every string from a market pack is shown with `esc`;
@@ -1242,8 +1242,8 @@ Shops ("Lying on the ground"), and a pile in a hero's reach has "Make a package 
 - A player's page reads a failed try from what it is sent: `quoted` with a check, `price` equal to `was`, and no offer to that character for the line. In place
   of "Ask to haggle" the line says "Haggling failed: the price stands. No new try until Day 2, 08:00." (a day from the clock when it was heard). With a price the
   DM has since set by hand, only the wait is said. An undo puts the button back.
-- **Not done.** Players are not sent `waits`, so a page loaded again has the button back (the engine still refuses the try). A failed second try that leaves an
-  earlier offer standing is not told from a success.
+- **Since #2435** a player is sent `mustWait`: which of their own characters must still wait, over which shown line, until when. The line says so from that, on a
+  page loaded again too, in place of the reading above.
 
 ## Build notes: Change coins (#2417)
 

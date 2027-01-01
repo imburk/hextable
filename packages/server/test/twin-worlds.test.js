@@ -8162,6 +8162,32 @@ test("shops (twin): adding, changing and removing a hidden special sends a playe
   ]);
 });
 
+// ---- the wait after a failed haggle (#2435) ----
+const waitScenario = {
+  setup(w) {
+    const s = w.state;
+    s.entities.fighter.owner = w.ids.Pat; s.entities.rogue.owner = w.ids.Sam;
+    w.must({ type: "market", add: market(true) });
+    w.must({ type: "openShop", kind: "store", market: "port-goods", template: "outfitter", name: "Outfitter" });
+    w.must({ type: "showShop", shop: w.state.shops[0].id, to: "all" });
+  },
+  steps: [{ by: "dm", act: { type: "give", actor: "fighter", coins: { gp: 5 } } }],
+};
+const waiting = (...keys) => ({
+  hide: (w) => { w.state.shops[0].waits = Object.fromEntries(keys.map((k) => [k, w.state.clock + 1440])); },
+  plain: (w) => { w.state.shops[0].waits = {}; },
+});
+test("shops (twin): a haggle wait over a hidden line, or of a character no player plays, is in nothing a player is sent", () => {
+  const { hidden } = twin(waitScenario, waiting("fighter:canary-orb", "rogue:canary-orb", "cleric:rope"));
+  assert.equal(Object.keys(hidden.w.state.shops[0].waits).length, 3, "the waits are held");
+});
+test("shops (twin): a player's haggle wait is sent to that player and changes nothing another is sent", () => {
+  const { diffs, hidden } = twinRun(waitScenario, waiting("rogue:rope"));
+  assert.deepEqual(diffs.map((d) => d.who), ["Sam"], describe(diffs));
+  assert.ok(JSON.stringify(hidden.raw.Sam).includes("mustWait"), "and it is the wait");
+  assert.ok(!JSON.stringify(hidden.raw.Pat).includes("mustWait"));
+});
+
 // ---- AC3 (#2131): the casting AI's buffs and conditions (docs/specs/ai-casting.md, Decision 8 as amended) ----
 // A creature the party does not know of, in the fight and nearer than the foe the party sees, changes nothing of what a caster chooses: a hero the AI plays (it would hold the hidden Humanoid) and a
 // Cultist Fanatic the party sees (it would hold the hidden mage, worth more to it than any hero, or with a hidden knight at its side think a hold worth more). Players are sent the same bytes as at the table with nobody there.

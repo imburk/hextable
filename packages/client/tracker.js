@@ -3,7 +3,7 @@
 // is given and sends existing actions (harm, mend, setHp for the dead, endTurn, reveal, stepAway, stepBack); it never changes anything itself. It shows
 // only what that state holds, so a player's tracker shows exactly what the player's view sent: no hidden creature, no number the
 // view held back, and a turn taken by a creature the party cannot see is one row that says so and names no one.
-import { inFight, clockText, FT, up, SETTINGS, living } from './shared/engine.js';
+import { inFight, clockText, FT, up, steering, SETTINGS, living } from './shared/engine.js';
 import { under, overlapAt } from './shared/space.js';
 import { gridOf } from './shared/grid.js';
 import { retimed } from './shared/durations.js';
@@ -25,21 +25,27 @@ export function trackerRows(S, { dm = false } = {}) {
   const enc = S?.encounter;
   if (enc) {
     const inOrder = new Set(enc.order.map((o) => o.id));
+    // A controlled mount its rider steers is listed under that rider, not at a place of its own it does not use (#2437). On its own turn it stays where it is.
+    const carried = new Set(enc.order.flatMap((o, i) => {
+      const e = i !== enc.turn && !o.someone ? S.entities[o.id] : null, r = e && steering(S, e);
+      return r && inOrder.has(r.id) ? [e.id] : [];
+    }));
     return enc.order.flatMap((o, i) => {
       if (o.someone) return [{ unseen: true, now: i === enc.turn }];
-      const e = S.entities[o.id]; if (!e) return [];
+      const e = S.entities[o.id]; if (!e || carried.has(o.id)) return [];
       const item = { e, init: typeof o.init === 'number' ? o.init : undefined, now: i === enc.turn };
       // A controlled mount that is being ridden has no turn of its own: it is drawn with its rider (companions.md, C6).
       const m = e.riding && S.entities[e.riding.on];
-      return m && !inOrder.has(m.id) ? [item, { e: m, now: false, carried: true }] : [item];
+      if (steering(S, e)) item.ridden = true;      // at its own place (its turn): not indented under whoever is listed above
+      return m && (!inOrder.has(m.id) || carried.has(m.id)) ? [item, { e: m, now: false, carried: true }] : [item];
     });
   }
   const all = Object.values(S?.entities ?? {});
   const party = all.filter((e) => e.side === 'party');
-  // A companion stands under its master, as this viewer was sent it.
-  const kids = (m) => party.filter((c) => c.bond?.to === m.id);
-  const head = party.filter((e) => !(e.bond && S.entities[e.bond.to]?.side === 'party'));
-  const ordered = head.flatMap((m) => [m, ...kids(m)]);
+  // A companion stands under its master, as this viewer was sent it; a controlled mount that is ridden under its rider (#2437).
+  const below = (c) => { const r = steering(S, c); return r?.side === 'party' ? r.id : S.entities[c.bond?.to]?.side === 'party' ? c.bond.to : null; };
+  const kids = (m) => party.filter((c) => below(c) === m.id).flatMap((c) => [c, ...kids(c)]);
+  const ordered = party.filter((e) => !below(e)).flatMap((m) => [m, ...kids(m)]);
   return [...ordered, ...party.filter((e) => !ordered.includes(e)), ...(dm ? all.filter((e) => e.hidden && e.side !== 'party') : [])].map((e) => ({ e, now: false }));
 }
 
@@ -310,9 +316,10 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
     const w = typeof e.bond.commanded?.order === 'string' ? e.bond.commanded.order : typeof e.bond.standing === 'string' ? e.bond.standing : '';
     if (w) tags.push(`Order: ${w}`);
   }
-  if (e.riding && S.entities[e.riding.on]) tags.push(`Riding ${S.entities[e.riding.on].name}`);
-  if (item.carried) tags.push('Carries its rider: no turn of its own');
-  else if (e.rider && S.entities[e.rider]) tags.push(`Carrying ${S.entities[e.rider].name}`);      // a mount that keeps its own place in the order (it is told of its rider only where the rider is sent too)
+  if (e.riding && S.entities[e.riding.on]) tags.push(`On ${S.entities[e.riding.on].name}`);
+  // Whom it carries (told only where the rider is sent too); a mount listed with its rider has no turn of its own.
+  const load = e.rider && S.entities[e.rider] ? `Carrying ${S.entities[e.rider].name}` : item.carried ? 'Carries its rider' : '';
+  if (load) tags.push(item.carried ? `${load}: no turn of its own` : load);
   if (full && enc && inFight(S, e.id) && e.reactionUsed) tags.push('Reaction used');
   const heldW = heldWords(S, e);
   const conds = Object.keys(e.cond || {}).filter((c) => e.cond[c] && c !== 'stable').map((c) => conditionName(c) + (e.cond[c].level ? ` ${e.cond[c].level}` : ''));
@@ -340,7 +347,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
   const ways = step && aside === e.id && canSetAside(S, e) && (!e.away || e.away.asked)
     ? `<span class="tr-away" role="group" aria-label="What happens on ${esc(nm)}'s turns?">${asideWays(S).map((w, i) => `<button type="button" data-do="awayhow" data-how="${w}">${WAY_WORDS[w]}${i ? '' : ' (table rule)'}</button>`).join('')}<button type="button" data-do="awayno">Cancel</button></span>` : '';
   const hint = step && lost?.has(e.id) && !e.away ? `<span class="tr-lost" role="status">${esc(lostWords(nm))}</span>` : '';
-  return `<li data-id="${esc(e.id)}" data-side="${esc(e.side)}" class="${now ? 'now' : ''} ${out ? 'out' : ''}${e.bond && !item.carried ? ' tr-comp' : ''}${item.carried ? ' tr-carried' : ''}"${now ? ' aria-current="step"' : ''}>
+  return `<li data-id="${esc(e.id)}" data-side="${esc(e.side)}" class="${now ? 'now' : ''} ${out ? 'out' : ''}${e.bond && !item.carried && !item.ridden ? ' tr-comp' : ''}${item.carried ? ' tr-carried' : ''}"${now ? ' aria-current="step"' : ''}>
       ${dm && typeof e.maxHp === 'number' ? `<input type="checkbox" class="tr-tick" aria-label="Select ${esc(nm)}" ${ticked.has(e.id) ? 'checked' : ''}>` : '<span class="tr-nobox"></span>'}
       <span class="tr-init">${init !== undefined ? init : ''}</span>
       <button type="button" class="tr-main" data-do="pick"><span class="tr-name">${now ? '<b class="tr-turn" aria-hidden="true">\u25B6</b>' : ''}${esc(nm)}${now ? '<span class="sr-only"> (current turn)</span>' : ''}${dm && link(e) ? `<span class="tr-link">${rowDotHTML(link(e).state, link(e).who ?? e.name, link(e).text)}</span>` : ''}</span>
