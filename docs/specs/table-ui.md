@@ -2428,7 +2428,7 @@ Client only, from events a viewer is already sent (`region`, `skipped` and `fell
 - **A room the DM shows is toasted** to every player, "The party sees 2. Gatehouse yard.", the words of the log line, for 4.5 s. Only where the viewer's own map has the region revealed (a roof layer has no line; a region the viewer is not told of is not in its map), and not in an update that also moves someone: walking into a room shows it too, and the walker sees that. The DM at a table, who did it, is not toasted; a solo table is.
 - **A skipped turn is toasted** to every seat that was sent the event, "The DM skipped Zaarth's turn." (the skip is public at the table; `skipped` is not sent for a creature the viewer is not told of).
 - **A fall is the last line of every phone** (`lastLineOwns`: for a `fell` event the last-thing line counts every creature as the viewer's), as it already was for the faller's; any other event still names only the viewer's own creatures.
-- **A tap past the edge of the shown map says who to ask:** "The DM has not shown that yet; ask the DM." (`askTheDm` adds it to `tilepick.js`'s `PAST_EDGE_WORDS`, which keeps its own words and its test).
+- **A tap past the edge of the shown map says who to ask:** "Not seen yet. Try a step closer, or ask the DM." (`tilepick.js`'s `PAST_EDGE_WORDS` with `askTheDm`'s second sentence; #2402 put the step closer first). One sentence whatever lies there.
 - Not done: the DM's desk has no last-line box (player-screen.md, Decision 5), so a fall is not kept there; `lastline.js` does not list `skipped` in its `TYPES`, so a skipped turn still does not become its controller's last line (both outside this issue's files).
 
 ## A tap on a body (#2387; play test of 31 Dec, finding 1)
