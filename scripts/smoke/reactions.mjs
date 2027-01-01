@@ -74,7 +74,7 @@ async function reactions(browser, url, label, opts) {
         await closePanels(page);
       });
       await run.do('the goblin attacks until it hits her, and Shield is used', async () => {
-        await page.evaluate(() => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[Object.keys(window.hextable.state.entities)[0]].pos }));
+        await page.evaluate((f) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[f].pos }), foe);
         await idle();
         let used = false;
         for (let i = 0; i < 12 && !used; i++) {

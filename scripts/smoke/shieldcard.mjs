@@ -43,7 +43,7 @@ export default async function shieldcard(browser, url) {
           await placeBeside(page, wren, foe);
           await page.evaluate((W) => { const h = window.hextable; h.act({ type: 'reactions', actor: W, set: { shield: 'ask' } }); h.act({ type: 'claim', entity: W, user: 'smoke-player', userName: 'Smoke player' }); }, wren);
           await wait(page, (W) => { const e = window.hextable.state.entities[W]; return !!e.owner && e.reactions?.shield === 'ask'; }, wren);
-          await page.evaluate(() => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[Object.keys(window.hextable.state.entities)[0]].pos })); await idle();
+          await page.evaluate((f) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[f].pos }), foe); await idle();
         });
 
         await run.do('a hit asks: the card is compact, still says what Shield costs and the levels she can cast it at, and offers the two standing answers and where to change them', async () => {
