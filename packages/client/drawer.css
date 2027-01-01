@@ -441,3 +441,15 @@ body[data-menu-motion="appear"] .fold-chev { transition: none; }
 #away-close { flex: none; min-height: 44px; min-width: 72px; }
 #away-body { overflow: auto; overscroll-behavior: contain; padding: 0 14px 14px; }
 #away-body table { width: 100%; border-collapse: collapse; text-align: left; }
+
+/* #2419: on a phone the floating buttons are out of the way of an open screen, and come back when it shuts. A page of the menu: all of them, and the page takes the strip they stood in.
+   A character's sheet: the die (it puts the sheet away) and End turn are the sheet's own and stay; chat, Atlas, Undo and Redo go. Questions and dice boxes are elements of their own and stay. */
+@media (max-width: 899px), (max-height: 500px) {
+  body.menu-out :is(#btn-menu, #turn-end, #chips, #hp-note) { visibility: hidden; }
+  body.menu-out[data-menu-shape="columns"] #menu-levels { margin-bottom: 0; }
+  body.sheet-out :is(#chat-open, #btn-atlas, #btn-undo, #btn-redo) { visibility: hidden; }
+}
+#dm-fight { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; margin: 0 0 10px; }
+#dm-fight .row button { flex: 1; min-height: 48px; font-weight: 700; }
+#dm-fight .row button[hidden] { display: none; }
+#dm-fight label.check { min-height: 44px; margin: 0; }
