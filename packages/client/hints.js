@@ -33,6 +33,8 @@ export function featureWords(name, far, ids) {
 
 // A spell or feature that waits for the die says so once on a device. A weapon attack has no die: on a phone the first tap on the foe says which attack at whom and the same foe tapped again sends it, and a mouse click sends at once.
 export const DIE_HELP = 'The die is the confirm: pick a target, then tap the d20. Weapons need no die: tap the foe, then tap it again on a phone.';
+// #2397: the same words while a spell is aimed, without the line about weapons.
+export const dieHelp = (spell) => (spell ? DIE_HELP.slice(0, DIE_HELP.indexOf(' Weapons')) : DIE_HELP);
 
 // #2020 (turn-from-sheet.md, Decision 3): said once on a device, at the first turn that is mine to run, since nothing stands over the die to say it.
 export const TURN_HELP = 'Your turn: the die opens your sheet.';

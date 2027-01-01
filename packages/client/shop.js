@@ -245,6 +245,10 @@ export function tookWords(ev, n, shops = []) {
   if (ev.split) return `The DM shares out ${shop ? theShop(shop.name) : 'the coins'}: ${formatCoins(ev.each)} each to ${ev.split.map(n).join(', ')}${ev.left && Object.keys(ev.left).length ? `; ${formatCoins(ev.left)} left` : ''}.`;
   return `${n(ev.id)} takes ${ev.coins ? formatCoins(ev.coins) : ev.qty > 1 ? `${ev.name} x${ev.qty}` : ev.name}${from}.`;
 }
+// #2397: what the one who took is told; the loser of a take has the table's refusal. `mine`: the characters this player plays. A share-out by the DM is not a take.
+export function gotWords(events, mine, n, shops = []) {
+  return (events ?? []).filter((ev) => ev.type === 'took' && !ev.split && mine.some((e) => e.id === ev.id)).map((ev) => tookWords(ev, n, shops)).join(' ');
+}
 // The log line of a purchase (Decision 9). `n(id)`: a creature's name.
 export function boughtWords(ev, n, shops = []) {
   const shop = shops.find((x) => x.id === ev.shop), at = shop ? ` at ${theShop(shop.name)}` : '';
@@ -283,7 +287,7 @@ export function shopWords(ev, dm = false, shops = []) {
   if (name) shopNames.set(ev.shop, name);
   const few = dm && Array.isArray(ev.to) ? (ev.to.length === 1 ? ' for one player' : ` for ${ev.to.length} players`) : '';
   switch (ev.type) {
-    case 'shopShown': return `${capital(it)} is open${few}.`;
+    case 'shopShown': return name && (ev.kind === 'loot' || shops.find((x) => x.id === ev.shop)?.kind === 'loot') ? lootWordsFor(name, few) : `${capital(it)} is open${few}.`;
     case 'shopHidden': return dm ? `${capital(it)} is hidden again${few}.` : `${capital(it)} is no longer open to you.`;
     case 'shopClosed': return `${capital(it)} has closed.`;
     case 'goodsRevealed': return `Something new at ${it}: ${ev.name}${ev.price !== null && ev.price !== undefined ? `, ${formatCp(ev.price)}` : ''}.`;
@@ -292,7 +296,9 @@ export function shopWords(ev, dm = false, shops = []) {
     default: return null;
   }
 }
-export const openWords = (name) => `${capital(theShop(name))} is open.`;
+export const openWords = (name, kind) => (kind === 'loot' ? lootWordsFor(name) : `${capital(theShop(name))} is open.`);
+// #2397: a loot package is not a shop that opens.
+const lootWordsFor = (name, few = '') => `Things to take${few}: ${name}.`;
 
 // ---------- the screen ----------
 const ICON = {        // one drawing for each kind of goods, in the text colour
@@ -494,9 +500,10 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
       if (ev.type === 'quoted') { answered = true; asks.delete(askKey(ev.shop, ev.line, ev.for)); if (ev.for === who) hag = {}; }
       if (ev.type === 'goodsRevealed') { if (!fresh.has(ev.shop)) fresh.set(ev.shop, new Set()); fresh.get(ev.shop).add(ev.line); }
       if (ev.type !== 'shopShown' || isDM() || open !== null || state().encounter || !now().some((x) => x.id === ev.shop)) continue;
-      tell({ shop: ev.shop }, openWords(ev.name));
+      tell({ shop: ev.shop }, openWords(ev.name, now().find((x) => x.id === ev.shop)?.kind));
     }
     if ((evs ?? []).some((ev) => ['bought', 'sold', 'took'].includes(ev.type) && (ev.id === who || ev.split))) { answered = true; qty = 1; want = {}; }
+    { const got = gotWords(evs, isPlayer() ? shoppers(state(), me(), false) : [], name, now()); if (got) toast(got); }
     for (const ev of evs ?? []) {
       if (ev.type === 'jointOpened' && ev.buyer === who) { answered = true; line = null; }       // the strip says the rest
       if (ev.type === 'pledged' && ev.who === who) { answered = true; delete pledge[ev.joint]; }

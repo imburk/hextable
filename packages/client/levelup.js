@@ -56,6 +56,12 @@ export function levelUpHtml(S, e, { dm = false, tag = 'lu', me = null } = {}) {
     + (said(e, why, dm) ? `<p class="lu-why" id="${esc(id)}">${esc(why)}</p>` : '') + '</div>';
 }
 
+// #2397: under a list of several heroes a player reads why once, not under each. '' for the DM, or when every one of them has been asked for.
+export function levelWhyOnce(S, list, { dm = false } = {}) {
+  const e = dm ? null : list.find((x) => levelReady(x) && !askedFor(x));
+  return e ? `<p class="lu-why">${esc(levelUpWhy(S, e, { dm }))}</p>` : '';
+}
+
 // The same, smaller, for the character card at the bottom of the screen (actionpanel.js): one short line and a button of 44 px, or the
 // reason in words. Nothing in a fight (the card is crowded then, and the sheet says it waits).
 export const levelUpChip = (S, e, o = {}) => levelChip(S, e, o) + spellsLine(e, o);

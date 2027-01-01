@@ -683,7 +683,7 @@ export function shortNow(sp, level) {
   const dice = reached(by?.level), more = reached(by?.targets);
   if (dice !== undefined) short = short.replace(/^\d+d\d+/, by.level[dice]);
   if (more !== undefined && by.targets[more] > 1) short = `${short} x${by.targets[more]}`;
-  return short.replace(/ chosen$/, ', type you choose');
+  return short.replace(/ chosen$/, ', type you choose').replace(/\bhp\.max\b/g, 'Hit Point maximum');       // #2397: no field name on a player's sheet
 }
 export function spellRow(S, e, id, { mode = null } = {}) {
   const sp = SPELLS[id], what = sp.heal ? `heal ${sp.heal.dice}${sp.heal.addMod && e.abil ? signed(mod(e.abil[e.castAbil])) : ''}` : shortNow(sp, e.level);
