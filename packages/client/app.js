@@ -19,7 +19,7 @@ import { initNextTarget, visibleRect, inView, outOfView, nextTake, fightLookIds,
 import { floatDelay } from './labels.js';       // #2084: numbers over one creature spaced out
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, dieHelp, TURN_HELP, foldAnswered, provokeWords, saveHow, foeHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, spentCoinWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords, dmTurnWords, dmStrikeWords, ringQuiet, restSaid } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137, #2249
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
-import { nameDoubt, tagDoubt, labelBehind } from './tilepick.js';       // #1884
+import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit, meleeInstead, openTap, firstHeroes, memoFor, askStamp, askStands, strikeWords, strikeAsked, strikePress } from './armedtap.js';       // #1897
 import { aimableIn, armedWords } from './objectuse.js';       // #1939
 import { newMemory as newLastSeen, see as lastSeen_ } from './lastseen.js';       // #1961
@@ -3565,7 +3565,7 @@ R.onTap = (raw0) => {
   if (raw.none && mode.kind === 'party' && pastTap(S.entities[mode.id], raw0)) return;       // #2090: the Party walk's tap on a place not shown says so too
   if (raw.none) return mode.kind === 'move' && UC.tap(raw0, raw, null) ? undefined : toast(TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn at all (past the edge of the map) is told so; the renderer used to drop it
   // #1792: a tap on the silhouette of a creature under a floor selects it where a tap selects (mode move); in every other mode the hit is the floor hex under the finger, as it was. The silhouette is no `ground` hit: it is the token itself.
-  const under = raw.ghost ?? raw.self;       // #2418: `self`, the selected creature's figure over ground in front of it
+  const under = raw.ghost ?? (S.encounter ? raw.self : undefined);       // #2418: `self`, in a fight the selected creature's figure over ground in front of it
   const ghosted = under && mode.kind === 'move' && S.entities[under]?.pos ? { id: under, hex: S.entities[under].pos, along: [under], pointer: raw.pointer, at: raw.at } : raw;
   const hit = steady(ghosted), { hex } = hit;
   const asked = moveAsk; moveAsk = null;       // any tap takes the question back, unless it is the second tap on the same hex (below)
@@ -3680,7 +3680,7 @@ R.onTap = (raw0) => {
   // #1724: a tap on the hex beside or behind a party member's token is a tap on that hex (the ray meets the token first): the selected hero goes there. A tap that is on the token itself selects it, and says so.
   // A creature drawn away from its space (merged with stone: the marker is on the wall; or aloft) is only ever tapped on its own marker: its ground hex is not beside it, so it is not a stray tap.
   const floor0 = hit.ground;
-  if (tapped?.id === selId) hit.ground = null;       // #1741, #2418: a tap on the selected creature's figure as drawn is a tap on it (it selects), never on the floor its head and body are drawn over (#1913 gave that floor the tap)
+  if (tapped?.id === selId && !(mode.kind === 'move' && !S.encounter && headOverFloor(hit.at, R.bodyOf(selId), raw0.named, selId))) hit.ground = null;       // #1741: a tap on the selected hero's own body is a tap on the hero (it selects), never on the hex its body is drawn over; #1913: but out of a fight its head and shoulders, drawn over the next hex's floor, are that hex's where it is empty and in reach (the stray test below); #2418: in a fight a wrong step costs movement, so there the whole figure is the hero's
   if (tapped?.id === selId && mode.kind === 'move' && marginTap(hit.at, R.bodyOf(selId), { named: raw0.named, id: selId, pointer: hit.pointer })) hit.ground = floor0;       // #2090: nor is a finger beside the figure, in the margin a phone allows it, a tap on the hero: the floor under it is meant
   // #1820 (playtest ben6): the floor is the tap's only where that hex is empty and in reach of a move (tilepick.js `floorOfFriend`); a friend's picture over a hex that is full, or out of reach, is the friend's, and selects.
   const stray = tapped && tapped.side === 'party' && mode.kind === 'move' && e && mine(e) && hit.ground && !tapped.melded && !aloft(S, tapped) ? floorOfFriend(hit.ground, floorProbe(e, tapped)) : null;

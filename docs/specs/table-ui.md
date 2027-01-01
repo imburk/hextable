@@ -2389,7 +2389,7 @@ From the replay KT28 (17 Dec). Client only.
 
 ## The tap on the hex in front of the selected hero (#1913)
 
-**Taken back by #2418 (V170, a DM on a phone):** a tap on the helmet or torso of the hero whose turn it was walked her a square back, twice in a row. On the table the selected creature's figure as drawn is now always the creature: a tap on it selects (and a second opens its sheet), never moves, over whatever floor it stands; where ground in front of it hides it (a pit's rim, a step) the renderer names it too (`self`). A tap beside the figure still walks, as does a finger in the margin a phone gives the figure (#2090). The 22 to 25% of the hex behind that the figure is drawn over is tapped beside the figure instead. `headOverFloor` is now asked by the Party walk alone (#2090). What follows is the record of #1913.
+**Out of a fight only, since #2418** (V170, a DM on a phone): in a fight a tap on the helmet or torso of the hero whose turn it was walked her a square back, twice in a row, and a wrong step there costs movement and may provoke. So in a fight the selected creature's figure as drawn is always the creature: a tap on it selects (and a second opens its sheet), never moves; where ground in front of it hides it (a pit's rim, a step) the renderer names it too (`self`). A tap beside the figure still walks, as does a finger in the margin a phone gives the figure (#2090). Out of a fight the rule below stands.
 
 From the replays KT28 and KT30 (17 Dec). Client only: `tilepick.js` `headOverFloor`, wired in `app.js` beside #1741 and #1820.
 

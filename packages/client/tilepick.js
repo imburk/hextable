@@ -198,7 +198,7 @@ export function rayMeets(eye, dir, arr, n, stride = 10, far = 200) {
 // already, so nothing happens, and a second tap opens his sheet. Measured on the flat valley (390x844 touch and 1280x800, camera 22 and 14 away, tilt 0.95 and 0.6, every yaw tried): 22 to 25% of the floor of the hex ahead answered with the hero
 // (28 to 36% at the low tilt), and all of that was the upper part of his body: the lower half of the body (foot to waist) is over his own hex at every tilt measured, the head over the next one. So the part of the selected hero's body that stands
 // over ANOTHER hex's floor goes to that hex, where it is empty and in reach (`floorOfFriend`); his feet and trunk (`SELF_CORE`, the lower half of the segment from foot to head, a finger wide), his own hex's floor and his drawn name stay his, and a tap on
-// his body that meets no other floor selects him as before (#1741, #1820). Since #2418 a tap on the selected creature's figure is always the creature's (a DM or a player lost their place); only the Party walk (`walkSpot`) still asks this. `t` is where the tap falls along the body, 0 at the foot and 1 at the head (the nearest point of the segment); `body`: { x, y, head: { x, y } } as the renderer's `bodyOf` says.
+// his body that meets no other floor selects him as before (#1741, #1820). In a fight, since #2418, the whole figure is the creature's: a wrong step there costs movement and may provoke (a DM on a phone lost her place twice). `t` is where the tap falls along the body, 0 at the foot and 1 at the head (the nearest point of the segment); `body`: { x, y, head: { x, y } } as the renderer's `bodyOf` says.
 export const SELF_CORE = 0.5;
 export function alongBody(at, body) {
   const [x, y] = at ?? [], f = body, h = body?.head;

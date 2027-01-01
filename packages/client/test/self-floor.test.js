@@ -41,10 +41,10 @@ test('the floor behind the head is the tap\'s only where it is empty and in reac
   assert.equal(floorOfFriend(ahead, probe({ filled: () => true })), null);       // a creature stands there: the tap is on the hero
   assert.equal(floorOfFriend(ahead, probe({ canStop: () => false })), null);     // out of reach, or not his turn
 });
-test('#2418: on the table the selected creature\'s figure is never floor: only the Party walk asks headOverFloor, and a finger beside the figure still means the floor', () => {
+test('the app asks only for a selected hero in the move mode, and the stray test it feeds is the one of #1820', () => {
   const a = src('app.js');
-  assert.doesNotMatch(a, /headOverFloor/);
-  assert.match(a, /if \(tapped\?\.id === selId\) hit\.ground = null;/);
-  assert.match(a, /if \(tapped\?\.id === selId && mode\.kind === 'move' && marginTap\(/);
+  assert.match(a, /headOverFloor/);
+  assert.match(a, /import \{ nameDoubt, tagDoubt, labelBehind, headOverFloor \} from '\.\/tilepick\.js';/);
+  assert.match(a, /if \(tapped\?\.id === selId && !\(mode\.kind === 'move' && !S\.encounter && headOverFloor\(hit\.at, R\.bodyOf\(selId\), raw0\.named, selId\)\)\) hit\.ground = null;/);
   assert.match(a, /const stray = tapped && tapped\.side === 'party' && mode\.kind === 'move' && e && mine\(e\) && hit\.ground && !tapped\.melded && !aloft\(S, tapped\) \? floorOfFriend\(hit\.ground, floorProbe\(e, tapped\)\) : null;/);
 });
