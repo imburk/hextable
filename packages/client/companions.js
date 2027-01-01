@@ -6,7 +6,7 @@
 // of the state the screen holds and returns the engine's refusal in its words ('' when it would be accepted). The only thing read is what the
 // view sent: a creature the view did not send is not here, and nothing is guessed from ids or gaps. Every word that came from a person (an order,
 // a name) is escaped where it is drawn.
-import { inFight, current, hostile, targetsFor, up, FT } from './shared/engine.js';
+import { inFight, current, hostile, targetsFor, up, steering, FT } from './shared/engine.js';
 import { actionProfile } from './shared/effects.js';
 import { SPELLS, MONSTERS, CONTENT } from './shared/content/index.js';
 import { CHOICES } from './shared/content/schema.js';
@@ -22,6 +22,8 @@ const SIDES = ['after', 'before'];
 export const companionsOf = (S, m) => Object.values(S?.entities ?? {}).filter((c) => c.bond?.to === m?.id && !c.dead);
 export const pocketOf = (m) => Object.entries(m?.pocket ?? {}).map(([id, r]) => ({ ...r, id: r?.id ?? id }));
 // Which side of its master's turn a companion acts on: what is chosen for the next round, else what stands, else after (companions.md, A1).
+// Who may be let act on its own: not a controlled mount while its rider steers it, which has no turn of its own (#2437).
+const ownTurns = (S, list) => list.filter((c) => !steering(S, c));
 export const sideOf = (c) => c?.bond?.orderNext ?? c?.bond?.order ?? 'after';
 const isFamiliar = (c) => c?.bond?.kind === 'familiar' && typeof c.bond.source === 'string';
 // Could a Dismiss ever be taken (the engine's own rule): a familiar, or a creature a lasting effect keeps. A DM's bond never (#2433).
@@ -148,9 +150,10 @@ export function companionRows(S, e, dry, { open = null, mode = null } = {}) {
     out.features.push(row({ id: 'comp:recall', op: 'recall', label: 'Recall…', sub: `${pocket.map((p) => p.name).join(', ')} in the pocket dimension`, chip: 'Magic action', time: fight ? 'action' : null, why, armed: open?.op === 'recall' }));
   }
   // Let it act: the engine plays the companion on its own turn, or waits for its player.
-  if (mine.length) {
-    out.features.push(row({ id: 'comp:auto', op: 'auto', label: 'Let it act…', sub: mine.map((c) => `${nameOf(S, c)} ${c.bond.auto ? 'acts on its own' : 'waits for you'}`).join(' · '),
-      why: first(mine.map((c) => ({ why: dry({ type: 'companion', actor: c.id, auto: !c.bond.auto }) }))), armed: open?.op === 'auto' }));
+  const free = ownTurns(S, mine);
+  if (free.length) {
+    out.features.push(row({ id: 'comp:auto', op: 'auto', label: 'Let it act…', sub: free.map((c) => `${nameOf(S, c)} ${c.bond.auto ? 'acts on its own' : 'waits for you'}`).join(' · '),
+      why: first(free.map((c) => ({ why: dry({ type: 'companion', actor: c.id, auto: !c.bond.auto }) }))), armed: open?.op === 'auto' }));
   }
   // A touch spell delivered by the familiar (cast { deliver }): the spell is armed as any is, and the familiar delivers it.
   const fams = mine.filter(isFamiliar);
@@ -234,7 +237,7 @@ export function pickerHtml(S, e, open, dry) {
   }
   if (open.op === 'recall') return wrap('Recall which?', pocket.map((p) => { const r = dry({ type: 'recall', actor: e.id, id: p.id }); return btn(`data-cc-recall="${esc(p.id)}"`, p.name, /^Pick a space/.test(r) ? '' : r); }).join(''));
   if (open.op === 'mount') return wrap('Mount which?', mountCandidates(S, e).map((c) => btn(`data-cc-mount="${esc(c.id)}"`, nameOf(S, c), dry({ type: 'mount', actor: e.id, mount: c.id }))).join('') || '<small class="ap-s">Nobody here to ride.</small>');
-  if (open.op === 'auto') return wrap('Let it act on its own?', mine.map((c) => btn(`data-cc-auto="${esc(c.id)}"`, `${nameOf(S, c)}: ${c.bond.auto ? 'wait for me' : 'act on its own'}`, dry({ type: 'companion', actor: c.id, auto: !c.bond.auto }))).join(''));
+  if (open.op === 'auto') return wrap('Let it act on its own?', ownTurns(S, mine).map((c) => btn(`data-cc-auto="${esc(c.id)}"`, `${nameOf(S, c)}: ${c.bond.auto ? 'wait for me' : 'act on its own'}`, dry({ type: 'companion', actor: c.id, auto: !c.bond.auto }))).join(''));
   return '';
 }
 
