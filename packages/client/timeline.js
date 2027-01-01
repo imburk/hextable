@@ -8,7 +8,7 @@
 // beat that is about them plays, not when the update arrives. When the queue is empty the shown state is the true state.
 //
 //   const tl = createTimeline({ clock, pace, speed, gridOf, timesOf, onBeat, onShow, onDone, onIdle })
-//   timesOf(ev, state)             for an `attack` event: { land, len } when the figure that makes it has hit times (seconds from the clip's start until the blow
+//   timesOf(ev, state)             for an `attack` or `act` event: { land, len } when the figure that makes it has hit times (seconds from the clip's start until the blow
 //                                  lands, and the clip's length), else null. What follows the attack then plays at `land`. It is used only while nothing hurries the
 //                                  beats (speed 1, no backlog that is caught up, nothing squeezed into LIMIT): else the update plays exactly as without times.
 //   gridOf(state)                  the grid of the state's map (shared/grid.js `gridOf(state.map)`); its `dist` says whether a
@@ -113,11 +113,12 @@ export function planBeats(events, state, G = HEXES, timesOf = null, before = nul
   let timed = false;
   for (let i = 0; i < events.length; i++) {
     const lead = events[i], dur = durationOf(lead, state, G), slot = { dur, fixed: lead.type === 'moved', members: [[lead, 0]] };
-    const times = lead.type === 'attack' && timesOf ? timesOf(lead, standingAt(events, i, state, before)) : null;       // an Opportunity Attack is made before the walk it answers
+    const times = (lead.type === 'attack' || lead.type === 'act') && timesOf ? timesOf(lead, standingAt(events, i, state, before)) : null;       // an Opportunity Attack is made before the walk it answers
     const len = times?.len ?? 0, land = times && Number.isFinite(times.land) ? Math.max(0, Math.min(times.land, len || times.land)) : null;
     if (land !== null) { slot.land = land; timed = true; }
     let tail = 0;
-    const follows = lead.type === 'attack' ? AFTER_ATTACK : lead.type === 'cast' || (lead.type === 'act' && lead.hexes?.length) ? AFTER_CAST : null;
+    // A named action with no area (a Constrict) has a beat only where the figure that makes it has a clip with a time for it: what follows then waits for the blow.
+    const follows = lead.type === 'attack' ? AFTER_ATTACK : lead.type === 'cast' || (lead.type === 'act' && (lead.hexes?.length || land !== null)) ? AFTER_CAST : null;
     if (follows) {
       while (i + 1 < events.length && follows.has(events[i + 1].type)) {
         const f = events[++i];

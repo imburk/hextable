@@ -597,6 +597,7 @@ export class ThreeRenderer {
       if (ev.type === 'damage' && hurt && ev.amount > 0) { hurt.flash = FLASH; if (!snap) hurt.pup?.once('hit'); }
       const land = ev.type === 'attack' ? opt.land?.get(ev) ?? 0 : 0;       // #2245: the timeline's hit time for this attack, 0 for one that plays as it always did
       if ((ev.type === 'attack' || ev.type === 'cast') && !snap) this.#strike(ev, state, now, events, land > 0);
+      if (ev.type === 'act' && !snap) this.#act(ev, state);
       if (ev.type === 'attack' && hurt && ev.hit && ev.crit) { if (land > 0) hurt.critAt = now + land; else { hurt.shake = SHAKE; hurt.flash = FLASH; } }
     }
     for (const e of Object.values(state.entities)) {
@@ -948,6 +949,19 @@ export class ThreeRenderer {
     if (len > 0 && timing?.flies && t && t !== who && !t.above) this.shots.push({ who, t, pup: p, shot: p.shot, at: now + timing.release, dur: Math.max(0.05, timing.flight), kind: timing.flies, ev, thing: null, t0: null });
     if (len > 0 && ev.type === 'attack' && !far && d > 0.01 && !(move?.clip && ev.use === 'thrown')) who.lunge = { x: dx / d, z: dz / d, t0: now, dur: len };
   }
+  // A named action that is no attack roll (a breath, a save): a figure whose model has a line of `actions` for it turns to where it goes and plays it. Every other figure, and a shape, does
+  // as before: nothing. The `attack` event of an action with an attack roll is `#strike`'s.
+  #act(ev, state) {
+    const who = this.actors.get(ev.actor), p = who?.pup, move = p && this.#move(p, ev, false);
+    if (!move) return;
+    // An area is faced by its middle (a cone, a line); one round the maker itself turns nobody. Else the first creature it is at.
+    const at = ev.hexes?.length ? ev.hexes.map((h) => this.G.toWorld(h)) : [this.actors.get(ev.targets?.[0])].filter((t) => t && t !== who);
+    if (at.length && !who.way.length) {
+      const dx = at.reduce((n, w) => n + w.x, 0) / at.length - who.x, dz = at.reduce((n, w) => n + w.z, 0) / at.length - who.z;
+      if (Math.hypot(dx, dz) > 0.5) who.face = Math.atan2(dx, dz);
+    }
+    if (move.clip) p.strike(move.clip); else p.once(move.beat);
+  }
   // What an attack plays on a figure (rules modelpack.js `strikeOf`), or null before the rules' pack module is there.
   #move(p, ev, far) { return packRules?.strikeOf(p.def, ev, { phone: this.phone, far, has: (c) => p.hasClip(c) }) ?? null; }
   // The hit and release times of the clip that move is (#2245; models.js `attackTiming`), or null where the pack says none.
@@ -956,13 +970,13 @@ export class ThreeRenderer {
     const name = move.clip ?? clipFor(p.def.clips, move.beat)?.name, clip = name === undefined ? null : p.entry.clips.get(name);
     if (!clip || !Object.hasOwn(p.def.times, name)) return null;
     const speed = p.def.speeds?.[move.clip ? 'attack' : move.beat] ?? 1;
-    return attackTiming(p.def.times[name], { speed, len: clip.duration / speed, flies: packRules.fliesOf(ev, far), cells });
+    return attackTiming(p.def.times[name], { speed, len: clip.duration / speed, flies: ev.type === 'act' ? null : packRules.fliesOf(ev, far), cells });
   }
-  // For the timeline (`timesOf`): when an attack's blow lands on the figure that is drawn now, or null (a pawn, no times, a creature not on screen).
+  // For the timeline (`timesOf`): when an attack's or a named action's blow lands on the figure that is drawn now, or null (a pawn, no times, a creature not on screen).
   attackTimes(ev, state) {
     const p = this.actors.get(ev.actor)?.pup, me = state?.entities?.[ev.actor], te = state?.entities?.[ev.target];
-    if (!p || !me?.pos || !te?.pos) return null;
-    const cells = this.G.dist(me.pos, te.pos), far = cells > 1, move = this.#move(p, ev, far);
+    if (!p || !me?.pos || (ev.type === 'attack' && !te?.pos)) return null;
+    const cells = te?.pos ? this.G.dist(me.pos, te.pos) : 0, far = cells > 1, move = this.#move(p, ev, far);
     return move ? this.#timing(p, ev, move, far, cells) : null;
   }
   // The things on their way: each waits for its release, leaves the right hand, and is gone when it arrives. A thrown weapon is the one that was held, when a

@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readModuleZip } from "../../client/modulezip.js";
-import { CLIP_BEATS, MODEL_LIMITS, fliesOf, lintGlb, lintManifest, packHash, packReport, sheetOf, withHashes } from "../src/modelpack.js";
+import { CONTENT } from "../src/content/index.js";
+import { CLIP_BEATS, MODEL_LIMITS, actionNamed, actionWarnings, fliesOf, lintGlb, lintManifest, packHash, packReport, sheetOf, strikeOf, withHashes } from "../src/modelpack.js";
 
 const shipped = (p) => new Uint8Array(readFileSync(fileURLToPath(new URL(`../../../assets/models/${p}`, import.meta.url))));
 const BARBARIAN = shipped("kaykit-adventurers/Barbarian.glb");
@@ -917,4 +918,83 @@ test("what leaves the hand: a thrown weapon, what a ranged weapon looses, and no
   assert.equal(fliesOf({ name: "Javelin" }, true), "thrown");
   assert.equal(fliesOf({ name: "Fire Bolt" }, true), null);
   assert.equal(fliesOf({ name: "Sun Blade" }), null);
+});
+
+// ---------- named actions (#2423) ----------
+
+const drake = (actions, more = {}) => ({
+  format: "hextable-models", v: 1, id: "lairs", name: "Lairs", version: 1,
+  defaults: { clips: { attack: "Attack" } },
+  models: { drake: { file: "drake.glb", actions, ...more } },
+  byId: { "adult-green-dragon": "drake" },
+});
+const drakeSheet = (m, entities, opts) => sheetOf(withHashes(m, () => "d".repeat(64)), view(entities), typeOf, opts);
+const ALL = () => true;
+
+test("every SRD monster's action id is its name in lower case with hyphens: an event names an action and not its id", () => {
+  for (const m of Object.values(CONTENT.monsters)) for (const a of m.actions ?? []) assert.equal(actionNamed(a.name), a.id, `${m.id}: ${a.name}`);
+  assert.equal(actionNamed(undefined), "");
+  assert.equal(actionNamed("__proto__"), "proto");
+});
+
+test("actions: the checker takes a clip for an action id and refuses anything else", () => {
+  assert.deepEqual(lintManifest(drake({ rend: "Claw", "poison-breath": "Breath" })).problems, []);
+  for (const [actions, re] of [
+    ["Claw", /"actions" must be an object/], [["Claw"], /"actions" must be an object/], [{ "Poison Breath": "Breath" }, /is not an action's id/], [{ "*": "Claw" }, /is not an action's id/],
+    [{ rend: "" }, /must be a clip name/], [{ rend: { one: "Claw" } }, /must be a clip name/], [{ rend: "x".repeat(65) }, /must be a clip name/],
+    [Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`a${i}`, "X"])), /at most 200/],
+  ]) assert.match(lintManifest(drake(actions)).problems.join("\n"), re, JSON.stringify(actions).slice(0, 60));
+});
+
+test("actions: an id the creature does not have is the checker's warning, never a refusal", () => {
+  const wrong = drake({ rend: "Claw", breath: "Breath" });
+  assert.deepEqual(lintManifest(wrong).problems, []);
+  const w = actionWarnings(wrong);
+  assert.equal(w.length, 1);
+  assert.match(w[0], /"actions" names "breath", which adult-green-dragon does not have \(it has: .*poison-breath/);
+  assert.deepEqual(actionWarnings(drake({ rend: "Claw" })), []);
+  // A model for a homebrew creature, or for none `byId` names, is not judged.
+  assert.deepEqual(actionWarnings({ ...wrong, byId: { "hb-isaac-gloom": "drake" } }), []);
+  assert.deepEqual(actionWarnings({ ...wrong, byId: {} }), []);
+});
+
+test("actions: a line for the weapon in hand comes first, then the action's, then '*'; a save plays only its own", () => {
+  const def = { attacks: { "*": "Bite", shortsword: "Slash" }, actions: { claw: "Claw", shortsword: "Stab", "poison-breath": "Breath" }, clips: {} };
+  const play = (ev, o = {}) => strikeOf(def, ev, { has: ALL, ...o });
+  assert.deepEqual(play({ type: "attack", name: "Claw" }), { clip: "Claw" });
+  assert.deepEqual(play({ type: "attack", name: "Shortsword" }), { clip: "Slash" }, "the weapon's line before the action's");
+  assert.deepEqual(play({ type: "attack", name: "Bite" }), { clip: "Bite" }, "no line of its own: '*'");
+  assert.deepEqual(play({ type: "attack" }), { clip: "Bite" }, "an event that names nothing plays the plain attack, the same for every one");
+  assert.deepEqual(strikeOf({ actions: { "light-hammer-thrown": "Toss" } }, { name: "Light Hammer (thrown)" }, { has: ALL, far: true }), { clip: "Toss" }, "a thrown weapon with no line of its own");
+  // A weapon the rules know, no line of `attacks`: the action's line is used.
+  assert.deepEqual(strikeOf({ actions: { scimitar: "Sweep" } }, { name: "Scimitar" }, { has: ALL }), { clip: "Sweep" });
+  assert.deepEqual(strikeOf({ actions: { claw: "Claw" } }, { name: "Longbow" }, { has: ALL, far: true }), { beat: "shoot" }, "a model with only actions shoots as it did");
+  // The figure lacks the move: the closest it has, else the line is passed over.
+  assert.deepEqual(play({ type: "attack", name: "Claw" }, { has: (c) => c === "Punch" || c === "Bite" }), { clip: "Punch" });
+  assert.deepEqual(play({ type: "attack", name: "Claw" }, { has: (c) => c === "Bite" }), { clip: "Bite" });
+  assert.deepEqual(play({ type: "act", name: "Poison Breath" }), { clip: "Breath" });
+  assert.equal(play({ type: "act", name: "Poison Breath" }, { has: () => false }), null);
+  assert.equal(play({ type: "act", name: "Frightful Presence" }), null, "no line: nothing plays, as before");
+  assert.equal(play({ type: "act" }), null);
+  assert.equal(strikeOf({ clips: {} }, { type: "act", name: "Claw" }, { has: ALL }), null);
+  // A phone plays its one attack for every one of them.
+  const phone = { ...def, phone: { attack: "Jab" } };
+  for (const ev of [{ type: "attack", name: "Claw" }, { type: "act", name: "Poison Breath" }]) {
+    assert.deepEqual(strikeOf(phone, ev, { phone: true, has: ALL }), { clip: "Jab" });
+    assert.deepEqual(strikeOf(def, ev, { phone: true, has: ALL }), { beat: "attack" });
+  }
+  assert.equal(strikeOf(phone, { type: "act", name: "Frightful Presence" }, { phone: true, has: ALL }), null);
+});
+
+test("actions: the sheet carries the lines and their times; a player's names the rules' actions and the party's own, not a homebrew foe's", () => {
+  const m = { ...drake({ rend: "Claw", "poison-breath": "Breath", "void-lash": "Lash", "pup-nip": "Nip" }), times: { Breath: { hit: 0.6 }, Lash: { hit: 0.2 }, Nip: { hit: 0.1 } } };
+  const foe = { id: "m3", kind: "monster", side: "foe", tpl: "adult-green-dragon" };
+  const s = drakeSheet(m, [foe]);
+  assert.deepEqual(s.models[0].actions, { rend: "Claw", "poison-breath": "Breath" });
+  assert.deepEqual(s.models[0].times, { Breath: { hit: 0.6 } });
+  assert.doesNotMatch(JSON.stringify(s), /void|Lash|Nip/);
+  assert.deepEqual(Object.keys(drakeSheet(m, [foe], { foes: true }).models[0].actions), ["rend", "poison-breath", "void-lash", "pup-nip"]);
+  const pup = { id: "m4", side: "party", actions: [{ id: "x", name: "Pup Nip" }] };
+  assert.equal(drakeSheet(m, [foe, pup]).models[0].actions["pup-nip"], "Nip", "a companion's own");
+  assert.equal(drakeSheet(drake({}), [foe]).models[0].actions, undefined, "no line, no key: the sheet a pack made before");
 });

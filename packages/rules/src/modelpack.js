@@ -514,7 +514,7 @@ function pictureOf(b) {
 
 export const CLIP_BEATS = Object.freeze(['idle', 'walk', 'run', 'attack', 'cast', 'shoot', 'hit', 'die', 'fall', 'fly', 'dodge', 'stand', 'prone']);
 const MANIFEST_KEYS = new Set(['format', 'v', 'id', 'name', 'version', 'defaults', 'rigs', 'models', 'byId', 'byType', 'byName', 'byObject', 'byObjectName', 'byClass', 'byItem', 'rigHashes', 'attacks', 'phoneItem', 'times']);
-const MODEL_KEYS = new Set(['file', 'scale', 'turn', 'height', 'clips', 'speeds', 'rig', 'sha256', 'attacks', 'moves', 'phone', 'stances', 'times', 'inUse']);
+const MODEL_KEYS = new Set(['file', 'scale', 'turn', 'height', 'clips', 'speeds', 'rig', 'sha256', 'attacks', 'actions', 'moves', 'phone', 'stances', 'times', 'inUse']);
 const USES = ['one', 'two', 'thrown'];
 // The closest move to play when a figure lacks the one asked for, read across until it has one. Every line ends in the figure's own `attack` clip (the caller's: it is not written here).
 export const ATTACK_MOVES = Object.freeze({
@@ -572,16 +572,33 @@ export function weaponNamed(name, far = false) {
   return { weapon: id, use: thrown ? 'thrown' : said === 'two hands' || has('two-handed') ? 'two' : 'one' };
 }
 
-// What an `attack` event plays on a model of a sheet (Decision 6, "Weapon attacks"): { clip } (the name of a clip the figure has, by `has`) or { beat } ('attack' or 'shoot', the model's
-// own `clips`). `def` is the model's line of the sheet. A model with none of `attacks`, `moves` and `phone` plays as it always did: 'shoot' at a far target, else 'attack'.
-// A phone plays one attack for every weapon, near and far: `phone.attack`, else the `attack` clip. An attack that names no weapon (a stat block's "Slam") plays the line '*', which only a
-// model's own `attacks` may have.
+// The id of the action an event names ("Poison Breath" is `poison-breath`), which is a line of a model's `actions`. Players are sent an action's name and never its id, so it is read from
+// the name on every screen, the DM's too; every SRD monster's action id is its name written this way (a test holds it).
+export function actionNamed(name) {
+  return typeof name === 'string' ? name.toLowerCase().replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') : '';
+}
+
+// What an `attack` or `act` event plays on a model of a sheet (Decision 6, "Weapon attacks" and "Named actions"): { clip } (the name of a clip the figure has, by `has`) or { beat } ('attack'
+// or 'shoot', the model's own `clips`). `def` is the model's line of the sheet. A model with none of `attacks`, `actions`, `moves` and `phone` plays as it always did: 'shoot' at a far target,
+// else 'attack'. The order for an attack: the line of `attacks` for the weapon it names, else the line of `actions` for the action it names, else, for one that names no weapon (a stat
+// block's "Slam"), the line '*' of `attacks`, which only a model's own `attacks` may have. A phone plays one attack for all of them: `phone.attack`, else the `attack` clip.
+// An `act` event (a breath, a save) plays only where `actions` has its line and the figure has the clip; else null, and nothing plays, as before.
 export function strikeOf(def, ev, { phone = false, far = false, has = () => false } = {}) {
+  const named = own(own(def, 'actions'), actionNamed(ev?.name));
+  const onPhone = () => { const c = own(def.phone, 'attack'); return typeof c === 'string' && has(c) ? { clip: c } : { beat: 'attack' }; };
+  if (ev?.type === 'act') {
+    if (typeof named !== 'string') return null;
+    if (phone) return onPhone();
+    const clip = moveFor(named, has);
+    return clip ? { clip } : null;
+  }
   const plain = { beat: far ? 'shoot' : 'attack' };
-  if (!isObj(def) || !(def.attacks || def.phone || def.moves)) return plain;
-  if (phone) { const c = own(def.phone, 'attack'); return typeof c === 'string' && has(c) ? { clip: c } : { beat: 'attack' }; }
+  if (!isObj(def) || !(def.attacks || def.actions || def.phone || def.moves)) return plain;
+  if (phone) return onPhone();
   const said = typeof ev?.weapon === 'string' ? { weapon: ev.weapon, use: ev.use } : weaponNamed(ev?.name, far);
-  const line = own(def.attacks, said ? said.weapon : '*');
+  const held = said ? own(def.attacks, said.weapon) : undefined;
+  if (held === undefined && typeof named === 'string') { const clip = moveFor(named, has); if (clip) return { clip }; }
+  const line = said ? held : own(def.attacks, '*');
   if (line === undefined) return plain;
   const clip = moveFor(attackMove(line, said?.use ?? 'one'), has);
   return clip ? { clip } : { beat: 'attack' };
@@ -686,6 +703,15 @@ function checkManifest(m, L, bad) {
       }
     }
   };
+  const actionTable = (o, where) => {      // action id -> a clip name
+    if (!isObj(o)) return bad(`${where} must be an object.`);
+    const ks = Object.keys(o);
+    if (ks.length > L.attackLines) return bad(`${where} has ${num(ks.length)} lines; at most ${L.attackLines} are read.`);
+    for (const k of ks) {
+      if (!KEBAB.test(k) || k.length > L.idChars) bad(`${where} has a key ${shown(k)} that is not an action's id.`);
+      else if (!goodName(o[k], L.nameChars)) bad(`${where}: "${k}" must be a clip name of up to ${L.nameChars} characters.`);
+    }
+  };
   if (hasOwn(m, 'times')) timeTable(m.times, '"times"');
   if (hasOwn(m, 'attacks')) attackTable(m.attacks, '"attacks"');
   if (hasOwn(m, 'phoneItem') && !(typeof m.phoneItem === 'string' && hasOwn(isObj(m.models) ? m.models : {}, m.phoneItem))) bad(`"phoneItem": ${shown(m.phoneItem)} names a model the pack does not have.`);
@@ -711,6 +737,7 @@ function checkManifest(m, L, bad) {
     if (hasOwn(e, 'rig') && !(typeof e.rig === 'string' && hasOwn(m.rigs ?? {}, e.rig))) bad(`${at} names a rig ${shown(e.rig)} that the pack's rigs do not list.`);
     if (hasOwn(e, 'moves') && !(typeof e.moves === 'string' && hasOwn(m.rigs ?? {}, e.moves))) bad(`${at}: "moves" names ${shown(e.moves)}, which the pack's rigs do not list.`);
     if (hasOwn(e, 'attacks')) attackTable(e.attacks, `${at}: "attacks"`, true);
+    if (hasOwn(e, 'actions')) actionTable(e.actions, `${at}: "actions"`);
     if (hasOwn(e, 'times')) timeTable(e.times, `${at}: "times"`);
     if (hasOwn(e, 'stances')) lintStances(e.stances, at, L, bad);
     if (hasOwn(e, 'phone') && !(isObj(e.phone) && Object.keys(e.phone).every((k) => k === 'attack') && goodName(e.phone.attack, L.nameChars))) bad(`${at}: "phone" must be { "attack": "a clip name" }.`);
@@ -829,6 +856,20 @@ export function packReport(manifest, reports, files = []) {
   return { manifest: out, kept, leftOut, heavy, unnamed: files.filter((f) => !used.has(f)), ...(noMoves.length ? { noMoves } : {}), ...(noUse.length ? { noUse } : {}) };
 }
 
+// The checker's warnings about `actions`: an id that none of the creatures a model stands for has (a misspelt one: "breath" for "fire-breath"). It never refuses. A model is judged only when
+// every creature `byId` gives it is a monster of the rules; one that `byId` gives a homebrew creature, or none, is not judged. The manifest must have passed `lintManifest`.
+export function actionWarnings(manifest) {
+  const out = [];
+  for (const [model, e] of Object.entries(manifest.models ?? {})) {
+    if (!isObj(e.actions)) continue;
+    const creatures = Object.entries(manifest.byId ?? {}).filter(([, to]) => (Array.isArray(to) ? to : [to]).includes(model)).map(([k]) => k);
+    if (!creatures.length || !creatures.every((k) => hasOwn(CONTENT.monsters, k))) continue;
+    const have = new Set(creatures.flatMap((k) => (CONTENT.monsters[k].actions ?? []).map((a) => a.id)));
+    for (const k of Object.keys(e.actions)) if (!have.has(k)) out.push(`The model ${shown(model)}: "actions" names ${shown(k)}, which ${creatures.join(', ')} ${creatures.length === 1 ? 'does' : 'do'} not have (it has: ${[...have].join(', ')}).`);
+  }
+  return out;
+}
+
 // ---------- hashes ----------
 
 /**
@@ -875,8 +916,9 @@ const NOT_WEAPON = new Set(['shield', 'torch', 'lamp', 'hooded-lantern']);
  * the rules' own weapons, `unarmed-strike` and what the party carries, so a line for a homebrew weapon nobody in the party holds is not told. `phoneItem` is `items['*']` (the one model
  * a phone puts in a hand for any weapon), there when a creature whose hands are told carries a weapon. A model's `stances` goes as it is written, its `except` cut to the weapons above.
  * An item's line has `inUse`, the index of the shape that is in the hand while an attack with it plays, only when the pack names one: an in-use shape is in no sheet without its item.
+ * A model's `actions` (action id: clip) is there when the pack says one the viewer is told (`actionTold`, below).
  * A model's `times` (the pack's table with the model's own lines over it) has only the clips its line of the sheet names for an attack (`clips.attack`, `clips.shoot`, `phone.attack`
- * and the moves of its `attacks`), and is there only when the pack says a time for one.
+ * and the moves of its `attacks` and `actions`), and is there only when the pack says a time for one.
  * Deterministic: the same manifest and view give the same bytes (creatures are taken in id order).
  */
 export function sheetOf(manifest, view, typeOf = () => null, { foes = false } = {}) {
@@ -904,6 +946,16 @@ export function sheetOf(manifest, view, typeOf = () => null, { foes = false } = 
     if (!rigSlot.has(name)) { rigSlot.set(name, sheet.rigs.length); sheet.rigs.push(h); }
     return rigSlot.get(name);
   };
+  // The lines of `actions` this viewer is told: the DM all of them; a player the SRD monsters' actions and those of the party's creatures, so a line for a homebrew foe's own action
+  // does not name it before it is used. A breath or a claw is then in the sheet before it is played, as a weapon's line is; its name is the rules', not the creature's.
+  let known = null;
+  const actionTold = (k) => {
+    if (foes === true) return true;
+    known ??= new Set([...Object.entries(CONTENT.monsters).filter(([id]) => !id.startsWith('hb-')).flatMap(([, x]) => (x.actions ?? []).map((a) => a.id)),
+      ...Object.values(entities).filter((x) => isObj(x) && x.side === 'party' && Array.isArray(x.actions)).flatMap((x) => x.actions.map((a) => actionNamed(a?.name)))]);
+    return known.has(k);
+  };
+  const actionsOf = (e) => (isObj(e.actions) ? Object.fromEntries(Object.entries(e.actions).filter(([k, c]) => typeof c === 'string' && actionTold(k))) : {});
   const movesOf = (e) => {      // the lines of `attacks` this viewer is told for one model
     const all = pairs(own(manifest, 'attacks'), own(e, 'attacks'));
     return Object.fromEntries(Object.keys(all).filter(told).map((k) => [k, typeof all[k] === 'string' ? all[k] : Object.fromEntries(USES.filter((u) => hasOwn(all[k], u)).map((u) => [u, all[k][u]]))]));
@@ -916,13 +968,13 @@ export function sheetOf(manifest, view, typeOf = () => null, { foes = false } = 
       const rig = hasOwn(e, 'rig') ? slotOfRig(e.rig) : null;
       if (!hasOwn(e, 'rig') || rig !== null) {
         at = sheet.models.length;
-        const attacks = movesOf(e), moves = hasOwn(e, 'moves') ? slotOfRig(e.moves) : null, phone = own(e.phone, 'attack'), stances = stancesTold(own(e, 'stances'), told);
+        const attacks = movesOf(e), actions = actionsOf(e), moves = hasOwn(e, 'moves') ? slotOfRig(e.moves) : null, phone = own(e.phone, 'attack'), stances = stancesTold(own(e, 'stances'), told);
         const clips = pairs(dClips, e.clips);
         // Only the clips this line already names for an attack: a time is never told under a name the sheet did not have.
-        const times = timesTold(own(manifest, 'times'), own(e, 'times'), [clips.attack, clips.shoot, phone, ...Object.values(attacks).flatMap((l) => (typeof l === 'string' ? [l] : Object.values(l)))]);
+        const times = timesTold(own(manifest, 'times'), own(e, 'times'), [clips.attack, clips.shoot, phone, ...Object.values(attacks).flatMap((l) => (typeof l === 'string' ? [l] : Object.values(l))), ...Object.values(actions)]);
         sheet.models.push({ ref: e.sha256, scale: isNum(e.scale, 0.5, 1.5) ? e.scale : 1, turn: isNum(e.turn, -180, 180) ? e.turn : 0, height: isNum(e.height, 0, 30) ? e.height : 0,
           clips, speeds: pairs(dSpeeds, e.speeds), rig,
-          ...(Object.keys(attacks).length ? { attacks } : {}), ...(moves !== null ? { moves } : {}), ...(typeof phone === 'string' ? { phone: { attack: phone } } : {}), ...(stances ? { stances } : {}), ...(times ? { times } : {}) });
+          ...(Object.keys(attacks).length ? { attacks } : {}), ...(Object.keys(actions).length ? { actions } : {}), ...(moves !== null ? { moves } : {}), ...(typeof phone === 'string' ? { phone: { attack: phone } } : {}), ...(stances ? { stances } : {}), ...(times ? { times } : {}) });
       }
     }
     slot.set(id, at);
