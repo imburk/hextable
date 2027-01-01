@@ -25,9 +25,9 @@ let GD = null;
 let FG = null;
 const blockOf = (id) => (Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[id] : Object.hasOwn(CONTENT.summons, id) ? CONTENT.summons[id] : undefined);
 import { CONTENT } from './shared/content/index.js';
-import { Models, addSheet, attackTiming, clipFor, emptyPack, fit, handShape, letGo, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel, sheetUse, usedSide } from './models.js';
+import { Models, addSheet, attackTiming, clipFor, emptyPack, fit, handShape, letGo, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel, sheetUse, usedSide, bytesOf } from './models.js';
 import { ObjectModels, objectBudget } from './objectmodels.js';       // #2213, #2220
-import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, wellsOf, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeShot, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, OPEN, OPEN_GLSL, openedAt, openSteps, hiddenCount, meetsKept, outsideStone, jitter, roofedOver } from './three-build.js';
+import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, wellsOf, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeShot, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, OPEN, OPEN_GLSL, openedAt, openSteps, hiddenCount, meetsKept, outsideStone, jitter, roofedOver, laidIn, liesInSpace, pointsOf } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
@@ -551,7 +551,7 @@ export class ThreeRenderer {
         const dies = !calm && a.key !== '' && e.dead && a.wasDead === false;
         if (dies) { const gp = new Piece(this, { order: 5, cast: true, lights: true }); if (fig) gp.share(this.#figure({ ...e, dead: false }).piece); else gp.set(makePawn({ ...e, dead: false }, this.theme, this.G)); a.dying?.piece.free(); a.dying = { piece: gp, t0: now, dur: SECS.fall }; }
         a.key = key;
-        if (fig) { a.piece.share(fig.piece); a.xray.share(fig.piece); } else { a.piece.set(a.pup ? makeBase(e, this.theme, this.G) : makePawn(e, this.theme, this.G)); a.xray.set(makePawn(e, this.theme, this.G)); }
+        if (fig) { a.piece.share(fig.piece); a.xray.share(fig.piece); a.pts = fig.pts; } else { const pawn = makePawn(e, this.theme, this.G); a.piece.set(a.pup ? makeBase(e, this.theme, this.G) : pawn); a.xray.set(pawn); a.pts = pointsOf(pawn.d); }
       }
       a.wasDead = !!e.dead;
       a.el.dataset.side = e.side; a.el.classList.toggle('dead', e.dead); a.el.classList.toggle('down', !e.dead && e.hp <= 0 && !(state.barRule?.foeHealth === 'hidden' && !state.barRule.dm && e.side !== 'party')); a.el.classList.toggle('unseen', !!e.hidden); a.el.classList.toggle('melded', !!e.melded);      // the "(down)" word is health: not for a player under Hidden
@@ -656,7 +656,7 @@ export class ThreeRenderer {
     if (!FG.drawn(spec)) return null;
     const key = FG.figureKey(spec, e, this.G);
     let f = this.figs.get(key);
-    if (!f) { const piece = new Piece(this), b = FG.makeFigure(spec, e, this.theme, this.G); piece.show(false); f = { key, spec, fall: FG.fallOf(spec), piece: piece.set(b), pick: b.pick, seat: b.seat }; this.figs.set(key, f); }       // #2116: `pick` its body to a tap, `seat` its saddle
+    if (!f) { const piece = new Piece(this), b = FG.makeFigure(spec, e, this.theme, this.G); piece.show(false); f = { key, spec, fall: FG.fallOf(spec), piece: piece.set(b), pick: b.pick, seat: b.seat, pts: pointsOf(b.d) }; this.figs.set(key, f); }       // #2116: `pick` its body to a tap, `seat` its saddle
     return f;
   }
   // A long evening shows many creatures: past 48 shapes, those nobody stands as now are freed (not while something is still fading out as one).
@@ -697,13 +697,21 @@ export class ThreeRenderer {
       const seg = objectSegment(o, this.G);
       if (!seg && this.grey?.(o.level, cellCol(o.at))) continue;
       const w = seg ? { x: ((seg[0][0] + seg[1][0]) / 2) * UNIT, z: ((seg[0][1] + seg[1][1]) / 2) * UNIT } : this.G.toWorld(o.at);
-      wanted.push([o.id, m.ref, { scale: m.scale, turn: m.turn, dist: Math.hypot(w.x - this.cam.x, w.z - this.cam.z) }]);
+      wanted.push([o.id, m.ref, { scale: m.scale, turn: (m.turn ?? 0) + (o.turn ?? 0), dist: Math.hypot(w.x - this.cam.x, w.z - this.cam.z) }]);
     }
     if (!wanted.length && !this.things) return false;
     this.things ??= new ObjectModels(THREE, this.u, this.scene, { budget: objectBudget(this.phone) });
+    if (this.phone) this.things.budget = objectBudget(true, bytesOf(this.#creatureModels()));       // #2416: what the creatures leave free, as it is now
     const changed = wanted.length ? this.things.plan(this.#tableModels(), wanted) : this.things.clear();
     if (changed) { this.wallsDirty = true; this.dirty = true; }
     return changed;
+  }
+  // The loaded entries creatures are drawn with now, or are about to be: the figures and held items of those drawn as models, and the file of each one the cap lets be a model.
+  #creatureModels() {
+    const out = [];
+    for (const a of this.actors.values()) if (a.pup) out.push(a.pup.entry, a.pup.held.l?.entry, a.pup.held.r?.entry);
+    for (const id of this.capSet) { const e = this.state.entities[id], c = e && this.#choice(e); if (c) out.push((c.table ? this.tbl?.models : this.models)?.entries.get(c.id)); }
+    return out;
   }
   // What buildWalls and buildFlames ask of each thing: what stands for it (objectmodels.js `info`), null where no model is drawn at all.
   #modelled() { const m = this.things; return m ? (o, door) => m.info(o.id, door) : null; }
@@ -1005,7 +1013,7 @@ export class ThreeRenderer {
   // A creature that stays on screen a moment after it is gone from where it was: it fades out as a copy of its pawn (its geometry is shared).
   #ghost(a, g) {
     const piece = new Piece(this, { order: 5, cast: true, lights: true }).share(a.piece);
-    this.ghosts.push({ piece, src: a, x: a.x, y: a.y, z: a.z, lift: a.lift ?? 0, yaw: a.yaw, tiltNow: a.tiltNow ?? 0, k: a.k ?? 1, fig: a.fig, ...g });
+    this.ghosts.push({ piece, src: a, x: a.x, y: a.y, z: a.z, lift: a.lift ?? 0, yaw: a.yaw, tiltNow: a.tiltNow ?? 0, k: a.k ?? 1, fig: a.fig, size: a.size, pts: a.pts, ...g });
   }
 
   #flashEdge(hex) {
@@ -1988,6 +1996,20 @@ export class ThreeRenderer {
       if (Math.abs(a.lift - want) < 0.004) a.lift = want;
     }
   }
+  // The matrix a pawn or a shape is drawn with at `at` ([x, y, z, yaw, tilt]): one that is going down or lies there, Medium or smaller, stays inside its own space (#2416, three-build.js `laidIn`).
+  #downed(a, at) {
+    const tilt = at[4], m = a.fig?.fall && tilt ? lay(a.fig.fall, ...at, a.k ?? 1) : model(...at);
+    return tilt && a.pts && liesInSpace(a.size) ? laidIn(m, a.pts, at[0], at[2], Math.min(1, tilt / 0.9), this.G) : m;
+  }
+  // The same for a model, which falls by a clip of its own (or, with none, is tipped as a pawn is): where its body is, is read from its vertices as posed, again only when the pose has moved on.
+  #downedModel(a, m, tilt) {
+    const p = a.pup, falls = p.base === 'die' || p.shot?.beat === 'stand';
+    if (!(falls || tilt) || !liesInSpace(a.size)) return m;
+    const key = `${p.clip}|${p.cur?.time.toFixed(2)}|${p.cur?.getEffectiveWeight().toFixed(2)}`;
+    if (a.posed?.pup !== p || a.posed.key !== key) { const pts = p.points(); a.posed = { pup: p, key, pts, top: pts.reduce((t, v, i) => (i % 3 === 1 ? Math.max(t, v) : t), 0) }; }
+    const down = falls ? (0.9 - a.posed.top / p.entry.dim.h) / 0.3 : 0;       // by how low it has come: upright 0, lying 1
+    return laidIn(m, a.posed.pts, m[12], m[14], Math.max(0, Math.min(1, Math.max(down, tilt / 0.9))), this.G);
+  }
   // Puts every moving thing where it is now and sets how it is drawn: pawns (solid, fading, dying, ghosts), blob shadows, the arena edge, veils, doors.
   #placeThings() {
     const ident = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -1996,7 +2018,7 @@ export class ThreeRenderer {
       let lx = 0, lz = 0;
       if (a.lunge && !a.pup) { const k = (this.now - a.lunge.t0) / a.lunge.dur; if (k >= 1) a.lunge = null; else { lx = a.lunge.x * 0.4 * Math.sin(Math.PI * k); lz = a.lunge.z * 0.4 * Math.sin(Math.PI * k); } }
       const at = [a.x + lx + sh * Math.cos(this.cam.yaw), a.y + (a.lift ?? 0) + 0.15 * Math.min(1, tl / 0.5) + (a.hop ?? 0), a.z + lz - sh * Math.sin(this.cam.yaw), a.yaw, tl];
-      piece.place(a.fig?.fall && tl ? lay(a.fig.fall, ...at, a.k ?? 1) : model(...at));
+      piece.place(this.#downed(a, at));
       if (f) piece.tint(1 + f * 1.4, 1 - f * 0.55, 1 - f * 0.55, alpha); else piece.tint(1, 1, 1, alpha);
       piece.mat.transparent = alpha < 1; piece.mat.depthWrite = true;
     };
@@ -2009,7 +2031,7 @@ export class ThreeRenderer {
       // A table's pack may trim the fit (`scale`, inside it), turn a model that faces the wrong way (`turn`, degrees) and float it (`height`, feet). Footprint, picking and reach do not change.
       const d = p.def, trim = d.scale ?? 1;
       p.scale = fit(p.entry.dim, a.size, this.G.kind) * trim;
-      p.place(model(a.x + lx + sh * Math.cos(this.cam.yaw), y + (d.height ?? 0) * UNIT, a.z + lz - sh * Math.sin(this.cam.yaw), a.yaw + (d.turn ?? 0) * Math.PI / 180, tl, p.scale));
+      p.place(this.#downedModel(a, model(a.x + lx + sh * Math.cos(this.cam.yaw), y + (d.height ?? 0) * UNIT, a.z + lz - sh * Math.sin(this.cam.yaw), a.yaw + (d.turn ?? 0) * Math.PI / 180, tl, p.scale), tl));
       if (f) p.tint(1 + f * 1.4, 1 - f * 0.55, 1 - f * 0.55, alpha); else p.tint(1, 1, 1, alpha);
       p.show(true);
       a.piece.place(model(a.x, a.y + (a.lift ?? 0), a.z, a.yaw, 0)); a.piece.tint(1, 1, 1, alpha); a.piece.show(true);       // the token it stands on
@@ -2018,7 +2040,7 @@ export class ThreeRenderer {
       if (a.above) { a.pup?.show(false); a.piece.show(false); a.blob.show(false); a.xray.show(false); a.dying?.piece.show(false); continue; }       // on a floor the ceiling lifts away: nothing of it is drawn
       const seen = (a.party || id === this.hl.selected) && !a.unseen && !a.melded && a.fade >= 1;       // #1792: shown through a wall block or a floor that hides it, where it truly is
       a.xray.show(seen);
-      if (seen) { const at = [a.x, a.y + (a.lift ?? 0) + 0.15 * Math.min(1, (a.tiltNow ?? 0) / 0.5) + (a.hop ?? 0), a.z, a.yaw, a.tiltNow ?? 0]; a.xray.place(a.fig?.fall && a.tiltNow ? lay(a.fig.fall, ...at, a.k ?? 1) : model(...at)); a.xray.tint(1.1, 1.15, 1.35, 1); }
+      if (seen) { const at = [a.x, a.y + (a.lift ?? 0) + 0.15 * Math.min(1, (a.tiltNow ?? 0) / 0.5) + (a.hop ?? 0), a.z, a.yaw, a.tiltNow ?? 0]; a.xray.place(this.#downed(a, at)); a.xray.tint(1.1, 1.15, 1.35, 1); }
       const fading = a.fade < 1, ghostly = a.melded ? MELD_ALPHA * a.fade : fading ? a.fade : 1;       // merged with stone: a faint marker on the wall point
       if (a.pup) { puppet(a, ghostly); a.dying?.piece.show(false); }
       else { a.piece.show(!(a.dying && fading)); pawn(a, a.piece, ghostly); }
@@ -2270,7 +2292,7 @@ export class ThreeRenderer {
     }
     const end = restOf(a), h = this.#body(a).h, tl = a.tiltNow ?? 0;
     const at = [end.x, end.y + (a.lift ?? 0) + 0.15 * Math.min(1, tl / 0.5), end.z, a.yaw, tl];
-    const m = a.fig?.fall && tl ? lay(a.fig.fall, ...at, a.k ?? 1) : model(...at);
+    const m = this.#downed(a, at);
     const foot = [m[12], m[13], m[14]], head = foot.map((v, i) => v + m[4 + i] * h);
     return { foot, head, mid: foot.map((v, i) => (v + head[i]) / 2) };
   }

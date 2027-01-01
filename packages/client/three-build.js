@@ -103,6 +103,39 @@ export function lay({ roll = 0, sink = 0 }, x, y, z, yaw, tilt, k = 1) {
   return [c * ct, st, -s * ct, 0, -c * st * h, ct * h, s * st * h, 0, s, 0, c, 0, x + 0.42 * k * st * c, y + 0.24 * k * st, z - 0.42 * k * st * s, 1];
 }
 
+// #2416: a Medium or smaller creature that lies down stays inside its own space, as far as its shape allows: a body tipped about its feet lay across the next cell and hid whose it was.
+export const liesInSpace = (size) => !['large', 'huge', 'gargantuan'].includes(size);
+// The points of a piece's shape [x, y, z, ...], each once, from a builder's vertices (`d`, ten numbers a vertex).
+export function pointsOf(d) {
+  const seen = new Set(), out = [];
+  for (let i = 0; i < d.length; i += 10) { const k = `${Math.round(d[i] * 50)},${Math.round(d[i + 1] * 50)},${Math.round(d[i + 2] * 50)}`; if (!seen.has(k)) { seen.add(k); out.push(d[i], d[i + 1], d[i + 2]); } }
+  return out;
+}
+const LIE_ANGLES = 24, LIE_BIAS = 0.28;
+// The matrix `m` (column-major, as `model` and `lay` give) moved so that the shape `pts` it draws lies in the cell whose middle is (x, z): its longest line across the floor is centred
+// there; one longer than the cell is across its flats is turned toward the nearest corner, the longest way across (a tie goes one way, so it does not flicker), and one longer than that
+// too is shrunk to it. `w`, 0 to 1, is how far it has gone down, so a fall and a getting up stay smooth. The height of `m` is not changed.
+export function laidIn(m, pts, x, z, w, G = HEX) {
+  if (!(w > 0) || !pts.length) return m;
+  const flat = [];
+  for (let i = 0; i < pts.length; i += 3) flat.push(m[0] * pts[i] + m[4] * pts[i + 1] + m[8] * pts[i + 2] + m[12] - x, m[2] * pts[i] + m[6] * pts[i + 1] + m[10] * pts[i + 2] + m[14] - z);
+  const span = (a) => { const c = Math.cos(a), s = Math.sin(a); let lo = Infinity, hi = -Infinity; for (let i = 0; i < flat.length; i += 2) { const v = flat[i] * c + flat[i + 1] * s; if (v < lo) lo = v; if (v > hi) hi = v; } return [lo, hi]; };
+  let len = -1, axis = 0;
+  for (let k = 0; k < LIE_ANGLES; k++) { const a = (k * Math.PI) / LIE_ANGLES, [lo, hi] = span(a); if (hi - lo > len + 1e-6) { len = hi - lo; axis = a; } }
+  const u = span(axis), v = span(axis + Math.PI / 2), mu = (u[0] + u[1]) / 2, mv = (v[0] + v[1]) / 2;
+  const cx = Math.cos(axis) * mu - Math.sin(axis) * mv, cz = Math.sin(axis) * mu + Math.cos(axis) * mv;
+  const corners = shapeOf(G), R = Math.max(...corners.map(([a, b]) => Math.hypot(a, b)));
+  const across = 2 * Math.min(...corners.map((a, i) => { const b = corners[(i + 1) % corners.length]; return Math.hypot(a[0] + b[0], a[1] + b[1]) / 2; }));
+  const wrap = (a) => a - Math.PI * Math.round(a / Math.PI);       // a line has no front: angles half a turn apart are one
+  const toCorner = corners.map(([a, b]) => wrap(Math.atan2(b, a) - axis)).reduce((best, d) => (Math.abs(d - LIE_BIAS) < Math.abs(best - LIE_BIAS) ? d : best));
+  const turn = toCorner * Math.max(0, Math.min(1, (len - across + 0.2) / 0.2)) * w;
+  const k = 1 - (1 - Math.min(1, (2 * R) / len)) * w, c = Math.cos(turn) * k, s = Math.sin(turn) * k, out = m.slice();
+  for (const j of [0, 4, 8]) { out[j] = c * m[j] - s * m[j + 2]; out[j + 1] = m[j + 1] * k; out[j + 2] = s * m[j] + c * m[j + 2]; }
+  const tx = m[12] - x - cx * w, tz = m[14] - z - cz * w;
+  out[12] = x + c * tx - s * tz; out[14] = z + s * tx + c * tz;
+  return out;
+}
+
 // A fingerprint of what the sight rules say the party sees now, so the ground is rebuilt when it changes.
 export function sightSig(sight) {
   if (!sight) return '';
@@ -146,20 +179,61 @@ export const outlineRgb = (colour) => {
   const h = OUTLINE_NAMES[String(colour).toLowerCase()] ?? colour;
   return typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h) ? hexToRgb(h) : hexToRgb(OUTLINE_NAMES.blue);
 };
-// What the walls pass draws of outlines, as text: the walls are rebuilt when it changes.
-// #1729: a container (a chest, or any thing built like it: it has a closed and an open state, and stays in its hex when open) that is open or
-// broken open shows a small heap of gold. Presentation only: it is not what is inside, and nothing is sent for it.
-export function showsGold(o) {
+// A container: a chest, or any thing built like it (it has a closed and an open state, and stays in its hex when open).
+export function isChest(o) {
   const d = objectDef(o), st = d?.states;
-  return !!st && d.kind === 'thing' && !!st.closed && !!st.open && !!st.open.blocks?.includes('move') && (o.state === 'open' || o.state === 'broken');
+  return !!st && d.kind === 'thing' && !!st.closed && !!st.open && !!st.open.blocks?.includes('move');
 }
+// #1729: a container that is open or broken open shows a small heap of gold (one with no model; #2416). Presentation only: it is not what is inside, and nothing is sent for it.
+export const showsGold = (o) => isChest(o) && (o.state === 'open' || o.state === 'broken');
 export const GOLD = [0.98, 0.72, 0.1];
-// A low mound of gold with a few coins about it, its middle at (x, z) on the floor at y.
-function goldAt(b, x, z, y) {
-  b.lathe(x, z, y, [[0.36, 0], [0.33, 0.07], [0.2, 0.17], [0, 0.22]], 8, 0.3, (i) => shade(GOLD, [0.75, 1, 1.15][i] ?? 1));
-  for (const [dx, dz] of [[-0.3, 0.2], [0.3, -0.16], [0.2, 0.29]]) b.lathe(x + dx, z + dz, y, [[0.1, 0], [0.1, 0.035], [0, 0.04]], 6, 0, () => shade(GOLD, 1.2));
+// A low mound of gold with a few coins about it, its middle at (x, z) on the floor at y, `k` times its usual size.
+function goldAt(b, x, z, y, k = 1) {
+  const at = (profile) => profile.map(([r, h]) => [r * k, h * k]);
+  b.lathe(x, z, y, at([[0.36, 0], [0.33, 0.07], [0.2, 0.17], [0, 0.22]]), 8, 0.3, (i) => shade(GOLD, [0.75, 1, 1.15][i] ?? 1));
+  for (const [dx, dz] of [[-0.3, 0.2], [0.3, -0.16], [0.2, 0.29]]) b.lathe(x + dx * k, z + dz * k, y, at([[0.1, 0], [0.1, 0.035], [0, 0.04]]), 6, 0, () => shade(GOLD, 1.2));
 }
-export const outlineSig = (map) => map.objects.filter((o) => o.outlined).map((o) => `${o.id}:${o.outlined.colour}`).join();
+// #2416: a box in drawing units from (x0, y0, z0) to (x1, y1, z1), its top and four sides (the floor hides its bottom).
+// `turn` (degrees) turns it about the upright line through `mid` [x, z], as `thingMatrix` turns a model (#2415).
+function box(b, [x0, y0, z0], [x1, y1, z1], col, a = 1, turn = 0, mid = [0, 0]) {
+  const c = (f) => [col[0] * f, col[1] * f, col[2] * f, a], t = (turn * Math.PI) / 180, cos = Math.cos(t), sin = Math.sin(t);
+  const at = ([x, y, z]) => (turn ? [mid[0] + (x - mid[0]) * cos + (z - mid[1]) * sin, y, mid[1] - (x - mid[0]) * sin + (z - mid[1]) * cos] : [x, y, z]);
+  b.quad(at([x0, y1, z0]), at([x0, y1, z1]), at([x1, y1, z1]), at([x1, y1, z0]), c(1.12));
+  b.quad(at([x0, y0, z1]), at([x1, y0, z1]), at([x1, y1, z1]), at([x0, y1, z1]), c(1));
+  b.quad(at([x1, y0, z0]), at([x0, y0, z0]), at([x0, y1, z0]), at([x1, y1, z0]), c(0.9));
+  b.quad(at([x1, y0, z1]), at([x1, y0, z0]), at([x1, y1, z0]), at([x1, y1, z1]), c(0.8));
+  b.quad(at([x0, y0, z0]), at([x0, y0, z1]), at([x0, y1, z1]), at([x0, y1, z0]), c(0.8));
+}
+// A chest with no model: a wooden box with a lid and two bands, its lock toward +Z. Open, the lid stands up at the back and the heap lies in it. In the theme's door wood and wall grey
+// (a trap's bands are red, as its marker was); `a` is see-through for one the party has not found. About 3 ft by 2, a Small object.
+export const CHEST = { w: 0.46, d: 0.29, h: 0.36, lid: 0.17 };
+function chestAt(b, x, z, y, th, { open = false, trap = false, a = 1, turn = 0 } = {}) {
+  const wood = th.door ?? [0.5, 0.33, 0.17], band = trap ? [0.75, 0.2, 0.18] : (th.wall ?? [0.44, 0.42, 0.4]).map((v) => v * 0.6), { w, d, h, lid } = CHEST;
+  box(b, [x - w, y, z - d], [x + w, y + h, z + d], wood, a, turn, [x, z]);
+  for (const s of [-1, 1]) box(b, [x + s * w * 0.6 - 0.05, y, z - d - 0.012], [x + s * w * 0.6 + 0.05, y + h + 0.012, z + d + 0.012], band, a, turn, [x, z]);
+  if (open) {
+    box(b, [x - w + 0.05, y + h, z - d + 0.05], [x + w - 0.05, y + h + 0.016, z + d - 0.05], [0.1, 0.07, 0.05], a, turn, [x, z]);       // the dark inside
+    box(b, [x - w, y + h, z - d - lid], [x + w, y + h + d * 1.7, z - d], wood.map((v) => v * 0.85), a, turn, [x, z]);
+    for (const s of [-1, 1]) box(b, [x + s * w * 0.6 - 0.05, y + h, z - d - lid - 0.012], [x + s * w * 0.6 + 0.05, y + h + d * 1.7 + 0.012, z - d + 0.012], band, a, turn, [x, z]);
+    return goldAt(b, x + 0.02 * Math.sin((turn * Math.PI) / 180), z + 0.02 * Math.cos((turn * Math.PI) / 180), y + h + 0.016, 0.72);
+  }
+  box(b, [x - w, y + h + 0.02, z - d], [x + w, y + h + lid * 0.65, z + d], wood.map((v) => v * 1.1), a, turn, [x, z]);
+  box(b, [x - w, y + h + lid * 0.65, z - d * 0.7], [x + w, y + h + lid, z + d * 0.7], wood.map((v) => v * 1.18), a, turn, [x, z]);
+  for (const s of [-1, 1]) box(b, [x + s * w * 0.6 - 0.05, y + h + 0.02, z - d * 0.72], [x + s * w * 0.6 + 0.05, y + h + lid + 0.012, z + d * 0.72], band, a, turn, [x, z]);
+  box(b, [x - 0.07, y + h - 0.1, z + d], [x + 0.07, y + h + 0.06, z + d + 0.04], [0.8, 0.68, 0.3], a, turn, [x, z]);       // the lock
+}
+// Things lying on the ground with no model: a tied sack and a small bundle beside the middle of the cell (PILE_AT from it), so they show beside whoever stands there.
+export const PILE_AT = [0.66, 0.38];       // toward a corner of the hex, where there is most room outside a creature's base
+function pileAt(b, x, z, y, th) {
+  const wood = th.door ?? [0.5, 0.33, 0.17], cloth = [0.72, 0.62, 0.44].map((v, i) => (v * 2 + wood[i]) / 3), tie = wood.map((v) => v * 0.55), px = x + PILE_AT[0], pz = z + PILE_AT[1];
+  box(b, [px - 0.1, y, pz - 0.4], [px + 0.14, y + 0.15, pz - 0.18], wood);       // the bundle behind the sack, a strap across it
+  box(b, [px - 0.02, y, pz - 0.412], [px + 0.06, y + 0.162, pz - 0.168], tie);
+  b.lathe(px, pz, y, [[0.13, 0], [0.2, 0.1], [0.17, 0.24], [0.06, 0.34]], 8, 0.2, (i) => shade(cloth, [0.8, 1, 1.12][i] ?? 1));
+  b.lathe(px, pz, y, [[0.06, 0.34], [0.07, 0.36], [0.055, 0.38]], 8, 0.2, () => shade(tie, 1));
+  b.lathe(px, pz, y, [[0.055, 0.38], [0.11, 0.46], [0, 0.44]], 8, 0.2, () => shade(cloth, 1.08));
+}
+// What the walls pass draws of outlines, as text: the walls are rebuilt when it changes.
+export const outlineSig = (map) => map.objects.filter((o) => o.outlined || o.turn).map((o) => `${o.id}:${o.outlined?.colour ?? ''}${o.turn ? `:${o.turn}` : ''}`).join();       // and of a turned thing (#2415)
 
 // A cell's outline in drawing units, as offsets from its centre, from the grid's own corners (`G.corners`): a unit cell has radius 1 on
 // hexes. The same outline serves every cell of a map, so it is worked out once per grid.
@@ -1051,7 +1125,8 @@ export function risePieces(p, q, riseAt) {
 }
 // `models(o)` says a thing is drawn with a table's model (objectmodels.js `info`): no slab is drawn for a door, no ring and post for a thing in a hex. Its place goes in
 // `modelled`, and what would have been drawn, or a stand-in of the model's size, goes in `ghost`, which is never drawn: the pointer names the thing by it. A door cut down
-// before the camera keeps its low slab, and a thing the party has not found is never asked for. The outline ring and a chest's gold are drawn beside the model.
+// before the camera is its model cut off at the lowered height (#2416), and a thing the party has not found is never asked for. The outline ring is drawn beside the model; a chest's gold
+// is not (#2416): its model has its own open and broken shapes.
 export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors, mist = null, rise = null, models = null }) {
   const G = gridOf(map), b = new Builder(G), doorInfo = new Map(), modelled = [], ghost = new Builder(G);
   const cutting = cutIn !== null, high = (id) => cutting && floorData.some((f) => f.id === id), cut = cutIn ?? new Set();
@@ -1145,7 +1220,6 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
         b.flatHex(w.x, w.z, y + 0.014, r, r + 0.14, [...oc, 0.95]); b.flatHex(w.x, w.z, y + 0.012, r + 0.14, r + 0.4, [...oc, 0.3]);
       }
       if (look) {
-        if (showsGold(o)) { const a = look.turn ?? 0, d = (look.front ?? 0.4) + 0.3; goldAt(b, w.x + Math.sin(a) * d, w.z + Math.cos(a) * d, y); }       // in front of it, not inside it
         const R = look.r ?? 0.5, H = look.top ?? 1.2;
         modelled.push({ id: o.id, at: [w.x, y - 0.02, w.z], lit: !!objectDef(o)?.states[o.state]?.light });
         ghost.mark({ k: 'object', id: o.id });
@@ -1166,8 +1240,10 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
         for (const h of deckCells(map, o, objectDef(o).deck)) { const p = G.toWorld(h); b.flatHex(p.x, p.z, y, 0, 0.86, [0.45, 0.3, 0.16, 0.9]); b.flatHex(p.x, p.z, y + 0.004, 0.72, 0.86, [0.24, 0.15, 0.08, 1]); }
         continue;
       }
-      if (showsGold(o)) goldAt(b, w.x + 0.2, w.z + 0.16, y);       // beside the chest's post
       const trap = !!objectDef(o)?.triggers?.some((t) => t.effects), c = trap ? [0.75, 0.2, 0.18] : [0.8, 0.68, 0.3];
+      // #2416: a chest and a pile look like what they are; everything else keeps its marker.
+      if (isChest(o)) { chestAt(b, w.x, w.z, y, th, { open: showsGold(o), trap, a: unseen ? 0.45 : 1, turn: o.turn ?? 0 }); continue; }
+      if (objectDef(o)?.kind === 'pile') { pileAt(b, w.x, w.z, y, th); continue; }
       b.flatHex(w.x, w.z, y, 0.34, 0.5, [...c, unseen ? 0.45 : 1]);
       if (o.def === 'pit-trap' && o.state === 'open') b.flatHex(w.x, w.z, y + 0.005, 0, 0.6, [0.05, 0.05, 0.06, 1]);
       if (objectBlocks(o, 'move') || o.def === 'lever') b.lathe(w.x, w.z, y, [[0.12, 0], [0.12, o.def === 'lever' ? 0.7 : 1.1], [0, o.def === 'lever' ? 0.8 : 1.2]], 6, 0, () => [...c, 1]);
@@ -1178,9 +1254,9 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     const d = doors.get(o.id), closing = Object.values(objectDef(o)?.states ?? {}).find((st) => st.blocks?.includes('move'));
     const shutCol = unseen ? [0.62, 0.3, 0.55] : (shut ? objectBlocks(o, 'sight') : closing?.blocks.includes('sight')) ? c : [0.3, 0.3, 0.32];
     const grille = isPortcullis(o);
-    if (tall && !unseen && models?.(o, true)) {
+    if (!unseen && models?.(o, true)) {       // #2416: in a lowered wall too, its model cut off at the lowered height
       const v = d ? d.v : shut ? 0 : 1, [p, q] = seg, dx = q[0] - p[0], dy = q[1] - p[1];
-      modelled.push({ id: o.id, seg, y0: baseOf(o.level), h: leaf, top: baseOf(o.level) + Math.max(FULL, wallH(o.level, p, q)), grille, v, outline: o.outlined ? outlineRgb(o.outlined.colour) : null });
+      modelled.push({ id: o.id, seg, y0: baseOf(o.level), h: leaf, top: baseOf(o.level) + (tall ? Math.max(FULL, wallH(o.level, p, q)) : LOW.wall), grille, v, outline: o.outlined ? outlineRgb(o.outlined.colour) : null });
       ghost.mark({ k: 'object', id: o.id });
       ghost.slab(p, grille || (d ? d.goal === 0 : shut) ? q : [p[0] - dy * 0.8, p[1] + dx * 0.8], baseOf(o.level), leaf, 0.09, c);
       continue;

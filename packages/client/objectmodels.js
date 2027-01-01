@@ -1,11 +1,11 @@
 // The things on the map drawn with a table's own models (docs/specs/model-packs.md, stage M4): doors and gates, and what stands in a hex. Which model a viewer gets for
 // a thing is the sheet's to say (`sheetOf`, from that viewer's own view); this module only draws it. buildWalls (three-build.js) decides where a thing is drawn at all
-// and hands its place over instead of drawing the slab or the marker: a door cut down before the camera, a thing on a level lifted away, in an unexplored part or not yet
-// found is never handed over.
+// and hands its place over instead of drawing the slab or the marker: a thing on a level lifted away, in an unexplored part or not yet found is never handed over. A door
+// cut down before the camera is handed over with the lowered height as its top, so its model is cut off there.
 //
 // A file is in metres. A door's: its origin goes on the first end of the door's line and its +X along the line, stretched along X to fit the opening; an opening much
-// wider than the piece repeats it. A leaf turns on its hinge and a grille rises by the slab's own values (`swingDoor`, `riseOf`), and what rises above the wall's top is
-// cut off. A node named `frame` (and what hangs under it) stays still. A thing in a hex: its origin is on the floor in the middle of the hex, its front +Z, turned by the
+// wider than the piece repeats it. A leaf turns on its hinge and a grille rises by the slab's own values (`swingDoor`, `riseOf`), and what rises above the wall's top (the
+// lowered one, where the wall is cut down) is cut off. A node named `frame` (and what hangs under it) stays still. A thing in a hex: its origin is on the floor in the middle of the hex, its front +Z, turned by the
 // model's `turn`. A node named `flame` (and what hangs under it) is drawn only while the thing gives light, as bright by night as by day, and casts no shadow. All the
 // things of one model are one instanced mesh, so they cost one draw call for each material.
 import { UNIT, riseOf } from './three-build.js';
@@ -17,8 +17,9 @@ const OUTLINE_MIX = 0.6;
 const KEEP = 0.85;              // a model already drawn counts as this much nearer than it is (as `chooseModelled`), so two do not trade places
 const NO_CUT = 1e9;             // a thing in a hex is cut off nowhere
 
-// What the models of things may hold of a model cache: on a phone, a quarter of its memory for models. The rest keep today's drawing.
-export const objectBudget = (phone) => (phone ? modelBudget(true) / 4 : Infinity);
+// What the models of things may hold of a model cache: on a phone, what the models of the creatures drawn now (`creatures`, bytes) leave free of its memory for models, so
+// the two together never pass it and no creature gives up its model for a thing (#2416; before, a fixed quarter, with the rest of the memory often unused). Things past it keep today's drawing.
+export const objectBudget = (phone, creatures = 0) => (phone ? Math.max(0, modelBudget(true) - creatures) : Infinity);
 
 // How many copies of a piece `wide` long fill an opening `open` long (same units): one, until a second would be closer to the piece's own length.
 export const piecesOf = (open, wide) => Math.max(1, Math.round(open / Math.max(wide, 1e-6)));
@@ -105,13 +106,13 @@ export class ObjectModels {
   }
   has(id) { return this.chosen.has(id); }
   // What buildWalls is told of a thing drawn with a model, or null (today's drawing). A door: true. A thing in a hex, in drawing units: `r` its half width, `top` its
-  // height, `front` how far it reaches along its front, `turn` in radians, `flame` whether it has a flame of its own.
+  // height, `flame` whether it has a flame of its own.
   info(id, door = false) {
     const ref = this.chosen.get(id), held = ref && this.held.get(ref);
     if (!held || (door && !(held.wide > 0.05))) return null;
     if (door) return true;
-    const { scale, turn } = this.looks.get(id), k = METRE * scale, b = held.box;
-    return { r: (k * (b.x1 - b.x0 + b.z1 - b.z0)) / 4, top: k * b.y1, front: k * b.z1, turn: (turn * Math.PI) / 180, flame: held.flame };
+    const k = METRE * this.looks.get(id).scale, b = held.box;
+    return { r: (k * (b.x1 - b.x0 + b.z1 - b.z0)) / 4, top: k * b.y1, flame: held.flame };
   }
   // `wanted` is [[object id, ref, { scale, turn, dist }]] from this viewer's sheet; `models` the table's `Models`. The nearest (`dist`) are served first. A file is asked for
   // here (on a phone one at a time, so no more than one past its share is ever held), one past the share is dropped again, and while a thing's new file has not come it

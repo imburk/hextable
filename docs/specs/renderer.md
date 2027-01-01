@@ -1031,3 +1031,11 @@ The first pass counted only names, so a name could still lie under the bar, a ma
 4. "Following" is clear (class `followless`) when it would lie over a kept name or over a part or bar of another creature. The margin rules of the first pass apply to all of it (a lost name needs `MARGIN` of room from a part, a kept one needs none).
 
 Smoke pass `labelheap` also puts a gargoyle and an Archmage in the heap, some following, one dodging, and checks by what is on top (`elementFromPoint` with the labels made hit-testable) that a kept name has nothing of another label over it.
+
+## Build notes: things that look like what they are (#2416)
+
+Presentation only; nothing here changes the rules or what is sent.
+
+- **A chest with no model** is a small box with a lid and two bands, about 3 ft by 2, in the theme's door wood and wall grey (a trapped one has red bands); open or broken open, the lid stands up and the heap of gold lies in it (`chestAt`, `isChest`, three-build.js). A chest with a table's model has no heap (`model-packs.md`).
+- **A pile of items** is a tied sack and a small bundle toward a corner of its cell (`PILE_AT`), so it shows beside a creature that stands there. Every other thing keeps its marker.
+- **A lying creature, Medium or smaller,** stays inside its own space (`laidIn`): the longest line of its shape across the floor is centred on the cell; longer than the cell is across its flats, it is turned toward a corner, and longer than that too, shrunk to fit. Pawns and shapes go by their vertices, a model by its vertices as its fall leaves them (`Puppet.points`, looked at again only when the pose moves on). The label, shadow and the model's base stay on the cell; the picture of it seen through a wall and the body a spell of the dead picks go where it lies. The weight of it follows the fall, so there is no jump.

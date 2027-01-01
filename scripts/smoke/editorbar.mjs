@@ -107,6 +107,74 @@ export default async function editorbar(browser, url) {
       } finally { await ctx.close(); }
     });
   }
+  // #2415: a thing is turned from Properties, a step each way, and Undo takes it back. A door has no Turn, and the next thing placed is not turned.
+  for (const [name, opts] of SIZES.slice(0, 2)) {
+    await scenario(`turning a thing from the editor at ${name}`, async (run) => {
+      const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+      await ctx.addInitScript(() => { try { if (localStorage.getItem('hextable.seen.ring') === null) localStorage.setItem('hextable.seen.ring', 'true'); } catch { /* storage unavailable */ } });
+      const page = await ctx.newPage();
+      run.watch(page);
+      const tap = async (sel) => { await page.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center' }), sel); if (touch) await page.tap(sel); else await page.click(sel); };
+      const tapHex = async (q, r) => {
+        for (let i = 0; i < 3; i++) await page.evaluate(([q, r]) => {
+          const R = window.hextable.R, s = R.screenOf({ q, r, z: 0 }), top = document.querySelector('#editor').getBoundingClientRect().top;
+          const a = R.planePoint(s.x, s.y, 0), b = R.planePoint(innerWidth / 2, Math.min(top, innerHeight) / 2, 0);
+          R.cam.x += (a[0] - b[0]) * Math.sqrt(3) / 5; R.cam.z += (a[1] - b[1]) * Math.sqrt(3) / 5; R.cam.goal = null;
+        }, [q, r]).then(() => sleep(400));
+        const s = await page.evaluate(([q, r]) => window.hextable.R.screenOf({ q, r, z: 0 }), [q, r]);
+        if (touch) await page.touchscreen.tap(s.x, s.y); else await page.mouse.click(s.x, s.y);
+      };
+      const turned = async (turn) => {
+        await wait(page, (t) => { const o = window.hextable.state.map.objects.find((x) => x.id === 'chest'); return (o.turn ?? 0) === t && ('turn' in o) === (t !== 0) && document.getElementById('ed-turned')?.textContent === `Turned ${t}°`; }, turn);
+      };
+      try {
+        await run.do('load a map with a chest and a door, open Properties, tap the chest', async () => {
+          await open(page, url); await playSolo(page); await closePanels(page);
+          await page.evaluate(async () => {
+            const ring = (n) => { const o = {}; for (let q = -n; q <= n; q++) for (let r = Math.max(-n, -q - n); r <= Math.min(n, -q + n); r++) o[`${q},${r}`] = { t: 'stone' }; return o; };
+            const { newMap } = await import('./shared/map.js');
+            const map = newMap({ id: 'tn', name: 'Turning', starts: [{ q: -3, r: 0 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: ring(5) }],
+              objects: [{ id: 'chest', def: 'chest', level: 'ground', at: { q: 1, r: 0 }, state: 'closed' }, { id: 'door', def: 'door-wooden', level: 'ground', at: { q: -1, r: 1 }, edge: 0, state: 'closed' }] });
+            await window.hextable.act({ type: 'loadMap', map });
+          });
+          await wait(page, () => window.hextable.state.map.id === 'tn');
+          await openTab(page, 'dm'); await waitShown(page, '#dm');
+          await page.click('#dm-edit'); await waitShown(page, '#editor');
+          await page.click('#ed-tools [data-tool="props"]');
+          await sleep(500);
+          await tapHex(1, 0); await waitShown(page, '#ed-turn');
+          await turned(0);
+          if (process.env.SMOKE_SHOTS) { await page.evaluate(() => document.getElementById('ed-turn').scrollIntoView({ block: 'center' })); await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/turn-${touch ? 'phone' : 'desktop'}.png` }); }
+        });
+        await run.do('the two buttons are thumb-sized and on top where they are tapped', async () => {
+          await page.evaluate(() => document.getElementById('ed-turn').scrollIntoView({ block: 'center' }));
+          const bad = await page.evaluate(() => [...document.querySelectorAll('#ed-turn button')].map((el) => { const r = el.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.height >= 43 && r.width >= 43 && top === el && r.right <= innerWidth + 1 ? null : `${el.textContent} ${Math.round(r.width)}x${Math.round(r.height)}`; }).filter(Boolean));
+          if (bad.length) throw new Error(bad.join('; '));
+        });
+        await run.do('left is a step, Undo takes it back, right goes round, and Save keeps it', async () => {
+          await tap('#ed-turn [data-turn="1"]'); await turned(60);
+          await tap('#ed-turn [data-turn="1"]'); await turned(120);
+          if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/turn-${touch ? 'phone' : 'desktop'}-120.png` });
+          await tap('#ed-undo'); await turned(60);
+          await tap('#ed-undo'); await turned(0);
+          await tap('#ed-turn [data-turn="-1"]'); await turned(300);
+          await tap('#ed-form button.go'); await sleep(200); await turned(300);
+          await tap('#ed-turn [data-turn="1"]'); await turned(0);
+          await tap('#ed-turn [data-turn="-1"]'); await turned(300);
+        });
+        await run.do('a door has no Turn, and a chest placed next is not turned', async () => {
+          await tap('#ed-closeform');
+          await tapHex(-1, 1); await waitShown(page, '#ed-form select[name="state"]');
+          if (await page.$('#ed-turn')) throw new Error('a door is offered Turn');
+          await page.click('#ed-tools [data-tool="object"]'); await page.selectOption('#ed-def', 'chest');
+          await tapHex(2, 0);
+          await wait(page, () => window.hextable.state.map.objects.length === 3);
+          const o = await state(page, (S) => S.map.objects.find((x) => x.id !== 'chest' && x.id !== 'door'));
+          if ('turn' in o) throw new Error(`placed turned: ${JSON.stringify(o)}`);
+        });
+      } finally { await ctx.close(); }
+    });
+  }
   // #2068 (buildings-look.md, B2): "Straighten walls" in the Level tool, on a phone and a computer. A wall traced along a row of hexes as a zigzag of 14 sides becomes
   // a few straight walls in one map edit; the line under the button says how many, and that every step is blocked as before. The button is on top where it is tapped.
   for (const [name, opts] of SIZES.slice(0, 2)) {
