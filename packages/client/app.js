@@ -59,7 +59,7 @@ import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnT
 import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
-import { menuPlan, pickPlan, heroState, livingHeroOf } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
+import { menuPlan, pickPlan, heroState, livingHeroOf, overrideStandIn } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
 import { seenState } from './linkquality.js';
 import { copyAnswers, sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
 import { faceSum } from './shared/rng.js';
@@ -2922,14 +2922,14 @@ function renderOverride() {
   const box = $('dm-override'); if (!box) return;
   box.hidden = !isDM() || !S;
   if (box.hidden) return;
-  const who = $('dmo-who'), list = Object.values(S.entities).filter((x) => !x.object).sort((x, y) => (x.side === 'party' ? 0 : 1) - (y.side === 'party' ? 0 : 1));
-  const sig = JSON.stringify([selId, list.map((x) => [x.id, shownName(S, x), x.dead ? 1 : 0])]);
+  const id0 = ovId(), who = $('dmo-who'), list = Object.values(S.entities).filter((x) => !x.object).sort((x, y) => (x.side === 'party' ? 0 : 1) - (y.side === 'party' ? 0 : 1));
+  const sig = JSON.stringify([id0, list.map((x) => [x.id, shownName(S, x), x.dead ? 1 : 0])]);
   if (who.dataset.sig !== sig && document.activeElement !== who) {
     who.dataset.sig = sig;
     who.innerHTML = `<option value="">Creature&hellip;</option>${list.map((x) => `<option value="${esc(x.id)}">${esc(shownName(S, x))}${x.dead ? ' (dead)' : ''}</option>`).join('')}`;
-    who.value = S.entities[selId] && !S.entities[selId].object ? selId : '';
+    who.value = S.entities[id0] && !S.entities[id0].object ? id0 : '';
   }
-  const e = S.entities[selId], hp = typeof e?.maxHp === 'number', enc = S.encounter, cur = enc && !enc.between ? S.entities[current(S)] : null;
+  const e = S.entities[id0], hp = typeof e?.maxHp === 'number', enc = S.encounter, cur = enc && !enc.between ? S.entities[current(S)] : null;
   for (const id of ['dmo-heal', 'dmo-dmg', 'dmo-full']) $(id).disabled = !hp;
   $('dmo-move').disabled = !e;
   $('dmo-cond-set').disabled = !e; $('dmo-cond-clear').disabled = !e || !e.cond?.[$('dmo-cond').value];
@@ -2939,6 +2939,18 @@ function renderOverride() {
   { const r = $('dm-rests'); if (r) r.hidden = !!enc; }       // #2058: no rest in a fight
 }
 const dmoTorch = () => $('dm-override').querySelector('[data-dmo="torch"]');      // no id: menusections.test.js lists the ids that may stand above the list of DM screens
+// #2419: where DM tools opens with a dead creature selected, the override's box shows a living one (`ovStand`, menuplan.js). The selection itself stays
+// (Creatures may be about to remove the body) until a button of the override is pressed.
+let ovStand = null, ovDm = false;
+const ovId = () => (ovStand && ovStand.sel === selId && S?.entities[ovStand.id] && !S.entities[ovStand.id].dead ? ovStand.id : selId);
+function ovOpened(why) {
+  const dm = why !== 'close' && D.tab === 'dm';
+  if (dm && !ovDm) { const id = S && isDM() ? overrideStandIn(S, selId, S.encounter && !S.encounter.between ? current(S) : null) : null; ovStand = id ? { id, sel: selId } : null; }
+  ovDm = dm;
+}
+const ovTake = () => { const id = ovId(); if (id !== selId) { select(id); refresh(); } ovStand = null; };
+// Whatever the block does to a creature is done to the one its box shows.
+$('dm-override').addEventListener('click', (ev) => { if (ev.target.closest('button:not(#dmo-skip, #dmo-undo, #dmo-window)')) ovTake(); }, true);
 const overridePick = () => { const e = S?.entities[selId]; if (!e) toast('Choose a creature first.'); return e; };
 function overrideHp(sign) {
   const e = overridePick(); if (!e) return;
@@ -2948,7 +2960,7 @@ function overrideHp(sign) {
   if (e.dead) return act({ type: 'setHp', actor: e.id, hp: sign > 0 ? Math.min(e.maxHp, n) : 0 });
   act(sign < 0 ? { type: 'harm', actor: e.id, amount: n } : { type: 'mend', actor: e.id, amount: n });
 }
-$('dmo-who').onchange = (ev) => { const id = ev.target.value; if (id) select(id); else deselect(); refresh(); };
+$('dmo-who').onchange = (ev) => { ovStand = null; const id = ev.target.value; if (id) select(id); else deselect(); refresh(); };
 $('dmo-heal').onclick = () => overrideHp(1);
 $('dmo-dmg').onclick = () => overrideHp(-1);
 $('dmo-full').onclick = () => { const e = overridePick(); if (e) act({ type: 'setHp', actor: e.id, hp: e.maxHp }); };
@@ -4099,7 +4111,7 @@ addEventListener('keydown', (ev) => { if (ev.key.toLowerCase() === 'm' && docume
 const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, dieSheet: () => dieSheet(), hasChar: () => turnHomeNow() === 'sheet' || !!dieChar(), myTurn: () => turnHomeNow() === 'sheet', plan: () => planNow(), theirs: (e) => playedByOther(e) || ringQuiet(e),
   passTap: () => !!choicesNow && D.tab === 'sheet' && !(mode.kind === 'spell' && lampStep(SPELLS[mode.id])),       // #2300: the lights gather places by taps, so the tap that closes the sheet only closes it
   tapMap: (x, y, type) => R.tapAt(x, y, type),
-  change: (why) => { if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); showWaiting(); } });
+  change: (why) => { ovOpened(why); if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); showWaiting(); } });
 const openPanel = (id) => D.open(id);
 // #2293: DM tools opened with something waiting shows the waiting rows, not the place it was left at. Run a frame after the next, so that it comes after the adventure's own
 // scroll to the party's place (adventurepanel.js, on the box appearing). Not when the open asked for something in the page (its focus is there).

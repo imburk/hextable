@@ -107,3 +107,11 @@ export function heroState(x, up, theirs = null) {
   if (up) return theirs === null ? 'Your turn' : theirs ? `${theirs}'s turn` : 'Their turn';
   return x.abil ? `${x.hp} / ${x.maxHp} HP` : '';
 }
+
+// #2419: the DM override does not open on a dead creature when a living one could stand there. Null: keep the selection (it is not dead, or nobody else lives);
+// else the id to show: whose turn it is, then a hero who is down, then a hero, then anyone.
+export function overrideStandIn(S, sel, turn = null) {
+  if (!S?.entities[sel]?.dead) return null;
+  const live = Object.values(S.entities).filter((e) => !e.object && !e.dead), party = live.filter((e) => e.side === 'party');
+  return (live.find((e) => e.id === turn) ?? party.find((e) => e.hp <= 0) ?? party[0] ?? live[0])?.id ?? null;
+}
