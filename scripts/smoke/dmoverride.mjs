@@ -112,6 +112,7 @@ async function solo(browser, url, label, opts) {
 }
 
 // #2419: the phone's drawers, in a browser of its own: where the fight is started, what floats, where chat stays, Give by name, and a dead selection.
+// Its own context, because the passes above leave a saved solo game with a fight's rewards to settle, and with those waiting DM tools opens at them, not at its top (#2293, app.js showWaiting).
 async function drawers(browser, url) {
   await scenario('DM on a phone: the drawers (#2419)', async (run) => {
     const touch = true, ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
