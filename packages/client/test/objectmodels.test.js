@@ -2,7 +2,7 @@
 // stands, what a file is made into, which things get a model at all (buildWalls, buildFlames), and the share of a phone's memory they may take.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, cpSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -212,6 +212,19 @@ test('a model turned or sized otherwise is drawn again', () => {
   assert.equal(dm.plan(models, [['o1', 'a', { scale: 1, turn: 0 }]]), true);
   assert.equal(dm.plan(models, [['o1', 'a', { scale: 1, turn: 0 }]]), false);
   assert.equal(dm.plan(models, [['o1', 'a', { scale: 1, turn: 90 }]]), true);
+});
+
+// #2415: render-three.js `#planObjects` hands over the model's own turn with the object's added to it.
+test('a thing the DM turned is drawn turned: the instance\'s matrix is the sum of the two turns', () => {
+  const sc = new THREE.Scene(), dm = new OM.ObjectModels(THREE, uniforms(), sc), models = fakeModels({ a: 1 });
+  models.come('a');
+  dm.plan(models, [['o1', 'a', { scale: 1, turn: 90 + 60 }]]);
+  dm.place([{ id: 'o1', at: [1, 0, 1], lit: false }]); dm.draw(() => 0);
+  const want = OM.thingMatrix([1, 0, 1], 150, 1);
+  [...sc.children[0].instanceMatrix.array.slice(0, 16)].forEach((v, i) => near(v, want[i], `element ${i}`));
+  near(dm.info('o1').turn, (150 * Math.PI) / 180, 'and the gold in front of a chest goes round with it');
+  const source = readFileSync(join(client, 'render-three.js'), 'utf8');
+  assert.match(source, /turn: \(m\.turn \?\? 0\) \+ \(o\.turn \?\? 0\)/);
 });
 
 test('on a phone the nearest are served first, and one already drawn gives way only to a clearly nearer one', () => {
