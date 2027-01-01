@@ -18,6 +18,7 @@ import { trapsNamed, trapWords } from './groupmove.js';
 import { bringNote } from './adventurepanel.js';
 import { copyCardButtons } from './spellpicks.js';
 import { levelReady, levelNext, levelUpWhy } from './levelup.js';
+import { heroes } from './givepanel.js';
 import { escStrict as esc } from './esc.js';
 
 const TYPES = ['untyped', ...DAMAGE_TYPES];
@@ -188,7 +189,7 @@ export function fightWonStale(s, card) {
   return m[1].split(', ').every((n) => { const es = Object.values(s.entities).filter((e) => e?.side === 'foe' && e.name === n); return es.every((e) => e.dead || e.hp <= 0 || inFight.has(e.id)); });
 }
 
-export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null, atlas = null, levelUp = null, busy = () => false, undo = null, show = null }) {
+export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null, atlas = null, levelUp = null, busy = () => false, undo = null, show = null, give = null }) {
   let edit = null;                 // { n, id, tool }: the tool open under a creature of a card
   let face = null;                 // { n, tool: 'hp' | 'cond', mode, target, amount, type, cond }: the one-tap form open on a card (what is typed is kept here, so a redraw keeps it)
   const opened = new Set();        // 'n:more' / 'n:tools': the folds the DM opened
@@ -274,7 +275,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     const body = `${line}${held.length ? `<p class="todo-caught">Caught: ${held.map((id) => esc(name(id))).join(', ')}</p>` : ''}${help}${c.kind === 'run' ? '' : f.asks.length ? `<ul class="todo-ask">${f.asks.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${more}`;
     const mine = face && face.n === c.n ? face.tool : null;
     const btn = (tool, label) => `<button type="button" class="todo-act${mine === tool ? ' on' : ''}" data-face="${tool}" aria-pressed="${mine === tool}">${label}</button>`;
-    const acts = `<div class="todo-foot">${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}${isDM() && bringNote(s, c) ? (bringing === c.n ? '<button type="button" class="todo-act todo-bring" data-bring="1" disabled aria-busy="true">Bringing them in…</button>' : '<button type="button" class="todo-act todo-bring" data-bring="1">Show it and bring them in</button>') : ''}${show && onMap(c) ? '<button type="button" class="todo-act" data-where="1">Show on the map</button>' : ''}${atlas && isDM() && s.journey && c.kind === 'manual' && !c.actor && c.name === 'Encounter' ? `<button type="button" class="todo-act" data-atlas="1">${s.journey.stopped === 'scene' ? 'Open the atlas' : 'Fight or travel on'}</button>` : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;
+    const acts = `<div class="todo-foot">${give && isDM() && heroes(s).some((e) => e.id === c.give) ? `<button type="button" class="todo-act todo-give" data-give="${esc(c.give)}">Give item</button>` : ''}${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}${isDM() && bringNote(s, c) ? (bringing === c.n ? '<button type="button" class="todo-act todo-bring" data-bring="1" disabled aria-busy="true">Bringing them in…</button>' : '<button type="button" class="todo-act todo-bring" data-bring="1">Show it and bring them in</button>') : ''}${show && onMap(c) ? '<button type="button" class="todo-act" data-where="1">Show on the map</button>' : ''}${atlas && isDM() && s.journey && c.kind === 'manual' && !c.actor && c.name === 'Encounter' ? `<button type="button" class="todo-act" data-atlas="1">${s.journey.stopped === 'scene' ? 'Open the atlas' : 'Fight or travel on'}</button>` : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;
     const tools = ids.length ? fold('tools', `Tools: ${ids.map((id) => esc(s.entities[id].name)).join(', ')}`, ids.map((id) => creature(c, s.entities[id])).join('')) : '';
     return `<article class="todo-card" data-n="${c.n}" data-kind="${c.kind}"><header>${head}</header>${body}${acts}${faceForm(c, f)}${tools}</article>`;
   }
@@ -441,6 +442,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     const cardEl = b.closest('.todo-card'), crEl = b.closest('.todo-cr');
     if (b.dataset.where && cardEl) { const c = open().find((x) => x.n === Number(cardEl.dataset.n)); return void (c && onMap(c) && show(c.at)); }
     if (b.dataset.atlas) return void atlas?.();
+    if (b.dataset.give) return void give?.(b.dataset.give);
     if (b.dataset.disarm) return act({ type: 'setObject', object: b.dataset.disarm, state: 'safe' });
     if (b.dataset.bring && cardEl && !crEl) return bring(Number(cardEl.dataset.n));
     if (cardEl && !crEl) return quick(b, cardEl);

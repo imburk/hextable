@@ -22,7 +22,7 @@ function table(sends = () => true, busy = undefined) {
   const tr = createTracker({ root, state: () => s, isDM: () => true, mine: () => false, busy, act: (a) => (sends(a) ? sent.push(a) : undefined), pick() {}, openSheet() {}, toast: (w) => said.push(w), link: () => null });
   tr.render();
   const tick = (...ids) => { for (const id of ids) el('#tr-list').fire('change', { target: { closest: () => ({ dataset: { id } }), classList: { contains: () => true }, checked: true } }); };
-  const press = (w) => el('#tr-dm').fire('click', { target: { closest: () => ({ dataset: { all: w } }) } });
+  const press = (w) => (el('#tr-amt').value ||= '5') && el('#tr-dm').fire('click', { target: { closest: () => ({ dataset: { all: w } }) } });
   const label = (w) => el(`#tr-all-${w}`).textContent;
   const boxes = () => (el('#tr-list').innerHTML.match(/class="tr-tick"[^>]* checked>/g) ?? []).length;
   el('#tr-amt').value = '5';
@@ -40,7 +40,7 @@ test('foes on their feet are hit in one tap, the button names them, and the tick
   assert.deepEqual(t.sent, [{ type: 'harm', who: [a.id, b.id], amount: 5 }]);      // one action, so one Undo (#2371)
   assert.equal(t.label('dmg'), 'Damage ticked');
   assert.equal(t.boxes(), 0);
-  assert.equal(t.el('#tr-amt').value, '5', 'the amount stays');
+  assert.equal(t.el('#tr-amt').value, '', 'a used amount is cleared (#2439)');
   t.press('dmg');
   assert.equal(t.sent.length, 1, 'nobody is ticked now');
 });
