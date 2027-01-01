@@ -4,7 +4,7 @@
 // `formatCp` and `formatCoins`, and whether Buy goes through is asked of `apply()` itself on a copy (`buyWhy`).
 // Opening, showing and closing shops, and the markets, are the DM's tools of stage P6, not here.
 import { escStrict as esc } from './esc.js';
-import { apply, marketEnv, ownerOf, placeProblem } from './shared/engine.js';
+import { apply, clockText, marketEnv, ownerOf, placeProblem } from './shared/engine.js';
 import { viewShops } from './shared/view.js';
 import { COINS, formatCoins, formatCp, gearThing, haggleDc, parsePrice, purseCp, settle } from './shared/market.js';
 import { gearWeapon, readiedRefusal, weaponChange } from './shared/weapons.js';
@@ -177,6 +177,11 @@ export function quotedWords(ev, n, shops = []) {
   if (ev.check) return `${n(ev.for)} haggles over ${it} (${skillWord(ev.check.skill)} ${ev.check.total}): ${ev.price === null ? 'no offer' : formatCp(ev.price)}.${only}`;
   return `${capital(shop)} will ${ev.sell ? `buy ${it} from ${n(ev.for)}` : `sell ${n(ev.for)} ${it}`} for ${formatCp(ev.price)}.${only}`;
 }
+// A haggle over a line that failed (#2409), by what a player is sent: a check, the price as it was, and no offer to them left standing for it (a success always leaves one, even where the price can go no lower).
+export const haggleFailed = (ev, shop) => ev.type === 'quoted' && !!ev.check && !ev.sell && ev.line !== undefined && ev.price === ev.was && !(shop?.quotes ?? []).some((q) => !q.sell && q.for === ev.for && q.line === ev.line);
+// What stands on the line until the day is up (shops.md, Decision 6). `until`: the game minute it was heard, and a day; players are sent no note of it. With an offer made since, only the wait is said.
+export const HAGGLE_WAIT = 24 * 60;
+export const failedWords = (until, offered = false) => `${offered ? '' : 'Haggling failed: the price stands. '}No new try until ${clockText(Math.ceil(until))}.`;
 // "Brenna asks to haggle over Longsword at the Outfitter."
 export function askedToHaggle(ev, n, shops = []) {
   const shop = shops.find((x) => x.id === ev.about?.shop), line = shop && (shop.lines ?? []).find((l) => l.id === ev.about.line);
@@ -321,6 +326,7 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
   let selling = false, sellMemo = null, open = null, who = null, line = null, qty = 1, want = {}, pledge = {}, apart = new Set(), hag = {}, find = {}, drawn = [], from = null, told = null, timer = null, sent = 0, answered = true;
   const asks = new Map();                                   // "shop:line:creature" -> the skill asked for: who waits for the DM's word on a price
   const askKey = (shop, l, e) => `${shop}:${l}:${e}`;
+  const failed = new Map();                                 // "shop:line:creature" -> the game minute their failed haggle's day is up
   const fresh = new Map();                                  // shop id -> Set of line ids revealed while this page was open
   const now = () => (isPlayer() || isDM() ? shopsOf(state()) : []);
   const shopNow = () => { const x = now().find((y) => y.id === open); return !x ? null : isDM() ? dmShop(state(), x) : x; };
@@ -350,6 +356,12 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
       <div class="sh-more">${btn('roll', t.roll)}${btn('roleplay', t.roleplay)}</div>${why.map((w) => `<p>${esc(w)}</p>`).join('')}
       <div class="sh-hrow"><label>Price <input id="sh-price" placeholder="12 GP 5 SP" maxlength="40" autocomplete="off" value="${esc(hag.price ?? '')}"></label>${btn('set', { words: 'Set price', why: '' })}</div>
       ${t.give || t.withdraw ? `<div class="sh-more">${btn('give', t.give)}${btn('withdraw', t.withdraw)}</div>` : ''}</div>`;
+  }
+  // "Ask to haggle", or for a day after a failed try what came of it (#2409).
+  function asking(s, shop) {
+    const key = askKey(shop.id, line, who), until = failed.get(key);
+    if (until > s.clock) return `<p class="sh-failed" role="status">${esc(failedWords(until, (shop.quotes ?? []).some((q) => !q.sell && q.for === who && q.line === line)))}</p>`;
+    return `<div class="sh-more"><button type="button" data-sh="ask"${asks.has(key) ? ' disabled' : ''}>${asks.has(key) ? 'The DM has been asked' : 'Ask to haggle'}</button></div>`;
   }
   // The strip of purchases being paid together, above the cards.
   const strip = (s, shop) => jointRows(s, shop, who, me(), mayAct()).map((j) => { const p = j.may ? pledgeButton(s, shop, j.id, who, pledge[j.id], me()) : null; return `<section class="sh-joint" data-joint="${esc(j.id)}" aria-label="Buying ${esc(j.name)} together">
@@ -391,7 +403,7 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
         <p id="sh-why" class="sh-why"${b.why ? '' : ' hidden'}>${esc(b.why)}</p>
         ${ready ? `<div class="sh-more"><button type="button" data-sh="ready">${esc(ready.words)}</button></div>` : ''}
         ${share ? `<div class="sh-only"><b>Share out evenly</b><div class="sh-who">${mine.map((x) => `<label><input type="checkbox" id="sh-s-${esc(x.id)}" data-share="${esc(x.id)}"${apart.has(x.id) ? '' : ' checked'}> ${esc(x.name)}</label>`).join('')}</div><div class="sh-buy"><button type="button" class="sh-go" data-sh="share"${share.why ? ' disabled' : ''}>${share.words}</button></div><p>${esc(share.why || share.says)}</p></div>` : ''}
-        ${!loot && !shop.dm && !selling && who ? `<div class="sh-more"><button type="button" data-sh="ask"${asks.has(askKey(shop.id, line, who)) ? ' disabled' : ''}>${asks.has(askKey(shop.id, line, who)) ? 'The DM has been asked' : 'Ask to haggle'}</button></div>` : ''}
+        ${!loot && !shop.dm && !selling && who ? asking(s, shop) : ''}
         ${shop.dm && !at.hidden ? haggling(s, shop, e) : ''}
         ${flip ? `<div class="sh-more"><button type="button" data-sh="flip">${flip.words}</button></div>` : ''}
         ${h ? `<div class="sh-more"><button type="button" data-sh="help"${h.why ? ` disabled title="${esc(h.why)}"` : ''}>${h.words}</button></div>` : ''}</section>` : ''}</div>`;
@@ -492,12 +504,13 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
   // After every update, with its events.
   function events(evs) {
     if (!isPlayer() && !isDM()) return;
+    if ((evs ?? []).some((ev) => ev.type === 'undone' || ev.type === 'rewound')) failed.clear();       // the try may have been taken back
     for (const ev of evs ?? []) {
       if (ev.type === 'checkAsked' && ev.about && ev.by !== 'dm') {       // the player who asked is sent this too
         asks.set(askKey(ev.about.shop, ev.about.line, ev.actor), ev.skill); if (!isDM()) answered = true;
         if (isDM() && !state().encounter) tell({ shop: ev.about.shop, at: { who: ev.actor, line: ev.about.line } }, askedToHaggle(ev, name, now().map((x) => dmShop(state(), x))));
       }
-      if (ev.type === 'quoted') { answered = true; asks.delete(askKey(ev.shop, ev.line, ev.for)); if (ev.for === who) hag = {}; }
+      if (ev.type === 'quoted') { answered = true; asks.delete(askKey(ev.shop, ev.line, ev.for)); if (ev.for === who) hag = {}; if (haggleFailed(ev, now().find((x) => x.id === ev.shop))) failed.set(askKey(ev.shop, ev.line, ev.for), state().clock + HAGGLE_WAIT); }
       if (ev.type === 'goodsRevealed') { if (!fresh.has(ev.shop)) fresh.set(ev.shop, new Set()); fresh.get(ev.shop).add(ev.line); }
       if (ev.type !== 'shopShown' || isDM() || open !== null || state().encounter || !now().some((x) => x.id === ev.shop)) continue;
       tell({ shop: ev.shop }, openWords(ev.name, now().find((x) => x.id === ev.shop)?.kind));
@@ -518,6 +531,6 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
     if (told && !list.some((x) => x.id === told.shop)) hush();
     if (open !== null) { if (fight) close(); else draw(); }       // a fight closes it (Decision 8); a shop taken back closes itself in `draw`
   }
-  function reset() { fresh.clear(); asks.clear(); forgetNames(); hush(); close(); }
+  function reset() { fresh.clear(); asks.clear(); failed.clear(); forgetNames(); hush(); close(); }
   return { events, refresh, reset, open: show, close };
 }

@@ -1236,3 +1236,11 @@ Shops ("Lying on the ground"), and a pile in a hero's reach has "Make a package 
   before markup pays as any line; else the written price times `buys.trade`. A line at another price never raises or lowers it.
 - **No money made.** For such a line a haggle does not lower the price (`quote`), as a haggled sale is capped. A price set by hand is the DM's word and
   may be below the worth. Other goods haggle as before (DEBT T545).
+
+## Build notes: a failed haggle is said on the line (#2409)
+
+- A player's page reads a failed try from what it is sent: `quoted` with a check, `price` equal to `was`, and no offer to that character for the line. In place
+  of "Ask to haggle" the line says "Haggling failed: the price stands. No new try until Day 2, 08:00." (a day from the clock when it was heard). With a price the
+  DM has since set by hand, only the wait is said. An undo puts the button back.
+- **Not done.** Players are not sent `waits`, so a page loaded again has the button back (the engine still refuses the try). A failed second try that leaves an
+  earlier offer standing is not told from a success.
