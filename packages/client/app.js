@@ -66,7 +66,7 @@ import { faceSum } from './shared/rng.js';
 import { initActionPanel, restOpenFor, findWords, playsIt, reachWords, blockedDoor, imbuedAttack, lightRow, shortNow } from './actionpanel.js';
 import { partsEndWords } from './shared/durations.js';
 import { initAskRoll } from './askroll.js';
-import { initGivePanel, spawnHint, removeAsk, canRename, renameAction } from './givepanel.js';
+import { initGivePanel, spawnHint, pinWords, removeAsk, canRename, renameAction } from './givepanel.js';
 import { initCompanions, isSummon, orderText } from './companions.js';
 import { initFormation, initLeadAsks, formationWhy, leads, whyNoFormation, followersOf, leadAction, lastShape, rememberShape } from './formation.js';
 import * as GM from './groupmove.js';       // #1761: the party walks to a tapped hex together
@@ -700,8 +700,17 @@ function firstTip(words) {
 // #1846: a spell armed from the sheet that folded it (nothing to choose) gives it back on Cancel, open at the group it came from. `sheetBeforeAim` is set by that fold and forgotten when the aim ends or the menu is shut again (the person put it away).
 let sheetBeforeAim = false;
 function cancelAim() { const back = sheetBeforeAim; setMode(MOVE); if (back && S && !D.isOpen) D.open('sheet'); }
+// #2413: a DM tool that asks for a tap on the map puts the atlas away first, so its hint is read; the atlas is back when the tool is done.
+let atlasAway = null;      // { place, table }: what the atlas was put away over
+const atlasTapMode = (m) => m.kind === 'spawn' || m.kind === 'place' || m.kind === 'encounter' || m.kind === 'follow';
+function atlasPutAway() { if (isDM() && AT.isOpen()) { atlasAway = { place: S?.place, table: T }; AT.close(); } }
+function atlasBack() {
+  if (!atlasAway || atlasTapMode(mode) || ED.on || WT.picking() || OS.picking()) return;
+  const was = atlasAway; atlasAway = null;
+  if (S && T === was.table && S.place === was.place && !S.encounter && !AT.isOpen()) AT.open({ keepMenu: D.isOpen });
+}
 let modeSeq = 0;       // #1856: counts the player's choices of aim (setMode), so a walk's re-arming knows the aim was changed meanwhile
-function setMode(m) { modeSeq++; friendAsk = null; strikeAsk = null; const was = mode === MOVE && D.isOpen && D.tab === 'sheet'; if (m === MOVE) sheetBeforeAim = false; mode = m; if (m !== MOVE) { const answered = foldedAim(); if (answered || !choicesFor()) { if (answered) foldSheet(); else foldMenu(); if (was && m.kind === 'spell') sheetBeforeAim = true; } } refresh(); }
+function setMode(m) { if (atlasTapMode(m)) atlasPutAway(); modeSeq++; friendAsk = null; strikeAsk = null; const was = mode === MOVE && D.isOpen && D.tab === 'sheet'; if (m === MOVE) sheetBeforeAim = false; mode = m; if (m !== MOVE) { const answered = foldedAim(); if (answered || !choicesFor()) { if (answered) foldSheet(); else foldMenu(); if (was && m.kind === 'spell') sheetBeforeAim = true; } } refresh(); }
 R.assetUrl = (id) => (T?.assets ? T.assets.url(id) : Promise.reject(new Error('Not at a table.')));      // level pictures come through the table's file store
 R.onPicture = () => { if (ED.on) refresh(); };
 window.addEventListener('hextable-first-view', () => { if (S) firstLook(S); });       // #2339: a backdrop map's far first view
@@ -2715,8 +2724,8 @@ function refresh() {
   if (hint && mode.kind === 'spell' && mode.again && againChoiceWhy(SPELLS[mode.id], mode.choice)) hint += ` (choose an option on the sheet first)`;       // #1052
   if (WT.picking() && isDM()) hint = WT.hint();
   if (OS.picking() && isDM()) hint = OS.hint();
-  if (mode.kind === 'spawn') hint = gridWords(spawnHint(MONSTERS[mode.monster].name, mode.name), gridOf(S.map));       // #1725: the mode stays on after a tap
-  if (mode.kind === 'place') hint = gridWords(placeFloorWords(name(selId), placeFloorNow()), gridOf(S.map));       // #2084 (#2029 item 3): the floor the tap puts them on, and the arrows that change it
+  if (mode.kind === 'spawn') hint = gridWords(spawnHint(MONSTERS[mode.monster].name, mode.name, pinWords(S)), gridOf(S.map));       // #1725: the mode stays on after a tap
+  if (mode.kind === 'place') hint = gridWords(placeFloorWords(`${name(selId)}${pinWords(S, selId)}`, placeFloorNow()), gridOf(S.map));       // #2084 (#2029 item 3): the floor the tap puts them on, and the arrows that change it
   if (mode.kind === 'encounter') hint = gridWords('Tap the hex where the fight breaks out', gridOf(S.map));
   if (mode.kind === 'follow') hint = `Tap the party member ${name(selId)} should follow`;
   if (mode.kind === 'party') {       // #1761: the party's walk (no reach is shaded: outside a fight the whole map is in reach, and the wash only dulled it); the engine answers each tap
@@ -2800,6 +2809,7 @@ function refresh() {
   renderWaiting(); renderPick();
   SC.refresh();
   AT.sync();
+  atlasBack();
   PK.worldSync();
   RP.refresh(); DI.refresh();
   CLS.sync(mode);
@@ -4219,8 +4229,8 @@ const setTheme = (id) => { if (!THEMES[id]) return; themeId = id; prefs.set('hex
 const ST = initSettings({ prefs, ui: UI, themeId: () => themeId, setTheme, look: (k, v) => { if (setLook(k, v)) R.setTheme(THEMES[themeId]); }, dice: DICE, repace: () => { TL.setPace(pace()); syncPlaying(); }, drawer: D, isDM, bars: () => { const st = TL.shown(); if (st) R.setState(shownState(st), []); } });
 // Where the drawer covers the map, a DM tool that asks for a tap on the map closes it first.
 const closeDM = () => { D.close(); };
-$('dm-edit').addEventListener('click', closeDM);
-$('dm-start').onclick = () => { closeDM(); if (!AT.callFight()) setMode({ kind: 'encounter' }); };   // no battle map: the "Fight here" chooser (#2405)
+$('dm-edit').addEventListener('click', () => { closeDM(); atlasPutAway(); });
+$('dm-start').onclick = () => { closeDM(); if (!AT.callFight()) return setMode({ kind: 'encounter' }); atlasAway = null; if (mode !== MOVE) setMode(MOVE); };   // no battle map: the "Fight here" chooser (#2405)
 // #2198: ending a fight with a foe still up, and a Long Rest (which closes an open Short Rest), ask with a second tap. A tap that only skips the beats asks nothing and changes nothing.
 $('dm-end').onclick = () => { if (skipping()) return; const go = () => act({ type: 'endEncounter' }); if (!foeStillUp(S)) { disarm($('dm-end')); return go(); } twoTap($('dm-end'), 'Tap again: end it, foes still up', '', go); };
 $('dm-place').onclick = () => { if (!selId) return toast('Select a creature first.'); closeDM(); armPlace(); };
@@ -4511,12 +4521,12 @@ addEventListener('blur', () => KB.release());
 document.addEventListener('visibilitychange', () => { if (document.hidden) KB.release(); });
 setInterval(() => KB.tick(), 30);
 
-const WT = initWater({ act, toast: (m) => toast(m), getState: () => S, closeMenu: () => closeDM(), refresh: () => refresh(), tileHex: (x, y, l) => R.tileHex(x, y, l), dmLevel: () => dmLevel() });      // the DM's water and tides (water.js)
+const WT = initWater({ act, toast: (m) => toast(m), getState: () => S, closeMenu: () => { closeDM(); atlasPutAway(); }, refresh: () => refresh(), tileHex: (x, y, l) => R.tileHex(x, y, l), dmLevel: () => dmLevel() });      // the DM's water and tides (water.js)
 const UC = initObjectCard({ state: () => S, selected: () => selId, mine, isDM, act, toast, skipping, screen: (p, up) => R.screenOf(p, up), moved: (hex) => { lastMove = { hex, at: Date.now() }; }, retap: (raw) => R.onTap({ ...raw, noObject: true }), armChanged: () => refresh(),       // #1918; #1939: the Use list's row shows the ask the card keeps: the card at a map object, and the walk to use it
   options: (e) => moveOptions(previewState(S, e), e), provokes: (e, h, opts) => provokers(S, e, [e.pos, ...pathTo(opts, cellKey(h))]).map((o) => name(o.id)), ttl: MOVE_ASK_MS,
   drop: (e, h, opts) => (aloft(S, e) ? null : tapAsk(S, e, h, () => opts)), gate: (e) => (offerOf(S, e) && mode.kind !== 'owed' ? `Press Move up to ${offerOf(S, e).feet} ft first, or Don't move.` : null),
   question: (e, h) => { const ask = aloft(S, e) ? null : tapAsk(S, e, h, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, h), theirs = playedByOther(e) ? `${playerName(e) || 'Another player'} plays ${shownName(S, e)}.` : ''; return theirs ? (ask ? `${theirs} ${ask}` : `${theirs} Tap again to move them.`) : ask; } });
-const OS = initObjectState({ act, toast: (m, q) => toast(m, q), getState: () => S, closeMenu: () => closeDM(), reopen: () => setTimeout(() => { D.open('dm/map'); requestAnimationFrame(() => requestAnimationFrame(() => OS.show())); }, 350), refresh: () => refresh(), selected: () => selId });      // the DM's object states (objectstate.js)
+const OS = initObjectState({ act, toast: (m, q) => toast(m, q), getState: () => S, closeMenu: () => { closeDM(); atlasPutAway(); }, reopen: () => setTimeout(() => { D.open('dm/map'); requestAnimationFrame(() => requestAnimationFrame(() => OS.show())); }, 350), refresh: () => refresh(), selected: () => selId });      // the DM's object states (objectstate.js)
 const QE = initQuickEntry({ act, toast, getState: () => S, getSelected: () => selId, me: () => T?.you?.userId });
 // Homebrew packs (packmanager.js): kept installed while a table is open. When they change, what names a pack's entry is dropped or drawn again.
 const PK = initPacks({ transport: () => T, isDM, toast, world: () => (isDM() ? S?.world ?? null : null), changed: () => {

@@ -1,0 +1,20 @@
+// #2413: the DM's tools the first time (third play test, findings 1 to 4). app.js needs a page, so its wiring is read from its source.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { spawnHint, pinWords } from '../givepanel.js';
+
+const src = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+
+test('a tool that asks for a tap puts the atlas away, brings it back, and says which pin', () => {
+  const world = { nodes: { n: { kind: 'nav', pins: [{ id: 'p', name: 'Bridgewick' }, { id: 'q', name: 'Ford' }] } }, at: { a: 'p', b: 'p' } };
+  const s = { place: 'n', map: { holding: true }, world, entities: { a: { id: 'a', side: 'party' }, b: { id: 'b', side: 'party' } } };
+  assert.equal(spawnHint('Goblin Warrior', '', pinWords(s)), 'Tap hexes to add Goblin Warrior at Bridgewick. Cancel when done');
+  assert.equal(pinWords(s, 'a'), ' at Bridgewick');
+  assert.equal(pinWords({ ...s, world: { ...world, at: { a: 'p', b: 'q' } } }), '', 'a split party: no pin is claimed');
+  assert.equal(pinWords({ ...s, map: {} }), '', 'a battle map');
+  const app = src('app.js');
+  assert.match(app, /function setMode\(m\) \{ if \(atlasTapMode\(m\)\) atlasPutAway\(\);/);
+  assert.match(app, /AT\.sync\(\);\n\s*atlasBack\(\);/);
+  assert.match(app, /if \(!AT\.callFight\(\)\) return setMode\(\{ kind: 'encounter' \}\)/);
+});

@@ -942,9 +942,9 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     shown = on; box.hidden = !on; document.body.classList.toggle('in-atlas', on); chipNow();
     if (on) { drawn = ''; fitted = ''; draw(); }
   }
-  function open() {
+  function open({ keepMenu = false } = {}) {
     if (!at) return toast('This table has no atlas yet.');
-    closeMenu(); view = at.journey ? journeyMap() : mapFor(at, at.here ?? at.root); sel = null; who = null; ed = grab = null; show(true); $('at-close').focus({ preventScroll: true });
+    if (!keepMenu) closeMenu(); view = at.journey ? journeyMap() : mapFor(at, at.here ?? at.root); sel = null; who = null; ed = grab = null; show(true); $('at-close').focus({ preventScroll: true });
   }
   function close() { ed = grab = null; if (shown) show(false); }
   const journeyMap = () => { const r = at.routes.find((x) => x.id === at.journey?.route); return Object.values(at.nodes).find((n) => n.kind === 'nav' && r && linesOn(at, n.id).some((l) => l.route.id === r.id))?.id ?? mapFor(at, r?.ends.to?.[0]?.node ?? at.root); };
