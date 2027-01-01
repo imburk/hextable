@@ -68,7 +68,7 @@ async function prompt(browser, url) {
 
       // Walk the order to the goblin and have it attack Wren until a hit reaches the question.
       const provoke = async () => {
-        await host.evaluate(() => { const h = window.hextable; if (!h.state.encounter) h.act({ type: 'startEncounter', center: h.state.entities[Object.keys(h.state.entities)[0]].pos }); });
+        await host.evaluate((f) => { const h = window.hextable; if (!h.state.encounter) h.act({ type: 'startEncounter', center: h.state.entities[f].pos }); }, foe);
         await idle(host);
         for (let i = 0; i < 16; i++) {
           for (let k = 0; k < 40; k++) {
