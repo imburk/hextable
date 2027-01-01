@@ -239,3 +239,18 @@ test("a player's second tap says who goes and what time passes for the whole tab
   assert.equal(TR.goAgain(["Brenna", "Pip"], "20 min"), "Tap again: Brenna and Pip go, and 20 min pass for the whole table");
   assert.equal(TR.goAgain(["Brenna"], null), "Tap again: Brenna goes, and any time it takes passes for the whole table");
 });
+
+test('#2404: the DM is told of a player\'s Go there, who and how long, and not of his own', () => {
+  const name = (id) => ({ a: 'Brenna', b: 'Pip' }[id]);
+  const ev = { type: 'jumped', name: 'Bridgewick', ids: ['a'], minutes: 465, by: 'route' };
+  assert.equal(TR.wentNotice(ev, name), 'Brenna goes to Bridgewick. 7 hours 45 min pass.');
+  assert.equal(TR.wentNotice({ ...ev, ids: ['a', 'b'], minutes: 0 }, name), 'Brenna and Pip go to Bridgewick.');
+  assert.equal(TR.wentNotice({ ...ev, by: 'spell' }, name), null);
+  assert.equal(TR.wentNotice({ type: 'cut' }, name), null);
+  let t = 1000; const w = TR.ownWays(() => t);
+  assert.equal(w.took(), false);
+  w.sent({ type: 'jump' }); assert.equal(w.took(), true); assert.equal(w.took(), false, 'used up');
+  w.sent({ type: 'jump' }); w.refused(); assert.equal(w.took(), false);
+  w.sent({ type: 'jump' }); t += 20000; assert.equal(w.took(), false);
+  w.sent({ type: 'move' }); assert.equal(w.took(), false);
+});
