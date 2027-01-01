@@ -141,7 +141,7 @@ function attackLines(m, reports) {
     const lacking = [...wanted].filter((w) => !all.has(w)).map((w) => `${w} (plays ${moveFor(w, (c) => all.has(c)) ?? attack})`);
     if (lacking.length) out.push(`note: ${id} lacks ${plural(lacking.length, 'attack')}: ${lacking.join(', ')}.`);
     else if (wanted.size) out.push(`${id}: has every attack its lines ask for (${num(wanted.size)}).`);
-    if (e.phone && !main.has(e.phone.attack)) out.push(`note: ${id} names the phone clip ${e.phone.attack}, which its main file does not hold, so a phone plays ${attack}.`);
+    if (e.phone && !main.has(e.phone.attack)) out.push(`note: ${id} names the phone clip ${e.phone.attack}, which its main file does not hold, so a phone plays ${attack} for a near attack.`);
   }
   return out;
 }
