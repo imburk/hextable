@@ -1612,3 +1612,18 @@ test('#2404: the card of an effect from another creature says when it ends and o
   s.effects[0].lasts = 'until the journey ends'; caster.owner = 'ann';
   assert.equal(howItEnds(s, e, 'fx:fx1', { mine: true, userId: 'ann' }).end, null, "a journey's pace is the DM's");
 });
+
+test('#2404: a worn suit and a held Shield are one row each, with no Give or Drop; a second suit keeps its own', () => {
+  const s = newGame(7), e = s.entities.cleric;
+  e.sheet = { armour: 'chain-mail', shield: true }; e.gear = ['Chain Mail', 'Shield', 'Rope'];
+  let it = itemRows(s, e, { dm: true });
+  assert.deepEqual(it.gear.map((g) => [g.label, g.sub]), [['Chain Mail', 'Worn']]);
+  assert.deepEqual(it.names.map((n) => [n.label, n.sub]), [['Shield', 'Held'], ['Rope', undefined]]);
+  assert.ok(![...it.gear, it.names[0]].some((g) => g.acts.some((a) => /^(give|drop):/.test(a.id))));
+  e.gear.push('Chain Mail');
+  it = itemRows(s, e, { dm: true });
+  const spare = it.names.find((n) => n.label === 'Chain Mail');
+  assert.equal(spare.count, 1); assert.ok(spare.acts.some((a) => a.id === 'drop:Chain Mail'));
+  e.sheet = { armourCarried: 'chain-mail', shield: true, shieldStowed: true }; e.gear = ['Chain Mail', 'Shield'];
+  assert.deepEqual(itemRows(s, e, { dm: true }).names.map((n) => n.label), ['Chain Mail', 'Shield'], 'not on: as before');
+});

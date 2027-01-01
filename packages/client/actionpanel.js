@@ -18,6 +18,7 @@ import { attackRefusal, handsFull, isUnloaded, readiedRefusal, reloadRefusal, we
 import { handsRow, handsHtml, handsPlace, heldFirst, drawFirst, onlyFirst } from './handsrow.js';
 import { heldItems, itemName, attuneMax, attuneProblem, switchUse } from './shared/derive.js';
 import { readLoot } from './shared/rewards.js';
+import { gearThing } from './shared/market.js';
 import { LIGHTS } from './shared/content/lights.js';
 import { carriesLight } from './shared/engine/dm.js';
 import { reactionsOf, canReact, WHEN } from './shared/reactions.js';
@@ -893,12 +894,31 @@ export function itemRows(S, e, { dm = false, mode = null } = {}) {
   for (const g of gear) if (!g.plain) g.acts.push(...hand.actsFor(g.key, g.held));
   for (const g of gear) if (g.held && !g.plain) g.note = TAKE_OFF;
   const names = [];
+  const { loose, held } = worn(S, e, also, gear);
+  names.push(...held);
   // A quantity kept in a name ("Arrow x20", and what loot put there before #2087) is read as the count; Give and Drop still take the name as it is.
-  for (const n of also) { const { name, qty } = readLoot(n), t = names.find((x) => x.id === `name:${n}`); if (t) t.count += qty; else names.push({ id: `name:${n}`, label: name, count: qty, acts: [...readyActs(S, e, n), ...hand.actsFor(n, false)], note: '' }); }
+  for (const n of loose) { const { name, qty } = readLoot(n), t = names.find((x) => x.id === `name:${n}`); if (t) t.count += qty; else names.push({ id: `name:${n}`, label: name, count: qty, acts: [...readyActs(S, e, n), ...hand.actsFor(n, false)], note: '' }); }
   // #2200: the weapons it has ready to draw (`sheet.weapons`), each with Put away; a carried name that is a weapon has Ready, first of its buttons.
   const ready = (e.sheet?.weapons ?? []).filter((id) => Object.hasOwn(CONTENT.weapons, id)).map((id) => ({ id: `weapon:${id}`, key: id, label: CONTENT.weapons[id].name,
     acts: [{ id: `putaway:${id}`, label: 'Put away', why: weaponChange(S, e, id, false)?.why ?? '', send: { type: 'equip', actor: e.id, item: id, on: false } }] }));
   return { uses, gear, also, names, ready, light: carried ? lightRow(S, e, { dm }) : null, targets: hand.targets, time: hand.time, ground: hand.ground, any: carried || ready.length > 0 || hand.ground.length > 0 };
+}
+
+// The suit worn and the Shield held are also names in `gear` (engine/characters.js `kitLeaving`): one row each while on, with no Give or Drop, so one such name is left out of the carried names
+// (a second one of the same in the pack keeps its row). A held Shield's name becomes a row of its own in `held`, "Held" with its Put away.
+const armourNamed = (name) => Object.values(CONTENT.armour).find((a) => a.name.toLowerCase() === String(name).toLowerCase())?.id ?? null;
+function worn(S, e, also, gear) {
+  const left = [...also], sheet = e.sheet, held = [];
+  if (!sheet || e.form) return { loose: left, held };
+  const take = (id) => { const i = left.findIndex((g) => gearThing(g, null, null, { named: armourNamed }).thing.item === id); if (i >= 0) left.splice(i, 1); return i >= 0; };
+  for (const g of gear) if (g.plain && g.held) take(g.pack);
+  const shield = sheet.shield === true ? 'shield' : sheet.shield;
+  if (typeof shield === 'string' && !sheet.shieldStowed && CONTENT.armour[shield] && take(shield)) {
+    const row = shieldRow(S, e);
+    held.push({ id: `held:${shield}`, label: CONTENT.armour[shield].name, sub: 'Held', count: 1, note: '',
+      acts: row ? [{ id: `shield:${shield}`, label: 'Put away', why: row.why ?? '', send: row.send }] : [] });
+  }
+  return { loose: left, held };
 }
 
 // The Ready button of a carried name that is a weapon not yet ready (none for another thing, or a weapon that is ready already).
@@ -1685,7 +1705,7 @@ export function initActionPanel(ctx) {
       list.length ? `<span class="ap-acts">${list.map((b) => btn(b, b.why ? wid(first(list, b)) : undefined)).join('')}</span>${timeLine}${why(list)}${list.map(givePick).join('')}` : ''}${note ? `<small class="ap-why">${esc(note)}</small>` : ''}</div>`;
     const uses = it.uses.map((r) => { const on = picking?.id === r.id; return rowHtml(on ? { ...r, armed: true } : r) + (on ? picker(r, e) : ''); }).join('');
     const gear = it.gear.map((g) => carriedRow(g.key, g.label, g.sub, g.acts, g.note)).join('');
-    const names = it.names.map((n) => carriedRow(n.id, n.label, n.count > 1 ? `x${n.count}` : '', n.acts, '')).join('');
+    const names = it.names.map((n) => carriedRow(n.id, n.label, n.sub ?? (n.count > 1 ? `x${n.count}` : ''), n.acts, '')).join('');
     const ready = it.ready.map((w) => carriedRow(w.id, w.label, '', w.acts, '')).join('');
     const ground = it.ground.map((p) => `<div class="ap-row ap-gear info" data-pile="${esc(p.object)}"><span class="ap-top"><span class="ap-t">${esc(p.label)}</span>${p.unseen ? '<span class="ap-chip">Not seen by the players</span>' : ''}</span>${
       p.things.map((x) => `<span class="ap-line"><span>${esc(x.label)}</span>${btn({ ...x, label: 'Pick up' }, wid(p.things[0]))}</span>`).join('')}${p.all ? `<span class="ap-acts">${btn(p.all, wid(p.things[0]))}</span>` : ''}${timeLine}${why(p.things.slice(0, 1))}${p.make ? `<span class="ap-acts">${btn(p.make)}</span>` : ''}</div>`).join('');
