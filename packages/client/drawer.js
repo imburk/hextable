@@ -472,6 +472,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
          // a screen inside a screen keeps a scroll of its own
     if (key !== shownKey) {
       if (shownKey) scrolls.set(shownKey, was);
+      if (want !== 'dm') forgetDM();
       shownLeaf = want; shownKey = key;
       applyPanels();
       if (want) { wantScroll = scrolls.get(key) ?? 0; scroller().scrollTop = wantScroll; }
@@ -487,6 +488,8 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     el.inert = !open;
   }
 
+  // #2413: DM tools opened from the menu starts at its top: its place is kept only while the DM stays on it. (The monster search keeps its words in its own box.)
+  const forgetDM = () => { for (const k of scrolls.keys()) if (k.startsWith('dm/')) scrolls.delete(k); };
   function show() {
     clearTimeout(hideTimer);
     el.hidden = false;
@@ -498,7 +501,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   function hide() {
     el.classList.remove('open');
     clearTimeout(hideTimer);
-    const done = () => { if (!drawerUp) { if (shownKey) scrolls.set(shownKey, scroller().scrollTop); el.hidden = true; shownLeaf = null; shownKey = ''; applyPanels(); } };      // a hidden box forgets its scroll: it is kept here
+    const done = () => { if (!drawerUp) { if (shownKey) scrolls.set(shownKey, scroller().scrollTop); forgetDM(); el.hidden = true; shownLeaf = null; shownKey = ''; applyPanels(); } };      // a hidden box forgets its scroll: it is kept here
     if (still()) done(); else hideTimer = setTimeout(done, SLIDE_MS);
   }
 
