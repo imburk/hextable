@@ -2441,3 +2441,7 @@ Revivify, Raise Dead, Resurrection and True Resurrection are aimed at the dead (
 - The bar says "tap a body", a tap on none says "No body there", and the bodies in reach are ringed as other targets are.
 - Gentle Repose and Speak with Dead are cast on the caster and Reincarnate is the DM's on a living target, so none of them aims at a body.
 - Not done: a body's name label is not a tap target, and a body lying under another body on the same hex is chosen by its Party row or by the part of it that shows.
+
+## Shops are a row of DM tools (#2402; play test of 31 Dec)
+
+- DM tools has a row "Shops and loot" under "Atlas and travel". It opens the "Scenes and handouts" screen with its Shops part at the top. The screen, its name and its sections are as they were.
