@@ -1164,6 +1164,7 @@ Tests: `rules/test/travel-view.test.js` and, through the table server, `server/t
 - **`journeyFight { bound? | stock? | map?, row?, foes?, name?, entry?, hidden?, start? }`**. Foes stand round the cell at the rolled distance on the line to the far end, so each may be a cell or two nearer or farther. At most 40 are set down, and no more than the map has room for; a row that asks for more is placed as far as that goes and the DM is told who was left out. A route with no terrain has no distance: they stand at the far end. Their rooms are shown and the fight starts,
   unless `hidden` or `start: false`. The road scene is set aside meanwhile and comes back with `journeyResume { keep? }`; a site kept from the road has no pin.
 - Someone met on the road who does not travel with the party is left there when they go to the wayside, with the DM told.
+- **A pace rests at the wayside (#2401).** While `wayside` is set no "Travelling at a ... pace" effect stands, so checks in that fight are as with no journey; `journeyResume` puts it back at the journey's pace (a game saved in such a fight keeps the effect until then).
 - The chooser's screen and the buttons for these actions are #2177 (below).
 
 **Build notes, W9 (#2177), fight here.** The chooser is a card of the atlas (`atlas.js`); its lists, words and actions are the pure `packages/client/fighthere.js`. All of it is the DM's; no rules file changed.

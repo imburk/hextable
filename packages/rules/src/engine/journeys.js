@@ -75,7 +75,8 @@ function putPace(s) {
   if (have.length === on.length && on.every((e) => have.some((fx) => fx.source === e.id && fx.name === name))) return;      // as they were
   endPace(s);
   for (const e of on) {
-    const fx = startEffect(s, { name, source: e.id, conc: false, duration: 'until the journey ends' });
+    // An id of its own, not the counter's: put back after a fight, a counter's id would tell players how many effects hidden foes had (#2401).
+    const fx = startEffect(s, { id: `pace-${e.id}`, name, source: e.id, conc: false, duration: 'until the journey ends' });
     fx.journey = true;
     for (const [op, skill] of PACE_CHECKS[j.pace]) fx.parts.push({ target: e.id, modifier: { on: 'check', op, scope: { skill } } });
   }
@@ -353,6 +354,7 @@ export const handlers = {
       // Under the navigation map they cross: they set out from it or from below it, so the site tells the players of no place they do not know.
       let parent = waysOf(r)[j.dir]?.[0]?.node ?? null;
       for (let n = 0; parent !== null && nodeOf(s, parent)?.kind !== 'nav' && n < 16; n++) parent = nodeOf(s, parent)?.parent ?? null;
+      endPace(s);                                         // nobody is travelling while they fight beside the road: journeyResume puts it back. Before the site, so that their first look there is without it
       const id = intoSite(s, { doc, name, parent, pin: null, ids, entry: a.entry }, ev, true);
       Object.assign(j, { wayside: id, from, scene: from === ROAD && sc ? sc : null });
       if (j.scene?.open) ev.push({ type: 'sceneEnd', scene: sc.id, title: sc.title, why: 'set aside' });
