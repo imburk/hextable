@@ -160,3 +160,14 @@ test("a creature added on a navigation map takes the pin all of the party there 
   assert.equal(pinOf(s, add("goblin-warrior").id), null, "all at none");
   ok({ ...SITE }); assert.equal(pinOf(s, add("goblin-warrior").id), null, "a battle map has no pins");
 });
+
+test("a companion already dead stays where it lies when its master is taken along (#2409)", () => {
+  const { s, ok, add } = atPort(table());
+  const master = add("goblin-warrior"), pet = add("wolf"), live = add("wolf");
+  for (const x of [pet, live]) x.bond = { to: master.id };
+  pet.dead = true; pet.hp = 0;
+  const was = { ...pet.pos };
+  ok({ ...SITE, take: [master.id] });
+  assert.ok(s.entities[master.id] && s.entities[live.id] && !s.entities[pet.id]);
+  assert.deepEqual([s.parked.port.entities[pet.id].pos, pinOf(s, pet.id)], [was, "p-tavern"]);
+});

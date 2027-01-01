@@ -871,8 +871,10 @@ export function takeOf(s, a, going) {
   const g = goingWith(s.entities, list);
   g.ids || fail(g.problem);
   for (const id of g.ids) other(id);
-  g.ids.size <= MOST_FOES || fail(`A fight is given at most ${MOST_FOES} foes at once: take fewer along.`);
-  return [...g.ids].map((id) => s.entities[id]);
+  // A companion already dead stays where it lies when its master is taken (#2409).
+  const taken = [...g.ids].map((id) => s.entities[id]).filter((e) => !(e.dead && g.ids.has(e.bond?.to)));
+  taken.length <= MOST_FOES || fail(`A fight is given at most ${MOST_FOES} foes at once: take fewer along.`);
+  return taken;
 }
 // Sets foes down: `distance` ({ feet, dice }) from the first of the party in the marching order, on the line to the map's far end, at the nearest places that fit; at the far end where there is no distance, or the map is too
 // small for it (the DM is told). With `close` the distance is CLOSE_FEET at most, and the arena keeps its usual size. Then their rooms are shown and the fight starts, unless they are hidden or `start` is false.
