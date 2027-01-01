@@ -11,6 +11,7 @@ npm start        # from the repo root: builds the site, then serves it on http:/
 | `PORT` | `8080` | Port to listen on (`0`: any free port, printed at start) |
 | `DATA_DIR` | `./data` | Where tables are saved, one JSON file each |
 | `JOURNAL` / `JOURNAL_FILE_BYTES` / `JOURNAL_FILES` / `JOURNAL_TOTAL_BYTES` | on / `5242880` / `5` / `524288000` | The action journal (below): `JOURNAL=off` turns it off; a file (its snapshot counted in) is closed at this many bytes; this many files are kept per table; the cap on all journals on the server (500 MB) |
+| `DM_AWAY_MS` | `5000` | How long a table's DM must have no connection before the players are told the DM is away (see Connection quality) |
 | `SAVE_RETRY_MS` | `1000` | A table save that fails (a full disk, a permission problem) is tried again up to five more times, `SAVE_RETRY_MS`, twice that, four times that... apart (1, 2, 4, 8 and 16 s). The failure is logged once when it happens (`Could not save table ...`) and once more if the tries run out; the table stays unsaved-but-in-memory and is saved by its next change or at shutdown. The timers never keep a stopping server alive |
 | `IDLE_EVICT_MINUTES` | `30` | A table with nobody connected for this long is saved and dropped from memory; the next join or resume loads it from its save. `0`: never |
 | `ARCHIVE_DAYS` | `90` | A table untouched for this long moves, with its journals and files, to `DATA_DIR/archive/<code>/`; joining its code brings it back. `0`: never |
@@ -479,6 +480,13 @@ undo history or the record, make no save, and are not actions.
 Who is sent what: a player's report goes to the DM and back to that player; the DM's goes to every player let in and back to the
 DM. A player is never sent another player's, and someone waiting to be let in sends and is sent nothing. A connection that is
 let in is sent what the other side last reported (the DM: each player's; a player: the DM's). Reports are kept in memory only.
+
+**The DM is away.** When the last connection of a table's DM closes, the server waits `DM_AWAY_MS` (5000; a reload or a phone that
+locks for a moment says nothing) and then sends each player let in `{t:"link", from, state:"away"}`: the DM's screen plays the
+monsters, so their turns stand. A player let in meanwhile is sent it too, and when the DM has a connection again those told are sent
+`{t:"link", from, state:"good"}`. `from` is the DM's id, or `"dm"` on a server that has not seen this table's DM since it started
+(there it counts from the first player let in). A DM with a second connection open is not away. The state is the server's own: a
+client cannot send it, and it carries nothing of the game.
 
 Limits: a `ping` and a `link` each take a token from the connection's message bucket like any message, so a flood of pings is
 refused and closes the connection exactly as any other flood does (a free message type would be a free way to keep a connection

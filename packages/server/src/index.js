@@ -307,6 +307,34 @@ function relayLink(peer, msg) {
   const text = JSON.stringify(peer.report);
   for (const p of linkTo(peer)) p.send(text);
 }
+// A table whose DM has no connection (#2418): the DM's screen plays the monsters, so the players are told, as a `link` with state "away", that
+// the turn waits. Only after AWAY_MS (a reload or a phone that locks for a moment says nothing), and once more to anyone let in meanwhile; when
+// the DM is back they are sent a `link` "good". Relayed state only: no game state, save or journal.
+const AWAY_MS = /^\d+$/.test(process.env.DM_AWAY_MS ?? "") ? Number(process.env.DM_AWAY_MS) : 5000;
+const dmAway = new Map();                   // table code -> { from: the DM's id or "dm" (none seen since this server started), timer, told }
+const dmHere = (code) => [...(peers.get(code) ?? [])].some((p) => p.role === "dm");
+const waiting = (code) => [...(peers.get(code) ?? [])].filter((p) => p.approved && p.role !== "dm");
+const linkText = (from, state) => JSON.stringify({ t: "link", from, state });
+function dmLeft(code, from = "dm") {
+  if (dmHere(code) || dmAway.has(code) || !waiting(code).length) return;
+  const away = { from, told: false };
+  dmAway.set(code, away);
+  away.timer = setTimeout(() => { away.told = true; for (const p of waiting(code)) p.send(linkText(away.from, "away")); }, AWAY_MS);
+  away.timer.unref();
+}
+function dmBack(code, from) {
+  const away = dmAway.get(code);
+  if (!away) return;
+  clearTimeout(away.timer); dmAway.delete(code);
+  if (away.told) for (const p of waiting(code)) p.send(linkText(from, "good"));
+}
+// A connection is no longer at table `code`: closed, or welcomed to another.
+function unseat(peer, code) {
+  const set = peers.get(code); set?.delete(peer);
+  if (set && !set.size) peers.delete(code);
+  if (peer.role === "dm") dmLeft(code, peer.userId);
+  else if (dmAway.has(code) && !waiting(code).length) { clearTimeout(dmAway.get(code).timer); dmAway.delete(code); }       // nobody left to tell
+}
 // A connection that has just been let in is told what the other side last reported (the DM: each player's; a player: the DM's).
 function catchUp(peer) {
   const last = new Map();
@@ -452,11 +480,17 @@ server.on("upgrade", (req, socket) => {
       if (msg.t === "welcome") ws.maxPayload = msg.role === "dm" ? DM_FRAME_MAX : Math.max(FRAME_MAX, wide);
       ws.send(JSON.stringify(msg));
       if (msg.t === "welcome") {
-        if (peer.code && peer.code !== msg.code) peers.get(peer.code)?.delete(peer);
+        if (peer.code && peer.code !== msg.code) unseat(peer, peer.code);
         Object.assign(peer, { code: msg.code, role: msg.role, userId: msg.userId, approved: !!msg.approved });
         if (!peers.has(msg.code)) peers.set(msg.code, new Set());
         peers.get(msg.code).add(peer);
         if (peer.approved) catchUp(peer);
+        if (peer.role === "dm") dmBack(peer.code, peer.userId);
+        else if (peer.approved && !dmHere(peer.code)) {
+          const away = dmAway.get(peer.code);
+          if (!away) dmLeft(peer.code);
+          else if (away.told) peer.send(JSON.stringify({ t: "link", from: away.from, state: "away" }));
+        }
       }
     },
   });
@@ -496,7 +530,7 @@ server.on("upgrade", (req, socket) => {
       try { ws.send(JSON.stringify({ t: "error", error: "The server could not handle that message." })); } catch { /* the socket is gone */ }
     }
   };
-  ws.onclose = () => { release(); if (peer.code) { const set = peers.get(peer.code); set?.delete(peer); if (set && !set.size) peers.delete(peer.code); } if (seat) { sit(seat, -1); seat = null; } session.disconnect(); };
+  ws.onclose = () => { release(); if (peer.code) unseat(peer, peer.code); if (seat) { sit(seat, -1); seat = null; } session.disconnect(); };
 });
 
 server.listen(PORT, () => console.log(`Hextable table server at http://localhost:${server.address().port} (${tables.savedSize()} saved tables, ${identity.keyId ? `server key ${identity.keyId}` : "no server key"})`));

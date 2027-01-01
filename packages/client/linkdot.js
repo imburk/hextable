@@ -20,8 +20,8 @@ export const rowDotHTML = (state, who, text) => dotHTML(state, { who, text }) + 
 
 // The connection as a line of words (docs/specs/menu.md, Decision 5): the shape, the word and the sentence at the foot of the menu, and nothing pops up. While the link is good that line is all there is;
 // when it is shaky or lost the menu button carries the shape and its word too (`mark`), and the offline bar says the rest. Pure: `lineHTML(link, dm)` is the line, `markHTML(link)` the mark ('' while good).
-// `link` is { state, text }; `dm` the DM's state as a player is told it, or ''.
-export const lineHTML = (link, dm = '') => `${dotHTML(link.state)}<b>Connection: ${WORDS[link.state] ?? 'Lost'}</b><span>${esc(link.text ?? '')}</span>${dm ? `<span class="ld-dm">The DM's connection: ${esc(dm)}</span>` : ''}`;
+// `link` is { state, text }; `dm` the DM's state as a player is told it (or 'away', #2418: the server says the DM has no connection), or ''.
+export const lineHTML = (link, dm = '') => `${dotHTML(link.state)}<b>Connection: ${WORDS[link.state] ?? 'Lost'}</b><span>${esc(link.text ?? '')}</span>${dm ? `<span class="ld-dm">${dm === 'away' ? 'The DM is away' : `The DM's connection: ${esc(dm)}`}</span>` : ''}`;
 export const markHTML = (link) => (link.state === 'good' ? '' : `${dotHTML(link.state)}<span class="ld-word">${WORDS[link.state] ?? 'Lost'}</span>`);
 // ctx: { transport(): the current transport or null, solo or online; line: the element at the foot of the menu; mark: the element on the menu button }. Returns { render() }: call it whenever the link changes.
 // (The name is the dot's, which this replaced: the button beside the die and its note are gone.)

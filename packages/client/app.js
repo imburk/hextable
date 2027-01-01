@@ -56,7 +56,7 @@ import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction, LAMP_FT } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
 import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords, walkedFoe, asideWatch, opensTurns } from './tracker.js';
-import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
+import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn, dmAwayWords } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
 import { menuPlan, pickPlan, heroState, livingHeroOf } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
@@ -440,7 +440,7 @@ setInterval(runTip, 1000);      // a long beat between two updates is still coun
 const syncPlaying = () => { runTip(); const on = TL.pace === 'wait' && TL.busy(), offered = skipShown(); $('pace-wait').hidden = !offered; document.body.classList.toggle('playing', on); WAIT.playing(offered, hurrying(hurry)); };
 $('pace-wait').onclick = () => skipRun();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
-const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), sheet: () => openTurnSheet({ cancel: true }), mine: (e) => !T?.readOnly && mine(e), back: (id) => act({ type: 'stepBack', actor: id }), note: $('hp-note'), said: () => noteSaid(), prefs });
+const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), sheet: () => openTurnSheet({ cancel: true }), mine: (e) => !T?.readOnly && mine(e), back: (id) => act({ type: 'stepBack', actor: id }), note: $('hp-note'), said: () => noteSaid(), dmAway: () => !isDM() && !!T?.dmAway, prefs });
 
 let LLS = LL.create(), llShown = '', llTimer = 0, llEntry = null;      // the last-thing line's record (lastline.js; wired below, by the log)
 const isDM = () => T?.you?.role === 'dm';
@@ -2116,7 +2116,7 @@ function showTurn() {
   document.body.classList.toggle('menu-on', !!S && !!T);
   const c = on ? planNow().chip : null;
   chip.hidden = !c;
-  orderSaid(on ? rawTurnLine()?.text ?? '' : '');
+  orderSaid(on ? (!isDM() && T.dmAway && dmAwayWords(S)) || (rawTurnLine()?.text ?? '') : '');       // #2418
   if (!c) turnChipSig = '';
   else if (c.text !== turnChipSig || chip.classList.contains('mine') !== c.mine) {
     turnChipSig = c.text; chip.dataset.text = c.text; chip.classList.toggle('mine', c.mine);
@@ -4886,7 +4886,7 @@ function start(transport, map = null) {
     if (S) refresh();
   };
   T.on.link = () => { DOT.render(); if (S) { showOffline(); D.paint(); } POP.ui(); };
-  T.on.links = () => { if (S) { tracker.render(); DOT.render(); } POP.ui(); };
+  T.on.links = () => { if (S) { tracker.render(); DOT.render(); WAIT.refresh(); showTurn(); } POP.ui(); };
   DOT.render();
   T.on.undoable = () => { if (S) { showUndo(); syncCards(); } };
   T.on.history = (msg) => {
