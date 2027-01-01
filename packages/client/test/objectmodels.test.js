@@ -255,7 +255,7 @@ test('on a phone the nearest are served first, and one already drawn gives way o
 
 const THING = (def, state, more = {}) => ({ id: 'm', grid: 'hex', levels: [{ id: 'g', name: 'G', z: 0, tiles: { '0,0': { t: 'stone' }, '1,0': { t: 'stone' } } }], walls: [], regions: [],
   objects: [{ id: 'o1', def, level: 'g', at: { q: 0, r: 0 }, state, ...more }] });
-const LOOK = () => ({ r: 0.8, top: 2, front: 0.4, turn: 0, flame: false });
+const LOOK = () => ({ r: 0.8, top: 2, flame: false });
 
 test('buildWalls hands a thing in a hex over in place of its ring and post, with a stand-in of its size to name it by', () => {
   for (const [def, state] of [['crate', 'standing'], ['statue', 'standing'], ['chest', 'closed'], ['lever', 'up'], ['winch', 'slack'], ['brazier', 'out']]) {
@@ -270,13 +270,10 @@ test('buildWalls hands a thing in a hex over in place of its ring and post, with
   assert.equal(walls(THING('crate', 'standing'), { models: () => null }).modelled.length, 0);
 });
 
-test('the outline ring and an open chest\'s gold are drawn beside the model', () => {
+test('the outline ring is drawn beside the model, and no heap of gold over a chest\'s', () => {
   const ringed = walls(THING('crate', 'standing', { outlined: { colour: 'violet' } }), { models: LOOK });
   assert.ok(ringed.b.count > 0 && ringed.modelled.length === 1);
-  const open = walls(THING('chest', 'open'), { models: LOOK });
-  assert.ok(open.b.count > 0, 'gold');
-  const zs = []; for (let i = 0; i < open.b.count; i++) zs.push(open.b.d[i * 10 + 2]);
-  assert.ok(Math.min(...zs) > 0.3, 'all of it in front of the chest, none inside');
+  for (const state of ['open', 'broken']) assert.equal(walls(THING('chest', state), { models: LOOK }).b.count, 0, `${state}: the model shows it`);
 });
 
 test('no model for a thing on a level lifted away, in an unexplored part, or not yet found', () => {

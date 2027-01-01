@@ -1051,7 +1051,8 @@ export function risePieces(p, q, riseAt) {
 }
 // `models(o)` says a thing is drawn with a table's model (objectmodels.js `info`): no slab is drawn for a door, no ring and post for a thing in a hex. Its place goes in
 // `modelled`, and what would have been drawn, or a stand-in of the model's size, goes in `ghost`, which is never drawn: the pointer names the thing by it. A door cut down
-// before the camera is its model cut off at the lowered height (#2416), and a thing the party has not found is never asked for. The outline ring and a chest's gold are drawn beside the model.
+// before the camera is its model cut off at the lowered height (#2416), and a thing the party has not found is never asked for. The outline ring is drawn beside the model; a chest's gold
+// is not (#2416): its model has its own open and broken shapes.
 export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors, mist = null, rise = null, models = null }) {
   const G = gridOf(map), b = new Builder(G), doorInfo = new Map(), modelled = [], ghost = new Builder(G);
   const cutting = cutIn !== null, high = (id) => cutting && floorData.some((f) => f.id === id), cut = cutIn ?? new Set();
@@ -1145,7 +1146,6 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
         b.flatHex(w.x, w.z, y + 0.014, r, r + 0.14, [...oc, 0.95]); b.flatHex(w.x, w.z, y + 0.012, r + 0.14, r + 0.4, [...oc, 0.3]);
       }
       if (look) {
-        if (showsGold(o)) { const a = look.turn ?? 0, d = (look.front ?? 0.4) + 0.3; goldAt(b, w.x + Math.sin(a) * d, w.z + Math.cos(a) * d, y); }       // in front of it, not inside it
         const R = look.r ?? 0.5, H = look.top ?? 1.2;
         modelled.push({ id: o.id, at: [w.x, y - 0.02, w.z], lit: !!objectDef(o)?.states[o.state]?.light });
         ghost.mark({ k: 'object', id: o.id });

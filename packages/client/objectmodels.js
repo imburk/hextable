@@ -105,13 +105,13 @@ export class ObjectModels {
   }
   has(id) { return this.chosen.has(id); }
   // What buildWalls is told of a thing drawn with a model, or null (today's drawing). A door: true. A thing in a hex, in drawing units: `r` its half width, `top` its
-  // height, `front` how far it reaches along its front, `turn` in radians, `flame` whether it has a flame of its own.
+  // height, `flame` whether it has a flame of its own.
   info(id, door = false) {
     const ref = this.chosen.get(id), held = ref && this.held.get(ref);
     if (!held || (door && !(held.wide > 0.05))) return null;
     if (door) return true;
-    const { scale, turn } = this.looks.get(id), k = METRE * scale, b = held.box;
-    return { r: (k * (b.x1 - b.x0 + b.z1 - b.z0)) / 4, top: k * b.y1, front: k * b.z1, turn: (turn * Math.PI) / 180, flame: held.flame };
+    const k = METRE * this.looks.get(id).scale, b = held.box;
+    return { r: (k * (b.x1 - b.x0 + b.z1 - b.z0)) / 4, top: k * b.y1, flame: held.flame };
   }
   // `wanted` is [[object id, ref, { scale, turn, dist }]] from this viewer's sheet; `models` the table's `Models`. The nearest (`dist`) are served first. A file is asked for
   // here (on a phone one at a time, so no more than one past its share is ever held), one past the share is dropped again, and while a thing's new file has not come it
