@@ -2445,3 +2445,4 @@ Revivify, Raise Dead, Resurrection and True Resurrection are aimed at the dead (
 ## Shops are a row of DM tools (#2402; play test of 31 Dec)
 
 - DM tools has a row "Shops and loot" under "Atlas and travel". It opens the "Scenes and handouts" screen with its Shops part at the top. The screen, its name and its sections are as they were.
+- **A tap on a closed door beside the hero offers it (#2402, 4).** A player can be sent a door before the floor on the side it is written on. `objectuse.js` `standOf` then takes the other cell the door flanks, so the card and the far rows offer what the sheet does; before, the tap did nothing or said the door was worked from elsewhere.

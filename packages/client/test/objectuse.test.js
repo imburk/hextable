@@ -221,3 +221,18 @@ test('a tap on a stair step the hero can walk to is the step\'s; a finger on the
   assert.equal(onStair(s, { ...step, z: level.z }), false);
   assert.deepEqual(ids(onStep, walk, { ...step, z: level.z }), ['door'], 'flat floor beside a door is as it was');
 });
+
+test('#2402: a closed door written on the side of it nobody was sent still offers Open to the hero beside it, and a tap on it means it', () => {
+  const { s, e } = world([]), level = s.map.levels[0], G = gridOf(s.map);
+  const far = { q: e.pos.q + 2, r: e.pos.r }, near = { q: e.pos.q + 1, r: e.pos.r };
+  const edge = G.edgeOf(far, near);
+  s.map.objects = [{ id: 'd', def: 'door-wooden', level: level.id, at: far, edge, state: 'closed' }];
+  e.pos = { ...near, z: e.pos.z };
+  level.tiles[`${near.q},${near.r}`] = { t: 'grass', h: 0 };
+  delete level.tiles[`${far.q},${far.r}`];       // as a player is sent it: the door, not the floor behind it
+  assert.ok(usesFor(s, e).some((u) => u.object === 'd' && u.verb === 'open'), 'the sheet offers it');
+  assert.deepEqual(objectUses(s, e, 'd').filter((u) => u.verb === 'open').map((u) => u.here), [true], 'and so does the tap');
+  const screen = () => ({ x: 100, y: 100 });
+  assert.deepEqual(objectsTapped(s, e, { hex: near, at: [100, 100], screen }).map((o) => o.id), ['d']);
+  assert.deepEqual([standOf(s, s.map.objects[0]).q, standOf(s, s.map.objects[0]).r], [near.q, near.r], 'the card stands on the side that was sent');
+});
