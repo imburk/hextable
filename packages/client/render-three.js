@@ -8,7 +8,7 @@
 // are drawn when it is off. The governor gives them up before it gives up any pixel ratio.
 import * as THREE from './vendor/three/three.module.js';
 import { HEX, gridOf, col as cellCol } from './shared/grid.js';
-import { footprint, ground, surfaces, under, waterAt } from './shared/space.js';
+import { STEP_FREE, deckCells, footprint, ground, surfaces, under, waterAt } from './shared/space.js';
 import { breathView } from './breath.js';
 import { keepNames, shiftIn, tierOf, labelMarks, leaderIds, leadWords, floatY, TIER, onSpot } from './labels.js';
 import { symbol, MARK_SYMBOLS } from './symbols.js';       // #2022: the marks of a module's places       // #1945: labelMarks, leaderIds: the lead mark
@@ -597,6 +597,7 @@ export class ThreeRenderer {
       if (ev.type === 'damage' && hurt && ev.amount > 0) { hurt.flash = FLASH; if (!snap) hurt.pup?.once('hit'); }
       const land = ev.type === 'attack' ? opt.land?.get(ev) ?? 0 : 0;       // #2245: the timeline's hit time for this attack, 0 for one that plays as it always did
       if ((ev.type === 'attack' || ev.type === 'cast') && !snap) this.#strike(ev, state, now, events, land > 0);
+      if (ev.type === 'act' && !snap) this.#act(ev, state);
       if (ev.type === 'attack' && hurt && ev.hit && ev.crit) { if (land > 0) hurt.critAt = now + land; else { hurt.shake = SHAKE; hurt.flash = FLASH; } }
     }
     for (const e of Object.values(state.entities)) {
@@ -691,6 +692,7 @@ export class ThreeRenderer {
   // is not drawn at all here (not yet found, on a level lifted away, in a part not explored) asks for none. When what is drawn changes, the walls are built again: true.
   #planObjects() {
     const sheet = this.modelMode !== 'off' && this.tbl ? this.#sheet() : null, map = this.state.map, wanted = [];
+    this.decks = [];       // #2423: the vehicles whose model says how high its deck is (`#aboard`)
     if (sheet?.objects) for (const o of map.objects) {
       const m = Object.hasOwn(sheet.objects, o.id) ? sheet.models[sheet.objects[o.id]] : null;
       if (!m || !Object.hasOwn(this.tbl.pack.models, m.ref) || objectDef(o)?.states[o.state]?.hidden || (map.levels.find((l) => l.id === o.level)?.z ?? 0) > this.ceiling) continue;
@@ -698,6 +700,8 @@ export class ThreeRenderer {
       if (!seg && this.grey?.(o.level, cellCol(o.at))) continue;
       const w = seg ? { x: ((seg[0][0] + seg[1][0]) / 2) * UNIT, z: ((seg[0][1] + seg[1][1]) / 2) * UNIT } : this.G.toWorld(o.at);
       wanted.push([o.id, m.ref, { scale: m.scale, turn: (m.turn ?? 0) + (o.turn ?? 0), dist: Math.hypot(w.x - this.cam.x, w.z - this.cam.z) }]);
+      const def = m.deck ? objectDef(o) : null;
+      if (def?.carries) this.decks.push({ id: o.id, lift: m.deck * UNIT, z: (map.levels.find((l) => l.id === o.level)?.z ?? 0) + (map.levels.find((l) => l.id === o.level)?.tiles[cellCol(o.at)]?.h ?? 0), cells: new Set(deckCells(map, o, def.deck).map(cellCol)) });
     }
     if (!wanted.length && !this.things) return false;
     this.things ??= new ObjectModels(THREE, this.u, this.scene, { budget: objectBudget(this.phone) });
@@ -948,6 +952,19 @@ export class ThreeRenderer {
     if (len > 0 && timing?.flies && t && t !== who && !t.above) this.shots.push({ who, t, pup: p, shot: p.shot, at: now + timing.release, dur: Math.max(0.05, timing.flight), kind: timing.flies, ev, thing: null, t0: null });
     if (len > 0 && ev.type === 'attack' && !far && d > 0.01 && !(move?.clip && ev.use === 'thrown')) who.lunge = { x: dx / d, z: dz / d, t0: now, dur: len };
   }
+  // A named action that is no attack roll (a breath, a save): a figure whose model has a line of `actions` for it turns to where it goes and plays it. Every other figure, and a shape, does
+  // as before: nothing. The `attack` event of an action with an attack roll is `#strike`'s.
+  #act(ev, state) {
+    const who = this.actors.get(ev.actor), p = who?.pup, move = p && this.#move(p, ev, false);
+    if (!move) return;
+    // An area is faced by its middle (a cone, a line); one round the maker itself turns nobody. Else the first creature it is at.
+    const at = ev.hexes?.length ? ev.hexes.map((h) => this.G.toWorld(h)) : [this.actors.get(ev.targets?.[0])].filter((t) => t && t !== who);
+    if (at.length && !who.way.length) {
+      const dx = at.reduce((n, w) => n + w.x, 0) / at.length - who.x, dz = at.reduce((n, w) => n + w.z, 0) / at.length - who.z;
+      if (Math.hypot(dx, dz) > 0.5) who.face = Math.atan2(dx, dz);
+    }
+    if (move.clip) p.strike(move.clip); else p.once(move.beat);
+  }
   // What an attack plays on a figure (rules modelpack.js `strikeOf`), or null before the rules' pack module is there.
   #move(p, ev, far) { return packRules?.strikeOf(p.def, ev, { phone: this.phone, far, has: (c) => p.hasClip(c) }) ?? null; }
   // The hit and release times of the clip that move is (#2245; models.js `attackTiming`), or null where the pack says none.
@@ -956,13 +973,13 @@ export class ThreeRenderer {
     const name = move.clip ?? clipFor(p.def.clips, move.beat)?.name, clip = name === undefined ? null : p.entry.clips.get(name);
     if (!clip || !Object.hasOwn(p.def.times, name)) return null;
     const speed = p.def.speeds?.[move.clip ? 'attack' : move.beat] ?? 1;
-    return attackTiming(p.def.times[name], { speed, len: clip.duration / speed, flies: packRules.fliesOf(ev, far), cells });
+    return attackTiming(p.def.times[name], { speed, len: clip.duration / speed, flies: ev.type === 'act' ? null : packRules.fliesOf(ev, far), cells });
   }
-  // For the timeline (`timesOf`): when an attack's blow lands on the figure that is drawn now, or null (a pawn, no times, a creature not on screen).
+  // For the timeline (`timesOf`): when an attack's or a named action's blow lands on the figure that is drawn now, or null (a pawn, no times, a creature not on screen).
   attackTimes(ev, state) {
     const p = this.actors.get(ev.actor)?.pup, me = state?.entities?.[ev.actor], te = state?.entities?.[ev.target];
-    if (!p || !me?.pos || !te?.pos) return null;
-    const cells = this.G.dist(me.pos, te.pos), far = cells > 1, move = this.#move(p, ev, far);
+    if (!p || !me?.pos || (ev.type === 'attack' && !te?.pos)) return null;
+    const cells = te?.pos ? this.G.dist(me.pos, te.pos) : 0, far = cells > 1, move = this.#move(p, ev, far);
     return move ? this.#timing(p, ev, move, far, cells) : null;
   }
   // The things on their way: each waits for its release, leaves the right hand, and is gone when it arrives. A thrown weapon is the one that was held, when a
@@ -1976,6 +1993,16 @@ export class ThreeRenderer {
       else if (letGo(a.swing, this.now)) { this.#hands(a, e); this.dirty = true; }       // #2287: a drawn bow or sling is its plain shape again
     }
   }
+  // How much higher a creature is drawn for the deck it stands on (#2423; model packs `deck`), in drawing units: only on a vehicle drawn with its model, so a marker lifts nobody. Who is
+  // aboard is the rules' answer (engine/world.js `aboard`: the whole body on the deck's cells, at its height); while it walks, the cell it is drawn over.
+  #aboard(a, e) {
+    if (!e?.pos || e.melded || e.bond?.thing) return 0;
+    for (const d of this.decks ?? []) {
+      if (!this.things?.has(d.id) || Math.abs((e.pos.z ?? 0) - d.z) > STEP_FREE) continue;
+      if (a.way.length ? d.cells.has(cellCol(this.G.fromWorld(a.x, a.z))) : footprint(e, e.pos, this.G).every((h) => d.cells.has(cellCol(h)))) return d.lift;
+    }
+    return 0;
+  }
   // A rider is drawn on its mount (docs/specs/companions.md, C10): where the mount is drawn, so the pair moves as one with no frame between,
   // and its pawn raised by the height of the mount's (`lift`, a drawing offset like `hop`; it eases, so mounting, a reveal and getting down are not jumps).
   // Only what the view sends is used: a rider shows `riding` only where the mount is sent too, and a mount shows `rider` likewise.
@@ -1987,11 +2014,12 @@ export class ThreeRenderer {
       if (a.boarding && !a.way.length) a.boarding = false;
       let want = 0;
       if (ma && ma !== a) {
-        want = (ma.fig?.seat ?? pawnHeight(this.theme, m, this.G)) * Math.cos(Math.min(1.45, ma.tiltNow ?? 0));       // #2116: on a mount drawn as its shape, the shape's back
+        want = this.#aboard(ma, m) + (ma.fig?.seat ?? pawnHeight(this.theme, m, this.G)) * Math.cos(Math.min(1.45, ma.tiltNow ?? 0));       // #2116: on a mount drawn as its shape, the shape's back
         if (!a.boarding) { a.x = ma.x; a.y = ma.y; a.z = ma.z; a.way.length = 0; a.fall = null; a.land = null; a.yaw = ma.yaw; a.face = ma.face; a.hop = ma.hop; a.walk = ma.walk; }
         ma.carry = true;
       }
       a.rides = !!ma && ma !== a;
+      if (!a.rides) want = this.#aboard(a, e);
       a.lift = a.lift === undefined ? want : a.lift + (want - a.lift) * Math.min(1, dt * 12);
       if (Math.abs(a.lift - want) < 0.004) a.lift = want;
     }

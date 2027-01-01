@@ -340,3 +340,49 @@ test("control: with the per-view filter out, the hidden creature's moves file is
   assert.notDeepEqual(res.diffs, []);
   assert.notDeepEqual(got.hidden, got.plain);
 });
+
+// ---- several models for one monster, and moves for named actions (#2423) ----
+const LISTS = makePack({ models: { "wolf-a": { bytes: KNIGHT }, "wolf-b": { bytes: BARBARIAN }, "wolf-c": { bytes: MAGE } } });
+LISTS.manifest.byId = { wolf: ["wolf-a", "wolf-b", "wolf-c"] };
+Object.assign(LISTS.manifest.models["wolf-a"], { actions: { bite: "Bite", "void-howl": "Howl" } });
+Object.assign(LISTS.manifest.models["wolf-b"], { actions: { bite: "Bite" } });
+Object.assign(LISTS.manifest.models["wolf-c"], { actions: { bite: "Bite" } });
+
+async function twinLists({ leak = false } = {}) {
+  const tablesOf = new Map(), as = (m) => (leak ? { ...m, role: "dm" } : m);
+  const res = twinRun({
+    players: ["Pat", "Sam"],
+    tables: () => ({ modelHooks: { ...modelHooks(() => null, { manifest: () => LISTS.manifest }), sheet: (t, m, view) => { const tb = tablesOf.get(t.code); return tb ? sheetFor(tb, t, as(m), LISTS.manifest, leak ? null : view) : null; } } }),
+    setup(w) { tablesOf.set(w.code, w.tables); field(w); w.putIn(); },
+    steps: [{ by: "Pat", send: { t: "sync" } }, { by: "Pat", act: { type: "check", actor: "cleric", skill: "athletics" } }],
+  }, {
+    plain() {},
+    // Two more wolves the party does not know of, one of which takes another model of the list than the wolf they see.
+    hide(w) {
+      for (const [id, pos] of [["lurk1", NEAR], ["lurk2", { q: 5, r: 2 }]]) {
+        soldier(w, id, "Lurker", ["trident"], pos, { hidden: true, tpl: "wolf" });
+        assert.ok(unknown(w.state, w.state.entities[id]), "the party does not know of it");
+      }
+    },
+  });
+  const got = {};
+  for (const [name, w] of [["plain", res.plain.w], ["hidden", res.hidden.w]]) {
+    got[name] = {};
+    for (const who of ["Pat", "Sam"]) got[name][who] = sheetFor(w.tables, w.t, as({ role: "player", id: w.ids[who] }), LISTS.manifest);
+  }
+  return { res, got };
+}
+test("a hidden creature that takes a model of a list changes nothing any player is sent, and no frame says what the list holds", async () => {
+  const { res, got } = await twinLists();
+  assert.deepEqual(res.diffs, []);
+  assert.deepEqual(got.hidden, got.plain);
+  const frame = res.hidden.w.raw.Pat.filter((m) => m.t === "models").at(-1);
+  assert.equal(frame.models.length, 1, "the case happened: one wolf seen, one model of the three told");
+  assert.equal(frame.models[0].actions.bite, "Bite");
+  assert.ok(!JSON.stringify(frame).includes("void"), "a line for an action that is no rule's and no party creature's is not told");
+});
+test("control: with the per-view filter out, the hidden wolves' models are told", async () => {
+  const { res, got } = await twinLists({ leak: true });
+  assert.notDeepEqual(res.diffs, []);
+  assert.notDeepEqual(got.hidden, got.plain);
+});

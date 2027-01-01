@@ -327,3 +327,15 @@ test('a walk and a longer attack that would together be caught up play as withou
   r.run(4);
   assert.deepEqual(r.beats.map((b) => b[2]), [0, 0, 0]);
 });
+
+test('a named action with no area has a beat only where the figure has a time for it; an area keeps its own and what follows waits for the blow (#2423)', () => {
+  const state = { entities: { d: { pos: { q: 0, r: 0 } }, t: { pos: { q: 1, r: 0 } } } };
+  const save = [{ type: 'act', actor: 'd', name: 'Constrict', hexes: null, targets: ['t'] }, { type: 'save', id: 't', success: false }, { type: 'damage', target: 't', amount: 3 }];
+  const bare = planBeats(save, state);
+  assert.deepEqual(planBeats(save, state, undefined, () => null), bare, 'no times: as without a pack');
+  const timed = planBeats(save, state, undefined, () => ({ land: 0.6, len: 1.2 }));
+  assert.deepEqual(timed.items.map((i) => i.at), [0, 0.6, 0.6]);
+  assert.equal(timed.items[0].land, 0.6);
+  const breath = [{ ...save[0], name: 'Poison Breath', hexes: [{ q: 1, r: 0 }] }, save[2]];
+  assert.deepEqual(planBeats(breath, state, undefined, () => ({ land: 0.4, len: 1.2 })).items.map((i) => i.at), [0, 0.4]);
+});
