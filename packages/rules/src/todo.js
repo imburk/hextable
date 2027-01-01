@@ -10,6 +10,7 @@
 //   { n, t, kind: 'manual', actor, name, text, ids, count?, partial?, at? }
 //       one `manual` event: who (`actor`, or null), what it is called (a spell, a feature), the words the engine gave the
 //       DM, and the creatures its words name (`ids`). The same note made again while its card is open adds to `count`.
+//       The opened-chest note (#2439) also has `give`, the hero who opened it (the card's Give item); `chests` on the tray remembers each chest and hero told.
 //   { n, t, kind: 'run', actor, name, runs: [{ name, text }], why: 'added' | 'turn' }
 //       a creature with abilities the engine does not run (Spellcasting, and the manual options of a legendary block): the DM runs
 //       them. One open card for a creature; a new turn makes it new.
@@ -82,6 +83,14 @@ export function namedIn(s, text, actor) {
 // #2254: a note about a place (the water's) carries it, `{ map, level, q, r, hexes }`: the card's Show on the map (client/todo.js).
 const placeOf = (ev) => (ev.at && typeof ev.at === 'object' ? { at: structuredClone(ev.at) } : {});
 
+const CHEST_WORDS = ': give what is inside.';
+// The chest of that name nearest to its opener (the note carries no object id).
+function chestBy(s, id, name) {
+  const at = s.entities[id].pos;
+  const far = (o) => (at && o.at ? Math.max(Math.abs(o.at.q - at.q), Math.abs(o.at.r - at.r), Math.abs(o.at.q + o.at.r - at.q - at.r)) : Infinity);
+  return (s.map?.objects ?? []).filter((o) => o.def === 'chest' && (o.name ?? CONTENT.objects.chest.name) === name).sort((a, b) => far(a) - far(b))[0] ?? null;
+}
+
 // A `manual` event, told by `record` (engine.js) as it is written to the record.
 // `standing` (casting.js) is a spell's own description, said on every cast of an assist or manual spell. Of a manual spell it is the
 // only word, so it makes a card, and its caster waits. Of an assist spell it is what the engine did not do (Haste's lethargy, Hold
@@ -96,6 +105,14 @@ export function noteManual(s, ev) {
   // A newer check's card takes the place of an older one's (#2360): that one was passed by.
   if (actor === null && name === JOURNEY_CHECK) t.cards = t.cards.filter((c) => !(c.kind === 'manual' && c.actor === null && c.name === name && c.text !== text));
   const waits = ev.waits === true || ev.partial !== true || ev.standing === 'manual';
+  // #2439: the opened-chest note (engine/features.js, known by its words) offers Give item to its opener, and is made once for a chest and a hero: `t.chests` remembers.
+  const opener = actor !== null && text.endsWith(CHEST_WORDS) ? actor : null;
+  const chest = opener === null ? null : chestBy(s, opener, name);
+  if (chest) {
+    const key = `${s.map.id}|${chest.id}|${opener}`;
+    if (t.chests?.[key]) return;
+    t.chests = { ...t.chests, [key]: 1 };
+  }
   const caught = (ev.caught ?? []).filter((id) => Object.hasOwn(s.entities, id));       // #2355: who the spell caught
   const i = t.cards.findIndex((c) => c.kind === 'manual' && c.actor === actor && c.name === name && c.text === text);
   if (i >= 0) {                                      // made again: it counts, and comes up as new (a new number, the clock now), so the DM sees it
@@ -104,7 +121,7 @@ export function noteManual(s, ev) {
     return;
   }
   const n = ++t.n;
-  t.cards.push({ n, up: n, t: Number.isFinite(s.clock) ? s.clock : 0, kind: 'manual', actor, name, text, ids: [...new Set([...namedIn(s, text, actor), ...caught])], ...(caught.length ? { caught } : {}), ...(ev.partial ? { partial: true } : {}), ...(waits ? { waits: true } : {}), ...placeOf(ev) });
+  t.cards.push({ n, up: n, t: Number.isFinite(s.clock) ? s.clock : 0, kind: 'manual', actor, name, text, ids: [...new Set([...namedIn(s, text, actor), ...caught])], ...(caught.length ? { caught } : {}), ...(ev.partial ? { partial: true } : {}), ...(waits ? { waits: true } : {}), ...(opener !== null ? { give: opener } : {}), ...placeOf(ev) });
   keep(t);
 }
 

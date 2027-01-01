@@ -533,6 +533,7 @@ export function createTracker(ctx) {
     const sent = hit.length === 0 ? true : hit.length === 1 ? setHp(who[0], sign, n)
       : ctx.act(sign < 0 ? { type: 'harm', who, amount: n } : { type: 'mend', who, amount: n, ...(hit.some((e) => e.dead) ? { revive: true } : {}) });
     if (sent) for (const e of rows) if (!no.has(e.id)) ticked.delete(e.id);      // a send the table refused to take (offline) keeps its ticks
+    if (sent && hit.length && amount() === n) q('tr-amt').value = '';      // #2439: a used number does not wait for the next tap (one typed since is kept)
     if (sent && no.size) ctx.toast([...no.values()].join(' '));
     render();
   }

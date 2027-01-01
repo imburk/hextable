@@ -28,6 +28,7 @@ import { viewEvents, classify, seenName } from './view.js';
 import { withPartyView } from './vision.js';
 import { learnShops } from './shopids.js';
 import { RESISTANCE } from './reactions.js';
+import { objectDef, theName } from './walls.js';
 
 export const UNDO_LIMIT = 30;
 // What players are told was taken back where the step's line cannot be quoted to them (KT50; the client words it, logview.js `undoWords`).
@@ -567,6 +568,16 @@ function describeStepOf(action, events, before, after) {
     return sh?.name ?? 'A shop';
   }
   function place(e) { return e?.name ?? 'a place'; }
+  // #2439: a use of an object says what was done, for the DM's own list alone; players' words stay `used something`. `byDM` (client/app.js): the DM's own tap is credited to no hero.
+  function used(a, who) {
+    const shown = `${who} ${ACTS.use}`;
+    const now = after.map?.objects?.find((x) => x.id === a.object), was = prior?.map?.objects?.find((x) => x.id === a.object), o = now ?? was;
+    const done = { open: 'opened', close: 'closed', unlock: 'unlocked', lock: 'locked' }[a.verb];
+    if (!o || !done) return shown;
+    const it = theName(o, o.name ?? objectDef(o).name), changed = !was || !now || was.state !== now.state;
+    const label = !changed ? `${a.byDM === true ? 'The DM' : who} tried to ${a.verb} ${it}` : a.byDM === true ? `${it[0].toUpperCase()}${it.slice(1)} was ${done}` : `${who} ${done} ${it}`;
+    return { label, shown };
+  }
 
   function phrase(name) {
   const a = action, who = name(a.actor);
@@ -579,7 +590,7 @@ function describeStepOf(action, events, before, after) {
     case 'wield': { const h = ev('hands'); label = h?.dropped !== undefined ? `${who} dropped a weapon` : h?.stowed !== undefined ? `${who} stowed a weapon` : h?.picked ? `${who} picked up a weapon` : `${who} drew a weapon`; break; }
     // An Unarmed Strike's Grapple and Shove options are named for what they are (docs/specs/grapple-shove.md).
     case 'attack': label = `${who} ${a.option === 'grapple' ? 'grappled' : a.option === 'shove' ? 'shoved' : 'attacked'} ${name(a.target)}`; break;
-    case 'use': label = a.shake !== undefined ? `${who} shook ${name(a.shake)} awake` : `${who} ${ACTS.use}`; break;      // `use` with `shake` (#1614); the creature shaken is named, so players are told only if they know of it
+    case 'use': label = a.shake !== undefined ? `${who} shook ${name(a.shake)} awake` : used(a, who); break;      // `use` with `shake` (#1614); the creature shaken is named, so players are told only if they know of it
     case 'hitWall': label = `${who} attacked a wall`; break;
     case 'letGo': label = `${who} let go of ${name(a.target)}`; break;
     case 'cast': {

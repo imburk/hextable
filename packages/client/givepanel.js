@@ -269,6 +269,8 @@ export function initGivePanel({ host, state, act, selected, toast }) {
   });
   redraw();
   return {
+    // #2439: the opened-chest card's Give item: the form is aimed at that hero.
+    aim(id) { f.to = HERO + id; says(); },
     // Called with every update: the form gives to whoever is selected, and keeps what the DM typed.
     sync() { const id = selected(), S = state(); f.who = id && S?.entities?.[id] ? id : null; says(); },
   };
