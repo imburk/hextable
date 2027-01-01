@@ -72,12 +72,29 @@ test('a ready map and the bound map both start a fight with the named foes, and 
   }
 });
 
-test('the pin\'s own battle map is gone into as it is', () => {
+test('the pin\'s own battle map: with nothing named it is gone into as it is', () => {
   const { s, ok } = game();
   ok({ type: 'jump', pin: 'p-tavern' });
-  const a = FH.fightAction(rows(s).bound[0].entry, { foes: [{ monster: 'wolf', count: 1 }], shown: 1 });
+  const a = FH.fightAction(rows(s).bound[0].entry, { close: true });
   assert.deepEqual(a, { type: 'enter', pin: 'p-tavern' });
-  ok(a); assert.equal(s.place, 'tavern');
+  ok(a); assert.equal(s.place, 'tavern'); assert.ok(!s.encounter);
+});
+
+// #2412: the chooser sends the pin's own map the foes named and those ticked, and the engine takes the action.
+test('the pin\'s own battle map: the foes named and those taken along go with the action, and the fight starts', () => {
+  const { s, ok } = game();
+  ok({ type: 'jump', pin: 'p-tavern' });
+  ok({ type: 'spawn', monster: 'goblin-warrior', at: { q: 0, r: 3 } });
+  const g = Object.values(s.entities).at(-1), entry = rows(s).bound[0].entry, list = [{ monster: 'wolf', count: 2 }];
+  assert.deepEqual(FH.fightAction(entry, { foes: list, shown: 1, take: [g.id], close: true }), { type: 'enter', pin: 'p-tavern', foes: list, take: [g.id], close: true });
+  assert.deepEqual(FH.fightAction(entry, { take: [g.id] }), { type: 'enter', pin: 'p-tavern', take: [g.id] });
+  assert.equal(FH.fightAction(entry, { foes: list, shown: 1, how: 'talk' }).start, false);
+  assert.equal(FH.fightAction(entry, { foes: list, shown: 1, how: 'hidden' }).hidden, true);
+  assert.equal(FH.fightAction(entry, { foes: [], take: [g.id] }).foes, undefined);
+  ok(FH.fightAction(entry, { foes: list, shown: 1, take: [g.id], close: true }));
+  assert.equal(s.place, 'tavern'); assert.ok(s.entities[g.id] && s.encounter); assert.equal(foes(s).length, 3);
+  const atlas = readFileSync(join(here, '../atlas.js'), 'utf8');
+  assert.match(atlas, /'they stay there afterwards'/); assert.ok(!atlas.includes('add the foes there yourself'));
 });
 
 test('let them talk and keep them hidden set the foes down with no fight; with no foes neither is said', () => {

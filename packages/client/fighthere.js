@@ -78,7 +78,6 @@ export const DRAWN_ROWS = [{ grid: 'hex', name: 'Blank hex map' }, { grid: 'squa
 // A map drawn now (`entry.kind` 'drawn', with its `map`) is not painted yet: nothing starts on it, and 'start' reads as 'talk'.
 // `take`: the ids of those there who come along (`takeable`). Nobody is taken to the deck they stand on.
 export function fightAction(entry, { journey = false, who = null, foes = null, row = null, shown = 0, how = 'start', close = false, take = [] } = {}) {
-  if (entry.kind === 'place') return { type: 'enter', pin: entry.pin, ...(who ? { who } : {}) };
   const map = entry.kind === 'stock' ? { stock: entry.stock } : entry.kind === 'map' ? { bound: entry.bound } : entry.kind === 'drawn' ? { map: entry.map } : {};
   // On a journey an empty list says "none", or the engine would set down what the check found.
   const list = foes !== null ? (foes.length || journey ? { foes } : {}) : row !== null ? { row } : {};
@@ -86,6 +85,8 @@ export function fightAction(entry, { journey = false, who = null, foes = null, r
   // 'hidden' hides the foes named: those taken along stay as they are.
   const first = !any ? {} : how === 'talk' || (entry.kind === 'drawn' && how !== 'hidden') ? { start: false } : how === 'hidden' ? (shown ? { hidden: true } : { start: false }) : {};
   const near = any && close ? { close: true } : {};
+  // The pin's own battle map is gone into with `enter`, which takes the same (#2412).
+  if (entry.kind === 'place') return { type: 'enter', pin: entry.pin, ...(who ? { who } : {}), ...(list.foes?.length ? list : {}), ...along, ...first, ...near };
   return journey ? { type: 'journeyFight', ...map, ...list, ...along, ...first, ...near } : { type: 'nodeAdd', node: { site: true }, ...map, ...(who ? { who } : {}), ...list, ...along, ...first, ...near };
 }
 

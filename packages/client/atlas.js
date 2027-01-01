@@ -263,7 +263,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const along = taken(choices).length, any = foes.length || along;
     const where = j ? 'On the way' : at.nodes[at.here].pins.find((p) => p.id === choices.pin)?.name ?? nodeName(at.here);
     const row = (r, main = false) => {
-      const note = [r.mark, r.entry.kind === 'place' && any ? 'add the foes there yourself' : ''].filter(Boolean).join(', ');
+      const note = [r.mark, r.entry.kind === 'place' && any ? 'they stay there afterwards' : ''].filter(Boolean).join(', ');
       const one = (label, more = {}) => btn('ground', label, { main, note, off, data: { key: r.key, ...more } });
       const st = r.entry.kind === 'place' ? stale(r.entry.node) : null;
       return !st ? one(r.name) : `<p class="note at-stale">${esc(r.name)} was left ${Math.floor(leftFor(S(), st) / 1440)} days ago. Is it as they left it?</p>${one(`${r.name}: as they left it`, { stale: 'keep' })}${resettable(r.entry.node) ? one(`${r.name}: put back as prepared`, { stale: 'reset' }) : ''}`;
