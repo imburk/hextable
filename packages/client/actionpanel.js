@@ -22,7 +22,7 @@ import { LIGHTS } from './shared/content/lights.js';
 import { carriesLight } from './shared/engine/dm.js';
 import { reactionsOf, canReact, WHEN } from './shared/reactions.js';
 import { conditionName, conditionDef, untrainedGear, walksOn, incapacitatedBy } from './shared/modifiers.js';
-import { shakeParts } from './shared/durations.js';
+import { shakeParts, partsEndWords } from './shared/durations.js';
 import { SPELLS, MONSTERS, CONTENT, rollLabel } from './shared/content/index.js';
 import { lightAt } from './shared/sight.js';
 import { under, apart, waterAt, landing, STEP_MAX } from './shared/space.js';
@@ -1313,17 +1313,32 @@ const effectsOn = (S, e) => (S.effects ?? []).filter((fx) => fx.source === e.id 
 const untilText = (S, fx) => (!fx.until ? '' : fx.until.clock !== undefined ? `until ${clockText(fx.until.clock)}` : S.encounter ? `${Math.max(0, fx.until.round - S.encounter.round)} rounds left` : '');
 const CONC = 'Ends if you take damage and fail a Constitution save (DC 10 or half the damage, at most 30), cast another spell that needs Concentration, or are incapacitated.';
 
-// The small card a pill opens: { title, lines, end }. `key`: `fx:<id>`, `cond:<id>` or `dying`. `end`: the effect `mine` may end.
-export function howItEnds(S, e, key, { mine = false, dm = false } = {}) {
+// Who the engine's `endEffect` lets end it (engine/casting.js): the DM (`dm`, of a creature they run), or the player who owns its caster (`userId`; without one, `mine` says they run `e` and `e` cast it),
+// never the pace of a journey, and not a stone one is melded into (that is `unmeld`).
+function mayEnd(S, e, fx, { mine, dm, userId }) {
+  const src = S.entities[fx.source];
+  if (dm) return mine && !!src;
+  if (fx.lasts === 'until the journey ends' || fx.parts.some((p) => p.meld && !p.ended)) return false;
+  return !!src && (userId !== null ? ownerOf(S, src) === userId : mine && src.id === e.id);
+}
+// When it ends, in the log's words (#2200 `partsEndWords`) where the spell itself gives no length ('special', 'instant').
+const VAGUE_LASTS = new Set(['special', 'instant', 'until its parts end']);
+function endingLines(S, fx) {
+  const vague = !fx.lasts || VAGUE_LASTS.has(fx.lasts), left = untilText(S, fx);
+  const words = left || (vague && !fx.until ? partsEndWords(S, fx, (id) => shownName(S, S.entities[id])) : '');
+  return [vague ? '' : `Lasts ${fx.lasts}.`, words ? `${words[0].toUpperCase()}${words.slice(1)}.` : ''];
+}
+// The small card a pill opens: { title, lines, end }. `key`: `fx:<id>`, `cond:<id>` or `dying`. `end`: the effect the viewer may end.
+export function howItEnds(S, e, key, { mine = false, dm = false, userId = null } = {}) {
   const [kind, id] = String(key).split(':');
   if (kind === 'fx') {
     const fx = (S.effects ?? []).find((x) => x.id === id);
     if (!fx) return null;
-    const lines = [fx.lasts ? `Lasts ${fx.lasts}.` : '', untilText(S, fx) ? `${untilText(S, fx)[0].toUpperCase()}${untilText(S, fx).slice(1)}.` : fx.until ? '' : 'Until the DM ends it.'].filter(Boolean);
+    const lines = endingLines(S, fx).filter(Boolean);
     if (fx.conc) lines.unshift(`${S.entities[fx.source]?.id === e.id ? 'Concentrating' : `${S.entities[fx.source]?.name ?? 'Someone'} is concentrating`} on ${fx.name}.`, CONC);
     // The DM, on a creature the effect changes the rolls of (Heat Metal's Disadvantage, Beacon of Hope) that is not its caster, may end it on that creature alone (#1369): the spell goes on.
     const endOn = dm && fx.source !== e.id && fx.parts.some((p) => p.target === e.id && p.modifier && !p.ended) ? { effect: fx.id, target: e.id, name: e.name } : null;
-    return { title: fx.name, lines, end: mine && S.entities[fx.source] ? fx.id : null, endOn };
+    return { title: fx.name, lines, end: mayEnd(S, e, fx, { mine, dm, userId }) ? fx.id : null, endOn };
   }
   if (kind === 'dying') {
     const stable = e.cond?.stable;
@@ -1689,7 +1704,7 @@ export function initActionPanel(ctx) {
   }
 
   function renderHow(S, e) {
-    const k = howKey && howItEnds(S, e, howKey, { mine: ctx.mine(e), dm: ctx.isDM() });
+    const k = howKey && howItEnds(S, e, howKey, { mine: ctx.mine(e), dm: ctx.isDM(), userId: ctx.userId() });
     if (!k) { howKey = null; how.hidden = true; how.textContent = ''; for (const b of $('c-res').querySelectorAll('[aria-expanded="true"]')) b.setAttribute('aria-expanded', 'false'); return; }
     how.hidden = false;
     const html = `<b>${esc(k.title)}</b>${k.lines.map((l) => `<p>${esc(l)}</p>`).join('')}<span class="row">${k.end ? `<button type="button" data-end="${esc(k.end)}">End it</button>` : ''}${k.endOn ? `<button type="button" data-end-on="${esc(k.endOn.target)}" data-effect="${esc(k.endOn.effect)}">End on ${esc(k.endOn.name)}</button>` : ''}<button type="button" data-close="1">Close</button></span>`;

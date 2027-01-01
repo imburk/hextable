@@ -1597,3 +1597,17 @@ test('Give and Drop on a readied weapon\'s own name say to put it away first', (
   const s = newGame(5), e = s.entities.fighter, acts = (item) => itemRows(s, e).names.find((n) => n.label === item).acts.filter((a) => a.label !== 'Ready');
   assert.deepEqual(acts('Longsword').map((a) => a.why), Array(2).fill(`Put the Longsword away first: it is the one ${e.name} has ready.`));
 });
+
+test('#2404: the card of an effect from another creature says when it ends and offers End it only to who may end it', () => {
+  const s = newGame(7), caster = s.entities.wizard, e = s.entities.fighter;
+  caster.owner = 'dm-user'; e.owner = 'ann';
+  s.effects = [{ id: 'fx1', name: 'Ray of Frost', source: caster.id, conc: false, lasts: 'special', until: null, parts: [{ target: e.id, modifier: { on: 'speed', op: 'add', value: -10 }, ends: { on: 'turnStart', of: 'source' } }] }];
+  const k = howItEnds(s, e, 'fx:fx1', { mine: true, userId: 'ann' });
+  assert.equal(k.end, null, 'the target did not cast it');
+  assert.doesNotMatch(k.lines.join(' '), /special|DM ends/);
+  assert.ok(k.lines.includes(`Until the start of ${caster.name}'s next turn.`), k.lines.join(' '));
+  assert.equal(howItEnds(s, e, 'fx:fx1', { mine: false, userId: 'dm-user' }).end, 'fx1', "the caster's player may");
+  assert.equal(howItEnds(s, e, 'fx:fx1', { mine: true, dm: true, userId: 'x' }).end, 'fx1', 'the DM may');
+  s.effects[0].lasts = 'until the journey ends'; caster.owner = 'ann';
+  assert.equal(howItEnds(s, e, 'fx:fx1', { mine: true, userId: 'ann' }).end, null, "a journey's pace is the DM's");
+});
