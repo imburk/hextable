@@ -2618,5 +2618,15 @@
     ],
     "smoke": [],
     "why": "#2380: freecast-keys.test.js pins which keys a freeCast takes; a change to them passed preflight and failed in CI (31 Dec)"
+  },
+  {
+    "when": [
+      "packages/client/drawer.js"
+    ],
+    "tests": [
+      "packages/client/test/turnorder.test.js"
+    ],
+    "smoke": [],
+    "why": "#2433: turnorder.test.js pins drawer.js's source; preflight did not pick it (missed on #2431)"
   }
 ]

@@ -21,7 +21,7 @@ test('the words say what becomes what, and what stays', () => {
   assert.deepEqual(says({ gp: 11 }, {}), { words: '10 GP become 1 PP; 1 GP stays', ok: true });
   assert.deepEqual(says({ gp: 9 }, {}), { words: 'It takes 10 GP to make 1 PP.', ok: false });
   assert.deepEqual(says({ gp: 9 }, { n: '' }), { words: 'Type how many.', ok: false });
-  assert.deepEqual(says({}, {}), { words: 'There are no coins to change.', ok: false });
+  assert.deepEqual(says({}, {}), { words: 'No coins to change.', ok: false });
   assert.equal(CC.fewestSays({ gp: 57 }).words, 'Fewest coins would make 5 PP 7 GP.');
   assert.equal(CC.fewestSays({ pp: 5 }).words, 'These are already the fewest coins.');
 });
@@ -39,6 +39,12 @@ test('the line: both buttons, grey with the table\'s own reason', () => {
   const no = CC.changeHtml('sh', { gp: 57 }, {}, { refused: 'Brenna is not at the Outfitter.', fewRefused: 'Brenna is not at the Outfitter.' });
   assert.equal(no.match(/not at the Outfitter/g).length, 1, 'said once');
   assert.equal(no.match(/disabled/g).length, 2);
+});
+
+test('an empty purse says so, whatever the table would answer (#2433)', () => {
+  const html = CC.changeHtml('sh', {}, {}, { refused: 'Name the coins: cp, sp, ep, gp or pp.', fewRefused: 'Name the coins: cp, sp, ep, gp or pp.' });
+  assert.match(html, /No coins to change\./);
+  assert.doesNotMatch(html, /Name the coins/);
 });
 
 test('the log: "Brenna changes 50 GP into 5 PP."', () => {

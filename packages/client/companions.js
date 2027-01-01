@@ -24,6 +24,8 @@ export const pocketOf = (m) => Object.entries(m?.pocket ?? {}).map(([id, r]) => 
 // Which side of its master's turn a companion acts on: what is chosen for the next round, else what stands, else after (companions.md, A1).
 export const sideOf = (c) => c?.bond?.orderNext ?? c?.bond?.order ?? 'after';
 const isFamiliar = (c) => c?.bond?.kind === 'familiar' && typeof c.bond.source === 'string';
+// Could a Dismiss ever be taken (the engine's own rule): a familiar, or a creature a lasting effect keeps. A DM's bond never (#2433).
+const dismissible = (c) => !!c.inPocket || isFamiliar(c) || !!c.bond?.fx;
 // The words an order carries, as the party was sent them (text a person typed: always drawn escaped).
 export const orderText = (c) => (typeof c?.bond?.commanded?.order === 'string' ? c.bond.commanded.order : typeof c?.bond?.standing === 'string' ? c.bond.standing : '');
 // A section for the sheet: who is in this creature's pocket dimension (a familiar dismissed there), as the master's own record says. Nothing when none.
@@ -135,8 +137,8 @@ export function companionRows(S, e, dry, { open = null, mode = null } = {}) {
       sub: `Tap to act ${other} you${fight ? ' from the next round' : ''}${c.bond.orderNext ? ` (now chosen: ${c.bond.orderNext})` : ''}`, why: dry({ type: 'companionOrder', actor: e.id, id: c.id, order: other }) }));
   }
   // Dismiss: a familiar to its pocket dimension or for good (a Magic action); a creature kept by a spell that lasts, for free.
-  if (mine.length || pocket.length) {
-    const list = [...mine, ...pocket.map((p) => ({ ...p, inPocket: true }))];
+  const list = [...mine, ...pocket.map((p) => ({ ...p, inPocket: true }))].filter(dismissible);
+  if (list.length) {
     const why = first(list.map((c) => ({ why: dry({ type: 'dismiss', actor: e.id, id: c.id, ...(c.inPocket || isFamiliar(c) ? { forever: true } : {}) }) })));
     out.features.push(row({ id: 'comp:dismiss', op: 'dismiss', label: 'Dismiss…', sub: 'Send away a companion', chip: mine.some(isFamiliar) ? 'Magic action' : '', why, armed: open?.op === 'dismiss' }));
   }
@@ -194,6 +196,15 @@ export function companionRows(S, e, dry, { open = null, mode = null } = {}) {
 const sizeRank = (x) => Object.keys(SIZES).indexOf(SIZES[x.size] ? x.size : 'medium');
 export const mountCandidates = (S, e) => Object.values(S.entities).filter((x) => x.id !== e.id && !x.dead && x.side === e.side && x.kind !== 'pc' && !x.riding && !x.rider && !x.hidden && sizeRank(x) > sizeRank(e));
 
+// ---------- the DM's "Companion of..." beside the selected creature (#2433) ----------
+// The kind offered first: a trained animal larger than its master is a mount, a Tiny creature a familiar, anything else a pet.
+export const defaultCompanionKind = (e, master) => (CONTENT.monsters[e?.tpl]?.mount === 'trained' && master && sizeRank(e) > sizeRank(master) ? 'mount'
+  : e?.size === 'tiny' ? 'familiar' : 'pet');
+// What a kind sends to `bond`. "Mount" is no kind of the engine's: a steed that dies at 0 Hit Points as any animal does (a steed's own default is to vanish).
+export const companionBond = (kind) => (kind === 'mount' ? { kind: 'steed', at0: 'dies' } : { kind });
+// Whose a bound creature is, in words.
+export const ownerWords = (S, e) => `Companion of ${S.entities[e.bond.to]?.name ?? 'someone'} (${e.bond.kind === 'steed' && e.bond.at0 === 'dies' ? 'mount' : e.bond.kind})`;
+
 // ---------- the pickers (pure HTML) ----------
 const btn = (attrs, label, why, extra = '') => `<button type="button" ${attrs} aria-disabled="${why ? 'true' : 'false'}"${why ? ' class="off"' : ''}>${esc(label)}${extra}${why ? `<small class="ap-why">${esc(why)}</small>` : ''}</button>`;
 // What an open picker draws above the rows of a tab: { html }. `open`: { op, actor, draft?, picked? }.
@@ -213,7 +224,7 @@ export function pickerHtml(S, e, open, dry) {
       cmd.filter((c) => c.bond.teleport).map((c) => btn(`data-cc-tp="${esc(c.id)}"`, `Teleport ${nameOf(S, c)} first…`, dry({ type: 'command', actor: e.id, ids: [c.id] }), ` <small>(up to ${esc(c.bond.teleport)} ft)</small>`)).join(''));
   }
   if (open.op === 'dismiss') {
-    const list = [...mine.map((c) => ({ ...c })), ...pocket.map((p) => ({ ...p, inPocket: true }))];
+    const list = [...mine, ...pocket.map((p) => ({ ...p, inPocket: true }))].filter(dismissible);
     return wrap('Dismiss which?', list.map((c) => {
       const fam = c.inPocket || isFamiliar(c);
       const away = c.inPocket ? '' : btn(`data-cc-dismiss="${esc(c.id)}"`, fam ? `${nameOf(S, c)}: to its pocket` : `Dismiss ${nameOf(S, c)}`, dry({ type: 'dismiss', actor: e.id, id: c.id }));
