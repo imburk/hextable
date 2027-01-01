@@ -279,6 +279,7 @@ test('#2305: the form says what showing the rewards will do with each loot line'
   assert.equal(say('+1 crossbow'), 'Several match. Pick one, or it is kept as a note on the sheet.');
   assert.equal(say('A torn map'), 'Kept as a note on the sheet.');
   assert.equal(say('A torn map', null), 'A note under Found, on no sheet.');
+  assert.equal(say('Leather Armor'), `On ${hero.name}'s gear list, to give or drop.`);
   assert.equal(say('Shortbow'), `On ${hero.name}'s gear list: a weapon they can ready.`);
   assert.match(say('99,999,999 gp'), /^More coins than a purse holds\./);
   hero.coins = { gp: 10_000_000 };

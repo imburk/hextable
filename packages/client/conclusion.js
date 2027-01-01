@@ -17,6 +17,7 @@ import { xpFor, levelForXp, foeCarry, lootPlan, specName, packageable } from './
 import { nearObject, objectName, objectShown } from './shared/engine.js';
 import { formatCoins } from './shared/market.js';
 import { gearWeapon } from './shared/weapons.js';
+import { gearNamed } from './shared/gearnames.js';
 import { levelUpHtml, levelWhyOnce, levelReady } from './levelup.js';
 import { CONTENT } from './shared/content/index.js';
 import { esc } from './esc.js';
@@ -63,6 +64,7 @@ export function lootWords(p, holder, nameOf) {
   }
   if (p.over) return `More coins than a purse holds. ${note}`;
   if (holder?.sheet && p.name && gearWeapon(p.name)) return `On ${holder.name}'s gear list: a weapon they can ready.`;
+  if (holder && p.name && gearNamed(p.name, CONTENT)) return `On ${holder.name}'s gear list, to give or drop.`;      // #2404: a thing of the table arrives as a thing
   return note;
 }
 // The shares: one figure for all, or one per character. `nameOf(id)` gives a character's name.
