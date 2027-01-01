@@ -48,6 +48,8 @@ export function offerLine(o) {
 export const RESTED = 'Arrives rested: full hit points and spell slots.';
 // The warning that the table has a hero of this name already (`offer.same`, from the server): a line each.
 export const sameWords = (o) => (o.same ?? []).map((h) => `This table already has a hero named ${h.name}: ${h.player ? `${h.player} plays it` : 'nobody plays it yet'}.`);
+// What a row of the report says. The server's count of what is played by hand is worded for many: "1 is", not "1 are" (#2409).
+export const detailWords = (d) => (d.key === 'tiers' ? String(d.detail).replace(/\b1 are for\b/, '1 is for').replace(/\b1 need some\b/, '1 needs some').replace(/\b1 features and magic items\b/, '1 feature or magic item') : d.detail);
 // The report in the order the screen shows it: customs, what must be decided, homebrew pieces, the rest.
 export function reviewRows(report = []) {
   const customs = report.filter((d) => d.kind === 'customs');
@@ -152,7 +154,7 @@ function el(tag, props = {}, ...kids) {
   return e;
 }
 const reading = (r) => (r ? el('details', { class: 'rc-reading' }, el('summary', { text: `Read ${r.title ?? 'it'}` }), el('ul', {}, ...[...(r.lines ?? []), ...(r.doesNot ?? [])].map((t) => el('li', { text: String(t) })))) : null);
-const row = (d, ...more) => el('li', { class: 'rc-row', 'data-key': d.key }, el('b', { text: d.what }), el('p', { text: d.detail }), ...more);
+const row = (d, ...more) => el('li', { class: 'rc-row', 'data-key': d.key }, el('b', { text: d.what }), el('p', { text: detailWords(d) }), ...more);
 
 // `getT()` is the transport in use; `levelControl()` is the app's own "the adventure's levels" control. Returns what app.js calls.
 export function initReviewChar({ getT, levelControl = () => null, toast = () => {} }) {

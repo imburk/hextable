@@ -15,7 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { acceptMessage, setAllow, allowAll, blockedBy, pieceWords, blocked, blockedWhy, carried, choiceWords, fgWords, offerLine, signerWords, answeredName, offerMeter, offerPayload, outcomeWords, parkedWords, reviewRows, sameWords, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
+const { acceptMessage, detailWords, setAllow, allowAll, blockedBy, pieceWords, blocked, blockedWhy, carried, choiceWords, fgWords, offerLine, signerWords, answeredName, offerMeter, offerPayload, outcomeWords, parkedWords, reviewRows, sameWords, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
 
 const file = (over = {}, extra = {}) => {
   const r = characterFile({ cid: 'c'.repeat(22), sheet: { ...structuredClone(pregens[0].sheet), name: 'Kerrin', ...over }, born: { level: 1, how: 'built', by: 'self' }, ...extra });
@@ -156,4 +156,13 @@ test('Allow and Deny of carried pieces (B8): Deny until ticked, linked pieces ti
   assert.match(pieceWords('accepted', 'deny'), /without it/);
   assert.equal(pieceWords('waiting', 'deny'), 'It waits for the DM to decide.', 'nothing is refused before the DM decides (#2293)');
   assert.match(pieceWords('refused', 'deny'), /Not let in/);
+});
+
+test('one is for the DM and one needs help, two are and need (#2409)', () => {
+  const say = (m, a) => detailWords({ key: 'tiers', detail: `Of this character's ${m + a + 10} features and magic items, ${m} are for the DM to apply by hand and ${a} need some help.` }).split(', ')[1];
+  assert.equal(say(1, 1), '1 is for the DM to apply by hand and 1 needs some help.');
+  assert.equal(say(2, 11), '2 are for the DM to apply by hand and 11 need some help.');
+  assert.equal(say(21, 0), '21 are for the DM to apply by hand and 0 need some help.');
+  // The report's own sentence, for the SRD fighter.
+  assert.match(detailWords(compat(file(), table).find((x) => x.key === 'tiers')), /, 1 is for the DM to apply by hand and 1 needs some help\.$/);
 });
